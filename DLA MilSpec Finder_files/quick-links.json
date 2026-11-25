@@ -1,0 +1,15 @@
+{
+  "format": "dla-milspec-quick-bookmarks",
+  "version": 1,
+  "exportedAt": "2026-11-23T16:51:13.902Z",
+  "bookmarks": [
+    {
+      "name": "Alpha",
+      "url": "https://alpha.example/"
+    },
+    {
+      "name": "Beta Renamed",
+      "url": "https://beta.example/"
+    }
+  ]
+}
