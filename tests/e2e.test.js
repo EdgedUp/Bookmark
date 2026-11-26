@@ -140,6 +140,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('toggleSidebar').click();
       out.sidebarRestored = !document.getElementById('appLayout').classList.contains('is-sidebar-collapsed');
 
+      document.getElementById('openShortcutsHelp').click();
+      out.shortcutsOpened = !document.getElementById('shortcutsModal').hidden;
+      document.getElementById('closeShortcutsModal').click();
+      out.shortcutsClosed = document.getElementById('shortcutsModal').hidden;
+
       // 3. Command Palette (Ctrl+K)
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
       out.paletteOpened = !document.getElementById('commandPalette').hidden;
@@ -320,6 +325,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.cheatSheet123Tables = document.querySelectorAll('#screeningGuideBody table').length;
       document.querySelector('.screening-guide-tab[data-spec="prf39016"]').click();
       out.cheatSheet39016Tables = document.querySelectorAll('#screeningGuideBody table').length;
+      const scrFilter = document.getElementById('screeningFilterInput');
+      scrFilter.value = 'mlcc';
+      scrFilter.dispatchEvent(new Event('input'));
+      out.screeningMlccVisible = document.querySelectorAll('.screening-guide-tab:not([hidden])').length;
+      scrFilter.value = '';
+      scrFilter.dispatchEvent(new Event('input'));
 
       document.getElementById('subtab-equivalency').click();
       out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
@@ -347,6 +358,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
       document.getElementById('subtab-tutorials').click();
       out.tutorialFamilyCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.tutorialBenchmarks = document.querySelectorAll('#tutorialBody .tutorial-benchmark').length;
       out.tutorialQuizCards = document.querySelectorAll('#tutorialBody .tutorial-quiz-card').length;
       document.querySelector('#tutorialBody .tutorial-quiz-btn').click();
       out.tutorialQuizFeedbackVisible = !document.querySelector('#tutorialBody .tutorial-quiz-feedback').hidden;
@@ -482,6 +494,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet38535Tables, 3);
     assert.equal(result.cheatSheet123Tables, 3);
     assert.equal(result.cheatSheet39016Tables, 3);
+    assert.equal(result.screeningMlccVisible, 2);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.bomSampleRows, 8);
@@ -490,6 +503,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 50);
     assert.equal(result.tutorialFamilyCards, 6);
+    assert.equal(result.tutorialBenchmarks, 4);
     assert.equal(result.tutorialQuizCards, 3);
     assert.equal(result.tutorialQuizFeedbackVisible, true);
     assert.equal(result.tutorial55342Cards, 6);
@@ -500,6 +514,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorialNextId, 'prf55342-deep-dive');
     assert.equal(result.themeOrbital, 'orbital');
     assert.equal(result.themeParchment, 'parchment');
+    assert.equal(result.shortcutsOpened, true);
+    assert.equal(result.shortcutsClosed, true);
     assert.equal(result.matcherBlackPadCards, 1);
     assert.equal(result.glossaryPindCards, 1);
     assert.equal(result.authorityJumpTab, 'tab-dla');

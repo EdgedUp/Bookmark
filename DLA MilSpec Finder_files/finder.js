@@ -671,6 +671,9 @@
       if (activeGuideSection === 'screeningGuidesSection' && activeScreeningGuide !== 'prf32535') {
         state.spec = activeScreeningGuide;
       }
+      if (activeGuideSection === 'tutorialsSection' && activeTutorialId !== 'test-methods') {
+        state.tutorial = activeTutorialId;
+      }
       state.matcher = document.getElementById('matcherSearchInput').value.trim();
       state.glossary = document.getElementById('glossarySearchInput').value.trim();
     } else if (activeTabId === 'tab-links') {
@@ -757,6 +760,9 @@
         }
         if (state.spec) {
           renderScreeningGuide(state.spec);
+        }
+        if (state.tutorial) {
+          renderTutorials(state.tutorial);
         }
         if (state.matcher !== undefined) {
           document.getElementById('matcherSearchInput').value = state.matcher;
@@ -4388,6 +4394,7 @@
       || visibleList[0]
       || TUTORIAL_PLAYBOOKS[0];
     activeTutorialId = selected.id;
+    if (activeTabId === 'tab-guides' && activeGuideSection === 'tutorialsSection') syncUrlHash();
 
     tabsWrap.replaceChildren();
     if (!visibleList.length) {
@@ -4456,6 +4463,24 @@
         pWrap.appendChild(card);
       });
       body.appendChild(pWrap);
+    }
+
+    // Quantitative Engineering Benchmarks
+    if (selected.keyNumbers && selected.keyNumbers.length) {
+      var bWrap = document.createElement('div');
+      bWrap.className = 'tutorial-benchmarks';
+      selected.keyNumbers.forEach(function (bn) {
+        var bCard = document.createElement('div');
+        bCard.className = 'tutorial-benchmark';
+        var val = document.createElement('strong');
+        val.textContent = bn.value;
+        var lbl = document.createElement('span');
+        lbl.textContent = bn.label;
+        bCard.appendChild(val);
+        bCard.appendChild(lbl);
+        bWrap.appendChild(bCard);
+      });
+      body.appendChild(bWrap);
     }
 
     function runTutorialAction(item) {
@@ -5340,6 +5365,25 @@
       renderTutorials(activeTutorialId);
     });
   }
+  var screeningFilterEl = document.getElementById('screeningFilterInput');
+  var screeningFilterCountEl = document.getElementById('screeningFilterCount');
+  if (screeningFilterEl) {
+    screeningFilterEl.addEventListener('input', function () {
+      var q = screeningFilterEl.value.trim().toLowerCase();
+      var tabs = document.querySelectorAll('.screening-guide-tab');
+      var shown = 0;
+      Array.prototype.forEach.call(tabs, function (btn) {
+        var match = !q || btn.textContent.toLowerCase().indexOf(q) !== -1;
+        btn.hidden = !match;
+        if (match) shown += 1;
+      });
+      if (screeningFilterCountEl) {
+        screeningFilterCountEl.textContent = q
+          ? 'Showing ' + shown + ' of ' + tabs.length + ' specs'
+          : tabs.length + ' specs available';
+      }
+    });
+  }
   var scrollTopBtn = document.getElementById('scrollTopBtn');
   if (scrollTopBtn) {
     window.addEventListener('scroll', function () {
@@ -5347,6 +5391,32 @@
     }, { passive: true });
     scrollTopBtn.addEventListener('click', function () {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tools-jump-chip'), function (chip) {
+    chip.addEventListener('click', function () {
+      var target = document.getElementById(chip.getAttribute('data-scroll-target'));
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  var shortcutsModalEl = document.getElementById('shortcutsModal');
+  var openShortcutsBtn = document.getElementById('openShortcutsHelp');
+  var closeShortcutsBtn = document.getElementById('closeShortcutsModal');
+  if (openShortcutsBtn && shortcutsModalEl) {
+    openShortcutsBtn.addEventListener('click', function () {
+      shortcutsModalEl.hidden = false;
+      if (closeShortcutsBtn) closeShortcutsBtn.focus();
+    });
+  }
+  if (closeShortcutsBtn && shortcutsModalEl) {
+    closeShortcutsBtn.addEventListener('click', function () {
+      shortcutsModalEl.hidden = true;
+      if (openShortcutsBtn) openShortcutsBtn.focus();
+    });
+  }
+  if (shortcutsModalEl) {
+    shortcutsModalEl.addEventListener('click', function (event) {
+      if (event.target === shortcutsModalEl) shortcutsModalEl.hidden = true;
     });
   }
   document.getElementById('dismissAppAlert').addEventListener('click', function () {
@@ -5725,6 +5795,7 @@
         else if (activeGuideSection === 'matcherSection') document.getElementById('matcherSearchInput').focus();
         else if (activeGuideSection === 'glossarySection') document.getElementById('glossarySearchInput').focus();
         else if (activeGuideSection === 'tutorialsSection') document.getElementById('tutorialFilterInput').focus();
+        else if (activeGuideSection === 'screeningGuidesSection') document.getElementById('screeningFilterInput').focus();
         else {
           var activeSub = document.querySelector('.guides-subtab[aria-selected="true"]');
           if (activeSub) activeSub.focus();
@@ -5734,6 +5805,12 @@
         activatePrimaryTab('tab-search', false);
         globalSearchInput.focus();
       }
+    } else if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditable) {
+      event.preventDefault();
+      var sModal = document.getElementById('shortcutsModal');
+      if (sModal) sModal.hidden = !sModal.hidden;
+    } else if (event.key === 'Escape' && document.getElementById('shortcutsModal') && !document.getElementById('shortcutsModal').hidden) {
+      document.getElementById('shortcutsModal').hidden = true;
     } else if (event.key === 'Escape' && activeElement === globalSearchInput) {
       globalSearchInput.value = '';
       globalVisibleLimit = PAGE_SIZE;

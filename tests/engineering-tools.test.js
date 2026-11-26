@@ -443,7 +443,8 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 20);
   Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
     assert.ok(tut.id && tut.title);
-    assert.ok(tut.families.length >= 2);
+    assert.equal(tut.keyNumbers.length, 4);
+    assert.ok(tut.families.length >= 4);
     assert.ok(tut.decisionRows.length >= 2);
     assert.equal(tut.quiz.length, 3);
   });
