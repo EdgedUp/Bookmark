@@ -292,6 +292,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.cheatSheetMslRows = document.querySelectorAll('#cheatSheetBody tbody tr').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="finishes"]').click();
       out.cheatSheetFinishesTables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf32535"]').click();
+      out.cheatSheet32535Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf55342"]').click();
+      out.cheatSheet55342Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf55365"]').click();
+      out.cheatSheet55365Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf19500"]').click();
+      out.cheatSheet19500Tables = document.querySelectorAll('#cheatSheetBody table').length;
 
       document.getElementById('subtab-equivalency').click();
       out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
@@ -406,6 +414,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheetScreeningTables, 8);
     assert.equal(result.cheatSheetMslRows, 8);
     assert.equal(result.cheatSheetFinishesTables, 2);
+    assert.equal(result.cheatSheet32535Tables, 2);
+    assert.equal(result.cheatSheet55342Tables, 2);
+    assert.equal(result.cheatSheet55365Tables, 3);
+    assert.equal(result.cheatSheet19500Tables, 2);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.matcherTotalCards, 18);

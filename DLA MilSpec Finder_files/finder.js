@@ -3896,6 +3896,185 @@
           appendCell(tr, row.guidance, false);
         }
       ));
+    } else if (activeCheatSheet === 'prf32535') {
+      var links32535 = document.createElement('div');
+      links32535.className = 'cheat-sheet-links';
+      var lbl32535 = document.createElement('span');
+      lbl32535.textContent = 'Related specs:';
+      links32535.appendChild(lbl32535);
+      ['MIL-PRF-32535', 'MIL-PRF-55681', 'MIL-PRF-123', 'MIL-STD-202'].forEach(function (s) {
+        links32535.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(links32535);
+
+      var g32535 = ENGINEERING_CHEAT_SHEETS.guide32535 || {};
+      var h32535Lvl = document.createElement('h3');
+      h32535Lvl.className = 'cheat-sheet-subheading';
+      h32535Lvl.textContent = 'MIL-PRF-32535 (BME MLCCs) — Product Levels: M (Standard) vs. T (Space / High-Rel)';
+      container.appendChild(h32535Lvl);
+      container.appendChild(buildCheatTable(
+        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
+        g32535.levels || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.target, false);
+          appendCell(tr, row.screening, false);
+          appendCell(tr, row.qci, false);
+        }
+      ));
+
+      var h32535Flow = document.createElement('h3');
+      h32535Flow.className = 'cheat-sheet-subheading';
+      h32535Flow.textContent = 'MIL-PRF-32535 Screening & Quality Conformance Flow';
+      container.appendChild(h32535Flow);
+      container.appendChild(buildCheatTable(
+        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
+        g32535.flow || [],
+        function (tr, row) {
+          appendCell(tr, row.step, true);
+          appendCell(tr, row.spec, false);
+          appendCell(tr, row.levels, true);
+          appendCell(tr, row.detail, false);
+        }
+      ));
+    } else if (activeCheatSheet === 'prf55342') {
+      var links55342 = document.createElement('div');
+      links55342.className = 'cheat-sheet-links';
+      var lbl55342 = document.createElement('span');
+      lbl55342.textContent = 'Related specs:';
+      links55342.appendChild(lbl55342);
+      ['MIL-PRF-55342', 'MIL-STD-202', 'MIL-PRF-32159'].forEach(function (s) {
+        links55342.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(links55342);
+
+      var g55342 = ENGINEERING_CHEAT_SHEETS.guide55342 || {};
+      var h55342Lvl = document.createElement('h3');
+      h55342Lvl.className = 'cheat-sheet-subheading';
+      h55342Lvl.textContent = 'MIL-PRF-55342 (Chip Resistors) — Product Levels (C, M/P/R/S, T Space)';
+      container.appendChild(h55342Lvl);
+      container.appendChild(buildCheatTable(
+        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
+        g55342.levels || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.target, false);
+          appendCell(tr, row.screening, false);
+          appendCell(tr, row.qci, false);
+        }
+      ));
+
+      var h55342Flow = document.createElement('h3');
+      h55342Flow.className = 'cheat-sheet-subheading';
+      h55342Flow.textContent = 'MIL-PRF-55342 Screening & Group A / B / C Inspection Flow';
+      container.appendChild(h55342Flow);
+      container.appendChild(buildCheatTable(
+        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
+        g55342.flow || [],
+        function (tr, row) {
+          appendCell(tr, row.step, true);
+          appendCell(tr, row.spec, false);
+          appendCell(tr, row.levels, true);
+          appendCell(tr, row.detail, false);
+        }
+      ));
+    } else if (activeCheatSheet === 'prf55365') {
+      var links55365 = document.createElement('div');
+      links55365.className = 'cheat-sheet-links';
+      var lbl55365 = document.createElement('span');
+      lbl55365.textContent = 'Related specs:';
+      links55365.appendChild(lbl55365);
+      ['MIL-PRF-55365', 'MIL-STD-202', 'MIL-PRF-39003'].forEach(function (s) {
+        links55365.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(links55365);
+
+      var g55365 = ENGINEERING_CHEAT_SHEETS.guide55365 || {};
+      var h55365Lvl = document.createElement('h3');
+      h55365Lvl.className = 'cheat-sheet-subheading';
+      h55365Lvl.textContent = 'MIL-PRF-55365 (CWR Solid Tantalum) — Weibull, ER & Space Level T';
+      container.appendChild(h55365Lvl);
+      container.appendChild(buildCheatTable(
+        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
+        g55365.levels || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.target, false);
+          appendCell(tr, row.screening, false);
+          appendCell(tr, row.qci, false);
+        }
+      ));
+
+      var h55365Surge = document.createElement('h3');
+      h55365Surge.className = 'cheat-sheet-subheading';
+      h55365Surge.textContent = 'MIL-PRF-55365 Surge Current Screening Options (A / B / C)';
+      container.appendChild(h55365Surge);
+      container.appendChild(buildCheatTable(
+        ['Option Code', 'Temperature', 'Cycles', 'Engineering & NASA Guidance'],
+        g55365.surgeOptions || [],
+        function (tr, row) {
+          appendCell(tr, row.code, true);
+          appendCell(tr, row.temp, false);
+          appendCell(tr, row.cycles, false);
+          appendCell(tr, row.guidance, false);
+        }
+      ));
+
+      var h55365Flow = document.createElement('h3');
+      h55365Flow.className = 'cheat-sheet-subheading';
+      h55365Flow.textContent = 'MIL-PRF-55365 Screening & Group A / B / C Flow';
+      container.appendChild(h55365Flow);
+      container.appendChild(buildCheatTable(
+        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
+        g55365.flow || [],
+        function (tr, row) {
+          appendCell(tr, row.step, true);
+          appendCell(tr, row.spec, false);
+          appendCell(tr, row.levels, true);
+          appendCell(tr, row.detail, false);
+        }
+      ));
+    } else if (activeCheatSheet === 'prf19500') {
+      var links19500 = document.createElement('div');
+      links19500.className = 'cheat-sheet-links';
+      var lbl19500 = document.createElement('span');
+      lbl19500.textContent = 'Related specs:';
+      links19500.appendChild(lbl19500);
+      ['MIL-PRF-19500', 'MIL-STD-750', 'MIL-PRF-38535'].forEach(function (s) {
+        links19500.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(links19500);
+
+      var g19500 = ENGINEERING_CHEAT_SHEETS.guide19500 || {};
+      var h19500Lvl = document.createElement('h3');
+      h19500Lvl.className = 'cheat-sheet-subheading';
+      h19500Lvl.textContent = 'MIL-PRF-19500 (Discrete Semiconductors) — JAN / JANTX / JANTXV / JANS / JANHC / JANKC';
+      container.appendChild(h19500Lvl);
+      container.appendChild(buildCheatTable(
+        ['Quality Level', 'Target Application', '100% Screening Requirements', 'QCI (Groups B–E)'],
+        g19500.levels || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.target, false);
+          appendCell(tr, row.screening, false);
+          appendCell(tr, row.qci, false);
+        }
+      ));
+
+      var h19500Flow = document.createElement('h3');
+      h19500Flow.className = 'cheat-sheet-subheading';
+      h19500Flow.textContent = 'MIL-PRF-19500 Screening Flow (MIL-STD-750) & Appendix D/E / QCI Groups A–E';
+      container.appendChild(h19500Flow);
+      container.appendChild(buildCheatTable(
+        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
+        g19500.flow || [],
+        function (tr, row) {
+          appendCell(tr, row.step, true);
+          appendCell(tr, row.spec, false);
+          appendCell(tr, row.levels, true);
+          appendCell(tr, row.detail, false);
+        }
+      ));
     }
   }
 
@@ -4157,6 +4336,10 @@
       { type: 'Tab', title: 'Reference & guides (Cheat Sheets · Equivalency · Matcher · DLA Authority · Glossary)', sub: 'Organized sub-tabs for engineering tables, cross-ecosystem matrix, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); } },
       { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · Screening & Conditions · IPC · MSL · Vias)', sub: 'TM 5004/5005, 19500 JAN/JANS, 2001/2002/1010/1014/3015 conditions, QML, IPC & MSL tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); } },
       { type: 'Guide', title: '883 / 750 / 19500 Screening Flows & Stress Condition Lookup Tables', sub: 'TM 5004 Class B vs S, TM 5005 Groups A–E, JAN–JANS tiers, 2001/2002/1010/1014/ESD tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('screening'); } },
+      { type: 'Guide', title: 'MIL-PRF-32535 Screening Guide (BME MLCCs)', sub: 'Product Levels M vs T, thermal shock, voltage conditioning, ultrasonic exam & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf32535'); } },
+      { type: 'Guide', title: 'MIL-PRF-55342 Screening Guide (Chip Resistors)', sub: 'Product Levels C, M/P/R/S, T (Space), thermal shock, power conditioning & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf55342'); } },
+      { type: 'Guide', title: 'MIL-PRF-55365 Screening Guide (CWR Tantalum)', sub: 'Weibull B/C/D, ER M/P/R/S, Space Level T, Surge Options A/B/C & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf55365'); } },
+      { type: 'Guide', title: 'MIL-PRF-19500 Screening Guide (Discretes)', sub: 'JAN / JANTX / JANTXV / JANS / JANHC / JANKC, MIL-STD-750 flow, App D/E & Groups A–E', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf19500'); } },
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },

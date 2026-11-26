@@ -346,6 +346,15 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.stressConditions883.tempThermal1010.length, 9);
   assert.equal(sheets.stressConditions883.seal1014.length, 6);
   assert.equal(sheets.stressConditions883.esdClasses.length, 7);
+  assert.equal(sheets.guide32535.levels.length, 2);
+  assert.equal(sheets.guide32535.flow.length, 6);
+  assert.equal(sheets.guide55342.levels.length, 3);
+  assert.equal(sheets.guide55342.flow.length, 6);
+  assert.equal(sheets.guide55365.levels.length, 4);
+  assert.equal(sheets.guide55365.surgeOptions.length, 4);
+  assert.equal(sheets.guide55365.flow.length, 4);
+  assert.equal(sheets.guide19500.levels.length, 5);
+  assert.equal(sheets.guide19500.flow.length, 6);
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {
