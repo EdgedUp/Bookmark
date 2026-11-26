@@ -807,9 +807,11 @@ main { max-width: 1340px; margin: 0 auto; padding: 18px 24px 48px; }
 .global-search-card-heading { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .global-source-chip { flex: 0 0 auto; }
 .global-source-chip.source-dla { background: #e6f4ee; color: #246d55; }
+.global-source-chip.source-test-method { background: #e5f0fc; color: #195394; }
 .global-source-chip.source-ipc { background: #f2edfb; color: #614989; }
 .global-source-chip.source-saved { background: var(--gold-bg); color: var(--gold-ink); }
 :root[data-theme="dark"] .global-source-chip.source-dla { background: #17382e; color: #75dab5; }
+:root[data-theme="dark"] .global-source-chip.source-test-method { background: #19314d; color: #8ec5ff; }
 :root[data-theme="dark"] .global-source-chip.source-ipc { background: #2c2142; color: #c7b0f7; }
 
 .jedec-document-card h3, .industry-reference-card h3, .global-search-card h3 {
@@ -1864,9 +1866,122 @@ kbd {
 .rha-dose { color: var(--blue); font-size: 12px; font-weight: 800; }
 .rha-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.38; }
 
+/* MIL-STD-883 / 750 / 202 Test Methods Browser */
+.test-method-pdfs-browser { margin: 12px 0; }
+.test-method-part-links { display: grid; gap: 10px; margin-top: 10px; }
+.test-method-part-group {
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.test-method-part-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.test-method-part-group-head strong { color: var(--ink-heading); font-size: 13px; }
+.test-method-part-group-head span { color: var(--muted); font-size: 12px; }
+.test-method-part-group .official-source-links { margin: 0; }
+.test-methods-controls {
+  margin: 12px 0 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(170px, 0.9fr) minmax(190px, 1fr);
+  gap: 10px;
+}
+.test-methods-controls label { display: grid; gap: 5px; }
+.test-methods-controls label > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.test-methods-controls input,
+.test-methods-controls select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-body);
+  font-size: 13px;
+}
+.test-methods-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.test-methods-table th,
+.test-methods-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+.test-methods-table thead th {
+  background: var(--surface);
+  color: var(--ink-heading);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.test-methods-table tbody tr:hover { background: var(--surface); }
+.tm-method-cell { width: 1%; white-space: nowrap; }
+.tm-method-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  font-size: 12px;
+  font-weight: 850;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.tm-title-cell strong {
+  display: block;
+  color: var(--ink-heading);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.tm-title-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.tm-title-meta.is-warning { color: var(--amber); font-weight: 700; }
+.tm-part-cell { white-space: nowrap; }
+.tm-std-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-tint);
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 800;
+  margin-right: 6px;
+}
+.tm-part-label {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tm-actions-cell { width: 1%; white-space: nowrap; }
+.tm-actions-cell .row-actions { justify-content: flex-end; }
+
 /* Responsive */
 @media (max-width: 960px) {
-  .guides-controls { grid-template-columns: 1fr; }
+  .guides-controls, .test-methods-controls { grid-template-columns: 1fr; }
   .app-layout { grid-template-columns: clamp(220px, 28vw, 270px) minmax(0, 1fr); }
   .app-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
   .ipc-library-heading, .saved-links-heading { align-items: flex-start; flex-direction: column; }

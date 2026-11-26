@@ -25,6 +25,7 @@ An offline-first, zero-dependency static web application (and installable PWA) f
   - **RFP & Drawing-Notes Standards Scanner (ITAR/CUI-safe)**: Drag-and-drop or paste raw drawing notes, SOWs, or BOMs to extract every standard callout (DLA/MIL, IPC/J-STD, JEDEC, NASA/EEE-INST-002, ECSS, SAE AS/ARP/GEIA, RTCA DO, AEC-Q, ISO 26262/21434/21448/16750/7637, ESD) locally in-browser, resolve official links, flag outdated revisions or rescinded/superseded citations, and export Audit CSV or Markdown reports.
   - **Local Licensed-PDF Vault Linker**: Link a local or OneDrive-synced folder of licensed PDFs strictly in browser memory (zero uploads) to light up one-click **Local PDF ↗** buttons across every tab.
 - **Reference & Guides Tab** (`#tab=guides`):
+  - **MIL-STD-883, MIL-STD-750 & MIL-STD-202 Test Methods Directory**: Complete 355-method searchable index covering all 5 parts of **MIL-STD-883** (108 methods → `std883-1.pdf`..`std883-5.pdf`), all 5 parts of **MIL-STD-750** (206 methods → `std750-1.pdf`..`std750-5.pdf`), and **MIL-STD-202** (41 methods → DLA MIL-STD-202 index), searchable by base or revisioned method number (e.g. `2001` / `2001.4`, `2004.7`) across the guide, **Search All**, `Ctrl+K`, and the **RFP Standards Scanner**, with CSV/Markdown export.
   - **Cross-Ecosystem Standard Equivalency Matrix**: Filterable 12-domain translation table comparing **DoD / DLA ↔ NASA ↔ ESA / ECSS ↔ IPC / JEDEC ↔ Automotive / Avionics** with clickable standard links.
   - **Engineering Quick-Reference Cheat Sheets**: Tabbed reference tables for **QML / NASA EEE-INST-002 & RHA Levels**, **IPC Class 1 / 2 / 3 & Space Addenda**, **MSL Floor Life (`J-STD-020` / `J-STD-033`)**, and **PCB Surface Finishes & `IPC-4761` Via Types I–VII**.
   - **Failure-Mechanism & Test-Environment Matcher**: Filter 18 stress/failure scenarios by symptom, stress, or domain (thermal cycling, popcorning/MSL, black pad, tin whiskers, counterfeit parts, EMI/lightning/load dump, ELDRS/radiation, ESD, system/functional safety, launch vibration, additive manufacturing) to jump straight to governing standards.
@@ -53,6 +54,7 @@ An offline-first, zero-dependency static web application (and installable PWA) f
 │   ├── engineering-tools.js                 # Standards Scanner, Part-Number Decoder, PDF Vault indexer
 │   ├── storage.js                           # IndexedDB store, File System Sync, PDF Vault, clipboard
 │   ├── reference-data.js                    # Curated IPC stages, synonyms, cross-refs, quick refs
+│   ├── test-methods-data.js                 # Complete MIL-STD-883, MIL-STD-750 & MIL-STD-202 methods
 │   ├── catalog-data.js                      # Compact DLA snapshot (7,445 records, ~1.07 MB)
 │   ├── jedec-catalog-data.js                # Compact JEDEC snapshot (1,518 records, ~179 KB)
 │   ├── nasa-catalog-data.js                 # NASA All Standards snapshot (86 records)

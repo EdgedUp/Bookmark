@@ -12,6 +12,7 @@
   <script defer src="./DLA MilSpec Finder_files/jedec-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/nasa-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/reference-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/test-methods-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/catalog-utils.js"></script>
   <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
@@ -104,7 +105,7 @@
             <div>
               <p class="eyebrow results-eyebrow">CROSS-CATALOG SEARCH</p>
               <h2 id="globalSearchHeading">Search every source</h2>
-              <p>Find DLA documents, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links. Supports aliases (e.g. CDM, MSD, ENIG, PCB) and fuzzy typo fallback.</p>
+              <p>Find DLA documents, MIL-STD-883/750/202 test methods, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links. Supports aliases (e.g. CDM, MSD, ENIG, PCB) and fuzzy typo fallback.</p>
             </div>
             <div class="section-export-actions">
               <button id="exportGlobalCsv" class="export-button" type="button" disabled>Export CSV</button>
@@ -114,14 +115,15 @@
           </div>
           <div class="global-search-controls">
             <label class="global-search-field">
-              <span>Document number or keyword</span>
-              <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. MIL-PRF-38535, IPC-A-610, JESD79-5D, CDM, ENIG">
+              <span>Document number, test method, or keyword</span>
+              <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. 2001.4, 2004.7, lead integrity, MIL-PRF-38535, IPC-A-610, JESD79-5D">
             </label>
             <label class="global-source-field">
               <span>Source</span>
               <select id="globalSourceFilter">
                 <option value="all">All sources</option>
                 <option value="DLA">DLA</option>
+                <option value="Test Method">MIL-STD Test Methods</option>
                 <option value="JEDEC">JEDEC</option>
                 <option value="IPC">IPC guide</option>
                 <option value="Industry">NASA &amp; industry</option>
@@ -277,6 +279,7 @@
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=MIL" target="_blank" rel="noopener noreferrer">Military specs ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=STD" target="_blank" rel="noopener noreferrer">Military standards ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">All DLA categories ↗</a>
+          <button id="openTestMethodsGuide" class="source-jump-button" type="button">MIL-STD-883 / 750 / 202 test methods →</button>
           <button id="openDlaAuthorityGuide" class="source-jump-button" type="button">Document type &amp; precedence guide →</button>
         </div>
         <section id="dlaSearchPanel" class="search-panel" aria-label="Search DLA documents">
@@ -473,12 +476,73 @@
       <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
         <nav class="guides-jump-bar" aria-label="Jump to reference guide">
           <span>Jump to:</span>
+          <button type="button" class="guides-jump-chip" data-guide-target="testMethodsSection">Test Methods (883 / 750 / 202)</button>
           <button type="button" class="guides-jump-chip" data-guide-target="equivalencySection">Equivalency Matrix</button>
           <button type="button" class="guides-jump-chip" data-guide-target="cheatSheetsSection">Quick-Ref Cheat Sheets</button>
           <button type="button" class="guides-jump-chip" data-guide-target="matcherSection">Failure-Test Matcher</button>
           <button type="button" class="guides-jump-chip" data-guide-target="dlaAuthoritySection">DLA Authority Guide</button>
           <button type="button" class="guides-jump-chip" data-guide-target="glossarySection">Acronym Dictionary</button>
         </nav>
+
+        <!-- Complete MIL-STD-883 / MIL-STD-750 / MIL-STD-202 Test Methods Browser -->
+        <section id="testMethodsSection" class="tools-card" aria-labelledby="testMethodsHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">COMPLETE DLA TEST METHOD DIRECTORY</p>
+              <h2 id="testMethodsHeading">MIL-STD-883, MIL-STD-750 &amp; MIL-STD-202 test methods</h2>
+              <p>Complete listing of every test method in <strong>MIL-STD-883</strong> (Parts 1–5), <strong>MIL-STD-750</strong> (Parts 1–5), and <strong>MIL-STD-202</strong> (100/200/300 series). Search by method number (with or without revision, e.g. <code>2001</code> or <code>2001.4</code>) or title to jump straight to the applicable DLA PDF (e.g. <code>std883-2.pdf</code>, <code>std750-1.pdf</code>). Also searchable from <strong>Search all</strong> and <code>Ctrl+K</code>.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportTestMethodsCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyTestMethodsMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+            </div>
+          </div>
+
+          <details class="industry-source-browser test-method-pdfs-browser">
+            <summary>Direct DLA Part PDFs (std883-1..5.pdf · std750-1..5.pdf · MIL-STD-202)</summary>
+            <div id="testMethodPartLinks" class="test-method-part-links" aria-label="Direct DLA part PDF links"></div>
+          </details>
+
+          <div class="test-methods-controls">
+            <label>
+              <span>Method number or keyword</span>
+              <input id="testMethodSearchInput" type="search" autocomplete="off" placeholder="e.g. 2001.4, 2004.7, constant acceleration, lead integrity, PIND, 1019, 5004">
+            </label>
+            <label>
+              <span>Standard</span>
+              <select id="testMethodStandardFilter">
+                <option value="all">All standards</option>
+              </select>
+            </label>
+            <label>
+              <span>Part / Series</span>
+              <select id="testMethodPartFilter">
+                <option value="all">All parts</option>
+              </select>
+            </label>
+          </div>
+
+          <p id="testMethodsResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
+          <div class="table-wrap">
+            <table class="test-methods-table" aria-label="MIL-STD-883, MIL-STD-750, and MIL-STD-202 test methods">
+              <thead>
+                <tr>
+                  <th scope="col">Method</th>
+                  <th scope="col">Title</th>
+                  <th scope="col">Standard &amp; Part</th>
+                  <th scope="col"><span class="sr-only">DLA PDF &amp; Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="testMethodsTableBody"></tbody>
+            </table>
+          </div>
+          <div class="load-more-wrap">
+            <span id="testMethodsShownCount" class="shown-count"></span>
+            <button id="testMethodsLoadMore" class="load-more" type="button" hidden>Show more methods</button>
+          </div>
+          <p id="testMethodsEmpty" class="tools-placeholder" hidden>No test methods match that filter. Try a method number (e.g. 2001, 2004.7, 1014) or keyword.</p>
+          <p class="ipc-map-note">Per Section 4.6 of MIL-STD-883 and Section 1.3 of MIL-STD-750, specifications generally cite the base method number (e.g. <code>2001</code>) without the revision suffix (<code>.4</code>) so documents stay current automatically; both forms are searchable here.</p>
+        </section>
 
         <!-- Cross-Ecosystem Standard Equivalency Matrix -->
         <section id="equivalencySection" class="tools-card" aria-labelledby="equivalencyHeading">

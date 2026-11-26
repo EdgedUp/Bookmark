@@ -340,5 +340,89 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.viaTypes.length, 7);
 });
 
+test('MilSpecTestMethods covers complete MIL-STD-883, MIL-STD-750, and MIL-STD-202 listings with valid DLA URLs', () => {
+  const TestMethods = require(path.join(filesDir, 'test-methods-data.js'));
+  assert.equal(TestMethods.STANDARDS.length, 3);
+  assert.equal(TestMethods.METHODS.length, 355);
+
+  const byStd = { 'MIL-STD-883': 0, 'MIL-STD-750': 0, 'MIL-STD-202': 0 };
+  const uniqueKeys = new Set();
+  for (const tm of TestMethods.METHODS) {
+    assert.ok(tm.standard && tm.part && tm.method && tm.baseMethod && tm.title && tm.url, `Incomplete method: ${JSON.stringify(tm)}`);
+    assert.ok(Utils.isWebUrl(tm.url), `Invalid URL on ${tm.citation}: ${tm.url}`);
+    assert.ok(tm.url.startsWith('https://weaponssupportapps.dla.mil/'), `Non-DLA URL on ${tm.citation}: ${tm.url}`);
+    const key = `${tm.standard}:${tm.baseMethod}`;
+    assert.ok(!uniqueKeys.has(key), `Duplicate test method key: ${key}`);
+    uniqueKeys.add(key);
+    byStd[tm.standard]++;
+  }
+  assert.equal(byStd['MIL-STD-883'], 108);
+  assert.equal(byStd['MIL-STD-750'], 206);
+  assert.equal(byStd['MIL-STD-202'], 41);
+
+  // Verify specific user-requested methods and exact DLA part PDF links
+  const findMethod = (std, base) => TestMethods.METHODS.find((m) => m.standard === std && m.baseMethod === base);
+  const m2001 = findMethod('MIL-STD-883', '2001');
+  assert.equal(m2001.method, '2001.4');
+  assert.match(m2001.title, /Constant acceleration/i);
+  assert.equal(m2001.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
+
+  const m2004 = findMethod('MIL-STD-883', '2004');
+  assert.equal(m2004.method, '2004.7');
+  assert.match(m2004.title, /Lead integrity/i);
+  assert.equal(m2004.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
+
+  assert.equal(findMethod('MIL-STD-883', '1019').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-1.pdf');
+  assert.equal(findMethod('MIL-STD-883', '3015').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-3.pdf');
+  assert.equal(findMethod('MIL-STD-883', '4003').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-4.pdf');
+  assert.equal(findMethod('MIL-STD-883', '5004').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-5.pdf');
+
+  assert.equal(findMethod('MIL-STD-750', '1051').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-1.pdf');
+  assert.equal(findMethod('MIL-STD-750', '2052').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
+  assert.equal(findMethod('MIL-STD-750', '3470').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-3.pdf');
+  assert.equal(findMethod('MIL-STD-750', '4016').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-4.pdf');
+  assert.equal(findMethod('MIL-STD-750', '5002').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-5.pdf');
+});
+
+test('filterTestMethods and RFP scanner resolve MIL-STD-883/750/202 method numbers and citations', () => {
+  const TestMethods = require(path.join(filesDir, 'test-methods-data.js'));
+
+  const byExact = Tools.filterTestMethods(TestMethods.METHODS, '2001.4', 'all', 'all');
+  assert.equal(byExact.length, 1);
+  assert.equal(byExact[0].citation, 'MIL-STD-883 Method 2001.4');
+
+  const byBase = Tools.filterTestMethods(TestMethods.METHODS, '2004', 'all', 'all');
+  assert.ok(byBase.length >= 1);
+  assert.equal(byBase[0].method, '2004.7');
+
+  const byKeyword = Tools.filterTestMethods(TestMethods.METHODS, 'lead integrity', 'MIL-STD-883', 'Part 2');
+  assert.equal(byKeyword.length, 1);
+  assert.equal(byKeyword[0].method, '2004.7');
+
+  const tmIndex = TestMethods.METHODS.map((tm) => ({
+    source: 'Test Method',
+    number: tm.citation,
+    numberCompact: Utils.normalizeUnifiedSearchText(tm.citation),
+    title: tm.title,
+    subtitle: [tm.partLabel, tm.subGroup, tm.note].filter(Boolean).join(' · '),
+    metadata: `${tm.standard} · ${tm.pdfFile}`,
+    url: tm.url
+  }));
+  const text = 'Screen per MIL-STD-883 Method 2001.4 and MIL-STD-883 TM 2004. Discrete PIND per MIL-STD-750 Method 2052. Passive shock per MIL-STD-202-107 and legacy MIL-STD-202-102.';
+  const callouts = Tools.extractStandardCallouts(text);
+  const audit = Tools.auditCallouts(callouts, tmIndex);
+  const byRaw = new Map(audit.items.map((i) => [i.raw, i]));
+
+  assert.equal(byRaw.get('MIL-STD-883 Method 2001.4')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-883 Method 2001.4')?.match.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
+  assert.equal(byRaw.get('MIL-STD-883 TM 2004')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-883 TM 2004')?.match.number, 'MIL-STD-883 Method 2004.7');
+  assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.match.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
+  assert.equal(byRaw.get('MIL-STD-202-107')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-202-102')?.status, 'warning');
+});
+
+
 
 

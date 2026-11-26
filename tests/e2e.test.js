@@ -237,6 +237,30 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       pInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
       document.getElementById('tab-guides').click();
+      out.tmInitialRows = document.querySelectorAll('#testMethodsTableBody tr').length;
+      out.tmCountText = document.getElementById('testMethodsResultCount').textContent;
+
+      const tmInput = document.getElementById('testMethodSearchInput');
+      tmInput.value = '2001.4';
+      tmInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.tm2001Rows = document.querySelectorAll('#testMethodsTableBody tr').length;
+      out.tm2001Title = document.querySelector('#testMethodsTableBody .tm-title-cell strong')?.textContent || '';
+      out.tm2001Href = document.querySelector('#testMethodsTableBody .open-button')?.href || '';
+
+      const tmStd = document.getElementById('testMethodStandardFilter');
+      tmStd.value = 'MIL-STD-750';
+      tmStd.dispatchEvent(new Event('change'));
+      tmInput.value = '2052';
+      tmInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.tm750Href = document.querySelector('#testMethodsTableBody .open-button')?.href || '';
+      tmStd.value = 'all';
+      tmStd.dispatchEvent(new Event('change'));
+      tmInput.value = '';
+      tmInput.dispatchEvent(new Event('input'));
+      await sleep(120);
+
       out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
       const eqInput = document.getElementById('equivSearchInput');
       eqInput.value = 'DO-160G';
@@ -275,6 +299,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('openDlaAuthorityGuide').click();
       out.dlaShortcutBackTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
 
+      // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
+      document.getElementById('tab-search').click();
+      gInput.value = '2004.7';
+      gInput.dispatchEvent(new Event('input'));
+      await sleep(200);
+      out.globalTmFirstNumber = document.querySelector('#globalSearchResults .global-search-card h3')?.textContent || '';
+      out.globalTmFirstHref = document.querySelector('#globalSearchResults .global-search-card a.global-search-open')?.href || '';
+
       return out;
     })()`);
 
@@ -311,6 +343,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.scannerExportEnabled, true);
     assert.ok(result.paletteGlossaryCount >= 1);
     assert.match(result.paletteGlossaryTitle, /^ELDRS/);
+    assert.equal(result.tmInitialRows, 75);
+    assert.match(result.tmCountText, /355 indexed/);
+    assert.equal(result.tm2001Rows, 1);
+    assert.match(result.tm2001Title, /Constant acceleration/i);
+    assert.equal(result.tm2001Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
+    assert.equal(result.tm750Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
+    assert.equal(result.globalTmFirstNumber, 'MIL-STD-883 Method 2004.7');
+    assert.equal(result.globalTmFirstHref, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
     assert.equal(result.equivTotalRows, 12);
     assert.equal(result.equivDo160Rows, 3);
     assert.equal(result.cheatSheetAssuranceRha, 9);

@@ -146,6 +146,8 @@
     /\b5962[-MDPLRFGH]\d{5}(?:\d{2}[A-Z0-9]{3})?\b/gi,
     // JAN M38510 microcircuits
     /\bM38510\/\d{3,5}[A-Z0-9]{0,4}\b/gi,
+    // Explicit MIL-STD-883 / MIL-STD-750 / MIL-STD-202 test method callouts (e.g. "MIL-STD-883 Method 2001.4", "MIL-STD-750 TM 2052", "MIL-STD-202-107")
+    /\bMIL-STD-(?:883|750|202)[A-Z]?(?:\s*,?\s*(?:Method|TM)\s*\d{3,4}(?:\.\d+)?|-\d{3})\b/gi,
     // Military specifications, standards, handbooks
     /\bMIL-(?:PRF|DTL|STD|HDBK|SPEC|[A-Z])-\d+(?:\/\d+)?[A-Z]?(?:-\d+)?\b/gi,
     // IPC & IPC/WHMA standards (including IPC-7711/7721, IPC-A-610H, IPC-6012ES, IPC-6012EA, IPC-SM-840, IPC-T-50)
@@ -174,15 +176,24 @@
     var text = String(rawText || '');
     if (!text.trim()) return [];
     var found = new Map();
+    var coveredSpans = [];
 
     CALLOUT_PATTERNS.forEach(function (pattern) {
       pattern.lastIndex = 0;
       var match;
       while ((match = pattern.exec(text)) !== null) {
+        var spanStart = match.index;
+        var spanEnd = match.index + match[0].length;
+        var isContained = coveredSpans.some(function (span) {
+          return spanStart >= span[0] && spanEnd <= span[1];
+        });
+        if (isContained) continue;
+        coveredSpans.push([spanStart, spanEnd]);
+
         var raw = match[0].replace(/\s+/g, ' ').trim();
         var key = raw.toLocaleUpperCase();
-        var start = Math.max(0, match.index - 45);
-        var end = Math.min(text.length, match.index + raw.length + 45);
+        var start = Math.max(0, spanStart - 45);
+        var end = Math.min(text.length, spanEnd + 45);
         var snippet = text.slice(start, end).replace(/\s+/g, ' ').trim();
         if (start > 0) snippet = '…' + snippet;
         if (end < text.length) snippet += '…';
@@ -229,6 +240,11 @@
         addKey(byBaseCompact, compactKey(stripped.base), record);
         var strippedClean = stripTrailingRevision(cleanPart);
         addKey(byBaseCompact, compactKey(strippedClean.base), record);
+        var tmBaseMatch = part.match(/^(MIL-STD-(?:883|750|202))\s+Method\s+(\d{3,4})(?:\.\d+)?$/i);
+        if (tmBaseMatch) {
+          addKey(byBaseCompact, compactKey(tmBaseMatch[1] + ' Method ' + tmBaseMatch[2]), record);
+          addKey(byBaseCompact, compactKey(tmBaseMatch[1] + '-' + tmBaseMatch[2]), record);
+        }
       });
     });
 
@@ -262,6 +278,33 @@
           status = 'matched';
           note = 'Resolved SMD ' + (raw.length > 10 ? 'PIN' : 'number') + ' to DLA SMD 5962-' + smdPinMatch[2] +
             (match.revision && match.revision !== '-' ? ' (Rev ' + match.revision + ')' : '') + '.';
+        }
+      }
+
+      // 1b. Check if this is an explicit MIL-STD-883 / 750 / 202 test method callout
+      var tmCallout = raw.match(/^MIL-STD-(883|750|202)[A-Z]?(?:\s*,?\s*(?:Method|TM)\s*(\d{3,4}(?:\.\d+)?)|-(\d{3}))$/i);
+      if (!match && tmCallout) {
+        var tmStd = 'MIL-STD-' + tmCallout[1];
+        var tmNum = tmCallout[2] || tmCallout[3];
+        var tmBase = tmNum.split('.')[0];
+        var tmLookupKeys = [
+          compactKey(tmStd + ' Method ' + tmNum),
+          compactKey(tmStd + '-' + tmBase),
+          compactKey(tmStd + ' Method ' + tmBase)
+        ];
+        for (var tk = 0; tk < tmLookupKeys.length; tk++) {
+          var tmHits = byCompact.get(tmLookupKeys[tk]) || byBaseCompact.get(tmLookupKeys[tk]);
+          if (tmHits && tmHits.length) {
+            match = tmHits[0];
+            if (match.subtitle && /Cancelled|Superseded/i.test(match.subtitle)) {
+              status = 'warning';
+              note = match.number + ' — ' + match.subtitle;
+            } else {
+              status = 'matched';
+              note = 'Resolved to ' + match.number + ' (' + match.title + ') · ' + (match.metadata || 'DLA PDF') + '.';
+            }
+            break;
+          }
         }
       }
 
@@ -659,6 +702,57 @@
     });
   }
 
+  function filterTestMethods(methods, query, standardFilter, partFilter) {
+    var q = String(query || '').trim().toLocaleLowerCase();
+    var normalizedQuery = q.replace(/^(?:method|tm)\s*/i, '').trim();
+    var terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    var std = standardFilter || 'all';
+    var part = partFilter || 'all';
+
+    var filtered = (methods || []).filter(function (item) {
+      if (std !== 'all' && item.standard !== std) return false;
+      if (part !== 'all' && item.part !== part) return false;
+      if (!terms.length) return true;
+      var haystack = [
+        item.standard,
+        item.method,
+        item.baseMethod,
+        'method ' + item.method,
+        'method ' + item.baseMethod,
+        'tm ' + item.baseMethod,
+        'tm' + item.baseMethod,
+        item.citation,
+        item.title,
+        item.part,
+        item.partLabel,
+        item.subGroup,
+        item.pdfFile,
+        item.note
+      ].join(' ').toLocaleLowerCase();
+      return terms.every(function (t) { return haystack.indexOf(t) !== -1; });
+    });
+
+    if (!q) return filtered;
+
+    return filtered.slice().sort(function (a, b) {
+      function rank(item) {
+        var m = String(item.method || '').toLocaleLowerCase();
+        var bm = String(item.baseMethod || '').toLocaleLowerCase();
+        var cit = String(item.citation || '').toLocaleLowerCase();
+        var title = String(item.title || '').toLocaleLowerCase();
+        if (m === normalizedQuery || cit === q) return 4;
+        if (bm === normalizedQuery) return 3;
+        if (m.indexOf(normalizedQuery) === 0 || bm.indexOf(normalizedQuery) === 0) return 2;
+        if (title.indexOf(q) !== -1) return 1;
+        return 0;
+      }
+      var diff = rank(b) - rank(a);
+      if (diff !== 0) return diff;
+      if (a.standard !== b.standard) return a.standard.localeCompare(b.standard);
+      return Number(a.baseMethod) - Number(b.baseMethod);
+    });
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
@@ -670,7 +764,8 @@
     filterGlossary: filterGlossary,
     filterTestMatcher: filterTestMatcher,
     buildDlaAuthorityGuide: buildDlaAuthorityGuide,
-    filterEquivalencyMatrix: filterEquivalencyMatrix
+    filterEquivalencyMatrix: filterEquivalencyMatrix,
+    filterTestMethods: filterTestMethods
   };
 
   if (typeof module !== 'undefined' && module.exports) {

@@ -32,6 +32,12 @@
   var STANDARD_EQUIVALENCY_MATRIX = Data.STANDARD_EQUIVALENCY_MATRIX || [];
   var ENGINEERING_CHEAT_SHEETS = Data.ENGINEERING_CHEAT_SHEETS || {};
   var activeCheatSheet = 'assurance';
+  var TestMethodsData = window.MilSpecTestMethods || { STANDARDS: [], METHODS: [] };
+  var MIL_TEST_METHOD_STANDARDS = Array.isArray(TestMethodsData.STANDARDS) ? TestMethodsData.STANDARDS : [];
+  var MIL_TEST_METHODS = Array.isArray(TestMethodsData.METHODS) ? TestMethodsData.METHODS : [];
+  var TEST_METHOD_PAGE_SIZE = 75;
+  var visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+  var lastTestMethodMatches = [];
 
   var DEFAULT_DLA_SNAPSHOT_DATE = document.getElementById('dlaSnapshotNote').getAttribute('data-snapshot-date') || '';
   var DEFAULT_JEDEC_SNAPSHOT_DATE = document.getElementById('jedecSnapshotNote').getAttribute('data-snapshot-date') || '2026-11-19';
@@ -1139,6 +1145,9 @@
       renderGlobalSearchFreshness();
       renderGlobalSearch();
     } else if (tabId === 'tab-guides') {
+      populateTestMethodFilters();
+      renderTestMethodPartLinks();
+      renderTestMethods();
       populateGuideFilters();
       renderEquivalencyMatrix();
       renderCheatSheet(activeCheatSheet);
@@ -1705,6 +1714,31 @@
       });
     });
 
+    MIL_TEST_METHODS.forEach(function (tm) {
+      var subtitleParts = [tm.partLabel];
+      if (tm.subGroup) subtitleParts.push(tm.subGroup);
+      if (tm.note) subtitleParts.push(tm.note);
+      pushEntry({
+        source: 'Test Method',
+        favId: 'TM:' + tm.standard + ':' + tm.baseMethod,
+        number: tm.citation,
+        methodNumber: tm.method,
+        baseMethod: tm.baseMethod,
+        title: tm.title,
+        subtitle: subtitleParts.join(' · '),
+        metadata: tm.standard + ' · ' + tm.pdfFile,
+        searchText: [
+          tm.standard, tm.method, tm.baseMethod,
+          'method ' + tm.method, 'method ' + tm.baseMethod,
+          'tm ' + tm.baseMethod, 'tm' + tm.baseMethod,
+          tm.citation, tm.title, tm.part, tm.partLabel, tm.subGroup, tm.pdfFile, tm.note, 'test method dla'
+        ].filter(Boolean).join(' '),
+        url: tm.url,
+        actionLabel: tm.isDirectPdf ? ('Open ' + tm.pdfFile + ' ↗') : 'View DLA MIL-STD-202 ↗',
+        related: [tm.standard]
+      });
+    });
+
     savedLinks.forEach(function (link) {
       pushEntry({
         source: 'Saved',
@@ -1732,6 +1766,8 @@
 
   function searchUnifiedRecords(query, source, favoritesOnly) {
     var index = ensureGlobalSearchIndex();
+    var trimmedLower = String(query || '').trim().toLocaleLowerCase();
+    var normalizedMethodQuery = trimmedLower.replace(/^(?:method|tm)\s*/i, '').trim();
     var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
     var compactTerms = terms.map(Utils.normalizeUnifiedSearchText);
     var compactQuery = Utils.normalizeUnifiedSearchText(query);
@@ -1746,6 +1782,10 @@
         continue;
       }
       var score = terms.length ? Utils.scoreSearchMatch(record, terms, compactTerms, compactQuery) : 0;
+      if (record.source === 'Test Method' && normalizedMethodQuery) {
+        if (record.methodNumber === normalizedMethodQuery) score += 220;
+        else if (record.baseMethod === normalizedMethodQuery) score += 160;
+      }
       matches.push({ record: record, score: score });
     }
 
@@ -1837,7 +1877,7 @@
       var heading = document.createElement('div');
       heading.className = 'global-search-card-heading';
       var sourceLabel = document.createElement('span');
-      sourceLabel.className = 'global-source-chip source-' + record.source.toLocaleLowerCase();
+      sourceLabel.className = 'global-source-chip source-' + record.source.toLocaleLowerCase().replace(/\s+/g, '-');
       sourceLabel.textContent = record.source === 'Saved' ? 'Saved link' : record.source;
       heading.appendChild(sourceLabel);
 
@@ -3563,17 +3603,254 @@
     }
   }
 
+  /* -------------------- MIL-STD-883 / MIL-STD-750 / MIL-STD-202 Test Methods Browser -------------------- */
+
+  function renderTestMethodPartLinks() {
+    var container = document.getElementById('testMethodPartLinks');
+    if (!container) return;
+    container.replaceChildren();
+
+    MIL_TEST_METHOD_STANDARDS.forEach(function (std) {
+      var group = document.createElement('div');
+      group.className = 'test-method-part-group';
+
+      var head = document.createElement('div');
+      head.className = 'test-method-part-group-head';
+      var title = document.createElement('strong');
+      title.textContent = std.id;
+      var meta = document.createElement('span');
+      meta.textContent = std.title + ' (' + std.revision + ')';
+      head.appendChild(title);
+      head.appendChild(meta);
+      group.appendChild(head);
+
+      var links = document.createElement('div');
+      links.className = 'official-source-links';
+
+      if (std.mainPdfUrl && std.mainPdfUrl !== std.dlaPageUrl) {
+        var mainLink = document.createElement('a');
+        mainLink.href = std.mainPdfUrl;
+        mainLink.target = '_blank';
+        mainLink.rel = 'noopener noreferrer';
+        mainLink.textContent = 'Main Body (' + std.mainPdfUrl.split('/').pop() + ') ↗';
+        bindRecentTracking(mainLink, std.id + ' Main Body', std.mainPdfUrl, 'Test Method');
+        links.appendChild(mainLink);
+      }
+
+      (std.parts || []).forEach(function (part) {
+        if (!part.isDirectPdf) return;
+        var a = document.createElement('a');
+        a.href = part.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = part.id + ' (' + part.pdfFile + ') ↗';
+        a.title = std.id + ' ' + part.label;
+        bindRecentTracking(a, std.id + ' ' + part.id, part.url, 'Test Method');
+        links.appendChild(a);
+      });
+
+      var dlaPage = document.createElement('a');
+      dlaPage.href = std.dlaPageUrl;
+      dlaPage.target = '_blank';
+      dlaPage.rel = 'noopener noreferrer';
+      dlaPage.textContent = 'DLA ' + std.id + ' page ↗';
+      bindRecentTracking(dlaPage, std.id + ' DLA Index', std.dlaPageUrl, 'DLA');
+      links.appendChild(dlaPage);
+
+      group.appendChild(links);
+      container.appendChild(group);
+    });
+  }
+
+  function populateTestMethodPartFilter(selectedStandard) {
+    var partSelect = document.getElementById('testMethodPartFilter');
+    if (!partSelect) return;
+    var previous = partSelect.value || 'all';
+    partSelect.replaceChildren();
+
+    var allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'All parts / series';
+    partSelect.appendChild(allOpt);
+
+    var parts = [];
+    var seen = new Set();
+    MIL_TEST_METHOD_STANDARDS.forEach(function (std) {
+      if (selectedStandard && selectedStandard !== 'all' && std.id !== selectedStandard) return;
+      (std.parts || []).forEach(function (part) {
+        var key = selectedStandard && selectedStandard !== 'all' ? part.id : (std.id + ':' + part.id);
+        if (seen.has(part.id)) return;
+        seen.add(part.id);
+        var count = MIL_TEST_METHODS.filter(function (m) {
+          return (!selectedStandard || selectedStandard === 'all' || m.standard === selectedStandard) && m.part === part.id;
+        }).length;
+        parts.push({ id: part.id, label: (selectedStandard && selectedStandard !== 'all' ? part.label : part.id) + ' (' + count + ')' });
+        void key;
+      });
+    });
+
+    parts.forEach(function (p) {
+      var opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      partSelect.appendChild(opt);
+    });
+
+    partSelect.value = parts.some(function (p) { return p.id === previous; }) ? previous : 'all';
+  }
+
+  function populateTestMethodFilters() {
+    var stdSelect = document.getElementById('testMethodStandardFilter');
+    if (!stdSelect) return;
+    stdSelect.replaceChildren();
+
+    var allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'All standards (' + MIL_TEST_METHODS.length.toLocaleString() + ')';
+    stdSelect.appendChild(allOpt);
+
+    MIL_TEST_METHOD_STANDARDS.forEach(function (std) {
+      var count = MIL_TEST_METHODS.filter(function (m) { return m.standard === std.id; }).length;
+      var opt = document.createElement('option');
+      opt.value = std.id;
+      opt.textContent = std.id + ' (' + count.toLocaleString() + ')';
+      stdSelect.appendChild(opt);
+    });
+
+    populateTestMethodPartFilter('all');
+  }
+
+  function renderTestMethods() {
+    var tbody = document.getElementById('testMethodsTableBody');
+    if (!tbody) return;
+    var query = document.getElementById('testMethodSearchInput').value;
+    var stdFilter = document.getElementById('testMethodStandardFilter').value || 'all';
+    var partFilter = document.getElementById('testMethodPartFilter').value || 'all';
+    var terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+
+    var matches = Tools.filterTestMethods(MIL_TEST_METHODS, query, stdFilter, partFilter);
+    lastTestMethodMatches = matches;
+
+    var shown = matches.slice(0, visibleTestMethodsLimit);
+    tbody.replaceChildren();
+
+    shown.forEach(function (tm) {
+      var tr = document.createElement('tr');
+
+      var methodTd = document.createElement('td');
+      methodTd.className = 'tm-method-cell';
+      var methodBadge = document.createElement('span');
+      methodBadge.className = 'tm-method-badge';
+      appendHighlightedText(methodBadge, tm.method, terms);
+      methodTd.appendChild(methodBadge);
+      tr.appendChild(methodTd);
+
+      var titleTd = document.createElement('td');
+      titleTd.className = 'tm-title-cell';
+      var titleEl = document.createElement('strong');
+      appendHighlightedText(titleEl, tm.title, terms);
+      titleTd.appendChild(titleEl);
+      if (tm.subGroup || tm.note) {
+        var metaLine = document.createElement('span');
+        metaLine.className = 'tm-title-meta' + (tm.note && /Cancelled|Superseded/i.test(tm.note) ? ' is-warning' : '');
+        metaLine.textContent = [tm.subGroup, tm.note].filter(Boolean).join(' · ');
+        titleTd.appendChild(metaLine);
+      }
+      tr.appendChild(titleTd);
+
+      var stdTd = document.createElement('td');
+      stdTd.className = 'tm-part-cell';
+      var stdTag = document.createElement('span');
+      stdTag.className = 'tm-std-tag';
+      stdTag.textContent = tm.standard;
+      var partDesc = document.createElement('span');
+      partDesc.className = 'tm-part-label';
+      partDesc.textContent = tm.partLabel;
+      stdTd.appendChild(stdTag);
+      stdTd.appendChild(partDesc);
+      tr.appendChild(stdTd);
+
+      var actionsTd = document.createElement('td');
+      actionsTd.className = 'tm-actions-cell';
+      var actions = document.createElement('div');
+      actions.className = 'row-actions';
+
+      var favId = 'TM:' + tm.standard + ':' + tm.baseMethod;
+      actions.appendChild(createFavoriteButton(favId, tm.citation, function () {
+        if (initializedTabs['tab-search']) renderGlobalSearch();
+      }));
+
+      actions.appendChild(createCopyCitationButton({
+        number: tm.citation,
+        title: tm.title,
+        url: tm.url
+      }));
+
+      var openLink = document.createElement('a');
+      openLink.className = 'open-button' + (tm.isDirectPdf ? '' : ' is-detail');
+      openLink.href = tm.url;
+      openLink.target = '_blank';
+      openLink.rel = 'noopener noreferrer';
+      openLink.textContent = tm.isDirectPdf ? (tm.pdfFile + ' ↗') : 'DLA 202 list ↗';
+      openLink.title = 'Open ' + tm.standard + ' ' + tm.part + ' (' + tm.pdfFile + ') on DLA';
+      bindRecentTracking(openLink, tm.citation + ' — ' + tm.title, tm.url, 'Test Method');
+      actions.appendChild(openLink);
+
+      actionsTd.appendChild(actions);
+      tr.appendChild(actionsTd);
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('testMethodsResultCount').textContent =
+      'Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString() +
+      ' matching test method' + (matches.length === 1 ? '' : 's') +
+      ' (' + MIL_TEST_METHODS.length.toLocaleString() + ' indexed across MIL-STD-883, MIL-STD-750 & MIL-STD-202)';
+
+    var hasMore = shown.length < matches.length;
+    var loadMoreBtn = document.getElementById('testMethodsLoadMore');
+    loadMoreBtn.hidden = !hasMore;
+    document.getElementById('testMethodsShownCount').textContent = hasMore
+      ? ('Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString())
+      : '';
+    document.getElementById('testMethodsEmpty').hidden = matches.length > 0;
+    document.getElementById('exportTestMethodsCsv').disabled = matches.length === 0;
+    document.getElementById('copyTestMethodsMarkdown').disabled = matches.length === 0;
+  }
+
+  function exportTestMethodsCsv() {
+    if (!lastTestMethodMatches.length) return;
+    var headers = ['Standard', 'Method', 'Base Method', 'Title', 'Part', 'Sub-Group', 'DLA File', 'URL', 'Notes'];
+    var rows = lastTestMethodMatches.map(function (tm) {
+      return [tm.standard, tm.method, tm.baseMethod, tm.title, tm.partLabel, tm.subGroup, tm.pdfFile, tm.url, tm.note];
+    });
+    Storage.downloadFile('mil-std-test-methods.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported ' + lastTestMethodMatches.length.toLocaleString() + ' test methods to CSV.');
+  }
+
+  function copyTestMethodsMarkdown() {
+    if (!lastTestMethodMatches.length) return;
+    var subset = lastTestMethodMatches.slice(0, 200);
+    var headers = ['Citation', 'Title', 'Part', 'DLA PDF'];
+    var rows = subset.map(function (tm) {
+      return [tm.citation, tm.title, tm.partLabel, tm.url];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown table (' + subset.length.toLocaleString() + ' test methods).');
+    }).catch(function () { showToast('Could not copy Markdown table.'); });
+  }
+
   /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
 
   function getPaletteCommands() {
     return [
-      { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
+      { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, Test Methods, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
+      { type: 'Guide', title: 'MIL-STD-883 / 750 / 202 Test Methods (355 methods → DLA PDFs)', sub: 'Complete test method index linking straight to std883-1..5.pdf & std750-1..5.pdf', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('testMethodSearchInput').focus(); } },
       { type: 'Tab', title: 'IPC standards lifecycle', sub: '54 IPC & J-STD specs across design, fab, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
       { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
       { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, DoD ASSIST, SAE, RTCA, ECSS, Automotive & ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
       { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
       { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD PINs, audit RFP/drawing notes, and link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
-      { type: 'Tab', title: 'Reference & guides (Equivalency · Cheat Sheets · Matcher · Glossary)', sub: 'Compare DoD/NASA/ECSS/IPC/Auto specs, QML/MSL/Class tables, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('equivSearchInput').focus(); } },
+      { type: 'Tab', title: 'Reference & guides (Test Methods · Equivalency · Cheat Sheets · Glossary)', sub: '883/750/202 test methods, DoD/NASA/ECSS/IPC/Auto matrix, QML/MSL/Class tables, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodSearchInput').focus(); } },
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('equivalencySection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('equivSearchInput').focus(); } },
       { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · IPC Class · MSL · Finishes/Vias)', sub: 'Compact engineering tables for design & spec reviews', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('cheatSheetsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
@@ -3997,7 +4274,32 @@
     document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
-  // Reference & Guides listeners (Equivalency Matrix, Cheat Sheets, Test Matcher, DLA Authority, Glossary)
+  // Reference & Guides listeners (Test Methods, Equivalency Matrix, Cheat Sheets, Test Matcher, DLA Authority, Glossary)
+  document.getElementById('testMethodSearchInput').addEventListener('input', Utils.debounce(function () {
+    visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+    renderTestMethods();
+  }, 90));
+  document.getElementById('testMethodStandardFilter').addEventListener('change', function () {
+    visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+    populateTestMethodPartFilter(this.value);
+    renderTestMethods();
+  });
+  document.getElementById('testMethodPartFilter').addEventListener('change', function () {
+    visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+    renderTestMethods();
+  });
+  document.getElementById('testMethodsLoadMore').addEventListener('click', function () {
+    visibleTestMethodsLimit += TEST_METHOD_PAGE_SIZE;
+    renderTestMethods();
+  });
+  document.getElementById('exportTestMethodsCsv').addEventListener('click', exportTestMethodsCsv);
+  document.getElementById('copyTestMethodsMarkdown').addEventListener('click', copyTestMethodsMarkdown);
+  document.getElementById('openTestMethodsGuide').addEventListener('click', function () {
+    activatePrimaryTab('tab-guides', false);
+    document.getElementById('testMethodsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('testMethodSearchInput').focus();
+  });
+
   document.getElementById('equivSearchInput').addEventListener('input', Utils.debounce(renderEquivalencyMatrix, 90));
   Array.prototype.forEach.call(document.querySelectorAll('.cheat-sheet-tab'), function (btn) {
     btn.addEventListener('click', function () {
@@ -4047,7 +4349,7 @@
       else if (activeTabId === 'tab-jedec') jedecSearchInput.focus();
       else if (activeTabId === 'tab-industry') industrySearchInput.focus();
       else if (activeTabId === 'tab-tools') document.getElementById('decoderInput').focus();
-      else if (activeTabId === 'tab-guides') document.getElementById('equivSearchInput').focus();
+      else if (activeTabId === 'tab-guides') document.getElementById('testMethodSearchInput').focus();
       else if (activeTabId === 'tab-links') document.getElementById('savedLinksSearch').focus();
       else {
         activatePrimaryTab('tab-search', false);
@@ -4071,6 +4373,10 @@
     } else if (event.key === 'Escape' && activeElement === document.getElementById('decoderInput')) {
       activeElement.value = '';
       renderPartDecoder();
+    } else if (event.key === 'Escape' && activeElement === document.getElementById('testMethodSearchInput')) {
+      activeElement.value = '';
+      visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+      renderTestMethods();
     } else if (event.key === 'Escape' && activeElement === document.getElementById('equivSearchInput')) {
       activeElement.value = '';
       renderEquivalencyMatrix();
