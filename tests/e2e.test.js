@@ -356,6 +356,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.tutorialTantalumCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
       out.tutorialMlccCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.tutorialTabCount = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
 
       document.getElementById('subtab-authority').click();
       out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
@@ -477,6 +478,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorial55342Cards, 6);
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);
+    assert.equal(result.tutorialTabCount, 20);
     assert.equal(result.matcherBlackPadCards, 1);
     assert.equal(result.glossaryPindCards, 1);
     assert.equal(result.authorityJumpTab, 'tab-dla');

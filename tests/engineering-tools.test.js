@@ -440,6 +440,13 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(mlccTut.families.length, 6);
   assert.equal(mlccTut.decisionRows.length, 5);
   assert.equal(mlccTut.quiz.length, 3);
+  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 20);
+  Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
+    assert.ok(tut.id && tut.title);
+    assert.ok(tut.families.length >= 2);
+    assert.ok(tut.decisionRows.length >= 2);
+    assert.equal(tut.quiz.length, 3);
+  });
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {

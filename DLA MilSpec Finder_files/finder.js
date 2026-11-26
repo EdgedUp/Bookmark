@@ -4421,6 +4421,37 @@
         renderDeratingCalculator();
         var derSec = document.getElementById('deratingSection');
         if (derSec && derSec.scrollIntoView) derSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (item.action === 'cheatsheet') {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('cheatSheetsSection', false);
+        renderCheatSheet(item.value || 'assurance');
+      } else if (item.action === 'matcher') {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('matcherSection', false);
+        var mIn = document.getElementById('matcherSearchInput');
+        if (mIn) {
+          mIn.value = item.value || '';
+          renderTestMatcher();
+        }
+      } else if (item.action === 'authority') {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('dlaAuthoritySection', false);
+      } else if (item.action === 'bom') {
+        activatePrimaryTab('tab-tools', false);
+        var bomSec = document.getElementById('bomAuditorSection');
+        if (bomSec && bomSec.scrollIntoView) bomSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var bomIn = document.getElementById('bomInput');
+        if (bomIn) bomIn.focus();
+      } else if (item.action === 'rfp') {
+        activatePrimaryTab('tab-tools', false);
+        var rfpIn = document.getElementById('scannerTextInput');
+        if (rfpIn) {
+          if (rfpIn.scrollIntoView) rfpIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          rfpIn.focus();
+        }
+      } else if (item.action === 'equivalency') {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('equivalencySection', false);
       } else {
         openTestMethodSearch(item.q, item.std);
       }
@@ -5005,6 +5036,22 @@
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Ceramic Capacitors (BME & PME MLCC)', sub: '32535 / 123 / 55681, Class I vs II DC bias, flex cracking, LVH & ultrasonic CSAM screening', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('ceramic-mlcc'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-38535 & 38534 (QML ICs & Hybrids)', sub: 'QML-Q/V/Y/N vs Hybrid Class H/K, WLA, Element Eval App C, PIND & RHA', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf38535-38534'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-19500 Discretes (JAN–JANS)', sub: 'JAN/JANTX/JANTXV/JANS, JANHC/JANKC, MIL-STD-750, HTRB & RHA suffixes', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf19500-discretes'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Radiation Effects & RHA (TID, ELDRS & SEE)', sub: 'TM 1019, ELDRS in bipolar ICs, Displacement Damage & SEL/SEU/SEB/SEGR', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('radiation-rha'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Space & Military Magnetics (981 vs 27)', sub: 'MIL-STD-981 Class S vs MIL-PRF-27, SLDC, Type R flux, outgassing & corona', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('magnetics-981-27'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Connectors & Relays (38999, 83513 & 39016)', sub: 'Cd Finish W vs Ni/Mod 429, outgassing, relay miss-test & PIND/X-Ray', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('connectors-relays'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Tin Whiskers & Gold Embrittlement', sub: 'GEIA-STD-0005-2, SnPb alloying, AuSn₄ embrittlement & Hot-Solder-Dip (HSD)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tin-whiskers-au'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Auditing a BOM & SOW for Parts Control', sub: '4-step PDR/CDR audit playbook with RFP Scanner, BOM Auditor & Derating', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('bom-sow-audit'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Reading Military Part Numbers (PINs)', sub: 'Segment-by-segment anatomy of 5962, JAN, M55342, CDR & D38999 PINs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('reading-mil-pins'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Crystal Oscillators & Timing (55310)', sub: 'Class B vs Class S, swept quartz radiation hardness, PIND, aging & RGA', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('oscillators-55310'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Counterfeit Parts Avoidance (AS5553 / AS6171)', sub: 'Blacktopping, remarking, XRF, X-Ray, decapsulation & GIDEP reporting', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('counterfeit-as5553'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: PCB Finishes & Via Types (31032 / 6012 / 4761)', sub: 'ENIG Black Pad vs ENEPIG vs SnPb HASL, IPC-4761 Type VII & CAF', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('pcb-finishes-vias'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: MSL (J-STD-020) & Space Soldering (J-STD-001)', sub: 'MSL 1–6 floor life, popcorning, baking limits & J-STD-001ES cleanliness/SIR', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('msl-reflow-soldering'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: EMI/EMC, HIRF & Lightning (461G vs DO-160G)', sub: 'CE/CS/RE/RS vs Sec 20/21/22, LISNs, 360° backshells & TVS clamping', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('emi-hirf-lightning'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Destructive Physical Analysis (MIL-STD-1580)', sub: 'Lot DPA sequence (RGA before delid), bond pull, die shear & MLCC cross-sectioning', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('dpa-1580'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: ESD Physics & Controls (HBM, CDM & S20.20)', sub: 'TM 3015 / JS-001 HBM vs JS-002 CDM sub-ns failure & ANSI/ESD S20.20 ionization', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('esd-hbm-cdm'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Cross-Ecosystem Translation (DoD ↔ NASA ↔ ECSS ↔ Auto)', sub: 'Mapping DLA, NASA, ESA ECSS, IPC Space Addenda & AEC-Q100/Q200 gaps', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('cross-ecosystem'); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },

@@ -2715,6 +2715,1203 @@
           ]
         }
       ]
+    },
+    {
+      id: 'prf38535-38534',
+      title: 'MIL-PRF-38535 & 38534 (QML ICs & Hybrids)',
+      badge: 'QML-Q/V/Y · Class H/K · WLA · App C',
+      eyebrow: 'TUTORIAL 05 · MIL-PRF-38535 (QML ICs) & MIL-PRF-38534 (HYBRIDS)',
+      headline: 'QML-Q vs. QML-V vs. QML-Y vs. Class N and Hybrid Class H vs. Class K screening, WLA & Element Evaluation',
+      intro: 'MIL-PRF-38535 governs monolithic microcircuits on Standard Microcircuit Drawings (SMDs), while MIL-PRF-38534 governs multi-chip modules and hybrid microcircuits. Understanding the difference between QML-Q (Class B), QML-V (Class S), QML-Y (non-hermetic ceramic/high-density space), Class N (PEM), and Hybrid Class H vs. K prevents costly procurement and mission-assurance gaps.',
+      principles: [
+        { label: 'QML-Q vs. QML-V vs. QML-Y vs. Class N', detail: 'QML-Q is standard military/industrial hermetic (Class B equivalent). QML-V is full spaceflight (Class S equivalent: WLA, 100% PIND, X-ray, 240-hr burn-in, PDA ≤ 3%). QML-Y covers non-hermetic/flip-chip ceramic space ICs (e.g. FPGAs). Class N covers qualified plastic-encapsulated microcircuits (PEMs).' },
+        { label: 'Hybrid Class H vs. Class K (38534)', detail: 'Class H (military) vs. Class K (spaceflight): Class K mandates 100% Appendix C Element Evaluation (passive/active die lot screening), 100% PIND, 100% X-ray, 320-hr cumulative burn-in (160 hr + 160 hr), and RGA moisture verification.' },
+        { label: 'RHA Is Separate from QML-V', detail: 'Ordering a QML-V ("V") SMD part does NOT guarantee Radiation Hardness Assurance unless an RHA designator (M, D, P, L, R, F, G, H) is in the SMD PIN (e.g., 5962R0421501VXC).' }
+      ],
+      families: [
+        {
+          title: 'QML-V / QML-Y Screening Flow & Wafer Lot Acceptance (WLA)',
+          methods: [
+            { label: '38535 Screening Guide', action: 'guide', value: 'prf38535' },
+            { label: 'Decode 5962R0421501VXC', action: 'decode', value: '5962R0421501VXC' }
+          ],
+          stress: 'SEM metallization inspection, Wafer Lot Acceptance (TM 5007), 100% Internal Visual (TM 2010 Cond A), Temp Cycle, Constant Accel, PIND, Serialization, 240-hr Burn-In & X-Ray.',
+          catches: 'Step-coverage defects, loose cavity particles, marginal bond wires, and infant-mortality gate-oxide failures.',
+          whenToUse: 'Mandatory for EEE-INST-002 Level 1 monolithic ICs; if only QML-Q is available, formal upscreening + DPA/RGA/radiation lot testing is required.'
+        },
+        {
+          title: 'MIL-PRF-38534 Element Evaluation (Appendix C) & Class K Hybrids',
+          methods: [
+            { label: '38534 Screening Guide', action: 'guide', value: 'prf38534' },
+            { label: '883 TM 2010 (Internal Vis)', action: 'method', std: 'MIL-STD-883', q: '2010' }
+          ],
+          stress: 'Die-level wire-bond pull/shear, die shear, passive element screening, plus package-level PIND (TM 2020), X-ray (TM 2012), and 320-hr burn-in.',
+          catches: 'Weak chip-and-wire interconnects, epoxied die voids, and moisture/outgassing inside large hybrid packages.',
+          whenToUse: 'Use Class K for spaceflight hybrids/DC-DC converters; verify RGA (TM 1018, ≤5,000 ppm H₂O) on every sealed hybrid lot.'
+        },
+        {
+          title: 'Class N (PEMs) & Non-Hermetic QML-Y Trade-Offs',
+          methods: [
+            { label: '883 TM 1018 (RGA)', action: 'method', std: 'MIL-STD-883', q: '1018' },
+            { label: 'MSL Cheat Sheet', action: 'cheatsheet', value: 'msl' }
+          ],
+          stress: 'Moisture ingress (J-STD-020 MSL), HAST/bHAST (85 °C/85% RH or 130 °C/85% RH), and mold-compound delamination under reflow.',
+          catches: 'Popcorning, Al bond-pad corrosion from halide/moisture ingress, and gold-aluminum purple-plague intermetallics.',
+          whenToUse: 'Class N PEMs require CSAM, bHAST, and strict MSL dry-pack control; QML-Y provides space-grade flip-chip/column-grid pedigree without a hermetic lid.'
+        },
+        {
+          title: 'Group A–E QCI: Life Test, Package & RHA Verification',
+          methods: [
+            { label: '883 TM 1005 (Life)', action: 'method', std: 'MIL-STD-883', q: '1005' },
+            { label: '883 TM 1019 (TID)', action: 'method', std: 'MIL-STD-883', q: '1019' }
+          ],
+          stress: '1,000-hr HTOL (TM 1005), mechanical shock/vibration/salt atmosphere (Group D), and radiation lot acceptance (Group E).',
+          catches: 'Long-term wear-out, package lead fatigue, and lot-to-lot TID/ELDRS drift.',
+          whenToUse: 'Review Group C/D/E QCI currency and Certificate of Conformance (CoC) for every flight procurement.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Level 1 monolithic IC with 100 krad(Si) RHA', cite: 'MIL-PRF-38535 QML-V with RHA "R" (e.g., 5962R...VXC)', phase: 'Spaceflight L1', pitfall: 'Omitting the RHA letter ("-") delivers an un-tested radiation lot.', action: 'decode', value: '5962R0421501VXC' },
+        { scenario: 'Spaceflight hybrid DC-DC converter or multi-chip module', cite: 'MIL-PRF-38534 Class K (with App C Element Eval & RGA)', phase: 'Spaceflight L1', pitfall: 'Ordering Class H without PIND/X-ray/320-hr burn-in upscreening.', action: 'guide', value: 'prf38534' },
+        { scenario: 'High-density space FPGA/ASIC in non-hermetic ceramic CCGA', cite: 'MIL-PRF-38535 QML-Y', phase: 'Spaceflight L1', pitfall: 'Confusing QML-Y (space non-hermetic ceramic) with Class N (PEM).', action: 'guide', value: 'prf38535' },
+        { scenario: 'Military / avionics hermetic IC (non-space)', cite: 'MIL-PRF-38535 QML-Q (Class B equivalent)', phase: 'High-Rel / Mil', pitfall: 'Assuming QML-Q includes PIND or WLA.', action: 'guide', value: 'prf38535' }
+      ],
+      pitfalls: [
+        'Assuming QML-V ("V") includes radiation hardness—RHA is an independent code (M/D/P/L/R/F/G/H) in the SMD PIN.',
+        'Ordering MIL-PRF-38534 Class H hybrids for a Class 1 space mission without Element Evaluation, 100% PIND, X-ray, and RGA.',
+        'Allowing Class N PEMs into spaceflight hardware without CSAM, MSL control, and EEE-INST-002 PEM evaluation.',
+        'Skipping Group D/E QCI verification or accepting unserialized QML-Q parts as QML-V equivalents.'
+      ],
+      quiz: [
+        {
+          question: 'Which MIL-PRF-38535 class designates a space-level monolithic IC with Wafer Lot Acceptance, 100% PIND, X-ray, and 240-hr burn-in?',
+          options: [
+            { text: 'QML-Q', correct: false, feedback: 'QML-Q is military Class B equivalent without WLA or 100% PIND.' },
+            { text: 'QML-V', correct: true, feedback: 'Correct! QML-V is the full spaceflight hermetic Class S equivalent.' },
+            { text: 'Class N', correct: false, feedback: 'Class N designates plastic-encapsulated microcircuits (PEMs).' }
+          ]
+        },
+        {
+          question: 'In MIL-PRF-38534 Class K hybrids, what does Appendix C govern?',
+          options: [
+            { text: 'Element Evaluation (die & passive lot screening before hybrid assembly)', correct: true, feedback: 'Correct! Appendix C ensures every active die and passive chip inside the hybrid is lot-screened prior to build.' },
+            { text: 'Pure-tin whisker plating thickness', correct: false, feedback: 'Pure tin is prohibited; Appendix C is Element Evaluation.' },
+            { text: 'Box-level MIL-STD-461G EMI limits', correct: false, feedback: 'MIL-PRF-38534 is a hybrid microcircuit spec, not box-level EMI.' }
+          ]
+        },
+        {
+          question: 'Does ordering a QML-V ("V") SMD part automatically guarantee 100 krad(Si) radiation tolerance?',
+          options: [
+            { text: 'Yes — all QML-V parts are 100 krad', correct: false, feedback: 'No! RHA is specified separately from QML-V.' },
+            { text: 'No — an RHA designator (e.g. R = 100 krad) must be explicitly present in the SMD PIN', correct: true, feedback: 'Correct! Without the RHA code (M/D/P/L/R/F/G/H), the part has no guaranteed radiation lot acceptance.' },
+            { text: 'Only if it is in a DIP package', correct: false, feedback: 'Package style does not confer radiation hardness.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'prf19500-discretes',
+      title: 'MIL-PRF-19500 Discretes (JAN–JANS)',
+      badge: 'JAN · JANTX · JANTXV · JANS · 750 · App D/E',
+      eyebrow: 'TUTORIAL 06 · MIL-PRF-19500 DISCRETE SEMICONDUCTORS',
+      headline: 'JAN, JANTX, JANTXV, JANS & JANHC/JANKC screening, MIL-STD-750 flows, HTRB & RHA suffixes',
+      intro: 'MIL-PRF-19500 governs discrete diodes, Zeners, BJTs, JFETs, and power MOSFETs using MIL-STD-750 test methods. Selecting the right quality level (JAN, JANTX, JANTXV, JANS) and die level (JANHC/JANKC) determines whether you get unscreened commercial-equivalent lots or serialized space-qualified parts with wafer acceptance.',
+      principles: [
+        { label: 'JAN → JANTX → JANTXV → JANS', detail: 'JAN = Group A/B/C sample only (no 100% screening). JANTX = 100% Temp Cycle, Burn-In, Hermetic Seal. JANTXV = adds 100% Pre-Cap Internal Visual. JANS = Spaceflight: serialization, Wafer Lot Acceptance (App D/E), SEM, PIND, X-ray, HTRB + Burn-In, PDA ≤ 2%.' },
+        { label: 'MIL-STD-750 (Not 883)', detail: 'Discrete semiconductors use MIL-STD-750 test methods (e.g., TM 1038 Burn-In, TM 1051 Temp Cycle, TM 1071 Seal, TM 2052 PIND, TM 1019 Radiation), not MIL-STD-883.' },
+        { label: 'RHA Discretes (e.g. JANSR)', detail: 'Radiation-hardened discretes insert the RHA code right after JANS/JANTXV (e.g. JANSR2N7470 = JANS + 100 krad(Si)), and power MOSFETs also require SEB/SEGR characterization.' }
+      ],
+      families: [
+        {
+          title: 'Screening Tier Escalation: JAN vs. JANTX vs. JANTXV vs. JANS',
+          methods: [
+            { label: '19500 Screening Guide', action: 'guide', value: 'prf19500' },
+            { label: 'Decode JANTXV2N2222A', action: 'decode', value: 'JANTXV2N2222A' }
+          ],
+          stress: '100% Pre-Cap Visual (JANTXV/JANS), PIND & X-Ray (JANS cavity), HTRB + Power Burn-In (160–240 hr), and 100% delta-parameter screening.',
+          catches: 'Die cracks, wire-bond lift, cavity debris, and high-voltage surface-channel inversion (HTRB).',
+          whenToUse: 'Use JANS (or JANSR for radiation) for EEE-INST-002 Level 1; JANTXV is the standard military baseline (requires upscreening for Level 1).'
+        },
+        {
+          title: 'Die-Level Procurement: JANHC vs. JANKC for Hybrids',
+          methods: [
+            { label: '750 TM 2072 (Die Visual)', action: 'method', std: 'MIL-STD-750', q: '2072' },
+            { label: '750 TM 1038 (Burn-In)', action: 'method', std: 'MIL-STD-750', q: '1038' }
+          ],
+          stress: 'Wafer lot SEM, bondability, and 100% die visual inspection (JANKC adds space-level wafer lot acceptance & element evaluation).',
+          catches: 'Probe-mark damage, metallization corrosion, and bond-pad lift on bare die.',
+          whenToUse: 'Specify JANKC (not JANHC) for Class K spaceflight hybrids under MIL-PRF-38534.'
+        },
+        {
+          title: 'Discrete Derating: Tj ≤ 110 °C, 75% Voltage & 50% Power',
+          methods: [
+            { label: 'Derating Calculator (Discrete)', action: 'derating', value: 'discrete' }
+          ],
+          stress: 'Junction temperature Tj, Vds/Vce/Vrrm blocking voltage, and steady-state/pulse SOA current.',
+          catches: 'Thermal runaway, secondary breakdown in BJTs, and gate-oxide/avalanche stress in MOSFETs.',
+          whenToUse: 'EEE-INST-002 Level 1 caps Vds/Vce/Vrrm at ≤75%, power/current at ≤50%, and Tj at ≤110 °C (or 40 °C below Tj(max)).'
+        },
+        {
+          title: 'Radiation in Discretes: TID, Displacement Damage & SEB/SEGR',
+          methods: [
+            { label: 'Decode JANSR2N7470', action: 'decode', value: 'JANSR2N7470' },
+            { label: '750 TM 1019 (Radiation)', action: 'method', std: 'MIL-STD-750', q: '1019' }
+          ],
+          stress: 'Threshold voltage Vth shift (TID), hFE gain degradation (Displacement Damage in BJTs/optocouplers), and heavy-ion Single-Event Burnout/Gate Rupture (SEB/SEGR).',
+          catches: 'MOSFET failing to turn off/on after TID and catastrophic drain-source burnout from heavy ions.',
+          whenToUse: 'Always check SEB/SEGR SOA curves on space power MOSFETs—even JANSR parts require voltage derating in heavy-ion environments.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Level 1 diode or transistor (non-rad or rad)', cite: 'JANS (e.g. JANS1N4148-1) or JANSR (e.g. JANSR2N7470)', phase: 'Spaceflight L1', pitfall: 'Using JANTXV without PIND, X-ray, SEM, and serialized burn-in upscreening.', action: 'decode', value: 'JANS1N4148-1' },
+        { scenario: 'Standard military / avionics discrete (100% screened + pre-cap)', cite: 'JANTXV (e.g. JANTXV2N2222A)', phase: 'High-Rel / Mil', pitfall: 'Ordering JAN (sample-only) or JANTX (no pre-cap visual) when JANTXV is required.', action: 'decode', value: 'JANTXV2N2222A' },
+        { scenario: 'Bare discrete die for Class K space hybrid', cite: 'JANKC (MIL-PRF-19500 Appendix H)', phase: 'Space Hybrid', pitfall: 'Ordering JANHC (Class H equivalent) for a Class K build.', action: 'guide', value: 'prf19500' },
+        { scenario: 'Verify Level 1 voltage, power & Tj margin on a 100 V MOSFET', cite: 'Max 75 V Vds, 50% Power, Tj ≤ 110 °C', phase: 'Design / Derating', pitfall: 'Ignoring SEB/SEGR heavy-ion derating on high-voltage space MOSFETs.', action: 'derating', value: 'discrete' }
+      ],
+      pitfalls: [
+        'Confusing JAN (no 100% screening) with JANTX/JANTXV/JANS on flight BOMs.',
+        'Citing MIL-STD-883 test methods instead of MIL-STD-750 for discrete semiconductors.',
+        'Using JANTXV parts in cavity packages (TO-18/TO-39) on space missions without 100% PIND and X-ray.',
+        'Assuming a JANSR MOSFET can run at 75% Vds under heavy ions without checking its SEB/SEGR Safe Operating Area.'
+      ],
+      quiz: [
+        {
+          question: 'What does the "V" in JANTXV2N2222A add over JANTX?',
+          options: [
+            { text: '100% Pre-Cap Internal Visual Inspection', correct: true, feedback: 'Correct! "V" adds 100% internal visual inspection prior to lid/package sealing.' },
+            { text: '100 krad(Si) Radiation Hardness Assurance', correct: false, feedback: 'RHA is indicated by M/D/P/L/R/F/G/H, not "V".' },
+            { text: 'Space-level serialization and PIND', correct: false, feedback: 'Serialization, SEM, WLA, and PIND are JANS requirements.' }
+          ]
+        },
+        {
+          question: 'Which MIL-STD governs test methods for MIL-PRF-19500 discrete semiconductors?',
+          options: [
+            { text: 'MIL-STD-883', correct: false, feedback: 'MIL-STD-883 governs microcircuits/hybrids, not discretes.' },
+            { text: 'MIL-STD-750', correct: true, feedback: 'Correct! MIL-STD-750 is the test method standard for discrete semiconductors.' },
+            { text: 'MIL-STD-202', correct: false, feedback: 'MIL-STD-202 governs passive and electromechanical parts.' }
+          ]
+        },
+        {
+          question: 'In JANSR2N7470, what does the "R" signify?',
+          options: [
+            { text: 'Established Reliability 0.01%/1,000 hr', correct: false, feedback: 'MIL-PRF-19500 uses RHA codes after JANS/JANTXV.' },
+            { text: '100 krad(Si) Radiation Hardness Assurance (RHA)', correct: true, feedback: 'Correct! R = 100 krad(Si) TID RHA.' },
+            { text: 'Pure-tin RoHS finish', correct: false, feedback: 'Pure tin is prohibited in JANS spaceflight parts.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'radiation-rha',
+      title: 'Radiation Effects & RHA (TID, ELDRS & SEE)',
+      badge: 'TM 1019 · ELDRS · DD · SEU/SEL/SEB',
+      eyebrow: 'TUTORIAL 07 · RADIATION EFFECTS & RHA',
+      headline: 'Understanding TID, ELDRS, Displacement Damage (DD), Single-Event Effects (SEE) & RHA codes',
+      intro: 'Space and nuclear electronics face cumulative ionization (TID), low-dose-rate enhancement (ELDRS), lattice damage (DD), and transient/destructive single-ion strikes (SEE). Reading RHA codes accurately and matching test methods to technology physics is essential for mission survival.',
+      principles: [
+        { label: 'TID & ELDRS (TM 1019)', detail: 'Total Ionizing Dose (krad(Si)) shifts MOSFET Vth and increases leakage. Bipolar/linear ICs (op-amps, comparators, regulators) often suffer Enhanced Low Dose Rate Sensitivity (ELDRS)—degrading far worse at space dose rates (≤10 mrad(Si)/s) than at standard high-rate lab Co-60 testing.' },
+        { label: 'Displacement Damage (DD)', detail: 'Protons and neutrons knock silicon atoms out of lattice sites, reducing minority-carrier lifetime—severely degrading optocoupler CTR, solar cells, LEDs, and BJT current gain (hFE).' },
+        { label: 'Single-Event Effects (SEE)', detail: 'Heavy ions/protons cause soft upsets (SEU, SET, SEFI) or destructive latchup/burnout/gate rupture (SEL, SEB, SEGR). Note that SMD RHA codes (M/D/P/L/R/F/G/H) only certify TID—SEE requires separate heavy-ion/proton data!' }
+      ],
+      families: [
+        {
+          title: 'SMD / JANS RHA Designators (M, D, P, L, R, F, G, H)',
+          methods: [
+            { label: 'QML / RHA Cheat Sheet', action: 'cheatsheet', value: 'assurance' },
+            { label: 'Decode 5962R0421501VXC', action: 'decode', value: '5962R0421501VXC' }
+          ],
+          stress: 'M (3 krad), D (10 krad), P (30 krad), L (50 krad), R (100 krad), F (300 krad), G (500 krad), H (1,000 krad).',
+          catches: 'Uncharacterized wafer-lot-to-lot TID drift in commercial or non-RHA military parts.',
+          whenToUse: 'Match RHA level to mission dose × Radiation Design Margin (RDM, typically 2×); verify RLAT (Radiation Lot Acceptance Testing) currency.'
+        },
+        {
+          title: 'ELDRS in Bipolar & BiCMOS Linear ICs (TM 1019 Condition D)',
+          methods: [
+            { label: '883 TM 1019 (TID/ELDRS)', action: 'method', std: 'MIL-STD-883', q: '1019' },
+            { label: '750 TM 1019 (Discrete TID)', action: 'method', std: 'MIL-STD-750', q: '1019' }
+          ],
+          stress: 'Low-dose-rate (≤10 mrad(Si)/s) vs. high-dose-rate (50–300 rad(Si)/s) Co-60 irradiation.',
+          catches: 'Input bias current explosion, offset drift, and functional collapse in bipolar op-amps/regulators at orbital dose rates.',
+          whenToUse: 'Never accept high-dose-rate-only TID data for bipolar linear ICs unless the part is proven ELDRS-free or tested per TM 1019 Condition D.'
+        },
+        {
+          title: 'Destructive SEE: SEL, SEB & SEGR',
+          methods: [
+            { label: 'Failure-Test Matcher', action: 'matcher', value: 'radiation' }
+          ],
+          stress: 'High-LET heavy-ion strikes in CMOS parasitic SCRs (SEL) or power MOSFET drift/gate regions (SEB/SEGR).',
+          catches: 'Catastrophic latchup over-current, drain-source burnout, or gate-oxide rupture.',
+          whenToUse: 'Verify SEL-immune LET threshold (typically ≥ 37–75 MeV·cm²/mg) or implement current-limiting/latchup-protection switches; derate power MOSFET Vds per SEB/SEGR SOA.'
+        },
+        {
+          title: 'Non-Destructive SEE: SEU, SET & Optocoupler DD',
+          methods: [
+            { label: 'Decode JANSR2N7470', action: 'decode', value: 'JANSR2N7470' }
+          ],
+          stress: 'Single-Event Upsets (bit flips), Single-Event Transients (analog/comparator glitches), and proton fluence displacement damage.',
+          catches: 'Corrupted memory/registers, spurious power-supply resets, and optocoupler CTR collapse.',
+          whenToUse: 'Mitigate SEU/SET with TMR/EDAC/RC filtering and select high-CTR-margin or rad-hard optocouplers/isolators.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Bipolar op-amp / comparator / voltage reference for orbital mission', cite: 'Verify TM 1019 Low-Dose-Rate (≤10 mrad/s) ELDRS data or ELDRS-free RHA', phase: 'Parts Selection', pitfall: 'Relying on 100 rad/s high-rate Co-60 data for bipolar linear ICs.', action: 'method', std: 'MIL-STD-883', q: '1019' },
+        { scenario: 'CMOS FPGA / SRAM / Processor in LEO or GEO', cite: 'Verify BOTH RHA TID code AND Heavy-Ion SEL/SEU data', phase: 'Parts Selection', pitfall: 'Assuming an SMD "R" code guarantees SEL/SEU immunity.', action: 'cheatsheet', value: 'assurance' },
+        { scenario: 'Power MOSFET in primary bus or DC-DC converter', cite: 'JANSR + Heavy-Ion SEB/SEGR SOA derating', phase: 'Design / Parts', pitfall: 'Running at 75% Vds without checking SEB/SEGR onset voltage.', action: 'decode', value: 'JANSR2N7470' }
+      ],
+      pitfalls: [
+        'Assuming SMD RHA codes (M/D/P/L/R/F/G/H) certify SEE (SEL/SEU/SEB/SEGR)—they only certify TID.',
+        'Using high-dose-rate Co-60 TID results to qualify bipolar linear ICs susceptible to ELDRS.',
+        'Overlooking Displacement Damage (DD) in optocouplers, phototransistors, and bipolar power transistors in proton-rich orbits.',
+        'Using biased-only TID data when unbiased (worst-case for some bipolar/CMOS) or worst-case bias conditions apply.'
+      ],
+      quiz: [
+        {
+          question: 'What does an RHA designator (e.g., "R" = 100 krad(Si)) on a 5962 SMD part certify?',
+          options: [
+            { text: 'Total Ionizing Dose (TID) lot acceptance only — NOT Single-Event Effects (SEE)', correct: true, feedback: 'Correct! SMD RHA codes certify TID; SEL/SEU/SEB/SEGR must be verified from separate SEE test data.' },
+            { text: 'Complete immunity to Single-Event Latchup (SEL)', correct: false, feedback: 'SEL is a heavy-ion/proton effect not covered by the TID RHA code.' },
+            { text: '100% neutron displacement damage immunity', correct: false, feedback: 'RHA codes on SMDs govern TID per TM 1019.' }
+          ]
+        },
+        {
+          question: 'Which device family is most notorious for Enhanced Low Dose Rate Sensitivity (ELDRS)?',
+          options: [
+            { text: 'Class I NP0 ceramic capacitors', correct: false, feedback: 'MLCCs are not sensitive to ELDRS.' },
+            { text: 'Bipolar and BiCMOS linear ICs (op-amps, comparators, linear regulators)', correct: true, feedback: 'Correct! Bipolar/BiCMOS linear ICs can degrade much more severely at low space dose rates than in rapid lab tests.' },
+            { text: 'Thick-film chip resistors', correct: false, feedback: 'Chip resistors are essentially insensitive to TID/ELDRS.' }
+          ]
+        },
+        {
+          question: 'Which radiation mechanism severely degrades optocoupler Current Transfer Ratio (CTR) in proton/neutron environments?',
+          options: [
+            { text: 'Displacement Damage (DD / NIEL)', correct: true, feedback: 'Correct! Non-ionizing energy loss creates lattice defects that kill minority-carrier lifetime in LEDs/phototransistors.' },
+            { text: 'Electrostatic Discharge (CDM)', correct: false, feedback: 'CDM is a manufacturing ESD event, not a space radiation mechanism.' },
+            { text: 'Tin-whisker growth', correct: false, feedback: 'Tin whiskers are a metallurgical issue, not a radiation mechanism.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'magnetics-981-27',
+      title: 'Space & Military Magnetics (981 vs. 27)',
+      badge: 'MIL-STD-981 · MIL-PRF-27 · SLDC · Outgassing',
+      eyebrow: 'TUTORIAL 08 · SPACE & MILITARY MAGNETICS',
+      headline: 'When to use MIL-STD-981 Class S vs. MIL-PRF-27: SLDC, corona, 25-cycle thermal shock & outgassing',
+      intro: 'Inductors and transformers behave differently from monolithic components because they combine magnet wire, bobbin/tape insulation, ferrite/powdered-iron cores, potting compounds, and solder joints. MIL-PRF-27 covers general military magnetics, whereas MIL-STD-981 governs custom spaceflight magnetics with strict process, outgassing, and screening controls.',
+      principles: [
+        { label: 'MIL-STD-981 Class S vs. MIL-PRF-27', detail: 'MIL-PRF-27 (Grades 4/5/6, Levels M/C/T) is a catalog/performance spec. MIL-STD-981 Class S (spaceflight) adds mandatory Source/Lot Design Control (SLDC), Type R rosin flux only, 25-cycle thermal shock, 168-hr burn-in, 2-axis X-ray, and ASTM E595 outgassing.' },
+        { label: 'Insulation, Corona & Outgassing', detail: 'Potting/varnish voids trap air that ionizes (corona / partial discharge) at high voltage or partial vacuum, while unbaked epoxies outgas CVCM/TML onto optics and thermal surfaces.' },
+        { label: 'Thermal & Dielectric Derating', detail: 'EEE-INST-002 Level 1 limits working dielectric voltage to ≤70% and keeps hotspot temperature (ambient + I²R + core loss rise) ≥25 °C below the insulation class rating.' }
+      ],
+      families: [
+        {
+          title: 'MIL-STD-981 Class B vs. Class S & SLDC Control',
+          methods: [
+            { label: 'MIL-STD-981 Screening Guide', action: 'guide', value: 'std981' },
+            { label: 'MIL-PRF-27 Screening Guide', action: 'guide', value: 'prf27' }
+          ],
+          stress: '25-cycle thermal shock (-55/+125 °C), 168-hr burn-in at rated temp/load, 2-axis X-ray, and Group A/B qualification.',
+          catches: 'Cracked ferrite cores, solder-joint voids inside potted housings, and magnet-wire insulation pinholes.',
+          whenToUse: 'Use MIL-STD-981 Class S for all custom spaceflight transformers/inductors; MIL-PRF-27 requires major upscreening for Level 1.'
+        },
+        {
+          title: 'Construction: Magnet Wire, Flux, Potting & Outgassing (ASTM E595)',
+          methods: [
+            { label: '202 TM 107 (Thermal Shock)', action: 'method', std: 'MIL-STD-202', q: '107' }
+          ],
+          stress: 'Vacuum thermal exposure (TML ≤ 1.0%, CVCM ≤ 0.10%) and flux-residue corrosion prevention.',
+          catches: 'Corrosive activated-flux entrapment in windings and condensable outgassing contamination.',
+          whenToUse: 'Enforce Type R non-activated rosin flux and NASA/ASTM E595 approved potting/tapes.'
+        },
+        {
+          title: 'Electrical Performance: Core Saturation, Corona & Derating',
+          methods: [
+            { label: 'Derating Calculator (Magnetics)', action: 'derating', value: 'magnetics' }
+          ],
+          stress: 'DC bias + peak AC flux saturation, inter-winding Hi-Pot / corona inception, and hotspot temperature rise.',
+          catches: 'Core saturation at cold/hot extremes and partial-discharge insulation breakdown in low-pressure/vacuum.',
+          whenToUse: 'Verify B_max margin across -55 °C to +125 °C and keep hotspot ≥25 °C below insulation class.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Custom flyback/forward transformer for Level 1 spacecraft', cite: 'MIL-STD-981 Class S (with SLDC & ASTM E595)', phase: 'Spaceflight L1', pitfall: 'Procuring MIL-PRF-27 catalog parts without 25-cyc thermal shock, X-ray & outgassing.', action: 'guide', value: 'std981' },
+        { scenario: 'Military ground/airborne inductor (non-space)', cite: 'MIL-PRF-27 Grade 4/5, Level C or T', phase: 'High-Rel / Mil', pitfall: 'Verify encapsulation grade (4/5 = encapsulated, 6 = open) matches humidity/altitude.', action: 'guide', value: 'prf27' },
+        { scenario: 'Check hotspot & working-voltage derating on magnetics', cite: '≤70% V, ≥25 °C below insulation class', phase: 'Design / Derating', pitfall: 'Forgetting to add copper I²R + core loss rise to max ambient.', action: 'derating', value: 'magnetics' }
+      ],
+      pitfalls: [
+        'Using MIL-PRF-27 Level M catalog magnetics on Level 1 spaceflight hardware without MIL-STD-981 Class S screening.',
+        'Allowing activated OA/RA fluxes in magnetics windings where residue cannot be flushed.',
+        'Neglecting ASTM E595 outgassing (TML ≤ 1%, CVCM ≤ 0.1%) on potted/varnished inductors.',
+        'Testing high-voltage transformers only at sea level without checking partial-discharge/corona margin.'
+      ],
+      quiz: [
+        {
+          question: 'Which specification governs custom spaceflight magnetics with mandatory SLDC, Type R flux, 25-cycle thermal shock, and X-ray?',
+          options: [
+            { text: 'MIL-STD-981 Class S', correct: true, feedback: 'Correct! MIL-STD-981 Class S is the spaceflight magnetics standard.' },
+            { text: 'MIL-PRF-55342', correct: false, feedback: 'MIL-PRF-55342 is chip resistors.' },
+            { text: 'MIL-DTL-83513', correct: false, feedback: 'MIL-DTL-83513 is Micro-D connectors.' }
+          ]
+        },
+        {
+          question: 'Why does MIL-STD-981 restrict soldering flux in magnetics assembly to Type R (rosin)?',
+          options: [
+            { text: 'Activated fluxes trapped inside tight windings cause long-term wire corrosion', correct: true, feedback: 'Correct! Halide/acid activators cannot be reliably cleaned from multi-layer windings.' },
+            { text: 'Type R lowers the Curie temperature of ferrite', correct: false, feedback: 'Flux has no effect on ferrite Curie temperature.' },
+            { text: 'Type R eliminates the need for thermal shock testing', correct: false, feedback: 'Thermal shock is still mandatory.' }
+          ]
+        },
+        {
+          question: 'Under EEE-INST-002 Level 1, how much temperature margin is required below the magnetics insulation class rating?',
+          options: [
+            { text: '≥ 25 °C below insulation class (at hotspot)', correct: true, feedback: 'Correct! Hotspot temperature (ambient + self-heating) must stay at least 25 °C below the insulation class rating.' },
+            { text: '0 °C — full rated temperature is allowed', correct: false, feedback: 'Spaceflight derating requires ≥25 °C hotspot margin.' },
+            { text: '≥ 100 °C below rating', correct: false, feedback: '25 °C is the Level 1 hotspot margin.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'connectors-relays',
+      title: 'Connectors & Relays (38999, 83513 & 39016)',
+      badge: 'D38999 · 83513 · 39016 · 83536 · Plating',
+      eyebrow: 'TUTORIAL 09 · CONNECTORS & ELECTROMECHANICAL RELAYS',
+      headline: 'Shell plating (Cd vs. Ni vs. Mod 429 Au), outgassing, relay miss-testing & PIND/X-Ray upscreening',
+      intro: 'Interconnects and relays are mechanical-electrical interfaces where plating chemistry, outgassing, contact contamination, and vibration micro-interruptions dominate reliability. A single wrong plating code (e.g., Cadmium "W" in a vacuum chamber) can contaminate optics or violate environmental/space rules.',
+      principles: [
+        { label: 'Shell Plating & Cadmium / Outgassing', detail: 'MIL-DTL-38999 Finish "W" (Olive Drab Cadmium) sublimates in vacuum and is banned in spaceflight and RoHS; use "F"/"M" (Electroless Nickel) or space-grade Gold (Mod 429 on MIL-DTL-83513 Micro-D) with ASTM E595 non-outgassing insulators.' },
+        { label: 'Relays: Std 83536 vs. ER 39016 vs. Space', detail: 'MIL-PRF-39016 adds Established Reliability failure-rate levels (L/M/P/R) and miss-testing over standard MIL-PRF-83536. Spaceflight Level 1 relays additionally require 100% PIND, 2-axis X-ray, and lot DPA.' },
+        { label: 'Contact Retention, Dry-Circuit & Coil Suppression', detail: 'Low-level ("dry circuit") switching (<10 mA) requires gold-plated contacts to prevent oxide film open circuits; relay coils need flyback suppression that does not slow drop-out enough to weld contacts.' }
+      ],
+      families: [
+        {
+          title: 'MIL-DTL-38999 & MIL-DTL-83513 Plating, Mod 429 & Outgassing',
+          methods: [
+            { label: 'Decode D38999/26WD35PN', action: 'decode', value: 'D38999/26WD35PN' },
+            { label: '83513 Screening Guide', action: 'guide', value: 'dtl83513' }
+          ],
+          stress: 'Vacuum outgassing (ASTM E595), salt fog corrosion, and mating/unmating contact wear.',
+          catches: 'Cadmium sublimation/whiskers, fluorosilicone grommet outgassing, and cracked solder-cup/crimp retention.',
+          whenToUse: 'Never use Finish "W" (Cadmium) on spaceflight; specify Mod 429 (Space-Grade) on MIL-DTL-83513 Micro-D connectors.'
+        },
+        {
+          title: 'Relays: MIL-PRF-39016 / 83536 Miss-Test, PIND & X-Ray',
+          methods: [
+            { label: '39016 / 83536 Guide', action: 'guide', value: 'prf39016' },
+            { label: '202 TM 204 (Vibration)', action: 'method', std: 'MIL-STD-202', q: '204' }
+          ],
+          stress: 'Contact miss-test (monitoring contact resistance over thousands of low-level cycles), PIND (loose solder/weld splatter), and 2-axis X-ray.',
+          catches: 'Particulate jamming of armatures, organic contact film contamination, and coil-wire clearance defects.',
+          whenToUse: 'Require 100% PIND, 2-axis X-ray, and miss-testing for all spaceflight relays.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Micro-D interconnect (low outgassing, non-magnetic option)', cite: 'MIL-DTL-83513 with Mod 429 (Space-Grade)', phase: 'Spaceflight L1', pitfall: 'Ordering standard Cd-plated shell or non-E595-screened insulator.', action: 'guide', value: 'dtl83513' },
+        { scenario: 'Decode & check circular connector plating/keying', cite: 'D38999/... (avoid Finish W for space)', phase: 'Design / BOM', pitfall: 'Using Finish W (Olive Drab Cadmium) in vacuum/space.', action: 'decode', value: 'D38999/26WD35PN' },
+        { scenario: 'Spaceflight Level 1 electromechanical relay', cite: 'MIL-PRF-39016 ER (L/M/P/R) + 100% PIND, X-Ray & DPA', phase: 'Spaceflight L1', pitfall: 'Using standard MIL-PRF-83536 without PIND/X-ray/miss-test.', action: 'guide', value: 'prf39016' }
+      ],
+      pitfalls: [
+        'Specifying D38999 Finish "W" (Cadmium) on spacecraft where Cd sublimates and contaminates optics/electronics.',
+        'Using pure-tin or cadmium-plated connector hardware instead of Nickel or Gold finishes.',
+        'Deploying MIL-PRF-83536/39016 relays in space without 100% PIND and 2-axis X-ray.',
+        'Switching <10 mA dry-circuit signals with high-power silver-alloy contacts instead of gold-plated low-level contacts.'
+      ],
+      quiz: [
+        {
+          question: 'Why is MIL-DTL-38999 Finish "W" (Olive Drab Cadmium) prohibited on spaceflight hardware?',
+          options: [
+            { text: 'Cadmium sublimates in vacuum and grows whiskers/contaminates sensitive surfaces', correct: true, feedback: 'Correct! Cadmium has high vapor pressure in vacuum and is banned in spaceflight.' },
+            { text: 'Finish W is non-conductive', correct: false, feedback: 'Cadmium plating is conductive, which is why it is used for EMI grounding on ground/air systems.' },
+            { text: 'Finish W only fits 3-pin connectors', correct: false, feedback: 'Finish W is a plating code, not a shell size.' }
+          ]
+        },
+        {
+          question: 'What does Mod 429 add to a MIL-DTL-83513 Micro-D connector?',
+          options: [
+            { text: 'Space-grade low-outgassing materials (ASTM E595) & gold/space-compliant finish', correct: true, feedback: 'Correct! Mod 429 is the space-grade modification for MIL-DTL-83513.' },
+            { text: '100 krad(Si) TID radiation testing', correct: false, feedback: 'Metallic/plastic connectors do not undergo semiconductor TID.' },
+            { text: 'Pure matte tin plating', correct: false, feedback: 'Pure tin is prohibited in spaceflight.' }
+          ]
+        },
+        {
+          question: 'Which additional screenings are mandatory for MIL-PRF-39016 relays on NASA EEE-INST-002 Level 1 missions?',
+          options: [
+            { text: '100% PIND, 2-axis X-ray, miss-testing & lot DPA', correct: true, feedback: 'Correct! Cavity relays require PIND, X-ray, miss-testing, and DPA for Level 1 spaceflight.' },
+            { text: 'Ultrasonic CSAM only', correct: false, feedback: 'CSAM is for solid MLCCs/PEMs, not hollow relays.' },
+            { text: 'No screening beyond standard 83536', correct: false, feedback: 'Standard 83536 lacks ER miss-testing, PIND, and X-ray.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'tin-whiskers-au',
+      title: 'Tin Whiskers & Gold Embrittlement',
+      badge: 'GEIA-STD-0005-2 · SnPb · HSD · AuSn₄',
+      eyebrow: 'TUTORIAL 10 · METALLURGY & SOLDER RELIABILITY',
+      headline: 'Pure-tin whisker mitigation, AuSn₄ gold embrittlement, hot-solder-dip (HSD) & conformal coating rules',
+      intro: 'Two metallurgical failure modes cause recurring spaceflight and avionics failures: spontaneous tin whiskers growing from pure (>97%) tin finishes, and brittle AuSn₄ intermetallics formed when gold-plated leads/pads are soldered directly with SnPb without gold removal.',
+      principles: [
+        { label: 'Tin Whiskers (GEIA-STD-0005-2)', detail: 'Compressive stress in electroplated pure matte/bright Sn drives single-crystal conductive filaments (up to several mm long) that bridge fine-pitch pins. Alloying with ≥3% Pb (SnPb) suppresses whisker growth.' },
+        { label: 'Gold Embrittlement (>3–4 wt% Au)', detail: 'Gold dissolves rapidly into molten SnPb solder. Above ~3–4 wt% Au, brittle plate-like AuSn₄ intermetallics precipitate along the solder joint, causing fracture under shock/vibration/thermal cycling.' },
+        { label: 'Mitigation Hierarchy', detail: '1) Order SnPb finishes (e.g., M55342 Code B). 2) If only pure Sn or Au is available, perform Hot-Solder-Dip (HSD) per GEIA-STD-0005-2 / J-STD-001 Space Addendum (double-dip for Au removal). 3) Apply qualified conformal coating as secondary containment.' }
+      ],
+      families: [
+        {
+          title: 'Pure-Tin Identification & Alloying (SnPb vs. RoHS Matte Sn)',
+          methods: [
+            { label: 'PCB Finishes Cheat Sheet', action: 'cheatsheet', value: 'finishes' },
+            { label: 'Failure-Test Matcher', action: 'matcher', value: 'tin whiskers' }
+          ],
+          stress: 'Long-term isothermal storage, compressive intermetallic Cu₆Sn₅ growth, and temperature cycling.',
+          catches: 'Conductive whisker shorts and plasma-arc vaporizing in high-voltage/vacuum systems.',
+          whenToUse: 'Prohibit pure Sn on Level 1/2 spaceflight; require ≥3% Pb alloy or verified HSD re-tinning.'
+        },
+        {
+          title: 'Gold Removal & Hot-Solder-Dip (HSD) Process Controls',
+          methods: [
+            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' }
+          ],
+          stress: 'Solder-pot thermal shock during re-tinning and intermetallic formation during reflow.',
+          catches: 'Cracked ceramic capacitors/resistors from improper HSD preheat and residual Au > 3 wt% in joints.',
+          whenToUse: 'Use controlled preheat/dwell HSD (two-pot gold-stripping dip for Au > 1.3 µm) and verify with XRF/microsection.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'BOM part only available with 100% matte Sn (RoHS) termination', cite: 'Hot-Solder-Dip (HSD) with Sn63/Pb37 + GEIA-STD-0005-2 mitigation', phase: 'Manufacturing', pitfall: 'Relying on conformal coating alone over bare pure-Sn leads on high-voltage/fine-pitch.', action: 'cheatsheet', value: 'finishes' },
+        { scenario: 'Gold-plated connector cup or hybrid lead being soldered with SnPb', cite: 'Double-dip pre-tin (wick & re-tin) to keep Au < 3 wt%', phase: 'Assembly', pitfall: 'Soldering thick Au (>1.3 µm) directly with SnPb without pre-tinning.', action: 'cheatsheet', value: 'ipc' }
+      ],
+      pitfalls: [
+        'Assuming conformal coating stops tin whiskers—whiskers can puncture thin acrylic/urethane coatings.',
+        'Soldering thick gold-plated leads directly with SnPb without gold removal/pre-tinning.',
+        'Performing un-preheated Hot-Solder-Dip on ceramic chip capacitors/resistors, inducing thermal-shock cracks.'
+      ],
+      quiz: [
+        {
+          question: 'Why does NASA / DoD require ≥3% Lead (Pb) in SnPb solderable finishes for high-rel hardware?',
+          options: [
+            { text: 'Alloying ≥3% Pb suppresses compressive-stress tin whisker growth', correct: true, feedback: 'Correct! Pb disrupts the grain structure and suppresses spontaneous tin-whisker nucleation.' },
+            { text: 'Pb increases the melting point above 300 °C', correct: false, feedback: 'Sn63/Pb37 lowers the melting point to 183 °C.' },
+            { text: 'Pb prevents gold dissolution in solder', correct: false, feedback: 'Gold still dissolves rapidly into SnPb.' }
+          ]
+        },
+        {
+          question: 'What happens if >3–4 wt% Gold dissolves into a SnPb solder joint?',
+          options: [
+            { text: 'Brittle AuSn₄ intermetallic needles form, risking joint fracture', correct: true, feedback: 'Correct! AuSn₄ causes gold embrittlement under shock/vibration/thermal cycling.' },
+            { text: 'The joint becomes immune to thermal fatigue', correct: false, feedback: 'It becomes significantly more brittle, not stronger.' },
+            { text: 'Capacitance increases', correct: false, feedback: 'Gold embrittlement is a mechanical solder-joint failure.' }
+          ]
+        },
+        {
+          question: 'Which standard is the primary industry guide for mitigating tin whiskers in aerospace & defense?',
+          options: [
+            { text: 'GEIA-STD-0005-2', correct: true, feedback: 'Correct! GEIA-STD-0005-2 (and GEIA-STD-0005-1) govern tin-whisker mitigation.' },
+            { text: 'MIL-STD-461G', correct: false, feedback: 'MIL-STD-461G is EMI/EMC.' },
+            { text: 'RTCA DO-160G', correct: false, feedback: 'DO-160G is airborne environmental testing.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'bom-sow-audit',
+      title: 'Auditing a BOM & SOW for Parts Control',
+      badge: 'BOM Auditor · RFP Scanner · EEE-INST-002 · CoC',
+      eyebrow: 'TUTORIAL 11 · PARTS CONTROL BOARD (PCB) AUDIT PLAYBOOK',
+      headline: 'End-to-end workflow: auditing SOWs/drawings, BOMs, DLA statuses & derating for PDR/CDR',
+      intro: 'Parts, Materials, and Processes (PMP) engineers audit both the customer SOW/drawing notes (for obsolete/superseded specs) and the electrical BOM (for screening-tier gaps, pure-tin finishes, and derating violations). This playbook combines the tools built into DLA MilSpec Finder into a repeatable 4-step workflow.',
+      principles: [
+        { label: 'Step 1: Scan Drawing Notes & SOW', detail: 'Paste SOW/drawing text into the RFP Standards Scanner to catch superseded/canceled specs (e.g., MIL-M-38510 → MIL-PRF-38535, MIL-STD-454 → MIL-HDBK-454) and resolve official ASSIST/NASA/IPC links.' },
+        { label: 'Step 2: Audit BOM Part Numbers', detail: 'Paste BOM PINs into the BOM Pedigree Auditor to flag COTS/Level 2/3 parts (e.g., JANTXV, M55342 R-level, D38999 Cd finish "W") against Spaceflight Level 1 baselines.' },
+        { label: 'Step 3: Check DLA Authority & Derating', detail: 'Verify DLA document status (Active vs. Inactive for New Design vs. Canceled) in the DLA Authority Guide, then run critical passives/discretes through the Derating Calculator.' }
+      ],
+      families: [
+        {
+          title: 'Step 1: SOW & Drawing-Notes Standards Audit',
+          methods: [
+            { label: 'Open RFP Standards Scanner', action: 'rfp', value: '' },
+            { label: 'DLA Authority Guide', action: 'authority', value: '' }
+          ],
+          stress: 'Outdated revision letters, rescinded specs, and non-contractual MIL-HDBK citations.',
+          catches: 'Contractual ambiguity and quoting against obsolete requirements.',
+          whenToUse: 'Run on every incoming RFP, SOW, and assembly drawing before quoting or PDR.'
+        },
+        {
+          title: 'Step 2: BOM Pedigree & EEE-INST-002 Gap Analysis',
+          methods: [
+            { label: 'Open BOM Pedigree Auditor', action: 'bom', value: '' },
+            { label: 'Open Derating Calculator', action: 'derating', value: 'tant_mno2' }
+          ],
+          stress: 'Screening-level mismatches (JANTXV vs. JANS, QML-Q vs. QML-V), missing Surge Option C, and Cadmium/pure-Sn finishes.',
+          catches: 'Late-stage Parts Control Board rejections and unexpected upscreening/DPA costs.',
+          whenToUse: 'Run at schematic freeze, PDR, and CDR; export CSV/Markdown tables directly into your PMP review package.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Audit a multi-line BOM for spaceflight screening gaps', cite: 'BOM / Parts List Pedigree Auditor → Export CSV/MD', phase: 'PDR / CDR', pitfall: 'Ignoring flagged JANTXV / D38999 Cd-finish / M55342 R-level parts.', action: 'bom', value: '' },
+        { scenario: 'Extract & verify all standard callouts in an RFP/SOW', cite: 'RFP & Drawing-Notes Standards Scanner', phase: 'Proposal / Kickoff', pitfall: 'Leaving rescinded or superseded specs unchallenged in SOW.', action: 'rfp', value: '' },
+        { scenario: 'Understand MIL-PRF vs. SMD vs. MIL-HDBK authority', cite: 'DLA Document Authority & Precedence Guide', phase: 'Contract Review', pitfall: 'Treating a MIL-HDBK (guidance only) as a binding specification.', action: 'authority', value: '' }
+      ],
+      pitfalls: [
+        'Treating MIL-HDBK documents as binding contractual requirements without explicit tailoring.',
+        'Submitting a BOM for Spaceflight Level 1 without checking EEE-INST-002 upscreening/DPA requirements on Level 2/3 parts.',
+        'Forgetting to check DLA status ("Inactive for New Design" vs. "Active") before locking in new designs.'
+      ],
+      quiz: [
+        {
+          question: 'Which DLA document category provides non-contractual engineering guidance only (unless explicitly tailored)?',
+          options: [
+            { text: 'MIL-HDBK (Military Handbook)', correct: true, feedback: 'Correct! MIL-HDBKs are guidance-only and are not cited as standalone compliance specs.' },
+            { text: 'MIL-PRF (Performance Specification)', correct: false, feedback: 'MIL-PRF is a binding performance specification.' },
+            { text: 'SMD (Standard Microcircuit Drawing)', correct: false, feedback: 'SMDs are binding procurement drawings.' }
+          ]
+        },
+        {
+          question: 'What does the BOM Pedigree Auditor flag on D38999/26WD35PN when auditing for Spaceflight?',
+          options: [
+            { text: 'Finish "W" (Olive Drab Cadmium) — prohibited in spaceflight', correct: true, feedback: 'Correct! Cadmium sublimates in vacuum; the BOM Auditor flags Finish W for spaceflight.' },
+            { text: 'Shell size 26 is too large', correct: false, feedback: '26 is the plug style, not a plating issue.' },
+            { text: 'Insert 35 has too many pins', correct: false, feedback: 'Pin count is a design choice, not a pedigree defect.' }
+          ]
+        },
+        {
+          question: 'When should you run the RFP Standards Scanner on a new program?',
+          options: [
+            { text: 'During proposal/SOW review and drawing release (to catch superseded/rescinded specs early)', correct: true, feedback: 'Correct! Early scanning prevents quoting or building to obsolete standards.' },
+            { text: 'Only after hardware fails qualification', correct: false, feedback: 'Catching spec issues after qual failure is far too late.' },
+            { text: 'Never — SOWs are always up to date', correct: false, feedback: 'Legacy SOWs routinely carry decades-old superseded citations.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'reading-mil-pins',
+      title: 'Reading Military Part Numbers (PINs)',
+      badge: '5962 · JAN · M55342 · CDR · D38999',
+      eyebrow: 'TUTORIAL 12 · MILITARY PART NUMBER ANATOMY',
+      headline: 'Segment-by-segment guide to decoding 5962 SMDs, JAN discretes, M55342, CDR & D38999 PINs',
+      intro: 'Every character in a military Part or Identifying Number (PIN) encodes a contractual requirement: radiation level, screening tier, termination metallurgy, tolerance, TCR, or shell plating. A single-character typo in a BOM can silently downgrade a spaceflight part or introduce a prohibited finish.',
+      principles: [
+        { label: 'DLA SMD (5962R0421501VXC)', detail: '5962 = SMD prefix; R = RHA TID (100 krad); 04215 = drawing number; 01 = device type; V = QML-V class (vs. Q); X = package; C = lead finish (SnPb/gold).' },
+        { label: 'M55342 Resistor (M55342K06B10E0R)', detail: 'M55342 = spec; K = TCR (±100 ppm/°C); 06 = case (RM0705); B = SnPb termination; 10E0 = 10.0 Ω (E/K/M multiplier); R = ER failure rate (0.01%/1k hr, vs. T = Space).' },
+        { label: 'D38999 Connector (D38999/26WD35PN)', detail: 'D38999/ = Series III; 26 = straight plug; W = Olive Drab Cd (avoid for space!); D = shell size 15; 35 = insert arrangement; P = pins; N = normal keying.' }
+      ],
+      families: [
+        {
+          title: 'Active ICs & Discretes: 5962 SMD & MIL-PRF-19500',
+          methods: [
+            { label: 'Decode 5962R0421501VXC', action: 'decode', value: '5962R0421501VXC' },
+            { label: 'Decode JANS1N4148-1', action: 'decode', value: 'JANS1N4148-1' }
+          ],
+          stress: 'RHA code position, QML-Q vs. QML-V class letter, and JAN/JANTX/JANTXV/JANS prefix.',
+          catches: 'Missing RHA codes and accidental QML-Q or JANTXV downgrades.',
+          whenToUse: 'Always decode every active PIN in the Part Decoder before releasing a new schematic symbol.'
+        },
+        {
+          title: 'Passives & Connectors: M55342, CDR & D38999',
+          methods: [
+            { label: 'Decode M55342K06B10E0R', action: 'decode', value: 'M55342K06B10E0R' },
+            { label: 'Decode CDR01BP101BKZM', action: 'decode', value: 'CDR01BP101BKZM' },
+            { label: 'Decode D38999/26WD35PN', action: 'decode', value: 'D38999/26WD35PN' }
+          ],
+          stress: 'Termination finish codes (B vs. W/T), ohmic/capacitance multipliers (E/K/M, pF), and shell plating (W vs. F).',
+          catches: 'Wrong resistance decade, pure-Sn terminations, and Cadmium shells.',
+          whenToUse: 'Verify multiplier letters and finish codes whenever transcribing vendor quotes to BOMs.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Decode any SMD, JAN, M55342, CDR, M39003, or D38999 PIN', cite: 'Part & Standard Anatomy Decoder', phase: 'Design / BOM', pitfall: 'Manually guessing multiplier or termination letters.', action: 'decode', value: '5962R0421501VXC' },
+        { scenario: 'Decode a MIL-PRF-55681 CDR ceramic capacitor', cite: 'CDR01BP101BKZM (100 pF, 100 V, ±10%, R-level)', phase: 'Design / BOM', pitfall: 'Confusing BP (Class I) with BX (Class II).', action: 'decode', value: 'CDR01BP101BKZM' }
+      ],
+      pitfalls: [
+        'Confusing "E" (ohms × 10⁰) with "K" (kΩ) or "M" (MΩ) in M55342 resistor PINs.',
+        'Omitting the "-1" metallurgical bond suffix on MIL-PRF-19500 axial diodes (e.g. JANS1N4148-1).',
+        'Assuming "M" at the end of a CDR PIN is 20% tolerance when it is actually the R/M failure-rate code.'
+      ],
+      quiz: [
+        {
+          question: 'In M55342K06B10E0R, what resistance value does "10E0" represent?',
+          options: [
+            { text: '10.0 Ω ("E" marks the decimal point for ohms)', correct: true, feedback: 'Correct! In M55342, "E" indicates ohms (10.0 Ω), "K" = kΩ, and "M" = MΩ.' },
+            { text: '10 MΩ', correct: false, feedback: 'MΩ uses "M", not "E".' },
+            { text: '100 kΩ', correct: false, feedback: 'kΩ uses "K", not "E".' }
+          ]
+        },
+        {
+          question: 'In 5962R0421501VXC, what does "V" indicate?',
+          options: [
+            { text: 'QML-V (Spaceflight Class S equivalent)', correct: true, feedback: 'Correct! "V" is QML-V spaceflight level, whereas "Q" is QML-Q.' },
+            { text: '5 V supply voltage', correct: false, feedback: 'The device class letter indicates QML-Q vs. QML-V, not voltage.' },
+            { text: 'Vertical package', correct: false, feedback: 'Package is the next letter ("X"), not "V".' }
+          ]
+        },
+        {
+          question: 'In CDR01BP101BKZM, what does "101" represent?',
+          options: [
+            { text: '100 pF (10 × 10¹ pF)', correct: true, feedback: 'Correct! Standard 3-digit EIA code in picofarads: 10 followed by 1 zero = 100 pF.' },
+            { text: '101 µF', correct: false, feedback: 'CDR capacitance is coded in pF, not µF.' },
+            { text: '10.1 nF', correct: false, feedback: '101 = 100 pF.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'oscillators-55310',
+      title: 'Crystal Oscillators & Timing (55310)',
+      badge: 'MIL-PRF-55310 · Class B/S · Swept Quartz · RGA',
+      eyebrow: 'TUTORIAL 13 · CRYSTAL OSCILLATORS & FREQUENCY CONTROL',
+      headline: 'Class B vs. Class S oscillators, swept quartz radiation hardness, PIND, aging & vibration sensitivity',
+      intro: 'MIL-PRF-55310 crystal oscillators combine an AT/SC-cut quartz resonator with active hybrid/IC circuitry inside a hermetic package. Frequency stability in space and military systems hinges on quartz purity (swept vs. unswept), cavity cleanliness (PIND/RGA), aging burn-in, and mechanical mounting.',
+      principles: [
+        { label: 'Swept vs. Unswept Quartz', detail: 'Natural/unswept synthetic quartz contains Al³⁺/alkali impurities that migrate under ionizing radiation, causing large permanent frequency drift. Spaceflight Class S oscillators require swept quartz blanks.' },
+        { label: 'Class B vs. Class S (55310)', detail: 'Class S mandates 100% Element Evaluation, swept quartz, 100% PIND (TM 2020), 2-axis X-ray, extended aging/burn-in (240+ hr with frequency drift limits), and Group B/C RGA (<5,000 ppm H₂O).' },
+        { label: 'Shock, Vibration & Phase Noise', detail: 'Launch random vibration can fracture cantilevered quartz blanks or degrade phase noise via g-sensitivity (typically 1–2 ppb/g); verify TM 2002/2007/514.8 margins.' }
+      ],
+      families: [
+        {
+          title: 'MIL-PRF-55310 Class B vs. Class S Screening & Aging',
+          methods: [
+            { label: '55310 Screening Guide', action: 'guide', value: 'prf55310' },
+            { label: '883 TM 2020 (PIND)', action: 'method', std: 'MIL-STD-883', q: '2020' }
+          ],
+          stress: '100% PIND, X-ray, burn-in aging, and Group A/B/C frequency vs. temperature stability.',
+          catches: 'Loose conductive particles damping quartz oscillation, slow seal leaks shifting frequency, and early aging drift.',
+          whenToUse: 'Always specify Class S with swept quartz for spaceflight timing/reference clocks.'
+        },
+        {
+          title: 'RGA, Hermeticity & Quartz Mounting',
+          methods: [
+            { label: '883 TM 1018 (RGA)', action: 'method', std: 'MIL-STD-883', q: '1018' },
+            { label: '883 TM 1014 (Seal)', action: 'method', std: 'MIL-STD-883', q: '1014' }
+          ],
+          stress: 'Residual gas moisture inside hermetic cans and launch shock/vibration.',
+          catches: 'Moisture condensation on quartz surfaces (mass loading/frequency jump) and broken crystal mounts.',
+          whenToUse: 'Verify RGA ≤5,000 ppm H₂O and fine/gross leak on every flight lot.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Level 1 reference clock / TCXO / OCXO', cite: 'MIL-PRF-55310 Class S with swept quartz, PIND, X-ray & RGA', phase: 'Spaceflight L1', pitfall: 'Using Class B or unswept quartz in a radiation orbit.', action: 'guide', value: 'prf55310' },
+        { scenario: 'Verify internal moisture & seal on oscillator lot', cite: 'MIL-STD-883 TM 1018 (RGA) + TM 1014 (Seal)', phase: 'QCI / DPA', pitfall: 'Skipping RGA on hybrid-style oscillator cans.', action: 'method', std: 'MIL-STD-883', q: '1018' }
+      ],
+      pitfalls: [
+        'Using unswept quartz oscillators in space radiation environments (causes severe TID frequency shift).',
+        'Omitting 100% PIND on cavity crystal oscillators.',
+        'Ignoring start-up time and load-capacitance matching under cold (-55 °C) conditions.'
+      ],
+      quiz: [
+        {
+          question: 'Why does MIL-PRF-55310 Class S require "swept quartz" blanks?',
+          options: [
+            { text: 'Sweeping removes alkali/Al impurities that otherwise cause radiation-induced frequency drift', correct: true, feedback: 'Correct! Swept quartz is essential for frequency stability under ionizing radiation.' },
+            { text: 'Sweeping doubles the output clock frequency', correct: false, feedback: 'Sweeping improves radiation hardness, not nominal frequency.' },
+            { text: 'Sweeping eliminates the need for hermetic sealing', correct: false, feedback: 'Oscillators still require hermetic sealing.' }
+          ]
+        },
+        {
+          question: 'Which test detects loose conductive particles inside a MIL-PRF-55310 oscillator cavity?',
+          options: [
+            { text: 'MIL-STD-883 TM 2020 (PIND)', correct: true, feedback: 'Correct! PIND detects loose particles in cavity packages.' },
+            { text: 'MIL-STD-202 TM 208', correct: false, feedback: 'TM 208 is solderability.' },
+            { text: 'MIL-STD-461G RE102', correct: false, feedback: 'RE102 is radiated EMI emissions.' }
+          ]
+        },
+        {
+          question: 'What can happen if an oscillator package has excessive internal moisture (>5,000 ppm H₂O)?',
+          options: [
+            { text: 'Condensation mass-loads the quartz crystal, causing sudden frequency jumps or stoppage', correct: true, feedback: 'Correct! Even microscopic condensation on a vibrating quartz plate shifts frequency or kills oscillation.' },
+            { text: 'The oscillator becomes immune to shock', correct: false, feedback: 'Moisture degrades reliability; it does not help shock.' },
+            { text: 'Nothing — quartz is unaffected by water', correct: false, feedback: 'Quartz resonators are extremely sensitive to surface mass loading.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'counterfeit-as5553',
+      title: 'Counterfeit Parts Avoidance (AS5553 / AS6171)',
+      badge: 'AS5553 · AS6171 · GIDEP · XRF · Blacktop',
+      eyebrow: 'TUTORIAL 14 · COUNTERFEIT EEE PARTS DETECTION & AVOIDANCE',
+      headline: 'Spotting remarked/blacktopped parts, broker risks, AS6171 inspection methods & GIDEP reporting',
+      intro: 'Obsolete mil-spec parts and long lead times drive programs toward independent brokers—where remarked, blacktopped, salvaged, or cloned parts enter the supply chain. SAE AS5553 (avoidance) and AS6171 (test methods) define the defense/aerospace defense-in-depth framework.',
+      principles: [
+        { label: 'Traceability First (QML/QPL & Franchised)', detail: 'Buying directly from the OCM/OEM or franchised/authorized distributors with full CoC traceability eliminates >99% of counterfeit exposure.' },
+        { label: 'Blacktopping & Remarking Indicators', detail: 'Counterfeiters sand off original markings, coat packages in black epoxy ("blacktopping"), and laser-etch fake date/lot codes—leaving mismatched textures, sanding scratches, or acetone-soluble ink.' },
+        { label: 'AS6171 Multi-Tier Verification', detail: 'When non-franchised sourcing is unavoidable, AS6171 combines External Visual, Solvent/Scrape, XRF (lead finish), X-Ray (die/leadframe consistency), CSAM, and Decapsulation (die markings).' }
+      ],
+      families: [
+        {
+          title: 'External Visual, Acetone/Solvent & XRF Screening',
+          methods: [
+            { label: 'Failure-Test Matcher (Counterfeit)', action: 'matcher', value: 'counterfeit' }
+          ],
+          stress: 'Microscopic surface inspection, acetone/mineral-spirit swab, and X-Ray Fluorescence (XRF) elemental analysis.',
+          catches: 'Blacktopped epoxy coats, remarked date codes, and unexpected pure-Sn or Pb-free finishes on parts claiming SnPb.',
+          whenToUse: 'Minimum gate for any suspect or broker-sourced lot before board assembly.'
+        },
+        {
+          title: 'X-Ray, CSAM & Decapsulation (Die Verification)',
+          methods: [
+            { label: '883 TM 2012 (X-Ray)', action: 'method', std: 'MIL-STD-883', q: '2012' }
+          ],
+          stress: 'Internal die-size/wire-bond geometry comparison, acoustic delamination scan, and acid decapsulation.',
+          catches: 'Mixed dies inside identical packages, missing dies (empty packages), and commercial dies remarked as QML-V.',
+          whenToUse: 'Mandatory under AS6171 for high-risk/flight parts procured outside authorized channels.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Verify authenticity of an obsolete broker-sourced IC', cite: 'SAE AS6171 (Visual + Solvent + XRF + X-Ray + Decap + Electrical)', phase: 'Receiving / QA', pitfall: 'Accepting a broker "CoC" without physical/electrical authentication.', action: 'matcher', value: 'counterfeit' },
+        { scenario: 'Suspect counterfeit part discovered in receiving or test', cite: 'Quarantine lot + Report to GIDEP & ERAI', phase: 'Quality / Legal', pitfall: 'Returning suspect parts to the broker (allows re-entry into supply chain).', action: 'matcher', value: 'counterfeit' }
+      ],
+      pitfalls: [
+        'Returning confirmed counterfeit parts to a broker for a refund instead of quarantining and filing a GIDEP alert.',
+        'Relying solely on external visual inspection—modern laser remarking and blacktopping require X-ray, XRF, and decapsulation.',
+        'Skipping electrical curve-trace or temperature testing on suspect lots.'
+      ],
+      quiz: [
+        {
+          question: 'Which standard defines test methods for detecting suspect/counterfeit EEE parts (visual, XRF, X-ray, decap)?',
+          options: [
+            { text: 'SAE AS6171', correct: true, feedback: 'Correct! AS6171 standardizes counterfeit detection test methods (paired with AS5553 management).' },
+            { text: 'MIL-PRF-55342', correct: false, feedback: 'MIL-PRF-55342 is chip resistors.' },
+            { text: 'J-STD-020', correct: false, feedback: 'J-STD-020 is Moisture Sensitivity Levels.' }
+          ]
+        },
+        {
+          question: 'What does XRF (X-Ray Fluorescence) detect during counterfeit screening?',
+          options: [
+            { text: 'Lead/termination elemental composition (e.g., pure Sn vs. SnPb)', correct: true, feedback: 'Correct! XRF quickly reveals if a supposed SnPb mil-spec part actually has pure-Sn RoHS plating.' },
+            { text: 'Internal wire-bond pull strength', correct: false, feedback: 'XRF is non-destructive elemental analysis, not mechanical pull.' },
+            { text: 'Total Ionizing Dose', correct: false, feedback: 'XRF does not measure TID.' }
+          ]
+        },
+        {
+          question: 'If a lot is confirmed counterfeit, what should you do?',
+          options: [
+            { text: 'Quarantine the parts and submit a GIDEP report', correct: true, feedback: 'Correct! Never return counterfeits to the broker; quarantine and report via GIDEP.' },
+            { text: 'Return them to the broker for a refund', correct: false, feedback: 'Returning them puts counterfeits back into circulation.' },
+            { text: 'Use them on engineering units only', correct: false, feedback: 'Counterfeits should be quarantined immediately.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'pcb-finishes-vias',
+      title: 'PCB Finishes & Via Types (31032 / 6012 / 4761)',
+      badge: 'MIL-PRF-31032 · IPC-6012 · ENIG · Black Pad · 4761',
+      eyebrow: 'TUTORIAL 15 · PCB FABRICATION, FINISHES & VIA STRUCTURES',
+      headline: 'ENIG Black Pad vs. ENEPIG vs. SnPb HASL, IPC-4761 Via Types I–VII & CAF resistance',
+      intro: 'Bare printed circuit boards fail from plating defects (ENIG "Black Pad"), improper via plugging/capping (outgassing or solder-wicking), and Conductive Anodic Filament (CAF) growth. MIL-PRF-31032, IPC-6012 (Class 3 + Space Addendum), and IPC-4761 govern these critical board-level choices.',
+      principles: [
+        { label: 'ENIG "Black Pad" vs. ENEPIG vs. HASL', detail: 'ENIG (Electroless Nickel Immersion Gold) can suffer hyper-corrosion of the Ni-P layer during the immersion gold bath ("Black Pad"), causing brittle open BGA joints. ENEPIG adds a Palladium barrier; SnPb HASL eliminates Ni/Au embrittlement altogether.' },
+        { label: 'IPC-4761 Via Types I–VII', detail: 'Tented vias (Type I/II) can trap chemistry; Type VII (filled & copper-capped) enables reliable via-in-pad under BGAs/QFNs without solder voiding or wicking.' },
+        { label: 'CAF (Conductive Anodic Filament)', detail: 'Under DC bias + humidity, copper ions migrate along glass-fiber/resin micro-voids between adjacent holes/planes, causing sudden internal shorts. Specify CAF-resistant laminates and proper hole-to-hole spacing.' }
+      ],
+      families: [
+        {
+          title: 'PCB Surface Finishes: SnPb HASL vs. ENIG vs. ENEPIG',
+          methods: [
+            { label: 'Finishes & Vias Cheat Sheet', action: 'cheatsheet', value: 'finishes' },
+            { label: 'Failure-Test Matcher (Black Pad)', action: 'matcher', value: 'black pad' }
+          ],
+          stress: 'Immersion gold bath corrosion, multiple reflows, and wire-bond/BGA joint shear.',
+          catches: 'Brittle Ni₃Sn₄ / P-rich black-pad fractures and gold embrittlement if Au thickness is excessive.',
+          whenToUse: 'Use SnPb HASL where planarity permits; use ENEPIG or tightly controlled ENIG (with IPC-4552/4556 coupons) for fine-pitch BGA/wire-bond.'
+        },
+        {
+          title: 'IPC-4761 Via Types & Microsection Acceptance (IPC-6012ES)',
+          methods: [
+            { label: 'IPC Class 1/2/3 & Space Sheet', action: 'cheatsheet', value: 'ipc' }
+          ],
+          stress: 'Z-axis CTE expansion during 6× reflow, copper plating wrap/dimple, and trapped flux/chemistry.',
+          catches: 'Knee cracks, barrel voids, and BGA solder-ball voids over unplugged via-in-pad.',
+          whenToUse: 'Call out IPC-4761 Type VII (Filled & Capped) explicitly for via-in-pad; specify IPC-6012 Class 3 + Space Addendum (ES) or MIL-PRF-31032.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Fine-pitch BGA with via-in-pad on a Class 3 / Space PCB', cite: 'IPC-4761 Type VII (Filled & Capped) + IPC-6012ES / MIL-PRF-31032', phase: 'PCB Fab Notes', pitfall: 'Using tented or open vias under BGA pads (causes solder wicking & trapped flux).', action: 'cheatsheet', value: 'finishes' },
+        { scenario: 'Avoid ENIG Black Pad on high-rel BGA assembly', cite: 'ENEPIG (IPC-4556) or SnPb HASL (or IPC-4552 ENIG w/ Ni-corrosion check)', phase: 'PCB Fab Notes', pitfall: 'Ordering generic ENIG without IPC-4552 thickness & coupon controls.', action: 'matcher', value: 'black pad' }
+      ],
+      pitfalls: [
+        'Leaving via-in-pad untented/unfilled or merely tented (IPC-4761 Type I/II) instead of Type VII filled & capped.',
+        'Ordering ENIG without specifying IPC-4552 plating limits and Black Pad microsection checks.',
+        'Violating CAF hole-to-hole/plane-to-hole spacing on high-voltage or high-density backplanes.'
+      ],
+      quiz: [
+        {
+          question: 'Which IPC-4761 via type is required for reliable via-in-pad under BGAs and QFNs?',
+          options: [
+            { text: 'Type VII (Filled and Capped)', correct: true, feedback: 'Correct! Type VII fills the via with epoxy/material and electroplates a flat copper cap over it.' },
+            { text: 'Type I (Tented one side)', correct: false, feedback: 'Tented vias trap chemistry and wick solder away from BGA balls.' },
+            { text: 'Type III (Plugged, uncapped)', correct: false, feedback: 'Uncapped plugged vias do not provide a continuous solderable pad.' }
+          ]
+        },
+        {
+          question: 'What causes ENIG "Black Pad" failures on BGA solder joints?',
+          options: [
+            { text: 'Hyper-corrosion of the Nickel-Phosphorus layer during the immersion gold bath', correct: true, feedback: 'Correct! Excessively aggressive immersion gold corrodes Ni grain boundaries, leaving a brittle P-rich black layer.' },
+            { text: 'Pure-tin whiskers on FR-4', correct: false, feedback: 'Black pad is a Ni-P/Au plating defect, not tin whiskers.' },
+            { text: 'Moisture popcorning in the IC mold compound', correct: false, feedback: 'Popcorning is an IC MSL issue, not PCB Black Pad.' }
+          ]
+        },
+        {
+          question: 'What is CAF (Conductive Anodic Filament)?',
+          options: [
+            { text: 'Electrochemical copper migration along glass fibers inside a PCB under DC bias + humidity', correct: true, feedback: 'Correct! CAF forms internal conductive shorts along glass-resin interfaces.' },
+            { text: 'A type of conformal coating', correct: false, feedback: 'CAF is an internal PCB failure mechanism.' },
+            { text: 'A crystal oscillator cut', correct: false, feedback: 'Quartz cuts are AT/SC, not CAF.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'msl-reflow-soldering',
+      title: 'MSL (J-STD-020) & Space Soldering (J-STD-001)',
+      badge: 'J-STD-020 · J-STD-033 · J-STD-001ES · Popcorning',
+      eyebrow: 'TUTORIAL 16 · MOISTURE SENSITIVITY & REFLOW ASSEMBLY',
+      headline: 'MSL 1–6 floor life, popcorning physics, dry-pack baking & J-STD-001 Space Addendum controls',
+      intro: 'Plastic-encapsulated parts and polymer/organic packages absorb ambient moisture. During reflow (215–260 °C), trapped water flashes to steam—causing internal delamination ("popcorning") and bond-wire lift. J-STD-020 (classification), J-STD-033 (handling/baking), and J-STD-001 (soldering) prevent these latent assembly defects.',
+      principles: [
+        { label: 'MSL 1–6 Floor Life (J-STD-020)', detail: 'MSL 1 = Unlimited; MSL 2 = 1 year; MSL 3 = 168 hr; MSL 4 = 72 hr; MSL 5 = 48 hr; MSL 5A = 24 hr; MSL 6 = Bake before use (≤30 °C / 60% RH).' },
+        { label: 'Baking Trade-Offs (J-STD-033)', detail: 'Baking removes moisture (e.g. 125 °C for 24–48 hr or 40 °C dry cabinet), but excessive high-temp baking oxidizes leads and grows brittle Cu-Sn intermetallics—degrading solderability.' },
+        { label: 'J-STD-001 Space Addendum (ES)', detail: 'Mandates SnPb or approved alloys, ≥3% Pb (no pure Sn), strict ionic cleanliness/SIR, gold-removal pre-tinning, and 100% Class 3+ inspection.' }
+      ],
+      families: [
+        {
+          title: 'MSL Classification, Floor Life & Popcorning',
+          methods: [
+            { label: 'MSL Floor Life Cheat Sheet', action: 'cheatsheet', value: 'msl' },
+            { label: 'Failure-Test Matcher (MSL)', action: 'matcher', value: 'popcorning' }
+          ],
+          stress: 'Reflow peak temperature (215–225 °C SnPb vs. 245–260 °C Pb-free) vaporizing absorbed H₂O at die-attach/leadframe interfaces.',
+          catches: 'Internal mold delamination, cracked dies, and broken bond wires.',
+          whenToUse: 'Track open-bag floor life strictly per J-STD-033; bake or store in <5% RH dry cabinets when expired.'
+        },
+        {
+          title: 'J-STD-001ES Space Soldering, Cleanliness & SIR',
+          methods: [
+            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' }
+          ],
+          stress: 'Reflow thermal profiles, flux activation, and Surface Insulation Resistance (SIR) under humidity.',
+          catches: 'Dendritic growth from uncleaned flux residues and cold/voided solder joints.',
+          whenToUse: 'Follow J-STD-001 Space Addendum for all flight PCBA builds.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'MSL 3 IC bag opened 10 days ago in a 50% RH lab', cite: 'Floor life (168 hr) expired — bake per J-STD-033 before reflow', phase: 'PCBA Assembly', pitfall: 'Reflowing expired MSL parts causes latent internal delamination.', action: 'cheatsheet', value: 'msl' },
+        { scenario: 'Verify spaceflight soldering & cleanliness requirements', cite: 'J-STD-001 + Space Addendum (J-STD-001ES) & IPC-A-610', phase: 'PCBA Assembly', pitfall: 'Using commercial Class 2 or unverified no-clean flux without SIR data.', action: 'cheatsheet', value: 'ipc' }
+      ],
+      pitfalls: [
+        'Reflowing MSL 3–5A parts after their out-of-bag floor life has expired without baking per J-STD-033.',
+        'Repeatedly baking parts at 125 °C in air ovens (oxidizes leads and ruins solderability).',
+        'Assuming "no-clean" flux needs no SIR qualification on spaceflight boards.'
+      ],
+      quiz: [
+        {
+          question: 'What is the maximum out-of-bag floor life for an MSL 3 component at ≤30 °C / 60% RH?',
+          options: [
+            { text: '168 hours (7 days)', correct: true, feedback: 'Correct! MSL 3 floor life is 168 hours.' },
+            { text: '1 year', correct: false, feedback: '1 year is MSL 2.' },
+            { text: 'Unlimited', correct: false, feedback: 'Unlimited is MSL 1.' }
+          ]
+        },
+        {
+          question: 'What physical failure occurs when moisture-laden plastic packages are reflowed?',
+          options: [
+            { text: 'Popcorning (steam pressure delaminates the mold compound/die attach)', correct: true, feedback: 'Correct! Rapid steam expansion fractures or delaminates internal interfaces.' },
+            { text: 'Tin-whisker nucleation', correct: false, feedback: 'Tin whiskers are a compressive plating phenomenon.' },
+            { text: 'ELDRS radiation drift', correct: false, feedback: 'ELDRS is a radiation effect.' }
+          ]
+        },
+        {
+          question: 'What is a risk of over-baking components at 125 °C multiple times?',
+          options: [
+            { text: 'Lead oxidation and excessive intermetallic growth, causing poor solderability', correct: true, feedback: 'Correct! Excess thermal exposure degrades lead finish solderability.' },
+            { text: 'The part becomes MSL 1 permanently', correct: false, feedback: 'Baking resets moisture, not the MSL rating.' },
+            { text: 'Capacitance doubles', correct: false, feedback: 'Baking does not double capacitance.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'emi-hirf-lightning',
+      title: 'EMI/EMC, HIRF & Lightning (461G vs. DO-160G)',
+      badge: 'MIL-STD-461G · RTCA DO-160G · CE/CS/RE/RS · Sec 20/22',
+      eyebrow: 'TUTORIAL 17 · SYSTEM-LEVEL EMI, EMC, HIRF & LIGHTNING',
+      headline: 'Translating MIL-STD-461G (CE/CS/RE/RS) vs. RTCA DO-160G (Sections 20–25): LISNs, HIRF & indirect lightning',
+      intro: 'Military boxes/LRUs use MIL-STD-461G, while civil/commercial avionics use RTCA DO-160G Sections 15–25. Both verify that your unit neither emits excessive conducted/radiated noise nor upsets/damages under RF fields, cable-coupled transients, ESD, or indirect lightning.',
+      principles: [
+        { label: 'MIL-STD-461G Nomenclature', detail: 'CE = Conducted Emissions (101/102), CS = Conducted Susceptibility (101/114/115/116/118), RE = Radiated Emissions (101/102), RS = Radiated Susceptibility (101/103/105).' },
+        { label: 'DO-160G Sections 20, 21 & 22', detail: 'Sec 21 ≈ CE/RE (Emissions); Sec 20 ≈ CS114 + RS103 (RF Susceptibility / HIRF); Sec 22 = Indirect Lightning induced transients (pin injection & cable bundle waveforms).' },
+        { label: 'Test Setup Governs Results', detail: 'Copper ground-plane bonding, 50 µH LISNs (461G) vs. 5 µH LISNs (DO-160G), shielded harness termination (360° backshells), and common-mode choke placement decide pass/fail.' }
+      ],
+      families: [
+        {
+          title: 'Conducted & Radiated Emissions/Susceptibility (461G)',
+          methods: [
+            { label: '461G RE102 (Rad Emissions)', action: 'method', std: 'MIL-STD-461G', q: 'RE102' },
+            { label: '461G CS114 (Bulk Cable Inj)', action: 'method', std: 'MIL-STD-461G', q: 'CS114' },
+            { label: '461G CE102 (Power Leads)', action: 'method', std: 'MIL-STD-461G', q: 'CE102' }
+          ],
+          stress: 'Power-lead switching noise (10 kHz–10 MHz CE102), 10 kHz–200 MHz bulk cable RF injection (CS114), and 10 kHz–18 GHz radiated fields (RE102/RS103).',
+          catches: 'Unfiltered DC-DC switching harmonics, noisy clock edges radiating from unshielded cables, and common-mode analog upsets.',
+          whenToUse: 'Apply 461G for DoD/space/military LRUs; tailor limits to platform (Navy, Air Force, Army, Space).'
+        },
+        {
+          title: 'Avionics HIRF & Indirect Lightning (RTCA DO-160G)',
+          methods: [
+            { label: 'DO-160G Sec 20 (HIRF/RF)', action: 'method', std: 'RTCA DO-160G', q: 'Section 20' },
+            { label: 'DO-160G Sec 22 (Lightning)', action: 'method', std: 'RTCA DO-160G', q: 'Section 22' },
+            { label: 'Equivalency Matrix', action: 'equivalency', value: '' }
+          ],
+          stress: 'High-Intensity Radiated Fields (HIRF, Sec 20) and multiple-stroke/multiple-burst lightning waveforms (Sec 22).',
+          catches: 'Undersized TVS clamps, PCB trace arcing, and FPGA/processor resets during lightning transients.',
+          whenToUse: 'Mandatory for FAA/EASA civil avionics; specify exact equipment Category (e.g., Cat A3J3L3).'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Military LRU power-line & RF cable immunity', cite: 'MIL-STD-461G CE102, CS114, RE102, RS103', phase: 'Box Qual', pitfall: 'Testing without flight-representative harness shielding & 360° backshells.', action: 'method', std: 'MIL-STD-461G', q: 'CS114' },
+        { scenario: 'Commercial/civil avionics lightning & HIRF', cite: 'RTCA DO-160G Section 20 (RF) & Section 22 (Lightning)', phase: 'Box Qual', pitfall: 'Omitting pin-injection vs. cable-bundle TVS energy margin.', action: 'method', std: 'RTCA DO-160G', q: 'Section 22' }
+      ],
+      pitfalls: [
+        'Confusing MIL-STD-461G (50 µH LISN) with DO-160G (5 µH LISN) input filter damping.',
+        'Using pigtail shield drains instead of 360° EMI backshell terminations (ruins RE102/CS114/Sec 22).',
+        'Forgetting to test both Pin Injection (damage) and Cable Bundle (upset) in DO-160G Sec 22.'
+      ],
+      quiz: [
+        {
+          question: 'Which MIL-STD-461G requirement injects RF current onto interconnecting cable bundles (10 kHz–200 MHz)?',
+          options: [
+            { text: 'CS114', correct: true, feedback: 'Correct! CS114 is Conducted Susceptibility, Bulk Cable Injection.' },
+            { text: 'RE102', correct: false, feedback: 'RE102 is Radiated Emissions.' },
+            { text: 'CE102', correct: false, feedback: 'CE102 is Conducted Emissions on power leads.' }
+          ]
+        },
+        {
+          question: 'Which RTCA DO-160G section governs Indirect Lightning Induced Transient Susceptibility?',
+          options: [
+            { text: 'Section 22', correct: true, feedback: 'Correct! DO-160G Section 22 is Lightning Induced Transient Susceptibility.' },
+            { text: 'Section 8', correct: false, feedback: 'Section 8 is Vibration.' },
+            { text: 'Section 16', correct: false, feedback: 'Section 16 is Power Input.' }
+          ]
+        },
+        {
+          question: 'Why do pigtail shield grounds fail high-frequency RE102 and CS114 tests?',
+          options: [
+            { text: 'Pigtail inductance creates a high impedance at MHz–GHz frequencies; 360° backshells are required', correct: true, feedback: 'Correct! Even a short pigtail acts as an antenna/inductor above a few MHz.' },
+            { text: 'Pigtails violate MSL floor life', correct: false, feedback: 'MSL is moisture sensitivity.' },
+            { text: 'Pigtails cause tin whiskers', correct: false, feedback: 'Pigtails are an RF impedance issue.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'dpa-1580',
+      title: 'Destructive Physical Analysis (MIL-STD-1580)',
+      badge: 'MIL-STD-1580 · S-311-M-70 · Cross-Section · Bond Pull',
+      eyebrow: 'TUTORIAL 18 · DESTRUCTIVE PHYSICAL ANALYSIS (DPA)',
+      headline: 'When lot DPA is required, what each step inspects, and how to disposition DPA findings',
+      intro: 'Electrical testing and 100% screening cannot see internal workmanship defects such as thin MLCC margins, die-attach voids, weak wire bonds, or contaminated cavity gas. Destructive Physical Analysis (MIL-STD-1580 / NASA S-311-M-70) sacrifices a small lot sample to verify internal construction.',
+      principles: [
+        { label: 'When DPA Is Mandatory', detail: 'NASA EEE-INST-002 requires lot DPA for Level 1/2 parts (or when upscreening) unless covered by an approved QML-V/JANS/Level T QCI exemption.' },
+        { label: 'Core DPA Inspection Sequence', detail: '1) External Visual & Hermetic Seal. 2) RGA (cavity gas/moisture) & PIND. 3) CSAM / X-Ray. 4) Decapsulation / Delid. 5) Internal Visual & SEM. 6) Bond Pull / Die Shear. 7) Cross-Sectioning (MLCCs, tantalum, discretes).' },
+        { label: 'Lot Dispositioning', detail: 'A single major DPA defect (e.g., <50% die-attach wetting, lifted bond, internal MLCC delamination) rejects the lot for flight unless engineering root-cause & 100% non-destructive screening prove containment.' }
+      ],
+      families: [
+        {
+          title: 'Active & Hybrid DPA: RGA, Internal Visual, Bond Pull & Die Shear',
+          methods: [
+            { label: '883 TM 2011 (Bond Strength)', action: 'method', std: 'MIL-STD-883', q: '2011' },
+            { label: '883 TM 2019 (Die Shear)', action: 'method', std: 'MIL-STD-883', q: '2019' },
+            { label: '883 TM 1018 (RGA)', action: 'method', std: 'MIL-STD-883', q: '1018' }
+          ],
+          stress: 'Mechanical pull/shear to destruction, lid removal, and mass-spectrometry gas analysis.',
+          catches: 'Purple-plague Au-Al intermetallics, die-attach voids, corrosion, and >5,000 ppm H₂O inside sealed packages.',
+          whenToUse: 'Always review DPA reports before releasing flight lots from stock.'
+        },
+        {
+          title: 'Passive DPA: MLCC, Tantalum & Resistor Cross-Sectioning',
+          methods: [
+            { label: '123 Screening Guide', action: 'guide', value: 'prf123' },
+            { label: '32535 Screening Guide', action: 'guide', value: 'prf32535' }
+          ],
+          stress: 'Epoxy potting, grinding, polishing, and optical/SEM cross-sectioning.',
+          catches: 'MLCC dielectric voids, thin end/side margins, delamination, and termination barrier gaps.',
+          whenToUse: 'Mandatory when upscreening MIL-PRF-55681 CDRs or Level 2 MLCCs.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Upscreening a QML-Q IC or JANTXV discrete for Spaceflight Level 1', cite: 'Lot DPA per MIL-STD-1580 + PIND/X-Ray/Burn-In', phase: 'Parts Qual', pitfall: 'Skipping DPA because the vendor shipped a standard CoC.', action: 'method', std: 'MIL-STD-883', q: '2011' },
+        { scenario: 'Verify internal construction of a Class 1 MLCC lot', cite: 'MIL-STD-1580 MLCC DPA (Cross-section + CSAM)', phase: 'Receiving / QA', pitfall: 'Accepting un-sectioned 55681 lots without delamination checks.', action: 'guide', value: 'prf123' }
+      ],
+      pitfalls: [
+        'Performing decapsulation BEFORE RGA or hermetic seal testing (destroys the cavity gas sample!).',
+        'Allowing mixed date/lot codes in a single flight lot—DPA only validates the single homogeneous lot sampled.',
+        'Accepting DPA reports without verifying sample size against MIL-STD-1580 tables.'
+      ],
+      quiz: [
+        {
+          question: 'Which standard is the DoD baseline for Destructive Physical Analysis (DPA) of EEE parts?',
+          options: [
+            { text: 'MIL-STD-1580', correct: true, feedback: 'Correct! MIL-STD-1580 governs DPA procedures and accept/reject criteria.' },
+            { text: 'MIL-STD-461G', correct: false, feedback: '461G is EMI/EMC.' },
+            { text: 'J-STD-020', correct: false, feedback: 'J-STD-020 is MSL.' }
+          ]
+        },
+        {
+          question: 'In a hermetic IC DPA flow, why must RGA (TM 1018) be performed BEFORE delidding?',
+          options: [
+            { text: 'Delidding releases the internal cavity gas, making RGA moisture measurement impossible', correct: true, feedback: 'Correct! RGA punctures the lid in a vacuum mass spectrometer to measure trapped gas/moisture.' },
+            { text: 'RGA melts the bond wires', correct: false, feedback: 'RGA is done before mechanical delidding, not because it melts wires.' },
+            { text: 'Delidding requires RGA approval', correct: false, feedback: 'It is a physical sequence requirement to preserve the gas sample.' }
+          ]
+        },
+        {
+          question: 'What does cross-sectioning in an MLCC DPA reveal?',
+          options: [
+            { text: 'Internal delaminations, dielectric voids, margin thickness, and termination barrier integrity', correct: true, feedback: 'Correct! Cross-sectioning exposes internal ceramic and electrode geometry.' },
+            { text: 'Total Ionizing Dose hardness', correct: false, feedback: 'Cross-sectioning is physical construction analysis, not radiation testing.' },
+            { text: 'Oscillator phase noise', correct: false, feedback: 'Not applicable to MLCCs.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'esd-hbm-cdm',
+      title: 'ESD Physics & Controls (HBM, CDM & S20.20)',
+      badge: 'TM 3015 · JS-001 · JS-002 · ANSI/ESD S20.20',
+      eyebrow: 'TUTORIAL 19 · ELECTROSTATIC DISCHARGE (ESD) ENGINEERING',
+      headline: 'HBM (TM 3015 / JS-001) vs. CDM (JS-002) physics, sensitivity classes & ANSI/ESD S20.20 factory controls',
+      intro: 'As semiconductor geometries shrank below 90 nm, Charged Device Model (CDM) failures overtook Human Body Model (HBM) failures in automated assembly. Understanding HBM vs. CDM waveforms and ANSI/ESD S20.20 workstation/ionizer controls prevents latent gate-oxide damage.',
+      principles: [
+        { label: 'HBM (TM 3015 / JS-001) vs. CDM (JS-002)', detail: 'HBM models a charged human touching a pin (100 pF through 1.5 kΩ, ~150 ns pulse). CDM models the IC package itself charging up and discharging to a grounded metal tool (<1 ns, 10–30 A peak!).' },
+        { label: 'Why CDM Breaks HBM-Safe Parts', detail: 'Sub-nanosecond CDM currents bypass slow HBM input clamps and punch through ultra-thin gate oxides—meaning a 2,000 V HBM IC can still fail at 250 V CDM.' },
+        { label: 'ANSI/ESD S20.20 Factory Controls', detail: 'Requires grounded operators/worksurfaces (1 MΩ), conductive/dissipative packaging, and balanced air ionization for unavoidable insulators (e.g., Kapton tape, plastic housings).' }
+      ],
+      families: [
+        {
+          title: 'HBM vs. CDM Device Classification & Test Methods',
+          methods: [
+            { label: '883 TM 3015 (HBM)', action: 'method', std: 'MIL-STD-883', q: '3015' },
+            { label: '750 TM 1020 (HBM)', action: 'method', std: 'MIL-STD-750', q: '1020' },
+            { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
+          ],
+          stress: '100 pF / 1.5 kΩ HBM pulse vs. package self-capacitance CDM discharge.',
+          catches: 'Input ESD clamp meltdown and core gate-oxide dielectric breakdown.',
+          whenToUse: 'Check both HBM and CDM ratings on every modern CMOS/FPGA/ADC datasheet.'
+        },
+        {
+          title: 'ANSI/ESD S20.20 Program & Ionization Controls',
+          methods: [
+            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' }
+          ],
+          stress: 'Triboelectric charging on ungrounded tools, automated pick-and-place nozzles, and non-dissipative tape/plastics.',
+          catches: 'Latent oxide damage that passes factory test but fails in orbit/field.',
+          whenToUse: 'Enforce S20.20 wrist-strap/footwear grounding, dissipative mats, and ionizers within 12–18 inches of insulators.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Verify HBM ESD sensitivity class on a military/space IC', cite: 'MIL-STD-883 TM 3015 / ANSI/ESDA/JEDEC JS-001', phase: 'Device Qual', pitfall: 'Assuming high HBM tolerance implies high CDM tolerance.', action: 'method', std: 'MIL-STD-883', q: '3015' },
+        { scenario: 'Audit factory/lab ESD handling for Class 0/1 sensitive parts', cite: 'ANSI/ESD S20.20-2021 (with CDM grounding & ionization)', phase: 'Manufacturing', pitfall: 'Leaving Kapton tape or plastic trays un-ionized near open pins.', action: 'cheatsheet', value: 'screening' }
+      ],
+      pitfalls: [
+        'Ignoring CDM (JS-002) ratings on fine-geometry FPGAs/ASICs.',
+        'Allowing un-ionized insulators (ordinary tape, plastic boxes) on an ESD-safe bench.',
+        'Skipping daily wrist-strap and periodic mat/ionizer verification.'
+      ],
+      quiz: [
+        {
+          question: 'Why are Charged Device Model (CDM) discharges often more destructive to modern CMOS gate oxides than HBM?',
+          options: [
+            { text: 'CDM discharges in <1 ns with very high peak current (10–30 A), bypassing slower HBM clamps', correct: true, feedback: 'Correct! CDM’s sub-nanosecond rise time and high peak current stress internal gate oxides directly.' },
+            { text: 'CDM uses a 100 pF / 1.5 kΩ resistor network', correct: false, feedback: '100 pF / 1.5 kΩ is HBM (TM 3015), not CDM.' },
+            { text: 'CDM only occurs in vacuum', correct: false, feedback: 'CDM occurs routinely in automated handling and grounded-tool contact.' }
+          ]
+        },
+        {
+          question: 'Which MIL-STD-883 method classifies microcircuits for Human Body Model (HBM) ESD sensitivity?',
+          options: [
+            { text: 'TM 3015', correct: true, feedback: 'Correct! MIL-STD-883 TM 3015 governs HBM ESD sensitivity classification.' },
+            { text: 'TM 2020', correct: false, feedback: 'TM 2020 is PIND.' },
+            { text: 'TM 1014', correct: false, feedback: 'TM 1014 is Seal/Hermeticity.' }
+          ]
+        },
+        {
+          question: 'Under ANSI/ESD S20.20, how do you neutralize static charge on essential process insulators (like Kapton tape)?',
+          options: [
+            { text: 'Use balanced air ionization (cannot be grounded directly)', correct: true, feedback: 'Correct! Insulators cannot drain charge through a ground cord, so air ionization is required.' },
+            { text: 'Attach a 1 MΩ ground wire to the tape', correct: false, feedback: 'Charge does not flow across an insulator to a ground wire.' },
+            { text: 'Bake at 125 °C', correct: false, feedback: 'Baking is for MSL moisture, not static neutralization.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'cross-ecosystem',
+      title: 'Cross-Ecosystem Translation (DoD ↔ NASA ↔ ECSS ↔ Auto)',
+      badge: 'DLA · NASA · ESA/ECSS · IPC · AEC-Q',
+      eyebrow: 'TUTORIAL 20 · CROSS-ECOSYSTEM STANDARD EQUIVALENCY',
+      headline: 'Translating DoD/DLA, NASA, ESA/ECSS, IPC/JEDEC & Automotive AEC-Q standards without losing requirements',
+      intro: 'International and NewSpace programs routinely mix US DoD/DLA specs, NASA standards, ESA ECSS requirements, IPC workmanship, and AEC-Q automotive parts. Knowing where standards align—and where critical gaps exist—prevents compliance surprises.',
+      principles: [
+        { label: 'DLA ↔ ESA ESCC', detail: 'MIL-PRF-38535 QML-V roughly maps to ESCC 9000 / ECSS-Q-ST-60C, and J-STD-001ES maps to ECSS-Q-ST-70-08C (soldering) & -38C (high-rel). Always verify specific lot screening & DPA rules.' },
+        { label: 'Automotive AEC-Q in Space (NewSpace)', detail: 'AEC-Q100 (ICs), Q101 (discretes), and Q200 (passives) ensure high-volume automotive robustness (-40/+125 °C), but include ZERO radiation (TID/SEE), ZERO PIND/RGA, and often use pure-Sn finishes!' },
+        { label: 'ECSS vs. EEE-INST-002 Derating', detail: 'ESA ECSS-Q-ST-30-11C and NASA EEE-INST-002 have very similar derating ratios (e.g. 50% MLCC voltage, 50% resistor power), though specific temp offsets and tantalum rules differ slightly.' }
+      ],
+      families: [
+        {
+          title: '12-Domain Cross-Ecosystem Equivalency Mapping',
+          methods: [
+            { label: 'Open Equivalency Matrix', action: 'equivalency', value: '' },
+            { label: 'Open BOM Pedigree Auditor', action: 'bom', value: '' }
+          ],
+          stress: 'Contractual translation between DoD/DLA, NASA, ESA/ECSS, IPC/JEDEC, and RTCA/ISO automotive.',
+          catches: 'Assuming "AEC-Q100 Grade 1" or "IPC Class 3" equals spaceflight without radiation, tin-whisker, and DPA upscreening.',
+          whenToUse: 'Use the Equivalency Matrix whenever mapping international partner SOWs or evaluating COTS/AEC-Q parts for LEO/NewSpace.'
+        },
+        {
+          title: 'Automotive AEC-Q100/Q200 & NewSpace Upscreening Deltas',
+          methods: [
+            { label: 'Open Derating Calculator', action: 'derating', value: 'mlcc' },
+            { label: 'QML / RHA Cheat Sheet', action: 'cheatsheet', value: 'assurance' }
+          ],
+          stress: 'Pure-Sn terminations, PEM moisture/bHAST, TID/ELDRS/SEL radiation, and lot-to-lot traceability gaps.',
+          catches: 'Flying unscreened commercial/automotive parts with tin whiskers or destructive latchup (SEL) in LEO.',
+          whenToUse: 'When flying AEC-Q parts on Level 2/3 missions, apply GEIA-STD-0005-2 HSD, CSAM, and EEE-INST-002 radiation/DPA checks.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Translate a DoD/DLA spec to its ESA/ECSS or NASA counterpart', cite: 'Cross-Ecosystem Standard Equivalency Matrix', phase: 'Proposal / SOW', pitfall: 'Assuming 1:1 equivalence without checking radiation & pure-Sn deltas.', action: 'equivalency', value: '' },
+        { scenario: 'Evaluate an AEC-Q100 automotive IC for a LEO CubeSat/NewSpace mission', cite: 'Upscreen per EEE-INST-002 Level 2/3 (HSD pure Sn, CSAM, bHAST, TID/SEL)', phase: 'NewSpace PMP', pitfall: 'Flying AEC-Q100 with pure-Sn leads and zero SEL/TID data.', action: 'bom', value: '' }
+      ],
+      pitfalls: [
+        'Treating AEC-Q100/Q200 automotive qualification as space-qualified (lacks radiation, pure-Sn mitigation, PIND, and RGA).',
+        'Assuming IPC-A-610 Class 3 alone satisfies spaceflight without the J-STD-001ES / IPC-6012ES Space Addenda.',
+        'Mixing ECSS and NASA derating rules without documenting which baseline governs the project.'
+      ],
+      quiz: [
+        {
+          question: 'What critical spaceflight requirements are MISSING from standard AEC-Q100 automotive ICs?',
+          options: [
+            { text: 'Radiation (TID/ELDRS/SEL) data, pure-Sn tin-whisker mitigation, and spaceflight lot DPA/CSAM', correct: true, feedback: 'Correct! AEC-Q100 covers automotive temp/life, not space radiation or pure-Sn prohibition.' },
+            { text: 'Thermal cycling and HTOL', correct: false, feedback: 'AEC-Q100 includes automotive temp cycling and HTOL.' },
+            { text: 'ESD HBM/CDM characterization', correct: false, feedback: 'AEC-Q100 includes HBM/CDM characterization.' }
+          ]
+        },
+        {
+          question: 'Which ESA standard is the counterpart to NASA EEE-INST-002 / MIL-STD-1547 for component derating?',
+          options: [
+            { text: 'ECSS-Q-ST-30-11C', correct: true, feedback: 'Correct! ECSS-Q-ST-30-11C is the ESA spaceflight derating standard.' },
+            { text: 'RTCA DO-160G', correct: false, feedback: 'DO-160G is airborne environmental testing.' },
+            { text: 'GEIA-STD-0005-2', correct: false, feedback: 'GEIA-STD-0005-2 is tin-whisker mitigation.' }
+          ]
+        },
+        {
+          question: 'When using IPC standards for spaceflight PCBs and assembly, what must be added to IPC-6012 and J-STD-001?',
+          options: [
+            { text: 'The Space Addenda (IPC-6012ES and J-STD-001ES)', correct: true, feedback: 'Correct! The Space Addenda tighten plating, cleanliness, gold-removal, and inspection rules.' },
+            { text: 'IPC Class 1 commercial rules', correct: false, feedback: 'Class 1 is consumer/lowest reliability.' },
+            { text: 'No addenda are needed', correct: false, feedback: 'Standard Class 3 lacks spaceflight-specific controls.' }
+          ]
+        }
+      ]
     }
   ];
 
