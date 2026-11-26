@@ -20,6 +20,10 @@ An offline-first, zero-dependency static web application (and installable PWA) f
   - Non-blocking **Undo toast** for accidental deletions of quick links, saved links, or recent history.
   - **Full workspace backup** (`Export all` / `Import all`) bundling Quick links, Saved links, Favorites, and Theme preference into one JSON file—plus direct **File System Access API** sync in Chromium/Edge browsers.
 - **Local Catalog Snapshots**: Export or import refreshed **DLA**, **JEDEC**, or **NASA** JSON snapshots stored locally in **IndexedDB** (with automatic migration from legacy `localStorage` overrides).
+- **Tools & Audit Tab** (`#tab=tools`):
+  - **Part & Standard Anatomy Decoder**: Color-coded segment breakdown for DLA SMD PINs (`5962R0421501VXC`), JAN microcircuits (`M38510/10101BCA`), Mil-Specs, IPC/J-STD, JEDEC, and NASA numbers with one-click jump to the governing document.
+  - **RFP & Drawing-Notes Standards Scanner (ITAR/CUI-safe)**: Drag-and-drop or paste raw drawing notes, SOWs, or BOMs to extract every standard callout locally in-browser, resolve official links, flag outdated revisions or rescinded/superseded citations, and export Audit CSV or Markdown reports.
+  - **Local Licensed-PDF Vault Linker**: Link a local or OneDrive-synced folder of licensed PDFs strictly in browser memory (zero uploads) to light up one-click **Local PDF ↗** buttons across every tab.
 - **Dark Mode, URL Hash State & Print Stylesheet**: Follows system preference with a header toggle, syncs filters to `location.hash`, and formats cleanly for print.
 
 ## Keyboard Shortcuts
@@ -40,7 +44,8 @@ An offline-first, zero-dependency static web application (and installable PWA) f
 │   ├── finder.css                           # Consolidated light/dark/print stylesheet
 │   ├── finder.js                            # UI state, lazy tab rendering, Command Palette
 │   ├── catalog-utils.js                     # Pure validation, search, fuzzy, diff & export helpers
-│   ├── storage.js                           # IndexedDB store, File System Sync, clipboard/download
+│   ├── engineering-tools.js                 # Standards Scanner, Part-Number Decoder, PDF Vault indexer
+│   ├── storage.js                           # IndexedDB store, File System Sync, PDF Vault, clipboard
 │   ├── reference-data.js                    # Curated IPC stages, synonyms, cross-refs, quick refs
 │   ├── catalog-data.js                      # Compact DLA snapshot (7,445 records, ~1.07 MB)
 │   ├── jedec-catalog-data.js                # Compact JEDEC snapshot (1,518 records, ~179 KB)
@@ -49,7 +54,8 @@ An offline-first, zero-dependency static web application (and installable PWA) f
 ├── scripts/
 │   └── refresh-catalogs.mjs                 # Snapshot compiler & NASA refresh script
 ├── tests/
-│   ├── catalog-utils.test.js                # Unit tests (Node built-in test runner)
+│   ├── catalog-utils.test.js                # Catalog & utility unit tests
+│   ├── engineering-tools.test.js            # Scanner, Decoder & PDF Vault unit tests
 │   └── e2e.test.js                          # Headless Chrome E2E browser tests
 └── .github/workflows/
     ├── ci.yml                               # Automated unit + E2E tests on push/PR
@@ -74,6 +80,6 @@ node scripts/refresh-catalogs.mjs --fetch-nasa
 Requires Node.js 18+ (no `npm install` needed; E2E test automatically uses Chrome/Chromium if installed):
 
 ```bash
-node --test tests/catalog-utils.test.js
+node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
 node --test tests/e2e.test.js
 ```

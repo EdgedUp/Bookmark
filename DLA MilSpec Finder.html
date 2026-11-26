@@ -13,6 +13,7 @@
   <script defer src="./DLA MilSpec Finder_files/nasa-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/reference-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/catalog-utils.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
@@ -23,6 +24,7 @@
       <span class="brand-copy"><strong>DOCUMENT FINDER</strong><small>DLA · IPC · JEDEC · INDUSTRY</small></span>
     </a>
     <div class="topbar-actions">
+      <button id="topbarVaultStatus" class="vault-status-pill" type="button" hidden title="Local PDF Vault is active — click to manage"></button>
       <button id="openCommandPalette" class="command-palette-trigger" type="button" title="Open quick command palette (Ctrl+K)">
         <span aria-hidden="true">⌕</span>
         <span>Quick jump</span>
@@ -85,6 +87,7 @@
         <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
         <button id="tab-industry" class="primary-tab" type="button" role="tab" aria-controls="panel-industry" aria-selected="false" tabindex="-1">NASA &amp; industry</button>
         <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
+        <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
 
@@ -349,6 +352,114 @@
           <span class="snapshot-icon" aria-hidden="true">i</span>
           <p><strong id="dlaSnapshotLabel">DLA Weapons Support catalog snapshot: November 19, 2026.</strong> Drawing links open PDFs directly; specification and standard links open their DLA document pages, which list current files and related revisions. This index covers documents managed at DLA Weapons Support. For broader DoD coverage, use <a href="https://quicksearch.dla.mil/" target="_blank" rel="noopener noreferrer">DLA Document Services</a>.</p>
         </aside>
+      </section>
+
+      <section id="panel-tools" class="tab-panel" role="tabpanel" aria-labelledby="tab-tools" hidden>
+        <!-- #2: Military & Semiconductor Part-Number Anatomy Decoder -->
+        <section class="tools-card" aria-labelledby="decoderHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">PART &amp; STANDARD ANATOMY DECODER</p>
+              <h2 id="decoderHeading">Decode SMD, JAN, Mil-Spec, IPC, JEDEC &amp; NASA numbers</h2>
+              <p>Paste a DLA SMD part number (MIL-PRF-38535), JAN M38510 identifier, or standard code to break down every segment and jump directly to the governing record.</p>
+            </div>
+          </div>
+          <div class="decoder-controls">
+            <label class="decoder-field">
+              <span>Part number or standard identifier</span>
+              <input id="decoderInput" type="search" autocomplete="off" placeholder="e.g. 5962R0050101VXC, M38510/10101BCA, MIL-PRF-38535M, JESD22-A104F.01">
+            </label>
+          </div>
+          <div class="decoder-examples" aria-label="Example part numbers">
+            <span>Examples:</span>
+            <button type="button" class="decoder-example-chip" data-decode="5962R0050101VXC">5962R0050101VXC</button>
+            <button type="button" class="decoder-example-chip" data-decode="5962-0053601Q2A">5962-0053601Q2A</button>
+            <button type="button" class="decoder-example-chip" data-decode="M38510/10101BCA">M38510/10101BCA</button>
+            <button type="button" class="decoder-example-chip" data-decode="MIL-PRF-38535M">MIL-PRF-38535M</button>
+            <button type="button" class="decoder-example-chip" data-decode="JESD22-A104F.01">JESD22-A104F.01</button>
+            <button type="button" class="decoder-example-chip" data-decode="IPC-A-610H">IPC-A-610H</button>
+            <button type="button" class="decoder-example-chip" data-decode="NASA-STD-8739.1B">NASA-STD-8739.1B</button>
+          </div>
+          <div id="decoderOutput" class="decoder-output" aria-live="polite">
+            <p class="tools-placeholder">Enter a part number or click an example above to inspect its anatomy.</p>
+          </div>
+        </section>
+
+        <!-- #1: RFP / Drawing-Notes Standards Scanner -->
+        <section class="tools-card" aria-labelledby="scannerHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">OFFLINE DOCUMENT AUDITOR · ITAR / CUI SAFE</p>
+              <h2 id="scannerHeading">RFP &amp; drawing-notes standards scanner</h2>
+              <p>Drag and drop a text/CSV/Markdown/XML file—or paste drawing notes, an SOW, or a BOM—to automatically extract every standard callout, resolve official links, and flag superseded, rescinded, or revision-mismatched citations locally in your browser.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportScannerCsv" class="export-button" type="button" disabled>Export Audit CSV</button>
+              <button id="copyScannerMarkdown" class="export-button" type="button" disabled>Copy Audit Markdown</button>
+            </div>
+          </div>
+
+          <div id="scannerDropzone" class="scanner-dropzone">
+            <p><strong>Drop a file here</strong> (.txt, .md, .csv, .xml, .json) or
+              <button id="scannerBrowseFile" class="text-button" type="button">choose a file</button>
+              — nothing is uploaded or leaves your computer.
+            </p>
+            <input id="scannerFileInput" type="file" accept=".txt,.md,.csv,.tsv,.xml,.json,.log,text/*" hidden>
+          </div>
+
+          <label class="scanner-textarea-field">
+            <span>Paste drawing notes, RFP text, or BOM standard callouts</span>
+            <textarea id="scannerTextInput" rows="5" placeholder="e.g. Fabricate rigid PCB per IPC-6012F and MIL-PRF-31032. Assemble per J-STD-001 and inspect per IPC-A-610. Microcircuits per MIL-PRF-38535L and 5962R0421501VXC. Moisture handling per J-STD-020E and ESD per ANSI/ESD S20.20-2021."></textarea>
+          </label>
+
+          <div class="scanner-actions">
+            <button id="runStandardsScan" class="saved-link-add" type="button">Scan &amp; audit callouts</button>
+            <button id="loadScannerSample" class="export-button" type="button">Load sample drawing notes</button>
+            <button id="clearScanner" class="export-button" type="button">Clear</button>
+          </div>
+
+          <div id="scannerSummary" class="scanner-summary" aria-live="polite" hidden></div>
+          <div id="scannerResultsWrap" class="table-wrap" hidden>
+            <table class="results-table scanner-table">
+              <thead>
+                <tr>
+                  <th scope="col">Cited Callout</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Resolved Record &amp; Audit Note</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="scannerResultsBody"></tbody>
+            </table>
+          </div>
+          <p id="scannerEmpty" class="tools-placeholder" hidden>No recognized standard callouts were found in that text.</p>
+        </section>
+
+        <!-- #3: Local Licensed-PDF Vault Linker -->
+        <section class="tools-card" aria-labelledby="vaultHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">ZERO-UPLOAD LOCAL PDF LAUNCHER</p>
+              <h2 id="vaultHeading">Local licensed-PDF vault linker</h2>
+              <p>Point the finder at a local or OneDrive-synced folder containing your licensed PDFs (e.g. <code>IPC-A-610H.pdf</code>, <code>J-STD-001J.pdf</code>, <code>5962-89581.pdf</code>). Filenames are indexed strictly in browser memory—zero files are copied or uploaded—and matching cards across every tab light up with a one-click <strong>Local PDF ↗</strong> button.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="linkLocalPdfFolder" class="saved-link-add" type="button">Link PDF folder</button>
+              <button id="unlinkLocalPdfFolder" class="export-button" type="button" hidden>Disconnect folder</button>
+              <input id="localPdfFolderInput" type="file" webkitdirectory directory multiple hidden>
+            </div>
+          </div>
+
+          <p id="localVaultStatus" class="local-vault-status" role="status" aria-live="polite">No local PDF folder linked in this session.</p>
+
+          <div id="localVaultBrowser" class="local-vault-browser" hidden>
+            <label class="local-vault-search">
+              <span>Filter indexed local PDFs</span>
+              <input id="localVaultSearch" type="search" autocomplete="off" placeholder="Filter by filename or path…">
+            </label>
+            <ul id="localVaultList" class="local-vault-list" aria-label="Indexed local PDF files"></ul>
+          </div>
+        </section>
       </section>
 
       <section id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>

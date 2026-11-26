@@ -1,0 +1,169 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const filesDir = path.resolve(__dirname, '..', 'DLA MilSpec Finder_files');
+const Tools = require(path.join(filesDir, 'engineering-tools.js'));
+const Utils = require(path.join(filesDir, 'catalog-utils.js'));
+
+const sampleIndex = [
+  {
+    source: 'DLA',
+    number: '5962-04215',
+    numberCompact: Utils.normalizeUnifiedSearchText('5962-04215'),
+    revision: 'D',
+    title: 'Microcircuit, Radiation Hardened',
+    metadata: 'SMD · FSC 5962 · Revision D',
+    url: 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/SMD/5962-04215.pdf'
+  },
+  {
+    source: 'DLA',
+    number: 'MIL-PRF-38535',
+    numberCompact: Utils.normalizeUnifiedSearchText('MIL-PRF-38535'),
+    revision: 'M',
+    title: 'Integrated Circuits (Microcircuits) Manufacturing',
+    metadata: 'Performance Specification · Revision M',
+    url: 'https://weaponssupportapps.dla.mil/Programs/MilSpec/ListDocs.aspx?BasicDoc=MIL-PRF-38535'
+  },
+  {
+    source: 'JEDEC',
+    number: 'J-STD-020F',
+    numberCompact: Utils.normalizeUnifiedSearchText('J-STD-020F'),
+    title: 'Moisture/reflow sensitivity classification',
+    metadata: 'J-STD · Published Dec 2022',
+    url: 'https://www.jedec.org/node/8433'
+  },
+  {
+    source: 'JEDEC',
+    number: 'JESD22-A104F.01',
+    numberCompact: Utils.normalizeUnifiedSearchText('JESD22-A104F.01'),
+    title: 'Temperature cycling',
+    metadata: 'JESD · Published Apr 2023',
+    url: 'https://www.jedec.org/node/8430'
+  },
+  {
+    source: 'JEDEC',
+    number: 'JESD1-OLD',
+    numberCompact: Utils.normalizeUnifiedSearchText('JESD1-OLD'),
+    title: 'Legacy Standard',
+    metadata: 'JESD · Rescinded',
+    url: 'https://www.jedec.org/node/1'
+  },
+  {
+    source: 'IPC',
+    number: 'IPC-A-610',
+    numberCompact: Utils.normalizeUnifiedSearchText('IPC-A-610'),
+    title: 'Acceptability of electronic assemblies',
+    metadata: 'Inspection & acceptance',
+    url: ''
+  },
+  {
+    source: 'Industry',
+    number: 'NASA-STD-8739.1',
+    numberCompact: Utils.normalizeUnifiedSearchText('NASA-STD-8739.1'),
+    title: 'Workmanship Standard for Polymeric Application',
+    metadata: 'NASA · Version B',
+    url: 'https://standards.nasa.gov/standard/NASA/NASA-STD-87391'
+  }
+];
+
+test('extractStandardCallouts extracts and deduplicates callouts across ecosystems', () => {
+  const text = `
+    Build PCB per IPC-A-610H and IPC-A-610H.
+    Use microcircuit 5962R0421501VXC per MIL-PRF-38535L.
+    Bake per J-STD-020E, test per JESD22-A104F.01, workmanship per NASA-STD-8739.1B.
+    Also cite ANSI/ESD S20.20-2021 and AEC-Q100.
+  `;
+  const callouts = Tools.extractStandardCallouts(text);
+  const keys = callouts.map((c) => c.key);
+
+  assert.ok(keys.includes('IPC-A-610H'));
+  assert.ok(keys.includes('5962R0421501VXC'));
+  assert.ok(keys.includes('MIL-PRF-38535L'));
+  assert.ok(keys.includes('J-STD-020E'));
+  assert.ok(keys.includes('JESD22-A104F.01'));
+  assert.ok(keys.includes('NASA-STD-8739.1B'));
+  assert.ok(keys.includes('ANSI/ESD S20.20-2021'));
+  assert.ok(keys.includes('AEC-Q100'));
+
+  const ipcEntry = callouts.find((c) => c.key === 'IPC-A-610H');
+  assert.equal(ipcEntry.count, 2);
+});
+
+test('auditCallouts resolves SMD PINs, flags older revisions and rescinded docs, and reports unmatched', () => {
+  const callouts = [
+    { raw: '5962R0421501VXC', count: 1 },
+    { raw: 'J-STD-020E', count: 1 },
+    { raw: 'MIL-PRF-38535L', count: 1 },
+    { raw: 'JESD22-A104F.01', count: 1 },
+    { raw: 'JESD1-OLD', count: 1 },
+    { raw: 'MIL-STD-99999', count: 1 }
+  ];
+  const audit = Tools.auditCallouts(callouts, sampleIndex);
+
+  assert.equal(audit.summary.total, 6);
+  const byRaw = new Map(audit.items.map((i) => [i.raw, i]));
+
+  assert.equal(byRaw.get('5962R0421501VXC').status, 'matched');
+  assert.equal(byRaw.get('5962R0421501VXC').match.number, '5962-04215');
+
+  assert.equal(byRaw.get('J-STD-020E').status, 'warning');
+  assert.match(byRaw.get('J-STD-020E').note, /J-STD-020F/);
+
+  assert.equal(byRaw.get('MIL-PRF-38535L').status, 'warning');
+  assert.match(byRaw.get('MIL-PRF-38535L').note, /Rev M/);
+
+  assert.equal(byRaw.get('JESD22-A104F.01').status, 'matched');
+
+  assert.equal(byRaw.get('JESD1-OLD').status, 'warning');
+  assert.match(byRaw.get('JESD1-OLD').note, /Rescinded/i);
+
+  assert.equal(byRaw.get('MIL-STD-99999').status, 'unmatched');
+});
+
+test('decodePartOrStandardNumber decodes DLA SMD PINs, JAN M38510, Mil-Spec, IPC, JEDEC, and NASA', () => {
+  const smd = Tools.decodePartOrStandardNumber('5962R0421501VXC', sampleIndex);
+  assert.equal(smd.baseNumber, '5962-04215');
+  assert.equal(smd.segments.length, 7);
+  assert.match(smd.segments[1].meaning, /100 krad/);
+  assert.match(smd.segments[4].meaning, /Class V/);
+  assert.equal(smd.catalogMatch.number, '5962-04215');
+
+  const jan = Tools.decodePartOrStandardNumber('M38510/10101BCA', sampleIndex);
+  assert.equal(jan.segments.length, 6);
+  assert.match(jan.segments[3].meaning, /Class B/);
+  assert.equal(jan.catalogMatch.number, 'MIL-PRF-38535');
+
+  const mil = Tools.decodePartOrStandardNumber('MIL-PRF-38535M', sampleIndex);
+  assert.equal(mil.baseNumber, 'MIL-PRF-38535');
+  assert.equal(mil.segments[mil.segments.length - 1].code, 'M');
+
+  const ipc = Tools.decodePartOrStandardNumber('IPC-A-610H', sampleIndex);
+  assert.equal(ipc.baseNumber, 'IPC-A-610');
+  assert.equal(ipc.catalogMatch.number, 'IPC-A-610');
+
+  const jedec = Tools.decodePartOrStandardNumber('JESD22-A104F.01', sampleIndex);
+  assert.match(jedec.segments[2].meaning, /Environmental/);
+
+  const nasa = Tools.decodePartOrStandardNumber('NASA-STD-8739.1B', sampleIndex);
+  assert.equal(nasa.baseNumber, 'NASA-STD-8739.1');
+  assert.equal(nasa.catalogMatch.number, 'NASA-STD-8739.1');
+});
+
+test('indexLocalPdfFiles and matchLocalPdf index PDFs and match by exact and base standard numbers', () => {
+  const vault = Tools.indexLocalPdfFiles([
+    { name: 'IPC-A-610H_Acceptability.pdf', path: 'IPC/IPC-A-610H_Acceptability.pdf' },
+    { name: '5962-04215.pdf', path: 'DLA/5962-04215.pdf' },
+    { name: 'MIL-PRF-38535M.pdf', path: 'DLA/MIL-PRF-38535M.pdf' },
+    { name: 'notes.txt', path: 'notes.txt' } // non-PDF must be ignored
+  ]);
+
+  assert.equal(vault.count, 3);
+  assert.equal(Tools.matchLocalPdf('IPC-A-610', vault).name, 'IPC-A-610H_Acceptability.pdf');
+  assert.equal(Tools.matchLocalPdf('IPC-A-610H', vault).name, 'IPC-A-610H_Acceptability.pdf');
+  assert.equal(Tools.matchLocalPdf('5962-04215', vault).name, '5962-04215.pdf');
+  assert.equal(Tools.matchLocalPdf('MIL-PRF-38535', vault).name, 'MIL-PRF-38535M.pdf');
+  assert.equal(Tools.matchLocalPdf('IPC-9999', vault), null);
+});

@@ -200,6 +200,17 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('appToastUndo').click();
       out.quickRestoredCount = document.querySelectorAll('.quick-bookmark-item').length;
 
+      // 9. Tools & Audit: Part-Number Decoder + RFP Standards Scanner
+      document.getElementById('tab-tools').click();
+      document.querySelector('.decoder-example-chip[data-decode="5962R0050101VXC"]').click();
+      out.decoderSegments = document.querySelectorAll('.decoder-segment').length;
+      out.decoderMatchText = document.querySelector('.decoder-match-info strong')?.textContent || '';
+
+      document.getElementById('loadScannerSample').click();
+      out.scannerRowCount = document.querySelectorAll('#scannerResultsBody tr').length;
+      out.scannerSummaryText = document.getElementById('scannerSummary').textContent;
+      out.scannerExportEnabled = !document.getElementById('exportScannerCsv').disabled;
+
       return out;
     })()`);
 
@@ -225,6 +236,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.dlaFavCount, '1');
     assert.equal(result.undoToastShown, true);
     assert.equal(result.quickRestoredCount, 1);
+    assert.equal(result.decoderSegments, 7);
+    assert.match(result.decoderMatchText, /00501 \(DLA\)/);
+    assert.ok(result.scannerRowCount >= 10);
+    assert.match(result.scannerSummaryText, /unique callouts/i);
+    assert.equal(result.scannerExportEnabled, true);
   } finally {
     if (ws) ws.close();
     const exited = new Promise((resolve) => {

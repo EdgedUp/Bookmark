@@ -250,11 +250,96 @@
     }
   };
 
+  function scanDirectoryHandle(dirHandle, prefix, depth, collector) {
+    if (depth > 4 || collector.length >= 2500) return Promise.resolve();
+    var tasks = [];
+    var iter = dirHandle.values();
+    function step() {
+      return iter.next().then(function (res) {
+        if (res.done || collector.length >= 2500) return;
+        var entry = res.value;
+        var relPath = prefix ? prefix + '/' + entry.name : entry.name;
+        if (entry.kind === 'file' && /\.pdf$/i.test(entry.name)) {
+          collector.push({
+            name: entry.name,
+            path: relPath,
+            getFile: function () { return entry.getFile(); }
+          });
+        } else if (entry.kind === 'directory') {
+          tasks.push(scanDirectoryHandle(entry, relPath, depth + 1, collector));
+        }
+        return step();
+      });
+    }
+    return step().then(function () {
+      return Promise.all(tasks);
+    });
+  }
+
+  var LocalPdfVault = {
+    supportsDirectoryPicker: function () {
+      return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+    },
+
+    pickFolder: function () {
+      if (!LocalPdfVault.supportsDirectoryPicker()) {
+        return Promise.reject(new Error('Directory picker unavailable; use fallback file input.'));
+      }
+      return window.showDirectoryPicker({ mode: 'read' }).then(function (dirHandle) {
+        var collected = [];
+        return scanDirectoryHandle(dirHandle, '', 0, collected).then(function () {
+          return { folderName: dirHandle.name, entries: collected };
+        });
+      });
+    },
+
+    fromFileList: function (fileList) {
+      var entries = [];
+      var folderName = 'Selected folder';
+      Array.prototype.forEach.call(fileList || [], function (file) {
+        if (!file || !/\.pdf$/i.test(file.name)) return;
+        var rel = file.webkitRelativePath || file.name;
+        if (folderName === 'Selected folder' && rel.indexOf('/') !== -1) {
+          folderName = rel.split('/')[0];
+        }
+        entries.push({
+          name: file.name,
+          path: rel,
+          file: file,
+          getFile: function () { return Promise.resolve(file); }
+        });
+      });
+      return { folderName: folderName, entries: entries };
+    },
+
+    openPdf: function (vaultEntry) {
+      if (!vaultEntry || typeof vaultEntry.getFile !== 'function') {
+        return Promise.reject(new Error('Local PDF reference is unavailable.'));
+      }
+      return vaultEntry.getFile().then(function (file) {
+        var blobUrl = URL.createObjectURL(file);
+        var win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          var link = document.createElement('a');
+          link.href = blobUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        }
+        window.setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 60000);
+        return file.name;
+      });
+    }
+  };
+
   var storage = {
     downloadFile: downloadFile,
     copyToClipboard: copyToClipboard,
     CatalogOverrideStore: CatalogOverrideStore,
-    WorkspaceFileSync: WorkspaceFileSync
+    WorkspaceFileSync: WorkspaceFileSync,
+    LocalPdfVault: LocalPdfVault
   };
 
   if (typeof module !== 'undefined' && module.exports) {

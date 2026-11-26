@@ -3,6 +3,7 @@
 
   var Data = window.MilSpecFinderData;
   var Utils = window.MilSpecFinderUtils;
+  var Tools = window.MilSpecFinderTools;
   var Storage = window.MilSpecFinderStorage;
 
   var PAGE_SIZE = 50;
@@ -74,6 +75,7 @@
     'tab-jedec': false,
     'tab-industry': false,
     'tab-dla': false,
+    'tab-tools': false,
     'tab-links': false
   };
   var globalSearchIndex = null;
@@ -83,6 +85,10 @@
   var lastJedecMatches = [];
   var lastIndustryMatches = [];
   var lastSavedLinksMatches = [];
+  var lastScannerAudit = null;
+
+  var localPdfVault = null;
+  var localVaultFolderName = '';
 
   var paletteItems = [];
   var paletteSelectedIndex = 0;
@@ -120,6 +126,7 @@
     'tab-jedec': 'jedec',
     'tab-industry': 'industry',
     'tab-dla': 'dla',
+    'tab-tools': 'tools',
     'tab-links': 'links'
   };
   var HASH_NAME_TO_TAB = {
@@ -128,6 +135,7 @@
     jedec: 'tab-jedec',
     industry: 'tab-industry',
     dla: 'tab-dla',
+    tools: 'tab-tools',
     links: 'tab-links'
   };
 
@@ -264,6 +272,25 @@
         }, 1600);
       }).catch(function () {
         showToast('Could not copy to clipboard in this browser.');
+      });
+    });
+    return btn;
+  }
+
+  function createLocalPdfButton(standardNumber) {
+    var entry = Tools.matchLocalPdf(standardNumber, localPdfVault);
+    if (!entry) return null;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'local-pdf-badge';
+    btn.textContent = 'Local PDF ↗';
+    btn.title = 'Open local file: ' + entry.path;
+    btn.setAttribute('aria-label', 'Open local PDF ' + entry.name);
+    btn.addEventListener('click', function () {
+      Storage.LocalPdfVault.openPdf(entry).then(function (fileName) {
+        showToast('Opened local PDF: ' + fileName);
+      }).catch(function () {
+        showToast('Could not open local PDF. Re-link the folder in Tools & audit.');
       });
     });
     return btn;
@@ -504,6 +531,8 @@
       state.fsc = fscFilter.value;
       if (sortFilter.value !== 'number') state.sort = sortFilter.value;
       if (showDlaFavorites) state.fav = '1';
+    } else if (activeTabId === 'tab-tools') {
+      state.decode = document.getElementById('decoderInput').value.trim();
     } else if (activeTabId === 'tab-links') {
       state.q = document.getElementById('savedLinksSearch').value.trim();
       state.collection = document.getElementById('savedLinksCollectionFilter').value;
@@ -558,6 +587,11 @@
         showDlaFavorites = state.fav === '1';
         visibleLimit = PAGE_SIZE;
         renderDlaTable();
+      } else if (targetTab === 'tab-tools') {
+        if (state.decode) {
+          document.getElementById('decoderInput').value = state.decode;
+          renderPartDecoder();
+        }
       } else if (targetTab === 'tab-links') {
         document.getElementById('savedLinksSearch').value = state.q || '';
         document.getElementById('savedLinksCollectionFilter').value = state.collection || 'all';
@@ -1279,6 +1313,8 @@
 
         var miniActions = document.createElement('div');
         miniActions.className = 'card-mini-actions';
+        var localIpcPdf = createLocalPdfButton(standard.number);
+        if (localIpcPdf) miniActions.appendChild(localIpcPdf);
         miniActions.appendChild(createCopyCitationButton({
           number: standard.number,
           title: standard.description,
@@ -1462,6 +1498,8 @@
 
       var miniActions = document.createElement('div');
       miniActions.className = 'card-mini-actions';
+      var localJedecPdf = createLocalPdfButton(doc.number);
+      if (localJedecPdf) miniActions.appendChild(localJedecPdf);
       miniActions.appendChild(createCopyCitationButton({ number: doc.number, title: doc.title, url: doc.url }));
       miniActions.appendChild(createFavoriteButton(doc._favId, doc.number, function () {
         if (showJedecFavorites) renderJedecLibrary();
@@ -1588,6 +1626,8 @@
 
       var miniActions = document.createElement('div');
       miniActions.className = 'card-mini-actions';
+      var localIndPdf = createLocalPdfButton(ref.number);
+      if (localIndPdf) miniActions.appendChild(localIndPdf);
       miniActions.appendChild(createCopyCitationButton({ number: ref.number, title: ref.title, url: ref.url }));
       miniActions.appendChild(createFavoriteButton(ref._favId, ref.number, function () {
         if (showIndustryFavorites) renderIndustryReferences();
@@ -1876,6 +1916,8 @@
 
       var miniActions = document.createElement('div');
       miniActions.className = 'card-mini-actions';
+      var localGlobalPdf = createLocalPdfButton(record.number || record.title);
+      if (localGlobalPdf) miniActions.appendChild(localGlobalPdf);
       miniActions.appendChild(createCopyCitationButton({
         number: record.number,
         revision: record.revision,
@@ -2060,6 +2102,8 @@
     bindRecentTracking(documentLink, doc.number, doc.url, 'DLA');
 
     actions.appendChild(documentLink);
+    var localDlaPdf = createLocalPdfButton(doc.number);
+    if (localDlaPdf) actions.appendChild(localDlaPdf);
     actions.appendChild(createCopyCitationButton({
       number: doc.number,
       revision: doc.revision,
@@ -2299,6 +2343,8 @@
 
       var actions = document.createElement('div');
       actions.className = 'saved-link-actions';
+      var localSavedPdf = createLocalPdfButton(item.standard || item.title);
+      if (localSavedPdf) actions.appendChild(localSavedPdf);
       actions.appendChild(createCopyCitationButton({ number: item.standard, title: item.title, url: item.url }));
 
       var edit = document.createElement('button');
@@ -2702,6 +2748,391 @@
     }).catch(function () { showToast('Could not copy Markdown table.'); });
   }
 
+  /* -------------------- Tools & Audit: Decoder, Scanner, Local PDF Vault -------------------- */
+
+  function renderPartDecoder() {
+    var input = document.getElementById('decoderInput');
+    var output = document.getElementById('decoderOutput');
+    var raw = input.value.trim();
+    output.replaceChildren();
+
+    if (!raw) {
+      var placeholder = document.createElement('p');
+      placeholder.className = 'tools-placeholder';
+      placeholder.textContent = 'Enter a part number or click an example above to inspect its anatomy.';
+      output.appendChild(placeholder);
+      if (activeTabId === 'tab-tools') syncUrlHash();
+      return;
+    }
+
+    var decoded = Tools.decodePartOrStandardNumber(raw, ensureGlobalSearchIndex());
+    if (!decoded) {
+      var none = document.createElement('p');
+      none.className = 'tools-placeholder';
+      none.textContent = 'Could not recognize "' + raw + '" as a DLA SMD PIN, JAN M38510, Mil-Spec, IPC/J-STD, JEDEC, or NASA identifier. Try Search all instead.';
+      output.appendChild(none);
+      if (activeTabId === 'tab-tools') syncUrlHash();
+      return;
+    }
+
+    var headerBar = document.createElement('div');
+    headerBar.className = 'decoder-header-bar';
+    var kindEl = document.createElement('strong');
+    kindEl.textContent = decoded.kind;
+    var govEl = document.createElement('span');
+    govEl.textContent = 'Governing source: ' + decoded.governingSpec;
+    headerBar.appendChild(kindEl);
+    headerBar.appendChild(govEl);
+    output.appendChild(headerBar);
+
+    var segWrap = document.createElement('div');
+    segWrap.className = 'decoder-segments';
+    decoded.segments.forEach(function (seg) {
+      var tile = document.createElement('div');
+      tile.className = 'decoder-segment tone-' + (seg.tone || 'blue');
+      var codeEl = document.createElement('span');
+      codeEl.className = 'decoder-segment-code';
+      codeEl.textContent = seg.code;
+      var labelEl = document.createElement('span');
+      labelEl.className = 'decoder-segment-label';
+      labelEl.textContent = seg.label;
+      var meaningEl = document.createElement('span');
+      meaningEl.className = 'decoder-segment-meaning';
+      meaningEl.textContent = seg.meaning;
+      tile.appendChild(codeEl);
+      tile.appendChild(labelEl);
+      tile.appendChild(meaningEl);
+      segWrap.appendChild(tile);
+    });
+    output.appendChild(segWrap);
+
+    if (decoded.catalogMatch) {
+      var match = decoded.catalogMatch;
+      var card = document.createElement('div');
+      card.className = 'decoder-match-card';
+      var info = document.createElement('div');
+      info.className = 'decoder-match-info';
+      var titleStrong = document.createElement('strong');
+      titleStrong.textContent = match.number + ' (' + match.source + ')';
+      var descSpan = document.createElement('span');
+      descSpan.textContent = match.title + (match.metadata ? ' · ' + match.metadata : '');
+      info.appendChild(titleStrong);
+      info.appendChild(descSpan);
+
+      var actions = document.createElement('div');
+      actions.className = 'decoder-match-actions';
+      var localBtn = createLocalPdfButton(match.number);
+      if (localBtn) actions.appendChild(localBtn);
+      if (match.url) {
+        var openLink = document.createElement('a');
+        openLink.className = 'open-pdf';
+        openLink.href = match.url;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener noreferrer';
+        openLink.textContent = match.actionLabel || 'Open official record ↗';
+        bindRecentTracking(openLink, match.number, match.url, match.source);
+        actions.appendChild(openLink);
+      }
+      var searchBtn = document.createElement('button');
+      searchBtn.type = 'button';
+      searchBtn.className = 'export-button';
+      searchBtn.textContent = 'Search in all';
+      searchBtn.addEventListener('click', function () { openUnifiedSearch(match.number || decoded.baseNumber); });
+      actions.appendChild(searchBtn);
+
+      card.appendChild(info);
+      card.appendChild(actions);
+      output.appendChild(card);
+    }
+
+    if (activeTabId === 'tab-tools') syncUrlHash();
+  }
+
+  function runStandardsScanner() {
+    var text = document.getElementById('scannerTextInput').value;
+    var summaryEl = document.getElementById('scannerSummary');
+    var wrapEl = document.getElementById('scannerResultsWrap');
+    var tbody = document.getElementById('scannerResultsBody');
+    var emptyEl = document.getElementById('scannerEmpty');
+    var csvBtn = document.getElementById('exportScannerCsv');
+    var mdBtn = document.getElementById('copyScannerMarkdown');
+
+    var callouts = Tools.extractStandardCallouts(text);
+    if (!callouts.length) {
+      lastScannerAudit = null;
+      summaryEl.hidden = true;
+      wrapEl.hidden = true;
+      emptyEl.hidden = !text.trim();
+      csvBtn.disabled = true;
+      mdBtn.disabled = true;
+      return;
+    }
+
+    var audit = Tools.auditCallouts(callouts, ensureGlobalSearchIndex());
+    lastScannerAudit = audit;
+    emptyEl.hidden = true;
+    csvBtn.disabled = false;
+    mdBtn.disabled = false;
+
+    summaryEl.replaceChildren();
+    var pills = [
+      { label: audit.summary.total + ' unique callout' + (audit.summary.total === 1 ? '' : 's'), cls: '' },
+      { label: audit.summary.matched + ' current match' + (audit.summary.matched === 1 ? '' : 'es'), cls: 'is-matched' },
+      { label: audit.summary.warnings + ' revision / status warning' + (audit.summary.warnings === 1 ? '' : 's'), cls: 'is-warning' },
+      { label: audit.summary.unmatched + ' unmatched', cls: 'is-unmatched' }
+    ];
+    pills.forEach(function (p) {
+      var span = document.createElement('span');
+      span.className = 'scanner-pill' + (p.cls ? ' ' + p.cls : '');
+      span.textContent = p.label;
+      summaryEl.appendChild(span);
+    });
+    summaryEl.hidden = false;
+
+    tbody.replaceChildren();
+    var frag = document.createDocumentFragment();
+    audit.items.forEach(function (item) {
+      var tr = document.createElement('tr');
+
+      var tdCallout = document.createElement('td');
+      var codeSpan = document.createElement('span');
+      codeSpan.className = 'scanner-callout-code';
+      codeSpan.textContent = item.raw;
+      tdCallout.appendChild(codeSpan);
+      if (item.count > 1) {
+        var cnt = document.createElement('span');
+        cnt.className = 'scanner-callout-count';
+        cnt.textContent = '×' + item.count;
+        tdCallout.appendChild(cnt);
+      }
+      if (item.snippet) {
+        var snip = document.createElement('div');
+        snip.className = 'scanner-snippet';
+        snip.textContent = item.snippet;
+        tdCallout.appendChild(snip);
+      }
+      tr.appendChild(tdCallout);
+
+      var tdStatus = document.createElement('td');
+      var badge = document.createElement('span');
+      badge.className = 'scanner-status-badge status-' + item.status;
+      badge.textContent = item.status === 'matched' ? 'Matched' : item.status === 'warning' ? 'Check rev / status' : 'Unmatched';
+      tdStatus.appendChild(badge);
+      tr.appendChild(tdStatus);
+
+      var tdNote = document.createElement('td');
+      if (item.match) {
+        var titleDiv = document.createElement('div');
+        titleDiv.className = 'scanner-note-title';
+        titleDiv.textContent = item.match.number + ' (' + item.match.source + ') — ' + item.match.title;
+        tdNote.appendChild(titleDiv);
+      }
+      var noteDiv = document.createElement('div');
+      noteDiv.className = 'scanner-note-text';
+      noteDiv.textContent = item.note;
+      tdNote.appendChild(noteDiv);
+      tr.appendChild(tdNote);
+
+      var tdActions = document.createElement('td');
+      var actWrap = document.createElement('div');
+      actWrap.className = 'row-actions';
+      var localBtn = createLocalPdfButton(item.match ? item.match.number : item.raw);
+      if (localBtn) actWrap.appendChild(localBtn);
+
+      if (item.match && item.match.url) {
+        var openEl = document.createElement('a');
+        openEl.className = 'open-pdf';
+        openEl.href = item.match.url;
+        openEl.target = '_blank';
+        openEl.rel = 'noopener noreferrer';
+        openEl.textContent = 'Open ↗';
+        bindRecentTracking(openEl, item.match.number, item.match.url, item.match.source);
+        actWrap.appendChild(openEl);
+      } else {
+        var saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'copy-citation-button';
+        saveBtn.textContent = '+ Save link';
+        saveBtn.addEventListener('click', function () { openSavedLinkEditor({ number: item.raw }); });
+        actWrap.appendChild(saveBtn);
+      }
+
+      var decodeBtn = document.createElement('button');
+      decodeBtn.type = 'button';
+      decodeBtn.className = 'copy-citation-button';
+      decodeBtn.textContent = 'Decode';
+      decodeBtn.addEventListener('click', function () {
+        var decInput = document.getElementById('decoderInput');
+        decInput.value = item.raw;
+        renderPartDecoder();
+        decInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      actWrap.appendChild(decodeBtn);
+
+      tdActions.appendChild(actWrap);
+      tr.appendChild(tdActions);
+      frag.appendChild(tr);
+    });
+    tbody.appendChild(frag);
+    wrapEl.hidden = false;
+  }
+
+  function handleScannerFile(file) {
+    if (!file) return;
+    if (file.size > 5000000) {
+      showToast('Scanner file exceeds the 5 MB text limit.');
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      document.getElementById('scannerTextInput').value = String(reader.result || '');
+      runStandardsScanner();
+      showToast('Scanned "' + file.name + '" locally.');
+    };
+    reader.onerror = function () {
+      showToast('Could not read "' + file.name + '".');
+    };
+    reader.readAsText(file);
+  }
+
+  function exportScannerCsv() {
+    if (!lastScannerAudit || !lastScannerAudit.items.length) return;
+    var headers = ['Cited Callout', 'Occurrences', 'Audit Status', 'Resolved Standard', 'Source', 'Audit Note', 'URL'];
+    var rows = lastScannerAudit.items.map(function (i) {
+      return [
+        i.raw, String(i.count), i.status,
+        i.match ? i.match.number : '',
+        i.match ? i.match.source : '',
+        i.note,
+        i.match ? (i.match.url || '') : ''
+      ];
+    });
+    Storage.downloadFile('standards-audit-report.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported standards audit CSV (' + rows.length + ' callouts).');
+  }
+
+  function copyScannerMarkdown() {
+    if (!lastScannerAudit || !lastScannerAudit.items.length) return;
+    var headers = ['Cited Callout', 'Status', 'Resolved Standard', 'Audit Note', 'Link'];
+    var rows = lastScannerAudit.items.map(function (i) {
+      return [
+        i.raw, i.status.toUpperCase(),
+        i.match ? i.match.number + ' (' + i.match.source + ')' : '—',
+        i.note,
+        i.match && i.match.url ? i.match.url : ''
+      ];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown audit table (' + rows.length + ' callouts).');
+    }).catch(function () { showToast('Could not copy Markdown audit table.'); });
+  }
+
+  function renderLocalVaultBrowser() {
+    var browser = document.getElementById('localVaultBrowser');
+    var list = document.getElementById('localVaultList');
+    var status = document.getElementById('localVaultStatus');
+    var unlinkBtn = document.getElementById('unlinkLocalPdfFolder');
+    var topbarPill = document.getElementById('topbarVaultStatus');
+
+    if (!localPdfVault || !localPdfVault.count) {
+      browser.hidden = true;
+      unlinkBtn.hidden = true;
+      topbarPill.hidden = true;
+      status.classList.add('is-empty');
+      status.textContent = 'No local PDF folder linked in this session.';
+      return;
+    }
+
+    status.classList.remove('is-empty');
+    status.textContent = 'Linked "' + localVaultFolderName + '" — ' + localPdfVault.count.toLocaleString() +
+      ' local PDF' + (localPdfVault.count === 1 ? '' : 's') + ' indexed in browser memory. Matching cards now display Local PDF ↗.';
+    unlinkBtn.hidden = false;
+    browser.hidden = false;
+    topbarPill.textContent = 'PDF Vault: ' + localPdfVault.count.toLocaleString();
+    topbarPill.hidden = false;
+
+    var query = document.getElementById('localVaultSearch').value.trim().toLocaleLowerCase();
+    var filtered = localPdfVault.files.filter(function (entry) {
+      if (!query) return true;
+      return (entry.name + ' ' + entry.path).toLocaleLowerCase().indexOf(query) !== -1;
+    }).slice(0, 100);
+
+    list.replaceChildren();
+    filtered.forEach(function (entry) {
+      var li = document.createElement('li');
+      li.className = 'local-vault-row';
+      var info = document.createElement('div');
+      info.className = 'local-vault-row-info';
+      var nameEl = document.createElement('strong');
+      nameEl.textContent = entry.name;
+      var pathEl = document.createElement('span');
+      pathEl.textContent = entry.path;
+      info.appendChild(nameEl);
+      info.appendChild(pathEl);
+
+      var openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'local-pdf-badge';
+      openBtn.textContent = 'Open PDF ↗';
+      openBtn.addEventListener('click', function () {
+        Storage.LocalPdfVault.openPdf(entry).then(function (fn) {
+          showToast('Opened local PDF: ' + fn);
+        }).catch(function () {
+          showToast('Could not open local PDF.');
+        });
+      });
+
+      li.appendChild(info);
+      li.appendChild(openBtn);
+      list.appendChild(li);
+    });
+  }
+
+  function refreshTabsForVaultChange() {
+    renderLocalVaultBrowser();
+    if (initializedTabs['tab-standards']) renderIpcLibrary();
+    if (initializedTabs['tab-jedec']) renderJedecLibrary();
+    if (initializedTabs['tab-industry']) renderIndustryReferences();
+    if (initializedTabs['tab-dla']) renderDlaTable();
+    if (initializedTabs['tab-search']) renderGlobalSearch();
+    if (initializedTabs['tab-links']) renderSavedLinks();
+    if (lastScannerAudit) runStandardsScanner();
+    if (document.getElementById('decoderInput').value.trim()) renderPartDecoder();
+  }
+
+  function applyLocalPdfVault(folderName, entries) {
+    localVaultFolderName = folderName || 'Selected folder';
+    localPdfVault = Tools.indexLocalPdfFiles(entries);
+    refreshTabsForVaultChange();
+    if (localPdfVault.count > 0) {
+      showToast('Indexed ' + localPdfVault.count.toLocaleString() + ' local PDFs from "' + localVaultFolderName + '".');
+    } else {
+      showToast('No .pdf files were found in "' + localVaultFolderName + '".');
+    }
+  }
+
+  function linkLocalPdfFolder() {
+    if (Storage.LocalPdfVault.supportsDirectoryPicker()) {
+      Storage.LocalPdfVault.pickFolder().then(function (res) {
+        applyLocalPdfVault(res.folderName, res.entries);
+      }).catch(function (error) {
+        if (error && error.name === 'AbortError') return;
+        document.getElementById('localPdfFolderInput').click();
+      });
+    } else {
+      document.getElementById('localPdfFolderInput').click();
+    }
+  }
+
+  function unlinkLocalPdfFolder() {
+    localPdfVault = null;
+    localVaultFolderName = '';
+    document.getElementById('localPdfFolderInput').value = '';
+    document.getElementById('localVaultSearch').value = '';
+    refreshTabsForVaultChange();
+    showToast('Disconnected local PDF folder.');
+  }
+
   /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
 
   function getPaletteCommands() {
@@ -2711,7 +3142,9 @@
       { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
       { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, NEPP, AEC-Q, IATF, AIAG, and ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
       { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
+      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD PINs, audit RFP/drawing notes, and link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
+      { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
       { type: 'Action', title: 'Toggle Quick links sidebar', sub: 'Collapse or expand the left Quick links panel', run: toggleSidebar },
       { type: 'Action', title: 'Export full workspace backup', sub: 'Download Quick links, Saved links, Favorites, and Theme as JSON', run: exportWorkspaceBackup }
@@ -3047,6 +3480,76 @@
   document.getElementById('exportNasaCatalog').addEventListener('click', function () { downloadCatalogSnapshot('NASA'); });
   document.getElementById('restoreBuiltinCatalogs').addEventListener('click', restoreBuiltinCatalogs);
 
+  // Tools & Audit listeners (#1 Scanner, #2 Decoder, #3 Local PDF Vault)
+  document.getElementById('decoderInput').addEventListener('input', Utils.debounce(renderPartDecoder, 90));
+  Array.prototype.forEach.call(document.querySelectorAll('.decoder-example-chip'), function (chip) {
+    chip.addEventListener('click', function () {
+      var input = document.getElementById('decoderInput');
+      input.value = chip.getAttribute('data-decode') || '';
+      renderPartDecoder();
+      input.focus();
+    });
+  });
+
+  document.getElementById('runStandardsScan').addEventListener('click', runStandardsScanner);
+  document.getElementById('exportScannerCsv').addEventListener('click', exportScannerCsv);
+  document.getElementById('copyScannerMarkdown').addEventListener('click', copyScannerMarkdown);
+  document.getElementById('clearScanner').addEventListener('click', function () {
+    document.getElementById('scannerTextInput').value = '';
+    runStandardsScanner();
+    document.getElementById('scannerTextInput').focus();
+  });
+  document.getElementById('loadScannerSample').addEventListener('click', function () {
+    document.getElementById('scannerTextInput').value = [
+      'NOTES (UNLESS OTHERWISE SPECIFIED):',
+      '1. FABRICATE RIGID PRINTED BOARD PER IPC-6012F CLASS 3 AND MIL-PRF-31032.',
+      '2. SOLDERED ASSEMBLIES PER J-STD-001 AND INSPECT PER IPC-A-610H; CABLE HARNESSES PER IPC/WHMA-A-620.',
+      '3. MICROCIRCUITS SHALL CONFORM TO MIL-PRF-38535L AND INCLUDE SMD 5962R0050101VXC AND 5962-0053601Q2A.',
+      '4. MOISTURE SENSITIVE DEVICES PER J-STD-020E AND J-STD-033D; ESD CONTROLS PER ANSI/ESD S20.20-2021 AND JS-002-2025.',
+      '5. SPACEFLIGHT EEE ASSURANCE PER NASA-STD-8739.10 AND WORKMANSHIP PER NASA-STD-8739.1B.',
+      '6. QUALIFICATION TESTING REFERENCES JESD22-A104F.01, AEC-Q100, AND CUSTOM-SPEC-9999.'
+    ].join('\n');
+    runStandardsScanner();
+  });
+  document.getElementById('scannerBrowseFile').addEventListener('click', function () {
+    document.getElementById('scannerFileInput').click();
+  });
+  document.getElementById('scannerFileInput').addEventListener('change', function (event) {
+    var file = event.target.files && event.target.files[0];
+    if (file) handleScannerFile(file);
+    event.target.value = '';
+  });
+  (function bindScannerDropzone() {
+    var zone = document.getElementById('scannerDropzone');
+    zone.addEventListener('dragover', function (event) {
+      event.preventDefault();
+      zone.classList.add('is-dragover');
+    });
+    zone.addEventListener('dragleave', function () {
+      zone.classList.remove('is-dragover');
+    });
+    zone.addEventListener('drop', function (event) {
+      event.preventDefault();
+      zone.classList.remove('is-dragover');
+      var file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) handleScannerFile(file);
+    });
+  })();
+
+  document.getElementById('linkLocalPdfFolder').addEventListener('click', linkLocalPdfFolder);
+  document.getElementById('unlinkLocalPdfFolder').addEventListener('click', unlinkLocalPdfFolder);
+  document.getElementById('localPdfFolderInput').addEventListener('change', function (event) {
+    var files = event.target.files;
+    if (!files || !files.length) return;
+    var parsed = Storage.LocalPdfVault.fromFileList(files);
+    applyLocalPdfVault(parsed.folderName, parsed.entries);
+  });
+  document.getElementById('localVaultSearch').addEventListener('input', Utils.debounce(renderLocalVaultBrowser, 80));
+  document.getElementById('topbarVaultStatus').addEventListener('click', function () {
+    activatePrimaryTab('tab-tools', false);
+    document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   document.addEventListener('keydown', function (event) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -3074,6 +3577,7 @@
       if (activeTabId === 'tab-dla') searchInput.focus();
       else if (activeTabId === 'tab-jedec') jedecSearchInput.focus();
       else if (activeTabId === 'tab-industry') industrySearchInput.focus();
+      else if (activeTabId === 'tab-tools') document.getElementById('decoderInput').focus();
       else if (activeTabId === 'tab-links') document.getElementById('savedLinksSearch').focus();
       else {
         activatePrimaryTab('tab-search', false);
@@ -3094,6 +3598,9 @@
     } else if (event.key === 'Escape' && activeElement === industrySearchInput) {
       industrySearchInput.value = '';
       renderIndustryReferences();
+    } else if (event.key === 'Escape' && activeElement === document.getElementById('decoderInput')) {
+      activeElement.value = '';
+      renderPartDecoder();
     } else if (event.key === 'Escape' && activeElement === document.getElementById('savedLinksSearch')) {
       activeElement.value = '';
       renderSavedLinks();

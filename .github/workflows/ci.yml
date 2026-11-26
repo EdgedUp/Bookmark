@@ -15,6 +15,6 @@ jobs:
         with:
           node-version: 22
       - name: Run unit tests
-        run: node --test tests/catalog-utils.test.js
+        run: node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
       - name: Run headless Chrome E2E tests
         run: node --test tests/e2e.test.js
