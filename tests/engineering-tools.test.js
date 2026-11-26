@@ -349,7 +349,7 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.guide32535.levels.length, 2);
   assert.equal(sheets.guide32535.pedigreeColumns.length, 2);
   assert.equal(sheets.guide32535.matrix.length, 10);
-  assert.equal(sheets.guide32535.qciMatrix.length, 13);
+  assert.equal(sheets.guide32535.qciMatrix.length, 15);
   assert.equal(sheets.guide55342.levels.length, 3);
   assert.equal(sheets.guide55342.pedigreeColumns.length, 3);
   assert.equal(sheets.guide55342.matrix.length, 8);
