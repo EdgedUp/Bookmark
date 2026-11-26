@@ -706,6 +706,7 @@
           <button id="subtab-matcher" type="button" class="guides-subtab" role="tab" data-guide-section="matcherSection" aria-controls="matcherSection" aria-selected="false" tabindex="-1">Failure-Test Matcher</button>
           <button id="subtab-authority" type="button" class="guides-subtab" role="tab" data-guide-section="dlaAuthoritySection" aria-controls="dlaAuthoritySection" aria-selected="false" tabindex="-1">DLA Authority Guide</button>
           <button id="subtab-glossary" type="button" class="guides-subtab" role="tab" data-guide-section="glossarySection" aria-controls="glossarySection" aria-selected="false" tabindex="-1">Acronym Dictionary</button>
+          <button id="subtab-tutorials" type="button" class="guides-subtab" role="tab" data-guide-section="tutorialsSection" aria-controls="tutorialsSection" aria-selected="false" tabindex="-1">Tutorials &amp; Playbooks</button>
         </div>
 
         <!-- Engineering Quick-Reference Cheat Sheets -->
@@ -870,6 +871,19 @@
           <p id="glossaryResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
           <div id="glossaryGrid" class="glossary-grid"></div>
           <p id="glossaryEmpty" class="tools-placeholder" hidden>No glossary terms match. Try another acronym or keyword.</p>
+        </section>
+
+        <!-- Tutorials & Playbooks -->
+        <section id="tutorialsSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-tutorials" hidden>
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">TUTORIALS &amp; ENGINEERING PLAYBOOKS</p>
+              <h2 id="tutorialsHeading">Step-by-step guides to understanding &amp; applying Mil-Spec workflows</h2>
+              <p>Hands-on walkthroughs explaining what test methods, screening tiers, and derating rules physically mean—with direct jumps into the Test Methods directory and interactive tools.</p>
+            </div>
+          </div>
+          <div id="tutorialTabs" class="cheat-sheet-tabs" role="tablist" aria-label="Tutorials and playbooks"></div>
+          <div id="tutorialBody" class="tutorial-body"></div>
         </section>
       </section>
 

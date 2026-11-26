@@ -34,6 +34,7 @@ An offline-first, zero-dependency static web application (and installable PWA) f
   - **Failure-Mechanism & Test-Environment Matcher**: Filter 18 stress/failure scenarios by symptom, stress, or domain (thermal cycling, popcorning/MSL, black pad, tin whiskers, counterfeit parts, EMI/lightning/load dump, ELDRS/radiation, ESD, system/functional safety, launch vibration, additive manufacturing) to jump straight to governing standards.
   - **DLA Document Authority & Precedence Guide**: Compares all 16 DLA document types across 4 procurement tiers (`MIL-PRF`, `MIL-STD`, `MIL-DTL`, `SMD`, `VID`, `A-A`, `MIL-HDBK`, etc.) with live catalog counts and 1-click pre-filtered jumps into the DLA tab.
   - **Hardware & Mil-Spec Acronym Dictionary**: Searchable 50-term glossary (also indexed directly inside `Ctrl+K`) linking every acronym to its governing standards.
+  - **Tutorials & Engineering Playbooks** (`#tab=guides&guide=tutorials`): Step-by-step instructional walkthroughs (**Understanding Test Methods**, **`MIL-PRF-55342` Chip Resistors**, **Tantalum Capacitors (`MnO₂` & Polymer)**, and **Ceramic Capacitors (`BME` & `PME` MLCCs)**) with clickable tool/method jumps, decision tables, common pitfalls, and interactive comprehension checks.
 - **Dark Mode, URL Hash State & Print Stylesheet**: Follows system preference with a header toggle, syncs filters to `location.hash`, and formats cleanly for print.
 
 ## Keyboard Shortcuts

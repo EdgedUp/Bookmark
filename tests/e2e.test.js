@@ -345,6 +345,18 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(150);
       out.glossaryPindCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
 
+      document.getElementById('subtab-tutorials').click();
+      out.tutorialFamilyCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.tutorialQuizCards = document.querySelectorAll('#tutorialBody .tutorial-quiz-card').length;
+      document.querySelector('#tutorialBody .tutorial-quiz-btn').click();
+      out.tutorialQuizFeedbackVisible = !document.querySelector('#tutorialBody .tutorial-quiz-feedback').hidden;
+      document.querySelector('.tutorial-tab[data-tutorial="prf55342-deep-dive"]').click();
+      out.tutorial55342Cards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      document.querySelector('.tutorial-tab[data-tutorial="tantalum-capacitors"]').click();
+      out.tutorialTantalumCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
+      out.tutorialMlccCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+
       document.getElementById('subtab-authority').click();
       out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
       const smdCard = Array.from(document.querySelectorAll('#dlaAuthorityGrid .authority-card'))
@@ -401,7 +413,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.nasaCards, 96);
     assert.ok(result.aerospaceRelatedChips >= 5);
     assert.equal(result.automotiveCards, 19);
-    assert.equal(result.guideSubtabsCount, 6);
+    assert.equal(result.guideSubtabsCount, 7);
     assert.equal(result.visibleGuidePanelsDefault, 1);
     assert.equal(result.dlaShortcutGuideSubtab, 'subtab-authority');
     assert.equal(result.dlaRows, 50);
@@ -459,6 +471,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 50);
+    assert.equal(result.tutorialFamilyCards, 6);
+    assert.equal(result.tutorialQuizCards, 3);
+    assert.equal(result.tutorialQuizFeedbackVisible, true);
+    assert.equal(result.tutorial55342Cards, 6);
+    assert.equal(result.tutorialTantalumCards, 6);
+    assert.equal(result.tutorialMlccCards, 6);
     assert.equal(result.matcherBlackPadCards, 1);
     assert.equal(result.glossaryPindCards, 1);
     assert.equal(result.authorityJumpTab, 'tab-dla');

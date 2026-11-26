@@ -415,6 +415,31 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   const derateResult = Tools.calculateDerating(Data.DERATING_RULES[1], 'l1', 50, 0, 125);
   assert.equal(derateResult.maxAllowedVoltage, 25);
   assert.equal(derateResult.minSeriesResistanceOhm, 7.5);
+
+  assert.ok(Array.isArray(Data.TUTORIAL_PLAYBOOKS));
+  const tmTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'test-methods');
+  assert.ok(tmTut);
+  assert.equal(tmTut.families.length, 6);
+  assert.equal(tmTut.decisionRows.length, 6);
+  assert.equal(tmTut.quiz.length, 3);
+
+  const rTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'prf55342-deep-dive');
+  assert.ok(rTut);
+  assert.equal(rTut.families.length, 6);
+  assert.equal(rTut.decisionRows.length, 5);
+  assert.equal(rTut.quiz.length, 3);
+
+  const taTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'tantalum-capacitors');
+  assert.ok(taTut);
+  assert.equal(taTut.families.length, 6);
+  assert.equal(taTut.decisionRows.length, 4);
+  assert.equal(taTut.quiz.length, 3);
+
+  const mlccTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'ceramic-mlcc');
+  assert.ok(mlccTut);
+  assert.equal(mlccTut.families.length, 6);
+  assert.equal(mlccTut.decisionRows.length, 5);
+  assert.equal(mlccTut.quiz.length, 3);
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {

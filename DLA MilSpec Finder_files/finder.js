@@ -33,8 +33,10 @@
   var ENGINEERING_CHEAT_SHEETS = Data.ENGINEERING_CHEAT_SHEETS || {};
   var EEE_INST_002_OVERLAY = Data.EEE_INST_002_OVERLAY || {};
   var DERATING_RULES = Data.DERATING_RULES || [];
+  var TUTORIAL_PLAYBOOKS = Data.TUTORIAL_PLAYBOOKS || [];
   var activeCheatSheet = 'assurance';
   var activeScreeningGuide = 'prf32535';
+  var activeTutorialId = (TUTORIAL_PLAYBOOKS[0] && TUTORIAL_PLAYBOOKS[0].id) || 'test-methods';
   var TestMethodsData = window.MilSpecTestMethods || { STANDARDS: [], METHODS: [] };
   var MIL_TEST_METHOD_STANDARDS = Array.isArray(TestMethodsData.STANDARDS) ? TestMethodsData.STANDARDS : [];
   var MIL_TEST_METHODS = Array.isArray(TestMethodsData.METHODS) ? TestMethodsData.METHODS : [];
@@ -193,7 +195,8 @@
     equivalencySection: 'equivalency',
     matcherSection: 'matcher',
     dlaAuthoritySection: 'authority',
-    glossarySection: 'glossary'
+    glossarySection: 'glossary',
+    tutorialsSection: 'tutorials'
   };
   var HASH_TO_GUIDE_SECTION = {
     cheatsheets: 'cheatSheetsSection',
@@ -201,7 +204,8 @@
     equivalency: 'equivalencySection',
     matcher: 'matcherSection',
     authority: 'dlaAuthoritySection',
-    glossary: 'glossarySection'
+    glossary: 'glossarySection',
+    tutorials: 'tutorialsSection'
   };
 
   var TAB_HASH_NAMES = {
@@ -1283,6 +1287,7 @@
       renderTestMatcher();
       renderDlaAuthorityGuide();
       renderGlossary();
+      renderTutorials(activeTutorialId);
       activateGuideSection(activeGuideSection, false);
     } else if (tabId === 'tab-tools') {
       populateDeratingCommodities();
@@ -4326,6 +4331,268 @@
     copyTextToClipboard(md, 'Copied ' + data.title + ' checklist as Markdown.');
   }
 
+  function openTestMethodSearch(query, std) {
+    activatePrimaryTab('tab-methods', false);
+    var searchEl = document.getElementById('testMethodSearchInput');
+    var stdEl = document.getElementById('testMethodStandardFilter');
+    if (stdEl && std) {
+      stdEl.value = std;
+      populateTestMethodPartFilter(std);
+    }
+    if (searchEl) searchEl.value = query || '';
+    visibleTestMethodsLimit = TEST_METHOD_PAGE_SIZE;
+    renderTestMethods();
+  }
+
+  function renderTutorials(tutorialId) {
+    var tabsWrap = document.getElementById('tutorialTabs');
+    var body = document.getElementById('tutorialBody');
+    if (!tabsWrap || !body || !TUTORIAL_PLAYBOOKS.length) return;
+
+    var selected = TUTORIAL_PLAYBOOKS.find(function (t) { return t.id === tutorialId; }) || TUTORIAL_PLAYBOOKS[0];
+    activeTutorialId = selected.id;
+
+    tabsWrap.replaceChildren();
+    TUTORIAL_PLAYBOOKS.forEach(function (tut) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cheat-sheet-tab tutorial-tab';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-tutorial', tut.id);
+      btn.setAttribute('aria-selected', tut.id === activeTutorialId ? 'true' : 'false');
+      btn.textContent = tut.title;
+      btn.addEventListener('click', function () {
+        renderTutorials(tut.id);
+      });
+      tabsWrap.appendChild(btn);
+    });
+
+    body.replaceChildren();
+
+    // Hero
+    var hero = document.createElement('div');
+    hero.className = 'tutorial-hero';
+    var eyebrow = document.createElement('p');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = selected.eyebrow;
+    var h3 = document.createElement('h3');
+    h3.textContent = selected.headline;
+    var intro = document.createElement('p');
+    intro.textContent = selected.intro;
+    hero.appendChild(eyebrow);
+    hero.appendChild(h3);
+    hero.appendChild(intro);
+    body.appendChild(hero);
+
+    // Key Principles
+    if (selected.principles && selected.principles.length) {
+      var pWrap = document.createElement('div');
+      pWrap.className = 'tutorial-principles';
+      selected.principles.forEach(function (pr) {
+        var card = document.createElement('div');
+        card.className = 'tutorial-principle';
+        var st = document.createElement('strong');
+        st.textContent = pr.label;
+        var p = document.createElement('p');
+        p.textContent = pr.detail;
+        card.appendChild(st);
+        card.appendChild(p);
+        pWrap.appendChild(card);
+      });
+      body.appendChild(pWrap);
+    }
+
+    function runTutorialAction(item) {
+      if (item.action === 'decode') {
+        activatePrimaryTab('tab-tools', false);
+        var decIn = document.getElementById('decoderInput');
+        if (decIn) {
+          decIn.value = item.value || '';
+          renderPartDecoder();
+        }
+      } else if (item.action === 'guide') {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('screeningGuidesSection', false);
+        renderScreeningGuide(item.value || 'prf55342');
+      } else if (item.action === 'derating') {
+        activatePrimaryTab('tab-tools', false);
+        var derCom = document.getElementById('deratingCommodity');
+        if (derCom && item.value) derCom.value = item.value;
+        renderDeratingCalculator();
+        var derSec = document.getElementById('deratingSection');
+        if (derSec && derSec.scrollIntoView) derSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        openTestMethodSearch(item.q, item.std);
+      }
+    }
+
+    // Core Test Families
+    if (selected.families && selected.families.length) {
+      var famTitle = document.createElement('h3');
+      famTitle.className = 'cheat-sheet-subhead';
+      famTitle.textContent = '1. Core Topics & Technical Nuances (Click Any Chip to Jump)';
+      body.appendChild(famTitle);
+
+      var grid = document.createElement('div');
+      grid.className = 'tutorial-grid';
+      selected.families.forEach(function (fam) {
+        var card = document.createElement('article');
+        card.className = 'tutorial-card';
+
+        var h4 = document.createElement('h4');
+        h4.textContent = fam.title;
+        card.appendChild(h4);
+
+        var chips = document.createElement('div');
+        chips.className = 'tutorial-method-chips';
+        (fam.methods || []).forEach(function (m) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'tutorial-method-chip';
+          chip.textContent = m.label + ' →';
+          chip.addEventListener('click', function () {
+            runTutorialAction(m);
+          });
+          chips.appendChild(chip);
+        });
+        card.appendChild(chips);
+
+        var pStress = document.createElement('p');
+        var bStress = document.createElement('strong');
+        bStress.textContent = 'What it stresses: ';
+        pStress.appendChild(bStress);
+        pStress.appendChild(document.createTextNode(fam.stress));
+        card.appendChild(pStress);
+
+        var pCatches = document.createElement('p');
+        var bCatches = document.createElement('strong');
+        bCatches.textContent = 'Failure modes caught: ';
+        pCatches.appendChild(bCatches);
+        pCatches.appendChild(document.createTextNode(fam.catches));
+        card.appendChild(pCatches);
+
+        var pWhen = document.createElement('p');
+        var bWhen = document.createElement('strong');
+        bWhen.textContent = 'When to use: ';
+        pWhen.appendChild(bWhen);
+        pWhen.appendChild(document.createTextNode(fam.whenToUse));
+        card.appendChild(pWhen);
+
+        grid.appendChild(card);
+      });
+      body.appendChild(grid);
+    }
+
+    // Decision Table
+    if (selected.decisionRows && selected.decisionRows.length) {
+      var decTitle = document.createElement('h3');
+      decTitle.className = 'cheat-sheet-subhead';
+      decTitle.textContent = '2. Quick Citation Decision Table ("Which Method Do I Cite?")';
+      body.appendChild(decTitle);
+
+      var wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      var table = document.createElement('table');
+      table.className = 'cheat-sheet-table';
+      var thead = document.createElement('thead');
+      var hr = document.createElement('tr');
+      ['Engineering Goal / Scenario', 'Standard & Method to Cite', 'Phase', 'Watch Out For', 'Action'].forEach(function (col) {
+        var th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = col;
+        hr.appendChild(th);
+      });
+      thead.appendChild(hr);
+      table.appendChild(thead);
+
+      var tbody = document.createElement('tbody');
+      selected.decisionRows.forEach(function (row) {
+        var tr = document.createElement('tr');
+        [row.scenario, row.cite, row.phase, row.pitfall].forEach(function (val) {
+          var td = document.createElement('td');
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        var tdAct = document.createElement('td');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'export-button';
+        btn.textContent = row.action && row.action !== 'method' ? 'Open →' : 'Search →';
+        btn.addEventListener('click', function () {
+          runTutorialAction(row);
+        });
+        tdAct.appendChild(btn);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      body.appendChild(wrap);
+    }
+
+    // Common Pitfalls
+    if (selected.pitfalls && selected.pitfalls.length) {
+      var pitTitle = document.createElement('h3');
+      pitTitle.className = 'cheat-sheet-subhead';
+      pitTitle.textContent = '3. Common Implementation Pitfalls';
+      body.appendChild(pitTitle);
+
+      var ul = document.createElement('ul');
+      ul.className = 'tutorial-pitfall-list';
+      selected.pitfalls.forEach(function (pt) {
+        var li = document.createElement('li');
+        li.textContent = pt;
+        ul.appendChild(li);
+      });
+      body.appendChild(ul);
+    }
+
+    // Check Your Understanding Quiz
+    if (selected.quiz && selected.quiz.length) {
+      var qTitle = document.createElement('h3');
+      qTitle.className = 'cheat-sheet-subhead';
+      qTitle.textContent = '4. Check Your Understanding';
+      body.appendChild(qTitle);
+
+      var qList = document.createElement('div');
+      qList.className = 'tutorial-quiz-list';
+      selected.quiz.forEach(function (qItem, idx) {
+        var qCard = document.createElement('div');
+        qCard.className = 'tutorial-quiz-card';
+        var qText = document.createElement('strong');
+        qText.textContent = 'Q' + (idx + 1) + ': ' + qItem.question;
+        qCard.appendChild(qText);
+
+        var optWrap = document.createElement('div');
+        optWrap.className = 'tutorial-quiz-options';
+        var fb = document.createElement('p');
+        fb.className = 'tutorial-quiz-feedback';
+        fb.hidden = true;
+
+        qItem.options.forEach(function (opt) {
+          var oBtn = document.createElement('button');
+          oBtn.type = 'button';
+          oBtn.className = 'tutorial-quiz-btn';
+          oBtn.textContent = opt.text;
+          oBtn.addEventListener('click', function () {
+            Array.prototype.forEach.call(optWrap.querySelectorAll('.tutorial-quiz-btn'), function (b) {
+              b.classList.remove('is-correct', 'is-wrong');
+            });
+            oBtn.classList.add(opt.correct ? 'is-correct' : 'is-wrong');
+            fb.textContent = opt.feedback;
+            fb.hidden = false;
+          });
+          optWrap.appendChild(oBtn);
+        });
+
+        qCard.appendChild(optWrap);
+        qCard.appendChild(fb);
+        qList.appendChild(qCard);
+      });
+      body.appendChild(qList);
+    }
+  }
+
   /* -------------------- #4: BOM / Parts List Pedigree Auditor -------------------- */
 
   var lastBomRows = [];
@@ -4734,6 +5001,10 @@
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & quiz', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Ceramic Capacitors (BME & PME MLCC)', sub: '32535 / 123 / 55681, Class I vs II DC bias, flex cracking, LVH & ultrasonic CSAM screening', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('ceramic-mlcc'); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },

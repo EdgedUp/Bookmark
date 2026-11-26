@@ -2254,6 +2254,470 @@
     { id: 'magnetics', label: 'Magnetics — Transformer / Inductor (27 / 981)', vFactor: { l1: 0.70, l2: 0.80, l3: 0.85, ecss: 0.70 }, pFactor: { l1: 0.70, l2: 0.80, l3: 0.85, ecss: 0.70 }, maxTempOffset: 25, note: 'Dielectric/insulation working voltage ≤70% (L1); hotspot temp ≥25 °C below insulation class rating.' }
   ];
 
+  var TUTORIAL_PLAYBOOKS = [
+    {
+      id: 'test-methods',
+      title: 'Understanding Test Methods',
+      badge: '883 · 750 · 202 · 810H · 461G · DO-160G',
+      eyebrow: 'TUTORIAL 01 · TEST METHODS & STRESS CONDITIONS',
+      headline: 'How to read, select, and cite MIL-STD-883, 750, 202, 810H, 461G & RTCA DO-160G',
+      intro: 'Component-level test standards (883, 750, 202) qualify and screen individual parts before board assembly, whereas system-level standards (810H, 461G, DO-160G) qualify the finished box/LRU in its operational environment. Per MIL-STD-883 §4.6 and MIL-STD-750 §1.3, drawings generally cite the base method number (e.g. TM 2001) without the revision suffix (.4) so contracts track the latest active method.',
+      principles: [
+        { label: 'Component vs. System', detail: 'Use MIL-STD-883 for monolithic/hybrid microcircuits, MIL-STD-750 for discretes (diodes, BJTs, MOSFETs), MIL-STD-202 for passive & electromechanical parts, and 810H / 461G / DO-160G for boxes and LRUs.' },
+        { label: '100% Screening vs. QCI Sampling', detail: 'Screening tests (PIND, burn-in, seal, temp cycle) are non-destructive and run on 100% of flight parts; QCI Groups B/C/D/E (HTOL, DPA, bond pull, shock) are destructive sample tests per wafer/inspection lot.' },
+        { label: 'Base Method Citation Rule', detail: 'Cite base numbers (e.g. MIL-STD-883 TM 1014) in drawings/SOWs unless a specific historical revision letter/suffix is contractually locked.' }
+      ],
+      families: [
+        {
+          title: 'Cavity Integrity: PIND vs. X-Ray vs. Hermeticity',
+          methods: [
+            { label: '883 TM 2020 (PIND)', std: 'MIL-STD-883', q: '2020' },
+            { label: '883 TM 2012 (X-Ray)', std: 'MIL-STD-883', q: '2012' },
+            { label: '883 TM 1014 (Seal)', std: 'MIL-STD-883', q: '1014' },
+            { label: '750 TM 1071 (Seal)', std: 'MIL-STD-750', q: '1071' }
+          ],
+          stress: 'Ultrasonic/acoustic particle detection (PIND), radiographic imaging (X-Ray), and Helium fine + Fluorocarbon gross leak testing.',
+          catches: 'Loose conductive solder/gold balls inside hermetic cavities, wire-bond sweep, die-attach voids, and cracked glass-to-metal seals.',
+          whenToUse: 'Mandatory 100% screening for Space / Class S / JANS / Class K cavity packages; X-ray is also used on non-cavity molded parts for wire-sweep & voiding.'
+        },
+        {
+          title: 'Thermal Life: Burn-In vs. Steady-State Life (HTOL)',
+          methods: [
+            { label: '883 TM 1015 (Burn-In)', std: 'MIL-STD-883', q: '1015' },
+            { label: '883 TM 1005 (Life)', std: 'MIL-STD-883', q: '1005' },
+            { label: '750 TM 1038 (Burn-In)', std: 'MIL-STD-750', q: '1038' },
+            { label: '750 TM 1026 (Life)', std: 'MIL-STD-750', q: '1026' }
+          ],
+          stress: 'Biased operation at elevated ambient/junction temperature (typically +125 °C): 160–240 hr for Burn-In vs. 1,000 hr for Steady-State Life.',
+          catches: 'Gate-oxide defects, mobile-ion contamination, metallization electromigration, and infant-mortality failures.',
+          whenToUse: 'Burn-in is 100% screening (with PDA ≤ 3–5% lot rejection); 1,000-hr HTOL is a destructive Group C/D QCI sample test.'
+        },
+        {
+          title: 'Thermal Stress: Temperature Cycling vs. Thermal Shock',
+          methods: [
+            { label: '883 TM 1010 (Temp Cycle)', std: 'MIL-STD-883', q: '1010' },
+            { label: '883 TM 1011 (Thermal Shock)', std: 'MIL-STD-883', q: '1011' },
+            { label: '750 TM 1051 (Temp Cycle)', std: 'MIL-STD-750', q: '1051' },
+            { label: '202 TM 107 (Thermal Shock)', std: 'MIL-STD-202', q: '107' }
+          ],
+          stress: 'Air-to-air chamber cycling (-65 °C to +150 °C, TM 1010) vs. rapid liquid-to-liquid immersion transfer (TM 1011).',
+          catches: 'CTE mismatch fatigue in die attach, wire bonds, ceramic substrates, and solder fillets; TM 1011 stresses brittle glass/ceramic seals.',
+          whenToUse: 'TM 1010 is standard 100% screening (10–20 cycles) and Group B/C QCI (100+ cycles); use TM 1011 carefully on glass-to-metal seals.'
+        },
+        {
+          title: 'Mechanical: Constant Acceleration, Shock & Vibration',
+          methods: [
+            { label: '883 TM 2001 (Const Accel)', std: 'MIL-STD-883', q: '2001' },
+            { label: '883 TM 2002 (Mech Shock)', std: 'MIL-STD-883', q: '2002' },
+            { label: '883 TM 2007 (Vib Var Freq)', std: 'MIL-STD-883', q: '2007' },
+            { label: '750 TM 2006 (Const Accel)', std: 'MIL-STD-750', q: '2006' }
+          ],
+          stress: 'Centrifuge Y1 orientation at 30,000 g (TM 2001), 1,500–3,000 g half-sine shock pulses (TM 2002), and 20–2,000 Hz swept sine vibration.',
+          catches: 'Weak die-attach bonds, lifted wire bonds, cracked substrates, and package/lead structural resonances.',
+          whenToUse: 'TM 2001 (Y1) is 100% screening for cavity microcircuits; TM 2002 & TM 2007 are typically Group D package qualification tests.'
+        },
+        {
+          title: 'ESD Classification: HBM vs. CDM',
+          methods: [
+            { label: '883 TM 3015 (HBM)', std: 'MIL-STD-883', q: '3015' },
+            { label: '750 TM 1020 (HBM)', std: 'MIL-STD-750', q: '1020' }
+          ],
+          stress: 'Human Body Model (100 pF through 1.5 kΩ, TM 3015 / JS-001) vs. Charged Device Model (self-capacitance discharge, JS-002).',
+          catches: 'Input/output ESD clamp breakdown, gate-oxide punch-through, and metallic trace melting from fast sub-nanosecond CDM spikes.',
+          whenToUse: 'Characterization / Group E qualification to assign ESD sensitivity class (Class 0–3B) and drive factory ESD handling controls.'
+        },
+        {
+          title: 'System-Level: 810H Environmental, 461G EMC & DO-160G',
+          methods: [
+            { label: '810H TM 514.8 (Vibration)', std: 'MIL-STD-810H', q: '514.8' },
+            { label: '810H TM 516.8 (Shock)', std: 'MIL-STD-810H', q: '516.8' },
+            { label: '461G RE102 (Rad Emissions)', std: 'MIL-STD-461G', q: 'RE102' },
+            { label: 'DO-160G Sec 22 (Lightning)', std: 'RTCA DO-160G', q: 'Section 22' }
+          ],
+          stress: 'Tailored LRU/box life-cycle environmental profiles (810H), conducted/radiated EMI/EMC limits (461G), and airborne lightning/HIRF/power (DO-160G).',
+          catches: 'Chassis resonance, thermal management failures, cable-coupled EMI susceptibility, and avionics lightning transient upsets.',
+          whenToUse: 'Always tailor MIL-STD-810H to the platform Life Cycle Environmental Profile (LCEP)—never call out "test to 810H" without specifying methods & tailoring.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Verify no loose conductive particles in a Class S hybrid or IC', cite: 'MIL-STD-883 TM 2020 (Condition A or B)', phase: '100% Screening', pitfall: 'Only valid for cavity packages—do not call out PIND on plastic encapsulated microcircuits (PEMs).', std: 'MIL-STD-883', q: '2020' },
+        { scenario: 'Verify hermeticity of a discrete diode/transistor or IC package', cite: 'MIL-STD-883 TM 1014 / MIL-STD-750 TM 1071', phase: '100% Screening', pitfall: 'Fine leak (He) alone misses gross leakers; always pair Fine + Gross leak.', std: 'MIL-STD-883', q: '1014' },
+        { scenario: 'Screen out infant-mortality semiconductor failures on flight parts', cite: 'MIL-STD-883 TM 1015 / MIL-STD-750 TM 1038', phase: '100% Screening', pitfall: 'Requires electrical read-and-record (pre/post burn-in) + PDA limit check (≤3–5%).', std: 'MIL-STD-883', q: '1015' },
+        { scenario: 'Qualify a passive resistor/capacitor for solderability & moisture', cite: 'MIL-STD-202 TM 208 (Solderability) & TM 103/106', phase: 'QCI / Group A–C', pitfall: 'Citing 883/750 on passives instead of MIL-STD-202.', std: 'MIL-STD-202', q: '208' },
+        { scenario: 'Qualify an avionics LRU for indirect lightning & HIRF', cite: 'RTCA DO-160G Sec 22 (Lightning) & Sec 20 (RF/HIRF)', phase: 'Box Qualification', pitfall: 'MIL-STD-461G covers military EMI/EMC; commercial/civil avionics require DO-160G.', std: 'RTCA DO-160G', q: 'Section 22' },
+        { scenario: 'Qualify a military chassis for random launch/platform vibration', cite: 'MIL-STD-810H TM 514.8 + MIL-STD-461G (if EMC)', phase: 'Box Qualification', pitfall: 'Using generic Annex C curves instead of tailored platform PSD & duration.', std: 'MIL-STD-810H', q: '514.8' }
+      ],
+      pitfalls: [
+        'Citing MIL-STD-883 for discrete semiconductors (always use MIL-STD-750) or for passive capacitors/resistors/relays (use MIL-STD-202).',
+        'Calling out liquid-to-liquid Thermal Shock (TM 1011) as 100% screening on glass-sealed or large ceramic packages where air-to-air Temp Cycling (TM 1010) is intended.',
+        'Omitting PDA (Percent Defective Allowed) and pre/post-burn-in delta-drift limits when specifying TM 1015 burn-in—without delta limits, drifting marginal parts still pass.',
+        'Writing "per MIL-STD-810H" in an SOW without specifying the exact Method numbers, Procedure, and tailored environmental levels.'
+      ],
+      quiz: [
+        {
+          question: 'Which test method detects loose conductive particles inside a hermetic Class S microcircuit cavity?',
+          options: [
+            { text: 'MIL-STD-883 TM 2020 (PIND)', correct: true, feedback: 'Correct! TM 2020 uses acoustic/ultrasonic sensors under vibration/shock to detect loose particles inside cavity packages.' },
+            { text: 'MIL-STD-883 TM 1014 (Seal)', correct: false, feedback: 'TM 1014 tests hermeticity (fine/gross leak), not loose internal particles.' },
+            { text: 'MIL-STD-750 TM 1038 (Burn-In)', correct: false, feedback: 'TM 1038 is discrete semiconductor burn-in, not particle detection.' }
+          ]
+        },
+        {
+          question: 'A drawing requires 1,000-hour Steady-State Life on a discrete MOSFET lot. Which standard & method governs this?',
+          options: [
+            { text: 'MIL-STD-883 TM 1015', correct: false, feedback: 'TM 1015 is microcircuit burn-in (160–240 hr), not discrete MOSFET 1,000-hr life.' },
+            { text: 'MIL-STD-750 TM 1026 / 1027', correct: true, feedback: 'Correct! Discrete semiconductors fall under MIL-STD-750, where TM 1026/1027 govern steady-state operation life.' },
+            { text: 'MIL-STD-202 TM 108', correct: false, feedback: 'MIL-STD-202 TM 108 is life testing for passive/electromechanical components, not discrete semiconductors.' }
+          ]
+        },
+        {
+          question: 'Why must MIL-STD-810H always be tailored in an SOW rather than cited as a blanket pass/fail spec?',
+          options: [
+            { text: '810H only applies to commercial smartphones', correct: false, feedback: '810H is the core DoD environmental engineering standard, not a commercial-only spec.' },
+            { text: '810H is a menu of environmental methods whose levels/durations must match the platform LCEP', correct: true, feedback: 'Correct! MIL-STD-810H requires tailoring Methods, Procedures, and stress levels to the actual Life Cycle Environmental Profile (LCEP).' },
+            { text: '810H replaces MIL-STD-461G EMI/EMC testing', correct: false, feedback: '810H covers environmental/climatic/mechanical stresses; MIL-STD-461G covers EMI/EMC.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'prf55342-deep-dive',
+      title: 'MIL-PRF-55342 Chip Resistors',
+      badge: 'Construction · Metallurgy · Electrical · Reliability',
+      eyebrow: 'TUTORIAL 02 · MIL-PRF-55342 CHIP RESISTORS DEEP DIVE',
+      headline: 'Construction, termination metallurgy, electrical performance & reliability of MIL-PRF-55342 chip resistors',
+      intro: 'MIL-PRF-55342 governs high-reliability thick- and thin-film surface-mount chip resistors (RM0505 through RM2512). Selecting the right part requires balancing film physics (Characteristic E/H/K/M), termination finish (B/C/G/T/U/W), voltage ceiling (V_max), and screening pedigree (C, ER M/P/R/S, or Space Level T).',
+      principles: [
+        { label: 'Thin-Film vs. Thick-Film', detail: 'Characteristics E (±25 ppm/°C) and H (±50 ppm/°C) use sputtered thin-film (NiCr or TaN) for tight tolerance, low 1/f noise, and low VCR. Characteristics K (±100 ppm/°C) and M (±300 ppm/°C) use screen-printed thick-film (RuO₂) for wider ohmic values (up to 22 MΩ) and surge robustness.' },
+        { label: 'Termination & Tin Whiskers', detail: 'Finish B (SnPb over Ni barrier) is the spaceflight baseline. Finish T/W (pure Sn) risks tin-whisker shorts and is barred by EEE-INST-002 Level 1/2. Finish C/G (Au over Ni) is for conductive epoxy or wire-bonding—if soldered with SnPb, >3–4 wt% Au causes brittle AuSn₄ embrittlement.' },
+        { label: 'Dual Power + Voltage Limit', detail: 'Rated power (e.g. RM0603 = 0.1 W @ +70 °C) derates linearly to 0 W at +150 °C AND is capped by Maximum Working Voltage (V_max, e.g. 50 V for 0603/0805). High-ohm resistors hit their derated V_max limit long before reaching their wattage limit.' }
+      ],
+      families: [
+        {
+          title: 'Construction & Film Physics (TaN / NiCr vs. RuO₂)',
+          methods: [
+            { label: 'Decode M55342K06B10E0R', action: 'decode', value: 'M55342K06B10E0R' },
+            { label: '55342 Screening Guide', action: 'guide', value: 'prf55342' }
+          ],
+          stress: '96% Al₂O₃ ceramic substrate, laser-trimmed resistive film (L-cut or serpentine), protective glass/polymer passivation, and wrap-around or bottom-only inner/barrier/finish electrodes.',
+          catches: 'Thin-film TaN (Tantalum Nitride) is self-passivating against moisture; unpassivated NiCr is susceptible to electrochemical migration under DC bias + humidity. Thick-film RuO₂ tolerates higher pulse energy.',
+          whenToUse: 'Use Characteristic H or E (thin-film) for precision dividers, op-amp gain networks, and low-noise analog front ends; use K or M (thick-film) for pull-ups, damping, and high-ohm (>1 MΩ) bias.'
+        },
+        {
+          title: 'Termination Metallurgy & Gold Embrittlement (B / C / G / U / W)',
+          methods: [
+            { label: '202 TM 208 (Solderability)', action: 'method', std: 'MIL-STD-202', q: '208' },
+            { label: '202 TM 210 (Solder Heat)', action: 'method', std: 'MIL-STD-202', q: '210' }
+          ],
+          stress: 'Nickel barrier layer (prevents silver/gold leaching into solder) topped by SnPb (B), Au (C/G), non-magnetic SnPb (U), or pure Sn (T/W).',
+          catches: 'Leaching of inner AgPd terminations, AuSn₄ intermetallic embrittlement on soldered C/G parts, and tin-whisker growth on pure-Sn T/W terminations.',
+          whenToUse: 'Specify B (SnPb) for standard space/military reflow; U for magnetometer/low-magnetic assemblies; C or G only for conductive epoxy or gold wire-bond hybrids (pre-tin twice if forced to solder).'
+        },
+        {
+          title: 'Electrical Performance: TCR, VCR, 1/f Noise & RF Parasitics',
+          methods: [
+            { label: '202 TM 304 (TCR)', action: 'method', std: 'MIL-STD-202', q: '304' },
+            { label: '202 TM 301 (Dielectric)', action: 'method', std: 'MIL-STD-202', q: '301' }
+          ],
+          stress: 'Temperature Coefficient of Resistance (TCR), Voltage Coefficient of Resistance (VCR), 1/f excess current noise, and trim-kerf parasitic inductance/capacitance.',
+          catches: 'Gain/offset drift over -55 °C to +125 °C, non-linear resistance drop at high voltage (negative VCR in thick-film), and high-frequency roll-off or self-resonance above 1–2 GHz.',
+          whenToUse: 'For precision ADC/DAC references or >100 V dividers, specify thin-film E/H (near-zero VCR & low 1/f noise). For >1 GHz RF, prefer smaller cases (0505/0603) and avoid high-aspect serpentine trims.'
+        },
+        {
+          title: 'Reliability: Moisture, Sulfur (Ag₂S) & CTE Solder Fatigue',
+          methods: [
+            { label: '202 TM 106 (Moisture)', action: 'method', std: 'MIL-STD-202', q: '106' },
+            { label: '202 TM 107 (Thermal Shock)', action: 'method', std: 'MIL-STD-202', q: '107' }
+          ],
+          stress: 'Biased 85 °C/85% RH humidity, sulfur-bearing outgassing, and -65 °C to +150 °C CTE mismatch shear between Al₂O₃ (~7 ppm/°C) and FR-4/polyimide (~14–17 ppm/°C).',
+          catches: 'Anodic film corrosion, Ag₂S sulfide creep in thick-film inner electrodes, and solder-fillet cracking on large 2010/2512 bodies.',
+          whenToUse: 'Keep large 2010/2512 chips on compliant leads/pads or verify thermal-cycle fatigue life; prefer TaN thin-film in humid/non-hermetic environments.'
+        },
+        {
+          title: 'Screening & QCI: Level C vs. ER (M/P/R/S) vs. Space Level T',
+          methods: [
+            { label: 'Open 55342 Screening Guide', action: 'guide', value: 'prf55342' },
+            { label: '202 TM 108 (Life Test)', action: 'method', std: 'MIL-STD-202', q: '108' }
+          ],
+          stress: '100% Thermal Shock (TM 107) + Power Conditioning (short-time overload / 100-hr burn-in for Level T) with tight ΔR limits, plus Group A/B/C QCI.',
+          catches: 'Micro-cracks in ceramic/glass overcoat, unstable trim kerfs, and infant-mortality drift.',
+          whenToUse: 'Note that Established Reliability Level S (0.001%/1,000 hr) is a statistical failure-rate level, NOT automatic Space Level T—Level T mandates 100-hr power conditioning, PDA ≤ 2%, and 100% ΔR screening.'
+        },
+        {
+          title: 'Power Derating, V_max Ceiling & Pulse Energy',
+          methods: [
+            { label: 'Open Derating Calculator', action: 'derating', value: 'resistor' }
+          ],
+          stress: 'EEE-INST-002 Level 1 limits power to ≤50% of the +70 °C derated curve and voltage to ≤80% of V_max; single-pulse/ESD energy concentrates heat in the laser-trim hotspot.',
+          catches: 'Over-voltage dielectric breakdown across trim kerfs on high-ohm chips and thermal runaway above +70 °C ambient.',
+          whenToUse: 'Always check BOTH P_applied ≤ 0.50 × P_derated(T) AND V_applied ≤ 0.80 × V_max. Split high-voltage drops across 2–3 series resistors to stay within V_max and reduce VCR.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight precision 10.0 Ω / 10 kΩ network (low TCR & noise)', cite: 'M55342H06B10E0T (Thin-Film ±50 ppm/°C, SnPb, Level T)', phase: 'Spaceflight L1', pitfall: 'Do not substitute Thick-Film K/M or ER Level S without Level T 100-hr conditioning.', action: 'decode', value: 'M55342K06B10E0R' },
+        { scenario: 'High-voltage (>40 V) resistor divider using 0603/0805', cite: 'Series string or larger case (RM1206/2010, V_max 100–200 V) + Thin-Film E/H', phase: 'Design / Derating', pitfall: 'A 1 MΩ RM0603 (V_max = 50 V) violates 80% V_max (40 V) at just 1.6 mW!', action: 'derating', value: 'resistor' },
+        { scenario: 'Hybrid / MCM substrate using conductive silver epoxy or wire bond', cite: 'Termination C or G (Gold over Nickel)', phase: 'Hybrid Assembly', pitfall: 'Never solder C/G directly with SnPb without Au removal—causes AuSn₄ embrittlement.', action: 'guide', value: 'prf55342' },
+        { scenario: 'Magnetometer or low-stray-field sensor front end', cite: 'Termination U (Non-Magnetic SnPb, no Nickel barrier)', phase: 'Specialty Space', pitfall: 'Standard B termination has a ferromagnetic Nickel barrier layer.', action: 'guide', value: 'prf55342' },
+        { scenario: 'Standard military SnPb PCB assembly (non-space)', cite: 'M55342K06BxxxxR (Thick-Film, SnPb, ER Level R/S)', phase: 'High-Rel / Mil', pitfall: 'Verify termination code is B (SnPb), not W/T (pure Sn) if tin-whisker mitigation applies.', action: 'guide', value: 'prf55342' }
+      ],
+      pitfalls: [
+        'Assuming Established Reliability Level S (0.001%/1k hr) includes Space Level T screening—Level T is a distinct QCI/screening tier with mandatory 100-hr power conditioning and 100% ΔR PDA ≤ 2%.',
+        'Ignoring V_max on high-resistance small-case chips (e.g., 100 kΩ–10 MΩ in RM0505/RM0603), where V_max (40–50 V) limits operation long before rated wattage.',
+        'Ordering termination code W or T (pure matte Sn) on SnPb spaceflight/avionics builds, introducing tin-whisker shorting risk.',
+        'Using large RM2010/RM2512 Al₂O₃ chips on high-CTE FR-4 boards without thermal-cycling fatigue margin or compliant pad geometry.'
+      ],
+      quiz: [
+        {
+          question: 'A 1 MΩ RM0603 resistor (rated 0.10 W @ 70 °C, V_max = 50 V) is placed across a 45 V DC bus at 25 °C. Is it compliant with NASA EEE-INST-002 Level 1?',
+          options: [
+            { text: 'Yes — 2.025 mW is well below 50% of 0.10 W (50 mW)', correct: false, feedback: 'Power is only 2.025 mW, but you must check V_max too: 45 V exceeds 80% of 50 V (40 V limit)!' },
+            { text: 'No — 45 V exceeds the 80% V_max derating limit (40 V)', correct: true, feedback: 'Correct! Chip resistors are bounded by BOTH derated power AND 80% V_max. Use a higher-voltage case (e.g. RM1206/2010) or two resistors in series.' },
+            { text: 'Yes — Level 1 only derates capacitors, not resistors', correct: false, feedback: 'EEE-INST-002 Level 1 derates MIL-PRF-55342 resistors to 50% power and 80% V_max.' }
+          ]
+        },
+        {
+          question: 'Which MIL-PRF-55342 termination code provides a SnPb solderable finish over a Nickel barrier (spaceflight baseline)?',
+          options: [
+            { text: 'Code W', correct: false, feedback: 'Code W is 100% pure Sn (tin-whisker risk, prohibited for EEE-INST-002 Level 1/2).' },
+            { text: 'Code B', correct: true, feedback: 'Correct! Code B is SnPb over Nickel barrier, the standard spaceflight solderable termination.' },
+            { text: 'Code G', correct: false, feedback: 'Code G is Gold over Nickel for wire-bonding/epoxy, not SnPb reflow.' }
+          ]
+        },
+        {
+          question: 'Why does a designer choose Characteristic H (±50 ppm/°C thin-film) over Characteristic K (±100 ppm/°C thick-film) for a precision DAC reference divider?',
+          options: [
+            { text: 'Thin-film has significantly lower TCR, lower 1/f excess noise, and near-zero VCR', correct: true, feedback: 'Correct! Thin-film (NiCr/TaN) delivers tighter TCR, much lower current noise, and minimal voltage coefficient of resistance (VCR).' },
+            { text: 'Thin-film supports up to 22 MΩ in 0505 packages', correct: false, feedback: 'Very high ohmic values (>1 MΩ) are typically thick-film (RuO₂), not thin-film.' },
+            { text: 'Thin-film does not require any power derating', correct: false, feedback: 'All MIL-PRF-55342 resistors require power and voltage derating.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'tantalum-capacitors',
+      title: 'Tantalum Capacitors (MnO₂ & Polymer)',
+      badge: '55365 · 39003 · 32700 · Surge · Derating',
+      eyebrow: 'TUTORIAL 03 · TANTALUM CAPACITORS (MnO₂ & POLYMER)',
+      headline: 'MnO₂ vs. conductive polymer construction, surge ignition, series resistance & spaceflight screening (55365 / 39003 / 32700)',
+      intro: 'Tantalum capacitors provide high volumetric capacitance (CV) with zero Class II DC-bias roll-off and zero piezoelectric noise, but their failure physics differ sharply between solid MnO₂ (MIL-PRF-55365 CWR / MIL-PRF-39003 CSR) and conductive polymer (MIL-PRF-32700). Understanding oxygen-driven thermal runaway vs. benign polymer self-healing is critical for power-rail reliability.',
+      principles: [
+        { label: 'MnO₂ Ignition vs. Polymer Benign Failure', detail: 'MnO₂ cathodes release oxygen at dielectric fault sites, which can fuel exothermic tantalum ignition on low-impedance rails. Conductive polymer (PEDOT) cathodes contain no free oxygen—local faults carbonize into high-resistance open circuits without ignition.' },
+        { label: '50% Voltage + 0.3 Ω/V Series Impedance', detail: 'NASA EEE-INST-002 Level 1 limits MnO₂ tantalum to ≤50% rated voltage (V_r), mandates Surge Option C (-55 °C & +85 °C), and requires ≥0.3 Ω/V (min 1 Ω) series impedance. Polymer (MIL-PRF-32700) permits 65–80% V_r depending on mission level.' },
+        { label: 'Weibull Grading vs. Surge Option C', detail: 'MIL-PRF-55365 separates Weibull grading (B/C/D) and ER level (M/P/R/S) from Surge Current Option (A = none, B = +25 °C, C = -55 °C & +85 °C). Always explicitly call out Option C and Level T for spaceflight.' }
+      ],
+      families: [
+        {
+          title: 'Construction: Sintered Ta Anode, Ta₂O₅ Dielectric & MnO₂ vs. PEDOT',
+          methods: [
+            { label: '55365 Screening Guide', action: 'guide', value: 'prf55365' },
+            { label: '32700 Screening Guide', action: 'guide', value: 'prf32700' }
+          ],
+          stress: 'Porous sintered tantalum pellet anodized to form a thin Ta₂O₅ dielectric, impregnated with either pyrolytic MnO₂ or conductive PEDOT polymer, plus carbon/silver-epoxy cathode layers.',
+          catches: 'MnO₂ pyrolysis can leave micro-fissures in Ta₂O₅; polymer impregnation is gentler and lowers ESR by 3–10×.',
+          whenToUse: 'Use MIL-PRF-55365 (MnO₂) for proven hermetic/molded legacy space designs with current limiting; use MIL-PRF-32700 (polymer) for low-ESR, low-ignition-risk bulk decoupling.'
+        },
+        {
+          title: 'Surge Current Ignition, Scintillation & Series Impedance (0.3 Ω/V)',
+          methods: [
+            { label: 'Derating Calculator (MnO₂)', action: 'derating', value: 'tant_mno2' }
+          ],
+          stress: 'High di/dt turn-on charging spikes on low-impedance DC-DC converter outputs or hot-swap buses.',
+          catches: 'Localized Ta₂O₅ breakdown (scintillation) that heats MnO₂ above ~400 °C, liberating oxygen and causing catastrophic short/fire.',
+          whenToUse: 'Enforce ≥0.3 Ω/V (min 1 Ω) for EEE-INST-002 Level 1 MnO₂ rails (or ≥0.1 Ω/V for Level 2), or switch to MIL-PRF-32700 polymer / soft-start current limiting.'
+        },
+        {
+          title: 'Polymer Tantalum (MIL-PRF-32700): PRAM, Humidity & Higher V_r',
+          methods: [
+            { label: 'Open 32700 Screening Guide', action: 'guide', value: 'prf32700' },
+            { label: 'Derating Calculator (Polymer)', action: 'derating', value: 'tant_poly' }
+          ],
+          stress: '85 °C/85% RH biased humidity (PEDOT polymer can swell/delaminate with moisture ingress) and Parameter Reliability Assessment Method (PRAM) screening.',
+          catches: 'Moisture-induced ESR rise, capacitance drop, and DC leakage (DCL) drift in molded polymer packages.',
+          whenToUse: 'Use MIL-PRF-32700 Level T (with Surge Option C, X-ray & biased humidity) when low ESR and benign failure are needed; bake per MSL rules before reflow.'
+        },
+        {
+          title: 'Weibull Grading (B/C/D) vs. ER (M/P/R/S) vs. Space Level T',
+          methods: [
+            { label: 'Open 55365 Screening Guide', action: 'guide', value: 'prf55365' }
+          ],
+          stress: 'Accelerated voltage/temperature Weibull burn-in to eliminate early-life infant mortality (decreasing failure rate β < 1).',
+          catches: 'Marginal Ta₂O₅ sites and high-DCL outliers before lot acceptance.',
+          whenToUse: 'Space Level T requires 100% Surge Option C, X-ray, Weibull grading, and strict DCL/ESR/DF limits—never substitute commercial or non-surge ER parts.'
+        },
+        {
+          title: 'Termination Finish (C/H/K/Z), Reflow & Reverse-Bias Limits',
+          methods: [
+            { label: '202 TM 208 (Solderability)', action: 'method', std: 'MIL-STD-202', q: '208' },
+            { label: '202 TM 210 (Solder Heat)', action: 'method', std: 'MIL-STD-202', q: '210' }
+          ],
+          stress: 'Reflow thermomechanical stress (resin-to-leadframe CTE mismatch) and accidental reverse-voltage polarization.',
+          catches: 'DCL spikes after reflow and rapid breakdown under reverse bias (>5–10% V_r).',
+          whenToUse: 'Specify SnPb terminations (e.g., C or H per slash sheet, avoiding pure Sn) and never allow reverse bias on polarized tantalum.'
+        },
+        {
+          title: 'Electrical Performance: ESR, Ripple Current & Thermal Runaway',
+          methods: [
+            { label: '202 TM 108 (Life Test)', action: 'method', std: 'MIL-STD-202', q: '108' },
+            { label: '202 TM 106 (Moisture)', action: 'method', std: 'MIL-STD-202', q: '106' }
+          ],
+          stress: 'RMS ripple current I²R self-heating (governed by ESR) and high-temperature DCL exponential increase.',
+          catches: 'Internal hotspot thermal runaway above +85 °C/+125 °C.',
+          whenToUse: 'Derate ripple current and voltage together above +85 °C; polymer offers much lower ESR and lower I²R heating than MnO₂.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Level 1 bulk decoupling on a 12 V / 28 V MnO₂ rail', cite: 'MIL-PRF-55365 Level T, Surge Option C, V_r ≥ 2× V_applied, ≥0.3 Ω/V', phase: 'Spaceflight L1', pitfall: 'Omitting Surge Option C or placing MnO₂ directly across a low-ESR battery/bus without series impedance.', action: 'derating', value: 'tant_mno2' },
+        { scenario: 'Low-ESR DC-DC converter output filter with benign failure mode', cite: 'MIL-PRF-32700 Level T (Polymer Tantalum, Surge Option C)', phase: 'Spaceflight L1', pitfall: 'Exceeding 65% V_r (L1) or skipping MSL dry-pack bake before reflow.', action: 'guide', value: 'prf32700' },
+        { scenario: 'High-rel military MnO₂ CWR design (non-space)', cite: 'MIL-PRF-55365 ER Level R/S + Surge Option B or C', phase: 'High-Rel / Mil', pitfall: 'Assuming ER Level S automatically includes Surge Option C (-55/+85 °C).', action: 'guide', value: 'prf55365' },
+        { scenario: 'Hermetic wet-slug / axial tantalum for extreme temperature/high CV', cite: 'MIL-PRF-39006 (CLR) / MIL-PRF-39003 (CSR)', phase: 'Specialty / Axial', pitfall: 'Verify seal integrity and shock/vibration mounting for axial/wet-slug bodies.', action: 'method', std: 'MIL-STD-202', q: '108' }
+      ],
+      pitfalls: [
+        'Deploying MnO₂ tantalum (MIL-PRF-55365 / 39003) on a low-impedance bus without ≥0.3 Ω/V (L1) series impedance or Surge Option C.',
+        'Assuming MIL-PRF-55365 ER Level S includes Surge Option C—Surge Options (A/B/C) are specified independently in the PIN.',
+        'Ignoring polymer tantalum (MIL-PRF-32700) moisture sensitivity (MSL) and biased 85 °C/85% RH humidity limits.',
+        'Exposing polarized tantalum capacitors to reverse bias or un-derated ripple current above +85 °C.'
+      ],
+      quiz: [
+        {
+          question: 'Why does NASA EEE-INST-002 Level 1 require ≥0.3 Ω/V series impedance for solid MnO₂ tantalum capacitors?',
+          options: [
+            { text: 'To limit surge current and prevent oxygen-fueled exothermic ignition at fault sites', correct: true, feedback: 'Correct! MnO₂ releases oxygen during localized breakdown; series impedance limits fault current so the site can clear safely without ignition.' },
+            { text: 'To increase the capacitor ESR for better high-frequency filtering', correct: false, feedback: 'Higher ESR degrades filtering; the series impedance requirement is strictly for surge/ignition protection.' },
+            { text: 'To prevent tin-whisker growth on the leads', correct: false, feedback: 'Tin whiskers are mitigated by SnPb termination finishes, not series resistance.' }
+          ]
+        },
+        {
+          question: 'What is the primary failure-mode advantage of MIL-PRF-32700 conductive polymer tantalum over solid MnO₂?',
+          options: [
+            { text: 'Polymer can operate at reverse bias up to 50% V_r', correct: false, feedback: 'Both MnO₂ and polymer tantalum are polarized and cannot tolerate significant reverse bias.' },
+            { text: 'Polymer lacks free oxygen in the cathode, so faults fail benignly (high-R open) without ignition', correct: true, feedback: 'Correct! Without MnO₂ oxygen, localized faults carbonize into benign high-resistance paths instead of thermal runaway.' },
+            { text: 'Polymer requires zero voltage derating at +125 °C', correct: false, feedback: 'Polymer still requires voltage derating (typically 65–80% V_r) and temperature derating.' }
+          ]
+        },
+        {
+          question: 'Which MIL-PRF-55365 Surge Current Option tests 10 cycles at BOTH -55 °C and +85 °C (required for spaceflight)?',
+          options: [
+            { text: 'Option A', correct: false, feedback: 'Option A is no surge current testing.' },
+            { text: 'Option B', correct: false, feedback: 'Option B tests +25 °C only.' },
+            { text: 'Option C', correct: true, feedback: 'Correct! Surge Option C performs 10 surge cycles at -55 °C and +85 °C.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'ceramic-mlcc',
+      title: 'Ceramic Capacitors (BME & PME MLCC)',
+      badge: '32535 · 123 · 55681 · Class I/II · Flex',
+      eyebrow: 'TUTORIAL 04 · CERAMIC MLCCs (BME & PME)',
+      headline: 'BME vs. PME electrodes, Class I (NP0/BP) vs. Class II (X7R/BX/BR), DC-bias roll-off, flex cracking & ultrasonic screening',
+      intro: 'Multi-layer ceramic capacitors (MLCCs) span from ultra-stable Class I (BP/CG/NP0) dielectrics to high-CV Class II (BX/BR/X7R) parts. High-reliability designs must account for Precious Metal Electrode (PME: MIL-PRF-123 / 55681) vs. Base Metal Electrode (BME: MIL-PRF-32535) physics, DC-bias capacitance loss, PCB flex cracking, and ultrasonic/CSAM delamination screening.',
+      principles: [
+        { label: 'PME (123 / 55681) vs. BME (32535)', detail: 'PME uses AgPd/Pt inner electrodes with thicker BaTiO₃ layers (long space heritage). BME (MIL-PRF-32535) uses thin Ni inner electrodes co-fired in a reducing atmosphere for much higher CV/case size—requiring tight oxygen-vacancy re-oxidation control, Level T voltage conditioning, and ultrasonic/CSAM.' },
+        { label: 'Class I (BP/NP0) vs. Class II (BX/X7R)', detail: 'Class I (BP/CG/NP0) has zero DC-bias capacitance drop, zero aging, and ±30 ppm/°C stability. Class II ferroelectric (BX/BR/X7R) can lose 30–70% of its nominal capacitance under rated DC bias, ages ~1–2.5% per decade-hour, and exhibits piezoelectric microphonics.' },
+        { label: 'Flex Cracking & Ultrasonic Screening', detail: 'Rigid BaTiO₃ bodies crack diagonally from termination edges under PCB flex/depaneling—often creating low-resistance internal shorts. MIL-PRF-123 Level T and MIL-PRF-32535 Level T mandate 100% ultrasonic (CSAM) inspection and DPA.' }
+      ],
+      families: [
+        {
+          title: 'PME (MIL-PRF-123 / 55681) vs. BME (MIL-PRF-32535) Electrode Physics',
+          methods: [
+            { label: '32535 Screening Guide', action: 'guide', value: 'prf32535' },
+            { label: '123 / 55681 Screening Guide', action: 'guide', value: 'prf123' }
+          ],
+          stress: 'Co-firing of BaTiO₃ dielectric with noble AgPd/Pt (PME) in air vs. Nickel (BME) in low-pO₂ reducing atmosphere followed by re-oxidation annealing.',
+          catches: 'Oxygen-vacancy migration (insulation resistance degradation under DC bias + temperature) in poorly re-oxidized BME lots.',
+          whenToUse: 'Use MIL-PRF-123 Level T (PME) where maximum space heritage and thicker dielectrics are required; use MIL-PRF-32535 Level T (BME) when high CV in compact footprints is needed with full Level T screening.'
+        },
+        {
+          title: 'Class I (BP/NP0) vs. Class II (BX/BR/X7R): DC Bias, Aging & Microphonics',
+          methods: [
+            { label: 'Decode CDR01BP101BKZM', action: 'decode', value: 'CDR01BP101BKZM' }
+          ],
+          stress: 'High electric field (V/µm) aligning ferroelectric BaTiO₃ domains (DC bias), logarithmic domain relaxation (aging), and inverse piezoelectric vibration.',
+          catches: '50%+ capacitance loss on DC rails (starving regulators of loop stability), timing drift in RC oscillators, and acoustic/electrical noise on sensitive analog lines.',
+          whenToUse: 'Always use Class I (BP/CG/NP0) for timing, RF tuning, ADC/DAC filtering, and precision feedback; reserve Class II (BX/BR/X7R) for decoupling—and check the DC-bias curve!'
+        },
+        {
+          title: 'Voltage Conditioning, Life & Low-Voltage Humidity (LVH 85°C/85% RH)',
+          methods: [
+            { label: '202 TM 106 (Moisture)', action: 'method', std: 'MIL-STD-202', q: '106' },
+            { label: '202 TM 108 (Life Test)', action: 'method', std: 'MIL-STD-202', q: '108' }
+          ],
+          stress: '100% high-temp Voltage Conditioning (2× V_r @ +125 °C) and Low-Voltage Humidity (1.5 V DC @ 85 °C/85% RH) to expose micro-voids and moisture paths.',
+          catches: 'Low-voltage insulation resistance (IR) failures that high-voltage hi-pot tests miss (moisture shorts only appear under low DC bias in humid air).',
+          whenToUse: 'Verify LVH testing is included in Group B/C QCI for unencapsulated/non-hermetic assemblies.'
+        },
+        {
+          title: 'Mechanical Flex Cracking, Termination Finish (M/U/W) & Tombstoning',
+          methods: [
+            { label: '202 TM 208 (Solderability)', action: 'method', std: 'MIL-STD-202', q: '208' },
+            { label: '202 TM 210 (Solder Heat)', action: 'method', std: 'MIL-STD-202', q: '210' }
+          ],
+          stress: 'Board bending near connectors/mounting holes, rapid reflow thermal gradients, and uneven pad wetting.',
+          catches: '45° shear cracks from termination corners through internal electrodes—often latent until thermal cycling turns them into hard power-rail shorts.',
+          whenToUse: 'Orient MLCCs parallel to board-flex axes, keep large cases (1812/2220) away from board edges/screws, and specify SnPb terminations (never pure Sn).'
+        },
+        {
+          title: 'Ultrasonic / CSAM Inspection, DPA & Delamination Screening',
+          methods: [
+            { label: 'Open 123 Screening Guide', action: 'guide', value: 'prf123' },
+            { label: 'Open 32535 Screening Guide', action: 'guide', value: 'prf32535' }
+          ],
+          stress: '100% Scanning Acoustic Microscopy (CSAM) to detect internal air-gap delaminations, knit-line voids, and ceramic micro-cracks.',
+          catches: 'Internal delaminations that pass initial electrical test but fail catastrophically under thermal shock or vibration.',
+          whenToUse: 'Mandatory for MIL-PRF-123 Level T and MIL-PRF-32535 Level T; note that MIL-PRF-55681 (CDR) does NOT include 100% ultrasonic unless upscreened.'
+        },
+        {
+          title: 'Spaceflight Derating, Ripple Heating & High-Frequency SRF',
+          methods: [
+            { label: 'Open Derating Calculator (MLCC)', action: 'derating', value: 'mlcc' }
+          ],
+          stress: 'EEE-INST-002 Level 1 limits MLCCs to ≤50% of rated WVDC (≤60% Level 2) including DC + peak AC ripple; ESL/ESR sets Self-Resonant Frequency (SRF).',
+          catches: 'Dielectric breakdown under transient spikes and excessive AC ripple self-heating.',
+          whenToUse: 'Derate to 50% WVDC for Level 1, verify capacitance *at* operating DC bias + temperature, and parallel smaller cases (0603/0805) for higher-frequency decoupling.'
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Spaceflight Level 1 decoupling with maximum PME heritage', cite: 'MIL-PRF-123 Level T (100% Ultrasonic, LVH, 50% WVDC derating)', phase: 'Spaceflight L1', pitfall: 'Using MIL-PRF-55681 CDR without 100% ultrasonic & lot DPA.', action: 'guide', value: 'prf123' },
+        { scenario: 'High-capacitance spaceflight MLCC where PME case is too large', cite: 'MIL-PRF-32535 Level T (BME, 100% Voltage Conditioning + Ultrasonic)', phase: 'Spaceflight L1', pitfall: 'Assuming BME X7R/BR retains full nominal C at 50% WVDC—always check DC-bias curve.', action: 'guide', value: 'prf32535' },
+        { scenario: 'Precision RC filter, RF resonant tank, or ADC/DAC reference', cite: 'Class I (BP / CG / NP0), e.g., CDR01BP101BKZM', phase: 'Analog / RF', pitfall: 'Using Class II BX/X7R in timing or precision analog paths (causes drift & microphonics).', action: 'decode', value: 'CDR01BP101BKZM' },
+        { scenario: 'Verify DC + ripple voltage margin on a 50 V MLCC for Level 1', cite: 'Max 25 V (50% WVDC) via Derating Calculator', phase: 'Design / Derating', pitfall: 'Forgetting to add peak AC ripple or turn-on overshoot to steady-state DC voltage.', action: 'derating', value: 'mlcc' },
+        { scenario: 'Standard military SnPb assembly (non-space)', cite: 'MIL-PRF-55681 ER Level R/S (PME) or MIL-PRF-32535 Level M (BME)', phase: 'High-Rel / Mil', pitfall: 'Verify termination code is SnPb (not pure Sn) and follow board-flex layout rules.', action: 'guide', value: 'prf123' }
+      ],
+      pitfalls: [
+        'Using Class II (BX/BR/X7R) MLCCs in precision timing, filter, or feedback networks without accounting for 30–70% DC-bias capacitance loss and aging.',
+        'Substituting MIL-PRF-55681 (CDR) for MIL-PRF-123 Level T or MIL-PRF-32535 Level T on Class 1 space missions without 100% ultrasonic (CSAM) and DPA.',
+        'Placing large MLCCs (1812/2220) perpendicular to board-flex lines near connectors or mounting screws, causing diagonal flex-crack shorts.',
+        'Assuming MIL-PRF-32535 Level M skips Voltage Conditioning—Level M still runs 100% Voltage Conditioning, while Level T adds stricter limits, ultrasonic, and Group B/C.'
+      ],
+      quiz: [
+        {
+          question: 'Why must a designer check the DC-bias curve on a Class II (X7R / BX / BR) MLCC even when derated to 50% WVDC?',
+          options: [
+            { text: 'Ferroelectric BaTiO₃ domains saturate under electric field, reducing effective capacitance by 30–70%', correct: true, feedback: 'Correct! Class II MLCCs lose substantial capacitance under DC bias, especially in high-CV thin-dielectric BME parts.' },
+            { text: 'DC bias causes the MLCC to turn into an inductor above 10 V', correct: false, feedback: 'ESL is fixed by package geometry, not DC bias; DC bias reduces permittivity/capacitance.' },
+            { text: 'DC bias only affects Class I NP0/BP capacitors', correct: false, feedback: 'Class I (NP0/BP) is non-ferroelectric and has essentially zero DC-bias capacitance loss.' }
+          ]
+        },
+        {
+          question: 'Which inspection detects internal ceramic delaminations and knit-line voids on MIL-PRF-123 Level T and MIL-PRF-32535 Level T MLCCs?',
+          options: [
+            { text: 'PIND (TM 2020)', correct: false, feedback: 'PIND is for hollow cavity packages (ICs/hybrids/relays), not solid monolithic MLCCs.' },
+            { text: '100% Ultrasonic / Scanning Acoustic Microscopy (CSAM)', correct: true, feedback: 'Correct! Ultrasonic/CSAM imaging detects internal air-gap delaminations and voids in solid MLCCs.' },
+            { text: 'Helium Fine Leak (TM 1014)', correct: false, feedback: 'MLCCs are non-cavity monolithic chips, not hermetic cavity packages.' }
+          ]
+        },
+        {
+          question: 'What is the primary mechanical failure mode when large MLCCs (1812/2220) are placed near PCB mounting holes or depaneling edges?',
+          options: [
+            { text: 'Diagonal flex cracking from termination corners, risking internal electrode shorts', correct: true, feedback: 'Correct! PCB bending concentrates tensile stress at the solder fillet/termination interface, propagating 45° cracks across internal electrodes.' },
+            { text: 'Electromigration of Nickel electrodes at 25 °C', correct: false, feedback: 'Flex cracking is a mechanical tensile fracture, not room-temperature electromigration.' },
+            { text: 'Oxygen-fueled exothermic ignition', correct: false, feedback: 'Oxygen-fueled ignition is a solid MnO₂ tantalum failure mode, not an MLCC flex failure.' }
+          ]
+        }
+      ]
+    }
+  ];
+
   var data = {
     IPC_STAGES: IPC_STAGES,
     RELATED_STANDARDS: RELATED_STANDARDS,
@@ -2267,7 +2731,8 @@
     STANDARD_EQUIVALENCY_MATRIX: STANDARD_EQUIVALENCY_MATRIX,
     ENGINEERING_CHEAT_SHEETS: ENGINEERING_CHEAT_SHEETS,
     EEE_INST_002_OVERLAY: EEE_INST_002_OVERLAY,
-    DERATING_RULES: DERATING_RULES
+    DERATING_RULES: DERATING_RULES,
+    TUTORIAL_PLAYBOOKS: TUTORIAL_PLAYBOOKS
   };
 
   if (typeof module !== 'undefined' && module.exports) {
