@@ -459,6 +459,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.cheat-sheet-tab[data-sheet="outgassing"]').click();
       out.outgassingTables = document.querySelectorAll('#cheatSheetBody table').length;
 
+      document.getElementById('subtab-packages').click();
+      await sleep(80);
+      out.pkgPickChips = document.querySelectorAll('#pkgChipGrid .pkg-pick-chip').length;
+      out.pkgCompareRows = document.querySelectorAll('#pkgCompareBody tr').length;
+      out.pkgCanvasWidth = document.getElementById('pkg3dCanvas').width;
+      document.querySelectorAll('#pkgPresetBar .pkg-preset-btn')[1].click();
+      out.pkgPresetRows = document.querySelectorAll('#pkgCompareBody tr').length;
+
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
       gInput.value = '2004.7';
@@ -489,7 +497,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.nasaCards, 96);
     assert.ok(result.aerospaceRelatedChips >= 5);
     assert.equal(result.automotiveCards, 19);
-    assert.equal(result.guideSubtabsCount, 7);
+    assert.equal(result.guideSubtabsCount, 8);
     assert.equal(result.visibleGuidePanelsDefault, 1);
     assert.equal(result.dlaShortcutGuideSubtab, 'subtab-authority');
     assert.equal(result.dlaRows, 50);
@@ -562,6 +570,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 103);
+    assert.equal(result.pkgPickChips, 35);
+    assert.equal(result.pkgCompareRows, 3);
+    assert.ok(result.pkgCanvasWidth > 0);
+    assert.equal(result.pkgPresetRows, 4);
     assert.equal(result.tutorialFamilyCards, 6);
     assert.equal(result.tutorialBenchmarks, 4);
     assert.equal(result.tutorialQuizCards, 0);

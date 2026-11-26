@@ -412,6 +412,13 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(Object.keys(Data.EEE_INST_002_OVERLAY).length, 17);
   assert.equal(Data.ENGINEERING_GLOSSARY.length, 103);
   assert.equal(Data.DERATING_RULES.length, 6);
+  assert.equal(Data.DLA_PACKAGE_MODELS.length, 35);
+  assert.equal(Data.DLA_PACKAGE_PRESETS.length, 6);
+  Data.DLA_PACKAGE_MODELS.forEach((p) => {
+    assert.ok(p.id && p.code && p.shape);
+    assert.ok(p.L > 0 && p.W > 0 && p.H > 0);
+    assert.ok(Array.isArray(p.specs) && p.specs.length >= 1);
+  });
 
   const decodedDiscrete = Tools.decodePartOrStandardNumber('JANTXV2N2222A', []);
   assert.equal(decodedDiscrete?.guideSpecId, 'prf19500');

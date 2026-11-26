@@ -766,6 +766,7 @@
           <button id="subtab-authority" type="button" class="guides-subtab" role="tab" data-guide-section="dlaAuthoritySection" aria-controls="dlaAuthoritySection" aria-selected="false" tabindex="-1">DLA Authority Guide</button>
           <button id="subtab-glossary" type="button" class="guides-subtab" role="tab" data-guide-section="glossarySection" aria-controls="glossarySection" aria-selected="false" tabindex="-1">Acronym Dictionary</button>
           <button id="subtab-tutorials" type="button" class="guides-subtab" role="tab" data-guide-section="tutorialsSection" aria-controls="tutorialsSection" aria-selected="false" tabindex="-1">Tutorials &amp; Playbooks</button>
+          <button id="subtab-packages" type="button" class="guides-subtab" role="tab" data-guide-section="packagesSection" aria-controls="packagesSection" aria-selected="false" tabindex="-1">3D Package Visualizer</button>
         </div>
 
         <!-- Engineering Quick-Reference Cheat Sheets -->
@@ -962,6 +963,88 @@
           </div>
           <div id="tutorialTabs" class="cheat-sheet-tabs" role="tablist" aria-label="Tutorials and playbooks"></div>
           <div id="tutorialBody" class="tutorial-body"></div>
+        </section>
+
+        <!-- 3D Package & Chip Size Visualizer -->
+        <section id="packagesSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-packages" hidden>
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">TRUE-TO-SCALE 3D PACKAGE &amp; FOOTPRINT VISUALIZER</p>
+              <h2 id="packagesHeading">3D Physical Package &amp; Chip Size Comparison (MIL-PRF / MIL-STD-1835 / DLA)</h2>
+              <p>Inspect and compare up to 4 DLA/MIL packages side-by-side in interactive 3D at true relative physical scale (e.g., <code>0402</code> vs. <code>1812</code> vs. <code>14-Lead Ceramic Flatpack</code>). Drag to orbit, scroll to zoom, or switch camera presets.</p>
+            </div>
+          </div>
+
+          <div id="pkgPresetBar" class="pkg-preset-bar" aria-label="Quick package comparison presets"></div>
+
+          <div class="pkg-picker-controls">
+            <label class="tutorial-filter-field">
+              <span>Search 35 DLA / MIL packages</span>
+              <input id="pkgSearchInput" type="search" autocomplete="off" placeholder="e.g. 0402, 1812, flatpack, CWR, 55342, TO-254, 38999">
+            </label>
+            <label class="pkg-family-field">
+              <span>Commodity Family</span>
+              <select id="pkgFamilySelect">
+                <option value="all">All families (35)</option>
+                <option value="Chip Resistors">Chip Resistors</option>
+                <option value="Ceramic MLCCs">Ceramic MLCCs</option>
+                <option value="Tantalum">Tantalum</option>
+                <option value="ICs &amp; Hybrids">ICs &amp; Hybrids</option>
+                <option value="Discretes">Discretes</option>
+                <option value="Connectors &amp; Relays">Connectors &amp; Relays</option>
+              </select>
+            </label>
+            <span id="pkgStageCount" class="jedec-result-count" role="status" aria-live="polite">3 of 4 slots on stage</span>
+          </div>
+
+          <div id="pkgChipGrid" class="pkg-chip-grid" aria-label="Select packages to compare"></div>
+
+          <div class="pkg-stage-wrap">
+            <div class="pkg-stage-toolbar">
+              <div class="pkg-cam-group" role="group" aria-label="Camera angle presets">
+                <button type="button" class="export-button pkg-cam-btn is-active" data-cam="iso">Isometric 3D</button>
+                <button type="button" class="export-button pkg-cam-btn" data-cam="top">Top Footprint</button>
+                <button type="button" class="export-button pkg-cam-btn" data-cam="side">Side Height</button>
+                <button type="button" class="export-button pkg-cam-btn" data-cam="front">Front</button>
+              </div>
+              <div class="pkg-cam-group" role="group" aria-label="Zoom and scale controls">
+                <button id="pkgZoomOut" type="button" class="export-button" title="Zoom out">−</button>
+                <button id="pkgZoomReset" type="button" class="export-button" title="Reset view">Reset</button>
+                <button id="pkgZoomIn" type="button" class="export-button" title="Zoom in">+</button>
+                <button id="pkgScaleMode" type="button" class="export-button is-active" aria-pressed="true" title="Toggle true physical scale vs equalized individual size">True 1:1 Scale</button>
+              </div>
+              <div class="pkg-overlay-toggles">
+                <label class="screening-overlay-toggle"><input id="pkgToggleDims" type="checkbox" checked><span>Dimensions</span></label>
+                <label class="screening-overlay-toggle"><input id="pkgToggleLabels" type="checkbox" checked><span>Labels</span></label>
+              </div>
+            </div>
+
+            <div class="pkg-canvas-box">
+              <canvas id="pkg3dCanvas" class="pkg-3d-canvas" aria-label="Interactive 3D package comparison canvas"></canvas>
+              <div id="pkgCanvasHud" class="pkg-canvas-hud" aria-live="polite">Drag to orbit · Scroll to zoom · 1 mm grid</div>
+            </div>
+          </div>
+
+          <h3 class="cheat-sheet-subheading">Physical &amp; Engineering Comparison Matrix</h3>
+          <div class="table-wrap">
+            <table class="cheat-sheet-table" aria-label="Selected packages physical comparison">
+              <thead>
+                <tr>
+                  <th scope="col">Package</th>
+                  <th scope="col">Body (L × W × H mm)</th>
+                  <th scope="col">Body (mils)</th>
+                  <th scope="col">Tip-to-Tip Footprint</th>
+                  <th scope="col">Area Ratio</th>
+                  <th scope="col">Pins / Pitch</th>
+                  <th scope="col">Standard Finish</th>
+                  <th scope="col">Governing Specs</th>
+                </tr>
+              </thead>
+              <tbody id="pkgCompareBody"></tbody>
+            </table>
+          </div>
+
+          <div id="pkgDetailGrid" class="pkg-detail-grid"></div>
         </section>
       </section>
 
