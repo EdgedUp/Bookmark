@@ -4046,16 +4046,37 @@
       hQciGrp.className = 'cheat-sheet-subheading';
       hQciGrp.textContent = guideMeta.qciTitle;
       container.appendChild(hQciGrp);
-      container.appendChild(buildCheatTable(
-        ['Group', 'Scope / Purpose', 'Frequency by Pedigree', 'Representative Tests & Methods'],
-        gData.qciGroups || [],
+
+      var qciHeaders = ['Group / Subgroup', 'Individual Inspection', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
+      var qciTableWrap = buildCheatTable(
+        qciHeaders,
+        gData.qciMatrix || [],
         function (tr, row) {
           appendCell(tr, row.group, true);
-          appendCell(tr, row.scope, true);
-          appendCell(tr, row.frequency, false);
-          appendCell(tr, row.tests, false);
+          appendCell(tr, row.step, true);
+          appendCell(tr, row.method, false);
+          cols.forEach(function (c) {
+            var td = document.createElement('td');
+            td.className = 'pedigree-cell';
+            var cellInfo = row[c.key] || { status: 'none', label: '—' };
+            var badge = document.createElement('span');
+            badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
+            badge.textContent = cellInfo.label;
+            td.appendChild(badge);
+            tr.appendChild(td);
+          });
+          appendCell(tr, row.detail, false);
         }
-      ));
+      );
+      var qciTableEl = qciTableWrap.querySelector('table');
+      if (qciTableEl) {
+        qciTableEl.classList.add('pedigree-matrix-table');
+        var qciThs = qciTableEl.querySelectorAll('thead th');
+        for (var qciCi = 3; qciCi < 3 + cols.length; qciCi += 1) {
+          if (qciThs[qciCi]) qciThs[qciCi].classList.add('pedigree-col');
+        }
+      }
+      container.appendChild(qciTableWrap);
     }
   }
 

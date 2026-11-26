@@ -349,20 +349,20 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.guide32535.levels.length, 2);
   assert.equal(sheets.guide32535.pedigreeColumns.length, 2);
   assert.equal(sheets.guide32535.matrix.length, 10);
-  assert.equal(sheets.guide32535.qciGroups.length, 4);
+  assert.equal(sheets.guide32535.qciMatrix.length, 13);
   assert.equal(sheets.guide55342.levels.length, 3);
   assert.equal(sheets.guide55342.pedigreeColumns.length, 3);
   assert.equal(sheets.guide55342.matrix.length, 8);
-  assert.equal(sheets.guide55342.qciGroups.length, 4);
+  assert.equal(sheets.guide55342.qciMatrix.length, 10);
   assert.equal(sheets.guide55365.levels.length, 4);
   assert.equal(sheets.guide55365.pedigreeColumns.length, 4);
   assert.equal(sheets.guide55365.matrix.length, 8);
   assert.equal(sheets.guide55365.surgeOptions.length, 4);
-  assert.equal(sheets.guide55365.qciGroups.length, 4);
+  assert.equal(sheets.guide55365.qciMatrix.length, 11);
   assert.equal(sheets.guide19500.levels.length, 5);
   assert.equal(sheets.guide19500.pedigreeColumns.length, 4);
   assert.equal(sheets.guide19500.matrix.length, 10);
-  assert.equal(sheets.guide19500.qciGroups.length, 5);
+  assert.equal(sheets.guide19500.qciMatrix.length, 12);
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {
