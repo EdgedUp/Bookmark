@@ -10,6 +10,9 @@
   <script defer src="./DLA MilSpec Finder_files/catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/jedec-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/nasa-catalog-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/reference-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/catalog-utils.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
 <body>
@@ -18,9 +21,15 @@
       <span class="brand-mark" aria-hidden="true">DLA</span>
       <span class="brand-copy"><strong>DOCUMENT FINDER</strong><small>DLA · IPC · JEDEC · INDUSTRY</small></span>
     </a>
-    <a class="source-link" href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">
-      Official DLA index <span aria-hidden="true">↗</span>
-    </a>
+    <div class="topbar-actions">
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Switch light or dark theme">
+        <span id="themeToggleIcon" aria-hidden="true">◐</span>
+        <span id="themeToggleLabel">Theme</span>
+      </button>
+      <a class="source-link" href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">
+        Official DLA index <span aria-hidden="true">↗</span>
+      </a>
+    </div>
   </header>
 
   <main class="app-layout">
@@ -53,312 +62,350 @@
         </div>
       </form>
     </aside>
+
     <div class="app-content">
-    <nav class="primary-tabs" role="tablist" aria-label="Document finder sections">
-      <button id="tab-search" class="primary-tab" type="button" role="tab" aria-controls="panel-search" aria-selected="false" tabindex="-1">Search all</button>
-      <button id="tab-standards" class="primary-tab" type="button" role="tab" aria-controls="panel-standards" aria-selected="true" tabindex="0">IPC standards</button>
-      <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
-      <button id="tab-industry" class="primary-tab" type="button" role="tab" aria-controls="panel-industry" aria-selected="false" tabindex="-1">NASA &amp; industry</button>
-      <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
-      <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
-    </nav>
+      <div id="appAlertBanner" class="app-alert-banner" role="alert" hidden>
+        <span id="appAlertBannerText"></span>
+        <button id="dismissAppAlert" class="app-alert-dismiss" type="button" aria-label="Dismiss notice">×</button>
+      </div>
 
-    <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-search" hidden>
-      <section class="global-search-panel" aria-labelledby="globalSearchHeading">
-        <div class="ipc-library-heading">
-          <div>
-            <p class="eyebrow results-eyebrow">CROSS-CATALOG SEARCH</p>
-            <h2 id="globalSearchHeading">Search every source</h2>
-            <p>Find DLA documents, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links.</p>
-          </div>
-          <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">JEDEC catalog <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="global-search-controls">
-          <label class="global-search-field">
-            <span>Document number or keyword</span>
-            <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. MIL-PRF-38535, IPC-A-610, JESD79-5D">
-          </label>
-          <label class="global-source-field">
-            <span>Source</span>
-            <select id="globalSourceFilter">
-              <option value="all">All sources</option>
-              <option value="DLA">DLA</option>
-              <option value="JEDEC">JEDEC</option>
-              <option value="IPC">IPC guide</option>
-              <option value="Industry">NASA &amp; industry</option>
-              <option value="Saved">My saved links</option>
-            </select>
-          </label>
-        </div>
-        <p id="globalSearchFreshness" class="global-search-freshness" aria-live="polite"></p>
-        <p id="globalSearchCount" class="global-search-count" role="status" aria-live="polite">Enter a number or keyword to search all indexed sources.</p>
-        <div id="globalSearchResults" class="global-search-results"></div>
-        <button id="globalSearchLoadMore" class="load-more" type="button" hidden>Show more matches</button>
-        <p id="globalSearchEmpty" class="global-search-empty" hidden>No matches. Try another term, change the source filter, or add a direct link in My saved links.</p>
+      <nav class="primary-tabs" role="tablist" aria-label="Document finder sections">
+        <button id="tab-search" class="primary-tab" type="button" role="tab" aria-controls="panel-search" aria-selected="false" tabindex="-1">Search all</button>
+        <button id="tab-standards" class="primary-tab" type="button" role="tab" aria-controls="panel-standards" aria-selected="true" tabindex="0">IPC standards</button>
+        <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
+        <button id="tab-industry" class="primary-tab" type="button" role="tab" aria-controls="panel-industry" aria-selected="false" tabindex="-1">NASA &amp; industry</button>
+        <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
+        <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
+      </nav>
+
+      <section id="recentDocsBar" class="recent-docs-bar" aria-label="Recently opened documents" hidden>
+        <span class="recent-docs-label">Recent</span>
+        <div id="recentDocsList" class="recent-docs-list"></div>
+        <button id="clearRecentDocs" class="recent-docs-clear" type="button" title="Clear recently opened list">Clear</button>
       </section>
-    </section>
 
-    <section id="panel-standards" class="tab-panel" role="tabpanel" aria-labelledby="tab-standards">
-    <section id="ipc-library-panel" class="ipc-library" aria-labelledby="ipcHeading">
-      <div class="ipc-library-heading">
-        <div>
-          <p class="eyebrow results-eyebrow">IPC / J-STD REFERENCE</p>
-          <h2 id="ipcHeading">Standards by product lifecycle</h2>
-          <p>Choose a lifecycle area. A standard opens its saved direct link, or you can add one if it is not linked yet.</p>
-        </div>
-        <a class="ipc-store-link" href="https://shop.electronics.org/" target="_blank" rel="noopener noreferrer">Browse the official IPC catalog <span aria-hidden="true">↗</span></a>
-      </div>
-
-      <div id="ipcStageTabs" class="ipc-stage-tabs" role="tablist" aria-label="IPC standards lifecycle areas"></div>
-      <div id="ipcStagePanels"></div>
-      <p class="ipc-map-note">This practical guide is a curated set, not an exhaustive IPC catalog. The publisher's catalog is the source for the full listing, current revisions, and applicability. Add other documents in My saved links; saved references are included in Search all.</p>
-    </section>
-    </section>
-
-    <section id="panel-jedec" class="tab-panel" role="tabpanel" aria-labelledby="tab-jedec" hidden>
-      <section class="ipc-library jedec-library" aria-labelledby="jedecHeading">
-        <div class="ipc-library-heading">
-          <div>
-            <p class="eyebrow results-eyebrow">JEDEC REFERENCE</p>
-            <h2 id="jedecHeading">JEDEC standards &amp; documents</h2>
-            <p>Search the JEDEC catalog entries indexed below by document number, title, publication date, or status. Open an official record when available.</p>
+      <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-search" hidden>
+        <section class="global-search-panel" aria-labelledby="globalSearchHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">CROSS-CATALOG SEARCH</p>
+              <h2 id="globalSearchHeading">Search every source</h2>
+              <p>Find DLA documents, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links.</p>
+            </div>
+            <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">JEDEC catalog <span aria-hidden="true">↗</span></a>
           </div>
-          <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">Open official JEDEC search <span aria-hidden="true">↗</span></a>
-        </div>
-
-        <details class="jedec-catalog-family-browser">
-          <summary id="jedecFamilySummary">Browse JEDEC document categories</summary>
-          <div id="jedecCatalogCounts" class="jedec-catalog-counts" aria-label="JEDEC catalog family counts"></div>
-        </details>
-
-        <div class="jedec-controls">
-          <label class="jedec-search-field">
-            <span>Search JEDEC listings</span>
-            <input id="jedecSearchInput" type="search" autocomplete="off" placeholder="Document number, title, date, status, or family…">
-          </label>
-          <label class="jedec-type-field">
-            <span>Document family</span>
-            <select id="jedecTypeFilter">
-              <option value="all">All families</option>
-            </select>
-          </label>
-        </div>
-        <p id="jedecResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
-        <div id="jedecDocumentList" class="jedec-document-grid"></div>
-        <button id="jedecLoadMore" class="load-more jedec-load-more" type="button" hidden>Show more documents</button>
-        <p id="jedecEmpty" class="jedec-empty" hidden>No JEDEC listings match. Try another term or open the official catalog search.</p>
-        <p id="jedecSnapshotNote" class="ipc-map-note" data-snapshot-date="2026-11-19"><strong id="jedecSnapshotLabel">JEDEC catalog snapshot: November 19, 2026.</strong> This local index covers all 46 document categories in the JEDEC catalog. Category counts reflect the catalog listings, with duplicate title/number records consolidated; quick references are included where useful. JEDEC may block direct filtered-category links, so the category chips apply local filters instead. Records without a public detail page use the official search landing page as a fallback. Confirm current revision and status with the official catalog.</p>
-      </section>
-    </section>
-
-    <section id="panel-industry" class="tab-panel" role="tabpanel" aria-labelledby="tab-industry" hidden>
-      <section class="ipc-library industry-library" aria-labelledby="industryHeading">
-        <div class="ipc-library-heading">
-          <div>
-            <p class="eyebrow results-eyebrow">NASA · SPACE · AUTOMOTIVE · ESD</p>
-            <h2 id="industryHeading">NASA &amp; industry references</h2>
-            <p>Search NASA's complete All Standards listing alongside NEPP and selected automotive quality, component qualification, and ESD references. Standards, handbooks, specifications, and licensed manuals are labeled separately.</p>
-          </div>
-        </div>
-        <details class="industry-source-browser">
-          <summary>Publisher catalogs</summary>
-          <div class="official-source-links" aria-label="Official industry reference catalogs">
-            <a href="https://standards.nasa.gov/all-standards" target="_blank" rel="noopener noreferrer">All NASA standards ↗</a>
-            <a href="https://nepp.nasa.gov/" target="_blank" rel="noopener noreferrer">NASA NEPP ↗</a>
-            <a href="https://www.aecouncil.com/AECDocuments.html" target="_blank" rel="noopener noreferrer">AEC documents ↗</a>
-            <a href="https://www.aiag.org/training-and-resources/manuals" target="_blank" rel="noopener noreferrer">AIAG manuals ↗</a>
-            <a href="https://www.iatfglobaloversight.org/iatf-169492016/" target="_blank" rel="noopener noreferrer">IATF 16949 ↗</a>
-            <a href="https://www.esda.org/standards/" target="_blank" rel="noopener noreferrer">ESDA standards ↗</a>
-          </div>
-        </details>
-        <div class="industry-controls">
-          <label>
-            <span>Search references</span>
-            <input id="industrySearchInput" type="search" autocomplete="off" placeholder="Document number, topic, title, or publisher">
-          </label>
-          <label>
-            <span>Topic</span>
-            <select id="industryCategoryFilter">
-              <option value="all">All topics</option>
-            </select>
-          </label>
-        </div>
-        <p id="industryResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
-        <div id="industryReferenceList" class="industry-reference-grid"></div>
-        <p id="industryEmpty" class="industry-empty" hidden>No references match. Try another term or topic.</p>
-        <p id="industryCatalogNote" class="ipc-map-note">NASA standards are a local snapshot from the official all-standards index. Follow each NASA record to verify current status and document access. Other industry links are selected references; AIAG/IATF documents may require purchase or licensing.</p>
-      </section>
-    </section>
-
-    <section id="panel-dla" class="tab-panel" role="tabpanel" aria-labelledby="tab-dla" hidden>
-      <div class="official-source-links" aria-label="Official DLA catalogs">
-        <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=PRF" target="_blank" rel="noopener noreferrer">Performance specs ↗</a>
-        <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=MIL" target="_blank" rel="noopener noreferrer">Military specs ↗</a>
-        <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=STD" target="_blank" rel="noopener noreferrer">Military standards ↗</a>
-        <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">All DLA categories ↗</a>
-      </div>
-    <section id="dlaSearchPanel" class="search-panel" aria-label="Search DLA documents">
-      <label class="search-label" for="searchInput">Search the document index</label>
-      <div class="search-box">
-        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-        <input id="searchInput" type="search" autocomplete="off" placeholder="Document number, description, or FSC…" aria-describedby="searchHelp">
-        <kbd>/</kbd>
-        <button id="clearSearch" class="clear-search" type="button" aria-label="Clear search" hidden>×</button>
-      </div>
-      <p id="searchHelp" class="search-help">Search DLA’s indexed documents by number, description, FSC, revision, or file name.</p>
-
-      <div class="filters">
-        <label class="filter-field">
-          <span>Catalog category</span>
-          <select id="typeFilter"><option value="all">All catalog categories</option></select>
-        </label>
-        <label class="filter-field">
-          <span>Federal supply class</span>
-          <select id="fscFilter"><option value="all">All FSCs</option></select>
-        </label>
-        <label class="filter-field">
-          <span>Sort by</span>
-          <select id="sortFilter">
-            <option value="number">Document number</option>
-            <option value="description">Description (A–Z)</option>
-            <option value="updated">Recently revised</option>
-          </select>
-        </label>
-        <button id="favoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
-          <span aria-hidden="true">☆</span> Favorites <span id="favoriteCount" class="favorite-count">0</span>
-        </button>
-      </div>
-    </section>
-
-    <section class="results-section" aria-labelledby="resultsHeading">
-      <div class="results-heading">
-        <div>
-          <p class="eyebrow results-eyebrow">DOCUMENT INDEX</p>
-          <h2 id="resultsHeading">Search results <span id="resultCount" class="result-count"></span></h2>
-        </div>
-        <button id="exportButton" class="export-button" type="button" disabled>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m0 0 4-4m-4 4L6 8M3 13v4h14v-4"></path></svg>
-          Export results
-        </button>
-      </div>
-
-      <p id="statusMessage" class="status-message" role="status" aria-live="polite"></p>
-
-      <div class="table-wrap">
-        <table class="results-table">
-          <thead>
-            <tr>
-              <th scope="col">Document</th>
-              <th scope="col">FSC</th>
-              <th scope="col">Revision</th>
-              <th scope="col">Dated</th>
-              <th scope="col">File size</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody id="resultsBody"></tbody>
-        </table>
-        <div id="emptyState" class="empty-state" hidden>
-          <span class="empty-icon" aria-hidden="true">⌕</span>
-          <h3>No matching documents</h3>
-          <p>Try a shorter number, a different keyword, or clear one of the filters.</p>
-          <button id="resetFilters" class="text-button" type="button">Clear search and filters</button>
-        </div>
-      </div>
-      <div class="load-more-wrap">
-        <span id="shownCount" class="shown-count"></span>
-        <button id="loadMore" class="load-more" type="button" hidden>Show more results</button>
-      </div>
-    </section>
-
-    <aside id="dlaSnapshotNote" class="snapshot-note" data-snapshot-date="2026-11-19">
-      <span class="snapshot-icon" aria-hidden="true">i</span>
-      <p><strong id="dlaSnapshotLabel">DLA Weapons Support catalog snapshot: November 19, 2026.</strong> Drawing links open PDFs directly; specification and standard links open their DLA document pages, which list current files and related revisions. This index covers documents managed at DLA Weapons Support. For broader DoD coverage, use <a href="https://quicksearch.dla.mil/" target="_blank" rel="noopener noreferrer">DLA Document Services</a>.</p>
-    </aside>
-    </section>
-
-    <section id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>
-      <section class="saved-links-panel" aria-labelledby="savedLinksHeading">
-        <div class="saved-links-heading">
-          <div>
-            <p class="eyebrow results-eyebrow">PERSONAL REFERENCE LIBRARY</p>
-            <h2 id="savedLinksHeading">My saved standards links <span id="savedLinksCount" class="result-count"></span></h2>
-            <p>Add a direct URL for any standard, group it into a collection, and add searchable tags. Numbered links are searchable from Search all and become clickable on matching IPC cards; export JSON to save the library in OneDrive.</p>
-          </div>
-          <div class="saved-links-tools">
-            <button id="exportSavedLinks" class="export-button" type="button" disabled>Export JSON</button>
-            <button id="importSavedLinksButton" class="export-button" type="button">Import JSON</button>
-            <input id="importSavedLinksFile" type="file" accept=".json,application/json" hidden>
-          </div>
-        </div>
-        <details class="catalog-update-tools">
-          <summary>Catalog updates and backups</summary>
-          <p>These are local snapshots, not live feeds. Export a JSON snapshot as a starting point, then import a refreshed snapshot in the supported format (format, version, source, snapshotDate, and records; JEDEC also needs families). Import replaces that catalog in this browser only. Use official sources to verify revisions; imports accept only DLA or JEDEC HTTPS links.</p>
-          <div class="catalog-export-tools">
-            <button id="exportDlaCatalog" class="export-button" type="button">Export DLA snapshot</button>
-            <button id="exportJedecCatalog" class="export-button" type="button">Export JEDEC snapshot</button>
-            <button id="exportNasaCatalog" class="export-button" type="button">Export NASA snapshot</button>
-            <button id="restoreBuiltinCatalogs" class="export-button" type="button">Restore built-in catalogs</button>
-          </div>
-          <form id="catalogUpdateForm" class="catalog-update-form">
-            <label>
-              <span>Refreshed snapshot JSON</span>
-              <input id="catalogUpdateFile" type="file" accept=".json,application/json" required>
+          <div class="global-search-controls">
+            <label class="global-search-field">
+              <span>Document number or keyword</span>
+              <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. MIL-PRF-38535, IPC-A-610, JESD79-5D">
             </label>
-            <button class="export-button" type="submit">Review snapshot</button>
-          </form>
-          <p id="catalogUpdateStatus" class="catalog-update-status" role="status" aria-live="polite"></p>
-          <button id="applyCatalogUpdate" class="saved-link-add" type="button" hidden>Apply reviewed snapshot</button>
-        </details>
-        <p class="saved-links-safety">Save links only, not copies of standards. Avoid URLs containing passwords, session IDs, or other sign-in tokens before placing the JSON file in OneDrive.</p>
-        <div class="saved-links-controls">
-          <label>
-            <span>Find saved links</span>
-            <input id="savedLinksSearch" type="search" autocomplete="off" placeholder="Search title, number, notes, or tags">
-          </label>
-          <label>
-            <span>Collection</span>
-            <select id="savedLinksCollectionFilter">
-              <option value="all">All collections</option>
-            </select>
-          </label>
-        </div>
-        <form id="savedLinkForm" class="saved-link-form">
-          <label>
-            <span>Standard number (optional)</span>
-            <input id="savedLinkStandard" type="text" maxlength="60" placeholder="e.g. IPC-6012">
-          </label>
-          <label>
-            <span>Collection (optional)</span>
-            <input id="savedLinkCollection" type="text" maxlength="60" placeholder="e.g. PCB assembly">
-          </label>
-          <label class="saved-link-tags-field">
-            <span>Tags (comma-separated)</span>
-            <input id="savedLinkTags" type="text" maxlength="160" placeholder="e.g. inspection, aerospace">
-          </label>
-          <label>
-            <span>Link label</span>
-            <input id="savedLinkTitle" type="text" maxlength="120" placeholder="e.g. IPC-6012F product page" required>
-          </label>
-          <label>
-            <span>Direct URL</span>
-            <input id="savedLinkUrl" type="url" maxlength="2048" placeholder="https://…" required>
-          </label>
-          <label class="saved-link-notes-field">
-            <span>Notes (optional)</span>
-            <input id="savedLinkNotes" type="text" maxlength="240" placeholder="Purpose, owner, or when to use it">
-          </label>
-          <div class="saved-link-form-actions">
-            <button id="savedLinkSubmit" class="saved-link-add" type="submit">＋ Save link</button>
-            <button id="cancelSavedLinkEdit" class="export-button" type="button" hidden>Cancel edit</button>
+            <label class="global-source-field">
+              <span>Source</span>
+              <select id="globalSourceFilter">
+                <option value="all">All sources</option>
+                <option value="DLA">DLA</option>
+                <option value="JEDEC">JEDEC</option>
+                <option value="IPC">IPC guide</option>
+                <option value="Industry">NASA &amp; industry</option>
+                <option value="Saved">My saved links</option>
+              </select>
+            </label>
+            <button id="globalFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="globalFavoriteCount" class="favorite-count">0</span>
+            </button>
           </div>
-        </form>
-        <p id="savedLinksStatus" class="saved-links-status" role="status" aria-live="polite"></p>
-        <p id="savedLinksEmpty" class="saved-links-empty">No personal links saved yet. Add one above, then export it to your OneDrive folder.</p>
-        <p id="savedLinksNoMatches" class="saved-links-empty" hidden>No saved links match these filters.</p>
-        <ul id="savedLinksList" class="saved-links-list" aria-label="Personal saved standards links"></ul>
+          <p id="globalSearchFreshness" class="global-search-freshness" aria-live="polite"></p>
+          <p id="globalSearchCount" class="global-search-count" role="status" aria-live="polite">Enter a number or keyword to search all indexed sources.</p>
+          <div id="globalSearchResults" class="global-search-results"></div>
+          <button id="globalSearchLoadMore" class="load-more" type="button" hidden>Show more matches</button>
+          <p id="globalSearchEmpty" class="global-search-empty" hidden>No matches. Try another term, change the source filter, or add a direct link in My saved links.</p>
+        </section>
       </section>
-    </section>
+
+      <section id="panel-standards" class="tab-panel" role="tabpanel" aria-labelledby="tab-standards">
+        <section id="ipc-library-panel" class="ipc-library" aria-labelledby="ipcHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">IPC / J-STD REFERENCE</p>
+              <h2 id="ipcHeading">Standards by product lifecycle</h2>
+              <p>Choose a lifecycle area. A standard opens its saved direct link, or you can add one if it is not linked yet.</p>
+            </div>
+            <a class="ipc-store-link" href="https://shop.electronics.org/" target="_blank" rel="noopener noreferrer">Browse the official IPC catalog <span aria-hidden="true">↗</span></a>
+          </div>
+
+          <div id="ipcStageTabs" class="ipc-stage-tabs" role="tablist" aria-label="IPC standards lifecycle areas"></div>
+          <div id="ipcStagePanels"></div>
+          <p class="ipc-map-note">This practical guide is a curated set, not an exhaustive IPC catalog. The publisher's catalog is the source for the full listing, current revisions, and applicability. Add other documents in My saved links; saved references are included in Search all.</p>
+        </section>
+      </section>
+
+      <section id="panel-jedec" class="tab-panel" role="tabpanel" aria-labelledby="tab-jedec" hidden>
+        <section class="ipc-library jedec-library" aria-labelledby="jedecHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">JEDEC REFERENCE</p>
+              <h2 id="jedecHeading">JEDEC standards &amp; documents</h2>
+              <p>Search the JEDEC catalog entries indexed below by document number, title, publication date, or status. Open an official record when available.</p>
+            </div>
+            <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">Open official JEDEC search <span aria-hidden="true">↗</span></a>
+          </div>
+
+          <details class="jedec-catalog-family-browser">
+            <summary id="jedecFamilySummary">Browse JEDEC document categories</summary>
+            <div id="jedecCatalogCounts" class="jedec-catalog-counts" aria-label="JEDEC catalog family counts"></div>
+          </details>
+
+          <div class="jedec-controls">
+            <label class="jedec-search-field">
+              <span>Search JEDEC listings</span>
+              <input id="jedecSearchInput" type="search" autocomplete="off" placeholder="Document number, title, date, status, or family…">
+            </label>
+            <label class="jedec-type-field">
+              <span>Document family</span>
+              <select id="jedecTypeFilter">
+                <option value="all">All families</option>
+              </select>
+            </label>
+            <button id="jedecFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="jedecFavoriteCount" class="favorite-count">0</span>
+            </button>
+          </div>
+          <p id="jedecResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
+          <div id="jedecDocumentList" class="jedec-document-grid"></div>
+          <button id="jedecLoadMore" class="load-more jedec-load-more" type="button" hidden>Show more documents</button>
+          <p id="jedecEmpty" class="jedec-empty" hidden>No JEDEC listings match. Try another term or open the official catalog search.</p>
+          <p id="jedecSnapshotNote" class="ipc-map-note" data-snapshot-date="2026-11-19"><strong id="jedecSnapshotLabel">JEDEC catalog snapshot: November 19, 2026.</strong> This local index covers all 46 document categories in the JEDEC catalog. Category counts reflect the catalog listings, with duplicate title/number records consolidated; quick references are included where useful. JEDEC may block direct filtered-category links, so the category chips apply local filters instead. Records without a public detail page use the official search landing page as a fallback. Confirm current revision and status with the official catalog.</p>
+        </section>
+      </section>
+
+      <section id="panel-industry" class="tab-panel" role="tabpanel" aria-labelledby="tab-industry" hidden>
+        <section class="ipc-library industry-library" aria-labelledby="industryHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">NASA · SPACE · AUTOMOTIVE · ESD</p>
+              <h2 id="industryHeading">NASA &amp; industry references</h2>
+              <p>Search NASA's complete All Standards listing alongside NEPP and selected automotive quality, component qualification, and ESD references. Standards, handbooks, specifications, and licensed manuals are labeled separately.</p>
+            </div>
+          </div>
+          <details class="industry-source-browser">
+            <summary>Publisher catalogs</summary>
+            <div class="official-source-links" aria-label="Official industry reference catalogs">
+              <a href="https://standards.nasa.gov/all-standards" target="_blank" rel="noopener noreferrer">All NASA standards ↗</a>
+              <a href="https://nepp.nasa.gov/" target="_blank" rel="noopener noreferrer">NASA NEPP ↗</a>
+              <a href="https://www.aecouncil.com/AECDocuments.html" target="_blank" rel="noopener noreferrer">AEC documents ↗</a>
+              <a href="https://www.aiag.org/training-and-resources/manuals" target="_blank" rel="noopener noreferrer">AIAG manuals ↗</a>
+              <a href="https://www.iatfglobaloversight.org/iatf-169492016/" target="_blank" rel="noopener noreferrer">IATF 16949 ↗</a>
+              <a href="https://www.esda.org/standards/" target="_blank" rel="noopener noreferrer">ESDA standards ↗</a>
+            </div>
+          </details>
+          <div class="industry-controls">
+            <label>
+              <span>Search references</span>
+              <input id="industrySearchInput" type="search" autocomplete="off" placeholder="Document number, topic, title, or publisher">
+            </label>
+            <label>
+              <span>Topic</span>
+              <select id="industryCategoryFilter">
+                <option value="all">All topics</option>
+              </select>
+            </label>
+            <button id="industryFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="industryFavoriteCount" class="favorite-count">0</span>
+            </button>
+          </div>
+          <p id="industryResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
+          <div id="industryReferenceList" class="industry-reference-grid"></div>
+          <p id="industryEmpty" class="industry-empty" hidden>No references match. Try another term or topic.</p>
+          <p id="industryCatalogNote" class="ipc-map-note">NASA standards are a local snapshot from the official all-standards index. Follow each NASA record to verify current status and document access. Other industry links are selected references; AIAG/IATF documents may require purchase or licensing.</p>
+        </section>
+      </section>
+
+      <section id="panel-dla" class="tab-panel" role="tabpanel" aria-labelledby="tab-dla" hidden>
+        <div class="official-source-links" aria-label="Official DLA catalogs">
+          <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=PRF" target="_blank" rel="noopener noreferrer">Performance specs ↗</a>
+          <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=MIL" target="_blank" rel="noopener noreferrer">Military specs ↗</a>
+          <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=STD" target="_blank" rel="noopener noreferrer">Military standards ↗</a>
+          <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">All DLA categories ↗</a>
+        </div>
+        <section id="dlaSearchPanel" class="search-panel" aria-label="Search DLA documents">
+          <label class="search-label" for="searchInput">Search the document index</label>
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+            <input id="searchInput" type="search" autocomplete="off" placeholder="Document number, description, or FSC…" aria-describedby="searchHelp">
+            <kbd>/</kbd>
+            <button id="clearSearch" class="clear-search" type="button" aria-label="Clear search" hidden>×</button>
+          </div>
+          <p id="searchHelp" class="search-help">Search DLA’s indexed documents by number, description, FSC, revision, or file name.</p>
+
+          <div class="filters">
+            <label class="filter-field">
+              <span>Catalog category</span>
+              <select id="typeFilter"><option value="all">All catalog categories</option></select>
+            </label>
+            <label class="filter-field">
+              <span>Federal supply class</span>
+              <select id="fscFilter"><option value="all">All FSCs</option></select>
+            </label>
+            <label class="filter-field">
+              <span>Sort by</span>
+              <select id="sortFilter">
+                <option value="number">Document number</option>
+                <option value="description">Description (A–Z)</option>
+                <option value="updated">Recently revised</option>
+              </select>
+            </label>
+            <button id="favoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="favoriteCount" class="favorite-count">0</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="results-section" aria-labelledby="resultsHeading">
+          <div class="results-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">DOCUMENT INDEX</p>
+              <h2 id="resultsHeading">Search results <span id="resultCount" class="result-count"></span></h2>
+            </div>
+            <button id="exportButton" class="export-button" type="button" disabled>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m0 0 4-4m-4 4L6 8M3 13v4h14v-4"></path></svg>
+              Export CSV
+            </button>
+          </div>
+
+          <p id="statusMessage" class="status-message" role="status" aria-live="polite"></p>
+
+          <div class="table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col">FSC</th>
+                  <th scope="col">Revision</th>
+                  <th scope="col">Dated</th>
+                  <th scope="col">File size</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="resultsBody"></tbody>
+            </table>
+            <div id="emptyState" class="empty-state" hidden>
+              <span class="empty-icon" aria-hidden="true">⌕</span>
+              <h3>No matching documents</h3>
+              <p>Try a shorter number, a different keyword, or clear one of the filters.</p>
+              <button id="resetFilters" class="text-button" type="button">Clear search and filters</button>
+            </div>
+          </div>
+          <div class="load-more-wrap">
+            <span id="shownCount" class="shown-count"></span>
+            <button id="loadMore" class="load-more" type="button" hidden>Show more results</button>
+          </div>
+        </section>
+
+        <aside id="dlaSnapshotNote" class="snapshot-note" data-snapshot-date="2026-11-19">
+          <span class="snapshot-icon" aria-hidden="true">i</span>
+          <p><strong id="dlaSnapshotLabel">DLA Weapons Support catalog snapshot: November 19, 2026.</strong> Drawing links open PDFs directly; specification and standard links open their DLA document pages, which list current files and related revisions. This index covers documents managed at DLA Weapons Support. For broader DoD coverage, use <a href="https://quicksearch.dla.mil/" target="_blank" rel="noopener noreferrer">DLA Document Services</a>.</p>
+        </aside>
+      </section>
+
+      <section id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>
+        <section class="saved-links-panel" aria-labelledby="savedLinksHeading">
+          <div class="saved-links-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">PERSONAL REFERENCE LIBRARY</p>
+              <h2 id="savedLinksHeading">My saved standards links <span id="savedLinksCount" class="result-count"></span></h2>
+              <p>Add a direct URL for any standard, group it into a collection, and add searchable tags. Numbered links are searchable from Search all and become clickable on matching IPC cards; export JSON to save the library in OneDrive.</p>
+            </div>
+            <div class="saved-links-tools">
+              <button id="exportSavedLinks" class="export-button" type="button" disabled>Export links</button>
+              <button id="importSavedLinksButton" class="export-button" type="button">Import links</button>
+              <input id="importSavedLinksFile" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+
+          <div class="workspace-backup-bar">
+            <div class="workspace-backup-copy">
+              <strong>Full workspace backup</strong>
+              <span>Export or restore Quick links, My saved links, Favorites, and theme preference together in one JSON file.</span>
+            </div>
+            <div class="workspace-backup-actions">
+              <button id="exportWorkspaceBackup" class="export-button" type="button">Export all</button>
+              <button id="importWorkspaceBackupButton" class="export-button" type="button">Import all</button>
+              <input id="importWorkspaceBackupFile" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+
+          <details class="catalog-update-tools">
+            <summary>Catalog updates and backups</summary>
+            <p>These are local snapshots, not live feeds. Export a JSON snapshot as a starting point, then import a refreshed DLA, JEDEC, or NASA snapshot. Imported snapshots are stored locally in IndexedDB in this browser only and accept only official DLA, JEDEC, or NASA HTTPS links.</p>
+            <div class="catalog-export-tools">
+              <button id="exportDlaCatalog" class="export-button" type="button">Export DLA snapshot</button>
+              <button id="exportJedecCatalog" class="export-button" type="button">Export JEDEC snapshot</button>
+              <button id="exportNasaCatalog" class="export-button" type="button">Export NASA snapshot</button>
+              <button id="restoreBuiltinCatalogs" class="export-button" type="button">Restore built-in catalogs</button>
+            </div>
+            <form id="catalogUpdateForm" class="catalog-update-form">
+              <label>
+                <span>Refreshed snapshot JSON (DLA, JEDEC, or NASA)</span>
+                <input id="catalogUpdateFile" type="file" accept=".json,application/json" required>
+              </label>
+              <button class="export-button" type="submit">Review snapshot</button>
+            </form>
+            <p id="catalogUpdateStatus" class="catalog-update-status" role="status" aria-live="polite"></p>
+            <button id="applyCatalogUpdate" class="saved-link-add" type="button" hidden>Apply reviewed snapshot</button>
+          </details>
+
+          <p class="saved-links-safety">Save links only, not copies of standards. Avoid URLs containing passwords, session IDs, or other sign-in tokens before placing the JSON file in OneDrive.</p>
+
+          <div class="saved-links-controls">
+            <label>
+              <span>Find saved links</span>
+              <input id="savedLinksSearch" type="search" autocomplete="off" placeholder="Search title, number, notes, or tags">
+            </label>
+            <label>
+              <span>Collection</span>
+              <select id="savedLinksCollectionFilter">
+                <option value="all">All collections</option>
+              </select>
+            </label>
+          </div>
+
+          <form id="savedLinkForm" class="saved-link-form">
+            <label>
+              <span>Standard number (optional)</span>
+              <input id="savedLinkStandard" type="text" maxlength="60" placeholder="e.g. IPC-6012">
+            </label>
+            <label>
+              <span>Collection (optional)</span>
+              <input id="savedLinkCollection" type="text" maxlength="60" placeholder="e.g. PCB assembly">
+            </label>
+            <label class="saved-link-tags-field">
+              <span>Tags (comma-separated)</span>
+              <input id="savedLinkTags" type="text" maxlength="160" placeholder="e.g. inspection, aerospace">
+            </label>
+            <label>
+              <span>Link label</span>
+              <input id="savedLinkTitle" type="text" maxlength="120" placeholder="e.g. IPC-6012F product page" required>
+            </label>
+            <label>
+              <span>Direct URL</span>
+              <input id="savedLinkUrl" type="url" maxlength="2048" placeholder="https://…" required>
+            </label>
+            <label class="saved-link-notes-field">
+              <span>Notes (optional)</span>
+              <input id="savedLinkNotes" type="text" maxlength="240" placeholder="Purpose, owner, or when to use it">
+            </label>
+            <div class="saved-link-form-actions">
+              <button id="savedLinkSubmit" class="saved-link-add" type="submit">＋ Save link</button>
+              <button id="cancelSavedLinkEdit" class="export-button" type="button" hidden>Cancel edit</button>
+            </div>
+          </form>
+
+          <p id="savedLinksStatus" class="saved-links-status" role="status" aria-live="polite"></p>
+          <p id="savedLinksEmpty" class="saved-links-empty">No personal links saved yet. Add one above, then export it to your OneDrive folder.</p>
+          <p id="savedLinksNoMatches" class="saved-links-empty" hidden>No saved links match these filters.</p>
+          <ul id="savedLinksList" class="saved-links-list" aria-label="Personal saved standards links"></ul>
+        </section>
+      </section>
     </div>
   </main>
 
@@ -366,5 +413,11 @@
     <span>Independent search interface · Sources: DLA Weapons Support, IPC, JEDEC, NASA, and industry publishers</span>
     <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/DocSearch.aspx" target="_blank" rel="noopener noreferrer">DLA document search <span aria-hidden="true">↗</span></a>
   </footer>
+
+  <div id="appToast" class="app-toast" role="status" aria-live="polite" hidden>
+    <span id="appToastMessage" class="app-toast-message"></span>
+    <button id="appToastUndo" class="app-toast-undo" type="button" hidden>Undo</button>
+    <button id="appToastDismiss" class="app-toast-dismiss" type="button" aria-label="Dismiss message">×</button>
+  </div>
 </body>
 </html>
