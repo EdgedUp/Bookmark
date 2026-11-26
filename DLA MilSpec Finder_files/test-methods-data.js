@@ -70,40 +70,40 @@
           id: 'Part 1',
           range: '1000–1999',
           label: 'Part 1: Environmental (1000–1999)',
-          pdfFile: 'std750-1.pdf',
-          url: DLA_DOCS_BASE + 'MIL-STD-750/std750-1.pdf',
+          pdfFile: 'std750part1.pdf',
+          url: DLA_DOCS_BASE + 'MIL-STD-750/std750part1.pdf',
           isDirectPdf: true
         },
         {
           id: 'Part 2',
           range: '2000–2999',
           label: 'Part 2: Mechanical (2000–2999)',
-          pdfFile: 'std750-2.pdf',
-          url: DLA_DOCS_BASE + 'MIL-STD-750/std750-2.pdf',
+          pdfFile: 'std750part2.pdf',
+          url: DLA_DOCS_BASE + 'MIL-STD-750/std750part2.pdf',
           isDirectPdf: true
         },
         {
           id: 'Part 3',
           range: '3000–3999',
           label: 'Part 3: Transistor Electrical (3000–3999)',
-          pdfFile: 'std750-3.pdf',
-          url: DLA_DOCS_BASE + 'MIL-STD-750/std750-3.pdf',
+          pdfFile: 'std750part3.pdf',
+          url: DLA_DOCS_BASE + 'MIL-STD-750/std750part3.pdf',
           isDirectPdf: true
         },
         {
           id: 'Part 4',
           range: '4000–4999',
           label: 'Part 4: Diode Electrical (4000–4999)',
-          pdfFile: 'std750-4.pdf',
-          url: DLA_DOCS_BASE + 'MIL-STD-750/std750-4.pdf',
+          pdfFile: 'std750part4.pdf',
+          url: DLA_DOCS_BASE + 'MIL-STD-750/std750part4.pdf',
           isDirectPdf: true
         },
         {
           id: 'Part 5',
           range: '5000–5999',
           label: 'Part 5: Space Applications (5000–5999)',
-          pdfFile: 'std750-5.pdf',
-          url: DLA_DOCS_BASE + 'MIL-STD-750/std750-5.pdf',
+          pdfFile: 'std750part5.pdf',
+          url: DLA_DOCS_BASE + 'MIL-STD-750/std750part5.pdf',
           isDirectPdf: true
         }
       ]

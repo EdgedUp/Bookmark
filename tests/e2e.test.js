@@ -397,7 +397,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.tm461Title, /bulk cable injection/i);
     assert.match(result.tm461Action, /ASSIST 461G/);
     assert.match(result.tm810Title, /Vibration/i);
-    assert.equal(result.tm750Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
+    assert.equal(result.tm750Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part2.pdf');
     assert.equal(result.globalTmFirstNumber, 'MIL-STD-883 Method 2004.7');
     assert.equal(result.globalTmFirstHref, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
     assert.equal(result.equivTotalRows, 12);

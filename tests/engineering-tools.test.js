@@ -402,11 +402,11 @@ test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-
   assert.equal(findMethod('MIL-STD-883', '4003').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-4.pdf');
   assert.equal(findMethod('MIL-STD-883', '5004').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-5.pdf');
 
-  assert.equal(findMethod('MIL-STD-750', '1051').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-1.pdf');
-  assert.equal(findMethod('MIL-STD-750', '2052').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
-  assert.equal(findMethod('MIL-STD-750', '3470').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-3.pdf');
-  assert.equal(findMethod('MIL-STD-750', '4016').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-4.pdf');
-  assert.equal(findMethod('MIL-STD-750', '5002').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-5.pdf');
+  assert.equal(findMethod('MIL-STD-750', '1051').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part1.pdf');
+  assert.equal(findMethod('MIL-STD-750', '2052').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part2.pdf');
+  assert.equal(findMethod('MIL-STD-750', '3470').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part3.pdf');
+  assert.equal(findMethod('MIL-STD-750', '4016').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part4.pdf');
+  assert.equal(findMethod('MIL-STD-750', '5002').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part5.pdf');
 
   // Verify MIL-STD-810H w/Change 1, MIL-STD-461G, and RTCA DO-160G specifics
   assert.equal(findMethod('MIL-STD-810H', '509').method, '509.8');
@@ -468,7 +468,7 @@ test('filterTestMethods and RFP scanner resolve 883/750/202/810H/461G/DO-160G me
   assert.equal(byRaw.get('MIL-STD-883 TM 2004')?.status, 'matched');
   assert.equal(byRaw.get('MIL-STD-883 TM 2004')?.match.number, 'MIL-STD-883 Method 2004.7');
   assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.status, 'matched');
-  assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.match.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
+  assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.match.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750part2.pdf');
   assert.equal(byRaw.get('MIL-STD-202-107')?.status, 'matched');
   assert.equal(byRaw.get('MIL-STD-202-102')?.status, 'warning');
   assert.equal(byRaw.get('MIL-STD-810H Method 514.8')?.status, 'matched');
