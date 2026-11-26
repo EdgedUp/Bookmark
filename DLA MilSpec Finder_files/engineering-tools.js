@@ -112,7 +112,6 @@
 
   function stripTrailingRevision(number) {
     var text = String(number || '').trim();
-    // Preserve NASA-HDBK-5010-VOLUME_1, JESD22-A104F.01 -> JESD22-A104, IPC-A-610H -> IPC-A-610, MIL-PRF-38535M -> MIL-PRF-38535
     var m;
     if ((m = text.match(/^(JESD\d+(?:-[A-Z]?\d+)?)(?:[A-Z](?:\.\d+)?)$/i))) return { base: m[1], rev: text.slice(m[1].length) };
     if ((m = text.match(/^(J-STD-\d+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
@@ -120,7 +119,20 @@
     if ((m = text.match(/^(MIL-[A-Z]+-\d+(?:\/\d+)?)([A-Z])$/i))) return { base: m[1], rev: m[2] };
     if ((m = text.match(/^(NASA-(?:STD|HDBK|SPEC)-[\d.]+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
     if ((m = text.match(/^(MO-\d+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
+    if ((m = text.match(/^((?:SAE\s+)?(?:AS\d{4}|ARP\d{4}|GEIA-(?:STD|HB)-\d{4}-\d+))([A-Z])$/i))) return { base: m[1], rev: m[2] };
+    if ((m = text.match(/^((?:RTCA\s+)?DO-\d{3})([A-Z])$/i))) return { base: m[1], rev: m[2] };
+    if ((m = text.match(/^(ECSS-[A-Z]-[A-Z]{2}-[\d-]+C)\s+Rev\.?\s*(\d+)$/i))) return { base: m[1], rev: 'Rev.' + m[2] };
+    if ((m = text.match(/^(ISO(?:\/SAE)?\s*\d{4,5})(?:-\d+)?(?::(\d{4}))?$/i))) {
+      if (m[2] || text !== m[1]) return { base: m[1], rev: m[2] || '' };
+    }
+    if ((m = text.match(/^(AEC-Q\d{3})(?:-\d{3})?([A-Z])?$/i))) {
+      if (m[2] || text !== m[1]) return { base: m[1], rev: m[2] || '' };
+    }
     return { base: text, rev: '' };
+  }
+
+  function stripPublisherPrefix(number) {
+    return String(number || '').trim().replace(/^(?:SAE|RTCA|NASA|ESA)\s+/i, '');
   }
 
   /* -------------------- #1: RFP / Drawing-Notes Standards Scanner -------------------- */
@@ -138,11 +150,19 @@
     /\bJ-STD-\d{3}[A-Z]?\b/gi,
     // JEDEC standards, publications, ESD joint standards, outlines
     /\b(?:JESD\d+(?:-[A-Z]?\d+[A-Z]?(?:\.\d+)?)?[A-Z]?(?:\.\d+)?|JEP\d+[A-Z]?|JS-\d{3}(?:-\d{4})?|MO-\d{3}[A-Z]?|MS-\d{3}[A-Z]?)\b/gi,
-    // NASA standards, handbooks, specs
+    // NASA standards, handbooks, specs & GSFC EEE-INST-002
     /\bNASA-(?:STD|HDBK|SPEC)-[\d.]+[A-Z]?(?:[-_](?:VOL(?:UME)?[-_]?\d+|ANNEX))?\b/gi,
-    // Automotive & ESD references
-    /\bAEC-Q\d{3}[A-Z]?\b/gi,
+    /\b(?:NASA\s+)?EEE-INST-002\b/gi,
+    // European Space (ECSS) standards
+    /\bECSS-[A-Z]-[A-Z]{2}-[\d-]+C(?:\s*Rev\.?\s*\d+)?\b/gi,
+    // SAE aerospace, counterfeit, quality, safety & lead-free standards
+    /\b(?:SAE\s+)?(?:AS\d{4}[A-Z]?(?:\/\d+[A-Z]?)?|ARP\d{4}[A-Z]?|GEIA-(?:STD|HB)-\d{4}-\d+[A-Z]?)\b/gi,
+    // RTCA airborne standards
+    /\b(?:RTCA\s+)?DO-\d{3}[A-Z]?\b/gi,
+    // Automotive (AEC-Q, IATF, ISO functional safety/cybersecurity/loads) & ESD references
+    /\bAEC-Q\d{3}(?:-\d{3})?[A-Z]?\b/gi,
     /\bIATF\s*16949(?::\d{4})?\b/gi,
+    /\bISO(?:\/SAE)?\s*(?:26262|21434|21448|16750|7637)(?:-\d+)?(?::\d{4})?\b/gi,
     /\bANSI\/ESD\s*S\d+\.\d+(?:-\d{4})?\b/gi
   ];
 
@@ -178,18 +198,34 @@
     var byCompact = new Map();
     var byBaseCompact = new Map();
 
+    function addKey(map, key, record) {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      if (map.get(key).indexOf(record) === -1) map.get(key).push(record);
+    }
+
     (searchIndex || []).forEach(function (record) {
       if (!record || !record.number) return;
       var ck = record.numberCompact || compactKey(record.number);
-      if (!byCompact.has(ck)) byCompact.set(ck, []);
-      byCompact.get(ck).push(record);
+      addKey(byCompact, ck, record);
 
-      var stripped = stripTrailingRevision(record.number);
-      var bk = compactKey(stripped.base);
-      if (bk && bk !== ck) {
-        if (!byBaseCompact.has(bk)) byBaseCompact.set(bk, []);
-        byBaseCompact.get(bk).push(record);
+      // Also index prefix-stripped form (e.g. "AS5553" for "SAE AS5553", "DO-160G" for "RTCA DO-160G")
+      var unprefixed = stripPublisherPrefix(record.number);
+      if (unprefixed !== record.number) {
+        addKey(byCompact, compactKey(unprefixed), record);
       }
+
+      // Index base numbers for both full and prefix-stripped forms (and slash-separated compound entries)
+      var parts = record.number.indexOf(' / ') !== -1 ? record.number.split(/\s*\/\s*/) : [record.number];
+      parts.forEach(function (part) {
+        var cleanPart = stripPublisherPrefix(part);
+        addKey(byBaseCompact, compactKey(part), record);
+        addKey(byBaseCompact, compactKey(cleanPart), record);
+        var stripped = stripTrailingRevision(part);
+        addKey(byBaseCompact, compactKey(stripped.base), record);
+        var strippedClean = stripTrailingRevision(cleanPart);
+        addKey(byBaseCompact, compactKey(strippedClean.base), record);
+      });
     });
 
     function findSmdRecord(fiveDigits) {
@@ -208,6 +244,7 @@
     var items = (callouts || []).map(function (callout) {
       var raw = callout.raw;
       var ck = compactKey(raw);
+      var unprefixedCk = compactKey(stripPublisherPrefix(raw));
       var match = null;
       var status = 'unmatched';
       var note = 'Not found in local catalogs — verify publisher or add to My saved links.';
@@ -224,21 +261,21 @@
         }
       }
 
-      // 2. Exact compact match
-      if (!match && byCompact.has(ck)) {
-        match = byCompact.get(ck)[0];
+      // 2. Exact compact match (including prefix-stripped match like DO-160G -> RTCA DO-160G)
+      if (!match && (byCompact.has(ck) || byCompact.has(unprefixedCk))) {
+        match = (byCompact.get(ck) || byCompact.get(unprefixedCk))[0];
         status = 'matched';
         note = 'Exact match in ' + match.source + ' catalog.';
       }
 
-      // 3. Base-number match (e.g. J-STD-020E -> J-STD-020F or MIL-PRF-38535L -> MIL-PRF-38535)
+      // 3. Base-number match (e.g. J-STD-020E -> J-STD-020F, MIL-PRF-38535L -> MIL-PRF-38535, AS9102B -> SAE AS9102C)
       if (!match) {
-        var parsed = stripTrailingRevision(raw);
+        var parsed = stripTrailingRevision(stripPublisherPrefix(raw));
         var bk = compactKey(parsed.base);
         var candidates = byCompact.get(bk) || byBaseCompact.get(bk);
         if (candidates && candidates.length) {
           match = candidates[0];
-          var indexedStripped = stripTrailingRevision(match.number);
+          var indexedStripped = stripTrailingRevision(stripPublisherPrefix(match.number));
           var indexedRev = (match.revision && match.revision !== '-' ? match.revision : indexedStripped.rev) || '';
           if (parsed.rev && indexedRev && parsed.rev.toLocaleUpperCase() !== indexedRev.toLocaleUpperCase()) {
             status = 'warning';

@@ -298,9 +298,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.scannerExportEnabled, true);
     assert.ok(result.paletteGlossaryCount >= 1);
     assert.match(result.paletteGlossaryTitle, /^ELDRS/);
-    assert.equal(result.matcherTotalCards, 14);
+    assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
-    assert.equal(result.glossaryTotalCards, 38);
+    assert.equal(result.glossaryTotalCards, 50);
     assert.equal(result.matcherBlackPadCards, 1);
     assert.equal(result.glossaryPindCards, 1);
     assert.equal(result.authorityJumpTab, 'tab-dla');

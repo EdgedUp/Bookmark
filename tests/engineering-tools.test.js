@@ -225,3 +225,73 @@ test('buildDlaAuthorityGuide covers all 16 distinct document types in DLA catalo
   assert.ok(guide.every((item) => item.count > 0));
 });
 
+test('STATIC_INDUSTRY_REFERENCES covers groups #1-#5 with valid URLs and known categories', () => {
+  const validCategories = new Set(Data.INDUSTRY_CATEGORIES);
+  assert.ok(Data.STATIC_INDUSTRY_REFERENCES.length >= 50);
+  const numbers = new Set();
+
+  for (const ref of Data.STATIC_INDUSTRY_REFERENCES) {
+    assert.ok(ref.number && ref.title && ref.summary && ref.publisher, `Incomplete ref: ${JSON.stringify(ref)}`);
+    assert.ok(validCategories.has(ref.category), `Unknown category "${ref.category}" on ${ref.number}`);
+    assert.ok(Utils.isWebUrl(ref.url), `Invalid or unsafe URL "${ref.url}" on ${ref.number}`);
+    assert.ok(!numbers.has(ref.number), `Duplicate industry reference number: ${ref.number}`);
+    numbers.add(ref.number);
+  }
+
+  for (const required of [
+    'MIL-STD-810H', 'MIL-STD-461G', 'MIL-STD-464D', 'MIL-STD-704F', 'MIL-STD-1275F',
+    'SAE AS5553', 'SAE AS6171B', 'SAE AS9100D', 'SAE AS9102C', 'SAE GEIA-STD-0005-1B',
+    'RTCA DO-160G', 'RTCA DO-254', 'RTCA DO-178C', 'SAE ARP4754B', 'SAE ARP4761A',
+    'NASA EEE-INST-002', 'ECSS-Q-ST-60C Rev.4', 'ECSS-Q-ST-60-13C Rev.2', 'ESA ESCC Specifications (ESCIES)',
+    'AEC-Q102', 'AEC-Q103', 'AEC-Q104', 'AEC-Q006', 'AEC-Q007',
+    'ISO 26262:2018', 'ISO 21448:2022', 'ISO/SAE 21434:2021', 'ISO 16750', 'ISO 7637'
+  ]) {
+    assert.ok(numbers.has(required), `Missing expected specification: ${required}`);
+  }
+});
+
+test('RFP scanner extracts and resolves DoD, SAE, RTCA, ECSS, NASA GSFC, and ISO automotive callouts', () => {
+  const industryIndex = Data.STATIC_INDUSTRY_REFERENCES.map((ref) => ({
+    source: 'Industry',
+    number: ref.number,
+    numberCompact: Utils.normalizeUnifiedSearchText(ref.number),
+    title: ref.title,
+    metadata: `${ref.publisher} · ${ref.category}`,
+    url: ref.url
+  }));
+
+  const text = `
+    Environmental per MIL-STD-810H and DO-160G.
+    Counterfeit control per AS5553 and AS6171B; FAIR per AS9102B.
+    Space EEE parts per EEE-INST-002 and ECSS-Q-ST-60C.
+    Automotive safety per ISO 26262-5:2018, ISO/SAE 21434, and AEC-Q103-002.
+  `;
+  const callouts = Tools.extractStandardCallouts(text);
+  const audit = Tools.auditCallouts(callouts, industryIndex);
+  const byRaw = new Map(audit.items.map((i) => [i.raw, i]));
+
+  assert.equal(byRaw.get('MIL-STD-810H').status, 'matched');
+  assert.equal(byRaw.get('DO-160G').status, 'matched');
+  assert.equal(byRaw.get('DO-160G').match.number, 'RTCA DO-160G');
+  assert.equal(byRaw.get('AS5553').status, 'matched');
+  assert.equal(byRaw.get('AS5553').match.number, 'SAE AS5553');
+  assert.equal(byRaw.get('AS9102B').status, 'warning');
+  assert.equal(byRaw.get('AS9102B').match.number, 'SAE AS9102C');
+  assert.equal(byRaw.get('EEE-INST-002').status, 'matched');
+  assert.equal(byRaw.get('EEE-INST-002').match.number, 'NASA EEE-INST-002');
+  assert.equal(byRaw.get('ECSS-Q-ST-60C').status, 'matched');
+  assert.equal(byRaw.get('ISO 26262-5:2018').status, 'matched');
+  assert.equal(byRaw.get('ISO/SAE 21434').status, 'matched');
+  assert.equal(byRaw.get('AEC-Q103-002').status, 'matched');
+  assert.equal(byRaw.get('AEC-Q103-002').match.number, 'AEC-Q103');
+});
+
+test('expanded test matcher and glossary cover tin whiskers, counterfeit parts, EMI, ASIL, and DAL', () => {
+  assert.equal(Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, 'tin whisker', 'all').length, 1);
+  assert.equal(Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, 'counterfeit', 'all').length, 1);
+  assert.equal(Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, 'load dump', 'all').length, 1);
+  assert.equal(Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, 'ASIL', 'all')[0].term, 'ASIL');
+  assert.equal(Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, 'DAL', 'all')[0].term, 'DAL');
+});
+
+

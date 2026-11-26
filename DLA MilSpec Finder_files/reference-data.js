@@ -103,25 +103,73 @@
     'J-STD-033': ['J-STD-020', 'JESD22-A113J'],
     'J-STD-020F': ['J-STD-033D', 'JESD22-A113J'],
     'J-STD-033D': ['J-STD-020F', 'JESD22-A113J'],
-    'MIL-PRF-38535': ['MIL-STD-883', 'NASA-STD-8739.10', 'AEC-Q100', 'JESD22-A108G'],
-    'MIL-STD-883': ['MIL-PRF-38535', 'MIL-PRF-19500', 'JESD22-A104F.01', 'NASA-STD-8739.10'],
-    'MIL-PRF-19500': ['MIL-STD-750', 'AEC-Q101', 'NASA-STD-8739.10'],
+    'MIL-PRF-38535': ['MIL-STD-883', 'NASA-STD-8739.10', 'NASA EEE-INST-002', 'AEC-Q100', 'JESD22-A108G'],
+    'MIL-STD-883': ['MIL-PRF-38535', 'MIL-PRF-19500', 'JESD22-A104F.01', 'NASA-STD-8739.10', 'SAE AS6171B'],
+    'MIL-PRF-19500': ['MIL-STD-750', 'AEC-Q101', 'NASA-STD-8739.10', 'NASA EEE-INST-002'],
     'MIL-STD-750': ['MIL-PRF-19500', 'MIL-STD-883'],
-    'MIL-PRF-31032': ['IPC-6012', 'IPC-6013', 'IPC-A-600', 'MIL-PRF-55110'],
+    'MIL-PRF-31032': ['IPC-6012', 'IPC-6013', 'IPC-A-600', 'MIL-PRF-55110', 'ECSS-Q-ST-70-60C Rev.1'],
     'MIL-PRF-55110': ['MIL-PRF-31032', 'IPC-6012', 'IPC-A-600'],
-    'ANSI/ESD S20.20-2021': ['JS-002-2025', 'NASA-HDBK-8739.21', 'ESDA Standards & Technical Reports'],
-    'JS-002-2025': ['ANSI/ESD S20.20-2021', 'NASA-HDBK-8739.21', 'JESD22-A113J'],
-    'NASA-HDBK-8739.21': ['ANSI/ESD S20.20-2021', 'JS-002-2025'],
-    'NASA-STD-8739.10': ['MIL-PRF-38535', 'MIL-STD-883', 'NASA NEPP', 'AEC-Q100'],
+    'MIL-STD-810H': ['RTCA DO-160G', 'MIL-STD-461G', 'ISO 16750', 'NASA-STD-7001'],
+    'MIL-STD-461G': ['MIL-STD-464D', 'RTCA DO-160G', 'MIL-STD-704F', 'MIL-STD-1275F'],
+    'MIL-STD-464D': ['MIL-STD-461G', 'RTCA DO-160G', 'NASA-STD-4003'],
+    'MIL-STD-704F': ['MIL-STD-1275F', 'MIL-STD-461G', 'RTCA DO-160G'],
+    'MIL-STD-1275F': ['MIL-STD-704F', 'MIL-STD-461G', 'ISO 7637', 'ISO 16750'],
+    'MIL-HDBK-217F': ['MIL-STD-883', 'NASA EEE-INST-002', 'MIL-STD-882E'],
+    'MIL-STD-882E': ['SAE ARP4761A', 'SAE ARP4754B', 'ISO 26262:2018'],
+    'MIL-STD-1686C': ['ANSI/ESD S20.20-2021', 'JS-002-2025', 'NASA-HDBK-8739.21'],
+    'MIL-STD-1553B': ['MIL-STD-461G', 'MIL-STD-704F', 'RTCA DO-160G'],
+    'SAE AS5553': ['SAE AS6081', 'SAE AS6496', 'SAE AS6171B', 'SAE AS6174B', 'GIDEP'],
+    'SAE AS6081': ['SAE AS5553', 'SAE AS6496', 'SAE AS6171B', 'GIDEP'],
+    'SAE AS6496': ['SAE AS5553', 'SAE AS6081', 'SAE AS6171B'],
+    'SAE AS6171B': ['SAE AS5553', 'SAE AS6081', 'MIL-STD-883', 'GIDEP'],
+    'SAE AS6174B': ['SAE AS5553', 'SAE AS9100D', 'GIDEP'],
+    'SAE AS9100D': ['SAE AS9102C', 'SAE AS9145', 'SAE AS5553', 'IATF 16949:2016'],
+    'SAE AS9102C': ['SAE AS9100D', 'SAE AS9145'],
+    'SAE AS9145': ['SAE AS9100D', 'SAE AS9102C', 'AIAG Core Tools'],
+    'SAE GEIA-STD-0005-1B': ['SAE GEIA-STD-0005-2', 'J-STD-001', 'MIL-PRF-38535'],
+    'SAE GEIA-STD-0005-2': ['SAE GEIA-STD-0005-1B', 'NASA NEPP', 'J-STD-001'],
+    'SAE GEIA-STD-0002-1': ['IEC TS 62239-1', 'RTCA DO-254', 'NASA EEE-INST-002'],
+    'RTCA DO-160G': ['MIL-STD-810H', 'MIL-STD-461G', 'MIL-STD-704F', 'RTCA DO-254'],
+    'RTCA DO-254': ['SAE ARP4754B', 'SAE ARP4761A', 'RTCA DO-178C', 'RTCA DO-330'],
+    'RTCA DO-178C': ['RTCA DO-254', 'RTCA DO-330', 'SAE ARP4754B', 'SAE ARP4761A'],
+    'RTCA DO-330': ['RTCA DO-178C', 'RTCA DO-254'],
+    'RTCA DO-326A / DO-356A': ['SAE ARP4754B', 'RTCA DO-178C', 'ISO/SAE 21434:2021'],
+    'SAE ARP4754B': ['SAE ARP4761A', 'RTCA DO-254', 'RTCA DO-178C', 'MIL-STD-882E'],
+    'SAE ARP4761A': ['SAE ARP4754B', 'RTCA DO-254', 'RTCA DO-178C', 'MIL-STD-882E'],
+    'ANSI/ESD S20.20-2021': ['MIL-STD-1686C', 'JS-002-2025', 'NASA-HDBK-8739.21', 'ESDA Standards & Technical Reports'],
+    'JS-002-2025': ['ANSI/ESD S20.20-2021', 'MIL-STD-1686C', 'NASA-HDBK-8739.21', 'JESD22-A113J'],
+    'NASA-HDBK-8739.21': ['ANSI/ESD S20.20-2021', 'MIL-STD-1686C', 'JS-002-2025'],
+    'NASA-STD-8739.10': ['NASA EEE-INST-002', 'NASA NPSL', 'MIL-PRF-38535', 'MIL-STD-883', 'ECSS-Q-ST-60C Rev.4'],
     'NASA-STD-8739.1': ['IPC-A-610', 'IPC-CC-830', 'NASA-STD-8739.6'],
     'NASA-STD-8739.4': ['IPC/WHMA-A-620', 'NASA-STD-8739.6'],
     'NASA-STD-8739.5': ['IPC/WHMA-A-620', 'NASA-STD-8739.6'],
-    'NASA-STD-8739.6': ['NASA-STD-8739.1', 'NASA-STD-8739.4', 'NASA-STD-8739.5', 'J-STD-001'],
-    'NASA NEPP': ['NASA-STD-8739.10', 'MIL-PRF-38535', 'MIL-STD-883'],
-    'AEC-Q100': ['AEC-Q101', 'AEC-Q200', 'MIL-PRF-38535', 'JESD22-A104F.01', 'JESD22-A110E.01'],
-    'AEC-Q101': ['AEC-Q100', 'AEC-Q200', 'MIL-PRF-19500'],
-    'AEC-Q200': ['AEC-Q100', 'AEC-Q101'],
-    'JESD22-A104F.01': ['JESD22-A110E.01', 'JESD22-A113J', 'MIL-STD-883', 'AEC-Q100'],
+    'NASA-STD-8739.6': ['NASA-STD-8739.1', 'NASA-STD-8739.4', 'NASA-STD-8739.5', 'J-STD-001', 'ECSS-Q-ST-70-61C'],
+    'NASA NEPP': ['NASA EEE-INST-002', 'NASA NPSL', 'NASA-STD-8739.10', 'MIL-PRF-38535'],
+    'NASA EEE-INST-002': ['NASA NPSL', 'NASA-STD-8739.10', 'NASA NEPP', 'MIL-PRF-38535', 'ECSS-Q-ST-60C Rev.4'],
+    'NASA NPSL': ['NASA EEE-INST-002', 'NASA-STD-8739.10', 'NASA NEPP', 'ASSIST Quick Search & QPD'],
+    'ECSS-Q-ST-60C Rev.4': ['ECSS-Q-ST-60-13C Rev.2', 'ESA ESCC Specifications (ESCIES)', 'NASA EEE-INST-002', 'MIL-PRF-38535'],
+    'ECSS-Q-ST-60-13C Rev.2': ['ECSS-Q-ST-60C Rev.4', 'NASA EEE-INST-002', 'AEC-Q100'],
+    'ECSS-Q-ST-60-03C / ECSS-E-ST-20-40C': ['ECSS-Q-ST-60C Rev.4', 'RTCA DO-254', 'NASA-HDBK-4008'],
+    'ECSS-Q-ST-70-60C Rev.1': ['ECSS-Q-ST-70-12C Rev.1', 'ECSS-Q-ST-70-61C', 'IPC-6012', 'MIL-PRF-31032'],
+    'ECSS-Q-ST-70-12C Rev.1': ['ECSS-Q-ST-70-60C Rev.1', 'IPC-2221', 'IPC-2222'],
+    'ECSS-Q-ST-70-61C': ['ECSS-Q-ST-70-60C Rev.1', 'J-STD-001', 'IPC-A-610', 'NASA-STD-8739.6'],
+    'ESA ESCC Specifications (ESCIES)': ['ECSS-Q-ST-60C Rev.4', 'MIL-PRF-38535', 'NASA NPSL'],
+    'AEC-Q100': ['AEC-Q101', 'AEC-Q102', 'AEC-Q103', 'AEC-Q104', 'AEC-Q200', 'AEC-Q006', 'ISO 26262:2018'],
+    'AEC-Q101': ['AEC-Q100', 'AEC-Q200', 'AEC-Q006', 'MIL-PRF-19500'],
+    'AEC-Q102': ['AEC-Q100', 'AEC-Q101', 'AEC-Q104'],
+    'AEC-Q103': ['AEC-Q100', 'AEC-Q104', 'ISO 16750'],
+    'AEC-Q104': ['AEC-Q100', 'AEC-Q102', 'AEC-Q007'],
+    'AEC-Q200': ['AEC-Q100', 'AEC-Q101', 'AEC-Q007'],
+    'AEC-Q001 / Q002 / Q003': ['AEC-Q100', 'AEC-Q004', 'AIAG Core Tools'],
+    'AEC-Q004': ['AEC-Q100', 'AEC-Q001 / Q002 / Q003', 'IATF 16949:2016'],
+    'AEC-Q006': ['AEC-Q100', 'AEC-Q101'],
+    'AEC-Q007': ['AEC-Q100', 'AEC-Q104', 'IPC-9701', 'JESD22-A104F.01'],
+    'ISO 26262:2018': ['ISO 21448:2022', 'ISO/SAE 21434:2021', 'AEC-Q100', 'IATF 16949:2016'],
+    'ISO 21448:2022': ['ISO 26262:2018', 'ISO/SAE 21434:2021'],
+    'ISO/SAE 21434:2021': ['ISO 26262:2018', 'ISO 21448:2022', 'RTCA DO-326A / DO-356A'],
+    'ISO 16750': ['ISO 7637', 'AEC-Q100', 'MIL-STD-810H', 'MIL-STD-1275F'],
+    'ISO 7637': ['ISO 16750', 'MIL-STD-1275F', 'MIL-STD-461G'],
+    'JESD22-A104F.01': ['JESD22-A110E.01', 'JESD22-A113J', 'MIL-STD-883', 'AEC-Q100', 'AEC-Q007'],
     'JESD22-A110E.01': ['JESD22-A104F.01', 'JESD22-A113J', 'AEC-Q100'],
     'JESD22-A113J': ['J-STD-020F', 'J-STD-033D', 'JESD22-A104F.01', 'JESD22-A110E.01'],
     'JESD22-A108G': ['MIL-PRF-38535', 'MIL-STD-883', 'AEC-Q100']
@@ -147,20 +195,372 @@
     smd: ['standard microcircuit drawing', 'surface-mount'],
     ic: ['integrated circuit', 'microcircuit'],
     qms: ['quality management'],
-    emc: ['electromagnetic', 'emi'],
-    emi: ['electromagnetic', 'filter'],
+    emc: ['electromagnetic', 'emi', 'mil-std-461'],
+    emi: ['electromagnetic', 'filter', 'mil-std-461'],
+    e3: ['electromagnetic environmental effects', 'mil-std-464'],
+    hirf: ['electromagnetic', 'do-160', 'mil-std-464'],
     conformal: ['insulating compounds', 'polymeric', 'ipc-cc-830'],
     rework: ['repair', 'ipc-7711'],
-    harness: ['cable', 'wiring', 'crimping']
+    harness: ['cable', 'wiring', 'crimping'],
+    counterfeit: ['as5553', 'as6081', 'as6171', 'as6496', 'gidep'],
+    whisker: ['tin whisker', 'geia-std-0005-2', 'lead-free'],
+    lfcp: ['lead-free control plan', 'geia-std-0005-1'],
+    fair: ['first article inspection', 'as9102'],
+    asil: ['functional safety', 'iso 26262'],
+    sotif: ['intended functionality', 'iso 21448'],
+    dal: ['design assurance', 'do-254', 'do-178', 'arp4754'],
+    mtbf: ['reliability prediction', 'mil-hdbk-217'],
+    pat: ['part average testing', 'aec-q001'],
+    blr: ['board-level reliability', 'aec-q007', 'ipc-9701'],
+    ecmp: ['electronic components management plan', 'geia-std-0002', '62239'],
+    ecss: ['european cooperation for space standardization', 'esa'],
+    escc: ['european space components', 'escies'],
+    mems: ['sensor', 'aec-q103'],
+    mcm: ['multichip module', 'aec-q104'],
+    cybersecurity: ['21434', 'do-326', 'do-356']
   };
 
-  var INDUSTRY_CATEGORIES = ['NASA Standards', 'NASA & space', 'Automotive', 'ESD & workmanship'];
+  var INDUSTRY_CATEGORIES = [
+    'NASA Standards',
+    'NASA & space',
+    'DoD System & ASSIST',
+    'Aerospace & Counterfeit',
+    'Avionics & Certification',
+    'Automotive',
+    'ESD & workmanship'
+  ];
 
   var STATIC_INDUSTRY_REFERENCES = [
+    /* ---------- DoD System-Level Standards & Portals (#1) ---------- */
+    {
+      number: 'MIL-STD-810H',
+      title: 'Environmental Engineering Considerations and Laboratory Tests',
+      summary: 'Primary DoD environmental test standard covering shock, vibration, temperature, humidity, altitude, salt fog, sand/dust, and pyroshock tailoring.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev H (with Change 1) · Verify latest status on ASSIST Quick Search',
+      keywords: 'environmental vibration shock thermal altitude humidity salt fog sand dust pyroshock test tailoring',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=35978'
+    },
+    {
+      number: 'MIL-STD-461G',
+      title: 'Requirements for the Control of Electromagnetic Interference Characteristics of Subsystems and Equipment',
+      summary: 'Defines conducted and radiated EMI emissions (CE/RE) and susceptibility (CS/RS) limits and test procedures for military electronic enclosures and subsystems.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev G · Verify latest status on ASSIST Quick Search',
+      keywords: 'EMI EMC emissions susceptibility CE101 CE102 CS101 CS114 CS115 CS116 RE102 RS103 shielding',
+      url: 'https://quicksearch.dla.mil/qsdocdetails.aspx?ident_number=35789'
+    },
+    {
+      number: 'MIL-STD-464D',
+      title: 'Electromagnetic Environmental Effects (E3) Requirements for Systems',
+      summary: 'Platform-level E3 interface and verification standard covering lightning, HIRF, EMP, HERO, precipitation static, and electrical bonding for air, sea, space, and ground systems.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev D · Verify latest status on ASSIST Quick Search',
+      keywords: 'E3 electromagnetic lightning EMP HIRF HERO bonding grounding platform system EMC',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=35794'
+    },
+    {
+      number: 'MIL-STD-704F',
+      title: 'Aircraft Electric Power Characteristics',
+      summary: 'Specifies steady-state, transient, abnormal, and emergency limits for aircraft 28 VDC, 270 VDC, and 115 VAC 400 Hz utilization power (paired with MIL-HDBK-704-1 through -8 compliance tests).',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev F · Verify latest status on ASSIST Quick Search',
+      keywords: 'aircraft electric power 28VDC 270VDC 115VAC 400Hz transients hold-up MIL-HDBK-704',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=35901'
+    },
+    {
+      number: 'MIL-STD-1275F',
+      title: 'Characteristics of 28 Volt DC Input Power to Utilization Equipment in Military Vehicles',
+      summary: 'Defines steady-state operating limits, cranking dips, load dumps, surge/spike transients, and reverse polarity for military ground-vehicle 28 VDC power buses.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military interface standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev F · Verify latest status on ASSIST Quick Search',
+      keywords: 'ground vehicle 28VDC power bus surge spike cranking load dump transient reverse polarity',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=36186'
+    },
+    {
+      number: 'MIL-HDBK-217F',
+      title: 'Reliability Prediction of Electronic Equipment',
+      summary: 'Classic DoD handbook providing Parts Count and Parts Stress failure-rate models (MTBF / FIT) for estimating inherent reliability of military electronic designs.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military handbook (guidance only)',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev F Notice 2 · Guidance only; check ASSIST for status',
+      keywords: 'reliability prediction MTBF FIT failure rate parts stress parts count derating',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=53939'
+    },
+    {
+      number: 'MIL-STD-882E',
+      title: 'Department of Defense Standard Practice: System Safety',
+      summary: 'Establishes the DoD systems-engineering methodology for identifying hazards, assessing severity/probability risk matrices, and tracking safety mitigations across hardware and software.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard practice',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev E (with Change 1) · Verify latest status on ASSIST Quick Search',
+      keywords: 'system safety hazard analysis risk matrix FMEA FTA software safety DoDI 5000',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=36027'
+    },
+    {
+      number: 'MIL-STD-1686C',
+      title: 'Electrostatic Discharge Control Program for Protection of Electrical and Electronic Parts, Assemblies and Equipment',
+      summary: 'Military ESD control program standard defining sensitivity classifications, protective work areas, packaging, and audit requirements (often cross-referenced with ANSI/ESD S20.20).',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev C · Verify latest status on ASSIST Quick Search',
+      keywords: 'ESD electrostatic discharge control program military grounding packaging S20.20',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=37095'
+    },
+    {
+      number: 'MIL-STD-1553B',
+      title: 'Digital Time Division Command/Response Multiplex Data Bus',
+      summary: 'Defines the dual-redundant 1 Mbps command/response avionics serial data bus, transformer/direct coupling, electrical waveforms, and message protocols.',
+      publisher: 'U.S. Department of Defense (ASSIST)',
+      kind: 'Military interface standard',
+      category: 'DoD System & ASSIST',
+      revision: 'Rev B (with Notices / Rev C check ASSIST) · Verify latest status on ASSIST',
+      keywords: '1553 avionics data bus multiplex serial command response bus controller remote terminal',
+      url: 'https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=36973'
+    },
+    {
+      number: 'ASSIST Quick Search & QPD',
+      title: 'DoD ASSIST Document Repository & Qualified Products Database (QPD)',
+      summary: 'Official DoD portal to download active/historical MIL-SPECs, verify superseding documents outside the DLA parts index, and check live QML/QPL qualified manufacturers in the QPD.',
+      publisher: 'Defense Logistics Agency (DLA)',
+      kind: 'Official DoD portal',
+      category: 'DoD System & ASSIST',
+      revision: 'Live DoD database',
+      keywords: 'ASSIST Quick Search QPD QML QPL qualified products manufacturers DoD standards portal',
+      url: 'https://quicksearch.dla.mil/'
+    },
+    {
+      number: 'GIDEP',
+      title: 'Government-Industry Data Exchange Program',
+      summary: 'Cooperative DoD/NASA/industry portal distributing component Failure Alerts, Suspect Counterfeit Reports, Safe-Alerts, and DMSMS obsolescence advisories.',
+      publisher: 'GIDEP Operations Center',
+      kind: 'Official government-industry portal',
+      category: 'DoD System & ASSIST',
+      revision: 'Live alert & DMSMS exchange (registration required for full access)',
+      keywords: 'GIDEP alerts counterfeit parts failure reports DMSMS obsolescence supply chain',
+      url: 'https://www.gidep.org/'
+    },
+
+    /* ---------- Aerospace Quality, Counterfeit Avoidance & Lead-Free (#2) ---------- */
+    {
+      number: 'SAE AS5553',
+      title: 'Counterfeit Electronic Parts; Avoidance, Detection, Mitigation, and Disposition',
+      summary: 'Primary aerospace/defense OEM standard (invoked via DFARS counterfeit flowdowns) for authentic parts procurement, risk assessment, quarantine, and GIDEP reporting.',
+      publisher: 'SAE International',
+      kind: 'Aerospace standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Check SAE for current revision (Rev D)',
+      keywords: 'counterfeit electronic parts avoidance detection mitigation DFARS OEM supply chain G-19',
+      url: 'https://www.sae.org/standards/as5553-counterfeit-electronic-parts-avoidance-detection-mitigation-disposition'
+    },
+    {
+      number: 'SAE AS6081',
+      title: 'Fraudulent/Counterfeit Electronic Parts: Avoidance, Detection, Mitigation, and Disposition — Distributors',
+      summary: 'Sets procurement, inspection, verification testing, and traceability controls for independent (non-franchised) electronic component distributors.',
+      publisher: 'SAE International',
+      kind: 'Aerospace standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Check SAE for current revision (Rev A)',
+      keywords: 'counterfeit independent distributor broker EEE parts traceability inspection AS6301',
+      url: 'https://www.sae.org/standards/as6081-fraudulent-counterfeit-electronic-parts-avoidance-detection-mitigation-disposition-distributors'
+    },
+    {
+      number: 'SAE AS6496',
+      title: 'Fraudulent/Counterfeit Electronic Parts: Avoidance, Detection, Mitigation, and Disposition — Authorized/Franchised Distribution',
+      summary: 'Companion to AS5553/AS6081 establishing chain-of-custody, returns control, and counterfeit mitigation requirements for OCM-authorized/franchised distributors.',
+      publisher: 'SAE International',
+      kind: 'Aerospace standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Check SAE for current revision',
+      keywords: 'counterfeit authorized franchised distributor OCM chain of custody supply chain',
+      url: 'https://www.sae.org/standards/as6496-fraudulent-counterfeit-electronic-parts-avoidance-detection-mitigation-disposition-authorized-franchised-distribution'
+    },
+    {
+      number: 'SAE AS6171B',
+      title: 'Test Methods Standard; General Requirements, Suspect/Counterfeit EEE Parts',
+      summary: 'Standardizes ISO/IEC 17025 lab test methods (slash sheets /1 through /22: EVI, remarking/resurfacing, X-ray, XRF, decapsulation, SEM, SAM, electrical testing) for suspect counterfeit parts.',
+      publisher: 'SAE International',
+      kind: 'Aerospace test standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev B · Check SAE for individual slash-sheet revisions',
+      keywords: 'counterfeit test methods EVI remarking resurfacing X-ray XRF decapsulation SEM electrical testing',
+      url: 'https://www.sae.org/standards/as6171b-test-methods-standard-general-requirements-suspect-counterfeit-electrical-electronic-electromechanical-parts'
+    },
+    {
+      number: 'SAE AS6174B',
+      title: 'Counterfeit Materiel; Assuring Acquisition of Authentic and Conforming Materiel',
+      summary: 'Extends counterfeit avoidance beyond EEE parts to mechanical hardware, fasteners, raw alloys, seals, and structural materiel across aerospace and defense supply chains.',
+      publisher: 'SAE International',
+      kind: 'Aerospace standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev B · Current standard',
+      keywords: 'counterfeit materiel mechanical fasteners alloys raw materials authenticity supply chain',
+      url: 'https://www.sae.org/standards/as6174-counterfeit-materiel-assuring-acquisition-authentic-conforming-materiel'
+    },
+    {
+      number: 'SAE AS9100D',
+      title: 'Quality Management Systems — Requirements for Aviation, Space, and Defense Organizations',
+      summary: 'Aerospace QMS standard (ISO 9001 plus aviation/space/defense controls for configuration management, risk, counterfeit prevention, product safety, and traceability).',
+      publisher: 'SAE International (IAQG)',
+      kind: 'Quality management standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev D · Check SAE/IAQG for current edition',
+      keywords: 'aerospace QMS quality management system IAQG ISO 9001 configuration management traceability',
+      url: 'https://www.sae.org/standards/as9100-quality-systems-aerospace-model-quality-assurance-design-development-production-installation-servicing'
+    },
+    {
+      number: 'SAE AS9102C',
+      title: 'Aerospace First Article Inspection Requirement (FAIR)',
+      summary: 'Defines Forms 1, 2, and 3 and objective verification rules to prove production tooling, processes, and drawing characteristics match engineering design.',
+      publisher: 'SAE International (IAQG)',
+      kind: 'Aerospace quality standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev C · Current standard',
+      keywords: 'FAIR first article inspection Form 1 Form 2 Form 3 balloon drawing verification production',
+      url: 'https://www.sae.org/standards/as9102-aerospace-first-article-inspection-requirement'
+    },
+    {
+      number: 'SAE AS9145',
+      title: 'Requirements for Advanced Product Quality Planning (APQP) and Production Part Approval Process (PPAP)',
+      summary: 'Aerospace counterpart to AIAG APQP/PPAP defining phase-gated product realization, PFMEA, control plans, MSA, and production readiness approval.',
+      publisher: 'SAE International (IAQG)',
+      kind: 'Aerospace quality standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Current standard · Check SAE/IAQG for updates',
+      keywords: 'aerospace APQP PPAP PFMEA control plan production part approval quality planning',
+      url: 'https://www.sae.org/standards/as9145-aerospace-series-requirements-advanced-product-quality-planning-production-part-approval-process'
+    },
+    {
+      number: 'SAE GEIA-STD-0005-1B',
+      title: 'Standard for Developing a Lead-Free Control Plan (LFCP) for Aerospace, Defense & High-Performance Electronics',
+      summary: 'Establishes requirements for a program Lead-Free Control Plan managing reliability, mixed SnPb/SAC assembly, identification, and rework risks of Pb-free solders and finishes.',
+      publisher: 'SAE International',
+      kind: 'Aerospace performance standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev B · Paired with GEIA-HB-0005-1 and GEIA-HB-0005-2A',
+      keywords: 'lead-free LFCP Pb-free solder SAC SnPb reliability aerospace defense control plan',
+      url: 'https://www.sae.org/standards/geiastd0005_1b-standard-developing-a-lead-free-control-plan-manage-risks-lead-free-solders-finishes-aerospace-defense-high-performance-soldered-electronic-products'
+    },
+    {
+      number: 'SAE GEIA-STD-0005-2',
+      title: 'Standard for Mitigating the Effects of Tin Whiskers in Aerospace and High-Performance Electronic Systems',
+      summary: 'Defines Control Levels (1 through 3) and mitigation strategies (hot-solder dip, SnPb re-finish, conformal coat, alloy selection) to prevent pure-tin whisker short circuits.',
+      publisher: 'SAE International',
+      kind: 'Aerospace standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Rev A · Verify current status on SAE Standards',
+      keywords: 'tin whisker pure tin mitigation hot solder dip conformal coating lead-free short circuit',
+      url: 'https://www.sae.org/standards'
+    },
+    {
+      number: 'SAE GEIA-STD-0002-1',
+      title: 'Qualified Manufacturers List / Electronic Components Management Plan (ECMP) for Aerospace & Defense (cf. IEC TS 62239-1)',
+      summary: 'Framework for managing COTS and plastic-encapsulated microcircuits (PEMs) via a documented Electronic Components Management Plan covering uprating, derating, and obsolescence.',
+      publisher: 'SAE International / IEC',
+      kind: 'Aerospace parts management standard',
+      category: 'Aerospace & Counterfeit',
+      revision: 'Check SAE & IEC for current edition (IEC TS 62239-1)',
+      keywords: 'ECMP COTS PEMs electronic components management plan uprating derating obsolescence avionics',
+      url: 'https://www.sae.org/standards'
+    },
+
+    /* ---------- Avionics Environmental & Certification Assurance (#3) ---------- */
+    {
+      number: 'RTCA DO-160G',
+      title: 'Environmental Conditions and Test Procedures for Airborne Equipment (EUROCAE ED-14G)',
+      summary: 'Civil and dual-use avionics environmental qualification standard covering temperature/altitude, vibration, shock, power input, voltage spikes, EMI, HIRF, and lightning.',
+      publisher: 'RTCA / EUROCAE',
+      kind: 'Avionics environmental standard',
+      category: 'Avionics & Certification',
+      revision: 'Rev G (with Change 1) · Verify current edition at RTCA',
+      keywords: 'avionics airborne environmental vibration altitude lightning HIRF EMI power input ED-14G FAA TSO',
+      url: 'https://www.rtca.org/do-160/'
+    },
+    {
+      number: 'RTCA DO-254',
+      title: 'Design Assurance Guidance for Airborne Electronic Hardware (EUROCAE ED-80)',
+      summary: 'Defines Design Assurance Levels (DAL A–E) and lifecycle verification for complex airborne electronic hardware including FPGAs, ASICs, PLDs, and COTS boards.',
+      publisher: 'RTCA / EUROCAE',
+      kind: 'Avionics hardware assurance standard',
+      category: 'Avionics & Certification',
+      revision: 'Current baseline (update in progress per RTCA) · Check RTCA',
+      keywords: 'DO-254 ED-80 airborne electronic hardware FPGA ASIC PLD DAL certification FAA EASA',
+      url: 'https://www.rtca.org/path-to-certification/'
+    },
+    {
+      number: 'RTCA DO-178C',
+      title: 'Software Considerations in Airborne Systems and Equipment Certification (EUROCAE ED-12C)',
+      summary: 'Primary civil aviation software certification standard (DAL A–E) paired with DO-254 for embedded avionics firmware, MC/DC structural coverage, and requirements traceability.',
+      publisher: 'RTCA / EUROCAE',
+      kind: 'Avionics software assurance standard',
+      category: 'Avionics & Certification',
+      revision: 'Rev C · Check RTCA for supplements (DO-330/331/332/333)',
+      keywords: 'DO-178C ED-12C airborne software certification DAL MC/DC traceability embedded avionics',
+      url: 'https://www.rtca.org/do-178/'
+    },
+    {
+      number: 'RTCA DO-330',
+      title: 'Software Tool Qualification Considerations (EUROCAE ED-215)',
+      summary: 'Establishes Tool Qualification Levels (TQL-1 through TQL-5) when automated synthesis, verification, test, or code-generation tools are used in DO-178C / DO-254 workflows.',
+      publisher: 'RTCA / EUROCAE',
+      kind: 'Avionics tool qualification standard',
+      category: 'Avionics & Certification',
+      revision: 'Current standard · Check RTCA',
+      keywords: 'DO-330 ED-215 tool qualification TQL verification compiler simulation DO-178C DO-254',
+      url: 'https://www.rtca.org/standards/'
+    },
+    {
+      number: 'RTCA DO-326A / DO-356A',
+      title: 'Airworthiness Security Process Specification & Security Methods (EUROCAE ED-202A / ED-203A)',
+      summary: 'Defines airborne cybersecurity risk assessment, security assurance levels (SAL), and verification methods for connected aircraft systems and avionics.',
+      publisher: 'RTCA / EUROCAE',
+      kind: 'Avionics cybersecurity standards',
+      category: 'Avionics & Certification',
+      revision: 'Rev A · Check RTCA for current editions',
+      keywords: 'DO-326A DO-356A ED-202A ED-203A airworthiness cybersecurity avionics security assurance',
+      url: 'https://www.rtca.org/path-to-certification/'
+    },
+    {
+      number: 'SAE ARP4754B',
+      title: 'Guidelines for Development of Civil Aircraft and Systems (EUROCAE ED-79B)',
+      summary: 'System-level development assurance parent to DO-254 and DO-178C, governing requirements validation, architecture allocation, and FDAL/IDAL assignment for aircraft systems.',
+      publisher: 'SAE International / EUROCAE',
+      kind: 'Aerospace recommended practice',
+      category: 'Avionics & Certification',
+      revision: 'Rev B (Dec 2023) · Current standard',
+      keywords: 'ARP4754B ED-79B civil aircraft systems development assurance FDAL IDAL certification 25.1309',
+      url: 'https://www.sae.org/standards/arp4754b-guidelines-development-civil-aircraft-systems'
+    },
+    {
+      number: 'SAE ARP4761A',
+      title: 'Guidelines for Conducting the Safety Assessment Process on Civil Aircraft, Systems, and Equipment (EUROCAE ED-135)',
+      summary: 'Defines aircraft/system safety assessment methods—FHA, PSSA, SSA, FTA, FMEA/FMES, and Common Cause Analysis (ZSA, PRA, CMA)—to show compliance with 14 CFR / CS 25.1309.',
+      publisher: 'SAE International / EUROCAE',
+      kind: 'Aerospace recommended practice',
+      category: 'Avionics & Certification',
+      revision: 'Rev A (Dec 2023) · Current standard',
+      keywords: 'ARP4761A ED-135 safety assessment FHA PSSA SSA FTA FMEA CCA ZSA PRA CMA 25.1309',
+      url: 'https://www.sae.org/standards/arp4761a-guidelines-conducting-safety-assessment-process-civil-aircraft-systems-equipment'
+    },
+
+    /* ---------- Spaceflight Parts & European Space Standards (#4) ---------- */
     {
       number: 'NASA NEPP',
       title: 'Electronic Parts and Packaging Program',
-      summary: 'NASA technical publications and guidance on EEE-part reliability, testing, failure mechanisms, and supply-chain quality.',
+      summary: 'NASA technical publications and guidance on EEE-part reliability, testing, failure mechanisms, radiation, and supply-chain quality.',
       publisher: 'NASA',
       kind: 'Technical reference program',
       category: 'NASA & space',
@@ -169,37 +569,270 @@
       url: 'https://nepp.nasa.gov/'
     },
     {
+      number: 'NASA EEE-INST-002',
+      title: 'Instructions for EEE Parts Selection, Screening, Qualification, and Derating',
+      summary: 'Widely cited NASA GSFC spaceflight parts baseline defining Mission Levels 1, 2, and 3 screening tables, DPA, radiation criteria, and component derating rules (includes Stress Derating Workbook).',
+      publisher: 'NASA Goddard Space Flight Center (NEPP)',
+      kind: 'Spaceflight parts instruction',
+      category: 'NASA & space',
+      revision: 'Includes Addendum 1 · Check NEPP page for latest release & workbook',
+      keywords: 'EEE-INST-002 GSFC Level 1 Level 2 Level 3 screening qualification derating spaceflight parts',
+      url: 'https://nepp.nasa.gov/pages/EEE-INST-002.cfm'
+    },
+    {
+      number: 'NASA NPSL',
+      title: 'NASA Parts Selection List (NEPAG Recommended Flight EEE Parts)',
+      summary: 'Curated NASA EEE Parts Assurance Group (NEPAG) listing of recommended flight-qualified EEE part families and preferred procurement specifications.',
+      publisher: 'NASA NEPP / NEPAG',
+      kind: 'Preferred parts list',
+      category: 'NASA & space',
+      revision: 'Live NEPP reference list',
+      keywords: 'NPSL NEPAG preferred parts list spaceflight EEE microcircuits passives selection',
+      url: 'https://nepp.nasa.gov/npsl/'
+    },
+    {
+      number: 'ECSS-Q-ST-60C Rev.4',
+      title: 'Space Product Assurance — Electrical, Electronic and Electromechanical (EEE) Components',
+      summary: 'European Space Agency / ECSS baseline for flight EEE component selection, procurement, screening, radiation, and lot acceptance (European counterpart to NASA-STD-8739.10 & MIL-PRF-38535).',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space standard',
+      category: 'NASA & space',
+      revision: 'Rev.4 (Apr 2025) · Current ECSS standard',
+      keywords: 'ECSS ESA European space EEE components procurement screening qualification lot acceptance',
+      url: 'https://ecss.nl/standard/ecss-q-st-60c-rev-4-electrical-electronic-and-electromechanical-eee-components-30-april-2025/'
+    },
+    {
+      number: 'ECSS-Q-ST-60-13C Rev.2',
+      title: 'Space Product Assurance — Commercial (COTS) Electrical, Electronic and Electromechanical Components',
+      summary: 'Defines tailoring, upscreening, evaluation testing, and risk mitigation for using commercial / automotive-grade COTS EEE parts in ESA and NewSpace missions.',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space standard',
+      category: 'NASA & space',
+      revision: 'Rev.2 (Apr 2025) · Current ECSS standard',
+      keywords: 'ECSS COTS commercial EEE components NewSpace upscreening AEC-Q spaceflight',
+      url: 'https://ecss.nl/standard/ecss-q-st-60-13c-rev-2-commercial-electrical-electronic-and-electromechanical-eee-components-30-april-2025/'
+    },
+    {
+      number: 'ECSS-Q-ST-60-03C / ECSS-E-ST-20-40C',
+      title: 'Space ASIC, FPGA and IP Core Product Assurance & Engineering (Supersedes ECSS-Q-ST-60-02C)',
+      summary: 'Paired ECSS product-assurance and engineering standards governing spaceflight ASIC, FPGA, and IP-core design, verification, and radiation mitigation (with ECSS-E-HB-20-40A handbook).',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space standards',
+      category: 'NASA & space',
+      revision: 'Oct 2023 · Supersedes ECSS-Q-ST-60-02C',
+      keywords: 'ECSS ASIC FPGA IP core spaceflight product assurance radiation mitigation ECSS-Q-ST-60-02C',
+      url: 'https://ecss.nl/list-of-published-ecss-standards-long/'
+    },
+    {
+      number: 'ECSS-Q-ST-70-60C Rev.1',
+      title: 'Space Product Assurance — Qualification and Procurement of Printed Circuit Boards',
+      summary: 'European spaceflight PCB qualification, microsection acceptance, and manufacturer approval standard for rigid, flex, rigid-flex, HDI, and RF boards (ESA counterpart to IPC-6012ES / MIL-PRF-31032).',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space PCB standard',
+      category: 'NASA & space',
+      revision: 'Rev.1 (Apr 2025, adds HDI PCB updates) · Current ECSS standard',
+      keywords: 'ECSS PCB printed circuit board qualification procurement HDI rigid flex microsection space',
+      url: 'https://ecss.nl/standard/ecss-q-st-70-60c-rev-1-qualification-and-procurement-of-printed-circuit-boards-30-april-2025/'
+    },
+    {
+      number: 'ECSS-Q-ST-70-12C Rev.1',
+      title: 'Space Product Assurance — Design Rules for Printed Circuit Boards',
+      summary: 'Companion to ECSS-Q-ST-70-60C specifying trace spacing, annular rings, thermal relief, via structures, and HDI layout rules for spaceflight PCBs.',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space PCB design standard',
+      category: 'NASA & space',
+      revision: 'Rev.1 (Apr 2025) · Current ECSS standard',
+      keywords: 'ECSS PCB design rules layout spacing annular ring via HDI spaceflight',
+      url: 'https://ecss.nl/standard/ecss-q-st-70-12c-rev-1-design-rules-for-printed-circuit-boards-30-april-2025/'
+    },
+    {
+      number: 'ECSS-Q-ST-70-61C',
+      title: 'Space Product Assurance — High-Reliability Assembly for Surface-Mount and Through-Hole Connections',
+      summary: 'Unified ESA/ECSS spaceflight soldering and electronic assembly workmanship standard (complementing ECSS-Q-ST-70-08C manual soldering and ECSS-Q-ST-70-38C SMT; counterpart to J-STD-001 Space).',
+      publisher: 'ECSS (European Cooperation for Space Standardization)',
+      kind: 'European space assembly standard',
+      category: 'NASA & space',
+      revision: 'Apr 2022 · Check ECSS for latest assembly updates (also 70-08C / 70-38C)',
+      keywords: 'ECSS soldering assembly SMT through-hole workmanship ECSS-Q-ST-70-08C ECSS-Q-ST-70-38C space',
+      url: 'https://ecss.nl/standard/ecss-q-st-70-61c-high-reliability-assembly-for-surface-mount-and-through-hole-connections-8-april-2022/'
+    },
+    {
+      number: 'ESA ESCC Specifications (ESCIES)',
+      title: 'European Space Components Coordination Specifications, QPL & QML',
+      summary: 'Public European Space Agency library of ESCC Basic, Generic, and Detail specifications plus Qualified Parts/Manufacturers Lists (European counterpart to DLA SMDs and QML).',
+      publisher: 'ESA / ESCC (ESCIES)',
+      kind: 'Official space components catalog',
+      category: 'NASA & space',
+      revision: 'Live ESA/ESCC repository',
+      keywords: 'ESA ESCC ESCIES European space components QPL QML EPPL specifications detail generic',
+      url: 'https://escies.org/specfamily/view'
+    },
+
+    /* ---------- Automotive Component Qualification, Safety & Loads (#5) ---------- */
+    {
       number: 'AEC-Q100',
       title: 'Failure Mechanism Based Stress Test Qualification for Integrated Circuits',
-      summary: 'Automotive IC qualification reference organized around stress tests and failure mechanisms.',
+      summary: 'Automotive IC qualification standard organized around stress tests, Grade 0–3 temperature ranges (-40 to +150 °C), and 77-part × 3-lot validation.',
       publisher: 'Automotive Electronics Council (AEC)',
-      kind: 'Component qualification reference',
+      kind: 'Component qualification standard',
       category: 'Automotive',
-      revision: 'Consult AEC for the current revision and document access',
-      keywords: 'automotive semiconductor integrated circuit IC qualification stress testing',
+      revision: 'Rev J1 (Mar 2026) · Verify latest base & sub-documents at AEC',
+      keywords: 'automotive semiconductor integrated circuit IC qualification stress testing Grade 0 Grade 1',
       url: 'https://www.aecouncil.com/AECDocuments.html'
     },
     {
       number: 'AEC-Q101',
-      title: 'Stress Test Qualification for Discrete Semiconductors',
-      summary: 'Automotive qualification reference for discrete semiconductor components.',
+      title: 'Failure Mechanism Based Stress Test Qualification for Discrete Semiconductors',
+      summary: 'Automotive qualification standard for discrete diodes, transistors, MOSFETs, and IGBTs (-40 to +125 °C minimum; defers to AEC-Q006 for Cu wire).',
       publisher: 'Automotive Electronics Council (AEC)',
-      kind: 'Component qualification reference',
+      kind: 'Component qualification standard',
       category: 'Automotive',
-      revision: 'Consult AEC for the current revision and document access',
-      keywords: 'automotive semiconductor discrete components qualification stress testing',
+      revision: 'Rev E · Verify latest base & sub-documents at AEC',
+      keywords: 'automotive semiconductor discrete diode MOSFET IGBT transistor qualification stress testing',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q102',
+      title: 'Failure Mechanism Based Stress Test Qualification for Discrete Optoelectronic Semiconductors',
+      summary: 'Automotive qualification standard for LEDs, laser diodes, photodiodes, optical couplers, and Optoelectronic Multichip Modules (sub-docs include Dew Test, Board Flex, and Q102-003 OE-MCMs).',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Component qualification standard',
+      category: 'Automotive',
+      revision: 'Rev A · Verify latest base & sub-documents at AEC',
+      keywords: 'automotive optoelectronic LED LiDAR laser photodiode optocoupler OE-MCM dew test',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q103',
+      title: 'Failure Mechanism Based Stress Test Qualification for Sensors (MEMS Pressure & Microphones)',
+      summary: 'Automotive sensor qualification family covering MEMS pressure sensors (AEC-Q103-002 Rev A) and MEMS microphones (AEC-Q103-003).',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Component qualification standard',
+      category: 'Automotive',
+      revision: 'Q103-002 Rev A / Q103-003 · Verify latest sensor documents at AEC',
+      keywords: 'automotive sensor MEMS pressure sensor microphone qualification AEC-Q103-002 AEC-Q103-003',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q104',
+      title: 'Failure Mechanism Based Stress Test Qualification for Multichip Modules (MCM)',
+      summary: 'Automotive qualification standard for multi-die / system-in-package (SiP) and multichip modules integrating ICs, passives, and substrates.',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Component qualification standard',
+      category: 'Automotive',
+      revision: 'Rev A (Nov 2025) · Verify latest status at AEC',
+      keywords: 'automotive multichip module MCM SiP heterogeneous package qualification',
       url: 'https://www.aecouncil.com/AECDocuments.html'
     },
     {
       number: 'AEC-Q200',
       title: 'Stress Test Qualification for Passive Components',
-      summary: 'Automotive qualification reference for passive electronic components.',
+      summary: 'Automotive qualification standard for MLCCs, resistors, inductors, crystals, fuses, varistors, and board-flex / terminal-strength reliability.',
       publisher: 'Automotive Electronics Council (AEC)',
-      kind: 'Component qualification reference',
+      kind: 'Component qualification standard',
       category: 'Automotive',
-      revision: 'Consult AEC for the current revision and document access',
-      keywords: 'automotive passive capacitor resistor inductor qualification stress testing',
+      revision: 'Rev E · Verify latest base & sub-documents at AEC',
+      keywords: 'automotive passive capacitor MLCC resistor inductor crystal fuse qualification stress testing',
       url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q001 / Q002 / Q003',
+      title: 'Part Average Testing (PAT), Statistical Yield Analysis & Electrical Characterization Guidelines',
+      summary: 'Core AEC statistical screening methods (Q001 Rev D PAT outlier removal, Q002 Rev B SYL/SBL abnormal-lot detection, Q003 Rev A electrical characterization).',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Quality & screening guidelines',
+      category: 'Automotive',
+      revision: 'Q001 Rev D · Q002 Rev B · Q003 Rev A',
+      keywords: 'PAT part average testing outlier screening statistical yield SYL SBL characterization',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q004',
+      title: 'Automotive Zero Defects Framework',
+      summary: 'Defines industry best-practice processes, design-for-reliability, and manufacturing controls to drive automotive semiconductor supply chains toward zero field defects.',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Zero-defects guideline',
+      category: 'Automotive',
+      revision: 'Initial release (with Q004-001 Casebook) · Check AEC',
+      keywords: 'zero defects automotive semiconductor quality framework Q004-001',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q006',
+      title: 'Qualification Requirements for Components Using Copper (Cu) Wire Interconnections',
+      summary: 'Mandatory additional stress-test, corrosion, and bond-integrity requirements for AEC-Q100 and AEC-Q101 parts built with copper wire bonds.',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Interconnect qualification standard',
+      category: 'Automotive',
+      revision: 'Rev B (Jun 2025) · Applies on top of Q100/Q101',
+      keywords: 'copper wire bond Cu wire interconnect corrosion HAST TC qualification Q100 Q101',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'AEC-Q007',
+      title: 'Failure Mechanism Based Testing Guidelines for Components Mounted to a Printed Board (BLR)',
+      summary: 'Board-level reliability (BLR) testing guidelines and temperature cycling method (Q007-001) evaluating solder-joint fatigue of automotive components mounted on PCBs.',
+      publisher: 'Automotive Electronics Council (AEC)',
+      kind: 'Board-level reliability guideline',
+      category: 'Automotive',
+      revision: 'Initial release (Mar 2024) · Includes Q007-001 & Q007-002',
+      keywords: 'BLR board level reliability mounted printed board solder joint fatigue temperature cycling',
+      url: 'https://www.aecouncil.com/AECDocuments.html'
+    },
+    {
+      number: 'ISO 26262:2018',
+      title: 'Road Vehicles — Functional Safety (Parts 1–12)',
+      summary: 'Automotive functional safety standard covering ASIL A–D hazard classification, hardware architectural metrics (SPFM, LFM, PMHF), FMEDA, and semiconductor SEooC guidelines (Part 11).',
+      publisher: 'ISO',
+      kind: 'Functional safety standard',
+      category: 'Automotive',
+      revision: '2nd edition (2018; 3rd edition in development) · Verify on ISO',
+      keywords: 'functional safety ASIL SPFM LFM PMHF FMEDA SEooC road vehicles semiconductor Part 11',
+      url: 'https://www.iso.org/standard/68383.html'
+    },
+    {
+      number: 'ISO 21448:2022',
+      title: 'Road Vehicles — Safety of the Intended Functionality (SOTIF)',
+      summary: 'Companion to ISO 26262 addressing hazards from sensor/algorithm performance limitations and foreseeable misuse in ADAS and automated driving even without hardware faults.',
+      publisher: 'ISO',
+      kind: 'Automotive safety standard',
+      category: 'Automotive',
+      revision: '2022 edition · Verify current status on ISO',
+      keywords: 'SOTIF safety intended functionality ADAS autonomous perception triggering conditions ODD',
+      url: 'https://www.iso.org/search.html?q=ISO%2021448'
+    },
+    {
+      number: 'ISO/SAE 21434:2021',
+      title: 'Road Vehicles — Cybersecurity Engineering',
+      summary: 'Defines Threat Analysis and Risk Assessment (TARA), cybersecurity management systems (CSMS), secure hardware/firmware development, and UN R155 alignment for connected vehicles.',
+      publisher: 'ISO / SAE International',
+      kind: 'Automotive cybersecurity standard',
+      category: 'Automotive',
+      revision: '2021 edition · Current standard',
+      keywords: 'automotive cybersecurity TARA CSMS UN R155 ECU secure boot HSM threat analysis',
+      url: 'https://www.sae.org/standards/isosae21434-road-vehicles-cybersecurity-engineering'
+    },
+    {
+      number: 'ISO 16750',
+      title: 'Road Vehicles — Environmental Conditions and Testing for Electrical and Electronic Equipment (Parts 1–5)',
+      summary: 'Vehicle-level ECU environmental test suite (Part 2 electrical loads: jump start, cranking, load dump, micro-interruptions; Part 3 mechanical; Part 4 climatic; Part 5 chemical; cf. LV 124 / VW 80000).',
+      publisher: 'ISO',
+      kind: 'Automotive environmental standard',
+      category: 'Automotive',
+      revision: 'Multi-part series (Part 2: 2023) · Check ISO for each part',
+      keywords: 'ISO 16750 LV 124 VW 80000 load dump cranking jump start ECU environmental vibration thermal chemical',
+      url: 'https://www.iso.org/standard/76119.html'
+    },
+    {
+      number: 'ISO 7637',
+      title: 'Road Vehicles — Electrical Disturbances from Conduction and Coupling',
+      summary: 'Companion to ISO 16750 specifying fast conducted transient pulse immunity (Pulses 1, 2a, 2b, 3a, 3b) and capacitive/inductive coupling tests on 12 V and 24 V vehicle supply and signal lines.',
+      publisher: 'ISO',
+      kind: 'Automotive EMC / transient standard',
+      category: 'Automotive',
+      revision: 'Parts 1–3 · Check ISO for current part editions',
+      keywords: 'ISO 7637 conducted transients pulse 1 2a 2b 3a 3b 12V 24V EMC immunity coupling',
+      url: 'https://www.iso.org/search.html?q=ISO%207637'
     },
     {
       number: 'IATF 16949:2016',
@@ -223,6 +856,8 @@
       keywords: 'automotive APQP PPAP FMEA MSA SPC CQI quality core tools',
       url: 'https://www.aiag.org/training-and-resources/manuals'
     },
+
+    /* ---------- ESD & Workmanship ---------- */
     {
       number: 'ANSI/ESD S20.20-2021',
       title: 'ESD Control Program Standard',
@@ -358,7 +993,19 @@
     { term: 'PPAP', expansion: 'Production Part Approval Process', category: 'Automotive Quality', definition: 'AIAG/automotive validation package proving a supplier’s production process consistently meets engineering design and specification requirements.', standards: ['AIAG Core Tools', 'IATF 16949:2016'] },
     { term: 'PFMEA', expansion: 'Process Failure Mode and Effects Analysis', category: 'Automotive Quality', definition: 'Structured risk analysis identifying potential manufacturing process failure modes, causes, and controls prior to volume production.', standards: ['AIAG Core Tools', 'IATF 16949:2016'] },
     { term: 'DFAT', expansion: 'Direct Field Acoustic Testing', category: 'Space & Radiation', definition: 'Spacecraft acoustic qualification test using surrounding loudspeaker arrays rather than a reverberant chamber.', standards: ['NASA-HDBK-7010', 'NASA-STD-7001'] },
-    { term: 'NDE', expansion: 'Nondestructive Evaluation', category: 'Space & Radiation', definition: 'Inspection methods (radiography, ultrasonic, dye penetrant, eddy current) verifying fracture-critical spaceflight structures without damaging hardware.', standards: ['NASA-STD-5009', 'NASA-STD-5019'] }
+    { term: 'NDE', expansion: 'Nondestructive Evaluation', category: 'Space & Radiation', definition: 'Inspection methods (radiography, ultrasonic, dye penetrant, eddy current) verifying fracture-critical spaceflight structures without damaging hardware.', standards: ['NASA-STD-5009', 'NASA-STD-5019'] },
+    { term: 'ASIL', expansion: 'Automotive Safety Integrity Level (QM / A–D)', category: 'Automotive Quality', definition: 'ISO 26262 risk classification (ASIL D most stringent) driving hardware fault metrics (SPFM, LFM, PMHF), FMEDA, and verification independence.', standards: ['ISO 26262:2018', 'ISO 21448:2022'] },
+    { term: 'SOTIF', expansion: 'Safety of the Intended Functionality', category: 'Automotive Quality', definition: 'ISO 21448 discipline mitigating hazards caused by sensor/perception limitations or foreseeable misuse in ADAS/autonomous systems even when hardware works fault-free.', standards: ['ISO 21448:2022', 'ISO 26262:2018'] },
+    { term: 'TARA', expansion: 'Threat Analysis and Risk Assessment', category: 'Automotive Quality', definition: 'Structured cybersecurity risk analysis required by ISO/SAE 21434 to identify attack paths, feasibility, impact, and security controls for vehicle ECUs.', standards: ['ISO/SAE 21434:2021', 'RTCA DO-326A / DO-356A'] },
+    { term: 'PAT', expansion: 'Part Average Testing (AEC-Q001)', category: 'Automotive Quality', definition: 'Statistical outlier screening (static & dynamic limits) used to remove abnormal parts that pass datasheet specs yet carry elevated early-life failure risk.', standards: ['AEC-Q001 / Q002 / Q003', 'AEC-Q004', 'AEC-Q100'] },
+    { term: 'DAL', expansion: 'Design / Development Assurance Level (A–E)', category: 'Avionics & Safety', definition: 'Airborne certification rigor level (DAL A catastrophic to DAL E no safety effect) assigned via ARP4754B/ARP4761A and implemented by DO-254 (hardware) and DO-178C (software).', standards: ['SAE ARP4754B', 'SAE ARP4761A', 'RTCA DO-254', 'RTCA DO-178C'] },
+    { term: 'E3 / HIRF', expansion: 'Electromagnetic Environmental Effects / High-Intensity Radiated Fields', category: 'Avionics & Safety', definition: 'Platform-level electromagnetic compatibility discipline covering lightning, radar/RF illumination (HIRF), EMP, HERO, and electrical bonding.', standards: ['MIL-STD-464D', 'MIL-STD-461G', 'RTCA DO-160G'] },
+    { term: 'FAIR', expansion: 'First Article Inspection Report (AS9102)', category: 'Qualification & Supply Chain', definition: 'Formal aerospace verification package (Forms 1–3) proving production parts and tooling conform 100% to drawing dimensions, materials, and special processes.', standards: ['SAE AS9102C', 'SAE AS9100D'] },
+    { term: 'LFCP', expansion: 'Lead-Free Control Plan', category: 'Qualification & Supply Chain', definition: 'Program plan required by GEIA-STD-0005-1 documenting how aerospace/defense hardware mitigates Pb-free solder joint reliability and pure-tin whisker risks.', standards: ['SAE GEIA-STD-0005-1B', 'SAE GEIA-STD-0005-2'] },
+    { term: 'ECMP', expansion: 'Electronic Components Management Plan', category: 'Qualification & Supply Chain', definition: 'Structured parts-management plan (GEIA-STD-0002-1 / IEC TS 62239-1) governing COTS/PEM component selection, uprating, derating, and obsolescence in avionics and defense.', standards: ['SAE GEIA-STD-0002-1', 'RTCA DO-254', 'NASA EEE-INST-002'] },
+    { term: 'DMSMS', expansion: 'Diminishing Manufacturing Sources and Material Shortages', category: 'Qualification & Supply Chain', definition: 'Loss or impending loss of manufacturers or suppliers of critical parts/materials, tracked via GIDEP notices and ECMP obsolescence plans.', standards: ['GIDEP', 'SAE GEIA-STD-0002-1', 'SAE AS5553'] },
+    { term: 'MTBF', expansion: 'Mean Time Between Failures', category: 'Reliability & Testing', definition: 'Predicted or observed average operating hours between repairable failures, historically estimated using MIL-HDBK-217F parts-count or parts-stress models.', standards: ['MIL-HDBK-217F', 'MIL-STD-882E'] },
+    { term: 'ECSS / ESCC', expansion: 'European Cooperation for Space Standardization / European Space Components Coordination', category: 'Space & Radiation', definition: 'European Space Agency (ESA) standards system (ECSS) and qualified flight-component specification library (ESCC / ESCIES), paralleling NASA standards and DLA SMDs.', standards: ['ECSS-Q-ST-60C Rev.4', 'ECSS-Q-ST-60-13C Rev.2', 'ESA ESCC Specifications (ESCIES)'] }
   ];
 
   var FAILURE_TEST_MATCHER = [
@@ -368,10 +1015,11 @@
       mechanism: 'Thermal Cycling & Solder-Joint Fatigue',
       symptoms: 'Cracked BGA/QFN solder joints, PTH barrel fatigue, CTE mismatch delamination under repeated temperature swings.',
       environments: 'Avionics bays, under-hood automotive, orbital day/night temperature cycles',
-      keywords: 'thermal shock temperature cycling cte solder fatigue bga crack',
+      keywords: 'thermal shock temperature cycling cte solder fatigue bga crack blr',
       standards: [
         { number: 'JESD22-A104F.01', role: 'Component temperature cycling test method' },
         { number: 'IPC-9701', role: 'Board-level surface-mount solder attachment reliability' },
+        { number: 'AEC-Q007', role: 'Automotive board-level reliability (BLR) temperature cycling' },
         { number: 'MIL-STD-883', role: 'Military microcircuit thermal shock & cycling methods' },
         { number: 'AEC-Q100', role: 'Automotive IC temperature cycling qualification' }
       ]
@@ -380,11 +1028,12 @@
       id: 'humidity-hast',
       category: 'Thermal & Moisture',
       mechanism: 'Biased Humidity, Corrosion & HAST',
-      symptoms: 'Bond-pad corrosion, dendritic growth, leakage drift, or ionic contamination under heat + humidity + electrical bias.',
+      symptoms: 'Bond-pad corrosion, Cu-wire intermetallic degradation, dendritic growth, or leakage drift under heat + humidity + electrical bias.',
       environments: 'Humid terrestrial, maritime, non-hermetic plastic packages',
-      keywords: 'hast humidity corrosion dendrite moisture bias autoclave',
+      keywords: 'hast humidity corrosion dendrite moisture bias autoclave copper wire',
       standards: [
         { number: 'JESD22-A110E.01', role: 'Highly accelerated temperature & humidity stress test (HAST)' },
+        { number: 'AEC-Q006', role: 'Copper wire-bond corrosion & HAST stress requirements' },
         { number: 'NASA-STD-6012', role: 'Corrosion protection for spaceflight hardware' },
         { number: 'AEC-Q100', role: 'Automotive biased humidity qualification' }
       ]
@@ -413,8 +1062,26 @@
       standards: [
         { number: 'JS-002-2025', role: 'Device-level Charged Device Model (CDM) test' },
         { number: 'ANSI/ESD S20.20-2021', role: 'Facility ESD control program requirements' },
+        { number: 'MIL-STD-1686C', role: 'Military ESD control program standard' },
         { number: 'NASA-HDBK-8739.21', role: 'NASA ESD control workmanship manual' },
         { number: 'ESDA Standards & Technical Reports', role: 'HBM, CDM & system-level ESD catalog' }
+      ]
+    },
+    {
+      id: 'emi-power-transients',
+      category: 'Electrical & ESD',
+      mechanism: 'EMI / EMC, Lightning, HIRF & Power-Bus Transients',
+      symptoms: 'Conducted/radiated emissions failures, RF upset, lightning surge damage, vehicle load-dump/cranking resets, or 28 V / 115 V bus dropout.',
+      environments: 'Military aircraft, ground vehicles, avionics racks, automotive 12 V / 24 V ECUs',
+      keywords: 'emi emc ce102 re102 rs103 cs114 lightning hirf emp load dump cranking 28v 115v surge transient',
+      standards: [
+        { number: 'MIL-STD-461G', role: 'Equipment-level conducted & radiated EMI emissions/susceptibility' },
+        { number: 'MIL-STD-464D', role: 'Platform-level E3, lightning, EMP & HIRF requirements' },
+        { number: 'MIL-STD-704F', role: 'Aircraft 28 VDC / 270 VDC / 115 VAC electric power limits' },
+        { number: 'MIL-STD-1275F', role: 'Military ground-vehicle 28 VDC cranking, surge & spike limits' },
+        { number: 'RTCA DO-160G', role: 'Airborne EMI, HIRF, lightning & power-input qualification' },
+        { number: 'ISO 16750', role: 'Automotive ECU electrical loads (load dump, jump start, cranking)' },
+        { number: 'ISO 7637', role: 'Automotive fast conducted transient pulse immunity' }
       ]
     },
     {
@@ -423,12 +1090,13 @@
       mechanism: 'High-Temperature Operating Life (HTOL) & Infant-Mortality Burn-In',
       symptoms: 'Early-life failures, gate-oxide breakdown, electromigration, or parametric drift under sustained bias and heat.',
       environments: 'Mission-critical continuous operation, high-junction-temperature ICs',
-      keywords: 'htol tbol burn-in operating life wearout electromigration infant mortality',
+      keywords: 'htol tbol burn-in operating life wearout electromigration infant mortality mtbf pat',
       standards: [
         { number: 'JESD22-A108G', role: 'Temperature, bias & operating life test method' },
         { number: 'MIL-PRF-38535', role: 'QML Class Q & Class V burn-in and life test requirements' },
         { number: 'MIL-STD-883', role: 'Military steady-state life and burn-in screening' },
-        { number: 'AEC-Q100', role: 'Automotive HTOL qualification' }
+        { number: 'AEC-Q001 / Q002 / Q003', role: 'Part Average Testing (PAT) & statistical outlier removal' },
+        { number: 'MIL-HDBK-217F', role: 'Parts-stress reliability & MTBF prediction guidance' }
       ]
     },
     {
@@ -448,15 +1116,17 @@
     {
       id: 'radiation-eee',
       category: 'Space & Radiation',
-      mechanism: 'Space Radiation (TID, ELDRS, SEE) & EEE Parts Assurance',
-      symptoms: 'Threshold voltage drift, single-event upset/latchup, bipolar low-dose-rate degradation, counterfeit or unscreened flight parts.',
+      mechanism: 'Space Radiation (TID, ELDRS, SEE) & Flight EEE Parts Assurance',
+      symptoms: 'Threshold voltage drift, single-event upset/latchup, bipolar low-dose-rate degradation, derating violations, or COTS upscreening.',
       environments: 'Orbital, deep-space, nuclear, high-altitude avionics',
-      keywords: 'radiation tid eldrs see seu sel rha spaceflight eee parts screening',
+      keywords: 'radiation tid eldrs see seu sel rha spaceflight eee parts screening derating cots ecss escc',
       standards: [
         { number: 'MIL-PRF-38535', role: 'QML Class V & RHA microcircuit qualification' },
+        { number: 'NASA EEE-INST-002', role: 'GSFC Level 1–3 EEE screening, qualification & derating' },
         { number: 'NASA-STD-8739.10', role: 'NASA EEE parts assurance standard' },
-        { number: 'NASA NEPP', role: 'Radiation, failure mechanism & EEE reliability publications' },
-        { number: 'MIL-STD-883', role: 'Radiation & microcircuit test methods' }
+        { number: 'ECSS-Q-ST-60C Rev.4', role: 'European/ESA spaceflight EEE component assurance' },
+        { number: 'ECSS-Q-ST-60-13C Rev.2', role: 'European/ESA commercial (COTS) EEE parts for space' },
+        { number: 'ESA ESCC Specifications (ESCIES)', role: 'ESA qualified space parts & QPL/QML catalog' }
       ]
     },
     {
@@ -475,15 +1145,17 @@
     {
       id: 'vibroacoustic-loads',
       category: 'Mechanical & Structural',
-      mechanism: 'Launch Vibration, Acoustic Noise & Structural Loads',
-      symptoms: 'Resonant fatigue, heavy component lead fracture, fastener loosening, acoustic excitation of large panels.',
-      environments: 'Rocket launch, airborne platforms, random vibration & pyroshock',
-      keywords: 'vibration acoustic random sine shock dfat payload structural loads',
+      mechanism: 'Launch Vibration, Acoustic Noise, Shock & Environmental Tailoring',
+      symptoms: 'Resonant fatigue, heavy component lead fracture, fastener loosening, salt-fog/sand ingress, or acoustic excitation.',
+      environments: 'Rocket launch, military/civil aircraft, tactical ground vehicles, random vibration & pyroshock',
+      keywords: 'vibration acoustic random sine shock dfat payload structural loads altitude salt fog 810 do-160',
       standards: [
+        { number: 'MIL-STD-810H', role: 'DoD shock, vibration, altitude, thermal & climatic tailoring' },
+        { number: 'RTCA DO-160G', role: 'Airborne equipment vibration, shock, altitude & environmental tests' },
         { number: 'NASA-STD-7001', role: 'Payload vibroacoustic test criteria' },
         { number: 'NASA-STD-7002', role: 'Payload test requirements' },
         { number: 'NASA-HDBK-7010', role: 'Direct Field Acoustic Testing (DFAT)' },
-        { number: 'NASA-STD-5002', role: 'Load analyses of spacecraft and payloads' }
+        { number: 'ISO 16750', role: 'Automotive ECU mechanical vibration, shock & climatic testing' }
       ]
     },
     {
@@ -498,6 +1170,54 @@
         { number: 'NASA-STD-5009', role: 'NDE requirements for fracture-critical metallic components' },
         { number: 'NASA-STD-5020', role: 'Threaded fastening systems in spaceflight hardware' },
         { number: 'NASA-STD-5001', role: 'Structural design and test factors of safety' }
+      ]
+    },
+    {
+      id: 'tin-whiskers-leadfree',
+      category: 'Materials & Processes',
+      mechanism: 'Tin Whiskers & Mixed Lead-Free / SnPb Solder Reliability',
+      symptoms: 'Spontaneous pure-tin metallic whiskers causing intermittent or hard shorts, brittle mixed-alloy SAC/SnPb joints, voiding.',
+      environments: 'Long-life aerospace, defense, spaceflight, and high-reliability electronics',
+      keywords: 'tin whisker pure tin lead-free pb-free sac snpb lfcp hot solder dip mitigation',
+      standards: [
+        { number: 'SAE GEIA-STD-0005-2', role: 'Tin-whisker mitigation control levels & strategies' },
+        { number: 'SAE GEIA-STD-0005-1B', role: 'Lead-Free Control Plan (LFCP) for aerospace & defense' },
+        { number: 'J-STD-001', role: 'Soldered electronic assembly alloy & process requirements' },
+        { number: 'NASA NEPP', role: 'Tin-whisker & Pb-free reliability research publications' }
+      ]
+    },
+    {
+      id: 'counterfeit-supply-chain',
+      category: 'Qualification & Supply Chain',
+      mechanism: 'Suspect / Counterfeit EEE Parts & Supply-Chain Authenticity',
+      symptoms: 'Remarked/blacktopped packages, mismatched die/date codes, non-franchised broker risk, missing OCM traceability, or DMSMS alerts.',
+      environments: 'Defense, aerospace, spaceflight, and legacy sustainment procurement',
+      keywords: 'counterfeit suspect broker remarking blacktop x-ray decap dfars traceability dmsms gidep',
+      standards: [
+        { number: 'SAE AS5553', role: 'OEM counterfeit electronic parts avoidance & disposition' },
+        { number: 'SAE AS6081', role: 'Independent distributor counterfeit avoidance & verification' },
+        { number: 'SAE AS6496', role: 'Authorized/franchised distributor chain-of-custody controls' },
+        { number: 'SAE AS6171B', role: 'Lab test methods (EVI, X-ray, XRF, decap, SEM) for suspect parts' },
+        { number: 'SAE AS6174B', role: 'Counterfeit avoidance for non-electronic/mechanical materiel' },
+        { number: 'GIDEP', role: 'Official suspect-counterfeit & component failure alert exchange' }
+      ]
+    },
+    {
+      id: 'safety-certification',
+      category: 'Avionics & Safety',
+      mechanism: 'System Safety, Airborne Certification (DAL) & Automotive Functional Safety (ASIL)',
+      symptoms: 'Certification evidence for FPGAs/ASICs/firmware, FHA/FMEA/FTA hazard mitigation, ADAS perception limits (SOTIF), or ECU cybersecurity.',
+      environments: 'Civil/military aircraft, unmanned systems, ADAS & safety-critical automotive ECUs',
+      keywords: 'safety certification do-254 do-178 arp4754 arp4761 dal asil sotif tara cybersecurity 26262 882',
+      standards: [
+        { number: 'SAE ARP4754B', role: 'Aircraft/system development assurance & DAL allocation' },
+        { number: 'SAE ARP4761A', role: 'Airborne safety assessment (FHA, PSSA, SSA, FTA, FMEA, CCA)' },
+        { number: 'RTCA DO-254', role: 'Airborne electronic hardware (FPGA/ASIC/PLD) assurance' },
+        { number: 'RTCA DO-178C', role: 'Airborne software certification assurance (with DO-330 tools)' },
+        { number: 'MIL-STD-882E', role: 'DoD system safety hazard analysis & risk classification' },
+        { number: 'ISO 26262:2018', role: 'Automotive functional safety (ASIL A–D, SPFM/LFM/PMHF)' },
+        { number: 'ISO 21448:2022', role: 'Automotive SOTIF (perception & intended functionality safety)' },
+        { number: 'ISO/SAE 21434:2021', role: 'Automotive cybersecurity engineering & TARA' }
       ]
     },
     {
@@ -519,13 +1239,14 @@
       mechanism: 'Bare PCB Fabrication, Black Pad, Microvias & High-Frequency Loss',
       symptoms: 'ENIG black pad brittle joints, HDI microvia separation, delamination, impedance drift, laminate CAF.',
       environments: 'Rigid, flex/rigid-flex, HDI, RF/microwave boards',
-      keywords: 'pcb bare board enig enepig black pad microvia hdi laminate flex rf',
+      keywords: 'pcb bare board enig enepig black pad microvia hdi laminate flex rf ecss',
       standards: [
         { number: 'IPC-6012', role: 'Rigid PCB qualification and performance' },
         { number: 'IPC-A-600', role: 'Bare printed board visual acceptability' },
         { number: 'IPC-4552', role: 'ENIG surface finish specification' },
         { number: 'IPC-4556', role: 'ENEPIG surface finish specification' },
-        { number: 'MIL-PRF-31032', role: 'Military QML printed board performance spec' }
+        { number: 'MIL-PRF-31032', role: 'Military QML printed board performance spec' },
+        { number: 'ECSS-Q-ST-70-60C Rev.1', role: 'European spaceflight PCB qualification & procurement' }
       ]
     },
     {
@@ -534,29 +1255,33 @@
       mechanism: 'Soldered Assembly, Conformal Coating, Harnesses & Rework',
       symptoms: 'Insufficient solder fillet, BGA/QFN voiding, conformal coat bubbling/dewetting, wire crimp pull failure, field rework.',
       environments: 'Class 2/3 production lines, flight electronics assembly, harness shops',
-      keywords: 'solder assembly inspection conformal coating harness crimp rework repair',
+      keywords: 'solder assembly inspection conformal coating harness crimp rework repair ecss fair',
       standards: [
         { number: 'J-STD-001', role: 'Soldered electrical & electronic assembly process requirements' },
         { number: 'IPC-A-610', role: 'Visual acceptability of electronic assemblies' },
         { number: 'IPC/WHMA-A-620', role: 'Cable & wire harness workmanship and acceptance' },
         { number: 'IPC-CC-830', role: 'Conformal coating qualification' },
         { number: 'IPC-7711/7721', role: 'Controlled rework, modification & repair procedures' },
-        { number: 'NASA-STD-8739.1', role: 'NASA polymeric application / conformal coating' }
+        { number: 'NASA-STD-8739.1', role: 'NASA polymeric application / conformal coating' },
+        { number: 'ECSS-Q-ST-70-61C', role: 'European spaceflight high-reliability SMT & THT assembly' }
       ]
     },
     {
       id: 'automotive-qual',
       category: 'Materials & Processes',
-      mechanism: 'Automotive Component Qualification & Quality Systems',
-      symptoms: 'Zero-defect supplier audits, production approval (PPAP), stress-test qualification across ICs, discretes, and passives.',
-      environments: 'Automotive cabin, powertrain, EV battery/inverter systems',
-      keywords: 'automotive aec q100 q101 q200 iatf 16949 ppap apqp fmea quality',
+      mechanism: 'Automotive Component Qualification & Aerospace/Auto Quality Systems',
+      symptoms: 'Zero-defect supplier audits, FAIR/PPAP production approval, stress-test qualification across ICs, optoelectronics, MEMS, MCMs, and passives.',
+      environments: 'Automotive cabin, powertrain, EV/ADAS systems, aerospace production lines',
+      keywords: 'automotive aerospace aec q100 q101 q102 q103 q104 q200 q006 q007 iatf 16949 as9100 as9102 as9145 ppap fair apqp fmea quality',
       standards: [
-        { number: 'AEC-Q100', role: 'Automotive integrated circuit stress-test qualification' },
+        { number: 'AEC-Q100', role: 'Automotive IC stress-test qualification (Rev J1)' },
         { number: 'AEC-Q101', role: 'Automotive discrete semiconductor qualification' },
+        { number: 'AEC-Q102', role: 'Automotive optoelectronics & OE-MCM qualification' },
+        { number: 'AEC-Q103', role: 'Automotive MEMS pressure & microphone sensor qualification' },
+        { number: 'AEC-Q104', role: 'Automotive multichip module (MCM) qualification' },
         { number: 'AEC-Q200', role: 'Automotive passive component qualification' },
         { number: 'IATF 16949:2016', role: 'Automotive quality management system standard' },
-        { number: 'AIAG Core Tools', role: 'APQP, PPAP, FMEA, MSA, SPC & CQI manuals' }
+        { number: 'SAE AS9100D', role: 'Aerospace QMS (paired with AS9102C FAIR & AS9145 APQP/PPAP)' }
       ]
     }
   ];
