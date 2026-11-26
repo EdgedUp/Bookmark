@@ -88,6 +88,7 @@
         <button id="tab-industry" class="primary-tab" type="button" role="tab" aria-controls="panel-industry" aria-selected="false" tabindex="-1">NASA &amp; industry</button>
         <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
         <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
+        <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
 
@@ -270,6 +271,7 @@
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=MIL" target="_blank" rel="noopener noreferrer">Military specs ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=STD" target="_blank" rel="noopener noreferrer">Military standards ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">All DLA categories ↗</a>
+          <button id="openDlaAuthorityGuide" class="source-jump-button" type="button">Document type &amp; precedence guide →</button>
         </div>
         <section id="dlaSearchPanel" class="search-panel" aria-label="Search DLA documents">
           <label class="search-label" for="searchInput">Search the document index</label>
@@ -459,6 +461,72 @@
             </label>
             <ul id="localVaultList" class="local-vault-list" aria-label="Indexed local PDF files"></ul>
           </div>
+        </section>
+      </section>
+
+      <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
+        <!-- #2: Failure Mechanism / Environment -> Test-Method Matcher -->
+        <section class="tools-card" aria-labelledby="matcherHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">FAILURE MECHANISM &amp; ENVIRONMENT MATCHER</p>
+              <h2 id="matcherHeading">Match stress or failure mode to test methods</h2>
+              <p>Start from a failure symptom, test environment, or qualification need (thermal cycling, HAST, ESD, spacecraft charging, vibration, black pad, radiation) to find the governing standards across DLA, JEDEC, IPC, NASA, and Automotive.</p>
+            </div>
+          </div>
+          <div class="guides-controls">
+            <label>
+              <span>Filter by symptom, stress, or keyword</span>
+              <input id="matcherSearchInput" type="search" autocomplete="off" placeholder="e.g. thermal shock, corona, black pad, radiation, HAST, crimp">
+            </label>
+            <label>
+              <span>Domain</span>
+              <select id="matcherCategoryFilter">
+                <option value="all">All domains</option>
+              </select>
+            </label>
+          </div>
+          <p id="matcherResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
+          <div id="matcherGrid" class="matcher-grid"></div>
+          <p id="matcherEmpty" class="tools-placeholder" hidden>No matching failure mechanisms or test environments. Try a broader keyword.</p>
+        </section>
+
+        <!-- #9: DLA Document Authority & Precedence Guide -->
+        <section id="dlaAuthoritySection" class="tools-card" aria-labelledby="dlaAuthorityHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">PROCUREMENT HIERARCHY · ALL 16 DLA DOCUMENT TYPES</p>
+              <h2 id="dlaAuthorityHeading">DLA document authority &amp; precedence guide</h2>
+              <p>Understand the difference between Performance Specs (MIL-PRF), Detail Specs (MIL-DTL), SMDs, VIDs, DSCC Drawings, Commercial Item Descriptions (A-A), and Adoption Notices (NGS). Click any type to browse those documents in the DLA tab.</p>
+            </div>
+          </div>
+          <div id="dlaAuthorityGrid" class="authority-tiers"></div>
+        </section>
+
+        <!-- #1: Hardware & Mil-Spec Acronym / Jargon Dictionary -->
+        <section id="glossarySection" class="tools-card" aria-labelledby="glossaryHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">ACRONYM &amp; JARGON DICTIONARY</p>
+              <h2 id="glossaryHeading">Mil-Spec, aerospace &amp; electronics glossary</h2>
+              <p>Instant definitions for QML, SMD, RHA, ELDRS, PIND, DPA, CSAM, HAST, CDM, CAF, PPAP, and more—with direct links to governing standards. Also searchable anytime from Quick jump (<code>Ctrl+K</code>).</p>
+            </div>
+          </div>
+          <div class="guides-controls">
+            <label>
+              <span>Search acronym or definition</span>
+              <input id="glossarySearchInput" type="search" autocomplete="off" placeholder="e.g. PIND, ELDRS, QML, GIDEP, CAF, CSAM">
+            </label>
+            <label>
+              <span>Category</span>
+              <select id="glossaryCategoryFilter">
+                <option value="all">All categories</option>
+              </select>
+            </label>
+          </div>
+          <p id="glossaryResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
+          <div id="glossaryGrid" class="glossary-grid"></div>
+          <p id="glossaryEmpty" class="tools-placeholder" hidden>No glossary terms match. Try another acronym or keyword.</p>
         </section>
       </section>
 

@@ -9,7 +9,7 @@ An offline-first, zero-dependency static web application (and installable PWA) f
 
 ## Features
 
-- **Command Palette (`Ctrl+K` / `Cmd+K`)**: Jump immediately to any of 9,000+ standards, quick links, tabs, or actions with keyboard navigation.
+- **Command Palette (`Ctrl+K` / `Cmd+K`)**: Jump immediately to any of 9,000+ standards, hardware/mil-spec glossary acronyms, quick links, tabs, or actions with keyboard navigation.
 - **Smart Cross-Catalog Search All**: Multi-term relevance ranking, `<mark>` match highlighting, domain acronym/synonym expansion (`CDM`, `MSD`, `ENIG`, `BGA`, `PCB`, `EEE`, etc.), and automatic fuzzy typo fallback across DLA (7,445 entries), JEDEC (1,518 entries), NASA All Standards (86 entries), curated IPC lifecycle standards, industry references, and your saved links.
 - **Cross-Ecosystem Related Standards**: Companion-standard chips link across DLA, NASA, IPC, JEDEC, Automotive (AEC-Q), and ESD catalogs.
 - **JEDEC Status & Date Filters**: Filter JEDEC records by family and status (`Active / current`, `Reaffirmed`, `Superseded`, `Rescinded`, `Other`) and sort by document number or publication date.
@@ -24,6 +24,10 @@ An offline-first, zero-dependency static web application (and installable PWA) f
   - **Part & Standard Anatomy Decoder**: Color-coded segment breakdown for DLA SMD PINs (`5962R0421501VXC`), JAN microcircuits (`M38510/10101BCA`), Mil-Specs, IPC/J-STD, JEDEC, and NASA numbers with one-click jump to the governing document.
   - **RFP & Drawing-Notes Standards Scanner (ITAR/CUI-safe)**: Drag-and-drop or paste raw drawing notes, SOWs, or BOMs to extract every standard callout locally in-browser, resolve official links, flag outdated revisions or rescinded/superseded citations, and export Audit CSV or Markdown reports.
   - **Local Licensed-PDF Vault Linker**: Link a local or OneDrive-synced folder of licensed PDFs strictly in browser memory (zero uploads) to light up one-click **Local PDF ↗** buttons across every tab.
+- **Reference & Guides Tab** (`#tab=guides`):
+  - **Failure-Mechanism & Test-Environment Matcher**: Filter by symptom, stress, or domain (e.g., thermal cycling, popcorning/MSL, black pad, ELDRS/radiation, ESD, HAST/corrosion, spacecraft charging, launch vibration, additive manufacturing) to jump straight to governing DLA, JEDEC, IPC, NASA, AEC-Q, and ESD test methods.
+  - **DLA Document Authority & Precedence Guide**: Compares all 16 DLA document types across 4 procurement tiers (`MIL-PRF`, `MIL-STD`, `MIL-DTL`, `SMD`, `VID`, `A-A`, `MIL-HDBK`, etc.) with live catalog counts and 1-click pre-filtered jumps into the DLA tab.
+  - **Hardware & Mil-Spec Acronym Dictionary**: Searchable 38-term glossary (also indexed directly inside `Ctrl+K`) linking every acronym to its governing standards.
 - **Dark Mode, URL Hash State & Print Stylesheet**: Follows system preference with a header toggle, syncs filters to `location.hash`, and formats cleanly for print.
 
 ## Keyboard Shortcuts

@@ -551,6 +551,55 @@
     return null;
   }
 
+  /* -------------------- Reference Guides: Glossary, Test Matcher, DLA Authority -------------------- */
+
+  function filterGlossary(entries, query, category) {
+    var q = String(query || '').trim().toLocaleLowerCase();
+    var terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    var cat = category || 'all';
+    return (entries || []).filter(function (entry) {
+      if (cat !== 'all' && entry.category !== cat) return false;
+      if (!terms.length) return true;
+      var haystack = [
+        entry.term, entry.expansion, entry.category, entry.definition, (entry.standards || []).join(' ')
+      ].join(' ').toLocaleLowerCase();
+      return terms.every(function (t) { return haystack.indexOf(t) !== -1; });
+    }).sort(function (a, b) {
+      if (q) {
+        var aExact = a.term.toLocaleLowerCase() === q ? 1 : 0;
+        var bExact = b.term.toLocaleLowerCase() === q ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+      }
+      return a.term.localeCompare(b.term, undefined, { sensitivity: 'base' });
+    });
+  }
+
+  function filterTestMatcher(entries, query, category) {
+    var q = String(query || '').trim().toLocaleLowerCase();
+    var terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    var cat = category || 'all';
+    return (entries || []).filter(function (entry) {
+      if (cat !== 'all' && entry.category !== cat) return false;
+      if (!terms.length) return true;
+      var stdText = (entry.standards || []).map(function (s) { return s.number + ' ' + s.role; }).join(' ');
+      var haystack = [
+        entry.category, entry.mechanism, entry.symptoms, entry.environments, entry.keywords, stdText
+      ].join(' ').toLocaleLowerCase();
+      return terms.every(function (t) { return haystack.indexOf(t) !== -1; });
+    });
+  }
+
+  function buildDlaAuthorityGuide(definitions, dlaDocuments) {
+    var counts = new Map();
+    (dlaDocuments || []).forEach(function (doc) {
+      if (!doc || !doc.type) return;
+      counts.set(doc.type, (counts.get(doc.type) || 0) + 1);
+    });
+    return (definitions || []).map(function (def) {
+      return Object.assign({}, def, { count: counts.get(def.type) || 0 });
+    });
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
@@ -558,7 +607,10 @@
     extractKeysFromFilename: extractKeysFromFilename,
     indexLocalPdfFiles: indexLocalPdfFiles,
     matchLocalPdf: matchLocalPdf,
-    stripTrailingRevision: stripTrailingRevision
+    stripTrailingRevision: stripTrailingRevision,
+    filterGlossary: filterGlossary,
+    filterTestMatcher: filterTestMatcher,
+    buildDlaAuthorityGuide: buildDlaAuthorityGuide
   };
 
   if (typeof module !== 'undefined' && module.exports) {

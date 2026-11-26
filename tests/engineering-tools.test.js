@@ -4,9 +4,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
+const fs = require('node:fs');
+const vm = require('node:vm');
+
 const filesDir = path.resolve(__dirname, '..', 'DLA MilSpec Finder_files');
 const Tools = require(path.join(filesDir, 'engineering-tools.js'));
 const Utils = require(path.join(filesDir, 'catalog-utils.js'));
+const Data = require(path.join(filesDir, 'reference-data.js'));
+
+function loadBrowserScript(filename) {
+  const sandbox = { window: {} };
+  const code = fs.readFileSync(path.join(filesDir, filename), 'utf8');
+  vm.runInNewContext(code, sandbox);
+  return sandbox.window;
+}
 
 const sampleIndex = [
   {
@@ -167,3 +178,50 @@ test('indexLocalPdfFiles and matchLocalPdf index PDFs and match by exact and bas
   assert.equal(Tools.matchLocalPdf('MIL-PRF-38535', vault).name, 'MIL-PRF-38535M.pdf');
   assert.equal(Tools.matchLocalPdf('IPC-9999', vault), null);
 });
+
+test('filterGlossary prioritizes exact acronym match and supports category + keyword filtering', () => {
+  const eldrs = Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, 'ELDRS', 'all');
+  assert.ok(eldrs.length >= 1);
+  assert.equal(eldrs[0].term, 'ELDRS');
+
+  const pind = Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, 'PIND', 'all');
+  assert.equal(pind.length, 1);
+  assert.equal(pind[0].term, 'PIND');
+
+  const radOnly = Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, '', 'Space & Radiation');
+  assert.ok(radOnly.length >= 4);
+  assert.ok(radOnly.every((g) => g.category === 'Space & Radiation'));
+});
+
+test('filterTestMatcher matches failure symptoms, environments, and domains', () => {
+  const blackPad = Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, 'black pad', 'all');
+  assert.equal(blackPad.length, 1);
+  assert.ok(blackPad[0].standards.some((s) => s.number === 'IPC-4552'));
+
+  const popcorn = Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, 'popcorn', 'all');
+  assert.equal(popcorn.length, 1);
+  assert.ok(popcorn[0].standards.some((s) => s.number === 'J-STD-020F'));
+
+  const byDomain = Tools.filterTestMatcher(Data.FAILURE_TEST_MATCHER, '', 'Space & Radiation');
+  assert.ok(byDomain.length >= 2);
+  assert.ok(byDomain.every((m) => m.category === 'Space & Radiation'));
+});
+
+test('buildDlaAuthorityGuide covers all 16 distinct document types in DLA catalog-data.js', () => {
+  const dlaWin = loadBrowserScript('catalog-data.js');
+  const guide = Tools.buildDlaAuthorityGuide(Data.DLA_DOCUMENT_AUTHORITY, dlaWin.DLA_CATALOG);
+
+  const catalogTypes = new Set(dlaWin.DLA_CATALOG.map((d) => d.type));
+  const guideTypes = new Set(guide.map((g) => g.type));
+
+  assert.equal(catalogTypes.size, 16);
+  assert.equal(guideTypes.size, 16);
+  for (const t of catalogTypes) {
+    assert.ok(guideTypes.has(t), `Missing DLA document type in DLA_DOCUMENT_AUTHORITY: ${t}`);
+  }
+
+  const totalCounted = guide.reduce((sum, item) => sum + item.count, 0);
+  assert.equal(totalCounted, dlaWin.DLA_CATALOG.length);
+  assert.ok(guide.every((item) => item.count > 0));
+});
+

@@ -211,6 +211,43 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.scannerSummaryText = document.getElementById('scannerSummary').textContent;
       out.scannerExportEnabled = !document.getElementById('exportScannerCsv').disabled;
 
+      // 10. Reference & Guides: Command Palette Glossary lookup, Test Matcher, Glossary, & DLA Authority jump
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      pInput.value = 'ELDRS';
+      pInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      const glossaryPaletteItems = Array.from(document.querySelectorAll('.command-palette-item'))
+        .filter((el) => el.querySelector('.command-palette-item-badge')?.textContent === 'Glossary');
+      out.paletteGlossaryCount = glossaryPaletteItems.length;
+      out.paletteGlossaryTitle = glossaryPaletteItems[0]?.querySelector('.command-palette-item-title')?.textContent || '';
+      pInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+      document.getElementById('tab-guides').click();
+      out.matcherTotalCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
+      out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
+      out.glossaryTotalCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
+
+      const mInput = document.getElementById('matcherSearchInput');
+      mInput.value = 'black pad';
+      mInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.matcherBlackPadCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
+
+      const glInput = document.getElementById('glossarySearchInput');
+      glInput.value = 'PIND';
+      glInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.glossaryPindCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
+
+      const smdCard = Array.from(document.querySelectorAll('#dlaAuthorityGrid .authority-card'))
+        .find((c) => c.querySelector('.authority-code')?.textContent === '5962-xxxxx');
+      smdCard.querySelector('.authority-browse').click();
+      out.authorityJumpTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
+      out.authorityJumpType = document.getElementById('typeFilter').value;
+
+      document.getElementById('openDlaAuthorityGuide').click();
+      out.dlaShortcutBackTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
+
       return out;
     })()`);
 
@@ -241,6 +278,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.scannerRowCount >= 10);
     assert.match(result.scannerSummaryText, /unique callouts/i);
     assert.equal(result.scannerExportEnabled, true);
+    assert.ok(result.paletteGlossaryCount >= 1);
+    assert.match(result.paletteGlossaryTitle, /^ELDRS/);
+    assert.equal(result.matcherTotalCards, 14);
+    assert.equal(result.authorityTotalCards, 16);
+    assert.equal(result.glossaryTotalCards, 38);
+    assert.equal(result.matcherBlackPadCards, 1);
+    assert.equal(result.glossaryPindCards, 1);
+    assert.equal(result.authorityJumpTab, 'tab-dla');
+    assert.equal(result.authorityJumpType, 'SMD');
+    assert.equal(result.dlaShortcutBackTab, 'tab-guides');
   } finally {
     if (ws) ws.close();
     const exited = new Promise((resolve) => {

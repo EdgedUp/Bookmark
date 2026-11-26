@@ -1619,8 +1619,143 @@ kbd {
 .local-vault-row-info strong { color: var(--ink-heading); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .local-vault-row-info span { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Reference & Guides tab (#1 Glossary, #2 Test Matcher, #9 DLA Authority) */
+.source-jump-button {
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-tint);
+  color: var(--chip-ink);
+  font-size: 12px;
+  font-weight: 750;
+}
+.source-jump-button:hover { border-color: var(--teal); }
+.guides-controls {
+  margin: 0 0 12px;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(200px, 0.45fr);
+  gap: 12px;
+}
+.guides-controls label { display: grid; gap: 5px; }
+.guides-controls label span { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; }
+.guides-controls input, .guides-controls select {
+  width: 100%;
+  height: 42px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+}
+.guides-controls input:focus, .guides-controls select:focus { border-color: var(--blue); outline: 0; box-shadow: var(--focus-ring); }
+
+.matcher-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
+}
+.matcher-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+}
+.matcher-card h3 { margin: 2px 0 0; color: var(--ink-heading); font-size: 15px; line-height: 1.3; }
+.matcher-symptoms { margin: 0; color: var(--ink-body); font-size: 12px; line-height: 1.48; }
+.matcher-env { margin: 0; color: var(--muted); font-size: 11px; }
+.matcher-standards {
+  margin: 4px 0 0;
+  padding: 8px 0 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+.matcher-standard-row { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.matcher-standard-row span { color: var(--muted); font-size: 11px; line-height: 1.35; }
+
+.authority-tiers { display: grid; gap: 18px; }
+.authority-tier-group h3 {
+  margin: 0 0 10px;
+  color: var(--ink-heading);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.authority-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.authority-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+}
+.authority-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.authority-code {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  font-size: 11px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.authority-count { color: var(--muted); font-size: 11px; font-weight: 700; }
+.authority-card h4 { margin: 2px 0 0; color: var(--ink-heading); font-size: 14px; }
+.authority-badge { color: var(--blue); font-size: 11px; font-weight: 700; }
+.authority-desc { margin: 0; color: var(--ink-body); font-size: 12px; line-height: 1.45; }
+.authority-browse {
+  margin-top: auto;
+  padding: 6px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--chip-ink);
+  font-size: 12px;
+  font-weight: 750;
+  text-align: left;
+}
+.authority-browse:hover { color: var(--blue); text-decoration: underline; }
+
+.glossary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+  gap: 11px;
+}
+.glossary-card {
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+}
+.glossary-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.glossary-term {
+  color: var(--blue);
+  font-size: 17px;
+  font-weight: 850;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.glossary-expansion { margin: 0; color: var(--ink-strong); font-size: 13px; font-weight: 700; line-height: 1.35; }
+.glossary-def { margin: 2px 0 4px; color: var(--ink-body); font-size: 12px; line-height: 1.48; }
+
 /* Responsive */
 @media (max-width: 960px) {
+  .guides-controls { grid-template-columns: 1fr; }
   .app-layout { grid-template-columns: clamp(220px, 28vw, 270px) minmax(0, 1fr); }
   .app-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
   .ipc-library-heading, .saved-links-heading { align-items: flex-start; flex-direction: column; }

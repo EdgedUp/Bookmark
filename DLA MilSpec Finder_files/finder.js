@@ -26,6 +26,9 @@
   var INDUSTRY_CATEGORIES = Data.INDUSTRY_CATEGORIES;
   var STATIC_INDUSTRY_REFERENCES = Data.STATIC_INDUSTRY_REFERENCES;
   var JEDEC_QUICK_REFERENCES = Data.JEDEC_QUICK_REFERENCES;
+  var ENGINEERING_GLOSSARY = Data.ENGINEERING_GLOSSARY || [];
+  var FAILURE_TEST_MATCHER = Data.FAILURE_TEST_MATCHER || [];
+  var DLA_DOCUMENT_AUTHORITY = Data.DLA_DOCUMENT_AUTHORITY || [];
 
   var DEFAULT_DLA_SNAPSHOT_DATE = document.getElementById('dlaSnapshotNote').getAttribute('data-snapshot-date') || '';
   var DEFAULT_JEDEC_SNAPSHOT_DATE = document.getElementById('jedecSnapshotNote').getAttribute('data-snapshot-date') || '2026-11-19';
@@ -76,6 +79,7 @@
     'tab-industry': false,
     'tab-dla': false,
     'tab-tools': false,
+    'tab-guides': false,
     'tab-links': false
   };
   var globalSearchIndex = null;
@@ -127,6 +131,7 @@
     'tab-industry': 'industry',
     'tab-dla': 'dla',
     'tab-tools': 'tools',
+    'tab-guides': 'guides',
     'tab-links': 'links'
   };
   var HASH_NAME_TO_TAB = {
@@ -136,6 +141,7 @@
     industry: 'tab-industry',
     dla: 'tab-dla',
     tools: 'tab-tools',
+    guides: 'tab-guides',
     links: 'tab-links'
   };
 
@@ -533,6 +539,9 @@
       if (showDlaFavorites) state.fav = '1';
     } else if (activeTabId === 'tab-tools') {
       state.decode = document.getElementById('decoderInput').value.trim();
+    } else if (activeTabId === 'tab-guides') {
+      state.matcher = document.getElementById('matcherSearchInput').value.trim();
+      state.glossary = document.getElementById('glossarySearchInput').value.trim();
     } else if (activeTabId === 'tab-links') {
       state.q = document.getElementById('savedLinksSearch').value.trim();
       state.collection = document.getElementById('savedLinksCollectionFilter').value;
@@ -591,6 +600,15 @@
         if (state.decode) {
           document.getElementById('decoderInput').value = state.decode;
           renderPartDecoder();
+        }
+      } else if (targetTab === 'tab-guides') {
+        if (state.matcher !== undefined) {
+          document.getElementById('matcherSearchInput').value = state.matcher;
+          renderTestMatcher();
+        }
+        if (state.glossary !== undefined) {
+          document.getElementById('glossarySearchInput').value = state.glossary;
+          renderGlossary();
         }
       } else if (targetTab === 'tab-links') {
         document.getElementById('savedLinksSearch').value = state.q || '';
@@ -1020,6 +1038,9 @@
       renderGlobalSearchFreshness();
       renderGlobalSearch();
     }
+    if (initializedTabs['tab-guides']) {
+      renderDlaAuthorityGuide();
+    }
   }
 
   function loadCatalogOverridesAsync() {
@@ -1173,6 +1194,11 @@
     } else if (tabId === 'tab-search') {
       renderGlobalSearchFreshness();
       renderGlobalSearch();
+    } else if (tabId === 'tab-guides') {
+      populateGuideFilters();
+      renderTestMatcher();
+      renderDlaAuthorityGuide();
+      renderGlossary();
     } else if (tabId === 'tab-links') {
       renderSavedLinks();
     }
@@ -3133,6 +3159,223 @@
     showToast('Disconnected local PDF folder.');
   }
 
+  /* -------------------- Reference & Guides: Test Matcher, DLA Authority, Glossary -------------------- */
+
+  function populateGuideFilters() {
+    var matcherSelect = document.getElementById('matcherCategoryFilter');
+    var prevMatcher = matcherSelect.value || 'all';
+    matcherSelect.replaceChildren();
+    var allDomains = document.createElement('option');
+    allDomains.value = 'all';
+    allDomains.textContent = 'All domains (' + FAILURE_TEST_MATCHER.length + ')';
+    matcherSelect.appendChild(allDomains);
+    var matcherCats = Array.from(new Set(FAILURE_TEST_MATCHER.map(function (m) { return m.category; })));
+    matcherCats.forEach(function (cat) {
+      var opt = document.createElement('option');
+      opt.value = cat;
+      var cnt = FAILURE_TEST_MATCHER.filter(function (m) { return m.category === cat; }).length;
+      opt.textContent = cat + ' (' + cnt + ')';
+      matcherSelect.appendChild(opt);
+    });
+    matcherSelect.value = matcherCats.indexOf(prevMatcher) !== -1 ? prevMatcher : 'all';
+
+    var glossarySelect = document.getElementById('glossaryCategoryFilter');
+    var prevGlossary = glossarySelect.value || 'all';
+    glossarySelect.replaceChildren();
+    var allCats = document.createElement('option');
+    allCats.value = 'all';
+    allCats.textContent = 'All categories (' + ENGINEERING_GLOSSARY.length + ')';
+    glossarySelect.appendChild(allCats);
+    var glossaryCats = Array.from(new Set(ENGINEERING_GLOSSARY.map(function (g) { return g.category; })))
+      .sort(function (a, b) { return baseCollator.compare(a, b); });
+    glossaryCats.forEach(function (cat) {
+      var opt = document.createElement('option');
+      opt.value = cat;
+      var cnt = ENGINEERING_GLOSSARY.filter(function (g) { return g.category === cat; }).length;
+      opt.textContent = cat + ' (' + cnt + ')';
+      glossarySelect.appendChild(opt);
+    });
+    glossarySelect.value = glossaryCats.indexOf(prevGlossary) !== -1 ? prevGlossary : 'all';
+  }
+
+  function renderTestMatcher() {
+    var query = document.getElementById('matcherSearchInput').value.trim();
+    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
+    var category = document.getElementById('matcherCategoryFilter').value || 'all';
+    var matches = Tools.filterTestMatcher(FAILURE_TEST_MATCHER, query, category);
+    var grid = document.getElementById('matcherGrid');
+    grid.replaceChildren();
+
+    matches.forEach(function (item) {
+      var card = document.createElement('article');
+      card.className = 'matcher-card';
+
+      var badge = document.createElement('span');
+      badge.className = 'jedec-family';
+      badge.textContent = item.category;
+      card.appendChild(badge);
+
+      var title = document.createElement('h3');
+      appendHighlightedText(title, item.mechanism, terms);
+      card.appendChild(title);
+
+      var symptoms = document.createElement('p');
+      symptoms.className = 'matcher-symptoms';
+      appendHighlightedText(symptoms, item.symptoms, terms);
+      card.appendChild(symptoms);
+
+      var env = document.createElement('p');
+      env.className = 'matcher-env';
+      env.textContent = 'Typical environments: ' + item.environments;
+      card.appendChild(env);
+
+      var list = document.createElement('ul');
+      list.className = 'matcher-standards';
+      item.standards.forEach(function (std) {
+        var li = document.createElement('li');
+        li.className = 'matcher-standard-row';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'related-standard-link';
+        btn.textContent = std.number;
+        btn.addEventListener('click', function () { openUnifiedSearch(std.number); });
+        var role = document.createElement('span');
+        role.textContent = std.role;
+        li.appendChild(btn);
+        li.appendChild(role);
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+      grid.appendChild(card);
+    });
+
+    document.getElementById('matcherResultCount').textContent =
+      'Showing ' + matches.length + ' of ' + FAILURE_TEST_MATCHER.length + ' failure-mechanism & test-method mappings';
+    document.getElementById('matcherEmpty').hidden = matches.length > 0;
+    if (activeTabId === 'tab-guides') syncUrlHash();
+  }
+
+  function renderDlaAuthorityGuide() {
+    var container = document.getElementById('dlaAuthorityGrid');
+    container.replaceChildren();
+    var guideItems = Tools.buildDlaAuthorityGuide(DLA_DOCUMENT_AUTHORITY, documents);
+    var tiers = [];
+    var byTier = new Map();
+    guideItems.forEach(function (item) {
+      if (!byTier.has(item.tier)) {
+        byTier.set(item.tier, []);
+        tiers.push(item.tier);
+      }
+      byTier.get(item.tier).push(item);
+    });
+
+    tiers.forEach(function (tierName) {
+      var group = document.createElement('div');
+      group.className = 'authority-tier-group';
+      var heading = document.createElement('h3');
+      heading.textContent = tierName;
+      group.appendChild(heading);
+
+      var grid = document.createElement('div');
+      grid.className = 'authority-grid';
+      byTier.get(tierName).forEach(function (item) {
+        var card = document.createElement('article');
+        card.className = 'authority-card';
+
+        var top = document.createElement('div');
+        top.className = 'authority-card-top';
+        var code = document.createElement('span');
+        code.className = 'authority-code';
+        code.textContent = item.codeLabel;
+        var count = document.createElement('span');
+        count.className = 'authority-count';
+        count.textContent = item.count.toLocaleString() + ' indexed';
+        top.appendChild(code);
+        top.appendChild(count);
+        card.appendChild(top);
+
+        var name = document.createElement('h4');
+        name.textContent = item.name;
+        card.appendChild(name);
+
+        var auth = document.createElement('span');
+        auth.className = 'authority-badge';
+        auth.textContent = item.authority;
+        card.appendChild(auth);
+
+        var desc = document.createElement('p');
+        desc.className = 'authority-desc';
+        desc.textContent = item.whenToUse;
+        card.appendChild(desc);
+
+        var browse = document.createElement('button');
+        browse.type = 'button';
+        browse.className = 'authority-browse';
+        browse.textContent = item.count > 0
+          ? 'Browse ' + item.count.toLocaleString() + ' in DLA tab →'
+          : 'Open DLA tab →';
+        browse.addEventListener('click', function () {
+          activatePrimaryTab('tab-dla', false);
+          searchInput.value = '';
+          fscFilter.value = 'all';
+          showDlaFavorites = false;
+          typeFilter.value = item.type;
+          visibleLimit = PAGE_SIZE;
+          renderDlaTable();
+          searchInput.focus();
+        });
+        card.appendChild(browse);
+        grid.appendChild(card);
+      });
+      group.appendChild(grid);
+      container.appendChild(group);
+    });
+  }
+
+  function renderGlossary() {
+    var query = document.getElementById('glossarySearchInput').value.trim();
+    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
+    var category = document.getElementById('glossaryCategoryFilter').value || 'all';
+    var matches = Tools.filterGlossary(ENGINEERING_GLOSSARY, query, category);
+    var grid = document.getElementById('glossaryGrid');
+    grid.replaceChildren();
+
+    matches.forEach(function (entry) {
+      var card = document.createElement('article');
+      card.className = 'glossary-card';
+
+      var top = document.createElement('div');
+      top.className = 'glossary-card-top';
+      var termEl = document.createElement('span');
+      termEl.className = 'glossary-term';
+      appendHighlightedText(termEl, entry.term, terms);
+      var catEl = document.createElement('span');
+      catEl.className = 'industry-reference-kind';
+      catEl.textContent = entry.category;
+      top.appendChild(termEl);
+      top.appendChild(catEl);
+      card.appendChild(top);
+
+      var exp = document.createElement('p');
+      exp.className = 'glossary-expansion';
+      appendHighlightedText(exp, entry.expansion, terms);
+      card.appendChild(exp);
+
+      var def = document.createElement('p');
+      def.className = 'glossary-def';
+      appendHighlightedText(def, entry.definition, terms);
+      card.appendChild(def);
+
+      appendRelatedStandards(card, entry.standards);
+      grid.appendChild(card);
+    });
+
+    document.getElementById('glossaryResultCount').textContent =
+      'Showing ' + matches.length + ' of ' + ENGINEERING_GLOSSARY.length + ' acronyms & engineering terms';
+    document.getElementById('glossaryEmpty').hidden = matches.length > 0;
+    if (activeTabId === 'tab-guides') syncUrlHash();
+  }
+
   /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
 
   function getPaletteCommands() {
@@ -3143,6 +3386,7 @@
       { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, NEPP, AEC-Q, IATF, AIAG, and ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
       { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
       { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD PINs, audit RFP/drawing notes, and link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
+      { type: 'Tab', title: 'Reference & guides (Test Matcher · DLA Precedence · Glossary)', sub: 'Match failure modes to tests, compare DLA doc types, look up acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
@@ -3198,12 +3442,26 @@
       recentDocs.slice(0, 5).forEach(function (r) {
         paletteItems.push({ type: 'Recent', title: r.label, sub: r.url, url: r.url });
       });
-      status.textContent = 'Type to search 9,000+ standards, quick links, or tabs.';
+      status.textContent = 'Type to search 9,000+ standards, acronyms, quick links, or tabs.';
     } else {
       commands.forEach(function (cmd) {
         if ((cmd.title + ' ' + cmd.sub).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
           paletteItems.push(cmd);
         }
+      });
+      Tools.filterGlossary(ENGINEERING_GLOSSARY, query, 'all').slice(0, 4).forEach(function (g) {
+        paletteItems.push({
+          type: 'Glossary',
+          title: g.term + ' — ' + g.expansion,
+          sub: g.definition,
+          run: function () {
+            activatePrimaryTab('tab-guides', false);
+            document.getElementById('glossaryCategoryFilter').value = 'all';
+            document.getElementById('glossarySearchInput').value = g.term;
+            renderGlossary();
+            document.getElementById('glossarySection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
       });
       quickBookmarks.forEach(function (b) {
         if ((b.name + ' ' + b.url).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
@@ -3550,6 +3808,16 @@
     document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
+  // Reference & Guides listeners (#1 Glossary, #2 Test Matcher, #9 DLA Authority)
+  document.getElementById('matcherSearchInput').addEventListener('input', Utils.debounce(renderTestMatcher, 90));
+  document.getElementById('matcherCategoryFilter').addEventListener('change', renderTestMatcher);
+  document.getElementById('glossarySearchInput').addEventListener('input', Utils.debounce(renderGlossary, 90));
+  document.getElementById('glossaryCategoryFilter').addEventListener('change', renderGlossary);
+  document.getElementById('openDlaAuthorityGuide').addEventListener('click', function () {
+    activatePrimaryTab('tab-guides', false);
+    document.getElementById('dlaAuthoritySection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   document.addEventListener('keydown', function (event) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -3578,6 +3846,7 @@
       else if (activeTabId === 'tab-jedec') jedecSearchInput.focus();
       else if (activeTabId === 'tab-industry') industrySearchInput.focus();
       else if (activeTabId === 'tab-tools') document.getElementById('decoderInput').focus();
+      else if (activeTabId === 'tab-guides') document.getElementById('matcherSearchInput').focus();
       else if (activeTabId === 'tab-links') document.getElementById('savedLinksSearch').focus();
       else {
         activatePrimaryTab('tab-search', false);
@@ -3601,6 +3870,12 @@
     } else if (event.key === 'Escape' && activeElement === document.getElementById('decoderInput')) {
       activeElement.value = '';
       renderPartDecoder();
+    } else if (event.key === 'Escape' && activeElement === document.getElementById('matcherSearchInput')) {
+      activeElement.value = '';
+      renderTestMatcher();
+    } else if (event.key === 'Escape' && activeElement === document.getElementById('glossarySearchInput')) {
+      activeElement.value = '';
+      renderGlossary();
     } else if (event.key === 'Escape' && activeElement === document.getElementById('savedLinksSearch')) {
       activeElement.value = '';
       renderSavedLinks();
