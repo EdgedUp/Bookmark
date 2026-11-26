@@ -5166,7 +5166,7 @@
       var fw = Math.max(p.footprintL || p.L, p.footprintW || p.W, p.H);
       return pkg3dState.trueScale ? Math.max(p.footprintL || p.L, p.L) : normSpan;
     });
-    var gap = pkg3dState.trueScale ? Math.max(2.5, Math.min(7, Math.max.apply(null, spans) * 0.18)) : 4.5;
+    var gap = pkg3dState.trueScale ? Math.max(4.5, Math.min(9, Math.max.apply(null, spans) * 0.25)) : 5.5;
     var totalSpanX = spans.reduce(function (a, b) { return a + b; }, 0) + gap * Math.max(0, pkgs.length - 1);
     var maxSpanY = Math.max.apply(null, pkgs.map(function (p) {
       return pkg3dState.trueScale ? Math.max(p.footprintW || p.W, p.W) : normSpan;
@@ -5213,7 +5213,7 @@
     // Collect 3D polygons for painter's sort
     var faces = [];
     function pushPoly(pts3d, fill, stroke) {
-      var p2 = pts3d.map(proj);
+      var p2 = pts3d.map(function (pt) { return proj(pt[0], pt[1], pt[2]); });
       var d = p2.reduce(function (s, p) { return s + p.depth; }, 0) / p2.length;
       faces.push({ pts: p2, depth: d, fill: fill, stroke: stroke });
     }
@@ -5449,31 +5449,61 @@
       }
     });
 
-    // Overlays: dimension callouts & package labels
-    labelAnchors.forEach(function (a) {
+    // Overlays: dimension callouts & pill-backed leader labels
+    labelAnchors.forEach(function (a, aIdx) {
       if (pkg3dState.showDims) {
-        var d1 = proj(a.ox - a.L / 2, a.fW / 2 + 0.6, 0);
-        var d2 = proj(a.ox + a.L / 2, a.fW / 2 + 0.6, 0);
+        var frontY = -a.fW / 2 - 1.1;
+        var d1 = proj(a.ox - a.L / 2, frontY, 0);
+        var d2 = proj(a.ox + a.L / 2, frontY, 0);
         ctx.strokeStyle = accentColor;
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(d1.x, d1.y);
         ctx.lineTo(d2.x, d2.y);
         ctx.stroke();
-        ctx.fillStyle = accentColor;
+        var dimText = a.pkg.L.toFixed(2) + ' × ' + a.pkg.W.toFixed(2) + ' mm';
+        var dmx = (d1.x + d2.x) / 2;
+        var dmy = Math.max(d1.y, d2.y) + 14;
         ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(a.pkg.L.toFixed(2) + ' × ' + a.pkg.W.toFixed(2) + ' mm', (d1.x + d2.x) / 2, Math.max(d1.y, d2.y) + 12);
+        ctx.fillStyle = bgPaper;
+        var tw = ctx.measureText(dimText).width + 8;
+        ctx.fillRect(dmx - tw / 2, dmy - 10, tw, 13);
+        ctx.fillStyle = accentColor;
+        ctx.fillText(dimText, dmx, dmy);
       }
       if (pkg3dState.showLabels) {
         var topP = proj(a.ox, 0, a.H);
-        ctx.fillStyle = inkColor;
-        ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
+        var lift = 28 + (aIdx % 2) * 26;
+        var lblY = Math.max(24, topP.y - lift);
+        ctx.strokeStyle = lineSoft;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(topP.x, topP.y - 2);
+        ctx.lineTo(topP.x, lblY + 12);
+        ctx.stroke();
+
+        var titleTxt = a.pkg.code;
+        var subTxt = 'H: ' + a.pkg.H.toFixed(2) + ' mm';
+        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        var w1 = ctx.measureText(titleTxt).width;
+        ctx.font = '500 9.5px system-ui, -apple-system, sans-serif';
+        var w2 = ctx.measureText(subTxt).width;
+        var boxW = Math.max(w1, w2) + 14;
+        var boxH = 26;
+        ctx.fillStyle = bgPaper;
+        ctx.strokeStyle = lineSoft;
+        ctx.lineWidth = 1;
+        ctx.fillRect(topP.x - boxW / 2, lblY - 12, boxW, boxH);
+        ctx.strokeRect(topP.x - boxW / 2, lblY - 12, boxW, boxH);
+
         ctx.textAlign = 'center';
-        ctx.fillText(a.pkg.code, topP.x, Math.max(16, topP.y - 12));
+        ctx.fillStyle = inkColor;
+        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        ctx.fillText(titleTxt, topP.x, lblY);
         ctx.fillStyle = mutedColor;
-        ctx.font = '500 10px system-ui, -apple-system, sans-serif';
-        ctx.fillText('H: ' + a.pkg.H.toFixed(2) + ' mm', topP.x, Math.max(28, topP.y));
+        ctx.font = '500 9.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(subTxt, topP.x, lblY + 11);
       }
     });
 
