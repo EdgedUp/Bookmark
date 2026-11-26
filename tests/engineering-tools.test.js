@@ -400,11 +400,22 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.guide39016.matrix.length, 8);
   assert.equal(sheets.guide39016.qciMatrix.length, 7);
 
-  assert.equal(Object.keys(Data.EEE_INST_002_OVERLAY).length, 13);
+  ['guide38999', 'guide49470', 'guide39006', 'guide83401'].forEach((k) => {
+    assert.ok(sheets[k]);
+    assert.ok(sheets[k].levels.length >= 2);
+    assert.equal(sheets[k].matrix.length, 8);
+    assert.equal(sheets[k].qciMatrix.length, 6);
+  });
+  assert.equal(sheets.outgassingThresholds.length, 3);
+  assert.equal(sheets.prohibitedMaterials.length, 6);
+
+  assert.equal(Object.keys(Data.EEE_INST_002_OVERLAY).length, 17);
+  assert.equal(Data.ENGINEERING_GLOSSARY.length, 103);
   assert.equal(Data.DERATING_RULES.length, 6);
 
   const decodedDiscrete = Tools.decodePartOrStandardNumber('JANTXV2N2222A', []);
   assert.equal(decodedDiscrete?.guideSpecId, 'prf19500');
+  assert.equal(Tools.decodePartOrStandardNumber('D38999/26WD35PN', [])?.guideSpecId, 'dtl38999');
 
   const bomAudit = Tools.auditBomPartNumbers('JANTXV2N2222A\nJANS1N4148-1\nD38999/26WD35PN', [], 'space');
   assert.equal(bomAudit.length, 3);
@@ -446,32 +457,28 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.ok(tmTut);
   assert.equal(tmTut.families.length, 6);
   assert.equal(tmTut.decisionRows.length, 6);
-  assert.equal(tmTut.quiz.length, 3);
 
   const rTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'prf55342-deep-dive');
   assert.ok(rTut);
   assert.equal(rTut.families.length, 6);
   assert.equal(rTut.decisionRows.length, 5);
-  assert.equal(rTut.quiz.length, 3);
 
   const taTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'tantalum-capacitors');
   assert.ok(taTut);
   assert.equal(taTut.families.length, 6);
   assert.equal(taTut.decisionRows.length, 4);
-  assert.equal(taTut.quiz.length, 3);
 
   const mlccTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'ceramic-mlcc');
   assert.ok(mlccTut);
   assert.equal(mlccTut.families.length, 6);
   assert.equal(mlccTut.decisionRows.length, 5);
-  assert.equal(mlccTut.quiz.length, 3);
   assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 20);
   Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
     assert.ok(tut.id && tut.title);
     assert.equal(tut.keyNumbers.length, 4);
     assert.ok(tut.families.length >= 4);
     assert.ok(tut.decisionRows.length >= 2);
-    assert.equal(tut.quiz.length, 3);
+    assert.equal(tut.quiz, undefined);
   });
 });
 

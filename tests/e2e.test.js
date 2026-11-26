@@ -360,8 +360,6 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.tutorialFamilyCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       out.tutorialBenchmarks = document.querySelectorAll('#tutorialBody .tutorial-benchmark').length;
       out.tutorialQuizCards = document.querySelectorAll('#tutorialBody .tutorial-quiz-card').length;
-      document.querySelector('#tutorialBody .tutorial-quiz-btn').click();
-      out.tutorialQuizFeedbackVisible = !document.querySelector('#tutorialBody .tutorial-quiz-feedback').hidden;
       document.querySelector('.tutorial-tab[data-tutorial="prf55342-deep-dive"]').click();
       out.tutorial55342Cards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       document.querySelector('.tutorial-tab[data-tutorial="tantalum-capacitors"]').click();
@@ -433,7 +431,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       appliedV.value = '';
       appliedV.dispatchEvent(new Event('input'));
 
-      // Deep tutorial search (matches pitfall / benchmark text, not just titles) + quiz score pill
+      // Deep tutorial search (matches pitfall / benchmark text, not just titles)
       document.getElementById('tab-guides').click();
       document.getElementById('subtab-tutorials').click();
       const deepFilter = document.getElementById('tutorialFilterInput');
@@ -442,11 +440,24 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.deepSearchTabs = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
       deepFilter.value = '';
       deepFilter.dispatchEvent(new Event('input'));
-      document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
-      out.quizScoreInitial = document.querySelector('#tutorialBody .tutorial-quiz-score')?.textContent || '';
-      document.querySelectorAll('#tutorialBody .tutorial-quiz-card').forEach((card) => card.querySelector('.tutorial-quiz-btn').click());
-      out.quizScoreAfter = document.querySelector('#tutorialBody .tutorial-quiz-score')?.textContent || '';
-      out.quizTabComplete = document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').classList.contains('is-quiz-complete');
+
+      // Interactive Screening Flow Comparison Diagram on MIL-PRF-19500 + MIL-DTL-38999 guide
+      document.getElementById('subtab-screening').click();
+      out.screeningTabCount = document.querySelectorAll('.screening-guide-tab').length;
+      document.querySelector('.screening-guide-tab[data-spec="dtl38999"]').click();
+      out.flowNodes38999 = document.querySelectorAll('#screeningGuideBody .screening-flow-node').length;
+      document.querySelector('.screening-guide-tab[data-spec="prf19500"]').click();
+      out.flowNodesAll = document.querySelectorAll('#screeningGuideBody .screening-flow-node').length;
+      out.flowSummary = document.querySelector('#screeningGuideBody .screening-flow-summary')?.textContent || '';
+      document.querySelector('#screeningGuideBody .screening-flow-diff-btn').click();
+      out.flowNodesDiff = document.querySelectorAll('#screeningGuideBody .screening-flow-node').length;
+      const lastDiffNode = document.querySelector('#screeningGuideBody .screening-flow-node:last-of-type');
+      if (lastDiffNode) lastDiffNode.click();
+      out.flowInspectorTitle = document.querySelector('#screeningGuideBody .screening-flow-inspector-head strong')?.textContent || '';
+
+      document.getElementById('subtab-cheatsheets').click();
+      document.querySelector('.cheat-sheet-tab[data-sheet="outgassing"]').click();
+      out.outgassingTables = document.querySelectorAll('#cheatSheetBody table').length;
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -529,7 +540,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet38535Tables, 3);
     assert.equal(result.cheatSheet123Tables, 3);
     assert.equal(result.cheatSheet39016Tables, 3);
-    assert.equal(result.screeningMlccVisible, 2);
+    assert.equal(result.screeningMlccVisible, 3);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.bomSampleRows, 8);
@@ -540,17 +551,20 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.stressOverall, 'FAIL');
     assert.equal(result.stressRows, 1);
     assert.ok(result.deepSearchTabs >= 1 && result.deepSearchTabs < 20, `deep search tabs: ${result.deepSearchTabs}`);
-    assert.match(result.quizScoreInitial, /3 questions/);
-    assert.match(result.quizScoreAfter, /Score: \d \/ 3/);
-    assert.equal(result.quizTabComplete, true);
+    assert.equal(result.screeningTabCount, 17);
+    assert.equal(result.flowNodes38999, 8);
+    assert.equal(result.outgassingTables, 2);
+    assert.equal(result.flowNodesAll, 10);
+    assert.match(result.flowSummary, /divergences between JAN and JANS/i);
+    assert.ok(result.flowNodesDiff >= 1 && result.flowNodesDiff < 10, `flowNodesDiff: ${result.flowNodesDiff}`);
+    assert.ok(result.flowInspectorTitle.length > 0);
     assert.ok(result.deratingCards >= 3);
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
-    assert.equal(result.glossaryTotalCards, 50);
+    assert.equal(result.glossaryTotalCards, 103);
     assert.equal(result.tutorialFamilyCards, 6);
     assert.equal(result.tutorialBenchmarks, 4);
-    assert.equal(result.tutorialQuizCards, 3);
-    assert.equal(result.tutorialQuizFeedbackVisible, true);
+    assert.equal(result.tutorialQuizCards, 0);
     assert.equal(result.tutorial55342Cards, 6);
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);

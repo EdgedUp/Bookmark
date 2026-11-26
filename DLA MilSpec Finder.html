@@ -783,6 +783,7 @@
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="outgassing" aria-selected="false">Outgassing &amp; Prohibited Materials</button>
           </div>
           <div id="cheatSheetBody" class="cheat-sheet-body"></div>
         </section>
@@ -802,10 +803,10 @@
           </div>
           <div class="tutorial-filter-bar">
             <label class="tutorial-filter-field">
-              <span>Filter 13 MIL-PRF specs</span>
-              <input id="screeningFilterInput" type="search" autocomplete="off" placeholder="e.g. 38535, MLCC, tantalum, resistor, relay, magnetics">
+              <span>Filter 17 MIL-PRF specs</span>
+              <input id="screeningFilterInput" type="search" autocomplete="off" placeholder="e.g. 38535, 38999, 49470, 39006, 83401, MLCC, tantalum, resistor">
             </label>
-            <span id="screeningFilterCount" class="jedec-result-count" role="status" aria-live="polite">13 specs available</span>
+            <span id="screeningFilterCount" class="jedec-result-count" role="status" aria-live="polite">17 specs available</span>
           </div>
           <div class="cheat-sheet-tabs screening-guide-tabs" role="tablist" aria-label="MIL-SPEC screening and QCI guides">
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf38535" aria-selected="false">MIL-PRF-38535 (QML ICs)</button>
@@ -813,10 +814,14 @@
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf19500" aria-selected="false">MIL-PRF-19500 (Discretes)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32535" aria-selected="true">MIL-PRF-32535 (BME MLCC)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf123" aria-selected="false">MIL-PRF-123 / 55681 (PME MLCC)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf49470" aria-selected="false">MIL-PRF-49470 (SMPS MLCC)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55342" aria-selected="false">MIL-PRF-55342 (Chip Resistors)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf83401" aria-selected="false">MIL-PRF-83401 (R-Networks)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55365" aria-selected="false">MIL-PRF-55365 (CWR Tantalum)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32700" aria-selected="false">MIL-PRF-32700 (Polymer Ta)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf39006" aria-selected="false">MIL-PRF-39006 (Wet Ta)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55310" aria-selected="false">MIL-PRF-55310 (Oscillators)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="dtl38999" aria-selected="false">MIL-DTL-38999 (Circular Conn)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="dtl83513" aria-selected="false">MIL-DTL-83513 (Micro-D)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf27" aria-selected="false">MIL-PRF-27 (Magnetics)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="std981" aria-selected="false">MIL-STD-981 (Space Magnetics)</button>

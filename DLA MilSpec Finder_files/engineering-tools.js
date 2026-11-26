@@ -454,7 +454,11 @@
     { re: /981/, id: 'std981' },
     { re: /32700/, id: 'prf32700' },
     { re: /123|55681|CDR/, id: 'prf123' },
-    { re: /39016|83536/, id: 'prf39016' }
+    { re: /39016|83536/, id: 'prf39016' },
+    { re: /38999/, id: 'dtl38999' },
+    { re: /49470|87106/, id: 'prf49470' },
+    { re: /39006|CLR/, id: 'prf39006' },
+    { re: /83401/, id: 'prf83401' }
   ];
 
   function resolveGuideSpecId(decoded) {

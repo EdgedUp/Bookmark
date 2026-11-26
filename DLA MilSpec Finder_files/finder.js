@@ -3959,6 +3959,46 @@
           appendCell(tr, row.guidance, false);
         }
       ));
+    } else if (sheetId === 'outgassing') {
+      var relOut = document.createElement('div');
+      relOut.className = 'cheat-sheet-links';
+      var relOutLbl = document.createElement('span');
+      relOutLbl.textContent = 'Related specs:';
+      relOut.appendChild(relOutLbl);
+      ['NASA-STD-8739.10', 'MIL-DTL-38999', 'MIL-DTL-83513', 'SAE GEIA-STD-0005-2'].forEach(function (s) {
+        relOut.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(relOut);
+
+      var hOut = document.createElement('h3');
+      hOut.className = 'cheat-sheet-subheading';
+      hOut.textContent = 'ASTM E595 / NASA SP-R-0022A / ECSS-Q-ST-70-02C Vacuum Outgassing Limits';
+      container.appendChild(hOut);
+      container.appendChild(buildCheatTable(
+        ['Zone / Application', 'Max TML', 'Max CVCM', 'Test / Bakeout Conditions', 'Engineering Notes'],
+        ENGINEERING_CHEAT_SHEETS.outgassingThresholds || [],
+        function (tr, row) {
+          appendCell(tr, row.metric, true);
+          appendCell(tr, row.tml, true);
+          appendCell(tr, row.cvcm, true);
+          appendCell(tr, row.testCond, false);
+          appendCell(tr, row.note, false);
+        }
+      ));
+
+      var hPro = document.createElement('h3');
+      hPro.className = 'cheat-sheet-subheading';
+      hPro.textContent = 'Prohibited & Restricted Materials / Finishes for Spaceflight & Hi-Rel Electronics';
+      container.appendChild(hPro);
+      container.appendChild(buildCheatTable(
+        ['Material / Finish', 'Primary Failure / Contamination Risk', 'Procurement & Parts-Control Rule'],
+        ENGINEERING_CHEAT_SHEETS.prohibitedMaterials || [],
+        function (tr, row) {
+          appendCell(tr, row.material, true);
+          appendCell(tr, row.risk, false);
+          appendCell(tr, row.rule, false);
+        }
+      ));
     }
   }
 
@@ -4067,8 +4107,332 @@
         matrixTitle: 'MIL-PRF-39016 / 83536 Sequential Screening Matrix by Pedigree',
         qciTitle: 'MIL-PRF-39016 / 83536 Qualification & QCI Inspection Groupings (Groups A, B, C)',
         data: ENGINEERING_CHEAT_SHEETS.guide39016 || {}
+      },
+      dtl38999: {
+        shortLabel: 'MIL-DTL-38999 (Circular Conn)',
+        specs: ['MIL-DTL-38999', 'MIL-DTL-83513', 'MIL-STD-202'],
+        levelTitle: 'MIL-DTL-38999 (Circular Connectors) — Class W (Cd) vs. Class F/Z (Ni/Zn-Ni) vs. Class K/N/G (Space)',
+        matrixTitle: 'MIL-DTL-38999 Sequential Screening & Outgassing Matrix by Pedigree',
+        qciTitle: 'MIL-DTL-38999 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide38999 || {}
+      },
+      prf49470: {
+        shortLabel: 'MIL-PRF-49470 (SMPS MLCC)',
+        specs: ['MIL-PRF-49470', 'MIL-PRF-32535', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-49470 (Stacked SMPS MLCCs / DSCC 87106) — Level B vs. Level T (Space)',
+        matrixTitle: 'MIL-PRF-49470 Sequential Screening & CSAM Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-49470 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide49470 || {}
+      },
+      prf39006: {
+        shortLabel: 'MIL-PRF-39006 (Wet Ta)',
+        specs: ['MIL-PRF-39006', 'MIL-PRF-55365', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-39006 (Wet Slug Tantalum) — CLR79/81 (ER) vs. All-Ta CLR90/91 (Space)',
+        matrixTitle: 'MIL-PRF-39006 Sequential Screening & X-Ray Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-39006 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide39006 || {}
+      },
+      prf83401: {
+        shortLabel: 'MIL-PRF-83401 (R-Networks)',
+        specs: ['MIL-PRF-83401', 'MIL-PRF-55342', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-83401 (Resistor Networks) — Char K/M vs. Char C/H vs. Space Screened',
+        matrixTitle: 'MIL-PRF-83401 Sequential Screening & Hermeticity Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-83401 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide83401 || {}
       }
     };
+  }
+
+  function buildScreeningFlowDiagram(gData) {
+    var cols = (gData && gData.pedigreeColumns) || [];
+    var matrix = (gData && gData.matrix) || [];
+    if (!cols.length || !matrix.length) return null;
+
+    var card = document.createElement('section');
+    card.className = 'screening-flow-card';
+    card.setAttribute('aria-label', 'Interactive screening flow comparison diagram');
+
+    var tierAKey = cols[0].key;
+    var tierBKey = cols[cols.length - 1].key;
+    var diffOnly = false;
+    var selectedSeq = null;
+
+    var head = document.createElement('div');
+    head.className = 'screening-flow-head';
+    var titleWrap = document.createElement('div');
+    var hTitle = document.createElement('h3');
+    hTitle.className = 'cheat-sheet-subheading';
+    hTitle.textContent = 'Interactive Screening Flow Comparison';
+    var hSub = document.createElement('p');
+    hSub.className = 'screening-flow-sub';
+    hSub.textContent = 'Compare sequential 100% screening gates between two assurance tiers. Click any gate to inspect engineering requirements and divergences.';
+    titleWrap.appendChild(hTitle);
+    titleWrap.appendChild(hSub);
+    head.appendChild(titleWrap);
+
+    var controls = document.createElement('div');
+    controls.className = 'screening-flow-controls';
+
+    var selA = document.createElement('select');
+    selA.className = 'screening-flow-select';
+    selA.setAttribute('aria-label', 'Baseline Tier A');
+    var selB = document.createElement('select');
+    selB.className = 'screening-flow-select';
+    selB.setAttribute('aria-label', 'Target Tier B');
+
+    cols.forEach(function (c) {
+      var oA = document.createElement('option');
+      oA.value = c.key;
+      oA.textContent = c.label;
+      selA.appendChild(oA);
+
+      var oB = document.createElement('option');
+      oB.value = c.key;
+      oB.textContent = c.label;
+      selB.appendChild(oB);
+    });
+    selA.value = tierAKey;
+    selB.value = tierBKey;
+
+    var lblA = document.createElement('label');
+    lblA.className = 'screening-flow-field';
+    var spA = document.createElement('span');
+    spA.textContent = 'Tier A';
+    lblA.appendChild(spA);
+    lblA.appendChild(selA);
+
+    var lblB = document.createElement('label');
+    lblB.className = 'screening-flow-field';
+    var spB = document.createElement('span');
+    spB.textContent = 'Tier B';
+    lblB.appendChild(spB);
+    lblB.appendChild(selB);
+
+    var diffBtn = document.createElement('button');
+    diffBtn.type = 'button';
+    diffBtn.className = 'export-button screening-flow-diff-btn';
+    diffBtn.setAttribute('aria-pressed', 'false');
+    diffBtn.textContent = 'Divergences only';
+
+    controls.appendChild(lblA);
+    controls.appendChild(lblB);
+    controls.appendChild(diffBtn);
+    head.appendChild(controls);
+    card.appendChild(head);
+
+    var summary = document.createElement('p');
+    summary.className = 'screening-flow-summary';
+    summary.setAttribute('role', 'status');
+    card.appendChild(summary);
+
+    var pipeline = document.createElement('div');
+    pipeline.className = 'screening-flow-pipeline';
+    card.appendChild(pipeline);
+
+    var inspector = document.createElement('div');
+    inspector.className = 'screening-flow-inspector';
+    inspector.setAttribute('aria-live', 'polite');
+    card.appendChild(inspector);
+
+    function isGateDiff(row) {
+      var cA = row[tierAKey] || { status: 'none', label: '—' };
+      var cB = row[tierBKey] || { status: 'none', label: '—' };
+      return cA.status !== cB.status || cA.label !== cB.label;
+    }
+
+    function renderFlow() {
+      var colA = cols.find(function (c) { return c.key === tierAKey; }) || cols[0];
+      var colB = cols.find(function (c) { return c.key === tierBKey; }) || cols[cols.length - 1];
+      var diffCount = matrix.filter(isGateDiff).length;
+      var visibleRows = diffOnly ? matrix.filter(isGateDiff) : matrix;
+
+      summary.textContent = matrix.length + ' sequential screening gates · '
+        + (tierAKey === tierBKey
+          ? 'Select two different tiers to highlight divergences.'
+          : diffCount + ' divergence' + (diffCount === 1 ? '' : 's') + ' between ' + colA.label + ' and ' + colB.label + '.');
+
+      if (!visibleRows.length) {
+        selectedSeq = null;
+      } else if (!visibleRows.some(function (r) { return r.seq === selectedSeq; })) {
+        var firstDiff = visibleRows.find(isGateDiff);
+        selectedSeq = (firstDiff || visibleRows[0]).seq;
+      }
+
+      pipeline.replaceChildren();
+      if (!visibleRows.length) {
+        var emptyP = document.createElement('p');
+        emptyP.className = 'screening-flow-empty';
+        emptyP.textContent = 'No divergences between ' + colA.label + ' and ' + colB.label + ' in the 100% screening sequence.';
+        pipeline.appendChild(emptyP);
+      } else {
+        visibleRows.forEach(function (row, idx) {
+          var diff = isGateDiff(row);
+          var cA = row[tierAKey] || { status: 'none', label: '—' };
+          var cB = row[tierBKey] || { status: 'none', label: '—' };
+
+          var node = document.createElement('button');
+          node.type = 'button';
+          node.className = 'screening-flow-node'
+            + (diff ? ' is-diff' : '')
+            + (row.seq === selectedSeq ? ' is-active' : '');
+          node.setAttribute('data-seq', String(row.seq));
+          node.setAttribute('aria-pressed', row.seq === selectedSeq ? 'true' : 'false');
+
+          var top = document.createElement('div');
+          top.className = 'screening-flow-node-top';
+          var gateNum = document.createElement('span');
+          gateNum.className = 'screening-flow-seq';
+          gateNum.textContent = 'Gate ' + row.seq;
+          top.appendChild(gateNum);
+          if (diff) {
+            var delta = document.createElement('span');
+            delta.className = 'screening-flow-delta';
+            delta.textContent = 'Δ';
+            delta.title = 'Tier A and Tier B differ at this gate';
+            top.appendChild(delta);
+          }
+          node.appendChild(top);
+
+          var stepEl = document.createElement('strong');
+          stepEl.className = 'screening-flow-step';
+          stepEl.textContent = row.step;
+          node.appendChild(stepEl);
+
+          var methEl = document.createElement('span');
+          methEl.className = 'screening-flow-method';
+          methEl.textContent = row.method;
+          node.appendChild(methEl);
+
+          var pills = document.createElement('div');
+          pills.className = 'screening-flow-pills';
+
+          var pA = document.createElement('span');
+          pA.className = 'screening-flow-tier-pill';
+          var pALbl = document.createElement('em');
+          pALbl.textContent = colA.label.split(' ')[0] + ':';
+          var pABadge = document.createElement('span');
+          pABadge.className = 'cheat-badge cheat-badge--' + cA.status;
+          pABadge.textContent = cA.label;
+          pA.appendChild(pALbl);
+          pA.appendChild(pABadge);
+          pills.appendChild(pA);
+
+          if (tierAKey !== tierBKey) {
+            var pB = document.createElement('span');
+            pB.className = 'screening-flow-tier-pill';
+            var pBLbl = document.createElement('em');
+            pBLbl.textContent = colB.label.split(' ')[0] + ':';
+            var pBBadge = document.createElement('span');
+            pBBadge.className = 'cheat-badge cheat-badge--' + cB.status;
+            pBBadge.textContent = cB.label;
+            pB.appendChild(pBLbl);
+            pB.appendChild(pBBadge);
+            pills.appendChild(pB);
+          }
+
+          node.appendChild(pills);
+          node.addEventListener('click', function () {
+            selectedSeq = row.seq;
+            renderFlow();
+          });
+          pipeline.appendChild(node);
+
+          if (idx < visibleRows.length - 1) {
+            var arrow = document.createElement('span');
+            arrow.className = 'screening-flow-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.textContent = '→';
+            pipeline.appendChild(arrow);
+          }
+        });
+      }
+
+      // Inspector panel for selected gate
+      inspector.replaceChildren();
+      var activeRow = visibleRows.find(function (r) { return r.seq === selectedSeq; });
+      if (!activeRow) {
+        inspector.hidden = true;
+        return;
+      }
+      inspector.hidden = false;
+      var iDiff = isGateDiff(activeRow);
+      var iA = activeRow[tierAKey] || { status: 'none', label: '—' };
+      var iB = activeRow[tierBKey] || { status: 'none', label: '—' };
+
+      var iHead = document.createElement('div');
+      iHead.className = 'screening-flow-inspector-head';
+      var iTitle = document.createElement('strong');
+      iTitle.textContent = 'Gate ' + activeRow.seq + ' · ' + activeRow.step + ' (' + activeRow.method + ')';
+      iHead.appendChild(iTitle);
+
+      var iTag = document.createElement('span');
+      iTag.className = 'screening-flow-status-tag ' + (iDiff ? 'is-diff' : 'is-same');
+      iTag.textContent = iDiff ? 'Δ Gate diverges between tiers' : 'Identical across selected tiers';
+      iHead.appendChild(iTag);
+
+      var tmMatch = String(activeRow.method || '').match(/\b(?:TM|Method)\s*([0-9]{3,4}(?:\.[0-9]+)?)/i);
+      if (tmMatch) {
+        var tmBtn = document.createElement('button');
+        tmBtn.type = 'button';
+        tmBtn.className = 'open-button';
+        tmBtn.textContent = 'Search TM ' + tmMatch[1] + ' →';
+        tmBtn.addEventListener('click', function () {
+          openTestMethodSearch(tmMatch[1]);
+        });
+        iHead.appendChild(tmBtn);
+      }
+      inspector.appendChild(iHead);
+
+      var iDetail = document.createElement('p');
+      iDetail.className = 'screening-flow-inspector-detail';
+      iDetail.textContent = activeRow.detail;
+      inspector.appendChild(iDetail);
+
+      var iCompare = document.createElement('div');
+      iCompare.className = 'screening-flow-inspector-compare';
+      var boxA = document.createElement('div');
+      boxA.className = 'screening-flow-compare-box';
+      var bATitle = document.createElement('span');
+      bATitle.textContent = colA.label;
+      var bABadge = document.createElement('span');
+      bABadge.className = 'cheat-badge cheat-badge--' + iA.status;
+      bABadge.textContent = iA.label;
+      boxA.appendChild(bATitle);
+      boxA.appendChild(bABadge);
+      iCompare.appendChild(boxA);
+
+      if (tierAKey !== tierBKey) {
+        var boxB = document.createElement('div');
+        boxB.className = 'screening-flow-compare-box';
+        var bBTitle = document.createElement('span');
+        bBTitle.textContent = colB.label;
+        var bBBadge = document.createElement('span');
+        bBBadge.className = 'cheat-badge cheat-badge--' + iB.status;
+        bBBadge.textContent = iB.label;
+        boxB.appendChild(bBTitle);
+        boxB.appendChild(bBBadge);
+        iCompare.appendChild(boxB);
+      }
+      inspector.appendChild(iCompare);
+    }
+
+    selA.addEventListener('change', function () {
+      tierAKey = selA.value;
+      renderFlow();
+    });
+    selB.addEventListener('change', function () {
+      tierBKey = selB.value;
+      renderFlow();
+    });
+    diffBtn.addEventListener('click', function () {
+      diffOnly = !diffOnly;
+      diffBtn.setAttribute('aria-pressed', diffOnly ? 'true' : 'false');
+      diffBtn.classList.toggle('is-active', diffOnly);
+      renderFlow();
+    });
+
+    renderFlow();
+    return card;
   }
 
   function renderScreeningGuidePane(targetEl, specId, showOverlay) {
@@ -4123,6 +4487,9 @@
         appendCell(tr, row.qci, false);
       }
     ));
+
+    var flowDiagram = buildScreeningFlowDiagram(gData);
+    if (flowDiagram) targetEl.appendChild(flowDiagram);
 
     var hMat = document.createElement('h3');
     hMat.className = 'cheat-sheet-subheading';
@@ -4370,7 +4737,6 @@
   }
 
   var tutorialSearchCache = {};
-  var tutorialQuizState = {}; // { [tutorialId]: { [questionIdx]: true|false } } — session only
 
   function getTutorialSearchText(t) {
     if (tutorialSearchCache[t.id]) return tutorialSearchCache[t.id];
@@ -4444,12 +4810,6 @@
       btn.setAttribute('data-tutorial', tut.id);
       btn.setAttribute('aria-selected', tut.id === activeTutorialId ? 'true' : 'false');
       btn.textContent = num + ' · ' + tut.title;
-      var tq = tutorialQuizState[tut.id];
-      if (tq && tut.quiz && tut.quiz.length && Object.keys(tq).length >= tut.quiz.length) {
-        btn.classList.add('is-quiz-complete');
-        btn.title = 'Quiz completed this session';
-        btn.textContent += ' ✓';
-      }
       btn.addEventListener('click', function () {
         renderTutorials(tut.id);
       });
@@ -4683,93 +5043,6 @@
         ul.appendChild(li);
       });
       body.appendChild(ul);
-    }
-
-    // Check Your Understanding Quiz
-    if (selected.quiz && selected.quiz.length) {
-      var qHead = document.createElement('div');
-      qHead.className = 'tutorial-quiz-head';
-      var qTitle = document.createElement('h3');
-      qTitle.className = 'cheat-sheet-subhead';
-      qTitle.textContent = '4. Check Your Understanding';
-      var qScore = document.createElement('span');
-      qScore.className = 'tutorial-quiz-score';
-      qScore.setAttribute('role', 'status');
-      qScore.setAttribute('aria-live', 'polite');
-      var qReset = document.createElement('button');
-      qReset.type = 'button';
-      qReset.className = 'export-button tutorial-quiz-reset';
-      qReset.textContent = 'Reset quiz';
-      qHead.appendChild(qTitle);
-      qHead.appendChild(qScore);
-      qHead.appendChild(qReset);
-      body.appendChild(qHead);
-
-      var quizState = tutorialQuizState[selected.id] || (tutorialQuizState[selected.id] = {});
-      var totalQ = selected.quiz.length;
-      var updateScore = function () {
-        var answered = Object.keys(quizState).length;
-        var correct = Object.keys(quizState).filter(function (k) { return quizState[k]; }).length;
-        qScore.textContent = answered
-          ? 'Score: ' + correct + ' / ' + totalQ + (answered < totalQ ? ' · ' + (totalQ - answered) + ' remaining' : correct === totalQ ? ' · Perfect!' : ' · Complete')
-          : totalQ + ' questions · first answer counts';
-        qScore.classList.toggle('is-perfect', answered === totalQ && correct === totalQ);
-        qReset.hidden = answered === 0;
-        if (answered >= totalQ) {
-          var doneTab = tabsWrap.querySelector('[data-tutorial="' + selected.id + '"]');
-          if (doneTab && !doneTab.classList.contains('is-quiz-complete')) {
-            doneTab.classList.add('is-quiz-complete');
-            doneTab.title = 'Quiz completed this session';
-            doneTab.textContent += ' ✓';
-          }
-        }
-      };
-      qReset.addEventListener('click', function () {
-        tutorialQuizState[selected.id] = {};
-        renderTutorials(selected.id);
-      });
-
-      var qList = document.createElement('div');
-      qList.className = 'tutorial-quiz-list';
-      selected.quiz.forEach(function (qItem, idx) {
-        var qCard = document.createElement('div');
-        qCard.className = 'tutorial-quiz-card';
-        var qText = document.createElement('strong');
-        qText.textContent = 'Q' + (idx + 1) + ': ' + qItem.question;
-        qCard.appendChild(qText);
-
-        var optWrap = document.createElement('div');
-        optWrap.className = 'tutorial-quiz-options';
-        var fb = document.createElement('p');
-        fb.className = 'tutorial-quiz-feedback';
-        fb.hidden = true;
-
-        qItem.options.forEach(function (opt) {
-          var oBtn = document.createElement('button');
-          oBtn.type = 'button';
-          oBtn.className = 'tutorial-quiz-btn';
-          oBtn.textContent = opt.text;
-          oBtn.addEventListener('click', function () {
-            Array.prototype.forEach.call(optWrap.querySelectorAll('.tutorial-quiz-btn'), function (b) {
-              b.classList.remove('is-correct', 'is-wrong');
-            });
-            oBtn.classList.add(opt.correct ? 'is-correct' : 'is-wrong');
-            fb.textContent = opt.feedback;
-            fb.hidden = false;
-            if (!Object.prototype.hasOwnProperty.call(quizState, idx)) {
-              quizState[idx] = !!opt.correct;
-              updateScore();
-            }
-          });
-          optWrap.appendChild(oBtn);
-        });
-
-        qCard.appendChild(optWrap);
-        qCard.appendChild(fb);
-        qList.appendChild(qCard);
-      });
-      body.appendChild(qList);
-      updateScore();
     }
 
     // Previous / Next Playbook Navigation
@@ -5329,7 +5602,7 @@
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & quiz', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Ceramic Capacitors (BME & PME MLCC)', sub: '32535 / 123 / 55681, Class I vs II DC bias, flex cracking, LVH & ultrasonic CSAM screening', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('ceramic-mlcc'); } },
