@@ -3900,7 +3900,13 @@
       activeCheatSheet === 'prf32535' ||
       activeCheatSheet === 'prf55342' ||
       activeCheatSheet === 'prf55365' ||
-      activeCheatSheet === 'prf19500'
+      activeCheatSheet === 'prf19500' ||
+      activeCheatSheet === 'prf38534' ||
+      activeCheatSheet === 'prf55310' ||
+      activeCheatSheet === 'dtl83513' ||
+      activeCheatSheet === 'prf27' ||
+      activeCheatSheet === 'std981' ||
+      activeCheatSheet === 'prf32700'
     ) {
       var guideMeta = {
         prf32535: {
@@ -3930,6 +3936,48 @@
           matrixTitle: 'MIL-PRF-19500 Sequential Screening & Inspection Matrix by Pedigree (MIL-STD-750)',
           qciTitle: 'MIL-PRF-19500 Qualification & QCI Inspection Groupings (Groups A–E)',
           data: ENGINEERING_CHEAT_SHEETS.guide19500 || {}
+        },
+        prf38534: {
+          specs: ['MIL-PRF-38534', 'MIL-STD-883', 'MIL-PRF-38535'],
+          levelTitle: 'MIL-PRF-38534 (Hybrid Microcircuits & MCMs) — Class H (Military) vs. Class K (Space)',
+          matrixTitle: 'MIL-PRF-38534 Sequential Screening & Element Evaluation Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-38534 Qualification & QCI Inspection Groupings (Groups A–D)',
+          data: ENGINEERING_CHEAT_SHEETS.guide38534 || {}
+        },
+        prf55310: {
+          specs: ['MIL-PRF-55310', 'MIL-PRF-38534', 'MIL-STD-883'],
+          levelTitle: 'MIL-PRF-55310 (Crystal Oscillators) — Class B (Military) vs. Class S (Space)',
+          matrixTitle: 'MIL-PRF-55310 Sequential Screening & Inspection Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-55310 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide55310 || {}
+        },
+        dtl83513: {
+          specs: ['MIL-DTL-83513', 'MIL-STD-202', 'MIL-DTL-38999'],
+          levelTitle: 'MIL-DTL-83513 (Micro-D Connectors) — Standard Military vs. Space-Grade (Mod 429)',
+          matrixTitle: 'MIL-DTL-83513 Sequential Screening & Outgassing Matrix by Pedigree',
+          qciTitle: 'MIL-DTL-83513 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide83513 || {}
+        },
+        prf27: {
+          specs: ['MIL-PRF-27', 'MIL-STD-202', 'MIL-STD-981'],
+          levelTitle: 'MIL-PRF-27 (Transformers & Inductors) — Level M (Std) vs. Level C/T (High-Rel)',
+          matrixTitle: 'MIL-PRF-27 Sequential Screening & Inspection Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-27 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide27 || {}
+        },
+        std981: {
+          specs: ['MIL-STD-981', 'MIL-PRF-27', 'MIL-STD-202'],
+          levelTitle: 'MIL-STD-981 (Custom Space Magnetics) — Class B (Mil) vs. Class S (Space Flight)',
+          matrixTitle: 'MIL-STD-981 Sequential Screening & Manufacturing Matrix by Pedigree',
+          qciTitle: 'MIL-STD-981 Lot Qualification & QCI Inspection Groupings (Groups A & B)',
+          data: ENGINEERING_CHEAT_SHEETS.guide981 || {}
+        },
+        prf32700: {
+          specs: ['MIL-PRF-32700', 'MIL-PRF-55365', 'MIL-STD-202'],
+          levelTitle: 'MIL-PRF-32700 (Polymer Tantalum Chips) — Level M (Std) vs. Level T (Space)',
+          matrixTitle: 'MIL-PRF-32700 Sequential Screening & PRAM Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-32700 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide32700 || {}
         }
       }[activeCheatSheet];
 
@@ -4342,6 +4390,12 @@
       { type: 'Guide', title: 'MIL-PRF-55342 Screening Guide (Chip Resistors)', sub: 'Product Levels C, M/P/R/S, T (Space), thermal shock, power conditioning & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf55342'); } },
       { type: 'Guide', title: 'MIL-PRF-55365 Screening Guide (CWR Tantalum)', sub: 'Weibull B/C/D, ER M/P/R/S, Space Level T, Surge Options A/B/C & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf55365'); } },
       { type: 'Guide', title: 'MIL-PRF-19500 Screening Guide (Discretes)', sub: 'JAN / JANTX / JANTXV / JANS / JANHC / JANKC, MIL-STD-750 flow, App D/E & Groups A–E', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf19500'); } },
+      { type: 'Guide', title: 'MIL-PRF-38534 Screening Guide (Hybrids & MCMs)', sub: 'Class H vs Class K, Element Eval App C, PIND, burn-in, X-ray & Groups A–D', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf38534'); } },
+      { type: 'Guide', title: 'MIL-PRF-55310 Screening Guide (Crystal Oscillators)', sub: 'Class B vs Class S, swept quartz, PIND, aging, RGA & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf55310'); } },
+      { type: 'Guide', title: 'MIL-DTL-83513 Screening Guide (Micro-D Connectors)', sub: 'Std Mil vs Space-Grade (Mod 429), ASTM E595 outgassing & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('dtl83513'); } },
+      { type: 'Guide', title: 'MIL-PRF-27 Screening Guide (Transformers & Inductors)', sub: 'Level M vs C/T, Grade 4/5/6, thermal shock, corona, seal & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf27'); } },
+      { type: 'Guide', title: 'MIL-STD-981 Screening Guide (Custom Space Magnetics)', sub: 'Class B vs Class S, SLDC, outgassing, 25-cyc thermal shock, X-ray & Groups A/B', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('std981'); } },
+      { type: 'Guide', title: 'MIL-PRF-32700 Screening Guide (Polymer Tantalum)', sub: 'Level M vs Level T (Space), voltage aging, Surge Opt C, PRAM & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('prf32700'); } },
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },

@@ -363,6 +363,30 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.guide19500.pedigreeColumns.length, 4);
   assert.equal(sheets.guide19500.matrix.length, 10);
   assert.equal(sheets.guide19500.qciMatrix.length, 12);
+  assert.equal(sheets.guide38534.levels.length, 2);
+  assert.equal(sheets.guide38534.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide38534.matrix.length, 10);
+  assert.equal(sheets.guide38534.qciMatrix.length, 9);
+  assert.equal(sheets.guide55310.levels.length, 2);
+  assert.equal(sheets.guide55310.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide55310.matrix.length, 10);
+  assert.equal(sheets.guide55310.qciMatrix.length, 8);
+  assert.equal(sheets.guide83513.levels.length, 2);
+  assert.equal(sheets.guide83513.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide83513.matrix.length, 8);
+  assert.equal(sheets.guide83513.qciMatrix.length, 7);
+  assert.equal(sheets.guide27.levels.length, 2);
+  assert.equal(sheets.guide27.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide27.matrix.length, 8);
+  assert.equal(sheets.guide27.qciMatrix.length, 9);
+  assert.equal(sheets.guide981.levels.length, 2);
+  assert.equal(sheets.guide981.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide981.matrix.length, 8);
+  assert.equal(sheets.guide981.qciMatrix.length, 8);
+  assert.equal(sheets.guide32700.levels.length, 2);
+  assert.equal(sheets.guide32700.pedigreeColumns.length, 2);
+  assert.equal(sheets.guide32700.matrix.length, 7);
+  assert.equal(sheets.guide32700.qciMatrix.length, 10);
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {

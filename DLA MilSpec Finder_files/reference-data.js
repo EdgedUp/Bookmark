@@ -1943,6 +1943,192 @@
         { group: 'Group E · Sub 1/2', step: 'Qual Thermal Shock, Mechanical & 1,000-hr Life', method: 'App. E Table E-IX', detail: 'Initial qualification & major design/process change verification', jan: { status: 'req', label: '☑ Qual' }, jantx: { status: 'req', label: '☑ Qual' }, jantxv: { status: 'req', label: '☑ Qual' }, jans: { status: 'req', label: '☑ Qual' } },
         { group: 'Group E · SEE', step: 'Single Event Effects (Heavy Ion / Proton)', method: 'MIL-STD-750 TM 1080', detail: 'SEB / SEGR / SEL characterization when specified', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'none', label: '—' }, jans: { status: 'opt', label: '★ If SEE' } }
       ]
+    },
+    guide38534: {
+      levels: [
+        { level: 'Class H (Military)', target: 'Military / Aerospace & Defense Hybrids / MCMs', screening: 'Element eval (Class H), 100% pre-cap visual, temp cycle, constant accel, burn-in (160 hr), seal, final electricals', qci: 'Group A (in-line/lot), Group B (in-line/lot), Group C (1st lot / changes), Group D (via element eval)' },
+        { level: 'Class K (Space)', target: 'Spacecraft, Launch & Critical Flight Hybrids / MCMs', screening: 'Stringent Element Eval (240-hr die burn-in, SEM, WLA), 100% non-destr bond pull, pre-cap, PIND, 2× burn-in (160+160 or 320 hr), X-ray, PDA ≤2%', qci: 'Group A (lot), Group B (end-of-line), Group C (1st lot / changes), Group D + RHA options' }
+      ],
+      pedigreeColumns: [
+        { key: 'h', label: 'Class H (Mil)' },
+        { key: 'k', label: 'Class K (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Element Evaluation (Die, Passives, Substrates)', method: 'MIL-PRF-38534 App. C', detail: 'Wire-bond/die-shear sample, SEM & 240-hr +125 °C burn-in on Class K active die', h: { status: 'sample', label: '◐ Cond H' }, k: { status: 'req', label: '☑ Cond K' } },
+        { seq: 2, step: 'Nondestructive Wire-Bond Pull', method: 'MIL-STD-883 TM 2023', detail: '100% bond pull on all internal wire bonds before pre-cap', h: { status: 'opt', label: '★ Sample/Opt' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Internal Visual (Pre-Cap)', method: 'MIL-STD-883 TM 2017', detail: '100% microscopic hybrid die, passive, substrate & wire inspection', h: { status: 'req', label: '☑ 100%' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Temperature Cycling', method: 'MIL-STD-883 TM 1010', detail: '10 cycles −65 °C to +150 °C (Cond C)', h: { status: 'req', label: '☑ 100%' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Constant Acceleration', method: 'MIL-STD-883 TM 2001', detail: 'Centrifuge stress (typically 3,000–5,000 g Y1 for large hybrids)', h: { status: 'req', label: '☑ 100%' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'PIND (Particle Impact Noise)', method: 'MIL-STD-883 TM 2020', detail: 'Acoustic detection of loose conductive particles in sealed cavity', h: { status: 'opt', label: '★ If Spec' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Pre-Burn-In Electricals & Burn-In + PDA', method: 'TM 1015', detail: 'Class H: 160 hr @ +125 °C (PDA ≤10%); Class K: 320 hr (2×160 hr, PDA ≤2%)', h: { status: 'req', label: '☑ 160 hr' }, k: { status: 'req', label: '☑ 320 hr' } },
+        { seq: 8, step: 'Hermetic Seal (Fine & Gross Leak)', method: 'MIL-STD-883 TM 1014', detail: 'Helium fine leak & fluorocarbon/optical gross leak', h: { status: 'req', label: '☑ 100%' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 9, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-883 TM 2012', detail: '2-axis X-ray for die attach voids, wire sweep & conductive particles', h: { status: 'none', label: '—' }, k: { status: 'req', label: '☑ 100%' } },
+        { seq: 10, step: 'Final Electricals & External Visual', method: 'Group A / TM 2009', detail: '100% static/dynamic electricals (+25/−55/+125 °C) & external visual', h: { status: 'req', label: '☑ 100%' }, k: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Group A · Sub 1–4', step: 'Electricals (+25 °C, Max & Min Temp)', method: 'MIL-PRF-38534', detail: 'Static, functional & switching parameters across rated temp range', h: { status: 'req', label: '☑ 100% / In-Line' }, k: { status: 'req', label: '☑ 100% / Lot' } },
+        { group: 'Group B · Sub 1', step: 'Physical Dimensions', method: 'MIL-STD-883 TM 2016', detail: 'Package outline & lead/pin dimensional conformance', h: { status: 'sample', label: '◐ Sample' }, k: { status: 'sample', label: '◐ Sample' } },
+        { group: 'Group B · Sub 2', step: 'Resistance to Solvents & Solderability', method: 'TM 2015 / TM 2003', detail: 'Marking permanence & lead/pad solderability', h: { status: 'sample', label: '◐ Sample' }, k: { status: 'sample', label: '◐ Sample' } },
+        { group: 'Group B · Sub 3', step: 'Wire-Bond Strength & Die Shear', method: 'TM 2011 / TM 2019', detail: 'Destructive wire-bond pull & die/substrate shear (or in-line monitor)', h: { status: 'sample', label: '◐ In-Line' }, k: { status: 'sample', label: '◐ End-of-Line' } },
+        { group: 'Group B · Sub 4', step: 'Internal Water-Vapor Content (RGA)', method: 'MIL-STD-883 TM 1018', detail: 'Residual Gas Analysis (<5,000 ppmv H₂O) on hermetic cavities', h: { status: 'sample', label: '◐ Periodic' }, k: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Thermal Shock, Temp Cycle & Moisture', method: 'TM 1011 / 1010 / 1004', detail: 'Environmental stress on 1st lot & major process changes', h: { status: 'sample', label: '◐ Qual/Chg' }, k: { status: 'sample', label: '◐ Qual/Chg' } },
+        { group: 'Group C · Sub 2', step: 'Mechanical Shock, Vibration & Accel', method: 'TM 2002 / 2007 / 2001', detail: 'Mechanical integrity verification on 1st lot & major changes', h: { status: 'sample', label: '◐ Qual/Chg' }, k: { status: 'sample', label: '◐ Qual/Chg' } },
+        { group: 'Group C · Sub 3', step: '1,000-hr Steady-State Life (+125 °C)', method: 'MIL-STD-883 TM 1005', detail: '1,000-hr operating life with post-stress electrical deltas', h: { status: 'sample', label: '◐ Qual/Chg' }, k: { status: 'sample', label: '◐ Qual/Chg' } },
+        { group: 'Group D (Elem)', step: 'Package / Element Evaluation & RHA', method: 'App. C / TM 1019', detail: 'Satisfied via incoming element eval + RHA TID/SEE when ordered', h: { status: 'sample', label: '◐ Elem Eval' }, k: { status: 'req', label: '☑ Elem + RHA' } }
+      ]
+    },
+    guide55310: {
+      levels: [
+        { level: 'Class B (Military)', target: 'Standard Military & Avionics Clock Oscillators', screening: 'Group A 100% screening (temp cycle, constant accel, burn-in 160 hr, seal, electricals)', qci: 'Group B (lot/periodic) & Group C (periodic)' },
+        { level: 'Class S (Space)', target: 'Spacecraft, Launch & Precision Timing (Flight)', screening: 'Swept synthetic quartz, 100% non-destr bond pull, pre-cap visual, PIND, 240-hr burn-in + aging, X-ray, PDA', qci: 'Group B (every lot) & Group C (periodic) + RHA/Outgassing' }
+      ],
+      pedigreeColumns: [
+        { key: 'b', label: 'Class B (Mil)' },
+        { key: 's', label: 'Class S (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Swept Quartz & Element Evaluation', method: 'MIL-PRF-55310', detail: 'Swept synthetic quartz (radiation-tolerant) & MIL-PRF-38534 element eval', b: { status: 'opt', label: '★ Std Quartz' }, s: { status: 'req', label: '☑ Swept Qtz' } },
+        { seq: 2, step: 'Nondestructive Wire-Bond Pull', method: 'MIL-STD-883 TM 2023', detail: '100% non-destructive bond pull on hybrid/oscillator wires', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Pre-Crystal & Pre-Cap Visual Inspection', method: 'TM 2017 / §4.8', detail: 'Internal inspection before & after crystal mount/Au adjust', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Temperature Cycling / Thermal Shock', method: 'TM 1010 / TM 107', detail: '10 cycles −55/+125 °C (or −65/+150 °C)', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Constant Acceleration / Random Vibration', method: 'TM 2001 / TM 214', detail: 'Centrifuge (5,000 g) and/or 3-axis random vibration', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'PIND (Particle Impact Noise)', method: 'MIL-STD-883 TM 2020', detail: 'Acoustic loose-particle detection in hermetic oscillator can', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Burn-In & Frequency Aging + PDA', method: 'TM 1015 / §4.8', detail: 'Class B: 160 hr; Class S: 240 hr min + 30-day projected aging & PDA', b: { status: 'req', label: '☑ 160 hr' }, s: { status: 'req', label: '☑ 240 hr + Age' } },
+        { seq: 8, step: 'Hermetic Seal (Fine & Gross Leak)', method: 'MIL-STD-883 TM 1014', detail: 'Helium fine leak (≤5×10⁻⁸ atm·cc/s) & gross leak', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 9, step: 'Radiographic Inspection (X-Ray)', method: 'TM 2012 / TM 209', detail: '2-axis X-ray for crystal mount, leads & internal clearance', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 10, step: 'Final Electricals (Freq, Stability, Phase Noise)', method: 'Group A', detail: 'Freq accuracy, temp stability, duty cycle, rise/fall, supply current', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL / Design Qualification', method: 'MIL-PRF-55310', detail: 'Full electrical, aging, shock/vib, moisture, solderability & life', b: { status: 'req', label: '☑ Qual' }, s: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Sub 1', step: 'Electricals Across Operating Temp Range', method: 'MIL-PRF-55310', detail: 'Freq vs. temp, output waveform, start-up, power & phase noise', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group B · Sub 1', step: 'Physical Dimensions & External Visual', method: 'TM 2016 / TM 2009', detail: 'Package outline, pin finish & marking', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Solderability & Resistance to Solvents', method: 'TM 2003 / TM 2015', detail: 'Lead solder wetting & laser/ink marking permanence', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 3', step: 'Bond Pull, Die Shear & DPA', method: 'TM 2011 / TM 2019', detail: 'Destructive bond strength, die/crystal shear & cross-section', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 4', step: 'Internal Water-Vapor Content (RGA)', method: 'MIL-STD-883 TM 1018', detail: 'Residual Gas Analysis (<5,000 ppmv H₂O)', b: { status: 'none', label: '—' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Shock, Vibration, Moisture & Salt Atm.', method: 'TM 2002/2007/1004/1009', detail: 'Periodic mechanical & environmental stress battery', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 2', step: '1,000-hr Life & Long-Term Aging', method: 'MIL-STD-883 TM 1005', detail: '1,000-hr operating life + frequency aging drift check', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Periodic' } }
+      ]
+    },
+    guide83513: {
+      levels: [
+        { level: 'Standard Military (Cad/Ni)', target: 'Tactical, Avionics & Ground Micro-D Interconnects', screening: 'Group A 100% visual, DWV, IR, contact resistance & mating/unmating', qci: 'Group B (sample) & Group C (periodic QPL retention)' },
+        { level: 'Space-Grade (Class M / Mod 429)', target: 'Spacecraft, Payload & Vacuum Micro-D (Low Outgassing)', screening: 'Non-cadmium finish (Ni/Au/SS), ASTM E595 outgassing (TML ≤1%, CVCM ≤0.1%), 100% Group A + thermal vacuum/bakeout', qci: 'Lot-by-lot Group B + NASA EEE-INST-002 screening & DPA' }
+      ],
+      pedigreeColumns: [
+        { key: 'std', label: 'Std Mil' },
+        { key: 'space', label: 'Space (Mod 429)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Shell Finish & Non-Magnetic / Cd Ban', method: 'MIL-DTL-83513', detail: 'Electroless Ni (M), Au, or Passivated SS (Cadmium prohibited in space)', std: { status: 'req', label: '☑ QPL' }, space: { status: 'req', label: '☑ No Cd/Sn' } },
+        { seq: 2, step: 'Outgassing & Thermal Vacuum Bakeout', method: 'ASTM E595 / SP-R-0022A', detail: 'TML ≤1.0%, CVCM ≤0.1% (special fluoroelastomer / fluorosilicone seals)', std: { status: 'sample', label: '◐ Material' }, space: { status: 'req', label: '☑ 100% Bake' } },
+        { seq: 3, step: 'Visual & Mechanical Examination', method: 'Group A', detail: '100% contact alignment, insert retention, marking & hardware', std: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Dielectric Withstanding Voltage (DWV)', method: 'MIL-STD-202 TM 301', detail: '600 VAC RMS sea-level / 150 VAC @ 70,000 ft between contacts & shell', std: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Insulation Resistance (IR)', method: 'MIL-STD-202 TM 302', detail: '≥5,000 MΩ at 500 VDC (ambient)', std: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Contact Resistance (Low-Level / Rated)', method: 'MIL-DTL-83513', detail: 'Twist-pin contact resistance (≤8 mΩ typ.) & crimp/solder integrity', std: { status: 'sample', label: '◐ Sample' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Mating & Unmating Force', method: 'MIL-DTL-83513', detail: 'Engagement/separation force within pin-count limits', std: { status: 'sample', label: '◐ Sample' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Cryogenic / Thermal Shock (Space Opt)', method: 'MIL-STD-202 TM 107', detail: '−55 °C to +125 °C (or −65/+150 °C) thermal cycling', std: { status: 'sample', label: '◐ Grp C' }, space: { status: 'sample', label: '◐ Lot Sample' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL Qualification', method: 'MIL-DTL-83513', detail: 'Full mechanical, environmental, durability (500 cycles), salt spray & fluid immersion', std: { status: 'req', label: '☑ Qual' }, space: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Sub 1', step: 'Visual, DWV, IR & Contact Resistance', method: 'MIL-DTL-83513', detail: '100% visual, DWV, IR; contact resistance & mating force', std: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group B · Sub 1', step: 'Mating/Unmating, Contact Retention & Dimensions', method: 'MIL-DTL-83513', detail: 'Pin/socket retention force (5 lb min) & dimensional check', std: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Solderability & Wire-Crimp Tensile', method: 'TM 208 / SAE-AS7928', detail: 'Pre-wired pigtail crimp pull & solder-cup wetting', std: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Thermal Shock & Humidity', method: 'TM 107 / TM 103', detail: '5 cycles −55/+125 °C & 10-day moisture resistance', std: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 2', step: 'Shock, Vibration & Durability (500 Cycles)', method: 'TM 213 / TM 204', detail: '50 g shock, 20 g sine/random vib & 500 mating cycles', std: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 3', step: 'Salt Spray & Fluid Immersion', method: 'TM 101 / MIL-STD-1344', detail: '48-hr salt spray corrosion & aerospace fluid resistance', std: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Periodic' } }
+      ]
+    },
+    guide27: {
+      levels: [
+        { level: 'M (Standard Military)', target: 'Ground & Avionics Transformers/Inductors (Grade 4/5/6)', screening: 'Group A (100% electricals, DWV, IR, visual) + Group B/C', qci: 'Group B & periodic Group C (60-mo qual retention)' },
+        { level: 'C / T (High-Rel / Space)', target: 'Missile, Space & Critical Flight Magnetics', screening: '100% thermal shock, 100% burn-in / voltage stress, corona (if >100 V/mil), seal (Grade 4), X-ray/DPA', qci: 'Lot-by-lot Group B + periodic Group C' }
+      ],
+      pedigreeColumns: [
+        { key: 'm', label: 'Level M (Std)' },
+        { key: 't', label: 'Level C / T (Hi-Rel)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Grade & Class Material Verification', method: 'MIL-PRF-27 / MW-1000', detail: 'Grade 4 (Hermetic), 5 (Encapsulated), 6 (Open); Class Q–V (up to +170 °C)', m: { status: 'req', label: '☑ Lot' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Thermal Shock Screening', method: 'MIL-STD-202 TM 107', detail: 'Temperature cycling across rated class range (e.g., −55 °C to +130 °C)', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Seal / Immersion (Grade 4 Hermetic)', method: 'MIL-STD-202 TM 112/104', detail: 'Hermetic seal / hot-water immersion bubble test', m: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'DWV, Induced Voltage & Insulation Resistance', method: 'TM 301 / TM 302', detail: 'Dielectric withstanding voltage, 2× induced voltage & IR', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Inductance, Turns Ratio, DCR & Polarity', method: 'MIL-PRF-27', detail: '100% winding electrical parameter & phase/polarity verification', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Corona Discharge (If >100 V/mil)', method: 'MIL-PRF-27', detail: 'Partial discharge test on high-voltage windings', m: { status: 'opt', label: '★ If HV' }, t: { status: 'req', label: '☑ If HV' } },
+        { seq: 7, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-202 TM 209', detail: 'Internal winding, lead dress & potting void inspection', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Visual & Mechanical Examination', method: 'Group A', detail: 'Dimensions, marking, terminal finish & workmanship', m: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL Qualification (Table VI)', method: 'MIL-PRF-27 §4.4', detail: 'Full electrical, thermal shock, moisture, shock/vib, overload, life (60-mo retention)', m: { status: 'req', label: '☑ Qual' }, t: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Sub 1', step: 'DWV, Induced Voltage, IR & Winding Electricals', method: 'TM 301 / TM 302', detail: '100% L, DCR, turns ratio, polarity, DWV & IR', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group A · Sub 2', step: 'Visual, Mechanical & Seal (Grade 4)', method: 'MIL-PRF-27', detail: 'Workmanship, dimensions & hermetic seal', m: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group B · Sub 1', step: 'Thermal Shock', method: 'MIL-STD-202 TM 107', detail: '5+ cycles across rated operating temp range', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Temperature Rise & Overload', method: 'MIL-PRF-27', detail: 'Rated load temp rise & short-time overload verification', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 3', step: 'Solderability & Terminal Strength', method: 'TM 208 / TM 211', detail: 'Lead/terminal pull, bend & solder wetting', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Moisture Resistance & Immersion', method: 'TM 106 / TM 104', detail: '10-day humidity cycling + post-stress IR/DWV', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 2', step: 'Mechanical Shock & High-Freq Vibration', method: 'TM 213 / TM 204', detail: 'Cond D vibration (20 g, 10–2,000 Hz) & shock', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 3', step: 'Life Expectancy (10,000-hr Rated Temp)', method: 'MIL-PRF-27', detail: 'Continuous energized life test at max operating temp', m: { status: 'sample', label: '◐ 60-Mo' }, t: { status: 'sample', label: '◐ Periodic' } }
+      ]
+    },
+    guide981: {
+      levels: [
+        { level: 'Class B (Aerospace / Ground)', target: 'Non-Critical Flight & Mission-Essential Ground Magnetics', screening: 'Group A 100% screening (thermal shock, electricals, DWV, IR, visual); Type R/RMA flux', qci: 'Group A (every lot) + Group B (periodic / as specified)' },
+        { level: 'Class S (Space Flight)', target: 'Custom Spaceborne Transformers, Inductors & Chokes', screening: 'Full trace/SLDC, low-outgassing materials, Type R flux, 100% pre-encap visual, thermal shock, burn-in, X-ray, electricals', qci: 'Mandatory Group A (100%) + Group B Lot Qualification (every lot)' }
+      ],
+      pedigreeColumns: [
+        { key: 'b', label: 'Class B (Mil)' },
+        { key: 's', label: 'Class S (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Materials, Outgassing & Traceability (SLDC)', method: 'MIL-STD-981 / ASTM E595', detail: 'Low-outgassing encapsulants, MIL-STD-975 internal parts, Type R flux (S)', b: { status: 'req', label: '☑ Approved' }, s: { status: 'req', label: '☑ SLDC + Outgas' } },
+        { seq: 2, step: 'In-Process / Pre-Encapsulation Visual', method: 'MIL-STD-981', detail: '100% winding, lead-dress, solder joint & core-gap inspection before potting', b: { status: 'sample', label: '◐ Sample' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Thermal Shock / Temperature Cycling', method: 'MIL-STD-202 TM 107', detail: '25 cycles (Class S) −55 °C to +125 °C/+130 °C to precipitate potting cracks', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100% (25 cyc)' } },
+        { seq: 4, step: 'Burn-In / Power Conditioning', method: 'MIL-STD-981', detail: '168-hr (Class S) energized/thermal burn-in at rated temp & current', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100% (168 hr)' } },
+        { seq: 5, step: 'Seal / Immersion (Hermetic or Encapsulated)', method: 'TM 112 / TM 104', detail: 'Gross/fine leak or thermal-shock immersion check', b: { status: 'sample', label: '◐ Sample' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-981 App. B', detail: '2-axis X-ray for potting voids, wire-to-core clearance & solder', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Group A Electricals (L, Q, DCR, DWV, IR)', method: 'MIL-STD-981', detail: '100% inductance, leakage L, DCR, turns ratio, DWV, IR & saturation', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'External Visual & Mechanical', method: 'MIL-STD-981', detail: 'Dimensions, weight, finish & permanent serialization', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Group A · Sub 1', step: 'Visual & Mechanical Examination', method: 'MIL-STD-981', detail: '100% external workmanship, dimensions & serialization', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group A · Sub 2', step: 'Electricals (L, DCR, Turns Ratio, Q, DWV, IR)', method: 'MIL-STD-981', detail: '100% screening electricals pre/post thermal shock & burn-in', b: { status: 'req', label: '☑ 100%' }, s: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group A · Sub 3', step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-981 App. B', detail: '100% 2-axis X-ray (Class S)', b: { status: 'none', label: '—' }, s: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group B · Sub 1', step: 'Thermal Shock & Moisture Resistance', method: 'TM 107 / TM 106', detail: 'Lot sample environmental cycling & 10-day humidity', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Mechanical Shock & Random/Sine Vibration', method: 'TM 213 / TM 204 / 214', detail: 'Launch-profile vibration & shock structural verification', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 3', step: 'Solderability & Terminal Strength', method: 'TM 208 / TM 211', detail: 'Lead pull/twist & solder wetting verification', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 4', step: 'Temperature Rise, Overload & Life (1,000 hr)', method: 'MIL-STD-981', detail: 'Self-heating ΔT, overload & 1,000-hr life test on lot sample', b: { status: 'sample', label: '◐ Periodic' }, s: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 5', step: 'Destructive Physical Analysis (DPA)', method: 'MIL-STD-981', detail: 'Cross-section of coil, insulation, potting & solder joints', b: { status: 'none', label: '—' }, s: { status: 'sample', label: '◐ Every Lot' } }
+      ]
+    },
+    guide32700: {
+      levels: [
+        { level: 'M (Standard Reliability)', target: 'Military / Defense High-Rel Polymer Tantalum', screening: 'Group A 100% voltage aging/conditioning, DCL, Cap, DF, ESR & visual', qci: 'Periodic Group B & Group C retention' },
+        { level: 'T (Space / High-Rel)', target: 'Space & Critical Flight Polymer Tantalum', screening: '100% voltage aging + Surge Current Option C (−55/+85 °C) + 100% X-ray + 100% DCL/Cap/DF/ESR + PRAM', qci: 'Mandatory lot-by-lot Group B (incl. DPA) + periodic Group C' }
+      ],
+      pedigreeColumns: [
+        { key: 'm', label: 'Level M (Std)' },
+        { key: 't', label: 'Level T (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Polymer Cathode & Termination Control', method: 'MIL-PRF-32700', detail: 'Conductive polymer cathode (benign failure mode); Sn/Pb or Au finish', m: { status: 'req', label: '☑ Lot' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Voltage Aging / Conditioning', method: 'MIL-PRF-32700', detail: '100% elevated-voltage/temp aging (typically 40–100 hr)', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Surge Current Screening', method: 'Opt A / B / C', detail: '10 charge/discharge cycles (Opt C: −55 °C & +85 °C for Space T)', m: { status: 'opt', label: '★ Opt A/B/C' }, t: { status: 'req', label: '☑ 100% (Opt C)' } },
+        { seq: 4, step: 'DCL, Capacitance, DF & ESR', method: 'Group A', detail: '100% +25 °C electrical verification (ultra-low ESR)', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-202 TM 209', detail: 'Internal anode, leadframe weld & molding inspection', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Visual & Mechanical Inspection', method: 'Group A', detail: 'Workmanship, polarity marking & dimensions', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Polymer Reliability Assessment (PRAM)', method: 'MIL-PRF-32700', detail: 'Accelerated life / reliability assessment for polymer failure-rate', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Lot/Periodic' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL Approval', method: 'MIL-PRF-32700', detail: 'Full CV/case-size qual (DCL/Cap/DF/ESR, surge, moisture, 2,000-hr life, DPA)', m: { status: 'req', label: '☑ Qual' }, t: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Sub 1', step: 'Voltage Aging & Surge Current', method: 'MIL-PRF-32700', detail: '100% voltage conditioning + Surge Opt A/B/C (Opt C for T)', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100% + Opt C' } },
+        { group: 'Group A · Sub 2', step: 'DCL, Cap, DF, ESR & Visual', method: 'MIL-PRF-32700', detail: '100% +25 °C electricals & visual/polarity', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group A · Sub 3', step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-202 TM 209', detail: '100% internal X-ray (Space Level T)', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { group: 'Group B · Sub 1', step: 'Thermal Shock & Surge Voltage', method: 'TM 107 / MIL-PRF-32700', detail: '−55/+125 °C thermal shock & surge voltage', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Biased Humidity / Moisture Resistance', method: 'TM 103 / TM 106', detail: '85 °C / 85% RH biased humidity & moisture check (polymer critical)', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 3', step: 'Solderability & Resistance to Soldering Heat', method: 'TM 208 / TM 210', detail: 'Reflow thermal stress (3× 260 °C) & wetting', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 4', step: 'Destructive Physical Analysis (DPA)', method: 'MIL-PRF-32700', detail: 'Cross-section & internal construction verification', m: { status: 'none', label: '—' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Stability at Low & High Temps', method: 'MIL-PRF-32700', detail: 'DCL/Cap/DF/ESR at −55 °C, +85 °C & +105/+125 °C', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 2', step: '2,000-hr Life & PRAM Retention', method: 'MIL-STD-202 TM 108', detail: '2,000-hr rated/derated life & PRAM failure-rate maintenance', m: { status: 'sample', label: '◐ 2k hr' }, t: { status: 'sample', label: '◐ 2k hr + PRAM' } }
+      ]
     }
   };
 

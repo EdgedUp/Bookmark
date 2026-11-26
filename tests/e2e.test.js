@@ -300,6 +300,18 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.cheatSheet55365Tables = document.querySelectorAll('#cheatSheetBody table').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="prf19500"]').click();
       out.cheatSheet19500Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf38534"]').click();
+      out.cheatSheet38534Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf55310"]').click();
+      out.cheatSheet55310Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="dtl83513"]').click();
+      out.cheatSheet83513Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf27"]').click();
+      out.cheatSheet27Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="std981"]').click();
+      out.cheatSheet981Tables = document.querySelectorAll('#cheatSheetBody table').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="prf32700"]').click();
+      out.cheatSheet32700Tables = document.querySelectorAll('#cheatSheetBody table').length;
 
       document.getElementById('subtab-equivalency').click();
       out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
@@ -418,6 +430,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet55342Tables, 3);
     assert.equal(result.cheatSheet55365Tables, 4);
     assert.equal(result.cheatSheet19500Tables, 3);
+    assert.equal(result.cheatSheet38534Tables, 3);
+    assert.equal(result.cheatSheet55310Tables, 3);
+    assert.equal(result.cheatSheet83513Tables, 3);
+    assert.equal(result.cheatSheet27Tables, 3);
+    assert.equal(result.cheatSheet981Tables, 3);
+    assert.equal(result.cheatSheet32700Tables, 3);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.matcherTotalCards, 18);
