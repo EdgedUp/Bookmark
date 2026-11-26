@@ -387,6 +387,34 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.guide32700.pedigreeColumns.length, 2);
   assert.equal(sheets.guide32700.matrix.length, 7);
   assert.equal(sheets.guide32700.qciMatrix.length, 10);
+  assert.equal(sheets.guide38535.levels.length, 4);
+  assert.equal(sheets.guide38535.pedigreeColumns.length, 4);
+  assert.equal(sheets.guide38535.matrix.length, 10);
+  assert.equal(sheets.guide38535.qciMatrix.length, 6);
+  assert.equal(sheets.guide123.levels.length, 3);
+  assert.equal(sheets.guide123.pedigreeColumns.length, 3);
+  assert.equal(sheets.guide123.matrix.length, 8);
+  assert.equal(sheets.guide123.qciMatrix.length, 6);
+  assert.equal(sheets.guide39016.levels.length, 3);
+  assert.equal(sheets.guide39016.pedigreeColumns.length, 3);
+  assert.equal(sheets.guide39016.matrix.length, 8);
+  assert.equal(sheets.guide39016.qciMatrix.length, 7);
+
+  assert.equal(Object.keys(Data.EEE_INST_002_OVERLAY).length, 13);
+  assert.equal(Data.DERATING_RULES.length, 6);
+
+  const decodedDiscrete = Tools.decodePartOrStandardNumber('JANTXV2N2222A', []);
+  assert.equal(decodedDiscrete?.guideSpecId, 'prf19500');
+
+  const bomAudit = Tools.auditBomPartNumbers('JANTXV2N2222A\nJANS1N4148-1\nD38999/26WD35PN', [], 'space');
+  assert.equal(bomAudit.length, 3);
+  assert.equal(bomAudit[0].status, 'flag');
+  assert.equal(bomAudit[1].status, 'pass');
+  assert.equal(bomAudit[2].status, 'flag');
+
+  const derateResult = Tools.calculateDerating(Data.DERATING_RULES[1], 'l1', 50, 0, 125);
+  assert.equal(derateResult.maxAllowedVoltage, 25);
+  assert.equal(derateResult.minSeriesResistanceOhm, 7.5);
 });
 
 test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {

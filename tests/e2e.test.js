@@ -314,6 +314,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.cheatSheet981Tables = document.querySelectorAll('#screeningGuideBody table').length;
       document.querySelector('.screening-guide-tab[data-spec="prf32700"]').click();
       out.cheatSheet32700Tables = document.querySelectorAll('#screeningGuideBody table').length;
+      document.querySelector('.screening-guide-tab[data-spec="prf38535"]').click();
+      out.cheatSheet38535Tables = document.querySelectorAll('#screeningGuideBody table').length;
+      document.querySelector('.screening-guide-tab[data-spec="prf123"]').click();
+      out.cheatSheet123Tables = document.querySelectorAll('#screeningGuideBody table').length;
+      document.querySelector('.screening-guide-tab[data-spec="prf39016"]').click();
+      out.cheatSheet39016Tables = document.querySelectorAll('#screeningGuideBody table').length;
 
       document.getElementById('subtab-equivalency').click();
       out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
@@ -359,6 +365,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.decoder-example-chip[data-decode="D38999/26WD35PN"]').click();
       await sleep(120);
       out.decoderConnectorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+
+      document.getElementById('loadSampleBom').click();
+      await sleep(120);
+      out.bomSampleRows = document.querySelectorAll('#bomResultsBody tr').length;
+      out.deratingCards = document.querySelectorAll('#deratingResults .derating-stat-card').length;
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -438,8 +449,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet27Tables, 3);
     assert.equal(result.cheatSheet981Tables, 3);
     assert.equal(result.cheatSheet32700Tables, 3);
+    assert.equal(result.cheatSheet38535Tables, 3);
+    assert.equal(result.cheatSheet123Tables, 3);
+    assert.equal(result.cheatSheet39016Tables, 3);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
+    assert.equal(result.bomSampleRows, 8);
+    assert.ok(result.deratingCards >= 3);
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 50);

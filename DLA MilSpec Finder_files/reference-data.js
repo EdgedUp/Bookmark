@@ -2131,8 +2131,128 @@
         { group: 'Group C · Sub 1', step: 'Stability at Low & High Temps', method: 'MIL-PRF-32700', detail: 'DCL/Cap/DF/ESR at −55 °C, +85 °C & +105/+125 °C', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } },
         { group: 'Group C · Sub 2', step: '2,000-hr Life & PRAM Retention', method: 'MIL-STD-202 TM 108', detail: '2,000-hr rated/derated life & PRAM failure-rate maintenance', m: { status: 'sample', label: '◐ 2k hr' }, t: { status: 'sample', label: '◐ 2k hr + PRAM' } }
       ]
+    },
+    guide38535: {
+      levels: [
+        { level: 'QML-Q (Class Q)', target: 'Military / Defense Monolithic Microcircuits', screening: 'TM 5004 Class B flow: 100% pre-cap, temp cycle, constant accel, burn-in (160 hr), seal, PDA ≤5%', qci: 'TM 5005 Group A (every lot), Group B (lot), Group C/D (periodic), Group E (qual/RHA)' },
+        { level: 'QML-V (Class V)', target: 'Spaceflight & Critical Launch Monolithic ICs', screening: 'WLA + 100% non-destr bond pull, pre-cap, PIND, 240-hr burn-in, X-ray, PDA ≤3% (≤2% deltas)', qci: 'Lot-by-lot Group B + periodic Group C/D + Group E (RHA/SEE)' },
+        { level: 'QML-Y (Ceramic Non-Hermetic)', target: 'Space High-Pin-Count Ceramic CGA / Flip-Chip', screening: 'Class V flow tailored for non-hermetic ceramic packages (no cavity PIND/seal; adds CSAM/moisture/outgassing)', qci: 'QML-V equivalent Groups A–E tailored for non-hermetic packages' },
+        { level: 'Class N (Plastic QML)', target: 'Military / Aerospace Plastic Encapsulated Microcircuits', screening: 'PEM flow: CSAM/C-SAM, temp cycle, HAST/THB, burn-in, no cavity seal/PIND', qci: 'PEM Group A/B/C/D + MSL J-STD-020' }
+      ],
+      pedigreeColumns: [
+        { key: 'q', label: 'QML-Q' },
+        { key: 'v', label: 'QML-V (Space)' },
+        { key: 'y', label: 'QML-Y (Non-Herm)' },
+        { key: 'n', label: 'Class N (PEM)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Wafer Lot Acceptance (WLA) / SEM', method: 'TM 5007 / TM 2018', detail: 'SEM metallization, oxide integrity & wafer-level reliability', q: { status: 'none', label: '—' }, v: { status: 'req', label: '☑ Every Wafer' }, y: { status: 'req', label: '☑ Every Wafer' }, n: { status: 'sample', label: '◐ QML Plan' } },
+        { seq: 2, step: 'Nondestructive Wire-Bond Pull', method: 'TM 2023', detail: '100% bond pull (wire-bonded); bump/underfill shear for flip-chip', q: { status: 'none', label: '—' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'opt', label: '★ If Wire' }, n: { status: 'none', label: '—' } },
+        { seq: 3, step: 'Internal Visual (Pre-Cap)', method: 'TM 2010 (Cond A/B)', detail: 'Cond B for QML-Q; tighter Cond A for QML-V / QML-Y', q: { status: 'req', label: '☑ Cond B' }, v: { status: 'req', label: '☑ Cond A' }, y: { status: 'req', label: '☑ Cond A' }, n: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Temperature Cycling', method: 'TM 1010 (Cond C)', detail: '10+ cycles −65 °C to +150 °C', q: { status: 'req', label: '☑ 100%' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'req', label: '☑ 100%' }, n: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Constant Acceleration', method: 'TM 2001 (Cond E)', detail: '30,000 g Y1 centrifuge (derated for large packages)', q: { status: 'req', label: '☑ 100%' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'opt', label: '★ Tailored' }, n: { status: 'none', label: '—' } },
+        { seq: 6, step: 'PIND (Particle Impact Noise)', method: 'TM 2020', detail: 'Acoustic loose-particle detection (cavity packages only)', q: { status: 'none', label: '—' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'none', label: '— (Non-Cav)' }, n: { status: 'none', label: '— (PEM)' } },
+        { seq: 7, step: 'Burn-In & PDA', method: 'TM 1015', detail: 'QML-Q: 160 hr @ +125 °C (PDA ≤5%); QML-V/Y: 240 hr (PDA ≤3%)', q: { status: 'req', label: '☑ 160 hr' }, v: { status: 'req', label: '☑ 240 hr' }, y: { status: 'req', label: '☑ 240 hr' }, n: { status: 'req', label: '☑ 160+ hr' } },
+        { seq: 8, step: 'Hermetic Seal or Acoustic Microscopy (CSAM)', method: 'TM 1014 / TM 2030', detail: 'Fine/gross leak for cavity Q/V; CSAM delamination check for Y/N', q: { status: 'req', label: '☑ Seal' }, v: { status: 'req', label: '☑ Seal' }, y: { status: 'req', label: '☑ CSAM' }, n: { status: 'req', label: '☑ CSAM' } },
+        { seq: 9, step: 'Radiographic Inspection (X-Ray)', method: 'TM 2012', detail: '2-axis X-ray for die attach, wire sweep & lid seal', q: { status: 'none', label: '—' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'req', label: '☑ 100%' }, n: { status: 'opt', label: '★ Sample' } },
+        { seq: 10, step: 'Final Electricals & External Visual', method: 'Group A / TM 2009', detail: '100% static/dynamic/functional electricals (+25/−55/+125 °C)', q: { status: 'req', label: '☑ 100%' }, v: { status: 'req', label: '☑ 100%' }, y: { status: 'req', label: '☑ 100%' }, n: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Group A · Sub 1–11', step: 'DC, AC, Functional & Temp Electricals', method: 'TM 5005', detail: 'Static, dynamic & switching across −55/+25/+125 °C', q: { status: 'req', label: '☑ 100%/Lot' }, v: { status: 'req', label: '☑ 100%/Lot' }, y: { status: 'req', label: '☑ 100%/Lot' }, n: { status: 'req', label: '☑ 100%/Lot' } },
+        { group: 'Group B · Sub 1–6', step: 'Dimensions, Solvents, Solderability, Bond/Shear', method: 'TM 5005', detail: 'Mechanical/assembly lot checks (every lot for V/Y)', q: { status: 'sample', label: '◐ Periodic' }, v: { status: 'sample', label: '◐ Every Lot' }, y: { status: 'sample', label: '◐ Every Lot' }, n: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group B · RGA', step: 'Internal Water-Vapor Content (RGA)', method: 'TM 1018', detail: '<5,000 ppmv H₂O in sealed hermetic cavities', q: { status: 'sample', label: '◐ Periodic' }, v: { status: 'sample', label: '◐ Every Lot' }, y: { status: 'none', label: '—' }, n: { status: 'none', label: '—' } },
+        { group: 'Group C · Sub 1', step: '1,000-hr Steady-State Life (+125 °C)', method: 'TM 1005', detail: 'Periodic reliability retention life test with deltas', q: { status: 'sample', label: '◐ Periodic' }, v: { status: 'sample', label: '◐ Periodic' }, y: { status: 'sample', label: '◐ Periodic' }, n: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group D · Sub 1–5', step: 'Package / Thermal Shock, Moisture, Vib & Salt', method: 'TM 5005', detail: 'Hermeticity, mechanical shock, vibration, moisture, HAST (N)', q: { status: 'sample', label: '◐ Periodic' }, v: { status: 'sample', label: '◐ Periodic' }, y: { status: 'sample', label: '◐ HAST/Outgas' }, n: { status: 'sample', label: '◐ HAST/MSL' } },
+        { group: 'Group E · RHA/SEE', step: 'TID, ELDRS & Single Event Effects', method: 'TM 1019 / TM 1080', detail: 'TID (M/D/P/L/R/F/G/H), ELDRS (bipolar) & SEE when specified', q: { status: 'opt', label: '★ If RHA' }, v: { status: 'opt', label: '★ If RHA/SEE' }, y: { status: 'opt', label: '★ If RHA/SEE' }, n: { status: 'opt', label: '★ If RHA' } }
+      ]
+    },
+    guide123: {
+      levels: [
+        { level: 'MIL-PRF-55681 (M/P/R/S)', target: 'Military / Defense PME MLCCs (CDR01–CDR35)', screening: '100% voltage conditioning (100 hr @ 2× Vr), DWV, Cap, DF, +25 °C IR + ER life-rate maintenance', qci: 'Group A (lot), Group B (periodic) & Group C (10k-hr ER life)' },
+        { level: 'MIL-PRF-123 Level A', target: 'Space & Missile PME MLCCs (CKS51–CKS57)', screening: 'In-process visual + DPA, 100% thermal shock (20 cycles), 100% voltage conditioning (168 hr), +125 °C Hot IR, PDA', qci: 'Lot-by-lot Group B + periodic Group C (2,000-hr life)' },
+        { level: 'MIL-PRF-123 Level T', target: 'Highest-Assurance Space PME MLCCs (No Ni Electrodes)', screening: 'All Level A screens PLUS 100% ultrasonic/SAM internal inspection (delaminations/voids)', qci: 'Lot-by-lot Group B + periodic Group C (no deletions)' }
+      ],
+      pedigreeColumns: [
+        { key: 'cdr', label: '55681 (M/P/R/S)' },
+        { key: 'a', label: '123 Level A' },
+        { key: 't', label: '123 Level T (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'PME Electrode Control (No Ni Allowed)', method: 'MIL-PRF-123 / 55681', detail: 'Precious Metal Electrode (Pd/Ag) only; nickel internal electrodes prohibited', cdr: { status: 'req', label: '☑ PME' }, a: { status: 'req', label: '☑ PME' }, t: { status: 'req', label: '☑ PME' } },
+        { seq: 2, step: 'In-Process Visual & DPA', method: 'MIL-PRF-123 §4.6', detail: '100% pre-termination visual & in-process DPA sample', cdr: { status: 'none', label: '—' }, a: { status: 'req', label: '☑ 100% Vis' }, t: { status: 'req', label: '☑ 100% Vis' } },
+        { seq: 3, step: 'Thermal Shock (Group A)', method: 'MIL-STD-202 TM 107', detail: '20 cycles −55 °C to +125 °C (MIL-PRF-123) prior to voltage conditioning', cdr: { status: 'none', label: '—' }, a: { status: 'req', label: '☑ 20 cyc' }, t: { status: 'req', label: '☑ 20 cyc' } },
+        { seq: 4, step: 'Voltage Conditioning (Burn-In)', method: '§4.6.3 / §4.6.4', detail: '55681: 100 hr @ 2× Vr; 123: 168 hr (up to 264 hr) @ 2× Vr, +125 °C', cdr: { status: 'req', label: '☑ 100 hr' }, a: { status: 'req', label: '☑ 168 hr' }, t: { status: 'req', label: '☑ 168 hr' } },
+        { seq: 5, step: 'DWV, Cap, DF & +25 °C IR', method: 'TM 301 / 302 / 305', detail: 'DWV (2.5× Vr), Cap, DF & room-temp IR', cdr: { status: 'req', label: '☑ 100%' }, a: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Hot IR (+125 °C) & PDA', method: 'TM 302', detail: '100% +125 °C IR + strict PDA (≤1%–3% on 123)', cdr: { status: 'sample', label: '◐ Sample' }, a: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Ultrasonic / SAM Internal Exam', method: 'MIL-PRF-123 Level T', detail: '100% nondestructive ultrasonic delamination screening', cdr: { status: 'none', label: '—' }, a: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Final Visual & Mechanical', method: 'Group A', detail: 'Workmanship, dimensions & SnPb/Au finish (pure Sn prohibited)', cdr: { status: 'sample', label: '◐ Sample' }, a: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL Approval', method: 'MIL-PRF-123 / 55681', detail: 'Full dielectric/case-size qualification (123 requires 2,000-hr life & LVH)', cdr: { status: 'req', label: '☑ Qual' }, a: { status: 'req', label: '☑ Qual' }, t: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Screen', step: 'Thermal Shock, Voltage Cond., Electricals & Ultrasonic', method: 'MIL-PRF-123 / 55681', detail: '100% Group A screening per pedigree', cdr: { status: 'req', label: '☑ 100%' }, a: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100% + US' } },
+        { group: 'Group A · Sample', step: 'DPA & Solderability', method: 'EIA-469 / TM 208', detail: 'Destructive Physical Analysis & termination solderability', cdr: { status: 'sample', label: '◐ Sample' }, a: { status: 'sample', label: '◐ Every Lot' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 1', step: 'Low-Voltage Humidity (LVH)', method: 'MIL-PRF-123 §4.6.15', detail: '85 °C / 85% RH biased at 1.3 VDC (screens micro-cracks)', cdr: { status: 'none', label: '—' }, a: { status: 'sample', label: '◐ Every Lot' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Life Test (+125 °C) & VTL/TC', method: 'TM 108 / §4.6', detail: '1,000/2,000-hr life & temperature characteristic', cdr: { status: 'sample', label: '◐ Periodic' }, a: { status: 'sample', label: '◐ Every Lot' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Resistance to Soldering Heat, Terminal Strength & Life', method: 'TM 210 / TM 211 / TM 108', detail: 'Periodic mechanical, reflow & 2,000/10,000-hr ER life maintenance', cdr: { status: 'sample', label: '◐ 10k hr ER' }, a: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } }
+      ]
+    },
+    guide39016: {
+      levels: [
+        { level: 'MIL-PRF-83536 (Std)', target: 'High-Rel Aerospace & Defense Relays (2–25 A)', screening: 'Group A 100% coil/contact resistance, operate/release, DWV, IR, seal, run-in', qci: 'Group B (lot/periodic) & Group C (periodic)' },
+        { level: 'MIL-PRF-39016 (ER L/M/P/R)', target: 'Established Reliability Sensitive Relays (Low-Level → 2 A)', screening: '100% miss-testing / low-level contact resistance, run-in (5,000+ cycles), seal, electricals', qci: 'Group B (lot) & Group C (ER failure-rate life maintenance)' },
+        { level: 'Space / High-Rel (PIND + X-Ray)', target: 'Spacecraft & Launch Pyrotechnic / Bus Relays', screening: 'All ER/83536 screens PLUS 100% PIND, 100% 2-axis X-ray, random vibe & tighter seal/DPA', qci: 'Lot-by-lot Group B + periodic Group C + DPA' }
+      ],
+      pedigreeColumns: [
+        { key: 'std', label: '83536 (Std)' },
+        { key: 'er', label: '39016 (ER L–R)' },
+        { key: 'space', label: 'Space (PIND/X-Ray)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Pre-Cap Internal Visual & Cleanliness', method: 'MIL-PRF-39016 / 83536', detail: '100% internal contact, armature, coil & weld inspection before seal', std: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Run-In / Mechanical Conditioning', method: 'MIL-PRF-39016', detail: '5,000–10,000 cycle contact run-in at rated/low-level load', std: { status: 'req', label: '☑ Run-In' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Miss-Testing (Low-Level Contact Resistance)', method: 'MIL-PRF-39016', detail: 'Monitors contact resistance on every cycle to catch contamination', std: { status: 'opt', label: '★ If Low-Lvl' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Thermal Shock / High-Low Temp Operation', method: 'MIL-STD-202 TM 107', detail: 'Operate/release & contact resistance at −65 °C and +125 °C', std: { status: 'sample', label: '◐ Sample' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'PIND (Particle Impact Noise)', method: 'MIL-STD-202 TM 2052', detail: 'Acoustic loose-particle detection in hermetically sealed relay can', std: { status: 'opt', label: '★ If Spec' }, er: { status: 'opt', label: '★ If Spec' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Hermetic Seal (Fine & Gross Leak)', method: 'MIL-STD-202 TM 112', detail: 'Helium fine leak & gross leak bubble test', std: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-202 TM 209', detail: '2-axis X-ray for contact gap, weld & internal debris', std: { status: 'none', label: '—' }, er: { status: 'none', label: '—' }, space: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Final Electricals (DWV, IR, Timing, Coil R)', method: 'Group A', detail: '100% pickup/dropout voltage, bounce, operate/release time, DWV, IR', std: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100%' } }
+      ],
+      qciMatrix: [
+        { group: 'Qualification', step: 'Initial QPL Approval', method: 'MIL-PRF-39016 / 83536', detail: 'Full electrical, shock, vibration, overload, 100k-cycle life & seal', std: { status: 'req', label: '☑ Qual' }, er: { status: 'req', label: '☑ Qual' }, space: { status: 'req', label: '☑ Qual' } },
+        { group: 'Group A · Sub 1', step: 'Electricals, Miss-Test, Seal & Visual', method: 'MIL-PRF-39016 / 83536', detail: '100% Group A screening electricals & hermeticity', std: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, space: { status: 'req', label: '☑ 100% + PIND' } },
+        { group: 'Group B · Sub 1', step: 'Solderability & Terminal Strength', method: 'TM 208 / TM 211', detail: 'Pin/hook/header pull & solder wetting', std: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 2', step: 'Vibration, Shock & Overload', method: 'TM 204 / TM 213', detail: 'Contact chatter (<10 µs) under vibration & mechanical shock', std: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group B · Sub 3', step: 'Destructive Physical Analysis (DPA)', method: 'MIL-STD-1580', detail: 'Cross-section of welds, glass-to-metal seals & contacts', std: { status: 'none', label: '—' }, er: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Every Lot' } },
+        { group: 'Group C · Sub 1', step: 'Moisture, Salt Spray & Thermal Shock', method: 'TM 106 / TM 101 / TM 107', detail: 'Periodic environmental & corrosion resistance', std: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, space: { status: 'sample', label: '◐ Periodic' } },
+        { group: 'Group C · Sub 2', step: 'Mechanical & Electrical Life (100k Cycles / ER)', method: 'MIL-PRF-39016 / 83536', detail: 'Rated-load & low-level life test for ER failure-rate maintenance', std: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ ER Life' }, space: { status: 'sample', label: '◐ Periodic' } }
+      ]
     }
   };
+
+  var EEE_INST_002_OVERLAY = {
+    prf32535: { level1: 'Use Level T; verify DPA & ultrasonic (≥0805); pure Sn prohibited; 50–60% V derating', level2: 'Level M or T; add lot DPA & thermal shock if M used', level3: 'Level M acceptable; standard derating' },
+    prf55342: { level1: 'Use Level T (zero test deletions); SnPb or Au termination (no pure Sn); ≤50% power derating', level2: 'Level R/S/T; verify lot-by-lot Group B if non-T', level3: 'Level M/P/R/S acceptable' },
+    prf55365: { level1: 'Use Level T with mandatory Surge Option C; ≥0.3 Ω/V (min 1 Ω) series R; ≤50% V derating', level2: 'Weibull B/C/D + Surge Option A/B/C; ≥0.1 Ω/V series R', level3: 'Standard CWR with surge option recommended' },
+    prf19500: { level1: 'Use JANS (or JANTXV upscreened with WLA/PIND/X-ray/RLAT); verify RHA for radiation', level2: 'Use JANTXV or JANS; JANTX requires pre-cap/upscreening', level3: 'JANTX/JANTXV acceptable' },
+    prf38534: { level1: 'Use Class K; full Appendix C element eval, 100% PIND, X-ray, RGA & RLAT for radiation', level2: 'Class H or Class K; verify PIND & RGA on Class H', level3: 'Class H acceptable' },
+    prf55310: { level1: 'Use Class S with swept synthetic quartz, PIND, X-ray, 240-hr burn-in & RGA', level2: 'Class B or Class S; add PIND & X-ray for Class B', level3: 'Class B acceptable' },
+    dtl83513: { level1: 'Non-Cd/non-Sn finish (Ni/Au/SS), ASTM E595 outgassing (TML ≤1%, CVCM ≤0.1%), 100% bakeout', level2: 'Low-outgassing seals & non-Cd finish required for vacuum', level3: 'Standard QPL finish acceptable if non-vacuum' },
+    prf27: { level1: 'Prefer MIL-STD-981 Class S; if MIL-PRF-27 used, add 100% thermal shock, X-ray, DPA & outgassing', level2: 'Level C/T with thermal shock & seal verification', level3: 'Level M acceptable' },
+    std981: { level1: 'Use Class S; mandatory SLDC, Type R flux, 25-cyc thermal shock, 168-hr burn-in, X-ray & DPA', level2: 'Class B or Class S; add X-ray & Group B for Class B', level3: 'Class B acceptable' },
+    prf32700: { level1: 'Use Level T with Surge Option C, X-ray, biased humidity & PRAM; ≤50–80% V derating per spec', level2: 'Level M or T with surge screening & biased humidity check', level3: 'Level M acceptable' },
+    prf38535: { level1: 'Use QML-V / QML-Y; verify WLA, PIND, X-ray, 240-hr burn-in & TID/ELDRS/SEE RHA', level2: 'QML-Q or QML-V; QML-Q requires PIND/X-ray upscreening', level3: 'QML-Q / Class N (with PEM eval) acceptable' },
+    prf123: { level1: 'Use MIL-PRF-123 Level T (or Level A + ultrasonic); no Ni electrodes; ≤50–60% V derating', level2: 'MIL-PRF-123 Level A or MIL-PRF-55681 S-level + DPA', level3: 'MIL-PRF-55681 M/P/R/S acceptable' },
+    prf39016: { level1: 'Add 100% PIND, 2-axis X-ray, miss-testing & lot DPA; prohibit pure Sn & Cd', level2: 'ER L/M/P/R + PIND recommended for critical switching', level3: 'Standard 83536 / 39016 acceptable' }
+  };
+
+  var DERATING_RULES = [
+    { id: 'mlcc', label: 'Ceramic MLCC (32535 / 123 / 55681)', vFactor: { l1: 0.50, l2: 0.60, l3: 0.70, ecss: 0.50 }, pFactor: { l1: 1.0, l2: 1.0, l3: 1.0, ecss: 1.0 }, maxTempOffset: 15, note: 'Voltage derated to 50% (L1/ECSS) or 60% (L2) of rated WVDC; keep ripple + DC bias within limit.' },
+    { id: 'tant_mno2', label: 'Tantalum Solid MnO₂ (55365 / 39003)', vFactor: { l1: 0.50, l2: 0.50, l3: 0.65, ecss: 0.50 }, pFactor: { l1: 1.0, l2: 1.0, l3: 1.0, ecss: 1.0 }, maxTempOffset: 20, seriesOhmPerV: { l1: 0.3, l2: 0.1, l3: 0.1, ecss: 0.3 }, note: 'Mandatory Surge Option C (L1) and series resistance ≥0.3 Ω/V (min 1 Ω) for L1 / ECSS; ≥0.1 Ω/V for L2.' },
+    { id: 'tant_poly', label: 'Tantalum Polymer (MIL-PRF-32700)', vFactor: { l1: 0.65, l2: 0.75, l3: 0.80, ecss: 0.65 }, pFactor: { l1: 1.0, l2: 1.0, l3: 1.0, ecss: 1.0 }, maxTempOffset: 20, note: 'Benign failure mode allows higher voltage ratio (65–80% Vr) than MnO₂; verify 85°C/85% RH humidity margin.' },
+    { id: 'resistor', label: 'Film / Chip Resistor (55342 / 55182)', vFactor: { l1: 0.80, l2: 0.80, l3: 0.85, ecss: 0.75 }, pFactor: { l1: 0.50, l2: 0.60, l3: 0.75, ecss: 0.50 }, maxTempOffset: 25, note: 'Power derated to 50% (L1/ECSS) or 60% (L2) of rated +70 °C power; also check max element working voltage.' },
+    { id: 'discrete', label: 'Discrete Semi — BJT / MOSFET / Diode (19500)', vFactor: { l1: 0.75, l2: 0.80, l3: 0.85, ecss: 0.75 }, pFactor: { l1: 0.50, l2: 0.60, l3: 0.75, ecss: 0.50 }, maxTempOffset: 40, note: 'Vds/Vce/Vrrm ≤75% (L1/ECSS); Power/Current ≤50–75%; keep Tj ≤110 °C (L1) or 40 °C below Tj(max).' },
+    { id: 'magnetics', label: 'Magnetics — Transformer / Inductor (27 / 981)', vFactor: { l1: 0.70, l2: 0.80, l3: 0.85, ecss: 0.70 }, pFactor: { l1: 0.70, l2: 0.80, l3: 0.85, ecss: 0.70 }, maxTempOffset: 25, note: 'Dielectric/insulation working voltage ≤70% (L1); hotspot temp ≥25 °C below insulation class rating.' }
+  ];
 
   var data = {
     IPC_STAGES: IPC_STAGES,
@@ -2145,7 +2265,9 @@
     FAILURE_TEST_MATCHER: FAILURE_TEST_MATCHER,
     DLA_DOCUMENT_AUTHORITY: DLA_DOCUMENT_AUTHORITY,
     STANDARD_EQUIVALENCY_MATRIX: STANDARD_EQUIVALENCY_MATRIX,
-    ENGINEERING_CHEAT_SHEETS: ENGINEERING_CHEAT_SHEETS
+    ENGINEERING_CHEAT_SHEETS: ENGINEERING_CHEAT_SHEETS,
+    EEE_INST_002_OVERLAY: EEE_INST_002_OVERLAY,
+    DERATING_RULES: DERATING_RULES
   };
 
   if (typeof module !== 'undefined' && module.exports) {

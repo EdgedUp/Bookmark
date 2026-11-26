@@ -441,7 +441,40 @@
 
   /* -------------------- #2: Military & Semiconductor Part-Number Decoder -------------------- */
 
+  var GUIDE_SPEC_MAP = [
+    { re: /32535/, id: 'prf32535' },
+    { re: /55342/, id: 'prf55342' },
+    { re: /55365|CWR/, id: 'prf55365' },
+    { re: /19500|JAN(TX|TXV|S|HC|KC)?/, id: 'prf19500' },
+    { re: /38534/, id: 'prf38534' },
+    { re: /38535|5962|M38510/, id: 'prf38535' },
+    { re: /55310/, id: 'prf55310' },
+    { re: /83513/, id: 'dtl83513' },
+    { re: /\bMIL-PRF-27\b|\bM27\b/, id: 'prf27' },
+    { re: /981/, id: 'std981' },
+    { re: /32700/, id: 'prf32700' },
+    { re: /123|55681|CDR/, id: 'prf123' },
+    { re: /39016|83536/, id: 'prf39016' }
+  ];
+
+  function resolveGuideSpecId(decoded) {
+    if (!decoded) return '';
+    var hay = [decoded.governingSpec, decoded.baseNumber, decoded.kind, decoded.input].join(' ').toUpperCase();
+    for (var i = 0; i < GUIDE_SPEC_MAP.length; i++) {
+      if (GUIDE_SPEC_MAP[i].re.test(hay)) return GUIDE_SPEC_MAP[i].id;
+    }
+    return '';
+  }
+
   function decodePartOrStandardNumber(rawInput, searchIndex) {
+    var result = _decodePartOrStandardNumber(rawInput, searchIndex);
+    if (result) {
+      result.guideSpecId = resolveGuideSpecId(result);
+    }
+    return result;
+  }
+
+  function _decodePartOrStandardNumber(rawInput, searchIndex) {
     var input = String(rawInput || '').trim();
     if (!input) return null;
     var upper = input.toLocaleUpperCase().replace(/\s+/g, '');
@@ -1107,10 +1140,131 @@
     });
   }
 
+  function auditBomPartNumbers(rawText, searchIndex) {
+    var lines = String(rawText || '').split(/\r?\n/);
+    var seen = new Set();
+    var rows = [];
+
+    lines.forEach(function (line) {
+      var cleaned = line.trim();
+      if (!cleaned || /^#/.test(cleaned)) return;
+      // Support CSV/TSV lines by taking the first token that looks like a MIL/SMD part number or the first cell
+      var cells = cleaned.split(/[,\t;]+/).map(function (c) { return c.trim().replace(/^"|"$/g, ''); }).filter(Boolean);
+      var candidate = cells[0] || '';
+      if (cells.length > 1) {
+        var found = cells.find(function (c) {
+          return /^(5962|M55342|D55342|M32535|M32700|M38510|M39003|M39014|M39016|M83513|M83536|M55310|M27|CDR|CWR|D38999|JAN|MIL-)/i.test(c);
+        });
+        if (found) candidate = found;
+      }
+      if (!candidate) return;
+      var upper = candidate.toUpperCase().replace(/\s+/g, '');
+      if (seen.has(upper)) return;
+      seen.add(upper);
+
+      var decoded = decodePartOrStandardNumber(candidate, searchIndex);
+      var status = 'pass';
+      var pedigree = 'Verified';
+      var findings = [];
+
+      if (!decoded) {
+        status = 'review';
+        pedigree = 'Unrecognized';
+        findings.push('Not a recognized MIL-PRF / SMD / JAN / CWR / CDR / D38999 PIN format');
+      } else {
+        pedigree = decoded.kind || decoded.governingSpec || 'Decoded';
+        var segText = (decoded.segments || []).map(function (s) { return s.label + ': ' + s.code + ' (' + s.meaning + ')'; }).join(' · ');
+
+        // Check spaceflight pedigree readiness
+        if (/^JAN(?!S|KC)/.test(upper)) {
+          status = 'flag';
+          findings.push('Non-space discrete pedigree (' + (upper.match(/^JAN[A-Z]*/)[0]) + '); JANS required for NASA Level 1 spaceflight');
+        } else if (/^5962/.test(upper) && !/V[A-Z]{2}$/.test(upper) && !/Y[A-Z]{2}$/.test(upper)) {
+          var smdClass = decoded.segments && decoded.segments.find(function (s) { return /Class/i.test(s.label); });
+          if (smdClass && !/Class V|Class Y|Space/i.test(smdClass.meaning)) {
+            status = 'flag';
+            findings.push('SMD Class Q/M detected — Class V (QML-V) or Class Y required for NASA Level 1 spaceflight');
+          }
+        } else if (/^M55342|^D55342/.test(upper)) {
+          var rFail = upper.match(/([CMPRSTUV])[A-Z0-9]{0,2}$/);
+          if (rFail && rFail[1] !== 'T') {
+            status = 'flag';
+            findings.push('Resistor product level "' + rFail[1] + '" — Space Level T required for zero-deletion spaceflight');
+          }
+        } else if (/^CWR/.test(upper)) {
+          if (!/T/.test(upper.slice(-3)) && !/C/.test(upper.slice(-2))) {
+            status = 'review';
+            findings.push('Verify Weibull/Space Level T and mandatory Surge Current Option C');
+          }
+        } else if (/^D38999/.test(upper)) {
+          if (/\/2[0-9]W/.test(upper)) {
+            status = 'flag';
+            findings.push('Cadmium olive-drab finish (W) is prohibited in spaceflight / vacuum — use Ni, Passivated SS, or Au');
+          }
+        }
+
+        if (/pure tin|Sn100|verify SnPb/i.test(segText)) {
+          if (status === 'pass') status = 'review';
+          findings.push('Verify SnPb (≥3% Pb) or Au termination finish — pure tin prohibited for space/hi-rel');
+        }
+        if (/^5962(?!-[0-9])/.test(upper) === false && /^5962/.test(upper) && /5962-/.test(upper)) {
+          findings.push('Check RHA designator (M/D/P/L/R/F/G/H) if operating in radiation environment');
+        }
+        if (!findings.length) {
+          findings.push('Space-grade / high-rel pedigree indicators present; confirm lot data pack & derating');
+        }
+      }
+
+      rows.push({
+        partNumber: candidate,
+        status: status,
+        pedigree: pedigree,
+        governingSpec: decoded ? decoded.governingSpec : '—',
+        guideSpecId: decoded ? (decoded.guideSpecId || '') : '',
+        findings: findings.join('; ')
+      });
+    });
+
+    return rows;
+  }
+
+  function calculateDerating(rule, missionLevel, ratedVoltage, ratedPower, maxRatedTemp) {
+    if (!rule) return null;
+    var lvl = missionLevel || 'l1';
+    var vf = (rule.vFactor && rule.vFactor[lvl]) || 0.5;
+    var pf = (rule.pFactor && rule.pFactor[lvl]) || 1.0;
+    var vRated = Number(ratedVoltage) || 0;
+    var pRated = Number(ratedPower) || 0;
+    var tMax = Number(maxRatedTemp);
+    if (isNaN(tMax)) tMax = 125;
+
+    var maxV = vRated > 0 ? +(vRated * vf).toFixed(2) : null;
+    var maxP = pRated > 0 ? +(pRated * pf).toFixed(3) : null;
+    var maxTemp = +(tMax - (rule.maxTempOffset || 0)).toFixed(1);
+    var minSeriesR = null;
+    if (rule.seriesOhmPerV && rule.seriesOhmPerV[lvl] && maxV !== null) {
+      minSeriesR = +Math.max(1, maxV * rule.seriesOhmPerV[lvl]).toFixed(2);
+    }
+
+    return {
+      commodity: rule.label,
+      missionLevel: lvl,
+      vRatioPct: Math.round(vf * 100),
+      pRatioPct: Math.round(pf * 100),
+      maxAllowedVoltage: maxV,
+      maxAllowedPower: maxP,
+      maxAllowedTempC: maxTemp,
+      minSeriesResistanceOhm: minSeriesR,
+      note: rule.note || ''
+    };
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
     decodePartOrStandardNumber: decodePartOrStandardNumber,
+    auditBomPartNumbers: auditBomPartNumbers,
+    calculateDerating: calculateDerating,
     extractKeysFromFilename: extractKeysFromFilename,
     indexLocalPdfFiles: indexLocalPdfFiles,
     matchLocalPdf: matchLocalPdf,

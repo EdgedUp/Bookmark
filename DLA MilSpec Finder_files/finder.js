@@ -31,6 +31,8 @@
   var DLA_DOCUMENT_AUTHORITY = Data.DLA_DOCUMENT_AUTHORITY || [];
   var STANDARD_EQUIVALENCY_MATRIX = Data.STANDARD_EQUIVALENCY_MATRIX || [];
   var ENGINEERING_CHEAT_SHEETS = Data.ENGINEERING_CHEAT_SHEETS || {};
+  var EEE_INST_002_OVERLAY = Data.EEE_INST_002_OVERLAY || {};
+  var DERATING_RULES = Data.DERATING_RULES || [];
   var activeCheatSheet = 'assurance';
   var activeScreeningGuide = 'prf32535';
   var TestMethodsData = window.MilSpecTestMethods || { STANDARDS: [], METHODS: [] };
@@ -1282,6 +1284,10 @@
       renderDlaAuthorityGuide();
       renderGlossary();
       activateGuideSection(activeGuideSection, false);
+    } else if (tabId === 'tab-tools') {
+      populateDeratingCommodities();
+      renderDeratingCalculator();
+      renderBomAuditor();
     } else if (tabId === 'tab-links') {
       renderSavedLinks();
     }
@@ -2977,6 +2983,23 @@
     });
     output.appendChild(segWrap);
 
+    if (decoded.guideSpecId) {
+      var guideLinkWrap = document.createElement('div');
+      guideLinkWrap.className = 'cheat-sheet-links';
+      var guideBtn = document.createElement('button');
+      guideBtn.type = 'button';
+      guideBtn.className = 'saved-link-add';
+      guideBtn.textContent = 'Open Screening & QCI Guide →';
+      guideBtn.addEventListener('click', function () {
+        activatePrimaryTab('tab-guides', false);
+        activateGuideSection('screeningGuidesSection', false);
+        renderScreeningGuide(decoded.guideSpecId);
+        syncUrlHash();
+      });
+      guideLinkWrap.appendChild(guideBtn);
+      output.appendChild(guideLinkWrap);
+    }
+
     if (decoded.catalogMatch) {
       var match = decoded.catalogMatch;
       var card = document.createElement('div');
@@ -3909,27 +3932,50 @@
     }
   }
 
-  function renderScreeningGuide(specId) {
-    activeScreeningGuide = specId || 'prf32535';
-    var tabs = document.querySelectorAll('.screening-guide-tab');
-    Array.prototype.forEach.call(tabs, function (btn) {
-      var selected = btn.getAttribute('data-spec') === activeScreeningGuide;
-      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
-    });
-
-    var container = document.getElementById('screeningGuideBody');
-    if (!container) return;
-    container.replaceChildren();
-
-    var guideMeta = {
+  function getScreeningGuideCatalog() {
+    return {
+      prf38535: {
+        shortLabel: 'MIL-PRF-38535 (QML ICs)',
+        specs: ['MIL-PRF-38535', 'MIL-STD-883', 'MIL-PRF-38534'],
+        levelTitle: 'MIL-PRF-38535 (QML Monolithic ICs) — QML-Q vs. QML-V vs. QML-Y vs. Class N',
+        matrixTitle: 'MIL-PRF-38535 Sequential Screening Matrix by Pedigree (TM 5004)',
+        qciTitle: 'MIL-PRF-38535 Qualification & QCI Groupings (TM 5005 Groups A–E)',
+        data: ENGINEERING_CHEAT_SHEETS.guide38535 || {}
+      },
+      prf38534: {
+        shortLabel: 'MIL-PRF-38534 (Hybrids)',
+        specs: ['MIL-PRF-38534', 'MIL-STD-883', 'MIL-PRF-38535'],
+        levelTitle: 'MIL-PRF-38534 (Hybrid Microcircuits & MCMs) — Class H (Military) vs. Class K (Space)',
+        matrixTitle: 'MIL-PRF-38534 Sequential Screening & Element Evaluation Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-38534 Qualification & QCI Inspection Groupings (Groups A–D)',
+        data: ENGINEERING_CHEAT_SHEETS.guide38534 || {}
+      },
+      prf19500: {
+        shortLabel: 'MIL-PRF-19500 (Discretes)',
+        specs: ['MIL-PRF-19500', 'MIL-STD-750', 'MIL-PRF-38535'],
+        levelTitle: 'MIL-PRF-19500 (Discrete Semiconductors) — JAN / JANTX / JANTXV / JANS / JANHC / JANKC',
+        matrixTitle: 'MIL-PRF-19500 Sequential Screening & Inspection Matrix by Pedigree (MIL-STD-750)',
+        qciTitle: 'MIL-PRF-19500 Qualification & QCI Inspection Groupings (Groups A–E)',
+        data: ENGINEERING_CHEAT_SHEETS.guide19500 || {}
+      },
       prf32535: {
+        shortLabel: 'MIL-PRF-32535 (BME MLCC)',
         specs: ['MIL-PRF-32535', 'MIL-PRF-55681', 'MIL-PRF-123', 'MIL-STD-202'],
         levelTitle: 'MIL-PRF-32535 (BME MLCCs) — Product Levels: M (Standard) vs. T (Space / High-Rel)',
         matrixTitle: 'MIL-PRF-32535 Sequential Screening & Inspection Matrix by Pedigree',
         qciTitle: 'MIL-PRF-32535 Qualification & QCI Inspection Groupings (Groups A, B, C)',
         data: ENGINEERING_CHEAT_SHEETS.guide32535 || {}
       },
+      prf123: {
+        shortLabel: 'MIL-PRF-123 / 55681 (PME MLCC)',
+        specs: ['MIL-PRF-123', 'MIL-PRF-55681', 'MIL-PRF-32535', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-123 & MIL-PRF-55681 (PME MLCCs) — 55681 ER vs. 123 Level A vs. 123 Level T',
+        matrixTitle: 'MIL-PRF-123 / 55681 Sequential Screening Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-123 / 55681 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide123 || {}
+      },
       prf55342: {
+        shortLabel: 'MIL-PRF-55342 (Chip Resistors)',
         specs: ['MIL-PRF-55342', 'MIL-STD-202', 'MIL-PRF-32159'],
         levelTitle: 'MIL-PRF-55342 (Chip Resistors) — Product Levels (C, M/P/R/S, T Space)',
         matrixTitle: 'MIL-PRF-55342 Sequential Screening & Inspection Matrix by Pedigree',
@@ -3937,27 +3983,23 @@
         data: ENGINEERING_CHEAT_SHEETS.guide55342 || {}
       },
       prf55365: {
+        shortLabel: 'MIL-PRF-55365 (CWR Tantalum)',
         specs: ['MIL-PRF-55365', 'MIL-STD-202', 'MIL-PRF-39003'],
         levelTitle: 'MIL-PRF-55365 (CWR Solid Tantalum) — Weibull, ER & Space Level T',
         matrixTitle: 'MIL-PRF-55365 Sequential Screening & Inspection Matrix by Pedigree',
         qciTitle: 'MIL-PRF-55365 Qualification & QCI Inspection Groupings (Groups A, B, C)',
         data: ENGINEERING_CHEAT_SHEETS.guide55365 || {}
       },
-      prf19500: {
-        specs: ['MIL-PRF-19500', 'MIL-STD-750', 'MIL-PRF-38535'],
-        levelTitle: 'MIL-PRF-19500 (Discrete Semiconductors) — JAN / JANTX / JANTXV / JANS / JANHC / JANKC',
-        matrixTitle: 'MIL-PRF-19500 Sequential Screening & Inspection Matrix by Pedigree (MIL-STD-750)',
-        qciTitle: 'MIL-PRF-19500 Qualification & QCI Inspection Groupings (Groups A–E)',
-        data: ENGINEERING_CHEAT_SHEETS.guide19500 || {}
-      },
-      prf38534: {
-        specs: ['MIL-PRF-38534', 'MIL-STD-883', 'MIL-PRF-38535'],
-        levelTitle: 'MIL-PRF-38534 (Hybrid Microcircuits & MCMs) — Class H (Military) vs. Class K (Space)',
-        matrixTitle: 'MIL-PRF-38534 Sequential Screening & Element Evaluation Matrix by Pedigree',
-        qciTitle: 'MIL-PRF-38534 Qualification & QCI Inspection Groupings (Groups A–D)',
-        data: ENGINEERING_CHEAT_SHEETS.guide38534 || {}
+      prf32700: {
+        shortLabel: 'MIL-PRF-32700 (Polymer Ta)',
+        specs: ['MIL-PRF-32700', 'MIL-PRF-55365', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-32700 (Polymer Tantalum Chips) — Level M (Std) vs. Level T (Space)',
+        matrixTitle: 'MIL-PRF-32700 Sequential Screening & PRAM Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-32700 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide32700 || {}
       },
       prf55310: {
+        shortLabel: 'MIL-PRF-55310 (Oscillators)',
         specs: ['MIL-PRF-55310', 'MIL-PRF-38534', 'MIL-STD-883'],
         levelTitle: 'MIL-PRF-55310 (Crystal Oscillators) — Class B (Military) vs. Class S (Space)',
         matrixTitle: 'MIL-PRF-55310 Sequential Screening & Inspection Matrix by Pedigree',
@@ -3965,6 +4007,7 @@
         data: ENGINEERING_CHEAT_SHEETS.guide55310 || {}
       },
       dtl83513: {
+        shortLabel: 'MIL-DTL-83513 (Micro-D)',
         specs: ['MIL-DTL-83513', 'MIL-STD-202', 'MIL-DTL-38999'],
         levelTitle: 'MIL-DTL-83513 (Micro-D Connectors) — Standard Military vs. Space-Grade (Mod 429)',
         matrixTitle: 'MIL-DTL-83513 Sequential Screening & Outgassing Matrix by Pedigree',
@@ -3972,6 +4015,7 @@
         data: ENGINEERING_CHEAT_SHEETS.guide83513 || {}
       },
       prf27: {
+        shortLabel: 'MIL-PRF-27 (Magnetics)',
         specs: ['MIL-PRF-27', 'MIL-STD-202', 'MIL-STD-981'],
         levelTitle: 'MIL-PRF-27 (Transformers & Inductors) — Level M (Std) vs. Level C/T (High-Rel)',
         matrixTitle: 'MIL-PRF-27 Sequential Screening & Inspection Matrix by Pedigree',
@@ -3979,166 +4023,438 @@
         data: ENGINEERING_CHEAT_SHEETS.guide27 || {}
       },
       std981: {
+        shortLabel: 'MIL-STD-981 (Space Magnetics)',
         specs: ['MIL-STD-981', 'MIL-PRF-27', 'MIL-STD-202'],
         levelTitle: 'MIL-STD-981 (Custom Space Magnetics) — Class B (Mil) vs. Class S (Space Flight)',
         matrixTitle: 'MIL-STD-981 Sequential Screening & Manufacturing Matrix by Pedigree',
         qciTitle: 'MIL-STD-981 Lot Qualification & QCI Inspection Groupings (Groups A & B)',
         data: ENGINEERING_CHEAT_SHEETS.guide981 || {}
       },
-      prf32700: {
-        specs: ['MIL-PRF-32700', 'MIL-PRF-55365', 'MIL-STD-202'],
-        levelTitle: 'MIL-PRF-32700 (Polymer Tantalum Chips) — Level M (Std) vs. Level T (Space)',
-        matrixTitle: 'MIL-PRF-32700 Sequential Screening & PRAM Matrix by Pedigree',
-        qciTitle: 'MIL-PRF-32700 Qualification & QCI Inspection Groupings (Groups A, B, C)',
-        data: ENGINEERING_CHEAT_SHEETS.guide32700 || {}
+      prf39016: {
+        shortLabel: 'MIL-PRF-39016 / 83536 (Relays)',
+        specs: ['MIL-PRF-39016', 'MIL-PRF-83536', 'MIL-STD-202'],
+        levelTitle: 'MIL-PRF-39016 & MIL-PRF-83536 (Relays) — Std 83536 vs. ER 39016 vs. Space (PIND/X-Ray)',
+        matrixTitle: 'MIL-PRF-39016 / 83536 Sequential Screening Matrix by Pedigree',
+        qciTitle: 'MIL-PRF-39016 / 83536 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+        data: ENGINEERING_CHEAT_SHEETS.guide39016 || {}
       }
-    }[activeScreeningGuide];
+    };
+  }
+
+  function renderScreeningGuidePane(targetEl, specId, showOverlay) {
+    var guideMeta = getScreeningGuideCatalog()[specId];
     if (!guideMeta) return;
 
-      var relWrap = document.createElement('div');
-      relWrap.className = 'cheat-sheet-links';
-      var relLbl = document.createElement('span');
-      relLbl.textContent = 'Related specs:';
-      relWrap.appendChild(relLbl);
-      guideMeta.specs.forEach(function (s) {
-        relWrap.appendChild(createStandardChipButton(s));
+    var relWrap = document.createElement('div');
+    relWrap.className = 'cheat-sheet-links';
+    var relLbl = document.createElement('span');
+    relLbl.textContent = 'Related specs:';
+    relWrap.appendChild(relLbl);
+    guideMeta.specs.forEach(function (s) {
+      relWrap.appendChild(createStandardChipButton(s));
+    });
+    targetEl.appendChild(relWrap);
+
+    if (showOverlay && EEE_INST_002_OVERLAY[specId]) {
+      var ov = EEE_INST_002_OVERLAY[specId];
+      var ovCard = document.createElement('div');
+      ovCard.className = 'eee-overlay-card';
+      [
+        { title: 'NASA EEE-INST-002 Level 1 (Critical)', text: ov.level1 },
+        { title: 'NASA EEE-INST-002 Level 2 (Standard Flight)', text: ov.level2 },
+        { title: 'NASA EEE-INST-002 Level 3 (Low Risk)', text: ov.level3 }
+      ].forEach(function (item) {
+        var box = document.createElement('div');
+        box.className = 'eee-overlay-item';
+        var st = document.createElement('strong');
+        st.textContent = item.title;
+        var sp = document.createElement('span');
+        sp.textContent = item.text;
+        box.appendChild(st);
+        box.appendChild(sp);
+        ovCard.appendChild(box);
       });
-      container.appendChild(relWrap);
+      targetEl.appendChild(ovCard);
+    }
 
-      var gData = guideMeta.data;
+    var gData = guideMeta.data;
 
-      var hLvl = document.createElement('h3');
-      hLvl.className = 'cheat-sheet-subheading';
-      hLvl.textContent = guideMeta.levelTitle;
-      container.appendChild(hLvl);
-      container.appendChild(buildCheatTable(
-        ['Pedigree / Level', 'Target Application', 'Screening Summary', 'QCI Cadence'],
-        gData.levels || [],
+    var hLvl = document.createElement('h3');
+    hLvl.className = 'cheat-sheet-subheading';
+    hLvl.textContent = guideMeta.levelTitle;
+    targetEl.appendChild(hLvl);
+    targetEl.appendChild(buildCheatTable(
+      ['Pedigree / Level', 'Target Application', 'Screening Summary', 'QCI Cadence'],
+      gData.levels || [],
+      function (tr, row) {
+        appendCell(tr, row.level, true);
+        appendCell(tr, row.target, false);
+        appendCell(tr, row.screening, false);
+        appendCell(tr, row.qci, false);
+      }
+    ));
+
+    var hMat = document.createElement('h3');
+    hMat.className = 'cheat-sheet-subheading';
+    hMat.textContent = guideMeta.matrixTitle;
+    targetEl.appendChild(hMat);
+
+    var legend = document.createElement('div');
+    legend.className = 'cheat-legend';
+    [
+      { cls: 'cheat-badge--req', text: '☑ 100% / Mandatory' },
+      { cls: 'cheat-badge--sample', text: '◐ Sample / Lot-by-Lot / Periodic' },
+      { cls: 'cheat-badge--opt', text: '★ Optional / If Specified' },
+      { cls: 'cheat-badge--none', text: '— Not Required' }
+    ].forEach(function (item) {
+      var span = document.createElement('span');
+      span.className = 'cheat-legend-item';
+      var badge = document.createElement('span');
+      badge.className = 'cheat-badge ' + item.cls;
+      badge.textContent = item.text;
+      span.appendChild(badge);
+      legend.appendChild(span);
+    });
+    targetEl.appendChild(legend);
+
+    var cols = gData.pedigreeColumns || [];
+    var matHeaders = ['Seq · Inspection Step', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
+    var matTableWrap = buildCheatTable(
+      matHeaders,
+      gData.matrix || [],
+      function (tr, row) {
+        var stepTd = document.createElement('td');
+        var numSpan = document.createElement('span');
+        numSpan.className = 'cheat-step-num';
+        numSpan.textContent = String(row.seq);
+        var titleStrong = document.createElement('strong');
+        titleStrong.textContent = row.step;
+        stepTd.appendChild(numSpan);
+        stepTd.appendChild(titleStrong);
+        tr.appendChild(stepTd);
+
+        appendCell(tr, row.method, false);
+
+        cols.forEach(function (c) {
+          var td = document.createElement('td');
+          td.className = 'pedigree-cell';
+          var cellInfo = row[c.key] || { status: 'none', label: '—' };
+          var badge = document.createElement('span');
+          badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
+          badge.textContent = cellInfo.label;
+          td.appendChild(badge);
+          tr.appendChild(td);
+        });
+
+        appendCell(tr, row.detail, false);
+      }
+    );
+    var matTableEl = matTableWrap.querySelector('table');
+    if (matTableEl) {
+      matTableEl.classList.add('pedigree-matrix-table');
+      var ths = matTableEl.querySelectorAll('thead th');
+      for (var ci = 2; ci < 2 + cols.length; ci += 1) {
+        if (ths[ci]) ths[ci].classList.add('pedigree-col');
+      }
+    }
+    targetEl.appendChild(matTableWrap);
+
+    if (gData.surgeOptions && gData.surgeOptions.length) {
+      var hSurge = document.createElement('h3');
+      hSurge.className = 'cheat-sheet-subheading';
+      hSurge.textContent = 'MIL-PRF-55365 Surge Current Screening Options (A / B / C)';
+      targetEl.appendChild(hSurge);
+      targetEl.appendChild(buildCheatTable(
+        ['Option Code', 'Temperature', 'Cycles', 'Engineering & NASA Guidance'],
+        gData.surgeOptions,
         function (tr, row) {
-          appendCell(tr, row.level, true);
-          appendCell(tr, row.target, false);
-          appendCell(tr, row.screening, false);
-          appendCell(tr, row.qci, false);
+          appendCell(tr, row.code, true);
+          appendCell(tr, row.temp, false);
+          appendCell(tr, row.cycles, false);
+          appendCell(tr, row.guidance, false);
         }
       ));
+    }
 
-      var hMat = document.createElement('h3');
-      hMat.className = 'cheat-sheet-subheading';
-      hMat.textContent = guideMeta.matrixTitle;
-      container.appendChild(hMat);
+    var hQciGrp = document.createElement('h3');
+    hQciGrp.className = 'cheat-sheet-subheading';
+    hQciGrp.textContent = guideMeta.qciTitle;
+    targetEl.appendChild(hQciGrp);
 
-      var legend = document.createElement('div');
-      legend.className = 'cheat-legend';
-      [
-        { cls: 'cheat-badge--req', text: '☑ 100% / Mandatory' },
-        { cls: 'cheat-badge--sample', text: '◐ Sample / Lot-by-Lot / Periodic' },
-        { cls: 'cheat-badge--opt', text: '★ Optional / If Specified' },
-        { cls: 'cheat-badge--none', text: '— Not Required' }
-      ].forEach(function (item) {
-        var span = document.createElement('span');
-        span.className = 'cheat-legend-item';
-        var badge = document.createElement('span');
-        badge.className = 'cheat-badge ' + item.cls;
-        badge.textContent = item.text;
-        span.appendChild(badge);
-        legend.appendChild(span);
+    var qciHeaders = ['Group / Subgroup', 'Individual Inspection', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
+    var qciTableWrap = buildCheatTable(
+      qciHeaders,
+      gData.qciMatrix || [],
+      function (tr, row) {
+        appendCell(tr, row.group, true);
+        appendCell(tr, row.step, true);
+        appendCell(tr, row.method, false);
+        cols.forEach(function (c) {
+          var td = document.createElement('td');
+          td.className = 'pedigree-cell';
+          var cellInfo = row[c.key] || { status: 'none', label: '—' };
+          var badge = document.createElement('span');
+          badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
+          badge.textContent = cellInfo.label;
+          td.appendChild(badge);
+          tr.appendChild(td);
+        });
+        appendCell(tr, row.detail, false);
+      }
+    );
+    var qciTableEl = qciTableWrap.querySelector('table');
+    if (qciTableEl) {
+      qciTableEl.classList.add('pedigree-matrix-table');
+      var qciThs = qciTableEl.querySelectorAll('thead th');
+      for (var qciCi = 3; qciCi < 3 + cols.length; qciCi += 1) {
+        if (qciThs[qciCi]) qciThs[qciCi].classList.add('pedigree-col');
+      }
+    }
+    targetEl.appendChild(qciTableWrap);
+  }
+
+  function renderScreeningGuide(specId) {
+    var catalog = getScreeningGuideCatalog();
+    activeScreeningGuide = catalog[specId] ? specId : 'prf32535';
+    var tabs = document.querySelectorAll('.screening-guide-tab');
+    Array.prototype.forEach.call(tabs, function (btn) {
+      var selected = btn.getAttribute('data-spec') === activeScreeningGuide;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+
+    var pedSelect = document.getElementById('screeningPedigreeSelect');
+    var cols = (catalog[activeScreeningGuide].data && catalog[activeScreeningGuide].data.pedigreeColumns) || [];
+    if (pedSelect) {
+      var prevPed = pedSelect.value;
+      pedSelect.replaceChildren();
+      cols.forEach(function (c) {
+        var opt = document.createElement('option');
+        opt.value = c.key;
+        opt.textContent = c.label;
+        pedSelect.appendChild(opt);
       });
-      container.appendChild(legend);
-
-      var cols = gData.pedigreeColumns || [];
-      var matHeaders = ['Seq · Inspection Step', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
-      var matTableWrap = buildCheatTable(
-        matHeaders,
-        gData.matrix || [],
-        function (tr, row) {
-          var stepTd = document.createElement('td');
-          var numSpan = document.createElement('span');
-          numSpan.className = 'cheat-step-num';
-          numSpan.textContent = String(row.seq);
-          var titleStrong = document.createElement('strong');
-          titleStrong.textContent = row.step;
-          stepTd.appendChild(numSpan);
-          stepTd.appendChild(titleStrong);
-          tr.appendChild(stepTd);
-
-          appendCell(tr, row.method, false);
-
-          cols.forEach(function (c) {
-            var td = document.createElement('td');
-            td.className = 'pedigree-cell';
-            var cellInfo = row[c.key] || { status: 'none', label: '—' };
-            var badge = document.createElement('span');
-            badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
-            badge.textContent = cellInfo.label;
-            td.appendChild(badge);
-            tr.appendChild(td);
-          });
-
-          appendCell(tr, row.detail, false);
-        }
-      );
-      var matTableEl = matTableWrap.querySelector('table');
-      if (matTableEl) {
-        matTableEl.classList.add('pedigree-matrix-table');
-        var ths = matTableEl.querySelectorAll('thead th');
-        for (var ci = 2; ci < 2 + cols.length; ci += 1) {
-          if (ths[ci]) ths[ci].classList.add('pedigree-col');
-        }
+      if (cols.some(function (c) { return c.key === prevPed; })) {
+        pedSelect.value = prevPed;
+      } else if (cols.length) {
+        pedSelect.value = cols[cols.length - 1].key;
       }
-      container.appendChild(matTableWrap);
+    }
 
-      if (gData.surgeOptions && gData.surgeOptions.length) {
-        var hSurge = document.createElement('h3');
-        hSurge.className = 'cheat-sheet-subheading';
-        hSurge.textContent = 'MIL-PRF-55365 Surge Current Screening Options (A / B / C)';
-        container.appendChild(hSurge);
-        container.appendChild(buildCheatTable(
-          ['Option Code', 'Temperature', 'Cycles', 'Engineering & NASA Guidance'],
-          gData.surgeOptions,
-          function (tr, row) {
-            appendCell(tr, row.code, true);
-            appendCell(tr, row.temp, false);
-            appendCell(tr, row.cycles, false);
-            appendCell(tr, row.guidance, false);
-          }
-        ));
+    var cmpSelect = document.getElementById('screeningCompareSelect');
+    if (cmpSelect) {
+      var prevCmp = cmpSelect.value;
+      cmpSelect.replaceChildren();
+      var noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = 'None (single spec view)';
+      cmpSelect.appendChild(noneOpt);
+      Object.keys(catalog).forEach(function (id) {
+        if (id === activeScreeningGuide) return;
+        var opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = catalog[id].shortLabel;
+        cmpSelect.appendChild(opt);
+      });
+      if (prevCmp && prevCmp !== activeScreeningGuide && catalog[prevCmp]) {
+        cmpSelect.value = prevCmp;
       }
+    }
 
-      var hQciGrp = document.createElement('h3');
-      hQciGrp.className = 'cheat-sheet-subheading';
-      hQciGrp.textContent = guideMeta.qciTitle;
-      container.appendChild(hQciGrp);
+    var container = document.getElementById('screeningGuideBody');
+    if (!container) return;
+    container.replaceChildren();
 
-      var qciHeaders = ['Group / Subgroup', 'Individual Inspection', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
-      var qciTableWrap = buildCheatTable(
-        qciHeaders,
-        gData.qciMatrix || [],
-        function (tr, row) {
-          appendCell(tr, row.group, true);
-          appendCell(tr, row.step, true);
-          appendCell(tr, row.method, false);
-          cols.forEach(function (c) {
-            var td = document.createElement('td');
-            td.className = 'pedigree-cell';
-            var cellInfo = row[c.key] || { status: 'none', label: '—' };
-            var badge = document.createElement('span');
-            badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
-            badge.textContent = cellInfo.label;
-            td.appendChild(badge);
-            tr.appendChild(td);
-          });
-          appendCell(tr, row.detail, false);
-        }
-      );
-      var qciTableEl = qciTableWrap.querySelector('table');
-      if (qciTableEl) {
-        qciTableEl.classList.add('pedigree-matrix-table');
-        var qciThs = qciTableEl.querySelectorAll('thead th');
-        for (var qciCi = 3; qciCi < 3 + cols.length; qciCi += 1) {
-          if (qciThs[qciCi]) qciThs[qciCi].classList.add('pedigree-col');
-        }
+    var showOverlay = !!(document.getElementById('toggleEeeOverlay') && document.getElementById('toggleEeeOverlay').checked);
+    var compareId = cmpSelect ? cmpSelect.value : '';
+
+    if (compareId && catalog[compareId]) {
+      var grid = document.createElement('div');
+      grid.className = 'screening-compare-grid';
+      var leftPane = document.createElement('div');
+      leftPane.className = 'screening-compare-pane';
+      renderScreeningGuidePane(leftPane, activeScreeningGuide, showOverlay);
+      var rightPane = document.createElement('div');
+      rightPane.className = 'screening-compare-pane';
+      renderScreeningGuidePane(rightPane, compareId, showOverlay);
+      grid.appendChild(leftPane);
+      grid.appendChild(rightPane);
+      container.appendChild(grid);
+    } else {
+      renderScreeningGuidePane(container, activeScreeningGuide, showOverlay);
+    }
+  }
+
+  function buildScreeningChecklistRows() {
+    var catalog = getScreeningGuideCatalog();
+    var meta = catalog[activeScreeningGuide];
+    if (!meta) return { headers: [], rows: [], title: '' };
+    var pedSelect = document.getElementById('screeningPedigreeSelect');
+    var cols = (meta.data && meta.data.pedigreeColumns) || [];
+    var pedKey = (pedSelect && pedSelect.value) || (cols[cols.length - 1] && cols[cols.length - 1].key) || '';
+    var pedCol = cols.find(function (c) { return c.key === pedKey; }) || { label: pedKey };
+    var rows = [];
+    (meta.data.matrix || []).forEach(function (r) {
+      var cell = r[pedKey] || { status: 'none', label: '—' };
+      if (cell.status !== 'none') {
+        rows.push(['Screening · Step ' + r.seq, r.step, r.method, cell.label, r.detail]);
       }
-      container.appendChild(qciTableWrap);
+    });
+    (meta.data.qciMatrix || []).forEach(function (r) {
+      var cell = r[pedKey] || { status: 'none', label: '—' };
+      if (cell.status !== 'none') {
+        rows.push([r.group, r.step, r.method, cell.label, r.detail]);
+      }
+    });
+    return {
+      title: meta.shortLabel + ' — ' + pedCol.label,
+      headers: ['Phase / Group', 'Inspection / Step', 'Spec / Method', 'Requirement', 'Conditions & Notes'],
+      rows: rows
+    };
+  }
+
+  function exportScreeningChecklistCsv() {
+    var data = buildScreeningChecklistRows();
+    if (!data.rows.length) return;
+    downloadTextFile('screening-checklist-' + activeScreeningGuide + '.csv', Utils.buildCsv(data.headers, data.rows), 'text/csv');
+    showToast('Exported ' + data.title + ' checklist CSV.', 'success');
+  }
+
+  function copyScreeningChecklistMarkdown() {
+    var data = buildScreeningChecklistRows();
+    if (!data.rows.length) return;
+    var md = '### ' + data.title + '\n\n' + Utils.buildMarkdownTable(data.headers, data.rows);
+    copyTextToClipboard(md, 'Copied ' + data.title + ' checklist as Markdown.');
+  }
+
+  /* -------------------- #4: BOM / Parts List Pedigree Auditor -------------------- */
+
+  var lastBomRows = [];
+
+  function renderBomAuditor() {
+    var input = document.getElementById('bomInput');
+    var tbody = document.getElementById('bomResultsBody');
+    var summary = document.getElementById('bomSummary');
+    var empty = document.getElementById('bomEmpty');
+    var expCsv = document.getElementById('exportBomCsv');
+    var expMd = document.getElementById('copyBomMarkdown');
+    if (!input || !tbody) return;
+
+    var rows = Tools.auditBomPartNumbers(input.value, ensureGlobalSearchIndex());
+    lastBomRows = rows;
+    tbody.replaceChildren();
+    if (expCsv) expCsv.disabled = rows.length === 0;
+    if (expMd) expMd.disabled = rows.length === 0;
+
+    if (!rows.length) {
+      summary.textContent = '';
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    var passCount = rows.filter(function (r) { return r.status === 'pass'; }).length;
+    var reviewCount = rows.filter(function (r) { return r.status === 'review'; }).length;
+    var flagCount = rows.filter(function (r) { return r.status === 'flag'; }).length;
+    summary.textContent = rows.length + ' unique parts audited: ' + passCount + ' space-ready, ' + reviewCount + ' review needed, ' + flagCount + ' flagged.';
+
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      appendCell(tr, r.partNumber, true);
+
+      var statusTd = document.createElement('td');
+      var badge = document.createElement('span');
+      badge.className = 'cheat-badge ' + (r.status === 'pass' ? 'cheat-badge--req' : r.status === 'review' ? 'cheat-badge--sample' : 'cheat-badge--opt');
+      badge.textContent = r.status === 'pass' ? '☑ PASS' : r.status === 'review' ? '◐ REVIEW' : '⚠ FLAG';
+      statusTd.appendChild(badge);
+      tr.appendChild(statusTd);
+
+      appendCell(tr, r.pedigree, false);
+      appendCell(tr, r.findings, false);
+
+      var actTd = document.createElement('td');
+      if (r.guideSpecId) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'open-button';
+        btn.textContent = 'Guide →';
+        btn.addEventListener('click', function () {
+          activatePrimaryTab('tab-guides', false);
+          activateGuideSection('screeningGuidesSection', false);
+          renderScreeningGuide(r.guideSpecId);
+          syncUrlHash();
+        });
+        actTd.appendChild(btn);
+      }
+      tr.appendChild(actTd);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function exportBomCsv() {
+    if (!lastBomRows.length) return;
+    var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'Governing Spec', 'Audit Findings'];
+    var rows = lastBomRows.map(function (r) { return [r.partNumber, r.status.toUpperCase(), r.pedigree, r.governingSpec, r.findings]; });
+    downloadTextFile('bom-pedigree-audit.csv', Utils.buildCsv(headers, rows), 'text/csv');
+    showToast('Exported BOM pedigree audit CSV.', 'success');
+  }
+
+  function copyBomMarkdown() {
+    if (!lastBomRows.length) return;
+    var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'Governing Spec', 'Audit Findings'];
+    var rows = lastBomRows.map(function (r) { return [r.partNumber, r.status.toUpperCase(), r.pedigree, r.governingSpec, r.findings]; });
+    copyTextToClipboard(Utils.buildMarkdownTable(headers, rows), 'Copied BOM pedigree audit as Markdown.');
+  }
+
+  /* -------------------- #5: Spaceflight Derating Calculator -------------------- */
+
+  function populateDeratingCommodities() {
+    var sel = document.getElementById('deratingCommodity');
+    if (!sel || sel.options.length) return;
+    DERATING_RULES.forEach(function (rule) {
+      var opt = document.createElement('option');
+      opt.value = rule.id;
+      opt.textContent = rule.label;
+      sel.appendChild(opt);
+    });
+  }
+
+  function renderDeratingCalculator() {
+    var sel = document.getElementById('deratingCommodity');
+    var lvlEl = document.getElementById('deratingLevel');
+    var vEl = document.getElementById('deratingVoltage');
+    var pEl = document.getElementById('deratingPower');
+    var tEl = document.getElementById('deratingTemp');
+    var out = document.getElementById('deratingResults');
+    if (!sel || !lvlEl || !out) return;
+
+    var rule = DERATING_RULES.find(function (r) { return r.id === sel.value; }) || DERATING_RULES[0];
+    var res = Tools.calculateDerating(rule, lvlEl.value, vEl ? vEl.value : 0, pEl ? pEl.value : 0, tEl ? tEl.value : 125);
+    out.replaceChildren();
+    if (!res) return;
+
+    var cards = [
+      { label: 'Max Allowed Voltage (' + res.vRatioPct + '%)', val: res.maxAllowedVoltage !== null ? res.maxAllowedVoltage + ' V' : '—' },
+      { label: 'Max Allowed Power / Current (' + res.pRatioPct + '%)', val: res.maxAllowedPower !== null ? String(res.maxAllowedPower) : '—' },
+      { label: 'Max Operating Temp', val: res.maxAllowedTempC + ' °C' }
+    ];
+    if (res.minSeriesResistanceOhm !== null) {
+      cards.push({ label: 'Min Series Resistance (MIL-PRF-55365)', val: res.minSeriesResistanceOhm + ' Ω' });
+    }
+    cards.forEach(function (c) {
+      var card = document.createElement('div');
+      card.className = 'derating-stat-card';
+      var sp = document.createElement('span');
+      sp.textContent = c.label;
+      var st = document.createElement('strong');
+      st.textContent = c.val;
+      card.appendChild(sp);
+      card.appendChild(st);
+      out.appendChild(card);
+    });
+    var note = document.createElement('p');
+    note.className = 'derating-note';
+    note.textContent = res.note;
+    out.appendChild(note);
   }
 
   /* -------------------- Complete Test Methods Directory (883 / 750 / 202 / 810H / 461G / DO-160G) -------------------- */
@@ -4395,11 +4711,16 @@
       { type: 'Tab', title: 'NASA & spaceflight standards', sub: 'NASA All Standards, NEPP, EEE-INST-002, NPSL & ESA/ECSS space specs', run: function () { activatePrimaryTab('tab-nasa', false); DOMAIN_TAB_CONFIG['tab-nasa'].searchInput.focus(); } },
       { type: 'Tab', title: 'Aerospace, avionics & DoD system standards', sub: 'DoD ASSIST (810H/461G/704F/1275F), SAE Counterfeit/Quality & RTCA DO-160G/254/178C', run: function () { activatePrimaryTab('tab-aerospace', false); DOMAIN_TAB_CONFIG['tab-aerospace'].searchInput.focus(); } },
       { type: 'Tab', title: 'Automotive & ESD standards', sub: 'AEC-Q100..Q200, ISO 26262/21434/16750/7637, IATF 16949 & ANSI/ESD S20.20', run: function () { activatePrimaryTab('tab-automotive', false); DOMAIN_TAB_CONFIG['tab-automotive'].searchInput.focus(); } },
-      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD, JAN, M55342, CDR, D38999 PINs, audit RFP notes & link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
-      { type: 'Tab', title: 'Reference & guides (Cheat Sheets · Equivalency · Matcher · DLA Authority · Glossary)', sub: 'Organized sub-tabs for engineering tables, cross-ecosystem matrix, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); } },
+      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault · BOM Auditor · Derating)', sub: 'Decode PINs, audit RFP/BOMs, compute EEE-INST-002 derating & link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
+      { type: 'Tool', title: 'BOM / Parts List Pedigree Auditor', sub: 'Batch-decode MIL part numbers & flag non-space pedigrees or Cd/pure-Sn risks', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('bomInput').focus(); } },
+      { type: 'Tool', title: 'Spaceflight Derating Calculator (EEE-INST-002 / ECSS)', sub: 'Compute max flight V, P/I, temperature & MIL-PRF-55365 min series resistance', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('deratingCommodity').focus(); } },
+      { type: 'Tab', title: 'Reference & guides (Cheat Sheets · MIL-PRF Screening · Equivalency · Matcher · Authority · Glossary)', sub: 'Organized sub-tabs for engineering tables, screening matrices, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); } },
       { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · Screening & Conditions · IPC · MSL · Vias)', sub: 'TM 5004/5005, 19500 JAN/JANS, 2001/2002/1010/1014/3015 conditions, QML, IPC & MSL tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); } },
       { type: 'Guide', title: '883 / 750 / 19500 Screening Flows & Stress Condition Lookup Tables', sub: 'TM 5004 Class B vs S, TM 5005 Groups A–E, JAN–JANS tiers, 2001/2002/1010/1014/ESD tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('screening'); } },
-      { type: 'Guide', title: 'MIL-PRF Screening & QCI Guides (10 Commodity Specs)', sub: '32535 · 55342 · 55365 · 19500 · 38534 · 55310 · 83513 · 27 · 981 · 32700', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); } },
+      { type: 'Guide', title: 'MIL-PRF Screening & QCI Guides (13 Commodity Specs)', sub: '38535 · 38534 · 19500 · 32535 · 123/55681 · 55342 · 55365 · 32700 · 55310 · 83513 · 27 · 981 · 39016', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); } },
+      { type: 'Guide', title: 'MIL-PRF-38535 Screening Guide (QML ICs)', sub: 'QML-Q vs QML-V vs QML-Y vs Class N, TM 5004 screening & TM 5005 Groups A–E', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf38535'); } },
+      { type: 'Guide', title: 'MIL-PRF-123 / 55681 Screening Guide (PME MLCCs)', sub: '55681 ER vs 123 Level A vs Level T (ultrasonic), LVH & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf123'); } },
+      { type: 'Guide', title: 'MIL-PRF-39016 / 83536 Screening Guide (Relays)', sub: '83536 Std vs 39016 ER (L–R) vs Space (PIND/X-Ray), miss-test & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf39016'); } },
       { type: 'Guide', title: 'MIL-PRF-32535 Screening Guide (BME MLCCs)', sub: 'Product Levels M vs T, thermal shock, voltage conditioning, ultrasonic exam & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf32535'); } },
       { type: 'Guide', title: 'MIL-PRF-55342 Screening Guide (Chip Resistors)', sub: 'Product Levels C, M/P/R/S, T (Space), thermal shock, power conditioning & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf55342'); } },
       { type: 'Guide', title: 'MIL-PRF-55365 Screening Guide (CWR Tantalum)', sub: 'Weibull B/C/D, ER M/P/R/S, Space Level T, Surge Options A/B/C & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf55365'); } },
@@ -4836,6 +5157,37 @@
     activatePrimaryTab('tab-tools', false);
     document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+
+  // BOM Pedigree Auditor & Spaceflight Derating Calculator listeners
+  document.getElementById('bomInput').addEventListener('input', Utils.debounce(renderBomAuditor, 120));
+  document.getElementById('loadSampleBom').addEventListener('click', function () {
+    document.getElementById('bomInput').value = [
+      '5962R0421501VXC',
+      '5962-8958101QEA',
+      'JANTXV2N2222A',
+      'JANS1N4148-1',
+      'M55342K06B10E0R',
+      'M55342H12B100DT',
+      'CWR11HC226KBA',
+      'D38999/26WD35PN'
+    ].join('\n');
+    renderBomAuditor();
+  });
+  document.getElementById('exportBomCsv').addEventListener('click', exportBomCsv);
+  document.getElementById('copyBomMarkdown').addEventListener('click', copyBomMarkdown);
+
+  ['deratingCommodity', 'deratingLevel', 'deratingVoltage', 'deratingPower', 'deratingTemp'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', renderDeratingCalculator);
+  });
+  document.getElementById('screeningCompareSelect').addEventListener('change', function () {
+    renderScreeningGuide(activeScreeningGuide);
+  });
+  document.getElementById('toggleEeeOverlay').addEventListener('change', function () {
+    renderScreeningGuide(activeScreeningGuide);
+  });
+  document.getElementById('exportScreeningCsv').addEventListener('click', exportScreeningChecklistCsv);
+  document.getElementById('copyScreeningMarkdown').addEventListener('click', copyScreeningChecklistMarkdown);
 
   // Test Methods & Reference Guides listeners
   document.getElementById('testMethodSearchInput').addEventListener('input', Utils.debounce(function () {

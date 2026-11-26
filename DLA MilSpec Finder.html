@@ -559,6 +559,81 @@
             <ul id="localVaultList" class="local-vault-list" aria-label="Indexed local PDF files"></ul>
           </div>
         </section>
+
+        <!-- #4: BOM / Parts List Pedigree Auditor -->
+        <section id="bomAuditorSection" class="tools-card" aria-labelledby="bomAuditorHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">SPACEFLIGHT &amp; HI-REL BOM AUDITOR</p>
+              <h2 id="bomAuditorHeading">BOM / Parts List Pedigree Auditor</h2>
+              <p>Paste MIL part numbers or CSV rows to decode each PIN, flag non-space pedigrees (e.g. <code>JAN/JANTX</code> vs. <code>JANS</code>, <code>M/R/S</code> vs. <code>T</code>, <code>QML-Q</code> vs. <code>QML-V</code>), catch Cadmium/pure-Sn risks, and jump straight to the governing Screening &amp; QCI guide.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="loadSampleBom" class="saved-link-add" type="button">Load sample BOM</button>
+              <button id="exportBomCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyBomMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+            </div>
+          </div>
+
+          <textarea id="bomInput" class="scanner-textarea" rows="4" placeholder="Paste MIL-PRF / SMD / JAN / CWR / CDR / D38999 part numbers (one per line or CSV)…"></textarea>
+          <p id="bomSummary" class="scanner-summary" role="status" aria-live="polite"></p>
+          <div class="table-wrap">
+            <table class="scanner-table" aria-label="BOM pedigree audit results">
+              <thead>
+                <tr>
+                  <th scope="col">Part Number</th>
+                  <th scope="col">Readiness</th>
+                  <th scope="col">Decoded Pedigree</th>
+                  <th scope="col">Audit Findings &amp; Risks</th>
+                  <th scope="col"><span class="sr-only">Guide</span></th>
+                </tr>
+              </thead>
+              <tbody id="bomResultsBody"></tbody>
+            </table>
+          </div>
+          <p id="bomEmpty" class="tools-placeholder" hidden>Paste one or more MIL part numbers above (or click <strong>Load sample BOM</strong>) to audit pedigree readiness.</p>
+        </section>
+
+        <!-- #5: Spaceflight Derating Calculator -->
+        <section id="deratingSection" class="tools-card" aria-labelledby="deratingHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">NASA EEE-INST-002 · MIL-STD-1547 · ECSS-Q-ST-30-11C</p>
+              <h2 id="deratingHeading">Spaceflight Derating Calculator</h2>
+              <p>Compute maximum allowable flight voltage, power/current, temperature margin, and <code>MIL-PRF-55365</code> minimum series resistance.</p>
+            </div>
+          </div>
+
+          <div class="test-methods-controls">
+            <label>
+              <span>Commodity / Part Type</span>
+              <select id="deratingCommodity"></select>
+            </label>
+            <label>
+              <span>Mission Assurance Level</span>
+              <select id="deratingLevel">
+                <option value="l1">NASA EEE-INST-002 Level 1 (Critical)</option>
+                <option value="l2">NASA EEE-INST-002 Level 2</option>
+                <option value="l3">NASA EEE-INST-002 Level 3</option>
+                <option value="ecss">ESA ECSS-Q-ST-30-11C</option>
+              </select>
+            </label>
+            <label>
+              <span>Rated Voltage (V)</span>
+              <input id="deratingVoltage" type="number" min="0" step="any" value="50">
+            </label>
+            <label>
+              <span>Rated Power (W) / Current (A)</span>
+              <input id="deratingPower" type="number" min="0" step="any" value="0.25">
+            </label>
+            <label>
+              <span>Max Rated Temp (°C)</span>
+              <input id="deratingTemp" type="number" step="any" value="125">
+            </label>
+          </div>
+
+          <div id="deratingResults" class="derating-results" aria-live="polite"></div>
+        </section>
       </section>
 
       <!-- Independent Test Methods Tab -->
@@ -660,18 +735,41 @@
               <h2 id="screeningGuidesHeading">Commodity pedigree comparison, sequential screening &amp; QCI subgroup matrices</h2>
               <p>Compare product assurance pedigrees, 100% screening sequences, and individual Qualification / Group A–E inspections by commodity specification.</p>
             </div>
+            <div class="section-export-actions">
+              <button id="exportScreeningCsv" class="export-button" type="button">Export Checklist CSV</button>
+              <button id="copyScreeningMarkdown" class="export-button" type="button">Copy Checklist MD</button>
+            </div>
           </div>
           <div class="cheat-sheet-tabs screening-guide-tabs" role="tablist" aria-label="MIL-SPEC screening and QCI guides">
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf38535" aria-selected="false">MIL-PRF-38535 (QML ICs)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf38534" aria-selected="false">MIL-PRF-38534 (Hybrids)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf19500" aria-selected="false">MIL-PRF-19500 (Discretes)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32535" aria-selected="true">MIL-PRF-32535 (BME MLCC)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf123" aria-selected="false">MIL-PRF-123 / 55681 (PME MLCC)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55342" aria-selected="false">MIL-PRF-55342 (Chip Resistors)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55365" aria-selected="false">MIL-PRF-55365 (CWR Tantalum)</button>
-            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf19500" aria-selected="false">MIL-PRF-19500 (Discretes)</button>
-            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf38534" aria-selected="false">MIL-PRF-38534 (Hybrids)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32700" aria-selected="false">MIL-PRF-32700 (Polymer Ta)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55310" aria-selected="false">MIL-PRF-55310 (Oscillators)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="dtl83513" aria-selected="false">MIL-DTL-83513 (Micro-D)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf27" aria-selected="false">MIL-PRF-27 (Magnetics)</button>
             <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="std981" aria-selected="false">MIL-STD-981 (Space Magnetics)</button>
-            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32700" aria-selected="false">MIL-PRF-32700 (Polymer Ta)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf39016" aria-selected="false">MIL-PRF-39016 / 83536 (Relays)</button>
+          </div>
+          <div class="screening-guide-toolbar">
+            <label class="screening-toolbar-field">
+              <span>Checklist Pedigree</span>
+              <select id="screeningPedigreeSelect"></select>
+            </label>
+            <label class="screening-toolbar-field">
+              <span>Compare Side-by-Side With</span>
+              <select id="screeningCompareSelect">
+                <option value="">None (single spec view)</option>
+              </select>
+            </label>
+            <label class="screening-overlay-toggle">
+              <input id="toggleEeeOverlay" type="checkbox" checked>
+              <span>Show NASA EEE-INST-002 Level 1/2/3 Overlay</span>
+            </label>
           </div>
           <div id="screeningGuideBody" class="cheat-sheet-body"></div>
         </section>
