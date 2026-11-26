@@ -626,6 +626,7 @@
       <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
         <div class="guides-subtabs" role="tablist" aria-label="Reference guide sections">
           <button id="subtab-cheatsheets" type="button" class="guides-subtab" role="tab" data-guide-section="cheatSheetsSection" aria-controls="cheatSheetsSection" aria-selected="true" tabindex="0">Quick-Ref Cheat Sheets</button>
+          <button id="subtab-screening" type="button" class="guides-subtab" role="tab" data-guide-section="screeningGuidesSection" aria-controls="screeningGuidesSection" aria-selected="false" tabindex="-1">MIL-PRF Screening &amp; QCI</button>
           <button id="subtab-equivalency" type="button" class="guides-subtab" role="tab" data-guide-section="equivalencySection" aria-controls="equivalencySection" aria-selected="false" tabindex="-1">Equivalency Matrix</button>
           <button id="subtab-matcher" type="button" class="guides-subtab" role="tab" data-guide-section="matcherSection" aria-controls="matcherSection" aria-selected="false" tabindex="-1">Failure-Test Matcher</button>
           <button id="subtab-authority" type="button" class="guides-subtab" role="tab" data-guide-section="dlaAuthoritySection" aria-controls="dlaAuthoritySection" aria-selected="false" tabindex="-1">DLA Authority Guide</button>
@@ -647,18 +648,32 @@
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf32535" aria-selected="false">MIL-PRF-32535 (BME MLCC)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf55342" aria-selected="false">MIL-PRF-55342 (Chip Resistors)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf55365" aria-selected="false">MIL-PRF-55365 (CWR Tantalum)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf19500" aria-selected="false">MIL-PRF-19500 (Discretes)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf38534" aria-selected="false">MIL-PRF-38534 (Hybrids)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf55310" aria-selected="false">MIL-PRF-55310 (Oscillators)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="dtl83513" aria-selected="false">MIL-DTL-83513 (Micro-D)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf27" aria-selected="false">MIL-PRF-27 (Magnetics)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="std981" aria-selected="false">MIL-STD-981 (Space Magnetics)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="prf32700" aria-selected="false">MIL-PRF-32700 (Polymer Ta)</button>
           </div>
           <div id="cheatSheetBody" class="cheat-sheet-body"></div>
+        </section>
+
+        <!-- Commodity MIL-SPEC Screening & QCI Guides -->
+        <section id="screeningGuidesSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-screening" hidden>
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">MIL-SPEC SCREENING &amp; QCI GUIDES</p>
+              <h2 id="screeningGuidesHeading">Commodity pedigree comparison, sequential screening &amp; QCI subgroup matrices</h2>
+              <p>Compare product assurance pedigrees, 100% screening sequences, and individual Qualification / Group A–E inspections by commodity specification.</p>
+            </div>
+          </div>
+          <div class="cheat-sheet-tabs screening-guide-tabs" role="tablist" aria-label="MIL-SPEC screening and QCI guides">
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32535" aria-selected="true">MIL-PRF-32535 (BME MLCC)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55342" aria-selected="false">MIL-PRF-55342 (Chip Resistors)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55365" aria-selected="false">MIL-PRF-55365 (CWR Tantalum)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf19500" aria-selected="false">MIL-PRF-19500 (Discretes)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf38534" aria-selected="false">MIL-PRF-38534 (Hybrids)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf55310" aria-selected="false">MIL-PRF-55310 (Oscillators)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="dtl83513" aria-selected="false">MIL-DTL-83513 (Micro-D)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf27" aria-selected="false">MIL-PRF-27 (Magnetics)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="std981" aria-selected="false">MIL-STD-981 (Space Magnetics)</button>
+            <button type="button" class="cheat-sheet-tab screening-guide-tab" role="tab" data-spec="prf32700" aria-selected="false">MIL-PRF-32700 (Polymer Ta)</button>
+          </div>
+          <div id="screeningGuideBody" class="cheat-sheet-body"></div>
         </section>
 
         <!-- Cross-Ecosystem Standard Equivalency Matrix -->
