@@ -1140,7 +1140,8 @@
     });
   }
 
-  function auditBomPartNumbers(rawText, searchIndex) {
+  function auditBomPartNumbers(rawText, searchIndex, baseline) {
+    var isSpace = baseline !== 'military';
     var lines = String(rawText || '').split(/\r?\n/);
     var seen = new Set();
     var rows = [];
@@ -1175,31 +1176,54 @@
         pedigree = decoded.kind || decoded.governingSpec || 'Decoded';
         var segText = (decoded.segments || []).map(function (s) { return s.label + ': ' + s.code + ' (' + s.meaning + ')'; }).join(' · ');
 
-        // Check spaceflight pedigree readiness
+        // Check pedigree readiness against the selected baseline
         if (/^JAN(?!S|KC)/.test(upper)) {
-          status = 'flag';
-          findings.push('Non-space discrete pedigree (' + (upper.match(/^JAN[A-Z]*/)[0]) + '); JANS required for NASA Level 1 spaceflight');
+          var janLevel = upper.match(/^JAN[A-Z]*/)[0];
+          if (isSpace) {
+            status = 'flag';
+            findings.push('Non-space discrete pedigree (' + janLevel + '); JANS required for NASA Level 1 spaceflight');
+          } else if (!/^JANTX/.test(upper)) {
+            status = 'review';
+            findings.push('Base JAN pedigree (no 100% screening); JANTX / JANTXV recommended for hi-rel military');
+          }
         } else if (/^5962/.test(upper) && !/V[A-Z]{2}$/.test(upper) && !/Y[A-Z]{2}$/.test(upper)) {
           var smdClass = decoded.segments && decoded.segments.find(function (s) { return /Class/i.test(s.label); });
           if (smdClass && !/Class V|Class Y|Space/i.test(smdClass.meaning)) {
-            status = 'flag';
-            findings.push('SMD Class Q/M detected — Class V (QML-V) or Class Y required for NASA Level 1 spaceflight');
+            if (isSpace) {
+              status = 'flag';
+              findings.push('SMD Class Q/M detected — Class V (QML-V) or Class Y required for NASA Level 1 spaceflight');
+            } else if (!/Class Q|QML-Q/i.test(smdClass.meaning)) {
+              status = 'review';
+              findings.push('Non-QML SMD class — Class Q (QML-Q) recommended for hi-rel military');
+            }
           }
         } else if (/^M55342|^D55342/.test(upper)) {
           var rFail = upper.match(/([CMPRSTUV])[A-Z0-9]{0,2}$/);
           if (rFail && rFail[1] !== 'T') {
-            status = 'flag';
-            findings.push('Resistor product level "' + rFail[1] + '" — Space Level T required for zero-deletion spaceflight');
+            if (isSpace) {
+              status = 'flag';
+              findings.push('Resistor product level "' + rFail[1] + '" — Space Level T required for zero-deletion spaceflight');
+            } else if (!/[MPRS]/.test(rFail[1])) {
+              status = 'review';
+              findings.push('Resistor product level "' + rFail[1] + '" — Established Reliability level M/P/R/S recommended');
+            }
           }
         } else if (/^CWR/.test(upper)) {
           if (!/T/.test(upper.slice(-3)) && !/C/.test(upper.slice(-2))) {
             status = 'review';
-            findings.push('Verify Weibull/Space Level T and mandatory Surge Current Option C');
+            findings.push(isSpace
+              ? 'Verify Weibull/Space Level T and mandatory Surge Current Option C'
+              : 'Verify Weibull failure-rate level and Surge Current Option (B or C) for low-impedance circuits');
           }
         } else if (/^D38999/.test(upper)) {
           if (/\/2[0-9]W/.test(upper)) {
-            status = 'flag';
-            findings.push('Cadmium olive-drab finish (W) is prohibited in spaceflight / vacuum — use Ni, Passivated SS, or Au');
+            if (isSpace) {
+              status = 'flag';
+              findings.push('Cadmium olive-drab finish (W) is prohibited in spaceflight / vacuum — use Ni, Passivated SS, or Au');
+            } else {
+              status = 'review';
+              findings.push('Cadmium finish (W) permitted for ground/airborne but restricted by REACH/DFARS — consider Zn-Ni (Z) or Ni (F)');
+            }
           }
         }
 
@@ -1211,7 +1235,9 @@
           findings.push('Check RHA designator (M/D/P/L/R/F/G/H) if operating in radiation environment');
         }
         if (!findings.length) {
-          findings.push('Space-grade / high-rel pedigree indicators present; confirm lot data pack & derating');
+          findings.push(isSpace
+            ? 'Space-grade / high-rel pedigree indicators present; confirm lot data pack & derating'
+            : 'Hi-rel military pedigree indicators present; confirm QPL/QML listing & derating');
         }
       }
 
@@ -1259,12 +1285,62 @@
     };
   }
 
+  /**
+   * Compare applied operating stresses against a calculateDerating() result.
+   * Returns one entry per supplied stress with % of derated limit and a status:
+   *   pass (<= marginPct of limit), marginal (marginPct–100%), fail (> 100%).
+   * Temperature is judged by absolute headroom: fail above the limit, marginal within TEMP_MARGIN_C.
+   */
+  var TEMP_MARGIN_C = 10;
+  function evaluateDeratingStress(result, applied, marginPct) {
+    if (!result || !applied) return { checks: [], overall: null };
+    var guard = typeof marginPct === 'number' ? marginPct : 90;
+    var specs = [
+      { key: 'voltage', label: 'Voltage', unit: 'V', limit: result.maxAllowedVoltage, value: applied.voltage },
+      { key: 'power', label: 'Power / Current', unit: '', limit: result.maxAllowedPower, value: applied.power },
+      { key: 'temp', label: 'Temperature', unit: '°C', limit: result.maxAllowedTempC, value: applied.temp }
+    ];
+    var rank = { pass: 0, marginal: 1, fail: 2 };
+    var overall = null;
+    var checks = [];
+    specs.forEach(function (s) {
+      if (s.value === '' || s.value === null || s.value === undefined) return;
+      var v = Number(s.value);
+      if (isNaN(v) || s.limit === null || s.limit === undefined || isNaN(Number(s.limit))) return;
+      var limit = Number(s.limit);
+      var pct = null;
+      var status;
+      if (s.key === 'temp') {
+        // Celsius is not a ratio scale; judge by absolute headroom instead.
+        var tHead = limit - v;
+        status = tHead < 0 ? 'fail' : tHead < TEMP_MARGIN_C ? 'marginal' : 'pass';
+      } else {
+        if (!(limit > 0)) return;
+        pct = +((v / limit) * 100).toFixed(1);
+        status = pct > 100 ? 'fail' : pct > guard ? 'marginal' : 'pass';
+      }
+      if (overall === null || rank[status] > rank[overall]) overall = status;
+      checks.push({
+        key: s.key,
+        label: s.label,
+        unit: s.unit,
+        applied: v,
+        limit: limit,
+        pctOfLimit: pct,
+        headroom: +(limit - v).toFixed(3),
+        status: status
+      });
+    });
+    return { checks: checks, overall: overall };
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
     decodePartOrStandardNumber: decodePartOrStandardNumber,
     auditBomPartNumbers: auditBomPartNumbers,
     calculateDerating: calculateDerating,
+    evaluateDeratingStress: evaluateDeratingStress,
     extractKeysFromFilename: extractKeysFromFilename,
     indexLocalPdfFiles: indexLocalPdfFiles,
     matchLocalPdf: matchLocalPdf,

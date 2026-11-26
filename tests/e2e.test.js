@@ -411,7 +411,42 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('loadSampleBom').click();
       await sleep(120);
       out.bomSampleRows = document.querySelectorAll('#bomResultsBody tr').length;
+      const bomFilter = document.getElementById('bomStatusFilter');
+      bomFilter.value = 'flag';
+      bomFilter.dispatchEvent(new Event('change'));
+      out.bomSpaceFlagRows = document.querySelectorAll('#bomResultsBody tr').length;
+      const bomBaseline = document.getElementById('bomBaselineSelect');
+      bomBaseline.value = 'military';
+      bomBaseline.dispatchEvent(new Event('change'));
+      out.bomMilFlagRows = document.querySelectorAll('#bomResultsBody .cheat-badge').length;
+      out.bomMilSummary = document.getElementById('bomSummary').textContent;
+      bomFilter.value = 'all';
+      bomBaseline.value = 'space';
+      bomBaseline.dispatchEvent(new Event('change'));
       out.deratingCards = document.querySelectorAll('#deratingResults .derating-stat-card').length;
+      out.stressHiddenInitially = document.getElementById('deratingStressResults').hidden;
+      const appliedV = document.getElementById('deratingAppliedVoltage');
+      appliedV.value = String(Number(document.getElementById('deratingVoltage').value) * 10);
+      appliedV.dispatchEvent(new Event('input'));
+      out.stressOverall = document.querySelector('#deratingStressResults .derating-stress-head .derating-stress-badge')?.textContent || '';
+      out.stressRows = document.querySelectorAll('#deratingStressResults .derating-stress-row').length;
+      appliedV.value = '';
+      appliedV.dispatchEvent(new Event('input'));
+
+      // Deep tutorial search (matches pitfall / benchmark text, not just titles) + quiz score pill
+      document.getElementById('tab-guides').click();
+      document.getElementById('subtab-tutorials').click();
+      const deepFilter = document.getElementById('tutorialFilterInput');
+      deepFilter.value = 'surge current';
+      deepFilter.dispatchEvent(new Event('input'));
+      out.deepSearchTabs = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
+      deepFilter.value = '';
+      deepFilter.dispatchEvent(new Event('input'));
+      document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
+      out.quizScoreInitial = document.querySelector('#tutorialBody .tutorial-quiz-score')?.textContent || '';
+      document.querySelectorAll('#tutorialBody .tutorial-quiz-card').forEach((card) => card.querySelector('.tutorial-quiz-btn').click());
+      out.quizScoreAfter = document.querySelector('#tutorialBody .tutorial-quiz-score')?.textContent || '';
+      out.quizTabComplete = document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').classList.contains('is-quiz-complete');
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -498,6 +533,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.bomSampleRows, 8);
+    assert.ok(result.bomSpaceFlagRows >= 1 && result.bomSpaceFlagRows < 8, `space flag rows: ${result.bomSpaceFlagRows}`);
+    assert.equal(result.bomMilFlagRows, 0);
+    assert.match(result.bomMilSummary, /hi-rel ready/);
+    assert.equal(result.stressHiddenInitially, true);
+    assert.equal(result.stressOverall, 'FAIL');
+    assert.equal(result.stressRows, 1);
+    assert.ok(result.deepSearchTabs >= 1 && result.deepSearchTabs < 20, `deep search tabs: ${result.deepSearchTabs}`);
+    assert.match(result.quizScoreInitial, /3 questions/);
+    assert.match(result.quizScoreAfter, /Score: \d \/ 3/);
+    assert.equal(result.quizTabComplete, true);
     assert.ok(result.deratingCards >= 3);
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
@@ -510,7 +555,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);
     assert.equal(result.tutorialTabCount, 20);
-    assert.equal(result.tutorialFilteredCount, 1);
+    assert.ok(result.tutorialFilteredCount >= 1 && result.tutorialFilteredCount < 20, `tantalum filter: ${result.tutorialFilteredCount}`);
     assert.equal(result.tutorialNextId, 'prf55342-deep-dive');
     assert.equal(result.themeOrbital, 'orbital');
     assert.equal(result.themeParchment, 'parchment');

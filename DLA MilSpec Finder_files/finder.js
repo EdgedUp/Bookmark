@@ -4369,6 +4369,24 @@
     renderTestMethods();
   }
 
+  var tutorialSearchCache = {};
+  var tutorialQuizState = {}; // { [tutorialId]: { [questionIdx]: true|false } } — session only
+
+  function getTutorialSearchText(t) {
+    if (tutorialSearchCache[t.id]) return tutorialSearchCache[t.id];
+    var parts = [t.title, t.badge, t.eyebrow, t.headline, t.intro];
+    (t.principles || []).forEach(function (p) { parts.push(p.label, p.detail); });
+    (t.keyNumbers || []).forEach(function (k) { parts.push(k.value, k.label); });
+    (t.families || []).forEach(function (f) {
+      parts.push(f.title, f.stress, f.catches, f.whenToUse);
+      (f.methods || []).forEach(function (m) { parts.push(m.label); });
+    });
+    (t.decisionRows || []).forEach(function (r) { parts.push(r.scenario, r.cite, r.pitfall); });
+    (t.pitfalls || []).forEach(function (p) { parts.push(p); });
+    tutorialSearchCache[t.id] = parts.filter(Boolean).join(' ').toLowerCase();
+    return tutorialSearchCache[t.id];
+  }
+
   function renderTutorials(tutorialId) {
     var tabsWrap = document.getElementById('tutorialTabs');
     var body = document.getElementById('tutorialBody');
@@ -4377,9 +4395,11 @@
     if (!tabsWrap || !body || !TUTORIAL_PLAYBOOKS.length) return;
 
     var q = filterIn ? filterIn.value.trim().toLowerCase() : '';
-    var visibleList = q
+    var qTerms = q ? q.split(/\s+/).filter(Boolean) : [];
+    var visibleList = qTerms.length
       ? TUTORIAL_PLAYBOOKS.filter(function (t) {
-        return (t.title + ' ' + (t.badge || '') + ' ' + t.headline + ' ' + t.intro).toLowerCase().indexOf(q) !== -1;
+        var hay = getTutorialSearchText(t);
+        return qTerms.every(function (term) { return hay.indexOf(term) !== -1; });
       })
       : TUTORIAL_PLAYBOOKS;
 
@@ -4424,6 +4444,12 @@
       btn.setAttribute('data-tutorial', tut.id);
       btn.setAttribute('aria-selected', tut.id === activeTutorialId ? 'true' : 'false');
       btn.textContent = num + ' · ' + tut.title;
+      var tq = tutorialQuizState[tut.id];
+      if (tq && tut.quiz && tut.quiz.length && Object.keys(tq).length >= tut.quiz.length) {
+        btn.classList.add('is-quiz-complete');
+        btn.title = 'Quiz completed this session';
+        btn.textContent += ' ✓';
+      }
       btn.addEventListener('click', function () {
         renderTutorials(tut.id);
       });
@@ -4661,10 +4687,47 @@
 
     // Check Your Understanding Quiz
     if (selected.quiz && selected.quiz.length) {
+      var qHead = document.createElement('div');
+      qHead.className = 'tutorial-quiz-head';
       var qTitle = document.createElement('h3');
       qTitle.className = 'cheat-sheet-subhead';
       qTitle.textContent = '4. Check Your Understanding';
-      body.appendChild(qTitle);
+      var qScore = document.createElement('span');
+      qScore.className = 'tutorial-quiz-score';
+      qScore.setAttribute('role', 'status');
+      qScore.setAttribute('aria-live', 'polite');
+      var qReset = document.createElement('button');
+      qReset.type = 'button';
+      qReset.className = 'export-button tutorial-quiz-reset';
+      qReset.textContent = 'Reset quiz';
+      qHead.appendChild(qTitle);
+      qHead.appendChild(qScore);
+      qHead.appendChild(qReset);
+      body.appendChild(qHead);
+
+      var quizState = tutorialQuizState[selected.id] || (tutorialQuizState[selected.id] = {});
+      var totalQ = selected.quiz.length;
+      var updateScore = function () {
+        var answered = Object.keys(quizState).length;
+        var correct = Object.keys(quizState).filter(function (k) { return quizState[k]; }).length;
+        qScore.textContent = answered
+          ? 'Score: ' + correct + ' / ' + totalQ + (answered < totalQ ? ' · ' + (totalQ - answered) + ' remaining' : correct === totalQ ? ' · Perfect!' : ' · Complete')
+          : totalQ + ' questions · first answer counts';
+        qScore.classList.toggle('is-perfect', answered === totalQ && correct === totalQ);
+        qReset.hidden = answered === 0;
+        if (answered >= totalQ) {
+          var doneTab = tabsWrap.querySelector('[data-tutorial="' + selected.id + '"]');
+          if (doneTab && !doneTab.classList.contains('is-quiz-complete')) {
+            doneTab.classList.add('is-quiz-complete');
+            doneTab.title = 'Quiz completed this session';
+            doneTab.textContent += ' ✓';
+          }
+        }
+      };
+      qReset.addEventListener('click', function () {
+        tutorialQuizState[selected.id] = {};
+        renderTutorials(selected.id);
+      });
 
       var qList = document.createElement('div');
       qList.className = 'tutorial-quiz-list';
@@ -4693,6 +4756,10 @@
             oBtn.classList.add(opt.correct ? 'is-correct' : 'is-wrong');
             fb.textContent = opt.feedback;
             fb.hidden = false;
+            if (!Object.prototype.hasOwnProperty.call(quizState, idx)) {
+              quizState[idx] = !!opt.correct;
+              updateScore();
+            }
           });
           optWrap.appendChild(oBtn);
         });
@@ -4702,6 +4769,7 @@
         qList.appendChild(qCard);
       });
       body.appendChild(qList);
+      updateScore();
     }
 
     // Previous / Next Playbook Navigation
@@ -4755,7 +4823,11 @@
     var expMd = document.getElementById('copyBomMarkdown');
     if (!input || !tbody) return;
 
-    var rows = Tools.auditBomPartNumbers(input.value, ensureGlobalSearchIndex());
+    var baselineEl = document.getElementById('bomBaselineSelect');
+    var filterEl = document.getElementById('bomStatusFilter');
+    var baseline = baselineEl ? baselineEl.value : 'space';
+    var statusFilter = filterEl ? filterEl.value : 'all';
+    var rows = Tools.auditBomPartNumbers(input.value, ensureGlobalSearchIndex(), baseline);
     lastBomRows = rows;
     tbody.replaceChildren();
     if (expCsv) expCsv.disabled = rows.length === 0;
@@ -4771,9 +4843,27 @@
     var passCount = rows.filter(function (r) { return r.status === 'pass'; }).length;
     var reviewCount = rows.filter(function (r) { return r.status === 'review'; }).length;
     var flagCount = rows.filter(function (r) { return r.status === 'flag'; }).length;
-    summary.textContent = rows.length + ' unique parts audited: ' + passCount + ' space-ready, ' + reviewCount + ' review needed, ' + flagCount + ' flagged.';
+    var readyWord = baseline === 'military' ? 'hi-rel ready' : 'space-ready';
+    var visibleRows = rows.filter(function (r) {
+      if (statusFilter === 'all') return true;
+      if (statusFilter === 'issues') return r.status !== 'pass';
+      return r.status === statusFilter;
+    });
+    summary.textContent = rows.length + ' unique parts audited: ' + passCount + ' ' + readyWord + ', ' + reviewCount + ' review needed, ' + flagCount + ' flagged.'
+      + (visibleRows.length !== rows.length ? ' Showing ' + visibleRows.length + '.' : '');
 
-    rows.forEach(function (r) {
+    if (!visibleRows.length) {
+      var emptyTr = document.createElement('tr');
+      var emptyTd = document.createElement('td');
+      emptyTd.colSpan = 5;
+      emptyTd.className = 'bom-filter-empty';
+      emptyTd.textContent = 'No parts match the selected filter.';
+      emptyTr.appendChild(emptyTd);
+      tbody.appendChild(emptyTr);
+      return;
+    }
+
+    visibleRows.forEach(function (r) {
       var tr = document.createElement('tr');
       appendCell(tr, r.partNumber, true);
 
@@ -4871,6 +4961,95 @@
     note.className = 'derating-note';
     note.textContent = res.note;
     out.appendChild(note);
+
+    // Applied-stress margin check
+    var stressOut = document.getElementById('deratingStressResults');
+    var applied = {
+      voltage: (document.getElementById('deratingAppliedVoltage') || {}).value,
+      power: (document.getElementById('deratingAppliedPower') || {}).value,
+      temp: (document.getElementById('deratingAppliedTemp') || {}).value
+    };
+    var stress = Tools.evaluateDeratingStress(res, applied);
+    lastDerating = { result: res, stress: stress, levelLabel: lvlEl.options[lvlEl.selectedIndex] ? lvlEl.options[lvlEl.selectedIndex].textContent : lvlEl.value, rated: { v: vEl ? vEl.value : '', p: pEl ? pEl.value : '', t: tEl ? tEl.value : '' } };
+    if (!stressOut) return;
+    stressOut.replaceChildren();
+    if (!stress.checks.length) {
+      stressOut.hidden = true;
+      return;
+    }
+    stressOut.hidden = false;
+    var statusText = { pass: 'PASS', marginal: 'MARGINAL', fail: 'FAIL' };
+    var head = document.createElement('div');
+    head.className = 'derating-stress-head';
+    var overallBadge = document.createElement('span');
+    overallBadge.className = 'derating-stress-badge is-' + stress.overall;
+    overallBadge.textContent = statusText[stress.overall];
+    var headText = document.createElement('span');
+    headText.textContent = stress.overall === 'pass'
+      ? 'All applied stresses are within the derated limits with ≥10% guard band.'
+      : stress.overall === 'marginal'
+        ? 'Within derated limits but inside the 10% guard band (or <10 °C thermal headroom) — document margin rationale.'
+        : 'One or more applied stresses exceed the derated limit — requires redesign or an approved derating waiver.';
+    head.appendChild(overallBadge);
+    head.appendChild(headText);
+    stressOut.appendChild(head);
+
+    stress.checks.forEach(function (c) {
+      var row = document.createElement('div');
+      row.className = 'derating-stress-row is-' + c.status;
+      var label = document.createElement('span');
+      label.className = 'derating-stress-label';
+      label.textContent = c.label;
+      var detail = document.createElement('span');
+      detail.className = 'derating-stress-detail';
+      var unit = c.unit ? ' ' + c.unit : '';
+      detail.textContent = c.applied + unit + ' applied vs. ' + c.limit + unit + ' limit'
+        + (c.pctOfLimit !== null ? ' (' + c.pctOfLimit + '% of derated limit)' : ' (' + c.headroom + ' °C headroom)');
+      var bar = document.createElement('span');
+      bar.className = 'derating-stress-bar';
+      var fill = document.createElement('span');
+      var pctFill = c.pctOfLimit !== null ? c.pctOfLimit : (c.limit !== 0 ? Math.max(0, (c.applied / c.limit) * 100) : 0);
+      fill.style.width = Math.min(100, Math.max(0, pctFill)) + '%';
+      bar.appendChild(fill);
+      var badge = document.createElement('span');
+      badge.className = 'derating-stress-badge is-' + c.status;
+      badge.textContent = statusText[c.status];
+      row.appendChild(label);
+      row.appendChild(detail);
+      row.appendChild(bar);
+      row.appendChild(badge);
+      stressOut.appendChild(row);
+    });
+  }
+
+  var lastDerating; // populated by renderDeratingCalculator()
+
+  function copyDeratingMarkdown() {
+    renderDeratingCalculator();
+    if (!lastDerating) return;
+    var r = lastDerating.result;
+    var lines = [
+      '## Derating Worksheet — ' + r.commodity,
+      '',
+      '- **Assurance level:** ' + lastDerating.levelLabel,
+      '- **Rated:** ' + (lastDerating.rated.v || '—') + ' V · ' + (lastDerating.rated.p || '—') + ' W/A · ' + (lastDerating.rated.t || '—') + ' °C',
+      '',
+      Utils.buildMarkdownTable(['Parameter', 'Derating Factor', 'Max Allowed'], [
+        ['Voltage', r.vRatioPct + '%', r.maxAllowedVoltage !== null ? r.maxAllowedVoltage + ' V' : '—'],
+        ['Power / Current', r.pRatioPct + '%', r.maxAllowedPower !== null ? String(r.maxAllowedPower) : '—'],
+        ['Temperature', '—', r.maxAllowedTempC + ' °C']
+      ].concat(r.minSeriesResistanceOhm !== null ? [['Min Series Resistance', '—', r.minSeriesResistanceOhm + ' Ω']] : []))
+    ];
+    if (lastDerating.stress.checks.length) {
+      lines.push('', '### Applied Stress Check — ' + lastDerating.stress.overall.toUpperCase(), '');
+      lines.push(Utils.buildMarkdownTable(['Parameter', 'Applied', 'Limit', '% of Limit / Headroom', 'Status'],
+        lastDerating.stress.checks.map(function (c) {
+          return [c.label, c.applied + (c.unit ? ' ' + c.unit : ''), c.limit + (c.unit ? ' ' + c.unit : ''),
+            c.pctOfLimit !== null ? c.pctOfLimit + '%' : c.headroom + ' °C', c.status.toUpperCase()];
+        })));
+    }
+    if (r.note) lines.push('', '> ' + r.note);
+    copyTextToClipboard(lines.join('\n'), 'Copied derating worksheet as Markdown.');
   }
 
   /* -------------------- Complete Test Methods Directory (883 / 750 / 202 / 810H / 461G / DO-160G) -------------------- */
@@ -5681,11 +5860,17 @@
   });
   document.getElementById('exportBomCsv').addEventListener('click', exportBomCsv);
   document.getElementById('copyBomMarkdown').addEventListener('click', copyBomMarkdown);
+  ['bomBaselineSelect', 'bomStatusFilter'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', renderBomAuditor);
+  });
 
-  ['deratingCommodity', 'deratingLevel', 'deratingVoltage', 'deratingPower', 'deratingTemp'].forEach(function (id) {
+  ['deratingCommodity', 'deratingLevel', 'deratingVoltage', 'deratingPower', 'deratingTemp',
+    'deratingAppliedVoltage', 'deratingAppliedPower', 'deratingAppliedTemp'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', renderDeratingCalculator);
   });
+  document.getElementById('copyDeratingMarkdown').addEventListener('click', copyDeratingMarkdown);
   document.getElementById('screeningCompareSelect').addEventListener('change', function () {
     renderScreeningGuide(activeScreeningGuide);
   });

@@ -593,7 +593,26 @@
             </div>
           </div>
 
-          <textarea id="bomInput" class="scanner-textarea" rows="4" placeholder="Paste MIL-PRF / SMD / JAN / CWR / CDR / D38999 part numbers (one per line or CSV)…"></textarea>
+          <div class="test-methods-controls bom-controls">
+            <label>
+              <span>Audit Baseline</span>
+              <select id="bomBaselineSelect">
+                <option value="space">Spaceflight — NASA Level 1 (JANS / QML-V / Level T)</option>
+                <option value="military">Hi-Rel Military — Ground / Airborne (JANTX / QML-Q / ER)</option>
+              </select>
+            </label>
+            <label>
+              <span>Show</span>
+              <select id="bomStatusFilter">
+                <option value="all">All results</option>
+                <option value="flag">Flagged only</option>
+                <option value="review">Review needed only</option>
+                <option value="issues">Flagged + Review</option>
+                <option value="pass">Ready only</option>
+              </select>
+            </label>
+          </div>
+          <textarea id="bomInput" class="scanner-textarea" rows="4" aria-label="BOM part numbers" placeholder="Paste MIL-PRF / SMD / JAN / CWR / CDR / D38999 part numbers (one per line or CSV)…"></textarea>
           <p id="bomSummary" class="scanner-summary" role="status" aria-live="polite"></p>
           <div class="table-wrap">
             <table class="scanner-table" aria-label="BOM pedigree audit results">
@@ -619,6 +638,9 @@
               <p class="eyebrow results-eyebrow">NASA EEE-INST-002 · MIL-STD-1547 · ECSS-Q-ST-30-11C</p>
               <h2 id="deratingHeading">Spaceflight Derating Calculator</h2>
               <p>Compute maximum allowable flight voltage, power/current, temperature margin, and <code>MIL-PRF-55365</code> minimum series resistance.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="copyDeratingMarkdown" class="export-button" type="button">Copy Worksheet (MD)</button>
             </div>
           </div>
 
@@ -650,7 +672,26 @@
             </label>
           </div>
 
+          <fieldset class="derating-applied">
+            <legend>Applied Operating Stress <span class="derating-applied-hint">(optional — enter worst-case circuit values for a live margin check)</span></legend>
+            <div class="test-methods-controls">
+              <label>
+                <span>Applied Voltage (V)</span>
+                <input id="deratingAppliedVoltage" type="number" min="0" step="any" placeholder="e.g. 22">
+              </label>
+              <label>
+                <span>Applied Power (W) / Current (A)</span>
+                <input id="deratingAppliedPower" type="number" min="0" step="any" placeholder="e.g. 0.08">
+              </label>
+              <label>
+                <span>Worst-Case Part Temp (°C)</span>
+                <input id="deratingAppliedTemp" type="number" step="any" placeholder="e.g. 70">
+              </label>
+            </div>
+          </fieldset>
+
           <div id="deratingResults" class="derating-results" aria-live="polite"></div>
+          <div id="deratingStressResults" class="derating-stress" aria-live="polite" hidden></div>
         </section>
       </section>
 

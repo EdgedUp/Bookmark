@@ -416,6 +416,31 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(derateResult.maxAllowedVoltage, 25);
   assert.equal(derateResult.minSeriesResistanceOhm, 7.5);
 
+  // Hi-rel military baseline: JANTXV and Cd connectors are acceptable / review rather than flagged
+  const milAudit = Tools.auditBomPartNumbers('JANTXV2N2222A\nJAN2N2222A\nD38999/26WD35PN', [], 'military');
+  assert.equal(milAudit[0].status, 'pass');
+  assert.equal(milAudit[1].status, 'review');
+  assert.equal(milAudit[2].status, 'review');
+  assert.match(milAudit[2].findings, /REACH|DFARS/);
+  // Default (no baseline) remains the spaceflight baseline
+  assert.equal(Tools.auditBomPartNumbers('JANTXV2N2222A', [])[0].status, 'flag');
+
+  // Applied-stress margin check: 20 V vs 25 V limit = 80% PASS; 24 V = 96% MARGINAL; 30 V = FAIL
+  const passStress = Tools.evaluateDeratingStress(derateResult, { voltage: 20, power: '', temp: '' });
+  assert.equal(passStress.checks.length, 1);
+  assert.equal(passStress.checks[0].pctOfLimit, 80);
+  assert.equal(passStress.overall, 'pass');
+  assert.equal(Tools.evaluateDeratingStress(derateResult, { voltage: 24 }).overall, 'marginal');
+  assert.equal(Tools.evaluateDeratingStress(derateResult, { voltage: 30 }).overall, 'fail');
+  // Temperature judged by absolute headroom (limit - applied), not a Celsius ratio
+  const tLimit = derateResult.maxAllowedTempC;
+  const tempMarg = Tools.evaluateDeratingStress(derateResult, { temp: tLimit - 5 });
+  assert.equal(tempMarg.checks[0].pctOfLimit, null);
+  assert.equal(tempMarg.overall, 'marginal');
+  assert.equal(Tools.evaluateDeratingStress(derateResult, { temp: tLimit - 30 }).overall, 'pass');
+  assert.equal(Tools.evaluateDeratingStress(derateResult, { voltage: 20, temp: tLimit + 1 }).overall, 'fail');
+  assert.deepEqual(Tools.evaluateDeratingStress(derateResult, {}).checks, []);
+
   assert.ok(Array.isArray(Data.TUTORIAL_PLAYBOOKS));
   const tmTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'test-methods');
   assert.ok(tmTut);
