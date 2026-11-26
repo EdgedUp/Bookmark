@@ -414,10 +414,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheetScreeningTables, 8);
     assert.equal(result.cheatSheetMslRows, 8);
     assert.equal(result.cheatSheetFinishesTables, 2);
-    assert.equal(result.cheatSheet32535Tables, 2);
-    assert.equal(result.cheatSheet55342Tables, 2);
-    assert.equal(result.cheatSheet55365Tables, 3);
-    assert.equal(result.cheatSheet19500Tables, 2);
+    assert.equal(result.cheatSheet32535Tables, 3);
+    assert.equal(result.cheatSheet55342Tables, 3);
+    assert.equal(result.cheatSheet55365Tables, 4);
+    assert.equal(result.cheatSheet19500Tables, 3);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.matcherTotalCards, 18);

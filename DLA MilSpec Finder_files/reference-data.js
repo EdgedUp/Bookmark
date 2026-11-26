@@ -1794,13 +1794,27 @@
         { level: 'M (Standard Reliability)', target: 'Military / Defense Ground & Avionics', screening: 'Group A electrical & visual inspection only; no 100% thermal shock, voltage conditioning, or ultrasonic exam', qci: 'Periodic Group B & Group C retention' },
         { level: 'T (High Reliability / Space)', target: 'Space, Missile & Critical Flight Hardware', screening: '100% thermal shock, 100% voltage conditioning, 100% nondestructive internal exam (ultrasonic), 100% +125 °C hot IR, PDA', qci: 'Lot-by-lot Group B (incl. DPA & solderability) + periodic Group C' }
       ],
-      flow: [
-        { step: '1. Dielectric & Electrode Tech', spec: 'MIL-PRF-32535 (BME)', levels: 'M, T', detail: 'Base Metal Electrode (Ni) C0G/BP (Class 1) & X7R (Class 2) MLCCs; up to 18× higher CV than PME MIL-PRF-55681/123; flexible termination options (D, R, V) supported' },
-        { step: '2. Thermal Shock', spec: 'MIL-PRF-32535 §4.6.3 / MIL-STD-202 TM 107', levels: 'T (100%), Group B/C', detail: '5 cycles −55 °C to +125 °C to precipitate dielectric & termination micro-cracks before voltage conditioning' },
-        { step: '3. Voltage Conditioning (Burn-In)', spec: 'MIL-PRF-32535 §4.6.4', levels: 'T (100%)', detail: '100% burn-in at +125 °C with elevated DC bias (1.5×–2× Vr per slash sheet / dielectric) to weed out infant-mortality oxide defects' },
-        { step: '4. Electricals & Hot IR (+125 °C)', spec: 'MIL-STD-202 TM 301 / 302 / 305', levels: 'M & T (100% Group A)', detail: 'DWV (2.5× Vr), Capacitance, Dissipation Factor (DF), IR at +25 °C, plus 100% Hot IR at +125 °C & PDA calculation for T-level' },
-        { step: '5. Ultrasonic / Internal Exam', spec: 'MIL-PRF-32535', levels: 'T (100%)', detail: '100% nondestructive scanning acoustic microscopy (SAM / ultrasonic) for delaminations and voids on T-level lots' },
-        { step: '6. Group B & Group C QCI', spec: 'MIL-PRF-32535', levels: 'M (Periodic), T (Lot-by-Lot Grp B)', detail: 'Group B: DPA, solderability, moisture resistance, terminal strength; Group C: 2,000-hr life (+125 °C), board flex, thermal shock' }
+      pedigreeColumns: [
+        { key: 'm', label: 'Level M (Std)' },
+        { key: 't', label: 'Level T (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'In-Process / Pre-Termination & BME Control', method: 'MIL-PRF-32535', detail: 'Ni Base Metal Electrode (C0G/BP or X7R); flex termination (D/R/V) option', m: { status: 'req', label: '☑ Lot' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Thermal Shock', method: '§4.6.3 / TM 107', detail: '5 cycles −55 °C to +125 °C prior to voltage conditioning', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Voltage Conditioning (Burn-In)', method: '§4.6.4', detail: 'Elevated DC bias (1.5×–2× Vr) at +125 °C', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'DWV, Capacitance & Dissipation Factor', method: 'TM 301 / 305', detail: 'DWV (2.5× Vr), Cap, DF at +25 °C', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Insulation Resistance (+25 °C)', method: 'TM 302', detail: 'Room-temperature IR at rated DC voltage', m: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Hot Insulation Resistance (+125 °C) & PDA', method: 'TM 302', detail: 'High-temp IR + Percent Defective Allowable (PDA) lot check', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Ultrasonic / Nondestructive Internal Exam', method: 'MIL-PRF-32535', detail: '100% SAM / ultrasonic screening for delaminations & voids', m: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Visual & Mechanical Examination', method: 'MIL-PRF-32535', detail: 'External workmanship, dimensions, and termination finish', m: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 9, step: 'Group B Lot Acceptance & DPA', method: 'MIL-PRF-32535', detail: 'DPA, solderability, resistance to soldering heat, humidity', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { seq: 10, step: 'Group C Life & Board Flex', method: 'MIL-PRF-32535', detail: '2,000-hr life (+125 °C), board flex, thermal shock', m: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Periodic' } }
+      ],
+      qciGroups: [
+        { group: 'Qualification', scope: 'Initial QPL Approval', frequency: 'One-time + major design/process change', tests: 'Visual/mechanical, Cap/DF/DWV/IR, thermal shock, moisture resistance, 2,000-hr life (+125 °C), board flex, terminal strength, solderability, DPA' },
+        { group: 'Group A', scope: '100% Screening & Lot Conformance', frequency: 'Every production lot (M & T)', tests: 'M: DWV, Cap, DF, +25 °C IR, sample visual. T: adds 100% Thermal Shock, Voltage Conditioning, +125 °C Hot IR, PDA, Ultrasonic/SAM, 100% visual' },
+        { group: 'Group B', scope: 'Lot-by-Lot / Destructive Checks', frequency: 'T: Every lot · M: Periodic', tests: 'DPA (every T lot), Solderability (MIL-STD-202 TM 208), Resistance to Soldering Heat (TM 210), Low-Voltage Humidity, Terminal Strength' },
+        { group: 'Group C', scope: 'Periodic Reliability Retention', frequency: 'Every 6–12 months (M & T)', tests: '2,000-hr Life (+125 °C at 1.5×–2× Vr), Board Flex / Shear, Thermal Shock, Low-Temperature Storage' }
       ]
     },
     guide55342: {
@@ -1809,13 +1823,26 @@
         { level: 'M / P / R / S (ER)', target: 'Established Reliability (1.0% → 0.001%/1k hr)', screening: 'Group A 100% thermal shock, DC resistance, visual; ER failure-rate life-test maintenance', qci: 'Group B & periodic Group C' },
         { level: 'T (Space Level)', target: 'Space & Critical Flight (Zero Deletions)', screening: '100% thermal shock + 100% power conditioning + 100% DC resistance + 100% final visual; no test deletion/reduction', qci: 'Mandatory lot-by-lot Group B + periodic Group C' }
       ],
-      flow: [
-        { step: '1. Pre-Cap / Substrate & Film', spec: 'MIL-PRF-55342', levels: 'All (tightest on T)', detail: 'Thin-film or thick-film on high-purity alumina substrate; wraparound terminations (Sn/Pb or Au; pure Sn prohibited for space)' },
-        { step: '2. Thermal Shock (100%)', spec: 'MIL-STD-202 TM 107', levels: 'M, P, R, S, T', detail: '5 cycles −65 °C to +150 °C (per spec) to screen substrate/film/termination thermal mismatch' },
-        { step: '3. Power Conditioning / STOL', spec: 'MIL-PRF-55342', levels: 'T (100%), Sample on ER', detail: '100% short-time overload / power conditioning at elevated power/temperature for Space Level T' },
-        { step: '4. DC Resistance & Visual (Group A)', spec: 'MIL-STD-202 TM 303', levels: 'All (100%)', detail: '100% resistance tolerance verification & microscopic external visual/mechanical inspection' },
-        { step: '5. Group B Lot Acceptance', spec: 'MIL-PRF-55342', levels: 'T (Every Lot), ER (Periodic)', detail: 'Resistance to soldering heat (TM 210), solderability (TM 208), TCR, terminal strength, low-temp operation & moisture resistance' },
-        { step: '6. Group C Life & Stability', spec: 'MIL-PRF-55342', levels: 'Periodic QCI', detail: '2,000-hr (10,000-hr ER maintenance) rated power life at +70 °C, high-temp exposure (+150 °C), and thermal shock' }
+      pedigreeColumns: [
+        { key: 'c', label: 'Level C (Non-ER)' },
+        { key: 'er', label: 'M / P / R / S (ER)' },
+        { key: 't', label: 'Level T (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Substrate & Termination Finish Control', method: 'MIL-PRF-55342', detail: 'High-purity alumina; wraparound Sn/Pb or Au (pure Sn prohibited)', c: { status: 'req', label: '☑ Lot' }, er: { status: 'req', label: '☑ Lot' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Pre-Cap / Element Visual Inspection', method: 'MIL-PRF-55342', detail: 'Microscopic film/trim kerf & termination inspection', c: { status: 'sample', label: '◐ Sample' }, er: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Thermal Shock', method: 'MIL-STD-202 TM 107', detail: '5 cycles −65 °C to +150 °C', c: { status: 'none', label: '—' }, er: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Power Conditioning / STOL', method: 'MIL-PRF-55342', detail: 'Short-time overload / elevated power burn-in', c: { status: 'none', label: '—' }, er: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'DC Resistance Verification', method: 'MIL-STD-202 TM 303', detail: '100% resistance tolerance check', c: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Final External Visual & Mechanical', method: 'MIL-PRF-55342', detail: 'Marking, dimensions, and termination integrity', c: { status: 'sample', label: '◐ Sample' }, er: { status: 'sample', label: '◐ Sample' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 7, step: 'Group B Lot Acceptance', method: 'MIL-PRF-55342', detail: 'Solderability, soldering heat, TCR, terminal strength, moisture', c: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { seq: 8, step: 'Group C Life & Failure-Rate Maintenance', method: 'MIL-PRF-55342', detail: '2,000-hr / 10,000-hr rated power life (+70 °C) & high-temp exposure', c: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ ER Life' }, t: { status: 'sample', label: '◐ Periodic' } }
+      ],
+      qciGroups: [
+        { group: 'Qualification', scope: 'Initial QPL Approval', frequency: 'One-time + major process/material change', tests: 'Thermal Shock, Low-Temp Operation, STOL, Moisture Resistance, 2,000-hr Life (+70 °C), High-Temp Exposure (+150 °C), Solderability, Terminal Strength' },
+        { group: 'Group A', scope: '100% Screening & Lot Conformance', frequency: 'Every production lot (zero deletions for T)', tests: 'Thermal Shock (M/P/R/S/T), Power Conditioning / STOL (100% T), 100% DC Resistance (TM 303), Visual/Mechanical (100% T)' },
+        { group: 'Group B', scope: 'Lot-by-Lot / Periodic Environmental', frequency: 'T: Mandatory every lot · C/ER: Periodic', tests: 'Resistance to Soldering Heat (TM 210), Solderability (TM 208), TCR, Terminal Strength, Low-Temp Operation, Moisture Resistance' },
+        { group: 'Group C', scope: 'Life & ER Failure-Rate Retention', frequency: 'Periodic (ER: continuous 10,000-hr maintenance)', tests: '2,000-hr & 10,000-hr Rated Power Life (+70 °C) for M/P/R/S failure rate, High-Temp Exposure (+150 °C), Thermal Shock' }
       ]
     },
     guide55365: {
@@ -1825,17 +1852,33 @@
         { level: 'M / P / R / S (Exponential ER)', target: 'Legacy Exponential Failure Rate', screening: 'Group A 100% + ER life-test failure-rate maintenance', qci: 'Group B & periodic Group C' },
         { level: 'T (Space Level)', target: 'Space & High-Rel Flight Hardware', screening: '100% Weibull voltage aging + MANDATORY Surge Option C + 100% Radiographic (X-ray) + DPA + 100% DCL/Cap/DF/ESR', qci: 'Lot-by-lot Group B + periodic Group C' }
       ],
+      pedigreeColumns: [
+        { key: 'z', label: 'Z (Non-ER)' },
+        { key: 'weibull', label: 'B / C / D (Weibull)' },
+        { key: 'er', label: 'M / P / R / S (ER)' },
+        { key: 't', label: 'Level T (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Weibull Grading / Voltage Aging', method: 'MIL-PRF-55365', detail: '40+ hrs at ~1.3× Vr, +85 °C to establish Weibull failure rate', z: { status: 'none', label: '—' }, weibull: { status: 'req', label: '☑ 100%' }, er: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 2, step: 'Surge Current Screening', method: 'Opt A / B / C', detail: '10 charge/discharge cycles (Opt C: −55 °C & +85 °C mandatory for T)', z: { status: 'opt', label: '★ Opt A/B/C' }, weibull: { status: 'opt', label: '★ Opt A/B/C' }, er: { status: 'opt', label: '★ Opt A/B/C' }, t: { status: 'req', label: '☑ 100% (Opt C)' } },
+        { seq: 3, step: 'DCL, Capacitance, DF & ESR', method: 'Group A', detail: '100% electrical parameter verification (+25 °C)', z: { status: 'req', label: '☑ 100%' }, weibull: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Radiographic Inspection (X-Ray)', method: 'MIL-STD-202 TM 209', detail: 'Internal anode, weld, and leadframe/molding inspection', z: { status: 'none', label: '—' }, weibull: { status: 'none', label: '—' }, er: { status: 'none', label: '—' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'Visual & Mechanical Inspection', method: 'Group A', detail: 'External workmanship, polarity marking & dimensions', z: { status: 'req', label: '☑ 100%' }, weibull: { status: 'req', label: '☑ 100%' }, er: { status: 'req', label: '☑ 100%' }, t: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'Destructive Physical Analysis (DPA)', method: 'Group B', detail: 'Cross-section & internal construction verification', z: { status: 'none', label: '—' }, weibull: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { seq: 7, step: 'Group B Environmental & Solderability', method: 'MIL-PRF-55365', detail: 'Thermal shock, surge voltage, moisture, solderability', z: { status: 'sample', label: '◐ Periodic' }, weibull: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ Periodic' }, t: { status: 'sample', label: '◐ Every Lot' } },
+        { seq: 8, step: 'Group C Life & Temp Stability', method: 'MIL-PRF-55365', detail: '2,000-hr life (+85 °C / +125 °C derated) & −55 °C/+125 °C stability', z: { status: 'sample', label: '◐ Periodic' }, weibull: { status: 'sample', label: '◐ Periodic' }, er: { status: 'sample', label: '◐ ER Life' }, t: { status: 'sample', label: '◐ Periodic' } }
+      ],
       surgeOptions: [
         { code: 'Blank / None', temp: 'N/A', cycles: 'None', guidance: 'Not recommended for low-impedance power rails or flight hardware' },
         { code: 'Option A', temp: '+25 °C', cycles: '10 cycles (1.1× Vr)', guidance: 'Room-temperature surge screen (NASA Level 2 minimum)' },
         { code: 'Option B', temp: '−55 °C & +85 °C', cycles: '10 cycles each temp', guidance: 'Dual-temperature thermal/surge screen (acceptable for NASA Level 1)' },
         { code: 'Option C', temp: '−55 °C & +85 °C', cycles: '10 cycles each temp (mandatory for T)', guidance: 'Mandatory for Space Level T; highest protection against MnO₂ inrush ignition failures' }
       ],
-      flow: [
-        { step: '1. Weibull Grading / Voltage Aging', spec: 'MIL-PRF-55365', levels: 'B, C, D, T (100%)', detail: '100% elevated-voltage/temperature aging (typically 40+ hrs at ~1.3× Vr, +85 °C) to establish Weibull failure rate' },
-        { step: '2. Surge Current Screening', spec: 'MIL-PRF-55365 (Opt A/B/C)', levels: 'Opt A/B/C (Opt C req. for T)', detail: '10 charge/discharge cycles through low series impedance; eliminates weak dielectric sites prone to turn-on shorting' },
-        { step: '3. Group A Electricals & X-Ray', spec: 'MIL-STD-202 TM 209 (X-ray)', levels: 'All (100%); X-Ray on T', detail: '100% DCL, Capacitance, DF, ESR, 100% Visual/Mechanical; 100% Radiographic inspection & DPA on Space Level T' },
-        { step: '4. Group B & Group C QCI', spec: 'MIL-PRF-55365', levels: 'T (Lot-by-Lot Grp B)', detail: 'Group B: Thermal shock, surge voltage, moisture resistance, solderability, DPA; Group C: 2,000-hr life (+85 °C / +125 °C derated). App note: use ≥0.3 Ω/V (min 1 Ω) series R for Level 1' }
+      qciGroups: [
+        { group: 'Qualification', scope: 'Initial QPL Approval', frequency: 'One-time + major design/material change', tests: 'DCL, Cap, DF, ESR, Surge Voltage, Thermal Shock, Moisture Resistance, Shock & Vibration, 2,000-hr Life, Solderability, DPA' },
+        { group: 'Group A', scope: '100% Screening & Lot Conformance', frequency: 'Every production lot', tests: 'Weibull Voltage Aging (B/C/D/T), Surge Current (Opt A/B/C; Opt C mandatory for T), 100% DCL/Cap/DF/ESR, 100% Visual, 100% X-ray (T only)' },
+        { group: 'Group B', scope: 'Lot-by-Lot / Periodic Environmental', frequency: 'T: Every lot · Others: Periodic', tests: 'Thermal Shock, Surge Voltage, Moisture Resistance, Solderability, Resistance to Soldering Heat, DPA (every T lot)' },
+        { group: 'Group C', scope: 'Life & Stability Retention', frequency: 'Periodic (ER: 10,000-hr maintenance)', tests: '2,000-hr Life (+85 °C rated / +125 °C derated), Stability at Low/High Temp (−55 °C to +125 °C). App note: ≥0.3 Ω/V (min 1 Ω) series R for Level 1' }
       ]
     },
     guide19500: {
@@ -1846,13 +1889,30 @@
         { level: 'JANS', target: 'Space Level (Highest Assurance)', screening: 'Wafer Lot Acceptance (App D/E) + 100% pre-cap, PIND, X-ray, HTRB, burn-in, tighter PDA', qci: 'Lot-by-lot Group B (Subgroups 3 & 4) + Group C + RHA/SEE options' },
         { level: 'JANHC / JANKC', target: 'Uncapsulated Die (Military / Space)', screening: 'Die-level visual, SEM/bond-pull & sample-packaged screening (K = Space)', qci: 'Wafer lot acceptance & sample-packaged Group B/C' }
       ],
-      flow: [
-        { step: '1. Wafer Lot Acceptance (WLA)', spec: 'MIL-PRF-19500 App. D / E', levels: 'JANS, JANKC', detail: 'SEM metallization inspection, oxide/step coverage, wafer-level reliability & bondability before assembly' },
-        { step: '2. Pre-Cap Visual Inspection', spec: 'MIL-STD-750 TM 2072 / 2073 / 2074', levels: 'JANTXV, JANS (100%)', detail: '100% microscopic die, wire-bond, and package cavity inspection prior to lid seal' },
-        { step: '3. Environmental & Mechanical Stress', spec: 'MIL-STD-750 TM 1051 / 2006 / 2052', levels: 'JANTX, JANTXV, JANS', detail: 'Temp Cycling (TM 1051), Constant Acceleration (TM 2006) or Shock, plus 100% PIND (TM 2052) for cavity JANS' },
-        { step: '4. HTRB & Power Burn-In + PDA', spec: 'MIL-STD-750 TM 1038 / 1039 / 1040', levels: 'JANTX, JANTXV, JANS', detail: 'High-Temp Reverse Bias & Power Burn-In with strict Percent Defective Allowable (PDA, tighter for JANS) & delta limits' },
-        { step: '5. Hermetic Seal & Radiographic X-Ray', spec: 'MIL-STD-750 TM 1071 / 2076', levels: 'TX/TXV (Seal), JANS (Seal + X-Ray)', detail: 'Fine & Gross Leak hermeticity (TM 1071) plus 100% 2-axis Radiographic X-ray (TM 2076) on JANS' },
-        { step: '6. QCI Groups A, B, C, D & E', spec: 'MIL-PRF-19500', levels: 'All (D/E as specified)', detail: 'Group A (100% electrical/visual), Group B (lot-by-lot mechanical/life), Group C (periodic 1,000-hr life), Group D (RHA TID M/D/P/L/R/F/G/H + neutron), Group E (Qual / SEE TM 1080)' }
+      pedigreeColumns: [
+        { key: 'jan', label: 'JAN' },
+        { key: 'jantx', label: 'JANTX' },
+        { key: 'jantxv', label: 'JANTXV' },
+        { key: 'jans', label: 'JANS (Space)' }
+      ],
+      matrix: [
+        { seq: 1, step: 'Wafer Lot Acceptance (WLA)', method: 'App. D / E', detail: 'SEM metallization, oxide/step coverage, wafer reliability & bondability', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'none', label: '—' }, jans: { status: 'req', label: '☑ Every Wafer' } },
+        { seq: 2, step: 'Internal Pre-Cap Visual', method: 'TM 2072/2073/2074', detail: 'Microscopic die, wire-bond & cavity inspection prior to lid seal', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 3, step: 'Temperature Cycling', method: 'TM 1051', detail: 'Thermal shock / air-to-air cycling (−65 °C to +150 °C/+175 °C)', jan: { status: 'none', label: '—' }, jantx: { status: 'req', label: '☑ 100%' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 4, step: 'Constant Acceleration / Shock', method: 'TM 2006', detail: 'Centrifuge (20,000 g typical) or mechanical shock for cavity parts', jan: { status: 'none', label: '—' }, jantx: { status: 'req', label: '☑ 100%' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 5, step: 'PIND (Particle Impact Noise)', method: 'TM 2052', detail: 'Acoustic detection of loose conductive particles in cavity packages', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'none', label: '—' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 6, step: 'HTRB & Power Burn-In + PDA', method: 'TM 1038/1039/1040', detail: 'High-temp reverse bias + power burn-in with delta & PDA limits (tighter on JANS)', jan: { status: 'none', label: '—' }, jantx: { status: 'req', label: '☑ 100%' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100% (Tight PDA)' } },
+        { seq: 7, step: 'Hermetic Seal (Fine & Gross Leak)', method: 'TM 1071', detail: 'Helium fine leak & fluorocarbon gross leak for cavity packages', jan: { status: 'sample', label: '◐ Sample' }, jantx: { status: 'req', label: '☑ 100%' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 8, step: 'Radiographic Inspection (X-Ray)', method: 'TM 2076', detail: '2-axis X-ray for die attach voids, wire sweep & internal clearance', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'none', label: '—' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 9, step: 'Final Electricals & External Visual', method: 'Group A / TM 2071', detail: '100% Group A electricals & external workmanship', jan: { status: 'req', label: '☑ 100%' }, jantx: { status: 'req', label: '☑ 100%' }, jantxv: { status: 'req', label: '☑ 100%' }, jans: { status: 'req', label: '☑ 100%' } },
+        { seq: 10, step: 'RHA / SEE (TID, Neutron, Heavy Ion)', method: 'Group D / TM 1080', detail: 'Radiation Hardness Assurance (M/D/P/L/R/F/G/H) & SEE when specified', jan: { status: 'none', label: '—' }, jantx: { status: 'none', label: '—' }, jantxv: { status: 'opt', label: '★ If RHA' }, jans: { status: 'opt', label: '★ If RHA/SEE' } }
+      ],
+      qciGroups: [
+        { group: 'Group A', scope: 'Lot Electrical & Visual Conformance', frequency: 'Every lot (all levels)', tests: 'Subgroup 1: Visual/Mechanical · Subgroups 2–7: DC, AC/Switching, High/Low Temp electricals, Safe Operating Area (SOA)' },
+        { group: 'Group B', scope: 'Lot-by-Lot Mechanical, Thermal & Life', frequency: 'Every lot (Subgroups 2&3: JAN/TX/TXV · Subgroups 3&4: JANS)', tests: 'Solderability, Temp Cycling, Surge/Thermal Resistance, Intermittent/Steady-State Operating Life, Bond Strength, Die Shear, Internal Visual/DPA' },
+        { group: 'Group C', scope: 'Periodic Environmental & 1,000-hr Life', frequency: 'Periodic (every 6 months)', tests: 'Physical Dimensions, Shock/Vibration/Constant Accel, Salt Atmosphere, Moisture Resistance, 1,000-hr Operating/HTRB Life (Subgroup 6 with deltas)' },
+        { group: 'Group D', scope: 'Radiation Hardness Assurance (RHA)', frequency: 'Per wafer/inspection lot (when RHA ordered)', tests: 'Total Ionizing Dose (TID levels M=3k, D=10k, P=30k, L=50k, R=100k, F=300k, G=500k, H=1M rad(Si)) & Neutron Fluence' },
+        { group: 'Group E / Qual', scope: 'Initial Qualification & Design Change', frequency: 'One-time qualification + major change + SEE', tests: 'Subgroup 1 (Thermal Shock, Temp Cycling, Moisture, Shock/Vib/Accel), Subgroup 2 (1,000-hr Life/HTRB), & Single Event Effects (MIL-STD-750 TM 1080)' }
       ]
     }
   };

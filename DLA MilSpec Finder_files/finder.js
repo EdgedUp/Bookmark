@@ -3896,25 +3896,62 @@
           appendCell(tr, row.guidance, false);
         }
       ));
-    } else if (activeCheatSheet === 'prf32535') {
-      var links32535 = document.createElement('div');
-      links32535.className = 'cheat-sheet-links';
-      var lbl32535 = document.createElement('span');
-      lbl32535.textContent = 'Related specs:';
-      links32535.appendChild(lbl32535);
-      ['MIL-PRF-32535', 'MIL-PRF-55681', 'MIL-PRF-123', 'MIL-STD-202'].forEach(function (s) {
-        links32535.appendChild(createStandardChipButton(s));
-      });
-      container.appendChild(links32535);
+    } else if (
+      activeCheatSheet === 'prf32535' ||
+      activeCheatSheet === 'prf55342' ||
+      activeCheatSheet === 'prf55365' ||
+      activeCheatSheet === 'prf19500'
+    ) {
+      var guideMeta = {
+        prf32535: {
+          specs: ['MIL-PRF-32535', 'MIL-PRF-55681', 'MIL-PRF-123', 'MIL-STD-202'],
+          levelTitle: 'MIL-PRF-32535 (BME MLCCs) — Product Levels: M (Standard) vs. T (Space / High-Rel)',
+          matrixTitle: 'MIL-PRF-32535 Sequential Screening & Inspection Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-32535 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide32535 || {}
+        },
+        prf55342: {
+          specs: ['MIL-PRF-55342', 'MIL-STD-202', 'MIL-PRF-32159'],
+          levelTitle: 'MIL-PRF-55342 (Chip Resistors) — Product Levels (C, M/P/R/S, T Space)',
+          matrixTitle: 'MIL-PRF-55342 Sequential Screening & Inspection Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-55342 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide55342 || {}
+        },
+        prf55365: {
+          specs: ['MIL-PRF-55365', 'MIL-STD-202', 'MIL-PRF-39003'],
+          levelTitle: 'MIL-PRF-55365 (CWR Solid Tantalum) — Weibull, ER & Space Level T',
+          matrixTitle: 'MIL-PRF-55365 Sequential Screening & Inspection Matrix by Pedigree',
+          qciTitle: 'MIL-PRF-55365 Qualification & QCI Inspection Groupings (Groups A, B, C)',
+          data: ENGINEERING_CHEAT_SHEETS.guide55365 || {}
+        },
+        prf19500: {
+          specs: ['MIL-PRF-19500', 'MIL-STD-750', 'MIL-PRF-38535'],
+          levelTitle: 'MIL-PRF-19500 (Discrete Semiconductors) — JAN / JANTX / JANTXV / JANS / JANHC / JANKC',
+          matrixTitle: 'MIL-PRF-19500 Sequential Screening & Inspection Matrix by Pedigree (MIL-STD-750)',
+          qciTitle: 'MIL-PRF-19500 Qualification & QCI Inspection Groupings (Groups A–E)',
+          data: ENGINEERING_CHEAT_SHEETS.guide19500 || {}
+        }
+      }[activeCheatSheet];
 
-      var g32535 = ENGINEERING_CHEAT_SHEETS.guide32535 || {};
-      var h32535Lvl = document.createElement('h3');
-      h32535Lvl.className = 'cheat-sheet-subheading';
-      h32535Lvl.textContent = 'MIL-PRF-32535 (BME MLCCs) — Product Levels: M (Standard) vs. T (Space / High-Rel)';
-      container.appendChild(h32535Lvl);
+      var relWrap = document.createElement('div');
+      relWrap.className = 'cheat-sheet-links';
+      var relLbl = document.createElement('span');
+      relLbl.textContent = 'Related specs:';
+      relWrap.appendChild(relLbl);
+      guideMeta.specs.forEach(function (s) {
+        relWrap.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(relWrap);
+
+      var gData = guideMeta.data;
+
+      var hLvl = document.createElement('h3');
+      hLvl.className = 'cheat-sheet-subheading';
+      hLvl.textContent = guideMeta.levelTitle;
+      container.appendChild(hLvl);
       container.appendChild(buildCheatTable(
-        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
-        g32535.levels || [],
+        ['Pedigree / Level', 'Target Application', 'Screening Summary', 'QCI Cadence'],
+        gData.levels || [],
         function (tr, row) {
           appendCell(tr, row.level, true);
           appendCell(tr, row.target, false);
@@ -3923,156 +3960,100 @@
         }
       ));
 
-      var h32535Flow = document.createElement('h3');
-      h32535Flow.className = 'cheat-sheet-subheading';
-      h32535Flow.textContent = 'MIL-PRF-32535 Screening & Quality Conformance Flow';
-      container.appendChild(h32535Flow);
-      container.appendChild(buildCheatTable(
-        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
-        g32535.flow || [],
-        function (tr, row) {
-          appendCell(tr, row.step, true);
-          appendCell(tr, row.spec, false);
-          appendCell(tr, row.levels, true);
-          appendCell(tr, row.detail, false);
-        }
-      ));
-    } else if (activeCheatSheet === 'prf55342') {
-      var links55342 = document.createElement('div');
-      links55342.className = 'cheat-sheet-links';
-      var lbl55342 = document.createElement('span');
-      lbl55342.textContent = 'Related specs:';
-      links55342.appendChild(lbl55342);
-      ['MIL-PRF-55342', 'MIL-STD-202', 'MIL-PRF-32159'].forEach(function (s) {
-        links55342.appendChild(createStandardChipButton(s));
+      var hMat = document.createElement('h3');
+      hMat.className = 'cheat-sheet-subheading';
+      hMat.textContent = guideMeta.matrixTitle;
+      container.appendChild(hMat);
+
+      var legend = document.createElement('div');
+      legend.className = 'cheat-legend';
+      [
+        { cls: 'cheat-badge--req', text: '☑ 100% / Mandatory' },
+        { cls: 'cheat-badge--sample', text: '◐ Sample / Lot-by-Lot / Periodic' },
+        { cls: 'cheat-badge--opt', text: '★ Optional / If Specified' },
+        { cls: 'cheat-badge--none', text: '— Not Required' }
+      ].forEach(function (item) {
+        var span = document.createElement('span');
+        span.className = 'cheat-legend-item';
+        var badge = document.createElement('span');
+        badge.className = 'cheat-badge ' + item.cls;
+        badge.textContent = item.text;
+        span.appendChild(badge);
+        legend.appendChild(span);
       });
-      container.appendChild(links55342);
+      container.appendChild(legend);
 
-      var g55342 = ENGINEERING_CHEAT_SHEETS.guide55342 || {};
-      var h55342Lvl = document.createElement('h3');
-      h55342Lvl.className = 'cheat-sheet-subheading';
-      h55342Lvl.textContent = 'MIL-PRF-55342 (Chip Resistors) — Product Levels (C, M/P/R/S, T Space)';
-      container.appendChild(h55342Lvl);
-      container.appendChild(buildCheatTable(
-        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
-        g55342.levels || [],
+      var cols = gData.pedigreeColumns || [];
+      var matHeaders = ['Seq · Inspection Step', 'Spec / Method'].concat(cols.map(function (c) { return c.label; })).concat(['Key Conditions & Notes']);
+      var matTableWrap = buildCheatTable(
+        matHeaders,
+        gData.matrix || [],
         function (tr, row) {
-          appendCell(tr, row.level, true);
-          appendCell(tr, row.target, false);
-          appendCell(tr, row.screening, false);
-          appendCell(tr, row.qci, false);
-        }
-      ));
+          var stepTd = document.createElement('td');
+          var numSpan = document.createElement('span');
+          numSpan.className = 'cheat-step-num';
+          numSpan.textContent = String(row.seq);
+          var titleStrong = document.createElement('strong');
+          titleStrong.textContent = row.step;
+          stepTd.appendChild(numSpan);
+          stepTd.appendChild(titleStrong);
+          tr.appendChild(stepTd);
 
-      var h55342Flow = document.createElement('h3');
-      h55342Flow.className = 'cheat-sheet-subheading';
-      h55342Flow.textContent = 'MIL-PRF-55342 Screening & Group A / B / C Inspection Flow';
-      container.appendChild(h55342Flow);
-      container.appendChild(buildCheatTable(
-        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
-        g55342.flow || [],
-        function (tr, row) {
-          appendCell(tr, row.step, true);
-          appendCell(tr, row.spec, false);
-          appendCell(tr, row.levels, true);
+          appendCell(tr, row.method, false);
+
+          cols.forEach(function (c) {
+            var td = document.createElement('td');
+            td.className = 'pedigree-cell';
+            var cellInfo = row[c.key] || { status: 'none', label: '—' };
+            var badge = document.createElement('span');
+            badge.className = 'cheat-badge cheat-badge--' + cellInfo.status;
+            badge.textContent = cellInfo.label;
+            td.appendChild(badge);
+            tr.appendChild(td);
+          });
+
           appendCell(tr, row.detail, false);
         }
-      ));
-    } else if (activeCheatSheet === 'prf55365') {
-      var links55365 = document.createElement('div');
-      links55365.className = 'cheat-sheet-links';
-      var lbl55365 = document.createElement('span');
-      lbl55365.textContent = 'Related specs:';
-      links55365.appendChild(lbl55365);
-      ['MIL-PRF-55365', 'MIL-STD-202', 'MIL-PRF-39003'].forEach(function (s) {
-        links55365.appendChild(createStandardChipButton(s));
-      });
-      container.appendChild(links55365);
-
-      var g55365 = ENGINEERING_CHEAT_SHEETS.guide55365 || {};
-      var h55365Lvl = document.createElement('h3');
-      h55365Lvl.className = 'cheat-sheet-subheading';
-      h55365Lvl.textContent = 'MIL-PRF-55365 (CWR Solid Tantalum) — Weibull, ER & Space Level T';
-      container.appendChild(h55365Lvl);
-      container.appendChild(buildCheatTable(
-        ['Product Level', 'Target Application', '100% Screening Requirements', 'QCI (Group B & C)'],
-        g55365.levels || [],
-        function (tr, row) {
-          appendCell(tr, row.level, true);
-          appendCell(tr, row.target, false);
-          appendCell(tr, row.screening, false);
-          appendCell(tr, row.qci, false);
+      );
+      var matTableEl = matTableWrap.querySelector('table');
+      if (matTableEl) {
+        matTableEl.classList.add('pedigree-matrix-table');
+        var ths = matTableEl.querySelectorAll('thead th');
+        for (var ci = 2; ci < 2 + cols.length; ci += 1) {
+          if (ths[ci]) ths[ci].classList.add('pedigree-col');
         }
-      ));
+      }
+      container.appendChild(matTableWrap);
 
-      var h55365Surge = document.createElement('h3');
-      h55365Surge.className = 'cheat-sheet-subheading';
-      h55365Surge.textContent = 'MIL-PRF-55365 Surge Current Screening Options (A / B / C)';
-      container.appendChild(h55365Surge);
-      container.appendChild(buildCheatTable(
-        ['Option Code', 'Temperature', 'Cycles', 'Engineering & NASA Guidance'],
-        g55365.surgeOptions || [],
-        function (tr, row) {
-          appendCell(tr, row.code, true);
-          appendCell(tr, row.temp, false);
-          appendCell(tr, row.cycles, false);
-          appendCell(tr, row.guidance, false);
-        }
-      ));
+      if (gData.surgeOptions && gData.surgeOptions.length) {
+        var hSurge = document.createElement('h3');
+        hSurge.className = 'cheat-sheet-subheading';
+        hSurge.textContent = 'MIL-PRF-55365 Surge Current Screening Options (A / B / C)';
+        container.appendChild(hSurge);
+        container.appendChild(buildCheatTable(
+          ['Option Code', 'Temperature', 'Cycles', 'Engineering & NASA Guidance'],
+          gData.surgeOptions,
+          function (tr, row) {
+            appendCell(tr, row.code, true);
+            appendCell(tr, row.temp, false);
+            appendCell(tr, row.cycles, false);
+            appendCell(tr, row.guidance, false);
+          }
+        ));
+      }
 
-      var h55365Flow = document.createElement('h3');
-      h55365Flow.className = 'cheat-sheet-subheading';
-      h55365Flow.textContent = 'MIL-PRF-55365 Screening & Group A / B / C Flow';
-      container.appendChild(h55365Flow);
+      var hQciGrp = document.createElement('h3');
+      hQciGrp.className = 'cheat-sheet-subheading';
+      hQciGrp.textContent = guideMeta.qciTitle;
+      container.appendChild(hQciGrp);
       container.appendChild(buildCheatTable(
-        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
-        g55365.flow || [],
+        ['Group', 'Scope / Purpose', 'Frequency by Pedigree', 'Representative Tests & Methods'],
+        gData.qciGroups || [],
         function (tr, row) {
-          appendCell(tr, row.step, true);
-          appendCell(tr, row.spec, false);
-          appendCell(tr, row.levels, true);
-          appendCell(tr, row.detail, false);
-        }
-      ));
-    } else if (activeCheatSheet === 'prf19500') {
-      var links19500 = document.createElement('div');
-      links19500.className = 'cheat-sheet-links';
-      var lbl19500 = document.createElement('span');
-      lbl19500.textContent = 'Related specs:';
-      links19500.appendChild(lbl19500);
-      ['MIL-PRF-19500', 'MIL-STD-750', 'MIL-PRF-38535'].forEach(function (s) {
-        links19500.appendChild(createStandardChipButton(s));
-      });
-      container.appendChild(links19500);
-
-      var g19500 = ENGINEERING_CHEAT_SHEETS.guide19500 || {};
-      var h19500Lvl = document.createElement('h3');
-      h19500Lvl.className = 'cheat-sheet-subheading';
-      h19500Lvl.textContent = 'MIL-PRF-19500 (Discrete Semiconductors) — JAN / JANTX / JANTXV / JANS / JANHC / JANKC';
-      container.appendChild(h19500Lvl);
-      container.appendChild(buildCheatTable(
-        ['Quality Level', 'Target Application', '100% Screening Requirements', 'QCI (Groups B–E)'],
-        g19500.levels || [],
-        function (tr, row) {
-          appendCell(tr, row.level, true);
-          appendCell(tr, row.target, false);
-          appendCell(tr, row.screening, false);
-          appendCell(tr, row.qci, false);
-        }
-      ));
-
-      var h19500Flow = document.createElement('h3');
-      h19500Flow.className = 'cheat-sheet-subheading';
-      h19500Flow.textContent = 'MIL-PRF-19500 Screening Flow (MIL-STD-750) & Appendix D/E / QCI Groups A–E';
-      container.appendChild(h19500Flow);
-      container.appendChild(buildCheatTable(
-        ['Step', 'Spec / Method', 'Applicable Levels', 'Key Conditions & Engineering Notes'],
-        g19500.flow || [],
-        function (tr, row) {
-          appendCell(tr, row.step, true);
-          appendCell(tr, row.spec, false);
-          appendCell(tr, row.levels, true);
-          appendCell(tr, row.detail, false);
+          appendCell(tr, row.group, true);
+          appendCell(tr, row.scope, true);
+          appendCell(tr, row.frequency, false);
+          appendCell(tr, row.tests, false);
         }
       ));
     }
