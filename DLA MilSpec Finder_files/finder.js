@@ -420,15 +420,30 @@
     return btn;
   }
 
+  var VALID_THEMES = { light: 'light', parchment: 'light', dark: 'dark', orbital: 'dark', console: 'dark', contrast: 'dark' };
+  var THEME_COLORS = {
+    light: '#10233f',
+    parchment: '#1f3d52',
+    dark: '#0d1620',
+    orbital: '#081322',
+    console: '#0d1310',
+    contrast: '#06090c'
+  };
+
   function applyTheme(preference) {
-    currentThemePreference = preference === 'dark' || preference === 'light' ? preference : 'system';
+    currentThemePreference = VALID_THEMES[preference] ? preference : 'system';
     var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     var resolved = currentThemePreference === 'system' ? (prefersDark ? 'dark' : 'light') : currentThemePreference;
     document.documentElement.setAttribute('data-theme', resolved);
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', THEME_COLORS[resolved] || '#10233f');
+    var themeSelect = document.getElementById('themeSelect');
+    if (themeSelect) themeSelect.value = currentThemePreference;
+    var isDark = VALID_THEMES[resolved] === 'dark';
     var icon = document.getElementById('themeToggleIcon');
     var label = document.getElementById('themeToggleLabel');
     var btn = document.getElementById('themeToggle');
-    if (resolved === 'dark') {
+    if (isDark) {
       icon.textContent = '☀';
       label.textContent = 'Light';
       btn.title = 'Switch to light theme';
@@ -449,15 +464,19 @@
     applyTheme(saved);
   }
 
-  function toggleTheme() {
-    var currentResolved = document.documentElement.getAttribute('data-theme') || 'light';
-    var next = currentResolved === 'dark' ? 'light' : 'dark';
-    applyTheme(next);
+  function setTheme(preference) {
+    applyTheme(preference);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      window.localStorage.setItem(THEME_STORAGE_KEY, currentThemePreference);
     } catch (error) {
       // Ignore storage errors for theme toggle.
     }
+  }
+
+  function toggleTheme() {
+    var currentResolved = document.documentElement.getAttribute('data-theme') || 'light';
+    var next = VALID_THEMES[currentResolved] === 'dark' ? 'light' : 'dark';
+    setTheme(next);
   }
 
   /* -------------------- Recently opened documents -------------------- */
@@ -4347,20 +4366,57 @@
   function renderTutorials(tutorialId) {
     var tabsWrap = document.getElementById('tutorialTabs');
     var body = document.getElementById('tutorialBody');
+    var filterIn = document.getElementById('tutorialFilterInput');
+    var filterCount = document.getElementById('tutorialFilterCount');
     if (!tabsWrap || !body || !TUTORIAL_PLAYBOOKS.length) return;
 
-    var selected = TUTORIAL_PLAYBOOKS.find(function (t) { return t.id === tutorialId; }) || TUTORIAL_PLAYBOOKS[0];
+    var q = filterIn ? filterIn.value.trim().toLowerCase() : '';
+    var visibleList = q
+      ? TUTORIAL_PLAYBOOKS.filter(function (t) {
+        return (t.title + ' ' + (t.badge || '') + ' ' + t.headline + ' ' + t.intro).toLowerCase().indexOf(q) !== -1;
+      })
+      : TUTORIAL_PLAYBOOKS;
+
+    if (filterCount) {
+      filterCount.textContent = q
+        ? 'Showing ' + visibleList.length + ' of ' + TUTORIAL_PLAYBOOKS.length + ' playbooks'
+        : TUTORIAL_PLAYBOOKS.length + ' playbooks available';
+    }
+
+    var selected = visibleList.find(function (t) { return t.id === tutorialId; })
+      || TUTORIAL_PLAYBOOKS.find(function (t) { return t.id === tutorialId; })
+      || visibleList[0]
+      || TUTORIAL_PLAYBOOKS[0];
     activeTutorialId = selected.id;
 
     tabsWrap.replaceChildren();
-    TUTORIAL_PLAYBOOKS.forEach(function (tut) {
+    if (!visibleList.length) {
+      var emptyMsg = document.createElement('div');
+      emptyMsg.className = 'tutorial-empty-filter';
+      var span = document.createElement('span');
+      span.textContent = 'No playbooks match "' + filterIn.value.trim() + '".';
+      var clrBtn = document.createElement('button');
+      clrBtn.type = 'button';
+      clrBtn.className = 'export-button';
+      clrBtn.textContent = 'Clear filter';
+      clrBtn.addEventListener('click', function () {
+        if (filterIn) filterIn.value = '';
+        renderTutorials(activeTutorialId);
+      });
+      emptyMsg.appendChild(span);
+      emptyMsg.appendChild(clrBtn);
+      tabsWrap.appendChild(emptyMsg);
+    }
+    visibleList.forEach(function (tut) {
+      var globalIdx = TUTORIAL_PLAYBOOKS.indexOf(tut);
+      var num = (globalIdx + 1 < 10 ? '0' : '') + (globalIdx + 1);
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cheat-sheet-tab tutorial-tab';
       btn.setAttribute('role', 'tab');
       btn.setAttribute('data-tutorial', tut.id);
       btn.setAttribute('aria-selected', tut.id === activeTutorialId ? 'true' : 'false');
-      btn.textContent = tut.title;
+      btn.textContent = num + ' · ' + tut.title;
       btn.addEventListener('click', function () {
         renderTutorials(tut.id);
       });
@@ -4622,6 +4678,43 @@
       });
       body.appendChild(qList);
     }
+
+    // Previous / Next Playbook Navigation
+    var curIdx = TUTORIAL_PLAYBOOKS.indexOf(selected);
+    var navFooter = document.createElement('div');
+    navFooter.className = 'tutorial-nav-footer';
+    var prevTut = curIdx > 0 ? TUTORIAL_PLAYBOOKS[curIdx - 1] : null;
+    var nextTut = curIdx >= 0 && curIdx < TUTORIAL_PLAYBOOKS.length - 1 ? TUTORIAL_PLAYBOOKS[curIdx + 1] : null;
+
+    var prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'export-button tutorial-prev-btn';
+    prevBtn.disabled = !prevTut;
+    prevBtn.textContent = prevTut ? '← Previous: ' + prevTut.title : '← Start of Playbooks';
+    if (prevTut) {
+      prevBtn.addEventListener('click', function () {
+        renderTutorials(prevTut.id);
+        var sec = document.getElementById('tutorialsSection');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    var nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'export-button tutorial-next-btn';
+    nextBtn.disabled = !nextTut;
+    nextBtn.textContent = nextTut ? 'Next: ' + nextTut.title + ' →' : 'End of Playbooks →';
+    if (nextTut) {
+      nextBtn.addEventListener('click', function () {
+        renderTutorials(nextTut.id);
+        var sec = document.getElementById('tutorialsSection');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    navFooter.appendChild(prevBtn);
+    navFooter.appendChild(nextBtn);
+    body.appendChild(navFooter);
   }
 
   /* -------------------- #4: BOM / Parts List Pedigree Auditor -------------------- */
@@ -5055,6 +5148,10 @@
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
+      { type: 'Action', title: 'Theme: Orbital Blueprint (Dark)', sub: 'Deep blueprint navy with crisp cyan-blue accents', run: function () { setTheme('orbital'); } },
+      { type: 'Action', title: 'Theme: Avionics Night Console (Dark)', sub: 'Low-glare charcoal console with warm amber & emerald accents', run: function () { setTheme('console'); } },
+      { type: 'Action', title: 'Theme: Engineering Paper (Light)', sub: 'Warm low-glare parchment background for extended reading', run: function () { setTheme('parchment'); } },
+      { type: 'Action', title: 'Theme: High-Contrast Lab (Dark)', sub: 'Maximum legibility with crisp white text and strong borders', run: function () { setTheme('contrast'); } },
       { type: 'Action', title: 'Toggle Quick links sidebar', sub: 'Collapse or expand the left Quick links panel', run: toggleSidebar },
       { type: 'Action', title: 'Export full workspace backup', sub: 'Download Quick links, Saved links, Favorites, and Theme as JSON', run: exportWorkspaceBackup }
     ];
@@ -5231,6 +5328,27 @@
 
   document.getElementById('toggleSidebar').addEventListener('click', toggleSidebar);
   document.getElementById('themeToggle').addEventListener('click', toggleTheme);
+  var themeSelectEl = document.getElementById('themeSelect');
+  if (themeSelectEl) {
+    themeSelectEl.addEventListener('change', function () {
+      setTheme(themeSelectEl.value);
+    });
+  }
+  var tutorialFilterEl = document.getElementById('tutorialFilterInput');
+  if (tutorialFilterEl) {
+    tutorialFilterEl.addEventListener('input', function () {
+      renderTutorials(activeTutorialId);
+    });
+  }
+  var scrollTopBtn = document.getElementById('scrollTopBtn');
+  if (scrollTopBtn) {
+    window.addEventListener('scroll', function () {
+      scrollTopBtn.hidden = window.scrollY < 360;
+    }, { passive: true });
+    scrollTopBtn.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
   document.getElementById('dismissAppAlert').addEventListener('click', function () {
     document.getElementById('appAlertBanner').hidden = true;
   });
@@ -5606,6 +5724,7 @@
         if (activeGuideSection === 'equivalencySection') document.getElementById('equivSearchInput').focus();
         else if (activeGuideSection === 'matcherSection') document.getElementById('matcherSearchInput').focus();
         else if (activeGuideSection === 'glossarySection') document.getElementById('glossarySearchInput').focus();
+        else if (activeGuideSection === 'tutorialsSection') document.getElementById('tutorialFilterInput').focus();
         else {
           var activeSub = document.querySelector('.guides-subtab[aria-selected="true"]');
           if (activeSub) activeSub.focus();

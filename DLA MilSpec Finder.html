@@ -39,6 +39,15 @@
         <span id="themeToggleIcon" aria-hidden="true">◐</span>
         <span id="themeToggleLabel">Theme</span>
       </button>
+      <select id="themeSelect" class="theme-select" aria-label="Color theme preset" title="Choose color theme">
+        <option value="system">Theme: Auto</option>
+        <option value="light">Aerospace Slate (Light)</option>
+        <option value="parchment">Engineering Paper (Light)</option>
+        <option value="dark">Midnight Telemetry (Dark)</option>
+        <option value="orbital">Orbital Blueprint (Dark)</option>
+        <option value="console">Avionics Console (Dark)</option>
+        <option value="contrast">High-Contrast Lab (Dark)</option>
+      </select>
       <a class="source-link" href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">
         Official DLA index <span aria-hidden="true">↗</span>
       </a>
@@ -882,6 +891,13 @@
               <p>Hands-on walkthroughs explaining what test methods, screening tiers, and derating rules physically mean—with direct jumps into the Test Methods directory and interactive tools.</p>
             </div>
           </div>
+          <div class="tutorial-filter-bar">
+            <label class="tutorial-filter-field">
+              <span>Filter 20 playbooks</span>
+              <input id="tutorialFilterInput" type="search" autocomplete="off" placeholder="e.g. tantalum, 55342, radiation, DPA, ESD, 38999">
+            </label>
+            <span id="tutorialFilterCount" class="jedec-result-count" role="status" aria-live="polite"></span>
+          </div>
           <div id="tutorialTabs" class="cheat-sheet-tabs" role="tablist" aria-label="Tutorials and playbooks"></div>
           <div id="tutorialBody" class="tutorial-body"></div>
         </section>
@@ -1022,5 +1038,7 @@
     <button id="appToastUndo" class="app-toast-undo" type="button" hidden>Undo</button>
     <button id="appToastDismiss" class="app-toast-dismiss" type="button" aria-label="Dismiss message">×</button>
   </div>
+
+  <button id="scrollTopBtn" class="scroll-top-btn" type="button" aria-label="Back to top" title="Back to top" hidden>↑ Top</button>
 </body>
 </html>

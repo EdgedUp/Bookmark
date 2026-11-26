@@ -357,6 +357,23 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
       out.tutorialMlccCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       out.tutorialTabCount = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
+      const tutFilter = document.getElementById('tutorialFilterInput');
+      tutFilter.value = 'tantalum';
+      tutFilter.dispatchEvent(new Event('input'));
+      out.tutorialFilteredCount = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
+      tutFilter.value = '';
+      tutFilter.dispatchEvent(new Event('input'));
+      document.querySelector('.tutorial-tab[data-tutorial="test-methods"]').click();
+      document.querySelector('#tutorialBody .tutorial-next-btn').click();
+      out.tutorialNextId = document.querySelector('#tutorialTabs .tutorial-tab[aria-selected="true"]')?.getAttribute('data-tutorial') || '';
+
+      const themeSel = document.getElementById('themeSelect');
+      themeSel.value = 'orbital';
+      themeSel.dispatchEvent(new Event('change'));
+      out.themeOrbital = document.documentElement.getAttribute('data-theme');
+      themeSel.value = 'parchment';
+      themeSel.dispatchEvent(new Event('change'));
+      out.themeParchment = document.documentElement.getAttribute('data-theme');
 
       document.getElementById('subtab-authority').click();
       out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
@@ -479,6 +496,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);
     assert.equal(result.tutorialTabCount, 20);
+    assert.equal(result.tutorialFilteredCount, 1);
+    assert.equal(result.tutorialNextId, 'prf55342-deep-dive');
+    assert.equal(result.themeOrbital, 'orbital');
+    assert.equal(result.themeParchment, 'parchment');
     assert.equal(result.matcherBlackPadCards, 1);
     assert.equal(result.glossaryPindCards, 1);
     assert.equal(result.authorityJumpTab, 'tab-dla');
