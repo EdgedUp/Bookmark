@@ -14,12 +14,14 @@
   var QUICK_BOOKMARKS_STORAGE_KEY = 'dla-milspec-quick-bookmarks-v1';
   var RECENT_DOCS_STORAGE_KEY = 'dla-milspec-recent-v1';
   var THEME_STORAGE_KEY = 'dla-milspec-theme-v1';
+  var SIDEBAR_STORAGE_KEY = 'dla-milspec-sidebar-v1';
 
   var numericCollator = new Intl.Collator(undefined, { numeric: true });
   var baseCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
   var IPC_STAGES = Data.IPC_STAGES;
   var RELATED_STANDARDS = Data.RELATED_STANDARDS;
+  var SEARCH_SYNONYMS = Data.SEARCH_SYNONYMS || {};
   var INDUSTRY_CATEGORIES = Data.INDUSTRY_CATEGORIES;
   var STATIC_INDUSTRY_REFERENCES = Data.STATIC_INDUSTRY_REFERENCES;
   var JEDEC_QUICK_REFERENCES = Data.JEDEC_QUICK_REFERENCES;
@@ -63,6 +65,7 @@
   var activeTabId = 'tab-standards';
   var activeIpcStage = IPC_STAGES[0].id;
   var currentThemePreference = 'system';
+  var sidebarCollapsed = false;
   var isApplyingHash = false;
 
   var initializedTabs = {
@@ -76,6 +79,15 @@
   var globalSearchIndex = null;
   var globalSearchIndexDirty = true;
 
+  var lastGlobalMatches = [];
+  var lastJedecMatches = [];
+  var lastIndustryMatches = [];
+  var lastSavedLinksMatches = [];
+
+  var paletteItems = [];
+  var paletteSelectedIndex = 0;
+  var paletteReturnFocus = null;
+
   var toastTimer = null;
   var pendingUndoHandler = null;
 
@@ -85,6 +97,8 @@
   var globalSourceFilter = document.getElementById('globalSourceFilter');
   var jedecSearchInput = document.getElementById('jedecSearchInput');
   var jedecTypeFilter = document.getElementById('jedecTypeFilter');
+  var jedecStatusFilter = document.getElementById('jedecStatusFilter');
+  var jedecSortFilter = document.getElementById('jedecSortFilter');
   var jedecLoadMore = document.getElementById('jedecLoadMore');
   var industrySearchInput = document.getElementById('industrySearchInput');
   var industryCategoryFilter = document.getElementById('industryCategoryFilter');
@@ -147,6 +161,7 @@
       copy._families = families;
       copy._familyNames = familyNames;
       copy._favId = 'JEDEC:' + doc.number;
+      copy._timestamp = Utils.parseJedecDate(doc.date);
       copy._searchLower = [
         families.join(' '), familyNames.join(' '), doc.number, doc.title,
         doc.date, doc.status, doc.comments, doc.use
@@ -433,6 +448,35 @@
     updateFavoriteCounts();
   }
 
+  function applySidebarState(collapsed) {
+    sidebarCollapsed = Boolean(collapsed);
+    var layout = document.getElementById('appLayout');
+    var btn = document.getElementById('toggleSidebar');
+    var label = document.getElementById('toggleSidebarLabel');
+    layout.classList.toggle('is-sidebar-collapsed', sidebarCollapsed);
+    btn.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
+    label.textContent = sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar';
+  }
+
+  function loadSidebarState() {
+    var saved = false;
+    try {
+      saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'collapsed';
+    } catch (error) {
+      saved = false;
+    }
+    applySidebarState(saved);
+  }
+
+  function toggleSidebar() {
+    applySidebarState(!sidebarCollapsed);
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? 'collapsed' : 'expanded');
+    } catch (error) {
+      // Ignore storage errors for sidebar preference.
+    }
+  }
+
   /* -------------------- URL Hash State -------------------- */
 
   function syncUrlHash() {
@@ -447,6 +491,8 @@
     } else if (activeTabId === 'tab-jedec') {
       state.q = jedecSearchInput.value.trim();
       state.family = jedecTypeFilter.value;
+      state.status = jedecStatusFilter.value;
+      if (jedecSortFilter.value !== 'number') state.sort = jedecSortFilter.value;
       if (showJedecFavorites) state.fav = '1';
     } else if (activeTabId === 'tab-industry') {
       state.q = industrySearchInput.value.trim();
@@ -493,6 +539,8 @@
       } else if (targetTab === 'tab-jedec') {
         jedecSearchInput.value = state.q || '';
         jedecTypeFilter.value = state.family || 'all';
+        jedecStatusFilter.value = state.status || 'all';
+        jedecSortFilter.value = state.sort || 'number';
         showJedecFavorites = state.fav === '1';
         visibleJedecLimit = JEDEC_PAGE_SIZE;
         syncJedecFamilyChipState();
@@ -1335,12 +1383,36 @@
     var query = jedecSearchInput.value.trim().toLocaleLowerCase();
     var terms = query ? query.split(/\s+/).filter(Boolean) : [];
     var family = jedecTypeFilter.value;
+    var statusFilter = jedecStatusFilter.value;
+    var sortBy = jedecSortFilter.value;
+
     var matches = jedecDocuments.filter(function (doc) {
       if (family !== 'all' && doc._families.indexOf(family) === -1) return false;
+      if (!Utils.matchesJedecStatus(doc.status, statusFilter)) return false;
       if (showJedecFavorites && !favorites.has(doc._favId)) return false;
       if (!terms.length) return true;
       return terms.every(function (term) { return doc._searchLower.indexOf(term) !== -1; });
     });
+
+    if (sortBy === 'newest') {
+      matches.sort(function (a, b) {
+        return b._timestamp - a._timestamp || numericCollator.compare(a.number, b.number);
+      });
+    } else if (sortBy === 'oldest') {
+      matches.sort(function (a, b) {
+        var ta = a._timestamp || Number.MAX_SAFE_INTEGER;
+        var tb = b._timestamp || Number.MAX_SAFE_INTEGER;
+        return ta - tb || numericCollator.compare(a.number, b.number);
+      });
+    } else {
+      matches.sort(function (a, b) {
+        return numericCollator.compare(a.number, b.number);
+      });
+    }
+
+    lastJedecMatches = matches;
+    document.getElementById('exportJedecCsv').disabled = matches.length === 0;
+    document.getElementById('copyJedecMarkdown').disabled = matches.length === 0;
 
     var shown = matches.slice(0, visibleJedecLimit);
     var list = document.getElementById('jedecDocumentList');
@@ -1456,6 +1528,10 @@
       return terms.every(function (term) { return ref._searchLower.indexOf(term) !== -1; });
     });
 
+    lastIndustryMatches = matches;
+    document.getElementById('exportIndustryCsv').disabled = matches.length === 0;
+    document.getElementById('copyIndustryMarkdown').disabled = matches.length === 0;
+
     list.replaceChildren();
     matches.forEach(function (ref) {
       var card = document.createElement('article');
@@ -1497,6 +1573,8 @@
       metadata.className = 'industry-reference-meta';
       metadata.textContent = ref.publisher + ' · ' + ref.revision;
       card.appendChild(metadata);
+
+      appendRelatedStandards(card, RELATED_STANDARDS[ref.number]);
 
       var footer = document.createElement('div');
       footer.className = 'card-footer-actions';
@@ -1559,7 +1637,8 @@
         metadata: metadata,
         searchText: doc._searchLower + ' dla',
         url: doc.url,
-        actionLabel: doc.linkType === 'pdf' ? 'Open DLA PDF ↗' : 'View DLA documents ↗'
+        actionLabel: doc.linkType === 'pdf' ? 'Open DLA PDF ↗' : 'View DLA documents ↗',
+        related: RELATED_STANDARDS[doc.number] || []
       });
     });
 
@@ -1609,7 +1688,8 @@
         metadata: [ref.publisher, ref.category, ref.kind, ref.revision].filter(Boolean).join(' · '),
         searchText: ref._searchLower,
         url: ref.url,
-        actionLabel: 'Open official source ↗'
+        actionLabel: 'Open official source ↗',
+        related: RELATED_STANDARDS[ref.number] || []
       });
     });
 
@@ -1636,6 +1716,54 @@
       globalSearchIndex = buildUnifiedSearchIndex();
     }
     return globalSearchIndex;
+  }
+
+  function searchUnifiedRecords(query, source, favoritesOnly) {
+    var index = ensureGlobalSearchIndex();
+    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
+    var compactTerms = terms.map(Utils.normalizeUnifiedSearchText);
+    var compactQuery = Utils.normalizeUnifiedSearchText(query);
+    var expandedGroups = Utils.expandQueryTerms(terms, SEARCH_SYNONYMS);
+
+    var matches = [];
+    for (var i = 0; i < index.length; i++) {
+      var record = index[i];
+      if (source !== 'all' && record.source !== source) continue;
+      if (favoritesOnly && (!record.favId || !favorites.has(record.favId))) continue;
+      if (terms.length && !Utils.matchesExpandedTerms(record.searchLower, record.searchCompact, expandedGroups)) {
+        continue;
+      }
+      var score = terms.length ? Utils.scoreSearchMatch(record, terms, compactTerms, compactQuery) : 0;
+      matches.push({ record: record, score: score });
+    }
+
+    var isFuzzyFallback = false;
+    if (matches.length === 0 && terms.length > 0 && compactQuery.length >= 3) {
+      var fuzzyMatches = [];
+      for (var k = 0; k < index.length; k++) {
+        var candidate = index[k];
+        if (source !== 'all' && candidate.source !== source) continue;
+        if (favoritesOnly && (!candidate.favId || !favorites.has(candidate.favId))) continue;
+        var fScore = Utils.fuzzyMatchScore(candidate, compactQuery, terms);
+        if (fScore > 0) fuzzyMatches.push({ record: candidate, score: fScore });
+      }
+      if (fuzzyMatches.length > 0) {
+        isFuzzyFallback = true;
+        fuzzyMatches.sort(function (a, b) {
+          return b.score - a.score ||
+            numericCollator.compare(String(a.record.number || a.record.title), String(b.record.number || b.record.title));
+        });
+        matches = fuzzyMatches.slice(0, 25);
+      }
+    } else {
+      matches.sort(function (a, b) {
+        return b.score - a.score ||
+          numericCollator.compare(String(a.record.number || a.record.title), String(b.record.number || b.record.title)) ||
+          baseCollator.compare(a.record.source, b.record.source);
+      });
+    }
+
+    return { matches: matches, terms: terms, isFuzzyFallback: isFuzzyFallback };
   }
 
   function renderGlobalSearchFreshness() {
@@ -1669,6 +1797,10 @@
     results.replaceChildren();
 
     if (!query && !showGlobalFavorites) {
+      lastGlobalMatches = [];
+      document.getElementById('exportGlobalCsv').disabled = true;
+      document.getElementById('copyGlobalMarkdown').disabled = true;
+      count.classList.remove('fuzzy-banner-note');
       count.textContent = 'Enter a number or keyword to search all indexed sources, or toggle Favorites.';
       empty.hidden = true;
       loadMoreButton.hidden = true;
@@ -1676,39 +1808,13 @@
       return;
     }
 
-    var index = ensureGlobalSearchIndex();
-    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
-    var compactTerms = terms.map(Utils.normalizeUnifiedSearchText);
-    var compactQuery = Utils.normalizeUnifiedSearchText(query);
     var source = globalSourceFilter.value;
-
-    var matches = [];
-    for (var i = 0; i < index.length; i++) {
-      var record = index[i];
-      if (source !== 'all' && record.source !== source) continue;
-      if (showGlobalFavorites && (!record.favId || !favorites.has(record.favId))) continue;
-
-      if (terms.length) {
-        var matched = true;
-        for (var j = 0; j < terms.length; j++) {
-          if (record.searchLower.indexOf(terms[j]) === -1 &&
-            (!compactTerms[j] || record.searchCompact.indexOf(compactTerms[j]) === -1)) {
-            matched = false;
-            break;
-          }
-        }
-        if (!matched) continue;
-      }
-
-      var score = terms.length ? Utils.scoreSearchMatch(record, terms, compactTerms, compactQuery) : 0;
-      matches.push({ record: record, score: score });
-    }
-
-    matches.sort(function (a, b) {
-      return b.score - a.score ||
-        numericCollator.compare(String(a.record.number || a.record.title), String(b.record.number || b.record.title)) ||
-        baseCollator.compare(a.record.source, b.record.source);
-    });
+    var searchResult = searchUnifiedRecords(query, source, showGlobalFavorites);
+    var matches = searchResult.matches;
+    var terms = searchResult.terms;
+    lastGlobalMatches = matches.map(function (m) { return m.record; });
+    document.getElementById('exportGlobalCsv').disabled = matches.length === 0;
+    document.getElementById('copyGlobalMarkdown').disabled = matches.length === 0;
 
     var shown = matches.slice(0, globalVisibleLimit);
     shown.forEach(function (match) {
@@ -1786,9 +1892,14 @@
       results.appendChild(card);
     });
 
-    count.textContent = 'Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString() +
-      ' matches' + (source === 'all' ? ' across all sources' : ' in ' + source) +
-      (showGlobalFavorites ? ' (favorites only)' : '');
+    count.classList.toggle('fuzzy-banner-note', searchResult.isFuzzyFallback);
+    if (searchResult.isFuzzyFallback) {
+      count.textContent = 'No exact matches for "' + query + '" — showing ' + matches.length.toLocaleString() + ' closest fuzzy matches.';
+    } else {
+      count.textContent = 'Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString() +
+        ' matches' + (source === 'all' ? ' across all sources' : ' in ' + source) +
+        (showGlobalFavorites ? ' (favorites only)' : '');
+    }
     empty.hidden = matches.length > 0;
     loadMoreButton.hidden = shown.length >= matches.length;
     syncUrlHash();
@@ -1982,6 +2093,7 @@
     loadMore.hidden = shown.length >= filtered.length;
     emptyState.hidden = filtered.length > 0;
     document.getElementById('exportButton').disabled = filtered.length === 0;
+    document.getElementById('copyDlaMarkdown').disabled = filtered.length === 0;
     document.getElementById('clearSearch').hidden = searchInput.value.length === 0;
     document.getElementById('favoritesToggle').setAttribute('aria-pressed', showDlaFavorites ? 'true' : 'false');
 
@@ -2000,15 +2112,24 @@
   function exportDlaCsvResults() {
     var filtered = getFilteredDlaDocuments().filtered;
     var headings = ['Document type', 'Document number', 'Description', 'FSC', 'Revision', 'Date', 'File name', 'File size', 'DLA PDF'];
-    var lines = [headings.map(Utils.csvValue).join(',')];
-    filtered.forEach(function (doc) {
-      lines.push([
-        doc.type, doc.number, doc.description, doc.fsc, doc.revision,
-        doc.date, doc.file, doc.size, doc.url
-      ].map(Utils.csvValue).join(','));
+    var rows = filtered.map(function (doc) {
+      return [doc.type, doc.number, doc.description, doc.fsc, doc.revision, doc.date, doc.file, doc.size, doc.url];
     });
-    Storage.downloadFile('dla-milspec-search-results.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    Storage.downloadFile('dla-milspec-search-results.csv', Utils.buildCsv(headings, rows), 'text/csv;charset=utf-8');
     showToast('Exported ' + filtered.length.toLocaleString() + ' DLA results to CSV.');
+  }
+
+  function copyDlaMarkdownResults() {
+    var filtered = getFilteredDlaDocuments().filtered.slice(0, 200);
+    var headings = ['Document', 'Description', 'FSC', 'Rev', 'Date', 'Link'];
+    var rows = filtered.map(function (doc) {
+      return [doc.number, doc.description || '', doc.fsc || '', doc.revision || '', doc.date || '', doc.url];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headings, rows)).then(function () {
+      showToast('Copied Markdown table (' + filtered.length.toLocaleString() + ' DLA rows).');
+    }).catch(function () {
+      showToast('Could not copy Markdown table in this browser.');
+    });
   }
 
   function resetDlaFilters() {
@@ -2218,10 +2339,13 @@
       list.appendChild(row);
     });
 
+    lastSavedLinksMatches = filteredLinks;
     document.getElementById('savedLinksEmpty').hidden = savedLinks.length > 0;
     document.getElementById('savedLinksNoMatches').hidden = filteredLinks.length > 0 || savedLinks.length === 0;
     document.getElementById('savedLinksCount').textContent = savedLinks.length ? '(' + savedLinks.length + ')' : '';
     document.getElementById('exportSavedLinks').disabled = savedLinks.length === 0;
+    document.getElementById('exportSavedLinksCsv').disabled = filteredLinks.length === 0;
+    document.getElementById('copySavedLinksMarkdown').disabled = filteredLinks.length === 0;
     globalSearchIndexDirty = true;
     if (activeTabId === 'tab-search') renderGlobalSearch();
     if (activeTabId === 'tab-links') syncUrlHash();
@@ -2359,19 +2483,80 @@
     reader.readAsText(file);
   }
 
+  function buildWorkspacePayload() {
+    return {
+      format: 'dla-milspec-workspace-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      quickBookmarks: quickBookmarks,
+      savedLinks: savedLinks,
+      favorites: Array.from(favorites),
+      theme: currentThemePreference
+    };
+  }
+
+  function applyWorkspaceImportData(rawPayload) {
+    var validated = Utils.validateWorkspaceBackup(rawPayload);
+
+    // Merge quick bookmarks (up to 20)
+    var knownBookmarkUrls = new Set(quickBookmarks.map(function (b) { return b.url; }));
+    var addedBookmarks = 0;
+    var nextQuick = quickBookmarks.slice();
+    validated.quickBookmarks.forEach(function (b) {
+      if (!knownBookmarkUrls.has(b.url) && nextQuick.length < Utils.MAX_QUICK_BOOKMARKS) {
+        knownBookmarkUrls.add(b.url);
+        nextQuick.push(b);
+        addedBookmarks++;
+      }
+    });
+    persistQuickBookmarks(nextQuick);
+    renderQuickBookmarks();
+
+    // Merge saved links
+    var existingLinkKeys = new Set(savedLinks.map(function (l) {
+      return Utils.standardKey(l.standard) + '\n' + l.url;
+    }));
+    var newLinks = validated.savedLinks.filter(function (l) {
+      var key = Utils.standardKey(l.standard) + '\n' + l.url;
+      if (existingLinkKeys.has(key)) return false;
+      existingLinkKeys.add(key);
+      return true;
+    });
+    savedLinks = newLinks.concat(savedLinks);
+    persistSavedLinks();
+
+    // Merge favorites
+    var addedFavs = 0;
+    validated.favorites.forEach(function (favId) {
+      if (!favorites.has(favId)) {
+        favorites.add(favId);
+        addedFavs++;
+      }
+    });
+    saveFavorites();
+
+    // Apply theme if specified
+    if (validated.theme) {
+      applyTheme(validated.theme);
+      try { window.localStorage.setItem(THEME_STORAGE_KEY, validated.theme); } catch (e) { /* ignore */ }
+    }
+
+    globalSearchIndexDirty = true;
+    renderSavedLinks();
+    if (initializedTabs['tab-standards']) renderIpcLibrary();
+    if (initializedTabs['tab-dla']) renderDlaTable();
+    if (initializedTabs['tab-jedec']) renderJedecLibrary();
+    if (initializedTabs['tab-industry']) renderIndustryReferences();
+
+    return 'Workspace restored: +' + addedBookmarks + ' quick link' + (addedBookmarks === 1 ? '' : 's') +
+      ', +' + newLinks.length + ' saved link' + (newLinks.length === 1 ? '' : 's') +
+      ', +' + addedFavs + ' favorite' + (addedFavs === 1 ? '' : 's') + '.';
+  }
+
   function exportWorkspaceBackup() {
     try {
       var today = new Date().toISOString().slice(0, 10);
-      var payload = {
-        format: 'dla-milspec-workspace-backup',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        quickBookmarks: quickBookmarks,
-        savedLinks: savedLinks,
-        favorites: Array.from(favorites),
-        theme: currentThemePreference
-      };
-      Storage.downloadFile('milspec-finder-workspace-' + today + '.json', JSON.stringify(payload, null, 2), 'application/json');
+      Storage.downloadFile('milspec-finder-workspace-' + today + '.json', JSON.stringify(buildWorkspacePayload(), null, 2), 'application/json');
       setSavedLinksStatus('Full workspace backup exported (Quick links, My saved links, Favorites, and theme).');
       showToast('Workspace backup downloaded.');
     } catch (error) {
@@ -2394,61 +2579,7 @@
     };
     reader.onload = function () {
       try {
-        var validated = Utils.validateWorkspaceBackup(JSON.parse(reader.result));
-
-        // Merge quick bookmarks (up to 20)
-        var knownBookmarkUrls = new Set(quickBookmarks.map(function (b) { return b.url; }));
-        var addedBookmarks = 0;
-        var nextQuick = quickBookmarks.slice();
-        validated.quickBookmarks.forEach(function (b) {
-          if (!knownBookmarkUrls.has(b.url) && nextQuick.length < Utils.MAX_QUICK_BOOKMARKS) {
-            knownBookmarkUrls.add(b.url);
-            nextQuick.push(b);
-            addedBookmarks++;
-          }
-        });
-        persistQuickBookmarks(nextQuick);
-        renderQuickBookmarks();
-
-        // Merge saved links
-        var existingLinkKeys = new Set(savedLinks.map(function (l) {
-          return Utils.standardKey(l.standard) + '\n' + l.url;
-        }));
-        var newLinks = validated.savedLinks.filter(function (l) {
-          var key = Utils.standardKey(l.standard) + '\n' + l.url;
-          if (existingLinkKeys.has(key)) return false;
-          existingLinkKeys.add(key);
-          return true;
-        });
-        savedLinks = newLinks.concat(savedLinks);
-        persistSavedLinks();
-
-        // Merge favorites
-        var addedFavs = 0;
-        validated.favorites.forEach(function (favId) {
-          if (!favorites.has(favId)) {
-            favorites.add(favId);
-            addedFavs++;
-          }
-        });
-        saveFavorites();
-
-        // Apply theme if specified
-        if (validated.theme) {
-          applyTheme(validated.theme);
-          try { window.localStorage.setItem(THEME_STORAGE_KEY, validated.theme); } catch (e) { /* ignore */ }
-        }
-
-        globalSearchIndexDirty = true;
-        renderSavedLinks();
-        if (initializedTabs['tab-standards']) renderIpcLibrary();
-        if (initializedTabs['tab-dla']) renderDlaTable();
-        if (initializedTabs['tab-jedec']) renderJedecLibrary();
-        if (initializedTabs['tab-industry']) renderIndustryReferences();
-
-        var summary = 'Workspace restored: +' + addedBookmarks + ' quick link' + (addedBookmarks === 1 ? '' : 's') +
-          ', +' + newLinks.length + ' saved link' + (newLinks.length === 1 ? '' : 's') +
-          ', +' + addedFavs + ' favorite' + (addedFavs === 1 ? '' : 's') + '.';
+        var summary = applyWorkspaceImportData(JSON.parse(reader.result));
         setSavedLinksStatus(summary);
         showToast(summary);
       } catch (error) {
@@ -2459,8 +2590,290 @@
     reader.readAsText(file);
   }
 
+  function syncWorkspaceToLinkedFile() {
+    Storage.WorkspaceFileSync.writeJson(buildWorkspacePayload()).then(function (fileName) {
+      document.getElementById('workspaceSyncHint').textContent = 'Synced directly to "' + fileName + '". Click again anytime to overwrite with latest changes.';
+      setSavedLinksStatus('Workspace synced to "' + fileName + '".');
+      showToast('Synced workspace to ' + fileName);
+    }).catch(function (error) {
+      if (error && error.name === 'AbortError') return;
+      setSavedLinksStatus('Direct file sync failed: ' + (error ? error.message : 'unavailable'), true);
+    });
+  }
+
+  function loadWorkspaceFromLinkedFile() {
+    Storage.WorkspaceFileSync.readJson().then(function (result) {
+      var summary = applyWorkspaceImportData(result.data);
+      document.getElementById('workspaceSyncHint').textContent = 'Linked to "' + result.name + '". ' + summary;
+      setSavedLinksStatus('Loaded "' + result.name + '" — ' + summary);
+      showToast('Loaded workspace from ' + result.name);
+    }).catch(function (error) {
+      if (error && error.name === 'AbortError') return;
+      setSavedLinksStatus('Direct file load failed: ' + (error ? error.message : 'unavailable'), true);
+    });
+  }
+
+  /* -------------------- Per-Tab CSV & Markdown Exports -------------------- */
+
+  function exportGlobalCsv() {
+    if (!lastGlobalMatches.length) return;
+    var headers = ['Source', 'Number', 'Title', 'Metadata', 'URL'];
+    var rows = lastGlobalMatches.map(function (r) {
+      return [r.source, r.number || '', r.title || '', r.metadata || '', r.url || ''];
+    });
+    Storage.downloadFile('standards-search-results.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported ' + lastGlobalMatches.length.toLocaleString() + ' Search All matches to CSV.');
+  }
+
+  function copyGlobalMarkdown() {
+    if (!lastGlobalMatches.length) return;
+    var subset = lastGlobalMatches.slice(0, 200);
+    var headers = ['Source', 'Number', 'Title', 'Link'];
+    var rows = subset.map(function (r) {
+      return [r.source, r.number || '', r.title || '', r.url || ''];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown table (' + subset.length.toLocaleString() + ' matches).');
+    }).catch(function () { showToast('Could not copy Markdown table.'); });
+  }
+
+  function exportJedecCsv() {
+    if (!lastJedecMatches.length) return;
+    var headers = ['Families', 'Number', 'Title', 'Published', 'Status', 'Comments', 'URL'];
+    var rows = lastJedecMatches.map(function (d) {
+      return [d._families.join('; '), d.number, d.title, d.date || '', d.status || '', d.comments || '', d.url];
+    });
+    Storage.downloadFile('jedec-standards-results.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported ' + lastJedecMatches.length.toLocaleString() + ' JEDEC records to CSV.');
+  }
+
+  function copyJedecMarkdown() {
+    if (!lastJedecMatches.length) return;
+    var subset = lastJedecMatches.slice(0, 200);
+    var headers = ['Family', 'Number', 'Title', 'Published', 'Status', 'Link'];
+    var rows = subset.map(function (d) {
+      return [d._families.join(', '), d.number, d.title, d.date || '', d.status || 'Active', d.url];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown table (' + subset.length.toLocaleString() + ' JEDEC rows).');
+    }).catch(function () { showToast('Could not copy Markdown table.'); });
+  }
+
+  function exportIndustryCsv() {
+    if (!lastIndustryMatches.length) return;
+    var headers = ['Category', 'Kind', 'Number', 'Title', 'Publisher', 'Revision', 'URL'];
+    var rows = lastIndustryMatches.map(function (r) {
+      return [r.category, r.kind, r.number, r.title, r.publisher, r.revision, r.url];
+    });
+    Storage.downloadFile('nasa-industry-references.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported ' + lastIndustryMatches.length.toLocaleString() + ' references to CSV.');
+  }
+
+  function copyIndustryMarkdown() {
+    if (!lastIndustryMatches.length) return;
+    var subset = lastIndustryMatches.slice(0, 200);
+    var headers = ['Category', 'Number', 'Title', 'Publisher', 'Link'];
+    var rows = subset.map(function (r) {
+      return [r.category, r.number, r.title, r.publisher, r.url];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown table (' + subset.length.toLocaleString() + ' references).');
+    }).catch(function () { showToast('Could not copy Markdown table.'); });
+  }
+
+  function exportSavedLinksCsv() {
+    if (!lastSavedLinksMatches.length) return;
+    var headers = ['Standard', 'Collection', 'Label', 'URL', 'Tags', 'Notes'];
+    var rows = lastSavedLinksMatches.map(function (l) {
+      return [l.standard || '', l.collection || '', l.title, l.url, (l.tags || []).join('; '), l.notes || ''];
+    });
+    Storage.downloadFile('my-saved-standards-links.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
+    showToast('Exported ' + lastSavedLinksMatches.length.toLocaleString() + ' saved links to CSV.');
+  }
+
+  function copySavedLinksMarkdown() {
+    if (!lastSavedLinksMatches.length) return;
+    var headers = ['Standard', 'Collection', 'Label', 'Tags', 'Link'];
+    var rows = lastSavedLinksMatches.map(function (l) {
+      return [l.standard || '—', l.collection || '', l.title, (l.tags || []).join(', '), l.url];
+    });
+    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
+      showToast('Copied Markdown table (' + lastSavedLinksMatches.length.toLocaleString() + ' saved links).');
+    }).catch(function () { showToast('Could not copy Markdown table.'); });
+  }
+
+  /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
+
+  function getPaletteCommands() {
+    return [
+      { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
+      { type: 'Tab', title: 'IPC standards lifecycle', sub: 'Design, fabrication, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
+      { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
+      { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, NEPP, AEC-Q, IATF, AIAG, and ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
+      { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
+      { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
+      { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
+      { type: 'Action', title: 'Toggle Quick links sidebar', sub: 'Collapse or expand the left Quick links panel', run: toggleSidebar },
+      { type: 'Action', title: 'Export full workspace backup', sub: 'Download Quick links, Saved links, Favorites, and Theme as JSON', run: exportWorkspaceBackup }
+    ];
+  }
+
+  function updatePaletteSelection(nextIndex) {
+    if (!paletteItems.length) {
+      paletteSelectedIndex = 0;
+      return;
+    }
+    paletteSelectedIndex = (nextIndex + paletteItems.length) % paletteItems.length;
+    var list = document.getElementById('commandPaletteResults');
+    Array.prototype.forEach.call(list.children, function (li, idx) {
+      var btn = li.firstChild;
+      var isSelected = idx === paletteSelectedIndex;
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      if (isSelected && typeof btn.scrollIntoView === 'function') {
+        btn.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  function executePaletteItem(item) {
+    closeCommandPalette(false);
+    if (!item) return;
+    if (typeof item.run === 'function') {
+      item.run();
+    } else if (item.url) {
+      recordRecentDoc(item.title, item.url, item.type);
+      window.open(item.url, '_blank', 'noopener,noreferrer');
+    } else if (item.standardNumber) {
+      openSavedLinkEditor({ number: item.standardNumber });
+    }
+  }
+
+  function renderCommandPalette() {
+    var input = document.getElementById('commandPaletteInput');
+    var list = document.getElementById('commandPaletteResults');
+    var status = document.getElementById('commandPaletteStatus');
+    var query = input.value.trim();
+    var lowerQuery = query.toLocaleLowerCase();
+    paletteItems = [];
+
+    var commands = getPaletteCommands();
+    if (!query) {
+      commands.forEach(function (cmd) { paletteItems.push(cmd); });
+      quickBookmarks.slice(0, 6).forEach(function (b) {
+        paletteItems.push({ type: 'Quick link', title: b.name, sub: b.url, url: b.url });
+      });
+      recentDocs.slice(0, 5).forEach(function (r) {
+        paletteItems.push({ type: 'Recent', title: r.label, sub: r.url, url: r.url });
+      });
+      status.textContent = 'Type to search 9,000+ standards, quick links, or tabs.';
+    } else {
+      commands.forEach(function (cmd) {
+        if ((cmd.title + ' ' + cmd.sub).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
+          paletteItems.push(cmd);
+        }
+      });
+      quickBookmarks.forEach(function (b) {
+        if ((b.name + ' ' + b.url).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
+          paletteItems.push({ type: 'Quick link', title: b.name, sub: b.url, url: b.url });
+        }
+      });
+      var searchRes = searchUnifiedRecords(query, 'all', false);
+      searchRes.matches.slice(0, 14).forEach(function (match) {
+        var r = match.record;
+        paletteItems.push({
+          type: r.source,
+          title: r.number || r.title,
+          sub: (r.number && r.title && r.number !== r.title ? r.title : r.metadata || ''),
+          url: r.url,
+          standardNumber: r.url ? '' : r.number
+        });
+      });
+      status.textContent = paletteItems.length
+        ? (searchRes.isFuzzyFallback
+          ? 'Showing closest fuzzy matches for "' + query + '"'
+          : 'Showing ' + paletteItems.length + ' quick jump results')
+        : 'No matches for "' + query + '".';
+    }
+
+    list.replaceChildren();
+    paletteSelectedIndex = 0;
+    paletteItems.forEach(function (item, idx) {
+      var li = document.createElement('li');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'command-palette-item';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
+
+      var main = document.createElement('span');
+      main.className = 'command-palette-item-main';
+      var titleEl = document.createElement('span');
+      titleEl.className = 'command-palette-item-title';
+      titleEl.textContent = item.title;
+      var subEl = document.createElement('span');
+      subEl.className = 'command-palette-item-sub';
+      subEl.textContent = item.sub || '';
+      main.appendChild(titleEl);
+      if (item.sub) main.appendChild(subEl);
+
+      var badge = document.createElement('span');
+      badge.className = 'command-palette-item-badge';
+      badge.textContent = item.type;
+
+      btn.appendChild(main);
+      btn.appendChild(badge);
+      btn.addEventListener('mouseenter', function () { updatePaletteSelection(idx); });
+      btn.addEventListener('click', function () { executePaletteItem(item); });
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+  }
+
+  function openCommandPalette() {
+    var backdrop = document.getElementById('commandPalette');
+    var input = document.getElementById('commandPaletteInput');
+    paletteReturnFocus = document.activeElement;
+    backdrop.hidden = false;
+    input.value = '';
+    renderCommandPalette();
+    input.focus();
+  }
+
+  function closeCommandPalette(restoreFocus) {
+    var backdrop = document.getElementById('commandPalette');
+    if (backdrop.hidden) return;
+    backdrop.hidden = true;
+    if (restoreFocus !== false && paletteReturnFocus && typeof paletteReturnFocus.focus === 'function') {
+      paletteReturnFocus.focus();
+    }
+    paletteReturnFocus = null;
+  }
+
   /* -------------------- Event Listeners -------------------- */
 
+  document.getElementById('openCommandPalette').addEventListener('click', openCommandPalette);
+  document.getElementById('closeCommandPalette').addEventListener('click', function () { closeCommandPalette(true); });
+  document.getElementById('commandPalette').addEventListener('click', function (event) {
+    if (event.target === event.currentTarget) closeCommandPalette(true);
+  });
+  document.getElementById('commandPaletteInput').addEventListener('input', Utils.debounce(renderCommandPalette, 80));
+  document.getElementById('commandPaletteInput').addEventListener('keydown', function (event) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      updatePaletteSelection(paletteSelectedIndex + 1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      updatePaletteSelection(paletteSelectedIndex - 1);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      executePaletteItem(paletteItems[paletteSelectedIndex]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeCommandPalette(true);
+    }
+  });
+
+  document.getElementById('toggleSidebar').addEventListener('click', toggleSidebar);
   document.getElementById('themeToggle').addEventListener('click', toggleTheme);
   document.getElementById('dismissAppAlert').addEventListener('click', function () {
     document.getElementById('appAlertBanner').hidden = true;
@@ -2525,10 +2938,20 @@
     globalVisibleLimit += PAGE_SIZE;
     renderGlobalSearch();
   });
+  document.getElementById('exportGlobalCsv').addEventListener('click', exportGlobalCsv);
+  document.getElementById('copyGlobalMarkdown').addEventListener('click', copyGlobalMarkdown);
 
   jedecTypeFilter.addEventListener('change', function () {
     visibleJedecLimit = JEDEC_PAGE_SIZE;
     syncJedecFamilyChipState();
+    renderJedecLibrary();
+  });
+  jedecStatusFilter.addEventListener('change', function () {
+    visibleJedecLimit = JEDEC_PAGE_SIZE;
+    renderJedecLibrary();
+  });
+  jedecSortFilter.addEventListener('change', function () {
+    visibleJedecLimit = JEDEC_PAGE_SIZE;
     renderJedecLibrary();
   });
   document.getElementById('jedecFavoritesToggle').addEventListener('click', function () {
@@ -2540,12 +2963,16 @@
     visibleJedecLimit += JEDEC_PAGE_SIZE;
     renderJedecLibrary();
   });
+  document.getElementById('exportJedecCsv').addEventListener('click', exportJedecCsv);
+  document.getElementById('copyJedecMarkdown').addEventListener('click', copyJedecMarkdown);
 
   industryCategoryFilter.addEventListener('change', renderIndustryReferences);
   document.getElementById('industryFavoritesToggle').addEventListener('click', function () {
     showIndustryFavorites = !showIndustryFavorites;
     renderIndustryReferences();
   });
+  document.getElementById('exportIndustryCsv').addEventListener('click', exportIndustryCsv);
+  document.getElementById('copyIndustryMarkdown').addEventListener('click', copyIndustryMarkdown);
 
   typeFilter.addEventListener('change', function () { visibleLimit = PAGE_SIZE; renderDlaTable(); });
   fscFilter.addEventListener('change', function () { visibleLimit = PAGE_SIZE; renderDlaTable(); });
@@ -2562,6 +2989,7 @@
     renderDlaTable();
   });
   document.getElementById('exportButton').addEventListener('click', exportDlaCsvResults);
+  document.getElementById('copyDlaMarkdown').addEventListener('click', copyDlaMarkdownResults);
   document.getElementById('resetFilters').addEventListener('click', resetDlaFilters);
   loadMore.addEventListener('click', function () {
     visibleLimit += PAGE_SIZE;
@@ -2572,6 +3000,8 @@
   document.getElementById('cancelSavedLinkEdit').addEventListener('click', cancelSavedLinkEdit);
   document.getElementById('savedLinksCollectionFilter').addEventListener('change', renderSavedLinks);
   document.getElementById('exportSavedLinks').addEventListener('click', exportSavedLinks);
+  document.getElementById('exportSavedLinksCsv').addEventListener('click', exportSavedLinksCsv);
+  document.getElementById('copySavedLinksMarkdown').addEventListener('click', copySavedLinksMarkdown);
   document.getElementById('importSavedLinksButton').addEventListener('click', function () {
     document.getElementById('importSavedLinksFile').click();
   });
@@ -2582,6 +3012,8 @@
     document.getElementById('importWorkspaceBackupFile').click();
   });
   document.getElementById('importWorkspaceBackupFile').addEventListener('change', importWorkspaceBackup);
+  document.getElementById('syncWorkspaceSaveFile').addEventListener('click', syncWorkspaceToLinkedFile);
+  document.getElementById('syncWorkspaceLoadFile').addEventListener('click', loadWorkspaceFromLinkedFile);
 
   document.getElementById('quickBookmarkForm').addEventListener('submit', addQuickBookmark);
   document.getElementById('toggleBookmarkForm').addEventListener('click', function () {
@@ -2616,6 +3048,23 @@
   document.getElementById('restoreBuiltinCatalogs').addEventListener('click', restoreBuiltinCatalogs);
 
   document.addEventListener('keydown', function (event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      var palette = document.getElementById('commandPalette');
+      if (palette.hidden) openCommandPalette();
+      else closeCommandPalette(true);
+      return;
+    }
+
+    var paletteBackdrop = document.getElementById('commandPalette');
+    if (!paletteBackdrop.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCommandPalette(true);
+      }
+      return;
+    }
+
     var activeElement = document.activeElement;
     var activeTag = activeElement ? activeElement.tagName : '';
     var isEditable = activeElement && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || activeElement.isContentEditable);
@@ -2665,7 +3114,13 @@
     }
   }
 
+  if (Storage.WorkspaceFileSync.isSupported()) {
+    document.getElementById('syncWorkspaceSaveFile').hidden = false;
+    document.getElementById('syncWorkspaceLoadFile').hidden = false;
+  }
+
   loadTheme();
+  loadSidebarState();
   loadFavorites();
   loadRecentDocs();
   loadQuickBookmarks();
@@ -2676,4 +3131,11 @@
   }
 
   loadCatalogOverridesAsync();
+
+  if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') &&
+    'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function () {
+      // Ignore service worker registration errors in restricted origins.
+    });
+  }
 })();

@@ -182,10 +182,79 @@
     }
   };
 
+  var linkedFileHandle = null;
+
+  var WorkspaceFileSync = {
+    isSupported: function () {
+      return typeof window !== 'undefined' &&
+        typeof window.showSaveFilePicker === 'function' &&
+        typeof window.showOpenFilePicker === 'function';
+    },
+
+    getFileName: function () {
+      return linkedFileHandle ? linkedFileHandle.name : '';
+    },
+
+    linkSaveFile: function (suggestedName) {
+      if (!WorkspaceFileSync.isSupported()) {
+        return Promise.reject(new Error('Direct file sync requires a Chromium browser (Chrome or Edge).'));
+      }
+      return window.showSaveFilePicker({
+        suggestedName: suggestedName || 'milspec-finder-workspace.json',
+        types: [{ description: 'JSON workspace backup', accept: { 'application/json': ['.json'] } }]
+      }).then(function (handle) {
+        linkedFileHandle = handle;
+        return handle;
+      });
+    },
+
+    linkOpenFile: function () {
+      if (!WorkspaceFileSync.isSupported()) {
+        return Promise.reject(new Error('Direct file sync requires a Chromium browser (Chrome or Edge).'));
+      }
+      return window.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'JSON workspace backup', accept: { 'application/json': ['.json'] } }]
+      }).then(function (handles) {
+        linkedFileHandle = handles[0];
+        return linkedFileHandle;
+      });
+    },
+
+    writeJson: function (dataObject) {
+      var ensureHandle = linkedFileHandle
+        ? Promise.resolve(linkedFileHandle)
+        : WorkspaceFileSync.linkSaveFile();
+      return ensureHandle.then(function (handle) {
+        return handle.createWritable().then(function (writable) {
+          return writable.write(JSON.stringify(dataObject, null, 2)).then(function () {
+            return writable.close();
+          }).then(function () {
+            return handle.name;
+          });
+        });
+      });
+    },
+
+    readJson: function () {
+      var ensureHandle = linkedFileHandle
+        ? Promise.resolve(linkedFileHandle)
+        : WorkspaceFileSync.linkOpenFile();
+      return ensureHandle.then(function (handle) {
+        return handle.getFile().then(function (file) {
+          return file.text().then(function (text) {
+            return { name: handle.name, data: JSON.parse(text) };
+          });
+        });
+      });
+    }
+  };
+
   var storage = {
     downloadFile: downloadFile,
     copyToClipboard: copyToClipboard,
-    CatalogOverrideStore: CatalogOverrideStore
+    CatalogOverrideStore: CatalogOverrideStore,
+    WorkspaceFileSync: WorkspaceFileSync
   };
 
   if (typeof module !== 'undefined' && module.exports) {

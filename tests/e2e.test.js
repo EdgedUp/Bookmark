@@ -1,0 +1,243 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, execSync } = require('node:child_process');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+
+const rootDir = path.resolve(__dirname, '..');
+
+function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    'google-chrome',
+    'google-chrome-stable',
+    'chromium',
+    'chromium-browser'
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    try {
+      const resolved = execSync(`command -v ${bin}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      if (resolved) return resolved;
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+const chromeBin = findChromeBinary();
+
+test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, sidebar, and exports', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const mime = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml'
+  };
+
+  const server = http.createServer((req, res) => {
+    const urlPath = decodeURIComponent(req.url.split('?')[0]);
+    const filePath = path.join(rootDir, urlPath === '/' ? 'index.html' : urlPath);
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': mime[path.extname(filePath)] || 'application/octet-stream' });
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'milspec-e2e-'));
+
+  const chrome = spawn(chromeBin, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    `http://127.0.0.1:${port}/DLA%20MilSpec%20Finder.html`
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let wsUrl = '';
+  chrome.stderr.on('data', (chunk) => {
+    const match = chunk.toString().match(/DevTools listening on (ws:\/\/[^\s]+)/);
+    if (match) wsUrl = match[1];
+  });
+
+  let ws = null;
+  try {
+    for (let i = 0; i < 80 && !wsUrl; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(wsUrl, 'Chrome DevTools endpoint failed to start');
+
+    const targetsUrl = wsUrl.replace('ws://', 'http://').replace(/\/devtools\/browser\/.*/, '/json/list');
+    const targets = await (await fetch(targetsUrl)).json();
+    const pageTarget = targets.find((t) => t.type === 'page');
+    assert.ok(pageTarget, 'No page target found in Chrome');
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    let msgId = 1;
+    const pending = new Map();
+    const runtimeErrors = [];
+
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        runtimeErrors.push('EXCEPTION: ' + JSON.stringify(msg.params.exceptionDetails));
+      } else if (msg.method === 'Console.messageAdded' && msg.params.message.level === 'error') {
+        runtimeErrors.push('CONSOLE ERROR: ' + msg.params.message.text);
+      }
+    };
+
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = msgId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+
+    await new Promise((resolve) => { ws.onopen = resolve; });
+    await send('Runtime.enable');
+    await send('Console.enable');
+    await new Promise((r) => setTimeout(r, 700));
+
+    const evalJs = async (expression) => {
+      const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (res.exceptionDetails) {
+        throw new Error('Evaluation exception: ' + JSON.stringify(res.exceptionDetails));
+      }
+      return res.result.value;
+    };
+
+    const result = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {};
+
+      // 1. Initial tab & IPC cards
+      out.initialTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
+      out.ipcCards = document.querySelectorAll('.ipc-standard-card').length;
+
+      // 2. Dark mode & collapsible sidebar
+      document.getElementById('themeToggle').click();
+      out.theme = document.documentElement.getAttribute('data-theme');
+      document.getElementById('toggleSidebar').click();
+      out.sidebarCollapsed = document.getElementById('appLayout').classList.contains('is-sidebar-collapsed');
+      document.getElementById('toggleSidebar').click();
+      out.sidebarRestored = !document.getElementById('appLayout').classList.contains('is-sidebar-collapsed');
+
+      // 3. Command Palette (Ctrl+K)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      out.paletteOpened = !document.getElementById('commandPalette').hidden;
+      const pInput = document.getElementById('commandPaletteInput');
+      pInput.value = 'JESD79-5D';
+      pInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.paletteResultCount = document.querySelectorAll('.command-palette-item').length;
+      out.paletteFirstTitle = document.querySelector('.command-palette-item-title')?.textContent;
+      pInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.paletteClosed = document.getElementById('commandPalette').hidden;
+
+      // 4. Search All: synonym expansion, multi-term ranking, & fuzzy fallback
+      document.getElementById('tab-search').click();
+      const gInput = document.getElementById('globalSearchInput');
+      gInput.value = 'cdm esd';
+      gInput.dispatchEvent(new Event('input'));
+      await sleep(200);
+      out.synonymMatches = document.querySelectorAll('.global-search-card').length;
+      out.globalExportEnabled = !document.getElementById('exportGlobalCsv').disabled;
+
+      gInput.value = 'MIL-PRF-3853X'; // 1-char typo -> fuzzy fallback to MIL-PRF-38535
+      gInput.dispatchEvent(new Event('input'));
+      await sleep(200);
+      out.fuzzyBanner = document.getElementById('globalSearchCount').textContent;
+      out.fuzzyMatches = document.querySelectorAll('.global-search-card').length;
+
+      // 5. JEDEC tab: status filter, newest sort, & preserved URL
+      document.getElementById('tab-jedec').click();
+      const jStatus = document.getElementById('jedecStatusFilter');
+      jStatus.value = 'Rescinded';
+      jStatus.dispatchEvent(new Event('change'));
+      out.jedecRescindedText = document.getElementById('jedecResultCount').textContent;
+      jStatus.value = 'all';
+      jStatus.dispatchEvent(new Event('change'));
+      const jSort = document.getElementById('jedecSortFilter');
+      jSort.value = 'newest';
+      jSort.dispatchEvent(new Event('change'));
+      out.jedecNewestFirstMeta = document.querySelector('.jedec-document-meta')?.textContent;
+
+      // 6. NASA & Industry cross-reference chips
+      document.getElementById('tab-industry').click();
+      out.industryRelatedChips = document.querySelectorAll('#panel-industry .related-standard-link').length;
+
+      // 7. DLA tab: rows, favorite toggle, Markdown export button
+      document.getElementById('tab-dla').click();
+      out.dlaRows = document.querySelectorAll('#resultsBody tr').length;
+      out.dlaMdEnabled = !document.getElementById('copyDlaMarkdown').disabled;
+      document.querySelector('#resultsBody .favorite-button').click();
+      out.dlaFavCount = document.getElementById('favoriteCount').textContent;
+
+      // 8. Quick links Undo toast
+      document.getElementById('toggleBookmarkForm').click();
+      document.getElementById('quickBookmarkName').value = 'DLA Quick Search';
+      document.getElementById('quickBookmarkUrl').value = 'quicksearch.dla.mil';
+      document.getElementById('quickBookmarkForm').dispatchEvent(new Event('submit', { cancelable: true }));
+      document.querySelector('.quick-bookmark-remove').click();
+      out.undoToastShown = !document.getElementById('appToast').hidden;
+      document.getElementById('appToastUndo').click();
+      out.quickRestoredCount = document.querySelectorAll('.quick-bookmark-item').length;
+
+      return out;
+    })()`);
+
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+    assert.equal(result.initialTab, 'tab-standards');
+    assert.equal(result.ipcCards, 40);
+    assert.equal(result.theme, 'dark');
+    assert.equal(result.sidebarCollapsed, true);
+    assert.equal(result.sidebarRestored, true);
+    assert.equal(result.paletteOpened, true);
+    assert.ok(result.paletteResultCount >= 1);
+    assert.equal(result.paletteFirstTitle, 'JESD79-5D');
+    assert.equal(result.paletteClosed, true);
+    assert.ok(result.synonymMatches >= 1);
+    assert.equal(result.globalExportEnabled, true);
+    assert.match(result.fuzzyBanner, /fuzzy matches/i);
+    assert.ok(result.fuzzyMatches >= 1);
+    assert.match(result.jedecRescindedText, /of 60 matching/);
+    assert.match(result.jedecNewestFirstMeta, /2026/);
+    assert.ok(result.industryRelatedChips >= 5);
+    assert.equal(result.dlaRows, 50);
+    assert.equal(result.dlaMdEnabled, true);
+    assert.equal(result.dlaFavCount, '1');
+    assert.equal(result.undoToastShown, true);
+    assert.equal(result.quickRestoredCount, 1);
+  } finally {
+    if (ws) ws.close();
+    const exited = new Promise((resolve) => {
+      if (chrome.exitCode !== null) resolve();
+      else chrome.once('exit', resolve);
+    });
+    chrome.kill('SIGTERM');
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 1500))]);
+    server.close();
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // Ignore residual temp profile cleanup errors.
+    }
+  }
+});

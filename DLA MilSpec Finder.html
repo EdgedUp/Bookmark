@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#10233f">
   <meta name="description" content="Search DLA, IPC, JEDEC, the NASA All Standards index, and selected industry references.">
   <title>DLA Mil-Spec Finder</title>
+  <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
   <script defer src="./DLA MilSpec Finder_files/catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/jedec-catalog-data.js"></script>
@@ -22,6 +23,15 @@
       <span class="brand-copy"><strong>DOCUMENT FINDER</strong><small>DLA · IPC · JEDEC · INDUSTRY</small></span>
     </a>
     <div class="topbar-actions">
+      <button id="openCommandPalette" class="command-palette-trigger" type="button" title="Open quick command palette (Ctrl+K)">
+        <span aria-hidden="true">⌕</span>
+        <span>Quick jump</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+      <button id="toggleSidebar" class="theme-toggle" type="button" aria-expanded="true" aria-controls="quickBookmarksAside" title="Collapse or expand Quick links sidebar">
+        <span id="toggleSidebarIcon" aria-hidden="true">◧</span>
+        <span id="toggleSidebarLabel">Hide sidebar</span>
+      </button>
       <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Switch light or dark theme">
         <span id="themeToggleIcon" aria-hidden="true">◐</span>
         <span id="themeToggleLabel">Theme</span>
@@ -32,8 +42,8 @@
     </div>
   </header>
 
-  <main class="app-layout">
-    <aside class="quick-bookmarks" aria-labelledby="quickBookmarksHeading">
+  <main id="appLayout" class="app-layout">
+    <aside id="quickBookmarksAside" class="quick-bookmarks" aria-labelledby="quickBookmarksHeading">
       <div class="quick-bookmarks-top">
         <h2 id="quickBookmarksHeading">Quick links</h2>
         <button id="toggleBookmarkForm" class="quick-bookmark-add-toggle" type="button" aria-expanded="false" aria-controls="quickBookmarkForm">＋ Add site</button>
@@ -90,14 +100,18 @@
             <div>
               <p class="eyebrow results-eyebrow">CROSS-CATALOG SEARCH</p>
               <h2 id="globalSearchHeading">Search every source</h2>
-              <p>Find DLA documents, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links.</p>
+              <p>Find DLA documents, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links. Supports aliases (e.g. CDM, MSD, ENIG, PCB) and fuzzy typo fallback.</p>
             </div>
-            <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">JEDEC catalog <span aria-hidden="true">↗</span></a>
+            <div class="section-export-actions">
+              <button id="exportGlobalCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyGlobalMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+              <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">JEDEC catalog <span aria-hidden="true">↗</span></a>
+            </div>
           </div>
           <div class="global-search-controls">
             <label class="global-search-field">
               <span>Document number or keyword</span>
-              <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. MIL-PRF-38535, IPC-A-610, JESD79-5D">
+              <input id="globalSearchInput" type="search" autocomplete="off" placeholder="e.g. MIL-PRF-38535, IPC-A-610, JESD79-5D, CDM, ENIG">
             </label>
             <label class="global-source-field">
               <span>Source</span>
@@ -147,7 +161,11 @@
               <h2 id="jedecHeading">JEDEC standards &amp; documents</h2>
               <p>Search the JEDEC catalog entries indexed below by document number, title, publication date, or status. Open an official record when available.</p>
             </div>
-            <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">Open official JEDEC search <span aria-hidden="true">↗</span></a>
+            <div class="section-export-actions">
+              <button id="exportJedecCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyJedecMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+              <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">Open official JEDEC search <span aria-hidden="true">↗</span></a>
+            </div>
           </div>
 
           <details class="jedec-catalog-family-browser">
@@ -155,7 +173,7 @@
             <div id="jedecCatalogCounts" class="jedec-catalog-counts" aria-label="JEDEC catalog family counts"></div>
           </details>
 
-          <div class="jedec-controls">
+          <div class="jedec-controls jedec-controls-extended">
             <label class="jedec-search-field">
               <span>Search JEDEC listings</span>
               <input id="jedecSearchInput" type="search" autocomplete="off" placeholder="Document number, title, date, status, or family…">
@@ -164,6 +182,25 @@
               <span>Document family</span>
               <select id="jedecTypeFilter">
                 <option value="all">All families</option>
+              </select>
+            </label>
+            <label class="jedec-status-field">
+              <span>Status</span>
+              <select id="jedecStatusFilter">
+                <option value="all">All statuses</option>
+                <option value="active">Active / current</option>
+                <option value="Reaffirmed">Reaffirmed</option>
+                <option value="Superseded">Superseded</option>
+                <option value="Rescinded">Rescinded</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label class="jedec-sort-field">
+              <span>Sort by</span>
+              <select id="jedecSortFilter">
+                <option value="number">Document number</option>
+                <option value="newest">Newest published</option>
+                <option value="oldest">Oldest published</option>
               </select>
             </label>
             <button id="jedecFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
@@ -185,6 +222,10 @@
               <p class="eyebrow results-eyebrow">NASA · SPACE · AUTOMOTIVE · ESD</p>
               <h2 id="industryHeading">NASA &amp; industry references</h2>
               <p>Search NASA's complete All Standards listing alongside NEPP and selected automotive quality, component qualification, and ESD references. Standards, handbooks, specifications, and licensed manuals are labeled separately.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportIndustryCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyIndustryMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
             </div>
           </div>
           <details class="industry-source-browser">
@@ -266,10 +307,13 @@
               <p class="eyebrow results-eyebrow">DOCUMENT INDEX</p>
               <h2 id="resultsHeading">Search results <span id="resultCount" class="result-count"></span></h2>
             </div>
-            <button id="exportButton" class="export-button" type="button" disabled>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m0 0 4-4m-4 4L6 8M3 13v4h14v-4"></path></svg>
-              Export CSV
-            </button>
+            <div class="section-export-actions">
+              <button id="copyDlaMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+              <button id="exportButton" class="export-button" type="button" disabled>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m0 0 4-4m-4 4L6 8M3 13v4h14v-4"></path></svg>
+                Export CSV
+              </button>
+            </div>
           </div>
 
           <p id="statusMessage" class="status-message" role="status" aria-live="polite"></p>
@@ -316,18 +360,22 @@
               <p>Add a direct URL for any standard, group it into a collection, and add searchable tags. Numbered links are searchable from Search all and become clickable on matching IPC cards; export JSON to save the library in OneDrive.</p>
             </div>
             <div class="saved-links-tools">
-              <button id="exportSavedLinks" class="export-button" type="button" disabled>Export links</button>
-              <button id="importSavedLinksButton" class="export-button" type="button">Import links</button>
+              <button id="exportSavedLinksCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copySavedLinksMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+              <button id="exportSavedLinks" class="export-button" type="button" disabled>Export JSON</button>
+              <button id="importSavedLinksButton" class="export-button" type="button">Import JSON</button>
               <input id="importSavedLinksFile" type="file" accept=".json,application/json" hidden>
             </div>
           </div>
 
           <div class="workspace-backup-bar">
             <div class="workspace-backup-copy">
-              <strong>Full workspace backup</strong>
-              <span>Export or restore Quick links, My saved links, Favorites, and theme preference together in one JSON file.</span>
+              <strong>Full workspace backup &amp; OneDrive file sync</strong>
+              <span id="workspaceSyncHint">Export or restore Quick links, My saved links, Favorites, and theme preference together in one JSON file.</span>
             </div>
             <div class="workspace-backup-actions">
+              <button id="syncWorkspaceSaveFile" class="export-button" type="button" hidden>Save to linked file</button>
+              <button id="syncWorkspaceLoadFile" class="export-button" type="button" hidden>Load linked file</button>
               <button id="exportWorkspaceBackup" class="export-button" type="button">Export all</button>
               <button id="importWorkspaceBackupButton" class="export-button" type="button">Import all</button>
               <input id="importWorkspaceBackupFile" type="file" accept=".json,application/json" hidden>
@@ -413,6 +461,25 @@
     <span>Independent search interface · Sources: DLA Weapons Support, IPC, JEDEC, NASA, and industry publishers</span>
     <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/DocSearch.aspx" target="_blank" rel="noopener noreferrer">DLA document search <span aria-hidden="true">↗</span></a>
   </footer>
+
+  <!-- Command Palette Modal (Ctrl+K / Cmd+K) -->
+  <div id="commandPalette" class="command-palette-backdrop" role="dialog" aria-modal="true" aria-labelledby="commandPaletteLabel" hidden>
+    <div class="command-palette-modal">
+      <div class="command-palette-header">
+        <label id="commandPaletteLabel" for="commandPaletteInput" class="sr-only">Quick jump to standards, tabs, or bookmarks</label>
+        <span class="command-palette-icon" aria-hidden="true">⌕</span>
+        <input id="commandPaletteInput" type="search" autocomplete="off" placeholder="Jump to any standard, tab, quick link, or action…">
+        <button id="closeCommandPalette" class="command-palette-close" type="button" aria-label="Close command palette">Esc</button>
+      </div>
+      <p id="commandPaletteStatus" class="command-palette-status" role="status" aria-live="polite"></p>
+      <ul id="commandPaletteResults" class="command-palette-results" role="listbox" aria-label="Command palette results"></ul>
+      <div class="command-palette-footer">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> Open</span>
+        <span><kbd>Esc</kbd> Close</span>
+      </div>
+    </div>
+  </div>
 
   <div id="appToast" class="app-toast" role="status" aria-live="polite" hidden>
     <span id="appToastMessage" class="app-toast-message"></span>

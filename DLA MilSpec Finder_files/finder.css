@@ -1232,11 +1232,144 @@ kbd {
 }
 .app-toast-dismiss:hover { background: rgba(255, 255, 255, 0.15); color: #ffffff; }
 
+/* Command palette trigger & modal */
+.command-palette-trigger {
+  min-height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-body);
+  font-size: 12px;
+  font-weight: 650;
+  transition: border-color 0.15s, background 0.15s;
+}
+.command-palette-trigger:hover { border-color: var(--line-strong); background: var(--paper); color: var(--blue); }
+.command-palette-trigger kbd { font-size: 10px; padding: 1px 5px; }
+
+.command-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  padding: min(11vh, 92px) 16px 24px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: rgba(10, 22, 36, 0.56);
+  backdrop-filter: blur(3px);
+}
+.command-palette-modal {
+  width: min(680px, 100%);
+  max-height: min(74vh, 620px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--paper);
+  box-shadow: var(--shadow-lg);
+}
+.command-palette-header {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.command-palette-icon { color: var(--muted); font-size: 18px; line-height: 1; }
+.command-palette-header input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+}
+.command-palette-close {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.command-palette-close:hover { border-color: var(--line-strong); color: var(--ink); }
+.command-palette-status {
+  margin: 0;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+.command-palette-results {
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+}
+.command-palette-item {
+  width: 100%;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.command-palette-item:hover, .command-palette-item[aria-selected="true"] {
+  border-color: var(--line-strong);
+  background: var(--surface-tint);
+}
+.command-palette-item-main { min-width: 0; display: grid; gap: 2px; }
+.command-palette-item-title { color: var(--ink-heading); font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-item-sub { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-item-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--chip-neutral-bg);
+  color: var(--chip-neutral-ink);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.command-palette-footer {
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Collapsible sidebar & section export actions */
+.app-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.app-layout.is-sidebar-collapsed .quick-bookmarks { display: none; }
+.section-export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; flex: 0 0 auto; }
+.jedec-controls-extended { grid-template-columns: minmax(210px, 1.4fr) minmax(150px, 0.85fr) minmax(135px, 0.7fr) minmax(145px, 0.7fr) auto; }
+.fuzzy-banner-note { color: var(--warn); font-weight: 650; }
+
 /* Responsive */
 @media (max-width: 960px) {
   .app-layout { grid-template-columns: clamp(220px, 28vw, 270px) minmax(0, 1fr); }
+  .app-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
   .ipc-library-heading, .saved-links-heading { align-items: flex-start; flex-direction: column; }
-  .global-search-controls, .jedec-controls, .industry-controls { grid-template-columns: 1fr 1fr; }
+  .global-search-controls, .jedec-controls, .jedec-controls-extended, .industry-controls { grid-template-columns: 1fr 1fr; }
   .global-search-controls .favorites-toggle,
   .jedec-controls .favorites-toggle,
   .industry-controls .favorites-toggle { grid-column: span 2; }
@@ -1245,6 +1378,8 @@ kbd {
 
 @media (max-width: 680px) {
   .topbar { height: auto; padding: 10px 14px; flex-wrap: wrap; }
+  .topbar-actions { flex-wrap: wrap; gap: 8px; }
+  .command-palette-trigger kbd { display: none; }
   .brand-mark { width: 34px; height: 34px; flex-basis: 34px; }
   .brand-copy strong { font-size: 12px; }
   .brand-copy small { font-size: 9px; }
@@ -1259,7 +1394,7 @@ kbd {
   .ipc-library-heading h2, .saved-links-heading h2, .results-heading h2 { font-size: 20px; }
   .ipc-stage-tab { min-height: 38px; padding: 0 10px; font-size: 12px; }
   .ipc-standard-grid, .jedec-document-grid, .industry-reference-grid, .global-search-results { grid-template-columns: 1fr; }
-  .global-search-controls, .jedec-controls, .industry-controls, .saved-links-controls { grid-template-columns: 1fr; }
+  .global-search-controls, .jedec-controls, .jedec-controls-extended, .industry-controls, .saved-links-controls { grid-template-columns: 1fr; }
   .global-search-controls .favorites-toggle,
   .jedec-controls .favorites-toggle,
   .industry-controls .favorites-toggle { grid-column: auto; }
@@ -1299,8 +1434,9 @@ kbd {
   .official-source-links, .search-panel, .global-search-controls,
   .jedec-controls, .industry-controls, .jedec-catalog-family-browser,
   .industry-source-browser, .saved-link-form, .saved-links-tools,
-  .workspace-backup-bar, .catalog-update-tools, .load-more,
-  .row-actions, .card-mini-actions, .app-toast, .app-alert-banner {
+  .section-export-actions, .workspace-backup-bar, .catalog-update-tools,
+  .load-more, .row-actions, .card-mini-actions, .app-toast,
+  .app-alert-banner, .command-palette-backdrop {
     display: none !important;
   }
   body { background: #ffffff; color: #000000; }

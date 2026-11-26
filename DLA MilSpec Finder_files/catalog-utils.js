@@ -513,6 +513,156 @@
     return str ? '#' + str : '';
   }
 
+  function expandQueryTerms(terms, synonymsMap) {
+    var map = synonymsMap || {};
+    return (terms || []).map(function (term) {
+      var lower = String(term || '').toLocaleLowerCase();
+      var compact = normalizeUnifiedSearchText(lower);
+      var variants = [{ lower: lower, compact: compact }];
+      var extras = map[lower] || map[compact];
+      if (Array.isArray(extras)) {
+        extras.forEach(function (alias) {
+          var aliasLower = String(alias).toLocaleLowerCase();
+          variants.push({ lower: aliasLower, compact: normalizeUnifiedSearchText(aliasLower) });
+        });
+      }
+      return variants;
+    });
+  }
+
+  function matchesExpandedTerms(searchLower, searchCompact, expandedGroups) {
+    for (var i = 0; i < expandedGroups.length; i++) {
+      var group = expandedGroups[i];
+      var groupMatched = false;
+      for (var j = 0; j < group.length; j++) {
+        var variant = group[j];
+        if (searchLower.indexOf(variant.lower) !== -1 ||
+          (variant.compact && searchCompact.indexOf(variant.compact) !== -1)) {
+          groupMatched = true;
+          break;
+        }
+      }
+      if (!groupMatched) return false;
+    }
+    return true;
+  }
+
+  function levenshteinDistance(a, b, maxDist) {
+    var lenA = a.length;
+    var lenB = b.length;
+    if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
+    if (a === b) return 0;
+    if (lenA === 0) return lenB;
+    if (lenB === 0) return lenA;
+
+    var prev = new Array(lenB + 1);
+    var curr = new Array(lenB + 1);
+    for (var j = 0; j <= lenB; j++) prev[j] = j;
+
+    for (var i = 1; i <= lenA; i++) {
+      curr[0] = i;
+      var rowMin = curr[0];
+      var charA = a.charCodeAt(i - 1);
+      for (var k = 1; k <= lenB; k++) {
+        var cost = charA === b.charCodeAt(k - 1) ? 0 : 1;
+        var val = Math.min(prev[k] + 1, curr[k - 1] + 1, prev[k - 1] + cost);
+        curr[k] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxDist) return maxDist + 1;
+      var tmp = prev;
+      prev = curr;
+      curr = tmp;
+    }
+    return prev[lenB];
+  }
+
+  function fuzzyMatchScore(record, compactQuery, terms) {
+    if (!compactQuery || compactQuery.length < 3) return 0;
+    var compactNumber = record.numberCompact || normalizeUnifiedSearchText(record.number);
+    var maxDist = compactQuery.length >= 6 ? 2 : 1;
+    var bestScore = 0;
+
+    if (compactNumber && compactNumber.length >= 3) {
+      var dist = levenshteinDistance(compactQuery, compactNumber, maxDist);
+      if (dist <= maxDist) {
+        bestScore = Math.max(bestScore, 100 - dist * 25);
+      } else if (compactNumber.length > compactQuery.length) {
+        // Also compare against same-length prefix of document number (e.g. JESD22A105 vs JESD22A104F01).
+        var prefixDist = levenshteinDistance(compactQuery, compactNumber.slice(0, compactQuery.length), maxDist);
+        if (prefixDist <= maxDist) {
+          bestScore = Math.max(bestScore, 80 - prefixDist * 20);
+        }
+      }
+    }
+
+    if (bestScore === 0 && terms && terms.length) {
+      var words = String(record.titleLower || record.title || '').toLocaleLowerCase().split(/[^a-z0-9]+/).filter(function (w) {
+        return w.length >= 4;
+      });
+      var matchedTerms = 0;
+      for (var t = 0; t < terms.length; t++) {
+        var term = terms[t];
+        if (term.length < 3) continue;
+        var termMax = term.length >= 6 ? 2 : 1;
+        for (var w = 0; w < words.length; w++) {
+          if (levenshteinDistance(term, words[w], termMax) <= termMax) {
+            matchedTerms++;
+            break;
+          }
+        }
+      }
+      if (matchedTerms === terms.length && matchedTerms > 0) {
+        bestScore = 40;
+      }
+    }
+
+    return bestScore;
+  }
+
+  function parseJedecDate(dateStr) {
+    if (!dateStr) return 0;
+    var parsed = Date.parse('01 ' + String(dateStr).trim());
+    return isNaN(parsed) ? (Date.parse(String(dateStr)) || 0) : parsed;
+  }
+
+  function matchesJedecStatus(status, filterValue) {
+    if (!filterValue || filterValue === 'all') return true;
+    var normalized = String(status || '').replace(/^Status:\s*/i, '').trim();
+    var lower = normalized.toLocaleLowerCase();
+    if (filterValue === 'active') {
+      return lower !== 'rescinded' && lower !== 'superseded' && lower !== 'incorporated';
+    }
+    if (filterValue === 'other') {
+      return Boolean(normalized) && lower !== 'reaffirmed' && lower !== 'rescinded' && lower !== 'superseded';
+    }
+    return lower === String(filterValue).toLocaleLowerCase();
+  }
+
+  function buildCsv(headers, rows) {
+    var lines = [headers.map(csvValue).join(',')];
+    (rows || []).forEach(function (row) {
+      lines.push(row.map(csvValue).join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  function markdownCell(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/\|/g, '\\|')
+      .replace(/\r?\n+/g, ' ')
+      .trim();
+  }
+
+  function buildMarkdownTable(headers, rows) {
+    var headLine = '| ' + headers.map(markdownCell).join(' | ') + ' |';
+    var sepLine = '| ' + headers.map(function () { return '---'; }).join(' | ') + ' |';
+    var bodyLines = (rows || []).map(function (row) {
+      return '| ' + row.map(markdownCell).join(' | ') + ' |';
+    });
+    return [headLine, sepLine].concat(bodyLines).join('\n');
+  }
+
   function debounce(fn, delayMs) {
     var timer = null;
     return function () {
@@ -546,7 +696,15 @@
     buildNasaReferences: buildNasaReferences,
     reorderArray: reorderArray,
     csvValue: csvValue,
+    buildCsv: buildCsv,
+    buildMarkdownTable: buildMarkdownTable,
     scoreSearchMatch: scoreSearchMatch,
+    expandQueryTerms: expandQueryTerms,
+    matchesExpandedTerms: matchesExpandedTerms,
+    levenshteinDistance: levenshteinDistance,
+    fuzzyMatchScore: fuzzyMatchScore,
+    parseJedecDate: parseJedecDate,
+    matchesJedecStatus: matchesJedecStatus,
     getHighlightRanges: getHighlightRanges,
     formatCitation: formatCitation,
     parseHashState: parseHashState,

@@ -158,3 +158,60 @@ test('compact catalog-data.js expands to valid DLA records', () => {
     assert.ok(normalized, `DLA record at index ${i} failed validation`);
   }
 });
+
+test('compact jedec-catalog-data.js expands to valid JEDEC records', () => {
+  const jedecWin = loadBrowserScript('jedec-catalog-data.js');
+  assert.equal(jedecWin.JEDEC_FAMILIES.length, 46);
+  assert.equal(jedecWin.JEDEC_CATALOG.length, 1518);
+  for (let i = 0; i < jedecWin.JEDEC_CATALOG.length; i++) {
+    const normalized = Utils.normalizeJedecCatalogRecord(jedecWin.JEDEC_CATALOG[i]);
+    assert.ok(normalized, `JEDEC record at index ${i} failed validation`);
+  }
+});
+
+test('expandQueryTerms and matchesExpandedTerms support domain synonyms', () => {
+  const groups = Utils.expandQueryTerms(['cdm', 'esd'], Data.SEARCH_SYNONYMS);
+  assert.equal(
+    Utils.matchesExpandedTerms('charged device model electrostatic discharge test', 'chargeddevicemodelelectrostaticdischargetest', groups),
+    true
+  );
+  assert.equal(
+    Utils.matchesExpandedTerms('resistor wirewound trimmer', 'resistorwirewoundtrimmer', groups),
+    false
+  );
+});
+
+test('fuzzyMatchScore recovers from small typos in standard numbers and titles', () => {
+  const rec = {
+    number: 'JESD22-A104F.01',
+    numberCompact: Utils.normalizeUnifiedSearchText('JESD22-A104F.01'),
+    titleLower: 'temperature cycling'
+  };
+  assert.ok(Utils.fuzzyMatchScore(rec, 'jesd22a105', ['jesd22-a105']) > 0);
+  assert.ok(Utils.fuzzyMatchScore(rec, 'temprature', ['temprature']) > 0);
+  assert.equal(Utils.fuzzyMatchScore(rec, 'zzzzzz', ['zzzzzz']), 0);
+});
+
+test('parseJedecDate and matchesJedecStatus handle dates and status buckets', () => {
+  assert.ok(Utils.parseJedecDate('May 2026') > Utils.parseJedecDate('Jan 2020'));
+  assert.equal(Utils.parseJedecDate(''), 0);
+  assert.equal(Utils.matchesJedecStatus('', 'active'), true);
+  assert.equal(Utils.matchesJedecStatus('Reaffirmed', 'active'), true);
+  assert.equal(Utils.matchesJedecStatus('Rescinded', 'active'), false);
+  assert.equal(Utils.matchesJedecStatus('Superseded', 'active'), false);
+  assert.equal(Utils.matchesJedecStatus('Rescinded', 'Rescinded'), true);
+  assert.equal(Utils.matchesJedecStatus('Under Revision', 'other'), true);
+});
+
+test('buildCsv and buildMarkdownTable format and escape tabular data safely', () => {
+  const csv = Utils.buildCsv(['Doc', 'Rev'], [['MIL-PRF-38535', '-']]);
+  assert.ok(csv.startsWith('\uFEFF"Doc","Rev"\r\n'));
+  assert.ok(csv.includes('"\'-"'));
+
+  const md = Utils.buildMarkdownTable(['Doc', 'Title'], [['IPC-A-610', 'Acceptability | Class 3\nAssemblies']]);
+  assert.equal(
+    md,
+    '| Doc | Title |\n| --- | --- |\n| IPC-A-610 | Acceptability \\| Class 3 Assemblies |'
+  );
+});
+
