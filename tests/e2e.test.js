@@ -127,8 +127,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const out = {};
 
-      // 1. Initial tab & IPC cards
+      // 1. Initial tab (Search all) & IPC cards
       out.initialTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
+      document.getElementById('tab-standards').click();
       out.ipcCards = document.querySelectorAll('.ipc-standard-card').length;
 
       // 2. Dark mode & collapsible sidebar
@@ -179,9 +180,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       jSort.dispatchEvent(new Event('change'));
       out.jedecNewestFirstMeta = document.querySelector('.jedec-document-meta')?.textContent;
 
-      // 6. NASA & Industry cross-reference chips
-      document.getElementById('tab-industry').click();
-      out.industryRelatedChips = document.querySelectorAll('#panel-industry .related-standard-link').length;
+      // 6. Separated domain tabs: NASA & space, Aerospace & DoD, Automotive & ESD
+      document.getElementById('tab-nasa').click();
+      out.nasaCards = document.querySelectorAll('#nasaReferenceList .industry-reference-card').length;
+      document.getElementById('tab-aerospace').click();
+      out.aerospaceRelatedChips = document.querySelectorAll('#panel-aerospace .related-standard-link').length;
+      document.getElementById('tab-automotive').click();
+      out.automotiveCards = document.querySelectorAll('#automotiveReferenceList .industry-reference-card').length;
 
       // 7. DLA tab: rows, favorite toggle, Markdown export button
       document.getElementById('tab-dla').click();
@@ -236,7 +241,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.paletteGlossaryTitle = glossaryPaletteItems[0]?.querySelector('.command-palette-item-title')?.textContent || '';
       pInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
-      document.getElementById('tab-guides').click();
+      // 10. Independent Test Methods tab + Reference & Guides sub-tabs
+      document.getElementById('tab-methods').click();
       out.tmInitialRows = document.querySelectorAll('#testMethodsTableBody tr').length;
       out.tmCountText = document.getElementById('testMethodsResultCount').textContent;
 
@@ -274,12 +280,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       tmInput.dispatchEvent(new Event('input'));
       await sleep(120);
 
-      out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
-      const eqInput = document.getElementById('equivSearchInput');
-      eqInput.value = 'DO-160G';
-      eqInput.dispatchEvent(new Event('input'));
-      await sleep(150);
-      out.equivDo160Rows = document.querySelectorAll('#equivTableBody tr').length;
+      // Reference & Guides sub-tabs (only active subpanel visible at a time)
+      document.getElementById('tab-guides').click();
+      out.guideSubtabsCount = document.querySelectorAll('.guides-subtab').length;
+      out.visibleGuidePanelsDefault = document.querySelectorAll('#panel-guides .guide-subpanel:not([hidden])').length;
 
       out.cheatSheetAssuranceRha = document.querySelectorAll('#cheatSheetBody .rha-card').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="screening"]').click();
@@ -289,33 +293,32 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.cheat-sheet-tab[data-sheet="finishes"]').click();
       out.cheatSheetFinishesTables = document.querySelectorAll('#cheatSheetBody table').length;
 
-      // Verify expanded Part-Number Decoder on Tools tab resolves discretes, passives & connectors to live DLA records
-      document.getElementById('tab-tools').click();
-      document.querySelector('.decoder-example-chip[data-decode="M55342K06B10E0R"]').click();
-      await sleep(120);
-      out.decoderResistorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
-      document.querySelector('.decoder-example-chip[data-decode="D38999/26WD35PN"]').click();
-      await sleep(120);
-      out.decoderConnectorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+      document.getElementById('subtab-equivalency').click();
+      out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
+      const eqInput = document.getElementById('equivSearchInput');
+      eqInput.value = 'DO-160G';
+      eqInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.equivDo160Rows = document.querySelectorAll('#equivTableBody tr').length;
 
-      document.getElementById('tab-guides').click();
-
+      document.getElementById('subtab-matcher').click();
       out.matcherTotalCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
-      out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
-      out.glossaryTotalCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
-
       const mInput = document.getElementById('matcherSearchInput');
       mInput.value = 'black pad';
       mInput.dispatchEvent(new Event('input'));
       await sleep(150);
       out.matcherBlackPadCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
 
+      document.getElementById('subtab-glossary').click();
+      out.glossaryTotalCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
       const glInput = document.getElementById('glossarySearchInput');
       glInput.value = 'PIND';
       glInput.dispatchEvent(new Event('input'));
       await sleep(150);
       out.glossaryPindCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
 
+      document.getElementById('subtab-authority').click();
+      out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
       const smdCard = Array.from(document.querySelectorAll('#dlaAuthorityGrid .authority-card'))
         .find((c) => c.querySelector('.authority-code')?.textContent === '5962-xxxxx');
       smdCard.querySelector('.authority-browse').click();
@@ -324,6 +327,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
       document.getElementById('openDlaAuthorityGuide').click();
       out.dlaShortcutBackTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
+      out.dlaShortcutGuideSubtab = document.querySelector('.guides-subtab[aria-selected="true"]').id;
+
+      // Verify expanded Part-Number Decoder on Tools tab resolves discretes, passives & connectors to live DLA records
+      document.getElementById('tab-tools').click();
+      document.querySelector('.decoder-example-chip[data-decode="M55342K06B10E0R"]').click();
+      await sleep(120);
+      out.decoderResistorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+      document.querySelector('.decoder-example-chip[data-decode="D38999/26WD35PN"]').click();
+      await sleep(120);
+      out.decoderConnectorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -337,7 +350,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     })()`);
 
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
-    assert.equal(result.initialTab, 'tab-standards');
+    assert.equal(result.initialTab, 'tab-search');
     assert.equal(result.ipcCards, 54);
     assert.equal(result.theme, 'dark');
     assert.equal(result.sidebarCollapsed, true);
@@ -352,7 +365,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.fuzzyMatches >= 1);
     assert.match(result.jedecRescindedText, /of 60 matching/);
     assert.match(result.jedecNewestFirstMeta, /2026/);
-    assert.ok(result.industryRelatedChips >= 5);
+    assert.equal(result.nasaCards, 96);
+    assert.ok(result.aerospaceRelatedChips >= 5);
+    assert.equal(result.automotiveCards, 19);
+    assert.equal(result.guideSubtabsCount, 5);
+    assert.equal(result.visibleGuidePanelsDefault, 1);
+    assert.equal(result.dlaShortcutGuideSubtab, 'subtab-authority');
     assert.equal(result.dlaRows, 50);
     assert.equal(result.dlaMdEnabled, true);
     assert.equal(result.dlaFavCount, '1');

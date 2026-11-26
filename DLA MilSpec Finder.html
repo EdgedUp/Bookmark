@@ -83,11 +83,14 @@
       </div>
 
       <nav class="primary-tabs" role="tablist" aria-label="Document finder sections">
-        <button id="tab-search" class="primary-tab" type="button" role="tab" aria-controls="panel-search" aria-selected="false" tabindex="-1">Search all</button>
-        <button id="tab-standards" class="primary-tab" type="button" role="tab" aria-controls="panel-standards" aria-selected="true" tabindex="0">IPC standards</button>
-        <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
-        <button id="tab-industry" class="primary-tab" type="button" role="tab" aria-controls="panel-industry" aria-selected="false" tabindex="-1">NASA &amp; industry</button>
+        <button id="tab-search" class="primary-tab" type="button" role="tab" aria-controls="panel-search" aria-selected="true" tabindex="0">Search all</button>
         <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
+        <button id="tab-methods" class="primary-tab" type="button" role="tab" aria-controls="panel-methods" aria-selected="false" tabindex="-1">Test methods</button>
+        <button id="tab-standards" class="primary-tab" type="button" role="tab" aria-controls="panel-standards" aria-selected="false" tabindex="-1">IPC standards</button>
+        <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
+        <button id="tab-nasa" class="primary-tab" type="button" role="tab" aria-controls="panel-nasa" aria-selected="false" tabindex="-1">NASA &amp; space</button>
+        <button id="tab-aerospace" class="primary-tab" type="button" role="tab" aria-controls="panel-aerospace" aria-selected="false" tabindex="-1">Aerospace &amp; DoD</button>
+        <button id="tab-automotive" class="primary-tab" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">Automotive &amp; ESD</button>
         <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
@@ -99,7 +102,7 @@
         <button id="clearRecentDocs" class="recent-docs-clear" type="button" title="Clear recently opened list">Clear</button>
       </section>
 
-      <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-search" hidden>
+      <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-search">
         <section class="global-search-panel" aria-labelledby="globalSearchHeading">
           <div class="ipc-library-heading">
             <div>
@@ -142,7 +145,7 @@
         </section>
       </section>
 
-      <section id="panel-standards" class="tab-panel" role="tabpanel" aria-labelledby="tab-standards">
+      <section id="panel-standards" class="tab-panel" role="tabpanel" aria-labelledby="tab-standards" hidden>
         <section id="ipc-library-panel" class="ipc-library" aria-labelledby="ipcHeading">
           <div class="ipc-library-heading">
             <div>
@@ -221,30 +224,111 @@
         </section>
       </section>
 
-      <section id="panel-industry" class="tab-panel" role="tabpanel" aria-labelledby="tab-industry" hidden>
-        <section class="ipc-library industry-library" aria-labelledby="industryHeading">
+      <section id="panel-nasa" class="tab-panel" role="tabpanel" aria-labelledby="tab-nasa" hidden>
+        <section class="ipc-library industry-library" aria-labelledby="nasaHeading">
           <div class="ipc-library-heading">
             <div>
-              <p class="eyebrow results-eyebrow">NASA · DoD ASSIST · SAE · RTCA · ECSS · AUTOMOTIVE · ESD</p>
-              <h2 id="industryHeading">NASA &amp; industry references</h2>
-              <p>Search NASA's complete All Standards listing alongside system-level DoD/ASSIST standards, SAE aerospace/counterfeit specs, RTCA avionics certification, NASA GSFC &amp; ESA/ECSS spaceflight specs, automotive qualification/safety, and ESD references.</p>
+              <p class="eyebrow results-eyebrow">NASA ALL STANDARDS · NEPP · EEE-INST-002 · ESA / ECSS</p>
+              <h2 id="nasaHeading">NASA &amp; spaceflight standards</h2>
+              <p>Search NASA's complete All Standards index alongside NASA NEPP, GSFC EEE-INST-002, NPSL, European Space (ECSS), and ESA ESCC (ESCIES) specifications.</p>
             </div>
             <div class="section-export-actions">
-              <button id="exportIndustryCsv" class="export-button" type="button" disabled>Export CSV</button>
-              <button id="copyIndustryMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+              <button id="exportNasaCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyNasaMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
             </div>
           </div>
           <details class="industry-source-browser">
-            <summary>Publisher catalogs</summary>
-            <div class="official-source-links" aria-label="Official industry reference catalogs">
+            <summary>Official spaceflight catalogs</summary>
+            <div class="official-source-links" aria-label="Official NASA and spaceflight catalogs">
               <a href="https://standards.nasa.gov/all-standards" target="_blank" rel="noopener noreferrer">All NASA standards ↗</a>
               <a href="https://nepp.nasa.gov/" target="_blank" rel="noopener noreferrer">NASA NEPP ↗</a>
+              <a href="https://nepp.nasa.gov/pages/EEE-INST-002.cfm" target="_blank" rel="noopener noreferrer">NASA EEE-INST-002 ↗</a>
+              <a href="https://nepp.nasa.gov/npsl/" target="_blank" rel="noopener noreferrer">NASA NPSL ↗</a>
+              <a href="https://ecss.nl/list-of-published-ecss-standards-long/" target="_blank" rel="noopener noreferrer">ECSS Space Standards ↗</a>
+              <a href="https://escies.org/specfamily/view" target="_blank" rel="noopener noreferrer">ESA ESCC (ESCIES) ↗</a>
+            </div>
+          </details>
+          <div class="industry-controls">
+            <label>
+              <span>Search NASA &amp; space standards</span>
+              <input id="nasaSearchInput" type="search" autocomplete="off" placeholder="Document number, topic, title, or publisher">
+            </label>
+            <label>
+              <span>Collection</span>
+              <select id="nasaCategoryFilter">
+                <option value="all">All NASA &amp; space</option>
+              </select>
+            </label>
+            <button id="nasaFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="nasaFavoriteCount" class="favorite-count">0</span>
+            </button>
+          </div>
+          <p id="nasaResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
+          <div id="nasaReferenceList" class="industry-reference-grid"></div>
+          <p id="nasaEmpty" class="industry-empty" hidden>No NASA or space standards match. Try another term.</p>
+          <p id="industryCatalogNote" class="ipc-map-note">NASA standards are a local snapshot from the official all-standards index. Follow each NASA record to verify current status and document access.</p>
+        </section>
+      </section>
+
+      <section id="panel-aerospace" class="tab-panel" role="tabpanel" aria-labelledby="tab-aerospace" hidden>
+        <section class="ipc-library industry-library" aria-labelledby="aerospaceHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">DoD SYSTEM / ASSIST · SAE AEROSPACE · RTCA AVIONICS</p>
+              <h2 id="aerospaceHeading">Aerospace, avionics &amp; DoD system standards</h2>
+              <p>System-level DoD &amp; ASSIST standards (MIL-STD-810H, 461G, 464D, 704F, 1275F, 882E), SAE counterfeit &amp; quality standards (AS5553, AS6081, AS6171B, AS9100D, AS9102C, GEIA-STD-0005), and RTCA airborne certification (DO-160G, DO-254, DO-178C, ARP4754B).</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportAerospaceCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyAerospaceMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+            </div>
+          </div>
+          <details class="industry-source-browser">
+            <summary>Aerospace &amp; DoD publisher portals</summary>
+            <div class="official-source-links" aria-label="Official aerospace and DoD portals">
               <a href="https://quicksearch.dla.mil/" target="_blank" rel="noopener noreferrer">ASSIST Quick Search ↗</a>
               <a href="https://www.gidep.org/" target="_blank" rel="noopener noreferrer">GIDEP ↗</a>
               <a href="https://www.sae.org/standards" target="_blank" rel="noopener noreferrer">SAE Standards ↗</a>
               <a href="https://www.rtca.org/standards/" target="_blank" rel="noopener noreferrer">RTCA Standards ↗</a>
-              <a href="https://ecss.nl/list-of-published-ecss-standards-long/" target="_blank" rel="noopener noreferrer">ECSS Space Standards ↗</a>
-              <a href="https://escies.org/specfamily/view" target="_blank" rel="noopener noreferrer">ESA ESCC (ESCIES) ↗</a>
+            </div>
+          </details>
+          <div class="industry-controls">
+            <label>
+              <span>Search aerospace &amp; DoD standards</span>
+              <input id="aerospaceSearchInput" type="search" autocomplete="off" placeholder="e.g. AS5553, DO-254, MIL-STD-704F, counterfeit, HIRF">
+            </label>
+            <label>
+              <span>Topic</span>
+              <select id="aerospaceCategoryFilter">
+                <option value="all">All topics</option>
+              </select>
+            </label>
+            <button id="aerospaceFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="aerospaceFavoriteCount" class="favorite-count">0</span>
+            </button>
+          </div>
+          <p id="aerospaceResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
+          <div id="aerospaceReferenceList" class="industry-reference-grid"></div>
+          <p id="aerospaceEmpty" class="industry-empty" hidden>No aerospace or DoD references match. Try another term or topic.</p>
+        </section>
+      </section>
+
+      <section id="panel-automotive" class="tab-panel" role="tabpanel" aria-labelledby="tab-automotive" hidden>
+        <section class="ipc-library industry-library" aria-labelledby="automotiveHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">AEC-Q · ISO 26262 / 21434 / 16750 · IATF 16949 · ESDA</p>
+              <h2 id="automotiveHeading">Automotive &amp; ESD standards</h2>
+              <p>Automotive component qualification (AEC-Q100 through AEC-Q200, PAT, Cu-wire, BLR), functional safety &amp; cybersecurity (ISO 26262, SOTIF, ISO/SAE 21434), vehicle electrical loads (ISO 16750, ISO 7637), IATF 16949 / AIAG, and ANSI/ESD S20.20.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportAutomotiveCsv" class="export-button" type="button" disabled>Export CSV</button>
+              <button id="copyAutomotiveMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
+            </div>
+          </div>
+          <details class="industry-source-browser">
+            <summary>Automotive &amp; ESD publisher portals</summary>
+            <div class="official-source-links" aria-label="Official automotive and ESD portals">
               <a href="https://www.aecouncil.com/AECDocuments.html" target="_blank" rel="noopener noreferrer">AEC documents ↗</a>
               <a href="https://www.aiag.org/training-and-resources/manuals" target="_blank" rel="noopener noreferrer">AIAG manuals ↗</a>
               <a href="https://www.iatfglobaloversight.org/iatf-169492016/" target="_blank" rel="noopener noreferrer">IATF 16949 ↗</a>
@@ -253,23 +337,23 @@
           </details>
           <div class="industry-controls">
             <label>
-              <span>Search references</span>
-              <input id="industrySearchInput" type="search" autocomplete="off" placeholder="Document number, topic, title, or publisher">
+              <span>Search automotive &amp; ESD standards</span>
+              <input id="automotiveSearchInput" type="search" autocomplete="off" placeholder="e.g. AEC-Q100, ISO 26262, load dump, S20.20">
             </label>
             <label>
               <span>Topic</span>
-              <select id="industryCategoryFilter">
+              <select id="automotiveCategoryFilter">
                 <option value="all">All topics</option>
               </select>
             </label>
-            <button id="industryFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
-              <span aria-hidden="true">☆</span> Favorites <span id="industryFavoriteCount" class="favorite-count">0</span>
+            <button id="automotiveFavoritesToggle" class="favorites-toggle" type="button" aria-pressed="false">
+              <span aria-hidden="true">☆</span> Favorites <span id="automotiveFavoriteCount" class="favorite-count">0</span>
             </button>
           </div>
-          <p id="industryResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
-          <div id="industryReferenceList" class="industry-reference-grid"></div>
-          <p id="industryEmpty" class="industry-empty" hidden>No references match. Try another term or topic.</p>
-          <p id="industryCatalogNote" class="ipc-map-note">NASA standards are a local snapshot from the official all-standards index. Follow each NASA record to verify current status and document access. Other industry links are selected references; AIAG/IATF documents may require purchase or licensing.</p>
+          <p id="automotiveResultCount" class="industry-result-count" role="status" aria-live="polite"></p>
+          <div id="automotiveReferenceList" class="industry-reference-grid"></div>
+          <p id="automotiveEmpty" class="industry-empty" hidden>No automotive or ESD references match. Try another term or topic.</p>
+          <p class="ipc-map-note">AIAG, IATF, and some ISO/SAE documents may require purchase or licensing from their respective publishers.</p>
         </section>
       </section>
 
@@ -477,18 +561,8 @@
         </section>
       </section>
 
-      <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
-        <nav class="guides-jump-bar" aria-label="Jump to reference guide">
-          <span>Jump to:</span>
-          <button type="button" class="guides-jump-chip" data-guide-target="testMethodsSection">Test Methods (883 / 750 / 202 / 810H / 461G / DO-160G)</button>
-          <button type="button" class="guides-jump-chip" data-guide-target="equivalencySection">Equivalency Matrix</button>
-          <button type="button" class="guides-jump-chip" data-guide-target="cheatSheetsSection">Quick-Ref Cheat Sheets</button>
-          <button type="button" class="guides-jump-chip" data-guide-target="matcherSection">Failure-Test Matcher</button>
-          <button type="button" class="guides-jump-chip" data-guide-target="dlaAuthoritySection">DLA Authority Guide</button>
-          <button type="button" class="guides-jump-chip" data-guide-target="glossarySection">Acronym Dictionary</button>
-        </nav>
-
-        <!-- Complete Component & System Test Methods Directory -->
+      <!-- Independent Test Methods Tab -->
+      <section id="panel-methods" class="tab-panel" role="tabpanel" aria-labelledby="tab-methods" hidden>
         <section id="testMethodsSection" class="tools-card" aria-labelledby="testMethodsHeading">
           <div class="ipc-library-heading">
             <div>
@@ -547,9 +621,38 @@
           <p id="testMethodsEmpty" class="tools-placeholder" hidden>No test methods match that filter. Try a method/section code (e.g. 2001, 2004.7, 514.8, CS114, Section 22) or keyword.</p>
           <p class="ipc-map-note">Per Section 4.6 of MIL-STD-883 and Section 1.3 of MIL-STD-750, specifications generally cite the base method number (e.g. <code>2001</code>) without the revision suffix (<code>.4</code>) so documents stay current automatically; both forms are searchable here.</p>
         </section>
+      </section>
+
+      <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
+        <div class="guides-subtabs" role="tablist" aria-label="Reference guide sections">
+          <button id="subtab-cheatsheets" type="button" class="guides-subtab" role="tab" data-guide-section="cheatSheetsSection" aria-controls="cheatSheetsSection" aria-selected="true" tabindex="0">Quick-Ref Cheat Sheets</button>
+          <button id="subtab-equivalency" type="button" class="guides-subtab" role="tab" data-guide-section="equivalencySection" aria-controls="equivalencySection" aria-selected="false" tabindex="-1">Equivalency Matrix</button>
+          <button id="subtab-matcher" type="button" class="guides-subtab" role="tab" data-guide-section="matcherSection" aria-controls="matcherSection" aria-selected="false" tabindex="-1">Failure-Test Matcher</button>
+          <button id="subtab-authority" type="button" class="guides-subtab" role="tab" data-guide-section="dlaAuthoritySection" aria-controls="dlaAuthoritySection" aria-selected="false" tabindex="-1">DLA Authority Guide</button>
+          <button id="subtab-glossary" type="button" class="guides-subtab" role="tab" data-guide-section="glossarySection" aria-controls="glossarySection" aria-selected="false" tabindex="-1">Acronym Dictionary</button>
+        </div>
+
+        <!-- Engineering Quick-Reference Cheat Sheets -->
+        <section id="cheatSheetsSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-cheatsheets">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">ENGINEERING QUICK-REFERENCE CHEAT SHEETS</p>
+              <h2 id="cheatSheetsHeading">QML/RHA, 883/750/19500 screening &amp; conditions, IPC classes, MSL, finishes &amp; vias</h2>
+              <p>Switch between compact design and review reference tables. Always verify project-specific contract tailoring against the governing revision.</p>
+            </div>
+          </div>
+          <div class="cheat-sheet-tabs" role="tablist" aria-label="Engineering cheat sheet topics">
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="assurance" aria-selected="true">QML / Space &amp; RHA</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="screening" aria-selected="false">883 / 750 / 19500 Screening &amp; Conditions</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
+          </div>
+          <div id="cheatSheetBody" class="cheat-sheet-body"></div>
+        </section>
 
         <!-- Cross-Ecosystem Standard Equivalency Matrix -->
-        <section id="equivalencySection" class="tools-card" aria-labelledby="equivalencyHeading">
+        <section id="equivalencySection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-equivalency" hidden>
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">CROSS-ECOSYSTEM TRANSLATION MATRIX</p>
@@ -582,27 +685,8 @@
           <p id="equivEmpty" class="tools-placeholder" hidden>No equivalency rows match that filter. Try another domain or standard number.</p>
         </section>
 
-        <!-- Engineering Quick-Reference Cheat Sheets -->
-        <section id="cheatSheetsSection" class="tools-card" aria-labelledby="cheatSheetsHeading">
-          <div class="ipc-library-heading">
-            <div>
-              <p class="eyebrow results-eyebrow">ENGINEERING QUICK-REFERENCE CHEAT SHEETS</p>
-              <h2 id="cheatSheetsHeading">QML/RHA, 883/750/19500 screening &amp; conditions, IPC classes, MSL, finishes &amp; vias</h2>
-              <p>Switch between compact design and review reference tables. Always verify project-specific contract tailoring against the governing revision.</p>
-            </div>
-          </div>
-          <div class="cheat-sheet-tabs" role="tablist" aria-label="Engineering cheat sheet topics">
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="assurance" aria-selected="true">QML / Space &amp; RHA</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="screening" aria-selected="false">883 / 750 / 19500 Screening &amp; Conditions</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
-            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
-          </div>
-          <div id="cheatSheetBody" class="cheat-sheet-body"></div>
-        </section>
-
         <!-- Failure Mechanism / Environment -> Test-Method Matcher -->
-        <section id="matcherSection" class="tools-card" aria-labelledby="matcherHeading">
+        <section id="matcherSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-matcher" hidden>
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">FAILURE MECHANISM &amp; ENVIRONMENT MATCHER</p>
@@ -628,7 +712,7 @@
         </section>
 
         <!-- #9: DLA Document Authority & Precedence Guide -->
-        <section id="dlaAuthoritySection" class="tools-card" aria-labelledby="dlaAuthorityHeading">
+        <section id="dlaAuthoritySection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-authority" hidden>
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">PROCUREMENT HIERARCHY · ALL 16 DLA DOCUMENT TYPES</p>
@@ -640,7 +724,7 @@
         </section>
 
         <!-- #1: Hardware & Mil-Spec Acronym / Jargon Dictionary -->
-        <section id="glossarySection" class="tools-card" aria-labelledby="glossaryHeading">
+        <section id="glossarySection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-glossary" hidden>
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">ACRONYM &amp; JARGON DICTIONARY</p>
