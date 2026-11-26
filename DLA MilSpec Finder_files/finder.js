@@ -55,7 +55,6 @@
   var quickBookmarks = [];
   var editingSavedLink = null;
   var editingQuickBookmark = null;
-  var draggedQuickBookmark = null;
 
   var showDlaFavorites = false;
   var showJedecFavorites = false;
@@ -629,10 +628,22 @@
     status.classList.toggle('is-error', Boolean(isError));
   }
 
+  function sortQuickBookmarks(list) {
+    return (list || []).slice().sort(function (a, b) {
+      var byName = String(a.name || '').localeCompare(String(b.name || ''), undefined, {
+        sensitivity: 'base',
+        numeric: true
+      });
+      if (byName !== 0) return byName;
+      return String(a.url || '').localeCompare(String(b.url || ''), undefined, { sensitivity: 'base' });
+    });
+  }
+
   function persistQuickBookmarks(nextBookmarks) {
+    var sortedBookmarks = sortQuickBookmarks(nextBookmarks);
     try {
-      window.localStorage.setItem(QUICK_BOOKMARKS_STORAGE_KEY, JSON.stringify(nextBookmarks));
-      quickBookmarks = nextBookmarks;
+      window.localStorage.setItem(QUICK_BOOKMARKS_STORAGE_KEY, JSON.stringify(sortedBookmarks));
+      quickBookmarks = sortedBookmarks;
       return true;
     } catch (error) {
       setQuickBookmarkStatus('Bookmarks could not be saved in this browser. Your current list was not changed.', true);
@@ -667,94 +678,28 @@
     document.getElementById('quickBookmarkName').focus();
   }
 
-  function moveQuickBookmark(bookmark, offset) {
-    var currentIndex = quickBookmarks.indexOf(bookmark);
-    var nextIndex = currentIndex + offset;
-    if (currentIndex === -1 || nextIndex < 0 || nextIndex >= quickBookmarks.length) return;
-    var nextBookmarks = Utils.reorderArray(quickBookmarks, currentIndex, nextIndex);
-    if (persistQuickBookmarks(nextBookmarks)) {
-      renderQuickBookmarks();
-      setQuickBookmarkStatus('Bookmark order updated.');
-    }
-  }
-
-  function reorderQuickBookmark(dragged, target) {
-    var draggedIndex = quickBookmarks.indexOf(dragged);
-    var targetIndex = quickBookmarks.indexOf(target);
-    if (draggedIndex === -1 || targetIndex === -1 || draggedIndex === targetIndex) return;
-    var nextBookmarks = Utils.reorderArray(quickBookmarks, draggedIndex, targetIndex);
-    if (persistQuickBookmarks(nextBookmarks)) {
-      renderQuickBookmarks();
-      setQuickBookmarkStatus('Bookmark order updated.');
-    }
-  }
-
   function renderQuickBookmarks() {
     var list = document.getElementById('quickBookmarkList');
     list.replaceChildren();
-    quickBookmarks.forEach(function (bookmark, index) {
+    quickBookmarks.forEach(function (bookmark) {
       var item = document.createElement('li');
       item.className = 'quick-bookmark-item';
-      item.draggable = true;
-      item.addEventListener('dragstart', function (event) {
-        draggedQuickBookmark = bookmark;
-        item.classList.add('is-dragging');
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', bookmark.url);
-      });
-      item.addEventListener('dragend', function () {
-        draggedQuickBookmark = null;
-        item.classList.remove('is-dragging');
-        Array.prototype.forEach.call(list.children, function (child) { child.classList.remove('is-drop-target'); });
-      });
-      item.addEventListener('dragover', function (event) {
-        if (!draggedQuickBookmark || draggedQuickBookmark === bookmark) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        item.classList.add('is-drop-target');
-      });
-      item.addEventListener('dragleave', function () {
-        item.classList.remove('is-drop-target');
-      });
-      item.addEventListener('drop', function (event) {
-        event.preventDefault();
-        item.classList.remove('is-drop-target');
-        if (draggedQuickBookmark && draggedQuickBookmark !== bookmark) {
-          reorderQuickBookmark(draggedQuickBookmark, bookmark);
-        }
-        draggedQuickBookmark = null;
-      });
 
       var link = document.createElement('a');
       link.href = bookmark.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = bookmark.name;
-      link.title = bookmark.url;
+      link.title = bookmark.name + ' — ' + bookmark.url;
 
       var actions = document.createElement('div');
       actions.className = 'quick-bookmark-actions';
-
-      var moveUp = document.createElement('button');
-      moveUp.type = 'button';
-      moveUp.className = 'quick-bookmark-action';
-      moveUp.textContent = '↑';
-      moveUp.disabled = index === 0;
-      moveUp.setAttribute('aria-label', 'Move ' + bookmark.name + ' up');
-      moveUp.addEventListener('click', function () { moveQuickBookmark(bookmark, -1); });
-
-      var moveDown = document.createElement('button');
-      moveDown.type = 'button';
-      moveDown.className = 'quick-bookmark-action';
-      moveDown.textContent = '↓';
-      moveDown.disabled = index === quickBookmarks.length - 1;
-      moveDown.setAttribute('aria-label', 'Move ' + bookmark.name + ' down');
-      moveDown.addEventListener('click', function () { moveQuickBookmark(bookmark, 1); });
 
       var edit = document.createElement('button');
       edit.type = 'button';
       edit.className = 'quick-bookmark-action';
       edit.textContent = '✎';
+      edit.title = 'Edit ' + bookmark.name;
       edit.setAttribute('aria-label', 'Edit bookmark ' + bookmark.name);
       edit.addEventListener('click', function () { startQuickBookmarkEdit(bookmark); });
 
@@ -762,18 +707,16 @@
       remove.type = 'button';
       remove.className = 'quick-bookmark-remove';
       remove.textContent = '×';
+      remove.title = 'Remove ' + bookmark.name;
       remove.setAttribute('aria-label', 'Remove bookmark ' + bookmark.name);
       remove.addEventListener('click', function () {
-        var removedIndex = quickBookmarks.indexOf(bookmark);
         if (editingQuickBookmark === bookmark) resetQuickBookmarkForm();
         var nextBookmarks = quickBookmarks.filter(function (entry) { return entry !== bookmark; });
         if (persistQuickBookmarks(nextBookmarks)) {
           renderQuickBookmarks();
           setQuickBookmarkStatus('Removed "' + bookmark.name + '".');
           showToast('Removed "' + bookmark.name + '" from Quick links.', function () {
-            var restored = quickBookmarks.slice();
-            restored.splice(Math.min(removedIndex, restored.length), 0, bookmark);
-            if (persistQuickBookmarks(restored)) {
+            if (persistQuickBookmarks(quickBookmarks.concat([bookmark]))) {
               renderQuickBookmarks();
               setQuickBookmarkStatus('Restored "' + bookmark.name + '".');
             }
@@ -781,8 +724,6 @@
         }
       });
 
-      actions.appendChild(moveUp);
-      actions.appendChild(moveDown);
       actions.appendChild(edit);
       actions.appendChild(remove);
       item.appendChild(link);
@@ -801,11 +742,11 @@
         if (!Array.isArray(parsed)) throw new Error('Saved bookmarks are not a list.');
         var valid = parsed.map(Utils.normalizeQuickBookmark).filter(Boolean);
         var seenUrls = new Set();
-        quickBookmarks = valid.filter(function (bookmark) {
+        quickBookmarks = sortQuickBookmarks(valid.filter(function (bookmark) {
           if (seenUrls.has(bookmark.url)) return false;
           seenUrls.add(bookmark.url);
           return true;
-        }).slice(0, Utils.MAX_QUICK_BOOKMARKS);
+        }).slice(0, Utils.MAX_QUICK_BOOKMARKS));
         if (quickBookmarks.length !== parsed.length) {
           setQuickBookmarkStatus('Some invalid, duplicate, or excess bookmarks were skipped.', true);
         }

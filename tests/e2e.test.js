@@ -190,15 +190,29 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('#resultsBody .favorite-button').click();
       out.dlaFavCount = document.getElementById('favoriteCount').textContent;
 
-      // 8. Quick links Undo toast
+      // 8. Quick links: single-line compact layout, A-Z sorting, no arrow buttons, & Undo toast
       document.getElementById('toggleBookmarkForm').click();
-      document.getElementById('quickBookmarkName').value = 'DLA Quick Search';
-      document.getElementById('quickBookmarkUrl').value = 'quicksearch.dla.mil';
-      document.getElementById('quickBookmarkForm').dispatchEvent(new Event('submit', { cancelable: true }));
-      document.querySelector('.quick-bookmark-remove').click();
+      const addQuick = (name, url) => {
+        document.getElementById('quickBookmarkName').value = name;
+        document.getElementById('quickBookmarkUrl').value = url;
+        document.getElementById('quickBookmarkForm').dispatchEvent(new Event('submit', { cancelable: true }));
+      };
+      addQuick('Zebra Spec', 'zebra.example.com');
+      addQuick('ASSIST Portal', 'assist.dla.mil');
+      addQuick('DLA Quick Search', 'quicksearch.dla.mil');
+      out.quickSortedNames = Array.from(document.querySelectorAll('.quick-bookmark-item a')).map((a) => a.textContent);
+      const firstQuickItem = document.querySelector('.quick-bookmark-item');
+      out.quickButtonLabels = Array.from(firstQuickItem.querySelectorAll('button')).map((b) => b.textContent);
+      const itemRect = firstQuickItem.getBoundingClientRect();
+      const linkRect = firstQuickItem.querySelector('a').getBoundingClientRect();
+      const actionsRect = firstQuickItem.querySelector('.quick-bookmark-actions').getBoundingClientRect();
+      out.quickItemHeight = Math.round(itemRect.height);
+      out.quickInlineSameRow = Math.abs((linkRect.top + linkRect.height / 2) - (actionsRect.top + actionsRect.height / 2)) < 6;
+
+      firstQuickItem.querySelector('.quick-bookmark-remove').click();
       out.undoToastShown = !document.getElementById('appToast').hidden;
       document.getElementById('appToastUndo').click();
-      out.quickRestoredCount = document.querySelectorAll('.quick-bookmark-item').length;
+      out.quickRestoredNames = Array.from(document.querySelectorAll('.quick-bookmark-item a')).map((a) => a.textContent);
 
       // 9. Tools & Audit: Part-Number Decoder + RFP Standards Scanner
       document.getElementById('tab-tools').click();
@@ -271,8 +285,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.dlaRows, 50);
     assert.equal(result.dlaMdEnabled, true);
     assert.equal(result.dlaFavCount, '1');
+    assert.deepEqual(result.quickSortedNames, ['ASSIST Portal', 'DLA Quick Search', 'Zebra Spec']);
+    assert.deepEqual(result.quickButtonLabels, ['✎', '×']);
+    assert.ok(result.quickItemHeight <= 40, `Expected compact single-line height <= 40px, got ${result.quickItemHeight}px`);
+    assert.equal(result.quickInlineSameRow, true);
     assert.equal(result.undoToastShown, true);
-    assert.equal(result.quickRestoredCount, 1);
+    assert.deepEqual(result.quickRestoredNames, ['ASSIST Portal', 'DLA Quick Search', 'Zebra Spec']);
     assert.equal(result.decoderSegments, 7);
     assert.match(result.decoderMatchText, /00501 \(DLA\)/);
     assert.ok(result.scannerRowCount >= 10);
