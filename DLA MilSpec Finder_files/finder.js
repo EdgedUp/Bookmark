@@ -29,6 +29,9 @@
   var ENGINEERING_GLOSSARY = Data.ENGINEERING_GLOSSARY || [];
   var FAILURE_TEST_MATCHER = Data.FAILURE_TEST_MATCHER || [];
   var DLA_DOCUMENT_AUTHORITY = Data.DLA_DOCUMENT_AUTHORITY || [];
+  var STANDARD_EQUIVALENCY_MATRIX = Data.STANDARD_EQUIVALENCY_MATRIX || [];
+  var ENGINEERING_CHEAT_SHEETS = Data.ENGINEERING_CHEAT_SHEETS || {};
+  var activeCheatSheet = 'assurance';
 
   var DEFAULT_DLA_SNAPSHOT_DATE = document.getElementById('dlaSnapshotNote').getAttribute('data-snapshot-date') || '';
   var DEFAULT_JEDEC_SNAPSHOT_DATE = document.getElementById('jedecSnapshotNote').getAttribute('data-snapshot-date') || '2026-11-19';
@@ -1137,6 +1140,8 @@
       renderGlobalSearch();
     } else if (tabId === 'tab-guides') {
       populateGuideFilters();
+      renderEquivalencyMatrix();
+      renderCheatSheet(activeCheatSheet);
       renderTestMatcher();
       renderDlaAuthorityGuide();
       renderGlossary();
@@ -3317,17 +3322,260 @@
     if (activeTabId === 'tab-guides') syncUrlHash();
   }
 
+  function createStandardChipButton(stdNumber) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'related-standard-link';
+    btn.textContent = stdNumber;
+    btn.addEventListener('click', function () { openUnifiedSearch(stdNumber); });
+    return btn;
+  }
+
+  function renderEquivalencyMatrix() {
+    var input = document.getElementById('equivSearchInput');
+    var query = input ? input.value.trim() : '';
+    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
+    var rows = Tools.filterEquivalencyMatrix(STANDARD_EQUIVALENCY_MATRIX, query);
+    var tbody = document.getElementById('equivTableBody');
+    tbody.replaceChildren();
+
+    var columns = ['dod', 'nasa', 'ecss', 'ipcJedec', 'autoAvionics'];
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+
+      var domainTd = document.createElement('td');
+      domainTd.className = 'equiv-domain-cell';
+      var strong = document.createElement('strong');
+      appendHighlightedText(strong, row.domain, terms);
+      var note = document.createElement('span');
+      appendHighlightedText(note, row.note, terms);
+      domainTd.appendChild(strong);
+      domainTd.appendChild(note);
+      tr.appendChild(domainTd);
+
+      columns.forEach(function (colKey) {
+        var td = document.createElement('td');
+        var list = document.createElement('div');
+        list.className = 'equiv-chip-list';
+        (row[colKey] || []).forEach(function (stdNumber) {
+          list.appendChild(createStandardChipButton(stdNumber));
+        });
+        td.appendChild(list);
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('equivResultCount').textContent =
+      'Showing ' + rows.length + ' of ' + STANDARD_EQUIVALENCY_MATRIX.length + ' cross-ecosystem domains';
+    document.getElementById('equivEmpty').hidden = rows.length > 0;
+  }
+
+  function buildCheatTable(headers, rows, cellRenderer) {
+    var wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    var table = document.createElement('table');
+    table.className = 'cheat-sheet-table';
+    var thead = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    headers.forEach(function (h) {
+      var th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = h;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      cellRenderer(tr, row);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function appendCell(tr, text, bold) {
+    var td = document.createElement('td');
+    if (bold) {
+      var strong = document.createElement('strong');
+      strong.textContent = text;
+      td.appendChild(strong);
+    } else {
+      td.textContent = text;
+    }
+    tr.appendChild(td);
+  }
+
+  function renderCheatSheet(sheetId) {
+    activeCheatSheet = sheetId || 'assurance';
+    var tabs = document.querySelectorAll('.cheat-sheet-tab');
+    Array.prototype.forEach.call(tabs, function (btn) {
+      var selected = btn.getAttribute('data-sheet') === activeCheatSheet;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+
+    var container = document.getElementById('cheatSheetBody');
+    container.replaceChildren();
+
+    if (activeCheatSheet === 'assurance') {
+      var h1 = document.createElement('h3');
+      h1.className = 'cheat-sheet-subheading';
+      h1.textContent = 'DLA QML Classes & NASA EEE-INST-002 Assurance Levels';
+      container.appendChild(h1);
+      container.appendChild(buildCheatTable(
+        ['Assurance Tier', 'Governing Spec', 'Package', 'Screening & Controls', 'Typical Mission Profile'],
+        ENGINEERING_CHEAT_SHEETS.assuranceTiers || [],
+        function (tr, row) {
+          appendCell(tr, row.tier, true);
+          var specTd = document.createElement('td');
+          specTd.appendChild(createStandardChipButton(row.spec));
+          tr.appendChild(specTd);
+          appendCell(tr, row.packageType, false);
+          appendCell(tr, row.screening, false);
+          appendCell(tr, row.typicalUse, false);
+        }
+      ));
+
+      var h2 = document.createElement('h3');
+      h2.className = 'cheat-sheet-subheading';
+      h2.textContent = 'SMD Radiation Hardness Assurance (RHA) Designators (MIL-PRF-38535)';
+      container.appendChild(h2);
+      var rhaGrid = document.createElement('div');
+      rhaGrid.className = 'rha-grid';
+      (ENGINEERING_CHEAT_SHEETS.rhaLevels || []).forEach(function (rha) {
+        var card = document.createElement('div');
+        card.className = 'rha-card';
+        var top = document.createElement('div');
+        top.className = 'rha-card-top';
+        var code = document.createElement('span');
+        code.className = 'rha-code';
+        code.textContent = rha.code;
+        var dose = document.createElement('span');
+        dose.className = 'rha-dose';
+        dose.textContent = rha.dose;
+        top.appendChild(code);
+        top.appendChild(dose);
+        var note = document.createElement('p');
+        note.className = 'rha-note';
+        note.textContent = rha.note;
+        card.appendChild(top);
+        card.appendChild(note);
+        rhaGrid.appendChild(card);
+      });
+      container.appendChild(rhaGrid);
+    } else if (activeCheatSheet === 'ipc') {
+      var ipcLinks = document.createElement('div');
+      ipcLinks.className = 'cheat-sheet-links';
+      var lbl = document.createElement('span');
+      lbl.textContent = 'Governing standards:';
+      ipcLinks.appendChild(lbl);
+      ['IPC-6012', 'IPC-6012ES', 'J-STD-001', 'J-STD-001ES', 'IPC-A-610', 'IPC-A-600'].forEach(function (s) {
+        ipcLinks.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(ipcLinks);
+
+      container.appendChild(buildCheatTable(
+        ['Criterion', 'Class 1 (General)', 'Class 2 (Dedicated)', 'Class 3 (High-Rel)', 'Class 3 + Space Addendum'],
+        ENGINEERING_CHEAT_SHEETS.ipcClasses || [],
+        function (tr, row) {
+          appendCell(tr, row.criterion, true);
+          appendCell(tr, row.class1, false);
+          appendCell(tr, row.class2, false);
+          appendCell(tr, row.class3, false);
+          appendCell(tr, row.space, false);
+        }
+      ));
+    } else if (activeCheatSheet === 'msl') {
+      var mslLinks = document.createElement('div');
+      mslLinks.className = 'cheat-sheet-links';
+      var mslLbl = document.createElement('span');
+      mslLbl.textContent = 'Governing standards:';
+      mslLinks.appendChild(mslLbl);
+      ['J-STD-020F', 'J-STD-033D', 'JESD22-A113J', 'IPC-1602'].forEach(function (s) {
+        mslLinks.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(mslLinks);
+
+      container.appendChild(buildCheatTable(
+        ['MSL', 'Floor Life (Out of Bag)', 'Factory Conditions', 'Standard Soak (J-STD-020)', 'Shop-Floor Handling & Baking'],
+        ENGINEERING_CHEAT_SHEETS.mslTable || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.floorLife, true);
+          appendCell(tr, row.conditions, false);
+          appendCell(tr, row.soak, false);
+          appendCell(tr, row.handling, false);
+        }
+      ));
+
+      var mslNote = document.createElement('p');
+      mslNote.className = 'cheat-sheet-note';
+      mslNote.textContent = 'Note: Actual bake times and temperatures (e.g., 125 °C vs. 40 °C low-temp reel bake) depend on package thickness and carrier tape rating — consult J-STD-033D Table 4-1 before baking.';
+      container.appendChild(mslNote);
+    } else if (activeCheatSheet === 'finishes') {
+      var fHead = document.createElement('h3');
+      fHead.className = 'cheat-sheet-subheading';
+      fHead.textContent = 'PCB Surface Finishes Comparison';
+      container.appendChild(fHead);
+      container.appendChild(buildCheatTable(
+        ['Surface Finish', 'Spec', 'Flatness / Fine Pitch', 'Wire-Bondable', 'Shelf Life', 'Key Reliability Watch-Out'],
+        ENGINEERING_CHEAT_SHEETS.surfaceFinishes || [],
+        function (tr, row) {
+          appendCell(tr, row.finish, true);
+          var specTd = document.createElement('td');
+          specTd.appendChild(createStandardChipButton(row.spec));
+          tr.appendChild(specTd);
+          appendCell(tr, row.flatness, false);
+          appendCell(tr, row.wireBond, false);
+          appendCell(tr, row.shelfLife, false);
+          appendCell(tr, row.watchOut, false);
+        }
+      ));
+
+      var vHead = document.createElement('h3');
+      vHead.className = 'cheat-sheet-subheading';
+      vHead.textContent = 'IPC-4761 Via Protection Types (I – VII)';
+      container.appendChild(vHead);
+      var viaLinks = document.createElement('div');
+      viaLinks.className = 'cheat-sheet-links';
+      var viaLbl = document.createElement('span');
+      viaLbl.textContent = 'Governing specs:';
+      viaLinks.appendChild(viaLbl);
+      ['IPC-4761', 'IPC-2226', 'IPC-SM-840', 'IPC-6012'].forEach(function (s) {
+        viaLinks.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(viaLinks);
+      container.appendChild(buildCheatTable(
+        ['Type', 'Name', 'Construction', 'When to Specify'],
+        ENGINEERING_CHEAT_SHEETS.viaTypes || [],
+        function (tr, row) {
+          appendCell(tr, row.type, true);
+          appendCell(tr, row.name, true);
+          appendCell(tr, row.structure, false);
+          appendCell(tr, row.whenToUse, false);
+        }
+      ));
+    }
+  }
+
   /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
 
   function getPaletteCommands() {
     return [
       { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
-      { type: 'Tab', title: 'IPC standards lifecycle', sub: 'Design, fabrication, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
+      { type: 'Tab', title: 'IPC standards lifecycle', sub: '54 IPC & J-STD specs across design, fab, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
       { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
-      { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, NEPP, AEC-Q, IATF, AIAG, and ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
+      { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, DoD ASSIST, SAE, RTCA, ECSS, Automotive & ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
       { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
       { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD PINs, audit RFP/drawing notes, and link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
-      { type: 'Tab', title: 'Reference & guides (Test Matcher · DLA Precedence · Glossary)', sub: 'Match failure modes to tests, compare DLA doc types, look up acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('matcherSearchInput').focus(); } },
+      { type: 'Tab', title: 'Reference & guides (Equivalency · Cheat Sheets · Matcher · Glossary)', sub: 'Compare DoD/NASA/ECSS/IPC/Auto specs, QML/MSL/Class tables, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('equivSearchInput').focus(); } },
+      { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('equivalencySection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('equivSearchInput').focus(); } },
+      { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · IPC Class · MSL · Finishes/Vias)', sub: 'Compact engineering tables for design & spec reviews', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('cheatSheetsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
@@ -3749,7 +3997,19 @@
     document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
-  // Reference & Guides listeners (#1 Glossary, #2 Test Matcher, #9 DLA Authority)
+  // Reference & Guides listeners (Equivalency Matrix, Cheat Sheets, Test Matcher, DLA Authority, Glossary)
+  document.getElementById('equivSearchInput').addEventListener('input', Utils.debounce(renderEquivalencyMatrix, 90));
+  Array.prototype.forEach.call(document.querySelectorAll('.cheat-sheet-tab'), function (btn) {
+    btn.addEventListener('click', function () {
+      renderCheatSheet(btn.getAttribute('data-sheet'));
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.guides-jump-chip'), function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-guide-target'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
   document.getElementById('matcherSearchInput').addEventListener('input', Utils.debounce(renderTestMatcher, 90));
   document.getElementById('matcherCategoryFilter').addEventListener('change', renderTestMatcher);
   document.getElementById('glossarySearchInput').addEventListener('input', Utils.debounce(renderGlossary, 90));
@@ -3787,7 +4047,7 @@
       else if (activeTabId === 'tab-jedec') jedecSearchInput.focus();
       else if (activeTabId === 'tab-industry') industrySearchInput.focus();
       else if (activeTabId === 'tab-tools') document.getElementById('decoderInput').focus();
-      else if (activeTabId === 'tab-guides') document.getElementById('matcherSearchInput').focus();
+      else if (activeTabId === 'tab-guides') document.getElementById('equivSearchInput').focus();
       else if (activeTabId === 'tab-links') document.getElementById('savedLinksSearch').focus();
       else {
         activatePrimaryTab('tab-search', false);
@@ -3811,6 +4071,9 @@
     } else if (event.key === 'Escape' && activeElement === document.getElementById('decoderInput')) {
       activeElement.value = '';
       renderPartDecoder();
+    } else if (event.key === 'Escape' && activeElement === document.getElementById('equivSearchInput')) {
+      activeElement.value = '';
+      renderEquivalencyMatrix();
     } else if (event.key === 'Escape' && activeElement === document.getElementById('matcherSearchInput')) {
       activeElement.value = '';
       renderTestMatcher();

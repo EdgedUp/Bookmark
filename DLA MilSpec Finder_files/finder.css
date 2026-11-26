@@ -1739,6 +1739,131 @@ kbd {
 .glossary-expansion { margin: 0; color: var(--ink-strong); font-size: 13px; font-weight: 700; line-height: 1.35; }
 .glossary-def { margin: 2px 0 4px; color: var(--ink-body); font-size: 12px; line-height: 1.48; }
 
+.guides-jump-bar {
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.guides-jump-bar > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+.guides-jump-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-body);
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.guides-jump-chip:hover { border-color: var(--blue); background: var(--surface-tint); color: var(--chip-ink); }
+.guides-controls-single { grid-template-columns: minmax(0, 1fr); }
+
+.equiv-table, .cheat-sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.equiv-table th, .equiv-table td,
+.cheat-sheet-table th, .cheat-sheet-table td {
+  padding: 10px 11px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+.equiv-table thead th, .cheat-sheet-table thead th {
+  background: var(--surface);
+  color: var(--ink-heading);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.equiv-domain-cell { min-width: 175px; }
+.equiv-domain-cell strong { display: block; color: var(--ink-heading); font-size: 13px; margin-bottom: 3px; }
+.equiv-domain-cell span { color: var(--muted); font-size: 11px; line-height: 1.38; display: block; }
+.equiv-chip-list { display: flex; flex-wrap: wrap; gap: 5px; min-width: 135px; }
+
+.cheat-sheet-tabs {
+  margin: 12px 0 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.cheat-sheet-tab {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-body);
+  font-size: 12px;
+  font-weight: 750;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.cheat-sheet-tab:hover { border-color: var(--blue); background: var(--surface); }
+.cheat-sheet-tab[aria-selected="true"] {
+  border-color: var(--blue);
+  background: var(--surface-tint);
+  color: var(--chip-ink);
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+.cheat-sheet-body { display: grid; gap: 16px; }
+.cheat-sheet-subheading {
+  margin: 2px 0 6px;
+  color: var(--ink-heading);
+  font-size: 14px;
+  font-weight: 800;
+}
+.cheat-sheet-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.48;
+}
+.cheat-sheet-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cheat-sheet-links > span { color: var(--muted); font-size: 11px; font-weight: 700; }
+.cheat-sheet-table td strong { color: var(--ink-heading); }
+.rha-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+.rha-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  display: grid;
+  gap: 3px;
+}
+.rha-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rha-code {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  font-size: 12px;
+  font-weight: 850;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.rha-dose { color: var(--blue); font-size: 12px; font-weight: 800; }
+.rha-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.38; }
+
 /* Responsive */
 @media (max-width: 960px) {
   .guides-controls { grid-template-columns: 1fr; }

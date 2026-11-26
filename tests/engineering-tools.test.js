@@ -294,4 +294,51 @@ test('expanded test matcher and glossary cover tin whiskers, counterfeit parts, 
   assert.equal(Tools.filterGlossary(Data.ENGINEERING_GLOSSARY, 'DAL', 'all')[0].term, 'DAL');
 });
 
+test('IPC_STAGES includes 54 standards and RFP scanner recognizes Space/Auto addenda & IPC-SM-840/T-50', () => {
+  const allIpc = Data.IPC_STAGES.flatMap((s) => s.standards.map((entry) => entry[0]));
+  assert.equal(allIpc.length, 54);
+  for (const expected of [
+    'IPC-4761', 'IPC-2612', 'IPC-T-50', 'IPC-6012ES', 'IPC-6012EA',
+    'IPC-4554', 'IPC-SM-840', 'IPC-1752A', 'J-STD-001ES', 'J-STD-002',
+    'J-STD-003', 'IPC/WHMA-A-620ES', 'IPC-1782', 'IPC-2611'
+  ]) {
+    assert.ok(allIpc.includes(expected), `Missing IPC standard: ${expected}`);
+  }
+
+  const ipcIndex = allIpc.map((num) => ({
+    source: 'IPC',
+    number: num,
+    numberCompact: Utils.normalizeUnifiedSearchText(num),
+    title: num,
+    metadata: 'IPC',
+    url: ''
+  }));
+  const text = 'Fabricate per IPC-6012ES, via Type VII per IPC-4761, mask per IPC-SM-840, solder per J-STD-001ES and IPC/WHMA-A-620ES; terms per IPC-T-50.';
+  const audit = Tools.auditCallouts(Tools.extractStandardCallouts(text), ipcIndex);
+  const byRaw = new Map(audit.items.map((i) => [i.raw, i]));
+  for (const k of ['IPC-6012ES', 'IPC-4761', 'IPC-SM-840', 'J-STD-001ES', 'IPC/WHMA-A-620ES', 'IPC-T-50']) {
+    assert.equal(byRaw.get(k)?.status, 'matched', `Expected ${k} to match IPC catalog`);
+  }
+});
+
+test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete structured reference data', () => {
+  assert.equal(Data.STANDARD_EQUIVALENCY_MATRIX.length, 12);
+  assert.equal(Tools.filterEquivalencyMatrix(Data.STANDARD_EQUIVALENCY_MATRIX, '').length, 12);
+  const harnessRows = Tools.filterEquivalencyMatrix(Data.STANDARD_EQUIVALENCY_MATRIX, 'harness');
+  assert.equal(harnessRows.length, 1);
+  assert.ok(harnessRows[0].nasa.includes('IPC/WHMA-A-620ES'));
+
+  const do160Rows = Tools.filterEquivalencyMatrix(Data.STANDARD_EQUIVALENCY_MATRIX, 'DO-160G');
+  assert.equal(do160Rows.length, 3);
+
+  const sheets = Data.ENGINEERING_CHEAT_SHEETS;
+  assert.equal(sheets.assuranceTiers.length, 8);
+  assert.equal(sheets.rhaLevels.length, 9);
+  assert.equal(sheets.ipcClasses.length, 7);
+  assert.equal(sheets.mslTable.length, 8);
+  assert.equal(sheets.surfaceFinishes.length, 8);
+  assert.equal(sheets.viaTypes.length, 7);
+});
+
+
 

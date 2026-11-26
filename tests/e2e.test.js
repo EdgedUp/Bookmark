@@ -237,6 +237,19 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       pInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
       document.getElementById('tab-guides').click();
+      out.equivTotalRows = document.querySelectorAll('#equivTableBody tr').length;
+      const eqInput = document.getElementById('equivSearchInput');
+      eqInput.value = 'DO-160G';
+      eqInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.equivDo160Rows = document.querySelectorAll('#equivTableBody tr').length;
+
+      out.cheatSheetAssuranceRha = document.querySelectorAll('#cheatSheetBody .rha-card').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="msl"]').click();
+      out.cheatSheetMslRows = document.querySelectorAll('#cheatSheetBody tbody tr').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="finishes"]').click();
+      out.cheatSheetFinishesTables = document.querySelectorAll('#cheatSheetBody table').length;
+
       out.matcherTotalCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
       out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
       out.glossaryTotalCards = document.querySelectorAll('#glossaryGrid .glossary-card').length;
@@ -267,7 +280,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
     assert.equal(result.initialTab, 'tab-standards');
-    assert.equal(result.ipcCards, 40);
+    assert.equal(result.ipcCards, 54);
     assert.equal(result.theme, 'dark');
     assert.equal(result.sidebarCollapsed, true);
     assert.equal(result.sidebarRestored, true);
@@ -298,6 +311,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.scannerExportEnabled, true);
     assert.ok(result.paletteGlossaryCount >= 1);
     assert.match(result.paletteGlossaryTitle, /^ELDRS/);
+    assert.equal(result.equivTotalRows, 12);
+    assert.equal(result.equivDo160Rows, 3);
+    assert.equal(result.cheatSheetAssuranceRha, 9);
+    assert.equal(result.cheatSheetMslRows, 8);
+    assert.equal(result.cheatSheetFinishesTables, 2);
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 50);

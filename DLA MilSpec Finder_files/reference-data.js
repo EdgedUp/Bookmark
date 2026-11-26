@@ -16,7 +16,10 @@
         ['IPC-2152', 'Current-carrying capacity in printed board design', 'Use to estimate conductor current capacity and temperature rise during board design.'],
         ['IPC-7351', 'Surface-mount land pattern requirements', 'Use to select or define component footprints for surface-mount assembly.'],
         ['IPC-2581', 'Intelligent design-to-manufacturing data exchange', 'Use to transfer PCB design and manufacturing information in a structured digital format.'],
-        ['IPC-2615', 'Printed board dimensions and tolerances', 'Use to communicate board dimensions, tolerances, and drawing conventions.']
+        ['IPC-2615', 'Printed board dimensions and tolerances', 'Use to communicate board dimensions, tolerances, and drawing conventions.'],
+        ['IPC-2612', 'Sectional requirements for electronic diagramming documentation', 'Use to standardize schematic, logic, and circuit diagram documentation conventions.'],
+        ['IPC-4761', 'Design guide for protection of printed board via structures', 'Use to specify Types I–VII tented, plugged, filled, and capped (VIPPO) via structures.'],
+        ['IPC-T-50', 'Terms and definitions for interconnecting and packaging electronic circuits', 'Use as the authoritative IPC glossary for PCB fabrication, assembly, and packaging terminology.']
       ]
     },
     {
@@ -30,13 +33,18 @@
         ['IPC-4203', 'Flexible metal-clad dielectric materials', 'Use when selecting metal-clad dielectric materials for flexible circuitry.'],
         ['IPC-6011', 'Generic printed board performance requirements', 'Use as the general performance framework; pair it with the relevant sectional specification.'],
         ['IPC-6012', 'Rigid printed board qualification and performance', 'Use to define qualification and performance requirements for rigid boards.'],
+        ['IPC-6012ES', 'Space and military avionics applications addendum to IPC-6012', 'Use to add stricter microsection, thermal stress, dielectric spacing, and cleanliness controls for space & avionics rigid PCBs.'],
+        ['IPC-6012EA', 'Automotive applications addendum to IPC-6012', 'Use to add automotive reliability, cleanliness, and microvia requirements to IPC-6012.'],
         ['IPC-6013', 'Flexible and rigid-flex printed board qualification', 'Use to define performance requirements for flexible and rigid-flex boards.'],
         ['IPC-6018', 'High-frequency printed board qualification', 'Use when qualifying printed boards intended for high-frequency applications.'],
         ['IPC-4552', 'Electroless nickel / immersion gold (ENIG)', 'Use to specify requirements for the ENIG surface finish.'],
         ['IPC-4553', 'Immersion silver surface finish', 'Use to specify requirements for immersion-silver-finished printed boards.'],
+        ['IPC-4554', 'Immersion tin surface finish', 'Use to specify immersion tin thickness, solderability, and tin-whisker mitigation controls.'],
         ['IPC-4556', 'Electroless nickel / electroless palladium / immersion gold', 'Use to specify requirements for the ENEPIG surface finish.'],
         ['IPC-4562', 'Metal foils for printed wiring applications', 'Use to specify copper and other metal foils used in printed wiring boards.'],
-        ['IPC-CC-830', 'Electrical insulating compounds for printed wiring assemblies', 'Use to qualify conformal coating materials and their performance.']
+        ['IPC-SM-840', 'Qualification and performance of permanent solder mask', 'Use to qualify Class T/H permanent solder mask adhesion, chemical resistance, and dielectric integrity.'],
+        ['IPC-CC-830', 'Electrical insulating compounds for printed wiring assemblies', 'Use to qualify conformal coating materials and their performance.'],
+        ['IPC-1752A', 'Materials declaration management (RoHS / REACH)', 'Use to exchange standardized XML materials, RoHS, REACH SVHC, and substance declarations across suppliers.']
       ]
     },
     {
@@ -46,6 +54,9 @@
       intro: 'Set process requirements for soldered electronic assemblies.',
       standards: [
         ['J-STD-001', 'Requirements for soldered electrical and electronic assemblies', 'Use to set soldering process and acceptance requirements for electronic assemblies.'],
+        ['J-STD-001ES', 'Space applications electronic hardware addendum to J-STD-001', 'Use to invoke spaceflight solder-fillet, cleanliness, pure-tin prohibition, and lot-verification controls.'],
+        ['J-STD-002', 'Solderability tests for component leads, terminations, lugs, terminals, and wires', 'Use to qualify component termination solderability via dip-and-look, wetting-balance, and steam aging.'],
+        ['J-STD-003', 'Solderability tests for printed boards', 'Use to qualify bare-PCB pad and plated-through-hole solderability and storage aging performance.'],
         ['J-STD-004', 'Requirements for soldering fluxes', 'Use to classify and specify soldering flux materials.'],
         ['J-STD-005', 'Requirements for soldering pastes', 'Use to specify solder paste material properties and classification.'],
         ['J-STD-006', 'Requirements for electronic-grade solder alloys', 'Use to specify solder alloy composition and related material requirements.'],
@@ -66,6 +77,7 @@
         ['IPC-A-600', 'Acceptability of printed boards', 'Use as a visual acceptance reference for bare printed boards; align the class with the procurement requirement.'],
         ['IPC-A-610', 'Acceptability of electronic assemblies', 'Use for visual acceptance criteria for assembled electronic products.'],
         ['IPC/WHMA-A-620', 'Cable and wire harness requirements and acceptance', 'Use to set workmanship and acceptance criteria for cable and wire-harness assemblies.'],
+        ['IPC/WHMA-A-620ES', 'Space applications electronic hardware addendum to IPC/WHMA-A-620', 'Use to add spaceflight crimp, shield-termination, outgassing, and cleanliness requirements for flight harnesses.'],
         ['IPC-A-630', 'Manufacture, inspection, and testing of electronic enclosures', 'Use for workmanship and acceptance of electronic enclosures.'],
         ['IPC-9252', 'Electrical testing of unpopulated printed boards', 'Use to define electrical test requirements for unpopulated boards.']
       ]
@@ -79,25 +91,41 @@
         ['IPC-TM-650', 'Test methods manual', 'Use to locate standardized test methods for printed boards and related materials.'],
         ['IPC-9701', 'Performance testing of surface-mount solder attachments', 'Use for solder-attachment reliability testing and qualification planning.'],
         ['IPC-7711/7721', 'Rework, modification, and repair of electronic assemblies', 'Use for controlled procedures to rework, modify, or repair electronic assemblies and printed boards.'],
-        ['IPC-1602', 'Printed board handling and storage', 'Use to manage handling, packaging, storage, and moisture-related risks for bare boards.']
+        ['IPC-1602', 'Printed board handling and storage', 'Use to manage handling, packaging, storage, and moisture-related risks for bare boards.'],
+        ['IPC-1782', 'Manufacturing and supply chain traceability of electronic products', 'Use to define material and process traceability levels (M1–M4 / P1–P4) across PCBAs and components.'],
+        ['IPC-2611', 'Generic requirements for electronic product documentation', 'Use as the overarching framework for electronic product technical data packages and drawings.']
       ]
     }
   ];
 
   var RELATED_STANDARDS = {
-    'IPC-2221': ['IPC-2222', 'IPC-2223', 'IPC-2226', 'IPC-7351'],
+    'IPC-2221': ['IPC-2222', 'IPC-2223', 'IPC-2226', 'IPC-7351', 'IPC-4761'],
     'IPC-2222': ['IPC-2221', 'IPC-6012'],
     'IPC-2223': ['IPC-2221', 'IPC-6013'],
-    'IPC-2226': ['IPC-2221', 'IPC-6012'],
+    'IPC-2226': ['IPC-2221', 'IPC-6012', 'IPC-4761'],
+    'IPC-4761': ['IPC-2226', 'IPC-6012', 'IPC-SM-840'],
+    'IPC-2611': ['IPC-2612', 'IPC-2615', 'IPC-2581'],
+    'IPC-2612': ['IPC-2611', 'IPC-2615'],
+    'IPC-T-50': ['IPC-2221', 'IPC-6012', 'IPC-A-610'],
     'IPC-6011': ['IPC-6012', 'IPC-6013', 'IPC-6018', 'MIL-PRF-31032'],
-    'IPC-6012': ['IPC-6011', 'IPC-A-600', 'IPC-2222', 'MIL-PRF-31032', 'MIL-PRF-55110'],
+    'IPC-6012': ['IPC-6012ES', 'IPC-6012EA', 'IPC-A-600', 'IPC-2222', 'MIL-PRF-31032', 'ECSS-Q-ST-70-60C Rev.1'],
+    'IPC-6012ES': ['IPC-6012', 'MIL-PRF-31032', 'ECSS-Q-ST-70-60C Rev.1', 'NASA-STD-8739.6'],
+    'IPC-6012EA': ['IPC-6012', 'AEC-Q007', 'IATF 16949:2016'],
     'IPC-6013': ['IPC-6011', 'IPC-A-600', 'IPC-2223', 'MIL-PRF-31032'],
     'IPC-6018': ['IPC-6011', 'IPC-A-600'],
+    'IPC-4554': ['IPC-4552', 'IPC-4556', 'SAE GEIA-STD-0005-2'],
+    'IPC-SM-840': ['IPC-6012', 'IPC-A-600', 'IPC-4761'],
     'IPC-CC-830': ['NASA-STD-8739.1', 'IPC-A-610'],
+    'IPC-1752A': ['IPC-1782', 'SAE GEIA-STD-0005-1B'],
+    'IPC-1782': ['IPC-1752A', 'SAE AS5553', 'SAE AS9100D'],
     'IPC-A-600': ['IPC-6011', 'IPC-6012', 'IPC-6013', 'IPC-6018'],
-    'J-STD-001': ['IPC-A-610', 'J-STD-004', 'J-STD-005', 'J-STD-006', 'NASA-STD-8739.6'],
+    'J-STD-001': ['J-STD-001ES', 'IPC-A-610', 'J-STD-002', 'J-STD-003', 'J-STD-004', 'NASA-STD-8739.6'],
+    'J-STD-001ES': ['J-STD-001', 'NASA-STD-8739.6', 'ECSS-Q-ST-70-61C', 'IPC-6012ES'],
+    'J-STD-002': ['J-STD-003', 'J-STD-001', 'MIL-STD-883'],
+    'J-STD-003': ['J-STD-002', 'IPC-6012', 'IPC-4552'],
     'IPC-A-610': ['J-STD-001', 'IPC-7711/7721', 'NASA-STD-8739.1', 'NASA-STD-8739.6'],
-    'IPC/WHMA-A-620': ['NASA-STD-8739.4', 'NASA-STD-8739.5', 'NASA-STD-8739.6'],
+    'IPC/WHMA-A-620': ['IPC/WHMA-A-620ES', 'NASA-STD-8739.4', 'NASA-STD-8739.5', 'NASA-STD-8739.6'],
+    'IPC/WHMA-A-620ES': ['IPC/WHMA-A-620', 'NASA-STD-8739.4', 'NASA-STD-8739.5'],
     'IPC-7711/7721': ['IPC-A-610', 'J-STD-001'],
     'J-STD-020': ['J-STD-033', 'JESD22-A113J'],
     'J-STD-033': ['J-STD-020', 'JESD22-A113J'],
@@ -217,7 +245,12 @@
     escc: ['european space components', 'escies'],
     mems: ['sensor', 'aec-q103'],
     mcm: ['multichip module', 'aec-q104'],
-    cybersecurity: ['21434', 'do-326', 'do-356']
+    cybersecurity: ['21434', 'do-326', 'do-356'],
+    vippo: ['via', 'ipc-4761', 'filled'],
+    soldermask: ['solder mask', 'ipc-sm-840'],
+    solderability: ['j-std-002', 'j-std-003'],
+    imsn: ['immersion tin', 'ipc-4554'],
+    traceability: ['ipc-1782', 'as5553', 'as9100']
   };
 
   var INDUSTRY_CATEGORIES = [
@@ -1417,6 +1450,269 @@
     }
   ];
 
+  var STANDARD_EQUIVALENCY_MATRIX = [
+    {
+      domain: 'Microcircuits (ICs)',
+      note: 'Qualified IC screening, QML manufacturing & radiation assurance',
+      dod: ['MIL-PRF-38535', 'MIL-STD-883'],
+      nasa: ['NASA-STD-8739.10', 'NASA EEE-INST-002', 'NASA NPSL'],
+      ecss: ['ECSS-Q-ST-60C Rev.4', 'ECSS-Q-ST-60-13C Rev.2', 'ESA ESCC Specifications (ESCIES)'],
+      ipcJedec: ['JESD22-A108G', 'JESD22-A104F.01', 'JESD22-A110E.01'],
+      autoAvionics: ['AEC-Q100', 'AEC-Q104', 'SAE GEIA-STD-0002-1']
+    },
+    {
+      domain: 'Discrete Semiconductors',
+      note: 'Diodes, MOSFETs, BJTs, IGBTs & optoelectronics',
+      dod: ['MIL-PRF-19500', 'MIL-STD-750'],
+      nasa: ['NASA EEE-INST-002', 'NASA-STD-8739.10'],
+      ecss: ['ECSS-Q-ST-60C Rev.4', 'ESA ESCC Specifications (ESCIES)'],
+      ipcJedec: ['JESD22-A108G', 'JESD22-A104F.01'],
+      autoAvionics: ['AEC-Q101', 'AEC-Q102', 'AEC-Q006']
+    },
+    {
+      domain: 'Bare Printed Circuit Boards',
+      note: 'Rigid, flex/rigid-flex, HDI qualification & design rules',
+      dod: ['MIL-PRF-31032', 'MIL-PRF-55110'],
+      nasa: ['NASA-STD-8739.6', 'IPC-6012ES'],
+      ecss: ['ECSS-Q-ST-70-60C Rev.1', 'ECSS-Q-ST-70-12C Rev.1'],
+      ipcJedec: ['IPC-6012', 'IPC-6013', 'IPC-A-600', 'IPC-2221', 'IPC-4761'],
+      autoAvionics: ['IPC-6012EA', 'IPC-6012ES', 'AEC-Q007']
+    },
+    {
+      domain: 'Soldering & Electronic Assembly',
+      note: 'SMT/THT soldering process, visual acceptance & conformal coating',
+      dod: ['J-STD-001', 'IPC-A-610', 'IPC-CC-830'],
+      nasa: ['NASA-STD-8739.6', 'NASA-STD-8739.1', 'J-STD-001ES'],
+      ecss: ['ECSS-Q-ST-70-61C'],
+      ipcJedec: ['J-STD-001', 'IPC-A-610', 'IPC-7711/7721', 'J-STD-020F'],
+      autoAvionics: ['J-STD-001', 'IPC-A-610', 'AEC-Q007']
+    },
+    {
+      domain: 'Cable & Wire Harnesses',
+      note: 'Crimping, shielding, strain relief & flight harness workmanship',
+      dod: ['IPC/WHMA-A-620'],
+      nasa: ['NASA-STD-8739.4', 'NASA-STD-8739.5', 'IPC/WHMA-A-620ES'],
+      ecss: ['ECSS-Q-ST-70-61C'],
+      ipcJedec: ['IPC/WHMA-A-620', 'IPC/WHMA-A-620ES'],
+      autoAvionics: ['IPC/WHMA-A-620']
+    },
+    {
+      domain: 'Environmental (Shock, Vibration, Thermal)',
+      note: 'Climatic, dynamic vibration, pyroshock, altitude & acoustic qualification',
+      dod: ['MIL-STD-810H', 'MIL-STD-883'],
+      nasa: ['NASA-STD-7001', 'NASA-STD-7002', 'NASA-HDBK-7010'],
+      ecss: ['ECSS-Q-ST-60C Rev.4'],
+      ipcJedec: ['JESD22-A104F.01', 'IPC-9701'],
+      autoAvionics: ['RTCA DO-160G', 'ISO 16750']
+    },
+    {
+      domain: 'EMI / EMC, Lightning & HIRF',
+      note: 'Conducted/radiated emissions, RF immunity, lightning & platform E3',
+      dod: ['MIL-STD-461G', 'MIL-STD-464D'],
+      nasa: ['NASA-STD-4003', 'NASA-HDBK-4002', 'NASA-STD-4005'],
+      ecss: ['ECSS-Q-ST-60C Rev.4'],
+      ipcJedec: ['JESD22-A113J'],
+      autoAvionics: ['RTCA DO-160G', 'ISO 7637']
+    },
+    {
+      domain: 'Power-Bus Quality & Transients',
+      note: '28 VDC / 115 VAC / 12 V / 24 V bus limits, cranking, spikes & load dump',
+      dod: ['MIL-STD-704F', 'MIL-STD-1275F'],
+      nasa: ['NASA-HDBK-4007'],
+      ecss: ['ECSS-Q-ST-60C Rev.4'],
+      ipcJedec: ['IPC-2152'],
+      autoAvionics: ['RTCA DO-160G', 'ISO 16750', 'ISO 7637']
+    },
+    {
+      domain: 'ESD Control & Device Sensitivity',
+      note: 'Facility ESD programs and HBM / CDM component sensitivity tests',
+      dod: ['MIL-STD-1686C', 'ANSI/ESD S20.20-2021'],
+      nasa: ['NASA-HDBK-8739.21'],
+      ecss: ['ECSS-Q-ST-60C Rev.4'],
+      ipcJedec: ['JS-002-2025', 'ANSI/ESD S20.20-2021', 'ESDA Standards & Technical Reports'],
+      autoAvionics: ['AEC-Q100', 'AEC-Q101', 'ANSI/ESD S20.20-2021']
+    },
+    {
+      domain: 'Quality Management & Production Approval',
+      note: 'Sector QMS, First Article Inspection (FAIR) & APQP / PPAP',
+      dod: ['SAE AS9100D', 'SAE AS9102C'],
+      nasa: ['NASA-HDBK-8739.18'],
+      ecss: ['ECSS-Q-ST-60C Rev.4'],
+      ipcJedec: ['IPC-1782'],
+      autoAvionics: ['IATF 16949:2016', 'AIAG Core Tools', 'SAE AS9145', 'AEC-Q004']
+    },
+    {
+      domain: 'System Safety, Airborne DAL & Functional Safety',
+      note: 'Hazard analysis, FPGA/ASIC/software assurance, ASIL, SOTIF & cybersecurity',
+      dod: ['MIL-STD-882E', 'MIL-HDBK-217F'],
+      nasa: ['NASA-STD-8739.10'],
+      ecss: ['ECSS-Q-ST-60-03C / ECSS-E-ST-20-40C'],
+      ipcJedec: ['IPC-1782'],
+      autoAvionics: ['SAE ARP4754B', 'SAE ARP4761A', 'RTCA DO-254', 'RTCA DO-178C', 'ISO 26262:2018', 'ISO 21448:2022', 'ISO/SAE 21434:2021']
+    },
+    {
+      domain: 'Counterfeit Parts & Lead-Free / Tin Whiskers',
+      note: 'Authentic procurement, suspect-part lab testing & pure-tin mitigation',
+      dod: ['SAE AS5553', 'SAE AS6171B', 'GIDEP'],
+      nasa: ['NASA NEPP', 'J-STD-001ES'],
+      ecss: ['ECSS-Q-ST-60C Rev.4', 'ECSS-Q-ST-70-61C'],
+      ipcJedec: ['IPC-4554', 'IPC-1752A', 'IPC-1782'],
+      autoAvionics: ['SAE AS6081', 'SAE AS6496', 'SAE GEIA-STD-0005-1B', 'SAE GEIA-STD-0005-2']
+    }
+  ];
+
+  var ENGINEERING_CHEAT_SHEETS = {
+    assuranceTiers: [
+      {
+        tier: 'QML Class V',
+        spec: 'MIL-PRF-38535',
+        packageType: 'Hermetic ceramic / metal',
+        screening: '100% wafer lot acceptance, PIND, X-ray, 240 hr burn-in, Group A/B/C/D, optional RHA',
+        typicalUse: 'Class A / flagship spaceflight & crewed missions (highest heritage)'
+      },
+      {
+        tier: 'QML Class Y',
+        spec: 'MIL-PRF-38535',
+        packageType: 'Non-hermetic ceramic (flip-chip / column grid)',
+        screening: 'Space-level wafer/lot controls & burn-in tailored for high-pin-count non-hermetic ceramic packages',
+        typicalUse: 'High-density spaceflight FPGAs, processors & ASICs'
+      },
+      {
+        tier: 'QML Class Q',
+        spec: 'MIL-PRF-38535',
+        packageType: 'Hermetic ceramic / metal',
+        screening: '100% MIL-STD-883 Class B screening, 160 hr burn-in, QML technology-flow verification',
+        typicalUse: 'Military avionics, defense tactical systems & Class B/C space (with upscreening)'
+      },
+      {
+        tier: 'QML Class T',
+        spec: 'MIL-PRF-38535',
+        packageType: 'Plastic (PEM) — radiation-tolerant',
+        screening: 'QML plastic flow with lot-specific radiation & reliability monitoring for lower-cost space',
+        typicalUse: 'LEO constellations, Class C/D space & NewSpace missions'
+      },
+      {
+        tier: 'QML Class N / P',
+        spec: 'MIL-PRF-38535',
+        packageType: 'Plastic encapsulated (PEM)',
+        screening: 'QML-controlled plastic encapsulation with military temperature/screening flows',
+        typicalUse: 'Defense & ruggedized terrestrial/airborne hardware where hermetic isn’t required'
+      },
+      {
+        tier: 'NASA EEE-INST-002 Level 1',
+        spec: 'NASA EEE-INST-002',
+        packageType: 'Hermetic (preferred)',
+        screening: 'Lowest risk: QML-V / JANS equivalents, full DPA, lot-specific RHA, strict derating',
+        typicalUse: 'High-value, long-life (>5 yr), non-repairable NASA flight missions'
+      },
+      {
+        tier: 'NASA EEE-INST-002 Level 2',
+        spec: 'NASA EEE-INST-002',
+        packageType: 'Hermetic or qualified PEM',
+        screening: 'Moderate risk: QML-Q / JANTXV equivalents + mission-tailored DPA & radiation evaluation',
+        typicalUse: 'Medium-duration (2–5 yr) robotic spacecraft & Class B/C payloads'
+      },
+      {
+        tier: 'NASA EEE-INST-002 Level 3',
+        spec: 'NASA EEE-INST-002',
+        packageType: 'MIL-grade or upscreened COTS / AEC-Q',
+        screening: 'Higher risk acceptable: commercial/automotive baseline + lot screening, bake, radiation check',
+        typicalUse: 'Short-duration CubeSats, tech demos & Class D missions (cf. ECSS-Q-ST-60-13C)'
+      }
+    ],
+    rhaLevels: [
+      { code: '-', dose: 'None specified', note: 'No lot TID radiation hardness assurance' },
+      { code: 'M', dose: '3 krad(Si)', note: 'Low-Earth orbit / benign radiation environment' },
+      { code: 'D', dose: '10 krad(Si)', note: 'Short LEO or shielded avionics' },
+      { code: 'P', dose: '30 krad(Si)', note: 'Standard LEO / MEO missions' },
+      { code: 'L', dose: '50 krad(Si)', note: 'Extended LEO / moderate GEO' },
+      { code: 'R', dose: '100 krad(Si)', note: 'Common GEO & deep-space baseline' },
+      { code: 'F', dose: '300 krad(Si)', note: 'High-dose GEO / MEO / tactical nuclear' },
+      { code: 'G', dose: '500 krad(Si)', note: 'Severe Jovian / strategic radiation' },
+      { code: 'H', dose: '1 Mrad(Si)', note: 'Extreme strategic & outer-planet environments' }
+    ],
+    ipcClasses: [
+      {
+        criterion: 'Target product & reliability',
+        class1: 'General consumer electronics where cosmetic/long-term life is secondary',
+        class2: 'Dedicated service (industrial, telecom, commercial servers) — long life desired, uninterrupted service not critical',
+        class3: 'High-reliability / harsh environment (defense, avionics, medical life-support) — zero-downtime operation critical',
+        space: 'Space & military avionics (IPC-6012ES / J-STD-001ES) — non-repairable flight hardware, extreme thermal/vacuum/vibration'
+      },
+      {
+        criterion: 'Annular ring & breakout (IPC-6012)',
+        class1: 'Up to 180° breakout allowed if conductor width maintained',
+        class2: 'Up to 90° breakout allowed on external/internal lands',
+        class3: 'Zero breakout permitted; min 50 µm (2 mil) external / 25 µm (1 mil) internal annular ring',
+        space: 'Zero breakout + stricter microsection coupon verification per lot/panel & tighter dielectric spacing'
+      },
+      {
+        criterion: 'PTH solder barrel fill (J-STD-001 / A-610)',
+        class1: 'Wetting present; minimal vertical fill required',
+        class2: '≥ 50% vertical barrel fill (or 75% for certain thermal loads)',
+        class3: '≥ 75% vertical barrel fill with 360° circumferential wetting on destination side',
+        space: '≥ 75% fill (often 100% inspection on critical nets) + strict lead-protrusion and stress-relief rules'
+      },
+      {
+        criterion: 'Surface-mount fillet & overhang',
+        class1: 'Up to 50% side overhang permitted if wetted',
+        class2: 'Up to 50% side overhang; minimum heel fillet',
+        class3: 'Max 25% side overhang; full heel fillet & strict lead-to-pad alignment',
+        space: 'Strict 25% max overhang + enhanced inspection for BTC/QFN voiding, stress relief & X-ray verification'
+      },
+      {
+        criterion: 'Cleanliness & ionic contamination',
+        class1: 'Visual cleanliness only; no-clean flux typically unwashed',
+        class2: 'Process control / ROSE or IC testing only when specified by user',
+        class3: 'Objective cleanliness validation required (IPC-TM-650 / J-STD-001 objective evidence)',
+        space: 'Mandatory cleaning + ionic cleanliness & outgassing (TML ≤ 1.0%, CVCM ≤ 0.1% per NASA-STD-6001) controls'
+      },
+      {
+        criterion: 'Pure tin & conformal coating',
+        class1: 'Pure matte tin allowed; conformal coat rarely required',
+        class2: 'Lead-free / pure tin standard; conformal coat optional',
+        class3: 'Tin-whisker mitigation plan recommended (GEIA-STD-0005-2); conformal coat common (IPC-CC-830)',
+        space: 'Pure tin prohibited (SnPb ≥ 3% Pb or hot-solder dip required); conformal coat & staking per NASA-STD-8739.1'
+      },
+      {
+        criterion: 'Inspection & lot traceability',
+        class1: 'Sample visual inspection',
+        class2: 'AQL sampling + automated optical inspection (AOI)',
+        class3: '100% visual / AOI + X-ray on bottom-terminated packages + documented lot traceability (IPC-1782)',
+        space: '100% magnified inspection, mandatory witness coupons, DPA/cross-sections & full OCM lot traceability'
+      }
+    ],
+    mslTable: [
+      { level: 'MSL 1', floorLife: 'Unlimited', conditions: '≤ 30 °C / 85% RH', soak: '85 °C / 85% RH · 168 hrs', handling: 'Not moisture-sensitive; dry-pack bags and baking not required.' },
+      { level: 'MSL 2', floorLife: '1 year', conditions: '≤ 30 °C / 60% RH', soak: '85 °C / 60% RH · 168 hrs', handling: 'Store in moisture-barrier bag (MBB) with desiccant & HIC; reseal after opening.' },
+      { level: 'MSL 2a', floorLife: '4 weeks', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 120 hrs (30 °C/60% RH · 696 hrs)', handling: 'Track floor-life timer strictly; store in <5% RH dry cabinet or reseal with fresh desiccant.' },
+      { level: 'MSL 3', floorLife: '168 hours (7 days)', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 40 hrs (30 °C/60% RH · 192 hrs)', handling: 'Most common QFN/BGA level; bake per J-STD-033D if 168 hr floor life or 10% HIC dot exceeded.' },
+      { level: 'MSL 4', floorLife: '72 hours (3 days)', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 20 hrs (30 °C/60% RH · 96 hrs)', handling: 'Open immediately prior to SMT placement; keep feeders in <5% RH dry storage between runs.' },
+      { level: 'MSL 5', floorLife: '48 hours (2 days)', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 12 hrs (30 °C/60% RH · 72 hrs)', handling: 'Tight floor-life control; bake before reflow if exposed >48 hrs (verify carrier tape temp rating).' },
+      { level: 'MSL 5a', floorLife: '24 hours (1 day)', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 10 hrs (30 °C/60% RH · 48 hrs)', handling: 'Single-shift exposure window; mandatory dry cabinet or immediate bake before reflow.' },
+      { level: 'MSL 6', floorLife: 'Time on label (TOL)', conditions: '≤ 30 °C / 60% RH', soak: 'Per component label', handling: 'Mandatory bake immediately before reflow every time; reflow within labeled hours after baking.' }
+    ],
+    surfaceFinishes: [
+      { finish: 'ENIG', spec: 'IPC-4552', flatness: 'Excellent (fine-pitch BGA/QFN)', wireBond: 'Al wire bondable (Au limited)', shelfLife: '12+ months', watchOut: 'Hyper-corrosion ("black pad") if Ni-P % or Au immersion thickness exceeds spec.' },
+      { finish: 'ENEPIG', spec: 'IPC-4556', flatness: 'Excellent (fine-pitch BGA/QFN)', wireBond: 'Excellent (both Au & Al)', shelfLife: '12+ months', watchOut: 'Higher cost than ENIG; palladium layer eliminates black pad & supports wire bonding.' },
+      { finish: 'SnPb HASL', spec: 'IPC-6012', flatness: 'Poor–Fair (meniscus height varies)', wireBond: 'No', shelfLife: '12+ months', watchOut: 'Not RoHS compliant; preferred on legacy SnPb aerospace/defense boards without ultra-fine pitch.' },
+      { finish: 'Lead-Free HASL', spec: 'IPC-6012', flatness: 'Poor–Fair (thermal shock to laminate)', wireBond: 'No', shelfLife: '12+ months', watchOut: 'Higher process temperature stresses thin/HDI laminates; uneven pads on <0.5 mm pitch BGAs.' },
+      { finish: 'Immersion Silver (ImAg)', spec: 'IPC-4553', flatness: 'Excellent (great for RF/high-speed)', wireBond: 'No', shelfLife: '6–12 months', watchOut: 'Sulfur tarnishing / creep corrosion in harsh environments; requires careful sulfur-free packaging.' },
+      { finish: 'Immersion Tin (ImSn)', spec: 'IPC-4554', flatness: 'Excellent (press-fit compatible)', wireBond: 'No', shelfLife: '6 months', watchOut: 'Pure tin whisker growth risk (avoid for space/mil unless mitigated per GEIA-STD-0005-2).' },
+      { finish: 'OSP (Organic Solderability)', spec: 'IPC-6012', flatness: 'Excellent (copper coplanar)', wireBond: 'No', shelfLife: '3–6 months', watchOut: 'Short shelf life & degrades after multiple reflow passes; hard to inspect & poor ICT probe contact.' },
+      { finish: 'Electrolytic Hard / Soft Gold', spec: 'IPC-6012', flatness: 'Good', wireBond: 'Soft gold only', shelfLife: '12+ months', watchOut: 'Avoid thick gold (>1.3 µm) on solder joints due to brittle AuSn4 gold embrittlement; use hard gold on edge fingers.' }
+    ],
+    viaTypes: [
+      { type: 'Type I', name: 'Tented Via', structure: 'Dry-film solder mask bridges over annular ring & hole (one or both sides).', whenToUse: 'Low-cost isolation on non-BGA areas; beware entrapped chemistry/outgassing in Class 3/Space.' },
+      { type: 'Type II', name: 'Tented & Covered Via', structure: 'Tented via with secondary liquid photoimageable (LPI) cover coat.', whenToUse: 'Improved mechanical seal over Type I, but still leaves an air pocket inside the barrel.' },
+      { type: 'Type III', name: 'Plugged Via', structure: 'Partially plugged with non-conductive ink/epoxy to stop solder wicking (one or both sides).', whenToUse: 'Standard BGA escape vias to prevent solder paste wicking through the board during reflow.' },
+      { type: 'Type IV', name: 'Plugged & Covered Via', structure: 'Plugged via completely sealed under solder mask (LPI) on one or both sides.', whenToUse: 'Prevents solder-ball wicking & flux entrapment near fine-pitch pads without VIPPO cost.' },
+      { type: 'Type V', name: 'Filled Via', structure: 'Barrel 100% filled with non-conductive or conductive resin epoxy (not plated over).', whenToUse: 'Eliminates air/chemistry voids inside via barrels for harsh thermal cycling or conformal coat.' },
+      { type: 'Type VI', name: 'Filled & Covered Via', structure: 'Barrel 100% resin-filled and sealed under solder mask (LPI).', whenToUse: 'High-reliability Class 3 / Space escape vias near BGAs where zero flux/void entrapment is needed.' },
+      { type: 'Type VII', name: 'Filled & Capped Via (VIPPO)', structure: '100% resin-filled, planarized, and copper-plated over flat (Via-in-Pad Plated Over).', whenToUse: 'Fine-pitch BGAs (≤0.65 mm), thermal pads on QFNs, and HDI boards needing flat solderable pads directly over vias.' }
+    ]
+  };
+
   var data = {
     IPC_STAGES: IPC_STAGES,
     RELATED_STANDARDS: RELATED_STANDARDS,
@@ -1426,7 +1722,9 @@
     JEDEC_QUICK_REFERENCES: JEDEC_QUICK_REFERENCES,
     ENGINEERING_GLOSSARY: ENGINEERING_GLOSSARY,
     FAILURE_TEST_MATCHER: FAILURE_TEST_MATCHER,
-    DLA_DOCUMENT_AUTHORITY: DLA_DOCUMENT_AUTHORITY
+    DLA_DOCUMENT_AUTHORITY: DLA_DOCUMENT_AUTHORITY,
+    STANDARD_EQUIVALENCY_MATRIX: STANDARD_EQUIVALENCY_MATRIX,
+    ENGINEERING_CHEAT_SHEETS: ENGINEERING_CHEAT_SHEETS
   };
 
   if (typeof module !== 'undefined' && module.exports) {

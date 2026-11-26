@@ -471,13 +471,74 @@
       </section>
 
       <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
-        <!-- #2: Failure Mechanism / Environment -> Test-Method Matcher -->
-        <section class="tools-card" aria-labelledby="matcherHeading">
+        <nav class="guides-jump-bar" aria-label="Jump to reference guide">
+          <span>Jump to:</span>
+          <button type="button" class="guides-jump-chip" data-guide-target="equivalencySection">Equivalency Matrix</button>
+          <button type="button" class="guides-jump-chip" data-guide-target="cheatSheetsSection">Quick-Ref Cheat Sheets</button>
+          <button type="button" class="guides-jump-chip" data-guide-target="matcherSection">Failure-Test Matcher</button>
+          <button type="button" class="guides-jump-chip" data-guide-target="dlaAuthoritySection">DLA Authority Guide</button>
+          <button type="button" class="guides-jump-chip" data-guide-target="glossarySection">Acronym Dictionary</button>
+        </nav>
+
+        <!-- Cross-Ecosystem Standard Equivalency Matrix -->
+        <section id="equivalencySection" class="tools-card" aria-labelledby="equivalencyHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">CROSS-ECOSYSTEM TRANSLATION MATRIX</p>
+              <h2 id="equivalencyHeading">Standard equivalency matrix (DoD ↔ NASA ↔ ECSS ↔ IPC/JEDEC ↔ Auto/Avionics)</h2>
+              <p>Compare counterpart specifications across defense, space, commercial, automotive, and avionics ecosystems. Click any standard chip to open it immediately in Search all.</p>
+            </div>
+          </div>
+          <div class="guides-controls guides-controls-single">
+            <label>
+              <span>Filter by domain, standard number, or ecosystem</span>
+              <input id="equivSearchInput" type="search" autocomplete="off" placeholder="e.g. PCB, harness, ECSS, DO-160, safety, counterfeit, ESD">
+            </label>
+          </div>
+          <p id="equivResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
+          <div class="table-wrap">
+            <table class="equiv-table" aria-label="Cross-ecosystem standard equivalency matrix">
+              <thead>
+                <tr>
+                  <th scope="col">Domain</th>
+                  <th scope="col">DoD / DLA</th>
+                  <th scope="col">NASA</th>
+                  <th scope="col">ESA / ECSS</th>
+                  <th scope="col">IPC / JEDEC</th>
+                  <th scope="col">Auto / Avionics</th>
+                </tr>
+              </thead>
+              <tbody id="equivTableBody"></tbody>
+            </table>
+          </div>
+          <p id="equivEmpty" class="tools-placeholder" hidden>No equivalency rows match that filter. Try another domain or standard number.</p>
+        </section>
+
+        <!-- Engineering Quick-Reference Cheat Sheets -->
+        <section id="cheatSheetsSection" class="tools-card" aria-labelledby="cheatSheetsHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">ENGINEERING QUICK-REFERENCE CHEAT SHEETS</p>
+              <h2 id="cheatSheetsHeading">QML/RHA, IPC classes, MSL floor life, surface finishes &amp; via types</h2>
+              <p>Switch between compact design and review reference tables. Always verify project-specific contract tailoring against the governing revision.</p>
+            </div>
+          </div>
+          <div class="cheat-sheet-tabs" role="tablist" aria-label="Engineering cheat sheet topics">
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="assurance" aria-selected="true">QML / Space &amp; RHA</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
+          </div>
+          <div id="cheatSheetBody" class="cheat-sheet-body"></div>
+        </section>
+
+        <!-- Failure Mechanism / Environment -> Test-Method Matcher -->
+        <section id="matcherSection" class="tools-card" aria-labelledby="matcherHeading">
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">FAILURE MECHANISM &amp; ENVIRONMENT MATCHER</p>
               <h2 id="matcherHeading">Match stress or failure mode to test methods</h2>
-              <p>Start from a failure symptom, test environment, or qualification need (thermal cycling, HAST, ESD, spacecraft charging, vibration, black pad, radiation) to find the governing standards across DLA, JEDEC, IPC, NASA, and Automotive.</p>
+              <p>Start from a failure symptom, test environment, or qualification need (thermal cycling, HAST, ESD, tin whiskers, counterfeit parts, EMI/lightning, spacecraft charging, vibration, black pad, radiation) to find the governing standards across DLA, JEDEC, IPC, NASA, ECSS, SAE, RTCA, and Automotive.</p>
             </div>
           </div>
           <div class="guides-controls">

@@ -114,8 +114,12 @@
     var text = String(number || '').trim();
     var m;
     if ((m = text.match(/^(JESD\d+(?:-[A-Z]?\d+)?)(?:[A-Z](?:\.\d+)?)$/i))) return { base: m[1], rev: text.slice(m[1].length) };
-    if ((m = text.match(/^(J-STD-\d+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
-    if ((m = text.match(/^(IPC(?:\/WHMA)?-(?:A-|CC-|TM-)?\d+(?:\/\d+)?)([A-Z])$/i))) return { base: m[1], rev: m[2] };
+    if ((m = text.match(/^(J-STD-\d+(?:ES)?)([A-Z])?$/i))) {
+      if (m[2]) return { base: m[1], rev: m[2] };
+    }
+    if ((m = text.match(/^(IPC(?:\/WHMA)?-(?:A-|CC-|TM-|SM-|T-)?\d+(?:\/\d+)?(?:ES|EA)?)([A-Z])?$/i))) {
+      if (m[2]) return { base: m[1], rev: m[2] };
+    }
     if ((m = text.match(/^(MIL-[A-Z]+-\d+(?:\/\d+)?)([A-Z])$/i))) return { base: m[1], rev: m[2] };
     if ((m = text.match(/^(NASA-(?:STD|HDBK|SPEC)-[\d.]+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
     if ((m = text.match(/^(MO-\d+)([A-Z])$/i))) return { base: m[1], rev: m[2] };
@@ -144,10 +148,10 @@
     /\bM38510\/\d{3,5}[A-Z0-9]{0,4}\b/gi,
     // Military specifications, standards, handbooks
     /\bMIL-(?:PRF|DTL|STD|HDBK|SPEC|[A-Z])-\d+(?:\/\d+)?[A-Z]?(?:-\d+)?\b/gi,
-    // IPC & IPC/WHMA standards (including IPC-7711/7721, IPC-A-610H, IPC-CC-830C, IPC-TM-650)
-    /\bIPC(?:\/WHMA)?-(?:A-|CC-|TM-)?\d{3,4}(?:\/\d{4})?[A-Z]?\b/gi,
-    // J-STD joint standards
-    /\bJ-STD-\d{3}[A-Z]?\b/gi,
+    // IPC & IPC/WHMA standards (including IPC-7711/7721, IPC-A-610H, IPC-6012ES, IPC-6012EA, IPC-SM-840, IPC-T-50)
+    /\bIPC(?:\/WHMA)?-(?:A-|CC-|TM-|SM-|T-)?\d{2,4}(?:\/\d{4})?(?:ES|EA)?[A-Z]?\b/gi,
+    // J-STD joint standards (including J-STD-001ES)
+    /\bJ-STD-\d{3}(?:ES)?[A-Z]?\b/gi,
     // JEDEC standards, publications, ESD joint standards, outlines
     /\b(?:JESD\d+(?:-[A-Z]?\d+[A-Z]?(?:\.\d+)?)?[A-Z]?(?:\.\d+)?|JEP\d+[A-Z]?|JS-\d{3}(?:-\d{4})?|MO-\d{3}[A-Z]?|MS-\d{3}[A-Z]?)\b/gi,
     // NASA standards, handbooks, specs & GSFC EEE-INST-002
@@ -637,6 +641,24 @@
     });
   }
 
+  function filterEquivalencyMatrix(rows, query) {
+    var q = String(query || '').trim().toLocaleLowerCase();
+    var terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    if (!terms.length) return (rows || []).slice();
+    return (rows || []).filter(function (row) {
+      var haystack = [
+        row.domain,
+        row.note,
+        (row.dod || []).join(' '),
+        (row.nasa || []).join(' '),
+        (row.ecss || []).join(' '),
+        (row.ipcJedec || []).join(' '),
+        (row.autoAvionics || []).join(' ')
+      ].join(' ').toLocaleLowerCase();
+      return terms.every(function (t) { return haystack.indexOf(t) !== -1; });
+    });
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
@@ -647,7 +669,8 @@
     stripTrailingRevision: stripTrailingRevision,
     filterGlossary: filterGlossary,
     filterTestMatcher: filterTestMatcher,
-    buildDlaAuthorityGuide: buildDlaAuthorityGuide
+    buildDlaAuthorityGuide: buildDlaAuthorityGuide,
+    filterEquivalencyMatrix: filterEquivalencyMatrix
   };
 
   if (typeof module !== 'undefined' && module.exports) {
