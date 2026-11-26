@@ -1717,13 +1717,14 @@
     MIL_TEST_METHODS.forEach(function (tm) {
       var subtitleParts = [tm.partLabel];
       if (tm.subGroup) subtitleParts.push(tm.subGroup);
+      if (tm.conditions) subtitleParts.push(tm.conditions);
       if (tm.note) subtitleParts.push(tm.note);
       pushEntry({
         source: 'Test Method',
         favId: 'TM:' + tm.standard + ':' + tm.baseMethod,
         number: tm.citation,
-        methodNumber: tm.method,
-        baseMethod: tm.baseMethod,
+        methodNumber: String(tm.method || '').toLocaleLowerCase(),
+        baseMethod: String(tm.baseMethod || '').toLocaleLowerCase(),
         title: tm.title,
         subtitle: subtitleParts.join(' · '),
         metadata: tm.standard + ' · ' + tm.pdfFile,
@@ -1731,10 +1732,10 @@
           tm.standard, tm.method, tm.baseMethod,
           'method ' + tm.method, 'method ' + tm.baseMethod,
           'tm ' + tm.baseMethod, 'tm' + tm.baseMethod,
-          tm.citation, tm.title, tm.part, tm.partLabel, tm.subGroup, tm.pdfFile, tm.note, 'test method dla'
+          tm.citation, tm.title, tm.conditions, tm.part, tm.partLabel, tm.subGroup, tm.pdfFile, tm.note, 'test method'
         ].filter(Boolean).join(' '),
         url: tm.url,
-        actionLabel: tm.isDirectPdf ? ('Open ' + tm.pdfFile + ' ↗') : 'View DLA MIL-STD-202 ↗',
+        actionLabel: tm.isDirectPdf ? ('Open ' + tm.pdfFile + ' ↗') : ('Open ' + tm.pdfFile + ' ↗'),
         related: [tm.standard]
       });
     });
@@ -1767,7 +1768,7 @@
   function searchUnifiedRecords(query, source, favoritesOnly) {
     var index = ensureGlobalSearchIndex();
     var trimmedLower = String(query || '').trim().toLocaleLowerCase();
-    var normalizedMethodQuery = trimmedLower.replace(/^(?:method|tm)\s*/i, '').trim();
+    var normalizedMethodQuery = trimmedLower.replace(/^(?:method|tm|section|sec\.?)\s*/i, '').trim();
     var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
     var compactTerms = terms.map(Utils.normalizeUnifiedSearchText);
     var compactQuery = Utils.normalizeUnifiedSearchText(query);
@@ -1783,7 +1784,8 @@
       }
       var score = terms.length ? Utils.scoreSearchMatch(record, terms, compactTerms, compactQuery) : 0;
       if (record.source === 'Test Method' && normalizedMethodQuery) {
-        if (record.methodNumber === normalizedMethodQuery) score += 220;
+        var normMethod = (record.methodNumber || '').replace(/^section\s+/i, '');
+        if (record.methodNumber === normalizedMethodQuery || record.methodNumber === trimmedLower || normMethod === normalizedMethodQuery) score += 220;
         else if (record.baseMethod === normalizedMethodQuery) score += 160;
       }
       matches.push({ record: record, score: score });
@@ -2781,7 +2783,7 @@
     if (!decoded) {
       var none = document.createElement('p');
       none.className = 'tools-placeholder';
-      none.textContent = 'Could not recognize "' + raw + '" as a DLA SMD PIN, JAN M38510, Mil-Spec, IPC/J-STD, JEDEC, or NASA identifier. Try Search all instead.';
+      none.textContent = 'Could not recognize "' + raw + '" as a DLA SMD, JAN/JANTX/JANS discrete, M55342 resistor, CDR/M39003/M39014 capacitor, D38999 connector, Mil-Spec, IPC/J-STD, JEDEC, or NASA identifier. Try Search all instead.';
       output.appendChild(none);
       if (activeTabId === 'tab-tools') syncUrlHash();
       return;
@@ -3600,10 +3602,155 @@
           appendCell(tr, row.whenToUse, false);
         }
       ));
+    } else if (activeCheatSheet === 'screening') {
+      var sLinks = document.createElement('div');
+      sLinks.className = 'cheat-sheet-links';
+      var sLbl = document.createElement('span');
+      sLbl.textContent = 'Governing standards:';
+      sLinks.appendChild(sLbl);
+      ['MIL-STD-883', 'MIL-PRF-38535', 'MIL-STD-750', 'MIL-PRF-19500', 'JS-002-2025'].forEach(function (s) {
+        sLinks.appendChild(createStandardChipButton(s));
+      });
+      container.appendChild(sLinks);
+
+      var hFlow = document.createElement('h3');
+      hFlow.className = 'cheat-sheet-subheading';
+      hFlow.textContent = 'MIL-STD-883 TM 5004 — 100% Screening Flow (Class B / QML-Q vs. Class S / QML-V)';
+      container.appendChild(hFlow);
+      container.appendChild(buildCheatTable(
+        ['Screening Step', 'Test Method', 'Class B (QML-Q / M)', 'Class S (QML-V Spaceflight)'],
+        ENGINEERING_CHEAT_SHEETS.screeningFlow883 || [],
+        function (tr, row) {
+          appendCell(tr, row.step, true);
+          var mTd = document.createElement('td');
+          mTd.appendChild(createStandardChipButton(row.method));
+          tr.appendChild(mTd);
+          appendCell(tr, row.classB, false);
+          appendCell(tr, row.classS, false);
+        }
+      ));
+
+      var hQci = document.createElement('h3');
+      hQci.className = 'cheat-sheet-subheading';
+      hQci.textContent = 'MIL-STD-883 TM 5005 — Qualification & Quality Conformance Inspection (Groups A–E)';
+      container.appendChild(hQci);
+      container.appendChild(buildCheatTable(
+        ['Group', 'Scope', 'Frequency', 'Representative Tests', 'Key Methods'],
+        ENGINEERING_CHEAT_SHEETS.qciGroups883 || [],
+        function (tr, row) {
+          appendCell(tr, row.group, true);
+          appendCell(tr, row.scope, true);
+          appendCell(tr, row.frequency, false);
+          appendCell(tr, row.keyTests, false);
+          var methodsTd = document.createElement('td');
+          var wrap = document.createElement('div');
+          wrap.className = 'equiv-chip-list';
+          (row.methods || []).forEach(function (mName) {
+            wrap.appendChild(createStandardChipButton(mName));
+          });
+          methodsTd.appendChild(wrap);
+          tr.appendChild(methodsTd);
+        }
+      ));
+
+      var h19500 = document.createElement('h3');
+      h19500.className = 'cheat-sheet-subheading';
+      h19500.textContent = 'MIL-PRF-19500 Discrete Semiconductor Quality Tiers (JAN / JANTX / JANTXV / JANS)';
+      container.appendChild(h19500);
+      container.appendChild(buildCheatTable(
+        ['Quality Level', 'Spec', '100% Screening & Controls', 'Burn-In', 'PDA', 'Typical Application'],
+        ENGINEERING_CHEAT_SHEETS.screeningTiers19500 || [],
+        function (tr, row) {
+          appendCell(tr, row.level, true);
+          var specTd = document.createElement('td');
+          specTd.appendChild(createStandardChipButton(row.spec));
+          tr.appendChild(specTd);
+          appendCell(tr, row.screen100, false);
+          appendCell(tr, row.burnIn, false);
+          appendCell(tr, row.pda, true);
+          appendCell(tr, row.typicalUse, false);
+        }
+      ));
+
+      var stress = ENGINEERING_CHEAT_SHEETS.stressConditions883 || {};
+
+      var h2001 = document.createElement('h3');
+      h2001.className = 'cheat-sheet-subheading';
+      h2001.textContent = 'TM 2001.4 Constant Acceleration (A–J) & TM 2002.5 Mechanical Shock (A–G)';
+      container.appendChild(h2001);
+      var mechGrid = document.createElement('div');
+      mechGrid.className = 'cheat-sheet-two-col';
+      mechGrid.appendChild(buildCheatTable(
+        ['TM 2001 Cond', 'Stress (g)', 'Typical Use'],
+        stress.constantAccel2001 || [],
+        function (tr, row) {
+          appendCell(tr, row.cond, true);
+          appendCell(tr, row.level, true);
+          appendCell(tr, row.note, false);
+        }
+      ));
+      mechGrid.appendChild(buildCheatTable(
+        ['TM 2002 Cond', 'Peak (g)', 'Pulse', 'Typical Use'],
+        stress.mechShock2002 || [],
+        function (tr, row) {
+          appendCell(tr, row.cond, true);
+          appendCell(tr, row.peak, true);
+          appendCell(tr, row.duration, false);
+          appendCell(tr, row.note, false);
+        }
+      ));
+      container.appendChild(mechGrid);
+
+      var h1010 = document.createElement('h3');
+      h1010.className = 'cheat-sheet-subheading';
+      h1010.textContent = 'TM 1010.9 Temperature Cycling (Air) & TM 1011.10 Thermal Shock (Liquid)';
+      container.appendChild(h1010);
+      container.appendChild(buildCheatTable(
+        ['Method', 'Condition', 'Cold Extreme', 'Hot Extreme', 'Cycle & Dwell Parameters'],
+        stress.tempThermal1010 || [],
+        function (tr, row) {
+          appendCell(tr, row.method, true);
+          appendCell(tr, row.cond, true);
+          appendCell(tr, row.low, false);
+          appendCell(tr, row.high, false);
+          appendCell(tr, row.note, false);
+        }
+      ));
+
+      var h1014 = document.createElement('h3');
+      h1014.className = 'cheat-sheet-subheading';
+      h1014.textContent = 'TM 1014.19 Hermetic Seal Conditions (Fine & Gross Leak)';
+      container.appendChild(h1014);
+      container.appendChild(buildCheatTable(
+        ['Condition', 'Leak Type', 'Test Medium', 'Application Notes'],
+        stress.seal1014 || [],
+        function (tr, row) {
+          appendCell(tr, row.cond, true);
+          appendCell(tr, row.kind, true);
+          appendCell(tr, row.medium, false);
+          appendCell(tr, row.note, false);
+        }
+      ));
+
+      var hEsd = document.createElement('h3');
+      hEsd.className = 'cheat-sheet-subheading';
+      hEsd.textContent = 'ESD Sensitivity Classes — TM 3015.9 / JS-001 (HBM) & JS-002 (CDM)';
+      container.appendChild(hEsd);
+      container.appendChild(buildCheatTable(
+        ['HBM Class', 'HBM Threshold (100 pF / 1.5 kΩ)', 'CDM Class (JS-002)', 'CDM Threshold', 'Handling & Control Guidance'],
+        stress.esdClasses || [],
+        function (tr, row) {
+          appendCell(tr, row.hbmClass, true);
+          appendCell(tr, row.hbmRange, false);
+          appendCell(tr, row.cdmClass, true);
+          appendCell(tr, row.cdmRange, false);
+          appendCell(tr, row.guidance, false);
+        }
+      ));
     }
   }
 
-  /* -------------------- MIL-STD-883 / MIL-STD-750 / MIL-STD-202 Test Methods Browser -------------------- */
+  /* -------------------- Complete Test Methods Directory (883 / 750 / 202 / 810H / 461G / DO-160G) -------------------- */
 
   function renderTestMethodPartLinks() {
     var container = document.getElementById('testMethodPartLinks');
@@ -3653,8 +3800,8 @@
       dlaPage.href = std.dlaPageUrl;
       dlaPage.target = '_blank';
       dlaPage.rel = 'noopener noreferrer';
-      dlaPage.textContent = 'DLA ' + std.id + ' page ↗';
-      bindRecentTracking(dlaPage, std.id + ' DLA Index', std.dlaPageUrl, 'DLA');
+      dlaPage.textContent = (std.sourceLinkLabel || ('DLA ' + std.id + ' page')) + ' ↗';
+      bindRecentTracking(dlaPage, std.id + ' Official Source', std.dlaPageUrl, 'Test Method');
       links.appendChild(dlaPage);
 
       group.appendChild(links);
@@ -3750,6 +3897,12 @@
       var titleEl = document.createElement('strong');
       appendHighlightedText(titleEl, tm.title, terms);
       titleTd.appendChild(titleEl);
+      if (tm.conditions) {
+        var condLine = document.createElement('span');
+        condLine.className = 'tm-conditions-summary';
+        appendHighlightedText(condLine, tm.conditions, terms);
+        titleTd.appendChild(condLine);
+      }
       if (tm.subGroup || tm.note) {
         var metaLine = document.createElement('span');
         metaLine.className = 'tm-title-meta' + (tm.note && /Cancelled|Superseded/i.test(tm.note) ? ' is-warning' : '');
@@ -3791,8 +3944,8 @@
       openLink.href = tm.url;
       openLink.target = '_blank';
       openLink.rel = 'noopener noreferrer';
-      openLink.textContent = tm.isDirectPdf ? (tm.pdfFile + ' ↗') : 'DLA 202 list ↗';
-      openLink.title = 'Open ' + tm.standard + ' ' + tm.part + ' (' + tm.pdfFile + ') on DLA';
+      openLink.textContent = tm.actionLabel || (tm.isDirectPdf ? (tm.pdfFile + ' ↗') : (tm.pdfFile + ' ↗'));
+      openLink.title = 'Open ' + tm.standard + ' ' + tm.part + ' (' + tm.pdfFile + ')';
       bindRecentTracking(openLink, tm.citation + ' — ' + tm.title, tm.url, 'Test Method');
       actions.appendChild(openLink);
 
@@ -3804,7 +3957,7 @@
     document.getElementById('testMethodsResultCount').textContent =
       'Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString() +
       ' matching test method' + (matches.length === 1 ? '' : 's') +
-      ' (' + MIL_TEST_METHODS.length.toLocaleString() + ' indexed across MIL-STD-883, MIL-STD-750 & MIL-STD-202)';
+      ' (' + MIL_TEST_METHODS.length.toLocaleString() + ' indexed across MIL-STD-883, 750, 202, 810H, 461G & RTCA DO-160G)';
 
     var hasMore = shown.length < matches.length;
     var loadMoreBtn = document.getElementById('testMethodsLoadMore');
@@ -3819,9 +3972,9 @@
 
   function exportTestMethodsCsv() {
     if (!lastTestMethodMatches.length) return;
-    var headers = ['Standard', 'Method', 'Base Method', 'Title', 'Part', 'Sub-Group', 'DLA File', 'URL', 'Notes'];
+    var headers = ['Standard', 'Method', 'Base Method', 'Title', 'Conditions / Range', 'Part', 'Sub-Group', 'Source File', 'URL', 'Notes'];
     var rows = lastTestMethodMatches.map(function (tm) {
-      return [tm.standard, tm.method, tm.baseMethod, tm.title, tm.partLabel, tm.subGroup, tm.pdfFile, tm.url, tm.note];
+      return [tm.standard, tm.method, tm.baseMethod, tm.title, tm.conditions || '', tm.partLabel, tm.subGroup, tm.pdfFile, tm.url, tm.note];
     });
     Storage.downloadFile('mil-std-test-methods.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
     showToast('Exported ' + lastTestMethodMatches.length.toLocaleString() + ' test methods to CSV.');
@@ -3830,7 +3983,7 @@
   function copyTestMethodsMarkdown() {
     if (!lastTestMethodMatches.length) return;
     var subset = lastTestMethodMatches.slice(0, 200);
-    var headers = ['Citation', 'Title', 'Part', 'DLA PDF'];
+    var headers = ['Citation', 'Title', 'Part', 'Official Source'];
     var rows = subset.map(function (tm) {
       return [tm.citation, tm.title, tm.partLabel, tm.url];
     });
@@ -3844,15 +3997,16 @@
   function getPaletteCommands() {
     return [
       { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, Test Methods, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
-      { type: 'Guide', title: 'MIL-STD-883 / 750 / 202 Test Methods (355 methods → DLA PDFs)', sub: 'Complete test method index linking straight to std883-1..5.pdf & std750-1..5.pdf', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('testMethodSearchInput').focus(); } },
+      { type: 'Guide', title: 'Test Methods Directory (426 methods: 883 · 750 · 202 · 810H · 461G · DO-160G)', sub: 'Component DLA PDFs (std883/std750) plus system-level 810H, 461G EMI & DO-160G sections', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('testMethodSearchInput').focus(); } },
       { type: 'Tab', title: 'IPC standards lifecycle', sub: '54 IPC & J-STD specs across design, fab, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
       { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
       { type: 'Tab', title: 'NASA & industry references', sub: 'NASA All Standards, DoD ASSIST, SAE, RTCA, ECSS, Automotive & ESDA', run: function () { activatePrimaryTab('tab-industry', false); industrySearchInput.focus(); } },
       { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
-      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD PINs, audit RFP/drawing notes, and link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
-      { type: 'Tab', title: 'Reference & guides (Test Methods · Equivalency · Cheat Sheets · Glossary)', sub: '883/750/202 test methods, DoD/NASA/ECSS/IPC/Auto matrix, QML/MSL/Class tables, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodSearchInput').focus(); } },
+      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault)', sub: 'Decode SMD, JAN, M55342, CDR, D38999 PINs, audit RFP notes & link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
+      { type: 'Tab', title: 'Reference & guides (Test Methods · Equivalency · Cheat Sheets · Glossary)', sub: '883/750/202/810H/461G/DO-160G methods, screening tables, equivalency matrix & acronyms', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('testMethodSearchInput').focus(); } },
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('equivalencySection').scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('equivSearchInput').focus(); } },
-      { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · IPC Class · MSL · Finishes/Vias)', sub: 'Compact engineering tables for design & spec reviews', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('cheatSheetsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · Screening & Conditions · IPC · MSL · Vias)', sub: 'TM 5004/5005, 19500 JAN/JANS, 2001/2002/1010/1014/3015 conditions, QML, IPC & MSL tables', run: function () { activatePrimaryTab('tab-guides', false); document.getElementById('cheatSheetsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      { type: 'Guide', title: '883 / 750 / 19500 Screening Flows & Stress Condition Lookup Tables', sub: 'TM 5004 Class B vs S, TM 5005 Groups A–E, JAN–JANS tiers, 2001/2002/1010/1014/ESD tables', run: function () { activatePrimaryTab('tab-guides', false); renderCheatSheet('screening'); document.getElementById('cheatSheetsSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
       { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
       { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },

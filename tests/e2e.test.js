@@ -246,7 +246,20 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(150);
       out.tm2001Rows = document.querySelectorAll('#testMethodsTableBody tr').length;
       out.tm2001Title = document.querySelector('#testMethodsTableBody .tm-title-cell strong')?.textContent || '';
+      out.tm2001Conditions = document.querySelector('#testMethodsTableBody .tm-conditions-summary')?.textContent || '';
       out.tm2001Href = document.querySelector('#testMethodsTableBody .open-button')?.href || '';
+
+      tmInput.value = 'CS114';
+      tmInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.tm461Rows = document.querySelectorAll('#testMethodsTableBody tr').length;
+      out.tm461Title = document.querySelector('#testMethodsTableBody .tm-title-cell strong')?.textContent || '';
+      out.tm461Action = document.querySelector('#testMethodsTableBody .open-button')?.textContent || '';
+
+      tmInput.value = '514.8';
+      tmInput.dispatchEvent(new Event('input'));
+      await sleep(150);
+      out.tm810Title = document.querySelector('#testMethodsTableBody .tm-title-cell strong')?.textContent || '';
 
       const tmStd = document.getElementById('testMethodStandardFilter');
       tmStd.value = 'MIL-STD-750';
@@ -269,10 +282,23 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.equivDo160Rows = document.querySelectorAll('#equivTableBody tr').length;
 
       out.cheatSheetAssuranceRha = document.querySelectorAll('#cheatSheetBody .rha-card').length;
+      document.querySelector('.cheat-sheet-tab[data-sheet="screening"]').click();
+      out.cheatSheetScreeningTables = document.querySelectorAll('#cheatSheetBody table').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="msl"]').click();
       out.cheatSheetMslRows = document.querySelectorAll('#cheatSheetBody tbody tr').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="finishes"]').click();
       out.cheatSheetFinishesTables = document.querySelectorAll('#cheatSheetBody table').length;
+
+      // Verify expanded Part-Number Decoder on Tools tab resolves discretes, passives & connectors to live DLA records
+      document.getElementById('tab-tools').click();
+      document.querySelector('.decoder-example-chip[data-decode="M55342K06B10E0R"]').click();
+      await sleep(120);
+      out.decoderResistorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+      document.querySelector('.decoder-example-chip[data-decode="D38999/26WD35PN"]').click();
+      await sleep(120);
+      out.decoderConnectorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+
+      document.getElementById('tab-guides').click();
 
       out.matcherTotalCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
       out.authorityTotalCards = document.querySelectorAll('#dlaAuthorityGrid .authority-card').length;
@@ -344,18 +370,26 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.paletteGlossaryCount >= 1);
     assert.match(result.paletteGlossaryTitle, /^ELDRS/);
     assert.equal(result.tmInitialRows, 75);
-    assert.match(result.tmCountText, /355 indexed/);
+    assert.match(result.tmCountText, /426 indexed/);
     assert.equal(result.tm2001Rows, 1);
     assert.match(result.tm2001Title, /Constant acceleration/i);
+    assert.match(result.tm2001Conditions, /30,000 g/);
     assert.equal(result.tm2001Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
+    assert.equal(result.tm461Rows, 1);
+    assert.match(result.tm461Title, /bulk cable injection/i);
+    assert.match(result.tm461Action, /ASSIST 461G/);
+    assert.match(result.tm810Title, /Vibration/i);
     assert.equal(result.tm750Href, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
     assert.equal(result.globalTmFirstNumber, 'MIL-STD-883 Method 2004.7');
     assert.equal(result.globalTmFirstHref, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
     assert.equal(result.equivTotalRows, 12);
     assert.equal(result.equivDo160Rows, 3);
     assert.equal(result.cheatSheetAssuranceRha, 9);
+    assert.equal(result.cheatSheetScreeningTables, 8);
     assert.equal(result.cheatSheetMslRows, 8);
     assert.equal(result.cheatSheetFinishesTables, 2);
+    assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
+    assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.matcherTotalCards, 18);
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 50);

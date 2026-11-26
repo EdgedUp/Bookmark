@@ -146,8 +146,22 @@
     /\b5962[-MDPLRFGH]\d{5}(?:\d{2}[A-Z0-9]{3})?\b/gi,
     // JAN M38510 microcircuits
     /\bM38510\/\d{3,5}[A-Z0-9]{0,4}\b/gi,
-    // Explicit MIL-STD-883 / MIL-STD-750 / MIL-STD-202 test method callouts (e.g. "MIL-STD-883 Method 2001.4", "MIL-STD-750 TM 2052", "MIL-STD-202-107")
-    /\bMIL-STD-(?:883|750|202)[A-Z]?(?:\s*,?\s*(?:Method|TM)\s*\d{3,4}(?:\.\d+)?|-\d{3})\b/gi,
+    // MIL-PRF-19500 JAN/JANTX/JANTXV/JANS discrete semiconductor PINs
+    /\b(?:JANS|JANTXV|JANTX|JANHC|JANKC|JAN)[MDPLRFGH]?(?:1N|2N|3N|4N)\d{3,5}[A-Z0-9-]*\b/gi,
+    // MIL-PRF-55342 chip resistor PINs (e.g. M55342K06B10E0R, M55342H12B100DRT1)
+    /\b[MD]55342[EHKLM]\d{2}[BCWUTGS][A-Z0-9]{4}[CMPRSTUV][A-Z0-9]{0,2}\b/gi,
+    // MIL-PRF-55681 CDR ceramic chip capacitor PINs (e.g. CDR01BP101BKZM, CDR31BX103AKZMAT)
+    /\bCDR(?:0[1-6]|3[1-7])(?:BP|BX|BG)[0-9R]{3}[YZABC][BCDFGJKM][MNSUWYZ][CMPRS][A-Z0-9]{0,2}\b/gi,
+    // MIL-PRF-39003 / MIL-PRF-39014 slash-sheet capacitor PINs (e.g. M39003/01-6007, M39014/01-1593)
+    /\bM390(?:03|14)\/\d{2}-\d{4}[A-Z]?\b/gi,
+    // MIL-DTL-38999 circular connector PINs (e.g. D38999/26WD35PN)
+    /\bD38999\/\d{2}[WFJMTZKSYNGRC][A-HJ][A-Z0-9]{1,3}[PSABHJ][NABCDE]\b/gi,
+    // Explicit MIL-STD-883 / MIL-STD-750 / MIL-STD-202 / MIL-STD-810 test method callouts
+    /\bMIL-STD-(?:883|750|202|810)[A-Z]?(?:\s*,?\s*(?:Method|TM)\s*\d{3,4}(?:\.\d+)?|-\d{3})\b/gi,
+    // Explicit MIL-STD-461 EMI/EMC requirement callouts (e.g. "MIL-STD-461G CS114", "MIL-STD-461 RE102")
+    /\bMIL-STD-461[A-Z]?\s*,?\s*(?:(?:Method|TM)\s*)?(?:CE|CS|RE|RS)\d{3}\b/gi,
+    // Explicit RTCA DO-160 section callouts (e.g. "RTCA DO-160G Section 22", "DO-160G Sec 8")
+    /\b(?:RTCA\s+)?DO-160[A-Z]?\s*,?\s*(?:Section|Sec\.?)\s*\d{1,2}\b/gi,
     // Military specifications, standards, handbooks
     /\bMIL-(?:PRF|DTL|STD|HDBK|SPEC|[A-Z])-\d+(?:\/\d+)?[A-Z]?(?:-\d+)?\b/gi,
     // IPC & IPC/WHMA standards (including IPC-7711/7721, IPC-A-610H, IPC-6012ES, IPC-6012EA, IPC-SM-840, IPC-T-50)
@@ -240,10 +254,18 @@
         addKey(byBaseCompact, compactKey(stripped.base), record);
         var strippedClean = stripTrailingRevision(cleanPart);
         addKey(byBaseCompact, compactKey(strippedClean.base), record);
-        var tmBaseMatch = part.match(/^(MIL-STD-(?:883|750|202))\s+Method\s+(\d{3,4})(?:\.\d+)?$/i);
+        var tmBaseMatch = part.match(/^(MIL-STD-(?:883|750|202|810))[A-Z]?\s+Method\s+(\d{3,4})(?:\.\d+)?$/i);
         if (tmBaseMatch) {
           addKey(byBaseCompact, compactKey(tmBaseMatch[1] + ' Method ' + tmBaseMatch[2]), record);
           addKey(byBaseCompact, compactKey(tmBaseMatch[1] + '-' + tmBaseMatch[2]), record);
+        }
+        var emiMatch = part.match(/^(MIL-STD-461)[A-Z]?\s+((?:CE|CS|RE|RS)\d{3})$/i);
+        if (emiMatch) {
+          addKey(byBaseCompact, compactKey(emiMatch[1] + ' ' + emiMatch[2]), record);
+        }
+        var do160Match = cleanPart.match(/^(DO-160)[A-Z]?\s+Section\s+(\d{1,2})$/i);
+        if (do160Match) {
+          addKey(byBaseCompact, compactKey(do160Match[1] + ' Section ' + do160Match[2]), record);
         }
       });
     });
@@ -281,17 +303,39 @@
         }
       }
 
-      // 1b. Check if this is an explicit MIL-STD-883 / 750 / 202 test method callout
-      var tmCallout = raw.match(/^MIL-STD-(883|750|202)[A-Z]?(?:\s*,?\s*(?:Method|TM)\s*(\d{3,4}(?:\.\d+)?)|-(\d{3}))$/i);
+      // 1b. Check explicit MIL-STD-883 / 750 / 202 / 810, MIL-STD-461, and RTCA DO-160 test method callouts
+      var tmLookupKeys = [];
+      var tmCallout = raw.match(/^MIL-STD-(883|750|202|810)([A-Z])?(?:\s*,?\s*(?:Method|TM)\s*(\d{3,4}(?:\.\d+)?)|-(\d{3}))$/i);
+      var emiCallout = !tmCallout && raw.match(/^MIL-STD-461[A-Z]?\s*,?\s*(?:(?:Method|TM)\s*)?((?:CE|CS|RE|RS)\d{3})$/i);
+      var do160Callout = !tmCallout && !emiCallout && raw.match(/^(?:RTCA\s+)?DO-160[A-Z]?\s*,?\s*(?:Section|Sec\.?)\s*(\d{1,2})$/i);
+
       if (!match && tmCallout) {
         var tmStd = 'MIL-STD-' + tmCallout[1];
-        var tmNum = tmCallout[2] || tmCallout[3];
+        var tmStdRev = tmCallout[1] === '810' ? 'MIL-STD-810H' : tmStd;
+        var tmNum = tmCallout[3] || tmCallout[4];
         var tmBase = tmNum.split('.')[0];
-        var tmLookupKeys = [
+        tmLookupKeys = [
+          compactKey(tmStdRev + ' Method ' + tmNum),
           compactKey(tmStd + ' Method ' + tmNum),
           compactKey(tmStd + '-' + tmBase),
           compactKey(tmStd + ' Method ' + tmBase)
         ];
+      } else if (!match && emiCallout) {
+        var emiCode = emiCallout[1].toLocaleUpperCase();
+        tmLookupKeys = [
+          compactKey('MIL-STD-461G ' + emiCode),
+          compactKey('MIL-STD-461 ' + emiCode)
+        ];
+      } else if (!match && do160Callout) {
+        var secNum = do160Callout[1];
+        tmLookupKeys = [
+          compactKey('RTCA DO-160G Section ' + secNum),
+          compactKey('DO-160G Section ' + secNum),
+          compactKey('DO-160 Section ' + secNum)
+        ];
+      }
+
+      if (!match && tmLookupKeys.length) {
         for (var tk = 0; tk < tmLookupKeys.length; tk++) {
           var tmHits = byCompact.get(tmLookupKeys[tk]) || byBaseCompact.get(tmLookupKeys[tk]);
           if (tmHits && tmHits.length) {
@@ -301,7 +345,30 @@
               note = match.number + ' — ' + match.subtitle;
             } else {
               status = 'matched';
-              note = 'Resolved to ' + match.number + ' (' + match.title + ') · ' + (match.metadata || 'DLA PDF') + '.';
+              note = 'Resolved to ' + match.number + ' (' + match.title + ') · ' + (match.metadata || 'Official source') + '.';
+            }
+            break;
+          }
+        }
+      }
+
+      // 1c. Resolve military discrete, passive, and connector PINs to their governing DLA specification
+      if (!match) {
+        var pinSpecMap = [
+          { re: /^(?:JANS|JANTXV|JANTX|JANHC|JANKC|JAN)[MDPLRFGH]?(?:1N|2N|3N|4N)\d{3,5}/i, spec: 'MIL-PRF-19500', label: 'MIL-PRF-19500 discrete semiconductor PIN' },
+          { re: /^[MD]55342[EHKLM]\d{2}[BCWUTGS]/i, spec: 'MIL-PRF-55342', label: 'MIL-PRF-55342 chip resistor PIN' },
+          { re: /^CDR(?:0[1-6]|3[1-7])(?:BP|BX|BG)/i, spec: 'MIL-PRF-55681', label: 'MIL-PRF-55681 ceramic chip capacitor PIN' },
+          { re: /^M39003\/\d{2}-\d{4}/i, spec: 'MIL-PRF-39003', label: 'MIL-PRF-39003 tantalum capacitor PIN' },
+          { re: /^M39014\/\d{2}-\d{4}/i, spec: 'MIL-PRF-39014', label: 'MIL-PRF-39014 ceramic capacitor PIN' },
+          { re: /^D38999\/\d{2}[WFJMTZKSYNGRC]/i, spec: 'MIL-DTL-38999', label: 'MIL-DTL-38999 circular connector PIN' }
+        ];
+        for (var pm = 0; pm < pinSpecMap.length; pm++) {
+          if (pinSpecMap[pm].re.test(raw)) {
+            var specHits = byCompact.get(compactKey(pinSpecMap[pm].spec)) || byBaseCompact.get(compactKey(pinSpecMap[pm].spec));
+            if (specHits && specHits.length) {
+              match = specHits[0];
+              status = 'matched';
+              note = 'Resolved ' + pinSpecMap[pm].label + ' to governing DLA spec ' + match.number + '.';
             }
             break;
           }
@@ -451,6 +518,288 @@
           { code: m[6], label: 'Lead Finish', meaning: LEAD_FINISHES[m[6]] || 'Lead finish ' + m[6], tone: 'neutral' }
         ],
         catalogMatch: findCatalogMatch('MIL-PRF-38535')
+      };
+    }
+
+    // 2b. MIL-PRF-19500 Discrete Semiconductors: JANTXV2N2222A, JANS1N4148-1, JANSR2N7470, JANTXVR2N3904UB, JANHC2N2222A
+    if ((m = upper.match(/^(JANS|JANTXV|JANTX|JANHC|JANKC|JAN)([MDPLRFGH])?((?:1N|2N|3N|4N)\d{3,5})([A-Z])?(?:(UB[A-Z]{0,2}|U[A234SR]|SMD[\d.]*|LCC)|(-\d))?$/))) {
+      var janLevelMap = {
+        JAN: 'JAN — Basic QPL military qualification (Group A/B/C lot sampling; no 100% burn-in)',
+        JANTX: 'JANTX — 100% screened military discrete (temp cycle, burn-in, seal, PDA ≤ 10%)',
+        JANTXV: 'JANTXV — JANTX screening + 100% pre-cap internal visual inspection',
+        JANS: 'JANS — Spaceflight-grade discrete (wafer lot acceptance, PIND, X-ray, 240 hr burn-in, PDA ≤ 5%)',
+        JANHC: 'JANHC — Class H (military) qualified unencapsulated semiconductor die element',
+        JANKC: 'JANKC — Class K (space) qualified unencapsulated semiconductor die element'
+      };
+      var jedecPrefixMap = {
+        '1N': 'Diode / Rectifier / Zener / TVS (1N series)',
+        '2N': 'Transistor / MOSFET / BJT / Thyristor (2N series)',
+        '3N': 'Dual-Gate / 4-Terminal Semiconductor (3N series)',
+        '4N': 'Optocoupler / Optoelectronic Device (4N series)'
+      };
+      var janPkgMap = {
+        UB: 'Ceramic 3-pad surface-mount LCC package (UB)',
+        UBC: 'Ceramic LCC with ceramic lid (UBC)',
+        UA: 'Ceramic 4-pad surface-mount LCC package (UA)',
+        U2: 'Surface-mount leadless ceramic package (U2)',
+        U3: 'Surface-mount leadless ceramic package (U3)',
+        U4: 'Surface-mount leadless ceramic package (U4)',
+        US: 'Surface-mount MELF / round-body diode package (US)',
+        UR: 'Surface-mount MELF / glass-body diode package (UR)',
+        LCC: 'Leadless Chip Carrier (LCC)',
+        SMD: 'Surface-mount power package (SMD)'
+      };
+      var jedecType = m[3] + (m[4] || '');
+      var janSegs = [
+        { code: m[1], label: 'Quality Level', meaning: janLevelMap[m[1]] || ('MIL-PRF-19500 level ' + m[1]), tone: m[1] === 'JANS' || m[1] === 'JANKC' ? 'gold' : 'blue' }
+      ];
+      if (m[2]) {
+        janSegs.push({ code: m[2], label: 'RHA Level', meaning: RHA_LEVELS[m[2]] || ('Radiation designator ' + m[2]), tone: 'teal' });
+      }
+      janSegs.push({
+        code: jedecType,
+        label: 'JEDEC Type',
+        meaning: jedecType + ' — ' + (jedecPrefixMap[m[3].slice(0, 2)] || 'Discrete semiconductor'),
+        tone: 'blue'
+      });
+      if (m[5]) {
+        var pkgKey = m[5].indexOf('SMD') === 0 ? 'SMD' : m[5];
+        janSegs.push({ code: m[5], label: 'Package', meaning: janPkgMap[pkgKey] || ('Surface-mount / package variant ' + m[5]), tone: 'neutral' });
+      }
+      if (m[6]) {
+        janSegs.push({ code: m[6], label: 'Construction', meaning: m[6] === '-1' ? 'Metallurgical bond / improved construction (-1)' : ('Construction variant ' + m[6]), tone: 'neutral' });
+      }
+      return {
+        input: input,
+        kind: 'MIL-PRF-19500 Discrete Semiconductor PIN',
+        governingSpec: 'MIL-PRF-19500 / MIL-STD-750',
+        baseNumber: 'MIL-PRF-19500',
+        segments: janSegs,
+        catalogMatch: findCatalogMatch('MIL-PRF-19500')
+      };
+    }
+
+    // 2c. MIL-PRF-55342 Chip Resistors: M55342K06B10E0R, M55342H12B100DRT1, D55342K07B49D9S
+    if ((m = upper.match(/^([MD]55342)([EHKLM])(\d{2})([BCWUTGS])([A-Z0-9]{4})([CMPRSTUV])([A-Z0-9]{1,2})?$/))) {
+      var r55342Tcr = {
+        E: '±25 ppm/°C (Thin film precision)',
+        H: '±50 ppm/°C (Thin film)',
+        K: '±100 ppm/°C (Thin/thick film)',
+        L: '±200 ppm/°C',
+        M: '±300 ppm/°C'
+      };
+      var r55342Size = {
+        '01': 'RM0502 (0.050 × 0.025 in · ~50 mW)',
+        '02': 'RM0505 (0.055 × 0.050 in · ~125 mW)',
+        '03': 'RM1005 (0.105 × 0.050 in · ~200 mW)',
+        '04': 'RM1505 (0.155 × 0.050 in · ~150 mW)',
+        '05': 'RM2208 (0.230 × 0.075 in · ~225 mW)',
+        '06': 'RM0705 (0.080 × 0.050 in · ~150 mW)',
+        '07': 'RM1206 (0.126 × 0.063 in · ~250 mW)',
+        '08': 'RM2010 (0.209 × 0.098 in · ~800 mW)',
+        '09': 'RM2512 (0.259 × 0.124 in · ~1.0 W)',
+        '10': 'RM1010 (0.105 × 0.100 in · ~500 mW)',
+        '11': 'RM0402 (0.042 × 0.022 in · ~50 mW)',
+        '12': 'RM0603 (0.064 × 0.032 in · ~100 mW)'
+      };
+      var r55342Term = {
+        B: 'Solderable nickel barrier with SnPb solder coating (wraparound)',
+        C: 'Pre-tinned SnPb over nickel barrier (solderable)',
+        W: 'Wire-bondable gold (Au) — hybrid assembly',
+        U: 'Epoxy-bondable Pt/Pd/Ag — conductive adhesive',
+        T: 'Space-level solderable nickel barrier w/SnPb (100% Group A)',
+        G: 'Gold over nickel barrier (wire/epoxy/solderable)',
+        S: 'Solderable termination (verify SnPb vs Pb-free on slash sheet)'
+      };
+      var r55342TolUnit = {
+        A: { tol: '±0.1%', unit: 'Ω' }, B: { tol: '±0.1%', unit: 'kΩ' }, C: { tol: '±0.1%', unit: 'MΩ' },
+        D: { tol: '±1%', unit: 'Ω' }, E: { tol: '±1%', unit: 'kΩ' }, F: { tol: '±1%', unit: 'MΩ' },
+        G: { tol: '±2%', unit: 'Ω' }, H: { tol: '±2%', unit: 'kΩ' }, T: { tol: '±2%', unit: 'MΩ' },
+        J: { tol: '±5%', unit: 'Ω' }, K: { tol: '±5%', unit: 'kΩ' }, L: { tol: '±5%', unit: 'MΩ' },
+        M: { tol: '±10%', unit: 'Ω' }, N: { tol: '±10%', unit: 'kΩ' }, P: { tol: '±10%', unit: 'MΩ' }
+      };
+      var r55342FailRate = {
+        C: 'Non-ER (Non-Established Reliability)',
+        M: '1.0% / 1,000 hr failure rate (ER Level M)',
+        P: '0.1% / 1,000 hr failure rate (ER Level P)',
+        R: '0.01% / 1,000 hr failure rate (ER Level R)',
+        S: '0.001% / 1,000 hr failure rate (ER Level S)',
+        T: 'Space Level (100% screening, Group A/B, NASA Level 1)',
+        U: 'Non-ER (COTS/reliability verification)',
+        V: 'Space Level (verified per slash sheet)'
+      };
+      var valCode = m[5];
+      var valMeaning = 'Resistance & tolerance code ' + valCode;
+      var letterMatch = valCode.match(/[A-Z]/);
+      if (letterMatch && r55342TolUnit[letterMatch[0]]) {
+        var ltr = letterMatch[0];
+        var idx = valCode.indexOf(ltr);
+        var info = r55342TolUnit[ltr];
+        var numStr;
+        if (idx === 0) numStr = '0.' + valCode.slice(1);
+        else if (idx === 3) numStr = valCode.slice(0, 3);
+        else numStr = valCode.slice(0, idx) + '.' + valCode.slice(idx + 1);
+        valMeaning = numStr + ' ' + info.unit + ' ' + info.tol + ' (letter ' + ltr + ' marks decimal, unit & tolerance)';
+      }
+      var rSegs = [
+        { code: m[1], label: 'Spec Prefix', meaning: m[1].charAt(0) === 'D' ? 'D55342 — MIL-PRF-55342 slash-sheet chip resistor (DLA drawing)' : 'M55342 — MIL-PRF-55342 Established Reliability chip resistor', tone: 'blue' },
+        { code: m[2], label: 'TCR', meaning: r55342Tcr[m[2]] || ('Characteristic ' + m[2]), tone: 'teal' },
+        { code: m[3], label: 'Case Size', meaning: r55342Size[m[3]] || ('MIL-PRF-55342/' + m[3] + ' case size'), tone: 'neutral' },
+        { code: m[4], label: 'Termination', meaning: r55342Term[m[4]] || ('Termination style ' + m[4]), tone: 'neutral' },
+        { code: valCode, label: 'Value & Tol', meaning: valMeaning, tone: 'blue' },
+        { code: m[6], label: 'Reliability', meaning: r55342FailRate[m[6]] || ('Product level ' + m[6]), tone: m[6] === 'T' || m[6] === 'S' ? 'gold' : 'teal' }
+      ];
+      if (m[7]) {
+        rSegs.push({ code: m[7], label: 'Packaging', meaning: 'Packaging / option suffix ' + m[7] + ' (e.g., T/T1/TR = tape & reel, W/WS = waffle pack)', tone: 'neutral' });
+      }
+      return {
+        input: input,
+        kind: 'MIL-PRF-55342 Military Chip Resistor PIN',
+        governingSpec: 'MIL-PRF-55342 (Slash Sheet /' + m[3] + ')',
+        baseNumber: 'MIL-PRF-55342',
+        segments: rSegs,
+        catalogMatch: findCatalogMatch('MIL-PRF-55342')
+      };
+    }
+
+    // 2d. MIL-PRF-55681 Ceramic Chip Capacitors (CDR): CDR01BP101BKZM, CDR31BX103AKZMAT
+    if ((m = upper.match(/^(CDR(?:0[1-6]|3[1-7]))(BP|BX|BG)([0-9R]{3})([YZABC])([BCDFGJKM])([MNSUWYZ])([CMPRS])([A-Z0-9]{1,2})?$/))) {
+      var cdrSize = {
+        CDR01: '0805 case (0.080 × 0.050 in)', CDR02: '1805 case (0.180 × 0.050 in)',
+        CDR03: '1808 case (0.180 × 0.080 in)', CDR04: '1812 case (0.180 × 0.125 in)',
+        CDR05: '1825 case (0.180 × 0.250 in)', CDR06: '2225 case (0.225 × 0.250 in)',
+        CDR31: '0805 case (metric/modern slash sheet)', CDR32: '1206 case (0.126 × 0.063 in)',
+        CDR33: '1210 case (0.126 × 0.098 in)', CDR34: '1812 case (0.177 × 0.126 in)',
+        CDR35: '1825 case (0.177 × 0.252 in)'
+      };
+      var cdrDiel = {
+        BP: 'BP (C0G/NP0) — 0 ±30 ppm/°C, −55 to +125 °C (ultra-stable)',
+        BX: 'BX (X7R-like) — ±15% (0 VDC), +15%/−25% (rated VDC), −55 to +125 °C',
+        BG: 'BG — 0 +90/−20 ppm/°C, −55 to +125 °C'
+      };
+      var cdrVolt = { Y: '16 VDC', Z: '25 VDC', A: '50 VDC', B: '100 VDC', C: '200 VDC' };
+      var cdrTol = { B: '±0.1 pF', C: '±0.25 pF', D: '±0.5 pF', F: '±1%', G: '±2%', J: '±5%', K: '±10%', M: '±20%' };
+      var cdrTerm = {
+        M: 'Palladium-silver (Pd/Ag)', N: 'Silver-nickel-gold (Ag-Ni-Au)',
+        S: 'Solder coated (≥4% Pb)', U: 'Base metallization + barrier + solder coated (≥4% Pb)',
+        W: 'Base metallization + barrier + SnPb plated', Y: 'Base metallization + barrier + 100% Sn (tin whisker review)',
+        Z: 'Base metallization + barrier + SnPb tinned (≥4% Pb)'
+      };
+      var cdrFr = {
+        C: 'Non-ER', M: '1.0% / 1,000 hr (Level M)', P: '0.1% / 1,000 hr (Level P)',
+        R: '0.01% / 1,000 hr (Level R)', S: '0.001% / 1,000 hr (Level S)'
+      };
+      var capCode = m[3];
+      var capMeaning = capCode + ' pF code';
+      if (capCode.indexOf('R') !== -1) {
+        capMeaning = capCode.replace('R', '.') + ' pF';
+      } else {
+        var pf = parseInt(capCode.slice(0, 2), 10) * Math.pow(10, parseInt(capCode.charAt(2), 10));
+        if (pf >= 1000000) capMeaning = (pf / 1000000) + ' µF (' + pf.toLocaleString() + ' pF)';
+        else if (pf >= 1000) capMeaning = (pf / 1000) + ' nF (' + (pf / 1000000) + ' µF / ' + pf.toLocaleString() + ' pF)';
+        else capMeaning = pf + ' pF';
+      }
+      var cdrSegs = [
+        { code: m[1], label: 'Style & Size', meaning: m[1] + ' — ' + (cdrSize[m[1]] || 'MIL-PRF-55681 ceramic chip style'), tone: 'blue' },
+        { code: m[2], label: 'Dielectric', meaning: cdrDiel[m[2]] || m[2], tone: 'teal' },
+        { code: capCode, label: 'Capacitance', meaning: capMeaning, tone: 'blue' },
+        { code: m[4], label: 'Rated Voltage', meaning: cdrVolt[m[4]] || ('Voltage code ' + m[4]), tone: 'neutral' },
+        { code: m[5], label: 'Tolerance', meaning: cdrTol[m[5]] || ('Tolerance code ' + m[5]), tone: 'neutral' },
+        { code: m[6], label: 'Termination', meaning: cdrTerm[m[6]] || ('Termination ' + m[6]), tone: 'neutral' },
+        { code: m[7], label: 'Failure Rate', meaning: cdrFr[m[7]] || ('Level ' + m[7]), tone: m[7] === 'S' || m[7] === 'R' ? 'gold' : 'teal' }
+      ];
+      if (m[8]) {
+        cdrSegs.push({ code: m[8], label: 'Option / Pack', meaning: 'Packaging / option code ' + m[8] + ' (e.g., AT/AR = tape & reel, AB = bulk)', tone: 'neutral' });
+      }
+      return {
+        input: input,
+        kind: 'MIL-PRF-55681 Ceramic Chip Capacitor (CDR)',
+        governingSpec: 'MIL-PRF-55681',
+        baseNumber: 'MIL-PRF-55681',
+        segments: cdrSegs,
+        catalogMatch: findCatalogMatch('MIL-PRF-55681')
+      };
+    }
+
+    // 2e. MIL-PRF-39003 (Tantalum) & MIL-PRF-39014 (Ceramic) Slash-Sheet Capacitors: M39003/01-6007, M39014/01-1593
+    if ((m = upper.match(/^(M39003|M39014)\/(\d{2})-(\d{4})([A-Z])?$/))) {
+      var isTant = m[1] === 'M39003';
+      var capSpec = isTant ? 'MIL-PRF-39003' : 'MIL-PRF-39014';
+      var slashMap = isTant
+        ? { '01': 'CSR13 — Axial hermetic solid tantalum (standard)', '03': 'CSR23 — Extended-capacitance axial tantalum', '06': 'CSR33 — High-CV axial tantalum', '09': 'CSR21 — High-frequency / low-ESR tantalum', '10': 'CSS13 — Space-level axial tantalum' }
+        : { '01': 'CKR05 — Molded radial ceramic (0.200 in lead spacing)', '02': 'CKR06 — Molded radial ceramic (0.200 in, larger CV)', '05': 'CKR11/CKR12 — Molded axial ceramic', '22': 'CKR22 — 2-pin DIP ceramic' };
+      var capSegs = [
+        { code: m[1], label: 'Specification', meaning: isTant ? 'MIL-PRF-39003 — Solid Electrolyte Tantalum Capacitor (ER)' : 'MIL-PRF-39014 — Fixed Ceramic Dielectric Capacitor (ER)', tone: 'blue' },
+        { code: '/' + m[2], label: 'Slash Sheet', meaning: slashMap[m[2]] || (capSpec + '/' + m[2] + ' detail sheet'), tone: 'teal' },
+        { code: '-' + m[3], label: 'Dash Number', meaning: 'Table-indexed capacitance, voltage, tolerance & failure rate (see ' + capSpec + '/' + m[2] + ')', tone: 'blue' }
+      ];
+      if (m[4]) {
+        capSegs.push({ code: m[4], label: 'Option Suffix', meaning: m[4] === 'H' ? 'Surge current / Weibull high-reliability option (H)' : ('Reliability / packaging option ' + m[4]), tone: 'gold' });
+      }
+      return {
+        input: input,
+        kind: isTant ? 'MIL-PRF-39003 Solid Tantalum Capacitor PIN' : 'MIL-PRF-39014 Ceramic Capacitor PIN',
+        governingSpec: capSpec,
+        baseNumber: capSpec,
+        segments: capSegs,
+        catalogMatch: findCatalogMatch(capSpec)
+      };
+    }
+
+    // 2f. MIL-DTL-38999 Circular Connectors: D38999/26WD35PN, D38999/20WF35SN, D38999/24WC98SA
+    if ((m = upper.match(/^(D38999)\/(\d{2})([WFJMTZKSYNGRC])([A-HJ])([A-Z0-9]{1,3})([PSABHJ])([NABCDE])$/))) {
+      var d38999Style = {
+        '20': 'Series III Wall-Mount Square Flange Receptacle (threaded)',
+        '21': 'Series III Box-Mount Hermetic Receptacle',
+        '23': 'Series III Jam-Nut Hermetic Receptacle',
+        '24': 'Series III Jam-Nut Receptacle (threaded)',
+        '25': 'Series III Solder-Mount Hermetic Receptacle',
+        '26': 'Series III Straight Plug (self-locking tri-start thread)',
+        '27': 'Series III Weld-Mount Hermetic Receptacle',
+        '29': 'Series III Lanyard Release Plug (Pin)',
+        '30': 'Series III Lanyard Release Plug (Socket)',
+        '40': 'Series IV Wall-Mount Receptacle (breech-lock)',
+        '44': 'Series IV Jam-Nut Receptacle (breech-lock)',
+        '46': 'Series IV Straight Plug (breech-lock)'
+      };
+      var d38999Finish = {
+        W: 'Olive Drab Cadmium over Electroless Ni (500 hr salt spray, −65 to +175 °C, conductive)',
+        F: 'Electroless Nickel (48 hr salt spray, −65 to +200 °C, RoHS/space-preferred)',
+        J: 'Composite shell, Olive Drab Cadmium (2,000 hr salt spray, lightweight)',
+        M: 'Composite shell, Electroless Nickel (2,000 hr salt spray, RoHS, lightweight)',
+        T: 'Nickel Fluorocarbon Polymer / Durmalon (500 hr salt spray, RoHS, −65 to +175 °C)',
+        Z: 'Black Zinc-Nickel (500 hr salt spray, RoHS, conductive, −65 to +175 °C)',
+        K: 'Passivated Stainless Steel, firewall (−65 to +200 °C)',
+        S: 'Electrodeposited Nickel on Stainless Steel, firewall (−65 to +200 °C)',
+        Y: 'Passivated Stainless Steel, hermetic (−65 to +200 °C)',
+        N: 'Electrodeposited Nickel on Stainless Steel, hermetic',
+        G: 'Space-grade Electroless Nickel (low outgassing)'
+      };
+      var d38999Shell = {
+        A: 'Shell Size 9 (A)', B: 'Shell Size 11 (B)', C: 'Shell Size 13 (C)',
+        D: 'Shell Size 15 (D)', E: 'Shell Size 17 (E)', F: 'Shell Size 19 (F)',
+        G: 'Shell Size 21 (G)', H: 'Shell Size 23 (H)', J: 'Shell Size 25 (J)'
+      };
+      var d38999Contact = {
+        P: 'Pin contacts (500 mating cycles)', S: 'Socket contacts (500 mating cycles)',
+        A: 'Pin insert — supplied LESS pin contacts', B: 'Socket insert — supplied LESS socket contacts',
+        H: 'Pin contacts (1,500 mating cycles — high durability)', J: 'Socket contacts (1,500 mating cycles — high durability)'
+      };
+      return {
+        input: input,
+        kind: 'MIL-DTL-38999 High-Density Circular Connector PIN',
+        governingSpec: 'MIL-DTL-38999 (Slash Sheet /' + m[2] + ')',
+        baseNumber: 'MIL-DTL-38999',
+        segments: [
+          { code: m[1], label: 'Specification', meaning: 'MIL-DTL-38999 — High-density, environmentally resistant circular connector', tone: 'blue' },
+          { code: '/' + m[2], label: 'Shell Style', meaning: d38999Style[m[2]] || ('MIL-DTL-38999/' + m[2] + ' connector style'), tone: 'teal' },
+          { code: m[3], label: 'Finish / Class', meaning: d38999Finish[m[3]] || ('Material / finish class ' + m[3]), tone: m[3] === 'G' || m[3] === 'K' ? 'gold' : 'teal' },
+          { code: m[4], label: 'Shell Size', meaning: d38999Shell[m[4]] || ('Shell size code ' + m[4]), tone: 'blue' },
+          { code: m[5], label: 'Insert Arr.', meaning: 'Insert arrangement ' + m[4] + '-' + m[5] + ' (pin count & contact gauge per MIL-STD-1560)', tone: 'neutral' },
+          { code: m[6], label: 'Contact Type', meaning: d38999Contact[m[6]] || ('Contact style ' + m[6]), tone: 'neutral' },
+          { code: m[7], label: 'Keying', meaning: m[7] === 'N' ? 'Normal (N) polarization keying' : ('Alternate keying position ' + m[7]), tone: 'neutral' }
+        ],
+        catalogMatch: findCatalogMatch('MIL-DTL-38999')
       };
     }
 
@@ -704,7 +1053,7 @@
 
   function filterTestMethods(methods, query, standardFilter, partFilter) {
     var q = String(query || '').trim().toLocaleLowerCase();
-    var normalizedQuery = q.replace(/^(?:method|tm)\s*/i, '').trim();
+    var normalizedQuery = q.replace(/^(?:method|tm|section|sec\.?)\s*/i, '').trim();
     var terms = q ? q.split(/\s+/).filter(Boolean) : [];
     var std = standardFilter || 'all';
     var part = partFilter || 'all';
@@ -723,8 +1072,9 @@
         'tm' + item.baseMethod,
         item.citation,
         item.title,
+        item.conditions,
         item.part,
-        item.partLabel,
+        String(item.partLabel || '').replace(/\([^)]*\)/g, ''),
         item.subGroup,
         item.pdfFile,
         item.note
@@ -738,18 +1088,22 @@
       function rank(item) {
         var m = String(item.method || '').toLocaleLowerCase();
         var bm = String(item.baseMethod || '').toLocaleLowerCase();
+        var mNorm = m.replace(/^section\s+/i, '');
         var cit = String(item.citation || '').toLocaleLowerCase();
         var title = String(item.title || '').toLocaleLowerCase();
-        if (m === normalizedQuery || cit === q) return 4;
+        if (m === normalizedQuery || m === q || mNorm === normalizedQuery || cit === q) return 4;
         if (bm === normalizedQuery) return 3;
-        if (m.indexOf(normalizedQuery) === 0 || bm.indexOf(normalizedQuery) === 0) return 2;
+        if (m.indexOf(normalizedQuery) === 0 || bm.indexOf(normalizedQuery) === 0 || mNorm.indexOf(normalizedQuery) === 0) return 2;
         if (title.indexOf(q) !== -1) return 1;
         return 0;
       }
       var diff = rank(b) - rank(a);
       if (diff !== 0) return diff;
       if (a.standard !== b.standard) return a.standard.localeCompare(b.standard);
-      return Number(a.baseMethod) - Number(b.baseMethod);
+      var numA = parseInt(String(a.baseMethod || '').replace(/\D+/g, ''), 10);
+      var numB = parseInt(String(b.baseMethod || '').replace(/\D+/g, ''), 10);
+      if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+      return String(a.method || '').localeCompare(String(b.method || ''), undefined, { numeric: true, sensitivity: 'base' });
     });
   }
 

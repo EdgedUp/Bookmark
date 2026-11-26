@@ -1710,7 +1710,85 @@
       { type: 'Type V', name: 'Filled Via', structure: 'Barrel 100% filled with non-conductive or conductive resin epoxy (not plated over).', whenToUse: 'Eliminates air/chemistry voids inside via barrels for harsh thermal cycling or conformal coat.' },
       { type: 'Type VI', name: 'Filled & Covered Via', structure: 'Barrel 100% resin-filled and sealed under solder mask (LPI).', whenToUse: 'High-reliability Class 3 / Space escape vias near BGAs where zero flux/void entrapment is needed.' },
       { type: 'Type VII', name: 'Filled & Capped Via (VIPPO)', structure: '100% resin-filled, planarized, and copper-plated over flat (Via-in-Pad Plated Over).', whenToUse: 'Fine-pitch BGAs (≤0.65 mm), thermal pads on QFNs, and HDI boards needing flat solderable pads directly over vias.' }
-    ]
+    ],
+    screeningFlow883: [
+      { step: '1. Wafer Lot Acceptance', method: 'MIL-STD-883 Method 5007.8', classB: 'Not required', classS: '100% wafer lot acceptance (SEM, glassivation, thickness)' },
+      { step: '2. Nondestructive Bond Pull', method: 'MIL-STD-883 Method 2023.8', classB: 'Not required', classS: '100% proof-load wire-bond screen (zero lifted/broken wires)' },
+      { step: '3. Internal Visual (Pre-Cap)', method: 'MIL-STD-883 Method 2010.14', classB: '100% — Condition B (military)', classS: '100% — Condition A (stricter space criteria)' },
+      { step: '4. Stabilization Bake', method: 'MIL-STD-883 Method 1008.2', classB: '100% — Cond C (150 °C, 24 hr min)', classS: '100% — Cond C (150 °C, 24 hr min)' },
+      { step: '5. Temperature Cycling', method: 'MIL-STD-883 Method 1010.9', classB: '100% — Cond C (−65/+150 °C, 10 cycles min)', classS: '100% — Cond C (−65/+150 °C, 10 cycles min)' },
+      { step: '6. Constant Acceleration', method: 'MIL-STD-883 Method 2001.4', classB: '100% — Cond E (30,000 g, Y1 min)', classS: '100% — Cond E (30,000 g, Y1 min)' },
+      { step: '7. PIND (Loose Particles)', method: 'MIL-STD-883 Method 2020.9', classB: 'Not required (unless specified)', classS: '100% — Cond A (20 g @ 40–250 Hz + shock; max 5 runs)' },
+      { step: '8. Serialization & Interim Elec.', method: 'MIL-STD-883 Method 5004.13', classB: 'Not serialized; pre-burn-in optional', classS: '100% serialized + pre-burn-in read-and-record electricals' },
+      { step: '9. Burn-In (Active Stress)', method: 'MIL-STD-883 Method 1015.12', classB: '100% — 160 hr min @ 125 °C (PDA ≤ 5%)', classS: '100% — 240 hr min @ 125 °C + reverse bias / delta limits (PDA ≤ 3%)' },
+      { step: '10. Final Electrical Test', method: 'MIL-STD-883 Method 5004.13', classB: '100% DC/AC/functional @ +25 °C, max & min', classS: '100% DC/AC/functional @ +25 °C, max & min + delta verification' },
+      { step: '11. Seal (Fine & Gross Leak)', method: 'MIL-STD-883 Method 1014.19', classB: '100% hermeticity (Cond A/B fine + C gross)', classS: '100% hermeticity (Cond A/B fine + C gross)' },
+      { step: '12. Radiographic (X-Ray)', method: 'MIL-STD-883 Method 2012.11', classB: 'Not required', classS: '100% multi-view X-ray inspection (voids, wire sweep, debris)' },
+      { step: '13. External Visual', method: 'MIL-STD-883 Method 2009.16', classB: '100% external visual (1.5X–3X & 10X–20X)', classS: '100% external visual (1.5X–3X & 10X–20X)' }
+    ],
+    qciGroups883: [
+      { group: 'Group A', scope: 'Electrical Conformance', frequency: 'Every inspection lot', keyTests: 'Static (DC), dynamic (AC), switching & functional electrical subgroups at +25 °C, Tmax, and Tmin.', methods: ['MIL-STD-883 Method 5005.17'] },
+      { group: 'Group B', scope: 'Mechanical & Construction Integrity', frequency: 'Periodic (Class B) · Every lot (Class S)', keyTests: 'Physical dimensions (2016), resistance to solvents (2015), bond strength (2011), die shear (2019), solderability (2003), internal gas analysis (1018), steady-state life (Class S).', methods: ['MIL-STD-883 Method 2011.10', 'MIL-STD-883 Method 2019.11', 'MIL-STD-883 Method 1018.10'] },
+      { group: 'Group C', scope: 'Die-Related Reliability (Operating Life)', frequency: 'Periodic (Class B) · Every wafer/lot (Class S)', keyTests: 'Steady-state operating life 1,000 hr @ 125 °C (1005) with end-point electricals and delta drift limits.', methods: ['MIL-STD-883 Method 1005.11'] },
+      { group: 'Group D', scope: 'Package-Related Environmental & Mechanical', frequency: 'Periodic by package family', keyTests: 'Thermal shock (1011), temp cycling (1010), moisture resistance (1004), seal (1014), mechanical shock (2002), variable-freq vibration (2007), constant accel (2001), salt atmosphere (1009), lead integrity (2004), IGA (1018).', methods: ['MIL-STD-883 Method 1010.9', 'MIL-STD-883 Method 2002.5', 'MIL-STD-883 Method 2004.7'] },
+      { group: 'Group E', scope: 'Radiation Hardness Assurance (RHA)', frequency: 'Every wafer lot when RHA specified', keyTests: 'Total ionizing dose (1019 Cond A/D ELDRS), neutron irradiation (1017), dose-rate upset/latchup (1020/1021/1023).', methods: ['MIL-STD-883 Method 1019.9', 'MIL-STD-883 Method 1017.3'] }
+    ],
+    screeningTiers19500: [
+      { level: 'JAN', spec: 'MIL-PRF-19500', screen100: 'No 100% burn-in or pre-cap visual; Group A/B/C QPL sampling only', burnIn: 'None (100% screen)', pda: 'N/A', typicalUse: 'General military ground/support equipment (non-flight-critical)' },
+      { level: 'JANTX', spec: 'MIL-PRF-19500', screen100: '100% temp cycle (750 TM 1051), constant accel (2006), HTRB/power burn-in, seal (1071), final electrical', burnIn: '96–160 hr (TM 1038 / 1039 / 1042)', pda: '≤ 10%', typicalUse: 'Tactical defense, military avionics & ruggedized systems' },
+      { level: 'JANTXV', spec: 'MIL-PRF-19500', screen100: 'All JANTX 100% screening + 100% pre-cap internal visual inspection (TM 2072 / 2073 / 2074)', burnIn: '96–160 hr (TM 1038 / 1039 / 1042)', pda: '≤ 10%', typicalUse: 'High-reliability military avionics & NASA EEE-INST-002 Level 2' },
+      { level: 'JANS', spec: 'MIL-PRF-19500', screen100: 'Wafer lot acceptance (App. D), 100% pre-cap visual, 100% serialization, 100% PIND (TM 2052), 100% X-ray (TM 2076), seal, optional RHA', burnIn: '240 hr min + read-and-record delta limits', pda: '≤ 5%', typicalUse: 'Spaceflight & crewed missions (NASA EEE-INST-002 Level 1)' }
+    ],
+    stressConditions883: {
+      constantAccel2001: [
+        { cond: 'A', level: '5,000 g', note: 'Large/heavy hybrid packages' },
+        { cond: 'B', level: '10,000 g', note: 'Medium-large cavity / hybrid packages' },
+        { cond: 'C', level: '15,000 g', note: 'Intermediate package stress' },
+        { cond: 'D', level: '20,000 g', note: 'Common discrete & large ceramic IC limit' },
+        { cond: 'E (Default)', level: '30,000 g', note: 'Standard MIL-STD-883 Class B & S default (Y1 axis, 1 min)' },
+        { cond: 'F', level: '50,000 g', note: 'Small high-g qualification packages' },
+        { cond: 'G', level: '75,000 g', note: 'High-stress mechanical characterization' },
+        { cond: 'H', level: '100,000 g', note: 'Extreme centrifuge stress' },
+        { cond: 'J', level: '125,000 g', note: 'Maximum defined MIL-STD-883 TM 2001.4 level' }
+      ],
+      mechShock2002: [
+        { cond: 'A', peak: '500 g', duration: '1.0 ms', note: 'Light mechanical shock (half-sine, 5 pulses/axis)' },
+        { cond: 'B (Default)', peak: '1,500 g', duration: '0.5 ms', note: 'Standard MIL-STD-883 default (Group D / QCI)' },
+        { cond: 'C', peak: '3,000 g', duration: '0.3 ms', note: 'Elevated shock qualification' },
+        { cond: 'D', peak: '5,000 g', duration: '0.3 ms', note: 'High-g ordnance / missile electronics' },
+        { cond: 'E', peak: '10,000 g', duration: '0.2 ms', note: 'Severe pyroshock / artillery-launched hardware' },
+        { cond: 'F', peak: '20,000 g', duration: '0.2 ms', note: 'Extreme shock characterization' },
+        { cond: 'G', peak: '30,000 g', duration: '0.12 ms', note: 'Maximum defined TM 2002.5 shock pulse' }
+      ],
+      tempThermal1010: [
+        { method: 'TM 1010.9 (Air)', cond: 'A', low: '−55 °C (+0/−10)', high: '+85 °C (+10/−0)', note: '≥10 cycles, ≥10 min dwell, ≤1 min transfer' },
+        { method: 'TM 1010.9 (Air)', cond: 'B', low: '−55 °C (+0/−10)', high: '+125 °C (+15/−0)', note: 'Standard military operating temp range' },
+        { method: 'TM 1010.9 (Air)', cond: 'C (Default)', low: '−65 °C (+0/−10)', high: '+150 °C (+15/−0)', note: 'Standard TM 5004 screening & Group D default' },
+        { method: 'TM 1010.9 (Air)', cond: 'F', low: '−65 °C (+0/−10)', high: '+175 °C (+15/−0)', note: 'High-temperature qualification' },
+        { method: 'TM 1010.9 (Air)', cond: 'D', low: '−65 °C (+0/−10)', high: '+200 °C (+15/−0)', note: 'Extreme high-temperature / ceramic stress' },
+        { method: 'TM 1010.9 (Air)', cond: 'E', low: '−65 °C (+0/−10)', high: '+300 °C (+15/−0)', note: 'Ultra-high-temperature package testing' },
+        { method: 'TM 1011.10 (Liquid)', cond: 'A', low: '0 °C (+2/−10)', high: '+100 °C (+10/−2)', note: '≥15 cycles, ≥2 min dwell, <10 s transfer' },
+        { method: 'TM 1011.10 (Liquid)', cond: 'B', low: '−55 °C (+0/−10)', high: '+125 °C (+10/−0)', note: 'Liquid-to-liquid military thermal shock' },
+        { method: 'TM 1011.10 (Liquid)', cond: 'C', low: '−65 °C (+0/−10)', high: '+150 °C (+10/−0)', note: 'Standard Group D liquid thermal shock (15 cycles)' }
+      ],
+      seal1014: [
+        { cond: 'A1 / A2', kind: 'Fine Leak (He)', medium: 'Helium mass spectrometer', note: 'Fixed (A1) or flexible (A2) pressurization/bombing; leak rate limit scaled by internal cavity volume' },
+        { cond: 'A4 / A5', kind: 'Fine / Combined (He)', medium: 'Helium (unbombed / dry gross)', note: 'A4 for packages backfilled with He during seal; A5 adds dry gross-leak check' },
+        { cond: 'B1 / B2 / B3', kind: 'Fine & Gross (Kr-85)', medium: 'Krypton-85 radioisotope', note: 'Radioactive tracer gas fine leak (B1), dry gross (B2), and wet gross (B3)' },
+        { cond: 'C1 / C3', kind: 'Gross Leak (PFC)', medium: 'Perfluorocarbon fluid', note: 'C1 bubble immersion in heated indicator bath (125 °C); C3 vapor detection (≥10⁻⁵ atm·cm³/s)' },
+        { cond: 'D', kind: 'Gross Leak (Dye)', medium: 'Penetrant dye', note: 'Destructive visual dye-penetrant inspection for transparent/glass-bodied packages' },
+        { cond: 'E', kind: 'Gross / Optical', medium: 'Weight gain / optical interferometry', note: 'Package lid deflection (optical) or fluorocarbon weight gain for large/special cavities' }
+      ],
+      esdClasses: [
+        { hbmClass: 'Class 0', hbmRange: '< 250 V', cdmClass: 'Class C0a', cdmRange: '< 125 V', guidance: 'Extreme ESD sensitivity — ionized workstation, strict <100 V EOS/ESD control' },
+        { hbmClass: 'Class 1A', hbmRange: '250 V to < 500 V', cdmClass: 'Class C0b', cdmRange: '125 V to < 250 V', guidance: 'Very sensitive — enhanced ANSI/ESD S20.20 / MIL-STD-1686C controls' },
+        { hbmClass: 'Class 1B', hbmRange: '500 V to < 1,000 V', cdmClass: 'Class C1', cdmRange: '250 V to < 500 V', guidance: 'Sensitive — standard EPA grounding, conductive trays & humidity control' },
+        { hbmClass: 'Class 1C', hbmRange: '1,000 V to < 2,000 V', cdmClass: 'Class C2a', cdmRange: '500 V to < 750 V', guidance: 'Moderate sensitivity — common threshold for high-speed & automotive ICs' },
+        { hbmClass: 'Class 2', hbmRange: '2,000 V to < 4,000 V', cdmClass: 'Class C2b', cdmRange: '750 V to < 1,000 V', guidance: 'Standard ESD-protected ICs (2 kV HBM / 750 V CDM baseline)' },
+        { hbmClass: 'Class 3A', hbmRange: '4,000 V to < 8,000 V', cdmClass: 'Class C3', cdmRange: '≥ 1,000 V', guidance: 'Robust on-chip ESD protection' },
+        { hbmClass: 'Class 3B', hbmRange: '≥ 8,000 V', cdmClass: '—', cdmRange: '—', guidance: 'Highest HBM withstand class (MIL-STD-883 TM 3015.9 / JS-001)' }
+      ]
+    }
   };
 
   var data = {

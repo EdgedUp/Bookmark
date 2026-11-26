@@ -338,19 +338,40 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.equal(sheets.mslTable.length, 8);
   assert.equal(sheets.surfaceFinishes.length, 8);
   assert.equal(sheets.viaTypes.length, 7);
+  assert.equal(sheets.screeningFlow883.length, 13);
+  assert.equal(sheets.qciGroups883.length, 5);
+  assert.equal(sheets.screeningTiers19500.length, 4);
+  assert.equal(sheets.stressConditions883.constantAccel2001.length, 9);
+  assert.equal(sheets.stressConditions883.mechShock2002.length, 7);
+  assert.equal(sheets.stressConditions883.tempThermal1010.length, 9);
+  assert.equal(sheets.stressConditions883.seal1014.length, 6);
+  assert.equal(sheets.stressConditions883.esdClasses.length, 7);
 });
 
-test('MilSpecTestMethods covers complete MIL-STD-883, MIL-STD-750, and MIL-STD-202 listings with valid DLA URLs', () => {
+test('MilSpecTestMethods covers complete 883, 750, 202, 810H, 461G, and RTCA DO-160G listings with valid official URLs', () => {
   const TestMethods = require(path.join(filesDir, 'test-methods-data.js'));
-  assert.equal(TestMethods.STANDARDS.length, 3);
-  assert.equal(TestMethods.METHODS.length, 355);
+  assert.equal(TestMethods.STANDARDS.length, 6);
+  assert.equal(TestMethods.METHODS.length, 426);
 
-  const byStd = { 'MIL-STD-883': 0, 'MIL-STD-750': 0, 'MIL-STD-202': 0 };
+  const byStd = {
+    'MIL-STD-883': 0,
+    'MIL-STD-750': 0,
+    'MIL-STD-202': 0,
+    'MIL-STD-810H': 0,
+    'MIL-STD-461G': 0,
+    'RTCA DO-160G': 0
+  };
   const uniqueKeys = new Set();
   for (const tm of TestMethods.METHODS) {
-    assert.ok(tm.standard && tm.part && tm.method && tm.baseMethod && tm.title && tm.url, `Incomplete method: ${JSON.stringify(tm)}`);
+    assert.ok(tm.standard && tm.part && tm.method && tm.baseMethod && tm.title && tm.url && tm.actionLabel, `Incomplete method: ${JSON.stringify(tm)}`);
     assert.ok(Utils.isWebUrl(tm.url), `Invalid URL on ${tm.citation}: ${tm.url}`);
-    assert.ok(tm.url.startsWith('https://weaponssupportapps.dla.mil/'), `Non-DLA URL on ${tm.citation}: ${tm.url}`);
+    if (['MIL-STD-883', 'MIL-STD-750', 'MIL-STD-202'].includes(tm.standard)) {
+      assert.ok(tm.url.startsWith('https://weaponssupportapps.dla.mil/'), `Non-DLA URL on ${tm.citation}: ${tm.url}`);
+    } else if (['MIL-STD-810H', 'MIL-STD-461G'].includes(tm.standard)) {
+      assert.ok(tm.url.startsWith('https://quicksearch.dla.mil/'), `Non-ASSIST URL on ${tm.citation}: ${tm.url}`);
+    } else if (tm.standard === 'RTCA DO-160G') {
+      assert.equal(tm.url, 'https://www.rtca.org/do-160/');
+    }
     const key = `${tm.standard}:${tm.baseMethod}`;
     assert.ok(!uniqueKeys.has(key), `Duplicate test method key: ${key}`);
     uniqueKeys.add(key);
@@ -359,12 +380,16 @@ test('MilSpecTestMethods covers complete MIL-STD-883, MIL-STD-750, and MIL-STD-2
   assert.equal(byStd['MIL-STD-883'], 108);
   assert.equal(byStd['MIL-STD-750'], 206);
   assert.equal(byStd['MIL-STD-202'], 41);
+  assert.equal(byStd['MIL-STD-810H'], 29);
+  assert.equal(byStd['MIL-STD-461G'], 19);
+  assert.equal(byStd['RTCA DO-160G'], 23);
 
-  // Verify specific user-requested methods and exact DLA part PDF links
+  // Verify specific user-requested methods, inline conditions, and exact official URLs
   const findMethod = (std, base) => TestMethods.METHODS.find((m) => m.standard === std && m.baseMethod === base);
   const m2001 = findMethod('MIL-STD-883', '2001');
   assert.equal(m2001.method, '2001.4');
   assert.match(m2001.title, /Constant acceleration/i);
+  assert.match(m2001.conditions, /30,000 g/);
   assert.equal(m2001.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-883/std883-2.pdf');
 
   const m2004 = findMethod('MIL-STD-883', '2004');
@@ -382,9 +407,18 @@ test('MilSpecTestMethods covers complete MIL-STD-883, MIL-STD-750, and MIL-STD-2
   assert.equal(findMethod('MIL-STD-750', '3470').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-3.pdf');
   assert.equal(findMethod('MIL-STD-750', '4016').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-4.pdf');
   assert.equal(findMethod('MIL-STD-750', '5002').url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-5.pdf');
+
+  // Verify MIL-STD-810H w/Change 1, MIL-STD-461G, and RTCA DO-160G specifics
+  assert.equal(findMethod('MIL-STD-810H', '509').method, '509.8');
+  assert.equal(findMethod('MIL-STD-810H', '514').method, '514.8');
+  assert.equal(findMethod('MIL-STD-810H', '525').method, '525.2');
+  assert.match(findMethod('MIL-STD-461G', 'CS114').conditions, /10 kHz to 200 MHz/);
+  assert.match(findMethod('MIL-STD-461G', 'RE102').conditions, /10 kHz to 18 GHz/);
+  assert.match(findMethod('RTCA DO-160G', 'Section 22').title, /Lightning Induced Transient/i);
+  assert.match(findMethod('RTCA DO-160G', 'Section 20').conditions, /HIRF/i);
 });
 
-test('filterTestMethods and RFP scanner resolve MIL-STD-883/750/202 method numbers and citations', () => {
+test('filterTestMethods and RFP scanner resolve 883/750/202/810H/461G/DO-160G method callouts', () => {
   const TestMethods = require(path.join(filesDir, 'test-methods-data.js'));
 
   const byExact = Tools.filterTestMethods(TestMethods.METHODS, '2001.4', 'all', 'all');
@@ -399,16 +433,32 @@ test('filterTestMethods and RFP scanner resolve MIL-STD-883/750/202 method numbe
   assert.equal(byKeyword.length, 1);
   assert.equal(byKeyword[0].method, '2004.7');
 
+  const byEmi = Tools.filterTestMethods(TestMethods.METHODS, 'CS114', 'all', 'all');
+  assert.equal(byEmi.length, 1);
+  assert.equal(byEmi[0].citation, 'MIL-STD-461G CS114');
+
+  const by810 = Tools.filterTestMethods(TestMethods.METHODS, '514.8', 'all', 'all');
+  assert.equal(by810.length, 1);
+  assert.equal(by810[0].citation, 'MIL-STD-810H Method 514.8');
+
+  const byDo160 = Tools.filterTestMethods(TestMethods.METHODS, 'Section 22', 'RTCA DO-160G', 'all');
+  assert.equal(byDo160.length, 1);
+  assert.equal(byDo160[0].citation, 'RTCA DO-160G Section 22');
+
   const tmIndex = TestMethods.METHODS.map((tm) => ({
     source: 'Test Method',
     number: tm.citation,
     numberCompact: Utils.normalizeUnifiedSearchText(tm.citation),
     title: tm.title,
-    subtitle: [tm.partLabel, tm.subGroup, tm.note].filter(Boolean).join(' · '),
+    subtitle: [tm.partLabel, tm.subGroup, tm.conditions, tm.note].filter(Boolean).join(' · '),
     metadata: `${tm.standard} · ${tm.pdfFile}`,
     url: tm.url
   }));
-  const text = 'Screen per MIL-STD-883 Method 2001.4 and MIL-STD-883 TM 2004. Discrete PIND per MIL-STD-750 Method 2052. Passive shock per MIL-STD-202-107 and legacy MIL-STD-202-102.';
+  const text = [
+    'Screen per MIL-STD-883 Method 2001.4 and MIL-STD-883 TM 2004.',
+    'Discrete PIND per MIL-STD-750 Method 2052. Passive shock per MIL-STD-202-107 and legacy MIL-STD-202-102.',
+    'Vibe per MIL-STD-810H Method 514.8. EMI per MIL-STD-461G CS114 and MIL-STD-461 RE102. Lightning per DO-160G Section 22.'
+  ].join(' ');
   const callouts = Tools.extractStandardCallouts(text);
   const audit = Tools.auditCallouts(callouts, tmIndex);
   const byRaw = new Map(audit.items.map((i) => [i.raw, i]));
@@ -421,7 +471,91 @@ test('filterTestMethods and RFP scanner resolve MIL-STD-883/750/202 method numbe
   assert.equal(byRaw.get('MIL-STD-750 Method 2052')?.match.url, 'https://weaponssupportapps.dla.mil/Downloads/MilSpec/Docs/MIL-STD-750/std750-2.pdf');
   assert.equal(byRaw.get('MIL-STD-202-107')?.status, 'matched');
   assert.equal(byRaw.get('MIL-STD-202-102')?.status, 'warning');
+  assert.equal(byRaw.get('MIL-STD-810H Method 514.8')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-810H Method 514.8')?.match.number, 'MIL-STD-810H Method 514.8');
+  assert.equal(byRaw.get('MIL-STD-461G CS114')?.status, 'matched');
+  assert.equal(byRaw.get('MIL-STD-461 RE102')?.status, 'matched');
+  assert.equal(byRaw.get('DO-160G Section 22')?.status, 'matched');
 });
+
+test('decodePartOrStandardNumber decodes MIL-PRF-19500 discretes, M55342 resistors, CDR/M39003/M39014 capacitors, and D38999 connectors', () => {
+  const mockIndex = [
+    { source: 'DLA', number: 'MIL-PRF-19500', numberCompact: 'milprf19500', title: 'Semiconductor Devices', url: 'https://weaponssupportapps.dla.mil/' },
+    { source: 'DLA', number: 'MIL-PRF-55342', numberCompact: 'milprf55342', title: 'Resistors, Chip, Fixed, Film', url: 'https://weaponssupportapps.dla.mil/' },
+    { source: 'DLA', number: 'MIL-PRF-55681', numberCompact: 'milprf55681', title: 'Capacitors, Chip, Ceramic', url: 'https://weaponssupportapps.dla.mil/' },
+    { source: 'DLA', number: 'MIL-PRF-39003', numberCompact: 'milprf39003', title: 'Capacitors, Solid Tantalum', url: 'https://weaponssupportapps.dla.mil/' },
+    { source: 'DLA', number: 'MIL-PRF-39014', numberCompact: 'milprf39014', title: 'Capacitors, Fixed, Ceramic', url: 'https://weaponssupportapps.dla.mil/' },
+    { source: 'DLA', number: 'MIL-DTL-38999', numberCompact: 'mildtl38999', title: 'Connectors, Electrical, Circular', url: 'https://weaponssupportapps.dla.mil/' }
+  ];
+
+  // MIL-PRF-19500 discretes
+  const jan1 = Tools.decodePartOrStandardNumber('JANTXV2N2222A', mockIndex);
+  assert.equal(jan1.baseNumber, 'MIL-PRF-19500');
+  assert.equal(jan1.catalogMatch?.number, 'MIL-PRF-19500');
+  assert.equal(jan1.segments[0].code, 'JANTXV');
+  assert.equal(jan1.segments[1].code, '2N2222A');
+
+  const janRha = Tools.decodePartOrStandardNumber('JANTXVR2N3904UB', mockIndex);
+  assert.equal(janRha.segments[1].code, 'R');
+  assert.match(janRha.segments[1].meaning, /100 krad/);
+  assert.equal(janRha.segments[3].code, 'UB');
+
+  const janDiode = Tools.decodePartOrStandardNumber('JANS1N4148-1', mockIndex);
+  assert.equal(janDiode.segments[0].code, 'JANS');
+  assert.equal(janDiode.segments[2].code, '-1');
+
+  // MIL-PRF-55342 chip resistors
+  const res1 = Tools.decodePartOrStandardNumber('M55342K06B10E0R', mockIndex);
+  assert.equal(res1.baseNumber, 'MIL-PRF-55342');
+  assert.equal(res1.catalogMatch?.number, 'MIL-PRF-55342');
+  assert.match(res1.segments[1].meaning, /±100 ppm/);
+  assert.match(res1.segments[2].meaning, /RM0705/);
+  assert.match(res1.segments[4].meaning, /10\.0 kΩ ±1%/);
+  assert.match(res1.segments[5].meaning, /0\.01%/);
+
+  const res2 = Tools.decodePartOrStandardNumber('M55342H12B100DRT1', mockIndex);
+  assert.match(res2.segments[4].meaning, /100 Ω ±1%/);
+  assert.equal(res2.segments[6].code, 'T1');
+
+  // MIL-PRF-55681 CDR ceramic capacitors
+  const cdr1 = Tools.decodePartOrStandardNumber('CDR01BP101BKZM', mockIndex);
+  assert.equal(cdr1.baseNumber, 'MIL-PRF-55681');
+  assert.equal(cdr1.catalogMatch?.number, 'MIL-PRF-55681');
+  assert.match(cdr1.segments[1].meaning, /C0G\/NP0/);
+  assert.match(cdr1.segments[2].meaning, /^100 pF$/);
+  assert.match(cdr1.segments[3].meaning, /100 VDC/);
+
+  const cdr2 = Tools.decodePartOrStandardNumber('CDR31BX103AKZMAT', mockIndex);
+  assert.match(cdr2.segments[2].meaning, /10 nF/);
+  assert.equal(cdr2.segments[7].code, 'AT');
+
+  // MIL-PRF-39003 / MIL-PRF-39014 capacitors
+  const tant = Tools.decodePartOrStandardNumber('M39003/01-6007H', mockIndex);
+  assert.equal(tant.baseNumber, 'MIL-PRF-39003');
+  assert.equal(tant.catalogMatch?.number, 'MIL-PRF-39003');
+  assert.match(tant.segments[1].meaning, /CSR13/);
+
+  const cer = Tools.decodePartOrStandardNumber('M39014/01-1593', mockIndex);
+  assert.equal(cer.baseNumber, 'MIL-PRF-39014');
+  assert.equal(cer.catalogMatch?.number, 'MIL-PRF-39014');
+
+  // MIL-DTL-38999 circular connectors
+  const conn = Tools.decodePartOrStandardNumber('D38999/26WD35PN', mockIndex);
+  assert.equal(conn.baseNumber, 'MIL-DTL-38999');
+  assert.equal(conn.catalogMatch?.number, 'MIL-DTL-38999');
+  assert.match(conn.segments[1].meaning, /Straight Plug/i);
+  assert.match(conn.segments[2].meaning, /Olive Drab Cadmium/i);
+  assert.match(conn.segments[3].meaning, /Shell Size 15/);
+  assert.match(conn.segments[5].meaning, /Pin contacts/i);
+  assert.match(conn.segments[6].meaning, /Normal \(N\)/i);
+
+  // Also verify RFP scanner extracts & resolves all of these PIN families to DLA specs
+  const bomText = 'BOM: JANTXV2N2222A, M55342K06B10E0R, CDR01BP101BKZM, M39003/01-6007, D38999/26WD35PN.';
+  const audit = Tools.auditCallouts(Tools.extractStandardCallouts(bomText), mockIndex);
+  assert.equal(audit.summary.matched, 5);
+  assert.equal(audit.summary.unmatched, 0);
+});
+
 
 
 

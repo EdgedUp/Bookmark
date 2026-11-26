@@ -279,7 +279,7 @@
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=MIL" target="_blank" rel="noopener noreferrer">Military specs ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/default.aspx?DocTYPE=STD" target="_blank" rel="noopener noreferrer">Military standards ↗</a>
           <a href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">All DLA categories ↗</a>
-          <button id="openTestMethodsGuide" class="source-jump-button" type="button">MIL-STD-883 / 750 / 202 test methods →</button>
+          <button id="openTestMethodsGuide" class="source-jump-button" type="button">Test methods directory (883 / 750 / 202 / 810H / 461G / DO-160G) →</button>
           <button id="openDlaAuthorityGuide" class="source-jump-button" type="button">Document type &amp; precedence guide →</button>
         </div>
         <section id="dlaSearchPanel" class="search-panel" aria-label="Search DLA documents">
@@ -371,20 +371,24 @@
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">PART &amp; STANDARD ANATOMY DECODER</p>
-              <h2 id="decoderHeading">Decode SMD, JAN, Mil-Spec, IPC, JEDEC &amp; NASA numbers</h2>
-              <p>Paste a DLA SMD part number (MIL-PRF-38535), JAN M38510 identifier, or standard code to break down every segment and jump directly to the governing record.</p>
+              <h2 id="decoderHeading">Decode SMD, JAN discretes, passives (M55342 / CDR / M39003), D38999 &amp; standards</h2>
+              <p>Paste a DLA SMD PIN (<code>5962...</code>), <code>MIL-PRF-19500</code> discrete (<code>JANTXV...</code> / <code>JANS...</code>), chip resistor (<code>M55342...</code>), military capacitor (<code>CDR...</code> / <code>M39003/...</code> / <code>M39014/...</code>), circular connector (<code>D38999/...</code>), or Mil-Spec/IPC/JEDEC/NASA code to decode every segment and open its governing record.</p>
             </div>
           </div>
           <div class="decoder-controls">
             <label class="decoder-field">
               <span>Part number or standard identifier</span>
-              <input id="decoderInput" type="search" autocomplete="off" placeholder="e.g. 5962R0050101VXC, M38510/10101BCA, MIL-PRF-38535M, JESD22-A104F.01">
+              <input id="decoderInput" type="search" autocomplete="off" placeholder="e.g. 5962R0050101VXC, JANTXV2N2222A, M55342K06B10E0R, CDR01BP101BKZM, D38999/26WD35PN">
             </label>
           </div>
           <div class="decoder-examples" aria-label="Example part numbers">
             <span>Examples:</span>
             <button type="button" class="decoder-example-chip" data-decode="5962R0050101VXC">5962R0050101VXC</button>
-            <button type="button" class="decoder-example-chip" data-decode="5962-0053601Q2A">5962-0053601Q2A</button>
+            <button type="button" class="decoder-example-chip" data-decode="JANTXV2N2222A">JANTXV2N2222A</button>
+            <button type="button" class="decoder-example-chip" data-decode="M55342K06B10E0R">M55342K06B10E0R</button>
+            <button type="button" class="decoder-example-chip" data-decode="CDR01BP101BKZM">CDR01BP101BKZM</button>
+            <button type="button" class="decoder-example-chip" data-decode="M39003/01-6007">M39003/01-6007</button>
+            <button type="button" class="decoder-example-chip" data-decode="D38999/26WD35PN">D38999/26WD35PN</button>
             <button type="button" class="decoder-example-chip" data-decode="M38510/10101BCA">M38510/10101BCA</button>
             <button type="button" class="decoder-example-chip" data-decode="MIL-PRF-38535M">MIL-PRF-38535M</button>
             <button type="button" class="decoder-example-chip" data-decode="JESD22-A104F.01">JESD22-A104F.01</button>
@@ -476,7 +480,7 @@
       <section id="panel-guides" class="tab-panel" role="tabpanel" aria-labelledby="tab-guides" hidden>
         <nav class="guides-jump-bar" aria-label="Jump to reference guide">
           <span>Jump to:</span>
-          <button type="button" class="guides-jump-chip" data-guide-target="testMethodsSection">Test Methods (883 / 750 / 202)</button>
+          <button type="button" class="guides-jump-chip" data-guide-target="testMethodsSection">Test Methods (883 / 750 / 202 / 810H / 461G / DO-160G)</button>
           <button type="button" class="guides-jump-chip" data-guide-target="equivalencySection">Equivalency Matrix</button>
           <button type="button" class="guides-jump-chip" data-guide-target="cheatSheetsSection">Quick-Ref Cheat Sheets</button>
           <button type="button" class="guides-jump-chip" data-guide-target="matcherSection">Failure-Test Matcher</button>
@@ -484,13 +488,13 @@
           <button type="button" class="guides-jump-chip" data-guide-target="glossarySection">Acronym Dictionary</button>
         </nav>
 
-        <!-- Complete MIL-STD-883 / MIL-STD-750 / MIL-STD-202 Test Methods Browser -->
+        <!-- Complete Component & System Test Methods Directory -->
         <section id="testMethodsSection" class="tools-card" aria-labelledby="testMethodsHeading">
           <div class="ipc-library-heading">
             <div>
-              <p class="eyebrow results-eyebrow">COMPLETE DLA TEST METHOD DIRECTORY</p>
-              <h2 id="testMethodsHeading">MIL-STD-883, MIL-STD-750 &amp; MIL-STD-202 test methods</h2>
-              <p>Complete listing of every test method in <strong>MIL-STD-883</strong> (Parts 1–5), <strong>MIL-STD-750</strong> (Parts 1–5), and <strong>MIL-STD-202</strong> (100/200/300 series). Search by method number (with or without revision, e.g. <code>2001</code> or <code>2001.4</code>) or title to jump straight to the applicable DLA PDF (e.g. <code>std883-2.pdf</code>, <code>std750-1.pdf</code>). Also searchable from <strong>Search all</strong> and <code>Ctrl+K</code>.</p>
+              <p class="eyebrow results-eyebrow">COMPONENT &amp; SYSTEM-LEVEL TEST METHODS DIRECTORY</p>
+              <h2 id="testMethodsHeading">MIL-STD-883, 750, 202, 810H, 461G &amp; RTCA DO-160G test methods</h2>
+              <p>Complete listing of every method across <strong>MIL-STD-883</strong> (Parts 1–5), <strong>MIL-STD-750</strong> (Parts 1–5), <strong>MIL-STD-202</strong>, <strong>MIL-STD-810H w/Change 1</strong> (29 methods), <strong>MIL-STD-461G</strong> (19 EMI/EMC requirements), and <strong>RTCA DO-160G</strong> (Sections 4–26). Search by method/section code (e.g. <code>2001.4</code>, <code>514.8</code>, <code>CS114</code>, <code>Section 22</code>), stress condition, or keyword to jump straight to the applicable DLA PDF, ASSIST record, or RTCA source.</p>
             </div>
             <div class="section-export-actions">
               <button id="exportTestMethodsCsv" class="export-button" type="button" disabled>Export CSV</button>
@@ -499,14 +503,14 @@
           </div>
 
           <details class="industry-source-browser test-method-pdfs-browser">
-            <summary>Direct DLA Part PDFs (std883-1..5.pdf · std750-1..5.pdf · MIL-STD-202)</summary>
-            <div id="testMethodPartLinks" class="test-method-part-links" aria-label="Direct DLA part PDF links"></div>
+            <summary>Direct DLA Part PDFs &amp; Official Standard Links (std883 · std750 · 202 · 810H · 461G · DO-160G)</summary>
+            <div id="testMethodPartLinks" class="test-method-part-links" aria-label="Direct DLA part PDF and official standard links"></div>
           </details>
 
           <div class="test-methods-controls">
             <label>
-              <span>Method number or keyword</span>
-              <input id="testMethodSearchInput" type="search" autocomplete="off" placeholder="e.g. 2001.4, 2004.7, constant acceleration, lead integrity, PIND, 1019, 5004">
+              <span>Method, section, condition, or keyword</span>
+              <input id="testMethodSearchInput" type="search" autocomplete="off" placeholder="e.g. 2001.4, 2004.7, 514.8, CS114, RE102, Section 22, constant acceleration, PIND, HIRF">
             </label>
             <label>
               <span>Standard</span>
@@ -524,13 +528,13 @@
 
           <p id="testMethodsResultCount" class="jedec-result-count" role="status" aria-live="polite"></p>
           <div class="table-wrap">
-            <table class="test-methods-table" aria-label="MIL-STD-883, MIL-STD-750, and MIL-STD-202 test methods">
+            <table class="test-methods-table" aria-label="MIL-STD-883, 750, 202, 810H, 461G, and RTCA DO-160G test methods">
               <thead>
                 <tr>
                   <th scope="col">Method</th>
-                  <th scope="col">Title</th>
+                  <th scope="col">Title &amp; Key Conditions</th>
                   <th scope="col">Standard &amp; Part</th>
-                  <th scope="col"><span class="sr-only">DLA PDF &amp; Actions</span></th>
+                  <th scope="col"><span class="sr-only">Source PDF &amp; Actions</span></th>
                 </tr>
               </thead>
               <tbody id="testMethodsTableBody"></tbody>
@@ -540,7 +544,7 @@
             <span id="testMethodsShownCount" class="shown-count"></span>
             <button id="testMethodsLoadMore" class="load-more" type="button" hidden>Show more methods</button>
           </div>
-          <p id="testMethodsEmpty" class="tools-placeholder" hidden>No test methods match that filter. Try a method number (e.g. 2001, 2004.7, 1014) or keyword.</p>
+          <p id="testMethodsEmpty" class="tools-placeholder" hidden>No test methods match that filter. Try a method/section code (e.g. 2001, 2004.7, 514.8, CS114, Section 22) or keyword.</p>
           <p class="ipc-map-note">Per Section 4.6 of MIL-STD-883 and Section 1.3 of MIL-STD-750, specifications generally cite the base method number (e.g. <code>2001</code>) without the revision suffix (<code>.4</code>) so documents stay current automatically; both forms are searchable here.</p>
         </section>
 
@@ -583,12 +587,13 @@
           <div class="ipc-library-heading">
             <div>
               <p class="eyebrow results-eyebrow">ENGINEERING QUICK-REFERENCE CHEAT SHEETS</p>
-              <h2 id="cheatSheetsHeading">QML/RHA, IPC classes, MSL floor life, surface finishes &amp; via types</h2>
+              <h2 id="cheatSheetsHeading">QML/RHA, 883/750/19500 screening &amp; conditions, IPC classes, MSL, finishes &amp; vias</h2>
               <p>Switch between compact design and review reference tables. Always verify project-specific contract tailoring against the governing revision.</p>
             </div>
           </div>
           <div class="cheat-sheet-tabs" role="tablist" aria-label="Engineering cheat sheet topics">
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="assurance" aria-selected="true">QML / Space &amp; RHA</button>
+            <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="screening" aria-selected="false">883 / 750 / 19500 Screening &amp; Conditions</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="ipc" aria-selected="false">IPC Class 1 / 2 / 3 &amp; Space</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="msl" aria-selected="false">MSL Floor Life (J-STD-020)</button>
             <button type="button" class="cheat-sheet-tab" role="tab" data-sheet="finishes" aria-selected="false">PCB Finishes &amp; IPC-4761 Vias</button>
