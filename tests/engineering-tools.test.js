@@ -750,11 +750,11 @@ test('compareSpecs, buildSpecRelationshipGraph, and export helpers evaluate delt
   assert.equal(graph.edges.length, graph.nodes.length - 1);
 });
 
-test('PrecapInspector covers 12 stages, 75 singular criteria across MIL-STD-883/750, and exports', () => {
+test('PrecapInspector covers 12 stages, 85 singular criteria across MIL-STD-883/750, and exports', () => {
   const Precap = require(path.join(filesDir, 'precap-inspector.js'));
   assert.equal(Precap.PRECAP_PROFILES.length, 6);
   assert.equal(Precap.PRECAP_STAGES.length, 12);
-  assert.equal(Precap.PRECAP_CRITERIA.length, 75);
+  assert.equal(Precap.PRECAP_CRITERIA.length, 85);
   assert.equal(Precap.PRECAP_RULEBOOK.length, 3);
 
   const wire = Precap.computeWireThresholds(1.0);
@@ -764,7 +764,8 @@ test('PrecapInspector covers 12 stages, 75 singular criteria across MIL-STD-883/
   const condA = Precap.getCriteriaForProfile('2010A', 'all', 'all', '', {});
   assert.ok(condA.length >= 45);
   const hybridK = Precap.getCriteriaForProfile('2017K', 'all', 'all', '', {});
-  assert.ok(hybridK.some((c) => c.id === 'PC-36'));
+  assert.ok(hybridK.some((c) => c.id === 'PC-36') && hybridK.some((c) => c.id === 'PC-85'));
+  assert.match(Precap.getPhotoForCriterion(hybridK[0]).src, /precap_.*\.jpg$/);
   const discrete = Precap.getCriteriaForProfile('750', 'all', 'all', '', {});
   assert.ok(discrete.some((c) => c.id === 'PC-39' && c.id !== 'PC-04'));
 

@@ -492,6 +492,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(120);
       out.precapCards = document.querySelectorAll('#precapCriteriaList .precap-card').length;
       out.precapSvgs = document.querySelectorAll('#precapCriteriaList .precap-diagram-svg').length;
+      out.precapPhotos = document.querySelectorAll('#precapCriteriaList .precap-photo-plate').length;
       document.querySelector('#precapCriteriaList .precap-disp-btn.is-fail').click();
       await sleep(40);
       out.precapDispStatus = document.getElementById('precapKpiDisposition').textContent;
@@ -575,6 +576,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet55310Tables, 3);
     assert.ok(result.precapCards >= 34, `Expected >= 34 precap criteria cards, got ${result.precapCards}`);
     assert.equal(result.precapSvgs, result.precapCards);
+    assert.equal(result.precapPhotos, result.precapCards);
     assert.equal(result.precapDispStatus, 'REJECT / HOLD');
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);

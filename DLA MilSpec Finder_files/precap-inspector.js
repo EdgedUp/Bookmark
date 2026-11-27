@@ -1310,6 +1310,168 @@
       marginalText: 'Traveler clerical update needed before transferring to vacuum bake.',
       failText: 'Missing serialization, unverified witness coupon, or mixed-lot units.',
       diagram: 'final_signoff'
+    },
+
+    // HYBRID / MCM DEEP-DIVE EXPANSION (MIL-STD-883 TM 2017.14 Class K & Class H)
+    {
+      id: 'PC-76',
+      stageId: 'hybrid',
+      title: 'Hybrid Thick-Film Conductor & Crossover Dielectric Blisters',
+      ref: 'MIL-STD-883 TM 2017.14 §3.2.1',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Class K: Reject any thick-film Au/PdAg conductor blister, lifting, pinhole >25% width, or crossover glass pinhole.',
+      condB: 'Class H: Reject lifted conductors, blisters >25% trace width, or crossover dielectric shorts.',
+      lookFor: 'Inspect multilayer alumina thick-film crossovers and Au conductor runs for firing blisters, glass-frit bleed, or exposed underlying layer.',
+      acceptText: 'Dense, flat fired Au conductor and bubble-free crossover dielectric.',
+      marginalText: 'Minor surface dimple in thick film <15% trace width with full thickness.',
+      failText: 'Lifted/blistered thick-film Au, pinhole in crossover glass, or trace void >25%.',
+      diagram: 'thickfilm_overglaze'
+    },
+    {
+      id: 'PC-77',
+      stageId: 'hybrid',
+      title: 'Hybrid Thin-Film Resistor / Conductor Adhesion & Etch Undercut',
+      ref: 'MIL-STD-883 TM 2017.14 §3.2.2',
+      profiles: ['2017K', '2017H'],
+      mag: 'High Power 100X–200X',
+      illum: 'Brightfield',
+      condA: 'Class K: Zero thin-film delamination on Al2O3/AlN/BeO; etch undercut/voids <=25% conductor or resistor width.',
+      condB: 'Class H: Zero peeling thin film; etch voids <=50% width; >=50% design spacing.',
+      lookFor: 'Scan thin-film TaN/NiCr resistors and TiW/Au conductor edges on polished ceramic for ragged etch undercuts or peeling.',
+      acceptText: 'Crisp photolithographic thin-film edges, uniform color, zero peeling.',
+      marginalText: 'Minor edge serration <15% trace width away from resistor bends.',
+      failText: 'Peeling thin-film Au, >25% etch void, or bridging across narrow gaps.',
+      diagram: 'thinfilm_resistor'
+    },
+    {
+      id: 'PC-78',
+      stageId: 'hybrid',
+      title: 'Hybrid Laser-Drilled / Punched Via Fill, Cracking & Haloing',
+      ref: 'MIL-STD-883 TM 2017.14 §3.2.3',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Class K: Via fill flush/continuous; reject hollow/cracked vias, radial ceramic cracks around via, or >25% rim void.',
+      condB: 'Class H: Continuous electrical via wall; reject radial cracks or open via plugs.',
+      lookFor: 'Check every thick-film/LTCC via capture pad for hollow center craters, radial firing cracks in alumina, or glass halo.',
+      acceptText: 'Solid, flush Au/Ag-Pd via fill with intact capture pad and zero cracks.',
+      marginalText: 'Slight concave dimple (<20% depth) with continuous plated/filled wall.',
+      failText: 'Hollow open via, radial ceramic crack from via rim, or lifted capture pad.',
+      diagram: 'hybrid_substrate'
+    },
+    {
+      id: 'PC-79',
+      stageId: 'hybrid',
+      title: 'Hybrid Chip Component (MLCC / R / L) Cracking & Delamination',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3.1',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + Oblique',
+      illum: 'Oblique + Darkfield',
+      condA: 'Class K: Zero ceramic body cracks, end-cap delamination, or edge chips exposing inner electrodes.',
+      condB: 'Class H: Zero body cracks or exposed inner electrodes; minor outer chip <10% thickness.',
+      lookFor: 'Inspect all 4 exposed faces of hybrid MLCCs and chip resistors for 45° thermal-shock cracks or end-cap separation.',
+      acceptText: 'Intact ceramic body, clean termination cap, zero cracks or chips.',
+      marginalText: 'Superficial corner nick <5 mil in outer ceramic margin (Class H only).',
+      failText: 'Any ceramic crack, delaminated termination cap, or exposed inner electrode.',
+      diagram: 'hybrid_chip_solder'
+    },
+    {
+      id: 'PC-80',
+      stageId: 'hybrid',
+      title: 'Hybrid Discrete Package & Leadless Chip Carrier (LCC) Fillet',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3.3',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique',
+      condA: 'Class K: LCC/SOT/MELF castellations must have >=75% solder/epoxy fillet wetting; zero cold/dull joints or under-body solder balls.',
+      condB: 'Class H: >=50% castellation fillet height; zero bridging between adjacent castellations.',
+      lookFor: 'Inspect every castellation of surface-mounted LCCs and hermetic sub-packages on the hybrid substrate.',
+      acceptText: 'Shiny concave solder meniscus filling 75%–100% of every LCC castellation.',
+      marginalText: 'Fillet 50%–75% height on one castellation (Class H) with clean wetting.',
+      failText: 'Dewetted/cold castellation, solder bridge between pads, or loose solder ball.',
+      diagram: 'hybrid_chip_solder'
+    },
+    {
+      id: 'PC-81',
+      stageId: 'hybrid',
+      title: 'Hybrid Wire-Bonding on Thick-Film Au / PdAg Substrate Pads',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3.4',
+      profiles: ['2017K', '2017H'],
+      mag: 'High Power 100X–200X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Class K: >=75% bond footprint on clean thick-film pad; zero glass-frit bleedout under bond or ceramic-pad cratering.',
+      condB: 'Class H: >=50% bond footprint on pad; zero lifted stitch or pad delamination.',
+      lookFor: 'Inspect 2nd-bond stitches on fired thick-film gold substrate pads for lifted thick-film metal or glassy frit contamination.',
+      acceptText: 'Clean Au/Al stitch centered on flat thick-film pad; zero pad lift.',
+      marginalText: 'Minor pad-edge proximity (>=75% Class K) with adherent thick film.',
+      failText: 'Lifted thick-film pad, glass-frit contamination preventing bond, or crater.',
+      diagram: 'crescent_post'
+    },
+    {
+      id: 'PC-82',
+      stageId: 'hybrid',
+      title: 'Hybrid Multi-Level / Staircase Wire-Bonding & Jumper Wires',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3.5',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique',
+      condA: 'Class K: Flying jumper wires prohibited over bare conductors unless drawing-approved with >=2X clearance; staircase tiers >=2X apart.',
+      condB: 'Class H: >=1X clearance on multi-tier loops; no unapproved jumper wires.',
+      lookFor: 'Check multi-tier wire fans (die-to-substrate and substrate-to-header) for vertical clearance and zero mid-span sags.',
+      acceptText: 'Clean tiered wire arcs with >=2X–3X separation and controlled loop height.',
+      marginalText: 'Tighter 2X vertical separation between tiers verified via Z-focus.',
+      failText: 'Jumper wire sagging onto bare trace or <2X (Class K) / <1X (Class H) tier gap.',
+      diagram: 'wire_clearance'
+    },
+    {
+      id: 'PC-83',
+      stageId: 'hybrid',
+      title: 'Hybrid Polymer / Silicone Die-Coat & Conformal Barrier',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3.6',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique + Brightfield',
+      condA: 'When die-coat/glob-top is specified: 100% coverage of active die & wire necks; zero voids/bubbles or bleed onto seal ring.',
+      condB: 'Continuous coverage over specified zone; zero contamination on seal ring.',
+      lookFor: 'Inspect junction-coat silicone/polyimide drops on hybrid dice for air bubbles, exposed wire necks, or creeping onto seal ring.',
+      acceptText: 'Smooth, bubble-free die-coat covering target zone; clean seal ring.',
+      marginalText: 'Tiny trapped micro-bubble <2 mil not exposing wire or die surface.',
+      failText: 'Exposed active die corner, large void bubble, or silicone creep onto seal ring.',
+      diagram: 'epoxy_bleedout'
+    },
+    {
+      id: 'PC-84',
+      stageId: 'hybrid',
+      title: 'Hybrid Package Header, Brazed Feedthroughs & Seal-Ring Step',
+      ref: 'MIL-STD-883 TM 2017.14 §3.1.2',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Class K: Flat Kovar/AlSiC seal ring; zero radial scratches >25%; intact brazed ceramic feedthroughs; no braze splash.',
+      condB: 'Class H: Zero radial scratches >50%; intact feedthroughs and weld lip.',
+      lookFor: 'Check large-area hybrid seam-weld/solder-seal ring for warpage, braze overflow, or radial scratches.',
+      acceptText: 'Flat 360° Au/Ni seal ring, clean brazed feedthroughs, zero braze splash.',
+      marginalText: 'Light circumferential buff mark not crossing seal ring radially.',
+      failText: 'Radial seal-ring scratch, cracked ceramic feedthrough, or braze splash.',
+      diagram: 'seal_ring'
+    },
+    {
+      id: 'PC-85',
+      stageId: 'hybrid',
+      title: 'Hybrid Element Evaluation & Active/Passive Lot Traceability',
+      ref: 'MIL-STD-883 TM 2017.14 §3.1.1 · MIL-PRF-38534 App C',
+      profiles: ['2017K', '2017H'],
+      mag: 'Macro / Low Power 30X',
+      illum: 'Brightfield',
+      condA: 'Class K: 100% of active dice, passives, and substrate lots match qualified MIL-PRF-38534 Element Evaluation traveler.',
+      condB: 'Class H: 100% element lot numbers and assembly BOM placement verified.',
+      lookFor: 'Cross-check every die mask ID and passive component marking on the hybrid substrate against the hybrid Element Evaluation traveler.',
+      acceptText: 'All sub-elements match Element Evaluation lot IDs and assembly BOM 100%.',
+      marginalText: 'Faint component marking verified via traveler reel/waffle-pack traceability.',
+      failText: 'Unqualified/mismatched element lot, wrong component value, or missing BOM link.',
+      diagram: 'final_signoff'
     }
   ];
 
@@ -1898,6 +2060,47 @@
     return node;
   }
 
+  var PHOTO_BASE = './DLA%20MilSpec%20Finder_files/precap-images/';
+
+  function getPhotoForCriterion(c) {
+    var d = c && c.diagram ? c.diagram : '';
+    var st = c && c.stageId ? c.stageId : '';
+    if (d === 'gaas_airbridge' || d === 'ribbon_bond' || d === 'rf_launch') {
+      return { src: PHOTO_BASE + 'precap_mmic_rf.jpg', caption: 'Optical Microscopy Reference (120X Oblique): GaAs MMIC Au Air-Bridges, Ribbon Bonds & 50 Ω Microstrip Launch' };
+    }
+    if (d === 'hybrid_chip_solder') {
+      return { src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Reference (40X Oblique): Hybrid MLCC / Chip Resistor Solder Fillets, Skew & Tombstoning / Cracks' };
+    }
+    if (d === 'hybrid_substrate' || d === 'thickfilm_overglaze' || d === 'thinfilm_resistor' || d === 'laser_trim') {
+      return { src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Reference (60X Brightfield): Thick-Film Overglaze, Laser-Trim Kerf, Conductors & Via Fills' };
+    }
+    if (d === 'passive_leach' || d === 'inductor_winding') {
+      return { src: PHOTO_BASE + 'precap_passive_elements.jpg', caption: 'Optical Microscopy Reference (60X): MIL-STD-883 TM 2032 MLCC Termination Leaching, Flex Cracks & Chip Inductor Windings' };
+    }
+    if (st === 'discrete' || d === 'discrete_mesa' || d === 'discrete_clip' || d === 'diode_cbend' || d === 'power_fet_wires') {
+      return { src: PHOTO_BASE + 'precap_discrete_power.jpg', caption: 'Optical Microscopy Reference (50X Oblique): MIL-STD-750 Heavy-Al Source Wires, Copper Clip & Mesa Junction Moat' };
+    }
+    if (st === 'ballbond' || d === 'ball_size' || d === 'ball_placement' || d === 'ball_golfclub' || d === 'ball_plague_lift' || d === 'bond_over_probe' || d === 'tool_wear') {
+      return { src: PHOTO_BASE + 'precap_ball_bonds.jpg', caption: 'Optical Microscopy Reference (150X Brightfield): Thermosonic Gold Ball Bond Diameter, Pad Placement, Golf-Club & Purple Plague' };
+    }
+    if (st === 'wedgebond' || d === 'wedge_size' || d === 'wedge_heel' || d === 'wedge_tail' || d === 'crescent_post') {
+      return { src: PHOTO_BASE + 'precap_wedge_bonds.jpg', caption: 'Optical Microscopy Reference (150X): Ultrasonic Wedge / Stitch Width, Heel Cracks & Bond Tail Length' };
+    }
+    if (st === 'wirerouting' || d === 'wire_clearance' || d === 'wire_crossing' || d === 'wire_nick_sag' || d === 'wire_rebond' || d === 'hybrid_clearance' || d === 'ndbp_hook' || d === 'stacked_die') {
+      return { src: PHOTO_BASE + 'precap_wire_routing.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Bond Wire Loop Profile, Adjacent Clearance, Crossing & Die-Edge Arc' };
+    }
+    if (st === 'dieattach' || d === 'die_attach_fillet' || d === 'fillet_height' || d === 'epoxy_bleedout' || d === 'die_tilt' || d === 'epoxy_stringer' || d === 'eutectic_dewet' || d === 'flipchip_underfill') {
+      return { src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Die Attach Fillet Coverage, Resin Bleedout, Stringers & Corner Voids' };
+    }
+    if (st === 'fod' || d === 'fod_conductive' || d === 'fod_nonconductive' || d === 'seal_ring' || d === 'glass_seal' || d === 'cavity_plating' || d === 'getter_attach' || d === 'lid_preform' || d === 'optical_aperture' || d === 'final_signoff') {
+      return { src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Reference (40X Darkfield/Oblique): Cavity FOD, Lint Fibers, Seal-Ring Scratches & Glass-to-Metal Seals' };
+    }
+    if (st === 'passivation' || d === 'passivation_crack' || d === 'pad_window' || d === 'die_crack_chip' || d === 'scribe_sliver' || d === 'poly_gate' || d === 'pin1_orientation') {
+      return { src: PHOTO_BASE + 'precap_passivation_cracks.jpg', caption: 'Optical Microscopy Reference (150X Brightfield/Darkfield): Passivation Crazing, Die Edge Chips, Cracks & Scribe Slivers' };
+    }
+    return { src: PHOTO_BASE + 'precap_metallization.jpg', caption: 'Optical Microscopy Reference (200X Brightfield): Die Metallization Scratches, Bridging, Corrosion & Probe Scrubs' };
+  }
+
   function renderPrecapModule() {
     var root = document.getElementById('precapModuleRoot');
     if (!root) return;
@@ -1997,9 +2200,23 @@
       head.appendChild(dispGroup);
       card.appendChild(head);
 
-      // Visual 3-panel SVG diagram
+      // Photorealistic Optical Microscopy Plate + Quantitative Callout Schematic
       var vizWrap = el('div', 'precap-visual-wrap');
-      vizWrap.appendChild(buildCriterionVisualSvg(c));
+      var photoMeta = getPhotoForCriterion(c);
+      var photoImg = document.createElement('img');
+      photoImg.className = 'precap-photo-plate';
+      photoImg.src = photoMeta.src;
+      photoImg.alt = c.title + ' — Optical Microscopy Reference (Acceptable / Marginal / Failure)';
+      photoImg.loading = 'lazy';
+      vizWrap.appendChild(photoImg);
+
+      var caption = el('div', 'precap-photo-caption', photoMeta.caption);
+      vizWrap.appendChild(caption);
+
+      var schemDetails = el('details', 'precap-schematic-details');
+      schemDetails.appendChild(el('summary', null, 'View Quantitative MIL-STD Dimension Callout Schematic'));
+      schemDetails.appendChild(buildCriterionVisualSvg(c));
+      vizWrap.appendChild(schemDetails);
       card.appendChild(vizWrap);
 
       // Quantitative thresholds & inspector technique
@@ -2269,6 +2486,7 @@
     getCriteriaForProfile: getCriteriaForProfile,
     computeChecklistSummary: computeChecklistSummary,
     computeWireThresholds: computeWireThresholds,
+    getPhotoForCriterion: getPhotoForCriterion,
     exportPrecapReportMarkdown: exportPrecapReportMarkdown,
     exportPrecapCsv: exportPrecapCsv,
     buildCriterionVisualSvg: buildCriterionVisualSvg,
