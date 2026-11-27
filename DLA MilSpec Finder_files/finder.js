@@ -223,6 +223,7 @@
     'tab-automotive': 'automotive',
     'tab-tools': 'tools',
     'tab-guides': 'guides',
+    'tab-mlcc': 'mlcc',
     'tab-links': 'links'
   };
   var HASH_NAME_TO_TAB = {
@@ -237,6 +238,7 @@
     industry: 'tab-aerospace',
     tools: 'tab-tools',
     guides: 'tab-guides',
+    mlcc: 'tab-mlcc',
     links: 'tab-links'
   };
 
@@ -1323,6 +1325,10 @@
       populateDeratingCommodities();
       renderDeratingCalculator();
       renderBomAuditor();
+    } else if (tabId === 'tab-mlcc') {
+      if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
+        window.MlccDesigner.initMlccDesigner();
+      }
     } else if (tabId === 'tab-links') {
       renderSavedLinks();
     }
@@ -6260,6 +6266,7 @@
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
       { type: 'Guide', title: '3D Package & Chip Size Visualizer (0402 vs 1812 vs CDFP-14)', sub: 'Interactive true-to-scale 3D physical comparison of 35 DLA/MIL packages', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('packagesSection', false); } },
+      { type: 'Tool', title: 'MLCC Master Designer & Physics Studio', sub: 'Dynamic MLCC datasheet, 3D cutaway, microstructure, MIL-STD-690 FR & bathtub burn-in', run: function () { activatePrimaryTab('tab-mlcc', false); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },

@@ -467,6 +467,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelectorAll('#pkgPresetBar .pkg-preset-btn')[1].click();
       out.pkgPresetRows = document.querySelectorAll('#pkgCompareBody tr').length;
 
+      document.getElementById('tab-mlcc').click();
+      await sleep(120);
+      out.mlccCapText = document.getElementById('mlccResCap').textContent;
+      out.mlcc3dWidth = document.getElementById('mlcc3dCanvas').width;
+      document.querySelector('.mlcc-subtab[data-mlcc-tab="datasheet"]').click();
+      out.mlccMatrixBtns = document.querySelectorAll('#mlccMatrixWrap .mlcc-cell-btn').length;
+      document.querySelector('.mlcc-subtab[data-mlcc-tab="fr"]').click();
+      out.mlccFrLevel = document.getElementById('mlccFrLevel').textContent;
+      document.querySelector('.mlcc-subtab[data-mlcc-tab="design"]').click();
+
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
       gInput.value = '2004.7';
@@ -574,6 +584,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.pkgCompareRows, 3);
     assert.ok(result.pkgCanvasWidth > 0);
     assert.equal(result.pkgPresetRows, 4);
+    assert.match(result.mlccCapText, /nF|µF/);
+    assert.ok(result.mlcc3dWidth > 0);
+    assert.ok(result.mlccMatrixBtns >= 10);
+    assert.match(result.mlccFrLevel, /%/);
     assert.equal(result.tutorialFamilyCards, 6);
     assert.equal(result.tutorialBenchmarks, 4);
     assert.equal(result.tutorialQuizCards, 0);

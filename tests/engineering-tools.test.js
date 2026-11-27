@@ -420,6 +420,16 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
     assert.ok(Array.isArray(p.specs) && p.specs.length >= 1);
   });
 
+  const Mlcc = require(path.join(filesDir, 'mlcc-designer.js'));
+  const mlccRes = Mlcc.calcMlccDesign({ caseSize: '0805', thick: 10, layers: 50, K: 3000, grain: 0.7, grade: 'Automotive' });
+  assert.ok(mlccRes.cap > 0);
+  assert.match(mlccRes.capFormatted, /nF|µF/);
+  assert.ok(mlccRes.ratedV > 0);
+  const frRes = Mlcc.calcMil690FailureRate({ vMult: 2.0, tempC: 125, timeH: 1000, n: 40, r: 0, cl: '60', targetPct: 0.01 });
+  assert.equal(Math.round(frRes.AF), 8);
+  assert.ok(frRes.reqN > 0);
+  assert.ok(Mlcc.calcMicroReliability(5.0, 0.8, 200) > 0.99);
+
   const decodedDiscrete = Tools.decodePartOrStandardNumber('JANTXV2N2222A', []);
   assert.equal(decodedDiscrete?.guideSpecId, 'prf19500');
   assert.equal(Tools.decodePartOrStandardNumber('D38999/26WD35PN', [])?.guideSpecId, 'dtl38999');

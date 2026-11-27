@@ -16,6 +16,7 @@
   <script defer src="./DLA MilSpec Finder_files/catalog-utils.js"></script>
   <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/mlcc-designer.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
 <body>
@@ -103,6 +104,7 @@
         <button id="tab-automotive" class="primary-tab" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">Automotive &amp; ESD</button>
         <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
+        <button id="tab-mlcc" class="primary-tab" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
 
@@ -1045,6 +1047,265 @@
           </div>
 
           <div id="pkgDetailGrid" class="pkg-detail-grid"></div>
+        </section>
+      </section>
+
+      <!-- MLCC Master Designer & Physics Studio Tab -->
+      <section id="panel-mlcc" class="tab-panel" role="tabpanel" aria-labelledby="tab-mlcc" hidden>
+        <section id="mlccDesignerApp" class="tools-card" aria-labelledby="mlccDesignerHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">MLCC MASTER v13 · PHYSICS-BASED CAPACITOR STUDIO</p>
+              <h2 id="mlccDesignerHeading">MLCC Dynamic Datasheet, 3D Cutaway &amp; Reliability Simulator</h2>
+              <p>Design ceramic capacitors from physical geometry, dielectric K, grain microstructure, and MIL/NASA/AEC-Q200 pedigree rules—with live 3-axis 3D cutaway, frequency/DC-bias curves, MIL-STD-690 failure-rate grading, and bathtub burn-in simulation.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="mlccSaveDesignBtn" class="saved-link-add" type="button">+ Save Design to Library</button>
+            </div>
+          </div>
+
+          <div class="mlcc-kpi-strip" aria-live="polite">
+            <div class="mlcc-kpi"><span>Capacitance</span><strong id="mlccResCap">--</strong></div>
+            <div class="mlcc-kpi"><span>Rated Voltage</span><strong id="mlccResRatedV">--</strong></div>
+            <div class="mlcc-kpi"><span>Grains / Layer</span><strong id="mlccResGpl">--</strong></div>
+            <div class="mlcc-kpi"><span>Insulation Res.</span><strong id="mlccResIr">--</strong></div>
+            <div class="mlcc-kpi"><span>Leakage @ Rated V</span><strong id="mlccResLeak">--</strong></div>
+            <div class="mlcc-kpi"><span>Base MTTF</span><strong id="mlccResMttf">--</strong></div>
+          </div>
+
+          <div class="guides-subtabs mlcc-subtabs" role="tablist" aria-label="MLCC Designer views">
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="design" aria-selected="true">Design &amp; 3D Cutaway</button>
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="datasheet" aria-selected="false">Datasheet Matrix</button>
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="reliability" aria-selected="false">Reliability &amp; Tradeoff</button>
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="simulation" aria-selected="false">Simulation &amp; Scaling</button>
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="fr" aria-selected="false">MIL-STD-690 FR</button>
+            <button type="button" class="mlcc-subtab" role="tab" data-mlcc-tab="screening" aria-selected="false">Screening &amp; Life</button>
+          </div>
+
+          <!-- 1. Design & 3D Cutaway -->
+          <div class="mlcc-subpanel" data-mlcc-panel="design">
+            <div class="mlcc-studio-grid">
+              <div class="mlcc-controls-col">
+                <div class="mlcc-group">
+                  <h3>Mechanical Case &amp; Margins</h3>
+                  <label class="mlcc-field"><span>EIA Case Size</span>
+                    <select id="mlccCaseSize">
+                      <option value="0402">0402 (1.00 × 0.50 × 0.50 mm)</option>
+                      <option value="0603">0603 (1.60 × 0.81 × 0.80 mm)</option>
+                      <option value="0805" selected>0805 (2.01 × 1.25 × 1.25 mm)</option>
+                      <option value="1206">1206 (3.20 × 1.60 × 1.60 mm)</option>
+                      <option value="1210">1210 (3.20 × 2.50 × 2.50 mm)</option>
+                      <option value="1812">1812 (4.50 × 3.20 × 2.79 mm)</option>
+                      <option value="2220">2220 (5.70 × 5.00 × 2.79 mm)</option>
+                    </select>
+                  </label>
+                  <label class="mlcc-range"><span>Top/Bottom Cover <strong id="mlccDispCover">80 µm</strong></span><input id="mlccCover" type="range" min="40" max="300" step="10" value="80"></label>
+                  <label class="mlcc-range"><span>End Margin <strong id="mlccDispEnd">150 µm</strong></span><input id="mlccEnd" type="range" min="50" max="400" step="10" value="150"></label>
+                  <label class="mlcc-range"><span>Side Margin <strong id="mlccDispSide">250 µm</strong></span><input id="mlccSide" type="range" min="50" max="400" step="10" value="250"></label>
+                </div>
+
+                <div class="mlcc-group">
+                  <h3>Physics &amp; Microstructure</h3>
+                  <label class="mlcc-field"><span>Dielectric Formulation</span>
+                    <select id="mlccDielMat">
+                      <option value="C0G">C0G (NP0 · K=90)</option>
+                      <option value="X7R" selected>X7R (K=3000)</option>
+                      <option value="X5R">X5R (K=4500)</option>
+                      <option value="Y5V">Y5V (K=12000)</option>
+                    </select>
+                  </label>
+                  <label class="mlcc-field"><span>Design Grade / Pedigree</span>
+                    <select id="mlccGrade">
+                      <option value="Commercial">Commercial (≥2 g/l · 15 V/g)</option>
+                      <option value="Automotive" selected>Automotive AEC-Q200 (≥5 g/l · 8 V/g)</option>
+                      <option value="Military">Military MIL-PRF (≥10 g/l · 4 V/g)</option>
+                      <option value="Space">Space S-Level (≥15 g/l · 2 V/g)</option>
+                    </select>
+                  </label>
+                  <label class="mlcc-range"><span>Grain Size <strong id="mlccDispGrain">0.7 µm</strong></span><input id="mlccGrain" type="range" min="0.1" max="5.0" step="0.1" value="0.7"></label>
+                  <label class="mlcc-range"><span>Grains / Layer <strong id="mlccDispGplIn">14</strong></span><input id="mlccGplInput" type="range" min="1" max="50" step="1" value="14"></label>
+                  <label class="mlcc-range"><span>Dielectric Constant (K) <strong id="mlccDispK">3000</strong></span><input id="mlccK" type="range" min="50" max="20000" step="50" value="3000"></label>
+                  <label class="mlcc-range"><span>Dielectric Thickness <strong id="mlccDispThick">10.0 µm</strong></span><input id="mlccThick" type="range" min="1.0" max="100.0" step="0.5" value="10.0"></label>
+                  <label class="mlcc-range"><span>Active Layers <strong id="mlccDispLayers">50</strong></span><input id="mlccLayers" type="range" min="5" max="500" step="1" value="50"></label>
+                  <div class="mlcc-check-row">
+                    <label><input id="mlccShowActive" type="checkbox"> Highlight Active Volume</label>
+                    <label><input id="mlccHvMode" type="checkbox"> HV Mode (&gt;100V)</label>
+                    <label><input id="mlccUseScaling" type="checkbox"> NASA Size Scaling</label>
+                  </div>
+                  <details class="mlcc-advanced">
+                    <summary>Advanced Dielectric Assumptions</summary>
+                    <label class="mlcc-field"><span>Dielectric Model</span>
+                      <select id="mlccDielModel"><option value="constant">Constant K</option><option value="field_drop">K Drops with Field</option></select>
+                    </label>
+                    <label class="mlcc-field"><span>Breakdown Strength (V/µm)</span><input id="mlccRefField" type="number" min="1" max="50" value="10"></label>
+                    <label class="mlcc-field"><span>Electrode Thickness (µm)</span><input id="mlccElecThick" type="number" min="0.2" max="5" step="0.1" value="1.5"></label>
+                  </details>
+                </div>
+
+                <div class="mlcc-group">
+                  <h3>Microstructure Schematic</h3>
+                  <canvas id="mlccMicroCanvas" class="mlcc-canvas-sm"></canvas>
+                </div>
+              </div>
+
+              <div class="mlcc-visuals-col">
+                <div class="mlcc-card-box">
+                  <div class="mlcc-box-head">
+                    <strong>Interactive 3D Cutaway (Drag to Orbit)</strong>
+                    <button id="mlccResetCuts" type="button" class="export-button">Reset Cutaway</button>
+                  </div>
+                  <div class="mlcc-cut-sliders">
+                    <label><span>Cut X</span><input id="mlccCutX" type="range" min="-1" max="1" step="0.02" value="1"></label>
+                    <label><span>Cut Y</span><input id="mlccCutY" type="range" min="-1" max="1" step="0.02" value="1"></label>
+                    <label><span>Cut Z</span><input id="mlccCutZ" type="range" min="-1" max="1" step="0.02" value="1"></label>
+                  </div>
+                  <canvas id="mlcc3dCanvas" class="mlcc-canvas-3d"></canvas>
+                </div>
+
+                <div class="mlcc-card-box">
+                  <div class="mlcc-box-head"><strong>Physical X-Section &amp; Field Stress Monitor</strong></div>
+                  <canvas id="mlccXsecCanvas" class="mlcc-canvas-md"></canvas>
+                </div>
+
+                <div class="mlcc-charts-two">
+                  <div class="mlcc-card-box"><canvas id="mlccFreqChart" class="mlcc-canvas-md"></canvas></div>
+                  <div class="mlcc-card-box"><canvas id="mlccDcBiasChart" class="mlcc-canvas-md"></canvas></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Datasheet Matrix -->
+          <div class="mlcc-subpanel" data-mlcc-panel="datasheet" hidden>
+            <div class="test-methods-controls">
+              <label><span>Matrix Dielectric Thickness (µm)</span><input id="mlccMatrixThick" type="number" min="1" max="200" step="0.5" value="10"></label>
+            </div>
+            <h3 class="cheat-sheet-subheading">Thickness Sweep Scenario Matrix</h3>
+            <div id="mlccSweepMatrix" class="table-wrap"></div>
+            <h3 class="cheat-sheet-subheading">Comparative Product Matrix (Click any rated voltage cell to load into Design Studio)</h3>
+            <div id="mlccMatrixWrap" class="table-wrap"></div>
+          </div>
+
+          <!-- 3. Reliability & Tradeoff -->
+          <div class="mlcc-subpanel" data-mlcc-panel="reliability" hidden>
+            <div class="mlcc-charts-two">
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>Voltage Breakdown &amp; Wearout Waterfall</strong></div>
+                <canvas id="mlccWaterfallCanvas" class="mlcc-canvas-lg"></canvas>
+              </div>
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>Thickness vs. Active Layers Trade-Off</strong></div>
+                <canvas id="mlccTradeoffCanvas" class="mlcc-canvas-lg"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Simulation & Scaling -->
+          <div class="mlcc-subpanel" data-mlcc-panel="simulation" hidden>
+            <div class="mlcc-charts-two">
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>Prokopowicz-Vaskas Saved Designs Comparison</strong></div>
+                <div class="test-methods-controls">
+                  <label><span>App Voltage <strong id="mlccAppVDisp">5 V</strong></span><input id="mlccAppV" type="range" min="1" max="500" value="5"></label>
+                  <label><span>App Temp <strong id="mlccAppTDisp">85 °C</strong></span><input id="mlccAppT" type="range" min="25" max="175" step="5" value="85"></label>
+                  <label><span>Qty / Board <strong id="mlccQtyDisp">1×</strong></span><input id="mlccSysQty" type="range" min="1" max="100" value="1"></label>
+                </div>
+                <div id="mlccSavedList" class="mlcc-saved-list"></div>
+                <canvas id="mlccSimChart" class="mlcc-canvas-md"></canvas>
+                <div class="table-wrap">
+                  <table class="cheat-sheet-table">
+                    <thead><tr><th>Design</th><th>Grade</th><th>Stress</th><th>Field</th><th>MTTF(Sys)</th><th>FIT</th></tr></thead>
+                    <tbody id="mlccSimTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>NASA NEPP Chip Scaling &amp; Microstructure φ = [1−(r/d)⁶]ᴺ</strong></div>
+                <canvas id="mlccScalingChart" class="mlcc-canvas-md"></canvas>
+                <div class="table-wrap">
+                  <table class="cheat-sheet-table">
+                    <thead><tr><th>Case</th><th>Scale Factor (S)</th><th>Typ. Thick (µm)</th></tr></thead>
+                    <tbody id="mlccScalingBody"></tbody>
+                  </table>
+                </div>
+                <div class="test-methods-controls">
+                  <label><span>d (µm)</span><input id="mlccMicroD" type="number" value="5.0" step="0.5"></label>
+                  <label><span>r (µm)</span><input id="mlccMicroR" type="number" value="0.8" step="0.1"></label>
+                  <label><span>N Layers</span><input id="mlccMicroN" type="number" value="200" step="10"></label>
+                </div>
+                <canvas id="mlccMicroRelChart" class="mlcc-canvas-md"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. MIL-STD-690 FR -->
+          <div class="mlcc-subpanel" data-mlcc-panel="fr" hidden>
+            <div class="mlcc-charts-two">
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>MIL-STD-690 Accelerated Life &amp; Failure Rate Grading</strong></div>
+                <label class="mlcc-range"><span>Test Voltage Multiplier <strong id="mlccFrMultDisp">2.0×</strong></span><input id="mlccFrVoltMult" type="range" min="1" max="10" step="0.1" value="2.0"></label>
+                <label class="mlcc-range"><span>Test Temperature <strong id="mlccFrTempDisp">125 °C</strong></span><input id="mlccFrTemp" type="range" min="25" max="200" step="5" value="125"></label>
+                <label class="mlcc-range"><span>Test Duration <strong id="mlccFrTimeDisp">1000 h</strong></span><input id="mlccFrTime" type="range" min="100" max="10000" step="100" value="1000"></label>
+                <label class="mlcc-range"><span>Sample Size (n) <strong id="mlccFrNDisp">40</strong></span><input id="mlccFrN" type="range" min="1" max="500" value="40"></label>
+                <label class="mlcc-range"><span>Rejects (r) <strong id="mlccFrRDisp">0</strong></span><input id="mlccFrR" type="range" min="0" max="10" value="0"></label>
+                <label class="mlcc-field"><span>Confidence Level</span>
+                  <select id="mlccFrCL"><option value="60" selected>60% (Standard MIL-STD-690)</option><option value="90">90% (High Confidence)</option></select>
+                </label>
+                <label class="mlcc-field"><span>Target FR Level (Reverse Sample Size)</span>
+                  <select id="mlccFrTarget">
+                    <option value="1.0">Level M (1.0%/1000h)</option>
+                    <option value="0.1">Level P (0.1%/1000h)</option>
+                    <option value="0.01" selected>Level R (0.01%/1000h)</option>
+                    <option value="0.001">Level S (0.001%/1000h)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>Calculated Reliability &amp; Required Sample Size</strong></div>
+                <div class="mlcc-stat-list">
+                  <div><span>Acceleration Factor (AF)</span><strong id="mlccFrAF">--</strong></div>
+                  <div><span>Total Device Hours (Test)</span><strong id="mlccFrRawH">--</strong></div>
+                  <div><span>Equiv. Hours @ Rated V</span><strong id="mlccFrEquivH">--</strong></div>
+                  <div><span>Failure Rate (λ)</span><strong id="mlccFrLambda">--</strong></div>
+                  <div><span>MIL-STD-690 Level</span><strong id="mlccFrLevel">--</strong></div>
+                  <div><span>MTTF (at CL)</span><strong id="mlccFrMttf">--</strong></div>
+                  <div><span>Required Equiv. Hours</span><strong id="mlccFrReqH">--</strong></div>
+                  <div><span>Required Sample Size (n)</span><strong id="mlccFrReqN">--</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6. Screening & Life -->
+          <div class="mlcc-subpanel" data-mlcc-panel="screening" hidden>
+            <div class="mlcc-charts-two">
+              <div class="mlcc-card-box">
+                <div class="mlcc-box-head"><strong>Lot Generation &amp; Burn-In Conditioning</strong></div>
+                <label class="mlcc-range"><span>Infant Defect % <strong id="mlccScrDefectDisp">2.0%</strong></span><input id="mlccScrDefect" type="range" min="0" max="10" step="0.1" value="2.0"></label>
+                <label class="mlcc-range"><span>Weibull Beta (β) <strong id="mlccScrBetaDisp">3.0</strong></span><input id="mlccScrBeta" type="range" min="1.5" max="10" step="0.1" value="3.0"></label>
+                <label class="mlcc-range"><span>Burn-In Voltage <strong id="mlccScrVoltsDisp">2.0×</strong></span><input id="mlccScrVolts" type="range" min="1" max="4" step="0.1" value="2.0"></label>
+                <label class="mlcc-range"><span>Burn-In Temp <strong id="mlccScrTempDisp">125 °C</strong></span><input id="mlccScrTemp" type="range" min="25" max="150" step="5" value="125"></label>
+                <label class="mlcc-range"><span>Burn-In Duration <strong id="mlccScrTimeDisp">48 h</strong></span><input id="mlccScrTime" type="range" min="0" max="168" step="1" value="48"></label>
+                <div class="mlcc-stat-list">
+                  <div><span>AF (vs Rated)</span><strong id="mlccScrAF">--</strong></div>
+                  <div><span>Equiv. Rated Hours</span><strong id="mlccScrEquiv">--</strong></div>
+                  <div><span>Lot Age</span><strong id="mlccScrStatAge">0</strong></div>
+                  <div><span>Lot Yield</span><strong id="mlccScrStatYield">100%</strong></div>
+                  <div><span>Infant Failures</span><strong id="mlccScrStatInf">0</strong></div>
+                  <div><span>Wearout Failures</span><strong id="mlccScrStatWear">0</strong></div>
+                </div>
+                <div class="section-export-actions">
+                  <button id="mlccBtnBurnIn" type="button" class="saved-link-add">Run Burn-In</button>
+                  <button id="mlccBtnLifeTest" type="button" class="export-button">Run 1000h Life</button>
+                  <button id="mlccBtnResetLot" type="button" class="export-button">Reset Lot</button>
+                </div>
+              </div>
+              <div class="mlcc-card-box">
+                <canvas id="mlccScrPopCanvas" class="mlcc-canvas-md"></canvas>
+                <canvas id="mlccBathtubCanvas" class="mlcc-canvas-md"></canvas>
+              </div>
+            </div>
+          </div>
         </section>
       </section>
 
