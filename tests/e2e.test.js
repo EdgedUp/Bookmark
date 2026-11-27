@@ -402,6 +402,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.decoder-example-chip[data-decode="M55342K06B10E0R"]').click();
       await sleep(120);
       out.decoderResistorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
+      out.decoderHas3dBtn = !!document.getElementById('decoderPackageBtn');
+      document.getElementById('decoderPackageBtn').click();
+      out.decoderJumpedToPackages = document.querySelector('.guides-subtab[aria-selected="true"]')?.id || '';
+      document.getElementById('tab-tools').click();
       document.querySelector('.decoder-example-chip[data-decode="D38999/26WD35PN"]').click();
       await sleep(120);
       out.decoderConnectorMatch = document.querySelector('#decoderOutput .decoder-match-info strong')?.textContent || '';
@@ -560,6 +564,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet39016Tables, 3);
     assert.equal(result.screeningMlccVisible, 3);
     assert.match(result.decoderResistorMatch, /MIL-PRF-55342 \(DLA\)/);
+    assert.equal(result.decoderHas3dBtn, true);
+    assert.equal(result.decoderJumpedToPackages, 'subtab-packages');
     assert.match(result.decoderConnectorMatch, /MIL-DTL-38999 \(DLA\)/);
     assert.equal(result.bomSampleRows, 8);
     assert.ok(result.bomSpaceFlagRows >= 1 && result.bomSpaceFlagRows < 8, `space flag rows: ${result.bomSpaceFlagRows}`);
@@ -581,7 +587,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.authorityTotalCards, 16);
     assert.equal(result.glossaryTotalCards, 103);
     assert.equal(result.pkgPickChips, 35);
-    assert.equal(result.pkgCompareRows, 3);
+    assert.equal(result.pkgCompareRows, 2);
     assert.ok(result.pkgCanvasWidth > 0);
     assert.equal(result.pkgPresetRows, 4);
     assert.match(result.mlccCapText, /nF|µF/);

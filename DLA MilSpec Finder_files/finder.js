@@ -3028,20 +3028,40 @@
     });
     output.appendChild(segWrap);
 
-    if (decoded.guideSpecId) {
+    if (decoded.guideSpecId || decoded.packageModelId) {
       var guideLinkWrap = document.createElement('div');
       guideLinkWrap.className = 'cheat-sheet-links';
-      var guideBtn = document.createElement('button');
-      guideBtn.type = 'button';
-      guideBtn.className = 'saved-link-add';
-      guideBtn.textContent = 'Open Screening & QCI Guide →';
-      guideBtn.addEventListener('click', function () {
-        activatePrimaryTab('tab-guides', false);
-        activateGuideSection('screeningGuidesSection', false);
-        renderScreeningGuide(decoded.guideSpecId);
-        syncUrlHash();
-      });
-      guideLinkWrap.appendChild(guideBtn);
+      if (decoded.guideSpecId) {
+        var guideBtn = document.createElement('button');
+        guideBtn.type = 'button';
+        guideBtn.className = 'saved-link-add';
+        guideBtn.textContent = 'Open Screening & QCI Guide →';
+        guideBtn.addEventListener('click', function () {
+          activatePrimaryTab('tab-guides', false);
+          activateGuideSection('screeningGuidesSection', false);
+          renderScreeningGuide(decoded.guideSpecId);
+          syncUrlHash();
+        });
+        guideLinkWrap.appendChild(guideBtn);
+      }
+      if (decoded.packageModelId) {
+        var pkgBtn = document.createElement('button');
+        pkgBtn.type = 'button';
+        pkgBtn.id = 'decoderPackageBtn';
+        pkgBtn.className = 'export-button';
+        pkgBtn.textContent = 'View 3D Package →';
+        pkgBtn.addEventListener('click', function () {
+          var nextIds = decoded.packageModelId === 'rm0402'
+            ? ['rm0402', 'mlcc1812']
+            : ['rm0402', decoded.packageModelId];
+          pkg3dState.selectedIds = nextIds;
+          pkg3dState.zoom = 1.0;
+          activatePrimaryTab('tab-guides', false);
+          activateGuideSection('packagesSection', false);
+          renderPackageVisualizer();
+        });
+        guideLinkWrap.appendChild(pkgBtn);
+      }
       output.appendChild(guideLinkWrap);
     }
 
@@ -6973,6 +6993,17 @@
 
   window.addEventListener('hashchange', applyHashState);
   bindPackageVisualizerEvents();
+  var mlccGuideBtn = document.getElementById('mlccOpenGuideBtn');
+  if (mlccGuideBtn) {
+    mlccGuideBtn.addEventListener('click', function () {
+      var diel = (document.getElementById('mlccDielMat') || {}).value;
+      var targetSpec = diel === 'C0G' ? 'prf123' : 'prf32535';
+      activatePrimaryTab('tab-guides', false);
+      activateGuideSection('screeningGuidesSection', false);
+      renderScreeningGuide(targetSpec);
+      syncUrlHash();
+    });
+  }
 
   /* -------------------- Startup -------------------- */
 

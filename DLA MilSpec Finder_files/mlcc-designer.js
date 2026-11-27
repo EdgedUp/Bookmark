@@ -954,6 +954,36 @@
       });
     }
 
+    var expMdBtn = document.getElementById('mlccExportMdBtn');
+    if (expMdBtn) {
+      expMdBtn.addEventListener('click', function () {
+        if (!uiState.lastRes) return;
+        var r = uiState.lastRes;
+        var grade = document.getElementById('mlccGrade').value;
+        var diel = document.getElementById('mlccDielMat').value;
+        var md = [
+          '## MLCC Design Summary — ' + r.caseSize + ' ' + r.capFormatted + ' (' + diel + ' / ' + grade + ')',
+          '',
+          '| Parameter | Value |',
+          '| --- | --- |',
+          '| Case Dimensions (L × W × H) | ' + r.L.toFixed(2) + ' × ' + r.W.toFixed(2) + ' × ' + r.H.toFixed(2) + ' mm |',
+          '| Active Layers / Thickness | ' + r.layers + ' layers · ' + r.thick.toFixed(1) + ' µm |',
+          '| Grain Size / Grains per Layer | ' + r.grain.toFixed(1) + ' µm · ' + r.gpl.toFixed(1) + ' g/l (min ' + r.gradeMinGrains + ') |',
+          '| Capacitance | ' + r.capFormatted + ' (K=' + r.K + ') |',
+          '| Rated / Breakdown / Wearout V | ' + r.ratedV.toFixed(1) + ' V / ' + r.breakdownV.toFixed(0) + ' V / ' + r.wearoutV.toFixed(0) + ' V |',
+          '| Field Stress | ' + r.fieldStress.toFixed(2) + ' V/µm |',
+          '| ESR / ESL | ' + r.esr.toFixed(4) + ' Ω / ' + (r.esl * 1e9).toFixed(2) + ' nH |',
+          '| Grade Compliance (' + grade + ') | ' + (r.passesGrade ? 'PASS' : 'FAIL (below min grains or thickness)') + ' |'
+        ].join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).catch(function () {});
+        }
+        var prev = expMdBtn.textContent;
+        expMdBtn.textContent = 'Copied ✓';
+        setTimeout(function () { expMdBtn.textContent = prev; }, 1400);
+      });
+    }
+
     ['mlccAppV', 'mlccAppT', 'mlccSysQty', 'mlccMicroD', 'mlccMicroR', 'mlccMicroN'].forEach(function (id) {
       var n = document.getElementById(id);
       if (n) n.addEventListener('input', renderSimulationAndScaling);

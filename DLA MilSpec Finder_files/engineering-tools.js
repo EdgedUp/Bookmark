@@ -470,10 +470,43 @@
     return '';
   }
 
+  function resolvePackageModelId(decoded) {
+    if (!decoded) return '';
+    var raw = String(decoded.input || decoded.baseNumber || '').toUpperCase().replace(/\s+/g, '');
+    var gov = String(decoded.governingSpec || '').toUpperCase();
+    if (/^(M|D)55342/.test(raw) || /55342/.test(gov)) {
+      var mCase = raw.match(/^[MD]55342[A-Z](\d{2})/);
+      var cMap = { '01': 'rm0402', '02': 'rm0603', '03': 'rm0805', '04': 'rm1206', '05': 'rm2010', '06': 'rm0603', '07': 'rm1206', '08': 'rm2010', '09': 'rm2512', '10': 'rm0805', '11': 'rm0402', '12': 'rm0603' };
+      return (mCase && cMap[mCase[1]]) || 'rm0603';
+    }
+    if (/^CDR/.test(raw) || /55681|123/.test(gov)) {
+      if (/CDR32/.test(raw)) return 'mlcc1206';
+      if (/CDR33/.test(raw)) return 'mlcc1210';
+      if (/CDR34/.test(raw)) return 'mlcc1812';
+      if (/CDR35/.test(raw)) return 'mlcc2220';
+      return 'mlcc0805';
+    }
+    if (/^CWR/.test(raw) || /55365|32700/.test(gov)) {
+      var cwrCase = raw.match(/^CWR\d{2}[A-Z]([ABCDH])/);
+      if (cwrCase) return 'cwr_' + cwrCase[1].toLowerCase();
+      return 'cwr_a';
+    }
+    if (/39006|^CLR/.test(raw + ' ' + gov)) return 'clr90_t1';
+    if (/49470|87106/.test(raw + ' ' + gov)) return 'smps49470';
+    if (/D38999|38999/.test(raw + ' ' + gov)) return 'd38999_15';
+    if (/83513/.test(raw + ' ' + gov)) return 'mdm15';
+    if (/55310/.test(raw + ' ' + gov)) return 'xo55310';
+    if (/39016|83536/.test(raw + ' ' + gov)) return 'to5_relay';
+    if (/^5962|^M38510|38535/.test(raw + ' ' + gov)) return 'cdfp14';
+    if (/^JAN/.test(raw) || /19500/.test(gov)) return /1N/.test(raw) ? 'do213aa' : 'to257';
+    return '';
+  }
+
   function decodePartOrStandardNumber(rawInput, searchIndex) {
     var result = _decodePartOrStandardNumber(rawInput, searchIndex);
     if (result) {
       result.guideSpecId = resolveGuideSpecId(result);
+      result.packageModelId = resolvePackageModelId(result);
     }
     return result;
   }
@@ -1342,6 +1375,7 @@
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
     decodePartOrStandardNumber: decodePartOrStandardNumber,
+    resolvePackageModelId: resolvePackageModelId,
     auditBomPartNumbers: auditBomPartNumbers,
     calculateDerating: calculateDerating,
     evaluateDeratingStress: evaluateDeratingStress,

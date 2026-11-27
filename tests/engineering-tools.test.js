@@ -432,7 +432,11 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
 
   const decodedDiscrete = Tools.decodePartOrStandardNumber('JANTXV2N2222A', []);
   assert.equal(decodedDiscrete?.guideSpecId, 'prf19500');
+  assert.equal(decodedDiscrete?.packageModelId, 'to257');
   assert.equal(Tools.decodePartOrStandardNumber('D38999/26WD35PN', [])?.guideSpecId, 'dtl38999');
+  assert.equal(Tools.decodePartOrStandardNumber('D38999/26WD35PN', [])?.packageModelId, 'd38999_15');
+  assert.equal(Tools.decodePartOrStandardNumber('M55342K06B10E0R', [])?.packageModelId, 'rm0603');
+  assert.equal(Tools.decodePartOrStandardNumber('CDR01BP101BKZM', [])?.packageModelId, 'mlcc0805');
 
   const bomAudit = Tools.auditBomPartNumbers('JANTXV2N2222A\nJANS1N4148-1\nD38999/26WD35PN', [], 'space');
   assert.equal(bomAudit.length, 3);
