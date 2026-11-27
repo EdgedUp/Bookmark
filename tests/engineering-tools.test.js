@@ -227,7 +227,7 @@ test('buildDlaAuthorityGuide covers all 16 distinct document types in DLA catalo
 
 test('STATIC_INDUSTRY_REFERENCES covers groups #1-#5 with valid URLs and known categories', () => {
   const validCategories = new Set(Data.INDUSTRY_CATEGORIES);
-  assert.ok(Data.STATIC_INDUSTRY_REFERENCES.length >= 50);
+  assert.ok(Data.STATIC_INDUSTRY_REFERENCES.length >= 102);
   const numbers = new Set();
 
   for (const ref of Data.STATIC_INDUSTRY_REFERENCES) {
@@ -244,7 +244,9 @@ test('STATIC_INDUSTRY_REFERENCES covers groups #1-#5 with valid URLs and known c
     'RTCA DO-160G', 'RTCA DO-254', 'RTCA DO-178C', 'SAE ARP4754B', 'SAE ARP4761A',
     'NASA EEE-INST-002', 'ECSS-Q-ST-60C Rev.4', 'ECSS-Q-ST-60-13C Rev.2', 'ESA ESCC Specifications (ESCIES)',
     'AEC-Q102', 'AEC-Q103', 'AEC-Q104', 'AEC-Q006', 'AEC-Q007',
-    'ISO 26262:2018', 'ISO 21448:2022', 'ISO/SAE 21434:2021', 'ISO 16750', 'ISO 7637'
+    'ISO 26262:2018', 'ISO 21448:2022', 'ISO/SAE 21434:2021', 'ISO 16750', 'ISO 7637',
+    'SLYT532J', 'SLYT639', 'SPRA953', 'SSZB130', 'SPRABY3', 'SPRAAR7',
+    'SNVA020', 'SBOA344', 'ADI AN-202', 'LTC AN70', 'Vishay 53048', 'Infineon SOA', 'ST AN1709', 'NXP AN2321', 'TDK Ferrites AN'
   ]) {
     assert.ok(numbers.has(required), `Missing expected specification: ${required}`);
   }

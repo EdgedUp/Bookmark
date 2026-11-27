@@ -260,7 +260,9 @@
     'Aerospace & Counterfeit',
     'Avionics & Certification',
     'Automotive',
-    'ESD & workmanship'
+    'ESD & workmanship',
+    'Texas Instruments App Notes',
+    'Vendor Application Notes'
   ];
 
   var STATIC_INDUSTRY_REFERENCES = [
@@ -912,6 +914,582 @@
       revision: 'Catalog; check ESDA for latest status',
       keywords: 'ESD HBM CDM system-level testing standards technical reports',
       url: 'https://www.esda.org/standards/'
+    },
+
+    /* ---------- Texas Instruments Application Notes & Design Guides ---------- */
+    {
+      number: 'SLYT532J',
+      title: 'TI Space Products Guide (MIL-PRF-38535 QML-V/QML-P, RHA, & -SEP)',
+      summary: 'Comprehensive guide to Texas Instruments space-grade and radiation-hardened assured (RHA) QML-V, QML-P, and -SEP plastic products, radiation performance, and screening.',
+      publisher: 'Texas Instruments',
+      kind: 'Application / selection guide',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYT532J · Verify latest revision on TI.com',
+      keywords: 'TI space products QML-V QML-P MIL-PRF-38535 RHA radiation hardened SEP TID SEE',
+      url: 'https://www.ti.com/lit/sg/slyt532j/slyt532j.pdf'
+    },
+    {
+      number: 'SGZT006',
+      title: 'TI Space Products Selection & Reference Guide',
+      summary: 'Reference guide for TI aerospace and defense space-qualified ICs, including rad-hard power, signal chain, clocking, and MIL-PRF-38535 / QML screening options.',
+      publisher: 'Texas Instruments',
+      kind: 'Selection guide',
+      category: 'Texas Instruments App Notes',
+      revision: 'SGZT006 · Verify latest revision on TI.com',
+      keywords: 'TI space selection guide QML-V QML-P aerospace defense radiation RHA',
+      url: 'https://www.ti.com/lit/pdf/sgzt006'
+    },
+    {
+      number: 'SLYT639',
+      title: 'Ceramic or Electrolytic Output Capacitors in DC/DC Converters (DC Bias & ESR)',
+      summary: 'Analyzes ceramic MLCC vs. electrolytic output capacitor selection for DC/DC converters, covering DC bias capacitance derating, ESR, ripple, and transient response.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYT639 · Verify latest revision on TI.com',
+      keywords: 'MLCC ceramic electrolytic capacitor DC bias derating ESR ripple DC/DC converter',
+      url: 'https://www.ti.com/lit/an/slyt639/slyt639.pdf'
+    },
+    {
+      number: 'SLYT675',
+      title: 'MLCC Input Capacitor Selection & DC-Bias Derating in Buck Converters',
+      summary: 'Covers input MLCC sizing, voltage rating, dielectric temperature/DC-bias capacitance loss, and RMS ripple current considerations in step-down buck regulators.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYT675 · Verify latest revision on TI.com',
+      keywords: 'MLCC input capacitor DC-bias derating X7R X5R buck converter RMS ripple',
+      url: 'https://www.ti.com/lit/an/slyt675/slyt675.pdf'
+    },
+    {
+      number: 'SLTA055',
+      title: 'Input and Output Capacitor Selection (ESR, ESL & Self-Resonant Frequency)',
+      summary: 'Details input and output decoupling/bulk capacitor selection, including ESR, ESL, self-resonant frequency (SRF), and impedance across frequency.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLTA055 · Verify latest revision on TI.com',
+      keywords: 'capacitor selection ESR ESL SRF self-resonant frequency decoupling MLCC',
+      url: 'https://www.ti.com/lit/pdf/slta055'
+    },
+    {
+      number: 'SPRA953',
+      title: 'Semiconductor and IC Package Thermal Metrics (θJA, θJC, ΨJT)',
+      summary: 'Foundational TI application report explaining JEDEC thermal metrics (θJA, θJC, θJB, ΨJT, ΨJB), measurement conditions, and proper junction temperature estimation.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SPRA953 · Verify latest revision on TI.com',
+      keywords: 'thermal metrics thetaJA thetaJC psiJT junction temperature JEDEC JESD51',
+      url: 'https://www.ti.com/lit/pdf/spra953'
+    },
+    {
+      number: 'SLUA844',
+      title: 'How to Properly Evaluate Junction Temperature with Thermal Metrics',
+      summary: 'Practical guide on avoiding common θJA misuse and applying ΨJT, θJCtop, and board-level thermal measurements to accurately calculate IC junction temperature.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLUA844 · Verify latest revision on TI.com',
+      keywords: 'junction temperature Tj thermal metrics psiJT thetaJA thermal characterization',
+      url: 'https://www.ti.com/lit/pdf/slua844'
+    },
+    {
+      number: 'SNVA183C',
+      title: 'AN-1520: Guide to Board Layout for Best Thermal Resistance (θJA)',
+      summary: 'PCB layout guidelines for minimizing θJA using thermal vias, copper pours, plane thickness, and exposed pad soldering on QFN, HTSSOP, and power packages.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SNVA183C · Verify latest revision on TI.com',
+      keywords: 'AN-1520 board layout thermal resistance thetaJA thermal vias copper pour',
+      url: 'https://www.ti.com/lit/an/snva183c/snva183c.pdf'
+    },
+    {
+      number: 'SLRR012',
+      title: 'Thermal Reference Sheet (θJA,effective vs. θJC,top)',
+      summary: 'Concise reference comparing effective board-level θJA with θJC,top and explaining how PCB copper area and airflow affect real-world thermal performance.',
+      publisher: 'Texas Instruments',
+      kind: 'Reference sheet',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLRR012 · Verify latest revision on TI.com',
+      keywords: 'thermal reference sheet thetaJA effective thetaJC top PCB copper airflow',
+      url: 'https://www.ti.com/lit/pdf/slrr012'
+    },
+    {
+      number: 'SSZB130',
+      title: 'System-Level ESD Protection Guide (IEC 61000-4-2 vs. HBM & CDM)',
+      summary: 'Comprehensive TI guide contrasting component-level HBM/CDM ESD ratings with system-level IEC 61000-4-2 stress, TVS diode selection, and clamping behavior.',
+      publisher: 'Texas Instruments',
+      kind: 'Design guide',
+      category: 'Texas Instruments App Notes',
+      revision: 'SSZB130 · Verify latest revision on TI.com',
+      keywords: 'ESD protection IEC 61000-4-2 HBM CDM TVS diode clamping system-level',
+      url: 'https://www.ti.com/lit/sszb130'
+    },
+    {
+      number: 'SLYT492',
+      title: 'Design Considerations for System-Level ESD Circuit Protection',
+      summary: 'Covers PCB trace inductance, TVS placement, dynamic resistance, and IEC 61000-4-2 / ISO 10605 protection strategies for robust system-level ESD immunity.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYT492 · Verify latest revision on TI.com',
+      keywords: 'system-level ESD TVS placement trace inductance dynamic resistance IEC 61000-4-2',
+      url: 'https://www.ti.com/lit/pdf/slyt492'
+    },
+    {
+      number: 'SLVAFR3',
+      title: 'Data Line ESD Protection: TVS Diodes or Chip Varistors?',
+      summary: 'Compares silicon TVS diodes against multilayer chip varistors for high-speed data lines, focusing on clamping voltage, capacitance, and degradation over strikes.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLVAFR3 · Verify latest revision on TI.com',
+      keywords: 'data line ESD TVS diode chip varistor clamping capacitance high-speed',
+      url: 'https://www.ti.com/lit/pdf/slvafr3'
+    },
+    {
+      number: 'SPRABY3',
+      title: 'Calculating FIT for a Mission Profile (HTOL, Arrhenius & χ² Confidence)',
+      summary: 'Explains how to convert High Temperature Operating Life (HTOL) test data into Failure In Time (FIT) and MTBF using Arrhenius acceleration and chi-squared confidence.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SPRABY3 · Verify latest revision on TI.com',
+      keywords: 'FIT mission profile HTOL Arrhenius chi-squared confidence MTBF reliability',
+      url: 'https://www.ti.com/lit/pdf/spraby3'
+    },
+    {
+      number: 'SBFA011',
+      title: 'MTTF, Failrate, Reliability, and Life Testing',
+      summary: 'Covers reliability fundamentals, bathtub curve phases, MTTF, failure rate units (FIT), activation energy, and accelerated life testing methodology.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SBFA011 · Verify latest revision on TI.com',
+      keywords: 'MTTF failrate FIT reliability life testing bathtub curve activation energy',
+      url: 'https://www.ti.com/lit/pdf/sbfa011'
+    },
+    {
+      number: 'SNAA391',
+      title: 'High-Reliability BAW Oscillator MTBF & FIT Rate Calculations',
+      summary: 'Demonstrates MTBF and FIT rate calculations for high-reliability Bulk Acoustic Wave (BAW) oscillators across mission temperature profiles and confidence bounds.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SNAA391 · Verify latest revision on TI.com',
+      keywords: 'BAW oscillator MTBF FIT rate high-reliability Arrhenius mission profile',
+      url: 'https://www.ti.com/lit/SNAA391'
+    },
+    {
+      number: 'SPRAAR7',
+      title: 'High-Speed Interface Layout Guidelines (Impedance, Decoupling & EMI/ESD)',
+      summary: 'Detailed PCB routing rules for differential pairs, controlled impedance, via transitions, reference planes, decoupling, and EMI/ESD mitigation on high-speed interfaces.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SPRAAR7 · Verify latest revision on TI.com',
+      keywords: 'high-speed PCB layout differential pairs controlled impedance EMI ESD decoupling',
+      url: 'https://www.ti.com/lit/pdf/spraar7'
+    },
+    {
+      number: 'SZZA009',
+      title: 'PCB Design Guidelines for Reduced EMI',
+      summary: 'Design rules for minimizing radiated and conducted EMI via stackup planning, ground plane continuity, clock routing, and power-bus decoupling.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SZZA009 · Verify latest revision on TI.com',
+      keywords: 'PCB design guidelines EMI EMC stackup ground plane decoupling',
+      url: 'https://www.ti.com/lit/pdf/szza009'
+    },
+    {
+      number: 'SLYP173',
+      title: 'High Speed PCB Layout Techniques (Return Paths & Loop Area)',
+      summary: 'Focuses on current return paths, minimizing high-di/dt loop area, crosstalk reduction, and ground plane splits in high-speed mixed-signal and power PCBs.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYP173 · Verify latest revision on TI.com',
+      keywords: 'high speed PCB layout return path loop area crosstalk ground plane',
+      url: 'https://www.ti.com/lit/ml/slyp173/slyp173.pdf'
+    },
+    {
+      number: 'SNVA020',
+      title: 'AN-1148 Linear Regulators: Theory of Operation and Compensation',
+      summary: 'Explains NPN, LDO, and quasi-LDO regulator topologies, pass-transistor loop stability, and output capacitor ESR zero compensation.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SNVA020 · Verify latest revision on TI.com',
+      keywords: 'AN-1148 LDO linear regulator compensation ESR stability loop',
+      url: 'https://www.ti.com/lit/pdf/snva020'
+    },
+    {
+      number: 'SNVA021',
+      title: 'AN-1149 Layout Guidelines for Switching Power Supplies',
+      summary: 'Practical PCB layout rules for buck/boost switching regulators, minimizing high-di/dt loops, ground plane splits, and switching node ringing.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SNVA021 · Verify latest revision on TI.com',
+      keywords: 'AN-1149 switching power supply PCB layout buck boost di/dt EMI',
+      url: 'https://www.ti.com/lit/pdf/snva021'
+    },
+    {
+      number: 'SNOA826',
+      title: "A User's Guide to Compensating Low-Dropout Regulators",
+      summary: 'Detailed frequency-domain guide to LDO phase margin, output capacitor ESR tunnels, and preventing oscillation with ceramic MLCC outputs.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SNOA826 · Verify latest revision on TI.com',
+      keywords: 'LDO compensation ESR tunnel phase margin MLCC stability',
+      url: 'https://www.ti.com/lit/pdf/snoa826'
+    },
+    {
+      number: 'SLYT614',
+      title: 'Five Steps to a Great PCB Layout for a Step-Down Converter',
+      summary: 'Step-by-step buck converter PCB layout checklist focusing on input capacitor placement, SW node area, feedback routing, and EMI reduction.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLYT614 · Verify latest revision on TI.com',
+      keywords: 'step-down buck converter PCB layout SW node input capacitor EMI',
+      url: 'https://www.ti.com/lit/pdf/slyt614'
+    },
+    {
+      number: 'SLVAE85',
+      title: 'An Empirical Analysis of the Impact of Board Layout on LDO Thermal Performance',
+      summary: 'Measured θJA impact across 5 PCB copper-coverage layouts for WSON, TO-252, and SOT-23 packages, showing diminishing returns and thermal pad guidance.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLVAE85 · Verify latest revision on TI.com',
+      keywords: 'LDO thermal performance thetaJA copper area PCB layout WSON SOT-23',
+      url: 'https://www.ti.com/lit/an/slvae85/slvae85.pdf'
+    },
+    {
+      number: 'SBOA344',
+      title: 'Reduce the Risk in Low-Earth Orbit Missions with Space Enhanced Plastic (Tin Whiskers)',
+      summary: 'Covers LEO mission risk mitigation for plastic-encapsulated microcircuits (-SEP), prohibiting pure matte Sn to prevent tin whiskers and using Sn63Pb37/NiPdAu.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SBOA344 · Verify latest revision on TI.com',
+      keywords: 'LEO space EP SEP tin whiskers matte tin Sn63Pb37 NiPdAu PEM radiation',
+      url: 'https://www.ti.com/lit/pdf/sboa344'
+    },
+    {
+      number: 'SLVA894',
+      title: 'Use of an LDO as a Load Switch for Space Applications',
+      summary: 'Demonstrates operating a radiation-hardened LDO (TPS7H1101A-SP) as a soft-start load switch in spaceflight power distribution.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLVA894 · Verify latest revision on TI.com',
+      keywords: 'space load switch rad-hard LDO soft-start inrush current TPS7H1101A-SP',
+      url: 'https://www.ti.com/lit/pdf/slva894'
+    },
+    {
+      number: 'SLUA110',
+      title: 'Practical Considerations in Current Mode Power Supplies',
+      summary: 'Classic Unitrode/TI reference on peak current-mode control, slope compensation, leading-edge blanking, synchronization, and current sharing.',
+      publisher: 'Texas Instruments (Unitrode)',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLUA110 · Verify latest revision on TI.com',
+      keywords: 'current mode control slope compensation PWM synchronization Unitrode',
+      url: 'https://www.ti.com/lit/pdf/slua110'
+    },
+    {
+      number: 'SBOA093A',
+      title: 'Handbook of Operational Amplifier Active RC Networks',
+      summary: 'Classic Burr-Brown/TI handbook on op-amp active RC filter topologies, Sallen-Key, multiple-feedback, and transfer function synthesis.',
+      publisher: 'Texas Instruments (Burr-Brown)',
+      kind: 'Application handbook',
+      category: 'Texas Instruments App Notes',
+      revision: 'SBOA093A · Verify latest revision on TI.com',
+      keywords: 'op amp active RC filter Sallen-Key MFB transfer function Burr-Brown',
+      url: 'https://www.ti.com/lit/an/sboa093a/sboa093a.pdf'
+    },
+    {
+      number: 'SLOA035',
+      title: 'An Introduction to Selecting Amplifiers for Data Converters',
+      summary: 'Explains how to match op-amp open-loop gain, bandwidth, noise, and settling time to ADC/DAC dynamic range and sampling requirements.',
+      publisher: 'Texas Instruments',
+      kind: 'Application note',
+      category: 'Texas Instruments App Notes',
+      revision: 'SLOA035 · Verify latest revision on TI.com',
+      keywords: 'op amp ADC driver Bode plot open-loop gain settling time data converter',
+      url: 'https://www.ti.com/lit/pdf/sloa035'
+    },
+
+    /* ---------- Multi-Vendor Application Notes (ADI, Vishay, Infineon, ST, Microchip, onsemi, NXP, TDK) ---------- */
+    {
+      number: 'ADI AN-202',
+      title: "An IC Amplifier User's Guide to Decoupling, Grounding, and Making Things Go Right for a Change",
+      summary: 'Seminal Analog Devices guide on op-amp power supply decoupling, signal return paths, capacitive-load instability, and ground loop elimination.',
+      publisher: 'Analog Devices (ADI)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN-202 · Verify latest revision on analog.com',
+      keywords: 'ADI AN-202 decoupling grounding op-amp stability return path',
+      url: 'https://www.analog.com/media/en/technical-documentation/application-notes/AN-202.pdf'
+    },
+    {
+      number: 'ADI AN-280',
+      title: 'Mixed Signal Circuit Techniques',
+      summary: 'Deep-dive ADI seminar note on Johnson noise, stray PCB capacitance, thermal gradients on resistors, and mixed-signal layout partitioning.',
+      publisher: 'Analog Devices (ADI)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN-280 · Verify latest revision on analog.com',
+      keywords: 'ADI AN-280 mixed signal Johnson noise stray capacitance layout',
+      url: 'https://www.analog.com/media/en/technical-documentation/application-notes/294542582256114777959693992461771205an280.pdf'
+    },
+    {
+      number: 'ADI AN-1142',
+      title: 'Techniques for High Speed ADC PCB Layout',
+      summary: 'Covers power distribution system (PDS) target impedance, PCB stackup plane capacitance, decoupling placement, and high-speed ADC routing.',
+      publisher: 'Analog Devices (ADI)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN-1142 · Verify latest revision on analog.com',
+      keywords: 'ADI AN-1142 high speed ADC PCB layout PDS impedance decoupling',
+      url: 'https://www.analog.com/en/resources/app-notes/an-1142.html'
+    },
+    {
+      number: 'ADI MT-095',
+      title: 'EMI, RFI, and Shielding Concepts',
+      summary: 'ADI tutorial on common-impedance coupling, cable shield termination, Faraday shields, and PCB stackup strategies for EMI/RFI immunity.',
+      publisher: 'Analog Devices (ADI)',
+      kind: 'Tutorial',
+      category: 'Vendor Application Notes',
+      revision: 'MT-095 · Verify latest revision on analog.com',
+      keywords: 'ADI MT-095 EMI RFI shielding common impedance ground loop',
+      url: 'https://www.analog.com/media/en/training-seminars/tutorials/mt-095.pdf'
+    },
+    {
+      number: 'LTC AN70',
+      title: 'A Monolithic Switching Regulator with 100 µV Output Noise (Jim Williams)',
+      summary: 'Classic Jim Williams / Linear Technology note on slew-rate-controlled switching transitions to suppress high-frequency harmonic EMI and output ripple.',
+      publisher: 'Analog Devices (Linear Technology)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN70 · Verify latest revision on analog.com',
+      keywords: 'Jim Williams AN70 low noise switching regulator EMI harmonic suppression',
+      url: 'https://www.analog.com/media/en/technical-documentation/application-notes/an70.pdf'
+    },
+    {
+      number: 'LTC AN101F',
+      title: 'Minimizing Switching Regulator Residue in Linear Regulator Outputs (Jim Williams)',
+      summary: 'Classic Jim Williams guide on measuring microvolt-level switching ripple, ferrite bead loss characteristics, and post-regulator filtering.',
+      publisher: 'Analog Devices (Linear Technology)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN101F · Verify latest revision on analog.com',
+      keywords: 'Jim Williams AN101F LDO post-filter ferrite bead ripple measurement',
+      url: 'https://www.analog.com/media/en/technical-documentation/application-notes/an101f.pdf'
+    },
+    {
+      number: 'Vishay 53048',
+      title: 'Power Dissipation in High Precision Vishay Sfernice Chip Resistors and Arrays',
+      summary: 'Explains why >90% of SMD chip resistor heat conducts into PCB pads, providing thermal resistance Rthjsp tables across FR4, alumina, and AlN.',
+      publisher: 'Vishay Sfernice',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Doc 53048 · Verify latest revision on vishay.com',
+      keywords: 'Vishay chip resistor power dissipation thermal model Rthjsp FR4 AlN',
+      url: 'https://www.vishay.com/docs/53048/pprachp.pdf'
+    },
+    {
+      number: 'Vishay 50512',
+      title: 'SMD Resistor Thermal Analysis',
+      summary: 'Thermal resistance network analysis for surface-mount resistors, filled thermal vias, solder-joint temperature limits, and derating curves.',
+      publisher: 'Vishay',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Doc 50512 · Verify latest revision on vishay.com',
+      keywords: 'Vishay SMD resistor thermal analysis derating thermal vias solder joint',
+      url: 'https://www.vishay.com/docs/50512/smd_resistor_thermal_analysis.pdf'
+    },
+    {
+      number: 'Vishay 50060',
+      title: 'Pulse Capabilities for Thick Film Power Resistors',
+      summary: 'Step-by-step method for evaluating capacitor-discharge and square-pulse energy, peak pulse voltage, and heatsink thermal resistance on power resistors.',
+      publisher: 'Vishay',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Doc 50060 · Verify latest revision on vishay.com',
+      keywords: 'Vishay thick film power resistor pulse energy capacitor discharge thermal',
+      url: 'https://www.vishay.com/docs/50060/pulsecapabilities.pdf'
+    },
+    {
+      number: 'Vishay 88490',
+      title: 'Transient Voltage Suppressors (TVS) for Automotive Electronic Protection',
+      summary: 'Covers TVS standoff, breakdown, and clamping voltages, 10/1000 µs vs. 8/20 µs surge waveforms, load dump, and reverse-polarity protection.',
+      publisher: 'Vishay',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Doc 88490 · Verify latest revision on vishay.com',
+      keywords: 'Vishay TVS transient voltage suppressor 10/1000 8/20 automotive surge',
+      url: 'https://www.vishay.com/docs/88490/tvs.pdf'
+    },
+    {
+      number: 'Vishay 40256',
+      title: 'Low ESR Tantalum Capacitors Make a Difference in Circuit Designs',
+      summary: 'Explains how low-ESR solid tantalum capacitors reduce SMPS ripple heating, improve transient response, and maintain volumetric efficiency.',
+      publisher: 'Vishay',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Doc 40256 · Verify latest revision on vishay.com',
+      keywords: 'Vishay low ESR tantalum capacitor SMPS ripple current derating',
+      url: 'https://www.vishay.com/docs/40256/lowesrtantcapsincircdes.pdf'
+    },
+    {
+      number: 'Infineon SOA',
+      title: 'Linear Mode Operation and Safe Operating Diagram of Power MOSFETs',
+      summary: 'Explains MOSFET Safe Operating Area (SOA) curves, Spirito thermal instability effect, and derating SOA for non-datasheet Tc and duty cycles.',
+      publisher: 'Infineon Technologies',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Infineon AN · Verify latest revision on infineon.com',
+      keywords: 'Infineon MOSFET SOA safe operating area linear mode Spirito thermal instability',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-applicationnote-linear-mode-operation-safe-operation-diagram-mosfets-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon Gate Drive',
+      title: 'Gate Drive for Power MOSFETs in Switching Applications',
+      summary: 'Covers gate resistor sizing, Miller plateau, parasitic turn-on (dV/dt), gate-loop inductance, and switching loss optimization.',
+      publisher: 'Infineon Technologies',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Infineon AN · Verify latest revision on infineon.com',
+      keywords: 'Infineon MOSFET gate drive Miller plateau Rg dV/dt switching loss',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-gate-drive-for-power-mosfets-in-switchtin-applications-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon Gate PCB',
+      title: 'PCB Layout Guidelines for MOSFET Gate Driver',
+      summary: 'Practical PCB layout guidelines for high-speed isolated and non-isolated gate drivers, VDD decoupling placement, and Kelvin source returns.',
+      publisher: 'Infineon Technologies',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'Infineon AN · Verify latest revision on infineon.com',
+      keywords: 'Infineon gate driver PCB layout VDD bypass Kelvin source',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-applicationnote-gatedriver-mosfet-pcb-layout-guidelines-for-mosfet-gatedriver-applicationnotes-en.pdf'
+    },
+    {
+      number: 'ST AN1709',
+      title: 'EMC Design Guide for STM8, STM32 and Legacy MCUs',
+      summary: 'Comprehensive EMC design guide covering EMI/EMS, ESD, EFT burst immunity, oscillator layout, decoupling, and PCB ground plane partitioning.',
+      publisher: 'STMicroelectronics',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN1709 · Verify latest revision on st.com',
+      keywords: 'STMicroelectronics AN1709 EMC EMI EMS ESD EFT PCB layout',
+      url: 'https://www.st.com/resource/en/application_note/an1709-emc-design-guide-for-stm8-stm32-and-legacy-mcus-stmicroelectronics.pdf'
+    },
+    {
+      number: 'ST AN5612',
+      title: 'ESD Protection of STM32 MCUs and MPUs (HBM/CDM vs. IEC 61000-4-2)',
+      summary: 'Contrasts JEDEC component-level HBM/CDM ESD ratings with system-level IEC 61000-4-2 functional susceptibility and TVS selection.',
+      publisher: 'STMicroelectronics',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN5612 · Verify latest revision on st.com',
+      keywords: 'STMicroelectronics AN5612 ESD HBM CDM IEC 61000-4-2 TVS MCU',
+      url: 'https://www.st.com/resource/en/application_note/an5612-esd-protection-of-stm32-mcus-and-mpus-stmicroelectronics.pdf'
+    },
+    {
+      number: 'ST DM00241971',
+      title: 'Thermal Effects and Junction Temperature Evaluation of Power MOSFETs',
+      summary: 'Explains Foster/Cauer RC thermal models, transient thermal impedance ZthJC, convection/radiation heat transfer, and Tj estimation.',
+      publisher: 'STMicroelectronics',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'DM00241971 · Verify latest revision on st.com',
+      keywords: 'STMicroelectronics thermal Foster Cauer ZthJC junction temperature MOSFET',
+      url: 'https://www.st.com/resource/en/application_note/dm00241971-thermal-effects-and-junction-temperature-evaluation-of-power-mosfets-stmicroelectronics.pdf'
+    },
+    {
+      number: 'Microchip DOC1740',
+      title: 'Crystal Oscillator and PLL Consideration (Load Capacitance & Startup Margin)',
+      summary: 'Formulas for computing crystal load capacitance (CL) from PCB stray capacitance, external load caps, ESR, and negative-resistance startup margin.',
+      publisher: 'Microchip (Atmel)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'DOC1740 · Verify latest revision on microchip.com',
+      keywords: 'Microchip Atmel crystal oscillator load capacitance CL PLL stray capacitance',
+      url: 'https://ww1.microchip.com/downloads/en/Appnotes/DOC1740.PDF'
+    },
+    {
+      number: 'onsemi AND90004',
+      title: 'Analysis of Power Dissipation and Thermal Calculation in Gate Drivers',
+      summary: 'Breaks down gate-driving loss (Qg*VDD*fsw), external gate resistor power sharing, level-shifter losses, and Tj reduction techniques.',
+      publisher: 'onsemi',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AND90004/D · Verify latest revision on onsemi.com',
+      keywords: 'onsemi AND90004 gate driver power dissipation thermal Rg',
+      url: 'https://www.onsemi.com/pub/collateral/and90004-d.pdf'
+    },
+    {
+      number: 'NXP AN2321',
+      title: 'Designing for Board Level Electromagnetic Compatibility',
+      summary: 'Board-level EMC design manual covering current return paths, PCB layer stackups, clock routing, decoupling, and connector/TVS filtering.',
+      publisher: 'NXP Semiconductors',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN2321 · Verify latest revision on nxp.com',
+      keywords: 'NXP AN2321 EMC board level PCB stackup return path TVS filtering',
+      url: 'https://www.nxp.com/docs/en/application-note/AN2321.pdf'
+    },
+    {
+      number: 'NXP AN10897',
+      title: 'A Guide to Designing for ESD and EMC',
+      summary: 'Explains IEC 61000-4-2 ESD pulse spectrum (~300 MHz), critical trace antenna lengths (λ/20), and PCB layout rules for ESD/EMC immunity.',
+      publisher: 'NXP Semiconductors',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN10897 · Verify latest revision on nxp.com',
+      keywords: 'NXP AN10897 ESD EMC IEC 61000-4-2 trace antenna length PCB',
+      url: 'https://www.nxp.com/docs/en/application-note/AN10897.pdf'
+    },
+    {
+      number: 'NXP AN10216',
+      title: 'I2C Manual (Bus Specification, Capacitance, Pull-ups & Troubleshooting)',
+      summary: 'Definitive NXP/Philips I2C reference covering pull-up resistor sizing, bus capacitance limits, rise-time budgeting, and bus lockup recovery.',
+      publisher: 'NXP Semiconductors',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'AN10216-01 · Verify latest revision on nxp.com',
+      keywords: 'NXP I2C manual pull-up resistor bus capacitance troubleshooting',
+      url: 'https://www.nxp.com/docs/en/application-note/AN10216.pdf'
+    },
+    {
+      number: 'TDK Ferrites AN',
+      title: 'Ferrites and Accessories — Application Notes (Core Loss, Hysteresis & Inductors)',
+      summary: 'Engineering guide to ferrite core selection, hysteresis loss factor, temperature coefficient αe, and resonant/power inductor design.',
+      publisher: 'TDK Electronics (EPCOS)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'TDK/EPCOS AN · Verify latest revision on tdk-electronics.tdk.com',
+      keywords: 'TDK EPCOS ferrite core loss hysteresis inductor design SIFERRIT',
+      url: 'https://www.tdk-electronics.tdk.com/download/531596/b68d29f7f71611c71bc5b261eb4d585c/pdf-application.pdf'
+    },
+    {
+      number: 'TDK Ferrite Processing',
+      title: 'Ferrites and Accessories — Processing & Winding Notes',
+      summary: 'Practical mechanical, bonding, gapping, winding, and thermal shock precautions for ferrite cores in military/industrial magnetics.',
+      publisher: 'TDK Electronics (EPCOS)',
+      kind: 'Application note',
+      category: 'Vendor Application Notes',
+      revision: 'TDK/EPCOS Processing · Verify latest revision on tdk-electronics.tdk.com',
+      keywords: 'TDK EPCOS ferrite processing winding bonding thermal shock magnetics',
+      url: 'https://www.tdk-electronics.tdk.com/download/531538/67fa2f237fae90fab6f31f4a10f42772/pdf-processingnotes.pdf'
     }
   ];
 
