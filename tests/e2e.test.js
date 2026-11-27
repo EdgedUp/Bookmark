@@ -340,6 +340,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(150);
       out.equivDo160Rows = document.querySelectorAll('#equivTableBody tr').length;
 
+      document.getElementById('subtab-comparator').click();
+      out.compInitialRows = document.querySelectorAll('#compTableBody tr').length;
+      out.compGraphNodes = document.querySelectorAll('#compRelationshipSvg .comp-svg-node').length;
+      const presetBtns = document.querySelectorAll('#compPresetBar .comp-preset-btn');
+      if (presetBtns[2]) presetBtns[2].click();
+      out.compQmlAutoCritical = document.querySelectorAll('#compTableBody .comp-status-critical-gap').length;
+
       document.getElementById('subtab-matcher').click();
       out.matcherTotalCards = document.querySelectorAll('#matcherGrid .matcher-card').length;
       const mInput = document.getElementById('matcherSearchInput');
@@ -511,7 +518,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.nasaCards, 96);
     assert.ok(result.aerospaceRelatedChips >= 5);
     assert.equal(result.automotiveCards, 19);
-    assert.equal(result.guideSubtabsCount, 8);
+    assert.equal(result.guideSubtabsCount, 9);
+    assert.equal(result.compInitialRows, 16);
+    assert.ok(result.compGraphNodes >= 8, `Expected >= 8 SVG graph nodes, got ${result.compGraphNodes}`);
+    assert.ok(result.compQmlAutoCritical >= 4, `Expected >= 4 critical gaps for QML-V vs AEC-Q100, got ${result.compQmlAutoCritical}`);
     assert.equal(result.visibleGuidePanelsDefault, 1);
     assert.equal(result.dlaShortcutGuideSubtab, 'subtab-authority');
     assert.equal(result.dlaRows, 50);

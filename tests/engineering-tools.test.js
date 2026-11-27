@@ -714,6 +714,43 @@ test('decodePartOrStandardNumber decodes MIL-PRF-19500 discretes, M55342 resisto
   assert.equal(audit.summary.unmatched, 0);
 });
 
+test('compareSpecs, buildSpecRelationshipGraph, and export helpers evaluate deltas, critical gaps, and graph links', () => {
+  assert.ok(Data.SPEC_COMPARISON_PROFILES.length >= 32);
+  assert.ok(Data.SPEC_COMPARISON_PRESETS.length >= 9);
+
+  const cmp = Tools.compareSpecs(Data.SPEC_COMPARISON_PROFILES, 'MIL-PRF-38535 (QML-V)', 'AEC-Q100');
+  assert.ok(cmp);
+  assert.equal(cmp.specA.id, 'MIL-PRF-38535 (QML-V)');
+  assert.equal(cmp.specB.id, 'AEC-Q100');
+  assert.equal(cmp.rows.length, 16);
+  assert.ok(cmp.scoresA.screening === 5 && cmp.scoresB.screening === 1);
+  assert.ok(cmp.upscreeningChecklist.length >= 3);
+  assert.ok(cmp.counts.criticalGap >= 4, `Expected >= 4 critical gaps between QML-V and AEC-Q100, got ${cmp.counts.criticalGap}`);
+  assert.match(cmp.summary, /critical engineering gap/i);
+
+  const md = Tools.exportSpecComparisonMarkdown(cmp);
+  assert.match(md, /MIL-PRF-38535 \(QML-V\) vs\. AEC-Q100/);
+  assert.match(md, /Upscreening \/ Gap-Closure Action Plan/);
+  assert.match(md, /CRITICAL-GAP/);
+
+  const csv = Tools.exportSpecComparisonCsv(cmp);
+  assert.match(csv, /"Pillar","Engineering Dimension","MIL-PRF-38535 \(QML-V\)","AEC-Q100","Status","Impact"/);
+
+  const graph = Tools.buildSpecRelationshipGraph(
+    'MIL-PRF-55681',
+    Data.SPEC_COMPARISON_PROFILES,
+    Data.RELATED_STANDARDS,
+    Data.STATIC_INDUSTRY_REFERENCES,
+    { includeCounterparts: true, includeTestMethods: true, includeAppNotes: true, depth: 2 }
+  );
+  assert.ok(graph.center && graph.center.id === 'MIL-PRF-55681');
+  assert.ok(graph.nodes.some((n) => n.group === 'spec' && n.id === 'MIL-PRF-123'));
+  assert.ok(graph.nodes.some((n) => n.group === 'method'));
+  assert.ok(graph.nodes.some((n) => n.group === 'appnote' && n.url.includes('ti.com')));
+  assert.equal(graph.edges.length, graph.nodes.length - 1);
+});
+
+
 
 
 

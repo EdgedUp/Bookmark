@@ -1371,6 +1371,487 @@
     return { checks: checks, overall: overall };
   }
 
+  function csvCell(value) {
+    var str = String(value == null ? '' : value);
+    if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+    return '"' + str.replace(/"/g, '""') + '"';
+  }
+
+  function deriveSpecSublevels(spec) {
+    var sf = String(spec.screeningFlow || '');
+    var lf = String(spec.lifeTestAndFailureRate || '');
+    var rad = String(spec.radiationAndELDRS || '');
+    var term = String(spec.terminationAndFinish || '');
+    var dpa = String(spec.dpaAndOutgassing || '');
+    var qm = String(spec.qualificationModel || '');
+
+    // Burn-In & PDA
+    var burnInMatch = sf.match(/(\d+(?:–\d+)?h[^+.;)]*(?:PDA[^+.;)]*)?)/i);
+    var burnInAndPda = burnInMatch ? burnInMatch[1].trim() :
+      (/No mandatory 100%|Zero 100%|No 100%/i.test(sf) ? 'None (no 100% burn-in or voltage conditioning; sample qual only)' :
+        (/Tailored|Conducted|Group A/i.test(sf) ? 'System-level environmental/EMI qualification (no component burn-in)' : sf));
+
+    // NDI: PIND, X-Ray, C-SAM
+    var ndiParts = [];
+    if (/C-SAM|Ultrasonic/i.test(sf)) ndiParts.push('100% C-SAM / Ultrasonic');
+    if (/PIND/i.test(sf)) ndiParts.push('100% PIND (TM 2020)');
+    if (/X-?Ray/i.test(sf)) ndiParts.push(/2-Axis/i.test(sf) ? '100% 2-Axis X-Ray' : '100% X-Ray');
+    if (/SEM|TM 5007/i.test(sf)) ndiParts.push('Wafer SEM (TM 5007)');
+    if (/Microsection/i.test(sf)) ndiParts.push('Lot/Panel Microsection');
+    var ndiText = ndiParts.length ? ndiParts.join(' + ') :
+      (/No PIND|No 2-axis|Zero 100%|No mandatory 100%|No 100%/i.test(sf) ? 'Omitted (no 100% PIND, X-Ray, or C-SAM)' : 'Visual / Dimensional / Electrical verification');
+
+    // Hermeticity & RGA
+    var hermText = /Hermetic|Fine\/Gross Leak|TM 1014|Seam-welded|Glass-to-metal|Grade 4/i.test(sf + ' ' + dpa + ' ' + qm)
+      ? (/TM 1018|RGA/i.test(dpa) ? '100% Fine/Gross Leak (TM 1014) + Internal Water Vapor RGA ≤5,000 ppmv (TM 1018)' : 'Hermetic metal/ceramic/glass seal (Fine/Gross Leak)')
+      : (/Plastic|PEM|Unencapsulated|Molded/i.test(spec.technologyLimits + ' ' + dpa + ' ' + spec.title)
+        ? 'Non-hermetic (unencapsulated chip or molded plastic/epoxy; MSL-controlled)'
+        : 'Environmental / Conformal / System-level enclosure');
+
+    // DPA & Outgassing split
+    var dpaDetail = /Mandatory.*DPA|Mandatory.*microsection|Element DPA/i.test(dpa)
+      ? dpa
+      : (/Level T invokes|DPA optional|not mandatory/i.test(dpa)
+        ? dpa
+        : (/No lot|No space outgassing/i.test(dpa) ? 'None (no lot-by-lot MIL-STD-1580 DPA)' : dpa));
+    var outgasDetail = /ASTM E595|ECSS-Q-ST-70-02|zero outgassing/i.test(dpa + ' ' + term)
+      ? (/TML|CVCM/i.test(dpa) ? dpa : 'ASTM E595 / ECSS-Q-ST-70-02 compliant (TML ≤1.0%, CVCM ≤0.1%) or hermetic zero-outgassing')
+      : (/not screened for ASTM E595|no ASTM E595/i.test(dpa) ? 'Not screened for ASTM E595 vacuum outgassing' : 'Verify organic/sleeve/elastomer outgassing per ASTM E595 for vacuum');
+
+    // SEE & Neutron
+    var seeDetail = /SEE|SEB|SEGR|SET|SEFI|heavy ion|22900/i.test(rad + ' ' + (spec.appNotes || []).join(' '))
+      ? 'Addressed: SEE / SET / SEB / SEGR / SEFI characterization & SOA/EDAC mitigation required'
+      : (/TID-immune|Passive/i.test(rad) ? 'Inherently SEE-immune (passive component)' :
+        (/Atmospheric neutron/i.test(rad) ? 'Atmospheric neutron SEE via IEC 62396 / DO-254' : 'Uncharacterized for heavy-ion/proton SEE'));
+
+    // 5-Pillar Quantitative Scores (1-5)
+    var sQual = /QPL|QML|ESCC|NASA/i.test(qm) ? (spec.rigorRank >= 5 ? 5 : 4) : (/ISO/i.test(qm) ? 3 : 2);
+    var sScreen = (/No mandatory 100%|Zero 100%|No 100%/i.test(sf)) ? 1 : (/240h|320h|168–264h|C-SAM|PIND|2-Axis X-Ray/i.test(sf) ? 5 : (/100%|160h|Burn-In|Voltage Conditioning/i.test(sf) ? 4 : (/Tailored|Group A/i.test(sf) ? 3 : 1)));
+    var sRad = /RHA|TM 1019|ELDRS|22900|TID-immune|Swept Synthetic Quartz/i.test(rad + ' ' + sf) ? 5 : (/Optional RHA|verify/i.test(rad) ? 3 : 1);
+    var sMat = /matte Sn.*prohibit|pure Sn.*prohibit|zero pure Sn|Prohibited|SnPb/i.test(term) && !/Matte Sn.*standard|100% Matte Sn/i.test(term) ? (/Class W.*PROHIBITED|Finish C.*NO SPACE/i.test(term) ? 4 : 5) : (/Matte Sn/i.test(term) ? 1 : 3);
+    var sRel = /MIL-STD-1580|Mandatory.*DPA|MIL-STD-690|LAT|4,000h/i.test(dpa + ' ' + lf) ? 5 : (/2,000h|Group B\/C/i.test(lf) ? 4 : (/1,000h/i.test(lf) ? 3 : 2));
+
+    return {
+      burnInAndPda: burnInAndPda,
+      ndiText: ndiText,
+      hermText: hermText,
+      dpaDetail: dpaDetail,
+      outgasDetail: outgasDetail,
+      seeDetail: seeDetail,
+      scores: {
+        qual: sQual,
+        screening: sScreen,
+        radiation: sRad,
+        materials: sMat,
+        reliability: sRel
+      }
+    };
+  }
+
+  function compareSpecs(profiles, specIdA, specIdB) {
+    var list = Array.isArray(profiles) ? profiles : [];
+    var findProfile = function (id) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) return list[i];
+      }
+      return null;
+    };
+    var specA = findProfile(specIdA) || list[0] || null;
+    var specB = findProfile(specIdB) || list[1] || specA;
+    if (!specA || !specB) return null;
+
+    var subA = deriveSpecSublevels(specA);
+    var subB = deriveSpecSublevels(specB);
+
+    var sameText = function (a, b) {
+      return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+    };
+
+    var dims = [
+      // Pillar 1: Qualification & QCI
+      { pillar: 'qual', pillarLabel: 'Qualification & QCI', key: 'ecosystem', label: 'Ecosystem & Governing Body', valA: specA.ecosystem + ' — ' + specA.governingBody, valB: specB.ecosystem + ' — ' + specB.governingBody, criticalRule: 'ecosystem' },
+      { pillar: 'qual', pillarLabel: 'Qualification & QCI', key: 'qualificationModel', label: 'Qualification & Lot Traceability Model', valA: specA.qualificationModel, valB: specB.qualificationModel, criticalRule: 'qual' },
+      { pillar: 'qual', pillarLabel: 'Qualification & QCI', key: 'lifeTestAndFailureRate', label: 'Periodic QCI, Life Test & Failure-Rate Model', valA: specA.lifeTestAndFailureRate, valB: specB.lifeTestAndFailureRate, criticalRule: 'life' },
+
+      // Pillar 2: 100% Screening & Quantitative Limits
+      { pillar: 'screening', pillarLabel: '100% Screening & Limits', key: 'screeningFlow', label: '100% Screening Flow Overview', valA: specA.screeningFlow, valB: specB.screeningFlow, criticalRule: 'screening' },
+      { pillar: 'screening', pillarLabel: '100% Screening & Limits', key: 'burnInAndPda', label: 'Burn-In / Voltage Conditioning & PDA Limit', valA: subA.burnInAndPda, valB: subB.burnInAndPda, criticalRule: 'burnin' },
+      { pillar: 'screening', pillarLabel: '100% Screening & Limits', key: 'ndiText', label: 'Non-Destructive Inspection (PIND / X-Ray / C-SAM / SEM)', valA: subA.ndiText, valB: subB.ndiText, criticalRule: 'ndi' },
+      { pillar: 'screening', pillarLabel: '100% Screening & Limits', key: 'hermText', label: 'Hermeticity (TM 1014) & Internal Atmosphere (RGA)', valA: subA.hermText, valB: subB.hermText, criticalRule: 'herm' },
+
+      // Pillar 3: Materials, Construction & DPA
+      { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'terminationAndFinish', label: 'Termination / Finish Metallurgy & Tin-Whisker Policy', valA: specA.terminationAndFinish, valB: specB.terminationAndFinish, criticalRule: 'finish' },
+      { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'technologyLimits', label: 'Dielectric / Construction & Parasitic Limits', valA: specA.technologyLimits, valB: specB.technologyLimits, criticalRule: 'tech' },
+      { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'dpaDetail', label: 'Destructive Physical Analysis (MIL-STD-1580 / ESCC)', valA: subA.dpaDetail, valB: subB.dpaDetail, criticalRule: 'dpa' },
+      { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'outgasDetail', label: 'Vacuum Outgassing (ASTM E595) & MSL', valA: subA.outgasDetail, valB: subB.outgasDetail, criticalRule: 'outgas' },
+
+      // Pillar 4: Radiation & Derating
+      { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'radiationAndELDRS', label: 'TID & ELDRS Radiation Hardness Assurance', valA: specA.radiationAndELDRS, valB: specB.radiationAndELDRS, criticalRule: 'rad' },
+      { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'seeDetail', label: 'SEE (SEL / SEU / SET / SEB / SEGR) & Neutron Margin', valA: subA.seeDetail, valB: subB.seeDetail, criticalRule: 'see' },
+      { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'deratingBaseline', label: 'Spaceflight Derating Baseline (EEE-INST-002)', valA: specA.deratingBaseline, valB: specB.deratingBaseline, criticalRule: 'derating' },
+
+      // Pillar 5: Test Methods & Vendor App Notes
+      { pillar: 'methods', pillarLabel: 'Methods & App Notes', key: 'testMethods', label: 'Governing Test Methods', valA: (specA.testMethods || []).join(', ') || '—', valB: (specB.testMethods || []).join(', ') || '—', criticalRule: 'methods' },
+      { pillar: 'methods', pillarLabel: 'Methods & App Notes', key: 'appNotes', label: 'Linked Vendor Application Notes', valA: (specA.appNotes || []).join(', ') || '—', valB: (specB.appNotes || []).join(', ') || '—', criticalRule: 'appnotes' }
+    ];
+
+    var counts = { match: 0, delta: 0, criticalGap: 0 };
+    var upscreeningChecklist = [];
+    var rows = dims.map(function (d) {
+      var status = 'delta';
+      var impact = 'Different requirements — review contract tailoring';
+      var aLow = String(d.valA || '').toLowerCase();
+      var bLow = String(d.valB || '').toLowerCase();
+
+      if (sameText(d.valA, d.valB) || (/^n\/a/.test(aLow) && /^n\/a/.test(bLow))) {
+        status = 'match';
+        impact = 'Aligned';
+      } else if (d.criticalRule === 'finish') {
+        var aMatte = /matte sn|100% sn/.test(aLow) && !/prohibit/.test(aLow);
+        var bMatte = /matte sn|100% sn/.test(bLow) && !/prohibit/.test(bLow);
+        if (aMatte !== bMatte) {
+          status = 'critical-gap';
+          impact = 'Whisker & finish conflict: pure matte Sn permitted vs. prohibited';
+          upscreeningChecklist.push('Tin-Whisker Mitigation: Hot-solder dip leads in Sn63/Pb37 (per GEIA-STD-0005-1B) or replace with SnPb-terminated part.');
+        }
+      } else if (d.criticalRule === 'rad') {
+        var aRad = /rha|tid|eldrs|tm 1019|22900|swept/.test(aLow) && !/none|not specified/.test(aLow);
+        var bRad = /rha|tid|eldrs|tm 1019|22900|swept/.test(bLow) && !/none|not specified/.test(bLow);
+        if (aRad !== bRad) {
+          status = 'critical-gap';
+          impact = 'Radiation gap: RHA/TID/ELDRS verified vs. uncharacterized';
+          upscreeningChecklist.push('Radiation Lot Acceptance (RLAT): Perform MIL-STD-883/750 TM 1019 Cond. A (TID) & Cond. D (0.01 rad/s ELDRS) on flight lot.');
+        }
+      } else if (d.criticalRule === 'see') {
+        var aSee = /characterized|addressed|immune/.test(aLow);
+        var bUn = /uncharacterized/.test(bLow);
+        var aUn = /uncharacterized/.test(aLow);
+        var bSee2 = /characterized|addressed|immune/.test(bLow);
+        if ((aSee && bUn) || (aUn && bSee2)) {
+          status = 'critical-gap';
+          impact = 'SEE / heavy-ion susceptibility uncharacterized in one spec';
+          upscreeningChecklist.push('SEE / Heavy-Ion Testing: Verify SEL-free threshold (LET ≥37–75 MeV·cm²/mg) and SEB/SEGR SOA derating.');
+        }
+      } else if (d.criticalRule === 'screening' || d.criticalRule === 'burnin') {
+        var aNoScreen = /no mandatory 100%|zero 100%|no 100%|none \(no 100%/.test(aLow);
+        var bNoScreen = /no mandatory 100%|zero 100%|no 100%|none \(no 100%/.test(bLow);
+        var aPind = /pind|c-sam|ultrasonic|240h|320h/.test(aLow);
+        var bPind = /pind|c-sam|ultrasonic|240h|320h/.test(bLow);
+        if (aNoScreen !== bNoScreen || aPind !== bPind) {
+          status = 'critical-gap';
+          impact = 'Screening gate gap: 100% burn-in / voltage conditioning / PDA differs';
+          if (d.criticalRule === 'burnin') {
+            upscreeningChecklist.push('100% Upscreening Burn-In: Execute 160h–240h burn-in / voltage conditioning (PDA ≤3–5%) with pre/post electrical delta read-and-record.');
+          }
+        }
+      } else if (d.criticalRule === 'ndi') {
+        var aOmit = /omitted/.test(aLow);
+        var bOmit = /omitted/.test(bLow);
+        if (aOmit !== bOmit) {
+          status = 'critical-gap';
+          impact = 'NDI gap: 100% PIND / 2-Axis X-Ray / C-SAM missing in one spec';
+          upscreeningChecklist.push('Non-Destructive Screening: Add 100% C-SAM ultrasonic (MLCCs) or 100% PIND + 2-Axis X-Ray (hermetic discretes/ICs).');
+        }
+      } else if (d.criticalRule === 'herm') {
+        var aHerm = /100% fine\/gross|hermetic/.test(aLow) && !/non-hermetic/.test(aLow);
+        var bHerm = /100% fine\/gross|hermetic/.test(bLow) && !/non-hermetic/.test(bLow);
+        if (aHerm !== bHerm) {
+          status = 'critical-gap';
+          impact = 'Package hermeticity gap: hermetic cavity vs. plastic/unsealed';
+          upscreeningChecklist.push('Plastic/PEM Controls: Enforce MSL bakeout (J-STD-033), 85/85 HAST/THB lot check, and thermal-vacuum survivability.');
+        }
+      } else if (d.criticalRule === 'dpa') {
+        var aDpa = /mandatory/.test(aLow) && /dpa|microsection|cross-section/.test(aLow);
+        var bDpa = /mandatory/.test(bLow) && /dpa|microsection|cross-section/.test(bLow);
+        var aNoDpa = /none \(no lot|not mandatory/.test(aLow);
+        var bNoDpa = /none \(no lot|not mandatory/.test(bLow);
+        if ((aDpa && bNoDpa) || (bDpa && aNoDpa)) {
+          status = 'critical-gap';
+          impact = 'DPA gap: mandatory MIL-STD-1580 lot DPA vs. no lot DPA';
+          upscreeningChecklist.push('Lot DPA: Perform MIL-STD-1580 Destructive Physical Analysis on flight lot sample before board assembly.');
+        }
+      } else if (d.criticalRule === 'outgas') {
+        var aOut = /astm e595|ecss-q-st-70-02|zero-outgassing/.test(aLow);
+        var bOut = /not screened/.test(bLow);
+        var aNot = /not screened/.test(aLow);
+        var bOut2 = /astm e595|ecss-q-st-70-02|zero-outgassing/.test(bLow);
+        if ((aOut && bOut) || (aNot && bOut2)) {
+          status = 'critical-gap';
+          impact = 'Outgassing gap: ASTM E595 verified vs. unscreened';
+          upscreeningChecklist.push('Outgassing Verification: Test organic/molded materials per ASTM E595 (TML ≤1.0%, CVCM ≤0.1%) or perform thermal-vac bakeout.');
+        }
+      } else if (d.criticalRule === 'ecosystem' && specA.domain !== specB.domain) {
+        status = 'delta';
+        impact = 'Cross-domain comparison (' + specA.domain + ' vs. ' + specB.domain + ')';
+      }
+
+      if (status === 'match') counts.match++;
+      else if (status === 'critical-gap') counts.criticalGap++;
+      else counts.delta++;
+
+      return {
+        pillar: d.pillar,
+        pillarLabel: d.pillarLabel,
+        key: d.key,
+        label: d.label,
+        valA: d.valA,
+        valB: d.valB,
+        status: status,
+        impact: impact
+      };
+    });
+
+    var rigorDelta = (specA.rigorRank || 0) - (specB.rigorRank || 0);
+    var summary = specA.id === specB.id
+      ? 'Comparing ' + specA.id + ' against itself (all 16 sublevels aligned).'
+      : counts.criticalGap > 0
+        ? counts.criticalGap + ' critical engineering gap(s) detected across 16 sublevels between ' + specA.id + ' and ' + specB.id + ' — direct substitution requires formal upscreening/derating review.'
+        : 'No critical finish/radiation/DPA blockers across 16 sublevels; review ' + counts.delta + ' technical delta(s) for contract tailoring.';
+
+    return {
+      specA: specA,
+      specB: specB,
+      scoresA: subA.scores,
+      scoresB: subB.scores,
+      rows: rows,
+      counts: counts,
+      rigorDelta: rigorDelta,
+      upscreeningChecklist: upscreeningChecklist,
+      summary: summary
+    };
+  }
+
+  function buildSpecRelationshipGraph(centerSpecId, profiles, relatedMap, industryRefs, options) {
+    var list = Array.isArray(profiles) ? profiles : [];
+    var opts = options || {};
+    var includeCounterparts = opts.includeCounterparts !== false;
+    var includeTestMethods = opts.includeTestMethods !== false;
+    var includeAppNotes = opts.includeAppNotes !== false;
+    var depth = opts.depth === 2 ? 2 : 1;
+
+    var profileById = Object.create(null);
+    list.forEach(function (p) { profileById[p.id] = p; });
+    var center = profileById[centerSpecId] || list[0];
+    if (!center) return { center: null, nodes: [], edges: [] };
+
+    var refByNum = Object.create(null);
+    (Array.isArray(industryRefs) ? industryRefs : []).forEach(function (r) {
+      if (r && r.number) refByNum[r.number] = r;
+    });
+
+    var cx = 430;
+    var cy = 260;
+    var nodes = [{
+      id: center.id,
+      label: center.id,
+      sublabel: center.ecosystem,
+      group: 'center',
+      ecosystem: center.ecosystem,
+      x: cx,
+      y: cy,
+      radius: 38,
+      relation: 'Selected focus specification',
+      description: center.title,
+      url: '',
+      actionType: 'search',
+      inComparator: true
+    }];
+    var seenIds = Object.create(null);
+    seenIds[center.id] = true;
+    var edges = [];
+
+    // Ring 1: Counterparts & Related Specs
+    if (includeCounterparts) {
+      var counterparts = [];
+      (center.equivalents || []).forEach(function (eq) {
+        if (!seenIds[eq.id]) {
+          seenIds[eq.id] = true;
+          counterparts.push({ id: eq.id, relation: eq.relation || 'counterpart' });
+        }
+      });
+      var baseId = center.id.replace(/\s*\([^)]*\)$/, '');
+      var relList = (relatedMap && (relatedMap[center.id] || relatedMap[baseId])) || [];
+      relList.forEach(function (relId) {
+        if (!seenIds[relId] && counterparts.length < 8) {
+          seenIds[relId] = true;
+          counterparts.push({ id: relId, relation: 'related-standard' });
+        }
+      });
+
+      var r1 = 128;
+      var secondarySpecs = [];
+      counterparts.forEach(function (cp, idx) {
+        var angle = -Math.PI / 2 + (idx * 2 * Math.PI) / Math.max(counterparts.length, 1);
+        var p = profileById[cp.id];
+        nodes.push({
+          id: cp.id,
+          label: cp.id,
+          sublabel: p ? p.ecosystem : 'Related Spec',
+          group: 'spec',
+          ecosystem: p ? p.ecosystem : 'Cross-Catalog',
+          x: Math.round(cx + r1 * Math.cos(angle)),
+          y: Math.round(cy + r1 * Math.sin(angle)),
+          radius: 25,
+          relation: cp.relation.replace(/-/g, ' '),
+          description: p ? p.title : 'Cross-ecosystem related specification (' + cp.id + ').',
+          url: '',
+          actionType: p ? 'comparator' : 'search',
+          inComparator: !!p
+        });
+        edges.push({ from: center.id, to: cp.id, relation: cp.relation, group: 'spec', dashed: false });
+
+        // 2-Hop secondary equivalents
+        if (depth === 2 && p && p.equivalents) {
+          p.equivalents.forEach(function (eq2) {
+            if (!seenIds[eq2.id] && secondarySpecs.length < 4) {
+              seenIds[eq2.id] = true;
+              secondarySpecs.push({ id: eq2.id, parentId: cp.id, angle: angle, relation: eq2.relation || '2-hop' });
+            }
+          });
+        }
+      });
+
+      secondarySpecs.forEach(function (sec, idx) {
+        var p2 = profileById[sec.id];
+        var angle2 = sec.angle + (idx % 2 === 0 ? 0.28 : -0.28);
+        nodes.push({
+          id: sec.id,
+          label: sec.id,
+          sublabel: (p2 ? p2.ecosystem : '2-Hop Spec'),
+          group: 'spec',
+          ecosystem: p2 ? p2.ecosystem : 'Extended Ecosystem',
+          x: Math.round(cx + 225 * Math.cos(angle2)),
+          y: Math.round(cy + 195 * Math.sin(angle2)),
+          radius: 20,
+          relation: '2-hop via ' + sec.parentId + ' (' + sec.relation.replace(/-/g, ' ') + ')',
+          description: p2 ? p2.title : 'Extended cross-ecosystem specification.',
+          url: '',
+          actionType: p2 ? 'comparator' : 'search',
+          inComparator: !!p2
+        });
+        edges.push({ from: sec.parentId, to: sec.id, relation: sec.relation, group: 'spec', dashed: true });
+      });
+    }
+
+    // Ring 2 (bottom arc): Governing Test Methods
+    if (includeTestMethods) {
+      var methods = (center.testMethods || []).slice(0, 6);
+      var mCount = methods.length;
+      var r2 = 212;
+      methods.forEach(function (tm, idx) {
+        var nodeId = 'TM:' + tm;
+        var span = Math.PI * 0.78;
+        var start = Math.PI / 2 - span / 2;
+        var angle = mCount === 1 ? Math.PI / 2 : start + (idx * span) / (mCount - 1);
+        nodes.push({
+          id: nodeId,
+          label: tm,
+          sublabel: 'Test Method',
+          group: 'method',
+          ecosystem: 'Test Method',
+          x: Math.round(cx + r2 * Math.cos(angle)),
+          y: Math.round(cy + r2 * Math.sin(angle)),
+          radius: 21,
+          relation: 'Governing test method',
+          description: 'Test method / stress standard invoked by ' + center.id + '.',
+          url: '',
+          actionType: 'method',
+          methodQuery: tm,
+          inComparator: false
+        });
+        edges.push({ from: center.id, to: nodeId, relation: 'test-method', group: 'method', dashed: true });
+      });
+    }
+
+    // Ring 3 (top arc): Vendor Application Notes
+    if (includeAppNotes) {
+      var appIds = (center.appNotes || []).slice(0, 6);
+      var aCount = appIds.length;
+      var r3 = 212;
+      appIds.forEach(function (appId, idx) {
+        var ref = refByNum[appId];
+        var nodeId = 'APP:' + appId;
+        var span = Math.PI * 0.78;
+        var start = -Math.PI / 2 - span / 2;
+        var angle = aCount === 1 ? -Math.PI / 2 : start + (idx * span) / (aCount - 1);
+        nodes.push({
+          id: nodeId,
+          label: appId,
+          sublabel: ref ? ref.publisher : 'Vendor App Note',
+          group: 'appnote',
+          ecosystem: ref ? ref.publisher : 'Vendor Note',
+          x: Math.round(cx + r3 * Math.cos(angle)),
+          y: Math.round(cy + r3 * Math.sin(angle)),
+          radius: 21,
+          relation: 'Vendor application note',
+          description: ref ? (ref.title + ' — ' + ref.summary) : 'Engineering application note.',
+          url: ref ? ref.url : '',
+          actionType: ref && ref.url ? 'url' : 'search',
+          inComparator: false
+        });
+        edges.push({ from: center.id, to: nodeId, relation: 'app-note', group: 'appnote', dashed: true });
+      });
+    }
+
+    return { center: center, nodes: nodes, edges: edges };
+  }
+
+  function exportSpecComparisonMarkdown(comparison) {
+    if (!comparison) return '';
+    var a = comparison.specA;
+    var b = comparison.specB;
+    var lines = [
+      '# Specification Comparison: ' + a.id + ' vs. ' + b.id,
+      '',
+      '- **Summary**: ' + comparison.summary,
+      '- **Counts**: ' + comparison.counts.criticalGap + ' critical gaps · ' + comparison.counts.delta + ' deltas · ' + comparison.counts.match + ' aligned',
+      '- **5-Pillar Scores (1–5) — ' + a.id + '**: Qual ' + comparison.scoresA.qual + ', Screen ' + comparison.scoresA.screening + ', Rad ' + comparison.scoresA.radiation + ', Mat ' + comparison.scoresA.materials + ', Rel ' + comparison.scoresA.reliability,
+      '- **5-Pillar Scores (1–5) — ' + b.id + '**: Qual ' + comparison.scoresB.qual + ', Screen ' + comparison.scoresB.screening + ', Rad ' + comparison.scoresB.radiation + ', Mat ' + comparison.scoresB.materials + ', Rel ' + comparison.scoresB.reliability,
+      '- **' + a.id + ' Risk Note**: ' + a.keyGapsAndRisks,
+      '- **' + b.id + ' Risk Note**: ' + b.keyGapsAndRisks,
+      ''
+    ];
+    if (comparison.upscreeningChecklist && comparison.upscreeningChecklist.length) {
+      lines.push('## Upscreening / Gap-Closure Action Plan');
+      comparison.upscreeningChecklist.forEach(function (item) {
+        lines.push('- [ ] ' + item);
+      });
+      lines.push('');
+    }
+    lines.push('| Pillar | Engineering Dimension | ' + a.id + ' | ' + b.id + ' | Status | Impact |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    comparison.rows.forEach(function (r) {
+      var esc = function (s) { return String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' '); };
+      lines.push('| ' + esc(r.pillarLabel) + ' | ' + esc(r.label) + ' | ' + esc(r.valA) + ' | ' + esc(r.valB) + ' | ' + esc(r.status.toUpperCase()) + ' | ' + esc(r.impact) + ' |');
+    });
+    return lines.join('\n');
+  }
+
+  function exportSpecComparisonCsv(comparison) {
+    if (!comparison) return '';
+    var a = comparison.specA;
+    var b = comparison.specB;
+    var rows = [[
+      csvCell('Pillar'),
+      csvCell('Engineering Dimension'),
+      csvCell(a.id),
+      csvCell(b.id),
+      csvCell('Status'),
+      csvCell('Impact')
+    ].join(',')];
+    comparison.rows.forEach(function (r) {
+      rows.push([
+        csvCell(r.pillarLabel),
+        csvCell(r.label),
+        csvCell(r.valA),
+        csvCell(r.valB),
+        csvCell(r.status),
+        csvCell(r.impact)
+      ].join(','));
+    });
+    return rows.join('\n');
+  }
+
   var tools = {
     extractStandardCallouts: extractStandardCallouts,
     auditCallouts: auditCallouts,
@@ -1387,7 +1868,11 @@
     filterTestMatcher: filterTestMatcher,
     buildDlaAuthorityGuide: buildDlaAuthorityGuide,
     filterEquivalencyMatrix: filterEquivalencyMatrix,
-    filterTestMethods: filterTestMethods
+    filterTestMethods: filterTestMethods,
+    compareSpecs: compareSpecs,
+    buildSpecRelationshipGraph: buildSpecRelationshipGraph,
+    exportSpecComparisonMarkdown: exportSpecComparisonMarkdown,
+    exportSpecComparisonCsv: exportSpecComparisonCsv
   };
 
   if (typeof module !== 'undefined' && module.exports) {

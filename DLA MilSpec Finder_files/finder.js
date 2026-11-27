@@ -36,6 +36,8 @@
   var TUTORIAL_PLAYBOOKS = Data.TUTORIAL_PLAYBOOKS || [];
   var DLA_PACKAGE_MODELS = Data.DLA_PACKAGE_MODELS || [];
   var DLA_PACKAGE_PRESETS = Data.DLA_PACKAGE_PRESETS || [];
+  var SPEC_COMPARISON_PROFILES = Data.SPEC_COMPARISON_PROFILES || [];
+  var SPEC_COMPARISON_PRESETS = Data.SPEC_COMPARISON_PRESETS || [];
   var activeCheatSheet = 'assurance';
   var activeScreeningGuide = 'prf32535';
   var activeTutorialId = (TUTORIAL_PLAYBOOKS[0] && TUTORIAL_PLAYBOOKS[0].id) || 'test-methods';
@@ -195,6 +197,7 @@
     cheatSheetsSection: 'cheatsheets',
     screeningGuidesSection: 'screening',
     equivalencySection: 'equivalency',
+    comparatorSection: 'comparator',
     matcherSection: 'matcher',
     dlaAuthoritySection: 'authority',
     glossarySection: 'glossary',
@@ -205,6 +208,7 @@
     cheatsheets: 'cheatSheetsSection',
     screening: 'screeningGuidesSection',
     equivalency: 'equivalencySection',
+    comparator: 'comparatorSection',
     matcher: 'matcherSection',
     authority: 'dlaAuthoritySection',
     glossary: 'glossarySection',
@@ -1313,6 +1317,8 @@
     } else if (tabId === 'tab-guides') {
       populateGuideFilters();
       renderEquivalencyMatrix();
+      initSpecComparator();
+      renderSpecComparator();
       renderCheatSheet(activeCheatSheet);
       renderScreeningGuide(activeScreeningGuide);
       renderTestMatcher();
@@ -3659,6 +3665,412 @@
     document.getElementById('equivResultCount').textContent =
       'Showing ' + rows.length + ' of ' + STANDARD_EQUIVALENCY_MATRIX.length + ' cross-ecosystem domains';
     document.getElementById('equivEmpty').hidden = rows.length > 0;
+  }
+
+  var specComparatorInitialized = false;
+  var activeGraphFocusId = 'MIL-PRF-55681';
+  var lastSpecComparison = null;
+  var lastGraphSelectionId = '';
+  var activeCompPillar = 'all';
+
+  function populateSpecSelectOptions(selectEl) {
+    if (!selectEl) return;
+    selectEl.replaceChildren();
+    var domains = [];
+    var byDomain = Object.create(null);
+    SPEC_COMPARISON_PROFILES.forEach(function (p) {
+      if (!byDomain[p.domain]) {
+        byDomain[p.domain] = [];
+        domains.push(p.domain);
+      }
+      byDomain[p.domain].push(p);
+    });
+    domains.forEach(function (dom) {
+      var group = document.createElement('optgroup');
+      group.label = dom;
+      byDomain[dom].forEach(function (p) {
+        var opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.id + ' (' + p.ecosystem + ')';
+        group.appendChild(opt);
+      });
+      selectEl.appendChild(group);
+    });
+  }
+
+  function initSpecComparator() {
+    if (specComparatorInitialized) return;
+    var selA = document.getElementById('compSpecASelect');
+    var selB = document.getElementById('compSpecBSelect');
+    var focusSel = document.getElementById('compGraphFocusSelect');
+    var presetBar = document.getElementById('compPresetBar');
+    if (!selA || !selB || !focusSel || !presetBar) return;
+
+    populateSpecSelectOptions(selA);
+    populateSpecSelectOptions(selB);
+    populateSpecSelectOptions(focusSel);
+
+    selA.value = 'MIL-PRF-55681';
+    selB.value = 'MIL-PRF-123';
+    focusSel.value = 'MIL-PRF-55681';
+    activeGraphFocusId = 'MIL-PRF-55681';
+
+    presetBar.replaceChildren();
+    SPEC_COMPARISON_PRESETS.forEach(function (preset) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost-btn comp-preset-btn';
+      btn.textContent = preset.label;
+      btn.addEventListener('click', function () {
+        selA.value = preset.a;
+        selB.value = preset.b;
+        activeGraphFocusId = preset.a;
+        focusSel.value = preset.a;
+        renderSpecComparator();
+      });
+      presetBar.appendChild(btn);
+    });
+
+    specComparatorInitialized = true;
+  }
+
+  function inspectGraphNode(node) {
+    if (!node) return;
+    lastGraphSelectionId = node.id;
+    var titleEl = document.getElementById('compInspTitle');
+    var metaEl = document.getElementById('compInspMeta');
+    var descEl = document.getElementById('compInspDesc');
+    var actionsEl = document.getElementById('compInspActions');
+    if (!titleEl || !metaEl || !descEl || !actionsEl) return;
+
+    titleEl.textContent = node.label;
+    metaEl.textContent = (node.ecosystem || '') + (node.relation ? ' · ' + node.relation : '');
+    descEl.textContent = node.description || '';
+    actionsEl.replaceChildren();
+
+    if (node.inComparator && node.group !== 'center') {
+      var centerBtn = document.createElement('button');
+      centerBtn.type = 'button';
+      centerBtn.className = 'primary-btn';
+      centerBtn.textContent = 'Center graph here';
+      centerBtn.addEventListener('click', function () {
+        activeGraphFocusId = node.id;
+        var focusSel = document.getElementById('compGraphFocusSelect');
+        if (focusSel) focusSel.value = node.id;
+        renderSpecRelationshipGraph();
+      });
+      actionsEl.appendChild(centerBtn);
+
+      var setBBtn = document.createElement('button');
+      setBBtn.type = 'button';
+      setBBtn.className = 'ghost-btn';
+      setBBtn.textContent = 'Load as Spec B';
+      setBBtn.addEventListener('click', function () {
+        var selB = document.getElementById('compSpecBSelect');
+        if (selB) {
+          selB.value = node.id;
+          renderSpecComparator();
+        }
+      });
+      actionsEl.appendChild(setBBtn);
+    }
+
+    if (node.url) {
+      var extLink = document.createElement('a');
+      extLink.className = 'primary-btn';
+      extLink.href = node.url;
+      extLink.target = '_blank';
+      extLink.rel = 'noopener noreferrer';
+      extLink.textContent = 'Open Application Note ↗';
+      actionsEl.appendChild(extLink);
+    }
+
+    if (node.actionType === 'method') {
+      var tmBtn = document.createElement('button');
+      tmBtn.type = 'button';
+      tmBtn.className = 'primary-btn';
+      tmBtn.textContent = 'Open in Test Methods →';
+      tmBtn.addEventListener('click', function () {
+        var tmInput = document.getElementById('testMethodSearchInput');
+        if (tmInput) {
+          var codeMatch = String(node.methodQuery || node.label).match(/(?:TM\s*|Sec\s*|CE|RE|CS|RS)(\d+(?:\.\d+)?)/i);
+          tmInput.value = codeMatch ? codeMatch[0].replace(/^TM\s*/i, '') : node.label;
+        }
+        activatePrimaryTab('tab-methods', false);
+        if (typeof renderTestMethods === 'function') renderTestMethods();
+      });
+      actionsEl.appendChild(tmBtn);
+    } else {
+      var searchBtn = document.createElement('button');
+      searchBtn.type = 'button';
+      searchBtn.className = 'ghost-btn';
+      searchBtn.textContent = 'Search all catalogs →';
+      searchBtn.addEventListener('click', function () {
+        openInGlobalSearch(node.label);
+      });
+      actionsEl.appendChild(searchBtn);
+    }
+  }
+
+  function renderSpecRelationshipGraph() {
+    var svg = document.getElementById('compRelationshipSvg');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var opts = {
+      includeCounterparts: document.getElementById('compLayerSpecs') ? document.getElementById('compLayerSpecs').checked : true,
+      includeTestMethods: document.getElementById('compLayerMethods') ? document.getElementById('compLayerMethods').checked : true,
+      includeAppNotes: document.getElementById('compLayerNotes') ? document.getElementById('compLayerNotes').checked : true,
+      depth: (document.getElementById('compGraphDepth') && document.getElementById('compGraphDepth').checked) ? 2 : 1
+    };
+    var graph = Tools.buildSpecRelationshipGraph(
+      activeGraphFocusId,
+      SPEC_COMPARISON_PROFILES,
+      RELATED_STANDARDS,
+      STATIC_INDUSTRY_REFERENCES,
+      opts
+    );
+    if (!graph || !graph.nodes.length) return;
+
+    var ns = 'http://www.w3.org/2000/svg';
+    var nodeById = Object.create(null);
+    graph.nodes.forEach(function (n) { nodeById[n.id] = n; });
+
+    // Subtle orbit rings
+    [128, 212].forEach(function (r) {
+      var ring = document.createElementNS(ns, 'circle');
+      ring.setAttribute('cx', '430');
+      ring.setAttribute('cy', '260');
+      ring.setAttribute('r', String(r));
+      ring.setAttribute('class', 'comp-svg-orbit');
+      svg.appendChild(ring);
+    });
+
+    // Edges
+    graph.edges.forEach(function (edge) {
+      var from = nodeById[edge.from];
+      var to = nodeById[edge.to];
+      if (!from || !to) return;
+      var line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', String(from.x));
+      line.setAttribute('y1', String(from.y));
+      line.setAttribute('x2', String(to.x));
+      line.setAttribute('y2', String(to.y));
+      line.setAttribute('class', 'comp-svg-edge comp-svg-edge-' + edge.group);
+      if (edge.dashed) line.setAttribute('stroke-dasharray', '5 4');
+      svg.appendChild(line);
+    });
+
+    // Nodes
+    graph.nodes.forEach(function (node) {
+      var g = document.createElementNS(ns, 'g');
+      g.setAttribute('class', 'comp-svg-node comp-svg-node-' + node.group + (lastGraphSelectionId === node.id ? ' is-selected' : ''));
+      g.setAttribute('transform', 'translate(' + node.x + ',' + node.y + ')');
+      g.setAttribute('tabindex', '0');
+      g.setAttribute('role', 'button');
+      g.setAttribute('aria-label', node.label + ' (' + node.sublabel + ')');
+
+      var circle = document.createElementNS(ns, 'circle');
+      circle.setAttribute('r', String(node.radius));
+      g.appendChild(circle);
+
+      var text = document.createElementNS(ns, 'text');
+      text.setAttribute('y', String(node.radius + 14));
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('class', 'comp-svg-label');
+      text.textContent = node.label.length > 22 ? node.label.slice(0, 20) + '…' : node.label;
+      g.appendChild(text);
+
+      var badge = document.createElementNS(ns, 'text');
+      badge.setAttribute('y', '4');
+      badge.setAttribute('text-anchor', 'middle');
+      badge.setAttribute('class', 'comp-svg-badge');
+      badge.textContent = node.group === 'center' ? 'FOCUS' : node.group === 'spec' ? 'SPEC' : node.group === 'method' ? 'TM' : 'APP';
+      g.appendChild(badge);
+
+      var selectHandler = function () {
+        inspectGraphNode(node);
+        Array.prototype.forEach.call(svg.querySelectorAll('.comp-svg-node'), function (el) {
+          el.classList.remove('is-selected');
+        });
+        g.classList.add('is-selected');
+      };
+      g.addEventListener('click', selectHandler);
+      g.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          selectHandler();
+        }
+      });
+
+      svg.appendChild(g);
+    });
+
+    inspectGraphNode(nodeById[lastGraphSelectionId] || graph.nodes[0]);
+  }
+
+  function renderSpecComparator() {
+    initSpecComparator();
+    var selA = document.getElementById('compSpecASelect');
+    var selB = document.getElementById('compSpecBSelect');
+    var diffOnlyEl = document.getElementById('compDiffOnlyToggle');
+    var tbody = document.getElementById('compTableBody');
+    var banner = document.getElementById('compSummaryBanner');
+    var scoreGrid = document.getElementById('compScoreGrid');
+    var riskGrid = document.getElementById('compRiskGrid');
+    var upscreenBox = document.getElementById('compUpscreenBox');
+    if (!selA || !selB || !tbody || !banner || !riskGrid) return;
+
+    var comparison = Tools.compareSpecs(SPEC_COMPARISON_PROFILES, selA.value, selB.value);
+    if (!comparison) return;
+    lastSpecComparison = comparison;
+
+    document.getElementById('compColAHeader').textContent = comparison.specA.id + ' (' + comparison.specA.ecosystem + ')';
+    document.getElementById('compColBHeader').textContent = comparison.specB.id + ' (' + comparison.specB.ecosystem + ')';
+
+    banner.className = 'comp-summary-banner ' + (comparison.counts.criticalGap > 0 ? 'has-critical' : 'no-critical');
+    banner.replaceChildren();
+    var sumStrong = document.createElement('strong');
+    sumStrong.textContent = comparison.summary;
+    var sumCounts = document.createElement('span');
+    sumCounts.className = 'comp-summary-counts';
+    sumCounts.textContent = comparison.counts.criticalGap + ' critical gaps · ' + comparison.counts.delta + ' deltas · ' + comparison.counts.match + ' aligned';
+    banner.appendChild(sumStrong);
+    banner.appendChild(sumCounts);
+
+    if (scoreGrid) {
+      scoreGrid.replaceChildren();
+      var pillars = [
+        { key: 'qual', label: 'Qualification & QCI' },
+        { key: 'screening', label: '100% Screening' },
+        { key: 'materials', label: 'Materials & Finish' },
+        { key: 'radiation', label: 'Radiation & RHA' },
+        { key: 'reliability', label: 'DPA & Life Test' }
+      ];
+      pillars.forEach(function (pl) {
+        var card = document.createElement('div');
+        card.className = 'comp-score-card';
+        var title = document.createElement('div');
+        title.className = 'comp-score-title';
+        title.textContent = pl.label;
+        card.appendChild(title);
+
+        [
+          { label: comparison.specA.id, val: comparison.scoresA[pl.key], cls: 'is-a' },
+          { label: comparison.specB.id, val: comparison.scoresB[pl.key], cls: 'is-b' }
+        ].forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'comp-score-row';
+          var name = document.createElement('span');
+          name.className = 'comp-score-name';
+          name.textContent = item.label;
+          var barWrap = document.createElement('div');
+          barWrap.className = 'comp-score-bar';
+          var barFill = document.createElement('span');
+          barFill.className = item.cls;
+          barFill.style.width = String((item.val / 5) * 100) + '%';
+          barWrap.appendChild(barFill);
+          var num = document.createElement('span');
+          num.className = 'comp-score-num';
+          num.textContent = item.val + '/5';
+          row.appendChild(name);
+          row.appendChild(barWrap);
+          row.appendChild(num);
+          card.appendChild(row);
+        });
+        scoreGrid.appendChild(card);
+      });
+    }
+
+    riskGrid.replaceChildren();
+    [comparison.specA, comparison.specB].forEach(function (spec, idx) {
+      var card = document.createElement('div');
+      card.className = 'comp-risk-card';
+      var heading = document.createElement('strong');
+      heading.textContent = (idx === 0 ? 'Spec A Risk Note — ' : 'Spec B Risk Note — ') + spec.id;
+      var body = document.createElement('p');
+      body.textContent = spec.keyGapsAndRisks;
+      card.appendChild(heading);
+      card.appendChild(body);
+      riskGrid.appendChild(card);
+    });
+
+    if (upscreenBox) {
+      upscreenBox.replaceChildren();
+      if (comparison.upscreeningChecklist && comparison.upscreeningChecklist.length) {
+        upscreenBox.hidden = false;
+        var upHead = document.createElement('strong');
+        upHead.textContent = 'Upscreening & Gap-Closure Action Plan (' + comparison.upscreeningChecklist.length + ' gates)';
+        upscreenBox.appendChild(upHead);
+        var ul = document.createElement('ul');
+        comparison.upscreeningChecklist.forEach(function (step) {
+          var li = document.createElement('li');
+          li.textContent = step;
+          ul.appendChild(li);
+        });
+        upscreenBox.appendChild(ul);
+      } else {
+        upscreenBox.hidden = true;
+      }
+    }
+
+    var diffOnly = !!(diffOnlyEl && diffOnlyEl.checked);
+    tbody.replaceChildren();
+    comparison.rows.forEach(function (row) {
+      if (activeCompPillar !== 'all' && row.pillar !== activeCompPillar) return;
+      if (diffOnly && row.status === 'match') return;
+      var tr = document.createElement('tr');
+      tr.className = 'comp-row comp-row-' + row.status;
+
+      var dimTd = document.createElement('td');
+      dimTd.className = 'comp-dim-cell';
+      var pilTag = document.createElement('span');
+      pilTag.className = 'comp-pillar-tag';
+      pilTag.textContent = row.pillarLabel;
+      var dimStrong = document.createElement('strong');
+      dimStrong.textContent = row.label;
+      dimTd.appendChild(pilTag);
+      dimTd.appendChild(dimStrong);
+      tr.appendChild(dimTd);
+
+      var aTd = document.createElement('td');
+      aTd.textContent = row.valA;
+      tr.appendChild(aTd);
+
+      var bTd = document.createElement('td');
+      bTd.textContent = row.valB;
+      tr.appendChild(bTd);
+
+      var statusTd = document.createElement('td');
+      var badge = document.createElement('span');
+      badge.className = 'comp-status-badge comp-status-' + row.status;
+      badge.textContent = row.status === 'critical-gap' ? 'Critical Gap' : row.status === 'delta' ? 'Delta' : 'Aligned';
+      var impact = document.createElement('div');
+      impact.className = 'comp-impact-note';
+      impact.textContent = row.impact;
+      statusTd.appendChild(badge);
+      statusTd.appendChild(impact);
+      tr.appendChild(statusTd);
+
+      tbody.appendChild(tr);
+    });
+
+    renderSpecRelationshipGraph();
+  }
+
+  function copySpecComparatorMarkdown() {
+    if (!lastSpecComparison) return;
+    var md = Tools.exportSpecComparisonMarkdown(lastSpecComparison);
+    if (!md) return;
+    copyTextWithToast(md, 'Copied spec comparison Markdown.');
+  }
+
+  function exportSpecComparatorCsv() {
+    if (!lastSpecComparison) return;
+    var csv = Tools.exportSpecComparisonCsv(lastSpecComparison);
+    if (!csv) return;
+    var name = 'spec-comparison-' + lastSpecComparison.specA.id.replace(/[^a-z0-9_-]+/gi, '_') + '-vs-' + lastSpecComparison.specB.id.replace(/[^a-z0-9_-]+/gi, '_') + '.csv';
+    downloadTextFile(name, csv, 'text/csv;charset=utf-8');
   }
 
   function buildCheatTable(headers, rows, cellRenderer) {
@@ -6283,6 +6695,7 @@
       { type: 'Guide', title: 'MIL-STD-981 Screening Guide (Custom Space Magnetics)', sub: 'Class B vs Class S, SLDC, outgassing, 25-cyc thermal shock, X-ray & Groups A/B', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('std981'); } },
       { type: 'Guide', title: 'MIL-PRF-32700 Screening Guide (Polymer Tantalum)', sub: 'Level M vs Level T (Space), voltage aging, Surge Opt C, PRAM & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf32700'); } },
       { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
+      { type: 'Guide', title: 'Side-by-Side Spec Comparator & Relationship Map', sub: 'Compare screening, RHA/ELDRS, pure-tin & DPA gaps across 24 specs + interactive graph', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('comparatorSection', false); document.getElementById('compSpecASelect').focus(); } },
       { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
       { type: 'Guide', title: '3D Package & Chip Size Visualizer (0402 vs 1812 vs CDFP-14)', sub: 'Interactive true-to-scale 3D physical comparison of 35 DLA/MIL packages', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('packagesSection', false); } },
@@ -6864,6 +7277,46 @@
   });
 
   document.getElementById('equivSearchInput').addEventListener('input', Utils.debounce(renderEquivalencyMatrix, 90));
+  document.getElementById('compSpecASelect').addEventListener('change', function () {
+    activeGraphFocusId = this.value;
+    var focusSel = document.getElementById('compGraphFocusSelect');
+    if (focusSel) focusSel.value = this.value;
+    renderSpecComparator();
+  });
+  document.getElementById('compSpecBSelect').addEventListener('change', renderSpecComparator);
+  document.getElementById('compSwapBtn').addEventListener('click', function () {
+    var selA = document.getElementById('compSpecASelect');
+    var selB = document.getElementById('compSpecBSelect');
+    var tmp = selA.value;
+    selA.value = selB.value;
+    selB.value = tmp;
+    activeGraphFocusId = selA.value;
+    var focusSel = document.getElementById('compGraphFocusSelect');
+    if (focusSel) focusSel.value = selA.value;
+    renderSpecComparator();
+  });
+  document.getElementById('compDiffOnlyToggle').addEventListener('change', renderSpecComparator);
+  document.getElementById('compGraphFocusSelect').addEventListener('change', function () {
+    activeGraphFocusId = this.value;
+    renderSpecRelationshipGraph();
+  });
+  ['compLayerSpecs', 'compLayerMethods', 'compLayerNotes', 'compGraphDepth'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', renderSpecRelationshipGraph);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#compPillarTabs .comp-pillar-tab'), function (btn) {
+    btn.addEventListener('click', function () {
+      activeCompPillar = btn.getAttribute('data-pillar') || 'all';
+      Array.prototype.forEach.call(document.querySelectorAll('#compPillarTabs .comp-pillar-tab'), function (b) {
+        var active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      renderSpecComparator();
+    });
+  });
+  document.getElementById('compCopyMdBtn').addEventListener('click', copySpecComparatorMarkdown);
+  document.getElementById('compExportCsvBtn').addEventListener('click', exportSpecComparatorCsv);
   Array.prototype.forEach.call(document.querySelectorAll('.cheat-sheet-tab[data-sheet]'), function (btn) {
     btn.addEventListener('click', function () {
       renderCheatSheet(btn.getAttribute('data-sheet'));

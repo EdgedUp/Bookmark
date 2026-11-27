@@ -764,6 +764,7 @@
           <button id="subtab-cheatsheets" type="button" class="guides-subtab" role="tab" data-guide-section="cheatSheetsSection" aria-controls="cheatSheetsSection" aria-selected="true" tabindex="0">Quick-Ref Cheat Sheets</button>
           <button id="subtab-screening" type="button" class="guides-subtab" role="tab" data-guide-section="screeningGuidesSection" aria-controls="screeningGuidesSection" aria-selected="false" tabindex="-1">MIL-PRF Screening &amp; QCI</button>
           <button id="subtab-equivalency" type="button" class="guides-subtab" role="tab" data-guide-section="equivalencySection" aria-controls="equivalencySection" aria-selected="false" tabindex="-1">Equivalency Matrix</button>
+          <button id="subtab-comparator" type="button" class="guides-subtab" role="tab" data-guide-section="comparatorSection" aria-controls="comparatorSection" aria-selected="false" tabindex="-1">Spec Comparator &amp; Graph</button>
           <button id="subtab-matcher" type="button" class="guides-subtab" role="tab" data-guide-section="matcherSection" aria-controls="matcherSection" aria-selected="false" tabindex="-1">Failure-Test Matcher</button>
           <button id="subtab-authority" type="button" class="guides-subtab" role="tab" data-guide-section="dlaAuthoritySection" aria-controls="dlaAuthoritySection" aria-selected="false" tabindex="-1">DLA Authority Guide</button>
           <button id="subtab-glossary" type="button" class="guides-subtab" role="tab" data-guide-section="glossarySection" aria-controls="glossarySection" aria-selected="false" tabindex="-1">Acronym Dictionary</button>
@@ -881,6 +882,106 @@
             </table>
           </div>
           <p id="equivEmpty" class="tools-placeholder" hidden>No equivalency rows match that filter. Try another domain or standard number.</p>
+        </section>
+
+        <!-- Side-by-Side Spec Comparator & Cross-Ecosystem Relationship Graph -->
+        <section id="comparatorSection" class="tools-card guide-subpanel" role="tabpanel" aria-labelledby="subtab-comparator" hidden>
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">TECHNICAL DELTA &amp; CROSS-ECOSYSTEM GRAPH</p>
+              <h2 id="comparatorHeading">Side-by-Side Spec Comparator &amp; Relationship Map</h2>
+              <p>Compare qualification rigor, screening gates, radiation/ELDRS, pure-tin policies, and DPA across DoD, NASA, ESA/ECSS, IPC, Avionics, and Automotive specs—and explore each spec's connected test methods and vendor application notes.</p>
+            </div>
+            <div class="export-actions">
+              <button id="compCopyMdBtn" class="ghost-btn" type="button">Copy Markdown</button>
+              <button id="compExportCsvBtn" class="ghost-btn" type="button">Export CSV</button>
+            </div>
+          </div>
+
+          <div id="compPresetBar" class="comp-preset-bar" role="group" aria-label="Common specification comparisons"></div>
+
+          <div class="comp-controls">
+            <label>
+              <span>Specification A (Baseline)</span>
+              <select id="compSpecASelect"></select>
+            </label>
+            <button id="compSwapBtn" class="ghost-btn comp-swap-btn" type="button" title="Swap Specification A and B" aria-label="Swap Specification A and B">⇄</button>
+            <label>
+              <span>Specification B (Target / Alternate)</span>
+              <select id="compSpecBSelect"></select>
+            </label>
+            <label class="comp-toggle-label">
+              <input id="compDiffOnlyToggle" type="checkbox">
+              <span>Show deltas &amp; critical gaps only</span>
+            </label>
+          </div>
+
+          <div id="compSummaryBanner" class="comp-summary-banner" role="status" aria-live="polite"></div>
+
+          <div id="compScoreGrid" class="comp-score-grid"></div>
+
+          <div class="comp-risk-grid" id="compRiskGrid"></div>
+
+          <div id="compUpscreenBox" class="comp-upscreen-box" hidden></div>
+
+          <div id="compPillarTabs" class="comp-pillar-tabs" role="tablist" aria-label="Filter comparison by technical pillar">
+            <button type="button" class="ghost-btn comp-pillar-tab is-active" data-pillar="all" aria-selected="true">All 16 Sublevels</button>
+            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="qual" aria-selected="false">Qualification &amp; QCI</button>
+            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="screening" aria-selected="false">100% Screening &amp; Limits</button>
+            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="materials" aria-selected="false">Materials &amp; DPA</button>
+            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="radiation" aria-selected="false">Radiation &amp; Derating</button>
+            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="methods" aria-selected="false">Methods &amp; App Notes</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="equiv-table comp-table" aria-label="Side-by-side specification technical comparison">
+              <thead>
+                <tr>
+                  <th scope="col">Engineering Dimension</th>
+                  <th scope="col" id="compColAHeader">Spec A</th>
+                  <th scope="col" id="compColBHeader">Spec B</th>
+                  <th scope="col">Status &amp; Impact</th>
+                </tr>
+              </thead>
+              <tbody id="compTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="comp-graph-header">
+            <div>
+              <h3>Cross-Ecosystem Relationship Map</h3>
+              <p class="comp-graph-sub">Click any node to inspect its details, jump to test methods or vendor app notes, or re-center the graph.</p>
+            </div>
+            <div class="comp-graph-controls">
+              <label>
+                <span>Focus Node</span>
+                <select id="compGraphFocusSelect"></select>
+              </label>
+              <label class="comp-toggle-label"><input id="compLayerSpecs" type="checkbox" checked><span>Counterparts</span></label>
+              <label class="comp-toggle-label"><input id="compLayerMethods" type="checkbox" checked><span>Test Methods</span></label>
+              <label class="comp-toggle-label"><input id="compLayerNotes" type="checkbox" checked><span>App Notes</span></label>
+              <label class="comp-toggle-label"><input id="compGraphDepth" type="checkbox"><span>2-Hop Extended</span></label>
+            </div>
+          </div>
+
+          <div class="comp-graph-layout">
+            <div class="comp-svg-wrap">
+              <svg id="compRelationshipSvg" viewBox="0 0 860 520" role="img" aria-label="Cross-ecosystem specification relationship graph"></svg>
+              <div class="comp-graph-legend">
+                <span class="comp-leg-item"><i class="comp-leg-dot comp-leg-center"></i>Focus Spec</span>
+                <span class="comp-leg-item"><i class="comp-leg-dot comp-leg-spec"></i>Counterpart / Related Spec</span>
+                <span class="comp-leg-item"><i class="comp-leg-dot comp-leg-method"></i>Governing Test Method</span>
+                <span class="comp-leg-item"><i class="comp-leg-dot comp-leg-app"></i>Vendor Application Note</span>
+              </div>
+            </div>
+            <aside id="compNodeInspector" class="comp-node-inspector" aria-live="polite">
+              <p class="eyebrow">NODE INSPECTOR</p>
+              <h4 id="compInspTitle">Select a node</h4>
+              <p id="compInspMeta" class="comp-insp-meta"></p>
+              <p id="compInspDesc" class="comp-insp-desc"></p>
+              <div id="compInspActions" class="comp-insp-actions"></div>
+            </aside>
+          </div>
         </section>
 
         <!-- Failure Mechanism / Environment -> Test-Method Matcher -->

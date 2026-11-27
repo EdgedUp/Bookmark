@@ -4824,6 +4824,785 @@
     { id: 'conn_relays', label: 'Relays & Connectors (XO vs TO-5 vs Micro-D vs 38999)', ids: ['xo55310', 'to5_relay', 'mdm15', 'd38999_15'] }
   ];
 
+  var SPEC_COMPARISON_PROFILES = [
+    /* --- 1. Ceramic Capacitors (MLCC) --- */
+    {
+      id: 'MIL-PRF-55681',
+      ecosystem: 'DoD / DLA',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Capacitors, Chip, Multiple Layer, Fixed, Unencapsulated, Ceramic Dielectric, Established Reliability (CDR)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL / Established Reliability (ER) per MIL-STD-790; Weibull FR levels B/C/D (0.1%–0.001%/1000h) or exponential M/P/R/S.',
+      screeningFlow: '100% Thermal Shock (5 cycles -55/+125°C) + Voltage Conditioning (100h @ 125°C, 2×RV) + DWV + IR (25°C & 125°C) + Cap/DF + Visual.',
+      lifeTestAndFailureRate: 'MIL-STD-690 2,000h @ 125°C, 2×RV for Weibull FR grading; Group B/C periodic QCI.',
+      radiationAndELDRS: 'Passive ceramic dielectric (BP/BX/BR); inherently TID-immune (>1 Mrad).',
+      terminationAndFinish: 'Solder-dipped SnPb (min 3% Pb) or Au/Ni/AgPd; pure matte Sn (>97% Sn) prohibited.',
+      dpaAndOutgassing: 'MIL-STD-1580 DPA not mandatory in base 55681 unless invoked by NASA EEE-INST-002 (Level 1/2) or SOW; no molded resin.',
+      technologyLimits: 'PME (Precious Metal Electrode) BP/BG/BX/BR dielectrics; thicker dielectric layers than commercial BME.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50% VR (110°C max); Level 2: 60% VR; Hi-Rel Ground: 60–70% VR.',
+      keyGapsAndRisks: 'Base 55681 lacks mandatory 100% C-SAM ultrasonic inspection & DPA required by MIL-PRF-123 for spaceflight.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 302', 'MIL-STD-690', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-123', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-32535', relation: 'sibling-bme' },
+        { id: 'ESCC 3009', relation: 'eu-counterpart' },
+        { id: 'AEC-Q200', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['SLYT639', 'SLYT675', 'AVX Rad-Tol Caps', 'Vishay SG2090']
+    },
+    {
+      id: 'MIL-PRF-123',
+      ecosystem: 'DoD / DLA (Space)',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Capacitors, Fixed, Ceramic Dielectric, (Temperature Stable and General Purpose), High Reliability (CKS)',
+      governingBody: 'DLA Land and Maritime / NASA GSFC',
+      rigorRank: 5,
+      qualificationModel: 'QPL Space-Grade Lot-by-Lot Qualification (no generic Weibull substitution without full Group A/B/C/PDA).',
+      screeningFlow: '100% C-SAM / Ultrasonic Scan (delamination/voids) + Thermal Shock (20 cycles) + Voltage Conditioning (168–264h @ 125°C, 2×RV) + PDA ≤5% + 100% Visual/X-Ray.',
+      lifeTestAndFailureRate: 'Group B 1,000h–2,000h @ 125°C, 2×RV + Group C 4,000h life test + Humidity Steady-State 85°C/85%RH.',
+      radiationAndELDRS: 'Passive PME ceramic (BP/BX); TID-immune for spaceflight.',
+      terminationAndFinish: 'SnPb solder-plated or hot-solder dipped (≥3% Pb) or Au; zero pure Sn allowed.',
+      dpaAndOutgassing: 'Mandatory MIL-STD-1580 Destructive Physical Analysis (DPA) per lot (cross-section, internal void/crack/electrode alignment).',
+      technologyLimits: 'Strictly PME (Pd/Ag or Pt) thick-layer construction; BME prohibited.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50% VR, 110°C max (derate ripple current & flex stress).',
+      keyGapsAndRisks: 'Gold-standard space MLCC spec, but lower volumetric CV than MIL-PRF-32535 BME; large cases (>1812) still require board-flex relief.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 302', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-55681', relation: 'lower-rigor' },
+        { id: 'MIL-PRF-32535', relation: 'sibling-bme' },
+        { id: 'ESCC 3009', relation: 'eu-counterpart' },
+        { id: 'AEC-Q200', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['AVX Rad-Tol Caps', 'AVX Ta vs MLCC', 'SLYT639', 'Vishay SG2090']
+    },
+    {
+      id: 'MIL-PRF-32535',
+      ecosystem: 'DoD / DLA (Space / Tactical)',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Capacitors, Chip, Multiple Layer, Fixed, Ceramic Dielectric, High Reliability, Base Metal Electrode (BME)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL High-Reliability BME (Level M = Military/Tactical, Level T = Space/Satellite) per MIL-STD-790.',
+      screeningFlow: 'Level T: 100% Ultrasonic/C-SAM + Thermal Shock + Voltage Conditioning (168h @ 125°C, 2×RV) + High-Temp IR + PDA ≤3% + Lot DPA.',
+      lifeTestAndFailureRate: '2,000h @ 125°C (1.5×–2×RV) + 85°C/85%RH Biased Humidity (1,000h) + Board Flexure & Temp Cycling.',
+      radiationAndELDRS: 'Passive BME ceramic (BP/X7R/BX); TID-immune, though thin-layer Ni-electrode insulation resistance needs 85/85 verification.',
+      terminationAndFinish: 'SnPb (≥3% Pb), Flex-Termination (polymer-Ag), or Au; matte Sn prohibited for Level T.',
+      dpaAndOutgassing: 'Mandatory MIL-STD-1580 DPA for Level T; checks BME Ni-electrode continuity, margin, and crack/delamination limits.',
+      technologyLimits: 'Permits Base Metal Electrode (Ni) thin-layer high-CV MLCCs (0402–2220); significant DC-bias capacitance loss on X7R.',
+      deratingBaseline: 'EEE-INST-002 BME rules: 50% VR max (or ≤4 V/µm field limit) + verify effective capacitance under DC bias.',
+      keyGapsAndRisks: 'High-CV BME MLCCs can lose 40–75% capacitance at 50% VR and are more sensitive to PCB flex cracking than thick-layer PME.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 302', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-123', relation: 'sibling-pme' },
+        { id: 'MIL-PRF-55681', relation: 'sibling-pme' },
+        { id: 'AEC-Q200', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['SLYT639', 'SLYT675', 'SLTA055', 'AVX Ta vs MLCC']
+    },
+    {
+      id: 'AEC-Q200',
+      ecosystem: 'Automotive',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Stress Test Qualification for Passive Components (MLCCs, Resistors, Inductors, Tantalum)',
+      governingBody: 'Automotive Electronics Council (AEC)',
+      rigorRank: 2,
+      qualificationModel: 'Family/Part Qualification Stress Testing (no ongoing DLA QPL lot-by-lot Group A/B/C QCI or government source inspection).',
+      screeningFlow: 'No mandatory 100% burn-in/voltage conditioning or 100% C-SAM in AEC-Q200 base spec (electrical test + sample AOI only).',
+      lifeTestAndFailureRate: 'Qualification sample: 1,000h High-Temp Exposure + Biased Humidity (85°C/85%RH, 1,000h) + Temp Cycle (1,000 cycles).',
+      radiationAndELDRS: 'Not specified or tested.',
+      terminationAndFinish: '100% Matte Sn over Ni barrier is standard (whisker tested per AEC-Q200-005, but still pure Sn!).',
+      dpaAndOutgassing: 'No lot-by-lot MIL-STD-1580 DPA and no ASTM E595 outgassing requirement.',
+      technologyLimits: 'Commercial BME X7R/X8R/C0G; thin dielectric layers optimized for volumetric efficiency.',
+      deratingBaseline: 'Qualified to 100% rated voltage up to 125°C/150°C (Grade 1/0), but aerospace requires ≥50% VR derating + DC-bias check.',
+      keyGapsAndRisks: 'CRITICAL GAPS FOR SPACE/MIL: Pure matte Sn finish (tin whiskers), no 100% burn-in/C-SAM, no lot DPA, and no ongoing QCI.',
+      testMethods: ['AEC-Q200-002', 'AEC-Q200-005', 'MIL-STD-202 TM 107'],
+      equivalents: [
+        { id: 'MIL-PRF-32535', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-55681', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-123', relation: 'higher-rigor' }
+      ],
+      appNotes: ['SLYT675', 'SBOA344', 'AVX Ta vs MLCC']
+    },
+    {
+      id: 'ESCC 3009',
+      ecosystem: 'ESA / ECSS',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Generic Specification: Capacitors, Fixed, Chips, Ceramic Dielectric, Type I and Type II (Space)',
+      governingBody: 'European Space Components Coordination (ESCC / ESA)',
+      rigorRank: 5,
+      qualificationModel: 'ESCC QPL / Lot Acceptance Testing (Chart F3/F4) under ECSS-Q-ST-60C space component control.',
+      screeningFlow: '100% Thermal Shock + Voltage Conditioning (168h @ max temp, 2×RV) + PDA ≤5% + 100% Visual/Ultrasonic (per detail spec).',
+      lifeTestAndFailureRate: 'Lot Acceptance (LAT) / Periodic Testing: 2,000h Endurance + 85°C/85%RH Damp Heat + Rapid Temp Change.',
+      radiationAndELDRS: 'Passive ceramic dielectric; TID-immune.',
+      terminationAndFinish: 'SnPb (Sn60/Pb40 or Sn63/Pb37) or AgPdPt; pure Sn strictly prohibited by ECSS-Q-ST-70-08.',
+      dpaAndOutgassing: 'Mandatory DPA per ESCC 21000 / ECSS-Q-ST-70-02 on every flight lot.',
+      technologyLimits: 'Type I (C0G/NP0) and Type II (X7R/2C1/2R1) PME; BME only under specific ESCC-qualified families.',
+      deratingBaseline: 'ECSS-Q-ST-30-11C: 50%–60% VR derating, ≥15°C thermal margin.',
+      keyGapsAndRisks: 'Closest European space equivalent to MIL-PRF-123 / MIL-PRF-55681; verify detail spec for ultrasonic scan & flex-term.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-123', relation: 'equivalent' },
+        { id: 'MIL-PRF-55681', relation: 'equivalent' },
+        { id: 'ECSS-Q-ST-60C', relation: 'governing-umbrella' }
+      ],
+      appNotes: ['AVX Rad-Tol Caps', 'SLYT639']
+    },
+
+    /* --- 2. Tantalum Capacitors --- */
+    {
+      id: 'MIL-PRF-55365',
+      ecosystem: 'DoD / DLA',
+      domain: 'Tantalum Capacitors',
+      title: 'Capacitors, Fixed, Electrolytic (Tantalum), Chip, Nonestablished Reliability, Established Reliability, and High Reliability (CWR)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL Established Reliability (Weibull B/C/D, Exponential M/P/R/S) + Space Level T (CWR09/11/19/29).',
+      screeningFlow: '100% Weibull Burn-In (40–168h @ 85°C, 1.32–1.5×RV) + Surge Current (Option B/C: 10 cycles -55/+85°C) + DCL/Cap/DF/ESR.',
+      lifeTestAndFailureRate: 'MIL-STD-690 2,000h–10,000h @ 85°C + Group B/C QCI; Weibull grading removes infant mortality.',
+      radiationAndELDRS: 'Solid MnO2 tantalum is TID-immune; high-surge/short-circuit protection still required in radiation latchup rails.',
+      terminationAndFinish: 'SnPb (C/H/K finishes) or Au (B); pure matte Sn prohibited for Level T / Space.',
+      dpaAndOutgassing: 'Level T invokes MIL-STD-1580 DPA + X-ray; molded epoxy passes ASTM E595 (verify vendor cert).',
+      technologyLimits: 'Solid MnO2 dielectric; fails short-circuit with ignition risk if subjected to un-limited high dI/dt surge.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50% VR + mandatory ≥0.15 Ω/V (or ≥1 Ω/V) series impedance to prevent surge ignition.',
+      keyGapsAndRisks: 'MnO2 has higher ESR than polymer (MIL-PRF-32700) and requires strict surge-current Option C screening & series resistance.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-690', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-32700', relation: 'sibling-polymer' },
+        { id: 'MIL-PRF-39003', relation: 'sibling-axial' },
+        { id: 'MIL-PRF-39006', relation: 'higher-rigor' }
+      ],
+      appNotes: ['Vishay 40256', 'Vishay 40135', 'AVX Tantalum Reliability', 'AVX Ta vs MLCC']
+    },
+    {
+      id: 'MIL-PRF-32700',
+      ecosystem: 'DoD / DLA',
+      domain: 'Tantalum Capacitors',
+      title: 'Capacitors, Fixed, Electrolytic (Tantalum), Polymer Cathode, Surface Mount, High Reliability',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL High-Reliability Polymer Tantalum (replacing MnO2 in low-ESR SMPS output rails).',
+      screeningFlow: '100% Burn-In / Aging + Surge Current Screening + DCL/Cap/DF/ESR (ultra-low ESR) + X-ray/Visual.',
+      lifeTestAndFailureRate: '2,000h Endurance @ 85°C/105°C/125°C + Biased Humidity (85°C/85%RH); conductive polymer self-heals without ignition.',
+      radiationAndELDRS: 'Polymer tantalum is TID-immune; verify vacuum/thermal-vac DCL stability for un-hermetic molded cases.',
+      terminationAndFinish: 'SnPb (≥3% Pb) or Ni/Pd/Au; Sn-free options for space.',
+      dpaAndOutgassing: 'MIL-STD-1580 DPA recommended for Level 1 space; check ASTM E595 outgassing of molded polymer package.',
+      technologyLimits: 'Conductive polymer cathode (mΩ ESR, no MnO2 thermal runaway/ignition); higher DCL than MnO2 and moisture-sensitive (MSL 3).',
+      deratingBaseline: 'EEE-INST-002 / Vendor: 50%–80% VR depending on rated voltage (typically 50% VR for ≤10V, 50–67% for >10V in space).',
+      keyGapsAndRisks: 'Higher DC leakage current & MSL 3 sensitivity vs. MnO2; avoid in high-temp (>105–125°C) continuous vacuum without vendor data.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-55365', relation: 'sibling-mno2' },
+        { id: 'MIL-PRF-39006', relation: 'sibling-wet' }
+      ],
+      appNotes: ['AVX Ta vs MLCC', 'Vishay 40256', 'SLYT639']
+    },
+    {
+      id: 'MIL-PRF-39003',
+      ecosystem: 'DoD / DLA',
+      domain: 'Tantalum Capacitors',
+      title: 'Capacitors, Fixed, Electrolytic (Tantalum), Solid Electrolyte, Established Reliability (CSR)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL Established Reliability Axial Hermetic Metal-Can (CSR13, CSR21, CSR23, CSR33).',
+      screeningFlow: '100% Weibull Grading / Burn-In + Surge Current + Hermetic Seal + DCL/Cap/DF.',
+      lifeTestAndFailureRate: 'MIL-STD-690 2,000h–10,000h @ 85°C (B/C/D Weibull & M/P/R/S exponential).',
+      radiationAndELDRS: 'Solid MnO2 in hermetic metal can; TID-immune and zero outgassing.',
+      terminationAndFinish: 'SnPb solder-coated axial leads (insulated or bare sleeve).',
+      dpaAndOutgassing: 'Hermetic glass-to-metal seal; zero outgassing if bare sleeve or PTFE-sleeved.',
+      technologyLimits: 'Larger axial footprint than CWR chips, but hermetic & immune to humidity/PCB flex.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50% VR + series impedance ≥0.15 Ω/V.',
+      keyGapsAndRisks: 'Legacy axial form factor; verify external sleeve material (Mylar vs PTFE) for space outgassing.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 112', 'MIL-STD-690'],
+      equivalents: [
+        { id: 'MIL-PRF-55365', relation: 'sibling-smd' },
+        { id: 'MIL-PRF-39006', relation: 'higher-rigor' }
+      ],
+      appNotes: ['Vishay SG2090', 'AVX Tantalum Reliability']
+    },
+    {
+      id: 'MIL-PRF-39006',
+      ecosystem: 'DoD / DLA',
+      domain: 'Tantalum Capacitors',
+      title: 'Capacitors, Fixed, Electrolytic (Nonsolid Electrolyte), Tantalum, Established Reliability (CLR / Wet Ta)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Established Reliability Hermetic Wet Tantalum (CLR79, CLR81, CLR90/T1–T4); gold-standard bulk energy storage.',
+      screeningFlow: '100% Burn-In + Thermal Shock + Hermetic Seal (Fine/Gross Leak) + X-Ray + Cap/DF/DCL/ESR.',
+      lifeTestAndFailureRate: 'MIL-STD-690 2,000h–10,000h @ 85°C/125°C; highest CV energy density & zero ignition failure mode.',
+      radiationAndELDRS: 'Hermetic Ta-can wet electrolyte; proven >1 Mrad TID tolerance.',
+      terminationAndFinish: 'SnPb solder-dipped axial leads; hermetic tantalum/silver-lined case.',
+      dpaAndOutgassing: 'Hermetic welded seal; zero outgassing (remove/avoid PVC/Mylar sleeves in vacuum).',
+      technologyLimits: 'Polarized (0V reverse bias allowed unless bipolar); higher low-temp ESR at -55°C than polymer/MLCC.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 60% VR (no series resistor needed for surge), 110°C max.',
+      keyGapsAndRisks: 'Significantly heavier & larger than CWR/MLCC, but unmatched volumetric energy & reliability for space power buses.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 112', 'MIL-STD-202 TM 204', 'MIL-STD-690'],
+      equivalents: [
+        { id: 'MIL-PRF-39003', relation: 'lower-rigor' },
+        { id: 'MIL-PRF-55365', relation: 'sibling-smd' }
+      ],
+      appNotes: ['AVX Rad-Tol Caps', 'Vishay SG2090']
+    },
+
+    /* --- 3. Active ICs & Hybrids --- */
+    {
+      id: 'MIL-PRF-38535 (QML-V)',
+      ecosystem: 'DoD / DLA (Space)',
+      domain: 'Active ICs & Microcircuits',
+      title: 'Integrated Circuits (Microcircuits) Manufacturing, General Specification for — Class Level V (Space)',
+      governingBody: 'DLA Land and Maritime (QML / SMD)',
+      rigorRank: 5,
+      qualificationModel: 'QML-V (Space-Level) Wafer-Lot & Assembly Line Certification with SMD (5962-xxxxx) control.',
+      screeningFlow: 'MIL-STD-883 TM 5004 Class S: 100% Wafer-Lot Acceptance (TM 5007 SEM) + Non-Destruct Bond Pull + Internal Visual (TM 2010 Cond A) + Temp Cycle + Constant Accel + PIND (TM 2020) + 240h Burn-In (PDA ≤3%) + 2-Axis X-Ray + Fine/Gross Leak.',
+      lifeTestAndFailureRate: 'TM 5005 Groups A/B/C/D/E: 1,000h @ 125°C HTOL + RHA Wafer-by-Wafer TID/ELDRS (TM 1019).',
+      radiationAndELDRS: 'Full RHA designators P/L/R/F/G/H (30–1,000 krad(Si)) + ELDRS low-dose-rate (0.01 rad/s) testing on bipolar/BiCMOS.',
+      terminationAndFinish: 'Au or SnPb (≥3% Pb) on hermetic ceramic (CDIP/CDFP/CLCC/CQFP/CCGA); pure Sn prohibited.',
+      dpaAndOutgassing: 'Hermetic cavity package (zero outgassing); TM 1018 Internal Water Vapor ≤5,000 ppmv; MIL-STD-1580 DPA.',
+      technologyLimits: 'Strictly hermetic ceramic/metal packages; plastic PEMs excluded (see -SEP for plastic LEO).',
+      deratingBaseline: 'EEE-INST-002 Level 1: TJ ≤105°C–110°C, 75–80% supply/output derating, RDM ≥2×.',
+      keyGapsAndRisks: 'Highest pedigree, longest lead time & cost; verify SMD RHA letter & ELDRS lot data.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-883 TM 5005', 'MIL-STD-883 TM 1019', 'MIL-STD-883 TM 2020', 'MIL-STD-883 TM 1014'],
+      equivalents: [
+        { id: 'MIL-PRF-38535 (QML-Q)', relation: 'lower-rigor' },
+        { id: 'MIL-PRF-38534 (Class K)', relation: 'sibling-hybrid' },
+        { id: 'ECSS-Q-ST-60C', relation: 'eu-counterpart' },
+        { id: 'AEC-Q100', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['SLYT532J', 'SGZT006', 'Renesas AN9867', 'Renesas AN1785', 'Frontgrade AN-MEM-004']
+    },
+    {
+      id: 'MIL-PRF-38535 (QML-Q)',
+      ecosystem: 'DoD / DLA (Military)',
+      domain: 'Active ICs & Microcircuits',
+      title: 'Integrated Circuits (Microcircuits) Manufacturing, General Specification for — Class Level Q (Military)',
+      governingBody: 'DLA Land and Maritime (QML / SMD)',
+      rigorRank: 4,
+      qualificationModel: 'QML-Q (Hi-Rel Military / Airborne / Ground) with SMD (5962-xxxxx) control.',
+      screeningFlow: 'MIL-STD-883 TM 5004 Class B: Internal Visual (TM 2010 Cond B) + Stabilization Bake + Temp Cycle + Constant Accel + 160h Burn-In (PDA ≤5%) + Fine/Gross Leak. (No PIND, no 2-axis X-Ray, no SEM).',
+      lifeTestAndFailureRate: 'TM 5005 Groups A/B/C/D: 1,000h @ 125°C HTOL periodic qualification.',
+      radiationAndELDRS: 'Optional RHA unless specified on SMD; typically non-RHA for airborne/ground.',
+      terminationAndFinish: 'SnPb (≥3% Pb) or Au on hermetic ceramic/metal packages; pure Sn prohibited.',
+      dpaAndOutgassing: 'Hermetic package; TM 1018 RGA ≤5,000 ppmv; DPA optional per SOW.',
+      technologyLimits: 'Hermetic ceramic packages (-55°C to +125°C).',
+      deratingBaseline: 'Hi-Rel Military: TJ ≤115°C–125°C; not compliant for NASA EEE-INST-002 Level 1 spaceflight without upscreening.',
+      keyGapsAndRisks: 'Lacks 100% PIND (loose conductive particles), 2-axis X-Ray, 240h burn-in, and mandatory RHA/ELDRS required for QML-V.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-883 TM 5005', 'MIL-STD-883 TM 1014', 'MIL-STD-883 TM 1010'],
+      equivalents: [
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-38534 (Class K)', relation: 'sibling-hybrid' },
+        { id: 'AEC-Q100', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['SLYT532J', 'Renesas AN9867', 'SPRABY3']
+    },
+    {
+      id: 'MIL-PRF-38534 (Class K)',
+      ecosystem: 'DoD / DLA (Space Hybrids)',
+      domain: 'Active ICs & Microcircuits',
+      title: 'Hybrid Microcircuits, General Specification for — Class K (Spaceflight DC-DC Converters & Modules)',
+      governingBody: 'DLA Land and Maritime (QML / SMD)',
+      rigorRank: 5,
+      qualificationModel: 'QML-K Hybrid & Multichip Module (MCM) Space Qualification (used for rad-hard DC-DC converters & POLs).',
+      screeningFlow: 'Element Evaluation (die/passive) + 100% Non-Destruct Bond Pull + Pre-Cap Visual + Temp Cycle + Constant Accel + PIND + 320h Burn-In (PDA ≤2%) + 2-Axis X-Ray + Fine/Gross Leak.',
+      lifeTestAndFailureRate: '1,000h Life Test + Element Lot Qualification + RHA (TID/SEE) on active elements.',
+      radiationAndELDRS: 'RHA levels P–H + SEE (SEB/SEGR/SET) characterization for hybrid power modules.',
+      terminationAndFinish: 'Au or SnPb leads/pins on hermetic metal/ceramic package; zero pure Sn.',
+      dpaAndOutgassing: 'Hermetic metal/ceramic package; TM 1018 RGA + Element DPA + MIL-STD-1580.',
+      technologyLimits: 'Multi-element hybrid assembly (ICs, MOSFETs, magnetics, MLCCs inside one hermetic case).',
+      deratingBaseline: 'Internal elements derated per EEE-INST-002 / MIL-PRF-38534 Appendix; external baseplate/case ≤85°C–105°C.',
+      keyGapsAndRisks: 'Longer burn-in (320h) & element evaluation than monolithic QML-V; Class H (military) omits PIND & X-Ray.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-883 TM 2020', 'MIL-STD-883 TM 1014', 'MIL-STD-883 TM 1018'],
+      equivalents: [
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'sibling-monolithic' },
+        { id: 'ECSS-Q-ST-60C', relation: 'eu-counterpart' }
+      ],
+      appNotes: ['ST AN5666', 'IR AN-999', 'ADI AN-0971']
+    },
+    {
+      id: 'ECSS-Q-ST-60C',
+      ecosystem: 'ESA / ECSS',
+      domain: 'Active ICs & Microcircuits',
+      title: 'Space Product Assurance — Electrical, Electronic and Electromechanical (EEE) Components',
+      governingBody: 'European Cooperation for Space Standardization (ECSS)',
+      rigorRank: 5,
+      qualificationModel: 'ESA/ECSS 3-Class System (Class 1 = High-Rel/QML-V/ESCC, Class 2 = Medium, Class 3 = COTS/PEM upscreening).',
+      screeningFlow: 'Class 1 aligns with ESCC/QML-V (100% burn-in, PIND, X-ray, hermeticity, LAT); Class 3 defines formal COTS/PEM evaluation.',
+      lifeTestAndFailureRate: 'ESCC Lot Acceptance Testing (LAT1/LAT2/LAT3) + Periodic 2,000h endurance.',
+      radiationAndELDRS: 'ECSS-E-ST-10-12C & ESCC 22900 TID/ELDRS/SEE (proton + heavy ion) verification.',
+      terminationAndFinish: 'Pure tin (>97% Sn) strictly prohibited; SnPb or Au/NiPdAu required.',
+      dpaAndOutgassing: 'ECSS-Q-ST-70-02 outgassing (TML ≤1.0%, CVCM ≤0.1%, RML ≤1.0%) + mandatory lot DPA.',
+      technologyLimits: 'Covers both hermetic ESCC/QML and controlled Class 3 PEMs for LEO.',
+      deratingBaseline: 'ECSS-Q-ST-30-11C Component Derating (parallels NASA EEE-INST-002).',
+      keyGapsAndRisks: 'Umbrella assurance standard rather than a single part spec; maps closely to NASA EEE-INST-002.',
+      testMethods: ['ESCC 22900', 'ECSS-Q-ST-70-02', 'MIL-STD-883 TM 1019'],
+      equivalents: [
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'equivalent' },
+        { id: 'MIL-PRF-38534 (Class K)', relation: 'equivalent' },
+        { id: 'AEC-Q100', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['ST AN5666', 'ST AN2984', 'SLYT532J']
+    },
+    {
+      id: 'AEC-Q100',
+      ecosystem: 'Automotive',
+      domain: 'Active ICs & Microcircuits',
+      title: 'Failure Mechanism Based Stress Test Qualification for Integrated Circuits',
+      governingBody: 'Automotive Electronics Council (AEC)',
+      rigorRank: 2,
+      qualificationModel: 'Generic Stress-Test Qualification (Grades 0–3, -40°C to +150°C); no QML lot-by-lot QCI or DPA.',
+      screeningFlow: 'Zero 100% burn-in, zero PIND, zero X-Ray, zero hermeticity (plastic PEM); PAT/SYL statistical screening only.',
+      lifeTestAndFailureRate: 'Qualification sample: 1,000h HTOL @ 125°C (3 lots × 77 pcs) + HAST/THB + Temp Cycle.',
+      radiationAndELDRS: 'None (unless specifically characterized as -SEP / Space EP by vendor).',
+      terminationAndFinish: 'Matte Sn (100% Sn) or NiPdAu on plastic QFN/SOIC/BGA; matte Sn poses tin-whisker risk.',
+      dpaAndOutgassing: 'No lot DPA; plastic mold compound not screened for ASTM E595 outgassing.',
+      technologyLimits: 'Plastic-encapsulated microcircuits (PEMs); moisture-sensitive (MSL 1–3).',
+      deratingBaseline: 'Automotive datasheet max (125°C–150°C TJ); requires NASA EEE-INST-002 / SBOA344 upscreening for LEO.',
+      keyGapsAndRisks: 'CRITICAL GAPS FOR SPACE: Plastic PEM moisture/outgassing, matte Sn tin whiskers, no RHA/ELDRS/SEL, and no 100% burn-in.',
+      testMethods: ['JESD22-A108', 'JESD22-A110', 'JESD22-A114', 'J-STD-020'],
+      equivalents: [
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-38535 (QML-Q)', relation: 'higher-rigor' },
+        { id: 'ECSS-Q-ST-60C', relation: 'higher-rigor' }
+      ],
+      appNotes: ['SBOA344', 'SPRABY3', 'ST AN5612']
+    },
+
+    /* --- 4. Discretes & Power --- */
+    {
+      id: 'MIL-PRF-19500 (JANS)',
+      ecosystem: 'DoD / DLA (Space)',
+      domain: 'Discretes & Power',
+      title: 'Semiconductor Devices, General Specification for — JANS (Space-Level Discretes)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Space-Level Discrete Qualification (diodes, BJTs, power MOSFETs, rad-hard GaN) with wafer-lot traceability.',
+      screeningFlow: 'MIL-STD-750: 100% Wafer-Lot SEM + Pre-Cap Visual + Temp Cycle + Constant Accel + PIND + 240h HTRB/Burn-In (PDA ≤2%) + 2-Axis X-Ray + Fine/Gross Leak.',
+      lifeTestAndFailureRate: 'Groups B/C/D/E: 1,000h–2,000h HTRB/Operating Life + Surge/Avalanche + RHA per wafer.',
+      radiationAndELDRS: 'Wafer-by-wafer TID (TM 1019 Cond A) + ELDRS (TM 1019 Cond D) + SEE (SEB/SEGR SOA curves for power MOSFETs).',
+      terminationAndFinish: 'SnPb (≥3% Pb) or Au; pure matte Sn prohibited.',
+      dpaAndOutgassing: 'Hermetic metal/ceramic packages (TO-254, TO-257, SMD-0.2e, SMD-0.5e, UB, MELF); mandatory MIL-STD-1580 DPA.',
+      technologyLimits: 'Hermetic discrete packages; CTE mismatch on large SMD-0.5 requires strain relief or SMD-0.5e.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 75% VDS/VCE, 75% ID, TJ ≤105°C–110°C, and SEB/SEGR VDS derating.',
+      keyGapsAndRisks: 'Highest discrete reliability; note that even JANS MOSFETs require SEB/SEGR derating in heavy-ion environments.',
+      testMethods: ['MIL-STD-750 TM 1019', 'MIL-STD-750 TM 1038', 'MIL-STD-750 TM 2052', 'MIL-STD-750 TM 1071', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-19500 (JANTXV)', relation: 'lower-rigor' },
+        { id: 'AEC-Q101', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['IR AN-999', 'Infineon AN010144', 'Infineon AN224438', 'Infineon SMD-0.5e', 'Infineon Si vs GaN HiRel']
+    },
+    {
+      id: 'MIL-PRF-19500 (JANTXV)',
+      ecosystem: 'DoD / DLA (Military)',
+      domain: 'Discretes & Power',
+      title: 'Semiconductor Devices, General Specification for — JANTXV (Tactical / Airborne Discretes)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL Tactical / Airborne Discrete Qualification (adds 100% Pre-Cap Visual over JANTX).',
+      screeningFlow: 'MIL-STD-750: 100% Pre-Cap Visual + Temp Cycle + Constant Accel + 160h HTRB/Burn-In (PDA ≤5%) + Fine/Gross Leak. (No PIND, no 2-axis X-Ray, no SEM).',
+      lifeTestAndFailureRate: 'Groups B/C: 1,000h HTRB/Operating Life periodic qualification.',
+      radiationAndELDRS: 'None unless RHA-designated slash sheet.',
+      terminationAndFinish: 'SnPb (≥3% Pb) or Au; pure matte Sn prohibited.',
+      dpaAndOutgassing: 'Hermetic metal/ceramic/glass packages; DPA not mandatory unless invoked by SOW.',
+      technologyLimits: 'Hermetic discrete packages (-65°C/+175°C TJ).',
+      deratingBaseline: 'Hi-Rel Military: 80% VDS, 80% ID, TJ ≤125°C; requires upscreening for NASA EEE-INST-002 Level 1.',
+      keyGapsAndRisks: 'Omits PIND, X-Ray, 240h burn-in, and wafer-level RHA/SEM compared to JANS.',
+      testMethods: ['MIL-STD-750 TM 1038', 'MIL-STD-750 TM 1071', 'MIL-STD-750 TM 1051'],
+      equivalents: [
+        { id: 'MIL-PRF-19500 (JANS)', relation: 'higher-rigor' },
+        { id: 'AEC-Q101', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['Infineon SOA', 'Infineon Gate Drive', 'ST DM00241971']
+    },
+    {
+      id: 'AEC-Q101',
+      ecosystem: 'Automotive',
+      domain: 'Discretes & Power',
+      title: 'Failure Mechanism Based Stress Test Qualification for Discrete Semiconductors',
+      governingBody: 'Automotive Electronics Council (AEC)',
+      rigorRank: 2,
+      qualificationModel: 'Automotive Stress-Test Qualification (plastic DPAK, SO8FL, SOT-23); no QPL lot-by-lot screening.',
+      screeningFlow: 'No 100% HTRB burn-in, no PIND, no X-Ray, no hermeticity.',
+      lifeTestAndFailureRate: 'Qualification sample: 1,000h HTRB/HTGB + H3TRB (85°C/85%RH biased) + Power Temp Cycle (IOL).',
+      radiationAndELDRS: 'None.',
+      terminationAndFinish: '100% Matte Sn standard (tin-whisker risk without hot-solder dip).',
+      dpaAndOutgassing: 'No lot DPA; plastic epoxy not screened for ASTM E595 outgassing.',
+      technologyLimits: 'Plastic-packaged power MOSFETs/diodes; susceptible to moisture & H3TRB corrosion if unsealed.',
+      deratingBaseline: 'Automotive 150°C–175°C TJmax; requires derating + whisker mitigation for military/space.',
+      keyGapsAndRisks: 'CRITICAL GAPS FOR SPACE/MIL: Plastic package, matte Sn whiskers, no 100% HTRB burn-in, and no RHA/SEB/SEGR.',
+      testMethods: ['JESD22-A108', 'JESD22-A101', 'AEC-Q101'],
+      equivalents: [
+        { id: 'MIL-PRF-19500 (JANS)', relation: 'higher-rigor' },
+        { id: 'MIL-PRF-19500 (JANTXV)', relation: 'higher-rigor' }
+      ],
+      appNotes: ['Infineon SOA', 'onsemi AND90004', 'ST DM00241971', 'SBOA344']
+    },
+
+    /* --- 5. PCBs & Assembly --- */
+    {
+      id: 'MIL-PRF-31032',
+      ecosystem: 'DoD / DLA',
+      domain: 'PCB Fabrication & Assembly',
+      title: 'Printed Circuit Board / Printed Wiring Board, General Specification for',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QML-31032 Certified PCB Manufacturer Program (SPC + Technical Review Board + Lot Conformance).',
+      screeningFlow: '100% Electrical Continuity/Isolation + Thermal Stress (288°C solder float) + Microsectioning per lot/panel.',
+      lifeTestAndFailureRate: 'Interconnect Stress Testing (IST) / Thermal Shock (-65/+125°C) + Moisture & Insulation Resistance.',
+      radiationAndELDRS: 'N/A (base laminate/copper); supports high-Tg polyimide & PTFE RF laminates.',
+      terminationAndFinish: 'SnPb HASL, ENIG, ENEPIG, or hard Au; pure Sn finishes prohibited.',
+      dpaAndOutgassing: 'Mandatory coupon microsectioning per panel; NASA/space boards add 300-cycle thermal shock & ASTM E595.',
+      technologyLimits: 'Covers rigid, flex, rigid-flex, and high-frequency RF boards under QML oversight.',
+      deratingBaseline: 'IPC-2152 / IPC-2221B trace current & spacing + space vacuum thermal derating.',
+      keyGapsAndRisks: 'QML certification ensures continuous SPC audit, whereas IPC-6012ES alone relies on buyer-supplier lot inspection.',
+      testMethods: ['IPC-TM-650', 'MIL-STD-202 TM 107'],
+      equivalents: [
+        { id: 'IPC-6012ES (Class 3/A)', relation: 'equivalent' },
+        { id: 'J-STD-001ES', relation: 'companion-assembly' }
+      ],
+      appNotes: ['SNVA183C', 'SPRAAR7', 'SZZA009']
+    },
+    {
+      id: 'IPC-6012ES (Class 3/A)',
+      ecosystem: 'IPC / Space',
+      domain: 'PCB Fabrication & Assembly',
+      title: 'Space and Military Avionics Applications Addendum to IPC-6012 (Qualification & Performance for Rigid Printed Boards)',
+      governingBody: 'IPC',
+      rigorRank: 5,
+      qualificationModel: 'Lot-by-Lot Coupon & Microsection Acceptance (Class 3 + Space Addendum ES).',
+      screeningFlow: '100% Netlist Electrical Test + Thermal Stress + Group A/B Microsections (copper wrap ≥25 µm, no etchback cracks, tighter annular ring).',
+      lifeTestAndFailureRate: 'Thermal Shock / IST cycling + Outgassing & Cleanliness (ROSE / Ion Chromatography).',
+      radiationAndELDRS: 'N/A (PCB laminate).',
+      terminationAndFinish: 'SnPb, ENIG (strict Au thickness & Ni-P corrosion/black-pad limits), ENEPIG; pure Sn prohibited.',
+      dpaAndOutgassing: 'Mandatory A/B microsectioning + ASTM E595 outgassing compliance for space laminates/solder mask.',
+      technologyLimits: 'Requires thicker plated-through-hole copper (25 µm min avg) and stricter dielectric spacing/resin-recession than Class 3.',
+      deratingBaseline: 'IPC-2152 vacuum derating + IPC-2221B high-voltage clearance.',
+      keyGapsAndRisks: 'Must be invoked ON TOP of IPC-6012 Class 3; standard Class 3 alone permits thinner PTH copper & looser microvia rules.',
+      testMethods: ['IPC-TM-650', 'ASTM E595'],
+      equivalents: [
+        { id: 'MIL-PRF-31032', relation: 'equivalent' },
+        { id: 'J-STD-001ES', relation: 'companion-assembly' }
+      ],
+      appNotes: ['SNVA183C', 'SPRAAR7', 'SLYP173']
+    },
+    {
+      id: 'J-STD-001ES',
+      ecosystem: 'IPC / Space',
+      domain: 'PCB Fabrication & Assembly',
+      title: 'Space and Military Avionics Applications Addendum to J-STD-001 (Requirements for Soldered Electrical and Electronic Assemblies)',
+      governingBody: 'IPC',
+      rigorRank: 5,
+      qualificationModel: 'Process & Workmanship Certification (Assembly + Cleanliness + Tin-Whisker Control).',
+      screeningFlow: '100% Post-Solder Visual + X-Ray (BGA/QFN voiding ≤25%) + Ionic Cleanliness (IC / ROSE) + Gold Removal (≥95% Au stripped on leads).',
+      lifeTestAndFailureRate: 'Process qualification for reflow/wave/hand soldering & conformal coating.',
+      radiationAndELDRS: 'N/A (assembly process).',
+      terminationAndFinish: 'SnPb (Sn63/Pb37) baseline; Pb-free SAC305 restricted; pure Sn prohibited; mandatory Au tinning to prevent gold embrittlement.',
+      dpaAndOutgassing: 'Conformal coat & staking adhesives must meet ASTM E595 (TML ≤1.0%, CVCM ≤0.1%).',
+      technologyLimits: 'Prohibits Pb-free / pure-Sn unless covered by formal GEIA-STD-0005-1B mitigation plan.',
+      deratingBaseline: 'Governs assembly workmanship, lead-forming stress relief, and BGA/QFN solder-joint reliability.',
+      keyGapsAndRisks: 'Standard J-STD-001 Class 3 does NOT mandate gold-removal or space outgassing/whisker controls — J-STD-001ES is required.',
+      testMethods: ['J-STD-002', 'J-STD-020', 'GEIA-STD-0005-1B', 'ASTM E595'],
+      equivalents: [
+        { id: 'IPC-6012ES (Class 3/A)', relation: 'companion-fab' },
+        { id: 'MIL-PRF-31032', relation: 'companion-fab' }
+      ],
+      appNotes: ['SBOA344', 'Vishay 40135', 'Infineon SMD-0.5e']
+    },
+
+    /* --- 6. System Environmental & EMI/EMC --- */
+    {
+      id: 'MIL-STD-810H',
+      ecosystem: 'DoD / DLA',
+      domain: 'Environmental & EMI/EMC',
+      title: 'Environmental Engineering Considerations and Laboratory Tests (w/ Change 1)',
+      governingBody: 'U.S. Department of Defense (DoD)',
+      rigorRank: 5,
+      qualificationModel: 'Tailored Platform-Specific Environmental Qualification (29 test methods, 500.6–528.1).',
+      screeningFlow: 'Tailored to Life-Cycle Environmental Profile (LCEP): Low Pressure, High/Low Temp, Temp Shock, Solar, Rain, Humidity, Fungus, Salt Fog, Sand/Dust, Vibration, Pyroshock.',
+      lifeTestAndFailureRate: 'Method 514.8 Random Vibration (composite wheeled/tracked/aircraft/missile PSDs) + Method 516.8 Shock + Method 520.5 Combined Temp/Hum/Vib.',
+      radiationAndELDRS: 'Method 505.7 covers Solar Radiation (actinic/thermal), not ionizing space radiation.',
+      terminationAndFinish: 'Method 509.7 Salt Fog tests corrosion resistance of finishes (Cd, Ni, chromate, stainless).',
+      dpaAndOutgassing: 'No vacuum outgassing method (use ASTM E595 / NASA-STD-6016 for space).',
+      technologyLimits: 'Ground, naval, and airborne military platforms (not launch/orbital thermal-vac; use MIL-STD-1540 / SMC-S-016 for space).',
+      deratingBaseline: 'Requires tailoring to actual platform PSD/temperature rather than blind "default" severity.',
+      keyGapsAndRisks: 'Tailoring-driven standard — citing "MIL-STD-810H" without specifying exact Methods, Procedures, and Figures is ambiguous.',
+      testMethods: ['MIL-STD-810H TM 514.8', 'MIL-STD-810H TM 516.8', 'MIL-STD-810H TM 503.7', 'MIL-STD-810H TM 507.6'],
+      equivalents: [
+        { id: 'RTCA DO-160G', relation: 'avionics-counterpart' },
+        { id: 'ISO 16750', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['Glenair MIL-Aero Guide', 'TE D38999 White Paper']
+    },
+    {
+      id: 'MIL-STD-461G',
+      ecosystem: 'DoD / DLA',
+      domain: 'Environmental & EMI/EMC',
+      title: 'Requirements for the Control of Electromagnetic Interference Characteristics of Subsystems and Equipment',
+      governingBody: 'U.S. Department of Defense (DoD)',
+      rigorRank: 5,
+      qualificationModel: 'Military Subsystem/Equipment EMI/EMC Qualification (19 CE, CS, RE, RS requirements).',
+      screeningFlow: 'Conducted Emissions (CE101/CE102), Conducted Susceptibility (CS101/CS114/CS115/CS116/CS118 ESD), Radiated Emissions (RE101/RE102), Radiated Susceptibility (RS101/RS103 up to 200 V/m).',
+      lifeTestAndFailureRate: 'Qualification test on representative flight/production hardware with 50 µH LISNs.',
+      radiationAndELDRS: 'Covers EMP damped-sinusoid (CS116) & bulk-cable injection (CS114), not ionizing space radiation.',
+      terminationAndFinish: 'Requires 360° EMI backshell shield termination (MIL-DTL-38999 Class F/W/K) and conductive chassis bonding.',
+      dpaAndOutgassing: 'N/A (EMI/EMC).',
+      technologyLimits: 'Uses 50 µH LISN (vs. 5 µH in DO-160G/CISPR 25) and stricter low-frequency RE102 limits on Navy/Air Force platforms.',
+      deratingBaseline: '6 dB–20 dB safety margin for flight-critical systems.',
+      keyGapsAndRisks: 'Passing FCC/CISPR commercial EMC does NOT guarantee passing MIL-STD-461G RE102 (10 kHz–18 GHz) or RS103 (up to 200 V/m).',
+      testMethods: ['MIL-STD-461G CE102', 'MIL-STD-461G RE102', 'MIL-STD-461G CS114', 'MIL-STD-461G RS103'],
+      equivalents: [
+        { id: 'RTCA DO-160G', relation: 'avionics-counterpart' },
+        { id: 'ISO 16750', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['ADI AN-0971', 'ADI AN-1109', 'ADI MT-095', 'SZZA009', 'NXP AN2321']
+    },
+    {
+      id: 'RTCA DO-160G',
+      ecosystem: 'Avionics',
+      domain: 'Environmental & EMI/EMC',
+      title: 'Environmental Conditions and Test Procedures for Airborne Equipment',
+      governingBody: 'RTCA / EUROCAE (ED-14G)',
+      rigorRank: 5,
+      qualificationModel: 'Civil & Dual-Use Airborne Avionics Qualification (Sections 4–26, FAA/EASA TSO & DAL A–E).',
+      screeningFlow: 'Temp/Altitude (Sec 4), Temp Variation (Sec 5), Humidity (Sec 6), Shock/Crash Safety (Sec 7), Vibration (Sec 8), Power Input (Sec 16), Voltage Spike (Sec 17), RF Susceptibility/HIRF (Sec 20), RF Emissions (Sec 21), Lightning (Sec 22), ESD (Sec 25).',
+      lifeTestAndFailureRate: 'Category-lettered severity levels per aircraft zone (pressurized, unpressurized, engine, rotorcraft).',
+      radiationAndELDRS: 'Atmospheric neutron SEE (Single Event Effects) addressed separately via IEC 62396 / DO-254.',
+      terminationAndFinish: 'Section 14 Salt Fog & Section 12 Sand/Dust test connector/enclosure finishes.',
+      dpaAndOutgassing: 'Section 26 Fire/Flammability; outgassing generally not required for atmospheric avionics.',
+      technologyLimits: 'Uses 5 µH LISN (Sec 16/21) and specific HIRF (Sec 20) & Indirect Lightning (Sec 22) waveforms.',
+      deratingBaseline: 'Requires design margin for Sec 16 abnormal 28 VDC / 115 VAC 400 Hz power & Sec 22 lightning pins/bundles.',
+      keyGapsAndRisks: 'DO-160G Sec 21/20 limits & 5 µH LISN differ from MIL-STD-461G (50 µH LISN); dual-use LRUs often require delta-testing.',
+      testMethods: ['DO-160G Sec 16', 'DO-160G Sec 20', 'DO-160G Sec 21', 'DO-160G Sec 22'],
+      equivalents: [
+        { id: 'MIL-STD-810H', relation: 'military-counterpart' },
+        { id: 'MIL-STD-461G', relation: 'military-counterpart' },
+        { id: 'ISO 16750', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['Vishay 88490', 'ADI MT-095', 'SPRAAR7']
+    },
+    {
+      id: 'ISO 16750',
+      ecosystem: 'Automotive',
+      domain: 'Environmental & EMI/EMC',
+      title: 'Road Vehicles — Environmental Conditions and Testing for Electrical and Electronic Equipment',
+      governingBody: 'International Organization for Standardization (ISO)',
+      rigorRank: 3,
+      qualificationModel: 'Automotive ECU System Qualification (Parts 1–5: Electrical, Mechanical, Climatic, Chemical Loads).',
+      screeningFlow: '12V/24V Load Dump & Jump-Start (Part 2), Random Vibration & Mechanical Shock (Part 3), Temp Cycling & Salt Spray (Part 4), Chemical Resistance (Part 5).',
+      lifeTestAndFailureRate: 'Qualification testing on ECU assemblies; paired with ISO 7637-2 / ISO 11452 for transient & EMC.',
+      radiationAndELDRS: 'None.',
+      terminationAndFinish: 'IP6K9K / Salt mist / chemical fluid resistance.',
+      dpaAndOutgassing: 'No space outgassing or MIL-STD-1580 DPA.',
+      technologyLimits: '12V/24V/48V automotive electrical bus (vs. 28 VDC MIL-STD-704F/1275F or 115 VAC 400 Hz avionics).',
+      deratingBaseline: 'Automotive OEM 15-year mission profile.',
+      keyGapsAndRisks: 'Lacks high-altitude/vacuum (DO-160G Sec 4), HIRF 200 V/m (461G RS103), and MIL-STD-810H pyroshock/gunfire.',
+      testMethods: ['ISO 16750-2', 'ISO 16750-3', 'ISO 7637-2', 'ISO 10605'],
+      equivalents: [
+        { id: 'MIL-STD-810H', relation: 'higher-rigor' },
+        { id: 'RTCA DO-160G', relation: 'higher-rigor' },
+        { id: 'MIL-STD-461G', relation: 'higher-rigor' }
+      ],
+      appNotes: ['Vishay 88490', 'SLYT492', 'ST AN5612']
+    },
+
+    /* --- 7. Resistors & Networks --- */
+    {
+      id: 'MIL-PRF-55342',
+      ecosystem: 'DoD / DLA (Space / ER)',
+      domain: 'Resistors & Networks',
+      title: 'Resistors, Fixed, Film, Chip, Established Reliability, Nonestablished Reliability, Space Level T',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Established Reliability (M/P/R/S/U/V) + Space Level T (100% lot screening, zero deletion, MIL-STD-790).',
+      screeningFlow: 'Level T: 100% Thermal Shock (5 cycles -65/+150°C) + Short-Time Overload (2.5×RCWV) + Power Conditioning (100h @ 70°C) + DC Resistance + 100% Visual (20–30×) + PDA ≤2%.',
+      lifeTestAndFailureRate: 'Group B/C: 2,000h–10,000h @ 70°C rated power + Moisture Resistance + Low-Temp Operation.',
+      radiationAndELDRS: 'Thin-film/bulk-metal foil & thick-film passives; inherently TID-immune (>1 Mrad).',
+      terminationAndFinish: 'Finish B (SnPb over Ni), Finish U (SnPb solder-coated), Finish W (Au over Ni for epoxy/wirebond); pure matte Sn prohibited.',
+      dpaAndOutgassing: 'Level T invokes MIL-STD-1580 DPA (cross-section termination adherence & film integrity); zero organic body outgassing.',
+      technologyLimits: 'Thin-film (TaN/NiCr: ±25/±50 ppm/°C, low noise) vs. Thick-film (RuO2: higher VCR/pulse); watch TaN moisture sensitivity if unpassivated.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50%–60% rated power, ≤80% max working voltage (RCWV), 110°C max.',
+      keyGapsAndRisks: 'Finish B (solderable) vs. Finish W (gold — causes gold embrittlement if soldered directly without SnPb pre-tinning!).',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 303', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-55182', relation: 'sibling-hermetic' },
+        { id: 'AEC-Q200', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['Vishay 53048', 'Vishay 50512', 'Vishay SG2090']
+    },
+    {
+      id: 'MIL-PRF-55182',
+      ecosystem: 'DoD / DLA (Space / ER)',
+      domain: 'Resistors & Networks',
+      title: 'Resistors, Fixed, Film, Nonestablished Reliability, Established Reliability, and Space Level (RNC / RNR / RNN)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Established Reliability Axial Hermetic / Molded Precision Film (RNR = hermetic glass-to-metal, RNC = conformal/molded).',
+      screeningFlow: '100% Thermal Shock + Power Conditioning / Burn-In (100h) + Hermetic Seal (RNR) + DC Resistance + Visual.',
+      lifeTestAndFailureRate: 'MIL-STD-690 2,000h–10,000h @ 70°C/125°C (M/P/R/S failure rate levels).',
+      radiationAndELDRS: 'Metal-film passive; TID-immune (>1 Mrad).',
+      terminationAndFinish: 'SnPb solder-coated axial leads (or weldable Ni/Au for RNR); zero pure Sn.',
+      dpaAndOutgassing: 'RNR hermetic metal/glass seal = zero outgassing; RNC molded epoxy requires ASTM E595 check.',
+      technologyLimits: 'Precision axial film (±25 to ±100 ppm/°C, 0.1%–1%); superior pulse & moisture immunity vs. unsealed chip resistors.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50%–60% power, ≤80% max voltage.',
+      keyGapsAndRisks: 'RNC (non-hermetic conformal) vs. RNR (true hermetic); RNR preferred for long-duration spaceflight.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 112', 'MIL-STD-690'],
+      equivalents: [
+        { id: 'MIL-PRF-55342', relation: 'sibling-smd' },
+        { id: 'AEC-Q200', relation: 'commercial-counterpart' }
+      ],
+      appNotes: ['Vishay 50060', 'Vishay SG2090']
+    },
+
+    /* --- 8. Magnetics & High-Voltage SMPS --- */
+    {
+      id: 'MIL-STD-981',
+      ecosystem: 'DoD / NASA (Space)',
+      domain: 'Magnetics & Power',
+      title: 'Design, Manufacturing and Quality Standards for Custom Electromagnetic Devices for Space Applications',
+      governingBody: 'NASA / Aerospace Corp / Space Systems Command',
+      rigorRank: 5,
+      qualificationModel: 'Custom Spaceflight Magnetics Qualification (Class S = Mission Critical, Class B = Standard Space) with SLDC (Single Lot Date Code).',
+      screeningFlow: 'Class S: 100% Pre-Encapsulation Visual + Thermal Shock (25 cycles -55/+125°C) + Burn-In (96–168h) + 2-Axis X-Ray + DWV/IR + Inductance/DCR/Turns Ratio.',
+      lifeTestAndFailureRate: 'Group A/B Lot Qualification: 1,000h Life Test + Vibration + Mechanical Shock + Moisture Resistance.',
+      radiationAndELDRS: 'Passive copper windings & ferrite/powdered-iron/tape cores; TID-immune (verify polymer bobbin/varnish radiation stability).',
+      terminationAndFinish: 'SnPb tinned leads/terminals (≥3% Pb) or Au; pure Sn prohibited; mandatory gold-removal on leads.',
+      dpaAndOutgassing: '100% ASTM E595 outgassing compliance for all bobbins, potting epoxies, tapes, and varnishes + mandatory DPA/cross-section.',
+      technologyLimits: 'Strict winding tension, creepage/clearance, magnet-wire insulation integrity, and thermal-shock crack prevention.',
+      deratingBaseline: 'EEE-INST-002 / MIL-STD-981: Class S max hot-spot temp derated ≥20–30°C below insulation class; 50% DWV margin.',
+      keyGapsAndRisks: 'Custom build-to-print standard; commercial/MIL-PRF-27 magnetics fail Class S due to 25-cycle thermal shock, X-ray, and ASTM E595 gaps.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 302', 'ASTM E595'],
+      equivalents: [
+        { id: 'MIL-PRF-27', relation: 'lower-rigor' }
+      ],
+      appNotes: ['TDK Ferrites AN', 'TDK Ferrite Processing', 'Vishay SG2090']
+    },
+    {
+      id: 'MIL-PRF-27',
+      ecosystem: 'DoD / DLA (Military)',
+      domain: 'Magnetics & Power',
+      title: 'Transformers and Inductors (Audio, Power, and High-Power Pulse), General Specification for',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 4,
+      qualificationModel: 'QPL Military Magnetics Qualification (Grades 4/5/6, Classes R/S/T/U/V; Level M / C / T).',
+      screeningFlow: '100% DWV + IR + DCR + Turns Ratio + Inductance + Thermal Shock (5 cycles) + Seal (for hermetic Grade 4).',
+      lifeTestAndFailureRate: 'Group B/C periodic life test (1,000h–2,000h) + Vibration + Moisture.',
+      radiationAndELDRS: 'Not specified (passive magnetics).',
+      terminationAndFinish: 'SnPb solder-dipped terminals; pure Sn prohibited.',
+      dpaAndOutgassing: 'Grade 4 hermetic metal-cased; Grade 5 encapsulated epoxy requires ASTM E595 verification for space.',
+      technologyLimits: 'Standardized QPL military transformers/inductors (-55°C to +130°C/+170°C depending on Class).',
+      deratingBaseline: 'Hi-Rel Military: 70–80% rated current/voltage; requires upscreening (25-cyc shock, X-ray, E595) for MIL-STD-981 Class S.',
+      keyGapsAndRisks: 'Base MIL-PRF-27 lacks MIL-STD-981 Class S 25-cycle thermal shock, 100% 2-axis X-ray, and mandatory ASTM E595 outgassing.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 112'],
+      equivalents: [
+        { id: 'MIL-STD-981', relation: 'higher-rigor' }
+      ],
+      appNotes: ['TDK Ferrites AN', 'TDK Ferrite Processing']
+    },
+    {
+      id: 'MIL-PRF-49470',
+      ecosystem: 'DoD / DLA (Space / SMPS)',
+      domain: 'Ceramic Capacitors (MLCC)',
+      title: 'Capacitors, Fixed, Ceramic Dielectric, Switch Mode Power Supply (SMPS), Stacked, High Reliability',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Stacked SMPS Ceramic Capacitors (Level B = Standard Hi-Rel, Level T = Space; PS01/PS02 leaded/leadless).',
+      screeningFlow: 'Level T: 100% C-SAM / Ultrasonic + Thermal Shock + Voltage Conditioning (168h @ 125°C) + DWV/IR + ESR/Ripple + PDA ≤3%.',
+      lifeTestAndFailureRate: '2,000h @ 125°C Life Test + Humidity + Lead-Frame Thermal Fatigue.',
+      radiationAndELDRS: 'Passive ceramic (BR/BX/BQ); TID-immune.',
+      terminationAndFinish: 'SnPb J-lead/L-lead/DIP leadframe (relieves PCB CTE flex stress); pure Sn prohibited.',
+      dpaAndOutgassing: 'Mandatory MIL-STD-1580 DPA for Level T; checks stack solder/braze integrity.',
+      technologyLimits: 'Stacked PME ceramic chips on compliant metal leadframes for high ripple current (10–40 Arms) & low ESL.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50% VR + ripple-current self-heating ≤10–15°C rise.',
+      keyGapsAndRisks: 'Leadless/un-leaded large MLCCs crack under thermal cycling; 49470 compliant leads solve CTE cracking in SMPS outputs.',
+      testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 108', 'MIL-STD-202 TM 302', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-123', relation: 'sibling-pme' },
+        { id: 'MIL-PRF-32535', relation: 'sibling-bme' }
+      ],
+      appNotes: ['SLTA055', 'SLYT639', 'Vishay SG2090']
+    },
+
+    /* --- 9. Connectors & Oscillators --- */
+    {
+      id: 'MIL-DTL-38999',
+      ecosystem: 'DoD / DLA (Mil-Aero)',
+      domain: 'Connectors & Oscillators',
+      title: 'Connectors, Electrical, Circular, Miniature, High Density, Quick Disconnect (Series I, II, III, IV)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Circular Harsh-Environment Connector (Series III Tri-Start threaded + AS39029 crimp contacts).',
+      screeningFlow: 'Group A/B/C QCI: 100% Visual/Dimensional + DWV/IR + Hermetic Leak (Class H/Y/N) + Salt Spray (500–1000h) + EMI Shielding.',
+      lifeTestAndFailureRate: '500 mating cycles + Sine/Random Vibration (60g Series III) + High-Impact Shock + Thermal Shock (-65/+200°C Class K/F).',
+      radiationAndELDRS: 'Silicone/fluorosilicone grommets & glass/epoxy inserts; verify NASA/ESA outgassing & TID on elastomers.',
+      terminationAndFinish: 'Class W (Olive-Drab Cd — PROHIBITED IN SPACE), Class F/G (Electroless Ni — Space OK), Class K/S/N (Stainless Steel), Class Z (Zn-Ni).',
+      dpaAndOutgassing: 'Space use requires non-Cd finish (G/F/K/N), outgassing bakeout (ASTM E595), and hermeticity where pressurized.',
+      technologyLimits: 'Series III scoop-proof shells (09–25), up to 128 contacts (#22D to #8 Twinax/Quadrax); 40–65 dB EMI shielding to 10 GHz.',
+      deratingBaseline: 'Service Rating M/I/II DWV derating at altitude (Paschen curve) + contact current bundle derating (AS50881).',
+      keyGapsAndRisks: 'CRITICAL SPACE TRAP: Finish W (Cadmium) sublimates in vacuum & violates REACH/NASA; always specify Finish G/F/K or space mod.',
+      testMethods: ['EIA-364', 'MIL-STD-202 TM 301', 'ASTM E595'],
+      equivalents: [
+        { id: 'MIL-DTL-83513', relation: 'sibling-microd' }
+      ],
+      appNotes: ['Glenair MIL-Aero Guide', 'TE D38999 White Paper']
+    },
+    {
+      id: 'MIL-DTL-83513',
+      ecosystem: 'DoD / DLA (Space / Avionics)',
+      domain: 'Connectors & Oscillators',
+      title: 'Connectors, Electrical, Rectangular, Microminiature, Polarized Shell (Micro-D, 0.050" Pitch)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Microminiature Rectangular Twist-Pin Connector (9–100 contacts; Space Mod 429 / NASA-approved).',
+      screeningFlow: '100% DWV + IR + Contact Resistance + Visual; Space Mod 429 adds 100% thermal vacuum bakeout & lot traceability.',
+      lifeTestAndFailureRate: '500 mating cycles + Sinusoidal Vibration (20g) + Shock (50g) + Salt Spray.',
+      radiationAndELDRS: 'Diallyl phthalate / LCP / PPS insulator; TID-resistant for spaceflight.',
+      terminationAndFinish: 'Finish C (Cd — NO SPACE), Finish N (Electroless Ni — Space Mod 429), Finish P (Passivated SS); Au-plated Twist-Pin contacts.',
+      dpaAndOutgassing: 'Space Mod 429 mandates non-Cd shell, SnPb wire-termination (if pre-wired), and ASTM E595 outgassing compliance.',
+      technologyLimits: '1.27 mm (0.050") pitch, 3 A max per #26/#24 contact; high vibration immunity via Twist-Pin spring contact.',
+      deratingBaseline: 'Max 1.5–2.0 A continuous per contact in vacuum bundle; verify jackscrew torque & strain relief.',
+      keyGapsAndRisks: 'Standard MIL-DTL-83513 allows Cd plating & un-baked potting; spaceflight requires Mod 429 (NASA GSFC S-311-P-627).',
+      testMethods: ['EIA-364', 'ASTM E595'],
+      equivalents: [
+        { id: 'MIL-DTL-38999', relation: 'sibling-circular' }
+      ],
+      appNotes: ['Glenair MIL-Aero Guide']
+    },
+    {
+      id: 'MIL-PRF-55310',
+      ecosystem: 'DoD / DLA (Space / Military)',
+      domain: 'Connectors & Oscillators',
+      title: 'Oscillators, Crystal Controlled, General Specification for (Class B Military / Class S Space)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL / QML Hermetic Hybrid Crystal Oscillator (Class B = Tactical, Class S = Spaceflight).',
+      screeningFlow: 'Class S: Swept Synthetic Quartz (radiation-hardened) + 100% Pre-Cap Visual + Non-Destruct Bond Pull + PIND + 240h Burn-In (PDA ≤2%) + 2-Axis X-Ray + Fine/Gross Leak + 30-day Aging.',
+      lifeTestAndFailureRate: 'Group B/C: 1,000h–2,000h Aging & Life Test + Random Vibration + Shock.',
+      radiationAndELDRS: 'Class S uses swept quartz to prevent frequency shift under TID; active IC die screened per MIL-PRF-38535 RHA.',
+      terminationAndFinish: 'Au or SnPb (≥3% Pb) on hermetic ceramic LCC/FP or DIP; zero pure Sn.',
+      dpaAndOutgassing: 'Hermetic seam-welded cavity; TM 1018 RGA + MIL-STD-1580 DPA.',
+      technologyLimits: 'Hermetic quartz oscillator (CMOS/LVDS/PECL/Sine); watch phase noise & G-sensitivity under launch vibration.',
+      deratingBaseline: 'EEE-INST-002 Level 1: TJ ≤105°C, 80% supply/load derating.',
+      keyGapsAndRisks: 'Class B uses un-swept quartz (drifts under radiation) and omits PIND, X-Ray, and 240h burn-in required by Class S.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-883 TM 2020', 'MIL-STD-883 TM 1014', 'MIL-STD-883 TM 1019'],
+      equivalents: [
+        { id: 'MIL-PRF-38534 (Class K)', relation: 'sibling-hybrid' },
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'sibling-ic' }
+      ],
+      appNotes: ['SNAA391', 'Microchip DOC1740']
+    }
+  ];
+
+  var SPEC_COMPARISON_PRESETS = [
+    { id: 'mlcc_er_space', label: 'MIL-PRF-55681 vs MIL-PRF-123 (ER vs Space PME MLCC)', a: 'MIL-PRF-55681', b: 'MIL-PRF-123' },
+    { id: 'mlcc_pme_bme', label: 'MIL-PRF-123 vs MIL-PRF-32535 (PME vs Space BME MLCC)', a: 'MIL-PRF-123', b: 'MIL-PRF-32535' },
+    { id: 'ic_qmlv_auto', label: 'MIL-PRF-38535 (QML-V) vs AEC-Q100 (Space vs Auto IC)', a: 'MIL-PRF-38535 (QML-V)', b: 'AEC-Q100' },
+    { id: 'disc_jans_txv', label: 'MIL-PRF-19500 (JANS) vs JANTXV (Space vs Tactical)', a: 'MIL-PRF-19500 (JANS)', b: 'MIL-PRF-19500 (JANTXV)' },
+    { id: 'tant_mno2_poly', label: 'MIL-PRF-55365 vs MIL-PRF-32700 (MnO₂ vs Polymer Ta)', a: 'MIL-PRF-55365', b: 'MIL-PRF-32700' },
+    { id: 'res_chip_herm', label: 'MIL-PRF-55342 vs MIL-PRF-55182 (Chip vs Hermetic Film)', a: 'MIL-PRF-55342', b: 'MIL-PRF-55182' },
+    { id: 'mag_981_27', label: 'MIL-STD-981 vs MIL-PRF-27 (Space vs Mil Magnetics)', a: 'MIL-STD-981', b: 'MIL-PRF-27' },
+    { id: 'conn_38999_83513', label: 'MIL-DTL-38999 vs MIL-DTL-83513 (Circular vs Micro-D)', a: 'MIL-DTL-38999', b: 'MIL-DTL-83513' },
+    { id: 'emc_461_160', label: 'MIL-STD-461G vs RTCA DO-160G (DoD EMI vs Avionics)', a: 'MIL-STD-461G', b: 'RTCA DO-160G' }
+  ];
+
   var data = {
     IPC_STAGES: IPC_STAGES,
     RELATED_STANDARDS: RELATED_STANDARDS,
@@ -4840,7 +5619,9 @@
     DERATING_RULES: DERATING_RULES,
     TUTORIAL_PLAYBOOKS: TUTORIAL_PLAYBOOKS,
     DLA_PACKAGE_MODELS: DLA_PACKAGE_MODELS,
-    DLA_PACKAGE_PRESETS: DLA_PACKAGE_PRESETS
+    DLA_PACKAGE_PRESETS: DLA_PACKAGE_PRESETS,
+    SPEC_COMPARISON_PROFILES: SPEC_COMPARISON_PROFILES,
+    SPEC_COMPARISON_PRESETS: SPEC_COMPARISON_PRESETS
   };
 
   if (typeof module !== 'undefined' && module.exports) {
