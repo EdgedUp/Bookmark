@@ -2673,49 +2673,406 @@
   function getPhotoForCriterion(c) {
     var d = c && c.diagram ? c.diagram : '';
     var st = c && c.stageId ? c.stageId : '';
+    // Exclusive, tight-matched photorealistic JPG plates (no broad generic reuse)
     if (d === 'slc_rf_cap') {
-      return { src: PHOTO_BASE + 'precap_slc_rf_cap.jpg', caption: 'Optical Microscopy Reference (100X Oblique): Single-Layer RF Capacitor (SLC) Conductive Epoxy Sidewall Creep & Top-Plate Bond' };
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_slc_rf_cap.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Single-Layer RF Capacitor (SLC) Conductive Epoxy Sidewall Creep & Top-Plate Bond' };
     }
     if (d === 'getter_attach') {
-      return { src: PHOTO_BASE + 'precap_epoxy_staking.jpg', caption: 'Optical Microscopy Reference (35X Oblique): Hybrid Non-Conductive Structural Staking Epoxy, Cure Uniformity & Pad Clearance' };
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_staking.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Non-Conductive Structural Staking Epoxy, Cure Uniformity & Pad Clearance' };
     }
-    if (d === 'epoxy_bleedout' || d === 'epoxy_stringer') {
-      return { src: PHOTO_BASE + 'precap_epoxy_bleedout.jpg', caption: 'Optical Microscopy Reference (60X Oblique): Epoxy Resin Bleedout Halo, Conductive Stringers & Bond-Post Contamination' };
+    if (d === 'epoxy_bleedout') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_bleedout.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Epoxy Resin Bleedout Halo, Conductive Stringers & Bond-Post Contamination' };
     }
     if (d === 'gaas_airbridge' || d === 'ribbon_bond' || d === 'rf_launch') {
-      return { src: PHOTO_BASE + 'precap_mmic_rf.jpg', caption: 'Optical Microscopy Reference (120X Oblique): GaAs MMIC Au Air-Bridges, Ribbon Bonds & 50 Ω Microstrip Launch' };
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_mmic_rf.jpg', caption: 'Optical Microscopy Plate (120X Oblique): GaAs MMIC Au Air-Bridges, Ribbon Bonds & 50 Ω Microstrip Launch' };
     }
     if (d === 'hybrid_chip_solder') {
-      return { src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Reference (40X Oblique): Hybrid MLCC / Chip Resistor / Tantalum Solder & Epoxy Fillets, Skew & Cracks' };
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Hybrid MLCC / Chip Resistor / Tantalum Solder & Epoxy Fillets, Skew & Cracks' };
     }
-    if (d === 'hybrid_substrate' || d === 'thickfilm_overglaze' || d === 'thinfilm_resistor' || d === 'laser_trim') {
-      return { src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Reference (60X Brightfield): Thick-Film Overglaze, Laser-Trim Kerf, Conductors & Via Fills' };
+    if (d === 'hybrid_substrate' || d === 'thickfilm_overglaze') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Plate (60X Brightfield): Thick-Film Overglaze, Laser-Trim Kerf, Conductors & Via Fills' };
     }
     if (d === 'passive_leach' || d === 'inductor_winding') {
-      return { src: PHOTO_BASE + 'precap_passive_elements.jpg', caption: 'Optical Microscopy Reference (60X): MIL-STD-883 TM 2032 MLCC Termination Leaching, Flex Cracks & Chip Inductor Windings' };
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_passive_elements.jpg', caption: 'Optical Microscopy Plate (60X): MIL-STD-883 TM 2032 MLCC Termination Leaching, Flex Cracks & Chip Inductor Windings' };
     }
-    if (st === 'discrete' || d === 'discrete_mesa' || d === 'discrete_clip' || d === 'diode_cbend' || d === 'power_fet_wires') {
-      return { src: PHOTO_BASE + 'precap_discrete_power.jpg', caption: 'Optical Microscopy Reference (50X Oblique): MIL-STD-750 Heavy-Al Source Wires, Copper Clip & Mesa Junction Moat' };
+    if (d === 'power_fet_wires' || d === 'discrete_clip') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_discrete_power.jpg', caption: 'Optical Microscopy Plate (50X Oblique): MIL-STD-750 Heavy-Al Source Wires, Copper Clip & Mesa Junction Moat' };
     }
-    if (st === 'ballbond' || d === 'ball_size' || d === 'ball_placement' || d === 'ball_golfclub' || d === 'ball_plague_lift' || d === 'bond_over_probe' || d === 'tool_wear') {
-      return { src: PHOTO_BASE + 'precap_ball_bonds.jpg', caption: 'Optical Microscopy Reference (150X Brightfield): Thermosonic Gold Ball Bond Diameter, Pad Placement, Golf-Club & Purple Plague' };
+    if (d === 'ball_size' || d === 'ball_placement') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_ball_bonds.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Thermosonic Gold Ball Bond Diameter & Bond Pad Placement' };
     }
-    if (st === 'wedgebond' || d === 'wedge_size' || d === 'wedge_heel' || d === 'wedge_tail' || d === 'crescent_post') {
-      return { src: PHOTO_BASE + 'precap_wedge_bonds.jpg', caption: 'Optical Microscopy Reference (150X): Ultrasonic Wedge / Stitch Width, Heel Cracks & Bond Tail Length' };
+    if (d === 'wedge_size' || d === 'wedge_heel' || d === 'wedge_tail') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wedge_bonds.jpg', caption: 'Optical Microscopy Plate (150X): Ultrasonic Wedge / Stitch Width, Heel Cracks & Bond Tail Length' };
     }
-    if (st === 'wirerouting' || d === 'wire_clearance' || d === 'wire_crossing' || d === 'wire_nick_sag' || d === 'wire_rebond' || d === 'hybrid_clearance' || d === 'ndbp_hook' || d === 'stacked_die') {
-      return { src: PHOTO_BASE + 'precap_wire_routing.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Bond Wire Loop Profile, Adjacent Clearance, Crossing & Die-Edge Arc' };
+    if (d === 'wire_clearance' || d === 'hybrid_clearance') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_routing.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Bond Wire Loop Profile, Adjacent Clearance & Die-Edge Arc' };
     }
-    if (st === 'dieattach' || d === 'die_attach_fillet' || d === 'fillet_height' || d === 'die_tilt' || d === 'eutectic_dewet' || d === 'flipchip_underfill') {
-      return { src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Die Attach Fillet Coverage, Eutectic Wetting & Corner Voids' };
+    if (d === 'die_attach_fillet') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Die Attach Fillet Coverage, Eutectic Wetting & Corner Voids' };
     }
-    if (st === 'fod' || d === 'fod_conductive' || d === 'fod_nonconductive' || d === 'seal_ring' || d === 'glass_seal' || d === 'cavity_plating' || d === 'lid_preform' || d === 'optical_aperture' || d === 'final_signoff') {
-      return { src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Reference (40X Darkfield/Oblique): Cavity FOD, Lint Fibers, Seal-Ring Scratches & Glass-to-Metal Seals' };
+    if (d === 'fod_conductive' || d === 'seal_ring') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Plate (40X Darkfield/Oblique): Cavity Conductive FOD, Lint Fibers & Seal-Ring Scratches' };
     }
-    if (st === 'passivation' || d === 'passivation_crack' || d === 'pad_window' || d === 'die_crack_chip' || d === 'scribe_sliver' || d === 'poly_gate' || d === 'pin1_orientation') {
-      return { src: PHOTO_BASE + 'precap_passivation_cracks.jpg', caption: 'Optical Microscopy Reference (150X Brightfield/Darkfield): Passivation Crazing, Die Edge Chips, Cracks & Scribe Slivers' };
+    if (d === 'passivation_crack' || d === 'die_crack_chip' || d === 'scribe_sliver') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_passivation_cracks.jpg', caption: 'Optical Microscopy Plate (150X Brightfield/Darkfield): Passivation Crazing, Die Edge Chips, Cracks & Scribe Slivers' };
     }
-    return { src: PHOTO_BASE + 'precap_metallization.jpg', caption: 'Optical Microscopy Reference (200X Brightfield): Die Metallization Scratches, Bridging, Corrosion & Probe Scrubs' };
+    if (d === 'met_scratch' || d === 'met_bridging') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_metallization.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Die Metallization Scratches & Adjacent Trace Bridging' };
+    }
+    return {
+      usePhoto: false,
+      src: PHOTO_BASE + 'precap_metallization.jpg',
+      caption: 'High-Res Optical Microscopy Simulation (' + (c.mag || '100X') + ' · ' + (c.illum || 'Brightfield') + '): ' + c.title
+    };
+  }
+
+  function buildRealisticMicroscopyCanvas(c) {
+    var canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 320;
+    canvas.className = 'precap-photo-plate precap-canvas-plate';
+    canvas.setAttribute('aria-label', c.title + ' — Optical Microscopy Reference');
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+
+    var d = c.diagram || 'met_corrosion';
+    var panels = [
+      { state: 'accept', label: 'ACCEPTABLE', x: 0, accent: '#22c55e' },
+      { state: 'marginal', label: 'MARGINAL', x: 364, accent: '#f59e0b' },
+      { state: 'fail', label: 'FAILURE', x: 728, accent: '#ef4444' }
+    ];
+
+    ctx.fillStyle = '#0a0f1c';
+    ctx.fillRect(0, 0, 1080, 320);
+
+    function drawBrushedMetal(x, y, w, h, baseA, baseB) {
+      var g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, baseA);
+      g.addColorStop(0.5, baseB);
+      g.addColorStop(1, baseA);
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      for (var yy = y + 3; yy < y + h; yy += 4) {
+        ctx.beginPath();
+        ctx.moveTo(x, yy);
+        ctx.lineTo(x + w, yy);
+        ctx.stroke();
+      }
+    }
+
+    function drawGoldBall(cx, cy, r, plague) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      if (plague) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#581c87';
+        ctx.fill();
+      }
+      var rg = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+      rg.addColorStop(0, '#fef9c3');
+      rg.addColorStop(0.35, '#facc15');
+      rg.addColorStop(0.8, '#b45309');
+      rg.addColorStop(1, '#713f12');
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(120,53,15,0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    panels.forEach(function (p) {
+      var px = p.x;
+      var pw = 352;
+      var ph = 320;
+      var isA = p.state === 'accept';
+      var isM = p.state === 'marginal';
+      var isF = p.state === 'fail';
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px, 0, pw, ph);
+      ctx.clip();
+
+      // Silicon / ceramic / gold substrate base
+      var isCeramic = /epoxy|crescent|lid|rf|thinfilm|laser|diode|fillet|die_tilt|eutectic/.test(d);
+      var isDarkfield = /fod|optical|ndbp|mosfet|poly|oxide/.test(d);
+      var bg = ctx.createRadialGradient(px + pw / 2, 175, 20, px + pw / 2, 175, 220);
+      if (isCeramic) {
+        bg.addColorStop(0, '#ece6da');
+        bg.addColorStop(1, '#c8bfa9');
+      } else if (isDarkfield) {
+        bg.addColorStop(0, '#1e293b');
+        bg.addColorStop(1, '#090d16');
+      } else {
+        bg.addColorStop(0, '#2e3c6e');
+        bg.addColorStop(0.6, '#1e284d');
+        bg.addColorStop(1, '#111827');
+      }
+      ctx.fillStyle = bg;
+      ctx.fillRect(px, 34, pw, ph - 34);
+
+      // Scene-specific photorealistic optical rendering
+      if (d === 'ball_golfclub' || d === 'ball_plague_lift' || d === 'bond_over_probe' || d === 'tool_wear') {
+        drawBrushedMetal(px + 66, 72, 220, 196, '#d1d5db', '#f3f4f6');
+        ctx.strokeStyle = '#0f766e';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(px + 66, 72, 220, 196);
+        if (d === 'bond_over_probe') {
+          ctx.fillStyle = isF ? '#1e293b' : '#9ca3af';
+          ctx.fillRect(px + 96, 152, isA ? 26 : (isM ? 44 : 74), 22);
+        }
+        var bx = px + (isF && d === 'bond_over_probe' ? 148 : 176);
+        drawGoldBall(bx, 170, 44, d === 'ball_plague_lift' && isF);
+        var wx = (d === 'ball_golfclub' && isF) ? bx + 32 : ((d === 'ball_golfclub' && isM) ? bx + 12 : bx);
+        ctx.beginPath();
+        ctx.moveTo(wx, 170);
+        ctx.quadraticCurveTo(wx + 40, 110, px + pw, 72);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        if (d === 'tool_wear' && isF) {
+          ctx.beginPath();
+          ctx.arc(bx + 10, 170, 22, 0, Math.PI * 2);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+      } else if (d === 'met_corrosion' || d === 'met_lifting' || d === 'step_coverage' || d === 'multilayer_via') {
+        drawBrushedMetal(px + 30, 108, 292, 54, '#cbd5e1', '#f8fafc');
+        drawBrushedMetal(px + 30, 194, 292, 54, '#cbd5e1', '#f8fafc');
+        if (d === 'met_corrosion' && !isA) {
+          ctx.fillStyle = isF ? 'rgba(248,250,252,0.88)' : 'rgba(245,158,11,0.35)';
+          ctx.beginPath();
+          ctx.arc(px + 176, 135, isF ? 28 : 16, 0, Math.PI * 2);
+          ctx.fill();
+          if (isF) {
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(px + 176, 135, 10, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (d === 'met_lifting' && isF) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.moveTo(px + 120, 108);
+          ctx.quadraticCurveTo(px + 176, 60, px + 230, 108);
+          ctx.fill();
+        } else if (d === 'multilayer_via') {
+          [116, 176, 236].forEach(function (vx, idx) {
+            ctx.beginPath();
+            ctx.arc(px + vx, 135, 14, 0, Math.PI * 2);
+            ctx.fillStyle = (isF && idx === 1) ? '#0f172a' : '#64748b';
+            ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          });
+        }
+      } else if (d === 'pad_window' || d === 'probe_damage' || d === 'oxide_junction' || d === 'poly_gate') {
+        drawBrushedMetal(px + 68, 76, 216, 192, '#d1d5db', '#f3f4f6');
+        var winShift = (d === 'pad_window' && isF) ? 38 : ((d === 'pad_window' && isM) ? 16 : 0);
+        ctx.strokeStyle = '#0d9488';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(px + 78 + winShift, 86, 196 - winShift, 172);
+        if (d === 'probe_damage' || d === 'pad_window') {
+          ctx.fillStyle = isF ? '#0f172a' : '#6b7280';
+          ctx.beginPath();
+          ctx.ellipse(px + 176, 170, isA ? 16 : (isM ? 28 : 48), isA ? 8 : 14, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (d === 'poly_gate' && isF) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(px + 162, 150, 28, 44);
+        }
+      } else if (d === 'thinfilm_resistor' || d === 'laser_trim' || d === 'mos_capacitor') {
+        drawBrushedMetal(px + 34, 96, 56, 152, '#facc15', '#fef08a');
+        drawBrushedMetal(px + 262, 96, 56, 152, '#facc15', '#fef08a');
+        ctx.fillStyle = '#115e59';
+        ctx.fillRect(px + 90, 96, 172, 152);
+        if (d === 'laser_trim') {
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 12;
+          ctx.beginPath();
+          ctx.moveTo(px + 160, 248);
+          ctx.lineTo(px + 160, 156);
+          ctx.lineTo(px + 216, 156);
+          ctx.stroke();
+          if (isF) {
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(px + 216, 156);
+            ctx.lineTo(px + 248, 120);
+            ctx.stroke();
+          }
+        } else if (isF) {
+          ctx.beginPath();
+          ctx.arc(px + 176, 170, 22, 0, Math.PI * 2);
+          ctx.fillStyle = '#0f172a';
+          ctx.fill();
+        }
+      } else if (d === 'fillet_height' || d === 'die_tilt' || d === 'eutectic_dewet' || d === 'flipchip_underfill' || d === 'epoxy_stringer') {
+        drawBrushedMetal(px + 28, 226, 296, 26, '#ca8a04', '#facc15');
+        ctx.save();
+        if (d === 'die_tilt' && isF) {
+          ctx.translate(px + 176, 195);
+          ctx.rotate(-0.18);
+          ctx.translate(-(px + 176), -195);
+        }
+        drawBrushedMetal(px + 86, 146, 180, 74, '#334155', '#64748b');
+        ctx.restore();
+        ctx.fillStyle = (d === 'eutectic_dewet' && isF) ? '#64748b' : '#cbd5e1';
+        var climb = (d === 'fillet_height' && isF) ? 138 : 186;
+        ctx.beginPath();
+        ctx.moveTo(px + 54, 226);
+        ctx.quadraticCurveTo(px + 78, climb, px + 86, climb);
+        ctx.lineTo(px + 86, 226);
+        ctx.fill();
+        if (d === 'epoxy_stringer' && isF) {
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(px + 266, 210);
+          ctx.lineTo(px + 322, 165);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(px + 322, 195, 7, 0, Math.PI * 2);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fill();
+        }
+      } else if (d === 'wire_crossing' || d === 'wire_nick_sag' || d === 'wire_rebond' || d === 'ndbp_hook' || d === 'crescent_post') {
+        drawBrushedMetal(px + 34, 96, 72, 160, '#cbd5e1', '#e2e8f0');
+        drawBrushedMetal(px + 250, 96, 68, 160, '#ca8a04', '#facc15');
+        if (d === 'wire_crossing' && isF) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(px + 72, 126); ctx.lineTo(px + 280, 214); ctx.stroke();
+          ctx.strokeStyle = '#ef4444';
+          ctx.beginPath(); ctx.moveTo(px + 72, 214); ctx.lineTo(px + 280, 126); ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(px + 72, 136);
+          ctx.quadraticCurveTo(px + 176, 98, px + 280, 136);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(px + 72, 206);
+          if ((d === 'wire_nick_sag' || d === 'ndbp_hook') && isF) {
+            ctx.lineTo(px + 168, 240);
+            ctx.lineTo(px + 188, 192);
+            ctx.lineTo(px + 280, 206);
+          } else {
+            ctx.quadraticCurveTo(px + 176, 174, px + 280, 206);
+          }
+          ctx.stroke();
+          if (d === 'wire_rebond' && isF) {
+            drawGoldBall(px + 72, 206, 16, false);
+            drawGoldBall(px + 78, 202, 14, false);
+          }
+        }
+      } else if (d === 'glass_seal' || d === 'cavity_plating' || d === 'lid_preform' || d === 'fod_nonconductive') {
+        drawBrushedMetal(px + 36, 70, 280, 200, '#b45309', '#facc15');
+        if (d === 'glass_seal') {
+          ctx.beginPath();
+          ctx.arc(px + 176, 170, 56, 0, Math.PI * 2);
+          ctx.fillStyle = '#0369a1';
+          ctx.fill();
+          drawGoldBall(px + 176, 170, 18, false);
+          if (isF) {
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(px + 194, 170); ctx.lineTo(px + 232, 170); ctx.stroke();
+          }
+        } else if (d === 'fod_nonconductive' && isF) {
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(px + 110, 110); ctx.quadraticCurveTo(px + 176, 190, px + 245, 140); ctx.stroke();
+        } else if (isF) {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath(); ctx.arc(px + 176, 170, 24, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        // ESD setup, reticle, Pin-1, optical aperture, discrete mesa, stacked die, final signoff
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px + 176, 170, 74, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(px + 102, 170); ctx.lineTo(px + 250, 170);
+        ctx.moveTo(px + 176, 96); ctx.lineTo(px + 176, 244);
+        ctx.stroke();
+        ctx.fillStyle = p.accent;
+        ctx.font = 'bold 16px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(isA ? 'PASS / VERIFIED' : (isM ? 'WATCH / MRB' : 'REJECT / HOLD'), px + 176, 276);
+      }
+
+      // Header bar + calibrated scale bar
+      ctx.fillStyle = 'rgba(15,23,42,0.88)';
+      ctx.fillRect(px, 0, pw, 34);
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(px, 31, pw, 3);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.label, px + pw / 2, 22);
+
+      // Microscope scale bar
+      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+      ctx.fillRect(px + pw - 84, ph - 26, 74, 18);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(px + pw - 74, ph - 12, 54, 2);
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillText('50 µm', px + pw - 47, ph - 16);
+
+      ctx.restore();
+    });
+
+    return canvas;
+  }
+
+  function openPrecapLightbox(src, title) {
+    var existing = document.getElementById('precapLightbox');
+    if (existing) existing.parentNode.removeChild(existing);
+    var overlay = el('div', 'precap-lightbox');
+    overlay.id = 'precapLightbox';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    var inner = el('div', 'precap-lightbox-inner');
+    var topBar = el('div', 'precap-lightbox-head');
+    topBar.appendChild(el('strong', null, title));
+    var closeBtn = el('button', 'precap-lightbox-close', '× Close (Esc)');
+    closeBtn.type = 'button';
+    function close() {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    closeBtn.addEventListener('click', close);
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', onKey);
+    topBar.appendChild(closeBtn);
+    inner.appendChild(topBar);
+    var img = document.createElement('img');
+    img.src = src;
+    img.alt = title;
+    img.className = 'precap-lightbox-img';
+    inner.appendChild(img);
+    overlay.appendChild(inner);
+    document.body.appendChild(overlay);
   }
 
   function renderPrecapModule() {
@@ -2834,14 +3191,27 @@
       // Photorealistic Optical Microscopy Plate + Quantitative Callout Schematic
       var vizWrap = el('div', 'precap-visual-wrap');
       var photoMeta = getPhotoForCriterion(c);
-      var photoImg = document.createElement('img');
-      photoImg.className = 'precap-photo-plate';
-      photoImg.src = photoMeta.src;
-      photoImg.alt = c.title + ' — Optical Microscopy Reference (Acceptable / Marginal / Failure)';
-      photoImg.loading = 'lazy';
-      vizWrap.appendChild(photoImg);
+      if (photoMeta.usePhoto) {
+        var photoImg = document.createElement('img');
+        photoImg.className = 'precap-photo-plate';
+        photoImg.src = photoMeta.src;
+        photoImg.alt = c.title + ' — Optical Microscopy Reference (Acceptable / Marginal / Failure)';
+        photoImg.loading = 'lazy';
+        photoImg.title = 'Click to enlarge optical microscopy plate';
+        photoImg.addEventListener('click', function () {
+          openPrecapLightbox(photoMeta.src, c.id + ': ' + c.title);
+        });
+        vizWrap.appendChild(photoImg);
+      } else {
+        var canvasEl = buildRealisticMicroscopyCanvas(c);
+        canvasEl.title = 'Click to enlarge optical microscopy plate';
+        canvasEl.addEventListener('click', function () {
+          openPrecapLightbox(canvasEl.toDataURL('image/png'), c.id + ': ' + c.title);
+        });
+        vizWrap.appendChild(canvasEl);
+      }
 
-      var caption = el('div', 'precap-photo-caption', photoMeta.caption);
+      var caption = el('div', 'precap-photo-caption', photoMeta.caption + ' · Click image to zoom');
       vizWrap.appendChild(caption);
 
       var schemDetails = el('details', 'precap-schematic-details');
