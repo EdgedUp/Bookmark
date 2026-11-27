@@ -1796,6 +1796,250 @@
       marginalText: 'Feature covered by written Element Acquisition Document waiver — cite waiver #.',
       failText: 'Unauthorized visual deviation or any sample failure (c > 0) — reject element lot.',
       diagram: 'final_signoff'
+    },
+
+    // CONDUCTIVE EPOXY SPACING / BRIDGING & COMMODITY-SPECIFIC VISUAL INSPECTION (PC-106..PC-111)
+    {
+      id: 'PC-106',
+      stageId: 'hybrid',
+      title: 'Conductive Epoxy Minimum Spacing, Bleed & Adjacent-Trace Clearance',
+      ref: 'MIL-STD-883 TM 2017.14 §3.2.2 · MIL-PRF-38534',
+      profiles: ['2017K', '2017H', '2010A', '2010B'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Oblique + Darkfield',
+      condA: 'Class K / Cond A: Conductive epoxy fillet/bleed must NOT reduce spacing between adjacent conductive pads/traces/fillets by >50% of nominal design gap (and never <2.0 mil / 50 µm); ZERO bridging.',
+      condB: 'Class H / Cond B: Must NOT reduce adjacent conductive spacing by >50% (never <1.0 mil / 25 µm); ZERO bridging.',
+      lookFor: 'Measure with calibrated reticle the narrowest gap between any two conductive epoxy fillets, or between a conductive epoxy fillet and an adjacent Au trace, via, or seal ring.',
+      acceptText: 'Clean conductive epoxy fillet preserving >=75% of nominal design spacing to all adjacent conductors.',
+      marginalText: 'Epoxy spread reducing gap to 50%–65% of nominal design spacing (still >=2.0 mil Class K / >=1.0 mil Class H).',
+      failText: 'Conductive epoxy reducing spacing <50% (<2.0 mil Class K / <1.0 mil Class H), bridging traces, or touching adjacent pad.',
+      diagram: 'epoxy_stringer'
+    },
+    {
+      id: 'PC-107',
+      stageId: 'hybrid',
+      title: 'Conductive Epoxy Under-Body Bridging & Component Top/Sidewall Climb',
+      ref: 'MIL-STD-883 TM 2017.14 §3.3 · MIL-PRF-38534',
+      profiles: ['2017K', '2017H', '2032'],
+      mag: 'Low 30X–60X + Oblique',
+      illum: 'Oblique + Darkfield',
+      condA: 'ZERO conductive epoxy bridging underneath chip resistors, MLCCs, or tantalum caps; must NOT climb onto top resistive/dielectric face or >50% up SLC sidewall.',
+      condB: 'ZERO under-body conductive epoxy bridging or top-element contamination; <=75% termination height.',
+      lookFor: 'Inspect underneath chip components at 45° oblique angle and verify conductive Ag/Au epoxy stops cleanly at termination end-caps.',
+      acceptText: 'Clean open gap under component body; conductive epoxy confined to end-cap terminations (25%–75% height).',
+      marginalText: 'Conductive epoxy creeping slightly onto termination wrap-around margin without touching resistive film/dielectric.',
+      failText: 'Conductive epoxy bridging under component body, smeared onto resistive/ceramic face, or shorting SLC top plate.',
+      diagram: 'slc_rf_cap'
+    },
+    {
+      id: 'PC-108',
+      stageId: 'passivation',
+      title: 'Commodity Visual: Bare Semiconductor Die (IC / Transistor / Diode)',
+      ref: 'MIL-STD-883 TM 2010 · MIL-STD-750 TM 2073 · MIL-PRF-38534',
+      profiles: ['2010A', '2010B', '2017K', '2017H', '750'],
+      mag: 'High Power 100X–200X',
+      illum: 'Brightfield + Darkfield',
+      condA: '100% bare die commodity check: active-area metallization (>75% width), passivation integrity (zero cracks over metal), scribe-edge chips (>1.0 mil from active), pad probe (<25%), backside Au.',
+      condB: 'Bare die check: metallization >50% width, no cracks entering active area, scribe chips >0.5 mil, pad probe <50%.',
+      lookFor: 'Execute full 4-quadrant die scan (top active circuitry -> bond pads -> scribe perimeter -> backside metal) prior to or immediately after die mount.',
+      acceptText: 'Clean active metallization, intact glassivation, crisp scribe edges, un-gouged pads, bright backside metal.',
+      marginalText: 'Cosmetic scribe chip >1.0 mil from guard ring or shallow probe mark <20% pad area.',
+      failText: 'Active crack, passivation crazing over metal, >25% trace scratch, exposed SiO2 probe crater, or ink-dot reject.',
+      diagram: 'passivation_crack'
+    },
+    {
+      id: 'PC-109',
+      stageId: 'passive',
+      title: 'Commodity Visual: Chip Resistor (MIL-PRF-55342 / TM 2032)',
+      ref: 'MIL-PRF-55342 · MIL-STD-883 TM 2032.3 §3.1',
+      profiles: ['2032', '2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Chip resistor commodity check: zero ceramic body cracks/chips >25% thickness, zero resistive-film scratches >25% width, clean laser-trim kerf, zero overcoat blisters, <=25% termination leaching.',
+      condB: 'Zero body cracks, <=50% film scratch/trim width, intact wrap-around terminations (<=50% leaching).',
+      lookFor: 'Inspect resistor top resistive film, glass overcoat, laser-trim L-cut kerf, ceramic sidewalls, and wrap-around Ni/Au or SnPb terminations.',
+      acceptText: 'Intact alumina body, clean resistive film & overcoat, debris-free laser kerf, smooth wrap-around terminations.',
+      marginalText: 'Minor laser heat tint or superficial termination scuff <15% without exposed ceramic.',
+      failText: 'Ceramic crack, >25% film void/scratch, conductive slag in laser kerf, blistered overcoat, or >25% leaching.',
+      diagram: 'thinfilm_resistor'
+    },
+    {
+      id: 'PC-110',
+      stageId: 'passive',
+      title: 'Commodity Visual: Ceramic MLCC & Tantalum Capacitor (TM 2032)',
+      ref: 'MIL-PRF-123 / 55681 / 32535 / 55365 · TM 2032.3',
+      profiles: ['2032', '2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Oblique + Darkfield',
+      condA: 'Capacitor commodity check: zero 45° flex/thermal ceramic cracks, zero delamination/exposed inner electrodes, <=25% termination leaching, tantalum anode polarity & riser weld intact.',
+      condB: 'Zero body cracks or exposed electrodes; <=50% termination leaching; tantalum polarity & riser intact.',
+      lookFor: 'Scan MLCC end-cap edges for 45° flex cracks, silver-leaching craters exposing internal plates, and verify CWR tantalum anode polarity & riser weld.',
+      acceptText: 'Crack-free ceramic/molded body, smooth end-cap plating, verified polarity & riser weld.',
+      marginalText: 'Superficial outer corner nick <5 mil (MLCC) or 10% pad offset with full fillet.',
+      failText: '45° flex crack, exposed inner electrode, >25% leaching, reversed tantalum polarity, or cracked case.',
+      diagram: 'passive_leach'
+    },
+    {
+      id: 'PC-111',
+      stageId: 'passive',
+      title: 'Commodity Visual: Thin/Thick-Film Resistor & Capacitor Networks',
+      ref: 'MIL-PRF-83401 / 914 · MIL-STD-883 TM 2032.3',
+      profiles: ['2032', '2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Network commodity check: crack-free alumina/Si substrate, legible Pin-1 index, clean laser-trim kerfs across all network elements, intact lead-frame/pad joints.',
+      condB: 'Crack-free network substrate, Pin-1 verified, clean trim kerfs, secure terminations.',
+      lookFor: 'Inspect multi-element resistor/capacitor network substrates for Pin-1 orientation, inter-resistor bridging, and lead-to-pad solder/braze fillets.',
+      acceptText: 'Clean network substrate, crisp Pin-1 mark, uniform trim kerfs, symmetric lead fillets.',
+      marginalText: 'Slight laser-entry tint on overglaze with >50% element width intact.',
+      failText: 'Cracked network substrate, wrong Pin-1 orientation, bridged resistor elements, or cold lead joint.',
+      diagram: 'thickfilm_overglaze'
+    },
+
+    // FINAL AUDIT COMPLETENESS GATES (PC-112..PC-120)
+    {
+      id: 'PC-112',
+      stageId: 'fod',
+      title: 'Ceramic / HTCC Package Body Cracks, Chips & Braze Runout',
+      ref: 'MIL-STD-883 TM 2010 §3.3.6 · TM 2017.14 §3.1',
+      profiles: ['2010A', '2010B', '2017K', '2017H', '750'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique + Brightfield',
+      condA: 'Zero cracks in HTCC ceramic sidewalls/tiers; zero corner chips exposing W/Mo metallization; zero braze runout bridging leads/castellations.',
+      condB: 'Zero structural ceramic cracks or braze bridging; minor outer corner chip <25% wall thickness away from seal ring.',
+      lookFor: 'Inspect ceramic package internal tiers, external castellations, and lead-frame braze fillets for hairline firing cracks or silver/copper braze splash.',
+      acceptText: 'Crack-free ceramic body, clean braze fillets, zero exposed tungsten/moly.',
+      marginalText: 'Superficial outer ceramic chip <15% wall thickness well clear of seal ring and metallization.',
+      failText: 'Structural ceramic crack, chip exposing internal metal layer, or braze runout bridging.',
+      diagram: 'hybrid_substrate'
+    },
+    {
+      id: 'PC-113',
+      stageId: 'wirerouting',
+      title: 'Wire-to-Cavity Wall & Stepped-Tier Shelf Clearance',
+      ref: 'MIL-STD-883 TM 2010 §3.3.4 · TM 2017.14 §3.3.4',
+      profiles: ['2010A', '2010B', '2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique + Z-Focus',
+      condA: 'Minimum 2.0X wire diameter clearance between wire span and metallized cavity wall, lower ceramic tier edge, or adjacent lid step.',
+      condB: 'Minimum 1.0X wire diameter clearance to cavity wall and lower tier shelf.',
+      lookFor: 'Follow wire trajectories in stepped-cavity ceramic packages where upper-tier wires pass over lower-tier metallized shelves or near cavity walls.',
+      acceptText: 'Clean >=3X wire diameter arc above lower shelves and away from cavity walls.',
+      marginalText: 'Clearance 2.0X–2.5X (Cond A) or 1.0X–1.5X (Cond B) verified via Z-focus.',
+      failText: 'Wire touching or <2X (Cond A) / <1X (Cond B) from metallized cavity wall or shelf edge.',
+      diagram: 'wire_clearance'
+    },
+    {
+      id: 'PC-114',
+      stageId: 'dieattach',
+      title: 'Die-to-Die & Die-to-Cavity-Wall Minimum Placement Clearance',
+      ref: 'MIL-STD-883 TM 2010 §3.3.1 · TM 2017.14 §3.2.1',
+      profiles: ['2010A', '2010B', '2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Dice must be separated from adjacent dice, passives, and cavity walls per drawing (typically >=3–5 mil) with zero fillet contact.',
+      condB: 'Zero die-to-die or die-to-wall contact; conductive fillets separated >=50% nominal gap.',
+      lookFor: 'Check tight multichip layouts for dice placed too close to cavity walls (blocking wedge/ball tool) or adjacent die-attach fillets touching.',
+      acceptText: 'All dice centered in target zones with full drawing clearance to walls and neighbors.',
+      marginalText: 'Minor placement offset still maintaining >=50% nominal spacing and unobstructed bonding.',
+      failText: 'Die touching cavity wall/neighbor, overlapping attach fillets, or blocked bond post.',
+      diagram: 'die_tilt'
+    },
+    {
+      id: 'PC-115',
+      stageId: 'passive',
+      title: 'Component Value, Polarity & Serialization Marking Legibility',
+      ref: 'MIL-STD-883 TM 2010 / TM 2017 / TM 2032',
+      profiles: ['2010A', '2010B', '2017K', '2017H', '750', '2032'],
+      mag: 'Low Power 10X–30X',
+      illum: 'Brightfield + Oblique',
+      condA: 'All component value codes, polarity bands, Pin-1 dots, and package/substrate serial marks must be legible, solvent-resistant, and match BOM.',
+      condB: 'All markings legible and matching assembly BOM / traveler.',
+      lookFor: 'Verify resistor/capacitor markings, tantalum + polarity, and hybrid substrate serial numbers are not smeared by epoxy or cleaning solvents.',
+      acceptText: 'Crisp, legible markings matching BOM and traveler 100%.',
+      marginalText: 'Slightly faint laser mark still unambiguously readable at 30X oblique.',
+      failText: 'Illegible/smeared marking, wrong value code, or missing substrate serialization.',
+      diagram: 'pin1_orientation'
+    },
+    {
+      id: 'PC-116',
+      stageId: 'passive',
+      title: 'Commodity Visual: Porcelain / High-Q RF Chip Capacitors (TM 2032)',
+      ref: 'MIL-STD-883 TM 2032.3 §3.1.2 · MIL-PRF-55681',
+      profiles: ['2032', '2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Oblique + Brightfield',
+      condA: 'Zero porcelain/ceramic edge chips >10% thickness, zero Ag/Pd/Au wrap-around blistering, zero microcracks at high-Q RF pad.',
+      condB: 'Zero body cracks or exposed inner plates; intact wrap-around end-caps.',
+      lookFor: 'Inspect high-Q porcelain RF chip capacitors on hybrid microstrips for termination blistering, tombstoning, or thermal-shock cracks.',
+      acceptText: 'Smooth intact porcelain body, bright blister-free terminations, symmetric fillets.',
+      marginalText: 'Tiny outer edge nick <5% thickness away from termination interface.',
+      failText: 'Porcelain crack, blistered termination plating, or exposed inner electrode.',
+      diagram: 'hybrid_chip_solder'
+    },
+    {
+      id: 'PC-117',
+      stageId: 'passive',
+      title: 'Commodity Visual: Precision Foil / Wire-Wound Resistors (TM 2032)',
+      ref: 'MIL-STD-883 TM 2032.3 §3.1.3 · MIL-PRF-55182',
+      profiles: ['2032', '2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Zero foil/wire scratches >25% cross-section, intact end-post weld nuggets, zero protective coating pinholes or cracked bobbins.',
+      condB: 'Zero scratches >50%, secure end-post welds, intact coating/bobbin.',
+      lookFor: 'Inspect precision metal-foil or wire-wound resistor elements for nicked turns/foil lines, cold end-post welds, or cracked conformal coating.',
+      acceptText: 'Undamaged foil/wire element, clean end-post weld, pinhole-free coating.',
+      marginalText: 'Minor cosmetic coating tint without pinholes or foil damage.',
+      failText: 'Nicked foil/wire >25%, cold weld at post, or cracked bobbin/coating.',
+      diagram: 'thinfilm_resistor'
+    },
+    {
+      id: 'PC-118',
+      stageId: 'discrete',
+      title: 'Bipolar / IGBT Transistor — Channel-Stop Ring & Overlay Alignment',
+      ref: 'MIL-STD-750 TM 2072.7 §3.1.2',
+      profiles: ['750', '2017K', '2017H'],
+      mag: 'High Power 100X–200X',
+      illum: 'Brightfield',
+      condA: 'JANS: Continuous perimeter channel-stop / equipotential ring; >=50% emitter-base overlay alignment; zero ballast resistor voids >25%.',
+      condB: 'JANTXV: Intact channel-stop ring; no emitter-base shorting or open ballast.',
+      lookFor: 'Inspect perimeter channel-stop metal/diffusion ring on bipolar/IGBT dice and check interdigitated emitter-base overlay alignment.',
+      acceptText: 'Continuous channel-stop ring, aligned emitter-base fingers, intact ballast.',
+      marginalText: 'Minor overlay shift still maintaining >=50% contact and full isolation.',
+      failText: 'Broken channel-stop ring, shorted emitter-base finger, or ballast void >25%.',
+      diagram: 'discrete_mesa'
+    },
+    {
+      id: 'PC-119',
+      stageId: 'setup',
+      title: 'Mandatory 100% Re-Inspection After Cleaning, Bake or N2 Blow-Off',
+      ref: 'MIL-STD-883 TM 2010 §3.1.3 · TM 2017.14 §3.1.4',
+      profiles: ['2010A', '2010B', '2017K', '2017H', '750', '2032'],
+      mag: 'Low 30X–60X + High 100X (as req)',
+      illum: 'Oblique + Darkfield',
+      condA: 'Any unit subjected to ionized N2 blow-off, solvent/plasma clean, or rework MUST undergo 100% post-process visual re-inspection.',
+      condB: '100% post-clean / post-rework visual re-inspection of affected cavity and wires.',
+      lookFor: 'Verify N2 blow-off did not bend/sweep bond wires together or re-deposit FOD onto the die or seal ring; update traveler stamp.',
+      acceptText: 'Post-clean/rework 100% visual re-inspection complete; zero shifted wires or FOD.',
+      marginalText: 'Traveler awaits second-pass inspector stamp after N2 blow-off.',
+      failText: 'Unit sent to seal after N2 blow-off/rework WITHOUT post-process visual sign-off.',
+      diagram: 'final_signoff'
+    },
+    {
+      id: 'PC-120',
+      stageId: 'fod',
+      title: 'Pre-Weld Tack-Spot Alignment, Splash & Lid Pin-1 Orientation',
+      ref: 'MIL-STD-883 TM 2010 §3.3.6.4 · TM 2017.14 §3.4',
+      profiles: ['2010A', '2010B', '2017K', '2017H', '750'],
+      mag: 'Low Power 10X–30X',
+      illum: 'Oblique + Brightfield',
+      condA: 'Tack-weld spots confined to seal-ring outer/center track; zero weld-splash spheres inside cavity; lid Pin-1 mark aligned.',
+      condB: 'Aligned stepped lid & tack spots; zero weld-splash FOD inside cavity.',
+      lookFor: 'Before final seam weld, check tack-weld spots for molten expulsion beads inside the cavity and verify lid Pin-1 orientation.',
+      acceptText: 'Clean tack spots on seal ring, zero weld expulsion inside cavity, Pin-1 aligned.',
+      marginalText: 'Minor tack-weld discoloration confined to outer seal-ring track.',
+      failText: 'Weld-splash sphere inside cavity, misaligned lid overhanging ring, or wrong Pin-1.',
+      diagram: 'lid_preform'
     }
   ];
 
@@ -2282,11 +2526,50 @@
     return svg;
   }
 
-  function getCriteriaForProfile(profileId, stageId, statusFilter, query, dispositions) {
+  var PRECAP_COMMODITIES = [
+    { id: 'all', label: 'All Commodities' },
+    { id: 'die', label: 'Bare Die (IC / Transistor / Diode)' },
+    { id: 'resistor', label: 'Resistors & Networks' },
+    { id: 'capacitor', label: 'Capacitors (MLCC / Ta / SLC)' },
+    { id: 'inductor', label: 'Inductors & Magnetics' },
+    { id: 'epoxy', label: 'Epoxies, Adhesives & Spacing' },
+    { id: 'wire', label: 'Wires, Ribbons & Bonds' },
+    { id: 'package', label: 'Package, Seal Ring & FOD' }
+  ];
+
+  function matchesCommodity(c, commodityId) {
+    if (!commodityId || commodityId === 'all') return true;
+    var text = [c.title, c.ref, c.lookFor, c.condA, c.diagram].join(' ').toLowerCase();
+    if (commodityId === 'die') {
+      return c.stageId === 'metallization' || c.stageId === 'passivation' || c.stageId === 'discrete' || /\bdie\b|wafer|mosfet|diode|gaas|soi/.test(text);
+    }
+    if (commodityId === 'resistor') {
+      return c.stageId === 'thinfilm' || /resistor|laser-trim|laser trim|overglaze|55342|83401|thick-film/.test(text);
+    }
+    if (commodityId === 'capacitor') {
+      return /capacitor|mlcc|tantalum|55365|slc|single-layer|mos cap|49464/.test(text);
+    }
+    if (commodityId === 'inductor') {
+      return /inductor|transformer|winding|83446|ferrite/.test(text);
+    }
+    if (commodityId === 'epoxy') {
+      return c.stageId === 'dieattach' || /epoxy|bleedout|resin|staking|die-coat|underfill|stringer|eutectic/.test(text);
+    }
+    if (commodityId === 'wire') {
+      return c.stageId === 'ballbond' || c.stageId === 'wedgebond' || c.stageId === 'wirerouting' || /wire|ball bond|wedge|ribbon|crescent|rebond|ndbp/.test(text);
+    }
+    if (commodityId === 'package') {
+      return c.stageId === 'fod' || /fod|seal ring|glass-to-metal|cavity|lid|getter|header|serialization/.test(text);
+    }
+    return true;
+  }
+
+  function getCriteriaForProfile(profileId, stageId, statusFilter, query, dispositions, commodityId) {
     var q = String(query || '').trim().toLowerCase();
     return PRECAP_CRITERIA.filter(function (c) {
       if (profileId && profileId !== 'all' && c.profiles.indexOf(profileId) === -1) return false;
       if (stageId && stageId !== 'all' && c.stageId !== stageId) return false;
+      if (commodityId && commodityId !== 'all' && !matchesCommodity(c, commodityId)) return false;
       var disp = (dispositions && dispositions[c.id]) || 'pending';
       if (statusFilter && statusFilter !== 'all' && disp !== statusFilter) return false;
       if (q) {
@@ -2369,6 +2652,7 @@
     initialized: false,
     profileId: '2010A',
     stageId: 'all',
+    commodityId: 'all',
     statusFilter: 'all',
     query: '',
     dispositions: {},
@@ -2440,7 +2724,7 @@
 
     var profile = PRECAP_PROFILES.filter(function (p) { return p.id === state.profileId; })[0] || PRECAP_PROFILES[0];
     var summary = computeChecklistSummary(state.profileId, state.dispositions);
-    var visible = getCriteriaForProfile(state.profileId, state.stageId, state.statusFilter, state.query, state.dispositions);
+    var visible = getCriteriaForProfile(state.profileId, state.stageId, state.statusFilter, state.query, state.dispositions, state.commodityId);
 
     // Update KPI strip
     var kpiTotal = document.getElementById('precapKpiTotal');
@@ -2487,6 +2771,20 @@
         b.type = 'button';
         b.addEventListener('click', function () { state.stageId = st.id; renderPrecapModule(); });
         stageNav.appendChild(b);
+      });
+    }
+
+    // Update commodity filter pills
+    var commNav = document.getElementById('precapCommodityNav');
+    if (commNav) {
+      commNav.textContent = '';
+      PRECAP_COMMODITIES.forEach(function (cm) {
+        var cmItems = getCriteriaForProfile(state.profileId, 'all', 'all', '', state.dispositions, cm.id);
+        if (cm.id !== 'all' && !cmItems.length) return;
+        var cb = el('button', 'precap-stage-btn' + (state.commodityId === cm.id ? ' is-active' : ''), cm.label + ' (' + cmItems.length + ')');
+        cb.type = 'button';
+        cb.addEventListener('click', function () { state.commodityId = cm.id; renderPrecapModule(); });
+        commNav.appendChild(cb);
       });
     }
 
