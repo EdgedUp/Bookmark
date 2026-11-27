@@ -488,6 +488,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.mlccFrLevel = document.getElementById('mlccFrLevel').textContent;
       document.querySelector('.mlcc-subtab[data-mlcc-tab="design"]').click();
 
+      document.getElementById('tab-precap').click();
+      await sleep(120);
+      out.precapCards = document.querySelectorAll('#precapCriteriaList .precap-card').length;
+      out.precapSvgs = document.querySelectorAll('#precapCriteriaList .precap-diagram-svg').length;
+      document.querySelector('#precapCriteriaList .precap-disp-btn.is-fail').click();
+      await sleep(40);
+      out.precapDispStatus = document.getElementById('precapKpiDisposition').textContent;
+
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
       gInput.value = '2004.7';
@@ -519,7 +527,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.aerospaceRelatedChips >= 5);
     assert.equal(result.automotiveCards, 19);
     assert.equal(result.guideSubtabsCount, 9);
-    assert.equal(result.compInitialRows, 16);
+    assert.equal(result.compInitialRows, 22);
     assert.ok(result.compGraphNodes >= 8, `Expected >= 8 SVG graph nodes, got ${result.compGraphNodes}`);
     assert.ok(result.compQmlAutoCritical >= 4, `Expected >= 4 critical gaps for QML-V vs AEC-Q100, got ${result.compQmlAutoCritical}`);
     assert.equal(result.visibleGuidePanelsDefault, 1);
@@ -565,6 +573,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet19500Tables, 3);
     assert.equal(result.cheatSheet38534Tables, 3);
     assert.equal(result.cheatSheet55310Tables, 3);
+    assert.ok(result.precapCards >= 34, `Expected >= 34 precap criteria cards, got ${result.precapCards}`);
+    assert.equal(result.precapSvgs, result.precapCards);
+    assert.equal(result.precapDispStatus, 'REJECT / HOLD');
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);
     assert.equal(result.cheatSheet981Tables, 3);

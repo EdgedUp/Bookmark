@@ -228,6 +228,7 @@
     'tab-tools': 'tools',
     'tab-guides': 'guides',
     'tab-mlcc': 'mlcc',
+    'tab-precap': 'precap',
     'tab-links': 'links'
   };
   var HASH_NAME_TO_TAB = {
@@ -243,6 +244,7 @@
     tools: 'tab-tools',
     guides: 'tab-guides',
     mlcc: 'tab-mlcc',
+    precap: 'tab-precap',
     links: 'tab-links'
   };
 
@@ -1334,6 +1336,10 @@
     } else if (tabId === 'tab-mlcc') {
       if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
         window.MlccDesigner.initMlccDesigner();
+      }
+    } else if (tabId === 'tab-precap') {
+      if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
+        window.PrecapInspector.initPrecapInspector();
       }
     } else if (tabId === 'tab-links') {
       renderSavedLinks();
@@ -3761,6 +3767,22 @@
       });
       actionsEl.appendChild(centerBtn);
 
+      var setABtn = document.createElement('button');
+      setABtn.type = 'button';
+      setABtn.className = 'ghost-btn';
+      setABtn.textContent = 'Load as Spec A';
+      setABtn.addEventListener('click', function () {
+        var selA = document.getElementById('compSpecASelect');
+        if (selA) {
+          selA.value = node.id;
+          activeGraphFocusId = node.id;
+          var focusSel = document.getElementById('compGraphFocusSelect');
+          if (focusSel) focusSel.value = node.id;
+          renderSpecComparator();
+        }
+      });
+      actionsEl.appendChild(setABtn);
+
       var setBBtn = document.createElement('button');
       setBBtn.type = 'button';
       setBBtn.className = 'ghost-btn';
@@ -3982,6 +4004,70 @@
       });
     }
 
+    var radarSvg = document.getElementById('compRadarSvg');
+    if (radarSvg) {
+      while (radarSvg.firstChild) radarSvg.removeChild(radarSvg.firstChild);
+      var rns = 'http://www.w3.org/2000/svg';
+      var rcx = 130;
+      var rcy = 112;
+      var rMax = 76;
+      var axes = [
+        { key: 'qual', label: 'Qual' },
+        { key: 'screening', label: 'Screen' },
+        { key: 'materials', label: 'Mat' },
+        { key: 'radiation', label: 'Rad' },
+        { key: 'reliability', label: 'Rel' }
+      ];
+      [1, 2, 3, 4, 5].forEach(function (lvl) {
+        var pts = axes.map(function (ax, idx) {
+          var ang = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+          var r = (lvl / 5) * rMax;
+          return (rcx + r * Math.cos(ang)).toFixed(1) + ',' + (rcy + r * Math.sin(ang)).toFixed(1);
+        }).join(' ');
+        var poly = document.createElementNS(rns, 'polygon');
+        poly.setAttribute('points', pts);
+        poly.setAttribute('class', 'comp-radar-grid');
+        radarSvg.appendChild(poly);
+      });
+      axes.forEach(function (ax, idx) {
+        var ang = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+        var x2 = rcx + rMax * Math.cos(ang);
+        var y2 = rcy + rMax * Math.sin(ang);
+        var line = document.createElementNS(rns, 'line');
+        line.setAttribute('x1', String(rcx));
+        line.setAttribute('y1', String(rcy));
+        line.setAttribute('x2', x2.toFixed(1));
+        line.setAttribute('y2', y2.toFixed(1));
+        line.setAttribute('class', 'comp-radar-axis');
+        radarSvg.appendChild(line);
+
+        var lx = rcx + (rMax + 16) * Math.cos(ang);
+        var ly = rcy + (rMax + 14) * Math.sin(ang) + 3;
+        var lbl = document.createElementNS(rns, 'text');
+        lbl.setAttribute('x', lx.toFixed(1));
+        lbl.setAttribute('y', ly.toFixed(1));
+        lbl.setAttribute('text-anchor', 'middle');
+        lbl.setAttribute('class', 'comp-radar-label');
+        lbl.textContent = ax.label;
+        radarSvg.appendChild(lbl);
+      });
+      [
+        { scores: comparison.scoresB, cls: 'comp-radar-poly-b' },
+        { scores: comparison.scoresA, cls: 'comp-radar-poly-a' }
+      ].forEach(function (series) {
+        var pts = axes.map(function (ax, idx) {
+          var ang = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+          var val = Math.max(0.5, Math.min(5, series.scores[ax.key] || 1));
+          var r = (val / 5) * rMax;
+          return (rcx + r * Math.cos(ang)).toFixed(1) + ',' + (rcy + r * Math.sin(ang)).toFixed(1);
+        }).join(' ');
+        var poly = document.createElementNS(rns, 'polygon');
+        poly.setAttribute('points', pts);
+        poly.setAttribute('class', series.cls);
+        radarSvg.appendChild(poly);
+      });
+    }
+
     riskGrid.replaceChildren();
     [comparison.specA, comparison.specB].forEach(function (spec, idx) {
       var card = document.createElement('div');
@@ -4015,10 +4101,16 @@
     }
 
     var diffOnly = !!(diffOnlyEl && diffOnlyEl.checked);
+    var rowSearchEl = document.getElementById('compRowSearchInput');
+    var rowQuery = rowSearchEl ? rowSearchEl.value.trim().toLowerCase() : '';
     tbody.replaceChildren();
     comparison.rows.forEach(function (row) {
       if (activeCompPillar !== 'all' && row.pillar !== activeCompPillar) return;
       if (diffOnly && row.status === 'match') return;
+      if (rowQuery) {
+        var hay = (row.pillarLabel + ' ' + row.label + ' ' + row.valA + ' ' + row.valB + ' ' + row.impact).toLowerCase();
+        if (hay.indexOf(rowQuery) === -1) return;
+      }
       var tr = document.createElement('tr');
       tr.className = 'comp-row comp-row-' + row.status;
 
@@ -6700,6 +6792,7 @@
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
       { type: 'Guide', title: '3D Package & Chip Size Visualizer (0402 vs 1812 vs CDFP-14)', sub: 'Interactive true-to-scale 3D physical comparison of 35 DLA/MIL packages', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('packagesSection', false); } },
       { type: 'Tool', title: 'MLCC Master Designer & Physics Studio', sub: 'Dynamic MLCC datasheet, 3D cutaway, microstructure, MIL-STD-690 FR & bathtub burn-in', run: function () { activatePrimaryTab('tab-mlcc', false); } },
+      { type: 'Tool', title: 'Pre-Cap Internal Visual Inspection Module (2010 / 2017 / 750 / 2032)', sub: '75-point standalone pre-seal checklist, wire threshold calculator, MIL-STD rulebook & visual diagrams', run: function () { activatePrimaryTab('tab-precap', false); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },
@@ -7315,6 +7408,7 @@
       renderSpecComparator();
     });
   });
+  document.getElementById('compRowSearchInput').addEventListener('input', Utils.debounce(renderSpecComparator, 90));
   document.getElementById('compCopyMdBtn').addEventListener('click', copySpecComparatorMarkdown);
   document.getElementById('compExportCsvBtn').addEventListener('click', exportSpecComparatorCsv);
   Array.prototype.forEach.call(document.querySelectorAll('.cheat-sheet-tab[data-sheet]'), function (btn) {

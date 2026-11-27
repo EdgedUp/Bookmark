@@ -1438,6 +1438,34 @@
       dpaDetail: dpaDetail,
       outgasDetail: outgasDetail,
       seeDetail: seeDetail,
+      envEnvelope: (/TVAC|Space|Satellite|QML-V|JANS|MIL-PRF-123|ESCC|EEE-INST-002|MIL-STD-1547|SMC-S-016/i.test(spec.ecosystem + ' ' + qm + ' ' + sf)
+        ? 'Spaceflight / Vacuum (-55°C to +125°C, launch pyroshock & TVAC; conduction-only cooling)'
+        : (/DO-160|DO-254|Avionics|MIL-PRF|MIL-STD/i.test(spec.ecosystem + ' ' + qm)
+          ? 'Military / Airborne (-55°C to +125°C, altitude/salt fog/vibration)'
+          : 'Commercial / Automotive (-40°C to +125°C/150°C; no vacuum or launch qualification)')),
+      esdAndLatchup: (/IEC 61000-4-2|HBM|CDM|S20\.20|ESD/i.test(spec.id + ' ' + sf + ' ' + lf + ' ' + (spec.testMethods || []).join(' '))
+        ? 'Explicit ESD/transient testing (' + (/IEC 61000-4-2/i.test(sf + ' ' + (spec.testMethods || []).join(' ')) ? 'IEC 61000-4-2 system ESD' : 'HBM/CDM component ESD') + ')'
+        : (/QML-V|JANS|ECSS|38534/i.test(spec.id + ' ' + qm) ? 'HBM/CDM ESD + SEL Latchup-free / current-limited verification' : 'Standard component HBM/CDM only (no SEL latchup guarantee)')),
+      solderabilityAndReflow: (/Au|Finish W/i.test(term)
+        ? 'SnPb reflow (215–235°C) + mandatory gold-removal pre-tinning (≥95% Au stripped per J-STD-001ES to prevent AuSn₄ embrittlement)'
+        : (/Matte Sn/i.test(term) && !/prohibit/i.test(term)
+          ? 'Pb-free SAC305 peak reflow (245–260°C, J-STD-020 MSL); incompatible with low-temp SnPb unless backward-compatibility verified'
+          : 'SnPb solderable finish (J-STD-002); compatible with Sn63/Pb37 space/mil reflow')),
+      supplyChain: (/QML|QPL|ESCC|AS5553|AS6171/i.test(qm + ' ' + spec.id)
+        ? 'QPL/QML / OCM-traceable lot pedigree + DFARS/AS5553 counterfeit control & GIDEP screening'
+        : 'Commercial/Automotive distributor chain — requires AS5553/AS6171B authentication if sourced outside OCM/AD'),
+      safetyAndAssurance: (/DO-254|ARP4754/i.test(spec.id + ' ' + sf)
+        ? 'Avionics DAL A–E (10⁻⁹/fh catastrophic hardware assurance)'
+        : (/ISO 26262|ASIL/i.test(spec.id + ' ' + qm)
+          ? 'Automotive ASIL A–D (SPFM ≥99%, LFM ≥90%, <10 FIT)'
+          : (/QML-V|JANS|MIL-PRF-123|Class S|Class K|MIL-STD-1547|EEE-INST-002/i.test(spec.id + ' ' + qm + ' ' + sf)
+            ? 'Zero-Deletion Space Mission Assurance (Class A/1)'
+            : 'Standard Military / Commercial Qualification (no DAL/ASIL safety case)'))),
+      costAndLeadTime: (/QML-V|Class K|JANS|MIL-PRF-123|MIL-STD-981|Class S/i.test(spec.id + ' ' + qm + ' ' + sf)
+        ? 'High Cost ($$$$) · Long Lead Time (24–52+ wks; custom wafer/lot screening & DPA)'
+        : (/QML-Q|JANTXV|MIL-PRF|ESCC/i.test(spec.id + ' ' + qm)
+          ? 'Moderate-High Cost ($$$) · 12–26 wks lead time (QPL/QML stock or lot run)'
+          : 'Low-Moderate Cost ($–$$) · 2–12 wks standard commercial/AEC-Q lead time')),
       scores: {
         qual: sQual,
         screening: sScreen,
@@ -1481,16 +1509,24 @@
 
       // Pillar 3: Materials, Construction & DPA
       { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'terminationAndFinish', label: 'Termination / Finish Metallurgy & Tin-Whisker Policy', valA: specA.terminationAndFinish, valB: specB.terminationAndFinish, criticalRule: 'finish' },
+      { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'solderabilityAndReflow', label: 'Solderability, Reflow Profile & Gold-Removal (AuSn₄)', valA: subA.solderabilityAndReflow, valB: subB.solderabilityAndReflow, criticalRule: 'solder' },
       { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'technologyLimits', label: 'Dielectric / Construction & Parasitic Limits', valA: specA.technologyLimits, valB: specB.technologyLimits, criticalRule: 'tech' },
       { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'dpaDetail', label: 'Destructive Physical Analysis (MIL-STD-1580 / ESCC)', valA: subA.dpaDetail, valB: subB.dpaDetail, criticalRule: 'dpa' },
       { pillar: 'materials', pillarLabel: 'Materials & DPA', key: 'outgasDetail', label: 'Vacuum Outgassing (ASTM E595) & MSL', valA: subA.outgasDetail, valB: subB.outgasDetail, criticalRule: 'outgas' },
 
-      // Pillar 4: Radiation & Derating
+      // Pillar 4: Radiation, ESD & Derating
       { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'radiationAndELDRS', label: 'TID & ELDRS Radiation Hardness Assurance', valA: specA.radiationAndELDRS, valB: specB.radiationAndELDRS, criticalRule: 'rad' },
       { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'seeDetail', label: 'SEE (SEL / SEU / SET / SEB / SEGR) & Neutron Margin', valA: subA.seeDetail, valB: subB.seeDetail, criticalRule: 'see' },
+      { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'esdAndLatchup', label: 'ESD (HBM / CDM / IEC 61000-4-2) & Latchup Protection', valA: subA.esdAndLatchup, valB: subB.esdAndLatchup, criticalRule: 'esd' },
       { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'deratingBaseline', label: 'Spaceflight Derating Baseline (EEE-INST-002)', valA: specA.deratingBaseline, valB: specB.deratingBaseline, criticalRule: 'derating' },
+      { pillar: 'radiation', pillarLabel: 'Radiation & Derating', key: 'envEnvelope', label: 'Environmental & Thermal-Vacuum Envelope', valA: subA.envEnvelope, valB: subB.envEnvelope, criticalRule: 'env' },
 
-      // Pillar 5: Test Methods & Vendor App Notes
+      // Pillar 5: Supply Chain, Safety & Procurement
+      { pillar: 'supply', pillarLabel: 'Supply Chain & Safety', key: 'supplyChain', label: 'Counterfeit Control (AS5553 / AS6171B) & Traceability', valA: subA.supplyChain, valB: subB.supplyChain, criticalRule: 'supply' },
+      { pillar: 'supply', pillarLabel: 'Supply Chain & Safety', key: 'safetyAndAssurance', label: 'Safety & Design Assurance Tier (DAL / ASIL / Class)', valA: subA.safetyAndAssurance, valB: subB.safetyAndAssurance, criticalRule: 'safety' },
+      { pillar: 'supply', pillarLabel: 'Supply Chain & Safety', key: 'costAndLeadTime', label: 'Procurement Cost Tier & Lead-Time Impact', valA: subA.costAndLeadTime, valB: subB.costAndLeadTime, criticalRule: 'cost' },
+
+      // Pillar 6: Test Methods & Vendor App Notes
       { pillar: 'methods', pillarLabel: 'Methods & App Notes', key: 'testMethods', label: 'Governing Test Methods', valA: (specA.testMethods || []).join(', ') || '—', valB: (specB.testMethods || []).join(', ') || '—', criticalRule: 'methods' },
       { pillar: 'methods', pillarLabel: 'Methods & App Notes', key: 'appNotes', label: 'Linked Vendor Application Notes', valA: (specA.appNotes || []).join(', ') || '—', valB: (specB.appNotes || []).join(', ') || '—', criticalRule: 'appnotes' }
     ];

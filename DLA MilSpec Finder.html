@@ -17,6 +17,7 @@
   <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
   <script defer src="./DLA MilSpec Finder_files/mlcc-designer.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
 <body>
@@ -105,6 +106,7 @@
         <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-mlcc" class="primary-tab" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
+        <button id="tab-precap" class="primary-tab" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
 
@@ -918,19 +920,28 @@
 
           <div id="compSummaryBanner" class="comp-summary-banner" role="status" aria-live="polite"></div>
 
-          <div id="compScoreGrid" class="comp-score-grid"></div>
+          <div class="comp-score-radar-layout">
+            <div id="compScoreGrid" class="comp-score-grid"></div>
+            <div class="comp-radar-wrap">
+              <svg id="compRadarSvg" viewBox="0 0 260 220" role="img" aria-label="5-pillar specification rigor radar chart"></svg>
+            </div>
+          </div>
 
           <div class="comp-risk-grid" id="compRiskGrid"></div>
 
           <div id="compUpscreenBox" class="comp-upscreen-box" hidden></div>
 
-          <div id="compPillarTabs" class="comp-pillar-tabs" role="tablist" aria-label="Filter comparison by technical pillar">
-            <button type="button" class="ghost-btn comp-pillar-tab is-active" data-pillar="all" aria-selected="true">All 16 Sublevels</button>
-            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="qual" aria-selected="false">Qualification &amp; QCI</button>
-            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="screening" aria-selected="false">100% Screening &amp; Limits</button>
-            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="materials" aria-selected="false">Materials &amp; DPA</button>
-            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="radiation" aria-selected="false">Radiation &amp; Derating</button>
-            <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="methods" aria-selected="false">Methods &amp; App Notes</button>
+          <div class="comp-filter-bar">
+            <div id="compPillarTabs" class="comp-pillar-tabs" role="tablist" aria-label="Filter comparison by technical pillar">
+              <button type="button" class="ghost-btn comp-pillar-tab is-active" data-pillar="all" aria-selected="true">All 22 Sublevels</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="qual" aria-selected="false">Qualification &amp; QCI</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="screening" aria-selected="false">100% Screening &amp; Limits</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="materials" aria-selected="false">Materials &amp; DPA</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="radiation" aria-selected="false">Radiation &amp; Derating</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="supply" aria-selected="false">Supply Chain &amp; Safety</button>
+              <button type="button" class="ghost-btn comp-pillar-tab" data-pillar="methods" aria-selected="false">Methods &amp; App Notes</button>
+            </div>
+            <input id="compRowSearchInput" class="comp-row-search" type="search" autocomplete="off" placeholder="Filter sublevels (e.g. PIND, ELDRS, AuSn4, TVAC, AS6171)...">
           </div>
 
           <div class="table-wrap">
@@ -1409,6 +1420,86 @@
               </div>
             </div>
           </div>
+        </section>
+      </section>
+
+      <!-- Pre-Cap Internal Visual Inspection Module Tab -->
+      <section id="panel-precap" class="tab-panel" role="tabpanel" aria-labelledby="tab-precap" hidden>
+        <section id="precapModuleRoot" class="tools-card" aria-labelledby="precapHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">MIL-STD-883 TM 2010 / 2017 / 2032 · MIL-STD-750 TM 2072 / 2074</p>
+              <h2 id="precapHeading">Pre-Cap Internal Visual Inspection Tutorial &amp; Interactive Checklist</h2>
+              <p>Complete start-to-completion pre-seal inspection workflow covering every singular MIL-STD criterion—with magnification &amp; illumination requirements, Condition A/S/K vs. B/H thresholds, and side-by-side <strong>Acceptable</strong>, <strong>Marginal</strong>, and <strong>Failure</strong> visual reference diagrams.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="precapMarkStagePassBtn" class="saved-link-add" type="button">✓ Mark Visible Pass</button>
+              <button id="precapCopyMdBtn" class="export-button" type="button">Copy Report (MD)</button>
+              <button id="precapExportCsvBtn" class="export-button" type="button">Export CSV</button>
+              <button id="precapResetBtn" class="export-button" type="button">Reset Checklist</button>
+            </div>
+          </div>
+
+          <div class="precap-kpi-strip" aria-live="polite">
+            <div class="mlcc-kpi"><span>Applicable Criteria</span><strong id="precapKpiTotal">0</strong></div>
+            <div class="mlcc-kpi"><span>Pass / Accept</span><strong id="precapKpiPass">0</strong></div>
+            <div class="mlcc-kpi"><span>Marginal / Watch</span><strong id="precapKpiMarginal">0</strong></div>
+            <div class="mlcc-kpi"><span>Fail / Reject</span><strong id="precapKpiFail">0</strong></div>
+            <div class="mlcc-kpi"><span>Completion</span><strong id="precapKpiPct">0%</strong></div>
+            <div class="mlcc-kpi"><span>Lot Disposition</span><strong id="precapKpiDisposition" class="precap-disp-badge is-pending">IN PROGRESS</strong></div>
+          </div>
+
+          <div class="precap-controls-grid">
+            <label class="precap-field">
+              <span>Governing MIL-STD &amp; Assurance Tier</span>
+              <select id="precapProfileSelect"></select>
+            </label>
+            <label class="precap-field">
+              <span>Status Filter</span>
+              <select id="precapStatusFilter">
+                <option value="all">All Statuses</option>
+                <option value="pending">Pending Only</option>
+                <option value="pass">Pass / Accept Only</option>
+                <option value="marginal">Marginal / Watch Only</option>
+                <option value="fail">Fail / Reject Only</option>
+              </select>
+            </label>
+            <label class="precap-field">
+              <span>Search Criteria / Defect Keyword</span>
+              <input id="precapSearchInput" type="search" placeholder="e.g. ball, heel, 25%, FOD, epoxy, passivation…">
+            </label>
+            <label class="precap-field">
+              <span>Lot / Wafer / Part ID</span>
+              <input id="precapLotInput" type="text" placeholder="e.g. LOT-2026-041A · S/N 001">
+            </label>
+            <label class="precap-field">
+              <span>Inspector ID</span>
+              <input id="precapInspectorInput" type="text" placeholder="e.g. QC-114">
+            </label>
+          </div>
+
+          <div id="precapProfileBanner" class="precap-profile-banner"></div>
+          <div class="precap-wire-calc">
+            <label class="precap-field precap-wire-select-wrap">
+              <span>Wire Ø Threshold Calculator (mil / µm)</span>
+              <select id="precapWireDiamSelect">
+                <option value="0.7">0.70 mil (17.8 µm) — Fine Pitch Au</option>
+                <option value="1.0" selected>1.00 mil (25.4 µm) — Standard Au/Al</option>
+                <option value="1.25">1.25 mil (31.8 µm) — High-Current Au/Al</option>
+                <option value="1.5">1.50 mil (38.1 µm) — Power / Hybrid</option>
+                <option value="2.0">2.00 mil (50.8 µm) — Heavy Hybrid Al/Au</option>
+                <option value="5.0">5.00 mil (127.0 µm) — Discrete Power Al</option>
+                <option value="10.0">10.00 mil (254.0 µm) — Heavy Discrete Al</option>
+              </select>
+            </label>
+            <div id="precapWireCalcOut" class="precap-wire-out" aria-live="polite"></div>
+          </div>
+          <details class="precap-rulebook-details">
+            <summary>Standalone MIL-STD-883 / 750 Rulebook — Magnification, Rebond Authorization &amp; Cross-Referenced Methods</summary>
+            <div id="precapRulebook" class="precap-rulebook"></div>
+          </details>
+          <div id="precapStageNav" class="precap-stage-nav" role="navigation" aria-label="Pre-cap inspection stages"></div>
+          <div id="precapCriteriaList" class="precap-criteria-list"></div>
         </section>
       </section>
 

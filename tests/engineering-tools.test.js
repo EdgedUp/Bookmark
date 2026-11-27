@@ -715,14 +715,14 @@ test('decodePartOrStandardNumber decodes MIL-PRF-19500 discretes, M55342 resisto
 });
 
 test('compareSpecs, buildSpecRelationshipGraph, and export helpers evaluate deltas, critical gaps, and graph links', () => {
-  assert.ok(Data.SPEC_COMPARISON_PROFILES.length >= 32);
-  assert.ok(Data.SPEC_COMPARISON_PRESETS.length >= 9);
+  assert.ok(Data.SPEC_COMPARISON_PROFILES.length >= 42);
+  assert.ok(Data.SPEC_COMPARISON_PRESETS.length >= 13);
 
   const cmp = Tools.compareSpecs(Data.SPEC_COMPARISON_PROFILES, 'MIL-PRF-38535 (QML-V)', 'AEC-Q100');
   assert.ok(cmp);
   assert.equal(cmp.specA.id, 'MIL-PRF-38535 (QML-V)');
   assert.equal(cmp.specB.id, 'AEC-Q100');
-  assert.equal(cmp.rows.length, 16);
+  assert.equal(cmp.rows.length, 22);
   assert.ok(cmp.scoresA.screening === 5 && cmp.scoresB.screening === 1);
   assert.ok(cmp.upscreeningChecklist.length >= 3);
   assert.ok(cmp.counts.criticalGap >= 4, `Expected >= 4 critical gaps between QML-V and AEC-Q100, got ${cmp.counts.criticalGap}`);
@@ -750,8 +750,35 @@ test('compareSpecs, buildSpecRelationshipGraph, and export helpers evaluate delt
   assert.equal(graph.edges.length, graph.nodes.length - 1);
 });
 
+test('PrecapInspector covers 12 stages, 75 singular criteria across MIL-STD-883/750, and exports', () => {
+  const Precap = require(path.join(filesDir, 'precap-inspector.js'));
+  assert.equal(Precap.PRECAP_PROFILES.length, 6);
+  assert.equal(Precap.PRECAP_STAGES.length, 12);
+  assert.equal(Precap.PRECAP_CRITERIA.length, 75);
+  assert.equal(Precap.PRECAP_RULEBOOK.length, 3);
 
+  const wire = Precap.computeWireThresholds(1.0);
+  assert.equal(wire.wireUm, 25.4);
+  assert.match(wire.ballCondA, /2\.00 mil.*5\.00 mil/);
 
+  const condA = Precap.getCriteriaForProfile('2010A', 'all', 'all', '', {});
+  assert.ok(condA.length >= 45);
+  const hybridK = Precap.getCriteriaForProfile('2017K', 'all', 'all', '', {});
+  assert.ok(hybridK.some((c) => c.id === 'PC-36'));
+  const discrete = Precap.getCriteriaForProfile('750', 'all', 'all', '', {});
+  assert.ok(discrete.some((c) => c.id === 'PC-39' && c.id !== 'PC-04'));
 
+  const disp = { 'PC-01': 'pass', 'PC-04': 'fail' };
+  const summary = Precap.computeChecklistSummary('2010A', disp);
+  assert.equal(summary.counts.pass, 1);
+  assert.equal(summary.counts.fail, 1);
+  assert.equal(summary.lotStatus, 'REJECT / HOLD');
 
+  const md = Precap.exportPrecapReportMarkdown('2010A', disp, { 'PC-04': 'Scratch >25%' }, { lotId: 'L-100', inspector: 'QC-1' });
+  assert.match(md, /Pre-Cap Internal Visual Inspection Report/);
+  assert.match(md, /REJECT \/ HOLD/);
+  assert.match(md, /Scratch >25%/);
 
+  const csv = Precap.exportPrecapCsv('2010A', disp, { 'PC-04': '=SUM(1,2)' });
+  assert.match(csv, /"'=SUM\(1,2\)"/);
+});

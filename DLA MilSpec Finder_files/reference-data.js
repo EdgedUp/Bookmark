@@ -5588,6 +5588,242 @@
         { id: 'MIL-PRF-38535 (QML-V)', relation: 'sibling-ic' }
       ],
       appNotes: ['SNAA391', 'Microchip DOC1740']
+    },
+
+    /* --- 10. Relays & Switching --- */
+    {
+      id: 'MIL-PRF-39016',
+      ecosystem: 'DoD / DLA (Space / Military)',
+      domain: 'Connectors & Oscillators',
+      title: 'Relays, Electromagnetic, Established Reliability, General Specification for (TO-5 / Half-Size Crystal Can)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Established Reliability Hermetic Electromechanical Relay (FR levels M/P/R/S/L; ≤10 A low-level to 2 A).',
+      screeningFlow: '100% Run-In (10,000–100,000 cycles) + PIND (TM 2020) + 2-Axis X-Ray + Hermetic Seal (Fine/Gross Leak) + Low-Level Miss Testing + Contact Resistance + Coil/Operate/Release.',
+      lifeTestAndFailureRate: 'MIL-STD-690 / Group B/C: 100,000-cycle Life Test + Random Vibration (30g) + Shock (75g–100g).',
+      radiationAndELDRS: 'Electromechanical coil & gold-plated contacts; inherently TID/SEE-immune (verify coil driver electronics).',
+      terminationAndFinish: 'Au or SnPb (≥3% Pb) radial pins on welded hermetic metal can; zero pure Sn.',
+      dpaAndOutgassing: 'Hermetic welded metal can (zero outgassing); mandatory MIL-STD-1580 DPA for spaceflight.',
+      technologyLimits: 'Miniature TO-5 / crystal-can relays; watch contact chatter under pyroshock & low-level dry-circuit (<10 mA) miss-testing.',
+      deratingBaseline: 'EEE-INST-002 Level 1: 50%–75% contact current derating (inductive/capacitive loads derated harder); suppress coil back-EMF.',
+      keyGapsAndRisks: 'Standard ER relays omit space-level 100% PIND, 2-axis X-ray, and 100% low-level miss-testing unless specified by slash sheet / SOW.',
+      testMethods: ['MIL-STD-202 TM 204', 'MIL-STD-202 TM 213', 'MIL-STD-202 TM 112', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-83536', relation: 'sibling-high-current' },
+        { id: 'MIL-PRF-19500 (JANS)', relation: 'solid-state-alt' }
+      ],
+      appNotes: ['Glenair MIL-Aero Guide']
+    },
+    {
+      id: 'MIL-PRF-83536',
+      ecosystem: 'DoD / DLA (Mil-Aero)',
+      domain: 'Connectors & Oscillators',
+      title: 'Relays, Electromagnetic, Established Reliability, General Specification for (25 A to 50 A Power Relays)',
+      governingBody: 'DLA Land and Maritime',
+      rigorRank: 5,
+      qualificationModel: 'QPL Established Reliability High-Current Hermetic Relay (25 A–50 A, 28 VDC / 115 VAC 400 Hz).',
+      screeningFlow: '100% Run-In + Hermetic Seal (Fine/Gross Leak) + DWV/IR + Contact Drop + Operate/Release + PIND/X-Ray (for spaceflight tailoring).',
+      lifeTestAndFailureRate: '50,000–100,000 cycles at rated resistive/inductive/motor load + Vibration + High-G Shock + Rupture Test.',
+      radiationAndELDRS: 'Electromechanical contacts/coil; TID/SEE-immune.',
+      terminationAndFinish: 'SnPb solder-dipped pins or Ag/Au-plated heavy power terminals; hermetic steel/brass can.',
+      dpaAndOutgassing: 'Hermetic metal can; remove/verify any external insulating boot for ASTM E595 outgassing.',
+      technologyLimits: 'High-power main bus switching; 28 VDC arc quenching is far harder at high altitude/vacuum unless hermetically sealed.',
+      deratingBaseline: 'EEE-INST-002 / Avionics: 50%–70% rated load; never hot-switch capacitive bus loads without precharge.',
+      keyGapsAndRisks: 'Adding PIND & 2-axis X-Ray per MIL-STD-1580 is essential before flying 83536 relays on spacecraft power buses.',
+      testMethods: ['MIL-STD-202 TM 204', 'MIL-STD-202 TM 213', 'MIL-STD-202 TM 112', 'MIL-STD-1580'],
+      equivalents: [
+        { id: 'MIL-PRF-39016', relation: 'sibling-low-current' }
+      ],
+      appNotes: ['Vishay 50060']
+    },
+
+    /* --- 11. Space PMP & Launch Qualification --- */
+    {
+      id: 'NASA EEE-INST-002',
+      ecosystem: 'NASA',
+      domain: 'Space PMP & Qualification',
+      title: 'Instructions for EEE Parts Selection, Screening, Qualification, and Derating',
+      governingBody: 'NASA Goddard Space Flight Center (GSFC)',
+      rigorRank: 5,
+      qualificationModel: '3-Tier Spaceflight Assurance Framework (Level 1 = Highest/Zero-Deletion, Level 2 = Moderate Risk, Level 3 = High Risk/COTS).',
+      screeningFlow: 'Defines mandatory screening addenda (100% Burn-In, PIND, X-Ray, C-SAM, Hermeticity) and upscreening flows for PEMs across 16+ part families.',
+      lifeTestAndFailureRate: 'Requires QML/QPL qualification or full PEM Qualification Testing (HTOL, HAST, Temp Cycle, DPA).',
+      radiationAndELDRS: 'Mandates TID, ELDRS (TM 1019 Cond. D), and SEE (SEL/SEU/SET/SEB/SEGR) verification with RDM ≥2×.',
+      terminationAndFinish: 'Strictly prohibits pure matte Sn (>97% Sn) and Cadmium/Zinc finishes; mandates SnPb or Au-removal.',
+      dpaAndOutgassing: 'Mandatory MIL-STD-1580 DPA for Level 1/2 lots + ASTM E595 outgassing (TML ≤1.0%, CVCM ≤0.1%).',
+      technologyLimits: 'Covers ICs, hybrids, discretes, MLCCs (PME & BME), tantalum (MnO2/wet), resistors, magnetics, relays, crystals, connectors.',
+      deratingBaseline: 'Authoritative NASA derating tables (e.g., MLCC 50% VR, Tantalum 50% VR + 0.15 Ω/V, ICs TJ ≤105–110°C).',
+      keyGapsAndRisks: 'Umbrella selection/derating instruction; must be paired with individual MIL-PRF/SMD/GSFC specs for procurement.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-883 TM 1019', 'MIL-STD-1580', 'ASTM E595'],
+      equivalents: [
+        { id: 'ECSS-Q-ST-60C', relation: 'eu-counterpart' },
+        { id: 'MIL-STD-1547', relation: 'sibling-dod-space' },
+        { id: 'MIL-PRF-38535 (QML-V)', relation: 'governed-ic' }
+      ],
+      appNotes: ['SLYT532J', 'SGZT006', 'SBOA344', 'IR AN-999']
+    },
+    {
+      id: 'MIL-STD-1547',
+      ecosystem: 'DoD / Space Force',
+      domain: 'Space PMP & Qualification',
+      title: 'Electronic Parts, Materials, and Processes for Space and Launch Vehicles',
+      governingBody: 'U.S. Space Force / Aerospace Corp (SMC)',
+      rigorRank: 5,
+      qualificationModel: 'Strict Zero-Defect Space & Launch PMP Control (QML-V, JANS, MIL-PRF-123, MIL-STD-981, Level T passives).',
+      screeningFlow: 'Mandates 100% Class S / JANS / Level T screening with zero unapproved waivers; full wafer-lot traceability.',
+      lifeTestAndFailureRate: 'Requires established-reliability / space-grade life testing + SLDC (Single Lot Date Code) control.',
+      radiationAndELDRS: 'Full RHA (TID/ELDRS/SEE) per mission orbit + mandatory latchup-free or current-limited protection.',
+      terminationAndFinish: 'Prohibits pure tin, cadmium, zinc, mercury, and silicone contamination; requires SnPb / non-whisker finishes.',
+      dpaAndOutgassing: 'Mandatory MIL-STD-1580 DPA on every flight lot + ASTM E595 outgassing + TM 1018 RGA.',
+      technologyLimits: 'Historically excludes PEMs/COTS for Class A NSS payloads (or requires formal SMC-S-016 / TOR upscreening).',
+      deratingBaseline: 'Strict MIL-STD-1547 / TOR derating (even tighter than EEE-INST-002 Level 2 on TJ and voltage stress).',
+      keyGapsAndRisks: 'Stricter on PEM exclusion and wafer-lot homogeneity than NASA EEE-INST-002 Level 2/3 or NewSpace COTS.',
+      testMethods: ['MIL-STD-883 TM 5004', 'MIL-STD-750 TM 1019', 'MIL-STD-1580', 'ASTM E595'],
+      equivalents: [
+        { id: 'NASA EEE-INST-002', relation: 'nasa-counterpart' },
+        { id: 'ECSS-Q-ST-60C', relation: 'eu-counterpart' },
+        { id: 'MIL-STD-1540 / SMC-S-016', relation: 'companion-env' }
+      ],
+      appNotes: ['SLYT532J', 'IR AN-999', 'ST AN5666']
+    },
+    {
+      id: 'MIL-STD-1540 / SMC-S-016',
+      ecosystem: 'DoD / Space Force',
+      domain: 'Environmental & EMI/EMC',
+      title: 'Test Requirements for Launch, Upper-Stage, and Space Vehicles',
+      governingBody: 'U.S. Space Force / Aerospace Corp (SMC)',
+      rigorRank: 5,
+      qualificationModel: 'Spacecraft & Launch Vehicle Environmental Qualification, Protoflight, and Acceptance Test Standard.',
+      screeningFlow: 'Unit/Box Acceptance: Random Vibration (launch PSD), Acoustic, Pyroshock, Thermal Vacuum (TVAC, 4–8 cycles), EMI/EMC.',
+      lifeTestAndFailureRate: 'Qualification (+6 dB vib, +10°C TVAC margin) vs. Protoflight (+3 dB vib, +5°C margin) vs. Acceptance.',
+      radiationAndELDRS: 'Covers spaceflight thermal-vacuum & launch dynamics; ionizing radiation addressed via MIL-STD-1547 / EEE-INST-002.',
+      terminationAndFinish: 'TVAC & Acoustic/Pyroshock validate solder joints, conformal coat, and connector retention.',
+      dpaAndOutgassing: 'Requires thermal-vacuum bakeout & witness-plate QCM outgassing verification.',
+      technologyLimits: 'Spacecraft/launch vehicle box & subsystem level (replaces MIL-STD-810H for orbital/launch environments).',
+      deratingBaseline: 'Requires ≥10°C thermal margin in TVAC survival/operational cycles.',
+      keyGapsAndRisks: 'MIL-STD-810H does NOT cover orbital Thermal Vacuum (TVAC) or launch acoustic/pyroshock — SMC-S-016 / NASA GEVS is required.',
+      testMethods: ['SMC-S-016 TVAC', 'MIL-STD-810H TM 514.8', 'MIL-STD-461G'],
+      equivalents: [
+        { id: 'MIL-STD-810H', relation: 'terrestrial-counterpart' },
+        { id: 'MIL-STD-1547', relation: 'companion-pmp' }
+      ],
+      appNotes: ['Glenair MIL-Aero Guide', 'ST AN2984']
+    },
+
+    /* --- 12. Counterfeit, Safety & ESD --- */
+    {
+      id: 'SAE AS5553',
+      ecosystem: 'Aerospace & Counterfeit',
+      domain: 'Counterfeit, Safety & ESD',
+      title: 'Counterfeit Electrical, Electronic, and Electromechanical (EEE) Parts; Avoidance, Detection, Mitigation, and Disposition',
+      governingBody: 'SAE International',
+      rigorRank: 5,
+      qualificationModel: 'Organizational Counterfeit Control Plan (OCM/AD priority, DFARS 252.246-7007 compliance, GIDEP reporting).',
+      screeningFlow: 'Mandates risk-based incoming inspection & test escalation (invoking SAE AS6171B when non-franchised/broker sources are used).',
+      lifeTestAndFailureRate: 'Requires supplier traceability back to OCM/OEM, lot-code verification, and quarantine/scrap of suspect parts.',
+      radiationAndELDRS: 'Prevents remarked commercial/used dies from entering RHA/QML flight builds.',
+      terminationAndFinish: 'Requires XRF / solderability / finish verification to catch re-tinned or remark-blacktopped leads.',
+      dpaAndOutgassing: 'Invokes decapsulation, X-Ray, and C-SAM via AS6171B for high-risk suspect lots.',
+      technologyLimits: 'Process & supply-chain governance standard (applies to all EEE commodities).',
+      deratingBaseline: 'Eliminates unverified/salvaged parts that invalidate derating & MTBF assumptions.',
+      keyGapsAndRisks: 'AS5553 is the management/flow-down standard; AS6171B provides the actual physical/electrical test methods.',
+      testMethods: ['SAE AS6171B', 'MIL-STD-1580', 'GIDEP'],
+      equivalents: [
+        { id: 'SAE AS6171B', relation: 'companion-test' },
+        { id: 'NASA EEE-INST-002', relation: 'companion-pmp' }
+      ],
+      appNotes: ['SBOA344', 'IR AN-999']
+    },
+    {
+      id: 'SAE AS6171B',
+      ecosystem: 'Aerospace & Counterfeit',
+      domain: 'Counterfeit, Safety & ESD',
+      title: 'Test Methods Standard; General Requirements, Suspect/Counterfeit, Electrical, Electronic, and Electromechanical Parts',
+      governingBody: 'SAE International',
+      rigorRank: 5,
+      qualificationModel: 'Risk-Based Test & Authentication Standard (defines Minimum Test Levels by Supply-Chain Risk Level).',
+      screeningFlow: 'External Visual (AS6171/2), XRF Lead Finish (/3), X-Ray (/5), C-SAM (/6), Delid/Decap (/4), Electrical (/7), SEM/FTIR (/8).',
+      lifeTestAndFailureRate: 'Targets detection of remarked, blacktopped, salvaged, cloned, or re-tinned counterfeit lots.',
+      radiationAndELDRS: 'Die-marking & wafer-fab verification via decapsulation prevents fake RHA claims.',
+      terminationAndFinish: 'XRF alloy check catches pure-Sn re-tinning disguised as SnPb or altered lead finishes.',
+      dpaAndOutgassing: 'Overlaps with MIL-STD-1580 DPA (X-ray, C-SAM, decap, bond-pull) for authentication.',
+      technologyLimits: 'Requires golden sample / OCM datasheet baseline for accurate die & electrical comparison.',
+      deratingBaseline: 'Authentication gate before lot acceptance or upscreening.',
+      keyGapsAndRisks: 'Visual/acetone-swab alone misses sophisticated clones; AS6171B requires X-Ray + XRF + decap + electrical for high-risk brokers.',
+      testMethods: ['SAE AS6171/2', 'SAE AS6171/3', 'SAE AS6171/4', 'SAE AS6171/5'],
+      equivalents: [
+        { id: 'SAE AS5553', relation: 'governing-umbrella' },
+        { id: 'MIL-STD-1580', relation: 'companion-dpa' }
+      ],
+      appNotes: ['ST AN5666', 'IR AN-999']
+    },
+    {
+      id: 'RTCA DO-254',
+      ecosystem: 'Avionics',
+      domain: 'Counterfeit, Safety & ESD',
+      title: 'Design Assurance Guidance for Airborne Electronic Hardware (DAL A–E)',
+      governingBody: 'RTCA / EUROCAE (ED-80)',
+      rigorRank: 5,
+      qualificationModel: 'Airborne Hardware Design Assurance Lifecycle (FPGAs, ASICs, PLDs, COTS boards; DAL A Catastrophic → DAL E No Effect).',
+      screeningFlow: 'Requirements capture, conceptual/detailed design, verification (simulation, formal, hardware-in-loop), elemental analysis, CM/QA.',
+      lifeTestAndFailureRate: 'Paired with SAE ARP4754B / ARP4761A FMEA/FTA quantitative failure-rate budgets (10⁻⁹/fh for DAL A).',
+      radiationAndELDRS: 'Atmospheric neutron SEU/SEL analysis required per IEC 62396 for high-altitude avionics FPGAs/SRAMs.',
+      terminationAndFinish: 'Hardware environmental/finish compliance delegated to RTCA DO-160G & IPC-6012/J-STD-001.',
+      dpaAndOutgassing: 'Delegates component physical quality to PMP / ECMP (IEC 62239).',
+      technologyLimits: 'Focuses on deterministic complex electronics (COTS IP cores & errata management are major certification hurdles).',
+      deratingBaseline: 'Requires formal component derating & thermal stress analysis in Hardware Verification artifacts.',
+      keyGapsAndRisks: 'DO-254 governs *design assurance* (not part-level burn-in/DPA); must be paired with DO-160G & IEC 62239.',
+      testMethods: ['RTCA DO-160G', 'SAE ARP4761A', 'IEC 62396'],
+      equivalents: [
+        { id: 'ISO 26262:2018', relation: 'automotive-counterpart' },
+        { id: 'RTCA DO-160G', relation: 'companion-env' }
+      ],
+      appNotes: ['Microchip AC459', 'Microchip AN6498']
+    },
+    {
+      id: 'ISO 26262:2018',
+      ecosystem: 'Automotive',
+      domain: 'Counterfeit, Safety & ESD',
+      title: 'Road Vehicles — Functional Safety (ASIL A–D, Hardware Architectural Metrics SPFM/LFM/PMHF)',
+      governingBody: 'International Organization for Standardization (ISO)',
+      rigorRank: 4,
+      qualificationModel: 'Automotive Functional Safety Lifecycle (ASIL A–D; Part 5 Hardware Design & Part 11 Semiconductors).',
+      screeningFlow: 'FMEA / FMEDA, Single-Point Fault Metric (SPFM ≥99% ASIL D), Latent-Fault Metric (LFM ≥90%), PMHF (<10 FIT ASIL D).',
+      lifeTestAndFailureRate: 'Uses IEC TR 62380 / SN 29500 / FIT mission-profile calculations (HTOL + Arrhenius) for random hardware failures.',
+      radiationAndELDRS: 'Part 11 addresses terrestrial alpha-particle & cosmic-ray soft-error rates (SER FIT), not space TID/ELDRS.',
+      terminationAndFinish: 'Delegates passive/IC physical qualification to AEC-Q100/Q101/Q200 (matte Sn allowed).',
+      dpaAndOutgassing: 'No space DPA or ASTM E595 outgassing.',
+      technologyLimits: 'Designed for automotive 15-year road-vehicle lifecycle; relies on redundancy/diagnostics (ECC, lockstep) for ASIL D.',
+      deratingBaseline: 'Automotive OEM thermal/voltage derating + FIT mission-profile budgeting.',
+      keyGapsAndRisks: 'ASIL D (10⁻⁸/h) is 10× less stringent than Avionics DAL A (10⁻⁹/fh) and does NOT cover space radiation or pure-Sn whiskers.',
+      testMethods: ['SPRABY3 FIT', 'AEC-Q100', 'IEC 61508'],
+      equivalents: [
+        { id: 'RTCA DO-254', relation: 'avionics-counterpart' },
+        { id: 'AEC-Q100', relation: 'companion-ic' }
+      ],
+      appNotes: ['SPRABY3', 'SBFA011', 'SNAA391']
+    },
+    {
+      id: 'ANSI/ESD S20.20-2021',
+      ecosystem: 'ESD & Workmanship',
+      domain: 'Counterfeit, Safety & ESD',
+      title: 'For the Development of an Electrostatic Discharge Control Program for Protection of Electrical and Electronic Parts, Assemblies and Equipment',
+      governingBody: 'EOS/ESD Association, Inc. (ESDA)',
+      rigorRank: 4,
+      qualificationModel: 'Facility & Process ESD Control Certification (Administrative + Technical Requirements: Grounding, EPA, Ionization, Packaging).',
+      screeningFlow: 'Daily wrist-strap/footwear verification, periodic surface resistance (<1×10⁹ Ω), charge-decay (<2 s) & offset voltage (±35 V) audits.',
+      lifeTestAndFailureRate: 'Continuous process compliance audits to protect HBM (<100 V) & CDM (<250 V) sensitive devices.',
+      radiationAndELDRS: 'N/A (manufacturing/handling ESD control).',
+      terminationAndFinish: 'Requires dissipative/shielding packaging & grounded tools during PCB assembly and DPA handling.',
+      dpaAndOutgassing: 'Verify ESD bag/tray outgassing & non-sloughing cleanliness for space cleanrooms.',
+      technologyLimits: 'Protects *unpowered* components during handling/assembly (HBM/CDM) — does NOT cover *powered* system IEC 61000-4-2.',
+      deratingBaseline: 'Mandatory EPA controls whenever handling Class 0 (<250 V HBM / <125 V CDM) RF/GaN/CMOS parts.',
+      keyGapsAndRisks: 'ANSI/ESD S20.20 covers factory handling (HBM/CDM); system-level connector ESD requires IEC 61000-4-2 / DO-160G Sec 25 TVS design.',
+      testMethods: ['JS-001 (HBM)', 'JS-002 (CDM)', 'MIL-STD-883 TM 3015', 'IEC 61000-4-2'],
+      equivalents: [
+        { id: 'J-STD-001ES', relation: 'companion-assembly' }
+      ],
+      appNotes: ['SSZB130', 'SLYT492', 'SLVAFR3', 'ST AN5612', 'NXP AN10897']
     }
   ];
 
@@ -5600,6 +5836,10 @@
     { id: 'res_chip_herm', label: 'MIL-PRF-55342 vs MIL-PRF-55182 (Chip vs Hermetic Film)', a: 'MIL-PRF-55342', b: 'MIL-PRF-55182' },
     { id: 'mag_981_27', label: 'MIL-STD-981 vs MIL-PRF-27 (Space vs Mil Magnetics)', a: 'MIL-STD-981', b: 'MIL-PRF-27' },
     { id: 'conn_38999_83513', label: 'MIL-DTL-38999 vs MIL-DTL-83513 (Circular vs Micro-D)', a: 'MIL-DTL-38999', b: 'MIL-DTL-83513' },
+    { id: 'relay_39016_83536', label: 'MIL-PRF-39016 vs MIL-PRF-83536 (TO-5 vs 25A Relay)', a: 'MIL-PRF-39016', b: 'MIL-PRF-83536' },
+    { id: 'space_nasa_ecss', label: 'NASA EEE-INST-002 vs ECSS-Q-ST-60C (NASA vs ESA)', a: 'NASA EEE-INST-002', b: 'ECSS-Q-ST-60C' },
+    { id: 'env_1540_810', label: 'MIL-STD-1540 / SMC-S-016 vs MIL-STD-810H (Space vs Ground)', a: 'MIL-STD-1540 / SMC-S-016', b: 'MIL-STD-810H' },
+    { id: 'safety_254_26262', label: 'RTCA DO-254 vs ISO 26262:2018 (DAL vs ASIL)', a: 'RTCA DO-254', b: 'ISO 26262:2018' },
     { id: 'emc_461_160', label: 'MIL-STD-461G vs RTCA DO-160G (DoD EMI vs Avionics)', a: 'MIL-STD-461G', b: 'RTCA DO-160G' }
   ];
 
