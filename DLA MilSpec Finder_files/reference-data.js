@@ -262,7 +262,8 @@
     'Automotive',
     'ESD & workmanship',
     'Texas Instruments App Notes',
-    'Vendor Application Notes'
+    'Vendor Application Notes',
+    'Space & Hi-Rel App Notes'
   ];
 
   var STATIC_INDUSTRY_REFERENCES = [
@@ -1490,6 +1491,239 @@
       revision: 'TDK/EPCOS Processing · Verify latest revision on tdk-electronics.tdk.com',
       keywords: 'TDK EPCOS ferrite processing winding bonding thermal shock magnetics',
       url: 'https://www.tdk-electronics.tdk.com/download/531538/67fa2f237fae90fab6f31f4a10f42772/pdf-processingnotes.pdf'
+    },
+
+    /* ---------- Space & Hi-Rel Vendor Application Notes ---------- */
+    {
+      number: 'IR AN-999',
+      title: "International Rectifier's Total Dose Radiation Hardness Assurance (RHA) Test Program",
+      summary: 'Explains MIL-PRF-19500 & MIL-STD-750 TM 1019 Cond. A wafer-lot sampling, bias schemes, and total ionizing dose (TID) disposition for rad-hard MOSFETs.',
+      publisher: 'Infineon (IR HiRel)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN-999 · Verify latest revision on infineon.com',
+      keywords: 'IR HiRel RHA MIL-PRF-19500 MIL-STD-750 TM 1019 TID radiation MOSFET',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-international-rectifiers-total-dose-radiation-hardness-assurance-rha-test-program-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon AN010144',
+      title: 'Minimize PCB Thermal Stresses and ESD Events with Rad Hard SMD-0.2e',
+      summary: 'Details alumina-based SMD-0.2e rad-hard discrete packaging, CTE mismatch mitigation, and MIL-PRF-19500 QCI vibration, shock, and temp-cycle survival.',
+      publisher: 'Infineon (IR HiRel)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN010144 · Verify latest revision on infineon.com',
+      keywords: 'IR HiRel SMD-0.2e rad hard MIL-PRF-19500 QCI thermal stress CTE ESD',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-an010144-minimize-pcb-thermal-stresses-and-esd-events-with-the-rad-hard-smd-0-2e-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon AN224438',
+      title: 'PowIR-SMD for Medium Voltage Rad Hard GaN Power Transistors',
+      summary: 'Covers MIL-PRF-19500 space-grade GaN power transistor packaging, gate-drive parasitics, and thermal dissipation in satellite power architectures.',
+      publisher: 'Infineon (IR HiRel)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN224438 · Verify latest revision on infineon.com',
+      keywords: 'IR HiRel PowIR-SMD rad hard GaN MIL-PRF-19500 space power',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-an224438-powir-smd-for-medium-voltage-rad-hard-gan-power-transistors-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon SMD-0.5e',
+      title: 'Solve PCB Thermal Expansion Issues with New Rad Hard Discrete Package (SMD-0.5e)',
+      summary: 'Analyzes CTE mismatch on satellite boards for SMD-0.5 rad-hard MOSFETs and strain-relief copper ribbon/lead options.',
+      publisher: 'Infineon (IR HiRel)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'Infineon HiRel AN · Verify latest revision on infineon.com',
+      keywords: 'IR HiRel SMD-0.5e CTE thermal expansion satellite PCB rad hard MOSFET',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-smd-05e-solve-pcb-thermal-expansion-issues-with-new-rad-hard-discrete-package-applicationnotes-en.pdf'
+    },
+    {
+      number: 'Infineon Si vs GaN HiRel',
+      title: 'Design Considerations: Trade-Offs Between Si and GaN in High-Reliability Applications',
+      summary: 'Compares radiation-hardened silicon MOSFETs vs. GaN HEMTs for space and avionics converters (SEE, TID, switching loss, and gate-drive margin).',
+      publisher: 'Infineon (IR HiRel)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'Infineon HiRel AN · Verify latest revision on infineon.com',
+      keywords: 'Si vs GaN HiRel space radiation SEE TID switching loss',
+      url: 'https://www.infineon.com/assets/row/public/documents/24/42/infineon-design-considerations-understanding-the-trade-offs-between-si-and-gan-in-high-reliability-applications-applicationnotes-en.pdf'
+    },
+    {
+      number: 'AVX Rad-Tol Caps',
+      title: 'Radiation Tolerance of Tantalum & Ceramic Capacitors',
+      summary: 'Evaluates MIL-PRF-39006/33 hermetic wet tantalum and Class I/II (X7R) MLCC performance under high-energy radiation for aerospace and space.',
+      publisher: 'KYOCERA AVX',
+      kind: 'Technical paper',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'KYOCERA AVX · Verify latest revision on kyocera-avx.com',
+      keywords: 'AVX radiation tolerance tantalum MIL-PRF-39006 MLCC X7R space',
+      url: 'https://www.kyocera-avx.com/docs/techinfo/Application-Based/Radiation-Tolerance-Tantalum-&-Ceramic-Capacitors.pdf'
+    },
+    {
+      number: 'AVX Tantalum Reliability',
+      title: 'High-Temperature & High-Reliability Tantalum Capacitors (175°C & Surge Screening)',
+      summary: 'Covers 100% dynamic multiple-surge screening, thermal shock (-55/+175°C), and Weibull/accelerated reliability for hi-rel MnO2 tantalum capacitors.',
+      publisher: 'KYOCERA AVX',
+      kind: 'Technical paper',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'KYOCERA AVX · Verify latest revision on kyocera-avx.com',
+      keywords: 'AVX tantalum reliability surge screening 175C Weibull hi-rel',
+      url: 'https://www.kyocera-avx.com/docs/techinfo/Tantalum-NiobiumCapacitors/tantcapt.pdf'
+    },
+    {
+      number: 'AVX Ta vs MLCC',
+      title: 'Tantalum Capacitors Characteristics & Component Comparison (vs. MLCC)',
+      summary: 'Contrasts MnO2/polymer tantalum and niobium oxide (fail-open) against MLCCs on DC bias capacitance loss, piezoelectric noise, and vibration.',
+      publisher: 'KYOCERA AVX',
+      kind: 'Technical paper',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'KYOCERA AVX · Verify latest revision on kyocera-avx.com',
+      keywords: 'AVX tantalum MLCC DC bias piezoelectric niobium oxide vibration',
+      url: 'https://www.kyocera-avx.com/docs/techinfo/Tantalum-NiobiumCapacitors/Tantalum-Capacitors-Characteristics-and-Component.pdf'
+    },
+    {
+      number: 'ST AN2984',
+      title: 'Minimizing SET-Related Effects on the Output of a Voltage Linear Regulator (RHFL4913A)',
+      summary: 'Analyzes heavy-ion Single-Event Transients (SET) on rad-hard linear regulators and demonstrates output RC + 60 µF filtering for FPGA rails.',
+      publisher: 'STMicroelectronics',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN2984 · Verify latest revision on st.com',
+      keywords: 'ST RHFL4913A SET single event transient heavy ion LDO space FPGA',
+      url: 'https://www.st.com/resource/en/application_note/an2984-minimizing-the-setrelated-effects-on-the-output-of-a-voltage-linear-regulator-stmicroelectronics.pdf'
+    },
+    {
+      number: 'ST AN5666',
+      title: 'ST Space Products in Die Form (PAT, GPAT, WLQ & RHA)',
+      summary: 'Explains Part Average Testing (PAT), Geographical PAT (GPAT), Wafer Lot Qualification (WLQ), and RHA sampling for space bare-die hybrids.',
+      publisher: 'STMicroelectronics',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN5666 · Verify latest revision on st.com',
+      keywords: 'ST space bare die PAT GPAT WLQ RHA hybrid microcircuit',
+      url: 'https://www.st.com/resource/en/application_note/an5666-st-space-products-in-die-form-stmicroelectronics.pdf'
+    },
+    {
+      number: 'Microchip AC459',
+      title: 'LX7730 Interface Reference Design Using RTG4 Radiation-Tolerant FPGA',
+      summary: 'Reference design interfacing the RTG4 spaceflight FPGA to the LX7730 rad-hard spacecraft telemetry/actuator controller via parity-protected SPI.',
+      publisher: 'Microchip Technology',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AC459 · Verify latest revision on microchip.com',
+      keywords: 'Microchip RTG4 LX7730 spaceflight FPGA telemetry SPI rad-tolerant',
+      url: 'https://www.microchip.com/content/dam/mchp/documents/FPGA/ApplicationNotes/ApplicationNotes/AC459_LX7730_Interface_Reference_Design%20_Using%20_RTG4_rev1_1.pdf'
+    },
+    {
+      number: 'Microchip AN6498',
+      title: 'Temperature and Voltage Sensor (TVS) in PolarFire & RT PolarFire FPGAs',
+      summary: 'Characterizes on-die temperature and voltage sensor accuracy across thermal chambers for RT PolarFire radiation-tolerant space FPGAs.',
+      publisher: 'Microchip Technology',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN6498 · Verify latest revision on microchip.com',
+      keywords: 'Microchip RT PolarFire FPGA temperature voltage sensor space telemetry',
+      url: 'https://www.microchip.com/content/dam/mchp/documents/FPGA/ApplicationNotes/ApplicationNotes/PolarFire_RTPolarFire_FPGA_Temperature_and_Voltage_Sensor_AN6498.pdf'
+    },
+    {
+      number: 'Vishay 40135',
+      title: 'Tantalum Capacitors and Moisture Sensitivity (CWR06 / CWR16 / CWR26 MSL 1)',
+      summary: 'Explains MSL ratings and reflow precautions for military CWR06, CWR16, and CWR26 conformal-coated tantalum chip capacitors.',
+      publisher: 'Vishay',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'Doc 40135 · Verify latest revision on vishay.com',
+      keywords: 'Vishay tantalum MSL 1 CWR06 CWR16 CWR26 moisture sensitivity reflow',
+      url: 'https://www.vishay.com/docs/40135/tantcapsandsensitivity.pdf'
+    },
+    {
+      number: 'Vishay SG2090',
+      title: 'Military & Aerospace Passive Components Selection Guide',
+      summary: 'Overview of Vishay QPL/SCD capabilities across MIL-PRF-39003, 39006, 55365, 123, and 55681 capacitors, custom magnetics, and hi-rel resistors.',
+      publisher: 'Vishay',
+      kind: 'Selection guide',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'SG2090 · Verify latest revision on vishay.com',
+      keywords: 'Vishay military aerospace QPL MIL-PRF-39003 39006 55365 123 55681',
+      url: 'https://www.vishay.com/docs/49605/sg2090-2404-military_space_passive_components.pdf'
+    },
+    {
+      number: 'Renesas AN9867',
+      title: 'End of Life Derating: A Necessity or Overkill',
+      summary: 'Intersil/Renesas reliability analysis of burn-in, 1000–3000 h life testing at 125°C, post-radiation parameter drift, and end-of-life design margins.',
+      publisher: 'Renesas (Intersil)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN9867 · Verify latest revision on renesas.com',
+      keywords: 'Renesas Intersil AN9867 end of life derating burn-in post-radiation drift',
+      url: 'https://www.renesas.com/en/document/apn/an9867-end-life-derating-necessity-or-overkill'
+    },
+    {
+      number: 'Renesas AN1785',
+      title: 'ISL70417SEH Radiation-Tolerant Op-Amp SEE / SET Heavy-Ion Test Report',
+      summary: 'Heavy-ion SET cross-section vs. LET curves at ±5V and ±15V with 90% confidence intervals for rad-tolerant precision op-amps.',
+      publisher: 'Renesas (Intersil)',
+      kind: 'Radiation test report',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN1785 · Verify latest revision on renesas.com',
+      keywords: 'Renesas Intersil ISL70417SEH SET SEE heavy ion LET cross section',
+      url: 'https://www.renesas.com/en/doc/test-reports/see/an1785.pdf'
+    },
+    {
+      number: 'Frontgrade AN-MEM-004',
+      title: 'SEFI Work-Arounds for Radiation-Hardened MRAM (UT8MRxM8)',
+      summary: 'System-level Single-Event Functional Interrupt (SEFI) detection and recovery strategies (watchdog, Reed-Solomon EDAC, power-cycle) for space MRAM.',
+      publisher: 'Frontgrade (Cobham / Aeroflex)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN-MEM-004 · Verify latest revision on frontgrade.com',
+      keywords: 'Frontgrade Cobham Aeroflex MRAM SEFI EDAC Reed-Solomon space memory',
+      url: 'https://www.frontgrade.com/sites/default/files/documents/App-Note-UT8MRxM8-SEFI-Workarounds%20r1.0.1.pdf'
+    },
+    {
+      number: 'Frontgrade UT700',
+      title: 'Enabling the Ethernet MAC Controller on UT700 LEON3FT Rad-Hard Processor',
+      summary: 'Hardware/software initialization sequence and C driver flow for the MII Ethernet MAC on the UT700 LEON3FT spaceflight microcontroller.',
+      publisher: 'Frontgrade (Cobham / Aeroflex)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'UT700 AN · Verify latest revision on frontgrade.com',
+      keywords: 'Frontgrade UT700 LEON3FT rad-hard processor Ethernet MAC MII',
+      url: 'https://www.frontgrade.com/sites/default/files/documents/app-note-ut700-enableethernetmaccontroller.pdf'
+    },
+    {
+      number: 'Glenair MIL-Aero Guide',
+      title: 'MIL-Aero Connector Reference Guide (D38999, Outgassing & Space Interconnects)',
+      summary: 'Essential reference for MIL-DTL-38999, hermetic feed-throughs, NASA/ESA space-grade outgassing properties, and military aerospace interconnect selection.',
+      publisher: 'Glenair',
+      kind: 'Reference guide',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'Glenair QwikConnect · Verify latest revision on glenair.com',
+      keywords: 'Glenair MIL-DTL-38999 connector outgassing NASA ESA hermetic space',
+      url: 'https://www.glenair.com/qwikconnect/2019/pdf/mil-aero-connector-reference-guide.pdf'
+    },
+    {
+      number: 'TE D38999 White Paper',
+      title: 'MIL-DTL-38999: Connecting the Past to the Future of Military Aviation',
+      summary: 'Technical white paper on MIL-DTL-38999 harsh-environment circular connectors, high-speed inserts, shielding, and aerospace evolution.',
+      publisher: 'TE Connectivity',
+      kind: 'White paper',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'TE Connectivity · Verify latest revision on te.com',
+      keywords: 'TE Connectivity MIL-DTL-38999 military aviation circular connector',
+      url: 'https://www.te.com/content/dam/te-com/documents/aerospace-defense-and-marine/white-papers/ConnectingPastToFuture.ScottMiller-Whitepaper.pdf'
+    },
+    {
+      number: 'ADI AN-0971',
+      title: 'Recommendations for Control of Radiated Emissions with isoPower Devices',
+      summary: 'PCB stackup, ground-plane stitching capacitance, edge guarding, and dipole EMI mitigation across isolation barriers.',
+      publisher: 'Analog Devices (ADI)',
+      kind: 'Application note',
+      category: 'Space & Hi-Rel App Notes',
+      revision: 'AN-0971 · Verify latest revision on analog.com',
+      keywords: 'ADI AN-0971 isoPower isolated DC-DC EMI stitching capacitance CISPR',
+      url: 'https://www.analog.com/en/resources/app-notes/an-0971.html'
     }
   ];
 
