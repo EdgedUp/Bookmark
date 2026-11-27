@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-v43';
+const CACHE_NAME = 'dla-milspec-finder-v44';
 const ASSETS = [
   './',
   './index.html',
@@ -21,6 +21,8 @@ const ASSETS = [
   './DLA%20MilSpec%20Finder_files/precap-images/precap_ball_bonds.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_die_attach.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_discrete_power.jpg',
+  './DLA%20MilSpec%20Finder_files/precap-images/precap_epoxy_bleedout.jpg',
+  './DLA%20MilSpec%20Finder_files/precap-images/precap_epoxy_staking.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_fod_sealring.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_hybrid_passives.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_hybrid_thickfilm.jpg',
@@ -28,6 +30,7 @@ const ASSETS = [
   './DLA%20MilSpec%20Finder_files/precap-images/precap_mmic_rf.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_passivation_cracks.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_passive_elements.jpg',
+  './DLA%20MilSpec%20Finder_files/precap-images/precap_slc_rf_cap.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_wedge_bonds.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_wire_routing.jpg',
   './DLA%20MilSpec%20Finder_files/finder.js'

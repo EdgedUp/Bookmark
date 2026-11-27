@@ -1472,6 +1472,168 @@
       marginalText: 'Faint component marking verified via traveler reel/waffle-pack traceability.',
       failText: 'Unqualified/mismatched element lot, wrong component value, or missing BOM link.',
       diagram: 'final_signoff'
+    },
+
+    // MIL-PRF-38534 HYBRID EPOXIES & PASSIVES DEEP-DIVE (PC-86..PC-95)
+    {
+      id: 'PC-86',
+      stageId: 'hybrid',
+      title: 'Hybrid Non-Conductive Structural Staking Epoxy (Inductors / Tall Parts)',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique',
+      condA: 'Class K: Continuous amber/clear staking fillet locking heavy inductors/transformers/crystals to substrate; zero uncured chalkiness, voids, or pad bleed.',
+      condB: 'Class H: Secure mechanical fillet on >=2 opposite sides; zero encroachment on wire-bond/solder pads.',
+      lookFor: 'Inspect structural staking epoxy around tall magnetics and crystals for unmixed/chalky zones, large outgassing craters, or resin creeping onto Au bond pads.',
+      acceptText: 'Smooth, glossy cured staking fillet locking component to alumina; pads clean.',
+      marginalText: 'Minor fillet asymmetry or tiny surface micro-bubble (<2 mil) with full mechanical lock.',
+      failText: 'Chalky/uncured epoxy, large void craters, lifted component side, or epoxy on bond pad.',
+      diagram: 'getter_attach'
+    },
+    {
+      id: 'PC-87',
+      stageId: 'hybrid',
+      title: 'Hybrid Conductive Silver / Gold Epoxy on Passives & Substrates',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14 §3.3',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + Oblique',
+      illum: 'Oblique + Darkfield',
+      condA: 'Class K: >=75% end-cap/perimeter conductive epoxy fillet; zero under-body bridging, Ag-epoxy stringers, or satellite balls.',
+      condB: 'Class H: >=50% end-cap conductive epoxy wetting; zero bridging between terminations.',
+      lookFor: 'Check conductive Ag/Au epoxy fillets on hybrid chip resistors, MLCCs, and substrates for starved corners, under-body shorts, or dispense stringers.',
+      acceptText: 'Uniform metallic silver/gold epoxy fillet 25%–75% height; clean gap under body.',
+      marginalText: 'Minor fillet height variation (25%–35%) with continuous end-cap wetting.',
+      failText: 'Under-body conductive epoxy bridge, stringer/ball FOD, or <25% starved fillet.',
+      diagram: 'epoxy_stringer'
+    },
+    {
+      id: 'PC-88',
+      stageId: 'hybrid',
+      title: 'Hybrid Tantalum Chip Capacitor (MIL-PRF-55365 / CWR) Inspection',
+      ref: 'MIL-PRF-38534 · MIL-PRF-55365 · TM 2017.14',
+      profiles: ['2017K', '2017H', '2032'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique + Brightfield',
+      condA: 'Class K: Anode polarity band/bevel matches + pad; >=50%–75% riser/end-cap fillet; zero molded body cracks or under-body bridging.',
+      condB: 'Class H: Correct anode polarity; >=25% fillet wetting; zero body cracks.',
+      lookFor: 'Verify white/laser anode polarity bar on CWR tantalum chips matches substrate + mark, and inspect anode riser weld and end-cap wetting.',
+      acceptText: 'Correct anode polarity, clean riser weld, shiny concave fillets, intact molded body.',
+      marginalText: 'Minor 10% lateral pad offset with full end-cap fillet and clear polarity.',
+      failText: 'Reversed polarity, starved anode riser joint, cracked molded case, or under-body bridge.',
+      diagram: 'hybrid_chip_solder'
+    },
+    {
+      id: 'PC-89',
+      stageId: 'hybrid',
+      title: 'Hybrid Single-Layer RF Capacitor (SLC / MIL-PRF-49464) Mount & Bond',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14',
+      profiles: ['2017K', '2017H', '2032'],
+      mag: 'High Power 100X',
+      illum: 'Oblique + Brightfield',
+      condA: 'Conductive epoxy fillet <=50% ceramic sidewall height (zero top-plate shorting); centered wire bond (>=75%) on top Au plate.',
+      condB: 'Clean ceramic sidewall (<75% fillet climb, clear of top plate); >=50% wire bond on top plate.',
+      lookFor: 'Inspect all 4 vertical ceramic sidewalls of miniature SLC RF caps for conductive Ag-epoxy creeping up to short the top Au electrode.',
+      acceptText: 'Clean Ag-epoxy fillet around bottom 25% only; spotless ceramic wall; centered ball/wedge.',
+      marginalText: 'Ag-epoxy climbing 45%–50% up sidewall, still clearly separated from top Au plate.',
+      failText: 'Conductive epoxy creeping to top Au plate (short) or off-edge wire bond.',
+      diagram: 'slc_rf_cap'
+    },
+    {
+      id: 'PC-90',
+      stageId: 'hybrid',
+      title: 'Hybrid Chip Resistor (MIL-PRF-55342) Film, Trim & Termination',
+      ref: 'MIL-PRF-38534 · MIL-PRF-55342 · TM 2032.3',
+      profiles: ['2017K', '2017H', '2032'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Oblique',
+      condA: 'Face-up mounting per drawing; zero resistive film scratches >25% width; clean laser kerf; zero epoxy/solder smear on resistive film.',
+      condB: 'No film scratches >50% width; intact wrap-around terminations; no conductive smear on film.',
+      lookFor: 'Inspect TaN/RuO2 chip resistor top face for tweezer scratches, conductive epoxy/solder splatter on film, and leached termination caps.',
+      acceptText: 'Clean resistive film, sharp laser kerf, intact terminations, 50% epoxy/solder fillet.',
+      marginalText: 'Minor 10%–15% skew or slight laser heat tint with intact film.',
+      failText: 'Scratch across resistive film, epoxy/solder smeared on film, or leached end-cap.',
+      diagram: 'thinfilm_resistor'
+    },
+    {
+      id: 'PC-91',
+      stageId: 'hybrid',
+      title: 'Hybrid Thermally Conductive / Insulating Epoxy (AlN / BN-Filled)',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14 §3.2',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique',
+      condA: 'Class K: Continuous >=75%–100% perimeter squeeze-out under power dice/substrates; uniform filler dispersion; zero dry corners.',
+      condB: 'Class H: >=50% perimeter fillet; no unbonded corners or filler separation.',
+      lookFor: 'Inspect thermally conductive electrically insulating epoxy under power RF/hybrid components for uniform white/tan filler consistency and continuous fillet.',
+      acceptText: 'Uniformly mixed, continuous thermal epoxy fillet around >=75%–100% perimeter.',
+      marginalText: 'Minor fillet width variation (75%–85% Class K) with all corners supported.',
+      failText: 'Starved/unbonded corner, separated clear resin pockets, or cracked fillet.',
+      diagram: 'die_attach_fillet'
+    },
+    {
+      id: 'PC-92',
+      stageId: 'hybrid',
+      title: 'Hybrid Epoxy Cure Uniformity, Resin Bleedout & Outgassing Halo',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14 §3.2.2',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Brightfield + Darkfield',
+      condA: 'Uniform cured color/gloss; zero resin bleedout onto wire-bond pads, thick-film traces, or seal ring.',
+      condB: 'Fully cured resin; zero bleedout contaminating bond pads or seal ring.',
+      lookFor: 'Use darkfield and oblique light around every conductive and non-conductive epoxy fillet on the alumina substrate to spot iridescent clear resin creep.',
+      acceptText: 'Crisp, fully cured epoxy edge; spotless adjacent Au bond pads and traces.',
+      marginalText: 'Faint <0.8 mil clear resin halo on bare alumina well away from Au pads.',
+      failText: 'Resin bleedout contaminating Au wire-bond pads, active die, or seal ring.',
+      diagram: 'epoxy_bleedout'
+    },
+    {
+      id: 'PC-93',
+      stageId: 'hybrid',
+      title: 'Hybrid Chip Inductors & Transformers (MIL-PRF-83446 / 981)',
+      ref: 'MIL-PRF-38534 · MIL-PRF-83446 · TM 2032.3',
+      profiles: ['2017K', '2017H', '2032'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique',
+      condA: 'Zero magnet-wire enamel nicks; crack-free ferrite/ceramic core; >=50% lead-to-pad fillet; staking epoxy locked cleanly.',
+      condB: 'Intact winding insulation; crack-free core; secure pad joint and staking.',
+      lookFor: 'Inspect hybrid wire-wound inductors/transformers for scraped enamel turns, chipped ferrite cores, and staking epoxy security.',
+      acceptText: 'Neat enamel turns, intact ferrite core, clean pad fillets, locked staking epoxy.',
+      marginalText: 'Minor turn-spacing irregularity with intact enamel and solid staking.',
+      failText: 'Scraped bare magnet wire, cracked ferrite core, or loose/un-staked inductor.',
+      diagram: 'inductor_winding'
+    },
+    {
+      id: 'PC-94',
+      stageId: 'hybrid',
+      title: 'Hybrid Conformal / Die-Coat Bubble, Void & Delamination Check',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14 §3.3.6',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low 30X–60X + High 100X',
+      illum: 'Oblique + Darkfield',
+      condA: 'Zero trapped bubbles >2 mil, delaminated pockets, or uncoated active junctions/wire necks where die-coat is specified.',
+      condB: 'No large voids exposing bare die/wire necks; zero seal-ring contamination.',
+      lookFor: 'Inspect silicone/polyimide die-coat domes under oblique light for trapped air voids, pinholes, or lifting from alumina substrate.',
+      acceptText: 'Crystal-clear/uniform die-coat fully encapsulating target area; zero voids.',
+      marginalText: 'Single sub-1.5 mil micro-bubble suspended away from wire necks and die surface.',
+      failText: 'Open void crater exposing die/wire, delaminated edge, or bleed onto seal ring.',
+      diagram: 'epoxy_bleedout'
+    },
+    {
+      id: 'PC-95',
+      stageId: 'hybrid',
+      title: 'Hybrid Multi-Chip Coplanarity, Tilt & Lid Z-Clearance',
+      ref: 'MIL-PRF-38534 · MIL-STD-883 TM 2017.14 §3.4',
+      profiles: ['2017K', '2017H'],
+      mag: 'Low Power 30X–60X',
+      illum: 'Oblique + Z-Focus',
+      condA: 'Class K: All dice and passives <=5° tilt; >=15 mil Z-clearance from tallest component/wire apex to lid.',
+      condB: 'Class H: <=10° tilt; >=10 mil Z-clearance to lid.',
+      lookFor: 'Use calibrated microscope Z-focus drum to measure tallest capacitor/inductor/wire loop relative to the hybrid package seal ring.',
+      acceptText: 'All components flat (<2° tilt) and >=15 mil below lid seal plane.',
+      marginalText: 'Z-clearance 10–14 mil (Class H) — verify stepped lid internal cavity depth.',
+      failText: 'Component tilt >5°/10°, tombstoned passive, or <10 mil (<15 mil Class K) lid clearance.',
+      diagram: 'hybrid_clearance'
     }
   ];
 
@@ -2065,11 +2227,20 @@
   function getPhotoForCriterion(c) {
     var d = c && c.diagram ? c.diagram : '';
     var st = c && c.stageId ? c.stageId : '';
+    if (d === 'slc_rf_cap') {
+      return { src: PHOTO_BASE + 'precap_slc_rf_cap.jpg', caption: 'Optical Microscopy Reference (100X Oblique): Single-Layer RF Capacitor (SLC) Conductive Epoxy Sidewall Creep & Top-Plate Bond' };
+    }
+    if (d === 'getter_attach') {
+      return { src: PHOTO_BASE + 'precap_epoxy_staking.jpg', caption: 'Optical Microscopy Reference (35X Oblique): Hybrid Non-Conductive Structural Staking Epoxy, Cure Uniformity & Pad Clearance' };
+    }
+    if (d === 'epoxy_bleedout' || d === 'epoxy_stringer') {
+      return { src: PHOTO_BASE + 'precap_epoxy_bleedout.jpg', caption: 'Optical Microscopy Reference (60X Oblique): Epoxy Resin Bleedout Halo, Conductive Stringers & Bond-Post Contamination' };
+    }
     if (d === 'gaas_airbridge' || d === 'ribbon_bond' || d === 'rf_launch') {
       return { src: PHOTO_BASE + 'precap_mmic_rf.jpg', caption: 'Optical Microscopy Reference (120X Oblique): GaAs MMIC Au Air-Bridges, Ribbon Bonds & 50 Ω Microstrip Launch' };
     }
     if (d === 'hybrid_chip_solder') {
-      return { src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Reference (40X Oblique): Hybrid MLCC / Chip Resistor Solder Fillets, Skew & Tombstoning / Cracks' };
+      return { src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Reference (40X Oblique): Hybrid MLCC / Chip Resistor / Tantalum Solder & Epoxy Fillets, Skew & Cracks' };
     }
     if (d === 'hybrid_substrate' || d === 'thickfilm_overglaze' || d === 'thinfilm_resistor' || d === 'laser_trim') {
       return { src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Reference (60X Brightfield): Thick-Film Overglaze, Laser-Trim Kerf, Conductors & Via Fills' };
@@ -2089,10 +2260,10 @@
     if (st === 'wirerouting' || d === 'wire_clearance' || d === 'wire_crossing' || d === 'wire_nick_sag' || d === 'wire_rebond' || d === 'hybrid_clearance' || d === 'ndbp_hook' || d === 'stacked_die') {
       return { src: PHOTO_BASE + 'precap_wire_routing.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Bond Wire Loop Profile, Adjacent Clearance, Crossing & Die-Edge Arc' };
     }
-    if (st === 'dieattach' || d === 'die_attach_fillet' || d === 'fillet_height' || d === 'epoxy_bleedout' || d === 'die_tilt' || d === 'epoxy_stringer' || d === 'eutectic_dewet' || d === 'flipchip_underfill') {
-      return { src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Die Attach Fillet Coverage, Resin Bleedout, Stringers & Corner Voids' };
+    if (st === 'dieattach' || d === 'die_attach_fillet' || d === 'fillet_height' || d === 'die_tilt' || d === 'eutectic_dewet' || d === 'flipchip_underfill') {
+      return { src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Reference (45X Oblique): Die Attach Fillet Coverage, Eutectic Wetting & Corner Voids' };
     }
-    if (st === 'fod' || d === 'fod_conductive' || d === 'fod_nonconductive' || d === 'seal_ring' || d === 'glass_seal' || d === 'cavity_plating' || d === 'getter_attach' || d === 'lid_preform' || d === 'optical_aperture' || d === 'final_signoff') {
+    if (st === 'fod' || d === 'fod_conductive' || d === 'fod_nonconductive' || d === 'seal_ring' || d === 'glass_seal' || d === 'cavity_plating' || d === 'lid_preform' || d === 'optical_aperture' || d === 'final_signoff') {
       return { src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Reference (40X Darkfield/Oblique): Cavity FOD, Lint Fibers, Seal-Ring Scratches & Glass-to-Metal Seals' };
     }
     if (st === 'passivation' || d === 'passivation_crack' || d === 'pad_window' || d === 'die_crack_chip' || d === 'scribe_sliver' || d === 'poly_gate' || d === 'pin1_orientation') {
