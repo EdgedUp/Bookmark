@@ -7596,6 +7596,36 @@
       syncUrlHash();
     });
   }
+  var capmOpen3dBtn = document.getElementById('capmOpen3dPkgBtn');
+  if (capmOpen3dBtn) {
+    capmOpen3dBtn.addEventListener('click', function () {
+      var sel = (window.CapDatasheet && typeof window.CapDatasheet.getCurrentSelection === 'function')
+        ? window.CapDatasheet.getCurrentSelection().builder
+        : { specId: '32535', caseId: '0805' };
+      var pkgId = 'mlcc0805';
+      if (sel.specId === '55365') {
+        var cwrMap = { '1206': 'cwr_a', '1210': 'cwr_b', '1812': 'cwr_c', '2220': 'cwr_d' };
+        pkgId = cwrMap[sel.caseId] || 'cwr_a';
+      } else {
+        var mlccMap = { '0402': 'rm0402', '0603': 'rm0603', '0805': 'mlcc0805', '1206': 'mlcc1206', '1210': 'mlcc1210', '1812': 'mlcc1812', '2220': 'mlcc2220' };
+        pkgId = mlccMap[sel.caseId] || 'mlcc0805';
+      }
+      pkg3dState.selectedIds = pkgId === 'rm0402' ? ['rm0402', 'mlcc0805'] : ['rm0402', pkgId];
+      pkg3dState.zoom = 1.0;
+      activatePrimaryTab('tab-guides', false);
+      activateGuideSection('packagesSection', false);
+      renderPackageVisualizer();
+    });
+  }
+  var capmOpenPrecapBtn = document.getElementById('capmOpenPrecapBtn');
+  if (capmOpenPrecapBtn) {
+    capmOpenPrecapBtn.addEventListener('click', function () {
+      activatePrimaryTab('tab-precap', false);
+      var commCapBtn = document.querySelector('#precapCommodityNav [data-commodity="capacitor"]');
+      if (commCapBtn) commCapBtn.click();
+      syncUrlHash();
+    });
+  }
 
   /* -------------------- Startup -------------------- */
 

@@ -599,6 +599,43 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.capmHas55365AfterToggle = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]').length > 0;
       out.capmDisparitySvg = Boolean(document.querySelector('#capmDisparityChartWrap svg.capm-disparity-svg'));
       if (toggle55365) toggle55365.click();
+      await sleep(60);
+
+      // Test Quick Scenario, Live Operating-Point Telemetry & DC-Bias SVG, Finder, Compare Tray, Heatmap, Hover Peek & 3D Jump
+      const scSpaceBtn = document.querySelector('#capmScenarioBar [data-capm-scenario="space28v"]');
+      if (scSpaceBtn) scSpaceBtn.click();
+      await sleep(80);
+      out.capmScenarioPin = document.getElementById('capmPinOutput').textContent;
+      out.capmOpCurveSvg = Boolean(document.querySelector('#capmOpCurveWrap svg.capm-op-curve-svg'));
+      const opVoltEl = document.getElementById('capmOpVolt');
+      opVoltEl.value = '40';
+      opVoltEl.dispatchEvent(new Event('input'));
+      await sleep(50);
+      out.capmOpFailBadge = document.querySelector('#capmOpTelemetry .capm-op-badge.is-fail')?.textContent || '';
+      opVoltEl.value = '28';
+      opVoltEl.dispatchEvent(new Event('input'));
+
+      out.capmFinderCards = document.querySelectorAll('#capmFinderResults .capm-finder-card').length;
+      const seedCmp = document.getElementById('capmSeedCompareBtn');
+      if (seedCmp) seedCmp.click();
+      await sleep(50);
+      out.capmCompareRows = document.querySelectorAll('#capmCompareBody tr').length;
+
+      const heatBtn = document.querySelector('#capmMatrixToolbar [data-capm-color-mode="heatmap"]');
+      if (heatBtn) heatBtn.click();
+      await sleep(50);
+      out.capmHeatmapChips = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[class*="is-heatmap-"]').length;
+      const specColorBtn = document.querySelector('#capmMatrixToolbar [data-capm-color-mode="spec"]');
+      if (specColorBtn) specColorBtn.click();
+
+      const firstChip = document.querySelector('#capmMatrixWrap .capm-cell-chip');
+      if (firstChip) firstChip.dispatchEvent(new Event('focus'));
+      await sleep(40);
+      out.capmPeekPin = document.querySelector('#capmHoverPeek .capm-peek-pin')?.textContent || '';
+
+      document.getElementById('capmOpen3dPkgBtn').click();
+      await sleep(80);
+      out.capmJumpedTo3d = document.querySelector('#packagesSection:not([hidden])') ? 'packagesSection' : '';
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -699,6 +736,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmFsClosed, true);
     assert.equal(result.capmHas55365AfterToggle, false);
     assert.equal(result.capmDisparitySvg, true);
+    assert.equal(result.capmScenarioPin, 'M3253505E2A105KZTB');
+    assert.equal(result.capmOpCurveSvg, true);
+    assert.equal(result.capmOpFailBadge, 'FAIL');
+    assert.ok(result.capmFinderCards >= 2, `Expected >= 2 finder cards, got ${result.capmFinderCards}`);
+    assert.equal(result.capmCompareRows, 3);
+    assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
+    assert.ok(result.capmPeekPin.length >= 6);
+    assert.equal(result.capmJumpedTo3d, 'packagesSection');
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);
     assert.equal(result.cheatSheet981Tables, 3);

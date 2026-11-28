@@ -1447,6 +1447,9 @@
             <div class="mlcc-kpi"><span>Active Spec Overlays</span><strong id="capmKpiSpecs">3 / 3</strong></div>
           </div>
 
+          <!-- Quick Engineering Scenarios -->
+          <div id="capmScenarioBar" class="capm-scenario-bar" role="region" aria-label="Quick engineering scenarios"></div>
+
           <!-- Separated Filter Dock -->
           <div class="precap-filter-dock capm-filter-dock" aria-label="Capacitor datasheet overlay filters">
             <div class="precap-filter-group">
@@ -1502,7 +1505,51 @@
             </div>
           </div>
 
-          <!-- Live MIL-Spec PIN Builder + Vendor Cross-References -->
+          <!-- Smart Drop-In Requirement Finder -->
+          <section id="capmFinderPanel" class="capm-finder-panel" aria-label="Smart Capacitor Requirement Finder">
+            <div class="capm-finder-head-bar">
+              <div>
+                <h3>Smart Requirement Matcher (DC-Bias &amp; Derating Aware)</h3>
+                <p>Enter your target effective capacitance at rail voltage and footprint ceiling to find qualified candidates across 32535, 55681, and 55365.</p>
+              </div>
+            </div>
+            <div class="capm-finder-controls">
+              <label class="precap-field">
+                <span>Min Effective C (µF)</span>
+                <input id="capmFindCapUf" type="number" min="0.000001" step="any" value="0.47">
+              </label>
+              <label class="precap-field">
+                <span>Operating Rail (VDC)</span>
+                <input id="capmFindRailV" type="number" min="0.5" step="any" value="12">
+              </label>
+              <label class="precap-field">
+                <span>Max Case Size ▾</span>
+                <select id="capmFindMaxCase">
+                  <option value="all">No Footprint Limit (All)</option>
+                  <option value="0603">≤ 0603</option>
+                  <option value="0805">≤ 0805</option>
+                  <option value="1206" selected>≤ 1206</option>
+                  <option value="1210">≤ 1210</option>
+                  <option value="1812">≤ 1812</option>
+                  <option value="2220">≤ 2220</option>
+                </select>
+              </label>
+              <label class="precap-field">
+                <span>Derating Rule ▾</span>
+                <select id="capmFindTier">
+                  <option value="space_l1" selected>EEE-INST-002 L1 Space (50%)</option>
+                  <option value="space_l2">EEE-INST-002 L2 (60% / 50% Ta)</option>
+                  <option value="mil">Hi-Rel Military (75%)</option>
+                </select>
+              </label>
+              <label class="capm-check"><input id="capmFindMulti" type="checkbox"> Multi-Source Only (≥2 QPL)</label>
+              <label class="capm-check"><input id="capmFindAllowTa" type="checkbox" checked> Include 55365 Solid Ta</label>
+              <label class="capm-check"><input id="capmFindC0g" type="checkbox"> C0G / BP Class I Only</label>
+            </div>
+            <div id="capmFinderResults" class="capm-finder-grid" aria-live="polite"></div>
+          </section>
+
+          <!-- Live MIL-Spec PIN Builder + Operating Point + Vendor Cross-References -->
           <section class="capm-builder-panel" aria-label="Interactive MIL-Spec Part Number Builder">
             <div class="capm-builder-head">
               <div>
@@ -1510,8 +1557,12 @@
                 <div class="capm-pin-readout">
                   <code id="capmPinOutput" class="capm-pin-code">M3253504E2A474KZTB</code>
                   <button id="capmCopyPinBtn" class="saved-link-add" type="button">Copy MIL-Spec PIN</button>
+                  <button id="capmPinCompareBtn" class="export-button" type="button">+ Pin to Compare</button>
+                  <button id="capmOpen3dPkgBtn" class="export-button" type="button">View 3D Package →</button>
+                  <button id="capmOpenPrecapBtn" class="export-button" type="button">Pre-Cap Visual →</button>
                   <button id="capmDecodeInToolsBtn" class="export-button" type="button">Decode in Tools →</button>
                   <button id="capmOpenDeratingBtn" class="export-button" type="button">Spaceflight Derating →</button>
+                  <button id="capmExportMdBtn" class="export-button" type="button">Copy Summary (MD)</button>
                 </div>
               </div>
             </div>
@@ -1530,7 +1581,73 @@
               <label id="capmBuildSurgeWrap" class="precap-field" hidden><span>Surge Option ▾</span><select id="capmBuildSurge"></select></label>
             </div>
 
+            <!-- Live Operating-Point Derating & DC-Bias Curve -->
+            <div id="capmOperatingPanel" class="capm-op-panel">
+              <div class="capm-op-controls">
+                <label class="precap-field">
+                  <span>Applied DC Voltage (V_app)</span>
+                  <div class="capm-slider-pair">
+                    <input id="capmOpVoltRange" type="range" min="0" max="50" step="0.5" value="25" aria-label="Applied DC Voltage slider">
+                    <input id="capmOpVolt" type="number" min="0" step="any" value="25">
+                  </div>
+                </label>
+                <label class="precap-field">
+                  <span>Operating Temp (°C)</span>
+                  <input id="capmOpTemp" type="number" min="-55" max="125" step="5" value="85">
+                </label>
+                <label class="precap-field">
+                  <span>Assurance Derating Tier ▾</span>
+                  <select id="capmOpTier">
+                    <option value="space_l1" selected>EEE-INST-002 L1 Space (50%)</option>
+                    <option value="space_l2">EEE-INST-002 L2 (60% / 50% Ta)</option>
+                    <option value="mil">Hi-Rel Military (75%)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="capm-op-layout">
+                <div>
+                  <div id="capmOpTelemetry" class="capm-op-telemetry" aria-live="polite"></div>
+                  <div id="capmOpWarnings" class="capm-op-warnings"></div>
+                </div>
+                <div id="capmOpCurveWrap" class="capm-op-curve-wrap"></div>
+              </div>
+            </div>
+
             <div id="capmVendorXrefs" class="capm-vendor-grid"></div>
+          </section>
+
+          <!-- Side-by-Side Candidate Compare Tray -->
+          <section id="capmCompareTray" class="capm-compare-tray" aria-label="Side-by-side candidate comparison">
+            <div class="capm-compare-head">
+              <div>
+                <h3>Side-by-Side Candidate Compare <span id="capmCompareCount" class="result-count">0 / 4</span></h3>
+                <p>Pin up to 4 MIL-Spec parts across 55681, 32535, and 55365 to compare C_eff @ V_app, derating margin, ESR/SRF, and QPL sources.</p>
+              </div>
+              <div class="section-export-actions">
+                <button id="capmSeedCompareBtn" class="export-button" type="button">Load 55681 vs 32535 vs 55365 Sample</button>
+                <button id="capmCopyCompareMdBtn" class="export-button" type="button">Copy Compare Table (MD)</button>
+                <button id="capmClearCompareBtn" class="export-button" type="button">Clear Compare</button>
+              </div>
+            </div>
+            <p id="capmCompareEmpty" class="capm-compare-empty">No candidates pinned yet — click <strong>+ Pin to Compare</strong> in the PIN Builder or click <strong>Load 55681 vs 32535 vs 55365 Sample</strong> above.</p>
+            <div id="capmCompareTableWrap" class="table-wrap" hidden>
+              <table class="cheat-sheet-table capm-compare-table">
+                <thead>
+                  <tr>
+                    <th>MIL-Spec PIN (Click to Load)</th>
+                    <th>Spec / Diel</th>
+                    <th>Case · WVDC</th>
+                    <th>C_nom</th>
+                    <th>C_eff @ V_app</th>
+                    <th>Derating / R_s</th>
+                    <th>Typ ESR · SRF</th>
+                    <th>QPL Vendors</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="capmCompareBody"></tbody>
+              </table>
+            </div>
           </section>
 
           <!-- Big Merged Multi-Vendor Case x Voltage x Capacitance Datasheet Matrix -->
@@ -1549,8 +1666,9 @@
               <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>
               <span class="capm-legend-pill capm-spec-55681">55681 PME CDR</span>
               <span class="capm-legend-pill capm-spec-55365">55365 Ta CWR</span>
-              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay · * = 55365 aligns 15V→16V, 20V→25V, 35V→50V</span>
+              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay · Dashed gold border = Max-CV Staircase ceiling · * = 55365 aligns 15V→16V, 20V→25V, 35V→50V</span>
             </div>
+            <div id="capmHoverPeek" class="capm-hover-peek" aria-live="polite"></div>
             <div id="capmMatrixWrap"></div>
           </section>
 

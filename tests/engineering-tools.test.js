@@ -851,4 +851,53 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   // CSV export check
   const csv = Cap.exportMatrixCsv({ specs: { '32535': true, '55681': false, '55365': false } });
   assert.match(csv, /M3253504E2A474KZTB/);
+
+  // Live operating-point metrics (derating, DC-bias C_eff, Ta surge series R_s, curve)
+  const op32535Pass = Cap.computeOperatingMetrics(
+    { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, termination: 'Z' },
+    { appliedV: 18, tempC: 85, tier: 'space_l1' }
+  );
+  assert.equal(op32535Pass.deratingStatus, 'PASS');
+  assert.equal(op32535Pass.deratingPct, 36);
+  assert.ok(op32535Pass.dcBiasRetPct < 95 && op32535Pass.effectiveCapPf < 470000);
+  assert.ok(op32535Pass.srfMhz > 0 && op32535Pass.esrMohm > 0);
+  assert.equal(op32535Pass.biasCurve.length, 11);
+
+  const op32535Marginal = Cap.computeOperatingMetrics(
+    { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, termination: 'Z' },
+    { appliedV: 25, tempC: 85, tier: 'space_l1' }
+  );
+  assert.equal(op32535Marginal.deratingStatus, 'MARGINAL');
+
+  const op32535Fail = Cap.computeOperatingMetrics(
+    { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000 },
+    { appliedV: 40, tempC: 85, tier: 'space_l1' }
+  );
+  assert.equal(op32535Fail.deratingStatus, 'FAIL');
+
+  const opTa = Cap.computeOperatingMetrics(
+    { specId: '55365', caseId: '1812', dielectric: 'TA', voltage: 25, pf: 10000000, cwrStyle: 'CWR29' },
+    { appliedV: 9, tempC: 85, tier: 'space_l1' }
+  );
+  assert.equal(opTa.dcBiasRetPct, 100);
+  assert.equal(opTa.deratingStatus, 'PASS');
+  assert.ok(opTa.minSeriesOhm >= 2.5);
+
+  // Smart Requirement Matcher
+  const matches = Cap.findMatchingCapacitors({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1', multiSourceOnly: true, allowTantalum: true, requireC0g: false });
+  assert.ok(matches.length >= 2);
+  assert.ok(matches.every((m) => m.multiSource && m.metrics.deratingStatus !== 'FAIL' && m.metrics.effectiveCapPf >= 470000));
+  const noTaMatches = Cap.findMatchingCapacitors({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1', allowTantalum: false });
+  assert.ok(noTaMatches.every((m) => m.specId !== '55365'));
+  const c0gMatches = Cap.findMatchingCapacitors({ minEffUf: 0.01, railV: 12, maxCaseId: '1210', tier: 'space_l1', requireC0g: true });
+  assert.ok(c0gMatches.length >= 1 && c0gMatches.every((m) => m.dielectric === 'E1' || m.dielectric === 'BP'));
+
+  // Markdown summary & compare export
+  const mdOut = Cap.exportEngineeringSummaryMarkdown(
+    { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000 },
+    { appliedV: 25, tempC: 85, tier: 'space_l1' },
+    [{ specId: '55681', caseId: '1206', dielectric: 'BX', voltage: 50, pf: 39000 }]
+  );
+  assert.match(mdOut, /M3253504E2A474/);
+  assert.match(mdOut, /Side-by-Side Candidate Comparison/);
 });
