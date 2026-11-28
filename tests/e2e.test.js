@@ -566,10 +566,26 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       const avx22uChipDefault = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"][data-volt="25"]');
       out.capmHasAvx2220_22u = Boolean(avx22uChipDefault && avx22uChipDefault.querySelector('.capm-v-avx'));
 
-      // Interactive lower-voltage menu on 2220 22uF 32535 E2 (shows 25V & 16V, selecting 16V updates PIN)
+      // Scroll preservation check: clicking a chip or opening its lower-V menu must NOT reset matrix scrollTop
+      const scrollEl = document.querySelector('#capmMatrixWrap .capm-matrix-scroll');
+      scrollEl.scrollTop = 450;
+      const beforeClickScroll = scrollEl.scrollTop;
+      if (avx22uChipDefault) avx22uChipDefault.click();
+      await sleep(40);
+      const afterClickScroll = document.querySelector('#capmMatrixWrap .capm-matrix-scroll').scrollTop;
+      out.capmScrollPreservedOnSelect = beforeClickScroll > 100 && Math.abs(afterClickScroll - beforeClickScroll) <= 5;
+      out.capmPeekActionButtons = Boolean(
+        document.getElementById('capmPeekCopyBtn') &&
+        document.getElementById('capmPeekCompareBtn') &&
+        document.getElementById('capmPeekJumpBtn')
+      );
+
+      // Interactive lower-voltage menu on 2220 22uF 32535 E2 (shows 25V & 16V, selecting 16V updates PIN without scroll reset)
       const voltToggle22u = document.querySelector('#capmMatrixWrap [data-capm-volt-toggle="2220_22000000_32535_E2"]');
       if (voltToggle22u) voltToggle22u.click();
       await sleep(40);
+      const afterMenuScroll = document.querySelector('#capmMatrixWrap .capm-matrix-scroll').scrollTop;
+      out.capmScrollPreservedOnMenu = beforeClickScroll > 100 && Math.abs(afterMenuScroll - beforeClickScroll) <= 5;
       out.capmVoltMenuOpts = Array.from(document.querySelectorAll('#capmMatrixWrap .capm-volt-menu [data-capm-volt-opt]')).map((b) => b.getAttribute('data-capm-volt-opt'));
       const opt16v = document.querySelector('#capmMatrixWrap .capm-volt-menu [data-capm-volt-opt="16"]');
       if (opt16v) opt16v.click();
@@ -762,6 +778,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.capmCellsTotal >= 150, `Expected >= 150 merged cap cells, got ${result.capmCellsTotal}`);
     assert.equal(result.capmHas55365Initially, true);
     assert.equal(result.capmHasAvx2220_22u, true);
+    assert.equal(result.capmScrollPreservedOnSelect, true);
+    assert.equal(result.capmScrollPreservedOnMenu, true);
+    assert.equal(result.capmPeekActionButtons, true);
     assert.deepEqual(result.capmVoltMenuOpts, ['25', '16']);
     assert.match(result.capmVoltMenuPin, /^M3253508E2Y226/);
     assert.equal(result.capmSearch22uFound, true);

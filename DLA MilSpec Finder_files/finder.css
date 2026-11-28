@@ -4754,13 +4754,40 @@ body.is-capmatrix-fs-open .tools-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  min-height: 40px;
   padding: 7px 10px;
   margin-bottom: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-soft);
   font-size: 11.5px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.capm-hover-peek.is-just-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+}
+.capm-peek-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.capm-peek-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.capm-peek-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  min-height: 26px;
 }
 .capm-peek-pin {
   font-weight: 800;
