@@ -99,20 +99,20 @@
       </div>
 
       <nav class="primary-tabs" role="tablist" aria-label="Document finder sections">
-        <button id="tab-search" class="primary-tab" type="button" role="tab" aria-controls="panel-search" aria-selected="true" tabindex="0">Search all</button>
-        <button id="tab-dla" class="primary-tab" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
-        <button id="tab-methods" class="primary-tab" type="button" role="tab" aria-controls="panel-methods" aria-selected="false" tabindex="-1">Test methods</button>
-        <button id="tab-standards" class="primary-tab" type="button" role="tab" aria-controls="panel-standards" aria-selected="false" tabindex="-1">IPC standards</button>
-        <button id="tab-jedec" class="primary-tab" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
-        <button id="tab-nasa" class="primary-tab" type="button" role="tab" aria-controls="panel-nasa" aria-selected="false" tabindex="-1">NASA &amp; space</button>
-        <button id="tab-aerospace" class="primary-tab" type="button" role="tab" aria-controls="panel-aerospace" aria-selected="false" tabindex="-1">Aerospace &amp; DoD</button>
-        <button id="tab-automotive" class="primary-tab" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">Automotive &amp; ESD</button>
-        <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
-        <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
-        <button id="tab-mlcc" class="primary-tab" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
-        <button id="tab-capmatrix" class="primary-tab" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">Cap datasheet</button>
-        <button id="tab-precap" class="primary-tab" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
-        <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
+        <button id="tab-search" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-search" aria-selected="true" tabindex="0">Search all</button>
+        <button id="tab-dla" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
+        <button id="tab-methods" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-methods" aria-selected="false" tabindex="-1">Test methods</button>
+        <button id="tab-standards" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-standards" aria-selected="false" tabindex="-1">IPC standards</button>
+        <button id="tab-jedec" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
+        <button id="tab-nasa" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-nasa" aria-selected="false" tabindex="-1">NASA &amp; space</button>
+        <button id="tab-aerospace" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-aerospace" aria-selected="false" tabindex="-1">Aerospace &amp; DoD</button>
+        <button id="tab-automotive" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">Automotive &amp; ESD</button>
+        <button id="tab-tools" class="primary-tab is-group-start" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
+        <button id="tab-mlcc" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
+        <button id="tab-capmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">Cap datasheet</button>
+        <button id="tab-precap" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
+        <button id="tab-guides" class="primary-tab is-group-start" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
+        <button id="tab-links" class="primary-tab" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
 
       <section id="recentDocsBar" class="recent-docs-bar" aria-label="Recently opened documents" hidden>
@@ -1439,6 +1439,7 @@
               <p>Unified KEMET, KYOCERA AVX, Vishay, and Presidio Components QPL datasheet matrix (Case Size × Voltage × Capacitance). Click any cell chip to generate an exact MIL/NASA PIN, compare vendor coverage &amp; density leadership, and evaluate 55681 vs. S-311-P-829 vs. 32535 vs. 55365 trade-offs.</p>
             </div>
             <div class="section-export-actions">
+              <button id="capmHeaderOpenMlccBtn" class="export-button" type="button">MLCC Designer →</button>
               <button id="capmExportCsvBtn" class="export-button" type="button">Export Matrix CSV</button>
             </div>
           </div>
@@ -1450,11 +1451,13 @@
             <div class="mlcc-kpi"><span>Active Spec Overlays</span><strong id="capmKpiSpecs">4 / 4</strong></div>
           </div>
 
+          <div id="capmSubnav" class="guides-subtabs capm-subtabs" role="tablist" aria-label="Capacitor workbench views"></div>
+
           <!-- Quick Engineering Scenarios -->
           <div id="capmScenarioBar" class="capm-scenario-bar" role="region" aria-label="Quick engineering scenarios"></div>
 
           <!-- Separated Filter Dock -->
-          <div class="precap-filter-dock capm-filter-dock" aria-label="Capacitor datasheet overlay filters">
+          <div id="capmFilterDock" class="precap-filter-dock capm-filter-dock" aria-label="Capacitor datasheet overlay filters">
             <div class="precap-filter-group">
               <div class="precap-filter-label">1. Spec Overlay Toggle <span class="precap-filter-hint">(click to include/exclude MIL/NASA specs)</span></div>
               <div id="capmFilterSpecs" class="precap-stage-nav"></div>
@@ -1586,7 +1589,7 @@
           </section>
 
           <!-- Live MIL-Spec PIN Builder + Operating Point + Vendor Cross-References -->
-          <section class="capm-builder-panel" aria-label="Interactive MIL-Spec Part Number Builder">
+          <section id="capmBuilderSection" class="capm-builder-panel" aria-label="Interactive MIL-Spec Part Number Builder">
             <div class="capm-builder-head">
               <div>
                 <h3 id="capmPinSpecLabel">MIL-PRF-32535 BME MLCC</h3>
@@ -1594,6 +1597,7 @@
                   <code id="capmPinOutput" class="capm-pin-code">M3253504E2A474KRTB</code>
                   <button id="capmCopyPinBtn" class="saved-link-add" type="button">Copy MIL-Spec PIN</button>
                   <button id="capmPinCompareBtn" class="export-button" type="button">+ Pin to Compare</button>
+                  <button id="capmOpenMlccBtn" class="export-button" type="button">MLCC Physics Designer →</button>
                   <button id="capmOpen3dPkgBtn" class="export-button" type="button">View 3D Package →</button>
                   <button id="capmOpenPrecapBtn" class="export-button" type="button">Pre-Cap Visual →</button>
                   <button id="capmDecodeInToolsBtn" class="export-button" type="button">Decode in Tools →</button>
@@ -1760,7 +1764,7 @@
           </section>
 
           <!-- Disparity Visual: 55681 vs 32535 vs 55365 -->
-          <section class="capm-disparity-section" aria-label="Capacitance Density Disparity Chart">
+          <section id="capmDisparitySection" class="capm-disparity-section" aria-label="Capacitance Density Disparity Chart">
             <div class="capm-disparity-head">
               <div>
                 <h3>Capacitance Density Disparity: MIL-PRF-55681 vs. MIL-PRF-32535 vs. MIL-PRF-55365</h3>

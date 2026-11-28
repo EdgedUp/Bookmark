@@ -1027,6 +1027,44 @@
     updateAll();
   }
 
+  function loadFromCapSpec(cfg) {
+    var c = cfg || {};
+    var mlccCases = ['0402', '0603', '0805', '1206', '1210', '1812', '2220'];
+    var caseId = mlccCases.indexOf(c.caseId) !== -1 ? c.caseId : '1206';
+    var caseSel = document.getElementById('mlccCaseSize');
+    if (caseSel) {
+      caseSel.value = caseId;
+      var cSpec = DEFAULT_CASE_SPECS[caseId];
+      if (cSpec) {
+        if (document.getElementById('mlccCover')) document.getElementById('mlccCover').value = String(cSpec.mCover);
+        if (document.getElementById('mlccEnd')) document.getElementById('mlccEnd').value = String(cSpec.mEnd);
+        if (document.getElementById('mlccSide')) document.getElementById('mlccSide').value = String(cSpec.mSide);
+      }
+    }
+    var isC0g = c.dielectric === 'E1' || c.dielectric === 'BP' || c.dielectric === 'N' || c.dielectric === 'C0G';
+    var diel = isC0g ? 'C0G' : 'X7R';
+    var dielSel = document.getElementById('mlccDielMat');
+    if (dielSel) {
+      dielSel.value = diel;
+      var pre = DIELECTRIC_PRESETS[diel];
+      if (pre) {
+        if (document.getElementById('mlccK')) document.getElementById('mlccK').value = String(pre.k);
+        if (document.getElementById('mlccGrain')) document.getElementById('mlccGrain').value = String(pre.grain);
+      }
+    }
+    var gradeSel = document.getElementById('mlccGrade');
+    if (gradeSel) {
+      gradeSel.value = (c.specId === '32535' || c.specId === 'S311P829') ? 'Space' : 'Military';
+    }
+    var hvEl = document.getElementById('mlccHvMode');
+    if (hvEl) hvEl.checked = Number(c.voltage) >= 100;
+    if (uiState.initialized) {
+      updateAll();
+    } else {
+      initMlccDesigner();
+    }
+  }
+
   var api = {
     DEFAULT_CASE_SPECS: DEFAULT_CASE_SPECS,
     GRADES: GRADES,
@@ -1035,6 +1073,7 @@
     calcMil690FailureRate: calcMil690FailureRate,
     calcMicroReliability: calcMicroReliability,
     initMlccDesigner: initMlccDesigner,
+    loadFromCapSpec: loadFromCapSpec,
     updateAll: updateAll
   };
 

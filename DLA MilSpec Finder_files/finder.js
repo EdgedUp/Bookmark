@@ -7608,10 +7608,32 @@
   var mlccCapMatrixBtn = document.getElementById('mlccOpenCapMatrixBtn');
   if (mlccCapMatrixBtn) {
     mlccCapMatrixBtn.addEventListener('click', function () {
+      var mCase = (document.getElementById('mlccCaseSize') || {}).value;
+      var mDiel = (document.getElementById('mlccDielMat') || {}).value;
       activatePrimaryTab('tab-capmatrix', false);
+      if (window.CapDatasheet && typeof window.CapDatasheet.focusFilterFromExternal === 'function') {
+        window.CapDatasheet.focusFilterFromExternal({
+          caseId: mCase,
+          dielectric: mDiel === 'C0G' ? 'C0G' : (mDiel === 'X7R' ? 'X7R' : 'all')
+        });
+      }
       syncUrlHash();
     });
   }
+  ['capmOpenMlccBtn', 'capmHeaderOpenMlccBtn'].forEach(function (btnId) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var sel = (window.CapDatasheet && typeof window.CapDatasheet.getCurrentSelection === 'function')
+        ? window.CapDatasheet.getCurrentSelection().builder
+        : { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50 };
+      activatePrimaryTab('tab-mlcc', false);
+      if (window.MlccDesigner && typeof window.MlccDesigner.loadFromCapSpec === 'function') {
+        window.MlccDesigner.loadFromCapSpec(sel);
+      }
+      syncUrlHash();
+    });
+  });
   var capmOpen3dBtn = document.getElementById('capmOpen3dPkgBtn');
   if (capmOpen3dBtn) {
     capmOpen3dBtn.addEventListener('click', function () {

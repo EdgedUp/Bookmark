@@ -1817,6 +1817,7 @@
   var uiState = {
     initialized: false,
     activeScenario: '',
+    activeSubtab: 'all',
     filters: {
       specs: { '32535': true, '55681': true, 'S311P829': true, '55365': true },
       vendors: { kemet: true, avx: true, vishay: true, presidio: true },
@@ -2335,6 +2336,7 @@
     var emptyWrap = document.getElementById('capmCompareEmpty');
     var tblWrap = document.getElementById('capmCompareTableWrap');
     if (countEl) countEl.textContent = uiState.compareList.length + ' / 4';
+    renderCapmSubnav();
     if (!body || !emptyWrap || !tblWrap) return;
 
     if (!uiState.compareList.length) {
@@ -2493,6 +2495,9 @@
     Object.assign(uiState.builder, hit.cfg);
     uiState.operating.appliedV = uiState.finder.railV;
     uiState.operating.tier = uiState.finder.tier;
+    if (uiState.activeSubtab !== 'all' && uiState.activeSubtab !== 'builder') {
+      setCapmSubtab('builder');
+    }
     renderBuilderSection();
     renderMatrixTable();
   }
@@ -2935,7 +2940,10 @@
     jumpBtn.id = 'capmPeekJumpBtn';
     jumpBtn.addEventListener('click', function () {
       if (uiState.isFullscreen) toggleFullscreen(false);
-      var bPanel = document.querySelector('#panel-capmatrix .capm-builder-panel');
+      if (uiState.activeSubtab !== 'all' && uiState.activeSubtab !== 'builder') {
+        setCapmSubtab('builder');
+      }
+      var bPanel = document.getElementById('capmBuilderSection') || document.querySelector('#panel-capmatrix .capm-builder-panel');
       if (bPanel && bPanel.scrollIntoView) {
         bPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -3997,6 +4005,7 @@
     if (!sumEl || !chartsEl || !oppsEl || !tblWrap || !tblBody) return;
 
     var an = uiState.bom.analysis;
+    renderCapmSubnav();
     sumEl.textContent = '';
     if (tbEl) tbEl.textContent = '';
     if (inspEl) {
@@ -4548,6 +4557,9 @@
           lBtn.addEventListener('click', function () {
             Object.assign(uiState.builder, op.recommendedCfg);
             uiState.operating.appliedV = Math.round(op.recommendedCfg.voltage * 0.5);
+            if (uiState.activeSubtab !== 'all' && uiState.activeSubtab !== 'builder') {
+              setCapmSubtab('builder');
+            }
             renderBuilderSection();
             renderMatrixTable();
           });
@@ -4605,7 +4617,90 @@
     });
   }
 
+  var CAPM_SUBTABS = [
+    { id: 'all', label: 'All Views' },
+    { id: 'matrix', label: 'Merged Matrix' },
+    { id: 'trade', label: 'Smart Trade Study' },
+    { id: 'bom', label: 'BOM Consolidation' },
+    { id: 'builder', label: 'PIN Builder & Compare' },
+    { id: 'insights', label: 'Disparity & Guides' }
+  ];
+
+  var CAPM_SECTION_GROUPS = {
+    capmScenarioBar: ['all', 'matrix'],
+    capmFilterDock: ['all', 'matrix'],
+    capmMatrixSection: ['all', 'matrix'],
+    capmFinderPanel: ['all', 'trade'],
+    capmBomPanel: ['all', 'bom'],
+    capmBuilderSection: ['all', 'builder'],
+    capmCompareTray: ['all', 'builder'],
+    capmDisparitySection: ['all', 'insights'],
+    capmEducationWrap: ['all', 'insights']
+  };
+
+  function applyCapmSubtabVisibility() {
+    var mode = uiState.activeSubtab || 'all';
+    Object.keys(CAPM_SECTION_GROUPS).forEach(function (secId) {
+      var node = document.getElementById(secId);
+      if (!node) return;
+      var allowed = CAPM_SECTION_GROUPS[secId];
+      node.hidden = mode !== 'all' && allowed.indexOf(mode) === -1;
+    });
+  }
+
+  function renderCapmSubnav() {
+    var nav = document.getElementById('capmSubnav');
+    if (!nav) return;
+    nav.textContent = '';
+    var mode = uiState.activeSubtab || 'all';
+    var cmpCount = uiState.compareList ? uiState.compareList.length : 0;
+    var bomUnique = uiState.bom && uiState.bom.analysis ? uiState.bom.analysis.uniqueCount : 0;
+    CAPM_SUBTABS.forEach(function (st) {
+      var act = mode === st.id;
+      var lbl = st.label;
+      if (st.id === 'builder' && cmpCount > 0) lbl += ' (' + cmpCount + ')';
+      if (st.id === 'bom' && bomUnique > 0) lbl += ' (' + bomUnique + ')';
+      var btn = el('button', 'guides-subtab', lbl);
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-capm-subtab', st.id);
+      btn.setAttribute('aria-selected', act ? 'true' : 'false');
+      btn.tabIndex = act ? 0 : -1;
+      btn.addEventListener('click', function () {
+        setCapmSubtab(st.id);
+      });
+      nav.appendChild(btn);
+    });
+  }
+
+  function setCapmSubtab(subId) {
+    var valid = CAPM_SUBTABS.some(function (s) { return s.id === subId; });
+    uiState.activeSubtab = valid ? subId : 'all';
+    applyCapmSubtabVisibility();
+    renderCapmSubnav();
+  }
+
+  function focusFilterFromExternal(opts) {
+    var o = opts || {};
+    var f = uiState.filters;
+    f.query = '';
+    var hasCase = o.caseId && CAP_CASE_COLUMNS.some(function (c) { return c.id === o.caseId; });
+    f.caseId = hasCase ? o.caseId : 'all';
+    f.dielectric = (o.dielectric === 'C0G' || o.dielectric === 'X7R' || o.dielectric === 'TA') ? o.dielectric : 'all';
+    var caseSel = document.getElementById('capmFilterCase');
+    if (caseSel) caseSel.value = f.caseId;
+    var dielSel = document.getElementById('capmFilterDiel');
+    if (dielSel) dielSel.value = f.dielectric;
+    var srchEl = document.getElementById('capmSearchCap');
+    if (srchEl) srchEl.value = '';
+    if (uiState.activeSubtab !== 'all' && uiState.activeSubtab !== 'matrix') {
+      uiState.activeSubtab = 'matrix';
+    }
+    renderAll();
+  }
+
   function renderAll() {
+    setCapmSubtab(uiState.activeSubtab || 'all');
     renderScenarioBar();
     renderFilterDock();
     renderFinderSection();
@@ -5003,6 +5098,8 @@
     exportEngineeringSummaryMarkdown: exportEngineeringSummaryMarkdown,
     exportMatrixCsv: exportMatrixCsv,
     getCurrentSelection: getCurrentSelection,
+    setCapmSubtab: setCapmSubtab,
+    focusFilterFromExternal: focusFilterFromExternal,
     initCapDatasheet: initCapDatasheet
   };
 

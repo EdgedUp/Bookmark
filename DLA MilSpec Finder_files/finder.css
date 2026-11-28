@@ -646,6 +646,31 @@ main { max-width: 1340px; margin: 0 auto; padding: 18px 24px 56px; }
   color: var(--blue);
   box-shadow: var(--shadow-sm), inset 0 -2px 0 var(--blue);
 }
+.primary-tab.is-group-start {
+  margin-left: 6px;
+  position: relative;
+}
+.primary-tab.is-group-start::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: var(--line-strong);
+  opacity: 0.65;
+}
+.primary-tab[data-tab-group="workbench"] {
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.22);
+}
+.primary-tab[data-tab-group="workbench"]:hover {
+  background: rgba(59, 130, 246, 0.16);
+}
+.primary-tab[data-tab-group="workbench"][aria-selected="true"] {
+  background: var(--paper);
+  border-color: var(--line-strong);
+}
 
 /* Recent documents bar */
 .recent-docs-bar {
@@ -4587,6 +4612,29 @@ body.is-capmatrix-fs-open .tools-card {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-soft);
+}
+.capm-subtabs {
+  position: sticky;
+  top: 58px;
+  z-index: 9;
+  margin: 0 0 14px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.capm-subtabs[hidden],
+.capm-scenario-bar[hidden],
+.capm-filter-dock[hidden],
+.capm-finder-panel[hidden],
+.capm-builder-panel[hidden],
+.capm-compare-tray[hidden],
+.capm-bom-panel[hidden],
+.capm-matrix-section[hidden],
+.capm-disparity-section[hidden],
+.capm-education-section[hidden] {
+  display: none !important;
 }
 .capm-scenario-lbl {
   font-size: 11.5px;

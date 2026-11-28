@@ -1174,6 +1174,11 @@ test('Modular CapData, CapBom, and PdfReport work standalone and match sw.js pre
   assert.ok(typeof CapData.SAMPLE_CAP_BOM === 'string' && CapData.SAMPLE_CAP_BOM.length > 100);
   assert.equal(Cap.CAP_SPECS, CapData.CAP_SPECS);
   assert.equal(Cap.CAP_CASE_COLUMNS, CapData.CAP_CASE_COLUMNS);
+  assert.equal(typeof Cap.setCapmSubtab, 'function');
+  assert.equal(typeof Cap.focusFilterFromExternal, 'function');
+
+  const Mlcc = require(path.join(filesDir, 'mlcc-designer.js'));
+  assert.equal(typeof Mlcc.loadFromCapSpec, 'function');
 
   assert.equal(CapBom.parseEiaCapCodeToPf('104'), 100000);
   assert.equal(CapBom.parseCapValueTextToPf('4.7uF'), 4700000);

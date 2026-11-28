@@ -831,6 +831,43 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(40);
       out.capmPeekPin = document.querySelector('#capmHoverPeek .capm-peek-pin')?.textContent || '';
 
+      // Verify sticky Cap Datasheet subtabs & bidirectional MLCC Designer handoff
+      out.capmSubtabCount = document.querySelectorAll('#capmSubnav [data-capm-subtab]').length;
+      const bomSubBtn = document.querySelector('#capmSubnav [data-capm-subtab="bom"]');
+      if (bomSubBtn) bomSubBtn.click();
+      await sleep(40);
+      out.capmSubtabBomOnly = !document.getElementById('capmBomPanel').hidden &&
+        document.getElementById('capmMatrixSection').hidden &&
+        document.getElementById('capmFinderPanel').hidden;
+      const matSubBtn = document.querySelector('#capmSubnav [data-capm-subtab="matrix"]');
+      if (matSubBtn) matSubBtn.click();
+      await sleep(40);
+      out.capmSubtabMatrixOnly = !document.getElementById('capmMatrixSection').hidden &&
+        document.getElementById('capmBomPanel').hidden;
+      const allSubBtn = document.querySelector('#capmSubnav [data-capm-subtab="all"]');
+      if (allSubBtn) allSubBtn.click();
+      await sleep(40);
+      out.capmSubtabAllRestored = !document.getElementById('capmMatrixSection').hidden &&
+        !document.getElementById('capmBomPanel').hidden &&
+        !document.getElementById('capmFinderPanel').hidden;
+
+      document.getElementById('capmBuildCase').value = '1206';
+      document.getElementById('capmBuildCase').dispatchEvent(new Event('change'));
+      await sleep(40);
+      const openMlccBtn = document.getElementById('capmOpenMlccBtn');
+      if (openMlccBtn) openMlccBtn.click();
+      await sleep(60);
+      out.capmJumpedToMlcc = !document.getElementById('panel-mlcc').hidden &&
+        document.getElementById('mlccCaseSize').value === '1206';
+      const backToMatBtn = document.getElementById('mlccOpenCapMatrixBtn');
+      if (backToMatBtn) backToMatBtn.click();
+      await sleep(60);
+      out.mlccReturnedToCapm1206 = !document.getElementById('panel-capmatrix').hidden &&
+        document.getElementById('capmFilterCase').value === '1206';
+      const resetCapmBtn = document.getElementById('capmResetFiltersBtn');
+      if (resetCapmBtn) resetCapmBtn.click();
+      await sleep(40);
+
       document.getElementById('capmOpen3dPkgBtn').click();
       await sleep(80);
       out.capmJumpedTo3d = document.querySelector('#packagesSection:not([hidden])') ? 'packagesSection' : '';
@@ -987,6 +1024,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);
+    assert.equal(result.capmSubtabCount, 6);
+    assert.equal(result.capmSubtabBomOnly, true);
+    assert.equal(result.capmSubtabMatrixOnly, true);
+    assert.equal(result.capmSubtabAllRestored, true);
+    assert.equal(result.capmJumpedToMlcc, true);
+    assert.equal(result.mlccReturnedToCapm1206, true);
     assert.equal(result.capmJumpedTo3d, 'packagesSection');
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);
