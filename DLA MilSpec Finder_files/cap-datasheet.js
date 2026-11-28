@@ -1199,9 +1199,180 @@
     };
   }
 
+  var TRADE_FACTORS = [
+    { id: 'derating', label: 'Derating Margin', shortLabel: 'Derating', color: '#10b981' },
+    { id: 'density', label: 'Size & C/V Density', shortLabel: 'Size / C-V', color: '#3b82f6' },
+    { id: 'performance', label: 'ESR / ESL & RF Perf', shortLabel: 'ESR / ESL', color: '#8b5cf6' },
+    { id: 'cost', label: 'Est. Relative Cost', shortLabel: 'Est. Cost', color: '#f59e0b' },
+    { id: 'supply', label: 'QPL Multi-Source', shortLabel: 'Multi-Src', color: '#06b6d4' }
+  ];
+
+  var TRADE_PRESETS = [
+    { id: 'balanced', label: 'Balanced Space', weights: { derating: 25, density: 25, performance: 25, cost: 15, supply: 10 } },
+    { id: 'smallest', label: 'Smallest Footprint (C/V)', weights: { derating: 15, density: 45, performance: 20, cost: 10, supply: 10 } },
+    { id: 'rf_pdn', label: 'Lowest ESR / ESL (PDN/RF)', weights: { derating: 15, density: 15, performance: 50, cost: 10, supply: 10 } },
+    { id: 'reliability', label: 'Max Reliability & Derating', weights: { derating: 45, density: 10, performance: 20, cost: 5, supply: 20 } },
+    { id: 'cost_supply', label: 'Lowest Cost & Multi-Source', weights: { derating: 15, density: 15, performance: 15, cost: 30, supply: 25 } }
+  ];
+
+  function estimateRelativeCostIndex(cfg, col, vendors) {
+    var specId = (cfg && cfg.specId) || '32535';
+    var ratedV = Math.max(1, Number(cfg && cfg.voltage) || 50);
+    var base = 1.0;
+    if (specId === '32535') {
+      base = (cfg && (cfg.termination === 'R' || cfg.termination === 'V')) ? 1.2 : 1.0;
+    } else if (specId === '55681') {
+      base = 1.65;
+    } else if (specId === '55365') {
+      base = (cfg && (cfg.surge === 'C' || cfg.level === 'T')) ? 2.5 : 2.15;
+    } else if (specId === 'S311P829') {
+      base = 2.85;
+    }
+    var volMm3 = Math.max(1, (col && col.volMm3) || 1);
+    var volMult = 1 + 0.22 * Math.log10(volMm3);
+    var voltMult = ratedV >= 200 ? 1.25 : (ratedV >= 100 ? 1.12 : 1.0);
+    var vCount = Array.isArray(vendors) ? vendors.length : 1;
+    var srcMult = vCount <= 1 ? 1.18 : (vCount >= 3 ? 0.92 : 1.0);
+    var idx = +(base * volMult * voltMult * srcMult).toFixed(2);
+    var tier = idx <= 1.55 ? '$' : (idx <= 2.35 ? '$$' : (idx <= 3.3 ? '$$$' : '$$$$'));
+    return { index: idx, tier: tier };
+  }
+
+  function normalizeTradeWeights(rawWeights) {
+    var defaults = TRADE_PRESETS[0].weights;
+    var src = rawWeights || defaults;
+    var sum = 0;
+    var vals = {};
+    TRADE_FACTORS.forEach(function (f) {
+      var v = src[f.id] == null ? defaults[f.id] : Number(src[f.id]);
+      if (!isFinite(v) || v < 0) v = 0;
+      vals[f.id] = v;
+      sum += v;
+    });
+    var out = {};
+    if (sum <= 0) {
+      TRADE_FACTORS.forEach(function (f) { out[f.id] = 0.2; });
+      return out;
+    }
+    TRADE_FACTORS.forEach(function (f) { out[f.id] = vals[f.id] / sum; });
+    return out;
+  }
+
+  function scoreTradeCandidates(candidates, targetPf, rawWeights) {
+    var list = (candidates || []).slice();
+    if (!list.length) return [];
+    var nw = normalizeTradeWeights(rawWeights);
+    var weightsPct = {};
+    TRADE_FACTORS.forEach(function (f) {
+      weightsPct[f.id] = Math.round(nw[f.id] * 100);
+    });
+
+    var volLogs = list.map(function (c) { return Math.log10(Math.max(0.25, c.volMm3 || 1)); });
+    var volMinLog = Math.min.apply(null, volLogs);
+    var volMaxLog = Math.max.apply(null, volLogs);
+    var cvLogs = list.map(function (c) {
+      var effUf = Math.max(1e-6, (c.metrics.effectiveCapPf || 1) / 1e6);
+      var cvDens = (effUf * c.metrics.ratedV) / Math.max(0.25, c.volMm3 || 1);
+      return Math.log10(Math.max(1e-6, cvDens));
+    });
+    var cvMinLog = Math.min.apply(null, cvLogs);
+    var cvMaxLog = Math.max.apply(null, cvLogs);
+    var maxPossibleVolLog = Math.log10(102.73 / 0.25);
+
+    var minEsr = Math.min.apply(null, list.map(function (c) { return c.metrics.esrMohm; }));
+    var minEsl = Math.min.apply(null, list.map(function (c) { return c.metrics.eslNh; }));
+    var minVol = Math.min.apply(null, list.map(function (c) { return c.volMm3; }));
+
+    list.forEach(function (item, idx) {
+      var m = item.metrics;
+      var vendors = item.vendors || [];
+      var col = CAP_CASE_COLUMNS.filter(function (c) { return c.id === item.caseId; })[0] || { volMm3: item.volMm3 || 8.19 };
+      var costInfo = item.costIndex != null && item.costTier
+        ? { index: item.costIndex, tier: item.costTier }
+        : estimateRelativeCostIndex(item.cfg, col, vendors);
+      item.costIndex = costInfo.index;
+      item.costTier = costInfo.tier;
+
+      var headroom = Math.max(0, Math.min(1, (m.limitPct - m.deratingPct) / Math.max(1, m.limitPct)));
+      var derBase = m.deratingStatus === 'PASS' ? (50 + 45 * headroom) : (22 + 22 * headroom);
+      if (item.dielectric === 'E1' || item.dielectric === 'BP' || item.dielectric === 'N') derBase += 5;
+      if (item.specId === '55365') derBase -= 8;
+      var sDer = Math.max(5, Math.min(100, Math.round(derBase)));
+
+      var volLog = volLogs[idx];
+      var volAbs = 100 - 82 * (Math.log10(Math.max(0.25, item.volMm3 || 0.25) / 0.25) / maxPossibleVolLog);
+      var volRel = volMaxLog > volMinLog ? (100 - 80 * ((volLog - volMinLog) / (volMaxLog - volMinLog))) : 90;
+      var cvRel = cvMaxLog > cvMinLog ? (25 + 75 * ((cvLogs[idx] - cvMinLog) / (cvMaxLog - cvMinLog))) : 80;
+      var sDens = Math.max(5, Math.min(100, Math.round(0.45 * volRel + 0.35 * volAbs + 0.20 * cvRel)));
+
+      var esrScore = 100 - 88 * (Math.log10(Math.max(4, m.esrMohm) / 4) / Math.log10(4500 / 4));
+      var eslClamped = Math.max(0.4, Math.min(2.8, m.eslNh));
+      var eslScore = 100 - 82 * ((eslClamped - 0.4) / 2.4);
+      var retPenalty = (targetPf > 0 && m.effectiveCapPf < targetPf)
+        ? Math.min(20, (1 - (m.effectiveCapPf / targetPf)) * 40)
+        : 0;
+      var retScore = Math.max(10, Math.min(100, m.dcBiasRetPct - retPenalty));
+      var sPerf = Math.max(5, Math.min(100, Math.round(0.40 * esrScore + 0.35 * eslScore + 0.25 * retScore)));
+
+      var sCost = Math.max(10, Math.min(100, Math.round(100 - 90 * (Math.log10(Math.max(1.0, costInfo.index)) / Math.log10(5.5)))));
+
+      var sSupRaw = (vendors.length >= 3 ? 100 : (vendors.length === 2 ? 82 : 38)) + ((item.specId === '32535' || item.specId === '55681') ? 6 : 0);
+      var sSup = Math.max(10, Math.min(100, Math.round(sSupRaw)));
+
+      var scores = { derating: sDer, density: sDens, performance: sPerf, cost: sCost, supply: sSup };
+      var contrib = {};
+      var total = 0;
+      TRADE_FACTORS.forEach(function (f) {
+        var cVal = +(nw[f.id] * scores[f.id]).toFixed(1);
+        contrib[f.id] = cVal;
+        total += nw[f.id] * scores[f.id];
+      });
+      var totalScore = Math.max(0, Math.min(100, Math.round(total)));
+
+      var highlights = [];
+      if (m.esrMohm <= minEsr * 1.15 && m.eslNh <= minEsl * 1.15) {
+        highlights.push('Lowest ESR/ESL (' + m.esrMohm + ' mΩ · ' + m.eslNh + ' nH)');
+      } else if (m.esrMohm <= minEsr * 1.15) {
+        highlights.push('Lowest ESR (' + m.esrMohm + ' mΩ)');
+      }
+      if (item.volMm3 <= minVol * 1.02) {
+        highlights.push('Smallest case (' + item.caseId + ' · ' + item.volMm3 + ' mm³)');
+      }
+      if (m.deratingStatus === 'PASS' && m.deratingPct <= m.limitPct * 0.6) {
+        highlights.push('High margin (' + m.deratingPct + '% derating PASS)');
+      } else {
+        highlights.push(m.deratingPct + '% derating ' + m.deratingStatus);
+      }
+      if (vendors.length >= 3) highlights.push(vendors.length + '-vendor QPL (' + costInfo.tier + ')');
+      else if (vendors.length === 2) highlights.push('Dual-source (' + costInfo.tier + ')');
+      else highlights.push('Sole-source (' + costInfo.tier + ')');
+
+      item.trade = {
+        scores: scores,
+        contrib: contrib,
+        weightsPct: weightsPct,
+        totalScore: totalScore,
+        reason: highlights.slice(0, 3).join(' · ')
+      };
+    });
+
+    list.sort(function (a, b) {
+      if (b.trade.totalScore !== a.trade.totalScore) return b.trade.totalScore - a.trade.totalScore;
+      if (Boolean(a.exactNominalMatch) !== Boolean(b.exactNominalMatch)) return a.exactNominalMatch ? -1 : 1;
+      if (a.volMm3 !== b.volMm3) return a.volMm3 - b.volMm3;
+      if (a.multiSource !== b.multiSource) return a.multiSource ? -1 : 1;
+      return a.pf - b.pf;
+    });
+
+    list.forEach(function (item, idx) { item.rank = idx + 1; });
+    return list;
+  }
+
   function findMatchingCapacitors(req) {
     var r = req || {};
-    var minEffPf = Math.max(1, (Number(r.minEffUf) || 0.47) * 1e6);
+    var targetUf = Math.max(0.000001, Number(r.targetUf != null ? r.targetUf : r.minEffUf) || 0.47);
+    var targetPf = Math.round(targetUf * 1e9) / 1e3;
+    var capMatchMode = r.capMatchMode === 'effective' ? 'effective' : 'nominal';
     var railV = Math.max(0.5, Number(r.railV) || 12);
     var maxCaseId = r.maxCaseId || 'all';
     var tier = r.tier || 'space_l1';
@@ -1210,6 +1381,7 @@
     var requireC0g = Boolean(r.requireC0g);
     var maxCaseCol = CAP_CASE_COLUMNS.filter(function (c) { return c.id === maxCaseId; })[0];
     var maxVol = maxCaseCol ? maxCaseCol.volMm3 : Infinity;
+    var nwTie = normalizeTradeWeights(r.weights);
 
     var bestByGroup = {};
     SPEC_ORDER.forEach(function (specId) {
@@ -1230,6 +1402,7 @@
             var colV = mapColVoltageForSpec(specId, v);
             for (var pi = 0; pi < CAP_VALUES_PF.length; pi++) {
               var pf = CAP_VALUES_PF[pi];
+              if (capMatchMode === 'nominal' && pf + 1e-6 < targetPf) continue;
               var av = getCellAvailability(col.id, colV, pf, {
                 specs: (function () { var s = {}; s[specId] = true; return s; })(),
                 vendors: { kemet: true, avx: true, vishay: true, presidio: true },
@@ -1253,12 +1426,17 @@
               };
               var metrics = computeOperatingMetrics(candidateCfg, { appliedV: railV, tempC: 85, tier: tier });
               if (metrics.deratingStatus === 'FAIL') continue;
-              if (metrics.effectiveCapPf < minEffPf) continue;
+              if (capMatchMode === 'effective' && metrics.effectiveCapPf + 1e-6 < targetPf) continue;
 
+              var costInfo = estimateRelativeCostIndex(candidateCfg, col, vendors);
+              var headroomTie = Math.max(0, Math.min(1, (metrics.limitPct - metrics.deratingPct) / Math.max(1, metrics.limitPct)));
+              var derTie = metrics.deratingStatus === 'PASS' ? (50 + 45 * headroomTie) : (22 + 22 * headroomTie);
+              var supTie = vendors.length >= 3 ? 100 : (vendors.length === 2 ? 82 : 38);
+              var costTie = Math.max(10, Math.min(100, 100 - 90 * (Math.log10(Math.max(1.0, costInfo.index)) / Math.log10(5.5))));
+              var qualScore = nwTie.derating * derTie + nwTie.performance * metrics.dcBiasRetPct + nwTie.supply * supTie + nwTie.cost * costTie;
               var prev = bestByGroup[key];
-              var curScore = metrics.effectiveCapPf + (vendors.length < 2 ? 1e12 : 0);
-              var prevScore = prev ? (prev.metrics.effectiveCapPf + (prev.vendors.length < 2 ? 1e12 : 0)) : Infinity;
-              if (!prev || curScore < prevScore) {
+              var isBetter = !prev || pf < prev.pf || (pf === prev.pf && qualScore > prev._qualScore);
+              if (isBetter) {
                 bestByGroup[key] = {
                   specId: specId,
                   specName: specDef.name,
@@ -1267,11 +1445,16 @@
                   dielectric: dObj.code,
                   voltage: v,
                   pf: pf,
+                  exactNominalMatch: Math.abs(pf - targetPf) <= 1e-3,
+                  meetsEffectiveCap: metrics.effectiveCapPf + 1e-6 >= targetPf,
                   vendors: vendors,
                   multiSource: vendors.length >= 2,
+                  costIndex: costInfo.index,
+                  costTier: costInfo.tier,
                   pin: buildMilSpecPin(candidateCfg).pin,
                   cfg: candidateCfg,
-                  metrics: metrics
+                  metrics: metrics,
+                  _qualScore: qualScore
                 };
               }
             }
@@ -1280,11 +1463,12 @@
       });
     });
 
-    return Object.keys(bestByGroup).map(function (k) { return bestByGroup[k]; }).sort(function (a, b) {
-      if (a.volMm3 !== b.volMm3) return a.volMm3 - b.volMm3;
-      if (a.multiSource !== b.multiSource) return a.multiSource ? -1 : 1;
-      return a.metrics.effectiveCapPf - b.metrics.effectiveCapPf;
-    }).slice(0, 8);
+    var groupList = Object.keys(bestByGroup).map(function (k) {
+      var item = bestByGroup[k];
+      delete item._qualScore;
+      return item;
+    });
+    return scoreTradeCandidates(groupList, targetPf, r.weights).slice(0, 8);
   }
 
   function exportEngineeringSummaryMarkdown(cfg, op, compareList) {
@@ -1484,12 +1668,15 @@
     },
     finder: {
       minEffUf: 0.47,
+      capMatchMode: 'nominal',
       railV: 12,
       maxCaseId: '1206',
       tier: 'space_l1',
       multiSourceOnly: false,
       allowTantalum: true,
-      requireC0g: false
+      requireC0g: false,
+      tradePreset: 'balanced',
+      weights: { derating: 25, density: 25, performance: 25, cost: 15, supply: 10 }
     },
     compareList: [],
     disparityVoltage: 50,
@@ -2032,21 +2219,279 @@
     });
   }
 
-  function renderFinderSection() {
+  function syncTradeControlDisplay(ctrlRoot) {
+    if (!ctrlRoot) return;
+    var nw = normalizeTradeWeights(uiState.finder.weights);
+    TRADE_PRESETS.forEach(function (pr) {
+      var pBtn = ctrlRoot.querySelector('[data-capm-trade-preset="' + pr.id + '"]');
+      if (pBtn) {
+        var isAct = uiState.finder.tradePreset === pr.id;
+        pBtn.classList.toggle('is-active', isAct);
+        pBtn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      }
+    });
+    TRADE_FACTORS.forEach(function (f) {
+      var rng = ctrlRoot.querySelector('[data-capm-trade-weight="' + f.id + '"]');
+      if (rng && String(rng.value) !== String(uiState.finder.weights[f.id])) {
+        rng.value = String(uiState.finder.weights[f.id]);
+      }
+      var pctEl = ctrlRoot.querySelector('[data-capm-weight-pct="' + f.id + '"]');
+      if (pctEl) pctEl.textContent = Math.round(nw[f.id] * 100) + '%';
+    });
+  }
+
+  function renderTradeControls() {
+    var host = document.getElementById('capmTradeControls');
+    if (!host) return;
+    host.textContent = '';
+
+    var presetRow = el('div', 'capm-trade-presets');
+    presetRow.appendChild(el('span', 'capm-toolbar-lbl', 'Trade Study Priority:'));
+    TRADE_PRESETS.forEach(function (pr) {
+      var act = uiState.finder.tradePreset === pr.id;
+      var btn = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), pr.label);
+      btn.type = 'button';
+      btn.setAttribute('data-capm-trade-preset', pr.id);
+      btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        uiState.finder.tradePreset = pr.id;
+        uiState.finder.weights = Object.assign({}, pr.weights);
+        syncTradeControlDisplay(host);
+        renderFinderResultsOnly();
+      });
+      presetRow.appendChild(btn);
+    });
+    host.appendChild(presetRow);
+
+    var sliders = el('div', 'capm-trade-sliders');
+    var nw = normalizeTradeWeights(uiState.finder.weights);
+    TRADE_FACTORS.forEach(function (f) {
+      var box = el('label', 'capm-trade-slider-item');
+      var head = el('div', 'capm-trade-slider-head');
+      var lbl = el('span', 'capm-trade-slider-lbl');
+      var dot = el('span', 'capm-trade-dot');
+      dot.style.backgroundColor = f.color;
+      lbl.appendChild(dot);
+      lbl.appendChild(document.createTextNode(f.shortLabel));
+      var pct = el('span', 'capm-trade-pct', Math.round(nw[f.id] * 100) + '%');
+      pct.setAttribute('data-capm-weight-pct', f.id);
+      head.appendChild(lbl);
+      head.appendChild(pct);
+      box.appendChild(head);
+
+      var rng = document.createElement('input');
+      rng.type = 'range';
+      rng.min = '0';
+      rng.max = '100';
+      rng.step = '5';
+      rng.value = String(uiState.finder.weights[f.id] == null ? 20 : uiState.finder.weights[f.id]);
+      rng.setAttribute('data-capm-trade-weight', f.id);
+      rng.setAttribute('aria-label', f.label + ' weight');
+      rng.addEventListener('input', function () {
+        uiState.finder.weights[f.id] = Number(rng.value) || 0;
+        uiState.finder.tradePreset = 'custom';
+        syncTradeControlDisplay(host);
+        renderFinderResultsOnly();
+      });
+      box.appendChild(rng);
+      sliders.appendChild(box);
+    });
+    host.appendChild(sliders);
+  }
+
+  function loadFinderCandidateIntoBuilder(hit) {
+    Object.assign(uiState.builder, hit.cfg);
+    uiState.operating.appliedV = uiState.finder.railV;
+    uiState.operating.tier = uiState.finder.tier;
+    renderBuilderSection();
+    renderMatrixTable();
+  }
+
+  function renderTradeStudyVisual(matches, targetPf) {
+    var box = document.getElementById('capmFinderTradeStudy');
+    if (!box) return;
+    box.textContent = '';
+    if (!matches.length) return;
+
+    var winner = matches[0];
+    var nw = normalizeTradeWeights(uiState.finder.weights);
+
+    var winBanner = el('div', 'capm-trade-winner');
+    var winMain = el('div', 'capm-trade-winner-main');
+    winMain.appendChild(el('span', 'capm-trade-score-pill', '#1 Wisest · ' + winner.trade.totalScore + ' / 100'));
+    winMain.appendChild(el('span', 'capm-legend-pill capm-spec-' + winner.specId, winner.specId + ' ' + winner.dielectric));
+    winMain.appendChild(el('code', 'capm-finder-pin', winner.pin));
+    var wVend = el('span', 'capm-chip-vendors');
+    winner.vendors.forEach(function (vk) {
+      wVend.appendChild(el('span', 'capm-v-badge capm-v-' + vk, CAP_VENDORS[vk].code));
+    });
+    winMain.appendChild(wVend);
+    winMain.appendChild(el('div', 'capm-trade-winner-reason', winner.caseId + ' · ' + winner.voltage + 'V · Nom ' + formatPf(winner.pf) + ' (C_eff ' + formatPf(winner.metrics.effectiveCapPf) + ' @ ' + uiState.finder.railV + 'V) — ' + winner.trade.reason));
+    winBanner.appendChild(winMain);
+
+    var winAct = el('div', 'capm-trade-winner-actions');
+    var loadWinBtn = el('button', 'saved-link-add', 'Load #1 in Builder');
+    loadWinBtn.type = 'button';
+    loadWinBtn.addEventListener('click', function () { loadFinderCandidateIntoBuilder(winner); });
+    var cmpTopBtn = el('button', 'export-button', '+ Compare Top 3');
+    cmpTopBtn.type = 'button';
+    cmpTopBtn.addEventListener('click', function () {
+      matches.slice(0, 3).forEach(function (m) { pinCandidate(m.cfg); });
+    });
+    winAct.appendChild(loadWinBtn);
+    winAct.appendChild(cmpTopBtn);
+    winBanner.appendChild(winAct);
+    box.appendChild(winBanner);
+
+    var legend = el('div', 'capm-trade-legend');
+    TRADE_FACTORS.forEach(function (f) {
+      var li = el('span', 'capm-trade-legend-item');
+      var dot = el('span', 'capm-trade-dot');
+      dot.style.backgroundColor = f.color;
+      li.appendChild(dot);
+      li.appendChild(document.createTextNode(f.label + ' (' + Math.round(nw[f.id] * 100) + '%)'));
+      legend.appendChild(li);
+    });
+    box.appendChild(legend);
+
+    var visGrid = el('div', 'capm-trade-visuals');
+
+    // Left: Weighted Stacked-Bar Ranking
+    var barsCard = el('div', 'capm-trade-bars-card');
+    barsCard.appendChild(el('h4', 'capm-trade-card-title', 'Weighted Composite Ranking (0–100 pts · Target ' + formatPf(targetPf) + ')'));
+    matches.forEach(function (hit, idx) {
+      var rowBtn = el('button', 'capm-trade-bar-row' + (idx === 0 ? ' is-winner' : ''));
+      rowBtn.type = 'button';
+      rowBtn.title = 'Click to load ' + hit.pin + ' into MIL-Spec Builder';
+      rowBtn.addEventListener('click', function () { loadFinderCandidateIntoBuilder(hit); });
+
+      var lblWrap = el('div', 'capm-trade-bar-lbl');
+      var fitTag = hit.exactNominalMatch ? '=Target' : (hit.meetsEffectiveCap ? 'C_eff OK' : 'Nom OK');
+      lblWrap.appendChild(document.createTextNode('#' + hit.rank + ' ' + hit.specId + ' ' + hit.caseId + ' · ' + formatPf(hit.pf)));
+      lblWrap.appendChild(el('div', 'capm-trade-bar-sub', hit.voltage + 'V · ' + fitTag + ' · ' + hit.metrics.esrMohm + 'mΩ · ' + hit.costTier));
+      rowBtn.appendChild(lblWrap);
+
+      var track = el('div', 'capm-trade-bar-track');
+      TRADE_FACTORS.forEach(function (f) {
+        var pts = hit.trade.contrib[f.id] || 0;
+        var seg = el('div', 'capm-trade-seg');
+        seg.style.width = Math.max(0, Math.min(100, pts)) + '%';
+        seg.style.backgroundColor = f.color;
+        seg.title = f.label + ': ' + hit.trade.scores[f.id] + '/100 × ' + hit.trade.weightsPct[f.id] + '% = ' + pts + ' pts';
+        track.appendChild(seg);
+      });
+      rowBtn.appendChild(track);
+      rowBtn.appendChild(el('span', 'capm-trade-bar-score', hit.trade.totalScore + ' pts'));
+      barsCard.appendChild(rowBtn);
+    });
+    visGrid.appendChild(barsCard);
+
+    // Right: 5-Axis SVG Radar Comparison (Top 3)
+    var radarCard = el('div', 'capm-trade-radar-card');
+    radarCard.appendChild(el('h4', 'capm-trade-card-title', 'Top 3 Trade Profile (Normalized 0–100)'));
+    var cx = 160;
+    var cy = 132;
+    var radius = 84;
+    var radarSvg = svgEl('svg', { viewBox: '0 0 320 264', class: 'capm-trade-radar-svg', role: 'img', 'aria-label': 'Weighted Capacitor Trade Study Radar' });
+
+    function radarPt(axisIdx, val01) {
+      var ang = -Math.PI / 2 + (axisIdx * 2 * Math.PI) / 5;
+      var rr = radius * val01;
+      return [+(cx + rr * Math.cos(ang)).toFixed(1), +(cy + rr * Math.sin(ang)).toFixed(1)];
+    }
+
+    [0.25, 0.5, 0.75, 1.0].forEach(function (ring) {
+      var ptsStr = TRADE_FACTORS.map(function (_, ai) {
+        var p = radarPt(ai, ring);
+        return p[0] + ',' + p[1];
+      }).join(' ');
+      radarSvg.appendChild(svgEl('polygon', {
+        points: ptsStr,
+        fill: 'none',
+        stroke: 'rgba(148,163,184,0.28)',
+        'stroke-width': ring === 1.0 ? '1.3' : '0.9'
+      }));
+    });
+
+    TRADE_FACTORS.forEach(function (f, ai) {
+      var outer = radarPt(ai, 1.0);
+      radarSvg.appendChild(svgEl('line', {
+        x1: cx, y1: cy, x2: outer[0], y2: outer[1],
+        stroke: 'rgba(148,163,184,0.3)', 'stroke-width': '0.9'
+      }));
+      var lblP = radarPt(ai, 1.24);
+      var anchor = lblP[0] < cx - 18 ? 'end' : (lblP[0] > cx + 18 ? 'start' : 'middle');
+      radarSvg.appendChild(svgEl('text', {
+        x: lblP[0], y: lblP[1] + 3,
+        'text-anchor': anchor, 'font-size': '10', 'font-weight': '600',
+        fill: f.color
+      }, f.shortLabel));
+    });
+
+    var seriesStyles = [
+      { stroke: '#10b981', fill: 'rgba(16,185,129,0.20)', dash: '' },
+      { stroke: '#3b82f6', fill: 'rgba(59,130,246,0.12)', dash: '5 3' },
+      { stroke: '#f59e0b', fill: 'rgba(245,158,11,0.10)', dash: '2 3' }
+    ];
+    var topThree = matches.slice(0, 3);
+    for (var ti = topThree.length - 1; ti >= 0; ti -= 1) {
+      var cand = topThree[ti];
+      var sty = seriesStyles[ti];
+      var polyCoords = TRADE_FACTORS.map(function (f, ai) {
+        return radarPt(ai, (cand.trade.scores[f.id] || 0) / 100);
+      });
+      radarSvg.appendChild(svgEl('polygon', {
+        points: polyCoords.map(function (p) { return p[0] + ',' + p[1]; }).join(' '),
+        fill: sty.fill,
+        stroke: sty.stroke,
+        'stroke-width': ti === 0 ? '2.2' : '1.6',
+        'stroke-dasharray': sty.dash
+      }));
+      polyCoords.forEach(function (p) {
+        radarSvg.appendChild(svgEl('circle', {
+          cx: p[0], cy: p[1], r: ti === 0 ? '3.2' : '2.4',
+          fill: sty.stroke
+        }));
+      });
+    }
+    radarCard.appendChild(radarSvg);
+
+    var rLegend = el('div', 'capm-trade-radar-legend');
+    topThree.forEach(function (cand, ti) {
+      var row = el('div', 'capm-trade-radar-leg-item');
+      var sw = el('span', 'capm-trade-radar-swatch');
+      sw.style.backgroundColor = seriesStyles[ti].stroke;
+      row.appendChild(sw);
+      row.appendChild(document.createTextNode('#' + cand.rank + ' ' + cand.specId + ' ' + cand.caseId + ' ' + formatPf(cand.pf) + ' (' + cand.trade.totalScore + ' pts)'));
+      rLegend.appendChild(row);
+    });
+    radarCard.appendChild(rLegend);
+    visGrid.appendChild(radarCard);
+    box.appendChild(visGrid);
+  }
+
+  function renderFinderResultsOnly() {
     var out = document.getElementById('capmFinderResults');
     if (!out) return;
     out.textContent = '';
 
     var matches = findMatchingCapacitors(uiState.finder);
+    var targetUf = Math.max(0.000001, Number(uiState.finder.minEffUf) || 0.47);
+    var targetPf = Math.round(targetUf * 1e9) / 1e3;
+    renderTradeStudyVisual(matches, targetPf);
+
     if (!matches.length) {
-      out.appendChild(el('p', 'precap-empty', 'No QPL capacitors satisfy this effective capacitance, rail voltage, and footprint constraint. Try increasing Max Case Size or loosening C0G/multi-source constraints.'));
+      out.appendChild(el('p', 'precap-empty', 'No QPL capacitors satisfy this capacitance target, rail voltage, and footprint constraint. Try switching Cap Match Mode to Nominal >= Target, increasing Max Case Size, or loosening C0G/multi-source constraints.'));
       return;
     }
 
-    matches.forEach(function (hit) {
-      var card = el('article', 'capm-finder-card');
+    matches.forEach(function (hit, idx) {
+      var card = el('article', 'capm-finder-card' + (idx === 0 ? ' is-winner' : ''));
       var top = el('div', 'capm-finder-head');
-      top.appendChild(el('span', 'capm-legend-pill capm-spec-' + hit.specId, hit.specId + ' ' + hit.dielectric));
+      var leftHead = el('span', 'capm-finder-head');
+      leftHead.appendChild(el('span', 'capm-finder-rank', '#' + hit.rank + ' · ' + hit.trade.totalScore));
+      leftHead.appendChild(el('span', 'capm-legend-pill capm-spec-' + hit.specId, hit.specId + ' ' + hit.dielectric));
+      top.appendChild(leftHead);
       var vWrap = el('span', 'capm-chip-vendors');
       hit.vendors.forEach(function (vk) {
         vWrap.appendChild(el('span', 'capm-v-badge capm-v-' + vk, CAP_VENDORS[vk].code));
@@ -2055,19 +2500,34 @@
       card.appendChild(top);
 
       card.appendChild(el('code', 'capm-finder-pin', hit.pin));
-      card.appendChild(el('div', 'capm-finder-specs', hit.caseId + ' · ' + hit.voltage + 'V · Nom ' + formatPf(hit.pf)));
-      card.appendChild(el('div', 'capm-finder-eff', 'C_eff @ ' + uiState.finder.railV + 'V: ' + formatPf(hit.metrics.effectiveCapPf) + ' (' + hit.metrics.dcBiasRetPct + '%, ' + hit.metrics.deratingStatus + ')'));
+
+      var fitLabel = hit.exactNominalMatch
+        ? (hit.meetsEffectiveCap ? 'Exact Target · C_eff OK' : 'Exact Nominal (' + hit.metrics.dcBiasRetPct + '% @ ' + uiState.finder.railV + 'V)')
+        : (hit.meetsEffectiveCap ? 'C_eff ≥ Target' : 'Nominal ≥ Target');
+      var fitBadge = el('span', 'capm-finder-fit-badge' + (!hit.meetsEffectiveCap ? ' is-warn' : ''), fitLabel);
+      card.appendChild(fitBadge);
+
+      card.appendChild(el('div', 'capm-finder-specs', hit.caseId + ' (' + hit.volMm3 + ' mm³) · ' + hit.voltage + 'V · Nom ' + formatPf(hit.pf) + ' · Est ' + hit.costTier));
+      card.appendChild(el('div', 'capm-finder-eff', 'C_eff @ ' + uiState.finder.railV + 'V: ' + formatPf(hit.metrics.effectiveCapPf) + ' (' + hit.metrics.deratingPct + '% ' + hit.metrics.deratingStatus + ') · ESR ' + hit.metrics.esrMohm + ' mΩ · ESL ' + hit.metrics.eslNh + ' nH · SRF ' + hit.metrics.srfMhz + ' MHz'));
+
+      var micro = el('div', 'capm-finder-microbars');
+      TRADE_FACTORS.forEach(function (f) {
+        var mc = el('div', 'capm-finder-micro');
+        mc.appendChild(el('span', null, f.shortLabel.split(' ')[0] + ' ' + hit.trade.scores[f.id]));
+        var trk = el('div', 'capm-finder-micro-track');
+        var fil = el('div', 'capm-finder-micro-fill');
+        fil.style.width = hit.trade.scores[f.id] + '%';
+        fil.style.backgroundColor = f.color;
+        trk.appendChild(fil);
+        mc.appendChild(trk);
+        micro.appendChild(mc);
+      });
+      card.appendChild(micro);
 
       var btns = el('div', 'capm-finder-actions');
       var loadBtn = el('button', 'saved-link-add capm-find-load-btn', 'Load in Builder');
       loadBtn.type = 'button';
-      loadBtn.addEventListener('click', function () {
-        Object.assign(uiState.builder, hit.cfg);
-        uiState.operating.appliedV = uiState.finder.railV;
-        uiState.operating.tier = uiState.finder.tier;
-        renderBuilderSection();
-        renderMatrixTable();
-      });
+      loadBtn.addEventListener('click', function () { loadFinderCandidateIntoBuilder(hit); });
       var cmpBtn = el('button', 'export-button capm-find-cmp-btn', '+ Compare');
       cmpBtn.type = 'button';
       cmpBtn.addEventListener('click', function () { pinCandidate(hit.cfg); });
@@ -2076,6 +2536,11 @@
       card.appendChild(btns);
       out.appendChild(card);
     });
+  }
+
+  function renderFinderSection() {
+    renderTradeControls();
+    renderFinderResultsOnly();
   }
 
   var peekPulseTimer = null;
@@ -3399,6 +3864,7 @@
       });
     }
     bindFinderControl('capmFindCapUf', 'input', function (n) { uiState.finder.minEffUf = Math.max(0.000001, Number(n.value) || 0.01); });
+    bindFinderControl('capmFindMatchMode', 'change', function (n) { uiState.finder.capMatchMode = n.value === 'effective' ? 'effective' : 'nominal'; });
     bindFinderControl('capmFindRailV', 'input', function (n) { uiState.finder.railV = Math.max(0.5, Number(n.value) || 1); });
     bindFinderControl('capmFindMaxCase', 'change', function (n) { uiState.finder.maxCaseId = n.value || 'all'; });
     bindFinderControl('capmFindTier', 'change', function (n) { uiState.finder.tier = n.value || 'space_l1'; });
@@ -3477,6 +3943,9 @@
     computeDensityComparison: computeDensityComparison,
     getVendorLeadershipSummary: getVendorLeadershipSummary,
     computeOperatingMetrics: computeOperatingMetrics,
+    TRADE_FACTORS: TRADE_FACTORS,
+    TRADE_PRESETS: TRADE_PRESETS,
+    scoreTradeCandidates: scoreTradeCandidates,
     findMatchingCapacitors: findMatchingCapacitors,
     exportEngineeringSummaryMarkdown: exportEngineeringSummaryMarkdown,
     exportMatrixCsv: exportMatrixCsv,

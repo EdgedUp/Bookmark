@@ -720,6 +720,39 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       opVoltEl.dispatchEvent(new Event('input'));
 
       out.capmFinderCards = document.querySelectorAll('#capmFinderResults .capm-finder-card').length;
+      const findCapEl = document.getElementById('capmFindCapUf');
+      const findModeEl = document.getElementById('capmFindMatchMode');
+      if (findCapEl) {
+        findCapEl.value = '1';
+        findCapEl.dispatchEvent(new Event('input'));
+        await sleep(60);
+      }
+      const finderCardTexts = Array.from(document.querySelectorAll('#capmFinderResults .capm-finder-card')).map((c) => c.textContent);
+      out.capmFinderExact1uF = finderCardTexts.some((t) => /Nom 1 µF/.test(t) && /Exact Target|Exact Nominal/.test(t));
+      out.capmTradeWinnerPresent = Boolean(document.querySelector('#capmFinderTradeStudy .capm-trade-winner'));
+      out.capmTradeBarsCount = document.querySelectorAll('#capmFinderTradeStudy .capm-trade-bar-row').length;
+      out.capmTradeRadarPresent = Boolean(document.querySelector('#capmFinderTradeStudy svg.capm-trade-radar-svg'));
+
+      const rfPresetBtn = document.querySelector('#capmTradeControls [data-capm-trade-preset="rf_pdn"]');
+      if (rfPresetBtn) rfPresetBtn.click();
+      await sleep(50);
+      out.capmTradeRfPresetActive = Boolean(document.querySelector('#capmTradeControls [data-capm-trade-preset="rf_pdn"].is-active'));
+
+      if (findCapEl) {
+        findCapEl.value = '0.47';
+        findCapEl.dispatchEvent(new Event('input'));
+        await sleep(50);
+      }
+      if (findModeEl) {
+        findModeEl.value = 'effective';
+        findModeEl.dispatchEvent(new Event('change'));
+        await sleep(50);
+        const effOnlyTexts = Array.from(document.querySelectorAll('#capmFinderResults .capm-finder-fit-badge')).map((b) => b.textContent);
+        out.capmFinderEffStrictOk = effOnlyTexts.length >= 2 && effOnlyTexts.every((t) => /C_eff (OK|≥ Target)/.test(t));
+        findModeEl.value = 'nominal';
+        findModeEl.dispatchEvent(new Event('change'));
+        await sleep(40);
+      }
       const seedCmp = document.getElementById('capmSeedCompareBtn');
       if (seedCmp) seedCmp.click();
       await sleep(50);
@@ -866,6 +899,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmOpCurveSvg, true);
     assert.equal(result.capmOpFailBadge, 'FAIL');
     assert.ok(result.capmFinderCards >= 2, `Expected >= 2 finder cards, got ${result.capmFinderCards}`);
+    assert.equal(result.capmFinderExact1uF, true);
+    assert.equal(result.capmTradeWinnerPresent, true);
+    assert.ok(result.capmTradeBarsCount >= 2, `Expected >= 2 trade study bar rows, got ${result.capmTradeBarsCount}`);
+    assert.equal(result.capmTradeRadarPresent, true);
+    assert.equal(result.capmTradeRfPresetActive, true);
+    assert.equal(result.capmFinderEffStrictOk, true);
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);

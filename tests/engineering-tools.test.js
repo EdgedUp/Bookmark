@@ -1015,10 +1015,29 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.equal(opTa.deratingStatus, 'PASS');
   assert.ok(opTa.minSeriesOhm >= 2.5);
 
-  // Smart Requirement Matcher
-  const matches = Cap.findMatchingCapacitors({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1', multiSourceOnly: true, allowTantalum: true, requireC0g: false });
-  assert.ok(matches.length >= 2);
-  assert.ok(matches.every((m) => m.multiSource && m.metrics.deratingStatus !== 'FAIL' && m.metrics.effectiveCapPf >= 470000));
+  // Smart Requirement Matcher (exact nominal match by default, strict effective option, and weighted trade study)
+  const exactOneUfMatches = Cap.findMatchingCapacitors({ minEffUf: 1, railV: 12, maxCaseId: '1812', tier: 'space_l1', allowTantalum: true, requireC0g: false });
+  assert.ok(exactOneUfMatches.length >= 2);
+  assert.ok(exactOneUfMatches.some((m) => m.pf === 1000000 && m.exactNominalMatch && m.specId !== '55365'), 'Expected exact 1uF ceramic match');
+  assert.ok(exactOneUfMatches.some((m) => m.pf === 1000000 && m.exactNominalMatch && m.specId === '55365'), 'Expected exact 1uF tantalum match');
+  for (let i = 0; i < exactOneUfMatches.length; i += 1) {
+    const t = exactOneUfMatches[i].trade;
+    assert.ok(t && t.totalScore >= 0 && t.totalScore <= 100);
+    assert.ok(t.scores.derating >= 0 && t.scores.density >= 0 && t.scores.performance >= 0 && t.scores.cost >= 0 && t.scores.supply >= 0);
+    if (i > 0) assert.ok(exactOneUfMatches[i - 1].trade.totalScore >= t.totalScore);
+  }
+
+  const effMatches = Cap.findMatchingCapacitors({ minEffUf: 0.47, capMatchMode: 'effective', railV: 12, maxCaseId: '1206', tier: 'space_l1', multiSourceOnly: true, allowTantalum: true, requireC0g: false });
+  assert.ok(effMatches.length >= 2);
+  assert.ok(effMatches.every((m) => m.multiSource && m.metrics.deratingStatus !== 'FAIL' && m.metrics.effectiveCapPf >= 470000));
+
+  const rfPreset = Cap.TRADE_PRESETS.find((p) => p.id === 'rf_pdn');
+  const smallPreset = Cap.TRADE_PRESETS.find((p) => p.id === 'smallest');
+  const rfRanked = Cap.findMatchingCapacitors({ minEffUf: 1, railV: 12, maxCaseId: '1812', tier: 'space_l1', allowTantalum: true, weights: rfPreset.weights });
+  const smallRanked = Cap.findMatchingCapacitors({ minEffUf: 1, railV: 12, maxCaseId: '1812', tier: 'space_l1', allowTantalum: true, weights: smallPreset.weights });
+  assert.ok(rfRanked[0].specId !== '55365', 'Lowest ESR/ESL weight preset should favor MLCC over Solid Ta');
+  assert.notEqual(rfRanked[0].trade.totalScore, smallRanked[0].trade.totalScore);
+
   const noTaMatches = Cap.findMatchingCapacitors({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1', allowTantalum: false });
   assert.ok(noTaMatches.every((m) => m.specId !== '55365'));
   const c0gMatches = Cap.findMatchingCapacitors({ minEffUf: 0.01, railV: 12, maxCaseId: '1210', tier: 'space_l1', requireC0g: true });

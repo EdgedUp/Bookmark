@@ -1520,14 +1520,21 @@
           <section id="capmFinderPanel" class="capm-finder-panel" aria-label="Smart Capacitor Requirement Finder">
             <div class="capm-finder-head-bar">
               <div>
-                <h3>Smart Requirement Matcher (DC-Bias &amp; Derating Aware)</h3>
-                <p>Enter your target effective capacitance at rail voltage and footprint ceiling to find qualified candidates across 32535, 55681, and 55365.</p>
+                <h3>Smart Requirement Matcher &amp; Weighted Trade Study</h3>
+                <p>Enter your target capacitance (exact matches included by default), operating rail voltage, and footprint ceiling to rank qualified candidates across 32535, 55681, S-311-P-829, and 55365.</p>
               </div>
             </div>
             <div class="capm-finder-controls">
               <label class="precap-field">
-                <span>Min Effective C (µF)</span>
+                <span>Target Capacitance (µF)</span>
                 <input id="capmFindCapUf" type="number" min="0.000001" step="any" value="0.47">
+              </label>
+              <label class="precap-field">
+                <span>Cap Match Mode ▾</span>
+                <select id="capmFindMatchMode">
+                  <option value="nominal" selected>Nominal ≥ Target (Incl. Exact)</option>
+                  <option value="effective">Strict Effective C_eff ≥ Target</option>
+                </select>
               </label>
               <label class="precap-field">
                 <span>Operating Rail (VDC)</span>
@@ -1558,6 +1565,8 @@
               <label class="capm-check"><input id="capmFindAllowTa" type="checkbox" checked> Include 55365 Solid Ta</label>
               <label class="capm-check"><input id="capmFindC0g" type="checkbox"> C0G / BP Class I Only</label>
             </div>
+            <div id="capmTradeControls" class="capm-trade-controls"></div>
+            <div id="capmFinderTradeStudy" class="capm-trade-study" aria-live="polite"></div>
             <div id="capmFinderResults" class="capm-finder-grid" aria-live="polite"></div>
           </section>
 
