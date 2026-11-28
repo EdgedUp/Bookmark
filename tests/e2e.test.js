@@ -755,13 +755,38 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       }
 
       const exportTradePdfBtn = document.getElementById('capmExportTradePdfBtn');
-      const livePdfBytes = window.CapDatasheet.buildTradeStudyPdfBytes({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1' });
+      const livePdfBytes = window.CapDatasheet.buildTradeStudyPdfBytes({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1', maxParallel: 3 });
       const livePdfHead = Array.from(livePdfBytes.slice(0, 8)).map((b) => String.fromCharCode(b)).join('');
       if (exportTradePdfBtn) exportTradePdfBtn.click();
       await sleep(50);
       out.capmTradePdfBtnPresent = Boolean(exportTradePdfBtn && !exportTradePdfBtn.disabled);
       out.capmTradePdfValidHeader = livePdfHead.startsWith('%PDF-1.4') && livePdfBytes.length > 4000;
       out.capmTradePdfBtnFeedback = exportTradePdfBtn ? exportTradePdfBtn.textContent : '';
+
+      // Verify |Z(f)| Bode plot + frequency probe + parallel bank sizing on 4.7 uF
+      out.capmTradeBodeSvg = Boolean(document.querySelector('#capmFinderTradeStudy svg.capm-trade-z-svg'));
+      const probe10mBtn = document.querySelector('#capmFinderTradeStudy [data-capm-z-probe="10000000"]');
+      if (probe10mBtn) probe10mBtn.click();
+      await sleep(50);
+      out.capmProbe10mActive = Boolean(document.querySelector('#capmFinderTradeStudy [data-capm-z-probe="10000000"].is-active'));
+      if (findCapEl) {
+        findCapEl.value = '4.7';
+        findCapEl.dispatchEvent(new Event('input'));
+        await sleep(60);
+        out.capmFinderParallelBadge = Boolean(document.querySelector('#capmFinderResults .capm-finder-par-badge'));
+        findCapEl.value = '0.47';
+        findCapEl.dispatchEvent(new Event('input'));
+        await sleep(40);
+      }
+
+      // Verify BOM Dispersion & Consolidation Analyzer
+      const bomSampleBtn = document.getElementById('capmBomSampleBtn');
+      if (bomSampleBtn) bomSampleBtn.click();
+      await sleep(80);
+      out.capmBomScatterSvg = Boolean(document.querySelector('#capmBomCharts svg.capm-bom-scatter-svg'));
+      out.capmBomDistSvg = Boolean(document.querySelector('#capmBomCharts svg.capm-bom-dist-svg'));
+      out.capmBomOppCards = document.querySelectorAll('#capmBomOpportunities .capm-bom-opp-card').length;
+      out.capmBomTableRows = document.querySelectorAll('#capmBomTableBody tr').length;
       const seedCmp = document.getElementById('capmSeedCompareBtn');
       if (seedCmp) seedCmp.click();
       await sleep(50);
@@ -917,6 +942,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmTradePdfBtnPresent, true);
     assert.equal(result.capmTradePdfValidHeader, true);
     assert.match(result.capmTradePdfBtnFeedback, /Exported PDF/);
+    assert.equal(result.capmTradeBodeSvg, true);
+    assert.equal(result.capmProbe10mActive, true);
+    assert.equal(result.capmFinderParallelBadge, true);
+    assert.equal(result.capmBomScatterSvg, true);
+    assert.equal(result.capmBomDistSvg, true);
+    assert.ok(result.capmBomOppCards >= 2, `Expected >= 2 BOM consolidation cards, got ${result.capmBomOppCards}`);
+    assert.ok(result.capmBomTableRows >= 12, `Expected >= 12 BOM table rows, got ${result.capmBomTableRows}`);
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);

@@ -1061,6 +1061,7 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.ok(pdfAscii.includes(tradeData.winner.pin));
   assert.ok(pdfAscii.includes('Engineering Thought Process'));
   assert.ok(pdfAscii.includes('Scoring Methodology'));
+  assert.ok(pdfAscii.includes('Impedance vs. Frequency'));
 
   const startXrefMatch = /startxref\s+(\d+)\s+%%EOF/.exec(pdfAscii);
   assert.ok(startXrefMatch, 'PDF must contain startxref pointer');
@@ -1079,6 +1080,53 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
     const objHeader = pdfAscii.slice(entries[ei].off, entries[ei].off + 12);
     assert.ok(objHeader.startsWith(`${ei} 0 obj`), `xref object ${ei} offset mismatch: saw ${JSON.stringify(objHeader)}`);
   }
+
+  // Parallel MLCC bank sizing (1x vs 2x-4x) & |Z(f)| Bode model
+  const parMatches = Cap.findMatchingCapacitors({ minEffUf: 4.7, railV: 12, maxCaseId: '1206', tier: 'space_l1', allowTantalum: true, maxParallel: 3 });
+  const parMlcc = parMatches.find((m) => m.qty >= 2 && m.specId !== '55365');
+  assert.ok(parMlcc, 'Expected parallel MLCC bank candidate for 4.7uF inside <= 1206');
+  assert.ok(parMlcc.displayPin.startsWith(`${parMlcc.qty}× `));
+  assert.equal(parMlcc.volMm3, +(parMlcc.unitVolMm3 * parMlcc.qty).toFixed(2));
+  const zAtSrf = Cap.computeImpedanceAtFreq(parMlcc.metrics, parMlcc.metrics.srfMhz * 1e6);
+  assert.ok(Math.abs(zAtSrf.zMohm - parMlcc.metrics.esrMohm) < 0.5, 'At SRF |Z| must equal ESR');
+  const zCurve = Cap.computeImpedanceCurve(parMlcc.metrics);
+  assert.ok(zCurve.length >= 60 && zCurve[0].freqHz === 1e3 && zCurve[zCurve.length - 1].freqHz === 1e9);
+
+  // Tolerant Wildcard Capacitor BOM Importer & Consolidation Analyzer
+  const e325 = Cap.parseCapacitorBomEntry('C10, M3253505E2A105KRTB, 3');
+  assert.equal(e325.caseId, '1206');
+  assert.equal(e325.pf, 1000000);
+  assert.equal(e325.voltage, 50);
+  assert.equal(e325.confidence, 'exact');
+
+  const eWild325 = Cap.parseCapacitorBomEntry('M3253504E2*474*');
+  assert.equal(eWild325.spec, '32535');
+  assert.equal(eWild325.caseId, '0805');
+  assert.equal(eWild325.pf, 470000);
+  assert.equal(eWild325.confidence, 'wildcard');
+
+  const eWildCwr = Cap.parseCapacitorBomEntry('CWR29KH106*');
+  assert.equal(eWildCwr.spec, '55365');
+  assert.equal(eWildCwr.voltage, 25);
+  assert.equal(eWildCwr.pf, 10000000);
+  assert.equal(eWildCwr.confidence, 'wildcard');
+
+  const eComm = Cap.parseCapacitorBomEntry('C0805C104K5RAC');
+  assert.equal(eComm.caseId, '0805');
+  assert.equal(eComm.pf, 100000);
+  assert.equal(eComm.voltage, 50);
+
+  const eCustom = Cap.parseCapacitorBomEntry('ACME-FLT-0805-104-50V-REV2', 'ACME-*-<CASE>-<CAP>-<VOLT>*');
+  assert.equal(eCustom.caseId, '0805');
+  assert.equal(eCustom.pf, 100000);
+  assert.equal(eCustom.voltage, 50);
+
+  const sampleBomAn = Cap.analyzeCapacitorBom(Cap.SAMPLE_CAP_BOM);
+  assert.ok(sampleBomAn.totalLines >= 14);
+  assert.ok(sampleBomAn.wildcardCount >= 2);
+  assert.ok(sampleBomAn.opportunities.length >= 2);
+  assert.ok(sampleBomAn.uniquePnsSaved >= 3);
+  assert.match(Cap.exportBomConsolidationCsv(sampleBomAn), /ConsolidationRule/);
 
   // Markdown summary & compare export
   const mdOut = Cap.exportEngineeringSummaryMarkdown(

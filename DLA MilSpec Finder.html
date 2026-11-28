@@ -1564,6 +1564,15 @@
                   <option value="mil">Hi-Rel Military (75%)</option>
                 </select>
               </label>
+              <label class="precap-field">
+                <span>Max Parallel Qty ▾</span>
+                <select id="capmFindMaxPar">
+                  <option value="1">Single Part Only (1×)</option>
+                  <option value="2">Allow Parallel MLCC (up to 2×)</option>
+                  <option value="3" selected>Allow Parallel MLCC (up to 3×)</option>
+                  <option value="4">Allow Parallel MLCC (up to 4×)</option>
+                </select>
+              </label>
               <label class="capm-check"><input id="capmFindMulti" type="checkbox"> Multi-Source Only (≥2 QPL)</label>
               <label class="capm-check"><input id="capmFindAllowTa" type="checkbox" checked> Include 55365 Solid Ta</label>
               <label class="capm-check"><input id="capmFindC0g" type="checkbox"> C0G / BP Class I Only</label>
@@ -1670,6 +1679,54 @@
                   </tr>
                 </thead>
                 <tbody id="capmCompareBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Tolerant Wildcard Capacitor BOM Importer, Dispersion Visualizer & Consolidation Analyzer -->
+          <section id="capmBomPanel" class="capm-bom-panel" aria-label="Capacitor BOM Dispersion and Consolidation Analyzer">
+            <div class="capm-bom-head">
+              <div>
+                <h3>Capacitor BOM Dispersion &amp; Consolidation Analyzer</h3>
+                <p>Paste CSV rows, MIL-Spec PINs, commercial series, free-text specs, or wildcard patterns (<code>*</code> / <code>?</code>) to inspect capacitance, voltage, and case spread and uncover consolidation savings.</p>
+              </div>
+              <div class="capm-bom-actions">
+                <button id="capmBomSampleBtn" class="saved-link-add" type="button">Load Sample Flight BOM</button>
+                <button id="capmBomFileBtn" class="export-button" type="button">Import CSV / TXT</button>
+                <input id="capmBomFileInput" type="file" accept=".csv,.tsv,.txt" hidden>
+                <button id="capmBomExportCsvBtn" class="export-button" type="button" disabled>Export Consolidation CSV</button>
+                <button id="capmBomClearBtn" class="export-button" type="button">Clear</button>
+              </div>
+            </div>
+            <div class="capm-bom-inputs">
+              <textarea id="capmBomInput" rows="5" placeholder="Paste capacitor part numbers, CSV rows (RefDes, PN, Qty), wildcard patterns (e.g. M3253505E2*105*, CWR29KH106*), commercial PNs (C0805C104K5RAC, 08055C104KAT2A), or free-text specs (0805 100nF 50V X7R)..."></textarea>
+              <div class="capm-bom-opts-row">
+                <label class="precap-field capm-bom-pattern-field">
+                  <span>Optional Wildcard Template (use * ? &lt;CASE&gt; &lt;CAP&gt; &lt;VOLT&gt; &lt;DIEL&gt;)</span>
+                  <input id="capmBomPattern" type="text" placeholder="Auto-detect (or e.g. ACME-*-&lt;CASE&gt;-&lt;CAP&gt;-&lt;VOLT&gt;*)">
+                </label>
+                <button id="capmBomAnalyzeBtn" class="saved-link-add" type="button">Analyze BOM Dispersion</button>
+              </div>
+            </div>
+            <div id="capmBomSummary" class="capm-bom-kpis" aria-live="polite"></div>
+            <div id="capmBomCharts" class="capm-bom-charts"></div>
+            <div id="capmBomOpportunities" class="capm-bom-opps"></div>
+            <div id="capmBomTableWrap" class="table-wrap" hidden>
+              <table class="cheat-sheet-table capm-bom-table">
+                <thead>
+                  <tr>
+                    <th>Line / RefDes</th>
+                    <th>Raw Input</th>
+                    <th>Detected Format</th>
+                    <th>Case</th>
+                    <th>Cap</th>
+                    <th>WVDC</th>
+                    <th>Diel</th>
+                    <th>Qty</th>
+                    <th>QPL / Status</th>
+                  </tr>
+                </thead>
+                <tbody id="capmBomTableBody"></tbody>
               </table>
             </div>
           </section>

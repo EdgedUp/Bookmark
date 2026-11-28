@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-v66';
+const CACHE_NAME = 'dla-milspec-finder-v67';
 const ASSETS = [
   './',
   './index.html',
