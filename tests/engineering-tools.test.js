@@ -1126,6 +1126,16 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.ok(sampleBomAn.wildcardCount >= 2);
   assert.ok(sampleBomAn.opportunities.length >= 2);
   assert.ok(sampleBomAn.uniquePnsSaved >= 3);
+  assert.ok(sampleBomAn.matrix && sampleBomAn.matrix.capRows.length >= 4 && sampleBomAn.matrix.cases.length >= 3);
+  assert.ok(sampleBomAn.caseVoltGrid && sampleBomAn.caseVoltGrid.voltages.length >= 3);
+
+  const voltSplitAn = Cap.analyzeCapacitorBom('C1, 0805 100nF 16V X7R, 4\nC2, 0805 100nF 10V X7R, 3');
+  const splitCell = voltSplitAn.matrix.cells['0805_100000'];
+  assert.ok(splitCell && splitCell.hasVoltageSpread === true);
+  assert.deepEqual(splitCell.distinctVoltages, [10, 16]);
+  const vOpp = voltSplitAn.opportunities.find((o) => o.ruleType === 'voltage_spec');
+  assert.ok(vOpp && vOpp.targetVoltage === 16 && vOpp.pnsSaved === 1);
+  assert.match(Cap.exportBomConsolidationCsv(voltSplitAn, { [vOpp.id]: true }), /Merged ->/);
   assert.match(Cap.exportBomConsolidationCsv(sampleBomAn), /ConsolidationRule/);
 
   // Markdown summary & compare export

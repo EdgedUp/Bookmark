@@ -779,14 +779,41 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
         await sleep(40);
       }
 
-      // Verify BOM Dispersion & Consolidation Analyzer
+      // Verify BOM Matrix, Voltage-Dodged Dispersion, Heatmap, Cell Inspector & What-If Simulator
       const bomSampleBtn = document.getElementById('capmBomSampleBtn');
       if (bomSampleBtn) bomSampleBtn.click();
       await sleep(80);
+      out.capmBomMatrixPresent = Boolean(document.querySelector('#capmBomCharts table.capm-bom-matrix-table'));
+      out.capmBomRedundantCells = document.querySelectorAll('#capmBomCharts .capm-bom-cell.is-redundant-cell').length;
+      out.capmBomVoltageChips = document.querySelectorAll('#capmBomCharts .capm-bom-vchip').length;
       out.capmBomScatterSvg = Boolean(document.querySelector('#capmBomCharts svg.capm-bom-scatter-svg'));
+      out.capmBomScatterBridges = document.querySelectorAll('#capmBomCharts svg.capm-bom-scatter-svg .capm-bom-bridge').length;
       out.capmBomDistSvg = Boolean(document.querySelector('#capmBomCharts svg.capm-bom-dist-svg'));
       out.capmBomOppCards = document.querySelectorAll('#capmBomOpportunities .capm-bom-opp-card').length;
       out.capmBomTableRows = document.querySelectorAll('#capmBomTableBody tr').length;
+
+      const firstRedCell = document.querySelector('#capmBomCharts .capm-bom-cell.is-redundant-cell');
+      if (firstRedCell) firstRedCell.click();
+      await sleep(50);
+      const bomInsp = document.getElementById('capmBomInspector');
+      out.capmBomInspectorOpened = Boolean(bomInsp && !bomInsp.hidden);
+
+      const simAllBtn = document.getElementById('capmBomSimAllBtn');
+      if (simAllBtn) simAllBtn.click();
+      await sleep(50);
+      out.capmBomSimMergedChips = document.querySelectorAll('#capmBomCharts .capm-bom-vchip.is-merged-out').length;
+      const simResetBtn = document.getElementById('capmBomSimResetBtn');
+      if (simResetBtn) simResetBtn.click();
+      await sleep(50);
+      out.capmBomSimResetCleared = document.querySelectorAll('#capmBomCharts .capm-bom-vchip.is-merged-out').length === 0;
+
+      const matOnlyBtn = document.querySelector('#capmBomToolbar [data-capm-bom-view="matrix"]');
+      if (matOnlyBtn) matOnlyBtn.click();
+      await sleep(50);
+      out.capmBomMatrixOnlyWorks = Boolean(document.querySelector('#capmBomCharts table.capm-bom-matrix-table')) && !document.querySelector('#capmBomCharts svg.capm-bom-scatter-svg');
+      const bothViewBtn = document.querySelector('#capmBomToolbar [data-capm-bom-view="both"]');
+      if (bothViewBtn) bothViewBtn.click();
+      await sleep(40);
       const seedCmp = document.getElementById('capmSeedCompareBtn');
       if (seedCmp) seedCmp.click();
       await sleep(50);
@@ -945,10 +972,18 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmTradeBodeSvg, true);
     assert.equal(result.capmProbe10mActive, true);
     assert.equal(result.capmFinderParallelBadge, true);
+    assert.equal(result.capmBomMatrixPresent, true);
+    assert.ok(result.capmBomRedundantCells >= 2, `Expected >= 2 redundant BOM matrix cells, got ${result.capmBomRedundantCells}`);
+    assert.ok(result.capmBomVoltageChips >= 6, `Expected >= 6 BOM voltage chips, got ${result.capmBomVoltageChips}`);
     assert.equal(result.capmBomScatterSvg, true);
+    assert.ok(result.capmBomScatterBridges >= 2, `Expected >= 2 voltage-dodged bridge lines, got ${result.capmBomScatterBridges}`);
     assert.equal(result.capmBomDistSvg, true);
     assert.ok(result.capmBomOppCards >= 2, `Expected >= 2 BOM consolidation cards, got ${result.capmBomOppCards}`);
     assert.ok(result.capmBomTableRows >= 12, `Expected >= 12 BOM table rows, got ${result.capmBomTableRows}`);
+    assert.equal(result.capmBomInspectorOpened, true);
+    assert.ok(result.capmBomSimMergedChips >= 2, `Expected >= 2 merged-out chips during What-If sim, got ${result.capmBomSimMergedChips}`);
+    assert.equal(result.capmBomSimResetCleared, true);
+    assert.equal(result.capmBomMatrixOnlyWorks, true);
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);

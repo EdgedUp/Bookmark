@@ -2425,19 +2425,20 @@
     '# Flight Control Board Capacitor BOM (Mixed MIL / NASA / Commercial / Wildcards)',
     'C101, M3253505E2A105KRTB, 4',
     'C102-C105, M3253505E2Z105KRTB, 4',
-    'C106, C1206C105K3RAC, 2',
-    'C107-C110, M3253504E2*104*, 4',
-    'C111, C0805C104K5RAC, 6',
-    'C112, 08055C104KAT2A, 3',
-    'C113, CDR32BX103AKZS, 5',
-    'C114, 0805 100nF 50V X7R, 4',
-    'C115, M3253504E2A334KRTB, 2',
-    'C116, M3253504E2A474KRTB, 4',
-    'C117, G311P829AFX105K5N1, 2',
-    'C118, CWR29KH106*, 3',
-    'C119, CWR29FH226KCFA, 2',
-    'C120, CWR29HH106KCFA, 2',
-    'C121, 1206 100nF 50V X7R, 2',
+    'C106, G311P829AFX105K5N1, 2',
+    'C107, C1206C105K3RAC, 2',
+    'C108-C110, M3253504E2X104KRTB, 3',
+    'C111, 0805 100nF 16V X7R, 4',
+    'C112, C0805C104K5RAC, 6',
+    'C113, 08055C104KAT2A, 3',
+    'C114, M3253504E2*104*, 2',
+    'C115, 1206 100nF 50V X7R, 2',
+    'C116, CDR32BX103AKZS, 5',
+    'C117, M3253504E2A334KRTB, 2',
+    'C118, M3253504E2A474KRTB, 4',
+    'C119, CWR29HH106KCFB, 3',
+    'C120, CWR29KH106KCFB, 2',
+    'C121, CWR29KH106*, 1',
     'C122, M3253503E1B102KRMB, 6'
   ].join('\n');
 
@@ -2561,9 +2562,9 @@
     var body = descCells.join(' ').trim();
     var hasWildcard = /[*?#]/.test(body);
 
-    // Pick best candidate PN token for regex decoders (falls back to full body)
+    // Pick best candidate PN token for regex decoders (falls back to full body for multi-word descriptions)
     var tokens = body.split(/\s+/).filter(Boolean);
-    var partToken = tokens[0] || body;
+    var partToken = tokens.length === 1 ? tokens[0] : body;
     for (var ti = 0; ti < tokens.length; ti += 1) {
       if (/^(M32535|CDR|CWR|CKS|M123|[GS]311P829|GRM|GCM|VJ|C\d{4}|T4\d{2}|\d{4}[0-9ZY])/i.test(tokens[ti])) {
         partToken = tokens[ti];
@@ -2929,30 +2930,41 @@
     Object.keys(byCaseCap).forEach(function (k) {
       var mems = byCaseCap[k];
       if (mems.length < 2) return;
-      var maxV = Math.max.apply(null, mems.map(function (m) { return m.voltage || 16; }));
+      var voltsHere = mems.map(function (m) { return m.voltage; }).filter(function (v) { return v != null; });
+      var maxV = voltsHere.length ? Math.max.apply(null, voltsHere) : 50;
+      var distinctVolts = [];
+      voltsHere.forEach(function (v) { if (distinctVolts.indexOf(v) === -1) distinctVolts.push(v); });
+      distinctVolts.sort(function (a, b) { return a - b; });
       var leadDiel = mems[0].dielectric || 'X7R';
       var target = pickBestQplTarget(mems, mems[0].caseId, mems[0].pf, maxV, leadDiel);
-      var savedHere = 0;
+      var keepKey = target.pin.toUpperCase();
+      var affKeys = [];
       mems.forEach(function (m) {
-        if (m.pnKey !== target.pin.toUpperCase()) {
+        if (m.pnKey !== keepKey) {
           eliminablePns[m.pnKey] = true;
-          savedHere += 1;
+          affKeys.push(m.pnKey);
         }
       });
-      if (mems.some(function (m) { return m.pnKey === target.pin.toUpperCase(); })) {
-        savedHere = mems.length - 1;
-      } else {
-        savedHere = mems.length - 1;
+      if (!mems.some(function (m) { return m.pnKey === keepKey; }) && mems.length) {
+        keepKey = mems.slice().sort(function (a, b) { return (b.voltage || 0) - (a.voltage || 0); })[0].pnKey;
+        affKeys = mems.filter(function (m) { return m.pnKey !== keepKey; }).map(function (m) { return m.pnKey; });
       }
       var totalQ = mems.reduce(function (s, m) { return s + m.qty; }, 0);
+      var voltSpanTxt = distinctVolts.length >= 2 ? (distinctVolts.map(function (v) { return v + 'V'; }).join(' / ') + ' → ' + maxV + 'V') : (maxV + 'V');
       opportunities.push({
-        rule: 'Voltage / Spec Redundancy',
+        id: 'opp_v_' + mems[0].caseId + '_' + mems[0].pf,
+        ruleType: 'voltage_spec',
+        rule: distinctVolts.length >= 2 ? 'Voltage & Spec Redundancy' : 'Spec / QPL Consolidation',
         severity: 'high',
-        title: mems[0].caseId + ' · ' + formatPf(mems[0].pf) + ' appears in ' + mems.length + ' PN variants (' + totalQ + ' pcs)',
-        detail: 'Consolidating commercial/wildcard/lower-WVDC variants up to ' + maxV + 'V common ' + (target.isQpl ? 'QPL ' : '') + 'part eliminates ' + (mems.length - 1) + ' BOM line items.',
+        title: mems[0].caseId + ' · ' + formatPf(mems[0].pf) + ' has ' + mems.length + ' variants (' + voltSpanTxt + ', ' + totalQ + ' pcs)',
+        detail: 'Consolidating ' + voltSpanTxt + ' and commercial/wildcard variants up to ' + maxV + 'V ' + (target.isQpl ? 'QPL ' : '') + 'part eliminates ' + (mems.length - 1) + ' BOM line items and lowers X7R DC-bias droop on lower rails.',
         recommendedPin: target.pin,
         recommendedCfg: target.cfg,
-        affectedPns: mems.map(function (m) { return m.partToken + (m.voltage ? (' (' + m.voltage + 'V)') : ''); }),
+        targetVoltage: maxV,
+        voltages: distinctVolts,
+        affectedPns: mems.map(function (m) { return m.partToken + (m.voltage ? (' (' + m.voltage + 'V)') : ' (Unk V)'); }),
+        affectedPnKeys: affKeys,
+        keepPnKey: keepKey,
         pnsSaved: mems.length - 1,
         clusterKey: mems[0].caseId + '_' + mems[0].pf
       });
@@ -2966,6 +2978,7 @@
       if (!byCapVolt[k]) byCapVolt[k] = [];
       byCapVolt[k].push(u);
     });
+    var footprintSplitPf = {};
     Object.keys(byCapVolt).forEach(function (k) {
       var mems = byCapVolt[k];
       var distinctCases = {};
@@ -2977,17 +2990,26 @@
         var ib = caseOrderIds.indexOf(b);
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       });
+      footprintSplitPf[mems[0].pf] = caseList;
       var prefCase = caseList[0];
       var target = pickBestQplTarget(mems, prefCase, mems[0].pf, mems[0].voltage, mems[0].dielectric);
-      mems.slice(1).forEach(function (m) { eliminablePns[m.pnKey] = true; });
+      var keepM = mems.filter(function (m) { return m.caseId === prefCase; })[0] || mems[0];
+      var affKeysB = mems.filter(function (m) { return m.pnKey !== keepM.pnKey; }).map(function (m) { return m.pnKey; });
+      affKeysB.forEach(function (ak) { eliminablePns[ak] = true; });
       opportunities.push({
+        id: 'opp_f_' + mems[0].pf + '_' + mems[0].voltage,
+        ruleType: 'footprint',
         rule: 'Footprint Redundancy',
         severity: 'medium',
         title: formatPf(mems[0].pf) + ' @ ' + mems[0].voltage + 'V split across ' + caseList.join(' & '),
         detail: 'Verify board thermal/voltage stress to unify both footprints onto ' + prefCase + ' (smallest common QPL size) or higher CV package.',
         recommendedPin: target.pin,
         recommendedCfg: target.cfg,
+        targetVoltage: mems[0].voltage,
+        voltages: [mems[0].voltage],
         affectedPns: mems.map(function (m) { return m.partToken + ' (' + m.caseId + ')'; }),
+        affectedPnKeys: affKeysB,
+        keepPnKey: keepM.pnKey,
         pnsSaved: caseList.length - 1,
         clusterKey: null
       });
@@ -3009,13 +3031,19 @@
         if (hi.pf > lo.pf && (hi.pf / lo.pf) <= 1.55) {
           eliminablePns[lo.pnKey] = true;
           opportunities.push({
+            id: 'opp_c_' + lo.caseId + '_' + lo.voltage + '_' + lo.pf,
+            ruleType: 'close_value',
             rule: 'Close-Value Decoupling',
             severity: 'low',
             title: lo.caseId + ' @ ' + lo.voltage + 'V: ' + formatPf(lo.pf) + ' vs ' + formatPf(hi.pf),
             detail: formatPf(lo.pf) + ' and ' + formatPf(hi.pf) + ' differ by only ' + Math.round((hi.pf / lo.pf - 1) * 100) + '%. Unless tuning an RF filter/PLL, standardize on ' + formatPf(hi.pf) + '.',
             recommendedPin: hi.partToken,
             recommendedCfg: null,
+            targetVoltage: hi.voltage,
+            voltages: [hi.voltage],
             affectedPns: [lo.partToken + ' (' + formatPf(lo.pf) + ')', hi.partToken + ' (' + formatPf(hi.pf) + ')'],
+            affectedPnKeys: [lo.pnKey],
+            keepPnKey: hi.pnKey,
             pnsSaved: 1,
             clusterKey: null
           });
@@ -3024,20 +3052,107 @@
     });
 
     var redClusterKeys = {};
+    var oppByCluster = {};
     opportunities.forEach(function (op) {
-      if (op.clusterKey) redClusterKeys[op.clusterKey] = true;
+      if (op.clusterKey) {
+        redClusterKeys[op.clusterKey] = true;
+        oppByCluster[op.clusterKey] = op;
+      }
+    });
+
+    // Build Matrix structure (Case Sizes x Capacitance values)
+    var orderedAllCases = getOrderedCaseColumns('bySize');
+    var matrixCases = byCase
+      .filter(function (bk) { return bk.caseId !== 'Unknown'; })
+      .map(function (bk) {
+        var meta = orderedAllCases.filter(function (c) { return c.id === bk.caseId; })[0];
+        return meta || { id: bk.caseId, label: bk.caseId, family: bk.caseId.indexOf('CWR') === 0 ? 'cwr29' : 'mlcc', volMm3: 10, mm: '' };
+      });
+    var distinctPfs = [];
+    uniquePns.forEach(function (u) {
+      if (u.pf && distinctPfs.indexOf(u.pf) === -1) distinctPfs.push(u.pf);
+    });
+    distinctPfs.sort(function (a, b) { return a - b; });
+    var matrixCapRows = distinctPfs.map(function (pf) {
+      return {
+        pf: pf,
+        label: formatPf(pf),
+        eia: toEiaCapCode(pf),
+        footprintSplitCases: footprintSplitPf[pf] || [],
+        hasFootprintSplit: Boolean(footprintSplitPf[pf] && footprintSplitPf[pf].length >= 2)
+      };
+    });
+    var matrixCells = {};
+    matrixCases.forEach(function (mc) {
+      matrixCapRows.forEach(function (mr) {
+        var cKey = mc.id + '_' + mr.pf;
+        var cellItems = uniquePns.filter(function (u) { return u.caseId === mc.id && u.pf === mr.pf; })
+          .slice()
+          .sort(function (a, b) { return (b.voltage || -1) - (a.voltage || -1); });
+        if (!cellItems.length) return;
+        var dVolts = [];
+        cellItems.forEach(function (ci) {
+          if (ci.voltage != null && dVolts.indexOf(ci.voltage) === -1) dVolts.push(ci.voltage);
+        });
+        dVolts.sort(function (a, b) { return a - b; });
+        var op = oppByCluster[cKey] || null;
+        matrixCells[cKey] = {
+          key: cKey,
+          caseId: mc.id,
+          pf: mr.pf,
+          totalQty: cellItems.reduce(function (s, it) { return s + it.qty; }, 0),
+          uniqueCount: cellItems.length,
+          items: cellItems,
+          distinctVoltages: dVolts,
+          hasVoltageSpread: dVolts.length >= 2,
+          hasSpecSpread: cellItems.length >= 2,
+          isRedundant: dVolts.length >= 2 || cellItems.length >= 2,
+          oppId: op ? op.id : null,
+          recommendedPin: op ? op.recommendedPin : null,
+          recommendedVoltage: op ? op.targetVoltage : (dVolts.length ? dVolts[dVolts.length - 1] : null),
+          recommendedCfg: op ? op.recommendedCfg : null,
+          pnsSaved: op ? op.pnsSaved : 0
+        };
+      });
+    });
+
+    // Build Case x Voltage heatmap grid
+    var gridCells = {};
+    var multiVoltCases = {};
+    byCase.forEach(function (bk) {
+      var vCountForCase = 0;
+      byVoltage.forEach(function (vk) {
+        var matchedPns = uniquePns.filter(function (u) {
+          return (u.caseId || 'Unknown') === bk.caseId && u.voltage === vk.voltage;
+        });
+        if (!matchedPns.length) return;
+        if (vk.voltage != null) vCountForCase += 1;
+        var vTag = vk.voltage != null ? String(vk.voltage) : 'u';
+        gridCells[bk.caseId + '_' + vTag] = {
+          caseId: bk.caseId,
+          voltage: vk.voltage,
+          uniqueCount: matchedPns.length,
+          qty: matchedPns.reduce(function (s, m) { return s + m.qty; }, 0),
+          caps: matchedPns.map(function (m) { return m.pf ? formatPf(m.pf) : m.partToken; })
+        };
+      });
+      multiVoltCases[bk.caseId] = vCountForCase;
     });
 
     var scatterPoints = Object.keys(scatterMap).map(function (sk) {
       var pt = scatterMap[sk];
       var pnCount = Object.keys(pt.pnSet).length;
+      var cellObj = matrixCells[pt.caseId + '_' + pt.pf];
       return {
         key: pt.key,
+        cellKey: pt.caseId + '_' + pt.pf,
         caseId: pt.caseId,
         pf: pt.pf,
         voltage: pt.voltage,
         qty: pt.qty,
         uniqueCount: pnCount,
+        pnTokens: Object.keys(pt.pnSet),
+        voltageCountInCluster: cellObj ? cellObj.distinctVoltages.length : 1,
         hasRedundancy: pnCount > 1 || Boolean(redClusterKeys[pt.caseId + '_' + pt.pf])
       };
     });
@@ -3056,6 +3171,17 @@
       unparsedCount: unparsedCount,
       byCase: byCase,
       byVoltage: byVoltage,
+      matrix: {
+        cases: matrixCases,
+        capRows: matrixCapRows,
+        cells: matrixCells
+      },
+      caseVoltGrid: {
+        cases: byCase.map(function (b) { return b.caseId; }),
+        voltages: byVoltage.map(function (v) { return v.voltage; }),
+        cells: gridCells,
+        multiVoltCases: multiVoltCases
+      },
       scatterPoints: scatterPoints,
       opportunities: opportunities,
       uniquePnsSaved: uniquePnsSaved,
@@ -3064,8 +3190,17 @@
     };
   }
 
-  function exportBomConsolidationCsv(analysis) {
+  function exportBomConsolidationCsv(analysis, appliedOppIds) {
     var an = analysis || analyzeCapacitorBom('');
+    var applied = appliedOppIds || {};
+    var mergedMap = {};
+    (an.opportunities || []).forEach(function (op) {
+      if (applied[op.id] && op.affectedPnKeys) {
+        op.affectedPnKeys.forEach(function (pk) {
+          mergedMap[pk] = op.recommendedPin;
+        });
+      }
+    });
     function esc(v) {
       var s = String(v == null ? '' : v);
       if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
@@ -3073,8 +3208,10 @@
       return s;
     }
     var lines = [];
-    lines.push(['Line', 'RefDes', 'PartToken', 'Format', 'Confidence', 'Case', 'Cap', 'WVDC', 'Dielectric', 'Qty', 'QPLVerified', 'QPLSpecs'].join(','));
+    lines.push(['Line', 'RefDes', 'PartToken', 'Format', 'Confidence', 'Case', 'Cap', 'WVDC', 'Dielectric', 'Qty', 'QPLVerified', 'QPLSpecs', 'WhatIfStatus'].join(','));
     an.entries.forEach(function (e) {
+      var pk = String(e.partToken || '').toUpperCase();
+      var wf = mergedMap[pk] ? ('Merged -> ' + mergedMap[pk]) : 'Kept';
       lines.push([
         e.lineNumber || '',
         esc(e.refDes),
@@ -3087,18 +3224,20 @@
         esc(e.dielectric || ''),
         e.qty,
         e.qplVerified ? 'Yes' : 'No',
-        esc((e.qplSpecs || []).join(';'))
+        esc((e.qplSpecs || []).join(';')),
+        esc(wf)
       ].join(','));
     });
     lines.push('');
-    lines.push(['ConsolidationRule', 'Summary', 'PNsSaved', 'RecommendedCommonPart', 'AffectedParts'].join(','));
+    lines.push(['ConsolidationRule', 'Summary', 'PNsSaved', 'RecommendedCommonPart', 'AffectedParts', 'Simulated'].join(','));
     an.opportunities.forEach(function (op) {
       lines.push([
         esc(op.rule),
         esc(op.title),
         op.pnsSaved,
         esc(op.recommendedPin),
-        esc((op.affectedPns || []).join(' | '))
+        esc((op.affectedPns || []).join(' | ')),
+        applied[op.id] ? 'Yes' : 'No'
       ].join(','));
     });
     return lines.join('\n');
@@ -3317,7 +3456,11 @@
       rawText: '',
       pattern: '',
       analysis: null,
-      filterKey: ''
+      filterKey: '',
+      selectedCellKey: '',
+      viewMode: 'both',
+      onlyRedundant: false,
+      appliedOppIds: {}
     },
     compareList: [],
     disparityVoltage: 50,
@@ -5423,8 +5566,19 @@
     }
   }
 
+  function getBomVoltClass(v) {
+    if (v == null) return 'is-v-unk';
+    if (v <= 10) return 'is-v-10';
+    if (v <= 16) return 'is-v-16';
+    if (v <= 35) return 'is-v-25';
+    if (v <= 50) return 'is-v-50';
+    return 'is-v-100';
+  }
+
   function renderBomAnalyzerSection() {
     var sumEl = document.getElementById('capmBomSummary');
+    var tbEl = document.getElementById('capmBomToolbar');
+    var inspEl = document.getElementById('capmBomInspector');
     var chartsEl = document.getElementById('capmBomCharts');
     var oppsEl = document.getElementById('capmBomOpportunities');
     var tblWrap = document.getElementById('capmBomTableWrap');
@@ -5434,6 +5588,11 @@
 
     var an = uiState.bom.analysis;
     sumEl.textContent = '';
+    if (tbEl) tbEl.textContent = '';
+    if (inspEl) {
+      inspEl.textContent = '';
+      inspEl.hidden = true;
+    }
     chartsEl.textContent = '';
     oppsEl.textContent = '';
     tblBody.textContent = '';
@@ -5448,11 +5607,41 @@
     if (expBtn) expBtn.disabled = false;
     tblWrap.hidden = false;
 
+    // Live What-If consolidation state
+    var applied = uiState.bom.appliedOppIds || {};
+    var mergedPnMap = {};
+    var keptQtyBonus = {};
+    var activeSimCount = 0;
+    (an.opportunities || []).forEach(function (op) {
+      if (!applied[op.id]) return;
+      activeSimCount += 1;
+      var movedQty = 0;
+      (op.affectedPnKeys || []).forEach(function (pk) {
+        if (!mergedPnMap[pk]) {
+          var srcPn = an.uniquePns.filter(function (u) { return u.pnKey === pk; })[0];
+          if (srcPn) movedQty += srcPn.qty;
+          mergedPnMap[pk] = { targetPin: op.recommendedPin, oppId: op.id };
+        }
+      });
+      if (op.keepPnKey) {
+        keptQtyBonus[op.keepPnKey] = (keptQtyBonus[op.keepPnKey] || 0) + movedQty;
+      }
+    });
+    var simSavedPns = Math.min(Math.max(0, an.uniqueCount - 1), Object.keys(mergedPnMap).length);
+    var simActiveUnique = Math.max(0, an.uniqueCount - simSavedPns);
+    var redundantCellsList = Object.keys(an.matrix.cells).filter(function (k) { return an.matrix.cells[k].isRedundant; });
+
+    // KPI Cards
     [
       { lbl: 'BOM Lines / Total Qty', val: an.totalLines + ' / ' + an.totalQty + ' pcs' },
-      { lbl: 'Unique Part Numbers', val: String(an.uniqueCount) },
-      { lbl: 'Parsed / Wildcard Hits', val: an.parsedCount + ' / ' + an.wildcardCount + ' wildcard' },
-      { lbl: 'Consolidation Potential', val: an.uniquePnsSaved + ' PNs (' + an.consolidationPct + '% reduction → ' + an.postConsolidationPns + ' unique)' }
+      {
+        lbl: simSavedPns > 0 ? 'Unique PNs (What-If Active)' : 'Unique Part Numbers',
+        val: simSavedPns > 0
+          ? (an.uniqueCount + ' → ' + simActiveUnique + ' active (−' + Math.round((simSavedPns / Math.max(1, an.uniqueCount)) * 100) + '%)')
+          : (an.uniqueCount + ' (' + an.parsedCount + ' parsed · ' + an.wildcardCount + ' wildcard)')
+      },
+      { lbl: 'Voltage / Spec Redundant Cells', val: redundantCellsList.length + ' cells (' + an.opportunities.length + ' merge opportunities)' },
+      { lbl: 'Max Consolidation Savings', val: 'Save ' + an.uniquePnsSaved + ' PNs (−' + an.consolidationPct + '% → ' + an.postConsolidationPns + ' PNs)' }
     ].forEach(function (kpi) {
       var box = el('div', 'capm-bom-kpi-card');
       box.appendChild(el('span', 'capm-bom-kpi-lbl', kpi.lbl));
@@ -5460,154 +5649,491 @@
       sumEl.appendChild(box);
     });
 
-    // Chart 1: Capacitance x Case Size x Voltage Dispersion Bubble Map
-    var scCard = el('div', 'capm-bom-chart-card');
-    var scTitleRow = el('div', 'capm-bom-chart-head');
-    scTitleRow.appendChild(el('h4', 'capm-trade-card-title', 'Capacitance × Case Size Dispersion Map (Amber ring = redundant cluster)'));
-    if (uiState.bom.filterKey) {
-      var clrFlt = el('button', 'export-button', 'Show All Rows');
-      clrFlt.type = 'button';
-      clrFlt.addEventListener('click', function () {
+    // Interactive BOM Toolbar
+    if (tbEl) {
+      var leftGrp = el('div', 'capm-toolbar-group');
+      leftGrp.appendChild(el('span', 'capm-toolbar-lbl', 'BOM Layout:'));
+      [
+        { id: 'both', label: 'Matrix + Dispersion (Both)' },
+        { id: 'matrix', label: 'BOM Matrix (Case × Cap)' },
+        { id: 'visuals', label: 'Dispersion Charts' }
+      ].forEach(function (vw) {
+        var act = (uiState.bom.viewMode || 'both') === vw.id;
+        var vb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), vw.label);
+        vb.type = 'button';
+        vb.setAttribute('data-capm-bom-view', vw.id);
+        vb.setAttribute('aria-pressed', act ? 'true' : 'false');
+        vb.addEventListener('click', function () {
+          uiState.bom.viewMode = vw.id;
+          renderBomAnalyzerSection();
+        });
+        leftGrp.appendChild(vb);
+      });
+      tbEl.appendChild(leftGrp);
+
+      var rightGrp = el('div', 'capm-toolbar-actions');
+      var redBtn = el('button', 'precap-stage-btn' + (uiState.bom.onlyRedundant ? ' is-active' : ''), 'Show Redundant Cells Only (' + redundantCellsList.length + ')');
+      redBtn.type = 'button';
+      redBtn.id = 'capmBomOnlyRedBtn';
+      redBtn.setAttribute('aria-pressed', uiState.bom.onlyRedundant ? 'true' : 'false');
+      redBtn.addEventListener('click', function () {
+        uiState.bom.onlyRedundant = !uiState.bom.onlyRedundant;
+        renderBomAnalyzerSection();
+      });
+      rightGrp.appendChild(redBtn);
+
+      var simAllBtn = el('button', 'saved-link-add capm-bom-sim-btn', '⚡ Simulate All Voltage/Spec Merges');
+      simAllBtn.type = 'button';
+      simAllBtn.id = 'capmBomSimAllBtn';
+      simAllBtn.disabled = !an.opportunities.some(function (op) { return op.ruleType === 'voltage_spec'; });
+      simAllBtn.addEventListener('click', function () {
+        uiState.bom.appliedOppIds = {};
+        an.opportunities.forEach(function (op) {
+          if (op.ruleType === 'voltage_spec') uiState.bom.appliedOppIds[op.id] = true;
+        });
+        renderBomAnalyzerSection();
+      });
+      rightGrp.appendChild(simAllBtn);
+
+      var simResetBtn = el('button', 'export-button', 'Reset What-If');
+      simResetBtn.type = 'button';
+      simResetBtn.id = 'capmBomSimResetBtn';
+      simResetBtn.disabled = activeSimCount === 0;
+      simResetBtn.addEventListener('click', function () {
+        uiState.bom.appliedOppIds = {};
+        renderBomAnalyzerSection();
+      });
+      rightGrp.appendChild(simResetBtn);
+      tbEl.appendChild(rightGrp);
+    }
+
+    // Inline Cell Inspector
+    var selCell = uiState.bom.selectedCellKey ? an.matrix.cells[uiState.bom.selectedCellKey] : null;
+    if (inspEl && selCell) {
+      inspEl.hidden = false;
+      var iHead = el('div', 'capm-bom-insp-head');
+      var iTitleWrap = el('div', 'capm-bom-insp-title');
+      iTitleWrap.appendChild(el('strong', null, 'Cell Inspector: ' + selCell.caseId + ' · ' + formatPf(selCell.pf) + ' (' + selCell.uniqueCount + ' PN' + (selCell.uniqueCount > 1 ? 's' : '') + ' · ' + selCell.totalQty + ' pcs)'));
+      if (selCell.hasVoltageSpread) {
+        iTitleWrap.appendChild(el('span', 'capm-bom-spread-pill', 'Voltage Spread: ' + selCell.distinctVoltages.map(function (v) { return v + 'V'; }).join(' / ') + ' → Consolidate to ' + selCell.recommendedVoltage + 'V'));
+      } else if (selCell.hasSpecSpread) {
+        iTitleWrap.appendChild(el('span', 'capm-bom-spread-pill', 'Multi-Spec Overlap (' + selCell.uniqueCount + ' PNs)'));
+      }
+      iHead.appendChild(iTitleWrap);
+
+      var iAct = el('div', 'capm-bom-insp-actions');
+      if (selCell.oppId) {
+        var isMergedCell = Boolean(applied[selCell.oppId]);
+        var mBtn = el('button', isMergedCell ? 'export-button' : 'saved-link-add', isMergedCell ? '✓ Merged (Undo)' : '⚡ Simulate Merge Cell');
+        mBtn.type = 'button';
+        mBtn.addEventListener('click', function () {
+          if (applied[selCell.oppId]) delete uiState.bom.appliedOppIds[selCell.oppId];
+          else uiState.bom.appliedOppIds[selCell.oppId] = true;
+          renderBomAnalyzerSection();
+        });
+        iAct.appendChild(mBtn);
+      }
+      if (selCell.recommendedCfg) {
+        var bBtn = el('button', 'export-button', 'Load QPL in Builder');
+        bBtn.type = 'button';
+        bBtn.addEventListener('click', function () {
+          Object.assign(uiState.builder, selCell.recommendedCfg);
+          uiState.operating.appliedV = Math.round(selCell.recommendedCfg.voltage * 0.5);
+          renderBuilderSection();
+          renderMatrixTable();
+        });
+        iAct.appendChild(bBtn);
+      }
+      var clsBtn = el('button', 'export-button', 'Close ✕');
+      clsBtn.type = 'button';
+      clsBtn.addEventListener('click', function () {
+        uiState.bom.selectedCellKey = '';
         uiState.bom.filterKey = '';
         renderBomAnalyzerSection();
       });
-      scTitleRow.appendChild(clrFlt);
-    }
-    scCard.appendChild(scTitleRow);
+      iAct.appendChild(clsBtn);
+      iHead.appendChild(iAct);
+      inspEl.appendChild(iHead);
 
-    var sw = 540;
-    var sh = 250;
-    var spL = 52;
-    var spR = 524;
-    var spT = 18;
-    var spB = 212;
-    var scSvg = svgEl('svg', { viewBox: '0 0 ' + sw + ' ' + sh, class: 'capm-bom-scatter-svg', role: 'img', 'aria-label': 'Capacitor BOM Capacitance vs Case Size Dispersion Map' });
-    var orderCases = getOrderedCaseColumns('bySize').map(function (c) { return c.id; });
-    var activeCases = an.byCase.map(function (b) { return b.caseId; }).filter(function (cid) { return cid !== 'Unknown'; });
-    if (!activeCases.length) activeCases = orderCases.slice(0, 8);
-    function scX(caseId) {
-      var idx = activeCases.indexOf(caseId);
-      if (idx === -1) idx = 0;
-      if (activeCases.length === 1) return +(spL + (spR - spL) / 2).toFixed(1);
-      return +(spL + 22 + (idx / (activeCases.length - 1)) * (spR - spL - 44)).toFixed(1);
-    }
-    var pfMinLog = 0;
-    var pfMaxLog = 8.6;
-    function scY(pf) {
-      var lg = Math.max(pfMinLog, Math.min(pfMaxLog, Math.log10(Math.max(1, pf))));
-      return +(spB - (lg / pfMaxLog) * (spB - spT)).toFixed(1);
-    }
-    [
-      [10, '10 pF'], [1000, '1 nF'], [100000, '100 nF'], [1000000, '1 µF'], [10000000, '10 µF'], [100000000, '100 µF']
-    ].forEach(function (tk) {
-      var yy = scY(tk[0]);
-      scSvg.appendChild(svgEl('line', { x1: spL, y1: yy, x2: spR, y2: yy, stroke: 'rgba(148,163,184,0.22)', 'stroke-width': '1' }));
-      scSvg.appendChild(svgEl('text', { x: spL - 6, y: yy + 3.5, 'text-anchor': 'end', 'font-size': '9.5', fill: '#94a3b8' }, tk[1]));
-    });
-    activeCases.forEach(function (cid) {
-      var xx = scX(cid);
-      scSvg.appendChild(svgEl('line', { x1: xx, y1: spT, x2: xx, y2: spB, stroke: 'rgba(148,163,184,0.18)', 'stroke-width': '1' }));
-      scSvg.appendChild(svgEl('text', { x: xx, y: spB + 15, 'text-anchor': 'middle', 'font-size': '9.2', fill: '#94a3b8' }, cid));
-    });
-    scSvg.appendChild(svgEl('rect', { x: spL, y: spT, width: spR - spL, height: spB - spT, fill: 'none', stroke: 'rgba(148,163,184,0.4)', 'stroke-width': '1' }));
+      var iBody = el('div', 'capm-bom-insp-items');
+      selCell.items.forEach(function (it) {
+        var isOut = Boolean(mergedPnMap[it.pnKey]);
+        var chip = el('div', 'capm-bom-vchip ' + getBomVoltClass(it.voltage) + (isOut ? ' is-merged-out' : ''));
+        chip.appendChild(el('span', 'capm-bom-vc-v', it.voltage != null ? (it.voltage + 'V') : '?V'));
+        chip.appendChild(el('code', null, it.partToken));
+        chip.appendChild(el('span', 'capm-bom-vc-meta', it.format + ' · ×' + (it.qty + (keptQtyBonus[it.pnKey] || 0)) + (it.refs.length ? (' (' + it.refs.slice(0, 3).join(', ') + ')') : '')));
+        iBody.appendChild(chip);
+      });
+      inspEl.appendChild(iBody);
 
-    function voltColor(v) {
-      if (v == null) return '#94a3b8';
-      if (v <= 16) return '#10b981';
-      if (v <= 35) return '#3b82f6';
-      if (v <= 50) return '#8b5cf6';
-      return '#ef4444';
-    }
-    an.scatterPoints.forEach(function (pt) {
-      var cxp = scX(pt.caseId);
-      var cyp = scY(pt.pf);
-      var rad = Math.max(5, Math.min(16, 4 + Math.sqrt(pt.qty) * 2.4));
-      var colr = voltColor(pt.voltage);
-      if (pt.hasRedundancy) {
-        scSvg.appendChild(svgEl('circle', {
-          cx: cxp, cy: cyp, r: rad + 4,
-          fill: 'none', stroke: '#f59e0b', 'stroke-width': '1.6', 'stroke-dasharray': '3 2'
-        }));
+      if (selCell.isRedundant && selCell.recommendedPin) {
+        var noteTxt = 'Recommended Target: ' + selCell.recommendedPin + '. '
+          + (selCell.hasVoltageSpread
+            ? ('Using the ' + selCell.recommendedVoltage + 'V part on lower-voltage rails (' + selCell.distinctVoltages.filter(function (v) { return v < selCell.recommendedVoltage; }).map(function (v) { return v + 'V'; }).join(', ') + ') eliminates ' + selCell.pnsSaved + ' BOM line' + (selCell.pnsSaved > 1 ? 's' : '') + ' and reduces X7R DC-bias capacitance loss.')
+            : ('Unifying these specs onto a single QPL PIN saves ' + selCell.pnsSaved + ' BOM line' + (selCell.pnsSaved > 1 ? 's' : '') + ' and reduces lot screening overhead.'));
+        inspEl.appendChild(el('p', 'capm-bom-insp-note', noteTxt));
       }
-      var dot = svgEl('circle', {
-        cx: cxp, cy: cyp, r: rad,
-        fill: colr, 'fill-opacity': '0.78',
-        stroke: uiState.bom.filterKey === (pt.caseId + '_' + pt.pf) ? '#ffffff' : colr,
-        'stroke-width': uiState.bom.filterKey === (pt.caseId + '_' + pt.pf) ? '2.2' : '1',
-        style: 'cursor:pointer'
+    }
+
+    var viewMode = uiState.bom.viewMode || 'both';
+
+    // Section A: BOM Matrix View (same interactive visual grammar as the Merged Datasheet Matrix)
+    if (viewMode === 'both' || viewMode === 'matrix') {
+      var mCard = el('div', 'capm-bom-matrix-card');
+      var mHead = el('div', 'capm-bom-chart-head');
+      mHead.appendChild(el('h4', 'capm-trade-card-title', 'BOM Case × Capacitance Matrix (Click any cell to inspect · Amber border = voltage/spec consolidation candidate)'));
+      if (uiState.bom.filterKey) {
+        var clrB = el('button', 'export-button', 'Clear Cell Filter');
+        clrB.type = 'button';
+        clrB.addEventListener('click', function () {
+          uiState.bom.filterKey = '';
+          uiState.bom.selectedCellKey = '';
+          renderBomAnalyzerSection();
+        });
+        mHead.appendChild(clrB);
+      }
+      mCard.appendChild(mHead);
+
+      var mCases = an.matrix.cases;
+      var mRows = an.matrix.capRows.filter(function (mr) {
+        if (!uiState.bom.onlyRedundant) return true;
+        return mr.hasFootprintSplit || mCases.some(function (mc) {
+          var cl = an.matrix.cells[mc.id + '_' + mr.pf];
+          return cl && cl.isRedundant;
+        });
       });
-      var tip = svgEl('title', null, pt.caseId + ' · ' + formatPf(pt.pf) + ' · ' + (pt.voltage || '?') + 'V · ' + pt.uniqueCount + ' PNs / ' + pt.qty + ' pcs');
-      dot.appendChild(tip);
-      dot.addEventListener('click', function () {
-        var fKey = pt.caseId + '_' + pt.pf;
-        uiState.bom.filterKey = uiState.bom.filterKey === fKey ? '' : fKey;
-        renderBomAnalyzerSection();
+
+      if (!mCases.length || !mRows.length) {
+        mCard.appendChild(el('p', 'precap-empty', 'No matrix cells match the active redundant-only filter.'));
+      } else {
+        var mScroll = el('div', 'capm-matrix-scroll capm-bom-matrix-wrap');
+        var mTbl = el('table', 'capm-matrix-table is-fit-width capm-bom-matrix-table');
+        var mThead = document.createElement('thead');
+        var trH = document.createElement('tr');
+        trH.appendChild(el('th', 'capm-sticky-col capm-th-cap', 'Capacitance'));
+        trH.appendChild(el('th', 'capm-sticky-code capm-th-code', 'EIA'));
+        mCases.forEach(function (mc) {
+          var th = document.createElement('th');
+          var famCls = mc.family === 'cwr29' ? ' is-cwr-col' : ' is-mlcc-col';
+          th.className = 'capm-th-case' + famCls;
+          th.appendChild(el('div', 'capm-th-case-title', mc.label));
+          var volLbl = mc.volMm3 ? ((mc.volMm3 < 10 ? mc.volMm3.toFixed(2) : mc.volMm3.toFixed(1)) + ' mm³') : '';
+          var mvCount = (an.caseVoltGrid.multiVoltCases && an.caseVoltGrid.multiVoltCases[mc.id]) || 0;
+          th.appendChild(el('div', 'capm-th-case-sub', (volLbl ? (volLbl + ' · ') : '') + mvCount + ' WVDC' + (mvCount !== 1 ? 's' : '')));
+          trH.appendChild(th);
+        });
+        mThead.appendChild(trH);
+        mTbl.appendChild(mThead);
+
+        var mTbody = document.createElement('tbody');
+        mRows.forEach(function (mr) {
+          var tr = document.createElement('tr');
+          var tdCap = document.createElement('td');
+          tdCap.className = 'capm-sticky-col';
+          tdCap.appendChild(document.createTextNode(mr.label));
+          if (mr.hasFootprintSplit) {
+            tdCap.appendChild(el('span', 'capm-bom-row-split-pill', '↔ ' + mr.footprintSplitCases.length + ' cases'));
+          }
+          tr.appendChild(tdCap);
+          tr.appendChild(el('td', 'capm-sticky-code', mr.eia));
+
+          mCases.forEach(function (mc) {
+            var cKey = mc.id + '_' + mr.pf;
+            var cell = an.matrix.cells[cKey];
+            var td = document.createElement('td');
+            td.className = 'capm-td-cell capm-bom-cell';
+            if (!cell) {
+              td.classList.add('is-empty');
+              td.textContent = '—';
+              tr.appendChild(td);
+              return;
+            }
+            if (cell.isRedundant) td.classList.add('is-redundant-cell');
+            if (uiState.bom.selectedCellKey === cKey) td.classList.add('is-selected-cell');
+            td.setAttribute('data-bom-cell-key', cKey);
+            td.addEventListener('click', function () {
+              uiState.bom.selectedCellKey = uiState.bom.selectedCellKey === cKey ? '' : cKey;
+              uiState.bom.filterKey = uiState.bom.selectedCellKey ? cKey : '';
+              renderBomAnalyzerSection();
+            });
+
+            var stack = el('div', 'capm-bom-cell-stack');
+            var cellMerged = Boolean(cell.oppId && applied[cell.oppId]);
+            cell.items.forEach(function (it) {
+              var isOut = Boolean(mergedPnMap[it.pnKey]);
+              var isKeep = cellMerged && !isOut;
+              var vc = el('div', 'capm-bom-vchip ' + getBomVoltClass(it.voltage) + (isOut ? ' is-merged-out' : '') + (isKeep ? ' is-merged-target' : ''));
+              vc.appendChild(el('span', 'capm-bom-vc-v', it.voltage != null ? (it.voltage + 'V') : '?V'));
+              vc.appendChild(el('span', 'capm-bom-vc-pn', it.partToken));
+              var showQty = isKeep ? (it.qty + (keptQtyBonus[it.pnKey] || 0)) : it.qty;
+              vc.appendChild(el('span', 'capm-bom-vc-q', '×' + showQty));
+              stack.appendChild(vc);
+            });
+            if (cell.isRedundant) {
+              var calloutTxt = cellMerged
+                ? ('✓ Merged → ' + cell.recommendedVoltage + 'V')
+                : (cell.hasVoltageSpread
+                  ? ('⚡ ' + cell.distinctVoltages.map(function (v) { return v + 'V'; }).join(' / ') + ' → ' + cell.recommendedVoltage + 'V (−' + cell.pnsSaved + ')')
+                  : ('⚡ ' + cell.uniqueCount + ' specs → Unify (−' + cell.pnsSaved + ')'));
+              stack.appendChild(el('div', 'capm-bom-cell-callout' + (cellMerged ? ' is-applied' : ''), calloutTxt));
+            }
+            td.appendChild(stack);
+            tr.appendChild(td);
+          });
+          mTbody.appendChild(tr);
+        });
+        mTbl.appendChild(mTbody);
+        mScroll.appendChild(mTbl);
+        mCard.appendChild(mScroll);
+      }
+      chartsEl.appendChild(mCard);
+    }
+
+    // Section B: Upgraded Dispersion Charts (Voltage-Dodged Scatter + Case x Voltage Heatmap)
+    if (viewMode === 'both' || viewMode === 'visuals') {
+      var visRow = el('div', 'capm-bom-visuals-grid');
+
+      // Visual 1: Voltage-Dodged Dispersion Map
+      var scCard = el('div', 'capm-bom-chart-card');
+      var scTitleRow = el('div', 'capm-bom-chart-head');
+      scTitleRow.appendChild(el('h4', 'capm-trade-card-title', 'Voltage-Dodged Dispersion Map (Amber bridge = same-case/cap voltage split)'));
+      scCard.appendChild(scTitleRow);
+
+      var sw = 560;
+      var sh = 260;
+      var spL = 52;
+      var spR = 542;
+      var spT = 18;
+      var spB = 220;
+      var scSvg = svgEl('svg', { viewBox: '0 0 ' + sw + ' ' + sh, class: 'capm-bom-scatter-svg', role: 'img', 'aria-label': 'Voltage-Dodged Capacitor BOM Dispersion Map' });
+      var orderCases = getOrderedCaseColumns('bySize').map(function (c) { return c.id; });
+      var activeCases = an.byCase.map(function (b) { return b.caseId; }).filter(function (cid) { return cid !== 'Unknown'; });
+      if (!activeCases.length) activeCases = orderCases.slice(0, 6);
+      var laneW = (spR - spL) / Math.max(1, activeCases.length);
+      function scLaneCenter(caseId) {
+        var idx = activeCases.indexOf(caseId);
+        if (idx === -1) idx = 0;
+        return spL + laneW * (idx + 0.5);
+      }
+      var pfMinLog = 0;
+      var pfMaxLog = 8.6;
+      function scY(pf) {
+        var lg = Math.max(pfMinLog, Math.min(pfMaxLog, Math.log10(Math.max(1, pf))));
+        return +(spB - (lg / pfMaxLog) * (spB - spT)).toFixed(1);
+      }
+
+      // Alternating lane bands
+      activeCases.forEach(function (cid, idx) {
+        var lx = spL + idx * laneW;
+        if (idx % 2 === 0) {
+          scSvg.appendChild(svgEl('rect', { x: lx.toFixed(1), y: spT, width: laneW.toFixed(1), height: spB - spT, fill: 'rgba(148,163,184,0.06)' }));
+        }
+        var cxLane = lx + laneW / 2;
+        scSvg.appendChild(svgEl('line', { x1: cxLane.toFixed(1), y1: spT, x2: cxLane.toFixed(1), y2: spB, stroke: 'rgba(148,163,184,0.16)', 'stroke-width': '1' }));
+        scSvg.appendChild(svgEl('text', { x: cxLane.toFixed(1), y: spB + 16, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '700', fill: '#94a3b8' }, cid));
       });
-      scSvg.appendChild(dot);
-    });
-    scCard.appendChild(scSvg);
+      [
+        [10, '10 pF'], [1000, '1 nF'], [100000, '100 nF'], [1000000, '1 µF'], [10000000, '10 µF'], [100000000, '100 µF']
+      ].forEach(function (tk) {
+        var yy = scY(tk[0]);
+        scSvg.appendChild(svgEl('line', { x1: spL, y1: yy, x2: spR, y2: yy, stroke: 'rgba(148,163,184,0.22)', 'stroke-width': '1' }));
+        scSvg.appendChild(svgEl('text', { x: spL - 6, y: yy + 3.5, 'text-anchor': 'end', 'font-size': '9.5', fill: '#94a3b8' }, tk[1]));
+      });
+      scSvg.appendChild(svgEl('rect', { x: spL, y: spT, width: spR - spL, height: spB - spT, fill: 'none', stroke: 'rgba(148,163,184,0.4)', 'stroke-width': '1' }));
 
-    var scLeg = el('div', 'capm-trade-legend');
-    [
-      { lbl: '≤16V', c: '#10b981' },
-      { lbl: '20–35V', c: '#3b82f6' },
-      { lbl: '50V', c: '#8b5cf6' },
-      { lbl: '≥100V', c: '#ef4444' },
-      { lbl: 'Unk V', c: '#94a3b8' }
-    ].forEach(function (lg) {
-      var li = el('span', 'capm-trade-legend-item');
-      var d = el('span', 'capm-trade-dot');
-      d.style.backgroundColor = lg.c;
-      li.appendChild(d);
-      li.appendChild(document.createTextNode(lg.lbl));
-      scLeg.appendChild(li);
-    });
-    scCard.appendChild(scLeg);
-    chartsEl.appendChild(scCard);
+      function voltColor(v) {
+        if (v == null) return '#94a3b8';
+        if (v <= 10) return '#06b6d4';
+        if (v <= 16) return '#10b981';
+        if (v <= 35) return '#3b82f6';
+        if (v <= 50) return '#8b5cf6';
+        return '#ef4444';
+      }
 
-    // Chart 2: Case Size & Voltage Fragmentation Histogram
-    var distCard = el('div', 'capm-bom-chart-card');
-    distCard.appendChild(el('h4', 'capm-trade-card-title', 'Package & Voltage Fragmentation (Unique PNs & Total Qty)'));
-    var dw = 420;
-    var dh = 250;
-    var distSvg = svgEl('svg', { viewBox: '0 0 ' + dw + ' ' + dh, class: 'capm-bom-dist-svg', role: 'img', 'aria-label': 'Case Size and Voltage Fragmentation Chart' });
-    var maxUCase = Math.max(1, Math.max.apply(null, an.byCase.map(function (b) { return b.uniqueCount; })));
-    var maxUVolt = Math.max(1, Math.max.apply(null, an.byVoltage.map(function (b) { return b.uniqueCount; })));
+      // Group scatterPoints by (caseId, pf) to dodge voltage variants horizontally inside the case lane
+      var groupedPts = {};
+      an.scatterPoints.forEach(function (pt) {
+        var gk = pt.cellKey || (pt.caseId + '_' + pt.pf);
+        if (!groupedPts[gk]) groupedPts[gk] = [];
+        groupedPts[gk].push(pt);
+      });
 
-    distSvg.appendChild(svgEl('text', { x: 8, y: 16, 'font-size': '10.5', 'font-weight': '700', fill: '#e2e8f0' }, 'By Case Size'));
-    an.byCase.slice(0, 7).forEach(function (bk, bi) {
-      var ry = 24 + bi * 28;
-      var bw = Math.max(6, (bk.uniqueCount / maxUCase) * 105);
-      distSvg.appendChild(svgEl('text', { x: 8, y: ry + 13, 'font-size': '10', fill: '#cbd5e1' }, bk.caseId));
-      distSvg.appendChild(svgEl('rect', { x: 64, y: ry + 3, width: bw, height: 12, rx: '3', fill: '#3b82f6' }));
-      distSvg.appendChild(svgEl('text', { x: 68 + bw, y: ry + 13, 'font-size': '9.5', fill: '#94a3b8' }, bk.uniqueCount + ' PN (' + bk.qty + ')'));
-    });
+      Object.keys(groupedPts).forEach(function (gk) {
+        var grp = groupedPts[gk].slice().sort(function (a, b) { return (a.voltage || 0) - (b.voltage || 0); });
+        if (uiState.bom.onlyRedundant && !grp[0].hasRedundancy) return;
+        var baseCenter = scLaneCenter(grp[0].caseId);
+        var cyp = scY(grp[0].pf);
+        var spreadStep = Math.min(22, (laneW * 0.68) / Math.max(1, grp.length));
+        var coords = grp.map(function (pt, gi) {
+          var offset = grp.length > 1 ? ((gi - (grp.length - 1) / 2) * spreadStep) : 0;
+          return { pt: pt, x: +(baseCenter + offset).toFixed(1), y: cyp };
+        });
 
-    distSvg.appendChild(svgEl('text', { x: 222, y: 16, 'font-size': '10.5', 'font-weight': '700', fill: '#e2e8f0' }, 'By Voltage'));
-    an.byVoltage.slice(0, 7).forEach(function (vk, vi) {
-      var ry = 24 + vi * 28;
-      var bw = Math.max(6, (vk.uniqueCount / maxUVolt) * 100);
-      distSvg.appendChild(svgEl('text', { x: 222, y: ry + 13, 'font-size': '10', fill: '#cbd5e1' }, vk.label));
-      distSvg.appendChild(svgEl('rect', { x: 272, y: ry + 3, width: bw, height: 12, rx: '3', fill: voltColor(vk.voltage) }));
-      distSvg.appendChild(svgEl('text', { x: 276 + bw, y: ry + 13, 'font-size': '9.5', fill: '#94a3b8' }, vk.uniqueCount + ' PN (' + vk.qty + ')'));
-    });
-    distCard.appendChild(distSvg);
-    chartsEl.appendChild(distCard);
+        // Amber consolidation bridge behind dodged voltage bubbles
+        if (coords.length > 1) {
+          scSvg.appendChild(svgEl('line', {
+            x1: coords[0].x, y1: cyp, x2: coords[coords.length - 1].x, y2: cyp,
+            class: 'capm-bom-bridge',
+            stroke: '#f59e0b', 'stroke-width': '3', 'stroke-opacity': '0.85'
+          }));
+        }
+
+        coords.forEach(function (item) {
+          var pt = item.pt;
+          var rad = Math.max(5.5, Math.min(13, 4.5 + Math.sqrt(pt.qty) * 1.9));
+          var colr = voltColor(pt.voltage);
+          if (pt.hasRedundancy) {
+            scSvg.appendChild(svgEl('circle', {
+              cx: item.x, cy: item.y, r: rad + 3.2,
+              fill: 'none', stroke: '#f59e0b', 'stroke-width': '1.5', 'stroke-dasharray': '3 2'
+            }));
+          }
+          var dot = svgEl('circle', {
+            cx: item.x, cy: item.y, r: rad,
+            fill: colr, 'fill-opacity': '0.85',
+            stroke: uiState.bom.selectedCellKey === pt.cellKey ? '#ffffff' : colr,
+            'stroke-width': uiState.bom.selectedCellKey === pt.cellKey ? '2.2' : '1',
+            style: 'cursor:pointer'
+          });
+          dot.appendChild(svgEl('title', null, pt.caseId + ' · ' + formatPf(pt.pf) + ' · ' + (pt.voltage || '?') + 'V · ' + pt.pnTokens.join(', ') + ' (' + pt.qty + ' pcs)'));
+          dot.addEventListener('click', function () {
+            uiState.bom.selectedCellKey = pt.cellKey;
+            uiState.bom.filterKey = pt.cellKey;
+            renderBomAnalyzerSection();
+          });
+          scSvg.appendChild(dot);
+          var vTag = pt.voltage != null ? (pt.voltage + 'V') : '?';
+          scSvg.appendChild(svgEl('text', {
+            x: item.x, y: +(item.y - rad - 3.5).toFixed(1),
+            'text-anchor': 'middle', 'font-size': '8.2', 'font-weight': '700', fill: '#e2e8f0'
+          }, vTag));
+        });
+      });
+      scCard.appendChild(scSvg);
+
+      var scLeg = el('div', 'capm-trade-legend');
+      [
+        { lbl: '≤10V', c: '#06b6d4' },
+        { lbl: '15–16V', c: '#10b981' },
+        { lbl: '20–35V', c: '#3b82f6' },
+        { lbl: '50V', c: '#8b5cf6' },
+        { lbl: '≥100V', c: '#ef4444' },
+        { lbl: 'Unk V', c: '#94a3b8' }
+      ].forEach(function (lg) {
+        var li = el('span', 'capm-trade-legend-item');
+        var d = el('span', 'capm-trade-dot');
+        d.style.backgroundColor = lg.c;
+        li.appendChild(d);
+        li.appendChild(document.createTextNode(lg.lbl));
+        scLeg.appendChild(li);
+      });
+      scCard.appendChild(scLeg);
+      visRow.appendChild(scCard);
+
+      // Visual 2: Case Size x Voltage Heatmap Grid
+      var distCard = el('div', 'capm-bom-chart-card');
+      distCard.appendChild(el('h4', 'capm-trade-card-title', 'Case Size × Voltage Heatmap (Click tile to filter BOM rows)'));
+      var gridCases = an.caseVoltGrid.cases.slice(0, 8);
+      var gridVolts = an.caseVoltGrid.voltages.slice(0, 7);
+      var dw = 440;
+      var dh = Math.max(210, 48 + gridCases.length * 28);
+      var distSvg = svgEl('svg', { viewBox: '0 0 ' + dw + ' ' + dh, class: 'capm-bom-dist-svg', role: 'img', 'aria-label': 'Case Size and Voltage Heatmap' });
+
+      var gLeft = 62;
+      var gTop = 26;
+      var gRight = 382;
+      var colW = (gRight - gLeft) / Math.max(1, gridVolts.length);
+
+      gridVolts.forEach(function (gv, vi) {
+        var gx = gLeft + vi * colW + colW / 2;
+        distSvg.appendChild(svgEl('text', { x: gx.toFixed(1), y: 16, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '700', fill: '#cbd5e1' }, gv != null ? (gv + 'V') : 'Unk'));
+      });
+      distSvg.appendChild(svgEl('text', { x: gRight + 28, y: 16, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '700', fill: '#94a3b8' }, 'Rails'));
+
+      gridCases.forEach(function (gc, ci) {
+        var gy = gTop + ci * 27;
+        distSvg.appendChild(svgEl('text', { x: gLeft - 6, y: gy + 15, 'text-anchor': 'end', 'font-size': '9.8', 'font-weight': '700', fill: '#cbd5e1' }, gc));
+        gridVolts.forEach(function (gv, vi) {
+          var vTag = gv != null ? String(gv) : 'u';
+          var gCell = an.caseVoltGrid.cells[gc + '_' + vTag];
+          var tx = gLeft + vi * colW + 2;
+          var tw = Math.max(16, colW - 4);
+          var fltKey = 'cv:' + gc + '_' + vTag;
+          var isActTile = uiState.bom.filterKey === fltKey;
+          if (!gCell) {
+            distSvg.appendChild(svgEl('rect', { x: tx.toFixed(1), y: gy + 2, width: tw.toFixed(1), height: 22, rx: '4', fill: 'rgba(148,163,184,0.08)' }));
+            return;
+          }
+          var tileCol = voltColor(gv);
+          var tileRect = svgEl('rect', {
+            x: tx.toFixed(1), y: gy + 2, width: tw.toFixed(1), height: 22, rx: '4',
+            fill: tileCol, 'fill-opacity': '0.26',
+            stroke: isActTile ? '#ffffff' : tileCol,
+            'stroke-width': isActTile ? '2' : '1',
+            style: 'cursor:pointer'
+          });
+          tileRect.appendChild(svgEl('title', null, gc + ' @ ' + (gv != null ? (gv + 'V') : 'Unk') + ': ' + gCell.uniqueCount + ' PNs (' + gCell.qty + ' pcs) — ' + gCell.caps.join(', ')));
+          tileRect.addEventListener('click', function () {
+            uiState.bom.filterKey = uiState.bom.filterKey === fltKey ? '' : fltKey;
+            uiState.bom.selectedCellKey = '';
+            renderBomAnalyzerSection();
+          });
+          distSvg.appendChild(tileRect);
+          distSvg.appendChild(svgEl('text', {
+            x: (tx + tw / 2).toFixed(1), y: gy + 16,
+            'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '700', fill: '#f8fafc', style: 'pointer-events:none'
+          }, gCell.uniqueCount + '/' + gCell.qty));
+        });
+        var mv = an.caseVoltGrid.multiVoltCases[gc] || 0;
+        distSvg.appendChild(svgEl('text', {
+          x: gRight + 28, y: gy + 16,
+          'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '700',
+          fill: mv >= 2 ? '#fbbf24' : '#64748b'
+        }, mv + 'V'));
+      });
+
+      distCard.appendChild(distSvg);
+      visRow.appendChild(distCard);
+      chartsEl.appendChild(visRow);
+    }
 
     // Consolidation Opportunity Cards
     if (an.opportunities.length) {
       an.opportunities.forEach(function (op) {
-        var oCard = el('article', 'capm-bom-opp-card is-' + op.severity);
+        var isApplied = Boolean(applied[op.id]);
+        var oCard = el('article', 'capm-bom-opp-card is-' + op.severity + (isApplied ? ' is-applied' : ''));
         var oHead = el('div', 'capm-bom-opp-head');
         oHead.appendChild(el('span', 'capm-legend-pill', op.rule));
-        oHead.appendChild(el('span', 'capm-bom-save-pill', 'Saves ' + op.pnsSaved + ' PN' + (op.pnsSaved > 1 ? 's' : '')));
+        oHead.appendChild(el('span', 'capm-bom-save-pill', isApplied ? ('✓ −' + op.pnsSaved + ' Simulated') : ('Saves ' + op.pnsSaved + ' PN' + (op.pnsSaved > 1 ? 's' : ''))));
         oCard.appendChild(oHead);
         oCard.appendChild(el('strong', 'capm-bom-opp-title', op.title));
         oCard.appendChild(el('p', 'capm-bom-opp-detail', op.detail));
         oCard.appendChild(el('div', 'capm-bom-opp-rec', 'Target Common PN: ' + op.recommendedPin));
         oCard.appendChild(el('div', 'capm-bom-opp-aff', 'Affected: ' + op.affectedPns.join(' · ')));
+
+        var oBtns = el('div', 'capm-bom-opp-btns');
+        var simBtn = el('button', isApplied ? 'export-button' : 'saved-link-add', isApplied ? '✓ Merged (Undo)' : 'Simulate Merge');
+        simBtn.type = 'button';
+        simBtn.setAttribute('data-capm-bom-apply', op.id);
+        simBtn.addEventListener('click', function () {
+          if (uiState.bom.appliedOppIds[op.id]) delete uiState.bom.appliedOppIds[op.id];
+          else uiState.bom.appliedOppIds[op.id] = true;
+          renderBomAnalyzerSection();
+        });
+        oBtns.appendChild(simBtn);
+
+        if (op.clusterKey) {
+          var iBtn = el('button', 'export-button', 'Inspect Cell');
+          iBtn.type = 'button';
+          iBtn.addEventListener('click', function () {
+            uiState.bom.selectedCellKey = op.clusterKey;
+            uiState.bom.filterKey = op.clusterKey;
+            renderBomAnalyzerSection();
+          });
+          oBtns.appendChild(iBtn);
+        }
         if (op.recommendedCfg) {
-          var lBtn = el('button', 'saved-link-add capm-bom-load-btn', 'Load QPL in Builder');
+          var lBtn = el('button', 'export-button capm-bom-load-btn', 'Load QPL');
           lBtn.type = 'button';
           lBtn.addEventListener('click', function () {
             Object.assign(uiState.builder, op.recommendedCfg);
@@ -5615,20 +6141,33 @@
             renderBuilderSection();
             renderMatrixTable();
           });
-          oCard.appendChild(lBtn);
+          oBtns.appendChild(lBtn);
         }
+        oCard.appendChild(oBtns);
         oppsEl.appendChild(oCard);
       });
     } else {
       oppsEl.appendChild(el('p', 'precap-empty', 'No overlapping voltage/spec/footprint redundancies detected in the parsed BOM.'));
     }
 
-    // Parsed BOM Table (filtered if a scatter bubble is clicked)
-    var rowsToShow = uiState.bom.filterKey
-      ? an.entries.filter(function (e) { return (e.caseId + '_' + e.pf) === uiState.bom.filterKey; })
-      : an.entries;
+    // Parsed BOM Table (filtered if a matrix cell or heatmap tile is active)
+    var fKey = uiState.bom.filterKey;
+    var rowsToShow = an.entries.filter(function (e) {
+      if (!fKey) return true;
+      if (fKey.indexOf('cv:') === 0) {
+        var cvPart = fKey.slice(3);
+        var eVoltTag = e.voltage != null ? String(e.voltage) : 'u';
+        return ((e.caseId || 'Unknown') + '_' + eVoltTag) === cvPart;
+      }
+      return (e.caseId + '_' + e.pf) === fKey;
+    });
+
     rowsToShow.forEach(function (e) {
       var tr = document.createElement('tr');
+      var pk = String(e.partToken || '').toUpperCase();
+      var mInfo = mergedPnMap[pk];
+      if (mInfo) tr.classList.add('is-bom-row-merged');
+
       tr.appendChild(el('td', null, e.refDes !== '—' ? (e.refDes + ' (L' + e.lineNumber + ')') : ('Line ' + e.lineNumber)));
       var rawTd = document.createElement('td');
       rawTd.appendChild(el('code', null, e.partToken));
@@ -5640,7 +6179,9 @@
       tr.appendChild(el('td', null, e.dielectric || '—'));
       tr.appendChild(el('td', null, String(e.qty)));
       var stTd = document.createElement('td');
-      if (e.qplVerified) {
+      if (mInfo) {
+        stTd.appendChild(el('span', 'capm-op-badge is-pass', 'Merged → ' + mInfo.targetPin));
+      } else if (e.qplVerified) {
         stTd.appendChild(el('span', 'capm-op-badge is-pass', 'QPL ' + e.qplSpecs.join('/')));
       } else if (e.confidence === 'wildcard') {
         stTd.appendChild(el('span', 'capm-op-badge is-marginal', 'Wildcard Match'));
@@ -5891,6 +6432,8 @@
       uiState.bom.rawText = txt;
       uiState.bom.pattern = pat;
       uiState.bom.filterKey = '';
+      uiState.bom.selectedCellKey = '';
+      uiState.bom.appliedOppIds = {};
       uiState.bom.analysis = txt.trim() ? analyzeCapacitorBom(txt, { pattern: pat }) : null;
       renderBomAnalyzerSection();
     }
@@ -5930,7 +6473,7 @@
     if (bomExportCsvBtn) {
       bomExportCsvBtn.addEventListener('click', function () {
         if (!uiState.bom.analysis) return;
-        var csv = exportBomConsolidationCsv(uiState.bom.analysis);
+        var csv = exportBomConsolidationCsv(uiState.bom.analysis, uiState.bom.appliedOppIds);
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
@@ -5947,7 +6490,16 @@
       bomClearBtn.addEventListener('click', function () {
         if (bomInput) bomInput.value = '';
         if (bomPattern) bomPattern.value = '';
-        uiState.bom = { rawText: '', pattern: '', analysis: null, filterKey: '' };
+        uiState.bom = {
+          rawText: '',
+          pattern: '',
+          analysis: null,
+          filterKey: '',
+          selectedCellKey: '',
+          viewMode: uiState.bom.viewMode || 'both',
+          onlyRedundant: false,
+          appliedOppIds: {}
+        };
         renderBomAnalyzerSection();
       });
     }
