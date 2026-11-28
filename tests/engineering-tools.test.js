@@ -1147,3 +1147,52 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.match(mdOut, /M3253504E2A474/);
   assert.match(mdOut, /Side-by-Side Candidate Comparison/);
 });
+
+test('Modular CapData, CapBom, and PdfReport work standalone and match sw.js precache', () => {
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+  const CapData = require(path.join(filesDir, 'cap-data.js'));
+  const CapBom = require(path.join(filesDir, 'cap-bom.js'));
+  const Cap = require(path.join(filesDir, 'cap-datasheet.js'));
+
+  const doc = PdfReport.createPdfDoc({ continuationTitle: 'T', continuationSub: 'S' });
+  doc.pushPage();
+  doc.fillRect(0, 0, 100, 20, '#0f172a');
+  doc.drawText('Hello (PDF) \u00b5F \u03a9', 40, 40, 10, 'F1', '#000000', 'left');
+  doc.curY = 740;
+  doc.ensureSpace(60);
+  doc.stampFooters('Footer');
+  const bytes = doc.buildBytes();
+  const ascii = Buffer.from(bytes).toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.4\n'));
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'));
+  assert.match(ascii, /\/Count 2/);
+  const sx = /startxref\s+(\d+)\s+%%EOF/.exec(ascii);
+  assert.equal(ascii.slice(Number(sx[1]), Number(sx[1]) + 4), 'xref');
+
+  assert.ok(CapData.CAP_SPECS && CapData.CAP_CASE_COLUMNS.length === 16 && CapData.VENDOR_RANGES);
+  assert.ok(CapData.TRADE_FACTORS.length === 5 && CapData.TRADE_PRESETS.length === 5);
+  assert.ok(typeof CapData.SAMPLE_CAP_BOM === 'string' && CapData.SAMPLE_CAP_BOM.length > 100);
+  assert.equal(Cap.CAP_SPECS, CapData.CAP_SPECS);
+  assert.equal(Cap.CAP_CASE_COLUMNS, CapData.CAP_CASE_COLUMNS);
+
+  assert.equal(CapBom.parseEiaCapCodeToPf('104'), 100000);
+  assert.equal(CapBom.parseCapValueTextToPf('4.7uF'), 4700000);
+  assert.equal(typeof CapBom.createBomEngine, 'function');
+
+  // Memoized availability must stay consistent across repeated + filtered calls
+  const all = Cap.getCellAvailability('2220', 25, 22000000);
+  const again = Cap.getCellAvailability('2220', 25, 22000000);
+  assert.deepEqual(all, again);
+  assert.ok(all.some((a) => a.vendors.includes('avx')));
+  const kemetOnly = Cap.getCellAvailability('2220', 25, 22000000, { vendors: { kemet: true, avx: false, vishay: false, presidio: false } });
+  assert.ok(kemetOnly.every((a) => a.vendors.every((v) => v === 'kemet')));
+
+  const swText = fs.readFileSync(path.resolve(__dirname, '..', 'sw.js'), 'utf8');
+  ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-datasheet.js'].forEach((f) => {
+    assert.ok(swText.includes('DLA%20MilSpec%20Finder_files/' + f), 'sw.js must precache ' + f);
+  });
+  const htmlText = fs.readFileSync(path.resolve(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  ['pdf-report.js', 'cap-data.js', 'cap-bom.js'].forEach((f) => {
+    assert.ok(htmlText.includes('DLA MilSpec Finder_files/' + f), 'HTML must load ' + f);
+  });
+});

@@ -1320,16 +1320,6 @@
       renderGlobalSearch();
     } else if (tabId === 'tab-guides') {
       populateGuideFilters();
-      renderEquivalencyMatrix();
-      initSpecComparator();
-      renderSpecComparator();
-      renderCheatSheet(activeCheatSheet);
-      renderScreeningGuide(activeScreeningGuide);
-      renderTestMatcher();
-      renderDlaAuthorityGuide();
-      renderGlossary();
-      renderTutorials(activeTutorialId);
-      renderPackageVisualizer();
       activateGuideSection(activeGuideSection, false);
     } else if (tabId === 'tab-tools') {
       populateDeratingCommodities();
@@ -1352,6 +1342,31 @@
     }
   }
 
+  var initializedGuideSections = {};
+
+  function ensureGuideSectionInitialized(sectionId) {
+    if (initializedGuideSections[sectionId]) return;
+    initializedGuideSections[sectionId] = true;
+    if (sectionId === 'cheatSheetsSection') {
+      renderCheatSheet(activeCheatSheet);
+    } else if (sectionId === 'screeningGuidesSection') {
+      renderScreeningGuide(activeScreeningGuide);
+    } else if (sectionId === 'equivalencySection') {
+      renderEquivalencyMatrix();
+    } else if (sectionId === 'comparatorSection') {
+      initSpecComparator();
+      renderSpecComparator();
+    } else if (sectionId === 'matcherSection') {
+      renderTestMatcher();
+    } else if (sectionId === 'dlaAuthoritySection') {
+      renderDlaAuthorityGuide();
+    } else if (sectionId === 'glossarySection') {
+      renderGlossary();
+    } else if (sectionId === 'tutorialsSection') {
+      renderTutorials(activeTutorialId);
+    }
+  }
+
   function activateGuideSection(sectionId, focusTab) {
     if (!GUIDE_SECTION_HASH_NAMES[sectionId]) return;
     activeGuideSection = sectionId;
@@ -1365,6 +1380,7 @@
       if (panel) panel.hidden = !selected;
       if (selected && focusTab) btn.focus();
     });
+    ensureGuideSectionInitialized(activeGuideSection);
     if (activeGuideSection === 'packagesSection') {
       renderPackageVisualizer();
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(renderPackage3dCanvas);
