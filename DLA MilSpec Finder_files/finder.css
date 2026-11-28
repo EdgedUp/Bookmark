@@ -3666,6 +3666,26 @@ kbd {
   color: var(--text);
   font-size: 12px;
 }
+.precap-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 14px 14px;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.precap-field select:hover,
+.precap-field select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.precap-profile-nav {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
 .precap-profile-banner {
   background: var(--bg-soft);
   border: 1px solid var(--border);

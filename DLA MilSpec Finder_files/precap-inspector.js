@@ -2605,8 +2605,22 @@
     };
   }
 
+  var ALL_PROFILES_META = {
+    id: 'all',
+    label: 'All MIL-STD Profiles (All 120 Criteria)',
+    shortLabel: 'All Profiles',
+    spec: 'MIL-STD-883 TM 2010 / 2017 / 2032 · MIL-STD-750 · MIL-PRF-38534',
+    tier: 'Complete 120-Criterion Master Library',
+    summary: 'Showing all 120 inspection criteria across Monolithic ICs (TM 2010), Hybrids/MCMs (TM 2017 & 38534), Discretes (MIL-STD-750), and Passive / Chip Resistor / MLCC Commodities (TM 2032).'
+  };
+
+  function getProfileMeta(profileId) {
+    if (!profileId || profileId === 'all') return ALL_PROFILES_META;
+    return PRECAP_PROFILES.filter(function (p) { return p.id === profileId; })[0] || PRECAP_PROFILES[0];
+  }
+
   function exportPrecapReportMarkdown(profileId, dispositions, notes, lotMeta) {
-    var profile = PRECAP_PROFILES.filter(function (p) { return p.id === profileId; })[0] || PRECAP_PROFILES[0];
+    var profile = getProfileMeta(profileId);
     var summary = computeChecklistSummary(profileId, dispositions);
     var applicable = getCriteriaForProfile(profileId, 'all', 'all', '', dispositions);
     var lines = [
@@ -2650,7 +2664,7 @@
   // Browser UI controller
   var state = {
     initialized: false,
-    profileId: '2010A',
+    profileId: 'all',
     stageId: 'all',
     commodityId: 'all',
     statusFilter: 'all',
@@ -3335,9 +3349,31 @@
     var root = document.getElementById('precapModuleRoot');
     if (!root) return;
 
-    var profile = PRECAP_PROFILES.filter(function (p) { return p.id === state.profileId; })[0] || PRECAP_PROFILES[0];
+    var profile = getProfileMeta(state.profileId);
     var summary = computeChecklistSummary(state.profileId, state.dispositions);
     var visible = getCriteriaForProfile(state.profileId, state.stageId, state.statusFilter, state.query, state.dispositions, state.commodityId);
+
+    var profileSelectEl = document.getElementById('precapProfileSelect');
+    if (profileSelectEl && profileSelectEl.value !== state.profileId) {
+      profileSelectEl.value = state.profileId;
+    }
+
+    var profileNav = document.getElementById('precapProfileNav');
+    if (profileNav) {
+      profileNav.textContent = '';
+      [ALL_PROFILES_META].concat(PRECAP_PROFILES).forEach(function (pm) {
+        var count = getCriteriaForProfile(pm.id, 'all', 'all', '', state.dispositions).length;
+        var pb = el('button', 'precap-stage-btn' + (state.profileId === pm.id ? ' is-active' : ''), pm.shortLabel + ' (' + count + ')');
+        pb.type = 'button';
+        pb.setAttribute('data-profile', pm.id);
+        pb.addEventListener('click', function () {
+          state.profileId = pm.id;
+          state.stageId = 'all';
+          renderPrecapModule();
+        });
+        profileNav.appendChild(pb);
+      });
+    }
 
     // Update KPI strip
     var kpiTotal = document.getElementById('precapKpiTotal');
@@ -3532,7 +3568,7 @@
     var profileSelect = document.getElementById('precapProfileSelect');
     if (profileSelect) {
       profileSelect.textContent = '';
-      PRECAP_PROFILES.forEach(function (p) {
+      [ALL_PROFILES_META].concat(PRECAP_PROFILES).forEach(function (p) {
         var opt = document.createElement('option');
         opt.value = p.id;
         opt.textContent = p.label;
