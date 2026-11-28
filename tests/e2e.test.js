@@ -507,13 +507,51 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.mlcc-subtab[data-mlcc-tab="design"]').click();
 
       document.getElementById('tab-precap').click();
-      await sleep(120);
+      await sleep(150);
       out.precapCards = document.querySelectorAll('#precapCriteriaList .precap-card').length;
       out.precapSvgs = document.querySelectorAll('#precapCriteriaList .precap-diagram-svg').length;
       out.precapPhotos = document.querySelectorAll('#precapCriteriaList .precap-photo-plate').length;
       document.querySelector('#precapCriteriaList .precap-disp-btn.is-fail').click();
       await sleep(40);
       out.precapDispStatus = document.getElementById('precapKpiDisposition').textContent;
+
+      // Switch to 2017K, filter by epoxy commodity, verify .jpg plates load, and test lightbox
+      const precapProfSel = document.getElementById('precapProfileSelect');
+      precapProfSel.value = '2017K';
+      precapProfSel.dispatchEvent(new Event('change'));
+      await sleep(80);
+      const epoxyBtn = document.querySelector('#precapCommodityNav [data-commodity="epoxy"]');
+      if (epoxyBtn) epoxyBtn.click();
+      await sleep(250);
+      const epoxyPlates = Array.from(document.querySelectorAll('#precapCriteriaList img.precap-photo-plate'));
+      out.precapEpoxyCount = epoxyPlates.length;
+      out.precapEpoxyLoaded = epoxyPlates.length > 0 && epoxyPlates.every((img) => img.complete && img.naturalWidth > 0);
+      if (epoxyPlates[0]) {
+        epoxyPlates[0].click();
+        await sleep(80);
+        const lb = document.getElementById('precapLightbox');
+        out.precapLightboxOpened = Boolean(lb && lb.querySelector('img'));
+        if (lb) {
+          const closeBtn = lb.querySelector('button');
+          if (closeBtn) closeBtn.click();
+        }
+        await sleep(40);
+        out.precapLightboxClosed = !document.getElementById('precapLightbox');
+      }
+      const allCommBtn = document.querySelector('#precapCommodityNav [data-commodity="all"]');
+      if (allCommBtn) allCommBtn.click();
+
+      // Verify 3D Package Visualizer -> Pre-Cap jump button
+      document.getElementById('tab-guides').click();
+      document.getElementById('subtab-packages').click();
+      await sleep(80);
+      const pkgPrecapBtn = document.querySelector('#pkgDetailGrid .pkg-precap-btn');
+      out.pkgHasPrecapBtn = Boolean(pkgPrecapBtn);
+      if (pkgPrecapBtn) {
+        pkgPrecapBtn.click();
+        await sleep(80);
+        out.pkgPrecapJumpTab = document.querySelector('[role="tab"][aria-selected="true"]')?.id || '';
+      }
 
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
@@ -596,6 +634,12 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.precapSvgs, result.precapCards);
     assert.equal(result.precapPhotos, result.precapCards);
     assert.equal(result.precapDispStatus, 'REJECT / HOLD');
+    assert.ok(result.precapEpoxyCount >= 10, `Expected >= 10 epoxy precap cards, got ${result.precapEpoxyCount}`);
+    assert.equal(result.precapEpoxyLoaded, true);
+    assert.equal(result.precapLightboxOpened, true);
+    assert.equal(result.precapLightboxClosed, true);
+    assert.equal(result.pkgHasPrecapBtn, true);
+    assert.equal(result.pkgPrecapJumpTab, 'tab-precap');
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);
     assert.equal(result.cheatSheet981Tables, 3);

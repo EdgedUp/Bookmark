@@ -3396,6 +3396,7 @@
         if (cm.id !== 'all' && !cmItems.length) return;
         var cb = el('button', 'precap-stage-btn' + (state.commodityId === cm.id ? ' is-active' : ''), cm.label + ' (' + cmItems.length + ')');
         cb.type = 'button';
+        cb.setAttribute('data-commodity', cm.id);
         cb.addEventListener('click', function () { state.commodityId = cm.id; renderPrecapModule(); });
         commNav.appendChild(cb);
       });

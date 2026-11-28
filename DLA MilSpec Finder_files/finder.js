@@ -6186,9 +6186,39 @@
         var note = document.createElement('p');
         note.className = 'pkg-detail-note';
         note.textContent = p.notes;
+        var precapBtn = document.createElement('button');
+        precapBtn.type = 'button';
+        precapBtn.className = 'tools-jump-chip pkg-precap-btn';
+        precapBtn.textContent = 'Pre-Cap Visual Inspection →';
+        precapBtn.addEventListener('click', function () {
+          var famStr = (p.family || '').toLowerCase();
+          var codeStr = (p.code || '').toLowerCase();
+          var targetProfile = '2017K';
+          var targetCommodity = 'package';
+          if (famStr.indexOf('resistor') !== -1 || codeStr.indexOf('rm') === 0) {
+            targetProfile = '2032';
+            targetCommodity = 'resistor';
+          } else if (famStr.indexOf('mlcc') !== -1 || famStr.indexOf('tantalum') !== -1 || famStr.indexOf('capacitor') !== -1) {
+            targetProfile = '2032';
+            targetCommodity = 'capacitor';
+          } else if (famStr.indexOf('discrete') !== -1 || /to-257|to-254|to-3/.test(codeStr)) {
+            targetProfile = '750';
+            targetCommodity = 'die';
+          }
+          var precapTab = document.getElementById('tab-precap');
+          if (precapTab) precapTab.click();
+          var profSel = document.getElementById('precapProfileSelect');
+          if (profSel) {
+            profSel.value = targetProfile;
+            profSel.dispatchEvent(new Event('change'));
+          }
+          var commBtn = document.querySelector('#precapCommodityNav [data-commodity="' + targetCommodity + '"]');
+          if (commBtn) commBtn.click();
+        });
         card.appendChild(h4);
         card.appendChild(meta);
         card.appendChild(note);
+        card.appendChild(precapBtn);
         detailGrid.appendChild(card);
       });
     }
