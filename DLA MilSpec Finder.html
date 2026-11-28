@@ -1476,7 +1476,7 @@
                   <span>Voltage Band ▾</span>
                   <select id="capmFilterVoltBand">
                     <option value="all">All Voltages (4V – 200V)</option>
-                    <option value="low">Low Rail (10V – 16V)</option>
+                    <option value="low">Low Rail (4V – 16V)</option>
                     <option value="mid">Mid Rail (20V – 50V)</option>
                     <option value="high">High Voltage (100V – 200V)</option>
                   </select>
@@ -1555,7 +1555,7 @@
               <div>
                 <h3 id="capmPinSpecLabel">MIL-PRF-32535 BME MLCC</h3>
                 <div class="capm-pin-readout">
-                  <code id="capmPinOutput" class="capm-pin-code">M3253504E2A474KZTB</code>
+                  <code id="capmPinOutput" class="capm-pin-code">M3253504E2A474KRTB</code>
                   <button id="capmCopyPinBtn" class="saved-link-add" type="button">Copy MIL-Spec PIN</button>
                   <button id="capmPinCompareBtn" class="export-button" type="button">+ Pin to Compare</button>
                   <button id="capmOpen3dPkgBtn" class="export-button" type="button">View 3D Package →</button>
@@ -1666,7 +1666,7 @@
               <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>
               <span class="capm-legend-pill capm-spec-55681">55681 PME CDR</span>
               <span class="capm-legend-pill capm-spec-55365">55365 Ta CWR</span>
-              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay · Dashed gold border = Max-CV Staircase ceiling · * = 55365 aligns 15V→16V, 20V→25V, 35V→50V</span>
+              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay (55681/55365 only) · Dashed gold border = Max-CV Staircase ceiling · * = 55365 aligns 6V→6.3V, 15V→16V, 20V→25V, 35V→50V; CDR35 is 1825</span>
             </div>
             <div id="capmHoverPeek" class="capm-hover-peek" aria-live="polite"></div>
             <div id="capmMatrixWrap"></div>
@@ -1683,6 +1683,8 @@
                 <label class="precap-field">
                   <span>Compare Voltage ▾</span>
                   <select id="capmDisparityVolt">
+                    <option value="4">4 VDC</option>
+                    <option value="10">10 VDC</option>
                     <option value="16">16 VDC (15V Ta)</option>
                     <option value="25">25 VDC</option>
                     <option value="50" selected>50 VDC</option>

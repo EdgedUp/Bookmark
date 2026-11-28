@@ -14,17 +14,21 @@
       ],
       voltCodes: { 4: 'V', 6.3: 'W', 10: 'X', 16: 'Y', 25: 'Z', 50: 'A', 100: 'B', 200: 'C' },
       tolerances: [
+        { code: 'B', label: 'B (±0.1 pF · <10 pF C0G)' },
+        { code: 'C', label: 'C (±0.25 pF · <10 pF C0G)' },
+        { code: 'D', label: 'D (±0.5 pF · <10 pF C0G)' },
         { code: 'F', label: 'F (±1% · C0G)' },
         { code: 'G', label: 'G (±2% · C0G)' },
         { code: 'J', label: 'J (±5%)' },
         { code: 'K', label: 'K (±10%)' },
-        { code: 'M', label: 'M (±20%)' }
+        { code: 'M', label: 'M (±20% · X7R)' }
       ],
       terminations: [
-        { code: 'Z', label: 'Z — Flexible Conductive Epoxy + SnPb (Flexiterm® / Flex)' },
-        { code: 'U', label: 'U — Standard Ni Barrier + SnPb Solder Coated' },
-        { code: 'M', label: 'M — Standard Ni Barrier + SnPb Plated' },
-        { code: 'G', label: 'G — Gold Plated (RoHS / Wire-Bond / Epoxy)' }
+        { code: 'R', label: 'R — Flexible Termination + Sn/Pb Plated (Flexiterm® / KEMET Flex)' },
+        { code: 'V', label: 'V — Flexible Termination + Ni/Au Plated (KEMET · N/A 0402)' },
+        { code: 'Z', label: 'Z — Standard Rigid Sn/Pb Plated (KEMET · N/A 1812/100V)' },
+        { code: 'D', label: 'D — Sn/Pb Solder Dipped (KEMET · N/A 0402/0603/1812/100V)' },
+        { code: 'G', label: 'G — Nickel Gold-Plated (RoHS · KEMET · N/A 1812/100V)' }
       ],
       levels: [
         { code: 'M', label: 'M — Standard Reliability (100% Burn-In, Grp B/C Periodic)' },
@@ -106,61 +110,81 @@
       code: 'K',
       name: 'KEMET (YAGEO)',
       cage: '31433',
-      series32535: 'K-Space / MIL-PRF-32535 BME Flex-Term',
+      series32535: 'C1096 (X7R 4–100V) / C1095 (C0G/BP 4–200V)',
       series55681: 'CDR Series (PME)',
       series55365: 'T429 (CWR29) / T492 (CWR11)',
-      strength: 'Highest 32535 BME volumetric CV density (up to 22 µF in 2220 and 4.7 µF in 1812 @ 50V) with conductive-epoxy Flex Termination.'
+      strength: 'Broadest 32535 C0G/BP coverage (0402–2220 up to 180 nF & 200V) + 4V/6.3V/10V low-rail X7R up to 10 µF (4–6.3V) & full termination matrix (D/G/R/V/Z).'
     },
     avx: {
       id: 'avx',
       code: 'A',
       name: 'KYOCERA AVX',
       cage: '04222',
-      series32535: 'MIL-PRF-32535 Flexiterm® BME',
+      series32535: 'TDS-ESA-0001 (X7R 16–100V) / TDS-ESA-0007 (NP0)',
       series55681: 'CDR Series (PME)',
       series55365: 'TAZ (CWR29) / TBJ (CWR11)',
-      strength: 'Broadest 200V MIL-PRF-32535 X7R envelope + Flexiterm® standard + widest CWR29 low-ESR Case H tantalum extension.'
+      strength: 'Highest 32535 X7R QPL CV density at 16–100V (2220 up to 22 µF @ 16/25V, 10 µF @ 50V, 4.7 µF @ 100V) with Flexiterm® (R) standard; 4–100V NP0 (0402–1210).'
     },
     vishay: {
       id: 'vishay',
       code: 'V',
       name: 'Vishay (Vitramon / Sprague)',
       cage: '95275 / 56289',
-      series32535: 'Vitramon BME High-CV',
+      series32535: 'Not QPL-listed on MIL-PRF-32535 (PME & Ta only)',
       series55681: 'VJ-CDR Series (Vitramon PME)',
       series55365: 'TANTAMOUNT™ CWR29 / CWR11',
-      strength: 'Deepest MIL-PRF-55681 PME heritage & TANTAMOUNT™ CWR29/CWR11 high-CV solid tantalum leadership; focused core 32535 BME range.'
+      strength: 'Core DLA QPL leader on MIL-PRF-55681 PME ceramic (CDR31–CDR35), MIL-PRF-123 space ceramic, and MIL-PRF-55365 TANTAMOUNT™ CWR29/CWR11 solid tantalum (not QPL on 32535 BME).'
     }
   };
 
   var VENDOR_ORDER = ['kemet', 'avx', 'vishay'];
 
   var CAP_CASE_COLUMNS = [
-    { id: '0402', label: '0402', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', cdr: null, cwr: null, cwrLabel: '—', voltages: [10, 16, 25, 50, 100] },
-    { id: '0603', label: '0603', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', cdr: null, cwr: null, cwrLabel: '—', voltages: [10, 16, 25, 50, 100, 200] },
-    { id: '0805', label: '0805', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', cdr: 'CDR31', cwr: null, cwrLabel: '—', voltages: [10, 16, 25, 50, 100, 200] },
-    { id: '1206', label: '1206', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', cdr: 'CDR32', cwr: 'A', cwrLabel: 'Case A (3216)', voltages: [10, 16, 25, 50, 100, 200] },
-    { id: '1210', label: '1210', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', cdr: 'CDR33', cwr: 'B', cwrLabel: 'Case B (3528)', voltages: [10, 16, 25, 50, 100, 200] },
-    { id: '1812', label: '1812', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', cdr: 'CDR34', cwr: 'C', cwrLabel: 'Case C (6032)', voltages: [10, 16, 25, 50, 100, 200] },
-    { id: '2220', label: '2220', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', cdr: 'CDR35', cwr: 'D', cwrLabel: 'Case D/H (7343)', voltages: [10, 16, 25, 50, 100, 200] }
+    { id: '0402', label: '0402', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', cdr: null, cwr: null, cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100] },
+    { id: '0603', label: '0603', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', cdr: null, cwr: null, cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '0805', label: '0805', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', cdr: 'CDR31', cwr: null, cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1206', label: '1206', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', cdr: 'CDR32', cwr: 'A', cwrLabel: 'Case A (3216)', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1210', label: '1210', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', cdr: 'CDR33', cwr: 'B', cwrLabel: 'Case B (3528)', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1812', label: '1812', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', cdr: 'CDR34', cwr: 'C', cwrLabel: 'Case C (6032)', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '2220', label: '2220', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', cdr: 'CDR35', cdrNote: 'CDR35 (1825)', cwr: 'D', cwrLabel: 'Case D/H (7343)', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] }
   ];
 
-  // Canonical E6/E3 capacitance ladder (pF) from 1 pF to 220 uF
+  // Canonical full E12 + MIL-PRF-32535 datasheet capacitance ladder (pF) from 1 pF to 330 uF
   var CAP_VALUES_PF = [
-    1, 2.2, 4.7,
-    10, 22, 47,
-    100, 150, 220, 330, 470, 680,
-    1000, 1200, 1500, 2200, 3300, 3900, 4700, 6800,
-    10000, 15000, 18000, 22000, 33000, 39000, 47000, 68000,
-    100000, 150000, 180000, 220000, 330000, 470000, 680000,
-    1000000, 1500000, 2200000, 3300000, 4700000, 6800000,
-    10000000, 15000000, 22000000, 33000000, 47000000, 68000000,
-    100000000, 150000000, 220000000
+    1, 1.5, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2,
+    10, 12, 15, 18, 20, 22, 27, 33, 39, 47, 56, 68, 82,
+    100, 120, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820,
+    1000, 1200, 1500, 1800, 2000, 2200, 2700, 3300, 3900, 4700, 5600, 6200, 6800, 8200,
+    10000, 12000, 15000, 18000, 22000, 27000, 33000, 39000, 47000, 51000, 56000, 68000, 82000,
+    100000, 120000, 150000, 180000, 220000, 270000, 330000, 390000, 470000, 560000, 680000, 820000,
+    1000000, 1200000, 1500000, 1800000, 2200000, 2700000, 3300000, 3900000, 4700000, 5600000, 6800000, 8200000,
+    10000000, 12000000, 15000000, 18000000, 22000000, 27000000, 33000000, 47000000, 68000000,
+    100000000, 150000000, 220000000, 330000000
   ];
 
-  // Vendor QPL range builder: [minPf, maxPf] per (spec, diel, caseId, colVoltage, vendor)
-  // For MIL-PRF-55365, matrix colVoltage 16 aligns 15V/16V, 25 aligns 20V/25V, 50 aligns 35V/50V.
+  // Vendor QPL range builder: supports [min, max], scalar max, or { min, max, exclude, flexOnly }
+  // For MIL-PRF-55365, matrix colVoltage 6.3->6V, 16->15V, 25->20/25V, 50->35/50V.
   var VENDOR_RANGES = {};
+
+  function normalizeBound(val, defaultMin) {
+    if (val == null) return null;
+    if (Array.isArray(val)) return { min: val[0], max: val[1], exclude: null, flexOnly: false };
+    if (typeof val === 'object') {
+      return {
+        min: val.min != null ? val.min : (defaultMin || 1),
+        max: val.max,
+        exclude: Array.isArray(val.exclude) ? val.exclude : null,
+        flexOnly: Boolean(val.flexOnly)
+      };
+    }
+    return { min: defaultMin || 1, max: Number(val), exclude: null, flexOnly: false };
+  }
+
+  function isPfInBounds(bounds, pf) {
+    if (!bounds || pf < bounds.min || pf > bounds.max) return false;
+    if (bounds.exclude && bounds.exclude.indexOf(pf) !== -1) return false;
+    return true;
+  }
 
   function regRange(spec, diel, caseId, volt, minPf, maxByVendor) {
     if (!VENDOR_RANGES[spec]) VENDOR_RANGES[spec] = {};
@@ -169,140 +193,186 @@
     var entry = {};
     VENDOR_ORDER.forEach(function (v) {
       if (maxByVendor[v] != null) {
-        var minV = Array.isArray(maxByVendor[v]) ? maxByVendor[v][0] : minPf;
-        var maxV = Array.isArray(maxByVendor[v]) ? maxByVendor[v][1] : maxByVendor[v];
-        entry[v] = [minV, maxV];
+        entry[v] = normalizeBound(maxByVendor[v], minPf);
       }
     });
     VENDOR_RANGES[spec][diel][caseId][volt] = entry;
   }
 
-  // --- MIL-PRF-55681 (PME Ceramic CDR31-CDR35): exact DLA QPL ceiling across KEMET, AVX, Vishay ---
-  regRange('55681', 'BP', '0805', 50,  1,   { kemet: 1200,   avx: 1200,   vishay: 1200 });
-  regRange('55681', 'BP', '0805', 100, 1,   { kemet: 680,    avx: 680,    vishay: 680 });
-  regRange('55681', 'BP', '1206', 50,  10,  { kemet: 3900,   avx: 3900,   vishay: 3900 });
-  regRange('55681', 'BP', '1206', 100, 10,  { kemet: 2200,   avx: 2200,   vishay: 2200 });
-  regRange('55681', 'BP', '1210', 50,  100, { kemet: 6800,   avx: 6800,   vishay: 6800 });
-  regRange('55681', 'BP', '1210', 100, 100, { kemet: 3300,   avx: 3300,   vishay: 3300 });
-  regRange('55681', 'BP', '1812', 50,  470, { kemet: 15000,  avx: 15000,  vishay: 15000 });
-  regRange('55681', 'BP', '1812', 100, 470, { kemet: 10000,  avx: 10000,  vishay: 10000 });
-  regRange('55681', 'BP', '2220', 50,  1000,{ kemet: 47000,  avx: 47000,  vishay: 47000 });
-  regRange('55681', 'BP', '2220', 100, 1000,{ kemet: 22000,  avx: 22000,  vishay: 22000 });
+  // --- MIL-PRF-55681 (PME Ceramic CDR31-CDR35): exact DLA QPL ceilings across KEMET, AVX, Vishay ---
+  regRange('55681', 'BP', '0805', 50,  1,    { kemet: 680,    avx: 680,    vishay: 680 });
+  regRange('55681', 'BP', '0805', 100, 1,    { kemet: 680,    avx: 680,    vishay: 680 });
+  regRange('55681', 'BP', '1206', 50,  1,    { kemet: 2200,   avx: 2200,   vishay: 2200 });
+  regRange('55681', 'BP', '1206', 100, 1,    { kemet: 2200,   avx: 2200,   vishay: 2200 });
+  regRange('55681', 'BP', '1210', 50,  1000, { kemet: 3300,   avx: 3300,   vishay: 3300 });
+  regRange('55681', 'BP', '1210', 100, 1000, { kemet: 3300,   avx: 3300,   vishay: 3300 });
+  regRange('55681', 'BP', '1812', 50,  2200, { kemet: 10000,  avx: 10000,  vishay: 10000 });
+  regRange('55681', 'BP', '1812', 100, 2200, { kemet: 10000,  avx: 10000,  vishay: 10000 });
+  regRange('55681', 'BP', '2220', 50,  4700, { kemet: 22000,  avx: 22000,  vishay: 22000 }); // CDR35 (1825)
+  regRange('55681', 'BP', '2220', 100, 4700, { kemet: 22000,  avx: 22000,  vishay: 22000 }); // CDR35 (1825)
 
-  regRange('55681', 'BX', '0805', 50,  470,  { kemet: 18000,  avx: 18000,  vishay: 18000 });
-  regRange('55681', 'BX', '0805', 100, 470,  { kemet: 18000,  avx: 18000,  vishay: 18000 });
-  regRange('55681', 'BX', '1206', 50,  1000, { kemet: 39000,  avx: 39000,  vishay: 39000 });
-  regRange('55681', 'BX', '1206', 100, 1000, { kemet: 39000,  avx: 39000,  vishay: 39000 });
-  regRange('55681', 'BX', '1210', 50,  4700, { kemet: 100000, avx: 100000, vishay: 100000 });
-  regRange('55681', 'BX', '1210', 100, 4700, { kemet: 100000, avx: 100000, vishay: 100000 });
-  regRange('55681', 'BX', '1812', 50,  10000,{ kemet: 180000, avx: 180000, vishay: 180000 });
-  regRange('55681', 'BX', '1812', 100, 10000,{ kemet: 180000, avx: 180000, vishay: 180000 });
-  regRange('55681', 'BX', '2220', 50,  47000,{ kemet: 470000, avx: 470000, vishay: 470000 });
-  regRange('55681', 'BX', '2220', 100, 47000,{ kemet: 470000, avx: 470000, vishay: 470000 });
+  regRange('55681', 'BX', '0805', 50,  470,   { kemet: 18000,  avx: 18000,  vishay: 18000 });
+  regRange('55681', 'BX', '0805', 100, 470,   { kemet: 18000,  avx: 18000,  vishay: 18000 });
+  regRange('55681', 'BX', '1206', 50,  4700,  { kemet: 39000,  avx: 39000,  vishay: 39000 });
+  regRange('55681', 'BX', '1206', 100, 4700,  { kemet: 39000,  avx: 39000,  vishay: 39000 });
+  regRange('55681', 'BX', '1210', 50,  15000, { kemet: 100000, avx: 100000, vishay: 100000 });
+  regRange('55681', 'BX', '1210', 100, 15000, { kemet: 100000, avx: 100000, vishay: 100000 });
+  regRange('55681', 'BX', '1812', 50,  27000, { kemet: 180000, avx: 180000, vishay: 180000 });
+  regRange('55681', 'BX', '1812', 100, 27000, { kemet: 180000, avx: 180000, vishay: 180000 });
+  regRange('55681', 'BX', '2220', 50,  56000, { kemet: 470000, avx: 470000, vishay: 470000 }); // CDR35 (1825)
+  regRange('55681', 'BX', '2220', 100, 56000, { kemet: 100000, avx: 100000, vishay: 100000 }); // CDR35 (1825) 100V caps at 100nF
 
-  // --- MIL-PRF-32535 (BME High-CV MLCC): C0G (E1) ---
-  regRange('32535', 'E1', '0402', 10,  1,   { kemet: 2200,   avx: 2200,   vishay: 1000 });
-  regRange('32535', 'E1', '0402', 16,  1,   { kemet: 2200,   avx: 1500,   vishay: 1000 });
-  regRange('32535', 'E1', '0402', 25,  1,   { kemet: 1500,   avx: 1500,   vishay: 680 });
-  regRange('32535', 'E1', '0402', 50,  1,   { kemet: 1000,   avx: 1000,   vishay: 470 });
-  regRange('32535', 'E1', '0402', 100, 1,   { kemet: 470,    avx: 470 });
-  regRange('32535', 'E1', '0603', 10,  1,   { kemet: 10000,  avx: 10000,  vishay: 4700 });
-  regRange('32535', 'E1', '0603', 16,  1,   { kemet: 10000,  avx: 6800,   vishay: 4700 });
-  regRange('32535', 'E1', '0603', 25,  1,   { kemet: 6800,   avx: 4700,   vishay: 3300 });
-  regRange('32535', 'E1', '0603', 50,  1,   { kemet: 4700,   avx: 4700,   vishay: 2200 });
-  regRange('32535', 'E1', '0603', 100, 1,   { kemet: 2200,   avx: 2200,   vishay: 1000 });
-  regRange('32535', 'E1', '0603', 200, 1,   { avx: 470,     kemet: 470 });
-  regRange('32535', 'E1', '0805', 10,  10,  { kemet: 33000,  avx: 22000,  vishay: 10000 });
-  regRange('32535', 'E1', '0805', 16,  10,  { kemet: 22000,  avx: 22000,  vishay: 10000 });
-  regRange('32535', 'E1', '0805', 25,  10,  { kemet: 22000,  avx: 15000,  vishay: 6800 });
-  regRange('32535', 'E1', '0805', 50,  10,  { kemet: 15000,  avx: 10000,  vishay: 4700 });
-  regRange('32535', 'E1', '0805', 100, 10,  { kemet: 6800,   avx: 6800,   vishay: 2200 });
-  regRange('32535', 'E1', '0805', 200, 10,  { avx: 2200,    kemet: 1500 });
-  regRange('32535', 'E1', '1206', 10,  100, { kemet: 100000, avx: 68000,  vishay: 33000 });
-  regRange('32535', 'E1', '1206', 16,  100, { kemet: 68000,  avx: 47000,  vishay: 33000 });
-  regRange('32535', 'E1', '1206', 25,  100, { kemet: 47000,  avx: 47000,  vishay: 22000 });
-  regRange('32535', 'E1', '1206', 50,  100, { kemet: 33000,  avx: 22000,  vishay: 15000 });
-  regRange('32535', 'E1', '1206', 100, 100, { kemet: 15000,  avx: 15000,  vishay: 6800 });
-  regRange('32535', 'E1', '1206', 200, 100, { avx: 6800,    kemet: 4700 });
-  regRange('32535', 'E1', '1210', 25,  470, { kemet: 100000, avx: 100000, vishay: 47000 });
-  regRange('32535', 'E1', '1210', 50,  470, { kemet: 68000,  avx: 47000,  vishay: 33000 });
-  regRange('32535', 'E1', '1210', 100, 470, { kemet: 33000,  avx: 33000,  vishay: 15000 });
-  regRange('32535', 'E1', '1210', 200, 470, { avx: 15000,   kemet: 10000 });
-  regRange('32535', 'E1', '1812', 50,  1000,{ kemet: 150000, avx: 100000 });
-  regRange('32535', 'E1', '1812', 100, 1000,{ kemet: 68000,  avx: 68000 });
-  regRange('32535', 'E1', '1812', 200, 1000,{ avx: 33000,   kemet: 22000 });
-  regRange('32535', 'E1', '2220', 50,  2200,{ kemet: 180000, avx: 150000 });
-  regRange('32535', 'E1', '2220', 100, 2200,{ kemet: 100000, avx: 100000 });
-  regRange('32535', 'E1', '2220', 200, 2200,{ avx: 47000,   kemet: 33000 });
+  // --- MIL-PRF-32535 (BME High-CV MLCC): C0G / BP (E1) ---
+  // Exact KEMET (C1095, 3/14/2024) + KYOCERA AVX (TDS-ESA-0007 Rev 2). Vishay is not QPL on 32535.
+  regRange('32535', 'E1', '0402', 4,   1,    { kemet: { min: 10, max: 1000, exclude: [20] }, avx: [68, 1000] });
+  regRange('32535', 'E1', '0402', 6.3, 1,    { kemet: { min: 10, max: 1000, exclude: [20] }, avx: [68, 1000] });
+  regRange('32535', 'E1', '0402', 10,  1,    { kemet: { min: 10, max: 1000, exclude: [20] }, avx: [68, 1000] });
+  regRange('32535', 'E1', '0402', 16,  1,    { kemet: { min: 10, max: 1000, exclude: [20] }, avx: [68, 680] });
+  regRange('32535', 'E1', '0402', 25,  1,    { kemet: { min: 10, max: 1000, exclude: [20] }, avx: [68, 680] });
+  regRange('32535', 'E1', '0402', 50,  1,    { kemet: { min: 10, max: 680,  exclude: [20] }, avx: [68, 560] });
+  regRange('32535', 'E1', '0402', 100, 1,    { kemet: { min: 10, max: 330,  exclude: [20] }, avx: [68, 330] });
+
+  regRange('32535', 'E1', '0603', 4,   1,    { kemet: [1, 4700], avx: [100, 1500] });
+  regRange('32535', 'E1', '0603', 6.3, 1,    { kemet: [1, 4700], avx: [100, 1500] });
+  regRange('32535', 'E1', '0603', 10,  1,    { kemet: [1, 4700], avx: [100, 1500] });
+  regRange('32535', 'E1', '0603', 16,  1,    { kemet: [1, 4700], avx: [100, 1500] });
+  regRange('32535', 'E1', '0603', 25,  1,    { kemet: [1, 4700], avx: [100, 1500] });
+  regRange('32535', 'E1', '0603', 50,  1,    { kemet: [1, 2200], avx: [100, 1200] });
+  regRange('32535', 'E1', '0603', 100, 1,    { kemet: [1, 1000], avx: [100, 1000] });
+  regRange('32535', 'E1', '0603', 200, 10,   { kemet: [10, 82] });
+
+  regRange('32535', 'E1', '0805', 4,   1,    { kemet: { min: 1, max: 10000, exclude: [20] }, avx: [100, 1200] });
+  regRange('32535', 'E1', '0805', 6.3, 1,    { kemet: { min: 1, max: 10000, exclude: [20] }, avx: [100, 1200] });
+  regRange('32535', 'E1', '0805', 10,  1,    { kemet: { min: 1, max: 10000, exclude: [20] }, avx: [100, 1200] });
+  regRange('32535', 'E1', '0805', 16,  1,    { kemet: { min: 1, max: 10000, exclude: [20] }, avx: [100, 1200] });
+  regRange('32535', 'E1', '0805', 25,  1,    { kemet: { min: 1, max: 10000, exclude: [20] }, avx: [100, 1200] });
+  regRange('32535', 'E1', '0805', 50,  1,    { kemet: { min: 1, max: 5600,  exclude: [20] }, avx: [100, 1000] });
+  regRange('32535', 'E1', '0805', 100, 1,    { kemet: { min: 1, max: 2200,  exclude: [20] }, avx: [100, 1000] });
+  regRange('32535', 'E1', '0805', 200, 10,   { kemet: { min: 10, max: 820,  exclude: [20] } });
+
+  regRange('32535', 'E1', '1206', 4,   470,  { kemet: [560, 22000], avx: [470, 22000] });
+  regRange('32535', 'E1', '1206', 6.3, 470,  { kemet: [560, 22000], avx: [470, 22000] });
+  regRange('32535', 'E1', '1206', 10,  470,  { kemet: [560, 22000], avx: [470, 22000] });
+  regRange('32535', 'E1', '1206', 16,  470,  { kemet: [560, 22000], avx: [470, 22000] });
+  regRange('32535', 'E1', '1206', 25,  470,  { kemet: [560, 22000], avx: [470, 22000] });
+  regRange('32535', 'E1', '1206', 50,  560,  { kemet: [560, 18000], avx: [560, 18000] });
+  regRange('32535', 'E1', '1206', 100, 560,  { kemet: [560, 18000], avx: [560, 18000] });
+  regRange('32535', 'E1', '1206', 200, 560,  { kemet: [560, 1800] });
+
+  regRange('32535', 'E1', '1210', 4,   1200, { kemet: { min: 1200, max: 47000, exclude: [2000] }, avx: [1200, 47000] });
+  regRange('32535', 'E1', '1210', 6.3, 1200, { kemet: { min: 1200, max: 47000, exclude: [2000] }, avx: [1200, 47000] });
+  regRange('32535', 'E1', '1210', 10,  1200, { kemet: { min: 1200, max: 47000, exclude: [2000] }, avx: [1200, 47000] });
+  regRange('32535', 'E1', '1210', 16,  1200, { kemet: { min: 1200, max: 47000, exclude: [2000] }, avx: [1200, 47000] });
+  regRange('32535', 'E1', '1210', 25,  1200, { kemet: { min: 1200, max: 47000, exclude: [2000] }, avx: [1200, 47000] });
+  regRange('32535', 'E1', '1210', 50,  1200, { kemet: { min: 1200, max: 33000, exclude: [2000] }, avx: [1200, 33000] });
+  regRange('32535', 'E1', '1210', 100, 1200, { kemet: { min: 1200, max: 33000, exclude: [2000] }, avx: [1200, 33000] });
+  regRange('32535', 'E1', '1210', 200, 1200, { kemet: { min: 1200, max: 1800 } });
+
+  regRange('32535', 'E1', '1812', 4,   1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 6.3, 1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 10,  1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 16,  1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 25,  1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 50,  1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 100, 1000, { kemet: { min: 1000, max: 68000,  exclude: [2000] } });
+  regRange('32535', 'E1', '1812', 200, 1000, { kemet: { min: 1000, max: 6800,   exclude: [2000] } });
+
+  regRange('32535', 'E1', '2220', 4,   1000, { kemet: { min: 1000, max: 180000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 6.3, 1000, { kemet: { min: 1000, max: 180000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 10,  1000, { kemet: { min: 1000, max: 180000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 16,  1000, { kemet: { min: 1000, max: 180000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 25,  1000, { kemet: { min: 1000, max: 180000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 50,  1000, { kemet: { min: 1000, max: 150000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 100, 1000, { kemet: { min: 1000, max: 100000, exclude: [2000] } });
+  regRange('32535', 'E1', '2220', 200, 1000, { kemet: { min: 1000, max: 27000,  exclude: [2000] } });
 
   // --- MIL-PRF-32535 (BME High-CV MLCC): X7R (E2) ---
-  regRange('32535', 'E2', '0402', 10,  100,   { kemet: 220000,   avx: 150000,   vishay: 100000 });
-  regRange('32535', 'E2', '0402', 16,  100,   { kemet: 150000,   avx: 100000,   vishay: 100000 });
-  regRange('32535', 'E2', '0402', 25,  100,   { kemet: 100000,   avx: 100000,   vishay: 47000 });
-  regRange('32535', 'E2', '0402', 50,  100,   { kemet: 47000,    avx: 33000,    vishay: 22000 });
-  regRange('32535', 'E2', '0402', 100, 100,   { kemet: 10000,    avx: 10000 });
+  // Exact KYOCERA AVX (AVX-MIL-PRF-32535.pdf, TDS-ESA-0001 Rev 2) + KEMET (C1096, 3/13/2024). X7R tops out at 100V.
+  regRange('32535', 'E2', '0402', 4,   39,     { kemet: [39, 51000] });
+  regRange('32535', 'E2', '0402', 6.3, 39,     { kemet: [39, 51000] });
+  regRange('32535', 'E2', '0402', 10,  39,     { kemet: [39, 51000] });
+  regRange('32535', 'E2', '0402', 16,  39,     { kemet: [39, 51000],  avx: [2200, 33000] });
+  regRange('32535', 'E2', '0402', 25,  39,     { kemet: [39, 51000],  avx: [2200, 33000] });
+  regRange('32535', 'E2', '0402', 50,  39,     { kemet: [39, 6800],   avx: { min: 2200, max: 22000, exclude: [8200] } });
+  regRange('32535', 'E2', '0402', 100, 2200,   { avx: [2200, 6800] });
 
-  regRange('32535', 'E2', '0603', 10,  220,   { kemet: 1000000,  avx: 1000000,  vishay: 470000 });
-  regRange('32535', 'E2', '0603', 16,  220,   { kemet: 1000000,  avx: 680000,   vishay: 470000 });
-  regRange('32535', 'E2', '0603', 25,  220,   { kemet: 470000,   avx: 470000,   vishay: 220000 });
-  regRange('32535', 'E2', '0603', 50,  220,   { kemet: 220000,   avx: 150000,   vishay: 100000 });
-  regRange('32535', 'E2', '0603', 100, 220,   { kemet: 100000,   avx: 100000,   vishay: 47000 });
-  regRange('32535', 'E2', '0603', 200, 220,   { avx: 15000,     kemet: 10000 });
+  regRange('32535', 'E2', '0603', 4,   1000,   { kemet: [1000, 220000] });
+  regRange('32535', 'E2', '0603', 6.3, 1000,   { kemet: [1000, 220000] });
+  regRange('32535', 'E2', '0603', 10,  1000,   { kemet: [1000, 220000] });
+  regRange('32535', 'E2', '0603', 16,  1000,   { kemet: [1000, 150000], avx: [2200, 150000] });
+  regRange('32535', 'E2', '0603', 25,  1000,   { kemet: [1000, 150000], avx: [2200, 150000] });
+  regRange('32535', 'E2', '0603', 50,  1000,   { kemet: [1000, 6800],   avx: [2200, 120000] });
+  regRange('32535', 'E2', '0603', 100, 2200,   { avx: [2200, 22000] });
 
-  regRange('32535', 'E2', '0805', 10,  470,   { kemet: 4700000,  avx: 3300000,  vishay: 1500000 });
-  regRange('32535', 'E2', '0805', 16,  470,   { kemet: 2200000,  avx: 2200000,  vishay: 1000000 });
-  regRange('32535', 'E2', '0805', 25,  470,   { kemet: 1500000,  avx: 1000000,  vishay: 680000 });
-  regRange('32535', 'E2', '0805', 50,  470,   { kemet: 470000,   avx: 470000,   vishay: 220000 });
-  regRange('32535', 'E2', '0805', 100, 470,   { kemet: 220000,   avx: 220000,   vishay: 100000 });
-  regRange('32535', 'E2', '0805', 200, 470,   { avx: 47000,     kemet: 33000 });
+  regRange('32535', 'E2', '0805', 4,   10000,  { kemet: { min: 10000, max: 1000000, exclude: [51000] } });
+  regRange('32535', 'E2', '0805', 6.3, 10000,  { kemet: { min: 10000, max: 1000000, exclude: [51000] } });
+  regRange('32535', 'E2', '0805', 10,  10000,  { kemet: { min: 10000, max: 1000000, exclude: [51000] } });
+  regRange('32535', 'E2', '0805', 16,  4700,   { kemet: { min: 10000, max: 680000,  exclude: [51000] }, avx: [4700, 1000000] });
+  regRange('32535', 'E2', '0805', 25,  4700,   { kemet: { min: 10000, max: 680000,  exclude: [51000] }, avx: [4700, 1000000] });
+  regRange('32535', 'E2', '0805', 50,  4700,   { kemet: { min: 10000, max: 150000,  exclude: [51000] }, avx: [4700, 470000] });
+  regRange('32535', 'E2', '0805', 100, 5600,   { kemet: { min: 10000, max: 56000,   exclude: [51000], flexOnly: true }, avx: [5600, 100000] });
 
-  regRange('32535', 'E2', '1206', 10,  1000,  { kemet: 10000000, avx: 6800000,  vishay: 3300000 });
-  regRange('32535', 'E2', '1206', 16,  1000,  { kemet: 4700000,  avx: 4700000,  vishay: 2200000 });
-  regRange('32535', 'E2', '1206', 25,  1000,  { kemet: 3300000,  avx: 2200000,  vishay: 1500000 });
-  regRange('32535', 'E2', '1206', 50,  1000,  { kemet: 1000000,  avx: 1000000,  vishay: 470000 });
-  regRange('32535', 'E2', '1206', 100, 1000,  { kemet: 470000,   avx: 470000,   vishay: 220000 });
-  regRange('32535', 'E2', '1206', 200, 1000,  { avx: 150000,    kemet: 100000 });
+  regRange('32535', 'E2', '1206', 4,   100000, { kemet: { min: 100000, max: 3300000, exclude: [120000, 2700000] } });
+  regRange('32535', 'E2', '1206', 6.3, 100000, { kemet: { min: 100000, max: 3300000, exclude: [120000, 2700000] } });
+  regRange('32535', 'E2', '1206', 10,  100000, { kemet: { min: 100000, max: 3300000, exclude: [120000, 2700000] } });
+  regRange('32535', 'E2', '1206', 16,  15000,  { kemet: { min: 100000, max: 1500000, exclude: [120000] }, avx: [15000, 2200000] });
+  regRange('32535', 'E2', '1206', 25,  15000,  { kemet: { min: 100000, max: 1500000, exclude: [120000] }, avx: [15000, 2200000] });
+  regRange('32535', 'E2', '1206', 50,  15000,  { kemet: { min: 100000, max: 330000,  exclude: [120000] }, avx: [15000, 1000000] });
+  regRange('32535', 'E2', '1206', 100, 15000,  { kemet: { min: 100000, max: 150000,  exclude: [120000], flexOnly: true }, avx: [15000, 390000] });
 
-  regRange('32535', 'E2', '1210', 10,  4700,  { kemet: 15000000, avx: 10000000, vishay: 6800000 });
-  regRange('32535', 'E2', '1210', 16,  4700,  { kemet: 10000000, avx: 6800000,  vishay: 4700000 });
-  regRange('32535', 'E2', '1210', 25,  4700,  { kemet: 4700000,  avx: 4700000,  vishay: 2200000 });
-  regRange('32535', 'E2', '1210', 50,  4700,  { kemet: 2200000,  avx: 1500000,  vishay: 1000000 });
-  regRange('32535', 'E2', '1210', 100, 4700,  { kemet: 1000000,  avx: 1000000,  vishay: 470000 });
-  regRange('32535', 'E2', '1210', 200, 4700,  { avx: 330000,    kemet: 220000 });
+  regRange('32535', 'E2', '1210', 4,   100000, { kemet: { min: 100000, max: 3300000, exclude: [2700000] } });
+  regRange('32535', 'E2', '1210', 6.3, 100000, { kemet: { min: 100000, max: 3300000, exclude: [2700000] } });
+  regRange('32535', 'E2', '1210', 10,  100000, { kemet: { min: 100000, max: 3300000, exclude: [2700000] } });
+  regRange('32535', 'E2', '1210', 16,  47000,  { kemet: [100000, 2200000], avx: [47000, 820000] });
+  regRange('32535', 'E2', '1210', 25,  47000,  { kemet: [100000, 2200000], avx: [47000, 820000] });
+  regRange('32535', 'E2', '1210', 50,  47000,  { kemet: [100000, 680000],  avx: [47000, 820000] });
+  regRange('32535', 'E2', '1210', 100, 47000,  { kemet: { min: 100000, max: 330000, flexOnly: true }, avx: [47000, 560000] });
 
-  regRange('32535', 'E2', '1812', 16,  10000, { kemet: 15000000, avx: 10000000 });
-  regRange('32535', 'E2', '1812', 25,  10000, { kemet: 10000000, avx: 10000000, vishay: 4700000 });
-  regRange('32535', 'E2', '1812', 50,  10000, { kemet: 4700000,  avx: 3300000,  vishay: 2200000 });
-  regRange('32535', 'E2', '1812', 100, 10000, { kemet: 2200000,  avx: 2200000,  vishay: 1000000 });
-  regRange('32535', 'E2', '1812', 200, 10000, { avx: 470000,    kemet: 330000 });
+  regRange('32535', 'E2', '1812', 4,   100000, { kemet: { min: 100000, max: 4700000, exclude: [120000], flexOnly: true } });
+  regRange('32535', 'E2', '1812', 6.3, 100000, { kemet: { min: 100000, max: 4700000, exclude: [120000], flexOnly: true } });
+  regRange('32535', 'E2', '1812', 10,  100000, { kemet: { min: 100000, max: 4700000, exclude: [120000], flexOnly: true } });
+  regRange('32535', 'E2', '1812', 16,  100000, { kemet: { min: 100000, max: 3900000, exclude: [120000], flexOnly: true }, avx: [120000, 8200000] });
+  regRange('32535', 'E2', '1812', 25,  100000, { kemet: { min: 100000, max: 3900000, exclude: [120000], flexOnly: true }, avx: [120000, 8200000] });
+  regRange('32535', 'E2', '1812', 50,  100000, { kemet: { min: 100000, max: 1800000, exclude: [120000], flexOnly: true }, avx: [120000, 4700000] });
+  regRange('32535', 'E2', '1812', 100, 100000, { kemet: { min: 100000, max: 1000000, exclude: [120000], flexOnly: true }, avx: [120000, 1500000] });
 
-  regRange('32535', 'E2', '2220', 10,  47000, { kemet: 22000000, avx: 22000000 });
-  regRange('32535', 'E2', '2220', 16,  47000, { kemet: 22000000, avx: 15000000 });
-  regRange('32535', 'E2', '2220', 25,  47000, { kemet: 22000000, avx: 15000000, vishay: 10000000 });
-  regRange('32535', 'E2', '2220', 50,  47000, { kemet: 10000000, avx: 6800000,  vishay: 4700000 });
-  regRange('32535', 'E2', '2220', 100, 47000, { kemet: 4700000,  avx: 4700000,  vishay: 2200000 });
-  regRange('32535', 'E2', '2220', 200, 47000, { avx: 1000000,   kemet: 680000 });
+  regRange('32535', 'E2', '2220', 4,   100000, { kemet: { min: 100000, max: 10000000, exclude: [120000] } });
+  regRange('32535', 'E2', '2220', 6.3, 100000, { kemet: { min: 100000, max: 10000000, exclude: [120000] } });
+  regRange('32535', 'E2', '2220', 10,  100000, { kemet: { min: 100000, max: 4700000,  exclude: [120000] } });
+  regRange('32535', 'E2', '2220', 16,  100000, { kemet: { min: 100000, max: 4700000,  exclude: [120000] }, avx: [560000, 22000000] });
+  regRange('32535', 'E2', '2220', 25,  100000, { kemet: { min: 100000, max: 3900000,  exclude: [120000] }, avx: [560000, 22000000] });
+  regRange('32535', 'E2', '2220', 50,  100000, { kemet: { min: 100000, max: 1500000,  exclude: [120000], flexOnly: true }, avx: [560000, 10000000] });
+  regRange('32535', 'E2', '2220', 100, 560000, { avx: [560000, 4700000] });
 
   // --- MIL-PRF-55365 (Solid Tantalum CWR29 / CWR11): Case A=1206, B=1210, C=1812, D/H=2220 ---
-  regRange('55365', 'TA', '1206', 10,  1000000, { avx: 10000000,  vishay: 10000000,  kemet: 6800000 });
-  regRange('55365', 'TA', '1206', 16,  680000,  { avx: 4700000,   vishay: 4700000,   kemet: 3300000 });
-  regRange('55365', 'TA', '1206', 25,  330000,  { avx: 2200000,   vishay: 2200000,   kemet: 1500000 });
+  // Aligned col voltages: 4V->4V, 6.3V->6V, 10V->10V, 16V->15V, 25V->20/25V, 50V->35/50V.
+  regRange('55365', 'TA', '1206', 4,   1000000, { avx: 10000000,  vishay: 10000000,  kemet: 6800000 });
+  regRange('55365', 'TA', '1206', 6.3, 1000000, { avx: 6800000,   vishay: 6800000,   kemet: 4700000 });
+  regRange('55365', 'TA', '1206', 10,  680000,  { avx: 4700000,   vishay: 4700000,   kemet: 3300000 });
+  regRange('55365', 'TA', '1206', 16,  470000,  { avx: 3300000,   vishay: 3300000,   kemet: 2200000 });
+  regRange('55365', 'TA', '1206', 25,  220000,  { avx: 1500000,   vishay: 1500000,   kemet: 1000000 });
   regRange('55365', 'TA', '1206', 50,  100000,  { avx: 470000,    vishay: 470000,    kemet: 330000 });
 
-  regRange('55365', 'TA', '1210', 10,  2200000, { avx: 22000000,  vishay: 22000000,  kemet: 15000000 });
-  regRange('55365', 'TA', '1210', 16,  1500000, { avx: 15000000,  vishay: 15000000,  kemet: 10000000 });
-  regRange('55365', 'TA', '1210', 25,  680000,  { avx: 6800000,   vishay: 6800000,   kemet: 4700000 });
+  regRange('55365', 'TA', '1210', 4,   2200000, { avx: 33000000,  vishay: 33000000,  kemet: 22000000 });
+  regRange('55365', 'TA', '1210', 6.3, 1500000, { avx: 22000000,  vishay: 22000000,  kemet: 15000000 });
+  regRange('55365', 'TA', '1210', 10,  1500000, { avx: 15000000,  vishay: 15000000,  kemet: 10000000 });
+  regRange('55365', 'TA', '1210', 16,  1000000, { avx: 10000000,  vishay: 10000000,  kemet: 6800000 });
+  regRange('55365', 'TA', '1210', 25,  470000,  { avx: 4700000,   vishay: 4700000,   kemet: 3300000 });
   regRange('55365', 'TA', '1210', 50,  220000,  { avx: 1500000,   vishay: 1500000,   kemet: 1000000 });
 
-  regRange('55365', 'TA', '1812', 10,  6800000, { avx: 68000000,  vishay: 68000000,  kemet: 47000000 });
-  regRange('55365', 'TA', '1812', 16,  4700000, { avx: 47000000,  vishay: 47000000,  kemet: 33000000 });
-  regRange('55365', 'TA', '1812', 25,  2200000, { avx: 22000000,  vishay: 22000000,  kemet: 15000000 });
+  regRange('55365', 'TA', '1812', 4,   6800000, { avx: 100000000, vishay: 100000000, kemet: 68000000 });
+  regRange('55365', 'TA', '1812', 6.3, 4700000, { avx: 68000000,  vishay: 68000000,  kemet: 47000000 });
+  regRange('55365', 'TA', '1812', 10,  4700000, { avx: 47000000,  vishay: 47000000,  kemet: 33000000 });
+  regRange('55365', 'TA', '1812', 16,  3300000, { avx: 33000000,  vishay: 33000000,  kemet: 22000000 });
+  regRange('55365', 'TA', '1812', 25,  1500000, { avx: 15000000,  vishay: 15000000,  kemet: 10000000 });
   regRange('55365', 'TA', '1812', 50,  470000,  { avx: 4700000,   vishay: 4700000,   kemet: 3300000 });
 
-  regRange('55365', 'TA', '2220', 10,  22000000,{ avx: 220000000, vishay: 220000000, kemet: 150000000 });
-  regRange('55365', 'TA', '2220', 16,  15000000,{ avx: 100000000, vishay: 100000000, kemet: 68000000 });
-  regRange('55365', 'TA', '2220', 25,  6800000, { avx: 47000000,  vishay: 47000000,  kemet: 33000000 });
-  regRange('55365', 'TA', '2220', 50,  1500000, { avx: 15000000,  vishay: 15000000,  kemet: 10000000 });
+  regRange('55365', 'TA', '2220', 4,   22000000,{ avx: 330000000, vishay: 330000000, kemet: 220000000 });
+  regRange('55365', 'TA', '2220', 6.3, 15000000,{ avx: 220000000, vishay: 220000000, kemet: 150000000 });
+  regRange('55365', 'TA', '2220', 10,  10000000,{ avx: 100000000, vishay: 100000000, kemet: 100000000 });
+  regRange('55365', 'TA', '2220', 16,  6800000, { avx: 68000000,  vishay: 68000000,  kemet: 47000000 });
+  regRange('55365', 'TA', '2220', 25,  4700000, { avx: 33000000,  vishay: 33000000,  kemet: 22000000 });
+  regRange('55365', 'TA', '2220', 50,  1000000, { avx: 10000000,  vishay: 10000000,  kemet: 6800000 });
 
   function formatPf(pf) {
     var v = Number(pf) || 0;
@@ -332,6 +402,12 @@
     return String(sig).padStart(2, '0') + String(exp);
   }
 
+  function toKemetCapCode(pf) {
+    var v = Number(pf) || 0;
+    if (v > 0 && v < 10) return String(Math.round(v * 10)) + '9';
+    return toEiaCapCode(pf);
+  }
+
   function getCellAvailability(caseId, voltage, pf, filters) {
     var f = filters || {};
     var activeSpecs = f.specs || { '32535': true, '55681': true, '55365': true };
@@ -352,7 +428,7 @@
         VENDOR_ORDER.forEach(function (vKey) {
           if (!activeVendors[vKey]) return;
           var bounds = vMap[vKey];
-          if (bounds && pf >= bounds[0] && pf <= bounds[1]) {
+          if (isPfInBounds(bounds, pf)) {
             vendors.push(vKey);
           }
         });
@@ -394,7 +470,7 @@
       return {
         pin: pin55681,
         specId: '55681',
-        specLabel: 'MIL-PRF-55681 PME Ceramic (' + cdrStyle + ')',
+        specLabel: 'MIL-PRF-55681 PME Ceramic (' + (caseObj.cdrNote || cdrStyle) + ')',
         segments: [
           { code: cdrStyle, label: 'Style / Case', tone: 'blue' },
           { code: diel55681, label: 'Dielectric', tone: 'teal' },
@@ -441,9 +517,10 @@
     var diel32535 = (cfg && (cfg.dielectric === 'E1' || cfg.dielectric === 'E2')) ? cfg.dielectric : 'E2';
     var v32535 = Number((cfg && cfg.voltage) || 50);
     var vCode32535 = CAP_SPECS['32535'].voltCodes[v32535] || 'A';
-    var term32535 = (cfg && cfg.termination) || 'Z';
+    var term32535 = (cfg && cfg.termination) || 'R';
     var lvl32535 = (cfg && cfg.level) || 'T';
     var pin32535 = 'M32535' + slash + diel32535 + vCode32535 + capCode + tol + term32535 + lvl32535 + 'B' + (pkg ? pkg : '');
+    var isFlex = term32535 === 'R' || term32535 === 'V';
     return {
       pin: pin32535,
       specId: '32535',
@@ -455,7 +532,7 @@
         { code: vCode32535, label: v32535 + ' VDC', tone: 'neutral' },
         { code: capCode, label: formatPf(pf), tone: 'blue' },
         { code: tol, label: 'Tolerance', tone: 'neutral' },
-        { code: term32535, label: term32535 === 'Z' ? 'Flex Term' : 'Std Term', tone: 'neutral' },
+        { code: term32535, label: isFlex ? 'Flex Term' : 'Std / Dip / Au', tone: isFlex ? 'gold' : 'neutral' },
         { code: lvl32535, label: lvl32535 === 'T' ? 'Space Level T' : 'Std Level M', tone: 'gold' },
         { code: 'B', label: 'BME', tone: 'neutral' }
       ].concat(pkg ? [{ code: pkg, label: 'Pack', tone: 'neutral' }] : [])
@@ -464,10 +541,10 @@
 
   function mapColVoltageForSpec(specId, voltage) {
     if (specId !== '55365') return voltage;
+    if (voltage === 6) return 6.3;
     if (voltage === 15) return 16;
     if (voltage === 20) return 25;
     if (voltage === 35) return 50;
-    if (voltage === 4 || voltage === 6) return 10;
     return voltage;
   }
 
@@ -480,7 +557,7 @@
     var pf = Number((cfg && cfg.pf) || 100000);
     var tol = (cfg && cfg.tolerance) || 'K';
     var level = (cfg && cfg.level) || (specId === '32535' ? 'T' : 'S');
-    var term = (cfg && cfg.termination) || 'Z';
+    var term = (cfg && cfg.termination) || 'R';
     var capCode = toEiaCapCode(pf);
     var caseObj = CAP_CASE_COLUMNS.filter(function (c) { return c.id === caseId; })[0] || CAP_CASE_COLUMNS[2];
     var pinObj = buildMilSpecPin(cfg);
@@ -489,16 +566,22 @@
     return VENDOR_ORDER.map(function (vKey) {
       var vMeta = CAP_VENDORS[vKey];
       var bounds = vMap && vMap[vKey];
-      var qualified = Boolean(bounds && pf >= bounds[0] && pf <= bounds[1]);
+      var qualified = isPfInBounds(bounds, pf);
       var series = specId === '32535' ? vMeta.series32535 : specId === '55681' ? vMeta.series55681 : vMeta.series55365;
       var vendorRef = '';
       var reason = '';
 
       if (qualified) {
         if (specId === '32535') {
-          if (vKey === 'kemet') vendorRef = 'C' + caseId + (term === 'Z' ? 'X' : 'C') + capCode + tol + (voltage >= 100 ? '1' : voltage >= 50 ? '5' : voltage >= 25 ? '3' : '4') + (diel === 'E1' ? 'G' : 'R') + 'ACAUTO/' + pinObj.pin;
-          else if (vKey === 'avx') vendorRef = caseId + (voltage >= 200 ? '2' : voltage >= 100 ? '1' : voltage >= 50 ? '5' : '3') + (diel === 'E1' ? 'A' : 'C') + capCode + tol + (term === 'Z' ? 'Z' : '4') + 'T2A (' + pinObj.pin + ')';
-          else vendorRef = 'VJ' + caseId + (diel === 'E1' ? 'A' : 'Y') + capCode + tol + (term === 'Z' ? 'F' : 'X') + 'M (' + pinObj.pin + ')';
+          if (vKey === 'kemet') {
+            var kemV = { 4: '7', 6.3: '9', 10: '8', 16: '4', 25: '3', 50: '5', 100: '1', 200: '2' }[voltage] || '5';
+            var kemLvl = (term === 'R' || term === 'V') ? (level === 'T' ? 'V' : 'N') : level;
+            var kemFin = (term === 'G' || term === 'V') ? 'G' : (term === 'D' ? 'H' : 'L');
+            var kemCap = toKemetCapCode(pf);
+            vendorRef = 'C' + caseId + 'K' + kemCap + tol + kemV + (diel === 'E1' ? 'E' : 'R') + kemLvl + kemFin + (bounds.flexOnly ? ' (Flex R/V req)' : '');
+          } else {
+            vendorRef = pinObj.pin + ' (Waffle std; add \\1 for T&R)';
+          }
         } else if (specId === '55681') {
           vendorRef = pinObj.pin + ' (' + vMeta.code + '-QPL · ' + series + ')';
         } else {
@@ -508,14 +591,18 @@
           else vendorRef = pinObj.pin + '/HR (TANTAMOUNT™)';
         }
       } else {
-        if (!vMap) {
+        if (specId === '32535' && vKey === 'vishay') {
+          reason = 'Vishay is not QPL-listed on MIL-PRF-32535 (QPL on MIL-PRF-55681 PME, MIL-PRF-123 & MIL-PRF-55365 Ta)';
+        } else if (!vMap) {
           reason = 'Not QPL-offered in ' + caseId + ' at ' + voltage + 'V under ' + specId;
         } else if (!bounds) {
           reason = vMeta.name + ' does not list QPL coverage for ' + caseId + ' @ ' + voltage + 'V (' + diel + ')';
-        } else if (pf > bounds[1]) {
-          reason = 'Exceeds ' + vMeta.name + ' QPL max (' + formatPf(bounds[1]) + ') for ' + caseId + ' @ ' + voltage + 'V';
+        } else if (bounds.exclude && bounds.exclude.indexOf(pf) !== -1) {
+          reason = formatPf(pf) + ' is omitted from ' + vMeta.name + ' ' + caseId + ' @ ' + voltage + 'V QPL table';
+        } else if (pf > bounds.max) {
+          reason = 'Exceeds ' + vMeta.name + ' QPL max (' + formatPf(bounds.max) + ') for ' + caseId + ' @ ' + voltage + 'V';
         } else {
-          reason = 'Below ' + vMeta.name + ' QPL min (' + formatPf(bounds[0]) + ') for ' + caseId + ' @ ' + voltage + 'V';
+          reason = 'Below ' + vMeta.name + ' QPL min (' + formatPf(bounds.min) + ') for ' + caseId + ' @ ' + voltage + 'V';
         }
       }
 
@@ -526,7 +613,8 @@
         cage: vMeta.cage,
         series: series,
         qualified: qualified,
-        maxCapPf: bounds ? bounds[1] : 0,
+        flexOnly: Boolean(bounds && bounds.flexOnly),
+        maxCapPf: bounds ? bounds.max : 0,
         vendorRef: vendorRef,
         reason: reason,
         strength: vMeta.strength
@@ -539,7 +627,7 @@
     if (!vMap) return 0;
     var best = 0;
     VENDOR_ORDER.forEach(function (v) {
-      if (vMap[v] && vMap[v][1] > best) best = vMap[v][1];
+      if (vMap[v] && vMap[v].max > best) best = vMap[v].max;
     });
     return best;
   }
@@ -650,8 +738,8 @@
     if (specId === '55365') {
       warnings.push('Solid MnO₂ Ta requires ≥' + minSeriesOhm + ' Ω series impedance + Surge Option ' + (tier === 'space_l1' ? 'C' : 'B/C') + ' to prevent turn-on surge ignition.');
     }
-    if (specId === '32535' && (caseId === '1210' || caseId === '1812' || caseId === '2220') && c.termination && c.termination !== 'Z') {
-      warnings.push('Flex-crack advisory: large BME case (' + caseId + ') should specify Flexible Termination (Code Z) unless PCB is vibration/flex isolated.');
+    if (specId === '32535' && (caseId === '1210' || caseId === '1812' || caseId === '2220') && c.termination && c.termination !== 'R' && c.termination !== 'V') {
+      warnings.push('Flex-crack advisory: large BME case (' + caseId + ') should specify Flexible Termination (Code R or V; mandatory in KEMET 1812 / 100V / 2220 50V) unless PCB is flex-isolated.');
     }
 
     return {
@@ -725,7 +813,7 @@
                 voltage: v,
                 pf: pf,
                 tolerance: 'K',
-                termination: specId === '55365' ? 'H' : 'Z',
+                termination: specId === '55365' ? 'H' : (specId === '55681' ? 'Z' : 'R'),
                 level: specId === '32535' ? 'T' : (specId === '55365' ? (tier === 'space_l1' ? 'T' : 'C') : 'S'),
                 cwrStyle: 'CWR29',
                 surge: tier === 'space_l1' ? 'C' : 'B'
@@ -833,58 +921,58 @@
       {
         caseId: '0402',
         aliases: 'M32535/02 (No CDR/CWR)',
-        densityLeader: 'KEMET (220 nF @ 10V, 47 nF @ 50V X7R)',
-        voltageLeader: 'KEMET & KYOCERA AVX (100V X7R/C0G)',
-        flexLowEsr: 'KEMET Flex & AVX Flexiterm®',
-        note: '55681 & 55365 do not exist in 0402 — 32535 BME is the sole MIL-PRF QPL option.'
+        densityLeader: 'KEMET (51 nF @ 4–25V X7R) · AVX (22 nF @ 50V, 6.8 nF @ 100V X7R)',
+        voltageLeader: 'AVX (100V X7R 6.8 nF) · KEMET (100V C0G 330 pF)',
+        flexLowEsr: 'AVX Flexiterm® (R) · KEMET Z/G (D/R/V N/A in 0402)',
+        note: '55681 & 55365 do not exist in 0402. KEMET covers 4–10V (39 pF–51 nF); AVX extends X7R to 100V.'
       },
       {
         caseId: '0603',
         aliases: 'M32535/03 (No CDR/CWR)',
-        densityLeader: 'KEMET (1 µF @ 16V, 220 nF @ 50V X7R)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 15 nF)',
-        flexLowEsr: 'KEMET Flex & AVX Flexiterm®',
-        note: 'High-density miniature bypass; Vishay covers core 10–100V values up to 470 nF.'
+        densityLeader: 'KEMET (220 nF @ 4–10V X7R, 4.7 nF C0G) · AVX (120 nF @ 50V X7R)',
+        voltageLeader: 'KEMET (200V C0G 82 pF) · AVX (100V X7R 22 nF)',
+        flexLowEsr: 'AVX Flexiterm® (R) · KEMET Flex (R/V) & Std (Z/G)',
+        note: 'KEMET leads 4–10V X7R (220 nF) & 200V C0G; AVX leads 50V (120 nF vs 6.8 nF) & 100V X7R (22 nF).'
       },
       {
         caseId: '0805',
         aliases: 'M32535/04 · CDR31 (No CWR)',
-        densityLeader: 'KEMET (4.7 µF @ 10V, 470 nF @ 50V = 26× CDR31)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 47 nF)',
-        flexLowEsr: '3-Vendor QPL on 55681 CDR31; Flex Z on 32535',
-        note: '55681 CDR31 BX caps at 18 nF (50/100V) while 32535 X7R reaches 470 nF (50V) & 4.7 µF (10V).'
+        densityLeader: 'KEMET (1 µF @ 4–10V, 10 nF C0G) · AVX (1 µF @ 16/25V, 470 nF @ 50V X7R = 26.1× CDR31)',
+        voltageLeader: 'KEMET (200V C0G 820 pF) · AVX (100V X7R 100 nF)',
+        flexLowEsr: '3-Vendor QPL on 55681 CDR31; Flex (R) on 32535 (KEMET 100V flexOnly)',
+        note: '55681 CDR31 caps at 680 pF BP / 18 nF BX while AVX 32535 X7R reaches 470 nF @ 50V & 1 µF @ 25V.'
       },
       {
         caseId: '1206',
         aliases: 'M32535/05 · CDR32 · CWR Case A',
-        densityLeader: '32535: KEMET (10 µF @ 10V, 1 µF @ 50V) · 55365: AVX/Vishay (10 µF @ 10V)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 150 nF)',
-        flexLowEsr: 'AVX TAZ / Vishay CWR29 low-ESR Case A',
-        note: 'First footprint where all 3 specs overlap: 32535 BME (1 µF @ 50V) matches 55365 CWR Case A (470 nF @ 50V) and beats CDR32 (39 nF) by 25.6×.'
+        densityLeader: '32535: KEMET (3.3 µF @ 4–10V), AVX (2.2 µF @ 16/25V, 1 µF @ 50V) · 55365: AVX/Vishay (10 µF @ 4V)',
+        voltageLeader: 'KEMET (200V C0G 1.8 nF) · AVX (100V X7R 390 nF)',
+        flexLowEsr: 'AVX Flexiterm® (R) / TAZ · Vishay TANTAMOUNT™ Case A',
+        note: 'First case where all 3 specs overlap: 32535 X7R reaches 1 µF @ 50V (25.6× CDR32 39 nF) without Ta surge limits.'
       },
       {
         caseId: '1210',
         aliases: 'M32535/06 · CDR33 · CWR Case B',
-        densityLeader: '32535: KEMET (15 µF @ 10V, 2.2 µF @ 50V) · 55365: AVX/Vishay (22 µF @ 10V)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 330 nF)',
-        flexLowEsr: 'AVX Flexiterm® / TAZ Low-ESR Case B',
-        note: '32535 X7R reaches 2.2 µF @ 50V (22× CDR33 100 nF) without tantalum surge-ignition risk.'
+        densityLeader: '32535: KEMET (3.3 µF @ 4–10V, 2.2 µF @ 16/25V) · AVX (820 nF @ 50V, 560 nF @ 100V) · 55365: AVX/Vishay (33 µF @ 4V)',
+        voltageLeader: 'KEMET (200V C0G 1.8 nF) · AVX (100V X7R 560 nF)',
+        flexLowEsr: 'AVX Flexiterm® (R) · KEMET Flex R/V (mandatory @ 100V)',
+        note: 'AVX leads ≥50V X7R (820 nF @ 50V, 560 nF @ 100V vs CDR33 100 nF BX); KEMET leads 4–25V & 200V C0G.'
       },
       {
         caseId: '1812',
         aliases: 'M32535/07 · CDR34 · CWR Case C',
-        densityLeader: '32535: KEMET (4.7 µF @ 50V = 26.1× CDR34) · 55365: AVX/Vishay (68 µF @ 10V)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 470 nF)',
-        flexLowEsr: 'KEMET / AVX Flex Z critical for >1812 PCB flex survival',
-        note: '55365 CWR Case C leads bulk energy storage at ≤25V (22–68 µF), while 32535 dominates ≥50V with ultra-low ESR.'
+        densityLeader: '32535: AVX (8.2 µF @ 16/25V, 4.7 µF @ 50V = 26.1× CDR34) · 55365: AVX/Vishay (100 µF @ 4V, 33 µF @ 15V)',
+        voltageLeader: 'KEMET (200V C0G 6.8 nF) · AVX (100V X7R 1.5 µF vs KEMET 1 µF)',
+        flexLowEsr: 'Flexible Termination (Code R / V) 100% mandatory in KEMET & AVX 1812',
+        note: 'AVX leads 16–100V 32535 X7R; KEMET covers 4–10V X7R & C0G up to 100 nF; 55365 Case C leads ≤16V bulk.'
       },
       {
         caseId: '2220',
-        aliases: 'M32535/08 · CDR35 · CWR Case D/H',
-        densityLeader: '32535: KEMET/AVX (22 µF @ 10–25V, 10 µF @ 50V) · 55365: AVX/Vishay Case H (220 µF @ 10V)',
-        voltageLeader: 'KYOCERA AVX (200V X7R 1 µF)',
-        flexLowEsr: '32535 Flex Z mandatory in space/hi-rel 2220; CWR29 Case D/H for bulk hold-up',
-        note: '2220 32535 X7R (10 µF @ 50V) gives 21.3× CDR35 (470 nF); 55365 Case D/H reaches 220 µF @ 10V for bulk rails (requires 50% derating + ≥0.15 Ω/V).'
+        aliases: 'M32535/08 · CDR35 (1825) · CWR Case D/H',
+        densityLeader: '32535: AVX (22 µF @ 16/25V, 10 µF @ 50V) · KEMET (10 µF @ 4/6.3V) · 55365: AVX/Vishay Case H (330 µF @ 4V, 100 µF @ 10V)',
+        voltageLeader: 'KEMET (200V C0G 27 nF) · AVX (100V X7R 4.7 µF; KEMET omits 100V)',
+        flexLowEsr: 'Flex (Code R) standard in AVX & mandatory in KEMET 2220 50V X7R',
+        note: 'AVX 2220 22 µF (`M3253508E2Z226K...`) leads 16–100V BME X7R; CDR35 (1825) caps at 470 nF (50V) / 100 nF (100V); 55365 Case D/H leads ≤16V bulk.'
       }
     ];
   }
@@ -944,7 +1032,7 @@
       voltage: 50,
       pf: 470000,
       tolerance: 'K',
-      termination: 'Z',
+      termination: 'R',
       level: 'T',
       cwrStyle: 'CWR29',
       surge: 'B',
@@ -981,37 +1069,37 @@
     {
       id: 'space28v',
       label: '28V Space Bus (50V/100V)',
-      hint: 'Loads 1206 50V 1 µF M32535 Level T @ 28V Space L1',
+      hint: 'Loads 1206 50V 1 µF M32535 Flex Level T @ 28V Space L1',
       specs: { '32535': true, '55681': true, '55365': true },
       dielectric: 'all',
       matrixView: 'byVoltage',
       selectedVoltage: 50,
       capDecade: 'all',
-      builder: { specId: '32535', caseId: '1206', dielectric: 'E2', voltage: 50, pf: 1000000, termination: 'Z', level: 'T' },
+      builder: { specId: '32535', caseId: '1206', dielectric: 'E2', voltage: 50, pf: 1000000, termination: 'R', level: 'T' },
       operating: { appliedV: 28, tempC: 85, tier: 'space_l1' }
     },
     {
       id: 'fpga3v3',
       label: 'FPGA 3.3V High-CV Bypass',
-      hint: 'Shows 0603/0805/1206 10V–16V X7R decoupling @ 3.3V',
+      hint: 'Loads 0805 10V 1 µF KEMET QPL X7R decoupling @ 3.3V Space L1',
       specs: { '32535': true, '55681': false, '55365': true },
       dielectric: 'X7R',
       matrixView: 'byVoltage',
       selectedVoltage: 10,
       capDecade: 'uf_low',
-      builder: { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 10, pf: 4700000, termination: 'Z', level: 'T' },
+      builder: { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 10, pf: 1000000, termination: 'R', level: 'T' },
       operating: { appliedV: 3.3, tempC: 85, tier: 'space_l1' }
     },
     {
       id: 'rfC0g',
       label: 'RF & Timing (C0G / BP)',
-      hint: 'Zero DC-bias drift Class I dielectrics across 32535 E1 & 55681 BP',
+      hint: 'Loads 0805 50V 4.7 nF KEMET QPL C0G @ 12V (Zero DC-bias drift)',
       specs: { '32535': true, '55681': true, '55365': false },
       dielectric: 'C0G',
       matrixView: 'byVoltage',
       selectedVoltage: 50,
       capDecade: 'nf_low',
-      builder: { specId: '32535', caseId: '0805', dielectric: 'E1', voltage: 50, pf: 10000, termination: 'U', level: 'T' },
+      builder: { specId: '32535', caseId: '0805', dielectric: 'E1', voltage: 50, pf: 4700, termination: 'R', level: 'T' },
       operating: { appliedV: 12, tempC: 85, tier: 'space_l1' }
     },
     {
@@ -1035,7 +1123,7 @@
       matrixView: 'byVoltage',
       selectedVoltage: 16,
       capDecade: 'uf_high',
-      builder: { specId: '55365', caseId: '1812', dielectric: 'TA', voltage: 15, pf: 47000000, termination: 'H', level: 'T', cwrStyle: 'CWR29', surge: 'C' },
+      builder: { specId: '55365', caseId: '1812', dielectric: 'TA', voltage: 15, pf: 33000000, termination: 'H', level: 'T', cwrStyle: 'CWR29', surge: 'C' },
       operating: { appliedV: 5, tempC: 85, tier: 'space_l1' }
     }
   ];
@@ -1406,7 +1494,7 @@
   function seedSampleCompare() {
     uiState.compareList = [
       { specId: '55681', caseId: '1206', dielectric: 'BX', voltage: 50, pf: 39000, tolerance: 'K', termination: 'Z', level: 'S', cwrStyle: 'CWR29', surge: 'B', packaging: '' },
-      { specId: '32535', caseId: '1206', dielectric: 'E2', voltage: 50, pf: 1000000, tolerance: 'K', termination: 'Z', level: 'T', cwrStyle: 'CWR29', surge: 'B', packaging: '' },
+      { specId: '32535', caseId: '1206', dielectric: 'E2', voltage: 50, pf: 1000000, tolerance: 'K', termination: 'R', level: 'T', cwrStyle: 'CWR29', surge: 'B', packaging: '' },
       { specId: '55365', caseId: '1206', dielectric: 'TA', voltage: 35, pf: 470000, tolerance: 'K', termination: 'H', level: 'T', cwrStyle: 'CWR29', surge: 'C', packaging: '' }
     ];
     renderCompareTray();
@@ -1678,12 +1766,14 @@
       var row2v = el('div', 'capm-toolbar-row');
       row2v.appendChild(el('span', 'capm-toolbar-lbl', 'Pick Voltage Rail:'));
       [
+        { v: 4, lbl: '4V' },
+        { v: 6.3, lbl: '6.3V* (6V Ta)' },
         { v: 10, lbl: '10V' },
         { v: 16, lbl: '16V* (15V Ta)' },
         { v: 25, lbl: '25V* (20V Ta)' },
         { v: 50, lbl: '50V* (35V Ta)' },
         { v: 100, lbl: '100V' },
-        { v: 200, lbl: '200V' }
+        { v: 200, lbl: '200V (C0G)' }
       ].forEach(function (vo) {
         var act = uiState.selectedVoltage === vo.v;
         var vb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), vo.lbl);
@@ -1703,7 +1793,7 @@
       row2c.appendChild(el('span', 'capm-toolbar-lbl', 'Pick Case Size:'));
       CAP_CASE_COLUMNS.forEach(function (cc) {
         var act = uiState.selectedCaseView === cc.id;
-        var lbl = cc.label + (cc.cdr ? ' (' + cc.cdr + ')' : '');
+        var lbl = cc.label + (cc.cdr ? ' (' + (cc.cdrNote || cc.cdr) + ')' : '');
         var cb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), lbl);
         cb.type = 'button';
         cb.setAttribute('data-capm-pick-case', cc.id);
@@ -1723,11 +1813,11 @@
     row3.appendChild(el('span', 'capm-toolbar-lbl', 'Capacitance Range:'));
     [
       { id: 'all', label: 'All Caps' },
-      { id: 'pf', label: 'pF (1–680 pF)' },
-      { id: 'nf_low', label: 'nF (1–68 nF)' },
-      { id: 'nf_high', label: 'Sub-µF (100–680 nF)' },
-      { id: 'uf_low', label: 'µF (1–15 µF)' },
-      { id: 'uf_high', label: 'Bulk (22–220 µF)' }
+      { id: 'pf', label: 'pF (1–820 pF)' },
+      { id: 'nf_low', label: 'nF (1–82 nF)' },
+      { id: 'nf_high', label: 'Sub-µF (100–820 nF)' },
+      { id: 'uf_low', label: 'µF (1–18 µF)' },
+      { id: 'uf_high', label: 'Bulk (22–330 µF)' }
     ].forEach(function (dec) {
       var act = uiState.capDecade === dec.id;
       var db = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), dec.label);
@@ -2157,11 +2247,11 @@
 
     var disparityRows = [
       ['Electrode & Dielectric', 'Precious Metal (Pd/Ag) electrodes; thick dielectric layers (10–25 µm). BP (C0G) & BX.', 'Base Metal (Ni/Cu) electrodes; ultra-thin high-layer-count dielectric (1.5–6 µm). E1 (C0G) & E2 (X7R).', 'Sintered Ta anode slug + Ta₂O₅ oxide + MnO₂ solid electrolyte cathode (polar).'],
-      ['Max CV Density (50V)', 'Lowest: CDR31 (0805) 18 nF, CDR32 (1206) 39 nF, CDR35 (2220) 470 nF.', '20×–26× higher than 55681: 0805 470 nF, 1206 1 µF, 2220 10 µF (22 µF @ 25V).', 'Highest bulk CV at ≤25V (Case D/H up to 220 µF @ 10V), but drops fast at ≥35–50V.'],
-      ['Case Size Coverage', '0805 (CDR31) through 2225 (CDR35/06). No 0402 or 0603.', 'Full 0402 (/02) through 2220 (/08). Enables modern dense FPGA/ASIC decoupling.', 'Larger footprints only: Case A (1206), B (1210), C (1812), D/H (2220).'],
-      ['DC-Bias Cap Loss', 'BX controls VTC (+15/−25% @ rated V); BP has ~0% DC-bias loss.', 'E2 (X7R) can lose 35–65% capacitance near rated DC voltage due to thin BME layers; E1 (C0G) has 0% loss.', 'Zero DC-bias capacitance loss across rated voltage!'],
+      ['Max CV Density (50V / Bulk)', 'Lowest: CDR31 (0805) 18 nF, CDR32 (1206) 39 nF, CDR35 (1825) 470 nF (100 nF @ 100V).', '20×–26× higher than 55681: AVX 2220 10 µF @ 50V (22 µF @ 16/25V), KEMET C0G up to 180 nF (200V).', 'Highest bulk CV at ≤16V (Case D/H up to 330 µF @ 4V, 100 µF @ 10V), drops rapidly above 25V.'],
+      ['Case Size Coverage', '0805 (CDR31) through 1825/2225 (CDR35/06). No 0402 or 0603.', 'Full 0402 (/02) through 2220 (/08). Enables modern dense FPGA/ASIC decoupling.', 'Larger footprints only: Case A (1206), B (1210), C (1812), D/H (2220).'],
+      ['DC-Bias Cap Loss', 'BX controls VTC (+15/−25% @ rated V); BP has ~0% DC-bias loss.', 'E2 (X7R) can lose 35–60% capacitance near rated DC voltage due to thin BME layers; E1 (C0G) has 0% loss.', 'Zero DC-bias capacitance loss across rated voltage!'],
       ['EEE-INST-002 Derating', '50% voltage derating (Level 1 Space); low-voltage humidity (LVH) legacy checks.', '50%–60% voltage derating (Level 1 Space); verify effective C(V_dc) at operating bias.', '50% voltage derating + mandatory ≥0.15 Ω/V (0.3–1.0 Ω/V pref) series impedance against surge ignition.'],
-      ['Board Flex Cracking', 'Rigid Pd/Ag + SnPb; prone to 45° flex cracks on ≥1206 without careful PCB layout.', 'Supports flexible conductive-epoxy termination (Code Z / Flexiterm®) absorbing ≥3–5 mm PCB bend.', 'Compliant molded epoxy + lead frame handles PCB flex well, but MnO₂ is surge/reverse-bias sensitive.'],
+      ['Board Flex Cracking', 'Rigid Pd/Ag + SnPb; prone to 45° flex cracks on ≥1206 without careful PCB layout.', 'Supports flexible conductive-epoxy termination (Code R Sn/Pb or V Au — mandatory in 1812 & AVX series).', 'Compliant molded epoxy + lead frame handles PCB flex well, but MnO₂ is surge/reverse-bias sensitive.'],
       ['Failure Mode & ESR/ESL', 'Short-circuit failure on dielectric breakdown; ultra-low ESR/ESL for MHz–GHz decoupling.', 'Short-circuit failure on dielectric breakdown; lowest ESR/ESL and highest ripple current per mm³.', 'Catastrophic short/thermal ignition on high di/dt surge or reverse bias; higher ESR (except CWR29 low-ESR).'],
       ['Space Screening (Level T/S)', 'Established Reliability (M/P/R/S) + MIL-PRF-123 for space; lacks 100% SAM ultrasonic.', 'Level T mandates 100% thermal shock, 100% SAM ultrasonic (≥0805), 100% burn-in, +125 °C Hot IR & lot DPA.', 'Weibull grading (B/C/D/T) + Surge Option B/C (−55/+85 °C 10-cycle current surge) + voltage aging.']
     ];
@@ -2181,20 +2271,20 @@
       {
         title: 'When to Pick MIL-PRF-32535 (BME MLCC)',
         badge: 'capm-spec-32535',
-        pros: '20×–26× smaller/denser than 55681; 0402/0603 footprints; Flex-Term (Z) mitigates board flex cracks; Level T includes 100% ultrasonic SAM & lot DPA.',
-        cons: 'X7R (E2) loses capacitance under DC bias (always check C @ V_dc); non-benign short failure mode.'
+        pros: '20×–26× denser than 55681; 0402/0603 footprints; Flex-Term (Code R/V) mitigates board flex cracks; Level T includes 100% ultrasonic SAM & lot DPA; KEMET + AVX QPL.',
+        cons: 'X7R (E2) loses capacitance under DC bias (always check C_eff @ V_app) and tops at 100V (200V is C0G only); Vishay is not QPL on 32535.'
       },
       {
         title: 'When to Pick MIL-PRF-55681 (PME CDR)',
         badge: 'capm-spec-55681',
-        pros: 'Decades of flight heritage; BX guarantees +15/−25% VTC under rated bias; 3-vendor QPL parity across CDR31–CDR35.',
-        cons: 'Very low CV ceiling (CDR31 max 18 nF); no 0402/0603; no Level-T 100% SAM ultrasonic screening unless upscreened to MIL-PRF-123.'
+        pros: 'Decades of flight heritage; BX guarantees +15/−25% VTC under rated bias; true 3-vendor QPL parity (KEMET/AVX/Vishay) across CDR31–CDR35.',
+        cons: 'Low CV ceiling (CDR31 max 680 pF BP / 18 nF BX; CDR35 100V max 100 nF); no 0402/0603; no Level-T 100% SAM unless upscreened to MIL-PRF-123.'
       },
       {
         title: 'When to Pick MIL-PRF-55365 (Solid Ta CWR)',
         badge: 'capm-spec-55365',
-        pros: 'Unmatched bulk capacitance at ≤25V (up to 220 µF in Case H); zero DC-bias capacitance drop; no piezoelectric microphonics.',
-        cons: 'Polarized; risk of MnO₂ thermal ignition without ≥0.15 Ω/V series resistance & Surge Option B/C; higher ESR above 100 kHz.'
+        pros: 'Unmatched bulk capacitance at ≤16V (up to 330 µF @ 4V, 100 µF @ 10V in Case D/H); zero DC-bias capacitance drop; no piezoelectric microphonics.',
+        cons: 'Polarized; risk of MnO₂ thermal ignition without ≥0.15–0.3 Ω/V series resistance & Surge Option B/C; higher ESR above 100 kHz.'
       }
     ];
     cards.forEach(function (cd) {

@@ -601,6 +601,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       if (toggle55365) toggle55365.click();
       await sleep(60);
 
+      // Confirm AVX 2220 22uF @ 25V exists on the merged datasheet matrix
+      const pick25 = document.querySelector('#capmMatrixToolbar [data-capm-pick-volt="25"]');
+      if (pick25) pick25.click();
+      await sleep(60);
+      const avx22uChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"]');
+      out.capmHasAvx2220_22u = Boolean(avx22uChip && avx22uChip.querySelector('.capm-v-avx'));
+      const pick50 = document.querySelector('#capmMatrixToolbar [data-capm-pick-volt="50"]');
+      if (pick50) pick50.click();
+      await sleep(50);
+
       // Test Quick Scenario, Live Operating-Point Telemetry & DC-Bias SVG, Finder, Compare Tray, Heatmap, Hover Peek & 3D Jump
       const scSpaceBtn = document.querySelector('#capmScenarioBar [data-capm-scenario="space28v"]');
       if (scSpaceBtn) scSpaceBtn.click();
@@ -731,12 +741,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.capmPinAfterClick, /^CDR3/);
     assert.equal(result.capmByCaseFit, true);
     assert.equal(result.capmFullGridClass, true);
-    assert.ok(result.capmUfRows >= 4 && result.capmUfRows <= 12, `Expected 4..12 µF rows, got ${result.capmUfRows}`);
+    assert.ok(result.capmUfRows >= 8 && result.capmUfRows <= 16, `Expected 8..16 E12 µF rows, got ${result.capmUfRows}`);
     assert.equal(result.capmFsActive, true);
     assert.equal(result.capmFsClosed, true);
     assert.equal(result.capmHas55365AfterToggle, false);
     assert.equal(result.capmDisparitySvg, true);
-    assert.equal(result.capmScenarioPin, 'M3253505E2A105KZTB');
+    assert.equal(result.capmHasAvx2220_22u, true);
+    assert.equal(result.capmScenarioPin, 'M3253505E2A105KRTB');
     assert.equal(result.capmOpCurveSvg, true);
     assert.equal(result.capmOpFailBadge, 'FAIL');
     assert.ok(result.capmFinderCards >= 2, `Expected >= 2 finder cards, got ${result.capmFinderCards}`);

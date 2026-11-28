@@ -824,12 +824,17 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.ok(withTa.some((a) => a.specId === '55365'));
   assert.ok(!withoutTa.some((a) => a.specId === '55365'));
 
-  // PIN generation & round-trip decoding for 32535, 55681, and 55365
-  const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'Z', level: 'T' });
-  assert.equal(pin32535.pin, 'M3253504E2A474KZTB');
+  // PIN generation & round-trip decoding for 32535 (official R flex term + 1R5 <10 pF), 55681, and 55365
+  const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'R', level: 'T' });
+  assert.equal(pin32535.pin, 'M3253504E2A474KRTB');
   const dec32535 = Tools.decodePartOrStandardNumber(pin32535.pin, []);
   assert.equal(dec32535.governingSpec, 'MIL-PRF-32535');
   assert.equal(dec32535.packageModelId, 'mlcc0805');
+  assert.match(dec32535.segments[6].meaning, /Flexible termination/i);
+
+  const pinC0gLow = Cap.buildMilSpecPin({ specId: '32535', caseId: '0603', dielectric: 'E1', voltage: 100, pf: 1.5, tolerance: 'C', termination: 'R', level: 'T' });
+  assert.equal(pinC0gLow.pin, 'M3253503E1B1R5CRTB');
+  assert.equal(Tools.decodePartOrStandardNumber(pinC0gLow.pin, []).segments[4].meaning, '1.5 pF');
 
   const pin55681 = Cap.buildMilSpecPin({ specId: '55681', caseId: '0805', dielectric: 'BX', voltage: 50, pf: 10000, tolerance: 'K', termination: 'Z', level: 'S' });
   assert.equal(pin55681.pin, 'CDR31BX103AKZS');
@@ -841,16 +846,40 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.equal(dec55365.governingSpec, 'MIL-PRF-55365');
   assert.equal(dec55365.packageModelId, 'cwr_c');
 
-  // Vendor cross-refs show KEMET + AVX qualified at 0805 50V 470 nF E2 while Vishay stops at 220 nF
-  const xrefs = Cap.getVendorCrossRefs({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000 });
-  const byVendor = Object.fromEntries(xrefs.map((x) => [x.vendorId, x]));
-  assert.equal(byVendor.kemet.qualified, true);
-  assert.equal(byVendor.avx.qualified, true);
-  assert.equal(byVendor.vishay.qualified, false);
+  // Official PDF cross-refs:
+  // 1) AVX leads 2220 25V & 16V 22 uF X7R (KEMET max 3.9/4.7 uF, Vishay non-QPL on 32535)
+  const avx22u25 = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '32535', caseId: '2220', dielectric: 'E2', voltage: 25, pf: 22000000 }).map((x) => [x.vendorId, x]));
+  assert.equal(avx22u25.avx.qualified, true);
+  assert.equal(avx22u25.kemet.qualified, false);
+  assert.equal(avx22u25.vishay.qualified, false);
+
+  // 2) KEMET leads 2220 4V 10 uF X7R & 2220 200V 27 nF C0G
+  const kem10u4 = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '32535', caseId: '2220', dielectric: 'E2', voltage: 4, pf: 10000000 }).map((x) => [x.vendorId, x]));
+  assert.equal(kem10u4.kemet.qualified, true);
+  assert.equal(kem10u4.avx.qualified, false);
+  const kem200vC0g = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '32535', caseId: '2220', dielectric: 'E1', voltage: 200, pf: 27000 }).map((x) => [x.vendorId, x]));
+  assert.equal(kem200vC0g.kemet.qualified, true);
+  assert.equal(kem200vC0g.avx.qualified, false);
+
+  // 3) Dual-source 1206 50V 330 nF E2 = KEMET + AVX only (Vishay not QPL on 32535)
+  const dual330n = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '32535', caseId: '1206', dielectric: 'E2', voltage: 50, pf: 330000 }).map((x) => [x.vendorId, x]));
+  assert.equal(dual330n.kemet.qualified, true);
+  assert.equal(dual330n.avx.qualified, true);
+  assert.equal(dual330n.vishay.qualified, false);
+
+  // 4) AVX 0402 50V 8.2 nF omitted gap check
+  const avxGap = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '32535', caseId: '0402', dielectric: 'E2', voltage: 50, pf: 8200 }).map((x) => [x.vendorId, x]));
+  assert.equal(avxGap.avx.qualified, false);
+
+  // 5) 55681 exact ceilings: CDR31 BP max 680 pF, CDR35 BX 100V max 100 nF (50V = 470 nF)
+  assert.equal(Cap.getCellAvailability('0805', 50, 680, { specs: { '32535': false, '55681': true, '55365': false }, dielectric: 'C0G' }).length, 1);
+  assert.equal(Cap.getCellAvailability('0805', 50, 1000, { specs: { '32535': false, '55681': true, '55365': false }, dielectric: 'C0G' }).length, 0);
+  assert.equal(Cap.getCellAvailability('2220', 100, 100000, { specs: { '32535': false, '55681': true, '55365': false } }).length, 1);
+  assert.equal(Cap.getCellAvailability('2220', 100, 470000, { specs: { '32535': false, '55681': true, '55365': false } }).length, 0);
 
   // CSV export check
   const csv = Cap.exportMatrixCsv({ specs: { '32535': true, '55681': false, '55365': false } });
-  assert.match(csv, /M3253504E2A474KZTB/);
+  assert.match(csv, /M3253504E2A474KRTB/);
 
   // Live operating-point metrics (derating, DC-bias C_eff, Ta surge series R_s, curve)
   const op32535Pass = Cap.computeOperatingMetrics(

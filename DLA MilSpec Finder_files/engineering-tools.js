@@ -152,8 +152,8 @@
     /\b[MD]55342[EHKLM]\d{2}[BCWUTGS][A-Z0-9]{4}[CMPRSTUV][A-Z0-9]{0,2}\b/gi,
     // MIL-PRF-55681 CDR ceramic chip capacitor PINs (e.g. CDR01BP101BKZM, CDR31BX103AKZMAT)
     /\bCDR(?:0[1-6]|3[1-7])(?:BP|BX|BG)[0-9R]{3}[YZABC][BCDFGJKM][MNSUWYZ][CMPRS][A-Z0-9]{0,2}\b/gi,
-    // MIL-PRF-32535 BME ceramic chip capacitor PINs (e.g. M3253504E2Z105KZTB)
-    /\bM325350[2-8](?:E1|E2|BP)[VWXYZABC][0-9R]{3}[BCDFGJKM][DGHMRUVZ][MT]B?(?:TR)?\b/gi,
+    // MIL-PRF-32535 BME ceramic chip capacitor PINs (e.g. M3253504E2Z105KRTB, M3253508E2Z226KRMB)
+    /\bM325350[2-8](?:E1|E2|BP)[VWXYZABC][0-9R]{3}[BCDFGJKM][DGRVZ][MT]B?(?:TR|\\1)?\b/gi,
     // MIL-PRF-55365 CWR solid tantalum chip capacitor PINs (e.g. CWR29KH106KCBA, CWR11KH155KCBA)
     /\bCWR(?:06|09|11|19|26|29)[CDFHJKMN][HKCB][0-9R]{3}[JKM][MPBRSCDT][A-Z0-9]{0,3}\b/gi,
     // MIL-PRF-39003 / MIL-PRF-39014 slash-sheet capacitor PINs (e.g. M39003/01-6007, M39014/01-1593)
@@ -804,8 +804,8 @@
       };
     }
 
-    // 2d-2. MIL-PRF-32535 BME High-CV Ceramic Chip Capacitors: M3253504E2Z105KZTB
-    if ((m = upper.match(/^(M32535)(0[2-8])(E1|E2|BP)([VWXYZABC])([0-9R]{3})([BCDFGJKM])([DGHMRUVZ])([MT])(B)?(TR)?$/))) {
+    // 2d-2. MIL-PRF-32535 BME High-CV Ceramic Chip Capacitors: M3253504E2Z105KRTB
+    if ((m = upper.match(/^(M32535)(0[2-8])(E1|E2|BP)([VWXYZABC])([0-9R]{3})([BCDFGJKM])([DGHMRUVZ])([MT])(B)?(TR|\\1)?$/))) {
       var m325Size = {
         '02': '0402 case (1.0 × 0.5 mm)', '03': '0603 case (1.6 × 0.8 mm)',
         '04': '0805 case (2.0 × 1.25 mm)', '05': '1206 case (3.2 × 1.6 mm)',
@@ -820,11 +820,14 @@
       var m325Volt = { V: '4 VDC', W: '6.3 VDC', X: '10 VDC', Y: '16 VDC', Z: '25 VDC', A: '50 VDC', B: '100 VDC', C: '200 VDC' };
       var m325Tol = { B: '±0.1 pF', C: '±0.25 pF', D: '±0.5 pF', F: '±1%', G: '±2%', J: '±5%', K: '±10%', M: '±20%' };
       var m325Term = {
-        Z: 'Z — Flexible conductive epoxy + SnPb (Flexiterm® / Flex-Term)',
-        U: 'U — Standard Ni barrier + SnPb solder coated',
-        M: 'M — Standard Ni barrier + SnPb plated',
-        G: 'G — Gold plated (RoHS / conductive epoxy / wire bond)',
-        D: 'D — Solder dipped', H: 'H — Gold / Nickel barrier', R: 'R — Base + SnPb plated', V: 'V — Flex + SnPb'
+        R: 'R — Flexible termination (conductive epoxy) + Sn/Pb solder plated (Flexiterm® / KEMET Flex)',
+        V: 'V — Flexible termination (conductive epoxy) + Ni/Au gold plated',
+        Z: 'Z — Standard rigid Ni barrier + Sn/Pb solder plated (≥3% Pb)',
+        D: 'D — Sn/Pb solder dipped (standard non-flex)',
+        G: 'G — Nickel gold-plated (RoHS compliant Au finish)',
+        U: 'U — Legacy Ni barrier + SnPb solder coated',
+        M: 'M — Legacy standard Ni barrier + SnPb plated',
+        H: 'H — Legacy solder dipped variant'
       };
       var m325Lvl = {
         M: 'Level M — Standard Military Reliability (100% burn-in)',
