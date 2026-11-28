@@ -208,6 +208,19 @@
     { id: 'CWR-X', label: 'CWR X', family: 'cwr29', mm: '6.93 × 5.41 × 2.74 mm', volMm3: 102.73, slash32535: null, cdr: null, cwr: 'X', cwrLabel: 'Case X (2721 Extended)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] }
   ];
 
+  function getOrderedCaseColumns(orderMode) {
+    if (orderMode === 'grouped') return CAP_CASE_COLUMNS.slice();
+    return CAP_CASE_COLUMNS
+      .map(function (c, idx) { return { col: c, idx: idx }; })
+      .sort(function (a, b) {
+        var diff = (a.col.volMm3 || 0) - (b.col.volMm3 || 0);
+        if (Math.abs(diff) > 1e-6) return diff;
+        if (a.col.family !== b.col.family) return a.col.family === 'mlcc' ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map(function (entry) { return entry.col; });
+  }
+
   // Canonical full E12 + MIL-PRF-32535 datasheet capacitance ladder (pF) from 1 pF to 330 uF
   var CAP_VALUES_PF = [
     1, 1.5, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2,
@@ -1482,6 +1495,7 @@
     disparityVoltage: 50,
     disparityDiel: 'X7R',
     matrixView: 'maxVolt',
+    caseOrderMode: 'bySize',
     openVoltMenuKey: '',
     selectedCaseView: '1206',
     capDecade: 'all',
@@ -2195,6 +2209,26 @@
     });
     row1.appendChild(viewGroup);
 
+    var orderGroup = el('div', 'capm-toolbar-group');
+    orderGroup.appendChild(el('span', 'capm-toolbar-lbl', 'Case Order:'));
+    [
+      { id: 'bySize', label: 'Asc. by Size (mm³ · 1:1)' },
+      { id: 'grouped', label: 'Separate Ceramic | Ta' }
+    ].forEach(function (co) {
+      var actOrd = uiState.caseOrderMode === co.id;
+      var ob = el('button', 'precap-stage-btn' + (actOrd ? ' is-active' : ''), co.label);
+      ob.type = 'button';
+      ob.setAttribute('data-capm-case-order', co.id);
+      ob.setAttribute('aria-pressed', actOrd ? 'true' : 'false');
+      ob.addEventListener('click', function () {
+        uiState.caseOrderMode = co.id;
+        renderMatrixToolbar();
+        renderMatrixTable({ resetScroll: true });
+      });
+      orderGroup.appendChild(ob);
+    });
+    row1.appendChild(orderGroup);
+
     var actGroup = el('div', 'capm-toolbar-actions');
     [
       { id: 'spec', label: 'Color by Spec' },
@@ -2247,7 +2281,7 @@
     if (uiState.matrixView === 'byCase') {
       var row2c = el('div', 'capm-toolbar-row');
       row2c.appendChild(el('span', 'capm-toolbar-lbl', 'Pick Case Size:'));
-      CAP_CASE_COLUMNS.forEach(function (cc) {
+      getOrderedCaseColumns(uiState.caseOrderMode).forEach(function (cc) {
         var act = uiState.selectedCaseView === cc.id;
         var lbl = cc.label + (cc.cdr ? ' (' + (cc.cdrNote || cc.cdr) + ')' : '');
         var cb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), lbl);
@@ -2385,7 +2419,7 @@
       source: f.source
     };
 
-    var caseFiltered = CAP_CASE_COLUMNS.filter(function (c) {
+    var caseFiltered = getOrderedCaseColumns(uiState.caseOrderMode).filter(function (c) {
       if (f.caseId === 'mlcc' && c.family !== 'mlcc') return false;
       if (f.caseId === 'cwr29' && c.family !== 'cwr29') return false;
       if (f.caseId !== 'all' && f.caseId !== 'mlcc' && f.caseId !== 'cwr29' && c.id !== f.caseId) return false;
@@ -2525,7 +2559,7 @@
 
     var hasMlccCols = visibleCols.some(function (vc) { return vc.col.family === 'mlcc'; });
     var firstCwrColId = '';
-    if (hasMlccCols) {
+    if (uiState.caseOrderMode === 'grouped' && hasMlccCols) {
       for (var cwi = 0; cwi < visibleCols.length; cwi += 1) {
         if (visibleCols[cwi].col.family === 'cwr29') {
           firstCwrColId = visibleCols[cwi].col.id;
@@ -2541,13 +2575,17 @@
       visibleCols.forEach(function (vc) {
         var c = vc.col;
         var th = document.createElement('th');
-        th.className = 'capm-th-case' + (c.id === firstCwrColId ? ' capm-case-group-start' : '');
+        var familyCls = c.family === 'cwr29' ? ' is-cwr-col' : ' is-mlcc-col';
+        var volLabel = (c.volMm3 < 10 ? c.volMm3.toFixed(2) : c.volMm3.toFixed(1)) + ' mm³';
+        th.className = 'capm-th-case' + familyCls + (c.id === firstCwrColId ? ' capm-case-group-start' : '');
+        th.setAttribute('data-case-id', c.id);
         th.appendChild(el('div', 'capm-th-case-title', c.label + ' (' + c.mm.split(' × ').slice(0, 2).join('×') + ')'));
         var sub = [];
         if (c.family === 'cwr29') {
-          sub.push('CWR29 · ' + c.mm.replace(/ mm$/, ''));
+          sub.push('CWR29 · ' + volLabel + ' · ' + c.mm.replace(/ mm$/, ''));
         } else {
           sub.push('/' + c.slash32535);
+          sub.push(volLabel);
           if (c.cdr) sub.push(c.cdr);
           if (c.cwrLabel && c.cwrLabel !== '—') sub.push(c.cwrLabel);
         }
@@ -2577,14 +2615,19 @@
       visibleCols.forEach(function (vc, colIdx) {
         var c = vc.col;
         var th = document.createElement('th');
+        var familyClsFg = c.family === 'cwr29' ? ' is-cwr-col' : ' is-mlcc-col';
+        var volLabelFg = (c.volMm3 < 10 ? c.volMm3.toFixed(2) : c.volMm3.toFixed(1)) + ' mm³';
         th.colSpan = vc.voltages.length;
-        th.className = 'capm-th-case' + (colIdx > 0 ? ' capm-case-group-start' : '');
+        th.className = 'capm-th-case' + familyClsFg + (colIdx > 0 ? ' capm-case-group-start' : '');
+        th.setAttribute('data-case-id', c.id);
         th.appendChild(el('div', 'capm-th-case-title', c.label + ' (' + c.mm + ')'));
         var subParts = [];
         if (c.family === 'cwr29') {
           subParts.push('MIL-PRF-55365/11 · CWR29 Case ' + c.cwr);
+          subParts.push(volLabelFg);
         } else {
           subParts.push('M32535/' + c.slash32535);
+          subParts.push(volLabelFg);
           if (c.cdr) subParts.push(c.cdr);
           if (c.cwrLabel && c.cwrLabel !== '—') subParts.push(c.cwrLabel);
         }
@@ -3421,6 +3464,7 @@
     CAP_SPECS: CAP_SPECS,
     CAP_VENDORS: CAP_VENDORS,
     CAP_CASE_COLUMNS: CAP_CASE_COLUMNS,
+    getOrderedCaseColumns: getOrderedCaseColumns,
     CAP_VALUES_PF: CAP_VALUES_PF,
     VENDOR_RANGES: VENDOR_RANGES,
     formatPf: formatPf,

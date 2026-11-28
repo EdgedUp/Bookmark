@@ -881,6 +881,20 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.deepEqual(qPresidio.cases, ['1812']);
   assert.deepEqual(qPresidio.capTargetsPf, [4700000]);
 
+  const bySizeOrder = Cap.getOrderedCaseColumns('bySize');
+  assert.deepEqual(
+    bySizeOrder.map((c) => c.id),
+    ['0402', '0603', '0805', 'CWR-A', 'CWR-B', '1206', 'CWR-C', 'CWR-D', 'CWR-E', '1210', 'CWR-F', '1812', 'CWR-G', 'CWR-H', '2220', 'CWR-X']
+  );
+  for (let idx = 1; idx < bySizeOrder.length; idx += 1) {
+    assert.ok(bySizeOrder[idx].volMm3 >= bySizeOrder[idx - 1].volMm3, 'Case volumes must be non-decreasing');
+  }
+  const groupedOrder = Cap.getOrderedCaseColumns('grouped');
+  assert.deepEqual(
+    groupedOrder.map((c) => c.id),
+    ['0402', '0603', '0805', '1206', '1210', '1812', '2220', 'CWR-A', 'CWR-B', 'CWR-C', 'CWR-D', 'CWR-E', 'CWR-F', 'CWR-G', 'CWR-H', 'CWR-X']
+  );
+
   // PIN generation & round-trip decoding for 32535 (official R flex term + 1R5 <10 pF), 55681, and 55365
   const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'R', level: 'T' });
   assert.equal(pin32535.pin, 'M3253504E2A474KRTB');

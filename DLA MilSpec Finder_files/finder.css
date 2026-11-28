@@ -4335,6 +4335,16 @@ body.is-capmatrix-fs-open .tools-card {
 }
 .capm-th-case-title { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .capm-th-case-sub { font-size: 10px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.capm-th-case.is-mlcc-col {
+  background: var(--bg-soft);
+  background-image: linear-gradient(180deg, rgba(59, 130, 246, 0.14), rgba(59, 130, 246, 0.04));
+  border-top: 2px solid rgba(59, 130, 246, 0.55);
+}
+.capm-th-case.is-cwr-col {
+  background: var(--bg-soft);
+  background-image: linear-gradient(180deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.05));
+  border-top: 2px solid rgba(245, 158, 11, 0.65);
+}
 .capm-th-volt { font-size: 10.5px; font-weight: 700; min-width: 66px; }
 .capm-td-cell { text-align: center; min-width: 66px; }
 .capm-td-cell.is-empty { color: var(--muted); opacity: 0.4; }

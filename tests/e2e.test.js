@@ -634,6 +634,32 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       capSearchInput.dispatchEvent(new Event('input'));
       await sleep(60);
 
+      // Verify Case Order toggle: default ascending size interleaves Ceramic + CWR29; grouped separates Ceramic | Ta
+      const getHeaderIds = () => Array.from(document.querySelectorAll('#capmMatrixWrap thead th[data-case-id]')).map((th) => th.getAttribute('data-case-id'));
+      const defaultOrderIds = getHeaderIds();
+      out.capmDefaultOrderInterleaved =
+        defaultOrderIds.indexOf('0805') < defaultOrderIds.indexOf('CWR-A') &&
+        defaultOrderIds.indexOf('CWR-A') < defaultOrderIds.indexOf('1206') &&
+        defaultOrderIds.indexOf('CWR-H') < defaultOrderIds.indexOf('2220') &&
+        defaultOrderIds.indexOf('2220') < defaultOrderIds.indexOf('CWR-X');
+      out.capmDefaultOrderBtnActive = Boolean(document.querySelector('#capmMatrixToolbar [data-capm-case-order="bySize"].is-active'));
+
+      const groupedOrderBtn = document.querySelector('#capmMatrixToolbar [data-capm-case-order="grouped"]');
+      if (groupedOrderBtn) groupedOrderBtn.click();
+      await sleep(60);
+      const groupedOrderIds = getHeaderIds();
+      const firstCwrTh = document.querySelector('#capmMatrixWrap thead th[data-case-id="CWR-A"]');
+      out.capmGroupedOrderSeparated =
+        groupedOrderIds.indexOf('2220') !== -1 &&
+        groupedOrderIds.indexOf('2220') < groupedOrderIds.indexOf('CWR-A') &&
+        Boolean(firstCwrTh && firstCwrTh.classList.contains('capm-case-group-start'));
+
+      const bySizeOrderBtn = document.querySelector('#capmMatrixToolbar [data-capm-case-order="bySize"]');
+      if (bySizeOrderBtn) bySizeOrderBtn.click();
+      await sleep(60);
+      const restoredOrderIds = getHeaderIds();
+      out.capmRestoredBySizeOrder = restoredOrderIds.indexOf('CWR-H') < restoredOrderIds.indexOf('2220');
+
       const cell55681 = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55681"]');
       if (cell55681) cell55681.click();
       await sleep(60);
@@ -821,6 +847,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmHasS311Filter, true);
     assert.equal(result.capmHasPresidioFilter, true);
     assert.equal(result.capmSearchPresidio1812Found, true);
+    assert.equal(result.capmDefaultOrderInterleaved, true);
+    assert.equal(result.capmDefaultOrderBtnActive, true);
+    assert.equal(result.capmGroupedOrderSeparated, true);
+    assert.equal(result.capmRestoredBySizeOrder, true);
     assert.match(result.capmPinAfterClick, /^CDR3/);
     assert.equal(result.capmByCaseFit, true);
     assert.equal(result.capmFullGridClass, true);
