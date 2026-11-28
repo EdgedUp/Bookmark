@@ -7604,7 +7604,11 @@
         : { specId: '32535', caseId: '0805' };
       var pkgId = 'mlcc0805';
       if (sel.specId === '55365') {
-        var cwrMap = { '1206': 'cwr_a', '1210': 'cwr_b', '1812': 'cwr_c', '2220': 'cwr_d' };
+        var cwrMap = {
+          'CWR-A': 'cwr_a', 'CWR-B': 'cwr_b', 'CWR-C': 'cwr_c', 'CWR-D': 'cwr_d',
+          'CWR-E': 'cwr_b', 'CWR-F': 'cwr_c', 'CWR-G': 'cwr_c', 'CWR-H': 'cwr_h', 'CWR-X': 'cwr_h',
+          '1206': 'cwr_a', '1210': 'cwr_b', '1812': 'cwr_c', '2220': 'cwr_h'
+        };
         pkgId = cwrMap[sel.caseId] || 'cwr_a';
       } else {
         var mlccMap = { '0402': 'rm0402', '0603': 'rm0603', '0805': 'mlcc0805', '1206': 'mlcc1206', '1210': 'mlcc1210', '1812': 'mlcc1812', '2220': 'mlcc2220' };

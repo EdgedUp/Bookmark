@@ -1484,19 +1484,30 @@
                 <label class="precap-field">
                   <span>Case Size ▾</span>
                   <select id="capmFilterCase">
-                    <option value="all">All 7 Case Sizes (0402 – 2220)</option>
+                    <option value="all">All 16 Case Sizes (MLCC 0402–2220 + CWR29 A–X)</option>
+                    <option value="mlcc">MLCC Ceramic Only (0402 – 2220)</option>
+                    <option value="cwr29">CWR29 Tantalum Only (Cases A – X)</option>
                     <option value="0402">0402 (M32535/02)</option>
                     <option value="0603">0603 (M32535/03)</option>
                     <option value="0805">0805 (M32535/04 · CDR31)</option>
-                    <option value="1206">1206 (M32535/05 · CDR32 · CWR A)</option>
-                    <option value="1210">1210 (M32535/06 · CDR33 · CWR B)</option>
-                    <option value="1812">1812 (M32535/07 · CDR34 · CWR C)</option>
-                    <option value="2220">2220 (M32535/08 · CDR35 · CWR D/H)</option>
+                    <option value="1206">1206 (M32535/05 · CDR32)</option>
+                    <option value="1210">1210 (M32535/06 · CDR33)</option>
+                    <option value="1812">1812 (M32535/07 · CDR34)</option>
+                    <option value="2220">2220 (M32535/08 · CDR35)</option>
+                    <option value="CWR-A">CWR A (2.54 × 1.27 × 1.27 mm)</option>
+                    <option value="CWR-B">CWR B (3.81 × 1.27 × 1.27 mm)</option>
+                    <option value="CWR-C">CWR C (5.08 × 1.27 × 1.27 mm)</option>
+                    <option value="CWR-D">CWR D (3.81 × 2.54 × 1.27 mm)</option>
+                    <option value="CWR-E">CWR E (5.08 × 2.54 × 1.27 mm)</option>
+                    <option value="CWR-F">CWR F (5.59 × 3.43 × 1.78 mm)</option>
+                    <option value="CWR-G">CWR G (6.73 × 2.79 × 2.79 mm)</option>
+                    <option value="CWR-H">CWR H (7.24 × 3.81 × 2.79 mm)</option>
+                    <option value="CWR-X">CWR X (6.93 × 5.41 × 2.74 mm)</option>
                   </select>
                 </label>
                 <label class="precap-field">
                   <span>Search Cap / Case / Vendor / V</span>
-                  <input id="capmSearchCap" type="search" placeholder="e.g. 22uF, 2220 AVX, 470nF, 226, 25V">
+                  <input id="capmSearchCap" type="search" placeholder="e.g. 22uF, 2220 AVX, CWR X, 330uF, 25V">
                 </label>
                 <div class="capm-reset-wrap">
                   <button id="capmResetFiltersBtn" class="export-button" type="button">Reset Filters</button>
@@ -1525,13 +1536,14 @@
               <label class="precap-field">
                 <span>Max Case Size ▾</span>
                 <select id="capmFindMaxCase">
-                  <option value="all">No Footprint Limit (All)</option>
+                  <option value="all">No Footprint Limit (All incl. CWR X)</option>
                   <option value="0603">≤ 0603</option>
                   <option value="0805">≤ 0805</option>
-                  <option value="1206" selected>≤ 1206</option>
-                  <option value="1210">≤ 1210</option>
-                  <option value="1812">≤ 1812</option>
-                  <option value="2220">≤ 2220</option>
+                  <option value="1206" selected>≤ 1206 (incl. CWR A/B/C)</option>
+                  <option value="1210">≤ 1210 (incl. CWR D/E)</option>
+                  <option value="1812">≤ 1812 (incl. CWR F/G)</option>
+                  <option value="2220">≤ 2220 (incl. CWR H)</option>
+                  <option value="CWR-X">≤ CWR X (Full CWR29 Extended)</option>
                 </select>
               </label>
               <label class="precap-field">
@@ -1666,7 +1678,7 @@
               <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>
               <span class="capm-legend-pill capm-spec-55681">55681 PME CDR</span>
               <span class="capm-legend-pill capm-spec-55365">55365 Ta CWR</span>
-              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay (55681/55365 only) · Peak V shown per case (vendor badges show each vendor's max V when they differ); click ▾ +NV to choose lower-voltage ratings · Dashed gold border = Max-CV Staircase ceiling · * = 55365 aligns 6V→6.3V, 15V→16V, 20V→25V, 35V→50V; CDR35 is 1825</span>
+              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay (55681/CWR11; not QPL on 32535 or CWR29 /11) · Peak V shown per case (vendor badges show each vendor's max V when they differ); click ▾ +NV for lower-V options · Dashed gold border = Max-CV ceiling · CWR29 Cases A–X use exact 4–50V Ta rails; CDR35 is 1825</span>
             </div>
             <div id="capmHoverPeek" class="capm-hover-peek" aria-live="polite"></div>
             <div id="capmMatrixWrap"></div>

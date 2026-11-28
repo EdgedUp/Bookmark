@@ -4280,6 +4280,13 @@ body.is-capmatrix-fs-open .tools-card {
   width: 100%;
   min-width: 780px;
 }
+.capm-matrix-table.is-fit-width .capm-th-case,
+.capm-matrix-table.is-fit-width .capm-td-cell {
+  min-width: 118px;
+}
+.capm-matrix-table.is-fit-width .capm-case-group-start {
+  border-left: 2px solid var(--line-strong);
+}
 .capm-matrix-table th,
 .capm-matrix-table td {
   border-right: 1px solid var(--border);

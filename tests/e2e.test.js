@@ -592,6 +592,19 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(50);
       out.capmVoltMenuPin = document.getElementById('capmPinOutput').textContent;
 
+      // Verify all 9 CWR29 case sizes A-X render and can be filtered/searched cleanly
+      const cwrCaseSet = new Set(Array.from(document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]')).map((el) => el.getAttribute('data-case')));
+      out.capmCwrCasesRendered = ['CWR-A', 'CWR-B', 'CWR-C', 'CWR-D', 'CWR-E', 'CWR-F', 'CWR-G', 'CWR-H', 'CWR-X'].filter((cid) => cwrCaseSet.has(cid)).length;
+
+      const caseFilterSel = document.getElementById('capmFilterCase');
+      caseFilterSel.value = 'cwr29';
+      caseFilterSel.dispatchEvent(new Event('change'));
+      await sleep(60);
+      out.capmCwrOnlyCols = document.querySelectorAll('#capmMatrixWrap thead th.capm-th-case').length;
+      caseFilterSel.value = 'all';
+      caseFilterSel.dispatchEvent(new Event('change'));
+      await sleep(50);
+
       // Smart search bar parses "22uF 2220 AVX" and keeps 2220 22uF AVX visible
       const capSearchInput = document.getElementById('capmSearchCap');
       capSearchInput.value = '22uF 2220 AVX';
@@ -600,6 +613,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       const avx22uSearchChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"]');
       out.capmSearch22uFound = Boolean(avx22uSearchChip && avx22uSearchChip.querySelector('.capm-v-avx'));
       out.capmSearchRowCount = document.querySelectorAll('#capmMatrixWrap tbody tr').length;
+
+      // Smart search bar also parses "CWR X" with K/A QPL badges and no Vishay badge
+      capSearchInput.value = 'CWR X';
+      capSearchInput.dispatchEvent(new Event('input'));
+      await sleep(60);
+      const cwrXChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55365"][data-case="CWR-X"]');
+      out.capmSearchCwrXFound = Boolean(cwrXChip && cwrXChip.querySelector('.capm-v-kemet') && cwrXChip.querySelector('.capm-v-avx') && !cwrXChip.querySelector('.capm-v-vishay'));
+
       capSearchInput.value = '';
       capSearchInput.dispatchEvent(new Event('input'));
       await sleep(60);
@@ -785,6 +806,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.capmVoltMenuPin, /^M3253508E2Y226/);
     assert.equal(result.capmSearch22uFound, true);
     assert.equal(result.capmSearchRowCount, 1);
+    assert.equal(result.capmCwrCasesRendered, 9);
+    assert.equal(result.capmCwrOnlyCols, 9);
+    assert.equal(result.capmSearchCwrXFound, true);
     assert.match(result.capmPinAfterClick, /^CDR3/);
     assert.equal(result.capmByCaseFit, true);
     assert.equal(result.capmFullGridClass, true);

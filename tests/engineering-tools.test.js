@@ -810,7 +810,7 @@ test('PrecapInspector maps all 120 criteria 1:1 to unique .jpg plates on disk an
 
 test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 55365 with PIN decoding & disparity metrics', () => {
   const Cap = require(path.join(filesDir, 'cap-datasheet.js'));
-  assert.equal(Cap.CAP_CASE_COLUMNS.length, 7);
+  assert.equal(Cap.CAP_CASE_COLUMNS.length, 16);
   assert.ok(Cap.CAP_VALUES_PF.length >= 45);
 
   // Disparity check: 32535 BME X7R at 50V vs 55681 PME BX in 0805 (470 nF vs 18 nF = 26.1x)
@@ -819,10 +819,37 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.ok(row0805.ratio32535vs55681 >= 25, `Expected >=25x BME gain in 0805, got ${row0805.ratio32535vs55681}`);
 
   // Filtering out 55365 excludes Ta CWR entries
-  const withTa = Cap.getCellAvailability('1206', 25, 1000000, { specs: { '32535': true, '55681': true, '55365': true } });
-  const withoutTa = Cap.getCellAvailability('1206', 25, 1000000, { specs: { '32535': true, '55681': true, '55365': false } });
+  const withTa = Cap.getCellAvailability('CWR-E', 20, 10000000, { specs: { '32535': true, '55681': true, '55365': true } });
+  const withoutTa = Cap.getCellAvailability('CWR-E', 20, 10000000, { specs: { '32535': true, '55681': true, '55365': false } });
   assert.ok(withTa.some((a) => a.specId === '55365'));
   assert.ok(!withoutTa.some((a) => a.specId === '55365'));
+
+  // All 9 CWR29 case sizes A-X present with KEMET T429 & AVX TAZ QPL (and Vishay non-QPL on /11)
+  const cwrSamples = [
+    ['CWR-A', 10, 1000000], ['CWR-B', 15, 2200000], ['CWR-C', 10, 4700000],
+    ['CWR-D', 15, 10000000], ['CWR-E', 20, 10000000], ['CWR-F', 15, 33000000],
+    ['CWR-G', 25, 22000000], ['CWR-H', 15, 100000000], ['CWR-X', 35, 15000000]
+  ];
+  cwrSamples.forEach(([cid, v, pf]) => {
+    const xr = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '55365', caseId: cid, dielectric: 'TA', voltage: v, pf }).map((x) => [x.vendorId, x]));
+    assert.equal(xr.kemet.qualified, true, `${cid} @ ${v}V should be KEMET QPL`);
+    assert.equal(xr.avx.qualified, true, `${cid} @ ${v}V should be AVX QPL`);
+    assert.equal(xr.vishay.qualified, false, `${cid} CWR29 /11 should NOT list Vishay QPL`);
+  });
+
+  // Case X extended AVX rating check (25V 47uF AVX-only vs KEMET 33uF max)
+  const cwrX47u25 = Object.fromEntries(Cap.getVendorCrossRefs({ specId: '55365', caseId: 'CWR-X', dielectric: 'TA', voltage: 25, pf: 47000000 }).map((x) => [x.vendorId, x]));
+  assert.equal(cwrX47u25.avx.qualified, true);
+  assert.equal(cwrX47u25.kemet.qualified, false);
+  const cwrXPin = Cap.buildMilSpecPin({ specId: '55365', caseId: 'CWR-X', cwrStyle: 'CWR29', voltage: 35, pf: 15000000, termination: 'H', level: 'C', surge: 'B' });
+  assert.equal(cwrXPin.pin, 'CWR29MH156KCXB');
+  const decCwrX = Tools.decodePartOrStandardNumber(cwrXPin.pin, []);
+  assert.equal(decCwrX.governingSpec, 'MIL-PRF-55365');
+  assert.match(decCwrX.segments[6].meaning, /Case X/);
+
+  const qCwrX = Cap.parseCapSearchQuery('CWR29 Case X 15uF');
+  assert.deepEqual(qCwrX.cases, ['CWR-X']);
+  assert.deepEqual(qCwrX.capTargetsPf, [15000000]);
 
   // PIN generation & round-trip decoding for 32535 (official R flex term + 1R5 <10 pF), 55681, and 55365
   const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'R', level: 'T' });

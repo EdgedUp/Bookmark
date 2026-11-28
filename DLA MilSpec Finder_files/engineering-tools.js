@@ -498,8 +498,14 @@
       return 'mlcc0805';
     }
     if (/^CWR/.test(raw) || /55365|32700/.test(gov)) {
-      var cwrCase29 = raw.match(/^CWR(?:29|26|19)[A-Z]{2}[0-9R]{3}[JKM][MPBRSCDT]([ABCDH])/);
-      if (cwrCase29) return 'cwr_' + cwrCase29[1].toLowerCase();
+      var cwrCase29 = raw.match(/^CWR(?:29|26|19)[A-Z]{2}[0-9R]{3}[JKM][MPBRSCDT]([ABCDEFGHX])/);
+      if (cwrCase29) {
+        var c29 = cwrCase29[1];
+        if (c29 === 'E') return 'cwr_b';
+        if (c29 === 'F' || c29 === 'G') return 'cwr_c';
+        if (c29 === 'X') return 'cwr_h';
+        return 'cwr_' + c29.toLowerCase();
+      }
       var cwrCase = raw.match(/^CWR\d{2}[A-Z]([ABCDH])/);
       if (cwrCase) return 'cwr_' + cwrCase[1].toLowerCase();
       return 'cwr_a';
@@ -878,7 +884,17 @@
         M: '1.0%/1k hr Exp', P: '0.1%/1k hr Exp', R: '0.01%/1k hr Exp', S: '0.001%/1k hr Exp',
         B: '0.1%/1k hr Weibull', C: '0.01%/1k hr Weibull', D: '0.001%/1k hr Weibull', T: 'Space Grade (0.001%/1k hr Weibull)'
       };
-      var cwrCases = { A: 'Case A (3216 / 1206)', B: 'Case B (3528 / 1210)', C: 'Case C (6032 / 1812)', D: 'Case D (7343 / 2220)', H: 'Case H (7343 Extended)' };
+      var cwrCases = {
+        A: 'Case A (2.54 × 1.27 × 1.27 mm · Low Profile 1005)',
+        B: 'Case B (3.81 × 1.27 × 1.27 mm · Low Profile 1505)',
+        C: 'Case C (5.08 × 1.27 × 1.27 mm · Low Profile 2005)',
+        D: 'Case D (3.81 × 2.54 × 1.27 mm · Low Profile 1510)',
+        E: 'Case E (5.08 × 2.54 × 1.27 mm · Low Profile 2010)',
+        F: 'Case F (5.59 × 3.43 × 1.78 mm · Std 2214)',
+        G: 'Case G (6.73 × 2.79 × 2.79 mm · High-CV 2711)',
+        H: 'Case H (7.24 × 3.81 × 2.79 mm · High-CV 2915)',
+        X: 'Case X (6.93 × 5.41 × 2.74 mm · Extended High-CV 2721)'
+      };
       var cwrSurges = { A: '10 cycles @ +25 °C', B: '10 cycles @ −55/+85 °C', C: '10 cycles @ −55/+85 °C (Before Weibull)', Z: 'Standard / none' };
       var cwrCap = m[4];
       var pfTa = parseInt(cwrCap.slice(0, 2), 10) * Math.pow(10, parseInt(cwrCap.charAt(2), 10));
