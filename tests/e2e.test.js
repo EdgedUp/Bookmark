@@ -11,16 +11,29 @@ const os = require('node:os');
 const rootDir = path.resolve(__dirname, '..');
 
 function findChromeBinary() {
+  const winPaths = process.platform === 'win32' ? [
+    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+  ] : [];
   const candidates = [
     process.env.CHROME_BIN,
+    ...winPaths,
     'google-chrome',
     'google-chrome-stable',
     'chromium',
     'chromium-browser'
   ].filter(Boolean);
   for (const bin of candidates) {
+    if (path.isAbsolute(bin) || bin.includes('\\') || bin.includes('/')) {
+      if (fs.existsSync(bin)) return bin;
+      continue;
+    }
     try {
-      const resolved = execSync(`command -v ${bin}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      const cmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`;
+      const resolved = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\r?\n/)[0].trim();
       if (resolved) return resolved;
     } catch {
       // try next candidate
@@ -39,7 +52,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     '.js': 'application/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml'
+    '.svg': 'image/svg+xml',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg'
   };
 
   const server = http.createServer((req, res) => {
@@ -132,7 +147,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('tab-standards').click();
       out.ipcCards = document.querySelectorAll('.ipc-standard-card').length;
 
-      // 2. Dark mode & collapsible sidebar
+      // 2. Dark mode & collapsible sidebar (normalize from OS dark mode if active)
+      if (document.documentElement.getAttribute('data-theme') !== 'light') {
+        document.getElementById('themeToggle').click();
+      }
       document.getElementById('themeToggle').click();
       out.theme = document.documentElement.getAttribute('data-theme');
       document.getElementById('toggleSidebar').click();

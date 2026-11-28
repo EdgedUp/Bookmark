@@ -2670,12 +2670,244 @@
 
   var PHOTO_BASE = './DLA%20MilSpec%20Finder_files/precap-images/';
 
+  var CRITERION_PHOTO_OVERRIDES = {
+    'PC-05': { file: 'precap_pc05_met_bridging_clearance.jpg', caption: 'Optical Microscopy Plate (250X Brightfield): Metallization Bridging & Adjacent Trace Clearance' },
+    'PC-07': { file: 'precap_pc07_met_lifting_peeling.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Metallization Adherence, Lifting & Peeling' },
+    'PC-16': { file: 'precap_pc16_mos_mim_capacitor.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): On-Die MOS / MIM Capacitor Dielectric & Top Plate' },
+    'PC-18': { file: 'precap_pc18_fillet_height_creep.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Die Attach Fillet Height, Creep & Top-Surface Bridging' },
+    'PC-22': { file: 'precap_pc22_ball_placement.jpg', caption: 'Optical Microscopy Plate (180X Brightfield): Ball Bond Pad Placement & Bond Area' },
+    'PC-24': { file: 'precap_pc24_purple_plague.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Au-Al Intermetallic ("Purple Plague") & Lifted Balls' },
+    'PC-27': { file: 'precap_pc27_wedge_tail_length.jpg', caption: 'Optical Microscopy Plate (180X Oblique): Ultrasonic Wedge Bond Tail Length & Loose Tail Clearance' },
+    'PC-30': { file: 'precap_pc30_wire_nick_kink_sag.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Wire Nicks, Kinks, Sags & Diameter Reduction' },
+    'PC-38': { file: 'precap_pc38_hybrid_lid_z_clearance.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Lid Z-Clearance & Multi-Tier Wire Loop Height' },
+    'PC-44': { file: 'precap_pc44_wafer_probe_scrub.jpg', caption: 'Optical Microscopy Plate (250X Brightfield): Wafer Probe Marks & Bond Pad Scrubbing Damage' },
+    'PC-45': { file: 'precap_pc45_poly_gate_esd_ring.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Poly-Silicon Gate Runners & ESD Clamp Ring Continuity' },
+    'PC-46': { file: 'precap_pc46_die_alignment_mask.jpg', caption: 'Optical Microscopy Plate (180X Brightfield): Die Alignment Marks, Mask Revision & Lot ID Legibility' },
+    'PC-77': { file: 'precap_pc77_hybrid_thinfilm_adhesion.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Hybrid Thin-Film Resistor / Conductor Adhesion & Etch Undercut' },
+    'PC-79': { file: 'precap_pc79_hybrid_mlcc_crack.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Hybrid Chip Component (MLCC / R / L) Cracking & Delamination' },
+    'PC-81': { file: 'precap_pc81_thickfilm_bondpad.jpg', caption: 'Optical Microscopy Plate (120X Oblique): Hybrid Wire-Bonding on Thick-Film Au / PdAg Substrate Pads' },
+    'PC-87': { file: 'precap_pc87_hybrid_ag_au_epoxy.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Hybrid Conductive Silver / Gold Epoxy on Passives & Substrates' },
+    'PC-92': { file: 'precap_pc92_hybrid_epoxy_cure.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Hybrid Epoxy Cure Uniformity, Resin Bleedout & Outgassing Halo' },
+    'PC-93': { file: 'precap_pc93_hybrid_transformer.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Chip Inductors & Transformers (MIL-PRF-83446 / 981)' },
+    'PC-94': { file: 'precap_pc94_conformal_bubble_void.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Hybrid Conformal / Die-Coat Bubble, Void & Delamination Check' },
+    'PC-95': { file: 'precap_pc95_hybrid_coplanarity_tilt.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Multi-Chip Coplanarity, Tilt & Lid Z-Clearance' },
+    'PC-98': { file: 'precap_pc98_mosfet_heavy_al_clip.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Power MOSFET Pre-Cap — Heavy-Al Source/Drain Wire & Clip Attach' },
+    'PC-100': { file: 'precap_pc100_rf_matching_moscap.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Microwave / RF Multichip — Internal Matching Networks & MOS Caps' },
+    'PC-104': { file: 'precap_pc104_ead_geometry_rha.jpg', caption: 'QA Verification Plate: Element Acquisition Document — Geometry, Metallurgy & RHA Grade' },
+    'PC-105': { file: 'precap_pc105_ead_waiver_signoff.jpg', caption: 'QA Verification Plate: Element Acquisition Document — Approved Waivers & Sample Lot Sign-Off' },
+    'PC-107': { file: 'precap_pc107_slc_underbody_bridge.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Conductive Epoxy Under-Body Bridging & SLC Sidewall Climb' },
+    'PC-108': { file: 'precap_pc108_bare_die_commodity.jpg', caption: 'Optical Microscopy Plate (100X Brightfield): Commodity Visual — Bare Semiconductor Die (IC / Transistor / Diode)' },
+    'PC-109': { file: 'precap_pc109_commodity_chip_res.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Commodity Visual — Chip Resistor (MIL-PRF-55342 / TM 2032)' },
+    'PC-110': { file: 'precap_pc110_mlcc_tantalum_tm2032.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Commodity Visual — Ceramic MLCC & Tantalum Capacitor (TM 2032)' },
+    'PC-114': { file: 'precap_pc114_die_cavity_clearance.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Die-to-Die & Die-to-Cavity-Wall Minimum Placement Clearance' },
+    'PC-115': { file: 'precap_pc115_component_marking.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Component Value, Polarity & Serialization Marking Legibility' },
+    'PC-118': { file: 'precap_pc118_igbt_channel_stop.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Bipolar / IGBT Transistor — Channel-Stop Ring & Overlay Alignment' },
+    'PC-119': { file: 'precap_pc119_post_clean_reinspect.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Mandatory 100% Re-Inspection After Cleaning, Bake or N2 Blow-Off' },
+    'PC-120': { file: 'precap_pc120_preweld_tack_spot.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Pre-Weld Tack-Spot Alignment, Splash & Lid Pin-1 Orientation' }
+  };
+
   function getPhotoForCriterion(c) {
+    if (c && CRITERION_PHOTO_OVERRIDES[c.id]) {
+      var ov = CRITERION_PHOTO_OVERRIDES[c.id];
+      return { usePhoto: true, src: PHOTO_BASE + ov.file, caption: ov.caption };
+    }
     var d = c && c.diagram ? c.diagram : '';
     var st = c && c.stageId ? c.stageId : '';
     // Exclusive, tight-matched photorealistic JPG plates (no broad generic reuse)
     if (d === 'slc_rf_cap') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_slc_rf_cap.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Single-Layer RF Capacitor (SLC) Conductive Epoxy Sidewall Creep & Top-Plate Bond' };
+    }
+    if ((c && c.id === 'PC-89') || /tantalum|55365|cwr/i.test((c && c.title) || '')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_tantalum_cwr.jpg', caption: 'Optical Microscopy Plate (40X Oblique): MIL-PRF-55365 CWR Tantalum Capacitor Polarity, Epoxy Fillet & Riser Weld' };
+    }
+    if (c && (c.id === 'PC-14' || c.id === 'PC-77')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_thinfilm_resistor_die.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): On-Die / Hybrid Thin-Film NiCr/TaN Serpentine Resistor Width, Voids & Undercut' };
+    }
+    if (c && c.id === 'PC-117') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_foil_wirewound_resistor.jpg', caption: 'Optical Microscopy Plate (45X Oblique): MIL-STD-883 TM 2032 Precision Bulk Metal Foil & Wire-Wound Resistor' };
+    }
+    if (d === 'laser_trim') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_laser_trim_kerf.jpg', caption: 'Optical Microscopy Plate (250X Brightfield): Laser-Trim Kerf Cleanout, Slag & Microcracks' };
+    }
+    if (d === 'thinfilm_resistor') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_chip_resistor.jpg', caption: 'Optical Microscopy Plate (60X Brightfield/Oblique): MIL-PRF-55342 Thin-Film / Thick-Film Chip Resistor, Laser-Trim Kerf & Termination' };
+    }
+    if (d === 'bond_over_probe') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_bond_over_probe_crater.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Bond-Over-Probe Crater & Pad Metallization Integrity' };
+    }
+    if (d === 'pad_window' || d === 'probe_damage') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_passivation_probe.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Passivation Window Etch & Wafer Probe Scrubbing Damage' };
+    }
+    if (d === 'met_corrosion' || d === 'met_lifting') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_metallization_corrosion.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Die Metallization Corrosion, Discoloration & Adherence Lifting' };
+    }
+    if (d === 'step_coverage') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_oxide_step_coverage.jpg', caption: 'Optical Microscopy Plate (250X Brightfield): Oxide Step Coverage & Contact Window Alignment' };
+    }
+    if (c && c.id === 'PC-70') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_bimetallic_wire_pad.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Monometallic vs. Bimetallic Wire/Pad Interface & Kirkendall Voiding' };
+    }
+    if (d === 'ball_golfclub' || d === 'ball_plague_lift') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_ball_plague_golfclub.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Golf-Club Ball Bond, Au-Al Intermetallic ("Purple Plague") & Lifted Ball' };
+    }
+    if (c && c.id === 'PC-51') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_stud_bump_security.jpg', caption: 'Optical Microscopy Plate (180X Oblique): Security / Gold Stud Bump & Bumped-Pad Bonding' };
+    }
+    if (d === 'ndbp_hook') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_ndbp_hook_test.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Non-Destructive Bond Pull (NDBP) Post-Test Visual & Hook Apex Check' };
+    }
+    if (d === 'tool_wear') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_capillary_tool_wear.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Bonding Capillary / Ultrasonic Wedge Tool Wear Footprint' };
+    }
+    if (d === 'wire_crossing' || d === 'wire_nick_sag') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_crossing_sag.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Wire Crossing, Loop Height, Nicks, Kinks & Wire Sag' };
+    }
+    if (d === 'crescent_post') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_crescent_stitch_post.jpg', caption: 'Optical Microscopy Plate (150X Oblique): 2nd-Bond Crescent / Stitch Placement on Package Post & Thick-Film Pad' };
+    }
+    if (d === 'wire_rebond') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_rebond_kink.jpg', caption: 'Optical Microscopy Plate (100X Oblique): Rebonding / Double-Bonding Limits & Post Footprint Integrity' };
+    }
+    if (d === 'flipchip_underfill') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_flipchip_underfill.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Flip-Chip Solder Bump Standoff & Capillary Underfill Fillet' };
+    }
+    if (c && c.id === 'PC-106') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_pad_spacing.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Conductive Epoxy Minimum Spacing, Bleed & Adjacent-Trace Clearance' };
+    }
+    if (d === 'epoxy_stringer') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_stringers.jpg', caption: 'Optical Microscopy Plate (80X Oblique): Conductive Silver/Gold Epoxy Balling, Stringers & Adjacent-Trace Clearance' };
+    }
+    if (d === 'die_tilt') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_die_tilt_clearance.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Die Tilt, Placement Alignment & Die-to-Die / Cavity-Wall Clearance' };
+    }
+    if (c && c.id === 'PC-101') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_rf_flange_eutectic.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Microwave RF Flange AuSn Eutectic, Ground Vias & Ground Straps' };
+    }
+    if (d === 'eutectic_dewet' || d === 'fillet_height') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_eutectic_flipchip.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Eutectic Au-Si Preform Dewetting, Oxidation & Die-Attach Fillet Height' };
+    }
+    if (c && c.id === 'PC-103') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_diode_backside_metal.jpg', caption: 'Optical Microscopy Plate (80X Brightfield): MIL-STD-750 TM 2073 Diode Backside Metallization & Wafer-Map Exclude' };
+    }
+    if (c && c.id === 'PC-72') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_diode_mesa_bevel.jpg', caption: 'Optical Microscopy Plate (80X Oblique): Discrete Glass-Passivated Mesa Bevel & Junction Bead' };
+    }
+    if (c && c.id === 'PC-102') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_diode_die_tm2073.jpg', caption: 'Optical Microscopy Plate (120X Brightfield): MIL-STD-750 TM 2073 Diode Die Junction, Guard Ring & Top Metal' };
+    }
+    if (d === 'diode_cbend') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_diode_2073.jpg', caption: 'Optical Microscopy Plate (60X Oblique): MIL-STD-750 TM 2073 Discrete Diode Axial / Dumet Plug & C-Bend Contact' };
+    }
+    if (d === 'lid_preform') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_lid_weld_preform.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hermetic Kovar Lid, AuSn Preform Alignment, Tack-Spot Weld & Splash' };
+    }
+    if (c && c.id === 'PC-84') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_header_brazed_feedthrough.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Package Header, Brazed Feedthroughs & Seal-Ring Step' };
+    }
+    if (d === 'glass_seal') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_glass_metal_lead_seal.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Internal Lead Posts & Glass-to-Metal Hermetic Seals' };
+    }
+    if (d === 'cavity_plating') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_substrate_braze_lcc.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Package Cavity Floor Plating, Blistering & Pits' };
+    }
+    if (c && c.id === 'PC-64') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_mems_cavity.jpg', caption: 'Optical Microscopy Plate (150X Brightfield/Oblique): MEMS / Sensor Etched Cavity & Micro-Beam Release Cleanliness' };
+    }
+    if (d === 'stacked_die') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_stacked_die_3d.jpg', caption: 'Optical Microscopy Plate (60X Oblique): 3D Stacked-Die / Silicon Spacer Adhesion & Inter-Die Wire Clearance' };
+    }
+    if (d === 'multilayer_via' || d === 'mos_capacitor') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_multilayer_via_plug.jpg', caption: 'Optical Microscopy Plate (250X Brightfield): Multi-Layer / Dual-Level Metallization, Via-Plug Voids & MIM Capacitor' };
+    }
+    if (d === 'optical_aperture') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_optical_mems_3d.jpg', caption: 'Optical Microscopy Plate (80X Oblique): Optoelectronic / Photodiode Optical Aperture Cleanliness' };
+    }
+    if (c && c.id === 'PC-61') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_radhard_soi_trench.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Rad-Hard / SOI Isolation Trench & Annular-Gate Continuity' };
+    }
+    if (d === 'discrete_mesa') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_bipolar_igbt_mesa.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Discrete Mesa / Bipolar / IGBT Channel-Stop Ring & Junction Bevel' };
+    }
+    if (d === 'oxide_junction') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_diffusion_junction.jpg', caption: 'Optical Microscopy Plate (200X Brightfield): Diffusion Wells, Active Junction Boundaries & Oxide Integrity' };
+    }
+    if (d === 'poly_gate') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_power_mosfet_2069.jpg', caption: 'Optical Microscopy Plate (100X Brightfield): MIL-STD-750 TM 2069 Power MOSFET Poly Gate Runners, Source Bus & Guard Ring' };
+    }
+    if (d === 'esd_setup') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_esd_workstation.jpg', caption: 'Cleanroom Verification Plate: ANSI/ESD S20.20 Workstation Mat, Ionization & Wrist-Strap Grounding' };
+    }
+    if (d === 'fod_nonconductive') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_fod_nonconductive.jpg', caption: 'Optical Microscopy Plate (60X Darkfield/Oblique): Non-Conductive FOD, Lint Fibers & Flux/Chemical Residue' };
+    }
+    if (c && (c.id === 'PC-42' || c.id === 'PC-119')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_vacuum_bake_n2_seal.jpg', caption: 'Cleanroom Verification Plate: Vacuum Bake Oven Tray, Dry N2 Purge & Post-Clean Re-Inspection' };
+    }
+    if (c && (c.id === 'PC-85' || c.id === 'PC-104' || c.id === 'PC-105')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_element_eval_ead.jpg', caption: 'QA Traceability Plate: MIL-PRF-38534 Element Evaluation & Element Acquisition Document (EAD / RHA)' };
+    }
+    if (d === 'final_signoff') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_lot_traveler_signoff.jpg', caption: 'QA Sign-Off Plate: Final Pre-Seal Lot Traveler, Serialization Stamp & Witness Coupon' };
+    }
+    if (c && (c.id === 'PC-66' || c.id === 'PC-115')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_kelvin_sense_polarity.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Active/Passive Polarity, Kelvin Sense Routing & Value Marking' };
+    }
+    if (d === 'pin1_orientation') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_pin1_marking.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Die Alignment Marks, Pin-1 Fiducial & Mask Revision Legibility' };
+    }
+    if (d === 'microscope_reticle') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_esd_reticle_setup.jpg', caption: 'Optical Microscopy Plate (40X): Calibrated Eyepiece Micrometer Reticle & Illumination Verification' };
+    }
+    if (c && c.id === 'PC-91') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_aln_bn_epoxy_fill.jpg', caption: 'Optical Microscopy Plate (50X Oblique): Hybrid Thermally Conductive / Insulating AlN / BN-Filled Epoxy' };
+    }
+    if (c && c.id === 'PC-97') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_mosfet_gate_moat.jpg', caption: 'Optical Microscopy Plate (180X Brightfield): Power MOSFET Gate Pad Moat, ESD Zener & Kelvin Source' };
+    }
+    if (c && c.id === 'PC-111') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_resistor_network.jpg', caption: 'Optical Microscopy Plate (45X Oblique): MIL-STD-883 TM 2032 Thin/Thick-Film Resistor & Capacitor Networks' };
+    }
+    if (c && c.id === 'PC-76') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_thickfilm_blisters.jpg', caption: 'Optical Microscopy Plate (80X Brightfield): Hybrid Thick-Film Conductor & Crossover Dielectric Blisters' };
+    }
+    if (c && c.id === 'PC-80') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_lcc_fillet_hybrid.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Hybrid Discrete Package & Leadless Chip Carrier (LCC) Castellation Fillet' };
+    }
+    if (c && c.id === 'PC-113') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_cavity_wall.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Wire-to-Cavity Wall & Stepped-Tier Shelf Clearance' };
+    }
+    if (c && c.id === 'PC-53') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_unglassivated.jpg', caption: 'Optical Microscopy Plate (120X Oblique): Wire-to-Unglassivated Metallization & Substrate Crossing' };
+    }
+    if (c && (c.id === 'PC-83' || c.id === 'PC-94')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_die_coat_conformal.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Hybrid Silicone Die-Coat / Conformal Barrier Bubbles, Voids & Delamination' };
+    }
+    if (d === 'inductor_winding') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_inductor_winding.jpg', caption: 'Optical Microscopy Plate (45X Oblique): MIL-PRF-83446 / 981 Wire-Wound Chip Inductor & Transformer Lead Dress' };
+    }
+    if (c && (c.id === 'PC-82' || c.id === 'PC-95')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_staircase_jumper.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Multi-Level Staircase Wire-Bonding, Jumpers & Z-Clearance' };
+    }
+    if (c && c.id === 'PC-112') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_ceramic_package_cracks.jpg', caption: 'Optical Microscopy Plate (30X Oblique): Ceramic / HTCC Package Body Cracks, Chips & Braze Runout' };
+    }
+    if (c && c.id === 'PC-78') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_via_halo.jpg', caption: 'Optical Microscopy Plate (100X Brightfield): Hybrid Laser-Drilled / Punched Via Fill, Cracking & Haloing' };
+    }
+    if (d === 'ribbon_bond') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_rf_ribbon_bond.jpg', caption: 'Optical Microscopy Plate (80X Oblique): Gold / Aluminum Ribbon Bonding & Internal RF Matching Networks' };
+    }
+    if (d === 'rf_launch') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_rf_coax_launch.jpg', caption: 'Optical Microscopy Plate (40X Oblique): RF / Coaxial Feedthrough Pin & 50 Ω Microstrip Launch Gap' };
+    }
+    if (d === 'scribe_sliver' || (c && c.id === 'PC-108')) {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_scribe_line_sliver.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Scribe-Line Residual Silicon, Saw Undercutting & Bare Die Saw Kerf' };
+    }
+    if (c && c.id === 'PC-116') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_porcelain_rf_cap.jpg', caption: 'Optical Microscopy Plate (50X Oblique): MIL-STD-883 TM 2032 Porcelain / High-Q RF Chip Capacitors' };
+    }
+    if (c && c.id === 'PC-56') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_getter_rf_absorber.jpg', caption: 'Optical Microscopy Plate (30X Oblique): Moisture Getter / Particle Getter / RF Absorber Staking Attach' };
     }
     if (d === 'getter_attach') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_staking.jpg', caption: 'Optical Microscopy Plate (35X Oblique): Hybrid Non-Conductive Structural Staking Epoxy, Cure Uniformity & Pad Clearance' };
@@ -2683,37 +2915,61 @@
     if (d === 'epoxy_bleedout') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_epoxy_bleedout.jpg', caption: 'Optical Microscopy Plate (60X Oblique): Epoxy Resin Bleedout Halo, Conductive Stringers & Bond-Post Contamination' };
     }
+    if (c && c.id === 'PC-99') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_rf_submicron_gate.jpg', caption: 'Optical Microscopy Plate (300X Brightfield): Microwave/RF Transistors — Sub-Micron Gate & Interdigitated Fingers' };
+    }
     if (d === 'gaas_airbridge' || d === 'ribbon_bond' || d === 'rf_launch') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_mmic_rf.jpg', caption: 'Optical Microscopy Plate (120X Oblique): GaAs MMIC Au Air-Bridges, Ribbon Bonds & 50 Ω Microstrip Launch' };
     }
     if (d === 'hybrid_chip_solder') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_passives.jpg', caption: 'Optical Microscopy Plate (40X Oblique): Hybrid MLCC / Chip Resistor / Tantalum Solder & Epoxy Fillets, Skew & Cracks' };
     }
-    if (d === 'hybrid_substrate' || d === 'thickfilm_overglaze') {
-      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Plate (60X Brightfield): Thick-Film Overglaze, Laser-Trim Kerf, Conductors & Via Fills' };
+    if (d === 'thickfilm_overglaze') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_thickfilm_overglaze_trim.jpg', caption: 'Optical Microscopy Plate (80X Brightfield): Hybrid Thick-Film Resistor Overglaze & Laser-Trim Kerf' };
+    }
+    if (d === 'hybrid_substrate') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_hybrid_thickfilm.jpg', caption: 'Optical Microscopy Plate (60X Brightfield): Hybrid Substrate Cracks, Vias & Thick/Thin Film' };
+    }
+    if (c && c.id === 'PC-73') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_endcap_weld_leaddress.jpg', caption: 'Optical Microscopy Plate (45X Oblique): MIL-STD-883 TM 2032 Passive Element End-Cap Weld & Lead-Dress' };
     }
     if (d === 'passive_leach' || d === 'inductor_winding') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_passive_elements.jpg', caption: 'Optical Microscopy Plate (60X): MIL-STD-883 TM 2032 MLCC Termination Leaching, Flex Cracks & Chip Inductor Windings' };
     }
-    if (d === 'power_fet_wires' || d === 'discrete_clip') {
+    if (d === 'discrete_clip') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_discrete_clip_sbend.jpg', caption: 'Optical Microscopy Plate (40X Oblique): MIL-STD-750 Discrete S-Bend / C-Bend Copper Clip & Ribbon Attach' };
+    }
+    if (d === 'power_fet_wires') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_discrete_power.jpg', caption: 'Optical Microscopy Plate (50X Oblique): MIL-STD-750 Heavy-Al Source Wires, Copper Clip & Mesa Junction Moat' };
     }
     if (d === 'ball_size' || d === 'ball_placement') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_ball_bonds.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Thermosonic Gold Ball Bond Diameter & Bond Pad Placement' };
     }
-    if (d === 'wedge_size' || d === 'wedge_heel' || d === 'wedge_tail') {
-      return { usePhoto: true, src: PHOTO_BASE + 'precap_wedge_bonds.jpg', caption: 'Optical Microscopy Plate (150X): Ultrasonic Wedge / Stitch Width, Heel Cracks & Bond Tail Length' };
+    if (d === 'wedge_heel' || d === 'wedge_tail') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wedge_heel_tail.jpg', caption: 'Optical Microscopy Plate (200X Oblique): Ultrasonic Wedge Heel Cracks & Bond Tail Length Clearance' };
+    }
+    if (d === 'wedge_size') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_wedge_bonds.jpg', caption: 'Optical Microscopy Plate (150X): Ultrasonic Wedge / Stitch Width & Length' };
     }
     if (d === 'wire_clearance' || d === 'hybrid_clearance') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_wire_routing.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Bond Wire Loop Profile, Adjacent Clearance & Die-Edge Arc' };
     }
+    if (c && c.id === 'PC-67') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_substrate_header_braze.jpg', caption: 'Optical Microscopy Plate (30X Oblique): Hybrid Substrate-to-Header Braze / Epoxy & Gold Ground Strap' };
+    }
     if (d === 'die_attach_fillet') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_die_attach.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Die Attach Fillet Coverage, Eutectic Wetting & Corner Voids' };
     }
-    if (d === 'fod_conductive' || d === 'seal_ring') {
-      return { usePhoto: true, src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Plate (40X Darkfield/Oblique): Cavity Conductive FOD, Lint Fibers & Seal-Ring Scratches' };
+    if (d === 'seal_ring') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_seal_ring_scratches.jpg', caption: 'Optical Microscopy Plate (45X Oblique): Package Seal Ring Cleanliness, Gold Plating & Radial Scratches' };
     }
-    if (d === 'passivation_crack' || d === 'die_crack_chip' || d === 'scribe_sliver') {
+    if (d === 'fod_conductive') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_fod_sealring.jpg', caption: 'Optical Microscopy Plate (40X Darkfield/Oblique): Cavity Conductive FOD & Solder/Au Balls' };
+    }
+    if (d === 'die_crack_chip') {
+      return { usePhoto: true, src: PHOTO_BASE + 'precap_die_edge_crack_chip.jpg', caption: 'Optical Microscopy Plate (150X Brightfield): Die Cracks, Edge Chips & Active Metallization Margin' };
+    }
+    if (d === 'passivation_crack' || d === 'scribe_sliver') {
       return { usePhoto: true, src: PHOTO_BASE + 'precap_passivation_cracks.jpg', caption: 'Optical Microscopy Plate (150X Brightfield/Darkfield): Passivation Crazing, Die Edge Chips, Cracks & Scribe Slivers' };
     }
     if (d === 'met_scratch' || d === 'met_bridging') {

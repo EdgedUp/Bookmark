@@ -785,3 +785,25 @@ test('PrecapInspector covers 12 stages, 120 singular criteria across MIL-STD-883
   const csv = Precap.exportPrecapCsv('2010A', disp, { 'PC-04': '=SUM(1,2)' });
   assert.match(csv, /"'=SUM\(1,2\)"/);
 });
+
+test('PrecapInspector maps all 120 criteria 1:1 to unique .jpg plates on disk and in sw.js', () => {
+  const fs = require('node:fs');
+  const Precap = require(path.join(filesDir, 'precap-inspector.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  const seen = new Set();
+
+  for (const c of Precap.PRECAP_CRITERIA) {
+    const meta = Precap.getPhotoForCriterion(c);
+    assert.equal(meta.usePhoto, true, `Expected usePhoto=true for ${c.id}`);
+    const fname = path.basename(meta.src);
+    assert.match(fname, /^precap_.*\.jpg$/, `Expected .jpg plate for ${c.id}, got ${fname}`);
+    assert.ok(!seen.has(fname), `Duplicate plate ${fname} used for ${c.id}`);
+    seen.add(fname);
+
+    const diskPath = path.join(filesDir, 'precap-images', fname);
+    assert.ok(fs.existsSync(diskPath), `Missing plate on disk: ${diskPath}`);
+    assert.ok(swSrc.includes(fname), `Plate missing from sw.js ASSETS: ${fname}`);
+  }
+
+  assert.equal(seen.size, Precap.PRECAP_CRITERIA.length);
+});
