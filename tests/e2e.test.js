@@ -558,14 +558,42 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(120);
       out.capmWideBody = document.body.classList.contains('is-capmatrix-wide');
       out.capmFitWidthDefault = Boolean(document.querySelector('#capmMatrixWrap table.is-fit-width'));
+      out.capmNoVoltRailButtons = document.querySelectorAll('#capmMatrixToolbar [data-capm-pick-volt]').length === 0;
       out.capmCellsTotal = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip').length;
       out.capmHas55365Initially = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]').length > 0;
+
+      // AVX 2220 22uF @ 25V must be immediately visible in default Peak Voltage / Case view
+      const avx22uChipDefault = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"][data-volt="25"]');
+      out.capmHasAvx2220_22u = Boolean(avx22uChipDefault && avx22uChipDefault.querySelector('.capm-v-avx'));
+
+      // Interactive lower-voltage menu on 2220 22uF 32535 E2 (shows 25V & 16V, selecting 16V updates PIN)
+      const voltToggle22u = document.querySelector('#capmMatrixWrap [data-capm-volt-toggle="2220_22000000_32535_E2"]');
+      if (voltToggle22u) voltToggle22u.click();
+      await sleep(40);
+      out.capmVoltMenuOpts = Array.from(document.querySelectorAll('#capmMatrixWrap .capm-volt-menu [data-capm-volt-opt]')).map((b) => b.getAttribute('data-capm-volt-opt'));
+      const opt16v = document.querySelector('#capmMatrixWrap .capm-volt-menu [data-capm-volt-opt="16"]');
+      if (opt16v) opt16v.click();
+      await sleep(50);
+      out.capmVoltMenuPin = document.getElementById('capmPinOutput').textContent;
+
+      // Smart search bar parses "22uF 2220 AVX" and keeps 2220 22uF AVX visible
+      const capSearchInput = document.getElementById('capmSearchCap');
+      capSearchInput.value = '22uF 2220 AVX';
+      capSearchInput.dispatchEvent(new Event('input'));
+      await sleep(60);
+      const avx22uSearchChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"]');
+      out.capmSearch22uFound = Boolean(avx22uSearchChip && avx22uSearchChip.querySelector('.capm-v-avx'));
+      out.capmSearchRowCount = document.querySelectorAll('#capmMatrixWrap tbody tr').length;
+      capSearchInput.value = '';
+      capSearchInput.dispatchEvent(new Event('input'));
+      await sleep(60);
+
       const cell55681 = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55681"]');
       if (cell55681) cell55681.click();
       await sleep(60);
       out.capmPinAfterClick = document.getElementById('capmPinOutput').textContent;
 
-      // Test View Modes (By Case & Full Grid), Capacitance Decade filter, and Fullscreen overlay
+      // Test View Modes (By Case & Pruned Full Grid), Capacitance Decade filter, and Fullscreen overlay
       const byCaseBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="byCase"]');
       if (byCaseBtn) byCaseBtn.click();
       await sleep(60);
@@ -574,8 +602,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       if (fullGridBtn) fullGridBtn.click();
       await sleep(60);
       out.capmFullGridClass = Boolean(document.querySelector('#capmMatrixWrap table.is-full-grid'));
-      const byVoltBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="byVoltage"]');
-      if (byVoltBtn) byVoltBtn.click();
+      const maxVoltBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="maxVolt"]');
+      if (maxVoltBtn) maxVoltBtn.click();
       await sleep(60);
 
       const ufDecadeBtn = document.querySelector('#capmMatrixToolbar [data-capm-decade="uf_low"]');
@@ -604,16 +632,6 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.capmDisparitySvg = Boolean(document.querySelector('#capmDisparityChartWrap svg.capm-disparity-svg'));
       if (toggle55365) toggle55365.click();
       await sleep(60);
-
-      // Confirm AVX 2220 22uF @ 25V exists on the merged datasheet matrix
-      const pick25 = document.querySelector('#capmMatrixToolbar [data-capm-pick-volt="25"]');
-      if (pick25) pick25.click();
-      await sleep(60);
-      const avx22uChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="32535"][data-case="2220"][data-pf="22000000"]');
-      out.capmHasAvx2220_22u = Boolean(avx22uChip && avx22uChip.querySelector('.capm-v-avx'));
-      const pick50 = document.querySelector('#capmMatrixToolbar [data-capm-pick-volt="50"]');
-      if (pick50) pick50.click();
-      await sleep(50);
 
       // Test Quick Scenario, Live Operating-Point Telemetry & DC-Bias SVG, Finder, Compare Tray, Heatmap, Hover Peek & 3D Jump
       const scSpaceBtn = document.querySelector('#capmScenarioBar [data-capm-scenario="space28v"]');
@@ -740,8 +758,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.pkgPrecapJumpTab, 'tab-precap');
     assert.equal(result.capmWideBody, true);
     assert.equal(result.capmFitWidthDefault, true);
+    assert.equal(result.capmNoVoltRailButtons, true);
     assert.ok(result.capmCellsTotal >= 150, `Expected >= 150 merged cap cells, got ${result.capmCellsTotal}`);
     assert.equal(result.capmHas55365Initially, true);
+    assert.equal(result.capmHasAvx2220_22u, true);
+    assert.deepEqual(result.capmVoltMenuOpts, ['25', '16']);
+    assert.match(result.capmVoltMenuPin, /^M3253508E2Y226/);
+    assert.equal(result.capmSearch22uFound, true);
+    assert.equal(result.capmSearchRowCount, 1);
     assert.match(result.capmPinAfterClick, /^CDR3/);
     assert.equal(result.capmByCaseFit, true);
     assert.equal(result.capmFullGridClass, true);
@@ -753,7 +777,6 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmFsBodyUnlocked, true);
     assert.equal(result.capmHas55365AfterToggle, false);
     assert.equal(result.capmDisparitySvg, true);
-    assert.equal(result.capmHasAvx2220_22u, true);
     assert.equal(result.capmScenarioPin, 'M3253505E2A105KRTB');
     assert.equal(result.capmOpCurveSvg, true);
     assert.equal(result.capmOpFailBadge, 'FAIL');

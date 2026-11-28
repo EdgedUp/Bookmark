@@ -877,6 +877,38 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.equal(Cap.getCellAvailability('2220', 100, 100000, { specs: { '32535': false, '55681': true, '55365': false } }).length, 1);
   assert.equal(Cap.getCellAvailability('2220', 100, 470000, { specs: { '32535': false, '55681': true, '55365': false } }).length, 0);
 
+  // Smart search parser & Peak Voltage summary tests
+  const q22 = Cap.parseCapSearchQuery('22uF 2220 AVX');
+  assert.deepEqual(q22.cases, ['2220']);
+  assert.deepEqual(q22.vendors, ['avx']);
+  assert.deepEqual(q22.capTargetsPf, [22000000]);
+
+  const qSubUf = Cap.parseCapSearchQuery('0.47 uF');
+  assert.deepEqual(qSubUf.capTargetsPf, [470000]);
+
+  const peak2220_22u = Cap.getCellPeakVoltageSummary('2220', 22000000, [4, 6.3, 10, 16, 25, 50, 100, 200], {
+    specs: { '32535': true, '55681': false, '55365': false },
+    vendors: { kemet: true, avx: true, vishay: true }
+  });
+  assert.equal(peak2220_22u.length, 1);
+  assert.equal(peak2220_22u[0].dielectric, 'E2');
+  assert.equal(peak2220_22u[0].maxVoltage, 25);
+  assert.deepEqual(peak2220_22u[0].voltageOptions.map((o) => o.voltage), [25, 16]);
+  assert.equal(peak2220_22u[0].vendorMaxVoltages.length, 1);
+  assert.equal(peak2220_22u[0].vendorMaxVoltages[0].vendorId, 'avx');
+  assert.equal(peak2220_22u[0].vendorMaxVoltages[0].maxVoltage, 25);
+
+  const peak2220_10u = Cap.getCellPeakVoltageSummary('2220', 10000000, [4, 6.3, 10, 16, 25, 50, 100, 200], {
+    specs: { '32535': true, '55681': false, '55365': false },
+    vendors: { kemet: true, avx: true, vishay: true }
+  });
+  assert.equal(peak2220_10u.length, 1);
+  assert.equal(peak2220_10u[0].maxVoltage, 50);
+  assert.equal(peak2220_10u[0].samePeakForAllVendors, false);
+  const peakMap10u = Object.fromEntries(peak2220_10u[0].vendorMaxVoltages.map((vm) => [vm.vendorId, vm.maxVoltage]));
+  assert.equal(peakMap10u.avx, 50);
+  assert.equal(peakMap10u.kemet, 6.3);
+
   // CSV export check
   const csv = Cap.exportMatrixCsv({ specs: { '32535': true, '55681': false, '55365': false } });
   assert.match(csv, /M3253504E2A474KRTB/);

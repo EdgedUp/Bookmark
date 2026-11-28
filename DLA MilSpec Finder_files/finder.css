@@ -4391,6 +4391,128 @@ body.is-capmatrix-fs-open .tools-card {
 .capm-v-kemet { background: #2563eb; }
 .capm-v-avx { background: #0d9488; }
 .capm-v-vishay { background: #d97706; }
+.capm-v-badge.capm-v-volt {
+  width: auto;
+  padding: 0 4px;
+  font-size: 8.5px;
+  letter-spacing: 0.01em;
+}
+.capm-peak-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.capm-peak-row {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+}
+.capm-peak-row .capm-cell-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.capm-volt-pill {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid currentColor;
+  font-size: 9px;
+  font-weight: 800;
+}
+.capm-volt-menu-btn {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.capm-volt-menu-btn:hover,
+.capm-volt-menu-btn.is-open {
+  border-color: var(--accent);
+  background: var(--panel);
+  color: var(--accent);
+}
+.capm-volt-menu {
+  background: var(--paper);
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  box-shadow: var(--shadow-md);
+}
+.capm-volt-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.capm-volt-menu-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0 3px;
+  line-height: 1.2;
+}
+.capm-volt-menu-close:hover { color: var(--text); }
+.capm-volt-opt-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-size: 10px;
+  cursor: pointer;
+}
+.capm-volt-opt-btn:hover {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.capm-volt-opt-btn.is-current {
+  border-color: var(--accent);
+  background: rgba(59, 130, 246, 0.14);
+}
+.capm-volt-opt-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.capm-volt-peak-tag {
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.capm-volt-peak-tag.is-sel {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.capm-matrix-table.is-full-grid .capm-case-group-start {
+  border-left: 2px solid var(--line-strong);
+}
 
 .capm-disparity-section {
   background: var(--bg-soft);
