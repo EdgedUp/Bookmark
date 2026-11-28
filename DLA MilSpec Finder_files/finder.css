@@ -3682,9 +3682,37 @@ kbd {
   border-color: var(--accent);
   outline: none;
 }
-.precap-profile-nav {
-  padding-bottom: 6px;
-  border-bottom: 1px dashed var(--border);
+.precap-filter-dock {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.precap-filter-group {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.precap-filter-group:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.precap-filter-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+.precap-filter-hint {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--muted);
 }
 .precap-profile-banner {
   background: var(--bg-soft);
@@ -3699,23 +3727,39 @@ kbd {
 .precap-stage-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 14px;
+  gap: 7px;
+  margin-bottom: 0;
 }
 .precap-stage-btn {
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, var(--border));
   background: var(--panel);
   color: var(--text);
-  border-radius: 999px;
-  padding: 5px 11px;
+  border-radius: 8px;
+  padding: 6px 11px;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+.precap-stage-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  transform: translateY(-1px);
+}
+.precap-stage-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .precap-stage-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.precap-stage-btn.is-active::before {
+  content: '✓ ';
+  font-weight: 800;
 }
 .precap-criteria-list {
   display: flex;

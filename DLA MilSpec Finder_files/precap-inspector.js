@@ -3366,6 +3366,7 @@
         var pb = el('button', 'precap-stage-btn' + (state.profileId === pm.id ? ' is-active' : ''), pm.shortLabel + ' (' + count + ')');
         pb.type = 'button';
         pb.setAttribute('data-profile', pm.id);
+        pb.setAttribute('aria-pressed', state.profileId === pm.id ? 'true' : 'false');
         pb.addEventListener('click', function () {
           state.profileId = pm.id;
           state.stageId = 'all';
@@ -3433,6 +3434,7 @@
         var cb = el('button', 'precap-stage-btn' + (state.commodityId === cm.id ? ' is-active' : ''), cm.label + ' (' + cmItems.length + ')');
         cb.type = 'button';
         cb.setAttribute('data-commodity', cm.id);
+        cb.setAttribute('aria-pressed', state.commodityId === cm.id ? 'true' : 'false');
         cb.addEventListener('click', function () { state.commodityId = cm.id; renderPrecapModule(); });
         commNav.appendChild(cb);
       });

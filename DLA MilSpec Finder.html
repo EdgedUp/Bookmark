@@ -1498,9 +1498,20 @@
             <summary>Standalone MIL-STD-883 / 750 Rulebook — Magnification, Rebond Authorization &amp; Cross-Referenced Methods</summary>
             <div id="precapRulebook" class="precap-rulebook"></div>
           </details>
-          <div id="precapProfileNav" class="precap-stage-nav precap-profile-nav" role="navigation" aria-label="Filter by MIL-STD profile"></div>
-          <div id="precapStageNav" class="precap-stage-nav" role="navigation" aria-label="Pre-cap inspection stages"></div>
-          <div id="precapCommodityNav" class="precap-stage-nav precap-commodity-nav" role="navigation" aria-label="Filter by commodity"></div>
+          <div class="precap-filter-dock" aria-label="Pre-cap filter controls">
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">1. MIL-STD Profile <span class="precap-filter-hint">(click to switch standard)</span></div>
+              <div id="precapProfileNav" class="precap-stage-nav" role="navigation" aria-label="Filter by MIL-STD profile"></div>
+            </div>
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">2. Inspection Stage <span class="precap-filter-hint">(click to filter stage)</span></div>
+              <div id="precapStageNav" class="precap-stage-nav" role="navigation" aria-label="Pre-cap inspection stages"></div>
+            </div>
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">3. Commodity Type <span class="precap-filter-hint">(click to filter component type)</span></div>
+              <div id="precapCommodityNav" class="precap-stage-nav precap-commodity-nav" role="navigation" aria-label="Filter by commodity"></div>
+            </div>
+          </div>
           <div id="precapCriteriaList" class="precap-criteria-list"></div>
         </section>
       </section>
