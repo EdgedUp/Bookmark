@@ -1471,6 +1471,777 @@
     return scoreTradeCandidates(groupList, targetPf, r.weights).slice(0, 8);
   }
 
+  function buildTradeStudyReportData(req, matches) {
+    var r = req || {};
+    var targetUf = Math.max(0.000001, Number(r.targetUf != null ? r.targetUf : r.minEffUf) || 0.47);
+    var targetPf = Math.round(targetUf * 1e9) / 1e3;
+    var capMatchMode = r.capMatchMode === 'effective' ? 'effective' : 'nominal';
+    var railV = Math.max(0.5, Number(r.railV) || 12);
+    var maxCaseId = r.maxCaseId || 'all';
+    var tier = r.tier || 'space_l1';
+    var tierLabel = tier === 'space_l1'
+      ? 'EEE-INST-002 L1 Space (50% Derating)'
+      : (tier === 'space_l2' ? 'EEE-INST-002 L2 (60% MLCC / 50% Ta)' : 'Hi-Rel Military (75% Derating)');
+    var list = Array.isArray(matches) ? matches.slice() : findMatchingCapacitors(r);
+    var nw = normalizeTradeWeights(r.weights);
+    var weightsPct = {};
+    TRADE_FACTORS.forEach(function (f) { weightsPct[f.id] = Math.round(nw[f.id] * 100); });
+    var presetMatch = TRADE_PRESETS.filter(function (pr) { return pr.id === r.tradePreset; })[0];
+    var presetLabel = presetMatch ? presetMatch.label : (r.tradePreset === 'custom' ? 'Custom Weighting' : TRADE_PRESETS[0].label);
+
+    var winner = list[0] || null;
+    var second = list[1] || null;
+    var marginOverSecond = (winner && second) ? (winner.trade.totalScore - second.trade.totalScore) : null;
+
+    var axisLeaders = TRADE_FACTORS.map(function (f) {
+      var best = null;
+      list.forEach(function (cand) {
+        if (!best || cand.trade.scores[f.id] > best.trade.scores[f.id]) best = cand;
+      });
+      var metricStr = '—';
+      if (best) {
+        if (f.id === 'derating') metricStr = best.metrics.deratingPct + '% (' + best.metrics.deratingStatus + ')';
+        else if (f.id === 'density') metricStr = best.caseId + ' (' + best.volMm3 + ' mm3)';
+        else if (f.id === 'performance') metricStr = best.metrics.esrMohm + ' mOhm | ' + best.metrics.eslNh + ' nH';
+        else if (f.id === 'cost') metricStr = best.costTier + ' (' + best.costIndex + 'x)';
+        else if (f.id === 'supply') metricStr = best.vendors.length + ' QPL';
+      }
+      return {
+        factorId: f.id,
+        label: f.label,
+        shortLabel: f.shortLabel,
+        color: f.color,
+        weightPct: weightsPct[f.id],
+        leaderPin: best ? best.pin : 'N/A',
+        leaderSpec: best ? (best.specId + ' ' + best.caseId) : 'N/A',
+        score: best ? best.trade.scores[f.id] : 0,
+        metricStr: metricStr
+      };
+    });
+
+    var executiveNarrative = '';
+    if (winner) {
+      var fitPhrase = winner.exactNominalMatch
+        ? ('matches the exact ' + formatPf(targetPf) + ' target')
+        : ('exceeds the ' + formatPf(targetPf) + ' requirement at ' + formatPf(winner.pf) + ' nominal');
+      var effPhrase = winner.meetsEffectiveCap
+        ? ('delivers ' + formatPf(winner.metrics.effectiveCapPf) + ' effective capacitance at ' + railV + 'V (' + winner.metrics.dcBiasRetPct + '% DC-bias retention), satisfying strict effective C targets')
+        : ('delivers ' + formatPf(winner.metrics.effectiveCapPf) + ' effective capacitance under ' + railV + 'V DC bias (' + winner.metrics.dcBiasRetPct + '% retention)');
+      var marginPhrase = marginOverSecond === null
+        ? 'It is the sole qualified option under the active filters.'
+        : (marginOverSecond === 0
+          ? ('It ties runner-up ' + second.pin + ' at ' + winner.trade.totalScore + '/100 and wins the tie-break on footprint/exact fit.')
+          : ('It outscores runner-up ' + second.pin + ' (' + second.trade.totalScore + '/100) by +' + marginOverSecond + ' composite points.'));
+      var weightedOrder = TRADE_FACTORS.slice().sort(function (a, b) { return nw[b.id] - nw[a.id]; });
+      var topDim = weightedOrder[0];
+      var secDim = weightedOrder[1];
+      executiveNarrative = winner.pin + ' (' + winner.specId + ' ' + winner.dielectric + ', Case ' + winner.caseId + ', ' + winner.voltage + 'V) ranks #1 at ' + winner.trade.totalScore + '/100 under "' + presetLabel + '". It ' + fitPhrase + ', ' + effPhrase + ', and operates at ' + winner.metrics.deratingPct + '% voltage stress (' + winner.metrics.deratingStatus + '). ' + marginPhrase + ' Top weighted drivers: ' + topDim.label + ' (' + winner.trade.scores[topDim.id] + '/100, ' + winner.trade.contrib[topDim.id] + ' pts) and ' + secDim.label + ' (' + winner.trade.scores[secDim.id] + '/100, ' + winner.trade.contrib[secDim.id] + ' pts).';
+    }
+
+    function comparePair(label, a, b) {
+      var gains = [];
+      var tradeoffs = [];
+      TRADE_FACTORS.forEach(function (f) {
+        var deltaPts = +(a.trade.contrib[f.id] - b.trade.contrib[f.id]).toFixed(1);
+        var deltaRaw = a.trade.scores[f.id] - b.trade.scores[f.id];
+        if (deltaPts > 0.2 || deltaRaw >= 3) gains.push(f.shortLabel + ' (+' + deltaPts + ' weighted pts / ' + a.trade.scores[f.id] + ' vs ' + b.trade.scores[f.id] + ')');
+        else if (deltaPts < -0.2 || deltaRaw <= -3) tradeoffs.push(f.shortLabel + ' (' + deltaPts + ' weighted pts / ' + a.trade.scores[f.id] + ' vs ' + b.trade.scores[f.id] + ')');
+      });
+      var physSummary = a.caseId + ' (' + a.volMm3 + ' mm3) vs ' + b.caseId + ' (' + b.volMm3 + ' mm3) | ESR ' + a.metrics.esrMohm + ' vs ' + b.metrics.esrMohm + ' mOhm | ESL ' + a.metrics.eslNh + ' vs ' + b.metrics.eslNh + ' nH | C_eff ' + formatPf(a.metrics.effectiveCapPf) + ' vs ' + formatPf(b.metrics.effectiveCapPf) + ' | Cost ' + a.costTier + ' vs ' + b.costTier + ' | QPL ' + a.vendors.length + ' vs ' + b.vendors.length;
+      return {
+        title: label + ': ' + a.pin + ' (' + a.trade.totalScore + ' pts) vs #' + b.rank + ' ' + b.pin + ' (' + b.trade.totalScore + ' pts)',
+        scoreDelta: a.trade.totalScore - b.trade.totalScore,
+        advantages: gains.length ? gains.join(', ') : 'Balanced parity across weighted axes',
+        tradeoffs: tradeoffs.length ? tradeoffs.join(', ') : 'No weighted disadvantage vs challenger',
+        physicalDelta: physSummary
+      };
+    }
+
+    var headToHead = [];
+    if (winner && second) {
+      headToHead.push(comparePair('Primary Comparison (#1 vs #2)', winner, second));
+    }
+    if (winner && list[2]) {
+      headToHead.push(comparePair('Secondary Comparison (#1 vs #3)', winner, list[2]));
+    }
+    if (winner) {
+      var winnerIsTa = winner.specId === '55365';
+      var altFamily = list.filter(function (c) {
+        return winnerIsTa ? c.specId !== '55365' : c.specId === '55365';
+      })[0];
+      if (altFamily && (!second || altFamily.pin !== second.pin) && (!list[2] || altFamily.pin !== list[2].pin)) {
+        headToHead.push(comparePair(winnerIsTa ? 'Solid Ta vs Best Ceramic MLCC' : 'Ceramic MLCC vs Best Solid Tantalum', winner, altFamily));
+      }
+    }
+
+    var methodology = [
+      {
+        id: 'derating',
+        label: 'Derating Margin',
+        weightPct: weightsPct.derating,
+        color: '#10b981',
+        basis: 'Evaluates V_rail / V_rated against the ' + tierLabel + ' ceiling (' + (winner ? winner.metrics.limitPct : 50) + '%). Rewards PASS margin headroom (50-95 pts), adds +5 pts for zero-aging Class I dielectrics (C0G/BP/N), and applies -8 pts on MnO2 Ta (55365) due to mandatory surge series resistance.'
+      },
+      {
+        id: 'density',
+        label: 'Size & C/V Density',
+        weightPct: weightsPct.density,
+        color: '#3b82f6',
+        basis: 'Combines relative log-volume across qualified candidates (45%), absolute package scale from 0402 to CWR-X (35%), and effective volumetric energy density (C_eff * V_rated / mm3, 20%) to identify the smallest footprint delivering required charge.'
+      },
+      {
+        id: 'performance',
+        label: 'ESR / ESL & RF Perf',
+        weightPct: weightsPct.performance,
+        color: '#8b5cf6',
+        basis: 'Weights low log-ESR for PDN ripple filtering (40%), low package loop inductance ESL from 0.4-2.8 nH for high SRF (35%), and DC-bias capacitance retention at ' + railV + 'V with a penalty when effective C falls below nominal target (25%).'
+      },
+      {
+        id: 'cost',
+        label: 'Est. Relative Cost',
+        weightPct: weightsPct.cost,
+        color: '#f59e0b',
+        basis: 'Heuristic relative cost model scaled from QPL screening level (32535 baseline -> 55681 -> 55365 Surge C -> NASA S-311-P-829), package volume factor, >=100V/200V rating premium, and vendor competition discount ($ to $$$$).'
+      },
+      {
+        id: 'supply',
+        label: 'QPL Multi-Source',
+        weightPct: weightsPct.supply,
+        color: '#06b6d4',
+        basis: 'Scores supply resilience from active QPL vendor overlap (KEMET, KYOCERA AVX, Vishay, Presidio): 100 pts for 3+ qualified sources, 82 pts for dual-source, 38 pts for sole-source, plus +6 pts for mature commodity QPL specs.'
+      }
+    ];
+
+    var riskAdvisories = [];
+    if (winner) {
+      if (!winner.meetsEffectiveCap) {
+        riskAdvisories.push('DC-Bias Effective Capacitance Note: ' + winner.pin + ' matches ' + formatPf(winner.pf) + ' nominal but retains ' + winner.metrics.dcBiasRetPct + '% (' + formatPf(winner.metrics.effectiveCapPf) + ') at ' + railV + 'V & 85 C. Switch Cap Match Mode to "Strict Effective C_eff >= Target" or upsize package/WVDC if hard net capacitance is required.');
+      }
+      if (winner.vendors.length < 2) {
+        var loneV = winner.vendors[0] && CAP_VENDORS[winner.vendors[0]] ? CAP_VENDORS[winner.vendors[0]].name : 'single QPL source';
+        riskAdvisories.push('Supply Chain Single-Source Advisory: Only ' + loneV + ' is QPL-qualified for ' + winner.pin + '. Qualify an alternate footprint or voltage rating for flight spares.');
+      }
+      if (winner.specId === '55365' || list.slice(0, 3).some(function (c) { return c.specId === '55365'; })) {
+        var taCand = winner.specId === '55365' ? winner : list.slice(0, 3).filter(function (c) { return c.specId === '55365'; })[0];
+        riskAdvisories.push('Tantalum Surge Protection (' + taCand.pin + '): Per EEE-INST-002 / MIL-PRF-55365, verify minimum circuit series impedance >= ' + taCand.metrics.minSeriesOhm + ' Ohm and specify Surge Option C (step-stress) on power rails.');
+      }
+      (winner.metrics.warnings || []).forEach(function (w) {
+        if (riskAdvisories.indexOf(w) === -1) riskAdvisories.push(w);
+      });
+      if (!riskAdvisories.length) {
+        riskAdvisories.push('All primary screening checks PASS: ' + winner.pin + ' maintains ' + winner.metrics.deratingPct + '% stress vs ' + winner.metrics.limitPct + '% ceiling with ' + winner.vendors.length + ' QPL vendors.');
+      }
+    }
+
+    return {
+      generatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+      request: {
+        targetUf: targetUf,
+        targetPf: targetPf,
+        capMatchMode: capMatchMode,
+        matchModeLabel: capMatchMode === 'effective' ? 'Strict Effective C_eff >= Target' : 'Nominal >= Target (Incl. Exact)',
+        railV: railV,
+        maxCaseId: maxCaseId,
+        maxCaseLabel: maxCaseId === 'all' ? 'No Limit (0402 - CWR X)' : ('<= ' + maxCaseId),
+        tier: tier,
+        tierLabel: tierLabel,
+        multiSourceOnly: Boolean(r.multiSourceOnly),
+        allowTantalum: r.allowTantalum !== false,
+        requireC0g: Boolean(r.requireC0g),
+        presetLabel: presetLabel,
+        weightsPct: weightsPct
+      },
+      candidates: list,
+      winner: winner,
+      marginOverSecond: marginOverSecond,
+      axisLeaders: axisLeaders,
+      executiveNarrative: executiveNarrative,
+      headToHead: headToHead,
+      methodology: methodology,
+      riskAdvisories: riskAdvisories
+    };
+  }
+
+  function buildTradeStudyPdfBytes(req, matches) {
+    var report = buildTradeStudyReportData(req, matches);
+
+    function pdfSanitize(val) {
+      var s = String(val == null ? '' : val)
+        .replace(/\u00b5|\u03bc/g, 'u')
+        .replace(/\u03a9/g, 'Ohm')
+        .replace(/\u2265/g, '>=')
+        .replace(/\u2264/g, '<=')
+        .replace(/\u00d7/g, 'x')
+        .replace(/\u00b7/g, '|')
+        .replace(/\u2014|\u2013/g, '-')
+        .replace(/\u2192/g, '->')
+        .replace(/\u00b3/g, '3')
+        .replace(/\u00b0/g, ' deg')
+        .replace(/\u2082/g, '2')
+        .replace(/\u2713/g, '[OK]')
+        .replace(/\u00b1/g, '+/-')
+        .replace(/[^\x20-\x7e]/g, ' ');
+      return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    }
+
+    function pdfAsciiPlain(val) {
+      return String(val == null ? '' : val)
+        .replace(/\u00b5|\u03bc/g, 'u')
+        .replace(/\u03a9/g, 'Ohm')
+        .replace(/\u2265/g, '>=')
+        .replace(/\u2264/g, '<=')
+        .replace(/\u00d7/g, 'x')
+        .replace(/\u00b7/g, '|')
+        .replace(/\u2014|\u2013/g, '-')
+        .replace(/\u2192/g, '->')
+        .replace(/\u00b3/g, '3')
+        .replace(/\u00b0/g, ' deg')
+        .replace(/\u2082/g, '2')
+        .replace(/\u2713/g, '[OK]')
+        .replace(/\u00b1/g, '+/-')
+        .replace(/[^\x20-\x7e]/g, ' ');
+    }
+
+    function rgb(hex) {
+      var h = String(hex || '#0f172a').replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var n = parseInt(h, 16);
+      if (isNaN(n)) return '0 0 0';
+      return (((n >> 16) & 255) / 255).toFixed(3) + ' ' + (((n >> 8) & 255) / 255).toFixed(3) + ' ' + ((n & 255) / 255).toFixed(3);
+    }
+
+    function estW(str, fs, fontKey) {
+      var plain = pdfAsciiPlain(str);
+      if (fontKey === 'F3' || fontKey === 'F4') return plain.length * fs * 0.60;
+      var wide = 0;
+      for (var i = 0; i < plain.length; i += 1) {
+        var ch = plain.charAt(i);
+        if (ch === 'i' || ch === 'l' || ch === 'I' || ch === '.' || ch === ',' || ch === ' ' || ch === ':') wide += 0.28;
+        else if (ch === 'M' || ch === 'W' || ch === 'm' || ch === 'w' || (ch >= 'A' && ch <= 'Z')) wide += 0.62;
+        else wide += 0.50;
+      }
+      return wide * fs * (fontKey === 'F2' ? 1.05 : 1.0);
+    }
+
+    function wrapLines(str, maxW, fs, fontKey) {
+      var words = pdfAsciiPlain(str).split(/\s+/).filter(Boolean);
+      if (!words.length) return [''];
+      var lines = [];
+      var cur = words[0];
+      for (var i = 1; i < words.length; i += 1) {
+        var nxt = cur + ' ' + words[i];
+        if (estW(nxt, fs, fontKey) <= maxW) cur = nxt;
+        else {
+          lines.push(cur);
+          cur = words[i];
+        }
+      }
+      lines.push(cur);
+      return lines;
+    }
+
+    var PAGE_W = 612;
+    var PAGE_H = 792;
+    var MARGIN = 36;
+    var CONTENT_W = PAGE_W - MARGIN * 2;
+    var MAX_Y = 746;
+    var pages = [];
+    var curCmds = [];
+    var curY = 36;
+
+    function py(topY) { return +(PAGE_H - topY).toFixed(2); }
+
+    function pushPage() {
+      curCmds = [];
+      pages.push(curCmds);
+    }
+
+    function fillRect(x, y, w, h, hex, gs) {
+      var bY = +(PAGE_H - y - h).toFixed(2);
+      var out = 'q ';
+      if (gs) out += '/' + gs + ' gs ';
+      out += rgb(hex) + ' rg ' + x.toFixed(2) + ' ' + bY + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f Q\n';
+      curCmds.push(out);
+    }
+
+    function strokeRect(x, y, w, h, hex, lw) {
+      var bY = +(PAGE_H - y - h).toFixed(2);
+      curCmds.push('q ' + (lw || 0.75).toFixed(2) + ' w ' + rgb(hex) + ' RG ' + x.toFixed(2) + ' ' + bY + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re S Q\n');
+    }
+
+    function drawLine(x1, y1, x2, y2, hex, lw, dash) {
+      var dStr = dash ? ('[' + dash + '] 0 d ') : '[] 0 d ';
+      curCmds.push('q ' + (lw || 0.75).toFixed(2) + ' w ' + dStr + rgb(hex) + ' RG ' + x1.toFixed(2) + ' ' + py(y1) + ' m ' + x2.toFixed(2) + ' ' + py(y2) + ' l S Q\n');
+    }
+
+    function drawPolygon(pts, strokeHex, lw, fillHex, dash, fillGs) {
+      if (!pts.length) return;
+      var path = pts.map(function (p, i) {
+        return p[0].toFixed(2) + ' ' + py(p[1]) + (i === 0 ? ' m' : ' l');
+      }).join(' ') + ' h ';
+      if (fillHex) {
+        curCmds.push('q /' + (fillGs || 'GS1') + ' gs ' + rgb(fillHex) + ' rg ' + path + 'f Q\n');
+      }
+      if (strokeHex) {
+        var dStr = dash ? ('[' + dash + '] 0 d ') : '[] 0 d ';
+        curCmds.push('q ' + (lw || 1.2).toFixed(2) + ' w ' + dStr + rgb(strokeHex) + ' RG ' + path + 'S Q\n');
+      }
+    }
+
+    function drawCircle(cx, cy, r, fillHex) {
+      var k = +(r * 0.5522847).toFixed(2);
+      var y0 = PAGE_H - cy;
+      curCmds.push(
+        'q ' + rgb(fillHex) + ' rg ' +
+        (cx + r).toFixed(2) + ' ' + y0.toFixed(2) + ' m ' +
+        (cx + r).toFixed(2) + ' ' + (y0 + k).toFixed(2) + ' ' + (cx + k).toFixed(2) + ' ' + (y0 + r).toFixed(2) + ' ' + cx.toFixed(2) + ' ' + (y0 + r).toFixed(2) + ' c ' +
+        (cx - k).toFixed(2) + ' ' + (y0 + r).toFixed(2) + ' ' + (cx - r).toFixed(2) + ' ' + (y0 + k).toFixed(2) + ' ' + (cx - r).toFixed(2) + ' ' + y0.toFixed(2) + ' c ' +
+        (cx - r).toFixed(2) + ' ' + (y0 - k).toFixed(2) + ' ' + (cx - k).toFixed(2) + ' ' + (y0 - r).toFixed(2) + ' ' + cx.toFixed(2) + ' ' + (y0 - r).toFixed(2) + ' c ' +
+        (cx + k).toFixed(2) + ' ' + (y0 - r).toFixed(2) + ' ' + (cx + r).toFixed(2) + ' ' + (y0 - k).toFixed(2) + ' ' + (cx + r).toFixed(2) + ' ' + y0.toFixed(2) + ' c f Q\n'
+      );
+    }
+
+    function drawText(str, x, topBaselineY, fs, fontKey, hex, align) {
+      var fk = fontKey || 'F1';
+      var tx = x;
+      if (align === 'right') tx = x - estW(str, fs, fk);
+      else if (align === 'center') tx = x - estW(str, fs, fk) / 2;
+      curCmds.push('BT /' + fk + ' ' + fs.toFixed(1) + ' Tf ' + rgb(hex || '#0f172a') + ' rg 1 0 0 1 ' + tx.toFixed(2) + ' ' + py(topBaselineY) + ' Tm (' + pdfSanitize(str) + ') Tj ET\n');
+    }
+
+    function sectionHeader(numTitle) {
+      ensureSpace(28);
+      drawText(numTitle, MARGIN, curY + 11, 10.5, 'F2', '#0f172a', 'left');
+      drawLine(MARGIN, curY + 15, MARGIN + CONTENT_W, curY + 15, '#cbd5e1', 0.9);
+      curY += 22;
+    }
+
+    function openContinuationPage() {
+      pushPage();
+      fillRect(0, 0, PAGE_W, 38, '#0f172a');
+      fillRect(0, 38, PAGE_W, 2.5, '#10b981');
+      drawText('MIL-SPEC CAPACITOR WEIGHTED TRADE STUDY', MARGIN, 24, 9.5, 'F2', '#f8fafc', 'left');
+      drawText('Target ' + formatPf(report.request.targetPf) + ' | ' + report.request.railV + 'V | ' + report.request.presetLabel, PAGE_W - MARGIN, 24, 8, 'F1', '#cbd5e1', 'right');
+      curY = 52;
+    }
+
+    function ensureSpace(neededPt) {
+      if (curY + neededPt > MAX_Y) {
+        openContinuationPage();
+      }
+    }
+
+    // ---- PAGE 1: Header, Inputs/Weights, Executive Summary, Visuals, Axis Leaders ----
+    pushPage();
+    fillRect(0, 0, PAGE_W, 56, '#0f172a');
+    fillRect(0, 56, PAGE_W, 3, '#10b981');
+    drawText('MIL-SPEC CAPACITOR WEIGHTED TRADE STUDY REPORT', MARGIN, 23, 13.5, 'F2', '#ffffff', 'left');
+    drawText('DLA / NASA QPL Selection Analysis  |  MIL-PRF-32535  |  MIL-PRF-55681  |  NASA S-311-P-829  |  MIL-PRF-55365', MARGIN, 40, 8, 'F1', '#cbd5e1', 'left');
+    drawText('Generated: ' + report.generatedAt, PAGE_W - MARGIN, 22, 7.5, 'F1', '#94a3b8', 'right');
+    drawText('Qualified Groups: ' + report.candidates.length, PAGE_W - MARGIN, 38, 8, 'F2', '#34d399', 'right');
+    curY = 68;
+
+    // 1. Design Requirements & Weighting Profile (2 side-by-side cards)
+    sectionHeader('1. Design Requirements & Trade Study Weighting Profile');
+    var cardY = curY;
+    var cardH = 98;
+    fillRect(MARGIN, cardY, 264, cardH, '#f8fafc');
+    strokeRect(MARGIN, cardY, 264, cardH, '#cbd5e1', 0.7);
+    fillRect(MARGIN + 276, cardY, 264, cardH, '#f8fafc');
+    strokeRect(MARGIN + 276, cardY, 264, cardH, '#cbd5e1', 0.7);
+
+    drawText('Input Engineering Constraints', MARGIN + 10, cardY + 14, 8.5, 'F2', '#1e293b', 'left');
+    var reqRows = [
+      ['Target Cap:', formatPf(report.request.targetPf) + ' (' + report.request.matchModeLabel + ')'],
+      ['Rail / Tier:', report.request.railV + ' VDC  |  ' + report.request.tierLabel],
+      ['Max Package:', report.request.maxCaseLabel],
+      ['Technologies:', (report.request.requireC0g ? 'C0G / BP Class I Only' : 'Class I + II MLCC') + (report.request.allowTantalum ? ' + 55365 Ta' : ' (No Ta)')],
+      ['Source Rule:', report.request.multiSourceOnly ? 'Multi-Source Only (>=2 QPL)' : 'All QPL Sources (Incl. Sole)']
+    ];
+    reqRows.forEach(function (rr, ri) {
+      var ry = cardY + 30 + ri * 14;
+      drawText(rr[0], MARGIN + 10, ry, 7.6, 'F2', '#475569', 'left');
+      drawText(rr[1], MARGIN + 72, ry, 7.6, 'F1', '#0f172a', 'left');
+    });
+
+    var rx = MARGIN + 276;
+    drawText('Priority Profile: ' + report.request.presetLabel, rx + 10, cardY + 14, 8.5, 'F2', '#1e293b', 'left');
+    TRADE_FACTORS.forEach(function (f, fi) {
+      var fy = cardY + 30 + fi * 14;
+      var wPct = report.request.weightsPct[f.id] || 0;
+      drawCircle(rx + 14, fy - 2.5, 2.8, f.color);
+      drawText(f.label, rx + 21, fy, 7.6, 'F1', '#1e293b', 'left');
+      fillRect(rx + 128, fy - 6.5, 92, 6.5, '#e2e8f0');
+      fillRect(rx + 128, fy - 6.5, Math.max(1.5, (92 * wPct) / 100), 6.5, f.color);
+      drawText(wPct + '%', rx + 252, fy, 7.8, 'F2', '#0f172a', 'right');
+    });
+    curY = cardY + cardH + 12;
+
+    // 2. Executive Recommendation
+    sectionHeader('2. Executive Recommendation (#1 Wisest Part Selection)');
+    var w = report.winner;
+    if (w) {
+      var narrLines = wrapLines(report.executiveNarrative, CONTENT_W - 22, 8.0, 'F1');
+      var winBoxH = 52 + narrLines.length * 10.5;
+      fillRect(MARGIN, curY, CONTENT_W, winBoxH, '#ecfdf5');
+      strokeRect(MARGIN, curY, CONTENT_W, winBoxH, '#10b981', 1.0);
+      fillRect(MARGIN, curY, 4.5, winBoxH, '#10b981');
+
+      fillRect(MARGIN + 12, curY + 8, 92, 16, '#047857');
+      drawText('#1 WISEST  ' + w.trade.totalScore + '/100', MARGIN + 58, curY + 19, 8.0, 'F2', '#ffffff', 'center');
+      drawText(w.pin, MARGIN + 114, curY + 19.5, 10.5, 'F4', '#064e3b', 'left');
+      var wSpecsTop = 'MIL-PRF-' + w.specId + ' (' + w.dielectric + ')  |  Case ' + w.caseId + ' (' + w.volMm3 + ' mm3)  |  ' + w.voltage + 'V (' + w.metrics.deratingPct + '% ' + w.metrics.deratingStatus + ')';
+      drawText(wSpecsTop, MARGIN + CONTENT_W - 10, curY + 19, 7.6, 'F2', '#065f46', 'right');
+
+      var wTelemetry = 'Nom ' + formatPf(w.pf) + ' -> C_eff ' + formatPf(w.metrics.effectiveCapPf) + ' @ ' + report.request.railV + 'V (' + w.metrics.dcBiasRetPct + '%)   |   ESR ' + w.metrics.esrMohm + ' mOhm   |   ESL ' + w.metrics.eslNh + ' nH   |   SRF ' + w.metrics.srfMhz + ' MHz   |   QPL: ' + w.vendors.map(function (vk) { return CAP_VENDORS[vk].code; }).join(',') + ' (' + w.costTier + ')';
+      drawText(wTelemetry, MARGIN + 12, curY + 36, 7.5, 'F1', '#1e293b', 'left');
+      drawLine(MARGIN + 12, curY + 42, MARGIN + CONTENT_W - 12, curY + 42, '#a7f3d0', 0.6);
+
+      narrLines.forEach(function (ln, li) {
+        drawText(ln, MARGIN + 12, curY + 53 + li * 10.5, 8.0, 'F1', '#0f172a', 'left');
+      });
+      curY += winBoxH + 12;
+    }
+
+    // 3. Visual Trade Study Analysis (Left Stacked Bars + Right 5-Axis Radar)
+    sectionHeader('3. Visual Trade Study Analysis');
+    var visY = curY;
+    var visRows = report.candidates.slice(0, 8);
+    var visH = Math.max(198, 42 + visRows.length * 19 + 18);
+    var leftW = 308;
+    var rightW = 220;
+    var rightX = MARGIN + leftW + 12;
+
+    fillRect(MARGIN, visY, leftW, visH, '#f8fafc');
+    strokeRect(MARGIN, visY, leftW, visH, '#cbd5e1', 0.7);
+    fillRect(rightX, visY, rightW, visH, '#f8fafc');
+    strokeRect(rightX, visY, rightW, visH, '#cbd5e1', 0.7);
+
+    drawText('Weighted Composite Bar Breakdown (0-100 pts)', MARGIN + 10, visY + 14, 8.5, 'F2', '#1e293b', 'left');
+    visRows.forEach(function (cand, idx) {
+      var ry = visY + 26 + idx * 19;
+      if (idx === 0) fillRect(MARGIN + 5, ry - 2, leftW - 10, 17, '#ecfdf5');
+      drawText('#' + cand.rank + ' ' + cand.specId + ' ' + cand.caseId + ' ' + formatPf(cand.pf), MARGIN + 9, ry + 7, 7.2, idx === 0 ? 'F2' : 'F1', '#0f172a', 'left');
+      drawText(cand.voltage + 'V | ' + cand.metrics.esrMohm + 'mOhm | ' + cand.costTier, MARGIN + 9, ry + 13.5, 6.1, 'F1', '#64748b', 'left');
+
+      var barX = MARGIN + 124;
+      var barMaxW = 142;
+      fillRect(barX, ry + 2.5, barMaxW, 9.5, '#e2e8f0');
+      var curBarX = barX;
+      TRADE_FACTORS.forEach(function (f) {
+        var segW = (barMaxW * (cand.trade.contrib[f.id] || 0)) / 100;
+        if (segW > 0.3) {
+          fillRect(curBarX, ry + 2.5, segW, 9.5, f.color);
+          curBarX += segW;
+        }
+      });
+      drawText(String(cand.trade.totalScore), MARGIN + leftW - 10, ry + 10, 7.8, 'F2', idx === 0 ? '#047857' : '#0f172a', 'right');
+    });
+
+    var legY = visY + visH - 10;
+    TRADE_FACTORS.forEach(function (f, fi) {
+      var lx = MARGIN + 10 + fi * 59;
+      fillRect(lx, legY - 5.5, 6.5, 6.5, f.color);
+      drawText(f.shortLabel, lx + 9, legY, 6.5, 'F1', '#475569', 'left');
+    });
+
+    // Right Radar Plot
+    drawText('Top 3 Profile Radar (0-100)', rightX + 10, visY + 14, 8.5, 'F2', '#1e293b', 'left');
+    var rcx = rightX + rightW / 2;
+    var rcy = visY + 96;
+    var rad = 58;
+    function rPt(ai, v01) {
+      var ang = -Math.PI / 2 + (ai * 2 * Math.PI) / 5;
+      return [rcx + rad * v01 * Math.cos(ang), rcy + rad * v01 * Math.sin(ang)];
+    }
+    [0.25, 0.5, 0.75, 1.0].forEach(function (ring) {
+      drawPolygon(TRADE_FACTORS.map(function (_, ai) { return rPt(ai, ring); }), '#cbd5e1', ring === 1 ? 0.9 : 0.6);
+    });
+    TRADE_FACTORS.forEach(function (f, ai) {
+      var oPt = rPt(ai, 1.0);
+      drawLine(rcx, rcy, oPt[0], oPt[1], '#cbd5e1', 0.6);
+      var lPt = rPt(ai, 1.24);
+      var al = lPt[0] < rcx - 12 ? 'right' : (lPt[0] > rcx + 12 ? 'left' : 'center');
+      drawText(f.shortLabel, lPt[0], lPt[1] + 2, 6.8, 'F2', f.color, al);
+    });
+    var rStyles = [
+      { stroke: '#10b981', dash: '', lw: 1.7 },
+      { stroke: '#3b82f6', dash: '3 2', lw: 1.2 },
+      { stroke: '#f59e0b', dash: '1.5 2', lw: 1.1 }
+    ];
+    var top3 = report.candidates.slice(0, 3);
+    for (var ti = top3.length - 1; ti >= 0; ti -= 1) {
+      var tc = top3[ti];
+      var st = rStyles[ti];
+      var pPts = TRADE_FACTORS.map(function (f, ai) { return rPt(ai, (tc.trade.scores[f.id] || 0) / 100); });
+      drawPolygon(pPts, st.stroke, st.lw, st.stroke, st.dash, 'GS1');
+      pPts.forEach(function (pt) { drawCircle(pt[0], pt[1], ti === 0 ? 2.2 : 1.7, st.stroke); });
+    }
+    top3.forEach(function (tc, ti) {
+      var ly = visY + visH - 36 + ti * 11;
+      drawLine(rightX + 12, ly - 2.5, rightX + 26, ly - 2.5, rStyles[ti].stroke, rStyles[ti].lw, rStyles[ti].dash);
+      drawText('#' + tc.rank + ' ' + tc.specId + ' ' + tc.caseId + ' ' + formatPf(tc.pf) + ' (' + tc.trade.totalScore + ' pts)', rightX + 30, ly, 6.8, ti === 0 ? 'F2' : 'F1', '#1e293b', 'left');
+    });
+
+    curY = visY + visH + 12;
+
+    // 4. Best-in-Class Axis Leaders
+    sectionHeader('4. Best-in-Class Axis Leaders');
+    var leaderW = 103.2;
+    var leaderGap = 6;
+    var leaderH = 48;
+    report.axisLeaders.forEach(function (alItem, ai) {
+      var lx = MARGIN + ai * (leaderW + leaderGap);
+      fillRect(lx, curY, leaderW, leaderH, '#f8fafc');
+      strokeRect(lx, curY, leaderW, leaderH, '#cbd5e1', 0.7);
+      fillRect(lx, curY, leaderW, 3, alItem.color);
+      drawText(alItem.shortLabel + ' (' + alItem.weightPct + '%)', lx + 5, curY + 13, 6.9, 'F2', '#1e293b', 'left');
+      drawText(alItem.score + '/100', lx + leaderW - 5, curY + 13, 6.9, 'F2', '#0f172a', 'right');
+      drawText(alItem.leaderSpec, lx + 5, curY + 25, 7.2, 'F2', '#0f172a', 'left');
+      drawText(alItem.metricStr, lx + 5, curY + 36, 6.4, 'F1', '#475569', 'left');
+    });
+    curY += leaderH + 10;
+
+    // ---- PAGE 2: Quantitative Matrix, Thought Process, Methodology, Risks & Sign-Off ----
+    openContinuationPage();
+
+    sectionHeader('5. Complete Candidate Quantitative Trade Matrix');
+    var cols = [
+      { key: 'rank', lbl: '#', w: 18, align: 'center' },
+      { key: 'pin', lbl: 'MIL-Spec PIN / Spec', w: 118, align: 'left' },
+      { key: 'pkg', lbl: 'Case / mm3', w: 48, align: 'left' },
+      { key: 'volt', lbl: 'V / Derate', w: 50, align: 'left' },
+      { key: 'cap', lbl: 'Nom -> Ceff', w: 58, align: 'left' },
+      { key: 'rf', lbl: 'ESR / ESL / SRF', w: 68, align: 'left' },
+      { key: 'qpl', lbl: 'QPL / Est', w: 40, align: 'left' },
+      { key: 'der', lbl: 'Der', w: 23, align: 'right' },
+      { key: 'cv', lbl: 'C/V', w: 23, align: 'right' },
+      { key: 'perf', lbl: 'RF', w: 23, align: 'right' },
+      { key: 'cost', lbl: 'Cost', w: 23, align: 'right' },
+      { key: 'src', lbl: 'Src', w: 22, align: 'right' },
+      { key: 'tot', lbl: 'Tot', w: 26, align: 'right' }
+    ];
+
+    function drawMatrixHeader() {
+      fillRect(MARGIN, curY, CONTENT_W, 18, '#1e293b');
+      var cx = MARGIN;
+      cols.forEach(function (col) {
+        var tx = col.align === 'right' ? (cx + col.w - 3) : (col.align === 'center' ? (cx + col.w / 2) : (cx + 3));
+        drawText(col.lbl, tx, curY + 12, 6.7, 'F2', '#f8fafc', col.align);
+        cx += col.w;
+      });
+      curY += 18;
+    }
+
+    drawMatrixHeader();
+    report.candidates.forEach(function (cand, idx) {
+      if (curY + 24 > MAX_Y) {
+        openContinuationPage();
+        drawMatrixHeader();
+      }
+      var rowH = 22;
+      var bg = idx === 0 ? '#ecfdf5' : (idx % 2 === 1 ? '#f8fafc' : '#ffffff');
+      fillRect(MARGIN, curY, CONTENT_W, rowH, bg);
+      strokeRect(MARGIN, curY, CONTENT_W, rowH, '#e2e8f0', 0.5);
+
+      var cx = MARGIN;
+      var line1Y = curY + 8.5;
+      var line2Y = curY + 17.5;
+      var vendStr = cand.vendors.map(function (vk) { return CAP_VENDORS[vk].code; }).join(',');
+
+      // #
+      drawText('#' + cand.rank, cx + cols[0].w / 2, curY + 13, 7.2, 'F2', idx === 0 ? '#047857' : '#0f172a', 'center');
+      cx += cols[0].w;
+      // PIN / Spec
+      drawText(cand.pin, cx + 3, line1Y, 6.8, 'F4', '#0f172a', 'left');
+      drawText('MIL-PRF-' + cand.specId + ' | ' + cand.dielectric, cx + 3, line2Y, 6.2, 'F1', '#64748b', 'left');
+      cx += cols[1].w;
+      // Case / mm3
+      drawText(cand.caseId, cx + 3, line1Y, 6.9, 'F2', '#0f172a', 'left');
+      drawText(cand.volMm3 + ' mm3', cx + 3, line2Y, 6.2, 'F1', '#64748b', 'left');
+      cx += cols[2].w;
+      // V / Derate
+      drawText(cand.voltage + 'V (' + cand.metrics.deratingPct + '%)', cx + 3, line1Y, 6.7, 'F1', '#0f172a', 'left');
+      drawText(cand.metrics.deratingStatus, cx + 3, line2Y, 6.2, 'F2', cand.metrics.deratingStatus === 'PASS' ? '#047857' : '#b45309', 'left');
+      cx += cols[3].w;
+      // Nom -> Ceff
+      drawText('Nom ' + formatPf(cand.pf), cx + 3, line1Y, 6.7, 'F1', '#0f172a', 'left');
+      drawText('Ceff ' + formatPf(cand.metrics.effectiveCapPf), cx + 3, line2Y, 6.2, 'F1', cand.meetsEffectiveCap ? '#047857' : '#b45309', 'left');
+      cx += cols[4].w;
+      // ESR / ESL / SRF
+      drawText(cand.metrics.esrMohm + ' mOhm | ' + cand.metrics.eslNh + ' nH', cx + 3, line1Y, 6.6, 'F1', '#0f172a', 'left');
+      drawText('SRF ' + cand.metrics.srfMhz + ' MHz', cx + 3, line2Y, 6.2, 'F1', '#64748b', 'left');
+      cx += cols[5].w;
+      // QPL / Cost
+      drawText(vendStr + ' (' + cand.vendors.length + ')', cx + 3, line1Y, 6.7, 'F2', '#0f172a', 'left');
+      drawText(cand.costTier + ' (' + cand.costIndex + 'x)', cx + 3, line2Y, 6.2, 'F1', '#64748b', 'left');
+      cx += cols[6].w;
+
+      // Normalized Factor Scores & Total
+      var scoreKeys = ['derating', 'density', 'performance', 'cost', 'supply'];
+      scoreKeys.forEach(function (sk, si) {
+        var cw = cols[7 + si].w;
+        drawText(String(cand.trade.scores[sk]), cx + cw - 3, line1Y, 6.9, 'F1', '#0f172a', 'right');
+        drawText('+' + cand.trade.contrib[sk], cx + cw - 3, line2Y, 5.8, 'F1', '#64748b', 'right');
+        cx += cw;
+      });
+      drawText(String(cand.trade.totalScore), cx + cols[12].w - 3, curY + 13, 8.0, 'F2', idx === 0 ? '#047857' : '#0f172a', 'right');
+
+      curY += rowH;
+    });
+    curY += 12;
+
+    // 6. Engineering Thought Process & Head-to-Head Trade-Offs
+    sectionHeader('6. Engineering Thought Process & Head-to-Head Trade-Offs');
+    if (report.headToHead.length) {
+      report.headToHead.forEach(function (h) {
+        var advLines = wrapLines('Winner Gains: ' + h.advantages, CONTENT_W - 18, 7.4, 'F1');
+        var trdLines = wrapLines('Accepted Trade-Offs: ' + h.tradeoffs, CONTENT_W - 18, 7.4, 'F1');
+        var phyLines = wrapLines('Physical Delta: ' + h.physicalDelta, CONTENT_W - 18, 7.1, 'F1');
+        var hBoxH = 22 + (advLines.length + trdLines.length + phyLines.length) * 9.8;
+        ensureSpace(hBoxH + 6);
+        fillRect(MARGIN, curY, CONTENT_W, hBoxH, '#f8fafc');
+        strokeRect(MARGIN, curY, CONTENT_W, hBoxH, '#cbd5e1', 0.7);
+        fillRect(MARGIN, curY, 3, hBoxH, '#3b82f6');
+        drawText(h.title, MARGIN + 10, curY + 12, 8.2, 'F2', '#0f172a', 'left');
+        var textY = curY + 23;
+        advLines.forEach(function (ln) { drawText(ln, MARGIN + 10, textY, 7.4, 'F1', '#065f46', 'left'); textY += 9.8; });
+        trdLines.forEach(function (ln) { drawText(ln, MARGIN + 10, textY, 7.4, 'F1', '#92400e', 'left'); textY += 9.8; });
+        phyLines.forEach(function (ln) { drawText(ln, MARGIN + 10, textY, 7.1, 'F1', '#475569', 'left'); textY += 9.8; });
+        curY += hBoxH + 7;
+      });
+    } else {
+      ensureSpace(22);
+      drawText('Single qualified candidate matched current constraints; no head-to-head challenger comparison required.', MARGIN, curY + 11, 7.8, 'F1', '#475569', 'left');
+      curY += 20;
+    }
+    curY += 6;
+
+    // 7. Scoring Methodology & Physical Modeling Basis
+    sectionHeader('7. Scoring Methodology & Physical Modeling Basis');
+    ensureSpace(22);
+    fillRect(MARGIN, curY, CONTENT_W, 16, '#1e293b');
+    drawText('Factor', MARGIN + 6, curY + 11, 7.2, 'F2', '#f8fafc', 'left');
+    drawText('Wt %', MARGIN + 126, curY + 11, 7.2, 'F2', '#f8fafc', 'right');
+    drawText('Normalized 0-100 Scoring Model & Engineering Rationale', MARGIN + 138, curY + 11, 7.2, 'F2', '#f8fafc', 'left');
+    curY += 16;
+
+    report.methodology.forEach(function (mRow, mi) {
+      var bLines = wrapLines(mRow.basis, CONTENT_W - 146, 7.2, 'F1');
+      var mH = Math.max(20, 8 + bLines.length * 9.5);
+      ensureSpace(mH);
+      fillRect(MARGIN, curY, CONTENT_W, mH, mi % 2 === 0 ? '#f8fafc' : '#ffffff');
+      strokeRect(MARGIN, curY, CONTENT_W, mH, '#e2e8f0', 0.5);
+      drawCircle(MARGIN + 9, curY + 9, 2.5, mRow.color);
+      drawText(mRow.label, MARGIN + 15, curY + 11.5, 7.4, 'F2', '#0f172a', 'left');
+      drawText(mRow.weightPct + '%', MARGIN + 126, curY + 11.5, 7.5, 'F2', '#0f172a', 'right');
+      bLines.forEach(function (ln, li) {
+        drawText(ln, MARGIN + 138, curY + 11 + li * 9.5, 7.2, 'F1', '#334155', 'left');
+      });
+      curY += mH;
+    });
+    curY += 12;
+
+    // 8. Design-Review Risk Advisories & Sign-Off
+    sectionHeader('8. Design-Review Risk Advisories & Approval Sign-Off');
+    report.riskAdvisories.forEach(function (adv) {
+      var aLines = wrapLines('- ' + adv, CONTENT_W - 14, 7.5, 'F1');
+      var aH = 4 + aLines.length * 9.8;
+      ensureSpace(aH);
+      aLines.forEach(function (ln, li) {
+        drawText(ln, MARGIN + 6, curY + 9 + li * 9.8, 7.5, 'F1', '#1e293b', 'left');
+      });
+      curY += aH + 2;
+    });
+
+    curY += 6;
+    ensureSpace(44);
+    fillRect(MARGIN, curY, CONTENT_W, 38, '#f8fafc');
+    strokeRect(MARGIN, curY, CONTENT_W, 38, '#94a3b8', 0.8);
+    var signCols = ['Prepared By (Design)', 'Parts Engineering', 'Reliability / QA', 'Date / Doc Rev'];
+    signCols.forEach(function (sc, si) {
+      var sx = MARGIN + si * (CONTENT_W / 4);
+      if (si > 0) drawLine(sx, curY, sx, curY + 38, '#cbd5e1', 0.6);
+      drawText(sc, sx + 8, curY + 12, 6.9, 'F2', '#475569', 'left');
+      drawLine(sx + 8, curY + 30, sx + (CONTENT_W / 4) - 8, curY + 30, '#cbd5e1', 0.6);
+    });
+
+    // Stamp page footers with exact total page count
+    var totalPages = pages.length;
+    pages.forEach(function (pgCmds, pIdx) {
+      curCmds = pgCmds;
+      drawLine(MARGIN, 754, MARGIN + CONTENT_W, 754, '#cbd5e1', 0.6);
+      drawText('DLA MilSpec Finder  |  Smart Capacitor Trade Study  |  Verify final procurement against current QPL/QML', MARGIN, 767, 7.0, 'F1', '#64748b', 'left');
+      drawText('Page ' + (pIdx + 1) + ' of ' + totalPages, PAGE_W - MARGIN, 767, 7.2, 'F2', '#334155', 'right');
+    });
+
+    // Assemble %PDF-1.4 binary with exact ASCII byte lengths and xref table
+    function toAsciiBytes(str) {
+      var arr = new Uint8Array(str.length);
+      for (var i = 0; i < str.length; i += 1) {
+        arr[i] = str.charCodeAt(i) & 0x7f;
+      }
+      return arr;
+    }
+
+    var pageObjStart = 9;
+    var pageKids = [];
+    for (var pi = 0; pi < pages.length; pi += 1) {
+      pageKids.push((pageObjStart + pi * 2) + ' 0 R');
+    }
+
+    var objStrings = [];
+    objStrings[1] = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+    objStrings[2] = '2 0 obj\n<< /Type /Pages /Kids [' + pageKids.join(' ') + '] /Count ' + pages.length + ' >>\nendobj\n';
+    objStrings[3] = '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
+    objStrings[4] = '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n';
+    objStrings[5] = '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n';
+    objStrings[6] = '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>\nendobj\n';
+    objStrings[7] = '7 0 obj\n<< /Type /ExtGState /ca 1 /CA 1 >>\nendobj\n';
+    objStrings[8] = '8 0 obj\n<< /Type /ExtGState /ca 0.22 /CA 1 >>\nendobj\n';
+
+    pages.forEach(function (pgCmds, pIdx) {
+      var pgObjNum = pageObjStart + pIdx * 2;
+      var stObjNum = pgObjNum + 1;
+      var streamBody = pgCmds.join('');
+      var streamBytesLen = streamBody.length;
+      objStrings[pgObjNum] = pgObjNum + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> /ExtGState << /GS0 7 0 R /GS1 8 0 R >> >> /Contents ' + stObjNum + ' 0 R >>\nendobj\n';
+      objStrings[stObjNum] = stObjNum + ' 0 obj\n<< /Length ' + streamBytesLen + ' >>\nstream\n' + streamBody + 'endstream\nendobj\n';
+    });
+
+    var chunks = [];
+    var header = '%PDF-1.4\n%\x25\x25DLA\n';
+    chunks.push(toAsciiBytes(header));
+    var bytePos = chunks[0].length;
+    var offsets = [0];
+
+    for (var oi = 1; oi < objStrings.length; oi += 1) {
+      offsets[oi] = bytePos;
+      var oBytes = toAsciiBytes(objStrings[oi]);
+      chunks.push(oBytes);
+      bytePos += oBytes.length;
+    }
+
+    var xrefStart = bytePos;
+    var xrefLines = ['xref\n', '0 ' + objStrings.length + '\n', '0000000000 65535 f \n'];
+    for (var xi = 1; xi < objStrings.length; xi += 1) {
+      var offStr = String(offsets[xi]);
+      while (offStr.length < 10) offStr = '0' + offStr;
+      xrefLines.push(offStr + ' 00000 n \n');
+    }
+    var trailer = 'trailer\n<< /Size ' + objStrings.length + ' /Root 1 0 R >>\nstartxref\n' + xrefStart + '\n%%EOF\n';
+    chunks.push(toAsciiBytes(xrefLines.join('') + trailer));
+    bytePos += chunks[chunks.length - 1].length;
+
+    var finalPdf = new Uint8Array(bytePos);
+    var writePos = 0;
+    chunks.forEach(function (ch) {
+      finalPdf.set(ch, writePos);
+      writePos += ch.length;
+    });
+    return finalPdf;
+  }
+
   function exportEngineeringSummaryMarkdown(cfg, op, compareList) {
     var pinObj = buildMilSpecPin(cfg);
     var m = computeOperatingMetrics(cfg, op);
@@ -2307,6 +3078,34 @@
     renderMatrixTable();
   }
 
+  function downloadTradeStudyPdf(triggerBtn) {
+    var matches = findMatchingCapacitors(uiState.finder);
+    if (!matches.length) {
+      if (triggerBtn) {
+        var emptyOrig = triggerBtn.textContent;
+        triggerBtn.textContent = 'No matches to export';
+        setTimeout(function () { triggerBtn.textContent = emptyOrig; }, 1400);
+      }
+      return;
+    }
+    var bytes = buildTradeStudyPdfBytes(uiState.finder, matches);
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var capSlug = formatPf(Math.round(Math.max(0.000001, Number(uiState.finder.minEffUf) || 0.47) * 1e9) / 1e3).replace(/\s+/g, '').replace(/[^a-zA-Z0-9._-]/g, '');
+    a.href = url;
+    a.download = 'mil-spec-cap-trade-study-' + capSlug + '-' + uiState.finder.railV + 'V.pdf';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    if (triggerBtn) {
+      var origLbl = triggerBtn.textContent;
+      triggerBtn.textContent = '✓ Exported PDF';
+      setTimeout(function () { triggerBtn.textContent = origLbl; }, 1500);
+    }
+  }
+
   function renderTradeStudyVisual(matches, targetPf) {
     var box = document.getElementById('capmFinderTradeStudy');
     if (!box) return;
@@ -2338,8 +3137,12 @@
     cmpTopBtn.addEventListener('click', function () {
       matches.slice(0, 3).forEach(function (m) { pinCandidate(m.cfg); });
     });
+    var pdfWinBtn = el('button', 'export-button capm-trade-win-pdf-btn', 'Export PDF Report');
+    pdfWinBtn.type = 'button';
+    pdfWinBtn.addEventListener('click', function () { downloadTradeStudyPdf(pdfWinBtn); });
     winAct.appendChild(loadWinBtn);
     winAct.appendChild(cmpTopBtn);
+    winAct.appendChild(pdfWinBtn);
     winBanner.appendChild(winAct);
     box.appendChild(winBanner);
 
@@ -2476,6 +3279,8 @@
     out.textContent = '';
 
     var matches = findMatchingCapacitors(uiState.finder);
+    var pdfBtn = document.getElementById('capmExportTradePdfBtn');
+    if (pdfBtn) pdfBtn.disabled = !matches.length;
     var targetUf = Math.max(0.000001, Number(uiState.finder.minEffUf) || 0.47);
     var targetPf = Math.round(targetUf * 1e9) / 1e3;
     renderTradeStudyVisual(matches, targetPf);
@@ -3871,6 +4676,12 @@
     bindFinderControl('capmFindMulti', 'change', function (n) { uiState.finder.multiSourceOnly = Boolean(n.checked); });
     bindFinderControl('capmFindAllowTa', 'change', function (n) { uiState.finder.allowTantalum = Boolean(n.checked); });
     bindFinderControl('capmFindC0g', 'change', function (n) { uiState.finder.requireC0g = Boolean(n.checked); });
+    var exportTradePdfBtn = document.getElementById('capmExportTradePdfBtn');
+    if (exportTradePdfBtn) {
+      exportTradePdfBtn.addEventListener('click', function () {
+        downloadTradeStudyPdf(exportTradePdfBtn);
+      });
+    }
 
     // Bind Compare Tray & Summary Markdown Export
     var pinCmpBtn = document.getElementById('capmPinCompareBtn');
@@ -3947,6 +4758,8 @@
     TRADE_PRESETS: TRADE_PRESETS,
     scoreTradeCandidates: scoreTradeCandidates,
     findMatchingCapacitors: findMatchingCapacitors,
+    buildTradeStudyReportData: buildTradeStudyReportData,
+    buildTradeStudyPdfBytes: buildTradeStudyPdfBytes,
     exportEngineeringSummaryMarkdown: exportEngineeringSummaryMarkdown,
     exportMatrixCsv: exportMatrixCsv,
     getCurrentSelection: getCurrentSelection,

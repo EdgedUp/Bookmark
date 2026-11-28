@@ -4603,8 +4603,26 @@ body.is-capmatrix-fs-open .tools-card {
   padding: 12px 14px;
   margin-bottom: 14px;
 }
+.capm-finder-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
 .capm-finder-head-bar h3 { margin: 0 0 2px; font-size: 14px; }
-.capm-finder-head-bar p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.capm-finder-head-bar p { margin: 0; font-size: 12px; color: var(--muted); }
+.capm-finder-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.capm-finder-head-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .capm-finder-controls {
   display: flex;
   flex-wrap: wrap;

@@ -1043,6 +1043,43 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   const c0gMatches = Cap.findMatchingCapacitors({ minEffUf: 0.01, railV: 12, maxCaseId: '1210', tier: 'space_l1', requireC0g: true });
   assert.ok(c0gMatches.length >= 1 && c0gMatches.every((m) => m.dielectric === 'E1' || m.dielectric === 'BP'));
 
+  // Dynamic Trade Study report data & vector PDF export validation
+  const tradeReq = { minEffUf: 1, railV: 12, maxCaseId: '1812', tier: 'space_l1', allowTantalum: true, tradePreset: 'balanced', weights: Cap.TRADE_PRESETS[0].weights };
+  const tradeData = Cap.buildTradeStudyReportData(tradeReq, exactOneUfMatches);
+  assert.ok(tradeData.winner && tradeData.winner.pin === exactOneUfMatches[0].pin);
+  assert.equal(tradeData.axisLeaders.length, 5);
+  assert.ok(tradeData.headToHead.length >= 2);
+  assert.equal(tradeData.methodology.length, 5);
+  assert.ok(tradeData.riskAdvisories.length >= 1);
+
+  const pdfBytes = Cap.buildTradeStudyPdfBytes(tradeReq, exactOneUfMatches);
+  assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 4000, 'Expected substantial multi-page vector PDF output');
+  const pdfAscii = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(pdfAscii.startsWith('%PDF-1.4\n'), 'PDF must begin with %PDF-1.4');
+  assert.ok(pdfAscii.trimEnd().endsWith('%%EOF'), 'PDF must end with %%EOF');
+  assert.match(pdfAscii, /\/Count\s+[2-9]/, 'PDF should span >= 2 pages');
+  assert.ok(pdfAscii.includes(tradeData.winner.pin));
+  assert.ok(pdfAscii.includes('Engineering Thought Process'));
+  assert.ok(pdfAscii.includes('Scoring Methodology'));
+
+  const startXrefMatch = /startxref\s+(\d+)\s+%%EOF/.exec(pdfAscii);
+  assert.ok(startXrefMatch, 'PDF must contain startxref pointer');
+  const xrefPos = Number(startXrefMatch[1]);
+  assert.equal(pdfAscii.slice(xrefPos, xrefPos + 4), 'xref', 'startxref must point directly to xref keyword');
+  const xrefSection = pdfAscii.slice(xrefPos, startXrefMatch.index);
+  const entryRegex = /^(\d{10}) (\d{5}) ([nf]) /gm;
+  const entries = [];
+  let em;
+  while ((em = entryRegex.exec(xrefSection)) !== null) {
+    entries.push({ off: Number(em[1]), gen: em[2], flag: em[3] });
+  }
+  assert.ok(entries.length >= 13, 'Expected full catalog + font + gs + multi-page xref entries');
+  for (let ei = 1; ei < entries.length; ei += 1) {
+    assert.equal(entries[ei].flag, 'n');
+    const objHeader = pdfAscii.slice(entries[ei].off, entries[ei].off + 12);
+    assert.ok(objHeader.startsWith(`${ei} 0 obj`), `xref object ${ei} offset mismatch: saw ${JSON.stringify(objHeader)}`);
+  }
+
   // Markdown summary & compare export
   const mdOut = Cap.exportEngineeringSummaryMarkdown(
     { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000 },

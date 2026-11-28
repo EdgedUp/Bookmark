@@ -753,6 +753,15 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
         findModeEl.dispatchEvent(new Event('change'));
         await sleep(40);
       }
+
+      const exportTradePdfBtn = document.getElementById('capmExportTradePdfBtn');
+      const livePdfBytes = window.CapDatasheet.buildTradeStudyPdfBytes({ minEffUf: 0.47, railV: 12, maxCaseId: '1206', tier: 'space_l1' });
+      const livePdfHead = Array.from(livePdfBytes.slice(0, 8)).map((b) => String.fromCharCode(b)).join('');
+      if (exportTradePdfBtn) exportTradePdfBtn.click();
+      await sleep(50);
+      out.capmTradePdfBtnPresent = Boolean(exportTradePdfBtn && !exportTradePdfBtn.disabled);
+      out.capmTradePdfValidHeader = livePdfHead.startsWith('%PDF-1.4') && livePdfBytes.length > 4000;
+      out.capmTradePdfBtnFeedback = exportTradePdfBtn ? exportTradePdfBtn.textContent : '';
       const seedCmp = document.getElementById('capmSeedCompareBtn');
       if (seedCmp) seedCmp.click();
       await sleep(50);
@@ -905,6 +914,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmTradeRadarPresent, true);
     assert.equal(result.capmTradeRfPresetActive, true);
     assert.equal(result.capmFinderEffStrictOk, true);
+    assert.equal(result.capmTradePdfBtnPresent, true);
+    assert.equal(result.capmTradePdfValidHeader, true);
+    assert.match(result.capmTradePdfBtnFeedback, /Exported PDF/);
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);
