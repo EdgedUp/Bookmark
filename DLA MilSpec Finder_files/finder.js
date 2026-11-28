@@ -1374,6 +1374,7 @@
 
   function activatePrimaryTab(tabId, focusTab) {
     activeTabId = tabId;
+    document.body.classList.toggle('is-capmatrix-wide', tabId === 'tab-capmatrix');
     primaryTabs.forEach(function (tab) {
       var selected = tab.id === tabId;
       tab.setAttribute('aria-selected', selected ? 'true' : 'false');

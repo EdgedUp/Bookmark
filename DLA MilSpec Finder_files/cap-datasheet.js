@@ -690,8 +690,24 @@
       packaging: ''
     },
     disparityVoltage: 50,
-    disparityDiel: 'X7R'
+    disparityDiel: 'X7R',
+    matrixView: 'byVoltage',
+    selectedVoltage: 50,
+    selectedCaseView: '1206',
+    capDecade: 'all',
+    compactMode: false,
+    isFullscreen: false
   };
+
+  function matchesCapDecade(pf, decade) {
+    if (!decade || decade === 'all') return true;
+    if (decade === 'pf') return pf < 1000;
+    if (decade === 'nf_low') return pf >= 1000 && pf < 100000;
+    if (decade === 'nf_high') return pf >= 100000 && pf < 1000000;
+    if (decade === 'uf_low') return pf >= 1000000 && pf < 22000000;
+    if (decade === 'uf_high') return pf >= 22000000;
+    return true;
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -832,6 +848,8 @@
     var built = buildMilSpecPin(b);
     var pinOut = document.getElementById('capmPinOutput');
     if (pinOut) pinOut.textContent = built.pin;
+    var fsPinOut = document.getElementById('capmFsPin');
+    if (fsPinOut) fsPinOut.textContent = built.pin;
     var specOut = document.getElementById('capmPinSpecLabel');
     if (specOut) specOut.textContent = built.specLabel;
 
@@ -874,6 +892,135 @@
     return true;
   }
 
+  function toggleFullscreen(forceState) {
+    var sec = document.getElementById('capmMatrixSection');
+    var bar = document.getElementById('capmFullscreenBar');
+    if (!sec) return;
+    uiState.isFullscreen = typeof forceState === 'boolean' ? forceState : !uiState.isFullscreen;
+    sec.classList.toggle('is-fullscreen', uiState.isFullscreen);
+    if (bar) bar.hidden = !uiState.isFullscreen;
+    renderMatrixToolbar();
+  }
+
+  function renderMatrixToolbar() {
+    var tb = document.getElementById('capmMatrixToolbar');
+    if (!tb) return;
+    tb.textContent = '';
+
+    // Row 1: View Mode switcher + Density + Fullscreen
+    var row1 = el('div', 'capm-toolbar-row');
+    var viewGroup = el('div', 'capm-toolbar-group');
+    viewGroup.appendChild(el('span', 'capm-toolbar-lbl', 'Matrix Layout:'));
+    [
+      { id: 'byVoltage', label: 'By Voltage (7 Cases · No H-Scroll)' },
+      { id: 'byCase', label: 'By Case Size (All Volts · No H-Scroll)' },
+      { id: 'fullGrid', label: 'Full AVX/KEMET Grid (All × All)' }
+    ].forEach(function (vw) {
+      var active = uiState.matrixView === vw.id;
+      var btn = el('button', 'precap-stage-btn' + (active ? ' is-active' : ''), vw.label);
+      btn.type = 'button';
+      btn.setAttribute('data-capm-view', vw.id);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        uiState.matrixView = vw.id;
+        renderMatrixToolbar();
+        renderMatrixTable();
+      });
+      viewGroup.appendChild(btn);
+    });
+    row1.appendChild(viewGroup);
+
+    var actGroup = el('div', 'capm-toolbar-actions');
+    var cmpBtn = el('button', 'precap-stage-btn' + (uiState.compactMode ? ' is-active' : ''), 'Compact Density');
+    cmpBtn.type = 'button';
+    cmpBtn.id = 'capmCompactBtn';
+    cmpBtn.setAttribute('aria-pressed', uiState.compactMode ? 'true' : 'false');
+    cmpBtn.addEventListener('click', function () {
+      uiState.compactMode = !uiState.compactMode;
+      renderMatrixToolbar();
+      renderMatrixTable();
+    });
+    actGroup.appendChild(cmpBtn);
+
+    var fsBtn = el('button', 'export-button capm-fs-btn', uiState.isFullscreen ? '✕ Exit Fullscreen' : '⤢ Expand Fullscreen');
+    fsBtn.type = 'button';
+    fsBtn.id = 'capmFullscreenBtn';
+    fsBtn.addEventListener('click', function () { toggleFullscreen(); });
+    actGroup.appendChild(fsBtn);
+    row1.appendChild(actGroup);
+    tb.appendChild(row1);
+
+    // Row 2: Contextual Quick Picker (Voltages or Case Sizes)
+    if (uiState.matrixView === 'byVoltage') {
+      var row2v = el('div', 'capm-toolbar-row');
+      row2v.appendChild(el('span', 'capm-toolbar-lbl', 'Pick Voltage Rail:'));
+      [
+        { v: 10, lbl: '10V' },
+        { v: 16, lbl: '16V* (15V Ta)' },
+        { v: 25, lbl: '25V* (20V Ta)' },
+        { v: 50, lbl: '50V* (35V Ta)' },
+        { v: 100, lbl: '100V' },
+        { v: 200, lbl: '200V' }
+      ].forEach(function (vo) {
+        var act = uiState.selectedVoltage === vo.v;
+        var vb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), vo.lbl);
+        vb.type = 'button';
+        vb.setAttribute('data-capm-pick-volt', String(vo.v));
+        vb.setAttribute('aria-pressed', act ? 'true' : 'false');
+        vb.addEventListener('click', function () {
+          uiState.selectedVoltage = vo.v;
+          renderMatrixToolbar();
+          renderMatrixTable();
+        });
+        row2v.appendChild(vb);
+      });
+      tb.appendChild(row2v);
+    } else if (uiState.matrixView === 'byCase') {
+      var row2c = el('div', 'capm-toolbar-row');
+      row2c.appendChild(el('span', 'capm-toolbar-lbl', 'Pick Case Size:'));
+      CAP_CASE_COLUMNS.forEach(function (cc) {
+        var act = uiState.selectedCaseView === cc.id;
+        var lbl = cc.label + (cc.cdr ? ' (' + cc.cdr + ')' : '');
+        var cb = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), lbl);
+        cb.type = 'button';
+        cb.setAttribute('data-capm-pick-case', cc.id);
+        cb.setAttribute('aria-pressed', act ? 'true' : 'false');
+        cb.addEventListener('click', function () {
+          uiState.selectedCaseView = cc.id;
+          renderMatrixToolbar();
+          renderMatrixTable();
+        });
+        row2c.appendChild(cb);
+      });
+      tb.appendChild(row2c);
+    }
+
+    // Row 3: Capacitance Decade Quick Filter
+    var row3 = el('div', 'capm-toolbar-row');
+    row3.appendChild(el('span', 'capm-toolbar-lbl', 'Capacitance Range:'));
+    [
+      { id: 'all', label: 'All Caps' },
+      { id: 'pf', label: 'pF (1–680 pF)' },
+      { id: 'nf_low', label: 'nF (1–68 nF)' },
+      { id: 'nf_high', label: 'Sub-µF (100–680 nF)' },
+      { id: 'uf_low', label: 'µF (1–15 µF)' },
+      { id: 'uf_high', label: 'Bulk (22–220 µF)' }
+    ].forEach(function (dec) {
+      var act = uiState.capDecade === dec.id;
+      var db = el('button', 'precap-stage-btn' + (act ? ' is-active' : ''), dec.label);
+      db.type = 'button';
+      db.setAttribute('data-capm-decade', dec.id);
+      db.setAttribute('aria-pressed', act ? 'true' : 'false');
+      db.addEventListener('click', function () {
+        uiState.capDecade = dec.id;
+        renderMatrixToolbar();
+        renderMatrixTable();
+      });
+      row3.appendChild(db);
+    });
+    tb.appendChild(row3);
+  }
+
   function renderMatrixTable() {
     var wrap = document.getElementById('capmMatrixWrap');
     if (!wrap) return;
@@ -881,16 +1028,38 @@
 
     var f = uiState.filters;
     var q = String(f.query || '').trim().toLowerCase();
-    var visibleCols = CAP_CASE_COLUMNS.filter(function (c) {
-      return f.caseId === 'all' || c.id === f.caseId;
-    }).map(function (c) {
-      return {
-        col: c,
-        voltages: c.voltages.filter(function (v) { return voltageMatchesBand(v, f.voltageBand); })
-      };
-    }).filter(function (item) { return item.voltages.length > 0; });
+    var view = uiState.matrixView || 'byVoltage';
+    var visibleCols;
+
+    if (view === 'byVoltage') {
+      visibleCols = CAP_CASE_COLUMNS.filter(function (c) {
+        return (f.caseId === 'all' || c.id === f.caseId) && c.voltages.indexOf(uiState.selectedVoltage) !== -1;
+      }).map(function (c) {
+        return { col: c, voltages: [uiState.selectedVoltage] };
+      });
+    } else if (view === 'byCase') {
+      var targetCaseId = f.caseId !== 'all' ? f.caseId : uiState.selectedCaseView;
+      visibleCols = CAP_CASE_COLUMNS.filter(function (c) {
+        return c.id === targetCaseId;
+      }).map(function (c) {
+        return {
+          col: c,
+          voltages: c.voltages.filter(function (v) { return voltageMatchesBand(v, f.voltageBand); })
+        };
+      }).filter(function (item) { return item.voltages.length > 0; });
+    } else {
+      visibleCols = CAP_CASE_COLUMNS.filter(function (c) {
+        return f.caseId === 'all' || c.id === f.caseId;
+      }).map(function (c) {
+        return {
+          col: c,
+          voltages: c.voltages.filter(function (v) { return voltageMatchesBand(v, f.voltageBand); })
+        };
+      }).filter(function (item) { return item.voltages.length > 0; });
+    }
 
     var visibleRows = CAP_VALUES_PF.map(function (pf) {
+      if (!matchesCapDecade(pf, uiState.capDecade)) return null;
       var capStr = formatPf(pf);
       var codeStr = toEiaCapCode(pf);
       if (q && capStr.toLowerCase().indexOf(q) === -1 && codeStr.toLowerCase().indexOf(q) === -1) {
@@ -935,48 +1104,78 @@
     if (kpiSpecs) kpiSpecs.textContent = activeSpecCount + ' / 3';
 
     if (!visibleRows.length || !visibleCols.length) {
-      wrap.appendChild(el('p', 'precap-empty', 'No capacitor configurations match the current MIL-PRF spec, vendor, dielectric, or voltage filters.'));
+      wrap.appendChild(el('p', 'precap-empty', 'No capacitor configurations match the current MIL-PRF spec, vendor, dielectric, decade, or voltage filters.'));
       return;
     }
 
-    var scroll = el('div', 'capm-matrix-scroll');
-    var table = el('table', 'capm-matrix-table');
+    var isFit = view !== 'fullGrid';
+    var scroll = el('div', 'capm-matrix-scroll' + (isFit ? ' is-fit-width' : ''));
+    var tableCls = 'capm-matrix-table' + (isFit ? ' is-fit-width' : ' is-full-grid') + (uiState.compactMode ? ' is-compact' : '');
+    var table = el('table', tableCls);
     var thead = document.createElement('thead');
 
-    var trTop = document.createElement('tr');
-    var thCap = el('th', 'capm-sticky-col capm-th-cap', 'Capacitance');
-    thCap.rowSpan = 2;
-    var thCode = el('th', 'capm-sticky-code capm-th-code', 'EIA');
-    thCode.rowSpan = 2;
-    trTop.appendChild(thCap);
-    trTop.appendChild(thCode);
-
-    visibleCols.forEach(function (vc) {
-      var c = vc.col;
-      var th = document.createElement('th');
-      th.colSpan = vc.voltages.length;
-      th.className = 'capm-th-case';
-      th.appendChild(el('div', 'capm-th-case-title', c.label + ' (' + c.mm + ')'));
-      var subParts = ['M32535/' + c.slash32535];
-      if (c.cdr) subParts.push(c.cdr);
-      if (c.cwr) subParts.push('CWR ' + c.cwrLabel);
-      th.appendChild(el('div', 'capm-th-case-sub', subParts.join(' · ')));
-      trTop.appendChild(th);
-    });
-    thead.appendChild(trTop);
-
-    var trVolt = document.createElement('tr');
-    visibleCols.forEach(function (vc) {
-      vc.voltages.forEach(function (v) {
-        var vLbl = v + 'V' + (f.specs['55365'] && (v === 16 || v === 25 || v === 50) ? '*' : '');
-        var thV = el('th', 'capm-th-volt', vLbl);
-        if (f.specs['55365'] && (v === 16 || v === 25 || v === 50)) {
-          thV.title = v === 16 ? '16V (15V for 55365 Ta)' : v === 25 ? '25V (20V/25V for 55365 Ta)' : '50V (35V/50V for 55365 Ta)';
-        }
-        trVolt.appendChild(thV);
+    if (view === 'byVoltage') {
+      var trSingleV = document.createElement('tr');
+      trSingleV.appendChild(el('th', 'capm-sticky-col capm-th-cap', 'Capacitance'));
+      trSingleV.appendChild(el('th', 'capm-sticky-code capm-th-code', 'EIA'));
+      visibleCols.forEach(function (vc) {
+        var c = vc.col;
+        var th = document.createElement('th');
+        th.className = 'capm-th-case';
+        th.appendChild(el('div', 'capm-th-case-title', c.label + ' @ ' + uiState.selectedVoltage + 'V'));
+        var sub = ['/' + c.slash32535];
+        if (c.cdr) sub.push(c.cdr);
+        if (c.cwr) sub.push('CWR ' + c.cwr);
+        th.appendChild(el('div', 'capm-th-case-sub', sub.join(' · ')));
+        trSingleV.appendChild(th);
       });
-    });
-    thead.appendChild(trVolt);
+      thead.appendChild(trSingleV);
+    } else if (view === 'byCase') {
+      var vcSingle = visibleCols[0];
+      var trSingleC = document.createElement('tr');
+      trSingleC.appendChild(el('th', 'capm-sticky-col capm-th-cap', 'Capacitance'));
+      trSingleC.appendChild(el('th', 'capm-sticky-code capm-th-code', 'EIA'));
+      vcSingle.voltages.forEach(function (v) {
+        var vLbl = vcSingle.col.label + ' · ' + v + 'V' + (f.specs['55365'] && (v === 16 || v === 25 || v === 50) ? '*' : '');
+        trSingleC.appendChild(el('th', 'capm-th-volt', vLbl));
+      });
+      thead.appendChild(trSingleC);
+    } else {
+      var trTop = document.createElement('tr');
+      var thCap = el('th', 'capm-sticky-col capm-th-cap', 'Capacitance');
+      thCap.rowSpan = 2;
+      var thCode = el('th', 'capm-sticky-code capm-th-code', 'EIA');
+      thCode.rowSpan = 2;
+      trTop.appendChild(thCap);
+      trTop.appendChild(thCode);
+
+      visibleCols.forEach(function (vc) {
+        var c = vc.col;
+        var th = document.createElement('th');
+        th.colSpan = vc.voltages.length;
+        th.className = 'capm-th-case';
+        th.appendChild(el('div', 'capm-th-case-title', c.label + ' (' + c.mm + ')'));
+        var subParts = ['M32535/' + c.slash32535];
+        if (c.cdr) subParts.push(c.cdr);
+        if (c.cwr) subParts.push('CWR ' + c.cwrLabel);
+        th.appendChild(el('div', 'capm-th-case-sub', subParts.join(' · ')));
+        trTop.appendChild(th);
+      });
+      thead.appendChild(trTop);
+
+      var trVolt = document.createElement('tr');
+      visibleCols.forEach(function (vc) {
+        vc.voltages.forEach(function (v) {
+          var vLbl = v + 'V' + (f.specs['55365'] && (v === 16 || v === 25 || v === 50) ? '*' : '');
+          var thV = el('th', 'capm-th-volt', vLbl);
+          if (f.specs['55365'] && (v === 16 || v === 25 || v === 50)) {
+            thV.title = v === 16 ? '16V (15V for 55365 Ta)' : v === 25 ? '25V (20V/25V for 55365 Ta)' : '50V (35V/50V for 55365 Ta)';
+          }
+          trVolt.appendChild(thV);
+        });
+      });
+      thead.appendChild(trVolt);
+    }
     table.appendChild(thead);
 
     var tbody = document.createElement('tbody');
@@ -1013,7 +1212,10 @@
               btn.setAttribute('data-diel', item.dielectric);
               btn.title = item.specName + ' (' + item.dielectric + ') · ' + vc.col.id + ' · ' + v + 'V · ' + row.capStr + ' — Click to build PIN';
 
-              var topLine = el('span', 'capm-chip-spec', item.specId + ' ' + item.dielectric);
+              var chipText = view === 'fullGrid'
+                ? (item.specId.slice(-2) + ' ' + item.dielectric)
+                : (item.specId + ' ' + item.dielectric);
+              var topLine = el('span', 'capm-chip-spec', chipText);
               var vDots = el('span', 'capm-chip-vendors');
               item.vendors.forEach(function (vk) {
                 var vcCode = CAP_VENDORS[vk].code;
@@ -1324,6 +1526,7 @@
   function renderAll() {
     renderFilterDock();
     renderBuilderSection();
+    renderMatrixToolbar();
     renderMatrixTable();
     renderDisparitySection();
     renderEducationSection();
@@ -1375,6 +1578,7 @@
           vendors: { kemet: true, avx: true, vishay: true },
           dielectric: 'all', voltageBand: 'all', caseId: 'all', source: 'all', query: ''
         };
+        uiState.capDecade = 'all';
         if (dielSel) dielSel.value = 'all';
         if (voltBandSel) voltBandSel.value = 'all';
         if (caseFilterSel) caseFilterSel.value = 'all';
@@ -1382,6 +1586,25 @@
         renderAll();
       });
     }
+
+    var fsCloseBtn = document.getElementById('capmFsCloseBtn');
+    if (fsCloseBtn) fsCloseBtn.addEventListener('click', function () { toggleFullscreen(false); });
+    var fsCopyBtn = document.getElementById('capmFsCopyBtn');
+    if (fsCopyBtn) {
+      fsCopyBtn.addEventListener('click', function () {
+        var txt = (document.getElementById('capmFsPin') || {}).textContent || '';
+        if (txt && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).catch(function () {});
+        }
+        fsCopyBtn.textContent = '✓ Copied';
+        setTimeout(function () { fsCopyBtn.textContent = 'Copy PIN'; }, 1400);
+      });
+    }
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && uiState.isFullscreen) {
+        toggleFullscreen(false);
+      }
+    });
 
     var dispVoltSel = document.getElementById('capmDisparityVolt');
     if (dispVoltSel) {

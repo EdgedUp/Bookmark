@@ -1534,7 +1534,16 @@
           </section>
 
           <!-- Big Merged Multi-Vendor Case x Voltage x Capacitance Datasheet Matrix -->
-          <section class="capm-matrix-section" aria-label="Merged Case Size vs Voltage vs Capacitance Matrix">
+          <section id="capmMatrixSection" class="capm-matrix-section" aria-label="Merged Case Size vs Voltage vs Capacitance Matrix">
+            <div id="capmFullscreenBar" class="capm-fullscreen-bar" hidden>
+              <div class="capm-fs-left">
+                <strong>Fullscreen Datasheet Matrix</strong>
+                <span class="capm-fs-pin-wrap">Selected PIN: <code id="capmFsPin" class="capm-fs-pin">--</code></span>
+                <button id="capmFsCopyBtn" class="saved-link-add" type="button">Copy PIN</button>
+              </div>
+              <button id="capmFsCloseBtn" class="precap-lightbox-close" type="button">✕ Exit Fullscreen (Esc)</button>
+            </div>
+            <div id="capmMatrixToolbar" class="capm-matrix-toolbar" aria-label="Matrix layout and quick jump controls"></div>
             <div class="capm-matrix-legend">
               <strong>Merged Datasheet Matrix (Click any chip to build PIN):</strong>
               <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>

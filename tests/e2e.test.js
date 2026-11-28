@@ -556,12 +556,43 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       // Verify Merged Capacitor Datasheet (#tab-capmatrix)
       document.getElementById('tab-capmatrix').click();
       await sleep(120);
+      out.capmWideBody = document.body.classList.contains('is-capmatrix-wide');
+      out.capmFitWidthDefault = Boolean(document.querySelector('#capmMatrixWrap table.is-fit-width'));
       out.capmCellsTotal = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip').length;
       out.capmHas55365Initially = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]').length > 0;
       const cell55681 = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55681"]');
       if (cell55681) cell55681.click();
       await sleep(60);
       out.capmPinAfterClick = document.getElementById('capmPinOutput').textContent;
+
+      // Test View Modes (By Case & Full Grid), Capacitance Decade filter, and Fullscreen overlay
+      const byCaseBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="byCase"]');
+      if (byCaseBtn) byCaseBtn.click();
+      await sleep(60);
+      out.capmByCaseFit = Boolean(document.querySelector('#capmMatrixWrap table.is-fit-width'));
+      const fullGridBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="fullGrid"]');
+      if (fullGridBtn) fullGridBtn.click();
+      await sleep(60);
+      out.capmFullGridClass = Boolean(document.querySelector('#capmMatrixWrap table.is-full-grid'));
+      const byVoltBtn = document.querySelector('#capmMatrixToolbar [data-capm-view="byVoltage"]');
+      if (byVoltBtn) byVoltBtn.click();
+      await sleep(60);
+
+      const ufDecadeBtn = document.querySelector('#capmMatrixToolbar [data-capm-decade="uf_low"]');
+      if (ufDecadeBtn) ufDecadeBtn.click();
+      await sleep(60);
+      out.capmUfRows = document.querySelectorAll('#capmMatrixWrap tbody tr').length;
+      const allDecadeBtn = document.querySelector('#capmMatrixToolbar [data-capm-decade="all"]');
+      if (allDecadeBtn) allDecadeBtn.click();
+      await sleep(60);
+
+      document.getElementById('capmFullscreenBtn').click();
+      await sleep(40);
+      out.capmFsActive = document.getElementById('capmMatrixSection').classList.contains('is-fullscreen');
+      document.getElementById('capmFsCloseBtn').click();
+      await sleep(40);
+      out.capmFsClosed = !document.getElementById('capmMatrixSection').classList.contains('is-fullscreen');
+
       const toggle55365 = document.querySelector('#capmFilterSpecs [data-capm-spec="55365"]');
       if (toggle55365) toggle55365.click();
       await sleep(80);
@@ -656,9 +687,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.precapLightboxClosed, true);
     assert.equal(result.pkgHasPrecapBtn, true);
     assert.equal(result.pkgPrecapJumpTab, 'tab-precap');
+    assert.equal(result.capmWideBody, true);
+    assert.equal(result.capmFitWidthDefault, true);
     assert.ok(result.capmCellsTotal >= 150, `Expected >= 150 merged cap cells, got ${result.capmCellsTotal}`);
     assert.equal(result.capmHas55365Initially, true);
     assert.match(result.capmPinAfterClick, /^CDR3/);
+    assert.equal(result.capmByCaseFit, true);
+    assert.equal(result.capmFullGridClass, true);
+    assert.ok(result.capmUfRows >= 4 && result.capmUfRows <= 12, `Expected 4..12 µF rows, got ${result.capmUfRows}`);
+    assert.equal(result.capmFsActive, true);
+    assert.equal(result.capmFsClosed, true);
     assert.equal(result.capmHas55365AfterToggle, false);
     assert.equal(result.capmDisparitySvg, true);
     assert.equal(result.cheatSheet83513Tables, 3);
