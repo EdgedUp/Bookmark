@@ -588,10 +588,14 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
       document.getElementById('capmFullscreenBtn').click();
       await sleep(40);
-      out.capmFsActive = document.getElementById('capmMatrixSection').classList.contains('is-fullscreen');
+      var capmSecEl = document.getElementById('capmMatrixSection');
+      out.capmFsActive = capmSecEl.classList.contains('is-fullscreen');
+      out.capmFsBg = window.getComputedStyle(capmSecEl).backgroundColor;
+      out.capmFsBodyLocked = document.body.classList.contains('is-capmatrix-fs-open');
       document.getElementById('capmFsCloseBtn').click();
       await sleep(40);
-      out.capmFsClosed = !document.getElementById('capmMatrixSection').classList.contains('is-fullscreen');
+      out.capmFsClosed = !capmSecEl.classList.contains('is-fullscreen');
+      out.capmFsBodyUnlocked = !document.body.classList.contains('is-capmatrix-fs-open');
 
       const toggle55365 = document.querySelector('#capmFilterSpecs [data-capm-spec="55365"]');
       if (toggle55365) toggle55365.click();
@@ -743,7 +747,10 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmFullGridClass, true);
     assert.ok(result.capmUfRows >= 8 && result.capmUfRows <= 16, `Expected 8..16 E12 µF rows, got ${result.capmUfRows}`);
     assert.equal(result.capmFsActive, true);
+    assert.ok(result.capmFsBg && result.capmFsBg !== 'rgba(0, 0, 0, 0)' && result.capmFsBg !== 'transparent', 'Fullscreen overlay must have non-transparent background: ' + result.capmFsBg);
+    assert.equal(result.capmFsBodyLocked, true);
     assert.equal(result.capmFsClosed, true);
+    assert.equal(result.capmFsBodyUnlocked, true);
     assert.equal(result.capmHas55365AfterToggle, false);
     assert.equal(result.capmDisparitySvg, true);
     assert.equal(result.capmHasAvx2220_22u, true);

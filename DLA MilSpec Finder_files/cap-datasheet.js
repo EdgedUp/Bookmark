@@ -1681,6 +1681,7 @@
     if (!sec) return;
     uiState.isFullscreen = typeof forceState === 'boolean' ? forceState : !uiState.isFullscreen;
     sec.classList.toggle('is-fullscreen', uiState.isFullscreen);
+    document.body.classList.toggle('is-capmatrix-fs-open', uiState.isFullscreen);
     if (bar) bar.hidden = !uiState.isFullscreen;
     renderMatrixToolbar();
   }
