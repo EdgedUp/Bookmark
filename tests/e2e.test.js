@@ -621,6 +621,15 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       const cwrXChip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55365"][data-case="CWR-X"]');
       out.capmSearchCwrXFound = Boolean(cwrXChip && cwrXChip.querySelector('.capm-v-kemet') && cwrXChip.querySelector('.capm-v-avx') && !cwrXChip.querySelector('.capm-v-vishay'));
 
+      // Verify NASA S-311-P-829 (Presidio) spec toggle, vendor toggle, and search query
+      out.capmHasS311Filter = Boolean(document.querySelector('#capmFilterSpecs [data-capm-spec="S311P829"]'));
+      out.capmHasPresidioFilter = Boolean(document.querySelector('#capmFilterVendors [data-capm-vendor="presidio"]'));
+      capSearchInput.value = 'Presidio 1812 4.7uF';
+      capSearchInput.dispatchEvent(new Event('input'));
+      await sleep(60);
+      const s311Chip = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="S311P829"][data-case="1812"][data-pf="4700000"][data-volt="10"]');
+      out.capmSearchPresidio1812Found = Boolean(s311Chip && s311Chip.querySelector('.capm-v-presidio'));
+
       capSearchInput.value = '';
       capSearchInput.dispatchEvent(new Event('input'));
       await sleep(60);
@@ -809,6 +818,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.capmCwrCasesRendered, 9);
     assert.equal(result.capmCwrOnlyCols, 9);
     assert.equal(result.capmSearchCwrXFound, true);
+    assert.equal(result.capmHasS311Filter, true);
+    assert.equal(result.capmHasPresidioFilter, true);
+    assert.equal(result.capmSearchPresidio1812Found, true);
     assert.match(result.capmPinAfterClick, /^CDR3/);
     assert.equal(result.capmByCaseFit, true);
     assert.equal(result.capmFullGridClass, true);

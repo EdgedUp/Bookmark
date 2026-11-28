@@ -1431,9 +1431,9 @@
         <section id="capMatrixApp" class="tools-card" aria-labelledby="capMatrixHeading">
           <div class="ipc-library-heading">
             <div>
-              <p class="eyebrow results-eyebrow">MIL-PRF-32535 (BME) · MIL-PRF-55681 (PME CDR) · MIL-PRF-55365 (Ta CWR)</p>
+              <p class="eyebrow results-eyebrow">MIL-PRF-32535 (BME) · MIL-PRF-55681 (PME CDR) · NASA S-311-P-829 (Presidio PME) · MIL-PRF-55365 (Ta CWR29)</p>
               <h2 id="capMatrixHeading">Merged Multi-Vendor MIL-Spec Capacitor Datasheet &amp; Disparity Explorer</h2>
-              <p>Unified KEMET, KYOCERA AVX, and Vishay QPL datasheet matrix (Case Size × Voltage × Capacitance). Click any cell chip to generate an exact MIL-Spec PIN, compare vendor coverage &amp; density leadership, and evaluate 55681 vs. 32535 vs. 55365 trade-offs.</p>
+              <p>Unified KEMET, KYOCERA AVX, Vishay, and Presidio Components QPL datasheet matrix (Case Size × Voltage × Capacitance). Click any cell chip to generate an exact MIL/NASA PIN, compare vendor coverage &amp; density leadership, and evaluate 55681 vs. S-311-P-829 vs. 32535 vs. 55365 trade-offs.</p>
             </div>
             <div class="section-export-actions">
               <button id="capmExportCsvBtn" class="export-button" type="button">Export Matrix CSV</button>
@@ -1444,7 +1444,7 @@
             <div class="mlcc-kpi"><span>Visible Spec Cells</span><strong id="capmKpiCells">0</strong></div>
             <div class="mlcc-kpi"><span>Multi-Source (≥2 QPL)</span><strong id="capmKpiMulti">0</strong></div>
             <div class="mlcc-kpi"><span>Sole-Source Cells</span><strong id="capmKpiSole">0</strong></div>
-            <div class="mlcc-kpi"><span>Active Spec Overlays</span><strong id="capmKpiSpecs">3 / 3</strong></div>
+            <div class="mlcc-kpi"><span>Active Spec Overlays</span><strong id="capmKpiSpecs">4 / 4</strong></div>
           </div>
 
           <!-- Quick Engineering Scenarios -->
@@ -1453,11 +1453,11 @@
           <!-- Separated Filter Dock -->
           <div class="precap-filter-dock capm-filter-dock" aria-label="Capacitor datasheet overlay filters">
             <div class="precap-filter-group">
-              <div class="precap-filter-label">1. Spec Overlay Toggle <span class="precap-filter-hint">(click to include/exclude MIL-PRF specs)</span></div>
+              <div class="precap-filter-label">1. Spec Overlay Toggle <span class="precap-filter-hint">(click to include/exclude MIL/NASA specs)</span></div>
               <div id="capmFilterSpecs" class="precap-stage-nav"></div>
             </div>
             <div class="precap-filter-group">
-              <div class="precap-filter-label">2. Vendor QPL Overlay &amp; Sourcing <span class="precap-filter-hint">(toggle KEMET, KYOCERA AVX, Vishay)</span></div>
+              <div class="precap-filter-label">2. Vendor QPL Overlay &amp; Sourcing <span class="precap-filter-hint">(toggle KEMET, KYOCERA AVX, Vishay, Presidio)</span></div>
               <div id="capmFilterVendors" class="precap-stage-nav"></div>
             </div>
             <div class="precap-filter-group">
@@ -1507,7 +1507,7 @@
                 </label>
                 <label class="precap-field">
                   <span>Search Cap / Case / Vendor / V</span>
-                  <input id="capmSearchCap" type="search" placeholder="e.g. 22uF, 2220 AVX, CWR X, 330uF, 25V">
+                  <input id="capmSearchCap" type="search" placeholder="e.g. 22uF, 2220 AVX, CWR X, Presidio, S311P829">
                 </label>
                 <div class="capm-reset-wrap">
                   <button id="capmResetFiltersBtn" class="export-button" type="button">Reset Filters</button>
@@ -1677,8 +1677,9 @@
               <strong>Merged Datasheet Matrix (Click any chip to build PIN):</strong>
               <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>
               <span class="capm-legend-pill capm-spec-55681">55681 PME CDR</span>
+              <span class="capm-legend-pill capm-spec-s311p829">S-311-P-829 PME</span>
               <span class="capm-legend-pill capm-spec-55365">55365 Ta CWR</span>
-              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay (55681/CWR11; not QPL on 32535 or CWR29 /11) · Peak V shown per case (vendor badges show each vendor's max V when they differ); click ▾ +NV for lower-V options · Dashed gold border = Max-CV ceiling · CWR29 Cases A–X use exact 4–50V Ta rails; CDR35 is 1825</span>
+              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay (55681/CWR11) · <strong>P</strong> = Presidio (NASA S-311-P-829 Rev K QPLD) · Peak V shown per case (vendor badges show each vendor's max V when they differ); click ▾ +NV for lower-V options · Dashed gold border = Max-CV ceiling</span>
             </div>
             <div id="capmHoverPeek" class="capm-hover-peek" aria-live="polite"></div>
             <div id="capmMatrixWrap"></div>

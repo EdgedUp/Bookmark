@@ -497,6 +497,11 @@
       if (/CDR35/.test(raw)) return 'mlcc2220';
       return 'mlcc0805';
     }
+    if (/^G311P829/.test(raw) || /311-P-829|S311P829/.test(gov)) {
+      var g311Case = { A: 'rm0402', D: 'rm0603', E: 'mlcc0805', F: 'mlcc1206', R: 'mlcc1812' };
+      var gm = raw.match(/^G311P829A([ABCDEFGHJKLMNPQR])/);
+      return (gm && g311Case[gm[1]]) || 'mlcc0805';
+    }
     if (/^CWR/.test(raw) || /55365|32700/.test(gov)) {
       var cwrCase29 = raw.match(/^CWR(?:29|26|19)[A-Z]{2}[0-9R]{3}[JKM][MPBRSCDT]([ABCDEFGHX])/);
       if (cwrCase29) {
@@ -865,6 +870,56 @@
         baseNumber: 'MIL-PRF-32535',
         segments: m325Segs,
         catalogMatch: findCatalogMatch('MIL-PRF-32535')
+      };
+    }
+
+    // 2d-2b. NASA GSFC S-311-P-829 Extended-Range PME MLCC: G311P829AEX105K5N1
+    if ((m = upper.match(/^G311P829(A)([ABCDEFGHJKLMNPQR])([NX])([0-9R]{3})([ABCDFGHJKL])([1-7])([PNGH])([1-4])$/))) {
+      var s311Sizes = {
+        A: '0402 case (0.040 × 0.020")', B: '0403 case', C: '0504 case', D: '0603 case (0.063 × 0.032")',
+        E: '0805 case (0.080 × 0.050")', F: '1206 case (0.126 × 0.063")', G: '1209 case', H: '1725 case',
+        J: '2225 case', K: '1712 case', L: '0502 case', M: '0306 rev-geom', N: '0508 rev-geom',
+        P: '0612 rev-geom', Q: '0912 rev-geom', R: '1812 case (0.180 × 0.125")'
+      };
+      var s311Tols = {
+        A: '±0.05 pF', B: '±0.10 pF', C: '±0.25 pF', D: '±0.50 pF',
+        F: '±1%', G: '±2%', J: '±5%', K: '±10%', L: '+20% / −10%'
+      };
+      var s311Volts = { '1': '25 VDC', '2': '50 VDC', '3': '100 VDC', '4': '5 VDC', '5': '10 VDC', '6': '16 VDC', '7': '6.3 VDC' };
+      var s311Terms = {
+        P: 'PdAg alloy (conductive epoxy attach only)',
+        N: 'Ni barrier + Sn/Pb plated (≥4% Pb)',
+        G: 'Ag-Ni-Au plated (wire bond)',
+        H: 'Thick film gold (conductive epoxy / wire bond)'
+      };
+      var s311Packs = {
+        '1': '7" Tape & Reel, unmarked', '2': '7" Tape & Reel, marked (≥0805)',
+        '3': 'Waffle pack, unmarked', '4': 'Waffle pack, marked (≥0805)'
+      };
+      var s311Cap = m[4];
+      var s311CapTxt = s311Cap.indexOf('R') !== -1 ? (s311Cap.replace('R', '.') + ' pF') : (function () {
+        var pf829 = parseInt(s311Cap.slice(0, 2), 10) * Math.pow(10, parseInt(s311Cap.charAt(2), 10));
+        if (pf829 >= 1000000) return (pf829 / 1000000) + ' µF (' + pf829.toLocaleString() + ' pF)';
+        if (pf829 >= 1000) return (pf829 / 1000) + ' nF (' + pf829.toLocaleString() + ' pF)';
+        return pf829 + ' pF';
+      })();
+      return {
+        input: input,
+        kind: 'NASA GSFC S-311-P-829 Rev K Extended-Range PME MLCC',
+        governingSpec: 'NASA S-311-P-829',
+        baseNumber: 'S-311-P-829',
+        segments: [
+          { code: 'G311P829', label: 'GSFC Spec', meaning: 'NASA S-311-P-829 Extended-Range PME Chip Capacitor (Presidio QPLD)', tone: 'blue' },
+          { code: m[1], label: 'CSAM', meaning: '100% Ultrasonic Examination per MIL-PRF-123', tone: 'gold' },
+          { code: m[2], label: 'Size Code', meaning: s311Sizes[m[2]] || m[2], tone: 'teal' },
+          { code: m[3], label: 'Dielectric', meaning: m[3] === 'N' ? 'NPO / C0G (0 ±30 ppm/°C)' : 'X7R (±15%, −55 to +125 °C)', tone: 'teal' },
+          { code: s311Cap, label: 'Capacitance', meaning: s311CapTxt, tone: 'blue' },
+          { code: m[5], label: 'Tolerance', meaning: s311Tols[m[5]] || m[5], tone: 'neutral' },
+          { code: m[6], label: 'Rated Voltage', meaning: s311Volts[m[6]] || m[6], tone: 'neutral' },
+          { code: m[7], label: 'Termination', meaning: s311Terms[m[7]] || m[7], tone: 'neutral' },
+          { code: m[8], label: 'Pack / Mark', meaning: s311Packs[m[8]] || m[8], tone: 'neutral' }
+        ],
+        catalogMatch: findCatalogMatch('S-311-P-829')
       };
     }
 

@@ -101,8 +101,46 @@
         { code: 'B', label: 'B — 10 Cycles @ −55 °C & +85 °C' },
         { code: 'C', label: 'C — 10 Cycles @ −55 °C & +85 °C (Before Weibull)' }
       ]
+    },
+    'S311P829': {
+      id: 'S311P829',
+      name: 'NASA S-311-P-829',
+      shortLabel: 'S311P829 PME',
+      technology: 'NASA GSFC S-311-P-829 Rev K Extended-Range PME MLCC (Presidio QPLD)',
+      badgeClass: 'capm-spec-s311p829',
+      sizeCodes: { '0402': 'A', '0603': 'D', '0805': 'E', '1206': 'F', '1812': 'R' },
+      dielectrics: [
+        { code: 'N', label: 'N (NPO / C0G · 0 ±30 ppm/°C)', short: 'N (NPO)', family: 'C0G' },
+        { code: 'X', label: 'X (X7R · ±15% −55 to +125 °C)', short: 'X (X7R)', family: 'X7R' }
+      ],
+      voltCodes: { 5: '4', 6.3: '7', 10: '5', 16: '6', 25: '1', 50: '2', 100: '3' },
+      tolerances: [
+        { code: 'A', label: 'A (±0.05 pF · NPO ≤6.2 pF)' },
+        { code: 'B', label: 'B (±0.10 pF · NPO <10 pF)' },
+        { code: 'C', label: 'C (±0.25 pF · NPO <10 pF)' },
+        { code: 'D', label: 'D (±0.50 pF · NPO <10 pF)' },
+        { code: 'F', label: 'F (±1% · NPO)' },
+        { code: 'G', label: 'G (±2% · NPO)' },
+        { code: 'J', label: 'J (±5% · NPO)' },
+        { code: 'K', label: 'K (±10%)' },
+        { code: 'L', label: 'L (+20% / −10%)' }
+      ],
+      terminations: [
+        { code: 'N', label: 'N — Ni-Sn/Pb Plated (≥4% Pb, Solder Attach)' },
+        { code: 'P', label: 'P — PdAg Alloy (Conductive Epoxy Only)' },
+        { code: 'G', label: 'G — Ag-Ni-Au Plated (Wire Bond / Au)' },
+        { code: 'H', label: 'H — Thick Film Gold (Conductive Epoxy / Wire Bond)' }
+      ],
+      levels: [
+        { code: '1', label: '1 — 7" Tape & Reel, Unmarked (100% CSAM)' },
+        { code: '2', label: '2 — 7" Tape & Reel, Marked (≥0805 Only · 100% CSAM)' },
+        { code: '3', label: '3 — Waffle Pack, Unmarked (100% CSAM)' },
+        { code: '4', label: '4 — Waffle Pack, Marked (≥0805 Only · 100% CSAM)' }
+      ]
     }
   };
+
+  var SPEC_ORDER = ['32535', '55681', 'S311P829', '55365'];
 
   var CAP_VENDORS = {
     kemet: {
@@ -133,20 +171,32 @@
       series32535: 'Not QPL-listed on MIL-PRF-32535 (PME & Ta only)',
       series55681: 'VJ-CDR Series (Vitramon PME)',
       series55365: 'TANTAMOUNT™ CWR06 / CWR11 / CWR16 / CWR26 (Not QPL on CWR29 /11)',
+      seriesS311P829: 'Not QPLD-listed on NASA S-311-P-829',
       strength: 'Core DLA QPL leader on MIL-PRF-55681 PME ceramic (CDR31–CDR35), MIL-PRF-123 space ceramic, and MIL-PRF-55365 TANTAMOUNT™ CWR06/CWR11/CWR16/CWR26 solid tantalum (not QPL on 32535 BME or CWR29 /11).'
+    },
+    presidio: {
+      id: 'presidio',
+      code: 'P',
+      name: 'Presidio Components',
+      cage: '60212',
+      series32535: 'QPL-listed on 32535 / MIL-PRF-123 PME',
+      series55681: 'QPL PME CDR / MIL-PRF-123',
+      series55365: 'Ceramic only (N/A on MIL-PRF-55365 Ta)',
+      seriesS311P829: 'SR Series (NASA GSFC S-311-P-829 Rev K QPLD · PME)',
+      strength: 'NASA GSFC S-311-P-829 Rev K QPLD extended-range PME space MLCC leader (100% CSAM, ≥0.25 mil X7R/NPO down to 10V 0402–1812, SnPb/PdAg/Au).'
     }
   };
 
-  var VENDOR_ORDER = ['kemet', 'avx', 'vishay'];
+  var VENDOR_ORDER = ['kemet', 'avx', 'vishay', 'presidio'];
 
   var CAP_CASE_COLUMNS = [
-    { id: '0402', label: '0402', family: 'mlcc', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100] },
-    { id: '0603', label: '0603', family: 'mlcc', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '0805', label: '0805', family: 'mlcc', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', cdr: 'CDR31', cwr: null, cwrEquivCases: ['CWR-A'], cwrLabel: 'CWR29 A', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1206', label: '1206', family: 'mlcc', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', cdr: 'CDR32', cwr: null, cwrEquivCases: ['CWR-B', 'CWR-C'], cwrLabel: 'CWR29 B/C', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1210', label: '1210', family: 'mlcc', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', cdr: 'CDR33', cwr: null, cwrEquivCases: ['CWR-D', 'CWR-E'], cwrLabel: 'CWR29 D/E', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1812', label: '1812', family: 'mlcc', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', cdr: 'CDR34', cwr: null, cwrEquivCases: ['CWR-F', 'CWR-G'], cwrLabel: 'CWR29 F/G', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '2220', label: '2220', family: 'mlcc', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', cdr: 'CDR35', cdrNote: 'CDR35 (1825)', cwr: null, cwrEquivCases: ['CWR-H', 'CWR-X'], cwrLabel: 'CWR29 H/X', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '0402', label: '0402', family: 'mlcc', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', s311Code: 'A', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100] },
+    { id: '0603', label: '0603', family: 'mlcc', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', s311Code: 'D', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '0805', label: '0805', family: 'mlcc', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', s311Code: 'E', cdr: 'CDR31', cwr: null, cwrEquivCases: ['CWR-A'], cwrLabel: 'CWR29 A', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1206', label: '1206', family: 'mlcc', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', s311Code: 'F', cdr: 'CDR32', cwr: null, cwrEquivCases: ['CWR-B', 'CWR-C'], cwrLabel: 'CWR29 B/C', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1210', label: '1210', family: 'mlcc', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', s311Code: null, cdr: 'CDR33', cwr: null, cwrEquivCases: ['CWR-D', 'CWR-E'], cwrLabel: 'CWR29 D/E', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1812', label: '1812', family: 'mlcc', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', s311Code: 'R', cdr: 'CDR34', cwr: null, cwrEquivCases: ['CWR-F', 'CWR-G'], cwrLabel: 'CWR29 F/G', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '2220', label: '2220', family: 'mlcc', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', s311Code: null, cdr: 'CDR35', cdrNote: 'CDR35 (1825)', cwr: null, cwrEquivCases: ['CWR-H', 'CWR-X'], cwrLabel: 'CWR29 H/X', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
     { id: 'CWR-A', label: 'CWR A', family: 'cwr29', mm: '2.54 × 1.27 × 1.27 mm', volMm3: 4.10, slash32535: null, cdr: null, cwr: 'A', cwrLabel: 'Case A (1005 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
     { id: 'CWR-B', label: 'CWR B', family: 'cwr29', mm: '3.81 × 1.27 × 1.27 mm', volMm3: 6.14, slash32535: null, cdr: null, cwr: 'B', cwrLabel: 'Case B (1505 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
     { id: 'CWR-C', label: 'CWR C', family: 'cwr29', mm: '5.08 × 1.27 × 1.27 mm', volMm3: 8.19, slash32535: null, cdr: null, cwr: 'C', cwrLabel: 'Case C (2005 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
@@ -454,6 +504,43 @@
   regCwr29('CWR-X', 35, [15e6], [15e6]);
   regCwr29('CWR-X', 50, [1.5e6], [1.5e6, 4.7e6]);
 
+  // --- NASA GSFC S-311-P-829 Rev K (Extended-Range PME MLCC · Presidio Components) ---
+  // Typical case sizes matching matrix only: 0402, 0603, 0805, 1206, 1812 (reverse-geom/odd sizes omitted).
+  regRange('S311P829', 'N', '0402', 25,  1,   { presidio: [1, 120] });
+  regRange('S311P829', 'N', '0402', 50,  1,   { presidio: [1, 100] });
+  regRange('S311P829', 'N', '0402', 100, 1,   { presidio: [1, 39] });
+  regRange('S311P829', 'N', '0603', 25,  1,   { presidio: [1, 680] });
+  regRange('S311P829', 'N', '0603', 50,  1,   { presidio: [1, 560] });
+  regRange('S311P829', 'N', '0603', 100, 1,   { presidio: [1, 100] });
+  regRange('S311P829', 'N', '0805', 25,  10,  { presidio: [10, 2700] });
+  regRange('S311P829', 'N', '0805', 50,  10,  { presidio: [10, 2200] });
+  regRange('S311P829', 'N', '0805', 100, 10,  { presidio: [10, 560] });
+  regRange('S311P829', 'N', '1206', 25,  100, { presidio: [100, 6800] });
+  regRange('S311P829', 'N', '1206', 50,  100, { presidio: [100, 5600] });
+  regRange('S311P829', 'N', '1206', 100, 100, { presidio: [100, 1500] });
+
+  regRange('S311P829', 'X', '0402', 10,  100,    { presidio: [100, 100000] });
+  regRange('S311P829', 'X', '0402', 16,  100,    { presidio: [100, 10000] });
+  regRange('S311P829', 'X', '0402', 25,  100,    { presidio: [100, 4700] });
+  regRange('S311P829', 'X', '0402', 50,  100,    { presidio: [100, 3900] });
+  regRange('S311P829', 'X', '0402', 100, 100,    { presidio: [100, 1200] });
+  regRange('S311P829', 'X', '0603', 10,  470,    { presidio: [470, 220000] });
+  regRange('S311P829', 'X', '0603', 16,  470,    { presidio: [470, 100000] });
+  regRange('S311P829', 'X', '0603', 25,  470,    { presidio: [470, 27000] });
+  regRange('S311P829', 'X', '0603', 50,  470,    { presidio: [470, 22000] });
+  regRange('S311P829', 'X', '0603', 100, 470,    { presidio: [470, 3300] });
+  regRange('S311P829', 'X', '0805', 10,  1000,   { presidio: [1000, 1000000] });
+  regRange('S311P829', 'X', '0805', 16,  1000,   { presidio: [1000, 220000] });
+  regRange('S311P829', 'X', '0805', 25,  1000,   { presidio: [1000, 100000] });
+  regRange('S311P829', 'X', '0805', 50,  1000,   { presidio: [1000, 100000] });
+  regRange('S311P829', 'X', '0805', 100, 1000,   { presidio: [1000, 22000] });
+  regRange('S311P829', 'X', '1206', 10,  4700,   { presidio: [4700, 1800000] });
+  regRange('S311P829', 'X', '1206', 16,  4700,   { presidio: [4700, 390000] });
+  regRange('S311P829', 'X', '1206', 25,  4700,   { presidio: [4700, 270000] });
+  regRange('S311P829', 'X', '1206', 50,  4700,   { presidio: [4700, 220000] });
+  regRange('S311P829', 'X', '1206', 100, 4700,   { presidio: [4700, 100000] });
+  regRange('S311P829', 'X', '1812', 10,  100000, { presidio: [100000, 4700000] });
+
   function formatPf(pf) {
     var v = Number(pf) || 0;
     if (v >= 1000000) {
@@ -520,11 +607,13 @@
     var vendorAlias = {
       'kemet': 'kemet', 'yageo': 'kemet',
       'avx': 'avx', 'kyocera': 'avx', 'kyocera-avx': 'avx',
-      'vishay': 'vishay', 'vitramon': 'vishay', 'sprague': 'vishay'
+      'vishay': 'vishay', 'vitramon': 'vishay', 'sprague': 'vishay',
+      'presidio': 'presidio'
     };
     var specAlias = {
       '32535': '32535', 'm32535': '32535', 'bme': '32535',
       '55681': '55681', 'pme': '55681', 'cdr': '55681',
+      's311p829': 'S311P829', 's-311-p-829': 'S311P829', 'g311p829': 'S311P829', '829': 'S311P829', 'nasa': 'S311P829',
       '55365': '55365', 'cwr': '55365', 'cwr29': '55365', 'cwr11': '55365', 'tantalum': '55365', 'ta': '55365'
     };
     var dielAlias = {
@@ -600,13 +689,13 @@
 
   function getCellAvailability(caseId, voltage, pf, filters) {
     var f = filters || {};
-    var activeSpecs = f.specs || { '32535': true, '55681': true, '55365': true };
-    var activeVendors = f.vendors || { kemet: true, avx: true, vishay: true };
+    var activeSpecs = f.specs || { '32535': true, '55681': true, 'S311P829': true, '55365': true };
+    var activeVendors = f.vendors || { kemet: true, avx: true, vishay: true, presidio: true };
     var dielFilter = f.dielectric || 'all';
     var sourceFilter = f.source || 'all';
     var results = [];
 
-    ['32535', '55681', '55365'].forEach(function (specId) {
+    SPEC_ORDER.forEach(function (specId) {
       if (!activeSpecs[specId]) return;
       var specDef = CAP_SPECS[specId];
       specDef.dielectrics.forEach(function (dObj) {
@@ -642,8 +731,8 @@
 
   function getCellPeakVoltageSummary(caseId, pf, allowedVoltages, filters) {
     var f = filters || {};
-    var activeSpecs = f.specs || { '32535': true, '55681': true, '55365': true };
-    var activeVendors = f.vendors || { kemet: true, avx: true, vishay: true };
+    var activeSpecs = f.specs || { '32535': true, '55681': true, 'S311P829': true, '55365': true };
+    var activeVendors = f.vendors || { kemet: true, avx: true, vishay: true, presidio: true };
     var dielFilter = f.dielectric || 'all';
     var sourceFilter = f.source || 'all';
     var voltsDesc = (Array.isArray(allowedVoltages) && allowedVoltages.length
@@ -651,7 +740,7 @@
       : [200, 100, 50, 25, 16, 10, 6.3, 4]).slice().sort(function (a, b) { return b - a; });
     var summaries = [];
 
-    ['32535', '55681', '55365'].forEach(function (specId) {
+    SPEC_ORDER.forEach(function (specId) {
       if (!activeSpecs[specId]) return;
       var specDef = CAP_SPECS[specId];
       specDef.dielectrics.forEach(function (dObj) {
@@ -716,6 +805,36 @@
     var capCode = toEiaCapCode(pf);
     var tol = (cfg && cfg.tolerance) || 'K';
     var pkg = (cfg && cfg.packaging) || '';
+
+    if (specId === 'S311P829') {
+      var sizeCode = (CAP_SPECS.S311P829.sizeCodes && CAP_SPECS.S311P829.sizeCodes[caseId]) || 'E';
+      var diel829 = (cfg && (cfg.dielectric === 'N' || cfg.dielectric === 'X')) ? cfg.dielectric : 'X';
+      var v829 = Number((cfg && cfg.voltage) || 10);
+      var vCode829 = CAP_SPECS.S311P829.voltCodes[v829] || '5';
+      var term829 = (cfg && cfg.termination) || 'N';
+      var rawPack = (cfg && cfg.level) || '1';
+      var pack829 = (caseId === '0402' || caseId === '0603')
+        ? (rawPack === '4' ? '3' : rawPack === '2' ? '1' : rawPack)
+        : rawPack;
+      var capCode829 = pf < 10 ? pf.toFixed(1).replace('.', 'R') : capCode;
+      var pin829 = 'G311P829A' + sizeCode + diel829 + capCode829 + tol + vCode829 + term829 + pack829;
+      return {
+        pin: pin829,
+        specId: 'S311P829',
+        specLabel: 'NASA S-311-P-829 Rev K Extended-Range PME MLCC (' + caseId + ' · Size ' + sizeCode + ')',
+        segments: [
+          { code: 'G311P829', label: 'GSFC Spec', tone: 'blue' },
+          { code: 'A', label: '100% CSAM', tone: 'gold' },
+          { code: sizeCode, label: caseId + ' Case', tone: 'teal' },
+          { code: diel829, label: diel829 === 'N' ? 'NPO / C0G' : 'X7R PME', tone: 'teal' },
+          { code: capCode829, label: formatPf(pf), tone: 'blue' },
+          { code: tol, label: 'Tolerance', tone: 'neutral' },
+          { code: vCode829, label: v829 + ' VDC', tone: 'neutral' },
+          { code: term829, label: 'Termination', tone: 'neutral' },
+          { code: pack829, label: 'Pack / Mark', tone: 'neutral' }
+        ]
+      };
+    }
 
     if (specId === '55681') {
       var cdrStyle = caseObj.cdr || 'CDR31';
@@ -825,7 +944,13 @@
       var vMeta = CAP_VENDORS[vKey];
       var bounds = vMap && vMap[vKey];
       var qualified = isPfInBounds(bounds, pf);
-      var series = specId === '32535' ? vMeta.series32535 : specId === '55681' ? vMeta.series55681 : vMeta.series55365;
+      var series = specId === '32535'
+        ? vMeta.series32535
+        : specId === '55681'
+          ? vMeta.series55681
+          : specId === 'S311P829'
+            ? vMeta.seriesS311P829
+            : vMeta.series55365;
       var vendorRef = '';
       var reason = '';
 
@@ -842,6 +967,8 @@
           }
         } else if (specId === '55681') {
           vendorRef = pinObj.pin + ' (' + vMeta.code + '-QPL · ' + series + ')';
+        } else if (specId === 'S311P829') {
+          vendorRef = pinObj.pin + ' (Presidio SR · NASA S-311-P-829 Rev K QPLD)';
         } else {
           var cwrCase = caseObj.cwr || 'A';
           if (vKey === 'kemet') vendorRef = 'T429' + cwrCase + capCode + tol + String(voltage).padStart(3, '0') + level + term + '4251';
@@ -851,6 +978,10 @@
       } else {
         if (specId === '32535' && vKey === 'vishay') {
           reason = 'Vishay is not QPL-listed on MIL-PRF-32535 (QPL on MIL-PRF-55681 PME, MIL-PRF-123 & MIL-PRF-55365 Ta)';
+        } else if (specId === 'S311P829' && vKey !== 'presidio') {
+          reason = vMeta.name + ' is not listed for this Presidio NASA S-311-P-829 Rev K entry';
+        } else if (vKey === 'presidio' && specId !== 'S311P829') {
+          reason = 'Presidio matrix dataset models NASA S-311-P-829 Rev K QPLD extended-range PME parts (P)';
         } else if (specId === '55365' && vKey === 'vishay' && (!cfg || cfg.cwrStyle !== 'CWR11')) {
           reason = 'Vishay is not QPL-listed on MIL-PRF-55365/11 (CWR29); Vishay QPL covers CWR06 (/4), CWR11 (/8), CWR16 (/12) & CWR26 (/13)';
         } else if (!vMap) {
@@ -941,11 +1072,16 @@
 
   function calcDcBiasRetention(specId, diel, caseId, ratedV, pf, vRatio) {
     var r = Math.max(0, Number(vRatio) || 0);
-    if (diel === 'E1' || diel === 'BP' || specId === '55365' || diel === 'TA') {
+    if (diel === 'E1' || diel === 'BP' || diel === 'N' || specId === '55365' || diel === 'TA') {
       return 100;
     }
     if (specId === '55681' && diel === 'BX') {
       return Math.max(75, Math.min(100, Math.round(100 - 20 * Math.pow(Math.min(r, 1.25), 1.4))));
+    }
+    if (specId === 'S311P829' && diel === 'X') {
+      var pmeMax = maxCapAcrossVendors('S311P829', 'X', caseId, ratedV) || pf || 100000;
+      var pmeFill = Math.min(1, Math.max(0.2, Math.log10(Math.max(100, pf || 1000)) / Math.log10(Math.max(1000, pmeMax))));
+      return Math.max(45, Math.min(100, Math.round(100 - (18 + 20 * pmeFill) * Math.pow(Math.min(r, 1.25), 1.3))));
     }
     var colMax = maxCapAcrossVendors('32535', 'E2', caseId, ratedV) || pf || 100000;
     var fill = Math.min(1, Math.max(0.25, Math.log10(Math.max(100, pf || 1000)) / Math.log10(Math.max(1000, colMax))));
@@ -979,7 +1115,7 @@
 
     var dcBiasRetPct = calcDcBiasRetention(specId, diel, caseId, ratedV, pf, vRatio);
     var tempShiftPct = 0;
-    if (diel === 'E2' || diel === 'BX') {
+    if (diel === 'E2' || diel === 'BX' || diel === 'X') {
       tempShiftPct = Math.max(-12, Math.min(0, Math.round(-0.0022 * Math.pow(tempC - 25, 2))));
     } else if (specId === '55365' || diel === 'TA') {
       tempShiftPct = Math.max(-8, Math.min(10, Math.round((tempC - 25) * 0.08)));
@@ -1021,6 +1157,9 @@
     if (specId === '32535' && (caseId === '1210' || caseId === '1812' || caseId === '2220') && c.termination && c.termination !== 'R' && c.termination !== 'V') {
       warnings.push('Flex-crack advisory: large BME case (' + caseId + ') should specify Flexible Termination (Code R or V; mandatory in KEMET 1812 / 100V / 2220 50V) unless PCB is flex-isolated.');
     }
+    if (specId === 'S311P829' && (c.termination === 'P' || c.termination === 'H')) {
+      warnings.push('S-311-P-829 Sec 1.2.3: Termination "' + c.termination + '" (PdAg / Thick-Film Au) is for conductive epoxy / wire-bond attach ONLY — use Termination N (Ni-SnPb) for eutectic solder.');
+    }
 
     return {
       specId: specId,
@@ -1060,7 +1199,7 @@
     var maxVol = maxCaseCol ? maxCaseCol.volMm3 : Infinity;
 
     var bestByGroup = {};
-    ['32535', '55681', '55365'].forEach(function (specId) {
+    SPEC_ORDER.forEach(function (specId) {
       if (specId === '55365' && !allowTantalum) return;
       var specDef = CAP_SPECS[specId];
       specDef.dielectrics.forEach(function (dObj) {
@@ -1069,6 +1208,7 @@
           if (col.volMm3 > maxVol) return;
           if (specId === '55681' && !col.cdr) return;
           if (specId === '55365' && !col.cwr) return;
+          if (specId === 'S311P829' && !col.s311Code) return;
           var key = specId + '_' + dObj.code + '_' + col.id;
           var volts = getAvailableVoltagesForSpec(specId, col.id);
 
@@ -1079,7 +1219,7 @@
               var pf = CAP_VALUES_PF[pi];
               var av = getCellAvailability(col.id, colV, pf, {
                 specs: (function () { var s = {}; s[specId] = true; return s; })(),
-                vendors: { kemet: true, avx: true, vishay: true },
+                vendors: { kemet: true, avx: true, vishay: true, presidio: true },
                 dielectric: 'all'
               }).filter(function (item) { return item.dielectric === dObj.code; });
               if (!av.length) continue;
@@ -1093,8 +1233,8 @@
                 voltage: v,
                 pf: pf,
                 tolerance: 'K',
-                termination: specId === '55365' ? 'H' : (specId === '55681' ? 'Z' : 'R'),
-                level: specId === '32535' ? 'T' : (specId === '55365' ? (tier === 'space_l1' ? 'T' : 'C') : 'S'),
+                termination: specId === '55365' ? 'H' : (specId === '55681' ? 'Z' : (specId === 'S311P829' ? 'N' : 'R')),
+                level: specId === '32535' ? 'T' : (specId === 'S311P829' ? '1' : (specId === '55365' ? (tier === 'space_l1' ? 'T' : 'C') : 'S')),
                 cwrStyle: 'CWR29',
                 surge: tier === 'space_l1' ? 'C' : 'B'
               };
@@ -1163,7 +1303,7 @@
         var im = computeOperatingMetrics(item, op);
         var av = getCellAvailability(item.caseId, mapColVoltageForSpec(item.specId, item.voltage), item.pf, {
           specs: (function () { var o = {}; o[item.specId] = true; return o; })(),
-          vendors: { kemet: true, avx: true, vishay: true }
+          vendors: { kemet: true, avx: true, vishay: true, presidio: true }
         }).filter(function (a) { return a.dielectric === item.dielectric; });
         var vStr = av.length ? av[0].vendors.map(function (v) { return CAP_VENDORS[v].code; }).join('/') : '—';
         lines.push('| `' + ipin + '` | ' + item.specId + ' ' + item.dielectric + ' | ' + item.caseId + ' | ' + formatPf(im.nominalCapPf) + ' | ' + formatPf(im.effectiveCapPf) + ' | ' + im.deratingPct + '% (' + im.deratingStatus + ') | ' + im.esrMohm + ' mΩ / ' + im.srfMhz + ' MHz | ' + vStr + ' |');
@@ -1269,7 +1409,7 @@
   }
 
   function exportMatrixCsv(filters) {
-    var rows = [['Capacitance', 'EIA Code', 'Case Size', 'Rated Voltage', 'MIL-PRF Spec', 'Dielectric', 'KEMET', 'KYOCERA AVX', 'Vishay', 'Sample MIL-Spec PIN'].map(csvCell).join(',')];
+    var rows = [['Capacitance', 'EIA Code', 'Case Size', 'Rated Voltage', 'MIL / NASA Spec', 'Dielectric', 'KEMET', 'KYOCERA AVX', 'Vishay', 'Presidio', 'Sample Spec PIN'].map(csvCell).join(',')];
     CAP_VALUES_PF.forEach(function (pf) {
       var capTxt = formatPf(pf);
       var codeTxt = toEiaCapCode(pf);
@@ -1288,6 +1428,7 @@
               a.vendors.indexOf('kemet') !== -1 ? 'QPL' : '—',
               a.vendors.indexOf('avx') !== -1 ? 'QPL' : '—',
               a.vendors.indexOf('vishay') !== -1 ? 'QPL' : '—',
+              a.vendors.indexOf('presidio') !== -1 ? 'QPLD' : '—',
               pinObj.pin
             ].map(csvCell).join(','));
           });
@@ -1302,8 +1443,8 @@
     initialized: false,
     activeScenario: '',
     filters: {
-      specs: { '32535': true, '55681': true, '55365': true },
-      vendors: { kemet: true, avx: true, vishay: true },
+      specs: { '32535': true, '55681': true, 'S311P829': true, '55365': true },
+      vendors: { kemet: true, avx: true, vishay: true, presidio: true },
       dielectric: 'all',
       voltageBand: 'all',
       caseId: 'all',
@@ -1355,7 +1496,7 @@
       id: 'space28v',
       label: '28V Space Bus (50V/100V)',
       hint: 'Loads 1206 50V 1 µF M32535 Flex Level T @ 28V Space L1',
-      specs: { '32535': true, '55681': true, '55365': true },
+      specs: { '32535': true, '55681': true, 'S311P829': true, '55365': true },
       dielectric: 'all',
       matrixView: 'maxVolt',
       voltageBand: 'all',
@@ -1367,7 +1508,7 @@
       id: 'fpga3v3',
       label: 'FPGA 3.3V High-CV Bypass',
       hint: 'Loads 0805 10V 1 µF KEMET QPL X7R decoupling @ 3.3V Space L1',
-      specs: { '32535': true, '55681': false, '55365': true },
+      specs: { '32535': true, '55681': false, 'S311P829': true, '55365': true },
       dielectric: 'X7R',
       matrixView: 'maxVolt',
       voltageBand: 'low',
@@ -1379,7 +1520,7 @@
       id: 'rfC0g',
       label: 'RF & Timing (C0G / BP)',
       hint: 'Loads 0805 50V 4.7 nF KEMET QPL C0G @ 12V (Zero DC-bias drift)',
-      specs: { '32535': true, '55681': true, '55365': false },
+      specs: { '32535': true, '55681': true, 'S311P829': true, '55365': false },
       dielectric: 'C0G',
       matrixView: 'maxVolt',
       voltageBand: 'all',
@@ -1391,7 +1532,7 @@
       id: 'shrink55681',
       label: '55681 → 32535 Shrinkage',
       hint: 'Compares PME CDR vs BME MLCC 20×–26× CV jump at 50V',
-      specs: { '32535': true, '55681': true, '55365': false },
+      specs: { '32535': true, '55681': true, 'S311P829': false, '55365': false },
       dielectric: 'X7R',
       matrixView: 'maxVolt',
       voltageBand: 'mid',
@@ -1403,7 +1544,7 @@
       id: 'bulkTa',
       label: 'Bulk Hold-Up: 32535 vs 55365 Ta',
       hint: 'Compares µF/Bulk rails at 16V (15V Ta) with R_s surge rules',
-      specs: { '32535': true, '55681': false, '55365': true },
+      specs: { '32535': true, '55681': false, 'S311P829': true, '55365': true },
       dielectric: 'all',
       matrixView: 'maxVolt',
       voltageBand: 'low',
@@ -1443,12 +1584,14 @@
     var col = CAP_CASE_COLUMNS.filter(function (c) { return c.id === caseId; })[0] || CAP_CASE_COLUMNS[2];
     if (specId === '55681') return [50, 100];
     if (specId === '55365') return [4, 6, 10, 15, 20, 25, 35, 50];
+    if (specId === 'S311P829') return caseId === '1812' ? [10] : [10, 16, 25, 50, 100];
     return col.voltages.slice();
   }
 
   function getAvailableCasesForSpec(specId) {
     if (specId === '55681') return CAP_CASE_COLUMNS.filter(function (c) { return Boolean(c.cdr); });
     if (specId === '55365') return CAP_CASE_COLUMNS.filter(function (c) { return c.family === 'cwr29'; });
+    if (specId === 'S311P829') return CAP_CASE_COLUMNS.filter(function (c) { return Boolean(c.s311Code); });
     return CAP_CASE_COLUMNS.filter(function (c) { return c.family === 'mlcc'; });
   }
 
@@ -1510,11 +1653,16 @@
     populateSelect(specSel, [
       { value: '32535', label: 'MIL-PRF-32535 (BME High-CV MLCC)' },
       { value: '55681', label: 'MIL-PRF-55681 (PME CDR Ceramic)' },
+      { value: 'S311P829', label: 'NASA S-311-P-829 Rev K (Presidio PME Space)' },
       { value: '55365', label: 'MIL-PRF-55365 (Solid Ta CWR29 / CWR11)' }
     ], b.specId);
 
     populateSelect(caseSel, getAvailableCasesForSpec(b.specId).map(function (c) {
-      var alias = b.specId === '55681' ? ' · ' + c.cdr : (b.specId === '55365' ? ' · ' + c.cwrLabel : ' · /' + c.slash32535);
+      var alias = b.specId === '55681'
+        ? ' · ' + c.cdr
+        : (b.specId === '55365'
+          ? ' · ' + c.cwrLabel
+          : (b.specId === 'S311P829' ? ' · Size ' + c.s311Code : ' · /' + c.slash32535));
       return { value: c.id, label: c.id + alias + ' (' + c.mm + ')' };
     }), b.caseId);
 
@@ -1529,7 +1677,7 @@
     var validCapItems = CAP_VALUES_PF.map(function (pf) {
       var av = getCellAvailability(b.caseId, mapColVoltageForSpec(b.specId, b.voltage), pf, {
         specs: (function () { var o = {}; o[b.specId] = true; return o; })(),
-        vendors: { kemet: true, avx: true, vishay: true },
+        vendors: { kemet: true, avx: true, vishay: true, presidio: true },
         dielectric: 'all'
       }).filter(function (x) { return x.dielectric === b.dielectric; });
       return {
@@ -1606,8 +1754,13 @@
     var sc = CAP_SCENARIOS.filter(function (s) { return s.id === id; })[0];
     if (!sc) return;
     uiState.activeScenario = sc.id;
-    uiState.filters.specs = { '32535': sc.specs['32535'], '55681': sc.specs['55681'], '55365': sc.specs['55365'] };
-    uiState.filters.vendors = { kemet: true, avx: true, vishay: true };
+    uiState.filters.specs = {
+      '32535': sc.specs['32535'],
+      '55681': sc.specs['55681'],
+      'S311P829': Boolean(sc.specs.S311P829),
+      '55365': sc.specs['55365']
+    };
+    uiState.filters.vendors = { kemet: true, avx: true, vishay: true, presidio: true };
     uiState.filters.dielectric = sc.dielectric;
     uiState.filters.voltageBand = sc.voltageBand || 'all';
     uiState.filters.caseId = 'all';
@@ -1809,7 +1962,7 @@
       var m = computeOperatingMetrics(item, uiState.operating);
       var av = getCellAvailability(item.caseId, mapColVoltageForSpec(item.specId, item.voltage), item.pf, {
         specs: (function () { var o = {}; o[item.specId] = true; return o; })(),
-        vendors: { kemet: true, avx: true, vishay: true }
+        vendors: { kemet: true, avx: true, vishay: true, presidio: true }
       }).filter(function (a) { return a.dielectric === item.dielectric; });
       var vendors = av.length ? av[0].vendors : [];
 
@@ -1935,7 +2088,7 @@
       targetCfg = uiState.builder;
       var av = getCellAvailability(targetCfg.caseId, mapColVoltageForSpec(targetCfg.specId, targetCfg.voltage), targetCfg.pf, {
         specs: (function () { var o = {}; o[targetCfg.specId] = true; return o; })(),
-        vendors: { kemet: true, avx: true, vishay: true }
+        vendors: { kemet: true, avx: true, vishay: true, presidio: true }
       }).filter(function (a) { return a.dielectric === targetCfg.dielectric; });
       vendors = av.length ? av[0].vendors : [];
       prefix = '✓ Selected Part:';
@@ -2212,12 +2365,14 @@
     var effSpecs = {
       '32535': Boolean(f.specs['32535']) && (!parsedQ.specs.length || parsedQ.specs.indexOf('32535') !== -1),
       '55681': Boolean(f.specs['55681']) && (!parsedQ.specs.length || parsedQ.specs.indexOf('55681') !== -1),
+      'S311P829': Boolean(f.specs.S311P829) && (!parsedQ.specs.length || parsedQ.specs.indexOf('S311P829') !== -1),
       '55365': Boolean(f.specs['55365']) && (!parsedQ.specs.length || parsedQ.specs.indexOf('55365') !== -1)
     };
     var effVendors = {
       kemet: Boolean(f.vendors.kemet) && (!parsedQ.vendors.length || parsedQ.vendors.indexOf('kemet') !== -1),
       avx: Boolean(f.vendors.avx) && (!parsedQ.vendors.length || parsedQ.vendors.indexOf('avx') !== -1),
-      vishay: Boolean(f.vendors.vishay) && (!parsedQ.vendors.length || parsedQ.vendors.indexOf('vishay') !== -1)
+      vishay: Boolean(f.vendors.vishay) && (!parsedQ.vendors.length || parsedQ.vendors.indexOf('vishay') !== -1),
+      presidio: Boolean(f.vendors.presidio) && (!parsedQ.vendors.length || parsedQ.vendors.indexOf('presidio') !== -1)
     };
     var effDiel = f.dielectric;
     if (parsedQ.dielectrics.length === 1) {
@@ -2342,7 +2497,7 @@
     if (kpiCells) kpiCells.textContent = String(totalCells);
     if (kpiMulti) kpiMulti.textContent = String(multiSourceCells);
     if (kpiSole) kpiSole.textContent = String(soleSourceCells);
-    if (kpiSpecs) kpiSpecs.textContent = activeSpecCount + ' / 3';
+    if (kpiSpecs) kpiSpecs.textContent = activeSpecCount + ' / 4';
 
     if (!visibleRows.length || !visibleCols.length) {
       wrap.appendChild(el('p', 'precap-empty', 'No capacitor configurations match the current MIL-PRF spec, vendor, dielectric, decade, or voltage filters.'));
@@ -2499,7 +2654,8 @@
               btn.title = item.specName + ' (' + item.dielectric + ') · ' + vc.col.id + ' · Peak ' + item.maxVoltage + 'V · ' + row.capStr + ' — Click to load Peak ' + item.maxVoltage + 'V PIN';
 
               var specSpan = el('span', 'capm-chip-spec');
-              specSpan.appendChild(document.createTextNode(item.specId + ' ' + item.dielectric + ' '));
+              var shortSpecId = item.specId === 'S311P829' ? 'S311' : item.specId;
+              specSpan.appendChild(document.createTextNode(shortSpecId + ' ' + item.dielectric + ' '));
               var voltText = item.maxVoltage + 'V' + (isSel && builderVoltAligned !== item.maxVoltage ? (' · sel ' + uiState.builder.voltage + 'V') : '');
               specSpan.appendChild(el('span', 'capm-volt-pill', voltText));
 
@@ -2639,8 +2795,8 @@
                 btn.title = item.specName + ' (' + item.dielectric + ') · ' + vc.col.id + ' · ' + v + 'V · ' + row.capStr + ' — Click to build PIN';
 
                 var chipText = view === 'fullGrid'
-                  ? (item.specId.slice(-2) + ' ' + item.dielectric)
-                  : (item.specId + ' ' + item.dielectric);
+                  ? ((item.specId === 'S311P829' ? '829' : item.specId.slice(-2)) + ' ' + item.dielectric)
+                  : ((item.specId === 'S311P829' ? 'S311' : item.specId) + ' ' + item.dielectric);
                 var topLine = el('span', 'capm-chip-spec', chipText);
                 var vDots = el('span', 'capm-chip-vendors');
                 item.vendors.forEach(function (vk) {
@@ -2904,6 +3060,12 @@
         badge: 'capm-spec-55365',
         pros: 'Unmatched bulk capacitance at ≤16V (up to 330 µF @ 4V, 100 µF @ 10V in Case D/H); zero DC-bias capacitance drop; no piezoelectric microphonics.',
         cons: 'Polarized; risk of MnO₂ thermal ignition without ≥0.15–0.3 Ω/V series resistance & Surge Option B/C; higher ESR above 100 kHz.'
+      },
+      {
+        title: 'When to Pick NASA S-311-P-829 (Presidio PME)',
+        badge: 'capm-spec-s311p829',
+        pros: 'NASA GSFC QPLD extended-range PME MLCC (0402–1812) with 100% ultrasonic CSAM, thin-layer 10V X7R up to 4.7 µF (1812) & 1.0 µF (0805), and PdAg/SnPb/Au terminations.',
+        cons: 'Not MIL-PRF-123 compliant (requires NASA/project usage approval); DF up to 7.5% at 10V max-CV values; 1812 covers 10V X7R only (no NPO in 1812 or 1210/2220 entries).'
       }
     ];
     cards.forEach(function (cd) {
@@ -2930,6 +3092,7 @@
       [
         { id: '32535', label: 'MIL-PRF-32535 (BME MLCC)' },
         { id: '55681', label: 'MIL-PRF-55681 (PME CDR)' },
+        { id: 'S311P829', label: 'NASA S-311-P-829 (Presidio PME)' },
         { id: '55365', label: 'MIL-PRF-55365 (Ta CWR)' }
       ].forEach(function (sp) {
         var active = Boolean(f.specs[sp.id]);
@@ -3043,8 +3206,8 @@
       resetBtn.addEventListener('click', function () {
         uiState.activeScenario = '';
         uiState.filters = {
-          specs: { '32535': true, '55681': true, '55365': true },
-          vendors: { kemet: true, avx: true, vishay: true },
+          specs: { '32535': true, '55681': true, 'S311P829': true, '55365': true },
+          vendors: { kemet: true, avx: true, vishay: true, presidio: true },
           dielectric: 'all', voltageBand: 'all', caseId: 'all', source: 'all', query: ''
         };
         uiState.openVoltMenuKey = '';

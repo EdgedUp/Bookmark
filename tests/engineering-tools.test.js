@@ -851,6 +851,36 @@ test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 5536
   assert.deepEqual(qCwrX.cases, ['CWR-X']);
   assert.deepEqual(qCwrX.capTargetsPf, [15000000]);
 
+  // NASA S-311-P-829 Rev K Presidio (typical case sizes only: 0402, 0603, 0805, 1206, 1812)
+  assert.equal(Cap.CAP_CASE_COLUMNS.length, 16);
+  const s311Checks = [
+    ['0402', 'X', 10, 100000, true], ['0402', 'X', 10, 220000, false],
+    ['0402', 'N', 25, 120, true], ['0402', 'N', 25, 150, false],
+    ['0603', 'X', 10, 220000, true], ['0603', 'X', 16, 100000, true], ['0603', 'X', 50, 22000, true],
+    ['0603', 'N', 25, 680, true],
+    ['0805', 'X', 10, 1000000, true], ['0805', 'X', 50, 100000, true], ['0805', 'X', 100, 22000, true],
+    ['0805', 'N', 25, 2700, true],
+    ['1206', 'X', 10, 1800000, true], ['1206', 'X', 16, 390000, true], ['1206', 'X', 50, 220000, true], ['1206', 'X', 100, 100000, true],
+    ['1206', 'N', 25, 6800, true],
+    ['1812', 'X', 10, 4700000, true], ['1812', 'X', 16, 1000000, false], ['1812', 'N', 25, 10000, false],
+    ['1210', 'X', 10, 1000000, false], ['2220', 'X', 10, 1000000, false]
+  ];
+  s311Checks.forEach(([cid, diel, v, pf, expectOk]) => {
+    const xr = Object.fromEntries(Cap.getVendorCrossRefs({ specId: 'S311P829', caseId: cid, dielectric: diel, voltage: v, pf }).map((x) => [x.vendorId, x]));
+    assert.equal(xr.presidio.qualified, expectOk, `S311P829 ${cid} ${diel} ${v}V ${pf}pF expected ${expectOk}`);
+  });
+
+  const pinS311 = Cap.buildMilSpecPin({ specId: 'S311P829', caseId: '0805', dielectric: 'X', voltage: 10, pf: 1000000, tolerance: 'K', termination: 'N', level: '1' });
+  assert.equal(pinS311.pin, 'G311P829AEX105K5N1');
+  const decS311 = Tools.decodePartOrStandardNumber(pinS311.pin, []);
+  assert.equal(decS311.governingSpec, 'NASA S-311-P-829');
+  assert.equal(decS311.packageModelId, 'mlcc0805');
+
+  const qPresidio = Cap.parseCapSearchQuery('Presidio 1812 4.7uF');
+  assert.deepEqual(qPresidio.vendors, ['presidio']);
+  assert.deepEqual(qPresidio.cases, ['1812']);
+  assert.deepEqual(qPresidio.capTargetsPf, [4700000]);
+
   // PIN generation & round-trip decoding for 32535 (official R flex term + 1R5 <10 pF), 55681, and 55365
   const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'R', level: 'T' });
   assert.equal(pin32535.pin, 'M3253504E2A474KRTB');
