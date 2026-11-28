@@ -17,6 +17,7 @@
   <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
   <script defer src="./DLA MilSpec Finder_files/mlcc-designer.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/cap-datasheet.js"></script>
   <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
@@ -106,6 +107,7 @@
         <button id="tab-tools" class="primary-tab" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-guides" class="primary-tab" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-mlcc" class="primary-tab" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
+        <button id="tab-capmatrix" class="primary-tab" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">Cap datasheet</button>
         <button id="tab-precap" class="primary-tab" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
         <button id="tab-links" class="primary-tab" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
@@ -1175,6 +1177,7 @@
               <button id="mlccSaveDesignBtn" class="saved-link-add" type="button">+ Save Design to Library</button>
               <button id="mlccExportMdBtn" class="export-button" type="button">Copy Summary (MD)</button>
               <button id="mlccOpenGuideBtn" class="export-button" type="button">MIL-PRF-32535 / 123 Guide →</button>
+              <button id="mlccOpenCapMatrixBtn" class="export-button" type="button">Merged 32535 / 55681 / 55365 Sheet →</button>
             </div>
           </div>
 
@@ -1420,6 +1423,159 @@
               </div>
             </div>
           </div>
+        </section>
+      </section>
+
+      <!-- Merged Multi-Vendor Capacitor Datasheet & Disparity Explorer -->
+      <section id="panel-capmatrix" class="tab-panel" role="tabpanel" aria-labelledby="tab-capmatrix" hidden>
+        <section id="capMatrixApp" class="tools-card" aria-labelledby="capMatrixHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">MIL-PRF-32535 (BME) · MIL-PRF-55681 (PME CDR) · MIL-PRF-55365 (Ta CWR)</p>
+              <h2 id="capMatrixHeading">Merged Multi-Vendor MIL-Spec Capacitor Datasheet &amp; Disparity Explorer</h2>
+              <p>Unified KEMET, KYOCERA AVX, and Vishay QPL datasheet matrix (Case Size × Voltage × Capacitance). Click any cell chip to generate an exact MIL-Spec PIN, compare vendor coverage &amp; density leadership, and evaluate 55681 vs. 32535 vs. 55365 trade-offs.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="capmExportCsvBtn" class="export-button" type="button">Export Matrix CSV</button>
+            </div>
+          </div>
+
+          <div class="capm-kpi-strip" aria-live="polite">
+            <div class="mlcc-kpi"><span>Visible Spec Cells</span><strong id="capmKpiCells">0</strong></div>
+            <div class="mlcc-kpi"><span>Multi-Source (≥2 QPL)</span><strong id="capmKpiMulti">0</strong></div>
+            <div class="mlcc-kpi"><span>Sole-Source Cells</span><strong id="capmKpiSole">0</strong></div>
+            <div class="mlcc-kpi"><span>Active Spec Overlays</span><strong id="capmKpiSpecs">3 / 3</strong></div>
+          </div>
+
+          <!-- Separated Filter Dock -->
+          <div class="precap-filter-dock capm-filter-dock" aria-label="Capacitor datasheet overlay filters">
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">1. Spec Overlay Toggle <span class="precap-filter-hint">(click to include/exclude MIL-PRF specs)</span></div>
+              <div id="capmFilterSpecs" class="precap-stage-nav"></div>
+            </div>
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">2. Vendor QPL Overlay &amp; Sourcing <span class="precap-filter-hint">(toggle KEMET, KYOCERA AVX, Vishay)</span></div>
+              <div id="capmFilterVendors" class="precap-stage-nav"></div>
+            </div>
+            <div class="precap-filter-group">
+              <div class="precap-filter-label">3. Dielectric, Voltage Band &amp; Case Filter</div>
+              <div class="capm-select-row">
+                <label class="precap-field">
+                  <span>Dielectric Family ▾</span>
+                  <select id="capmFilterDiel">
+                    <option value="all">All Dielectrics (C0G/BP + X7R/BX + Ta)</option>
+                    <option value="X7R">X7R / BX (High-CV Ceramic)</option>
+                    <option value="C0G">C0G / BP (Ultra-Stable Class I)</option>
+                    <option value="TA">TA (Solid MnO₂ Tantalum)</option>
+                  </select>
+                </label>
+                <label class="precap-field">
+                  <span>Voltage Band ▾</span>
+                  <select id="capmFilterVoltBand">
+                    <option value="all">All Voltages (4V – 200V)</option>
+                    <option value="low">Low Rail (10V – 16V)</option>
+                    <option value="mid">Mid Rail (20V – 50V)</option>
+                    <option value="high">High Voltage (100V – 200V)</option>
+                  </select>
+                </label>
+                <label class="precap-field">
+                  <span>Case Size ▾</span>
+                  <select id="capmFilterCase">
+                    <option value="all">All 7 Case Sizes (0402 – 2220)</option>
+                    <option value="0402">0402 (M32535/02)</option>
+                    <option value="0603">0603 (M32535/03)</option>
+                    <option value="0805">0805 (M32535/04 · CDR31)</option>
+                    <option value="1206">1206 (M32535/05 · CDR32 · CWR A)</option>
+                    <option value="1210">1210 (M32535/06 · CDR33 · CWR B)</option>
+                    <option value="1812">1812 (M32535/07 · CDR34 · CWR C)</option>
+                    <option value="2220">2220 (M32535/08 · CDR35 · CWR D/H)</option>
+                  </select>
+                </label>
+                <label class="precap-field">
+                  <span>Search Cap / EIA Code</span>
+                  <input id="capmSearchCap" type="search" placeholder="e.g. 10 µF, 470 nF, 105">
+                </label>
+                <div class="capm-reset-wrap">
+                  <button id="capmResetFiltersBtn" class="export-button" type="button">Reset Filters</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live MIL-Spec PIN Builder + Vendor Cross-References -->
+          <section class="capm-builder-panel" aria-label="Interactive MIL-Spec Part Number Builder">
+            <div class="capm-builder-head">
+              <div>
+                <h3 id="capmPinSpecLabel">MIL-PRF-32535 BME MLCC</h3>
+                <div class="capm-pin-readout">
+                  <code id="capmPinOutput" class="capm-pin-code">M3253504E2A474KZTB</code>
+                  <button id="capmCopyPinBtn" class="saved-link-add" type="button">Copy MIL-Spec PIN</button>
+                  <button id="capmDecodeInToolsBtn" class="export-button" type="button">Decode in Tools →</button>
+                  <button id="capmOpenDeratingBtn" class="export-button" type="button">Spaceflight Derating →</button>
+                </div>
+              </div>
+            </div>
+            <div id="capmPinSegments" class="decoder-segments capm-pin-segments"></div>
+
+            <div class="capm-builder-controls">
+              <label class="precap-field"><span>Specification ▾</span><select id="capmBuildSpec"></select></label>
+              <label class="precap-field"><span>Case Size ▾</span><select id="capmBuildCase"></select></label>
+              <label class="precap-field"><span>Dielectric ▾</span><select id="capmBuildDiel"></select></label>
+              <label class="precap-field"><span>Voltage ▾</span><select id="capmBuildVolt"></select></label>
+              <label class="precap-field"><span>Capacitance ▾</span><select id="capmBuildCap"></select></label>
+              <label class="precap-field"><span>Tolerance ▾</span><select id="capmBuildTol"></select></label>
+              <label class="precap-field"><span>Termination ▾</span><select id="capmBuildTerm"></select></label>
+              <label class="precap-field"><span>Reliability / FR ▾</span><select id="capmBuildLevel"></select></label>
+              <label id="capmBuildCwrStyleWrap" class="precap-field" hidden><span>CWR Style ▾</span><select id="capmBuildCwrStyle"></select></label>
+              <label id="capmBuildSurgeWrap" class="precap-field" hidden><span>Surge Option ▾</span><select id="capmBuildSurge"></select></label>
+            </div>
+
+            <div id="capmVendorXrefs" class="capm-vendor-grid"></div>
+          </section>
+
+          <!-- Big Merged Multi-Vendor Case x Voltage x Capacitance Datasheet Matrix -->
+          <section class="capm-matrix-section" aria-label="Merged Case Size vs Voltage vs Capacitance Matrix">
+            <div class="capm-matrix-legend">
+              <strong>Merged Datasheet Matrix (Click any chip to build PIN):</strong>
+              <span class="capm-legend-pill capm-spec-32535">32535 BME MLCC</span>
+              <span class="capm-legend-pill capm-spec-55681">55681 PME CDR</span>
+              <span class="capm-legend-pill capm-spec-55365">55365 Ta CWR</span>
+              <span class="capm-legend-note">Badges: <strong>K</strong> = KEMET · <strong>A</strong> = KYOCERA AVX · <strong>V</strong> = Vishay · * = 55365 aligns 15V→16V, 20V→25V, 35V→50V</span>
+            </div>
+            <div id="capmMatrixWrap"></div>
+          </section>
+
+          <!-- Disparity Visual: 55681 vs 32535 vs 55365 -->
+          <section class="capm-disparity-section" aria-label="Capacitance Density Disparity Chart">
+            <div class="capm-disparity-head">
+              <div>
+                <h3>Capacitance Density Disparity: MIL-PRF-55681 vs. MIL-PRF-32535 vs. MIL-PRF-55365</h3>
+                <p>Compare maximum QPL capacitance (log scale) across footprints to see the 20×–26× BME leap over PME CDR and where Solid Tantalum leads low-rail bulk storage.</p>
+              </div>
+              <div class="capm-disparity-controls">
+                <label class="precap-field">
+                  <span>Compare Voltage ▾</span>
+                  <select id="capmDisparityVolt">
+                    <option value="16">16 VDC (15V Ta)</option>
+                    <option value="25">25 VDC</option>
+                    <option value="50" selected>50 VDC</option>
+                    <option value="100">100 VDC</option>
+                  </select>
+                </label>
+                <label class="precap-field">
+                  <span>Ceramic Dielectric ▾</span>
+                  <select id="capmDisparityDiel">
+                    <option value="X7R" selected>X7R / BX (E2 vs BX)</option>
+                    <option value="C0G">C0G / BP (E1 vs BP)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div id="capmDisparityChartWrap"></div>
+          </section>
+
+          <!-- Vendor Leadership & Educational Pros/Cons -->
+          <section id="capmEducationWrap" class="capm-education-section" aria-label="Vendor Leadership and Spec Comparison Guide"></section>
         </section>
       </section>
 

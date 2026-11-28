@@ -228,6 +228,7 @@
     'tab-tools': 'tools',
     'tab-guides': 'guides',
     'tab-mlcc': 'mlcc',
+    'tab-capmatrix': 'capmatrix',
     'tab-precap': 'precap',
     'tab-links': 'links'
   };
@@ -244,6 +245,7 @@
     tools: 'tab-tools',
     guides: 'tab-guides',
     mlcc: 'tab-mlcc',
+    capmatrix: 'tab-capmatrix',
     precap: 'tab-precap',
     links: 'tab-links'
   };
@@ -1336,6 +1338,10 @@
     } else if (tabId === 'tab-mlcc') {
       if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
         window.MlccDesigner.initMlccDesigner();
+      }
+    } else if (tabId === 'tab-capmatrix') {
+      if (window.CapDatasheet && typeof window.CapDatasheet.initCapDatasheet === 'function') {
+        window.CapDatasheet.initCapDatasheet();
       }
     } else if (tabId === 'tab-precap') {
       if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
@@ -6822,6 +6828,7 @@
       { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
       { type: 'Guide', title: '3D Package & Chip Size Visualizer (0402 vs 1812 vs CDFP-14)', sub: 'Interactive true-to-scale 3D physical comparison of 35 DLA/MIL packages', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('packagesSection', false); } },
       { type: 'Tool', title: 'MLCC Master Designer & Physics Studio', sub: 'Dynamic MLCC datasheet, 3D cutaway, microstructure, MIL-STD-690 FR & bathtub burn-in', run: function () { activatePrimaryTab('tab-mlcc', false); } },
+      { type: 'Tool', title: 'Merged Capacitor Datasheet (32535 / 55681 / 55365)', sub: 'KEMET, KYOCERA AVX & Vishay overlay matrix, MIL-Spec PIN builder & CV disparity explorer', run: function () { activatePrimaryTab('tab-capmatrix', false); } },
       { type: 'Tool', title: 'Pre-Cap Internal Visual Inspection Module (2010 / 2017 / 750 / 2032)', sub: '120-point commodity & pre-seal checklist (883-2010/2017/2032, 750-2069/2070/2072/2073 & epoxy spacing)', run: function () { activatePrimaryTab('tab-precap', false); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
@@ -7578,6 +7585,13 @@
       activatePrimaryTab('tab-guides', false);
       activateGuideSection('screeningGuidesSection', false);
       renderScreeningGuide(targetSpec);
+      syncUrlHash();
+    });
+  }
+  var mlccCapMatrixBtn = document.getElementById('mlccOpenCapMatrixBtn');
+  if (mlccCapMatrixBtn) {
+    mlccCapMatrixBtn.addEventListener('click', function () {
+      activatePrimaryTab('tab-capmatrix', false);
       syncUrlHash();
     });
   }

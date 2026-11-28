@@ -807,3 +807,48 @@ test('PrecapInspector maps all 120 criteria 1:1 to unique .jpg plates on disk an
 
   assert.equal(seen.size, Precap.PRECAP_CRITERIA.length);
 });
+
+test('CapDatasheet overlays KEMET, AVX, and Vishay across 32535, 55681, and 55365 with PIN decoding & disparity metrics', () => {
+  const Cap = require(path.join(filesDir, 'cap-datasheet.js'));
+  assert.equal(Cap.CAP_CASE_COLUMNS.length, 7);
+  assert.ok(Cap.CAP_VALUES_PF.length >= 45);
+
+  // Disparity check: 32535 BME X7R at 50V vs 55681 PME BX in 0805 (470 nF vs 18 nF = 26.1x)
+  const disp = Cap.computeDensityComparison(50, 'X7R');
+  const row0805 = disp.find((r) => r.caseId === '0805');
+  assert.ok(row0805.ratio32535vs55681 >= 25, `Expected >=25x BME gain in 0805, got ${row0805.ratio32535vs55681}`);
+
+  // Filtering out 55365 excludes Ta CWR entries
+  const withTa = Cap.getCellAvailability('1206', 25, 1000000, { specs: { '32535': true, '55681': true, '55365': true } });
+  const withoutTa = Cap.getCellAvailability('1206', 25, 1000000, { specs: { '32535': true, '55681': true, '55365': false } });
+  assert.ok(withTa.some((a) => a.specId === '55365'));
+  assert.ok(!withoutTa.some((a) => a.specId === '55365'));
+
+  // PIN generation & round-trip decoding for 32535, 55681, and 55365
+  const pin32535 = Cap.buildMilSpecPin({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000, tolerance: 'K', termination: 'Z', level: 'T' });
+  assert.equal(pin32535.pin, 'M3253504E2A474KZTB');
+  const dec32535 = Tools.decodePartOrStandardNumber(pin32535.pin, []);
+  assert.equal(dec32535.governingSpec, 'MIL-PRF-32535');
+  assert.equal(dec32535.packageModelId, 'mlcc0805');
+
+  const pin55681 = Cap.buildMilSpecPin({ specId: '55681', caseId: '0805', dielectric: 'BX', voltage: 50, pf: 10000, tolerance: 'K', termination: 'Z', level: 'S' });
+  assert.equal(pin55681.pin, 'CDR31BX103AKZS');
+  assert.equal(Tools.decodePartOrStandardNumber(pin55681.pin, []).governingSpec, 'MIL-PRF-55681');
+
+  const pin55365 = Cap.buildMilSpecPin({ specId: '55365', caseId: '1812', cwrStyle: 'CWR29', voltage: 25, pf: 10000000, tolerance: 'K', termination: 'H', level: 'C', surge: 'B' });
+  assert.equal(pin55365.pin, 'CWR29KH106KCCB');
+  const dec55365 = Tools.decodePartOrStandardNumber(pin55365.pin, []);
+  assert.equal(dec55365.governingSpec, 'MIL-PRF-55365');
+  assert.equal(dec55365.packageModelId, 'cwr_c');
+
+  // Vendor cross-refs show KEMET + AVX qualified at 0805 50V 470 nF E2 while Vishay stops at 220 nF
+  const xrefs = Cap.getVendorCrossRefs({ specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50, pf: 470000 });
+  const byVendor = Object.fromEntries(xrefs.map((x) => [x.vendorId, x]));
+  assert.equal(byVendor.kemet.qualified, true);
+  assert.equal(byVendor.avx.qualified, true);
+  assert.equal(byVendor.vishay.qualified, false);
+
+  // CSV export check
+  const csv = Cap.exportMatrixCsv({ specs: { '32535': true, '55681': false, '55365': false } });
+  assert.match(csv, /M3253504E2A474KZTB/);
+});

@@ -553,6 +553,22 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
         out.pkgPrecapJumpTab = document.querySelector('[role="tab"][aria-selected="true"]')?.id || '';
       }
 
+      // Verify Merged Capacitor Datasheet (#tab-capmatrix)
+      document.getElementById('tab-capmatrix').click();
+      await sleep(120);
+      out.capmCellsTotal = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip').length;
+      out.capmHas55365Initially = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]').length > 0;
+      const cell55681 = document.querySelector('#capmMatrixWrap .capm-cell-chip[data-spec="55681"]');
+      if (cell55681) cell55681.click();
+      await sleep(60);
+      out.capmPinAfterClick = document.getElementById('capmPinOutput').textContent;
+      const toggle55365 = document.querySelector('#capmFilterSpecs [data-capm-spec="55365"]');
+      if (toggle55365) toggle55365.click();
+      await sleep(80);
+      out.capmHas55365AfterToggle = document.querySelectorAll('#capmMatrixWrap .capm-cell-chip[data-spec="55365"]').length > 0;
+      out.capmDisparitySvg = Boolean(document.querySelector('#capmDisparityChartWrap svg.capm-disparity-svg'));
+      if (toggle55365) toggle55365.click();
+
       // Verify Search All directly surfaces MIL-STD-883 Method 2004.7 with std883-2.pdf link
       document.getElementById('tab-search').click();
       gInput.value = '2004.7';
@@ -640,6 +656,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.precapLightboxClosed, true);
     assert.equal(result.pkgHasPrecapBtn, true);
     assert.equal(result.pkgPrecapJumpTab, 'tab-precap');
+    assert.ok(result.capmCellsTotal >= 150, `Expected >= 150 merged cap cells, got ${result.capmCellsTotal}`);
+    assert.equal(result.capmHas55365Initially, true);
+    assert.match(result.capmPinAfterClick, /^CDR3/);
+    assert.equal(result.capmHas55365AfterToggle, false);
+    assert.equal(result.capmDisparitySvg, true);
     assert.equal(result.cheatSheet83513Tables, 3);
     assert.equal(result.cheatSheet27Tables, 3);
     assert.equal(result.cheatSheet981Tables, 3);

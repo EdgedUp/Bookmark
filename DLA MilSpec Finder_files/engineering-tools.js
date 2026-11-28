@@ -152,6 +152,10 @@
     /\b[MD]55342[EHKLM]\d{2}[BCWUTGS][A-Z0-9]{4}[CMPRSTUV][A-Z0-9]{0,2}\b/gi,
     // MIL-PRF-55681 CDR ceramic chip capacitor PINs (e.g. CDR01BP101BKZM, CDR31BX103AKZMAT)
     /\bCDR(?:0[1-6]|3[1-7])(?:BP|BX|BG)[0-9R]{3}[YZABC][BCDFGJKM][MNSUWYZ][CMPRS][A-Z0-9]{0,2}\b/gi,
+    // MIL-PRF-32535 BME ceramic chip capacitor PINs (e.g. M3253504E2Z105KZTB)
+    /\bM325350[2-8](?:E1|E2|BP)[VWXYZABC][0-9R]{3}[BCDFGJKM][DGHMRUVZ][MT]B?(?:TR)?\b/gi,
+    // MIL-PRF-55365 CWR solid tantalum chip capacitor PINs (e.g. CWR29KH106KCBA, CWR11KH155KCBA)
+    /\bCWR(?:06|09|11|19|26|29)[CDFHJKMN][HKCB][0-9R]{3}[JKM][MPBRSCDT][A-Z0-9]{0,3}\b/gi,
     // MIL-PRF-39003 / MIL-PRF-39014 slash-sheet capacitor PINs (e.g. M39003/01-6007, M39014/01-1593)
     /\bM390(?:03|14)\/\d{2}-\d{4}[A-Z]?\b/gi,
     // MIL-DTL-38999 circular connector PINs (e.g. D38999/26WD35PN)
@@ -358,6 +362,8 @@
           { re: /^(?:JANS|JANTXV|JANTX|JANHC|JANKC|JAN)[MDPLRFGH]?(?:1N|2N|3N|4N)\d{3,5}/i, spec: 'MIL-PRF-19500', label: 'MIL-PRF-19500 discrete semiconductor PIN' },
           { re: /^[MD]55342[EHKLM]\d{2}[BCWUTGS]/i, spec: 'MIL-PRF-55342', label: 'MIL-PRF-55342 chip resistor PIN' },
           { re: /^CDR(?:0[1-6]|3[1-7])(?:BP|BX|BG)/i, spec: 'MIL-PRF-55681', label: 'MIL-PRF-55681 ceramic chip capacitor PIN' },
+          { re: /^M325350[2-8](?:E1|E2|BP)/i, spec: 'MIL-PRF-32535', label: 'MIL-PRF-32535 BME ceramic chip capacitor PIN' },
+          { re: /^CWR(?:06|09|11|19|26|29)[CDFHJKMN][HKCB]/i, spec: 'MIL-PRF-55365', label: 'MIL-PRF-55365 solid tantalum chip capacitor PIN' },
           { re: /^M39003\/\d{2}-\d{4}/i, spec: 'MIL-PRF-39003', label: 'MIL-PRF-39003 tantalum capacitor PIN' },
           { re: /^M39014\/\d{2}-\d{4}/i, spec: 'MIL-PRF-39014', label: 'MIL-PRF-39014 ceramic capacitor PIN' },
           { re: /^D38999\/\d{2}[WFJMTZKSYNGRC]/i, spec: 'MIL-DTL-38999', label: 'MIL-DTL-38999 circular connector PIN' }
@@ -479,6 +485,11 @@
       var cMap = { '01': 'rm0402', '02': 'rm0603', '03': 'rm0805', '04': 'rm1206', '05': 'rm2010', '06': 'rm0603', '07': 'rm1206', '08': 'rm2010', '09': 'rm2512', '10': 'rm0805', '11': 'rm0402', '12': 'rm0603' };
       return (mCase && cMap[mCase[1]]) || 'rm0603';
     }
+    if (/^M32535/.test(raw) || /32535/.test(gov)) {
+      var m325Case = { '02': 'mlcc0402', '03': 'mlcc0603', '04': 'mlcc0805', '05': 'mlcc1206', '06': 'mlcc1210', '07': 'mlcc1812', '08': 'mlcc2220' };
+      var mc = raw.match(/^M32535(0[2-8])/);
+      return (mc && m325Case[mc[1]]) || 'mlcc0805';
+    }
     if (/^CDR/.test(raw) || /55681|123/.test(gov)) {
       if (/CDR32/.test(raw)) return 'mlcc1206';
       if (/CDR33/.test(raw)) return 'mlcc1210';
@@ -487,6 +498,8 @@
       return 'mlcc0805';
     }
     if (/^CWR/.test(raw) || /55365|32700/.test(gov)) {
+      var cwrCase29 = raw.match(/^CWR(?:29|26|19)[A-Z]{2}[0-9R]{3}[JKM][MPBRSCDT]([ABCDH])/);
+      if (cwrCase29) return 'cwr_' + cwrCase29[1].toLowerCase();
       var cwrCase = raw.match(/^CWR\d{2}[A-Z]([ABCDH])/);
       if (cwrCase) return 'cwr_' + cwrCase[1].toLowerCase();
       return 'cwr_a';
@@ -788,6 +801,110 @@
         baseNumber: 'MIL-PRF-55681',
         segments: cdrSegs,
         catalogMatch: findCatalogMatch('MIL-PRF-55681')
+      };
+    }
+
+    // 2d-2. MIL-PRF-32535 BME High-CV Ceramic Chip Capacitors: M3253504E2Z105KZTB
+    if ((m = upper.match(/^(M32535)(0[2-8])(E1|E2|BP)([VWXYZABC])([0-9R]{3})([BCDFGJKM])([DGHMRUVZ])([MT])(B)?(TR)?$/))) {
+      var m325Size = {
+        '02': '0402 case (1.0 × 0.5 mm)', '03': '0603 case (1.6 × 0.8 mm)',
+        '04': '0805 case (2.0 × 1.25 mm)', '05': '1206 case (3.2 × 1.6 mm)',
+        '06': '1210 case (3.2 × 2.5 mm)', '07': '1812 case (4.5 × 3.2 mm)',
+        '08': '2220 case (5.7 × 5.0 mm)'
+      };
+      var m325Diel = {
+        E1: 'E1 (C0G / BP BME) — 0 ±30 ppm/°C, −55 to +125 °C',
+        BP: 'BP (C0G BME) — 0 ±30 ppm/°C, −55 to +125 °C',
+        E2: 'E2 (X7R BME) — ±15% (0 VDC), −55 to +125 °C (check DC bias!)'
+      };
+      var m325Volt = { V: '4 VDC', W: '6.3 VDC', X: '10 VDC', Y: '16 VDC', Z: '25 VDC', A: '50 VDC', B: '100 VDC', C: '200 VDC' };
+      var m325Tol = { B: '±0.1 pF', C: '±0.25 pF', D: '±0.5 pF', F: '±1%', G: '±2%', J: '±5%', K: '±10%', M: '±20%' };
+      var m325Term = {
+        Z: 'Z — Flexible conductive epoxy + SnPb (Flexiterm® / Flex-Term)',
+        U: 'U — Standard Ni barrier + SnPb solder coated',
+        M: 'M — Standard Ni barrier + SnPb plated',
+        G: 'G — Gold plated (RoHS / conductive epoxy / wire bond)',
+        D: 'D — Solder dipped', H: 'H — Gold / Nickel barrier', R: 'R — Base + SnPb plated', V: 'V — Flex + SnPb'
+      };
+      var m325Lvl = {
+        M: 'Level M — Standard Military Reliability (100% burn-in)',
+        T: 'Level T — High-Rel Space (100% SAM ≥0805, 100% thermal shock, lot DPA)'
+      };
+      var m325Cap = m[5];
+      var m325CapTxt = m325Cap.indexOf('R') !== -1 ? (m325Cap.replace('R', '.') + ' pF') : (function () {
+        var pf3 = parseInt(m325Cap.slice(0, 2), 10) * Math.pow(10, parseInt(m325Cap.charAt(2), 10));
+        if (pf3 >= 1000000) return (pf3 / 1000000) + ' µF (' + pf3.toLocaleString() + ' pF)';
+        if (pf3 >= 1000) return (pf3 / 1000) + ' nF (' + pf3.toLocaleString() + ' pF)';
+        return pf3 + ' pF';
+      })();
+      var m325Segs = [
+        { code: m[1], label: 'Base Spec', meaning: 'MIL-PRF-32535 BME High-CV Surface-Mount MLCC', tone: 'blue' },
+        { code: m[2], label: 'Slash / Case', meaning: 'MIL-PRF-32535/' + m[2] + ' — ' + (m325Size[m[2]] || m[2]), tone: 'teal' },
+        { code: m[3], label: 'Dielectric', meaning: m325Diel[m[3]] || m[3], tone: 'teal' },
+        { code: m[4], label: 'Rated Voltage', meaning: m325Volt[m[4]] || m[4], tone: 'neutral' },
+        { code: m325Cap, label: 'Capacitance', meaning: m325CapTxt, tone: 'blue' },
+        { code: m[6], label: 'Tolerance', meaning: m325Tol[m[6]] || m[6], tone: 'neutral' },
+        { code: m[7], label: 'Termination', meaning: m325Term[m[7]] || ('Termination code ' + m[7]), tone: 'neutral' },
+        { code: m[8], label: 'Product Level', meaning: m325Lvl[m[8]] || m[8], tone: m[8] === 'T' ? 'gold' : 'teal' }
+      ];
+      if (m[9]) m325Segs.push({ code: 'B', label: 'Electrode', meaning: 'Base Metal Electrode (BME Ni/Cu)', tone: 'neutral' });
+      if (m[10]) m325Segs.push({ code: 'TR', label: 'Packaging', meaning: 'Tape & Reel packaging', tone: 'neutral' });
+      return {
+        input: input,
+        kind: 'MIL-PRF-32535 BME Ceramic Chip Capacitor',
+        governingSpec: 'MIL-PRF-32535',
+        baseNumber: 'MIL-PRF-32535',
+        segments: m325Segs,
+        catalogMatch: findCatalogMatch('MIL-PRF-32535')
+      };
+    }
+
+    // 2d-3. MIL-PRF-55365 Solid Tantalum Chip Capacitors (CWR): CWR29KH106KCBA, CWR11KH155KCBA
+    if ((m = upper.match(/^(CWR(?:06|09|11|19|26|29))([CDFHJKMN])([HKCB])([0-9R]{3})([JKM])([MPBRSCDT])([ABCDEFGHX])?([ABCZ])?$/))) {
+      var cwrStyles = {
+        CWR06: 'MIL-PRF-55365/4 — Conformal-style molded tantalum',
+        CWR09: 'MIL-PRF-55365/6 — Standard molded chip tantalum',
+        CWR11: 'MIL-PRF-55365/8 — Standard molded chip tantalum (EIA metric)',
+        CWR19: 'MIL-PRF-55365/9 — Extended-range molded tantalum',
+        CWR26: 'MIL-PRF-55365/10 — Conformal-coated high-CV tantalum',
+        CWR29: 'MIL-PRF-55365/11 — Low-ESR molded chip tantalum (space/hi-rel)'
+      };
+      var cwrVolts = { C: '4 VDC', D: '6 VDC', F: '10 VDC', H: '15 VDC', J: '20 VDC', K: '25 VDC', M: '35 VDC', N: '50 VDC' };
+      var cwrTerms = { H: 'Solder plated (SnPb)', K: 'Fused solder plated', C: 'Hot solder dipped', B: 'Gold plated (epoxy / wire-bond)' };
+      var cwrFrs = {
+        M: '1.0%/1k hr Exp', P: '0.1%/1k hr Exp', R: '0.01%/1k hr Exp', S: '0.001%/1k hr Exp',
+        B: '0.1%/1k hr Weibull', C: '0.01%/1k hr Weibull', D: '0.001%/1k hr Weibull', T: 'Space Grade (0.001%/1k hr Weibull)'
+      };
+      var cwrCases = { A: 'Case A (3216 / 1206)', B: 'Case B (3528 / 1210)', C: 'Case C (6032 / 1812)', D: 'Case D (7343 / 2220)', H: 'Case H (7343 Extended)' };
+      var cwrSurges = { A: '10 cycles @ +25 °C', B: '10 cycles @ −55/+85 °C', C: '10 cycles @ −55/+85 °C (Before Weibull)', Z: 'Standard / none' };
+      var cwrCap = m[4];
+      var pfTa = parseInt(cwrCap.slice(0, 2), 10) * Math.pow(10, parseInt(cwrCap.charAt(2), 10));
+      var cwrCapTxt = pfTa >= 1000000 ? ((pfTa / 1000000) + ' µF') : ((pfTa / 1000) + ' nF');
+      var cwrSegs = [
+        { code: m[1], label: 'Style', meaning: cwrStyles[m[1]] || m[1], tone: 'blue' },
+        { code: m[2], label: 'Rated Voltage', meaning: cwrVolts[m[2]] || m[2], tone: 'teal' },
+        { code: m[3], label: 'Termination', meaning: cwrTerms[m[3]] || m[3], tone: 'neutral' },
+        { code: cwrCap, label: 'Capacitance', meaning: cwrCapTxt + ' (' + pfTa.toLocaleString() + ' pF)', tone: 'blue' },
+        { code: m[5], label: 'Tolerance', meaning: m[5] === 'J' ? '±5%' : m[5] === 'K' ? '±10%' : '±20%', tone: 'neutral' },
+        { code: m[6], label: 'Failure Rate', meaning: cwrFrs[m[6]] || m[6], tone: (m[6] === 'T' || m[6] === 'D' || m[6] === 'S') ? 'gold' : 'teal' }
+      ];
+      if (m[7]) {
+        if (m[1] === 'CWR29' || m[1] === 'CWR19' || m[1] === 'CWR26') {
+          cwrSegs.push({ code: m[7], label: 'Case Size', meaning: cwrCases[m[7]] || ('Case ' + m[7]), tone: 'teal' });
+        } else {
+          cwrSegs.push({ code: m[7], label: 'Surge Test', meaning: cwrSurges[m[7]] || ('Option ' + m[7]), tone: 'neutral' });
+        }
+      }
+      if (m[8]) {
+        cwrSegs.push({ code: m[8], label: 'Surge Test', meaning: cwrSurges[m[8]] || ('Option ' + m[8]), tone: 'neutral' });
+      }
+      return {
+        input: input,
+        kind: 'MIL-PRF-55365 Solid Tantalum Capacitor (CWR)',
+        governingSpec: 'MIL-PRF-55365',
+        baseNumber: 'MIL-PRF-55365',
+        segments: cwrSegs,
+        catalogMatch: findCatalogMatch('MIL-PRF-55365')
       };
     }
 
