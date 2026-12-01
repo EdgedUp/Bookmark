@@ -20,8 +20,14 @@
   <script defer src="./DLA MilSpec Finder_files/pdf-report.js"></script>
   <script defer src="./DLA MilSpec Finder_files/cap-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/cap-bom.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/cap-decoupling.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/cap-bom-ui.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/cap-pdn-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/cap-datasheet.js"></script>
   <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/finder-packages-3d.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/finder-tools-ui.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/finder-guides-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
 <body>
@@ -1580,12 +1586,189 @@
                 </select>
               </label>
               <label class="capm-check"><input id="capmFindMulti" type="checkbox"> Multi-Source Only (≥2 QPL)</label>
-              <label class="capm-check"><input id="capmFindAllowTa" type="checkbox" checked> Include 55365 Solid Ta</label>
+              <label class="capm-check"><input id="capmFindAllowTa" type="checkbox" checked> Include Solid / Polymer Ta</label>
               <label class="capm-check"><input id="capmFindC0g" type="checkbox"> C0G / BP Class I Only</label>
             </div>
             <div id="capmTradeControls" class="capm-trade-controls"></div>
             <div id="capmFinderTradeStudy" class="capm-trade-study" aria-live="polite"></div>
             <div id="capmFinderResults" class="capm-finder-grid" aria-live="polite"></div>
+          </section>
+
+          <!-- PDN Decoupling Solution Analyzer & Strategy Trade Study -->
+          <section id="capmDecouplingPanel" class="capm-pdn-panel" aria-label="PDN Decoupling Solution Analyzer and Trade Study">
+            <div class="capm-pdn-head">
+              <div>
+                <h3>PDN Decoupling Solution Analyzer &amp; Trade Study</h3>
+                <p>Synthesize an optimal multi-tier QPL capacitor network to meet target impedance Z_target = (V_rail · Ripple) / ΔI across frequency, comparing ascending max-C/V + single bulk against all-ceramic, minimum BOM, and compact real estate strategies.</p>
+              </div>
+              <div class="capm-pdn-head-right">
+                <div class="capm-pdn-workspace-actions" role="group" aria-label="PDN Workspace Actions">
+                  <button id="capmPdnSaveJsonBtn" class="export-button" type="button">Save JSON</button>
+                  <button id="capmPdnLoadJsonBtn" class="export-button" type="button">Load JSON</button>
+                  <input id="capmPdnLoadJsonInput" type="file" accept=".json,application/json" hidden aria-label="Load PDN workspace JSON">
+                  <button id="capmPdnCopyLinkBtn" class="saved-link-add" type="button">Copy Shareable Link</button>
+                </div>
+                <div class="capm-pdn-target-box">
+                  <span class="capm-pdn-target-lbl">Target Impedance Z_target</span>
+                  <strong id="capmPdnTargetZ" class="capm-pdn-target-pill">33.0 mΩ</strong>
+                </div>
+              </div>
+            </div>
+            <div id="capmPdnPresetBar" class="capm-pdn-presets" role="group" aria-label="Power Rail Presets"></div>
+            <div class="capm-pdn-inputs">
+              <label class="precap-field">
+                <span>Rail Voltage V_rail (VDC)</span>
+                <input id="capmPdnRailV" type="number" min="0.5" max="100" step="any" value="3.3">
+              </label>
+              <label class="precap-field">
+                <span>Allowed Ripple (% pp)</span>
+                <input id="capmPdnRipplePct" type="number" min="0.1" max="25" step="any" value="3">
+              </label>
+              <label class="precap-field">
+                <span>Transient Current ΔI (A)</span>
+                <input id="capmPdnCurrentA" type="number" min="0.05" max="200" step="any" value="3">
+              </label>
+              <label class="precap-field">
+                <span>Min Frequency (kHz)</span>
+                <input id="capmPdnFminKhz" type="number" min="0.5" max="5000" step="any" value="20">
+              </label>
+              <label class="precap-field">
+                <span>Max Frequency (MHz)</span>
+                <input id="capmPdnFmaxMhz" type="number" min="0.5" max="1000" step="any" value="100">
+              </label>
+              <label class="precap-field">
+                <span>Via / Pad Mount ESL (nH)</span>
+                <input id="capmPdnMountEsl" type="number" min="0" max="5" step="0.05" value="0.5">
+              </label>
+              <label class="precap-field">
+                <span>Derating Rule ▾</span>
+                <select id="capmPdnTier">
+                  <option value="space_l1" selected>EEE-INST-002 L1 Space (50%)</option>
+                  <option value="space_l2">EEE-INST-002 L2 (60% / 50% Ta)</option>
+                  <option value="mil">Hi-Rel Military (75%)</option>
+                </select>
+              </label>
+              <label class="capm-check"><input id="capmPdnAllowTa" type="checkbox" checked> Allow Ta Bulk (55365 / 32700)</label>
+              <label class="capm-check"><input id="capmPdnMulti" type="checkbox"> Multi-Source Only (≥2 QPL)</label>
+              <label class="capm-check"><input id="capmPdnShowWca" type="checkbox" checked> WCA Envelope (−55/+125 °C EOL)</label>
+              <label class="capm-check"><input id="capmPdnShowMc" type="checkbox" checked> Monte Carlo Yield (P95/P99)</label>
+              <label class="capm-check"><input id="capmPdnFullPath" type="checkbox" checked> Include VRM + Plane/Pkg Loop</label>
+            </div>
+            <div id="capmPdnSpecBar" class="capm-family-filter-row" role="group" aria-label="Allowed Capacitor Families in PDN Trade Study"></div>
+            <details id="capmPdnAdvDrawer" class="capm-pdn-adv-drawer">
+              <summary>Advanced Engineering Controls: PCB Stackup ESL Estimator · VRM / Plane Loop · Step-Load &amp; Ripple/Thermal</summary>
+              <div class="capm-pdn-adv-grid">
+                <fieldset class="capm-pdn-adv-group">
+                  <legend>PCB Stackup &amp; Via Mount ESL Estimator</legend>
+                  <div class="capm-pdn-adv-fields">
+                    <label class="precap-field">
+                      <span>Plane Spacing h (mil)</span>
+                      <input id="capmPdnPlaneMil" type="number" min="1" max="62" step="0.5" value="5">
+                    </label>
+                    <label class="precap-field">
+                      <span>Via Topology ▾</span>
+                      <select id="capmPdnViaStyle">
+                        <option value="vip">Via-in-Pad (Lowest ESL)</option>
+                        <option value="dual_side">Dual Side Vias (2×/pad)</option>
+                        <option value="single_side" selected>Standard Single Via/Pad</option>
+                        <option value="dogbone">Long Dog-Bone Stub</option>
+                      </select>
+                    </label>
+                    <label class="precap-field">
+                      <span>Pad-to-Via Stub (mm)</span>
+                      <input id="capmPdnStubMm" type="number" min="0" max="5" step="0.1" value="0.4">
+                    </label>
+                    <label class="precap-field">
+                      <span>Via Pitch (mm)</span>
+                      <input id="capmPdnViaPitchMm" type="number" min="0.4" max="4" step="0.1" value="1.6">
+                    </label>
+                  </div>
+                  <div class="capm-pdn-esl-apply-row">
+                    <span id="capmPdnCalcEslReadout" class="capm-pdn-esl-readout">Estimated: 0.45 nH</span>
+                    <button id="capmPdnApplyEslBtn" class="export-button" type="button">Apply ESL →</button>
+                  </div>
+                </fieldset>
+                <fieldset class="capm-pdn-adv-group">
+                  <legend>VRM Output + PCB Interplane / BGA Die Loop</legend>
+                  <div class="capm-pdn-adv-fields">
+                    <label class="precap-field">
+                      <span>VRM R0 (mΩ)</span>
+                      <input id="capmPdnVrmR0" type="number" min="0.2" max="100" step="0.5" value="3.0">
+                    </label>
+                    <label class="precap-field">
+                      <span>VRM L_out (nH)</span>
+                      <input id="capmPdnVrmL" type="number" min="5" max="2000" step="10" value="180">
+                    </label>
+                    <label class="precap-field">
+                      <span>PCB Plane C (nF)</span>
+                      <input id="capmPdnPlaneC" type="number" min="0" max="100" step="0.5" value="2.5">
+                    </label>
+                    <label class="precap-field">
+                      <span>Pkg / On-Die C (nF)</span>
+                      <input id="capmPdnDieC" type="number" min="0" max="1000" step="5" value="20">
+                    </label>
+                    <label class="precap-field">
+                      <span>Pkg ESL (nH)</span>
+                      <input id="capmPdnPkgL" type="number" min="0.02" max="2" step="0.02" value="0.15">
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset class="capm-pdn-adv-group">
+                  <legend>Step-Load Transient &amp; Switching Ripple / Surge</legend>
+                  <div class="capm-pdn-adv-fields">
+                    <label class="precap-field">
+                      <span>Step Rise t_r (ns)</span>
+                      <input id="capmPdnStepRiseNs" type="number" min="0.5" max="500" step="1" value="10">
+                    </label>
+                    <label class="precap-field">
+                      <span>Switch f_sw (kHz)</span>
+                      <input id="capmPdnFswKhz" type="number" min="10" max="10000" step="50" value="500">
+                    </label>
+                    <label class="precap-field">
+                      <span>AC Ripple I_rms (A)</span>
+                      <input id="capmPdnRippleA" type="number" min="0.05" max="50" step="0.1" value="1.2">
+                    </label>
+                    <label class="precap-field">
+                      <span>Ambient Temp (°C)</span>
+                      <input id="capmPdnAmbC" type="number" min="-55" max="125" step="5" value="85">
+                    </label>
+                    <label class="precap-field">
+                      <span>Source Loop R_s (Ω)</span>
+                      <input id="capmPdnSourceLoopOhm" type="number" min="0.01" max="20" step="0.05" value="0.15">
+                    </label>
+                  </div>
+                </fieldset>
+              </div>
+            </details>
+            <div id="capmPdnTradeControls" class="capm-trade-controls"></div>
+            <div id="capmPdnResults" class="capm-pdn-results" aria-live="polite"></div>
+            <div id="capmPdnSweepBox" class="capm-pdn-sweep-box" aria-live="polite"></div>
+            <div id="capmPdnMultiRailBox" class="capm-pdn-multirail-box" aria-live="polite"></div>
+            <details id="capmPdnEquationsDrawer" class="capm-pdn-adv-drawer">
+              <summary>Engineering Equations &amp; Physics Reference (Target Z, Complex Bank RLC, Anti-Resonance, Step Droop, WCA)</summary>
+              <div class="capm-pdn-eq-grid">
+                <div class="capm-pdn-eq-card">
+                  <strong>1. Target Impedance &amp; Step-Load Limit</strong>
+                  <code>Z_target = (V_rail · Ripple_frac) / ΔI</code>
+                  <p>Sets the ceiling across [f_min, f_max]. Under a fast load step 0→ΔI with edge t_r, first-droop peak depends on high-frequency ESL and mid-band capacitance C_eff.</p>
+                </div>
+                <div class="capm-pdn-eq-card">
+                  <strong>2. Per-Tier &amp; Parallel Complex Network |Z(f)|</strong>
+                  <code>Z_cap(jω) = ESR + j·(ω·(ESL_cap + ESL_mnt) − 1/(ω·N·C_eff))</code>
+                  <p>N identical capacitors scale ESL and ESR by 1/N and capacitance by N. Parallel tiers combine via complex admittance Y_total(jω) = Σ Y_k(jω) plus optional VRM (R0 + jωL_out), plane C, and BGA/die loop.</p>
+                </div>
+                <div class="capm-pdn-eq-card">
+                  <strong>3. Parallel Anti-Resonance &amp; Q Damping</strong>
+                  <code>f_anti ≈ 1 / (2π·√(L_hf · C_low)) · Z_peak ≈ L_eff / (C_pair · ESR_sum)</code>
+                  <p>Occurs where a lower-value tier turns capacitive while a larger bulk tier is already inductive. Higher-ESR CWR29 Ta or staggered mid-tier X7R banks damp this Q peak below Z_target.</p>
+                </div>
+                <div class="capm-pdn-eq-card">
+                  <strong>4. WCA (-55 / +125 °C EOL), Ripple Sharing &amp; Ta Surge</strong>
+                  <code>C_wca = C_nom · k_bias(V) · k_temp · (1 − Tol − EOL)</code>
+                  <p>Cold (−55 °C) shrinks CWR29 capacitance &amp; raises ESR; hot (+125 °C EOL) includes aging loss and ESL tolerance. AC ripple current divides across tiers inversely to |Z_k(f_sw)|; MnO₂ Ta surge checks MIL-PRF-55365 / EEE-INST-002 ≥0.3–1.0 Ω/V loop resistance.</p>
+                </div>
+              </div>
+            </details>
           </section>
 
           <!-- Live MIL-Spec PIN Builder + Operating Point + Vendor Cross-References -->
@@ -1702,6 +1885,7 @@
                 <button id="capmBomFileBtn" class="export-button" type="button">Import CSV / TXT</button>
                 <input id="capmBomFileInput" type="file" accept=".csv,.tsv,.txt" hidden>
                 <button id="capmBomExportCsvBtn" class="export-button" type="button" disabled>Export Consolidation CSV</button>
+                <button id="capmBomExportPdfBtn" class="export-button" type="button" disabled>Export Consolidation PDF</button>
                 <button id="capmBomClearBtn" class="export-button" type="button">Clear</button>
               </div>
             </div>

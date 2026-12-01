@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-v70';
+const CACHE_NAME = 'dla-milspec-finder-v77';
 const ASSETS = [
   './',
   './index.html',
@@ -20,8 +20,14 @@ const ASSETS = [
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
   './DLA%20MilSpec%20Finder_files/cap-data.js',
   './DLA%20MilSpec%20Finder_files/cap-bom.js',
+  './DLA%20MilSpec%20Finder_files/cap-decoupling.js',
+  './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
+  './DLA%20MilSpec%20Finder_files/cap-pdn-ui.js',
   './DLA%20MilSpec%20Finder_files/cap-datasheet.js',
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
+  './DLA%20MilSpec%20Finder_files/finder-packages-3d.js',
+  './DLA%20MilSpec%20Finder_files/finder-tools-ui.js',
+  './DLA%20MilSpec%20Finder_files/finder-guides-ui.js',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_ball_bonds.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_ball_plague_golfclub.jpg',
   './DLA%20MilSpec%20Finder_files/precap-images/precap_bipolar_igbt_mesa.jpg',

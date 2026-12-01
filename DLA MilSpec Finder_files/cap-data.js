@@ -102,6 +102,63 @@
         { code: 'C', label: 'C — 10 Cycles @ −55 °C & +85 °C (Before Weibull)' }
       ]
     },
+    '123': {
+      id: '123',
+      name: 'MIL-PRF-123',
+      shortLabel: '123 PME Space',
+      technology: 'High-Rel Space Precious Metal Electrode (PME) Ceramic (CKS51–CKS56)',
+      badgeClass: 'capm-spec-123',
+      dielectrics: [
+        { code: 'BP', label: 'BP (C0G · ±30 ppm/°C)', short: 'BP (C0G)', family: 'C0G' },
+        { code: 'BX', label: 'BX (±15% 0V, +15/−25% @ Vr)', short: 'BX (X7R PME)', family: 'X7R' }
+      ],
+      voltCodes: { 50: 'B', 100: 'C' },
+      tolerances: [
+        { code: 'F', label: 'F (±1% · BP Only)' },
+        { code: 'G', label: 'G (±2% · BP Only)' },
+        { code: 'J', label: 'J (±5%)' },
+        { code: 'K', label: 'K (±10%)' },
+        { code: 'M', label: 'M (±20% · BX)' }
+      ],
+      terminations: [
+        { code: 'Z', label: 'Z — Base Metal + Barrier + SnPb Plated' },
+        { code: 'S', label: 'S — Solder Coated (SnPb ≥4% Pb)' },
+        { code: 'W', label: 'W — Barrier + SnPb Coated' },
+        { code: 'M', label: 'M — Palladium-Silver Alloy (Pd/Ag)' }
+      ],
+      levels: [
+        { code: 'S', label: 'S — MIL-PRF-123 Space Grade (100% CSAM, Thermal Shock, Burn-In, DPA)' }
+      ]
+    },
+    '32700': {
+      id: '32700',
+      name: 'MIL-PRF-32700',
+      shortLabel: '32700 Poly Ta',
+      technology: 'Conductive Polymer Tantalum Space Chip (Low-ESR, Benign Failure)',
+      badgeClass: 'capm-spec-32700',
+      dielectrics: [
+        { code: 'TP', label: 'TP (Conductive Polymer Tantalum)', short: 'TP (Poly Ta)', family: 'TA' }
+      ],
+      voltCodes: { 4: 'C', 6: 'D', 10: 'F', 15: 'H', 20: 'J', 25: 'K', 35: 'M', 50: 'N' },
+      tolerances: [
+        { code: 'K', label: 'K (±10%)' },
+        { code: 'M', label: 'M (±20%)' }
+      ],
+      terminations: [
+        { code: 'H', label: 'H — Sn/Pb Plated (Space / Non-Tin Whisker)' },
+        { code: 'K', label: 'K — Solder Fused' },
+        { code: 'B', label: 'B — Gold Plated (Epoxy / Hi-Rel)' }
+      ],
+      levels: [
+        { code: 'T', label: 'T — Space Level T (50% Derating, Weibull + 100% Surge & Burn-In)' },
+        { code: 'M', label: 'M — Military High-Rel Level M' }
+      ],
+      surges: [
+        { code: 'A', label: 'A — 10 Cycles @ +25 °C' },
+        { code: 'B', label: 'B — 10 Cycles @ −55 °C & +85 °C' },
+        { code: 'C', label: 'C — 10 Cycles @ −55 °C & +85 °C (Pre-Burn-In)' }
+      ]
+    },
     'S311P829': {
       id: 'S311P829',
       name: 'NASA S-311-P-829',
@@ -140,7 +197,7 @@
     }
   };
 
-  var SPEC_ORDER = ['32535', '55681', 'S311P829', '55365'];
+  var SPEC_ORDER = ['32535', '123', '55681', 'S311P829', '55365', '32700'];
 
   var CAP_VENDORS = {
     kemet: {
@@ -149,9 +206,11 @@
       name: 'KEMET (YAGEO)',
       cage: '31433',
       series32535: 'C1096 (X7R 4–100V) / C1095 (C0G/BP 4–200V)',
+      series123: 'CKS Series (MIL-PRF-123 Space PME)',
       series55681: 'CDR Series (PME)',
       series55365: 'T429 (CWR29) / T492 (CWR11)',
-      strength: 'Broadest 32535 C0G/BP coverage (0402–2220 up to 180 nF & 200V) + 4V/6.3V/10V low-rail X7R up to 10 µF (4–6.3V) & full termination matrix (D/G/R/V/Z).'
+      series32700: 'T548 / T549 Space Polymer (MIL-PRF-32700)',
+      strength: 'Broadest 32535 C0G/BP coverage (0402–2220 up to 180 nF & 200V), MIL-PRF-123 space PME, + MIL-PRF-32700 polymer Ta.'
     },
     avx: {
       id: 'avx',
@@ -159,9 +218,11 @@
       name: 'KYOCERA AVX',
       cage: '04222',
       series32535: 'TDS-ESA-0001 (X7R 16–100V) / TDS-ESA-0007 (NP0)',
+      series123: 'CKS Series (MIL-PRF-123 Space PME)',
       series55681: 'CDR Series (PME)',
       series55365: 'TAZ (CWR29) / TBJ (CWR11)',
-      strength: 'Highest 32535 X7R QPL CV density at 16–100V (2220 up to 22 µF @ 16/25V, 10 µF @ 50V, 4.7 µF @ 100V) with Flexiterm® (R) standard; 4–100V NP0 (0402–1210).'
+      series32700: 'TCQ / TCN High-Rel Space Polymer (MIL-PRF-32700)',
+      strength: 'Highest 32535 X7R QPL CV density at 16–100V (2220 up to 22 µF @ 16/25V), MIL-PRF-123 space PME, & MIL-PRF-32700 polymer Ta.'
     },
     vishay: {
       id: 'vishay',
@@ -169,10 +230,12 @@
       name: 'Vishay (Vitramon / Sprague)',
       cage: '95275 / 56289',
       series32535: 'Not QPL-listed on MIL-PRF-32535 (PME & Ta only)',
+      series123: 'VJ-123 Series (MIL-PRF-123 Space PME)',
       series55681: 'VJ-CDR Series (Vitramon PME)',
       series55365: 'TANTAMOUNT™ CWR06 / CWR11 / CWR16 / CWR26 (Not QPL on CWR29 /11)',
+      series32700: 'Not QPL-listed on MIL-PRF-32700 (MnO₂ CWR Ta QPL)',
       seriesS311P829: 'Not QPLD-listed on NASA S-311-P-829',
-      strength: 'Core DLA QPL leader on MIL-PRF-55681 PME ceramic (CDR31–CDR35), MIL-PRF-123 space ceramic, and MIL-PRF-55365 TANTAMOUNT™ CWR06/CWR11/CWR16/CWR26 solid tantalum (not QPL on 32535 BME or CWR29 /11).'
+      strength: 'Core DLA QPL leader on MIL-PRF-123 space ceramic (CKS51–56), MIL-PRF-55681 PME ceramic (CDR31–CDR35), and TANTAMOUNT™ Ta.'
     },
     presidio: {
       id: 'presidio',
@@ -180,23 +243,25 @@
       name: 'Presidio Components',
       cage: '60212',
       series32535: 'QPL-listed on 32535 / MIL-PRF-123 PME',
+      series123: 'SR-123 (MIL-PRF-123 QPL Space PME)',
       series55681: 'QPL PME CDR / MIL-PRF-123',
       series55365: 'Ceramic only (N/A on MIL-PRF-55365 Ta)',
+      series32700: 'Ceramic only (N/A on MIL-PRF-32700 Polymer Ta)',
       seriesS311P829: 'SR Series (NASA GSFC S-311-P-829 Rev K QPLD · PME)',
-      strength: 'NASA GSFC S-311-P-829 Rev K QPLD extended-range PME space MLCC leader (100% CSAM, ≥0.25 mil X7R/NPO down to 10V 0402–1812, SnPb/PdAg/Au).'
+      strength: 'MIL-PRF-123 QPL & NASA GSFC S-311-P-829 Rev K QPLD extended-range PME space MLCC leader (100% CSAM).'
     }
   };
 
   var VENDOR_ORDER = ['kemet', 'avx', 'vishay', 'presidio'];
 
   var CAP_CASE_COLUMNS = [
-    { id: '0402', label: '0402', family: 'mlcc', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', s311Code: 'A', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100] },
-    { id: '0603', label: '0603', family: 'mlcc', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', s311Code: 'D', cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '0805', label: '0805', family: 'mlcc', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', s311Code: 'E', cdr: 'CDR31', cwr: null, cwrEquivCases: ['CWR-A'], cwrLabel: 'CWR29 A', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1206', label: '1206', family: 'mlcc', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', s311Code: 'F', cdr: 'CDR32', cwr: null, cwrEquivCases: ['CWR-B', 'CWR-C'], cwrLabel: 'CWR29 B/C', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1210', label: '1210', family: 'mlcc', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', s311Code: null, cdr: 'CDR33', cwr: null, cwrEquivCases: ['CWR-D', 'CWR-E'], cwrLabel: 'CWR29 D/E', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '1812', label: '1812', family: 'mlcc', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', s311Code: 'R', cdr: 'CDR34', cwr: null, cwrEquivCases: ['CWR-F', 'CWR-G'], cwrLabel: 'CWR29 F/G', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
-    { id: '2220', label: '2220', family: 'mlcc', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', s311Code: null, cdr: 'CDR35', cdrNote: 'CDR35 (1825)', cwr: null, cwrEquivCases: ['CWR-H', 'CWR-X'], cwrLabel: 'CWR29 H/X', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '0402', label: '0402', family: 'mlcc', mm: '1.0 × 0.5 × 0.5 mm', volMm3: 0.25, slash32535: '02', s311Code: 'A', cks: null, slash123: null, cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100] },
+    { id: '0603', label: '0603', family: 'mlcc', mm: '1.6 × 0.8 × 0.8 mm', volMm3: 1.02, slash32535: '03', s311Code: 'D', cks: null, slash123: null, cdr: null, cwr: null, cwrEquivCases: [], cwrLabel: '—', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '0805', label: '0805', family: 'mlcc', mm: '2.0 × 1.25 × 1.25 mm', volMm3: 3.13, slash32535: '04', s311Code: 'E', cks: 'CKS51', slash123: '10', cdr: 'CDR31', cwr: null, cwrEquivCases: ['CWR-A'], cwrLabel: 'CWR29 A', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1206', label: '1206', family: 'mlcc', mm: '3.2 × 1.6 × 1.6 mm', volMm3: 8.19, slash32535: '05', s311Code: 'F', cks: 'CKS52', slash123: '11', cdr: 'CDR32', cwr: null, cwrEquivCases: ['CWR-B', 'CWR-C'], cwrLabel: 'CWR29 B/C', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1210', label: '1210', family: 'mlcc', mm: '3.2 × 2.5 × 2.5 mm', volMm3: 20.0, slash32535: '06', s311Code: null, cks: 'CKS53', slash123: '12', cdr: 'CDR33', cwr: null, cwrEquivCases: ['CWR-D', 'CWR-E'], cwrLabel: 'CWR29 D/E', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '1812', label: '1812', family: 'mlcc', mm: '4.5 × 3.2 × 2.8 mm', volMm3: 40.3, slash32535: '07', s311Code: 'R', cks: 'CKS55', slash123: '21', cdr: 'CDR34', cwr: null, cwrEquivCases: ['CWR-F', 'CWR-G'], cwrLabel: 'CWR29 F/G', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
+    { id: '2220', label: '2220', family: 'mlcc', mm: '5.7 × 5.0 × 2.8 mm', volMm3: 79.8, slash32535: '08', s311Code: null, cks: 'CKS56', slash123: '22', cdr: 'CDR35', cdrNote: 'CDR35 (1825)', cwr: null, cwrEquivCases: ['CWR-H', 'CWR-X'], cwrLabel: 'CWR29 H/X', voltages: [4, 6.3, 10, 16, 25, 50, 100, 200] },
     { id: 'CWR-A', label: 'CWR A', family: 'cwr29', mm: '2.54 × 1.27 × 1.27 mm', volMm3: 4.10, slash32535: null, cdr: null, cwr: 'A', cwrLabel: 'Case A (1005 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
     { id: 'CWR-B', label: 'CWR B', family: 'cwr29', mm: '3.81 × 1.27 × 1.27 mm', volMm3: 6.14, slash32535: null, cdr: null, cwr: 'B', cwrLabel: 'Case B (1505 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
     { id: 'CWR-C', label: 'CWR C', family: 'cwr29', mm: '5.08 × 1.27 × 1.27 mm', volMm3: 8.19, slash32535: null, cdr: null, cwr: 'C', cwrLabel: 'Case C (2005 Low-Prof)', voltages: [4, 6, 10, 15, 20, 25, 35, 50] },
@@ -554,6 +619,70 @@
   regRange('S311P829', 'X', '1206', 100, 4700,   { presidio: [4700, 100000] });
   regRange('S311P829', 'X', '1812', 10,  100000, { presidio: [100000, 4700000] });
 
+  // --- MIL-PRF-123 High-Rel Space PME Ceramic (CKS51-CKS56, 100% CSAM / DPA / Burn-In) ---
+  regRange('123', 'BP', '0805', 50,  1,    { kemet: 2200, avx: 2200, vishay: 2200, presidio: 2200 });
+  regRange('123', 'BP', '0805', 100, 1,    { kemet: 1000, avx: 1000, vishay: 1000, presidio: 1000 });
+  regRange('123', 'BP', '1206', 50,  10,   { kemet: 4700, avx: 4700, vishay: 4700, presidio: 4700 });
+  regRange('123', 'BP', '1206', 100, 10,   { kemet: 2700, avx: 2700, vishay: 2700, presidio: 2700 });
+  regRange('123', 'BP', '1210', 50,  100,  { kemet: 10000, avx: 10000, vishay: 10000, presidio: 10000 });
+  regRange('123', 'BP', '1210', 100, 100,  { kemet: 5600, avx: 5600, vishay: 5600, presidio: 5600 });
+  regRange('123', 'BP', '1812', 50,  1000, { kemet: 27000, avx: 27000, vishay: 27000, presidio: 27000 });
+  regRange('123', 'BP', '1812', 100, 1000, { kemet: 15000, avx: 15000, vishay: 15000, presidio: 15000 });
+  regRange('123', 'BP', '2220', 50,  4700, { kemet: 47000, avx: 47000, vishay: 47000, presidio: 47000 });
+  regRange('123', 'BP', '2220', 100, 4700, { kemet: 27000, avx: 27000, vishay: 27000, presidio: 27000 });
+
+  regRange('123', 'BX', '0805', 50,  470,    { kemet: 47000, avx: 47000, vishay: 47000, presidio: 47000 });
+  regRange('123', 'BX', '0805', 100, 470,    { kemet: 18000, avx: 18000, vishay: 18000, presidio: 18000 });
+  regRange('123', 'BX', '1206', 50,  1000,   { kemet: 100000, avx: 100000, vishay: 100000, presidio: 100000 });
+  regRange('123', 'BX', '1206', 100, 1000,   { kemet: 39000, avx: 39000, vishay: 39000, presidio: 39000 });
+  regRange('123', 'BX', '1210', 50,  4700,   { kemet: 220000, avx: 220000, vishay: 220000, presidio: 220000 });
+  regRange('123', 'BX', '1210', 100, 4700,   { kemet: 100000, avx: 100000, vishay: 100000, presidio: 100000 });
+  regRange('123', 'BX', '1812', 50,  22000,  { kemet: 470000, avx: 470000, vishay: 470000, presidio: 470000 });
+  regRange('123', 'BX', '1812', 100, 22000,  { kemet: 180000, avx: 180000, vishay: 180000, presidio: 180000 });
+  regRange('123', 'BX', '2220', 50,  100000, { kemet: 1000000, avx: 1000000, vishay: 1000000, presidio: 1000000 });
+  regRange('123', 'BX', '2220', 100, 100000, { kemet: 390000, avx: 390000, vishay: 390000, presidio: 390000 });
+
+  // --- MIL-PRF-32700 Space Conductive Polymer Tantalum (KEMET T548/T549 & KYOCERA AVX TCQ/TCN) ---
+  function regPolyTa(caseId, voltage, kVals, aVals) {
+    var entry = {};
+    if (kVals && kVals.length) entry.kemet = { values: kVals };
+    if (aVals && aVals.length) entry.avx = { values: aVals };
+    regRange('32700', 'TP', caseId, voltage, 1e6, entry);
+  }
+  regPolyTa('CWR-D', 6,  [33e6, 47e6], [33e6, 47e6]);
+  regPolyTa('CWR-D', 10, [15e6, 22e6], [15e6, 22e6]);
+  regPolyTa('CWR-D', 15, [10e6, 15e6], [10e6, 15e6]);
+  regPolyTa('CWR-D', 25, [4.7e6, 6.8e6], [4.7e6]);
+  regPolyTa('CWR-D', 35, [3.3e6], [3.3e6]);
+  regPolyTa('CWR-E', 10, [33e6, 47e6], [33e6, 47e6]);
+  regPolyTa('CWR-E', 15, [15e6, 22e6], [15e6, 22e6]);
+  regPolyTa('CWR-E', 25, [10e6], [10e6]);
+  regPolyTa('CWR-E', 35, [4.7e6, 6.8e6], [4.7e6]);
+  regPolyTa('CWR-F', 6,  [68e6, 100e6], [68e6, 100e6]);
+  regPolyTa('CWR-F', 10, [47e6, 68e6], [47e6, 68e6]);
+  regPolyTa('CWR-F', 15, [33e6, 47e6], [33e6]);
+  regPolyTa('CWR-F', 25, [15e6, 22e6], [15e6, 22e6]);
+  regPolyTa('CWR-F', 35, [10e6], [10e6]);
+  regPolyTa('CWR-F', 50, [4.7e6], [4.7e6]);
+  regPolyTa('CWR-G', 6,  [150e6, 220e6], [150e6]);
+  regPolyTa('CWR-G', 10, [100e6, 150e6], [100e6]);
+  regPolyTa('CWR-G', 15, [47e6, 68e6], [47e6, 68e6]);
+  regPolyTa('CWR-G', 25, [22e6, 33e6], [22e6, 33e6]);
+  regPolyTa('CWR-G', 35, [15e6], [15e6]);
+  regPolyTa('CWR-G', 50, [6.8e6], []);
+  regPolyTa('CWR-H', 4,  [330e6], [330e6]);
+  regPolyTa('CWR-H', 6,  [220e6, 330e6], [220e6, 330e6]);
+  regPolyTa('CWR-H', 10, [150e6, 220e6], [150e6, 220e6]);
+  regPolyTa('CWR-H', 15, [100e6], [100e6]);
+  regPolyTa('CWR-H', 25, [47e6], [47e6]);
+  regPolyTa('CWR-H', 35, [22e6, 33e6], [22e6]);
+  regPolyTa('CWR-H', 50, [10e6], [10e6]);
+  regPolyTa('CWR-X', 10, [220e6, 330e6], [220e6]);
+  regPolyTa('CWR-X', 15, [150e6], [150e6]);
+  regPolyTa('CWR-X', 25, [68e6], [68e6]);
+  regPolyTa('CWR-X', 35, [33e6, 47e6], [33e6]);
+  regPolyTa('CWR-X', 50, [15e6], []);
+
 
   var CASE_HEIGHT_MM = {
     '0402': 0.55,
@@ -572,6 +701,26 @@
     'CWR-G': 2.79,
     'CWR-H': 2.79,
     'CWR-X': 2.74
+  };
+
+  // Nominal per-unit component mass (mg) for aerospace flight hardware mass budgets
+  var CASE_MASS_MG = {
+    '0402': 1.5,
+    '0603': 5.5,
+    '0805': 17,
+    '1206': 44,
+    '1210': 105,
+    '1812': 215,
+    '2220': 420,
+    'CWR-A': 18,
+    'CWR-B': 32,
+    'CWR-C': 48,
+    'CWR-D': 68,
+    'CWR-E': 95,
+    'CWR-F': 175,
+    'CWR-G': 260,
+    'CWR-H': 370,
+    'CWR-X': 480
   };
 
   var ESL_NH_MLCC = {
@@ -654,6 +803,7 @@
     regRange: regRange,
     regCwr29: regCwr29,
     CASE_HEIGHT_MM: CASE_HEIGHT_MM,
+    CASE_MASS_MG: CASE_MASS_MG,
     ESL_NH_MLCC: ESL_NH_MLCC,
     ESL_NH_TA: ESL_NH_TA,
     TRADE_FACTORS: TRADE_FACTORS,

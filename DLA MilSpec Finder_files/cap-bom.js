@@ -92,7 +92,7 @@
     if (!u || /[*?]/.test(u)) return null;
     if (u === 'E1' || u === 'BP' || u === 'N' || u === 'E' || u === 'NP0' || u === 'NPO' || u === 'C0G' || u === 'A' || u === 'G' || u === '5C' || u === 'BG') return 'C0G';
     if (u === 'E2' || u === 'X' || u === 'X7R' || u === 'BX' || u === 'X5R' || u === 'C' || u === 'R' || u === 'R7' || u === 'B') return 'X7R';
-    if (u === 'TA' || u === 'TANT' || u === 'MNO2') return 'TA';
+    if (u === 'TA' || u === 'TANT' || u === 'MNO2' || u === 'TP' || u === 'POLY' || u === 'POLYMER') return 'TA';
     return u;
   }
 
@@ -104,6 +104,7 @@
     var getCellAvailability = deps.getCellAvailability;
     var buildMilSpecPin = deps.buildMilSpecPin;
     var mapColVoltageForSpec = deps.mapColVoltageForSpec;
+    var PdfReport = deps.PdfReport;
 
   function parseCapacitorBomEntry(rawLine, customPattern) {
     var rawTrim = String(rawLine || '').replace(/\r/g, '').trim();
@@ -134,7 +135,7 @@
     var tokens = body.split(/\s+/).filter(Boolean);
     var partToken = tokens.length === 1 ? tokens[0] : body;
     for (var ti = 0; ti < tokens.length; ti += 1) {
-      if (/^(M32535|CDR|CWR|CKS|M123|[GS]311P829|GRM|GCM|VJ|C\d{4}|T4\d{2}|\d{4}[0-9ZY])/i.test(tokens[ti])) {
+      if (/^(M32535|M32700|CDR|CWR|CKS|M123|[GS]311P829|GRM|GCM|VJ|C\d{4}|T4\d{2}|T54[89]|\d{4}[0-9ZY])/i.test(tokens[ti])) {
         partToken = tokens[ti];
         break;
       }
@@ -244,16 +245,38 @@
       out.confidence = (!hasWildcard && out.voltage && out.pf && out.caseId) ? 'exact' : 'wildcard';
     }
 
-    // 5. MIL-PRF-123 (CKS)
+    // 5. MIL-PRF-123 (CKS & M123A) + MIL-PRF-32700 (Polymer Ta)
+    if (out.confidence === 'unparsed' && (m = upTok.match(/^M123A(10|11|12|21|22|[*?]{2})(BP|BX|BG|[*?]{2})([0-9R]{3}|[*?]{3})([BC*?])?(.*)$/))) {
+      var m123Cases = { '10': '0805', '11': '1206', '12': '1210', '21': '1812', '22': '2220' };
+      var m123Volts = { B: 50, C: 100 };
+      out.spec = '123';
+      out.format = 'MIL-PRF-123';
+      out.caseId = m123Cases[m[1]] || null;
+      out.dielectric = normDielLabel(m[2]);
+      out.pf = /[*?]/.test(m[3]) ? null : parseEiaCapCodeToPf(m[3]);
+      out.voltage = (m[4] && m123Volts[m[4]]) || null;
+      var strict123Tail = /^[FGJKM][ZSWM]/.test(m[5] || '');
+      out.confidence = (!hasWildcard && out.caseId && out.pf && out.voltage && strict123Tail) ? 'exact' : 'wildcard';
+    }
     if (out.confidence === 'unparsed' && (m = upTok.match(/^CKS5([1-7])(BP|BX|BG|[*?]{2})([0-9R]{3}|[*?]{3})([YZABC*?])?(.*)$/))) {
       var cksCases = { '1': '0805', '2': '1206', '3': '1210', '4': '1812', '5': '0603', '6': '2220', '7': '2220' };
       var cksVolts = { Y: 16, Z: 25, A: 50, B: 100, C: 200 };
-      out.spec = 'MIL-PRF-123';
+      out.spec = '123';
       out.format = 'MIL-PRF-123 (CKS)';
       out.caseId = cksCases[m[1]] || null;
       out.dielectric = normDielLabel(m[2]);
       out.pf = /[*?]/.test(m[3]) ? null : parseEiaCapCodeToPf(m[3]);
       out.voltage = (m[4] && cksVolts[m[4]]) || null;
+      out.confidence = (!hasWildcard && out.caseId && out.pf && out.voltage) ? 'exact' : 'wildcard';
+    }
+    if (out.confidence === 'unparsed' && (m = upTok.match(/^M32700\/01-([CDFHJKMN*?])([0-9R]{3}|[*?]{3})([KM*?])([ABCDEFGHX])?(.*)$/))) {
+      var pTaVolts = { C: 4, D: 6, F: 10, H: 15, J: 20, K: 25, M: 35, N: 50 };
+      out.spec = '32700';
+      out.format = 'MIL-PRF-32700 (Poly Ta)';
+      out.voltage = pTaVolts[m[1]] || null;
+      out.pf = /[*?]/.test(m[2]) ? null : parseEiaCapCodeToPf(m[2]);
+      out.caseId = m[4] ? ('CWR-' + m[4]) : null;
+      out.dielectric = 'TA';
       out.confidence = (!hasWildcard && out.caseId && out.pf && out.voltage) ? 'exact' : 'wildcard';
     }
 
@@ -289,9 +312,9 @@
       out.pf = parseEiaCapCodeToPf(m[4]);
       out.confidence = hasWildcard ? 'wildcard' : 'exact';
     }
-    if (out.confidence === 'unparsed' && (m = upTok.match(/^T(?:429|491|492|495)([ABCDEFGHX])([0-9R]{3})[JKM](004|006|010|015|016|020|025|035|050)/))) {
-      out.spec = 'COMM-TA';
-      out.format = 'Commercial KEMET Tantalum';
+    if (out.confidence === 'unparsed' && (m = upTok.match(/^T(?:429|491|492|495|548|549)([ABCDEFGHX])([0-9R]{3})[JKM](004|006|010|015|016|020|025|035|050)/))) {
+      out.spec = /^T54[89]/.test(upTok) ? '32700' : 'COMM-TA';
+      out.format = /^T54[89]/.test(upTok) ? 'Commercial Polymer Space Ta (T548/T549)' : 'Commercial KEMET Tantalum';
       out.caseId = 'CWR-' + m[1];
       out.pf = parseEiaCapCodeToPf(m[2]);
       out.voltage = Number(m[3]);
@@ -330,7 +353,7 @@
         out.pf = capFound;
         out.voltage = voltFound;
         out.dielectric = dielFound;
-        out.spec = /M32535/.test(upTok) ? '32535' : (/CDR/.test(upTok) ? '55681' : (/CWR/.test(upTok) ? '55365' : 'TEXT'));
+        out.spec = /M32535/.test(upTok) ? '32535' : (/M123|CKS/.test(upTok) ? '123' : (/M32700/.test(upTok) ? '32700' : (/CDR/.test(upTok) ? '55681' : (/CWR/.test(upTok) ? '55365' : 'TEXT'))));
         out.format = hasWildcard ? 'Wildcard Pattern' : 'Free-Text Spec';
         out.confidence = hasWildcard ? 'wildcard' : 'inferred';
       }
@@ -338,9 +361,9 @@
 
     // Cross-check QPL availability when Case + Voltage + Cap are known
     if (out.caseId && out.voltage && out.pf) {
-      var chkSpec = (out.spec === '32535' || out.spec === '55681' || out.spec === '55365' || out.spec === 'S311P829') ? out.spec : null;
+      var chkSpec = (out.spec === '32535' || out.spec === '123' || out.spec === '55681' || out.spec === '55365' || out.spec === '32700' || out.spec === 'S311P829') ? out.spec : null;
       var avAll = getCellAvailability(out.caseId, mapColVoltageForSpec(chkSpec || '32535', out.voltage), out.pf, {
-        specs: chkSpec ? (function () { var s = {}; s[chkSpec] = true; return s; })() : { '32535': true, '55681': true, 'S311P829': true, '55365': true },
+        specs: chkSpec ? (function () { var s = {}; s[chkSpec] = true; return s; })() : { '32535': true, '123': true, '55681': true, 'S311P829': true, '55365': true, '32700': true },
         vendors: { kemet: true, avx: true, vishay: true, presidio: true },
         dielectric: out.dielectric || 'all'
       });
@@ -811,10 +834,132 @@
     return lines.join('\n');
   }
 
+  function buildBomConsolidationPdfBytes(analysis, appliedOppIds) {
+    if (!PdfReport || !analysis || !Array.isArray(analysis.entries)) {
+      return new Uint8Array(0);
+    }
+    var an = analysis;
+    var applied = appliedOppIds || {};
+    var dateStr = new Date().toISOString().slice(0, 10);
+    var doc = PdfReport.createPdfDoc({
+      continuationTitle: 'CAPACITOR BOM DISPERSION & CONSOLIDATION REPORT',
+      continuationSub: an.uniqueCount + ' Unique PNs  |  ' + dateStr
+    });
+    var MARGIN = doc.MARGIN;
+    var CONTENT_W = doc.CONTENT_W;
+    var PAGE_W = doc.PAGE_W;
+    var fillRect = doc.fillRect;
+    var strokeRect = doc.strokeRect;
+    var drawLine = doc.drawLine;
+    var drawText = doc.drawText;
+    var ensureSpace = doc.ensureSpace;
+    var sectionHeader = doc.sectionHeader;
+    var wrapLines = PdfReport.wrapLines;
+    var pdfAsciiPlain = PdfReport.pdfAsciiPlain;
+
+    var simSaved = 0;
+    var mergedMap = {};
+    (an.opportunities || []).forEach(function (op) {
+      if (applied[op.id]) {
+        simSaved += (op.pnsSaved || 0);
+        (op.affectedPnKeys || []).forEach(function (pk) {
+          mergedMap[pk] = op.recommendedPin;
+        });
+      }
+    });
+    var hasSim = Object.keys(mergedMap).length > 0;
+    var shownPost = hasSim ? Math.max(1, an.uniqueCount - simSaved) : an.postConsolidationPns;
+    var shownSaved = hasSim ? simSaved : an.uniquePnsSaved;
+    var shownPct = an.uniqueCount > 0 ? Math.round((shownSaved / an.uniqueCount) * 100) : 0;
+
+    doc.pushPage();
+    fillRect(0, 0, PAGE_W, 74, '#0f172a');
+    fillRect(0, 74, PAGE_W, 3, '#10b981');
+    drawText('CAPACITOR BOM DISPERSION & CONSOLIDATION REPORT', MARGIN, 29, 13.5, 'F2', '#f8fafc', 'left');
+    drawText('QPL Cross-Spec Alignment, Same-Case Voltage Merging & Wildcard Pattern Audit', MARGIN, 47, 8.2, 'F1', '#cbd5e1', 'left');
+    drawText('Generated: ' + dateStr + '  |  Lines: ' + an.totalLines + '  |  Mode: ' + (hasSim ? 'Active What-If Simulation' : 'Full Opportunity Envelope'), MARGIN, 61, 7.6, 'F1', '#94a3b8', 'left');
+    doc.curY = 88;
+
+    sectionHeader('1. BOM Consolidation Executive Summary');
+    fillRect(MARGIN, doc.curY, CONTENT_W, 40, '#f1f5f9');
+    strokeRect(MARGIN, doc.curY, CONTENT_W, 40, '#cbd5e1', 0.8);
+    var kpis = [
+      { k: 'BOM LINES / QTY', v: an.parsedCount + ' / ' + an.totalPlacements },
+      { k: 'UNIQUE PNs NOW', v: String(an.uniqueCount) },
+      { k: 'POST-CONSOL PNs', v: String(shownPost) },
+      { k: 'PNs SAVED', v: shownSaved + ' (' + shownPct + '%)' },
+      { k: 'QPL / WILDCARDS', v: an.qplVerifiedCount + ' QPL · ' + an.wildcardCount + ' *' }
+    ];
+    kpis.forEach(function (kc, ki) {
+      var kx = MARGIN + ki * (CONTENT_W / 5);
+      if (ki > 0) drawLine(kx, doc.curY + 4, kx, doc.curY + 36, '#cbd5e1', 0.6);
+      drawText(kc.k, kx + 8, doc.curY + 13, 6.4, 'F2', '#475569', 'left');
+      drawText(kc.v, kx + 8, doc.curY + 29, 8.6, 'F2', ki === 3 ? '#047857' : '#0f172a', 'left');
+    });
+    doc.curY += 50;
+
+    sectionHeader('2. Identified Consolidation Opportunities (' + (an.opportunities || []).length + ')');
+    if (!(an.opportunities || []).length) {
+      drawText('No redundant voltage/dielectric/spec overlaps detected in imported BOM.', MARGIN + 6, doc.curY + 12, 8.0, 'F1', '#334155', 'left');
+      doc.curY += 24;
+    } else {
+      ensureSpace(32);
+      fillRect(MARGIN, doc.curY, CONTENT_W, 16, '#1e293b');
+      drawText('Rule / Opportunity', MARGIN + 6, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+      drawText('Recommended Common PIN', MARGIN + 220, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+      drawText('Saved', MARGIN + 390, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'right');
+      drawText('Affected Parts', MARGIN + 402, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+      doc.curY += 16;
+      an.opportunities.forEach(function (op, oi) {
+        var affLines = wrapLines((op.affectedPns || []).join(', '), CONTENT_W - 408, 6.8, 'F1');
+        var rowH = Math.max(20, 8 + affLines.length * 9);
+        ensureSpace(rowH);
+        fillRect(MARGIN, doc.curY, CONTENT_W, rowH, oi % 2 === 0 ? '#f8fafc' : '#ffffff');
+        strokeRect(MARGIN, doc.curY, CONTENT_W, rowH, '#e2e8f0', 0.5);
+        drawText(pdfAsciiPlain(op.title).slice(0, 38), MARGIN + 6, doc.curY + 12, 7.1, 'F2', '#0f172a', 'left');
+        drawText(op.recommendedPin + (applied[op.id] ? ' [SIM]' : ''), MARGIN + 220, doc.curY + 12, 7.0, 'F4', '#047857', 'left');
+        drawText('-' + op.pnsSaved + ' PN', MARGIN + 390, doc.curY + 12, 7.2, 'F2', '#0f172a', 'right');
+        affLines.forEach(function (ln, li) {
+          drawText(ln, MARGIN + 402, doc.curY + 11 + li * 9, 6.7, 'F1', '#334155', 'left');
+        });
+        doc.curY += rowH;
+      });
+      doc.curY += 10;
+    }
+
+    sectionHeader('3. Parsed Capacitor BOM Line-by-Line Audit');
+    ensureSpace(32);
+    fillRect(MARGIN, doc.curY, CONTENT_W, 16, '#1e293b');
+    drawText('RefDes', MARGIN + 6, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+    drawText('Part Token / Format', MARGIN + 68, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+    drawText('Case / Cap / WVDC', MARGIN + 250, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+    drawText('Qty', MARGIN + 372, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'right');
+    drawText('QPL & What-If Action', MARGIN + 384, doc.curY + 11, 7.0, 'F2', '#f8fafc', 'left');
+    doc.curY += 16;
+
+    an.entries.forEach(function (e, ei) {
+      ensureSpace(19);
+      fillRect(MARGIN, doc.curY, CONTENT_W, 18, ei % 2 === 0 ? '#f8fafc' : '#ffffff');
+      strokeRect(MARGIN, doc.curY, CONTENT_W, 18, '#e2e8f0', 0.5);
+      var pk = String(e.partToken || '').toUpperCase();
+      var wf = mergedMap[pk] ? ('Merged -> ' + mergedMap[pk]) : (e.qplVerified ? ('QPL ' + (e.qplSpecs || []).join('/')) : e.confidence);
+      drawText(pdfAsciiPlain(e.refDes).slice(0, 11), MARGIN + 6, doc.curY + 12, 7.0, 'F1', '#334155', 'left');
+      drawText(pdfAsciiPlain(e.partToken).slice(0, 28), MARGIN + 68, doc.curY + 12, 7.0, 'F4', '#0f172a', 'left');
+      drawText((e.caseId || '-') + ' / ' + (e.pf ? formatPf(e.pf) : '-') + ' / ' + (e.voltage != null ? e.voltage + 'V' : '-'), MARGIN + 250, doc.curY + 12, 6.9, 'F1', '#334155', 'left');
+      drawText(String(e.qty), MARGIN + 372, doc.curY + 12, 7.0, 'F2', '#0f172a', 'right');
+      drawText(pdfAsciiPlain(wf).slice(0, 28), MARGIN + 384, doc.curY + 12, 6.8, mergedMap[pk] ? 'F2' : 'F1', mergedMap[pk] ? '#047857' : '#334155', 'left');
+      doc.curY += 18;
+    });
+
+    doc.stampFooters('DLA MilSpec Finder  |  Capacitor BOM Consolidation Analyzer  |  Verify derating before finalizing merges');
+    return doc.buildBytes();
+  }
+
     return {
       parseCapacitorBomEntry: parseCapacitorBomEntry,
       analyzeCapacitorBom: analyzeCapacitorBom,
-      exportBomConsolidationCsv: exportBomConsolidationCsv
+      exportBomConsolidationCsv: exportBomConsolidationCsv,
+      buildBomConsolidationPdfBytes: buildBomConsolidationPdfBytes
     };
   }
 

@@ -1192,12 +1192,405 @@ test('Modular CapData, CapBom, and PdfReport work standalone and match sw.js pre
   const kemetOnly = Cap.getCellAvailability('2220', 25, 22000000, { vendors: { kemet: true, avx: false, vishay: false, presidio: false } });
   assert.ok(kemetOnly.every((a) => a.vendors.every((v) => v === 'kemet')));
 
+  const CapBomUi = require(path.join(filesDir, 'cap-bom-ui.js'));
+  const CapPdnUi = require(path.join(filesDir, 'cap-pdn-ui.js'));
+  assert.equal(typeof CapBomUi.createBomUiController, 'function');
+  assert.equal(typeof CapPdnUi.createPdnUiController, 'function');
+
   const swText = fs.readFileSync(path.resolve(__dirname, '..', 'sw.js'), 'utf8');
-  ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-datasheet.js'].forEach((f) => {
+  ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'].forEach((f) => {
     assert.ok(swText.includes('DLA%20MilSpec%20Finder_files/' + f), 'sw.js must precache ' + f);
   });
   const htmlText = fs.readFileSync(path.resolve(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
-  ['pdf-report.js', 'cap-data.js', 'cap-bom.js'].forEach((f) => {
+  ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'].forEach((f) => {
     assert.ok(htmlText.includes('DLA MilSpec Finder_files/' + f), 'HTML must load ' + f);
   });
+});
+
+test('CapDecoupling synthesizes QPL PDN networks, models anti-resonance, and exports vector PDF', () => {
+  const CapDecoupling = require(path.join(filesDir, 'cap-decoupling.js'));
+  const Cap = require(path.join(filesDir, 'cap-datasheet.js'));
+
+  assert.equal(typeof Cap.synthesizeDecouplingSolutions, 'function');
+  assert.equal(CapDecoupling.PDN_RAIL_PRESETS.length, 4);
+  assert.equal(CapDecoupling.PDN_FACTORS.length, 5);
+  assert.equal(CapDecoupling.PDN_WEIGHT_PRESETS.length, 5);
+
+  // Target impedance formula: Z_target = (V_rail * ripplePct/100) / deltaI
+  assert.ok(Math.abs(CapDecoupling.computeTargetImpedanceOhm(3.3, 3, 3) - 0.033) < 1e-6);
+  assert.ok(Math.abs(CapDecoupling.computeTargetImpedanceOhm(1.0, 3, 8) - 0.00375) < 1e-6);
+
+  // True parallel complex admittance anti-resonance verification:
+  // Parallel 0402 100nF (low ESR, high SRF) + 1206 10uF (higher ESL, lower SRF) must exhibit
+  // an anti-resonance peak between their SRFs exceeding either individual SRF minimum.
+  const bankTest = [
+    { qty: 1, effCapF: 100e-9, esrOhm: 0.015, eslH: 0.4e-9 },
+    { qty: 1, effCapF: 10e-6, esrOhm: 0.005, eslH: 1.0e-9 }
+  ];
+  const srfLow = 1 / (2 * Math.PI * Math.sqrt(1.5e-9 * 10e-6));
+  const srfHigh = 1 / (2 * Math.PI * Math.sqrt(0.9e-9 * 100e-9));
+  const fBetween = Math.sqrt(srfLow * srfHigh);
+  const zLow = Cap.computeBankImpedanceAtFreq(bankTest, srfLow, 0.5);
+  const zMid = Cap.computeBankImpedanceAtFreq(bankTest, fBetween, 0.5);
+  const zHigh = Cap.computeBankImpedanceAtFreq(bankTest, srfHigh, 0.5);
+  assert.ok(zMid > zLow && zMid > zHigh, `Expected anti-resonance spike between SRFs (${zLow.toFixed(4)} < ${zMid.toFixed(4)} > ${zHigh.toFixed(4)})`);
+
+  // Synthesize full 5-strategy PDN trade study for 3.3V / 3% / 3A (with WCA, Transient & Ripple/Surge)
+  const socRes = Cap.synthesizeDecouplingSolutions({
+    railV: 3.3,
+    ripplePct: 3,
+    deltaIA: 3,
+    fMinKhz: 20,
+    fMaxMhz: 100,
+    mountEslNh: 0.5,
+    tier: 'space_l1',
+    allowTantalum: true,
+    pathOpts: { includeVrm: true, includePlanePkg: true }
+  });
+  assert.equal(socRes.strategies.length, 5);
+  const byId = Object.fromEntries(socRes.strategies.map((s) => [s.id, s]));
+  assert.ok(byId.ascending_bulk && byId.all_ceramic && byId.min_bom && byId.min_area && byId.big_v_array);
+  assert.ok(byId.ascending_bulk.curve.passFractionPct >= 85, 'Expected ascending_bulk high band coverage on 3.3V 3A');
+  assert.ok(byId.all_ceramic.bom.every((b) => b.specId !== '55365'), 'all_ceramic must contain zero Tantalum parts');
+  socRes.strategies.forEach((st) => {
+    assert.ok(st.totalQty >= 1 && st.uniquePins >= 1 && st.totalAreaMm2 > 0);
+    assert.ok(st.trade.totalScore >= 0 && st.trade.totalScore <= 100);
+    assert.ok(st.wca && st.wca.corners.length === 4 && st.wca.envelopePoints.length >= 60);
+    assert.ok(st.transient && st.transient.fastPoints.length >= 20 && st.transient.maxDroopMv > 0);
+    assert.ok(st.rippleAudit && st.rippleAudit.tiers.length >= 1);
+    st.bom.forEach((item) => {
+      assert.notEqual(item.deratingStatus, 'FAIL');
+      assert.ok(item.pin.length >= 6 && item.effCapPf > 0);
+    });
+  });
+
+  // Bulk limitation check: ascending_bulk & big_v_array standardize bulk to <= 2 variants
+  const bulkItems = byId.ascending_bulk.bom.filter((b) => b.role === 'Bulk');
+  assert.ok(bulkItems.length <= 2, 'Ascending baseline should standardize bulk to <= 2 unique variants');
+  assert.ok(byId.big_v_array.uniquePins <= 2, 'Big-V array should keep 1 MLCC workhorse + <= 1 bulk');
+
+  // Suggestion #1: Full-path VRM + Plane/Pkg lowers DC/LF impedance and HF wall vs isolated cap bank
+  const zBankLf = Cap.computeBankImpedanceAtFreq(byId.ascending_bulk.bom, 100, 0.5);
+  const zFullLf = Cap.computeBankImpedanceAtFreq(byId.ascending_bulk.bom, 100, 0.5, { includeVrm: true, vrmR0Mohm: 3.0, vrmLoutNh: 180 });
+  assert.ok(zFullLf < 0.02 && zBankLf > 1.0, `VRM must bound LF impedance (${zFullLf} < ${zBankLf})`);
+
+  // Suggestion #2 & #3: Transient finite & WCA monotonic (zMax >= zNom >= zMin)
+  byId.ascending_bulk.wca.envelopePoints.forEach((ep) => {
+    assert.ok(ep.zMax + 1e-12 >= ep.zNom && ep.zNom + 1e-12 >= ep.zMin);
+  });
+  const coldCorner = byId.ascending_bulk.wca.corners.find((c) => c.id === 'cold_bol');
+  assert.ok(coldCorner && coldCorner.maxInBandZOhm >= byId.ascending_bulk.curve.maxInBandZOhm * 0.95);
+
+  // Suggestion #5: Ripple shares sum to ~100%
+  const shareSum = byId.ascending_bulk.rippleAudit.tiers.reduce((acc, t) => acc + t.sharePct, 0);
+  assert.ok(shareSum >= 98.5 && shareSum <= 101.5, `Expected ripple share ~100%, got ${shareSum}`);
+  assert.ok(byId.ascending_bulk.rippleAudit.maxBodyTempC >= 85);
+
+  // Suggestion #6: PCB Stackup Mount ESL ordering
+  const vipEsl = Cap.estimateMountingEslNh({ planeDistMil: 4, viaStyle: 'vip', stubMm: 0.1, viaPitchMm: 1.0 }).mountEslNh;
+  const dualEsl = Cap.estimateMountingEslNh({ planeDistMil: 5, viaStyle: 'dual_side', stubMm: 0.4, viaPitchMm: 1.6 }).mountEslNh;
+  const singleEsl = Cap.estimateMountingEslNh({ planeDistMil: 5, viaStyle: 'single_side', stubMm: 0.4, viaPitchMm: 1.6 }).mountEslNh;
+  const dogEsl = Cap.estimateMountingEslNh({ planeDistMil: 8, viaStyle: 'dogbone', stubMm: 1.5, viaPitchMm: 2.0 }).mountEslNh;
+  assert.ok(vipEsl < dualEsl && dualEsl < singleEsl && singleEsl < dogEsl);
+
+  // Suggestion #7: Multi-rail CCA consolidator reduces or preserves unique PINs & emits parseable BOM
+  const ccaRes = Cap.consolidateMultiRailPdn(Cap.SAMPLE_CCA_RAILS);
+  assert.equal(ccaRes.railCount, 4);
+  assert.ok(ccaRes.consolidatedUniquePins <= ccaRes.independentUniquePins);
+  const parsedCcaBom = Cap.analyzeCapacitorBom(ccaRes.bomText);
+  assert.equal(parsedCcaBom.parsedCount, ccaRes.consolidatedUniquePins);
+
+  // Suggestion #8: SPICE .subckt & Touchstone .s1p exports
+  const spiceTxt = Cap.exportPdnSpiceSubckt(socRes.winner, socRes.spec, socRes.spec.pathOpts);
+  assert.match(spiceTxt, /\.SUBCKT PDN_DECOUPLE_BANK VDD GND/);
+  assert.match(spiceTxt, /R_T1/);
+  assert.match(spiceTxt, /\.ENDS PDN_DECOUPLE_BANK/);
+  const s1pTxt = Cap.exportPdnTouchstoneS1p(socRes.winner, socRes.spec, socRes.spec.pathOpts);
+  assert.match(s1pTxt, /^# HZ S RI R 50/m);
+  const s1pDataLines = s1pTxt.split('\n').filter((l) => /^\d/.test(l));
+  assert.ok(s1pDataLines.length >= 60);
+  s1pDataLines.slice(0, 10).forEach((ln) => {
+    const p = ln.trim().split(/\s+/).map(Number);
+    assert.ok(Math.hypot(p[1], p[2]) <= 1.0005, 'Passive |S11| must be <= 1');
+  });
+
+  // Verify weight sensitivity (min_area vs min_parts)
+  const minAreaWt = CapDecoupling.PDN_WEIGHT_PRESETS.find((w) => w.id === 'min_area').weights;
+  const minPartsWt = CapDecoupling.PDN_WEIGHT_PRESETS.find((w) => w.id === 'min_parts').weights;
+  const areaRes = Cap.synthesizeDecouplingSolutions({ railV: 3.3, ripplePct: 3, deltaIA: 3, fMinKhz: 20, fMaxMhz: 100, mountEslNh: 0.5, weights: minAreaWt });
+  const partsRes = Cap.synthesizeDecouplingSolutions({ railV: 3.3, ripplePct: 3, deltaIA: 3, fMinKhz: 20, fMaxMhz: 100, mountEslNh: 0.5, weights: minPartsWt });
+  assert.notEqual(
+    areaRes.strategies.find((s) => s.id === 'min_area').trade.totalScore,
+    partsRes.strategies.find((s) => s.id === 'min_area').trade.totalScore
+  );
+
+  // Verify BOM handoff formatter parses cleanly in CapBom
+  const handoffTxt = Cap.formatPdnBomText(socRes.winner);
+  assert.ok(handoffTxt.length > 10);
+  const parsedHandoff = Cap.analyzeCapacitorBom(handoffTxt);
+  assert.equal(parsedHandoff.parsedCount, socRes.winner.uniquePins);
+
+  // Verify FPGA 1.0V/8A preset & Space 28V fallback (where 50V Ta fails 50% derating)
+  const fpgaRes = Cap.synthesizeDecouplingSolutions(CapDecoupling.PDN_RAIL_PRESETS[0]);
+  assert.ok(Math.abs(fpgaRes.zTargetOhm - 0.00375) < 1e-6);
+  const bus28Res = Cap.synthesizeDecouplingSolutions(CapDecoupling.PDN_RAIL_PRESETS[3]);
+  assert.ok(bus28Res.strategies[0].bom.every((b) => b.voltage >= 56 || b.deratingStatus !== 'FAIL'));
+
+  // Verify upgraded PDN vector PDF (with WCA + Transient chart) & exact xref byte offsets
+  const pdnPdf = Cap.buildPdnTradePdfBytes(socRes);
+  assert.ok(pdnPdf instanceof Uint8Array && pdnPdf.length > 4500);
+  const ascii = Buffer.from(pdnPdf).toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.4\n'));
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'));
+  assert.ok(ascii.includes('PDN DECOUPLING SOLUTION ANALYZER'));
+  assert.ok(ascii.includes('Step-Load Transient Response'));
+  const sx = /startxref\s+(\d+)\s+%%EOF/.exec(ascii);
+  assert.ok(sx);
+  assert.equal(ascii.slice(Number(sx[1]), Number(sx[1]) + 4), 'xref');
+
+  // Aerospace mass, max height & CSV / PDF propagation
+  const CapData = require(path.join(filesDir, 'cap-data.js'));
+  CapData.CAP_CASE_COLUMNS.forEach((col) => {
+    assert.ok(typeof CapData.CASE_MASS_MG[col.id] === 'number' && CapData.CASE_MASS_MG[col.id] > 0, 'CASE_MASS_MG missing case ' + col.id);
+  });
+  assert.equal(Cap.CASE_MASS_MG, CapData.CASE_MASS_MG);
+  assert.ok(socRes.winner.totalMassG > 0);
+  assert.ok(socRes.winner.maxHeightMm > 0);
+  assert.ok(ccaRes.boardTotalMassG > 0);
+  assert.ok(ccaRes.boardMaxHeightMm > 0);
+  assert.ok(ascii.includes('Mass:'));
+  assert.ok(ascii.includes('Max H:'));
+
+  // PDN Remediations + Multi-Rail Board CSV export
+  const remList = Cap.buildPdnRemediations(socRes, socRes.winner);
+  assert.ok(Array.isArray(remList) && remList.length >= 1);
+  assert.ok(['warn', 'info', 'pass'].includes(remList[0].severity));
+  const boardCsv = Cap.exportMultiRailBoardCsv(ccaRes);
+  assert.match(boardCsv, /MIL-SpecPIN,Spec,Case/);
+  assert.match(boardCsv, /TotalMass_g,MaxHeight_mm/);
+  assert.match(boardCsv, /RailName,Rail_V,Z_target_mOhm/);
+  assert.match(boardCsv, /Mass_g/);
+
+  // PDN Workspace JSON export/import round-trip & validation + hash codec round-trip
+  const samplePdnState = {
+    railV: 1.8,
+    ripplePct: 2,
+    deltaIA: 12,
+    fMinKhz: 10,
+    fMaxMhz: 200,
+    mountEslNh: 0.35,
+    tier: 'space_l1',
+    allowTantalum: false,
+    multiSourceOnly: true,
+    weightPreset: 'min_area',
+    boardRails: Cap.SAMPLE_CCA_RAILS.slice(0, 2)
+  };
+  const pdnJson = Cap.serializePdnWorkspaceJson(samplePdnState);
+  const parsedPdn = Cap.parsePdnWorkspaceJson(pdnJson);
+  assert.equal(parsedPdn.ok, true);
+  assert.equal(parsedPdn.state.railV, 1.8);
+  assert.equal(parsedPdn.state.ripplePct, 2);
+  assert.equal(parsedPdn.state.deltaIA, 12);
+  assert.equal(parsedPdn.state.fMinKhz, 10);
+  assert.equal(parsedPdn.state.fMaxMhz, 200);
+  assert.equal(parsedPdn.state.mountEslNh, 0.35);
+  assert.equal(parsedPdn.state.tier, 'space_l1');
+  assert.equal(parsedPdn.state.allowTantalum, false);
+  assert.equal(parsedPdn.state.multiSourceOnly, true);
+  assert.equal(parsedPdn.state.boardRails.length, 2);
+
+  assert.equal(Cap.parsePdnWorkspaceJson('{not-json').ok, false);
+  assert.equal(Cap.parsePdnWorkspaceJson(JSON.stringify({ schema: 'wrong', railV: 3.3, ripplePct: 3, deltaIA: 3 })).ok, false);
+  assert.equal(Cap.parsePdnWorkspaceJson(JSON.stringify({ schema: 'dla-milspec-pdn-v1', railV: 'bad' })).ok, false);
+
+  const hashToken = Cap.encodePdnHashParams(samplePdnState);
+  assert.ok(hashToken.length > 10 && !hashToken.includes('&') && !hashToken.includes('='));
+  const decodedHash = Cap.decodePdnHashParams(hashToken);
+  assert.equal(decodedHash.railV, 1.8);
+  assert.equal(decodedHash.ripplePct, 2);
+  assert.equal(decodedHash.deltaIA, 12);
+  assert.equal(decodedHash.fMinKhz, 10);
+  assert.equal(decodedHash.fMaxMhz, 200);
+  assert.equal(decodedHash.mountEslNh, 0.35);
+  assert.equal(decodedHash.allowTantalum, false);
+  assert.equal(decodedHash.multiSourceOnly, true);
+  assert.equal(Cap.decodePdnHashParams(''), null);
+  assert.equal(Cap.decodePdnHashParams('invalid_token'), null);
+
+  // Suggestion #2: Layout Sensitivity & Multi-Objective Pareto Sweep (Mount ESL + Bulk Cap Variant)
+  assert.equal(Cap.DEFAULT_ESL_SWEEP_NH.length, 7);
+  const eslSweep = Cap.computePdnSensitivitySweep(CapDecoupling.PDN_RAIL_PRESETS[1], {
+    mode: 'mount_esl',
+    strategyId: 'ascending_bulk'
+  });
+  assert.equal(eslSweep.mode, 'mount_esl');
+  assert.equal(eslSweep.points.length, 7);
+  eslSweep.points.forEach((pt) => {
+    assert.ok(pt.totalQty > 0);
+    assert.ok(pt.totalAreaMm2 > 0);
+    assert.ok(pt.totalMassG > 0);
+    assert.ok(pt.maxHeightMm > 0);
+    assert.ok(Number.isFinite(pt.maxInBandZOhm) && pt.maxInBandZOhm > 0);
+  });
+  assert.ok(eslSweep.paretoFrontier.length >= 1);
+  assert.ok(eslSweep.kneePoint && Number.isFinite(eslSweep.kneePoint.xVal));
+  assert.ok(typeof eslSweep.summaryNote === 'string' && eslSweep.summaryNote.length > 10);
+
+  const bulkSweep33 = Cap.computePdnSensitivitySweep(CapDecoupling.PDN_RAIL_PRESETS[1], {
+    mode: 'bulk_cap',
+    strategyId: 'ascending_bulk'
+  });
+  assert.equal(bulkSweep33.mode, 'bulk_cap');
+  assert.ok(bulkSweep33.points.length >= 2);
+  assert.ok(bulkSweep33.kneePoint);
+
+  const bulkSweep28 = Cap.computePdnSensitivitySweep(CapDecoupling.PDN_RAIL_PRESETS[3], {
+    mode: 'bulk_cap',
+    strategyId: 'all_ceramic'
+  });
+  assert.equal(bulkSweep28.mode, 'bulk_cap');
+  assert.ok(bulkSweep28.points.length >= 2);
+  assert.ok(bulkSweep28.points.every((pt) => Number.isFinite(pt.maxInBandZOhm)));
+
+  // BOM Consolidation PDF report & exact xref byte offsets
+  const sampleAnForPdf = Cap.analyzeCapacitorBom(Cap.SAMPLE_CAP_BOM);
+  const bomPdfBytes = Cap.buildBomConsolidationPdfBytes(sampleAnForPdf);
+  assert.ok(bomPdfBytes instanceof Uint8Array && bomPdfBytes.length > 2500);
+  const bomPdfAscii = Buffer.from(bomPdfBytes).toString('latin1');
+  assert.ok(bomPdfAscii.startsWith('%PDF-1.4\n'));
+  assert.ok(bomPdfAscii.trimEnd().endsWith('%%EOF'));
+  assert.ok(bomPdfAscii.includes('CAPACITOR BOM DISPERSION'));
+  const bomSx = /startxref\s+(\d+)\s+%%EOF/.exec(bomPdfAscii);
+  assert.ok(bomSx);
+  assert.equal(bomPdfAscii.slice(Number(bomSx[1]), Number(bomSx[1]) + 4), 'xref');
+
+  // Feature #5: MIL-PRF-123 (Space PME MLCC) & MIL-PRF-32700 (Space Polymer Tantalum)
+  assert.equal(Cap.CAP_SPECS['123'].shortLabel, '123 PME Space');
+  assert.equal(Cap.CAP_SPECS['32700'].shortLabel, '32700 Poly Ta');
+  const pin123 = Cap.buildMilSpecPin({ specId: '123', caseId: '0805', dielectric: 'BX', voltage: 50, pf: 10000, tolerance: 'K', termination: 'Z' });
+  assert.match(pin123.pin, /^M123A/);
+  const pin32700 = Cap.buildMilSpecPin({ specId: '32700', caseId: 'CWR-X', dielectric: 'TP', voltage: 25, pf: 47000000, tolerance: 'K', termination: 'H', level: 'T', surge: 'C' });
+  assert.match(pin32700.pin, /^M32700\/01-/);
+
+  const metrics55365 = Cap.computeOperatingMetrics(
+    { specId: '55365', caseId: 'CWR-X', dielectric: 'TA', voltage: 25, pf: 22000000, cwrStyle: 'CWR29' },
+    { appliedV: 10, tempC: 85, tier: 'space_l1' }
+  );
+  const metrics32700 = Cap.computeOperatingMetrics(
+    { specId: '32700', caseId: 'CWR-X', dielectric: 'TP', voltage: 25, pf: 22000000 },
+    { appliedV: 10, tempC: 85, tier: 'space_l1' }
+  );
+  assert.equal(metrics32700.minSeriesOhm, 0);
+  assert.ok(metrics32700.esrMohm < metrics55365.esrMohm, `Expected 32700 ESR (${metrics32700.esrMohm}) < 55365 ESR (${metrics55365.esrMohm})`);
+
+  const parsed123Bom = Cap.parseCapacitorBomEntry('C10, ' + pin123.pin + ', 2');
+  assert.equal(parsed123Bom.spec, '123');
+  assert.equal(parsed123Bom.caseId, '0805');
+  assert.equal(parsed123Bom.pf, 10000);
+  const parsed32700Bom = Cap.parseCapacitorBomEntry('C11, ' + pin32700.pin + ', 1');
+  assert.equal(parsed32700Bom.spec, '32700');
+  assert.equal(parsed32700Bom.caseId, 'CWR-X');
+  assert.equal(parsed32700Bom.pf, 47000000);
+  assert.ok(Cap.getCellAvailability('0805', 50, 10000).some((e) => e.specId === '123' && e.vendors.length >= 1));
+  assert.ok(Cap.getCellAvailability('CWR-G', 15, 47000000).some((e) => e.specId === '32700' && e.vendors.length >= 1));
+
+  // Feature #3: Statistical Monte Carlo PDN Yield Simulator
+  const pdnMcSim = Cap.synthesizeDecouplingSolutions(CapDecoupling.PDN_RAIL_PRESETS[1]);
+  const mcA = Cap.computeMonteCarloPdnYield(pdnMcSim.strategies[0].bom, {
+    runs: 500,
+    seed: 1337,
+    zTargetOhm: pdnMcSim.targetZOhm,
+    fMinHz: pdnMcSim.fMinHz,
+    fMaxHz: pdnMcSim.fMaxHz,
+    mountEslNh: 0.45,
+    tier: 'space_l1',
+    ambientC: 85
+  });
+  const mcB = Cap.computeMonteCarloPdnYield(pdnMcSim.strategies[0].bom, {
+    runs: 500,
+    seed: 1337,
+    zTargetOhm: pdnMcSim.targetZOhm,
+    fMinHz: pdnMcSim.fMinHz,
+    fMaxHz: pdnMcSim.fMaxHz,
+    mountEslNh: 0.45,
+    tier: 'space_l1',
+    ambientC: 85
+  });
+  assert.equal(mcA.runs, 500);
+  assert.equal(mcA.p50MaxZOhm, mcB.p50MaxZOhm);
+  assert.equal(mcA.p99MaxZOhm, mcB.p99MaxZOhm);
+  assert.ok(mcA.p50MaxZOhm <= mcA.p95MaxZOhm && mcA.p95MaxZOhm <= mcA.p99MaxZOhm);
+  assert.ok(mcA.passYieldPct >= 0 && mcA.passYieldPct <= 100);
+  assert.equal(mcA.histogram.length, 10);
+  assert.equal(mcA.histogram.reduce((s, b) => s + b.count, 0), 500);
+
+  // Feature #9: Modular UI controllers & cache manifest wiring
+  const pkg3dMod = require(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder-packages-3d.js'));
+  const toolsUiMod = require(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder-tools-ui.js'));
+  const guidesUiMod = require(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder-guides-ui.js'));
+  assert.equal(typeof pkg3dMod.createPackages3dController, 'function');
+  assert.equal(typeof toolsUiMod.createToolsController, 'function');
+  assert.equal(typeof guidesUiMod.createGuidesController, 'function');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  ['finder-packages-3d.js', 'finder-tools-ui.js', 'finder-guides-ui.js'].forEach((modName) => {
+    assert.ok(htmlSrc.includes(modName), `Expected ${modName} script tag in DLA MilSpec Finder.html`);
+    assert.ok(swSrc.includes(modName), `Expected ${modName} asset in sw.js`);
+  });
+
+  // Per-Family Disable / Exclusion Filtering in Component & PDN Trade Studies
+  const finderAll = Cap.findMatchingCapacitors({ minEffUf: 22, railV: 10, maxCaseId: 'CWR-X', allowTantalum: true });
+  assert.ok(finderAll.some((m) => m.specId === '32700'), 'Expected MIL-PRF-32700 in unfiltered 22uF 10V trade study');
+  const finderNo32700 = Cap.findMatchingCapacitors({
+    minEffUf: 22,
+    railV: 10,
+    maxCaseId: 'CWR-X',
+    allowedSpecs: { '32535': true, '123': true, '55681': true, S311P829: true, '55365': true, '32700': false }
+  });
+  assert.ok(finderNo32700.every((m) => m.specId !== '32700'), 'Disabling 32700 must exclude all MIL-PRF-32700 matches');
+  assert.ok(finderNo32700.some((m) => m.specId === '55365'), 'Disabling 32700 must keep MIL-PRF-55365 matches');
+
+  const pdnNo32700 = Cap.synthesizeDecouplingSolutions({
+    railV: 3.3,
+    ripplePct: 3,
+    deltaIA: 3,
+    fMinKhz: 20,
+    fMaxMhz: 100,
+    mountEslNh: 0.5,
+    tier: 'space_l1',
+    allowedSpecs: { '32535': true, '123': true, '55681': true, S311P829: true, '55365': true, '32700': false }
+  });
+  pdnNo32700.strategies.forEach((st) => {
+    assert.ok(st.bom.every((b) => b.specId !== '32700'), `Expected no 32700 in ${st.id} BOM`);
+  });
+  assert.ok(pdnNo32700.availableBulks.every((b) => b.specId !== '32700'));
+  assert.ok(pdnNo32700.availableBulks.some((b) => b.specId === '55365'));
+
+  const bulkSweepNo32700 = Cap.computePdnSensitivitySweep(
+    { railV: 3.3, ripplePct: 3, deltaIA: 3, fMinKhz: 20, fMaxMhz: 100, allowedSpecs: { '32700': false } },
+    { mode: 'bulk_cap', strategyId: 'ascending_bulk' }
+  );
+  assert.ok(bulkSweepNo32700.points.every((pt) => !String(pt.bulkPin || '').startsWith('M32700')));
+
+  const ccaNo32700 = Cap.consolidateMultiRailPdn(null, { allowedSpecs: { '32700': false } });
+  assert.ok(ccaNo32700.boardBom.every((b) => b.specId !== '32700'));
+
+  const exclState = {
+    railV: 3.3,
+    ripplePct: 3,
+    deltaIA: 3,
+    allowedSpecs: { '32535': true, '123': true, '55681': true, S311P829: false, '55365': true, '32700': false }
+  };
+  const jsonExcl = Cap.serializePdnWorkspaceJson(exclState);
+  const parsedExcl = Cap.parsePdnWorkspaceJson(jsonExcl);
+  assert.equal(parsedExcl.ok, true);
+  assert.equal(parsedExcl.state.allowedSpecs['32700'], false);
+  assert.equal(parsedExcl.state.allowedSpecs.S311P829, false);
+  assert.equal(parsedExcl.state.allowedSpecs['55365'], true);
+  const hashExcl = Cap.encodePdnHashParams(exclState);
+  assert.match(hashExcl, /ex:S311P829,32700/);
+  const decodedExcl = Cap.decodePdnHashParams(hashExcl);
+  assert.equal(decodedExcl.allowedSpecs['32700'], false);
+  assert.equal(decodedExcl.allowedSpecs.S311P829, false);
+  assert.equal(decodedExcl.allowedSpecs['55365'], true);
 });

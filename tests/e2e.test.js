@@ -831,6 +831,196 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(40);
       out.capmPeekPin = document.querySelector('#capmHoverPeek .capm-peek-pin')?.textContent || '';
 
+      // Verify PDN Decoupling Solution Analyzer inside Smart Trade Study subtab
+      const tradeSubBtn = document.querySelector('#capmSubnav [data-capm-subtab="trade"]');
+      if (tradeSubBtn) tradeSubBtn.click();
+      await sleep(50);
+      out.capmPdnVisibleInTrade = !document.getElementById('capmDecouplingPanel').hidden &&
+        !document.getElementById('capmFinderPanel').hidden &&
+        document.getElementById('capmMatrixSection').hidden;
+      out.capmPdnInitialTarget = document.getElementById('capmPdnTargetZ')?.textContent || '';
+      out.capmPdnZSvg = Boolean(document.querySelector('#capmPdnResults svg.capm-pdn-z-svg'));
+      out.capmPdnWcaBand = Boolean(document.querySelector('#capmPdnResults polygon.capm-pdn-wca-band'));
+      out.capmPdnTranSvg = Boolean(document.querySelector('#capmPdnResults svg.capm-pdn-tran-svg'));
+      out.capmPdnStratCards = document.querySelectorAll('#capmPdnResults .capm-pdn-strat-card').length;
+      out.capmPdnBomRows = document.querySelectorAll('#capmPdnResults .capm-pdn-bom-table tbody tr').length;
+
+      // Test inline What-If + stepper & Reset Auto Qty
+      const firstInc = document.querySelector('#capmPdnResults [data-pdn-qty-inc]');
+      if (firstInc) firstInc.click();
+      await sleep(40);
+      out.capmPdnResetVisible = Boolean(document.getElementById('capmPdnResetTweaksBtn'));
+      if (document.getElementById('capmPdnResetTweaksBtn')) document.getElementById('capmPdnResetTweaksBtn').click();
+      await sleep(30);
+
+      // Test Stackup ESL Estimator Apply
+      const viaSel = document.getElementById('capmPdnViaStyle');
+      if (viaSel) {
+        viaSel.value = 'vip';
+        viaSel.dispatchEvent(new Event('change'));
+        const applyBtn = document.getElementById('capmPdnApplyEslBtn');
+        if (applyBtn) applyBtn.click();
+        await sleep(30);
+      }
+      out.capmPdnVipEslApplied = Number(document.getElementById('capmPdnMountEsl')?.value || 1) < 0.45;
+
+      const fpgaPresetBtn = document.querySelector('#capmPdnPresetBar [data-pdn-preset="fpga_1v0"]');
+      if (fpgaPresetBtn) fpgaPresetBtn.click();
+      await sleep(50);
+      out.capmPdnFpgaTarget = document.getElementById('capmPdnTargetZ')?.textContent || '';
+      const areaWtBtn = document.querySelector('#capmPdnTradeControls [data-pdn-wpreset="min_area"]');
+      if (areaWtBtn) areaWtBtn.click();
+      await sleep(40);
+      out.capmPdnAreaWtActive = Boolean(document.querySelector('#capmPdnTradeControls [data-pdn-wpreset="min_area"].is-active'));
+      const socPresetBtn = document.querySelector('#capmPdnPresetBar [data-pdn-preset="soc_3v3"]');
+      if (socPresetBtn) socPresetBtn.click();
+      await sleep(40);
+
+      const allCerCard = document.querySelector('#capmPdnResults .capm-pdn-strat-card[data-pdn-strategy="all_ceramic"]');
+      if (allCerCard) allCerCard.click();
+      await sleep(40);
+      out.capmPdnAllCerSelected = Boolean(document.querySelector('#capmPdnResults .capm-pdn-strat-card[data-pdn-strategy="all_ceramic"].is-selected'));
+
+      const spiceBtn = document.getElementById('capmPdnExportSpiceBtn');
+      if (spiceBtn) spiceBtn.click();
+      await sleep(30);
+      out.capmPdnSpiceFeedback = spiceBtn?.textContent || '';
+
+      const s1pBtn = document.getElementById('capmPdnExportS1pBtn');
+      if (s1pBtn) s1pBtn.click();
+      await sleep(30);
+      out.capmPdnS1pFeedback = s1pBtn?.textContent || '';
+
+      const loadSampleCca = document.getElementById('capmPdnLoadSampleCcaBtn');
+      if (loadSampleCca) loadSampleCca.click();
+      await sleep(50);
+      out.capmPdnCcaRailRows = document.querySelectorAll('#capmPdnMultiRailBox .capm-pdn-mr-table tbody tr').length;
+      out.capmPdnBoardBomRows = document.querySelectorAll('#capmPdnMultiRailBox .capm-pdn-board-bom-table tbody tr').length;
+      const expBoardCsvBtn = document.getElementById('capmPdnExportBoardCsvBtn');
+      if (expBoardCsvBtn) expBoardCsvBtn.click();
+      await sleep(30);
+      out.capmPdnBoardCsvFeedback = expBoardCsvBtn?.textContent || '';
+
+      out.capmPdnZProbeText = document.getElementById('capmPdnZProbeReadout')?.textContent || '';
+      out.capmPdnTranProbeText = document.getElementById('capmPdnTranProbeReadout')?.textContent || '';
+      out.capmPdnFixItems = document.querySelectorAll('#capmPdnResults .capm-pdn-fix-item').length;
+      out.capmPdnDeltaRows = document.querySelectorAll('#capmPdnResults .capm-pdn-delta-table tbody tr').length;
+      out.capmPdnBannerMeta = document.querySelector('#capmPdnResults .capm-pdn-banner-meta')?.textContent || '';
+
+      const eqDrawer = document.getElementById('capmPdnEquationsDrawer');
+      out.capmPdnEqCards = eqDrawer ? eqDrawer.querySelectorAll('.capm-pdn-eq-card').length : 0;
+      if (eqDrawer) eqDrawer.open = true;
+      out.capmPdnEqOpened = Boolean(eqDrawer && eqDrawer.open);
+
+      const saveJsonBtn = document.getElementById('capmPdnSaveJsonBtn');
+      if (saveJsonBtn) saveJsonBtn.click();
+      await sleep(30);
+      out.capmPdnSaveJsonFeedback = saveJsonBtn?.textContent || '';
+
+      const copyLinkBtn = document.getElementById('capmPdnCopyLinkBtn');
+      if (copyLinkBtn) copyLinkBtn.click();
+      await sleep(30);
+      out.capmPdnCopyLinkFeedback = copyLinkBtn?.textContent || '';
+      out.capmPdnCopiedHash = window.location.hash || '';
+
+      const hashApplied = window.CapDatasheet?.applyPdnHashParam('rv:1.8~rp:2~i:12~fk:10~fm:200~esl:0.3');
+      await sleep(50);
+      out.capmPdnHashApplied = Boolean(hashApplied);
+      out.capmPdnHashRailV = document.getElementById('capmPdnRailV')?.value || '';
+      out.capmPdnHashTargetZ = document.getElementById('capmPdnTargetZ')?.textContent || '';
+      const restoreSocBtn = document.querySelector('#capmPdnPresetBar [data-pdn-preset="soc_3v3"]');
+      if (restoreSocBtn) restoreSocBtn.click();
+      await sleep(40);
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      await sleep(80);
+      const palInp = document.getElementById('commandPaletteInput');
+      if (palInp) {
+        palInp.value = 'pdn';
+        palInp.dispatchEvent(new Event('input'));
+      }
+      await sleep(140);
+      const pdnPalItem = Array.from(document.querySelectorAll('.command-palette-item'))
+        .find((el) => (el.textContent || '').includes('PDN Decoupling Solution Analyzer'));
+      out.capmPaletteHasPdn = Boolean(pdnPalItem);
+      if (pdnPalItem) pdnPalItem.click();
+      await sleep(80);
+      out.capmPaletteJumpedTrade = !document.getElementById('capmDecouplingPanel').hidden &&
+        document.getElementById('capmMatrixSection').hidden;
+
+      out.capmPdnSweepSvg = Boolean(document.querySelector('#capmPdnSweepBox svg.capm-pdn-sweep-svg'));
+      out.capmPdnParetoSvg = Boolean(document.querySelector('#capmPdnSweepBox svg.capm-pdn-pareto-svg'));
+      out.capmPdnSweepEslRows = document.querySelectorAll('#capmPdnSweepBox .capm-pdn-sweep-table tbody tr').length;
+      const bulkSweepBtn = document.querySelector('#capmPdnSweepBox [data-pdn-sweep-mode="bulk_cap"]');
+      if (bulkSweepBtn) bulkSweepBtn.click();
+      await sleep(50);
+      out.capmPdnSweepBulkActive = Boolean(document.querySelector('#capmPdnSweepBox [data-pdn-sweep-mode="bulk_cap"].is-active'));
+      out.capmPdnSweepBulkRows = document.querySelectorAll('#capmPdnSweepBox .capm-pdn-sweep-table tbody tr').length;
+      const eslSweepBtn = document.querySelector('#capmPdnSweepBox [data-pdn-sweep-mode="mount_esl"]');
+      if (eslSweepBtn) eslSweepBtn.click();
+      await sleep(50);
+      const applyFirstEslBtn = document.querySelector('#capmPdnSweepBox [data-pdn-sweep-apply="0"]');
+      if (applyFirstEslBtn) applyFirstEslBtn.click();
+      await sleep(50);
+      out.capmPdnSweepAppliedEsl = document.getElementById('capmPdnMountEsl')?.value || '';
+      const restoreSocBtn2 = document.querySelector('#capmPdnPresetBar [data-pdn-preset="soc_3v3"]');
+      if (restoreSocBtn2) restoreSocBtn2.click();
+      await sleep(40);
+
+      // Feature #3 (Monte Carlo PDN) & #5 (MIL-PRF-123 / MIL-PRF-32700)
+      out.capmHas123Filter = Boolean(document.querySelector('#capmFilterDock [data-capm-spec="123"]'));
+      out.capmHas32700Filter = Boolean(document.querySelector('#capmFilterDock [data-capm-spec="32700"]'));
+      out.capmPin123Sample = window.CapDatasheet?.buildMilSpecPin({ specId: '123', caseId: '0805', dielectric: 'BX', voltage: 50, pf: 10000, tolerance: 'K', termination: 'Z' })?.pin || '';
+      out.capmPin32700Sample = window.CapDatasheet?.buildMilSpecPin({ specId: '32700', caseId: 'CWR-X', dielectric: 'TP', voltage: 25, pf: 47000000, tolerance: 'K', termination: 'H', level: 'T', surge: 'C' })?.pin || '';
+      out.capmPdnMcCard = Boolean(document.getElementById('capmPdnMcCard'));
+      out.capmPdnMcHist = Boolean(document.querySelector('#capmPdnMcCard svg.capm-pdn-mc-hist'));
+      out.capmPdnMcP99Curve = Boolean(document.querySelector('#capmPdnResults svg.capm-pdn-z-svg polyline.capm-pdn-mc-p99'));
+      out.capmPdnMcBand = Boolean(document.querySelector('#capmPdnResults svg.capm-pdn-z-svg polygon.capm-pdn-mc-band'));
+      const mc1000Btn = document.querySelector('#capmPdnMcCard [data-pdn-mc-runs="1000"]');
+      if (mc1000Btn) mc1000Btn.click();
+      await sleep(70);
+      out.capmPdnMc1000Active = Boolean(document.querySelector('#capmPdnMcCard [data-pdn-mc-runs="1000"].is-active'));
+
+      // Per-family disable / exclude toggles in both Trade Studies
+      const finder32700Btn = document.querySelector('#capmFinderSpecBar [data-capm-finder-spec="32700"]');
+      if (finder32700Btn) finder32700Btn.click();
+      await sleep(40);
+      out.capmFinder32700Excluded = Boolean(document.querySelector('#capmFinderSpecBar [data-capm-finder-spec="32700"].is-excluded'));
+      out.capmFinderNo32700Cards = !document.querySelector('#capmFinderResults .capm-spec-32700');
+      const finderResetBtn = document.querySelector('#capmFinderSpecBar [data-capm-finder-spec-reset="1"]');
+      if (finderResetBtn) finderResetBtn.click();
+      await sleep(40);
+      out.capmFinder32700Restored = Boolean(document.querySelector('#capmFinderSpecBar [data-capm-finder-spec="32700"].is-active'));
+
+      const pdn32700Btn = document.querySelector('#capmPdnSpecBar [data-capm-pdn-spec="32700"]');
+      if (pdn32700Btn) pdn32700Btn.click();
+      await sleep(50);
+      out.capmPdn32700Excluded = Boolean(document.querySelector('#capmPdnSpecBar [data-capm-pdn-spec="32700"].is-excluded'));
+      out.capmPdnNo32700InBom = !Array.from(document.querySelectorAll('#capmPdnResults code')).some((c) => /^M32700/.test(c.textContent || ''));
+      const copyExclBtn = document.getElementById('capmPdnCopyLinkBtn');
+      if (copyExclBtn) copyExclBtn.click();
+      await sleep(30);
+      out.capmPdnExclHash = window.location.hash || '';
+      const pdnResetBtn = document.querySelector('#capmPdnSpecBar [data-capm-pdn-spec-reset="1"]');
+      if (pdnResetBtn) pdnResetBtn.click();
+      await sleep(50);
+      out.capmPdn32700Restored = Boolean(document.querySelector('#capmPdnSpecBar [data-capm-pdn-spec="32700"].is-active'));
+
+      const pdnPdfBtn = document.getElementById('capmPdnExportPdfBtn');
+      if (pdnPdfBtn) pdnPdfBtn.click();
+      await sleep(40);
+      out.capmPdnPdfFeedback = pdnPdfBtn?.textContent || '';
+
+      const pdnSendBomBtn = document.getElementById('capmPdnSendBomBtn');
+      if (pdnSendBomBtn) pdnSendBomBtn.click();
+      await sleep(60);
+      out.capmPdnBomHandoffRows = document.querySelectorAll('#capmBomTableBody tr').length;
+      const bomPdfExportBtn = document.getElementById('capmBomExportPdfBtn');
+      out.capmBomPdfEnabled = Boolean(bomPdfExportBtn && !bomPdfExportBtn.disabled);
+      if (bomPdfExportBtn) bomPdfExportBtn.click();
+      await sleep(30);
+      out.capmBomPdfFeedback = bomPdfExportBtn?.textContent || '';
+
       // Verify sticky Cap Datasheet subtabs & bidirectional MLCC Designer handoff
       out.capmSubtabCount = document.querySelectorAll('#capmSubnav [data-capm-subtab]').length;
       const bomSubBtn = document.querySelector('#capmSubnav [data-capm-subtab="bom"]');
@@ -1021,6 +1211,65 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.capmBomSimMergedChips >= 2, `Expected >= 2 merged-out chips during What-If sim, got ${result.capmBomSimMergedChips}`);
     assert.equal(result.capmBomSimResetCleared, true);
     assert.equal(result.capmBomMatrixOnlyWorks, true);
+    assert.equal(result.capmPdnVisibleInTrade, true);
+    assert.match(result.capmPdnInitialTarget, /33\s*mΩ/);
+    assert.equal(result.capmPdnZSvg, true);
+    assert.equal(result.capmPdnWcaBand, true);
+    assert.equal(result.capmPdnTranSvg, true);
+    assert.equal(result.capmPdnStratCards, 5);
+    assert.ok(result.capmPdnBomRows >= 2);
+    assert.equal(result.capmPdnResetVisible, true);
+    assert.equal(result.capmPdnVipEslApplied, true);
+    assert.match(result.capmPdnFpgaTarget, /3\.8\s*mΩ|3\.75\s*mΩ/);
+    assert.equal(result.capmPdnAreaWtActive, true);
+    assert.equal(result.capmPdnAllCerSelected, true);
+    assert.match(result.capmPdnSpiceFeedback, /Exported \.lib/);
+    assert.match(result.capmPdnS1pFeedback, /Exported \.s1p/);
+    assert.equal(result.capmPdnCcaRailRows, 4);
+    assert.ok(result.capmPdnBoardBomRows >= 2);
+    assert.match(result.capmPdnBoardCsvFeedback, /Exported CSV/);
+    assert.ok(result.capmPdnZProbeText.length > 10);
+    assert.ok(result.capmPdnTranProbeText.length > 10);
+    assert.ok(result.capmPdnFixItems >= 1);
+    assert.equal(result.capmPdnDeltaRows, 5);
+    assert.match(result.capmPdnBannerMeta, /\bg\b/);
+    assert.match(result.capmPdnBannerMeta, /Max H .*mm/);
+    assert.equal(result.capmPdnEqCards, 4);
+    assert.equal(result.capmPdnEqOpened, true);
+    assert.match(result.capmPdnSaveJsonFeedback, /Saved JSON/);
+    assert.match(result.capmPdnCopyLinkFeedback, /Link Copied/);
+    assert.match(result.capmPdnCopiedHash, /^#tab=capmatrix&sub=trade&pdn=/);
+    assert.equal(result.capmPdnHashApplied, true);
+    assert.equal(result.capmPdnHashRailV, '1.8');
+    assert.match(result.capmPdnHashTargetZ, /3(?:\.0+)?\s*mΩ/);
+    assert.equal(result.capmPaletteHasPdn, true);
+    assert.equal(result.capmPaletteJumpedTrade, true);
+    assert.equal(result.capmPdnSweepSvg, true);
+    assert.equal(result.capmPdnParetoSvg, true);
+    assert.equal(result.capmPdnSweepEslRows, 7);
+    assert.equal(result.capmPdnSweepBulkActive, true);
+    assert.ok(result.capmPdnSweepBulkRows >= 2);
+    assert.equal(result.capmPdnSweepAppliedEsl, '0.15');
+    assert.equal(result.capmHas123Filter, true);
+    assert.equal(result.capmHas32700Filter, true);
+    assert.match(result.capmPin123Sample, /^M123A/);
+    assert.match(result.capmPin32700Sample, /^M32700\/01-/);
+    assert.equal(result.capmPdnMcCard, true);
+    assert.equal(result.capmPdnMcHist, true);
+    assert.equal(result.capmPdnMcP99Curve, true);
+    assert.equal(result.capmPdnMcBand, true);
+    assert.equal(result.capmPdnMc1000Active, true);
+    assert.equal(result.capmFinder32700Excluded, true);
+    assert.equal(result.capmFinderNo32700Cards, true);
+    assert.equal(result.capmFinder32700Restored, true);
+    assert.equal(result.capmPdn32700Excluded, true);
+    assert.equal(result.capmPdnNo32700InBom, true);
+    assert.match(result.capmPdnExclHash, /ex(?:%3A|:)32700/);
+    assert.equal(result.capmPdn32700Restored, true);
+    assert.match(result.capmPdnPdfFeedback, /Exported PDF/);
+    assert.ok(result.capmPdnBomHandoffRows >= 2);
+    assert.equal(result.capmBomPdfEnabled, true);
+    assert.match(result.capmBomPdfFeedback, /Exported PDF/);
     assert.equal(result.capmCompareRows, 3);
     assert.ok(result.capmHeatmapChips >= 5, `Expected >= 5 heatmap chips, got ${result.capmHeatmapChips}`);
     assert.ok(result.capmPeekPin.length >= 6);
