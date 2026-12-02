@@ -1931,6 +1931,14 @@
         (f.methods || []).forEach(function (m) { parts.push(m.label); });
       });
       (t.decisionRows || []).forEach(function (r) { parts.push(r.scenario, r.cite, r.pitfall); });
+      (t.comparisonMatrix || []).forEach(function (c) { parts.push(c.category, c.param, c.specB, c.classB, c.classS, c.delta); });
+      (t.xrayCriteria || []).forEach(function (x) { parts.push(x.defect, x.reveals, x.levelT, x.criterion, x.mitigation); });
+      (t.inspectionMatrix || []).forEach(function (im) { parts.push(im.phase, im.feature, im.physicalDelta, im.insp27, im.insp981, im.why); });
+      var allStudies = (t.caseStudies && t.caseStudies.length) ? t.caseStudies : (t.caseStudy ? [t.caseStudy] : []);
+      allStudies.forEach(function (st) {
+        parts.push(st.tabLabel, st.title, st.baselineSummary, st.targetSummary);
+        (st.changes || []).forEach(function (ch) { parts.push(ch.tag, ch.subsystem, ch.from27, ch.to981, ch.impact); });
+      });
       (t.pitfalls || []).forEach(function (p) { parts.push(p); });
       tutorialSearchCache[t.id] = parts.filter(Boolean).join(' ').toLowerCase();
       return tutorialSearchCache[t.id];
@@ -2162,6 +2170,476 @@
           grid.appendChild(card);
         });
         body.appendChild(grid);
+      }
+
+      function openTutorialLightbox(vis) {
+        if (!vis || !vis.src) return;
+        var existing = document.getElementById('tutorialLightboxBackdrop');
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        var backdrop = document.createElement('div');
+        backdrop.id = 'tutorialLightboxBackdrop';
+        backdrop.className = 'tutorial-lightbox-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', vis.title || 'Engineering Visual Plate');
+
+        var dlg = document.createElement('div');
+        dlg.className = 'tutorial-lightbox-dialog';
+
+        var topBar = document.createElement('div');
+        topBar.className = 'tutorial-lightbox-head';
+        var h4 = document.createElement('h4');
+        h4.textContent = vis.title || 'Visual Plate';
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'export-button';
+        closeBtn.textContent = 'Close ✕';
+        topBar.appendChild(h4);
+        topBar.appendChild(closeBtn);
+
+        var bigImg = document.createElement('img');
+        bigImg.src = vis.src;
+        bigImg.alt = vis.title || 'Engineering visual plate';
+
+        var cap = document.createElement('p');
+        cap.textContent = vis.caption || '';
+
+        dlg.appendChild(topBar);
+        dlg.appendChild(bigImg);
+        if (vis.caption) dlg.appendChild(cap);
+        backdrop.appendChild(dlg);
+        document.body.appendChild(backdrop);
+
+        function closeBox() {
+          if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          document.removeEventListener('keydown', onKey);
+        }
+        function onKey(e) {
+          if (e.key === 'Escape') closeBox();
+        }
+        closeBtn.addEventListener('click', closeBox);
+        backdrop.addEventListener('click', function (e) {
+          if (e.target === backdrop) closeBox();
+        });
+        document.addEventListener('keydown', onKey);
+      }
+
+      function createTutorialFigure(vis) {
+        var fig = document.createElement('figure');
+        fig.className = 'tutorial-visual-figure';
+        var img = document.createElement('img');
+        img.src = vis.src;
+        img.alt = vis.title || 'Engineering visual plate';
+        fig.appendChild(img);
+
+        var cap = document.createElement('figcaption');
+        if (vis.tag) {
+          var badge = document.createElement('span');
+          badge.className = 'tutorial-visual-tag';
+          badge.textContent = vis.tag;
+          cap.appendChild(badge);
+        }
+        var st = document.createElement('strong');
+        st.textContent = vis.title || '';
+        cap.appendChild(st);
+        if (vis.caption) {
+          var p = document.createElement('span');
+          p.className = 'tutorial-visual-cap';
+          p.textContent = vis.caption;
+          cap.appendChild(p);
+        }
+        fig.appendChild(cap);
+        fig.title = 'Click to enlarge visual plate';
+        fig.addEventListener('click', function () {
+          openTutorialLightbox(vis);
+        });
+        return fig;
+      }
+
+      // 1a. Representative Engineering Visual Plates
+      if (selected.visualGallery && selected.visualGallery.length) {
+        var vgTitle = document.createElement('h3');
+        vgTitle.className = 'cheat-sheet-subhead';
+        vgTitle.textContent = '1a. Physical Construction & Inspection Visual Plates (Click Any Plate to Enlarge)';
+        body.appendChild(vgTitle);
+        var vgGrid = document.createElement('div');
+        vgGrid.className = 'tutorial-visual-grid';
+        selected.visualGallery.forEach(function (vis) {
+          vgGrid.appendChild(createTutorialFigure(vis));
+        });
+        body.appendChild(vgGrid);
+      }
+
+      // 1-to-1 Specification Delta Matrix
+      if (selected.comparisonMatrix && selected.comparisonMatrix.length) {
+        var cmpTitle = document.createElement('h3');
+        cmpTitle.className = 'cheat-sheet-subhead';
+        cmpTitle.textContent = selected.comparisonTitle || '1b. 1-to-1 Specification Delta Matrix: MIL-PRF-27 Level T vs. MIL-STD-981 (Class B & Class S)';
+        body.appendChild(cmpTitle);
+
+        var cats = ['All'];
+        selected.comparisonMatrix.forEach(function (row) {
+          if (row.category && cats.indexOf(row.category) === -1) cats.push(row.category);
+        });
+
+        var filterBar = document.createElement('div');
+        filterBar.className = 'tutorial-delta-filters';
+        var cmpWrap = document.createElement('div');
+        cmpWrap.className = 'table-wrap';
+        var cmpTable = document.createElement('table');
+        cmpTable.className = 'cheat-sheet-table tutorial-delta-table';
+        var cmpHead = document.createElement('thead');
+        var cmpHr = document.createElement('tr');
+        (selected.comparisonCols || ['Parameter / Requirement', 'MIL-PRF-27 Level T (Hi-Rel QPL)', 'MIL-STD-981 Class B', 'MIL-STD-981 Class S (Space)', 'Engineering Delta & Impact']).forEach(function (col) {
+          var th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = col;
+          cmpHr.appendChild(th);
+        });
+        cmpHead.appendChild(cmpHr);
+        cmpTable.appendChild(cmpHead);
+        var cmpBody = document.createElement('tbody');
+        cmpTable.appendChild(cmpBody);
+        cmpWrap.appendChild(cmpTable);
+
+        function renderDeltaRows(activeCat) {
+          cmpBody.replaceChildren();
+          selected.comparisonMatrix.forEach(function (row) {
+            if (activeCat !== 'All' && row.category !== activeCat) return;
+            var tr = document.createElement('tr');
+
+            var tdParam = document.createElement('td');
+            var stParam = document.createElement('strong');
+            stParam.textContent = row.param;
+            tdParam.appendChild(stParam);
+            if (row.category) {
+              var catSpan = document.createElement('span');
+              catSpan.className = 'tutorial-delta-cat';
+              catSpan.textContent = row.category;
+              tdParam.appendChild(catSpan);
+            }
+            tr.appendChild(tdParam);
+
+            [row.spec27, row.classB, row.classS].forEach(function (val) {
+              var td = document.createElement('td');
+              td.textContent = val;
+              tr.appendChild(td);
+            });
+
+            var tdDelta = document.createElement('td');
+            if (row.severity) {
+              var badge = document.createElement('span');
+              badge.className = 'tutorial-delta-badge is-' + (row.severityTone || 'design');
+              badge.textContent = row.severity;
+              tdDelta.appendChild(badge);
+            }
+            var deltaTxt = document.createElement('div');
+            deltaTxt.textContent = row.delta;
+            tdDelta.appendChild(deltaTxt);
+            tr.appendChild(tdDelta);
+
+            cmpBody.appendChild(tr);
+          });
+        }
+
+        cats.forEach(function (cat) {
+          var pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'export-button tutorial-delta-pill' + (cat === 'All' ? ' is-active' : '');
+          pill.textContent = cat;
+          pill.addEventListener('click', function () {
+            filterBar.querySelectorAll('.tutorial-delta-pill').forEach(function (p) {
+              p.classList.toggle('is-active', p.textContent === cat);
+            });
+            renderDeltaRows(cat);
+          });
+          filterBar.appendChild(pill);
+        });
+
+        body.appendChild(filterBar);
+        renderDeltaRows('All');
+        body.appendChild(cmpWrap);
+      }
+
+      // Radiographic (X-Ray) Rejection Criteria
+      if (selected.xrayCriteria && selected.xrayCriteria.length) {
+        var xrTitle = document.createElement('h3');
+        xrTitle.className = 'cheat-sheet-subhead';
+        xrTitle.textContent = '1c. Radiographic (X-Ray) Criteria Delta: MIL-PRF-27 Level T (App. B) vs. MIL-STD-981 Class S (App. B/C)';
+        body.appendChild(xrTitle);
+        if (selected.xrayVisual) {
+          var xrVisStrip = document.createElement('div');
+          xrVisStrip.className = 'tutorial-visual-single';
+          xrVisStrip.appendChild(createTutorialFigure(selected.xrayVisual));
+          body.appendChild(xrVisStrip);
+        }
+
+        var xrHasLevelT = selected.xrayCriteria.some(function (x) { return Boolean(x.levelT); });
+        var xrWrap = document.createElement('div');
+        xrWrap.className = 'table-wrap';
+        var xrTable = document.createElement('table');
+        xrTable.className = 'cheat-sheet-table tutorial-xray-table';
+        var xrHead = document.createElement('thead');
+        var xrHr = document.createElement('tr');
+        var xrCols = xrHasLevelT
+          ? ['Defect Category', 'What Multi-Axis X-Ray Reveals', 'MIL-PRF-27 Level T (App. B) — Baseline / Lenient', 'MIL-STD-981 Class S (App. B/C) — Space Reject Criterion', 'Root Cause & Prevention']
+          : ['Defect Category', 'What 2-Axis X-Ray (0° / 90°) Reveals', 'MIL-STD-981 Class S Rejection Criterion', 'Root Cause & Prevention'];
+        xrCols.forEach(function (col) {
+          var th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = col;
+          xrHr.appendChild(th);
+        });
+        xrHead.appendChild(xrHr);
+        xrTable.appendChild(xrHead);
+        var xrBody = document.createElement('tbody');
+        selected.xrayCriteria.forEach(function (xr) {
+          var tr = document.createElement('tr');
+          var cells = xrHasLevelT
+            ? [xr.defect, xr.reveals, xr.levelT || '—', xr.criterion, xr.mitigation]
+            : [xr.defect, xr.reveals, xr.criterion, xr.mitigation];
+          cells.forEach(function (val, idx) {
+            var td = document.createElement('td');
+            if (idx === 0) {
+              var st = document.createElement('strong');
+              st.textContent = val;
+              td.appendChild(st);
+            } else {
+              td.textContent = val;
+            }
+            tr.appendChild(td);
+          });
+          xrBody.appendChild(tr);
+        });
+        xrTable.appendChild(xrBody);
+        xrWrap.appendChild(xrTable);
+        body.appendChild(xrWrap);
+      }
+
+      // Physical Construction & Inspection Gate Matrix
+      if (selected.inspectionMatrix && selected.inspectionMatrix.length) {
+        var inspTitle = document.createElement('h3');
+        inspTitle.className = 'cheat-sheet-subhead';
+        inspTitle.textContent = selected.inspectionTitle || '1d. Physical Construction & Inspection Gate Deltas (Incoming → Pre-Cap → Post-Screen → DPA)';
+        body.appendChild(inspTitle);
+        if (selected.inspectionVisuals && selected.inspectionVisuals.length) {
+          var inspVisStrip = document.createElement('div');
+          inspVisStrip.className = 'tutorial-visual-strip';
+          selected.inspectionVisuals.forEach(function (vis) {
+            inspVisStrip.appendChild(createTutorialFigure(vis));
+          });
+          body.appendChild(inspVisStrip);
+        }
+
+        var phases = ['All Phases'];
+        selected.inspectionMatrix.forEach(function (row) {
+          if (row.phase && phases.indexOf(row.phase) === -1) phases.push(row.phase);
+        });
+
+        var inspFilterBar = document.createElement('div');
+        inspFilterBar.className = 'tutorial-delta-filters';
+        var inspWrap = document.createElement('div');
+        inspWrap.className = 'table-wrap';
+        var inspTable = document.createElement('table');
+        inspTable.className = 'cheat-sheet-table tutorial-inspection-table';
+        var inspHead = document.createElement('thead');
+        var inspHr = document.createElement('tr');
+        (selected.inspectionCols || ['Build Stage / Feature', 'Physical Requirement Delta', 'MIL-PRF-27 Level T Inspection', 'MIL-STD-981 Class S Inspection', 'Defect Caught / Why It Matters']).forEach(function (col) {
+          var th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = col;
+          inspHr.appendChild(th);
+        });
+        inspHead.appendChild(inspHr);
+        inspTable.appendChild(inspHead);
+        var inspBody = document.createElement('tbody');
+        inspTable.appendChild(inspBody);
+        inspWrap.appendChild(inspTable);
+
+        function renderInspRows(activePhase) {
+          inspBody.replaceChildren();
+          selected.inspectionMatrix.forEach(function (row) {
+            if (activePhase !== 'All Phases' && row.phase !== activePhase) return;
+            var tr = document.createElement('tr');
+
+            var tdFeat = document.createElement('td');
+            var stFeat = document.createElement('strong');
+            stFeat.textContent = row.feature;
+            tdFeat.appendChild(stFeat);
+            if (row.phase) {
+              var phSpan = document.createElement('span');
+              phSpan.className = 'tutorial-delta-cat';
+              phSpan.textContent = row.phase;
+              tdFeat.appendChild(phSpan);
+            }
+            tr.appendChild(tdFeat);
+
+            [row.physicalDelta, row.insp27, row.insp981, row.why].forEach(function (val) {
+              var td = document.createElement('td');
+              td.textContent = val;
+              tr.appendChild(td);
+            });
+            inspBody.appendChild(tr);
+          });
+        }
+
+        phases.forEach(function (ph) {
+          var pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'export-button tutorial-delta-pill tutorial-insp-pill' + (ph === 'All Phases' ? ' is-active' : '');
+          pill.textContent = ph;
+          pill.addEventListener('click', function () {
+            inspFilterBar.querySelectorAll('.tutorial-insp-pill').forEach(function (p) {
+              p.classList.toggle('is-active', p.textContent === ph);
+            });
+            renderInspRows(ph);
+          });
+          inspFilterBar.appendChild(pill);
+        });
+
+        body.appendChild(inspFilterBar);
+        renderInspRows('All Phases');
+        body.appendChild(inspWrap);
+      }
+
+      // Real-World Conversion Case Studies
+      var studies = (selected.caseStudies && selected.caseStudies.length)
+        ? selected.caseStudies
+        : (selected.caseStudy ? [selected.caseStudy] : []);
+      if (studies.length) {
+        var csTitle = document.createElement('h3');
+        csTitle.className = 'cheat-sheet-subhead';
+        csTitle.textContent = selected.caseStudiesTitle || '1e. Real-World Conversion Case Studies: MIL-PRF-27 Level T → MIL-STD-981 Class S';
+        body.appendChild(csTitle);
+
+        var csCard = document.createElement('div');
+        csCard.className = 'tutorial-casestudy-card';
+
+        var csBody = document.createElement('div');
+
+        function renderCaseStudy(cs) {
+          csBody.replaceChildren();
+          var csH4 = document.createElement('h4');
+          csH4.textContent = cs.title;
+          csBody.appendChild(csH4);
+
+          var csMeta = document.createElement('div');
+          csMeta.className = 'tutorial-casestudy-meta';
+          var pFrom = document.createElement('p');
+          var bFrom = document.createElement('strong');
+          bFrom.textContent = selected.caseStudyFromLabel || 'Baseline (MIL-PRF-27 Level T): ';
+          pFrom.appendChild(bFrom);
+          pFrom.appendChild(document.createTextNode(cs.baselineSummary));
+          var pTo = document.createElement('p');
+          var bTo = document.createElement('strong');
+          bTo.textContent = selected.caseStudyToLabel || 'Target (MIL-STD-981 Class S): ';
+          pTo.appendChild(bTo);
+          pTo.appendChild(document.createTextNode(cs.targetSummary));
+          csMeta.appendChild(pFrom);
+          csMeta.appendChild(pTo);
+          csBody.appendChild(csMeta);
+          if (cs.visual) {
+            var csVis = document.createElement('div');
+            csVis.className = 'tutorial-visual-single';
+            csVis.appendChild(createTutorialFigure(cs.visual));
+            csBody.appendChild(csVis);
+          }
+
+          if (cs.impacts && cs.impacts.length) {
+            var impWrap = document.createElement('div');
+            impWrap.className = 'tutorial-benchmarks';
+            cs.impacts.forEach(function (im) {
+              var ic = document.createElement('div');
+              ic.className = 'tutorial-benchmark';
+              var iv = document.createElement('strong');
+              iv.textContent = im.value;
+              var il = document.createElement('span');
+              il.textContent = im.label;
+              ic.appendChild(iv);
+              ic.appendChild(il);
+              impWrap.appendChild(ic);
+            });
+            csBody.appendChild(impWrap);
+          }
+
+          if (cs.changes && cs.changes.length) {
+            var chWrap = document.createElement('div');
+            chWrap.className = 'table-wrap';
+            var chTable = document.createElement('table');
+            chTable.className = 'cheat-sheet-table tutorial-casestudy-table';
+            var chHead = document.createElement('thead');
+            var chHr = document.createElement('tr');
+            (selected.caseStudiesCols || ['Subsystem / Requirement', 'Original MIL-PRF-27 Level T Design', 'Required MIL-STD-981 Class S Redesign', 'Why It Changes & Failure Mode Prevented']).forEach(function (col) {
+              var th = document.createElement('th');
+              th.scope = 'col';
+              th.textContent = col;
+              chHr.appendChild(th);
+            });
+            chHead.appendChild(chHr);
+            chTable.appendChild(chHead);
+            var chBody = document.createElement('tbody');
+            cs.changes.forEach(function (ch) {
+              var tr = document.createElement('tr');
+              var tdSub = document.createElement('td');
+              var stSub = document.createElement('strong');
+              stSub.textContent = ch.subsystem;
+              tdSub.appendChild(stSub);
+              if (ch.tag) {
+                var tagSpan = document.createElement('span');
+                tagSpan.className = 'tutorial-change-tag is-' + ch.tag.toLowerCase();
+                tagSpan.textContent = ch.tag;
+                tdSub.appendChild(tagSpan);
+              }
+              tr.appendChild(tdSub);
+
+              [ch.from27, ch.to981, ch.impact].forEach(function (val) {
+                var td = document.createElement('td');
+                td.textContent = val;
+                tr.appendChild(td);
+              });
+              chBody.appendChild(tr);
+            });
+            chTable.appendChild(chBody);
+            chWrap.appendChild(chTable);
+            csBody.appendChild(chWrap);
+          }
+        }
+
+        if (studies.length > 1) {
+          var exTabs = document.createElement('div');
+          exTabs.className = 'tutorial-example-tabs';
+          studies.forEach(function (st, idx) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'export-button tutorial-example-tab' + (idx === 0 ? ' is-active' : '');
+            btn.setAttribute('data-example-idx', String(idx));
+            btn.textContent = st.tabLabel || ('Example ' + (idx + 1));
+            btn.addEventListener('click', function () {
+              exTabs.querySelectorAll('.tutorial-example-tab').forEach(function (b) {
+                b.classList.toggle('is-active', b === btn);
+              });
+              renderCaseStudy(st);
+            });
+            exTabs.appendChild(btn);
+          });
+          csCard.appendChild(exTabs);
+        }
+
+        renderCaseStudy(studies[0]);
+        csCard.appendChild(csBody);
+        body.appendChild(csCard);
+      }
+
+      // Interactive DPA Thinning Metallization Calculator
+      if (selected.hasDpaMetalCalc && window.DpaMetalCalc && typeof window.DpaMetalCalc.mountDpaMetalCalculator === 'function') {
+        var calcTitle = document.createElement('h3');
+        calcTitle.className = 'cheat-sheet-subhead';
+        calcTitle.textContent = '1f. Interactive Current Density & Electromigration MRB Calculator';
+        body.appendChild(calcTitle);
+        var calcWrap = document.createElement('div');
+        calcWrap.id = 'dpaMetalCalcWrap';
+        body.appendChild(calcWrap);
+        window.DpaMetalCalc.mountDpaMetalCalculator(calcWrap);
       }
 
       // Decision Table

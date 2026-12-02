@@ -496,7 +496,7 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.ok(mlccTut);
   assert.equal(mlccTut.families.length, 6);
   assert.equal(mlccTut.decisionRows.length, 5);
-  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 20);
+  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 21);
   Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
     assert.ok(tut.id && tut.title);
     assert.equal(tut.keyNumbers.length, 4);
@@ -1593,4 +1593,538 @@ test('CapDecoupling synthesizes QPL PDN networks, models anti-resonance, and exp
   assert.equal(decodedExcl.allowedSpecs['32700'], false);
   assert.equal(decodedExcl.allowedSpecs.S311P829, false);
   assert.equal(decodedExcl.allowedSpecs['55365'], true);
+});
+
+test('ResDatasheet models MIL-PRF-55342 QPL resistors, 70->150C derating, pulse & PIN encoding (#6)', () => {
+  const Res = require(path.join(filesDir, 'res-datasheet.js'));
+  assert.equal(Res.RES_CASES.length, 24);
+  assert.ok(Array.isArray(Res.RES_FAMILIES) && ['55342', 'vpg_30313x', 'vpg_frsm'].every((id) => Res.RES_FAMILIES.some((f) => f.id === id)));
+  assert.equal(Res.encodeRes55342Code(10000, 1), '10E0');
+  assert.equal(Res.encodeRes55342Code(49.9, 1), '49D9');
+  assert.equal(Res.encodeRes55342Code(100, 0.1), '100A');
+  assert.equal(Res.encodeRes55342Code(1e6, 1), '1F00');
+
+  const built = Res.buildRes55342Pin({ caseId: 'RM0603', tcr: 'H', term: 'T', ohms: 10000, tolPct: 1, level: 'T' });
+  assert.equal(built.pin, 'M55342H12T10E0T');
+  const decoded = Tools.decodePartOrStandardNumber(built.pin, []);
+  assert.ok(decoded && /MIL-PRF-55342/.test(decoded.kind));
+
+  const opPass = Res.computeResistorOperatingMetrics(
+    { caseId: 'RM0603', tcr: 'H', ohms: 10000, tolPct: 1 },
+    { appliedMw: 20, ambC: 85, tier: 'space_l1', pulseMw: 80, pulseMs: 10 }
+  );
+  assert.equal(opPass.deratingStatus, 'PASS');
+  assert.equal(opPass.pulseStatus, 'PASS');
+  assert.ok(opPass.eolDriftPct > 1);
+
+  const opFail = Res.computeResistorOperatingMetrics(
+    { caseId: 'RM0402', tcr: 'M', ohms: 1000, tolPct: 5 },
+    { appliedMw: 45, ambC: 120, tier: 'space_l1', pulseMw: 2000, pulseMs: 100 }
+  );
+  assert.equal(opFail.deratingStatus, 'FAIL');
+  assert.equal(opFail.pulseStatus, 'FAIL');
+
+  const noThick = Res.findMatchingResistors({
+    ohms: 10000,
+    tolPct: 1,
+    appliedMw: 25,
+    ambC: 85,
+    allowedTcrs: { E: true, H: true, K: true, M: false }
+  });
+  assert.ok(noThick.length >= 4);
+  assert.ok(noThick.every((c) => c.tcrObj.code !== 'M'));
+
+  // Aerospace thermal (vacuum vs air), Voltage/Current input modes, 2s/2p arrays, EOL RSS, Noise, RF & PDF
+  const opVac = Res.computeResistorOperatingMetrics(
+    { caseId: 'RM0603', tcr: 'E', ohms: 2490, tolPct: 0.1 },
+    { inputMode: 'voltage', appliedV: 10, ambC: 85, environment: 'vacuum', tier: 'space_l1' }
+  );
+  const opAir = Res.computeResistorOperatingMetrics(
+    { caseId: 'RM0603', tcr: 'E', ohms: 2490, tolPct: 0.1 },
+    { inputMode: 'voltage', appliedV: 10, ambC: 85, environment: 'air', tier: 'space_l1' }
+  );
+  assert.ok(opVac.hotSpotC > opAir.hotSpotC, `Expected vacuum T_hot (${opVac.hotSpotC}) > air (${opAir.hotSpotC})`);
+  assert.ok(opVac.eolRssPct > 0 && opVac.eolRssPct <= opVac.eolWorstCasePct);
+  assert.ok(opVac.noise.johnsonNvRtHz > 0 && opVac.noise.excessNoiseDb <= -30);
+  assert.ok(opVac.rf.rfBandwidthMhz > 0 && opVac.rf.curve.length >= 20);
+
+  const opCurr = Res.computeResistorOperatingMetrics(
+    { caseId: 'RM1206', tcr: 'K', ohms: 10, tolPct: 1 },
+    { inputMode: 'current', appliedMa: 100, ambC: 85, environment: 'vacuum', tier: 'space_l1' }
+  );
+  assert.ok(Math.abs(opCurr.appliedMw - 100) < 0.2);
+
+  // 2s series array for 120V HV bleeder where single RM1206 (V_max=100V, L1=80V) fails
+  const hvMatches = Res.findMatchingResistors({
+    ohms: 499000,
+    tolPct: 1,
+    inputMode: 'voltage',
+    appliedV: 120,
+    ambC: 85,
+    environment: 'vacuum',
+    allowArray: true,
+    maxCaseId: 'RM1206',
+    tier: 'space_l1'
+  });
+  assert.ok(hvMatches.some((m) => m.topology === '2s' && m.qty === 2));
+
+  // VPG Bulk Metal Z-Foil (30313x) and Z1-Foil (FRSM)
+  const vpgPin = Res.buildRes55342Pin({
+    caseId: '303135',
+    tcr: 'Z',
+    ohms: 10000,
+    tolPct: 0.01,
+    term: 'T',
+    level: 'T'
+  });
+  assert.equal(vpgPin.pin, '303135-10K-T-T');
+  assert.equal(vpgPin.family, 'vpg_30313x');
+  const frsmPin = Res.buildRes55342Pin({
+    caseId: 'FRSM1206',
+    tcr: 'Z',
+    ohms: 10000,
+    tolPct: 0.01,
+    term: 'T',
+    level: 'T'
+  });
+  assert.equal(frsmPin.pin, '303263-10K-T-T');
+  assert.equal(frsmPin.family, 'vpg_frsm');
+
+  const vpgMatches = Res.findMatchingResistors({
+    ohms: 10000,
+    tolPct: 0.01,
+    inputMode: 'voltage',
+    appliedV: 5,
+    ambC: 70,
+    environment: 'vacuum',
+    tier: 'space_l1'
+  });
+  assert.ok(vpgMatches.length >= 2);
+  assert.ok(vpgMatches.every((m) => m.cfg.tcr === 'Z' && (m.caseObj.family === 'vpg_30313x' || m.caseObj.family === 'vpg_frsm')));
+
+  const opVpg = Res.computeResistorOperatingMetrics(
+    { caseId: 'FRSM1206', tcr: 'Z', ohms: 10000, tolPct: 0.01 },
+    { inputMode: 'voltage', appliedV: 5, ambC: 70, environment: 'vacuum', tier: 'space_l1' }
+  );
+  assert.ok(opVpg.eolRssPct > 0 && opVpg.eolRssPct < 0.05);
+  assert.ok(opVpg.noise.excessNoiseDb <= -40);
+
+  const only55342 = Res.findMatchingResistors({
+    ohms: 10000,
+    tolPct: 0.1,
+    inputMode: 'voltage',
+    appliedV: 5,
+    ambC: 70,
+    allowedFamilies: { '55342': true, vpg_30313x: false, vpg_frsm: false }
+  });
+  assert.ok(only55342.length > 0 && only55342.every((m) => m.caseObj.family === '55342'));
+
+  const PdfReportMod = require(path.join(filesDir, 'pdf-report.js'));
+  const resPdf = Res.buildResistorTradeStudyPdfBytes({ ohms: 10000, tolPct: 1, ambC: 85 }, noThick, PdfReportMod);
+  assert.ok(resPdf instanceof Uint8Array && resPdf.length > 1500);
+  const resPdfAscii = Buffer.from(resPdf).toString('latin1');
+  assert.ok(resPdfAscii.startsWith('%PDF-1.4\n'));
+  assert.ok(resPdfAscii.trimEnd().endsWith('%%EOF'));
+  const resSx = /startxref\s+(\d+)\s+%%EOF/.exec(resPdfAscii);
+  assert.ok(resSx);
+  assert.equal(resPdfAscii.slice(Number(resSx[1]), Number(resSx[1]) + 4), 'xref');
+});
+
+test('ReviewDossier compiles Markdown and valid vector PDF review packages (#7)', () => {
+  const Cap = require(path.join(filesDir, 'cap-datasheet.js'));
+  const Res = require(path.join(filesDir, 'res-datasheet.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+  const Dossier = require(path.join(filesDir, 'review-dossier.js'));
+
+  const capReport = Cap.buildTradeStudyReportData({ minEffUf: 0.47, railV: 12, maxCaseId: '1206' });
+  const pdnResult = Cap.synthesizeDecouplingSolutions({ railV: 3.3, ripplePct: 3, deltaIA: 3, fMinKhz: 20, fMaxMhz: 100 });
+  const pdnMc = Cap.computeMonteCarloPdnYield(pdnResult.winner.bom, {
+    runs: 200,
+    zTargetOhm: pdnResult.zTargetOhm,
+    fMinHz: pdnResult.spec.fMinHz,
+    fMaxHz: pdnResult.spec.fMaxHz
+  });
+  const resSnap = Res.getDossierSnapshot();
+
+  const payload = Dossier.collectDossierPayload({
+    meta: { program: 'Orion Power CCA', gate: 'CDR', author: 'Test Engineer' },
+    include: { capTrade: true, pdn: true, resTrade: true, bomAudit: true, derating: true },
+    capSnapshot: { tradeReport: capReport, pdnResult: pdnResult, pdnMc: pdnMc },
+    resSnapshot: resSnap,
+    bomSnapshot: { baseline: 'space', total: 4, pass: 3, review: 1, flag: 0, rows: [{ partNumber: 'M3253504E2A104KRTB', status: 'pass', governingSpec: 'MIL-PRF-32535', findings: 'QPL Level T' }] },
+    deratingSnapshot: { result: { commodity: 'MLCC Ceramic', vRatioPct: 50, pRatioPct: 100, maxAllowedTempC: 110, maxAllowedVoltage: 25, maxAllowedPower: null }, levelLabel: 'Space L1', stress: { overall: 'pass', checks: [{ label: 'Voltage' }] } }
+  });
+  assert.equal(payload.includedSections.length, 5);
+
+  const md = Dossier.buildReviewDossierMarkdown(payload);
+  assert.match(md, /CDR EEE Parts & PDN Review Dossier — Orion Power CCA/);
+  assert.match(md, /## 1\. Capacitor Requirement Matcher/);
+  assert.match(md, /## 2\. PDN Decoupling Solution/);
+  assert.match(md, /## 3\. MIL-PRF-55342 Chip Resistor Trade Study/);
+  assert.match(md, /## 4\. BOM Pedigree Audit Summary/);
+  assert.match(md, /## 5\. Spaceflight Derating Worksheet/);
+
+  const pdfBytes = Dossier.buildReviewDossierPdfBytes(payload, PdfReport);
+  assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 3000);
+  const ascii = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.4\n'));
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'));
+  const sx = /startxref\s+(\d+)\s+%%EOF/.exec(ascii);
+  assert.ok(sx);
+  assert.equal(ascii.slice(Number(sx[1]), Number(sx[1]) + 4), 'xref');
+
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  ['res-datasheet.js', 'res-advanced.js', 'bom-validator.js', 'review-dossier.js'].forEach((f) => {
+    assert.ok(htmlSrc.includes(f), `Expected ${f} in DLA MilSpec Finder.html`);
+    assert.ok(swSrc.includes(f), `Expected ${f} in sw.js`);
+  });
+});
+
+test('ResAdvanced models Reverse PIN decoding, Critical Resistance, Voltage Divider self-heating & Monte Carlo WCCA', () => {
+  const Res = require(path.join(filesDir, 'res-datasheet.js'));
+  const Adv = require(path.join(filesDir, 'res-advanced.js'));
+
+  // 1. Reverse PIN Decoder & Cross-References
+  const d1 = Adv.decodeResistorPin('M55342H12T10E0T', Res);
+  assert.equal(d1.ok, true);
+  assert.equal(d1.caseObj.id, 'RM0603');
+  assert.equal(d1.tcr, 'H');
+  assert.equal(d1.ohms, 10000);
+  assert.equal(d1.tolPct, 1);
+  assert.equal(d1.inQplRange, true);
+
+  const d2 = Adv.decodeResistorPin('M55342K07B499ET', Res);
+  assert.equal(d2.ok, true);
+  assert.equal(d2.caseObj.id, 'RM1206');
+  assert.equal(d2.ohms, 499000);
+  assert.ok(d2.crossRefs.length >= 1);
+
+  const d3 = Adv.decodeResistorPin('303135-10K-T-T', Res);
+  assert.equal(d3.ok, true);
+  assert.equal(d3.family, 'vpg_30313x');
+  assert.equal(d3.ohms, 10000);
+  assert.equal(d3.tolPct, 0.01);
+  assert.ok(d3.crossRefs.some((x) => x.family === 'vpg_frsm' || x.family === '55342'));
+
+  const d4 = Adv.decodeResistorPin('FRSM1206-10K-T', Res);
+  assert.equal(d4.ok, true);
+  assert.equal(d4.family, 'vpg_frsm');
+  assert.equal(d4.caseObj.id, 'FRSM1206');
+
+  const dBad = Adv.decodeResistorPin('INVALID-PIN-999', Res);
+  assert.equal(dBad.ok, false);
+
+  // 2. Critical Resistance Analysis (RM1206: P70=250mW, Vmax=100V -> R_crit_nom = 40k Ohm)
+  const critLow = Adv.computeCriticalResistanceAnalysis(
+    { caseId: 'RM1206', tcr: 'E', ohms: 1000, tolPct: 0.1 },
+    { inputMode: 'power', appliedMw: 50, ambC: 70, environment: 'vacuum', tier: 'space_l1' },
+    Res
+  );
+  assert.equal(critLow.rCritNomOhm, 40000);
+  assert.equal(critLow.regime, 'power_limited');
+  assert.equal(critLow.caseTable.length, 24);
+  assert.equal(critLow.curve.length, 41);
+
+  const critHigh = Adv.computeCriticalResistanceAnalysis(
+    { caseId: 'RM1206', tcr: 'E', ohms: 1000000, tolPct: 0.1 },
+    { inputMode: 'voltage', appliedV: 50, ambC: 70, environment: 'vacuum', tier: 'space_l1' },
+    Res
+  );
+  assert.equal(critHigh.regime, 'voltage_limited');
+  assert.ok(critHigh.pUtilizationCapPct < 10);
+
+  // 3. Precision Voltage Divider & Differential Self-Heating
+  const div = Adv.synthesizeVoltageDivider(
+    { vIn: 28, vOutTarget: 3.3, targetCurrentMa: 1.0, ambC: 70, tempSwingC: 55, environment: 'vacuum', caseId: 'RM0603', tcr: 'E', tolPct: 0.1 },
+    Res
+  );
+  assert.ok(Math.abs(div.active.vOutActual - 3.3) / 3.3 < 0.005);
+  assert.ok(div.active.diffSelfHeatC > 0);
+  assert.equal(div.comparisons.length, 4);
+  const thickCmp = div.comparisons[0];
+  const foilCmp = div.comparisons[2];
+  assert.ok(foilCmp.ratioEolRssPct < thickCmp.ratioEolRssPct);
+
+  // 4. Monte Carlo EOL & WCCA Simulator
+  const mcA = Adv.runResistorMonteCarlo(
+    { caseId: 'RM0603', tcr: 'E', ohms: 10000, tolPct: 0.1 },
+    { inputMode: 'power', appliedMw: 25, ambC: 85, environment: 'vacuum', tier: 'space_l1' },
+    { trials: 2000, seed: 55342, tMinC: -40, tMaxC: 85, budgetPct: 0.5 },
+    Res
+  );
+  const mcB = Adv.runResistorMonteCarlo(
+    { caseId: 'RM0603', tcr: 'E', ohms: 10000, tolPct: 0.1 },
+    { inputMode: 'power', appliedMw: 25, ambC: 85, environment: 'vacuum', tier: 'space_l1' },
+    { trials: 2000, seed: 55342, tMinC: -40, tMaxC: 85, budgetPct: 0.5 },
+    Res
+  );
+  assert.equal(mcA.meanPct, mcB.meanPct);
+  assert.equal(mcA.stdPct, mcB.stdPct);
+  assert.equal(mcA.bins.reduce((s, b) => s + b.count, 0), 2000);
+  assert.ok(mcA.evaHiPct >= mcA.sigma3HiPct);
+
+  const mcFoil = Adv.runResistorMonteCarlo(
+    { caseId: 'FRSM1206', tcr: 'Z', ohms: 10000, tolPct: 0.01 },
+    { inputMode: 'power', appliedMw: 25, ambC: 85, environment: 'vacuum', tier: 'space_l1' },
+    { trials: 2000, seed: 55342, tMinC: -40, tMaxC: 85, budgetPct: 0.05 },
+    Res
+  );
+  assert.ok(mcFoil.stdPct < mcA.stdPct);
+});
+
+test('BomValidator decodes Capacitor/Resistor PINs, catches config errors, and flags board-level BOM traps', () => {
+  const BomVal = require(path.join(filesDir, 'bom-validator.js'));
+
+  // 1. Valid Resistor & Capacitor decoding
+  const rOk = BomVal.validatePartNumber('M55342H12T10E0T', { baseline: 'space' });
+  assert.equal(rOk.ok, true);
+  assert.equal(rOk.commodity, 'resistor');
+  assert.equal(rOk.valueNum, 10000);
+  assert.match(rOk.description, /RES, CHIP, 10 kΩ/);
+
+  const vpgOk = BomVal.validatePartNumber('303135-10K-T-T', { baseline: 'space' });
+  assert.equal(vpgOk.ok, true);
+  assert.equal(vpgOk.commodity, 'resistor');
+  assert.match(vpgOk.description, /BULK METAL® FOIL/);
+
+  const cdrOk = BomVal.validatePartNumber('CDR31BX103AKSS', { baseline: 'space' });
+  assert.equal(cdrOk.ok, true);
+  assert.equal(cdrOk.commodity, 'capacitor');
+  assert.equal(cdrOk.valueNum, 10000);
+  assert.match(cdrOk.description, /CAP, CERAMIC MLCC, 10 nF/);
+
+  const m32Ok = BomVal.validatePartNumber('M3253504E2A104KRTB', { baseline: 'space' });
+  assert.equal(m32Ok.ok, true);
+  assert.equal(m32Ok.commodity, 'capacitor');
+  assert.equal(m32Ok.valueNum, 100000);
+
+  const cwrOk = BomVal.validatePartNumber('CWR11HK106KBA', { baseline: 'space' });
+  assert.equal(cwrOk.ok, true);
+  assert.equal(cwrOk.commodity, 'capacitor');
+  assert.match(cwrOk.description, /TANTALUM/);
+
+  // 2. Configuration error checks
+  const badTolThick = BomVal.validatePartNumber('M55342K12B10B0T', { baseline: 'space' });
+  assert.equal(badTolThick.ok, false);
+  assert.ok(badTolThick.errors.some((e) => /Thick Film/i.test(e)));
+
+  const badRange = BomVal.validatePartNumber('M55342H12T99F0T', { baseline: 'space' });
+  assert.equal(badRange.ok, false);
+  assert.ok(badRange.errors.some((e) => /Out of QPL range/i.test(e)));
+
+  const badTcr = BomVal.validatePartNumber('M55342X12T10E0T', { baseline: 'space' });
+  assert.equal(badTcr.ok, false);
+  assert.ok(badTcr.errors.some((e) => /Invalid TCR/i.test(e)));
+
+  const badCdrCap = BomVal.validatePartNumber('CDR31BP104AKSS', { baseline: 'space' });
+  assert.equal(badCdrCap.ok, false);
+
+  const cotsCap = BomVal.validatePartNumber('GRM188R71H104KA93D', { baseline: 'space' });
+  assert.equal(cotsCap.ok, true);
+  assert.ok(cotsCap.warnings.some((w) => /Commercial COTS/i.test(w)));
+
+  // 3. Board-level traps (duplicate RefDes, commodity mismatch, qty mismatch, duplicate PIN, redundant values, near-value, mixed pedigree/term)
+  const trapBom = [
+    'RefDes,Part Number,Qty',
+    '"R1-R3",M55342H12T10E0T,3',
+    'R3,M55342H12T10E0T,2',
+    'R4,303135-10K-T-T,1',
+    'R5,M55342H12T9E76T,1',
+    'R6,M55342H12W10E0M,1',
+    'C1,M55342E07T49D9T,1',
+    'C2,CDR31BX103AKSS,1'
+  ].join('\n');
+
+  const rpt = BomVal.validateBom(trapBom, { baseline: 'space' });
+  const trapIds = rpt.traps.map((t) => t.id);
+  [
+    'duplicate_refdes',
+    'refdes_commodity_mismatch',
+    'qty_refdes_mismatch',
+    'duplicate_pin_row',
+    'redundant_value',
+    'near_value_proliferation',
+    'mixed_pedigree',
+    'mixed_termination'
+  ].forEach((expectedId) => {
+    assert.ok(trapIds.includes(expectedId), `Expected trap ${expectedId} in ${trapIds.join(', ')}`);
+  });
+
+  const csvOut = BomVal.exportBomValidationCsv(rpt);
+  const mdOut = BomVal.exportBomValidationMarkdown(rpt);
+  assert.match(csvOut, /M55342H12T10E0T/);
+  assert.match(mdOut, /# BOM Validation & Verification Report/);
+
+  // 4. Auto-fix suggestions, Axial/Power MIL, Deep COTS, Health Score, Consolidation & PDF
+  assert.equal(badTolThick.suggestedFix?.pin, 'M55342E12B10B0T');
+  assert.equal(cwrOk.suggestedFix?.pin, 'CWR11HK106KTA');
+  assert.equal(cotsCap.valueNum, 100000);
+  assert.equal(cotsCap.voltage, 50);
+  assert.match(cotsCap.suggestedFix?.pin || '', /^M32535/);
+
+  const rnc = BomVal.validatePartNumber('RNC55H1002FS', { baseline: 'space' });
+  assert.equal(rnc.ok, true);
+  assert.equal(rnc.valueNum, 10000);
+  assert.match(rnc.description, /AXIAL HERMETIC METAL FILM/);
+
+  const crcw = BomVal.validatePartNumber('CRCW060310K0FKEA', { baseline: 'space' });
+  assert.equal(crcw.ok, true);
+  assert.equal(crcw.valueNum, 10000);
+  assert.match(crcw.suggestedFix?.pin || '', /^M55342H12T10E0T/);
+
+  const divBom = [
+    'RefDes,Part Number,Qty',
+    'C1,M3253504E2A104KRTB,1',
+    'C2,M3253506B1B104KZTB,1',
+    'R1,M55342K12T100ET,1'
+  ].join('\n');
+  const divRpt = BomVal.validateBom(divBom, { baseline: 'space' });
+  const divIds = divRpt.traps.map((t) => t.id);
+  assert.ok(divIds.includes('voltage_diversity'));
+  assert.ok(divIds.includes('critical_resistance_notice'));
+  assert.ok(divRpt.summary.healthScore >= 0 && divRpt.summary.healthScore <= 100);
+  assert.match(divRpt.summary.grade, /^[ABCDF]$/);
+
+  const consolidatedCsv = BomVal.buildConsolidatedBomCsv(rpt, { applyFixes: true });
+  assert.match(consolidatedCsv, /^RefDes,Part Number,Qty/m);
+  const bomPdf = BomVal.buildBomValidationPdfBytes(rpt);
+  assert.ok(bomPdf instanceof Uint8Array && bomPdf.length > 1500);
+  const bomPdfAscii = Buffer.from(bomPdf).toString('latin1');
+  assert.ok(bomPdfAscii.startsWith('%PDF-1.4\n'));
+  assert.ok(bomPdfAscii.trimEnd().endsWith('%%EOF'));
+  const bomSx = /startxref\s+(\d+)\s+%%EOF/.exec(bomPdfAscii);
+  assert.ok(bomSx);
+  assert.equal(bomPdfAscii.slice(Number(bomSx[1]), Number(bomSx[1]) + 4), 'xref');
+});
+
+test('TUTORIAL_PLAYBOOKS magnetics-981-27 includes 1-to-1 delta matrix, X-ray App. B criteria & real-world conversion', () => {
+  const Ref = require(path.join(filesDir, 'reference-data.js'));
+  const mag = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'magnetics-981-27');
+  assert.ok(mag);
+  assert.ok(Array.isArray(mag.comparisonMatrix) && mag.comparisonMatrix.length >= 15);
+  assert.ok(Array.isArray(mag.xrayCriteria) && mag.xrayCriteria.length >= 8);
+  assert.ok(mag.xrayCriteria.every((x) => typeof x.levelT === 'string' && x.levelT.length > 10));
+  assert.ok(Array.isArray(mag.inspectionMatrix) && mag.inspectionMatrix.length >= 12);
+  assert.ok(Array.isArray(mag.caseStudies) && mag.caseStudies.length === 3);
+  mag.caseStudies.forEach((cs) => {
+    assert.match(cs.baselineSummary, /Level T/);
+    assert.ok(Array.isArray(cs.changes) && cs.changes.length >= 10);
+    assert.ok(cs.changes.some((c) => c.tag === 'Physical'));
+    assert.ok(cs.changes.some((c) => c.tag === 'Inspection'));
+    assert.ok(cs.changes.some((c) => c.tag === 'Testing'));
+  });
+  assert.ok(mag.caseStudy && Array.isArray(mag.caseStudy.changes) && mag.caseStudy.changes.length >= 9);
+  const fullText = JSON.stringify(mag);
+  assert.match(fullText, /ASTM E595/);
+  assert.match(fullText, /AWG 40/);
+  assert.match(fullText, /DWV/);
+  assert.match(fullText, /Appendix B/);
+
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(Array.isArray(mag.visualGallery) && mag.visualGallery.length === 6);
+  assert.ok(mag.xrayVisual && mag.xrayVisual.src);
+  assert.ok(Array.isArray(mag.inspectionVisuals) && mag.inspectionVisuals.length === 2);
+  mag.visualGallery.forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
+  mag.caseStudies.forEach((cs) => {
+    assert.ok(cs.visual && cs.visual.src);
+    const rel = cs.visual.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing caseStudy asset ${rel}`);
+  });
+});
+
+test('DpaMetalCalc models thinning metallization current density, Black\'s MTF & MRB dispositions', () => {
+  const Ref = require(path.join(filesDir, 'reference-data.js'));
+  const Calc = require(path.join(filesDir, 'dpa-metal-calc.js'));
+
+  const dpaTut = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'dpa-thinning-metallization');
+  assert.ok(dpaTut && dpaTut.hasDpaMetalCalc);
+  assert.equal(dpaTut.caseStudies.length, 4);
+
+  // Ex 1: Low-current bias trace -> USE_AS_IS
+  const r1 = Calc.computeThinningMetalMetrics(Calc.DPA_SCENARIOS[0].cfg);
+  assert.equal(r1.stepCoveragePct, 22);
+  assert.equal(r1.tm2018VisualPass, false);
+  assert.equal(r1.disposition, 'USE_AS_IS');
+  assert.ok(r1.jAvgACm2 < 2e5);
+
+  // Ex 2: High-current driver -> REJECT
+  const r2 = Calc.computeThinningMetalMetrics(Calc.DPA_SCENARIOS[1].cfg);
+  assert.equal(r2.disposition, 'REJECT');
+  assert.ok(r2.jAvgACm2 > 2e5);
+
+  // Ex 3: Pulsed driver + TiW shunt -> jAvg < jRms, not REJECT
+  const r3 = Calc.computeThinningMetalMetrics(Calc.DPA_SCENARIOS[2].cfg);
+  assert.ok(r3.jAvgACm2 < r3.jRmsACm2);
+  assert.notEqual(r3.disposition, 'REJECT');
+
+  // Ex 4: Structural crack -> REJECT even at 50 uA
+  const r4 = Calc.computeThinningMetalMetrics(Calc.DPA_SCENARIOS[3].cfg);
+  assert.equal(r4.disposition, 'REJECT');
+
+  const md = Calc.buildMrbRationaleMarkdown(Calc.DPA_SCENARIOS[0].cfg, r1);
+  assert.match(md, /USE-AS-IS JUSTIFIED/);
+
+  assert.equal(Calc.DPA_SCENARIOS.length, 6);
+  assert.equal(Calc.STEP_TYPES.length, 4);
+  assert.equal(Calc.MRB_LOT_CHECKLIST.length, 5);
+  assert.ok(dpaTut.visualGallery.length >= 4);
+  const rCross = Calc.computeThinningMetalMetrics({ ...Calc.DPA_SCENARIOS[0].cfg, stepType: 'crossover' });
+  assert.equal(rCross.tm2018LimitPct, 30);
+
+  // Current-bounding estimator (3 modes)
+  const estPin = Calc.estimateCurrentBound({ mode: 'output_pin', iOhMa: 24, iOlMa: 16, nFingers: 4 });
+  assert.equal(estPin.currentMa, 6);
+  const estBus = Calc.estimateCurrentBound({ mode: 'power_bus', iCcMa: 120, nRails: 4 });
+  assert.equal(estBus.currentMa, 30);
+  const estCmos = Calc.estimateCurrentBound({ mode: 'cmos_switch', cLoadPf: 15, vddV: 3.3, freqMhz: 20, rOnOhm: 50 });
+  assert.equal(estCmos.currentMode, 'pulsed');
+  assert.ok(estCmos.iAvgMa > 0);
+
+  // Blech length, margin-to-pass sensitivity & oblique cut warning
+  const rBlech = Calc.computeThinningMetalMetrics({ ...Calc.DPA_SCENARIOS[0].cfg, traceLengthUm: 15, cutAngleDeg: 60 });
+  assert.equal(rBlech.blechImmortal, true);
+  assert.equal(rBlech.obliqueWarning, true);
+  assert.ok(rBlech.maxAllowableIMa > 0);
+  assert.ok(rBlech.maxAllowableTjC > 110);
+
+  assert.ok(Array.isArray(Calc.VAR_CONTEXT_GUIDE) && Calc.VAR_CONTEXT_GUIDE.length >= 6);
+  assert.ok(Array.isArray(r1.emCurve) && r1.emCurve.length >= 20);
+
+  // Tilt correction (52 deg -> t_true = t_app / sin(52))
+  const rTilt = Calc.computeThinningMetalMetrics({ ...Calc.DPA_SCENARIOS[0].cfg, tiltDeg: 52 });
+  assert.ok(rTilt.tMinTrueUm > r1.tMinTrueUm * 1.2);
+  assert.ok(rTilt.jAvgACm2 < r1.jAvgACm2);
+
+  // Vector PDF export (with multi-site batch + checklist)
+  const PdfReportMod = require(path.join(filesDir, 'pdf-report.js'));
+  const dpaPdf = Calc.buildDpaMetalPdfBytes(Calc.DPA_SCENARIOS[0].cfg, r1, PdfReportMod, {
+    sites: [{ siteName: 'Site 1: Bias', res: r1 }],
+    checklist: { sample_incidence: true, barrier_eds: true }
+  });
+  assert.ok(dpaPdf instanceof Uint8Array && dpaPdf.length > 2500);
+  const dpaPdfAscii = Buffer.from(dpaPdf).toString('latin1');
+  assert.ok(dpaPdfAscii.startsWith('%PDF-1.4\n'));
+  assert.ok(dpaPdfAscii.includes('2D Oxide-Step Cross-Section'));
+  assert.ok(dpaPdfAscii.includes('Top-Down Plan View'));
+  assert.ok(dpaPdfAscii.includes('Multi-Site DPA Batch'));
+  assert.ok(dpaPdfAscii.includes('Lot-Disposition Checklist'));
+  assert.ok(dpaPdfAscii.trimEnd().endsWith('%%EOF'));
+  const dpaSx = /startxref\s+(\d+)\s+%%EOF/.exec(dpaPdfAscii);
+  assert.ok(dpaSx);
+  assert.equal(dpaPdfAscii.slice(Number(dpaSx[1]), Number(dpaSx[1]) + 4), 'xref');
+
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(htmlSrc.includes('dpa-metal-calc.js'));
+  assert.ok(swSrc.includes('dpa-metal-calc.js'));
+  dpaTut.visualGallery.forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing DPA asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
 });

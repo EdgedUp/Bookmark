@@ -979,6 +979,25 @@
       }).catch(function () { showToast('Could not copy Markdown table.'); });
     }
 
+    function getBomAuditSnapshot() {
+      var baselineEl = document.getElementById('bomBaselineSelect');
+      var baseline = baselineEl ? baselineEl.value : 'space';
+      var rows = lastBomRows.slice();
+      return {
+        baseline: baseline,
+        total: rows.length,
+        pass: rows.filter(function (r) { return r.status === 'pass'; }).length,
+        review: rows.filter(function (r) { return r.status === 'review'; }).length,
+        flag: rows.filter(function (r) { return r.status === 'flag'; }).length,
+        rows: rows
+      };
+    }
+
+    function getDeratingSnapshot() {
+      if (!lastDerating) renderDeratingCalculator();
+      return lastDerating ? Object.assign({}, lastDerating) : null;
+    }
+
     return {
       renderPartDecoder: renderPartDecoder,
       runStandardsScanner: runStandardsScanner,
@@ -1001,7 +1020,9 @@
       populateTestMethodFilters: populateTestMethodFilters,
       renderTestMethods: renderTestMethods,
       exportTestMethodsCsv: exportTestMethodsCsv,
-      copyTestMethodsMarkdown: copyTestMethodsMarkdown
+      copyTestMethodsMarkdown: copyTestMethodsMarkdown,
+      getBomAuditSnapshot: getBomAuditSnapshot,
+      getDeratingSnapshot: getDeratingSnapshot
     };
   }
 

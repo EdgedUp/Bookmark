@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-v77';
+const CACHE_NAME = 'dla-milspec-finder-v93';
 const ASSETS = [
   './',
   './index.html',
@@ -24,6 +24,21 @@ const ASSETS = [
   './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
   './DLA%20MilSpec%20Finder_files/cap-pdn-ui.js',
   './DLA%20MilSpec%20Finder_files/cap-datasheet.js',
+  './DLA%20MilSpec%20Finder_files/res-datasheet.js',
+  './DLA%20MilSpec%20Finder_files/res-advanced.js',
+  './DLA%20MilSpec%20Finder_files/bom-validator.js',
+  './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
+  './assets/dpa_metal_step_coverage.jpg',
+  './assets/dpa_fib_cross_section.jpg',
+  './assets/dpa_step_types_anatomy.jpg',
+  './assets/dpa_artifacts_vs_defects.jpg',
+  './assets/mag981_flyback_cutaway.jpg',
+  './assets/mag981_lead_strain_relief.jpg',
+  './assets/mag981_core_buffer_coat.jpg',
+  './assets/mag981_xray_defects.jpg',
+  './assets/mag981_toroid_construction.jpg',
+  './assets/mag981_hv_creepage_barriers.jpg',
+  './DLA%20MilSpec%20Finder_files/review-dossier.js',
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
   './DLA%20MilSpec%20Finder_files/finder-packages-3d.js',
   './DLA%20MilSpec%20Finder_files/finder-tools-ui.js',

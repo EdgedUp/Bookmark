@@ -3862,21 +3862,22 @@
     },
     {
       id: 'magnetics-981-27',
-      title: 'Space & Military Magnetics (981 vs. 27)',
-      badge: 'MIL-STD-981 · MIL-PRF-27 · SLDC · Outgassing',
-      eyebrow: 'TUTORIAL 08 · SPACE & MILITARY MAGNETICS',
-      headline: 'When to use MIL-STD-981 Class S vs. MIL-PRF-27: SLDC, corona, 25-cycle thermal shock & outgassing',
-      intro: 'Inductors and transformers combine magnet wire, bobbin/tape insulation, ferrite/powdered-iron cores, potting compounds, and internal solder joints. MIL-PRF-27 covers general military catalog magnetics, whereas MIL-STD-981 governs custom spaceflight magnetics with strict process, outgassing, and screening controls.',
+      title: 'Space & Military Magnetics (981 vs. 27 Level T)',
+      badge: 'MIL-STD-981 · MIL-PRF-27 Level T · App. B X-Ray · Outgassing',
+      eyebrow: 'TUTORIAL 08 · SPACE & MILITARY MAGNETICS DEEP DIVE',
+      headline: 'MIL-STD-981 Class B/S vs. MIL-PRF-27 Level T: Exact X-Ray, Outgassing, Wire & Screening Deltas',
+      intro: 'Unlike standard Level M catalog parts, MIL-PRF-27 Product Level T ALREADY mandates 100% Appendix B X-ray, 25-cycle thermal shock (with continuity monitoring), 96-hr burn-in, and 100% Group A electricals. Yet a MIL-PRF-27 Level T device STILL fails MIL-STD-981 Class S: 27 Level T lacks mandatory ASTM E595 outgassing, permits <AWG 40 wire, RMA flux, and internal splices, uses no-load burn-in, and applies more lenient structural X-ray criteria that pass voids/FOD rejected under 981.',
       principles: [
-        { label: 'MIL-STD-981 Class S vs. MIL-PRF-27', detail: 'MIL-PRF-27 (Grades 4/5/6, Levels M/C/T) is a catalog/performance spec. MIL-STD-981 Class S (spaceflight) adds mandatory Source/Lot Design Control (SLDC), Type R rosin flux only, 25-cycle thermal shock, 168-hr burn-in, 2-axis X-ray, and ASTM E595 outgassing.' },
-        { label: 'Insulation, Corona & Outgassing', detail: 'Potting/varnish voids trap air that ionizes (corona / partial discharge) at high voltage or partial vacuum (Paschen minimum ~327 V), while unbaked epoxies outgas CVCM/TML onto optics and thermal surfaces.' },
-        { label: 'Thermal & Dielectric Derating', detail: 'EEE-INST-002 Level 1 limits working dielectric voltage to ≤70% and keeps hotspot temperature (ambient + I²R + core loss rise) ≥25 °C below the insulation class rating.' }
+        { label: 'What MIL-PRF-27 Level T Already Has (vs. Level M)', detail: 'MIL-PRF-27 Level T includes 100% Group A electricals, 25-cycle thermal shock (TM 107 with continuity monitoring on last cycles), 96-hr high-temp burn-in, 100% Appendix B X-ray, and serialization. The gap to 981 Class S is NOT "zero screening"—it is stricter space materials, design rules, energized burn-in, and tighter X-ray/DPA reject criteria.' },
+        { label: 'Why Parts Pass 27 Level T X-Ray Yet Fail 981 Class S', detail: 'MIL-PRF-27 Level T Appendix B X-ray focuses on gross structural defects (broken leads, missing welds, severe core misalignment). MIL-STD-981 Class S (App. B/C + MIL-STD-1580 3-axis) enforces zero conductive FOD, strict HV void limits (<0.5–1.5 mm / <50% spacing), ≤25% solder-joint voiding, and ≥0.25 mm wire-to-core clearance.' },
+        { label: 'Design-In Mandatory Changes (Cannot Screen-Only)', detail: 'MIL-STD-981 Class S mandates ≥AWG 40 wire (vs. finer wire allowed in 27-T), zero internal splices, Type R non-activated flux only (vs. RMA), ASTM E595 (TML ≤ 1.0%, CVCM ≤ 0.10%) bobbins/tapes/potting, and compliant ferrite core buffer coatings.' },
+        { label: 'Vacuum Paschen, Energized Burn-In & SLDC/DPA', detail: '981 Class S upgrades 27-T’s 96-hr (often unpowered) burn-in to 168-hr energized burn-in with Δ-limits, requires vacuum-conduction thermal modeling (≥25 °C margin), barometric/Paschen DWV + corona PD (<5 pC), and lot-by-lot SLDC + metallographic DPA cross-sectioning.' }
       ],
       keyNumbers: [
-        { value: '25 cycles (-55/+125 °C)', label: '981 Class S Thermal Shock' },
-        { value: '168 hr @ Rated Load', label: '981 Class S Burn-In' },
-        { value: 'TML ≤ 1% · CVCM ≤ 0.1%', label: 'ASTM E595 Outgassing Limit' },
-        { value: '≥ 25 °C Hotspot Margin', label: 'Level 1 Insulation Margin' }
+        { value: '981: 0-FOD · 27-T: Gross', label: 'Appendix B X-Ray Strictness Delta' },
+        { value: '981: 168h Load · 27-T: 96h', label: 'Burn-In (Both Have 25-Cyc Shock)' },
+        { value: 'TML ≤ 1% · CVCM ≤ 0.1%', label: 'ASTM E595 (981 Only, Not in 27-T)' },
+        { value: 'AWG 40 Min · Type R Flux', label: '981 Class S Build vs 27-T' }
       ],
       families: [
         {
@@ -3885,49 +3886,807 @@
             { label: 'MIL-STD-981 Screening Guide', action: 'guide', value: 'std981' },
             { label: 'MIL-PRF-27 Screening Guide', action: 'guide', value: 'prf27' }
           ],
-          stress: '25-cycle thermal shock (-55/+125 °C), 168-hr burn-in at rated temp/load, 2-axis X-ray, and Group A/B qualification with Source/Lot Design Control (SLDC).',
-          catches: 'Cracked ferrite cores, solder-joint voids inside potted housings, and magnet-wire insulation pinholes.',
-          whenToUse: 'Use MIL-STD-981 Class S for all custom spaceflight transformers/inductors; MIL-PRF-27 requires major upscreening for Level 1.'
+          stress: '25-cycle thermal shock (-55/+125 °C), 168-hr energized burn-in, 100% 2-axis X-ray, and Group A/B destructive lot qualification (SLDC).',
+          catches: 'Cracked ferrite cores, potting delamination, solder-joint voids, and marginal winding turns.',
+          whenToUse: 'Use Class S for mission-critical/non-redundant spacecraft buses; Class B is only for lower-criticality/redundant space circuits.'
         },
         {
-          title: 'Construction: Magnet Wire, Flux, Potting & Outgassing (ASTM E595)',
+          title: 'Wire Gauge, Internal Splices, Flux & Pure-Sn Rules',
+          methods: [
+            { label: '202 TM 208 (Solderability)', action: 'method', std: 'MIL-STD-202', q: '208' }
+          ],
+          stress: 'Thermal-cycle fatigue on ultra-fine copper, corrosive ionic flux entrapment under potting, and tin-whisker growth.',
+          catches: 'Open fine-wire windings (<AWG 40), corroded joints from RMA/RA flux, and pure-Sn whisker shorts.',
+          whenToUse: 'Enforce ≥AWG 40 heavy-build polyimide (Class S), zero internal splices, Type R flux only, and ≥3% Pb SnPb.'
+        },
+        {
+          title: 'ASTM E595 Outgassing & Compliant Core Buffering',
           methods: [
             { label: '202 TM 107 (Thermal Shock)', action: 'method', std: 'MIL-STD-202', q: '107' }
           ],
-          stress: 'Vacuum thermal exposure (TML ≤ 1.0%, CVCM ≤ 0.10%) and flux-residue corrosion prevention inside multi-layer windings.',
-          catches: 'Corrosive activated-flux entrapment in windings and condensable outgassing contamination.',
-          whenToUse: 'Enforce Type R non-activated rosin flux and NASA/ASTM E595 approved potting/tapes.'
+          stress: 'High-vacuum outgassing condensation on optics/radiators and CTE mismatch between rigid epoxy and brittle MnZn/NiZn ferrite.',
+          catches: 'TML/CVCM contamination, fractured ferrite toroids/E-cores after 25 thermal shock cycles, and inductance shifts.',
+          whenToUse: 'Use NASA/ASTM E595 qualified epoxies (e.g., Stycast 2850FT / Uralane 5750) plus silicone/parylene core buffer coat.'
         },
         {
-          title: 'Electrical Performance: Core Saturation, Corona & Derating',
+          title: 'DWV, Barometric Altitude (Paschen) & Corona PD',
           methods: [
-            { label: 'Derating Calculator (Magnetics)', action: 'derating', value: 'magnetics' }
+            { label: '202 TM 301 (DWV)', action: 'method', std: 'MIL-STD-202', q: '301' },
+            { label: '202 TM 105 (Barometric)', action: 'method', std: 'MIL-STD-202', q: '105' }
           ],
-          stress: 'DC bias + peak AC flux saturation (B_max drops at +125 °C in ferrites), inter-winding Hi-Pot / partial-discharge inception, and hotspot temperature rise.',
-          catches: 'Core saturation at hot extremes and partial-discharge insulation breakdown in low-pressure/vacuum.',
-          whenToUse: 'Verify B_max margin across -55 °C to +125 °C, keep working voltage ≤70%, and keep hotspot ≥25 °C below insulation class.'
+          stress: 'Inter-winding and winding-to-core electric fields across insulation, creepage paths, and occluded micro-voids at low pressure.',
+          catches: 'Pinholes in enamel, insufficient margin-tape creepage, and partial-discharge (corona) erosion in vacuum.',
+          whenToUse: 'Verify 2× V_pk + 1000 V DWV (derated ≤70% in flight), triple-insulated or Kapton/Nomex barriers, and corona PD <5 pC.'
         },
         {
-          title: 'Mechanical Mounting & Lead-Strain Relief',
+          title: '100% 2-Axis X-Ray (App. B) & Pre-Cap Visual',
           methods: [
-            { label: '202 TM 204 (Vibration)', action: 'method', std: 'MIL-STD-202', q: '204' },
-            { label: '202 TM 211 (Terminal Strength)', action: 'method', std: 'MIL-STD-202', q: '211' }
+            { label: 'Pre-Cap Visual Module', action: 'guide', value: 'std981' }
           ],
-          stress: 'Launch random vibration (20–2,000 Hz) and thermal expansion shear on heavy ferrite/toroid assemblies.',
-          catches: 'Fatigued lead-outs at bobbin exits and fractured SMD header solder joints.',
-          whenToUse: 'Use compliant structural staking/bonding on heavy magnetics and verify terminal pull/twist per TM 211.'
+          stress: 'Orthogonal 0° and 90° radiographic imaging plus 100% pre-encapsulation inspection at 10×–30× magnification.',
+          catches: 'Voids bridging conductors, pinched lead-outs, solder balls/splatter, shifted cores, and metallic FOD.',
+          whenToUse: 'Mandatory 100% on every MIL-STD-981 Class S flight unit before and after potting.'
+        },
+        {
+          title: 'Thermal Vacuum Conduction & Launch Vibration',
+          methods: [
+            { label: 'Derating Calculator (Magnetics)', action: 'derating', value: 'magnetics' },
+            { label: '202 TM 204 (Vibration)', action: 'method', std: 'MIL-STD-202', q: '204' }
+          ],
+          stress: 'Zero air convection in vacuum (all heat leaves via footprint/baseplate) plus 20–2,000 Hz launch random vibration.',
+          catches: 'Thermal runaway above insulation class, core saturation drop at +125 °C, and sheared SMD/header leads.',
+          whenToUse: 'Model conduction-only hotspot (≥25 °C margin below insulation rating) and add structural epoxy staking.'
         }
       ],
+      visualGallery: [
+        {
+          src: './assets/mag981_flyback_cutaway.jpg',
+          tag: 'Cutaway',
+          title: 'Flyback Cutaway: MIL-PRF-27 (RM8) vs. MIL-STD-981 Class S (RM10)',
+          caption: 'Shows core buffer coat, 2 mm Kapton margin tape, heavy-build copper, PTFE strain-relief loops, and void-free VPI.'
+        },
+        {
+          src: './assets/mag981_lead_strain_relief.jpg',
+          tag: 'Pre-Cap',
+          title: 'Lead-Out Strain Relief & Terminal Wrap (Reject vs. Class S Accept)',
+          caption: 'S-curve service loop, PTFE sleeving setback, ≥270° mechanical wrap, and smooth SnPb fillet vs. taut wire & splice.'
+        },
+        {
+          src: './assets/mag981_core_buffer_coat.jpg',
+          tag: 'CTE Buffer',
+          title: 'Ferrite Core Buffer Coating vs. Thermal-Shock Cracking (-55/+125 °C)',
+          caption: 'Compliant RTV/Uralane buffer absorbs epoxy cure/cold-soak CTE stress that cracks unbuffered MIL-PRF-27 cores.'
+        },
+        {
+          src: './assets/mag981_xray_defects.jpg',
+          tag: 'X-Ray App. B',
+          title: '2-Axis Radiographic (X-Ray) Inspection Criteria (0° & 90°)',
+          caption: 'Visualizes potting voids bridging windings, wire-to-core clearance violations, solder-ball FOD, and core fractures.'
+        },
+        {
+          src: './assets/mag981_toroid_construction.jpg',
+          tag: 'Toroid',
+          title: 'Toroidal Buck Inductor: Open MIL-PRF-27 vs. Potted MIL-STD-981 Class S',
+          caption: 'Molded DAP cup/header, Parylene/RTV core cushion, ≥30° start-finish angular gap, and anchored SnPb pins.'
+        },
+        {
+          src: './assets/mag981_hv_creepage_barriers.jpg',
+          tag: 'HV / Corona',
+          title: '1,500 Vpk HV Pulse Transformer Creepage, Barriers & VPI Dielectric',
+          caption: 'Slotted PTFE/DAP bobbin, 3-layer Kapton barriers, ≥3 mm margin tape, and void-free VPI against Paschen discharge.'
+        }
+      ],
+      xrayVisual: {
+        src: './assets/mag981_xray_defects.jpg',
+        title: 'MIL-STD-981 Appendix B 2-Axis (0° / 90°) X-Ray Rejection Reference',
+        caption: 'Every Class S flight unit undergoes 100% orthogonal 0° and 90° radiography to catch internal voids, core cracks, pinched leads, and FOD.'
+      },
+      inspectionVisuals: [
+        {
+          src: './assets/mag981_lead_strain_relief.jpg',
+          title: 'Pre-Cap Visual Gate: Lead-Out Strain Relief & ≥270° Terminal Wrap',
+          caption: 'Verified at 10×–30× before potting; zero internal splices, Type R flux, and smooth concave Sn63Pb37 fillets.'
+        },
+        {
+          src: './assets/mag981_core_buffer_coat.jpg',
+          title: 'Core Buffer Coat vs. 25-Cycle Thermal Shock Fracture',
+          caption: 'Compliant silicone/Uralane buffer coat prevents CTE-induced ferrite leg cracks during -55 °C to +125 °C cycling.'
+        }
+      ],
+      comparisonMatrix: [
+        {
+          category: 'Quality & Traceability',
+          param: 'Scope & Acquisition Model',
+          spec27: 'QPL / catalog performance spec (Grades 4/5/6, Classes Q–V, Levels M/C/T).',
+          classB: 'Custom build-to-print space magnetics (standard space / redundant).',
+          classS: 'Custom build-to-print mission-critical spaceflight magnetics (non-redundant).',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Catalog MIL-PRF-27 parts lack custom Source Control Drawing (SCD) & lot-by-lot flight traceability.'
+        },
+        {
+          category: 'Design & Wire',
+          param: 'Minimum Magnet Wire Gauge',
+          spec27: 'Permits AWG 44–50+ fine wire if electrical/thermal ratings pass.',
+          classB: 'Typically AWG 44 minimum (NEMA MW 1000 heavy-build insulation).',
+          classS: 'AWG 40 minimum (0.079 mm) standard; finer wire requires formal MRB/customer waiver.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Fine AWG 42–46 windings in compact MIL-PRF-27 parts must be upsized to ≥AWG 40, often forcing a larger core/bobbin.'
+        },
+        {
+          category: 'Design & Wire',
+          param: 'Wire Insulation Build & Splices',
+          spec27: 'Single or heavy build allowed; internal splices permitted if insulated.',
+          classB: 'Heavy-build polyimide/polyester-imide; internal splices restricted.',
+          classS: 'Heavy-build (or triple) polyimide (MW 16/20); ZERO internal winding splices permitted.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Any internal tap/repair splice in a MIL-PRF-27 winding is an automatic Class S rejection.'
+        },
+        {
+          category: 'Design & Wire',
+          param: 'Lead Strain Relief & Termination',
+          spec27: 'Direct magnet-wire wrap to header pin or flying leads allowed.',
+          classB: 'Controlled lead dress, stress-relief loop, and terminal wrap.',
+          classS: 'Mandatory mechanical stress-relief loops, sleeving, and ≥270°–360° terminal wrap before solder.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Prevents thermal-shock wire breakage at the rigid epoxy/header interface during 25-cycle cycling.'
+        },
+        {
+          category: 'Materials & Outgassing',
+          param: 'Outgassing (ASTM E595 / SP-R-0022A)',
+          spec27: 'NOT required. Standard epoxies, tapes, and varnishes often fail vacuum outgassing.',
+          classB: 'Recommended / project-tailored ASTM E595 compliance.',
+          classS: '100% Mandatory: TML ≤ 1.0% and CVCM ≤ 0.10% for ALL bobbins, tapes, varnishes, adhesives, and potting.',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Forces full Bill-of-Materials substitution (e.g., DAP/G10/Ryton bobbins, Kapton tape, Stycast 2850FT / Uralane 5750).'
+        },
+        {
+          category: 'Materials & Outgassing',
+          param: 'Solder Alloy & Flux Chemistry',
+          spec27: 'RMA/RA fluxes permitted if cleaned; SnPb (pure Sn banned).',
+          classB: 'Type R or RMA rosin flux (with strict ionic cleanliness verification).',
+          classS: 'Type R (non-activated pure rosin) flux ONLY; Sn63/Sn62 Pb-bearing solder; zero pure-Sn (<3% Pb); Au-removal on leads.',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Activated RMA/RA fluxes can wick into multi-layer windings and corrode copper over 10–15 yr missions.'
+        },
+        {
+          category: 'Materials & Outgassing',
+          param: 'Core Stress Buffering (CTE)',
+          spec27: 'Direct epoxy encapsulation of ferrite cores is common.',
+          classB: 'Controlled potting cure schedule to limit core stress.',
+          classS: 'Mandatory compliant buffer coat (e.g., RTV silicone / Uralane / Parylene) on ferrite cores before rigid potting.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Rigid epoxy shrinks during cure & -55 °C cold soak, cracking unbuffered ferrite cores or shifting AL/inductance >10%.'
+        },
+        {
+          category: 'Electrical & DWV',
+          param: 'Dielectric Withstanding Voltage (DWV)',
+          spec27: '100% sea-level DWV (2× V_work + 1000 V or spec table) for 1–5 s (prod) / 60 s (qual).',
+          classB: '100% Group A DWV (60 s qual / 5–60 s screen) + IR ≥ 1,000 MΩ.',
+          classS: '100% DWV (sea level + barometric/altitude if >250 V) + IR ≥ 10,000 MΩ (often 500 VDC) + EEE-INST-002 ≤70% flight derating.',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Requires wider bobbin creepage/clearance margins, Kapton inter-winding tape, and vacuum/altitude DWV verification.'
+        },
+        {
+          category: 'Electrical & DWV',
+          param: 'Corona / Partial Discharge (PD)',
+          spec27: 'Required only when winding gradient exceeds >100 V/mil or specified.',
+          classB: 'Required for high-voltage windings (>300 Vpk).',
+          classS: 'Mandatory PD/corona inception & extinction (>1.5× V_work, <5 pC) for HV/vacuum designs + VPI void-free potting.',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Eliminates Paschen-minimum (~327 V) glow discharge inside trapped micro-voids during ascent/vacuum.'
+        },
+        {
+          category: 'Electrical & DWV',
+          param: 'Thermal Class & Vacuum Hotspot',
+          spec27: 'Classes Q (85 °C) to V (170 °C) rated in still air (convection assumed).',
+          classB: 'Rated in vacuum/conduction; ≥15–20 °C margin below insulation class.',
+          classS: 'Vacuum conduction thermal model mandatory; hotspot (T_base + ΔT_cu + ΔT_core) ≥25 °C below insulation rating.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Without air convection, ΔT rises 1.5–2.2×—often forcing heavier copper or thermal-via/baseplate heat sinking.'
+        },
+        {
+          category: 'Screening & X-Ray',
+          param: 'Pre-Encapsulation Visual Inspection',
+          spec27: 'In-process quality checks per vendor QMS; not 100% source-inspected.',
+          classB: 'Sample / lot pre-encapsulation visual.',
+          classS: '100% Pre-Encapsulation Visual (10×–30×) for winding lay, lead dress, solder wetting, tape overlap & FOD before potting.',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Requires formal hold-point before potting; defects cannot be reworked once encapsulated.'
+        },
+        {
+          category: 'Screening & X-Ray',
+          param: 'Thermal Shock (MIL-STD-202 TM 107)',
+          spec27: '100% 25 cycles (-55 °C to max class temp) with continuity monitoring on last cycles (Level T).',
+          classB: '10–25 cycles (tailored) on 100% or sample.',
+          classS: '100% 25 cycles (-55 °C to +125 °C / rated max) + strict pre/post ΔL, ΔDCR, DWV & IR drift limits.',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Both 27 Level T and 981 Class S run 25 cycles; 981 adds compliant core buffering & tighter post-shock Δ-limits.'
+        },
+        {
+          category: 'Screening & X-Ray',
+          param: 'Burn-In Duration & Bias',
+          spec27: '100% 96-hr high-temp burn-in at max rated operating temp (typically unpowered / no-load in Level T).',
+          classB: 'Optional / 48–96 hr when specified.',
+          classS: '100% 168-hr energized/powered burn-in at rated load & max temp with pre/post ΔL, ΔDCR, IR & PDA limits.',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Upgrades 27-T’s 96-hr thermal soak to 168-hr powered burn-in to stress turn-to-turn insulation and joints under load.'
+        },
+        {
+          category: 'Screening & X-Ray',
+          param: 'Radiographic Inspection (X-Ray)',
+          spec27: '100% mandatory per MIL-PRF-27 Appendix B (3 views 90° apart or 360° RTX; structural/gross defect focus).',
+          classB: 'Sample or tailored multi-axis X-ray.',
+          classS: '100% 2-to-3 Axis X-Ray per MIL-STD-981 App. B/C & MIL-STD-1580 (zero FOD, strict HV void & clearance limits).',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Parts that PASS 27-T App. B X-ray (e.g., minor potting voids, tiny solder balls, tight clearances) FAIL 981 Class S.'
+        },
+        {
+          category: 'Quality & Traceability',
+          param: 'Serialization, SLDC & DPA Cross-Section',
+          spec27: '100% serialized (Level T) + Group A/B periodic lot testing; no mandatory SLDC or DPA cross-section.',
+          classB: 'Lot traceability + Group A/B sample testing.',
+          classS: '100% serialization + Single Lot Date Code (SLDC) raw materials + mandatory Group B & metallographic DPA cross-section.',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: '981 Class S adds SLDC material lock and destructive DPA cross-sectioning on sacrificial units per lot.'
+        },
+        {
+          category: 'Quality & Traceability',
+          param: 'Mechanical Shock & Random Vibration',
+          spec27: 'Qualification sample only (MIL-STD-202 TM 204/213).',
+          classB: 'Group B sample verification.',
+          classS: 'Lot-by-lot Group B mechanical shock + random vibration (20–2,000 Hz) + terminal strength (TM 211) on sacrificial units.',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Validates structural potting, header pin retention, and lead-exit fatigue against launch loads.'
+        }
+      ],
+      xrayCriteria: [
+        {
+          defect: 'Encapsulation / Potting Voids',
+          reveals: 'Dark low-density pockets between windings, around header pins, or along case walls.',
+          levelT: 'App. B checks gross fill integrity; small isolated non-bridging voids away from terminals often PASS if DWV passes.',
+          criterion: 'REJECT any void bridging >50% of conductor-to-conductor or winding-to-core spacing, or any void >1.5 mm (>0.5 mm in HV).',
+          mitigation: 'Use Vacuum-Pressure Impregnation (VPI <1–5 Torr), pre-warm resin/assembly, and degas epoxy before pouring.'
+        },
+        {
+          defect: 'Wire-to-Core / Wire-to-Case Clearance',
+          reveals: 'Magnet wire or bare lead-out crowding the ferrite core or conductive case.',
+          levelT: 'App. B verifies general winding placement & no direct short; tight clearances that pass sea-level DWV often PASS.',
+          criterion: 'REJECT if insulation clearance is <0.25 mm (or violates SCD creepage/clearance) on any orthogonal view.',
+          mitigation: 'Add Kapton/Nomex collar barriers, bobbin end-cheeks, and PTFE/polyimide sleeving on all flying leads.'
+        },
+        {
+          defect: 'Pinched, Kinked, or Sharp-Bent Leads',
+          reveals: 'Sharp <1× wire-diameter bends, flattened copper, or wire pinched between core halves/case lid.',
+          levelT: 'Rejects severed, broken, or severely kinked leads; minor tight bends without visible strand nicking may PASS.',
+          criterion: 'REJECT any pinched conductor, flattened strand, or bend radius <2× wire diameter.',
+          mitigation: 'Enforce 100% pre-cap visual check of lead routing slots and generous strain-relief loops.'
+        },
+        {
+          defect: 'Internal Solder Joint Voids & Splatter',
+          reveals: 'Bright metallic spheres (solder balls) trapped in potting or hollow/starved fillets at header pins.',
+          levelT: 'Checks solder/weld anchorage; isolated microscopic solder splatter immobilized in epoxy or 30–40% fillet voids may PASS.',
+          criterion: 'REJECT any loose solder ball/splatter anywhere in assembly (zero tolerance), or solder joint voiding >25% of fillet area.',
+          mitigation: 'Use controlled solder volume, Type R rosin flux, ultrasonic/solvent wash, and 100% pre-cap inspection.'
+        },
+        {
+          defect: 'Cracked or Shifted Ferrite / Powder Core',
+          reveals: 'Dark fracture lines across E-core legs/toroid rings, chipped gap faces, or skewed core halves.',
+          levelT: 'Rejects gross broken/displaced cores; tiny cosmetic corner chips outside the magnetic path may PASS if L/Q meet spec.',
+          criterion: 'REJECT ANY visible core crack, missing core chip >0.5 mm, or misaligned core gap.',
+          mitigation: 'Apply compliant silicone/Uralane buffer coat before rigid potting; control epoxy cure exotherm.'
+        },
+        {
+          defect: 'Foreign Object Debris (FOD)',
+          reveals: 'High-density metallic slivers, clipped wire ends, or stray tool/clip fragments.',
+          levelT: 'Rejects gross FOD bridging conductors; tiny immobilized non-bridging particles in Grade 5 potting may be overlooked.',
+          criterion: 'ZERO TOLERANCE — reject any conductive FOD regardless of size, location, or potting immobilization (zero-g risk).',
+          mitigation: 'Cleanroom/laminar-flow winding bench, ionized air blow-off, and pre-cap 30× microscope sign-off.'
+        },
+        {
+          defect: 'Internal Winding Splices',
+          reveals: 'Thickened solder/crimp bulges buried inside winding layers.',
+          levelT: 'Permits properly insulated internal splices if mechanically sound and passing DWV/shock.',
+          criterion: 'REJECT any unauthorized internal splice (zero internal splices permitted in Class S).',
+          mitigation: 'Continuous single-strand magnet wire from start pin to finish pin; scrap/rewind if wire breaks.'
+        },
+        {
+          defect: 'Header Pin & Lead-Exit Integrity',
+          reveals: 'Insufficient wire wrap, bent internal terminal posts, or cracked glass-to-metal seals.',
+          levelT: 'Verifies lead anchorage and intact hermetic header; <270° wrap may pass if solder fillet is intact.',
+          criterion: 'REJECT <270° mechanical wrap, non-wetted solder joint, or cracked hermetic feedthrough glass.',
+          mitigation: 'Use fixture-guided pin wrapping and thermal-controlled soldering irons.'
+        }
+      ],
+      inspectionMatrix: [
+        {
+          phase: 'Incoming & Materials',
+          feature: 'Magnetic Core Lot & AL Control',
+          physicalDelta: '981 requires Single Lot Date Code (SLDC) cores with documented AL/permeability and zero chips.',
+          insp27: 'Standard vendor IQC sample check; mixed core date codes allowed.',
+          insp981: '100% visual core crack/chip inspection + SLDC certificate + witness sample AL test.',
+          why: 'Prevents inductance drift and latent ferrite micro-fractures under 25-cycle thermal shock.'
+        },
+        {
+          phase: 'Incoming & Materials',
+          feature: 'Magnet Wire & Enamel Continuity',
+          physicalDelta: 'Class S enforces ≥AWG 40 heavy-build polyimide (MW 16-C); 27 allows <AWG 40 single-build.',
+          insp27: 'Vendor CoC only.',
+          insp981: 'Incoming spool verification: wire gauge micrometer, heavy-build film check, high-voltage pinhole continuity.',
+          why: 'Eliminates turn-to-turn enamel pinholes and fine-wire thermal-fatigue opens.'
+        },
+        {
+          phase: 'Incoming & Materials',
+          feature: 'Bobbin, Tape, Sleeving & Epoxy Outgassing',
+          physicalDelta: '100% NASA/ASTM E595 (TML ≤ 1.0%, CVCM ≤ 0.10%) certified polymers; zero PVC/standard acrylic.',
+          insp27: 'No outgassing cert required.',
+          insp981: 'Lot-traceable ASTM E595 test reports + shelf-life & mix-ratio verification for every polymer.',
+          why: 'Prevents vacuum outgassing condensation on optics, solar cells, and thermal radiators.'
+        },
+        {
+          phase: 'Physical Winding & Lead-Out',
+          feature: 'Winding Lay, Margin Tape & Zero Splices',
+          physicalDelta: '981 mandates continuous single-strand windings (zero internal splices) and controlled margin-tape overlap.',
+          insp27: 'In-process operator check; insulated internal splices permitted.',
+          insp981: 'In-process microscope check confirming zero splices, uniform layer tension, and ≥2 mm margin creepage.',
+          why: 'Eliminates buried splice bulk, turn-to-core edge shorts, and winding abrasion.'
+        },
+        {
+          phase: 'Physical Winding & Lead-Out',
+          feature: 'Lead-Out Strain Relief & Terminal Wrap',
+          physicalDelta: '981 requires PTFE/polyimide sleeving, service/strain-relief loops, and ≥270°–360° terminal wrap.',
+          insp27: 'Direct wire-to-pin wrap or flying leads without mandatory service loop.',
+          insp981: '100% visual inspection of stress-relief loop geometry, sleeving setback, and wrap turns before solder.',
+          why: 'Prevents copper wire shear at the rigid epoxy/pin boundary during -55/+125 °C cycling.'
+        },
+        {
+          phase: 'Physical Winding & Lead-Out',
+          feature: 'Flux Chemistry, SnPb & Gold Removal',
+          physicalDelta: 'Type R non-activated rosin flux ONLY; Sn63/Sn62 solder; mandatory Au-removal on gold pins.',
+          insp27: 'RMA/RA flux allowed if washed; Au-removal not always enforced.',
+          insp981: 'Process audit of Type R flux, ionic cleanliness check, and 100% pre-tinning Au-removal verification.',
+          why: 'Prevents corrosive flux entrapment inside windings and brittle AuSn4 intermetallic joints.'
+        },
+        {
+          phase: 'Pre-Cap & Encapsulation',
+          feature: 'Mandatory Pre-Encapsulation (Pre-Cap) Visual',
+          physicalDelta: 'Formal build hold-point before potting/sealing; all internal geometry permanently visible.',
+          insp27: 'No customer/source pre-cap hold-point; internal defects hidden once potted.',
+          insp981: '100% 10×–30× Pre-Cap Visual inspection (often source-witnessed) with serialized sign-off.',
+          why: 'Catches FOD, nicked wire, cold solder joints, and misaligned barriers before irreversible potting.'
+        },
+        {
+          phase: 'Pre-Cap & Encapsulation',
+          feature: 'Core Buffer Coating & VPI Potting',
+          physicalDelta: 'Compliant RTV/Uralane buffer coat on ferrite cores + Vacuum-Pressure Impregnation (VPI).',
+          insp27: 'Direct rigid epoxy pour or atmospheric dip varnish.',
+          insp981: 'Witness check of buffer thickness/cure + VPI vacuum log (<5 Torr) + hardness/cure coupon.',
+          why: 'Prevents CTE core cracking and eliminates trapped air voids that cause corona in vacuum.'
+        },
+        {
+          phase: 'Pre-Cap & Encapsulation',
+          feature: 'Hermetic Seal (Grade 4) vs. Potted (Grade 5)',
+          physicalDelta: 'Grade 4 uses welded/soldered metal can + glass-to-metal feedthroughs; Grade 5 uses E595 epoxy.',
+          insp27: 'MIL-STD-202 TM 112 gross/fine leak on Grade 4 sample or 100% per level.',
+          insp981: '100% Fine & Gross Leak (TM 112) on Grade 4 + internal 981 cleanliness/pre-cap before lid weld.',
+          why: 'Ensures zero trapped moisture/corrosive gas or solder splatter inside hermetic metal cans.'
+        },
+        {
+          phase: 'Post-Screen & DPA',
+          feature: '2-Axis / 3-Axis Radiographic (X-Ray) Inspection',
+          physicalDelta: 'Both 27-T and 981 require 100% X-ray, but 981 enforces zero-FOD, <0.25 mm clearance, and strict void limits.',
+          insp27: '100% MIL-PRF-27 App. B (3 views 90° or 360° RTX); structural integrity focus (more lenient on tiny voids/splices).',
+          insp981: '100% MIL-STD-981 App. B/C (2–3 axes per MIL-STD-1580), zero FOD, zero splices, ≤25% solder voiding.',
+          why: 'Parts passing 27-T App. B X-ray frequently fail 981 Class S rejection criteria for voids, clearance, or FOD.'
+        },
+        {
+          phase: 'Post-Screen & DPA',
+          feature: 'Serialization, Marking & External Visual',
+          physicalDelta: 'Unique unit serial numbers + solvent-resistant (IPA/perfluoro) marking.',
+          insp27: '100% serialized (Level T) with Group A external visual.',
+          insp981: '100% serialized + 10× external visual + marking permanence test + SLDC raw-material link.',
+          why: 'Maintains full serialized Δ-data and SLDC raw-material traceability across burn-in and flight.'
+        },
+        {
+          phase: 'Post-Screen & DPA',
+          feature: 'Destructive Physical Analysis (DPA) & Group B',
+          physicalDelta: 'Sacrificial units cross-sectioned and stressed to destruction on every build lot.',
+          insp27: 'Periodic 60-month QPL retention; no lot-by-lot DPA.',
+          insp981: 'Mandatory lot Group B (1,000-hr life, vibe, shock, moisture) + metallographic DPA cross-section.',
+          why: 'Proves internal void-free potting, solder fillet integrity, and wire-to-core spacing on the lot.'
+        }
+      ],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: 28V→5V 15W Flyback (RM8→RM10)',
+          title: 'Example 1: Converting a MIL-PRF-27 Level T 28V→5V 15W Flyback Transformer to MIL-STD-981 Class S',
+          visual: {
+            src: './assets/mag981_flyback_cutaway.jpg',
+            title: 'Physical Cutaway: RM8 MIL-PRF-27 Level T vs. RM10 MIL-STD-981 Class S Redesign',
+            caption: 'Highlights the physical core growth (+18% volume), RTV buffer coat, 2 mm Kapton margin tape, and PTFE strain-relief loops.'
+          },
+          baselineSummary: 'MIL-PRF-27 Grade 5, Class R (105 °C), Level T · 100 kHz, 15 W · RM8 MnZn Ferrite · AWG 42 Aux / AWG 32 Pri · Standard Epoxy & RMA Flux · Has 25-Cycle Shock, 96-hr No-Load Burn-In & App. B X-Ray.',
+          targetSummary: 'MIL-STD-981 Class S · Custom SCD + SLDC · RM10 MnZn Ferrite (+18% footprint) · ≥AWG 40 Heavy Polyimide · Type R Flux + Sn63Pb37 · RTV Core Buffer + Stycast 2850FT · 25-Cycle Shock, 168-hr Burn-In, 100% 2-Axis X-Ray.',
+          impacts: [
+            { value: '+18% Vol / +25% Mass', label: 'Core & Creepage Growth (RM8 → RM10)' },
+            { value: '6× – 12× Unit Cost', label: 'Plus $15k–$35k NRE & Qual Lot' },
+            { value: '16 – 24 Weeks', label: 'Typical Lead Time (vs 4–8 wk 27)' },
+            { value: '4 – 6 Attrition Units', label: 'Sacrificial Group B / DPA / E595' }
+          ],
+          changes: [
+            {
+              tag: 'Physical',
+              subsystem: 'Aux & Feedback Wire Gauge',
+              from27: 'AWG 42 single-build polyurethane-nylon (Sodereze) magnet wire.',
+              to981: 'Upsized to AWG 40 heavy-build polyimide (MW 16-C, 240 °C rated).',
+              impact: 'Meets MIL-STD-981 Class S AWG 40 minimum; prevents thermal-shock open circuits and boosts insulation margin.'
+            },
+            {
+              tag: 'Materials',
+              subsystem: 'Bobbin, Tape & Potting (Outgassing)',
+              from27: 'Standard phenolic bobbin, acrylic-adhesive polyester tape, commercial unfilled epoxy.',
+              to981: 'Glass-filled DAP/Ryton bobbin, Kapton tape (E595-qualified), Stycast 2850FT + Cat 24LV (TML <0.4%, CVCM <0.02%).',
+              impact: 'Passes ASTM E595 outgassing; eliminates condensable contamination on spacecraft optics and thermal radiators.'
+            },
+            {
+              tag: 'Physical',
+              subsystem: 'Ferrite Core Buffering & Size',
+              from27: 'Bare RM8 core glued with cyanoacrylate and potted directly in rigid epoxy.',
+              to981: 'RM10 core (+18% volume for AWG 40 + margin tape) coated with compliant RTV silicone buffer prior to VPI.',
+              impact: 'Absorbs CTE mismatch across 25 thermal shock cycles (-55/+125 °C) so ferrite does not crack or shift inductance.'
+            },
+            {
+              tag: 'Materials',
+              subsystem: 'Solder & Flux Process',
+              from27: 'RMA activated rosin flux; dip-tinning directly over factory wire-wrap.',
+              to981: 'Type R non-activated pure rosin flux only; Sn63Pb37 solder; mandatory Au-removal on any gold-plated header pins.',
+              impact: 'Eliminates corrosive ionic residues inside windings and prevents brittle AuSn4 intermetallic embrittlement.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'Pre-Encapsulation (Pre-Cap) Visual',
+              from27: 'Standard in-process operator check; no formal hold-point.',
+              to981: '100% 10×–30× Pre-Cap Visual inspection (zero splices, ≥270° wrap, strain-relief loops, zero FOD) before potting.',
+              impact: 'Catches internal winding/solder defects before irreversible epoxy encapsulation.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'DWV, Creepage & Corona',
+              from27: '1,000 Vrms DWV for 1 s; no margin tape; standard dip varnish.',
+              to981: '2 mm bobbin margin tape + 2 layers Kapton barrier; 1,500 Vrms DWV (60 s) + 750 Vpk Corona PD (<5 pC) + VPI.',
+              impact: 'Eliminates micro-voids and ensures corona-free operation through ascent pressure and high-vacuum.'
+            },
+            {
+              tag: 'Physical',
+              subsystem: 'Vacuum Thermal Redesign',
+              from27: '105 °C Class R; relies on still-air convection (ΔT ≈ 22 °C at 70 °C ambient).',
+              to981: 'Conduction-only thermal model; RM10 copper-filled footprint + thermal pad; hotspot ≤ 115 °C (≥25 °C margin).',
+              impact: 'Prevents thermal runaway in vacuum where convection drops to zero.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Thermal Shock Screening',
+              from27: '100% 25 cycles (-55 °C to +105 °C) with continuity monitoring (Level T).',
+              to981: '100% 25 cycles (-55 °C to +125 °C) with compliant core buffer + strict pre/post ΔL (≤2%) & DWV re-test.',
+              impact: '27-T already runs 25 cycles, but 981 adds core buffering and tight Δ-drift limits.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Burn-In Duration & Bias',
+              from27: '100% 96-hr high-temp burn-in at +105 °C (no-load thermal soak in Level T).',
+              to981: '100% 168-hr energized burn-in at +125 °C / rated ripple current with Group A pre/post Δ-parameter limits.',
+              impact: 'Upgrades 27-T’s 96-hr soak to 168-hr powered burn-in under full electrical stress.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'Radiographic (X-Ray) Criteria Delta',
+              from27: '100% App. B X-ray (passes minor non-bridging voids, tiny solder splatter, or <0.25 mm spacing).',
+              to981: '100% 2–3 axis X-ray (App. B/C + MIL-STD-1580): ZERO FOD/solder balls, ≥0.25 mm clearance, strict void limits.',
+              impact: 'Units that pass 27-T App. B structural X-ray often reject under 981 Class S FOD/void rules.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'Lot Qual (SLDC / Group B / DPA)',
+              from27: 'Catalog lot code; no destructive lot testing.',
+              to981: 'SLDC material traceability + 4–6 sacrificial units for Group B (1,000-hr life, vibe, shock, moisture) + DPA cross-section.',
+              impact: 'Provides full EEE-INST-002 Level 1 objective quality evidence for PDR/CDR/MRB sign-off.'
+            }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: 100 µH / 4A Toroid Buck Inductor',
+          title: 'Example 2: Converting a MIL-PRF-27 Level T 100 µH / 4 A Toroidal Buck Inductor to MIL-STD-981 Class S',
+          visual: {
+            src: './assets/mag981_toroid_construction.jpg',
+            title: 'Physical Construction: Open Flying-Lead Toroid (27-T) vs. Molded DAP Cup MIL-STD-981 Class S',
+            caption: 'Highlights the 30° start-to-finish angular gap, Parylene/RTV core cushion, VPI potting, and anchored SnPb header pins.'
+          },
+          baselineSummary: 'MIL-PRF-27 Grade 5/6 Open/Conformal MPP Toroid, Level T · AWG 20 Magnet Wire · Flying Leads · Unbuffered Core · Has 25-Cycle Shock, 96-hr Burn-In & App. B X-Ray.',
+          targetSummary: 'MIL-STD-981 Class S · Molded DAP Cup + Header (or Potted SMD Base) · Parylene/RTV Core Cushion · 30° Start-Finish Gap · Type R Flux · VPI Stycast 2850FT · 25-Cycle Shock, 168-hr Burn-In, 2-Axis X-Ray.',
+          impacts: [
+            { value: '+22% Mass / +15% Foot', label: 'Added Molded DAP Cup & Header' },
+            { value: '5× – 9× Unit Cost', label: 'Custom Tooling + 2-Axis X-Ray' },
+            { value: '14 – 20 Weeks', label: 'SLDC MPP Core + Group B Lot' },
+            { value: '4 Attrition Units', label: 'Vibe / Shock / Life / DPA' }
+          ],
+          changes: [
+            {
+              tag: 'Physical',
+              subsystem: 'Open Flying-Lead vs. Molded Header',
+              from27: 'Conformal-coated open toroid with bare self-leads exiting directly to PCB holes.',
+              to981: 'Encapsulated inside a glass-filled DAP/Ryton cup with rigidly anchored Sn63Pb37 solder terminals and internal strain-relief.',
+              impact: 'Prevents lead-exit copper fatigue under 20–2,000 Hz launch random vibration.'
+            },
+            {
+              tag: 'Physical',
+              subsystem: 'Start-to-Finish Winding Separation',
+              from27: 'Winding turns touch or overlap at the 360° closure point; thin polyester tape wrap.',
+              to981: 'Mandatory ≥30° angular gap (or Kapton barrier) between start and finish turns + uniform single-layer bank lay.',
+              impact: 'Eliminates turn-to-turn high-dV/dt breakdown across the full inductor voltage at the closure gap.'
+            },
+            {
+              tag: 'Materials',
+              subsystem: 'Toroid Core Cushioning & Epoxy',
+              from27: 'Standard polyurethane conformal coat or rigid unfilled epoxy.',
+              to981: 'Parylene C or silicone buffer wrap + ASTM E595 VPI Stycast 2850FT potting (TML ≤ 1%, CVCM ≤ 0.1%).',
+              impact: 'Prevents sharp toroid edges from cutting enamel and stops epoxy shrinkage from shifting MPP permeability.'
+            },
+            {
+              tag: 'Physical',
+              subsystem: 'Vacuum Conduction ΔT & Core Loss',
+              from27: 'Rated for 4 A DC + 1 A ripple in free-air convection (ΔT ≈ 28 °C).',
+              to981: 'Conduction-only baseplate thermal path; verified hotspot ≤ 125 °C (≥30 °C below 155 °C/240 °C wire) at 85 °C PCB.',
+              impact: 'Prevents thermal runaway in vacuum where free-air cooling disappears.'
+            },
+            {
+              tag: 'Materials',
+              subsystem: 'Flux & Terminal Soldering',
+              from27: 'RMA flux dip-tinning on heavy AWG 20 leads.',
+              to981: 'Type R non-activated rosin flux + Sn63Pb37 solder + 100% ionic cleanliness / pre-cap inspection.',
+              impact: 'Eliminates flux-acid residue trapped under the toroid cup.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'Pre-Cap Visual (360° Toroid)',
+              from27: 'None (operator self-check).',
+              to981: '100% 10×–30× Pre-Cap inspection verifying start/finish angular gap, zero enamel nicks on inner ID, and ≥270° pin wrap.',
+              impact: 'Inner-diameter (ID) enamel scrapes during shuttle winding are caught before potting.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'DC Bias Saturation & Inductance Δ',
+              from27: 'Nominal L at 0 A DC, 25 °C.',
+              to981: '100% L at 0 A and rated DC bias (4 A) across -55 °C to +125 °C, plus post-shock ΔL ≤ ±2%.',
+              impact: 'Guarantees buck regulator loop stability and zero core saturation at hot flight extremes.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: '25-Cycle Shock & 96h→168h Burn-In',
+              from27: '25 cycles + 96-hr unpowered soak (Level T).',
+              to981: '100% 25 cycles (-55/+125 °C) + 100% 168-hr energized burn-in at 4 A DC + AC ripple with ΔL/ΔDCR limits.',
+              impact: 'Energized 168-hr burn-in stresses enamel hotspots and terminal joints under actual DC+AC load.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'X-Ray Criteria Through High-Density Core',
+              from27: '100% App. B X-ray (structural check; minor voids or tiny solder particles may pass).',
+              to981: '100% 0°/90° X-ray tuned for dense MPP core with zero-FOD, zero-splice, and strict center-window void limits.',
+              impact: 'Catches trapped window voids and FOD that 27-T App. B structural screening does not reject.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Group B Random Vibe & Mechanical Shock',
+              from27: 'Periodic QPL sample only.',
+              to981: 'Lot-by-lot Group B launch random vibe + mechanical shock + terminal pull (TM 211) on sacrificial units.',
+              impact: 'Validates heavy toroid potting retention and header pin strength for launch loads.'
+            }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: 1,500 Vpk HV Gate-Drive / Pulse Xfmr',
+          title: 'Example 3: Converting a MIL-PRF-27 Level T 1,500 Vpk HV Pulse Transformer to MIL-STD-981 Class S',
+          visual: {
+            src: './assets/mag981_hv_creepage_barriers.jpg',
+            title: 'HV Cross-Section: Slotted PTFE/DAP Bobbin, 3-Layer Kapton Barriers & VPI',
+            caption: 'Highlights ≥3 mm creepage margin, multi-layer inter-winding insulation, and void-free VPI preventing Paschen corona.'
+          },
+          baselineSummary: 'MIL-PRF-27 Grade 4 Hermetic / Grade 5 Epoxy, Level T · 1,500 Vpk · Sea-Level DWV Only · Has 25-Cycle Shock, 96-hr Burn-In & App. B X-Ray (lenient void/FOD limits).',
+          targetSummary: 'MIL-STD-981 Class S · Custom Slotted PTFE/DAP Bobbin · Triple-Insulated / Kapton Margin Barriers · Barometric Paschen DWV (TM 105) · Corona PD <5 pC · VPI + 100% 2-Axis X-Ray HV Void Screen.',
+          impacts: [
+            { value: '+35% Creepage Vol', label: 'Expanded HV Margin & Barriers' },
+            { value: '8× – 15× Unit Cost', label: 'HV PD / Barometric + VPI + X-Ray' },
+            { value: '18 – 26 Weeks', label: 'HV Qual + Group B + E595' },
+            { value: '5 – 6 Attrition Units', label: 'HV Life / Barometric / DPA' }
+          ],
+          changes: [
+            {
+              tag: 'Physical',
+              subsystem: 'Inter-Winding Creepage & Barriers',
+              from27: 'Single layer polyester tape; 0.5 mm bobbin margin; standard enamel magnet wire.',
+              to981: '3-layer Kapton/Nomex inter-winding barriers + ≥3 mm creepage margin tape + slotted HV bobbin + triple-insulated/heavy polyimide.',
+              impact: 'Prevents surface tracking and turn-to-turn breakdown under 1,500 Vpk + 3,000 Vrms DWV.'
+            },
+            {
+              tag: 'Materials',
+              subsystem: 'Void-Free VPI Dielectric & Outgassing',
+              from27: 'Atmospheric epoxy pour or mineral-oil/varnish fill.',
+              to981: 'Multi-stage Vacuum-Pressure Impregnation (VPI <1 Torr) using ASTM E595 low-viscosity epoxy (TML ≤ 1%, CVCM ≤ 0.1%).',
+              impact: 'Eliminates air pockets where Paschen minimum (~327 V) triggers destructive partial discharge.'
+            },
+            {
+              tag: 'Physical',
+              subsystem: 'Hermetic Seal (Grade 4) vs. Potted',
+              from27: 'Metal can with standard glass-to-metal feedthroughs; sample leak check.',
+              to981: 'If Grade 4: 100% Fine & Gross Helium Leak (TM 112) + dry N2/He backfill + internal HV creepage spacers; else Grade 5 VPI.',
+              impact: 'Prevents moisture ingress or slow leak into Paschen-critical pressure range (1–50 Torr).'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'HV Pre-Cap Visual & Pin Clearance',
+              from27: 'Standard factory inspection.',
+              to981: '100% 30× Pre-Cap inspection of HV barrier tape overlap, zero sharp solder points (corona needles), and ≥1.5 mm pin-to-case clearance.',
+              impact: 'Sharp solder spikes concentrate electric field and initiate corona at <50% of rated voltage.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Barometric / Altitude DWV (TM 105)',
+              from27: 'Sea-level 760 Torr DWV only.',
+              to981: 'MIL-STD-202 TM 105 Barometric DWV across ascent pressure sweep (760 → 1 Torr) + high-vacuum dwell.',
+              impact: 'Verifies no flashover or glow discharge during launch depressurization through the Paschen minimum.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Partial Discharge (Corona) Extinction',
+              from27: 'Omitted or tested only if gradient >100 V/mil.',
+              to981: '100% Partial Discharge Inception & Extinction test: PD <5 pC at 1.5× peak working voltage (2,250 Vpk).',
+              impact: 'Catches microscopic voids that slowly erode enamel insulation over years of high-frequency switching.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: 'Inter-Winding Capacitance & CMRR',
+              from27: 'Basic turns ratio & DCR.',
+              to981: '100% C_ww (inter-winding capacitance), leakage inductance, and high-dV/dt pulse-shape verification.',
+              impact: 'Ensures added Kapton barriers do not degrade gate-drive rise time or common-mode transient immunity.'
+            },
+            {
+              tag: 'Testing',
+              subsystem: '25-Cycle Shock + 96h→168h HV Burn-In',
+              from27: '25 cycles + 96-hr unpowered soak (Level T).',
+              to981: '100% 25 cycles (-55/+125 °C) + 168-hr energized HV burn-in followed by repeat DWV, IR (≥10 GΩ), and PD.',
+              impact: 'Verifies thermal cycling did not delaminate HV epoxy-to-bobbin interfaces under HV bias.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'X-Ray HV Void & Clearance Criterion',
+              from27: '100% App. B X-ray (non-bridging <1.5 mm voids or minor clearance variations may pass).',
+              to981: '100% 0°/90° X-ray with strict HV zone rejection: zero voids >0.5 mm between primary and secondary + zero FOD.',
+              impact: 'Eliminates Paschen-discharge micro-voids between HV primary and LV secondary that 27-T allows.'
+            },
+            {
+              tag: 'Inspection',
+              subsystem: 'HV DPA Cross-Section & Group B',
+              from27: 'No lot DPA.',
+              to981: 'Metallographic DPA cross-sectioning directly through the HV inter-winding barrier + Group B moisture/life.',
+              impact: 'Proves barrier thickness, VPI penetration, and zero micro-voids at the lot level.'
+            }
+          ]
+        }
+      ],
+      caseStudy: {
+        title: 'Case Study: Converting a MIL-PRF-27 Level T 28V→5V 15W Flyback Transformer to MIL-STD-981 Class S',
+        baselineSummary: 'MIL-PRF-27 Grade 5, Class R (105 °C), Level T · 100 kHz, 15 W · RM8 MnZn Ferrite · AWG 42 Aux / AWG 32 Pri · Standard Epoxy & RMA Flux · Has 25-Cycle Shock, 96-hr Burn-In & App. B X-Ray.',
+        targetSummary: 'MIL-STD-981 Class S · Custom SCD + SLDC · RM10 MnZn Ferrite (+18% footprint) · ≥AWG 40 Heavy Polyimide · Type R Flux + Sn63Pb37 · RTV Core Buffer + Stycast 2850FT · 25-Cycle Shock, 168-hr Burn-In, 100% 2-Axis X-Ray.',
+        impacts: [
+          { value: '+18% Vol / +25% Mass', label: 'Core & Creepage Growth (RM8 → RM10)' },
+          { value: '6× – 12× Unit Cost', label: 'Plus $15k–$35k NRE & Qual Lot' },
+          { value: '16 – 24 Weeks', label: 'Typical Lead Time (vs 4–8 wk COTS/27)' },
+          { value: '4 – 6 Attrition Units', label: 'Sacrificial Group B / DPA / E595' }
+        ],
+        changes: [
+          {
+            tag: 'Physical',
+            subsystem: 'Aux & Feedback Wire Gauge',
+            from27: 'AWG 42 single-build polyurethane-nylon (Sodereze) magnet wire.',
+            to981: 'Upsized to AWG 40 heavy-build polyimide (MW 16-C, 240 °C rated).',
+            impact: 'Meets MIL-STD-981 Class S AWG 40 minimum; prevents thermal-shock open circuits and boosts insulation margin.'
+          },
+          {
+            tag: 'Materials',
+            subsystem: 'Bobbin, Tape & Potting (Outgassing)',
+            from27: 'Standard phenolic bobbin, acrylic-adhesive polyester tape, commercial unfilled epoxy.',
+            to981: 'Glass-filled DAP/Ryton bobbin, Kapton tape (silicone/acrylic E595-qualified), Stycast 2850FT + Cat 24LV (TML <0.4%, CVCM <0.02%).',
+            impact: 'Passes ASTM E595 outgassing; eliminates condensable contamination on spacecraft optics and thermal radiators.'
+          },
+          {
+            tag: 'Physical',
+            subsystem: 'Ferrite Core Buffering',
+            from27: 'Bare RM8 core glued with cyanoacrylate and potted directly in rigid epoxy.',
+            to981: 'RM10 core coated with compliant RTV silicone buffer (CV-2500 / DC 93-500) prior to VPI epoxy encapsulation.',
+            impact: 'Absorbs CTE mismatch across 25 thermal shock cycles (-55/+125 °C) so ferrite does not crack or shift inductance.'
+          },
+          {
+            tag: 'Materials',
+            subsystem: 'Solder & Flux Process',
+            from27: 'RMA activated rosin flux; dip-tinning directly over factory wire-wrap.',
+            to981: 'Type R non-activated pure rosin flux only; Sn63Pb37 solder; mandatory Au-removal on any gold-plated header pins.',
+            impact: 'Eliminates corrosive ionic residues inside windings and prevents brittle AuSn4 intermetallic embrittlement.'
+          },
+          {
+            tag: 'Testing',
+            subsystem: 'DWV, Creepage & Corona',
+            from27: '1,000 Vrms DWV for 1 s; no margin tape; standard dip varnish.',
+            to981: '2 mm bobbin margin tape + 2 layers Kapton inter-winding barrier; 1,500 Vrms DWV (60 s) + 750 Vpk Corona PD (<5 pC) + VPI.',
+            impact: 'Eliminates micro-voids and ensures corona-free operation through ascent pressure and high-vacuum.'
+          },
+          {
+            tag: 'Physical',
+            subsystem: 'Vacuum Thermal Redesign',
+            from27: '105 °C Class R; relies on still-air convection (ΔT ≈ 22 °C at 70 °C ambient).',
+            to981: 'Conduction-only thermal model; RM10 copper-filled footprint + thermal pad; hotspot ≤ 115 °C (≥25 °C below 155–240 °C insulation).',
+            impact: 'Prevents thermal runaway in vacuum where convection drops to zero.'
+          },
+          {
+            tag: 'Testing',
+            subsystem: 'Thermal Shock Screening',
+            from27: '5 cycles (-55 °C to +105 °C) on qual sample only.',
+            to981: '100% 25 cycles (-55 °C to +125 °C) per MIL-STD-202 TM 107 with pre/post ΔL (≤2%) and DWV re-test.',
+            impact: 'Exposes early core micro-fractures, potting cracks, and weak terminal solder joints.'
+          },
+          {
+            tag: 'Testing',
+            subsystem: 'Energized Burn-In',
+            from27: 'None (0 hr).',
+            to981: '100% 168-hr energized burn-in at +125 °C / rated ripple current with Group A pre/post Δ-parameter limits.',
+            impact: 'Eliminates infant-mortality winding shorts and stabilizes core permeability before flight delivery.'
+          },
+          {
+            tag: 'Inspection',
+            subsystem: 'Radiographic (X-Ray) Inspection',
+            from27: 'None.',
+            to981: '100% 2-axis orthogonal X-ray (0° and 90°) per MIL-STD-981 Appendix B with film/digital archive per serial number.',
+            impact: 'Verifies zero voids bridging windings, ≥0.25 mm wire-to-core clearance, and zero solder balls/FOD.'
+          },
+          {
+            tag: 'Inspection',
+            subsystem: 'Lot Qual (SLDC / Group B / DPA)',
+            from27: 'Catalog lot code; no destructive lot testing.',
+            to981: 'SLDC material traceability + 4–6 sacrificial units for Group B (1,000-hr life, vibe, shock, moisture, TM 211) + cross-section DPA.',
+            impact: 'Provides full EEE-INST-002 Level 1 objective quality evidence for PDR/CDR/MRB sign-off.'
+          }
+        ]
+      },
       decisionRows: [
-        { scenario: 'Custom flyback/forward transformer for Level 1 spacecraft', cite: 'MIL-STD-981 Class S (with SLDC & ASTM E595)', phase: 'Spaceflight L1', pitfall: 'Procuring MIL-PRF-27 catalog parts without 25-cyc thermal shock, X-ray & outgassing.', action: 'guide', value: 'std981' },
+        { scenario: 'Custom flyback/forward transformer for Level 1 spacecraft', cite: 'MIL-STD-981 Class S (with SLDC, E595, 25-cyc, 168h BI, X-ray)', phase: 'Spaceflight L1', pitfall: 'Procuring MIL-PRF-27 catalog parts without wire/outgassing redesign & screening.', action: 'guide', value: 'std981' },
         { scenario: 'Military ground/airborne inductor (non-space)', cite: 'MIL-PRF-27 Grade 4/5, Level C or T', phase: 'High-Rel / Mil', pitfall: 'Verify encapsulation grade (4/5 = encapsulated, 6 = open) matches humidity/altitude.', action: 'guide', value: 'prf27' },
-        { scenario: 'Check hotspot & working-voltage derating on magnetics', cite: '≤70% V, ≥25 °C below insulation class', phase: 'Design / Derating', pitfall: 'Forgetting to add copper I²R + core loss rise to max ambient.', action: 'derating', value: 'magnetics' }
+        { scenario: 'Evaluate converting a MIL-PRF-27 part to Class S', cite: 'Audit AWG ≥40, E595, Type R flux, Core Buffer, DWV/PD, X-ray', phase: 'PMP / Upscreen', pitfall: 'Assuming "screen-only" upscreening works when internal materials fail E595 or 25-cyc shock.', action: 'guide', value: 'std981' },
+        { scenario: 'Verify potting/bobbin/tape vacuum outgassing', cite: 'ASTM E595 (TML ≤ 1.0%, CVCM ≤ 0.10%)', phase: 'Materials / PMP', pitfall: 'Overlooking tape adhesives, marking inks, or wire-tie lacing cord inside the case.', action: 'guide', value: 'std981' },
+        { scenario: 'Check hotspot & working-voltage derating on magnetics', cite: '≤70% V, ≥25 °C below insulation class', phase: 'Design / Derating', pitfall: 'Forgetting to add copper I²R + core loss rise in vacuum (no convection).', action: 'derating', value: 'magnetics' },
+        { scenario: 'High-voltage (>250 V) transformer corona / Paschen check', cite: 'MIL-STD-202 TM 105 (Barometric) + PD < 5 pC', phase: 'HV / Power Qual', pitfall: 'Testing only at sea level; Paschen minimum (~327 V) occurs during ascent/partial vacuum.', action: 'method', std: 'MIL-STD-202', q: '105' }
       ],
       pitfalls: [
-        'Using MIL-PRF-27 Level M catalog magnetics on Level 1 spaceflight hardware without MIL-STD-981 Class S screening.',
-        'Allowing activated OA/RA fluxes in magnetics windings where residue cannot be flushed.',
-        'Neglecting ASTM E595 outgassing (TML ≤ 1%, CVCM ≤ 0.1%) on potted/varnished inductors.',
-        'Testing high-voltage transformers only at sea level without checking partial-discharge/corona margin.'
+        'Assuming a MIL-PRF-27 Level T device is "drop-in" for MIL-STD-981 Class S just because it already has 25-cycle shock, 96-hr burn-in, and Appendix B X-ray (it still fails E595, wire gauge, flux, and 981 X-ray void/FOD rules).',
+        'Allowing activated RA or RMA fluxes in multi-layer windings where flux residue cannot be flushed and corrodes copper over multi-year missions.',
+        'Neglecting ASTM E595 outgassing (TML ≤ 1.0%, CVCM ≤ 0.10%) on internal tapes, bobbins, marking inks, or potting compounds.',
+        'Potting ferrite cores in rigid filled epoxy without a compliant silicone/Uralane buffer coat—cracking cores during the 25-cycle -55/+125 °C thermal shock.',
+        'Testing high-voltage transformers only at sea level without checking partial-discharge/corona inception (<5 pC) and barometric/Paschen margin.',
+        'Using still-air MIL-PRF-27 temperature-rise ratings in a vacuum enclosure where zero convection increases hotspot ΔT by 1.5–2.2×.',
+        'Skipping 2-axis (0° and 90°) X-ray—single-axis X-ray can hide wire-to-core shorts or potting voids behind the bobbin/core shadow.',
+        'Forgetting to budget 4–6 sacrificial attrition units for MIL-STD-981 Class S Group B destructive testing and DPA cross-sectioning.'
       ]
     },
     {
@@ -4763,6 +5522,442 @@
         'Mixing ECSS and NASA derating rules without documenting which baseline governs the project.',
         'Assuming ISO 26262 ASIL-D electronics are automatically radiation-tolerant.'
       ]
+    },
+    {
+      id: 'dpa-thinning-metallization',
+      title: 'DPA Thinning Metallization & J-Calc',
+      badge: 'MIL-PRF-38535 · MIL-STD-883 TM 2018 · MIL-STD-1580 · MIL-PRF-19500',
+      eyebrow: 'TUTORIAL 21 · MICROCIRCUIT & SEMICONDUCTOR DPA METALLIZATION',
+      headline: 'DPA Thinning Metallization (TM 2018 / MIL-PRF-38535): FIB/SEM Cross-Sectioning, Current Density J & MRB Rationale',
+      intro: 'When semiconductor/microcircuit Destructive Physical Analysis (DPA per MIL-STD-1580 / MIL-STD-883 TM 2018 / MIL-PRF-38535) reveals die metallization step coverage below 30%–50% over an oxide or contact step, the lot is technically a visual reject. However, for legacy QML-Q/V microcircuits or MIL-PRF-19500 discretes in low-current circuits, a Current Density (J = I / (W · t_min)) and Black\'s Equation Electromigration (MTF) analysis against MIL-PRF-38535 / EEE-INST-002 limits can justify a Use-As-Is MRB disposition—provided there is no physical crack or <10% constriction.',
+      hasDpaMetalCalc: true,
+      comparisonTitle: '1b. Microcircuit Metallization Alloys & Current-Approximation Methods (MIL-PRF-38535 / MIL-STD-883)',
+      comparisonCols: ['Alloy / Method', 'EM Limit / Bound Formula', 'Microcircuit Construction Note', 'MIL-PRF-38535 Class V / MRB Rule', 'Engineering Impact'],
+      inspectionTitle: '1d. Microcircuit DPA Cross-Section & FIB/SEM Measurement Flow (MIL-STD-883 TM 2018 / MIL-STD-1580)',
+      inspectionCols: ['DPA Stage', 'Physical Measurement Requirement', 'Optical / TM 2010 Baseline', 'FIB / SEM (TM 2018 / 1580) Requirement', 'Artifact Avoided / Why It Matters'],
+      caseStudiesTitle: '1e. Microcircuit & Semiconductor MRB Scenarios: Use-As-Is vs. Reject Rationale',
+      caseStudyFromLabel: 'DPA Finding (Die Geometry): ',
+      caseStudyToLabel: 'Current Density & MRB Analysis: ',
+      caseStudiesCols: ['MRB Evaluation Step', 'Observed / Visual Gate (TM 2018)', 'Quantitative Calculation (J & Black MTF)', 'Engineering Disposition Rationale'],
+      principles: [
+        { label: 'What Thinning Metallization Is (PVD Shadowing)', detail: 'During sputter/evaporation PVD deposition over steep SiO2 oxide or via walls, geometric shadowing starves the vertical sidewall of arriving metal atoms. This forms a localized thinned neck (t_min << t_nom) where cross-sectional area drops and current density J spikes.' },
+        { label: 'Die Metallization Alloys & Barrier Shunts', detail: 'Pure Al and Al-1%Si have lower spaceflight electromigration limits (~2×10⁵ A/cm², E_a ≈ 0.55–0.60 eV). Adding 0.5% Cu (Al-Cu) raises J_max to ~5×10⁵ A/cm² (E_a ≈ 0.80 eV). Refractory TiW/TiN barrier underlayers act as redundant current shunts if Al voids initiate.' },
+        { label: 'FIB/SEM Cross-Section & Tilt Correction', detail: 'Modern DPA uses decapsulation, selective glassivation strip (or direct Pt-strap FIB), Ga+ Focused Ion Beam milling perpendicular to the trace, and 52° tilt-corrected SEM imaging: t_true = t_apparent / sin(θ). Mechanical polish risks smearing soft Al over steps.' },
+        { label: 'Current Density & Black\'s MTF MRB Gate', detail: 'MIL-PRF-38535 (QML-V/Q) bounds microcircuit current density J = I / (W · t_min) against alloy EM limits (typically 2×10⁵ A/cm² for Pure Al/Al-Si, 5×10⁵ A/cm² for Al-Cu). Use-As-Is requires zero physical cracks, ≥10–20% step coverage, J_avg well below MIL-PRF-38535 J_max, and Black\'s MTF ≥ 2×–5× mission life.' }
+      ],
+      keyNumbers: [
+        { value: '≥50% (Class V) · ≥30% (B)', label: 'MIL-STD-883 TM 2018 Step Cov' },
+        { value: '2×10⁵ – 5×10⁵ A/cm²', label: 'MIL-PRF-38535 J_max (Al-Si/Cu)' },
+        { value: 't_true = t_app / sin(θ)', label: '52° SEM/FIB Tilt Correction' },
+        { value: 'MTF ∝ J⁻ⁿ · exp(E_a / kT)', label: 'Black\'s Electromigration Law' }
+      ],
+      families: [
+        {
+          title: 'Metallurgy: Pure Al, Al-Si, Al-Cu & TiW/TiN Barrier Shunts',
+          methods: [
+            { label: '883 TM 2018 (SEM Inspection)', action: 'method', std: 'MIL-STD-883', q: '2018' }
+          ],
+          stress: 'Momentum transfer from high-density electron wind ("electromigration") pushing metal atoms along grain boundaries at elevated T_j.',
+          catches: 'Hillocks, Kirkendall/EM voids, and open-circuit step failures in Pure Al / Al-1%Si under high DC current.',
+          whenToUse: 'Identify exact die metallization alloy before setting J_max (2×10⁵ A/cm² for Al/Al-Si vs. 5×10⁵ A/cm² for Al-Cu).'
+        },
+        {
+          title: 'DPA Prep: Decap, Glassivation Strip, Pt Cap & FIB/SEM',
+          methods: [
+            { label: 'Pre-Cap Visual Module', action: 'guide', value: 'qmlv' }
+          ],
+          stress: 'Chemical glassivation removal (HF/plasma) without etching Al, followed by Pt strap protection and Ga+ FIB cross-sectioning.',
+          catches: 'Artifact smearing from mechanical lap/polish and un-corrected 52° SEM foreshortening errors.',
+          whenToUse: 'Always use FIB (not mechanical polish) for <1 µm traces and apply t_true = t_app / sin(52°) = t_app / 0.788.'
+        },
+        {
+          title: 'TM 2018 vs. MIL-STD-1580 Step Coverage Rejection Criteria',
+          methods: [
+            { label: '883 TM 2018 (SEM)', action: 'method', std: 'MIL-STD-883', q: '2018' }
+          ],
+          stress: '30% general minimum step coverage vs. 50% at contact windows / Class V space screening, plus zero-crack / zero-void rules.',
+          catches: 'Micro-cracks, mouse-bites, and severe necking (<10% coverage) that fracture under thermal cycling.',
+          whenToUse: 'Never waive physical cracks or <10% coverage via J calculations—those are structural open-circuit hazards.'
+        },
+        {
+          title: 'How to Approximate Trace Current I When Layout Is Proprietary',
+          methods: [
+            { label: 'Derating Calculator', action: 'derating', value: 'ic' }
+          ],
+          stress: 'Bounding worst-case I through the thinned trace using datasheet I_CC/N_rails, I_OH/I_OL pin limits, V_cc/R_pullup, or bond-wire sharing.',
+          catches: 'Underestimating I on shared power/ground buses or high-fanout output stages.',
+          whenToUse: 'Document conservative upper-bound I_max in the MRB package when foundry GDSII layout is unavailable.'
+        },
+        {
+          title: 'DC vs. Pulsed Current Density (J_avg vs. J_RMS Joule Heating)',
+          methods: [
+            { label: '883 TM 1015 (Burn-In)', action: 'method', std: 'MIL-STD-883', q: '1015' }
+          ],
+          stress: 'Average current I_avg = I_pk · D drives unidirectional EM atom transport, while RMS current I_RMS = I_pk · √D drives I²R self-heating.',
+          catches: 'Thermal runaway in narrow thinned necks during high-peak, low-duty-cycle switching pulses.',
+          whenToUse: 'Verify BOTH J_avg ≤ J_max (EM) AND J_RMS ≤ 1.5× J_max (thermal) for pulsed drivers.'
+        },
+        {
+          title: 'Black\'s Equation MTF & MRB Use-As-Is Rationale Package',
+          methods: [
+            { label: 'BOM Auditor / Dossier', action: 'bom', value: '' }
+          ],
+          stress: 'MTF = A · J⁻ⁿ · exp(E_a / (k_B · T_j)) scaling between nominal thickness t_nom and thinned neck t_min.',
+          catches: 'Hidden 10×–25× lifetime collapse (since MTF scales as (t_min / t_nom)²) at +125 °C junction temps.',
+          whenToUse: 'Require MTF_thinned ≥ 2×–5× mission life + ≥2× J_max margin to formally close MRB as Use-As-Is.'
+        },
+        {
+          title: 'What Is a "Step"? Why Steps Are Measured Instead of Flats',
+          methods: [
+            { label: '883 TM 2018 (SEM Step)', action: 'method', std: 'MIL-STD-883', q: '2018' }
+          ],
+          stress: 'A "step" is any vertical/sloped oxide or ILD edge where metal climbs or drops (Contact Window M1→Si, Inter-Layer Via M2→M1, Crossover M2 over M1/Poly, or Field Oxide LOCOS).',
+          catches: 'Line-of-sight PVD sputtering shadows sidewalls (50–70% thinner than flats). Because current flows in series, the thinned sidewall dictates peak J and EM voiding—flat regions never fail first.',
+          whenToUse: 'Always section the steepest step on the highest-current net; TM 2018 requires ≥50% on Contact/Via (Class V) and ≥30% on Crossovers/Field Oxide.'
+        }
+      ],
+      visualGallery: [
+        {
+          src: './assets/dpa_metal_step_coverage.jpg',
+          tag: 'Step Coverage',
+          title: 'Microcircuit Oxide Step Coverage: ≥50% Accept vs. <30% Thinning Reject',
+          caption: 'Illustrates PVD shadowing over steep SiO2 steps, neck constriction (t_min), current crowding J = I/(W·t_min), and EM voiding.'
+        },
+        {
+          src: './assets/dpa_fib_cross_section.jpg',
+          tag: 'FIB / SEM Prep',
+          title: 'DPA Cross-Section Workflow: Decap → Pt Cap → Ga+ FIB → 52° Tilt SEM',
+          caption: 'Shows glassivation removal, protective Platinum strap, FIB trench mill, and tilt correction t_true = t_apparent / sin(θ).'
+        },
+        {
+          src: './assets/dpa_step_types_anatomy.jpg',
+          tag: 'Step Anatomy',
+          title: 'What Is a "Step"? The 4 Die Topography Types & PVD Shadowing Physics',
+          caption: 'Compares Contact Windows (M1→Si), Inter-Layer Vias (M2→M1), Metal/Poly Crossovers, and Field Oxide (LOCOS) steps—showing why line-of-sight sputter shadowing makes steps the weakest series link.'
+        },
+        {
+          src: './assets/dpa_artifacts_vs_defects.jpg',
+          tag: 'Artifacts vs. Defects',
+          title: 'DPA Prep Artifacts (False Rejects) vs. True Metallization Defects',
+          caption: 'Distinguishes FIB curtaining, glassivation wet over-etch, and 52°/oblique-cut measurement errors from genuine re-entrant oxide micro-cracks and EM voids.'
+        }
+      ],
+      comparisonMatrix: [
+        {
+          category: 'What Is a Step?',
+          param: '1. Contact Window (M1 → Si / Poly)',
+          spec27: 'Metal 1 drops through SiO₂/BPSG to silicon or polysilicon',
+          classB: '≥ 30%–50% sidewall coverage',
+          classS: '≥ 50% (MIL-STD-883 TM 2018 Class V)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Steepest aspect ratio on die; thins at upper rim and bottom corner.'
+        },
+        {
+          category: 'What Is a Step?',
+          param: '2. Inter-Layer Via (M2 → M1)',
+          spec27: 'Upper metal drops through ILD to land on lower metal',
+          classB: '≥ 30%–50% sidewall coverage',
+          classS: '≥ 50% (MIL-STD-883 TM 2018 Class V)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Not a separate plug unless W-filled; PVD Al vias neck at upper lip.'
+        },
+        {
+          category: 'What Is a Step?',
+          param: '3. Metal / Poly Crossover Step',
+          spec27: 'Upper trace climbs over insulated lower M1 or Poly line',
+          classB: '≥ 30% general topography',
+          classS: '≥ 30% (TM 2018 general step) + verify J_avg',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Re-entrant oxide overhang on unplanarized ILD creates micro-cracks.'
+        },
+        {
+          category: 'What Is a Step?',
+          param: '4. Field Oxide (LOCOS / Mesa) Step',
+          spec27: 'Trace transitions from thin gate oxide onto thick field oxide',
+          classB: '≥ 30% general topography',
+          classS: '≥ 30% (TM 2018 general step)',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Bird\'s-beak slope is gentler, but mesa/trench edges still shadow PVD.'
+        },
+        {
+          category: 'What Is a Step?',
+          param: 'Why Measure Steps vs. Flat Metal?',
+          spec27: 'PVD sputter flux is directional (line-of-sight cosine law)',
+          classB: 'Flats receive 100% flux (t_nom)',
+          classS: 'Sidewalls receive 20–50% flux; series weakest link fails first',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Flat metal carries normal J; only the thinned step neck voids or fuses.'
+        },
+        {
+          category: 'Artifacts vs. Defects',
+          param: 'FIB Curtaining / Ion-Beam Redeposition',
+          spec27: 'Vertical striations below hard Pt cap or oxide edge',
+          classB: 'Mimics necking or dark voids in raw SEM',
+          classS: 'Re-mill with low-kV final polish before rejecting lot',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Prep artifact—not a true wafer metallization defect.'
+        },
+        {
+          category: 'Artifacts vs. Defects',
+          param: 'Glassivation Wet Over-Etch',
+          spec27: 'HF / plasma passivation strip attacks exposed Al sidewall',
+          classB: 'Creates rounded chemical undercut at trace edge',
+          classS: 'Use direct Pt-strap FIB without wet strip to verify',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Over-etched Al appears <30% even on compliant lots.'
+        },
+        {
+          category: 'Artifacts vs. Defects',
+          param: 'Tilt / Oblique-Cut Angle Error',
+          spec27: 'Omitting sin(52°) = 0.788 or milling off-90° to trace',
+          classB: 'Distorts t_min and apparent width W by >20%',
+          classS: 'Verify stage tilt & cut angle φ = 90° in plan-view SEM',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'False geometric thinning disappears once corrected.'
+        },
+        {
+          category: 'Artifacts vs. Defects',
+          param: 'True Re-Entrant Overhang / Micro-Crack',
+          spec27: 'Unplanarized ILD overhang shadows PVD into hard gap',
+          classB: 'Sharp grain-boundary fissure or void at upper rim',
+          classS: 'Automatic REJECT — cannot be waived by low J',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Thermal cycling (-55/+125 °C) propagates cracks to open.'
+        },
+        {
+          category: 'Metallurgy Limits',
+          param: 'Pure Al (Legacy Bipolar / Linear)',
+          spec27: 'J_max = 2.0×10⁵ A/cm² · E_a = 0.55 eV · n = 2.0',
+          classB: 'No Cu/TiW shunt; sensitive to hillocks',
+          classS: 'Use-As-Is only if J_avg ≤ 1.0×10⁵ A/cm² & T_j ≤ 110 °C',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Lowest EM activation energy; 30% thinning cuts MTF by >11×.'
+        },
+        {
+          category: 'Metallurgy Limits',
+          param: 'Al-1%Si (Standard CMOS / Bipolar)',
+          spec27: 'J_max = 2.0×10⁵ A/cm² · E_a = 0.60 eV · n = 2.0',
+          classB: 'Si prevents spiking; grain-boundary EM',
+          classS: 'Standard rad-hard IC baseline; verify contact-window coverage',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Most common DPA thinning finding on legacy 1–3 µm rad-hard ICs.'
+        },
+        {
+          category: 'Metallurgy Limits',
+          param: 'Al-0.5%Cu + TiW/TiN Barrier',
+          spec27: 'J_max = 5.0×10⁵ A/cm² · E_a = 0.85 eV · n = 2.0',
+          classB: 'TiW/TiN acts as redundant current shunt',
+          classS: 'Supports Use-As-Is even with local Al necking if barrier intact',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Refractory barrier prevents catastrophic open circuit if Al voids.'
+        },
+        {
+          category: 'Metallurgy Limits',
+          param: 'Damascene Cu / TaN Barrier',
+          spec27: 'J_max = 1.0×10⁶ A/cm² · E_a = 0.95 eV · n = 1.8',
+          classB: 'Sub-0.25 µm; watch CMP dishing',
+          classS: 'Verify TaN barrier continuity in dual-damascene vias',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'High EM limit, but via-bottom barrier voids cause rapid opens.'
+        },
+        {
+          category: 'Current Approximation',
+          param: 'Method A: Signal / Bias Trace Bound',
+          spec27: 'I_max from datasheet input/bias spec',
+          classB: 'Typically 10 µA – 500 µA',
+          classS: 'I_avg / (W · t_min) usually < 2×10⁴ A/cm² (>10× margin)',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Strongest and cleanest Use-As-Is MRB justification.'
+        },
+        {
+          category: 'Current Approximation',
+          param: 'Method B: Output Pin / I_OH / I_OL Bound',
+          spec27: 'I_max = max(I_OH, I_OL) / N_fingers',
+          classB: 'Typically 4 mA – 50 mA per driver',
+          classS: 'Check if thinned region is on final driver finger vs. pre-driver',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'High-current drivers frequently exceed J_max when thinned <35%.'
+        },
+        {
+          category: 'Current Approximation',
+          param: 'Method C: Power Bus (I_CC / N_rails) Bound',
+          spec27: 'I_max = I_CC_max / N_parallel_segments',
+          classB: 'Conservative if assuming single-trace carry',
+          classS: 'Confirm with vendor whether multiple metal layers share I_CC',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Multi-layer M1/M2/M3 buses often cut per-trace J by 2×–4×.'
+        }
+      ],
+      inspectionMatrix: [
+        {
+          phase: '1. Decapsulation & Glassivation',
+          feature: 'Die Exposure & Passivation Strip',
+          physicalDelta: 'Top-side Si3N4/SiO2 glassivation must be opened cleanly without attacking Al/Cu.',
+          insp27: 'Standard optical inspection (TM 2010) cannot resolve sidewall thickness.',
+          insp981: 'Selective plasma/wet etch (or direct FIB) preserving true metal profile.',
+          why: 'Over-etching Al during glassivation strip creates false thinning artifacts.'
+        },
+        {
+          phase: '2. Pt Strap & FIB Milling',
+          feature: 'Protective Platinum Cap & Ga+ FIB Cut',
+          physicalDelta: 'Mechanical cross-sectioning smears ductile Al over oxide steps; FIB is mandatory for fine lines.',
+          insp27: 'Optical cross-section only valid on >5 µm power traces.',
+          insp981: 'Deposit 1 µm Pt strap over target step, then mill perpendicular FIB trench.',
+          why: 'Protects top metal edge from ion-beam rounding so t_nom and t_min are crisp.'
+        },
+        {
+          phase: '3. SEM Tilt Correction',
+          feature: '52° Stage Tilt & Geometric Calibration',
+          physicalDelta: 'Viewing a vertical FIB face at 52° foreshortens vertical thickness by sin(52°) = 0.788.',
+          insp27: 'Uncorrected apparent thickness under-reports t_nom and t_min by ~21%.',
+          insp981: 'Apply t_true = t_apparent / sin(θ) (or use built-in SEM tilt-correction cursor).',
+          why: 'Ensures accurate A_min = W · t_min for current density J calculations.'
+        },
+        {
+          phase: '4. Step Coverage Calculation',
+          feature: 'TM 2018 / MIL-STD-1580 Ratio Check',
+          physicalDelta: 'Step Coverage % = (t_min / t_nom) × 100 across steepest oxide/contact step.',
+          insp27: 'TM 2018: ≥30% general metal, ≥50% at contact windows / Class V.',
+          insp981: 'Measure ≥3 worst-case steps per die across 3 DPA sample dice.',
+          why: 'Triggers formal MRB disposition whenever measured coverage falls below spec.'
+        },
+        {
+          phase: '5. Trace Width & Barrier Audit',
+          feature: 'Width W Measurement & Barrier Continuity',
+          physicalDelta: 'Measure trace width W at the thinned step and verify TiW/TiN underlayer integrity.',
+          insp27: 'Width often assumed from nominal design rule.',
+          insp981: 'High-mag SEM/EDS verifies W_actual and intact TiW/TiN refractory shunt.',
+          why: 'A continuous TiW/TiN barrier prevents open circuits if localized Al voids form.'
+        },
+        {
+          phase: '6. Black\'s EM & MRB Sign-Off',
+          feature: 'Current Density J & MTF Engineering Package',
+          physicalDelta: 'Compute J_avg, J_RMS, and MTF_thinned at max mission T_j.',
+          insp27: 'Visual fail = automatic lot scrap without MRB waiver.',
+          insp981: 'Formal MRB package: Use-As-Is if zero cracks, J ≤ J_max, MTF ≥ 2× mission.',
+          why: 'Provides objective aerospace PMP justification to save critical flight lots.'
+        }
+      ],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: Bias Trace (22% Cov → USE-AS-IS)',
+          title: 'Scenario 1: Low-Current Analog Bias Trace — 22% Step Coverage (USE-AS-IS JUSTIFIED)',
+          visual: {
+            src: './assets/dpa_metal_step_coverage.jpg',
+            title: '22% Step Coverage on 4 µm Al-1%Si Bias Line (150 µA DC)',
+            caption: 'Fails TM 2018 50% visual threshold, but J_avg = 1.70×10⁴ A/cm² is 11.7× below the 2×10⁵ A/cm² EM limit.'
+          },
+          baselineSummary: 'Rad-Hard Op-Amp · Al-1%Si · t_nom = 1.0 µm, t_min = 0.22 µm (22% coverage), W = 4.0 µm · Zero cracks · Max T_j = 110 °C, 15-yr mission.',
+          targetSummary: 'Worst-Case Bias Current I = 150 µA DC · A_min = 8.8×10⁻⁹ cm² · J = 1.70×10⁴ A/cm² (8.5% of J_max) · Black\'s MTF > 100,000 yr → USE-AS-IS.',
+          impacts: [
+            { value: '22% Step Coverage', label: 'Fails TM 2018 50% Visual Gate' },
+            { value: '1.70×10⁴ A/cm²', label: 'Calculated J (vs 2×10⁵ Limit)' },
+            { value: '11.7× J Margin', label: 'Well Below EM Threshold' },
+            { value: 'USE-AS-IS', label: 'Recommended MRB Disposition' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'FIB/SEM Step Measurement', from27: 'Visual check flags 22% coverage (<50% Class V limit).', to981: '52° tilt-corrected FIB/SEM confirms t_min = 0.22 µm, W = 4.0 µm, zero cracks/voids.', impact: 'Confirms continuous Al-1%Si grain structure with no physical discontinuity.' },
+            { tag: 'Testing', subsystem: 'Cross-Section Area A_min', from27: 'Nominal A_nom = 4.0 µm × 1.0 µm = 4.0×10⁻⁸ cm².', to981: 'Thinned A_min = (4.0×10⁻⁴ cm) × (0.22×10⁻⁴ cm) = 8.8×10⁻⁹ cm².', impact: 'Quantifies exact 4.55× area constriction at the oxide step.' },
+            { tag: 'Testing', subsystem: 'Current Approximation & J', from27: 'No current density calculation in standard TM 2018 report.', to981: 'Internal bias mirror bounded at I_max = 150 µA → J = 1.5×10⁻⁴ / 8.8×10⁻⁹ = 1.70×10⁴ A/cm².', impact: 'J is only 8.5% of the 2.0×10⁵ A/cm² Al-1%Si spaceflight EM limit.' },
+            { tag: 'Materials', subsystem: 'Black\'s Equation MTF', from27: 'Nominal MTF reduced by (1.0/0.22)² = 20.7×.', to981: 'Even after 20.7× reduction, MTF at 110 °C exceeds 100,000 years (≫ 15-yr mission).', impact: 'Supports formal MRB Use-As-Is sign-off with >10× current-density margin.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Output Driver (28% Cov → REJECT)',
+          title: 'Scenario 2: High-Current Output Driver — 28% Step Coverage (REJECT LOT)',
+          visual: {
+            src: './assets/dpa_metal_step_coverage.jpg',
+            title: '28% Step Coverage on 2 µm Pure-Al Driver (50 mA DC)',
+            caption: 'Current crowding reaches J = 8.93×10⁶ A/cm² (44.6× above 2×10⁵ A/cm² limit), causing rapid EM voiding.'
+          },
+          baselineSummary: 'Bus Transceiver · Pure Al (no Cu/TiW) · t_nom = 1.0 µm, t_min = 0.28 µm (28% coverage), W = 2.0 µm · Max T_j = 125 °C.',
+          targetSummary: 'Worst-Case Output I_OL = 50 mA DC · A_min = 5.6×10⁻⁹ cm² · J = 8.93×10⁶ A/cm² (4,464% of J_max) · Black\'s MTF < 1 yr → REJECT.',
+          impacts: [
+            { value: '28% Step Coverage', label: 'Fails TM 2018 Visual Gate' },
+            { value: '8.93×10⁶ A/cm²', label: '44.6× Over 2×10⁵ Limit!' },
+            { value: '< 1 Year MTF', label: 'Fails 15-Yr Space Mission' },
+            { value: 'REJECT LOT', label: 'Mandatory MRB Scrap / Re-Procure' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'FIB/SEM Step Measurement', from27: '28% step coverage on 2.0 µm output finger.', to981: 'A_min = (2.0×10⁻⁴ cm) × (0.28×10⁻⁴ cm) = 5.6×10⁻⁹ cm².', impact: 'Narrow 2 µm trace leaves minimal cross-sectional area.' },
+            { tag: 'Testing', subsystem: 'Current Approximation & J', from27: 'Rated I_OL = 50 mA DC.', to981: 'J = 0.050 A / 5.6×10⁻⁹ cm² = 8.93×10⁶ A/cm².', impact: 'Exceeds Pure Al spaceflight EM ceiling (2×10⁵ A/cm²) by 44.6×.' },
+            { tag: 'Materials', subsystem: 'Black\'s MTF & Joule Heating', from27: 'Pure Al E_a = 0.55 eV (no Cu grain-boundary pinning).', to981: 'Black\'s MTF collapses to <1 year at 125 °C plus local I²R self-heating.', impact: 'High risk of open-circuit flight failure; MRB must REJECT lot.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: Pulsed + TiW Shunt (35% → CONDITIONAL)',
+          title: 'Scenario 3: Pulsed Gate Driver + TiW Barrier — 35% Coverage (CONDITIONAL USE-AS-IS)',
+          visual: {
+            src: './assets/dpa_fib_cross_section.jpg',
+            title: '35% Coverage on 6 µm Al-Cu + TiW Shunt (80 mA pk @ 10% Duty)',
+            caption: 'Duty-cycle averaging keeps J_avg = 3.17×10⁵ A/cm² (< 5×10⁵ limit), but J_RMS = 1.00×10⁶ A/cm² requires thermal check.'
+          },
+          baselineSummary: 'Gate Driver IC · Al-0.5%Cu + TiW Barrier · t_nom = 1.2 µm, t_min = 0.42 µm (35% coverage), W = 6.0 µm · T_j = 115 °C.',
+          targetSummary: 'Pulsed I_pk = 80 mA @ 10% Duty (I_avg = 8 mA, I_RMS = 25.3 mA) · J_avg = 3.17×10⁵ A/cm² (63.5% of J_max) · J_RMS = 1.00×10⁶ A/cm² → CONDITIONAL.',
+          impacts: [
+            { value: '35% Step Coverage', label: 'Fails Class V 50% (Passes 30% B)' },
+            { value: '3.17×10⁵ A/cm²', label: 'J_avg (63.5% of 5×10⁵ Limit)' },
+            { value: '1.00×10⁶ A/cm²', label: 'J_RMS Joule Heating Check' },
+            { value: 'CONDITIONAL', label: 'Verify TiW Shunt & Pulse Width' }
+          ],
+          changes: [
+            { tag: 'Testing', subsystem: 'DC vs. Pulsed Duty Averaging', from27: 'Naive DC peak calculation (80 mA) gives J = 3.17×10⁶ A/cm² (FAIL).', to981: 'I_avg = 80 mA × 0.10 = 8 mA → J_avg = 3.17×10⁵ A/cm² (< 5×10⁵ Al-Cu limit).', impact: 'Unidirectional EM depends on time-averaged current I_avg.' },
+            { tag: 'Testing', subsystem: 'J_RMS Joule Self-Heating Check', from27: 'Ignoring RMS current underestimates peak pulse heating.', to981: 'I_RMS = 80 mA × √0.10 = 25.3 mA → J_RMS = 1.00×10⁶ A/cm² (2× J_max).', impact: 'Verify pulse width < thermal time constant (~1 µs) so neck does not overheat.' },
+            { tag: 'Materials', subsystem: 'TiW Barrier Shunt Verification', from27: 'Standard SEM image.', to981: 'High-mag FIB/SEM confirms continuous TiW barrier under Al-Cu neck.', impact: 'Provides redundant shunt path; supports Conditional Use-As-Is.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 4: Micro-Crack / <10% Cov (REJECT)',
+          title: 'Scenario 4: Structural Micro-Crack / <10% Coverage (AUTOMATIC REJECT)',
+          visual: {
+            src: './assets/dpa_fib_cross_section.jpg',
+            title: 'Structural Crack & <10% Constriction Over Steep Contact Window',
+            caption: 'Even at 50 µA bias current, a physical crack or <10% coverage fractures during thermal cycling—cannot be waived.'
+          },
+          baselineSummary: 'CMOS Logic · Al-0.5%Cu · t_nom = 1.0 µm, t_min = 0.08 µm (8% coverage) + visible micro-crack at step corner · I = 50 µA.',
+          targetSummary: 'Although J = 1.25×10⁴ A/cm² is tiny, structural crack + <10% coverage = AUTOMATIC REJECT (thermal-cycle open hazard).',
+          impacts: [
+            { value: '8% + Micro-Crack', label: 'Severe Structural Discontinuity' },
+            { value: '1.25×10⁴ A/cm²', label: 'Low J CANNOT Waive Cracks' },
+            { value: 'Thermal Open Risk', label: '-55/+125 °C Fatigue Fracture' },
+            { value: 'REJECT LOT', label: 'Zero-Waiver Structural Defect' }
+          ],
+          changes: [
+            { tag: 'Physical', subsystem: 'Physical Crack Discontinuity', from27: 'Crack visible in FIB cross-section at oxide step base.', to981: 'Current density J calculation is INVALID across a cracked/delaminated grain boundary.', impact: 'CTE cycling propagates the crack into a hard open circuit.' },
+            { tag: 'Inspection', subsystem: '<10% Coverage Uncertainty', from27: '8% coverage (80 nm remaining Al).', to981: 'Below 10%, SEM edge-resolution uncertainty (±20 nm) makes A_min unquantifiable.', impact: 'Lot must be rejected regardless of low circuit current.' }
+          ]
+        }
+      ],
+      decisionRows: [
+        { scenario: 'DPA SEM shows <30%/50% step coverage on low-current bias line', cite: 'MIL-PRF-38535 + MIL-STD-883 TM 2018 + Current Density J', phase: 'DPA / MRB', pitfall: 'Waiving without checking for physical cracks or bounding I_max.', action: 'method', std: 'MIL-STD-883', q: '2018' },
+        { scenario: 'High-current output driver or power bus shows <50% thinning', cite: 'MIL-PRF-38535 J_max (2×10⁵–5×10⁵ A/cm²) vs J = I/(W·t_min)', phase: 'DPA / MRB', pitfall: 'Using I_avg without checking J_RMS Joule heating on pulsed drivers.', action: 'method', std: 'MIL-STD-883', q: '2018' },
+        { scenario: 'Verify MIL-PRF-38535 QML-V vs. QML-Q microcircuit screening rules', cite: 'MIL-PRF-38535 Screening Guide', phase: 'Microcircuits', pitfall: 'Missing SEM TM 2018 wafer-lot acceptance on QML-Q parts.', action: 'guide', value: 'qmlv' },
+        { scenario: 'Prepare DPA cross-section on <2 µm CMOS metallization', cite: 'Pt Strap + Ga+ FIB Mill + 52° SEM Tilt Correction', phase: 'DPA Lab', pitfall: 'Using mechanical polish (smears Al) or forgetting sin(52°) tilt factor.', action: 'method', std: 'MIL-STD-883', q: '2018' }
+      ],
+      pitfalls: [
+        'Using nominal thickness t_nom instead of minimum thinned neck thickness t_min in J = I / (W · t_min).',
+        'Forgetting SEM stage tilt correction (t_true = t_apparent / sin 52°)—underestimating thickness by ~21%.',
+        'Attempting to waive a physical crack, void, or <10% constriction using a low current density calculation.',
+        'Applying Al-Cu EM limits (5×10⁵ A/cm²) to legacy Pure Al or Al-1%Si dice (limited to 2×10⁵ A/cm²).',
+        'Checking only J_avg on low-duty-cycle pulsed drivers while ignoring J_RMS Joule self-heating.',
+        'Using mechanical cross-section polishing on soft Al traces, which smears metal across the step and hides thinning.'
+      ]
     }
   ];
 
@@ -5461,14 +6656,14 @@
       governingBody: 'NASA / Aerospace Corp / Space Systems Command',
       rigorRank: 5,
       qualificationModel: 'Custom Spaceflight Magnetics Qualification (Class S = Mission Critical, Class B = Standard Space) with SLDC (Single Lot Date Code).',
-      screeningFlow: 'Class S: 100% Pre-Encapsulation Visual + Thermal Shock (25 cycles -55/+125°C) + Burn-In (96–168h) + 2-Axis X-Ray + DWV/IR + Inductance/DCR/Turns Ratio.',
-      lifeTestAndFailureRate: 'Group A/B Lot Qualification: 1,000h Life Test + Vibration + Mechanical Shock + Moisture Resistance.',
+      screeningFlow: 'Class S: 100% Pre-Encapsulation Visual + Thermal Shock (25 cycles -55/+125°C) + Burn-In (168h) + 2-Axis X-Ray (App. B) + DWV/Corona/IR + Inductance/DCR/Turns Ratio.',
+      lifeTestAndFailureRate: 'Group A/B Lot Qualification (SLDC): 1,000h Life Test + Vibration + Mechanical Shock + Moisture Resistance + DPA Cross-Section.',
       radiationAndELDRS: 'Passive copper windings & ferrite/powdered-iron/tape cores; TID-immune (verify polymer bobbin/varnish radiation stability).',
-      terminationAndFinish: 'SnPb tinned leads/terminals (≥3% Pb) or Au; pure Sn prohibited; mandatory gold-removal on leads.',
-      dpaAndOutgassing: '100% ASTM E595 outgassing compliance for all bobbins, potting epoxies, tapes, and varnishes + mandatory DPA/cross-section.',
-      technologyLimits: 'Strict winding tension, creepage/clearance, magnet-wire insulation integrity, and thermal-shock crack prevention.',
-      deratingBaseline: 'EEE-INST-002 / MIL-STD-981: Class S max hot-spot temp derated ≥20–30°C below insulation class; 50% DWV margin.',
-      keyGapsAndRisks: 'Custom build-to-print standard; commercial/MIL-PRF-27 magnetics fail Class S due to 25-cycle thermal shock, X-ray, and ASTM E595 gaps.',
+      terminationAndFinish: 'SnPb tinned leads/terminals (≥3% Pb) or Au; pure Sn prohibited; mandatory gold-removal on leads; Type R flux only.',
+      dpaAndOutgassing: '100% ASTM E595 (TML ≤ 1.0%, CVCM ≤ 0.10%) for all bobbins, potting epoxies, tapes, and varnishes + mandatory DPA/cross-section.',
+      technologyLimits: 'Min AWG 40 wire (Class S) / AWG 44 (Class B), zero internal splices, compliant ferrite buffer coat, and void-free VPI potting.',
+      deratingBaseline: 'EEE-INST-002 / MIL-STD-981: Class S max hot-spot temp derated ≥25°C below insulation class in vacuum (no convection); ≤70% DWV margin.',
+      keyGapsAndRisks: 'Custom build-to-print standard; MIL-PRF-27 catalog magnetics fail Class S due to <AWG 40 wire, non-E595 potting, RMA flux, 5-cycle shock, no burn-in, and no 2-axis X-ray.',
       testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 302', 'ASTM E595'],
       equivalents: [
         { id: 'MIL-PRF-27', relation: 'lower-rigor' }
@@ -5483,14 +6678,14 @@
       governingBody: 'DLA Land and Maritime',
       rigorRank: 4,
       qualificationModel: 'QPL Military Magnetics Qualification (Grades 4/5/6, Classes R/S/T/U/V; Level M / C / T).',
-      screeningFlow: '100% DWV + IR + DCR + Turns Ratio + Inductance + Thermal Shock (5 cycles) + Seal (for hermetic Grade 4).',
+      screeningFlow: '100% DWV + IR + DCR + Turns Ratio + Inductance; Level T adds 100% 25-cycle Thermal Shock (TM 107), 96h Burn-In, and 100% App. B X-Ray.',
       lifeTestAndFailureRate: 'Group B/C periodic life test (1,000h–2,000h) + Vibration + Moisture.',
       radiationAndELDRS: 'Not specified (passive magnetics).',
       terminationAndFinish: 'SnPb solder-dipped terminals; pure Sn prohibited.',
       dpaAndOutgassing: 'Grade 4 hermetic metal-cased; Grade 5 encapsulated epoxy requires ASTM E595 verification for space.',
       technologyLimits: 'Standardized QPL military transformers/inductors (-55°C to +130°C/+170°C depending on Class).',
       deratingBaseline: 'Hi-Rel Military: 70–80% rated current/voltage; requires upscreening (25-cyc shock, X-ray, E595) for MIL-STD-981 Class S.',
-      keyGapsAndRisks: 'Base MIL-PRF-27 lacks MIL-STD-981 Class S 25-cycle thermal shock, 100% 2-axis X-ray, and mandatory ASTM E595 outgassing.',
+      keyGapsAndRisks: 'Even MIL-PRF-27 Level T (which already has 100% App. B X-ray, 25-cycle shock, and 96h burn-in) fails MIL-STD-981 Class S due to lack of ASTM E595 outgassing, <AWG 40 wire, RMA flux, internal splices, no-load burn-in, and more lenient X-ray void/FOD criteria.',
       testMethods: ['MIL-STD-202 TM 107', 'MIL-STD-202 TM 301', 'MIL-STD-202 TM 112'],
       equivalents: [
         { id: 'MIL-STD-981', relation: 'higher-rigor' }

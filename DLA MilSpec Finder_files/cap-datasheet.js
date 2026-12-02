@@ -4440,6 +4440,53 @@
     };
   }
 
+  function getDossierSnapshot() {
+    var tradeReport = buildTradeStudyReportData(uiState.finder);
+    var p = uiState.pdn;
+    var pdnReq = {
+      railV: p.railV,
+      ripplePct: p.ripplePct,
+      deltaIA: p.deltaIA,
+      fMinKhz: p.fMinKhz,
+      fMaxMhz: p.fMaxMhz,
+      mountEslNh: p.mountEslNh,
+      tier: p.tier,
+      allowedSpecs: CapDecoupling.normalizeAllowedSpecs(p.allowedSpecs, p.allowTantalum),
+      allowTantalum: p.allowTantalum,
+      multiSourceOnly: p.multiSourceOnly,
+      weights: p.weights,
+      stepRiseNs: p.stepRiseNs,
+      fSwKhz: p.fSwKhz,
+      iRippleArms: p.iRippleArms,
+      ambientC: p.ambientC,
+      sourceLoopOhm: p.sourceLoopOhm,
+      pathOpts: Object.assign({}, p.pathOpts, {
+        includeVrm: Boolean(p.includeFullPath),
+        includePlanePkg: Boolean(p.includeFullPath)
+      })
+    };
+    var pdnResult = p.lastResult || synthesizeDecouplingSolutions(pdnReq);
+    var pdnWin = pdnResult && pdnResult.winner;
+    var pdnMc = (p.showMc !== false && pdnWin && pdnWin.bom && pdnWin.bom.length)
+      ? computeMonteCarloPdnYield(pdnWin.bom, {
+        runs: p.mcRuns || 500,
+        mountEslNh: pdnResult.spec.mountEslNh,
+        fMinHz: pdnResult.spec.fMinHz,
+        fMaxHz: pdnResult.spec.fMaxHz,
+        zTargetOhm: pdnResult.zTargetOhm,
+        tier: pdnResult.spec.tier,
+        ambientC: pdnResult.spec.ambientC,
+        pathOpts: pdnResult.spec.pathOpts
+      })
+      : null;
+    return {
+      tradeReport: tradeReport,
+      pdnState: Object.assign({}, p),
+      pdnResult: pdnResult,
+      pdnMc: pdnMc
+    };
+  }
+
   function initCapDatasheet() {
     if (uiState.initialized) {
       renderAll();
@@ -4786,6 +4833,7 @@
     exportEngineeringSummaryMarkdown: exportEngineeringSummaryMarkdown,
     exportMatrixCsv: exportMatrixCsv,
     getCurrentSelection: getCurrentSelection,
+    getDossierSnapshot: getDossierSnapshot,
     setCapmSubtab: setCapmSubtab,
     focusFilterFromExternal: focusFilterFromExternal,
     initCapDatasheet: initCapDatasheet

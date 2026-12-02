@@ -24,6 +24,11 @@
   <script defer src="./DLA MilSpec Finder_files/cap-bom-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/cap-pdn-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/cap-datasheet.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/res-datasheet.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/res-advanced.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/bom-validator.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/dpa-metal-calc.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/review-dossier.js"></script>
   <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-packages-3d.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-tools-ui.js"></script>
@@ -116,6 +121,8 @@
         <button id="tab-tools" class="primary-tab is-group-start" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
         <button id="tab-mlcc" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
         <button id="tab-capmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">Cap datasheet</button>
+        <button id="tab-resmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-resmatrix" aria-selected="false" tabindex="-1">Resistors 55342</button>
+        <button id="tab-bomval" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-bomval" aria-selected="false" tabindex="-1">BOM validator</button>
         <button id="tab-precap" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
         <button id="tab-guides" class="primary-tab is-group-start" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-links" class="primary-tab" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
@@ -707,6 +714,41 @@
 
           <div id="deratingResults" class="derating-results" aria-live="polite"></div>
           <div id="deratingStressResults" class="derating-stress" aria-live="polite" hidden></div>
+        </section>
+
+        <!-- #7: PDR / CDR Review Dossier Exporter -->
+        <section id="reviewDossierSection" class="tools-card dossier-card" aria-labelledby="reviewDossierHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">PRELIMINARY &amp; CRITICAL DESIGN REVIEW PACKAGE</p>
+              <h2 id="reviewDossierHeading">PDR / CDR Review Dossier Exporter</h2>
+              <p>Compile active Capacitor Trade Study, PDN WCA/Monte Carlo Yield, MIL-PRF-55342 Resistor Trade Study, BOM Pedigree Audit, and Spaceflight Derating Worksheet into a single clean Markdown or vector PDF review package.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="exportDossierPdfBtn" class="saved-link-add" type="button">Export Dossier (PDF)</button>
+              <button id="exportDossierMdBtn" class="export-button" type="button">Download Markdown</button>
+              <button id="copyDossierMdBtn" class="export-button" type="button">Copy Markdown</button>
+            </div>
+          </div>
+          <div class="dossier-meta-grid">
+            <label class="precap-field"><span>Program / CCA Name</span><input id="dossierProgramInput" type="text" placeholder="e.g. Flight Avionics Power &amp; Control CCA" value="Flight Avionics EEE Parts Review"></label>
+            <label class="precap-field"><span>Review Gate ▾</span>
+              <select id="dossierGateSelect">
+                <option value="PDR" selected>PDR (Preliminary Design Review)</option>
+                <option value="CDR">CDR (Critical Design Review)</option>
+                <option value="MRR">MRR / Parts Control Board</option>
+              </select>
+            </label>
+            <label class="precap-field"><span>Author / Reviewer</span><input id="dossierAuthorInput" type="text" placeholder="Components / EEE Engineering" value="Components / EEE Engineering"></label>
+          </div>
+          <div class="dossier-include-row" role="group" aria-label="Sections included in Review Dossier">
+            <label class="capm-check"><input id="dossierIncCap" type="checkbox" checked> Capacitor Trade Study</label>
+            <label class="capm-check"><input id="dossierIncPdn" type="checkbox" checked> PDN WCA &amp; Monte Carlo</label>
+            <label class="capm-check"><input id="dossierIncRes" type="checkbox" checked> MIL-PRF-55342 Resistors</label>
+            <label class="capm-check"><input id="dossierIncBom" type="checkbox" checked> BOM Pedigree Audit</label>
+            <label class="capm-check"><input id="dossierIncDerating" type="checkbox" checked> Spaceflight Derating</label>
+          </div>
+          <p id="dossierPreviewSummary" class="dossier-preview-summary" aria-live="polite"></p>
         </section>
       </section>
 
@@ -1537,6 +1579,7 @@
               </div>
               <div class="capm-finder-head-actions">
                 <button id="capmExportTradePdfBtn" class="saved-link-add" type="button">Export Trade Study (PDF)</button>
+                <button id="capmOpenDossierBtn" class="export-button" type="button">PDR/CDR Dossier →</button>
               </div>
             </div>
             <div class="capm-finder-controls">
@@ -1981,6 +2024,202 @@
           <!-- Vendor Leadership & Educational Pros/Cons -->
           <section id="capmEducationWrap" class="capm-education-section" aria-label="Vendor Leadership and Spec Comparison Guide"></section>
         </section>
+      </section>
+
+      <!-- MIL-PRF-55342 Chip Resistor Trade Study & PIN Builder Tab -->
+      <section id="panel-resmatrix" class="tab-panel" role="tabpanel" aria-labelledby="tab-resmatrix" hidden>
+        <section id="resmModuleRoot" class="tools-card capm-root" aria-labelledby="resmHeading">
+          <div class="ipc-library-heading">
+            <div>
+              <p class="eyebrow results-eyebrow">MIL-PRF-55342 QPL · VISHAY DALE · SOTA · IRC · MSI · VPG BULK METAL® FOIL (30313x / FRSM)</p>
+              <h2 id="resmHeading">MIL-PRF-55342 &amp; VPG Foil Chip Resistor Trade Study &amp; PIN Builder</h2>
+              <p>Interactive QPL &amp; ultra-precision matrix across 12 MIL-PRF-55342 slash sheets (<code>RM0402–RM2512</code>) and 12 VPG Bulk Metal® Z/Z1-Foil models (<code>303133–303138</code>, <code>FRSM0603–FRSM2512</code>), TCR classes (<code>E / H / K / M / Z</code>), 70 °C→150 °C power derating, vacuum hot-spot, RF <code>|Z(f)|</code>, pulse overload, and live PIN builder.</p>
+            </div>
+            <div class="section-export-actions">
+              <button id="resmExportPdfBtn" class="saved-link-add" type="button">Export Trade Study (PDF)</button>
+              <button id="resmExportCsvBtn" class="export-button" type="button">Export CSV</button>
+              <button id="resmCopyMdBtn" class="export-button" type="button">Copy Summary (MD)</button>
+              <button id="resmOpenDossierBtn" class="export-button" type="button">PDR/CDR Dossier →</button>
+            </div>
+          </div>
+
+          <section class="capm-matrix-section" aria-label="MIL-PRF-55342 QPL Case by TCR Matrix">
+            <div class="resm-matrix-toolbar">
+              <label class="precap-field"><span>Filter Case / Slash</span><input id="resmMatrixSearch" type="search" placeholder="e.g. RM0603, 55342/07, 250mW"></label>
+              <label class="precap-field"><span>Film Technology ▾</span>
+                <select id="resmMatrixFilmFilter">
+                  <option value="all" selected>All Films (Thin + Thick + Foil)</option>
+                  <option value="thin">Thin Film Only (E / H)</option>
+                  <option value="thick">Thick Film Only (K / M)</option>
+                  <option value="foil">Ultra-Precision VPG Foil (Z)</option>
+                </select>
+              </label>
+            </div>
+            <div class="table-wrap capm-table-wrap">
+              <table id="resmMatrixTable" class="capm-matrix-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Case / Slash</th>
+                    <th scope="col">Rated @70°C / V_max</th>
+                    <th scope="col">Courtyard</th>
+                    <th scope="col">E (±25 ppm)</th>
+                    <th scope="col">H (±50 ppm)</th>
+                    <th scope="col">K (±100 ppm)</th>
+                    <th scope="col">M (±300 ppm)</th>
+                    <th scope="col">Z (±0.2 ppm Foil)</th>
+                    <th scope="col">QPL Vendors</th>
+                  </tr>
+                </thead>
+                <tbody id="resmMatrixBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="resmFinderPanel" class="capm-finder-panel" aria-label="MIL-PRF-55342 Resistor Trade Study">
+            <div class="capm-finder-head-bar">
+              <div>
+                <h3>MIL-PRF-55342 Weighted Trade Study</h3>
+                <p>Evaluate QPL chip resistors against steady-state dissipation, ambient derating (70 °C→150 °C), pulse overload, EOL resistance drift, and board area.</p>
+              </div>
+            </div>
+            <div id="resmScenarioBar" class="capm-pdn-presets" role="group" aria-label="Aerospace Resistor Scenarios"></div>
+            <div class="capm-finder-controls">
+              <label class="precap-field"><span>Resistance (Ω)</span><input id="resmFindOhms" type="number" min="0.1" step="any" value="10000"></label>
+              <label class="precap-field"><span>Tolerance ▾</span>
+                <select id="resmFindTol">
+                  <option value="0.01">±0.01% (VPG Foil)</option>
+                  <option value="0.05">±0.05% (VPG Foil)</option>
+                  <option value="0.1">±0.1% (Thin Film / Foil)</option>
+                  <option value="1" selected>±1%</option>
+                  <option value="2">±2%</option>
+                  <option value="5">±5%</option>
+                  <option value="10">±10%</option>
+                </select>
+              </label>
+              <label class="precap-field"><span>Stress Input Mode ▾</span>
+                <select id="resmFindInputMode">
+                  <option value="power" selected>Power (mW)</option>
+                  <option value="voltage">Voltage (V)</option>
+                  <option value="current">Current (mA)</option>
+                </select>
+              </label>
+              <label class="precap-field"><span id="resmFindStressLbl">Applied Power (mW)</span><input id="resmFindStressVal" type="number" min="0" step="any" value="25"></label>
+              <label class="precap-field"><span>Ambient Temp (°C)</span><input id="resmFindAmbC" type="number" min="-55" max="150" step="5" value="85"></label>
+              <label class="precap-field"><span>Thermal Environment ▾</span>
+                <select id="resmFindEnv">
+                  <option value="vacuum" selected>Vacuum Conduction (Space)</option>
+                  <option value="air">Air Convection (Lab/Avionics)</option>
+                </select>
+              </label>
+              <label class="precap-field"><span>Pulse Peak (mW)</span><input id="resmFindPulseMw" type="number" min="0" step="any" value="80"></label>
+              <label class="precap-field"><span>Pulse Width (ms)</span><input id="resmFindPulseMs" type="number" min="0.1" step="any" value="10"></label>
+              <label class="precap-field"><span>Max Case Size ▾</span>
+                <select id="resmFindMaxCase"><option value="all" selected>No Limit (RM0402–RM2512)</option></select>
+              </label>
+              <label class="precap-field"><span>Derating Rule ▾</span>
+                <select id="resmFindTier">
+                  <option value="space_l1" selected>EEE-INST-002 L1 Space (50%)</option>
+                  <option value="space_l2">EEE-INST-002 L2 (60%)</option>
+                  <option value="mil">Hi-Rel Military (75%)</option>
+                </select>
+              </label>
+              <label class="capm-check"><input id="resmFindAllowArray" type="checkbox" checked> Allow 2s / 2p Arrays</label>
+              <label class="capm-check"><input id="resmFindMulti" type="checkbox"> Multi-Source Only (≥2 QPL)</label>
+            </div>
+            <div id="resmTradeControls" class="capm-trade-controls"></div>
+            <div id="resmTradeVisuals" class="resm-visuals-grid" aria-live="polite"></div>
+            <div id="resmTradeResults" class="capm-finder-grid" aria-live="polite"></div>
+          </section>
+
+          <section id="resmBuilderSection" class="capm-builder-panel" aria-label="MIL-PRF-55342 PIN Builder">
+            <div class="capm-builder-head">
+              <div>
+                <h3 id="resmPinSpecLabel">MIL-PRF-55342/12 (RM0603)</h3>
+                <div class="capm-pin-readout">
+                  <code id="resmPinOutput" class="capm-pin-code">M55342H12T10E0T</code>
+                  <button id="resmCopyPinBtn" class="saved-link-add" type="button">Copy MIL-Spec PIN</button>
+                  <button id="resmOpen3dPkgBtn" class="export-button" type="button">View 3D Package →</button>
+                  <button id="resmOpenPrecapBtn" class="export-button" type="button">Pre-Cap Visual →</button>
+                  <button id="resmDecodeInToolsBtn" class="export-button" type="button">Decode in Tools →</button>
+                </div>
+              </div>
+            </div>
+            <div id="resmPinSegments" class="decoder-segments capm-pin-segments"></div>
+            <div id="resmReverseDecoderWrap" class="resm-reverse-decoder"></div>
+            <div class="capm-builder-controls">
+              <label class="precap-field"><span>Case / Slash ▾</span><select id="resmBuildCase"></select></label>
+              <label class="precap-field"><span>TCR Characteristic ▾</span><select id="resmBuildTcr"></select></label>
+              <label class="precap-field"><span>Termination ▾</span><select id="resmBuildTerm"></select></label>
+              <label class="precap-field"><span>Resistance (Ω)</span><input id="resmBuildOhms" type="number" min="0.1" step="any" value="10000"></label>
+              <label class="precap-field"><span>Tolerance ▾</span><select id="resmBuildTol"></select></label>
+              <label class="precap-field"><span>Reliability Level ▾</span><select id="resmBuildLevel"></select></label>
+              <label class="precap-field"><span>Packaging ▾</span><select id="resmBuildPkg"></select></label>
+            </div>
+            <div class="capm-op-panel">
+              <div class="capm-op-controls">
+                <label class="precap-field"><span>Applied Power (mW)</span><input id="resmOpPowerMw" type="number" min="0" step="any" value="25"></label>
+                <label class="precap-field"><span>Ambient Temp (°C)</span><input id="resmOpAmbC" type="number" min="-55" max="150" step="5" value="85"></label>
+                <label class="precap-field"><span>Thermal Env ▾</span>
+                  <select id="resmOpEnv">
+                    <option value="vacuum" selected>Vacuum Conduction</option>
+                    <option value="air">Air Convection</option>
+                  </select>
+                </label>
+                <label class="precap-field"><span>Pulse Peak (mW)</span><input id="resmOpPulseMw" type="number" min="0" step="any" value="80"></label>
+                <label class="precap-field"><span>Derating Rule ▾</span>
+                  <select id="resmOpTier">
+                    <option value="space_l1" selected>EEE-INST-002 L1 Space (50%)</option>
+                    <option value="space_l2">EEE-INST-002 L2 (60%)</option>
+                    <option value="mil">Hi-Rel Military (75%)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="capm-op-layout">
+                <div>
+                  <div id="resmOpTelemetry" class="capm-op-telemetry" aria-live="polite"></div>
+                  <div id="resmOpWarnings" class="capm-op-warnings"></div>
+                </div>
+                <div id="resmOpCurveWrap" class="capm-op-curve-wrap"></div>
+              </div>
+              <div id="resmEolBreakdown" class="table-wrap"></div>
+            </div>
+            <div id="resmVendorXrefs" class="capm-vendor-grid"></div>
+          </section>
+
+          <section id="resmCritResSection" class="capm-finder-panel resm-adv-section" aria-label="Critical Resistance Value Analysis"></section>
+          <section id="resmDividerSection" class="capm-finder-panel resm-adv-section" aria-label="Precision Voltage Divider Synthesizer"></section>
+          <section id="resmMonteCarloSection" class="capm-finder-panel resm-adv-section" aria-label="Monte Carlo EOL and WCCA Simulator"></section>
+
+          <section id="resmCompareTray" class="capm-compare-tray" aria-label="Resistor Side-by-Side Candidate Compare">
+            <div class="capm-compare-head">
+              <h3>Side-by-Side Resistor Compare <span id="resmCompareCount" class="result-count">0 / 4</span></h3>
+              <button id="resmClearCompareBtn" class="export-button" type="button">Clear</button>
+            </div>
+            <div class="table-wrap">
+              <table class="cheat-sheet-table">
+                <thead>
+                  <tr>
+                    <th scope="col">MIL-Spec PIN</th>
+                    <th scope="col">Case / Topo</th>
+                    <th scope="col">P_allow (Stress)</th>
+                    <th scope="col">T_hot</th>
+                    <th scope="col">EOL RSS / WC</th>
+                    <th scope="col">Noise</th>
+                    <th scope="col">RF BW (±5%)</th>
+                    <th scope="col">Pulse %</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="resmCompareBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </section>
+
+      <!-- BOM Validator & Verificator Tab -->
+      <section id="panel-bomval" class="tab-panel" role="tabpanel" aria-labelledby="tab-bomval" hidden>
+        <section id="bomValRoot" class="tools-card capm-root" aria-label="BOM Validator and Engineering Part Decoder"></section>
       </section>
 
       <!-- Pre-Cap Internal Visual Inspection Module Tab -->

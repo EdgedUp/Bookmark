@@ -229,6 +229,8 @@
     'tab-guides': 'guides',
     'tab-mlcc': 'mlcc',
     'tab-capmatrix': 'capmatrix',
+    'tab-resmatrix': 'resmatrix',
+    'tab-bomval': 'bomval',
     'tab-precap': 'precap',
     'tab-links': 'links'
   };
@@ -246,6 +248,8 @@
     guides: 'tab-guides',
     mlcc: 'tab-mlcc',
     capmatrix: 'tab-capmatrix',
+    resmatrix: 'tab-resmatrix',
+    bomval: 'tab-bomval',
     precap: 'tab-precap',
     links: 'tab-links'
   };
@@ -1332,6 +1336,7 @@
       populateDeratingCommodities();
       renderDeratingCalculator();
       renderBomAuditor();
+      refreshDossierPreview();
     } else if (tabId === 'tab-mlcc') {
       if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
         window.MlccDesigner.initMlccDesigner();
@@ -1339,6 +1344,14 @@
     } else if (tabId === 'tab-capmatrix') {
       if (window.CapDatasheet && typeof window.CapDatasheet.initCapDatasheet === 'function') {
         window.CapDatasheet.initCapDatasheet();
+      }
+    } else if (tabId === 'tab-resmatrix') {
+      if (window.ResDatasheet && typeof window.ResDatasheet.initResDatasheet === 'function') {
+        window.ResDatasheet.initResDatasheet();
+      }
+    } else if (tabId === 'tab-bomval') {
+      if (window.BomValidator && typeof window.BomValidator.initBomValidator === 'function') {
+        window.BomValidator.initBomValidator();
       }
     } else if (tabId === 'tab-precap') {
       if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
@@ -1397,7 +1410,7 @@
 
   function activatePrimaryTab(tabId, focusTab) {
     activeTabId = tabId;
-    document.body.classList.toggle('is-capmatrix-wide', tabId === 'tab-capmatrix');
+    document.body.classList.toggle('is-capmatrix-wide', tabId === 'tab-capmatrix' || tabId === 'tab-resmatrix' || tabId === 'tab-bomval');
     primaryTabs.forEach(function (tab) {
       var selected = tab.id === tabId;
       tab.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -3229,6 +3242,9 @@
       { type: 'Tool', title: 'Capacitor BOM Dispersion & Consolidation Analyzer', sub: 'Cluster QPL/commercial BOMs by case × capacitance, detect voltage spread & merge PNs', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('bom'); } },
       { type: 'Tool', title: 'MIL-Spec Capacitor PIN Builder & Compare Tray', sub: 'Build 32535 / 55681 / 55365 PINs, check DC-bias & EEE-INST-002 derating, compare QPLs', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('builder'); } },
       { type: 'Tool', title: 'Capacitor CV Disparity & Vendor Leadership Insights', sub: 'Compare KEMET vs KYOCERA AVX vs Vishay max capacitance & MIL-Spec rules', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('insights'); } },
+      { type: 'Tool', title: 'MIL-PRF-55342 Chip Resistor Trade Study & PIN Builder', sub: '12 slash sheets (RM0402–RM2512), TCR E/H/K/M, 70→150 °C derating & pulse overload', run: function () { activatePrimaryTab('tab-resmatrix', false); } },
+      { type: 'Tool', title: 'BOM Validator & Engineering Part Decoder (Caps & Resistors)', sub: 'Decode pasted BOM PINs + RefDes, catch configuration errors, and flag redundant values or traps', run: function () { activatePrimaryTab('tab-bomval', false); } },
+      { type: 'Tool', title: 'PDR / CDR Review Dossier Exporter (PDF & Markdown)', sub: 'Aggregate Cap Trade, PDN WCA/MC, 55342 Resistors, BOM Audit & Derating into one package', run: function () { activatePrimaryTab('tab-tools', false); refreshDossierPreview(); var el = document.getElementById('reviewDossierSection'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       { type: 'Tool', title: 'Pre-Cap Internal Visual Inspection Module (2010 / 2017 / 750 / 2032)', sub: '120-point commodity & pre-seal checklist (883-2010/2017/2032, 750-2069/2070/2072/2073 & epoxy spacing)', run: function () { activatePrimaryTab('tab-precap', false); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
@@ -3238,6 +3254,7 @@
       { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-19500 Discretes (JAN–JANS)', sub: 'JAN/JANTX/JANTXV/JANS, JANHC/JANKC, MIL-STD-750, HTRB & RHA suffixes', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf19500-discretes'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Radiation Effects & RHA (TID, ELDRS & SEE)', sub: 'TM 1019, ELDRS in bipolar ICs, Displacement Damage & SEL/SEU/SEB/SEGR', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('radiation-rha'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Space & Military Magnetics (981 vs 27)', sub: 'MIL-STD-981 Class S vs MIL-PRF-27, SLDC, Type R flux, outgassing & corona', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('magnetics-981-27'); } },
+      { type: 'Guide', title: 'Tutorials & Playbooks: DPA Thinning Metallization & Current Density', sub: 'TM 2018 step coverage, FIB/SEM 52° tilt correction, J = I/(W·t_min), Black MTF & MRB Use-As-Is', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('dpa-thinning-metallization'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Connectors & Relays (38999, 83513 & 39016)', sub: 'Cd Finish W vs Ni/Mod 429, outgassing, relay miss-test & PIND/X-Ray', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('connectors-relays'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Tin Whiskers & Gold Embrittlement', sub: 'GEIA-STD-0005-2, SnPb alloying, AuSn₄ embrittlement & Hot-Solder-Dip (HSD)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tin-whiskers-au'); } },
       { type: 'Guide', title: 'Tutorials & Playbooks: Auditing a BOM & SOW for Parts Control', sub: '4-step PDR/CDR audit playbook with RFP Scanner, BOM Auditor & Derating', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('bom-sow-audit'); } },
@@ -4049,6 +4066,154 @@
       activatePrimaryTab('tab-precap', false);
       var commCapBtn = document.querySelector('#precapCommodityNav [data-commodity="capacitor"]');
       if (commCapBtn) commCapBtn.click();
+      syncUrlHash();
+    });
+  }
+
+  /* -------------------- #7 PDR / CDR Review Dossier & #6 Resistor Cross-Links -------------------- */
+
+  function gatherReviewDossierPayload() {
+    if (!window.ReviewDossier || typeof window.ReviewDossier.collectDossierPayload !== 'function') return null;
+    var capSnap = (window.CapDatasheet && typeof window.CapDatasheet.getDossierSnapshot === 'function')
+      ? window.CapDatasheet.getDossierSnapshot()
+      : null;
+    var resSnap = (window.ResDatasheet && typeof window.ResDatasheet.getDossierSnapshot === 'function')
+      ? window.ResDatasheet.getDossierSnapshot()
+      : null;
+    var bomSnap = (toolsCtrl && typeof toolsCtrl.getBomAuditSnapshot === 'function')
+      ? toolsCtrl.getBomAuditSnapshot()
+      : null;
+    var derSnap = (toolsCtrl && typeof toolsCtrl.getDeratingSnapshot === 'function')
+      ? toolsCtrl.getDeratingSnapshot()
+      : null;
+    return window.ReviewDossier.collectDossierPayload({
+      meta: {
+        program: (document.getElementById('dossierProgramInput') || {}).value,
+        gate: (document.getElementById('dossierGateSelect') || {}).value,
+        author: (document.getElementById('dossierAuthorInput') || {}).value
+      },
+      include: {
+        capTrade: Boolean((document.getElementById('dossierIncCap') || {}).checked !== false),
+        pdn: Boolean((document.getElementById('dossierIncPdn') || {}).checked !== false),
+        resTrade: Boolean((document.getElementById('dossierIncRes') || {}).checked !== false),
+        bomAudit: Boolean((document.getElementById('dossierIncBom') || {}).checked !== false),
+        derating: Boolean((document.getElementById('dossierIncDerating') || {}).checked !== false)
+      },
+      capSnapshot: capSnap,
+      resSnapshot: resSnap,
+      bomSnapshot: bomSnap,
+      deratingSnapshot: derSnap
+    });
+  }
+
+  function refreshDossierPreview() {
+    var sumEl = document.getElementById('dossierPreviewSummary');
+    if (!sumEl) return;
+    var p = gatherReviewDossierPayload();
+    if (!p) return;
+    sumEl.textContent = 'Ready: ' + p.includedSections.length + ' section(s) captured (' + (p.includedSections.join(', ') || 'none') + ') · Gate Status: ' + p.overallReadiness;
+  }
+
+  ['dossierProgramInput', 'dossierGateSelect', 'dossierAuthorInput', 'dossierIncCap', 'dossierIncPdn', 'dossierIncRes', 'dossierIncBom', 'dossierIncDerating'].forEach(function (id) {
+    var node = document.getElementById(id);
+    if (node) node.addEventListener(node.type === 'text' ? 'input' : 'change', refreshDossierPreview);
+  });
+
+  var expDossierPdfBtn = document.getElementById('exportDossierPdfBtn');
+  if (expDossierPdfBtn) {
+    expDossierPdfBtn.addEventListener('click', function () {
+      var p = gatherReviewDossierPayload();
+      if (!p || !window.ReviewDossier || !window.PdfReport) return;
+      var bytes = window.ReviewDossier.buildReviewDossierPdfBytes(p, window.PdfReport);
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = (p.meta.gate || 'PDR').toLowerCase() + '-eee-review-dossier.pdf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      var orig = expDossierPdfBtn.textContent;
+      expDossierPdfBtn.textContent = '✓ Exported PDF';
+      setTimeout(function () { expDossierPdfBtn.textContent = orig; }, 1400);
+    });
+  }
+
+  var expDossierMdBtn = document.getElementById('exportDossierMdBtn');
+  if (expDossierMdBtn) {
+    expDossierMdBtn.addEventListener('click', function () {
+      var p = gatherReviewDossierPayload();
+      if (!p || !window.ReviewDossier) return;
+      var md = window.ReviewDossier.buildReviewDossierMarkdown(p);
+      Storage.downloadFile((p.meta.gate || 'PDR').toLowerCase() + '-eee-review-dossier.md', md, 'text/markdown;charset=utf-8');
+      showToast('Exported ' + p.meta.gate + ' review dossier Markdown.', 'success');
+    });
+  }
+
+  var copyDossierMdBtn = document.getElementById('copyDossierMdBtn');
+  if (copyDossierMdBtn) {
+    copyDossierMdBtn.addEventListener('click', function () {
+      var p = gatherReviewDossierPayload();
+      if (!p || !window.ReviewDossier) return;
+      var md = window.ReviewDossier.buildReviewDossierMarkdown(p);
+      Storage.copyToClipboard(md).then(function () {
+        showToast('Copied ' + p.meta.gate + ' review dossier Markdown.');
+      }).catch(function () {});
+      var orig = copyDossierMdBtn.textContent;
+      copyDossierMdBtn.textContent = '✓ Copied MD';
+      setTimeout(function () { copyDossierMdBtn.textContent = orig; }, 1400);
+    });
+  }
+
+  ['capmOpenDossierBtn', 'resmOpenDossierBtn'].forEach(function (btnId) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      activatePrimaryTab('tab-tools', false);
+      refreshDossierPreview();
+      var sec = document.getElementById('reviewDossierSection');
+      if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      syncUrlHash();
+    });
+  });
+
+  var resmOpen3dBtn = document.getElementById('resmOpen3dPkgBtn');
+  if (resmOpen3dBtn) {
+    resmOpen3dBtn.addEventListener('click', function () {
+      var sel = (window.ResDatasheet && typeof window.ResDatasheet.getCurrentSelection === 'function')
+        ? window.ResDatasheet.getCurrentSelection().builder
+        : { pkg3dId: 'rm0603' };
+      if (packages3dCtrl) {
+        packages3dCtrl.setSelectedIds(sel.pkg3dId === 'rm0402' ? ['rm0402', 'rm0603'] : ['rm0402', sel.pkg3dId]);
+      }
+      activatePrimaryTab('tab-guides', false);
+      activateGuideSection('packagesSection', false);
+      renderPackageVisualizer();
+    });
+  }
+
+  var resmOpenPrecapBtn = document.getElementById('resmOpenPrecapBtn');
+  if (resmOpenPrecapBtn) {
+    resmOpenPrecapBtn.addEventListener('click', function () {
+      activatePrimaryTab('tab-precap', false);
+      var commResBtn = document.querySelector('#precapCommodityNav [data-commodity="resistor"]');
+      if (commResBtn) commResBtn.click();
+      syncUrlHash();
+    });
+  }
+
+  var resmDecodeBtn = document.getElementById('resmDecodeInToolsBtn');
+  if (resmDecodeBtn) {
+    resmDecodeBtn.addEventListener('click', function () {
+      var pin = (document.getElementById('resmPinOutput') || {}).textContent || 'M55342H12T10E0T';
+      activatePrimaryTab('tab-tools', false);
+      var decIn = document.getElementById('decoderInput');
+      if (decIn) {
+        decIn.value = pin;
+        renderPartDecoder();
+        if (decIn.scrollIntoView) decIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
       syncUrlHash();
     });
   }
