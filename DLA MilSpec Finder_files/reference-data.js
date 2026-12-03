@@ -2557,6 +2557,42 @@
       { level: 'MSL 5a', floorLife: '24 hours (1 day)', conditions: '≤ 30 °C / 60% RH', soak: '60 °C / 60% RH · 10 hrs (30 °C/60% RH · 48 hrs)', handling: 'Single-shift exposure window; mandatory dry cabinet or immediate bake before reflow.' },
       { level: 'MSL 6', floorLife: 'Time on label (TOL)', conditions: '≤ 30 °C / 60% RH', soak: 'Per component label', handling: 'Mandatory bake immediately before reflow every time; reflow within labeled hours after baking.' }
     ],
+    mslVisual: {
+      src: './assets/msl_floor_life_cycle.jpg',
+      tag: 'J-STD-033D',
+      title: 'MSL Floor-Life Lifecycle: Accumulation, Dry-Cabinet Pause & Bake-Out Reset',
+      caption: 'Shows how out-of-bag exposure accumulates, pauses in ≤10% RH dry boxes/MBBs, resets via 5× dwell in ≤5% RH cabinets or 125 °C/40 °C bake-out, and prevents reflow popcorning.'
+    },
+    mslScenarios: [
+      {
+        title: 'Scenario 1: MSL 3 BGA Paused in ≤5% RH Dry Cabinet (5× Reset Rule)',
+        level: 'MSL 3 (168 hr)',
+        timeline: '60 hr Open → 320 hr in ≤5% RH Dry Cabinet → 40 hr Open → Reflow',
+        outcome: 'PASS (Clock Reset to 168 hr)',
+        detail: 'Per J-STD-033D §4.2, storing an exposed MSL 3 part in ≤5% RH for ≥5× the exposed time (60 × 5 = 300 hr; 320 hr actual) resets the floor-life clock back to 168 hr!'
+      },
+      {
+        title: 'Scenario 2: MSL 4 QFN Re-Sealed in MBB With Fresh Desiccant + HIC',
+        level: 'MSL 4 (72 hr)',
+        timeline: '24 hr Open → Re-Sealed in MBB (10% HIC Blue) → 36 hr Open → Reflow',
+        outcome: 'PASS (60 hr Used / 12 hr Remaining)',
+        detail: 'Re-sealing in a Moisture Barrier Bag with fresh desiccant pauses the floor-life clock at 24 hr (provided HIC 10% dot stays blue). Remaining 48 hr covers the 36 hr second run.'
+      },
+      {
+        title: 'Scenario 3: MSL 5a Exposed 30 hr in High-Humidity 70% RH (0.5× Derate)',
+        level: 'MSL 5a (24 hr)',
+        timeline: '30 hr Open at 30 °C / 70% RH (Effective 60 hr!) → Over-Exposed',
+        outcome: 'BAKE REQUIRED (125 °C Tray or 40 °C Reel Bake)',
+        detail: 'At 70% RH (+10% above 60% RH baseline), J-STD-033D cuts floor life in half (24 hr → 12 hr). Bake 24–48 hr at 125 °C (trays) or 192+ hr at 40 °C/≤5% RH (plastic tape & reel).'
+      },
+      {
+        title: 'Scenario 4: MSL 3 PEM Exposed 48 hr in 20 °C / 40% RH Cool/Dry SMT Line',
+        level: 'MSL 3 (168 hr)',
+        timeline: '48 hr Open at 20 °C / 40% RH (0.5× Clock Rate = 24 hr Eq.) → Reflow',
+        outcome: 'PASS (144 hr Remaining)',
+        detail: 'Under J-STD-033D Table 7-1, cooler/drier factory conditions (≤20 °C / ≤40% RH) double effective floor life (0.5× accumulation rate), giving extra assembly margin.'
+      }
+    ],
     surfaceFinishes: [
       { finish: 'ENIG', spec: 'IPC-4552', flatness: 'Excellent (fine-pitch BGA/QFN)', wireBond: 'Al wire bondable (Au limited)', shelfLife: '12+ months', watchOut: 'Hyper-corrosion ("black pad") if Ni-P % or Au immersion thickness exceeds spec.' },
       { finish: 'ENEPIG', spec: 'IPC-4556', flatness: 'Excellent (fine-pitch BGA/QFN)', wireBond: 'Excellent (both Au & Al)', shelfLife: '12+ months', watchOut: 'Higher cost than ENIG; palladium layer eliminates black pad & supports wire bonding.' },
@@ -3461,7 +3497,115 @@
       principles: [
         { label: 'MnO₂ Ignition vs. Polymer Benign Failure', detail: 'MnO₂ cathodes release oxygen at dielectric fault sites, which can fuel exothermic tantalum ignition on low-impedance rails. Conductive polymer (PEDOT) cathodes contain no free oxygen—local faults carbonize into high-resistance open circuits without ignition.' },
         { label: '50% Voltage + 0.3 Ω/V Series Impedance', detail: 'NASA EEE-INST-002 Level 1 limits MnO₂ tantalum to ≤50% rated voltage (V_r), mandates Surge Option C (-55 °C & +85 °C), and requires ≥0.3 Ω/V (min 1 Ω) series impedance. Polymer (MIL-PRF-32700) permits 65–80% V_r depending on mission level.' },
-        { label: 'Weibull Grading vs. Surge Option C', detail: 'MIL-PRF-55365 separates Weibull grading (B/C/D) and ER level (M/P/R/S) from Surge Current Option (A = none, B = +25 °C, C = -55 °C & +85 °C). Always explicitly call out Option C and Level T for spaceflight.' }
+        { label: 'Weibull Grading vs. Surge Option C', detail: 'MIL-PRF-55365 separates Weibull grading (B/C/D) and ER level (M/P/R/S) from Surge Current Option (A = none, B = +25 °C, C = -55 °C & +85 °C). Always explicitly call out Option C and Level T for spaceflight.' },
+        { label: 'Hermetic Wet-Slug CLR79 vs. CLR90 All-Ta Case', detail: 'Legacy CLR79 wet-slug tantalum uses a silver-plated case that can grow silver dendrites under reverse ripple or seal degradation; CLR90/91 uses an all-tantalum hermetic case to eliminate silver migration in spaceflight.' },
+        { label: 'Polymer Moisture & PRAM Screening (32700)', detail: 'Conductive PEDOT polymer is hygroscopic—moisture swells the cathode and spikes ESR/DCL during reflow. MIL-PRF-32700 Level T adds 85 °C/85% RH biased humidity, PRAM, and strict J-STD-020/033 MSL dry-pack control.' },
+        { label: 'DPA & X-Ray Void / Leadframe Inspection', detail: 'Space Level T requires 100% X-ray (checking Ta anode centering, wire-weld integrity, and cathode-epoxy coverage) plus destructive DPA for Ta₂O₅ breakdown and delamination.' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/ta03_anatomy_surge.jpg',
+          tag: 'Construction & Surge',
+          title: 'Solid MnO₂ (55365) vs. Polymer (32700) vs. Wet-Slug (CLR79/90)',
+          caption: 'Compares sintered Ta anode/Ta₂O₅ layers, MnO₂ oxygen-release ignition vs. PEDOT self-healing, and CLR90 all-Ta case.'
+        },
+        {
+          src: './assets/ta03_pf_defects.jpg',
+          tag: 'DPA Pass / Fail',
+          title: 'Tantalum DPA: Compliant 50% Derated MnO₂ vs. Runaway Crater & Silver Migration',
+          caption: 'Illustrates clean Ta anode & surge-screened cathode vs. exothermic MnO₂ crater and CLR79 silver dendrite.'
+        }
+      ],
+      passFailTitle: '1a-ii. Tantalum Capacitor DPA & Screening Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'MnO₂ Surge & Derating',
+          clause: 'MIL-PRF-55365 / EEE-INST-002',
+          fabOrigin: 'Ta₂O₅ Breakdown + Low-Z Bus',
+          src: './assets/ta03_pf_defects.jpg',
+          title: 'MnO₂ Surge Option C & 0.3 Ω/V Impedance vs. Thermal Runaway Crater',
+          passCriteria: 'Level T + Surge Option C (-55/+85 °C), ≤50% V_r (L1), ≥0.3 Ω/V series Z, clean sintered Ta pellet.',
+          failCriteria: 'Un-derated or Surge Option A/B part on low-Z rail causing scintillation crater and exothermic MnO₂ ignition.'
+        },
+        {
+          category: 'Wet-Slug & Polymer',
+          clause: 'MIL-PRF-39006 / 32700',
+          fabOrigin: 'Silver Case / Moisture Ingress',
+          src: './assets/ta03_anatomy_surge.jpg',
+          title: 'CLR90 All-Ta Case & Dry-Packed 32700 Polymer vs. Silver Migration / Delam',
+          passCriteria: 'CLR90/91 all-tantalum hermetic case (zero Ag) or MSL-baked 32700 Level T polymer with stable ESR/DCL.',
+          failCriteria: 'CLR79 silver-case migration short, reverse-voltage polarization, or unbaked polymer reflow delamination.'
+        }
+      ],
+      comparisonTitle: '1b. Solid MnO₂ (55365) vs. Polymer (32700) vs. Wet-Slug (39006) Comparison',
+      comparisonCols: ['Parameter', 'Solid MnO₂ (55365 CWR)', 'Conductive Polymer (32700)', 'Wet-Slug (39006 CLR90)', 'Spaceflight Engineering Impact'],
+      comparisonMatrix: [
+        { category: 'Derating & Surge', param: 'EEE-INST-002 L1 Voltage', spec27: '≤ 50% V_r', classB: '≤ 65% V_r (Level T)', classS: '≤ 50%–60% V_r (0 V reverse)', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'MnO₂ requires ≥2× voltage margin to avoid scintillation.' },
+        { category: 'Derating & Surge', param: 'Min Series Impedance', spec27: '≥ 0.3 Ω/V (min 1 Ω, L1)', classB: 'No series R required (benign)', classS: 'Low-ripple / fuse-protected', severity: 'Design Change', severityTone: 'design', delta: 'Polymer eliminates the 0.3 Ω/V resistor penalty on power rails.' },
+        { category: 'Derating & Surge', param: 'Surge Option Requirement', spec27: 'Option C (-55/+85 °C, 10 cyc)', classB: 'Option C mandatory (Level T)', classS: 'Per 39006 pulse/surge', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Option A/B misses cold (-55 °C) surge failures.' },
+        { category: 'Failure Physics', param: 'Fault Failure Mode', spec27: 'Exothermic O₂ ignition risk', classB: 'Carbonizes to benign open', classS: 'Hermetic electrolyte leak risk', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Polymer self-heals without fire on high-current buses.' },
+        { category: 'Electrical / Env', param: 'Typical ESR & Ripple', spec27: 'Moderate ESR (100–500 mΩ)', classB: 'Ultra-low ESR (15–80 mΩ)', classS: 'Higher ESR; huge CV/V', severity: 'Material / Process', severityTone: 'process', delta: 'Polymer cuts I²R self-heating by 3–10×.' },
+        { category: 'Electrical / Env', param: 'Moisture / MSL Sensitivity', spec27: 'Molded MSL 1–2', classB: 'Hygroscopic PEDOT (MSL 3!)', classS: 'Hermetic glass-to-Ta seal', severity: 'Test Addition', severityTone: 'test', delta: 'Polymer requires strict J-STD-033 bakeout before reflow.' }
+      ],
+      inspectionTitle: '1d. Tantalum Screening & Lot-Acceptance Gates (55365 / 32700 / 39006)',
+      inspectionCols: ['Screening Gate', 'Target Defect', 'Physics / Mechanism', 'ER / Class B Gate', 'Space Level T Gate'],
+      inspectionMatrix: [
+        { phase: '1. Surge Current (Option C)', feature: 'Ta₂O₅ Micro-Fissures', physicalDelta: 'High di/dt spikes ignite weak dielectric sites.', insp27: 'Option B (+25 °C) or A (none).', insp981: '100% 10-cycle Option C at -55 °C & +85 °C.', why: 'Eliminates infant-mortality surge ignition.' },
+        { phase: '2. Weibull Burn-In', feature: 'DCL & Infant Mortality', physicalDelta: 'Accelerated V/T stress weeds out high-leakage lots.', insp27: 'Weibull B/C (0.1%–0.01%/1k hr).', insp981: 'Level T Weibull + PDA check + DCL/ESR limits.', why: 'Certifies decreasing failure rate (β < 1).' },
+        { phase: '3. 100% X-Ray & DPA', feature: 'Anode Shift & Weld Void', physicalDelta: 'Off-center Ta slug or weak leadframe weld.', insp27: 'Sample visual only.', insp981: '100% 2-axis X-ray + lot DPA cross-section.', why: 'Catches mechanical defects before conformal coat.' },
+        { phase: '4. 85 °C/85% RH & MSL', feature: 'Polymer Cathode Swelling', physicalDelta: 'Moisture ingress swells PEDOT, spiking ESR.', insp27: 'Standard moisture resistance.', insp981: 'Biased 85/85 humidity + MBB dry-pack MSL 3.', why: 'Prevents reflow delamination on 32700 polymer.' }
+      ],
+      caseStudiesTitle: '1e. Real-World Tantalum Failure & Derating Case Studies',
+      caseStudiesCols: ['Discipline', 'Gate / Spec', 'Original Design', 'Failure / Audit Finding', 'Corrective Action'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: MnO₂ Low-Z Bus Ignition',
+          title: 'Scenario 1: CWR11 MnO₂ Capacitor Ignites on 28 V Bus With Zero Series Impedance',
+          visual: { src: './assets/ta03_pf_defects.jpg', title: 'MnO₂ Exothermic Scintillation Crater', caption: 'Inrush charging current (>40 A peak) ignited a CWR11 Surge Option B part on a low-Z 28 V bus.' },
+          baselineSummary: '28 V DC-DC input rail · CWR11 50 V MnO₂ (56% V_r) · Surge Option B · Bus impedance <0.05 Ω.',
+          targetSummary: 'Turn-on inrush caused dielectric scintillation; MnO₂ liberated oxygen and burned the PCB.',
+          impacts: [
+            { value: '56% V_r', label: 'Exceeded 50% L1 Limit' },
+            { value: '<0.05 Ω', label: 'Violated ≥0.3 Ω/V (8.4 Ω)' },
+            { value: 'Option B', label: 'Missed -55 °C Surge C' },
+            { value: 'SWITCH TO 32700', label: 'Or Add Soft-Start + Opt C' }
+          ],
+          changes: [
+            { tag: 'Design', subsystem: 'Power Rail Protection', from27: 'Direct MnO₂ across 28 V bus.', to981: 'Use MIL-PRF-32700 polymer + soft-start or ≥8.4 Ω limiting.', impact: 'Eliminates oxygen-driven ignition hazard.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Unbaked Polymer Reflow',
+          title: 'Scenario 2: MIL-PRF-32700 Polymer — ESR Jumps 6× After Reflow Without MSL Bake',
+          visual: { src: './assets/ta03_anatomy_surge.jpg', title: 'PEDOT Polymer Moisture Swelling', caption: '10 days floor exposure caused steam delamination between PEDOT and carbon layers.' },
+          baselineSummary: 'MIL-PRF-32700 Case D polymer · Left open on SMT feeder 240 hr (>168 hr MSL 3) before 230 °C reflow.',
+          targetSummary: 'Post-reflow ESR jumped from 35 mΩ to 220 mΩ and DCL tripped 3× spec limit.',
+          impacts: [
+            { value: '240 hr Open', label: 'Exceeded 168 hr MSL 3' },
+            { value: '6× ESR Spike', label: 'PEDOT Layer Delamination' },
+            { value: '3× DCL Drift', label: 'Reflow Steam Damage' },
+            { value: 'BAKE PER 033D', label: 'Dry-Cabinet + Pre-Reflow Bake' }
+          ],
+          changes: [
+            { tag: 'Process', subsystem: 'J-STD-033D MSL Control', from27: 'Treated polymer like MSL 1 MnO₂.', to981: 'Enforce ≤5% RH dry storage & bake before reflow.', impact: 'Preserves 35 mΩ ESR and low DCL.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: CLR79 Silver Migration',
+          title: 'Scenario 3: Legacy CLR79 Wet-Slug Silver Case Dendrite Short vs. CLR90 All-Ta',
+          visual: { src: './assets/ta03_pf_defects.jpg', title: 'CLR79 Silver Migration vs. CLR90 All-Tantalum', caption: 'AC ripple drove silver ion migration from CLR79 case to the sintered Ta anode.' },
+          baselineSummary: 'CLR79 wet-slug tantalum on noisy 15 V auxiliary rail with 1.2 V_pp AC ripple.',
+          targetSummary: '1,000-hr life test exhibited sudden short; DPA revealed silver dendrites from the Ag-plated case.',
+          impacts: [
+            { value: 'CLR79 Ag Case', label: 'Silver Migration Hazard' },
+            { value: '1.2 V_pp Ripple', label: 'Drove Ion Transport' },
+            { value: 'Short Circuit', label: 'Failed 1,000-hr Life' },
+            { value: 'USE CLR90/91', label: 'All-Tantalum Hermetic Case' }
+          ],
+          changes: [
+            { tag: 'Part Select', subsystem: 'MIL-PRF-39006 Upgrade', from27: 'CLR79 silver-lined case.', to981: 'Specify CLR90/91 all-tantalum case.', impact: '100% immune to silver migration.' }
+          ]
+        }
       ],
       keyNumbers: [
         { value: '≤ 50% V_r', label: 'MnO₂ Level 1 Voltage Limit' },
@@ -3552,7 +3696,115 @@
       principles: [
         { label: 'PME (123 / 55681) vs. BME (32535)', detail: 'PME uses AgPd/Pt inner electrodes with thicker BaTiO₃ layers (long space heritage). BME (MIL-PRF-32535) uses thin Ni inner electrodes co-fired in a reducing atmosphere for much higher CV/case size—requiring tight oxygen-vacancy re-oxidation control, Level T voltage conditioning, and ultrasonic/CSAM.' },
         { label: 'Class I (BP/NP0) vs. Class II (BX/X7R)', detail: 'Class I (BP/CG/NP0) has zero DC-bias capacitance drop, zero aging, and ±30 ppm/°C stability. Class II ferroelectric (BX/BR/X7R) can lose 30–70% of its nominal capacitance under rated DC bias, ages ~1–2.5% per decade-hour, and exhibits piezoelectric microphonics.' },
-        { label: 'Flex Cracking & Ultrasonic Screening', detail: 'Rigid BaTiO₃ bodies crack diagonally from termination edges under PCB flex/depaneling—often creating low-resistance internal shorts. MIL-PRF-123 Level T and MIL-PRF-32535 Level T mandate 100% ultrasonic (CSAM) inspection and DPA.' }
+        { label: 'Flex Cracking & Ultrasonic Screening', detail: 'Rigid BaTiO₃ bodies crack diagonally from termination edges under PCB flex/depaneling—often creating low-resistance internal shorts. MIL-PRF-123 Level T and MIL-PRF-32535 Level T mandate 100% ultrasonic (CSAM) inspection and DPA.' },
+        { label: 'Low-Voltage Humidity (1.5 V @ 85 °C/85% RH)', detail: 'Micro-cracks and surface contamination often pass 2× WVDC hi-pot tests (which burn off moisture) but fail under 1.5 V DC at 85 °C/85% RH via electrochemical migration shorts.' },
+        { label: 'MIL-PRF-49470 Stacked SMPS (J/L/N Leads)', detail: 'Large high-CV ceramic stacks (>1812/2220) crack from FR-4/polyimide CTE mismatch; MIL-PRF-49470 adds compliant SnPb J/L/N metal lead-frames to isolate the ceramic body from PCB flex.' },
+        { label: '0805 Threshold & Layout Orientation', detail: 'MIL-PRF-32535 Level T applies 100% C-SAM starting at 0805 and larger. Always orient MLCCs parallel to board-flex edges and keep ≥1206 away from depaneling tabs and mounting screws.' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/mlcc04_flex_crack_csam.jpg',
+          tag: 'Flex & C-SAM',
+          title: 'MLCC 45° Flex Cracks, Delamination (C-SAM) & BME vs. PME',
+          caption: 'Illustrates termination flex cracking, thermal-shock cracks, internal air-gap delaminations, and Ni BME vs. AgPd PME.'
+        },
+        {
+          src: './assets/mlcc04_dc_bias_curve.jpg',
+          tag: 'DC Bias & Specs',
+          title: 'Class I (C0G/BP) vs. Class II (X7R/BR) DC-Bias Roll-Off & Spec Map',
+          caption: 'Shows flat C0G stability vs. 30–70% X7R capacitance drop under DC bias across 55681, 123, 32535, and 49470.'
+        }
+      ],
+      passFailTitle: '1a-ii. Ceramic MLCC DPA & Ultrasonic (C-SAM) Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'Flex & C-SAM',
+          clause: 'MIL-PRF-32535 / 123 Level T',
+          fabOrigin: 'Board Flex / Kiln Binder Burnout',
+          src: './assets/mlcc04_flex_crack_csam.jpg',
+          title: 'Void-Free C-SAM & Intact Termination vs. 45° Flex Crack & Delamination',
+          passCriteria: '100% C-SAM clean (zero internal delamination >10% or knit-line voids), uniform Ni/SnPb barrier, zero micro-cracks.',
+          failCriteria: '45° shear crack from termination corner, internal delamination air-gap, or thermal-shock crack.'
+        },
+        {
+          category: 'DC Bias & Dielectric',
+          clause: 'EEE-INST-002 / 55681 / 32535',
+          fabOrigin: 'Ferroelectric Domain Saturation',
+          src: './assets/mlcc04_dc_bias_curve.jpg',
+          title: 'Class I (BP/C0G) & Derated Class II vs. Un-Derated X7R Capacitance Collapse',
+          passCriteria: '≤50% WVDC (DC + peak ripple) with effective C verified on vendor DC-bias curve at max operating T.',
+          failCriteria: 'Using Class II X7R/BR in timing/PLL loops or losing >60% C on DC-DC converter output rails.'
+        }
+      ],
+      comparisonTitle: '1b. MIL-PRF-55681 (CDR) vs. MIL-PRF-123 (PME) vs. MIL-PRF-32535 (BME) vs. 49470',
+      comparisonCols: ['Parameter', 'MIL-PRF-55681 (CDR)', 'MIL-PRF-123 (PME)', 'MIL-PRF-32535 (BME)', 'Spaceflight Impact'],
+      comparisonMatrix: [
+        { category: 'Electrode', param: 'Inner Electrode Material', spec27: 'PME (AgPd / Pt)', classB: 'PME (AgPd / Pt)', classS: 'BME (Nickel) + Re-ox anneal', severity: 'Material / Process', severityTone: 'process', delta: 'BME enables 3–10× higher CV in small cases.' },
+        { category: 'Screening', param: '100% Ultrasonic (C-SAM)', spec27: 'NOT included (unless SCD)', classB: '100% C-SAM (Level T)', classS: '100% C-SAM ≥0805 (Level T)', severity: 'Critical Blocker', severityTone: 'blocker', delta: '55681 CDR cannot substitute for 123/32535 Level T without CSAM.' },
+        { category: 'Screening', param: 'Voltage Conditioning', spec27: '100% (2× V_r @ 125 °C)', classB: '100% (2× V_r, tighter PDA)', classS: '100% Level T / M + LVH', severity: 'Test Addition', severityTone: 'test', delta: 'Eliminates oxygen-vacancy IR failures in BME.' },
+        { category: 'Screening', param: 'Low-Voltage Humidity (LVH)', spec27: 'Not in standard 55681', classB: '1.5 V @ 85 °C/85% RH', classS: '1.5 V @ 85 °C/85% RH (Level T)', severity: 'Test Addition', severityTone: 'test', delta: 'Catches low-voltage moisture shorts missed by hi-pot.' },
+        { category: 'Dielectric', param: 'DC Bias & Aging (Class II)', spec27: 'BX/BR: moderate loss', classB: 'BX/BP: proven stability', classS: 'X7R/BR: 30–70% DC loss', severity: 'Design Change', severityTone: 'design', delta: 'Always size decoupling using effective C at bias.' },
+        { category: 'Mechanical', param: 'Large Stack / Flex Mitigation', spec27: 'Rigid chip only', classB: 'Rigid chip (max 2220)', classS: 'Use MIL-PRF-49470 J/L/N lead', severity: 'Design Change', severityTone: 'design', delta: '49470 lead-frame absorbs PCB CTE/flex stress.' }
+      ],
+      inspectionTitle: '1d. MLCC Manufacturing, Screening & PBA Assembly Gates',
+      inspectionCols: ['Phase', 'Defect Caught', 'Mechanism', '55681 / Level M', '123 / 32535 Level T'],
+      inspectionMatrix: [
+        { phase: '1. Co-Fire & Re-Oxidation', feature: 'Delamination & O₂ Vacancies', physicalDelta: 'Binder burnout gas or under-reoxidized Ni BME.', insp27: 'Sample DPA only.', insp981: '100% C-SAM + Voltage Conditioning + IR.', why: 'Prevents time-dependent dielectric breakdown.' },
+        { phase: '2. Termination & Plating', feature: 'Ni Barrier & SnPb Finish', physicalDelta: 'Porous Ag/Cu termination leaches into SnPb solder.', insp27: 'TM 208/210 solderability.', insp981: 'SnPb (≥3% Pb) + DPA barrier thickness check.', why: 'Avoids pure-Sn whiskers and tombstoning.' },
+        { phase: '3. Group B/C Life & LVH', feature: '1.5 V Moisture Shorts', physicalDelta: 'Moisture bridges micro-fissures at low bias.', insp27: 'Standard TM 106.', insp981: '1.5 V @ 85/85 LVH + 1,000-hr Life Test.', why: 'Catches latent non-hermetic leakage.' },
+        { phase: '4. PBA Reflow & Depanel', feature: '45° Flex & Thermal Cracks', physicalDelta: 'Board bending near screws/tabs fractures BaTiO₃.', insp27: 'Visual/AOI.', insp981: 'Keep-out zones + ≤3 °C/s ramp + parallel layout.', why: 'Flex cracks become hard power-rail shorts.' }
+      ],
+      caseStudiesTitle: '1e. Real-World MLCC Failure & Derating Case Studies',
+      caseStudiesCols: ['Discipline', 'Gate / Spec', 'Initial Design', 'Failure / Audit Finding', 'Resolution'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: 1812 Flex Crack Short',
+          title: 'Scenario 1: 1812 X7R MLCC Placed Perpendicular Near Mounting Screw Shorts After Vibe',
+          visual: { src: './assets/mlcc04_flex_crack_csam.jpg', title: '45° Termination Flex Crack', caption: 'Cross-section revealed a classic 45° diagonal crack bridging opposite Ni electrodes.' },
+          baselineSummary: '1812 MIL-PRF-32535 10 µF 50 V on 12 V bus · Placed 3 mm from chassis standoff perpendicular to flex axis.',
+          targetSummary: 'Board passed room-temp ICT, then shorted (0.4 Ω) after 14 Grms vibe; DPA confirmed 45° flex crack.',
+          impacts: [
+            { value: '45° Crack', label: 'Classic Flex-Crack Signature' },
+            { value: '0.4 Ω Short', label: 'Bridged Internal Electrodes' },
+            { value: '1812 Body', label: 'High Flex Moment Near Screw' },
+            { value: 'ROTATE / 49470', label: 'Or Parallel 0805/1206 Array' }
+          ],
+          changes: [
+            { tag: 'Layout', subsystem: 'PCB Flex Mitigation', from27: '1812 perpendicular near standoff.', to981: 'Move ≥10 mm away, orient parallel, or use 49470 leaded stack.', impact: 'Eliminates flex-crack shorts.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: X7R DC-Bias Instability',
+          title: 'Scenario 2: LDO Oscillates Because 10 µF 16 V BME X7R Drops to 3.1 µF at 8 V',
+          visual: { src: './assets/mlcc04_dc_bias_curve.jpg', title: '69% Capacitance Loss Under 50% WVDC Bias', caption: 'Even at 50% derating (8 V on 16 V cap), thin-layer BME X7R lost 69% of nominal C.' },
+          baselineSummary: 'LDO requiring ≥4.7 µF effective output C · Designer selected 10 µF 16 V 0805 BME X7R at 8 V.',
+          targetSummary: 'LDO oscillated at -40 °C; effective C at 8 V + -40 °C was only 2.8 µF (-72%).',
+          impacts: [
+            { value: '-69% @ 8 V', label: 'DC-Bias Capacitance Roll-Off' },
+            { value: '2.8 µF Eff', label: 'Below 4.7 µF LDO Floor' },
+            { value: 'LDO Ringing', label: 'Phase Margin Collapsed' },
+            { value: 'UPSIZE / C0G', label: 'Use 2× 22 µF 25 V or Polymer' }
+          ],
+          changes: [
+            { tag: 'Design', subsystem: 'Effective Capacitance Audit', from27: 'Used nominal 10 µF datasheet value.', to981: 'Derate effective C using DC-bias + temp curve.', impact: 'Restores 60° LDO phase margin.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: 55681 Missing C-SAM',
+          title: 'Scenario 3: CDR34 (55681) Fails Thermal Shock With Internal Delamination',
+          visual: { src: './assets/mlcc04_flex_crack_csam.jpg', title: 'C-SAM Exposing Internal Delamination', caption: 'Upscreening C-SAM caught 8% lot delamination that 55681 Group A missed.' },
+          baselineSummary: 'CDR34BX104AKUS (MIL-PRF-55681 ER Level S) procured for Level 1 spaceflight without C-SAM.',
+          targetSummary: 'DPA & retro-active C-SAM showed internal air-gap delamination in 4 of 50 parts.',
+          impacts: [
+            { value: '8% Delam', label: 'Missed by 55681 Electrical' },
+            { value: 'No C-SAM', label: '55681 Omits 100% Ultrasonic' },
+            { value: 'High Risk', label: 'Thermal-Shock Blowout' },
+            { value: 'USE 123 / 32535', label: 'Mandatory Level T C-SAM' }
+          ],
+          changes: [
+            { tag: 'Procurement', subsystem: 'Spec Upgrade', from27: 'MIL-PRF-55681 CDR34.', to981: 'MIL-PRF-123 or 32535 Level T (100% C-SAM).', impact: 'Screens out 100% of delaminated chips.' }
+          ]
+        }
       ],
       keyNumbers: [
         { value: '≤ 50% WVDC', label: 'Level 1 DC + Peak Ripple Limit' },
@@ -3644,7 +3896,115 @@
       principles: [
         { label: 'QML-Q vs. QML-V vs. QML-Y vs. Class N', detail: 'QML-Q is standard military hermetic (Class B: no WLA, no PIND, 160-hr burn-in, PDA ≤ 5%). QML-V is spaceflight hermetic (Class S: WLA, 100% PIND, 2-axis X-ray, 240-hr burn-in, PDA ≤ 3%). QML-Y covers non-hermetic/flip-chip ceramic space ICs (e.g. CCGAs/FPGAs). Class N covers qualified plastic-encapsulated microcircuits (PEMs).' },
         { label: 'Hybrid Class H vs. Class K (38534)', detail: 'Class K mandates 100% Appendix C Element Evaluation (die & passive lot screening before assembly), 100% PIND, 100% X-ray, 320-hr cumulative burn-in (160 hr + 160 hr with Δ-drift), and RGA (TM 1018 ≤ 5,000 ppm H₂O). Class H omits full Class K element eval, PIND, and 320-hr burn-in.' },
-        { label: 'RHA Is Independent of QML-V', detail: 'Ordering a QML-V ("V") SMD part does NOT certify radiation hardness. Radiation Hardness Assurance (M/D/P/L/R/F/G/H) is a separate designator in the SMD PIN (e.g., 5962R0421501VXC).' }
+        { label: 'RHA Is Independent of QML-V', detail: 'Ordering a QML-V ("V") SMD part does NOT certify radiation hardness. Radiation Hardness Assurance (M/D/P/L/R/F/G/H) is a separate designator in the SMD PIN (e.g., 5962R0421501VXC).' },
+        { label: 'Wafer Lot Acceptance (WLA — TM 5007)', detail: 'Mandatory for QML-V (and Class K die), WLA tests a wafer sample via SEM step-coverage (TM 2018), gate-oxide breakdown, glassivation integrity, and bond-pull/metallization thickness before dicing.' },
+        { label: 'PIND (TM 2020) & 2-Axis X-Ray (TM 2012)', detail: 'Loose conductive solder balls, lid-seal weld splatter, or gold bond-wire clippings float freely in zero-G and short adjacent pins. QML-V & Class K enforce 100% PIND and 2-axis X-ray.' },
+        { label: 'RGA Internal Moisture (TM 1018 ≤ 5,000 ppm)', detail: 'Outgassing from conductive Ag-epoxy inside sealed hybrid cavities releases H₂O and NH₃. Class K requires Residual Gas Analysis (TM 1018) on every lot to prevent bond-pad corrosion.' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/qml05_v_vs_q_flow.jpg',
+          tag: 'QML-V vs QML-Q',
+          title: 'MIL-PRF-38535 QML-Q / 38534 Class H vs. QML-V / Class K Screening Flow',
+          caption: 'Highlights the extra spaceflight gates: WLA SEM, 100% PIND, 2-axis X-ray, 240/320-hr burn-in, PDA ≤3%, and RGA.'
+        },
+        {
+          src: './assets/qml05_hybrid_pf.jpg',
+          tag: 'Cavity Pass / Fail',
+          title: 'Hermetic Hybrid & IC Cavity Inspection: Class K/V Pass vs. PIND / RGA Fail',
+          caption: 'Shows clean cavity & intact Au bonds vs. loose PIND particle, lid-seal leak, and Ag-epoxy bleed.'
+        }
+      ],
+      passFailTitle: '1a-ii. QML Microcircuit & Hybrid Inspection Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'Cavity & PIND',
+          clause: 'MIL-STD-883 TM 2020 / 2012',
+          fabOrigin: 'Lid Seal Splatter / Wire Clip',
+          src: './assets/qml05_hybrid_pf.jpg',
+          title: 'Clean Cavity & Hermetic Seal vs. Loose PIND Particle & Epoxy Bleed',
+          passCriteria: 'Zero PIND detections (TM 2020), clean 2-axis X-ray, fine/gross leak pass (TM 1014), RGA ≤5,000 ppm H₂O.',
+          failCriteria: 'Loose conductive particle inside cavity, hermeticity leak, or conductive epoxy bleeding onto adjacent traces.'
+        },
+        {
+          category: 'Screening Flow',
+          clause: 'MIL-PRF-38535 / 38534 App C',
+          fabOrigin: 'WLA / Burn-In / RHA Lot',
+          src: './assets/qml05_v_vs_q_flow.jpg',
+          title: 'Full QML-V / Class K Space Flow vs. Un-Screened QML-Q / Class H',
+          passCriteria: 'WLA (TM 5007), 240/320-hr burn-in with PDA ≤3%, serialization, Δ-parameter drift check, and RHA code.',
+          failCriteria: 'Using QML-Q (no PIND/WLA, 5% PDA) or omitting RHA designator on spaceflight flight hardware.'
+        }
+      ],
+      comparisonTitle: '1b. MIL-PRF-38535 (QML-Q / V / Y / N) & MIL-PRF-38534 (Class H vs. K) Deltas',
+      comparisonCols: ['Requirement', 'QML-Q / Class H (Mil)', 'QML-Y / Class N (Non-Hermetic)', 'QML-V / Class K (Space)', 'Mission Assurance Impact'],
+      comparisonMatrix: [
+        { category: 'Wafer / Element', param: 'WLA & App C Element Eval', spec27: 'Not required (Q) / Partial (H)', classB: 'QML-Y full / Class N PEM eval', classS: '100% WLA (TM 5007) & App C', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Catches metallization thinning & die defects pre-assembly.' },
+        { category: 'Cavity / X-Ray', param: '100% PIND & 2-Axis X-Ray', spec27: 'Omitted in Q & H', classB: 'N/A (solid encapsulate)', classS: '100% PIND (TM 2020) + 2-Axis X-Ray', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Prevents zero-G loose-particle shorts.' },
+        { category: 'Burn-In & PDA', param: 'Burn-In Hours & PDA Limit', spec27: '160 hr · PDA ≤ 5%', classB: 'QML-Y: 240 hr · Class N: 160 hr', classS: '240 hr (V) / 320 hr (K) · PDA ≤ 3%', severity: 'Test Addition', severityTone: 'test', delta: 'Tighter PDA weeds out marginal wafer lots.' },
+        { category: 'Serialization', param: 'Part Serialization & Δ-Drift', spec27: 'Non-serialized (Q)', classB: 'QML-Y serialized', classS: '100% serialized + pre/post Δ-drift', severity: 'Test Addition', severityTone: 'test', delta: 'Tracks individual die drift across burn-in.' },
+        { category: 'Atmosphere', param: 'RGA Moisture Limit (TM 1018)', spec27: 'Optional / Group B', classB: 'bHAST + CSAM (Class N PEM)', classS: '≤ 5,000 ppm H₂O mandatory', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Prevents internal Al-pad corrosion inside sealed lids.' },
+        { category: 'Radiation', param: 'RHA Verification (TM 1019)', spec27: 'Independent PIN code', classB: 'Independent PIN code', classS: 'Must specify RHA (e.g., R=100k)', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'QML-V alone does NOT guarantee TID/SEE hardness.' }
+      ],
+      inspectionTitle: '1d. QML IC & Hybrid Lot-Acceptance Gates (WLA → Pre-Cap → Burn-In → QCI)',
+      inspectionCols: ['Gate', 'Defect Caught', 'Mechanism', 'QML-Q / Class H', 'QML-V / Class K (Space)'],
+      inspectionMatrix: [
+        { phase: '1. WLA & Element Eval', feature: 'Step Coverage & Die Bonds', physicalDelta: 'Thin metal or weak pad metallurgy.', insp27: 'Omitted / partial.', insp981: 'TM 5007 SEM + TM 2011/2019 lot eval.', why: 'Qualifies wafer & passive lots before sealing.' },
+        { phase: '2. Pre-Cap Visual (TM 2010)', feature: 'Wire Clearance, Bleed & Cracks', physicalDelta: 'Ag-epoxy bleed, sagging loops, passivation scratches.', insp27: 'Cond B visual.', insp981: '100% Cond A (Space) visual.', why: 'Last optical check before lid seal.' },
+        { phase: '3. PIND & X-Ray', feature: 'Loose Particles & Die Voids', physicalDelta: 'Lid weld splatter or solder balls.', insp27: 'Omitted.', insp981: '100% PIND (TM 2020) + 2-axis X-ray (TM 2012).', why: 'Zero loose particles in microgravity.' },
+        { phase: '4. Burn-In & RGA', feature: 'PDA >3% & Cavity Moisture', physicalDelta: 'Infant mortality & epoxy outgassing.', insp27: '160 hr, PDA ≤5%.', insp981: '240/320 hr, PDA ≤3% + TM 1018 RGA.', why: 'Certifies long-life space reliability.' }
+      ],
+      caseStudiesTitle: '1e. Real-World QML-Q/V & Hybrid Class H/K Assurance Scenarios',
+      caseStudiesCols: ['Discipline', 'Gate / Spec', 'Initial Assumption', 'Audit / DPA Finding', 'Disposition'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: QML-V Without RHA Code',
+          title: 'Scenario 1: QML-V SMD Procured With "-" Instead of "R" Fails 30 krad TID',
+          visual: { src: './assets/qml05_v_vs_q_flow.jpg', title: 'RHA Designator Independence in SMD PINs', caption: '5962-xxxxVXC guarantees Class S screening, NOT radiation hardness—only 5962RxxxxVXC includes RHA.' },
+          baselineSummary: 'BOM called out 5962-8957201VXC assuming "V" included 100 krad(Si) radiation hardness.',
+          targetSummary: 'Lot failed 30 krad(Si) ELDRS ground test because foundry lot had no RHA qualification.',
+          impacts: [
+            { value: 'No RHA Letter', label: 'Dash "-" = Un-Tested Rad' },
+            { value: '30 krad Fail', label: 'ELDRS Gain Collapse' },
+            { value: 'Costly Re-Buy', label: 'Required "R" PIN Lot' },
+            { value: 'AUDIT PIN', label: 'Verify 5th Char RHA Code' }
+          ],
+          changes: [
+            { tag: 'Procurement', subsystem: 'SMD PIN Verification', from27: '5962-8957201VXC.', to981: '5962R8957201VXC (100 krad RHA).', impact: 'Guarantees wafer-lot RHA compliance.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Hybrid Class H PIND Fail',
+          title: 'Scenario 2: Upscreened Class H DC-DC Hybrid Fails 100% PIND With Weld Splatter',
+          visual: { src: './assets/qml05_hybrid_pf.jpg', title: 'Loose Seam-Weld Particle Inside Hybrid Cavity', caption: 'X-ray & PIND upscreening caught a 150 µm Kovar weld sphere inside a Class H converter.' },
+          baselineSummary: '38534 Class H hybrid DC-DC converter upscreened for Level 2 flight via TM 2020 PIND.',
+          targetSummary: '4 of 15 units failed PIND; decapsulation confirmed loose seam-weld splatter balls.',
+          impacts: [
+            { value: '27% PIND Fail', label: '4 of 15 Units Rejected' },
+            { value: '150 µm Sphere', label: 'Conductive Lid Splatter' },
+            { value: 'Zero-G Short', label: 'Bridges Input/Output Pins' },
+            { value: 'BUY CLASS K', label: 'Mandatory 100% PIND + X-Ray' }
+          ],
+          changes: [
+            { tag: 'Screening', subsystem: 'MIL-PRF-38534 Class K', from27: 'Class H (no factory PIND).', to981: 'Procure Class K or enforce 100% PIND + 2-axis X-ray.', impact: 'Eliminates loose-particle shorts.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: Hybrid RGA >5,000 ppm H₂O',
+          title: 'Scenario 3: Sealed Hybrid Fails TM 1018 RGA at 14,200 ppm H₂O Due to Under-Cured Epoxy',
+          visual: { src: './assets/qml05_hybrid_pf.jpg', title: 'Internal Moisture & Al Bond-Pad Corrosion', caption: 'Under-baked Ag-epoxy outgassed moisture after seam welding, exceeding the 5,000 ppm limit.' },
+          baselineSummary: 'Custom hybrid module · Group B TM 1018 RGA sample after 160-hr burn-in.',
+          targetSummary: 'RGA measured 14,200 ppm H₂O (nearly 3× the 5,000 ppm limit) + 800 ppm NH₃.',
+          impacts: [
+            { value: '14,200 ppm', label: '2.8× Above 5,000 ppm Limit' },
+            { value: 'Al Corrosion', label: 'Bond-Pad Attack Risk' },
+            { value: 'Under-Cured', label: 'Skipped Pre-Seal Vac Bake' },
+            { value: 'REJECT LOT', label: 'Enforce Pre-Seal Vac Bake' }
+          ],
+          changes: [
+            { tag: 'Process', subsystem: 'Pre-Seal Vacuum Bake', from27: 'Short air bake before lid seal.', to981: 'Extended vacuum bake + mandatory TM 1018 RGA.', impact: 'Keeps cavity H₂O <1,000 ppm.' }
+          ]
+        }
       ],
       keyNumbers: [
         { value: '240 hr · PDA ≤ 3%', label: 'QML-V Burn-In & Lot Reject Limit' },
@@ -4980,7 +5340,113 @@
       principles: [
         { label: 'Swept vs. Unswept Quartz', detail: 'Natural/unswept synthetic quartz contains Al³⁺/alkali impurities that migrate under ionizing radiation, causing large permanent frequency drift (tens of ppm). Spaceflight Class S oscillators require electro-diffused swept quartz blanks.' },
         { label: 'Class B vs. Class S (55310)', detail: 'Class S mandates 100% Element Evaluation, swept quartz, 100% PIND (TM 2020), 2-axis X-ray, extended aging/burn-in (240+ hr with Δf/f drift limits), and Group B/C RGA (≤5,000 ppm H₂O).' },
-        { label: 'Shock, Vibration & Phase Noise', detail: 'Launch random vibration can fracture cantilevered quartz blanks or degrade phase noise via g-sensitivity (typically 1–2 ppb/g); verify TM 2002/2007/514.8 margins.' }
+        { label: 'Shock, Vibration & Phase Noise', detail: 'Launch random vibration can fracture cantilevered quartz blanks or degrade phase noise via g-sensitivity (typically 1–2 ppb/g); verify TM 2002/2007/514.8 margins.' },
+        { label: 'Active Oscillator IC Radiation Hardness', detail: 'Swept quartz only protects the resonator blank—the internal CMOS/bipolar sustaining & divider IC inside the 55310 package still requires TID and Single-Event Latchup (SEL) verification.' },
+        { label: 'Cold Start-Up (-55 °C) & Activity Dips', detail: 'High quartz motional resistance (ESR) at -55 °C or coupled spurious modes ("activity dips") can prevent oscillation start-up if negative-resistance margin is <5×.' },
+        { label: 'Hermeticity, RGA & Mass Loading', detail: 'Even a 10⁻⁷ atm·cc/s fine leak or conductive-epoxy outgassing deposits micrograms of moisture/organics onto the quartz electrode—causing sudden frequency jumps.' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/xo13_quartz_anatomy.jpg',
+          tag: 'Oscillator Cutaway',
+          title: 'MIL-PRF-55310 Seam-Welded Oscillator: Swept Quartz, Mounts & ASIC',
+          caption: 'Illustrates AT-cut swept quartz blank, conductive epoxy/clip mounts, oscillator IC, N₂ backfill, and drift paths.'
+        },
+        {
+          src: './assets/xo13_pf_defects.jpg',
+          tag: 'DPA Pass / Fail',
+          title: 'Oscillator DPA: Compliant Class S vs. Quartz Micro-Crack & PIND Splatter',
+          caption: 'Compares clean swept quartz & mounts against fractured quartz blank, epoxy bleed, and seam-weld PIND spheres.'
+        }
+      ],
+      passFailTitle: '1a-ii. MIL-PRF-55310 Crystal Oscillator DPA Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'Quartz & PIND',
+          clause: 'MIL-PRF-55310 Class S',
+          fabOrigin: 'Blank Mount / Seam Weld',
+          src: './assets/xo13_pf_defects.jpg',
+          title: 'Swept Quartz & Clean Mounts vs. Blank Micro-Crack & Seam-Weld PIND',
+          passCriteria: 'Swept synthetic quartz, clean Ag-epoxy/clip mounts, zero PIND particles (TM 2020), and RGA ≤5,000 ppm H₂O.',
+          failCriteria: 'Quartz blank micro-crack, epoxy bleed onto active electrode area, or loose seam-weld PIND particle.'
+        },
+        {
+          category: 'Aging & Rad',
+          clause: 'MIL-PRF-55310 / TM 1019',
+          fabOrigin: 'Quartz Impurity / Active IC',
+          src: './assets/xo13_quartz_anatomy.jpg',
+          title: '240+ hr Aging Stabilization & Swept Quartz vs. Unswept TID Drift',
+          passCriteria: '240+ hr burn-in meeting Δf/f aging slope, ≥5× cold (-55 °C) start-up margin, and RHA-verified internal IC.',
+          failCriteria: 'Unswept quartz drifting >10 ppm under TID, cold start-up stall, or activity-dip mode jump.'
+        }
+      ],
+      comparisonTitle: '1b. MIL-PRF-55310 Class B vs. Class S (Space) Requirements',
+      comparisonCols: ['Requirement', 'MIL-PRF-55310 Class B', 'Inspection / Method', 'MIL-PRF-55310 Class S (Space)', 'Engineering Impact'],
+      comparisonMatrix: [
+        { category: 'Quartz Blank', param: 'Quartz Crystal Material', spec27: 'Unswept or swept synthetic', classB: 'Lot traceability', classS: 'Mandatory Electro-Diffused Swept Quartz', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Eliminates Al³⁺/alkali migration frequency drift under TID.' },
+        { category: 'Screening', param: 'Element Evaluation & PIND', spec27: 'Standard screening; PIND optional', classB: '2-axis X-ray optional', classS: '100% Element Eval + 100% PIND + 2-Axis X-Ray', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Loose particles damp quartz oscillation or short IC.' },
+        { category: 'Aging / Burn-In', param: 'Burn-In & Aging Stabilization', spec27: '160 hr burn-in (typical)', classB: 'Pre/post Δf/f check', classS: '240+ hr burn-in with strict Δf/f aging slope', severity: 'Test Addition', severityTone: 'test', delta: 'Stabilizes mount stress and outgassing drift.' },
+        { category: 'Atmosphere', param: 'Hermeticity & RGA (TM 1018)', spec27: 'Fine/gross leak (TM 1014)', classB: 'RGA optional', classS: 'TM 1014 + Group B/C RGA ≤ 5,000 ppm H₂O', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Prevents quartz mass-loading frequency jumps.' },
+        { category: 'Mechanical', param: 'Shock, Vibe & g-Sensitivity', spec27: 'TM 2002 / 2007', classB: 'Standard 1–2 ppb/g', classS: 'Verify launch random vibe phase-noise & mounts', severity: 'Design Change', severityTone: 'design', delta: 'Prevents PLL unlock during launch.' }
+      ],
+      inspectionTitle: '1d. Crystal Oscillator Screening & DPA Gates',
+      inspectionCols: ['Stage', 'Feature / Defect', 'Mechanism', 'Class B', 'Class S (Space)'],
+      inspectionMatrix: [
+        { phase: '1. Quartz Blank & Mount', feature: 'Swept Blank & Epoxy Cure', physicalDelta: 'Unswept impurities drift in TID; epoxy bleed damps Q.', insp27: 'Standard crystal lot.', insp981: 'Swept quartz cert + App C pre-cap visual.', why: 'Preserves ppm stability over 15-yr orbit.' },
+        { phase: '2. Seam Weld & Seal', feature: 'Weld Splatter & Leak', physicalDelta: 'Weld spheres trigger PIND; leaks shift frequency.', insp27: 'TM 1014 leak only.', insp981: '100% PIND + 2-axis X-ray + TM 1018 RGA.', why: 'Zero cavity debris or moisture.' },
+        { phase: '3. Aging & Temp Sweep', feature: 'Activity Dips & Cold Start', physicalDelta: 'Spurious mode coupling at -55 °C.', insp27: '160 hr burn-in.', insp981: '240+ hr burn-in + tight ΔT/Δf sweep.', why: 'Guarantees PLL lock at all temperatures.' }
+      ],
+      caseStudiesTitle: '1e. Real-World Crystal Oscillator Failure & Screening Scenarios',
+      caseStudiesCols: ['Discipline', 'Gate / Spec', 'Baseline', 'Finding', 'Corrective Action'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: Unswept Quartz TID Drift',
+          title: 'Scenario 1: Class B Oscillator With Unswept Quartz Drifts +45 ppm at 25 krad(Si)',
+          visual: { src: './assets/xo13_quartz_anatomy.jpg', title: 'Radiation-Induced Impurity Migration in Unswept Quartz', caption: 'Al³⁺ hole trapping shifted resonant frequency +45 ppm, breaking S-band transponder lock.' },
+          baselineSummary: 'MIL-PRF-55310 Class B 24 MHz XO (unswept quartz) used in LEO payload.',
+          targetSummary: 'At 25 krad(Si), frequency shifted +45 ppm (exceeding ±20 ppm PLL capture range).',
+          impacts: [
+            { value: '+45 ppm Shift', label: 'At 25 krad(Si) TID' },
+            { value: 'Unswept Blank', label: 'Al³⁺ Impurity Migration' },
+            { value: 'PLL Unlock', label: 'Lost RF Link' },
+            { value: 'SPEC CLASS S', label: 'Mandatory Swept Quartz' }
+          ],
+          changes: [
+            { tag: 'Procurement', subsystem: '55310 Class S Upgrade', from27: 'Class B unswept quartz.', to981: 'Class S swept synthetic quartz + RHA IC.', impact: 'Holds <2 ppm TID drift.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Seam-Weld PIND Failure',
+          title: 'Scenario 2: 5×7 mm Ceramic XO Fails PIND With 90 µm Seam-Weld Sphere',
+          visual: { src: './assets/xo13_pf_defects.jpg', title: 'Loose Seam-Weld Particle Inside 5×7 mm Cavity', caption: 'Micro-particle bounced onto the quartz blank during PIND, damping oscillation.' },
+          baselineSummary: '5×7 mm seam-welded XO lot undergoing incoming 100% PIND.',
+          targetSummary: '3 units failed PIND; X-ray/decap revealed 90 µm AuSn/Kovar weld splatter.',
+          impacts: [
+            { value: '90 µm Sphere', label: 'Seam-Weld Splatter' },
+            { value: 'Damped Q', label: 'Intermittent Dropout' },
+            { value: '100% PIND', label: 'Caught Pre-Board Mount' },
+            { value: 'CLASS S / PIND', label: 'Never Skip PIND on XOs' }
+          ],
+          changes: [
+            { tag: 'Screening', subsystem: 'TM 2020 PIND Gate', from27: 'Sample visual only.', to981: '100% PIND + 2-axis X-ray.', impact: 'Prevents intermittent orbital clock dropouts.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: Cold (-55 °C) Activity Dip',
+          title: 'Scenario 3: Oscillator Fails to Start at -55 °C Due to Quartz Activity Dip',
+          visual: { src: './assets/xo13_pf_defects.jpg', title: 'Ag-Epoxy Bleed & Spurious Mode Coupling', caption: 'Excess conductive epoxy damped Q at -55 °C, dropping negative-resistance margin below 1×.' },
+          baselineSummary: '40 MHz XO passed +25 °C and +125 °C electrical tests.',
+          targetSummary: 'Failed to start at -55 °C thermal-vac soak due to activity dip & epoxy bleed.',
+          impacts: [
+            { value: '-55 °C Stall', label: 'Zero Clock Output' },
+            { value: 'Epoxy Bleed', label: 'Damped Blank Q' },
+            { value: '<1× Margin', label: 'Required ≥5× Margin' },
+            { value: 'SWEEP TEMP', label: 'Full -55/+125 °C Step Sweep' }
+          ],
+          changes: [
+            { tag: 'Testing', subsystem: 'Cold Start-Up Verification', from27: 'Tested only at 3 endpoints.', to981: 'Fine-step (-55 to +125 °C) sweep + DPA mount check.', impact: 'Eliminates cold-start stalls.' }
+          ]
+        }
       ],
       keyNumbers: [
         { value: 'Swept Quartz', label: 'Mandatory for Radiation Stability' },
@@ -5957,6 +6423,1049 @@
         'Applying Al-Cu EM limits (5×10⁵ A/cm²) to legacy Pure Al or Al-1%Si dice (limited to 2×10⁵ A/cm²).',
         'Checking only J_avg on low-duty-cycle pulsed drivers while ignoring J_RMS Joule self-heating.',
         'Using mechanical cross-section polishing on soft Al traces, which smears metal across the step and hides thinning.'
+      ]
+    },
+    {
+      id: 'ipc6012-class3-lot-acceptance',
+      hasIpc6012Calc: true,
+      tabLabel: 'IPC-6012 Class 3 & 3/A',
+      eyebrow: 'PCB FABRICATION · COUPONS · IST · SPACE ADDENDUM',
+      title: 'IPC-6012 Class 3 & Space Addendum (3/A): Coupons, IST, Microsections & Lot Acceptance',
+      subtitle: 'Complete production-panel vs. lot-sample acceptance criteria, microsection pass/fail limits, Interconnect Stress Testing (IST), PCB fab defect root causes, and IPC-6012ES Space Addendum deltas.',
+      summary: 'High-reliability Class 3 and Space Addendum (3/A) printed boards are qualified per lot and per panel using sacrificial IPC-2221/2222 test coupons and destructive board DPA—catching plating voids, inner-layer separation (ICD), resin smear, thin wrap copper, and microvia target-pad cracks before flight assembly.',
+      passFailTitle: '1a-ii. Precap-Style Visual Pass / Fail Inspection Atlas (Coupons, Microsections & ENIG)',
+      comparisonTitle: '1b. IPC-6012 Class 3 vs. Space Addendum (3/A) Lot Acceptance & Microsection Criteria',
+      comparisonCols: ['Requirement / Parameter', 'IPC-6012 Class 3 Baseline', 'Class 3 Verification / Note', 'Space Addendum (IPC-6012ES 3/A)', 'Engineering Delta & Reject Impact'],
+      inspectionTitle: '1d. PCB Fabrication Process Map: Where Lot-Acceptance Defects Originate & How Coupons Catch Them',
+      inspectionCols: ['Fab Stage', 'Feature / Defect Origin', 'Process Failure Mechanism', 'Class 3 Coupon / Inspection Gate', 'Space 3/A Extra Gate & Reject Rule'],
+      caseStudiesTitle: '1e. Real-World Lot Acceptance & DPA Reject Case Studies (IPC-6012 Class 3 & 3/A)',
+      caseStudiesCols: ['Discipline', 'Sub-Process / Gate', 'Nominal / Assumed State', 'Lot-Acceptance Finding (Coupon / IST / DPA)', 'Engineering Rationale & Lot Disposition'],
+      keyNumbers: [
+        { value: '25 µm / 20 µm', label: 'Min PTH Cu Plating (Avg / Min) Class 3 · 3/A: Zero Voids' },
+        { value: '100% Per-Panel', label: 'Coupon A/B Microsection (As-Rec + Thermal Stress) for 3/A' },
+        { value: '10% ΔR Fail', label: 'IST (TM 2.6.26) & Thermal Shock Resistance Threshold' },
+        { value: '≥ 50 µm / 0', label: 'Space 3/A Internal Annular Ring & Zero Barrel Cracks/Voids' }
+      ],
+      principles: [
+        'Class 3 vs. Space Addendum (IPC-6012E / IPC-6012ES 3/A): Class 3 governs high-reliability avionics/defense PCBs where downtime is unacceptable; Space Addendum 3/A adds zero-void PTH plating, ≥50 µm (2 mil) internal annular ring, mandatory 100% per-panel Coupon A/B microsectioning, and sacrificial board DPA.',
+        'Per-Panel vs. Sample-Based Lot Acceptance (Tables 4-1 / 4-2, C=0): Under Class 3, Coupon A/B microsections may be sampled per lot (C=0 AQL) if SPC is approved, whereas Space 3/A requires Coupon A/B on EVERY production panel (both corners). Electrical continuity/isolation is 100% per-board; solderability, peel strength, and cleanliness are per-lot C=0.',
+        'Why Coupons Sit on Panel Corners: Copper plating thickness drops at panel edges/corners (high current-density thief/throwing-power effects) and lamination registration skew is worst at corners—so Coupon A/B/D on opposite corners bound the worst-case flight board.',
+        'As-Received vs. Thermal Stress (288 °C Solder Float / 6× Reflow): As-received microsections measure plating thickness and drill quality; thermally stressed coupons (TM 2.6.8, 288 °C × 10 s or 6× lead-free/SnPb reflow) force Z-axis CTE expansion (60 ppm/°C resin vs. 17 ppm/°C Cu) to expose latent barrel cracks, knee cracks, and ICD.',
+        'IST (IPC-TM-650 2.6.26) Physics: Unlike a 10 s solder float, IST cycles DC Joule heating through Coupon D daisy-chains (25 °C ↔ 150 °C for 500+ cycles after 3×/6× reflow preconditioning), catching weak electroless-to-foil ICD bonds and stacked microvia interface fatigue via >10% ΔR rise.',
+        'Sacrificial Board DPA (3/A): Space Addendum 3/A often requires sacrificing 1 populated/bare production board per lot (in addition to rail coupons) to microsection actual flight-grid BGAs, blind/buried vias, and stacked microvias where coupon geometry cannot replicate local copper density.'
+      ],
+      families: [
+        {
+          title: 'Coupon A/B: PTH & Microvia Microsection (TM 2.1.1 / 2.6.8)',
+          methods: [
+            { label: 'IPC-TM-650 2.1.1', action: 'method', std: 'IPC', q: '6012' }
+          ],
+          stress: 'As-received + 288 °C 10 s solder float (or 6× reflow) thermal stress cross-section of plated through-holes, blind/buried vias, and microvias.',
+          catches: 'Thin Cu (<25 µm avg / 20 µm min), barrel/corner cracks, plating voids, resin smear/ICD, wicking (>80 µm Class 3 / >50 µm 3/A), and etchback out-of-spec.',
+          whenToUse: 'Per-lot (C=0) for Class 3; mandatory 100% per-panel (2 opposite corners) for Space Addendum 3/A.'
+        },
+        {
+          title: 'Coupon D: Interconnect Stress Testing — IST (TM 2.6.26)',
+          methods: [
+            { label: 'IPC-TM-650 2.6.26', action: 'method', std: 'IPC', q: '6012' }
+          ],
+          stress: '3× or 6× reflow preconditioning followed by 500+ DC Joule-heating thermal cycles (25 °C ↔ 150 °C) monitoring sense-net & power-net resistance.',
+          catches: 'Latent Inner-Layer Separation (ICD), microvia target-pad interface cracking, and PTH knee fatigue missed by static 288 °C float.',
+          whenToUse: 'Per-lot C=0 (typically 2–6 coupons/lot) for high-layer-count (≥10L), HDI microvia, or Space 3/A lots.'
+        },
+        {
+          title: 'Sacrificial Board DPA (Flight-Board Destructive Audit)',
+          methods: [
+            { label: 'IPC-6012ES (Space)', action: 'method', std: 'IPC', q: '6012' }
+          ],
+          stress: 'Sectioning actual flight-pattern BGA fanout vias, stacked microvias, and dense power planes on 1 sacrificial board from the lot.',
+          catches: 'Local plating starvation in dense BGA arrays, resin-starved prepreg voids, and wrap-copper delamination not seen on edge coupons.',
+          whenToUse: 'Required by Space Addendum 3/A and high-reliability NASA/DoD SCDs on every production lot.'
+        },
+        {
+          title: '100% Electrical Test & Cleanliness (ROSE / Ion Chromatography)',
+          methods: [
+            { label: 'IPC-TM-650 2.3.25', action: 'method', std: 'IPC', q: '6012' }
+          ],
+          stress: '100% flying-probe or bed-of-nails netlist continuity/isolation (≥100 MΩ) + ionic contamination audit (ROSE ≤1.56 µg/cm² NaCl eq. or IC).',
+          catches: 'Etch shorts/opens, inner-layer copper slivers, and corrosive plating/HASL/etchant residues that drive CAF growth.',
+          whenToUse: '100% per-board for electrical test; per-lot sample (min 1–2 boards) for ROSE / IC cleanliness.'
+        },
+        {
+          title: 'Coupon S & P: Solderability, Peel Strength & 5× Rework Sim',
+          methods: [
+            { label: 'J-STD-003 (Solderability)', action: 'method', std: 'IPC', q: '003' }
+          ],
+          stress: 'Steam-aged (8 hr) dip-and-look / wetting balance on Coupon S, 90° copper peel test (≥0.70 N/mm), and 5× hand-solder rework simulation (3/A).',
+          catches: 'ENIG Black Pad (hyper-corroded Ni), oxidized OSP/HASL, weak oxide/prepreg peel bond, and pad lifting during flight rework.',
+          whenToUse: 'Per-lot C=0 sample testing prior to releasing flight boards to SMT/PBA assembly.'
+        },
+        {
+          title: 'Coupon E / H & Space Outgassing (MIR, DWV & ASTM E595)',
+          methods: [
+            { label: 'ASTM E595 (Outgassing)', action: 'method', std: 'NASA', q: 'E595' }
+          ],
+          stress: 'Moisture & Insulation Resistance (MIR), Dielectric Withstanding Voltage (DWV), and vacuum outgassing (TML ≤1.0%, CVCM ≤0.10%).',
+          catches: 'Conductive Anodic Filament (CAF) susceptibility, solder-mask dielectric breakdown, and uncured resin/mask outgassing in space.',
+          whenToUse: 'Lot/material qualification and Space Addendum 3/A lot acceptance.'
+        }
+      ],
+      visualGallery: [
+        {
+          src: './assets/ipc6012_panel_coupons.jpg',
+          tag: 'Panel & Coupons',
+          title: 'Production Panel Layout: Corner Coupon A/B/D/S/Z/W Placement',
+          caption: 'Shows why IPC-2221/2222 coupons sit on opposite panel corners—capturing worst-case Cu plating throwing power and lamination registration.'
+        },
+        {
+          src: './assets/ipc6012_microsection_defects.jpg',
+          tag: 'Microsection',
+          title: 'PTH & Stacked Microvia Microsection: Class 3 vs. Space 3/A Pass/Fail',
+          caption: 'Illustrates ≥25/20 µm PTH Cu, ≥50 µm 3/A internal annular ring, ICD separation, plating voids, knee cracks, wicking, and microvia pad cracks.'
+        },
+        {
+          src: './assets/ipc6012_ist_thermal_cycle.jpg',
+          tag: 'IST (TM 2.6.26)',
+          title: 'Interconnect Stress Testing (IST): 25↔150 °C Cycling & 10% ΔR Limit',
+          caption: 'Compares DC Joule-heating thermal cycles on Coupon D, showing healthy >500-cycle pass vs. early <200-cycle latent ICD failure.'
+        }
+      ],
+      passFailPlates: [
+        {
+          category: 'PTH Plating',
+          clause: 'IPC-6012 §3.6.2 / 3/A',
+          fabOrigin: 'Step 5: Acid Cu Electroplating',
+          src: './assets/ipc6012_pf_pth_plating.jpg',
+          title: 'PTH Copper Barrel Thickness & Plating Voids (Coupon A/B)',
+          passCriteria: '≥ 25 µm (1.0 mil) avg and ≥ 20 µm (0.8 mil) min barrel Cu across 3 measurements/wall; ZERO voids in Space 3/A.',
+          failCriteria: 'Any wall < 20 µm min, knee constriction (16 µm), or any plating void in 3/A (Class 3 allows max 1 minor void ≤ 5% wall, never at foil interface).'
+        },
+        {
+          category: 'ICD & Desmear',
+          clause: 'IPC-6012 §3.6.2.11 / 3/A',
+          fabOrigin: 'Step 4: KMnO₄ / Plasma Desmear',
+          src: './assets/ipc6012_pf_icd_smear.jpg',
+          title: 'Inner-Layer Separation (ICD) & Resin Smear vs. 3-Point Foil Bond',
+          passCriteria: 'Clean 3-point Cu-to-Cu foil bond with positive etchback (5–50 µm 3/A) and zero dark epoxy smear or hairline gap.',
+          failCriteria: 'Any resin smear or hairline ICD separation at inner-layer foil interface (even if it only appears after 288 °C float or IST).'
+        },
+        {
+          category: 'Annular Ring',
+          clause: 'IPC-6012 §3.6.2.1 / 3/A',
+          fabOrigin: 'Step 2 & 3: Lamination Skew + CNC Drill',
+          src: './assets/ipc6012_pf_annular_ring.jpg',
+          title: 'Internal & External Annular Ring Concentricity vs. Pad Breakout',
+          passCriteria: 'Internal annular ring ≥ 25 µm (1.0 mil) Class 3 or ≥ 50 µm (2.0 mil) Space 3/A; external supported pad ≥ 50 µm.',
+          failCriteria: 'Drill tangency, pad breakout, or internal ring < 50 µm on Space 3/A (corner coupons catch worst press skew).'
+        },
+        {
+          category: 'HDI & Microvia',
+          clause: 'IPC-6012 §3.6.2.15 / 3/A',
+          fabOrigin: 'Step 3 & 6: Laser Drill + Cu Via Fill',
+          src: './assets/ipc6012_pf_microvia_wrap.jpg',
+          title: 'Stacked Microvia Target-Pad Integrity & Via-in-Pad Wrap Copper',
+          passCriteria: 'Void-free Cu fill, intact target-pad bond after 6× reflow (1000× SEM), and ≥ 15–20 µm continuous wrap Cu (3/A).',
+          failCriteria: 'Hairline target-pad crack, central keyhole void, or wrap-copper seam/separation (causes BGA pad lift).'
+        },
+        {
+          category: 'Thermal Stress',
+          clause: 'IPC-TM-650 2.6.8 / 3/A',
+          fabOrigin: 'Step 2 & 3: Press Cure + Drill',
+          src: './assets/ipc6012_pf_wicking_delam.jpg',
+          title: 'Wicking & Post-288 °C Thermal-Stress Laminate Delamination',
+          passCriteria: 'Wicking ≤ 80 µm (Class 3) or ≤ 50 µm (Space 3/A), zero laminate blisters, and zero measling after 288 °C float.',
+          failCriteria: 'Cu wicking > 80 µm (Class 3) / > 50 µm (3/A) along fractured glass fibers, or any post-stress resin delamination.'
+        },
+        {
+          category: 'Final Finish',
+          clause: 'J-STD-003 / IPC-4552',
+          fabOrigin: 'Step 7: ENIG Immersion Au Bath',
+          src: './assets/ipc6012_pf_enig_blackpad.jpg',
+          title: 'ENIG Ni-P / Au Interface (Normal Wetting vs. Black Pad Corrosion)',
+          passCriteria: 'Uniform 3–6 µm Ni-P + 0.05–0.12 µm Au with ≥ 95% solder wetting on steam-aged Coupon S (and 5× rework pass).',
+          failCriteria: 'Hyper-corroded Ni-P grain-boundary spikes ("Black Pad") or < 95% dewetting on Coupon S.'
+        }
+      ],
+      comparisonMatrix: [
+        {
+          category: 'Lot Sampling (Panel vs. Lot)',
+          param: 'Coupon A/B Microsection Frequency',
+          spec27: 'Per-lot C=0 sample (min 1–2 panels/lot with SPC)',
+          classB: 'As-received + 288 °C thermal stress on sample panels',
+          classS: '100% EVERY production panel (2 opposite corners)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Space 3/A prohibits sampling for PTH microsections; every panel is sectioned.'
+        },
+        {
+          category: 'Lot Sampling (Panel vs. Lot)',
+          param: 'Sacrificial Flight Board DPA',
+          spec27: 'Not required (coupons suffice unless specified)',
+          classB: 'Optional on complex HDI / BGA designs',
+          classS: 'Mandatory 1 sacrificial board/lot (3/A DPA)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Verifies actual BGA fanout & stacked microvias inside the active circuit area.'
+        },
+        {
+          category: 'Lot Sampling (Panel vs. Lot)',
+          param: 'Electrical Continuity & Isolation',
+          spec27: '100% of boards (netlist verified)',
+          classB: '100% per-board flying probe / fixture (≥100 MΩ)',
+          classS: '100% per-board + Coupon E/H MIR & DWV lot audit',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Zero unverified boards may ship under either Class 3 or 3/A.'
+        },
+        {
+          category: 'Lot Sampling (Panel vs. Lot)',
+          param: 'Solderability, Cleanliness & Peel',
+          spec27: 'Per-lot C=0 sample (Table 4-1 / 4-2)',
+          classB: 'Coupon S (J-STD-003) + ROSE (≤1.56 µg/cm²) + Peel',
+          classS: 'Per-lot C=0 + Ion Chromatography + 5× Rework Sim',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: '3/A adds 5× hand-rework thermal simulation and tighter ionic limits.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'PTH Copper Barrel Thickness',
+          spec27: '≥ 25 µm (1.0 mil) avg · ≥ 20 µm (0.8 mil) min',
+          classB: '25 µm avg / 20 µm min (single-point low = reject)',
+          classS: '≥ 25 µm avg / 20 µm min; NO localized thin-wall <20 µm',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Measured at 3 points per barrel wall on both sides of the hole.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'PTH Barrel & Knee Plating Voids',
+          spec27: 'Class 3: max 1 void/panel ≤5% of wall, ≤3 holes',
+          classB: 'Strictly zero voids at inner-layer foil interfaces',
+          classS: 'ZERO voids permitted anywhere in PTH/via (3/A)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Any single plating void in a Space 3/A microsection rejects the panel/lot.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Internal Annular Ring (After Drill)',
+          spec27: '≥ 25 µm (1.0 mil) min internal annular ring',
+          classB: '90° drill breakout allowed? NO (0 breakout)',
+          classS: '≥ 50 µm (2.0 mil) min internal annular ring (3/A)',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Space 3/A doubles internal annular ring requirement to 2.0 mil.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'External Annular Ring (Supported)',
+          spec27: '≥ 50 µm (2.0 mil) min external annular ring',
+          classB: 'No breakout; 20% pad reduction for etch/pits',
+          classS: '≥ 50 µm (2.0 mil) + zero solder-mask encroachment',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'External pads must preserve full solder fillet land.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Wicking (Cu Migration into Glass)',
+          spec27: '≤ 80 µm (3.1 mil) max wicking (Class 3)',
+          classB: 'Must not violate min conductor spacing',
+          classS: '≤ 50 µm (2.0 mil) max wicking (Space 3/A)',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Excessive wicking indicates aggressive drill/desmear fracturing glass bundles.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Etchback / Resin Recession',
+          spec27: 'Positive etchback: 5–80 µm (Class 3)',
+          classB: 'Resin recession max 80 µm after thermal stress',
+          classS: 'Positive etchback 5–50 µm; 3-point foil contact',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Negative etchback / resin smear blocks 3-point foil-to-barrel grip.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Barrel / Knee / Foil Cracks & ICD',
+          spec27: 'Zero cracks in Cu barrel, knee, foil, or target pad',
+          classB: 'Zero ICD (inner-layer separation) after 288 °C float',
+          classS: 'Zero cracks/ICD after 6× reflow + 100×–500× SEM check',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Any barrel, corner, or ICD crack is an automatic non-waivable lot reject.'
+        },
+        {
+          category: 'IST & Thermal Stress',
+          param: 'IST Preconditioning (Reflow Sim)',
+          spec27: '3× or 6× reflow @ 230–260 °C prior to cycling',
+          classB: '3× SnPb (230 °C) or 6× Pb-free (245–260 °C)',
+          classS: '6× worst-case assembly + rework thermal profile',
+          severity: 'Test Addition',
+          severityTone: 'test',
+          delta: 'Preconditioning mimics full SMT + rework before IST cycling begins.'
+        },
+        {
+          category: 'IST & Thermal Stress',
+          param: 'IST Resistance Shift Limit (% ΔR)',
+          spec27: 'Fail at > 10% ΔR increase (IPC-TM-650 2.6.26)',
+          classB: '500 cycles @ 150 °C (standard Class 3 target)',
+          classS: '500–1000 cycles @ 150 °C with < 5–10% ΔR + post-IST section',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Post-IST microsection confirms no micro-cracking even if ΔR < 10%.'
+        },
+        {
+          category: 'Space Addendum 3/A Deltas',
+          param: 'Wrap Copper (Cap / Via-in-Pad)',
+          spec27: 'Class 3: ≥ 12 µm wrap Cu (continuous)',
+          classB: 'Button-plate or full-panel wrap permitted',
+          classS: '3/A: ≥ 15–20 µm wrap Cu; zero seam/separation',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Weak wrap-Cu seam lifts BGA pads during reflow.'
+        },
+        {
+          category: 'Space Addendum 3/A Deltas',
+          param: 'Outgassing & Dielectric Integrity',
+          spec27: 'Class 3: UL 94V-0 / IPC-4101 laminate spec',
+          classB: 'Standard solder mask & resin cure',
+          classS: 'ASTM E595 (TML ≤1.0%, CVCM ≤0.10%) + zero measling',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Space 3/A rejects any white-spot measling or outgassing nonconformance.'
+        },
+        {
+          category: 'Space Addendum 3/A Deltas',
+          param: 'Stacked Microvia Qualification',
+          spec27: 'Max 2–3 stacked levels; stagger preferred',
+          classB: 'IST or 6× reflow + microsection of fill/interface',
+          classS: '3/A: ≥1000× SEM check of Cu-fill-to-target-pad interface',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Target-pad "weak interface" separation is the #1 HDI flight risk.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Negative Etchback',
+          spec27: 'Class 3: ≤ 13 µm (0.5 mil) max negative etchback',
+          classB: 'Must not leave resin smear on inner foil',
+          classS: 'Space 3/A: 0 µm negative etchback (prohibited)',
+          severity: 'Critical Blocker',
+          severityTone: 'blocker',
+          delta: 'Space 3/A mandates neutral-to-positive etchback for 3-point Cu grip.'
+        },
+        {
+          category: 'Space Addendum 3/A Deltas',
+          param: 'Min Dielectric & 2-Ply Prepreg',
+          spec27: 'Class 3: per IPC-4101 / design drawing',
+          classB: 'Single-ply allowed if hi-pot passes',
+          classS: '3/A: ≥ 2 plies glass & ≥ 87.5 µm (3.5 mil) dielectric',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Prevents single-pinhole dielectric shorts between power/GND planes.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Conductor Width / Etch Reduction',
+          spec27: 'Class 3: ≤ 20% max reduction from nominal',
+          classB: 'Trapezoid etch factor checked at outer/inner layers',
+          classS: '3/A: ≤ 20% + controlled impedance Coupon Z (±10%)',
+          severity: 'Design Change',
+          severityTone: 'design',
+          delta: 'Over-etching compromises current-carrying capacity and impedance.'
+        },
+        {
+          category: 'Microsection Pass/Fail',
+          param: 'Nail-Heading & Plating Nodules',
+          spec27: 'Nail-heading ≤ 50% of inner foil thickness',
+          classB: 'Nodules must not reduce hole diameter below min',
+          classS: '3/A: Minimal nail-heading; zero sharp nodules/burrs',
+          severity: 'Material / Process',
+          severityTone: 'process',
+          delta: 'Severe nail-heading signals dull drill bits and high hole-wall stress.'
+        }
+      ],
+      inspectionMatrix: [
+        {
+          phase: '1. Inner-Layer Print, Etch & AOI',
+          feature: 'Trace Width, Spacing & Annular Pad Size',
+          physicalDelta: 'Over-etching narrows fine lines/pads; under-etching leaves copper slivers.',
+          insp27: '100% AOI of every inner layer before lamination.',
+          insp981: 'AOI + Coupon microsection width/etch-factor audit.',
+          why: 'Undersized inner pads shrink internal annular ring below 25 µm (Class 3) or 50 µm (3/A).'
+        },
+        {
+          phase: '2. Oxide / Bondfilm & Lamination',
+          feature: 'Resin Flow, Press Cure & Layer Registration',
+          physicalDelta: 'Insufficient oxide or trapped moisture causes delamination; press skew shifts pads.',
+          insp27: 'Visual/X-ray registration check + Tg/ΔTg DSC.',
+          insp981: 'Thermal stress 288 °C float + 3/A zero-delamination & registration ≤50 µm ring.',
+          why: 'Registration skew on panel corners drives internal annular ring breakout.'
+        },
+        {
+          phase: '3. CNC Mechanical & Laser Drilling',
+          feature: 'Hole Wall Roughness, Nail-Heading & Drill Wander',
+          physicalDelta: 'Worn bits smear epoxy resin over inner Cu foils and fracture glass bundles.',
+          insp27: 'Bit-hit limits + Coupon A/B hole-wall roughness check.',
+          insp981: 'Zero nail-heading, wicking ≤50 µm, laser microvia target-pad intact.',
+          why: 'Resin smear and glass fracture directly cause ICD and wicking rejects.'
+        },
+        {
+          phase: '4. Desmear & Etchback (KMnO₄ / Plasma)',
+          feature: '3-Point Foil Contact & Positive Etchback',
+          physicalDelta: 'Under-desmear leaves insulating resin smear; over-desmear creates >80 µm recession.',
+          insp27: 'Microsection verifies 5–80 µm etchback & clean Cu foils.',
+          insp981: 'IST (TM 2.6.26) + 1000× SEM check for zero ICD separation.',
+          why: 'Incomplete desmear is the #1 root cause of latent ICD failure during IST or reflow.'
+        },
+        {
+          phase: '5. Electroless & Acid Cu Electroplating',
+          feature: 'Throwing Power, Barrel Thickness & Void-Free Wall',
+          physicalDelta: 'Low throwing power or trapped air bubbles leave thin knees (<20 µm) or barrel voids.',
+          insp27: 'Class 3: ≥25 µm avg / 20 µm min; max 1 minor void.',
+          insp981: '3/A: 100% per-panel corner coupons; ZERO plating voids allowed.',
+          why: 'Corner coupons catch plating starvation before thin barrels crack in thermal cycling.'
+        },
+        {
+          phase: '6. Via Fill, Planarization & Wrap Cu',
+          feature: 'Void-Free Cu Fill & Cap-to-Barrel Wrap',
+          physicalDelta: 'Dimples, keyholes in Cu-filled microvias, or contaminated wrap-Cu interface.',
+          insp27: 'Wrap Cu ≥12 µm; voiding/dimple within IPC-6012 Table 3-4.',
+          insp981: '3/A: ≥15–20 µm wrap Cu + sacrificial board microvia DPA.',
+          why: 'Keyhole voids expand during reflow and pop BGA via-in-pad caps.'
+        },
+        {
+          phase: '7. Solder Mask & Final Finish (ENIG/HASL)',
+          feature: 'Ni-P Corrosion (Black Pad), Au Thickness & Mask Cure',
+          physicalDelta: 'Hyper-active immersion Au corrodes Ni grain boundaries; under-cured mask outgasses.',
+          insp27: 'Coupon S solderability (J-STD-003) + XRF Au/Ni thickness.',
+          insp981: '3/A: Coupon S + 5× rework sim + ASTM E595 outgassing.',
+          why: 'ENIG Black Pad causes brittle BGA solder joints that pass electrical test but snap in vibe.'
+        },
+        {
+          phase: '8. Final Rout, Cleanliness & Netlist Test',
+          feature: 'Ionic Cleanliness, Edge Cu Clearance & 100% Netlist',
+          physicalDelta: 'Residual plating/etch salts or exposed edge Cu trigger dendritic/CAF shorts.',
+          insp27: '100% electrical test + ROSE ≤1.56 µg/cm² NaCl eq.',
+          insp981: '100% electrical test + IC ion audit + DWV/MIR on Coupon E/H.',
+          why: 'Final gate ensuring zero latent shorts, opens, or ionic CAF hazards.'
+        }
+      ],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: Latent ICD Caught by IST',
+          title: 'Scenario 1: 16-Layer Polyimide Flight Board — Latent ICD Passed 288 °C Float, Failed IST',
+          visual: {
+            src: './assets/ipc6012_ist_thermal_cycle.jpg',
+            title: 'IST Cycle-to-Failure Curve Exposing Inner-Layer Separation (ICD)',
+            caption: 'Coupon A passed a single 288 °C 10 s solder float, but Coupon D failed IST at 142 cycles (>10% ΔR) due to incomplete plasma desmear.'
+          },
+          baselineSummary: '16-layer polyimide avionics board · Class 3 + IST lot acceptance · As-received & 288 °C float Coupon A passed visual microsection.',
+          targetSummary: 'Coupon D (IST TM 2.6.26, 6× reflow + 150 °C cycling) crossed +10% ΔR at Cycle 142; post-IST section revealed 0.8 µm ICD gap on Layer 7.',
+          impacts: [
+            { value: 'Passed Float', label: '288 °C 10 s Missed Defect' },
+            { value: '142 Cycles', label: 'IST Failed (<500 Cycle Target)' },
+            { value: '+14.8% ΔR', label: 'Exceeded 10% Limit' },
+            { value: 'REJECT LOT', label: 'Plasma Desmear Root Cause' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 4: Plasma / KMnO₄ Desmear', from27: 'Residual 0.2 µm epoxy smear on Layer 7 power foil.', to981: 'Electroless Cu plated over smear rather than pure foil.', impact: 'Mechanical contact held during 10 s float but separated under cyclic Z-axis strain.' },
+            { tag: 'Testing', subsystem: 'Coupon D IST (TM 2.6.26)', from27: 'Baseline resistance R₀ = 0.42 Ω.', to981: 'After 6× reflow + 142 cycles, ΔR surged +14.8% (>10% fail).', impact: 'Confirmed intermittent open circuit at temperature.' },
+            { tag: 'Disposition', subsystem: 'Lot Acceptance Action', from27: 'Cannot waive intermittent inner-layer separation.', to981: 'Quarantine & scrap lot; re-qualify plasma desmear etch rate.', impact: 'Prevented catastrophic thermal-cycle open in flight.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Corner-Panel Plating Void (3/A)',
+          title: 'Scenario 2: Space Addendum 3/A — Corner Coupon A Reveals 17 µm Thin Knee & Barrel Void',
+          visual: {
+            src: './assets/ipc6012_microsection_defects.jpg',
+            title: 'Space 3/A Per-Panel Microsection Reject (Void + <20 µm Cu)',
+            caption: 'Center-panel boards appeared nominal, but Corner Coupon A showed 17 µm knee Cu and a 28 µm plating void—automatic 3/A reject.'
+          },
+          baselineSummary: '12-layer Rigid-Flex Space Processor · Space Addendum 3/A · 100% per-panel Coupon A/B required on opposite corners.',
+          targetSummary: 'Panel #4 Corner A2 measured 17 µm min Cu at upper knee (<20 µm) + 1 barrel void (0 allowed in 3/A) → Panel #4 & suspect tank lot rejected.',
+          impacts: [
+            { value: '17 µm Min Cu', label: 'Below 20 µm Class 3/A Floor' },
+            { value: '1 Barrel Void', label: 'Zero Voids Allowed (3/A)' },
+            { value: '100% Panel', label: 'Caught by Corner Coupon A2' },
+            { value: 'REJECT PANEL', label: 'Tank Throwing Power Audit' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 5: Acid Cu Electroplating', from27: 'High aspect-ratio (10:1) via at panel corner starved of Cu²⁺ flow.', to981: 'Brightener/leveler imbalance + air bubble trapped on corner rail.', impact: 'Created 17 µm knee constriction and a 28 µm barrel void.' },
+            { tag: 'Testing', subsystem: 'Space 3/A Panel Sampling', from27: 'Class 3 sampling might have skipped Panel #4.', to981: '3/A 100% per-panel Coupon A/B caught the outlier panel immediately.', impact: 'Demonstrates why 3/A mandates every panel corner.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: Stacked Microvia Target-Pad Crack',
+          title: 'Scenario 3: 3-High Stacked HDI Microvia — Target-Pad Crack After 6× Reflow',
+          visual: {
+            src: './assets/ipc6012_microsection_defects.jpg',
+            title: 'Stacked Microvia Weak-Interface Separation Under 6× Reflow',
+            caption: 'Laser-drilled 3-high stacked microvia separated cleanly at the Cu-fill-to-capture-pad interface after 6× 260 °C reflow preconditioning.'
+          },
+          baselineSummary: 'HDI 1–2–3 stacked microvia BGA fanout · 6× reflow preconditioning + sacrificial board DPA at 1000× magnification.',
+          targetSummary: 'As-received microsection looked void-free, but post-6× reflow 1000× SEM revealed hairline separation across 60% of the L2→L3 target pad.',
+          impacts: [
+            { value: 'As-Rec: Pass', label: 'Hidden Until Thermal Stress' },
+            { value: '6× Reflow', label: 'Exposed Weak Interface' },
+            { value: '60% Crack', label: 'L2→L3 Target Pad Separation' },
+            { value: 'REJECT LOT', label: 'Switch to Staggered Vias' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 3 & 6: Laser Drill + Via Fill', from27: 'Thin organic smear left on L3 target pad before Cu-fill plating.', to981: '6× reflow Z-axis expansion pulled the stacked Cu column off L3 pad.', impact: 'Classic "weak microvia interface" failure mode.' },
+            { tag: 'Design / DPA', subsystem: 'Sacrificial Board DPA', from27: 'Edge coupon microvias had lower local resin thickness.', to981: 'Sacrificial BGA-field sectioning caught the worst-case stress.', impact: 'Lot rejected; design updated to staggered microvias for flight.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 4: ENIG Black Pad on Coupon S',
+          title: 'Scenario 4: ENIG Final Finish — Hyper-Corroded Ni ("Black Pad") & Dewetting on Coupon S',
+          visual: {
+            src: './assets/ipc6012_panel_coupons.jpg',
+            title: 'Coupon S Solderability & SEM/FIB Ni-P Spike Audit',
+            caption: 'Coupon S failed <95% wetting under J-STD-003; FIB/SEM confirmed deep Ni-P grain-boundary corrosion spikes under immersion Au.'
+          },
+          baselineSummary: '8-layer ENIG flight board · Lot-sample Coupon S (8-hr steam age + dip-and-look per J-STD-003) + XRF Au/Ni thickness.',
+          targetSummary: 'Coupon S showed 72% dewetting (<95% req); SEM revealed 0.8 µm mud-cracked Black Pad spikes into Electroless Ni → Strip/re-plate or scrap.',
+          impacts: [
+            { value: '72% Wetting', label: 'Fails J-STD-003 ≥95% Gate' },
+            { value: '0.8 µm Spikes', label: 'Hyper-Corroded Ni-P' },
+            { value: 'Brittle BGA', label: 'Snaps Under Vibe/Shock' },
+            { value: 'REJECT FINISH', label: 'Audit Immersion Au Bath' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 7: ENIG Immersion Au Bath', from27: 'Excessive immersion Au dwell/phosphorus drift (Au > 0.15 µm).', to981: 'Galvanic corrosion dissolved Ni grain boundaries beneath the Au.', impact: 'Gold floats into SnPb solder leaving oxidized Ni3P—zero bond strength.' },
+            { tag: 'Testing', subsystem: 'Coupon S Lot Gate', from27: '100% electrical test passed (bare board continuity unaffected).', to981: 'Per-lot Coupon S solderability caught the finish defect pre-SMT.', impact: 'Saved flight BGA assemblies from latent brittle fracture.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 5: Corner Annular Ring (3/A)',
+          title: 'Scenario 5: Space 3/A — Corner-Panel Registration Skew Drops Internal Ring to 18 µm',
+          visual: {
+            src: './assets/ipc6012_pf_annular_ring.jpg',
+            title: 'Internal Annular Ring: 18 µm Corner Skew vs. 50 µm Space 3/A Floor',
+            caption: 'Board passed Class 3 25 µm? No—18 µm fails both Class 3 (25 µm) and Space 3/A (50 µm) due to press lamination skew.'
+          },
+          baselineSummary: '14-layer Space Payload PCB · Space Addendum 3/A · Min internal annular ring ≥ 50 µm (2.0 mil) required on all panel corners.',
+          targetSummary: 'Corner Coupon B2 measured 18 µm internal annular ring on Layer 11 (press skew 65 µm) → Panel & affected press book rejected.',
+          impacts: [
+            { value: '18 µm Ring', label: 'Fails 50 µm 3/A (& 25 µm Cl 3)' },
+            { value: '65 µm Skew', label: 'Corner Press Registration Shift' },
+            { value: 'Zero Breakout', label: 'Required for Space Flight' },
+            { value: 'REJECT PANEL', label: 'Re-Pin Lamination Tooling' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 2 & 3: Lamination + Drill', from27: 'Inner-layer core shrinkage not compensated in artwork scaling.', to981: 'Combined with CNC drill wander, ring dropped to 18 µm on corner B2.', impact: 'High risk of foil-to-barrel break during thermal shock.' },
+            { tag: 'Disposition', subsystem: '3/A Per-Panel Coupon Gate', from27: 'X-ray drill-target check missed inner-layer skew.', to981: '100% per-panel Coupon A/B microsection isolated the skewed panels.', impact: 'Only confirmed ≥50 µm panels released to flight.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 6: Via-in-Pad Wrap Cu Seam',
+          title: 'Scenario 6: Via-in-Pad Cap Separation During Space 3/A 5× Rework Simulation',
+          visual: {
+            src: './assets/ipc6012_pf_microvia_wrap.jpg',
+            title: 'Wrap Copper Seam & Cap-Pad Lift Under 5× Rework Sim',
+            caption: 'Insufficient wrap copper (8 µm vs. 15–20 µm 3/A) and organic planarization residue caused BGA cap separation during 5× rework.'
+          },
+          baselineSummary: '10-layer BGA Via-in-Pad (VIPPO) board · Space Addendum 3/A · Requires ≥15–20 µm wrap Cu + 5× hand-rework simulation.',
+          targetSummary: 'Post-5× rework microsection revealed 8 µm wrap Cu and a 40 µm separation seam at the via-fill/cap interface → Lot rejected.',
+          impacts: [
+            { value: '8 µm Wrap Cu', label: 'Below 15–20 µm 3/A Limit' },
+            { value: '5× Rework', label: 'Exposed Weak Cap Seam' },
+            { value: '40 µm Lift', label: 'Via-in-Pad Cap Separation' },
+            { value: 'REJECT LOT', label: 'Fix Planarization & Wrap Bath' }
+          ],
+          changes: [
+            { tag: 'Fab Root Cause', subsystem: 'Step 6: Planarization & Cap Plate', from27: 'Mechanical scrub smeared epoxy over via-fill perimeter.', to981: 'Cap copper plated over contaminated ring with only 8 µm wrap.', impact: 'Cap pad lifted off the Cu-filled barrel during rework heat.' },
+            { tag: 'Testing', subsystem: '3/A 5× Rework Simulation', from27: 'As-received visual looked flat and solderable.', to981: '5× rework thermal sim + microsection caught the latent cap lift.', impact: 'Prevented lifted BGA pads during flight assembly rework.' }
+          ]
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Qualifying a Class 3 vs. Space Addendum (3/A) PCB lot', cite: 'IPC-6012E / IPC-6012ES (3/A) Tables 4-1 & 4-2', phase: 'Lot Release', pitfall: 'Applying Class 3 lot-sampling to a 3/A build that mandates 100% per-panel Coupon A/B.', action: 'method', std: 'IPC', q: '6012' },
+        { scenario: 'Evaluating high-layer-count or stacked-microvia HDI boards', cite: 'IST (IPC-TM-650 2.6.26) + 6× Reflow + Sacrificial DPA', phase: 'Reliability', pitfall: 'Relying solely on a 10 s 288 °C solder float, which misses latent ICD & microvia cracks.', action: 'method', std: 'IPC', q: '6012' },
+        { scenario: 'Reviewing microsection for PTH Cu, voids, wicking & annular ring', cite: 'IPC-6012 Class 3 (25/20 µm, 25 µm ring) vs 3/A (0 voids, 50 µm ring)', phase: 'Microsection', pitfall: 'Measuring only one wall or accepting a single minor barrel void on a Space 3/A lot.', action: 'method', std: 'IPC', q: '6012' },
+        { scenario: 'Checking ENIG / HASL solderability & rework durability', cite: 'J-STD-003 Coupon S + 5× Rework Sim (3/A)', phase: 'Final Finish', pitfall: 'Skipping steam-aged Coupon S test and discovering Black Pad after BGA reflow.', action: 'method', std: 'IPC', q: '003' },
+        { scenario: 'Auditing ionic cleanliness & space outgassing compliance', cite: 'ROSE / IC (TM 2.3.25) + ASTM E595 (TML ≤1%, CVCM ≤0.1%)', phase: 'Cleanliness', pitfall: 'Assuming standard UL94V-0 solder mask passes NASA vacuum outgassing.', action: 'method', std: 'NASA', q: 'E595' }
+      ],
+      pitfalls: [
+        'Using Class 3 lot-sampling for Coupon A/B on a Space Addendum 3/A procurement—3/A requires 100% per-panel microsectioning on opposite corners.',
+        'Relying only on 288 °C 10 s solder float on ≥10-layer or HDI boards without IST (TM 2.6.26), missing latent ICD and stacked-microvia fatigue.',
+        'Allowing "minor" plating voids or <50 µm internal annular ring on a Space 3/A lot—3/A mandates zero voids and ≥50 µm (2.0 mil) internal ring.',
+        'Placing test coupons only in the center rail instead of opposite panel corners where plating throwing power and press registration are worst.',
+        'Evaluating microsections only in the as-received condition without thermal stress (288 °C float or 6× reflow) to expose hidden cracks.',
+        'Skipping sacrificial flight-board DPA on dense BGA/microvia boards where edge coupons fail to match internal copper density.',
+        'Overlooking ENIG Black Pad by relying on visual shininess instead of Coupon S wetting balance and SEM/FIB Ni-P grain-boundary inspection.',
+        'Forgetting ASTM E595 vacuum outgassing verification for Space 3/A solder masks and laminates.'
+      ]
+    },
+    {
+      id: 'jstd001-ipc610-space',
+      tabLabel: 'J-STD-001ES & 610 Cl 3',
+      eyebrow: 'PBA ASSEMBLY · SOLDER JOINTS · SPACE ADDENDUM',
+      title: 'J-STD-001ES (Space Addendum) & IPC-A-610 Class 3: Solder Joint & Assembly Inspection',
+      subtitle: 'Complete aerospace solder joint acceptance, PTH vertical fill, gull-wing/J-lead fillets, gold embrittlement (AuSn₄) mitigation, BGA X-ray voiding, and conformal coating criteria.',
+      summary: 'Flight-hardware Printed Board Assemblies (PBAs) built to J-STD-001 Class 3 and Space Addendum (J-STD-001ES / NASA-STD-8739.6) enforce strict wetting, fillet geometry, degolding (<3 wt% Au), ionic cleanliness, and X-ray voiding rules to survive launch vibration and thousands of thermal cycles.',
+      keyNumbers: [
+        { value: '75% / 100%', label: 'Min PTH Solder Vertical Fill (Class 3) · 360° Wetting' },
+        { value: '< 3 wt% Au', label: 'Gold Embrittlement Threshold (Mandatory HSD Degold)' },
+        { value: '≤ 25% Area', label: 'Max BGA / Bottom-Terminated X-Ray Voiding (Space)' },
+        { value: '≤ 1.56 µg/cm²', label: 'ROSE Ionic Cleanliness Limit (Plus IC Under 001ES)' }
+      ],
+      principles: [
+        'J-STD-001 (Process) vs. IPC-A-610 (Acceptability) vs. J-STD-001ES (Space Addendum): J-STD-001 governs materials, solder alloys (Sn63Pb37 / Sn62Pb36Ag2 for space), flux, and process controls; IPC-A-610 provides visual inspection criteria; J-STD-001ES adds space-specific degolding, 25% BGA voiding, and strict staking/coating controls.',
+        'Gold Embrittlement (AuSn₄): Soldering SnPb directly onto >1.25 µm Au plating dissolves gold into brittle AuSn₄ intermetallic needles (>3–4 wt% Au), causing catastrophic solder-joint fracture under vibration. Space hardware mandates Hot Solder Dip (HSD) degolding.',
+        'PTH Vertical Fill (≥75% Class 3): Through-hole pins must exhibit ≥75% vertical solder fill with 360° wetting on the destination-side pad and 270°–360° on the primary side—thermal-relief spokes on heavy ground planes are the #1 cause of <75% cold fill.',
+        'Gull-Wing & Flatpack Stress Relief: Heel fillet height must reach at least lead thickness (T) with a visible concave meniscus; lead forming per NASA-STD-8739.6 requires ≥1–2 lead-thickness bend radius and zero shoulder nicks.',
+        'BGA X-Ray & Head-in-Pillow (HiP): X-ray inspection must verify ≤25% voiding in any single BGA ball (and ≤15% in critical thermal/power pads), full ball collapse, and zero Head-in-Pillow (HiP) non-coalesced interfaces.',
+        'Conformal Coating & Staking (IPC-CC-830 / NASA-STD-8739.1): Coating must be continuous, free of bubbles bridging adjacent conductors, and verified under UV light; heavy components (>5 g or tall axial/radial) require outgassing-compliant staking.'
+      ],
+      families: [
+        {
+          title: 'PTH Vertical Fill & Thermal Relief Audit',
+          methods: [{ label: 'J-STD-001ES §7', action: 'method', std: 'IPC', q: '001' }],
+          stress: 'Wave or hand soldering into thick multilayer ground planes.',
+          catches: 'Insufficient vertical fill (<75%), blowholes/pinholes from trapped moisture, and cold/disturbed solder.',
+          whenToUse: '100% visual (both sides) + X-ray on hidden/connector PTH barrels.'
+        },
+        {
+          title: 'SMT Gull-Wing, Chip & Castellated LCC Joints',
+          methods: [{ label: 'IPC-A-610 §8.3', action: 'method', std: 'IPC', q: '610' }],
+          stress: 'Reflow / hand-soldered CDFP flatpacks, CQFP, 0402–2512 chips, and CLCCs.',
+          catches: 'Starved heel fillets, >25% side overhang, tombstoning, and solder bridging.',
+          whenToUse: '100% AOI + Class 3 microscopic inspection (10×–40×).'
+        },
+        {
+          title: 'Gold Removal (Hot Solder Dip Degolding)',
+          methods: [{ label: 'J-STD-001ES §4.5', action: 'method', std: 'IPC', q: '001' }],
+          stress: '2× SnPb hot-solder-dip (or solder-pot wicking) to strip thick Au from Kovar/ceramic leads.',
+          catches: 'Brittle AuSn₄ platelet embrittlement (>3 wt% Au) on CDFP, CLCC, and Micro-D leads.',
+          whenToUse: 'Mandatory whenever Au finish exceeds ~1.25 µm (50 µin) on structural solder joints.'
+        },
+        {
+          title: 'BGA / QFN / BTC X-Ray Void & HiP Screening',
+          methods: [{ label: 'IPC-7095 / 610', action: 'method', std: 'IPC', q: '610' }],
+          stress: '2D oblique-angle & 3D CT X-ray of hidden solder balls and bottom thermal pads.',
+          catches: '>25% ball voiding, Head-in-Pillow (HiP), solder balling, and bridged center ground pads.',
+          whenToUse: '100% X-ray on all Space BGAs, CCGAs, QFNs, and power MOSFETs.'
+        },
+        {
+          title: 'Ionic Cleanliness & Flux Residue Audit (ROSE / IC)',
+          methods: [{ label: 'J-STD-001ES §8', action: 'method', std: 'IPC', q: '001' }],
+          stress: 'No-clean flux is generally prohibited or strictly qualified in Space; aqueous/solvent clean + ROSE/IC.',
+          catches: 'White flux residue, dendritic growth precursors, and corrosive halide ions under low-standoff parts.',
+          whenToUse: 'Per-lot / per-batch cleanliness verification before conformal coating.'
+        },
+        {
+          title: 'Conformal Coating & Component Staking',
+          methods: [{ label: 'IPC-CC-830 / 8739.1', action: 'method', std: 'NASA', q: 'E595' }],
+          stress: 'Acrylic/Urethane/Parylene/Silicone coating cure + launch vibe/thermal-cycle stress.',
+          catches: 'Bubbles bridging leads, dewetting over contamination, coating inside connector pins, and missing staking.',
+          whenToUse: '100% UV + white-light inspection after coating cure.'
+        }
+      ],
+      visualGallery: [
+        {
+          src: './assets/jstd001_pf_pth_fill.jpg',
+          tag: 'PTH Fill',
+          title: 'PTH Vertical Solder Fill (≥75% Pass vs. Blowhole / Starved Fail)',
+          caption: 'Compares compliant 100% vertical SnPb fill against insufficient <75% fill and outgassing blowholes.'
+        },
+        {
+          src: './assets/jstd001_pf_gullwing_fillet.jpg',
+          tag: 'Gull-Wing',
+          title: 'Gull-Wing Flatpack Heel Fillet & Lead Overhang',
+          caption: 'Illustrates concave heel fillet ≥ lead thickness vs. starved heel, >25% side overhang, and cracked solder.'
+        },
+        {
+          src: './assets/jstd001_pf_gold_embrittlement.jpg',
+          tag: 'AuSn₄ Embrittlement',
+          title: 'Degolded SnPb vs. Gold Embrittlement (AuSn₄ Needles)',
+          caption: 'Shows smooth SnPb eutectic microstructure after HSD degolding vs. brittle AuSn₄ platelets.'
+        },
+        {
+          src: './assets/jstd001_pf_bga_conformal.jpg',
+          tag: 'BGA & Coating',
+          title: 'BGA X-Ray Voiding (≤25%), Head-in-Pillow & Conformal Coating',
+          caption: 'Compares void-free collapsed BGA balls & clean coating against >25% voids, HiP, and coating bubbles.'
+        }
+      ],
+      passFailTitle: '1a-ii. J-STD-001ES & IPC-A-610 Class 3 Visual Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'PTH Joints',
+          clause: 'J-STD-001ES §7.2',
+          fabOrigin: 'Wave / Hand Solder + Bakeout',
+          src: './assets/jstd001_pf_pth_fill.jpg',
+          title: 'PTH Vertical Solder Fill & Barrel Outgassing',
+          passCriteria: '≥75% vertical barrel fill, 360° wetting on destination pad, smooth concave fillet, and zero pinholes.',
+          failCriteria: '<75% vertical fill, exposed Cu barrel wall >25%, cold solder, or blowhole voids.'
+        },
+        {
+          category: 'Gull-Wing SMT',
+          clause: 'IPC-A-610 §8.3.5',
+          fabOrigin: 'Lead Form + Reflow Profile',
+          src: './assets/jstd001_pf_gullwing_fillet.jpg',
+          title: 'Gull-Wing Heel Fillet, Side Overhang & Strain Relief',
+          passCriteria: 'Heel fillet ≥ lead thickness (T), side overhang ≤25% of lead width, and clean stress-relief bend.',
+          failCriteria: 'Starved heel fillet, >25% side overhang, lifted toe, or cracked meniscus.'
+        },
+        {
+          category: 'Metallurgy',
+          clause: 'J-STD-001ES §4.5',
+          fabOrigin: '2× Hot Solder Dip (HSD)',
+          src: './assets/jstd001_pf_gold_embrittlement.jpg',
+          title: 'Gold Embrittlement (AuSn₄) vs. Degolded SnPb',
+          passCriteria: 'Pre-tinned / HSD-degolded leads keeping Au <3 wt% with uniform ductile SnPb grain structure.',
+          failCriteria: 'Un-degolded thick Au (>1.25 µm) forming needle-like AuSn₄ intermetallics and brittle fracture.'
+        },
+        {
+          category: 'BGA & Coating',
+          clause: 'J-STD-001ES §8 / §10',
+          fabOrigin: 'Reflow + X-Ray + UV Coat',
+          src: './assets/jstd001_pf_bga_conformal.jpg',
+          title: 'BGA X-Ray Voids, Head-in-Pillow & Conformal Coating',
+          passCriteria: '≤25% BGA void area, full ball collapse, zero HiP, and bubble-free cured conformal coat.',
+          failCriteria: '>25% BGA void, uncoalesced Head-in-Pillow (HiP), solder bridges, or bubbles bridging adjacent leads.'
+        }
+      ],
+      comparisonTitle: '1b. IPC-A-610 / J-STD-001 Class 3 vs. Space Addendum (J-STD-001ES)',
+      comparisonCols: ['Requirement', 'Class 3 Baseline', 'Inspection Method', 'Space Addendum (001ES)', 'Engineering Impact'],
+      comparisonMatrix: [
+        { category: 'Solder Alloy', param: 'Permitted Solder Alloy', spec27: 'SnPb or Pb-free (SAC305)', classB: 'Tin-whisker mitigation req', classS: 'Sn63Pb37 / Sn62Pb36Ag2 (≥3% Pb)', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Pure Sn / Pb-free prohibited in space without whisker qualification.' },
+        { category: 'Degolding', param: 'Gold Embrittlement Control', spec27: 'Remove Au >2.5 µm (or per eng)', classB: 'XRF check on incoming leads', classS: 'Mandatory HSD degold if Au >1.25 µm (<3 wt%)', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Prevents brittle AuSn₄ joint failure under launch vibe.' },
+        { category: 'PTH Fill', param: 'PTH Vertical Fill', spec27: '≥ 75% vertical fill', classB: '360° dest / 270° prim wetting', classS: '≥ 75% (100% preferred on thermal/vibe pins)', severity: 'Test Addition', severityTone: 'test', delta: 'Requires pre-bake if PCB moisture causes blowholes.' },
+        { category: 'BGA X-Ray', param: 'BGA Ball Voiding Limit', spec27: '≤ 30% area (IPC-A-610)', classB: '2D oblique X-ray', classS: '≤ 25% area (001ES) & zero HiP', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Tighter space void ceiling + 100% X-ray.' },
+        { category: 'Flux / Clean', param: 'No-Clean Flux & Cleanliness', spec27: 'No-clean allowed if qualified', classB: 'ROSE ≤ 1.56 µg/cm² NaCl eq.', classS: 'Clean required + ROSE & Ion Chromatography', severity: 'Material / Process', severityTone: 'process', delta: 'No-clean residues degrade conformal coat adhesion in vacuum.' },
+        { category: 'Lead Form', param: 'Flatpack / Axial Lead Forming', spec27: 'IPC-A-610 §6 / §8 bend radius', classB: 'No nicks >10% lead thickness', classS: 'NASA-STD-8739.6 stress-relief loops', severity: 'Design Change', severityTone: 'design', delta: 'Zero body-seal stress allowed on hermetic glass/ceramic seals.' }
+      ],
+      inspectionTitle: '1d. PBA Assembly Inspection Gates (Pre-Tinning → Reflow → X-Ray → Coat)',
+      inspectionCols: ['Assembly Stage', 'Feature / Defect', 'Failure Mechanism', 'Class 3 Inspection', 'Space 001ES Gate'],
+      inspectionMatrix: [
+        { phase: '1. Incoming & HSD Degold', feature: 'Lead Finish & Au Thickness', physicalDelta: 'Thick Au (>1.25 µm) dissolves into SnPb forming brittle AuSn₄.', insp27: 'XRF Au check.', insp981: '2× SnPb HSD + microsection/witness verification.', why: 'Eliminates gold embrittlement before placement.' },
+        { phase: '2. Lead Forming & Bakeout', feature: 'Glass-Seal Strain & PCB Moisture', physicalDelta: 'Bending near glass seal cracks hermeticity; wet PCB outgasses.', insp27: '10× visual check.', insp981: 'Formed lead radius ≥1–2T + 125 °C bakeout.', why: 'Prevents cracked hermetic seals and PTH blowholes.' },
+        { phase: '3. Paste Print & Reflow', feature: 'Coplanarity, Bridging & HiP', physicalDelta: 'Warped BGA/substrate prevents paste coalescence (HiP).', insp27: 'SPI + 100% AOI.', insp981: '100% 2D/oblique X-ray (≤25% voids, 0 HiP).', why: 'Head-in-Pillow passes electrical test but opens in thermal cycling.' },
+        { phase: '4. Cleaning & ROSE / IC', feature: 'Flux Residue & Ionic Salts', physicalDelta: 'Trapped ions under QFN/BGA drive dendritic shorts.', insp27: 'Visual + ROSE.', insp981: 'Solvent/aqueous wash + ROSE + Ion Chromatography.', why: 'Ensures conformal coat adhesion and zero CAF.' },
+        { phase: '5. Conformal Coat & Staking', feature: 'Coverage, Bubbles & Mass Staking', physicalDelta: 'Unstaked >5 g parts fatigue leads during launch vibe.', insp27: 'UV light check.', insp981: 'ASTM E595 outgassing-verified coat/staking + UV check.', why: 'Prevents corona/arcing and vibration fatigue.' }
+      ],
+      caseStudiesTitle: '1e. Real-World PBA Assembly & Solder Joint Reject Scenarios',
+      caseStudiesCols: ['Discipline', 'Process Gate', 'Assumed / Baseline', 'Inspection Finding', 'Disposition & Root Cause'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: CDFP Gold Embrittlement',
+          title: 'Scenario 1: CDFP-24 Ceramic Flatpack — Brittle AuSn₄ Fracture After Vibration',
+          visual: { src: './assets/jstd001_pf_gold_embrittlement.jpg', title: 'AuSn₄ Needles From Un-Degolded 2.5 µm Au Leads', caption: 'SEM cross-section revealed dense AuSn₄ intermetallic needles along the Kovar lead interface.' },
+          baselineSummary: 'CDFP-24 QML-V ASIC arrived with 2.5 µm Au plating and was soldered directly with Sn63Pb37 without HSD degolding.',
+          targetSummary: '3 leads fractured during 20 Grms random vibe; SEM confirmed 6.4 wt% Au and brittle AuSn₄ cleavage.',
+          impacts: [
+            { value: '2.5 µm Au', label: 'Exceeded 1.25 µm Limit' },
+            { value: '6.4 wt% Au', label: 'Above 3 wt% Embrittlement Floor' },
+            { value: 'AuSn₄ Crack', label: 'Brittle Vibe Fracture' },
+            { value: 'REWORK / HSD', label: 'Mandatory 2× SnPb Dip' }
+          ],
+          changes: [
+            { tag: 'Process', subsystem: 'J-STD-001ES §4.5 Degolding', from27: 'Soldered directly to 2.5 µm Au finish.', to981: 'Implement 2× SnPb HSD pot dip prior to lead forming.', impact: 'Reduces Au in joint to <1 wt% ductile SnPb.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: BGA Head-in-Pillow (HiP)',
+          title: 'Scenario 2: 256-Pin BGA — Head-in-Pillow Passes Continuity, Fails Thermal Cycle',
+          visual: { src: './assets/jstd001_pf_bga_conformal.jpg', title: 'Oblique X-Ray Exposing Non-Coalesced Head-in-Pillow', caption: 'Top-down X-ray looked normal, but 45° oblique X-ray showed peanut-shaped HiP balls.' },
+          baselineSummary: '1.0 mm pitch BGA passed in-circuit electrical continuity and top-down X-ray voiding (<12%).',
+          targetSummary: '45° oblique X-ray revealed 4 corner balls with Head-in-Pillow separation due to package warpage at 215 °C.',
+          impacts: [
+            { value: 'Top X-Ray OK', label: 'Hidden From 90° View' },
+            { value: '45° Oblique', label: 'Exposed Peanut-Shaped HiP' },
+            { value: 'Corner Balls', label: 'Package Warpage Origin' },
+            { value: 'REJECT / REFLOW', label: 'Adjust Soak & Ramp' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'Oblique X-Ray Gate', from27: 'Top-down X-ray only.', to981: 'Mandatory 45° oblique corner-ball X-ray.', impact: 'Catches latent HiP before conformal coating.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: PTH Blowhole & <75% Fill',
+          title: 'Scenario 3: Heavy Ground-Plane Connector — <75% Fill & Outgassing Blowhole',
+          visual: { src: './assets/jstd001_pf_pth_fill.jpg', title: 'PTH Cold Fill & Moisture Blowhole', caption: 'Unbaked 16-layer PCB outgassed moisture into molten SnPb, leaving 50% fill and a blowhole.' },
+          baselineSummary: '35-pin MIL-DTL-38999 PCB connector soldered into internal 2 oz ground planes without pre-bake.',
+          targetSummary: 'X-ray & cross-section showed 52% vertical fill (<75% req) and blowhole voids.',
+          impacts: [
+            { value: '52% Fill', label: 'Fails 75% Class 3 Limit' },
+            { value: 'Blowhole', label: 'Trapped PCB Moisture' },
+            { value: '2 oz GND', label: 'Insufficient Pre-Heat' },
+            { value: 'BAKE + REWORK', label: '125 °C Bakeout + Pre-Heat' }
+          ],
+          changes: [
+            { tag: 'Process', subsystem: 'Pre-Bake & Thermal Profile', from27: 'No pre-bake; insufficient board preheat.', to981: '4-hr 125 °C bakeout + controlled preheat.', impact: 'Achieves 100% void-free vertical PTH fill.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 4: Gull-Wing Heel & Overhang',
+          title: 'Scenario 4: Fine-Pitch CQFP — Starved Heel Fillet & 35% Side Overhang',
+          visual: { src: './assets/jstd001_pf_gullwing_fillet.jpg', title: 'Starved Heel & >25% Lead Overhang', caption: 'Misaligned placement shifted gull-wing leads 35% off pad and starved the heel meniscus.' },
+          baselineSummary: '0.8 mm pitch CQFP-44 placed with 0.28 mm lateral offset.',
+          targetSummary: 'Side overhang measured 35% (>25% Class 3 limit) and heel fillet fell below lead thickness.',
+          impacts: [
+            { value: '35% Overhang', label: 'Exceeds 25% Class 3 Cap' },
+            { value: 'Starved Heel', label: 'Below Lead Thickness T' },
+            { value: 'Fatigue Risk', label: 'Heel Carries CTE Shear' },
+            { value: 'REWORK / ALIGN', label: 'Re-Seat & Reflow' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'IPC-A-610 §8.3.5', from27: 'Toe wetted, heel starved.', to981: 'Re-align ≤25% overhang & verify concave heel ≥ T.', impact: 'Restores full thermal-cycle fatigue life.' }
+          ]
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Soldering gold-plated CDFP / CLCC / Micro-D leads with SnPb', cite: 'J-STD-001ES §4.5 (2× Hot Solder Dip Degolding)', phase: 'Pre-Assembly', pitfall: 'Skipping HSD on >1.25 µm Au leads, causing brittle AuSn₄ fracture.', action: 'method', std: 'IPC', q: '001' },
+        { scenario: 'Inspecting BGA / QFN solder joints for voids & Head-in-Pillow', cite: 'J-STD-001ES (≤25% Void) + 45° Oblique X-Ray', phase: 'Post-Reflow', pitfall: 'Using only top-down 90° X-ray, which cannot see HiP separation.', action: 'method', std: 'IPC', q: '610' },
+        { scenario: 'Verifying PTH vertical fill on thick multilayer ground planes', cite: 'J-STD-001ES §7.2 (≥75% Fill) + 125 °C Bakeout', phase: 'PTH Solder', pitfall: 'Skipping pre-bake, causing outgassing blowholes.', action: 'method', std: 'IPC', q: '001' },
+        { scenario: 'Inspecting gull-wing flatpack heel fillets & lead forming', cite: 'IPC-A-610 §8.3.5 + NASA-STD-8739.6', phase: 'SMT Inspect', pitfall: 'Focusing on toe wetting while missing starved heel fillets.', action: 'method', std: 'IPC', q: '610' },
+        { scenario: 'Qualifying conformal coating & staking for space vacuum', cite: 'IPC-CC-830 + ASTM E595 (TML ≤1%, CVCM ≤0.1%)', phase: 'Coating', pitfall: 'Using non-outgassing-screened RTV or leaving bubbles bridging leads.', action: 'method', std: 'NASA', q: 'E595' }
+      ],
+      pitfalls: [
+        'Soldering SnPb directly to >1.25 µm gold plating without 2× Hot Solder Dip degolding (AuSn₄ embrittlement).',
+        'Relying solely on top-down 90° X-ray for BGAs, missing Head-in-Pillow (HiP) defects visible only at 45° oblique angles.',
+        'Allowing no-clean flux on spaceflight PBAs without explicit qualification and ionic cleanliness (ROSE/IC) verification.',
+        'Ignoring starved gull-wing heel fillets because the toe looks shiny—the heel carries >80% of CTE shear stress.',
+        'Skipping 125 °C PCB pre-bake before PTH soldering, causing moisture outgassing blowholes.',
+        'Forgetting to stake components >5 g or tall axial/radial parts before launch vibration.',
+        'Using pure Sn or Pb-free SAC305 on spaceflight boards without tin-whisker mitigation.'
+      ]
+    },
+    {
+      id: 'wirebond-dieattach-883',
+      hasWirebondCalc: true,
+      tabLabel: 'Wire-Bond & Die-Attach',
+      eyebrow: 'MIL-STD-883 TM 2010 · TM 2011 · TM 2019 · INTERMETALLICS',
+      title: 'Wire-Bonding, Die-Attach & Intermetallics (MIL-STD-883 TM 2010 / 2011 / 2019)',
+      subtitle: 'Complete microcircuit & hybrid internal visual, destructive bond-pull (TM 2011), die-shear (TM 2019), Au/Al Kirkendall voiding ("Purple Plague"), and X-ray die-attach voiding criteria.',
+      summary: 'Internal microcircuit & hybrid reliability hinges on wire-bond geometry (TM 2010), destructive bond-pull strength & break-mode codes (TM 2011), Au-Al intermetallic aging, and void-free die attach (TM 2019 / TM 2012).',
+      keyNumbers: [
+        { value: '2×–5× Dia', label: 'Au Ball-Bond Squash Diameter (TM 2010 Accept Window)' },
+        { value: '2.5 / 3.0 gf', label: 'Min 1.0 mil Au Bond-Pull Force (Post-Seal / Pre-Seal)' },
+        { value: 'Code 4 / 5', label: 'Bond Lift or Pad Crater = Automatic Reject (Any Force)' },
+        { value: '≥75% / <15%', label: 'Die-Attach Perimeter Fillet & Max Single X-Ray Void' }
+      ],
+      principles: [
+        'MIL-STD-883 TM 2010 (Internal Visual) vs. TM 2011 (Bond Pull) vs. TM 2019 (Die Shear): TM 2010 governs non-destructive pre-cap geometry; TM 2011 & TM 2019 are destructive lot-acceptance / DPA tests verifying bond & die-attach integrity.',
+        'Failure-Mode Codes Matter More Than Raw Pull Force (TM 2011): Even if a 1.0 mil Au wire pulls 8 gf (>2.5 gf limit), a Code 4 (Ball/Wedge Lift) or Code 5 (Pad Cratering) break is an automatic process reject.',
+        'Au-Al Intermetallics & Kirkendall Voiding ("Purple Plague"): Gold wire bonded to aluminum die pads forms Au-Al intermetallics (Au₅Al₂, AuAl₂). Excessive bake/burn-in (>150–175 °C) drives asymmetric Kirkendall diffusion voids that lift the ball bond.',
+        'Ball-Bond Squash & Wedge Heel Integrity: Au ball bonds must be 2×–5× wire diameter with ≥50%–75% area on the pad; Al ultrasonic wedge bonds must be 1.2×–3.0× wire width with zero heel cracks >25%.',
+        'Loop Height & Die-Edge Clearance: Wire loops must maintain ≥2× wire diameter clearance over unpassivated die edges and adjacent metallization to prevent sag shorts under acceleration/shock.',
+        'Die-Attach Fillet & X-Ray Voiding (TM 2010 / 2012 / 2019): Conductive epoxy or Au-Si eutectic must wet ≥75% of the die perimeter; X-ray voids must remain <15% single / <25% total (never >50% under a corner or power transistor).'
+      ],
+      families: [
+        {
+          title: 'Au Thermosonic Ball-Bonding (TM 2010)',
+          methods: [{ label: '883 TM 2010 (Pre-Cap)', action: 'method', std: 'MIL-STD-883', q: '2010' }],
+          stress: 'Ultrasonic + thermal (150 °C) ball-stitch bonding on Al bond pads.',
+          catches: 'Off-pad balls, over-squashed (>5×) or under-squashed (<2×) balls, and crescent stitch tears.',
+          whenToUse: '100% pre-cap visual (TM 2010) + DPA decapsulation.'
+        },
+        {
+          title: 'Al-1%Si Ultrasonic Wedge-Bonding',
+          methods: [{ label: '883 TM 2010', action: 'method', std: 'MIL-STD-883', q: '2010' }],
+          stress: 'Room-temperature ultrasonic wedge bonding (common on power & rad-hard dice).',
+          catches: 'Torn/cracked wedge heels, tool-mark over-deformation, and rebonds on top of old bonds.',
+          whenToUse: 'Avoids Au-Al Kirkendall voiding at >150 °C when bonded Al-to-Al.'
+        },
+        {
+          title: 'Destructive Bond-Pull Testing (TM 2011)',
+          methods: [{ label: '883 TM 2011 (Bond Pull)', action: 'method', std: 'MIL-STD-883', q: '2011' }],
+          stress: 'Hook placed at mid-span pulling upward until wire or bond fails.',
+          catches: 'Weak Au-Al interfaces (Code 4 lift), pad cratering (Code 5), and neck fatigue.',
+          whenToUse: 'Pre-seal SPC + post-seal Group B/D & DPA.'
+        },
+        {
+          title: 'Au-Al "Purple Plague" & Kirkendall Audit',
+          methods: [{ label: '883 TM 1008 (Stabilize)', action: 'method', std: 'MIL-STD-883', q: '1008' }],
+          stress: 'High-temp stabilization bake (150 °C) + burn-in accelerating Au-Al diffusion.',
+          catches: 'Purple AuAl₂ phase + Kirkendall voiding at ball perimeter causing high contact resistance or opens.',
+          whenToUse: 'Cross-section / FIB of post-burn-in DPA dice.'
+        },
+        {
+          title: 'Die-Attach Shear Testing (TM 2019)',
+          methods: [{ label: '883 TM 2019 (Die Shear)', action: 'method', std: 'MIL-STD-883', q: '2019' }],
+          stress: 'Lateral chisel shear force applied to die edge until separation.',
+          catches: 'Uncured Ag-epoxy, oxidized Au-Si eutectic preforms, and excessive adhesive bleed.',
+          whenToUse: 'Pre-seal lot qualification & destructive DPA.'
+        },
+        {
+          title: 'Die-Attach X-Ray Voiding & Fillet (TM 2012)',
+          methods: [{ label: '883 TM 2012 (X-Ray)', action: 'method', std: 'MIL-STD-883', q: '2012' }],
+          stress: 'High-mag X-ray of die-to-header/substrate attach beneath power & logic dice.',
+          catches: 'Large corner voids causing thermal runaway, die cracks, and conductive epoxy bleed.',
+          whenToUse: '100% X-ray on Class S / JANS power packages + DPA.'
+        }
+      ],
+      visualGallery: [
+        {
+          src: './assets/wb883_pf_ball_wedge.jpg',
+          tag: 'Ball & Wedge',
+          title: 'Au Ball Squash (2×–5× Dia) & Al Wedge Heel Integrity',
+          caption: 'Compares centered 2×–5× ball & clean wedge heel against off-pad ball and cracked heel.'
+        },
+        {
+          src: './assets/wb883_pf_purple_plague.jpg',
+          tag: 'Purple Plague',
+          title: 'Au-Al Intermetallic (AuAl₂) & Kirkendall Voiding',
+          caption: 'Shows thin uniform Au-Al IMC vs. thick Purple Plague with Kirkendall voids causing bond lift.'
+        },
+        {
+          src: './assets/wb883_pf_loop_clearance.jpg',
+          tag: 'Loop & Clearance',
+          title: 'Wire Loop Profile & ≥2× Dia Die-Edge Clearance',
+          caption: 'Compares uniform loop arch against sagging wire touching die edge and crossing wires.'
+        },
+        {
+          src: './assets/wb883_pf_die_attach_voids.jpg',
+          tag: 'Die Attach',
+          title: 'Die-Attach Perimeter Fillet & X-Ray Voiding (TM 2012/2019)',
+          caption: 'Shows ≥75% perimeter fillet & <15% voids vs. >50% corner void & vertical die crack.'
+        }
+      ],
+      passFailTitle: '1a-ii. MIL-STD-883 Wire-Bond & Die-Attach Pass / Fail Atlas',
+      passFailPlates: [
+        {
+          category: 'Bond Geometry',
+          clause: 'MIL-STD-883 TM 2010',
+          fabOrigin: 'Thermosonic / Ultrasonic Bonder',
+          src: './assets/wb883_pf_ball_wedge.jpg',
+          title: 'Au Ball-Bond Squash & Al Wedge Heel Criteria',
+          passCriteria: 'Au ball 2×–5× wire dia centered on pad (≥75% on pad); Al wedge 1.2×–3.0× width with clean heel.',
+          failCriteria: 'Ball <50% on pad, over-squashed >5× dia, or wedge heel tear/crack >25% of wire thickness.'
+        },
+        {
+          category: 'Intermetallics',
+          clause: 'MIL-STD-883 TM 2011 / DPA',
+          fabOrigin: 'Contaminated Pad / Over-Temp Bake',
+          src: './assets/wb883_pf_purple_plague.jpg',
+          title: 'Au-Al Kirkendall Voiding ("Purple Plague") vs. Clean IMC',
+          passCriteria: 'Thin uniform Au-Al IMC (<1 µm) with zero Kirkendall voids and Mid-Span/Neck break (Code 1/2).',
+          failCriteria: 'Thick purple AuAl₂ layer, row of Kirkendall voids, or Code 4 Ball Lift during TM 2011 pull.'
+        },
+        {
+          category: 'Loop & Routing',
+          clause: 'MIL-STD-883 TM 2010 §3.2',
+          fabOrigin: 'Bonder Loop Profile / Swept Wire',
+          src: './assets/wb883_pf_loop_clearance.jpg',
+          title: 'Wire Loop Clearance & Crossing Prevention',
+          passCriteria: 'Uniform arch height with ≥2× wire diameter clearance to die edge, unpassivated Si, and adjacent wires.',
+          failCriteria: 'Sagging loop <2× dia from die edge, crossing wires, or swept wires from molding/PIND.'
+        },
+        {
+          category: 'Die Attach',
+          clause: 'MIL-STD-883 TM 2012 / 2019',
+          fabOrigin: 'Epoxy Dispense / Eutectic Scrub',
+          src: './assets/wb883_pf_die_attach_voids.jpg',
+          title: 'Die-Attach X-Ray Voids & Perimeter Fillet',
+          passCriteria: '≥75% perimeter fillet, zero die cracks, <15% single X-ray void, and passes TM 2019 shear.',
+          failCriteria: '>50% corner void (thermal hotspot), <50% fillet, Ag-epoxy bleed onto pads, or die crack.'
+        }
+      ],
+      comparisonTitle: '1b. MIL-STD-883 Wire-Bond & Die-Attach Limits (Class B/Q vs. Class S/V)',
+      comparisonCols: ['Parameter', 'Class B / QML-Q', 'Inspection / Method', 'Class S / QML-V (Space)', 'Failure Mode Prevented'],
+      comparisonMatrix: [
+        { category: 'TM 2011 Pull', param: '1.0 mil Au Min Pull Force', spec27: '≥ 3.0 gf (Pre) / ≥ 2.5 gf (Post)', classB: 'Sample per lot (C=0)', classS: '≥ 3.0 / 2.5 gf + 100% NDT if needed', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Verifies mechanical wire & bond strength.' },
+        { category: 'TM 2011 Pull', param: '1.0 mil Al-1%Si Min Pull', spec27: '≥ 2.5 gf (Pre) / ≥ 2.0 gf (Post)', classB: 'Code 1/2/3 break allowed', classS: 'Zero Code 4 (Lift) or Code 5 (Crater)', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Bond lift indicates contaminated pad or bad bond energy.' },
+        { category: 'TM 2010 Visual', param: 'Au Ball Squash Diameter', spec27: '2.0× to 5.0× wire diameter', classB: '≥ 50% ball on pad', classS: '2.0×–5.0× & ≥ 75% ball on pad', severity: 'Design Change', severityTone: 'design', delta: 'Over-squash >5× craters SiO₂ beneath pad.' },
+        { category: 'TM 2010 Visual', param: 'Die-Edge & Wire Clearance', spec27: '≥ 2× wire dia (unpassivated)', classB: 'No touching/crossing wires', classS: '≥ 2× wire dia everywhere + 30×/60× check', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'Prevents sag shorts under launch shock & PIND.' },
+        { category: 'TM 2012 X-Ray', param: 'Die-Attach X-Ray Voids', spec27: 'Single void < 15%–25% area', classB: 'No corner void > 50%', classS: '100% X-ray; single <15% / total <25%', severity: 'Test Addition', severityTone: 'test', delta: 'Prevents thermal runaway on power/driver dice.' },
+        { category: 'TM 2019 Shear', param: 'Die-Shear Minimum Force', spec27: '1.0× curve (e.g. ≥ 2.5 kgf >4 mm²)', classB: '≥ 1.25× (or 2× if separation mode)', classS: '1.0×/1.25× + zero brittle Si fracture', severity: 'Material / Process', severityTone: 'process', delta: 'Detects uncured epoxy or oxidized eutectic preform.' }
+      ],
+      inspectionTitle: '1d. Microcircuit Assembly Gates (Die Attach → Wire Bond → Pre-Cap → Post-Seal DPA)',
+      inspectionCols: ['Build Stage', 'Feature / Defect', 'Mechanism', 'Pre-Cap Gate (TM 2010)', 'Post-Seal / DPA Gate'],
+      inspectionMatrix: [
+        { phase: '1. Die Attach & Cure', feature: 'Fillet, Voiding & Bleed', physicalDelta: 'Insufficient adhesive or trapped air creates thermal voids.', insp27: 'TM 2010 ≥75% perimeter fillet.', insp981: 'TM 2012 X-ray (<15% void) + TM 2019 die shear.', why: 'Prevents die cracking and thermal runaway.' },
+        { phase: '2. Wire Bonding', feature: 'Ball Squash, Heel & Placement', physicalDelta: 'Excess ultrasonic power craters SiO₂; low power causes lifts.', insp27: 'TM 2010 2×–5× ball, clean heel.', insp981: 'TM 2011 bond pull (zero Code 4/5).', why: 'Catches weak bonds before lid seal.' },
+        { phase: '3. Burn-In & Temp Cycle', feature: 'Au-Al Kirkendall Aging', physicalDelta: '150 °C aging grows brittle AuAl₂ & Kirkendall voids.', insp27: 'TM 1008 stabilization bake.', insp981: 'Post-burn-in DPA bond pull + FIB IMC check.', why: 'Exposes contaminated-pad Purple Plague.' },
+        { phase: '4. Lid Seal & PIND', feature: 'Wire Sag & Loose Particles', physicalDelta: 'Low loops short to die edge; loose Au/solder triggers PIND.', insp27: 'TM 2010 ≥2× dia clearance.', insp981: 'TM 2020 PIND + TM 2012 2-axis X-ray.', why: 'Zero loose particles or sagging wires in space.' }
+      ],
+      caseStudiesTitle: '1e. Real-World Wire-Bond & Die-Attach DPA Scenarios',
+      caseStudiesCols: ['Discipline', 'Test Gate', 'Initial / Pre-Seal', 'DPA / Post-Seal Finding', 'Engineering Disposition'],
+      caseStudies: [
+        {
+          tabLabel: 'Ex 1: Code 4 Lift (Purple Plague)',
+          title: 'Scenario 1: 1.0 mil Au Ball-Bond — 4.2 gf Pull Passes Force, Fails Code 4 Lift',
+          visual: { src: './assets/wb883_pf_purple_plague.jpg', title: 'AuAl₂ Purple Plague & Kirkendall Voiding', caption: 'Post-burn-in DPA revealed 3 of 20 wires lifted at the ball-to-pad interface (Code 4).' },
+          baselineSummary: 'QML-V Rad-Hard Op-Amp · 1.0 mil Au wire · Post-seal TM 2011 limit ≥ 2.5 gf.',
+          targetSummary: 'Pull forces averaged 4.2 gf (>2.5 gf), but 3 bonds failed as Code 4 Ball Lift with purple AuAl₂ Kirkendall voids → REJECT LOT.',
+          impacts: [
+            { value: '4.2 gf Pull', label: 'Above 2.5 gf Force Limit' },
+            { value: 'Code 4 Lift', label: 'Automatic Process Reject!' },
+            { value: 'AuAl₂ Voids', label: 'Pad Fluorine Contamination' },
+            { value: 'REJECT LOT', label: 'Latent Burn-In Open Risk' }
+          ],
+          changes: [
+            { tag: 'Testing', subsystem: 'TM 2011 Failure-Mode Audit', from27: 'Force alone looked compliant (4.2 gf > 2.5 gf).', to981: 'Code 4 lift + purple AuAl₂ confirmed fluorine pad contamination.', impact: 'Lot rejected; prevented thermal-cycle bond opens in flight.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 2: Cracked Al Wedge Heel',
+          title: 'Scenario 2: 1.25 mil Al-1%Si Wedge — Heel Crack & Low 1.8 gf Pull',
+          visual: { src: './assets/wb883_pf_ball_wedge.jpg', title: 'Over-Deformed Wedge Heel Tear', caption: 'Steep wire exit angle and worn ultrasonic wedge tool tore 40% of the heel.' },
+          baselineSummary: 'Power Hybrid · 1.25 mil Al-1%Si wedge bond · Post-seal TM 2011 limit ≥ 2.5 gf.',
+          targetSummary: 'DPA pulled 1.8 gf (<2.5 gf) at Code 3 Wedge Heel Break; SEM showed 40% heel crack → REJECT.',
+          impacts: [
+            { value: '1.8 gf Pull', label: 'Below 2.5 gf Limit' },
+            { value: '40% Heel Tear', label: 'Fails TM 2010 <25% Rule' },
+            { value: 'Code 3 Break', label: 'Worn Wedge / Steep Loop' },
+            { value: 'REJECT LOT', label: 'Replace Tool & Re-Qual' }
+          ],
+          changes: [
+            { tag: 'Process', subsystem: 'Ultrasonic Wedge Setup', from27: 'Steep 60° exit angle fatigued heel.', to981: 'Lower loop angle + replace wedge tool.', impact: 'Restores >5 gf mid-span Code 2 breaks.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 3: Sagging Loop Short Risk',
+          title: 'Scenario 3: Sagging Au Loop <1× Dia From Unpassivated Die Edge',
+          visual: { src: './assets/wb883_pf_loop_clearance.jpg', title: 'Sagging Loop Violating 2× Dia Edge Clearance', caption: 'Low loop height brought Au wire within 12 µm of the exposed silicon scribe line.' },
+          baselineSummary: '1.0 mil (25 µm) Au wire · TM 2010 requires ≥ 2× wire dia (50 µm) clearance.',
+          targetSummary: 'Optical/SEM DPA measured 12 µm clearance over die edge (0.5× dia) → High short risk under 1500 G shock.',
+          impacts: [
+            { value: '12 µm Gap', label: 'Below 50 µm (2× Dia) Limit' },
+            { value: 'Die-Edge Risk', label: 'Shorts to Substrate' },
+            { value: 'TM 2010 Fail', label: 'Non-Compliant Loop' },
+            { value: 'REJECT / RESCREEN', label: 'Audit Bonder Kink' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'TM 2010 Loop Profile', from27: 'Electrical test passed at room temp.', to981: 'Side-angle DPA caught 12 µm sag over die edge.', impact: 'Prevented shock-induced edge short.' }
+          ]
+        },
+        {
+          tabLabel: 'Ex 4: 55% Corner Die-Attach Void',
+          title: 'Scenario 4: Power MOSFET — 55% Corner Void Under Die Causes Thermal Failure',
+          visual: { src: './assets/wb883_pf_die_attach_voids.jpg', title: 'X-Ray Exposing 55% Corner Die-Attach Void', caption: 'TM 2012 X-ray showed large corner void under drain pad causing 40 °C hot spot.' },
+          baselineSummary: 'TO-254 Hermetic Power MOSFET · TM 2012 X-ray limit <15% single void.',
+          targetSummary: 'X-ray measured 55% corner void under active cell area + vertical micro-crack → REJECT LOT.',
+          impacts: [
+            { value: '55% Void', label: 'Exceeds 15% Limit' },
+            { value: '+40 °C ΔT_j', label: 'Severe Thermal Hotspot' },
+            { value: 'Die Crack', label: 'Unsupported Corner Stress' },
+            { value: 'REJECT LOT', label: 'Fix Eutectic Scrub' }
+          ],
+          changes: [
+            { tag: 'Testing', subsystem: 'TM 2012 X-Ray & TM 2019 Shear', from27: 'Perimeter fillet looked 80% complete.', to981: 'X-ray exposed hidden 55% internal corner void.', impact: 'Lot rejected prior to flight integration.' }
+          ]
+        }
+      ],
+      decisionRows: [
+        { scenario: 'Evaluating wire-bond pull test with acceptable force but lifted bond', cite: 'MIL-STD-883 TM 2011 (Code 4 Lift / Code 5 Crater = Reject)', phase: 'Bond Pull', pitfall: 'Accepting Code 4 ball lifts because the pull force exceeded 2.5 gf.', action: 'method', std: 'MIL-STD-883', q: '2011' },
+        { scenario: 'Checking Au ball-bond squash & wedge heel cracks at pre-cap/DPA', cite: 'MIL-STD-883 TM 2010 (2×–5× Dia, <25% Heel Tear)', phase: 'Pre-Cap', pitfall: 'Allowing off-pad balls (<50% on pad) or >5× over-squashed craters.', action: 'method', std: 'MIL-STD-883', q: '2010' },
+        { scenario: 'Inspecting die-attach voids beneath power & logic dice', cite: 'MIL-STD-883 TM 2012 X-Ray + TM 2019 Die Shear', phase: 'Die Attach', pitfall: 'Relying only on perimeter fillet inspection when large internal voids exist.', action: 'method', std: 'MIL-STD-883', q: '2019' },
+        { scenario: 'Investigating Au-Al "Purple Plague" after burn-in', cite: 'MIL-STD-883 TM 1008 + TM 2011 + FIB/SEM IMC Check', phase: 'DPA / FA', pitfall: 'Confusing thin benign Au-Al IMC with Kirkendall voiding.', action: 'method', std: 'MIL-STD-883', q: '1008' }
+      ],
+      pitfalls: [
+        'Accepting a TM 2011 bond pull solely on force (gf) while ignoring Code 4 (Ball/Wedge Lift) or Code 5 (Pad Crater) failure modes.',
+        'Confusing post-seal/DPA pull limits (e.g., 2.5 gf for 1.0 mil Au) with higher pre-seal limits (3.0 gf).',
+        'Overlooking Au-Al Kirkendall voiding ("Purple Plague") by checking only as-bonded dice before 150 °C stabilization/burn-in.',
+        'Using excessive ultrasonic power on Au ball bonds (>5× dia), which craters the SiO₂ dielectric beneath the bond pad.',
+        'Relying only on perimeter die-attach fillet inspection without TM 2012 X-ray to catch >15% internal or corner voids.',
+        'Allowing sagging wire loops (<2× wire diameter) over unpassivated die edges.',
+        'Rebonding directly over an old lifted bond site without stripping or rejecting the die.'
       ]
     }
   ];

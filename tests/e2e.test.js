@@ -313,6 +313,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.cheatSheetScreeningTables = document.querySelectorAll('#cheatSheetBody table').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="msl"]').click();
       out.cheatSheetMslRows = document.querySelectorAll('#cheatSheetBody tbody tr').length;
+      out.mslTimelineSvg = Boolean(document.querySelector('#mslSimWrap svg.msl-timeline-svg'));
+      out.mslBarSvg = Boolean(document.querySelector('#mslSimWrap svg.msl-bar-svg'));
+      out.mslScenarioCards = document.querySelectorAll('#cheatSheetBody .msl-scenario-card').length;
       document.querySelector('.cheat-sheet-tab[data-sheet="finishes"]').click();
       out.cheatSheetFinishesTables = document.querySelectorAll('#cheatSheetBody table').length;
 
@@ -391,6 +394,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.tutorialTantalumCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
       out.tutorialMlccCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.mlccPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.mlccCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
       out.tutorialTabCount = document.querySelectorAll('#tutorialTabs .tutorial-tab').length;
       const tutFilter = document.getElementById('tutorialFilterInput');
       tutFilter.value = 'tantalum';
@@ -444,6 +449,27 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       if (dpaPdfBtn) dpaPdfBtn.click();
       await sleep(40);
       out.dpaPdfFeedback = dpaPdfBtn?.textContent || '';
+
+      document.querySelector('.tutorial-tab[data-tutorial="ipc6012-class3-lot-acceptance"]').click();
+      await sleep(120);
+      const ipcImgs = Array.from(document.querySelectorAll('#tutorialBody .tutorial-visual-figure img'));
+      await Promise.all(ipcImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
+      out.ipcImgsLoaded = ipcImgs.length >= 9 && ipcImgs.every((im) => im.complete && im.naturalWidth > 0);
+      out.ipcPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.ipcCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
+      out.ipcCalcMounted = Boolean(document.querySelector('#ipc6012CalcWrap .dpam-calc-card'));
+      out.ipcBodyText = document.getElementById('tutorialBody')?.textContent || '';
+
+      document.querySelector('.tutorial-tab[data-tutorial="jstd001-ipc610-space"]').click();
+      await sleep(100);
+      out.jstdPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.jstdCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
+
+      document.querySelector('.tutorial-tab[data-tutorial="wirebond-dieattach-883"]').click();
+      await sleep(100);
+      out.wbPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.wbCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
+      out.wbCalcMounted = Boolean(document.querySelector('#wirebondCalcWrap .dpam-calc-card'));
 
       const themeSel = document.getElementById('themeSelect');
       themeSel.value = 'orbital';
@@ -1281,6 +1307,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheetAssuranceRha, 9);
     assert.equal(result.cheatSheetScreeningTables, 8);
     assert.equal(result.cheatSheetMslRows, 8);
+    assert.equal(result.mslTimelineSvg, true);
+    assert.equal(result.mslBarSvg, true);
+    assert.equal(result.mslScenarioCards, 4);
     assert.equal(result.cheatSheetFinishesTables, 2);
     assert.equal(result.cheatSheet32535Tables, 3);
     assert.equal(result.cheatSheet55342Tables, 3);
@@ -1508,7 +1537,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorial55342Cards, 6);
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);
-    assert.equal(result.tutorialTabCount, 21);
+    assert.equal(result.mlccPfCards, 2);
+    assert.equal(result.mlccCaseTabs, 3);
+    assert.equal(result.tutorialTabCount, 24);
     assert.ok(result.tutorialFilteredCount >= 1 && result.tutorialFilteredCount < 20, `tantalum filter: ${result.tutorialFilteredCount}`);
     assert.equal(result.tutorialNextId, 'prf55342-deep-dive');
     assert.ok(result.magDeltaRowsAll >= 15);
@@ -1540,6 +1571,17 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.ok(result.dpaFormulaFracs >= 4);
     assert.equal(result.dpaScenarios, 6);
     assert.match(result.dpaPdfFeedback, /Exported PDF/);
+    assert.equal(result.ipcImgsLoaded, true);
+    assert.equal(result.ipcPfCards, 6);
+    assert.equal(result.ipcCaseTabs, 6);
+    assert.equal(result.ipcCalcMounted, true);
+    assert.equal(result.jstdPfCards, 4);
+    assert.equal(result.jstdCaseTabs, 4);
+    assert.equal(result.wbPfCards, 4);
+    assert.equal(result.wbCaseTabs, 4);
+    assert.equal(result.wbCalcMounted, true);
+    assert.match(result.ipcBodyText, /IPC-6012/);
+    assert.match(result.ipcBodyText, /Space Addendum/);
     assert.equal(result.themeOrbital, 'orbital');
     assert.equal(result.themeParchment, 'parchment');
     assert.equal(result.shortcutsOpened, true);

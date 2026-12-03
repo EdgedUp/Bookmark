@@ -496,7 +496,7 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.ok(mlccTut);
   assert.equal(mlccTut.families.length, 6);
   assert.equal(mlccTut.decisionRows.length, 5);
-  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 21);
+  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 24);
   Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
     assert.ok(tut.id && tut.title);
     assert.equal(tut.keyNumbers.length, 4);
@@ -2127,4 +2127,75 @@ test('DpaMetalCalc models thinning metallization current density, Black\'s MTF &
     assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing DPA asset ${rel}`);
     assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
   });
+});
+
+test('TUTORIAL_PLAYBOOKS ipc6012-class3-lot-acceptance covers Class 3/A coupons, IST, fab defects & plates', () => {
+  const Ref = require(path.join(filesDir, 'reference-data.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  const ipc = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'ipc6012-class3-lot-acceptance');
+  assert.ok(ipc);
+  assert.equal(ipc.keyNumbers.length, 4);
+  assert.ok(ipc.comparisonMatrix.length >= 20);
+  assert.ok(ipc.inspectionMatrix.length >= 8);
+  assert.equal(ipc.caseStudies.length, 6);
+  assert.equal(ipc.visualGallery.length, 3);
+  assert.equal(ipc.passFailPlates.length, 6);
+  [...ipc.visualGallery, ...ipc.passFailPlates].forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing IPC-6012 asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
+});
+
+test('Ipc6012Calc, J-STD-001ES & WirebondCalc modules + plates are complete and valid', () => {
+  const Ref = require(path.join(filesDir, 'reference-data.js'));
+  const IpcCalc = require(path.join(filesDir, 'ipc6012-calc.js'));
+  const WbCalc = require(path.join(filesDir, 'wirebond-calc.js'));
+  const PdfReportMod = require(path.join(filesDir, 'pdf-report.js'));
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  assert.ok(htmlSrc.includes('ipc6012-calc.js') && htmlSrc.includes('wirebond-calc.js'));
+  assert.ok(swSrc.includes('ipc6012-calc.js') && swSrc.includes('wirebond-calc.js'));
+
+  const rPass = IpcCalc.computeIpc6012Metrics(IpcCalc.IPC6012_SCENARIOS[0].cfg);
+  assert.equal(rPass.disposition, 'PASS');
+  assert.ok(rPass.samplingPlan.couponAB.includes('24 coupons'));
+  const rVoid3A = IpcCalc.computeIpc6012Metrics(IpcCalc.IPC6012_SCENARIOS[1].cfg);
+  assert.equal(rVoid3A.disposition, 'REJECT');
+  const ipcPdf = IpcCalc.buildIpc6012PdfBytes(IpcCalc.IPC6012_SCENARIOS[0].cfg, rPass, PdfReportMod);
+  assert.ok(Buffer.from(ipcPdf).toString('latin1').startsWith('%PDF-1.4\n'));
+
+  const wbPass = WbCalc.computeWirebondMetrics({ wireId: 'au_10', stage: 'postseal', measuredPullGf: 5.0, failureModeCode: '2', dieAreaMm2: 2.0, attachType: 'epoxy', measuredShearKgf: 3.0 });
+  assert.equal(wbPass.disposition, 'PASS');
+  const wbLift = WbCalc.computeWirebondMetrics({ wireId: 'au_10', stage: 'postseal', measuredPullGf: 5.0, failureModeCode: '4', dieAreaMm2: 2.0, attachType: 'epoxy', measuredShearKgf: 3.0 });
+  assert.equal(wbLift.disposition, 'REJECT');
+
+  ['jstd001-ipc610-space', 'wirebond-dieattach-883'].forEach((id) => {
+    const tut = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === id);
+    assert.ok(tut, `Missing playbook ${id}`);
+    assert.equal(tut.keyNumbers.length, 4);
+    assert.equal(tut.passFailPlates.length, 4);
+    assert.equal(tut.caseStudies.length, 4);
+    tut.passFailPlates.forEach((v) => {
+      const rel = v.src.replace(/^\.\//, '');
+      assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing asset ${rel}`);
+      assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+    });
+  });
+
+  ['tantalum-capacitors', 'ceramic-mlcc', 'prf38535-38534', 'oscillators-55310'].forEach((id) => {
+    const tut = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === id);
+    assert.ok(tut && tut.visualGallery.length === 2 && tut.passFailPlates.length === 2);
+    assert.ok(tut.comparisonMatrix.length >= 5 && tut.inspectionMatrix.length >= 3 && tut.caseStudies.length === 3);
+    [...tut.visualGallery, ...tut.passFailPlates].forEach((v) => {
+      const rel = v.src.replace(/^\.\//, '');
+      assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing upgraded tutorial asset ${rel}`);
+      assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+    });
+  });
+  assert.equal(Ref.ENGINEERING_CHEAT_SHEETS.mslScenarios.length, 4);
+  const mslRel = Ref.ENGINEERING_CHEAT_SHEETS.mslVisual.src.replace(/^\.\//, '');
+  assert.ok(fs.existsSync(path.join(__dirname, '..', mslRel)));
+  assert.ok(swSrc.includes(Ref.ENGINEERING_CHEAT_SHEETS.mslVisual.src));
 });

@@ -954,6 +954,199 @@
         mslNote.className = 'cheat-sheet-note';
         mslNote.textContent = 'Note: Actual bake times and temperatures (e.g., 125 °C vs. 40 °C low-temp reel bake) depend on package thickness and carrier tape rating — consult J-STD-033D Table 4-1 before baking.';
         container.appendChild(mslNote);
+
+        // Visual MSL Lifecycle Plate
+        if (ENGINEERING_CHEAT_SHEETS.mslVisual) {
+          var mslVis = ENGINEERING_CHEAT_SHEETS.mslVisual;
+          var mslVisWrap = document.createElement('div');
+          mslVisWrap.className = 'tutorial-visual-strip';
+          var mslFig = document.createElement('figure');
+          mslFig.className = 'tutorial-visual-figure';
+          var mslImg = document.createElement('img');
+          mslImg.src = mslVis.src;
+          mslImg.alt = mslVis.alt || mslVis.title || '';
+          mslImg.loading = 'lazy';
+          mslFig.appendChild(mslImg);
+          var mslCap = document.createElement('figcaption');
+          var mslCapTitle = document.createElement('strong');
+          mslCapTitle.textContent = mslVis.title;
+          mslCap.appendChild(mslCapTitle);
+          if (mslVis.caption) {
+            mslCap.appendChild(document.createTextNode(' \u2014 ' + mslVis.caption));
+          }
+          mslFig.appendChild(mslCap);
+          mslVisWrap.appendChild(mslFig);
+          container.appendChild(mslVisWrap);
+        }
+
+        // MSL Floor-Life Log-Scale Bar Graph + Interactive Accumulator/Pause/Bake Simulator
+        var mslSimWrap = document.createElement('div');
+        mslSimWrap.id = 'mslSimWrap';
+        mslSimWrap.className = 'dpam-calc-card';
+        var simTitle = document.createElement('h4');
+        simTitle.textContent = 'MSL Floor-Life Graph & Interactive Accumulator / Pause / Bake-Out Simulator (J-STD-033D)';
+        mslSimWrap.appendChild(simTitle);
+
+        // Log-scale floor life bar chart SVG
+        var svgNs = 'http://www.w3.org/2000/svg';
+        var barSvg = document.createElementNS(svgNs, 'svg');
+        barSvg.setAttribute('class', 'msl-bar-svg dpam-step-svg');
+        barSvg.setAttribute('viewBox', '0 0 640 135');
+        var barBg = document.createElementNS(svgNs, 'rect');
+        barBg.setAttribute('x', '0'); barBg.setAttribute('y', '0'); barBg.setAttribute('width', '640'); barBg.setAttribute('height', '135'); barBg.setAttribute('fill', '#0f172a');
+        barSvg.appendChild(barBg);
+        [
+          { lbl: 'MSL 2 (1 yr = 8760h)', hrs: 8760, col: '#10b981' },
+          { lbl: 'MSL 2a (4 wk = 672h)', hrs: 672, col: '#34d399' },
+          { lbl: 'MSL 3 (168h / 7d)', hrs: 168, col: '#38bdf8' },
+          { lbl: 'MSL 4 (72h / 3d)', hrs: 72, col: '#fbbf24' },
+          { lbl: 'MSL 5 (48h / 2d)', hrs: 48, col: '#f97316' },
+          { lbl: 'MSL 5a (24h / 1d)', hrs: 24, col: '#ef4444' }
+        ].forEach(function (b, idx) {
+          var y = 14 + idx * 19;
+          var w = Math.max(40, (Math.log10(b.hrs) / Math.log10(8760)) * 390);
+          var r = document.createElementNS(svgNs, 'rect');
+          r.setAttribute('x', '165'); r.setAttribute('y', String(y)); r.setAttribute('width', w.toFixed(1)); r.setAttribute('height', '13'); r.setAttribute('rx', '3'); r.setAttribute('fill', b.col);
+          barSvg.appendChild(r);
+          var tx = document.createElementNS(svgNs, 'text');
+          tx.setAttribute('x', '158'); tx.setAttribute('y', String(y + 10)); tx.setAttribute('text-anchor', 'end'); tx.setAttribute('fill', '#e2e8f0'); tx.setAttribute('font-size', '10');
+          tx.textContent = b.lbl;
+          barSvg.appendChild(tx);
+        });
+        mslSimWrap.appendChild(barSvg);
+
+        // Interactive Controls
+        var mslState = { level: '168', ambientMult: '1', exp1: 60, action: 'dry5', storeHrs: 320, exp2: 40 };
+        var mslCtrl = document.createElement('div');
+        mslCtrl.className = 'capm-finder-controls';
+
+        function addMslSel(id, lbl, opts, key) {
+          var l = document.createElement('label'); l.className = 'precap-field';
+          var sp = document.createElement('span'); sp.textContent = lbl; l.appendChild(sp);
+          var s = document.createElement('select'); s.id = id;
+          opts.forEach(function (o) {
+            var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1];
+            if (String(mslState[key]) === String(o[0])) op.selected = true;
+            s.appendChild(op);
+          });
+          s.addEventListener('change', function () { mslState[key] = s.value; renderMslSim(); });
+          l.appendChild(s); mslCtrl.appendChild(l);
+        }
+
+        function addMslNum(id, lbl, key) {
+          var l = document.createElement('label'); l.className = 'precap-field';
+          var sp = document.createElement('span'); sp.textContent = lbl; l.appendChild(sp);
+          var i = document.createElement('input'); i.id = id; i.type = 'number'; i.min = '0'; i.value = String(mslState[key]);
+          i.addEventListener('input', function () { mslState[key] = Math.max(0, Number(i.value) || 0); renderMslSim(); });
+          l.appendChild(i); mslCtrl.appendChild(l);
+        }
+
+        addMslSel('mslLevelSel', 'MSL Level ▾', [['672', 'MSL 2a (672 hr)'], ['168', 'MSL 3 (168 hr)'], ['72', 'MSL 4 (72 hr)'], ['48', 'MSL 5 (48 hr)'], ['24', 'MSL 5a (24 hr)']], 'level');
+        addMslSel('mslAmbSel', 'Factory Ambient ▾', [['1', 'Standard ≤30°C / 60% RH (1×)'], ['2', 'Hot/Humid 30°C / 70% RH (2× Rate)'], ['0.5', 'Cool/Dry 20°C / 40% RH (0.5× Rate)']], 'ambientMult');
+        addMslNum('mslExp1Inp', 'Exposure 1 (hr)', 'exp1');
+        addMslSel('mslActionSel', 'Between-Run Storage ▾', [
+          ['dry5', '≤5% RH Dry Cabinet (Pause + 5× Reset)'],
+          ['mbb', '≤10% RH Dry Box / MBB Re-Seal (Pause Only)'],
+          ['bake125', '125 °C Tray Bake-Out (Full Reset)'],
+          ['open', 'Left Open on Feeder (Keeps Ticking)']
+        ], 'action');
+        addMslNum('mslStoreInp', 'Storage / Bake Time (hr)', 'storeHrs');
+        addMslNum('mslExp2Inp', 'Exposure 2 (hr)', 'exp2');
+        mslSimWrap.appendChild(mslCtrl);
+
+        var tlSvg = document.createElementNS(svgNs, 'svg');
+        tlSvg.setAttribute('class', 'msl-timeline-svg dpam-step-svg');
+        tlSvg.setAttribute('viewBox', '0 0 640 110');
+        var mslVerdict = document.createElement('div');
+        mslVerdict.className = 'dpam-rationale-box';
+
+        function renderMslSim() {
+          var maxHrs = Number(mslState.level);
+          var mult = Number(mslState.ambientMult);
+          var eff1 = mslState.exp1 * mult;
+          var eff2 = mslState.exp2 * mult;
+          var resetAchieved = false;
+          var usedAfterStore = eff1;
+
+          if (mslState.action === 'bake125' && mslState.storeHrs >= 24) {
+            usedAfterStore = 0;
+            resetAchieved = true;
+          } else if (mslState.action === 'dry5' && mslState.storeHrs >= eff1 * 5 && eff1 <= maxHrs) {
+            usedAfterStore = 0;
+            resetAchieved = true;
+          } else if (mslState.action === 'open') {
+            usedAfterStore = eff1 + mslState.storeHrs * mult;
+          }
+          var totalUsed = usedAfterStore + eff2;
+          var remaining = Math.max(0, maxHrs - totalUsed);
+          var pass = totalUsed <= maxHrs;
+
+          tlSvg.replaceChildren();
+          var bg = document.createElementNS(svgNs, 'rect');
+          bg.setAttribute('x', '0'); bg.setAttribute('y', '0'); bg.setAttribute('width', '640'); bg.setAttribute('height', '110'); bg.setAttribute('fill', '#0f172a');
+          tlSvg.appendChild(bg);
+
+          // Budget track
+          var trk = document.createElementNS(svgNs, 'rect');
+          trk.setAttribute('x', '24'); trk.setAttribute('y', '42'); trk.setAttribute('width', '592'); trk.setAttribute('height', '24'); trk.setAttribute('rx', '5'); trk.setAttribute('fill', '#1e293b'); trk.setAttribute('stroke', '#475569');
+          tlSvg.appendChild(trk);
+
+          var pctUsed = Math.min(1, totalUsed / Math.max(1, maxHrs));
+          var fill = document.createElementNS(svgNs, 'rect');
+          fill.setAttribute('x', '24'); fill.setAttribute('y', '42'); fill.setAttribute('width', (pctUsed * 592).toFixed(1)); fill.setAttribute('height', '24'); fill.setAttribute('rx', '5');
+          fill.setAttribute('fill', pass ? (pctUsed > 0.75 ? '#f59e0b' : '#10b981') : '#ef4444');
+          tlSvg.appendChild(fill);
+
+          var ht = document.createElementNS(svgNs, 'text');
+          ht.setAttribute('x', '24'); ht.setAttribute('y', '26'); ht.setAttribute('fill', '#e2e8f0'); ht.setAttribute('font-size', '11'); ht.setAttribute('font-weight', '700');
+          ht.textContent = 'Floor-Life Clock: ' + Math.round(totalUsed) + ' hr Effective Used / ' + maxHrs + ' hr Budget' + (resetAchieved ? ' (CLOCK RESET!)' : '');
+          tlSvg.appendChild(ht);
+
+          var bt = document.createElementNS(svgNs, 'text');
+          bt.setAttribute('x', '24'); bt.setAttribute('y', '90'); bt.setAttribute('fill', pass ? '#10b981' : '#ef4444'); bt.setAttribute('font-size', '10.5'); bt.setAttribute('font-weight', '700');
+          bt.textContent = pass ? ('SAFE FOR REFLOW — ' + Math.round(remaining) + ' hr remaining') : ('FLOOR LIFE EXCEEDED BY ' + Math.round(totalUsed - maxHrs) + ' hr — BAKE REQUIRED');
+          tlSvg.appendChild(bt);
+
+          mslVerdict.textContent = '';
+          mslVerdict.className = 'dpam-rationale-box ' + (pass ? 'is-pass' : 'is-fail');
+          var st = document.createElement('strong');
+          st.textContent = pass ? 'SAFE TO REFLOW: ' : 'BAKE-OUT REQUIRED (J-STD-033D): ';
+          mslVerdict.appendChild(st);
+          mslVerdict.appendChild(document.createTextNode(
+            'Exp 1 = ' + eff1 + ' hr eff. -> ' +
+            (resetAchieved ? 'Clock RESET to 0 hr during storage' : (mslState.action === 'open' ? 'Continued ticking in open air' : 'Clock PAUSED during dry storage')) +
+            ' -> Exp 2 = ' + eff2 + ' hr eff. Total = ' + Math.round(totalUsed) + ' / ' + maxHrs + ' hr.'
+          ));
+        }
+
+        mslSimWrap.appendChild(tlSvg);
+        mslSimWrap.appendChild(mslVerdict);
+        renderMslSim();
+        container.appendChild(mslSimWrap);
+
+        // 4 Real-World MSL Scenario Cards (rendered as divs so tbody tr count stays 8)
+        if (ENGINEERING_CHEAT_SHEETS.mslScenarios && ENGINEERING_CHEAT_SHEETS.mslScenarios.length) {
+          var scHead = document.createElement('h3');
+          scHead.className = 'cheat-sheet-subheading';
+          scHead.textContent = 'Real-World MSL Accumulation, Dry-Cabinet Pause & Bake-Out Examples';
+          container.appendChild(scHead);
+          var scGrid = document.createElement('div');
+          scGrid.className = 'tutorial-pf-grid';
+          ENGINEERING_CHEAT_SHEETS.mslScenarios.forEach(function (sc) {
+            var c = document.createElement('div');
+            c.className = 'tutorial-pf-card msl-scenario-card';
+            var h = document.createElement('strong'); h.textContent = sc.title + ' [' + sc.level + ']'; c.appendChild(h);
+            var tl = document.createElement('div'); tl.className = 'tutorial-pf-origin'; tl.textContent = sc.timeline; c.appendChild(tl);
+            var resBox = document.createElement('div');
+            resBox.className = sc.outcome.indexOf('PASS') !== -1 ? 'tutorial-pf-pass' : 'tutorial-pf-fail';
+            var outB = document.createElement('strong'); outB.textContent = sc.outcome + ': ';
+            resBox.appendChild(outB);
+            resBox.appendChild(document.createTextNode(sc.detail));
+            c.appendChild(resBox);
+            scGrid.appendChild(c);
+          });
+          container.appendChild(scGrid);
+        }
       } else if (getActiveCheatSheet() === 'finishes') {
         var fHead = document.createElement('h3');
         fHead.className = 'cheat-sheet-subheading';
@@ -2270,6 +2463,86 @@
         body.appendChild(vgGrid);
       }
 
+      // 1a-ii. Visual Pass / Fail Inspection Atlas (Precap-Style Side-by-Side Criteria)
+      if (selected.passFailPlates && selected.passFailPlates.length) {
+        var pfTitle = document.createElement('h3');
+        pfTitle.className = 'cheat-sheet-subhead';
+        pfTitle.textContent = selected.passFailTitle || '1a-ii. Visual Pass / Fail Inspection Atlas (Click Any Plate to Enlarge)';
+        body.appendChild(pfTitle);
+
+        var pfCats = ['All'];
+        selected.passFailPlates.forEach(function (p) {
+          if (p.category && pfCats.indexOf(p.category) === -1) pfCats.push(p.category);
+        });
+
+        var pfFilterBar = document.createElement('div');
+        pfFilterBar.className = 'tutorial-delta-filters';
+        var pfGrid = document.createElement('div');
+        pfGrid.className = 'tutorial-pf-grid';
+
+        function renderPfCards(activeCat) {
+          pfGrid.replaceChildren();
+          selected.passFailPlates.forEach(function (p) {
+            if (activeCat !== 'All' && p.category !== activeCat) return;
+            var card = document.createElement('article');
+            card.className = 'tutorial-pf-card';
+
+            card.appendChild(createTutorialFigure({ src: p.src, tag: p.category, title: p.title, caption: '' }));
+
+            var meta = document.createElement('div');
+            meta.className = 'tutorial-pf-meta';
+            if (p.clause) {
+              var cl = document.createElement('span');
+              cl.className = 'tutorial-delta-badge is-test';
+              cl.textContent = p.clause;
+              meta.appendChild(cl);
+            }
+            if (p.fabOrigin) {
+              var fo = document.createElement('span');
+              fo.className = 'tutorial-pf-origin';
+              fo.textContent = p.fabOrigin;
+              meta.appendChild(fo);
+            }
+            card.appendChild(meta);
+
+            var passBox = document.createElement('div');
+            passBox.className = 'tutorial-pf-pass';
+            var passLbl = document.createElement('strong');
+            passLbl.textContent = 'PASS: ';
+            passBox.appendChild(passLbl);
+            passBox.appendChild(document.createTextNode(p.passCriteria));
+            card.appendChild(passBox);
+
+            var failBox = document.createElement('div');
+            failBox.className = 'tutorial-pf-fail';
+            var failLbl = document.createElement('strong');
+            failLbl.textContent = 'FAIL (REJECT): ';
+            failBox.appendChild(failLbl);
+            failBox.appendChild(document.createTextNode(p.failCriteria));
+            card.appendChild(failBox);
+
+            pfGrid.appendChild(card);
+          });
+        }
+
+        pfCats.forEach(function (cat, idx) {
+          var pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'tutorial-delta-pill' + (idx === 0 ? ' is-active' : '');
+          pill.textContent = cat;
+          pill.addEventListener('click', function () {
+            pfFilterBar.querySelectorAll('.tutorial-delta-pill').forEach(function (b) { b.classList.remove('is-active'); });
+            pill.classList.add('is-active');
+            renderPfCards(cat);
+          });
+          pfFilterBar.appendChild(pill);
+        });
+
+        body.appendChild(pfFilterBar);
+        renderPfCards('All');
+        body.appendChild(pfGrid);
+      }
+
       // 1-to-1 Specification Delta Matrix
       if (selected.comparisonMatrix && selected.comparisonMatrix.length) {
         var cmpTitle = document.createElement('h3');
@@ -2640,6 +2913,28 @@
         calcWrap.id = 'dpaMetalCalcWrap';
         body.appendChild(calcWrap);
         window.DpaMetalCalc.mountDpaMetalCalculator(calcWrap);
+      }
+
+      if (selected.hasIpc6012Calc && window.Ipc6012Calc && typeof window.Ipc6012Calc.mountIpc6012Calculator === 'function') {
+        var ipcTitle = document.createElement('h3');
+        ipcTitle.className = 'cheat-sheet-subhead';
+        ipcTitle.textContent = '1f. Interactive IPC-6012 Class 3 & Space Addendum (3/A) Lot-Acceptance Workbench';
+        body.appendChild(ipcTitle);
+        var ipcWrap = document.createElement('div');
+        ipcWrap.id = 'ipc6012CalcWrap';
+        body.appendChild(ipcWrap);
+        window.Ipc6012Calc.mountIpc6012Calculator(ipcWrap);
+      }
+
+      if (selected.hasWirebondCalc && window.WirebondCalc && typeof window.WirebondCalc.mountWirebondCalculator === 'function') {
+        var wbTitle = document.createElement('h3');
+        wbTitle.className = 'cheat-sheet-subhead';
+        wbTitle.textContent = '1f. Interactive MIL-STD-883 TM 2011 Bond-Pull & TM 2019 Die-Shear Calculator';
+        body.appendChild(wbTitle);
+        var wbWrap = document.createElement('div');
+        wbWrap.id = 'wirebondCalcWrap';
+        body.appendChild(wbWrap);
+        window.WirebondCalc.mountWirebondCalculator(wbWrap);
       }
 
       // Decision Table
