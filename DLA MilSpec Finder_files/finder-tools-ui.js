@@ -74,6 +74,30 @@
     var lastScannerAudit = null;
     var lastBomRows = [];
     var lastDerating = null;
+    var vaultFilter = 'all';
+    var editingVaultItemId = null;
+    var VAULT_DECISIONS_KEY = 'dla_pdf_vault_adjudications_v1';
+
+    function loadSavedVaultDecisions() {
+      try {
+        var raw = window.localStorage.getItem(VAULT_DECISIONS_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveVaultDecision(fileName, value) {
+      if (!fileName) return;
+      try {
+        var map = loadSavedVaultDecisions();
+        if (value === null) delete map[fileName];
+        else map[fileName] = value;
+        window.localStorage.setItem(VAULT_DECISIONS_KEY, JSON.stringify(map));
+      } catch (e) {
+        // Ignore storage errors
+      }
+    }
 
     function renderPartDecoder() {
       var input = document.getElementById('decoderInput');
@@ -389,9 +413,59 @@
       }).catch(function () { showToast('Could not copy Markdown audit table.'); });
     }
 
+    function confirmVaultItem(item, spec) {
+      var vault = getLocalPdfVault();
+      if (!vault || !item || !spec || !spec.number) return;
+      item.status = 'confirmed';
+      item.assignedSpec = {
+        number: String(spec.number).trim(),
+        title: String(spec.title || '').trim(),
+        source: String(spec.source || 'Custom').trim()
+      };
+      saveVaultDecision(item.name, item.assignedSpec.number);
+      if (Tools.rebuildVaultKeyIndex) Tools.rebuildVaultKeyIndex(vault);
+      editingVaultItemId = null;
+      refreshTabsForVaultChange();
+      showToast('Linked "' + item.name + '" → ' + item.assignedSpec.number);
+    }
+
+    function rejectVaultItem(item) {
+      var vault = getLocalPdfVault();
+      if (!vault || !item) return;
+      item.status = 'rejected';
+      item.assignedSpec = null;
+      saveVaultDecision(item.name, '__REJECTED__');
+      if (Tools.rebuildVaultKeyIndex) Tools.rebuildVaultKeyIndex(vault);
+      editingVaultItemId = null;
+      refreshTabsForVaultChange();
+      showToast('Rejected "' + item.name + '" from specification linking.');
+    }
+
+    function findCatalogSuggestionsForQuery(queryText, fallbackList) {
+      var q = String(queryText || '').trim().toLowerCase();
+      var catalog = ensureGlobalSearchIndex() || [];
+      if (!q) {
+        return (fallbackList && fallbackList.length ? fallbackList : catalog.slice(0, 6)).slice(0, 6);
+      }
+      var terms = q.split(/\s+/).filter(Boolean);
+      var out = [];
+      for (var i = 0; i < catalog.length && out.length < 6; i += 1) {
+        var rec = catalog[i];
+        if (!rec || !rec.number) continue;
+        var hay = (String(rec.number) + ' ' + String(rec.title || '') + ' ' + String(rec.source || '')).toLowerCase();
+        var ok = true;
+        for (var t = 0; t < terms.length; t += 1) {
+          if (hay.indexOf(terms[t]) === -1) { ok = false; break; }
+        }
+        if (ok) out.push({ number: rec.number, title: rec.title || '', source: rec.source || '' });
+      }
+      return out;
+    }
+
     function renderLocalVaultBrowser() {
       var browser = document.getElementById('localVaultBrowser');
       var list = document.getElementById('localVaultList');
+      var adjBar = document.getElementById('localVaultAdjudicationBar');
       var status = document.getElementById('localVaultStatus');
       var unlinkBtn = document.getElementById('unlinkLocalPdfFolder');
       var topbarPill = document.getElementById('topbarVaultStatus');
@@ -404,27 +478,114 @@
         topbarPill.hidden = true;
         status.classList.add('is-empty');
         status.textContent = 'No local PDF folder linked in this session.';
+        if (adjBar) adjBar.replaceChildren();
         return;
       }
 
+      var confirmedCount = vault.confirmedCount || 0;
+      var pendingCount = vault.pendingCount || 0;
+      var rejectedCount = vault.rejectedCount || 0;
+      var unmatchedCount = vault.unmatchedCount || 0;
+      var reviewCount = pendingCount + unmatchedCount;
+
       status.classList.remove('is-empty');
-      status.textContent = 'Linked "' + folderName + '" — ' + vault.count.toLocaleString() +
-        ' local PDF' + (vault.count === 1 ? '' : 's') + ' indexed in browser memory. Matching cards now display Local PDF ↗.';
+      status.textContent = 'Folder "' + folderName + '": ' + confirmedCount.toLocaleString() +
+        ' linked, ' + reviewCount.toLocaleString() + ' awaiting review' +
+        (rejectedCount ? ', ' + rejectedCount.toLocaleString() + ' rejected' : '') +
+        '. Confirm or correct proposed specs below to activate Local PDF ↗ buttons.';
       unlinkBtn.hidden = false;
       browser.hidden = false;
-      topbarPill.textContent = 'PDF Vault: ' + vault.count.toLocaleString();
+      topbarPill.textContent = 'PDF Vault: ' + confirmedCount.toLocaleString() + '/' + vault.count.toLocaleString();
       topbarPill.hidden = false;
+
+      if (adjBar) {
+        adjBar.replaceChildren();
+        var pillsWrap = document.createElement('div');
+        pillsWrap.className = 'local-vault-filter-pills';
+        [
+          { id: 'all', label: 'All (' + vault.count + ')' },
+          { id: 'review', label: 'Needs Review (' + reviewCount + ')' },
+          { id: 'confirmed', label: 'Confirmed (' + confirmedCount + ')' },
+          { id: 'rejected', label: 'Rejected (' + rejectedCount + ')' }
+        ].forEach(function (f) {
+          var pBtn = document.createElement('button');
+          pBtn.type = 'button';
+          pBtn.className = 'local-vault-pill' + (vaultFilter === f.id ? ' is-active' : '');
+          pBtn.textContent = f.label;
+          pBtn.addEventListener('click', function () {
+            vaultFilter = f.id;
+            renderLocalVaultBrowser();
+          });
+          pillsWrap.appendChild(pBtn);
+        });
+        adjBar.appendChild(pillsWrap);
+
+        var highPending = vault.files.filter(function (it) {
+          return it.status === 'pending' && it.confidence === 'high' && it.suggestedSpec;
+        });
+        var allPending = vault.files.filter(function (it) {
+          return it.status === 'pending' && it.suggestedSpec;
+        });
+        if (allPending.length > 0) {
+          var bulkWrap = document.createElement('div');
+          bulkWrap.className = 'local-vault-bulk-actions';
+          if (highPending.length > 0) {
+            var confirmHighBtn = document.createElement('button');
+            confirmHighBtn.type = 'button';
+            confirmHighBtn.className = 'local-vault-btn local-vault-btn-confirm';
+            confirmHighBtn.textContent = 'Confirm High-Confidence (' + highPending.length + ')';
+            confirmHighBtn.addEventListener('click', function () {
+              highPending.forEach(function (it) {
+                it.status = 'confirmed';
+                it.assignedSpec = it.suggestedSpec;
+                saveVaultDecision(it.name, it.assignedSpec.number);
+              });
+              if (Tools.rebuildVaultKeyIndex) Tools.rebuildVaultKeyIndex(vault);
+              refreshTabsForVaultChange();
+              showToast('Confirmed ' + highPending.length + ' high-confidence PDF matches.');
+            });
+            bulkWrap.appendChild(confirmHighBtn);
+          }
+          var confirmAllBtn = document.createElement('button');
+          confirmAllBtn.type = 'button';
+          confirmAllBtn.className = 'local-vault-btn';
+          confirmAllBtn.textContent = 'Confirm All Suggested (' + allPending.length + ')';
+          confirmAllBtn.addEventListener('click', function () {
+            allPending.forEach(function (it) {
+              it.status = 'confirmed';
+              it.assignedSpec = it.suggestedSpec;
+              saveVaultDecision(it.name, it.assignedSpec.number);
+            });
+            if (Tools.rebuildVaultKeyIndex) Tools.rebuildVaultKeyIndex(vault);
+            refreshTabsForVaultChange();
+            showToast('Confirmed all ' + allPending.length + ' suggested PDF matches.');
+          });
+          bulkWrap.appendChild(confirmAllBtn);
+          adjBar.appendChild(bulkWrap);
+        }
+      }
 
       var query = document.getElementById('localVaultSearch').value.trim().toLocaleLowerCase();
       var filtered = vault.files.filter(function (entry) {
+        if (vaultFilter === 'review' && entry.status !== 'pending' && entry.status !== 'unmatched') return false;
+        if (vaultFilter === 'confirmed' && entry.status !== 'confirmed') return false;
+        if (vaultFilter === 'rejected' && entry.status !== 'rejected') return false;
         if (!query) return true;
-        return (entry.name + ' ' + entry.path).toLocaleLowerCase().indexOf(query) !== -1;
+        var specText = entry.assignedSpec
+          ? entry.assignedSpec.number + ' ' + entry.assignedSpec.title
+          : entry.suggestedSpec
+            ? entry.suggestedSpec.number + ' ' + entry.suggestedSpec.title
+            : '';
+        return (entry.name + ' ' + entry.path + ' ' + specText).toLocaleLowerCase().indexOf(query) !== -1;
       }).slice(0, 100);
 
       list.replaceChildren();
       filtered.forEach(function (entry) {
         var li = document.createElement('li');
         li.className = 'local-vault-row';
+
+        var topRow = document.createElement('div');
+        topRow.className = 'local-vault-row-top';
         var info = document.createElement('div');
         info.className = 'local-vault-row-info';
         var nameEl = document.createElement('strong');
@@ -437,7 +598,7 @@
         var openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'local-pdf-badge';
-        openBtn.textContent = 'Open PDF ↗';
+        openBtn.textContent = 'Preview PDF ↗';
         openBtn.addEventListener('click', function () {
           Storage.LocalPdfVault.openPdf(entry).then(function (fn) {
             showToast('Opened local PDF: ' + fn);
@@ -446,8 +607,157 @@
           });
         });
 
-        li.appendChild(info);
-        li.appendChild(openBtn);
+        topRow.appendChild(info);
+        topRow.appendChild(openBtn);
+        li.appendChild(topRow);
+
+        var adjRow = document.createElement('div');
+        adjRow.className = 'local-vault-adjudication';
+
+        var propWrap = document.createElement('div');
+        propWrap.className = 'local-vault-spec-proposal';
+
+        var badge = document.createElement('span');
+        badge.className = 'local-vault-badge';
+        if (entry.status === 'confirmed') {
+          badge.classList.add('local-vault-status-confirmed');
+          badge.textContent = 'Confirmed ✓';
+        } else if (entry.status === 'rejected') {
+          badge.classList.add('local-vault-status-rejected');
+          badge.textContent = 'Rejected';
+        } else if (entry.confidence === 'high') {
+          badge.classList.add('local-vault-conf-high');
+          badge.textContent = 'High Match';
+        } else if (entry.confidence === 'medium') {
+          badge.classList.add('local-vault-conf-medium');
+          badge.textContent = 'Medium Match';
+        } else if (entry.confidence === 'low') {
+          badge.classList.add('local-vault-conf-low');
+          badge.textContent = 'Low Match';
+        } else {
+          badge.classList.add('local-vault-conf-none');
+          badge.textContent = 'Unmatched';
+        }
+        propWrap.appendChild(badge);
+
+        var activeSpec = entry.status === 'confirmed' ? entry.assignedSpec : entry.suggestedSpec;
+        var specTextEl = document.createElement('span');
+        if (entry.status === 'rejected') {
+          specTextEl.textContent = 'Excluded from specification linking';
+        } else if (activeSpec && activeSpec.number) {
+          specTextEl.textContent = activeSpec.number +
+            (activeSpec.source ? ' (' + activeSpec.source + ')' : '') +
+            (activeSpec.title ? ' — ' + activeSpec.title : '');
+        } else {
+          specTextEl.textContent = 'No automatic catalog match — click Correct to assign a spec';
+        }
+        propWrap.appendChild(specTextEl);
+        adjRow.appendChild(propWrap);
+
+        var actions = document.createElement('div');
+        actions.className = 'local-vault-actions';
+
+        if (entry.status === 'pending' && entry.suggestedSpec) {
+          var confirmBtn = document.createElement('button');
+          confirmBtn.type = 'button';
+          confirmBtn.className = 'local-vault-btn local-vault-btn-confirm';
+          confirmBtn.textContent = 'Confirm ✓';
+          confirmBtn.addEventListener('click', function () {
+            confirmVaultItem(entry, entry.suggestedSpec);
+          });
+          actions.appendChild(confirmBtn);
+        }
+
+        var correctBtn = document.createElement('button');
+        correctBtn.type = 'button';
+        correctBtn.className = 'local-vault-btn';
+        correctBtn.textContent = editingVaultItemId === entry.id ? 'Close ✎' : 'Correct ✎';
+        correctBtn.addEventListener('click', function () {
+          editingVaultItemId = editingVaultItemId === entry.id ? null : entry.id;
+          renderLocalVaultBrowser();
+        });
+        actions.appendChild(correctBtn);
+
+        if (entry.status !== 'rejected') {
+          var rejectBtn = document.createElement('button');
+          rejectBtn.type = 'button';
+          rejectBtn.className = 'local-vault-btn local-vault-btn-reject';
+          rejectBtn.textContent = 'Reject ✕';
+          rejectBtn.addEventListener('click', function () {
+            rejectVaultItem(entry);
+          });
+          actions.appendChild(rejectBtn);
+        }
+
+        adjRow.appendChild(actions);
+        li.appendChild(adjRow);
+
+        if (editingVaultItemId === entry.id) {
+          var panel = document.createElement('div');
+          panel.className = 'local-vault-correct-panel';
+
+          var controls = document.createElement('div');
+          controls.className = 'local-vault-correct-controls';
+
+          var specInput = document.createElement('input');
+          specInput.type = 'text';
+          specInput.placeholder = 'Search catalog spec or enter custom standard (e.g. MIL-PRF-38535)…';
+          specInput.value = activeSpec && activeSpec.number ? activeSpec.number : '';
+
+          var applyCustomBtn = document.createElement('button');
+          applyCustomBtn.type = 'button';
+          applyCustomBtn.className = 'local-vault-btn local-vault-btn-confirm';
+          applyCustomBtn.textContent = 'Link Spec';
+          applyCustomBtn.addEventListener('click', function () {
+            var val = specInput.value.trim();
+            if (!val) return;
+            var matches = findCatalogSuggestionsForQuery(val, []);
+            var exact = matches.find(function (m) { return m.number.toUpperCase() === val.toUpperCase(); });
+            confirmVaultItem(entry, exact || { number: val, title: 'User-assigned specification', source: 'Custom' });
+          });
+
+          var cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'local-vault-btn';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('click', function () {
+            editingVaultItemId = null;
+            renderLocalVaultBrowser();
+          });
+
+          controls.appendChild(specInput);
+          controls.appendChild(applyCustomBtn);
+          controls.appendChild(cancelBtn);
+          panel.appendChild(controls);
+
+          var sugWrap = document.createElement('div');
+          sugWrap.className = 'local-vault-suggestions';
+
+          function renderSuggestionChips(qVal) {
+            sugWrap.replaceChildren();
+            var listItems = findCatalogSuggestionsForQuery(qVal, entry.suggestions);
+            listItems.forEach(function (sug) {
+              var chip = document.createElement('button');
+              chip.type = 'button';
+              chip.className = 'local-vault-suggestion-chip';
+              chip.textContent = sug.number + (sug.source ? ' (' + sug.source + ')' : '') +
+                (sug.title ? ' — ' + sug.title.slice(0, 48) : '');
+              chip.addEventListener('click', function () {
+                confirmVaultItem(entry, sug);
+              });
+              sugWrap.appendChild(chip);
+            });
+          }
+
+          renderSuggestionChips(specInput.value);
+          specInput.addEventListener('input', function () {
+            renderSuggestionChips(specInput.value);
+          });
+
+          panel.appendChild(sugWrap);
+          li.appendChild(panel);
+        }
+
         list.appendChild(li);
       });
     }
@@ -462,12 +772,20 @@
 
     function applyLocalPdfVault(folderName, entries) {
       var resolvedName = folderName || 'Selected folder';
-      var vault = Tools.indexLocalPdfFiles(entries);
+      var vault = Tools.adjudicateLocalPdfFiles
+        ? Tools.adjudicateLocalPdfFiles(entries, ensureGlobalSearchIndex(), loadSavedVaultDecisions())
+        : Tools.indexLocalPdfFiles(entries);
+      vaultFilter = 'all';
+      editingVaultItemId = null;
       setLocalVaultFolderName(resolvedName);
       setLocalPdfVault(vault);
       refreshTabsForVaultChange();
       if (vault.count > 0) {
-        showToast('Indexed ' + vault.count.toLocaleString() + ' local PDFs from "' + resolvedName + '".');
+        showToast(
+          'Scanned ' + vault.count.toLocaleString() + ' PDFs from "' + resolvedName + '": ' +
+          (vault.pendingCount || 0) + ' suggested, ' + (vault.confirmedCount || 0) + ' confirmed, ' +
+          (vault.unmatchedCount || 0) + ' unmatched.'
+        );
       } else {
         showToast('No .pdf files were found in "' + resolvedName + '".');
       }
@@ -479,17 +797,26 @@
           applyLocalPdfVault(res.folderName, res.entries);
         }).catch(function (error) {
           if (error && error.name === 'AbortError') return;
-          document.getElementById('localPdfFolderInput').click();
+          showToast('Folder picker blocked here — click "Select PDF files" to choose PDFs directly.');
         });
       } else {
-        document.getElementById('localPdfFolderInput').click();
+        var folderInput = document.getElementById('localPdfFolderInput');
+        if (folderInput) folderInput.click();
       }
+    }
+
+    function linkLocalPdfFiles() {
+      var filesInput = document.getElementById('localPdfFilesInput');
+      if (filesInput) filesInput.click();
     }
 
     function unlinkLocalPdfFolder() {
       setLocalPdfVault(null);
       setLocalVaultFolderName('');
-      document.getElementById('localPdfFolderInput').value = '';
+      var folderInput = document.getElementById('localPdfFolderInput');
+      var filesInput = document.getElementById('localPdfFilesInput');
+      if (folderInput) folderInput.value = '';
+      if (filesInput) filesInput.value = '';
       document.getElementById('localVaultSearch').value = '';
       refreshTabsForVaultChange();
       showToast('Disconnected local PDF folder.');
@@ -1008,6 +1335,7 @@
       refreshTabsForVaultChange: refreshTabsForVaultChange,
       applyLocalPdfVault: applyLocalPdfVault,
       linkLocalPdfFolder: linkLocalPdfFolder,
+      linkLocalPdfFiles: linkLocalPdfFiles,
       unlinkLocalPdfFolder: unlinkLocalPdfFolder,
       renderBomAuditor: renderBomAuditor,
       exportBomCsv: exportBomCsv,

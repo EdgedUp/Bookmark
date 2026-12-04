@@ -13,6 +13,43 @@ function uniquePages(pages: number[]): number[] {
 }
 
 /**
+ * Resolves all PDF pages where a RefDes appears, checking both BOM-matched
+ * tokens (`byParentRefDes`) AND `orphanTokens` (so DNP parts properly omitted
+ * from the BOM still resolve to their Schematic & PBA pages), plus Find # fallback.
+ */
+function findPagesForRefDes(
+  index: PdfIndexResult | null,
+  rd: string,
+  bomFindNumber?: string
+): number[] {
+  if (!index) return [];
+  const up = rd.toUpperCase();
+  const pages: number[] = [];
+
+  for (const m of index.byParentRefDes[up] || []) {
+    pages.push(m.page);
+  }
+
+  // Also check orphanTokens (e.g. DNP parts omitted from BOM)
+  const subUnitAlpha = new RegExp(`^${up}[A-Z]$`);
+  const subUnitDash = new RegExp(`^${up}-[A-Z0-9]+$`);
+  for (const o of index.orphanTokens || []) {
+    const tok = o.token.toUpperCase();
+    if (tok === up || subUnitAlpha.test(tok) || subUnitDash.test(tok)) {
+      pages.push(o.page);
+    }
+  }
+
+  if (pages.length === 0 && bomFindNumber) {
+    for (const m of index.byFindNumber[bomFindNumber.toUpperCase()] || []) {
+      pages.push(m.page);
+    }
+  }
+
+  return uniquePages(pages);
+}
+
+/**
  * Performs 3-way verification between:
  *  1) User-entered Schematic DNP list (supports ranges like "R107, C14-C15, TP9")
  *  2) Uploaded / active BOM rows (detects DNP markers vs. populated parts)
@@ -54,14 +91,8 @@ export function computeDnpAudit(
     const inBomAsDnp = Boolean(bomEntry?.isDnp);
     const inBomAsPopulated = Boolean(bomEntry && !bomEntry.isDnp);
 
-    const schMatches = schematicIndex?.byParentRefDes[rd] || [];
-    let pbaMatches = pbaIndex?.byParentRefDes[rd] || [];
-    if (!pbaMatches.length && bomEntry?.row.findNumber && pbaIndex) {
-      pbaMatches = pbaIndex.byFindNumber[bomEntry.row.findNumber.toUpperCase()] || [];
-    }
-
-    const onSchematicPages = uniquePages(schMatches.map((m) => m.page));
-    const onPbaPages = uniquePages(pbaMatches.map((m) => m.page));
+    const onSchematicPages = findPagesForRefDes(schematicIndex, rd);
+    const onPbaPages = findPagesForRefDes(pbaIndex, rd, bomEntry?.row.findNumber);
 
     let status: DnpMatchStatus = 'matched-dnp';
     if (inSchInput && inBomAsPopulated) {

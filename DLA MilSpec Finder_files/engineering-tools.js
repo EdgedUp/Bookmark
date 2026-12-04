@@ -1245,6 +1245,206 @@
     return null;
   }
 
+  function pickBriefSpec(rec) {
+    if (!rec) return null;
+    return {
+      number: String(rec.number || '').trim(),
+      title: String(rec.title || '').trim(),
+      source: String(rec.source || '').trim()
+    };
+  }
+
+  function rebuildVaultKeyIndex(vault) {
+    if (!vault || !Array.isArray(vault.files)) return vault;
+    var byKey = new Map();
+    var confirmedCount = 0;
+    var pendingCount = 0;
+    var rejectedCount = 0;
+    var unmatchedCount = 0;
+
+    vault.files.forEach(function (item) {
+      if (item.status === 'confirmed' && item.assignedSpec && item.assignedSpec.number) {
+        confirmedCount += 1;
+        var specNum = String(item.assignedSpec.number);
+        var keys = new Set();
+        var kExact = compactKey(specNum);
+        if (kExact) keys.add(kExact);
+        var stripped = stripTrailingRevision(specNum);
+        if (stripped && stripped.base) {
+          var kBase = compactKey(stripped.base);
+          if (kBase) keys.add(kBase);
+        }
+        var smdMatch = specNum.match(/^5962[-MDPLRFGH](\d{5})/i);
+        if (smdMatch) keys.add(compactKey('5962-' + smdMatch[1]));
+
+        keys.forEach(function (k) {
+          if (!byKey.has(k)) byKey.set(k, item);
+        });
+      } else if (item.status === 'pending') {
+        pendingCount += 1;
+      } else if (item.status === 'rejected') {
+        rejectedCount += 1;
+      } else {
+        unmatchedCount += 1;
+      }
+    });
+
+    vault.byKey = byKey;
+    vault.count = vault.files.length;
+    vault.confirmedCount = confirmedCount;
+    vault.pendingCount = pendingCount;
+    vault.rejectedCount = rejectedCount;
+    vault.unmatchedCount = unmatchedCount;
+    return vault;
+  }
+
+  function adjudicateLocalPdfFiles(entries, catalogRecords, savedDecisions) {
+    var exactMap = new Map();
+    var baseMap = new Map();
+    var smdMap = new Map();
+    var tokenDocs = [];
+
+    (catalogRecords || []).forEach(function (rec) {
+      if (!rec || !rec.number) return;
+      var num = String(rec.number).trim();
+      var kExact = compactKey(num);
+      if (kExact && !exactMap.has(kExact)) exactMap.set(kExact, rec);
+
+      var stripped = stripTrailingRevision(num);
+      if (stripped && stripped.base) {
+        var kBase = compactKey(stripped.base);
+        if (kBase && !baseMap.has(kBase)) baseMap.set(kBase, rec);
+      }
+
+      var smdMatch = num.match(/^5962[-MDPLRFGH](\d{5})/i);
+      if (smdMatch) {
+        var kSmd = compactKey('5962-' + smdMatch[1]);
+        if (kSmd && !smdMap.has(kSmd)) smdMap.set(kSmd, rec);
+      }
+
+      var words = (num + ' ' + String(rec.title || ''))
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(function (w) { return w.length >= 3; });
+      if (words.length) {
+        tokenDocs.push({ rec: rec, words: new Set(words) });
+      }
+    });
+
+    var decisions = savedDecisions || {};
+    var files = [];
+
+    (entries || []).forEach(function (entry, idx) {
+      if (!entry || typeof entry.name !== 'string' || !/\.pdf$/i.test(entry.name)) return;
+
+      var nameKeys = extractKeysFromFilename(entry.name);
+      var pathKeys = entry.path ? extractKeysFromFilename(entry.path) : [];
+      var candidateKeys = Array.from(new Set(nameKeys.concat(pathKeys)));
+
+      var suggestedSpec = null;
+      var confidence = 'none';
+      var suggestions = [];
+
+      // Tier 1: Exact catalog match
+      for (var i = 0; i < candidateKeys.length; i += 1) {
+        var rec1 = exactMap.get(candidateKeys[i]);
+        if (rec1) {
+          suggestedSpec = pickBriefSpec(rec1);
+          confidence = 'high';
+          suggestions.push(suggestedSpec);
+          break;
+        }
+      }
+
+      // Tier 2: Base-revision or SMD 5-digit match
+      if (!suggestedSpec) {
+        for (var j = 0; j < candidateKeys.length; j += 1) {
+          var rec2 = baseMap.get(candidateKeys[j]) || smdMap.get(candidateKeys[j]);
+          if (rec2) {
+            suggestedSpec = pickBriefSpec(rec2);
+            confidence = 'medium';
+            suggestions.push(suggestedSpec);
+            break;
+          }
+        }
+      }
+
+      // Tier 3: Keyword/token overlap fallback (top 3 suggestions)
+      if (!suggestedSpec) {
+        var fileText = (entry.name + ' ' + String(entry.path || '')).replace(/\.pdf$/i, '');
+        var fileWords = fileText
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim()
+          .split(/\s+/)
+          .filter(function (w) { return w.length >= 3; });
+
+        if (fileWords.length >= 2 && tokenDocs.length) {
+          var scored = [];
+          for (var d = 0; d < tokenDocs.length; d += 1) {
+            var doc = tokenDocs[d];
+            var overlap = 0;
+            for (var fw = 0; fw < fileWords.length; fw += 1) {
+              if (doc.words.has(fileWords[fw])) overlap += 1;
+            }
+            if (overlap >= 2) {
+              scored.push({ rec: doc.rec, score: overlap / Math.max(fileWords.length, doc.words.size) });
+            }
+          }
+          scored.sort(function (a, b) { return b.score - a.score; });
+          if (scored.length) {
+            suggestions = scored.slice(0, 3).map(function (s) { return pickBriefSpec(s.rec); });
+            suggestedSpec = suggestions[0];
+            confidence = 'low';
+          }
+        }
+      }
+
+      var status = suggestedSpec ? 'pending' : 'unmatched';
+      var assignedSpec = null;
+      var saved = Object.prototype.hasOwnProperty.call(decisions, entry.name) ? decisions[entry.name] : null;
+      if (saved === '__REJECTED__') {
+        status = 'rejected';
+        assignedSpec = null;
+      } else if (typeof saved === 'string' && saved.trim()) {
+        var savedKey = compactKey(saved);
+        var savedRec = exactMap.get(savedKey) || baseMap.get(savedKey) || null;
+        status = 'confirmed';
+        assignedSpec = savedRec
+          ? pickBriefSpec(savedRec)
+          : { number: saved.trim(), title: 'Custom specification', source: 'Custom' };
+      }
+
+      files.push({
+        id: 'vault-' + idx + '-' + entry.name,
+        name: entry.name,
+        path: entry.path || entry.name,
+        keys: candidateKeys,
+        file: entry.file || null,
+        getFile: typeof entry.getFile === 'function'
+          ? entry.getFile
+          : function () { return Promise.resolve(entry.file); },
+        suggestedSpec: suggestedSpec,
+        confidence: confidence,
+        suggestions: suggestions,
+        status: status,
+        assignedSpec: assignedSpec
+      });
+    });
+
+    return rebuildVaultKeyIndex({
+      files: files,
+      byKey: new Map(),
+      count: files.length,
+      confirmedCount: 0,
+      pendingCount: 0,
+      rejectedCount: 0,
+      unmatchedCount: 0
+    });
+  }
+
   /* -------------------- Reference Guides: Glossary, Test Matcher, DLA Authority -------------------- */
 
   function filterGlossary(entries, query, category) {
@@ -2089,6 +2289,8 @@
     evaluateDeratingStress: evaluateDeratingStress,
     extractKeysFromFilename: extractKeysFromFilename,
     indexLocalPdfFiles: indexLocalPdfFiles,
+    adjudicateLocalPdfFiles: adjudicateLocalPdfFiles,
+    rebuildVaultKeyIndex: rebuildVaultKeyIndex,
     matchLocalPdf: matchLocalPdf,
     stripTrailingRevision: stripTrailingRevision,
     filterGlossary: filterGlossary,

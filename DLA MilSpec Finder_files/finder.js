@@ -808,256 +808,17 @@
     return true;
   }
 
-  /* -------------------- Quick Bookmarks Sidebar -------------------- */
+  /* -------------------- Quick Bookmarks Sidebar (delegated to FinderSavedUi) -------------------- */
 
-  function setQuickBookmarkStatus(message, isError) {
-    var status = document.getElementById('quickBookmarksStatus');
-    status.textContent = message;
-    status.classList.toggle('is-error', Boolean(isError));
-  }
-
-  function sortQuickBookmarks(list) {
-    return (list || []).slice().sort(function (a, b) {
-      var byName = String(a.name || '').localeCompare(String(b.name || ''), undefined, {
-        sensitivity: 'base',
-        numeric: true
-      });
-      if (byName !== 0) return byName;
-      return String(a.url || '').localeCompare(String(b.url || ''), undefined, { sensitivity: 'base' });
-    });
-  }
-
-  function persistQuickBookmarks(nextBookmarks) {
-    var sortedBookmarks = sortQuickBookmarks(nextBookmarks);
-    try {
-      window.localStorage.setItem(QUICK_BOOKMARKS_STORAGE_KEY, JSON.stringify(sortedBookmarks));
-      quickBookmarks = sortedBookmarks;
-      return true;
-    } catch (error) {
-      setQuickBookmarkStatus('Bookmarks could not be saved in this browser. Your current list was not changed.', true);
-      return false;
-    }
-  }
-
-  function resetQuickBookmarkForm() {
-    editingQuickBookmark = null;
-    document.getElementById('quickBookmarkForm').reset();
-    document.getElementById('quickBookmarkSubmit').textContent = 'Save bookmark';
-    document.getElementById('cancelQuickBookmarkEdit').hidden = true;
-  }
-
-  function startQuickBookmarkEdit(bookmark) {
-    editingQuickBookmark = bookmark;
-    var form = document.getElementById('quickBookmarkForm');
-    form.hidden = false;
-    document.getElementById('toggleBookmarkForm').setAttribute('aria-expanded', 'true');
-    document.getElementById('toggleBookmarkForm').textContent = 'Cancel';
-    document.getElementById('quickBookmarkName').value = bookmark.name;
-    document.getElementById('quickBookmarkUrl').value = bookmark.url;
-    document.getElementById('quickBookmarkSubmit').textContent = 'Update bookmark';
-    document.getElementById('cancelQuickBookmarkEdit').hidden = false;
-    setQuickBookmarkStatus('Editing "' + bookmark.name + '". Save your changes or cancel.');
-    document.getElementById('quickBookmarkName').focus();
-  }
-
-  function cancelQuickBookmarkEdit() {
-    resetQuickBookmarkForm();
-    setQuickBookmarkStatus('Bookmark edit cancelled.');
-    document.getElementById('quickBookmarkName').focus();
-  }
-
-  function renderQuickBookmarks() {
-    var list = document.getElementById('quickBookmarkList');
-    list.replaceChildren();
-    quickBookmarks.forEach(function (bookmark) {
-      var item = document.createElement('li');
-      item.className = 'quick-bookmark-item';
-
-      var link = document.createElement('a');
-      link.href = bookmark.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = bookmark.name;
-      link.title = bookmark.name + ' — ' + bookmark.url;
-
-      var actions = document.createElement('div');
-      actions.className = 'quick-bookmark-actions';
-
-      var edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'quick-bookmark-action';
-      edit.textContent = '✎';
-      edit.title = 'Edit ' + bookmark.name;
-      edit.setAttribute('aria-label', 'Edit bookmark ' + bookmark.name);
-      edit.addEventListener('click', function () { startQuickBookmarkEdit(bookmark); });
-
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'quick-bookmark-remove';
-      remove.textContent = '×';
-      remove.title = 'Remove ' + bookmark.name;
-      remove.setAttribute('aria-label', 'Remove bookmark ' + bookmark.name);
-      remove.addEventListener('click', function () {
-        if (editingQuickBookmark === bookmark) resetQuickBookmarkForm();
-        var nextBookmarks = quickBookmarks.filter(function (entry) { return entry !== bookmark; });
-        if (persistQuickBookmarks(nextBookmarks)) {
-          renderQuickBookmarks();
-          setQuickBookmarkStatus('Removed "' + bookmark.name + '".');
-          showToast('Removed "' + bookmark.name + '" from Quick links.', function () {
-            if (persistQuickBookmarks(quickBookmarks.concat([bookmark]))) {
-              renderQuickBookmarks();
-              setQuickBookmarkStatus('Restored "' + bookmark.name + '".');
-            }
-          });
-        }
-      });
-
-      actions.appendChild(edit);
-      actions.appendChild(remove);
-      item.appendChild(link);
-      item.appendChild(actions);
-      list.appendChild(item);
-    });
-    document.getElementById('quickBookmarkEmpty').hidden = quickBookmarks.length > 0;
-    document.getElementById('exportQuickBookmarks').disabled = quickBookmarks.length === 0;
-  }
-
-  function loadQuickBookmarks() {
-    try {
-      var stored = window.localStorage.getItem(QUICK_BOOKMARKS_STORAGE_KEY);
-      if (stored) {
-        var parsed = JSON.parse(stored);
-        if (!Array.isArray(parsed)) throw new Error('Saved bookmarks are not a list.');
-        var valid = parsed.map(Utils.normalizeQuickBookmark).filter(Boolean);
-        var seenUrls = new Set();
-        quickBookmarks = sortQuickBookmarks(valid.filter(function (bookmark) {
-          if (seenUrls.has(bookmark.url)) return false;
-          seenUrls.add(bookmark.url);
-          return true;
-        }).slice(0, Utils.MAX_QUICK_BOOKMARKS));
-        if (quickBookmarks.length !== parsed.length) {
-          setQuickBookmarkStatus('Some invalid, duplicate, or excess bookmarks were skipped.', true);
-        }
-      }
-    } catch (error) {
-      setQuickBookmarkStatus('Saved bookmarks could not be loaded from this browser.', true);
-    }
-    renderQuickBookmarks();
-  }
-
-  function addQuickBookmark(event) {
-    event.preventDefault();
-    var bookmark = Utils.normalizeQuickBookmark({
-      name: document.getElementById('quickBookmarkName').value,
-      url: document.getElementById('quickBookmarkUrl').value
-    });
-    if (!bookmark) {
-      setQuickBookmarkStatus('Enter a site name and valid website address, such as www.example.com.', true);
-      return;
-    }
-    if (!editingQuickBookmark && quickBookmarks.length >= Utils.MAX_QUICK_BOOKMARKS) {
-      setQuickBookmarkStatus('The quick links bar is limited to 20 bookmarks.', true);
-      return;
-    }
-    if (quickBookmarks.some(function (item) { return item !== editingQuickBookmark && item.url === bookmark.url; })) {
-      setQuickBookmarkStatus('That website is already bookmarked.', true);
-      return;
-    }
-    var nextBookmarks = quickBookmarks.slice();
-    if (editingQuickBookmark) {
-      var index = nextBookmarks.indexOf(editingQuickBookmark);
-      if (index === -1) {
-        resetQuickBookmarkForm();
-        setQuickBookmarkStatus('This bookmark is no longer in Quick links. Reload before editing.', true);
-        return;
-      }
-      nextBookmarks[index] = bookmark;
-    } else {
-      nextBookmarks.unshift(bookmark);
-    }
-    if (persistQuickBookmarks(nextBookmarks)) {
-      var wasEditing = Boolean(editingQuickBookmark);
-      resetQuickBookmarkForm();
-      renderQuickBookmarks();
-      setQuickBookmarkStatus(wasEditing ? 'Bookmark updated.' : 'Bookmark saved.');
-      document.getElementById('quickBookmarkName').focus();
-    }
-  }
-
-  function exportQuickBookmarks() {
-    try {
-      var backup = {
-        format: 'dla-milspec-quick-bookmarks',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        bookmarks: quickBookmarks
-      };
-      Storage.downloadFile('quick-links.json', JSON.stringify(backup, null, 2), 'application/json');
-      setQuickBookmarkStatus('Quick links backup downloaded.');
-    } catch (error) {
-      setQuickBookmarkStatus('The Quick links backup could not be created in this browser.', true);
-    }
-  }
-
-  function importQuickBookmarks(event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) return;
-    if (file.size > 1000000) {
-      setQuickBookmarkStatus('Import failed: the selected backup exceeds the 1 MB limit.', true);
-      event.target.value = '';
-      return;
-    }
-    var reader = new FileReader();
-    reader.onerror = function () {
-      setQuickBookmarkStatus('The selected JSON file could not be read.', true);
-      event.target.value = '';
-    };
-    reader.onload = function () {
-      var backup;
-      try {
-        backup = JSON.parse(reader.result);
-      } catch (error) {
-        setQuickBookmarkStatus('Import failed: the selected file is not valid JSON.', true);
-        event.target.value = '';
-        return;
-      }
-      if (!backup || backup.format !== 'dla-milspec-quick-bookmarks' ||
-        backup.version !== 1 || !Array.isArray(backup.bookmarks)) {
-        setQuickBookmarkStatus('Import failed: this is not a supported Quick links backup.', true);
-        event.target.value = '';
-        return;
-      }
-      if (backup.bookmarks.length > Utils.MAX_QUICK_BOOKMARKS) {
-        setQuickBookmarkStatus('Import failed: a backup cannot contain more than 20 bookmarks.', true);
-        event.target.value = '';
-        return;
-      }
-      var imported = backup.bookmarks.map(Utils.normalizeQuickBookmark);
-      if (imported.some(function (bookmark) { return !bookmark; })) {
-        setQuickBookmarkStatus('Import failed: the backup contains an invalid name or website address. No links were changed.', true);
-        event.target.value = '';
-        return;
-      }
-      var knownUrls = new Set(quickBookmarks.map(function (bookmark) { return bookmark.url; }));
-      var additions = imported.filter(function (bookmark) {
-        if (knownUrls.has(bookmark.url)) return false;
-        knownUrls.add(bookmark.url);
-        return true;
-      });
-      if (quickBookmarks.length + additions.length > Utils.MAX_QUICK_BOOKMARKS) {
-        setQuickBookmarkStatus('Import failed: Quick links can contain at most 20 bookmarks. Remove some before importing.', true);
-        event.target.value = '';
-        return;
-      }
-      if (persistQuickBookmarks(quickBookmarks.concat(additions))) {
-        renderQuickBookmarks();
-        setQuickBookmarkStatus('Imported ' + additions.length + ' bookmark' + (additions.length === 1 ? '' : 's') +
-          (additions.length < imported.length ? '; duplicates were skipped.' : '.'));
-      }
-      event.target.value = '';
-    };
-    reader.readAsText(file);
-  }
+  function setQuickBookmarkStatus(message, isError) { return savedCtrl && savedCtrl.setQuickBookmarkStatus(message, isError); }
+  function resetQuickBookmarkForm() { return savedCtrl && savedCtrl.resetQuickBookmarkForm(); }
+  function startQuickBookmarkEdit(bookmark) { return savedCtrl && savedCtrl.startQuickBookmarkEdit(bookmark); }
+  function cancelQuickBookmarkEdit() { return savedCtrl && savedCtrl.cancelQuickBookmarkEdit(); }
+  function renderQuickBookmarks() { return savedCtrl && savedCtrl.renderQuickBookmarks(); }
+  function loadQuickBookmarks() { return savedCtrl && savedCtrl.loadQuickBookmarks(); }
+  function addQuickBookmark(event) { return savedCtrl && savedCtrl.addQuickBookmark(event); }
+  function exportQuickBookmarks() { return savedCtrl && savedCtrl.exportQuickBookmarks(); }
+  function importQuickBookmarks(event) { return savedCtrl && savedCtrl.importQuickBookmarks(event); }
 
   /* -------------------- Catalog Snapshots & IndexedDB Overrides -------------------- */
 
@@ -1886,349 +1647,14 @@
     syncUrlHash();
   }
 
-  /* -------------------- Unified Search All Tab -------------------- */
+  /* -------------------- Unified Search All Tab (delegated to FinderSearchUi) -------------------- */
 
-  function buildUnifiedSearchIndex() {
-    var index = [];
-
-    function pushEntry(entry) {
-      var searchLower = String(entry.searchText || '').toLocaleLowerCase();
-      entry.searchLower = searchLower;
-      entry.searchCompact = Utils.normalizeUnifiedSearchText(searchLower);
-      entry.numberLower = String(entry.number || '').toLocaleLowerCase();
-      entry.numberCompact = Utils.normalizeUnifiedSearchText(entry.number);
-      entry.titleLower = String(entry.title || '').toLocaleLowerCase();
-      index.push(entry);
-    }
-
-    documents.forEach(function (doc) {
-      var metadata = [
-        doc.typeLabel || doc.type,
-        doc.fsc ? 'FSC ' + doc.fsc : '',
-        doc.revision ? 'Revision ' + doc.revision : '',
-        doc.date
-      ].filter(Boolean).join(' · ');
-      pushEntry({
-        source: 'DLA',
-        favId: doc._favId,
-        number: doc.number,
-        revision: doc.revision,
-        title: doc.description || 'Description not provided',
-        metadata: metadata,
-        searchText: doc._searchLower + ' dla',
-        url: doc.url,
-        actionLabel: doc.linkType === 'pdf' ? 'Open DLA PDF ↗' : 'View DLA documents ↗',
-        related: RELATED_STANDARDS[doc.number] || []
-      });
-    });
-
-    jedecDocuments.forEach(function (doc) {
-      var status = doc.status ? doc.status.replace(/^Status:\s*/i, '') : 'Status not listed by JEDEC';
-      pushEntry({
-        source: 'JEDEC',
-        favId: doc._favId,
-        number: doc.number,
-        title: doc.title,
-        subtitle: doc.use || '',
-        metadata: [doc._familyNames.join(' · '), doc.date ? 'Published ' + doc.date : '', status, doc.comments]
-          .filter(Boolean).join(' · '),
-        searchText: doc._searchLower + ' jedec',
-        url: doc.url,
-        actionLabel: doc.direct === false ? 'Open JEDEC search landing page ↗' : 'Open JEDEC record ↗',
-        related: RELATED_STANDARDS[doc.number] || []
-      });
-    });
-
-    IPC_STAGES.forEach(function (stage) {
-      stage.standards.forEach(function (details) {
-        var standard = { number: details[0], description: details[1], use: details[2] };
-        var savedLink = findSavedStandardLink(standard.number);
-        pushEntry({
-          source: 'IPC',
-          favId: 'IPC:' + standard.number,
-          number: standard.number,
-          title: standard.description,
-          subtitle: standard.use,
-          metadata: stage.title + ' · Curated guide; revision/status not tracked',
-          searchText: [standard.number, standard.description, standard.use, stage.title, stage.intro, 'IPC'].join(' '),
-          url: savedLink ? savedLink.url : '',
-          actionLabel: savedLink ? 'Open saved direct link ↗' : 'Add a direct link',
-          related: RELATED_STANDARDS[standard.number] || []
-        });
-      });
-    });
-
-    industryReferences.forEach(function (ref) {
-      pushEntry({
-        source: 'Industry',
-        favId: ref._favId,
-        number: ref.number,
-        title: ref.title,
-        subtitle: ref.summary,
-        metadata: [ref.publisher, ref.category, ref.kind, ref.revision].filter(Boolean).join(' · '),
-        searchText: ref._searchLower,
-        url: ref.url,
-        actionLabel: 'Open official source ↗',
-        related: RELATED_STANDARDS[ref.number] || []
-      });
-    });
-
-    MIL_TEST_METHODS.forEach(function (tm) {
-      var subtitleParts = [tm.partLabel];
-      if (tm.subGroup) subtitleParts.push(tm.subGroup);
-      if (tm.conditions) subtitleParts.push(tm.conditions);
-      if (tm.note) subtitleParts.push(tm.note);
-      pushEntry({
-        source: 'Test Method',
-        favId: 'TM:' + tm.standard + ':' + tm.baseMethod,
-        number: tm.citation,
-        methodNumber: String(tm.method || '').toLocaleLowerCase(),
-        baseMethod: String(tm.baseMethod || '').toLocaleLowerCase(),
-        title: tm.title,
-        subtitle: subtitleParts.join(' · '),
-        metadata: tm.standard + ' · ' + tm.pdfFile,
-        searchText: [
-          tm.standard, tm.method, tm.baseMethod,
-          'method ' + tm.method, 'method ' + tm.baseMethod,
-          'tm ' + tm.baseMethod, 'tm' + tm.baseMethod,
-          tm.citation, tm.title, tm.conditions, tm.part, tm.partLabel, tm.subGroup, tm.pdfFile, tm.note, 'test method'
-        ].filter(Boolean).join(' '),
-        url: tm.url,
-        actionLabel: tm.isDirectPdf ? ('Open ' + tm.pdfFile + ' ↗') : ('Open ' + tm.pdfFile + ' ↗'),
-        related: [tm.standard]
-      });
-    });
-
-    savedLinks.forEach(function (link) {
-      pushEntry({
-        source: 'Saved',
-        favId: '',
-        number: link.standard,
-        title: link.title,
-        subtitle: link.notes,
-        metadata: [link.collection, 'My saved links'].filter(Boolean).join(' · '),
-        searchText: [link.standard, link.title, link.notes, link.url, link.collection, (link.tags || []).join(' '), 'saved link'].join(' '),
-        url: link.url,
-        actionLabel: 'Open saved link ↗'
-      });
-    });
-
-    globalSearchIndexDirty = false;
-    return index;
-  }
-
-  function ensureGlobalSearchIndex() {
-    if (!globalSearchIndex || globalSearchIndexDirty) {
-      globalSearchIndex = buildUnifiedSearchIndex();
-    }
-    return globalSearchIndex;
-  }
-
-  function searchUnifiedRecords(query, source, favoritesOnly) {
-    var index = ensureGlobalSearchIndex();
-    var trimmedLower = String(query || '').trim().toLocaleLowerCase();
-    var normalizedMethodQuery = trimmedLower.replace(/^(?:method|tm|section|sec\.?)\s*/i, '').trim();
-    var terms = query ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
-    var compactTerms = terms.map(Utils.normalizeUnifiedSearchText);
-    var compactQuery = Utils.normalizeUnifiedSearchText(query);
-    var expandedGroups = Utils.expandQueryTerms(terms, SEARCH_SYNONYMS);
-
-    var matches = [];
-    for (var i = 0; i < index.length; i++) {
-      var record = index[i];
-      if (source !== 'all' && record.source !== source) continue;
-      if (favoritesOnly && (!record.favId || !favorites.has(record.favId))) continue;
-      if (terms.length && !Utils.matchesExpandedTerms(record.searchLower, record.searchCompact, expandedGroups)) {
-        continue;
-      }
-      var score = terms.length ? Utils.scoreSearchMatch(record, terms, compactTerms, compactQuery) : 0;
-      if (record.source === 'Test Method' && normalizedMethodQuery) {
-        var normMethod = (record.methodNumber || '').replace(/^section\s+/i, '');
-        if (record.methodNumber === normalizedMethodQuery || record.methodNumber === trimmedLower || normMethod === normalizedMethodQuery) score += 220;
-        else if (record.baseMethod === normalizedMethodQuery) score += 160;
-      }
-      matches.push({ record: record, score: score });
-    }
-
-    var isFuzzyFallback = false;
-    if (matches.length === 0 && terms.length > 0 && compactQuery.length >= 3) {
-      var fuzzyMatches = [];
-      for (var k = 0; k < index.length; k++) {
-        var candidate = index[k];
-        if (source !== 'all' && candidate.source !== source) continue;
-        if (favoritesOnly && (!candidate.favId || !favorites.has(candidate.favId))) continue;
-        var fScore = Utils.fuzzyMatchScore(candidate, compactQuery, terms);
-        if (fScore > 0) fuzzyMatches.push({ record: candidate, score: fScore });
-      }
-      if (fuzzyMatches.length > 0) {
-        isFuzzyFallback = true;
-        fuzzyMatches.sort(function (a, b) {
-          return b.score - a.score ||
-            numericCollator.compare(String(a.record.number || a.record.title), String(b.record.number || b.record.title));
-        });
-        matches = fuzzyMatches.slice(0, 25);
-      }
-    } else {
-      matches.sort(function (a, b) {
-        return b.score - a.score ||
-          numericCollator.compare(String(a.record.number || a.record.title), String(b.record.number || b.record.title)) ||
-          baseCollator.compare(a.record.source, b.record.source);
-      });
-    }
-
-    return { matches: matches, terms: terms, isFuzzyFallback: isFuzzyFallback };
-  }
-
-  function renderGlobalSearchFreshness() {
-    function checkDate(value) {
-      var date = new Date(value + 'T00:00:00Z');
-      if (isNaN(date.getTime())) return { label: 'date not recorded', stale: true };
-      return {
-        label: date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }),
-        stale: (Date.now() - date.getTime()) / 86400000 > 180
-      };
-    }
-    var dla = checkDate(DLA_SNAPSHOT_DATE);
-    var jedec = checkDate(JEDEC_SNAPSHOT_DATE);
-    var nasa = checkDate(NASA_SNAPSHOT_DATE);
-    var status = document.getElementById('globalSearchFreshness');
-    status.textContent = 'Catalog snapshots: DLA ' + dla.label + (dla.stale ? ' (refresh recommended)' : '') +
-      ' · JEDEC ' + jedec.label + (jedec.stale ? ' (refresh recommended)' : '') +
-      ' · NASA All Standards: ' + nasaCatalog.length.toLocaleString() + ' entries, ' + nasa.label +
-      (nasa.stale ? ' (refresh recommended)' : '') +
-      ' · IPC and other industry links are curated; verify publisher status and revisions.';
-    status.classList.toggle('is-stale', dla.stale || jedec.stale || nasa.stale);
-  }
-
-  function renderGlobalSearch() {
-    var query = globalSearchInput.value.trim();
-    var results = document.getElementById('globalSearchResults');
-    var count = document.getElementById('globalSearchCount');
-    var empty = document.getElementById('globalSearchEmpty');
-    var loadMoreButton = document.getElementById('globalSearchLoadMore');
-    document.getElementById('globalFavoritesToggle').setAttribute('aria-pressed', showGlobalFavorites ? 'true' : 'false');
-    results.replaceChildren();
-
-    if (!query && !showGlobalFavorites) {
-      lastGlobalMatches = [];
-      document.getElementById('exportGlobalCsv').disabled = true;
-      document.getElementById('copyGlobalMarkdown').disabled = true;
-      count.classList.remove('fuzzy-banner-note');
-      count.textContent = 'Enter a number or keyword to search all indexed sources, or toggle Favorites.';
-      empty.hidden = true;
-      loadMoreButton.hidden = true;
-      syncUrlHash();
-      return;
-    }
-
-    var source = globalSourceFilter.value;
-    var searchResult = searchUnifiedRecords(query, source, showGlobalFavorites);
-    var matches = searchResult.matches;
-    var terms = searchResult.terms;
-    lastGlobalMatches = matches.map(function (m) { return m.record; });
-    document.getElementById('exportGlobalCsv').disabled = matches.length === 0;
-    document.getElementById('copyGlobalMarkdown').disabled = matches.length === 0;
-
-    var shown = matches.slice(0, globalVisibleLimit);
-    shown.forEach(function (match) {
-      var record = match.record;
-      var card = document.createElement('article');
-      card.className = 'global-search-card';
-
-      var heading = document.createElement('div');
-      heading.className = 'global-search-card-heading';
-      var sourceLabel = document.createElement('span');
-      sourceLabel.className = 'global-source-chip source-' + record.source.toLocaleLowerCase().replace(/\s+/g, '-');
-      sourceLabel.textContent = record.source === 'Saved' ? 'Saved link' : record.source;
-      heading.appendChild(sourceLabel);
-
-      var number = document.createElement('h3');
-      appendHighlightedText(number, record.number || record.title, terms);
-      heading.appendChild(number);
-      card.appendChild(heading);
-
-      if (record.number && record.title && record.number !== record.title) {
-        var title = document.createElement('p');
-        title.className = 'global-search-title';
-        appendHighlightedText(title, record.title, terms);
-        card.appendChild(title);
-      }
-      if (record.subtitle) {
-        var subtitle = document.createElement('p');
-        subtitle.className = 'global-search-subtitle';
-        appendHighlightedText(subtitle, record.subtitle, terms);
-        card.appendChild(subtitle);
-      }
-      if (record.metadata) {
-        var metadata = document.createElement('p');
-        metadata.className = 'global-search-metadata';
-        metadata.textContent = record.metadata;
-        card.appendChild(metadata);
-      }
-      appendRelatedStandards(card, record.related);
-
-      var footer = document.createElement('div');
-      footer.className = 'card-footer-actions';
-      if (record.url) {
-        var openLink = document.createElement('a');
-        openLink.className = 'global-search-open';
-        openLink.href = record.url;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener noreferrer';
-        openLink.textContent = record.actionLabel;
-        bindRecentTracking(openLink, record.number || record.title, record.url, record.source);
-        footer.appendChild(openLink);
-      } else {
-        var addLink = document.createElement('button');
-        addLink.className = 'global-search-open global-search-add-link';
-        addLink.type = 'button';
-        addLink.textContent = record.actionLabel;
-        addLink.addEventListener('click', function () { openSavedLinkEditor({ number: record.number }); });
-        footer.appendChild(addLink);
-      }
-
-      var miniActions = document.createElement('div');
-      miniActions.className = 'card-mini-actions';
-      var localGlobalPdf = createLocalPdfButton(record.number || record.title);
-      if (localGlobalPdf) miniActions.appendChild(localGlobalPdf);
-      miniActions.appendChild(createCopyCitationButton({
-        number: record.number,
-        revision: record.revision,
-        title: record.title,
-        url: record.url
-      }));
-      if (record.favId) {
-        miniActions.appendChild(createFavoriteButton(record.favId, record.number || record.title, function () {
-          if (showGlobalFavorites) renderGlobalSearch();
-        }));
-      }
-      footer.appendChild(miniActions);
-      card.appendChild(footer);
-      results.appendChild(card);
-    });
-
-    count.classList.toggle('fuzzy-banner-note', searchResult.isFuzzyFallback);
-    if (searchResult.isFuzzyFallback) {
-      count.textContent = 'No exact matches for "' + query + '" — showing ' + matches.length.toLocaleString() + ' closest fuzzy matches.';
-    } else {
-      count.textContent = 'Showing ' + shown.length.toLocaleString() + ' of ' + matches.length.toLocaleString() +
-        ' matches' + (source === 'all' ? ' across all sources' : ' in ' + source) +
-        (showGlobalFavorites ? ' (favorites only)' : '');
-    }
-    empty.hidden = matches.length > 0;
-    loadMoreButton.hidden = shown.length >= matches.length;
-    syncUrlHash();
-  }
-
-  function openUnifiedSearch(query) {
-    activatePrimaryTab('tab-search', false);
-    globalSearchInput.value = query;
-    globalSourceFilter.value = 'all';
-    showGlobalFavorites = false;
-    globalVisibleLimit = PAGE_SIZE;
-    renderGlobalSearch();
-    globalSearchInput.focus();
-  }
+  function buildUnifiedSearchIndex() { return searchCtrl ? searchCtrl.buildUnifiedSearchIndex() : []; }
+  function ensureGlobalSearchIndex() { return searchCtrl ? searchCtrl.ensureGlobalSearchIndex() : []; }
+  function searchUnifiedRecords(query, source, favoritesOnly) { return searchCtrl ? searchCtrl.searchUnifiedRecords(query, source, favoritesOnly) : { matches: [], terms: [], isFuzzyFallback: false }; }
+  function renderGlobalSearchFreshness() { return searchCtrl && searchCtrl.renderGlobalSearchFreshness(); }
+  function renderGlobalSearch() { return searchCtrl && searchCtrl.renderGlobalSearch(); }
+  function openUnifiedSearch(query) { return searchCtrl && searchCtrl.openUnifiedSearch(query); }
 
   /* -------------------- DLA Documents Tab -------------------- */
 
@@ -2460,503 +1886,30 @@
     searchInput.focus();
   }
 
-  /* -------------------- Personal Saved Links & Workspace Backup -------------------- */
+  /* -------------------- Personal Saved Links & Workspace Backup (delegated to FinderSavedUi) -------------------- */
 
-  function setSavedLinksStatus(message, isError) {
-    savedLinksStatus.textContent = message;
-    savedLinksStatus.classList.toggle('is-error', Boolean(isError));
-  }
-
-  function resetSavedLinkFormState() {
-    editingSavedLink = null;
-    document.getElementById('savedLinkForm').reset();
-    document.getElementById('savedLinkSubmit').textContent = '＋ Save link';
-    document.getElementById('cancelSavedLinkEdit').hidden = true;
-  }
-
-  function openSavedLinkEditor(standard) {
-    activatePrimaryTab('tab-links', false);
-    resetSavedLinkFormState();
-    document.getElementById('savedLinkStandard').value = standard.number || '';
-    document.getElementById('savedLinkTitle').value = standard.number || '';
-    setSavedLinksStatus('Add an approved direct URL for ' + standard.number + '. It will open from the standards tab after you save it.');
-    document.getElementById('savedLinkUrl').focus();
-    document.getElementById('savedLinkForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-
-  function loadSavedLinks() {
-    try {
-      var stored = window.localStorage.getItem(SAVED_LINKS_STORAGE_KEY);
-      if (stored) {
-        var parsed = JSON.parse(stored);
-        if (!Array.isArray(parsed)) throw new Error('Saved links are not a list.');
-        var normalized = parsed.map(Utils.normalizeSavedLink);
-        var valid = normalized.filter(Boolean);
-        var skipped = normalized.length - valid.length;
-        savedLinks = valid;
-        if (skipped) {
-          setSavedLinksStatus(skipped + ' invalid saved link' + (skipped === 1 ? ' was' : 's were') +
-            ' skipped while loading. Valid links remain available.', true);
-        }
-      }
-    } catch (error) {
-      setSavedLinksStatus('Saved links could not be loaded from this browser. You can restore them by importing a JSON backup.', true);
-    }
-    globalSearchIndexDirty = true;
-  }
-
-  function persistSavedLinks() {
-    try {
-      window.localStorage.setItem(SAVED_LINKS_STORAGE_KEY, JSON.stringify(savedLinks));
-      return true;
-    } catch (error) {
-      setSavedLinksStatus('Browser storage is unavailable. Links are currently available in this page only; export a JSON backup before closing it.', true);
-      return false;
-    }
-  }
-
-  function startSavedLinkEdit(item) {
-    editingSavedLink = item;
-    document.getElementById('savedLinkStandard').value = item.standard;
-    document.getElementById('savedLinkCollection').value = item.collection === 'Uncategorized' ? '' : item.collection;
-    document.getElementById('savedLinkTags').value = item.tags.join(', ');
-    document.getElementById('savedLinkTitle').value = item.title;
-    document.getElementById('savedLinkUrl').value = item.url;
-    document.getElementById('savedLinkNotes').value = item.notes;
-    document.getElementById('savedLinkSubmit').textContent = 'Update link';
-    document.getElementById('cancelSavedLinkEdit').hidden = false;
-    setSavedLinksStatus('Editing ' + item.title + '. Save your changes or cancel.');
-    document.getElementById('savedLinkTitle').focus();
-    document.getElementById('savedLinkForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-
-  function cancelSavedLinkEdit() {
-    resetSavedLinkFormState();
-    setSavedLinksStatus('Edit cancelled.');
-  }
-
-  function renderSavedLinks() {
-    var list = document.getElementById('savedLinksList');
-    var collectionFilter = document.getElementById('savedLinksCollectionFilter');
-    var selectedCollection = collectionFilter.value || 'all';
-    var searchTerms = document.getElementById('savedLinksSearch').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-
-    var collections = Array.from(new Set(savedLinks.map(function (item) { return item.collection || 'Uncategorized'; })))
-      .sort(function (a, b) { return baseCollator.compare(a, b); });
-
-    collectionFilter.replaceChildren();
-    var allCollections = document.createElement('option');
-    allCollections.value = 'all';
-    allCollections.textContent = 'All collections (' + savedLinks.length.toLocaleString() + ')';
-    collectionFilter.appendChild(allCollections);
-    collections.forEach(function (collection) {
-      var option = document.createElement('option');
-      option.value = collection;
-      option.textContent = collection + ' (' + savedLinks.filter(function (item) {
-        return (item.collection || 'Uncategorized') === collection;
-      }).length.toLocaleString() + ')';
-      collectionFilter.appendChild(option);
-    });
-    collectionFilter.value = collections.indexOf(selectedCollection) !== -1 ? selectedCollection : 'all';
-
-    var filteredLinks = savedLinks.filter(function (item) {
-      if (collectionFilter.value !== 'all' && item.collection !== collectionFilter.value) return false;
-      if (!searchTerms.length) return true;
-      var searchable = [
-        item.standard, item.title, item.url, item.notes, item.collection, (item.tags || []).join(' ')
-      ].join(' ').toLocaleLowerCase();
-      return searchTerms.every(function (term) { return searchable.indexOf(term) !== -1; });
-    }).sort(function (a, b) {
-      return baseCollator.compare(a.collection || 'Uncategorized', b.collection || 'Uncategorized') ||
-        baseCollator.compare(a.title, b.title);
-    });
-
-    list.replaceChildren();
-    filteredLinks.forEach(function (item) {
-      var row = document.createElement('li');
-      row.className = 'saved-link-row';
-
-      var content = document.createElement('div');
-      content.className = 'saved-link-content';
-      if (item.standard) {
-        var standard = document.createElement('span');
-        standard.className = 'saved-link-standard';
-        standard.textContent = item.standard;
-        content.appendChild(standard);
-      }
-      var collection = document.createElement('span');
-      collection.className = 'saved-link-collection';
-      collection.textContent = item.collection || 'Uncategorized';
-      content.appendChild(collection);
-
-      var link = document.createElement('a');
-      link.href = item.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      appendHighlightedText(link, item.title, searchTerms);
-      bindRecentTracking(link, item.standard || item.title, item.url, 'Saved');
-      content.appendChild(link);
-
-      if (item.notes) {
-        var notes = document.createElement('p');
-        appendHighlightedText(notes, item.notes, searchTerms);
-        content.appendChild(notes);
-      }
-      if (item.tags && item.tags.length) {
-        var tags = document.createElement('div');
-        tags.className = 'saved-link-tags';
-        item.tags.forEach(function (tag) {
-          var label = document.createElement('span');
-          label.className = 'saved-link-tag';
-          label.textContent = tag;
-          tags.appendChild(label);
-        });
-        content.appendChild(tags);
-      }
-
-      var actions = document.createElement('div');
-      actions.className = 'saved-link-actions';
-      var localSavedPdf = createLocalPdfButton(item.standard || item.title);
-      if (localSavedPdf) actions.appendChild(localSavedPdf);
-      actions.appendChild(createCopyCitationButton({ number: item.standard, title: item.title, url: item.url }));
-
-      var edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'saved-link-edit';
-      edit.textContent = 'Edit';
-      edit.setAttribute('aria-label', 'Edit saved link ' + item.title);
-      edit.addEventListener('click', function () { startSavedLinkEdit(item); });
-
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'saved-link-remove';
-      remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', 'Remove saved link ' + item.title);
-      remove.addEventListener('click', function () {
-        var removedIndex = savedLinks.indexOf(item);
-        if (editingSavedLink === item) cancelSavedLinkEdit();
-        savedLinks = savedLinks.filter(function (savedLink) { return savedLink !== item; });
-        persistSavedLinks();
-        globalSearchIndexDirty = true;
-        renderSavedLinks();
-        if (initializedTabs['tab-standards']) renderIpcLibrary();
-        if (!savedLinksStatus.classList.contains('is-error')) setSavedLinksStatus('Removed "' + item.title + '".');
-        showToast('Removed "' + item.title + '" from My saved links.', function () {
-          savedLinks.splice(Math.min(removedIndex, savedLinks.length), 0, item);
-          persistSavedLinks();
-          globalSearchIndexDirty = true;
-          renderSavedLinks();
-          if (initializedTabs['tab-standards']) renderIpcLibrary();
-          setSavedLinksStatus('Restored "' + item.title + '".');
-        });
-      });
-
-      actions.appendChild(edit);
-      actions.appendChild(remove);
-      row.appendChild(content);
-      row.appendChild(actions);
-      list.appendChild(row);
-    });
-
-    lastSavedLinksMatches = filteredLinks;
-    document.getElementById('savedLinksEmpty').hidden = savedLinks.length > 0;
-    document.getElementById('savedLinksNoMatches').hidden = filteredLinks.length > 0 || savedLinks.length === 0;
-    document.getElementById('savedLinksCount').textContent = savedLinks.length ? '(' + savedLinks.length + ')' : '';
-    document.getElementById('exportSavedLinks').disabled = savedLinks.length === 0;
-    document.getElementById('exportSavedLinksCsv').disabled = filteredLinks.length === 0;
-    document.getElementById('copySavedLinksMarkdown').disabled = filteredLinks.length === 0;
-    globalSearchIndexDirty = true;
-    if (activeTabId === 'tab-search') renderGlobalSearch();
-    if (activeTabId === 'tab-links') syncUrlHash();
-  }
-
-  function addSavedLink(event) {
-    event.preventDefault();
-    var item = Utils.normalizeSavedLink({
-      standard: document.getElementById('savedLinkStandard').value,
-      collection: document.getElementById('savedLinkCollection').value,
-      tags: document.getElementById('savedLinkTags').value,
-      title: document.getElementById('savedLinkTitle').value,
-      url: document.getElementById('savedLinkUrl').value,
-      notes: document.getElementById('savedLinkNotes').value
-    });
-    if (!item) {
-      setSavedLinksStatus('Enter a label and valid HTTP or HTTPS URL. Standard and collection names are limited to 60 characters; use at most 10 tags of 32 characters each.', true);
-      return;
-    }
-    if (savedLinks.some(function (savedLink) {
-      if (savedLink === editingSavedLink) return false;
-      return savedLink.url === item.url && Utils.standardKey(savedLink.standard) === Utils.standardKey(item.standard);
-    })) {
-      setSavedLinksStatus('That URL is already saved for this standard.', true);
-      return;
-    }
-    var wasEditing = Boolean(editingSavedLink);
-    if (editingSavedLink) {
-      var editedIndex = savedLinks.indexOf(editingSavedLink);
-      if (editedIndex === -1) {
-        cancelSavedLinkEdit();
-        setSavedLinksStatus('This link is no longer in the library. Reload it before editing.', true);
-        return;
-      }
-      item.id = editingSavedLink.id;
-      item.savedAt = editingSavedLink.savedAt;
-      savedLinks[editedIndex] = item;
-      editingSavedLink = null;
-    } else {
-      savedLinks.unshift(item);
-    }
-    document.getElementById('savedLinksSearch').value = '';
-    document.getElementById('savedLinksCollectionFilter').value = 'all';
-    var persisted = persistSavedLinks();
-    globalSearchIndexDirty = true;
-    renderSavedLinks();
-    if (initializedTabs['tab-standards']) renderIpcLibrary();
-    if (persisted) {
-      if (wasEditing) {
-        setSavedLinksStatus('Saved link updated.');
-      } else if (item.standard) {
-        setSavedLinksStatus('Link saved. ' + item.standard + ' is now clickable in the IPC standards tab.');
-      } else {
-        setSavedLinksStatus('Link saved in this browser. Export JSON to keep a OneDrive backup.');
-      }
-    }
-    resetSavedLinkFormState();
-    document.getElementById('savedLinkTitle').focus();
-  }
-
-  function exportSavedLinks() {
-    if (!savedLinks.length) return;
-    try {
-      var backup = {
-        format: 'dla-milspec-saved-links',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        links: savedLinks
-      };
-      Storage.downloadFile('standards-links.json', JSON.stringify(backup, null, 2), 'application/json');
-      setSavedLinksStatus('JSON backup downloaded. Save standards-links.json in OneDrive to sync it between devices.');
-    } catch (error) {
-      setSavedLinksStatus('The JSON backup could not be created in this browser.', true);
-    }
-  }
-
-  function importSavedLinks(event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) return;
-    if (file.size > 12000000) {
-      setSavedLinksStatus('Import failed: the selected backup exceeds the 12 MB limit.', true);
-      event.target.value = '';
-      return;
-    }
-    var reader = new FileReader();
-    reader.onerror = function () {
-      setSavedLinksStatus('The selected JSON file could not be read.', true);
-      event.target.value = '';
-    };
-    reader.onload = function () {
-      var backup;
-      try {
-        backup = JSON.parse(reader.result);
-      } catch (error) {
-        setSavedLinksStatus('Import failed: the selected file is not valid JSON.', true);
-        event.target.value = '';
-        return;
-      }
-      if (!backup || backup.format !== 'dla-milspec-saved-links' || backup.version !== 1 || !Array.isArray(backup.links)) {
-        setSavedLinksStatus('Import failed: this is not a supported standards-links backup.', true);
-        event.target.value = '';
-        return;
-      }
-      if (backup.links.length > Utils.MAX_SAVED_LINKS) {
-        setSavedLinksStatus('Import failed: a backup cannot contain more than 5,000 saved links.', true);
-        event.target.value = '';
-        return;
-      }
-      var imported = backup.links.map(Utils.normalizeSavedLink);
-      if (imported.some(function (link) { return !link; })) {
-        setSavedLinksStatus('Import failed: the backup contains an invalid label, URL, collection, or tag. No links were changed.', true);
-        event.target.value = '';
-        return;
-      }
-      var existingKeys = new Set(savedLinks.map(function (link) {
-        return Utils.standardKey(link.standard) + '\n' + link.url;
-      }));
-      var additions = imported.filter(function (link) {
-        var key = Utils.standardKey(link.standard) + '\n' + link.url;
-        if (existingKeys.has(key)) return false;
-        existingKeys.add(key);
-        return true;
-      });
-      savedLinks = additions.concat(savedLinks);
-      var persisted = persistSavedLinks();
-      globalSearchIndexDirty = true;
-      renderSavedLinks();
-      if (initializedTabs['tab-standards']) renderIpcLibrary();
-      if (persisted) {
-        setSavedLinksStatus('Imported ' + additions.length + ' link' + (additions.length === 1 ? '' : 's') +
-          (additions.length < imported.length ? '; existing duplicates were skipped.' : '.'));
-      }
-      event.target.value = '';
-    };
-    reader.readAsText(file);
-  }
-
-  function buildWorkspacePayload() {
-    return {
-      format: 'dla-milspec-workspace-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      quickBookmarks: quickBookmarks,
-      savedLinks: savedLinks,
-      favorites: Array.from(favorites),
-      theme: currentThemePreference
-    };
-  }
-
-  function applyWorkspaceImportData(rawPayload) {
-    var validated = Utils.validateWorkspaceBackup(rawPayload);
-
-    // Merge quick bookmarks (up to 20)
-    var knownBookmarkUrls = new Set(quickBookmarks.map(function (b) { return b.url; }));
-    var addedBookmarks = 0;
-    var nextQuick = quickBookmarks.slice();
-    validated.quickBookmarks.forEach(function (b) {
-      if (!knownBookmarkUrls.has(b.url) && nextQuick.length < Utils.MAX_QUICK_BOOKMARKS) {
-        knownBookmarkUrls.add(b.url);
-        nextQuick.push(b);
-        addedBookmarks++;
-      }
-    });
-    persistQuickBookmarks(nextQuick);
-    renderQuickBookmarks();
-
-    // Merge saved links
-    var existingLinkKeys = new Set(savedLinks.map(function (l) {
-      return Utils.standardKey(l.standard) + '\n' + l.url;
-    }));
-    var newLinks = validated.savedLinks.filter(function (l) {
-      var key = Utils.standardKey(l.standard) + '\n' + l.url;
-      if (existingLinkKeys.has(key)) return false;
-      existingLinkKeys.add(key);
-      return true;
-    });
-    savedLinks = newLinks.concat(savedLinks);
-    persistSavedLinks();
-
-    // Merge favorites
-    var addedFavs = 0;
-    validated.favorites.forEach(function (favId) {
-      if (!favorites.has(favId)) {
-        favorites.add(favId);
-        addedFavs++;
-      }
-    });
-    saveFavorites();
-
-    // Apply theme if specified
-    if (validated.theme) {
-      applyTheme(validated.theme);
-      try { window.localStorage.setItem(THEME_STORAGE_KEY, validated.theme); } catch (e) { /* ignore */ }
-    }
-
-    globalSearchIndexDirty = true;
-    renderSavedLinks();
-    if (initializedTabs['tab-standards']) renderIpcLibrary();
-    if (initializedTabs['tab-dla']) renderDlaTable();
-    if (initializedTabs['tab-jedec']) renderJedecLibrary();
-    Object.keys(DOMAIN_TAB_CONFIG).forEach(function (tabId) {
-      if (initializedTabs[tabId]) renderDomainReferences(tabId);
-    });
-
-    return 'Workspace restored: +' + addedBookmarks + ' quick link' + (addedBookmarks === 1 ? '' : 's') +
-      ', +' + newLinks.length + ' saved link' + (newLinks.length === 1 ? '' : 's') +
-      ', +' + addedFavs + ' favorite' + (addedFavs === 1 ? '' : 's') + '.';
-  }
-
-  function exportWorkspaceBackup() {
-    try {
-      var today = new Date().toISOString().slice(0, 10);
-      Storage.downloadFile('milspec-finder-workspace-' + today + '.json', JSON.stringify(buildWorkspacePayload(), null, 2), 'application/json');
-      setSavedLinksStatus('Full workspace backup exported (Quick links, My saved links, Favorites, and theme).');
-      showToast('Workspace backup downloaded.');
-    } catch (error) {
-      setSavedLinksStatus('The workspace backup could not be created in this browser.', true);
-    }
-  }
-
-  function importWorkspaceBackup(event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) return;
-    if (file.size > 12000000) {
-      setSavedLinksStatus('Workspace import failed: file exceeds the 12 MB limit.', true);
-      event.target.value = '';
-      return;
-    }
-    var reader = new FileReader();
-    reader.onerror = function () {
-      setSavedLinksStatus('The selected workspace backup could not be read.', true);
-      event.target.value = '';
-    };
-    reader.onload = function () {
-      try {
-        var summary = applyWorkspaceImportData(JSON.parse(reader.result));
-        setSavedLinksStatus(summary);
-        showToast(summary);
-      } catch (error) {
-        setSavedLinksStatus('Workspace import failed: ' + error.message, true);
-      }
-      event.target.value = '';
-    };
-    reader.readAsText(file);
-  }
-
-  function syncWorkspaceToLinkedFile() {
-    Storage.WorkspaceFileSync.writeJson(buildWorkspacePayload()).then(function (fileName) {
-      document.getElementById('workspaceSyncHint').textContent = 'Synced directly to "' + fileName + '". Click again anytime to overwrite with latest changes.';
-      setSavedLinksStatus('Workspace synced to "' + fileName + '".');
-      showToast('Synced workspace to ' + fileName);
-    }).catch(function (error) {
-      if (error && error.name === 'AbortError') return;
-      setSavedLinksStatus('Direct file sync failed: ' + (error ? error.message : 'unavailable'), true);
-    });
-  }
-
-  function loadWorkspaceFromLinkedFile() {
-    Storage.WorkspaceFileSync.readJson().then(function (result) {
-      var summary = applyWorkspaceImportData(result.data);
-      document.getElementById('workspaceSyncHint').textContent = 'Linked to "' + result.name + '". ' + summary;
-      setSavedLinksStatus('Loaded "' + result.name + '" — ' + summary);
-      showToast('Loaded workspace from ' + result.name);
-    }).catch(function (error) {
-      if (error && error.name === 'AbortError') return;
-      setSavedLinksStatus('Direct file load failed: ' + (error ? error.message : 'unavailable'), true);
-    });
-  }
+  function setSavedLinksStatus(message, isError) { return savedCtrl && savedCtrl.setSavedLinksStatus(message, isError); }
+  function resetSavedLinkFormState() { return savedCtrl && savedCtrl.resetSavedLinkFormState(); }
+  function openSavedLinkEditor(standard) { return savedCtrl && savedCtrl.openSavedLinkEditor(standard); }
+  function loadSavedLinks() { return savedCtrl && savedCtrl.loadSavedLinks(); }
+  function persistSavedLinks() { return savedCtrl ? savedCtrl.persistSavedLinks() : false; }
+  function startSavedLinkEdit(item) { return savedCtrl && savedCtrl.startSavedLinkEdit(item); }
+  function cancelSavedLinkEdit() { return savedCtrl && savedCtrl.cancelSavedLinkEdit(); }
+  function renderSavedLinks() { return savedCtrl && savedCtrl.renderSavedLinks(); }
+  function addSavedLink(event) { return savedCtrl && savedCtrl.addSavedLink(event); }
+  function exportSavedLinks() { return savedCtrl && savedCtrl.exportSavedLinks(); }
+  function importSavedLinks(event) { return savedCtrl && savedCtrl.importSavedLinks(event); }
+  function buildWorkspacePayload() { return savedCtrl ? savedCtrl.buildWorkspacePayload() : {}; }
+  function applyWorkspaceImportData(rawPayload) { return savedCtrl ? savedCtrl.applyWorkspaceImportData(rawPayload) : ''; }
+  function exportWorkspaceBackup() { return savedCtrl && savedCtrl.exportWorkspaceBackup(); }
+  function importWorkspaceBackup(event) { return savedCtrl && savedCtrl.importWorkspaceBackup(event); }
+  function syncWorkspaceToLinkedFile() { return savedCtrl && savedCtrl.syncWorkspaceToLinkedFile(); }
+  function loadWorkspaceFromLinkedFile() { return savedCtrl && savedCtrl.loadWorkspaceFromLinkedFile(); }
 
   /* -------------------- Per-Tab CSV & Markdown Exports -------------------- */
 
-  function exportGlobalCsv() {
-    if (!lastGlobalMatches.length) return;
-    var headers = ['Source', 'Number', 'Title', 'Metadata', 'URL'];
-    var rows = lastGlobalMatches.map(function (r) {
-      return [r.source, r.number || '', r.title || '', r.metadata || '', r.url || ''];
-    });
-    Storage.downloadFile('standards-search-results.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
-    showToast('Exported ' + lastGlobalMatches.length.toLocaleString() + ' Search All matches to CSV.');
-  }
-
-  function copyGlobalMarkdown() {
-    if (!lastGlobalMatches.length) return;
-    var subset = lastGlobalMatches.slice(0, 200);
-    var headers = ['Source', 'Number', 'Title', 'Link'];
-    var rows = subset.map(function (r) {
-      return [r.source, r.number || '', r.title || '', r.url || ''];
-    });
-    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
-      showToast('Copied Markdown table (' + subset.length.toLocaleString() + ' matches).');
-    }).catch(function () { showToast('Could not copy Markdown table.'); });
-  }
+  function exportGlobalCsv() { return searchCtrl && searchCtrl.exportGlobalCsv(); }
+  function copyGlobalMarkdown() { return searchCtrl && searchCtrl.copyGlobalMarkdown(); }
 
   function exportJedecCsv() {
     if (!lastJedecMatches.length) return;
@@ -3004,26 +1957,8 @@
     }).catch(function () { showToast('Could not copy Markdown table.'); });
   }
 
-  function exportSavedLinksCsv() {
-    if (!lastSavedLinksMatches.length) return;
-    var headers = ['Standard', 'Collection', 'Label', 'URL', 'Tags', 'Notes'];
-    var rows = lastSavedLinksMatches.map(function (l) {
-      return [l.standard || '', l.collection || '', l.title, l.url, (l.tags || []).join('; '), l.notes || ''];
-    });
-    Storage.downloadFile('my-saved-standards-links.csv', Utils.buildCsv(headers, rows), 'text/csv;charset=utf-8');
-    showToast('Exported ' + lastSavedLinksMatches.length.toLocaleString() + ' saved links to CSV.');
-  }
-
-  function copySavedLinksMarkdown() {
-    if (!lastSavedLinksMatches.length) return;
-    var headers = ['Standard', 'Collection', 'Label', 'Tags', 'Link'];
-    var rows = lastSavedLinksMatches.map(function (l) {
-      return [l.standard || '—', l.collection || '', l.title, (l.tags || []).join(', '), l.url];
-    });
-    Storage.copyToClipboard(Utils.buildMarkdownTable(headers, rows)).then(function () {
-      showToast('Copied Markdown table (' + lastSavedLinksMatches.length.toLocaleString() + ' saved links).');
-    }).catch(function () { showToast('Could not copy Markdown table.'); });
-  }
+  function exportSavedLinksCsv() { return savedCtrl && savedCtrl.exportSavedLinksCsv(); }
+  function copySavedLinksMarkdown() { return savedCtrl && savedCtrl.copySavedLinksMarkdown(); }
 
   /* -------------------- Modular UI Controllers (Packages 3D, Tools, Guides) -------------------- */
 
@@ -3100,6 +2035,113 @@
         appendCell: function (tr, text, bold) { return appendCell(tr, text, bold); },
         createStandardChipButton: function (std) { return createStandardChipButton(std); },
         isVisible: function () { return activeTabId === 'tab-guides' && activeGuideSection === 'packagesSection'; }
+      })
+    : null;
+
+  var searchCtrl = (window.FinderSearchUi && typeof window.FinderSearchUi.createSearchController === 'function')
+    ? window.FinderSearchUi.createSearchController({
+        Utils: Utils,
+        Tools: Tools,
+        Storage: Storage,
+        Data: Data,
+        PAGE_SIZE: PAGE_SIZE,
+        SEARCH_SYNONYMS: SEARCH_SYNONYMS,
+        RELATED_STANDARDS: RELATED_STANDARDS,
+        IPC_STAGES: IPC_STAGES,
+        ENGINEERING_GLOSSARY: ENGINEERING_GLOSSARY,
+        MIL_TEST_METHODS: MIL_TEST_METHODS,
+        DOMAIN_TAB_CONFIG: DOMAIN_TAB_CONFIG,
+        getDocuments: function () { return documents; },
+        getJedecDocuments: function () { return jedecDocuments; },
+        getNasaCatalog: function () { return nasaCatalog; },
+        getIndustryReferences: function () { return industryReferences; },
+        getSavedLinks: function () { return savedLinks; },
+        getQuickBookmarks: function () { return quickBookmarks; },
+        getRecentDocs: function () { return recentDocs; },
+        getFavorites: function () { return favorites; },
+        getSnapshotDates: function () { return { dla: DLA_SNAPSHOT_DATE, jedec: JEDEC_SNAPSHOT_DATE, nasa: NASA_SNAPSHOT_DATE }; },
+        getGlobalSearchIndex: function () { return globalSearchIndex; },
+        setGlobalSearchIndex: function (v) { globalSearchIndex = v; },
+        isGlobalSearchIndexDirty: function () { return globalSearchIndexDirty; },
+        setGlobalSearchIndexDirty: function (v) { globalSearchIndexDirty = v; },
+        getLastGlobalMatches: function () { return lastGlobalMatches; },
+        setLastGlobalMatches: function (v) { lastGlobalMatches = v; },
+        getShowGlobalFavorites: function () { return showGlobalFavorites; },
+        setShowGlobalFavorites: function (v) { showGlobalFavorites = v; },
+        getGlobalVisibleLimit: function () { return globalVisibleLimit; },
+        setGlobalVisibleLimit: function (v) { globalVisibleLimit = v; },
+        getPaletteItems: function () { return paletteItems; },
+        setPaletteItems: function (v) { paletteItems = v; },
+        getPaletteSelectedIndex: function () { return paletteSelectedIndex; },
+        setPaletteSelectedIndex: function (v) { paletteSelectedIndex = v; },
+        getPaletteReturnFocus: function () { return paletteReturnFocus; },
+        setPaletteReturnFocus: function (v) { paletteReturnFocus = v; },
+        findSavedStandardLink: function (num) { return findSavedStandardLink(num); },
+        activatePrimaryTab: function (id, focus) { return activatePrimaryTab(id, focus); },
+        activateGuideSection: function (id, focus) { return activateGuideSection(id, focus); },
+        renderScreeningGuide: function (id) { return renderScreeningGuide(id); },
+        renderCheatSheet: function (id) { return renderCheatSheet(id); },
+        renderGlossary: function () { return renderGlossary(); },
+        renderTutorials: function (id) { return renderTutorials(id); },
+        refreshDossierPreview: function () { return refreshDossierPreview(); },
+        openSavedLinkEditor: function (std) { return openSavedLinkEditor(std); },
+        createFavoriteButton: function (id, lbl, cb) { return createFavoriteButton(id, lbl, cb); },
+        createCopyCitationButton: function (item) { return createCopyCitationButton(item); },
+        createLocalPdfButton: function (num) { return createLocalPdfButton(num); },
+        bindRecentTracking: function (el, lbl, url, cat) { return bindRecentTracking(el, lbl, url, cat); },
+        recordRecentDoc: function (lbl, url, cat) { return recordRecentDoc(lbl, url, cat); },
+        appendHighlightedText: function (p, t, terms) { return appendHighlightedText(p, t, terms); },
+        appendRelatedStandards: function (el, list) { return appendRelatedStandards(el, list); },
+        showToast: function (msg, undoCb) { return showToast(msg, undoCb); },
+        syncUrlHash: function () { return syncUrlHash(); },
+        linkLocalPdfFolder: function () { return linkLocalPdfFolder(); },
+        toggleTheme: function () { return toggleTheme(); },
+        setTheme: function (t) { return setTheme(t); },
+        toggleSidebar: function () { return toggleSidebar(); },
+        exportWorkspaceBackup: function () { return exportWorkspaceBackup(); },
+        numericCollator: numericCollator,
+        baseCollator: baseCollator
+      })
+    : null;
+
+  var savedCtrl = (window.FinderSavedUi && typeof window.FinderSavedUi.createSavedController === 'function')
+    ? window.FinderSavedUi.createSavedController({
+        Utils: Utils,
+        Storage: Storage,
+        QUICK_BOOKMARKS_STORAGE_KEY: QUICK_BOOKMARKS_STORAGE_KEY,
+        SAVED_LINKS_STORAGE_KEY: SAVED_LINKS_STORAGE_KEY,
+        THEME_STORAGE_KEY: THEME_STORAGE_KEY,
+        DOMAIN_TAB_CONFIG: DOMAIN_TAB_CONFIG,
+        getQuickBookmarks: function () { return quickBookmarks; },
+        setQuickBookmarks: function (v) { quickBookmarks = v; },
+        getEditingQuickBookmark: function () { return editingQuickBookmark; },
+        setEditingQuickBookmark: function (v) { editingQuickBookmark = v; },
+        getSavedLinks: function () { return savedLinks; },
+        setSavedLinks: function (v) { savedLinks = v; },
+        getEditingSavedLink: function () { return editingSavedLink; },
+        setEditingSavedLink: function (v) { editingSavedLink = v; },
+        getLastSavedLinksMatches: function () { return lastSavedLinksMatches; },
+        setLastSavedLinksMatches: function (v) { lastSavedLinksMatches = v; },
+        getFavorites: function () { return favorites; },
+        saveFavorites: function () { return saveFavorites(); },
+        getCurrentThemePreference: function () { return currentThemePreference; },
+        applyTheme: function (t) { return applyTheme(t); },
+        getActiveTabId: function () { return activeTabId; },
+        isTabInitialized: function (id) { return Boolean(initializedTabs[id]); },
+        markGlobalSearchDirty: function () { globalSearchIndexDirty = true; },
+        activatePrimaryTab: function (id, focus) { return activatePrimaryTab(id, focus); },
+        renderIpcLibrary: function () { return renderIpcLibrary(); },
+        renderDlaTable: function () { return renderDlaTable(); },
+        renderJedecLibrary: function () { return renderJedecLibrary(); },
+        renderDomainReferences: function (id) { return renderDomainReferences(id); },
+        renderGlobalSearch: function () { return renderGlobalSearch(); },
+        syncUrlHash: function () { return syncUrlHash(); },
+        showToast: function (msg, undoCb) { return showToast(msg, undoCb); },
+        createLocalPdfButton: function (num) { return createLocalPdfButton(num); },
+        createCopyCitationButton: function (item) { return createCopyCitationButton(item); },
+        bindRecentTracking: function (el, lbl, url, cat) { return bindRecentTracking(el, lbl, url, cat); },
+        appendHighlightedText: function (p, t, terms) { return appendHighlightedText(p, t, terms); },
+        baseCollator: baseCollator
       })
     : null;
 
@@ -3199,230 +2241,13 @@
   function bindPackageVisualizerEvents() { return packages3dCtrl && packages3dCtrl.bindPackageVisualizerEvents(); }
 
 
-  /* -------------------- Command Palette (Ctrl+K / Cmd+K) -------------------- */
+  /* -------------------- Command Palette (Ctrl+K / Cmd+K, delegated to FinderSearchUi) -------------------- */
 
-  function getPaletteCommands() {
-    return [
-      { type: 'Tab', title: 'Search all catalogs', sub: 'Cross-catalog search across DLA, Test Methods, JEDEC, IPC, NASA, and Saved links', run: function () { activatePrimaryTab('tab-search', false); globalSearchInput.focus(); } },
-      { type: 'Tab', title: 'Test methods (883 · 750 · 202 · 810H · 461G · DO-160G)', sub: '426 component & system test methods linking to DLA PDFs, ASSIST, and RTCA', run: function () { activatePrimaryTab('tab-methods', false); document.getElementById('testMethodSearchInput').focus(); } },
-      { type: 'Tab', title: 'DLA documents', sub: 'Search 7,445 DLA Weapons Support drawings, SMDs, and specs', run: function () { activatePrimaryTab('tab-dla', false); searchInput.focus(); } },
-      { type: 'Tab', title: 'IPC standards lifecycle', sub: '54 IPC & J-STD specs across design, fab, assembly, inspection, and test/repair', run: function () { activatePrimaryTab('tab-standards', false); } },
-      { type: 'Tab', title: 'JEDEC documents', sub: 'Search JEDEC standards by family, status, and publication date', run: function () { activatePrimaryTab('tab-jedec', false); jedecSearchInput.focus(); } },
-      { type: 'Tab', title: 'NASA & spaceflight standards', sub: 'NASA All Standards, NEPP, EEE-INST-002, NPSL & ESA/ECSS space specs', run: function () { activatePrimaryTab('tab-nasa', false); DOMAIN_TAB_CONFIG['tab-nasa'].searchInput.focus(); } },
-      { type: 'Tab', title: 'Aerospace, avionics & DoD system standards', sub: 'DoD ASSIST (810H/461G/704F/1275F), SAE Counterfeit/Quality & RTCA DO-160G/254/178C', run: function () { activatePrimaryTab('tab-aerospace', false); DOMAIN_TAB_CONFIG['tab-aerospace'].searchInput.focus(); } },
-      { type: 'Tab', title: 'Automotive & ESD standards', sub: 'AEC-Q100..Q200, ISO 26262/21434/16750/7637, IATF 16949 & ANSI/ESD S20.20', run: function () { activatePrimaryTab('tab-automotive', false); DOMAIN_TAB_CONFIG['tab-automotive'].searchInput.focus(); } },
-      { type: 'Tab', title: 'Tools & audit (Decoder · Scanner · PDF Vault · BOM Auditor · Derating)', sub: 'Decode PINs, audit RFP/BOMs, compute EEE-INST-002 derating & link local PDFs', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('decoderInput').focus(); } },
-      { type: 'Tool', title: 'BOM / Parts List Pedigree Auditor', sub: 'Batch-decode MIL part numbers & flag non-space pedigrees or Cd/pure-Sn risks', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('bomInput').focus(); } },
-      { type: 'Tool', title: 'Spaceflight Derating Calculator (EEE-INST-002 / ECSS)', sub: 'Compute max flight V, P/I, temperature & MIL-PRF-55365 min series resistance', run: function () { activatePrimaryTab('tab-tools', false); document.getElementById('deratingCommodity').focus(); } },
-      { type: 'Tab', title: 'Reference & guides (Cheat Sheets · MIL-PRF Screening · Equivalency · Matcher · Authority · Glossary)', sub: 'Organized sub-tabs for engineering tables, screening matrices, and acronyms', run: function () { activatePrimaryTab('tab-guides', false); } },
-      { type: 'Guide', title: 'Quick-Reference Cheat Sheets (QML/RHA · Screening & Conditions · IPC · MSL · Vias)', sub: 'TM 5004/5005, 19500 JAN/JANS, 2001/2002/1010/1014/3015 conditions, QML, IPC & MSL tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); } },
-      { type: 'Guide', title: '883 / 750 / 19500 Screening Flows & Stress Condition Lookup Tables', sub: 'TM 5004 Class B vs S, TM 5005 Groups A–E, JAN–JANS tiers, 2001/2002/1010/1014/ESD tables', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('cheatSheetsSection', false); renderCheatSheet('screening'); } },
-      { type: 'Guide', title: 'MIL-PRF Screening & QCI Guides (13 Commodity Specs)', sub: '38535 · 38534 · 19500 · 32535 · 123/55681 · 55342 · 55365 · 32700 · 55310 · 83513 · 27 · 981 · 39016', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); } },
-      { type: 'Guide', title: 'MIL-PRF-38535 Screening Guide (QML ICs)', sub: 'QML-Q vs QML-V vs QML-Y vs Class N, TM 5004 screening & TM 5005 Groups A–E', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf38535'); } },
-      { type: 'Guide', title: 'MIL-PRF-123 / 55681 Screening Guide (PME MLCCs)', sub: '55681 ER vs 123 Level A vs Level T (ultrasonic), LVH & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf123'); } },
-      { type: 'Guide', title: 'MIL-PRF-39016 / 83536 Screening Guide (Relays)', sub: '83536 Std vs 39016 ER (L–R) vs Space (PIND/X-Ray), miss-test & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf39016'); } },
-      { type: 'Guide', title: 'MIL-PRF-32535 Screening Guide (BME MLCCs)', sub: 'Product Levels M vs T, thermal shock, voltage conditioning, ultrasonic exam & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf32535'); } },
-      { type: 'Guide', title: 'MIL-PRF-55342 Screening Guide (Chip Resistors)', sub: 'Product Levels C, M/P/R/S, T (Space), thermal shock, power conditioning & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf55342'); } },
-      { type: 'Guide', title: 'MIL-PRF-55365 Screening Guide (CWR Tantalum)', sub: 'Weibull B/C/D, ER M/P/R/S, Space Level T, Surge Options A/B/C & Group A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf55365'); } },
-      { type: 'Guide', title: 'MIL-PRF-19500 Screening Guide (Discretes)', sub: 'JAN / JANTX / JANTXV / JANS / JANHC / JANKC, MIL-STD-750 flow, App D/E & Groups A–E', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf19500'); } },
-      { type: 'Guide', title: 'MIL-PRF-38534 Screening Guide (Hybrids & MCMs)', sub: 'Class H vs Class K, Element Eval App C, PIND, burn-in, X-ray & Groups A–D', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf38534'); } },
-      { type: 'Guide', title: 'MIL-PRF-55310 Screening Guide (Crystal Oscillators)', sub: 'Class B vs Class S, swept quartz, PIND, aging, RGA & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf55310'); } },
-      { type: 'Guide', title: 'MIL-DTL-83513 Screening Guide (Micro-D Connectors)', sub: 'Std Mil vs Space-Grade (Mod 429), ASTM E595 outgassing & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('dtl83513'); } },
-      { type: 'Guide', title: 'MIL-PRF-27 Screening Guide (Transformers & Inductors)', sub: 'Level M vs C/T, Grade 4/5/6, thermal shock, corona, seal & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf27'); } },
-      { type: 'Guide', title: 'MIL-STD-981 Screening Guide (Custom Space Magnetics)', sub: 'Class B vs Class S, SLDC, outgassing, 25-cyc thermal shock, X-ray & Groups A/B', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('std981'); } },
-      { type: 'Guide', title: 'MIL-PRF-32700 Screening Guide (Polymer Tantalum)', sub: 'Level M vs Level T (Space), voltage aging, Surge Opt C, PRAM & Groups A/B/C', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('screeningGuidesSection', false); renderScreeningGuide('prf32700'); } },
-      { type: 'Guide', title: 'Standard Equivalency Matrix (DoD ↔ NASA ↔ ECSS ↔ IPC ↔ Auto)', sub: 'Translate counterpart standards across ecosystems', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('equivalencySection', false); document.getElementById('equivSearchInput').focus(); } },
-      { type: 'Guide', title: 'Side-by-Side Spec Comparator & Relationship Map', sub: 'Compare screening, RHA/ELDRS, pure-tin & DPA gaps across 24 specs + interactive graph', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('comparatorSection', false); document.getElementById('compSpecASelect').focus(); } },
-      { type: 'Guide', title: 'Failure-Mechanism & Test-Environment Matcher', sub: 'Match symptoms or environments (tin whiskers, black pad, HIRF, radiation) to specs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('matcherSection', false); document.getElementById('matcherSearchInput').focus(); } },
-      { type: 'Guide', title: 'DLA Document Authority & Precedence Guide', sub: 'Procurement hierarchy across all 16 DLA document types (MIL-PRF, SMD, VID, A-A, HDBK)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('dlaAuthoritySection', false); } },
-      { type: 'Guide', title: '3D Package & Chip Size Visualizer (0402 vs 1812 vs CDFP-14)', sub: 'Interactive true-to-scale 3D physical comparison of 35 DLA/MIL packages', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('packagesSection', false); } },
-      { type: 'Tool', title: 'MLCC Master Designer & Physics Studio', sub: 'Dynamic MLCC datasheet, 3D cutaway, microstructure, MIL-STD-690 FR & bathtub burn-in', run: function () { activatePrimaryTab('tab-mlcc', false); } },
-      { type: 'Tool', title: 'Merged Capacitor Datasheet (32535 / 55681 / 55365)', sub: 'KEMET, KYOCERA AVX & Vishay overlay matrix, MIL-Spec PIN builder & CV disparity explorer', run: function () { activatePrimaryTab('tab-capmatrix', false); } },
-      { type: 'Tool', title: 'PDN Decoupling Solution Analyzer & WCA Plots', sub: 'Target impedance, 5-strategy trade study, step-load droop ΔV(t) & Multi-Rail CCA consolidator', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('trade'); } },
-      { type: 'Tool', title: 'Capacitor BOM Dispersion & Consolidation Analyzer', sub: 'Cluster QPL/commercial BOMs by case × capacitance, detect voltage spread & merge PNs', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('bom'); } },
-      { type: 'Tool', title: 'MIL-Spec Capacitor PIN Builder & Compare Tray', sub: 'Build 32535 / 55681 / 55365 PINs, check DC-bias & EEE-INST-002 derating, compare QPLs', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('builder'); } },
-      { type: 'Tool', title: 'Capacitor CV Disparity & Vendor Leadership Insights', sub: 'Compare KEMET vs KYOCERA AVX vs Vishay max capacitance & MIL-Spec rules', run: function () { activatePrimaryTab('tab-capmatrix', false); if (window.CapDatasheet && window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('insights'); } },
-      { type: 'Tool', title: 'MIL-PRF-55342 Chip Resistor Trade Study & PIN Builder', sub: '12 slash sheets (RM0402–RM2512), TCR E/H/K/M, 70→150 °C derating & pulse overload', run: function () { activatePrimaryTab('tab-resmatrix', false); } },
-      { type: 'Tool', title: 'BOM Validator & Engineering Part Decoder (Caps & Resistors)', sub: 'Decode pasted BOM PINs + RefDes, catch configuration errors, and flag redundant values or traps', run: function () { activatePrimaryTab('tab-bomval', false); } },
-      { type: 'Tool', title: 'PDR / CDR Review Dossier Exporter (PDF & Markdown)', sub: 'Aggregate Cap Trade, PDN WCA/MC, 55342 Resistors, BOM Audit & Derating into one package', run: function () { activatePrimaryTab('tab-tools', false); refreshDossierPreview(); var el = document.getElementById('reviewDossierSection'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      { type: 'Tool', title: 'Pre-Cap Internal Visual Inspection Module (2010 / 2017 / 750 / 2032)', sub: '120-point commodity & pre-seal checklist (883-2010/2017/2032, 750-2069/2070/2072/2073 & epoxy spacing)', run: function () { activatePrimaryTab('tab-precap', false); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Understanding Test Methods', sub: '883 / 750 / 202 / 810H / 461G / DO-160G explained with interactive citation table & pitfalls', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('test-methods'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-55342 Chip Resistors', sub: 'Thin/thick film construction, termination metallurgy (B/C/G/U/W), VCR/noise, derating & Level T', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf55342-deep-dive'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Tantalum Capacitors (MnO₂ & Polymer)', sub: '55365 / 39003 / 32700, surge ignition, 0.3 Ω/V impedance, Weibull & benign polymer failure', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tantalum-capacitors'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Ceramic Capacitors (BME & PME MLCC)', sub: '32535 / 123 / 55681, Class I vs II DC bias, flex cracking, LVH & ultrasonic CSAM screening', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('ceramic-mlcc'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-38535 & 38534 (QML ICs & Hybrids)', sub: 'QML-Q/V/Y/N vs Hybrid Class H/K, WLA, Element Eval App C, PIND & RHA', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf38535-38534'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: MIL-PRF-19500 Discretes (JAN–JANS)', sub: 'JAN/JANTX/JANTXV/JANS, JANHC/JANKC, MIL-STD-750, HTRB & RHA suffixes', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('prf19500-discretes'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Radiation Effects & RHA (TID, ELDRS & SEE)', sub: 'TM 1019, ELDRS in bipolar ICs, Displacement Damage & SEL/SEU/SEB/SEGR', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('radiation-rha'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Space & Military Magnetics (981 vs 27)', sub: 'MIL-STD-981 Class S vs MIL-PRF-27, SLDC, Type R flux, outgassing & corona', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('magnetics-981-27'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: DPA Thinning Metallization & Current Density', sub: 'TM 2018 step coverage, FIB/SEM 52° tilt correction, J = I/(W·t_min), Black MTF & MRB Use-As-Is', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('dpa-thinning-metallization'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Connectors & Relays (38999, 83513 & 39016)', sub: 'Cd Finish W vs Ni/Mod 429, outgassing, relay miss-test & PIND/X-Ray', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('connectors-relays'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Tin Whiskers & Gold Embrittlement', sub: 'GEIA-STD-0005-2, SnPb alloying, AuSn₄ embrittlement & Hot-Solder-Dip (HSD)', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('tin-whiskers-au'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Auditing a BOM & SOW for Parts Control', sub: '4-step PDR/CDR audit playbook with RFP Scanner, BOM Auditor & Derating', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('bom-sow-audit'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Reading Military Part Numbers (PINs)', sub: 'Segment-by-segment anatomy of 5962, JAN, M55342, CDR & D38999 PINs', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('reading-mil-pins'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Crystal Oscillators & Timing (55310)', sub: 'Class B vs Class S, swept quartz radiation hardness, PIND, aging & RGA', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('oscillators-55310'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Counterfeit Parts Avoidance (AS5553 / AS6171)', sub: 'Blacktopping, remarking, XRF, X-Ray, decapsulation & GIDEP reporting', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('counterfeit-as5553'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: PCB Finishes & Via Types (31032 / 6012 / 4761)', sub: 'ENIG Black Pad vs ENEPIG vs SnPb HASL, IPC-4761 Type VII & CAF', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('pcb-finishes-vias'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: MSL (J-STD-020) & Space Soldering (J-STD-001)', sub: 'MSL 1–6 floor life, popcorning, baking limits & J-STD-001ES cleanliness/SIR', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('msl-reflow-soldering'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: EMI/EMC, HIRF & Lightning (461G vs DO-160G)', sub: 'CE/CS/RE/RS vs Sec 20/21/22, LISNs, 360° backshells & TVS clamping', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('emi-hirf-lightning'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Destructive Physical Analysis (MIL-STD-1580)', sub: 'Lot DPA sequence (RGA before delid), bond pull, die shear & MLCC cross-sectioning', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('dpa-1580'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: ESD Physics & Controls (HBM, CDM & S20.20)', sub: 'TM 3015 / JS-001 HBM vs JS-002 CDM sub-ns failure & ANSI/ESD S20.20 ionization', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('esd-hbm-cdm'); } },
-      { type: 'Guide', title: 'Tutorials & Playbooks: Cross-Ecosystem Translation (DoD ↔ NASA ↔ ECSS ↔ Auto)', sub: 'Mapping DLA, NASA, ESA ECSS, IPC Space Addenda & AEC-Q100/Q200 gaps', run: function () { activatePrimaryTab('tab-guides', false); activateGuideSection('tutorialsSection', false); renderTutorials('cross-ecosystem'); } },
-      { type: 'Tab', title: 'My saved links & backups', sub: 'Manage personal links, workspace sync, and catalog snapshots', run: function () { activatePrimaryTab('tab-links', false); } },
-      { type: 'Action', title: 'Link local PDF folder', sub: 'Index local licensed PDFs in memory for one-click access', run: function () { activatePrimaryTab('tab-tools', false); linkLocalPdfFolder(); } },
-      { type: 'Action', title: 'Toggle light / dark theme', sub: 'Switch appearance between Light and Dark mode', run: toggleTheme },
-      { type: 'Action', title: 'Theme: Orbital Blueprint (Dark)', sub: 'Deep blueprint navy with crisp cyan-blue accents', run: function () { setTheme('orbital'); } },
-      { type: 'Action', title: 'Theme: Avionics Night Console (Dark)', sub: 'Low-glare charcoal console with warm amber & emerald accents', run: function () { setTheme('console'); } },
-      { type: 'Action', title: 'Theme: Engineering Paper (Light)', sub: 'Warm low-glare parchment background for extended reading', run: function () { setTheme('parchment'); } },
-      { type: 'Action', title: 'Theme: High-Contrast Lab (Dark)', sub: 'Maximum legibility with crisp white text and strong borders', run: function () { setTheme('contrast'); } },
-      { type: 'Action', title: 'Toggle Quick links sidebar', sub: 'Collapse or expand the left Quick links panel', run: toggleSidebar },
-      { type: 'Action', title: 'Export full workspace backup', sub: 'Download Quick links, Saved links, Favorites, and Theme as JSON', run: exportWorkspaceBackup }
-    ];
-  }
-
-  function updatePaletteSelection(nextIndex) {
-    if (!paletteItems.length) {
-      paletteSelectedIndex = 0;
-      return;
-    }
-    paletteSelectedIndex = (nextIndex + paletteItems.length) % paletteItems.length;
-    var list = document.getElementById('commandPaletteResults');
-    Array.prototype.forEach.call(list.children, function (li, idx) {
-      var btn = li.firstChild;
-      var isSelected = idx === paletteSelectedIndex;
-      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-      if (isSelected && typeof btn.scrollIntoView === 'function') {
-        btn.scrollIntoView({ block: 'nearest' });
-      }
-    });
-  }
-
-  function executePaletteItem(item) {
-    closeCommandPalette(false);
-    if (!item) return;
-    if (typeof item.run === 'function') {
-      item.run();
-    } else if (item.url) {
-      recordRecentDoc(item.title, item.url, item.type);
-      window.open(item.url, '_blank', 'noopener,noreferrer');
-    } else if (item.standardNumber) {
-      openSavedLinkEditor({ number: item.standardNumber });
-    }
-  }
-
-  function renderCommandPalette() {
-    var input = document.getElementById('commandPaletteInput');
-    var list = document.getElementById('commandPaletteResults');
-    var status = document.getElementById('commandPaletteStatus');
-    var query = input.value.trim();
-    var lowerQuery = query.toLocaleLowerCase();
-    paletteItems = [];
-
-    var commands = getPaletteCommands();
-    if (!query) {
-      commands.forEach(function (cmd) { paletteItems.push(cmd); });
-      quickBookmarks.slice(0, 6).forEach(function (b) {
-        paletteItems.push({ type: 'Quick link', title: b.name, sub: b.url, url: b.url });
-      });
-      recentDocs.slice(0, 5).forEach(function (r) {
-        paletteItems.push({ type: 'Recent', title: r.label, sub: r.url, url: r.url });
-      });
-      status.textContent = 'Type to search 9,000+ standards, acronyms, quick links, or tabs.';
-    } else {
-      commands.forEach(function (cmd) {
-        if ((cmd.title + ' ' + cmd.sub).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
-          paletteItems.push(cmd);
-        }
-      });
-      Tools.filterGlossary(ENGINEERING_GLOSSARY, query, 'all').slice(0, 4).forEach(function (g) {
-        paletteItems.push({
-          type: 'Glossary',
-          title: g.term + ' — ' + g.expansion,
-          sub: g.definition,
-          run: function () {
-            activatePrimaryTab('tab-guides', false);
-            document.getElementById('glossaryCategoryFilter').value = 'all';
-            document.getElementById('glossarySearchInput').value = g.term;
-            renderGlossary();
-            document.getElementById('glossarySection').scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }
-        });
-      });
-      quickBookmarks.forEach(function (b) {
-        if ((b.name + ' ' + b.url).toLocaleLowerCase().indexOf(lowerQuery) !== -1) {
-          paletteItems.push({ type: 'Quick link', title: b.name, sub: b.url, url: b.url });
-        }
-      });
-      var searchRes = searchUnifiedRecords(query, 'all', false);
-      searchRes.matches.slice(0, 14).forEach(function (match) {
-        var r = match.record;
-        paletteItems.push({
-          type: r.source,
-          title: r.number || r.title,
-          sub: (r.number && r.title && r.number !== r.title ? r.title : r.metadata || ''),
-          url: r.url,
-          standardNumber: r.url ? '' : r.number
-        });
-      });
-      status.textContent = paletteItems.length
-        ? (searchRes.isFuzzyFallback
-          ? 'Showing closest fuzzy matches for "' + query + '"'
-          : 'Showing ' + paletteItems.length + ' quick jump results')
-        : 'No matches for "' + query + '".';
-    }
-
-    list.replaceChildren();
-    paletteSelectedIndex = 0;
-    paletteItems.forEach(function (item, idx) {
-      var li = document.createElement('li');
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'command-palette-item';
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
-
-      var main = document.createElement('span');
-      main.className = 'command-palette-item-main';
-      var titleEl = document.createElement('span');
-      titleEl.className = 'command-palette-item-title';
-      titleEl.textContent = item.title;
-      var subEl = document.createElement('span');
-      subEl.className = 'command-palette-item-sub';
-      subEl.textContent = item.sub || '';
-      main.appendChild(titleEl);
-      if (item.sub) main.appendChild(subEl);
-
-      var badge = document.createElement('span');
-      badge.className = 'command-palette-item-badge';
-      badge.textContent = item.type;
-
-      btn.appendChild(main);
-      btn.appendChild(badge);
-      btn.addEventListener('mouseenter', function () { updatePaletteSelection(idx); });
-      btn.addEventListener('click', function () { executePaletteItem(item); });
-      li.appendChild(btn);
-      list.appendChild(li);
-    });
-  }
-
-  function openCommandPalette() {
-    var backdrop = document.getElementById('commandPalette');
-    var input = document.getElementById('commandPaletteInput');
-    paletteReturnFocus = document.activeElement;
-    backdrop.hidden = false;
-    input.value = '';
-    renderCommandPalette();
-    input.focus();
-  }
-
-  function closeCommandPalette(restoreFocus) {
-    var backdrop = document.getElementById('commandPalette');
-    if (backdrop.hidden) return;
-    backdrop.hidden = true;
-    if (restoreFocus !== false && paletteReturnFocus && typeof paletteReturnFocus.focus === 'function') {
-      paletteReturnFocus.focus();
-    }
-    paletteReturnFocus = null;
-  }
+  function updatePaletteSelection(nextIndex) { return searchCtrl && searchCtrl.updatePaletteSelection(nextIndex); }
+  function executePaletteItem(item) { return searchCtrl && searchCtrl.executePaletteItem(item); }
+  function renderCommandPalette() { return searchCtrl && searchCtrl.renderCommandPalette(); }
+  function openCommandPalette() { return searchCtrl && searchCtrl.openCommandPalette(); }
+  function closeCommandPalette(restoreFocus) { return searchCtrl && searchCtrl.closeCommandPalette(restoreFocus); }
 
   /* -------------------- Event Listeners -------------------- */
 
@@ -3748,13 +2573,30 @@
   })();
 
   document.getElementById('linkLocalPdfFolder').addEventListener('click', linkLocalPdfFolder);
+  var linkFilesBtn = document.getElementById('linkLocalPdfFiles');
+  if (linkFilesBtn) {
+    linkFilesBtn.addEventListener('click', function () {
+      if (toolsCtrl && toolsCtrl.linkLocalPdfFiles) toolsCtrl.linkLocalPdfFiles();
+    });
+  }
   document.getElementById('unlinkLocalPdfFolder').addEventListener('click', unlinkLocalPdfFolder);
   document.getElementById('localPdfFolderInput').addEventListener('change', function (event) {
     var files = event.target.files;
     if (!files || !files.length) return;
     var parsed = Storage.LocalPdfVault.fromFileList(files);
     applyLocalPdfVault(parsed.folderName, parsed.entries);
+    event.target.value = '';
   });
+  var localFilesInput = document.getElementById('localPdfFilesInput');
+  if (localFilesInput) {
+    localFilesInput.addEventListener('change', function (event) {
+      var files = event.target.files;
+      if (!files || !files.length) return;
+      var parsed = Storage.LocalPdfVault.fromFileList(files);
+      applyLocalPdfVault(files.length + ' selected PDFs', parsed.entries);
+      event.target.value = '';
+    });
+  }
   document.getElementById('localVaultSearch').addEventListener('input', Utils.debounce(renderLocalVaultBrowser, 80));
   document.getElementById('topbarVaultStatus').addEventListener('click', function () {
     activatePrimaryTab('tab-tools', false);

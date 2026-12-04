@@ -10,8 +10,10 @@ import {
   Palette,
   RotateCw,
   ScanText,
+  Search,
   SquareDashedMousePointer,
   Trash2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -68,6 +70,7 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
   const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
   const mergeOcrMatches = useCrossProbeStore((s) => s.mergeOcrMatches);
   const setStatusMessage = useCrossProbeStore((s) => s.setStatusMessage);
+  const focusOrphan = useCrossProbeStore((s) => s.focusOrphan);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -81,6 +84,8 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState({ width: 1100, height: 760 });
+  const [unrotatedSize, setUnrotatedSize] = useState({ width: 1100, height: 760 });
+  const pageRenderCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const [zoom, setZoom] = useState(0.85);
   const [pan, setPan] = useState({ x: 24, y: 20 });
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
@@ -90,6 +95,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
   const [hoverInfo, setHoverInfo] = useState<{ match: PdfMatch; clientX: number; clientY: number } | null>(null);
   const [maskDrawMode, setMaskDrawMode] = useState(false);
   const [maskDraft, setMaskDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [overlayFilter, setOverlayFilter] = useState<'focused' | 'refdes' | 'all'>('focused');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [exactMatch, setExactMatch] = useState(false);
+  const [searchHitIdx, setSearchHitIdx] = useState(0);
 
   const bomById = useMemo(() => {
     const map = new Map(bomRows.map((r) => [r.id, r]));
@@ -168,7 +177,11 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     };
   }, [pdfBytes]);
 
-  // Render current page onto canvas
+  // Render current page onto canvas (with 8-entry LRU page render cache)
+  useEffect(() => {
+    pageRenderCacheRef.current.clear();
+  }, [pdfBytes]);
+
   useEffect(() => {
     let cancelled = false;
     const doc = pdfDocRef.current;
@@ -178,13 +191,28 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     const safePage = Math.max(1, Math.min(currentPage, doc.numPages));
     void doc.getPage(safePage).then((page) => {
       if (cancelled) return;
+      const unrotVp = page.getViewport({ scale: 1, rotation: 0 });
+      setUnrotatedSize({ width: unrotVp.width, height: unrotVp.height });
       const baseVp = page.getViewport({ scale: 1, rotation });
       setPageSize({ width: baseVp.width, height: baseVp.height });
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const renderScale = Math.max(1.25, Math.min(zoom * dpr, 3));
-      const vp = page.getViewport({ scale: renderScale, rotation });
+      const cacheKey = `${safePage}:${rotation}:${renderScale.toFixed(2)}`;
+      const cache = pageRenderCacheRef.current;
+      const cachedCanvas = cache.get(cacheKey);
+      if (cachedCanvas) {
+        // Refresh LRU order
+        cache.delete(cacheKey);
+        cache.set(cacheKey, cachedCanvas);
+        canvas.width = cachedCanvas.width;
+        canvas.height = cachedCanvas.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.drawImage(cachedCanvas, 0, 0);
+        return;
+      }
 
+      const vp = page.getViewport({ scale: renderScale, rotation });
       canvas.width = Math.floor(vp.width);
       canvas.height = Math.floor(vp.height);
       const ctx = canvas.getContext('2d');
@@ -195,9 +223,25 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
       }
       const rt = page.render({ canvasContext: ctx, viewport: vp });
       renderTaskRef.current = rt;
-      void rt.promise.catch(() => {
-        // Ignore cancelled render task
-      });
+      void rt.promise
+        .then(() => {
+          if (cancelled) return;
+          const snap = document.createElement('canvas');
+          snap.width = canvas.width;
+          snap.height = canvas.height;
+          const snapCtx = snap.getContext('2d');
+          if (snapCtx) {
+            snapCtx.drawImage(canvas, 0, 0);
+            cache.set(cacheKey, snap);
+            if (cache.size > 8) {
+              const oldestKey = cache.keys().next().value;
+              if (oldestKey !== undefined) cache.delete(oldestKey);
+            }
+          }
+        })
+        .catch(() => {
+          // Ignore cancelled render task
+        });
     });
 
     return () => {
@@ -263,6 +307,30 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     }
   }, [index, fitPage]);
 
+  const projectNormalizedPoint = useCallback(
+    (nx: number, ny: number, rot: number, w: number, h: number) => {
+      if (rot === 90) return { x: (1 - ny) * w, y: nx * h };
+      if (rot === 180) return { x: (1 - nx) * w, y: (1 - ny) * h };
+      if (rot === 270) return { x: ny * w, y: (1 - nx) * h };
+      return { x: nx * w, y: ny * h };
+    },
+    []
+  );
+
+  const unprojectPagePoint = useCallback((px: number, py: number, rot: number) => {
+    if (rot === 90) return { nx: py, ny: 1 - px };
+    if (rot === 180) return { nx: 1 - px, ny: 1 - py };
+    if (rot === 270) return { nx: 1 - py, ny: px };
+    return { nx: px, ny: py };
+  }, []);
+
+  const svgRotationTransform = (rot: number, w: number, h: number): string | undefined => {
+    if (rot === 90) return `translate(${w}, 0) rotate(90)`;
+    if (rot === 180) return `translate(${w}, ${h}) rotate(180)`;
+    if (rot === 270) return `translate(0, ${h}) rotate(270)`;
+    return undefined;
+  };
+
   // Auto-jump and center spotlight when focusedMatch changes
   useEffect(() => {
     if (!focusedMatch) return;
@@ -277,14 +345,19 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     if (!vp) return;
     const rect = vp.getBoundingClientRect();
     const targetZoom = Math.max(zoom, 1.15);
-    const cx = (focusedMatch.box.x + focusedMatch.box.w / 2) * pageSize.width;
-    const cy = (focusedMatch.box.y + focusedMatch.box.h / 2) * pageSize.height;
+    const { x: cx, y: cy } = projectNormalizedPoint(
+      focusedMatch.box.x + focusedMatch.box.w / 2,
+      focusedMatch.box.y + focusedMatch.box.h / 2,
+      rotation,
+      pageSize.width,
+      pageSize.height
+    );
     setZoom(targetZoom);
     setPan({
       x: rect.width / 2 - cx * targetZoom,
       y: rect.height / 2 - cy * targetZoom,
     });
-  }, [focusedMatch, currentPage, pageSize.width, pageSize.height]);
+  }, [focusedMatch, currentPage, rotation, pageSize.width, pageSize.height, projectNormalizedPoint]);
 
   // Auto-jump and center spotlight when focusedOrphan targets this viewer
   useEffect(() => {
@@ -299,14 +372,19 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     if (!vp) return;
     const rect = vp.getBoundingClientRect();
     const targetZoom = Math.max(zoom, 1.25);
-    const cx = (focusedOrphan.box.x + focusedOrphan.box.w / 2) * pageSize.width;
-    const cy = (focusedOrphan.box.y + focusedOrphan.box.h / 2) * pageSize.height;
+    const { x: cx, y: cy } = projectNormalizedPoint(
+      focusedOrphan.box.x + focusedOrphan.box.w / 2,
+      focusedOrphan.box.y + focusedOrphan.box.h / 2,
+      rotation,
+      pageSize.width,
+      pageSize.height
+    );
     setZoom(targetZoom);
     setPan({
       x: rect.width / 2 - cx * targetZoom,
       y: rect.height / 2 - cy * targetZoom,
     });
-  }, [focusedOrphan, docType, currentPage, pageSize.width, pageSize.height]);
+  }, [focusedOrphan, docType, currentPage, rotation, pageSize.width, pageSize.height, projectNormalizedPoint]);
 
   // Auto-jump to first occurrence of activeNet on Schematic
   useEffect(() => {
@@ -324,14 +402,19 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     if (!vp) return;
     const rect = vp.getBoundingClientRect();
     const targetZoom = Math.max(zoom, 1.15);
-    const cx = (first.box.x + first.box.w / 2) * pageSize.width;
-    const cy = (first.box.y + first.box.h / 2) * pageSize.height;
+    const { x: cx, y: cy } = projectNormalizedPoint(
+      first.box.x + first.box.w / 2,
+      first.box.y + first.box.h / 2,
+      rotation,
+      pageSize.width,
+      pageSize.height
+    );
     setZoom(targetZoom);
     setPan({
       x: rect.width / 2 - cx * targetZoom,
       y: rect.height / 2 - cy * targetZoom,
     });
-  }, [activeNet, docType, index, currentPage, pageSize.width, pageSize.height]);
+  }, [activeNet, docType, index, currentPage, rotation, pageSize.width, pageSize.height, projectNormalizedPoint]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -352,8 +435,14 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
 
   const pageMatches = useMemo(() => {
     if (!index) return [];
-    return index.matches.filter((m) => m.page === currentPage);
-  }, [index, currentPage]);
+    return index.matches.filter((m) => {
+      if (m.page !== currentPage) return false;
+      if (docType === 'pba' && pbaProbeMode === 'refdes' && overlayFilter !== 'all' && m.matchType === 'findNumber') {
+        return false;
+      }
+      return true;
+    });
+  }, [index, currentPage, docType, pbaProbeMode, overlayFilter]);
 
   const netNames = useMemo(() => {
     if (docType !== 'schematic' || !index?.nets) return [];
@@ -376,6 +465,72 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     return map;
   }, [dnpAudit]);
 
+  const orphanDnpOnPage = useMemo(() => {
+    if (!showDnpOverlay || !index?.orphanTokens?.length || dnpAudit.allDnpRefDesSet.size === 0) return [];
+    return index.orphanTokens.filter((o) => {
+      if (o.page !== currentPage) return false;
+      const tok = o.token.toUpperCase();
+      if (dnpAudit.allDnpRefDesSet.has(tok)) return true;
+      const alpha = /^([A-Z]+\d+)[A-Z]$/.exec(tok);
+      if (alpha && dnpAudit.allDnpRefDesSet.has(alpha[1])) return true;
+      const dash = /^([A-Z]+\d+)-[A-Z0-9]+$/.exec(tok);
+      if (dash && dnpAudit.allDnpRefDesSet.has(dash[1])) return true;
+      return false;
+    });
+  }, [showDnpOverlay, index, currentPage, dnpAudit]);
+
+  const textSearchHits = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q || !index?.rawRunsByPage) return [];
+    const qUpper = q.toUpperCase();
+    const escaped = qUpper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const exactRe = exactMatch ? new RegExp(`(?<![A-Z0-9_])${escaped}(?![A-Z0-9_])`) : null;
+    const hits: Array<{ id: string; page: number; text: string; box: { x: number; y: number; w: number; h: number } }> = [];
+    for (const [pStr, runs] of Object.entries(index.rawRunsByPage)) {
+      const p = Number(pStr);
+      runs.forEach((r, rIdx) => {
+        const up = r.text.toUpperCase();
+        const matched = exactRe ? exactRe.test(up) : up.includes(qUpper);
+        if (matched) {
+          hits.push({ id: `txt-p${p}-${rIdx}`, page: p, text: r.text, box: r.box });
+        }
+      });
+    }
+    return hits;
+  }, [searchQuery, exactMatch, index]);
+
+  useEffect(() => {
+    setSearchHitIdx(0);
+  }, [searchQuery, exactMatch, index]);
+
+  const activeTextHit = textSearchHits.length
+    ? textSearchHits[Math.min(searchHitIdx, textSearchHits.length - 1)]
+    : null;
+
+  useEffect(() => {
+    if (!activeTextHit) return;
+    if (activeTextHit.page !== currentPage) {
+      setCurrentPage(activeTextHit.page);
+      return;
+    }
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const rect = vp.getBoundingClientRect();
+    const targetZoom = Math.max(zoom, 1.35);
+    const { x: cx, y: cy } = projectNormalizedPoint(
+      activeTextHit.box.x + activeTextHit.box.w / 2,
+      activeTextHit.box.y + activeTextHit.box.h / 2,
+      rotation,
+      pageSize.width,
+      pageSize.height
+    );
+    setZoom(targetZoom);
+    setPan({
+      x: rect.width / 2 - cx * targetZoom,
+      y: rect.height / 2 - cy * targetZoom,
+    });
+  }, [activeTextHit, currentPage, rotation, pageSize.width, pageSize.height, projectNormalizedPoint]);
+
   const tracePoints = useMemo(() => {
     if (!index || !tracePath.length) return [];
     const pts: Array<{ refDes: string; seq: number; x: number; y: number }> = [];
@@ -385,13 +540,13 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
         pts.push({
           refDes: rd,
           seq: idx + 1,
-          x: (m.box.x + m.box.w / 2) * pageSize.width,
-          y: (m.box.y + m.box.h / 2) * pageSize.height,
+          x: (m.box.x + m.box.w / 2) * unrotatedSize.width,
+          y: (m.box.y + m.box.h / 2) * unrotatedSize.height,
         });
       }
     });
     return pts;
-  }, [index, tracePath, currentPage, pageSize.width, pageSize.height]);
+  }, [index, tracePath, currentPage, unrotatedSize.width, unrotatedSize.height]);
 
   const familyColor = (refDes: string): string => {
     if (/^U\d/.test(refDes)) return '#a78bfa';
@@ -408,9 +563,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     const rect = vp.getBoundingClientRect();
     const px = (clientX - rect.left - pan.x) / (pageSize.width * zoom);
     const py = (clientY - rect.top - pan.y) / (pageSize.height * zoom);
+    const { nx, ny } = unprojectPagePoint(px, py, rotation);
     return {
-      nx: Math.max(0, Math.min(1, px)),
-      ny: Math.max(0, Math.min(1, py)),
+      nx: Math.max(0, Math.min(1, nx)),
+      ny: Math.max(0, Math.min(1, ny)),
     };
   };
 
@@ -568,6 +724,88 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
           >
             <Palette className="w-3.5 h-3.5" />
           </button>
+          <div
+            className="flex items-center rounded bg-slate-950 p-0.5 border border-slate-800 text-[10px] font-mono"
+            title="Visual Overlay Filter: Clean (selected/DNP/ECO only), RefDes, or All indexed tokens"
+          >
+            {(
+              [
+                { id: 'focused', label: 'Clean' },
+                { id: 'refdes', label: 'RefDes' },
+                { id: 'all', label: 'All' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOverlayFilter(opt.id)}
+                className={`px-1.5 py-0.5 rounded ${
+                  overlayFilter === opt.id ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {/* Find Text on PDF */}
+          <div className="flex items-center gap-0.5 rounded bg-slate-950 px-1.5 py-0.5 border border-slate-800">
+            <Search className="w-3 h-3 text-slate-500 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Find text..."
+              disabled={!index?.rawRunsByPage}
+              className="w-24 bg-transparent text-[11px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none"
+            />
+            {searchQuery && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setExactMatch((v) => !v)}
+                  className={`px-1 rounded text-[9px] font-mono border ${
+                    exactMatch
+                      ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40'
+                      : 'text-slate-500 border-transparent hover:text-slate-300'
+                  }`}
+                  title="Exact whole-token match"
+                >
+                  Exact
+                </button>
+                <span className="text-[10px] font-mono text-slate-400 px-1">
+                  {textSearchHits.length ? `${searchHitIdx + 1}/${textSearchHits.length}` : '0'}
+                </span>
+                <button
+                  type="button"
+                  disabled={!textSearchHits.length}
+                  onClick={() =>
+                    setSearchHitIdx((i) => (i - 1 + textSearchHits.length) % textSearchHits.length)
+                  }
+                  className="p-0.5 text-slate-300 hover:text-cyan-300 disabled:opacity-30"
+                  title="Previous text match"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!textSearchHits.length}
+                  onClick={() => setSearchHitIdx((i) => (i + 1) % textSearchHits.length)}
+                  className="p-0.5 text-slate-300 hover:text-cyan-300 disabled:opacity-30"
+                  title="Next text match"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="p-0.5 text-slate-500 hover:text-slate-300"
+                  title="Clear text search"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setMaskDrawMode((v) => !v)}
@@ -758,28 +996,28 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
               />
             )}
 
-            {/* Transparent SVG Hit-Box & Spotlight Layer (rotation=0 alignment) */}
-            {rotation === 0 && (
-              <svg
-                viewBox={`0 0 ${pageSize.width} ${pageSize.height}`}
-                className="absolute inset-0 w-full h-full pointer-events-auto"
-              >
-                <defs>
-                  <pattern
-                    id={`dnpHatch-${docType}`}
-                    width="6"
-                    height="6"
-                    patternTransform="rotate(45 0 0)"
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <line x1="0" y1="0" x2="0" y2="6" stroke="#94a3b8" strokeWidth="2.2" strokeOpacity="0.65" />
-                  </pattern>
-                </defs>
+            {/* Transparent SVG Hit-Box & Spotlight Layer (supports 0°/90°/180°/270° rotation) */}
+            <svg
+              viewBox={`0 0 ${pageSize.width} ${pageSize.height}`}
+              className="absolute inset-0 w-full h-full pointer-events-auto"
+            >
+              <defs>
+                <pattern
+                  id={`dnpHatch-${docType}`}
+                  width="6"
+                  height="6"
+                  patternTransform="rotate(45 0 0)"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="#94a3b8" strokeWidth="2.2" strokeOpacity="0.65" />
+                </pattern>
+              </defs>
+              <g transform={svgRotationTransform(rotation, pageSize.width, pageSize.height)}>
                 {pageMatches.map((m) => {
-                  const rx = m.box.x * pageSize.width - 3;
-                  const ry = m.box.y * pageSize.height - 3;
-                  const rw = Math.max(14, m.box.w * pageSize.width + 6);
-                  const rh = Math.max(12, m.box.h * pageSize.height + 6);
+                  const rx = m.box.x * unrotatedSize.width - 3;
+                  const ry = m.box.y * unrotatedSize.height - 3;
+                  const rw = Math.max(14, m.box.w * unrotatedSize.width + 6);
+                  const rh = Math.max(12, m.box.h * unrotatedSize.height + 6);
                   const isFocused = focusedMatch?.id === m.id;
                   const isSameParent = activeRefDes && m.parentRefDes === activeRefDes;
                   const isSameBomGroup =
@@ -789,6 +1027,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                     ecoOverlayEnabled && ecoDiff ? ecoDiff.changesByRefDes[m.parentRefDes] : undefined;
                   const dnpStatus = showDnpOverlay ? dnpStatusByRef.get(m.parentRefDes) : undefined;
                   const famStroke = colorByFamily ? familyColor(m.parentRefDes) : 'rgba(16, 185, 129, 0.35)';
+                  const hasActiveVisual = Boolean(
+                    isFocused || isSameParent || isSameBomGroup || isHovered || ecoChange || dnpStatus
+                  );
+                  const showAmbient = overlayFilter !== 'focused' || hasActiveVisual;
 
                   return (
                     <g key={m.id}>
@@ -812,7 +1054,9 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                         height={rh}
                         rx={2}
                         fill={
-                          dnpStatus
+                          !showAmbient
+                            ? 'transparent'
+                            : dnpStatus
                             ? `url(#dnpHatch-${docType})`
                             : isFocused
                               ? 'rgba(34, 211, 238, 0.25)'
@@ -829,7 +1073,9 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                                         : 'rgba(16, 185, 129, 0.06)'
                         }
                         stroke={
-                          dnpStatus === 'bom-stuff-conflict'
+                          !showAmbient
+                            ? 'transparent'
+                            : dnpStatus === 'bom-stuff-conflict'
                             ? '#fb7185'
                             : dnpStatus
                               ? '#94a3b8'
@@ -873,10 +1119,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                 {pageNets.map((nm, idx) => (
                   <rect
                     key={`net-${idx}`}
-                    x={nm.box.x * pageSize.width - 4}
-                    y={nm.box.y * pageSize.height - 4}
-                    width={Math.max(18, nm.box.w * pageSize.width + 8)}
-                    height={Math.max(14, nm.box.h * pageSize.height + 8)}
+                    x={nm.box.x * unrotatedSize.width - 4}
+                    y={nm.box.y * unrotatedSize.height - 4}
+                    width={Math.max(18, nm.box.w * unrotatedSize.width + 8)}
+                    height={Math.max(14, nm.box.h * unrotatedSize.height + 8)}
                     rx={3}
                     fill="rgba(217, 70, 239, 0.22)"
                     stroke="#e879f9"
@@ -884,6 +1130,47 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                     className="animate-reticle"
                   />
                 ))}
+
+                {/* Omitted-from-BOM DNP Orphan Hatched Overlays */}
+                {orphanDnpOnPage.map((o, idx) => (
+                  <rect
+                    key={`dnp-orp-${o.token}-${idx}`}
+                    x={o.box.x * unrotatedSize.width - 3}
+                    y={o.box.y * unrotatedSize.height - 3}
+                    width={Math.max(14, o.box.w * unrotatedSize.width + 6)}
+                    height={Math.max(12, o.box.h * unrotatedSize.height + 6)}
+                    rx={2}
+                    fill={`url(#dnpHatch-${docType})`}
+                    stroke="#94a3b8"
+                    strokeWidth={1.8}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      focusOrphan({ docType, token: o.token, page: o.page, box: o.box });
+                    }}
+                  />
+                ))}
+
+                {/* Full-Text PDF Search Highlights */}
+                {textSearchHits
+                  .filter((h) => h.page === currentPage)
+                  .map((h) => {
+                    const isActiveHit = activeTextHit?.id === h.id;
+                    return (
+                      <rect
+                        key={h.id}
+                        x={h.box.x * unrotatedSize.width - 4}
+                        y={h.box.y * unrotatedSize.height - 4}
+                        width={Math.max(16, h.box.w * unrotatedSize.width + 8)}
+                        height={Math.max(14, h.box.h * unrotatedSize.height + 8)}
+                        rx={3}
+                        fill={isActiveHit ? 'rgba(232, 121, 249, 0.30)' : 'rgba(232, 121, 249, 0.14)'}
+                        stroke="#e879f9"
+                        strokeWidth={isActiveHit ? 2.6 : 1.5}
+                        className={isActiveHit ? 'animate-reticle pointer-events-none' : 'pointer-events-none'}
+                      />
+                    );
+                  })}
 
                 {/* Signal-Path Trace Mode Polyline & Sequence Badges */}
                 {tracePoints.length > 1 && (
@@ -915,10 +1202,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                 {/* Focused Orphan Spotlight */}
                 {focusedOrphan && focusedOrphan.docType === docType && focusedOrphan.page === currentPage && (
                   <rect
-                    x={focusedOrphan.box.x * pageSize.width - 6}
-                    y={focusedOrphan.box.y * pageSize.height - 6}
-                    width={Math.max(20, focusedOrphan.box.w * pageSize.width + 12)}
-                    height={Math.max(16, focusedOrphan.box.h * pageSize.height + 12)}
+                    x={focusedOrphan.box.x * unrotatedSize.width - 6}
+                    y={focusedOrphan.box.y * unrotatedSize.height - 6}
+                    width={Math.max(20, focusedOrphan.box.w * unrotatedSize.width + 12)}
+                    height={Math.max(16, focusedOrphan.box.h * unrotatedSize.height + 12)}
                     rx={4}
                     fill="rgba(244, 63, 94, 0.22)"
                     stroke="#fb7185"
@@ -931,10 +1218,10 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                 {customZones.map((z) => (
                   <rect
                     key={z.id}
-                    x={z.x * pageSize.width}
-                    y={z.y * pageSize.height}
-                    width={z.w * pageSize.width}
-                    height={z.h * pageSize.height}
+                    x={z.x * unrotatedSize.width}
+                    y={z.y * unrotatedSize.height}
+                    width={z.w * unrotatedSize.width}
+                    height={z.h * unrotatedSize.height}
                     fill="rgba(244, 63, 94, 0.08)"
                     stroke="rgba(244, 63, 94, 0.5)"
                     strokeDasharray="6 4"
@@ -943,18 +1230,18 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
                 ))}
                 {maskDraft && (
                   <rect
-                    x={Math.min(maskDraft.x1, maskDraft.x2) * pageSize.width}
-                    y={Math.min(maskDraft.y1, maskDraft.y2) * pageSize.height}
-                    width={Math.abs(maskDraft.x2 - maskDraft.x1) * pageSize.width}
-                    height={Math.abs(maskDraft.y2 - maskDraft.y1) * pageSize.height}
+                    x={Math.min(maskDraft.x1, maskDraft.x2) * unrotatedSize.width}
+                    y={Math.min(maskDraft.y1, maskDraft.y2) * unrotatedSize.height}
+                    width={Math.abs(maskDraft.x2 - maskDraft.x1) * unrotatedSize.width}
+                    height={Math.abs(maskDraft.y2 - maskDraft.y1) * unrotatedSize.height}
                     fill="rgba(251, 191, 36, 0.16)"
                     stroke="#f59e0b"
                     strokeDasharray="4 3"
                     strokeWidth={1.5}
                   />
                 )}
-              </svg>
-            )}
+              </g>
+            </svg>
           </div>
         )}
 

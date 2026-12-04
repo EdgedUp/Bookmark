@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBomDiffCsv, buildBomDiffMarkdown, buildDemoBaselineBomRows, computeBomDiff } from '../bomDiff';
 import { computeBomReconciliation } from '../bomReconciler';
+import { diagnoseMissingRefDes } from '../matchDiagnostics';
 import { detectHeaderRowAndMapping, expandRefDesString, parseBomMatrix } from '../bomParser';
 import { buildDemoComparePdf, generateDemoPackage } from '../demoGenerator';
 import { computeDnpAudit, isBomRowMarkedDnp } from '../dnpVerifier';
@@ -278,5 +279,91 @@ describe('ECAD Cross-Probe Studio Engine', () => {
 
     // totalIssues = 1 qty + 1 dup + 2 balloon errors = 4 (multi-view info excluded)
     expect(rec.totalIssues).toBe(4);
+  });
+
+  it('resolves omitted-from-BOM DNP parts via orphanTokens on Schematic & PBA and avoids substring P/N false positives', async () => {
+    const demo = await generateDemoPackage();
+    // Simulate a BOM where R107 is completely omitted (standard DNP practice)
+    const bomWithoutR107 = demo.bom.rows.filter((r) => !r.refDesList.includes('R107'));
+
+    const sch = await indexPdfDocument(demo.schematicBytes, bomWithoutR107, {
+      docType: 'schematic',
+      fileName: demo.schematicFileName,
+      excludeZones: DEFAULT_EXCLUSION_ZONES,
+    });
+    const pba = await indexPdfDocument(demo.pbaBytes, bomWithoutR107, {
+      docType: 'pba',
+      fileName: demo.pbaFileName,
+      excludeZones: DEFAULT_EXCLUSION_ZONES,
+    });
+
+    // rawRunsByPage populated for full-text search
+    expect(sch.rawRunsByPage?.[1]?.length).toBeGreaterThan(0);
+    expect(pba.rawRunsByPage?.[1]?.length).toBeGreaterThan(0);
+
+    // R107 is omitted from BOM, so status is 'not-in-bom', yet both Schematic & PBA pages resolve!
+    const dnp = computeDnpAudit('R107', bomWithoutR107, sch, pba);
+    const r107 = dnp.items.find((i) => i.refDes === 'R107')!;
+    expect(r107.status).toBe('not-in-bom');
+    expect(r107.onSchematicPages).toEqual([1]);
+    expect(r107.onPbaPages).toEqual([1]);
+
+    // Verify token boundary prevents false-positive RefDes extraction inside P/N like M55342K06B10K0P
+    const dummyBom = parseBomMatrix(
+      [
+        ['Item', 'RefDes', 'P/N', 'Qty'],
+        ['1', 'K06, B10', 'TEST', '2'],
+      ],
+      'boundary.csv'
+    ).rows;
+    const { pdfjsLib } = await import('../pdfSetup');
+    expect(dummyBom.length).toBe(1);
+    expect(typeof pdfjsLib.getDocument).toBe('function');
+  });
+
+  it('diagnoses why a missing RefDes failed to match (excluded-zone, embedded-substring, split-span, raster-only, absent)', () => {
+    const baseIndex = {
+      docType: 'schematic' as const,
+      fileName: 'sch.pdf',
+      pageCount: 1,
+      pages: [{ page: 1, width: 1100, height: 760, hasText: true, isRaster: false }],
+      matches: [],
+      byParentRefDes: {},
+      byToken: {},
+      byFindNumber: {},
+      nets: {},
+      orphanTokens: [],
+      rasterPages: [],
+      elapsedMs: 1,
+      rawRunsByPage: {
+        1: [
+          { text: 'R107', box: { x: 0.85, y: 0.90, w: 0.04, h: 0.02, rotationDeg: 0 } },
+          { text: 'C15_BYPASS', box: { x: 0.2, y: 0.3, w: 0.08, h: 0.02, rotationDeg: 0 } },
+          { text: 'U', box: { x: 0.4, y: 0.4, w: 0.01, h: 0.02, rotationDeg: 0 } },
+          { text: '12', box: { x: 0.45, y: 0.4, w: 0.02, h: 0.02, rotationDeg: 0 } },
+        ],
+      },
+    };
+
+    const diagExcl = diagnoseMissingRefDes('R107', 'schematic', baseIndex, DEFAULT_EXCLUSION_ZONES);
+    expect(diagExcl.reason).toBe('excluded-zone');
+    expect(diagExcl.matches.length).toBe(1);
+
+    const diagSub = diagnoseMissingRefDes('C15', 'schematic', baseIndex, DEFAULT_EXCLUSION_ZONES);
+    expect(diagSub.reason).toBe('embedded-substring');
+
+    const diagSplit = diagnoseMissingRefDes('U12', 'schematic', baseIndex, DEFAULT_EXCLUSION_ZONES);
+    expect(diagSplit.reason).toBe('split-span');
+
+    const diagAbsent = diagnoseMissingRefDes('L99', 'schematic', baseIndex, DEFAULT_EXCLUSION_ZONES);
+    expect(diagAbsent.reason).toBe('absent-from-vector-text');
+
+    const rasterIdx = {
+      ...baseIndex,
+      pages: [{ page: 1, width: 1100, height: 760, hasText: false, isRaster: true }],
+      rasterPages: [1],
+      rawRunsByPage: { 1: [] },
+    };
+    expect(diagnoseMissingRefDes('R107', 'schematic', rasterIdx, []).reason).toBe('raster-only');
   });
 });

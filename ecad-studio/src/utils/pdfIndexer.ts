@@ -55,11 +55,12 @@ export function mergeSplitSpans(
     const m = pdfjsLib.Util.transform(viewportTransform, item.transform);
     const tx = m[4];
     const ty = m[5];
+    const vpScale = Math.hypot(viewportTransform[0], viewportTransform[1]) || 1;
     const fontSize = Math.max(4, Math.hypot(m[0], m[1]) || item.height || 10);
     // In viewport (y-down) coordinates, m[1] < 0 means +90 deg CCW on the page
     const rawDeg = (Math.atan2(-m[1], m[0]) * 180) / Math.PI;
     const rotationDeg = normalizeRotation(rawDeg);
-    const spanW = Math.max(2, Math.abs(item.width ?? str.length * fontSize * 0.55));
+    const spanW = Math.max(2, Math.abs((item.width ?? 0) * vpScale) || str.length * fontSize * 0.55);
     const spanH = fontSize;
 
     let x = tx;
@@ -149,7 +150,7 @@ export function mergeSplitSpans(
       Math.abs(cur.baseline - sp.baseline) <= Math.max(cur.fontSize, sp.fontSize) * 0.45;
 
     const gap = cur ? sp.axisPos - cur.lastEnd : 0;
-    const maxGap = Math.max(sp.fontSize * 0.65, charW * 1.25);
+    const maxGap = Math.max(sp.fontSize * 0.75, charW * 1.4);
 
     if (cur && sameLine && gap >= -charW * 0.8 && gap <= maxGap) {
       cur.text += sp.str;
@@ -255,6 +256,7 @@ export async function indexPdfDocument(
   const byFindNumber: Record<string, PdfMatch[]> = {};
   const nets: Record<string, NetMatch[]> = {};
   const orphanTokens: Array<{ token: string; page: number; box: PdfBox }> = [];
+  const rawRunsByPage: Record<number, MergedTextRun[]> = {};
   const rasterPages: number[] = [];
 
   const pushMatch = (m: PdfMatch) => {
@@ -294,6 +296,7 @@ export async function indexPdfDocument(
     }
 
     const runs = mergeSplitSpans(items, viewport.transform, viewport.width, viewport.height);
+    rawRunsByPage[p] = runs;
     let runIdx = 0;
 
     for (const run of runs) {
@@ -301,6 +304,9 @@ export async function indexPdfDocument(
       if (excludeZones.length && isInExclusionZone(run.box, excludeZones)) continue;
 
       const rawUpper = run.text.toUpperCase();
+      const trimmedRun = rawUpper.trim();
+      const isExplicitBalloon = (tok: string) => /^\(\d{1,4}\)$|^FN\d{1,4}$/.test(tok);
+      const hasDimensionOrUnit = /\d\.\d|MM\b|IN\b|MIL\b|%|OHM|PF\b|NF\b|UF\b|KHZ|MHZ|V\b|MA\b/.test(trimmedRun);
       // Extract power rails & signal net labels for Schematic Net Probing
       if (options.docType === 'schematic') {
         const netRegex = /(?:[+-]\d+(?:\.\d+)?V(?:CC|DD|SS)?|\b(?:GND|AGND|DGND|VCC|VDD|VSS|VBAT|VREF|CLK_[A-Z0-9_]+|SPI_[A-Z0-9_]+|I2C_[A-Z0-9_]+|UART_[A-Z0-9_]+|RST_N|RESET_N)\b)/g;
@@ -321,8 +327,8 @@ export async function indexPdfDocument(
         }
       }
 
-      // Split run into candidate tokens while preserving sub-box proportions
-      const tokenRegex = /[A-Z]{1,4}\d{1,5}(?:-[A-Z0-9]+|[A-Z])?|\(\d{1,4}\)|\bFN\d{1,4}\b|\b\d{1,4}\b/g;
+      // Split run into candidate tokens with boundaries so substrings inside P/Ns or nets are not falsely matched
+      const tokenRegex = /(?<![A-Z0-9_])([A-Z]{1,4}\d{1,5}(?:-[A-Z0-9]+|[A-Z])?|\(\d{1,4}\)|FN\d{1,4}|\d{1,4})(?![A-Z0-9_])/g;
       let matchExec: RegExpExecArray | null;
       while ((matchExec = tokenRegex.exec(rawUpper)) !== null) {
         const rawTok = matchExec[0];
@@ -354,8 +360,13 @@ export async function indexPdfDocument(
           continue;
         }
 
-        // 2. Check PBA Find Number balloon match (numeric tokens <= 4 digits)
-        if (options.docType === 'pba' && /^\d{1,4}$/.test(cleanTok) && findNumberToRowIds[cleanTok]) {
+        // 2. Check PBA Find Number balloon match (explicit balloon or short non-dimension label)
+        if (
+          options.docType === 'pba' &&
+          /^\d{1,4}$/.test(cleanTok) &&
+          findNumberToRowIds[cleanTok] &&
+          (isExplicitBalloon(rawTok) || (trimmedRun.length <= 10 && !hasDimensionOrUnit))
+        ) {
           const rowIds = findNumberToRowIds[cleanTok];
           pushMatch({
             id: `${options.docType}-fn-p${p}-${runIdx}-${matchExec.index}`,
@@ -370,9 +381,11 @@ export async function indexPdfDocument(
           continue;
         }
 
-        // 3. Collect orphan RefDes-like tokens for DFM/QA Audit
+        // 3. Collect orphan RefDes-like tokens for DFM/QA Audit & omitted DNP verification
         if (
-          /^(R|C|L|U|Q|D|J|P|TP|FB|CR|VR|SW|Y|T|K|F|S)\d{1,4}[A-Z]?$/.test(rawTok) &&
+          /^(R|C|L|U|Q|D|J|P|TP|FB|CR|VR|SW|Y|T|K|F|S|FL|RN|CON|HDR|LED|XTAL|MP|MH|JP|BT|DS|E|W|X|Z|RT|RV|TVS|PS|SH)\d{1,4}[A-Z]?$/.test(
+            rawTok
+          ) &&
           !NON_REFDES_IGNORE.has(rawTok)
         ) {
           orphanTokens.push({ token: rawTok, page: p, box: subBox });
@@ -382,6 +395,9 @@ export async function indexPdfDocument(
 
     if (options.onProgress) {
       options.onProgress(Math.round((p / pageCount) * 100), p, pageCount);
+    }
+    if (pageCount > 1 && p < pageCount) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
 
@@ -398,6 +414,7 @@ export async function indexPdfDocument(
     byFindNumber,
     nets,
     orphanTokens,
+    rawRunsByPage,
     rasterPages,
     elapsedMs: Math.round(performance.now() - t0),
   };

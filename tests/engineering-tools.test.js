@@ -2199,3 +2199,70 @@ test('Ipc6012Calc, J-STD-001ES & WirebondCalc modules + plates are complete and 
   assert.ok(fs.existsSync(path.join(__dirname, '..', mslRel)));
   assert.ok(swSrc.includes(Ref.ENGINEERING_CHEAT_SHEETS.mslVisual.src));
 });
+
+test('adjudicateLocalPdfFiles proposes specs by confidence and requires confirmation before linking into byKey', () => {
+  const catalog = [
+    { number: 'MIL-PRF-38535', title: 'Integrated Circuits (Microcircuits) Manufacturing', source: 'DLA' },
+    { number: 'IPC-6012D', title: 'Qualification and Performance Specification for Rigid Printed Boards', source: 'IPC' },
+    { number: 'MIL-PRF-55342', title: 'Resistors, Fixed, Film, Chip', source: 'DLA' }
+  ];
+  const entries = [
+    { name: 'MIL-PRF-38535.pdf', path: 'Vault/MIL-PRF-38535.pdf' },
+    { name: 'IPC-6012E_Class3.pdf', path: 'Vault/IPC-6012E_Class3.pdf' },
+    { name: 'random_notes.pdf', path: 'Vault/random_notes.pdf' }
+  ];
+
+  const vault = Tools.adjudicateLocalPdfFiles(entries, catalog, {});
+  assert.equal(vault.count, 3);
+  assert.equal(vault.confirmedCount, 0);
+  assert.equal(vault.pendingCount, 2);
+  assert.equal(vault.unmatchedCount, 1);
+
+  const mil = vault.files.find((f) => f.name === 'MIL-PRF-38535.pdf');
+  const ipc = vault.files.find((f) => f.name === 'IPC-6012E_Class3.pdf');
+  const unk = vault.files.find((f) => f.name === 'random_notes.pdf');
+  assert.equal(mil.confidence, 'high');
+  assert.equal(mil.suggestedSpec?.number, 'MIL-PRF-38535');
+  assert.equal(ipc.confidence, 'medium');
+  assert.equal(ipc.suggestedSpec?.number, 'IPC-6012D');
+  assert.equal(unk.status, 'unmatched');
+
+  // Pending matches are NOT active in byKey until user confirms
+  assert.equal(Tools.matchLocalPdf('MIL-PRF-38535', vault), null);
+
+  // Confirm MIL-PRF-38535 and reject random_notes
+  mil.status = 'confirmed';
+  mil.assignedSpec = mil.suggestedSpec;
+  unk.status = 'rejected';
+  Tools.rebuildVaultKeyIndex(vault);
+  assert.equal(vault.confirmedCount, 1);
+  assert.equal(vault.rejectedCount, 1);
+  assert.equal(Tools.matchLocalPdf('MIL-PRF-38535', vault)?.name, 'MIL-PRF-38535.pdf');
+
+  // Saved decisions auto-restore on re-upload
+  const restored = Tools.adjudicateLocalPdfFiles(entries, catalog, {
+    'IPC-6012E_Class3.pdf': 'MIL-PRF-55342',
+    'random_notes.pdf': '__REJECTED__'
+  });
+  assert.equal(restored.confirmedCount, 1);
+  assert.equal(restored.rejectedCount, 1);
+  assert.equal(Tools.matchLocalPdf('MIL-PRF-55342', restored)?.name, 'IPC-6012E_Class3.pdf');
+});
+
+test('FinderSearchUi, FinderSavedUi, and sw.js manifest stay modular and in sync', () => {
+  const { execFileSync } = require('node:child_process');
+  const SearchUi = require(path.join(filesDir, 'finder-search-ui.js'));
+  const SavedUi = require(path.join(filesDir, 'finder-saved-ui.js'));
+  assert.equal(typeof SearchUi.createSearchController, 'function');
+  assert.equal(typeof SavedUi.createSavedController, 'function');
+
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(htmlSrc.includes('finder-search-ui.js') && htmlSrc.includes('finder-saved-ui.js'));
+  assert.ok(swSrc.includes('finder-search-ui.js') && swSrc.includes('finder-saved-ui.js'));
+
+  const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'sync-sw.mjs'), '--check'], {
+    encoding: 'utf8'
+  });
+  assert.match(out, /sw\.js is in sync/);
+});

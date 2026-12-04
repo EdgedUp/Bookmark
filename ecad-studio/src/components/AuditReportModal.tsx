@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Download, Hash, Layers, MapPin, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Download, Hash, HelpCircle, Layers, MapPin, Search, X } from 'lucide-react';
 import { useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { PbaBalloonStatus } from '../types/ecad';
+import { diagnoseMissingRefDes, type MissingRefDesDiagnostic } from '../utils/matchDiagnostics';
+import { DEFAULT_EXCLUSION_ZONES } from '../utils/pdfIndexer';
 
 type AuditTab = 'coverage' | 'reconciliation';
 
@@ -32,13 +34,29 @@ export const AuditReportModal: React.FC = () => {
   const selectBomRow = useCrossProbeStore((s) => s.selectBomRow);
   const setPbaProbeMode = useCrossProbeStore((s) => s.setPbaProbeMode);
   const focusOrphan = useCrossProbeStore((s) => s.focusOrphan);
+  const schematicIndex = useCrossProbeStore((s) => s.schematicIndex);
+  const pbaIndex = useCrossProbeStore((s) => s.pbaIndex);
+  const excludeTitleBlock = useCrossProbeStore((s) => s.excludeTitleBlock);
+  const customExclusionZones = useCrossProbeStore((s) => s.customExclusionZones);
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<AuditTab>('coverage');
+  const [diagnostic, setDiagnostic] = useState<MissingRefDesDiagnostic | null>(null);
+  const [customDiagRef, setCustomDiagRef] = useState('');
+  const [customDiagDoc, setCustomDiagDoc] = useState<'schematic' | 'pba'>('schematic');
 
   if (!open) return null;
 
   const report = computeAuditReport();
   const rec = report.reconciliation;
+
+  const runDiagnostic = (rd: string, docType: 'schematic' | 'pba') => {
+    const clean = rd.trim().toUpperCase();
+    if (!clean) return;
+    const baseZones = excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
+    const idx = docType === 'schematic' ? schematicIndex : pbaIndex;
+    const zones = [...baseZones, ...(customExclusionZones[docType] || [])];
+    setDiagnostic(diagnoseMissingRefDes(clean, docType, idx, zones));
+  };
 
   const jump = (rd: string, rowId: string | null) => {
     selectRefDes(rd, { bomRowId: rowId });
@@ -192,7 +210,8 @@ export const AuditReportModal: React.FC = () => {
         </div>
 
         {tab === 'coverage' ? (
-          <div className="flex-1 overflow-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div className="flex-1 overflow-auto p-4 space-y-4 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 space-y-2">
               <h3 className="font-semibold text-amber-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -205,14 +224,23 @@ export const AuditReportModal: React.FC = () => {
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {report.missingInSchematic.map((m) => (
-                    <button
-                      key={m.refDes}
-                      type="button"
-                      onClick={() => jump(m.refDes, m.rowId)}
-                      className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 font-mono hover:bg-amber-500/25"
-                    >
-                      {m.refDes}
-                    </button>
+                    <div key={m.refDes} className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/15 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => jump(m.refDes, m.rowId)}
+                        className="px-2 py-0.5 text-amber-200 font-mono hover:bg-amber-500/25"
+                      >
+                        {m.refDes}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runDiagnostic(m.refDes, 'schematic')}
+                        className="px-1.5 py-0.5 text-cyan-300 hover:bg-cyan-500/20 border-l border-amber-500/30 font-bold"
+                        title={`Why didn't ${m.refDes} match in Schematic?`}
+                      >
+                        ?
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -230,14 +258,23 @@ export const AuditReportModal: React.FC = () => {
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {report.missingInPba.map((m) => (
-                    <button
-                      key={m.refDes}
-                      type="button"
-                      onClick={() => jump(m.refDes, m.rowId)}
-                      className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 font-mono hover:bg-amber-500/25"
-                    >
-                      {m.refDes}
-                    </button>
+                    <div key={m.refDes} className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/15 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => jump(m.refDes, m.rowId)}
+                        className="px-2 py-0.5 text-amber-200 font-mono hover:bg-amber-500/25"
+                      >
+                        {m.refDes}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runDiagnostic(m.refDes, 'pba')}
+                        className="px-1.5 py-0.5 text-cyan-300 hover:bg-cyan-500/20 border-l border-amber-500/30 font-bold"
+                        title={`Why didn't ${m.refDes} match in PBA?`}
+                      >
+                        ?
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -290,6 +327,98 @@ export const AuditReportModal: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* "Why Didn't It Match?" Drawing Diagnostics Panel */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+                <h3 className="font-semibold text-cyan-300">
+                  &ldquo;Why Didn&apos;t It Match?&rdquo; Drawing Diagnostics
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  id="diagRefInput"
+                  value={customDiagRef}
+                  onChange={(e) => setCustomDiagRef(e.target.value)}
+                  placeholder="RefDes (e.g. R107)"
+                  className="w-32 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-[11px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                />
+                <select
+                  value={customDiagDoc}
+                  onChange={(e) => setCustomDiagDoc(e.target.value as 'schematic' | 'pba')}
+                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                >
+                  <option value="schematic">Schematic</option>
+                  <option value="pba">PBA</option>
+                </select>
+                <button
+                  type="button"
+                  id="runDiagBtn"
+                  onClick={() => runDiagnostic(customDiagRef, customDiagDoc)}
+                  className="px-2.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/40 text-[11px] font-medium flex items-center gap-1"
+                >
+                  <Search className="w-3 h-3" />
+                  Diagnose
+                </button>
+              </div>
+            </div>
+
+            {!diagnostic ? (
+              <p className="text-[11px] text-slate-400">
+                Click <span className="font-mono text-cyan-300">?</span> next to any missing RefDes above (or enter one manually) to inspect raw PDF text runs, split spans, and exclusion zones.
+              </p>
+            ) : (
+              <div className="p-2.5 rounded bg-slate-900/90 border border-slate-700 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-cyan-300">{diagnostic.refDes}</span>
+                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                      {diagnostic.docType}
+                    </span>
+                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      {diagnostic.reason}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDiagnostic(null)}
+                    className="text-[11px] text-slate-400 hover:text-slate-200"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <p className="text-xs text-slate-200">{diagnostic.summary}</p>
+                {diagnostic.hints.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-400">
+                    {diagnostic.hints.map((h, i) => (
+                      <li key={i}>{h}</li>
+                    ))}
+                  </ul>
+                )}
+                {diagnostic.matches.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {diagnostic.matches.map((m, idx) => (
+                      <button
+                        key={`${m.page}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          focusOrphan({ docType: diagnostic.docType, token: m.text, page: m.page, box: m.box });
+                          setOpen(false);
+                        }}
+                        className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/30 font-mono text-[11px]"
+                      >
+                        p.{m.page}: &ldquo;{m.text}&rdquo; ({m.tag})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           </div>
         ) : (
           <div className="flex-1 overflow-auto p-4 space-y-4 text-xs">

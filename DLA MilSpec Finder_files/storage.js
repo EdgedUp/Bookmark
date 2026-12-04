@@ -251,12 +251,12 @@
   };
 
   function scanDirectoryHandle(dirHandle, prefix, depth, collector) {
-    if (depth > 4 || collector.length >= 2500) return Promise.resolve();
+    if (depth > 10 || collector.length >= 10000) return Promise.resolve();
     var tasks = [];
     var iter = dirHandle.values();
     function step() {
       return iter.next().then(function (res) {
-        if (res.done || collector.length >= 2500) return;
+        if (res.done || collector.length >= 10000) return;
         var entry = res.value;
         var relPath = prefix ? prefix + '/' + entry.name : entry.name;
         if (entry.kind === 'file' && /\.pdf$/i.test(entry.name)) {
@@ -266,10 +266,12 @@
             getFile: function () { return entry.getFile(); }
           });
         } else if (entry.kind === 'directory') {
-          tasks.push(scanDirectoryHandle(entry, relPath, depth + 1, collector));
+          tasks.push(
+            scanDirectoryHandle(entry, relPath, depth + 1, collector).catch(function () { return null; })
+          );
         }
         return step();
-      });
+      }).catch(function () { return null; });
     }
     return step().then(function () {
       return Promise.all(tasks);
@@ -278,7 +280,13 @@
 
   var LocalPdfVault = {
     supportsDirectoryPicker: function () {
-      return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+      return (
+        typeof window !== 'undefined' &&
+        typeof window.showDirectoryPicker === 'function' &&
+        window.isSecureContext &&
+        window.location &&
+        window.location.protocol !== 'file:'
+      );
     },
 
     pickFolder: function () {

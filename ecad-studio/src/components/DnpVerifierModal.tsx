@@ -31,10 +31,42 @@ export const DnpVerifierModal: React.FC = () => {
   const setShowDnpOverlay = useCrossProbeStore((s) => s.setShowDnpOverlay);
   const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
   const selectRefDes = useCrossProbeStore((s) => s.selectRefDes);
+  const focusOrphan = useCrossProbeStore((s) => s.focusOrphan);
+  const schematicIndex = useCrossProbeStore((s) => s.schematicIndex);
+  const pbaIndex = useCrossProbeStore((s) => s.pbaIndex);
 
   if (!open) return null;
 
   const audit = computeDnpAudit();
+
+  const jumpToDnpItem = (it: (typeof audit.items)[number]) => {
+    const inSchIndexed = Boolean(schematicIndex?.byParentRefDes[it.refDes]?.length);
+    const inPbaIndexed = Boolean(pbaIndex?.byParentRefDes[it.refDes]?.length);
+    if (it.bomRowId || inSchIndexed || inPbaIndexed) {
+      selectRefDes(it.refDes, { bomRowId: it.bomRowId });
+      setOpen(false);
+      return;
+    }
+    const up = it.refDes.toUpperCase();
+    const schOrphan = (schematicIndex?.orphanTokens || []).find(
+      (o) => o.token.toUpperCase() === up || o.token.toUpperCase().startsWith(up)
+    );
+    if (schOrphan) {
+      focusOrphan({ docType: 'schematic', token: schOrphan.token, page: schOrphan.page, box: schOrphan.box });
+      setOpen(false);
+      return;
+    }
+    const pbaOrphan = (pbaIndex?.orphanTokens || []).find(
+      (o) => o.token.toUpperCase() === up || o.token.toUpperCase().startsWith(up)
+    );
+    if (pbaOrphan) {
+      focusOrphan({ docType: 'pba', token: pbaOrphan.token, page: pbaOrphan.page, box: pbaOrphan.box });
+      setOpen(false);
+      return;
+    }
+    selectRefDes(it.refDes, { bomRowId: it.bomRowId });
+    setOpen(false);
+  };
 
   const exportCsv = () => {
     const lines = ['RefDes,Status,InSchematicDnpList,InBomAsDnp,InBomAsPopulated,SchematicPages,PbaPages,PartNumber'];
@@ -60,10 +92,10 @@ export const DnpVerifierModal: React.FC = () => {
             <Ban className="w-4 h-4 text-amber-400" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                3-Way Schematic DNP / DNI Verification (Schematic ↔ BOM ↔ PBA)
+                3-Way DNP / DNI Verification (Schematic ↔ PBA Drawing ↔ BOM)
               </h2>
               <p className="text-[11px] text-slate-400">
-                Enter the Do Not Populate list from the schematic notes/callout to verify BOM &amp; PBA alignment.
+                Enter the Do Not Populate list from the PBA Drawing DNP Table or Schematic notes — DNP parts should appear on both drawings and be omitted (or marked DNP) on the BOM.
               </p>
             </div>
           </div>
@@ -100,7 +132,7 @@ export const DnpVerifierModal: React.FC = () => {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label htmlFor="dnpInputTextarea" className="text-xs font-medium text-slate-300">
-                Schematic DNP / DNI RefDes List (comma, space, or range expressions like <span className="font-mono text-cyan-300">C14-C15</span>)
+                PBA Drawing DNP Table / Schematic DNP List (comma, space, or range expressions like <span className="font-mono text-cyan-300">C14-C15</span>)
               </label>
               <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
                 <input
@@ -162,14 +194,29 @@ export const DnpVerifierModal: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
                   {audit.items.map((it) => {
-                    const badge = STATUS_BADGE[it.status];
+                    let badge = STATUS_BADGE[it.status];
+                    if (it.status === 'not-in-bom') {
+                      if (it.onSchematicPages.length > 0 && it.onPbaPages.length > 0) {
+                        badge = {
+                          label: 'Omitted from BOM ✓',
+                          cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+                        };
+                      } else if (it.onSchematicPages.length > 0 || it.onPbaPages.length > 0) {
+                        badge = {
+                          label: 'Omitted (1 Dwg)',
+                          cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+                        };
+                      } else {
+                        badge = {
+                          label: 'Not in BOM / Dwgs',
+                          cls: 'bg-slate-800 text-slate-300 border-slate-600',
+                        };
+                      }
+                    }
                     return (
                       <tr
                         key={it.refDes}
-                        onClick={() => {
-                          selectRefDes(it.refDes, { bomRowId: it.bomRowId });
-                          setOpen(false);
-                        }}
+                        onClick={() => jumpToDnpItem(it)}
                         className="hover:bg-slate-800/50 cursor-pointer transition-colors"
                       >
                         <td className="px-3 py-2 font-mono font-bold text-cyan-300">{it.refDes}</td>

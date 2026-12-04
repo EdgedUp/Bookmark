@@ -35,6 +35,8 @@
   <script defer src="./DLA MilSpec Finder_files/finder-packages-3d.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-tools-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-guides-ui.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/finder-search-ui.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/finder-saved-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder.js"></script>
 </head>
 <body>
@@ -589,8 +591,10 @@
             </div>
             <div class="section-export-actions">
               <button id="linkLocalPdfFolder" class="saved-link-add" type="button">Link PDF folder</button>
+              <button id="linkLocalPdfFiles" class="export-button" type="button">Select PDF files</button>
               <button id="unlinkLocalPdfFolder" class="export-button" type="button" hidden>Disconnect folder</button>
               <input id="localPdfFolderInput" type="file" webkitdirectory directory multiple hidden>
+              <input id="localPdfFilesInput" type="file" accept=".pdf,application/pdf" multiple hidden>
             </div>
           </div>
 
@@ -601,6 +605,7 @@
               <span>Filter indexed local PDFs</span>
               <input id="localVaultSearch" type="search" autocomplete="off" placeholder="Filter by filename or path…">
             </label>
+            <div id="localVaultAdjudicationBar" class="local-vault-adjudication-bar"></div>
             <ul id="localVaultList" class="local-vault-list" aria-label="Indexed local PDF files"></ul>
           </div>
         </section>

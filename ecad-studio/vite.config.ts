@@ -15,6 +15,7 @@ function classicFileProtocolPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
+  publicDir: false,
   plugins: [react(), classicFileProtocolPlugin()],
   define: {
     'process.env.NODE_ENV': '"production"',

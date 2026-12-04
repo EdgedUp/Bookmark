@@ -82,6 +82,11 @@ export interface NetMatch {
   box: PdfBox;
 }
 
+export interface PdfTextRun {
+  text: string;
+  box: PdfBox;
+}
+
 export interface PdfIndexResult {
   docType: 'schematic' | 'pba';
   fileName: string;
@@ -98,6 +103,8 @@ export interface PdfIndexResult {
   nets: Record<string, NetMatch[]>;
   /** Tokens resembling RefDes found on drawing but missing from BOM */
   orphanTokens: Array<{ token: string; page: number; box: PdfBox }>;
+  /** Merged text runs per page for exact/substring PDF text search */
+  rawRunsByPage?: Record<number, PdfTextRun[]>;
   rasterPages: number[];
   elapsedMs: number;
 }
