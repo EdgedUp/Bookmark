@@ -1,0 +1,573 @@
+/* Pre-Cap Visual Inspection & Wirebond Fundamentals Studio */
+.pf-studio-root {
+  margin: 14px 0 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.pf-studio-root.pf-instructor-mode {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(186, 143, 40, 0.22), var(--shadow-md);
+  font-size: 1.03em;
+}
+
+.pf-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.pf-eyebrow {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--blue);
+  text-transform: uppercase;
+}
+
+.pf-title {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  color: var(--ink-heading);
+}
+
+.pf-mode-switch {
+  display: inline-flex;
+  gap: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 4px;
+}
+
+.pf-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-body);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.pf-mode-btn.is-active {
+  background: var(--blue);
+  color: #fff;
+}
+
+.pf-instructor-mode .pf-mode-btn.is-active[data-pf-mode="instructor"] {
+  background: var(--gold);
+  color: #111827;
+}
+
+.pf-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pf-subtab-btn,
+.pf-subtab-jump {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-strong);
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-subtab-btn.is-active {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+}
+
+.pf-subtab-jump {
+  margin-left: auto;
+  background: var(--surface-tint);
+  color: var(--teal-dark);
+  border-color: var(--line-strong);
+}
+
+.pf-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pf-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 14px;
+}
+
+.pf-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+
+.pf-card h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  color: var(--ink-heading);
+}
+
+.pf-card h4 {
+  margin: 12px 0 6px;
+  font-size: 0.92rem;
+  color: var(--ink-heading);
+}
+
+.pf-muted {
+  color: var(--ink-body);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  margin: 6px 0;
+}
+
+.pf-spec-item {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.pf-spec-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+}
+
+.pf-pill.is-alt {
+  background: var(--chip-neutral-bg);
+  color: var(--chip-neutral-ink);
+}
+
+.pf-spec-scope {
+  font-weight: 600;
+  font-size: 0.88rem;
+  margin-top: 3px;
+  color: var(--ink);
+}
+
+.pf-spec-note {
+  font-size: 0.83rem;
+  color: var(--ink-body);
+  margin-top: 2px;
+}
+
+.pf-callout-info {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--blue);
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+}
+
+.pf-callout-info p {
+  margin: 4px 0 0;
+}
+
+.pf-hier-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .pf-hier-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pf-hier-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-hier-btn {
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-strong);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.pf-hier-btn.is-active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.pf-hier-detail {
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--paper-soft);
+  font-size: 0.86rem;
+}
+
+.pf-hier-detail h4 {
+  margin: 0 0 6px;
+}
+
+.pf-arch-grid,
+.pf-app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.pf-arch-item,
+.pf-app-item {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--surface);
+  font-size: 0.84rem;
+}
+
+.pf-pill-row {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--blue);
+  margin: 4px 0;
+}
+
+.pf-instructor-drawer {
+  border: 1px solid var(--gold-border);
+  background: var(--gold-bg);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.pf-instructor-title {
+  font-weight: 700;
+  color: var(--gold-ink);
+  margin-bottom: 6px;
+}
+
+.pf-instructor-list,
+.pf-bullet-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.pf-inline-note {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-border);
+  font-size: 0.8rem;
+  color: var(--gold-ink);
+}
+
+.pf-pill-bar,
+.pf-toggle-row,
+.pf-flow-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pf-sub-btn,
+.pf-mini-btn,
+.pf-flow-step,
+.pf-mini-link {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-strong);
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.pf-sub-btn.is-active,
+.pf-mini-btn.is-active,
+.pf-flow-step.is-active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.pf-ctrl-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf-slider-field,
+.pf-field-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.pf-field-inline select,
+.pf-matrix-controls input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.84rem;
+}
+
+.pf-sim-svg,
+.pf-scenario-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-sm);
+}
+
+.pf-sim-result,
+.pf-scenario-fb {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  font-size: 0.84rem;
+}
+
+.pf-sim-result.is-accept,
+.pf-scenario-fb.is-accept {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: var(--green);
+}
+
+.pf-sim-result.is-marginal,
+.pf-scenario-fb.is-marginal {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+
+.pf-sim-result.is-reject,
+.pf-scenario-fb.is-reject {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.pf-sim-res-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-sim-limits {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink-body);
+  margin: 4px 0;
+}
+
+.pf-clause-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.pf-clause-badge {
+  border: 1px solid var(--line-strong);
+  background: var(--surface-tint);
+  color: var(--teal-dark);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pf-clause-popover {
+  position: absolute;
+  right: 0;
+  top: 115%;
+  z-index: 30;
+  width: 260px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--navy);
+  color: #f8fafc;
+  font-size: 0.78rem;
+  box-shadow: var(--shadow-lg);
+}
+
+.pf-clause-popover p {
+  margin: 4px 0 0;
+}
+
+.pf-pull-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pf-pull-kpi {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  text-align: center;
+}
+
+.pf-pull-kpi span {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ink-body);
+}
+
+.pf-pull-kpi strong {
+  font-size: 0.98rem;
+  color: var(--ink-heading);
+}
+
+.pf-matrix-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.pf-matrix-controls input {
+  flex: 1 1 240px;
+}
+
+.pf-table-wrap {
+  overflow-x: auto;
+}
+
+.pf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pf-row-critical th {
+  color: var(--danger);
+}
+
+.pf-lab-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pf-lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.pf-scenario-card h4 {
+  margin: 0 0 8px;
+}
+
+.pf-scenario-prompt {
+  font-size: 0.85rem;
+  line-height: 1.45;
+  margin: 8px 0;
+}
+
+.pf-decision-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pf-dec-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pf-dec-btn.is-selected.is-accept {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.pf-dec-btn.is-selected.is-marginal {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #fff;
+}
+
+.pf-dec-btn.is-selected.is-reject {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.pf-poll-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+}
+
+.pf-poll-btn {
+  border: 1px solid var(--gold-border);
+  background: var(--gold-bg);
+  color: var(--gold-ink);
+  padding: 3px 7px;
+  border-radius: var(--radius-sm);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}

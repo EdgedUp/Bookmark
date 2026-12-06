@@ -471,6 +471,21 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.wbCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
       out.wbCalcMounted = Boolean(document.querySelector('#wirebondCalcWrap .dpam-calc-card'));
 
+      document.querySelector('.tutorial-tab[data-tutorial="thermal-resistance-ic"]').click();
+      await sleep(100);
+      out.thermBodyText = document.getElementById('tutorialBody')?.textContent || '';
+      out.thermHasUndefined = /\bundefined\b/i.test(out.thermBodyText);
+      out.thermFamilyCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.thermPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.thermCmpRows = document.querySelectorAll('#tutorialBody .tutorial-delta-table tbody tr').length;
+      out.thermEmptyCells = Array.from(document.querySelectorAll('#tutorialBody table tbody td'))
+        .filter((td) => td.textContent.trim().length === 0).length;
+      out.thermInspCols = document.querySelectorAll('#tutorialBody .tutorial-inspection-table thead th').length;
+      out.thermCalcMounted = Boolean(document.querySelector('#thermalCalcWrap .dpam-calc-card'));
+      out.thermCalcSvg = Boolean(document.querySelector('#thermalCalcWrap svg.dpam-step-svg'));
+      out.thermImgsLoaded = Array.from(document.querySelectorAll('#tutorialBody img'))
+        .every((img) => img.complete && img.naturalWidth > 0);
+
       const themeSel = document.getElementById('themeSelect');
       themeSel.value = 'orbital';
       themeSel.dispatchEvent(new Event('change'));
@@ -575,8 +590,44 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.mlccFrLevel = document.getElementById('mlccFrLevel').textContent;
       document.querySelector('.mlcc-subtab[data-mlcc-tab="design"]').click();
 
+      document.getElementById('tab-tools').click();
+      await sleep(80);
+      out.mslMounted = Boolean(document.querySelector('#mslBakeCalcMount .dpam-calc-card'));
+      out.mslSvg = Boolean(document.querySelector('#mslBakeCalcMount svg.dpam-step-svg'));
+      const mslExp = document.getElementById('mslExpInput');
+      if (mslExp) {
+        mslExp.value = '250';
+        mslExp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      out.mslExpiredText = document.querySelector('#mslBakeCalcMount .dpam-rationale-box')?.textContent || '';
+
       document.getElementById('tab-precap').click();
       await sleep(150);
+      // Pre-Cap Fundamentals Dual-Mode Studio checks
+      out.pfRootPresent = Boolean(document.querySelector('#precapFundamentalsRoot .pf-header'));
+      const pfInstBtn = document.querySelector('#precapFundamentalsRoot [data-pf-mode="instructor"]');
+      if (pfInstBtn) pfInstBtn.click();
+      await sleep(40);
+      out.pfInstructorDrawer = Boolean(document.querySelector('#precapFundamentalsRoot .pf-instructor-drawer'));
+      const pfSimTab = document.querySelector('#precapFundamentalsRoot [data-pf-tab="simulators"]');
+      if (pfSimTab) pfSimTab.click();
+      await sleep(40);
+      out.pfSimSvg = Boolean(document.getElementById('pfBondSimSvg')) && Boolean(document.getElementById('pfPullLoopSvg'));
+      const pfPullAng = document.getElementById('pfPullAngleSlider');
+      if (pfPullAng) {
+        pfPullAng.value = '30';
+        pfPullAng.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await sleep(30);
+      out.pfPullText = document.getElementById('pfPullResultOut')?.textContent || '';
+      const pfLabTab = document.querySelector('#precapFundamentalsRoot [data-pf-tab="inspector"]');
+      if (pfLabTab) pfLabTab.click();
+      await sleep(40);
+      const pfRejectBtn = document.querySelector('#precapFundamentalsRoot [data-scenario-id="sc_golf_club"] [data-decision="reject"]');
+      if (pfRejectBtn) pfRejectBtn.click();
+      await sleep(30);
+      out.pfLabFeedback = document.querySelector('#precapFundamentalsRoot [data-scenario-id="sc_golf_club"] .pf-scenario-fb')?.textContent || '';
+
       out.precapCards = document.querySelectorAll('#precapCriteriaList .precap-card').length;
       out.precapSvgs = document.querySelectorAll('#precapCriteriaList .precap-diagram-svg').length;
       out.precapPhotos = document.querySelectorAll('#precapCriteriaList .precap-photo-plate').length;
@@ -609,6 +660,61 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       }
       const allCommBtn = document.querySelector('#precapCommodityNav [data-commodity="all"]');
       if (allCommBtn) allCommBtn.click();
+
+      // Failure Analysis (FA) & MRB Investigation Lab
+      document.getElementById('tab-fa').click();
+      await sleep(100);
+      const faSel = document.getElementById('faScenarioSelect');
+      faSel.value = 'wirebond_lift';
+      faSel.dispatchEvent(new Event('change'));
+      await sleep(40);
+      const delidChk = document.querySelector('input[data-fa-step="wb_delid"]');
+      delidChk.checked = true;
+      delidChk.dispatchEvent(new Event('change'));
+      await sleep(40);
+      out.faViolationText = document.getElementById('faViolationAlert')?.textContent || '';
+
+      document.querySelector('[data-fa-subtab="techniques"]').click();
+      await sleep(40);
+      const faTechAll = document.querySelectorAll('#faTechTable tbody tr').length;
+      const faTechIn = document.getElementById('faTechSearchInput');
+      faTechIn.value = 'SEM';
+      faTechIn.dispatchEvent(new Event('input'));
+      out.faTechFiltered = document.querySelectorAll('#faTechTable tbody tr').length;
+      out.faTechNarrowed = faTechAll === 14 && out.faTechFiltered >= 1 && out.faTechFiltered < 14;
+
+      document.querySelector('[data-fa-subtab="comparator"]').click();
+      await sleep(40);
+      document.querySelector('[data-fa-comp="blackpad_au"]').click();
+      out.faCompText = document.getElementById('faCompTable')?.textContent || '';
+
+      document.querySelector('[data-fa-subtab="mrb"]').click();
+      await sleep(40);
+      document.getElementById('faExportPdfBtn').click();
+      out.faPdfFeedback = document.getElementById('faExportFeedback')?.textContent || '';
+
+      document.querySelector('[data-fa-subtab="curve"]').click();
+      await sleep(40);
+      out.faHasCurveSlider = Boolean(document.getElementById('faCurveVoltSlider'));
+      document.querySelector('[data-fa-subtab="csam"]').click();
+      await sleep(40);
+      out.faHasCsamSlider = Boolean(document.getElementById('faCsamGateSlider'));
+      out.faHasCsamFreq = Boolean(document.getElementById('faCsamFreqSelect'));
+      out.faCsamVerdictTxt = document.getElementById('faCsamVerdictBox')?.textContent || '';
+      const csamModeSel = document.getElementById('faCsamModeSelect');
+      out.faHasCsamMode = Boolean(csamModeSel);
+      if (csamModeSel) {
+        csamModeSel.value = 'thru_scan';
+        csamModeSel.dispatchEvent(new Event('change'));
+        await sleep(20);
+        csamModeSel.value = 'b_scan';
+        csamModeSel.dispatchEvent(new Event('change'));
+        await sleep(20);
+      }
+      document.querySelector('[data-fa-subtab="rga"]').click();
+      await sleep(40);
+      out.faHasRgaPreset = Boolean(document.getElementById('faRgaPresetSelect'));
+      out.faRgaVerdictTxt = document.getElementById('faRgaVerdictBox')?.textContent || '';
 
       // Verify 3D Package Visualizer -> Pre-Cap jump button
       document.getElementById('tab-guides').click();
@@ -1317,6 +1423,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.cheatSheet19500Tables, 3);
     assert.equal(result.cheatSheet38534Tables, 3);
     assert.equal(result.cheatSheet55310Tables, 3);
+    assert.equal(result.pfRootPresent, true);
+    assert.equal(result.pfInstructorDrawer, true);
+    assert.equal(result.pfSimSvg, true);
+    assert.match(result.pfPullText, /1\.50 gf/);
+    assert.match(result.pfLabFeedback, /Correct/);
     assert.ok(result.precapCards >= 34, `Expected >= 34 precap criteria cards, got ${result.precapCards}`);
     assert.equal(result.precapSvgs, result.precapCards);
     assert.equal(result.precapPhotos, result.precapCards);
@@ -1539,7 +1650,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorialMlccCards, 6);
     assert.equal(result.mlccPfCards, 2);
     assert.equal(result.mlccCaseTabs, 3);
-    assert.equal(result.tutorialTabCount, 24);
+    assert.equal(result.tutorialTabCount, 25);
     assert.ok(result.tutorialFilteredCount >= 1 && result.tutorialFilteredCount < 20, `tantalum filter: ${result.tutorialFilteredCount}`);
     assert.equal(result.tutorialNextId, 'prf55342-deep-dive');
     assert.ok(result.magDeltaRowsAll >= 15);
@@ -1580,6 +1691,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.wbPfCards, 4);
     assert.equal(result.wbCaseTabs, 4);
     assert.equal(result.wbCalcMounted, true);
+    assert.equal(result.thermHasUndefined, false);
+    assert.equal(result.thermFamilyCards, 6);
+    assert.equal(result.thermPfCards, 2);
+    assert.equal(result.thermCmpRows, 6);
+    assert.equal(result.thermEmptyCells, 0);
+    assert.equal(result.thermInspCols, 5);
+    assert.equal(result.thermCalcMounted, true);
+    assert.equal(result.thermCalcSvg, true);
+    assert.equal(result.thermImgsLoaded, true);
+    assert.match(result.thermBodyText, /Ψ_JT/);
     assert.match(result.ipcBodyText, /IPC-6012/);
     assert.match(result.ipcBodyText, /Space Addendum/);
     assert.equal(result.themeOrbital, 'orbital');
@@ -1591,6 +1712,20 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.authorityJumpTab, 'tab-dla');
     assert.equal(result.authorityJumpType, 'SMD');
     assert.equal(result.dlaShortcutBackTab, 'tab-guides');
+    assert.equal(result.mslMounted, true);
+    assert.equal(result.mslSvg, true);
+    assert.match(result.mslExpiredText, /EXPIRED/);
+    assert.match(result.faViolationText, /EVIDENCE-DESTRUCTION SEQUENCE ALERT/);
+    assert.equal(result.faTechNarrowed, true);
+    assert.match(result.faCompText, /ENIG Black Pad/);
+    assert.match(result.faPdfFeedback, /Exported PDF/);
+    assert.equal(result.faHasCurveSlider, true);
+    assert.equal(result.faHasCsamSlider, true);
+    assert.equal(result.faHasCsamFreq, true);
+    assert.equal(result.faHasCsamMode, true);
+    assert.match(result.faCsamVerdictTxt, /FAIL/);
+    assert.equal(result.faHasRgaPreset, true);
+    assert.match(result.faRgaVerdictTxt, /FAIL/);
   } finally {
     if (ws) ws.close();
     const exited = new Promise((resolve) => {

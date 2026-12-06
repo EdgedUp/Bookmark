@@ -1,10 +1,14 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-920f0c19';
+const CACHE_NAME = 'dla-milspec-finder-14ac969c';
 const CORE_ASSETS = [
   './',
   './index.html',
   './DLA%20MilSpec%20Finder.html',
+  './ce-quiz.html',
+  './precap-3d-sim.html',
+  './wirebond-3d-lab.html',
+  './xray-3d-lab.html',
   './manifest.json',
   './DLA%20MilSpec%20Finder_files/bom-validator.js',
   './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
@@ -15,8 +19,13 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/cap-pdn-ui.js',
   './DLA%20MilSpec%20Finder_files/catalog-data.js',
   './DLA%20MilSpec%20Finder_files/catalog-utils.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz-data.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz-engine.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz.css',
   './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
   './DLA%20MilSpec%20Finder_files/engineering-tools.js',
+  './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',
+  './DLA%20MilSpec%20Finder_files/fa-workbench.js',
   './DLA%20MilSpec%20Finder_files/finder-guides-ui.js',
   './DLA%20MilSpec%20Finder_files/finder-packages-3d.js',
   './DLA%20MilSpec%20Finder_files/finder-saved-ui.js',
@@ -28,8 +37,15 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/ipc6012-calc.js',
   './DLA%20MilSpec%20Finder_files/jedec-catalog-data.js',
   './DLA%20MilSpec%20Finder_files/mlcc-designer.js',
+  './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
   './DLA%20MilSpec%20Finder_files/nasa-catalog-data.js',
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
+  './DLA%20MilSpec%20Finder_files/precap-3d-data.js',
+  './DLA%20MilSpec%20Finder_files/precap-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/precap-3d-sim.css',
+  './DLA%20MilSpec%20Finder_files/precap-fundamentals-data.js',
+  './DLA%20MilSpec%20Finder_files/precap-fundamentals-ui.js',
+  './DLA%20MilSpec%20Finder_files/precap-fundamentals.css',
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
   './DLA%20MilSpec%20Finder_files/reference-data.js',
   './DLA%20MilSpec%20Finder_files/res-advanced.js',
@@ -37,7 +53,14 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/review-dossier.js',
   './DLA%20MilSpec%20Finder_files/storage.js',
   './DLA%20MilSpec%20Finder_files/test-methods-data.js',
-  './DLA%20MilSpec%20Finder_files/wirebond-calc.js'
+  './DLA%20MilSpec%20Finder_files/thermal-calc.js',
+  './DLA%20MilSpec%20Finder_files/wirebond-3d-data.js',
+  './DLA%20MilSpec%20Finder_files/wirebond-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/wirebond-3d-lab.css',
+  './DLA%20MilSpec%20Finder_files/wirebond-calc.js',
+  './DLA%20MilSpec%20Finder_files/xray-3d-data.js',
+  './DLA%20MilSpec%20Finder_files/xray-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/xray-3d-lab.css'
 ];
 const IMAGE_ASSETS = [
   './assets/dpa_artifacts_vs_defects.jpg',
@@ -70,6 +93,9 @@ const IMAGE_ASSETS = [
   './assets/qml05_v_vs_q_flow.jpg',
   './assets/ta03_anatomy_surge.jpg',
   './assets/ta03_pf_defects.jpg',
+  './assets/therm_ic_heat_paths.jpg',
+  './assets/therm_pf_measurement_errors.jpg',
+  './assets/therm_theta_vs_psi_pitfalls.jpg',
   './assets/wb883_pf_ball_wedge.jpg',
   './assets/wb883_pf_die_attach_voids.jpg',
   './assets/wb883_pf_loop_clearance.jpg',

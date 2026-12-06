@@ -2937,6 +2937,28 @@
         window.WirebondCalc.mountWirebondCalculator(wbWrap);
       }
 
+      if (selected.hasThermalCalc && window.ThermalCalc && typeof window.ThermalCalc.mountThermalCalculator === 'function') {
+        var thTitle = document.createElement('h3');
+        thTitle.className = 'cheat-sheet-subhead';
+        thTitle.textContent = '1f. Interactive Microcircuit Thermal Resistance & Junction Temp Workbench';
+        body.appendChild(thTitle);
+        var thWrap = document.createElement('div');
+        thWrap.id = 'thermalCalcWrap';
+        body.appendChild(thWrap);
+        window.ThermalCalc.mountThermalCalculator(thWrap);
+      }
+
+      if (selected.hasMslCalc && window.MslBakeCalc && typeof window.MslBakeCalc.mountMslBakeCalculator === 'function') {
+        var mslTitle = document.createElement('h3');
+        mslTitle.className = 'cheat-sheet-subhead';
+        mslTitle.textContent = '1f. Interactive MSL Dry-Pack, Floor-Life & Bake Calculator (J-STD-020 / J-STD-033)';
+        body.appendChild(mslTitle);
+        var mslWrap = document.createElement('div');
+        mslWrap.id = 'mslTutCalcWrap';
+        body.appendChild(mslWrap);
+        window.MslBakeCalc.mountMslBakeCalculator(mslWrap);
+      }
+
       // Decision Table
       if (selected.decisionRows && selected.decisionRows.length) {
         var decTitle = document.createElement('h3');

@@ -5702,6 +5702,7 @@
         { scenario: 'MSL 3 IC bag opened 10 days ago in a 50% RH lab', cite: 'Floor life (168 hr) expired — bake per J-STD-033 before reflow', phase: 'PCBA Assembly', pitfall: 'Reflowing expired MSL parts causes latent internal delamination.', action: 'cheatsheet', value: 'msl' },
         { scenario: 'Verify spaceflight soldering & cleanliness requirements', cite: 'J-STD-001 + Space Addendum (J-STD-001ES) & IPC-A-610', phase: 'PCBA Assembly', pitfall: 'Using commercial Class 2 or unverified no-clean flux without SIR data.', action: 'cheatsheet', value: 'ipc' }
       ],
+      hasMslCalc: true,
       pitfalls: [
         'Reflowing MSL 3–5A parts after their out-of-bag floor life has expired without baking per J-STD-033.',
         'Repeatedly baking parts at 125 °C in air ovens (oxidizes leads and ruins solderability).',
@@ -7466,6 +7467,214 @@
         'Relying only on perimeter die-attach fillet inspection without TM 2012 X-ray to catch >15% internal or corner voids.',
         'Allowing sagging wire loops (<2× wire diameter) over unpassivated die edges.',
         'Rebonding directly over an old lifted bond site without stripping or rejecting the die.'
+      ]
+    },
+    {
+      id: 'thermal-resistance-ic',
+      title: 'Microcircuit Thermal Resistances (θ_JA, θ_JC, θ_JB, Ψ_JT & Ψ_JB)',
+      badge: 'JEDEC JESD51 · TI SPRA953 / SLVA462 · Ψ_JT / Ψ_JB · MIL-STD-883 TM 1012',
+      eyebrow: 'TUTORIAL 25 · MICROCIRCUIT THERMAL RESISTANCES (θ VS. Ψ)',
+      headline: 'Using θ_JA, θ_JC, θ_JB, Ψ_JT & Ψ_JB for Realistic Junction Temperature Deductions',
+      intro: 'Microcircuit heat transfer on a real PCB is 3D and parallel: 70–90% of power typically conducts downward through leads or an exposed PowerPAD/QFN pad into internal copper planes, while only 10–30% escapes upward through plastic mold compound. True thermal resistance (θ) requires 100% of power P to flow along a single 1D path—whereas thermal characterization parameters (Ψ_JT, Ψ_JB, per TI SPRA953 / SLVA462 / SLUA844 and JEDEC JESD51-2A/51-12) normalize ΔT to total package power under realistic multi-path heat flow. Consequently, θ_JA is strictly a relative package-to-package figure of merit measured on an isolated single-IC JEDEC coupon in still air—never an accurate predictor of actual T_J on dense multi-heat-source avionics boards or in vacuum spaceflight hardware.',
+      principles: [
+        { label: 'θ_JA Is Only a Comparative Benchmark', detail: 'JESD51-7 θ_JA is measured in a 1 ft³ still-air chamber on an isolated 1-IC coupon. Use it only to rank two packages on identical test boards—never to predict actual T_J on dense multi-heat-source PCBs or in vacuum.' },
+        { label: '1D Thermal Resistance (θ) vs. 3D Characterization Parameter (Ψ)', detail: 'Per TI SPRA953 / SLVA462, 70–90% of heat exits downward into PCB copper. Ψ_JT and Ψ_JB normalize ΔT to total package power P under realistic parallel flow, whereas multiplying θ_JC(top) by total P without a top heatsink wildly overpredicts T_J.' },
+        { label: 'Vacuum Spaceflight & Dual-Path (2-R) Conduction', detail: 'In vacuum, air convection vanishes (θ_JA & Ψ_JT are invalid): budget T_J via θ_JC(bot) + solder voids + thermal vias + TIM + chassis. If a top heatsink or thermal strap is added, solve the 2-R parallel network (θ_JC(top)+R_hs) || (θ_JB+R_pcb).' }
+      ],
+      keyNumbers: [
+        { value: 'θ_JA', label: 'Comparative Benchmark Only (JESD51-7 Coupon — Not Actual T_J)' },
+        { value: '0.2–3 °C/W', label: 'Typical Ψ_JT (Realistic Top-Case Metric for T_J = T_T + P·Ψ_JT)' },
+        { value: 'Ψ_JB', label: 'Realistic Board-Temp Metric (<1 mm from Lead, T_J = T_B + P·Ψ_JB)' },
+        { value: '70–90%', label: 'Heat Exiting Downward Into PCB Copper Planes on Exposed-Pad ICs' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/therm_ic_heat_paths.jpg',
+          tag: '3D Heat Flow',
+          title: '3D Microcircuit Heat Flow Paths & Thermal Node Definitions',
+          caption: 'Parallel conduction into PCB copper planes (70–90%) vs. top mold-compound convection (10–30%), distinguishing 1D θ metrics from 3D Ψ metrics.'
+        },
+        {
+          src: './assets/therm_theta_vs_psi_pitfalls.jpg',
+          tag: 'θ vs. Ψ Pitfalls',
+          title: 'Why θ_JA Fails on Real Boards & θ_JC(top) vs. Ψ_JT Blunder',
+          caption: 'JESD51-7 still-air coupon vs. dense/vacuum PCBs, and why T_J = T_C + P·θ_JC(top) wildly overpredicts T_J without a top heatsink.'
+        }
+      ],
+      passFailTitle: '1a-ii. Visual Pass / Fail Criteria — Thermal Analysis, Lab Setup & PCB Pad Design',
+      passFailPlates: [
+        {
+          category: 'Formula & Model',
+          clause: 'TI SPRA953 / JESD51-12',
+          fabOrigin: 'Thermal Analysis & Model Selection',
+          src: './assets/therm_theta_vs_psi_pitfalls.jpg',
+          title: 'Pass / Fail: Formula Selection (Ψ_JT vs. Naïve θ_JC(top) & θ_JA)',
+          passCriteria: 'Use T_J = T_T + P·Ψ_JT or T_B + P·Ψ_JB on air-cooled boards, θ_JC(bot) + R_stackup in vacuum, and 2-R parallel model with top heatsink.',
+          failCriteria: 'Multiplying total P by θ_JC(top) without a top heatsink (+20–60 °C false alarm) or trusting still-air θ_JA in a dense chassis or vacuum.'
+        },
+        {
+          category: 'Lab & PCB',
+          clause: 'JESD51-2A / IPC-4761 VII',
+          fabOrigin: 'Bench Thermocouple / IR & Via Array',
+          src: './assets/therm_pf_measurement_errors.jpg',
+          title: 'Pass / Fail: Lab Thermocouple / IR Setup & PCB Thermal Via Array',
+          passCriteria: '36–40 AWG thermocouple centered on package top (or matte black emissivity paint for IR) + capped/filled thermal vias with <15% solder void.',
+          failCriteria: 'Thick 24 AWG wire heat-sinking the top, bare shiny metal lid for IR (emissivity error), or open un-tented vias wicking solder into voids.'
+        }
+      ],
+      families: [
+        {
+          title: 'θ_JA — Junction-to-Ambient (JESD51-2A / JESD51-7)',
+          methods: [{ label: '883 TM 1012 (Thermal Char)', action: 'method', std: 'MIL-STD-883', q: '1012' }],
+          stress: 'Measured in a 1 ft³ still-air chamber on an isolated 1-IC JEDEC 1s0p or 2s2p test coupon (T_J(est) = T_A + P × θ_JA).',
+          catches: 'Only relative package-to-package thermal differences on identical JEDEC coupons—unreliable on real boards with neighboring heat sources, different copper pours, airflow, or vacuum.',
+          whenToUse: 'Early trade-study ranking between two packages on the same JEDEC board; NEVER for final flight T_J verification.'
+        },
+        {
+          title: 'Ψ_JT — Junction-to-Top Characterization Parameter (TI SPRA953)',
+          methods: [{ label: '883 TM 1012 (Thermal Char)', action: 'method', std: 'MIL-STD-883', q: '1012' }],
+          stress: 'Defined as (T_J − T_T) / P_total in natural parallel-path flow (typical 0.2–3.0 °C/W), insensitive to PCB copper layout.',
+          catches: 'Accurate die junction temperature T_J = T_T + P × Ψ_JT within ±2–5 °C when T_T is measured at package top center with 36–40 AWG TC or calibrated IR.',
+          whenToUse: 'Powered prototype bench testing in air without a top heatsink (eliminates the +20–60 °C θ_JC(top) overprediction blunder).'
+        },
+        {
+          title: 'Ψ_JB — Junction-to-Board Characterization Parameter (JESD51-12)',
+          methods: [{ label: 'Derating Calculator (NASA L1)', action: 'derating', value: 'discrete' }],
+          stress: 'Normalizes (T_J − T_B) to total power P with T_B measured on the PCB trace/pad <1 mm from the center lead or thermal pad.',
+          catches: 'Captures neighboring-component board preheating and actual PCB copper spreading effectiveness via T_J = T_B + P × Ψ_JB.',
+          whenToUse: 'Board-level thermal surveys, dense multi-IC PCBs, or when package top access is blocked.'
+        },
+        {
+          title: 'θ_JC(top) — Junction-to-Case Top Coldplate (JESD51-14 / TM 1012)',
+          methods: [{ label: '883 TM 1012 (Thermal Char)', action: 'method', std: 'MIL-STD-883', q: '1012' }],
+          stress: 'True 1D resistance measured by clamping the package top to a liquid-cooled coldplate while insulating the bottom so ~100% of heat exits upward.',
+          catches: 'Die-attach and mold-compound/lid conduction resistance when a dedicated top heatsink or coldplate strap forces heat upward.',
+          whenToUse: 'ONLY as the top branch in a 2-R parallel model when a top heatsink/strap is physically attached—never multiply by total P in still air.'
+        },
+        {
+          title: 'θ_JC(bot) — Junction-to-Case Bottom Exposed Pad (PowerPAD / QFN)',
+          methods: [
+            { label: '883 TM 2012 (X-Ray Voids)', action: 'method', std: 'MIL-STD-883', q: '2012' },
+            { label: 'Derating Calculator', action: 'derating', value: 'discrete' }
+          ],
+          stress: 'True 1D resistance (typically 1–4 °C/W) from silicon die through die attach and copper leadframe flag to the bottom exposed thermal pad.',
+          catches: 'Die-attach voiding, solder-joint voids (<15% target), and thermal-via stackup bottlenecks in high-power buck/LDO regulators.',
+          whenToUse: 'Spaceflight vacuum conduction stackups (T_J = T_sink + P × (θ_JC(bot) + R_solder + R_vias + R_TIM + R_pcb)).'
+        },
+        {
+          title: 'θ_JB — Junction-to-Board Ring Coldplate (JESD51-8 2-R Model)',
+          methods: [{ label: '883 TM 1015 (Burn-In)', action: 'method', std: 'MIL-STD-883', q: '1015' }],
+          stress: 'True 1D resistance measured with a liquid-cooled ring coldplate clamping the PCB edges while insulating the package top.',
+          catches: 'Internal leadframe, wire/bump, and package-to-board thermal impedance along the PCB conduction path.',
+          whenToUse: 'Lower branch of a 2-Resistor (2-R) compact thermal model alongside θ_JC(top) whenever both a top heatsink and PCB conduction coexist.'
+        }
+      ],
+      comparisonTitle: '1b. Microcircuit Thermal Metrics Comparison Matrix (θ vs. Ψ)',
+      comparisonCols: ['Metric & Category', 'JEDEC / MIL Test Fixture & Path', '1D θ vs. 3D Ψ Physics', 'Realistic for Actual T_J?', 'Best Real-World Use & Equation'],
+      comparisonMatrix: [
+        { category: 'System Benchmark', param: 'θ_JA', spec27: 'JESD51-2A / 51-7 still-air 1s0p or 2s2p coupon', classB: 'System-dependent total R (air + PCB)', classS: 'NO — Relative ranking only', severity: 'Benchmark Only', severityTone: 'blocker', delta: 'Compare Package A vs. B on identical JEDEC board; never trust for flight T_J.' },
+        { category: '3D Characterization Ψ', param: 'Ψ_JT', spec27: 'JESD51-2A natural parallel air + PCB flow', classB: '3D Characterization Ψ (top ΔT / P_total)', classS: 'YES — Best bench estimator', severity: 'Best Bench Metric', severityTone: 'process', delta: 'Measure top center T_T → T_J = T_T + P × Ψ_JT (valid without top heatsink).' },
+        { category: '3D Characterization Ψ', param: 'Ψ_JB', spec27: 'JESD51-12 natural flow; T_B <1 mm from lead', classB: '3D Characterization Ψ (board ΔT / P_total)', classS: 'YES — Great for PCB surveys', severity: 'Best PCB Survey', severityTone: 'process', delta: 'Measure PCB trace/pad T_B → T_J = T_B + P × Ψ_JB.' },
+        { category: '1D True Resistance θ', param: 'θ_JC(top)', spec27: 'JESD51-14 / TM 1012 top coldplate, bottom insulated', classB: 'True 1D θ (100% top heat flow)', classS: 'ONLY with top heatsink', severity: 'Top Heatsink Only', severityTone: 'design', delta: 'Top branch of 2-R model: R_top = θ_JC(top) + R_TIM + R_heatsink.' },
+        { category: '1D True Resistance θ', param: 'θ_JC(bot)', spec27: 'Bottom coldplate on exposed pad, top insulated', classB: 'True 1D θ (100% bottom heat flow)', classS: 'YES — Vacuum / PowerPAD', severity: 'Vacuum / PowerPAD', severityTone: 'test', delta: 'Conduction stackup: T_J = T_sink + P × (θ_JC(bot) + R_solder + R_vias + R_TIM).' },
+        { category: '1D True Resistance θ', param: 'θ_JB', spec27: 'JESD51-8 ring coldplate clamping PCB edge', classB: 'True 1D θ (100% board heat flow)', classS: 'YES — 2-R board branch', severity: '2-R Board Branch', severityTone: 'design', delta: 'Board branch of 2-R model: R_bot = θ_JB + R_board_to_sink.' }
+      ],
+      inspectionTitle: '1d. Practical Deductions & Real-World Approximation Rules',
+      inspectionCols: ['Deduction Scenario', 'Engineering Context', 'What to Check / Measure', 'Approximation / Rule', 'Why It Works & Pitfalls'],
+      inspectionMatrix: [
+        { phase: 'Sanity Check', feature: 'Datasheet Sanity Check', physicalDelta: 'Verify vendor datasheet numbers before trusting them', insp27: 'Check Ψ_JT ≪ θ_JC(top) & Ψ_JB ≈ θ_JB', insp981: 'For exposed-pad plastic ICs, Ψ_JT is typically 5–20× smaller than θ_JC(top)', why: 'If a datasheet lists Ψ_JT ≥ θ_JC(top), the vendor likely mislabeled θ_JC(top) or used wrong boundary conditions.' },
+        { phase: 'Lab Bench', feature: 'Powered Prototype Bench T_J', physicalDelta: 'Estimate T_J on a powered prototype PCB in air', insp27: 'Measure T_T at package center (36–40 AWG TC or IR)', insp981: 'T_J = T_T + P × Ψ_JT', why: 'Accounts for 70–90% heat exiting the bottom naturally; eliminates the +30 °C θ_JC(top) overprediction blunder.' },
+        { phase: 'PCB Survey', feature: 'Board-Edge Thermal Survey', physicalDelta: 'Estimate T_J when top surface is inaccessible', insp27: 'Measure T_B <1 mm from center lead / thermal pad', insp981: 'T_J = T_B + P × Ψ_JB', why: 'Direct copper measurement captures neighbor preheating and actual board copper effectiveness.' },
+        { phase: 'Space / Vacuum', feature: 'Vacuum Spaceflight Conduction', physicalDelta: 'No air convection; heat must conduct to chassis rails', insp27: 'Ignore θ_JA & Ψ_JT; build conduction stackup', insp981: 'T_J = T_sink + P × (θ_JC(bot) + R_solder + R_vias + R_TIM + R_pcb)', why: 'In vacuum θ_JA → ∞ for convection; only radiation and solid conduction through vias/copper/TIM remain.' },
+        { phase: 'Top Heatsink', feature: 'Top Heatsink / Strap 2-R Network', physicalDelta: 'Heatsink / strap added to top of plastic or CCGA IC', insp27: 'Do NOT use Ψ_JT (boundary condition changed!)', insp981: 'R_eff = (θ_JC(top) + R_hs) || (θ_JB + R_pcb)', why: 'Attaching a heatsink pulls much more heat upward, invalidating still-air Ψ_JT; solve the 2-R parallel network.' },
+        { phase: 'Legacy QML', feature: 'Legacy QML SMD (θ_JC Only)', physicalDelta: 'Old MIL-STD-883 SMD only lists θ_JC & θ_JA (no Ψ_JT)', insp27: 'Use θ_JC for die-to-case/bottom-pad conduction', insp981: 'Verify TM 1012 fixture orientation (bottom vs. top lid)', why: 'Ceramic hermetic packages spread heat better than plastic; bond to chassis or conservatively budget 100% through θ_JC.' }
+      ],
+      caseStudiesTitle: '1e. Real-World Worked Deduction Case Studies',
+      caseStudyFromLabel: 'Problem & Trap: ',
+      caseStudyToLabel: 'Correct Engineering Deduction: ',
+      caseStudiesCols: ['Step / Parameter', 'Naïve / Wrong Approach', 'Corrected TI / JEDEC Approach', 'Engineering Impact'],
+      caseStudies: [
+        {
+          tabLabel: 'Case 1: Dense Board θ_JA Trap',
+          title: 'Case 1: 2.2 W PowerPAD Buck Converter — Why θ_JA = 38 °C/W Lies on a Dense PCB',
+          visual: { src: './assets/therm_theta_vs_psi_pitfalls.jpg', title: 'Dense Multi-Heat-Source PCB vs. Isolated JEDEC Coupon', caption: 'Adjacent DC-DC stages preheat the ground plane to 88 °C even though ambient air is 55 °C.' },
+          baselineSummary: 'HTSSOP-16 PowerPAD (θ_JA = 38 °C/W, Ψ_JB = 18.5 °C/W, P = 2.2 W, T_A = 55 °C). Naïve θ_JA predicts T_J = 55 + 2.2×38 = 138.6 °C.',
+          targetSummary: 'Measured T_B (<1 mm from thermal pad) = 88 °C due to nearby FPGA & inductor → T_J = 88 + 2.2×18.5 = 128.7 °C (or worse if copper pour is small!).',
+          impacts: [
+            { value: '55 °C T_A', label: 'Chamber Air Temp' },
+            { value: '88 °C T_B', label: 'Preheated Local PCB' },
+            { value: '128.7 °C', label: 'Actual T_J via Ψ_JB' },
+            { value: 'FAIL L1', label: 'Exceeds 110 °C NASA Limit' }
+          ],
+          changes: [
+            { tag: 'Inspection', subsystem: 'θ_JA Coupon Assumption', from27: 'Assumed isolated 2s2p board at T_A = 55 °C.', to981: 'Measured actual T_B = 88 °C and applied Ψ_JB = 18.5 °C/W.', impact: 'Caught NASA EEE-INST-002 Level 1 (110 °C) violation before CDR.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 2: θ_JC(top) vs Ψ_JT Blunder',
+          title: 'Case 2: QFN-24 Regulator Bench Test — θ_JC(top) = 28 °C/W vs. Ψ_JT = 0.4 °C/W',
+          visual: { src: './assets/therm_pf_measurement_errors.jpg', title: '38 AWG Thermocouple Top-Case Measurement', caption: 'Using Ψ_JT = 0.4 °C/W instead of θ_JC(top) = 28 °C/W avoids a 49.7 °C false alarm.' },
+          baselineSummary: 'QFN-24 (P = 1.8 W, measured top-center T_T = 84 °C). Engineer mistakenly uses T_J = 84 + 1.8×28 = 134.4 °C and triggers an unnecessary board respin.',
+          targetSummary: 'Applying TI SPRA953: T_J = T_T + P × Ψ_JT = 84 + 1.8 × 0.4 = 84.7 °C! Passes NASA Level 1 (≤110 °C) with +25.3 °C margin.',
+          impacts: [
+            { value: '84 °C T_T', label: 'Measured Top Center' },
+            { value: '134.4 °C', label: 'Wrong θ_JC(top) Result' },
+            { value: '84.7 °C', label: 'True T_J via Ψ_JT' },
+            { value: '+49.7 °C', label: 'Overprediction Avoided' }
+          ],
+          changes: [
+            { tag: 'Testing', subsystem: 'Bench T_J Estimation', from27: 'Used 1D θ_JC(top) = 28 °C/W without a heatsink.', to981: 'Used 3D Ψ_JT = 0.4 °C/W per TI SPRA953.', impact: 'Saved an unnecessary heatsink and PCB redesign.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 3: Vacuum Space Conduction',
+          title: 'Case 3: Vacuum-Cooled FPGA — Thermal Via Array & Solder Void Stackup',
+          visual: { src: './assets/therm_ic_heat_paths.jpg', title: 'Conduction Stackup Without Air Convection', caption: 'Every °C/W across θ_JC(bot), solder voids, thermal vias, and TIM directly raises T_J.' },
+          baselineSummary: '3.0 W IC in vacuum (T_sink = 65 °C, θ_JC(bot) = 1.8 °C/W). Open un-tented vias wicked solder into 45% void + only 4 vias → R_stack = 7.4 °C/W → T_J = 87.2 °C.',
+          targetSummary: 'Switched to 16× capped/filled 0.3 mm vias (<10% void) + 3 W/m·K TIM → R_stack drops to 3.4 °C/W → T_J = 75.2 °C (+12 °C cooler).',
+          impacts: [
+            { value: '0 Air', label: 'Vacuum (θ_JA Invalid)' },
+            { value: '4 → 16 Vias', label: 'Capped & Copper-Filled' },
+            { value: '45% → 10%', label: 'Solder Void Reduction' },
+            { value: '-12.0 °C', label: 'Junction Temp Drop' }
+          ],
+          changes: [
+            { tag: 'Physical', subsystem: 'Exposed Pad & Via Array', from27: '4 open vias caused 45% solder voiding.', to981: '16 IPC-4761 Type VII capped vias cut R_stack by 4.0 °C/W.', impact: 'Restored comfortable spaceflight derating margin.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 4: Top Strap + Board 2-R Network',
+          title: 'Case 4: Spaceflight CCGA-256 FPGA — Why a Top Thermal Strap Invalidates Ψ_JT',
+          baselineSummary: 'CCGA-256 (P = 6.5 W, T_sink = 60 °C, θ_JC(top) = 1.2 °C/W, θ_JB = 5.4 °C/W). Board-only path (R_pcb = 6.0 °C/W) gives R_bot = 11.4 °C/W → T_J = 134.1 °C (FAIL).',
+          targetSummary: 'Adding Cu thermal strap (R_strap = 3.0 °C/W → R_top = 4.2 °C/W) forms parallel 2-R network: R_eff = (4.2 || 11.4) = 3.07 °C/W → T_J = 80.0 °C (73% exits top!).',
+          impacts: [
+            { value: '134.1 °C', label: 'Board-Only T_J (FAIL)' },
+            { value: '3.07 °C/W', label: '2-R Parallel R_eff' },
+            { value: '73% Top', label: 'Heat Diverted to Strap' },
+            { value: '80.0 °C', label: 'Final T_J (PASS L1)' }
+          ],
+          changes: [
+            { tag: 'Materials', subsystem: 'Top Strap + PCB Split', from27: 'Tried to apply still-air Ψ_JT = 0.3 °C/W with strap.', to981: 'Solved parallel (θ_JC(top)+R_strap) || (θ_JB+R_pcb).', impact: 'Accurately verified 80.0 °C T_J under 6.5 W flight load.' }
+          ]
+        }
+      ],
+      hasThermalCalc: true,
+      decisionRows: [
+        { scenario: 'Estimating T_J from a lab thermocouple or IR camera on an un-heatsunk IC', cite: 'TI SPRA953 / JEDEC JESD51-2A (T_J = T_T + P × Ψ_JT)', phase: 'Bench Verification', pitfall: 'Never substitute θ_JC(top) for Ψ_JT when no top heatsink is attached.', action: 'method', std: 'MIL-STD-883', q: '1012' },
+        { scenario: 'Estimating T_J from PCB temperature measured <1 mm from the lead/pad', cite: 'JEDEC JESD51-12 (T_J = T_B + P × Ψ_JB)', phase: 'Board Thermal Survey', pitfall: 'Measure T_B at the center pin/pad edge, not 2 cm away across FR-4.', action: 'method', std: 'MIL-STD-883', q: '1012' },
+        { scenario: 'Modeling conduction-cooled spaceflight PCB in vacuum (no convection)', cite: 'θ_JC(bot) + R_solder + R_vias + R_TIM + R_pcb (Ignore θ_JA)', phase: 'Space / Vacuum CDR', pitfall: 'Using datasheet θ_JA in vacuum completely misrepresents heat transfer.', action: 'method', std: 'MIL-STD-883', q: '2012' },
+        { scenario: 'Solving parallel heat flow when a top heatsink or thermal strap is used', cite: 'JEDEC JESD51-8 & 51-14 (2-Resistor Compact Model)', phase: 'Mechanical / Thermal', pitfall: 'Using still-air Ψ_JT after clamping a heatsink onto the package top.', action: 'method', std: 'MIL-STD-883', q: '1012' },
+        { scenario: 'Checking NASA EEE-INST-002 junction temperature derating limits', cite: 'NASA EEE-INST-002 (Level 1: ≤110 °C or T_max−40 °C)', phase: 'Parts Stress Derating', pitfall: 'Designing to commercial 125–150 °C T_J(max) instead of flight derated T_J.', action: 'derating', value: 'discrete' }
+      ],
+      pitfalls: [
+        'Using θ_JA from a datasheet to calculate actual T_J on a multi-component PCB or in vacuum—θ_JA is strictly a relative JEDEC coupon comparison.',
+        'Multiplying total power P by θ_JC(top) on an un-heatsunk IC (T_C + P·θ_JC(top)), which routinely overpredicts T_J by 20–60 °C.',
+        'Using Ψ_JT after attaching a top heatsink or coldplate strap—the altered boundary condition invalidates still-air Ψ_JT; use the 2-Resistor parallel model instead.',
+        'Measuring T_T with thick 24 AWG thermocouple wire (wicking heat away and reading artificially low) instead of 36–40 AWG wire.',
+        'Pointing an IR camera at an uncalibrated shiny metallic lid or bare copper pad without matte black emissivity tape/paint (emissivity error of 20+ °C).',
+        'Placing open un-tented vias in an exposed thermal pad without IPC-4761 Type VII fill/cap, wicking solder out and creating >30% thermal voids.',
+        'Connecting an exposed thermal pad to internal ground planes with thin spoked thermal-relief pads instead of solid copper connections.',
+        'Forgetting that adjacent high-power neighbors preheat the shared PCB ground plane, raising local T_B far above ambient T_A.'
       ]
     }
   ];

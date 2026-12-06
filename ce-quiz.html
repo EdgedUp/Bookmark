@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e1a">
+  <meta name="description" content="Interactive 120-question Component Engineering Quiz Arena with High Scores, Topic Mastery, and Post-Answer Teaching Context.">
+  <title>CE Quiz Arena — Component Engineering Challenge</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/ce-quiz.css">
+  <script defer src="./DLA MilSpec Finder_files/ce-quiz-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/ce-quiz-engine.js"></script>
+</head>
+<body>
+  <header class="ceq-topbar">
+    <a class="ceq-brand" href="./ce-quiz.html">
+      <span class="ceq-brand-badge" aria-hidden="true">CE</span>
+      <span class="ceq-brand-copy">
+        <strong>CE QUIZ ARENA</strong>
+        <small>120-Question Component Engineering Challenge</small>
+      </span>
+    </a>
+    <div class="ceq-top-actions">
+      <span id="ceqTopBest" class="ceq-top-best">🏆 High Score: 0</span>
+      <button id="ceqTopBoardBtn" class="ceq-top-btn" type="button">🏆 Leaderboard</button>
+      <button id="ceqSoundToggle" class="ceq-top-btn" type="button">🔊 SFX On</button>
+      <button id="ceqThemeToggle" class="ceq-top-btn" type="button">☀️ Daylight</button>
+      <a class="ceq-top-link" href="./DLA MilSpec Finder.html">← DLA Mil-Spec Finder</a>
+      <a class="ceq-top-link" href="./ecad-cross-probe/index.html">ECAD Studio ↗</a>
+    </div>
+  </header>
+
+  <main id="ceQuizRoot" class="ceq-main"></main>
+</body>
+</html>

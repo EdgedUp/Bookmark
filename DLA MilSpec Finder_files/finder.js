@@ -232,6 +232,7 @@
     'tab-resmatrix': 'resmatrix',
     'tab-bomval': 'bomval',
     'tab-precap': 'precap',
+    'tab-fa': 'fa',
     'tab-links': 'links'
   };
   var HASH_NAME_TO_TAB = {
@@ -251,6 +252,7 @@
     resmatrix: 'tab-resmatrix',
     bomval: 'tab-bomval',
     precap: 'tab-precap',
+    fa: 'tab-fa',
     links: 'tab-links'
   };
 
@@ -1097,6 +1099,10 @@
       populateDeratingCommodities();
       renderDeratingCalculator();
       renderBomAuditor();
+      var mslMount = document.getElementById('mslBakeCalcMount');
+      if (mslMount && window.MslBakeCalc && typeof window.MslBakeCalc.mountMslBakeCalculator === 'function') {
+        window.MslBakeCalc.mountMslBakeCalculator(mslMount);
+      }
       refreshDossierPreview();
     } else if (tabId === 'tab-mlcc') {
       if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
@@ -1115,8 +1121,15 @@
         window.BomValidator.initBomValidator();
       }
     } else if (tabId === 'tab-precap') {
+      if (window.PrecapFundamentalsUI && typeof window.PrecapFundamentalsUI.init === 'function') {
+        window.PrecapFundamentalsUI.init('precapFundamentalsRoot');
+      }
       if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
         window.PrecapInspector.initPrecapInspector();
+      }
+    } else if (tabId === 'tab-fa') {
+      if (window.FaWorkbench && typeof window.FaWorkbench.initFaWorkbench === 'function') {
+        window.FaWorkbench.initFaWorkbench();
       }
     } else if (tabId === 'tab-links') {
       renderSavedLinks();

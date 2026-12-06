@@ -8,6 +8,7 @@
   <title>DLA Mil-Spec Finder</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/precap-fundamentals.css">
   <script defer src="./DLA MilSpec Finder_files/catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/jedec-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/nasa-catalog-data.js"></script>
@@ -30,7 +31,13 @@
   <script defer src="./DLA MilSpec Finder_files/dpa-metal-calc.js"></script>
   <script defer src="./DLA MilSpec Finder_files/ipc6012-calc.js"></script>
   <script defer src="./DLA MilSpec Finder_files/wirebond-calc.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/thermal-calc.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/msl-bake-calc.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/fa-diagnostics.js"></script>
+<script defer src="./DLA MilSpec Finder_files/fa-workbench.js"></script>
   <script defer src="./DLA MilSpec Finder_files/review-dossier.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/precap-fundamentals-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/precap-fundamentals-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-packages-3d.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-tools-ui.js"></script>
@@ -70,6 +77,18 @@
         <option value="contrast">High-Contrast Lab (Dark)</option>
       </select>
       <button id="openShortcutsHelp" class="theme-toggle shortcuts-help-btn" type="button" aria-label="Keyboard shortcuts and quick guide" title="Keyboard shortcuts (?)">?</button>
+      <a class="source-link" href="./precap-3d-sim.html" title="Launch Live 3D Interactive Pre-Cap Microscope Simulator">
+        3D Pre-Cap Lab <span aria-hidden="true">↗</span>
+      </a>
+      <a class="source-link" href="./wirebond-3d-lab.html" title="Launch Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab (MIL-STD-883 TM 2011 / TM 2019)">
+        3D Wire-Bond Lab <span aria-hidden="true">↗</span>
+      </a>
+      <a class="source-link" href="./xray-3d-lab.html" title="Launch Live 3D Real-Time X-Ray & CT Laminography Inspection Lab (MIL-STD-883 TM 2012 / IPC-7095)">
+        3D X-Ray Lab <span aria-hidden="true">↗</span>
+      </a>
+      <a class="source-link" href="./ce-quiz.html" title="Open Component Engineering Interactive Quiz Arena & High Scores">
+        CE Quiz Arena <span aria-hidden="true">↗</span>
+      </a>
       <a class="source-link" href="./ecad-cross-probe/index.html" title="Open ECAD Cross-Probe Studio (BOM + Schematic + PBA)">
         ECAD Studio <span aria-hidden="true">↗</span>
       </a>
@@ -131,6 +150,7 @@
         <button id="tab-resmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-resmatrix" aria-selected="false" tabindex="-1">Resistors 55342</button>
         <button id="tab-bomval" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-bomval" aria-selected="false" tabindex="-1">BOM validator</button>
         <button id="tab-precap" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
+        <button id="tab-fa" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-fa" aria-selected="false" tabindex="-1">Failure analysis</button>
         <button id="tab-guides" class="primary-tab is-group-start" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
         <button id="tab-links" class="primary-tab" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
       </nav>
@@ -724,6 +744,12 @@
 
           <div id="deratingResults" class="derating-results" aria-live="polite"></div>
           <div id="deratingStressResults" class="derating-stress" aria-live="polite" hidden></div>
+        </section>
+
+        <!-- #6: MSL Dry-Pack, Floor-Life & Bake Calculator -->
+        <section id="mslBakeSection" class="tools-card" aria-labelledby="mslBakeHeading">
+          <h2 id="mslBakeHeading" class="sr-only">MSL Dry-Pack, Floor-Life &amp; Bake Calculator</h2>
+          <div id="mslBakeCalcMount"></div>
         </section>
 
         <!-- #7: PDR / CDR Review Dossier Exporter -->
@@ -2242,12 +2268,16 @@
               <p>Complete start-to-completion pre-seal inspection workflow covering every singular MIL-STD criterion—with magnification &amp; illumination requirements, Condition A/S/K vs. B/H thresholds, and side-by-side <strong>Acceptable</strong>, <strong>Marginal</strong>, and <strong>Failure</strong> visual reference diagrams.</p>
             </div>
             <div class="section-export-actions">
+              <a class="saved-link-add" href="./precap-3d-sim.html" title="Practice live 3D pre-cap inspection across Monolithic, Hybrid, Oscillator & Discrete packages">🔬 Live 3D Simulator ↗</a>
+              <a class="saved-link-add" href="./wirebond-3d-lab.html" title="Practice live 3D wire-bond pull &amp; ball-shear mechanics">⚡ 3D Wire-Bond Lab ↗</a>
               <button id="precapMarkStagePassBtn" class="saved-link-add" type="button">✓ Mark Visible Pass</button>
               <button id="precapCopyMdBtn" class="export-button" type="button">Copy Report (MD)</button>
               <button id="precapExportCsvBtn" class="export-button" type="button">Export CSV</button>
               <button id="precapResetBtn" class="export-button" type="button">Reset Checklist</button>
             </div>
           </div>
+
+          <div id="precapFundamentalsRoot" class="pf-studio-root"></div>
 
           <div class="precap-kpi-strip" aria-live="polite">
             <div class="mlcc-kpi"><span>Applicable Criteria</span><strong id="precapKpiTotal">0</strong></div>
@@ -2323,6 +2353,10 @@
           </div>
           <div id="precapCriteriaList" class="precap-criteria-list"></div>
         </section>
+      </section>
+
+      <section id="panel-fa" class="tab-panel" role="tabpanel" aria-labelledby="tab-fa" hidden>
+        <div id="faWorkbenchMount"></div>
       </section>
 
       <section id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>

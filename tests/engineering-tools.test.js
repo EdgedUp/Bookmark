@@ -496,11 +496,34 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   assert.ok(mlccTut);
   assert.equal(mlccTut.families.length, 6);
   assert.equal(mlccTut.decisionRows.length, 5);
-  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 24);
+  assert.equal(Data.TUTORIAL_PLAYBOOKS.length, 25);
+  const thermTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'thermal-resistance-ic');
+  assert.ok(thermTut && thermTut.eyebrow && thermTut.headline && thermTut.intro, 'Missing hero fields on thermal-resistance-ic');
   Data.TUTORIAL_PLAYBOOKS.forEach((tut) => {
     assert.ok(tut.id && tut.title);
     assert.equal(tut.keyNumbers.length, 4);
     assert.ok(tut.families.length >= 4);
+    tut.families.forEach((fam, idx) => {
+      assert.ok(fam.title && fam.stress && fam.catches && fam.whenToUse, `Missing family fields on ${tut.id}[${idx}]`);
+    });
+    if (Array.isArray(tut.passFailPlates)) {
+      tut.passFailPlates.forEach((p, idx) => {
+        assert.ok(p.src && p.title && p.passCriteria && p.failCriteria, `Missing passFailPlate fields on ${tut.id}[${idx}]`);
+      });
+    }
+    if (Array.isArray(tut.comparisonMatrix)) {
+      tut.comparisonMatrix.forEach((row, idx) => {
+        assert.ok(row.param && row.spec27 && row.classB && row.classS && row.delta, `Missing comparisonMatrix fields on ${tut.id}[${idx}]`);
+      });
+    }
+    if (Array.isArray(tut.inspectionMatrix)) {
+      if (Array.isArray(tut.inspectionCols)) {
+        assert.equal(tut.inspectionCols.length, 5, `Expected 5 inspectionCols on ${tut.id}`);
+      }
+      tut.inspectionMatrix.forEach((row, idx) => {
+        assert.ok(row.feature && row.physicalDelta && row.insp27 && row.insp981 && row.why, `Missing inspectionMatrix fields on ${tut.id}[${idx}]`);
+      });
+    }
     assert.ok(tut.decisionRows.length >= 2);
     assert.equal(tut.quiz, undefined);
   });
@@ -2265,4 +2288,733 @@ test('FinderSearchUi, FinderSavedUi, and sw.js manifest stay modular and in sync
     encoding: 'utf8'
   });
   assert.match(out, /sw\.js is in sync/);
+});
+
+test('ThermalCalc and thermal-resistance-ic tutorial module are complete, accurate, and wired into sw.js', () => {
+  const Ref = require(path.join(filesDir, 'reference-data.js'));
+  const Thermal = require(path.join(filesDir, 'thermal-calc.js'));
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  assert.equal(Thermal.THERMAL_PRESETS.length, 6);
+  assert.ok(htmlSrc.includes('thermal-calc.js'));
+  assert.ok(swSrc.includes('thermal-calc.js'));
+
+  const viaRes = Thermal.computeThermalViaArrayR(9, 0.3, 25, 1.6);
+  assert.ok(viaRes.singleViaR > viaRes.arrayR && viaRes.arrayR > 0);
+
+  // Mode 1: Psi_JT vs Theta_JC(top) blunder
+  const psiJt = Thermal.computeThermalMetrics({
+    mode: 'psi_jt', powerW: 1.8, tTopC: 84, psiJt: 0.4, thetaJcTop: 28, tMaxC: 150, tierId: 'l1'
+  });
+  assert.equal(psiJt.tjC, 84.7);
+  assert.equal(psiJt.disposition, 'PASS');
+  assert.ok(psiJt.errorDeltaC > 40, 'Expected large positive blunder delta when comparing Theta_JC(top) vs Psi_JT');
+
+  // Mode 2: Psi_JB vs Theta_JA
+  const psiJb = Thermal.computeThermalMetrics({
+    mode: 'psi_jb', powerW: 2.2, tBoardC: 88, psiJb: 18.5, tAmbC: 55, thetaJa: 38, tMaxC: 150, tierId: 'l1'
+  });
+  assert.equal(psiJb.tjC, 128.7);
+  assert.equal(psiJb.disposition, 'FAIL');
+
+  // Mode 3: Vacuum conduction stackup (solder void penalty increases T_J)
+  const lowVoid = Thermal.computeThermalMetrics({ mode: 'bottom_conduction', powerW: 3.0, tSinkC: 65, voidPct: 5, viaCount: 16 });
+  const highVoid = Thermal.computeThermalMetrics({ mode: 'bottom_conduction', powerW: 3.0, tSinkC: 65, voidPct: 50, viaCount: 16 });
+  assert.ok(highVoid.tjC > lowVoid.tjC);
+
+  // Mode 4: Parallel 2-R network heat split sums to 100%
+  const par2r = Thermal.computeThermalMetrics({ mode: 'parallel_2r', powerW: 6.5, tSinkC: 60, thetaJcTop: 1.2, rTopHeatsink: 3.0, thetaJb: 5.4, rBoardToSink: 6.0 });
+  assert.ok(Math.abs(par2r.topHeatPct + par2r.boardHeatPct - 100) < 0.2);
+  assert.match(Thermal.buildThermalSummaryMarkdown({ presetName: 'Test' }, psiJt), /Estimated Junction Temp/);
+
+  const tut = Ref.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'thermal-resistance-ic');
+  assert.ok(tut, 'Missing thermal-resistance-ic playbook');
+  assert.equal(tut.keyNumbers.length, 4);
+  assert.equal(tut.families.length, 6);
+  assert.equal(tut.caseStudies.length, 4);
+  assert.equal(tut.hasThermalCalc, true);
+  [...tut.visualGallery, ...tut.passFailPlates].forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing thermal asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
+});
+
+test('CeQuizData (120 Qs / 12 topics) and CeQuizEngine scoring, mastery & leaderboard work and are wired into sw.js', () => {
+  const QuizData = require(path.join(filesDir, 'ce-quiz-data.js'));
+  const QuizEngine = require(path.join(filesDir, 'ce-quiz-engine.js'));
+
+  assert.equal(QuizData.TOPICS.length, 12);
+  assert.equal(QuizData.QUESTIONS.length, 120);
+
+  const topicIds = new Set(QuizData.TOPICS.map((t) => t.id));
+  const countsByTopic = {};
+  const seenIds = new Set();
+
+  QuizData.QUESTIONS.forEach((q) => {
+    assert.ok(q.id && !seenIds.has(q.id), `Duplicate or missing quiz ID: ${q.id}`);
+    seenIds.add(q.id);
+    assert.ok(topicIds.has(q.topic), `Unknown topic ${q.topic} on ${q.id}`);
+    countsByTopic[q.topic] = (countsByTopic[q.topic] || 0) + 1;
+    assert.ok(['Core', 'Senior', 'Expert'].includes(q.difficulty), `Invalid difficulty on ${q.id}`);
+    assert.ok(q.q && q.q.length >= 15, `Short question on ${q.id}`);
+    assert.equal(q.choices.length, 4, `Expected 4 choices on ${q.id}`);
+    assert.equal(new Set(q.choices).size, 4, `Duplicate choices on ${q.id}`);
+    assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer <= 3, `Invalid answer index on ${q.id}`);
+    assert.ok(q.explanation && q.explanation.length >= 40, `Missing/short explanation on ${q.id}`);
+    assert.ok(q.ref && q.ref.length >= 3, `Missing ref on ${q.id}`);
+    assert.ok(q.tip && q.tip.length >= 10, `Missing tip on ${q.id}`);
+  });
+
+  QuizData.TOPICS.forEach((t) => {
+    assert.equal(countsByTopic[t.id], 10, `Expected 10 questions for topic ${t.id}`);
+  });
+
+  // Verify choice shuffle remaps answer text accurately
+  const sample = QuizData.QUESTIONS[0];
+  const expectedText = sample.choices[sample.answer];
+  const prepared = QuizEngine.prepareQuestionForRun(sample, () => 0.37);
+  assert.equal(prepared.choices[prepared.answer], expectedText);
+
+  // Verify selection & scoring
+  const picked = QuizEngine.selectQuestions(QuizData.QUESTIONS, { topicIds: ['thermal', 'dpa'], difficulty: 'All', count: 8 });
+  assert.equal(picked.length, 8);
+  assert.ok(picked.every((q) => q.topic === 'thermal' || q.topic === 'dpa'));
+
+  const s1 = QuizEngine.scoreAnswer({ difficulty: 'Expert' }, true, 5, 'sprint', 0, false);
+  assert.equal(s1.points, 300); // 200 * 1.5x streak
+  const sWrong = QuizEngine.scoreAnswer({ difficulty: 'Expert' }, false, 0, 'sprint', 0, false);
+  assert.equal(sWrong.points, 0);
+
+  // Verify leaderboard sorting & top-15 trim
+  let lb = [];
+  let r1 = QuizEngine.recordHighScore(lb, { callsign: 'ALPHA', score: 900, accuracy: 80, maxStreak: 4 });
+  let r2 = QuizEngine.recordHighScore(r1.leaderboard, { callsign: 'BRAVO', score: 1500, accuracy: 92, maxStreak: 7 });
+  assert.equal(r2.isNewBest, true);
+  assert.equal(r2.placement, 1);
+  assert.equal(r2.leaderboard[0].callsign, 'BRAVO');
+
+  // Verify mastery & missedIds tracking
+  const m1 = QuizEngine.updateTopicMastery({}, [], sample, false);
+  assert.equal(m1.mastery[sample.topic].seen, 1);
+  assert.equal(m1.mastery[sample.topic].correct, 0);
+  assert.ok(m1.missedIds.includes(sample.id));
+  const m2 = QuizEngine.updateTopicMastery(m1.mastery, m1.missedIds, sample, true);
+  assert.equal(m2.mastery[sample.topic].correct, 1);
+  assert.equal(m2.missedIds.includes(sample.id), false);
+
+  // Verify localStorage persistence helpers
+  const memStore = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); } };
+  const st = QuizEngine.createDefaultState();
+  st.leaderboard = r2.leaderboard;
+  QuizEngine.saveQuizState(memStore, st);
+  const loaded = QuizEngine.loadQuizState(memStore);
+  assert.equal(loaded.leaderboard[0].callsign, 'BRAVO');
+
+  // Verify sw.js precache & index link
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  ['ce-quiz.html', 'ce-quiz.css', 'ce-quiz-data.js', 'ce-quiz-engine.js'].forEach((asset) => {
+    assert.ok(swSrc.includes(asset), `Expected ${asset} in sw.js`);
+  });
+
+  // Verify 20 Visual Plate Questions exist on disk and in sw.js
+  assert.equal(QuizData.VISUAL_QUESTIONS.length, 20);
+  QuizData.VISUAL_QUESTIONS.forEach((vq) => {
+    assert.equal(vq.isVisual, true);
+    assert.ok(vq.imageSrc && vq.imageSrc.startsWith('./assets/'), `Invalid imageSrc on ${vq.id}`);
+    const rel = vq.imageSrc.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing visual quiz plate on disk: ${rel}`);
+    assert.ok(swSrc.includes(rel), `Visual plate missing from sw.js: ${rel}`);
+    assert.equal(vq.choices.length, 4);
+    assert.equal(new Set(vq.choices).size, 4, `Duplicate choices on ${vq.id}`);
+    assert.ok(Number.isInteger(vq.answer) && vq.answer >= 0 && vq.answer <= 3);
+    assert.ok(vq.explanation.length >= 40 && vq.ref && vq.tip);
+  });
+
+  // Verify Procedural Math Generator (8 unique templates, 4 unique choices each)
+  const mathRng = QuizEngine.createSeededRng('math-test-seed');
+  const mathSet = QuizEngine.generateMathQuestions(8, mathRng);
+  assert.equal(mathSet.length, 8);
+  mathSet.forEach((mq) => {
+    assert.equal(mq.isMath, true);
+    assert.equal(mq.choices.length, 4);
+    assert.equal(new Set(mq.choices).size, 4, `Duplicate math choices on ${mq.id}`);
+    assert.ok(Number.isInteger(mq.answer) && mq.answer >= 0 && mq.answer <= 3);
+    assert.ok(mq.explanation.length >= 30 && mq.ref && mq.tip);
+  });
+
+  // Verify Deterministic Daily Challenge & Streak Increment
+  const d1 = QuizEngine.getDailyChallengeQuestions('2026-12-04');
+  const d2 = QuizEngine.getDailyChallengeQuestions('2026-12-04');
+  assert.equal(d1.length, 5);
+  assert.deepEqual(d1.map((q) => q.id), d2.map((q) => q.id));
+  assert.equal(d1.filter((q) => q.isVisual).length, 1);
+  assert.equal(d1.filter((q) => q.isMath).length, 1);
+
+  let dState = QuizEngine.recordDailyCompletion({}, '2026-12-03', 500, 4, 5);
+  assert.equal(dState.dailyStreak, 1);
+  dState = QuizEngine.recordDailyCompletion(dState, '2026-12-04', 650, 5, 5);
+  assert.equal(dState.dailyStreak, 2);
+  assert.match(QuizEngine.buildDailyShareText('2026-12-04', [{ isCorrect: true }, { isCorrect: false }], 650, 2), /CE Quiz Daily 2026-12-04: 🟩🟥/);
+
+  // Verify Finder Deep-Link Routing
+  const tmLink = QuizEngine.buildFinderDeepLink({ ref: 'MIL-STD-883 TM 2011', topic: 'dpa' });
+  assert.equal(tmLink.url, './DLA%20MilSpec%20Finder.html#tab=methods&std=MIL-STD-883&q=2011');
+  const thmLink = QuizEngine.buildFinderDeepLink({ ref: 'TI SPRA953 / JESD51-2A', topic: 'thermal' });
+  assert.equal(thmLink.url, './DLA%20MilSpec%20Finder.html#tab=guides&guide=tutorials&tutorial=thermal-resistance-ic');
+});
+
+test('MslBakeCalc computes J-STD-020/033 floor life, ambient derating, bake hours & oxidation alert', () => {
+  const Msl = require(path.join(filesDir, 'msl-bake-calc.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('msl-bake-calc.js'));
+
+  const base3 = Msl.computeMslStatus({ msl: '3', thickness: 'mid', ambientTempC: 30, ambientRhPct: 60, exposureHr: 100, carrierType: 'tray', hicStatus: 'blue' });
+  assert.equal(base3.effectiveFloorHr, 168);
+  assert.equal(base3.remainingHr, 68);
+  assert.equal(base3.status, 'SAFE');
+  assert.equal(base3.bakeHours, 19);
+
+  // Cool dry lab stretches MSL 3 floor life; warm humid shrinks it
+  const coolDry = Msl.computeMslStatus({ msl: '3', ambientTempC: 20, ambientRhPct: 40, exposureHr: 100 });
+  const hotWet = Msl.computeMslStatus({ msl: '3', ambientTempC: 35, ambientRhPct: 80, exposureHr: 100 });
+  assert.ok(coolDry.effectiveFloorHr > 168);
+  assert.ok(hotWet.effectiveFloorHr < 168);
+  assert.equal(hotWet.status, 'EXPIRED');
+
+  // Thick reel-safe 40C bake & HIC breach
+  const thickReel = Msl.computeMslStatus({ msl: '4', thickness: 'thick', carrierType: 'reel', hicStatus: 'pink', exposureHr: 0 });
+  assert.equal(thickReel.status, 'HIC_BREACH');
+  assert.equal(thickReel.popcorningRisk, 'CRITICAL');
+  assert.equal(thickReel.bakeHours, 1008);
+
+  // Cumulative >96h 125C air bake triggers oxidation alert
+  const ox = Msl.computeMslStatus({ msl: '5a', thickness: 'thick', carrierType: 'tray', priorAirBakeHr: 10 });
+  assert.match(ox.oxidationWarning, /96 hr/);
+  assert.match(Msl.buildMslTravelerMarkdown({ msl: '3' }, base3), /J-STD-020 \/ J-STD-033/);
+});
+
+test('FaWorkbench models 14 FA scenarios, sequence guardrails, 6 battles, 8D MRB & valid PDF dossier', () => {
+  const Fa = require(path.join(filesDir, 'fa-workbench.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('fa-workbench.js'));
+
+  assert.equal(Fa.FA_SCENARIOS.length, 14);
+  assert.equal(Fa.FA_TECHNIQUES.length, 14);
+  assert.equal(Fa.FORENSIC_COMPARISONS.length, 6);
+  Fa.FA_SCENARIOS.forEach((sc) => {
+    assert.ok(!/counterfeit|blacktop/i.test(sc.title), `Unexpected counterfeit focus in FA scenario: ${sc.id}`);
+    assert.ok(sc.steps.length >= 3);
+  });
+
+  // Sequence violation: checking Delid before RGA/PIND/X-Ray must warn
+  const wbSc = Fa.getScenarioById('wirebond_lift');
+  const badSeq = Fa.checkSequenceViolations(wbSc, ['wb_delid']);
+  assert.ok(badSeq.length >= 1);
+  assert.match(badSeq[0].warning, /RGA|X-Ray/i);
+
+  const cleanSeq = Fa.checkSequenceViolations(wbSc, ['wb_xray', 'wb_pind', 'wb_rga', 'wb_delid']);
+  assert.equal(cleanSeq.length, 0);
+
+  // Technique filter
+  const semTools = Fa.filterFaTechniques('SEM', 'ALL');
+  assert.ok(semTools.length >= 1 && semTools.length < 14);
+
+  // MRB disposition & PDF generation
+  const disp = Fa.computeFaDisposition({
+    scenarioId: 'wirebond_lift',
+    missionLevel: 'l1',
+    affectedQty: 3,
+    lotQty: 20,
+    siblingDpa: 'anomalous',
+    containment: 'flight',
+    rootCauseCategory: 'supplier_lot'
+  });
+  assert.equal(disp.disposition, 'REJECT LOT & PURGE');
+  assert.ok(disp.riskScore >= 80);
+  assert.ok(disp.eightD.length >= 5);
+
+  const md = Fa.buildFaDossierMarkdown({ ncrId: 'NCR-99' }, wbSc, ['wb_xray'], [], disp);
+  assert.match(md, /NCR-99/);
+  const pdfBytes = Fa.buildFaDossierPdfBytes({ ncrId: 'NCR-99' }, wbSc, ['wb_xray'], [], disp, PdfReport);
+  assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 1500);
+  assert.equal(String.fromCharCode(pdfBytes[0], pdfBytes[1], pdfBytes[2], pdfBytes[3]), '%PDF');
+});
+
+test('Precap3dData covers 4 commodities, 22 defects, procedural generation & disposition scoring in sw.js', () => {
+  const P3d = require(path.join(filesDir, 'precap-3d-data.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  ['precap-3d-sim.html', 'precap-3d-sim.css', 'precap-3d-data.js', 'precap-3d-engine.js'].forEach((a) => {
+    assert.ok(swSrc.includes(a), `Missing ${a} from sw.js`);
+  });
+
+  assert.equal(P3d.COMMODITIES.length, 4);
+  assert.equal(P3d.DEFECT_CATALOG.length, 43);
+  assert.equal(P3d.COSMETIC_ANOMALIES.length, 8);
+  assert.equal(P3d.EXCURSION_SCENARIOS.length, 12);
+  const expectedBondCounts = { monolithic: 16, hybrid: 14, oscillator: 8, discrete: 7 };
+  P3d.COMMODITIES.forEach((c) => {
+    const specCtx = P3d.getCommoditySpecContext(c.id, 'space');
+    assert.ok(specCtx && specCtx.perfSpec && specCtx.visualTm && specCtx.screeningAndQual);
+    const list = P3d.getDefectsForCommodity(c.id);
+    assert.ok(list.length >= 10, `Expected >=10 defects for ${c.id}, got ${list.length}`);
+    assert.ok(P3d.getCommodityAnatomy(c.id).length >= 4, `Expected >=4 anatomy labels for ${c.id}`);
+    assert.ok(P3d.getCommodityZones(c.id).length >= 4, `Expected >=4 focus zones for ${c.id}`);
+    const pairs = P3d.getCommodityBondPairs(c.id);
+    assert.equal(pairs.length, expectedBondCounts[c.id], `Bond pair count mismatch for ${c.id}`);
+    const padSet = new Set();
+    const postSet = new Set();
+    pairs.forEach((p) => {
+      assert.ok(Number.isFinite(p.pad.x) && Number.isFinite(p.post.x));
+      padSet.add(`${p.pad.x},${p.pad.y}`);
+      postSet.add(`${p.post.x},${p.post.y}`);
+    });
+    assert.equal(padSet.size, pairs.length, `Duplicate pad coords in ${c.id}`);
+    assert.equal(postSet.size, pairs.length, `Duplicate post coords in ${c.id}`);
+  });
+  P3d.HYBRID_CONFIGS.forEach((hc) => {
+    const hPairs = P3d.getCommodityBondPairs('hybrid', hc.id);
+    const hPadSet = new Set(hPairs.map((p) => `${p.pad.x},${p.pad.y}`));
+    const hPostSet = new Set(hPairs.map((p) => `${p.post.x},${p.post.y}`));
+    assert.equal(hPadSet.size, hPairs.length, `Duplicate pad coords in hybrid/${hc.id}`);
+    assert.equal(hPostSet.size, hPairs.length, `Duplicate post coords in hybrid/${hc.id}`);
+  });
+
+  // Verify every single defect has visualCue/icon and generates a valid 3D worldPos on its first applicable commodity
+  P3d.DEFECT_CATALOG.forEach((d) => {
+    assert.ok(d.visualCue && d.visualCue.length >= 10, `Missing visualCue on ${d.id}`);
+    assert.ok(d.icon, `Missing icon on ${d.id}`);
+    const unit = P3d.generateUnitInstance({
+      commodityId: d.commodities[0],
+      forceState: 'defective',
+      forcedDefectId: d.id
+    });
+    assert.equal(unit.isPristine, false);
+    assert.equal(unit.defects.length, 1);
+    assert.equal(unit.defects[0].id, d.id);
+    assert.ok(Number.isFinite(unit.defects[0].worldPos.x));
+    assert.ok(Number.isFinite(unit.defects[0].worldPos.y));
+    assert.ok(Number.isFinite(unit.defects[0].worldPos.z));
+  });
+
+  // Verify Pristine & Defective disposition scoring
+  const pristineUnit = P3d.generateUnitInstance({ commodityId: 'oscillator', forceState: 'pristine' });
+  assert.equal(pristineUnit.isPristine, true);
+  assert.equal(P3d.evaluateDisposition(pristineUnit, { decision: 'pass' }).outcome, 'PERFECT_PASS');
+  assert.equal(P3d.evaluateDisposition(pristineUnit, { decision: 'fail', selectedDefectIds: ['crystal_blank_chip'] }).outcome, 'FALSE_REJECT');
+
+  const defUnit = P3d.generateUnitInstance({ commodityId: 'hybrid', forceState: 'defective', forcedDefectId: 'substrate_crack' });
+  const wp = defUnit.defects[0].worldPos;
+  const perfectRej = P3d.evaluateDisposition(defUnit, { decision: 'fail', selectedDefectIds: ['substrate_crack'], pins: [{ x: wp.x + 2, y: wp.y - 2, z: wp.z }] });
+  assert.equal(perfectRej.outcome, 'PERFECT_REJECT');
+  assert.equal(perfectRej.points, 300); // 250 + 50 pin bonus
+  assert.equal(P3d.evaluateDisposition(defUnit, { decision: 'pass' }).outcome, 'FALSE_ACCEPT_ESCAPE');
+
+  // Verify ranks, mentor hints, thorough scan bonus, and XP/sound persistence
+  assert.ok(Array.isArray(P3d.INSPECTOR_RANKS) && P3d.INSPECTOR_RANKS.length >= 6);
+  assert.equal(P3d.getInspectorRank(0).id, 'trainee');
+  assert.equal(P3d.getInspectorRank(6000).id, 'chief');
+  assert.equal(P3d.getMentorHint(pristineUnit).isPristineHint, true);
+  assert.equal(P3d.getMentorHint(defUnit).isPristineHint, false);
+
+  const scanRes = P3d.evaluateDisposition(pristineUnit, { decision: 'pass', thoroughScan: true });
+  assert.equal(scanRes.scanBonus, 25);
+  assert.equal(scanRes.points, 225);
+
+  // Verify streak multiplier
+  assert.equal(P3d.getStreakMultiplier(0).mult, 1.0);
+  assert.equal(P3d.getStreakMultiplier(3).mult, 1.5);
+  assert.equal(P3d.getStreakMultiplier(5).mult, 2.0);
+  assert.equal(P3d.getStreakMultiplier(8).mult, 2.5);
+  const streakRes = P3d.evaluateDisposition(pristineUnit, { decision: 'pass', streak: 5 });
+  assert.equal(streakRes.streakMult, 2.0);
+
+  // Verify 3-tier Subtlety & Procedural Visual Variability Profile
+  assert.equal(P3d.SUBTLETY_TIERS.length, 3);
+  assert.equal(P3d.getSubtletyTier('marginal').id, 'marginal');
+  const vUnitA = P3d.generateUnitInstance({ commodityId: 'monolithic', subtlety: 'marginal' });
+  const vUnitB = P3d.generateUnitInstance({ commodityId: 'monolithic', subtlety: 'training' });
+  assert.equal(vUnitA.subtlety, 'marginal');
+  assert.equal(vUnitA.visualProfile.bondVariations.length, 16);
+  assert.ok(vUnitA.visualProfile.diePalette && vUnitA.visualProfile.ceramicStyle);
+  assert.notEqual(vUnitA.visualProfile.bondVariations[0].ballOffX, vUnitB.visualProfile.bondVariations[0].ballOffX);
+  assert.equal(streakRes.points, 400);
+
+  // Verify leaderboard & XP/SFX persistence
+  const mem = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); } };
+  const st = P3d.createDefaultSimState();
+  st.xp = 450;
+  st.soundEnabled = false;
+  st.leaderboard = P3d.recordSimScore([], { callsign: 'ACE', score: 1200, catchRate: 90 }).leaderboard;
+  P3d.saveSimState(mem, st);
+  const loadedSt = P3d.loadSimState(mem);
+  assert.equal(loadedSt.leaderboard[0].callsign, 'ACE');
+  assert.equal(loadedSt.xp, 450);
+  assert.equal(loadedSt.soundEnabled, false);
+
+  // Verify Cond A/B delta note, category analytics, weakest category, and Lot Traveler Markdown
+  assert.match(P3d.getTierDeltaNote(defUnit.defects[0], 'space'), /Space/i);
+  assert.match(P3d.getTierDeltaNote(defUnit.defects[0], 'mil'), /Mil/i);
+  let cats = P3d.updateCategoryStats({}, defUnit, { isSuccess: false });
+  cats = P3d.updateCategoryStats(cats, defUnit, { isSuccess: true });
+  const weak = P3d.getWeakestCategory(cats);
+  assert.ok(weak && weak.seen === 2 && weak.caught === 1 && weak.rate === 50);
+  const md = P3d.buildLotTravelerMarkdown([{ serial: 'SN-1', commodity: 'Hybrid', isPristine: false, outcome: 'PERFECT_REJECT', points: 300, cited: ['substrate_crack'] }], { callsign: 'ACE', score: 300 });
+  assert.match(md, /MIL-STD Pre-Cap Inspection Lot Traveler/);
+  assert.match(md, /SN-1/);
+
+  // Verify all 4 Hybrid configurations
+  assert.equal(P3d.HYBRID_CONFIGS.length, 4);
+  P3d.HYBRID_CONFIGS.forEach((cfg) => {
+    assert.equal(P3d.getCommodityBondPairs('hybrid', cfg.id).length, 14);
+    assert.ok(P3d.getCommodityAnatomy('hybrid', cfg.id).length >= 4);
+    const hu = P3d.generateUnitInstance({ commodityId: 'hybrid', hybridConfigId: cfg.id, forceState: 'pristine' });
+    assert.equal(hu.hybridConfigId, cfg.id);
+    assert.equal(hu.hybridConfig.name, cfg.name);
+  });
+
+  // Verify Cosmetic Anomalies (#1), Excursion Stories (#7), and Scenario Hash (#10)
+  assert.equal(P3d.COSMETIC_ANOMALIES.length, 8);
+  const cosTrap = P3d.generateUnitInstance({ commodityId: 'monolithic', forceState: 'cosmetic_trap', forcedCosmeticId: 'benign_probe_marks' });
+  assert.equal(cosTrap.isPristine, true);
+  assert.equal(cosTrap.cosmeticAnomalies.length, 1);
+  const cosPass = P3d.evaluateDisposition(cosTrap, { decision: 'pass' });
+  assert.equal(cosPass.cosmeticBonus, 40);
+  assert.equal(cosPass.points, 240);
+  const cosFail = P3d.evaluateDisposition(cosTrap, { decision: 'fail', selectedDefectIds: ['metal_scratch'] });
+  assert.match(cosFail.summary, /Benign Wafer Probe Marks/);
+
+  assert.equal(P3d.EXCURSION_SCENARIOS.length, 12);
+  const stUnit = P3d.generateStoryUnit('reflow_flux_contamination', 'space');
+  assert.equal(stUnit.defects.length, 3);
+  const stEval = P3d.evaluateDisposition(stUnit, {
+    decision: 'fail',
+    selectedDefectIds: ['dewetted_solder_fillet', 'solder_bridge_splash', 'seal_ring_contamination'],
+    rootCauseId: 'reflow_flux'
+  });
+  assert.equal(stEval.rcaMatched, true);
+  assert.equal(stEval.rcaBonus, 150);
+
+  const hash = P3d.encodeScenarioHash({ commodityId: 'hybrid', hybridConfigId: 'power_dc_dc', tier: 'mil', defectIds: ['dewetted_solder_fillet', 'toroid_staking_crack'] });
+  const dec = P3d.decodeScenarioHash(hash);
+  assert.equal(dec.commodityId, 'hybrid');
+  assert.equal(dec.hybridConfigId, 'power_dc_dc');
+  assert.equal(dec.tier, 'mil');
+  assert.deepEqual(dec.defectIds, ['dewetted_solder_fillet', 'toroid_staking_crack']);
+});
+
+test('FaDiagnostics models Curve Tracer I-V, C-SAM Phase Inversion, and 12 RGA Failure Scenarios in sw.js', () => {
+  const FaDiag = require(path.join(filesDir, 'fa-diagnostics.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('fa-diagnostics.js'), 'Missing fa-diagnostics.js from sw.js');
+
+  assert.equal(FaDiag.CURVE_SIGNATURES.length, 8);
+  assert.equal(FaDiag.sampleIvCurve('open_wirebond', 2.0).currentMa, 0);
+  assert.ok(FaDiag.sampleIvCurve('dead_short_eos', 2.0).currentMa > 10);
+  assert.ok(FaDiag.sampleIvCurve('healthy_esd', 2.0).currentMa < 0.05);
+
+  assert.ok(FaDiag.CSAM_MATERIALS.length >= 10);
+  assert.equal(FaDiag.CSAM_SCENARIOS.length, 8);
+  assert.equal(FaDiag.CSAM_SCAN_MODES.length, 5);
+  assert.equal(FaDiag.CSAM_CRITERIA_MATRIX.length, 7);
+
+  const solidRef = FaDiag.computeAcousticReflection(7.2, 19.7);
+  assert.equal(solidRef.phaseInverted, false);
+  assert.ok(solidRef.r > 0.4);
+  assert.ok(solidRef.transmittedIntensityPct > 70);
+  const airRef = FaDiag.computeAcousticReflection(7.2, 0.0004);
+  assert.equal(airRef.phaseInverted, true);
+  assert.ok(airRef.r < -0.99);
+  assert.ok(airRef.reflectedIntensityPct > 99);
+  assert.ok(airRef.transmittedIntensityPct < 1);
+
+  const res15 = FaDiag.computeTransducerResolution(15);
+  const res100 = FaDiag.computeTransducerResolution(100);
+  assert.ok(res15.maxPenetrationMm > res100.maxPenetrationMm);
+  assert.ok(res100.axialResUm < res15.axialResUm);
+
+  // MIL-STD-883 TM 2030 & JEDEC J-STD-020 / J-STD-035 criteria evaluator
+  const healthyJedec = FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', dieTopDelamPct: 0, dieAttachVoidPct: 5, maxSingleVoidPct: 3, leadfingerDelamPct: 0, paddleDelamPct: 0, hasBodyCrack: false, touchesWireBond: false });
+  assert.equal(healthyJedec.verdict, 'PASS');
+  const healthyMil = FaDiag.evaluateCsamCriteria({ specTier: 'mil_space', dieTopDelamPct: 0, dieAttachVoidPct: 5, maxSingleVoidPct: 3, leadfingerDelamPct: 0, paddleDelamPct: 0, hasBodyCrack: false, touchesWireBond: false });
+  assert.equal(healthyMil.verdict, 'PASS');
+
+  // 35% total die-attach void (12% single) -> WARNING in JEDEC, FAIL in MIL/Space
+  const da35Jedec = FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', dieTopDelamPct: 0, dieAttachVoidPct: 35, maxSingleVoidPct: 12, leadfingerDelamPct: 0, paddleDelamPct: 0, hasBodyCrack: false, touchesWireBond: false });
+  assert.equal(da35Jedec.verdict, 'WARNING');
+  const da35Mil = FaDiag.evaluateCsamCriteria({ specTier: 'mil_space', dieTopDelamPct: 0, dieAttachVoidPct: 35, maxSingleVoidPct: 12, leadfingerDelamPct: 0, paddleDelamPct: 0, hasBodyCrack: false, touchesWireBond: false });
+  assert.equal(da35Mil.verdict, 'FAIL');
+
+  // 40% leadfinger delam -> WARNING in JEDEC, FAIL in MIL/Space (>25%); 60% -> FAIL in both
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', leadfingerDelamPct: 40 }).verdict, 'WARNING');
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'mil_space', leadfingerDelamPct: 40 }).verdict, 'FAIL');
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', leadfingerDelamPct: 60 }).verdict, 'FAIL');
+
+  // Active die-top >0% and body crack -> FAIL in both tiers
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', dieTopDelamPct: 5 }).verdict, 'FAIL');
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'mil_space', dieTopDelamPct: 5 }).verdict, 'FAIL');
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'jedec_pem', hasBodyCrack: true }).verdict, 'FAIL');
+  assert.equal(FaDiag.evaluateCsamCriteria({ specTier: 'mil_space', hasBodyCrack: true }).verdict, 'FAIL');
+
+  assert.equal(FaDiag.RGA_FAILURE_SCENARIOS.length, 13);
+  const cleanRes = FaDiag.evaluateRgaSample(FaDiag.RGA_FAILURE_SCENARIOS[0]);
+  assert.equal(cleanRes.verdict, 'PASS');
+  assert.ok(cleanRes.dewPointC < -15);
+
+  FaDiag.RGA_FAILURE_SCENARIOS.slice(1).forEach((sc) => {
+    const r = FaDiag.evaluateRgaSample(sc);
+    assert.ok(r.verdict === 'FAIL' || r.verdict === 'WARNING', `Expected failure/warning for ${sc.id}`);
+    assert.ok(r.diagnoses.length >= 1, `Expected diagnosis for ${sc.id}`);
+    assert.ok(Number.isFinite(r.dewPointC));
+  });
+
+  const gaasRes = FaDiag.evaluateRgaSample(FaDiag.RGA_FAILURE_SCENARIOS.find((x) => x.id === 'gaas_h2_poisoning'));
+  assert.match(gaasRes.diagnoses[0].cause, /Hydrogen Poisoning/i);
+  const getRes = FaDiag.evaluateRgaSample(FaDiag.RGA_FAILURE_SCENARIOS.find((x) => x.id === 'getter_depleted_leak'));
+  assert.match(getRes.diagnoses[0].cause, /Getter-Depleted/i);
+  const fcRes = FaDiag.evaluateRgaSample(FaDiag.RGA_FAILURE_SCENARIOS.find((x) => x.id === 'fc40_gross_leak'));
+  assert.match(fcRes.diagnoses[0].cause, /Gross Leak/i);
+});
+
+test('Wirebond3dData solves dynamic equilibrium vectors, MIL-STD apex hook, loop/step height & ball shear', () => {
+  const Wb = require(path.join(filesDir, 'wirebond-3d-data.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('wirebond-3d-lab.html'), 'Missing wirebond-3d-lab.html from sw.js');
+  assert.ok(swSrc.includes('wirebond-3d-data.js'), 'Missing wirebond-3d-data.js from sw.js');
+  assert.ok(swSrc.includes('wirebond-3d-engine.js'), 'Missing wirebond-3d-engine.js from sw.js');
+
+  assert.equal(Wb.BOND_CONFIGS.length, 7);
+  assert.equal(Wb.WIRE_DIAMETERS.length, 12);
+  assert.equal(Wb.PROCESS_SCENARIOS.length, 8);
+  assert.equal(Wb.SEM_FORENSIC_GUIDES.length, 8);
+
+  Wb.PROCESS_SCENARIOS.forEach((sc) => {
+    const g = Wb.getSemForensicGuide(sc.id);
+    assert.equal(g.scenarioId, sc.id);
+    assert.ok(g.semSetup.length > 10);
+    assert.ok(g.padMorphology.length > 20);
+    assert.ok(g.liftedUnderside.length > 10);
+    assert.ok(g.edsSummary.length > 20);
+    assert.ok(g.quantMetrics.length > 10);
+    assert.ok(g.rootCauseFix.length > 20);
+    assert.ok(g.edsPeaks.length >= 2);
+  });
+  assert.ok(Wb.getSemForensicGuide('contaminated_pad_lift').edsPeaks.some((p) => p.sym === 'F' && p.isContaminant));
+  assert.ok(Wb.getSemForensicGuide('cu_halogen_corrosion').edsPeaks.some((p) => p.sym === 'Cl' && p.isContaminant));
+  assert.match(Wb.getSemForensicGuide('kirkendall_voiding').edsSummary, /Br Lα/i);
+
+  // Cu / PdCu higher UTS and Halogen corrosion scenario
+  const cuWire = Wb.WIRE_DIAMETERS.find((w) => w.id === 'cu_10');
+  const auWire = Wb.WIRE_DIAMETERS.find((w) => w.id === 'au_10');
+  assert.ok(cuWire.utsGf > auWire.utsGf);
+  assert.equal(Wb.solveWirePullVectors({ wireId: 'pdcu_10', scenarioId: 'cu_halogen_corrosion' }).verdict, 'REJECT_PROCESS_DEFECT');
+
+  // Process Window Tuner (Cu cratering sensitivity & under-bonded lift)
+  assert.equal(Wb.evaluateBonderProcessWindow({ bondForceGf: 32, usPowerMw: 65, stageTempC: 180, efoCurrentMa: 34 }, auWire).derivedScenarioId, 'healthy');
+  assert.equal(Wb.evaluateBonderProcessWindow({ bondForceGf: 32, usPowerMw: 24, stageTempC: 180, efoCurrentMa: 34 }, auWire).derivedScenarioId, 'contaminated_pad_lift');
+  assert.equal(Wb.evaluateBonderProcessWindow({ bondForceGf: 32, usPowerMw: 65, stageTempC: 180, efoCurrentMa: 58 }, auWire).derivedScenarioId, 'weak_haz_neck');
+  assert.equal(Wb.evaluateBonderProcessWindow({ bondForceGf: 32, usPowerMw: 90, stageTempC: 180, efoCurrentMa: 34 }, auWire).craterRisk, false);
+  assert.equal(Wb.evaluateBonderProcessWindow({ bondForceGf: 32, usPowerMw: 90, stageTempC: 180, efoCurrentMa: 34 }, cuWire).craterRisk, true);
+
+  // Coffin-Manson Thermal-Cycling Heel Fatigue
+  assert.equal(Wb.computeThermalFatigue({ thermalCycles: 0 }).heelRetentionFactor, 1.0);
+  const fat1500 = Wb.computeThermalFatigue({ thermalCycles: 1500, spanUm: 2400, loopHeightUm: 180, diaMil: 5.0 });
+  assert.ok(fat1500.heelRetentionFactor < 0.70, `Expected < 0.70 retention, got ${fat1500.heelRetentionFactor}`);
+  const noFatPull = Wb.solveWirePullVectors({ configId: 'heavy_al_power', loopHeightUm: 180, thermalCycles: 0 });
+  const hiFatPull = Wb.solveWirePullVectors({ configId: 'heavy_al_power', loopHeightUm: 180, thermalCycles: 1500 });
+  assert.ok(hiFatPull.breakHookGf < noFatPull.breakHookGf);
+
+  // Symmetric coplanar parabolic -> 50% MIL-STD default apex
+  assert.equal(Wb.getMilSpecDefaultHookPct({ configId: 'al_wedge_wedge', profileId: 'parabolic', spanUm: 1500, loopHeightUm: 380, stepHeightUm: 0 }), 50);
+
+  // Stepped tier -> apex shifts toward higher Bond 1 (< 50%)
+  const steppedApex = Wb.getMilSpecDefaultHookPct({ configId: 'stepped_dual_tier', profileId: 'trapezoidal', spanUm: 1400, loopHeightUm: 280, stepHeightUm: 480 });
+  assert.ok(steppedApex < 50, `Expected stepped apex < 50%, got ${steppedApex}`);
+
+  // Static equilibrium check: F1*sin(t1) + F2*sin(t2) == F_hook*cos(phi), F1*cos(t1) - F2*cos(t2) == F_hook*sin(phi)
+  const eqCheck = Wb.solveWirePullVectors({
+    configId: 'au_ball_wedge',
+    wireId: 'au_10',
+    profileId: 'standard_kink',
+    spanUm: 1250,
+    loopHeightUm: 320,
+    stepHeightUm: 220,
+    hookPosPct: 38,
+    pullAngleDeg: 10,
+    scenarioId: 'healthy'
+  });
+  const t1 = (eqCheck.theta1Deg * Math.PI) / 180;
+  const t2 = (eqCheck.theta2Deg * Math.PI) / 180;
+  const phi = (eqCheck.pullAngleDeg * Math.PI) / 180;
+  const sumY = eqCheck.k1 * Math.sin(t1) + eqCheck.k2 * Math.sin(t2);
+  const sumX = eqCheck.k1 * Math.cos(t1) - eqCheck.k2 * Math.cos(t2);
+  assert.ok(Math.abs(sumY - Math.cos(phi)) < 0.03, `Vertical equilibrium mismatch: ${sumY} vs ${Math.cos(phi)}`);
+  assert.ok(Math.abs(sumX - Math.sin(phi)) < 0.03, `Horizontal equilibrium mismatch: ${sumX} vs ${Math.sin(phi)}`);
+
+  // Low loop height increases geometric tension multiplier and reduces breakHookGf
+  const lowLoop = Wb.solveWirePullVectors({ configId: 'al_wedge_wedge', wireId: 'al_125', profileId: 'parabolic', spanUm: 1500, loopHeightUm: 110, stepHeightUm: 0, hookPosPct: 50, scenarioId: 'healthy' });
+  const tallLoop = Wb.solveWirePullVectors({ configId: 'al_wedge_wedge', wireId: 'al_125', profileId: 'parabolic', spanUm: 1500, loopHeightUm: 460, stepHeightUm: 0, hookPosPct: 50, scenarioId: 'healthy' });
+  assert.ok(lowLoop.k1 > tallLoop.k1);
+  assert.ok(lowLoop.breakHookGf < tallLoop.breakHookGf);
+
+  // Hook near Bond 1 (20%) loads Leg 1 more than Leg 2; near Bond 2 (80%) loads Leg 2 more
+  const near1 = Wb.solveWirePullVectors({ configId: 'al_wedge_wedge', wireId: 'al_125', profileId: 'parabolic', spanUm: 1500, loopHeightUm: 350, stepHeightUm: 0, hookPosPct: 20, scenarioId: 'healthy' });
+  const near2 = Wb.solveWirePullVectors({ configId: 'al_wedge_wedge', wireId: 'al_125', profileId: 'parabolic', spanUm: 1500, loopHeightUm: 350, stepHeightUm: 0, hookPosPct: 80, scenarioId: 'healthy' });
+  assert.ok(near1.k1 > near1.k2);
+  assert.ok(near2.k2 > near2.k1);
+
+  // Process defect check: contaminated_pad_lift -> Code 1 REJECT
+  const liftRes = Wb.solveWirePullVectors({ configId: 'au_ball_wedge', wireId: 'au_10', scenarioId: 'contaminated_pad_lift' });
+  assert.equal(liftRes.failureCode, 1);
+  assert.equal(liftRes.isProcessDefect, true);
+  assert.equal(liftRes.verdict, 'REJECT_PROCESS_DEFECT');
+
+  // Ball Shear ram-height checks
+  assert.equal(Wb.solveBallShear({ wireId: 'au_10', ballHeightUm: 20, ramHeightUm: 1.5, scenarioId: 'healthy' }).ramStatus, 'PAD_SCRAPE');
+  assert.equal(Wb.solveBallShear({ wireId: 'au_10', ballHeightUm: 20, ramHeightUm: 12.0, scenarioId: 'healthy' }).ramStatus, 'TOOL_RIDE_OVER');
+  const goodShear = Wb.solveBallShear({ wireId: 'au_10', ballHeightUm: 20, ramHeightUm: 5.0, scenarioId: 'healthy' });
+  assert.equal(goodShear.verdict, 'PASS');
+  assert.ok(goodShear.breakShearGf > goodShear.minShearGf);
+
+  // 10-Wire Lot Simulation (deterministic vs seeded)
+  const lot = Wb.runLotPullSimulation({ configId: 'au_ball_wedge', wireId: 'au_10', scenarioId: 'healthy' }, 10);
+  assert.equal(lot.samples.length, 10);
+  assert.ok(Number.isFinite(lot.cpk));
+  assert.ok(lot.meanGf > lot.minPullLimitGf);
+  const lotSeeded = Wb.runLotPullSimulation({ configId: 'au_ball_wedge', wireId: 'au_10', scenarioId: 'healthy' }, 10, 99123);
+  assert.notEqual(lotSeeded.samples[0].breakHookGf, lot.samples[0].breakHookGf);
+
+  // TM 2023 NDPT Screening
+  const ndptOk = Wb.solveNdptScreen({ configId: 'au_ball_wedge', wireId: 'au_10', scenarioId: 'healthy' });
+  assert.equal(ndptOk.proofLoadGf, 2.4);
+  assert.equal(ndptOk.survived, true);
+  assert.equal(ndptOk.verdict, 'PASS_INTACT');
+
+  const ndptFail = Wb.solveNdptScreen({ configId: 'au_ball_wedge', wireId: 'au_10', spanUm: 2000, loopHeightUm: 80, stepHeightUm: 0, hookPosPct: 50, scenarioId: 'kirkendall_voiding' });
+  assert.equal(ndptFail.survived, false);
+  assert.equal(ndptFail.verdict, 'FAIL_SCREENED_OUT');
+
+  // Lot Report Markdown & CSV
+  const md = Wb.buildLotReportMarkdown(lot, eqCheck, goodShear);
+  assert.match(md, /MIL-STD-883 TM 2011/);
+  assert.match(md, /Cpk/);
+  const csv = Wb.buildLotReportCsv(lot, eqCheck);
+  assert.match(csv, /Wire,HookPct,BreakGf,MinLimitGf,FailureCode,ProcessDefect,Result/);
+});
+
+test('Xray3dData covers 7 commodities, 35 modes, Beer-Lambert attenuation & oblique tilt rules in sw.js', () => {
+  const Xr = require(path.join(filesDir, 'xray-3d-data.js'));
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('xray-3d-lab.html'), 'Missing xray-3d-lab.html from sw.js');
+  assert.ok(swSrc.includes('xray-3d-data.js'), 'Missing xray-3d-data.js from sw.js');
+  assert.ok(swSrc.includes('xray-3d-engine.js'), 'Missing xray-3d-engine.js from sw.js');
+
+  assert.equal(Xr.XRAY_COMMODITIES.length, 10);
+  let totalModes = 0;
+  Xr.XRAY_COMMODITIES.forEach((c) => {
+    assert.equal(c.modes.length, 5, `Expected 5 modes for ${c.id}`);
+    assert.equal(c.modes[0].isHealthy, true);
+    totalModes += c.modes.length;
+  });
+  assert.equal(totalModes, 50);
+
+  // Beer-Lambert kV & material Z attenuation physics
+  assert.ok(Xr.computeAttenuation('solder', 0.6, 150) > Xr.computeAttenuation('solder', 0.6, 60));
+  assert.ok(Xr.computeAttenuation('gold', 0.5, 90) < Xr.computeAttenuation('emc', 0.5, 90));
+
+  // Oblique tilt traps: BGA HiP & PCB PTH fill at 0 deg nadir vs 55 deg oblique
+  const hipNadir = Xr.evaluateXrayInspection({ commodityId: 'bga', modeId: 'bga_head_in_pillow', kv: 105, tiltDeg: 0 });
+  assert.equal(hipNadir.visibilityStatus, 'HIDDEN_NEED_OBLIQUE');
+  const hipOblique = Xr.evaluateXrayInspection({ commodityId: 'bga', modeId: 'bga_head_in_pillow', kv: 105, tiltDeg: 55 });
+  assert.equal(hipOblique.visibilityStatus, 'OPTIMAL');
+  assert.equal(hipOblique.verdict, 'FAIL');
+
+  const pthNadir = Xr.evaluateXrayInspection({ commodityId: 'pcb_pth', modeId: 'pcb_pth_insufficient_fill', kv: 95, tiltDeg: 0 });
+  assert.equal(pthNadir.visibilityStatus, 'HIDDEN_NEED_OBLIQUE');
+
+  const bgaOk = Xr.evaluateXrayInspection({ commodityId: 'bga', modeId: 'bga_healthy', kv: 105, tiltDeg: 0 });
+  assert.equal(bgaOk.verdict, 'PASS');
+
+  // Report Exporters (Markdown & CSV + Blind Audit masking + CSV injection safety)
+  const md = Xr.buildXrayReportMarkdown(hipOblique, { ua: 120, contrast: 122, brightness: 0, palette: 'standard' });
+  assert.match(md, /Real-Time X-Ray & CT Laminography Inspection Report/);
+  assert.match(md, /Disposition Verdict:\*\* FAIL/);
+
+  const csv = Xr.buildXrayReportCsv(hipOblique, { ua: 120, contrast: 122, brightness: 0, palette: '=INJECT' });
+  assert.match(csv, /Commodity,Mode,RealismTier,GoverningSpec/);
+  assert.match(csv, /'=INJECT/);
+
+  // 4 Quantitative Radiographic Calculators
+  const vPass = Xr.computeVoidMetrics(450, [100, 80], 'ipc_class3');
+  assert.equal(vPass.verdict, 'PASS');
+  const vFail = Xr.computeVoidMetrics(450, [240], 'mil_space');
+  assert.equal(vFail.verdict, 'FAIL');
+
+  const mag = Xr.computeGeometricMagnification(600, 45, 2.0, 127);
+  assert.ok(mag.magnification > 13 && mag.penumbraUm > 20);
+
+  const stack = Xr.computeStackTransmission([{ materialId: 'fr4', thicknessMm: 1.6 }, { materialId: 'solder', thicknessMm: 0.45 }], 105);
+  assert.ok(stack.totalTrans > 0 && stack.totalTrans < 1 && stack.curve.length >= 6);
+
+  const tidRaw = Xr.computeXrayTidDose(120, 120, 45, 180, 0);
+  const tidFilt = Xr.computeXrayTidDose(120, 120, 45, 180, 0.5);
+  assert.ok(tidRaw.totalDoseRad > tidFilt.totalDoseRad * 5);
+
+  // Structured Tutorials, Spec Matrix & Artifacts Guide
+  assert.equal(Xr.XRAY_TUTORIALS.length, 6);
+  assert.ok(Xr.XRAY_SPEC_MATRIX.length >= 16);
+  assert.equal(Xr.XRAY_ARTIFACTS_GUIDE.length, 8);
+
+  // 3-Tier Defect Realism Engine & Borderline Space vs Class 3 Alert
+  assert.equal(Xr.XRAY_REALISM_TIERS.length, 3);
+  assert.equal(Xr.getRealismTier('expert').id, 'expert');
+  const bgaObv = Xr.evaluateXrayInspection({ commodityId: 'bga', modeId: 'bga_macro_voiding', defectIntensity: 'obvious', specTier: 'ipc_class3' });
+  const bgaExp = Xr.evaluateXrayInspection({ commodityId: 'bga', modeId: 'bga_macro_voiding', defectIntensity: 'expert', specTier: 'ipc_class3' });
+  assert.ok(bgaObv.effVoidTotalPct > bgaExp.effVoidTotalPct);
+  assert.match(bgaExp.borderlineAlert, /BORDERLINE SPACE vs\. CLASS 3/);
+  assert.match(bgaExp.expertTip, /Emboss/);
+});
+
+test('PrecapFundamentalsData covers Perry specs, Levels I-V, squash/compound/wedge geometry, V1=V2*sin(theta), and 12 scenarios', () => {
+  const Pf = require('../DLA MilSpec Finder_files/precap-fundamentals-data.js');
+
+  assert.equal(Pf.PACKAGING_HIERARCHY.length, 5);
+  assert.equal(Pf.PROCESS_FLOW_STAGES.length, 8);
+  assert.equal(Pf.SCREENING_TABLE_CIX.length, 11);
+  assert.equal(Pf.SPEC_COMPARISON_MATRIX.length, 7);
+  assert.equal(Pf.INSPECTOR_SCENARIOS.length, 12);
+
+  // Au Ball (TM 2017 §3.1.5.1)
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'ball_2017', wireDiaMil: 1.0, measuredRatio: 1.8 }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'ball_2017', wireDiaMil: 1.0, measuredRatio: 2.6, wireExitOffsetPct: 10, disturbedPct: 10 }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'ball_2017', wireDiaMil: 1.0, measuredRatio: 5.1 }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'ball_2017', wireDiaMil: 1.0, measuredRatio: 2.6, wireExitOffsetPct: 60 }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'ball_2017', wireDiaMil: 1.0, measuredRatio: 2.6, disturbedPct: 55 }).status, 'reject');
+
+  // Crescent & Compound
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'crescent_2017', wireDiaMil: 1.0, measuredRatio: 2.2, axis: 'y' }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'crescent_2017', wireDiaMil: 1.0, measuredRatio: 2.2, axis: 'x' }).status, 'marginal');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'compound_2017', overlapPct: 85, isMonometallic: true }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'compound_2017', overlapPct: 70, isMonometallic: true }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'compound_2017', overlapPct: 90, isMonometallic: false }).status, 'reject');
+
+  // Fine & Heavy Wedge + Probe Marks
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'fine_wedge', wireDiaMil: 1.0, measuredRatio: 1.4, specMode: '2017' }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'fine_wedge', wireDiaMil: 1.0, measuredRatio: 2.4, specMode: '2017' }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'fine_wedge', wireDiaMil: 1.0, measuredRatio: 2.4, specMode: '2010_us' }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'heavy_wedge', wireDiaMil: 8.0, measuredRatio: 1.4 }).status, 'accept');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'heavy_wedge', wireDiaMil: 8.0, measuredRatio: 2.2 }).status, 'reject');
+  assert.equal(Pf.evaluateBondGeometry({ bondType: 'probe_disturbed', disturbedPct: 30, specMode: '2010_probe' }).status, 'reject');
+
+  // Flat-Loop Pull Force Calculator (V1 = V2 * sin(theta)) + TM 2011 Table I
+  const pullAu10 = Pf.computeFlatLoopPull({ wireKey: 'au_10', condition: 'preseal', angleDeg: 30 });
+  assert.equal(pullAu10.v2Gf, 3.0);
+  assert.equal(pullAu10.sinTheta, 0.5);
+  assert.equal(pullAu10.v1Gf, 1.5);
+
+  const pullAl07Post = Pf.computeFlatLoopPull({ wireKey: 'al_07', condition: 'postseal', angleDeg: 90 });
+  assert.equal(pullAl07Post.v2Gf, 1.0);
+  assert.equal(pullAl07Post.v1Gf, 1.0);
 });

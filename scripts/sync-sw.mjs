@@ -30,6 +30,10 @@ export function buildSwSource() {
     './',
     './index.html',
     './DLA%20MilSpec%20Finder.html',
+    './ce-quiz.html',
+    './precap-3d-sim.html',
+    './wirebond-3d-lab.html',
+    './xray-3d-lab.html',
     './manifest.json',
     ...appFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
   ];
@@ -44,6 +48,10 @@ export function buildSwSource() {
   const diskFilesToHash = [
     'index.html',
     'DLA MilSpec Finder.html',
+    'ce-quiz.html',
+    'precap-3d-sim.html',
+    'wirebond-3d-lab.html',
+    'xray-3d-lab.html',
     'manifest.json',
     ...appFiles.map((n) => path.join('DLA MilSpec Finder_files', n)),
     ...assetJpgs.map((n) => path.join('assets', n)),
