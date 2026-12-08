@@ -1638,7 +1638,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.faHasRgaPreset, true);
     assert.match(result.faRgaVerdictTxt, /FAIL/);
 
-    // Verify Section 3 & 4 integrations live in headless Chrome
+    // Verify Section 3, 4, 5 & Navigation Reorganization integrations live in headless Chrome
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false
+    });
     const v2Result = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const waitForEl = async (sel, timeoutMs = 4000) => {
@@ -1853,6 +1859,51 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.backupHas3dPrecap = Boolean(capturedBackup && capturedBackup.precap3dState?.xp === 640);
       out.backupHasObsolescenceNotes = Boolean(capturedBackup && capturedBackup.obsolescenceNotes?.['303135-10K-T-T']?.refId === 'GIDEP-E2E-77');
 
+      // H. Reorganized 6-item Dynamic Dropdown Navigation & Decluttered Home Search
+      if (document.getElementById('appLayout').classList.contains('is-sidebar-collapsed')) {
+        document.getElementById('toggleSidebar').click();
+      }
+      document.getElementById('tab-search').click();
+      await sleep(60);
+      const topNavEls = Array.from(document.querySelectorAll('.primary-tabs > .nav-top-item, .primary-tabs > .nav-dropdown > .nav-top-item'));
+      out.navTopItemCount = topNavEls.length;
+      out.navPanelsInitiallyHidden = Array.from(document.querySelectorAll('.nav-dropdown-panel')).every((p) => p.hidden);
+      const topCoords = topNavEls.map((el) => Math.round(el.getBoundingClientRect().top));
+      out.navSingleRowDesktop = topCoords.length === 6 && (Math.max(...topCoords) - Math.min(...topCoords)) <= 2;
+
+      document.getElementById('navTriggerStandards').click();
+      out.stdMenuOpened = !document.getElementById('navMenuStandards').hidden;
+      document.getElementById('navTriggerTools').click();
+      out.toolsMenuOpened = !document.getElementById('navMenuTools').hidden;
+      out.stdMenuAutoClosed = document.getElementById('navMenuStandards').hidden;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.toolsMenuClosedOnEsc = document.getElementById('navMenuTools').hidden;
+
+      document.getElementById('navTriggerTools').click();
+      document.getElementById('tab-mlcc').click();
+      await sleep(80);
+      out.toolsTriggerGroupActive = document.getElementById('navTriggerTools').classList.contains('is-group-active');
+      out.toolsActiveBadgeText = document.querySelector('#navTriggerTools .nav-group-active-badge')?.textContent || '';
+      out.toolsClosedAfterPick = document.getElementById('navMenuTools').hidden;
+
+      document.getElementById('navTriggerGuides').click();
+      document.querySelector('[data-nav-guide-section="screeningGuidesSection"]').click();
+      await sleep(80);
+      out.guidesScreeningVisible = !document.getElementById('panel-guides').hidden && !document.getElementById('screeningGuidesSection').hidden;
+      out.guidesActiveBadgeText = document.querySelector('#navTriggerGuides .nav-group-active-badge')?.textContent || '';
+
+      document.getElementById('tab-search').click();
+      const gsIn = document.getElementById('globalSearchInput');
+      gsIn.value = '';
+      gsIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(160);
+      out.homeSuggestionsInitiallyShown = !document.getElementById('globalSearchSuggestions').hidden;
+      document.querySelector('.global-search-chip').click();
+      await sleep(160);
+      out.homeSearchInputAfterChip = gsIn.value;
+      out.homeCardsAfterChip = document.querySelectorAll('#globalSearchResults .global-search-card').length;
+      out.homeSuggestionsHiddenAfterSearch = document.getElementById('globalSearchSuggestions').hidden;
+
       return out;
     })()`);
 
@@ -1901,6 +1952,22 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(v2Result.backupHasQuiz, true);
     assert.equal(v2Result.backupHas3dPrecap, true);
     assert.equal(v2Result.backupHasObsolescenceNotes, true);
+    assert.equal(v2Result.navTopItemCount, 6);
+    assert.equal(v2Result.navPanelsInitiallyHidden, true);
+    assert.equal(v2Result.navSingleRowDesktop, true);
+    assert.equal(v2Result.stdMenuOpened, true);
+    assert.equal(v2Result.toolsMenuOpened, true);
+    assert.equal(v2Result.stdMenuAutoClosed, true);
+    assert.equal(v2Result.toolsMenuClosedOnEsc, true);
+    assert.equal(v2Result.toolsTriggerGroupActive, true);
+    assert.equal(v2Result.toolsActiveBadgeText, 'MLCC Designer');
+    assert.equal(v2Result.toolsClosedAfterPick, true);
+    assert.equal(v2Result.guidesScreeningVisible, true);
+    assert.equal(v2Result.guidesActiveBadgeText, 'Screening');
+    assert.equal(v2Result.homeSuggestionsInitiallyShown, true);
+    assert.equal(v2Result.homeSearchInputAfterChip, 'MIL-PRF-38535');
+    assert.ok(v2Result.homeCardsAfterChip >= 1);
+    assert.equal(v2Result.homeSuggestionsHiddenAfterSearch, true);
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors after v2 assertions: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

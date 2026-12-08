@@ -63,26 +63,31 @@
           Labs &amp; Apps <span aria-hidden="true">&#9662;</span>
         </button>
         <div id="labsMenuDropdown" class="labs-menu-dropdown" role="menu" hidden>
+          <div class="labs-menu-group-label">3D Inspection Labs</div>
           <a class="labs-menu-item" role="menuitem" href="./precap-3d-sim.html" title="Launch Live 3D Interactive Pre-Cap Microscope Simulator">
-            3D Pre-Cap Lab <span aria-hidden="true">↗</span>
+            <span class="labs-menu-copy"><strong>3D Pre-Cap Lab</strong><small>4 commodities · 22 defects &amp; disposition</small></span>
+            <span class="labs-menu-arrow" aria-hidden="true">↗</span>
           </a>
           <a class="labs-menu-item" role="menuitem" href="./wirebond-3d-lab.html" title="Launch Live 3D Wire-Bond Pull &amp; Ball-Shear Mechanics Lab (MIL-STD-883 TM 2011 / TM 2019)">
-            3D Wire-Bond Lab <span aria-hidden="true">↗</span>
+            <span class="labs-menu-copy"><strong>3D Wire-Bond Lab</strong><small>TM 2011 pull vectors &amp; ball-shear</small></span>
+            <span class="labs-menu-arrow" aria-hidden="true">↗</span>
           </a>
           <a class="labs-menu-item" role="menuitem" href="./xray-3d-lab.html" title="Launch Live 3D Real-Time X-Ray &amp; CT Laminography Inspection Lab (MIL-STD-883 TM 2012 / IPC-7095)">
-            3D X-Ray Lab <span aria-hidden="true">↗</span>
+            <span class="labs-menu-copy"><strong>3D X-Ray Lab</strong><small>TM 2012 / IPC-7095 radiography &amp; voiding</small></span>
+            <span class="labs-menu-arrow" aria-hidden="true">↗</span>
           </a>
+          <div class="labs-menu-divider" role="separator"></div>
+          <div class="labs-menu-group-label">Studio &amp; Mastery</div>
           <a class="labs-menu-item" role="menuitem" href="./ce-quiz.html" title="Open Component Engineering Interactive Quiz Arena &amp; High Scores">
-            CE Quiz Arena <span aria-hidden="true">↗</span>
+            <span class="labs-menu-copy"><strong>CE Quiz Arena</strong><small>120 EEE questions &amp; leaderboard</small></span>
+            <span class="labs-menu-arrow" aria-hidden="true">↗</span>
           </a>
           <a class="labs-menu-item" role="menuitem" href="./ecad-cross-probe/index.html" title="Open ECAD Cross-Probe Studio (BOM + Schematic + PBA)">
-            ECAD Studio <span aria-hidden="true">↗</span>
+            <span class="labs-menu-copy"><strong>ECAD Studio</strong><small>BOM ↔ Schematic PDF ↔ PBA</small></span>
+            <span class="labs-menu-arrow" aria-hidden="true">↗</span>
           </a>
         </div>
       </div>
-      <a class="source-link" href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">
-        Official DLA index <span aria-hidden="true">↗</span>
-      </a>
     </div>
   </header>
 
@@ -124,23 +129,172 @@
       </div>
 
       <nav class="primary-tabs" role="tablist" aria-label="Document finder sections">
-        <button id="tab-search" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-search" aria-selected="true" tabindex="0">Search all</button>
-        <button id="tab-dla" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">DLA documents</button>
-        <button id="tab-methods" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-methods" aria-selected="false" tabindex="-1">Test methods</button>
-        <button id="tab-standards" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-standards" aria-selected="false" tabindex="-1">IPC standards</button>
-        <button id="tab-jedec" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">JEDEC documents</button>
-        <button id="tab-nasa" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-nasa" aria-selected="false" tabindex="-1">NASA &amp; space</button>
-        <button id="tab-aerospace" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-aerospace" aria-selected="false" tabindex="-1">Aerospace &amp; DoD</button>
-        <button id="tab-automotive" class="primary-tab" data-tab-group="catalog" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">Automotive &amp; ESD</button>
-        <button id="tab-tools" class="primary-tab is-group-start" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">Tools &amp; audit</button>
-        <button id="tab-mlcc" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">MLCC designer</button>
-        <button id="tab-capmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">Cap datasheet</button>
-        <button id="tab-resmatrix" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-resmatrix" aria-selected="false" tabindex="-1">Resistors 55342</button>
-        <button id="tab-bomval" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-bomval" aria-selected="false" tabindex="-1">BOM validator</button>
-        <button id="tab-precap" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">Pre-cap visual</button>
-        <button id="tab-fa" class="primary-tab" data-tab-group="workbench" type="button" role="tab" aria-controls="panel-fa" aria-selected="false" tabindex="-1">Failure analysis</button>
-        <button id="tab-guides" class="primary-tab is-group-start" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">Reference &amp; guides</button>
-        <button id="tab-links" class="primary-tab" data-tab-group="workspace" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">My saved links</button>
+        <button id="tab-search" class="primary-tab nav-top-item nav-direct-tab" data-tab-group="search" data-tab-label="Search" type="button" role="tab" aria-controls="panel-search" aria-selected="true" tabindex="0">Search</button>
+
+        <div id="navGroupStandards" class="nav-dropdown">
+          <button id="navTriggerStandards" class="nav-dropdown-trigger nav-top-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navMenuStandards">
+            <span>Standards</span><span class="nav-group-active-badge" hidden></span><span class="nav-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="navMenuStandards" class="nav-dropdown-panel is-two-col" hidden>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Core Catalogs</div>
+              <button id="tab-dla" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="DLA" type="button" role="tab" aria-controls="panel-dla" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">DLA Documents</span>
+                <span class="nav-menu-item-desc">7,400+ MIL-PRF, MIL-STD &amp; SMD drawings</span>
+              </button>
+              <button id="tab-methods" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="Test Methods" type="button" role="tab" aria-controls="panel-methods" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Test Methods</span>
+                <span class="nav-menu-item-desc">426 MIL-STD-883, 750, 202, 810H, 461G &amp; DO-160G methods</span>
+              </button>
+              <button id="tab-standards" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="IPC" type="button" role="tab" aria-controls="panel-standards" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">IPC Standards</span>
+                <span class="nav-menu-item-desc">Curated IPC / J-STD PCB &amp; assembly lifecycle guide</span>
+              </button>
+              <button id="tab-jedec" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="JEDEC" type="button" role="tab" aria-controls="panel-jedec" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">JEDEC Documents</span>
+                <span class="nav-menu-item-desc">1,500+ semiconductor, memory &amp; reliability standards</span>
+              </button>
+            </div>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Domain Collections</div>
+              <button id="tab-nasa" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="NASA &amp; Space" type="button" role="tab" aria-controls="panel-nasa" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">NASA &amp; Space</span>
+                <span class="nav-menu-item-desc">All Standards, NEPP, EEE-INST-002 &amp; ESA/ECSS</span>
+              </button>
+              <button id="tab-aerospace" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="Aerospace" type="button" role="tab" aria-controls="panel-aerospace" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Aerospace &amp; DoD</span>
+                <span class="nav-menu-item-desc">ASSIST, SAE AS5553/AS9100 &amp; RTCA DO-160/254</span>
+              </button>
+              <button id="tab-automotive" class="primary-tab nav-menu-item" data-tab-group="catalog" data-tab-label="Automotive" type="button" role="tab" aria-controls="panel-automotive" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Automotive &amp; ESD</span>
+                <span class="nav-menu-item-desc">AEC-Q100/200, ISO 26262/16750 &amp; ANSI/ESD S20.20</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="navGroupTools" class="nav-dropdown">
+          <button id="navTriggerTools" class="nav-dropdown-trigger nav-top-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navMenuTools">
+            <span>Engineering Tools</span><span class="nav-group-active-badge" hidden></span><span class="nav-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="navMenuTools" class="nav-dropdown-panel is-two-col" hidden>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Audit, Stress &amp; Radiation</div>
+              <button id="tab-tools" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="Tools &amp; Audit" type="button" role="tab" aria-controls="panel-tools" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Tools &amp; Audit Suite</span>
+                <span class="nav-menu-item-desc">PIN Decoder, RFP Scanner, Pedigree Auditor, Batch PSDA, Radiation Margin, MSL &amp; Dossier</span>
+              </button>
+              <button id="tab-bomval" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="BOM Validator" type="button" role="tab" aria-controls="panel-bomval" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">BOM Validator</span>
+                <span class="nav-menu-item-desc">Auto-Fix PIN verifier, board traps, single-source QPL &amp; GIDEP/LTB alerts</span>
+              </button>
+            </div>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Passive Design &amp; QPL Matrices</div>
+              <button id="tab-mlcc" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="MLCC Designer" type="button" role="tab" aria-controls="panel-mlcc" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">MLCC Designer</span>
+                <span class="nav-menu-item-desc">0402–2220 physics, DC-bias, ESR &amp; MIL-STD-690 reliability</span>
+              </button>
+              <button id="tab-capmatrix" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="Cap Datasheet" type="button" role="tab" aria-controls="panel-capmatrix" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Cap Datasheet &amp; PDN</span>
+                <span class="nav-menu-item-desc">Multi-vendor QPL overlay, PDN WCA &amp; BOM consolidator</span>
+              </button>
+              <button id="tab-resmatrix" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="Resistors" type="button" role="tab" aria-controls="panel-resmatrix" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Resistors 55342 &amp; Foil</span>
+                <span class="nav-menu-item-desc">MIL-PRF-55342 / VPG Z-Foil matrix, R_crit &amp; WCCA</span>
+              </button>
+            </div>
+            <div class="nav-menu-footer">
+              <a class="nav-menu-link" href="./ecad-cross-probe/index.html">
+                <span class="nav-menu-item-title">ECAD Cross-Probe Studio <span aria-hidden="true">↗</span></span>
+                <span class="nav-menu-item-desc">BOM ↔ Schematic PDF ↔ PBA synchronized inspection</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div id="navGroupInspection" class="nav-dropdown">
+          <button id="navTriggerInspection" class="nav-dropdown-trigger nav-top-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navMenuInspection">
+            <span>Inspection &amp; FA</span><span class="nav-group-active-badge" hidden></span><span class="nav-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="navMenuInspection" class="nav-dropdown-panel" hidden>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Workbenches</div>
+              <button id="tab-precap" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="Pre-Cap Visual" type="button" role="tab" aria-controls="panel-precap" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Pre-Cap Visual Inspection</span>
+                <span class="nav-menu-item-desc">120 MIL-STD-883/750/38534 criteria &amp; optical plates</span>
+              </button>
+              <button id="tab-fa" class="primary-tab nav-menu-item" data-tab-group="workbench" data-tab-label="Failure Analysis" type="button" role="tab" aria-controls="panel-fa" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Failure Analysis &amp; 8D MRB</span>
+                <span class="nav-menu-item-desc">14 FA scenarios, Curve Tracer, C-SAM, RGA &amp; 8D dossier</span>
+              </button>
+              <div class="nav-menu-section-label nav-menu-sublabel">Interactive 3D Labs</div>
+              <a class="nav-menu-link" href="./precap-3d-sim.html">
+                <span class="nav-menu-item-title">3D Pre-Cap Microscope Lab <span aria-hidden="true">↗</span></span>
+                <span class="nav-menu-item-desc">4 commodities, 22 defects &amp; lot disposition</span>
+              </a>
+              <a class="nav-menu-link" href="./wirebond-3d-lab.html">
+                <span class="nav-menu-item-title">3D Wire-Bond Mechanics Lab <span aria-hidden="true">↗</span></span>
+                <span class="nav-menu-item-desc">TM 2011 bond-pull equilibrium &amp; ball-shear</span>
+              </a>
+              <a class="nav-menu-link" href="./xray-3d-lab.html">
+                <span class="nav-menu-item-title">3D X-Ray &amp; CT Lab <span aria-hidden="true">↗</span></span>
+                <span class="nav-menu-item-desc">TM 2012 / IPC-7095 radiography &amp; BGA voiding</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div id="navGroupGuides" class="nav-dropdown is-align-right">
+          <button id="navTriggerGuides" class="nav-dropdown-trigger nav-top-item" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="navMenuGuides">
+            <span>Reference &amp; Guides</span><span class="nav-group-active-badge" hidden></span><span class="nav-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="navMenuGuides" class="nav-dropdown-panel is-two-col" hidden>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Reference Hub</div>
+              <button id="tab-guides" class="primary-tab nav-menu-item" data-tab-group="workspace" data-tab-label="Cheat Sheets" type="button" role="tab" aria-controls="panel-guides" aria-selected="false" tabindex="-1">
+                <span class="nav-menu-item-title">Quick-Ref Cheat Sheets</span>
+                <span class="nav-menu-item-desc">Derating, solderability, MSL &amp; all 9 guide sections</span>
+              </button>
+              <div class="nav-menu-section-label nav-menu-sublabel">Direct Section Jumps</div>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="screeningGuidesSection">
+                <span class="nav-menu-item-title">MIL-PRF Screening &amp; Upscreening</span>
+                <span class="nav-menu-item-desc">17-spec QCI matrices &amp; SCD Delta Flow Builder</span>
+              </button>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="tutorialsSection">
+                <span class="nav-menu-item-title">Tutorials &amp; Playbooks (25)</span>
+                <span class="nav-menu-item-desc">DPA Metal, IPC-6012, Thermal T_J, Wirebond &amp; RHA</span>
+              </button>
+            </div>
+            <div class="nav-menu-col">
+              <div class="nav-menu-section-label">Tools &amp; Lookups</div>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="comparatorSection">
+                <span class="nav-menu-item-title">Spec Comparator &amp; Graph</span>
+                <span class="nav-menu-item-desc">Side-by-side deltas across 42 core specs</span>
+              </button>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="equivalencySection">
+                <span class="nav-menu-item-title">Equivalency Matrix</span>
+                <span class="nav-menu-item-desc">Cross-domain aerospace, DoD &amp; commercial equivalents</span>
+              </button>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="matcherSection">
+                <span class="nav-menu-item-title">Failure-Test Matcher</span>
+                <span class="nav-menu-item-desc">Match failure modes to exact MIL-STD methods</span>
+              </button>
+              <button type="button" class="nav-menu-item nav-guide-jump" data-nav-guide-section="glossarySection">
+                <span class="nav-menu-item-title">Acronym Glossary &amp; 3D Packages</span>
+                <span class="nav-menu-item-desc">103 hardware acronyms &amp; 35 3D packages</span>
+              </button>
+            </div>
+            <div class="nav-menu-footer">
+              <a class="nav-menu-link" href="./ce-quiz.html">
+                <span class="nav-menu-item-title">CE Quiz Arena <span aria-hidden="true">↗</span></span>
+                <span class="nav-menu-item-desc">120-question Component Engineering mastery challenge</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <button id="tab-links" class="primary-tab nav-top-item nav-direct-tab" data-tab-group="links" data-tab-label="Saved Links" type="button" role="tab" aria-controls="panel-links" aria-selected="false" tabindex="-1">Saved Links</button>
       </nav>
 
       <section id="recentDocsBar" class="recent-docs-bar" aria-label="Recently opened documents" hidden>
@@ -153,14 +307,13 @@
         <section class="global-search-panel" aria-labelledby="globalSearchHeading">
           <div class="ipc-library-heading">
             <div>
-              <p class="eyebrow results-eyebrow">CROSS-CATALOG SEARCH</p>
-              <h2 id="globalSearchHeading">Search every source</h2>
-              <p>Find DLA documents, MIL-STD-883/750/202 test methods, JEDEC listings, NASA and industry references, the curated IPC guide, and your saved links. Supports aliases (e.g. CDM, MSD, ENIG, PCB) and fuzzy typo fallback.</p>
+              <p class="eyebrow results-eyebrow">UNIFIED STANDARDS SEARCH</p>
+              <h2 id="globalSearchHeading">Search every catalog</h2>
+              <p>9,000+ DLA, MIL-STD Test Methods, JEDEC, NASA, IPC &amp; saved links — with acronym expansion and typo recovery.</p>
             </div>
             <div class="section-export-actions">
               <button id="exportGlobalCsv" class="export-button" type="button" disabled>Export CSV</button>
               <button id="copyGlobalMarkdown" class="export-button" type="button" disabled>Copy Markdown</button>
-              <a class="ipc-store-link" href="https://www.jedec.org/standards-documents" target="_blank" rel="noopener noreferrer">JEDEC catalog <span aria-hidden="true">↗</span></a>
             </div>
           </div>
           <div class="global-search-controls">
@@ -184,11 +337,18 @@
               <span aria-hidden="true">☆</span> Favorites <span id="globalFavoriteCount" class="favorite-count">0</span>
             </button>
           </div>
-          <p id="globalSearchFreshness" class="global-search-freshness" aria-live="polite"></p>
+          <div id="globalSearchSuggestions" class="global-search-suggestions" aria-label="Example searches">
+            <span>Try:</span>
+            <button type="button" class="global-search-chip" data-global-query="MIL-PRF-38535">MIL-PRF-38535</button>
+            <button type="button" class="global-search-chip" data-global-query="TM 2011">TM 2011</button>
+            <button type="button" class="global-search-chip" data-global-query="IPC-A-610">IPC-A-610</button>
+            <button type="button" class="global-search-chip" data-global-query="JESD22-A104">JESD22-A104</button>
+          </div>
           <p id="globalSearchCount" class="global-search-count" role="status" aria-live="polite">Enter a number or keyword to search all indexed sources.</p>
           <div id="globalSearchResults" class="global-search-results"></div>
           <button id="globalSearchLoadMore" class="load-more" type="button" hidden>Show more matches</button>
           <p id="globalSearchEmpty" class="global-search-empty" hidden>No matches. Try another term, change the source filter, or add a direct link in My saved links.</p>
+          <p id="globalSearchFreshness" class="global-search-freshness" aria-live="polite"></p>
         </section>
       </section>
 

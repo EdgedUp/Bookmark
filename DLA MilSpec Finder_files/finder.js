@@ -1356,12 +1356,71 @@
       renderPackageVisualizer();
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(renderPackage3dCanvas);
     }
+    syncNavGroupActiveState();
     if (activeTabId === 'tab-guides') syncUrlHash();
+  }
+
+  var GUIDE_SECTION_SHORT_LABELS = {
+    cheatSheetsSection: 'Cheat Sheets',
+    screeningGuidesSection: 'Screening',
+    equivalencySection: 'Equivalency',
+    comparatorSection: 'Comparator',
+    matcherSection: 'Test Matcher',
+    dlaAuthoritySection: 'DLA Authority',
+    glossarySection: 'Acronyms',
+    tutorialsSection: 'Tutorials',
+    packagesSection: '3D Packages'
+  };
+
+  function closeAllNavDropdowns(exceptDropdown) {
+    var dropdowns = document.querySelectorAll('.nav-dropdown');
+    Array.prototype.forEach.call(dropdowns, function (dd) {
+      if (exceptDropdown && dd === exceptDropdown) return;
+      var panel = dd.querySelector('.nav-dropdown-panel');
+      var trigger = dd.querySelector('.nav-dropdown-trigger');
+      if (panel) panel.hidden = true;
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      dd.classList.remove('is-open');
+    });
+    if (exceptDropdown !== 'labs') {
+      var lBtn = document.getElementById('labsMenuBtn');
+      var lDrop = document.getElementById('labsMenuDropdown');
+      if (lDrop) lDrop.hidden = true;
+      if (lBtn) lBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function syncNavGroupActiveState() {
+    var activeTabEl = document.getElementById(activeTabId);
+    var dropdowns = document.querySelectorAll('.nav-dropdown');
+    Array.prototype.forEach.call(dropdowns, function (dd) {
+      var trigger = dd.querySelector('.nav-dropdown-trigger');
+      var badge = dd.querySelector('.nav-group-active-badge');
+      var containsActive = Boolean(activeTabEl && dd.contains(activeTabEl));
+      if (trigger) trigger.classList.toggle('is-group-active', containsActive);
+      if (badge) {
+        if (containsActive && activeTabEl) {
+          var lbl = activeTabId === 'tab-guides'
+            ? (GUIDE_SECTION_SHORT_LABELS[activeGuideSection] || activeTabEl.getAttribute('data-tab-label') || 'Guides')
+            : (activeTabEl.getAttribute('data-tab-label') || activeTabEl.textContent.trim());
+          badge.textContent = lbl;
+          badge.hidden = false;
+        } else {
+          badge.textContent = '';
+          badge.hidden = true;
+        }
+      }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-guide-jump'), function (btn) {
+      var isJumpActive = activeTabId === 'tab-guides' && btn.getAttribute('data-nav-guide-section') === activeGuideSection;
+      btn.classList.toggle('is-active-jump', isJumpActive);
+    });
   }
 
   function activatePrimaryTab(tabId, focusTab) {
     activeTabId = tabId;
     document.body.classList.toggle('is-capmatrix-wide', tabId === 'tab-capmatrix' || tabId === 'tab-resmatrix' || tabId === 'tab-bomval');
+    closeAllNavDropdowns();
     primaryTabs.forEach(function (tab) {
       var selected = tab.id === tabId;
       tab.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -1369,6 +1428,7 @@
       document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
       if (selected && focusTab) tab.focus();
     });
+    syncNavGroupActiveState();
     var initPromise = ensureTabInitialized(tabId);
     if (tabId === 'tab-search' && globalSearchIndexDirty) {
       renderGlobalSearch();
@@ -2484,6 +2544,7 @@
   var labsMenuDropdown = document.getElementById('labsMenuDropdown');
   if (labsMenuBtn && labsMenuDropdown) {
     function setLabsMenuOpen(open) {
+      if (open) closeAllNavDropdowns('labs');
       labsMenuDropdown.hidden = !open;
       labsMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
@@ -2506,6 +2567,159 @@
       }
     });
   }
+
+  var navDropdowns = Array.prototype.slice.call(document.querySelectorAll('.nav-dropdown'));
+  var navTopItems = Array.prototype.slice.call(document.querySelectorAll('.nav-top-item'));
+
+  function openNavDropdown(dd) {
+    if (!dd) return;
+    closeAllNavDropdowns(dd);
+    var panel = dd.querySelector('.nav-dropdown-panel');
+    var trigger = dd.querySelector('.nav-dropdown-trigger');
+    if (panel) panel.hidden = false;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    dd.classList.add('is-open');
+  }
+
+  function getDropdownFocusables(panel) {
+    return panel ? Array.prototype.slice.call(panel.querySelectorAll('.nav-menu-item, .nav-menu-link')) : [];
+  }
+
+  navDropdowns.forEach(function (dd) {
+    var trigger = dd.querySelector('.nav-dropdown-trigger');
+    var panel = dd.querySelector('.nav-dropdown-panel');
+    if (!trigger || !panel) return;
+    var openTimer = null;
+    var closeTimer = null;
+
+    function clearTimers() {
+      if (openTimer) { clearTimeout(openTimer); openTimer = null; }
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+    }
+
+    trigger.addEventListener('click', function (e) {
+      e.stopPropagation();
+      clearTimers();
+      if (panel.hidden) openNavDropdown(dd);
+      else closeAllNavDropdowns();
+    });
+
+    dd.addEventListener('pointerenter', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 960px)').matches) return;
+      clearTimeout(closeTimer);
+      closeTimer = null;
+      openTimer = setTimeout(function () {
+        openNavDropdown(dd);
+      }, 110);
+    });
+
+    dd.addEventListener('pointerleave', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 960px)').matches) return;
+      clearTimeout(openTimer);
+      openTimer = null;
+      closeTimer = setTimeout(function () {
+        panel.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        dd.classList.remove('is-open');
+      }, 180);
+    });
+
+    trigger.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        clearTimers();
+        openNavDropdown(dd);
+        var items = getDropdownFocusables(panel);
+        if (items.length) items[0].focus();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        clearTimers();
+        if (panel.hidden) {
+          openNavDropdown(dd);
+          var list = getDropdownFocusables(panel);
+          if (list.length) list[0].focus();
+        } else {
+          closeAllNavDropdowns();
+        }
+      }
+    });
+
+    panel.addEventListener('keydown', function (e) {
+      var items = getDropdownFocusables(panel);
+      if (!items.length) return;
+      var idx = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(idx + 1 + items.length) % items.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(idx - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAllNavDropdowns();
+        trigger.focus();
+      }
+    });
+  });
+
+  navTopItems.forEach(function (item) {
+    item.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      var idx = navTopItems.indexOf(item);
+      if (e.key === 'Home') idx = 0;
+      else if (e.key === 'End') idx = navTopItems.length - 1;
+      else idx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + navTopItems.length) % navTopItems.length;
+      closeAllNavDropdowns();
+      navTopItems[idx].focus();
+    });
+  });
+
+  document.addEventListener('click', function (e) {
+    var openPanel = document.querySelector('.nav-dropdown.is-open');
+    if (openPanel && !openPanel.contains(e.target)) {
+      closeAllNavDropdowns();
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      var openDropdown = document.querySelector('.nav-dropdown.is-open');
+      if (openDropdown) {
+        var openTrigger = openDropdown.querySelector('.nav-dropdown-trigger');
+        closeAllNavDropdowns();
+        if (openTrigger) openTrigger.focus();
+      }
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.nav-guide-jump'), function (btn) {
+    btn.addEventListener('click', function () {
+      var sectionId = btn.getAttribute('data-nav-guide-section');
+      closeAllNavDropdowns();
+      Promise.resolve(activatePrimaryTab('tab-guides', false)).then(function () {
+        if (sectionId) activateGuideSection(sectionId, false);
+      });
+    });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.global-search-chip'), function (chip) {
+    chip.addEventListener('click', function () {
+      var q = chip.getAttribute('data-global-query') || chip.textContent.trim();
+      globalSearchInput.value = q;
+      globalVisibleLimit = PAGE_SIZE;
+      renderGlobalSearch();
+      globalSearchInput.focus();
+    });
+  });
   var tutorialFilterEl = document.getElementById('tutorialFilterInput');
   if (tutorialFilterEl) {
     tutorialFilterEl.addEventListener('input', function () {
@@ -2589,15 +2803,6 @@
 
   primaryTabs.forEach(function (tab) {
     tab.addEventListener('click', function () { activatePrimaryTab(tab.id, false); });
-    tab.addEventListener('keydown', function (event) {
-      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
-      event.preventDefault();
-      var index = primaryTabs.indexOf(tab);
-      if (event.key === 'Home') index = 0;
-      else if (event.key === 'End') index = primaryTabs.length - 1;
-      else index = (index + (event.key === 'ArrowRight' ? 1 : -1) + primaryTabs.length) % primaryTabs.length;
-      activatePrimaryTab(primaryTabs[index].id, true);
-    });
   });
 
   // Debounced search inputs for responsive typing over 9,000+ records

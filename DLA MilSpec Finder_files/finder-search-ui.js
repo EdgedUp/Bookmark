@@ -306,6 +306,8 @@
       var showGlobalFavorites = getShowGlobalFavorites();
       var globalVisibleLimit = getGlobalVisibleLimit();
       document.getElementById('globalFavoritesToggle').setAttribute('aria-pressed', showGlobalFavorites ? 'true' : 'false');
+      var sug = document.getElementById('globalSearchSuggestions');
+      if (sug) sug.hidden = Boolean(query || showGlobalFavorites);
       results.replaceChildren();
 
       if (!query && !showGlobalFavorites) {
