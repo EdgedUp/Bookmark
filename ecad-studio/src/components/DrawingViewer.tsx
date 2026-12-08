@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useCrossProbeStore } from '../store/useCrossProbeStore';
+import { selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { PdfMatch } from '../types/ecad';
 import { runRasterPageOcr } from '../utils/ocrFallback';
 
@@ -47,12 +47,12 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
   const comparePdfBytes = useCrossProbeStore((s) => s.comparePdfBytes[docType]);
   const visualDiffMode = useCrossProbeStore((s) => s.visualDiffMode[docType]);
   const tracePath = useCrossProbeStore((s) => s.tracePath);
-  const schematicDnpInput = useCrossProbeStore((s) => s.schematicDnpInput);
   const showDnpOverlay = useCrossProbeStore((s) => s.showDnpOverlay);
   const activeMatchIndex = useCrossProbeStore((s) =>
     docType === 'schematic' ? s.activeSchematicMatchIndex : s.activePbaMatchIndex
   );
 
+  const dnpAudit = useCrossProbeStore(selectDnpAudit);
   const selectRefDes = useCrossProbeStore((s) => s.selectRefDes);
   const setHoveredRefDes = useCrossProbeStore((s) => s.setHoveredRefDes);
   const stepMatch = useCrossProbeStore((s) => s.stepMatch);
@@ -67,7 +67,6 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
   const loadDemoComparePdf = useCrossProbeStore((s) => s.loadDemoComparePdf);
   const setVisualDiffMode = useCrossProbeStore((s) => s.setVisualDiffMode);
   const clearComparePdf = useCrossProbeStore((s) => s.clearComparePdf);
-  const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
   const mergeOcrMatches = useCrossProbeStore((s) => s.mergeOcrMatches);
   const setStatusMessage = useCrossProbeStore((s) => s.setStatusMessage);
   const focusOrphan = useCrossProbeStore((s) => s.focusOrphan);
@@ -453,11 +452,6 @@ export const DrawingViewer: React.FC<DrawingViewerProps> = ({ docType, title }) 
     if (docType !== 'schematic' || !activeNet || !index?.nets[activeNet]) return [];
     return index.nets[activeNet].filter((n) => n.page === currentPage);
   }, [docType, activeNet, index, currentPage]);
-
-  const dnpAudit = useMemo(
-    () => computeDnpAudit(),
-    [computeDnpAudit, bomRows, schematicDnpInput, index]
-  );
 
   const dnpStatusByRef = useMemo(() => {
     const map = new Map<string, string>();

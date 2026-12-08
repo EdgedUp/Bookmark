@@ -16,15 +16,21 @@ import type {
 } from '../types/ecad';
 import { buildDemoBaselineBomRows, computeBomDiff } from '../utils/bomDiff';
 import { computeBomReconciliation } from '../utils/bomReconciler';
-import { parseBomFile, parseBomMatrix } from '../utils/bomParser';
+import { parseBomFile, parseBomMatrix, parseBomText } from '../utils/bomParser';
 import { buildDemoComparePdf, generateDemoPackage } from '../utils/demoGenerator';
 import { computeDnpAudit } from '../utils/dnpVerifier';
 import { DEFAULT_EXCLUSION_ZONES, indexPdfDocument } from '../utils/pdfIndexer';
 import {
   buildWorkspaceJson,
+  deleteNamedSession,
+  listNamedSessions,
+  loadNamedSession,
   loadSessionFromIndexedDb,
   parseWorkspaceJson,
+  saveNamedSession,
   saveSessionToIndexedDb,
+  type NamedSessionMeta,
+  type SavedSessionPayload,
 } from '../utils/persistence';
 
 export interface CrossProbeState {
@@ -34,6 +40,9 @@ export interface CrossProbeState {
   bomHeaderRowIndex: number;
   bomHeaders: string[];
   bomMapping: BomColumnMapping;
+  bomSheetNames: string[];
+  bomActiveSheetName: string | null;
+  bomSheetsByName: Record<string, unknown[][]>;
   refDesToRowId: Record<string, string>;
   findNumberToRowIds: Record<string, string[]>;
 
@@ -88,8 +97,14 @@ export interface CrossProbeState {
   auditModalOpen: boolean;
   mappingDrawerOpen: boolean;
   statusMessage: string | null;
+  storageWarning: string | null;
+  savedSessions: NamedSessionMeta[];
+  activeSessionId: string | null;
+  activeSessionName: string | null;
 
   loadBomFile: (file: File) => Promise<void>;
+  loadBomFromText: (rawText: string, fileName?: string) => Promise<void>;
+  selectBomSheet: (sheetName: string) => Promise<void>;
   updateBomMapping: (headerRowIndex: number, mapping: BomColumnMapping) => Promise<void>;
   loadPdfFile: (docType: 'schematic' | 'pba', file: File) => Promise<void>;
   loadDemoPackage: () => Promise<void>;
@@ -134,6 +149,11 @@ export interface CrossProbeState {
   setAuditModalOpen: (open: boolean) => void;
   setMappingDrawerOpen: (open: boolean) => void;
   setStatusMessage: (msg: string | null) => void;
+  dismissStorageWarning: () => void;
+  refreshSavedSessions: () => Promise<void>;
+  saveCurrentAsNamedSession: (name: string) => Promise<void>;
+  loadNamedProjectSession: (id: string) => Promise<void>;
+  deleteNamedProjectSession: (id: string) => Promise<void>;
   mergeOcrMatches: (docType: 'schematic' | 'pba', matches: PdfMatch[]) => void;
   exportWorkspaceJson: () => string;
   importWorkspaceJson: (raw: string) => Promise<void>;
@@ -150,8 +170,107 @@ const EMPTY_MAPPING: BomColumnMapping = {
   manufacturer: null,
 };
 
-function persistCurrent(state: CrossProbeState) {
-  void saveSessionToIndexedDb({
+export function buildAuditReport(
+  bomRows: BomRow[],
+  schematicIndex: PdfIndexResult | null,
+  pbaIndex: PdfIndexResult | null
+): AuditReport {
+  const missingInSchematic: AuditReport['missingInSchematic'] = [];
+  const missingInPba: AuditReport['missingInPba'] = [];
+  let totalDiscreteRefDes = 0;
+  let matchedInBothCount = 0;
+
+  for (const row of bomRows) {
+    for (const rd of row.refDesList) {
+      totalDiscreteRefDes += 1;
+      const inSch = Boolean(schematicIndex?.byParentRefDes[rd]?.length);
+      const inPba =
+        Boolean(pbaIndex?.byParentRefDes[rd]?.length) ||
+        Boolean(row.findNumber && pbaIndex?.byFindNumber[row.findNumber.toUpperCase()]?.length);
+      if (schematicIndex && !inSch) {
+        missingInSchematic.push({ rowId: row.id, refDes: rd, partNumber: row.partNumber });
+      }
+      if (pbaIndex && !inPba) {
+        missingInPba.push({ rowId: row.id, refDes: rd, partNumber: row.partNumber });
+      }
+      if (inSch && inPba) matchedInBothCount += 1;
+    }
+  }
+
+  return {
+    totalBomRows: bomRows.length,
+    totalDiscreteRefDes,
+    matchedInBothCount,
+    missingInSchematic,
+    missingInPba,
+    orphanInSchematic: schematicIndex?.orphanTokens ?? [],
+    orphanInPba: pbaIndex?.orphanTokens ?? [],
+    reconciliation: computeBomReconciliation(bomRows, pbaIndex),
+  };
+}
+
+let lastAuditCache: {
+  bomRows: BomRow[];
+  schematicIndex: PdfIndexResult | null;
+  pbaIndex: PdfIndexResult | null;
+  result: AuditReport;
+} | null = null;
+
+export function selectAuditReport(state: CrossProbeState): AuditReport {
+  if (
+    lastAuditCache &&
+    lastAuditCache.bomRows === state.bomRows &&
+    lastAuditCache.schematicIndex === state.schematicIndex &&
+    lastAuditCache.pbaIndex === state.pbaIndex
+  ) {
+    return lastAuditCache.result;
+  }
+  const result = buildAuditReport(state.bomRows, state.schematicIndex, state.pbaIndex);
+  lastAuditCache = {
+    bomRows: state.bomRows,
+    schematicIndex: state.schematicIndex,
+    pbaIndex: state.pbaIndex,
+    result,
+  };
+  return result;
+}
+
+let lastDnpCache: {
+  schematicDnpInput: string;
+  bomRows: BomRow[];
+  schematicIndex: PdfIndexResult | null;
+  pbaIndex: PdfIndexResult | null;
+  result: DnpAuditReport;
+} | null = null;
+
+export function selectDnpAudit(state: CrossProbeState): DnpAuditReport {
+  if (
+    lastDnpCache &&
+    lastDnpCache.schematicDnpInput === state.schematicDnpInput &&
+    lastDnpCache.bomRows === state.bomRows &&
+    lastDnpCache.schematicIndex === state.schematicIndex &&
+    lastDnpCache.pbaIndex === state.pbaIndex
+  ) {
+    return lastDnpCache.result;
+  }
+  const result = computeDnpAudit(
+    state.schematicDnpInput,
+    state.bomRows,
+    state.schematicIndex,
+    state.pbaIndex
+  );
+  lastDnpCache = {
+    schematicDnpInput: state.schematicDnpInput,
+    bomRows: state.bomRows,
+    schematicIndex: state.schematicIndex,
+    pbaIndex: state.pbaIndex,
+    result,
+  };
+  return result;
+}
+
+function buildSavedPayload(state: CrossProbeState): SavedSessionPayload {
+  return {
     bom: state.bomFileName
       ? {
           fileName: state.bomFileName,
@@ -168,7 +287,83 @@ function persistCurrent(state: CrossProbeState) {
       state.pbaFileName && state.pbaPdfBytes
         ? { fileName: state.pbaFileName, pdfBytes: state.pbaPdfBytes }
         : null,
+  };
+}
+
+function persistCurrent(state: CrossProbeState) {
+  const payload = buildSavedPayload(state);
+  void saveSessionToIndexedDb(payload).then((res) => {
+    if (!res.ok) {
+      useCrossProbeStore.setState({
+        storageWarning: res.quotaExceeded
+          ? 'Browser storage quota exceeded — large PDFs/BOM could not be auto-saved locally. Export a portable .json workspace package or delete old Projects sessions.'
+          : `Could not persist local IndexedDB session: ${res.error || 'unknown storage error'}`,
+      });
+    } else if (useCrossProbeStore.getState().storageWarning) {
+      useCrossProbeStore.setState({ storageWarning: null });
+    }
   });
+}
+
+async function applyParsedBomToStore(
+  parsed: ReturnType<typeof parseBomMatrix>,
+  set: (partial: Partial<CrossProbeState>) => void,
+  get: () => CrossProbeState
+) {
+  const prev = get();
+  const nextEcoDiff =
+    prev.baselineBomRows.length > 0 && !prev.compareRevisedBomFileName
+      ? computeBomDiff(prev.baselineBomRows, parsed.rows)
+      : prev.ecoDiff;
+  const sheetNames = parsed.sheetNames || (parsed.activeSheetName ? [parsed.activeSheetName] : []);
+  const activeSheetName = parsed.activeSheetName || sheetNames[0] || null;
+  const sheetsByName = parsed.sheetsByName || (activeSheetName ? { [activeSheetName]: parsed.rawMatrix } : {});
+  set({
+    bomFileName: parsed.fileName,
+    bomRows: parsed.rows,
+    rawBomMatrix: parsed.rawMatrix,
+    bomHeaderRowIndex: parsed.headerRowIndex,
+    bomHeaders: parsed.headers,
+    bomMapping: parsed.mapping,
+    bomSheetNames: sheetNames,
+    bomActiveSheetName: activeSheetName,
+    bomSheetsByName: sheetsByName,
+    refDesToRowId: parsed.refDesToRowId,
+    findNumberToRowIds: parsed.findNumberToRowIds,
+    ecoDiff: nextEcoDiff,
+    selectedBomRowId: null,
+    activeRefDes: null,
+    activeSubUnit: null,
+    statusMessage: `Loaded BOM: ${parsed.rows.length} line items from ${parsed.fileName}${
+      sheetNames.length > 1 && activeSheetName ? ` (sheet "${activeSheetName}")` : ''
+    }`,
+  });
+
+  const st = get();
+  const baseZones = st.excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
+  const tasks: Promise<void>[] = [];
+  if (st.schematicPdfBytes && st.schematicFileName) {
+    tasks.push(
+      indexPdfDocument(st.schematicPdfBytes, parsed.rows, {
+        docType: 'schematic',
+        fileName: st.schematicFileName,
+        excludeZones: [...baseZones, ...st.customExclusionZones.schematic],
+        onProgress: (pct) => set({ schematicProgress: pct }),
+      }).then((idx) => set({ schematicIndex: idx, schematicProgress: null }))
+    );
+  }
+  if (st.pbaPdfBytes && st.pbaFileName) {
+    tasks.push(
+      indexPdfDocument(st.pbaPdfBytes, parsed.rows, {
+        docType: 'pba',
+        fileName: st.pbaFileName,
+        excludeZones: [...baseZones, ...st.customExclusionZones.pba],
+        onProgress: (pct) => set({ pbaProgress: pct }),
+      }).then((idx) => set({ pbaIndex: idx, pbaProgress: null }))
+    );
+  }
+  await Promise.all(tasks);
+  persistCurrent(get());
 }
 
 export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
@@ -178,6 +373,9 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   bomHeaderRowIndex: 0,
   bomHeaders: [],
   bomMapping: EMPTY_MAPPING,
+  bomSheetNames: [],
+  bomActiveSheetName: null,
+  bomSheetsByName: {},
   refDesToRowId: {},
   findNumberToRowIds: {},
 
@@ -232,39 +430,54 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   auditModalOpen: false,
   mappingDrawerOpen: false,
   statusMessage: null,
+  storageWarning: null,
+  savedSessions: [],
+  activeSessionId: null,
+  activeSessionName: null,
 
   loadBomFile: async (file) => {
     const parsed = await parseBomFile(file);
-    const prev = get();
+    await applyParsedBomToStore(parsed, set, get);
+  },
+
+  loadBomFromText: async (rawText, fileName = 'active-project-bom.csv') => {
+    const parsed = parseBomText(rawText, fileName);
+    await applyParsedBomToStore(parsed, set, get);
+  },
+
+  selectBomSheet: async (sheetName) => {
+    const st = get();
+    if (!st.bomFileName || !st.bomSheetsByName[sheetName]) return;
+    const matrix = st.bomSheetsByName[sheetName];
+    const parsed = parseBomMatrix(matrix, st.bomFileName);
     const nextEcoDiff =
-      prev.baselineBomRows.length > 0 && !prev.compareRevisedBomFileName
-        ? computeBomDiff(prev.baselineBomRows, parsed.rows)
-        : prev.ecoDiff;
+      st.baselineBomRows.length > 0 && !st.compareRevisedBomFileName
+        ? computeBomDiff(st.baselineBomRows, parsed.rows)
+        : st.ecoDiff;
     set({
-      bomFileName: parsed.fileName,
       bomRows: parsed.rows,
       rawBomMatrix: parsed.rawMatrix,
       bomHeaderRowIndex: parsed.headerRowIndex,
       bomHeaders: parsed.headers,
       bomMapping: parsed.mapping,
+      bomActiveSheetName: sheetName,
       refDesToRowId: parsed.refDesToRowId,
       findNumberToRowIds: parsed.findNumberToRowIds,
       ecoDiff: nextEcoDiff,
       selectedBomRowId: null,
       activeRefDes: null,
       activeSubUnit: null,
-      statusMessage: `Loaded BOM: ${parsed.rows.length} line items from ${parsed.fileName}`,
+      statusMessage: `Switched BOM sheet to "${sheetName}": ${parsed.rows.length} line items`,
     });
 
-    const st = get();
-    const excludeZones = st.excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
+    const baseZones = st.excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
     const tasks: Promise<void>[] = [];
     if (st.schematicPdfBytes && st.schematicFileName) {
       tasks.push(
         indexPdfDocument(st.schematicPdfBytes, parsed.rows, {
           docType: 'schematic',
           fileName: st.schematicFileName,
-          excludeZones,
+          excludeZones: [...baseZones, ...st.customExclusionZones.schematic],
           onProgress: (pct) => set({ schematicProgress: pct }),
         }).then((idx) => set({ schematicIndex: idx, schematicProgress: null }))
       );
@@ -274,7 +487,7 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
         indexPdfDocument(st.pbaPdfBytes, parsed.rows, {
           docType: 'pba',
           fileName: st.pbaFileName,
-          excludeZones,
+          excludeZones: [...baseZones, ...st.customExclusionZones.pba],
           onProgress: (pct) => set({ pbaProgress: pct }),
         }).then((idx) => set({ pbaIndex: idx, pbaProgress: null }))
       );
@@ -298,14 +511,14 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
       statusMessage: `Updated BOM mapping: ${parsed.rows.length} items`,
     });
 
-    const excludeZones = st.excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
+    const baseZones = st.excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
     const tasks: Promise<void>[] = [];
     if (st.schematicPdfBytes && st.schematicFileName) {
       tasks.push(
         indexPdfDocument(st.schematicPdfBytes, parsed.rows, {
           docType: 'schematic',
           fileName: st.schematicFileName,
-          excludeZones,
+          excludeZones: [...baseZones, ...st.customExclusionZones.schematic],
           onProgress: (pct) => set({ schematicProgress: pct }),
         }).then((idx) => set({ schematicIndex: idx, schematicProgress: null }))
       );
@@ -315,7 +528,7 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
         indexPdfDocument(st.pbaPdfBytes, parsed.rows, {
           docType: 'pba',
           fileName: st.pbaFileName,
-          excludeZones,
+          excludeZones: [...baseZones, ...st.customExclusionZones.pba],
           onProgress: (pct) => set({ pbaProgress: pct }),
         }).then((idx) => set({ pbaIndex: idx, pbaProgress: null }))
       );
@@ -385,6 +598,9 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
       bomHeaderRowIndex: demo.bom.headerRowIndex,
       bomHeaders: demo.bom.headers,
       bomMapping: demo.bom.mapping,
+      bomSheetNames: ['Parts List'],
+      bomActiveSheetName: 'Parts List',
+      bomSheetsByName: { 'Parts List': demo.bom.rawMatrix },
       refDesToRowId: demo.bom.refDesToRowId,
       findNumberToRowIds: demo.bom.findNumberToRowIds,
       schematicFileName: demo.schematicFileName,
@@ -755,10 +971,7 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   setSchematicDnpInput: (raw) => set({ schematicDnpInput: raw }),
   setDnpModalOpen: (open) => set({ dnpModalOpen: open }),
   setShowDnpOverlay: (show) => set({ showDnpOverlay: show }),
-  computeDnpAudit: () => {
-    const st = get();
-    return computeDnpAudit(st.schematicDnpInput, st.bomRows, st.schematicIndex, st.pbaIndex);
-  },
+  computeDnpAudit: () => selectDnpAudit(get()),
 
   setAuditModalOpen: (open) => set({ auditModalOpen: open }),
   setMappingDrawerOpen: (open) => set({ mappingDrawerOpen: open }),
@@ -838,6 +1051,9 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
       bomHeaderRowIndex: parsedBom?.headerRowIndex ?? 0,
       bomHeaders: parsedBom?.headers ?? [],
       bomMapping: parsedBom?.mapping ?? EMPTY_MAPPING,
+      bomSheetNames: parsedBom ? ['Sheet 1'] : [],
+      bomActiveSheetName: parsedBom ? 'Sheet 1' : null,
+      bomSheetsByName: parsedBom ? { 'Sheet 1': parsedBom.rawMatrix } : {},
       refDesToRowId: parsedBom?.refDesToRowId ?? {},
       findNumberToRowIds: parsedBom?.findNumberToRowIds ?? {},
       schematicFileName: payload.schematic?.fileName ?? null,
@@ -854,8 +1070,109 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
     persistCurrent(get());
   },
 
+  dismissStorageWarning: () => set({ storageWarning: null }),
+
+  refreshSavedSessions: async () => {
+    const list = await listNamedSessions();
+    set({ savedSessions: list });
+  },
+
+  saveCurrentAsNamedSession: async (name) => {
+    const payload = buildSavedPayload(get());
+    const res = await saveNamedSession(name, payload);
+    if (!res.ok) {
+      set({
+        storageWarning: res.quotaExceeded
+          ? 'Browser storage quota exceeded — could not save named session. Export a portable .json workspace or delete old Projects sessions.'
+          : `Failed to save named project session: ${res.error || 'unknown error'}`,
+      });
+      return;
+    }
+    const list = await listNamedSessions();
+    set({
+      savedSessions: list,
+      activeSessionId: res.meta?.id ?? null,
+      activeSessionName: res.meta?.name ?? name,
+      storageWarning: null,
+      statusMessage: `Saved project session "${res.meta?.name || name}" to IndexedDB.`,
+    });
+  },
+
+  loadNamedProjectSession: async (id) => {
+    const saved = await loadNamedSession(id);
+    if (!saved) {
+      set({ statusMessage: 'Could not load selected project session.' });
+      return;
+    }
+    const excludeZones = get().excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
+    const parsedBom = saved.bom
+      ? parseBomMatrix(saved.bom.rawMatrix, saved.bom.fileName, saved.bom.headerRowIndex, saved.bom.mapping)
+      : null;
+
+    const [schIdx, pbaIdx] = await Promise.all([
+      saved.schematic
+        ? indexPdfDocument(saved.schematic.pdfBytes, parsedBom?.rows ?? [], {
+            docType: 'schematic',
+            fileName: saved.schematic.fileName,
+            excludeZones,
+          })
+        : Promise.resolve(null),
+      saved.pba
+        ? indexPdfDocument(saved.pba.pdfBytes, parsedBom?.rows ?? [], {
+            docType: 'pba',
+            fileName: saved.pba.fileName,
+            excludeZones,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const meta = get().savedSessions.find((s) => s.id === id);
+    set({
+      bomFileName: parsedBom?.fileName ?? null,
+      bomRows: parsedBom?.rows ?? [],
+      rawBomMatrix: parsedBom?.rawMatrix ?? [],
+      bomHeaderRowIndex: parsedBom?.headerRowIndex ?? 0,
+      bomHeaders: parsedBom?.headers ?? [],
+      bomMapping: parsedBom?.mapping ?? EMPTY_MAPPING,
+      bomSheetNames: parsedBom ? ['Sheet 1'] : [],
+      bomActiveSheetName: parsedBom ? 'Sheet 1' : null,
+      bomSheetsByName: parsedBom ? { 'Sheet 1': parsedBom.rawMatrix } : {},
+      refDesToRowId: parsedBom?.refDesToRowId ?? {},
+      findNumberToRowIds: parsedBom?.findNumberToRowIds ?? {},
+      schematicFileName: saved.schematic?.fileName ?? null,
+      schematicPdfBytes: saved.schematic?.pdfBytes ?? null,
+      schematicIndex: schIdx,
+      pbaFileName: saved.pba?.fileName ?? null,
+      pbaPdfBytes: saved.pba?.pdfBytes ?? null,
+      pbaIndex: pbaIdx,
+      selectedBomRowId: null,
+      activeRefDes: null,
+      activeSubUnit: null,
+      activeSessionId: id,
+      activeSessionName: meta?.name ?? null,
+      statusMessage: `Loaded project session "${meta?.name || id}".`,
+    });
+    persistCurrent(get());
+  },
+
+  deleteNamedProjectSession: async (id) => {
+    await deleteNamedSession(id);
+    const list = await listNamedSessions();
+    const st = get();
+    set({
+      savedSessions: list,
+      activeSessionId: st.activeSessionId === id ? null : st.activeSessionId,
+      activeSessionName: st.activeSessionId === id ? null : st.activeSessionName,
+      statusMessage: 'Deleted named project session.',
+    });
+  },
+
   restoreFromIndexedDb: async () => {
-    const saved = await loadSessionFromIndexedDb();
+    const [saved, sessionsList] = await Promise.all([
+      loadSessionFromIndexedDb(),
+      listNamedSessions(),
+    ]);
+    set({ savedSessions: sessionsList });
     if (!saved || (!saved.bom && !saved.schematic && !saved.pba)) return;
     const excludeZones = get().excludeTitleBlock ? DEFAULT_EXCLUSION_ZONES : [];
     const parsedBom = saved.bom
@@ -886,6 +1203,9 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
       bomHeaderRowIndex: parsedBom?.headerRowIndex ?? 0,
       bomHeaders: parsedBom?.headers ?? [],
       bomMapping: parsedBom?.mapping ?? EMPTY_MAPPING,
+      bomSheetNames: parsedBom ? ['Sheet 1'] : [],
+      bomActiveSheetName: parsedBom ? 'Sheet 1' : null,
+      bomSheetsByName: parsedBom ? { 'Sheet 1': parsedBom.rawMatrix } : {},
       refDesToRowId: parsedBom?.refDesToRowId ?? {},
       findNumberToRowIds: parsedBom?.findNumberToRowIds ?? {},
       schematicFileName: saved.schematic?.fileName ?? null,
@@ -898,39 +1218,5 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
     });
   },
 
-  computeAuditReport: () => {
-    const st = get();
-    const missingInSchematic: AuditReport['missingInSchematic'] = [];
-    const missingInPba: AuditReport['missingInPba'] = [];
-    let totalDiscreteRefDes = 0;
-    let matchedInBothCount = 0;
-
-    for (const row of st.bomRows) {
-      for (const rd of row.refDesList) {
-        totalDiscreteRefDes += 1;
-        const inSch = Boolean(st.schematicIndex?.byParentRefDes[rd]?.length);
-        const inPba =
-          Boolean(st.pbaIndex?.byParentRefDes[rd]?.length) ||
-          Boolean(row.findNumber && st.pbaIndex?.byFindNumber[row.findNumber.toUpperCase()]?.length);
-        if (st.schematicIndex && !inSch) {
-          missingInSchematic.push({ rowId: row.id, refDes: rd, partNumber: row.partNumber });
-        }
-        if (st.pbaIndex && !inPba) {
-          missingInPba.push({ rowId: row.id, refDes: rd, partNumber: row.partNumber });
-        }
-        if (inSch && inPba) matchedInBothCount += 1;
-      }
-    }
-
-    return {
-      totalBomRows: st.bomRows.length,
-      totalDiscreteRefDes,
-      matchedInBothCount,
-      missingInSchematic,
-      missingInPba,
-      orphanInSchematic: st.schematicIndex?.orphanTokens ?? [],
-      orphanInPba: st.pbaIndex?.orphanTokens ?? [],
-      reconciliation: computeBomReconciliation(st.bomRows, st.pbaIndex),
-    };
-  },
+  computeAuditReport: () => selectAuditReport(get()),
 }));

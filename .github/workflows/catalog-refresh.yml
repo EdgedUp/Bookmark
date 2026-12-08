@@ -1,0 +1,79 @@
+name: Scheduled Catalog Refresh
+
+on:
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run refresh and report diff stats without opening a pull request'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-catalogs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Export baseline catalog snapshots
+        run: |
+          node scripts/refresh-catalogs.mjs --export-json /tmp/catalog-before
+          node scripts/refresh-catalogs.mjs --snapshot-summary
+
+      - name: Refresh NASA All Standards catalog
+        run: |
+          node scripts/refresh-catalogs.mjs --fetch-nasa
+          node scripts/sync-sw.mjs
+
+      - name: Compute catalog diff stats & verify build integrity
+        run: |
+          node scripts/refresh-catalogs.mjs --export-json /tmp/catalog-after
+          node scripts/refresh-catalogs.mjs --diff-stats /tmp/catalog-before /tmp/catalog-after --markdown /tmp/catalog-diff.md
+          cat /tmp/catalog-diff.md
+          node scripts/sync-sw.mjs --check
+          node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
+
+      - name: Check for catalog changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update Catalog Refresh Pull Request
+        if: steps.changes.outputs.changed == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/monthly-catalog-refresh"
+          git checkout -B "$BRANCH"
+          git add "DLA MilSpec Finder_files/nasa-catalog-data.js" sw.js
+          git commit -m "chore(catalogs): monthly automated catalog & sw.js refresh"
+          git push --force origin "$BRANCH"
+          BODY_FILE=/tmp/pr-body.md
+          echo "## Automated Monthly Catalog Refresh" > "$BODY_FILE"
+          echo "" >> "$BODY_FILE"
+          cat /tmp/catalog-diff.md >> "$BODY_FILE"
+          echo "" >> "$BODY_FILE"
+          echo "- Service Worker manifest synchronized via \`node scripts/sync-sw.mjs\`." >> "$BODY_FILE"
+          echo "- Verified with \`node --test tests/catalog-utils.test.js tests/engineering-tools.test.js\`." >> "$BODY_FILE"
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --body-file "$BODY_FILE"
+          else
+            gh pr create --title "chore(catalogs): monthly catalog & sw.js refresh" --body-file "$BODY_FILE" --base main --head "$BRANCH"
+          fi

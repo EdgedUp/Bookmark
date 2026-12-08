@@ -882,8 +882,96 @@
         statusTd.appendChild(badge);
         tr.appendChild(statusTd);
 
-        appendCell(tr, r.pedigree, false);
-        appendCell(tr, r.findings, false);
+        var Qpl = typeof window !== 'undefined' ? window.QplSupplyRisk : null;
+        var qplInfo = Qpl && typeof Qpl.assessQplSupplyRisk === 'function' ? Qpl.assessQplSupplyRisk(r.partNumber, null) : null;
+        var obsNote = Qpl && typeof Qpl.getNote === 'function' ? Qpl.getNote(r.partNumber) : null;
+
+        var pedTd = document.createElement('td');
+        pedTd.appendChild(document.createTextNode(r.pedigree));
+        if (qplInfo && qplInfo.supplierCount !== null) {
+          var qSpan = document.createElement('div');
+          qSpan.className = 'qpl-supply-badge ' + (qplInfo.isSingleSource ? 'is-single-source' : 'is-multi-source');
+          qSpan.textContent = qplInfo.isSingleSource
+            ? ('Sole QPL: ' + (qplInfo.suppliers[0] ? qplInfo.suppliers[0].name : '1 vendor'))
+            : (qplInfo.supplierCount + ' QPL vendors (' + qplInfo.suppliers.map(function (s) { return s.code; }).join('/') + ')');
+          pedTd.appendChild(qSpan);
+        }
+        tr.appendChild(pedTd);
+
+        var findTd = document.createElement('td');
+        var extraNotes = [];
+        if (qplInfo && qplInfo.isSingleSource) {
+          extraNotes.push('Single-source QPL risk (' + (qplInfo.suppliers[0] ? qplInfo.suppliers[0].name : '1 supplier') + ')');
+        }
+        if (obsNote && obsNote.status && obsNote.status !== 'active') {
+          var obsMeta = Qpl.STATUS_META[obsNote.status] || { label: obsNote.status.toUpperCase() };
+          extraNotes.push('[' + obsMeta.label + '] ' + [obsNote.refId, obsNote.note].filter(Boolean).join(' — '));
+        }
+        findTd.appendChild(document.createTextNode([r.findings].concat(extraNotes).filter(Boolean).join('; ')));
+
+        if (Qpl) {
+          var obsBar = document.createElement('div');
+          obsBar.className = 'gidep-note-bar';
+          if (obsNote) {
+            var oMeta = Qpl.STATUS_META[obsNote.status] || { label: obsNote.status, severity: 'warning' };
+            var oPill = document.createElement('span');
+            oPill.className = 'gidep-status-badge is-' + oMeta.severity;
+            oPill.textContent = oMeta.label + (obsNote.refId ? ' · ' + obsNote.refId : '');
+            obsBar.appendChild(oPill);
+          }
+          var noteBtn = document.createElement('button');
+          noteBtn.type = 'button';
+          noteBtn.className = 'copy-citation-button gidep-toggle-btn';
+          noteBtn.textContent = obsNote ? 'Edit GIDEP/LTB' : '+ GIDEP/LTB';
+          var editorDiv = document.createElement('div');
+          editorDiv.className = 'gidep-inline-editor';
+          editorDiv.hidden = true;
+          noteBtn.addEventListener('click', function () {
+            editorDiv.hidden = !editorDiv.hidden;
+            if (!editorDiv.hidden && !editorDiv.childElementCount) {
+              var stSel = document.createElement('select');
+              stSel.className = 'gidep-select';
+              Object.keys(Qpl.STATUS_META).forEach(function (k) {
+                var o = document.createElement('option');
+                o.value = k;
+                o.textContent = Qpl.STATUS_META[k].label;
+                stSel.appendChild(o);
+              });
+              stSel.value = obsNote ? obsNote.status : 'gidep';
+              var refIn = document.createElement('input');
+              refIn.type = 'text';
+              refIn.className = 'gidep-ref-input';
+              refIn.placeholder = 'GIDEP / PCN / LTB ID';
+              refIn.value = obsNote ? (obsNote.refId || '') : '';
+              var txtIn = document.createElement('input');
+              txtIn.type = 'text';
+              txtIn.className = 'gidep-note-input';
+              txtIn.placeholder = 'Disposition / last-time buy note';
+              txtIn.value = obsNote ? (obsNote.note || '') : '';
+              var saveB = document.createElement('button');
+              saveB.type = 'button';
+              saveB.className = 'saved-link-add gidep-save-btn';
+              saveB.textContent = 'Save';
+              saveB.addEventListener('click', function () {
+                Qpl.saveNote(r.partNumber, { status: stSel.value, refId: refIn.value, note: txtIn.value });
+                renderBomAuditor();
+              });
+              var clrB = document.createElement('button');
+              clrB.type = 'button';
+              clrB.className = 'export-button gidep-clr-btn';
+              clrB.textContent = 'Clear';
+              clrB.addEventListener('click', function () {
+                Qpl.deleteNote(r.partNumber);
+                renderBomAuditor();
+              });
+              [stSel, refIn, txtIn, saveB, clrB].forEach(function (node) { editorDiv.appendChild(node); });
+            }
+          });
+          obsBar.appendChild(noteBtn);
+          findTd.appendChild(obsBar);
+          findTd.appendChild(editorDiv);
+        }
+        tr.appendChild(findTd);
 
         var actTd = document.createElement('td');
         if (r.guideSpecId) {
@@ -906,16 +994,30 @@
 
     function exportBomCsv() {
       if (!lastBomRows.length) return;
-      var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'Governing Spec', 'Audit Findings'];
-      var rows = lastBomRows.map(function (r) { return [r.partNumber, r.status.toUpperCase(), r.pedigree, r.governingSpec, r.findings]; });
+      var Qpl = typeof window !== 'undefined' ? window.QplSupplyRisk : null;
+      var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'Governing Spec', 'QPL Supply Risk', 'GIDEP / PCN / LTB', 'Audit Findings'];
+      var rows = lastBomRows.map(function (r) {
+        var q = Qpl && Qpl.assessQplSupplyRisk ? Qpl.assessQplSupplyRisk(r.partNumber, null) : null;
+        var n = Qpl && Qpl.getNote ? Qpl.getNote(r.partNumber) : null;
+        var qTxt = q && q.supplierCount !== null ? (q.isSingleSource ? 'SINGLE-SOURCE: ' + q.suppliers[0].name : q.supplierCount + ' QPL') : '—';
+        var nTxt = n ? ((Qpl.STATUS_META[n.status] ? Qpl.STATUS_META[n.status].label : n.status) + (n.refId ? ' (' + n.refId + ')' : '') + (n.note ? ': ' + n.note : '')) : '—';
+        return [r.partNumber, r.status.toUpperCase(), r.pedigree, r.governingSpec, qTxt, nTxt, r.findings];
+      });
       downloadTextFile('bom-pedigree-audit.csv', Utils.buildCsv(headers, rows), 'text/csv');
       showToast('Exported BOM pedigree audit CSV.', 'success');
     }
 
     function copyBomMarkdown() {
       if (!lastBomRows.length) return;
-      var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'Governing Spec', 'Audit Findings'];
-      var rows = lastBomRows.map(function (r) { return [r.partNumber, r.status.toUpperCase(), r.pedigree, r.governingSpec, r.findings]; });
+      var Qpl = typeof window !== 'undefined' ? window.QplSupplyRisk : null;
+      var headers = ['Part Number', 'Readiness', 'Decoded Pedigree', 'QPL Supply', 'GIDEP / PCN / LTB', 'Audit Findings'];
+      var rows = lastBomRows.map(function (r) {
+        var q = Qpl && Qpl.assessQplSupplyRisk ? Qpl.assessQplSupplyRisk(r.partNumber, null) : null;
+        var n = Qpl && Qpl.getNote ? Qpl.getNote(r.partNumber) : null;
+        var qTxt = q && q.supplierCount !== null ? (q.isSingleSource ? 'SOLE: ' + q.suppliers[0].code : q.supplierCount + ' QPL') : '—';
+        var nTxt = n ? ((Qpl.STATUS_META[n.status] ? Qpl.STATUS_META[n.status].label : n.status) + (n.refId ? ' ' + n.refId : '')) : '—';
+        return [r.partNumber, r.status.toUpperCase(), r.pedigree, qTxt, nTxt, r.findings];
+      });
       copyTextToClipboard(Utils.buildMarkdownTable(headers, rows), 'Copied BOM pedigree audit as Markdown.');
     }
 
@@ -1058,6 +1160,218 @@
       }
       if (r.note) lines.push('', '> ' + r.note);
       copyTextToClipboard(lines.join('\n'), 'Copied derating worksheet as Markdown.');
+    }
+
+    var PSDA_DRAFT_KEY = 'dla_psda_draft_v1';
+    var lastPsdaReport = null;
+    var psdaDraftRestored = false;
+
+    function loadPsdaDraft() {
+      try {
+        var raw = window.localStorage.getItem(PSDA_DRAFT_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function savePsdaDraft(text, level) {
+      try {
+        if (!String(text || '').trim()) {
+          window.localStorage.removeItem(PSDA_DRAFT_KEY);
+          return;
+        }
+        window.localStorage.setItem(PSDA_DRAFT_KEY, JSON.stringify({
+          text: String(text || ''),
+          level: String(level || 'l1'),
+          updatedAt: new Date().toISOString()
+        }));
+      } catch (e) {
+        // Ignore storage quota errors
+      }
+    }
+
+    function clearPsdaDraft() {
+      try {
+        window.localStorage.removeItem(PSDA_DRAFT_KEY);
+      } catch (e) {
+        // Ignore storage errors
+      }
+    }
+
+    function renderPsdaBatch() {
+      var inp = document.getElementById('psdaInput');
+      var lvlEl = document.getElementById('deratingLevel');
+      var sumEl = document.getElementById('psdaSummary');
+      var tbody = document.getElementById('psdaTableBody');
+      var wrapEl = document.getElementById('psdaTableWrap');
+      var emptyEl = document.getElementById('psdaEmpty');
+      var expCsvBtn = document.getElementById('psdaExportCsvBtn');
+      var copyMdBtn = document.getElementById('psdaCopyMdBtn');
+      var expPdfBtn = document.getElementById('psdaExportPdfBtn');
+      if (!inp || !tbody) return;
+
+      if (!psdaDraftRestored) {
+        psdaDraftRestored = true;
+        var saved = loadPsdaDraft();
+        if (saved && typeof saved.text === 'string' && !inp.value.trim()) {
+          inp.value = saved.text;
+          if (lvlEl && saved.level) lvlEl.value = saved.level;
+        }
+      }
+
+      var raw = inp.value;
+      savePsdaDraft(raw, lvlEl ? lvlEl.value : 'l1');
+
+      var report = Tools.evaluateBatchPsda
+        ? Tools.evaluateBatchPsda(raw, DERATING_RULES, lvlEl ? lvlEl.value : 'l1')
+        : { rows: [], summary: { total: 0, passCount: 0, marginalCount: 0, failCount: 0 } };
+      lastPsdaReport = report;
+      var hasRows = report.rows.length > 0;
+      if (expCsvBtn) expCsvBtn.disabled = !hasRows;
+      if (copyMdBtn) copyMdBtn.disabled = !hasRows;
+      if (expPdfBtn) expPdfBtn.disabled = !hasRows;
+      if (wrapEl) wrapEl.hidden = !hasRows;
+      if (emptyEl) emptyEl.hidden = hasRows;
+
+      if (sumEl) {
+        sumEl.replaceChildren();
+        sumEl.hidden = !hasRows;
+        if (hasRows) {
+          var sm = report.summary;
+          [
+            { label: sm.total + ' part' + (sm.total === 1 ? '' : 's'), cls: '' },
+            { label: sm.passCount + ' PASS', cls: 'is-matched' },
+            { label: sm.marginalCount + ' MARGINAL', cls: 'is-warning' },
+            { label: sm.failCount + ' FAIL', cls: sm.failCount > 0 ? 'is-unmatched' : 'is-matched' }
+          ].forEach(function (p) {
+            var sp = document.createElement('span');
+            sp.className = 'scanner-pill' + (p.cls ? ' ' + p.cls : '');
+            sp.textContent = p.label;
+            sumEl.appendChild(sp);
+          });
+        }
+      }
+
+      tbody.replaceChildren();
+      if (!hasRows) return;
+
+      var statusLabels = { pass: 'PASS', marginal: 'MARGINAL', fail: 'FAIL', info: 'REVIEW' };
+      var frag = document.createDocumentFragment();
+      report.rows.forEach(function (r) {
+        var tr = document.createElement('tr');
+        appendCell(tr, r.refDes, true);
+        var pnTd = document.createElement('td');
+        var codeEl = document.createElement('code');
+        codeEl.textContent = r.partNumber;
+        pnTd.appendChild(codeEl);
+        tr.appendChild(pnTd);
+        appendCell(tr, r.commodityLabel, false);
+
+        var vCell = r.maxAllowedV != null
+          ? ((r.appliedV !== '' ? r.appliedV + 'V' : '—') + ' / ' + r.maxAllowedV + 'V' + (r.vPct != null ? ' (' + r.vPct + '%)' : ''))
+          : '—';
+        appendCell(tr, vCell, false);
+
+        var pCell = r.maxAllowedP != null
+          ? ((r.appliedP !== '' ? r.appliedP : '—') + ' / ' + r.maxAllowedP + (r.pPct != null ? ' (' + r.pPct + '%)' : ''))
+          : '—';
+        appendCell(tr, pCell, false);
+
+        var tCell = r.maxAllowedTempC != null
+          ? ((r.appliedTempC !== '' ? r.appliedTempC + ' °C' : '—') + ' / ' + r.maxAllowedTempC + ' °C' + (r.tempHeadroomC != null ? ' (' + r.tempHeadroomC + ' °C)' : ''))
+          : '—';
+        appendCell(tr, tCell, false);
+
+        var stTd = document.createElement('td');
+        var badge = document.createElement('span');
+        badge.className = 'derating-stress-badge is-' + (r.overall === 'info' ? 'marginal' : r.overall);
+        badge.textContent = statusLabels[r.overall] || 'REVIEW';
+        stTd.appendChild(badge);
+        tr.appendChild(stTd);
+
+        appendCell(tr, r.notes || 'Within derated envelope', false);
+        frag.appendChild(tr);
+      });
+      tbody.appendChild(frag);
+    }
+
+    function loadPsdaSample() {
+      var inp = document.getElementById('psdaInput');
+      if (!inp) return;
+      inp.value = Tools.SAMPLE_PSDA_CSV || '';
+      renderPsdaBatch();
+      showToast('Loaded sample PSDA stress table.');
+    }
+
+    function importActiveBomToPsda() {
+      var h = typeof window !== 'undefined' ? window.MilSpecBomHandoff : null;
+      var rec = h && typeof h.load === 'function' ? h.load() : null;
+      if (!rec || !rec.text) {
+        showToast('No Active Project BOM saved yet — send a BOM from Pedigree Auditor, Validator, or ECAD Studio first.');
+        return;
+      }
+      var inp = document.getElementById('psdaInput');
+      if (!inp) return;
+      var outLines = ['RefDes,PIN,Commodity,RatedV/P,AppliedV/P,TempC'];
+      String(rec.text).replace(/\r/g, '').split('\n').forEach(function (line, i) {
+        var t = line.trim();
+        if (!t || t.charAt(0) === '#') return;
+        var parts = t.split(/[,;\t]+/).map(function (c) { return c.trim().replace(/^"|"$/g, ''); }).filter(Boolean);
+        if (!parts.length) return;
+        if (/^(refdes|designator|line|part)/i.test(parts[0])) return;
+        var pn = parts.length >= 2 && /^(5962|M|JAN|CWR|CDR|D38999|3031)/i.test(parts[1]) ? parts[1] : parts[0];
+        var ref = parts.length >= 2 && parts[0] !== pn ? parts[0] : ('U' + (i + 1));
+        var rule = Tools.resolveDeratingRuleForPsda ? Tools.resolveDeratingRuleForPsda('', pn, DERATING_RULES) : null;
+        outLines.push([ref, pn, rule ? rule.id : 'mlcc', '50V', '', '125/70'].join(','));
+      });
+      inp.value = outLines.join('\n');
+      renderPsdaBatch();
+      showToast('Imported Active BOM into Batch PSDA sheet.');
+    }
+
+    function resetPsdaDraft() {
+      var inp = document.getElementById('psdaInput');
+      clearPsdaDraft();
+      psdaDraftRestored = true;
+      if (inp) inp.value = '';
+      renderPsdaBatch();
+      showToast('Cleared Batch PSDA draft.');
+    }
+
+    function exportPsdaCsv() {
+      if (!lastPsdaReport || !lastPsdaReport.rows.length || !Tools.buildPsdaCsv) return;
+      Storage.downloadFile('psda-derating-matrix.csv', Tools.buildPsdaCsv(lastPsdaReport), 'text/csv;charset=utf-8');
+      showToast('Exported PSDA matrix CSV (' + lastPsdaReport.rows.length + ' parts).');
+    }
+
+    function copyPsdaMarkdown() {
+      if (!lastPsdaReport || !lastPsdaReport.rows.length || !Tools.buildPsdaMarkdown) return;
+      copyTextToClipboard(Tools.buildPsdaMarkdown(lastPsdaReport), 'Copied PSDA compliance matrix as Markdown.');
+    }
+
+    function exportPsdaPdf() {
+      if (!lastPsdaReport || !lastPsdaReport.rows.length || !Tools.buildPsdaPdfBytes) return;
+      var bytes = Tools.buildPsdaPdfBytes(lastPsdaReport, typeof window !== 'undefined' ? window.PdfReport : null);
+      if (!bytes || !bytes.length) {
+        showToast('Vector PDF generator still loading — try again.');
+        return;
+      }
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'psda-derating-matrix.pdf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      var btn = document.getElementById('psdaExportPdfBtn');
+      if (btn) {
+        var orig = btn.textContent;
+        btn.textContent = '✓ Exported PDF';
+        setTimeout(function () { btn.textContent = orig; }, 1400);
+      }
     }
 
     function renderTestMethodPartLinks() {
@@ -1343,6 +1657,13 @@
       populateDeratingCommodities: populateDeratingCommodities,
       renderDeratingCalculator: renderDeratingCalculator,
       copyDeratingMarkdown: copyDeratingMarkdown,
+      renderPsdaBatch: renderPsdaBatch,
+      loadPsdaSample: loadPsdaSample,
+      importActiveBomToPsda: importActiveBomToPsda,
+      resetPsdaDraft: resetPsdaDraft,
+      exportPsdaCsv: exportPsdaCsv,
+      copyPsdaMarkdown: copyPsdaMarkdown,
+      exportPsdaPdf: exportPsdaPdf,
       renderTestMethodPartLinks: renderTestMethodPartLinks,
       populateTestMethodPartFilter: populateTestMethodPartFilter,
       populateTestMethodFilters: populateTestMethodFilters,

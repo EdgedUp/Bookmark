@@ -22,7 +22,12 @@ export function buildSwSource() {
   const assetsDir = path.join(rootDir, 'assets');
   const precapDir = path.join(filesDir, 'precap-images');
 
+  const ecadDir = path.join(rootDir, 'ecad-cross-probe');
+  const ecadAssetsDir = path.join(ecadDir, 'assets');
+  const hasEcadIndex = fs.existsSync(path.join(ecadDir, 'index.html'));
+
   const appFiles = listFilesSorted(filesDir, (n) => /\.(js|css|svg)$/i.test(n));
+  const ecadAssets = listFilesSorted(ecadAssetsDir, (n) => /\.(js|css|svg)$/i.test(n));
   const assetJpgs = listFilesSorted(assetsDir, (n) => /\.jpg$/i.test(n));
   const precapJpgs = listFilesSorted(precapDir, (n) => /\.jpg$/i.test(n));
 
@@ -36,6 +41,8 @@ export function buildSwSource() {
     './xray-3d-lab.html',
     './manifest.json',
     ...appFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
+    ...(hasEcadIndex ? ['./ecad-cross-probe/index.html'] : []),
+    ...ecadAssets.map((n) => `./ecad-cross-probe/assets/${encodeURIComponent(n)}`),
   ];
 
   const imageUrls = [
@@ -54,6 +61,8 @@ export function buildSwSource() {
     'xray-3d-lab.html',
     'manifest.json',
     ...appFiles.map((n) => path.join('DLA MilSpec Finder_files', n)),
+    ...(hasEcadIndex ? [path.join('ecad-cross-probe', 'index.html')] : []),
+    ...ecadAssets.map((n) => path.join('ecad-cross-probe', 'assets', n)),
     ...assetJpgs.map((n) => path.join('assets', n)),
     ...precapJpgs.map((n) => path.join('DLA MilSpec Finder_files', 'precap-images', n)),
   ];
@@ -125,6 +134,89 @@ self.addEventListener('fetch', (event) => {
       return response;
     }).catch(() => caches.match(event.request))
   );
+});
+
+function replyToClient(event, payload) {
+  if (event && event.source && typeof event.source.postMessage === 'function') {
+    event.source.postMessage(payload);
+    return Promise.resolve();
+  }
+  return self.clients.matchAll({ type: 'window' }).then((clients) => {
+    clients.forEach((client) => client.postMessage(payload));
+  });
+}
+
+self.addEventListener('message', (event) => {
+  const data = event && event.data;
+  if (!data || !data.type) return;
+
+  if (data.type === 'GET_CACHE_STATUS') {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => Promise.all(
+        IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))
+      )).then((hits) => {
+        const cachedCount = hits.reduce((sum, n) => sum + n, 0);
+        return replyToClient(event, {
+          type: 'CACHE_STATUS',
+          cachedCount,
+          totalCount: IMAGE_ASSETS.length,
+          cacheName: CACHE_NAME
+        });
+      })
+    );
+    return;
+  }
+
+  if (data.type === 'PRECACHE_IMAGES') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const missing = [];
+      let cachedCount = 0;
+      for (const u of IMAGE_ASSETS) {
+        const hit = await cache.match(u);
+        if (hit) cachedCount += 1;
+        else missing.push(u);
+      }
+      let done = cachedCount;
+      let failedCount = 0;
+      const totalCount = IMAGE_ASSETS.length;
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+        const batch = missing.slice(i, i + BATCH_SIZE);
+        await Promise.all(batch.map(async (u) => {
+          try {
+            const resp = await fetch(u);
+            if (resp && resp.ok) {
+              await cache.put(u, resp);
+              cachedCount += 1;
+            } else {
+              failedCount += 1;
+            }
+          } catch {
+            failedCount += 1;
+          } finally {
+            done += 1;
+          }
+        }));
+        await replyToClient(event, {
+          type: 'PRECACHE_IMAGES_PROGRESS',
+          done,
+          cachedCount,
+          failedCount,
+          totalCount,
+          complete: false
+        });
+      }
+      await replyToClient(event, {
+        type: 'PRECACHE_IMAGES_PROGRESS',
+        done: totalCount,
+        cachedCount,
+        failedCount,
+        totalCount,
+        complete: true
+      });
+    })());
+  }
 });
 `;
 

@@ -2,145 +2,42 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, execSync } = require('node:child_process');
-const http = require('node:http');
-const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
+const { findChromeBinary, startStaticServer, launchCdpSession } = require('./helpers/chrome-cdp');
 
 const rootDir = path.resolve(__dirname, '..');
-
-function findChromeBinary() {
-  const winPaths = process.platform === 'win32' ? [
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
-  ] : [];
-  const candidates = [
-    process.env.CHROME_BIN,
-    ...winPaths,
-    'google-chrome',
-    'google-chrome-stable',
-    'chromium',
-    'chromium-browser'
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (path.isAbsolute(bin) || bin.includes('\\') || bin.includes('/')) {
-      if (fs.existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`;
-      const resolved = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\r?\n/)[0].trim();
-      if (resolved) return resolved;
-    } catch {
-      // try next candidate
-    }
-  }
-  return null;
-}
-
 const chromeBin = findChromeBinary();
 
 test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, sidebar, and exports', {
   skip: !chromeBin && 'No Chrome/Chromium binary available'
 }, async () => {
-  const mime = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'application/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg'
-  };
-
-  const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent(req.url.split('?')[0]);
-    const filePath = path.join(rootDir, urlPath === '/' ? 'index.html' : urlPath);
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      res.writeHead(404);
-      res.end('Not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(filePath)] || 'application/octet-stream' });
-    fs.createReadStream(filePath).pipe(res);
-  });
-
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'milspec-e2e-'));
-
-  const chrome = spawn(chromeBin, [
-    '--headless=new',
-    '--no-sandbox',
-    '--disable-gpu',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `http://127.0.0.1:${port}/DLA%20MilSpec%20Finder.html`
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-  let wsUrl = '';
-  chrome.stderr.on('data', (chunk) => {
-    const match = chunk.toString().match(/DevTools listening on (ws:\/\/[^\s]+)/);
-    if (match) wsUrl = match[1];
-  });
-
-  let ws = null;
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'index.html' });
+  let session = null;
   try {
-    for (let i = 0; i < 80 && !wsUrl; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.ok(wsUrl, 'Chrome DevTools endpoint failed to start');
-
-    const targetsUrl = wsUrl.replace('ws://', 'http://').replace(/\/devtools\/browser\/.*/, '/json/list');
-    const targets = await (await fetch(targetsUrl)).json();
-    const pageTarget = targets.find((t) => t.type === 'page');
-    assert.ok(pageTarget, 'No page target found in Chrome');
-
-    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-    let msgId = 1;
-    const pending = new Map();
-    const runtimeErrors = [];
-
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result);
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        runtimeErrors.push('EXCEPTION: ' + JSON.stringify(msg.params.exceptionDetails));
-      } else if (msg.method === 'Console.messageAdded' && msg.params.message.level === 'error') {
-        runtimeErrors.push('CONSOLE ERROR: ' + msg.params.message.text);
-      }
-    };
-
-    const send = (method, params = {}) => new Promise((resolve, reject) => {
-      const id = msgId++;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/DLA%20MilSpec%20Finder.html`,
+      readySelector: '#globalSearchInput'
     });
-
-    await new Promise((resolve) => { ws.onopen = resolve; });
-    await send('Runtime.enable');
-    await send('Console.enable');
-    await new Promise((r) => setTimeout(r, 700));
-
-    const evalJs = async (expression) => {
-      const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-      if (res.exceptionDetails) {
-        throw new Error('Evaluation exception: ' + JSON.stringify(res.exceptionDetails));
-      }
-      return res.result.value;
-    };
+    const { evalJs, waitFor, runtimeErrors } = session;
+    await waitFor(`Boolean(window.MilSpecFinderLoader) && (document.getElementById('globalSearchCount')?.textContent || '').trim().length > 0`);
 
     const result = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitTab = (tabId) => (window.MilSpecFinderLoader && typeof window.MilSpecFinderLoader.whenTabReady === 'function')
+        ? window.MilSpecFinderLoader.whenTabReady(tabId)
+        : Promise.resolve();
+      const waitForEl = async (sel, timeoutMs = 6000) => {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          const el = document.querySelector(sel);
+          if (el) return el;
+          await sleep(25);
+        }
+        throw new Error('Timed out waiting for element: ' + sel);
+      };
       const out = {};
+      out.initialHeadScriptCount = document.querySelectorAll('head script[src]').length;
 
       // 1. Initial tab (Search all) & IPC cards
       out.initialTab = document.querySelector('.primary-tab[aria-selected="true"]').id;
@@ -425,7 +322,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.magImgCount = magImgs.length;
       out.magImgsLoaded = magImgs.length >= 6 && magImgs.every((im) => im.complete && im.naturalWidth > 0);
       document.querySelector('.tutorial-tab[data-tutorial="dpa-thinning-metallization"]').click();
-      await sleep(120);
+      await waitForEl('#dpaMetalCalcWrap .dpam-calc-card');
       out.dpaCalcMounted = Boolean(document.querySelector('#dpaMetalCalcWrap .dpam-calc-card'));
       out.dpaRationaleText = document.getElementById('dpaMetalRationale')?.textContent || '';
       out.dpaExampleTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
@@ -451,7 +348,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.dpaPdfFeedback = dpaPdfBtn?.textContent || '';
 
       document.querySelector('.tutorial-tab[data-tutorial="ipc6012-class3-lot-acceptance"]').click();
-      await sleep(120);
+      await waitForEl('#ipc6012CalcWrap .dpam-calc-card');
       const ipcImgs = Array.from(document.querySelectorAll('#tutorialBody .tutorial-visual-figure img'));
       await Promise.all(ipcImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
       out.ipcImgsLoaded = ipcImgs.length >= 9 && ipcImgs.every((im) => im.complete && im.naturalWidth > 0);
@@ -466,13 +363,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.jstdCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
 
       document.querySelector('.tutorial-tab[data-tutorial="wirebond-dieattach-883"]').click();
-      await sleep(100);
+      await waitForEl('#wirebondCalcWrap .dpam-calc-card');
       out.wbPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
       out.wbCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
       out.wbCalcMounted = Boolean(document.querySelector('#wirebondCalcWrap .dpam-calc-card'));
 
       document.querySelector('.tutorial-tab[data-tutorial="thermal-resistance-ic"]').click();
-      await sleep(100);
+      await waitForEl('#thermalCalcWrap .dpam-calc-card');
       out.thermBodyText = document.getElementById('tutorialBody')?.textContent || '';
       out.thermHasUndefined = /\bundefined\b/i.test(out.thermBodyText);
       out.thermFamilyCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
@@ -483,8 +380,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.thermInspCols = document.querySelectorAll('#tutorialBody .tutorial-inspection-table thead th').length;
       out.thermCalcMounted = Boolean(document.querySelector('#thermalCalcWrap .dpam-calc-card'));
       out.thermCalcSvg = Boolean(document.querySelector('#thermalCalcWrap svg.dpam-step-svg'));
-      out.thermImgsLoaded = Array.from(document.querySelectorAll('#tutorialBody img'))
-        .every((img) => img.complete && img.naturalWidth > 0);
+      const thermImgs = Array.from(document.querySelectorAll('#tutorialBody img'));
+      await Promise.all(thermImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
+      out.thermImgsLoaded = thermImgs.every((img) => img.complete && img.naturalWidth > 0);
 
       const themeSel = document.getElementById('themeSelect');
       themeSel.value = 'orbital';
@@ -581,7 +479,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.pkgPresetRows = document.querySelectorAll('#pkgCompareBody tr').length;
 
       document.getElementById('tab-mlcc').click();
-      await sleep(120);
+      await waitTab('tab-mlcc');
+      await waitForEl('#mlccResCap');
       out.mlccCapText = document.getElementById('mlccResCap').textContent;
       out.mlcc3dWidth = document.getElementById('mlcc3dCanvas').width;
       document.querySelector('.mlcc-subtab[data-mlcc-tab="datasheet"]').click();
@@ -591,7 +490,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.querySelector('.mlcc-subtab[data-mlcc-tab="design"]').click();
 
       document.getElementById('tab-tools').click();
-      await sleep(80);
+      await waitTab('tab-tools');
+      await waitForEl('#mslBakeCalcMount .dpam-calc-card');
       out.mslMounted = Boolean(document.querySelector('#mslBakeCalcMount .dpam-calc-card'));
       out.mslSvg = Boolean(document.querySelector('#mslBakeCalcMount svg.dpam-step-svg'));
       const mslExp = document.getElementById('mslExpInput');
@@ -602,7 +502,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.mslExpiredText = document.querySelector('#mslBakeCalcMount .dpam-rationale-box')?.textContent || '';
 
       document.getElementById('tab-precap').click();
-      await sleep(150);
+      await waitTab('tab-precap');
+      await waitForEl('#precapCriteriaList .precap-card');
       // Pre-Cap Fundamentals Dual-Mode Studio checks
       out.pfRootPresent = Boolean(document.querySelector('#precapFundamentalsRoot .pf-header'));
       const pfInstBtn = document.querySelector('#precapFundamentalsRoot [data-pf-mode="instructor"]');
@@ -663,7 +564,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
       // Failure Analysis (FA) & MRB Investigation Lab
       document.getElementById('tab-fa').click();
-      await sleep(100);
+      await waitTab('tab-fa');
+      await waitForEl('#faScenarioSelect');
       const faSel = document.getElementById('faScenarioSelect');
       faSel.value = 'wirebond_lift';
       faSel.dispatchEvent(new Event('change'));
@@ -724,13 +626,15 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.pkgHasPrecapBtn = Boolean(pkgPrecapBtn);
       if (pkgPrecapBtn) {
         pkgPrecapBtn.click();
-        await sleep(80);
+        await waitTab('tab-precap');
+        await sleep(40);
         out.pkgPrecapJumpTab = document.querySelector('[role="tab"][aria-selected="true"]')?.id || '';
       }
 
       // Verify Merged Capacitor Datasheet (#tab-capmatrix)
       document.getElementById('tab-capmatrix').click();
-      await sleep(120);
+      await waitTab('tab-capmatrix');
+      await waitForEl('#capmMatrixWrap .capm-cell-chip');
       out.capmWideBody = document.body.classList.contains('is-capmatrix-wide');
       out.capmFitWidthDefault = Boolean(document.querySelector('#capmMatrixWrap table.is-fit-width'));
       out.capmNoVoltRailButtons = document.querySelectorAll('#capmMatrixToolbar [data-capm-pick-volt]').length === 0;
@@ -1183,7 +1087,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
       // #6 MIL-PRF-55342 Resistor Trade Study & PIN Builder + #7 Review Dossier Exporter
       document.getElementById('tab-resmatrix').click();
-      await sleep(80);
+      await waitTab('tab-resmatrix');
+      await waitForEl('#resmMatrixBody tr');
       out.resmMatrixRows = document.querySelectorAll('#resmMatrixBody tr').length;
       const checkNoVendorBadgeOverlap = (rootSel) => {
         const groups = document.querySelectorAll(rootSel + ' .resm-chip-vendors');
@@ -1254,7 +1159,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.resmMcSvg = Boolean(document.querySelector('#resmMonteCarloSection svg.resm-mc-svg'));
 
       document.getElementById('tab-bomval').click();
-      await sleep(80);
+      await waitTab('tab-bomval');
+      await waitForEl('#bomValLoadSampleBtn');
       const bomValSampleBtn = document.getElementById('bomValLoadSampleBtn');
       if (bomValSampleBtn) bomValSampleBtn.click();
       await sleep(60);
@@ -1273,6 +1179,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.bomValRowsAfterCons = document.querySelectorAll('#bomValTableBody tr').length;
 
       document.getElementById('resmOpenDossierBtn').click();
+      await waitTab('tab-tools');
       await sleep(60);
       out.dossierTabActive = document.querySelector('.primary-tab[aria-selected="true"]')?.id || '';
       out.dossierSummary = document.getElementById('dossierPreviewSummary')?.textContent || '';
@@ -1285,6 +1192,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(30);
       out.dossierCopyFeedback = dCopyBtn?.textContent || '';
       document.getElementById('tab-capmatrix').click();
+      await waitTab('tab-capmatrix');
       await sleep(40);
 
       const pdnPdfBtn = document.getElementById('capmPdnExportPdfBtn');
@@ -1327,11 +1235,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(40);
       const openMlccBtn = document.getElementById('capmOpenMlccBtn');
       if (openMlccBtn) openMlccBtn.click();
+      await waitTab('tab-mlcc');
       await sleep(60);
       out.capmJumpedToMlcc = !document.getElementById('panel-mlcc').hidden &&
         document.getElementById('mlccCaseSize').value === '1206';
       const backToMatBtn = document.getElementById('mlccOpenCapMatrixBtn');
       if (backToMatBtn) backToMatBtn.click();
+      await waitTab('tab-capmatrix');
       await sleep(60);
       out.mlccReturnedToCapm1206 = !document.getElementById('panel-capmatrix').hidden &&
         document.getElementById('capmFilterCase').value === '1206';
@@ -1355,6 +1265,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     })()`);
 
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+    assert.ok(result.initialHeadScriptCount <= 15, `Expected <= 15 initial head scripts, got ${result.initialHeadScriptCount}`);
     assert.equal(result.initialTab, 'tab-search');
     assert.equal(result.ipcCards, 54);
     assert.equal(result.theme, 'dark');
@@ -1586,7 +1497,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.bomValPdfFeedback, /Exported PDF/);
     assert.ok(result.bomValRowsAfterCons > 0 && result.bomValRowsAfterCons < result.bomValRows);
     assert.equal(result.dossierTabActive, 'tab-tools');
-    assert.match(result.dossierSummary, /5 section\(s\) captured/);
+    assert.match(result.dossierSummary, /11 section\(s\) captured/);
     assert.match(result.dossierPdfFeedback, /Exported PDF/);
     assert.match(result.dossierCopyFeedback, /Copied MD/);
     assert.match(result.capmPdnPdfFeedback, /Exported PDF/);
@@ -1726,19 +1637,273 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.match(result.faCsamVerdictTxt, /FAIL/);
     assert.equal(result.faHasRgaPreset, true);
     assert.match(result.faRgaVerdictTxt, /FAIL/);
+
+    // Verify Section 3 & 4 integrations live in headless Chrome
+    const v2Result = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitForEl = async (sel, timeoutMs = 4000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          const el = document.querySelector(sel);
+          if (el) return el;
+          await sleep(25);
+        }
+        return null;
+      };
+      const out = {};
+
+      // A. Topbar "Labs & Apps ▾" dropdown menu & Esc close
+      const labsBtn = document.getElementById('labsMenuBtn');
+      const labsMenu = document.getElementById('labsMenuDropdown');
+      out.labsInitiallyHidden = Boolean(labsMenu && labsMenu.hidden);
+      labsBtn.click();
+      out.labsOpened = Boolean(labsMenu && !labsMenu.hidden);
+      out.labsLinkCount = labsMenu ? labsMenu.querySelectorAll('a.labs-menu-item').length : 0;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.labsClosedOnEsc = Boolean(labsMenu && labsMenu.hidden);
+
+      // B. Complete Ctrl+K command palette coverage
+      const paletteBtn = document.getElementById('openCommandPalette');
+      const paletteInput = document.getElementById('commandPaletteInput');
+      const paletteResults = document.getElementById('commandPaletteResults');
+      paletteBtn.click();
+      await sleep(30);
+      async function searchPalette(q) {
+        paletteInput.value = q;
+        paletteInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(30);
+        return (paletteResults.textContent || '');
+      }
+      out.palWirebond = await searchPalette('Wire-Bond Inspection');
+      out.palXray = await searchPalette('Radiography');
+      out.palEcad = await searchPalette('ECAD Cross-Probe');
+      out.palIpc6012 = await searchPalette('IPC-6012 Class 3');
+      out.palThermal = await searchPalette('Thermal Resistance');
+      out.palDpa = await searchPalette('DPA Thinning');
+      out.palPull = await searchPalette('Bond-Pull');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+      // C. Unified Active BOM Handoff: Pedigree -> BOM Validator -> Cap Consolidator
+      document.getElementById('tab-tools').click();
+      await sleep(80);
+      const bomIn = document.getElementById('bomInput');
+      bomIn.value = '5962R0421501VXC\\nCWR11MK105KBA';
+      document.getElementById('bomSendToValidatorBtn').click();
+      await sleep(200);
+      out.valReceived = (document.getElementById('bomValInput') || {}).value || '';
+      out.activeBomSavedFromPedigree = (JSON.parse(localStorage.getItem('dla-milspec-active-bom-v1') || '{}')).source || '';
+      document.getElementById('bomValSendCapBomBtn').click();
+      await sleep(220);
+      out.activeBomSavedSource = (JSON.parse(localStorage.getItem('dla-milspec-active-bom-v1') || '{}')).source || '';
+      out.capReceived = (document.getElementById('capmBomInput') || {}).value || '';
+
+      // D. Stateful workbenches auto-save + Reset Draft
+      document.getElementById('tab-bomval').click();
+      await sleep(80);
+      out.bomValDraftBeforeReset = Boolean(localStorage.getItem('dla_bomval_draft_v1'));
+      document.getElementById('bomValResetDraftBtn').click();
+      await sleep(40);
+      out.bomValDraftAfterReset = localStorage.getItem('dla_bomval_draft_v1');
+
+      document.getElementById('tab-precap').click();
+      await sleep(100);
+      const lotIn = document.getElementById('precapLotInput');
+      if (lotIn) {
+        lotIn.value = 'LOT-9988';
+        lotIn.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      out.precapDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_precap_draft_v1') || '{}')).lotId || '';
+      document.getElementById('precapResetBtn').click();
+      await sleep(40);
+      out.precapDraftAfterReset = localStorage.getItem('dla_precap_draft_v1');
+
+      document.getElementById('tab-fa').click();
+      await sleep(120);
+      const ncrIn = document.getElementById('faSubtabBar')?.parentElement?.querySelector('[data-fa-subtab="mrb"]');
+      if (ncrIn) ncrIn.click();
+      await sleep(40);
+      const faNcr = document.getElementById('faNcrInput');
+      if (faNcr) {
+        faNcr.value = 'NCR-2026-AUTOSAVE';
+        faNcr.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      out.faDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_fa_workbench_draft_v1') || '{}')).mrb?.ncrId || '';
+      document.getElementById('faResetDraftBtn').click();
+      await sleep(40);
+      out.faDraftAfterReset = localStorage.getItem('dla_fa_workbench_draft_v1');
+
+      document.getElementById('tab-mlcc').click();
+      await sleep(100);
+      const kIn = document.getElementById('mlccK');
+      if (kIn) {
+        kIn.value = '1850';
+        kIn.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      out.mlccDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_mlcc_draft_v1') || '{}')).fields?.mlccK || '';
+      document.getElementById('mlccResetDraftBtn').click();
+      await sleep(40);
+      out.mlccDraftAfterReset = localStorage.getItem('dla_mlcc_draft_v1');
+
+      // E. Expanded 11-checkbox Review Dossier
+      document.getElementById('tab-tools').click();
+      await sleep(80);
+      out.dossierCheckboxCount = document.querySelectorAll('.dossier-include-row input[type="checkbox"]').length;
+      out.hasNewDossierCheckboxes = Boolean(
+        document.getElementById('dossierIncBomVal') &&
+        document.getElementById('dossierIncPrecap') &&
+        document.getElementById('dossierIncFa') &&
+        document.getElementById('dossierIncDpaMetal') &&
+        document.getElementById('dossierIncThermal') &&
+        document.getElementById('dossierIncMsl')
+      );
+
+      // G. Section 5 — Batch PSDA, Radiation Tracker, Upscreening Builder & QPL/GIDEP Risk
+      await waitForEl('#psdaLoadSampleBtn');
+      document.getElementById('psdaLoadSampleBtn').click();
+      await sleep(60);
+      out.psdaRows = document.querySelectorAll('#psdaTableBody tr').length;
+      out.psdaDraftSaved = Boolean(localStorage.getItem('dla_psda_draft_v1'));
+      const psdaPdfBtn = document.getElementById('psdaExportPdfBtn');
+      psdaPdfBtn.click();
+      await sleep(40);
+      out.psdaPdfFeedback = psdaPdfBtn.textContent || '';
+      document.getElementById('psdaResetDraftBtn').click();
+      await sleep(40);
+      out.psdaDraftAfterReset = localStorage.getItem('dla_psda_draft_v1');
+
+      await waitForEl('#radLoadSampleBtn');
+      document.getElementById('radLoadSampleBtn').click();
+      await sleep(60);
+      out.radRows = document.querySelectorAll('#radTableBody tr').length;
+      const radPdfBtn = document.getElementById('radExportPdfBtn');
+      radPdfBtn.click();
+      await sleep(40);
+      out.radPdfFeedback = radPdfBtn.textContent || '';
+
+      document.getElementById('tab-guides').click();
+      await sleep(80);
+      document.getElementById('subtab-tutorials').click();
+      await sleep(60);
+      document.querySelector('.tutorial-tab[data-tutorial="radiation-rha"]').click();
+      await waitForEl('#radTutTableBody tr');
+      out.radTutRows = document.querySelectorAll('#radTutTableBody tr').length;
+
+      document.getElementById('subtab-screening').click();
+      await waitForEl('#upscreenBaselineSelect');
+      await waitForEl('#upscreenTableBody tr');
+      out.screeningTablesStill3 = document.querySelectorAll('#screeningGuideBody table').length;
+      const upBaseSel = document.getElementById('upscreenBaselineSelect');
+      upBaseSel.value = 'cots';
+      upBaseSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(60);
+      out.upscreenRows = document.querySelectorAll('#upscreenTableBody tr').length;
+      const upCopyBtn = document.getElementById('upscreenCopyScdBtn');
+      upCopyBtn.click();
+      await sleep(30);
+      out.upscreenCopyFeedback = upCopyBtn.textContent || '';
+      const upPdfBtn = document.getElementById('upscreenExportPdfBtn');
+      upPdfBtn.click();
+      await sleep(40);
+      out.upscreenPdfFeedback = upPdfBtn.textContent || '';
+
+      document.getElementById('tab-bomval').click();
+      await waitForEl('#bomValLoadSampleBtn');
+      document.getElementById('bomValLoadSampleBtn').click();
+      await waitForEl('#bomValTableBody .qpl-supply-badge.is-single-source');
+      out.bomValSingleSourceBadges = document.querySelectorAll('#bomValTableBody .qpl-supply-badge.is-single-source').length;
+      const vpgRow = Array.from(document.querySelectorAll('#bomValTableBody tr')).find((tr) => /303135-10K-T-T/.test(tr.textContent || ''));
+      if (vpgRow) {
+        vpgRow.querySelector('.gidep-toggle-btn').click();
+        await sleep(30);
+        vpgRow.querySelector('.gidep-ref-input').value = 'GIDEP-E2E-77';
+        vpgRow.querySelector('.gidep-note-input').value = 'Lot containment';
+        vpgRow.querySelector('.gidep-save-btn').click();
+        await sleep(80);
+      }
+      out.bomValGidepBadgeText = Array.from(document.querySelectorAll('#bomValTableBody .gidep-status-badge')).map((e) => e.textContent).join(' ');
+
+      document.getElementById('tab-tools').click();
+      await sleep(80);
+      const pedInp = document.getElementById('bomInput');
+      if (pedInp) {
+        pedInp.value = '303135-10K-T-T\\nM55342H12T10E0T';
+        pedInp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await sleep(220);
+      await waitForEl('#bomResultsBody .qpl-supply-badge.is-single-source');
+      out.auditorSingleSourceBadges = document.querySelectorAll('#bomResultsBody .qpl-supply-badge.is-single-source').length;
+      out.auditorGidepBadgeText = Array.from(document.querySelectorAll('#bomResultsBody .gidep-status-badge')).map((e) => e.textContent).join(' ');
+
+      // F. Global Workspace Backup captures PDN rails, Vault decisions, CE Quiz, 3D Pre-Cap & Obsolescence Notes
+      localStorage.setItem('dla_pdn_board_rails_v1', JSON.stringify([{ railName: 'VCC_3V3', railV: 3.3 }]));
+      localStorage.setItem('dla_pdf_vault_adjudications_v1', JSON.stringify({ 'MIL-PRF-38535': 'waived' }));
+      localStorage.setItem('dla_ce_quiz_v1', JSON.stringify({ xp: 1200, totalCorrect: 42 }));
+      localStorage.setItem('dla_precap_3d_v1', JSON.stringify({ xp: 640, rank: 'Lead' }));
+      let capturedBackup = null;
+      const appStorage = window.MilSpecFinderStorage;
+      const origDl = appStorage.downloadFile;
+      appStorage.downloadFile = (fn, text) => { capturedBackup = JSON.parse(text); };
+      document.getElementById('tab-links').click();
+      await sleep(60);
+      document.getElementById('exportWorkspaceBackup').click();
+      appStorage.downloadFile = origDl;
+      out.backupHasPdn = Boolean(capturedBackup && capturedBackup.pdnBoardRails && capturedBackup.pdnBoardRails[0]?.railName === 'VCC_3V3');
+      out.backupHasVault = Boolean(capturedBackup && capturedBackup.vaultAdjudications?.['MIL-PRF-38535'] === 'waived');
+      out.backupHasQuiz = Boolean(capturedBackup && capturedBackup.ceQuizState?.xp === 1200);
+      out.backupHas3dPrecap = Boolean(capturedBackup && capturedBackup.precap3dState?.xp === 640);
+      out.backupHasObsolescenceNotes = Boolean(capturedBackup && capturedBackup.obsolescenceNotes?.['303135-10K-T-T']?.refId === 'GIDEP-E2E-77');
+
+      return out;
+    })()`);
+
+    assert.equal(v2Result.labsInitiallyHidden, true);
+    assert.equal(v2Result.labsOpened, true);
+    assert.equal(v2Result.labsLinkCount, 5);
+    assert.equal(v2Result.labsClosedOnEsc, true);
+    assert.match(v2Result.palWirebond, /3D Wire-Bond Inspection Lab/);
+    assert.match(v2Result.palXray, /3D X-Ray Radiography Lab/);
+    assert.match(v2Result.palEcad, /ECAD Cross-Probe Studio/);
+    assert.match(v2Result.palIpc6012, /IPC-6012 Class 3/);
+    assert.match(v2Result.palThermal, /Thermal Resistance/);
+    assert.match(v2Result.palDpa, /DPA Thinning Metallization/);
+    assert.match(v2Result.palPull, /Bond-Pull/);
+    assert.equal(v2Result.valReceived, '5962R0421501VXC\nCWR11MK105KBA');
+    assert.equal(v2Result.activeBomSavedFromPedigree, 'pedigree');
+    assert.equal(v2Result.activeBomSavedSource, 'bom-validator');
+    assert.equal(v2Result.capReceived, '5962R0421501VXC\nCWR11MK105KBA');
+    assert.equal(v2Result.bomValDraftBeforeReset, true);
+    assert.equal(v2Result.bomValDraftAfterReset, null);
+    assert.equal(v2Result.precapDraftBeforeReset, 'LOT-9988');
+    assert.equal(v2Result.precapDraftAfterReset, null);
+    assert.equal(v2Result.faDraftBeforeReset, 'NCR-2026-AUTOSAVE');
+    assert.equal(v2Result.faDraftAfterReset, null);
+    assert.equal(v2Result.mlccDraftBeforeReset, '1850');
+    assert.equal(v2Result.mlccDraftAfterReset, null);
+    assert.equal(v2Result.dossierCheckboxCount, 11);
+    assert.equal(v2Result.hasNewDossierCheckboxes, true);
+    assert.ok(v2Result.psdaRows >= 4);
+    assert.equal(v2Result.psdaDraftSaved, true);
+    assert.match(v2Result.psdaPdfFeedback, /Exported PDF/);
+    assert.equal(v2Result.psdaDraftAfterReset, null);
+    assert.ok(v2Result.radRows >= 5);
+    assert.match(v2Result.radPdfFeedback, /Exported PDF/);
+    assert.ok(v2Result.radTutRows >= 5);
+    assert.equal(v2Result.screeningTablesStill3, 3);
+    assert.ok(v2Result.upscreenRows > 5);
+    assert.match(v2Result.upscreenCopyFeedback, /Copied SCD MD/);
+    assert.match(v2Result.upscreenPdfFeedback, /Exported PDF/);
+    assert.ok(v2Result.bomValSingleSourceBadges >= 1);
+    assert.match(v2Result.bomValGidepBadgeText, /GIDEP-E2E-77/);
+    assert.ok(v2Result.auditorSingleSourceBadges >= 1);
+    assert.match(v2Result.auditorGidepBadgeText, /GIDEP-E2E-77/);
+    assert.equal(v2Result.backupHasPdn, true);
+    assert.equal(v2Result.backupHasVault, true);
+    assert.equal(v2Result.backupHasQuiz, true);
+    assert.equal(v2Result.backupHas3dPrecap, true);
+    assert.equal(v2Result.backupHasObsolescenceNotes, true);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors after v2 assertions: ${runtimeErrors.join('; ')}`);
   } finally {
-    if (ws) ws.close();
-    const exited = new Promise((resolve) => {
-      if (chrome.exitCode !== null) resolve();
-      else chrome.once('exit', resolve);
-    });
-    chrome.kill('SIGTERM');
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 1500))]);
+    if (session) await session.close();
     server.close();
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Ignore residual temp profile cleanup errors.
-    }
   }
 });

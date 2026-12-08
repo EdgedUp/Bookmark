@@ -342,12 +342,60 @@
     }
   };
 
+  var ACTIVE_BOM_STORAGE_KEY = 'dla-milspec-active-bom-v1';
+
+  var ActiveProjectBom = {
+    KEY: ACTIVE_BOM_STORAGE_KEY,
+
+    save: function (payload, source, fileName) {
+      var opts = typeof payload === 'string'
+        ? { text: payload, source: source, fileName: fileName }
+        : payload;
+      if (!opts || typeof opts.text !== 'string' || !opts.text.trim()) return false;
+      var record = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        source: String(opts.source || 'finder'),
+        fileName: String(opts.fileName || 'active-project-bom.csv'),
+        text: opts.text,
+        rowCount: Number(opts.rowCount) || opts.text.split(/\r?\n/).filter(function (l) { return l.trim(); }).length
+      };
+      try {
+        window.localStorage.setItem(ACTIVE_BOM_STORAGE_KEY, JSON.stringify(record));
+        return true;
+      } catch (error) {
+        return false;
+      }
+    },
+
+    load: function () {
+      try {
+        var raw = window.localStorage.getItem(ACTIVE_BOM_STORAGE_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.text !== 'string' || !parsed.text.trim()) return null;
+        return parsed;
+      } catch (error) {
+        return null;
+      }
+    },
+
+    clear: function () {
+      try {
+        window.localStorage.removeItem(ACTIVE_BOM_STORAGE_KEY);
+      } catch (error) {
+        // Ignore storage errors.
+      }
+    }
+  };
+
   var storage = {
     downloadFile: downloadFile,
     copyToClipboard: copyToClipboard,
     CatalogOverrideStore: CatalogOverrideStore,
     WorkspaceFileSync: WorkspaceFileSync,
-    LocalPdfVault: LocalPdfVault
+    LocalPdfVault: LocalPdfVault,
+    ActiveProjectBom: ActiveProjectBom
   };
 
   if (typeof module !== 'undefined' && module.exports) {

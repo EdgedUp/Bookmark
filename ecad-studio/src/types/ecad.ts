@@ -29,6 +29,9 @@ export interface BomParseResult {
   mapping: BomColumnMapping;
   refDesToRowId: Record<string, string>;
   findNumberToRowIds: Record<string, string[]>;
+  sheetNames?: string[];
+  activeSheetName?: string;
+  sheetsByName?: Record<string, unknown[][]>;
 }
 
 export interface PdfBox {

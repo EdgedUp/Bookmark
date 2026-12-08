@@ -478,15 +478,33 @@
       return typeof id === 'string' && id.length > 0 && id.length <= 240;
     });
 
-    var theme = payload.theme === 'dark' || payload.theme === 'light' || payload.theme === 'system'
+    var VALID_BACKUP_THEMES = {
+      light: true, parchment: true, dark: true, orbital: true, console: true, contrast: true, system: true
+    };
+    var theme = typeof payload.theme === 'string' && VALID_BACKUP_THEMES[payload.theme]
       ? payload.theme
       : null;
+
+    function pickOptionalState(val) {
+      if (val === undefined || val === null) return null;
+      if (typeof val !== 'object') {
+        throw new Error('Workspace backup contains malformed module state.');
+      }
+      return val;
+    }
 
     return {
       quickBookmarks: quickBookmarks,
       savedLinks: savedLinks,
       favorites: favorites,
-      theme: theme
+      theme: theme,
+      pdnBoardRails: pickOptionalState(payload.pdnBoardRails),
+      vaultAdjudications: pickOptionalState(payload.vaultAdjudications),
+      ceQuizState: pickOptionalState(payload.ceQuizState),
+      precap3dState: pickOptionalState(payload.precap3dState),
+      obsolescenceNotes: pickOptionalState(payload.obsolescenceNotes),
+      workbenchDrafts: pickOptionalState(payload.workbenchDrafts),
+      activeProjectBom: pickOptionalState(payload.activeProjectBom)
     };
   }
 

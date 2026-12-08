@@ -603,6 +603,7 @@
 
     function update() {
       var res = computeThermalMetrics(state);
+      saveThermalSnapshot(state, res);
       kpiGrid.replaceChildren();
       var cards = [
         { k: 'Estimated T_J', v: res.tjC + ' °C', sub: 'Eff. R = ' + res.rEffective + ' °C/W', cls: '' },
@@ -636,12 +637,54 @@
     update();
   }
 
+  var THERMAL_SNAPSHOT_KEY = 'dla_thermal_snapshot_v1';
+  var latestThermalSnapshot = null;
+
+  function saveThermalSnapshot(st, res) {
+    var snap = {
+      hasData: true,
+      presetName: st.presetName || st.id || 'Package',
+      mode: st.mode || 'psi_jt',
+      powerW: st.powerW,
+      tAmbientC: st.tAmbientC,
+      tMaxC: st.tMaxC,
+      tjC: res.tjC,
+      marginC: res.marginC,
+      deratingLimitC: res.deratingLimitC,
+      disposition: res.disposition,
+      rEffective: res.rEffective,
+      updatedAt: new Date().toISOString()
+    };
+    latestThermalSnapshot = snap;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(THERMAL_SNAPSHOT_KEY, JSON.stringify(snap));
+      } catch (e) { /* quota ignore */ }
+    }
+    return snap;
+  }
+
+  function getDossierSnapshot() {
+    if (latestThermalSnapshot) return latestThermalSnapshot;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        var raw = localStorage.getItem(THERMAL_SNAPSHOT_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.hasData) return parsed;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    return { hasData: false };
+  }
+
   var api = {
     THERMAL_PRESETS: THERMAL_PRESETS,
     DERATING_TIERS: DERATING_TIERS,
     computeThermalViaArrayR: computeThermalViaArrayR,
     computeThermalMetrics: computeThermalMetrics,
     buildThermalSummaryMarkdown: buildThermalSummaryMarkdown,
+    getDossierSnapshot: getDossierSnapshot,
     mountThermalCalculator: mountThermalCalculator
   };
 

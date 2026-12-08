@@ -645,6 +645,22 @@
   function mountCeQuiz(container) {
     if (!container || typeof document === 'undefined' || !CeQuizData) return null;
     var state = loadQuizState();
+    var GLOBAL_THEME_KEY = 'dla-milspec-theme-v1';
+    function resolveGlobalThemePref() {
+      try {
+        var pref = root.localStorage && root.localStorage.getItem(GLOBAL_THEME_KEY);
+        if (pref === 'light' || pref === 'parchment') return 'light';
+        if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
+        if (pref === 'system' && root.matchMedia) {
+          return root.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+      } catch (e) { /* ignore */ }
+      return null;
+    }
+    var initialGlobalTheme = resolveGlobalThemePref();
+    if (initialGlobalTheme) {
+      state.theme = initialGlobalTheme;
+    }
     var allQuestions = CeQuizData.QUESTIONS || [];
     var allTopics = CeQuizData.TOPICS || [];
 
@@ -691,7 +707,21 @@
         themeBtn.addEventListener('click', function () {
           state.theme = state.theme === 'light' ? 'dark' : 'light';
           saveQuizState(null, state);
+          try { if (root.localStorage) root.localStorage.setItem(GLOBAL_THEME_KEY, state.theme); } catch (e) { /* ignore */ }
           applyTheme();
+        });
+      }
+      if (!root._ceqThemeStorageBound && root.addEventListener) {
+        root._ceqThemeStorageBound = true;
+        root.addEventListener('storage', function (e) {
+          if (e && e.key === GLOBAL_THEME_KEY) {
+            var synced = resolveGlobalThemePref();
+            if (synced) {
+              state.theme = synced;
+              saveQuizState(null, state);
+              applyTheme();
+            }
+          }
         });
       }
       var soundBtn = document.getElementById('ceqSoundToggle');

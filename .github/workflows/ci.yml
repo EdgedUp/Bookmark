@@ -14,7 +14,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Verify Service Worker manifest is in sync
+        run: node scripts/sync-sw.mjs --check
       - name: Run unit tests
         run: node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
-      - name: Run headless Chrome E2E tests
-        run: node --test tests/e2e.test.js
+      - name: Run all headless Chrome E2E suites
+        run: node --test tests/e2e.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js
+      - name: Install, test, and build ECAD Studio
+        run: cd ecad-studio && npm ci && npm test && npm run build
+      - name: Verify ecad-cross-probe/assets contains only built bundle files
+        run: |
+          node -e '
+            const fs = require("fs");
+            const dir = "ecad-cross-probe/assets";
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            if (entries.length === 0) throw new Error("ecad-cross-probe/assets is empty");
+            for (const entry of entries) {
+              if (!entry.isFile() || !/\.(js|css|svg|map)$/i.test(entry.name)) {
+                throw new Error(`Unexpected entry in ${dir}: ${entry.name}`);
+              }
+            }
+            console.log(`Verified ${entries.length} built bundle file(s) in ${dir}.`);
+          '

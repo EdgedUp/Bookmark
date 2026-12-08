@@ -804,6 +804,57 @@
     drawLineChart('mlccBathtubCanvas', 'Bathtub Hazard Rate λ(t) Profile', [{ color: '#8b5cf6', points: btPts }], btLbl, 0, 1.0, '');
   }
 
+  var MLCC_DRAFT_KEY = 'dla_mlcc_draft_v1';
+  var MLCC_FIELD_IDS = [
+    'mlccCaseSize', 'mlccCover', 'mlccEnd', 'mlccSide', 'mlccDielMat', 'mlccGrain',
+    'mlccK', 'mlccThick', 'mlccLayers', 'mlccGrade', 'mlccHvMode', 'mlccShowGrain',
+    'mlccShowActive', 'mlccUseScaling', 'mlccDielModel', 'mlccRefField', 'mlccElecThick',
+    'mlccMatrixThick', 'mlccAppV', 'mlccAppT', 'mlccSysQty', 'mlccGplInput'
+  ];
+
+  function captureMlccFields() {
+    var fields = {};
+    if (typeof document === 'undefined') return fields;
+    MLCC_FIELD_IDS.forEach(function (id) {
+      var n = document.getElementById(id);
+      if (!n) return;
+      fields[id] = n.type === 'checkbox' ? Boolean(n.checked) : n.value;
+    });
+    return fields;
+  }
+
+  function loadMlccDraft() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      var raw = localStorage.getItem(MLCC_DRAFT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveMlccDraft() {
+    if (uiState.suppressDraftSave || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(MLCC_DRAFT_KEY, JSON.stringify({
+        version: 1,
+        activeSubtab: uiState.activeSubtab || 'design',
+        fields: captureMlccFields(),
+        savedDesigns: Array.isArray(uiState.savedDesigns) ? uiState.savedDesigns : [],
+        updatedAt: new Date().toISOString()
+      }));
+    } catch (e) { /* quota ignore */ }
+  }
+
+  function clearMlccDraft() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.removeItem(MLCC_DRAFT_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
   function activateSubtab(name) {
     uiState.activeSubtab = name;
     Array.prototype.forEach.call(document.querySelectorAll('.mlcc-subtab'), function (b) {
@@ -864,6 +915,10 @@
     } else if (uiState.activeSubtab === 'screening') {
       stepScreening(0);
     }
+
+    if (uiState.initialized) {
+      saveMlccDraft();
+    }
   }
 
   function initMlccDesigner() {
@@ -873,7 +928,30 @@
       updateAll();
       return;
     }
-    uiState.initialized = true;
+    uiState.defaultFields = captureMlccFields();
+    var savedMlccDraft = loadMlccDraft();
+    uiState.suppressDraftSave = true;
+    try {
+      if (savedMlccDraft) {
+        if (savedMlccDraft.fields && typeof savedMlccDraft.fields === 'object') {
+          Object.keys(savedMlccDraft.fields).forEach(function (id) {
+            var n = document.getElementById(id);
+            if (!n) return;
+            if (n.type === 'checkbox') n.checked = Boolean(savedMlccDraft.fields[id]);
+            else n.value = String(savedMlccDraft.fields[id]);
+          });
+        }
+        if (Array.isArray(savedMlccDraft.savedDesigns)) {
+          uiState.savedDesigns = savedMlccDraft.savedDesigns.slice();
+        }
+        if (savedMlccDraft.activeSubtab) {
+          uiState.activeSubtab = String(savedMlccDraft.activeSubtab);
+        }
+      }
+      uiState.initialized = true;
+    } finally {
+      uiState.suppressDraftSave = false;
+    }
 
     Array.prototype.forEach.call(document.querySelectorAll('.mlcc-subtab'), function (btn) {
       btn.addEventListener('click', function () {
@@ -951,6 +1029,27 @@
         var copy = Object.assign({}, uiState.lastRes, { grade: document.getElementById('mlccGrade').value });
         uiState.savedDesigns.push(copy);
         if (uiState.activeSubtab === 'simulation') renderSimulationAndScaling();
+        saveMlccDraft();
+      });
+    }
+
+    var resetDraftBtn = document.getElementById('mlccResetDraftBtn');
+    if (resetDraftBtn) {
+      resetDraftBtn.addEventListener('click', function () {
+        uiState.suppressDraftSave = true;
+        try {
+          Object.keys(uiState.defaultFields || {}).forEach(function (id) {
+            var n = document.getElementById(id);
+            if (!n) return;
+            if (n.type === 'checkbox') n.checked = Boolean(uiState.defaultFields[id]);
+            else n.value = String(uiState.defaultFields[id]);
+          });
+          uiState.savedDesigns = [];
+          clearMlccDraft();
+          activateSubtab('design');
+        } finally {
+          uiState.suppressDraftSave = false;
+        }
       });
     }
 

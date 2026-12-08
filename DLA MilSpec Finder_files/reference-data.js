@@ -4153,6 +4153,7 @@
       id: 'radiation-rha',
       title: 'Radiation Effects & RHA (TID, ELDRS & SEE)',
       badge: 'TM 1019 · ELDRS · DD · SEU/SEL/SEB',
+      hasRadiationCalc: true,
       eyebrow: 'TUTORIAL 07 · RADIATION EFFECTS & RHA',
       headline: 'Understanding TID, ELDRS, Displacement Damage (DD), Single-Event Effects (SEE) & RHA codes',
       intro: 'Space and nuclear electronics face cumulative ionization (TID), low-dose-rate enhancement (ELDRS), lattice damage (DD), and transient/destructive single-ion strikes (SEE). Reading RHA codes accurately and matching test methods to technology physics is essential for mission survival.',

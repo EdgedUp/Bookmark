@@ -32,10 +32,35 @@ function loadBrowserCatalog(filename) {
   return sandbox.window;
 }
 
+export function sanitizeCatalogText(str) {
+  return String(str == null ? '' : str)
+    .replace(/\u00e2\u20ac\u009c|\u00e2\u20ac\u0153/g, '“')
+    .replace(/\u00e2\u20ac\u009d/g, '”')
+    .replace(/\u00e2\u20ac\u2122/g, '’')
+    .replace(/\u00e2\u20ac\u201c/g, '–')
+    .replace(/\u00e2\u20ac\u201d/g, '—')
+    .replace(/\u00e2\u20ac\u00a2/g, '•')
+    .replace(/\u00e2\u20ac\u0090/g, '‐')
+    .replace(/\u00e2\u2030\u00a4/g, '≤')
+    .replace(/\u00e2\u2030\u00a5/g, '≥')
+    .replace(/\u00c2\u00b4/g, '´')
+    .replace(/\u00c2\u00ae/g, '®')
+    .replace(/\u00c2\u00b7/g, '·')
+    .replace(/\u00c2\u00b0/g, '°')
+    .replace(/\bSingle\u00bfsided\b/g, 'Single-sided')
+    .replace(/(\d(?:\.\d+)?)\s*\u00bf\b/g, '$1 Ω')
+    .replace(/(\d(?:\.\d+)?)\s*\u00bf(?=[,\s)])/g, '$1 Ω')
+    .replace(/PPM\/\u00bfC\b/g, 'PPM/°C');
+}
+
 export function compileDlaJs(records) {
+  const sanitizedRecords = records.map((d) => ({
+    ...d,
+    description: sanitizeCatalogText(d.description)
+  }));
   const types = [];
   const typeIndex = new Map();
-  const rows = records.map((d) => {
+  const rows = sanitizedRecords.map((d) => {
     const key = JSON.stringify([d.type, d.code, d.typeLabel, d.linkType]);
     if (!typeIndex.has(key)) {
       typeIndex.set(key, types.length);
@@ -81,18 +106,23 @@ export function compileDlaJs(records) {
 
   const check = { window: {} };
   vm.runInNewContext(code, check);
-  assert.deepStrictEqual(check.window.DLA_CATALOG, records);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(check.window.DLA_CATALOG)), JSON.parse(JSON.stringify(sanitizedRecords)));
   return code;
 }
 
 export function compileJedecJs(families, records) {
+  const sanitizedRecords = records.map((r) => ({
+    ...r,
+    title: sanitizeCatalogText(r.title),
+    comments: r.comments ? sanitizeCatalogText(r.comments) : r.comments
+  }));
   const famIdToIdx = new Map(families.map((f, i) => [f.id, i]));
   const statuses = [];
   const statusToIdx = new Map();
   const NODE_PREFIX = 'https://www.jedec.org/node/';
   const LANDING_URL = 'https://www.jedec.org/standards-documents';
 
-  const rows = records.map((r) => {
+  const rows = sanitizedRecords.map((r) => {
     const fams = Array.isArray(r.families) ? r.families : [r.family];
     const famEncoded = fams.length === 1 && fams[0] === r.family
       ? famIdToIdx.get(r.family)
@@ -171,8 +201,8 @@ export function compileJedecJs(families, records) {
 
   const check = { window: {} };
   vm.runInNewContext(code, check);
-  assert.deepStrictEqual(check.window.JEDEC_FAMILIES, families);
-  assert.deepStrictEqual(check.window.JEDEC_CATALOG, records);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(check.window.JEDEC_FAMILIES)), JSON.parse(JSON.stringify(families)));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(check.window.JEDEC_CATALOG)), JSON.parse(JSON.stringify(sanitizedRecords)));
   return code;
 }
 
@@ -315,12 +345,121 @@ async function runCli() {
     return;
   }
 
+  if (args[0] === '--diff-stats' && args[1] && args[2]) {
+    const beforeDir = path.resolve(args[1]);
+    const afterDir = path.resolve(args[2]);
+    const mdIdx = args.indexOf('--markdown');
+    const mdOut = mdIdx !== -1 && args[mdIdx + 1] ? path.resolve(args[mdIdx + 1]) : null;
+    const summary = compareSnapshotDirs(beforeDir, afterDir);
+    if (mdOut) {
+      fs.writeFileSync(mdOut, formatCatalogDiffMarkdown(summary), 'utf8');
+    }
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
+
+  if (args[0] === '--snapshot-summary') {
+    const dlaWin = loadBrowserCatalog('catalog-data.js');
+    const jedecWin = loadBrowserCatalog('jedec-catalog-data.js');
+    const nasaWin = loadBrowserCatalog('nasa-catalog-data.js');
+    console.log(JSON.stringify({
+      dla: { count: (dlaWin.DLA_CATALOG || []).length },
+      jedec: { count: (jedecWin.JEDEC_CATALOG || []).length },
+      nasa: {
+        count: (nasaWin.NASA_STANDARDS_CATALOG || []).length,
+        snapshotDate: nasaWin.NASA_STANDARDS_CATALOG_SNAPSHOT_DATE || ''
+      }
+    }, null, 2));
+    return;
+  }
+
   console.log([
     'Usage:',
     '  node scripts/refresh-catalogs.mjs --compile <snapshot.json>',
     '  node scripts/refresh-catalogs.mjs --export-json [outDir]',
-    '  node scripts/refresh-catalogs.mjs --fetch-nasa'
+    '  node scripts/refresh-catalogs.mjs --fetch-nasa',
+    '  node scripts/refresh-catalogs.mjs --diff-stats <beforeDir> <afterDir> [--markdown out.md]',
+    '  node scripts/refresh-catalogs.mjs --snapshot-summary'
   ].join('\n'));
+}
+
+export function computeCatalogDiffStats(beforeRecords, afterRecords) {
+  const toMap = (list) => {
+    const map = new Map();
+    (Array.isArray(list) ? list : []).forEach((rec) => {
+      if (!rec || !rec.number) return;
+      map.set(String(rec.number).trim(), rec);
+    });
+    return map;
+  };
+  const bMap = toMap(beforeRecords);
+  const aMap = toMap(afterRecords);
+  let added = 0;
+  let removed = 0;
+  let changed = 0;
+  const sampleAdded = [];
+  const sampleRemoved = [];
+
+  for (const [k, rec] of aMap.entries()) {
+    if (!bMap.has(k)) {
+      added += 1;
+      if (sampleAdded.length < 10) sampleAdded.push(k);
+    } else if (JSON.stringify(bMap.get(k)) !== JSON.stringify(rec)) {
+      changed += 1;
+    }
+  }
+  for (const k of bMap.keys()) {
+    if (!aMap.has(k)) {
+      removed += 1;
+      if (sampleRemoved.length < 10) sampleRemoved.push(k);
+    }
+  }
+  return {
+    beforeCount: bMap.size,
+    afterCount: aMap.size,
+    netDelta: aMap.size - bMap.size,
+    added,
+    removed,
+    changed,
+    sampleAdded,
+    sampleRemoved
+  };
+}
+
+export function compareSnapshotDirs(beforeDir, afterDir) {
+  const files = [
+    { key: 'DLA', file: 'dla-snapshot.json' },
+    { key: 'JEDEC', file: 'jedec-snapshot.json' },
+    { key: 'NASA', file: 'nasa-snapshot.json' }
+  ];
+  const results = {};
+  for (const entry of files) {
+    const bPath = path.join(beforeDir, entry.file);
+    const aPath = path.join(afterDir, entry.file);
+    const bJson = fs.existsSync(bPath) ? JSON.parse(fs.readFileSync(bPath, 'utf8')) : { records: [] };
+    const aJson = fs.existsSync(aPath) ? JSON.parse(fs.readFileSync(aPath, 'utf8')) : { records: [] };
+    results[entry.key] = {
+      ...computeCatalogDiffStats(bJson.records, aJson.records),
+      beforeDate: bJson.snapshotDate || '',
+      afterDate: aJson.snapshotDate || ''
+    };
+  }
+  return results;
+}
+
+export function formatCatalogDiffMarkdown(summary) {
+  const lines = [
+    '### Catalog Refresh Diff Summary',
+    '',
+    '| Catalog | Before | After | Net Δ | Added | Removed | Modified | Snapshot Date |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |'
+  ];
+  for (const key of Object.keys(summary || {})) {
+    const s = summary[key];
+    const deltaStr = s.netDelta > 0 ? `+${s.netDelta}` : String(s.netDelta);
+    lines.push(`| **${key}** | ${s.beforeCount} | ${s.afterCount} | ${deltaStr} | ${s.added} | ${s.removed} | ${s.changed} | ${s.beforeDate || '—'} → ${s.afterDate || '—'} |`);
+  }
+  return lines.join('\n') + '\n';
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

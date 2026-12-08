@@ -840,6 +840,7 @@
 
     function renderCalc() {
       var res = computeThinningMetalMetrics(state);
+      saveDpaMetalSnapshot(state, res);
       kpiWrap.textContent = '';
       var dispCls = res.disposition === 'USE_AS_IS' ? 'is-pass' : (res.disposition === 'CONDITIONAL' ? 'is-marginal' : 'is-fail');
 
@@ -1279,6 +1280,48 @@
     renderCalc();
   }
 
+  var DPA_METAL_SNAPSHOT_KEY = 'dla_dpa_metal_snapshot_v1';
+  var latestDpaMetalSnapshot = null;
+
+  function saveDpaMetalSnapshot(st, res) {
+    var snap = {
+      hasData: true,
+      alloy: st.alloy || 'Al',
+      stepCoveragePct: res.stepCoveragePct,
+      tm2018LimitPct: res.tm2018LimitPct,
+      tm2018VisualPass: Boolean(res.tm2018VisualPass),
+      jAvgACm2: res.jAvgACm2,
+      jRmsACm2: res.jRmsACm2,
+      jMaxSpaceACm2: res.jMaxSpaceACm2,
+      jMarginFactor: res.jMarginFactor,
+      mtfThinYears: res.mtfThinYears,
+      disposition: res.disposition,
+      dispositionLabel: res.dispositionLabel,
+      updatedAt: new Date().toISOString()
+    };
+    latestDpaMetalSnapshot = snap;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(DPA_METAL_SNAPSHOT_KEY, JSON.stringify(snap));
+      } catch (e) { /* quota ignore */ }
+    }
+    return snap;
+  }
+
+  function getDossierSnapshot() {
+    if (latestDpaMetalSnapshot) return latestDpaMetalSnapshot;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        var raw = localStorage.getItem(DPA_METAL_SNAPSHOT_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.hasData) return parsed;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    return { hasData: false };
+  }
+
   var api = {
     METAL_ALLOYS: METAL_ALLOYS,
     STEP_TYPES: STEP_TYPES,
@@ -1289,6 +1332,7 @@
     computeThinningMetalMetrics: computeThinningMetalMetrics,
     buildMrbRationaleMarkdown: buildMrbRationaleMarkdown,
     buildDpaMetalPdfBytes: buildDpaMetalPdfBytes,
+    getDossierSnapshot: getDossierSnapshot,
     mountDpaMetalCalculator: mountDpaMetalCalculator
   };
 

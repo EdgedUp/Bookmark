@@ -14,8 +14,7 @@
       id: 'vpg',
       code: 'VPG',
       name: 'Vishay Precision Group (VPG Foil)',
-      datasheetUrl: 'https://vpgfoilresistors.com/product/1459/datasheet',
-      legacyUrl: 'https://docs.ampnuts.ru/eevblog.docs/VPG/30313x.pdf'
+      datasheetUrl: 'https://vpgfoilresistors.com/product/1459/datasheet'
     }
   };
 
@@ -1378,12 +1377,7 @@
           ds1.href = v.datasheetUrl;
           ds1.target = '_blank';
           ds1.rel = 'noopener noreferrer';
-          var ds2 = el('a', null, 'VPG 30313x.pdf ↗');
-          ds2.href = v.legacyUrl;
-          ds2.target = '_blank';
-          ds2.rel = 'noopener noreferrer';
           linksRow.appendChild(ds1);
-          linksRow.appendChild(ds2);
           card.appendChild(linksRow);
         }
         vGrid.appendChild(card);

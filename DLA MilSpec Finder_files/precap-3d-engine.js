@@ -3676,6 +3676,22 @@
   function mountPrecap3dSim(container) {
     if (!container || typeof document === 'undefined' || !Data) return null;
     var simState = Data.loadSimState();
+    var GLOBAL_THEME_KEY = 'dla-milspec-theme-v1';
+    function resolveGlobalThemePref() {
+      try {
+        var pref = root.localStorage && root.localStorage.getItem(GLOBAL_THEME_KEY);
+        if (pref === 'light' || pref === 'parchment') return 'light';
+        if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
+        if (pref === 'system' && root.matchMedia) {
+          return root.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+      } catch (e) { /* ignore */ }
+      return null;
+    }
+    var initialGlobalTheme = resolveGlobalThemePref();
+    if (initialGlobalTheme) {
+      simState.theme = initialGlobalTheme;
+    }
 
     var session = {
       mode: 'training',
@@ -3746,7 +3762,21 @@
         tBtn.addEventListener('click', function () {
           simState.theme = simState.theme === 'light' ? 'dark' : 'light';
           Data.saveSimState(null, simState);
+          try { if (root.localStorage) root.localStorage.setItem(GLOBAL_THEME_KEY, simState.theme); } catch (e) { /* ignore */ }
           applyTheme();
+        });
+      }
+      if (!root._p3dThemeStorageBound && root.addEventListener) {
+        root._p3dThemeStorageBound = true;
+        root.addEventListener('storage', function (e) {
+          if (e && e.key === GLOBAL_THEME_KEY) {
+            var synced = resolveGlobalThemePref();
+            if (synced) {
+              simState.theme = synced;
+              Data.saveSimState(null, simState);
+              applyTheme();
+            }
+          }
         });
       }
       var bBtn = document.getElementById('p3dTopBoardBtn');

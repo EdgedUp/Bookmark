@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { buildBomDiffCsv, buildBomDiffMarkdown, buildDemoBaselineBomRows, computeBomDiff } from '../bomDiff';
 import { computeBomReconciliation } from '../bomReconciler';
 import { diagnoseMissingRefDes } from '../matchDiagnostics';
-import { detectHeaderRowAndMapping, expandRefDesString, parseBomMatrix } from '../bomParser';
+import {
+  detectHeaderRowAndMapping,
+  expandRefDesString,
+  parseBomMatrix,
+  parseBomText,
+  parseDelimitedText,
+  selectBestBomSheet,
+} from '../bomParser';
 import { buildDemoComparePdf, generateDemoPackage } from '../demoGenerator';
 import { computeDnpAudit, isBomRowMarkedDnp } from '../dnpVerifier';
 import { decodeMilSpecPartNumber } from '../milSpecDecoder';
+import { serializeBomRowsToCsv } from '../activeBomHandoff';
+import { isQuotaExceededError } from '../persistence';
 import { DEFAULT_EXCLUSION_ZONES, indexPdfDocument, mergeSplitSpans } from '../pdfIndexer';
+import { selectAuditReport, selectDnpAudit, useCrossProbeStore } from '../../store/useCrossProbeStore';
 
 describe('ECAD Cross-Probe Studio Engine', () => {
   it('expands comma, hyphen, prefix-less tail, and alpha multi-unit RefDes ranges', () => {
@@ -365,5 +375,143 @@ describe('ECAD Cross-Probe Studio Engine', () => {
       rawRunsByPage: { 1: [] },
     };
     expect(diagnoseMissingRefDes('R107', 'schematic', rasterIdx, []).reason).toBe('raster-only');
+  });
+
+  it('parses RFC-4180 CSV/TSV/semicolon BOMs with UTF-8 BOM, quoted commas, escaped quotes & embedded newlines', () => {
+    const csv =
+      '\uFEFFItem,RefDes,Part Number,Description,Qty\r\n' +
+      '1,"R1, R2",M55342K06B10K0P,"RES, ""10K""\n1% 0805",2\r\n' +
+      '2,C1,CDR32BP104BKUS,CAP 0.1UF,1\r\n';
+    const csvRows = parseDelimitedText(csv);
+    expect(csvRows.length).toBe(3);
+    expect(csvRows[0]).toEqual(['Item', 'RefDes', 'Part Number', 'Description', 'Qty']);
+    expect(csvRows[1][1]).toBe('R1, R2');
+    expect(csvRows[1][3]).toBe('RES, "10K"\n1% 0805');
+
+    const tsvRows = parseDelimitedText('Item\tRefDes\tP/N\tQty\n1\tU1\t5962-8957201EA\t1\n');
+    expect(tsvRows).toEqual([
+      ['Item', 'RefDes', 'P/N', 'Qty'],
+      ['1', 'U1', '5962-8957201EA', '1'],
+    ]);
+
+    const semiRows = parseDelimitedText('Item;RefDes;P/N;Qty\n1;R1;M55342K06B10K0P;1\n');
+    expect(semiRows).toEqual([
+      ['Item', 'RefDes', 'P/N', 'Qty'],
+      ['1', 'R1', 'M55342K06B10K0P', '1'],
+    ]);
+  });
+
+  it('keeps baseline clustering deterministic across drifting-baseline 3-span cycles in mergeSplitSpans', () => {
+    // Previously violated strict weak ordering across (GND b=100 x=200, R b=103 x=10, C10 b=106 x=5):
+    // GND > R (x: 200 > 10), R > C10 (x: 10 > 5), yet C10 > GND (b: 106 > 100)
+    const items = [
+      { str: 'GND', transform: [10, 0, 0, 10, 200, 660], width: 22, height: 10 },
+      { str: 'C10', transform: [10, 0, 0, 10, 5, 654], width: 20, height: 10 },
+      { str: '104', transform: [10, 0, 0, 10, 18, 656], width: 16, height: 10 },
+      { str: 'R', transform: [10, 0, 0, 10, 10, 657], width: 7.2, height: 10 },
+    ];
+    const runs = mergeSplitSpans(items, [1, 0, 0, -1, 0, 760], 1100, 760);
+    const texts = runs.map((r) => r.text);
+    expect(texts).toContain('R104');
+    expect(texts).toContain('GND');
+    expect(texts).toContain('C10');
+  });
+
+  it('preserves explicit QTY=0, marks it DNP, and avoids false QTY 0!=N reconciliation issues', () => {
+    const parsed = parseBomMatrix(
+      [
+        ['Item', 'RefDes', 'P/N', 'Description', 'Qty'],
+        ['1', 'R107, R108', 'M55342K06B4K99P', 'RES CHIP 4.99K', '0'],
+        ['2', 'R101', 'M55342K06B10K0P', 'RES CHIP 10K (DNP)', '2'],
+      ],
+      'dnp-qty0.csv'
+    );
+    expect(parsed.rows[0].quantity).toBe(0);
+    expect(isBomRowMarkedDnp(parsed.rows[0])).toBe(true);
+
+    const rec = computeBomReconciliation(parsed.rows, null);
+    // Row 1 (QTY=0, DNP) must NOT produce a false QTY mismatch; Row 2 (DNP text with QTY=2 for 1 ref) still flags
+    expect(rec.qtyMismatches.length).toBe(1);
+    expect(rec.qtyMismatches[0].findNumber).toBe('2');
+  });
+
+  it('selects the actual Parts List worksheet over a Cover / Rev History first sheet', () => {
+    const sheetsByName: Record<string, unknown[][]> = {
+      'Cover & Rev History': [
+        ['DOCUMENT CONTROL'],
+        ['REV', 'DATE', 'DESCRIPTION'],
+        ['A', '2026-01-10', 'Initial Release'],
+      ],
+      'Parts List': [
+        ['Find No', 'RefDes', 'Part Number', 'Description', 'Qty', 'Manufacturer'],
+        ['1', 'U1', '5962-8957201EA', 'QUAD OP-AMP', '1', 'TI'],
+      ],
+    };
+    expect(selectBestBomSheet(sheetsByName, ['Cover & Rev History', 'Parts List'])).toBe('Parts List');
+  });
+
+  it('memoizes selectAuditReport and selectDnpAudit across unrelated store updates', () => {
+    const parsed = parseBomMatrix(
+      [
+        ['Item', 'RefDes', 'P/N', 'Description', 'Qty'],
+        ['1', 'R101', 'M55342K06B10K0P', 'RES 10K', '1'],
+      ],
+      'memo.csv'
+    );
+    useCrossProbeStore.setState({
+      bomFileName: parsed.fileName,
+      bomRows: parsed.rows,
+      schematicIndex: null,
+      pbaIndex: null,
+      schematicDnpInput: 'R101',
+    });
+
+    const audit1 = selectAuditReport(useCrossProbeStore.getState());
+    const dnp1 = selectDnpAudit(useCrossProbeStore.getState());
+
+    useCrossProbeStore.getState().setStatusMessage('Unrelated update');
+    useCrossProbeStore.getState().setHoveredRefDes('R101');
+
+    const audit2 = selectAuditReport(useCrossProbeStore.getState());
+    const dnp2 = selectDnpAudit(useCrossProbeStore.getState());
+    expect(audit2).toBe(audit1);
+    expect(dnp2).toBe(dnp1);
+
+    useCrossProbeStore.getState().setSchematicDnpInput('R101, C10');
+    const dnp3 = selectDnpAudit(useCrossProbeStore.getState());
+    expect(dnp3).not.toBe(dnp1);
+    expect(selectAuditReport(useCrossProbeStore.getState())).toBe(audit1);
+  });
+
+  it('decodes RHA 5962R, 32535, CWR, M123, M39014, and M83513 PINs via shared pin-decoder.js', () => {
+    const rha = decodeMilSpecPartNumber('5962R0421501VXC');
+    expect(rha?.spec).toBe('MIL-PRF-38535');
+    expect(rha?.summary).toMatch(/100 krad|RHA Level R/);
+    expect(rha?.screening).toMatch(/Class V|QML-V/);
+
+    expect(decodeMilSpecPartNumber('M3253506E2Z105KRTB')?.spec).toBe('MIL-PRF-32535');
+    expect(decodeMilSpecPartNumber('CWR11MK105KBA')?.spec).toBe('MIL-PRF-55365');
+    expect(decodeMilSpecPartNumber('M123A10BPC102KZ')?.spec).toBe('MIL-PRF-123');
+    expect(decodeMilSpecPartNumber('M39014/01-1593')?.spec).toBe('MIL-PRF-39014');
+    expect(decodeMilSpecPartNumber('M83513/03-B01N')?.spec).toBe('MIL-DTL-83513');
+  });
+
+  it('serializes BOM rows to CSV, parses delimited text and single-col PIN lists, and detects QuotaExceededError', () => {
+    const parsed = parseBomText('RefDes,Part Number,Qty,Description\nC1-C2,CWR11MK105KBA,2,Tantalum Cap\nR1,M55342K06B10K0P,1,Res (DNP)');
+    const csv = serializeBomRowsToCsv(parsed.rows);
+    expect(csv).toContain('RefDes,Part Number,Qty,Description,Manufacturer,DNP');
+    expect(csv).toContain('CWR11MK105KBA');
+    expect(csv).toContain(',DNP');
+
+    const pinOnly = parseBomText('5962R0421501VXC\nM39014/01-1593\n');
+    expect(pinOnly.rows.length).toBe(2);
+    expect(pinOnly.rows[0].partNumber).toBe('5962R0421501VXC');
+    expect(pinOnly.rows[1].partNumber).toBe('M39014/01-1593');
+
+    expect(isQuotaExceededError({ name: 'QuotaExceededError' })).toBe(true);
+    expect(isQuotaExceededError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
+    expect(isQuotaExceededError({ code: 22 })).toBe(true);
+    expect(isQuotaExceededError(new Error('IndexedDB quota exceeded'))).toBe(true);
+    expect(isQuotaExceededError({ name: 'AbortError' })).toBe(false);
   });
 });

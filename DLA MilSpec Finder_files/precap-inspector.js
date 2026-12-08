@@ -2662,6 +2662,8 @@
   }
 
   // Browser UI controller
+  var PRECAP_DRAFT_KEY = 'dla_precap_draft_v1';
+
   var state = {
     initialized: false,
     profileId: 'all',
@@ -2672,8 +2674,81 @@
     dispositions: {},
     notes: {},
     lotId: '',
-    inspector: ''
+    inspector: '',
+    wireMil: 1.0,
+    suppressDraftSave: false
   };
+
+  function loadPrecapDraft() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      var raw = localStorage.getItem(PRECAP_DRAFT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function savePrecapDraft() {
+    if (state.suppressDraftSave || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(PRECAP_DRAFT_KEY, JSON.stringify({
+        version: 1,
+        profileId: state.profileId,
+        activeStage: state.stageId,
+        activeCommodity: state.commodityId,
+        activeStatus: state.statusFilter,
+        query: state.query,
+        dispositions: state.dispositions || {},
+        notes: state.notes || {},
+        lotId: state.lotId || '',
+        inspector: state.inspector || '',
+        wireMil: state.wireMil || 1.0,
+        updatedAt: new Date().toISOString()
+      }));
+    } catch (e) { /* quota ignore */ }
+  }
+
+  function clearPrecapDraft() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.removeItem(PRECAP_DRAFT_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
+  function getDossierSnapshot() {
+    var draft = !state.initialized ? loadPrecapDraft() : null;
+    var profId = draft ? (draft.profileId || 'all') : state.profileId;
+    var disp = draft ? (draft.dispositions || {}) : (state.dispositions || {});
+    var lotId = draft ? (draft.lotId || '') : (state.lotId || '');
+    var inspector = draft ? (draft.inspector || '') : (state.inspector || '');
+    var notes = draft ? (draft.notes || {}) : (state.notes || {});
+    var hasDispositions = Object.keys(disp).length > 0;
+    if (!state.initialized && !draft) {
+      return { hasData: false };
+    }
+    if (!hasDispositions && !lotId && !inspector && !draft) {
+      return { hasData: false };
+    }
+    var summary = computeChecklistSummary(profId, disp);
+    var profObj = profId === 'all' ? { id: 'all', title: 'All Pre-Cap Profiles' } : getProfileMeta(profId);
+    var failedItems = getCriteriaForProfile(profId).filter(function (c) {
+      return disp[c.id] === 'fail';
+    }).slice(0, 8).map(function (c) {
+      return { id: c.id, title: c.title, method: c.method || '', note: notes[c.id] || '' };
+    });
+    return {
+      hasData: true,
+      profileId: profId,
+      profileLabel: (profObj && (profObj.shortLabel || profObj.title)) || profId,
+      lotId: lotId || 'Unspecified',
+      inspector: inspector || 'Unspecified',
+      summary: summary,
+      failedItems: failedItems
+    };
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -3552,12 +3627,14 @@
       noteInput.value = state.notes[c.id] || '';
       noteInput.addEventListener('input', function () {
         state.notes[c.id] = noteInput.value;
+        savePrecapDraft();
       });
       noteRow.appendChild(noteInput);
       card.appendChild(noteRow);
 
       listWrap.appendChild(card);
     });
+    savePrecapDraft();
   }
 
   function initPrecapInspector() {
@@ -3566,6 +3643,20 @@
       return;
     }
     state.initialized = true;
+
+    var draft = loadPrecapDraft();
+    if (draft) {
+      if (draft.profileId) state.profileId = draft.profileId;
+      if (draft.activeStage) state.stageId = draft.activeStage;
+      if (draft.activeCommodity) state.commodityId = draft.activeCommodity;
+      if (draft.activeStatus) state.statusFilter = draft.activeStatus;
+      if (typeof draft.query === 'string') state.query = draft.query;
+      if (draft.dispositions && typeof draft.dispositions === 'object') state.dispositions = draft.dispositions;
+      if (draft.notes && typeof draft.notes === 'object') state.notes = draft.notes;
+      if (typeof draft.lotId === 'string') state.lotId = draft.lotId;
+      if (typeof draft.inspector === 'string') state.inspector = draft.inspector;
+      if (Number.isFinite(Number(draft.wireMil))) state.wireMil = Number(draft.wireMil);
+    }
 
     var profileSelect = document.getElementById('precapProfileSelect');
     if (profileSelect) {
@@ -3586,6 +3677,7 @@
 
     var statusSelect = document.getElementById('precapStatusFilter');
     if (statusSelect) {
+      statusSelect.value = state.statusFilter;
       statusSelect.addEventListener('change', function () {
         state.statusFilter = statusSelect.value;
         renderPrecapModule();
@@ -3594,6 +3686,7 @@
 
     var searchInput = document.getElementById('precapSearchInput');
     if (searchInput) {
+      searchInput.value = state.query;
       searchInput.addEventListener('input', function () {
         state.query = searchInput.value;
         renderPrecapModule();
@@ -3602,11 +3695,19 @@
 
     var lotInput = document.getElementById('precapLotInput');
     if (lotInput) {
-      lotInput.addEventListener('input', function () { state.lotId = lotInput.value; });
+      lotInput.value = state.lotId;
+      lotInput.addEventListener('input', function () {
+        state.lotId = lotInput.value;
+        savePrecapDraft();
+      });
     }
     var inspInput = document.getElementById('precapInspectorInput');
     if (inspInput) {
-      inspInput.addEventListener('input', function () { state.inspector = inspInput.value; });
+      inspInput.value = state.inspector;
+      inspInput.addEventListener('input', function () {
+        state.inspector = inspInput.value;
+        savePrecapDraft();
+      });
     }
 
     var markStageBtn = document.getElementById('precapMarkStagePassBtn');
@@ -3625,9 +3726,35 @@
     var resetBtn = document.getElementById('precapResetBtn');
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
-        state.dispositions = {};
-        state.notes = {};
-        renderPrecapModule();
+        state.suppressDraftSave = true;
+        try {
+          state.profileId = 'all';
+          state.stageId = 'all';
+          state.commodityId = 'all';
+          state.statusFilter = 'all';
+          state.query = '';
+          state.dispositions = {};
+          state.notes = {};
+          state.lotId = '';
+          state.inspector = '';
+          state.wireMil = 1.0;
+          var profEl = document.getElementById('precapProfileSelect');
+          var statEl = document.getElementById('precapStatusFilter');
+          var lotEl = document.getElementById('precapLotInput');
+          var inspEl = document.getElementById('precapInspectorInput');
+          var qEl = document.getElementById('precapSearchInput');
+          var wireEl = document.getElementById('precapWireDiamSelect');
+          if (profEl) profEl.value = 'all';
+          if (statEl) statEl.value = 'all';
+          if (lotEl) lotEl.value = '';
+          if (inspEl) inspEl.value = '';
+          if (qEl) qEl.value = '';
+          if (wireEl) wireEl.value = '1.0';
+          clearPrecapDraft();
+          renderPrecapModule();
+        } finally {
+          state.suppressDraftSave = false;
+        }
       });
     }
 
@@ -3664,8 +3791,11 @@
 
     var wireSel = document.getElementById('precapWireDiamSelect');
     if (wireSel) {
+      if (state.wireMil) wireSel.value = String(state.wireMil);
       wireSel.addEventListener('change', function () {
-        renderWireThresholds(parseFloat(wireSel.value) || 1.0);
+        state.wireMil = parseFloat(wireSel.value) || 1.0;
+        renderWireThresholds(state.wireMil);
+        savePrecapDraft();
       });
       renderWireThresholds(parseFloat(wireSel.value) || 1.0);
     }
@@ -3786,6 +3916,7 @@
     exportPrecapReportMarkdown: exportPrecapReportMarkdown,
     exportPrecapCsv: exportPrecapCsv,
     buildCriterionVisualSvg: buildCriterionVisualSvg,
+    getDossierSnapshot: getDossierSnapshot,
     initPrecapInspector: initPrecapInspector
   };
 }));

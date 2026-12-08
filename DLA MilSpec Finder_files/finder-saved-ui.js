@@ -670,8 +670,42 @@
       reader.readAsText(file);
     }
 
+    var DRAFT_STORAGE_MAP = {
+      precap: 'dla_precap_draft_v1',
+      fa: 'dla_fa_workbench_draft_v1',
+      bomval: 'dla_bomval_draft_v1',
+      mlcc: 'dla_mlcc_draft_v1',
+      psda: 'dla_psda_draft_v1',
+      radiation: 'dla_rad_tracker_draft_v1',
+      upscreening: 'dla_upscreening_draft_v1',
+      dpaMetal: 'dla_dpa_metal_snapshot_v1',
+      thermal: 'dla_thermal_snapshot_v1',
+      mslBake: 'dla_msl_bake_snapshot_v1'
+    };
+
+    function readOptionalStorageJson(key) {
+      try {
+        var raw = window.localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeOptionalStorageJson(key, val) {
+      if (val === undefined || val === null) return;
+      try {
+        window.localStorage.setItem(key, JSON.stringify(val));
+      } catch (e) { /* quota ignore */ }
+    }
+
     function buildWorkspacePayload() {
-      return {
+      var drafts = {};
+      Object.keys(DRAFT_STORAGE_MAP).forEach(function (k) {
+        var v = readOptionalStorageJson(DRAFT_STORAGE_MAP[k]);
+        if (v !== null) drafts[k] = v;
+      });
+      var payload = {
         format: 'dla-milspec-workspace-backup',
         version: 1,
         exportedAt: new Date().toISOString(),
@@ -680,6 +714,20 @@
         favorites: Array.from(getFavorites()),
         theme: getCurrentThemePreference()
       };
+      var pdnRails = readOptionalStorageJson('dla_pdn_board_rails_v1');
+      if (pdnRails !== null) payload.pdnBoardRails = pdnRails;
+      var vaultAdj = readOptionalStorageJson('dla_pdf_vault_adjudications_v1');
+      if (vaultAdj !== null) payload.vaultAdjudications = vaultAdj;
+      var ceQuiz = readOptionalStorageJson('dla_ce_quiz_v1');
+      if (ceQuiz !== null) payload.ceQuizState = ceQuiz;
+      var precap3d = readOptionalStorageJson('dla_precap_3d_v1');
+      if (precap3d !== null) payload.precap3dState = precap3d;
+      var obsNotes = readOptionalStorageJson('dla_part_obsolescence_notes_v1');
+      if (obsNotes !== null) payload.obsolescenceNotes = obsNotes;
+      var activeBom = readOptionalStorageJson('dla-milspec-active-bom-v1');
+      if (activeBom !== null) payload.activeProjectBom = activeBom;
+      if (Object.keys(drafts).length) payload.workbenchDrafts = drafts;
+      return payload;
     }
 
     function applyWorkspaceImportData(rawPayload) {
@@ -725,6 +773,20 @@
       if (validated.theme) {
         applyTheme(validated.theme);
         try { window.localStorage.setItem(THEME_STORAGE_KEY, validated.theme); } catch (e) { /* ignore */ }
+      }
+
+      if (validated.pdnBoardRails !== null) writeOptionalStorageJson('dla_pdn_board_rails_v1', validated.pdnBoardRails);
+      if (validated.vaultAdjudications !== null) writeOptionalStorageJson('dla_pdf_vault_adjudications_v1', validated.vaultAdjudications);
+      if (validated.ceQuizState !== null) writeOptionalStorageJson('dla_ce_quiz_v1', validated.ceQuizState);
+      if (validated.precap3dState !== null) writeOptionalStorageJson('dla_precap_3d_v1', validated.precap3dState);
+      if (validated.obsolescenceNotes !== null) writeOptionalStorageJson('dla_part_obsolescence_notes_v1', validated.obsolescenceNotes);
+      if (validated.activeProjectBom !== null) writeOptionalStorageJson('dla-milspec-active-bom-v1', validated.activeProjectBom);
+      if (validated.workbenchDrafts && typeof validated.workbenchDrafts === 'object') {
+        Object.keys(DRAFT_STORAGE_MAP).forEach(function (k) {
+          if (validated.workbenchDrafts[k] !== undefined && validated.workbenchDrafts[k] !== null) {
+            writeOptionalStorageJson(DRAFT_STORAGE_MAP[k], validated.workbenchDrafts[k]);
+          }
+        });
       }
 
       markGlobalSearchDirty();

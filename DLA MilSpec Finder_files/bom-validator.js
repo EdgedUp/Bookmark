@@ -14,13 +14,15 @@
     var ResAdvanced = d.ResAdvanced || root.ResAdvanced || null;
     var CapData = d.CapData || root.CapData || null;
     var PdfReport = d.PdfReport || root.PdfReport || null;
+    var QplSupplyRisk = d.QplSupplyRisk || root.QplSupplyRisk || null;
     if (typeof require === 'function') {
       if (!ResDatasheet) { try { ResDatasheet = require('./res-datasheet.js'); } catch (e) {} }
       if (!ResAdvanced) { try { ResAdvanced = require('./res-advanced.js'); } catch (e) {} }
       if (!CapData) { try { CapData = require('./cap-data.js'); } catch (e) {} }
       if (!PdfReport) { try { PdfReport = require('./pdf-report.js'); } catch (e) {} }
+      if (!QplSupplyRisk) { try { QplSupplyRisk = require('./qpl-supply-risk.js'); } catch (e) {} }
     }
-    return { ResDatasheet: ResDatasheet, ResAdvanced: ResAdvanced, CapData: CapData, PdfReport: PdfReport };
+    return { ResDatasheet: ResDatasheet, ResAdvanced: ResAdvanced, CapData: CapData, PdfReport: PdfReport, QplSupplyRisk: QplSupplyRisk };
   }
 
   function clamp(v, lo, hi) {
@@ -1020,6 +1022,32 @@
         rowWarnings.push('Qty mismatch: Qty=' + entry.qtyExplicit + ' does not match ' + entry.refs.length + ' RefDes (' + entry.refs.join(', ') + ').');
       }
 
+      var Qpl = d.QplSupplyRisk;
+      var qplSupply = Qpl && typeof Qpl.assessQplSupplyRisk === 'function'
+        ? Qpl.assessQplSupplyRisk(entry.partNumber, val, d)
+        : { supplierCount: null, suppliers: [], isSingleSource: false, riskLevel: 'unverified', specMatched: '', note: '' };
+      var obsMap = o.obsolescenceNotes || null;
+      var obsKey = Qpl && typeof Qpl.normalizePartKey === 'function'
+        ? Qpl.normalizePartKey(entry.partNumber)
+        : String(entry.partNumber || '').toUpperCase().replace(/\s+/g, '');
+      var obsolescenceNote = obsMap ? (obsMap[obsKey] || null) : (Qpl && typeof Qpl.getNote === 'function' ? Qpl.getNote(entry.partNumber) : null);
+
+      if (qplSupply.isSingleSource) {
+        rowWarnings.push('Single-source QPL risk: ' + (qplSupply.note || '1 qualified vendor only — verify allocation or dual-source option.'));
+      }
+      if (obsolescenceNote && obsolescenceNote.status && obsolescenceNote.status !== 'active') {
+        var obsLabel = (Qpl && Qpl.STATUS_META && Qpl.STATUS_META[obsolescenceNote.status])
+          ? Qpl.STATUS_META[obsolescenceNote.status].label
+          : obsolescenceNote.status.toUpperCase();
+        var obsMsg = '[' + obsLabel + ']' + (obsolescenceNote.refId ? ' ' + obsolescenceNote.refId : '') +
+          (obsolescenceNote.note ? ': ' + obsolescenceNote.note : '');
+        if (obsolescenceNote.status === 'pcn') {
+          rowWarnings.push(obsMsg);
+        } else {
+          rowErrors.push(obsMsg);
+        }
+      }
+
       var status = rowErrors.length ? 'error' : (rowWarnings.length ? 'warning' : 'valid');
       return {
         lineNo: entry.lineNo,
@@ -1045,6 +1073,8 @@
         isSpacePedigree: val.isSpacePedigree,
         isAbove2xRCrit: Boolean(val.isAbove2xRCrit),
         rCritNomOhm: val.rCritNomOhm || null,
+        qplSupply: qplSupply,
+        obsolescenceNote: obsolescenceNote,
         builderCfg: val.builderCfg || null,
         suggestedFix: val.suggestedFix || null,
         description: val.description,
@@ -1247,6 +1277,39 @@
       });
     }
 
+    // 12. Single-Source QPL Supplier Risk
+    var singleSrcRows = rows.filter(function (r) { return r.qplSupply && r.qplSupply.isSingleSource; });
+    if (singleSrcRows.length) {
+      traps.push({
+        id: 'single_source_qpl',
+        severity: 'warning',
+        title: 'Single-Source QPL Risk (' + singleSrcRows.length + ' line' + (singleSrcRows.length > 1 ? 's' : '') + ')',
+        detail: singleSrcRows.map(function (r) {
+          var vName = r.qplSupply.suppliers[0] ? r.qplSupply.suppliers[0].name : '1 QPL vendor';
+          return r.partNumber + ' (' + vName + ')';
+        }).join('; '),
+        advice: 'Carry strategic buffer stock, verify foundry allocation, or qualify a dual-source alternate.'
+      });
+    }
+
+    // 13. GIDEP / PCN / LTB Obsolescence Alerts
+    var obsFlagRows = rows.filter(function (r) {
+      return r.obsolescenceNote && r.obsolescenceNote.status && r.obsolescenceNote.status !== 'active';
+    });
+    if (obsFlagRows.length) {
+      var hasSevereObs = obsFlagRows.some(function (r) { return r.obsolescenceNote.status !== 'pcn'; });
+      traps.push({
+        id: 'obsolescence_gidep_alert',
+        severity: hasSevereObs ? 'error' : 'warning',
+        title: 'GIDEP / PCN / LTB Supply Chain Alert (' + obsFlagRows.length + ' line' + (obsFlagRows.length > 1 ? 's' : '') + ')',
+        detail: obsFlagRows.map(function (r) {
+          var st = String(r.obsolescenceNote.status || '').toUpperCase();
+          return r.partNumber + ' [' + st + (r.obsolescenceNote.refId ? ' ' + r.obsolescenceNote.refId : '') + ']';
+        }).join('; '),
+        advice: 'Execute DMSMS / Last-Time Buy (LTB) lifetime procurement, GIDEP containment disposition, or alternate redesign.'
+      });
+    }
+
     var totalParts = rows.reduce(function (s, r) { return s + r.qty; }, 0);
     var validCount = rows.filter(function (r) { return r.status === 'valid'; }).length;
     var warningCount = rows.filter(function (r) { return r.status === 'warning'; }).length;
@@ -1329,12 +1392,18 @@
 
   function exportBomValidationCsv(report) {
     var rpt = report || { rows: [] };
-    var lines = ['Line,RefDes,Qty,Part Number,Commodity,Status,Engineering Description,Findings,Suggested Fix'];
+    var lines = ['Line,RefDes,Qty,Part Number,Commodity,Status,QPL Suppliers,GIDEP/PCN/LTB,Engineering Description,Findings,Suggested Fix'];
     rpt.rows.forEach(function (r) {
       var findings = r.errors.concat(r.warnings).join(' | ') || 'OK';
       var fix = r.suggestedFix ? r.suggestedFix.pin : '';
+      var qplTxt = r.qplSupply && r.qplSupply.supplierCount !== null
+        ? (r.qplSupply.isSingleSource ? 'SINGLE-SOURCE (' + (r.qplSupply.suppliers[0] ? r.qplSupply.suppliers[0].name : '1') + ')' : r.qplSupply.supplierCount + ' QPL')
+        : '';
+      var obsTxt = r.obsolescenceNote
+        ? (String(r.obsolescenceNote.status || '').toUpperCase() + (r.obsolescenceNote.refId ? ' ' + r.obsolescenceNote.refId : '') + (r.obsolescenceNote.note ? ': ' + r.obsolescenceNote.note : ''))
+        : '';
       lines.push([
-        r.lineNo, r.refDesRaw, r.qty, r.partNumber, r.commodity, r.status.toUpperCase(), r.description, findings, fix
+        r.lineNo, r.refDesRaw, r.qty, r.partNumber, r.commodity, r.status.toUpperCase(), qplTxt, obsTxt, r.description, findings, fix
       ].map(csvCell).join(','));
     });
     return lines.join('\n');
@@ -1362,10 +1431,16 @@
         lines.push('- **[' + t.severity.toUpperCase() + '] ' + t.title + '**: ' + t.detail + ' — *' + t.advice + '*');
       });
     }
-    lines.push('', '## Decoded Engineering BOM', '', '| Line | RefDes (Qty) | Part Number | Status | Engineering Description | Findings |', '| --- | --- | --- | --- | --- | --- |');
+    lines.push('', '## Decoded Engineering BOM', '', '| Line | RefDes (Qty) | Part Number | Status | QPL / Obsolescence | Engineering Description | Findings |', '| --- | --- | --- | --- | --- | --- | --- |');
     rpt.rows.forEach(function (r) {
       var f = r.errors.concat(r.warnings).join('; ') || 'OK';
-      lines.push('| ' + r.lineNo + ' | ' + r.refDesRaw + ' (' + r.qty + ') | `' + r.partNumber + '` | ' + r.status.toUpperCase() + ' | ' + r.description + ' | ' + f + ' |');
+      var qTxt = r.qplSupply && r.qplSupply.supplierCount !== null
+        ? (r.qplSupply.isSingleSource ? 'SOLE QPL' : r.qplSupply.supplierCount + ' QPL')
+        : '—';
+      if (r.obsolescenceNote && r.obsolescenceNote.status !== 'active') {
+        qTxt += ' · ' + String(r.obsolescenceNote.status).toUpperCase();
+      }
+      lines.push('| ' + r.lineNo + ' | ' + r.refDesRaw + ' (' + r.qty + ') | `' + r.partNumber + '` | ' + r.status.toUpperCase() + ' | ' + qTxt + ' | ' + r.description + ' | ' + f + ' |');
     });
     return lines.join('\n');
   }
@@ -1417,7 +1492,8 @@
     doc.sectionHeader('2. Decoded Engineering BOM & Configuration Audit');
     rpt.rows.forEach(function (r) {
       var stColor = r.status === 'error' ? '#b91c1c' : (r.status === 'warning' ? '#b45309' : '#047857');
-      addLine('#' + r.lineNo + ' | ' + r.refDesRaw + ' (' + r.qty + ') | ' + r.partNumber + ' [' + r.status.toUpperCase() + ']', 'F2', 7.8, stColor);
+      var qSuffix = r.qplSupply && r.qplSupply.isSingleSource ? ' [SOLE QPL]' : '';
+      addLine('#' + r.lineNo + ' | ' + r.refDesRaw + ' (' + r.qty + ') | ' + r.partNumber + ' [' + r.status.toUpperCase() + ']' + qSuffix, 'F2', 7.8, stColor);
       addLine('  Desc: ' + r.description, 'F1', 7.3, '#1e293b');
       if (r.errors.length || r.warnings.length) {
         addLine('  Findings: ' + r.errors.concat(r.warnings).join('; '), 'F1', 7.2, '#475569');
@@ -1449,11 +1525,46 @@
     'C7,GRM188R71H104KA93D,1'
   ].join('\n');
 
+  var BOMVAL_DRAFT_KEY = 'dla_bomval_draft_v1';
+
+  function loadBomValDraft() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      var raw = localStorage.getItem(BOMVAL_DRAFT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveBomValDraft(text, baseline) {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(BOMVAL_DRAFT_KEY, JSON.stringify({
+        version: 1,
+        text: String(text || ''),
+        baseline: baseline || 'space',
+        updatedAt: new Date().toISOString()
+      }));
+    } catch (e) { /* quota/private mode ignore */ }
+  }
+
+  function clearBomValDraft() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.removeItem(BOMVAL_DRAFT_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
   var uiState = {
     initialized: false,
     baseline: 'space',
     filter: 'all',
-    lastReport: null
+    lastReport: null,
+    pendingText: undefined,
+    suppressDraftSave: false
   };
 
   function applyPinFixInTextarea(lineNo, oldPin, newPin) {
@@ -1536,13 +1647,27 @@
           inspBtn.addEventListener('click', function () {
             var resTab = document.getElementById('tab-resmatrix');
             if (resTab) resTab.click();
-            if (root.ResDatasheet && typeof root.ResDatasheet.loadBuilderConfig === 'function') {
-              root.ResDatasheet.loadBuilderConfig(r.builderCfg);
-            }
+            var ready = (root.MilSpecFinderLoader && typeof root.MilSpecFinderLoader.whenTabReady === 'function')
+              ? root.MilSpecFinderLoader.whenTabReady('tab-resmatrix')
+              : Promise.resolve();
+            Promise.resolve(ready).then(function () {
+              if (root.ResDatasheet && typeof root.ResDatasheet.loadBuilderConfig === 'function') {
+                root.ResDatasheet.loadBuilderConfig(r.builderCfg);
+              }
+            });
           });
           var actDiv = el('div', 'bomval-row-actions');
           actDiv.appendChild(inspBtn);
           pnTd.appendChild(actDiv);
+        }
+        if (r.qplSupply && r.qplSupply.supplierCount !== null) {
+          pnTd.appendChild(el(
+            'div',
+            'qpl-supply-badge ' + (r.qplSupply.isSingleSource ? 'is-single-source' : 'is-multi-source'),
+            r.qplSupply.isSingleSource
+              ? ('Sole QPL: ' + (r.qplSupply.suppliers[0] ? r.qplSupply.suppliers[0].name : '1 vendor'))
+              : (r.qplSupply.supplierCount + ' QPL (' + r.qplSupply.suppliers.map(function (s) { return s.code; }).join('/') + ')')
+          ));
         }
         tr.appendChild(pnTd);
 
@@ -1574,6 +1699,59 @@
           fixBox.appendChild(fixBtn);
           fTd.appendChild(fixBox);
         }
+        var dObs = resolveDeps({});
+        if (dObs.QplSupplyRisk && r.partNumber) {
+          var QplApi = dObs.QplSupplyRisk;
+          var obsBar = el('div', 'gidep-note-bar');
+          if (r.obsolescenceNote) {
+            var oMeta = QplApi.STATUS_META[r.obsolescenceNote.status] || { label: r.obsolescenceNote.status, severity: 'warning' };
+            obsBar.appendChild(el('span', 'gidep-status-badge is-' + oMeta.severity, oMeta.label + (r.obsolescenceNote.refId ? ' · ' + r.obsolescenceNote.refId : '')));
+          }
+          var obsBtn = el('button', 'export-button bomval-fix-btn gidep-toggle-btn', r.obsolescenceNote ? 'Edit GIDEP/LTB' : '+ GIDEP/LTB');
+          obsBtn.type = 'button';
+          var ed = el('div', 'gidep-inline-editor');
+          ed.hidden = true;
+          obsBtn.addEventListener('click', function () {
+            ed.hidden = !ed.hidden;
+            if (!ed.hidden && !ed.childElementCount) {
+              var stSel = document.createElement('select');
+              stSel.className = 'gidep-select';
+              Object.keys(QplApi.STATUS_META).forEach(function (k) {
+                var o = document.createElement('option');
+                o.value = k;
+                o.textContent = QplApi.STATUS_META[k].label;
+                stSel.appendChild(o);
+              });
+              stSel.value = r.obsolescenceNote ? r.obsolescenceNote.status : 'gidep';
+              var refIn = document.createElement('input');
+              refIn.type = 'text';
+              refIn.className = 'gidep-ref-input';
+              refIn.placeholder = 'GIDEP / PCN / LTB ID';
+              refIn.value = r.obsolescenceNote ? (r.obsolescenceNote.refId || '') : '';
+              var txtIn = document.createElement('input');
+              txtIn.type = 'text';
+              txtIn.className = 'gidep-note-input';
+              txtIn.placeholder = 'Obsolescence / containment note';
+              txtIn.value = r.obsolescenceNote ? (r.obsolescenceNote.note || '') : '';
+              var svBtn = el('button', 'saved-link-add gidep-save-btn', 'Save');
+              svBtn.type = 'button';
+              svBtn.addEventListener('click', function () {
+                QplApi.saveNote(r.partNumber, { status: stSel.value, refId: refIn.value, note: txtIn.value });
+                runValidationFromUi();
+              });
+              var clBtn = el('button', 'export-button gidep-clr-btn', 'Clear');
+              clBtn.type = 'button';
+              clBtn.addEventListener('click', function () {
+                QplApi.deleteNote(r.partNumber);
+                runValidationFromUi();
+              });
+              [stSel, refIn, txtIn, svBtn, clBtn].forEach(function (n) { ed.appendChild(n); });
+            }
+          });
+          obsBar.appendChild(obsBtn);
+          fTd.appendChild(obsBar);
+          fTd.appendChild(ed);
+        }
         tr.appendChild(fTd);
         tbody.appendChild(tr);
       });
@@ -1585,6 +1763,44 @@
     if (!inp) return;
     var rpt = validateBom(inp.value, { baseline: uiState.baseline });
     renderResults(rpt);
+    if (!uiState.suppressDraftSave) {
+      saveBomValDraft(inp.value, uiState.baseline);
+    }
+  }
+
+  function loadBomText(text) {
+    uiState.pendingText = String(text || '');
+    var inp = typeof document !== 'undefined' ? document.getElementById('bomValInput') : null;
+    if (inp) {
+      inp.value = uiState.pendingText;
+      uiState.pendingText = undefined;
+      runValidationFromUi();
+    }
+    return true;
+  }
+
+  function getDossierSnapshot() {
+    var report = uiState.lastReport;
+    var draft = loadBomValDraft();
+    if (!report && draft && typeof draft.text === 'string' && draft.text.trim()) {
+      report = validateBom(draft.text, { baseline: draft.baseline || 'space' });
+    }
+    if (!report || !report.summary || !report.summary.totalLines) {
+      return { hasData: false };
+    }
+    return {
+      hasData: true,
+      baseline: report.baseline || uiState.baseline || 'space',
+      summary: report.summary,
+      topFindings: (report.rows || []).filter(function (r) { return r.status !== 'valid'; }).slice(0, 8).map(function (r) {
+        return {
+          refDes: r.refDes || '',
+          partNumber: r.partNumber || '',
+          status: r.status || 'warning',
+          message: (r.issues && r.issues[0]) || r.note || r.status
+        };
+      })
+    };
   }
 
   function triggerDownload(content, mime, filename) {
@@ -1716,11 +1932,56 @@
     });
     var clrBtn = el('button', 'export-button', 'Clear');
     clrBtn.type = 'button';
+    var resetDraftBtn = el('button', 'export-button', 'Reset Draft');
+    resetDraftBtn.id = 'bomValResetDraftBtn';
+    resetDraftBtn.type = 'button';
     runRow.appendChild(runBtn);
     runRow.appendChild(upBtn);
     runRow.appendChild(fileInp);
     runRow.appendChild(clrBtn);
+    runRow.appendChild(resetDraftBtn);
     rootEl.appendChild(runRow);
+
+    var handoffBar = el('div', 'bom-handoff-bar');
+    handoffBar.appendChild(el('span', 'bom-handoff-label', 'Send BOM \u2192'));
+    var bomValStatus = el('span', 'bom-handoff-status');
+    bomValStatus.id = 'bomValHandoffStatus';
+    function makeHandoffBtn(id, label, target, targetName) {
+      var b = el('button', 'export-button bom-handoff-btn', label);
+      b.id = id;
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        var h = typeof window !== 'undefined' ? window.MilSpecBomHandoff : null;
+        var txt = ta.value.trim();
+        if (!h || !txt) {
+          bomValStatus.textContent = txt ? 'Handoff helper unavailable.' : 'Enter or load a BOM first.';
+          return;
+        }
+        h.sendTo(target, txt, 'bom-validator', 'bom-validator.csv');
+        bomValStatus.textContent = 'Sent BOM \u2192 ' + targetName;
+      });
+      return b;
+    }
+    handoffBar.appendChild(makeHandoffBtn('bomValSendPedigreeBtn', 'Pedigree Audit', 'pedigree', 'Pedigree Audit'));
+    handoffBar.appendChild(makeHandoffBtn('bomValSendCapBomBtn', 'Cap Consolidator', 'capbom', 'Cap Consolidator'));
+    handoffBar.appendChild(makeHandoffBtn('bomValSendEcadBtn', 'ECAD Studio', 'ecad', 'ECAD Studio'));
+    var loadActiveBtn = el('button', 'export-button bom-handoff-load-btn', 'Load Active BOM');
+    loadActiveBtn.id = 'bomValLoadActiveBtn';
+    loadActiveBtn.type = 'button';
+    loadActiveBtn.addEventListener('click', function () {
+      var h = typeof window !== 'undefined' ? window.MilSpecBomHandoff : null;
+      var rec = h && h.load ? h.load() : null;
+      if (!rec || !rec.text) {
+        bomValStatus.textContent = 'No Active Project BOM stored yet.';
+        return;
+      }
+      ta.value = rec.text;
+      runValidationFromUi();
+      bomValStatus.textContent = 'Loaded Active BOM (' + (rec.source || 'project') + ').';
+    });
+    handoffBar.appendChild(loadActiveBtn);
+    handoffBar.appendChild(bomValStatus);
+    rootEl.appendChild(handoffBar);
 
     ta.addEventListener('dragover', function (e) { e.preventDefault(); ta.classList.add('bomval-drop-active'); });
     ta.addEventListener('dragleave', function () { ta.classList.remove('bomval-drop-active'); });
@@ -1808,6 +2069,33 @@
       setTimeout(function () { mdBtn.textContent = orig; }, 1400);
     });
 
+    resetDraftBtn.addEventListener('click', function () {
+      uiState.suppressDraftSave = true;
+      try {
+        ta.value = SAMPLE_BOM;
+        uiState.baseline = 'space';
+        baseSel.value = 'space';
+        clearBomValDraft();
+        runValidationFromUi();
+      } finally {
+        uiState.suppressDraftSave = false;
+      }
+    });
+
+    if (uiState.pendingText !== undefined) {
+      ta.value = uiState.pendingText;
+      uiState.pendingText = undefined;
+    } else {
+      var savedDraft = loadBomValDraft();
+      if (savedDraft) {
+        if (typeof savedDraft.text === 'string') ta.value = savedDraft.text;
+        if (savedDraft.baseline) {
+          uiState.baseline = savedDraft.baseline;
+          baseSel.value = savedDraft.baseline;
+        }
+      }
+    }
+
     runValidationFromUi();
   }
 
@@ -1821,6 +2109,8 @@
     exportBomValidationCsv: exportBomValidationCsv,
     exportBomValidationMarkdown: exportBomValidationMarkdown,
     SAMPLE_BOM: SAMPLE_BOM,
+    loadBomText: loadBomText,
+    getDossierSnapshot: getDossierSnapshot,
     initBomValidator: initBomValidator
   };
 

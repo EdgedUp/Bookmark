@@ -2,152 +2,25 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, execSync } = require('node:child_process');
-const http = require('node:http');
-const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
+const { findChromeBinary, startStaticServer, launchCdpSession } = require('./helpers/chrome-cdp');
 
 const rootDir = path.resolve(__dirname, '..');
-
-function findChromeBinary() {
-  const winPaths = process.platform === 'win32' ? [
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
-  ] : [];
-  const candidates = [
-    process.env.CHROME_BIN,
-    ...winPaths,
-    'google-chrome',
-    'google-chrome-stable',
-    'chromium',
-    'chromium-browser'
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (path.isAbsolute(bin) || bin.includes('\\') || bin.includes('/')) {
-      if (fs.existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`;
-      const resolved = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\r?\n/)[0].trim();
-      if (resolved) return resolved;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
 const chromeBin = findChromeBinary();
 
 test('Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defects, Zoom/Tilt & Disposition)', {
   skip: !chromeBin && 'No Chrome/Chromium binary available'
 }, async () => {
-  const mime = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'application/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml'
-  };
-
-  const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent(req.url.split('?')[0]);
-    const filePath = path.join(rootDir, urlPath === '/' ? 'precap-3d-sim.html' : urlPath);
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      res.writeHead(404);
-      res.end('Not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(filePath)] || 'application/octet-stream' });
-    fs.createReadStream(filePath).pipe(res);
-  });
-
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'precap-3d-e2e-'));
-
-  const chrome = spawn(chromeBin, [
-    '--headless=new',
-    '--no-sandbox',
-    '--disable-gpu',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `http://127.0.0.1:${port}/precap-3d-sim.html`
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-  let wsUrl = '';
-  chrome.stderr.on('data', (chunk) => {
-    const match = chunk.toString().match(/DevTools listening on (ws:\/\/[^\s]+)/);
-    if (match) wsUrl = match[1];
-  });
-
-  let ws = null;
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'precap-3d-sim.html' });
+  let session = null;
   try {
-    for (let i = 0; i < 80 && !wsUrl; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.ok(wsUrl, 'Chrome DevTools endpoint failed to start');
-
-    const targetsUrl = wsUrl.replace('ws://', 'http://').replace(/\/devtools\/browser\/.*/, '/json/list');
-    const targets = await (await fetch(targetsUrl)).json();
-    const pageTarget = targets.find((t) => t.type === 'page');
-    assert.ok(pageTarget, 'No page target found in Chrome');
-
-    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-    let msgId = 1;
-    const pending = new Map();
-    const runtimeErrors = [];
-
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result);
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        runtimeErrors.push('EXCEPTION: ' + JSON.stringify(msg.params.exceptionDetails));
-      } else if (msg.method === 'Console.messageAdded' && msg.params.message.level === 'error') {
-        runtimeErrors.push('CONSOLE ERROR: ' + msg.params.message.text);
-      }
-    };
-
-    await new Promise((resolve) => { ws.onopen = resolve; });
-
-    function send(method, params = {}) {
-      const id = msgId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params }));
-      });
-    }
-
-    async function evalJs(expression) {
-      const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (res.exceptionDetails) {
-        throw new Error('Eval error: ' + JSON.stringify(res.exceptionDetails));
-      }
-      return res.result ? res.result.value : undefined;
-    }
-
-    async function waitFor(predicateExpr, timeoutMs = 10000) {
-      const start = Date.now();
-      while (Date.now() - start < timeoutMs) {
-        const ok = await evalJs(predicateExpr);
-        if (ok) return;
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      throw new Error('Timed out waiting for: ' + predicateExpr);
-    }
-
-    await send('Runtime.enable');
-    await send('Console.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/precap-3d-sim.html`,
+      viewport: { width: 1400, height: 900 },
+      readySelector: '#precap3dRoot button'
+    });
+    const { evalJs, waitFor, runtimeErrors } = session;
 
     await waitFor(`Boolean(document.getElementById('p3dCanvas')) && Boolean(document.getElementById('p3dAcceptBtn'))`);
 
@@ -384,14 +257,7 @@ test('Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Def
 
     assert.deepEqual(runtimeErrors, [], 'Unexpected browser console/runtime errors: ' + runtimeErrors.join(' | '));
   } finally {
-    if (ws) ws.close();
-    chrome.kill();
+    if (session) await session.close();
     server.close();
-    await new Promise((r) => setTimeout(r, 250));
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Ignore transient Windows temp lock
-    }
   }
 });

@@ -215,3 +215,127 @@ test('buildCsv and buildMarkdownTable format and escape tabular data safely', ()
   );
 });
 
+test('shipped DLA and JEDEC catalogs contain zero mojibake encoding artifacts', () => {
+  const mojibakeRe = /â€|â‰|Â´|Â®|Â·|Â°|¿/;
+  for (const name of ['catalog-data.js', 'jedec-catalog-data.js']) {
+    const src = fs.readFileSync(path.join(filesDir, name), 'utf8');
+    assert.equal(mojibakeRe.test(src), false, `Found mojibake in ${name}`);
+  }
+});
+
+test('validateWorkspaceBackup supports all 7 theme presets and extended global state keys', () => {
+  for (const theme of ['light', 'parchment', 'dark', 'orbital', 'console', 'contrast', 'system']) {
+    const parsed = Utils.validateWorkspaceBackup({
+      format: 'dla-milspec-workspace-backup',
+      version: 1,
+      theme,
+      quickBookmarks: [],
+      savedLinks: [],
+      favorites: [],
+      pdnBoardRails: [{ railName: 'VCCINT', railV: 1.0 }],
+      vaultAdjudications: { 'MIL-PRF-38535': 'accept' },
+      ceQuizState: { xp: 450, mastery: {} },
+      precap3dState: { xp: 900, customScenarios: [] },
+      workbenchDrafts: { precap: { lotId: 'L1' } },
+      activeProjectBom: { version: 1, text: 'C1,CWR11HC105KBA,1' }
+    });
+    assert.equal(parsed.theme, theme);
+    assert.deepEqual(parsed.pdnBoardRails, [{ railName: 'VCCINT', railV: 1.0 }]);
+    assert.deepEqual(parsed.vaultAdjudications, { 'MIL-PRF-38535': 'accept' });
+    assert.equal(parsed.ceQuizState.xp, 450);
+    assert.equal(parsed.precap3dState.xp, 900);
+    assert.equal(parsed.workbenchDrafts.precap.lotId, 'L1');
+    assert.equal(parsed.activeProjectBom.version, 1);
+  }
+
+  assert.throws(() => {
+    Utils.validateWorkspaceBackup({
+      format: 'dla-milspec-workspace-backup',
+      version: 1,
+      theme: 'orbital',
+      pdnBoardRails: 'corrupted-primitive'
+    });
+  }, /malformed module state/i);
+});
+
+test('validateWorkspaceBackup preserves obsolescenceNotes and Section 5 drafts and rejects malformed notes', () => {
+  const parsed = Utils.validateWorkspaceBackup({
+    format: 'dla-milspec-workspace-backup',
+    version: 1,
+    theme: 'dark',
+    quickBookmarks: [],
+    savedLinks: [],
+    favorites: [],
+    obsolescenceNotes: {
+      '303135-10K-T-T': { status: 'gidep', refId: 'GIDEP-2026-01', note: 'Screen lot' }
+    },
+    workbenchDrafts: {
+      psda: { text: 'C1,M3253505E2A105KRTB,mlcc,50V,22V,65' },
+      radiation: { orbit: 'leo_sso', missionTidKrad: 15 },
+      upscreening: { specId: 'prf38535', baseline: 'cots', target: 'nasa_l1' }
+    }
+  });
+  assert.equal(parsed.obsolescenceNotes['303135-10K-T-T'].status, 'gidep');
+  assert.equal(parsed.obsolescenceNotes['303135-10K-T-T'].refId, 'GIDEP-2026-01');
+  assert.equal(parsed.workbenchDrafts.radiation.orbit, 'leo_sso');
+  assert.equal(parsed.workbenchDrafts.upscreening.specId, 'prf38535');
+
+  assert.throws(() => {
+    Utils.validateWorkspaceBackup({
+      format: 'dla-milspec-workspace-backup',
+      version: 1,
+      theme: 'dark',
+      obsolescenceNotes: 'corrupted'
+    });
+  }, /malformed module state/i);
+});
+
+test('refresh-catalogs diff stats helpers, root package.json scripts, and scheduled workflow stay valid', async () => {
+  const mod = await import('../scripts/refresh-catalogs.mjs');
+  const before = [
+    { number: 'MIL-PRF-38535', revision: 'M', title: 'ICs' },
+    { number: 'MIL-PRF-55342', revision: 'H', title: 'Resistors' },
+    { number: 'MIL-STD-883', revision: 'L', title: 'Old Spec' }
+  ];
+  const after = [
+    { number: 'MIL-PRF-38535', revision: 'N', title: 'ICs' },
+    { number: 'MIL-PRF-55342', revision: 'H', title: 'Resistors' },
+    { number: 'MIL-PRF-32535', revision: 'A', title: 'BME MLCC' }
+  ];
+  const stats = mod.computeCatalogDiffStats(before, after);
+  assert.equal(stats.beforeCount, 3);
+  assert.equal(stats.afterCount, 3);
+  assert.equal(stats.netDelta, 0);
+  assert.equal(stats.added, 1);
+  assert.equal(stats.removed, 1);
+  assert.equal(stats.changed, 1);
+  assert.deepEqual(stats.sampleAdded, ['MIL-PRF-32535']);
+  assert.deepEqual(stats.sampleRemoved, ['MIL-STD-883']);
+
+  const md = mod.formatCatalogDiffMarkdown({
+    DLA: { ...stats, beforeDate: '2026-10-01', afterDate: '2026-11-01' }
+  });
+  assert.match(md, /### Catalog Refresh Diff Summary/);
+  assert.match(md, /\| \*\*DLA\*\* \| 3 \| 3 \| 0 \| 1 \| 1 \| 1 \|/);
+
+  const rootDir = path.resolve(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  for (const scriptName of [
+    'test', 'test:unit', 'test:ecad', 'test:e2e',
+    'build', 'sw:sync', 'sw:check',
+    'catalog:export', 'catalog:fetch-nasa', 'catalog:diff', 'verify'
+  ]) {
+    assert.ok(typeof pkg.scripts?.[scriptName] === 'string' && pkg.scripts[scriptName].length > 0, `Missing root script: ${scriptName}`);
+  }
+
+  const wfPath = path.join(rootDir, '.github', 'workflows', 'catalog-refresh.yml');
+  assert.equal(fs.existsSync(wfPath), true);
+  const wfText = fs.readFileSync(wfPath, 'utf8');
+  assert.match(wfText, /schedule:/);
+  assert.match(wfText, /refresh-catalogs\.mjs/);
+  assert.match(wfText, /sync-sw\.mjs/);
+  assert.match(wfText, /gh pr create/);
+});
+
+
+

@@ -1221,12 +1221,12 @@ test('Modular CapData, CapBom, and PdfReport work standalone and match sw.js pre
   assert.equal(typeof CapPdnUi.createPdnUiController, 'function');
 
   const swText = fs.readFileSync(path.resolve(__dirname, '..', 'sw.js'), 'utf8');
+  const htmlText = fs.readFileSync(path.resolve(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderText = fs.readFileSync(path.resolve(__dirname, '..', 'DLA MilSpec Finder_files', 'finder.js'), 'utf8');
   ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'].forEach((f) => {
     assert.ok(swText.includes('DLA%20MilSpec%20Finder_files/' + f), 'sw.js must precache ' + f);
-  });
-  const htmlText = fs.readFileSync(path.resolve(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
-  ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'].forEach((f) => {
-    assert.ok(htmlText.includes('DLA MilSpec Finder_files/' + f), 'HTML must load ' + f);
+    assert.ok(!htmlText.includes('DLA MilSpec Finder_files/' + f), 'HTML must lazy-load ' + f);
+    assert.ok(finderText.includes("'" + f + "'"), 'finder.js LAZY_MODULE_BUNDLES must register ' + f);
   });
 });
 
@@ -1797,9 +1797,11 @@ test('ReviewDossier compiles Markdown and valid vector PDF review packages (#7)'
   assert.equal(ascii.slice(Number(sx[1]), Number(sx[1]) + 4), 'xref');
 
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
   ['res-datasheet.js', 'res-advanced.js', 'bom-validator.js', 'review-dossier.js'].forEach((f) => {
-    assert.ok(htmlSrc.includes(f), `Expected ${f} in DLA MilSpec Finder.html`);
+    assert.ok(!htmlSrc.includes(f), `Expected ${f} to be lazy-loaded, not eager in DLA MilSpec Finder.html`);
+    assert.ok(finderSrc.includes("'" + f + "'"), `Expected ${f} in finder.js LAZY_MODULE_BUNDLES`);
     assert.ok(swSrc.includes(f), `Expected ${f} in sw.js`);
   });
 });
@@ -2142,8 +2144,10 @@ test('DpaMetalCalc models thinning metallization current density, Black\'s MTF &
   assert.equal(dpaPdfAscii.slice(Number(dpaSx[1]), Number(dpaSx[1]) + 4), 'xref');
 
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.ok(htmlSrc.includes('dpa-metal-calc.js'));
+  assert.ok(!htmlSrc.includes('dpa-metal-calc.js'), 'dpa-metal-calc.js should be lazy-loaded');
+  assert.ok(finderSrc.includes("'dpa-metal-calc.js'"), 'dpa-metal-calc.js must be registered in finder.js');
   assert.ok(swSrc.includes('dpa-metal-calc.js'));
   dpaTut.visualGallery.forEach((v) => {
     const rel = v.src.replace(/^\.\//, '');
@@ -2176,9 +2180,11 @@ test('Ipc6012Calc, J-STD-001ES & WirebondCalc modules + plates are complete and 
   const WbCalc = require(path.join(filesDir, 'wirebond-calc.js'));
   const PdfReportMod = require(path.join(filesDir, 'pdf-report.js'));
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
 
-  assert.ok(htmlSrc.includes('ipc6012-calc.js') && htmlSrc.includes('wirebond-calc.js'));
+  assert.ok(!htmlSrc.includes('ipc6012-calc.js') && !htmlSrc.includes('wirebond-calc.js'), 'ipc6012-calc.js and wirebond-calc.js should be lazy-loaded');
+  assert.ok(finderSrc.includes("'ipc6012-calc.js'") && finderSrc.includes("'wirebond-calc.js'"), 'finder.js must register ipc6012-calc.js and wirebond-calc.js');
   assert.ok(swSrc.includes('ipc6012-calc.js') && swSrc.includes('wirebond-calc.js'));
 
   const rPass = IpcCalc.computeIpc6012Metrics(IpcCalc.IPC6012_SCENARIOS[0].cfg);
@@ -2294,10 +2300,12 @@ test('ThermalCalc and thermal-resistance-ic tutorial module are complete, accura
   const Ref = require(path.join(filesDir, 'reference-data.js'));
   const Thermal = require(path.join(filesDir, 'thermal-calc.js'));
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder_files', 'finder.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
 
   assert.equal(Thermal.THERMAL_PRESETS.length, 6);
-  assert.ok(htmlSrc.includes('thermal-calc.js'));
+  assert.ok(!htmlSrc.includes('thermal-calc.js'), 'thermal-calc.js should be lazy-loaded');
+  assert.ok(finderSrc.includes("'thermal-calc.js'"), 'finder.js must register thermal-calc.js');
   assert.ok(swSrc.includes('thermal-calc.js'));
 
   const viaRes = Thermal.computeThermalViaArrayR(9, 0.3, 25, 1.6);
@@ -3018,3 +3026,294 @@ test('PrecapFundamentalsData covers Perry specs, Levels I-V, squash/compound/wed
   assert.equal(pullAl07Post.v2Gf, 1.0);
   assert.equal(pullAl07Post.v1Gf, 1.0);
 });
+
+test('Shared PinDecoder decodes RHA SMDs, 2-char SMDs, MIL-PRF-32535, CWR, M123, M39014, M83513 in lockstep with Tools', () => {
+  const PinDecoder = require(path.join(filesDir, 'pin-decoder.js'));
+
+  const rha = PinDecoder.summarizeDecodedPin('5962R0421501VXC');
+  assert.equal(rha.spec, 'MIL-PRF-38535');
+  assert.match(rha.summary, /100 krad|RHA Level R/);
+  assert.match(rha.screening, /Class V|QML-V/);
+
+  const smd2 = PinDecoder.summarizeDecodedPin('5962-8957201EA');
+  assert.equal(smd2.spec, 'MIL-PRF-38535');
+
+  const p32535 = PinDecoder.summarizeDecodedPin('M3253506E2Z105KRTB');
+  assert.equal(p32535.spec, 'MIL-PRF-32535');
+
+  const cwr = PinDecoder.summarizeDecodedPin('CWR11MK105KBA');
+  assert.equal(cwr.spec, 'MIL-PRF-55365');
+
+  const m123 = PinDecoder.summarizeDecodedPin('M123A10BPC102KZ');
+  assert.equal(m123.spec, 'MIL-PRF-123');
+
+  const m39014 = PinDecoder.summarizeDecodedPin('M39014/01-1593');
+  assert.equal(m39014.spec, 'MIL-PRF-39014');
+
+  const m83513 = PinDecoder.summarizeDecodedPin('M83513/03-B01N');
+  assert.equal(m83513.spec, 'MIL-DTL-83513');
+
+  assert.deepEqual(
+    Tools.decodePartOrStandardNumber('M83513/03-B01N'),
+    PinDecoder.decodePartOrStandardNumber('M83513/03-B01N')
+  );
+});
+
+test('ReviewDossier aggregates and exports all 11 EEE Parts Control Board sections (Markdown + PDF)', () => {
+  const ReviewDossier = require(path.join(filesDir, 'review-dossier.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+
+  const payload = ReviewDossier.collectDossierPayload({
+    meta: { program: 'Orion PSU', gate: 'CDR', author: 'Parts Eng' },
+    include: {
+      bomValidator: true,
+      precapLot: true,
+      faMrb: true,
+      dpaMetal: true,
+      thermal: true,
+      mslBake: true
+    },
+    bomValSnapshot: {
+      hasData: true,
+      baseline: 'space',
+      summary: { totalLines: 10, totalParts: 20, validCount: 8, warningCount: 1, errorCount: 1, healthScore: 82, grade: 'B' },
+      topFindings: [{ refDes: 'U1', partNumber: 'BADPIN', status: 'error', message: 'Invalid class' }]
+    },
+    precapSnapshot: {
+      hasData: true,
+      profileId: 'hybrid_38534',
+      profileLabel: 'MIL-PRF-38534 Class K',
+      lotId: 'LOT-2409',
+      inspector: 'J. Doe',
+      summary: { total: 40, pass: 38, fail: 1, na: 1 },
+      failedItems: [{ id: 'DIE-01', method: 'TM 2017', title: 'Die Crack', note: 'Edge chip' }]
+    },
+    faSnapshot: {
+      hasData: true,
+      scenarioId: 'mlcc-flex-crack',
+      scenarioTitle: 'MLCC Flex Cracking',
+      completedCount: 4,
+      totalSteps: 7,
+      violationsCount: 1,
+      mrb: { ncrId: 'NCR-99', partLot: 'C1210' },
+      disposition: { disposition: 'HOLD / LOT SCREEN', riskScore: 78, severityTone: 'blocker', affectedPct: 8 }
+    },
+    dpaMetalSnapshot: {
+      hasData: true,
+      alloy: 'Al-1%Si',
+      stepCoveragePct: 38,
+      tm2018LimitPct: 50,
+      tm2018VisualPass: false,
+      jAvgACm2: 120000,
+      jRmsACm2: 140000,
+      mtfThinYears: 85,
+      disposition: 'CONDITIONAL',
+      dispositionLabel: 'MRB CONDITIONAL'
+    },
+    thermalSnapshot: {
+      hasData: true,
+      presetName: '20-LD Ceramic QFP',
+      mode: 'psi_jt',
+      powerW: 3.5,
+      tAmbientC: 70,
+      tjC: 118,
+      marginC: -8,
+      deratingLimitC: 110,
+      disposition: 'FAIL',
+      rEffective: 13.7
+    },
+    mslSnapshot: {
+      hasData: true,
+      msl: '3',
+      thickness: 'mid',
+      carrierType: 'tray',
+      hicStatus: 'pink',
+      exposureHr: 220,
+      remainingHr: 0,
+      bakeHours: 48,
+      status: 'BAKE REQUIRED',
+      popcorningRisk: 'HIGH',
+      bakeScheduleAll: { t125: 48, t90: 96, t40: 600 }
+    }
+  });
+
+  assert.equal(payload.includedSections.length, 6);
+  assert.ok(payload.openRisks.length >= 6);
+  assert.match(payload.overallReadiness, /ACTION ITEMS OPEN/);
+
+  const md = ReviewDossier.buildReviewDossierMarkdown(payload);
+  assert.match(md, /## 6\. BOM Validator & Part Decoder Summary/);
+  assert.match(md, /## 7\. Pre-Cap Visual Inspection Lot Disposition/);
+  assert.match(md, /## 8\. Failure Analysis \(FA\) \/ 8D MRB Summary/);
+  assert.match(md, /## 9\. DPA Thinning Metal Step-Coverage/);
+  assert.match(md, /## 10\. Microcircuit Thermal Junction \(T_J\) Analysis/);
+  assert.match(md, /## 11\. MSL Floor-Life & J-STD-033 Bake Schedule/);
+
+  const pdfBytes = ReviewDossier.buildReviewDossierPdfBytes(payload, PdfReport);
+  assert.ok(pdfBytes.length > 1500);
+  const header = Buffer.from(pdfBytes.slice(0, 8)).toString('ascii');
+  assert.ok(header.startsWith('%PDF-1.'));
+});
+
+test('Batch PSDA parses CSV stress rows, evaluates EEE-INST-002 / ECSS derating, and exports CSV/MD/PDF safely', () => {
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+  const parsed = Tools.parsePsdaTable(Tools.SAMPLE_PSDA_CSV, Data.DERATING_RULES);
+  assert.ok(parsed.length >= 6);
+  assert.ok(parsed.every((item) => item.rule && item.rule.id));
+
+  const l1Report = Tools.evaluateBatchPsda(Tools.SAMPLE_PSDA_CSV, Data.DERATING_RULES, 'l1');
+  assert.equal(l1Report.rows.length, parsed.length);
+  assert.equal(l1Report.summary.total, parsed.length);
+  assert.ok(l1Report.summary.passCount >= 1);
+  assert.ok(l1Report.summary.failCount >= 1);
+  assert.ok(l1Report.summary.compliancePct >= 0 && l1Report.summary.compliancePct <= 100);
+
+  const ecssReport = Tools.evaluateBatchPsda(Tools.SAMPLE_PSDA_CSV, Data.DERATING_RULES, 'ecss');
+  assert.equal(ecssReport.rows.length, parsed.length);
+  assert.match(ecssReport.missionLabel, /ECSS/);
+
+  const formulaReport = Tools.evaluateBatchPsda('=C99,M3253505E2A105KRTB,mlcc,50V,20V,65', Data.DERATING_RULES, 'l1');
+  const csv = Tools.buildPsdaCsv(formulaReport);
+  assert.ok(csv.includes("'=C99"), 'CSV must neutralize leading = formula injection');
+
+  const md = Tools.buildPsdaMarkdown(l1Report);
+  assert.match(md, /Part Stress & Derating Analysis/);
+  assert.match(md, /RefDes/);
+
+  const pdfBytes = Tools.buildPsdaPdfBytes(l1Report, PdfReport);
+  assert.ok(pdfBytes.length > 1500);
+  assert.ok(Buffer.from(pdfBytes.slice(0, 8)).toString('ascii').startsWith('%PDF-1.'));
+});
+
+test('RadiationTracker extracts RHA codes, flags ELDRS/TID/SEE/DD risks, and exports CSV/MD/PDF', () => {
+  const RadiationTracker = require(path.join(filesDir, 'radiation-tracker.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+
+  const icRha = RadiationTracker.extractRhaFromPin('5962R0421501VXC');
+  assert.equal(icRha.rhaCode, 'R');
+  assert.equal(icRha.ratedTidKrad, 100);
+  assert.equal(icRha.isPassive, false);
+
+  const passiveRha = RadiationTracker.extractRhaFromPin('M55342H12T10E0T');
+  assert.equal(passiveRha.rhaCode, 'IMMUNE');
+  assert.equal(passiveRha.isPassive, true);
+
+  const report = RadiationTracker.evaluateRadiationTracker(
+    RadiationTracker.ORBIT_PRESETS.leo_sso,
+    RadiationTracker.SAMPLE_RADIATION_BOM
+  );
+  assert.equal(report.summary.requiredTidKrad, 30);
+  assert.ok(report.summary.eldrsActionCount >= 1);
+  assert.ok(report.summary.passiveCount >= 1);
+
+  const u102 = report.rows.find((r) => r.refDes === 'U102');
+  assert.ok(u102);
+  assert.equal(u102.eldrsFlag, 'fail');
+  assert.match(u102.findings, /TM 1019/);
+
+  const u104 = report.rows.find((r) => r.refDes === 'U104');
+  assert.ok(u104);
+  assert.equal(u104.tidStatus, 'fail');
+  assert.equal(u104.seeFlag, 'fail');
+
+  const iso1 = report.rows.find((r) => r.refDes === 'ISO1');
+  assert.ok(iso1);
+  assert.equal(iso1.ddFlag, 'review');
+
+  const r104 = report.rows.find((r) => r.refDes === 'R104');
+  assert.ok(r104);
+  assert.equal(r104.overall, 'passive');
+
+  const csv = RadiationTracker.buildRadiationCsv(report);
+  assert.match(csv, /5962R0421501VXC/);
+  const md = RadiationTracker.buildRadiationMarkdown(report);
+  assert.match(md, /Radiation Hardness/);
+
+  const pdfBytes = RadiationTracker.buildRadiationPdfBytes(report, PdfReport);
+  assert.ok(pdfBytes.length > 1500);
+  assert.ok(Buffer.from(pdfBytes.slice(0, 8)).toString('ascii').startsWith('%PDF-1.'));
+});
+
+test('UpscreeningBuilder covers all 17 MIL-PRF specs, computes DPA/RGA/CSAM deltas, and exports SCD/CSV/PDF', () => {
+  const UpscreeningBuilder = require(path.join(filesDir, 'upscreening-builder.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+
+  const specIds = Object.keys(UpscreeningBuilder.SPEC_META);
+  assert.equal(specIds.length, 17);
+  for (const id of specIds) {
+    const meta = UpscreeningBuilder.SPEC_META[id];
+    assert.ok(Data.ENGINEERING_CHEAT_SHEETS[meta.guideKey], `Missing cheat sheet for ${id} (${meta.guideKey})`);
+  }
+
+  const hermPlan = UpscreeningBuilder.buildUpscreeningPlan(
+    'prf38535',
+    Data.ENGINEERING_CHEAT_SHEETS.prf38535,
+    Data.EEE_INST_002_OVERLAY.prf38535,
+    { baseline: 'cots', target: 'nasa_l1', packageType: 'hermetic', lotSize: 50, includeRlat: true }
+  );
+  assert.ok(hermPlan.deltaCount > 0);
+  assert.ok(hermPlan.dpaSamples > 0);
+  assert.ok(hermPlan.rgaSamples > 0);
+  assert.equal(hermPlan.recommendedOrderQty, 50 + hermPlan.totalDestructiveSamples);
+
+  const pemPlan = UpscreeningBuilder.buildUpscreeningPlan(
+    'prf38535',
+    Data.ENGINEERING_CHEAT_SHEETS.prf38535,
+    Data.EEE_INST_002_OVERLAY.prf38535,
+    { baseline: 'cots', target: 'nasa_l1', packageType: 'pem', lotSize: 50, includeRlat: false }
+  );
+  assert.equal(pemPlan.rgaSamples, 0);
+  assert.ok(pemPlan.allSteps.some((s) => /CSAM|2030/i.test(`${s.step} ${s.method} ${s.requirement}`)));
+
+  const scdMd = UpscreeningBuilder.exportUpscreeningScdMarkdown(hermPlan);
+  assert.match(scdMd, /SOURCE CONTROL DRAWING \/ SOW APPENDIX/);
+  assert.match(scdMd, /Total Order Quantity/);
+
+  const csv = UpscreeningBuilder.exportUpscreeningCsv(hermPlan);
+  assert.match(csv, /Seq,Phase,Action/);
+
+  const pdfBytes = UpscreeningBuilder.buildUpscreeningPdfBytes(hermPlan, PdfReport);
+  assert.ok(pdfBytes.length > 1500);
+  assert.ok(Buffer.from(pdfBytes.slice(0, 8)).toString('ascii').startsWith('%PDF-1.'));
+});
+
+test('QplSupplyRisk and BomValidator flag single-source QPL parts and persisted/injected GIDEP alerts', () => {
+  const QplSupplyRisk = require(path.join(filesDir, 'qpl-supply-risk.js'));
+  const CapData = require(path.join(filesDir, 'cap-data.js'));
+  const ResDatasheet = require(path.join(filesDir, 'res-datasheet.js'));
+  const BomValidator = require(path.join(filesDir, 'bom-validator.js'));
+
+  const vpg = QplSupplyRisk.assessQplSupplyRisk('303135-10K-T-T', null, { CapData, ResDatasheet });
+  assert.equal(vpg.isSingleSource, true);
+  assert.equal(vpg.supplierCount, 1);
+
+  const presidio = QplSupplyRisk.assessQplSupplyRisk('G311P829AFX105K5N1', null, { CapData, ResDatasheet });
+  assert.equal(presidio.isSingleSource, true);
+  assert.equal(presidio.supplierCount, 1);
+
+  const m55342 = QplSupplyRisk.assessQplSupplyRisk('M55342H12T10E0T', null, { CapData, ResDatasheet });
+  assert.equal(m55342.isSingleSource, false);
+  assert.ok(m55342.supplierCount > 1);
+
+  const cdr = QplSupplyRisk.assessQplSupplyRisk('CDR31BX103AKSS', null, { CapData, ResDatasheet });
+  assert.equal(cdr.isSingleSource, false);
+  assert.ok(cdr.supplierCount > 1);
+
+  const bomReport = BomValidator.validateBom(
+    'RefDes,Part Number,Qty\nR1,303135-10K-T-T,1\nR2,M55342H12T10E0T,1',
+    {
+      baseline: 'space',
+      obsolescenceNotes: {
+        '303135-10K-T-T': { status: 'gidep', refId: 'GIDEP-2026-77', note: 'Hold lot pending disposition' }
+      }
+    },
+    { QplSupplyRisk, CapData, ResDatasheet }
+  );
+  assert.equal(bomReport.rows.length, 2);
+  assert.equal(bomReport.rows[0].qplSupply.isSingleSource, true);
+  assert.equal(bomReport.rows[0].obsolescenceNote.refId, 'GIDEP-2026-77');
+  assert.equal(bomReport.rows[1].qplSupply.isSingleSource, false);
+  assert.ok(bomReport.traps.some((t) => t.id === 'single_source_qpl'));
+  assert.ok(bomReport.traps.some((t) => t.id === 'obsolescence_gidep_alert'));
+});
+

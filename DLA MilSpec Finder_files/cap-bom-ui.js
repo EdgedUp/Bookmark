@@ -672,6 +672,38 @@
     function bindBomDomEvents() {
       var bomInput = document.getElementById('capmBomInput');
       var bomPattern = document.getElementById('capmBomPattern');
+      var handoffStatus = document.getElementById('capmBomHandoffStatus');
+      function wireCapBomHandoff(btnId, target, label) {
+        var btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          var h = typeof window !== 'undefined' ? window.MilSpecBomHandoff : null;
+          var txt = bomInput ? bomInput.value.trim() : '';
+          if (!h || !txt) {
+            if (handoffStatus) handoffStatus.textContent = txt ? 'Handoff helper unavailable.' : 'Enter or load a BOM first.';
+            return;
+          }
+          h.sendTo(target, txt, 'cap-bom', 'cap-bom.csv');
+          if (handoffStatus) handoffStatus.textContent = 'Sent BOM → ' + label;
+        });
+      }
+      wireCapBomHandoff('capmBomSendPedigreeBtn', 'pedigree', 'Pedigree Audit');
+      wireCapBomHandoff('capmBomSendValidatorBtn', 'validator', 'BOM Validator');
+      wireCapBomHandoff('capmBomSendEcadBtn', 'ecad', 'ECAD Studio');
+      var loadActiveBtn = document.getElementById('capmBomLoadActiveBtn');
+      if (loadActiveBtn) {
+        loadActiveBtn.addEventListener('click', function () {
+          var h = typeof window !== 'undefined' ? window.MilSpecBomHandoff : null;
+          var rec = h && h.load ? h.load() : null;
+          if (!rec || !rec.text) {
+            if (handoffStatus) handoffStatus.textContent = 'No Active Project BOM saved yet.';
+            return;
+          }
+          if (bomInput) bomInput.value = rec.text;
+          applyBomTextAndRun(rec.text, bomPattern ? bomPattern.value : '');
+          if (handoffStatus) handoffStatus.textContent = 'Loaded Active BOM (' + (rec.source || 'project') + ').';
+        });
+      }
       function runBomAnalysisFromDom() {
         var txt = bomInput ? bomInput.value : '';
         var pat = bomPattern ? bomPattern.value : '';

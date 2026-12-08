@@ -7,6 +7,7 @@ import { ColumnMappingDrawer } from './components/ColumnMappingDrawer';
 import { DnpVerifierModal } from './components/DnpVerifierModal';
 import { BomCompareModal } from './components/BomCompareModal';
 import { useCrossProbeStore } from './store/useCrossProbeStore';
+import { loadActiveProjectBom } from './utils/activeBomHandoff';
 
 export function App() {
   const layoutPreset = useCrossProbeStore((s) => s.layoutPreset);
@@ -24,23 +25,43 @@ export function App() {
   const clearTracePath = useCrossProbeStore((s) => s.clearTracePath);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const [bomWidthPct, setBomWidthPct] = useState(32);
   const [schHeightPct, setSchHeightPct] = useState(50);
   const [dragAxis, setDragAxis] = useState<'x' | 'y' | null>(null);
   const [dropActive, setDropActive] = useState(false);
 
-  // Restore last air-gapped session on launch
+  const storageWarning = useCrossProbeStore((s) => s.storageWarning);
+  const dismissStorageWarning = useCrossProbeStore((s) => s.dismissStorageWarning);
+
+  // Restore last air-gapped session on launch, then import handed-off Active BOM if #importBom=1
   useEffect(() => {
-    void restoreFromIndexedDb();
+    void restoreFromIndexedDb().then(() => {
+      const cleanHash = window.location.hash.replace(/^#/, '');
+      if (!cleanHash) return;
+      const params = new URLSearchParams(cleanHash);
+      if (params.get('importBom') !== '1') return;
+      const rec = loadActiveProjectBom();
+      if (rec) {
+        void useCrossProbeStore.getState().loadBomFromText(rec.text, rec.fileName);
+      }
+      params.delete('importBom');
+      const nextHash = params.toString() ? `#${params.toString()}` : '';
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+    });
   }, [restoreFromIndexedDb]);
 
-  // Global keyboard shortcuts: Ctrl+F, Esc, [ / ], Alt+Left / Alt+Right
+  // Global keyboard shortcuts: Ctrl+F (only when BomTable visible), Esc, [ / ], Alt+Left / Alt+Right
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
+        if (useCrossProbeStore.getState().layoutPreset === 'tri-view') {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }
       } else if (e.key === 'Escape') {
+        dragDepthRef.current = 0;
+        setDropActive(false);
         selectRefDes(null, { pushHistory: false });
       } else if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -90,12 +111,15 @@ export function App() {
 
   const handleGlobalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    dragDepthRef.current = 0;
     setDropActive(false);
     const files = Array.from(e.dataTransfer.files);
     for (const f of files) {
       const lower = f.name.toLowerCase();
-      if (lower.endsWith('.csv') || lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+      if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.xlsx')) {
         await loadBomFile(f);
+      } else if (lower.endsWith('.xls')) {
+        setStatusMessage('Legacy binary .xls files are not supported. Please re-save as .xlsx or .csv.');
       } else if (lower.endsWith('.pdf')) {
         if (lower.includes('pba') || lower.includes('assy') || lower.includes('assembly') || lower.includes('board')) {
           await loadPdfFile('pba', f);
@@ -108,17 +132,63 @@ export function App() {
     }
   };
 
+  const handleExplicitZoneDrop = async (
+    e: React.DragEvent<HTMLDivElement>,
+    target: 'bom' | 'schematic' | 'pba'
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDropActive(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (!files.length) return;
+    const f = files[0];
+    if (target === 'bom') {
+      await loadBomFile(f);
+    } else if (target === 'schematic') {
+      await loadPdfFile('schematic', f);
+    } else {
+      await loadPdfFile('pba', f);
+    }
+  };
+
   return (
     <div
-      onDragOver={(e) => {
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
         e.preventDefault();
+        dragDepthRef.current += 1;
         setDropActive(true);
       }}
-      onDragLeave={() => setDropActive(false)}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+      }}
+      onDragLeave={() => {
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDropActive(false);
+      }}
       onDrop={(e) => void handleGlobalDrop(e)}
       className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden"
     >
       <TopToolbar />
+
+      {storageWarning && (
+        <div
+          id="storageWarningBanner"
+          role="alert"
+          className="bg-amber-950/90 border-b border-amber-500/40 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-200"
+        >
+          <span>{storageWarning}</span>
+          <button
+            type="button"
+            onClick={dismissStorageWarning}
+            className="px-2 py-0.5 rounded bg-amber-900/70 hover:bg-amber-800 text-amber-100 border border-amber-600/40 text-[11px]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {(traceMode || tracePath.length > 0) && (
         <div
@@ -223,9 +293,52 @@ export function App() {
         </div>
 
         {dropActive && (
-          <div className="absolute inset-0 z-50 bg-cyan-950/70 border-2 border-dashed border-cyan-400 flex items-center justify-center pointer-events-none">
-            <div className="bg-slate-900 px-6 py-4 rounded-xl border border-cyan-500/50 text-sm font-semibold text-cyan-200 shadow-2xl">
-              Drop BOM (.csv/.xlsx), Schematic PDF, or PBA Drawing PDF
+          <div className="absolute inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-auto">
+            <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 max-w-2xl w-full shadow-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-cyan-200">
+                  Drop File into Explicit Target Slot
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dragDepthRef.current = 0;
+                    setDropActive(false);
+                  }}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-300"
+                >
+                  Cancel
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div
+                  id="dropZoneBom"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => void handleExplicitZoneDrop(e, 'bom')}
+                  className="rounded-xl border-2 border-dashed border-emerald-500/60 bg-emerald-950/25 p-5 text-center space-y-1 hover:bg-emerald-900/35"
+                >
+                  <div className="text-xs font-semibold text-emerald-300">BOM Drop Zone</div>
+                  <div className="text-[11px] text-slate-400">.xlsx / .csv / .tsv</div>
+                </div>
+                <div
+                  id="dropZoneSchematic"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => void handleExplicitZoneDrop(e, 'schematic')}
+                  className="rounded-xl border-2 border-dashed border-cyan-500/60 bg-cyan-950/25 p-5 text-center space-y-1 hover:bg-cyan-900/35"
+                >
+                  <div className="text-xs font-semibold text-cyan-300">Schematic PDF</div>
+                  <div className="text-[11px] text-slate-400">Always load as Schematic</div>
+                </div>
+                <div
+                  id="dropZonePba"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => void handleExplicitZoneDrop(e, 'pba')}
+                  className="rounded-xl border-2 border-dashed border-amber-500/60 bg-amber-950/25 p-5 text-center space-y-1 hover:bg-amber-900/35"
+                >
+                  <div className="text-xs font-semibold text-amber-300">PBA / Assembly PDF</div>
+                  <div className="text-[11px] text-slate-400">Always load as PBA Drawing</div>
+                </div>
+              </div>
             </div>
           </div>
         )}

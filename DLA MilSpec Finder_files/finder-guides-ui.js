@@ -59,6 +59,7 @@
     var renderDeratingCalculator = deps.renderDeratingCalculator || function () {};
     var documents = deps.documents || [];
     var browseDlaByType = deps.browseDlaByType || function () {};
+    var loadLazyBundle = deps.loadLazyBundle || function () { return Promise.resolve(); };
     function populateGuideFilters() {
       var matcherSelect = document.getElementById('matcherCategoryFilter');
       var prevMatcher = matcherSelect.value || 'all';
@@ -2055,6 +2056,9 @@
       } else {
         renderScreeningGuidePane(container, getActiveScreeningGuide(), showOverlay);
       }
+      if (typeof window !== 'undefined' && window.UpscreeningBuilder && typeof window.UpscreeningBuilder.syncActiveSpec === 'function') {
+        window.UpscreeningBuilder.syncActiveSpec(getActiveScreeningGuide());
+      }
     }
 
     function buildScreeningChecklistRows() {
@@ -2903,60 +2907,91 @@
         body.appendChild(csCard);
       }
 
+      function mountLazyTutorialCalc(headingText, wrapId, bundleKey, getMountFn) {
+        var h3 = document.createElement('h3');
+        h3.className = 'cheat-sheet-subhead';
+        h3.textContent = headingText;
+        body.appendChild(h3);
+        var wrap = document.createElement('div');
+        wrap.id = wrapId;
+        body.appendChild(wrap);
+        var mountFn = getMountFn();
+        if (typeof mountFn === 'function') {
+          mountFn(wrap);
+          return;
+        }
+        Promise.resolve(loadLazyBundle(bundleKey)).then(function () {
+          if (!wrap.isConnected) return;
+          var fn = getMountFn();
+          if (typeof fn === 'function') fn(wrap);
+        }).catch(function () {
+          if (!wrap.isConnected) return;
+          var errP = document.createElement('p');
+          errP.className = 'muted-text';
+          errP.textContent = 'Interactive calculator module could not be loaded.';
+          wrap.appendChild(errP);
+        });
+      }
+
       // Interactive DPA Thinning Metallization Calculator
-      if (selected.hasDpaMetalCalc && window.DpaMetalCalc && typeof window.DpaMetalCalc.mountDpaMetalCalculator === 'function') {
-        var calcTitle = document.createElement('h3');
-        calcTitle.className = 'cheat-sheet-subhead';
-        calcTitle.textContent = '1f. Interactive Current Density & Electromigration MRB Calculator';
-        body.appendChild(calcTitle);
-        var calcWrap = document.createElement('div');
-        calcWrap.id = 'dpaMetalCalcWrap';
-        body.appendChild(calcWrap);
-        window.DpaMetalCalc.mountDpaMetalCalculator(calcWrap);
+      if (selected.hasDpaMetalCalc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive Current Density & Electromigration MRB Calculator',
+          'dpaMetalCalcWrap',
+          'dpa-metal-calc',
+          function () { return window.DpaMetalCalc && window.DpaMetalCalc.mountDpaMetalCalculator; }
+        );
       }
 
-      if (selected.hasIpc6012Calc && window.Ipc6012Calc && typeof window.Ipc6012Calc.mountIpc6012Calculator === 'function') {
-        var ipcTitle = document.createElement('h3');
-        ipcTitle.className = 'cheat-sheet-subhead';
-        ipcTitle.textContent = '1f. Interactive IPC-6012 Class 3 & Space Addendum (3/A) Lot-Acceptance Workbench';
-        body.appendChild(ipcTitle);
-        var ipcWrap = document.createElement('div');
-        ipcWrap.id = 'ipc6012CalcWrap';
-        body.appendChild(ipcWrap);
-        window.Ipc6012Calc.mountIpc6012Calculator(ipcWrap);
+      if (selected.hasIpc6012Calc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive IPC-6012 Class 3 & Space Addendum (3/A) Lot-Acceptance Workbench',
+          'ipc6012CalcWrap',
+          'ipc6012-calc',
+          function () { return window.Ipc6012Calc && window.Ipc6012Calc.mountIpc6012Calculator; }
+        );
       }
 
-      if (selected.hasWirebondCalc && window.WirebondCalc && typeof window.WirebondCalc.mountWirebondCalculator === 'function') {
-        var wbTitle = document.createElement('h3');
-        wbTitle.className = 'cheat-sheet-subhead';
-        wbTitle.textContent = '1f. Interactive MIL-STD-883 TM 2011 Bond-Pull & TM 2019 Die-Shear Calculator';
-        body.appendChild(wbTitle);
-        var wbWrap = document.createElement('div');
-        wbWrap.id = 'wirebondCalcWrap';
-        body.appendChild(wbWrap);
-        window.WirebondCalc.mountWirebondCalculator(wbWrap);
+      if (selected.hasWirebondCalc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive MIL-STD-883 TM 2011 Bond-Pull & TM 2019 Die-Shear Calculator',
+          'wirebondCalcWrap',
+          'wirebond-calc',
+          function () { return window.WirebondCalc && window.WirebondCalc.mountWirebondCalculator; }
+        );
       }
 
-      if (selected.hasThermalCalc && window.ThermalCalc && typeof window.ThermalCalc.mountThermalCalculator === 'function') {
-        var thTitle = document.createElement('h3');
-        thTitle.className = 'cheat-sheet-subhead';
-        thTitle.textContent = '1f. Interactive Microcircuit Thermal Resistance & Junction Temp Workbench';
-        body.appendChild(thTitle);
-        var thWrap = document.createElement('div');
-        thWrap.id = 'thermalCalcWrap';
-        body.appendChild(thWrap);
-        window.ThermalCalc.mountThermalCalculator(thWrap);
+      if (selected.hasThermalCalc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive Microcircuit Thermal Resistance & Junction Temp Workbench',
+          'thermalCalcWrap',
+          'thermal-calc',
+          function () { return window.ThermalCalc && window.ThermalCalc.mountThermalCalculator; }
+        );
       }
 
-      if (selected.hasMslCalc && window.MslBakeCalc && typeof window.MslBakeCalc.mountMslBakeCalculator === 'function') {
-        var mslTitle = document.createElement('h3');
-        mslTitle.className = 'cheat-sheet-subhead';
-        mslTitle.textContent = '1f. Interactive MSL Dry-Pack, Floor-Life & Bake Calculator (J-STD-020 / J-STD-033)';
-        body.appendChild(mslTitle);
-        var mslWrap = document.createElement('div');
-        mslWrap.id = 'mslTutCalcWrap';
-        body.appendChild(mslWrap);
-        window.MslBakeCalc.mountMslBakeCalculator(mslWrap);
+      if (selected.hasMslCalc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive MSL Dry-Pack, Floor-Life & Bake Calculator (J-STD-020 / J-STD-033)',
+          'mslTutCalcWrap',
+          'msl-bake-calc',
+          function () { return window.MslBakeCalc && window.MslBakeCalc.mountMslBakeCalculator; }
+        );
+      }
+
+      if (selected.hasRadiationCalc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive Radiation Hardness (TID / ELDRS / SEE) Margin Tracker',
+          'radiationCalcWrap',
+          'radiation-tracker',
+          function () {
+            return function (wrap) {
+              if (window.RadiationTracker && typeof window.RadiationTracker.mountRadiationTracker === 'function') {
+                window.RadiationTracker.mountRadiationTracker(wrap, { idPrefix: 'radTut' });
+              }
+            };
+          }
+        );
       }
 
       // Decision Table

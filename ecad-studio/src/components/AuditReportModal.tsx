@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Download, Hash, HelpCircle, Layers, MapPin, Search, X } from 'lucide-react';
-import { useCrossProbeStore } from '../store/useCrossProbeStore';
+import { selectAuditReport, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { PbaBalloonStatus } from '../types/ecad';
 import { diagnoseMissingRefDes, type MissingRefDesDiagnostic } from '../utils/matchDiagnostics';
 import { DEFAULT_EXCLUSION_ZONES } from '../utils/pdfIndexer';
@@ -29,7 +29,7 @@ const BALLOON_STATUS_BADGE: Record<PbaBalloonStatus, { label: string; cls: strin
 export const AuditReportModal: React.FC = () => {
   const open = useCrossProbeStore((s) => s.auditModalOpen);
   const setOpen = useCrossProbeStore((s) => s.setAuditModalOpen);
-  const computeAuditReport = useCrossProbeStore((s) => s.computeAuditReport);
+  const report = useCrossProbeStore(selectAuditReport);
   const selectRefDes = useCrossProbeStore((s) => s.selectRefDes);
   const selectBomRow = useCrossProbeStore((s) => s.selectBomRow);
   const setPbaProbeMode = useCrossProbeStore((s) => s.setPbaProbeMode);
@@ -46,7 +46,6 @@ export const AuditReportModal: React.FC = () => {
 
   if (!open) return null;
 
-  const report = computeAuditReport();
   const rec = report.reconciliation;
 
   const runDiagnostic = (rd: string, docType: 'schematic' | 'pba') => {

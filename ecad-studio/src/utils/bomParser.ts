@@ -1,5 +1,92 @@
-import * as XLSX from 'xlsx';
+import readExcelFile from 'read-excel-file/universal-single-thread';
 import type { BomColumnKey, BomColumnMapping, BomParseResult, BomRow } from '../types/ecad';
+
+function detectDelimiter(text: string): ',' | '\t' | ';' {
+  const firstLine = text.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+  let inQuotes = false;
+  let commas = 0;
+  let tabs = 0;
+  let semis = 0;
+  for (let i = 0; i < firstLine.length; i += 1) {
+    const ch = firstLine[i];
+    if (ch === '"') {
+      if (inQuotes && firstLine[i + 1] === '"') {
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (!inQuotes) {
+      if (ch === ',') commas += 1;
+      else if (ch === '\t') tabs += 1;
+      else if (ch === ';') semis += 1;
+    }
+  }
+  if (commas > 0) return ',';
+  if (tabs > 0) return '\t';
+  if (semis > 0) return ';';
+  return ',';
+}
+
+export function parseDelimitedText(rawText: string): unknown[][] {
+  const text = String(rawText ?? '').replace(/^\uFEFF/, '');
+  if (!text) return [];
+  const delim = detectDelimiter(text);
+  const rows: unknown[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      if (field === '') {
+        inQuotes = true;
+      } else {
+        field += ch;
+      }
+    } else if (ch === delim) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  while (rows.length > 0 && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') {
+    rows.pop();
+  }
+  return rows;
+}
+
 
 const HEADER_ALIASES: Record<BomColumnKey, string[]> = {
   findNumber: ['find no', 'find #', 'find number', 'find', 'item no', 'item #', 'item', 'fn', 'balloon', 'callout'],
@@ -95,6 +182,7 @@ export function detectHeaderRowAndMapping(matrix: unknown[][]): {
   headerRowIndex: number;
   headers: string[];
   mapping: BomColumnMapping;
+  score: number;
 } {
   const scanLimit = Math.min(matrix.length, 25);
   let bestRowIdx = 0;
@@ -176,7 +264,42 @@ export function detectHeaderRowAndMapping(matrix: unknown[][]): {
     headerRowIndex: bestRowIdx,
     headers,
     mapping: bestMapping,
+    score: bestScore,
   };
+}
+
+export function selectBestBomSheet(
+  sheetsByName: Record<string, unknown[][]>,
+  sheetNames: string[]
+): string {
+  if (!sheetNames.length) return '';
+  let bestSheet = sheetNames[0];
+  let bestTotal = -Infinity;
+
+  for (const name of sheetNames) {
+    const matrix = sheetsByName[name] || [];
+    if (!matrix.length) continue;
+    const det = detectHeaderRowAndMapping(matrix);
+    let dataRows = 0;
+    for (let r = det.headerRowIndex + 1; r < matrix.length; r += 1) {
+      const row = matrix[r];
+      if (row && row.some((c) => String(c ?? '').trim() !== '')) {
+        dataRows += 1;
+        if (dataRows >= 5) break;
+      }
+    }
+    const total =
+      det.score +
+      (det.mapping.refDes !== null ? 30 : 0) +
+      (det.mapping.partNumber !== null ? 20 : 0) +
+      (dataRows > 0 ? 25 + dataRows : 0);
+    if (total > bestTotal) {
+      bestTotal = total;
+      bestSheet = name;
+    }
+  }
+
+  return bestSheet;
 }
 
 export function parseBomMatrix(
@@ -217,8 +340,12 @@ export function parseBomMatrix(
     if (!refDesRaw && !partNumber && !findNumber) continue;
 
     const refDesList = expandRefDesString(refDesRaw);
-    const parsedQty = parseFloat(qtyStr.replace(/[^0-9.]/g, ''));
-    const quantity = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : Math.max(1, refDesList.length || 1);
+    const cleanedQty = qtyStr.replace(/[^0-9.]/g, '');
+    const parsedQty = cleanedQty !== '' ? parseFloat(cleanedQty) : NaN;
+    const quantity =
+      Number.isFinite(parsedQty) && parsedQty >= 0
+        ? parsedQty
+        : Math.max(1, refDesList.length || 1);
 
     const id = `bom-${r}`;
     rows.push({
@@ -256,14 +383,79 @@ export function parseBomMatrix(
   };
 }
 
+function normalizeSheetCell(cell: unknown): unknown {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date) {
+    return Number.isNaN(cell.getTime()) ? '' : cell.toISOString().slice(0, 10);
+  }
+  return cell;
+}
+
+export function parseBomText(rawText: string, fileName = 'active-project-bom.csv'): BomParseResult {
+  let matrix = parseDelimitedText(rawText);
+  let overrideIdx: number | undefined;
+  let overrideMap: BomColumnMapping | undefined;
+  if (matrix.length > 0) {
+    const det = detectHeaderRowAndMapping(matrix);
+    const maxCols = matrix.reduce((m, r) => Math.max(m, r.length), 0);
+    if (det.mapping.refDes === null && det.mapping.partNumber === null && maxCols === 1) {
+      const firstCell = normHeader(matrix[0]?.[0]);
+      const looksLikeHeader = HEADER_ALIASES.partNumber.includes(firstCell) || firstCell === 'part number';
+      if (!looksLikeHeader) {
+        matrix = [['Part Number'], ...matrix];
+      }
+      overrideIdx = 0;
+      overrideMap = {
+        findNumber: null,
+        refDes: null,
+        partNumber: 0,
+        description: null,
+        quantity: null,
+        manufacturer: null,
+      };
+    }
+  }
+  const parsed = parseBomMatrix(matrix, fileName, overrideIdx, overrideMap);
+  return {
+    ...parsed,
+    sheetNames: ['CSV'],
+    activeSheetName: 'CSV',
+    sheetsByName: { CSV: matrix },
+  };
+}
+
 export async function parseBomFile(file: File): Promise<BomParseResult> {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.xls')) {
+    throw new Error('Legacy binary .xls files are not supported. Please re-save as .xlsx or .csv.');
+  }
+
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+    const text = await file.text();
+    return parseBomText(text, file.name);
+  }
+
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array' });
-  const firstSheetName = wb.SheetNames[0];
-  if (!firstSheetName) {
+  const sheets = await readExcelFile(buf);
+  if (!sheets.length) {
     throw new Error('No worksheets found in BOM file.');
   }
-  const sheet = wb.Sheets[firstSheetName];
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
-  return parseBomMatrix(matrix, file.name);
+
+  const sheetNames: string[] = [];
+  const sheetsByName: Record<string, unknown[][]> = {};
+  for (const s of sheets) {
+    const name = s.sheet || `Sheet ${sheetNames.length + 1}`;
+    sheetNames.push(name);
+    sheetsByName[name] = (s.data || []).map((row) => row.map(normalizeSheetCell));
+  }
+
+  const activeSheetName = selectBestBomSheet(sheetsByName, sheetNames);
+  const matrix = sheetsByName[activeSheetName] || [];
+  const parsed = parseBomMatrix(matrix, file.name);
+  return {
+    ...parsed,
+    sheetNames,
+    activeSheetName,
+    sheetsByName,
+  };
 }

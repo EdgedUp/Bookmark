@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Download, Sparkles, X } from 'lucide-react';
-import { useCrossProbeStore } from '../store/useCrossProbeStore';
+import { selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { DnpMatchStatus } from '../types/ecad';
 
 const STATUS_BADGE: Record<DnpMatchStatus, { label: string; cls: string }> = {
@@ -29,15 +29,13 @@ export const DnpVerifierModal: React.FC = () => {
   const setSchematicDnpInput = useCrossProbeStore((s) => s.setSchematicDnpInput);
   const showDnpOverlay = useCrossProbeStore((s) => s.showDnpOverlay);
   const setShowDnpOverlay = useCrossProbeStore((s) => s.setShowDnpOverlay);
-  const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
+  const audit = useCrossProbeStore(selectDnpAudit);
   const selectRefDes = useCrossProbeStore((s) => s.selectRefDes);
   const focusOrphan = useCrossProbeStore((s) => s.focusOrphan);
   const schematicIndex = useCrossProbeStore((s) => s.schematicIndex);
   const pbaIndex = useCrossProbeStore((s) => s.pbaIndex);
 
   if (!open) return null;
-
-  const audit = computeDnpAudit();
 
   const jumpToDnpItem = (it: (typeof audit.items)[number]) => {
     const inSchIndexed = Boolean(schematicIndex?.byParentRefDes[it.refDes]?.length);

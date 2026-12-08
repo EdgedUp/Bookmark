@@ -33,13 +33,25 @@
       pdn: incIn.pdn !== false,
       resTrade: incIn.resTrade !== false,
       bomAudit: incIn.bomAudit !== false,
-      derating: incIn.derating !== false
+      derating: incIn.derating !== false,
+      bomValidator: incIn.bomValidator !== false,
+      precapLot: incIn.precapLot !== false,
+      faMrb: incIn.faMrb !== false,
+      dpaMetal: incIn.dpaMetal !== false,
+      thermal: incIn.thermal !== false,
+      mslBake: incIn.mslBake !== false
     };
 
     var capSnap = s.capSnapshot || null;
     var resSnap = s.resSnapshot || null;
     var bomSnap = s.bomSnapshot || null;
     var derSnap = s.deratingSnapshot || null;
+    var bomValSnap = (s.bomValSnapshot && s.bomValSnapshot.hasData) ? s.bomValSnapshot : null;
+    var precapSnap = (s.precapSnapshot && s.precapSnapshot.hasData) ? s.precapSnapshot : null;
+    var faSnap = (s.faSnapshot && s.faSnapshot.hasData) ? s.faSnapshot : null;
+    var dpaMetalSnap = (s.dpaMetalSnapshot && s.dpaMetalSnapshot.hasData) ? s.dpaMetalSnapshot : null;
+    var thermalSnap = (s.thermalSnapshot && s.thermalSnapshot.hasData) ? s.thermalSnapshot : null;
+    var mslSnap = (s.mslSnapshot && s.mslSnapshot.hasData) ? s.mslSnapshot : null;
 
     var openRisks = [];
     var includedSections = [];
@@ -91,6 +103,51 @@
       }
     }
 
+    if (include.bomValidator && bomValSnap && bomValSnap.summary) {
+      includedSections.push('BOM Validator & Part Decoder');
+      if (bomValSnap.summary.errorCount > 0) {
+        openRisks.push('BOM Validator: ' + bomValSnap.summary.errorCount + ' PIN configuration error(s) detected (Health ' + bomValSnap.summary.healthScore + '/100).');
+      }
+    }
+
+    if (include.precapLot && precapSnap && precapSnap.summary) {
+      includedSections.push('Pre-Cap Visual Inspection Lot Disposition');
+      if (precapSnap.summary.fail > 0) {
+        openRisks.push('Pre-Cap Inspection (' + (precapSnap.lotId || 'Lot') + '): ' + precapSnap.summary.fail + ' failed visual criterion/criteria.');
+      }
+    }
+
+    if (include.faMrb && faSnap && faSnap.disposition) {
+      includedSections.push('FA / 8D MRB Summary');
+      if (faSnap.violationsCount > 0) {
+        openRisks.push('FA Workbench (' + ((faSnap.mrb && faSnap.mrb.ncrId) || 'NCR') + '): ' + faSnap.violationsCount + ' sequence evidence violation(s).');
+      }
+      if (faSnap.disposition.severityTone === 'blocker') {
+        openRisks.push('FA MRB (' + ((faSnap.mrb && faSnap.mrb.ncrId) || 'NCR') + '): disposition is ' + faSnap.disposition.disposition + ' (Risk ' + faSnap.disposition.riskScore + '/100).');
+      }
+    }
+
+    if (include.dpaMetal && dpaMetalSnap) {
+      includedSections.push('DPA Thinning Metal Step-Coverage');
+      if (dpaMetalSnap.disposition && dpaMetalSnap.disposition !== 'USE_AS_IS') {
+        openRisks.push('DPA Metal Step-Coverage (' + dpaMetalSnap.stepCoveragePct + '%): disposition is ' + (dpaMetalSnap.dispositionLabel || dpaMetalSnap.disposition) + '.');
+      }
+    }
+
+    if (include.thermal && thermalSnap) {
+      includedSections.push('Thermal Junction (T_J) Analysis');
+      if (thermalSnap.disposition && thermalSnap.disposition !== 'PASS') {
+        openRisks.push('Thermal T_J (' + thermalSnap.presetName + '): ' + thermalSnap.tjC + ' °C exceeds derating limit (' + thermalSnap.deratingLimitC + ' °C).');
+      }
+    }
+
+    if (include.mslBake && mslSnap) {
+      includedSections.push('MSL Floor-Life & Bake Schedule');
+      if (mslSnap.status && mslSnap.status !== 'SAFE') {
+        openRisks.push('MSL Bake (' + mslSnap.status + '): J-STD-033 bake required (' + mslSnap.bakeHours + ' hr @ ' + (mslSnap.carrierType === 'reel' ? '40 °C' : (mslSnap.carrierType === 'lowtemp' ? '90 °C' : '125 °C')) + ').');
+      }
+    }
+
     var readiness = !includedSections.length
       ? 'EMPTY'
       : (openRisks.length === 0 ? 'READY FOR GATE' : 'ACTION ITEMS OPEN (' + openRisks.length + ')');
@@ -110,7 +167,13 @@
       capSnapshot: capSnap,
       resSnapshot: resSnap,
       bomSnapshot: bomSnap,
-      deratingSnapshot: derSnap
+      deratingSnapshot: derSnap,
+      bomValSnapshot: bomValSnap,
+      precapSnapshot: precapSnap,
+      faSnapshot: faSnap,
+      dpaMetalSnapshot: dpaMetalSnap,
+      thermalSnapshot: thermalSnap,
+      mslSnapshot: mslSnap
     };
   }
 
@@ -231,7 +294,71 @@
       }
     }
 
-    lines.push('', '## 6. Gate Sign-Off Checklist', '');
+    if (p.include.bomValidator && p.bomValSnapshot && p.bomValSnapshot.summary) {
+      var bvs = p.bomValSnapshot;
+      var bvSum = bvs.summary;
+      lines.push('', '## 6. BOM Validator & Part Decoder Summary', '');
+      lines.push('- **Baseline:** ' + String(bvs.baseline || 'space').toUpperCase() + ' · **Health Score:** ' + bvSum.healthScore + '/100 (Grade ' + (bvSum.grade || '—') + ') · **Lines (Parts):** ' + bvSum.totalLines + ' (' + bvSum.totalParts + ')');
+      lines.push('- **Counts:** Valid `' + bvSum.validCount + '` · Warnings `' + bvSum.warningCount + '` · Errors `' + bvSum.errorCount + '`');
+      if (bvs.topFindings && bvs.topFindings.length) {
+        lines.push('', mdTable(
+          ['RefDes', 'Part Number', 'Status', 'Finding'],
+          bvs.topFindings.slice(0, 8).map(function (f) {
+            return [f.refDes || '—', '`' + (f.partNumber || '—') + '`', String(f.status || '').toUpperCase(), f.message || '—'];
+          })
+        ));
+      }
+    }
+
+    if (p.include.precapLot && p.precapSnapshot && p.precapSnapshot.summary) {
+      var ps = p.precapSnapshot;
+      var pSum = ps.summary;
+      lines.push('', '## 7. Pre-Cap Visual Inspection Lot Disposition', '');
+      lines.push('- **Profile:** ' + (ps.profileLabel || ps.profileId) + ' · **Lot / Wafer ID:** ' + (ps.lotId || '—') + ' · **Inspector:** ' + (ps.inspector || '—'));
+      lines.push('- **Disposition Summary:** Pass `' + (pSum.pass || 0) + '` · Fail `' + (pSum.fail || 0) + '` · N/A `' + (pSum.na || 0) + '` · Total `' + (pSum.total || 0) + '`');
+      if (ps.failedItems && ps.failedItems.length) {
+        lines.push('', mdTable(
+          ['Criterion', 'Method', 'Title', 'Note'],
+          ps.failedItems.slice(0, 8).map(function (it) {
+            return [it.id, it.method || '—', it.title || '—', it.note || '—'];
+          })
+        ));
+      }
+    }
+
+    if (p.include.faMrb && p.faSnapshot && p.faSnapshot.disposition) {
+      var fs = p.faSnapshot;
+      var fm = fs.mrb || {};
+      lines.push('', '## 8. Failure Analysis (FA) / 8D MRB Summary', '');
+      lines.push('- **Scenario:** ' + (fs.scenarioTitle || fs.scenarioId) + ' · **NCR:** ' + (fm.ncrId || '—') + ' · **Part / Lot:** ' + (fm.partLot || '—'));
+      lines.push('- **MRB Disposition:** **' + fs.disposition.disposition + '** (Risk Score: ' + fs.disposition.riskScore + '/100 · Affected Lot: ' + fs.disposition.affectedPct + '%) · **FA Steps:** ' + fs.completedCount + '/' + fs.totalSteps + ' · **Sequence Warnings:** ' + fs.violationsCount);
+    }
+
+    if (p.include.dpaMetal && p.dpaMetalSnapshot) {
+      var dm = p.dpaMetalSnapshot;
+      lines.push('', '## 9. DPA Thinning Metal Step-Coverage & Electromigration', '');
+      lines.push('- **Alloy:** ' + (dm.alloy || 'Al') + ' · **Step Coverage:** ' + dm.stepCoveragePct + '% (TM 2018 Limit: ' + dm.tm2018LimitPct + '% — ' + (dm.tm2018VisualPass ? 'VISUAL PASS' : 'VISUAL REJECT') + ')');
+      lines.push('- **Current Density & EM:** J_avg `' + dm.jAvgACm2 + ' A/cm²` · J_RMS `' + dm.jRmsACm2 + ' A/cm²` · MTF `' + dm.mtfThinYears + ' yr` · **Disposition:** **' + (dm.dispositionLabel || dm.disposition) + '**');
+    }
+
+    if (p.include.thermal && p.thermalSnapshot) {
+      var th = p.thermalSnapshot;
+      lines.push('', '## 10. Microcircuit Thermal Junction (T_J) Analysis', '');
+      lines.push('- **Package:** ' + (th.presetName || '—') + ' · **Method:** ' + (th.mode || '—') + ' · **Power:** ' + th.powerW + ' W · **Base / Ambient:** ' + th.tAmbientC + ' °C');
+      lines.push('- **Estimated T_J:** `' + th.tjC + ' °C` (Eff. R = `' + th.rEffective + ' °C/W`) · **Margin:** `' + (th.marginC >= 0 ? '+' : '') + th.marginC + ' °C` vs Limit `' + th.deratingLimitC + ' °C` · **Verdict:** **' + th.disposition + '**');
+    }
+
+    if (p.include.mslBake && p.mslSnapshot) {
+      var ms = p.mslSnapshot;
+      lines.push('', '## 11. MSL Floor-Life & J-STD-033 Bake Schedule', '');
+      lines.push('- **MSL Rating:** MSL `' + ms.msl + '` (' + (ms.thickness || 'mid') + ') · **Out-of-Bag:** ' + ms.exposureHr + ' hr · **HIC 10% Spot:** ' + (ms.hicStatus || 'blue').toUpperCase());
+      lines.push('- **Remaining Floor Life:** `' + ms.remainingHr + ' hr` · **Status:** **' + ms.status + '** (' + ms.popcorningRisk + ' Risk) · **Recommended Bake:** `' + ms.bakeHours + ' hr`');
+      if (ms.bakeScheduleAll) {
+        lines.push('- **J-STD-033 Options:** 125 °C Tray = ' + ms.bakeScheduleAll.t125 + ' hr · 90 °C/<5% RH = ' + ms.bakeScheduleAll.t90 + ' hr · 40 °C Reel = ' + ms.bakeScheduleAll.t40 + ' hr');
+      }
+    }
+
+    lines.push('', '## Gate Sign-Off Checklist', '');
     lines.push('- [ ] All MIL/NASA QPL exclusions & waivers documented for ' + p.meta.gate);
     lines.push('- [ ] PDN WCA (−55/+125 °C EOL) and Monte Carlo P99 impedance margin verified');
     lines.push('- [ ] All flagged BOM pedigree items resolved or granted EEE Parts Control Board approval');
@@ -338,6 +465,50 @@
       if (ds.stress && ds.stress.checks && ds.stress.checks.length) {
         addTextLines('Applied Stress Overall Status: ' + ds.stress.overall.toUpperCase(), 'F2', 8.0);
       }
+    }
+
+    if (p.include.bomValidator && p.bomValSnapshot && p.bomValSnapshot.summary) {
+      var bvsPdf = p.bomValSnapshot;
+      var bvSumPdf = bvsPdf.summary;
+      doc.sectionHeader('6. BOM Validator & Part Decoder');
+      addTextLines('Baseline: ' + String(bvsPdf.baseline || 'space').toUpperCase() + '  |  Health Score: ' + bvSumPdf.healthScore + '/100 (Grade ' + (bvSumPdf.grade || '-') + ')  |  Valid: ' + bvSumPdf.validCount + '  |  Warnings: ' + bvSumPdf.warningCount + '  |  Errors: ' + bvSumPdf.errorCount, 'F2', 7.9);
+      (bvsPdf.topFindings || []).slice(0, 6).forEach(function (f) {
+        addTextLines('  [' + String(f.status || '').toUpperCase() + ']  ' + (f.refDes ? f.refDes + ': ' : '') + f.partNumber + '  -  ' + (f.message || ''), 'F3', 7.1, '#334155');
+      });
+    }
+
+    if (p.include.precapLot && p.precapSnapshot && p.precapSnapshot.summary) {
+      var psPdf = p.precapSnapshot;
+      var pSumPdf = psPdf.summary;
+      doc.sectionHeader('7. Pre-Cap Lot Disposition');
+      addTextLines('Profile: ' + (psPdf.profileLabel || psPdf.profileId) + '  |  Lot ID: ' + (psPdf.lotId || '-') + '  |  Inspector: ' + (psPdf.inspector || '-'), 'F1', 7.9);
+      addTextLines('Pass: ' + (pSumPdf.pass || 0) + '  |  Fail: ' + (pSumPdf.fail || 0) + '  |  N/A: ' + (pSumPdf.na || 0) + '  |  Total: ' + (pSumPdf.total || 0), 'F2', 8.0);
+    }
+
+    if (p.include.faMrb && p.faSnapshot && p.faSnapshot.disposition) {
+      var fsPdf = p.faSnapshot;
+      var fmPdf = fsPdf.mrb || {};
+      doc.sectionHeader('8. FA / 8D MRB Summary');
+      addTextLines('Scenario: ' + (fsPdf.scenarioTitle || fsPdf.scenarioId) + '  |  NCR: ' + (fmPdf.ncrId || '-') + '  |  Lot: ' + (fmPdf.partLot || '-'), 'F1', 7.9);
+      addTextLines('Disposition: ' + fsPdf.disposition.disposition + ' (Risk ' + fsPdf.disposition.riskScore + '/100)  |  Steps: ' + fsPdf.completedCount + '/' + fsPdf.totalSteps + '  |  Warnings: ' + fsPdf.violationsCount, 'F2', 8.0);
+    }
+
+    if (p.include.dpaMetal && p.dpaMetalSnapshot) {
+      var dmPdf = p.dpaMetalSnapshot;
+      doc.sectionHeader('9. DPA Metal Step-Coverage & Electromigration');
+      addTextLines('Alloy: ' + (dmPdf.alloy || 'Al') + '  |  Step Coverage: ' + dmPdf.stepCoveragePct + '% (TM 2018 Limit ' + dmPdf.tm2018LimitPct + '%)  |  MTF: ' + dmPdf.mtfThinYears + ' yr  |  Verdict: ' + (dmPdf.dispositionLabel || dmPdf.disposition), 'F1', 7.9);
+    }
+
+    if (p.include.thermal && p.thermalSnapshot) {
+      var thPdf = p.thermalSnapshot;
+      doc.sectionHeader('10. Thermal Junction (T_J) Analysis');
+      addTextLines('Package: ' + (thPdf.presetName || '-') + '  |  Power: ' + thPdf.powerW + ' W  |  Est. T_J: ' + thPdf.tjC + ' deg C  |  Limit: ' + thPdf.deratingLimitC + ' deg C  |  Verdict: ' + thPdf.disposition, 'F1', 7.9);
+    }
+
+    if (p.include.mslBake && p.mslSnapshot) {
+      var msPdf = p.mslSnapshot;
+      doc.sectionHeader('11. MSL Floor-Life & Bake Schedule');
+      addTextLines('MSL ' + msPdf.msl + '  |  Out-of-Bag: ' + msPdf.exposureHr + ' hr  |  Remaining: ' + msPdf.remainingHr + ' hr  |  Status: ' + msPdf.status + '  |  Bake: ' + msPdf.bakeHours + ' hr', 'F1', 7.9);
     }
 
     doc.stampFooters('DLA MilSpec Finder  |  ' + p.meta.gate + ' Review Dossier  |  Generated ' + p.meta.generatedAt);

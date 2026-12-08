@@ -33,8 +33,8 @@ export function computeBomReconciliation(
   for (const row of bomRows) {
     const markedDnp = isBomRowMarkedDnp(row);
 
-    // 1. Qty vs. Expanded RefDes Count (skip bulk/mechanical items with 0 RefDes)
-    if (row.refDesList.length > 0 && row.quantity !== row.refDesList.length) {
+    // 1. Qty vs. Expanded RefDes Count (skip bulk/mechanical items with 0 RefDes, and explicit QTY=0 DNP rows)
+    if (row.refDesList.length > 0 && !(markedDnp && row.quantity === 0) && row.quantity !== row.refDesList.length) {
       qtyMismatches.push({
         rowId: row.id,
         rowIndex: row.rowIndex,

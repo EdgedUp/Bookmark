@@ -571,32 +571,114 @@
     return n;
   }
 
+  var FA_DRAFT_KEY = 'dla_fa_workbench_draft_v1';
+  var latestFaLiveState = null;
+
+  function loadFaDraft() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      var raw = localStorage.getItem(FA_DRAFT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveFaDraft(st) {
+    if (!st || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(FA_DRAFT_KEY, JSON.stringify({
+        version: 1,
+        subtab: st.subtab || 'planner',
+        scenarioId: st.scenarioId || FA_SCENARIOS[0].id,
+        completedIds: Array.isArray(st.completedIds) ? st.completedIds : [],
+        mrb: st.mrb || {},
+        updatedAt: new Date().toISOString()
+      }));
+    } catch (e) { /* quota ignore */ }
+  }
+
+  function clearFaDraft() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.removeItem(FA_DRAFT_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
+  function getDossierSnapshot() {
+    var draft = !latestFaLiveState ? loadFaDraft() : null;
+    var st = latestFaLiveState || draft;
+    if (!st) return { hasData: false };
+    var sc = getScenarioById(st.scenarioId || FA_SCENARIOS[0].id);
+    var completed = Array.isArray(st.completedIds) ? st.completedIds : [];
+    var violations = checkSequenceViolations(sc, completed);
+    var mrb = st.mrb || {};
+    var disp = computeFaDisposition({
+      scenarioId: sc.id,
+      missionLevel: mrb.missionLevel || 'l1',
+      affectedQty: mrb.affectedQty || 2,
+      lotQty: mrb.lotQty || 25,
+      siblingDpa: mrb.siblingDpa || 'untested',
+      containment: mrb.containment || 'flight',
+      rootCauseCategory: mrb.rootCauseCategory || 'supplier_lot'
+    });
+    return {
+      hasData: true,
+      scenarioId: sc.id,
+      scenarioTitle: sc.title,
+      completedCount: completed.length,
+      totalSteps: (sc.steps || []).length,
+      violationsCount: violations.length,
+      mrb: mrb,
+      disposition: disp
+    };
+  }
+
   function mountFaWorkbench(container) {
     if (!container || typeof document === 'undefined') return null;
     if (container.dataset && container.dataset.faMounted === '1') return null;
     if (container.dataset) container.dataset.faMounted = '1';
     container.replaceChildren();
 
-    var state = {
-      subtab: 'planner', // planner | techniques | comparator | mrb
-      scenarioId: FA_SCENARIOS[0].id,
-      completedIds: [],
-      techPhase: 'ALL',
-      techQuery: '',
-      compId: FORENSIC_COMPARISONS[0].id,
-      mrb: {
-        ncrId: 'NCR-2026-FA-014',
-        partLot: '5962-9682701VXA · DC 2418',
-        author: 'Components / FA Engineering',
-        missionLevel: 'l1',
-        affectedQty: 2,
-        lotQty: 25,
-        siblingDpa: 'untested',
-        containment: 'flight',
-        rootCauseCategory: 'supplier_lot',
-        notes: ''
+    function createDefaultState() {
+      return {
+        subtab: 'planner', // planner | techniques | comparator | mrb
+        scenarioId: FA_SCENARIOS[0].id,
+        completedIds: [],
+        techPhase: 'ALL',
+        techQuery: '',
+        compId: FORENSIC_COMPARISONS[0].id,
+        mrb: {
+          ncrId: 'NCR-2026-FA-014',
+          partLot: '5962-9682701VXA · DC 2418',
+          author: 'Components / FA Engineering',
+          missionLevel: 'l1',
+          affectedQty: 2,
+          lotQty: 25,
+          siblingDpa: 'untested',
+          containment: 'flight',
+          rootCauseCategory: 'supplier_lot',
+          notes: ''
+        }
+      };
+    }
+
+    var state = createDefaultState();
+    var savedDraft = loadFaDraft();
+    var suppressDraftSave = false;
+    if (savedDraft) {
+      if (savedDraft.subtab) state.subtab = String(savedDraft.subtab);
+      if (savedDraft.scenarioId && FA_SCENARIOS.some(function (s) { return s.id === savedDraft.scenarioId; })) {
+        state.scenarioId = savedDraft.scenarioId;
       }
-    };
+      if (Array.isArray(savedDraft.completedIds)) state.completedIds = savedDraft.completedIds.slice();
+      if (savedDraft.mrb && typeof savedDraft.mrb === 'object') {
+        Object.assign(state.mrb, savedDraft.mrb);
+      }
+    }
+    latestFaLiveState = state;
 
     var outer = el('section', 'tools-card');
     var hdr = el('div', 'ipc-library-heading');
@@ -604,7 +686,31 @@
     hLeft.appendChild(el('p', 'eyebrow results-eyebrow', 'MIL-STD-1580 · MIL-STD-883 TM 5003 · J-STD-035 · IPC-TM-650 · 8D MRB'));
     hLeft.appendChild(el('h2', null, 'Failure Analysis (FA) & MRB Investigation Lab'));
     hLeft.appendChild(el('p', null, 'Plan non-destructive-first FA sequences across 14 physics-of-failure scenarios, enforce order-of-operations evidence guardrails, compare forensic signatures, and export 8D MRB PDF dossiers.'));
+    var hdrActions = el('div', 'section-export-actions');
+    var resetDraftBtn = el('button', 'export-button', 'Reset Draft');
+    resetDraftBtn.id = 'faResetDraftBtn';
+    resetDraftBtn.type = 'button';
+    resetDraftBtn.addEventListener('click', function () {
+      suppressDraftSave = true;
+      try {
+        var def = createDefaultState();
+        state.subtab = def.subtab;
+        state.scenarioId = def.scenarioId;
+        state.completedIds = def.completedIds;
+        state.techPhase = def.techPhase;
+        state.techQuery = def.techQuery;
+        state.compId = def.compId;
+        state.mrb = def.mrb;
+        latestFaLiveState = state;
+        clearFaDraft();
+        render();
+      } finally {
+        suppressDraftSave = false;
+      }
+    });
+    hdrActions.appendChild(resetDraftBtn);
     hdr.appendChild(hLeft);
+    hdr.appendChild(hdrActions);
     outer.appendChild(hdr);
 
     var subTabBar = el('div', 'cheat-sheet-tabs');
@@ -938,7 +1044,10 @@
         inp.id = id;
         inp.type = 'text';
         inp.value = state.mrb[key];
-        inp.addEventListener('input', function () { state.mrb[key] = inp.value; });
+        inp.addEventListener('input', function () {
+          state.mrb[key] = inp.value;
+          if (!suppressDraftSave) saveFaDraft(state);
+        });
         l.appendChild(inp);
         ctrl.appendChild(l);
       }
@@ -1015,7 +1124,10 @@
       notesArea.rows = 2;
       notesArea.placeholder = 'Document key SEM/EDS, X-ray, RGA, or cross-section findings...';
       notesArea.value = state.mrb.notes;
-      notesArea.addEventListener('input', function () { state.mrb.notes = notesArea.value; });
+      notesArea.addEventListener('input', function () {
+        state.mrb.notes = notesArea.value;
+        if (!suppressDraftSave) saveFaDraft(state);
+      });
       notesLbl.appendChild(notesArea);
       bodyWrap.appendChild(notesLbl);
 
@@ -1117,6 +1229,9 @@
         d.eightD.forEach(function (item) {
           eightDList.appendChild(el('li', null, item));
         });
+        if (!suppressDraftSave) {
+          saveFaDraft(state);
+        }
       }
       updateMrb();
     }
@@ -1131,6 +1246,9 @@
       else if (state.subtab === 'csam' && diagApi && diagApi.renderCsamLab) diagApi.renderCsamLab(bodyWrap);
       else if (state.subtab === 'rga' && diagApi && diagApi.renderRgaLab) diagApi.renderRgaLab(bodyWrap);
       else renderPlanner();
+      if (!suppressDraftSave) {
+        saveFaDraft(state);
+      }
     }
 
     render();
@@ -1154,6 +1272,7 @@
     computeFaDisposition: computeFaDisposition,
     buildFaDossierMarkdown: buildFaDossierMarkdown,
     buildFaDossierPdfBytes: buildFaDossierPdfBytes,
+    getDossierSnapshot: getDossierSnapshot,
     mountFaWorkbench: mountFaWorkbench,
     initFaWorkbench: initFaWorkbench
   };

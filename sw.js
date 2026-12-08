@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-14ac969c';
+const CACHE_NAME = 'dla-milspec-finder-ea813e72';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -40,6 +40,7 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
   './DLA%20MilSpec%20Finder_files/nasa-catalog-data.js',
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
+  './DLA%20MilSpec%20Finder_files/pin-decoder.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-data.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-engine.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-sim.css',
@@ -47,6 +48,8 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/precap-fundamentals-ui.js',
   './DLA%20MilSpec%20Finder_files/precap-fundamentals.css',
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
+  './DLA%20MilSpec%20Finder_files/qpl-supply-risk.js',
+  './DLA%20MilSpec%20Finder_files/radiation-tracker.js',
   './DLA%20MilSpec%20Finder_files/reference-data.js',
   './DLA%20MilSpec%20Finder_files/res-advanced.js',
   './DLA%20MilSpec%20Finder_files/res-datasheet.js',
@@ -54,13 +57,16 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/storage.js',
   './DLA%20MilSpec%20Finder_files/test-methods-data.js',
   './DLA%20MilSpec%20Finder_files/thermal-calc.js',
+  './DLA%20MilSpec%20Finder_files/upscreening-builder.js',
   './DLA%20MilSpec%20Finder_files/wirebond-3d-data.js',
   './DLA%20MilSpec%20Finder_files/wirebond-3d-engine.js',
   './DLA%20MilSpec%20Finder_files/wirebond-3d-lab.css',
   './DLA%20MilSpec%20Finder_files/wirebond-calc.js',
   './DLA%20MilSpec%20Finder_files/xray-3d-data.js',
   './DLA%20MilSpec%20Finder_files/xray-3d-engine.js',
-  './DLA%20MilSpec%20Finder_files/xray-3d-lab.css'
+  './DLA%20MilSpec%20Finder_files/xray-3d-lab.css',
+  './ecad-cross-probe/index.html',
+  './ecad-cross-probe/assets/ecad-studio.js'
 ];
 const IMAGE_ASSETS = [
   './assets/dpa_artifacts_vs_defects.jpg',
@@ -269,4 +275,87 @@ self.addEventListener('fetch', (event) => {
       return response;
     }).catch(() => caches.match(event.request))
   );
+});
+
+function replyToClient(event, payload) {
+  if (event && event.source && typeof event.source.postMessage === 'function') {
+    event.source.postMessage(payload);
+    return Promise.resolve();
+  }
+  return self.clients.matchAll({ type: 'window' }).then((clients) => {
+    clients.forEach((client) => client.postMessage(payload));
+  });
+}
+
+self.addEventListener('message', (event) => {
+  const data = event && event.data;
+  if (!data || !data.type) return;
+
+  if (data.type === 'GET_CACHE_STATUS') {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => Promise.all(
+        IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))
+      )).then((hits) => {
+        const cachedCount = hits.reduce((sum, n) => sum + n, 0);
+        return replyToClient(event, {
+          type: 'CACHE_STATUS',
+          cachedCount,
+          totalCount: IMAGE_ASSETS.length,
+          cacheName: CACHE_NAME
+        });
+      })
+    );
+    return;
+  }
+
+  if (data.type === 'PRECACHE_IMAGES') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const missing = [];
+      let cachedCount = 0;
+      for (const u of IMAGE_ASSETS) {
+        const hit = await cache.match(u);
+        if (hit) cachedCount += 1;
+        else missing.push(u);
+      }
+      let done = cachedCount;
+      let failedCount = 0;
+      const totalCount = IMAGE_ASSETS.length;
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+        const batch = missing.slice(i, i + BATCH_SIZE);
+        await Promise.all(batch.map(async (u) => {
+          try {
+            const resp = await fetch(u);
+            if (resp && resp.ok) {
+              await cache.put(u, resp);
+              cachedCount += 1;
+            } else {
+              failedCount += 1;
+            }
+          } catch {
+            failedCount += 1;
+          } finally {
+            done += 1;
+          }
+        }));
+        await replyToClient(event, {
+          type: 'PRECACHE_IMAGES_PROGRESS',
+          done,
+          cachedCount,
+          failedCount,
+          totalCount,
+          complete: false
+        });
+      }
+      await replyToClient(event, {
+        type: 'PRECACHE_IMAGES_PROGRESS',
+        done: totalCount,
+        cachedCount,
+        failedCount,
+        totalCount,
+        complete: true
+      });
+    })());
+  }
 });

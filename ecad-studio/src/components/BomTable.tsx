@@ -1,16 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, CheckCircle2, ExternalLink, Search, Shield, X } from 'lucide-react';
-import { useCrossProbeStore } from '../store/useCrossProbeStore';
+import { selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { BomStatusFilter } from '../types/ecad';
 import { decodeMilSpecPartNumber } from '../utils/milSpecDecoder';
 import { computeBomReconciliation } from '../utils/bomReconciler';
+import { loadActiveProjectBom, saveActiveProjectBomFromRows } from '../utils/activeBomHandoff';
 
 interface BomTableProps {
   searchInputRef?: React.RefObject<HTMLInputElement>;
 }
 
 export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
+  const bomFileName = useCrossProbeStore((s) => s.bomFileName);
   const bomRows = useCrossProbeStore((s) => s.bomRows);
   const schematicIndex = useCrossProbeStore((s) => s.schematicIndex);
   const pbaIndex = useCrossProbeStore((s) => s.pbaIndex);
@@ -20,16 +22,42 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
   const hoveredRefDes = useCrossProbeStore((s) => s.hoveredRefDes);
   const ecoDiff = useCrossProbeStore((s) => s.ecoDiff);
   const ecoOverlayEnabled = useCrossProbeStore((s) => s.ecoOverlayEnabled);
-  const schematicDnpInput = useCrossProbeStore((s) => s.schematicDnpInput);
-  const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
+  const dnpAudit = useCrossProbeStore(selectDnpAudit);
   const selectRefDes = useCrossProbeStore((s) => s.selectRefDes);
   const selectBomRow = useCrossProbeStore((s) => s.selectBomRow);
   const selectSubUnit = useCrossProbeStore((s) => s.selectSubUnit);
   const setHoveredRefDes = useCrossProbeStore((s) => s.setHoveredRefDes);
+  const loadBomFromText = useCrossProbeStore((s) => s.loadBomFromText);
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<BomStatusFilter>('all');
+  const [handoffNote, setHandoffNote] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const handleSendBomTo = (targetHash: string, label: string) => {
+    if (!bomRows.length) {
+      setHandoffNote('Load a BOM first before sending.');
+      return;
+    }
+    const ok = saveActiveProjectBomFromRows(bomRows, bomFileName);
+    if (!ok) {
+      setHandoffNote('Could not save Active Project BOM to localStorage.');
+      return;
+    }
+    setHandoffNote(`Sent ${bomRows.length} rows → ${label}`);
+    window.open(`../DLA%20MilSpec%20Finder.html${targetHash}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleLoadActiveBom = () => {
+    const rec = loadActiveProjectBom();
+    if (!rec) {
+      setHandoffNote('No Active Project BOM stored yet.');
+      return;
+    }
+    void loadBomFromText(rec.text, rec.fileName).then(() => {
+      setHandoffNote(`Loaded active BOM (${rec.source})`);
+    });
+  };
 
   const rowStatusMap = useMemo(() => {
     const map = new Map<string, { inSch: boolean; inPba: boolean }>();
@@ -44,11 +72,6 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
     }
     return map;
   }, [bomRows, schematicIndex, pbaIndex]);
-
-  const dnpAudit = useMemo(
-    () => computeDnpAudit(),
-    [computeDnpAudit, bomRows, schematicDnpInput, schematicIndex, pbaIndex]
-  );
 
   const reconciliation = useMemo(
     () => computeBomReconciliation(bomRows, pbaIndex),
@@ -122,6 +145,46 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
           <span className="text-[11px] font-mono text-slate-400">
             {filteredRows.length} / {bomRows.length} rows
           </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+          <span className="text-slate-400 font-medium">Send BOM →</span>
+          <button
+            id="ecadSendToPedigreeBtn"
+            type="button"
+            onClick={() => handleSendBomTo('#tab=tools&importBom=1', 'Pedigree Audit')}
+            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700"
+          >
+            Pedigree
+          </button>
+          <button
+            id="ecadSendToValidatorBtn"
+            type="button"
+            onClick={() => handleSendBomTo('#tab=bomval&importBom=1', 'BOM Validator')}
+            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700"
+          >
+            Validator
+          </button>
+          <button
+            id="ecadSendToCapBomBtn"
+            type="button"
+            onClick={() => handleSendBomTo('#tab=capmatrix&sub=bom&importBom=1', 'Cap BOM')}
+            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700"
+          >
+            Cap BOM
+          </button>
+          <button
+            id="ecadLoadActiveBomBtn"
+            type="button"
+            onClick={handleLoadActiveBom}
+            className="ml-auto px-1.5 py-0.5 rounded bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-700/60"
+            title="Import BOM stored from DLA Finder tools"
+          >
+            Load Active BOM
+          </button>
+          {handoffNote && (
+            <span className="w-full text-[10px] text-emerald-300/90 truncate">{handoffNote}</span>
+          )}
         </div>
 
         <div className="relative">
@@ -231,6 +294,18 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
                       <span className="font-mono text-xs font-semibold text-cyan-300 truncate">
                         {row.partNumber || '—'}
                       </span>
+                      {row.partNumber && (
+                        <a
+                          href={`../DLA%20MilSpec%20Finder.html#tab=tools&decode=${encodeURIComponent(row.partNumber)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Decode PIN in DLA Finder"
+                          onClick={(e) => e.stopPropagation()}
+                          className="shrink-0 text-[10px] font-mono text-cyan-400/80 hover:text-cyan-200 hover:underline px-1 rounded bg-slate-800/80"
+                        >
+                          PIN
+                        </a>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {ecoOverlayEnabled && ecoDiff && row.refDesList.some((rd) => ecoDiff.changesByRefDes[rd]?.status === 'added') && (
@@ -344,14 +419,27 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
                 <Shield className="w-3.5 h-3.5" />
                 {decoded ? decoded.spec : 'Component Inspector'}
               </span>
-              <a
-                href={`../DLA%20MilSpec%20Finder.html#q=${encodeURIComponent(decoded ? decoded.spec : selRow.partNumber)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[10px] font-mono text-cyan-400 hover:underline flex items-center gap-0.5"
-              >
-                DLA Finder <ExternalLink className="w-2.5 h-2.5" />
-              </a>
+              <div className="flex items-center gap-2 shrink-0">
+                {selRow.partNumber && (
+                  <a
+                    id="inspectorDecodePinLink"
+                    href={`../DLA%20MilSpec%20Finder.html#tab=tools&decode=${encodeURIComponent(selRow.partNumber)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10px] font-mono text-emerald-400 hover:underline flex items-center gap-0.5"
+                  >
+                    Decode in Finder <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                )}
+                <a
+                  href={`../DLA%20MilSpec%20Finder.html#q=${encodeURIComponent(decoded ? decoded.spec : selRow.partNumber)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10px] font-mono text-cyan-400 hover:underline flex items-center gap-0.5"
+                >
+                  DLA Finder <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
             </div>
             <div className="font-mono text-slate-200 truncate">
               {selRow.partNumber} {selRow.manufacturer ? `· ${selRow.manufacturer}` : ''}

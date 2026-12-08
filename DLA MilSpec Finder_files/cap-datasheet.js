@@ -4834,6 +4834,7 @@
     exportMatrixCsv: exportMatrixCsv,
     getCurrentSelection: getCurrentSelection,
     getDossierSnapshot: getDossierSnapshot,
+    applyBomTextAndRun: function (txt, pat) { if (bomUi) return bomUi.applyBomTextAndRun(txt, pat); },
     setCapmSubtab: setCapmSubtab,
     focusFilterFromExternal: focusFilterFromExternal,
     initCapDatasheet: initCapDatasheet

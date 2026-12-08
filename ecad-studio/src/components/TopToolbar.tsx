@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,17 +8,20 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   GitCompare,
   Layers,
   LayoutGrid,
   Maximize2,
   Route,
+  Save,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
-import { useCrossProbeStore } from '../store/useCrossProbeStore';
+import { selectAuditReport, selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { LayoutPreset } from '../types/ecad';
 
 export const TopToolbar: React.FC = () => {
@@ -45,19 +48,26 @@ export const TopToolbar: React.FC = () => {
   const traceMode = useCrossProbeStore((s) => s.traceMode);
   const tracePath = useCrossProbeStore((s) => s.tracePath);
   const setTraceMode = useCrossProbeStore((s) => s.setTraceMode);
-  const computeDnpAudit = useCrossProbeStore((s) => s.computeDnpAudit);
   const setMappingDrawerOpen = useCrossProbeStore((s) => s.setMappingDrawerOpen);
   const exportWorkspaceJson = useCrossProbeStore((s) => s.exportWorkspaceJson);
   const importWorkspaceJson = useCrossProbeStore((s) => s.importWorkspaceJson);
-  const computeAuditReport = useCrossProbeStore((s) => s.computeAuditReport);
+  const savedSessions = useCrossProbeStore((s) => s.savedSessions);
+  const activeSessionName = useCrossProbeStore((s) => s.activeSessionName);
+  const saveCurrentAsNamedSession = useCrossProbeStore((s) => s.saveCurrentAsNamedSession);
+  const loadNamedProjectSession = useCrossProbeStore((s) => s.loadNamedProjectSession);
+  const deleteNamedProjectSession = useCrossProbeStore((s) => s.deleteNamedProjectSession);
+
+  const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
+  const [sessionNameDraft, setSessionNameDraft] = useState('');
+
+  const audit = useCrossProbeStore(selectAuditReport);
+  const dnpAudit = useCrossProbeStore(selectDnpAudit);
 
   const bomInputRef = useRef<HTMLInputElement>(null);
   const schInputRef = useRef<HTMLInputElement>(null);
   const pbaInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
-  const audit = computeAuditReport();
-  const dnpAudit = computeDnpAudit();
   const discrepancyCount =
     audit.missingInSchematic.length +
     audit.missingInPba.length +
@@ -106,7 +116,7 @@ export const TopToolbar: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 truncate max-w-[420px]">
-              {statusMessage || 'Ingest BOM (.csv/.xlsx), Schematic PDF & PBA Drawing PDF — zero server uploads.'}
+              {statusMessage || 'Ingest BOM (.csv/.tsv/.xlsx), Schematic PDF & PBA Drawing PDF — zero server uploads.'}
             </p>
           </div>
         </div>
@@ -117,7 +127,7 @@ export const TopToolbar: React.FC = () => {
         <input
           ref={bomInputRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept=".csv,.tsv,.xlsx"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -163,7 +173,7 @@ export const TopToolbar: React.FC = () => {
           type="button"
           onClick={() => bomInputRef.current?.click()}
           className="px-2.5 py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
-          title={bomFileName || 'Load BOM (.csv, .xlsx, .xls)'}
+          title={bomFileName || 'Load BOM (.csv, .tsv, .xlsx)'}
         >
           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
           <span>{bomFileName ? 'BOM ✓' : 'Load BOM'}</span>
@@ -332,6 +342,92 @@ export const TopToolbar: React.FC = () => {
             </span>
           ) : null}
         </button>
+
+        {/* Named Multi-Project Sessions */}
+        <div className="relative">
+          <button
+            id="projectsMenuBtn"
+            type="button"
+            onClick={() => setProjectsMenuOpen((o) => !o)}
+            className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            title="Save or switch named multi-project IndexedDB sessions"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+            <span>{activeSessionName ? `Project: ${activeSessionName}` : 'Projects'} ▾</span>
+          </button>
+          {projectsMenuOpen && (
+            <div
+              id="projectsMenuDropdown"
+              className="absolute right-0 top-full mt-1.5 w-80 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-3 z-50 space-y-2.5 text-xs"
+            >
+              <div className="font-semibold text-slate-200 flex items-center justify-between">
+                <span>Saved Project Sessions</span>
+                <span className="text-[10px] text-slate-400">{savedSessions.length} saved</span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  id="saveNamedSessionInput"
+                  type="text"
+                  value={sessionNameDraft}
+                  onChange={(e) => setSessionNameDraft(e.target.value)}
+                  placeholder="Project name (e.g. Flight PSU Rev C)"
+                  className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <button
+                  id="saveNamedSessionBtn"
+                  type="button"
+                  onClick={() => {
+                    const name = sessionNameDraft.trim() || `Project ${savedSessions.length + 1}`;
+                    void saveCurrentAsNamedSession(name);
+                    setSessionNameDraft('');
+                  }}
+                  className="px-2 py-1 rounded bg-cyan-700 hover:bg-cyan-600 text-white font-medium flex items-center gap-1 shrink-0"
+                >
+                  <Save className="w-3 h-3" />
+                  Save
+                </button>
+              </div>
+              <div className="max-h-52 overflow-auto divide-y divide-slate-800">
+                {savedSessions.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 py-2">
+                    No named sessions saved yet. Save the current BOM + drawings above.
+                  </p>
+                ) : (
+                  savedSessions.map((sess) => (
+                    <div key={sess.id} className="py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100 truncate">{sess.name}</div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {[sess.bomFileName, sess.schematicFileName, sess.pbaFileName].filter(Boolean).join(' · ') || 'Empty session'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void loadNamedProjectSession(sess.id);
+                            setProjectsMenuOpen(false);
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-[11px]"
+                        >
+                          Load
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteNamedProjectSession(sess.id)}
+                          aria-label={`Delete ${sess.name}`}
+                          className="p-1 rounded bg-slate-800 hover:bg-rose-950/70 text-slate-400 hover:text-rose-300 border border-slate-700"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Export / Import Workspace */}
         <button

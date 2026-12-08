@@ -104,14 +104,43 @@ export function mergeSplitSpans(
     });
   }
 
-  // Group by rotation + baseline bucket
+  // Group by rotation + baseline cluster using strict weak ordering
   spans.sort((a, b) => {
     if (a.rotationDeg !== b.rotationDeg) return a.rotationDeg - b.rotationDeg;
-    if (Math.abs(a.baseline - b.baseline) > Math.max(a.fontSize, b.fontSize) * 0.45) {
-      return a.baseline - b.baseline;
-    }
+    if (a.baseline !== b.baseline) return a.baseline - b.baseline;
     return a.axisPos - b.axisPos;
   });
+
+  const clusters: Array<{
+    rotationDeg: number;
+    anchorBaseline: number;
+    maxFontSize: number;
+    items: RawSpan[];
+  }> = [];
+  for (const sp of spans) {
+    const last = clusters[clusters.length - 1];
+    if (
+      last &&
+      last.rotationDeg === sp.rotationDeg &&
+      Math.abs(sp.baseline - last.anchorBaseline) <= Math.max(last.maxFontSize, sp.fontSize) * 0.45
+    ) {
+      last.items.push(sp);
+      if (sp.fontSize > last.maxFontSize) last.maxFontSize = sp.fontSize;
+    } else {
+      clusters.push({
+        rotationDeg: sp.rotationDeg,
+        anchorBaseline: sp.baseline,
+        maxFontSize: sp.fontSize,
+        items: [sp],
+      });
+    }
+  }
+
+  const orderedSpans: RawSpan[] = [];
+  for (const cluster of clusters) {
+    cluster.items.sort((a, b) => a.axisPos - b.axisPos);
+    orderedSpans.push(...cluster.items);
+  }
 
   const merged: MergedTextRun[] = [];
   let cur: {
@@ -141,7 +170,7 @@ export function mergeSplitSpans(
     cur = null;
   };
 
-  for (const sp of spans) {
+  for (const sp of orderedSpans) {
     const spanLen = sp.rotationDeg === 90 || sp.rotationDeg === 270 ? sp.h : sp.w;
     const charW = spanLen / Math.max(1, sp.str.length);
     const sameLine =

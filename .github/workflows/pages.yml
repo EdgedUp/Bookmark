@@ -22,11 +22,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Stage static site
         run: |
           mkdir -p _site
-          cp index.html "DLA MilSpec Finder.html" manifest.json sw.js _site/
+          cp index.html "DLA MilSpec Finder.html" ce-quiz.html precap-3d-sim.html wirebond-3d-lab.html xray-3d-lab.html manifest.json sw.js _site/
           cp -r "DLA MilSpec Finder_files" assets ecad-cross-probe _site/
+      - name: Verify staged site matches sw.js manifest
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const sw = fs.readFileSync("sw.js", "utf8");
+            const extract = (name) => {
+              const m = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(sw);
+              if (!m) throw new Error(`Missing ${name} in sw.js`);
+              return Array.from(m[1].matchAll(/\x27([^\x27]+)\x27/g), (x) => x[1]);
+            };
+            const urls = [...extract("CORE_ASSETS"), ...extract("IMAGE_ASSETS")];
+            if (urls.length < 10) throw new Error("Unexpectedly small sw.js asset list");
+            for (const url of urls) {
+              if (url === "./") continue;
+              const rel = decodeURIComponent(url.replace(/^\.\//, ""));
+              const full = path.join("_site", rel);
+              if (!fs.existsSync(full)) throw new Error(`Missing staged Pages asset for sw.js entry ${url}: ${full}`);
+            }
+            console.log(`Verified ${urls.length} sw.js assets exist inside _site/.`);
+          '
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

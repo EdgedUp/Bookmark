@@ -191,7 +191,7 @@ export const BomCompareModal: React.FC = () => {
         <input
           ref={revAInputRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept=".csv,.tsv,.xlsx"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -202,7 +202,7 @@ export const BomCompareModal: React.FC = () => {
         <input
           ref={revBInputRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept=".csv,.tsv,.xlsx"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -220,7 +220,7 @@ export const BomCompareModal: React.FC = () => {
                 BOM Revision Compare (ECO Delta Engine)
               </h2>
               <p className="text-[11px] text-slate-400">
-                Compare two BOM revisions (.csv/.xlsx) per discrete circuit reference, part number qty rollup &amp; drawing cross-probe.
+                Compare two BOM revisions (.csv/.tsv/.xlsx) per discrete circuit reference, part number qty rollup &amp; drawing cross-probe.
               </p>
             </div>
           </div>

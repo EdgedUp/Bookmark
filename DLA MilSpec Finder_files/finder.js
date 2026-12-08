@@ -102,6 +102,68 @@
     'tab-guides': false,
     'tab-links': false
   };
+  var LAZY_MODULE_BUNDLES = {
+    'tab-mlcc': ['mlcc-designer.js'],
+    'tab-capmatrix': ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'],
+    'tab-resmatrix': ['pdf-report.js', 'res-datasheet.js', 'res-advanced.js'],
+    'tab-bomval': ['pdf-report.js', 'cap-data.js', 'res-datasheet.js', 'res-advanced.js', 'qpl-supply-risk.js', 'bom-validator.js'],
+    'tab-precap': ['precap-fundamentals-data.js', 'precap-fundamentals-ui.js', 'precap-inspector.js'],
+    'tab-fa': ['pdf-report.js', 'fa-diagnostics.js', 'fa-workbench.js'],
+    'tab-tools': ['pdf-report.js', 'cap-data.js', 'res-datasheet.js', 'qpl-supply-risk.js', 'radiation-tracker.js', 'review-dossier.js', 'msl-bake-calc.js'],
+    'upscreening-builder': ['pdf-report.js', 'upscreening-builder.js'],
+    'radiation-tracker': ['pdf-report.js', 'radiation-tracker.js'],
+    'dpa-metal-calc': ['pdf-report.js', 'dpa-metal-calc.js'],
+    'ipc6012-calc': ['pdf-report.js', 'ipc6012-calc.js'],
+    'wirebond-calc': ['wirebond-calc.js'],
+    'thermal-calc': ['thermal-calc.js'],
+    'msl-bake-calc': ['msl-bake-calc.js']
+  };
+  var loadedScriptPromises = Object.create(null);
+  var tabInitPromises = Object.create(null);
+
+  function loadScriptOnce(fileName) {
+    if (loadedScriptPromises[fileName]) return loadedScriptPromises[fileName];
+    var p = new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined' || !document.head) {
+        resolve();
+        return;
+      }
+      var existing = document.querySelector('script[data-lazy-module="' + fileName + '"]');
+      if (existing) {
+        resolve();
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = './DLA MilSpec Finder_files/' + fileName;
+      s.async = false;
+      s.setAttribute('data-lazy-module', fileName);
+      s.onload = function () { resolve(); };
+      s.onerror = function () {
+        delete loadedScriptPromises[fileName];
+        s.remove();
+        reject(new Error('Failed to load module: ' + fileName));
+      };
+      document.head.appendChild(s);
+    });
+    loadedScriptPromises[fileName] = p;
+    return p;
+  }
+
+  function loadLazyBundle(bundleKey) {
+    var files = LAZY_MODULE_BUNDLES[bundleKey] || [];
+    return files.reduce(function (chain, fileName) {
+      return chain.then(function () { return loadScriptOnce(fileName); });
+    }, Promise.resolve());
+  }
+
+  window.MilSpecFinderLoader = {
+    bundles: LAZY_MODULE_BUNDLES,
+    loadBundle: loadLazyBundle,
+    whenTabReady: function (tabId) {
+      return tabInitPromises[tabId] || Promise.resolve();
+    }
+  };
+
   var globalSearchIndex = null;
   var globalSearchIndexDirty = true;
 
@@ -724,7 +786,7 @@
 
     isApplyingHash = true;
     try {
-      activatePrimaryTab(targetTab, false);
+      var tabInitPromise = Promise.resolve(activatePrimaryTab(targetTab, false));
       if (targetTab === 'tab-standards' && state.stage) {
         var validStage = IPC_STAGES.some(function (s) { return s.id === state.stage; });
         if (validStage) activateIpcStage(state.stage, false);
@@ -768,8 +830,31 @@
         renderTestMethods();
       } else if (targetTab === 'tab-tools') {
         if (state.decode) {
-          document.getElementById('decoderInput').value = state.decode;
-          renderPartDecoder();
+          var decEl = document.getElementById('decoderInput');
+          if (decEl) {
+            decEl.value = state.decode;
+            renderPartDecoder();
+            if (decEl.scrollIntoView) decEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+        if (state.importBom === '1' && Storage && Storage.ActiveProjectBom) {
+          var activeRecTools = Storage.ActiveProjectBom.load();
+          var bomElTools = document.getElementById('bomInput');
+          if (activeRecTools && activeRecTools.text && bomElTools) {
+            bomElTools.value = activeRecTools.text;
+            renderBomAuditor();
+            var toolsSec = document.getElementById('bomAuditorSection');
+            if (toolsSec && toolsSec.scrollIntoView) toolsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
+      } else if (targetTab === 'tab-bomval') {
+        if (state.importBom === '1' && Storage && Storage.ActiveProjectBom) {
+          var activeRecVal = Storage.ActiveProjectBom.load();
+          tabInitPromise.then(function () {
+            if (activeRecVal && activeRecVal.text && window.BomValidator && typeof window.BomValidator.loadBomText === 'function') {
+              window.BomValidator.loadBomText(activeRecVal.text);
+            }
+          });
         }
       } else if (targetTab === 'tab-guides') {
         if (state.guide && HASH_TO_GUIDE_SECTION[state.guide]) {
@@ -792,13 +877,28 @@
           document.getElementById('glossarySearchInput').value = state.glossary;
           renderGlossary();
         }
-      } else if (targetTab === 'tab-capmatrix' && window.CapDatasheet) {
-        if (state.sub && window.CapDatasheet.setCapmSubtab) {
-          window.CapDatasheet.setCapmSubtab(state.sub);
-        }
-        if (state.pdn && window.CapDatasheet.applyPdnHashParam) {
-          window.CapDatasheet.applyPdnHashParam(state.pdn);
-        }
+      } else if (targetTab === 'tab-capmatrix') {
+        tabInitPromise.then(function () {
+          if (activeTabId !== 'tab-capmatrix' || !window.CapDatasheet) return;
+          isApplyingHash = true;
+          try {
+            if (state.sub && window.CapDatasheet.setCapmSubtab) {
+              window.CapDatasheet.setCapmSubtab(state.sub);
+            }
+            if (state.pdn && window.CapDatasheet.applyPdnHashParam) {
+              window.CapDatasheet.applyPdnHashParam(state.pdn);
+            }
+            if (state.importBom === '1' && Storage && Storage.ActiveProjectBom) {
+              var activeRecCap = Storage.ActiveProjectBom.load();
+              if (activeRecCap && activeRecCap.text) {
+                if (window.CapDatasheet.setCapmSubtab) window.CapDatasheet.setCapmSubtab('bom');
+                if (window.CapDatasheet.applyBomTextAndRun) window.CapDatasheet.applyBomTextAndRun(activeRecCap.text);
+              }
+            }
+          } finally {
+            isApplyingHash = false;
+          }
+        });
       } else if (targetTab === 'tab-links') {
         document.getElementById('savedLinksSearch').value = state.q || '';
         document.getElementById('savedLinksCollectionFilter').value = state.collection || 'all';
@@ -1065,18 +1165,28 @@
 
   /* -------------------- Tabs & Lazy Initialization -------------------- */
 
+  var toolsSyncInitialized = false;
+
   function ensureTabInitialized(tabId) {
-    if (initializedTabs[tabId]) return;
+    if (tabInitPromises[tabId]) return tabInitPromises[tabId];
+    if (initializedTabs[tabId]) return Promise.resolve();
     initializedTabs[tabId] = true;
+
     if (tabId === 'tab-standards') {
       renderIpcLibrary();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-jedec') {
       populateJedecFamilyFilters();
       renderJedecLibrary();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (DOMAIN_TAB_CONFIG[tabId]) {
       if (tabId === 'tab-nasa') updateIndustryCatalogNote();
       populateDomainCategories(tabId);
       renderDomainReferences(tabId);
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-dla') {
       if (documents.length) {
         document.getElementById('searchHelp').textContent =
@@ -1085,55 +1195,112 @@
         populateFscFilter();
       }
       renderDlaTable();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-methods') {
       populateTestMethodFilters();
       renderTestMethodPartLinks();
       renderTestMethods();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-search') {
       renderGlobalSearchFreshness();
       renderGlobalSearch();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-guides') {
       populateGuideFilters();
       activateGuideSection(activeGuideSection, false);
-    } else if (tabId === 'tab-tools') {
-      populateDeratingCommodities();
-      renderDeratingCalculator();
-      renderBomAuditor();
-      var mslMount = document.getElementById('mslBakeCalcMount');
-      if (mslMount && window.MslBakeCalc && typeof window.MslBakeCalc.mountMslBakeCalculator === 'function') {
-        window.MslBakeCalc.mountMslBakeCalculator(mslMount);
-      }
-      refreshDossierPreview();
-    } else if (tabId === 'tab-mlcc') {
-      if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
-        window.MlccDesigner.initMlccDesigner();
-      }
-    } else if (tabId === 'tab-capmatrix') {
-      if (window.CapDatasheet && typeof window.CapDatasheet.initCapDatasheet === 'function') {
-        window.CapDatasheet.initCapDatasheet();
-      }
-    } else if (tabId === 'tab-resmatrix') {
-      if (window.ResDatasheet && typeof window.ResDatasheet.initResDatasheet === 'function') {
-        window.ResDatasheet.initResDatasheet();
-      }
-    } else if (tabId === 'tab-bomval') {
-      if (window.BomValidator && typeof window.BomValidator.initBomValidator === 'function') {
-        window.BomValidator.initBomValidator();
-      }
-    } else if (tabId === 'tab-precap') {
-      if (window.PrecapFundamentalsUI && typeof window.PrecapFundamentalsUI.init === 'function') {
-        window.PrecapFundamentalsUI.init('precapFundamentalsRoot');
-      }
-      if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
-        window.PrecapInspector.initPrecapInspector();
-      }
-    } else if (tabId === 'tab-fa') {
-      if (window.FaWorkbench && typeof window.FaWorkbench.initFaWorkbench === 'function') {
-        window.FaWorkbench.initFaWorkbench();
-      }
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     } else if (tabId === 'tab-links') {
       renderSavedLinks();
+      tabInitPromises[tabId] = Promise.resolve();
+      return tabInitPromises[tabId];
     }
+
+    var tabEl = document.getElementById(tabId);
+    var panelEl = tabEl ? document.getElementById(tabEl.getAttribute('aria-controls')) : null;
+
+    if (tabId === 'tab-tools') {
+      if (!toolsSyncInitialized) {
+        toolsSyncInitialized = true;
+        populateDeratingCommodities();
+        renderDeratingCalculator();
+        renderPsdaBatch();
+        renderBomAuditor();
+      }
+      if (panelEl) panelEl.setAttribute('aria-busy', 'true');
+      var toolsPromise = loadLazyBundle('tab-tools').then(function () {
+        var mslMount = document.getElementById('mslBakeCalcMount');
+        if (mslMount && window.MslBakeCalc && typeof window.MslBakeCalc.mountMslBakeCalculator === 'function') {
+          window.MslBakeCalc.mountMslBakeCalculator(mslMount);
+        }
+        var radMount = document.getElementById('radiationTrackerMount');
+        if (radMount && window.RadiationTracker && typeof window.RadiationTracker.mountRadiationTracker === 'function') {
+          window.RadiationTracker.mountRadiationTracker(radMount, { idPrefix: 'rad' });
+        }
+        if (document.getElementById('bomInput') && document.getElementById('bomInput').value.trim()) {
+          renderBomAuditor();
+        }
+        refreshDossierPreview();
+        if (panelEl) panelEl.removeAttribute('aria-busy');
+      }).catch(function (err) {
+        if (panelEl) panelEl.removeAttribute('aria-busy');
+        initializedTabs[tabId] = false;
+        delete tabInitPromises[tabId];
+        showAppAlert('Could not load the ' + tabId + ' module. Check your connection or reload.');
+        throw err;
+      });
+      tabInitPromises[tabId] = toolsPromise;
+      return toolsPromise;
+    }
+
+    if (LAZY_MODULE_BUNDLES[tabId]) {
+      if (panelEl) panelEl.setAttribute('aria-busy', 'true');
+      var lazyPromise = loadLazyBundle(tabId).then(function () {
+        if (tabId === 'tab-mlcc') {
+          if (window.MlccDesigner && typeof window.MlccDesigner.initMlccDesigner === 'function') {
+            window.MlccDesigner.initMlccDesigner();
+          }
+        } else if (tabId === 'tab-capmatrix') {
+          if (window.CapDatasheet && typeof window.CapDatasheet.initCapDatasheet === 'function') {
+            window.CapDatasheet.initCapDatasheet();
+          }
+        } else if (tabId === 'tab-resmatrix') {
+          if (window.ResDatasheet && typeof window.ResDatasheet.initResDatasheet === 'function') {
+            window.ResDatasheet.initResDatasheet();
+          }
+        } else if (tabId === 'tab-bomval') {
+          if (window.BomValidator && typeof window.BomValidator.initBomValidator === 'function') {
+            window.BomValidator.initBomValidator();
+          }
+        } else if (tabId === 'tab-precap') {
+          if (window.PrecapFundamentalsUI && typeof window.PrecapFundamentalsUI.init === 'function') {
+            window.PrecapFundamentalsUI.init('precapFundamentalsRoot');
+          }
+          if (window.PrecapInspector && typeof window.PrecapInspector.initPrecapInspector === 'function') {
+            window.PrecapInspector.initPrecapInspector();
+          }
+        } else if (tabId === 'tab-fa') {
+          if (window.FaWorkbench && typeof window.FaWorkbench.initFaWorkbench === 'function') {
+            window.FaWorkbench.initFaWorkbench();
+          }
+        }
+        if (panelEl) panelEl.removeAttribute('aria-busy');
+      }).catch(function (err) {
+        if (panelEl) panelEl.removeAttribute('aria-busy');
+        initializedTabs[tabId] = false;
+        delete tabInitPromises[tabId];
+        showAppAlert('Could not load the ' + tabId + ' module. Check your connection or reload.');
+        throw err;
+      });
+      tabInitPromises[tabId] = lazyPromise;
+      return lazyPromise;
+    }
+
+    tabInitPromises[tabId] = Promise.resolve();
+    return tabInitPromises[tabId];
   }
 
   var initializedGuideSections = {};
@@ -1145,6 +1312,16 @@
       renderCheatSheet(activeCheatSheet);
     } else if (sectionId === 'screeningGuidesSection') {
       renderScreeningGuide(activeScreeningGuide);
+      loadLazyBundle('upscreening-builder').then(function () {
+        var uMount = document.getElementById('upscreeningBuilderMount');
+        if (uMount && window.UpscreeningBuilder && typeof window.UpscreeningBuilder.mountUpscreeningBuilder === 'function') {
+          window.UpscreeningBuilder.mountUpscreeningBuilder(uMount, {
+            cheatSheets: Data.ENGINEERING_CHEAT_SHEETS || {},
+            eeeOverlay: EEE_INST_002_OVERLAY,
+            initialSpecId: activeScreeningGuide
+          });
+        }
+      }).catch(function () {});
     } else if (sectionId === 'equivalencySection') {
       renderEquivalencyMatrix();
     } else if (sectionId === 'comparatorSection') {
@@ -1192,11 +1369,12 @@
       document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
       if (selected && focusTab) tab.focus();
     });
-    ensureTabInitialized(tabId);
+    var initPromise = ensureTabInitialized(tabId);
     if (tabId === 'tab-search' && globalSearchIndexDirty) {
       renderGlobalSearch();
     }
     syncUrlHash();
+    return initPromise;
   }
 
   function activateIpcStage(stageId, focusTab) {
@@ -2026,6 +2204,7 @@
         renderTestMethods: function () { return renderTestMethods(); },
         renderPartDecoder: function () { return renderPartDecoder(); },
         renderDeratingCalculator: function () { return renderDeratingCalculator(); },
+        loadLazyBundle: loadLazyBundle,
         documents: documents,
         browseDlaByType: function (docType) {
           activatePrimaryTab('tab-dla', false);
@@ -2224,6 +2403,13 @@
   function populateDeratingCommodities() { return toolsCtrl && toolsCtrl.populateDeratingCommodities(); }
   function renderDeratingCalculator() { return toolsCtrl && toolsCtrl.renderDeratingCalculator(); }
   function copyDeratingMarkdown() { return toolsCtrl && toolsCtrl.copyDeratingMarkdown(); }
+  function renderPsdaBatch() { return toolsCtrl && toolsCtrl.renderPsdaBatch(); }
+  function loadPsdaSample() { return toolsCtrl && toolsCtrl.loadPsdaSample(); }
+  function importActiveBomToPsda() { return toolsCtrl && toolsCtrl.importActiveBomToPsda(); }
+  function resetPsdaDraft() { return toolsCtrl && toolsCtrl.resetPsdaDraft(); }
+  function exportPsdaCsv() { return toolsCtrl && toolsCtrl.exportPsdaCsv(); }
+  function copyPsdaMarkdown() { return toolsCtrl && toolsCtrl.copyPsdaMarkdown(); }
+  function exportPsdaPdf() { return toolsCtrl && toolsCtrl.exportPsdaPdf(); }
   function renderTestMethodPartLinks() { return toolsCtrl && toolsCtrl.renderTestMethodPartLinks(); }
   function populateTestMethodPartFilter(selectedStandard) { return toolsCtrl && toolsCtrl.populateTestMethodPartFilter(selectedStandard); }
   function populateTestMethodFilters() { return toolsCtrl && toolsCtrl.populateTestMethodFilters(); }
@@ -2292,6 +2478,32 @@
   if (themeSelectEl) {
     themeSelectEl.addEventListener('change', function () {
       setTheme(themeSelectEl.value);
+    });
+  }
+  var labsMenuBtn = document.getElementById('labsMenuBtn');
+  var labsMenuDropdown = document.getElementById('labsMenuDropdown');
+  if (labsMenuBtn && labsMenuDropdown) {
+    function setLabsMenuOpen(open) {
+      labsMenuDropdown.hidden = !open;
+      labsMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    labsMenuBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setLabsMenuOpen(labsMenuDropdown.hidden);
+    });
+    labsMenuDropdown.addEventListener('click', function () {
+      setLabsMenuOpen(false);
+    });
+    document.addEventListener('click', function (e) {
+      if (!labsMenuDropdown.hidden && !labsMenuDropdown.contains(e.target) && e.target !== labsMenuBtn) {
+        setLabsMenuOpen(false);
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !labsMenuDropdown.hidden) {
+        setLabsMenuOpen(false);
+        labsMenuBtn.focus();
+      }
     });
   }
   var tutorialFilterEl = document.getElementById('tutorialFilterInput');
@@ -2616,8 +2828,114 @@
     document.getElementById('vaultHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
+  // Unified Active Project BOM Handoff coordinator across Pedigree Auditor, BOM Validator, Cap Consolidator & ECAD Studio
+  window.MilSpecBomHandoff = {
+    save: function (text, source, fileName) {
+      if (!Storage || !Storage.ActiveProjectBom) return null;
+      return Storage.ActiveProjectBom.save({
+        text: text,
+        source: source,
+        fileName: fileName
+      });
+    },
+    load: function () {
+      if (!Storage || !Storage.ActiveProjectBom) return null;
+      return Storage.ActiveProjectBom.load();
+    },
+    clear: function () {
+      if (Storage && Storage.ActiveProjectBom) Storage.ActiveProjectBom.clear();
+    },
+    sendTo: function (target, text, source, fileName) {
+      var cleanText = String(text || '').trim();
+      if (!cleanText) return false;
+      this.save(cleanText, source || 'finder', fileName || 'active-project-bom.csv');
+      if (target === 'pedigree') {
+        Promise.resolve(activatePrimaryTab('tab-tools', false)).then(function () {
+          var inp = document.getElementById('bomInput');
+          if (inp) {
+            inp.value = cleanText;
+            renderBomAuditor();
+            var sec = document.getElementById('bomAuditorSection');
+            if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          syncUrlHash();
+        });
+        return true;
+      }
+      if (target === 'validator') {
+        Promise.resolve(activatePrimaryTab('tab-bomval', false)).then(function () {
+          if (window.BomValidator && typeof window.BomValidator.loadBomText === 'function') {
+            window.BomValidator.loadBomText(cleanText);
+          }
+          syncUrlHash();
+        });
+        return true;
+      }
+      if (target === 'capbom') {
+        Promise.resolve(activatePrimaryTab('tab-capmatrix', false)).then(function () {
+          if (window.CapDatasheet) {
+            if (typeof window.CapDatasheet.setCapmSubtab === 'function') {
+              window.CapDatasheet.setCapmSubtab('bom');
+            }
+            if (typeof window.CapDatasheet.applyBomTextAndRun === 'function') {
+              window.CapDatasheet.applyBomTextAndRun(cleanText);
+            }
+          }
+          syncUrlHash();
+        });
+        return true;
+      }
+      if (target === 'ecad') {
+        var ecadUrl = './ecad-cross-probe/index.html#importBom=1';
+        try {
+          window.open(ecadUrl, '_blank', 'noopener,noreferrer');
+        } catch (err) {
+          window.location.href = ecadUrl;
+        }
+        return true;
+      }
+      return false;
+    }
+  };
+
   // BOM Pedigree Auditor & Spaceflight Derating Calculator listeners
   document.getElementById('bomInput').addEventListener('input', Utils.debounce(renderBomAuditor, 120));
+  (function wirePedigreeBomHandoff() {
+    var statusEl = document.getElementById('bomHandoffStatus');
+    function bindSend(btnId, target, label) {
+      var btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var inp = document.getElementById('bomInput');
+        var txt = inp ? inp.value.trim() : '';
+        if (!txt) {
+          if (statusEl) statusEl.textContent = 'Enter or load a BOM first.';
+          return;
+        }
+        window.MilSpecBomHandoff.sendTo(target, txt, 'pedigree', 'pedigree-bom.csv');
+        if (statusEl) statusEl.textContent = 'Sent BOM \u2192 ' + label;
+      });
+    }
+    bindSend('bomSendToValidatorBtn', 'validator', 'BOM Validator');
+    bindSend('bomSendToCapBomBtn', 'capbom', 'Cap Consolidator');
+    bindSend('bomSendToEcadBtn', 'ecad', 'ECAD Studio');
+    var loadBtn = document.getElementById('bomLoadActiveBtn');
+    if (loadBtn) {
+      loadBtn.addEventListener('click', function () {
+        var rec = window.MilSpecBomHandoff.load();
+        if (!rec || !rec.text) {
+          if (statusEl) statusEl.textContent = 'No Active Project BOM saved yet.';
+          return;
+        }
+        var inp = document.getElementById('bomInput');
+        if (inp) {
+          inp.value = rec.text;
+          renderBomAuditor();
+        }
+        if (statusEl) statusEl.textContent = 'Loaded Active BOM (' + (rec.source || 'project') + ').';
+      });
+    }
+  })();
   document.getElementById('loadSampleBom').addEventListener('click', function () {
     document.getElementById('bomInput').value = [
       '5962R0421501VXC',
@@ -2641,9 +2959,42 @@
   ['deratingCommodity', 'deratingLevel', 'deratingVoltage', 'deratingPower', 'deratingTemp',
     'deratingAppliedVoltage', 'deratingAppliedPower', 'deratingAppliedTemp'].forEach(function (id) {
     var el = document.getElementById(id);
-    if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', renderDeratingCalculator);
+    if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () {
+      renderDeratingCalculator();
+      if (id === 'deratingLevel') renderPsdaBatch();
+    });
   });
   document.getElementById('copyDeratingMarkdown').addEventListener('click', copyDeratingMarkdown);
+  (function wirePsdaBatchEvents() {
+    var psdaInp = document.getElementById('psdaInput');
+    if (psdaInp) psdaInp.addEventListener('input', Utils.debounce(renderPsdaBatch, 90));
+    var bindClick = function (id, fn) {
+      var b = document.getElementById(id);
+      if (b) b.addEventListener('click', fn);
+    };
+    bindClick('psdaLoadSampleBtn', loadPsdaSample);
+    bindClick('psdaImportActiveBomBtn', importActiveBomToPsda);
+    bindClick('psdaExportCsvBtn', exportPsdaCsv);
+    bindClick('psdaCopyMdBtn', copyPsdaMarkdown);
+    bindClick('psdaExportPdfBtn', exportPsdaPdf);
+    bindClick('psdaResetDraftBtn', resetPsdaDraft);
+    var upBtn = document.getElementById('psdaUploadCsvBtn');
+    var fInp = document.getElementById('psdaFileInput');
+    if (upBtn && fInp) {
+      upBtn.addEventListener('click', function () { fInp.click(); });
+      fInp.addEventListener('change', function () {
+        var f = fInp.files && fInp.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          if (psdaInp) psdaInp.value = String(reader.result || '');
+          renderPsdaBatch();
+        };
+        reader.readAsText(f);
+        fInp.value = '';
+      });
+    }
+  })();
   document.getElementById('screeningCompareSelect').addEventListener('change', function () {
     renderScreeningGuide(activeScreeningGuide);
   });
@@ -2865,14 +3216,15 @@
     mlccCapMatrixBtn.addEventListener('click', function () {
       var mCase = (document.getElementById('mlccCaseSize') || {}).value;
       var mDiel = (document.getElementById('mlccDielMat') || {}).value;
-      activatePrimaryTab('tab-capmatrix', false);
-      if (window.CapDatasheet && typeof window.CapDatasheet.focusFilterFromExternal === 'function') {
-        window.CapDatasheet.focusFilterFromExternal({
-          caseId: mCase,
-          dielectric: mDiel === 'C0G' ? 'C0G' : (mDiel === 'X7R' ? 'X7R' : 'all')
-        });
-      }
-      syncUrlHash();
+      Promise.resolve(activatePrimaryTab('tab-capmatrix', false)).then(function () {
+        if (window.CapDatasheet && typeof window.CapDatasheet.focusFilterFromExternal === 'function') {
+          window.CapDatasheet.focusFilterFromExternal({
+            caseId: mCase,
+            dielectric: mDiel === 'C0G' ? 'C0G' : (mDiel === 'X7R' ? 'X7R' : 'all')
+          });
+        }
+        syncUrlHash();
+      });
     });
   }
   ['capmOpenMlccBtn', 'capmHeaderOpenMlccBtn'].forEach(function (btnId) {
@@ -2882,11 +3234,12 @@
       var sel = (window.CapDatasheet && typeof window.CapDatasheet.getCurrentSelection === 'function')
         ? window.CapDatasheet.getCurrentSelection().builder
         : { specId: '32535', caseId: '0805', dielectric: 'E2', voltage: 50 };
-      activatePrimaryTab('tab-mlcc', false);
-      if (window.MlccDesigner && typeof window.MlccDesigner.loadFromCapSpec === 'function') {
-        window.MlccDesigner.loadFromCapSpec(sel);
-      }
-      syncUrlHash();
+      Promise.resolve(activatePrimaryTab('tab-mlcc', false)).then(function () {
+        if (window.MlccDesigner && typeof window.MlccDesigner.loadFromCapSpec === 'function') {
+          window.MlccDesigner.loadFromCapSpec(sel);
+        }
+        syncUrlHash();
+      });
     });
   });
   var capmOpen3dBtn = document.getElementById('capmOpen3dPkgBtn');
@@ -2918,14 +3271,24 @@
   var capmOpenPrecapBtn = document.getElementById('capmOpenPrecapBtn');
   if (capmOpenPrecapBtn) {
     capmOpenPrecapBtn.addEventListener('click', function () {
-      activatePrimaryTab('tab-precap', false);
-      var commCapBtn = document.querySelector('#precapCommodityNav [data-commodity="capacitor"]');
-      if (commCapBtn) commCapBtn.click();
-      syncUrlHash();
+      Promise.resolve(activatePrimaryTab('tab-precap', false)).then(function () {
+        var commCapBtn = document.querySelector('#precapCommodityNav [data-commodity="capacitor"]');
+        if (commCapBtn) commCapBtn.click();
+        syncUrlHash();
+      });
     });
   }
 
   /* -------------------- #7 PDR / CDR Review Dossier & #6 Resistor Cross-Links -------------------- */
+
+  function readDossierLocalJson(key) {
+    try {
+      var raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   function gatherReviewDossierPayload() {
     if (!window.ReviewDossier || typeof window.ReviewDossier.collectDossierPayload !== 'function') return null;
@@ -2941,6 +3304,67 @@
     var derSnap = (toolsCtrl && typeof toolsCtrl.getDeratingSnapshot === 'function')
       ? toolsCtrl.getDeratingSnapshot()
       : null;
+    var bomValSnap = (window.BomValidator && typeof window.BomValidator.getDossierSnapshot === 'function')
+      ? window.BomValidator.getDossierSnapshot()
+      : null;
+    if (!bomValSnap) {
+      var bDraft = readDossierLocalJson('dla_bomval_draft_v1');
+      if (bDraft && typeof bDraft.text === 'string' && bDraft.text.trim()) {
+        var bLines = bDraft.text.split(/\r?\n/).filter(function (l) { return l.trim(); });
+        bomValSnap = { hasData: true, baseline: bDraft.baseline || 'space', summary: { totalLines: bLines.length, totalParts: bLines.length, healthScore: 'Pending', grade: '—', validCount: 0, warningCount: 0, errorCount: 0 }, topFindings: [] };
+      }
+    }
+    var precapSnap = (window.PrecapInspector && typeof window.PrecapInspector.getDossierSnapshot === 'function')
+      ? window.PrecapInspector.getDossierSnapshot()
+      : null;
+    if (!precapSnap) {
+      var pDraft = readDossierLocalJson('dla_precap_draft_v1');
+      if (pDraft && pDraft.dispositions && Object.keys(pDraft.dispositions).length) {
+        var pVals = Object.keys(pDraft.dispositions).map(function (k) { return pDraft.dispositions[k]; });
+        precapSnap = {
+          hasData: true,
+          profileId: pDraft.profileId || 'all',
+          profileLabel: pDraft.profileId || 'All Profiles',
+          lotId: pDraft.lotId || 'Unspecified',
+          inspector: pDraft.inspector || 'Unspecified',
+          summary: {
+            total: pVals.length,
+            pass: pVals.filter(function (v) { return v === 'pass'; }).length,
+            fail: pVals.filter(function (v) { return v === 'fail'; }).length,
+            na: pVals.filter(function (v) { return v === 'na'; }).length
+          },
+          failedItems: []
+        };
+      }
+    }
+    var faSnap = (window.FaWorkbench && typeof window.FaWorkbench.getDossierSnapshot === 'function')
+      ? window.FaWorkbench.getDossierSnapshot()
+      : null;
+    if (!faSnap) {
+      var fDraft = readDossierLocalJson('dla_fa_workbench_draft_v1');
+      if (fDraft && fDraft.mrb) {
+        faSnap = {
+          hasData: true,
+          scenarioId: fDraft.scenarioId || '',
+          scenarioTitle: fDraft.scenarioId || 'FA Scenario',
+          completedCount: Array.isArray(fDraft.completedIds) ? fDraft.completedIds.length : 0,
+          totalSteps: 0,
+          violationsCount: 0,
+          mrb: fDraft.mrb,
+          disposition: { disposition: 'Draft Saved', riskScore: 0, severityTone: 'marginal', affectedPct: 0 }
+        };
+      }
+    }
+    var dpaMetalSnap = (window.DpaMetalCalc && typeof window.DpaMetalCalc.getDossierSnapshot === 'function')
+      ? window.DpaMetalCalc.getDossierSnapshot()
+      : readDossierLocalJson('dla_dpa_metal_snapshot_v1');
+    var thermalSnap = (window.ThermalCalc && typeof window.ThermalCalc.getDossierSnapshot === 'function')
+      ? window.ThermalCalc.getDossierSnapshot()
+      : readDossierLocalJson('dla_thermal_snapshot_v1');
+    var mslSnap = (window.MslBakeCalc && typeof window.MslBakeCalc.getDossierSnapshot === 'function')
+      ? window.MslBakeCalc.getDossierSnapshot()
+      : readDossierLocalJson('dla_msl_bake_snapshot_v1');
+
     return window.ReviewDossier.collectDossierPayload({
       meta: {
         program: (document.getElementById('dossierProgramInput') || {}).value,
@@ -2952,12 +3376,24 @@
         pdn: Boolean((document.getElementById('dossierIncPdn') || {}).checked !== false),
         resTrade: Boolean((document.getElementById('dossierIncRes') || {}).checked !== false),
         bomAudit: Boolean((document.getElementById('dossierIncBom') || {}).checked !== false),
-        derating: Boolean((document.getElementById('dossierIncDerating') || {}).checked !== false)
+        derating: Boolean((document.getElementById('dossierIncDerating') || {}).checked !== false),
+        bomValidator: Boolean((document.getElementById('dossierIncBomVal') || {}).checked !== false),
+        precapLot: Boolean((document.getElementById('dossierIncPrecap') || {}).checked !== false),
+        faMrb: Boolean((document.getElementById('dossierIncFa') || {}).checked !== false),
+        dpaMetal: Boolean((document.getElementById('dossierIncDpaMetal') || {}).checked !== false),
+        thermal: Boolean((document.getElementById('dossierIncThermal') || {}).checked !== false),
+        mslBake: Boolean((document.getElementById('dossierIncMsl') || {}).checked !== false)
       },
       capSnapshot: capSnap,
       resSnapshot: resSnap,
       bomSnapshot: bomSnap,
-      deratingSnapshot: derSnap
+      deratingSnapshot: derSnap,
+      bomValSnapshot: bomValSnap,
+      precapSnapshot: precapSnap,
+      faSnapshot: faSnap,
+      dpaMetalSnapshot: dpaMetalSnap,
+      thermalSnapshot: thermalSnap,
+      mslSnapshot: mslSnap
     });
   }
 
@@ -2969,7 +3405,11 @@
     sumEl.textContent = 'Ready: ' + p.includedSections.length + ' section(s) captured (' + (p.includedSections.join(', ') || 'none') + ') · Gate Status: ' + p.overallReadiness;
   }
 
-  ['dossierProgramInput', 'dossierGateSelect', 'dossierAuthorInput', 'dossierIncCap', 'dossierIncPdn', 'dossierIncRes', 'dossierIncBom', 'dossierIncDerating'].forEach(function (id) {
+  [
+    'dossierProgramInput', 'dossierGateSelect', 'dossierAuthorInput',
+    'dossierIncCap', 'dossierIncPdn', 'dossierIncRes', 'dossierIncBom', 'dossierIncDerating',
+    'dossierIncBomVal', 'dossierIncPrecap', 'dossierIncFa', 'dossierIncDpaMetal', 'dossierIncThermal', 'dossierIncMsl'
+  ].forEach(function (id) {
     var node = document.getElementById(id);
     if (node) node.addEventListener(node.type === 'text' ? 'input' : 'change', refreshDossierPreview);
   });
@@ -3025,11 +3465,12 @@
     var btn = document.getElementById(btnId);
     if (!btn) return;
     btn.addEventListener('click', function () {
-      activatePrimaryTab('tab-tools', false);
-      refreshDossierPreview();
-      var sec = document.getElementById('reviewDossierSection');
-      if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      syncUrlHash();
+      Promise.resolve(activatePrimaryTab('tab-tools', false)).then(function () {
+        refreshDossierPreview();
+        var sec = document.getElementById('reviewDossierSection');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        syncUrlHash();
+      });
     });
   });
 
@@ -3051,10 +3492,11 @@
   var resmOpenPrecapBtn = document.getElementById('resmOpenPrecapBtn');
   if (resmOpenPrecapBtn) {
     resmOpenPrecapBtn.addEventListener('click', function () {
-      activatePrimaryTab('tab-precap', false);
-      var commResBtn = document.querySelector('#precapCommodityNav [data-commodity="resistor"]');
-      if (commResBtn) commResBtn.click();
-      syncUrlHash();
+      Promise.resolve(activatePrimaryTab('tab-precap', false)).then(function () {
+        var commResBtn = document.querySelector('#precapCommodityNav [data-commodity="resistor"]');
+        if (commResBtn) commResBtn.click();
+        syncUrlHash();
+      });
     });
   }
 
@@ -3091,6 +3533,11 @@
   }
 
   loadTheme();
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === THEME_STORAGE_KEY) {
+      loadTheme();
+    }
+  });
   loadSidebarState();
   loadFavorites();
   loadRecentDocs();
@@ -3103,10 +3550,117 @@
 
   loadCatalogOverridesAsync();
 
+  var offlineStatusEl = document.getElementById('offlineCacheStatus');
+  var offlineProgressEl = document.getElementById('offlineCacheProgress');
+  var precacheImagesBtn = document.getElementById('precacheImagesBtn');
+
+  function updateOfflineCacheUi(msg) {
+    if (!msg) return;
+    var cachedCount = Number(msg.cachedCount) || 0;
+    var totalCount = Number(msg.totalCount) || 0;
+    var failedCount = Number(msg.failedCount) || 0;
+    var done = Number(msg.done);
+    if (!Number.isFinite(done)) done = cachedCount;
+
+    if (msg.type === 'CACHE_STATUS') {
+      if (offlineProgressEl) offlineProgressEl.hidden = true;
+      if (offlineStatusEl) {
+        if (totalCount > 0 && cachedCount >= totalCount) {
+          offlineStatusEl.textContent = 'All ' + totalCount + ' inspection plates are cached for offline use.';
+        } else {
+          offlineStatusEl.textContent = cachedCount + ' / ' + totalCount + ' inspection plates cached offline.';
+        }
+      }
+      if (precacheImagesBtn) {
+        if (totalCount > 0 && cachedCount >= totalCount) {
+          precacheImagesBtn.disabled = true;
+          precacheImagesBtn.textContent = 'All inspection plates cached';
+        } else {
+          precacheImagesBtn.disabled = false;
+          precacheImagesBtn.textContent = 'Download all inspection plates';
+        }
+      }
+    } else if (msg.type === 'PRECACHE_IMAGES_PROGRESS') {
+      if (offlineProgressEl) {
+        offlineProgressEl.hidden = false;
+        offlineProgressEl.max = Math.max(1, totalCount);
+        offlineProgressEl.value = Math.min(offlineProgressEl.max, Math.max(0, done));
+      }
+      if (msg.complete) {
+        if (offlineStatusEl) {
+          var summary = cachedCount + ' / ' + totalCount + ' cached offline.';
+          if (failedCount > 0) summary += ' (' + failedCount + ' failed — retry online.)';
+          offlineStatusEl.textContent = summary;
+        }
+        if (precacheImagesBtn) {
+          if (totalCount > 0 && cachedCount >= totalCount && failedCount === 0) {
+            precacheImagesBtn.disabled = true;
+            precacheImagesBtn.textContent = 'All inspection plates cached';
+          } else {
+            precacheImagesBtn.disabled = false;
+            precacheImagesBtn.textContent = 'Retry missing plates';
+          }
+        }
+      } else if (offlineStatusEl) {
+        offlineStatusEl.textContent = 'Caching inspection plates: ' + done + ' / ' + totalCount + ' (' + cachedCount + ' saved)…';
+      }
+    }
+  }
+
   if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') &&
     'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(function () {
-      // Ignore service worker registration errors in restricted origins.
+    var getActiveSw = function () {
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.active || navigator.serviceWorker.controller || null;
+      }).catch(function () { return null; });
+    };
+
+    var requestSwCacheStatus = function () {
+      getActiveSw().then(function (sw) {
+        if (sw) sw.postMessage({ type: 'GET_CACHE_STATUS' });
+      });
+    };
+
+    navigator.serviceWorker.addEventListener('message', function (event) {
+      var data = event && event.data;
+      if (data && (data.type === 'CACHE_STATUS' || data.type === 'PRECACHE_IMAGES_PROGRESS')) {
+        updateOfflineCacheUi(data);
+      }
     });
+
+    navigator.serviceWorker.addEventListener('controllerchange', requestSwCacheStatus);
+
+    navigator.serviceWorker.register('./sw.js').then(function () {
+      requestSwCacheStatus();
+    }).catch(function () {
+      if (offlineStatusEl) {
+        offlineStatusEl.textContent = 'Service Worker offline caching is unavailable on this origin.';
+      }
+    });
+
+    if (precacheImagesBtn) {
+      precacheImagesBtn.addEventListener('click', function () {
+        precacheImagesBtn.disabled = true;
+        if (offlineStatusEl) offlineStatusEl.textContent = 'Caching inspection plates for offline use…';
+        if (offlineProgressEl) {
+          offlineProgressEl.hidden = false;
+          offlineProgressEl.value = 0;
+        }
+        getActiveSw().then(function (sw) {
+          if (sw) {
+            sw.postMessage({ type: 'PRECACHE_IMAGES' });
+          } else {
+            precacheImagesBtn.disabled = false;
+            if (offlineStatusEl) offlineStatusEl.textContent = 'Service Worker is still initializing — try again in a moment.';
+          }
+        });
+      });
+    }
+  } else {
+    if (offlineStatusEl) {
+      offlineStatusEl.textContent = 'Offline caching is available when served over HTTP/HTTPS (e.g., GitHub Pages or local server). Direct file:// mode loads local files directly.';
+    }
+    if (precacheImagesBtn) precacheImagesBtn.disabled = true;
+    if (offlineProgressEl) offlineProgressEl.hidden = true;
   }
 })();

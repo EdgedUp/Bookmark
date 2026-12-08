@@ -377,6 +377,7 @@
 
     function update() {
       var res = computeMslStatus(state);
+      saveMslSnapshot(state, res);
       kpiStrip.replaceChildren();
       [
         { k: 'Effective Floor Life', v: res.effectiveFloorHr === Infinity ? 'Unlimited' : (res.effectiveFloorHr + ' hr'), cls: '' },
@@ -416,12 +417,55 @@
     return { update: update };
   }
 
+  var MSL_SNAPSHOT_KEY = 'dla_msl_bake_snapshot_v1';
+  var latestMslSnapshot = null;
+
+  function saveMslSnapshot(st, res) {
+    var snap = {
+      hasData: true,
+      msl: st.msl || '3',
+      thickness: st.thickness || 'mid',
+      carrierType: st.carrierType || 'tray',
+      hicStatus: st.hicStatus || 'blue',
+      exposureHr: st.exposureHr,
+      effectiveFloorHr: res.effectiveFloorHr === Infinity ? 'Unlimited' : res.effectiveFloorHr,
+      remainingHr: res.remainingHr === Infinity ? 'Unlimited' : res.remainingHr,
+      bakeHours: res.bakeHours,
+      status: res.status,
+      popcorningRisk: res.popcorningRisk,
+      bakeScheduleAll: res.bakeScheduleAll,
+      updatedAt: new Date().toISOString()
+    };
+    latestMslSnapshot = snap;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(MSL_SNAPSHOT_KEY, JSON.stringify(snap));
+      } catch (e) { /* quota ignore */ }
+    }
+    return snap;
+  }
+
+  function getDossierSnapshot() {
+    if (latestMslSnapshot) return latestMslSnapshot;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        var raw = localStorage.getItem(MSL_SNAPSHOT_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.hasData) return parsed;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    return { hasData: false };
+  }
+
   return {
     MSL_LEVELS: MSL_LEVELS,
     AMBIENT_FACTORS: AMBIENT_FACTORS,
     BAKE_TABLE: BAKE_TABLE,
     computeMslStatus: computeMslStatus,
     buildMslTravelerMarkdown: buildMslTravelerMarkdown,
+    getDossierSnapshot: getDossierSnapshot,
     mountMslBakeCalculator: mountMslBakeCalculator
   };
 }));

@@ -4,6 +4,7 @@ import { expandRefDesString } from './bomParser';
 const DNP_MARKER_REGEX = /\b(DNP|DNI|NO[\s-]?POP|DO\s+NOT\s+POPULATE|UNPLACED|NOT\s+STUFFED)\b/i;
 
 export function isBomRowMarkedDnp(row: BomRow): boolean {
+  if (row.quantity === 0 && row.refDesList.length > 0) return true;
   const hay = `${row.partNumber} ${row.description} ${row.refDesRaw} ${row.manufacturer}`;
   return DNP_MARKER_REGEX.test(hay);
 }

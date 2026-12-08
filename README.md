@@ -1,106 +1,110 @@
-# DLA Mil-Spec & Standards Finder
+# DLA Mil-Spec, EEE Parts Engineering & Cross-Probe Suite
 
-An offline-first, zero-dependency static web application (and installable PWA) for searching electronics, aerospace, military, and semiconductor standards across **DLA Weapons Support**, **IPC / J-STD**, **JEDEC**, **NASA All Standards**, and selected industry references—alongside personal quick links and saved standard bookmarks.
+An offline-first static web application and installable PWA combining **9,000+ indexed electronics, aerospace, and semiconductor standards** with integrated **EEE Parts Engineering Workbenches**, a shared **Active Project BOM Handoff**, interactive **3D Microscopy / Wire-Bond / X-Ray Labs**, and an air-gapped **ECAD Cross-Probe Studio (BOM ↔ Schematic PDF ↔ PBA)**.
 
-## Usage
+---
 
-- **Directly from disk**: Open [`DLA MilSpec Finder.html`](./DLA%20MilSpec%20Finder.html) in any modern browser (keep the companion `DLA MilSpec Finder_files/` folder in the same directory).
-- **Via a local server or GitHub Pages**: Serve the repository root; [`index.html`](./index.html) redirects automatically while preserving `#hash` filters, and [`sw.js`](./sw.js) + [`manifest.json`](./manifest.json) enable offline PWA installation.
+## Quick Start
 
-## Features
+- **Directly from disk:** Open [`DLA MilSpec Finder.html`](./DLA%20MilSpec%20Finder.html) in any modern browser (keep `DLA MilSpec Finder_files/`, `assets/`, and `ecad-cross-probe/` in the same directory).
+- **Local HTTP server / GitHub Pages:** Serve the repository root (e.g. `npm run serve`). [`index.html`](./index.html) redirects to the finder while preserving `#hash` state, and [`sw.js`](./sw.js) + [`manifest.json`](./manifest.json) provide full offline PWA caching across every page, bundle, and plate.
 
-- **Command Palette (`Ctrl+K` / `Cmd+K`)**: Jump immediately to any of 9,000+ standards, hardware/mil-spec glossary acronyms, quick links, tabs, or actions with keyboard navigation.
-- **Smart Cross-Catalog Search All**: Multi-term relevance ranking, `<mark>` match highlighting, domain acronym/synonym expansion (`CDM`, `MSD`, `ENIG`, `BGA`, `PCB`, `EEE`, `ASIL`, `DAL`, `LFCP`, `FAIR`, etc.), and automatic fuzzy typo fallback across DLA (7,445 entries), JEDEC (1,518 entries), NASA All Standards (86 entries), curated IPC lifecycle standards, 120+ DoD/ASSIST, SAE Aerospace/Counterfeit, RTCA Avionics, NASA GSFC & ESA/ECSS Space, Automotive (AEC-Q/ISO), ESD, **Texas Instruments App Notes**, **Vendor Application Notes**, and **Space & Hi-Rel App Notes** (Infineon IR HiRel, KYOCERA AVX, STMicroelectronics, Microchip RTG4/RT PolarFire, Vishay, Renesas/Intersil, Frontgrade/Cobham, Glenair, TE Connectivity, ADI, onsemi, NXP, and TDK), plus your saved links.
-- **Cross-Ecosystem Related Standards**: Companion-standard chips link across DLA, DoD/ASSIST, NASA, ESA/ECSS, SAE Aerospace, RTCA Avionics, IPC, JEDEC, Automotive (AEC-Q/ISO), and ESD catalogs.
-- **JEDEC Status & Date Filters**: Filter JEDEC records by family and status (`Active / current`, `Reaffirmed`, `Superseded`, `Rescinded`, `Other`) and sort by document number or publication date.
-- **Cross-Catalog Favorites & Recently Opened**: Star documents across every catalog and revisit your last 8 opened references from the Recent strip.
-- **Export Anywhere**: One-click **Copy Citation** on every card/row plus **Export CSV** and **Copy Markdown** table actions on Search All, JEDEC, NASA & Industry, DLA, and My Saved Links.
-- **Collapsible Sidebar, Personal Library & OneDrive File Sync**:
-  - Toggle the left **Quick links** sidebar (compact A–Z sorted single-line bookmarks) to reclaim horizontal space for wide tables.
-  - Non-blocking **Undo toast** for accidental deletions of quick links, saved links, or recent history.
-  - **Full workspace backup** (`Export all` / `Import all`) bundling Quick links, Saved links, Favorites, and Theme preference into one JSON file—plus direct **File System Access API** sync in Chromium/Edge browsers.
-- **Local Catalog Snapshots**: Export or import refreshed **DLA**, **JEDEC**, or **NASA** JSON snapshots stored locally in **IndexedDB** (with automatic migration from legacy `localStorage` overrides).
-- **Tools & Audit Tab** (`#tab=tools`):
-  - **Part & Standard Anatomy Decoder**: Color-coded segment breakdown for DLA SMD PINs (`5962R0421501VXC`), `MIL-PRF-19500` discretes (`JANTXV2N2222A`, `JANS1N4148-1`, `JANSR2N7470`), `MIL-PRF-55342` chip resistors (`M55342K06B10E0R` with exact ohmic decoding), `MIL-PRF-55681` CDR ceramic capacitors (`CDR01BP101BKZM` with pF/nF/µF calculation), `MIL-PRF-39003`/`39014` capacitors, `MIL-DTL-38999` circular connectors (`D38999/26WD35PN`), JAN `M38510`, Mil-Specs, IPC/J-STD, JEDEC, and NASA identifiers with one-click jump to the governing record and **Open Screening & QCI Guide →** deep-links.
-  - **BOM / Parts List Pedigree Auditor**: Paste a multi-line BOM or parts list (or load a sample spaceflight BOM) and pick an **Audit Baseline** — Spaceflight (`EEE-INST-002` Level 1: `JANS` / `QML-V` / Level `T`, no Cd) or Hi-Rel Military (ground/airborne: `JANTX`/`JANTXV`, `QML-Q`, ER levels `M`–`S`, Cd as a REACH/DFARS review item). Filter to Flagged / Review / Ready rows and export Audit CSV or Markdown reports.
-  - **Spaceflight Derating Calculator**: Interactive `EEE-INST-002` / `MIL-STD-1547` / `ECSS-Q-ST-30-11C` calculator across Level 1 / 2 / 3 for BME & PME MLCCs, MnO₂ & polymer tantalum (with `0.15 Ω/V` series resistance check), chip resistors, silicon discretes, and microcircuits. Enter optional **applied** voltage / power / worst-case temperature for a live **PASS / MARGINAL / FAIL** check (MARGINAL = above 90% of the derated limit, or under 10 °C thermal headroom), and copy the result as a Markdown derating worksheet.
-  - **RFP & Drawing-Notes Standards Scanner (ITAR/CUI-safe)**: Drag-and-drop or paste raw drawing notes, SOWs, or BOMs to extract every standard callout, test method (`883`/`750`/`202`/`810H`/`461G`/`DO-160G`), and military PIN locally in-browser, resolve official links, flag outdated revisions or rescinded/superseded citations, and export Audit CSV or Markdown reports.
-  - **Local Licensed-PDF Vault Linker**: Link a local or OneDrive-synced folder of licensed PDFs strictly in browser memory (zero uploads) to light up one-click **Local PDF ↗** buttons across every tab.
-- **Reference & Guides Tab** (`#tab=guides`):
-  - **Component & System-Level Test Methods Directory**: Complete 426-method searchable index covering **MIL-STD-883** (108 methods → `std883-1..5.pdf`), **MIL-STD-750** (206 methods → `std750part1..5.pdf`), **MIL-STD-202** (41 methods), **MIL-STD-810H w/Change 1** (29 methods), **MIL-STD-461G** (19 EMI/EMC requirements with frequency bands), and **RTCA DO-160G** (Sections 4–26), with inline stress-condition summaries, CSV/Markdown export, and integration across **Search All**, `Ctrl+K`, and the **RFP Standards Scanner**.
-  - **Cross-Ecosystem Standard Equivalency Matrix**: Filterable 12-domain translation table comparing **DoD / DLA ↔ NASA ↔ ESA / ECSS ↔ IPC / JEDEC ↔ Automotive / Avionics** with clickable standard links.
-  - **Side-by-Side Spec Comparator & Cross-Ecosystem Relationship Map** (`#tab=guides&guide=comparator`): Exhaustive **22-sublevel** technical comparison across **42 flagship specs** (MLCCs, Tantalum, Resistors, Magnetics, Active ICs/Hybrids, Discretes, Connectors/Relays/Oscillators, PCBs/Assembly, EEE/Derating, Counterfeit/Quality, Environmental/EMI, Functional Safety/ESD) with **5-Pillar Rigor Scorecards & SVG Radar Chart**, dynamic **Upscreening & Gap-Closure Action Plans**, pillar filter tabs + sublevel keyword filter, and a **1-hop / 2-hop interactive SVG Relationship Graph** linking counterparts, governing test methods, and vendor application notes with Markdown/CSV export.
-  - **Engineering Quick-Reference Cheat Sheets**: Tabbed reference tables for **QML / NASA EEE-INST-002 & RHA Levels**, **883 / 750 / 19500 Screening & Stress Conditions** (`TM 5004` Class B vs. S, `TM 5005` Groups A–E, `JAN`–`JANS` tiers, `TM 2001`/`2002`/`1010`/`1011`/`1014`/`3015` & `JS-002` tables), **IPC Class 1 / 2 / 3 & Space Addenda**, **MSL Floor Life (`J-STD-020` / `J-STD-033`)**, **PCB Surface Finishes & `IPC-4761` Via Types I–VII**, and **Outgassing & Prohibited Materials** (`ASTM E595` `TML`/`CVCM` limits + pure Sn/Cd/Zn/Hg/silicone restrictions).
-  - **MIL-PRF Screening & QCI Guides** (`#tab=guides&guide=screening`): Dedicated sub-tab with an **Interactive Screening Flow Comparison Diagram** (compare any two assurance tiers gate-by-gate, filter to divergences, inspect requirements, and jump to referenced Test Methods) plus visual sequential pedigree & per-inspection QCI/Qualification matrices for 17 specs (**`MIL-PRF-32535`**, **`MIL-PRF-55342`**, **`MIL-PRF-83401`**, **`MIL-PRF-55365`**, **`MIL-PRF-32700`**, **`MIL-PRF-39006`**, **`MIL-PRF-19500`**, **`MIL-PRF-38534`**, **`MIL-PRF-38535`**, **`MIL-PRF-55310`**, **`MIL-DTL-38999`**, **`MIL-DTL-83513`**, **`MIL-PRF-27`**, **`MIL-STD-981`**, **`MIL-PRF-49470`**, **`MIL-PRF-123` / `55681`**, and **`MIL-PRF-39016` / `83536`**)—with NASA `EEE-INST-002` Level 1/2/3 overlay, side-by-side commodity comparison, and exportable Pedigree Checklists (CSV / Markdown).
-  - **Failure-Mechanism & Test-Environment Matcher**: Filter 18 stress/failure scenarios by symptom, stress, or domain (thermal cycling, popcorning/MSL, black pad, tin whiskers, counterfeit parts, EMI/lightning/load dump, ELDRS/radiation, ESD, system/functional safety, launch vibration, additive manufacturing) to jump straight to governing standards.
-  - **DLA Document Authority & Precedence Guide**: Compares all 16 DLA document types across 4 procurement tiers (`MIL-PRF`, `MIL-STD`, `MIL-DTL`, `SMD`, `VID`, `A-A`, `MIL-HDBK`, etc.) with live catalog counts and 1-click pre-filtered jumps into the DLA tab.
-  - **Hardware & Mil-Spec Acronym Dictionary**: Searchable 103-term glossary (also indexed directly inside `Ctrl+K`) linking every acronym to its governing standards.
-  - **Tutorials & Engineering Playbooks** (`#tab=guides&guide=tutorials`): 20 step-by-step engineering playbooks (**Understanding Test Methods**, **`MIL-PRF-55342` Chip Resistors**, **Tantalum Capacitors (`MnO₂` & Polymer)**, **Ceramic Capacitors (`BME` & `PME` MLCCs)**, **`MIL-PRF-38535` & `38534` (QML ICs & Hybrids)**, **`MIL-PRF-19500` Discretes (`JAN`–`JANS`)**, **Radiation Effects & RHA (`TID`/`ELDRS`/`SEE`)**, **Space & Military Magnetics (`981` vs. `27`)**, **Connectors & Relays (`38999`/`83513`/`39016`)**, **Tin Whiskers & Gold Embrittlement**, **Auditing a BOM & SOW for Parts Control**, **Reading Military Part Numbers**, **Crystal Oscillators (`55310`)**, **Counterfeit Parts Avoidance (`AS5553`/`AS6171`)**, **PCB Finishes & Vias (`31032`/`6012`/`4761`)**, **MSL & Space Soldering (`J-STD-020`/`001ES`)**, **EMI/EMC, HIRF & Lightning (`461G`/`DO-160G`)**, **Destructive Physical Analysis (`1580`)**, **ESD Physics (`HBM`/`CDM`/`S20.20`)**, and **Cross-Ecosystem Translation (`DoD`↔`NASA`↔`ECSS`↔`AEC-Q`)**) with clickable tool/method jumps, decision tables, and common pitfalls. The playbook filter searches full playbook content (topics, benchmarks, decision rows, pitfalls) with multi-word matching.
-  - **3D Package & Chip Size Visualizer** (`#tab=guides&guide=packages`): True-to-scale interactive 3D Canvas visualizer comparing up to 4 of **35 DLA/MIL packages** side-by-side (`0402`–`2512` chip resistors, `0805`–`2220` & `49470` SMPS MLCCs, `CWR` Case `A`–`D`/`H` & `CLR79/90` wet tantalum, `CDFP-14/24`, `CDIP-16`, `CLCC-20`, `CQFP-44`, `CPGA-68`, `CCGA-256`, `MELF`, `UB/LCC-3`, `SMD-0.5`, `TO-257`/`TO-254`/`TO-3`, `5×7 XO`, `TO-5` relay, `M83513` Micro-D, and `D38999` Shell 15) with drag-to-orbit, zoom, camera presets, `True 1:1 Scale` vs. `Equalized Fit`, dimension callouts, footprint area multipliers, and mounting/reliability notes.
-- **MLCC Master Designer & Physics Studio** (`#tab=mlcc`): Zero-dependency, physics-based MLCC design workbench covering `0402`–`2220` cases, `C0G`/`X7R`/`X5R`/`Y5V` dielectrics, grain microstructure & grains/layer rules across Commercial / Automotive (`AEC-Q200`) / Military (`MIL-PRF`) / Space (`S-Level`) grades, interactive 3-axis 3D cutaway & X-section stress monitor, `|Z|`/`ESR` & DC-bias curves, clickable Comparative Product Matrix, Prokopowicz-Vaskas saved-design survival simulation, NASA NEPP chip scaling, `MIL-STD-690` failure-rate & sample-size calculator, and bathtub burn-in lot simulator.
-- **Merged MIL-Spec Capacitor Datasheet & Disparity Explorer** (`#tab=capmatrix`): Unified **KEMET (YAGEO)**, **KYOCERA AVX**, and **Vishay** QPL overlay matrix (`Case Size × Voltage × Capacitance`) across **`MIL-PRF-32535`** (BME MLCC), **`MIL-PRF-55681`** (PME CDR), and **`MIL-PRF-55365`** (Solid MnO₂ Tantalum `CWR29`/`CWR11`)—with interactive cell-click MIL-Spec PIN generation, vendor QPL cross-referencing, spec/vendor/dielectric/voltage-band filtering, log-scale CV density disparity chart (`20×–26×` BME vs. PME leap), and educational trade-off comparison.
-- **Pre-Cap Internal Visual Inspection** (`#tab=precap`): 12-stage chronological semiconductor/hybrid pre-seal inspection workbench covering **6 MIL-STD profiles** (`MIL-STD-883 TM 2010` Cond A & B, `TM 2017.14` Class K & H, `MIL-STD-750` TM 2069.2/2070.2/2072.7/2073.2/2074.6, and `MIL-STD-883 TM 2032.3`) and **120 singular criteria** (`PC-01`–`PC-120`, including `MIL-PRF-38534` epoxies/staking/bleedout/spacing and Appendix C Element Acquisition Documents). Includes a 1-click Commodity Filter bar, Wire-Ø Threshold Calculator (`0.70–10.00 mil`), expandable Standalone MIL-STD Rulebook, live Lot Disposition KPI strip, Markdown/CSV exports, expandable quantitative SVG schematics, and **120 unique 3-panel (`ACCEPTABLE` / `MARGINAL` / `FAILURE`) offline optical microscopy `.jpg` plates** with a click-to-zoom lightbox.
-- **6 Color Themes, Sticky Navigation & Print Stylesheet**: Choose from **Aerospace Slate (Light)**, **Engineering Paper (Light)**, **Midnight Telemetry (Dark)**, **Orbital Blueprint (Dark)**, **Avionics Console (Dark)**, or **High-Contrast Lab (Dark)** via the header selector or `Ctrl+K`, with a sticky topbar, back-to-top button, tutorial quick-filter, URL hash state, and print stylesheet.
+---
 
-## Keyboard Shortcuts
+## Core Platform & Navigation
 
-- `Ctrl+K` / `Cmd+K` — Open or close the Quick Jump Command Palette.
-- `/` — Focus the search box for the active tab (or switch to Search All from the IPC tab).
-- `Escape` — Close the Command Palette or clear the active search box.
-- `←` / `→` / `Home` / `End` — Navigate primary tabs and IPC lifecycle tabs.
+- **Command Palette (`Ctrl+K` / `Cmd+K`):** Jump instantly to any of 9,000+ standards, 426 MIL-STD test methods, 103 hardware acronyms, all playbooks, tabs, themes, standalone Labs (`ECAD Studio`, `3D Pre-Cap`, `3D Wire-Bond`, `3D X-Ray`, `CE Quiz Arena`), and interactive engineering calculators (`Batch PSDA`, `Radiation Margin Tracker`, `Upscreening Builder`, `DPA Metal`, `Thermal T_J`, `IPC-6012`, `Bond-Pull`).
+- **Decluttered Header & Global Theme Sync:** Standalone apps live cleanly under **Labs & Apps ▾** (`#labsMenuBtn`), while [`dla-milspec-theme-v1`](./DLA%20MilSpec%20Finder_files/finder.js) synchronizes all **7 color themes** (`Auto`, `Aerospace Slate`, `Engineering Paper`, `Midnight Telemetry`, `Orbital Blueprint`, `Avionics Console`, `High-Contrast Lab`) across the Finder, Quiz Arena, and 3D Labs.
+- **Smart Cross-Catalog Search All & Exports:** Search DLA (7,445 records), JEDEC (1,518 records), NASA All Standards (86 records), IPC lifecycle standards, DoD/SAE/RTCA/ECSS/Automotive references, and TI/Infineon/AVX/Vishay/Microchip/ADI app notes—with acronym expansion (`CDM`, `MSD`, `ELDRS`, `ENIG`, `BGA`, `FAIR`) and fuzzy fallback. Export **CSV**, **Copy Markdown**, or **Vector PDF** anywhere.
+- **Global Workspace Backup (`Export all` / `Import all`):** Backs up and restores Quick links, Saved links, Favorites, Theme preference, Active Project BOM, PDN board rails, PDF Vault adjudications, Obsolescence/GIDEP notes, CE Quiz scores/XP, 3D Pre-Cap mastery, and all workbench drafts (`precap`, `fa`, `bomval`, `mlcc`, `psda`, `radiation`, `upscreening`, and calculator snapshots).
+
+---
+
+## Integrated Engineering Modules & Workbenches
+
+### Tools & Audit (`#tab=tools`)
+- **Shared Pure-JS PIN Decoder ([`pin-decoder.js`](./DLA%20MilSpec%20Finder_files/pin-decoder.js)):** Segment-by-segment decoding for `5962R...` RHA & 2-char SMDs, `MIL-PRF-19500` discretes, `MIL-PRF-55342` resistors, `MIL-PRF-32535` BME MLCCs, `CWR` tantalum, `M123` / `M39003` / `M39014` capacitors, `D38999` connectors, `M83513` Micro-D, `M38510` JAN ICs, and standards—shared across Finder tools and ECAD Studio.
+- **Active Project BOM Handoff (`dla-milspec-active-bom-v1`):** Send any working BOM in 1 click across **BOM Pedigree Auditor**, **BOM Validator**, **Cap BOM Consolidator**, **Batch PSDA**, **Radiation Tracker**, and **ECAD Cross-Probe Studio**.
+- **BOM / Parts List Pedigree Auditor:** Audits Spaceflight (`EEE-INST-002` L1) vs. Hi-Rel Military pedigrees, flags **Single-Source QPL** parts ([`qpl-supply-risk.js`](./DLA%20MilSpec%20Finder_files/qpl-supply-risk.js)), and lets engineers attach persistent **GIDEP / PCN / LTB / Obsolete** risk notes per part number.
+- **Single-Part Derating + Batch PSDA Matrix:** Live `EEE-INST-002` / `MIL-STD-1547` / `ECSS-Q-ST-30-11C` PASS/MARGINAL/FAIL evaluation for a single part or a pasted/CSV multi-part BOM (`RefDes, PIN, Commodity, RatedV/P, AppliedV/P, TempC`), exporting complete **CSV**, **Markdown**, and **Vector PDF** PSDA matrices via [`pdf-report.js`](./DLA%20MilSpec%20Finder_files/pdf-report.js).
+- **Radiation Hardness (`TID / ELDRS / SEE / DD`) Margin Tracker ([`radiation-tracker.js`](./DLA%20MilSpec%20Finder_files/radiation-tracker.js)):** Orbit preset selector (`LEO ISS` → `GEO 15-Yr` → `Deep Space`), mission TID × RDF margin calculation from RHA PIN codes, **MIL-STD-883 TM 1019 Cond. D** bipolar/BiCMOS ELDRS screening flags, heavy-ion LET threshold validation, proton displacement damage checks, and PDF/CSV/MD export.
+- **MSL Dry-Pack, Floor-Life & Bake Calculator (`J-STD-020` / `J-STD-033`):** Ambient floor-life derating, popcorning risk, and reel bake scheduler ([`msl-bake-calc.js`](./DLA%20MilSpec%20Finder_files/msl-bake-calc.js)).
+- **11-Section PDR / CDR Review Dossier Exporter ([`review-dossier.js`](./DLA%20MilSpec%20Finder_files/review-dossier.js)):** Aggregates Cap Trade Study, PDN WCA & Monte Carlo, Resistor 55342 Trade, BOM Pedigree, Derating Worksheet, BOM Validator, Pre-Cap Lot Disposition, FA / 8D MRB Summary, DPA Metal Step-Coverage, Thermal ($T_J$), and MSL Bake Schedule into a single Markdown or multi-page Vector PDF package.
+- **RFP & Drawing-Notes Standards Scanner + Local PDF Vault Linker:** Zero-upload extraction of cited specs/test methods/PINs from SOWs and in-memory matching of licensed local PDFs with persisted adjudication decisions.
+
+### Specialized Design & Inspection Workbenches
+- **MLCC Master Designer (`#tab=mlcc`):** `0402`–`2220` physics workbench, `|Z|`/`ESR` & DC-bias curves, 3-axis cutaway, Prokopowicz-Vaskas survival, and MIL-STD-690 failure-rate lot simulator ([`mlcc-designer.js`](./DLA%20MilSpec%20Finder_files/mlcc-designer.js)).
+- **Cap Datasheet & PDN Decoupling Studio (`#tab=capmatrix`):** Multi-vendor QPL overlay (**KEMET**, **KYOCERA AVX**, **Vishay**, **Presidio**) across `32535`, `123`, `55681`, `S311P829`, `55365`, and `32700`, PDN impedance/Monte Carlo WCA, and Cap BOM Consolidator.
+- **MIL-PRF-55342 & VPG Foil Resistors (`#tab=resmatrix`):** Multi-vendor QPL (`Vishay`, `SOTA`, `IRC`, `MSI`, `VPG Z-Foil`), self-heating & Critical Resistance ($R_{\text{crit}}$) analyzer, divider noise/TCR, Monte Carlo WCA, and reverse PIN decoder.
+- **BOM Validator & Config Verificator (`#tab=bomval`):** Decodes MLCC/Tantalum/Resistor PINs, catches out-of-range/tolerance/TCR errors with 1-click Auto-Fix, detects 13 board-level traps (duplicate RefDes, commodity mismatch, near-value proliferation, **Single-Source QPL risk**, and **GIDEP/PCN/LTB alerts**), and exports consolidated CSV & Vector PDF reports.
+- **Pre-Cap Internal Visual Inspection (`#tab=precap`):** 12-stage chronological lot checklist across 6 MIL-STD profiles and **120 criteria** with 120 offline 3-panel optical microscopy `.jpg` plates and wirebond fundamentals.
+- **Failure Analysis (FA) & 8D MRB Investigation Lab (`#tab=fa`):** 14 FA scenarios, sequence guardrails (non-destructive before decap), interactive **Curve Tracer I–V**, **C-SAM Phase Inversion**, and **RGA TM 1018** simulators, plus 8D MRB Vector PDF dossier export.
+
+### Reference & Guides (`#tab=guides`)
+- **426 MIL-STD Test Methods** (`883`, `750`, `202`, `810H`, `461G`, `DO-160G`), **12-Domain Equivalency Matrix**, **42-Spec Comparator & Relationship Graph**, **6 Engineering Cheat Sheets**, **103-Term Acronym Glossary**, and **35-Model 3D Package Visualizer**.
+- **17-Spec MIL-PRF Screening & QCI Matrices + Upscreening & Qualification Delta Flow Builder ([`upscreening-builder.js`](./DLA%20MilSpec%20Finder_files/upscreening-builder.js)):** Interactive baseline (`COTS` / `AEC-Q` / `QML-Q`) → target (`NASA Level 1` / `Level 2` / `DoD Class S/V`) planner generating sequential 883/750/202 gates, PEM/CSAM adaptations, MIL-STD-1580 DPA & TM 1018 RGA sample counts, total procurement order quantities, and exportable SCD/SOW appendices (Markdown, CSV, Vector PDF).
+- **25 Interactive Tutorial Playbooks:** Embedded calculators for DPA Thinning Metallization & Black's MTF, IPC-6012 Class 3/A Lot Acceptance, TM 2011 Bond-Pull & TM 2019 Die-Shear, Microcircuit Thermal Resistance ($T_J$ / $\Psi_{JT}$), MSL Floor Life, and Radiation TID/ELDRS Margin Tracking.
+
+### Standalone Labs & Apps (`Labs & Apps ▾`)
+- **[ECAD Cross-Probe Studio](./ecad-cross-probe/index.html)** (`ecad-studio/` React + TypeScript + Vite bundle): Offline BOM ↔ Schematic Vector PDF ↔ PBA Assembly Drawing tri-pane cross-probing, multi-tab Excel sheet picker, 3-way DNP verifier, ECO BOM comparison diff, named project sessions, Active BOM handoff, and PIN decode deep-links.
+- **[Live 3D Pre-Cap Microscope Lab](./precap-3d-sim.html):** Interactive 3D inspection across 4 commodities, 22 defects, 10×–200× zoom, oblique tilt, and lot disposition scoring.
+- **[Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab](./wirebond-3d-lab.html):** Dynamic equilibrium FBD vector solver, MIL-STD-883 TM 2011 apex hook, loop/step height, and TM 2023 NDPT / Ball-Shear testing.
+- **[Live 3D Real-Time X-Ray & CT Laminography Lab](./xray-3d-lab.html):** 7 commodities, 35 failure modes, Beer-Lambert attenuation, BGA voiding, and oblique tilt inspection.
+- **[CE Quiz Arena](./ce-quiz.html):** 120-question Component Engineering mastery arena across 12 domains with 50/50 & Hint lifelines, teaching cards, and high-score leaderboard.
+
+---
 
 ## Project Structure
 
 ```text
-├── index.html                               # Entry redirect preserving #hash state
-├── DLA MilSpec Finder.html                  # Main application page
-├── manifest.json                            # Web App Manifest (PWA)
-├── sw.js                                    # Offline Service Worker (HTTP/HTTPS only)
-├── DLA MilSpec Finder_files/
-│   ├── finder.css                           # Consolidated light/dark/print stylesheet
-│   ├── finder.js                            # UI state, lazy tab rendering, Command Palette
-│   ├── catalog-utils.js                     # Pure validation, search, fuzzy, diff & export helpers
-│   ├── engineering-tools.js                 # Standards Scanner, Part-Number Decoder, PDF Vault indexer
-│   ├── storage.js                           # IndexedDB store, File System Sync, PDF Vault, clipboard
-│   ├── reference-data.js                    # Curated IPC stages, synonyms, cross-refs, quick refs
-│   ├── test-methods-data.js                 # Complete 883, 750, 202, 810H, 461G & DO-160G test methods
-│   ├── catalog-data.js                      # Compact DLA snapshot (7,445 records, ~1.07 MB)
-│   ├── jedec-catalog-data.js                # Compact JEDEC snapshot (1,518 records, ~179 KB)
-│   ├── nasa-catalog-data.js                 # NASA All Standards snapshot (86 records)
-│   ├── mlcc-designer.js                     # MLCC Master Designer & Physics Studio
-│   ├── cap-datasheet.js                     # Merged 32535/55681/55365 Multi-Vendor Capacitor Datasheet
-│   ├── precap-inspector.js                  # Pre-Cap Internal Visual Inspection (120 criteria)
-│   ├── precap-images/                       # 120 unique 3-panel optical microscopy .jpg plates
-│   └── icon.svg                             # App icon for PWA manifest
+├── index.html                           # Root entry redirect preserving #hash state
+├── package.json                         # Unified npm scripts (test, build, sw, catalog, verify)
+├── DLA MilSpec Finder.html              # Primary offline application page
+├── ce-quiz.html / precap-3d-sim.html / wirebond-3d-lab.html / xray-3d-lab.html
+├── manifest.json & sw.js                # PWA manifest & synced offline Service Worker (220+ assets)
+├── DLA MilSpec Finder_files/            # Pure-JS modular engines, UI controllers, data & microscopy plates
+│   ├── pin-decoder.js                   # Shared pure-JS MIL/SMD PIN decoder
+│   ├── engineering-tools.js             # Scanner, BOM Pedigree Auditor, Derating, Batch PSDA & PDF exporter
+│   ├── radiation-tracker.js             # TID / ELDRS (TM 1019) / SEE / DD Margin Tracker
+│   ├── upscreening-builder.js           # 17-spec Upscreening & SCD/SOW Delta Flow Builder
+│   ├── qpl-supply-risk.js               # Multi-vendor QPL supplier & GIDEP/PCN/LTB persistence engine
+│   ├── bom-validator.js / cap-*.js / res-*.js / mlcc-designer.js / precap-*.js / fa-*.js / review-dossier.js
+│   └── *-calc.js & *-3d-*.js            # Calculators (DPA Metal, IPC-6012, Thermal, MSL, Wirebond) & 3D Labs
+├── ecad-studio/                         # React + Vite source for ECAD Cross-Probe Studio
+├── ecad-cross-probe/                    # Built offline bundle (index.html + assets/ecad-studio.js)
 ├── scripts/
-│   └── refresh-catalogs.mjs                 # Snapshot compiler & NASA refresh script
-├── tests/
-│   ├── catalog-utils.test.js                # Catalog & utility unit tests
-│   ├── engineering-tools.test.js            # Scanner, Decoder & PDF Vault unit tests
-│   └── e2e.test.js                          # Headless Chrome E2E browser tests
+│   ├── sync-sw.mjs                      # Deterministic Service Worker precache manifest generator & verifier
+│   └── refresh-catalogs.mjs             # Catalog JSON snapshot export/compile, NASA fetch, & diff-stats
+├── tests/                               # Node unit tests & 6 headless Chrome E2E verification suites
 └── .github/workflows/
-    ├── ci.yml                               # Automated unit + E2E tests on push/PR
-    └── pages.yml                            # Static deployment to GitHub Pages
+    ├── ci.yml                           # Unit, 6× Chrome E2E & ECAD Studio build verification
+    ├── pages.yml                        # GitHub Pages staging & sw.js asset verification deploy
+    └── catalog-refresh.yml              # Scheduled monthly NASA refresh & PR creation with diff stats
 ```
 
-## Refreshing Catalogs
+---
+
+## Development, Catalogs & Verification
+
+Requires **Node.js 18+** (Google Chrome/Chromium required for E2E suites):
 
 ```bash
-# Export built-in catalogs to JSON snapshots
-node scripts/refresh-catalogs.mjs --export-json ./snapshots
+# Run all unit tests + ECAD TypeScript/Vitest checks
+npm test
 
-# Compile a validated DLA, JEDEC, or NASA snapshot JSON into its compact JS file
-node scripts/refresh-catalogs.mjs --compile ./snapshots/dla-snapshot.json
+# Run all 6 headless Chrome E2E suites
+npm run test:e2e
 
-# Fetch the latest NASA All Standards index directly
-node scripts/refresh-catalogs.mjs --fetch-nasa
-```
+# Rebuild ECAD Studio production bundle & re-sync sw.js
+npm run build
 
-## Running Tests
+# Verify sw.js matches all on-disk assets
+npm run sw:check
 
-Requires Node.js 18+ (no `npm install` needed; E2E test automatically uses Chrome/Chromium if installed):
+# Full pre-merge verification gate (SW check + Unit + ECAD + 6× Chrome E2E)
+npm run verify
 
-```bash
-node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
-node --test tests/e2e.test.js
+# Refresh NASA catalog & inspect snapshot counts / diff stats
+npm run catalog:fetch-nasa && npm run sw:sync
+node scripts/refresh-catalogs.mjs --diff-stats <beforeDir> <afterDir>
 ```

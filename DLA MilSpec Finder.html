@@ -15,30 +15,9 @@
   <script defer src="./DLA MilSpec Finder_files/reference-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/test-methods-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/catalog-utils.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/pin-decoder.js"></script>
   <script defer src="./DLA MilSpec Finder_files/engineering-tools.js"></script>
   <script defer src="./DLA MilSpec Finder_files/storage.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/mlcc-designer.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/pdf-report.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-data.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-bom.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-decoupling.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-bom-ui.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-pdn-ui.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/cap-datasheet.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/res-datasheet.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/res-advanced.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/bom-validator.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/dpa-metal-calc.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/ipc6012-calc.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/wirebond-calc.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/thermal-calc.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/msl-bake-calc.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/fa-diagnostics.js"></script>
-<script defer src="./DLA MilSpec Finder_files/fa-workbench.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/review-dossier.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/precap-fundamentals-data.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/precap-fundamentals-ui.js"></script>
-  <script defer src="./DLA MilSpec Finder_files/precap-inspector.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-packages-3d.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-tools-ui.js"></script>
   <script defer src="./DLA MilSpec Finder_files/finder-guides-ui.js"></script>
@@ -63,35 +42,44 @@
         <span id="toggleSidebarIcon" aria-hidden="true">◧</span>
         <span id="toggleSidebarLabel">Hide sidebar</span>
       </button>
-      <button id="themeToggle" class="theme-toggle theme-toggle-icon" type="button" aria-label="Toggle color theme" title="Switch light or dark theme">
-        <span id="themeToggleIcon" aria-hidden="true">◐</span>
-        <span id="themeToggleLabel" class="sr-only">Theme</span>
-      </button>
-      <select id="themeSelect" class="theme-select" aria-label="Color theme preset" title="Choose color theme">
-        <option value="system">Theme: Auto</option>
-        <option value="light">Aerospace Slate (Light)</option>
-        <option value="parchment">Engineering Paper (Light)</option>
-        <option value="dark">Midnight Telemetry (Dark)</option>
-        <option value="orbital">Orbital Blueprint (Dark)</option>
-        <option value="console">Avionics Console (Dark)</option>
-        <option value="contrast">High-Contrast Lab (Dark)</option>
-      </select>
+      <div class="theme-control-group">
+        <button id="themeToggle" class="theme-toggle theme-toggle-icon" type="button" aria-label="Toggle color theme" title="Switch light or dark theme">
+          <span id="themeToggleIcon" aria-hidden="true">◐</span>
+          <span id="themeToggleLabel" class="sr-only">Theme</span>
+        </button>
+        <select id="themeSelect" class="theme-select" aria-label="Color theme preset" title="Choose color theme">
+          <option value="system">Theme: Auto</option>
+          <option value="light">Aerospace Slate (Light)</option>
+          <option value="parchment">Engineering Paper (Light)</option>
+          <option value="dark">Midnight Telemetry (Dark)</option>
+          <option value="orbital">Orbital Blueprint (Dark)</option>
+          <option value="console">Avionics Console (Dark)</option>
+          <option value="contrast">High-Contrast Lab (Dark)</option>
+        </select>
+      </div>
       <button id="openShortcutsHelp" class="theme-toggle shortcuts-help-btn" type="button" aria-label="Keyboard shortcuts and quick guide" title="Keyboard shortcuts (?)">?</button>
-      <a class="source-link" href="./precap-3d-sim.html" title="Launch Live 3D Interactive Pre-Cap Microscope Simulator">
-        3D Pre-Cap Lab <span aria-hidden="true">↗</span>
-      </a>
-      <a class="source-link" href="./wirebond-3d-lab.html" title="Launch Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab (MIL-STD-883 TM 2011 / TM 2019)">
-        3D Wire-Bond Lab <span aria-hidden="true">↗</span>
-      </a>
-      <a class="source-link" href="./xray-3d-lab.html" title="Launch Live 3D Real-Time X-Ray & CT Laminography Inspection Lab (MIL-STD-883 TM 2012 / IPC-7095)">
-        3D X-Ray Lab <span aria-hidden="true">↗</span>
-      </a>
-      <a class="source-link" href="./ce-quiz.html" title="Open Component Engineering Interactive Quiz Arena & High Scores">
-        CE Quiz Arena <span aria-hidden="true">↗</span>
-      </a>
-      <a class="source-link" href="./ecad-cross-probe/index.html" title="Open ECAD Cross-Probe Studio (BOM + Schematic + PBA)">
-        ECAD Studio <span aria-hidden="true">↗</span>
-      </a>
+      <div class="labs-menu" id="labsMenu">
+        <button id="labsMenuBtn" class="theme-toggle labs-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="labsMenuDropdown">
+          Labs &amp; Apps <span aria-hidden="true">&#9662;</span>
+        </button>
+        <div id="labsMenuDropdown" class="labs-menu-dropdown" role="menu" hidden>
+          <a class="labs-menu-item" role="menuitem" href="./precap-3d-sim.html" title="Launch Live 3D Interactive Pre-Cap Microscope Simulator">
+            3D Pre-Cap Lab <span aria-hidden="true">↗</span>
+          </a>
+          <a class="labs-menu-item" role="menuitem" href="./wirebond-3d-lab.html" title="Launch Live 3D Wire-Bond Pull &amp; Ball-Shear Mechanics Lab (MIL-STD-883 TM 2011 / TM 2019)">
+            3D Wire-Bond Lab <span aria-hidden="true">↗</span>
+          </a>
+          <a class="labs-menu-item" role="menuitem" href="./xray-3d-lab.html" title="Launch Live 3D Real-Time X-Ray &amp; CT Laminography Inspection Lab (MIL-STD-883 TM 2012 / IPC-7095)">
+            3D X-Ray Lab <span aria-hidden="true">↗</span>
+          </a>
+          <a class="labs-menu-item" role="menuitem" href="./ce-quiz.html" title="Open Component Engineering Interactive Quiz Arena &amp; High Scores">
+            CE Quiz Arena <span aria-hidden="true">↗</span>
+          </a>
+          <a class="labs-menu-item" role="menuitem" href="./ecad-cross-probe/index.html" title="Open ECAD Cross-Probe Studio (BOM + Schematic + PBA)">
+            ECAD Studio <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
       <a class="source-link" href="https://weaponssupportapps.dla.mil/Programs/MilSpec/" target="_blank" rel="noopener noreferrer">
         Official DLA index <span aria-hidden="true">↗</span>
       </a>
@@ -515,7 +503,8 @@
           <button type="button" class="tools-jump-chip" data-scroll-target="scannerSection">RFP &amp; Drawing Scanner</button>
           <button type="button" class="tools-jump-chip" data-scroll-target="vaultSection">Local PDF Vault</button>
           <button type="button" class="tools-jump-chip" data-scroll-target="bomAuditorSection">BOM Pedigree Auditor</button>
-          <button type="button" class="tools-jump-chip" data-scroll-target="deratingSection">Derating Calculator</button>
+          <button type="button" class="tools-jump-chip" data-scroll-target="deratingSection">Derating &amp; PSDA</button>
+          <button type="button" class="tools-jump-chip" data-scroll-target="radiationTrackerSection">Radiation Margin</button>
         </nav>
         <!-- #2: Military & Semiconductor Part-Number Anatomy Decoder -->
         <section id="decoderSection" class="tools-card" aria-labelledby="decoderHeading">
@@ -665,6 +654,14 @@
             </label>
           </div>
           <textarea id="bomInput" class="scanner-textarea" rows="4" aria-label="BOM part numbers" placeholder="Paste MIL-PRF / SMD / JAN / CWR / CDR / D38999 part numbers (one per line or CSV)…"></textarea>
+          <div class="bom-handoff-bar">
+            <span class="bom-handoff-label">Send BOM &#8594;</span>
+            <button id="bomSendToValidatorBtn" type="button" class="export-button bom-handoff-btn">BOM Validator</button>
+            <button id="bomSendToCapBomBtn" type="button" class="export-button bom-handoff-btn">Cap Consolidator</button>
+            <button id="bomSendToEcadBtn" type="button" class="export-button bom-handoff-btn">ECAD Studio</button>
+            <button id="bomLoadActiveBtn" type="button" class="export-button bom-handoff-load-btn">Load Active BOM</button>
+            <span id="bomHandoffStatus" class="bom-handoff-status" role="status" aria-live="polite"></span>
+          </div>
           <p id="bomSummary" class="scanner-summary" role="status" aria-live="polite"></p>
           <div class="table-wrap">
             <table class="scanner-table" aria-label="BOM pedigree audit results">
@@ -744,6 +741,52 @@
 
           <div id="deratingResults" class="derating-results" aria-live="polite"></div>
           <div id="deratingStressResults" class="derating-stress" aria-live="polite" hidden></div>
+
+          <div id="psdaBatchSection" class="psda-batch-section">
+            <div class="ipc-library-heading">
+              <div>
+                <p class="eyebrow results-eyebrow">BATCH PART STRESS &amp; DERATING ANALYSIS (PSDA) MATRIX</p>
+                <h3>Batch Board Stress Table (EEE-INST-002 / ECSS-Q-ST-30-11C)</h3>
+                <p>Paste CSV rows (<code>RefDes, PIN, Commodity, RatedV/P, AppliedV/P, TempC</code> or 9-column explicit values) to audit full-board derating compliance and export CSV, Markdown, or Vector PDF.</p>
+              </div>
+              <div class="section-export-actions">
+                <button id="psdaLoadSampleBtn" class="saved-link-add" type="button">Load Sample PSDA</button>
+                <button id="psdaImportActiveBomBtn" class="export-button" type="button">Import Active BOM</button>
+                <button id="psdaUploadCsvBtn" class="export-button" type="button">Upload CSV</button>
+                <input id="psdaFileInput" type="file" accept=".csv,.tsv,.txt" hidden>
+                <button id="psdaExportCsvBtn" class="export-button" type="button" disabled>Export CSV</button>
+                <button id="psdaCopyMdBtn" class="export-button" type="button" disabled>Copy Markdown</button>
+                <button id="psdaExportPdfBtn" class="saved-link-add" type="button" disabled>Export PSDA PDF</button>
+                <button id="psdaResetDraftBtn" class="export-button" type="button">Reset Draft</button>
+              </div>
+            </div>
+            <textarea id="psdaInput" class="scanner-textarea" rows="4" aria-label="Batch PSDA CSV stress table" placeholder="RefDes,PIN,Commodity,RatedV/P,AppliedV/P,TempC&#10;C101,M3253505E2A105KRTB,mlcc,50V,22V,125/65&#10;R104,M55342H12T10E0T,resistor,50V / 0.10W,24V / 0.058W,150/85"></textarea>
+            <div id="psdaSummary" class="scanner-summary" aria-live="polite" hidden></div>
+            <div id="psdaTableWrap" class="table-wrap" hidden>
+              <table class="scanner-table" aria-label="Batch PSDA derating matrix">
+                <thead>
+                  <tr>
+                    <th scope="col">RefDes</th>
+                    <th scope="col">Part Number</th>
+                    <th scope="col">Commodity</th>
+                    <th scope="col">Voltage (Appl / Max)</th>
+                    <th scope="col">Power / I (Appl / Max)</th>
+                    <th scope="col">Temp (Appl / Limit)</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Derating Findings &amp; Min R_series</th>
+                  </tr>
+                </thead>
+                <tbody id="psdaTableBody"></tbody>
+              </table>
+            </div>
+            <p id="psdaEmpty" class="tools-placeholder">Paste CSV stress rows above or click <strong>Load Sample PSDA</strong> to generate an EEE-INST-002 / ECSS PSDA compliance matrix.</p>
+          </div>
+        </section>
+
+        <!-- #5B: Radiation Hardness (TID / ELDRS / SEE) Margin Tracker -->
+        <section id="radiationTrackerSection" class="tools-card" aria-labelledby="radiationTrackerHeading">
+          <h2 id="radiationTrackerHeading" class="sr-only">Radiation Hardness (TID / ELDRS / SEE) Margin Tracker</h2>
+          <div id="radiationTrackerMount"></div>
         </section>
 
         <!-- #6: MSL Dry-Pack, Floor-Life & Bake Calculator -->
@@ -783,6 +826,12 @@
             <label class="capm-check"><input id="dossierIncRes" type="checkbox" checked> MIL-PRF-55342 Resistors</label>
             <label class="capm-check"><input id="dossierIncBom" type="checkbox" checked> BOM Pedigree Audit</label>
             <label class="capm-check"><input id="dossierIncDerating" type="checkbox" checked> Spaceflight Derating</label>
+            <label class="capm-check"><input id="dossierIncBomVal" type="checkbox" checked> BOM Validator</label>
+            <label class="capm-check"><input id="dossierIncPrecap" type="checkbox" checked> Pre-Cap Lot Disposition</label>
+            <label class="capm-check"><input id="dossierIncFa" type="checkbox" checked> FA / 8D MRB Summary</label>
+            <label class="capm-check"><input id="dossierIncDpaMetal" type="checkbox" checked> DPA Metal Step-Coverage</label>
+            <label class="capm-check"><input id="dossierIncThermal" type="checkbox" checked> Thermal (T<sub>J</sub>)</label>
+            <label class="capm-check"><input id="dossierIncMsl" type="checkbox" checked> MSL Bake Schedule</label>
           </div>
           <p id="dossierPreviewSummary" class="dossier-preview-summary" aria-live="polite"></p>
         </section>
@@ -939,6 +988,7 @@
             </label>
           </div>
           <div id="screeningGuideBody" class="cheat-sheet-body"></div>
+          <div id="upscreeningBuilderMount" class="upscreening-builder-wrap"></div>
         </section>
 
         <!-- Cross-Ecosystem Standard Equivalency Matrix -->
@@ -1262,6 +1312,7 @@
             </div>
             <div class="section-export-actions">
               <button id="mlccSaveDesignBtn" class="saved-link-add" type="button">+ Save Design to Library</button>
+              <button id="mlccResetDraftBtn" class="export-button" type="button">Reset Draft</button>
               <button id="mlccExportMdBtn" class="export-button" type="button">Copy Summary (MD)</button>
               <button id="mlccOpenGuideBtn" class="export-button" type="button">MIL-PRF-32535 / 123 Guide →</button>
               <button id="mlccOpenCapMatrixBtn" class="export-button" type="button">Merged 32535 / 55681 / 55365 Sheet →</button>
@@ -1978,6 +2029,14 @@
                 <button id="capmBomAnalyzeBtn" class="saved-link-add" type="button">Analyze BOM Dispersion</button>
               </div>
             </div>
+            <div class="bom-handoff-bar">
+              <span class="bom-handoff-label">Send BOM &#8594;</span>
+              <button id="capmBomSendPedigreeBtn" type="button" class="export-button bom-handoff-btn">Pedigree Audit</button>
+              <button id="capmBomSendValidatorBtn" type="button" class="export-button bom-handoff-btn">BOM Validator</button>
+              <button id="capmBomSendEcadBtn" type="button" class="export-button bom-handoff-btn">ECAD Studio</button>
+              <button id="capmBomLoadActiveBtn" type="button" class="export-button bom-handoff-load-btn">Load Active BOM</button>
+              <span id="capmBomHandoffStatus" class="bom-handoff-status" role="status" aria-live="polite"></span>
+            </div>
             <div id="capmBomSummary" class="capm-bom-kpis" aria-live="polite"></div>
             <div id="capmBomToolbar" class="capm-bom-toolbar" aria-label="BOM Analyzer view and simulation controls"></div>
             <div id="capmBomInspector" class="capm-bom-inspector" hidden aria-live="polite"></div>
@@ -2273,7 +2332,7 @@
               <button id="precapMarkStagePassBtn" class="saved-link-add" type="button">✓ Mark Visible Pass</button>
               <button id="precapCopyMdBtn" class="export-button" type="button">Copy Report (MD)</button>
               <button id="precapExportCsvBtn" class="export-button" type="button">Export CSV</button>
-              <button id="precapResetBtn" class="export-button" type="button">Reset Checklist</button>
+              <button id="precapResetBtn" class="export-button" type="button">Reset Draft</button>
             </div>
           </div>
 
@@ -2387,6 +2446,17 @@
               <button id="exportWorkspaceBackup" class="export-button" type="button">Export all</button>
               <button id="importWorkspaceBackupButton" class="export-button" type="button">Import all</button>
               <input id="importWorkspaceBackupFile" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+
+          <div class="offline-cache-bar">
+            <div class="workspace-backup-copy">
+              <strong>Offline &amp; air-gapped inspection plates cache</strong>
+              <span id="offlineCacheStatus" role="status" aria-live="polite">Checking cached inspection plates…</span>
+              <progress id="offlineCacheProgress" class="offline-cache-progress" max="100" value="0" hidden></progress>
+            </div>
+            <div class="workspace-backup-actions">
+              <button id="precacheImagesBtn" class="export-button" type="button" disabled>Download all inspection plates</button>
             </div>
           </div>
 

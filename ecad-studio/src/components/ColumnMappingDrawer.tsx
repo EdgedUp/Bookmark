@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { BomColumnKey, BomColumnMapping } from '../types/ecad';
@@ -18,10 +18,18 @@ export const ColumnMappingDrawer: React.FC = () => {
   const rawBomMatrix = useCrossProbeStore((s) => s.rawBomMatrix);
   const bomHeaderRowIndex = useCrossProbeStore((s) => s.bomHeaderRowIndex);
   const bomMapping = useCrossProbeStore((s) => s.bomMapping);
+  const bomSheetNames = useCrossProbeStore((s) => s.bomSheetNames);
+  const bomActiveSheetName = useCrossProbeStore((s) => s.bomActiveSheetName);
+  const selectBomSheet = useCrossProbeStore((s) => s.selectBomSheet);
   const updateBomMapping = useCrossProbeStore((s) => s.updateBomMapping);
 
   const [headerIdx, setHeaderIdx] = useState(bomHeaderRowIndex);
   const [draft, setDraft] = useState<BomColumnMapping>(bomMapping);
+
+  useEffect(() => {
+    setHeaderIdx(bomHeaderRowIndex);
+    setDraft(bomMapping);
+  }, [open, bomHeaderRowIndex, bomMapping, bomActiveSheetName]);
 
   if (!open) return null;
 
@@ -37,7 +45,7 @@ export const ColumnMappingDrawer: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <div>
             <h2 className="text-sm font-semibold text-slate-100">BOM Column Mapping</h2>
-            <p className="text-[11px] text-slate-400">Override auto-detected header row or column assignments.</p>
+            <p className="text-[11px] text-slate-400">Override auto-detected worksheet, header row, or column assignments.</p>
           </div>
           <button
             type="button"
@@ -49,6 +57,25 @@ export const ColumnMappingDrawer: React.FC = () => {
         </div>
 
         <div className="flex-1 overflow-auto py-4 space-y-4">
+          {bomSheetNames.length > 1 && (
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Excel Worksheet</span>
+              <select
+                id="bomSheetPicker"
+                aria-label="Excel Worksheet"
+                value={bomActiveSheetName || bomSheetNames[0]}
+                onChange={(e) => void selectBomSheet(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100"
+              >
+                {bomSheetNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-300">Header Row Index (0-based)</span>
             <select

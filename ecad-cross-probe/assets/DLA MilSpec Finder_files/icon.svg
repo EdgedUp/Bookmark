@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#10233f"/>
-  <circle cx="64" cy="64" r="46" fill="none" stroke="#62c6cd" stroke-width="5" opacity="0.5"/>
-  <text x="64" y="74" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-1">DLA</text>
-</svg>

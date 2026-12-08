@@ -2,136 +2,27 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, execSync } = require('node:child_process');
-const http = require('node:http');
-const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
+const { findChromeBinary, startStaticServer, launchCdpSession } = require('./helpers/chrome-cdp');
 
 const rootDir = path.resolve(__dirname, '..');
-
-function findChromeBinary() {
-  const winPaths = process.platform === 'win32' ? [
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
-  ] : [];
-  const candidates = [
-    process.env.CHROME_BIN,
-    ...winPaths,
-    'google-chrome',
-    'google-chrome-stable',
-    'chromium',
-    'chromium-browser'
-  ].filter(Boolean);
-  for (const bin of candidates) {
-    if (path.isAbsolute(bin) || bin.includes('\\') || bin.includes('/')) {
-      if (fs.existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const cmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`;
-      const resolved = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\r?\n/)[0].trim();
-      if (resolved) return resolved;
-    } catch {
-      // try next
-    }
-  }
-  return null;
-}
-
 const chromeBin = findChromeBinary();
 
 test('Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab', {
   skip: !chromeBin && 'No Chrome/Chromium binary available'
 }, async () => {
-  const mime = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'application/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml'
-  };
-
-  const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent(req.url.split('?')[0]);
-    const filePath = path.join(rootDir, urlPath === '/' ? 'wirebond-3d-lab.html' : urlPath);
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      res.writeHead(404);
-      res.end('Not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(filePath)] || 'application/octet-stream' });
-    fs.createReadStream(filePath).pipe(res);
-  });
-
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wirebond-3d-e2e-'));
-
-  const chrome = spawn(chromeBin, [
-    '--headless=new',
-    '--no-sandbox',
-    '--disable-gpu',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `http://127.0.0.1:${port}/wirebond-3d-lab.html`
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-  let wsUrl = '';
-  chrome.stderr.on('data', (chunk) => {
-    const match = chunk.toString().match(/DevTools listening on (ws:\/\/[^\s]+)/);
-    if (match) wsUrl = match[1];
-  });
-
-  let ws = null;
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'wirebond-3d-lab.html' });
+  let session = null;
   try {
-    for (let i = 0; i < 80 && !wsUrl; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.ok(wsUrl, 'Chrome DevTools endpoint failed to start');
-
-    const pages = await (await fetch(`http://127.0.0.1:${new URL(wsUrl).port}/json`)).json();
-    const pageWsUrl = pages.find((p) => p.type === 'page' && p.url.includes('wirebond-3d-lab.html'))?.webSocketDebuggerUrl;
-    assert.ok(pageWsUrl, 'Could not locate wirebond-3d-lab.html page target');
-
-    ws = new WebSocket(pageWsUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, { once: true });
-      ws.addEventListener('error', reject, { once: true });
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/wirebond-3d-lab.html`,
+      targetPredicate: (p) => p.type === 'page' && p.url.includes('wirebond-3d-lab.html'),
+      readySelector: '#wb3dCanvas'
     });
+    const { evalJs, waitFor, runtimeErrors } = session;
 
-    let msgId = 0;
-    const runtimeErrors = [];
-    const pending = new Map();
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result);
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        runtimeErrors.push(msg.params?.exceptionDetails?.text || 'Runtime exception');
-      }
-    });
-
-    const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-      const id = ++msgId;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-    const evalJs = async (expression) => {
-      const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
-      return r.result?.value;
-    };
-
-    await cdp('Runtime.enable');
-    await cdp('Page.enable');
-    await new Promise((r) => setTimeout(r, 250));
+    await waitFor(`(() => { const c = document.getElementById('wb3dCanvas'); return Boolean(c && c.getContext('2d') && document.getElementById('wb3dHookPosSlider')); })()`);
 
     const result = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -308,19 +199,20 @@ test('Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab', {
     assert.match(result.semPanelText, /2\.62/);
     assert.equal(result.semMatrixRows, 8);
     assert.equal(result.shearInvalid, true);
+
+    // Verify global dla-milspec-theme-v1 sync & persistence across reload
+    const themeBefore = await evalJs(`document.documentElement.getAttribute('data-theme')`);
+    await evalJs(`document.getElementById('wb3dThemeToggle').click()`);
+    const expectedTheme = themeBefore === 'dark' ? 'light' : 'dark';
+    const themeStored = await evalJs(`localStorage.getItem('dla-milspec-theme-v1')`);
+    assert.equal(themeStored, expectedTheme);
+    await evalJs(`window._wb3dBeforeReload = true`);
+    await session.send('Page.reload', { ignoreCache: true });
+    await session.waitFor(`!window._wb3dBeforeReload && Boolean(window._wb3dInstance && document.getElementById('wb3dThemeToggle'))`);
+    const themeAfterReload = await evalJs(`document.documentElement.getAttribute('data-theme')`);
+    assert.equal(themeAfterReload, expectedTheme);
   } finally {
-    if (ws) ws.close();
-    const exited = new Promise((resolve) => {
-      if (chrome.exitCode !== null) resolve();
-      else chrome.once('exit', resolve);
-    });
-    chrome.kill('SIGTERM');
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 1500))]);
+    if (session) await session.close();
     server.close();
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Ignore cleanup errors
-    }
   }
 });

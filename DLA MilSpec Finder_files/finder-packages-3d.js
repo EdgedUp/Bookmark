@@ -638,13 +638,18 @@
             }
             var precapTab = document.getElementById('tab-precap');
             if (precapTab) precapTab.click();
-            var profSel = document.getElementById('precapProfileSelect');
-            if (profSel) {
-              profSel.value = targetProfile;
-              profSel.dispatchEvent(new Event('change'));
-            }
-            var commBtn = document.querySelector('#precapCommodityNav [data-commodity="' + targetCommodity + '"]');
-            if (commBtn) commBtn.click();
+            var ready = (window.MilSpecFinderLoader && typeof window.MilSpecFinderLoader.whenTabReady === 'function')
+              ? window.MilSpecFinderLoader.whenTabReady('tab-precap')
+              : Promise.resolve();
+            Promise.resolve(ready).then(function () {
+              var profSel = document.getElementById('precapProfileSelect');
+              if (profSel) {
+                profSel.value = targetProfile;
+                profSel.dispatchEvent(new Event('change'));
+              }
+              var commBtn = document.querySelector('#precapCommodityNav [data-commodity="' + targetCommodity + '"]');
+              if (commBtn) commBtn.click();
+            });
           });
           card.appendChild(h4);
           card.appendChild(meta);

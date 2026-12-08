@@ -25,6 +25,7 @@ export default defineConfig({
   },
   build: {
     outDir: '../ecad-cross-probe',
+    commonjsOptions: { include: [/pin-decoder\.js$/, /node_modules/] },
     emptyOutDir: true,
     sourcemap: false,
     modulePreload: false,
