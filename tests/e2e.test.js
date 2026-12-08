@@ -1909,7 +1909,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
     assert.equal(v2Result.labsInitiallyHidden, true);
     assert.equal(v2Result.labsOpened, true);
-    assert.equal(v2Result.labsLinkCount, 5);
+    assert.equal(v2Result.labsLinkCount, 6);
     assert.equal(v2Result.labsClosedOnEsc, true);
     assert.match(v2Result.palWirebond, /3D Wire-Bond Inspection Lab/);
     assert.match(v2Result.palXray, /3D X-Ray Radiography Lab/);

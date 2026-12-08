@@ -17,9 +17,9 @@ jobs:
       - name: Verify Service Worker manifest is in sync
         run: node scripts/sync-sw.mjs --check
       - name: Run unit tests
-        run: node --test tests/catalog-utils.test.js tests/engineering-tools.test.js
+        run: node --test tests/catalog-utils.test.js tests/engineering-tools.test.js tests/lessons-learned.test.js
       - name: Run all headless Chrome E2E suites
-        run: node --test tests/e2e.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js
+        run: node --test tests/e2e.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js tests/lessons-e2e.test.js
       - name: Install, test, and build ECAD Studio
         run: cd ecad-studio && npm ci && npm test && npm run build
       - name: Verify ecad-cross-probe/assets contains only built bundle files

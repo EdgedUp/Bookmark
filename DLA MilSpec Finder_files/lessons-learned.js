@@ -1,0 +1,1175 @@
+/*
+ * DLA MilSpec Finder — Lessons Learned & Presentations Engine + Zero-Backend UI
+ * Works cleanly over file:// or HTTP with zero external CDNs and zero innerHTML sinks.
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory(root);
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.LessonsLearned = api;
+  }
+}(typeof window !== 'undefined' ? window : globalThis, function (root) {
+  'use strict';
+
+  var THEME_STORAGE_KEY = 'dla-milspec-theme-v1';
+  var OVERLAY_STORAGE_KEY = 'dla_lessons_local_overlay_v1';
+  var UNC_STORAGE_KEY = 'dla_lessons_unc_base_v1';
+  var SUPPORTED_EXT_RE = /\.(pptx|pdf|docx)$/i;
+  var IGNORED_DIRS = {
+    _contributions: true,
+    _processed: true,
+    _archive: true,
+    '.git': true,
+    node_modules: true,
+    __pycache__: true
+  };
+
+  var DEFAULT_CATEGORIES = [
+    'Design',
+    'Manufacturing',
+    'Test',
+    'Failure Analysis',
+    'Process',
+    'Reliability'
+  ];
+
+  // FIPS 180-4 SHA-256 pure-JS implementation for reliable file:// hashing without secure context
+  var SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256Bytes(bytes) {
+    var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+    var bitLen = data.length * 8;
+    var paddedLen = Math.ceil((data.length + 9) / 64) * 64;
+    var padded = new Uint8Array(paddedLen);
+    padded.set(data);
+    padded[data.length] = 0x80;
+    var view = new DataView(padded.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    var h0 = 0x6a09e667;
+    var h1 = 0xbb67ae85;
+    var h2 = 0x3c6ef372;
+    var h3 = 0xa54ff53a;
+    var h4 = 0x510e527f;
+    var h5 = 0x9b05688c;
+    var h6 = 0x1f83d9ab;
+    var h7 = 0x5be0cd19;
+    var w = new Uint32Array(64);
+
+    for (var offset = 0; offset < paddedLen; offset += 64) {
+      var i;
+      for (i = 0; i < 16; i += 1) {
+        w[i] = view.getUint32(offset + i * 4, false);
+      }
+      for (i = 16; i < 64; i += 1) {
+        var s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        var s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (i = 0; i < 64; i += 1) {
+        var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        var ch = (e & f) ^ ((~e) & g);
+        var temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0;
+      h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0;
+      h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    var words = [h0, h1, h2, h3, h4, h5, h6, h7];
+    var hex = '';
+    for (var j = 0; j < words.length; j += 1) {
+      hex += ('00000000' + words[j].toString(16)).slice(-8);
+    }
+    return hex;
+  }
+
+  function computeFileSha256(file) {
+    return Promise.resolve(file.arrayBuffer()).then(function (buf) {
+      var u8 = new Uint8Array(buf);
+      if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+        return crypto.subtle.digest('SHA-256', u8).then(function (digest) {
+          var arr = new Uint8Array(digest);
+          var out = '';
+          for (var i = 0; i < arr.length; i += 1) {
+            out += ('00' + arr[i].toString(16)).slice(-2);
+          }
+          return out;
+        }).catch(function () {
+          return sha256Bytes(u8);
+        });
+      }
+      return sha256Bytes(u8);
+    });
+  }
+
+  function cleanTitleFromFilename(filename) {
+    var stem = String(filename || '').replace(/\.[^.]+$/, '');
+    var cleaned = stem.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return cleaned || String(filename || 'Untitled Presentation');
+  }
+
+  function buildUncPath(baseUnc, relativePath) {
+    var base = String(baseUnc || '').trim().replace(/[\\/]+$/, '');
+    var rel = String(relativePath || '').trim().replace(/\//g, '\\').replace(/^\\+/, '');
+    if (!base) return rel;
+    if (!rel) return base;
+    return base + '\\' + rel;
+  }
+
+  function normalizeTags(rawTags) {
+    var list = Array.isArray(rawTags)
+      ? rawTags.map(function (t) { return String(t || '').trim(); })
+      : String(rawTags || '').split(',').map(function (t) { return t.trim(); });
+    var seen = {};
+    var out = [];
+    list.forEach(function (tag) {
+      if (!tag) return;
+      var k = tag.toLowerCase();
+      if (!seen[k]) {
+        seen[k] = true;
+        out.push(tag);
+      }
+    });
+    return out;
+  }
+
+  function flattenExtractedText(extractedText) {
+    if (typeof extractedText === 'string') return extractedText;
+    if (!Array.isArray(extractedText)) return '';
+    return extractedText.map(function (item) {
+      if (typeof item === 'string') return item;
+      if (!item || typeof item !== 'object') return '';
+      var prefix = item.slide_or_page != null ? ('[Slide/Page ' + item.slide_or_page + '] ') : '';
+      return prefix + String(item.text || '');
+    }).filter(Boolean).join('\n');
+  }
+
+  function normalizeRecord(rawRec, fallbackHash) {
+    var r = rawRec || {};
+    var hash = String(r.file_hash || fallbackHash || '').trim().toLowerCase();
+    var filename = String(r.filename || '').trim();
+    var relPath = String(r.relative_path || filename).trim();
+    var fileType = String(r.file_type || '').trim().toLowerCase();
+    if (!fileType && filename) {
+      var m = /\.([^.]+)$/.exec(filename);
+      fileType = m ? m[1].toLowerCase() : '';
+    }
+    var extracted = Array.isArray(r.extracted_text)
+      ? r.extracted_text.map(function (item, idx) {
+          if (typeof item === 'string') return { slide_or_page: idx + 1, text: item };
+          return {
+            slide_or_page: Number(item && item.slide_or_page) || (idx + 1),
+            text: String((item && item.text) || '')
+          };
+        })
+      : (typeof r.extracted_text === 'string' && r.extracted_text.trim()
+        ? [{ slide_or_page: 1, text: r.extracted_text.trim() }]
+        : []);
+    var statusRaw = String(r.status || '').trim().toLowerCase();
+    var status = statusRaw === 'verified' ? 'verified' : 'needs_metadata';
+
+    return {
+      file_hash: hash,
+      filename: filename,
+      relative_path: relPath,
+      unc_path: String(r.unc_path || buildUncPath('', relPath)).trim(),
+      file_type: fileType,
+      modified_date: String(r.modified_date || '').trim(),
+      extracted_text: extracted,
+      title: String(r.title || '').trim() || cleanTitleFromFilename(filename || hash.slice(0, 8)),
+      category: String(r.category || '').trim(),
+      program_or_system: String(r.program_or_system || '').trim(),
+      topic_or_component: String(r.topic_or_component || '').trim(),
+      root_cause: String(r.root_cause || '').trim(),
+      key_takeaway: String(r.key_takeaway || '').trim(),
+      ai_summary: String(r.ai_summary || '').trim(),
+      tags: normalizeTags(r.tags),
+      contributor: String(r.contributor || '').trim(),
+      status: status
+    };
+  }
+
+  function normalizeCatalog(rawCatalog) {
+    var src = rawCatalog || {};
+    var recMap = {};
+    if (src.records && typeof src.records === 'object' && !Array.isArray(src.records)) {
+      Object.keys(src.records).forEach(function (k) {
+        var norm = normalizeRecord(src.records[k], k);
+        if (norm.file_hash) recMap[norm.file_hash] = norm;
+      });
+    } else if (Array.isArray(src.records)) {
+      src.records.forEach(function (item) {
+        var norm = normalizeRecord(item, '');
+        if (norm.file_hash) recMap[norm.file_hash] = norm;
+      });
+    }
+    return {
+      schema_version: String(src.schema_version || '1.0'),
+      generated_at: String(src.generated_at || ''),
+      base_unc_path: String(src.base_unc_path || ''),
+      records: recMap
+    };
+  }
+
+  function findTextSnippet(record, query) {
+    var q = String(query || '').trim().toLowerCase();
+    if (!q || !record || !Array.isArray(record.extracted_text)) return null;
+    for (var i = 0; i < record.extracted_text.length; i += 1) {
+      var pg = record.extracted_text[i];
+      var txt = String((pg && pg.text) || '');
+      var idx = txt.toLowerCase().indexOf(q);
+      if (idx !== -1) {
+        var start = Math.max(0, idx - 45);
+        var end = Math.min(txt.length, idx + q.length + 95);
+        var prefix = start > 0 ? '…' : '';
+        var suffix = end < txt.length ? '…' : '';
+        return {
+          slide_or_page: pg.slide_or_page || (i + 1),
+          excerpt: prefix + txt.slice(start, end).replace(/\s+/g, ' ').trim() + suffix
+        };
+      }
+    }
+    return null;
+  }
+
+  function filterLessons(recordsInput, filters) {
+    var f = filters || {};
+    var records = Array.isArray(recordsInput)
+      ? recordsInput
+      : Object.keys(recordsInput || {}).map(function (k) { return recordsInput[k]; });
+    var query = String(f.query || '').trim().toLowerCase();
+    var terms = query ? query.split(/\s+/).filter(Boolean) : [];
+    var cat = String(f.category || 'all');
+    var prog = String(f.program || 'all');
+    var ftype = String(f.fileType || 'all').toLowerCase();
+    var tag = String(f.tag || 'all').toLowerCase();
+    var status = String(f.status || 'all').toLowerCase();
+
+    var filtered = records.filter(function (rec) {
+      if (!rec) return false;
+      if (cat !== 'all' && rec.category !== cat) return false;
+      if (prog !== 'all' && rec.program_or_system !== prog) return false;
+      if (ftype !== 'all' && String(rec.file_type || '').toLowerCase() !== ftype) return false;
+      if (status !== 'all' && String(rec.status || '').toLowerCase() !== status) return false;
+      if (tag !== 'all') {
+        var hasTag = (rec.tags || []).some(function (t) { return t.toLowerCase() === tag; });
+        if (!hasTag) return false;
+      }
+      if (terms.length) {
+        var haystack = [
+          rec.title,
+          rec.filename,
+          rec.relative_path,
+          rec.category,
+          rec.program_or_system,
+          rec.topic_or_component,
+          rec.root_cause,
+          rec.key_takeaway,
+          rec.ai_summary,
+          rec.contributor,
+          (rec.tags || []).join(' '),
+          flattenExtractedText(rec.extracted_text)
+        ].join(' \n ').toLowerCase();
+        for (var i = 0; i < terms.length; i += 1) {
+          if (haystack.indexOf(terms[i]) === -1) return false;
+        }
+      }
+      return true;
+    });
+
+    return filtered.sort(function (a, b) {
+      if (a.status !== b.status) {
+        return a.status === 'needs_metadata' ? -1 : 1;
+      }
+      return String(b.modified_date || '').localeCompare(String(a.modified_date || ''))
+        || String(a.title || '').localeCompare(String(b.title || ''));
+    });
+  }
+
+  function buildAiPrompt(record) {
+    var r = normalizeRecord(record);
+    var slideText = flattenExtractedText(r.extracted_text) || '[No extracted text recorded — infer from filename: ' + r.filename + ']';
+    if (slideText.length > 14000) {
+      slideText = slideText.slice(0, 14000) + '\n... [truncated for length]';
+    }
+    return [
+      'You are an Aerospace & EEE Parts Engineering librarian.',
+      'Analyze the presentation/document content below and return ONLY valid JSON (no commentary outside JSON) matching this exact schema:',
+      '{',
+      '  "title": "Concise descriptive engineering lesson title",',
+      '  "category": "One of: Design, Manufacturing, Test, Failure Analysis, Process, Reliability",',
+      '  "program_or_system": "Affected program, subsystem, or payload (or General Avionics)",',
+      '  "topic_or_component": "Component family, spec, or inspection method (e.g. X7R MLCC, MIL-STD-883 TM 2020)",',
+      '  "root_cause": "1-2 sentences describing the underlying failure mechanism or requirement gap",',
+      '  "key_takeaway": "1-2 sentences stating the concrete design/inspection/screening rule for future teams",',
+      '  "ai_summary": "2-3 sentence executive technical summary",',
+      '  "tags": ["lowercase-tag-1", "lowercase-tag-2", "lowercase-tag-3"],',
+      '  "status": "verified"',
+      '}',
+      '',
+      'File Metadata:',
+      '- filename: ' + r.filename,
+      '- relative_path: ' + r.relative_path,
+      '- file_hash: ' + r.file_hash,
+      '',
+      'Extracted Slide / Page Text:',
+      slideText
+    ].join('\n');
+  }
+
+  function parseAiMetadataResponse(rawText) {
+    var txt = String(rawText || '').trim();
+    if (!txt) {
+      throw new Error('Paste the JSON response from your AI before clicking Apply.');
+    }
+    // Strip ```json ... ``` fences cleanly if present
+    var fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
+    if (fenceMatch) {
+      txt = fenceMatch[1].trim();
+    } else if (txt.charAt(0) !== '{') {
+      var firstBrace = txt.indexOf('{');
+      var lastBrace = txt.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        txt = txt.slice(firstBrace, lastBrace + 1);
+      }
+    }
+    var parsed = JSON.parse(txt);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Expected a JSON object containing metadata fields.');
+    }
+    return {
+      title: parsed.title != null ? String(parsed.title).trim() : '',
+      category: parsed.category != null ? String(parsed.category).trim() : '',
+      program_or_system: parsed.program_or_system != null ? String(parsed.program_or_system).trim() : '',
+      topic_or_component: parsed.topic_or_component != null ? String(parsed.topic_or_component).trim() : '',
+      root_cause: parsed.root_cause != null ? String(parsed.root_cause).trim() : '',
+      key_takeaway: parsed.key_takeaway != null ? String(parsed.key_takeaway).trim() : '',
+      ai_summary: parsed.ai_summary != null ? String(parsed.ai_summary).trim() : '',
+      tags: parsed.tags != null ? normalizeTags(parsed.tags) : [],
+      contributor: parsed.contributor != null ? String(parsed.contributor).trim() : '',
+      status: String(parsed.status || 'verified').trim().toLowerCase() === 'needs_metadata' ? 'needs_metadata' : 'verified'
+    };
+  }
+
+  function buildContributionFilename(fileHash, dateObj) {
+    var cleanHash = String(fileHash || 'unknown').trim().toLowerCase().replace(/[^a-f0-9_-]/g, '') || 'unknown';
+    var d = dateObj instanceof Date ? dateObj : new Date();
+    var stamp = d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    return cleanHash + '_' + stamp + '.json';
+  }
+
+  function buildContributionPayload(record, formValues) {
+    var base = normalizeRecord(record);
+    var v = formValues || {};
+    var nextTags = v.tags !== undefined ? normalizeTags(v.tags) : base.tags;
+    var nextStatus = String(v.status || base.status || 'verified').trim().toLowerCase() === 'needs_metadata'
+      ? 'needs_metadata'
+      : 'verified';
+    return {
+      schema_version: '1.0',
+      submitted_at: new Date().toISOString(),
+      file_hash: base.file_hash,
+      filename: base.filename,
+      relative_path: base.relative_path,
+      unc_path: base.unc_path,
+      title: String(v.title !== undefined ? v.title : base.title).trim() || base.filename,
+      category: String(v.category !== undefined ? v.category : base.category).trim(),
+      program_or_system: String(v.program_or_system !== undefined ? v.program_or_system : base.program_or_system).trim(),
+      topic_or_component: String(v.topic_or_component !== undefined ? v.topic_or_component : base.topic_or_component).trim(),
+      root_cause: String(v.root_cause !== undefined ? v.root_cause : base.root_cause).trim(),
+      key_takeaway: String(v.key_takeaway !== undefined ? v.key_takeaway : base.key_takeaway).trim(),
+      ai_summary: String(v.ai_summary !== undefined ? v.ai_summary : base.ai_summary).trim(),
+      tags: nextTags,
+      contributor: String(v.contributor !== undefined ? v.contributor : base.contributor).trim(),
+      status: nextStatus
+    };
+  }
+
+  function buildAiBatchPayload(recordsInput) {
+    var list = Array.isArray(recordsInput)
+      ? recordsInput
+      : Object.keys(recordsInput || {}).map(function (k) { return recordsInput[k]; });
+    var pending = list.filter(function (r) { return r && r.status === 'needs_metadata'; });
+    return {
+      instructions: 'Return a JSON array or {"records": {"<file_hash>": { ... }}} populating title, category, program_or_system, topic_or_component, root_cause, key_takeaway, ai_summary, tags, status="verified".',
+      exported_at: new Date().toISOString(),
+      pending_count: pending.length,
+      records: pending
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Browser DOM Controller (auto-runs when #llCardsGrid exists)
+  // -------------------------------------------------------------------------
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function initDomController() {
+    if (typeof document === 'undefined' || !document.getElementById('llCardsGrid')) return null;
+
+    var VALID_THEMES = { light: 'light', parchment: 'light', dark: 'dark', orbital: 'dark', console: 'dark', contrast: 'dark' };
+    var THEME_COLORS = {
+      light: '#10233f',
+      parchment: '#1f3d52',
+      dark: '#0d1620',
+      orbital: '#081322',
+      console: '#0d1310',
+      contrast: '#06090c'
+    };
+
+    var currentThemePref = 'system';
+    var toastTimer = null;
+    var activeDirHandle = null;
+    var activeEditingHash = '';
+
+    var baseCatalog = normalizeCatalog(root.LESSONS_CATALOG || {});
+    var customUncBase = loadStoredUnc() || baseCatalog.base_unc_path || '\\\\fileserver\\Engineering\\Presentations';
+    var localOverlay = loadStoredOverlay();
+    var state = buildLiveRecords();
+
+    function loadStoredUnc() {
+      try {
+        return (window.localStorage && window.localStorage.getItem(UNC_STORAGE_KEY)) || '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function saveStoredUnc(val) {
+      try {
+        if (window.localStorage) window.localStorage.setItem(UNC_STORAGE_KEY, val);
+      } catch (e) { /* ignore */ }
+    }
+
+    function loadStoredOverlay() {
+      try {
+        var raw = window.localStorage && window.localStorage.getItem(OVERLAY_STORAGE_KEY);
+        if (!raw) return {};
+        var parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveStoredOverlay() {
+      try {
+        if (window.localStorage) window.localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(localOverlay));
+      } catch (e) { /* ignore */ }
+    }
+
+    function buildLiveRecords() {
+      var map = {};
+      Object.keys(baseCatalog.records).forEach(function (h) {
+        map[h] = normalizeRecord(baseCatalog.records[h], h);
+      });
+      Object.keys(localOverlay).forEach(function (h) {
+        var ov = localOverlay[h];
+        if (!ov || typeof ov !== 'object') return;
+        if (map[h]) {
+          map[h] = normalizeRecord(Object.assign({}, map[h], ov), h);
+        } else {
+          map[h] = normalizeRecord(ov, h);
+        }
+      });
+      return map;
+    }
+
+    function showToast(msg) {
+      var box = document.getElementById('llToast');
+      var txt = document.getElementById('llToastMessage');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.hidden = false;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { box.hidden = true; }, 3200);
+    }
+
+    function copyText(text, successMsg) {
+      var str = String(text || '');
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(str).then(function () {
+          showToast(successMsg);
+          return true;
+        }).catch(function () {
+          return fallbackCopyText(str, successMsg);
+        });
+      }
+      return Promise.resolve(fallbackCopyText(str, successMsg));
+    }
+
+    function fallbackCopyText(str, successMsg) {
+      try {
+        var area = document.createElement('textarea');
+        area.value = str;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+        showToast(successMsg);
+        return true;
+      } catch (e) {
+        showToast('Copy unavailable in this browser context.');
+        return false;
+      }
+    }
+
+    function downloadTextFile(filename, content, mimeType) {
+      var blob = new Blob([content], { type: mimeType || 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // Theme Sync (global across DLA MilSpec Finder pages)
+    function applyTheme(pref) {
+      currentThemePref = VALID_THEMES[pref] ? pref : 'system';
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var resolved = currentThemePref === 'system' ? (prefersDark ? 'dark' : 'light') : currentThemePref;
+      document.documentElement.setAttribute('data-theme', resolved);
+      var metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', THEME_COLORS[resolved] || '#10233f');
+      var sel = document.getElementById('llThemeSelect');
+      if (sel) sel.value = currentThemePref;
+      var icon = document.getElementById('llThemeToggleIcon');
+      if (icon) icon.textContent = VALID_THEMES[resolved] === 'dark' ? '☀' : '☾';
+    }
+
+    function loadTheme() {
+      var saved = 'system';
+      try { saved = window.localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch (e) { saved = 'system'; }
+      applyTheme(saved);
+    }
+
+    function setTheme(pref) {
+      applyTheme(pref);
+      try { window.localStorage.setItem(THEME_STORAGE_KEY, currentThemePref); } catch (e) { /* ignore */ }
+    }
+
+    // Populate filter dropdowns dynamically from live state
+    function syncFilterOptions() {
+      var recs = Object.keys(state).map(function (k) { return state[k]; });
+      var cats = {};
+      var progs = {};
+      var tags = {};
+      DEFAULT_CATEGORIES.forEach(function (c) { cats[c] = true; });
+      recs.forEach(function (r) {
+        if (r.category) cats[r.category] = true;
+        if (r.program_or_system) progs[r.program_or_system] = true;
+        (r.tags || []).forEach(function (t) { tags[t] = true; });
+      });
+
+      function fillSelect(selId, allLabel, keysObj) {
+        var sel = document.getElementById(selId);
+        if (!sel) return;
+        var prev = sel.value || 'all';
+        sel.replaceChildren();
+        sel.appendChild(el('option', null, allLabel)).value = 'all';
+        Object.keys(keysObj).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (val) {
+          var opt = el('option', null, val);
+          opt.value = val;
+          sel.appendChild(opt);
+        });
+        sel.value = (prev === 'all' || keysObj[prev]) ? prev : 'all';
+      }
+
+      fillSelect('llCategoryFilter', 'All categories', cats);
+      fillSelect('llProgramFilter', 'All programs', progs);
+      fillSelect('llTagFilter', 'All tags', tags);
+    }
+
+    function syncStatsAndQueue() {
+      var all = Object.keys(state).map(function (k) { return state[k]; });
+      var verified = all.filter(function (r) { return r.status === 'verified'; }).length;
+      var needs = all.filter(function (r) { return r.status === 'needs_metadata'; }).length;
+
+      var allEl = document.getElementById('llCountAll');
+      var verEl = document.getElementById('llCountVerified');
+      var needEl = document.getElementById('llCountNeeds');
+      if (allEl) allEl.textContent = String(all.length);
+      if (verEl) verEl.textContent = String(verified);
+      if (needEl) needEl.textContent = String(needs);
+
+      var banner = document.getElementById('llNeedsQueueBanner');
+      var badge = document.getElementById('llNeedsQueueCount');
+      if (banner && badge) {
+        banner.hidden = needs === 0;
+        badge.textContent = needs + (needs === 1 ? ' file needs metadata' : ' files need metadata');
+      }
+
+      var meta = document.getElementById('llCatalogMeta');
+      if (meta) {
+        var gen = baseCatalog.generated_at ? ('Indexed ' + baseCatalog.generated_at.slice(0, 10)) : 'Live local catalog';
+        meta.textContent = all.length + ' lessons indexed (' + verified + ' verified, ' + needs + ' needs metadata) · ' + gen + ' · Base UNC: ' + customUncBase;
+      }
+
+      var statusFilterVal = document.getElementById('llStatusFilter').value || 'all';
+      Array.prototype.forEach.call(document.querySelectorAll('.ll-status-pill'), function (btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-status-pill') === statusFilterVal);
+      });
+    }
+
+    function renderCards() {
+      var grid = document.getElementById('llCardsGrid');
+      var empty = document.getElementById('llEmptyState');
+      var countEl = document.getElementById('llResultCount');
+      if (!grid) return;
+
+      syncFilterOptions();
+      syncStatsAndQueue();
+
+      var query = (document.getElementById('llSearchInput').value || '').trim();
+      var filters = {
+        query: query,
+        category: document.getElementById('llCategoryFilter').value || 'all',
+        program: document.getElementById('llProgramFilter').value || 'all',
+        fileType: document.getElementById('llTypeFilter').value || 'all',
+        tag: document.getElementById('llTagFilter').value || 'all',
+        status: document.getElementById('llStatusFilter').value || 'all'
+      };
+
+      var matches = filterLessons(state, filters);
+      var totalCount = Object.keys(state).length;
+      if (countEl) {
+        countEl.textContent = 'Showing ' + matches.length + ' of ' + totalCount + ' lessons';
+      }
+
+      grid.replaceChildren();
+      if (empty) empty.hidden = matches.length > 0;
+      if (!matches.length) return;
+
+      var frag = document.createDocumentFragment();
+      matches.forEach(function (rec) {
+        var card = el('article', 'll-card' + (rec.status === 'needs_metadata' ? ' is-needs-metadata' : ''));
+        card.setAttribute('data-file-hash', rec.file_hash);
+
+        var top = el('div', 'll-card-top');
+        var badges = el('div', 'll-card-badges');
+        if (rec.category) badges.appendChild(el('span', 'll-badge ll-badge-cat', rec.category));
+        badges.appendChild(el('span', 'll-badge ll-badge-type', (rec.file_type || 'file').toUpperCase()));
+        top.appendChild(badges);
+
+        var stBadge = el(
+          'span',
+          'll-badge ll-badge-status ' + (rec.status === 'verified' ? 'is-verified' : 'is-needs'),
+          rec.status === 'verified' ? '✓ Verified' : '⚠ Needs Metadata'
+        );
+        top.appendChild(stBadge);
+        card.appendChild(top);
+
+        card.appendChild(el('h3', 'll-card-title', rec.title));
+
+        var subParts = [];
+        if (rec.program_or_system) subParts.push('Program: ' + rec.program_or_system);
+        if (rec.topic_or_component) subParts.push('Topic: ' + rec.topic_or_component);
+        if (rec.extracted_text && rec.extracted_text.length) subParts.push(rec.extracted_text.length + ' slide/pages');
+        if (subParts.length) {
+          card.appendChild(el('div', 'll-card-sub', subParts.join(' · ')));
+        }
+
+        if (rec.key_takeaway) {
+          card.appendChild(el('p', 'll-card-takeaway', 'Takeaway: ' + rec.key_takeaway));
+        } else if (rec.status === 'needs_metadata') {
+          card.appendChild(el('p', 'll-card-takeaway', 'Metadata pending — click Edit / Add Metadata or use Copy Prompt for AI to populate takeaway and tags.'));
+        }
+
+        if (rec.root_cause) {
+          card.appendChild(el('p', 'll-card-root', 'Root Cause: ' + rec.root_cause));
+        }
+
+        var snippet = query ? findTextSnippet(rec, query) : null;
+        if (snippet) {
+          card.appendChild(el('div', 'll-card-snippet', 'Match on slide/page ' + snippet.slide_or_page + ': "' + snippet.excerpt + '"'));
+        }
+
+        if (rec.tags && rec.tags.length) {
+          var tagsRow = el('div', 'll-tags-row');
+          rec.tags.forEach(function (t) {
+            var tBtn = el('button', 'll-tag-chip', '#' + t);
+            tBtn.type = 'button';
+            tBtn.addEventListener('click', function () {
+              var tf = document.getElementById('llTagFilter');
+              if (tf) {
+                tf.value = t;
+                renderCards();
+              }
+            });
+            tagsRow.appendChild(tBtn);
+          });
+          card.appendChild(tagsRow);
+        }
+
+        var uncRow = el('div', 'll-unc-row', rec.unc_path);
+        uncRow.title = rec.unc_path;
+        card.appendChild(uncRow);
+
+        var footer = el('div', 'll-card-footer');
+        footer.appendChild(el('span', 'll-card-contrib', rec.contributor ? ('By ' + rec.contributor) : (rec.modified_date ? ('Modified ' + rec.modified_date.slice(0, 10)) : rec.filename)));
+
+        var actions = el('div', 'll-card-actions');
+        var uncBtn = el('button', 'export-button ll-copy-unc-btn', 'Copy UNC Path');
+        uncBtn.type = 'button';
+        uncBtn.addEventListener('click', function () {
+          copyText(rec.unc_path, 'Copied UNC path to clipboard — paste into Windows Explorer or Win+R.');
+        });
+        actions.appendChild(uncBtn);
+
+        var editBtn = el('button', rec.status === 'needs_metadata' ? 'saved-link-add ll-edit-btn' : 'export-button ll-edit-btn', 'Edit / Add Metadata');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', function () {
+          openEditorModal(rec.file_hash);
+        });
+        actions.appendChild(editBtn);
+
+        footer.appendChild(actions);
+        card.appendChild(footer);
+        frag.appendChild(card);
+      });
+      grid.appendChild(frag);
+    }
+
+    // Metadata Editor Modal
+    function openEditorModal(fileHash) {
+      var rec = state[fileHash];
+      if (!rec) return;
+      activeEditingHash = fileHash;
+      var modal = document.getElementById('llEditorModal');
+      document.getElementById('llEditorFileName').textContent = rec.filename || rec.title;
+      document.getElementById('llEditorFileMeta').textContent = (rec.file_type || 'FILE').toUpperCase() + ' · ' + (rec.extracted_text ? rec.extracted_text.length : 0) + ' slide/pages';
+      document.getElementById('llEditorHash').textContent = 'SHA-256: ' + rec.file_hash;
+      document.getElementById('llEditorUncPath').textContent = 'UNC: ' + rec.unc_path;
+
+      document.getElementById('llEditTitle').value = rec.title || '';
+      document.getElementById('llEditCategory').value = rec.category || '';
+      document.getElementById('llEditProgram').value = rec.program_or_system || '';
+      document.getElementById('llEditTopic').value = rec.topic_or_component || '';
+      document.getElementById('llEditStatus').value = rec.status || 'needs_metadata';
+      document.getElementById('llEditContributor').value = rec.contributor || '';
+      document.getElementById('llEditTags').value = (rec.tags || []).join(', ');
+      document.getElementById('llEditRootCause').value = rec.root_cause || '';
+      document.getElementById('llEditKeyTakeaway').value = rec.key_takeaway || '';
+      document.getElementById('llEditAiSummary').value = rec.ai_summary || '';
+      document.getElementById('llAiJsonInput').value = '';
+
+      var parseSt = document.getElementById('llAiParseStatus');
+      parseSt.textContent = '';
+      parseSt.classList.remove('is-error');
+
+      var extList = document.getElementById('llEditorExtractList');
+      extList.replaceChildren();
+      if (rec.extracted_text && rec.extracted_text.length) {
+        rec.extracted_text.forEach(function (pg) {
+          var item = el('div', 'll-extract-page');
+          item.appendChild(el('strong', null, 'Slide / Page ' + pg.slide_or_page));
+          item.appendChild(document.createTextNode(pg.text || ''));
+          extList.appendChild(item);
+        });
+      } else {
+        extList.appendChild(el('div', 'll-extract-page', 'No extracted text cached yet. Run Python indexer (scripts/run_indexer.bat) to populate slide/page text.'));
+      }
+
+      modal.hidden = false;
+      document.getElementById('llEditTitle').focus();
+    }
+
+    function closeEditorModal() {
+      var modal = document.getElementById('llEditorModal');
+      if (modal) modal.hidden = true;
+      activeEditingHash = '';
+    }
+
+    function handleCopyAiPrompt() {
+      var rec = state[activeEditingHash];
+      if (!rec) return;
+      var prompt = buildAiPrompt(rec);
+      copyText(prompt, 'Copied AI prompt with extracted slide/page text & schema to clipboard.');
+      var st = document.getElementById('llAiParseStatus');
+      if (st) {
+        st.textContent = '✓ Copied prompt to clipboard — run in your LLM and paste JSON below.';
+        st.classList.remove('is-error');
+      }
+    }
+
+    function handleApplyAiJson() {
+      var raw = document.getElementById('llAiJsonInput').value;
+      var st = document.getElementById('llAiParseStatus');
+      try {
+        var parsed = parseAiMetadataResponse(raw);
+        if (parsed.title) document.getElementById('llEditTitle').value = parsed.title;
+        if (parsed.category) document.getElementById('llEditCategory').value = parsed.category;
+        if (parsed.program_or_system) document.getElementById('llEditProgram').value = parsed.program_or_system;
+        if (parsed.topic_or_component) document.getElementById('llEditTopic').value = parsed.topic_or_component;
+        if (parsed.root_cause) document.getElementById('llEditRootCause').value = parsed.root_cause;
+        if (parsed.key_takeaway) document.getElementById('llEditKeyTakeaway').value = parsed.key_takeaway;
+        if (parsed.ai_summary) document.getElementById('llEditAiSummary').value = parsed.ai_summary;
+        if (parsed.tags && parsed.tags.length) document.getElementById('llEditTags').value = parsed.tags.join(', ');
+        if (parsed.contributor) document.getElementById('llEditContributor').value = parsed.contributor;
+        document.getElementById('llEditStatus').value = parsed.status || 'verified';
+        st.textContent = '✓ Applied AI metadata fields — review and click Save Metadata.';
+        st.classList.remove('is-error');
+      } catch (err) {
+        st.textContent = 'Error parsing AI JSON: ' + err.message;
+        st.classList.add('is-error');
+      }
+    }
+
+    function writeContributionToFolder(filename, jsonText) {
+      if (!activeDirHandle || typeof activeDirHandle.getDirectoryHandle !== 'function') {
+        return Promise.resolve(false);
+      }
+      return activeDirHandle.getDirectoryHandle('_contributions', { create: true }).then(function (contribDir) {
+        return contribDir.getFileHandle(filename, { create: true });
+      }).then(function (fileHandle) {
+        return fileHandle.createWritable().then(function (writable) {
+          return writable.write(jsonText).then(function () {
+            return writable.close();
+          });
+        });
+      }).then(function () {
+        return true;
+      }).catch(function () {
+        return false;
+      });
+    }
+
+    function handleSaveMetadata(event) {
+      if (event) event.preventDefault();
+      var rec = state[activeEditingHash];
+      if (!rec) return;
+
+      var formStatus = document.getElementById('llEditStatus').value;
+      var formValues = {
+        title: document.getElementById('llEditTitle').value,
+        category: document.getElementById('llEditCategory').value,
+        program_or_system: document.getElementById('llEditProgram').value,
+        topic_or_component: document.getElementById('llEditTopic').value,
+        root_cause: document.getElementById('llEditRootCause').value,
+        key_takeaway: document.getElementById('llEditKeyTakeaway').value,
+        ai_summary: document.getElementById('llEditAiSummary').value,
+        tags: document.getElementById('llEditTags').value,
+        contributor: document.getElementById('llEditContributor').value,
+        status: formStatus
+      };
+
+      // Auto-promote newly curated items to verified when substantive metadata was added
+      if (formValues.status === 'needs_metadata' &&
+          (formValues.category.trim() || formValues.key_takeaway.trim() || formValues.root_cause.trim() || formValues.ai_summary.trim())) {
+        formValues.status = 'verified';
+      }
+
+      var contribPayload = buildContributionPayload(rec, formValues);
+      var updated = normalizeRecord(Object.assign({}, rec, contribPayload), rec.file_hash);
+      state[rec.file_hash] = updated;
+      localOverlay[rec.file_hash] = updated;
+      saveStoredOverlay();
+
+      var outFileName = buildContributionFilename(rec.file_hash, new Date());
+      var outJson = JSON.stringify(contribPayload, null, 2) + '\n';
+
+      closeEditorModal();
+      renderCards();
+
+      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
+        if (wroteDirectly) {
+          showToast('Saved _contributions/' + outFileName + ' directly and updated live UI.');
+        } else {
+          downloadTextFile(outFileName, outJson);
+          showToast('Downloaded ' + outFileName + ' (drop into _contributions/) and updated live UI.');
+        }
+      });
+    }
+
+    // Directory scanning (File System Access API + webkitdirectory fallback)
+    function ingestDiscoveredFiles(fileItems) {
+      var byRel = {};
+      var byNameMeta = {};
+      Object.keys(state).forEach(function (h) {
+        var r = state[h];
+        if (r.relative_path) byRel[r.relative_path.toLowerCase()] = r;
+        if (r.filename) byNameMeta[(r.filename + '|' + (r.modified_date || '')).toLowerCase()] = r;
+      });
+
+      var newCount = 0;
+      var updatedPathCount = 0;
+
+      return fileItems.reduce(function (chain, item) {
+        return chain.then(function () {
+          var relKey = item.relPath.toLowerCase();
+          var fileModIso = item.file.lastModified ? new Date(item.file.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+          var matchedByRel = byRel[relKey];
+          var matchedByMeta = byNameMeta[(item.file.name + '|' + fileModIso).toLowerCase()];
+          if (matchedByRel && (!matchedByRel.modified_date || matchedByRel.modified_date === fileModIso)) {
+            return;
+          }
+          if (matchedByMeta && matchedByMeta.relative_path === item.relPath) {
+            return;
+          }
+
+          return computeFileSha256(item.file).then(function (hash) {
+            var existing = state[hash];
+            if (existing) {
+              var nextExisting = normalizeRecord(Object.assign({}, existing, {
+                filename: item.file.name,
+                relative_path: item.relPath,
+                unc_path: buildUncPath(customUncBase, item.relPath),
+                modified_date: fileModIso
+              }), hash);
+              if (existing.relative_path !== item.relPath) updatedPathCount += 1;
+              state[hash] = nextExisting;
+              localOverlay[hash] = nextExisting;
+              return;
+            }
+            var extMatch = /\.([^.]+)$/.exec(item.file.name);
+            var ext = extMatch ? extMatch[1].toLowerCase() : '';
+            var newRec = normalizeRecord({
+              file_hash: hash,
+              filename: item.file.name,
+              relative_path: item.relPath,
+              unc_path: buildUncPath(customUncBase, item.relPath),
+              file_type: ext,
+              modified_date: fileModIso,
+              extracted_text: [],
+              title: cleanTitleFromFilename(item.file.name),
+              status: 'needs_metadata'
+            }, hash);
+            state[hash] = newRec;
+            localOverlay[hash] = newRec;
+            newCount += 1;
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        saveStoredOverlay();
+        renderCards();
+        showToast(
+          'Scanned ' + fileItems.length + ' file(s): ' + newCount + ' new Need Metadata, ' +
+          updatedPathCount + ' moved/renamed.'
+        );
+      });
+    }
+
+    function walkDirectoryHandle(dirHandle, prefix, outList) {
+      var iter = typeof dirHandle.values === 'function' ? dirHandle.values() : null;
+      if (!iter) return Promise.resolve(outList);
+      function nextStep() {
+        return iter.next().then(function (step) {
+          if (step.done) return outList;
+          var entry = step.value;
+          if (!entry || !entry.name || entry.name.charAt(0) === '.' || entry.name.indexOf('~$') === 0) {
+            return nextStep();
+          }
+          var rel = prefix ? (prefix + '/' + entry.name) : entry.name;
+          if (entry.kind === 'directory') {
+            if (IGNORED_DIRS[entry.name]) return nextStep();
+            return walkDirectoryHandle(entry, rel, outList).then(nextStep);
+          }
+          if (entry.kind === 'file' && SUPPORTED_EXT_RE.test(entry.name)) {
+            return entry.getFile().then(function (fileObj) {
+              outList.push({ relPath: rel, file: fileObj });
+            }).then(nextStep);
+          }
+          return nextStep();
+        });
+      }
+      return nextStep();
+    }
+
+    function handleScanFolderClick() {
+      if (typeof window.showDirectoryPicker === 'function') {
+        window.showDirectoryPicker({ mode: 'readwrite' }).catch(function (err) {
+          if (err && err.name === 'AbortError') throw err;
+          return window.showDirectoryPicker({ mode: 'read' });
+        }).then(function (handle) {
+          if (!handle) return;
+          activeDirHandle = handle;
+          var connEl = document.getElementById('llFolderConnStatus');
+          if (connEl) {
+            connEl.textContent = 'Connected folder: "' + handle.name + '" — saving edits writes JSON directly to _contributions/.';
+          }
+          return walkDirectoryHandle(handle, '', []).then(ingestDiscoveredFiles);
+        }).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          showToast('Folder scan could not complete: ' + (err && err.message ? err.message : 'permission denied'));
+        });
+      } else {
+        var fallbackInput = document.getElementById('llFallbackDirInput');
+        if (fallbackInput) fallbackInput.click();
+      }
+    }
+
+    function handleFallbackDirChange(event) {
+      var files = Array.prototype.slice.call((event.target && event.target.files) || []);
+      if (!files.length) return;
+      var items = [];
+      files.forEach(function (f) {
+        if (!f || !f.name || f.name.charAt(0) === '.' || f.name.indexOf('~$') === 0) return;
+        if (!SUPPORTED_EXT_RE.test(f.name)) return;
+        var rawRel = f.webkitRelativePath || f.name;
+        var parts = rawRel.split('/');
+        var trimmedRel = parts.length > 1 ? parts.slice(1).join('/') : rawRel;
+        var segments = trimmedRel.split('/');
+        if (segments.some(function (seg) { return IGNORED_DIRS[seg] || seg.charAt(0) === '.'; })) return;
+        items.push({ relPath: trimmedRel, file: f });
+      });
+      ingestDiscoveredFiles(items);
+      event.target.value = '';
+    }
+
+    // Wire events
+    loadTheme();
+    document.getElementById('llUncBaseInput').value = customUncBase;
+
+    document.getElementById('llThemeToggle').addEventListener('click', function () {
+      var cur = document.documentElement.getAttribute('data-theme') || 'light';
+      setTheme(VALID_THEMES[cur] === 'dark' ? 'light' : 'dark');
+    });
+    document.getElementById('llThemeSelect').addEventListener('change', function (e) {
+      setTheme(e.target.value);
+    });
+    document.getElementById('llScanFolderBtn').addEventListener('click', handleScanFolderClick);
+    document.getElementById('llFallbackDirInput').addEventListener('change', handleFallbackDirChange);
+
+    var settingsBtn = document.getElementById('llSettingsBtn');
+    var settingsPanel = document.getElementById('llSettingsPanel');
+    settingsBtn.addEventListener('click', function () {
+      var nextOpen = settingsPanel.hidden;
+      settingsPanel.hidden = !nextOpen;
+      settingsBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
+    document.getElementById('llCloseSettingsBtn').addEventListener('click', function () {
+      settingsPanel.hidden = true;
+      settingsBtn.setAttribute('aria-expanded', 'false');
+    });
+    document.getElementById('llSaveUncBtn').addEventListener('click', function () {
+      customUncBase = document.getElementById('llUncBaseInput').value.trim() || '\\\\fileserver\\Engineering\\Presentations';
+      saveStoredUnc(customUncBase);
+      Object.keys(state).forEach(function (h) {
+        if (state[h].relative_path) {
+          state[h].unc_path = buildUncPath(customUncBase, state[h].relative_path);
+        }
+      });
+      renderCards();
+      showToast('Updated Base UNC Path across live catalog.');
+    });
+    document.getElementById('llClearLocalOverlayBtn').addEventListener('click', function () {
+      localOverlay = {};
+      saveStoredOverlay();
+      state = buildLiveRecords();
+      renderCards();
+      showToast('Cleared browser-scanned overlay entries.');
+    });
+
+    document.getElementById('llOpenNeedsQueueBtn').addEventListener('click', function () {
+      document.getElementById('llStatusFilter').value = 'needs_metadata';
+      renderCards();
+    });
+    document.getElementById('llExportAiBatchBtn').addEventListener('click', function () {
+      var batch = buildAiBatchPayload(state);
+      downloadTextFile('lessons_needs_metadata_ai_batch.json', JSON.stringify(batch, null, 2) + '\n');
+      showToast('Exported ' + batch.pending_count + ' item(s) for batch AI enrichment.');
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.ll-status-pill'), function (pill) {
+      pill.addEventListener('click', function () {
+        document.getElementById('llStatusFilter').value = pill.getAttribute('data-status-pill') || 'all';
+        renderCards();
+      });
+    });
+
+    ['llSearchInput'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', renderCards);
+    });
+    ['llCategoryFilter', 'llProgramFilter', 'llTypeFilter', 'llTagFilter', 'llStatusFilter'].forEach(function (id) {
+      document.getElementById(id).addEventListener('change', renderCards);
+    });
+    document.getElementById('llResetFiltersBtn').addEventListener('click', function () {
+      document.getElementById('llSearchInput').value = '';
+      document.getElementById('llCategoryFilter').value = 'all';
+      document.getElementById('llProgramFilter').value = 'all';
+      document.getElementById('llTypeFilter').value = 'all';
+      document.getElementById('llTagFilter').value = 'all';
+      document.getElementById('llStatusFilter').value = 'all';
+      renderCards();
+    });
+
+    document.getElementById('llCopyAiPromptBtn').addEventListener('click', handleCopyAiPrompt);
+    document.getElementById('llApplyAiJsonBtn').addEventListener('click', handleApplyAiJson);
+    document.getElementById('llEditorForm').addEventListener('submit', handleSaveMetadata);
+    document.getElementById('llCancelEditorBtn').addEventListener('click', closeEditorModal);
+    document.getElementById('llCloseEditorBtn').addEventListener('click', closeEditorModal);
+    document.getElementById('llEditorModal').addEventListener('click', function (e) {
+      if (e.target === e.currentTarget) closeEditorModal();
+    });
+    document.addEventListener('keydown', function (e) {
+      var modal = document.getElementById('llEditorModal');
+      if (e.key === 'Escape' && modal && !modal.hidden) {
+        closeEditorModal();
+      }
+    });
+
+    renderCards();
+    return {
+      refresh: renderCards,
+      getState: function () { return state; }
+    };
+  }
+
+  initDomController();
+
+  return {
+    THEME_STORAGE_KEY: THEME_STORAGE_KEY,
+    OVERLAY_STORAGE_KEY: OVERLAY_STORAGE_KEY,
+    UNC_STORAGE_KEY: UNC_STORAGE_KEY,
+    DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
+    sha256Bytes: sha256Bytes,
+    computeFileSha256: computeFileSha256,
+    cleanTitleFromFilename: cleanTitleFromFilename,
+    buildUncPath: buildUncPath,
+    normalizeTags: normalizeTags,
+    flattenExtractedText: flattenExtractedText,
+    normalizeRecord: normalizeRecord,
+    normalizeCatalog: normalizeCatalog,
+    findTextSnippet: findTextSnippet,
+    filterLessons: filterLessons,
+    buildAiPrompt: buildAiPrompt,
+    parseAiMetadataResponse: parseAiMetadataResponse,
+    buildContributionFilename: buildContributionFilename,
+    buildContributionPayload: buildContributionPayload,
+    buildAiBatchPayload: buildAiBatchPayload
+  };
+}));

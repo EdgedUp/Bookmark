@@ -1,0 +1,205 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { execFileSync } = require('node:child_process');
+
+const rootDir = path.resolve(__dirname, '..');
+const Lessons = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'lessons-learned.js'));
+
+test('LessonsLearned pure-JS SHA-256 matches Node crypto across inputs', () => {
+  const samples = [
+    '',
+    'hello world',
+    'MIL-STD-883 TM 1019 ELDRS bipolar op-amp test fixture 🚀',
+    'a'.repeat(512)
+  ];
+  for (const s of samples) {
+    const buf = Buffer.from(s, 'utf8');
+    const expected = crypto.createHash('sha256').update(buf).digest('hex');
+    const actual = Lessons.sha256Bytes(new Uint8Array(buf));
+    assert.equal(actual, expected);
+  }
+});
+
+test('LessonsLearned normalizes, searches extracted_text, generates AI prompts, and parses AI JSON responses', () => {
+  const aiJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'data', 'lessons_catalog_ai.json'), 'utf8'));
+  const jsText = fs.readFileSync(path.join(rootDir, 'data', 'lessons_catalog.js'), 'utf8');
+  const sandbox = { window: {} };
+  vm.runInNewContext(jsText, sandbox);
+  assert.ok(sandbox.window.LESSONS_CATALOG);
+  assert.equal(JSON.stringify(sandbox.window.LESSONS_CATALOG.records), JSON.stringify(aiJson.records));
+
+  const cat = Lessons.normalizeCatalog(sandbox.window.LESSONS_CATALOG);
+  const all = Object.values(cat.records);
+  assert.equal(all.length, 3);
+  assert.equal(all.filter((r) => r.status === 'verified').length, 2);
+  assert.equal(all.filter((r) => r.status === 'needs_metadata').length, 1);
+
+  // Full-text match inside docx extracted_text
+  const pindHits = Lessons.filterLessons(cat.records, { query: 'solder balls' });
+  assert.equal(pindHits.length, 1);
+  assert.equal(pindHits[0].filename, 'PIND_Loose_Particle_Screening_Note_RevB.docx');
+  const snippet = Lessons.findTextSnippet(pindHits[0], 'solder balls');
+  assert.ok(snippet);
+  assert.equal(snippet.slide_or_page, 2);
+  assert.match(snippet.excerpt, /solder balls/i);
+
+  // Multi-facet filtering
+  const catHits = Lessons.filterLessons(cat.records, { category: 'Reliability', fileType: 'pdf' });
+  assert.equal(catHits.length, 1);
+  assert.equal(catHits[0].program_or_system, 'LEO Sun-Sync Payload');
+
+  // Prompt & fenced JSON parsing
+  const prompt = Lessons.buildAiPrompt(pindHits[0]);
+  assert.match(prompt, /TM 2020/);
+  assert.match(prompt, /extracted_text|Slide \/ Page Text/i);
+
+  const parsedAi = Lessons.parseAiMetadataResponse([
+    'Here is your enriched metadata:',
+    '```json',
+    '{',
+    '  "title": "Hermetic Hybrid PIND Solder Ball Screening",',
+    '  "category": "Test",',
+    '  "program_or_system": "Flight DC-DC Converter",',
+    '  "topic_or_component": "MIL-STD-883 TM 2020 PIND",',
+    '  "root_cause": "Loose Sn63Pb37 solder balls trapped inside hermetic cavity.",',
+    '  "key_takeaway": "Run 5-pass PIND with co-test radiography before lid seal qualification.",',
+    '  "ai_summary": "Summary text.",',
+    '  "tags": ["pind", "tm-2020", "solder-balls", "pind"]',
+    '}',
+    '```'
+  ].join('\n'));
+  assert.equal(parsedAi.title, 'Hermetic Hybrid PIND Solder Ball Screening');
+  assert.equal(parsedAi.category, 'Test');
+  assert.deepEqual(parsedAi.tags, ['pind', 'tm-2020', 'solder-balls']);
+  assert.equal(parsedAi.status, 'verified');
+
+  // UNC builder & contribution helpers
+  assert.equal(
+    Lessons.buildUncPath('\\\\fileserver\\Engineering\\Presentations\\', 'Failure_Analysis/Deck.pptx'),
+    '\\\\fileserver\\Engineering\\Presentations\\Failure_Analysis\\Deck.pptx'
+  );
+  const contribName = Lessons.buildContributionFilename(pindHits[0].file_hash, new Date('2026-12-08T14:55:00Z'));
+  assert.equal(contribName, `${pindHits[0].file_hash}_20261208T145500Z.json`);
+  const payload = Lessons.buildContributionPayload(pindHits[0], parsedAi);
+  assert.equal(payload.file_hash, pindHits[0].file_hash);
+  assert.equal(payload.status, 'verified');
+});
+
+test('Python lessons_indexer.py extracts PPTX/DOCX/PDF text, merges _contributions, archives, and tracks renames by SHA-256', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-indexer-'));
+  const srcDir = path.join(tmpRoot, 'Presentations');
+  const subFa = path.join(srcDir, 'Failure_Analysis');
+  const contribDir = path.join(srcDir, '_contributions');
+  const outDir = path.join(tmpRoot, 'data');
+  fs.mkdirSync(subFa, { recursive: true });
+  fs.mkdirSync(contribDir, { recursive: true });
+
+  const pptxPath = path.join(subFa, 'Sample_Capacitor_Flex.pptx');
+  const docxPath = path.join(srcDir, 'Sample_Wirebond_Note.docx');
+  const pdfPath = path.join(srcDir, 'Sample_Spec.pdf');
+  const lockPath = path.join(subFa, '~$LockedDraft.pptx');
+
+  try {
+    // Use Python stdlib zipfile to build valid .pptx, .docx, and minimal .pdf test fixtures
+    const pyFixtureScript = `
+import sys, zipfile
+from pathlib import Path
+
+pptx_path, docx_path, pdf_path, lock_path = [Path(p) for p in sys.argv[1:5]]
+
+with zipfile.ZipFile(pptx_path, "w") as z:
+    z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>MLCC Flex Cracking Case Study</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/slides/slide2.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Mandate router depaneling under 500 microstrain.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/notesSlides/notesSlide2.xml", '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Verify with strain gauge prior to MRB closure.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>')
+
+with zipfile.ZipFile(docx_path, "w") as z:
+    z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Wirebond Ball Shear Anomaly Report Page 1</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>TM 2023 ball shear pass floor reached on Gold-Aluminum intermetallics.</w:t></w:r></w:p></w:body></w:document>')
+
+pdf_path.write_bytes(b"%PDF-1.4\\n1 0 obj\\n<<>>\\nendobj\\ntrailer\\n<<>>\\n%%EOF\\n")
+lock_path.write_bytes(b"temp lock file that must be ignored")
+`;
+    execFileSync('python3', ['-c', pyFixtureScript, pptxPath, docxPath, pdfPath, lockPath], { stdio: 'pipe' });
+
+    const indexerPath = path.join(rootDir, 'scripts', 'lessons_indexer.py');
+    const uncBase = '\\\\fileserver\\Engineering\\Presentations';
+
+    // Run #1: fresh index
+    execFileSync(
+      'python3',
+      [indexerPath, '--source', srcDir, '--unc-base', uncBase, '--output-dir', outDir, '--contributions-dir', contribDir],
+      { stdio: 'pipe' }
+    );
+
+    const cat1 = JSON.parse(fs.readFileSync(path.join(outDir, 'lessons_catalog_ai.json'), 'utf8'));
+    assert.equal(Object.keys(cat1.records).length, 3, 'Must index exactly 3 files and skip ~$ lock file');
+    const pptxHash = crypto.createHash('sha256').update(fs.readFileSync(pptxPath)).digest('hex');
+    const docxHash = crypto.createHash('sha256').update(fs.readFileSync(docxPath)).digest('hex');
+    const pptxRec1 = cat1.records[pptxHash];
+    const docxRec1 = cat1.records[docxHash];
+
+    assert.ok(pptxRec1);
+    assert.equal(pptxRec1.status, 'needs_metadata');
+    assert.equal(pptxRec1.unc_path, '\\\\fileserver\\Engineering\\Presentations\\Failure_Analysis\\Sample_Capacitor_Flex.pptx');
+    assert.equal(pptxRec1.extracted_text.length, 2);
+    assert.match(pptxRec1.extracted_text[0].text, /MLCC Flex Cracking Case Study/);
+    assert.match(pptxRec1.extracted_text[1].text, /Speaker Notes.*strain gauge/);
+
+    assert.ok(docxRec1);
+    assert.equal(docxRec1.extracted_text.length, 2);
+    assert.match(docxRec1.extracted_text[1].text, /TM 2023 ball shear/);
+
+    // Drop contribution JSON into _contributions/ and rename the PPTX file
+    const contribFile = path.join(contribDir, `${pptxHash}_20261208T150000Z.json`);
+    fs.writeFileSync(contribFile, JSON.stringify({
+      file_hash: pptxHash,
+      title: 'Verified Flex Crack Rule',
+      category: 'Failure Analysis',
+      program_or_system: 'Avionics Deck',
+      key_takeaway: 'Mandate rotary depaneling under 500 microstrain.',
+      tags: ['mlcc', 'flex-crack'],
+      contributor: 'Eng QA',
+      status: 'verified'
+    }, null, 2));
+
+    const renamedPptx = path.join(srcDir, 'Moved_Capacitor_Flex_Rev2.pptx');
+    fs.renameSync(pptxPath, renamedPptx);
+
+    // Run #2: merge contribution, archive it, and retain verified metadata under moved path
+    execFileSync(
+      'python3',
+      [indexerPath, '--source', srcDir, '--unc-base', uncBase, '--output-dir', outDir, '--contributions-dir', contribDir],
+      { stdio: 'pipe' }
+    );
+
+    const cat2 = JSON.parse(fs.readFileSync(path.join(outDir, 'lessons_catalog_ai.json'), 'utf8'));
+    const pptxRec2 = cat2.records[pptxHash];
+    assert.ok(pptxRec2);
+    assert.equal(pptxRec2.status, 'verified');
+    assert.equal(pptxRec2.title, 'Verified Flex Crack Rule');
+    assert.equal(pptxRec2.filename, 'Moved_Capacitor_Flex_Rev2.pptx');
+    assert.equal(pptxRec2.relative_path, 'Moved_Capacitor_Flex_Rev2.pptx');
+    assert.equal(pptxRec2.unc_path, '\\\\fileserver\\Engineering\\Presentations\\Moved_Capacitor_Flex_Rev2.pptx');
+    assert.deepEqual(pptxRec2.tags, ['mlcc', 'flex-crack']);
+
+    assert.equal(fs.existsSync(contribFile), false, 'Processed contribution must move out of _contributions root');
+    assert.equal(
+      fs.existsSync(path.join(contribDir, '_processed', path.basename(contribFile))),
+      true,
+      'Processed contribution must be archived in _contributions/_processed/'
+    );
+
+    const jsCompiled = fs.readFileSync(path.join(outDir, 'lessons_catalog.js'), 'utf8');
+    const jsSandbox = { window: {} };
+    vm.runInNewContext(jsCompiled, jsSandbox);
+    assert.equal(jsSandbox.window.LESSONS_CATALOG.records[pptxHash].title, 'Verified Flex Crack Rule');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

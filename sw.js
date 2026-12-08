@@ -1,11 +1,12 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-c8b93605';
+const CACHE_NAME = 'dla-milspec-finder-4349db80';
 const CORE_ASSETS = [
   './',
   './index.html',
   './DLA%20MilSpec%20Finder.html',
   './ce-quiz.html',
+  './lessons-learned.html',
   './precap-3d-sim.html',
   './wirebond-3d-lab.html',
   './xray-3d-lab.html',
@@ -36,6 +37,8 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/icon.svg',
   './DLA%20MilSpec%20Finder_files/ipc6012-calc.js',
   './DLA%20MilSpec%20Finder_files/jedec-catalog-data.js',
+  './DLA%20MilSpec%20Finder_files/lessons-learned.css',
+  './DLA%20MilSpec%20Finder_files/lessons-learned.js',
   './DLA%20MilSpec%20Finder_files/mlcc-designer.js',
   './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
   './DLA%20MilSpec%20Finder_files/nasa-catalog-data.js',
@@ -65,6 +68,7 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/xray-3d-data.js',
   './DLA%20MilSpec%20Finder_files/xray-3d-engine.js',
   './DLA%20MilSpec%20Finder_files/xray-3d-lab.css',
+  './data/lessons_catalog.js',
   './ecad-cross-probe/index.html',
   './ecad-cross-probe/assets/ecad-studio.js'
 ];

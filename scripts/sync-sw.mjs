@@ -25,6 +25,7 @@ export function buildSwSource() {
   const ecadDir = path.join(rootDir, 'ecad-cross-probe');
   const ecadAssetsDir = path.join(ecadDir, 'assets');
   const hasEcadIndex = fs.existsSync(path.join(ecadDir, 'index.html'));
+  const hasLessonsCatalog = fs.existsSync(path.join(rootDir, 'data', 'lessons_catalog.js'));
 
   const appFiles = listFilesSorted(filesDir, (n) => /\.(js|css|svg)$/i.test(n));
   const ecadAssets = listFilesSorted(ecadAssetsDir, (n) => /\.(js|css|svg)$/i.test(n));
@@ -36,11 +37,13 @@ export function buildSwSource() {
     './index.html',
     './DLA%20MilSpec%20Finder.html',
     './ce-quiz.html',
+    './lessons-learned.html',
     './precap-3d-sim.html',
     './wirebond-3d-lab.html',
     './xray-3d-lab.html',
     './manifest.json',
     ...appFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
+    ...(hasLessonsCatalog ? ['./data/lessons_catalog.js'] : []),
     ...(hasEcadIndex ? ['./ecad-cross-probe/index.html'] : []),
     ...ecadAssets.map((n) => `./ecad-cross-probe/assets/${encodeURIComponent(n)}`),
   ];
@@ -56,11 +59,13 @@ export function buildSwSource() {
     'index.html',
     'DLA MilSpec Finder.html',
     'ce-quiz.html',
+    'lessons-learned.html',
     'precap-3d-sim.html',
     'wirebond-3d-lab.html',
     'xray-3d-lab.html',
     'manifest.json',
     ...appFiles.map((n) => path.join('DLA MilSpec Finder_files', n)),
+    ...(hasLessonsCatalog ? [path.join('data', 'lessons_catalog.js')] : []),
     ...(hasEcadIndex ? [path.join('ecad-cross-probe', 'index.html')] : []),
     ...ecadAssets.map((n) => path.join('ecad-cross-probe', 'assets', n)),
     ...assetJpgs.map((n) => path.join('assets', n)),

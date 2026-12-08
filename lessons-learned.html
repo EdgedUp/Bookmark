@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10233f">
+  <meta name="description" content="Offline Lessons Learned and Presentations Knowledge Base with AI-assisted metadata tagging and File System Access folder scanning.">
+  <title>Lessons Learned &amp; Presentations — DLA Mil-Spec Engineering Suite</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/lessons-learned.css">
+  <script src="./data/lessons_catalog.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-learned.js"></script>
+</head>
+<body>
+  <header class="topbar ll-topbar">
+    <a class="brand" href="./lessons-learned.html">
+      <span class="brand-mark" aria-hidden="true">LL</span>
+      <span class="brand-copy">
+        <strong>LESSONS LEARNED</strong>
+        <small>PRESENTATIONS &amp; KNOWLEDGE BASE</small>
+      </span>
+    </a>
+    <div class="topbar-actions ll-topbar-actions">
+      <button id="llScanFolderBtn" class="saved-link-add ll-scan-btn" type="button" title="Select local or network folder to scan for new .pptx, .pdf, and .docx files">
+        <span aria-hidden="true">⟳</span> Scan Folder for New Files
+      </button>
+      <input id="llFallbackDirInput" type="file" webkitdirectory multiple hidden>
+      <button id="llSettingsBtn" class="theme-toggle" type="button" aria-expanded="false" aria-controls="llSettingsPanel" title="Configure Base Windows UNC Path and Local Scan State">
+        ⚙ Settings / UNC
+      </button>
+      <div class="theme-control-group">
+        <button id="llThemeToggle" class="theme-toggle theme-toggle-icon" type="button" aria-label="Toggle color theme" title="Switch light or dark theme">
+          <span id="llThemeToggleIcon" aria-hidden="true">◐</span>
+          <span class="sr-only">Toggle theme</span>
+        </button>
+        <select id="llThemeSelect" class="theme-select" aria-label="Color theme preset" title="Choose color theme">
+          <option value="system">Theme: Auto</option>
+          <option value="light">Aerospace Slate (Light)</option>
+          <option value="parchment">Engineering Paper (Light)</option>
+          <option value="dark">Midnight Telemetry (Dark)</option>
+          <option value="orbital">Orbital Blueprint (Dark)</option>
+          <option value="console">Avionics Console (Dark)</option>
+          <option value="contrast">High-Contrast Lab (Dark)</option>
+        </select>
+      </div>
+      <a class="theme-toggle" href="./DLA MilSpec Finder.html">← Mil-Spec Finder</a>
+      <a class="theme-toggle" href="./ecad-cross-probe/index.html">ECAD Studio ↗</a>
+    </div>
+  </header>
+
+  <main class="ll-main">
+    <section id="llSettingsPanel" class="ll-settings-panel" aria-label="UNC Path and Folder Settings" hidden>
+      <div class="ll-settings-head">
+        <div>
+          <h2>Network Share &amp; Local Scanner Configuration</h2>
+          <p id="llFolderConnStatus" class="ll-folder-status">Zero-server mode active (catalog loaded from data/lessons_catalog.js). Scan a folder to enable direct _contributions JSON writes.</p>
+        </div>
+        <button id="llCloseSettingsBtn" class="export-button" type="button">Done</button>
+      </div>
+      <div class="ll-settings-grid">
+        <label class="ll-field">
+          <span>Base Windows UNC Path</span>
+          <input id="llUncBaseInput" type="text" placeholder="\\fileserver\Engineering\Presentations" autocomplete="off">
+        </label>
+        <div class="ll-settings-actions">
+          <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
+          <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="llNeedsQueueBanner" class="ll-needs-banner" aria-live="polite" hidden>
+      <div class="ll-needs-copy">
+        <span id="llNeedsQueueCount" class="ll-needs-badge">0 files need metadata</span>
+        <p>Newly discovered presentations are indexed and searchable by filename/text, awaiting verified tags, root cause, and key takeaway.</p>
+      </div>
+      <div class="ll-needs-actions">
+        <button id="llOpenNeedsQueueBtn" class="saved-link-add" type="button">Review Queue</button>
+        <button id="llExportAiBatchBtn" class="export-button" type="button">Export AI Batch JSON</button>
+      </div>
+    </section>
+
+    <section class="ll-workspace-card" aria-labelledby="llMainHeading">
+      <div class="ll-hero-row">
+        <div>
+          <p class="eyebrow">ENGINEERING LESSONS LEARNED · ZERO-BACKEND</p>
+          <h1 id="llMainHeading">Presentations, Anomalies &amp; Field Takeaways</h1>
+          <p id="llCatalogMeta" class="ll-catalog-meta">Loading catalog…</p>
+        </div>
+        <div class="ll-status-pills" role="group" aria-label="Filter by verification status">
+          <button id="llPillAll" class="ll-status-pill is-active" type="button" data-status-pill="all">All (<span id="llCountAll">0</span>)</button>
+          <button id="llPillVerified" class="ll-status-pill" type="button" data-status-pill="verified">Verified (<span id="llCountVerified">0</span>)</button>
+          <button id="llPillNeeds" class="ll-status-pill is-warn" type="button" data-status-pill="needs_metadata">Needs Metadata (<span id="llCountNeeds">0</span>)</button>
+        </div>
+      </div>
+
+      <div class="ll-filter-bar">
+        <label class="ll-search-field">
+          <span>Full-text search (title, tags, root cause, takeaway &amp; extracted slide/page text)</span>
+          <input id="llSearchInput" type="search" autocomplete="off" placeholder="e.g. MLCC flex crack, TM 1019, solder balls, ELDRS, C-SAM…">
+        </label>
+        <label class="ll-filter-select">
+          <span>Category</span>
+          <select id="llCategoryFilter">
+            <option value="all">All categories</option>
+          </select>
+        </label>
+        <label class="ll-filter-select">
+          <span>Program / System</span>
+          <select id="llProgramFilter">
+            <option value="all">All programs</option>
+          </select>
+        </label>
+        <label class="ll-filter-select">
+          <span>File Type</span>
+          <select id="llTypeFilter">
+            <option value="all">All types</option>
+            <option value="pptx">PPTX</option>
+            <option value="pdf">PDF</option>
+            <option value="docx">DOCX</option>
+          </select>
+        </label>
+        <label class="ll-filter-select">
+          <span>Tag</span>
+          <select id="llTagFilter">
+            <option value="all">All tags</option>
+          </select>
+        </label>
+        <label class="ll-filter-select">
+          <span>Status</span>
+          <select id="llStatusFilter">
+            <option value="all">All statuses</option>
+            <option value="verified">Verified</option>
+            <option value="needs_metadata">Needs Metadata</option>
+          </select>
+        </label>
+        <button id="llResetFiltersBtn" class="export-button ll-reset-btn" type="button">Reset Filters</button>
+      </div>
+
+      <p id="llResultCount" class="ll-result-count" role="status" aria-live="polite"></p>
+      <div id="llCardsGrid" class="ll-cards-grid"></div>
+      <div id="llEmptyState" class="ll-empty-state" hidden>
+        <h3>No lessons match your current search or filters</h3>
+        <p>Clear active filters, adjust search terms, or click <strong>Scan Folder for New Files</strong> to discover presentations.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Metadata Editor Modal (with AI Copy Prompt + Paste JSON) -->
+  <div id="llEditorModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llEditorModalTitle" hidden>
+    <div class="ll-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">METADATA CURATION · CONTRIBUTION WRITER</p>
+          <h2 id="llEditorModalTitle">Edit / Add Presentation Metadata</h2>
+        </div>
+        <button id="llCloseEditorBtn" class="command-palette-close" type="button" aria-label="Close metadata editor">Esc</button>
+      </div>
+
+      <div class="ll-editor-file-info">
+        <div class="ll-file-info-row">
+          <strong id="llEditorFileName">—</strong>
+          <span id="llEditorFileMeta" class="ll-meta-chip">—</span>
+        </div>
+        <div class="ll-file-info-sub">
+          <code id="llEditorHash" title="SHA-256 content hash (primary key)">—</code>
+          <span id="llEditorUncPath" class="ll-editor-unc">—</span>
+        </div>
+      </div>
+
+      <section class="ll-ai-assist-box" aria-label="AI Metadata Assistant">
+        <div class="ll-ai-assist-head">
+          <div>
+            <strong>AI Metadata Assistant (Zero-Server Paste-In)</strong>
+            <p>1. Copy extracted slide/page text + JSON schema · 2. Run in your LLM · 3. Paste response JSON &amp; Apply.</p>
+          </div>
+          <div class="ll-ai-assist-actions">
+            <button id="llCopyAiPromptBtn" class="saved-link-add" type="button">Copy Prompt for AI</button>
+            <button id="llApplyAiJsonBtn" class="export-button" type="button">Apply AI JSON</button>
+          </div>
+        </div>
+        <label class="ll-field">
+          <span>Paste AI JSON response</span>
+          <textarea id="llAiJsonInput" rows="3" placeholder='Paste JSON from your AI here (e.g. {"title": "...", "category": "Failure Analysis", "tags": ["mlcc"], "key_takeaway": "..."})'></textarea>
+        </label>
+        <p id="llAiParseStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <form id="llEditorForm" class="ll-editor-form">
+        <div class="ll-form-grid">
+          <label class="ll-field ll-span-2">
+            <span>Title *</span>
+            <input id="llEditTitle" type="text" required placeholder="Clear, descriptive engineering lesson title">
+          </label>
+          <label class="ll-field">
+            <span>Category</span>
+            <input id="llEditCategory" type="text" list="llCategoryOptions" placeholder="e.g. Failure Analysis">
+            <datalist id="llCategoryOptions">
+              <option value="Design"></option>
+              <option value="Manufacturing"></option>
+              <option value="Test"></option>
+              <option value="Failure Analysis"></option>
+              <option value="Process"></option>
+              <option value="Reliability"></option>
+            </datalist>
+          </label>
+          <label class="ll-field">
+            <span>Status</span>
+            <select id="llEditStatus">
+              <option value="verified">Verified</option>
+              <option value="needs_metadata">Needs Metadata</option>
+            </select>
+          </label>
+          <label class="ll-field">
+            <span>Program or System</span>
+            <input id="llEditProgram" type="text" placeholder="e.g. Orion Power Control Unit">
+          </label>
+          <label class="ll-field">
+            <span>Topic or Component</span>
+            <input id="llEditTopic" type="text" placeholder="e.g. X7R MLCC, MIL-PRF-38535, Wirebond">
+          </label>
+          <label class="ll-field">
+            <span>Contributor</span>
+            <input id="llEditContributor" type="text" placeholder="e.g. J. Smith (Parts Eng)">
+          </label>
+          <label class="ll-field">
+            <span>Tags (comma-separated)</span>
+            <input id="llEditTags" type="text" placeholder="mlcc, flex-crack, csam, depaneling">
+          </label>
+          <label class="ll-field ll-span-2">
+            <span>Root Cause</span>
+            <textarea id="llEditRootCause" rows="2" placeholder="Underlying physics, process defect, or requirement gap…"></textarea>
+          </label>
+          <label class="ll-field ll-span-2">
+            <span>Key Takeaway (Actionable Rule)</span>
+            <textarea id="llEditKeyTakeaway" rows="2" placeholder="Concrete rule or check for future designs/reviews…"></textarea>
+          </label>
+          <label class="ll-field ll-span-2">
+            <span>AI Summary / Executive Abstract</span>
+            <textarea id="llEditAiSummary" rows="2" placeholder="2–3 sentence technical overview…"></textarea>
+          </label>
+        </div>
+
+        <details id="llEditorExtractDetails" class="ll-extract-details">
+          <summary id="llEditorExtractSummary">Inspect extracted slide / page text</summary>
+          <div id="llEditorExtractList" class="ll-extract-list"></div>
+        </details>
+
+        <div class="ll-modal-footer">
+          <span class="ll-save-hint">Saves unique JSON to <code>_contributions/</code> (when folder access is granted) or downloads a contribution file.</span>
+          <div class="ll-modal-btns">
+            <button id="llCancelEditorBtn" class="export-button" type="button">Cancel</button>
+            <button id="llSaveMetadataBtn" class="saved-link-add" type="submit">Save Metadata</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="llToast" class="app-toast" role="status" aria-live="polite" hidden>
+    <span id="llToastMessage" class="app-toast-message"></span>
+  </div>
+</body>
+</html>

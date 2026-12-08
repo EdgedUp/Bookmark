@@ -1,0 +1,79 @@
+# Lessons Learned & Presentations Indexer Guide
+
+An offline, zero-backend **Lessons Learned & Presentations** knowledge base (`lessons-learned.html`) backed by `data/lessons_catalog.js` and `data/lessons_catalog_ai.json`. Works over `file://`, Windows mapped/UNC shares, corporate intranets, and GitHub Pages with zero third-party CDNs.
+
+---
+
+## 1. Configuring the Target Folder & UNC Path
+
+Edit the top of `scripts/run_indexer.bat` (or create an optional `scripts/lessons_config.json`):
+
+### Option A — Edit `scripts/run_indexer.bat` (Recommended for Windows)
+```bat
+set "SOURCE_DIR=\\fileserver\Engineering\Presentations"
+set "BASE_UNC_PATH=\\fileserver\Engineering\Presentations"
+```
+
+### Option B — Optional `scripts/lessons_config.json`
+```json
+{
+  "source_dir": "\\\\fileserver\\Engineering\\Presentations",
+  "base_unc_path": "\\\\fileserver\\Engineering\\Presentations",
+  "output_dir": "./data",
+  "contributions_dir": "\\\\fileserver\\Engineering\\Presentations\\_contributions"
+}
+```
+
+### Option C — In-Browser Settings (`Settings / UNC`)
+Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UNC Path stored locally in the browser (applied immediately when scanning folders or copying UNC paths).
+
+---
+
+## 2. Running the Indexer (`.pptx`, `.docx`, `.pdf`)
+
+- **Windows Double-Click:** Run [`scripts/run_indexer.bat`](./scripts/run_indexer.bat)
+- **CLI (Windows / Linux / macOS):**
+  ```bash
+  python3 scripts/lessons_indexer.py \
+    --source "/path/to/Presentations" \
+    --unc-base "\\\\fileserver\\Engineering\\Presentations"
+  ```
+
+### What the Python Indexer Does
+1. Crawls `--source` recursively for `.pptx`, `.docx`, and `.pdf` (ignoring `~$*` Office temp locks and `_contributions/_processed` folders).
+2. Computes the SHA-256 `file_hash` of every file so **moving or renaming a presentation never orphans its metadata**.
+3. Extracts full slide/page text using **Python standard library only** (`zipfile` + `xml.etree.ElementTree`) for `.pptx` and `.docx` (plus optional `pypdf` / `PyPDF2` / `fitz` for `.pdf`, falling back cleanly if uninstalled).
+4. Reads and merges any pending JSON edits in `<SOURCE_DIR>/_contributions/*.json`, then moves processed contribution files to `_contributions/_processed/`.
+5. Preserves verified metadata on unchanged hashes and marks new files `status: "needs_metadata"`.
+6. Outputs two synchronized catalog files:
+   - `data/lessons_catalog.js` (`window.LESSONS_CATALOG = ...` for zero-server `file://` loading)
+   - `data/lessons_catalog_ai.json` (cleanly formatted JSON ready for LLM batch summarization)
+
+---
+
+## 3. Manual In-Browser Scanning & Multi-User Editing
+
+1. Open `lessons-learned.html` directly from disk or HTTP.
+2. Click **Scan Folder for New Files** in the top bar and pick the network presentation folder (`window.showDirectoryPicker`, with `<input webkitdirectory>` fallback).
+3. Any newly discovered `.pptx` / `.pdf` / `.docx` files appear immediately in the **Needs Metadata** banner/queue.
+4. Click **Edit / Add Metadata** on a card:
+   - Click **Copy Prompt for AI** to copy the extracted slide/page text and exact JSON schema to your clipboard.
+   - Paste the prompt into your approved internal/work LLM, copy its JSON response, paste into **Paste AI JSON**, and click **Apply AI JSON**.
+   - Review fields and click **Save Metadata**:
+     - If directory write access was granted, writes `<file_hash>_<timestamp>.json` directly into `_contributions/`.
+     - Otherwise downloads `<file_hash>_<timestamp>.json` so you can drop it into `_contributions/`.
+5. On the next run of `scripts/run_indexer.bat`, all team contributions in `_contributions/` are automatically merged and archived without overwrite conflicts.
+
+---
+
+## 4. Schema Reference (`records[file_hash]`)
+
+| Field | Source | Description |
+| --- | --- | --- |
+| `file_hash` | Auto (SHA-256) | Stable primary key surviving file moves/renames |
+| `filename`, `relative_path`, `unc_path` | Auto | File name, repo-relative path, and copyable Windows UNC path |
+| `file_type`, `modified_date` | Auto | `pptx` \| `pdf` \| `docx` and ISO 8601 timestamp |
+| `extracted_text` | Auto | Array of `{ slide_or_page, text }` objects |
+| `title`, `category`, `program_or_system`, `topic_or_component` | User / AI | Core catalog filters |
+| `root_cause`, `key_takeaway`, `ai_summary`, `tags`, `contributor` | User / AI | Searchable engineering lessons & keywords |
+| `status` | User / Auto | `"verified"` or `"needs_metadata"` |

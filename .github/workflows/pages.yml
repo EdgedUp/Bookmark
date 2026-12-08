@@ -28,8 +28,8 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site
-          cp index.html "DLA MilSpec Finder.html" ce-quiz.html precap-3d-sim.html wirebond-3d-lab.html xray-3d-lab.html manifest.json sw.js _site/
-          cp -r "DLA MilSpec Finder_files" assets ecad-cross-probe _site/
+          cp index.html "DLA MilSpec Finder.html" ce-quiz.html lessons-learned.html precap-3d-sim.html wirebond-3d-lab.html xray-3d-lab.html manifest.json sw.js _site/
+          cp -r "DLA MilSpec Finder_files" assets ecad-cross-probe data _site/
       - name: Verify staged site matches sw.js manifest
         run: |
           node -e '

@@ -845,8 +845,12 @@ main { max-width: 1340px; margin: 0 auto; padding: 18px 24px 56px; }
   grid-column: 1 / -1;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .nav-menu-footer .nav-menu-link {
+  flex: 1 1 200px;
   background: var(--surface);
   border-color: var(--line);
 }
