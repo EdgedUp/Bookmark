@@ -63,8 +63,8 @@
       </div>
       <div class="ll-settings-grid">
         <label class="ll-field">
-          <span>Base Windows UNC Path</span>
-          <input id="llUncBaseInput" type="text" placeholder="\\fileserver\Engineering\Presentations" autocomplete="off">
+          <span>Base Folder or Windows UNC Path</span>
+          <input id="llUncBaseInput" type="text" placeholder="\\fileserver\Engineering\Presentations or F:\Presentations" autocomplete="off">
         </label>
         <div class="ll-settings-actions">
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
@@ -81,6 +81,17 @@
       <div class="ll-scan-help-actions">
         <button id="llCompatScanInlineBtn" class="saved-link-add" type="button">Use Compat Drive / Share Picker</button>
         <button id="llDismissScanHelpBtn" class="export-button" type="button" aria-label="Dismiss scan help">Dismiss</button>
+      </div>
+    </section>
+
+    <section id="llOpenHelpBanner" class="ll-open-help-banner ll-scan-help-banner" role="region" aria-label="Open Local or Network Share File Help" hidden>
+      <div class="ll-scan-help-copy">
+        <strong>Browser security blocks direct local/network links from web pages &mdash; path copied to clipboard</strong>
+        <p>Copied <code id="llOpenHelpPath"></code>. Press <strong>Win+R &rarr; Ctrl+V &rarr; Enter</strong> (or paste into Windows Explorer), <strong>or</strong> scan/drop that folder once so <strong>Open File</strong> launches directly from the browser.</p>
+      </div>
+      <div class="ll-scan-help-actions">
+        <button id="llOpenHelpCompatBtn" class="saved-link-add" type="button">Browse Drive / Share to Open Directly</button>
+        <button id="llDismissOpenHelpBtn" class="export-button" type="button" aria-label="Dismiss open file help">Dismiss</button>
       </div>
     </section>
 
@@ -176,6 +187,7 @@
         <div class="ll-file-info-row">
           <strong id="llEditorFileName">—</strong>
           <span id="llEditorFileMeta" class="ll-meta-chip">—</span>
+          <div id="llEditorOpenSlot" class="ll-editor-open-slot"></div>
         </div>
         <div class="ll-file-info-sub">
           <code id="llEditorHash" title="SHA-256 content hash (primary key)">—</code>
@@ -269,6 +281,32 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Document / Slide Preview Modal -->
+  <div id="llPreviewModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llPreviewTitle" hidden>
+    <div class="ll-modal ll-preview-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">DOCUMENT &amp; SLIDE PREVIEW · ZERO-SERVER</p>
+          <h2 id="llPreviewTitle">—</h2>
+          <p id="llPreviewMeta" class="ll-catalog-meta">—</p>
+        </div>
+        <button id="llClosePreviewBtn" class="command-palette-close" type="button" aria-label="Close presentation preview">Esc</button>
+      </div>
+
+      <div class="ll-preview-toolbar">
+        <div class="ll-preview-actions">
+          <div id="llPreviewOpenSlot"></div>
+          <button id="llPreviewCopyPathBtn" class="export-button" type="button">Copy Path</button>
+          <button id="llPreviewEditBtn" class="export-button" type="button">Edit Metadata</button>
+        </div>
+        <span id="llPreviewUncPath" class="ll-preview-unc">—</span>
+      </div>
+
+      <div id="llPreviewSummaryBox" class="ll-preview-summary" hidden></div>
+      <div id="llPreviewContent" class="ll-preview-content"></div>
     </div>
   </div>
 

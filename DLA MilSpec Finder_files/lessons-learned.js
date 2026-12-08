@@ -172,6 +172,84 @@
     return base + '\\' + rel;
   }
 
+  function getMimeTypeForFileType(fileType) {
+    var ext = String(fileType || '').trim().toLowerCase().replace(/^\./, '');
+    if (ext === 'pdf') return 'application/pdf';
+    if (ext === 'pptx') return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return 'application/octet-stream';
+  }
+
+  function buildFileUrl(pathStr) {
+    var s = String(pathStr || '').trim();
+    if (!s) return '';
+    if (/^(?:javascript|data|vbscript):/i.test(s)) return '';
+    if (/^https?:\/\//i.test(s) || /^file:\/\//i.test(s)) return s;
+
+    var uncMatch = /^\\\\([^\\/]+)[\\/](.+)$/.exec(s);
+    if (uncMatch) {
+      var host = uncMatch[1];
+      var uncParts = uncMatch[2].split(/[\\/]+/).filter(Boolean).map(encodeURIComponent);
+      return uncParts.length ? ('file://' + host + '/' + uncParts.join('/')) : ('file://' + host);
+    }
+
+    var drvMatch = /^([a-zA-Z]):[\\/](.*)$/.exec(s);
+    if (drvMatch) {
+      var drive = drvMatch[1].toUpperCase();
+      var drvParts = drvMatch[2].split(/[\\/]+/).filter(Boolean).map(encodeURIComponent);
+      return 'file:///' + drive + ':/' + drvParts.join('/');
+    }
+
+    var posixMatch = /^\/(.+)$/.exec(s);
+    if (posixMatch) {
+      var posixParts = posixMatch[1].split(/\/+/).filter(Boolean).map(encodeURIComponent);
+      return 'file:///' + posixParts.join('/');
+    }
+
+    return '';
+  }
+
+  function resolveOpenAction(rec, options) {
+    var opts = options || {};
+    var r = rec || {};
+    var hasLiveFile = Boolean(opts.hasLiveFile);
+    var pageProtocol = String(opts.pageProtocol || '').toLowerCase();
+    var rawPath = String(r.unc_path || '').trim();
+    var fileType = String(r.file_type || '').trim().toLowerCase();
+
+    if (hasLiveFile) {
+      return {
+        mode: 'live_blob',
+        url: '',
+        label: fileType === 'pdf' ? 'Open PDF ↗' : 'Open File ↗',
+        hint: 'Opens directly from the folder scanned in this session.'
+      };
+    }
+    if (/^https?:\/\//i.test(rawPath)) {
+      return {
+        mode: 'http_url',
+        url: rawPath,
+        label: 'Open File ↗',
+        hint: 'Opens hosted presentation link in a new tab.'
+      };
+    }
+    var directUrl = buildFileUrl(rawPath);
+    if (pageProtocol === 'file:' && directUrl) {
+      return {
+        mode: 'file_url',
+        url: directUrl,
+        label: 'Open File ↗',
+        hint: 'Opens directly via local/UNC file:// link.'
+      };
+    }
+    return {
+      mode: 'copy_guided',
+      url: directUrl,
+      label: 'Open File',
+      hint: 'Browsers block direct file:// links from web pages. Copies path for Win+R, or scan your folder once to open directly.'
+    };
+  }
+
   function normalizeTags(rawTags) {
     var list = Array.isArray(rawTags)
       ? rawTags.map(function (t) { return String(t || '').trim(); })
@@ -481,9 +559,14 @@
     var toastTimer = null;
     var activeDirHandle = null;
     var activeEditingHash = '';
+    var activePreviewHash = '';
+    var liveFileMap = {};
+    var liveHandleMap = {};
+    var activeBlobUrls = {};
 
     var baseCatalog = normalizeCatalog(root.LESSONS_CATALOG || {});
-    var customUncBase = loadStoredUnc() || baseCatalog.base_unc_path || '\\\\fileserver\\Engineering\\Presentations';
+    var storedUncBase = loadStoredUnc();
+    var customUncBase = storedUncBase || baseCatalog.base_unc_path || '\\\\fileserver\\Engineering\\Presentations';
     var localOverlay = loadStoredOverlay();
     var state = buildLiveRecords();
 
@@ -532,6 +615,13 @@
           map[h] = normalizeRecord(ov, h);
         }
       });
+      if (storedUncBase) {
+        Object.keys(map).forEach(function (h) {
+          if (map[h].relative_path) {
+            map[h].unc_path = buildUncPath(storedUncBase, map[h].relative_path);
+          }
+        });
+      }
       return map;
     }
 
@@ -586,6 +676,179 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    function showOpenHelpBanner(pathText) {
+      var banner = document.getElementById('llOpenHelpBanner');
+      var pathEl = document.getElementById('llOpenHelpPath');
+      if (pathEl) pathEl.textContent = String(pathText || '');
+      if (banner) banner.hidden = false;
+    }
+
+    function hideOpenHelpBanner() {
+      var banner = document.getElementById('llOpenHelpBanner');
+      if (banner) banner.hidden = true;
+    }
+
+    function bindLiveFile(hash, fileObj, fileHandle) {
+      if (!hash) return;
+      if (fileObj) liveFileMap[hash] = fileObj;
+      if (fileHandle) liveHandleMap[hash] = fileHandle;
+      if (activeBlobUrls[hash]) {
+        try { URL.revokeObjectURL(activeBlobUrls[hash]); } catch (_e) { /* ignore */ }
+        delete activeBlobUrls[hash];
+      }
+    }
+
+    function getLiveBlobUrl(rec) {
+      if (!rec || !rec.file_hash) return Promise.resolve('');
+      var hash = rec.file_hash;
+      if (activeBlobUrls[hash]) return Promise.resolve(activeBlobUrls[hash]);
+      var handle = liveHandleMap[hash];
+      var filePromise = handle && typeof handle.getFile === 'function'
+        ? handle.getFile().catch(function () { return liveFileMap[hash] || null; })
+        : Promise.resolve(liveFileMap[hash] || null);
+      return filePromise.then(function (fileObj) {
+        if (!fileObj) return '';
+        var expectedMime = getMimeTypeForFileType(rec.file_type);
+        if (typeof Blob !== 'undefined' && fileObj instanceof Blob) {
+          var typedBlob = (expectedMime && fileObj.type !== expectedMime && typeof fileObj.slice === 'function')
+            ? fileObj.slice(0, fileObj.size, expectedMime)
+            : fileObj;
+          var url = URL.createObjectURL(typedBlob);
+          activeBlobUrls[hash] = url;
+          return url;
+        }
+        if (typeof fileObj.arrayBuffer === 'function') {
+          return fileObj.arrayBuffer().then(function (buf) {
+            var blob = new Blob([buf], { type: expectedMime });
+            var url = URL.createObjectURL(blob);
+            activeBlobUrls[hash] = url;
+            return url;
+          });
+        }
+        return '';
+      }).catch(function () {
+        return '';
+      });
+    }
+
+    function openRecordFile(rec) {
+      if (!rec) return Promise.resolve();
+      var hasLive = Boolean(liveFileMap[rec.file_hash] || liveHandleMap[rec.file_hash]);
+      var pageProtocol = typeof window !== 'undefined' && window.location ? window.location.protocol : '';
+      var action = resolveOpenAction(rec, { hasLiveFile: hasLive, pageProtocol: pageProtocol });
+
+      if (action.mode === 'live_blob') {
+        return getLiveBlobUrl(rec).then(function (blobUrl) {
+          if (!blobUrl) {
+            var fallbackPath = rec.unc_path || rec.relative_path || rec.filename;
+            copyText(fallbackPath, 'File handle expired — copied path to clipboard.');
+            showOpenHelpBanner(fallbackPath);
+            return;
+          }
+          if (rec.file_type === 'pdf') {
+            var opened = null;
+            try { opened = window.open(blobUrl, '_blank', 'noopener'); } catch (_e) { opened = null; }
+            if (!opened) {
+              var aPdf = document.createElement('a');
+              aPdf.href = blobUrl;
+              aPdf.target = '_blank';
+              aPdf.rel = 'noopener';
+              document.body.appendChild(aPdf);
+              aPdf.click();
+              document.body.removeChild(aPdf);
+            }
+            showToast('Opened "' + (rec.filename || rec.title) + '" in a new tab.');
+          } else {
+            var aDoc = document.createElement('a');
+            aDoc.href = blobUrl;
+            aDoc.download = rec.filename || rec.title || 'presentation';
+            document.body.appendChild(aDoc);
+            aDoc.click();
+            document.body.removeChild(aDoc);
+            showToast('Opening "' + (rec.filename || rec.title) + '" — click the file in your downloads bar if PowerPoint/Word does not launch automatically.');
+          }
+        });
+      }
+
+      if (action.mode === 'http_url' || action.mode === 'file_url') {
+        if (action.mode === 'http_url') {
+          var openedHttp = null;
+          try { openedHttp = window.open(action.url, '_blank', 'noopener,noreferrer'); } catch (_e) { openedHttp = null; }
+          if (openedHttp) return Promise.resolve();
+        }
+        var aLink = document.createElement('a');
+        aLink.href = action.url;
+        aLink.target = '_blank';
+        aLink.rel = action.mode === 'http_url' ? 'noopener noreferrer' : 'noopener';
+        document.body.appendChild(aLink);
+        aLink.click();
+        document.body.removeChild(aLink);
+        return Promise.resolve();
+      }
+
+      var targetPath = rec.unc_path || rec.relative_path || rec.filename;
+      showOpenHelpBanner(targetPath);
+      return copyText(
+        targetPath,
+        'Copied path — press Win+R, Ctrl+V, Enter to open in Windows, or click "Browse Drive / Share" once to open files directly.'
+      );
+    }
+
+    function createOpenFileControl(rec, extraClass) {
+      var hasLive = Boolean(rec && (liveFileMap[rec.file_hash] || liveHandleMap[rec.file_hash]));
+      var pageProtocol = typeof window !== 'undefined' && window.location ? window.location.protocol : '';
+      var action = resolveOpenAction(rec, { hasLiveFile: hasLive, pageProtocol: pageProtocol });
+      var cls = extraClass ? (' ' + extraClass) : '';
+
+      if ((action.mode === 'file_url' || action.mode === 'http_url') && action.url) {
+        var anchor = el('a', 'saved-link-add ll-open-file-btn' + cls, action.label);
+        anchor.href = action.url;
+        anchor.target = '_blank';
+        anchor.rel = action.mode === 'http_url' ? 'noopener noreferrer' : 'noopener';
+        anchor.title = action.hint;
+        return anchor;
+      }
+
+      var baseClass = action.mode === 'live_blob'
+        ? 'saved-link-add is-live-file ll-open-file-btn'
+        : 'export-button ll-open-file-btn';
+      var btn = el('button', baseClass + cls, action.label);
+      btn.type = 'button';
+      btn.title = action.hint;
+      btn.addEventListener('click', function () {
+        openRecordFile(rec);
+      });
+      return btn;
+    }
+
+    function appendHighlightedText(parentEl, text, query) {
+      var str = String(text || '');
+      var q = String(query || '').trim();
+      if (!q) {
+        parentEl.appendChild(document.createTextNode(str));
+        return;
+      }
+      var lowStr = str.toLowerCase();
+      var lowQ = q.toLowerCase();
+      var pos = 0;
+      var idx = lowStr.indexOf(lowQ);
+      if (idx === -1) {
+        parentEl.appendChild(document.createTextNode(str));
+        return;
+      }
+      while (idx !== -1) {
+        if (idx > pos) {
+          parentEl.appendChild(document.createTextNode(str.slice(pos, idx)));
+        }
+        parentEl.appendChild(el('mark', 'll-highlight', str.slice(idx, idx + q.length)));
+        pos = idx + q.length;
+        idx = lowStr.indexOf(lowQ, pos);
+      }
+      if (pos < str.length) {
+        parentEl.appendChild(document.createTextNode(str.slice(pos)));
+      }
     }
 
     // Theme Sync (global across DLA MilSpec Finder pages)
@@ -724,7 +987,15 @@
         top.appendChild(stBadge);
         card.appendChild(top);
 
-        card.appendChild(el('h3', 'll-card-title', rec.title));
+        var titleHeading = el('h3', 'll-card-title');
+        var titleBtn = el('button', 'll-card-title-btn', rec.title);
+        titleBtn.type = 'button';
+        titleBtn.title = 'Preview slides / document & lesson details';
+        titleBtn.addEventListener('click', function () {
+          openPreviewModal(rec.file_hash);
+        });
+        titleHeading.appendChild(titleBtn);
+        card.appendChild(titleHeading);
 
         var subParts = [];
         if (rec.program_or_system) subParts.push('Program: ' + rec.program_or_system);
@@ -774,6 +1045,15 @@
         footer.appendChild(el('span', 'll-card-contrib', rec.contributor ? ('By ' + rec.contributor) : (rec.modified_date ? ('Modified ' + rec.modified_date.slice(0, 10)) : rec.filename)));
 
         var actions = el('div', 'll-card-actions');
+        actions.appendChild(createOpenFileControl(rec));
+
+        var previewBtn = el('button', 'export-button ll-preview-btn', 'Preview');
+        previewBtn.type = 'button';
+        previewBtn.addEventListener('click', function () {
+          openPreviewModal(rec.file_hash);
+        });
+        actions.appendChild(previewBtn);
+
         var uncBtn = el('button', 'export-button ll-copy-unc-btn', 'Copy UNC Path');
         uncBtn.type = 'button';
         uncBtn.addEventListener('click', function () {
@@ -795,6 +1075,104 @@
       grid.appendChild(frag);
     }
 
+    // Document / Slide Preview Modal
+    function openPreviewModal(fileHash) {
+      var rec = state[fileHash];
+      var modal = document.getElementById('llPreviewModal');
+      if (!rec || !modal) return;
+      activePreviewHash = fileHash;
+
+      document.getElementById('llPreviewTitle').textContent = rec.title || rec.filename;
+      var metaParts = [(rec.file_type || 'FILE').toUpperCase()];
+      if (rec.extracted_text && rec.extracted_text.length) {
+        metaParts.push(rec.extracted_text.length + ' slide/pages');
+      }
+      if (rec.program_or_system) metaParts.push(rec.program_or_system);
+      if (rec.category) metaParts.push(rec.category);
+      document.getElementById('llPreviewMeta').textContent = metaParts.join(' · ');
+
+      var uncSpan = document.getElementById('llPreviewUncPath');
+      var displayPath = rec.unc_path || rec.relative_path || rec.filename;
+      uncSpan.textContent = displayPath;
+      uncSpan.title = displayPath;
+
+      var openSlot = document.getElementById('llPreviewOpenSlot');
+      if (openSlot) {
+        openSlot.replaceChildren();
+        openSlot.appendChild(createOpenFileControl(rec, 'll-preview-open-btn'));
+      }
+
+      var sumBox = document.getElementById('llPreviewSummaryBox');
+      sumBox.replaceChildren();
+      var hasSummaryRows = Boolean(rec.key_takeaway || rec.root_cause || rec.ai_summary);
+      sumBox.hidden = !hasSummaryRows;
+      if (rec.key_takeaway) {
+        var pTake = el('p');
+        pTake.appendChild(el('strong', null, 'Key Takeaway: '));
+        pTake.appendChild(document.createTextNode(rec.key_takeaway));
+        sumBox.appendChild(pTake);
+      }
+      if (rec.root_cause) {
+        var pRoot = el('p');
+        pRoot.appendChild(el('strong', null, 'Root Cause: '));
+        pRoot.appendChild(document.createTextNode(rec.root_cause));
+        sumBox.appendChild(pRoot);
+      }
+      if (rec.ai_summary) {
+        var pSum = el('p');
+        pSum.appendChild(el('strong', null, 'Summary: '));
+        pSum.appendChild(document.createTextNode(rec.ai_summary));
+        sumBox.appendChild(pSum);
+      }
+
+      var contentEl = document.getElementById('llPreviewContent');
+      contentEl.replaceChildren();
+
+      var isLivePdf = rec.file_type === 'pdf' && Boolean(liveFileMap[rec.file_hash] || liveHandleMap[rec.file_hash]);
+      if (isLivePdf) {
+        getLiveBlobUrl(rec).then(function (blobUrl) {
+          if (!blobUrl || activePreviewHash !== rec.file_hash) return;
+          var frame = document.createElement('iframe');
+          frame.className = 'll-pdf-frame';
+          frame.title = (rec.title || rec.filename || 'PDF') + ' preview';
+          frame.src = blobUrl;
+          contentEl.insertBefore(frame, contentEl.firstChild);
+        });
+      }
+
+      var activeQuery = (document.getElementById('llSearchInput') && document.getElementById('llSearchInput').value) || '';
+      if (rec.extracted_text && rec.extracted_text.length) {
+        var slidesWrap = el('div', 'll-preview-slides');
+        rec.extracted_text.forEach(function (pg) {
+          var item = el('div', 'll-extract-page');
+          item.appendChild(el('strong', null, 'Slide / Page ' + pg.slide_or_page));
+          appendHighlightedText(item, pg.text || '', activeQuery);
+          slidesWrap.appendChild(item);
+        });
+        contentEl.appendChild(slidesWrap);
+      } else if (!isLivePdf) {
+        var emptyBox = el('div', 'll-preview-empty');
+        emptyBox.appendChild(document.createTextNode('No cached slide/page text yet. Click '));
+        emptyBox.appendChild(el('strong', null, 'Open File'));
+        emptyBox.appendChild(document.createTextNode(' above to view the file directly, or run '));
+        emptyBox.appendChild(el('code', null, 'scripts/run_indexer.bat'));
+        emptyBox.appendChild(document.createTextNode(' to extract searchable slide/page text.'));
+        contentEl.appendChild(emptyBox);
+      }
+
+      modal.hidden = false;
+      var closeBtn = document.getElementById('llClosePreviewBtn');
+      if (closeBtn) closeBtn.focus();
+    }
+
+    function closePreviewModal() {
+      var modal = document.getElementById('llPreviewModal');
+      if (modal) modal.hidden = true;
+      activePreviewHash = '';
+      var contentEl = document.getElementById('llPreviewContent');
+      if (contentEl) contentEl.replaceChildren();
+    }
+
     // Metadata Editor Modal
     function openEditorModal(fileHash) {
       var rec = state[fileHash];
@@ -803,6 +1181,11 @@
       var modal = document.getElementById('llEditorModal');
       document.getElementById('llEditorFileName').textContent = rec.filename || rec.title;
       document.getElementById('llEditorFileMeta').textContent = (rec.file_type || 'FILE').toUpperCase() + ' · ' + (rec.extracted_text ? rec.extracted_text.length : 0) + ' slide/pages';
+      var editorOpenSlot = document.getElementById('llEditorOpenSlot');
+      if (editorOpenSlot) {
+        editorOpenSlot.replaceChildren();
+        editorOpenSlot.appendChild(createOpenFileControl(rec, 'll-editor-open-btn'));
+      }
       document.getElementById('llEditorHash').textContent = 'SHA-256: ' + rec.file_hash;
       document.getElementById('llEditorUncPath').textContent = 'UNC: ' + rec.unc_path;
 
@@ -966,13 +1349,16 @@
           var matchedByRel = byRel[relKey];
           var matchedByMeta = byNameMeta[(item.file.name + '|' + fileModIso).toLowerCase()];
           if (matchedByRel && (!matchedByRel.modified_date || matchedByRel.modified_date === fileModIso)) {
+            bindLiveFile(matchedByRel.file_hash, item.file, item.handle);
             return;
           }
           if (matchedByMeta && matchedByMeta.relative_path === item.relPath) {
+            bindLiveFile(matchedByMeta.file_hash, item.file, item.handle);
             return;
           }
 
           return computeFileSha256(item.file).then(function (hash) {
+            bindLiveFile(hash, item.file, item.handle);
             var existing = state[hash];
             if (existing) {
               var nextExisting = normalizeRecord(Object.assign({}, existing, {
@@ -1005,11 +1391,12 @@
           });
         });
       }, Promise.resolve()).then(function () {
+        hideOpenHelpBanner();
         saveStoredOverlay();
         renderCards();
         showToast(
           'Scanned ' + fileItems.length + ' file(s): ' + newCount + ' new Need Metadata, ' +
-          updatedPathCount + ' moved/renamed.'
+          updatedPathCount + ' moved/renamed. Click "Open File" on scanned cards to open directly.'
         );
       });
     }
@@ -1030,7 +1417,7 @@
           }
           if (entry.kind === 'file' && SUPPORTED_EXT_RE.test(entry.name)) {
             return entry.getFile().then(function (fileObj) {
-              outList.push({ relPath: rel, file: fileObj });
+              outList.push({ relPath: rel, file: fileObj, handle: entry });
             }).then(nextStep);
           }
           return nextStep();
@@ -1246,14 +1633,18 @@
     });
     document.getElementById('llSaveUncBtn').addEventListener('click', function () {
       customUncBase = document.getElementById('llUncBaseInput').value.trim() || '\\\\fileserver\\Engineering\\Presentations';
+      storedUncBase = customUncBase;
       saveStoredUnc(customUncBase);
       Object.keys(state).forEach(function (h) {
         if (state[h].relative_path) {
-          state[h].unc_path = buildUncPath(customUncBase, state[h].relative_path);
+          var nextUnc = buildUncPath(customUncBase, state[h].relative_path);
+          state[h].unc_path = nextUnc;
+          if (localOverlay[h]) localOverlay[h].unc_path = nextUnc;
         }
       });
+      saveStoredOverlay();
       renderCards();
-      showToast('Updated Base UNC Path across live catalog.');
+      showToast('Updated Base Folder / UNC Path across live catalog.');
     });
     document.getElementById('llClearLocalOverlayBtn').addEventListener('click', function () {
       localOverlay = {};
@@ -1262,6 +1653,16 @@
       renderCards();
       showToast('Cleared browser-scanned overlay entries.');
     });
+
+    var openHelpCompatBtn = document.getElementById('llOpenHelpCompatBtn');
+    if (openHelpCompatBtn) {
+      openHelpCompatBtn.addEventListener('click', function () {
+        hideOpenHelpBanner();
+        openCompatDrivePicker();
+      });
+    }
+    var dismissOpenHelpBtn = document.getElementById('llDismissOpenHelpBtn');
+    if (dismissOpenHelpBtn) dismissOpenHelpBtn.addEventListener('click', hideOpenHelpBanner);
 
     document.getElementById('llOpenNeedsQueueBtn').addEventListener('click', function () {
       document.getElementById('llStatusFilter').value = 'needs_metadata';
@@ -1296,6 +1697,31 @@
       renderCards();
     });
 
+    var previewCopyPathBtn = document.getElementById('llPreviewCopyPathBtn');
+    if (previewCopyPathBtn) {
+      previewCopyPathBtn.addEventListener('click', function () {
+        var rec = state[activePreviewHash];
+        if (!rec) return;
+        copyText(rec.unc_path || rec.relative_path || rec.filename, 'Copied UNC path to clipboard — paste into Windows Explorer or Win+R.');
+      });
+    }
+    var previewEditBtn = document.getElementById('llPreviewEditBtn');
+    if (previewEditBtn) {
+      previewEditBtn.addEventListener('click', function () {
+        var hash = activePreviewHash;
+        closePreviewModal();
+        if (hash) openEditorModal(hash);
+      });
+    }
+    var closePreviewBtn = document.getElementById('llClosePreviewBtn');
+    if (closePreviewBtn) closePreviewBtn.addEventListener('click', closePreviewModal);
+    var previewModalEl = document.getElementById('llPreviewModal');
+    if (previewModalEl) {
+      previewModalEl.addEventListener('click', function (e) {
+        if (e.target === e.currentTarget) closePreviewModal();
+      });
+    }
+
     document.getElementById('llCopyAiPromptBtn').addEventListener('click', handleCopyAiPrompt);
     document.getElementById('llApplyAiJsonBtn').addEventListener('click', handleApplyAiJson);
     document.getElementById('llEditorForm').addEventListener('submit', handleSaveMetadata);
@@ -1305,11 +1731,25 @@
       if (e.target === e.currentTarget) closeEditorModal();
     });
     document.addEventListener('keydown', function (e) {
-      var modal = document.getElementById('llEditorModal');
-      if (e.key === 'Escape' && modal && !modal.hidden) {
+      if (e.key !== 'Escape') return;
+      var previewModal = document.getElementById('llPreviewModal');
+      if (previewModal && !previewModal.hidden) {
+        closePreviewModal();
+        return;
+      }
+      var editorModal = document.getElementById('llEditorModal');
+      if (editorModal && !editorModal.hidden) {
         closeEditorModal();
       }
     });
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', function () {
+        Object.keys(activeBlobUrls).forEach(function (h) {
+          try { URL.revokeObjectURL(activeBlobUrls[h]); } catch (_e) { /* ignore */ }
+        });
+      });
+    }
 
     renderCards();
     return {
@@ -1329,6 +1769,9 @@
     computeFileSha256: computeFileSha256,
     cleanTitleFromFilename: cleanTitleFromFilename,
     buildUncPath: buildUncPath,
+    getMimeTypeForFileType: getMimeTypeForFileType,
+    buildFileUrl: buildFileUrl,
+    resolveOpenAction: resolveOpenAction,
     normalizeTags: normalizeTags,
     flattenExtractedText: flattenExtractedText,
     normalizeRecord: normalizeRecord,

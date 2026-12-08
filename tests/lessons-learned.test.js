@@ -231,3 +231,64 @@ test('LessonsLearned extractRelativePathsFromFileList normalizes subfolder vs dr
     ['RootDeck.pptx', 'RootPdf.pdf', 'Failure_Analysis/SubDeck.pptx']
   );
 });
+
+test('LessonsLearned buildFileUrl and resolveOpenAction handle UNC, drive letters, HTTP URLs, unsafe URIs, and scan/protocol modes', () => {
+  assert.equal(Lessons.getMimeTypeForFileType('pdf'), 'application/pdf');
+  assert.equal(
+    Lessons.getMimeTypeForFileType('.pptx'),
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  );
+  assert.equal(
+    Lessons.getMimeTypeForFileType('docx'),
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
+
+  assert.equal(
+    Lessons.buildFileUrl('\\\\fileserver\\Engineering\\Presentations\\Folder #1\\Deck 2.pptx'),
+    'file://fileserver/Engineering/Presentations/Folder%20%231/Deck%202.pptx'
+  );
+  assert.equal(
+    Lessons.buildFileUrl('f:\\Presentations\\My Deck.pdf'),
+    'file:///F:/Presentations/My%20Deck.pdf'
+  );
+  assert.equal(
+    Lessons.buildFileUrl('/mnt/share/Reliability/Guide.pdf'),
+    'file:///mnt/share/Reliability/Guide.pdf'
+  );
+  assert.equal(
+    Lessons.buildFileUrl('https://sharepoint.corp.local/sites/EEE/Deck.pptx'),
+    'https://sharepoint.corp.local/sites/EEE/Deck.pptx'
+  );
+  assert.equal(Lessons.buildFileUrl('javascript:alert(1)'), '');
+  assert.equal(Lessons.buildFileUrl('data:text/html,<script>'), '');
+  assert.equal(Lessons.buildFileUrl('relative/path.pptx'), '');
+
+  const pdfRec = {
+    file_hash: 'a'.repeat(64),
+    file_type: 'pdf',
+    unc_path: '\\\\fileserver\\Engineering\\Presentations\\Guide.pdf'
+  };
+  assert.equal(
+    Lessons.resolveOpenAction(pdfRec, { hasLiveFile: true, pageProtocol: 'https:' }).mode,
+    'live_blob'
+  );
+  assert.equal(
+    Lessons.resolveOpenAction(pdfRec, { hasLiveFile: true, pageProtocol: 'https:' }).label,
+    'Open PDF ↗'
+  );
+  assert.equal(
+    Lessons.resolveOpenAction(
+      { file_type: 'pptx', unc_path: 'https://intranet.example.com/Deck.pptx' },
+      { hasLiveFile: false, pageProtocol: 'https:' }
+    ).mode,
+    'http_url'
+  );
+  const fileProtoAction = Lessons.resolveOpenAction(pdfRec, { hasLiveFile: false, pageProtocol: 'file:' });
+  assert.equal(fileProtoAction.mode, 'file_url');
+  assert.equal(fileProtoAction.url, 'file://fileserver/Engineering/Presentations/Guide.pdf');
+
+  const httpUncAction = Lessons.resolveOpenAction(pdfRec, { hasLiveFile: false, pageProtocol: 'https:' });
+  assert.equal(httpUncAction.mode, 'copy_guided');
+  assert.equal(httpUncAction.label, 'Open File');
+});
+

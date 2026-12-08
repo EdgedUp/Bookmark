@@ -67,6 +67,17 @@ Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UN
 
 ---
 
+## 3B. Opening & Previewing Files
+
+Every card (plus the Metadata Editor header and Preview modal toolbar) provides **Open File** and **Preview**:
+
+1. **Scanned / Dropped Session Files (Works over both HTTP and `file://`):** After clicking **Scan Folder for New Files**, **Browse Drive / Share**, or dragging/dropping folders onto the page, clicking **Open File** (or **Open PDF ↗**) launches the actual file directly via a temporary in-memory `blob:` handle. For `.pdf` files, **Preview** embeds the live PDF directly in an interactive viewer above extracted page text.
+2. **Opened Locally (`file://`):** When opening `lessons-learned.html` from disk or a Windows share, **Open File** renders a direct `file://` link to the UNC or mapped drive path (configurable under **Settings / UNC**).
+3. **HTTP / Hosted Web Shares:** When hosted on an intranet/GitHub Pages server without having scanned the folder yet, browsers block `file://` navigation from `http(s)://`. Clicking **Open File** automatically copies the UNC/drive path and shows a `Win+R` → `Ctrl+V` → `Enter` bar alongside a 1-click **Browse Drive / Share to Open Directly** button; URLs starting with `http://` or `https://` open directly in a new tab.
+4. **Slide / Page Text Preview:** Clicking **Preview** (or any presentation title) opens the full multi-slide/page extracted text reader with active search term highlighting—even when you don't have network share access handy.
+
+---
+
 ## 4. Schema Reference (`records[file_hash]`)
 
 | Field | Source | Description |

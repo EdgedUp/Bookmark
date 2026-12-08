@@ -21,20 +21,27 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
       readySelector: '#llCardsGrid .ll-card',
       viewport: { width: 1366, height: 900 }
     });
-    const fileOut = await fileSession.evalJs(`(() => ({
-      cardCount: document.querySelectorAll('#llCardsGrid .ll-card').length,
-      needsBannerText: document.getElementById('llNeedsQueueCount')?.textContent || '',
-      hasGlobalCatalog: Boolean(window.LESSONS_CATALOG && Object.keys(window.LESSONS_CATALOG.records || {}).length === 3)
-    }))()`);
+    const fileOut = await fileSession.evalJs(`(() => {
+      const openEl = document.querySelector('#llCardsGrid .ll-card .ll-open-file-btn');
+      return {
+        cardCount: document.querySelectorAll('#llCardsGrid .ll-card').length,
+        needsBannerText: document.getElementById('llNeedsQueueCount')?.textContent || '',
+        hasGlobalCatalog: Boolean(window.LESSONS_CATALOG && Object.keys(window.LESSONS_CATALOG.records || {}).length === 3),
+        firstOpenTag: openEl ? openEl.tagName : '',
+        firstOpenHref: openEl ? (openEl.getAttribute('href') || '') : ''
+      };
+    })()`);
     assert.equal(fileOut.hasGlobalCatalog, true);
     assert.equal(fileOut.cardCount, 3);
     assert.match(fileOut.needsBannerText, /1 file needs metadata/);
+    assert.equal(fileOut.firstOpenTag, 'A');
+    assert.match(fileOut.firstOpenHref, /^file:\/\/fileserver\/Engineering\/Presentations\//);
     assert.deepEqual(fileSession.runtimeErrors, [], `Unexpected file:// errors: ${fileSession.runtimeErrors.join('; ')}`);
   } finally {
     if (fileSession) await fileSession.close();
   }
 
-  // 2. Verify full interactive workflows over HTTP (Search, Filters, AI Paste-In, Save Contribution, Folder Scan, Theme)
+  // 2. Verify full interactive workflows over HTTP (Search, Filters, AI Paste-In, Save Contribution, Folder Scan, Theme, Open & Preview)
   const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
   let session = null;
   try {
@@ -220,6 +227,61 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
       await sleep(40);
       out.cardsAfterCompatScan = document.querySelectorAll('#llCardsGrid .ll-card').length;
 
+      // G. Open File guidance over HTTP, Preview Modal slide inspection, Live PDF Blob Open/Preview, and Base UNC update
+      const catalogCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /MLCC Flex Cracking/i.test(c.textContent || ''));
+      if (catalogCard) {
+        catalogCard.querySelector('.ll-open-file-btn').click();
+        await sleep(30);
+      }
+      out.openHelpVisibleAfterClick = !document.getElementById('llOpenHelpBanner')?.hidden;
+      out.openHelpPath = document.getElementById('llOpenHelpPath')?.textContent || '';
+      document.getElementById('llDismissOpenHelpBtn').click();
+      await sleep(20);
+      out.openHelpHiddenAfterDismiss = Boolean(document.getElementById('llOpenHelpBanner')?.hidden);
+
+      if (catalogCard) {
+        catalogCard.querySelector('.ll-preview-btn').click();
+        await sleep(40);
+      }
+      out.previewModalOpen = !document.getElementById('llPreviewModal')?.hidden;
+      out.previewSlidesCount = document.querySelectorAll('#llPreviewContent .ll-extract-page').length;
+      document.getElementById('llClosePreviewBtn').click();
+      await sleep(20);
+      out.previewModalClosed = Boolean(document.getElementById('llPreviewModal')?.hidden);
+
+      // Scan a live .pdf via compat input, open PDF blob, and preview live PDF iframe
+      const dtPdf = new DataTransfer();
+      dtPdf.items.add(new File(['%PDF-1.4\\n%test-pdf'], 'Live_DPA_Report.pdf', { type: 'application/pdf' }));
+      compatInput.files = dtPdf.files;
+      compatInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(140);
+
+      const livePdfCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Live DPA Report/i.test(c.textContent || ''));
+      out.livePdfButtonLabel = livePdfCard?.querySelector('.ll-open-file-btn')?.textContent || '';
+      window.__openedBlobUrls = [];
+      const origWindowOpen = window.open;
+      window.open = (u) => { window.__openedBlobUrls.push(String(u)); return {}; };
+      if (livePdfCard) {
+        livePdfCard.querySelector('.ll-open-file-btn').click();
+        await sleep(50);
+      }
+      window.open = origWindowOpen;
+      out.openedPdfBlobUrl = window.__openedBlobUrls[0] || '';
+
+      if (livePdfCard) {
+        livePdfCard.querySelector('.ll-preview-btn').click();
+        await sleep(80);
+      }
+      out.pdfFrameSrc = document.querySelector('#llPreviewContent iframe.ll-pdf-frame')?.getAttribute('src') || '';
+      document.getElementById('llClosePreviewBtn').click();
+      await sleep(20);
+
+      // Update Base Folder / UNC to F:\Presentations and verify live cards reflect it
+      document.getElementById('llUncBaseInput').value = 'F:\\\\Presentations';
+      document.getElementById('llSaveUncBtn').click();
+      await sleep(40);
+      out.updatedFirstUnc = document.querySelector('#llCardsGrid .ll-card .ll-unc-row')?.textContent || '';
+
       return out;
     })()`);
 
@@ -253,6 +315,16 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
     assert.equal(result.needsCountAfterCompatScan, '2');
     assert.equal(result.cardsAfterCompatScan, 5);
     assert.equal(result.helpBannerAfterCompatScan, true);
+    assert.equal(result.openHelpVisibleAfterClick, true);
+    assert.match(result.openHelpPath, /^\\\\fileserver\\/);
+    assert.equal(result.openHelpHiddenAfterDismiss, true);
+    assert.equal(result.previewModalOpen, true);
+    assert.equal(result.previewSlidesCount, 4);
+    assert.equal(result.previewModalClosed, true);
+    assert.equal(result.livePdfButtonLabel, 'Open PDF ↗');
+    assert.match(result.openedPdfBlobUrl, /^blob:/);
+    assert.match(result.pdfFrameSrc, /^blob:/);
+    assert.match(result.updatedFirstUnc, /^F:\\Presentations\\/);
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();
