@@ -22,6 +22,9 @@
       </span>
     </a>
     <div class="topbar-actions ll-topbar-actions">
+      <button id="llRescanSavedBtn" class="saved-link-add ll-rescan-btn" type="button" hidden title="1-click rescan of your remembered presentation folder">
+        <span aria-hidden="true">↻</span> <span id="llRescanSavedLabel">Rescan Saved Folder</span>
+      </button>
       <button id="llScanFolderBtn" class="saved-link-add ll-scan-btn" type="button" title="Select a specific folder (e.g. F:\Presentations) for direct read/write scanning">
         <span aria-hidden="true">⟳</span> Scan Folder for New Files
       </button>
@@ -69,6 +72,7 @@
         <div class="ll-settings-actions">
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
           <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
+          <button id="llForgetFolderBtn" class="export-button" type="button" hidden title="Remove remembered folder handle from browser IndexedDB">Forget Saved Folder</button>
         </div>
       </div>
     </section>

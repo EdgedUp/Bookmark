@@ -17,6 +17,162 @@
   var THEME_STORAGE_KEY = 'dla-milspec-theme-v1';
   var OVERLAY_STORAGE_KEY = 'dla_lessons_local_overlay_v1';
   var UNC_STORAGE_KEY = 'dla_lessons_unc_base_v1';
+  var HANDLE_DB_NAME = 'dla_lessons_dir_handles_v1';
+  var HANDLE_STORE_NAME = 'handles';
+  var HANDLE_KEY = 'active_folder';
+
+  function formatSavedFolderLabel(folderName) {
+    var clean = String(folderName || '').trim();
+    if (!clean) return 'Rescan Saved Folder';
+    var shortName = clean.length > 22 ? (clean.slice(0, 21) + '…') : clean;
+    return 'Rescan "' + shortName + '"';
+  }
+
+  function ensureDirectoryPermission(handle) {
+    if (!handle) return Promise.resolve({ granted: false, mode: 'denied' });
+    if (typeof handle.queryPermission !== 'function' && typeof handle.requestPermission !== 'function') {
+      return Promise.resolve({ granted: true, mode: 'readwrite' });
+    }
+    function checkMode(modeName) {
+      var q = typeof handle.queryPermission === 'function'
+        ? Promise.resolve(handle.queryPermission({ mode: modeName }))
+        : Promise.resolve('prompt');
+      return q.then(function (st) {
+        if (st === 'granted') return true;
+        if (typeof handle.requestPermission === 'function') {
+          return Promise.resolve(handle.requestPermission({ mode: modeName })).then(function (reqSt) {
+            return reqSt === 'granted';
+          });
+        }
+        return false;
+      });
+    }
+    return checkMode('readwrite').then(function (okRw) {
+      if (okRw) return { granted: true, mode: 'readwrite' };
+      return checkMode('read').then(function (okR) {
+        return okR ? { granted: true, mode: 'read' } : { granted: false, mode: 'denied' };
+      });
+    }).catch(function () {
+      return checkMode('read').then(function (okR) {
+        return okR ? { granted: true, mode: 'read' } : { granted: false, mode: 'denied' };
+      }).catch(function () {
+        return { granted: false, mode: 'denied' };
+      });
+    });
+  }
+
+  function createHandleStore(idbFactory) {
+    var factory = arguments.length ? idbFactory : (typeof indexedDB !== 'undefined' ? indexedDB : null);
+
+    function openDb() {
+      if (!factory || typeof factory.open !== 'function') return Promise.resolve(null);
+      return new Promise(function (resolve) {
+        try {
+          var req = factory.open(HANDLE_DB_NAME, 1);
+          req.onupgradeneeded = function (ev) {
+            var db = ev && ev.target ? ev.target.result : req.result;
+            if (db && db.objectStoreNames && !db.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+              db.createObjectStore(HANDLE_STORE_NAME);
+            }
+          };
+          req.onsuccess = function () {
+            resolve(req.result || null);
+          };
+          req.onerror = function () {
+            resolve(null);
+          };
+        } catch (_e) {
+          resolve(null);
+        }
+      });
+    }
+
+    return {
+      save: function (handle) {
+        if (!handle) return Promise.resolve(false);
+        return openDb().then(function (db) {
+          if (!db) return false;
+          return new Promise(function (resolve) {
+            try {
+              var tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+              var store = tx.objectStore(HANDLE_STORE_NAME);
+              var putReq = store.put(handle, HANDLE_KEY);
+              var settled = false;
+              function finish(val) {
+                if (settled) return;
+                settled = true;
+                try { if (typeof db.close === 'function') db.close(); } catch (_c) {}
+                resolve(val);
+              }
+              tx.oncomplete = function () { finish(true); };
+              tx.onabort = function () { finish(false); };
+              tx.onerror = function () { finish(false); };
+              if (putReq) {
+                putReq.onerror = function () { finish(false); };
+              }
+            } catch (_err) {
+              try { if (typeof db.close === 'function') db.close(); } catch (_c2) {}
+              resolve(false);
+            }
+          });
+        });
+      },
+      load: function () {
+        return openDb().then(function (db) {
+          if (!db) return null;
+          return new Promise(function (resolve) {
+            try {
+              var tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
+              var store = tx.objectStore(HANDLE_STORE_NAME);
+              var getReq = store.get(HANDLE_KEY);
+              var settled = false;
+              function finish(val) {
+                if (settled) return;
+                settled = true;
+                try { if (typeof db.close === 'function') db.close(); } catch (_c) {}
+                resolve(val);
+              }
+              getReq.onsuccess = function () { finish(getReq.result || null); };
+              getReq.onerror = function () { finish(null); };
+              tx.onabort = function () { finish(null); };
+              tx.onerror = function () { finish(null); };
+            } catch (_err) {
+              try { if (typeof db.close === 'function') db.close(); } catch (_c2) {}
+              resolve(null);
+            }
+          });
+        });
+      },
+      clear: function () {
+        return openDb().then(function (db) {
+          if (!db) return false;
+          return new Promise(function (resolve) {
+            try {
+              var tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+              var store = tx.objectStore(HANDLE_STORE_NAME);
+              var delReq = store.delete(HANDLE_KEY);
+              var settled = false;
+              function finish(val) {
+                if (settled) return;
+                settled = true;
+                try { if (typeof db.close === 'function') db.close(); } catch (_c) {}
+                resolve(val);
+              }
+              tx.oncomplete = function () { finish(true); };
+              tx.onabort = function () { finish(false); };
+              tx.onerror = function () { finish(false); };
+              if (delReq) {
+                delReq.onerror = function () { finish(false); };
+              }
+            } catch (_err) {
+              try { if (typeof db.close === 'function') db.close(); } catch (_c2) {}
+              resolve(false);
+            }
+          });
+        });
+      }
+    };
+  }
   var SUPPORTED_EXT_RE = /\.(pptx|pdf|docx)$/i;
   var IGNORED_DIRS = {
     _contributions: true,
@@ -558,6 +714,9 @@
     var currentThemePref = 'system';
     var toastTimer = null;
     var activeDirHandle = null;
+    var savedDirHandle = null;
+    var dirHandlePersisted = false;
+    var handleStore = createHandleStore(typeof indexedDB !== 'undefined' ? indexedDB : null);
     var activeEditingHash = '';
     var activePreviewHash = '';
     var liveFileMap = {};
@@ -1442,6 +1601,29 @@
       if (fallbackInput) fallbackInput.click();
     }
 
+    function syncSavedFolderUi(statusNote) {
+      var rescanBtn = document.getElementById('llRescanSavedBtn');
+      var rescanLabel = document.getElementById('llRescanSavedLabel');
+      var forgetBtn = document.getElementById('llForgetFolderBtn');
+      var connEl = document.getElementById('llFolderConnStatus');
+      if (savedDirHandle) {
+        var shortLabel = formatSavedFolderLabel(savedDirHandle.name);
+        if (rescanLabel) rescanLabel.textContent = shortLabel;
+        if (rescanBtn) {
+          rescanBtn.hidden = false;
+          rescanBtn.title = '1-click rescan of saved folder "' + (savedDirHandle.name || 'Saved Folder') + '" (re-binds Open File & detects new presentations)';
+        }
+        if (forgetBtn) forgetBtn.hidden = false;
+      } else {
+        if (rescanLabel) rescanLabel.textContent = 'Rescan Saved Folder';
+        if (rescanBtn) rescanBtn.hidden = true;
+        if (forgetBtn) forgetBtn.hidden = true;
+      }
+      if (connEl && statusNote) {
+        connEl.textContent = statusNote;
+      }
+    }
+
     function handleScanFolderClick() {
       if (typeof window.showDirectoryPicker === 'function') {
         window.showDirectoryPicker({ mode: 'readwrite' }).catch(function (err) {
@@ -1451,10 +1633,14 @@
           if (!handle) return;
           hideScanHelpBanner();
           activeDirHandle = handle;
-          var connEl = document.getElementById('llFolderConnStatus');
-          if (connEl) {
-            connEl.textContent = 'Connected folder: "' + handle.name + '" — saving edits writes JSON directly to _contributions/.';
-          }
+          savedDirHandle = handle;
+          syncSavedFolderUi('Connected folder: "' + handle.name + '" — saving edits writes JSON directly to _contributions/.');
+          handleStore.save(handle).then(function (persisted) {
+            dirHandlePersisted = persisted;
+            if (savedDirHandle === handle && persisted) {
+              syncSavedFolderUi('Connected folder: "' + handle.name + '" (saved for 1-click rescan across sessions) — saving edits writes JSON directly to _contributions/.');
+            }
+          });
           return walkDirectoryHandle(handle, '', []).then(ingestDiscoveredFiles);
         }).catch(function (err) {
           showScanHelpBanner();
@@ -1464,6 +1650,52 @@
       } else {
         openCompatDrivePicker();
       }
+    }
+
+    function handleRescanSavedFolderClick() {
+      if (!savedDirHandle) {
+        handleScanFolderClick();
+        return Promise.resolve();
+      }
+      var targetHandle = savedDirHandle;
+      return ensureDirectoryPermission(targetHandle).then(function (perm) {
+        if (!perm || !perm.granted) {
+          showToast('Permission to read "' + (targetHandle.name || 'saved folder') + '" was not granted. Click again to allow or choose another folder.');
+          return;
+        }
+        hideScanHelpBanner();
+        activeDirHandle = targetHandle;
+        syncSavedFolderUi(
+          'Rescanned folder: "' + (targetHandle.name || 'Saved Folder') + '"' +
+          (perm.mode === 'readwrite' ? ' — saving edits writes JSON directly to _contributions/.' : ' (read-only access).')
+        );
+        return walkDirectoryHandle(targetHandle, '', []).then(ingestDiscoveredFiles);
+      }).catch(function () {
+        showToast('Saved folder "' + (targetHandle.name || '') + '" could not be reached — check VPN/mapped drive or click "Scan Folder for New Files" to pick another folder.');
+      });
+    }
+
+    function handleForgetSavedFolderClick() {
+      savedDirHandle = null;
+      activeDirHandle = null;
+      dirHandlePersisted = false;
+      return handleStore.clear().then(function () {
+        syncSavedFolderUi('Zero-server mode active (catalog loaded from data/lessons_catalog.js). Scan a folder to enable direct _contributions JSON writes.');
+        showToast('Cleared saved folder from browser storage.');
+      });
+    }
+
+    function restoreSavedDirHandle() {
+      return handleStore.load().then(function (handle) {
+        if (!handle || savedDirHandle) return null;
+        savedDirHandle = handle;
+        dirHandlePersisted = true;
+        syncSavedFolderUi(
+          'Saved folder remembered: "' + (handle.name || 'Saved Folder') + '" — click "' +
+          formatSavedFolderLabel(handle.name) + '" in the top bar for 1-click rescan & live Open File access.'
+        );
+        return handle;
+      });
     }
 
     function handleFallbackDirChange(event) {
@@ -1575,6 +1807,8 @@
       setTheme(e.target.value);
     });
     document.getElementById('llScanFolderBtn').addEventListener('click', handleScanFolderClick);
+    var rescanSavedBtn = document.getElementById('llRescanSavedBtn');
+    if (rescanSavedBtn) rescanSavedBtn.addEventListener('click', handleRescanSavedFolderClick);
     document.getElementById('llFallbackDirInput').addEventListener('change', handleFallbackDirChange);
 
     var compatScanBtn = document.getElementById('llCompatScanBtn');
@@ -1653,6 +1887,8 @@
       renderCards();
       showToast('Cleared browser-scanned overlay entries.');
     });
+    var forgetFolderBtn = document.getElementById('llForgetFolderBtn');
+    if (forgetFolderBtn) forgetFolderBtn.addEventListener('click', handleForgetSavedFolderClick);
 
     var openHelpCompatBtn = document.getElementById('llOpenHelpCompatBtn');
     if (openHelpCompatBtn) {
@@ -1752,6 +1988,7 @@
     }
 
     renderCards();
+    restoreSavedDirHandle();
     return {
       refresh: renderCards,
       getState: function () { return state; }
@@ -1764,7 +2001,11 @@
     THEME_STORAGE_KEY: THEME_STORAGE_KEY,
     OVERLAY_STORAGE_KEY: OVERLAY_STORAGE_KEY,
     UNC_STORAGE_KEY: UNC_STORAGE_KEY,
+    HANDLE_DB_NAME: HANDLE_DB_NAME,
     DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
+    formatSavedFolderLabel: formatSavedFolderLabel,
+    ensureDirectoryPermission: ensureDirectoryPermission,
+    createHandleStore: createHandleStore,
     sha256Bytes: sha256Bytes,
     computeFileSha256: computeFileSha256,
     cleanTitleFromFilename: cleanTitleFromFilename,

@@ -292,3 +292,117 @@ test('LessonsLearned buildFileUrl and resolveOpenAction handle UNC, drive letter
   assert.equal(httpUncAction.label, 'Open File');
 });
 
+test('LessonsLearned formatSavedFolderLabel, ensureDirectoryPermission, and createHandleStore work safely across edge cases', async () => {
+  assert.equal(Lessons.formatSavedFolderLabel(''), 'Rescan Saved Folder');
+  assert.equal(Lessons.formatSavedFolderLabel('FA_Presentations'), 'Rescan "FA_Presentations"');
+  assert.equal(Lessons.formatSavedFolderLabel('Very_Long_Share_Folder_Name_Here'), 'Rescan "Very_Long_Share_Folde…"');
+
+  assert.deepEqual(await Lessons.ensureDirectoryPermission(null), { granted: false, mode: 'denied' });
+  assert.deepEqual(await Lessons.ensureDirectoryPermission({ name: 'StubDir' }), { granted: true, mode: 'readwrite' });
+  assert.deepEqual(
+    await Lessons.ensureDirectoryPermission({
+      queryPermission: async ({ mode }) => (mode === 'readwrite' ? 'granted' : 'prompt')
+    }),
+    { granted: true, mode: 'readwrite' }
+  );
+  assert.deepEqual(
+    await Lessons.ensureDirectoryPermission({
+      queryPermission: async () => 'prompt',
+      requestPermission: async ({ mode }) => (mode === 'readwrite' ? 'granted' : 'denied')
+    }),
+    { granted: true, mode: 'readwrite' }
+  );
+  assert.deepEqual(
+    await Lessons.ensureDirectoryPermission({
+      queryPermission: async () => 'prompt',
+      requestPermission: async ({ mode }) => (mode === 'read' ? 'granted' : 'denied')
+    }),
+    { granted: true, mode: 'read' }
+  );
+  assert.deepEqual(
+    await Lessons.ensureDirectoryPermission({
+      queryPermission: async () => { throw new Error('SecurityError'); },
+      requestPermission: async () => 'denied'
+    }),
+    { granted: false, mode: 'denied' }
+  );
+
+  // Missing indexedDB degrades safely
+  const noopStore = Lessons.createHandleStore(null);
+  assert.equal(await noopStore.save({ name: 'X' }), false);
+  assert.equal(await noopStore.load(), null);
+  assert.equal(await noopStore.clear(), false);
+
+  // Fake IDB supporting save / load / clear
+  const memDb = new Map();
+  const fakeIdb = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        const db = {
+          objectStoreNames: { contains: () => true },
+          close: () => {},
+          transaction() {
+            const tx = {};
+            const objStore = {
+              put(val, key) {
+                memDb.set(key, val);
+                queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+                return {};
+              },
+              get(key) {
+                const gReq = { result: memDb.get(key) };
+                queueMicrotask(() => gReq.onsuccess && gReq.onsuccess());
+                return gReq;
+              },
+              delete(key) {
+                memDb.delete(key);
+                queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+                return {};
+              }
+            };
+            tx.objectStore = () => objStore;
+            return tx;
+          }
+        };
+        req.result = db;
+        if (req.onsuccess) req.onsuccess();
+      });
+      return req;
+    }
+  };
+  const store = Lessons.createHandleStore(fakeIdb);
+  const fakeHandle = { name: 'Engineering_Decks' };
+  assert.equal(await store.save(fakeHandle), true);
+  assert.equal(await store.load(), fakeHandle);
+  assert.equal(await store.clear(), true);
+  assert.equal(await store.load(), null);
+
+  // DataCloneError during put resolves false cleanly
+  const cloneFailIdb = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        req.result = {
+          objectStoreNames: { contains: () => true },
+          close: () => {},
+          transaction() {
+            return {
+              objectStore() {
+                return {
+                  put() { throw new Error('DataCloneError'); }
+                };
+              }
+            };
+          }
+        };
+        if (req.onsuccess) req.onsuccess();
+      });
+      return req;
+    }
+  };
+  const failingStore = Lessons.createHandleStore(cloneFailIdb);
+  assert.equal(await failingStore.save({ fn: () => {} }), false);
+});
+
+

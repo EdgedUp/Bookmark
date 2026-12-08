@@ -331,3 +331,106 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
     server.close();
   }
 });
+
+test('Headless Chrome E2E: Lessons Learned persists directory handle in IndexedDB across reload for 1-click Rescan', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors, send, waitForSelector, waitFor } = session;
+
+    const step1 = await evalJs(`(async () => {
+      if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') {
+        return { opfsUnsupported: true };
+      }
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('Engineering_Decks', { recursive: true }); } catch {}
+      const subDir = await opfsRoot.getDirectoryHandle('Engineering_Decks', { create: true });
+      const fh = await subDir.getFileHandle('Initial_Deck.pptx', { create: true });
+      const wr = await fh.createWritable();
+      await wr.write(new Uint8Array([80, 75, 3, 4, 1, 2, 3, 4]));
+      await wr.close();
+
+      window.showDirectoryPicker = async () => subDir;
+      document.getElementById('llScanFolderBtn').click();
+      await new Promise((r) => setTimeout(r, 220));
+      return {
+        opfsUnsupported: false,
+        rescanHidden: Boolean(document.getElementById('llRescanSavedBtn')?.hidden),
+        rescanText: document.getElementById('llRescanSavedLabel')?.textContent || '',
+        hasInitialDeck: Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).some((c) => /Initial Deck/i.test(c.textContent || ''))
+      };
+    })()`);
+
+    assert.equal(step1.opfsUnsupported, false);
+    assert.equal(step1.rescanHidden, false);
+    assert.match(step1.rescanText, /Engineering_Decks/);
+    assert.equal(step1.hasInitialDeck, true);
+
+    await send('Page.reload', { ignoreCache: false });
+    await waitForSelector('#llCardsGrid .ll-card');
+    await waitFor('document.getElementById("llRescanSavedBtn")?.hidden === false');
+
+    const step2 = await evalJs(`(async () => {
+      const restoredLabel = document.getElementById('llRescanSavedLabel')?.textContent || '';
+      const opfsRoot = await navigator.storage.getDirectory();
+      const subDir = await opfsRoot.getDirectoryHandle('Engineering_Decks');
+      const fh = await subDir.getFileHandle('Reload_Added_Report.pdf', { create: true });
+      const wr = await fh.createWritable();
+      await wr.write('%PDF-1.4\\n%added-after-reload');
+      await wr.close();
+
+      window.showDirectoryPicker = async () => { throw new Error('Should not open folder picker on 1-click rescan'); };
+      document.getElementById('llRescanSavedBtn').click();
+      await new Promise((r) => setTimeout(r, 240));
+
+      const pdfCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Reload Added Report/i.test(c.textContent || ''));
+      const openBtnLabel = pdfCard?.querySelector('.ll-open-file-btn')?.textContent || '';
+
+      document.getElementById('llSettingsBtn').click();
+      await new Promise((r) => setTimeout(r, 20));
+      document.getElementById('llForgetFolderBtn').click();
+      await new Promise((r) => setTimeout(r, 100));
+
+      return {
+        restoredLabel,
+        hasReloadPdf: Boolean(pdfCard),
+        openBtnLabel,
+        rescanHiddenAfterForget: Boolean(document.getElementById('llRescanSavedBtn')?.hidden),
+        forgetHiddenAfterForget: Boolean(document.getElementById('llForgetFolderBtn')?.hidden)
+      };
+    })()`);
+
+    assert.match(step2.restoredLabel, /Engineering_Decks/);
+    assert.equal(step2.hasReloadPdf, true);
+    assert.equal(step2.openBtnLabel, 'Open PDF ↗');
+    assert.equal(step2.rescanHiddenAfterForget, true);
+    assert.equal(step2.forgetHiddenAfterForget, true);
+
+    await send('Page.reload', { ignoreCache: false });
+    await waitForSelector('#llCardsGrid .ll-card');
+    await new Promise((r) => setTimeout(r, 150));
+
+    const step3 = await evalJs(`(async () => {
+      const hiddenAfterReload = Boolean(document.getElementById('llRescanSavedBtn')?.hidden);
+      try {
+        const opfsRoot = await navigator.storage.getDirectory();
+        await opfsRoot.removeEntry('Engineering_Decks', { recursive: true });
+      } catch {}
+      return { hiddenAfterReload };
+    })()`);
+    assert.equal(step3.hiddenAfterReload, true);
+    assert.deepEqual(runtimeErrors, [], `Unexpected IndexedDB/OPFS errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+

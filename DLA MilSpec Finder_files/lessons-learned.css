@@ -12,7 +12,8 @@
   flex-wrap: wrap;
 }
 
-.ll-scan-btn {
+.ll-scan-btn,
+.ll-rescan-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -21,6 +22,15 @@
   font-size: 12px;
   font-weight: 700;
   border-radius: 7px;
+}
+
+.ll-rescan-btn {
+  border-color: var(--cyan);
+}
+
+.ll-rescan-btn[hidden],
+#llForgetFolderBtn[hidden] {
+  display: none;
 }
 
 .ll-settings-panel {
