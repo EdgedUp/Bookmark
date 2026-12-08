@@ -203,3 +203,31 @@ lock_path.write_bytes(b"temp lock file that must be ignored")
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('LessonsLearned extractRelativePathsFromFileList normalizes subfolder vs drive-root inputs and skips Windows system dirs', () => {
+  const subfolderItems = Lessons.extractRelativePathsFromFileList([
+    { name: 'Deck.pptx', webkitRelativePath: 'Presentations/FA/Deck.pptx' },
+    { name: 'Note.docx', webkitRelativePath: 'Presentations/Note.docx' },
+    { name: 'Ignore.txt', webkitRelativePath: 'Presentations/Ignore.txt' },
+    { name: '~$Lock.pptx', webkitRelativePath: 'Presentations/FA/~$Lock.pptx' }
+  ]);
+  assert.deepEqual(
+    subfolderItems.map((i) => i.relPath),
+    ['FA/Deck.pptx', 'Note.docx']
+  );
+
+  const driveRootItems = Lessons.extractRelativePathsFromFileList([
+    { name: 'RootDeck.pptx', webkitRelativePath: 'F:\\RootDeck.pptx' },
+    { name: 'RootPdf.pdf', webkitRelativePath: 'F:/RootPdf.pdf' },
+    { name: 'SubDeck.pptx', webkitRelativePath: 'Failure_Analysis/SubDeck.pptx' },
+    { name: 'Trashed.pptx', webkitRelativePath: '$RECYCLE.BIN/Trashed.pptx' },
+    { name: 'SysVol.pdf', webkitRelativePath: 'System Volume Information/SysVol.pdf' },
+    { name: 'Recycler.pdf', webkitRelativePath: 'RECYCLER/Old.pdf' },
+    { name: 'Contrib.pdf', webkitRelativePath: '_contributions/Draft.pdf' },
+    { name: '~$Temp.docx', webkitRelativePath: 'Failure_Analysis/~$Temp.docx' }
+  ]);
+  assert.deepEqual(
+    driveRootItems.map((i) => i.relPath),
+    ['RootDeck.pptx', 'RootPdf.pdf', 'Failure_Analysis/SubDeck.pptx']
+  );
+});

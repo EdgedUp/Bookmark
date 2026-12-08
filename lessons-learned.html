@@ -22,8 +22,11 @@
       </span>
     </a>
     <div class="topbar-actions ll-topbar-actions">
-      <button id="llScanFolderBtn" class="saved-link-add ll-scan-btn" type="button" title="Select local or network folder to scan for new .pptx, .pdf, and .docx files">
+      <button id="llScanFolderBtn" class="saved-link-add ll-scan-btn" type="button" title="Select a specific folder (e.g. F:\Presentations) for direct read/write scanning">
         <span aria-hidden="true">⟳</span> Scan Folder for New Files
+      </button>
+      <button id="llCompatScanBtn" class="theme-toggle" type="button" title="Browse any drive root (F:\, Z:\) or network share using compatibility mode — avoids Chrome 'contains system files' block">
+        📁 Browse Drive / Share
       </button>
       <input id="llFallbackDirInput" type="file" webkitdirectory multiple hidden>
       <button id="llSettingsBtn" class="theme-toggle" type="button" aria-expanded="false" aria-controls="llSettingsPanel" title="Configure Base Windows UNC Path and Local Scan State">
@@ -67,6 +70,17 @@
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
           <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
         </div>
+      </div>
+    </section>
+
+    <section id="llScanHelpBanner" class="ll-scan-help-banner" role="region" aria-label="Windows Drive Root Folder Help" hidden>
+      <div class="ll-scan-help-copy">
+        <strong>Did Chrome say “Can’t open this folder because it contains system files”?</strong>
+        <p>Chrome/Edge blocks direct folder access on drive roots (like <code>F:\</code> or <code>Z:\</code>). Use Compatibility Mode to scan any drive or share cleanly, select a specific subfolder (e.g. <code>F:\Presentations</code>), or drag and drop folders/files onto this page.</p>
+      </div>
+      <div class="ll-scan-help-actions">
+        <button id="llCompatScanInlineBtn" class="saved-link-add" type="button">Use Compat Drive / Share Picker</button>
+        <button id="llDismissScanHelpBtn" class="export-button" type="button" aria-label="Dismiss scan help">Dismiss</button>
       </div>
     </section>
 
@@ -255,6 +269,13 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <div id="llDropOverlay" class="ll-drop-overlay" hidden>
+    <div class="ll-drop-card">
+      <strong>Drop Presentations or Folders Here</strong>
+      <p>Scans <code>.pptx</code>, <code>.pdf</code>, and <code>.docx</code> files locally &mdash; works even when drive roots block folder pickers.</p>
     </div>
   </div>
 

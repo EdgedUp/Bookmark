@@ -54,7 +54,8 @@ Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UN
 ## 3. Manual In-Browser Scanning & Multi-User Editing
 
 1. Open `lessons-learned.html` directly from disk or HTTP.
-2. Click **Scan Folder for New Files** in the top bar and pick the network presentation folder (`window.showDirectoryPicker`, with `<input webkitdirectory>` fallback).
+2. Click **Scan Folder for New Files** in the top bar and pick a presentation subfolder (e.g. `F:\Presentations`), **or** click **Browse Drive / Share** to scan a drive root (`F:\`, `Z:\`) or network share directly (or drag and drop folders/files onto the page).
+   > **Note (`"Can't open this folder because it contains system files"`):** Chrome/Edge's File System Access picker blocks selecting an entire drive root like `F:\` or top-level system directories for direct write access. Clicking **Browse Drive / Share** (or the inline Compatibility Mode button) bypasses this browser block cleanly while still computing SHA-256 hashes and flagging new files.
 3. Any newly discovered `.pptx` / `.pdf` / `.docx` files appear immediately in the **Needs Metadata** banner/queue.
 4. Click **Edit / Add Metadata** on a card:
    - Click **Copy Prompt for AI** to copy the extracted slide/page text and exact JSON schema to your clipboard.

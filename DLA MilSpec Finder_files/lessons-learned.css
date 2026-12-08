@@ -670,3 +670,80 @@
     grid-template-columns: 1fr;
   }
 }
+
+.ll-scan-help-banner {
+  padding: 14px 18px;
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--blue);
+  border-radius: var(--radius-lg);
+  background: var(--surface-tint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ll-scan-help-copy {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.ll-scan-help-copy strong {
+  display: block;
+  color: var(--ink-heading);
+  font-size: 13.5px;
+}
+
+.ll-scan-help-copy p {
+  margin: 4px 0 0;
+  color: var(--ink-body);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ll-scan-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ll-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(16, 35, 63, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.ll-drop-overlay[hidden] {
+  display: none;
+}
+
+.ll-drop-card {
+  max-width: 480px;
+  padding: 28px 34px;
+  border: 2px dashed var(--cyan);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+
+.ll-drop-card strong {
+  display: block;
+  color: var(--ink-heading);
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+
+.ll-drop-card p {
+  margin: 0;
+  color: var(--ink-body);
+  font-size: 13px;
+}
+

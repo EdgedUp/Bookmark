@@ -180,6 +180,46 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
       out.themeAttr = document.documentElement.getAttribute('data-theme');
       out.storedTheme = localStorage.getItem('dla-milspec-theme-v1');
 
+      // F. Compatibility drive picker button & Scan Help banner recovery when showDirectoryPicker fails/aborts
+      out.hasCompatBtn = Boolean(document.getElementById('llCompatScanBtn'));
+      out.helpBannerInitiallyHidden = Boolean(document.getElementById('llScanHelpBanner')?.hidden);
+
+      window.showDirectoryPicker = async () => {
+        throw new DOMException('Abort', 'AbortError');
+      };
+      document.getElementById('llScanFolderBtn').click();
+      await sleep(60);
+      out.helpBannerAfterAbort = Boolean(document.getElementById('llScanHelpBanner')?.hidden);
+      out.hasCompatInlineBtn = Boolean(document.getElementById('llCompatScanInlineBtn'));
+
+      document.getElementById('llDismissScanHelpBtn').click();
+      await sleep(20);
+      out.helpBannerAfterDismiss = Boolean(document.getElementById('llScanHelpBanner')?.hidden);
+
+      window.showDirectoryPicker = async () => {
+        throw new DOMException("Can't open this folder because it contains system files.", 'SecurityError');
+      };
+      document.getElementById('llScanFolderBtn').click();
+      await sleep(60);
+      out.helpBannerAfterSecurityErr = Boolean(document.getElementById('llScanHelpBanner')?.hidden);
+      out.securityErrToast = document.getElementById('llToastMessage')?.textContent || '';
+
+      const compatInput = document.getElementById('llFallbackDirInput');
+      const dt = new DataTransfer();
+      const compatFile = new File(['Drive root PPTX notes'], 'DriveRoot_SystemCheck.pptx', {
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      });
+      dt.items.add(compatFile);
+      compatInput.files = dt.files;
+      compatInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(140);
+      out.needsCardsAfterCompatScan = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      out.needsCountAfterCompatScan = document.getElementById('llCountNeeds')?.textContent || '';
+      out.helpBannerAfterCompatScan = Boolean(document.getElementById('llScanHelpBanner')?.hidden);
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(40);
+      out.cardsAfterCompatScan = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
       return out;
     })()`);
 
@@ -202,6 +242,17 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
     assert.match(result.writtenContribKeys[0], /^_contributions\/[0-9a-f]{64}_\d{8}T\d{6}Z\.json$/);
     assert.equal(result.themeAttr, 'console');
     assert.equal(result.storedTheme, 'console');
+    assert.equal(result.hasCompatBtn, true);
+    assert.equal(result.helpBannerInitiallyHidden, true);
+    assert.equal(result.helpBannerAfterAbort, false);
+    assert.equal(result.hasCompatInlineBtn, true);
+    assert.equal(result.helpBannerAfterDismiss, true);
+    assert.equal(result.helpBannerAfterSecurityErr, false);
+    assert.match(result.securityErrToast, /Browse Drive \/ Share/);
+    assert.equal(result.needsCardsAfterCompatScan, 2);
+    assert.equal(result.needsCountAfterCompatScan, '2');
+    assert.equal(result.cardsAfterCompatScan, 5);
+    assert.equal(result.helpBannerAfterCompatScan, true);
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();
