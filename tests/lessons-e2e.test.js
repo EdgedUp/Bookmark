@@ -631,4 +631,126 @@ test('Headless Chrome E2E: Lessons Learned extracts PPTX slides in-browser, flag
   }
 });
 
+function buildFlatePdfBase64() {
+  const zlib = require('node:zlib');
+  const streamBody = zlib.deflateSync(
+    Buffer.from('BT /F1 12 Tf (Bipolar Linear ELDRS TM 1019 Condition D Screening) Tj ET', 'latin1')
+  );
+  return Buffer.concat([
+    Buffer.from('%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length ' + streamBody.length + ' >>\nstream\n', 'latin1'),
+    streamBody,
+    Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1')
+  ]).toString('base64');
+}
+
+test('Headless Chrome E2E: Lessons Learned extracts FlateDecode PDF text and completes Windows Copilot OneDrive export + tolerant import', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  const pdfB64 = buildFlatePdfBase64();
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors } = session;
+
+    const out = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.__copiedTexts = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (txt) => { window.__copiedTexts.push(String(txt)); }
+        }
+      });
+
+      const b64 = ${JSON.stringify(pdfB64)};
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+      const compatIn = document.getElementById('llFallbackDirInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'Copilot_ELDRS_Test_Guide.pdf', { type: 'application/pdf' }));
+      compatIn.files = dt.files;
+      compatIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(260);
+
+      // Search inside extracted FlateDecode PDF text
+      const searchIn = document.getElementById('llSearchInput');
+      searchIn.value = 'Condition D Screening';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(40);
+      const pdfSearchText = document.getElementById('llCardsGrid')?.textContent || '';
+
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(40);
+
+      // Open Windows Copilot Hub & configure OneDrive location
+      document.getElementById('llOpenAiBatchBtn').click();
+      await sleep(40);
+      const locIn = document.getElementById('llCopilotLocationInput');
+      locIn.value = 'OneDrive > Engineering > Flight_Lessons';
+      locIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(30);
+
+      const queueSummary = document.getElementById('llCopilotQueueSummary')?.textContent || '';
+      document.getElementById('llCopyCopilotPromptBtn').click();
+      await sleep(30);
+      const copiedPrompt = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
+
+      document.getElementById('llDownloadCopilotTxtBtn').click();
+      await sleep(20);
+      document.getElementById('llDownloadUnverifiedCsvBtn').click();
+      await sleep(20);
+
+      // Paste tolerant Copilot Markdown table matching L001 & fuzzy stem (zero 64-char hashes!)
+      document.getElementById('llAiBatchInput').value = [
+        '| ID | Filename | Category | Key Takeaway | Tags |',
+        '| --- | --- | --- | --- | --- |',
+        '| L001 | | Reliability | Always run TM 1019 Cond D LDR test. | eldrs, rha |',
+        '| | pind loose particle screening note revb.pptx | Test | Perform 5-pass PIND screen. | pind, hybrid |'
+      ].join('\\n');
+      document.getElementById('llPreviewAiBatchBtn').click();
+      await sleep(40);
+      const previewStatus = document.getElementById('llAiBatchStatus')?.textContent || '';
+
+      document.getElementById('llApplyAiBatchBtn').click();
+      await sleep(100);
+      const needsAfterCopilot = document.getElementById('llCountNeeds')?.textContent || '';
+      const allCardsText = document.getElementById('llCardsGrid')?.textContent || '';
+
+      return {
+        pdfSearchText,
+        queueSummary,
+        copiedPrompt,
+        previewStatus,
+        needsAfterCopilot,
+        allCardsText
+      };
+    })()`);
+
+    assert.match(out.pdfSearchText, /Copilot ELDRS Test Guide/);
+    assert.match(out.queueSummary, /2 unverified file\(s\).*L001–L002/);
+    assert.match(out.copiedPrompt, /Windows Copilot/);
+    assert.match(out.copiedPrompt, /OneDrive > Engineering > Flight_Lessons/);
+    assert.match(out.copiedPrompt, /Copilot_ELDRS_Test_Guide\.pdf/);
+    assert.match(out.copiedPrompt, /PIND_Loose_Particle_Screening_Note_RevB\.docx/);
+    assert.doesNotMatch(out.copiedPrompt, /MLCC_Flex_Cracking_Depaneling_RevC\.pptx/);
+    assert.match(out.previewStatus, /2 matched lesson\(s\)/);
+    assert.equal(out.needsAfterCopilot, '0');
+    assert.match(out.allCardsText, /Always run TM 1019 Cond D LDR test\./);
+    assert.match(out.allCardsText, /Perform 5-pass PIND screen\./);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+
 

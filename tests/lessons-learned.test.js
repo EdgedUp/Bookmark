@@ -555,5 +555,109 @@ test('LessonsLearned AI batch parser, planner, placeholder UNC detection, sortin
   assert.match(md, /Alpha/);
 });
 
+test('LessonsLearned Windows Copilot export bundle excludes verified items, chunks short IDs, parses JSONL/Markdown/CSV/partial replies & matches fuzzily', () => {
+  const h1 = '1'.repeat(64);
+  const h2 = '2'.repeat(64);
+  const h3 = '3'.repeat(64);
+  const stateMap = {
+    [h1]: Lessons.normalizeRecord({ file_hash: h1, filename: 'Already_Done.pptx', relative_path: 'Already_Done.pptx', status: 'verified', category: 'Test', key_takeaway: 'Keep done.' }),
+    [h2]: Lessons.normalizeRecord({ file_hash: h2, filename: 'B_Capacitor_Flex.pptx', relative_path: 'FA/B_Capacitor_Flex.pptx', status: 'needs_metadata', extracted_text: [{ slide_or_page: 1, text: 'X7R ceramic capacitor cracked after V-score snap.' }] }),
+    [h3]: Lessons.normalizeRecord({ file_hash: h3, filename: 'C Wirebond Shear Guide Rev2.pdf', relative_path: 'Wirebond/C Wirebond Shear Guide Rev2.pdf', status: 'needs_metadata' })
+  };
+
+  // Unverified-only export chunked (1 per batch, page 0 => B_Capacitor_Flex.pptx)
+  const bundle0 = Lessons.buildCopilotExportBundle(stateMap, {
+    location: 'OneDrive > Engineering > Flight_Lessons',
+    mode: 'onedrive',
+    chunkSize: 1,
+    chunkIndex: 0
+  });
+  assert.equal(bundle0.totalUnverified, 2);
+  assert.equal(bundle0.totalChunks, 2);
+  assert.equal(bundle0.firstId, 'L001');
+  assert.equal(bundle0.items.length, 1);
+  assert.equal(bundle0.items[0].record.filename, 'B_Capacitor_Flex.pptx');
+  assert.match(bundle0.promptText, /OneDrive > Engineering > Flight_Lessons/);
+  assert.match(bundle0.promptText, /\[L001\] filename="B_Capacitor_Flex\.pptx"/);
+  assert.doesNotMatch(bundle0.promptText, /Already_Done\.pptx/);
+  assert.match(bundle0.unverifiedCsv, /L002/);
+  assert.doesNotMatch(bundle0.unverifiedCsv, /Already_Done\.pptx/);
+
+  // Embedded text mode clips large slide payloads
+  const bundleEmb = Lessons.buildCopilotExportBundle(stateMap, {
+    location: 'C:\\Users\\Alice\\Decks',
+    mode: 'embedded_text',
+    chunkSize: 10,
+    chunkIndex: 0,
+    maxCharsPerFile: 25
+  });
+  assert.match(bundleEmb.promptText, /Extracted Text \(L001\)/);
+  assert.match(bundleEmb.promptText, /\.\.\. \[truncated\]/);
+
+  // JSONL with surrounding Copilot prose AND a cut-off incomplete final object
+  const truncatedJsonl = [
+    'Sure, here is what I found in your OneDrive folder:',
+    '```json',
+    '{"id":"L001","filename":"B_Capacitor_Flex.pptx","title":"Capacitor Flex Mitigation","category":"Failure Analysis","key_takeaway":"Use router depaneling.","tags":["mlcc"]}',
+    '{"id":"L002","title":"Cut off before finishing..."',
+    '```'
+  ].join('\n');
+  const parsedJsonl = Lessons.parseAiBatchResponse(truncatedJsonl);
+  assert.equal(parsedJsonl.length, 1);
+  const planJsonl = Lessons.planAiBatchImport(parsedJsonl, stateMap, bundle0.shortIdMap);
+  assert.equal(planJsonl.matched.length, 1);
+  assert.equal(planJsonl.matched[0].matchReason, 'short_id');
+  assert.equal(planJsonl.matched[0].file_hash, h2);
+
+  // Markdown table + hash prefix + fuzzy filename stem match (no 64-char hash!)
+  const mdReply = [
+    '| ID | Filename | Category | Key Takeaway | Tags |',
+    '| --- | --- | --- | --- | --- |',
+    `| ${h2.slice(0, 10)} | | Design | Mandate 5mm keep-out. | pcb, design |`,
+    '| | c_wirebond_shear_guide_rev2.docx | Reliability | Verify 3gf ball shear floor. | wirebond |'
+  ].join('\n');
+  // Replace ID column with hash header vs filename stem
+  const mdParsed = Lessons.parseAiBatchResponse(
+    '| File Hash | Filename | Category | Key Takeaway | Tags |\n' +
+    '| --- | --- | --- | --- | --- |\n' +
+    `| ${h2.slice(0, 10)} | | Design | Mandate 5mm keep-out. | pcb, design |\n` +
+    '| | c_wirebond_shear_guide_rev2.docx | Reliability | Verify 3gf ball shear floor. | wirebond |'
+  );
+  const mdPlan = Lessons.planAiBatchImport(mdParsed, stateMap, bundle0.shortIdMap);
+  assert.equal(mdPlan.matched.length, 2);
+  assert.equal(mdPlan.matched[0].matchReason, 'hash_prefix');
+  assert.equal(mdPlan.matched[1].matchReason, 'filename_stem');
+  assert.equal(mdPlan.matched[1].file_hash, h3);
+
+  // CSV batch import
+  const csvReply = 'id,title,category,key_takeaway\nL001,"CSV Updated Cap",Test,"Screen every lot."';
+  const csvPlan = Lessons.planAiBatchImport(Lessons.parseAiBatchResponse(csvReply), stateMap, bundle0.shortIdMap);
+  assert.equal(csvPlan.matched.length, 1);
+  assert.equal(csvPlan.matched[0].nextRecord.title, 'CSV Updated Cap');
+});
+
+test('LessonsLearned in-browser PDF text extractor handles uncompressed and FlateDecode streams cleanly', async () => {
+  const zlib = require('node:zlib');
+  const s1 = 'BT /F1 12 Tf (Capacitor Flex Crack Prevention on Avionics PCB) Tj ET';
+  const s2Raw = Buffer.from('BT /F1 12 Tf [(MIL-STD-883 ) -120 (TM 1019 ELDRS Screening Test)] TJ ET', 'latin1');
+  const s2Comp = zlib.deflateSync(s2Raw);
+
+  const fakePdf = Buffer.concat([
+    Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length ' + s1.length + ' >>\nstream\n' + s1 + '\nendstream\nendobj\n', 'latin1'),
+    Buffer.from('2 0 obj\n<< /Filter /FlateDecode /Length ' + s2Comp.length + ' >>\nstream\n', 'latin1'),
+    s2Comp,
+    Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1')
+  ]);
+
+  const pages = await Lessons.extractPdfTextFromBytes(new Uint8Array(fakePdf));
+  assert.equal(pages.length, 2);
+  assert.match(pages[0].text, /Capacitor Flex Crack Prevention on Avionics PCB/);
+  assert.match(pages[1].text, /MIL-STD-883\s+TM 1019 ELDRS Screening Test/);
+
+  // Non-PDF / garbage returns [] cleanly
+  assert.deepEqual(await Lessons.extractPdfTextFromBytes(new Uint8Array([0, 255, 1, 2])), []);
+});
+
+
 
 

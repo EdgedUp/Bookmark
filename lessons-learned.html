@@ -119,7 +119,7 @@
       <div class="ll-needs-actions">
         <button id="llOpenNeedsQueueBtn" class="saved-link-add" type="button">Review Queue</button>
         <button id="llExportAiBatchBtn" class="export-button" type="button">Export AI Batch JSON</button>
-        <button id="llImportAiBatchBtn" class="export-button" type="button">Import AI Batch JSON</button>
+        <button id="llImportAiBatchBtn" class="saved-link-add" type="button">Copilot Export / Import</button>
       </div>
     </section>
 
@@ -205,7 +205,7 @@
           </label>
           <button id="llExportCsvBtn" class="export-button" type="button" title="Export currently filtered lessons to Excel CSV">Export CSV</button>
           <button id="llExportMdBtn" class="export-button" type="button" title="Export currently filtered lessons as a Design Review Markdown brief">Export Markdown</button>
-          <button id="llOpenAiBatchBtn" class="export-button" type="button" title="Paste or upload batch JSON returned by an LLM">Import AI Batch</button>
+          <button id="llOpenAiBatchBtn" class="saved-link-add" type="button" title="Export unverified files for Windows Copilot and import Copilot's reply">Copilot AI Export / Import</button>
         </div>
       </div>
 
@@ -355,39 +355,98 @@
     </div>
   </div>
 
-  <!-- AI Batch JSON Import Modal -->
+  <!-- Windows Copilot / AI Batch Enrichment Hub -->
   <div id="llAiBatchModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llAiBatchTitle" hidden>
-    <div class="ll-modal ll-preview-modal">
+    <div class="ll-modal ll-preview-modal ll-copilot-modal">
       <div class="ll-modal-head">
         <div>
-          <p class="eyebrow">BULK AI METADATA ENRICHMENT · CONTRIBUTION WRITER</p>
-          <h2 id="llAiBatchTitle">Import AI Batch JSON</h2>
-          <p class="ll-catalog-meta">Paste JSON returned by your LLM (or upload a .json file) to update multiple lessons in one click.</p>
+          <p class="eyebrow">WINDOWS COPILOT &amp; BULK CURATION · UNVERIFIED QUEUE</p>
+          <h2 id="llAiBatchTitle">Windows Copilot / AI Enrichment Hub</h2>
+          <p class="ll-catalog-meta">Exports <strong>only unverified files</strong> in Copilot-sized batches (L001–L010), guides Copilot to your Windows / OneDrive folder, and imports JSON, JSONL, Markdown tables, or CSV.</p>
         </div>
         <button id="llCloseAiBatchBtn" class="command-palette-close" type="button" aria-label="Close AI batch import modal">Esc</button>
       </div>
 
+      <details class="ll-copilot-guide" open>
+        <summary>How to Prompt Windows Copilot (Recommended Workflow for 100s of Files)</summary>
+        <ol class="ll-copilot-steps">
+          <li><strong>Set Location &amp; Batch Size:</strong> Enter your OneDrive, SharePoint, or Windows folder path below (so Copilot knows where to find the filenames) and pick <strong>10 files per batch</strong> — web Copilot often truncates if asked for more than 15–20 at once.</li>
+          <li><strong>OneDrive vs Local PC:</strong> If your files live in OneDrive / SharePoint synced to Windows, select <em>OneDrive / SharePoint Filename Lookup</em>. If Copilot cannot open your local folder directly, switch Mode to <em>Self-Contained (Embed Local Text)</em> or attach <strong>Download Prompt (.txt)</strong> so Copilot reads the extracted slide/PDF text immediately.</li>
+          <li><strong>Paste Any Partial or Full Reply:</strong> Click <strong>Copy Copilot Prompt</strong>, paste into Windows Copilot, and paste Copilot's reply into Step 2 below. Even if Copilot outputs a Markdown table, CSV, or cuts off mid-response, completed items match cleanly by Short ID (<code>L001</code>) or filename!</li>
+        </ol>
+      </details>
+
+      <section class="ll-copilot-export-box" aria-label="Step 1 Export Unverified Files for Windows Copilot">
+        <div class="ll-copilot-box-head">
+          <strong>Step 1 · Export Unverified Files Only</strong>
+          <span id="llCopilotQueueSummary" class="ll-meta-chip">0 unverified files</span>
+        </div>
+
+        <div class="ll-copilot-controls-grid">
+          <label class="ll-field">
+            <span>OneDrive / SharePoint or Windows Folder Location</span>
+            <input id="llCopilotLocationInput" type="text" autocomplete="off" placeholder="e.g. OneDrive > Engineering > Presentations or \\server\share\Presentations">
+          </label>
+          <label class="ll-field">
+            <span>Prompt Mode</span>
+            <select id="llCopilotModeSelect">
+              <option value="onedrive">OneDrive / SharePoint Filename Lookup</option>
+              <option value="embedded_text">Self-Contained (Embed Slide / PDF Text)</option>
+            </select>
+          </label>
+          <label class="ll-field">
+            <span>Batch Size</span>
+            <select id="llCopilotChunkSizeSelect">
+              <option value="5">5 files</option>
+              <option value="10" selected>10 files (Recommended)</option>
+              <option value="15">15 files</option>
+              <option value="25">25 files</option>
+              <option value="0">All unverified</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="ll-copilot-action-row">
+          <div class="ll-preview-actions">
+            <button id="llCopyCopilotPromptBtn" class="saved-link-add" type="button">Copy Copilot Prompt</button>
+            <button id="llDownloadCopilotTxtBtn" class="export-button" type="button" title="Download batch prompt as a .txt file to attach in Windows Copilot">Download Prompt (.txt)</button>
+            <button id="llDownloadUnverifiedCsvBtn" class="export-button" type="button" title="Download full unverified file list as CSV">Download Unverified List (.csv)</button>
+          </div>
+          <div class="ll-copilot-pager">
+            <button id="llCopilotPrevChunkBtn" class="export-button" type="button">← Prev Batch</button>
+            <button id="llCopilotNextChunkBtn" class="export-button" type="button">Next Batch →</button>
+          </div>
+        </div>
+
+        <details class="ll-extract-details">
+          <summary>Inspect generated Windows Copilot prompt (Step 1 output)</summary>
+          <pre id="llCopilotPromptPreviewText" class="ll-copilot-prompt-pre"></pre>
+        </details>
+      </section>
+
       <div class="ll-preview-toolbar">
         <div class="ll-preview-actions">
-          <button id="llAiBatchUploadBtn" class="export-button" type="button">Upload JSON File…</button>
-          <input id="llAiBatchFileInput" type="file" accept=".json,application/json,.txt" hidden>
+          <strong>Step 2 · Paste or Upload Copilot Reply</strong>
+          <button id="llAiBatchUploadBtn" class="export-button" type="button">Upload Reply File…</button>
+          <input id="llAiBatchFileInput" type="file" accept=".json,.jsonl,.txt,.md,.csv,application/json,text/plain,text/csv" hidden>
           <button id="llPreviewAiBatchBtn" class="export-button" type="button">Preview Matches</button>
         </div>
-        <span class="ll-preview-unc">Supports <code>{"records": {...}}</code>, JSON array <code>[...]</code>, or <code>{file_hash: {...}}</code></span>
+        <span class="ll-preview-unc">Accepts JSONL, JSON, partial replies, Markdown tables &amp; CSV</span>
       </div>
 
       <label class="ll-field">
-        <span>Paste AI Batch JSON Response</span>
-        <textarea id="llAiBatchInput" rows="7" placeholder='Paste {"records": {"<file_hash>": {"title": "...", "category": "Failure Analysis", "key_takeaway": "...", "tags": ["..."]}}} or [{ "file_hash": "...", ... }]'></textarea>
+        <span>Paste Copilot Response</span>
+        <textarea id="llAiBatchInput" rows="6" placeholder='Paste Copilot reply (JSONL, JSON, Markdown table, or CSV). Matches by L001 short ID, filename, path, or stem!'></textarea>
       </label>
 
       <p id="llAiBatchStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
       <div id="llAiBatchPreviewBox" class="ll-batch-preview-list" hidden></div>
 
       <div class="ll-modal-footer">
-        <span class="ll-save-hint">Writes a combined <code>ai_batch_*.json</code> into <code>_contributions/</code> (or downloads it) and marks matched lessons Verified.</span>
+        <span class="ll-save-hint">Writes combined <code>ai_batch_*.json</code> into <code>_contributions/</code> (or downloads it) and marks matched lessons Verified.</span>
         <div class="ll-modal-btns">
           <button id="llCancelAiBatchBtn" class="export-button" type="button">Cancel</button>
+          <button id="llApplyAndNextBatchBtn" class="export-button" type="button" title="Save matches and immediately copy the next unverified batch prompt">Apply &amp; Copy Next Batch</button>
           <button id="llApplyAiBatchBtn" class="saved-link-add" type="button">Apply &amp; Save</button>
         </div>
       </div>

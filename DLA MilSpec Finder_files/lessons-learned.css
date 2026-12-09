@@ -1039,5 +1039,106 @@
   background: var(--warn-bg);
 }
 
+.ll-copilot-modal {
+  overflow-y: auto;
+}
+
+.ll-copilot-guide {
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--cyan);
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+  display: grid;
+  gap: 6px;
+}
+
+.ll-copilot-guide summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-heading);
+}
+
+.ll-copilot-steps {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-body);
+}
+
+.ll-copilot-export-box {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  display: grid;
+  gap: 10px;
+}
+
+.ll-copilot-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ll-copilot-box-head strong {
+  color: var(--ink-heading);
+  font-size: 13.5px;
+}
+
+.ll-copilot-controls-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(130px, 0.8fr);
+  gap: 10px;
+}
+
+.ll-copilot-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ll-copilot-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ll-copilot-pager .export-button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ll-copilot-prompt-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink-body);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 760px) {
+  .ll-copilot-controls-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 

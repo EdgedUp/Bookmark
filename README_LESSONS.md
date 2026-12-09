@@ -59,10 +59,14 @@ Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UN
    > **Note (`"Can't open this folder because it contains system files"`):** Chrome/Edge's File System Access picker blocks selecting an entire drive root like `F:\` or top-level system directories for direct write access. Clicking **Browse Drive / Share** (or the inline Compatibility Mode button) bypasses this browser block cleanly while still computing SHA-256 hashes and flagging new files.
    > **In-Browser `.pptx` / `.docx` Extraction:** Scanning or dropping `.pptx` and `.docx` files automatically unpacks slide text, speaker notes, and Word pages in-browser (`DecompressionStream` + XML parser), making new files immediately searchable and previewable before running Python. If your Base Path is still the sample `\\fileserver\...`, an inline banner prompts you to set your real folder path.
 3. Any newly discovered `.pptx` / `.pdf` / `.docx` files appear immediately in the **Needs Metadata** banner/queue.
-4. Click **Edit / Add Metadata** on a single card **or** use **Export AI Batch JSON** + **Import AI Batch JSON**:
-   - **Single card:** Click **Copy Prompt for AI**, run it in your approved LLM, paste JSON back in, and click **Save Metadata**.
-   - **Batch mode:** Click **Export AI Batch JSON**, have your LLM populate multiple records in one JSON payload, click **Import AI Batch JSON**, review matches, and apply all updates at once.
-   - Saving writes `<file_hash>_<timestamp>.json` (or `ai_batch_<timestamp>.json`) directly into `_contributions/` when directory write access was granted, or downloads it as a fallback.
+4. Click **Edit / Add Metadata** on a single card **or** click **Copilot AI Export / Import** for bulk enrichment with **Windows / Microsoft 365 Copilot**:
+   - **Single card:** Click **Copy Prompt for AI**, run it in Copilot, paste JSON back in, and click **Save Metadata**.
+   - **Windows Copilot Bulk Workflow:**
+     1. Open **Copilot AI Export / Import** — the modal includes built-in step-by-step instructions for prompting Copilot.
+     2. Enter your **OneDrive / SharePoint or Windows Folder Location** and choose **OneDrive / SharePoint Filename Lookup** (for Copilot to open files in your folder) or **Self-Contained Prompt** (embeds slide/page/PDF text extracted locally).
+     3. Export unverified files in chunks of **5–15** with **Copy Copilot Prompt**, **Download Prompt (.txt)**, or **Download Unverified List (.csv)**.
+     4. Paste Copilot's reply (accepts **JSON, JSONL, Markdown tables, CSV/TSV, or truncated/partial JSON**) — records match cleanly by Short ID (`L001`), filename, path, or stem even without 64-char hashes.
+     - Saving writes `ai_batch_<timestamp>.json` into `_contributions/` when directory write access was granted, or downloads it as a fallback.
 5. Use the toolbar **Sort** dropdown (`Needs Metadata First`, `Newest`, `Title A–Z`, `Category`, `Verified First`) and **Export CSV** / **Export Markdown** to build Excel or Design Review briefing handouts from your active filter set.
 6. On the next run of `scripts/run_indexer.bat`, all team contributions in `_contributions/` are automatically merged and archived without overwrite conflicts.
 

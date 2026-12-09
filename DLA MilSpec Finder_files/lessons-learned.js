@@ -20,6 +20,7 @@
   var HANDLE_DB_NAME = 'dla_lessons_dir_handles_v1';
   var HANDLE_STORE_NAME = 'handles';
   var HANDLE_KEY = 'active_folder';
+  var COPILOT_LOCATION_KEY = 'dla_lessons_copilot_location_v1';
 
   function formatSavedFolderLabel(folderName) {
     var clean = String(folderName || '').trim();
@@ -987,14 +988,234 @@
     });
   }
 
+  function inflateZlibBytes(compBytes) {
+    if (typeof DecompressionStream !== 'undefined' && typeof ReadableStream !== 'undefined' && typeof Response !== 'undefined') {
+      try {
+        var stream = new ReadableStream({
+          start: function (controller) {
+            controller.enqueue(compBytes);
+            controller.close();
+          }
+        }).pipeThrough(new DecompressionStream('deflate'));
+        return new Response(stream).arrayBuffer().then(function (buf) {
+          return new Uint8Array(buf);
+        }).catch(function (streamErr) {
+          if (typeof require === 'function') {
+            var zlibFallback = require('zlib');
+            var outFallback = zlibFallback.inflateSync(compBytes);
+            return new Uint8Array(outFallback.buffer, outFallback.byteOffset, outFallback.byteLength);
+          }
+          return Promise.reject(streamErr);
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (typeof require === 'function') {
+      try {
+        var zlib = require('zlib');
+        var outBuf = zlib.inflateSync(compBytes);
+        return Promise.resolve(new Uint8Array(outBuf.buffer, outBuf.byteOffset, outBuf.byteLength));
+      } catch (zErr) {
+        return Promise.reject(zErr);
+      }
+    }
+    return Promise.reject(new Error('Zlib decompression unavailable in this environment'));
+  }
+
+  function decodePdfLiteralString(raw) {
+    var s = String(raw || '');
+    var out = '';
+    for (var i = 0; i < s.length; i += 1) {
+      var ch = s.charAt(i);
+      if (ch !== '\\') {
+        out += ch;
+        continue;
+      }
+      i += 1;
+      if (i >= s.length) break;
+      var esc = s.charAt(i);
+      if (esc === 'n') out += '\n';
+      else if (esc === 'r') out += ' ';
+      else if (esc === 't') out += ' ';
+      else if (esc === 'b') out += '';
+      else if (esc === 'f') out += ' ';
+      else if (esc === '(' || esc === ')' || esc === '\\') out += esc;
+      else if (esc >= '0' && esc <= '7') {
+        var oct = esc;
+        if (i + 1 < s.length && s.charAt(i + 1) >= '0' && s.charAt(i + 1) <= '7') {
+          oct += s.charAt(i + 1);
+          i += 1;
+          if (i + 1 < s.length && s.charAt(i + 1) >= '0' && s.charAt(i + 1) <= '7') {
+            oct += s.charAt(i + 1);
+            i += 1;
+          }
+        }
+        var code = parseInt(oct, 8);
+        if (code >= 32) out += String.fromCharCode(code);
+      } else if (esc === '\r' && i + 1 < s.length && s.charAt(i + 1) === '\n') {
+        i += 1;
+      } else if (esc !== '\n' && esc !== '\r') {
+        out += esc;
+      }
+    }
+    return out;
+  }
+
+  function extractPdfLiteralsFromSegment(seg) {
+    var parts = [];
+    var i = 0;
+    while (i < seg.length) {
+      if (seg.charAt(i) === '(') {
+        var depth = 1;
+        var j = i + 1;
+        var raw = '';
+        while (j < seg.length && depth > 0) {
+          var c = seg.charAt(j);
+          if (c === '\\' && j + 1 < seg.length) {
+            raw += c + seg.charAt(j + 1);
+            j += 2;
+            continue;
+          }
+          if (c === '(') depth += 1;
+          else if (c === ')') depth -= 1;
+          if (depth > 0) raw += c;
+          j += 1;
+        }
+        var decoded = decodePdfLiteralString(raw);
+        if (decoded) parts.push(decoded);
+        i = j;
+      } else {
+        i += 1;
+      }
+    }
+    return parts.join(' ');
+  }
+
+  function extractTextFromPdfContentStream(streamStr) {
+    var s = String(streamStr || '');
+    if (!s) return '';
+    var btRe = /\bBT\b([\s\S]*?)\bET\b/g;
+    var chunks = [];
+    var btMatch;
+    while ((btMatch = btRe.exec(s)) !== null) {
+      var extracted = extractPdfLiteralsFromSegment(btMatch[1]);
+      if (extracted) chunks.push(extracted);
+    }
+    var joined = chunks.join(' ').replace(/\s+/g, ' ').trim();
+    return joined;
+  }
+
+  function isReadableExtractedText(txt) {
+    var s = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (s.length < 15) return false;
+    var printable = 0;
+    for (var i = 0; i < s.length; i += 1) {
+      var c = s.charCodeAt(i);
+      if ((c >= 32 && c <= 126) || c === 181 || c === 176 || c === 177 || c === 8211 || c === 8212 || c === 8217 || c === 8220 || c === 8221) {
+        printable += 1;
+      }
+    }
+    if ((printable / s.length) < 0.72) return false;
+    var words = s.match(/[a-zA-Z0-9]{2,}/g);
+    return Boolean(words && words.length >= 3);
+  }
+
+  function extractPdfTextFromBytes(u8) {
+    var bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8 || []);
+    if (bytes.length < 20) return Promise.resolve([]);
+    var capBytes = bytes.length > 20 * 1024 * 1024 ? bytes.subarray(0, 20 * 1024 * 1024) : bytes;
+    var latin = '';
+    if (typeof TextDecoder !== 'undefined') {
+      try {
+        latin = new TextDecoder('latin1').decode(capBytes);
+      } catch (_tdErr) {
+        latin = '';
+      }
+    }
+    if (!latin) {
+      var chs = [];
+      for (var b = 0; b < capBytes.length; b += 1) chs.push(String.fromCharCode(capBytes[b]));
+      latin = chs.join('');
+    }
+    if (latin.indexOf('%PDF-') === -1) return Promise.resolve([]);
+
+    var candidates = [];
+    var searchPos = 0;
+    while (candidates.length < 40) {
+      var stIdx = latin.indexOf('stream', searchPos);
+      if (stIdx === -1) break;
+      searchPos = stIdx + 6;
+      if (stIdx >= 3 && latin.slice(stIdx - 3, stIdx) === 'end') continue;
+      if (stIdx > 0 && !/[\s>\]\/]/.test(latin.charAt(stIdx - 1))) continue;
+
+      var dataStart = -1;
+      if (latin.slice(stIdx, stIdx + 8) === 'stream\r\n') dataStart = stIdx + 8;
+      else if (latin.slice(stIdx, stIdx + 7) === 'stream\n') dataStart = stIdx + 7;
+      else if (latin.slice(stIdx, stIdx + 7) === 'stream\r') dataStart = stIdx + 7;
+      if (dataStart === -1) continue;
+
+      var endIdx = latin.indexOf('endstream', dataStart);
+      if (endIdx === -1) break;
+      searchPos = endIdx + 9;
+
+      var dataEnd = endIdx;
+      if (dataEnd > dataStart && capBytes[dataEnd - 1] === 10) dataEnd -= 1;
+      if (dataEnd > dataStart && capBytes[dataEnd - 1] === 13) dataEnd -= 1;
+      if (dataEnd <= dataStart || (dataEnd - dataStart) > 4 * 1024 * 1024) continue;
+
+      var dictHeader = latin.slice(Math.max(0, stIdx - 360), stIdx);
+      if (/\/(?:Image|DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode|Crypt|FontFile\d?)\b/.test(dictHeader)) {
+        continue;
+      }
+      candidates.push({
+        isFlate: /\/FlateDecode\b/.test(dictHeader),
+        slice: capBytes.subarray(dataStart, dataEnd),
+        rawLatin: latin.slice(dataStart, dataEnd)
+      });
+    }
+
+    if (!candidates.length) return Promise.resolve([]);
+    var pages = [];
+    var totalChars = 0;
+    return candidates.reduce(function (chain, cand) {
+      return chain.then(function () {
+        if (pages.length >= 25 || totalChars >= 40000) return;
+        var streamTextPromise = cand.isFlate
+          ? inflateZlibBytes(cand.slice).then(function (outBytes) {
+              if (typeof TextDecoder !== 'undefined') return new TextDecoder('latin1').decode(outBytes);
+              var arr = [];
+              for (var k = 0; k < outBytes.length; k += 1) arr.push(String.fromCharCode(outBytes[k]));
+              return arr.join('');
+            }).catch(function () { return ''; })
+          : Promise.resolve(cand.rawLatin);
+
+        return streamTextPromise.then(function (contentStr) {
+          if (!contentStr || contentStr.indexOf('BT') === -1) return;
+          var txt = extractTextFromPdfContentStream(contentStr);
+          if (isReadableExtractedText(txt)) {
+            pages.push({ slide_or_page: pages.length + 1, text: txt });
+            totalChars += txt.length;
+          }
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return pages;
+    }).catch(function () {
+      return [];
+    });
+  }
+
   function extractTextFromBrowserFile(fileObj, fileType) {
     var ft = String(fileType || '').trim().toLowerCase();
-    if (!fileObj || (ft !== 'pptx' && ft !== 'docx') || typeof fileObj.arrayBuffer !== 'function') {
+    if (!fileObj || (ft !== 'pptx' && ft !== 'docx' && ft !== 'pdf') || typeof fileObj.arrayBuffer !== 'function') {
       return Promise.resolve([]);
     }
     return fileObj.arrayBuffer().then(function (buf) {
       var u8 = new Uint8Array(buf);
-      return ft === 'pptx' ? extractPptxTextFromBytes(u8) : extractDocxTextFromBytes(u8);
+      if (ft === 'pptx') return extractPptxTextFromBytes(u8);
+      if (ft === 'docx') return extractDocxTextFromBytes(u8);
+      return extractPdfTextFromBytes(u8);
     }).catch(function () {
       return [];
     });
@@ -1004,110 +1225,499 @@
     var src = obj || {};
     var patch = {};
     if (src.title != null && String(src.title).trim()) patch.title = String(src.title).trim();
-    if (src.category != null) patch.category = String(src.category).trim();
-    if (src.program_or_system != null) patch.program_or_system = String(src.program_or_system).trim();
-    if (src.topic_or_component != null) patch.topic_or_component = String(src.topic_or_component).trim();
-    if (src.root_cause != null) patch.root_cause = String(src.root_cause).trim();
-    if (src.key_takeaway != null) patch.key_takeaway = String(src.key_takeaway).trim();
-    if (src.ai_summary != null) patch.ai_summary = String(src.ai_summary).trim();
-    if (src.tags !== undefined) patch.tags = normalizeTags(src.tags);
-    if (src.contributor != null) patch.contributor = String(src.contributor).trim();
-    if (src.status != null) {
+    if (src.category != null && String(src.category).trim()) patch.category = String(src.category).trim();
+    if (src.program_or_system != null && String(src.program_or_system).trim()) patch.program_or_system = String(src.program_or_system).trim();
+    if (src.topic_or_component != null && String(src.topic_or_component).trim()) patch.topic_or_component = String(src.topic_or_component).trim();
+    if (src.root_cause != null && String(src.root_cause).trim()) patch.root_cause = String(src.root_cause).trim();
+    if (src.key_takeaway != null && String(src.key_takeaway).trim()) patch.key_takeaway = String(src.key_takeaway).trim();
+    if (src.ai_summary != null && String(src.ai_summary).trim()) patch.ai_summary = String(src.ai_summary).trim();
+    if (src.tags !== undefined) {
+      var normTags = normalizeTags(src.tags);
+      if (normTags.length) patch.tags = normTags;
+    }
+    if (src.contributor != null && String(src.contributor).trim()) patch.contributor = String(src.contributor).trim();
+    if (src.status != null && String(src.status).trim()) {
       var st = String(src.status).trim().toLowerCase();
       patch.status = st === 'needs_metadata' ? 'needs_metadata' : 'verified';
     }
     return patch;
   }
 
+  function normalizeFilenameKey(name) {
+    var base = String(name || '').trim().replace(/^.*[\\/]/, '');
+    return base.replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function normalizeStemKey(name) {
+    var base = normalizeFilenameKey(name).replace(/\.[^.]+$/, '');
+    return base.replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  function formatShortId(indexZeroBased, totalCount) {
+    var numStr = String(indexZeroBased + 1);
+    var width = Math.max(3, String(Math.max(1, totalCount || 1)).length);
+    while (numStr.length < width) numStr = '0' + numStr;
+    return 'L' + numStr;
+  }
+
+  function buildCopilotExportBundle(recordsInput, options) {
+    var opts = options || {};
+    var locationStr = String(opts.location || '').trim() || '\\\\fileserver\\Engineering\\Presentations';
+    var mode = String(opts.mode || 'onedrive').toLowerCase() === 'embedded_text' ? 'embedded_text' : 'onedrive';
+    var rawChunkSize = Number(opts.chunkSize);
+    var chunkSize = !isNaN(rawChunkSize) ? rawChunkSize : 10;
+    var maxCharsPerFile = Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : 1800;
+
+    var allList = Array.isArray(recordsInput)
+      ? recordsInput.slice()
+      : Object.keys(recordsInput || {}).map(function (k) { return recordsInput[k]; });
+    var unverified = allList
+      .filter(function (r) { return r && r.status !== 'verified'; })
+      .sort(function (a, b) {
+        return String(a.relative_path || a.filename || '').localeCompare(String(b.relative_path || b.filename || ''))
+          || String(a.file_hash || '').localeCompare(String(b.file_hash || ''));
+      });
+
+    var totalUnverified = unverified.length;
+    var effectiveChunkSize = chunkSize <= 0 ? Math.max(1, totalUnverified) : Math.max(1, chunkSize);
+    var totalChunks = totalUnverified > 0 ? Math.ceil(totalUnverified / effectiveChunkSize) : 1;
+    var safeChunkIdx = Math.max(0, Math.min(Number(opts.chunkIndex) || 0, totalChunks - 1));
+
+    var shortIdMap = {};
+    var numberedAll = unverified.map(function (rec, idx) {
+      var sid = formatShortId(idx, totalUnverified);
+      shortIdMap[sid] = rec.file_hash;
+      return {
+        id: sid,
+        record: rec,
+        targetPath: buildUncPath(locationStr, rec.relative_path || rec.filename)
+      };
+    });
+
+    var startIdx = safeChunkIdx * effectiveChunkSize;
+    var sliceItems = numberedAll.slice(startIdx, startIdx + effectiveChunkSize);
+    var startNumber = totalUnverified > 0 ? startIdx + 1 : 0;
+    var endNumber = totalUnverified > 0 ? startIdx + sliceItems.length : 0;
+    var firstId = sliceItems.length ? sliceItems[0].id : 'L001';
+    var lastId = sliceItems.length ? sliceItems[sliceItems.length - 1].id : firstId;
+
+    var lines = [
+      'You are helping an Aerospace & EEE Parts engineer curate our Lessons Learned library inside Microsoft Windows Copilot.',
+      'Target Windows Folder / OneDrive / SharePoint Location: ' + locationStr,
+      'Batch ' + (safeChunkIdx + 1) + ' of ' + totalChunks + (sliceItems.length ? (' (' + firstId + '–' + lastId + ', ' + sliceItems.length + ' of ' + totalUnverified + ' unverified files):') : ' (0 unverified files).'),
+      '',
+      'INSTRUCTIONS FOR COPILOT:',
+      mode === 'onedrive'
+        ? '1. Search the folder / OneDrive / SharePoint location above to locate and open each file matching the exact filename below.'
+        : '1. Read the pre-extracted slide/document text provided under each entry below (use the target folder location only if extracted text is missing).',
+      '2. Extract accurate engineering metadata ONLY from real content you find. Do NOT fabricate facts for any file you cannot open — skip inaccessible files or keep "status": "needs_metadata".',
+      '3. Reply with ONE ```json code block containing JSONL (one JSON object per line, no trailing commas) keeping the EXACT "id" and "filename":',
+      '   {"id":"' + firstId + '","filename":"example.pptx","title":"Concise lesson title","category":"Failure Analysis","program_or_system":"Program or payload","topic_or_component":"Component or spec","root_cause":"1-2 sentences","key_takeaway":"1-2 actionable rules","ai_summary":"2-3 sentence summary","tags":["tag1","tag2"],"status":"verified"}',
+      '',
+      'Allowed values for "category": Design, Manufacturing, Test, Failure Analysis, Process, Reliability',
+      '',
+      'FILES TO PROCESS:'
+    ];
+
+    sliceItems.forEach(function (entry) {
+      var r = entry.record;
+      lines.push(
+        '[' + entry.id + '] filename="' + r.filename + '" | relative_path="' + r.relative_path + '" | expected_location="' + entry.targetPath + '"'
+      );
+      if (mode === 'embedded_text') {
+        var flat = flattenExtractedText(r.extracted_text);
+        if (flat) {
+          var clipped = flat.length > maxCharsPerFile ? (flat.slice(0, maxCharsPerFile) + '\n... [truncated]') : flat;
+          lines.push('--- Extracted Text (' + entry.id + ') ---');
+          lines.push(clipped);
+          lines.push('--- End ' + entry.id + ' ---');
+        } else {
+          lines.push('(No local text cached for ' + entry.id + ' — look up "' + r.filename + '" in ' + locationStr + ' if available)');
+        }
+      }
+    });
+
+    var csvHeaders = ['ID', 'Filename', 'Relative Path', 'Target Location', 'File Type', 'Has Extracted Text', 'File Hash'];
+    var csvRows = [csvHeaders.map(csvSafeCell).join(',')];
+    numberedAll.forEach(function (entry) {
+      var r = entry.record;
+      csvRows.push([
+        entry.id,
+        r.filename,
+        r.relative_path,
+        entry.targetPath,
+        (r.file_type || '').toUpperCase(),
+        (r.extracted_text && r.extracted_text.length) ? 'Yes' : 'No',
+        r.file_hash
+      ].map(csvSafeCell).join(','));
+    });
+
+    return {
+      totalUnverified: totalUnverified,
+      totalChunks: totalChunks,
+      chunkIndex: safeChunkIdx,
+      chunkSize: effectiveChunkSize,
+      startNumber: startNumber,
+      endNumber: endNumber,
+      firstId: firstId,
+      lastId: lastId,
+      location: locationStr,
+      mode: mode,
+      items: sliceItems,
+      shortIdMap: shortIdMap,
+      promptText: lines.join('\n'),
+      unverifiedCsv: csvRows.join('\r\n') + '\r\n',
+      unverifiedJson: {
+        instructions: 'Return JSONL or JSON array keeping exact id (L001...) or filename.',
+        target_location: locationStr,
+        mode: mode,
+        total_unverified: totalUnverified,
+        chunk_index: safeChunkIdx,
+        total_chunks: totalChunks,
+        files: sliceItems.map(function (entry) {
+          var recObj = {
+            id: entry.id,
+            file_hash: entry.record.file_hash,
+            filename: entry.record.filename,
+            relative_path: entry.record.relative_path,
+            expected_location: entry.targetPath,
+            file_type: entry.record.file_type
+          };
+          if (mode === 'embedded_text' && entry.record.extracted_text && entry.record.extracted_text.length) {
+            recObj.extracted_text = entry.record.extracted_text;
+          }
+          return recObj;
+        })
+      }
+    };
+  }
+
+  function normalizeParsedEntry(obj, fallbackKey) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    var fk = String(fallbackKey || '').trim();
+    var shortIdRaw = obj.id || obj.short_id || obj.lesson_id || obj.item_id || (/^L\d{1,6}$/i.test(fk) ? fk : '');
+    var shortId = String(shortIdRaw || '').trim().toUpperCase();
+    var explicitHash = obj.file_hash || (!/^L\d{1,6}$/i.test(fk) && /^[a-f0-9]{8,64}$/i.test(fk) ? fk : '');
+    var hash = String(explicitHash || '').trim().toLowerCase();
+    var filename = String(obj.filename || obj.file_name || obj.file || '').trim();
+    var relPath = String(obj.relative_path || obj.path || obj.filepath || '').trim();
+    if (!shortId && !hash && !filename && !relPath) return null;
+    return {
+      short_id: shortId,
+      file_hash: hash,
+      filename: filename,
+      relative_path: relPath,
+      patch: sanitizeBatchPatch(obj)
+    };
+  }
+
+  function extractJsonObjectsFromText(rawText) {
+    var s = String(rawText || '');
+    var found = [];
+    var depth = 0;
+    var start = -1;
+    var inStr = false;
+    var esc = false;
+    for (var i = 0; i < s.length; i += 1) {
+      var ch = s.charAt(i);
+      if (inStr) {
+        if (esc) { esc = false; continue; }
+        if (ch === '\\') { esc = true; continue; }
+        if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === '{') {
+        if (depth === 0) start = i;
+        depth += 1;
+      } else if (ch === '}') {
+        if (depth > 0) depth -= 1;
+        if (depth === 0 && start !== -1) {
+          var candidate = s.slice(start, i + 1);
+          start = -1;
+          try {
+            var parsed = JSON.parse(candidate);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              if (parsed.records && typeof parsed.records === 'object') {
+                if (Array.isArray(parsed.records)) {
+                  parsed.records.forEach(function (it) {
+                    var e1 = normalizeParsedEntry(it, '');
+                    if (e1) found.push(e1);
+                  });
+                } else {
+                  Object.keys(parsed.records).forEach(function (k) {
+                    var e2 = normalizeParsedEntry(parsed.records[k], k);
+                    if (e2) found.push(e2);
+                  });
+                }
+              } else {
+                var e3 = normalizeParsedEntry(parsed, '');
+                if (e3) found.push(e3);
+              }
+            }
+          } catch (_ignoreBadObj) { /* continue scanning */ }
+        }
+      }
+    }
+    return found;
+  }
+
+  function mapHeaderToField(headerText) {
+    var h = String(headerText || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (h === 'id' || h === 'short id' || h === 'lesson id') return 'id';
+    if (h === 'file hash' || h === 'hash' || h === 'sha256') return 'file_hash';
+    if (h === 'filename' || h === 'file name' || h === 'file' || h === 'name') return 'filename';
+    if (h === 'relative path' || h === 'path' || h === 'filepath') return 'relative_path';
+    if (h === 'title' || h === 'lesson title') return 'title';
+    if (h === 'category' || h === 'type') return 'category';
+    if (h === 'program' || h === 'program or system' || h === 'program system' || h === 'system') return 'program_or_system';
+    if (h === 'topic' || h === 'topic or component' || h === 'component') return 'topic_or_component';
+    if (h === 'root cause' || h === 'cause') return 'root_cause';
+    if (h === 'key takeaway' || h === 'takeaway' || h === 'rule') return 'key_takeaway';
+    if (h === 'ai summary' || h === 'summary') return 'ai_summary';
+    if (h === 'tags' || h === 'keywords') return 'tags';
+    if (h === 'contributor' || h === 'author') return 'contributor';
+    if (h === 'status') return 'status';
+    return '';
+  }
+
+  function parseMarkdownTableBatch(rawText) {
+    var lines = String(rawText || '').split(/\r?\n/);
+    function splitPipeRow(ln) {
+      var trimmed = ln.trim().replace(/^\|/, '').replace(/\|$/, '');
+      return trimmed.split('|').map(function (c) { return c.trim(); });
+    }
+    for (var i = 0; i < lines.length - 2; i += 1) {
+      if (lines[i].indexOf('|') === -1 || lines[i + 1].indexOf('|') === -1) continue;
+      if (!/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/.test(lines[i + 1]) && !/^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(lines[i + 1])) {
+        continue;
+      }
+      var headers = splitPipeRow(lines[i]).map(mapHeaderToField);
+      if (!headers.some(function (f) { return f === 'id' || f === 'filename' || f === 'file_hash' || f === 'relative_path'; })) {
+        continue;
+      }
+      var items = [];
+      for (var r = i + 2; r < lines.length; r += 1) {
+        if (lines[r].indexOf('|') === -1 || !lines[r].trim()) break;
+        var cells = splitPipeRow(lines[r]);
+        var rowObj = {};
+        for (var c = 0; c < headers.length; c += 1) {
+          if (headers[c] && c < cells.length) {
+            rowObj[headers[c]] = cells[c];
+          }
+        }
+        var norm = normalizeParsedEntry(rowObj, '');
+        if (norm) items.push(norm);
+      }
+      if (items.length) return items;
+    }
+    return [];
+  }
+
+  function parseDelimitedLine(line, delim) {
+    var cells = [];
+    var cur = '';
+    var inQ = false;
+    for (var i = 0; i < line.length; i += 1) {
+      var ch = line.charAt(i);
+      if (inQ) {
+        if (ch === '"') {
+          if (i + 1 < line.length && line.charAt(i + 1) === '"') {
+            cur += '"';
+            i += 1;
+          } else {
+            inQ = false;
+          }
+        } else {
+          cur += ch;
+        }
+      } else if (ch === '"') {
+        inQ = true;
+      } else if (ch === delim) {
+        cells.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function parseDelimitedBatch(rawText) {
+    var lines = String(rawText || '').split(/\r?\n/).filter(function (ln) { return ln.trim().length > 0; });
+    if (lines.length < 2) return [];
+    var delim = lines[0].indexOf('\t') !== -1 ? '\t' : ',';
+    if (lines[0].indexOf(delim) === -1) return [];
+    var headers = parseDelimitedLine(lines[0], delim).map(mapHeaderToField);
+    if (!headers.some(function (f) { return f === 'id' || f === 'filename' || f === 'file_hash' || f === 'relative_path'; })) {
+      return [];
+    }
+    var items = [];
+    for (var r = 1; r < lines.length; r += 1) {
+      var cells = parseDelimitedLine(lines[r], delim);
+      var rowObj = {};
+      for (var c = 0; c < headers.length; c += 1) {
+        if (headers[c] && c < cells.length) rowObj[headers[c]] = cells[c];
+      }
+      var norm = normalizeParsedEntry(rowObj, '');
+      if (norm) items.push(norm);
+    }
+    return items;
+  }
+
   function parseAiBatchResponse(rawText) {
     var txt = String(rawText || '').trim();
     if (!txt) {
-      throw new Error('Paste JSON returned by your AI before previewing or applying.');
+      throw new Error('Paste Copilot JSON, JSONL, Markdown table, or CSV reply before previewing.');
     }
-    var fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
+    var body = txt;
+    var fenceMatch = /```(?:json|jsonl|csv|tsv)?\s*([\s\S]*?)```/i.exec(txt);
     if (fenceMatch) {
-      txt = fenceMatch[1].trim();
-    } else if (txt.charAt(0) !== '{' && txt.charAt(0) !== '[') {
-      var firstBrace = txt.indexOf('{');
-      var firstArr = txt.indexOf('[');
-      var start = -1;
-      if (firstBrace !== -1 && (firstArr === -1 || firstBrace < firstArr)) start = firstBrace;
-      else if (firstArr !== -1) start = firstArr;
-      if (start !== -1) txt = txt.slice(start);
+      body = fenceMatch[1].trim();
+    } else if (/^```/i.test(body)) {
+      body = body.replace(/^```(?:json|jsonl|csv|tsv)?\s*/i, '').trim();
     }
 
-    var parsed = JSON.parse(txt);
     var rawItems = [];
-
-    function pushEntry(obj, fallbackHash) {
-      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
-      var hash = String(obj.file_hash || fallbackHash || '').trim().toLowerCase();
-      var filename = String(obj.filename || '').trim();
-      var relPath = String(obj.relative_path || '').trim();
-      if (!hash && !filename && !relPath) return;
-      rawItems.push({
-        file_hash: hash,
-        filename: filename,
-        relative_path: relPath,
-        patch: sanitizeBatchPatch(obj)
-      });
-    }
-
-    if (Array.isArray(parsed)) {
-      parsed.forEach(function (item) { pushEntry(item, ''); });
-    } else if (parsed && typeof parsed === 'object') {
-      if (Array.isArray(parsed.records)) {
-        parsed.records.forEach(function (item) { pushEntry(item, ''); });
-      } else if (parsed.records && typeof parsed.records === 'object') {
-        Object.keys(parsed.records).forEach(function (k) { pushEntry(parsed.records[k], k); });
-      } else if (parsed.file_hash || parsed.filename || parsed.relative_path) {
-        pushEntry(parsed, '');
-      } else {
-        Object.keys(parsed).forEach(function (k) {
-          if (parsed[k] && typeof parsed[k] === 'object') {
-            pushEntry(parsed[k], k);
+    var trimmedBody = body.trim();
+    if (trimmedBody.charAt(0) === '{' || trimmedBody.charAt(0) === '[') {
+      try {
+        var parsed = JSON.parse(trimmedBody);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(function (it) {
+            var eArr = normalizeParsedEntry(it, '');
+            if (eArr) rawItems.push(eArr);
+          });
+        } else if (parsed && typeof parsed === 'object') {
+          if (Array.isArray(parsed.records)) {
+            parsed.records.forEach(function (it) {
+              var eRecArr = normalizeParsedEntry(it, '');
+              if (eRecArr) rawItems.push(eRecArr);
+            });
+          } else if (parsed.records && typeof parsed.records === 'object') {
+            Object.keys(parsed.records).forEach(function (k) {
+              var eRecMap = normalizeParsedEntry(parsed.records[k], k);
+              if (eRecMap) rawItems.push(eRecMap);
+            });
+          } else if (parsed.id || parsed.short_id || parsed.file_hash || parsed.filename || parsed.relative_path) {
+            var eSingle = normalizeParsedEntry(parsed, '');
+            if (eSingle) rawItems.push(eSingle);
+          } else {
+            Object.keys(parsed).forEach(function (k) {
+              if (parsed[k] && typeof parsed[k] === 'object') {
+                var eMap = normalizeParsedEntry(parsed[k], k);
+                if (eMap) rawItems.push(eMap);
+              }
+            });
           }
-        });
-      }
+        }
+      } catch (_strictJsonErr) { /* fall through to tolerant extractors */ }
     }
 
     if (!rawItems.length) {
-      throw new Error('No lesson records with file_hash, relative_path, or filename found in JSON.');
+      rawItems = extractJsonObjectsFromText(body);
+    }
+    if (!rawItems.length && body !== txt) {
+      rawItems = extractJsonObjectsFromText(txt);
+    }
+    if (!rawItems.length) {
+      rawItems = parseMarkdownTableBatch(txt);
+    }
+    if (!rawItems.length) {
+      rawItems = parseDelimitedBatch(body);
+    }
+    if (!rawItems.length) {
+      throw new Error('Could not find lesson records. Accepts JSON, JSONL, Markdown table, or CSV with id/filename columns.');
     }
     return rawItems;
   }
 
-  function planAiBatchImport(parsedItems, stateMap) {
+  function planAiBatchImport(parsedItems, stateMap, shortIdMap) {
     var map = stateMap || {};
+    var idMap = shortIdMap || {};
+    var allHashes = Object.keys(map);
     var byRel = {};
-    var byNameCounts = {};
-    var byNameRec = {};
-    Object.keys(map).forEach(function (h) {
+    var byNameList = {};
+    var byStemList = {};
+
+    allHashes.forEach(function (h) {
       var r = map[h];
       if (!r) return;
-      if (r.relative_path) byRel[r.relative_path.toLowerCase()] = r;
+      if (r.relative_path) {
+        var relKey = r.relative_path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+        byRel[relKey] = r;
+      }
       if (r.filename) {
-        var fn = r.filename.toLowerCase();
-        byNameCounts[fn] = (byNameCounts[fn] || 0) + 1;
-        byNameRec[fn] = r;
+        var fn = normalizeFilenameKey(r.filename);
+        if (fn) {
+          if (!byNameList[fn]) byNameList[fn] = [];
+          byNameList[fn].push(r);
+        }
+        var stem = normalizeStemKey(r.filename);
+        if (stem) {
+          if (!byStemList[stem]) byStemList[stem] = [];
+          byStemList[stem].push(r);
+        }
       }
     });
+
+    function pickBestCandidate(list) {
+      if (!list || !list.length) return null;
+      if (list.length === 1) return list[0];
+      var unverifiedOnly = list.filter(function (item) { return item.status !== 'verified'; });
+      return unverifiedOnly.length === 1 ? unverifiedOnly[0] : null;
+    }
 
     var matched = [];
     var unmatched = [];
     (parsedItems || []).forEach(function (item) {
-      var target = item.file_hash ? map[item.file_hash] : null;
+      var target = null;
+      var reason = '';
+
+      if (item.short_id && idMap[item.short_id.toUpperCase()] && map[idMap[item.short_id.toUpperCase()]]) {
+        target = map[idMap[item.short_id.toUpperCase()]];
+        reason = 'short_id';
+      }
+      if (!target && item.file_hash && map[item.file_hash]) {
+        target = map[item.file_hash];
+        reason = 'file_hash';
+      }
+      if (!target && item.file_hash && /^[a-f0-9]{8,63}$/i.test(item.file_hash)) {
+        var prefix = item.file_hash.toLowerCase();
+        var prefMatches = allHashes.filter(function (h) { return h.indexOf(prefix) === 0; });
+        if (prefMatches.length === 1) {
+          target = map[prefMatches[0]];
+          reason = 'hash_prefix';
+        }
+      }
       if (!target && item.relative_path) {
-        target = byRel[item.relative_path.toLowerCase()] || null;
+        var normRel = item.relative_path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+        if (byRel[normRel]) {
+          target = byRel[normRel];
+          reason = 'relative_path';
+        }
       }
       if (!target && item.filename) {
-        var fnKey = item.filename.toLowerCase();
-        if (byNameCounts[fnKey] === 1) target = byNameRec[fnKey];
+        var fnHit = pickBestCandidate(byNameList[normalizeFilenameKey(item.filename)]);
+        if (fnHit) {
+          target = fnHit;
+          reason = 'filename';
+        }
       }
+      if (!target && (item.filename || item.relative_path)) {
+        var stemHit = pickBestCandidate(byStemList[normalizeStemKey(item.filename || item.relative_path)]);
+        if (stemHit) {
+          target = stemHit;
+          reason = 'filename_stem';
+        }
+      }
+
       if (!target) {
         unmatched.push(item);
         return;
       }
+
       var mergedPatch = Object.assign({}, item.patch);
       if (!mergedPatch.status && (mergedPatch.category || mergedPatch.key_takeaway || mergedPatch.root_cause || mergedPatch.ai_summary || (mergedPatch.tags && mergedPatch.tags.length))) {
         mergedPatch.status = 'verified';
@@ -1115,6 +1725,7 @@
       var nextRec = normalizeRecord(Object.assign({}, target, mergedPatch), target.file_hash);
       matched.push({
         file_hash: target.file_hash,
+        matchReason: reason,
         existing: target,
         patch: mergedPatch,
         nextRecord: nextRec
@@ -1247,6 +1858,8 @@
     var placeholderUncDismissed = false;
     var lastFilteredMatches = [];
     var pendingAiBatchPlan = null;
+    var copilotChunkIndex = 0;
+    var activeShortIdMap = {};
     var liveFileMap = {};
     var liveHandleMap = {};
     var activeBlobUrls = {};
@@ -1254,6 +1867,7 @@
     var baseCatalog = normalizeCatalog(root.LESSONS_CATALOG || {});
     var storedUncBase = loadStoredUnc();
     var customUncBase = storedUncBase || baseCatalog.base_unc_path || '\\\\fileserver\\Engineering\\Presentations';
+    var copilotLocation = loadStoredCopilotLocation() || customUncBase;
     var localOverlay = loadStoredOverlay();
     var state = buildLiveRecords();
 
@@ -1268,6 +1882,20 @@
     function saveStoredUnc(val) {
       try {
         if (window.localStorage) window.localStorage.setItem(UNC_STORAGE_KEY, val);
+      } catch (e) { /* ignore */ }
+    }
+
+    function loadStoredCopilotLocation() {
+      try {
+        return (window.localStorage && window.localStorage.getItem(COPILOT_LOCATION_KEY)) || '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function saveStoredCopilotLocation(val) {
+      try {
+        if (window.localStorage) window.localStorage.setItem(COPILOT_LOCATION_KEY, val);
       } catch (e) { /* ignore */ }
     }
 
@@ -2094,6 +2722,48 @@
       showToast('Updated Base Folder / UNC Path across live catalog.');
     }
 
+    function getCurrentCopilotBundle() {
+      var locEl = document.getElementById('llCopilotLocationInput');
+      var modeEl = document.getElementById('llCopilotModeSelect');
+      var chunkEl = document.getElementById('llCopilotChunkSizeSelect');
+      var locVal = (locEl && locEl.value.trim()) || copilotLocation || customUncBase;
+      var modeVal = (modeEl && modeEl.value) || 'onedrive';
+      var chunkVal = chunkEl ? Number(chunkEl.value) : 10;
+      var bundle = buildCopilotExportBundle(state, {
+        location: locVal,
+        mode: modeVal,
+        chunkSize: isNaN(chunkVal) ? 10 : chunkVal,
+        chunkIndex: copilotChunkIndex
+      });
+      copilotChunkIndex = bundle.chunkIndex;
+      activeShortIdMap = bundle.shortIdMap;
+
+      var summaryEl = document.getElementById('llCopilotQueueSummary');
+      if (summaryEl) {
+        summaryEl.textContent = bundle.totalUnverified > 0
+          ? (bundle.totalUnverified + ' unverified file(s) · Batch ' + (bundle.chunkIndex + 1) + ' of ' + bundle.totalChunks + ' (' + bundle.firstId + '–' + bundle.lastId + ')')
+          : '0 unverified files — all verified!';
+      }
+      var previewEl = document.getElementById('llCopilotPromptPreviewText');
+      if (previewEl) {
+        previewEl.textContent = bundle.totalUnverified > 0
+          ? bundle.promptText
+          : 'All indexed presentations are already marked Verified.';
+      }
+      var prevBtn = document.getElementById('llCopilotPrevChunkBtn');
+      var nextBtn = document.getElementById('llCopilotNextChunkBtn');
+      if (prevBtn) prevBtn.disabled = bundle.chunkIndex <= 0 || bundle.totalUnverified === 0;
+      if (nextBtn) nextBtn.disabled = bundle.chunkIndex >= (bundle.totalChunks - 1) || bundle.totalUnverified === 0;
+
+      var copyBtn = document.getElementById('llCopyCopilotPromptBtn');
+      var txtBtn = document.getElementById('llDownloadCopilotTxtBtn');
+      var csvBtn = document.getElementById('llDownloadUnverifiedCsvBtn');
+      if (copyBtn) copyBtn.disabled = bundle.totalUnverified === 0;
+      if (txtBtn) txtBtn.disabled = bundle.totalUnverified === 0;
+      if (csvBtn) csvBtn.disabled = bundle.totalUnverified === 0;
+      return bundle;
+    }
+
     function renderAiBatchPreview(plan) {
       var statusEl = document.getElementById('llAiBatchStatus');
       var previewBox = document.getElementById('llAiBatchPreviewBox');
@@ -2112,13 +2782,14 @@
         row.appendChild(el('strong', null, '✓ ' + m.nextRecord.title));
         var metaBits = [];
         if (m.nextRecord.category) metaBits.push(m.nextRecord.category);
+        if (m.matchReason) metaBits.push('matched via ' + m.matchReason);
         if (m.nextRecord.tags && m.nextRecord.tags.length) metaBits.push('#' + m.nextRecord.tags.slice(0, 4).join(' #'));
         row.appendChild(el('span', null, metaBits.join(' · ') || 'Verified'));
         previewBox.appendChild(row);
       });
       plan.unmatched.forEach(function (u) {
         var row = el('div', 'll-batch-preview-item is-unmatched');
-        row.appendChild(el('strong', null, '⚠ Unmatched: ' + (u.filename || u.relative_path || u.file_hash.slice(0, 12))));
+        row.appendChild(el('strong', null, '⚠ Unmatched: ' + (u.filename || u.relative_path || u.short_id || u.file_hash.slice(0, 12))));
         row.appendChild(el('span', null, 'Not in current catalog'));
         previewBox.appendChild(row);
       });
@@ -2128,6 +2799,11 @@
       var modal = document.getElementById('llAiBatchModal');
       if (!modal) return;
       pendingAiBatchPlan = null;
+      copilotChunkIndex = 0;
+      var locEl = document.getElementById('llCopilotLocationInput');
+      if (locEl && !locEl.value.trim()) {
+        locEl.value = copilotLocation || customUncBase;
+      }
       var input = document.getElementById('llAiBatchInput');
       var statusEl = document.getElementById('llAiBatchStatus');
       var previewBox = document.getElementById('llAiBatchPreviewBox');
@@ -2140,8 +2816,9 @@
         previewBox.replaceChildren();
         previewBox.hidden = true;
       }
+      getCurrentCopilotBundle();
       modal.hidden = false;
-      if (input) input.focus();
+      if (locEl) locEl.focus();
     }
 
     function closeAiBatchModal() {
@@ -2154,14 +2831,17 @@
       var input = document.getElementById('llAiBatchInput');
       var statusEl = document.getElementById('llAiBatchStatus');
       try {
+        if (!Object.keys(activeShortIdMap).length) {
+          activeShortIdMap = buildCopilotExportBundle(state, { location: copilotLocation || customUncBase }).shortIdMap;
+        }
         var parsed = parseAiBatchResponse(input ? input.value : '');
-        pendingAiBatchPlan = planAiBatchImport(parsed, state);
+        pendingAiBatchPlan = planAiBatchImport(parsed, state, activeShortIdMap);
         renderAiBatchPreview(pendingAiBatchPlan);
         return pendingAiBatchPlan;
       } catch (err) {
         pendingAiBatchPlan = null;
         if (statusEl) {
-          statusEl.textContent = 'Error parsing batch JSON: ' + err.message;
+          statusEl.textContent = 'Error parsing Copilot reply: ' + err.message;
           statusEl.classList.add('is-error');
         }
         var previewBox = document.getElementById('llAiBatchPreviewBox');
@@ -2170,7 +2850,7 @@
       }
     }
 
-    function applyAiBatchImport() {
+    function applyAiBatchImport(keepOpenAndCopyNext) {
       var plan = previewAiBatchText();
       if (!plan) return;
       var statusEl = document.getElementById('llAiBatchStatus');
@@ -2189,7 +2869,6 @@
         contribRecords[m.file_hash] = buildContributionPayload(m.nextRecord, m.patch);
       });
       saveStoredOverlay();
-      closeAiBatchModal();
       renderCards();
 
       var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -2200,6 +2879,40 @@
         records: contribRecords
       }, null, 2) + '\n';
 
+      if (keepOpenAndCopyNext) {
+        var input = document.getElementById('llAiBatchInput');
+        if (input) input.value = '';
+        var previewBox = document.getElementById('llAiBatchPreviewBox');
+        if (previewBox) {
+          previewBox.replaceChildren();
+          previewBox.hidden = true;
+        }
+        pendingAiBatchPlan = null;
+        copilotChunkIndex = 0;
+        var nextBundle = getCurrentCopilotBundle();
+        if (nextBundle.totalUnverified > 0) {
+          copyText(
+            nextBundle.promptText,
+            'Saved ' + plan.matched.length + ' lesson(s) & copied next batch (' + nextBundle.firstId + '–' + nextBundle.lastId + ') to clipboard!'
+          );
+          if (statusEl) {
+            statusEl.classList.remove('is-error');
+            statusEl.textContent = '✓ Saved ' + plan.matched.length + ' lesson(s). Copied next batch (' + nextBundle.firstId + '–' + nextBundle.lastId + ') — paste into Windows Copilot.';
+          }
+        } else {
+          if (statusEl) {
+            statusEl.classList.remove('is-error');
+            statusEl.textContent = '✓ Saved ' + plan.matched.length + ' lesson(s). All unverified files are now curated!';
+          }
+          showToast('All unverified files are now Verified!');
+        }
+        writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
+          if (!wroteDirectly) downloadTextFile(outFileName, outJson);
+        });
+        return;
+      }
+
+      closeAiBatchModal();
       writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
         if (wroteDirectly) {
           showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s) & saved _contributions/' + outFileName + '.');
@@ -2241,7 +2954,7 @@
 
           if (alreadyMatched) {
             bindLiveFile(alreadyMatched.file_hash, item.file, item.handle);
-            if ((!alreadyMatched.extracted_text || !alreadyMatched.extracted_text.length) && (ext === 'pptx' || ext === 'docx')) {
+            if ((!alreadyMatched.extracted_text || !alreadyMatched.extracted_text.length) && (ext === 'pptx' || ext === 'docx' || ext === 'pdf')) {
               return extractTextFromBrowserFile(item.file, ext).then(function (slides) {
                 if (slides && slides.length) {
                   var enriched = normalizeRecord(Object.assign({}, state[alreadyMatched.file_hash] || alreadyMatched, {
@@ -2259,7 +2972,7 @@
           return computeFileSha256(item.file).then(function (hash) {
             bindLiveFile(hash, item.file, item.handle);
             var existing = state[hash];
-            var needsExtract = (ext === 'pptx' || ext === 'docx') && (!existing || !existing.extracted_text || !existing.extracted_text.length);
+            var needsExtract = (ext === 'pptx' || ext === 'docx' || ext === 'pdf') && (!existing || !existing.extracted_text || !existing.extracted_text.length);
             var extractPromise = needsExtract ? extractTextFromBrowserFile(item.file, ext) : Promise.resolve(null);
             return extractPromise.then(function (slides) {
               var hasExtracted = Boolean(slides && slides.length);
@@ -2697,7 +3410,91 @@
     var previewAiBatchBtn = document.getElementById('llPreviewAiBatchBtn');
     if (previewAiBatchBtn) previewAiBatchBtn.addEventListener('click', previewAiBatchText);
     var applyAiBatchBtn = document.getElementById('llApplyAiBatchBtn');
-    if (applyAiBatchBtn) applyAiBatchBtn.addEventListener('click', applyAiBatchImport);
+    if (applyAiBatchBtn) {
+      applyAiBatchBtn.addEventListener('click', function () {
+        applyAiBatchImport(false);
+      });
+    }
+    var applyAndNextBatchBtn = document.getElementById('llApplyAndNextBatchBtn');
+    if (applyAndNextBatchBtn) {
+      applyAndNextBatchBtn.addEventListener('click', function () {
+        applyAiBatchImport(true);
+      });
+    }
+
+    var copilotLocInput = document.getElementById('llCopilotLocationInput');
+    if (copilotLocInput) {
+      copilotLocInput.addEventListener('input', function () {
+        copilotLocation = copilotLocInput.value.trim();
+        saveStoredCopilotLocation(copilotLocation);
+        getCurrentCopilotBundle();
+      });
+      copilotLocInput.addEventListener('change', function () {
+        copilotLocation = copilotLocInput.value.trim();
+        saveStoredCopilotLocation(copilotLocation);
+        getCurrentCopilotBundle();
+      });
+    }
+    var copilotModeSelect = document.getElementById('llCopilotModeSelect');
+    if (copilotModeSelect) {
+      copilotModeSelect.addEventListener('change', function () {
+        copilotChunkIndex = 0;
+        getCurrentCopilotBundle();
+      });
+    }
+    var copilotChunkSelect = document.getElementById('llCopilotChunkSizeSelect');
+    if (copilotChunkSelect) {
+      copilotChunkSelect.addEventListener('change', function () {
+        copilotChunkIndex = 0;
+        getCurrentCopilotBundle();
+      });
+    }
+    var copilotPrevBtn = document.getElementById('llCopilotPrevChunkBtn');
+    if (copilotPrevBtn) {
+      copilotPrevBtn.addEventListener('click', function () {
+        copilotChunkIndex = Math.max(0, copilotChunkIndex - 1);
+        getCurrentCopilotBundle();
+      });
+    }
+    var copilotNextBtn = document.getElementById('llCopilotNextChunkBtn');
+    if (copilotNextBtn) {
+      copilotNextBtn.addEventListener('click', function () {
+        copilotChunkIndex += 1;
+        getCurrentCopilotBundle();
+      });
+    }
+    var copyCopilotPromptBtn = document.getElementById('llCopyCopilotPromptBtn');
+    if (copyCopilotPromptBtn) {
+      copyCopilotPromptBtn.addEventListener('click', function () {
+        var bundle = getCurrentCopilotBundle();
+        if (!bundle.totalUnverified) return;
+        copyText(
+          bundle.promptText,
+          'Copied Windows Copilot prompt for ' + bundle.firstId + '–' + bundle.lastId + ' — paste into Copilot!'
+        );
+      });
+    }
+    var downloadCopilotTxtBtn = document.getElementById('llDownloadCopilotTxtBtn');
+    if (downloadCopilotTxtBtn) {
+      downloadCopilotTxtBtn.addEventListener('click', function () {
+        var bundle = getCurrentCopilotBundle();
+        if (!bundle.totalUnverified) return;
+        var fname = 'copilot_unverified_batch_' + (bundle.chunkIndex + 1) + '_of_' + bundle.totalChunks + '.txt';
+        downloadTextFile(fname, bundle.promptText + '\n', 'text/plain;charset=utf-8');
+        showToast('Downloaded ' + fname + ' — attach or paste into Windows Copilot.');
+      });
+    }
+    var downloadUnverifiedCsvBtn = document.getElementById('llDownloadUnverifiedCsvBtn');
+    if (downloadUnverifiedCsvBtn) {
+      downloadUnverifiedCsvBtn.addEventListener('click', function () {
+        var bundle = getCurrentCopilotBundle();
+        if (!bundle.totalUnverified) return;
+        var day = new Date().toISOString().slice(0, 10);
+        downloadTextFile('lessons_unverified_files_' + day + '.csv', bundle.unverifiedCsv, 'text/csv;charset=utf-8');
+        showToast('Downloaded list of ' + bundle.totalUnverified + ' unverified file(s) as CSV.');
+      });
+    }
+
     var closeAiBatchBtn = document.getElementById('llCloseAiBatchBtn');
     if (closeAiBatchBtn) closeAiBatchBtn.addEventListener('click', closeAiBatchModal);
     var cancelAiBatchBtn = document.getElementById('llCancelAiBatchBtn');
@@ -2836,6 +3633,7 @@
     OVERLAY_STORAGE_KEY: OVERLAY_STORAGE_KEY,
     UNC_STORAGE_KEY: UNC_STORAGE_KEY,
     HANDLE_DB_NAME: HANDLE_DB_NAME,
+    COPILOT_LOCATION_KEY: COPILOT_LOCATION_KEY,
     DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     formatSavedFolderLabel: formatSavedFolderLabel,
     ensureDirectoryPermission: ensureDirectoryPermission,
@@ -2843,12 +3641,20 @@
     isPlaceholderUncBase: isPlaceholderUncBase,
     parseZipEntries: parseZipEntries,
     inflateRawBytes: inflateRawBytes,
+    inflateZlibBytes: inflateZlibBytes,
     decodeXmlEntities: decodeXmlEntities,
     extractXmlParagraphs: extractXmlParagraphs,
     extractDocxPagesFromXml: extractDocxPagesFromXml,
     extractPptxTextFromBytes: extractPptxTextFromBytes,
     extractDocxTextFromBytes: extractDocxTextFromBytes,
+    extractPdfTextFromBytes: extractPdfTextFromBytes,
     extractTextFromBrowserFile: extractTextFromBrowserFile,
+    normalizeFilenameKey: normalizeFilenameKey,
+    normalizeStemKey: normalizeStemKey,
+    buildCopilotExportBundle: buildCopilotExportBundle,
+    extractJsonObjectsFromText: extractJsonObjectsFromText,
+    parseMarkdownTableBatch: parseMarkdownTableBatch,
+    parseDelimitedBatch: parseDelimitedBatch,
     sha256Bytes: sha256Bytes,
     computeFileSha256: computeFileSha256,
     cleanTitleFromFilename: cleanTitleFromFilename,
