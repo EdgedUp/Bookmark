@@ -434,3 +434,201 @@ test('Headless Chrome E2E: Lessons Learned persists directory handle in IndexedD
   }
 });
 
+function buildDeflatedPptxBase64() {
+  const zlib = require('node:zlib');
+  function crc32(buf) {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) {
+      c ^= buf[i];
+      for (let j = 0; j < 8; j += 1) c = (c & 1) ? ((c >>> 1) ^ 0xedb88320) : (c >>> 1);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  const files = [
+    {
+      name: 'ppt/slides/slide1.xml',
+      content: '<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Thermal cycling solder fatigue on QFN</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+    },
+    {
+      name: 'ppt/notesSlides/notesSlide1.xml',
+      content: '<p:notes><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Use conformal coating stress relief</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>'
+    }
+  ];
+  const local = [];
+  const cd = [];
+  let off = 0;
+  for (const f of files) {
+    const raw = Buffer.from(f.content, 'utf8');
+    const comp = zlib.deflateRawSync(raw);
+    const nb = Buffer.from(f.name, 'utf8');
+    const crc = crc32(raw);
+    const lf = Buffer.alloc(30);
+    lf.writeUInt32LE(0x04034b50, 0);
+    lf.writeUInt16LE(20, 4);
+    lf.writeUInt16LE(8, 8);
+    lf.writeUInt32LE(crc, 14);
+    lf.writeUInt32LE(comp.length, 18);
+    lf.writeUInt32LE(raw.length, 22);
+    lf.writeUInt16LE(nb.length, 26);
+    local.push(lf, nb, comp);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nb.length, 28);
+    ch.writeUInt32LE(off, 42);
+    cd.push(ch, nb);
+    off += 30 + nb.length + comp.length;
+  }
+  const cdBuf = Buffer.concat(cd);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...local, cdBuf, eocd]).toString('base64');
+}
+
+test('Headless Chrome E2E: Lessons Learned extracts PPTX slides in-browser, flags placeholder UNC, imports AI batch JSON, sorts & exports', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  const pptxB64 = buildDeflatedPptxBase64();
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors } = session;
+
+    const out = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const b64 = ${JSON.stringify(pptxB64)};
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+      const compatIn = document.getElementById('llFallbackDirInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'QFN_Solder_Fatigue_Review.pptx', {
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      }));
+      compatIn.files = dt.files;
+      compatIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(260);
+
+      const placeholderBannerShown = !document.getElementById('llPlaceholderUncBanner')?.hidden;
+      const quickIn = document.getElementById('llQuickUncInput');
+      quickIn.value = 'C:\\\\Users\\\\TestEng\\\\Downloads';
+      document.getElementById('llQuickUncSaveBtn').click();
+      await sleep(40);
+      const placeholderBannerHiddenAfterSave = Boolean(document.getElementById('llPlaceholderUncBanner')?.hidden);
+
+      // Search inside the extracted slide text directly
+      const searchIn = document.getElementById('llSearchInput');
+      searchIn.value = 'solder fatigue';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(40);
+      const extractedSearchCount = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const qfnCard = document.querySelector('#llCardsGrid .ll-card');
+      const qfnHash = qfnCard?.getAttribute('data-file-hash') || '';
+      const updatedUncText = qfnCard?.querySelector('.ll-unc-row')?.textContent || '';
+
+      // Open Preview to verify speaker notes and slide text
+      qfnCard?.querySelector('.ll-preview-btn')?.click();
+      await sleep(50);
+      const previewSlideText = document.getElementById('llPreviewContent')?.textContent || '';
+      document.getElementById('llClosePreviewBtn').click();
+      await sleep(20);
+
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(40);
+
+      // Import AI Batch JSON updating the scanned PPTX card
+      document.getElementById('llOpenAiBatchBtn').click();
+      await sleep(40);
+      const batchInput = document.getElementById('llAiBatchInput');
+      batchInput.value = JSON.stringify({
+        records: {
+          [qfnHash]: {
+            title: 'QFN Thermal Fatigue Verified Rule',
+            category: 'Design',
+            key_takeaway: 'Enforce CTE-matched corner underfill.',
+            tags: ['qfn', 'thermal-cycle']
+          },
+          ['e'.repeat(64)]: { title: 'Unknown Deck' }
+        }
+      });
+      document.getElementById('llPreviewAiBatchBtn').click();
+      await sleep(40);
+      const batchStatusText = document.getElementById('llAiBatchStatus')?.textContent || '';
+      const batchPreviewItems = document.querySelectorAll('#llAiBatchPreviewBox .ll-batch-preview-item').length;
+
+      document.getElementById('llApplyAiBatchBtn').click();
+      await sleep(100);
+      const batchModalClosed = Boolean(document.getElementById('llAiBatchModal')?.hidden);
+      const updatedCard = document.querySelector('.ll-card[data-file-hash="' + qfnHash + '"]');
+      const updatedCardTitle = updatedCard?.querySelector('.ll-card-title')?.textContent || '';
+      const updatedCardStatus = updatedCard?.querySelector('.ll-badge-status')?.textContent || '';
+
+      // Sort order switch + CSV / Markdown exports
+      const sortSel = document.getElementById('llSortSelect');
+      sortSel.value = 'title_asc';
+      sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(40);
+      const firstTitleAsc = document.querySelector('#llCardsGrid .ll-card .ll-card-title')?.textContent || '';
+
+      document.getElementById('llExportCsvBtn').click();
+      await sleep(30);
+      const csvToast = document.getElementById('llToastMessage')?.textContent || '';
+      document.getElementById('llExportMdBtn').click();
+      await sleep(30);
+      const mdToast = document.getElementById('llToastMessage')?.textContent || '';
+
+      return {
+        placeholderBannerShown,
+        placeholderBannerHiddenAfterSave,
+        extractedSearchCount,
+        updatedUncText,
+        previewSlideText,
+        batchStatusText,
+        batchPreviewItems,
+        batchModalClosed,
+        updatedCardTitle,
+        updatedCardStatus,
+        firstTitleAsc,
+        csvToast,
+        mdToast
+      };
+    })()`);
+
+    assert.equal(out.placeholderBannerShown, true);
+    assert.equal(out.placeholderBannerHiddenAfterSave, true);
+    assert.equal(out.extractedSearchCount, 1);
+    assert.match(out.updatedUncText, /^C:\\Users\\TestEng\\Downloads\\/);
+    assert.match(out.previewSlideText, /Thermal cycling solder fatigue on QFN/);
+    assert.match(out.previewSlideText, /\[Speaker Notes\] Use conformal coating stress relief/);
+    assert.match(out.batchStatusText, /1 matched lesson\(s\), 1 unmatched/);
+    assert.equal(out.batchPreviewItems, 2);
+    assert.equal(out.batchModalClosed, true);
+    assert.equal(out.updatedCardTitle, 'QFN Thermal Fatigue Verified Rule');
+    assert.match(out.updatedCardStatus, /Verified/);
+    assert.ok(out.firstTitleAsc.length > 0);
+    assert.match(out.csvToast, /Exported \d+ lesson\(s\) to CSV/);
+    assert.match(out.mdToast, /Exported \d+ lesson\(s\) to Markdown brief/);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+

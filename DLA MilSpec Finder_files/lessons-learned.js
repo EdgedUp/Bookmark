@@ -567,7 +567,27 @@
       return true;
     });
 
+    var sortBy = String(f.sortBy || 'needs_first').toLowerCase();
+
     return filtered.sort(function (a, b) {
+      if (sortBy === 'newest') {
+        return String(b.modified_date || '').localeCompare(String(a.modified_date || ''))
+          || String(a.title || '').localeCompare(String(b.title || ''));
+      }
+      if (sortBy === 'title_asc') {
+        return String(a.title || '').localeCompare(String(b.title || ''));
+      }
+      if (sortBy === 'category') {
+        return String(a.category || 'zzz').localeCompare(String(b.category || 'zzz'))
+          || String(a.title || '').localeCompare(String(b.title || ''));
+      }
+      if (sortBy === 'verified_first') {
+        if (a.status !== b.status) {
+          return a.status === 'verified' ? -1 : 1;
+        }
+        return String(b.modified_date || '').localeCompare(String(a.modified_date || ''))
+          || String(a.title || '').localeCompare(String(b.title || ''));
+      }
       if (a.status !== b.status) {
         return a.status === 'needs_metadata' ? -1 : 1;
       }
@@ -688,6 +708,511 @@
     };
   }
 
+  function isPlaceholderUncBase(basePath) {
+    var s = String(basePath || '').trim();
+    return !s || /^\\\\fileserver(?:\\|$)/i.test(s);
+  }
+
+  function parseZipEntries(u8) {
+    var bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8 || []);
+    if (bytes.length < 22) return [];
+    var minOff = Math.max(0, bytes.length - 65557);
+    var eocdOff = -1;
+    for (var i = bytes.length - 22; i >= minOff; i -= 1) {
+      if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+        var cmtLen = bytes[i + 20] | (bytes[i + 21] << 8);
+        if (i + 22 + cmtLen === bytes.length) {
+          eocdOff = i;
+          break;
+        }
+      }
+    }
+    if (eocdOff === -1) return [];
+    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var cdSize = dv.getUint32(eocdOff + 12, true);
+    var cdOffset = dv.getUint32(eocdOff + 16, true);
+    if (cdOffset + cdSize > bytes.length) return [];
+
+    var dec = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+    var entries = [];
+    var pos = cdOffset;
+    var cdEnd = cdOffset + cdSize;
+    while (pos + 46 <= cdEnd) {
+      if (dv.getUint32(pos, true) !== 0x02014b50) break;
+      var compMethod = dv.getUint16(pos + 10, true);
+      var compSize = dv.getUint32(pos + 20, true);
+      var fnameLen = dv.getUint16(pos + 28, true);
+      var extraLen = dv.getUint16(pos + 30, true);
+      var commentLen = dv.getUint16(pos + 32, true);
+      var localOff = dv.getUint32(pos + 42, true);
+      if (pos + 46 + fnameLen > cdEnd) break;
+      var nameBytes = bytes.subarray(pos + 46, pos + 46 + fnameLen);
+      var name = dec ? dec.decode(nameBytes) : Array.prototype.map.call(nameBytes, function (b) { return String.fromCharCode(b); }).join('');
+      pos += 46 + fnameLen + extraLen + commentLen;
+
+      if (localOff + 30 <= bytes.length && dv.getUint32(localOff, true) === 0x04034b50) {
+        var locNameLen = dv.getUint16(localOff + 26, true);
+        var locExtraLen = dv.getUint16(localOff + 28, true);
+        var dataStart = localOff + 30 + locNameLen + locExtraLen;
+        var dataEnd = dataStart + compSize;
+        if (dataStart >= 0 && dataEnd <= bytes.length) {
+          entries.push({
+            name: name,
+            compression: compMethod,
+            data: bytes.subarray(dataStart, dataEnd)
+          });
+        }
+      }
+    }
+    return entries;
+  }
+
+  function inflateRawBytes(compBytes, compression) {
+    if (compression === 0) return Promise.resolve(compBytes);
+    if (compression !== 8) {
+      return Promise.reject(new Error('Unsupported ZIP compression method: ' + compression));
+    }
+    if (typeof DecompressionStream !== 'undefined' && typeof ReadableStream !== 'undefined' && typeof Response !== 'undefined') {
+      try {
+        var stream = new ReadableStream({
+          start: function (controller) {
+            controller.enqueue(compBytes);
+            controller.close();
+          }
+        }).pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Response(stream).arrayBuffer().then(function (buf) {
+          return new Uint8Array(buf);
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (typeof require === 'function') {
+      try {
+        var zlib = require('zlib');
+        var outBuf = zlib.inflateRawSync(compBytes);
+        return Promise.resolve(new Uint8Array(outBuf.buffer, outBuf.byteOffset, outBuf.byteLength));
+      } catch (zErr) {
+        return Promise.reject(zErr);
+      }
+    }
+    return Promise.reject(new Error('Deflate decompression unavailable in this environment'));
+  }
+
+  function decodeXmlEntities(str) {
+    return String(str || '')
+      .replace(/&#x([0-9a-fA-F]+);/g, function (_m, hex) { return String.fromCodePoint(parseInt(hex, 16)); })
+      .replace(/&#(\d+);/g, function (_m, dec) { return String.fromCodePoint(parseInt(dec, 10)); })
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  function extractXmlParagraphs(xmlStr) {
+    var s = String(xmlStr || '');
+    if (!s) return '';
+    if (typeof DOMParser !== 'undefined') {
+      try {
+        var doc = new DOMParser().parseFromString(s, 'application/xml');
+        if (doc && !doc.querySelector('parsererror')) {
+          var all = doc.getElementsByTagName('*');
+          var lines = [];
+          for (var i = 0; i < all.length; i += 1) {
+            var node = all[i];
+            if (node.localName === 'p') {
+              var sub = node.getElementsByTagName('*');
+              var chunks = [];
+              for (var j = 0; j < sub.length; j += 1) {
+                if (sub[j].localName === 't' && sub[j].textContent) {
+                  chunks.push(sub[j].textContent);
+                }
+              }
+              var line = chunks.join('').replace(/\s+/g, ' ').trim();
+              if (line) lines.push(line);
+            }
+          }
+          if (lines.length) return lines.join('\n');
+        }
+      } catch (_domErr) { /* fall back to regex parser */ }
+    }
+    var outLines = [];
+    var pRe = /<(?:\w+:)?p\b[^>]*>([\s\S]*?)<\/(?:\w+:)?p>/g;
+    var pMatch;
+    while ((pMatch = pRe.exec(s)) !== null) {
+      var tRe = /<(?:\w+:)?t\b[^>]*>([\s\S]*?)<\/(?:\w+:)?t>/g;
+      var tMatch;
+      var tChunks = [];
+      while ((tMatch = tRe.exec(pMatch[1])) !== null) {
+        tChunks.push(decodeXmlEntities(tMatch[1]));
+      }
+      var cleaned = tChunks.join('').replace(/\s+/g, ' ').trim();
+      if (cleaned) outLines.push(cleaned);
+    }
+    return outLines.join('\n');
+  }
+
+  function extractDocxPagesFromXml(xmlStr) {
+    var s = String(xmlStr || '');
+    if (!s) return [{ slide_or_page: 1, text: '(Empty document)' }];
+    if (typeof DOMParser !== 'undefined') {
+      try {
+        var doc = new DOMParser().parseFromString(s, 'application/xml');
+        if (doc && !doc.querySelector('parsererror')) {
+          var pages = [[]];
+          var all = doc.getElementsByTagName('*');
+          for (var i = 0; i < all.length; i += 1) {
+            var node = all[i];
+            if (node.localName === 'p') {
+              var sub = node.getElementsByTagName('*');
+              var pChunks = [];
+              for (var j = 0; j < sub.length; j += 1) {
+                var sn = sub[j];
+                if (sn.localName === 't' && sn.textContent) {
+                  pChunks.push(sn.textContent);
+                } else if (sn.localName === 'br') {
+                  var bType = sn.getAttribute('w:type') || sn.getAttribute('type') || '';
+                  if (bType === 'page') {
+                    var before = pChunks.join('').replace(/\s+/g, ' ').trim();
+                    if (before) { pages[pages.length - 1].push(before); pChunks = []; }
+                    pages.push([]);
+                  }
+                } else if (sn.localName === 'lastRenderedPageBreak') {
+                  var beforeLb = pChunks.join('').replace(/\s+/g, ' ').trim();
+                  if (beforeLb) { pages[pages.length - 1].push(beforeLb); pChunks = []; }
+                  if (pages[pages.length - 1].length) pages.push([]);
+                }
+              }
+              var line = pChunks.join('').replace(/\s+/g, ' ').trim();
+              if (line) pages[pages.length - 1].push(line);
+            }
+          }
+          var domOut = [];
+          for (var k = 0; k < pages.length; k += 1) {
+            var joined = pages[k].join('\n').trim();
+            if (joined || k === 0) domOut.push({ slide_or_page: k + 1, text: joined || '(Empty document)' });
+          }
+          return domOut;
+        }
+      } catch (_domErr) { /* fall back */ }
+    }
+    var rawChunks = s.split(/<(?:w:)?(?:br\b[^>]*type=["']page["'][^>]*|lastRenderedPageBreak\b[^>]*)\/?>/i);
+    var fbOut = [];
+    for (var pIdx = 0; pIdx < rawChunks.length; pIdx += 1) {
+      var pgTxt = extractXmlParagraphs(rawChunks[pIdx]);
+      if (pgTxt || pIdx === 0) {
+        fbOut.push({ slide_or_page: pIdx + 1, text: pgTxt || '(Empty document)' });
+      }
+    }
+    return fbOut;
+  }
+
+  function decodeZipEntryText(entry) {
+    if (!entry || !entry.data || entry.data.length > 15 * 1024 * 1024) {
+      return Promise.resolve('');
+    }
+    return inflateRawBytes(entry.data, entry.compression).then(function (u8) {
+      if (u8.length > 15 * 1024 * 1024) return '';
+      if (typeof TextDecoder !== 'undefined') {
+        return new TextDecoder('utf-8').decode(u8);
+      }
+      var out = '';
+      for (var i = 0; i < u8.length; i += 1) out += String.fromCharCode(u8[i]);
+      return out;
+    }).catch(function () {
+      return '';
+    });
+  }
+
+  function extractPptxTextFromBytes(u8) {
+    var entries = parseZipEntries(u8);
+    if (!entries.length) return Promise.resolve([]);
+    var slides = [];
+    var notesMap = {};
+    entries.forEach(function (ent) {
+      var sm = /^ppt\/slides\/slide(\d+)\.xml$/.exec(ent.name);
+      if (sm) slides.push({ num: parseInt(sm[1], 10), entry: ent });
+      var nm = /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/.exec(ent.name);
+      if (nm) notesMap[parseInt(nm[1], 10)] = ent;
+    });
+    if (!slides.length) return Promise.resolve([]);
+    slides.sort(function (a, b) { return a.num - b.num; });
+
+    var pages = [];
+    return slides.reduce(function (chain, item) {
+      return chain.then(function () {
+        return decodeZipEntryText(item.entry).then(function (slideXml) {
+          var slideText = extractXmlParagraphs(slideXml);
+          var noteEnt = notesMap[item.num];
+          if (!noteEnt) {
+            pages.push({ slide_or_page: item.num, text: slideText || '(Empty slide)' });
+            return;
+          }
+          return decodeZipEntryText(noteEnt).then(function (noteXml) {
+            var rawNotes = extractXmlParagraphs(noteXml);
+            var noteLines = rawNotes ? rawNotes.split('\n').filter(function (ln) {
+              var tr = ln.trim();
+              return tr && tr !== String(item.num);
+            }) : [];
+            var notesPart = noteLines.length ? ('\n[Speaker Notes] ' + noteLines.join(' ')) : '';
+            var combined = (slideText + notesPart).trim();
+            pages.push({ slide_or_page: item.num, text: combined || '(Empty slide)' });
+          });
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return pages;
+    }).catch(function () {
+      return [];
+    });
+  }
+
+  function extractDocxTextFromBytes(u8) {
+    var entries = parseZipEntries(u8);
+    if (!entries.length) return Promise.resolve([]);
+    var docEntry = null;
+    for (var i = 0; i < entries.length; i += 1) {
+      if (entries[i].name === 'word/document.xml') {
+        docEntry = entries[i];
+        break;
+      }
+    }
+    if (!docEntry) return Promise.resolve([]);
+    return decodeZipEntryText(docEntry).then(function (xmlStr) {
+      if (!xmlStr) return [];
+      return extractDocxPagesFromXml(xmlStr);
+    }).catch(function () {
+      return [];
+    });
+  }
+
+  function extractTextFromBrowserFile(fileObj, fileType) {
+    var ft = String(fileType || '').trim().toLowerCase();
+    if (!fileObj || (ft !== 'pptx' && ft !== 'docx') || typeof fileObj.arrayBuffer !== 'function') {
+      return Promise.resolve([]);
+    }
+    return fileObj.arrayBuffer().then(function (buf) {
+      var u8 = new Uint8Array(buf);
+      return ft === 'pptx' ? extractPptxTextFromBytes(u8) : extractDocxTextFromBytes(u8);
+    }).catch(function () {
+      return [];
+    });
+  }
+
+  function sanitizeBatchPatch(obj) {
+    var src = obj || {};
+    var patch = {};
+    if (src.title != null && String(src.title).trim()) patch.title = String(src.title).trim();
+    if (src.category != null) patch.category = String(src.category).trim();
+    if (src.program_or_system != null) patch.program_or_system = String(src.program_or_system).trim();
+    if (src.topic_or_component != null) patch.topic_or_component = String(src.topic_or_component).trim();
+    if (src.root_cause != null) patch.root_cause = String(src.root_cause).trim();
+    if (src.key_takeaway != null) patch.key_takeaway = String(src.key_takeaway).trim();
+    if (src.ai_summary != null) patch.ai_summary = String(src.ai_summary).trim();
+    if (src.tags !== undefined) patch.tags = normalizeTags(src.tags);
+    if (src.contributor != null) patch.contributor = String(src.contributor).trim();
+    if (src.status != null) {
+      var st = String(src.status).trim().toLowerCase();
+      patch.status = st === 'needs_metadata' ? 'needs_metadata' : 'verified';
+    }
+    return patch;
+  }
+
+  function parseAiBatchResponse(rawText) {
+    var txt = String(rawText || '').trim();
+    if (!txt) {
+      throw new Error('Paste JSON returned by your AI before previewing or applying.');
+    }
+    var fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
+    if (fenceMatch) {
+      txt = fenceMatch[1].trim();
+    } else if (txt.charAt(0) !== '{' && txt.charAt(0) !== '[') {
+      var firstBrace = txt.indexOf('{');
+      var firstArr = txt.indexOf('[');
+      var start = -1;
+      if (firstBrace !== -1 && (firstArr === -1 || firstBrace < firstArr)) start = firstBrace;
+      else if (firstArr !== -1) start = firstArr;
+      if (start !== -1) txt = txt.slice(start);
+    }
+
+    var parsed = JSON.parse(txt);
+    var rawItems = [];
+
+    function pushEntry(obj, fallbackHash) {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+      var hash = String(obj.file_hash || fallbackHash || '').trim().toLowerCase();
+      var filename = String(obj.filename || '').trim();
+      var relPath = String(obj.relative_path || '').trim();
+      if (!hash && !filename && !relPath) return;
+      rawItems.push({
+        file_hash: hash,
+        filename: filename,
+        relative_path: relPath,
+        patch: sanitizeBatchPatch(obj)
+      });
+    }
+
+    if (Array.isArray(parsed)) {
+      parsed.forEach(function (item) { pushEntry(item, ''); });
+    } else if (parsed && typeof parsed === 'object') {
+      if (Array.isArray(parsed.records)) {
+        parsed.records.forEach(function (item) { pushEntry(item, ''); });
+      } else if (parsed.records && typeof parsed.records === 'object') {
+        Object.keys(parsed.records).forEach(function (k) { pushEntry(parsed.records[k], k); });
+      } else if (parsed.file_hash || parsed.filename || parsed.relative_path) {
+        pushEntry(parsed, '');
+      } else {
+        Object.keys(parsed).forEach(function (k) {
+          if (parsed[k] && typeof parsed[k] === 'object') {
+            pushEntry(parsed[k], k);
+          }
+        });
+      }
+    }
+
+    if (!rawItems.length) {
+      throw new Error('No lesson records with file_hash, relative_path, or filename found in JSON.');
+    }
+    return rawItems;
+  }
+
+  function planAiBatchImport(parsedItems, stateMap) {
+    var map = stateMap || {};
+    var byRel = {};
+    var byNameCounts = {};
+    var byNameRec = {};
+    Object.keys(map).forEach(function (h) {
+      var r = map[h];
+      if (!r) return;
+      if (r.relative_path) byRel[r.relative_path.toLowerCase()] = r;
+      if (r.filename) {
+        var fn = r.filename.toLowerCase();
+        byNameCounts[fn] = (byNameCounts[fn] || 0) + 1;
+        byNameRec[fn] = r;
+      }
+    });
+
+    var matched = [];
+    var unmatched = [];
+    (parsedItems || []).forEach(function (item) {
+      var target = item.file_hash ? map[item.file_hash] : null;
+      if (!target && item.relative_path) {
+        target = byRel[item.relative_path.toLowerCase()] || null;
+      }
+      if (!target && item.filename) {
+        var fnKey = item.filename.toLowerCase();
+        if (byNameCounts[fnKey] === 1) target = byNameRec[fnKey];
+      }
+      if (!target) {
+        unmatched.push(item);
+        return;
+      }
+      var mergedPatch = Object.assign({}, item.patch);
+      if (!mergedPatch.status && (mergedPatch.category || mergedPatch.key_takeaway || mergedPatch.root_cause || mergedPatch.ai_summary || (mergedPatch.tags && mergedPatch.tags.length))) {
+        mergedPatch.status = 'verified';
+      }
+      var nextRec = normalizeRecord(Object.assign({}, target, mergedPatch), target.file_hash);
+      matched.push({
+        file_hash: target.file_hash,
+        existing: target,
+        patch: mergedPatch,
+        nextRecord: nextRec
+      });
+    });
+    return { matched: matched, unmatched: unmatched };
+  }
+
+  function csvSafeCell(val) {
+    var s = String(val == null ? '' : val);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function buildLessonsCsv(records) {
+    var headers = [
+      'Title',
+      'Status',
+      'Category',
+      'Program/System',
+      'Topic/Component',
+      'File Type',
+      'Key Takeaway',
+      'Root Cause',
+      'Tags',
+      'Contributor',
+      'Modified Date',
+      'UNC Path',
+      'File Hash'
+    ];
+    var rows = [headers.map(csvSafeCell).join(',')];
+    (records || []).forEach(function (r) {
+      if (!r) return;
+      rows.push([
+        r.title,
+        r.status,
+        r.category,
+        r.program_or_system,
+        r.topic_or_component,
+        (r.file_type || '').toUpperCase(),
+        r.key_takeaway,
+        r.root_cause,
+        (r.tags || []).join('; '),
+        r.contributor,
+        r.modified_date,
+        r.unc_path,
+        r.file_hash
+      ].map(csvSafeCell).join(','));
+    });
+    return rows.join('\r\n') + '\r\n';
+  }
+
+  function buildLessonsMarkdown(records, meta) {
+    var list = records || [];
+    var m = meta || {};
+    var verified = list.filter(function (r) { return r && r.status === 'verified'; }).length;
+    var needs = list.filter(function (r) { return r && r.status === 'needs_metadata'; }).length;
+    var lines = [
+      '# Engineering Lessons Learned Brief',
+      '',
+      '- **Exported:** ' + (m.exportedAt || new Date().toISOString().slice(0, 10)),
+      '- **Records Included:** ' + list.length + ' (' + verified + ' verified, ' + needs + ' needing metadata)',
+      m.query ? ('- **Active Search Filter:** `' + m.query + '`') : '',
+      '',
+      '| Title | Category | Program / System | Status | Key Takeaway |',
+      '| --- | --- | --- | --- | --- |'
+    ].filter(function (ln, idx) { return !(idx === 4 && ln === ''); });
+
+    function mdEsc(v) {
+      return String(v || '—').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    }
+
+    list.forEach(function (r) {
+      if (!r) return;
+      lines.push(
+        '| ' + mdEsc(r.title) + ' | ' + mdEsc(r.category || 'Uncategorized') + ' | ' +
+        mdEsc(r.program_or_system || '—') + ' | ' + mdEsc(r.status) + ' | ' + mdEsc(r.key_takeaway || 'Pending curation') + ' |'
+      );
+    });
+
+    lines.push('', '---', '');
+    list.forEach(function (r, idx) {
+      if (!r) return;
+      lines.push('## ' + (idx + 1) + '. ' + (r.title || r.filename));
+      lines.push('- **File:** `' + (r.filename || '') + '` (`' + (r.file_type || '').toUpperCase() + '`) · **Status:** `' + r.status + '`');
+      if (r.category || r.program_or_system || r.topic_or_component) {
+        lines.push('- **Classification:** ' + [r.category, r.program_or_system, r.topic_or_component].filter(Boolean).join(' · '));
+      }
+      if (r.key_takeaway) lines.push('- **Key Takeaway:** ' + r.key_takeaway);
+      if (r.root_cause) lines.push('- **Root Cause:** ' + r.root_cause);
+      if (r.ai_summary) lines.push('- **Summary:** ' + r.ai_summary);
+      if (r.tags && r.tags.length) lines.push('- **Tags:** ' + r.tags.map(function (t) { return '`' + t + '`'; }).join(' '));
+      if (r.unc_path) lines.push('- **Path:** `' + r.unc_path + '`');
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+
   // -------------------------------------------------------------------------
   // Browser DOM Controller (auto-runs when #llCardsGrid exists)
   // -------------------------------------------------------------------------
@@ -719,6 +1244,9 @@
     var handleStore = createHandleStore(typeof indexedDB !== 'undefined' ? indexedDB : null);
     var activeEditingHash = '';
     var activePreviewHash = '';
+    var placeholderUncDismissed = false;
+    var lastFilteredMatches = [];
+    var pendingAiBatchPlan = null;
     var liveFileMap = {};
     var liveHandleMap = {};
     var activeBlobUrls = {};
@@ -755,9 +1283,21 @@
     }
 
     function saveStoredOverlay() {
+      if (typeof window === 'undefined' || !window.localStorage) return;
       try {
-        if (window.localStorage) window.localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(localOverlay));
-      } catch (e) { /* ignore */ }
+        window.localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(localOverlay));
+      } catch (_err) {
+        try {
+          var compact = {};
+          Object.keys(localOverlay).forEach(function (k) {
+            var rec = localOverlay[k];
+            if (!rec || typeof rec !== 'object') return;
+            var txtLen = flattenExtractedText(rec.extracted_text).length;
+            compact[k] = txtLen > 4000 ? Object.assign({}, rec, { extracted_text: [] }) : rec;
+          });
+          window.localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(compact));
+        } catch (_err2) { /* ignore */ }
+      }
     }
 
     function buildLiveRecords() {
@@ -1108,16 +1648,19 @@
       syncStatsAndQueue();
 
       var query = (document.getElementById('llSearchInput').value || '').trim();
+      var sortEl = document.getElementById('llSortSelect');
       var filters = {
         query: query,
         category: document.getElementById('llCategoryFilter').value || 'all',
         program: document.getElementById('llProgramFilter').value || 'all',
         fileType: document.getElementById('llTypeFilter').value || 'all',
         tag: document.getElementById('llTagFilter').value || 'all',
-        status: document.getElementById('llStatusFilter').value || 'all'
+        status: document.getElementById('llStatusFilter').value || 'all',
+        sortBy: (sortEl && sortEl.value) || 'needs_first'
       };
 
       var matches = filterLessons(state, filters);
+      lastFilteredMatches = matches;
       var totalCount = Object.keys(state).length;
       if (countEl) {
         countEl.textContent = 'Showing ' + matches.length + ' of ' + totalCount + ' lessons';
@@ -1488,6 +2031,185 @@
       });
     }
 
+    function updateScanProgress(current, total, filename) {
+      var bar = document.getElementById('llScanProgressBar');
+      var txtEl = document.getElementById('llScanProgressText');
+      var cntEl = document.getElementById('llScanProgressCount');
+      var fillEl = document.getElementById('llScanProgressFill');
+      if (!bar) return;
+      bar.hidden = false;
+      if (txtEl) txtEl.textContent = filename ? ('Scanning ' + filename + '…') : 'Scanning files…';
+      if (cntEl) cntEl.textContent = String(current) + ' / ' + String(total);
+      if (fillEl) {
+        var pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
+        fillEl.style.width = pct + '%';
+      }
+    }
+
+    function hideScanProgress() {
+      var bar = document.getElementById('llScanProgressBar');
+      var fillEl = document.getElementById('llScanProgressFill');
+      if (bar) bar.hidden = true;
+      if (fillEl) fillEl.style.width = '0%';
+    }
+
+    function maybeShowPlaceholderUncBanner() {
+      var banner = document.getElementById('llPlaceholderUncBanner');
+      if (!banner) return;
+      if (!placeholderUncDismissed && isPlaceholderUncBase(customUncBase)) {
+        var quickIn = document.getElementById('llQuickUncInput');
+        if (quickIn && !quickIn.value) quickIn.value = customUncBase;
+        banner.hidden = false;
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    function hidePlaceholderUncBanner() {
+      var banner = document.getElementById('llPlaceholderUncBanner');
+      if (banner) banner.hidden = true;
+    }
+
+    function applyBaseUncPath(newBase) {
+      var trimmed = String(newBase || '').trim() || '\\\\fileserver\\Engineering\\Presentations';
+      customUncBase = trimmed;
+      storedUncBase = trimmed;
+      saveStoredUnc(customUncBase);
+      var mainUncIn = document.getElementById('llUncBaseInput');
+      if (mainUncIn) mainUncIn.value = customUncBase;
+      var quickUncIn = document.getElementById('llQuickUncInput');
+      if (quickUncIn) quickUncIn.value = customUncBase;
+      Object.keys(state).forEach(function (h) {
+        if (state[h].relative_path) {
+          var nextUnc = buildUncPath(customUncBase, state[h].relative_path);
+          state[h].unc_path = nextUnc;
+          if (localOverlay[h]) localOverlay[h].unc_path = nextUnc;
+        }
+      });
+      if (!isPlaceholderUncBase(customUncBase)) {
+        hidePlaceholderUncBanner();
+      }
+      saveStoredOverlay();
+      renderCards();
+      showToast('Updated Base Folder / UNC Path across live catalog.');
+    }
+
+    function renderAiBatchPreview(plan) {
+      var statusEl = document.getElementById('llAiBatchStatus');
+      var previewBox = document.getElementById('llAiBatchPreviewBox');
+      if (!previewBox || !statusEl) return;
+      previewBox.replaceChildren();
+      if (!plan) {
+        previewBox.hidden = true;
+        return;
+      }
+      statusEl.classList.remove('is-error');
+      statusEl.textContent = 'Ready: ' + plan.matched.length + ' matched lesson(s)' +
+        (plan.unmatched.length ? (', ' + plan.unmatched.length + ' unmatched item(s).') : '.');
+      previewBox.hidden = false;
+      plan.matched.forEach(function (m) {
+        var row = el('div', 'll-batch-preview-item');
+        row.appendChild(el('strong', null, '✓ ' + m.nextRecord.title));
+        var metaBits = [];
+        if (m.nextRecord.category) metaBits.push(m.nextRecord.category);
+        if (m.nextRecord.tags && m.nextRecord.tags.length) metaBits.push('#' + m.nextRecord.tags.slice(0, 4).join(' #'));
+        row.appendChild(el('span', null, metaBits.join(' · ') || 'Verified'));
+        previewBox.appendChild(row);
+      });
+      plan.unmatched.forEach(function (u) {
+        var row = el('div', 'll-batch-preview-item is-unmatched');
+        row.appendChild(el('strong', null, '⚠ Unmatched: ' + (u.filename || u.relative_path || u.file_hash.slice(0, 12))));
+        row.appendChild(el('span', null, 'Not in current catalog'));
+        previewBox.appendChild(row);
+      });
+    }
+
+    function openAiBatchModal() {
+      var modal = document.getElementById('llAiBatchModal');
+      if (!modal) return;
+      pendingAiBatchPlan = null;
+      var input = document.getElementById('llAiBatchInput');
+      var statusEl = document.getElementById('llAiBatchStatus');
+      var previewBox = document.getElementById('llAiBatchPreviewBox');
+      if (input) input.value = '';
+      if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.classList.remove('is-error');
+      }
+      if (previewBox) {
+        previewBox.replaceChildren();
+        previewBox.hidden = true;
+      }
+      modal.hidden = false;
+      if (input) input.focus();
+    }
+
+    function closeAiBatchModal() {
+      var modal = document.getElementById('llAiBatchModal');
+      if (modal) modal.hidden = true;
+      pendingAiBatchPlan = null;
+    }
+
+    function previewAiBatchText() {
+      var input = document.getElementById('llAiBatchInput');
+      var statusEl = document.getElementById('llAiBatchStatus');
+      try {
+        var parsed = parseAiBatchResponse(input ? input.value : '');
+        pendingAiBatchPlan = planAiBatchImport(parsed, state);
+        renderAiBatchPreview(pendingAiBatchPlan);
+        return pendingAiBatchPlan;
+      } catch (err) {
+        pendingAiBatchPlan = null;
+        if (statusEl) {
+          statusEl.textContent = 'Error parsing batch JSON: ' + err.message;
+          statusEl.classList.add('is-error');
+        }
+        var previewBox = document.getElementById('llAiBatchPreviewBox');
+        if (previewBox) previewBox.hidden = true;
+        return null;
+      }
+    }
+
+    function applyAiBatchImport() {
+      var plan = previewAiBatchText();
+      if (!plan) return;
+      var statusEl = document.getElementById('llAiBatchStatus');
+      if (!plan.matched.length) {
+        if (statusEl) {
+          statusEl.textContent = 'No matching catalog records found to update.';
+          statusEl.classList.add('is-error');
+        }
+        return;
+      }
+
+      var contribRecords = {};
+      plan.matched.forEach(function (m) {
+        state[m.file_hash] = m.nextRecord;
+        localOverlay[m.file_hash] = m.nextRecord;
+        contribRecords[m.file_hash] = buildContributionPayload(m.nextRecord, m.patch);
+      });
+      saveStoredOverlay();
+      closeAiBatchModal();
+      renderCards();
+
+      var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      var outFileName = 'ai_batch_' + stamp + '.json';
+      var outJson = JSON.stringify({
+        schema_version: '1.0',
+        submitted_at: new Date().toISOString(),
+        records: contribRecords
+      }, null, 2) + '\n';
+
+      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
+        if (wroteDirectly) {
+          showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s) & saved _contributions/' + outFileName + '.');
+        } else {
+          downloadTextFile(outFileName, outJson);
+          showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s) & downloaded ' + outFileName + '.');
+        }
+      });
+    }
+
     // Directory scanning (File System Access API + webkitdirectory fallback)
     function ingestDiscoveredFiles(fileItems) {
       var byRel = {};
@@ -1500,62 +2222,89 @@
 
       var newCount = 0;
       var updatedPathCount = 0;
+      var extractedSlidesCount = 0;
+      var totalFiles = fileItems.length;
+      if (totalFiles > 0) updateScanProgress(0, totalFiles, fileItems[0].file && fileItems[0].file.name);
 
-      return fileItems.reduce(function (chain, item) {
+      return fileItems.reduce(function (chain, item, idx) {
         return chain.then(function () {
+          updateScanProgress(idx + 1, totalFiles, item.file && item.file.name);
           var relKey = item.relPath.toLowerCase();
           var fileModIso = item.file.lastModified ? new Date(item.file.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+          var extMatch = /\.([^.]+)$/.exec(item.file.name);
+          var ext = extMatch ? extMatch[1].toLowerCase() : '';
           var matchedByRel = byRel[relKey];
           var matchedByMeta = byNameMeta[(item.file.name + '|' + fileModIso).toLowerCase()];
-          if (matchedByRel && (!matchedByRel.modified_date || matchedByRel.modified_date === fileModIso)) {
-            bindLiveFile(matchedByRel.file_hash, item.file, item.handle);
-            return;
-          }
-          if (matchedByMeta && matchedByMeta.relative_path === item.relPath) {
-            bindLiveFile(matchedByMeta.file_hash, item.file, item.handle);
+          var alreadyMatched = (matchedByRel && (!matchedByRel.modified_date || matchedByRel.modified_date === fileModIso))
+            ? matchedByRel
+            : ((matchedByMeta && matchedByMeta.relative_path === item.relPath) ? matchedByMeta : null);
+
+          if (alreadyMatched) {
+            bindLiveFile(alreadyMatched.file_hash, item.file, item.handle);
+            if ((!alreadyMatched.extracted_text || !alreadyMatched.extracted_text.length) && (ext === 'pptx' || ext === 'docx')) {
+              return extractTextFromBrowserFile(item.file, ext).then(function (slides) {
+                if (slides && slides.length) {
+                  var enriched = normalizeRecord(Object.assign({}, state[alreadyMatched.file_hash] || alreadyMatched, {
+                    extracted_text: slides
+                  }), alreadyMatched.file_hash);
+                  state[alreadyMatched.file_hash] = enriched;
+                  localOverlay[alreadyMatched.file_hash] = enriched;
+                  extractedSlidesCount += 1;
+                }
+              });
+            }
             return;
           }
 
           return computeFileSha256(item.file).then(function (hash) {
             bindLiveFile(hash, item.file, item.handle);
             var existing = state[hash];
-            if (existing) {
-              var nextExisting = normalizeRecord(Object.assign({}, existing, {
+            var needsExtract = (ext === 'pptx' || ext === 'docx') && (!existing || !existing.extracted_text || !existing.extracted_text.length);
+            var extractPromise = needsExtract ? extractTextFromBrowserFile(item.file, ext) : Promise.resolve(null);
+            return extractPromise.then(function (slides) {
+              var hasExtracted = Boolean(slides && slides.length);
+              if (hasExtracted) extractedSlidesCount += 1;
+              if (existing) {
+                var nextExisting = normalizeRecord(Object.assign({}, existing, {
+                  filename: item.file.name,
+                  relative_path: item.relPath,
+                  unc_path: buildUncPath(customUncBase, item.relPath),
+                  modified_date: fileModIso,
+                  extracted_text: hasExtracted ? slides : existing.extracted_text
+                }), hash);
+                if (existing.relative_path !== item.relPath) updatedPathCount += 1;
+                state[hash] = nextExisting;
+                localOverlay[hash] = nextExisting;
+                return;
+              }
+              var newRec = normalizeRecord({
+                file_hash: hash,
                 filename: item.file.name,
                 relative_path: item.relPath,
                 unc_path: buildUncPath(customUncBase, item.relPath),
-                modified_date: fileModIso
-              }), hash);
-              if (existing.relative_path !== item.relPath) updatedPathCount += 1;
-              state[hash] = nextExisting;
-              localOverlay[hash] = nextExisting;
-              return;
-            }
-            var extMatch = /\.([^.]+)$/.exec(item.file.name);
-            var ext = extMatch ? extMatch[1].toLowerCase() : '';
-            var newRec = normalizeRecord({
-              file_hash: hash,
-              filename: item.file.name,
-              relative_path: item.relPath,
-              unc_path: buildUncPath(customUncBase, item.relPath),
-              file_type: ext,
-              modified_date: fileModIso,
-              extracted_text: [],
-              title: cleanTitleFromFilename(item.file.name),
-              status: 'needs_metadata'
-            }, hash);
-            state[hash] = newRec;
-            localOverlay[hash] = newRec;
-            newCount += 1;
+                file_type: ext,
+                modified_date: fileModIso,
+                extracted_text: hasExtracted ? slides : [],
+                title: cleanTitleFromFilename(item.file.name),
+                status: 'needs_metadata'
+              }, hash);
+              state[hash] = newRec;
+              localOverlay[hash] = newRec;
+              newCount += 1;
+            });
           });
         });
       }, Promise.resolve()).then(function () {
+        hideScanProgress();
         hideOpenHelpBanner();
+        maybeShowPlaceholderUncBanner();
         saveStoredOverlay();
         renderCards();
         showToast(
           'Scanned ' + fileItems.length + ' file(s): ' + newCount + ' new Need Metadata, ' +
-          updatedPathCount + ' moved/renamed. Click "Open File" on scanned cards to open directly.'
+          updatedPathCount + ' moved/renamed' +
+          (extractedSlidesCount ? (', ' + extractedSlidesCount + ' extracted in-browser') : '') +
+          '. Click "Open File" on scanned cards to open directly.'
         );
       });
     }
@@ -1866,19 +2615,7 @@
       settingsBtn.setAttribute('aria-expanded', 'false');
     });
     document.getElementById('llSaveUncBtn').addEventListener('click', function () {
-      customUncBase = document.getElementById('llUncBaseInput').value.trim() || '\\\\fileserver\\Engineering\\Presentations';
-      storedUncBase = customUncBase;
-      saveStoredUnc(customUncBase);
-      Object.keys(state).forEach(function (h) {
-        if (state[h].relative_path) {
-          var nextUnc = buildUncPath(customUncBase, state[h].relative_path);
-          state[h].unc_path = nextUnc;
-          if (localOverlay[h]) localOverlay[h].unc_path = nextUnc;
-        }
-      });
-      saveStoredOverlay();
-      renderCards();
-      showToast('Updated Base Folder / UNC Path across live catalog.');
+      applyBaseUncPath(document.getElementById('llUncBaseInput').value);
     });
     document.getElementById('llClearLocalOverlayBtn').addEventListener('click', function () {
       localOverlay = {};
@@ -1889,6 +2626,29 @@
     });
     var forgetFolderBtn = document.getElementById('llForgetFolderBtn');
     if (forgetFolderBtn) forgetFolderBtn.addEventListener('click', handleForgetSavedFolderClick);
+
+    var quickUncSaveBtn = document.getElementById('llQuickUncSaveBtn');
+    var quickUncInput = document.getElementById('llQuickUncInput');
+    if (quickUncSaveBtn) {
+      quickUncSaveBtn.addEventListener('click', function () {
+        applyBaseUncPath(quickUncInput ? quickUncInput.value : '');
+      });
+    }
+    if (quickUncInput) {
+      quickUncInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyBaseUncPath(quickUncInput.value);
+        }
+      });
+    }
+    var dismissPlaceholderUncBtn = document.getElementById('llDismissPlaceholderUncBtn');
+    if (dismissPlaceholderUncBtn) {
+      dismissPlaceholderUncBtn.addEventListener('click', function () {
+        placeholderUncDismissed = true;
+        hidePlaceholderUncBanner();
+      });
+    }
 
     var openHelpCompatBtn = document.getElementById('llOpenHelpCompatBtn');
     if (openHelpCompatBtn) {
@@ -1910,6 +2670,45 @@
       showToast('Exported ' + batch.pending_count + ' item(s) for batch AI enrichment.');
     });
 
+    var importAiBatchBtn = document.getElementById('llImportAiBatchBtn');
+    if (importAiBatchBtn) importAiBatchBtn.addEventListener('click', openAiBatchModal);
+    var openAiBatchBtn = document.getElementById('llOpenAiBatchBtn');
+    if (openAiBatchBtn) openAiBatchBtn.addEventListener('click', openAiBatchModal);
+
+    var aiBatchUploadBtn = document.getElementById('llAiBatchUploadBtn');
+    var aiBatchFileInput = document.getElementById('llAiBatchFileInput');
+    if (aiBatchUploadBtn && aiBatchFileInput) {
+      aiBatchUploadBtn.addEventListener('click', function () {
+        aiBatchFileInput.click();
+      });
+      aiBatchFileInput.addEventListener('change', function (e) {
+        var f = e.target && e.target.files && e.target.files[0];
+        if (!f) return;
+        f.text().then(function (txt) {
+          var box = document.getElementById('llAiBatchInput');
+          if (box) box.value = txt;
+          previewAiBatchText();
+          e.target.value = '';
+        }).catch(function () {
+          e.target.value = '';
+        });
+      });
+    }
+    var previewAiBatchBtn = document.getElementById('llPreviewAiBatchBtn');
+    if (previewAiBatchBtn) previewAiBatchBtn.addEventListener('click', previewAiBatchText);
+    var applyAiBatchBtn = document.getElementById('llApplyAiBatchBtn');
+    if (applyAiBatchBtn) applyAiBatchBtn.addEventListener('click', applyAiBatchImport);
+    var closeAiBatchBtn = document.getElementById('llCloseAiBatchBtn');
+    if (closeAiBatchBtn) closeAiBatchBtn.addEventListener('click', closeAiBatchModal);
+    var cancelAiBatchBtn = document.getElementById('llCancelAiBatchBtn');
+    if (cancelAiBatchBtn) cancelAiBatchBtn.addEventListener('click', closeAiBatchModal);
+    var aiBatchModalEl = document.getElementById('llAiBatchModal');
+    if (aiBatchModalEl) {
+      aiBatchModalEl.addEventListener('click', function (e) {
+        if (e.target === e.currentTarget) closeAiBatchModal();
+      });
+    }
+
     Array.prototype.forEach.call(document.querySelectorAll('.ll-status-pill'), function (pill) {
       pill.addEventListener('click', function () {
         document.getElementById('llStatusFilter').value = pill.getAttribute('data-status-pill') || 'all';
@@ -1920,8 +2719,9 @@
     ['llSearchInput'].forEach(function (id) {
       document.getElementById(id).addEventListener('input', renderCards);
     });
-    ['llCategoryFilter', 'llProgramFilter', 'llTypeFilter', 'llTagFilter', 'llStatusFilter'].forEach(function (id) {
-      document.getElementById(id).addEventListener('change', renderCards);
+    ['llCategoryFilter', 'llProgramFilter', 'llTypeFilter', 'llTagFilter', 'llStatusFilter', 'llSortSelect'].forEach(function (id) {
+      var ctrl = document.getElementById(id);
+      if (ctrl) ctrl.addEventListener('change', renderCards);
     });
     document.getElementById('llResetFiltersBtn').addEventListener('click', function () {
       document.getElementById('llSearchInput').value = '';
@@ -1930,8 +2730,37 @@
       document.getElementById('llTypeFilter').value = 'all';
       document.getElementById('llTagFilter').value = 'all';
       document.getElementById('llStatusFilter').value = 'all';
+      var sortEl = document.getElementById('llSortSelect');
+      if (sortEl) sortEl.value = 'needs_first';
       renderCards();
     });
+
+    var exportCsvBtn = document.getElementById('llExportCsvBtn');
+    if (exportCsvBtn) {
+      exportCsvBtn.addEventListener('click', function () {
+        if (!lastFilteredMatches.length) {
+          showToast('No matching lessons to export — adjust or reset filters.');
+          return;
+        }
+        var day = new Date().toISOString().slice(0, 10);
+        downloadTextFile('lessons_learned_' + day + '.csv', buildLessonsCsv(lastFilteredMatches), 'text/csv;charset=utf-8');
+        showToast('Exported ' + lastFilteredMatches.length + ' lesson(s) to CSV.');
+      });
+    }
+
+    var exportMdBtn = document.getElementById('llExportMdBtn');
+    if (exportMdBtn) {
+      exportMdBtn.addEventListener('click', function () {
+        if (!lastFilteredMatches.length) {
+          showToast('No matching lessons to export — adjust or reset filters.');
+          return;
+        }
+        var day = new Date().toISOString().slice(0, 10);
+        var activeQ = (document.getElementById('llSearchInput') && document.getElementById('llSearchInput').value.trim()) || '';
+        downloadTextFile('lessons_learned_' + day + '.md', buildLessonsMarkdown(lastFilteredMatches, { exportedAt: day, query: activeQ }), 'text/markdown;charset=utf-8');
+        showToast('Exported ' + lastFilteredMatches.length + ' lesson(s) to Markdown brief.');
+      });
+    }
 
     var previewCopyPathBtn = document.getElementById('llPreviewCopyPathBtn');
     if (previewCopyPathBtn) {
@@ -1968,6 +2797,11 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      var batchModal = document.getElementById('llAiBatchModal');
+      if (batchModal && !batchModal.hidden) {
+        closeAiBatchModal();
+        return;
+      }
       var previewModal = document.getElementById('llPreviewModal');
       if (previewModal && !previewModal.hidden) {
         closePreviewModal();
@@ -2006,6 +2840,15 @@
     formatSavedFolderLabel: formatSavedFolderLabel,
     ensureDirectoryPermission: ensureDirectoryPermission,
     createHandleStore: createHandleStore,
+    isPlaceholderUncBase: isPlaceholderUncBase,
+    parseZipEntries: parseZipEntries,
+    inflateRawBytes: inflateRawBytes,
+    decodeXmlEntities: decodeXmlEntities,
+    extractXmlParagraphs: extractXmlParagraphs,
+    extractDocxPagesFromXml: extractDocxPagesFromXml,
+    extractPptxTextFromBytes: extractPptxTextFromBytes,
+    extractDocxTextFromBytes: extractDocxTextFromBytes,
+    extractTextFromBrowserFile: extractTextFromBrowserFile,
     sha256Bytes: sha256Bytes,
     computeFileSha256: computeFileSha256,
     cleanTitleFromFilename: cleanTitleFromFilename,
@@ -2021,6 +2864,11 @@
     filterLessons: filterLessons,
     buildAiPrompt: buildAiPrompt,
     parseAiMetadataResponse: parseAiMetadataResponse,
+    parseAiBatchResponse: parseAiBatchResponse,
+    planAiBatchImport: planAiBatchImport,
+    csvSafeCell: csvSafeCell,
+    buildLessonsCsv: buildLessonsCsv,
+    buildLessonsMarkdown: buildLessonsMarkdown,
     buildContributionFilename: buildContributionFilename,
     buildContributionPayload: buildContributionPayload,
     buildAiBatchPayload: buildAiBatchPayload,

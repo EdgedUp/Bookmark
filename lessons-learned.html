@@ -99,6 +99,18 @@
       </div>
     </section>
 
+    <section id="llPlaceholderUncBanner" class="ll-placeholder-unc-banner ll-scan-help-banner" role="region" aria-label="Configure Real Presentation Folder Path" hidden>
+      <div class="ll-scan-help-copy">
+        <strong>Base Path is still set to sample server <code>\\fileserver\Engineering\Presentations</code></strong>
+        <p>Set your real Windows folder or UNC share below (e.g. <code>C:\Users\...\Downloads</code> or <code>\\corp\eng\Presentations</code>) so copied links point to your actual files.</p>
+        <div class="ll-quick-unc-row">
+          <input id="llQuickUncInput" type="text" placeholder="e.g. C:\Users\YourName\Presentations or \\server\share\Presentations" autocomplete="off" aria-label="Quick set base folder or UNC path">
+          <button id="llQuickUncSaveBtn" class="saved-link-add" type="button">Apply Path</button>
+          <button id="llDismissPlaceholderUncBtn" class="export-button" type="button">Keep Sample</button>
+        </div>
+      </div>
+    </section>
+
     <section id="llNeedsQueueBanner" class="ll-needs-banner" aria-live="polite" hidden>
       <div class="ll-needs-copy">
         <span id="llNeedsQueueCount" class="ll-needs-badge">0 files need metadata</span>
@@ -107,6 +119,7 @@
       <div class="ll-needs-actions">
         <button id="llOpenNeedsQueueBtn" class="saved-link-add" type="button">Review Queue</button>
         <button id="llExportAiBatchBtn" class="export-button" type="button">Export AI Batch JSON</button>
+        <button id="llImportAiBatchBtn" class="export-button" type="button">Import AI Batch JSON</button>
       </div>
     </section>
 
@@ -121,6 +134,16 @@
           <button id="llPillAll" class="ll-status-pill is-active" type="button" data-status-pill="all">All (<span id="llCountAll">0</span>)</button>
           <button id="llPillVerified" class="ll-status-pill" type="button" data-status-pill="verified">Verified (<span id="llCountVerified">0</span>)</button>
           <button id="llPillNeeds" class="ll-status-pill is-warn" type="button" data-status-pill="needs_metadata">Needs Metadata (<span id="llCountNeeds">0</span>)</button>
+        </div>
+      </div>
+
+      <div id="llScanProgressBar" class="ll-scan-progress" role="status" aria-live="polite" hidden>
+        <div class="ll-scan-progress-head">
+          <span id="llScanProgressText">Scanning files…</span>
+          <span id="llScanProgressCount" class="ll-scan-progress-count">0 / 0</span>
+        </div>
+        <div class="ll-progress-track">
+          <div id="llScanProgressFill" class="ll-progress-fill"></div>
         </div>
       </div>
 
@@ -167,7 +190,25 @@
         <button id="llResetFiltersBtn" class="export-button ll-reset-btn" type="button">Reset Filters</button>
       </div>
 
-      <p id="llResultCount" class="ll-result-count" role="status" aria-live="polite"></p>
+      <div class="ll-results-toolbar">
+        <p id="llResultCount" class="ll-result-count" role="status" aria-live="polite"></p>
+        <div class="ll-results-actions">
+          <label class="ll-sort-control">
+            <span>Sort</span>
+            <select id="llSortSelect" aria-label="Sort lessons">
+              <option value="needs_first">Needs Metadata First</option>
+              <option value="newest">Newest Modified</option>
+              <option value="title_asc">Title A–Z</option>
+              <option value="category">Category A–Z</option>
+              <option value="verified_first">Verified First</option>
+            </select>
+          </label>
+          <button id="llExportCsvBtn" class="export-button" type="button" title="Export currently filtered lessons to Excel CSV">Export CSV</button>
+          <button id="llExportMdBtn" class="export-button" type="button" title="Export currently filtered lessons as a Design Review Markdown brief">Export Markdown</button>
+          <button id="llOpenAiBatchBtn" class="export-button" type="button" title="Paste or upload batch JSON returned by an LLM">Import AI Batch</button>
+        </div>
+      </div>
+
       <div id="llCardsGrid" class="ll-cards-grid"></div>
       <div id="llEmptyState" class="ll-empty-state" hidden>
         <h3>No lessons match your current search or filters</h3>
@@ -311,6 +352,45 @@
 
       <div id="llPreviewSummaryBox" class="ll-preview-summary" hidden></div>
       <div id="llPreviewContent" class="ll-preview-content"></div>
+    </div>
+  </div>
+
+  <!-- AI Batch JSON Import Modal -->
+  <div id="llAiBatchModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llAiBatchTitle" hidden>
+    <div class="ll-modal ll-preview-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">BULK AI METADATA ENRICHMENT · CONTRIBUTION WRITER</p>
+          <h2 id="llAiBatchTitle">Import AI Batch JSON</h2>
+          <p class="ll-catalog-meta">Paste JSON returned by your LLM (or upload a .json file) to update multiple lessons in one click.</p>
+        </div>
+        <button id="llCloseAiBatchBtn" class="command-palette-close" type="button" aria-label="Close AI batch import modal">Esc</button>
+      </div>
+
+      <div class="ll-preview-toolbar">
+        <div class="ll-preview-actions">
+          <button id="llAiBatchUploadBtn" class="export-button" type="button">Upload JSON File…</button>
+          <input id="llAiBatchFileInput" type="file" accept=".json,application/json,.txt" hidden>
+          <button id="llPreviewAiBatchBtn" class="export-button" type="button">Preview Matches</button>
+        </div>
+        <span class="ll-preview-unc">Supports <code>{"records": {...}}</code>, JSON array <code>[...]</code>, or <code>{file_hash: {...}}</code></span>
+      </div>
+
+      <label class="ll-field">
+        <span>Paste AI Batch JSON Response</span>
+        <textarea id="llAiBatchInput" rows="7" placeholder='Paste {"records": {"<file_hash>": {"title": "...", "category": "Failure Analysis", "key_takeaway": "...", "tags": ["..."]}}} or [{ "file_hash": "...", ... }]'></textarea>
+      </label>
+
+      <p id="llAiBatchStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
+      <div id="llAiBatchPreviewBox" class="ll-batch-preview-list" hidden></div>
+
+      <div class="ll-modal-footer">
+        <span class="ll-save-hint">Writes a combined <code>ai_batch_*.json</code> into <code>_contributions/</code> (or downloads it) and marks matched lessons Verified.</span>
+        <div class="ll-modal-btns">
+          <button id="llCancelAiBatchBtn" class="export-button" type="button">Cancel</button>
+          <button id="llApplyAiBatchBtn" class="saved-link-add" type="button">Apply &amp; Save</button>
+        </div>
+      </div>
     </div>
   </div>
 

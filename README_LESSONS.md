@@ -57,14 +57,14 @@ Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UN
 2. Click **Scan Folder for New Files** in the top bar and pick a presentation subfolder (e.g. `F:\Presentations`), **or** click **Browse Drive / Share** to scan a drive root (`F:\`, `Z:\`) or network share directly (or drag and drop folders/files onto the page).
    > **1-Click Rescan Across Sessions:** Folders selected with **Scan Folder for New Files** are remembered automatically in browser IndexedDB. On your next visit or refresh, a **Rescan "<Folder>"** button appears in the top bar so you can re-confirm permission in 1 click without navigating folder trees again (use **Settings / UNC → Forget Saved Folder** to clear it).
    > **Note (`"Can't open this folder because it contains system files"`):** Chrome/Edge's File System Access picker blocks selecting an entire drive root like `F:\` or top-level system directories for direct write access. Clicking **Browse Drive / Share** (or the inline Compatibility Mode button) bypasses this browser block cleanly while still computing SHA-256 hashes and flagging new files.
+   > **In-Browser `.pptx` / `.docx` Extraction:** Scanning or dropping `.pptx` and `.docx` files automatically unpacks slide text, speaker notes, and Word pages in-browser (`DecompressionStream` + XML parser), making new files immediately searchable and previewable before running Python. If your Base Path is still the sample `\\fileserver\...`, an inline banner prompts you to set your real folder path.
 3. Any newly discovered `.pptx` / `.pdf` / `.docx` files appear immediately in the **Needs Metadata** banner/queue.
-4. Click **Edit / Add Metadata** on a card:
-   - Click **Copy Prompt for AI** to copy the extracted slide/page text and exact JSON schema to your clipboard.
-   - Paste the prompt into your approved internal/work LLM, copy its JSON response, paste into **Paste AI JSON**, and click **Apply AI JSON**.
-   - Review fields and click **Save Metadata**:
-     - If directory write access was granted, writes `<file_hash>_<timestamp>.json` directly into `_contributions/`.
-     - Otherwise downloads `<file_hash>_<timestamp>.json` so you can drop it into `_contributions/`.
-5. On the next run of `scripts/run_indexer.bat`, all team contributions in `_contributions/` are automatically merged and archived without overwrite conflicts.
+4. Click **Edit / Add Metadata** on a single card **or** use **Export AI Batch JSON** + **Import AI Batch JSON**:
+   - **Single card:** Click **Copy Prompt for AI**, run it in your approved LLM, paste JSON back in, and click **Save Metadata**.
+   - **Batch mode:** Click **Export AI Batch JSON**, have your LLM populate multiple records in one JSON payload, click **Import AI Batch JSON**, review matches, and apply all updates at once.
+   - Saving writes `<file_hash>_<timestamp>.json` (or `ai_batch_<timestamp>.json`) directly into `_contributions/` when directory write access was granted, or downloads it as a fallback.
+5. Use the toolbar **Sort** dropdown (`Needs Metadata First`, `Newest`, `Title A–Z`, `Category`, `Verified First`) and **Export CSV** / **Export Markdown** to build Excel or Design Review briefing handouts from your active filter set.
+6. On the next run of `scripts/run_indexer.bat`, all team contributions in `_contributions/` are automatically merged and archived without overwrite conflicts.
 
 ---
 

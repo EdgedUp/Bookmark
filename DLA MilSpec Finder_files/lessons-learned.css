@@ -898,4 +898,146 @@
   text-align: center;
 }
 
+.ll-placeholder-unc-banner {
+  border-left-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.ll-placeholder-unc-banner[hidden],
+.ll-scan-progress[hidden],
+.ll-batch-preview-list[hidden] {
+  display: none;
+}
+
+.ll-quick-unc-row {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ll-quick-unc-row input {
+  flex: 1 1 280px;
+  min-width: 220px;
+  height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.ll-scan-progress {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  display: grid;
+  gap: 6px;
+}
+
+.ll-scan-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-strong);
+}
+
+.ll-scan-progress-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ll-progress-track {
+  height: 7px;
+  border-radius: 99px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.ll-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--blue);
+  transition: width 120ms ease;
+}
+
+.ll-results-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ll-results-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ll-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ll-sort-control select {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ll-results-actions .export-button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ll-batch-preview-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.ll-batch-preview-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  font-size: 12px;
+}
+
+.ll-batch-preview-item.is-unmatched {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+
 

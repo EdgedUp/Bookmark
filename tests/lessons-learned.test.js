@@ -405,4 +405,155 @@ test('LessonsLearned formatSavedFolderLabel, ensureDirectoryPermission, and crea
   assert.equal(await failingStore.save({ fn: () => {} }), false);
 });
 
+function crc32Bytes(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc & 1) ? ((crc >>> 1) ^ 0xedb88320) : (crc >>> 1);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeTestZip(entries) {
+  const zlib = require('node:zlib');
+  const localChunks = [];
+  const cdChunks = [];
+  let offset = 0;
+  for (const ent of entries) {
+    const raw = Buffer.from(ent.content, 'utf8');
+    const comp = ent.store ? raw : zlib.deflateRawSync(raw);
+    const method = ent.store ? 0 : 8;
+    const crc = crc32Bytes(raw);
+    const nameBuf = Buffer.from(ent.name, 'utf8');
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(comp.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    localChunks.push(lfh, nameBuf, comp);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(comp.length, 20);
+    cdh.writeUInt32LE(raw.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt32LE(offset, 42);
+    cdChunks.push(cdh, nameBuf);
+
+    offset += 30 + nameBuf.length + comp.length;
+  }
+  const cdBuf = Buffer.concat(cdChunks);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...localChunks, cdBuf, eocd]));
+}
+
+test('LessonsLearned in-browser PPTX & DOCX ZIP/XML extractors handle slides, speaker notes, pages, entities & corrupt bytes', async () => {
+  const pptxBytes = makeTestZip([
+    {
+      name: 'ppt/slides/slide1.xml',
+      content: '<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Thermal cycling &amp; solder fatigue</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+    },
+    {
+      name: 'ppt/notesSlides/notesSlide1.xml',
+      content: '<p:notes><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Keep &lt;500 &#181;strain on MLCC pads.</a:t></a:r></a:p><a:p><a:r><a:t>1</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>'
+    },
+    {
+      name: 'ppt/slides/slide2.xml',
+      store: true,
+      content: '<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Slide Two Findings</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+    }
+  ]);
+
+  const slides = await Lessons.extractPptxTextFromBytes(pptxBytes);
+  assert.equal(slides.length, 2);
+  assert.equal(slides[0].slide_or_page, 1);
+  assert.match(slides[0].text, /Thermal cycling & solder fatigue/);
+  assert.match(slides[0].text, /\[Speaker Notes\] Keep <500 µstrain on MLCC pads\./);
+  assert.equal(slides[1].slide_or_page, 2);
+  assert.match(slides[1].text, /Slide Two Findings/);
+
+  const docxBytes = makeTestZip([
+    {
+      name: 'word/document.xml',
+      content: '<w:document><w:body><w:p><w:r><w:t>Page 1 PIND Spec</w:t></w:r></w:p><w:br w:type="page"/><w:p><w:r><w:t>Page 2TM 2020 Result</w:t></w:r></w:p></w:body></w:document>'
+    }
+  ]);
+  const docPages = await Lessons.extractDocxTextFromBytes(docxBytes);
+  assert.equal(docPages.length, 2);
+  assert.match(docPages[0].text, /Page 1 PIND Spec/);
+  assert.match(docPages[1].text, /Page 2TM 2020 Result/);
+
+  // Non-ZIP / truncated bytes fail gracefully with []
+  assert.deepEqual(await Lessons.extractPptxTextFromBytes(new Uint8Array([1, 2, 3, 4])), []);
+  assert.deepEqual(await Lessons.extractDocxTextFromBytes(new Uint8Array([])), []);
+});
+
+test('LessonsLearned AI batch parser, planner, placeholder UNC detection, sorting, and CSV/Markdown exports work cleanly', () => {
+  assert.equal(Lessons.isPlaceholderUncBase('\\\\fileserver\\Engineering\\Presentations'), true);
+  assert.equal(Lessons.isPlaceholderUncBase('\\\\FILESERVER\\Engineering\\Presentations\\'), true);
+  assert.equal(Lessons.isPlaceholderUncBase(''), true);
+  assert.equal(Lessons.isPlaceholderUncBase('C:\\Users\\Alice\\Downloads'), false);
+  assert.equal(Lessons.isPlaceholderUncBase('\\\\corp-nas\\eng\\Presentations'), false);
+
+  const hashA = 'a'.repeat(64);
+  const hashB = 'b'.repeat(64);
+  const stateMap = {
+    [hashA]: Lessons.normalizeRecord({ file_hash: hashA, filename: 'Alpha.pptx', relative_path: 'Alpha.pptx', category: 'Test', modified_date: '2026-01-01T00:00:00Z', status: 'needs_metadata' }),
+    [hashB]: Lessons.normalizeRecord({ file_hash: hashB, filename: 'Zulu.pdf', relative_path: 'Sub/Zulu.pdf', category: 'Design', modified_date: '2026-12-01T00:00:00Z', key_takeaway: '=SUM(1,2)', status: 'verified' })
+  };
+
+  const rawBatch = '```json\n' + JSON.stringify({
+    records: {
+      [hashA]: { title: 'Updated Alpha Title', category: 'Reliability', key_takeaway: 'Mandate screening.', tags: ['eldrs', 'tid'] },
+      ['f'.repeat(64)]: { title: 'Unknown File', key_takeaway: 'Ignore' }
+    }
+  }) + '\n```';
+  const parsed = Lessons.parseAiBatchResponse(rawBatch);
+  assert.equal(parsed.length, 2);
+  const plan = Lessons.planAiBatchImport(parsed, stateMap);
+  assert.equal(plan.matched.length, 1);
+  assert.equal(plan.unmatched.length, 1);
+  assert.equal(plan.matched[0].nextRecord.title, 'Updated Alpha Title');
+  assert.equal(plan.matched[0].nextRecord.status, 'verified');
+
+  // Array format matching by filename
+  const arrParsed = Lessons.parseAiBatchResponse(JSON.stringify([{ filename: 'Zulu.pdf', contributor: 'Eng Team' }]));
+  const arrPlan = Lessons.planAiBatchImport(arrParsed, stateMap);
+  assert.equal(arrPlan.matched.length, 1);
+  assert.equal(arrPlan.matched[0].file_hash, hashB);
+  assert.equal(arrPlan.matched[0].nextRecord.contributor, 'Eng Team');
+
+  // Sort orders
+  assert.equal(Lessons.filterLessons(stateMap, { sortBy: 'needs_first' })[0].file_hash, hashA);
+  assert.equal(Lessons.filterLessons(stateMap, { sortBy: 'verified_first' })[0].file_hash, hashB);
+  assert.equal(Lessons.filterLessons(stateMap, { sortBy: 'newest' })[0].file_hash, hashB);
+  assert.equal(Lessons.filterLessons(stateMap, { sortBy: 'title_asc' })[0].file_hash, hashA);
+  assert.equal(Lessons.filterLessons(stateMap, { sortBy: 'category' })[0].file_hash, hashB);
+
+  // CSV formula-injection neutralization & Markdown export
+  const csv = Lessons.buildLessonsCsv([stateMap[hashB]]);
+  assert.match(csv, /"'=SUM\(1,2\)"/);
+  const md = Lessons.buildLessonsMarkdown([stateMap[hashA], stateMap[hashB]], { exportedAt: '2026-12-08', query: 'mlcc' });
+  assert.match(md, /# Engineering Lessons Learned Brief/);
+  assert.match(md, /Active Search Filter:\*\* `mlcc`/);
+  assert.match(md, /Alpha/);
+});
+
+
 
