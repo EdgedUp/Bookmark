@@ -22,6 +22,9 @@
       </span>
     </a>
     <div class="topbar-actions ll-topbar-actions">
+      <button id="llUploadFilesBtn" class="saved-link-add ll-upload-btn" type="button" title="Select or drop presentations, generate a Windows Copilot metadata prompt, and review metadata before uploading to the catalog">
+        <span aria-hidden="true">⬆</span> Upload Files (Copilot)
+      </button>
       <button id="llRescanSavedBtn" class="saved-link-add ll-rescan-btn" type="button" hidden title="1-click rescan of your remembered presentation folder">
         <span aria-hidden="true">↻</span> <span id="llRescanSavedLabel">Rescan Saved Folder</span>
       </button>
@@ -72,6 +75,7 @@
         <div class="ll-settings-actions">
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
           <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
+          <button id="llRestoreDeletedBtn" class="export-button" type="button" hidden title="Restore catalog lessons you deleted in this browser">Restore Deleted (0)</button>
           <button id="llForgetFolderBtn" class="export-button" type="button" hidden title="Remove remembered folder handle from browser IndexedDB">Forget Saved Folder</button>
         </div>
       </div>
@@ -147,6 +151,23 @@
         </div>
       </div>
 
+      <section id="llTopicExplorer" class="ll-topic-explorer" aria-label="Interactive Topic Explorer">
+        <div class="ll-topic-explorer-head">
+          <strong>Browse by Engineering Topic</strong>
+          <span id="llTopicExplorerHint" class="ll-catalog-meta">Click any category card, tag, component, or program pill to slice the library instantly.</span>
+        </div>
+        <div id="llCategoryTilesGrid" class="ll-topic-tiles-grid" role="group" aria-label="Filter by category topic cards"></div>
+        <div class="ll-facet-explorer">
+          <div class="ll-facet-tabs" role="tablist" aria-label="Explore topics by facet">
+            <button id="llFacetTabTags" class="ll-facet-tab is-active" type="button" role="tab" aria-selected="true" data-facet-tab="tags">🔥 Popular Tags</button>
+            <button id="llFacetTabTopics" class="ll-facet-tab" type="button" role="tab" aria-selected="false" data-facet-tab="topics">🧩 Components &amp; Topics</button>
+            <button id="llFacetTabPrograms" class="ll-facet-tab" type="button" role="tab" aria-selected="false" data-facet-tab="programs">🚀 Programs &amp; Systems</button>
+          </div>
+          <div id="llFacetCloud" class="ll-facet-cloud" role="tabpanel"></div>
+        </div>
+        <div id="llActiveFilterChips" class="ll-active-filters" aria-label="Active filters" hidden></div>
+      </section>
+
       <div class="ll-filter-bar">
         <label class="ll-search-field">
           <span>Full-text search (title, tags, root cause, takeaway &amp; extracted slide/page text)</span>
@@ -193,6 +214,12 @@
       <div class="ll-results-toolbar">
         <p id="llResultCount" class="ll-result-count" role="status" aria-live="polite"></p>
         <div class="ll-results-actions">
+          <div id="llViewModeGroup" class="ll-view-switcher" role="group" aria-label="Lesson view layout">
+            <button class="ll-view-btn is-active" type="button" data-view-mode="cards" aria-pressed="true">⊞ Cards</button>
+            <button class="ll-view-btn" type="button" data-view-mode="by_category" aria-pressed="false">🗂 By Category</button>
+            <button class="ll-view-btn" type="button" data-view-mode="by_program" aria-pressed="false">🚀 By Program</button>
+            <button class="ll-view-btn" type="button" data-view-mode="compact" aria-pressed="false">☰ Compact</button>
+          </div>
           <label class="ll-sort-control">
             <span>Sort</span>
             <select id="llSortSelect" aria-label="Sort lessons">
@@ -205,6 +232,7 @@
           </label>
           <button id="llExportCsvBtn" class="export-button" type="button" title="Export currently filtered lessons to Excel CSV">Export CSV</button>
           <button id="llExportMdBtn" class="export-button" type="button" title="Export currently filtered lessons as a Design Review Markdown brief">Export Markdown</button>
+          <button id="llToolbarUploadBtn" class="saved-link-add" type="button" title="Stage a set of files and get a Windows Copilot prompt before uploading them to the catalog">⬆ Upload Files</button>
           <button id="llOpenAiBatchBtn" class="saved-link-add" type="button" title="Export unverified files for Windows Copilot and import Copilot's reply">Copilot AI Export / Import</button>
         </div>
       </div>
@@ -321,6 +349,7 @@
         <div class="ll-modal-footer">
           <span class="ll-save-hint">Saves unique JSON to <code>_contributions/</code> (when folder access is granted) or downloads a contribution file.</span>
           <div class="ll-modal-btns">
+            <button id="llEditorDeleteBtn" class="export-button ll-delete-btn" type="button">Delete Lesson</button>
             <button id="llCancelEditorBtn" class="export-button" type="button">Cancel</button>
             <button id="llSaveMetadataBtn" class="saved-link-add" type="submit">Save Metadata</button>
           </div>
@@ -346,12 +375,130 @@
           <div id="llPreviewOpenSlot"></div>
           <button id="llPreviewCopyPathBtn" class="export-button" type="button">Copy Path</button>
           <button id="llPreviewEditBtn" class="export-button" type="button">Edit Metadata</button>
+          <button id="llPreviewDeleteBtn" class="export-button ll-delete-btn" type="button">Delete</button>
         </div>
         <span id="llPreviewUncPath" class="ll-preview-unc">—</span>
       </div>
 
       <div id="llPreviewSummaryBox" class="ll-preview-summary" hidden></div>
       <div id="llPreviewContent" class="ll-preview-content"></div>
+    </div>
+  </div>
+
+  <!-- Pre-Upload Copilot Intake Wizard -->
+  <div id="llUploadStageModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llUploadStageTitle" hidden>
+    <div class="ll-modal ll-preview-modal ll-copilot-modal ll-upload-stage-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">PRE-UPLOAD COPILOT INTAKE · ZERO-BACKEND</p>
+          <h2 id="llUploadStageTitle">Upload Files &amp; Generate Copilot Metadata</h2>
+          <p class="ll-catalog-meta">Stage presentations here first. Copy the generated prompt into Windows Copilot, paste Copilot's metadata reply, and click Upload to Catalog when ready — nothing is added until you confirm.</p>
+        </div>
+        <button id="llCloseUploadStageBtn" class="command-palette-close" type="button" aria-label="Close upload staging modal">Esc</button>
+      </div>
+
+      <section class="ll-copilot-export-box" aria-label="Step 1 Select or Drop Files">
+        <div class="ll-copilot-box-head">
+          <strong>Step 1 · Select Files to Upload (Staged Only)</strong>
+          <span id="llStageQueueSummary" class="ll-meta-chip">0 files staged</span>
+        </div>
+
+        <div id="llStageDropZone" class="ll-stage-dropzone">
+          <div class="ll-preview-actions">
+            <button id="llStagePickFilesBtn" class="saved-link-add" type="button">Select Files…</button>
+            <input id="llStageFilesInput" type="file" accept=".pptx,.pdf,.docx" multiple hidden>
+            <button id="llStagePickFolderBtn" class="export-button" type="button">Select Folder…</button>
+            <input id="llStageFolderInput" type="file" webkitdirectory multiple hidden>
+            <button id="llStageClearBtn" class="export-button" type="button" disabled>Clear Queue</button>
+          </div>
+          <p>Drag &amp; drop <code>.pptx</code>, <code>.pdf</code>, or <code>.docx</code> files here — hashed &amp; extracted locally without modifying the catalog yet.</p>
+        </div>
+
+        <label class="ll-field">
+          <span>Base Folder or Windows UNC Path (optional — updates links on upload)</span>
+          <input id="llStageUncBaseInput" type="text" autocomplete="off" placeholder="e.g. C:\Users\YourName\Presentations or \\server\share\Presentations">
+        </label>
+
+        <p id="llStageProgressText" class="ll-ai-status" role="status" aria-live="polite" hidden></p>
+        <div id="llStageFilesList" class="ll-stage-file-list" hidden></div>
+      </section>
+
+      <section class="ll-copilot-export-box" aria-label="Step 2 Copy Prompt into Windows Copilot">
+        <div class="ll-copilot-box-head">
+          <strong>Step 2 · Copy Prompt into Windows Copilot</strong>
+          <span id="llStageBatchBadge" class="ll-meta-chip">Add files in Step 1</span>
+        </div>
+
+        <div class="ll-stage-controls-grid">
+          <label class="ll-field">
+            <span>Prompt Mode</span>
+            <select id="llStageModeSelect">
+              <option value="direct_attach" selected>Attach These Files Directly in Copilot (Recommended)</option>
+              <option value="digest_packet">Single Text Packet (.txt) — 1 Upload for Many Files</option>
+              <option value="embedded_text">Paste Extracted Text Inline (No Attachment)</option>
+            </select>
+          </label>
+          <label class="ll-field">
+            <span>Batch Size</span>
+            <select id="llStageChunkSizeSelect">
+              <option value="3">3 files per prompt</option>
+              <option value="5" selected>5 files (Best for direct upload)</option>
+              <option value="10">10 files</option>
+              <option value="20">20 files (Best for .txt packet)</option>
+              <option value="0">All staged files</option>
+            </select>
+          </label>
+        </div>
+
+        <p id="llStageAttachCallout" class="ll-stage-callout">Select files in Step 1 to generate a ready-to-paste Windows Copilot prompt.</p>
+
+        <div class="ll-copilot-action-row">
+          <div class="ll-preview-actions">
+            <button id="llStageCopyPromptBtn" class="saved-link-add" type="button" disabled>Copy Copilot Prompt</button>
+            <button id="llStageDownloadPacketBtn" class="export-button" type="button" disabled title="Download one combined .txt file with smart-prioritized extracted slide/page text for this batch">Download Text Packet (.txt)</button>
+          </div>
+          <div class="ll-copilot-pager">
+            <button id="llStagePrevChunkBtn" class="export-button" type="button" disabled>← Prev Batch</button>
+            <button id="llStageNextChunkBtn" class="export-button" type="button" disabled>Next Batch →</button>
+          </div>
+        </div>
+
+        <details id="llStagePromptDetails" class="ll-extract-details" open>
+          <summary>Generated Windows Copilot Prompt (Copy &amp; Paste into Copilot)</summary>
+          <pre id="llStagePromptPreview" class="ll-copilot-prompt-pre">Select files in Step 1 to generate a Copilot prompt.</pre>
+        </details>
+      </section>
+
+      <div class="ll-preview-toolbar">
+        <div class="ll-preview-actions">
+          <strong>Step 3 · Paste Copilot Reply (Before Uploading)</strong>
+          <button id="llStageUploadReplyBtn" class="export-button" type="button">Upload Reply File…</button>
+          <input id="llStageReplyFileInput" type="file" accept=".json,.jsonl,.txt,.md,.csv,application/json,text/plain,text/csv" hidden>
+          <button id="llStageApplyReplyBtn" class="export-button" type="button" disabled>Apply Reply to Staged Files</button>
+        </div>
+        <span class="ll-preview-unc">Accepts JSONL, JSON, partial replies, Markdown tables &amp; CSV</span>
+      </div>
+
+      <label class="ll-field">
+        <span>Paste Copilot Response</span>
+        <textarea id="llStageReplyInput" rows="5" placeholder='Paste Copilot reply here (JSONL, JSON, Markdown table, or CSV). Matches staged files by L001 short ID or filename!'></textarea>
+      </label>
+
+      <p id="llStageReplyStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
+
+      <div class="ll-modal-footer">
+        <div>
+          <span id="llStageCommitHint" class="ll-save-hint">No files staged yet.</span>
+          <label class="ll-stage-check">
+            <input id="llStageVerifiedOnlyCheck" type="checkbox">
+            Only upload files that have Copilot metadata
+          </label>
+        </div>
+        <div class="ll-modal-btns">
+          <button id="llStageCancelBtn" class="export-button" type="button">Cancel</button>
+          <button id="llStageCommitBtn" class="saved-link-add" type="button" disabled>Upload to Catalog (0)</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -391,6 +538,8 @@
             <span>Prompt Mode</span>
             <select id="llCopilotModeSelect">
               <option value="onedrive">OneDrive / SharePoint Filename Lookup</option>
+              <option value="direct_attach">Direct File Attachment Prompt (Attach Files in Copilot)</option>
+              <option value="digest_packet">Single Text Packet (.txt) — Smart Slide Summary</option>
               <option value="embedded_text">Self-Contained (Embed Slide / PDF Text)</option>
             </select>
           </label>
@@ -448,6 +597,28 @@
           <button id="llCancelAiBatchBtn" class="export-button" type="button">Cancel</button>
           <button id="llApplyAndNextBatchBtn" class="export-button" type="button" title="Save matches and immediately copy the next unverified batch prompt">Apply &amp; Copy Next Batch</button>
           <button id="llApplyAiBatchBtn" class="saved-link-add" type="button">Apply &amp; Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="llDeleteConfirmModal" class="command-palette-backdrop ll-modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="llDeleteConfirmTitle" hidden>
+    <div class="ll-modal ll-confirm-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">CONFIRM DELETION</p>
+          <h2 id="llDeleteConfirmTitle">Are you sure you want to delete this file?</h2>
+        </div>
+        <button id="llCloseDeleteConfirmBtn" class="command-palette-close" type="button" aria-label="Close delete confirmation">Esc</button>
+      </div>
+      <p id="llDeleteConfirmDesc" class="ll-confirm-desc"></p>
+      <p class="ll-confirm-note">This removes the lesson from your browser catalog and search results. Your original file on disk or the network share is never modified or deleted.</p>
+      <div class="ll-modal-footer">
+        <span id="llDeleteConfirmMeta" class="ll-save-hint"></span>
+        <div class="ll-modal-btns">
+          <button id="llCancelDeleteBtn" class="export-button" type="button">Cancel</button>
+          <button id="llConfirmDeleteBtn" class="ll-danger-btn" type="button">Yes, Delete</button>
         </div>
       </div>
     </div>

@@ -631,10 +631,11 @@ test('Headless Chrome E2E: Lessons Learned extracts PPTX slides in-browser, flag
   }
 });
 
-function buildFlatePdfBase64() {
+function buildFlatePdfBase64(pdfLineText) {
   const zlib = require('node:zlib');
+  const txt = pdfLineText || 'Bipolar Linear ELDRS TM 1019 Condition D Screening';
   const streamBody = zlib.deflateSync(
-    Buffer.from('BT /F1 12 Tf (Bipolar Linear ELDRS TM 1019 Condition D Screening) Tj ET', 'latin1')
+    Buffer.from('BT /F1 12 Tf (' + txt + ') Tj ET', 'latin1')
   );
   return Buffer.concat([
     Buffer.from('%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length ' + streamBody.length + ' >>\nstream\n', 'latin1'),
@@ -751,6 +752,325 @@ test('Headless Chrome E2E: Lessons Learned extracts FlateDecode PDF text and com
     server.close();
   }
 });
+
+test('Headless Chrome E2E: Pre-Upload Copilot Intake stages files, generates direct/packet prompts, applies reply before upload & commits live lessons', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  const pptxB64 = buildDeflatedPptxBase64();
+  const pdfB64 = buildFlatePdfBase64('Heavy Ion Single Event Latchup SEL Destructive Test');
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors } = session;
+
+    const out = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.__copiedTexts = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (txt) => { window.__copiedTexts.push(String(txt)); }
+        }
+      });
+
+      const b64ToBytes = (b64) => {
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+        return arr;
+      };
+
+      const baselineCards = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      // 1. Open Pre-Upload Copilot Intake Wizard
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(30);
+      const modalOpened = !document.getElementById('llUploadStageModal')?.hidden;
+
+      // 2. Stage 2 files via #llStageFilesInput (PPTX + FlateDecode PDF)
+      const stageIn = document.getElementById('llStageFilesInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([b64ToBytes(${JSON.stringify(pptxB64)})], 'Alpha_QFN_Conformal_Coat.pptx', {
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      }));
+      dt.items.add(new File([b64ToBytes(${JSON.stringify(pdfB64)})], 'Beta_ELDRS_Screen_Plan.pdf', {
+        type: 'application/pdf'
+      }));
+      stageIn.files = dt.files;
+      stageIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(280);
+
+      // Catalog must remain untouched until user confirms upload
+      const cardsWhileStaged = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const stageSummary = document.getElementById('llStageQueueSummary')?.textContent || '';
+      const directPromptPreview = document.getElementById('llStagePromptPreview')?.textContent || '';
+
+      document.getElementById('llStageCopyPromptBtn').click();
+      await sleep(30);
+      const copiedDirectPrompt = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
+
+      // Switch to single text packet mode and download packet
+      const modeSel = document.getElementById('llStageModeSelect');
+      modeSel.value = 'digest_packet';
+      modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(30);
+      const packetPromptPreview = document.getElementById('llStagePromptPreview')?.textContent || '';
+      document.getElementById('llStageDownloadPacketBtn').click();
+      await sleep(20);
+      const packetDownloadToast = document.getElementById('llToastMessage')?.textContent || '';
+
+      // 3. Apply Copilot JSONL reply while files are STILL staged (pre-upload)
+      document.getElementById('llStageReplyInput').value = [
+        '\`\`\`json',
+        '{"id":"L001","filename":"Alpha_QFN_Conformal_Coat.pptx","title":"QFN Conformal Coat Stress Relief","category":"Manufacturing","key_takeaway":"Keep rigid conformal coating out of low-standoff QFN gap.","tags":["qfn","conformal-coat"],"status":"verified"}',
+        '{"id":"L002","filename":"Beta_ELDRS_Screen_Plan.pdf","title":"ELDRS TM 1019 Cond D Screening Plan","category":"Reliability","key_takeaway":"Mandate Condition D low-dose-rate bipolar screen.","tags":["eldrs","tm1019"],"status":"verified"}',
+        '\`\`\`'
+      ].join('\\n');
+      document.getElementById('llStageApplyReplyBtn').click();
+      await sleep(40);
+
+      const cardsAfterReplyStillUntouched = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const stagedListText = document.getElementById('llStageFilesList')?.textContent || '';
+      const readyRowCount = document.querySelectorAll('#llStageFilesList .ll-stage-file-row.is-ready').length;
+      const commitBtnText = document.getElementById('llStageCommitBtn')?.textContent || '';
+
+      // 4. Commit staged files to catalog
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(140);
+
+      const modalClosedAfterCommit = Boolean(document.getElementById('llUploadStageModal')?.hidden);
+      const cardsAfterCommit = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const needsAfterCommit = document.getElementById('llCountNeeds')?.textContent || '';
+
+      const pdfCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /ELDRS TM 1019 Cond D Screening Plan/i.test(c.textContent || ''));
+      const pptxCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /QFN Conformal Coat Stress Relief/i.test(c.textContent || ''));
+      const pdfOpenLabel = pdfCard?.querySelector('.ll-open-file-btn')?.textContent || '';
+      const pptxOpenLabel = pptxCard?.querySelector('.ll-open-file-btn')?.textContent || '';
+
+      // Search extracted slide & PDF text in catalog
+      const searchIn = document.getElementById('llSearchInput');
+      searchIn.value = 'Single Event Latchup';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(40);
+      const pdfSearchMatches = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      searchIn.value = 'conformal coating stress relief';
+      searchIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(40);
+      const pptxSearchMatches = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      return {
+        baselineCards,
+        modalOpened,
+        cardsWhileStaged,
+        stageSummary,
+        directPromptPreview,
+        copiedDirectPrompt,
+        packetPromptPreview,
+        packetDownloadToast,
+        cardsAfterReplyStillUntouched,
+        stagedListText,
+        readyRowCount,
+        commitBtnText,
+        modalClosedAfterCommit,
+        cardsAfterCommit,
+        needsAfterCommit,
+        pdfOpenLabel,
+        pptxOpenLabel,
+        pdfSearchMatches,
+        pptxSearchMatches
+      };
+    })()`);
+
+    assert.equal(out.baselineCards, 3);
+    assert.equal(out.modalOpened, true);
+    assert.equal(out.cardsWhileStaged, 3);
+    assert.match(out.stageSummary, /2 files staged/);
+    assert.match(out.directPromptPreview, /\[L001\] filename="Alpha_QFN_Conformal_Coat\.pptx" \(PPTX\)/);
+    assert.match(out.directPromptPreview, /\[L002\] filename="Beta_ELDRS_Screen_Plan\.pdf" \(PDF\)/);
+    assert.match(out.directPromptPreview, /attached the 2 presentation file\(s\)/i);
+    assert.equal(out.copiedDirectPrompt, out.directPromptPreview);
+    assert.match(out.packetPromptPreview, /attached ONE combined text packet file/i);
+    assert.match(out.packetDownloadToast, /copilot_text_packet_batch_1_of_1\.txt/);
+    assert.equal(out.cardsAfterReplyStillUntouched, 3);
+    assert.match(out.stagedListText, /Metadata Ready/);
+    assert.equal(out.readyRowCount, 2);
+    assert.equal(out.commitBtnText, 'Upload to Catalog (2)');
+    assert.equal(out.modalClosedAfterCommit, true);
+    assert.equal(out.cardsAfterCommit, 5);
+    assert.equal(out.needsAfterCommit, '1');
+    assert.equal(out.pdfOpenLabel, 'Open PDF ↗');
+    assert.equal(out.pptxOpenLabel, 'Open File ↗');
+    assert.equal(out.pdfSearchMatches, 1);
+    assert.equal(out.pptxSearchMatches, 1);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+test('Headless Chrome E2E: Interactive Topic Explorer, View Modes, Delete "Are you sure" confirmation, reload persistence & Restore Deleted', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors, send, waitForSelector } = session;
+
+    const step1 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {};
+
+      // 1. Category Topic Explorer tiles render and filter catalog
+      out.topicTilesCount = document.querySelectorAll('#llCategoryTilesGrid .ll-topic-tile').length;
+      const faTile = document.querySelector('#llCategoryTilesGrid .ll-topic-tile[data-topic-cat="Failure Analysis"]');
+      out.faTileText = faTile?.textContent || '';
+      faTile?.click();
+      await sleep(30);
+      out.catSelectAfterTile = document.getElementById('llCategoryFilter')?.value || '';
+      out.cardsAfterFaTile = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      out.activeChipsVisible = !document.getElementById('llActiveFilterChips')?.hidden;
+      out.activeChipText = document.querySelector('#llActiveFilterChips .ll-active-chip')?.textContent || '';
+
+      // Clear via removable active filter chip
+      document.querySelector('#llActiveFilterChips .ll-active-chip')?.click();
+      await sleep(30);
+      out.cardsAfterChipClear = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      out.activeChipsHiddenAfterClear = Boolean(document.getElementById('llActiveFilterChips')?.hidden);
+
+      // 2. Facet Explorer tabs (Components & Topics -> Programs & Systems)
+      document.getElementById('llFacetTabTopics').click();
+      await sleep(20);
+      out.topicsPillsCount = document.querySelectorAll('#llFacetCloud .ll-facet-pill').length;
+      document.querySelector('#llFacetCloud .ll-facet-pill')?.click();
+      await sleep(30);
+      out.cardsAfterTopicPill = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      document.getElementById('llFacetTabPrograms').click();
+      await sleep(20);
+      out.programsPillsCount = document.querySelectorAll('#llFacetCloud .ll-facet-pill').length;
+
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(30);
+      out.cardsAfterReset = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      // 3. View Mode switcher (By Category -> By Program -> Compact -> Cards)
+      document.querySelector('.ll-view-btn[data-view-mode="by_category"]').click();
+      await sleep(30);
+      out.categoryGroupsCount = document.querySelectorAll('#llCardsGrid details.ll-group-section').length;
+      out.cardsInGroupedMode = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      document.querySelector('.ll-view-btn[data-view-mode="by_program"]').click();
+      await sleep(30);
+      out.programGroupsCount = document.querySelectorAll('#llCardsGrid details.ll-group-section').length;
+
+      document.querySelector('.ll-view-btn[data-view-mode="compact"]').click();
+      await sleep(30);
+      out.compactRowsCount = document.querySelectorAll('#llCardsGrid .ll-card.ll-card-compact').length;
+
+      document.querySelector('.ll-view-btn[data-view-mode="cards"]').click();
+      await sleep(30);
+
+      // 4. Delete with "Are you sure?" confirmation prompt (Cancel keeps; Confirm removes)
+      const firstDelBtn = document.querySelector('#llCardsGrid .ll-card .ll-delete-btn');
+      firstDelBtn?.click();
+      await sleep(30);
+      out.confirmModalOpen = !document.getElementById('llDeleteConfirmModal')?.hidden;
+      out.confirmTitle = document.getElementById('llDeleteConfirmTitle')?.textContent || '';
+      out.confirmDesc = document.getElementById('llDeleteConfirmDesc')?.textContent || '';
+
+      document.getElementById('llCancelDeleteBtn').click();
+      await sleep(20);
+      out.confirmModalClosedAfterCancel = Boolean(document.getElementById('llDeleteConfirmModal')?.hidden);
+      out.cardsAfterCancel = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      document.querySelector('#llCardsGrid .ll-card .ll-delete-btn').click();
+      await sleep(30);
+      document.getElementById('llConfirmDeleteBtn').click();
+      await sleep(50);
+      out.confirmModalClosedAfterDelete = Boolean(document.getElementById('llDeleteConfirmModal')?.hidden);
+      out.cardsAfterDelete = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      out.deleteToast = document.getElementById('llToastMessage')?.textContent || '';
+
+      return out;
+    })()`);
+
+    assert.ok(step1.topicTilesCount >= 7);
+    assert.match(step1.faTileText, /Failure Analysis/);
+    assert.equal(step1.catSelectAfterTile, 'Failure Analysis');
+    assert.equal(step1.cardsAfterFaTile, 1);
+    assert.equal(step1.activeChipsVisible, true);
+    assert.match(step1.activeChipText, /Category: Failure Analysis/);
+    assert.equal(step1.cardsAfterChipClear, 3);
+    assert.equal(step1.activeChipsHiddenAfterClear, true);
+    assert.equal(step1.topicsPillsCount, 2);
+    assert.equal(step1.cardsAfterTopicPill, 1);
+    assert.equal(step1.programsPillsCount, 2);
+    assert.equal(step1.cardsAfterReset, 3);
+    assert.equal(step1.categoryGroupsCount, 3);
+    assert.equal(step1.cardsInGroupedMode, 3);
+    assert.equal(step1.programGroupsCount, 3);
+    assert.equal(step1.compactRowsCount, 3);
+    assert.equal(step1.confirmModalOpen, true);
+    assert.match(step1.confirmTitle, /Are you sure/i);
+    assert.match(step1.confirmDesc, /Are you sure/i);
+    assert.equal(step1.confirmModalClosedAfterCancel, true);
+    assert.equal(step1.cardsAfterCancel, 3);
+    assert.equal(step1.confirmModalClosedAfterDelete, true);
+    assert.equal(step1.cardsAfterDelete, 2);
+    assert.match(step1.deleteToast, /Deleted/);
+
+    // Verify deletion persists across page reload and Settings -> Restore Deleted brings card back
+    await send('Page.reload', { ignoreCache: false });
+    await waitForSelector('#llCardsGrid .ll-card');
+
+    const step2 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const cardsAfterReload = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      document.getElementById('llSettingsBtn').click();
+      await sleep(20);
+      const restoreBtn = document.getElementById('llRestoreDeletedBtn');
+      const restoreBtnVisible = !restoreBtn?.hidden;
+      const restoreBtnLabel = restoreBtn?.textContent || '';
+      restoreBtn?.click();
+      await sleep(40);
+      const cardsAfterRestore = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const restoreBtnHiddenAfter = Boolean(document.getElementById('llRestoreDeletedBtn')?.hidden);
+      return {
+        cardsAfterReload,
+        restoreBtnVisible,
+        restoreBtnLabel,
+        cardsAfterRestore,
+        restoreBtnHiddenAfter
+      };
+    })()`);
+
+    assert.equal(step2.cardsAfterReload, 2);
+    assert.equal(step2.restoreBtnVisible, true);
+    assert.match(step2.restoreBtnLabel, /Restore Deleted \(1\)/);
+    assert.equal(step2.cardsAfterRestore, 3);
+    assert.equal(step2.restoreBtnHiddenAfter, true);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+
 
 
 

@@ -21,6 +21,7 @@
   var HANDLE_STORE_NAME = 'handles';
   var HANDLE_KEY = 'active_folder';
   var COPILOT_LOCATION_KEY = 'dla_lessons_copilot_location_v1';
+  var DELETED_STORAGE_KEY = 'dla_lessons_deleted_v1';
 
   function formatSavedFolderLabel(folderName) {
     var clean = String(folderName || '').trim();
@@ -532,14 +533,20 @@
     var terms = query ? query.split(/\s+/).filter(Boolean) : [];
     var cat = String(f.category || 'all');
     var prog = String(f.program || 'all');
+    var topic = String(f.topic || 'all').trim().toLowerCase();
     var ftype = String(f.fileType || 'all').toLowerCase();
     var tag = String(f.tag || 'all').toLowerCase();
     var status = String(f.status || 'all').toLowerCase();
 
     var filtered = records.filter(function (rec) {
       if (!rec) return false;
-      if (cat !== 'all' && rec.category !== cat) return false;
+      if (cat === '__uncategorized__') {
+        if (String(rec.category || '').trim()) return false;
+      } else if (cat !== 'all' && rec.category !== cat) {
+        return false;
+      }
       if (prog !== 'all' && rec.program_or_system !== prog) return false;
+      if (topic !== 'all' && String(rec.topic_or_component || '').trim().toLowerCase() !== topic) return false;
       if (ftype !== 'all' && String(rec.file_type || '').toLowerCase() !== ftype) return false;
       if (status !== 'all' && String(rec.status || '').toLowerCase() !== status) return false;
       if (tag !== 'all') {
@@ -595,6 +602,159 @@
       return String(b.modified_date || '').localeCompare(String(a.modified_date || ''))
         || String(a.title || '').localeCompare(String(b.title || ''));
     });
+  }
+
+  var CATEGORY_META = {
+    'Failure Analysis': { icon: '⚡', tone: 'danger' },
+    'Reliability': { icon: '🛡', tone: 'teal' },
+    'Design': { icon: '📐', tone: 'blue' },
+    'Manufacturing': { icon: '🏭', tone: 'gold' },
+    'Test': { icon: '🔬', tone: 'cyan' },
+    'Process': { icon: '⚙', tone: 'green' }
+  };
+
+  function applyRecordDeletion(recordsMap, deletedMap, fileHash, isBaseCatalogRecord) {
+    var cleanHash = String(fileHash || '').trim().toLowerCase();
+    var nextRecords = {};
+    Object.keys(recordsMap || {}).forEach(function (k) {
+      if (k !== cleanHash && recordsMap[k]) {
+        nextRecords[k] = recordsMap[k];
+      }
+    });
+    var nextDeleted = {};
+    Object.keys(deletedMap || {}).forEach(function (k) {
+      if (deletedMap[k]) nextDeleted[k] = true;
+    });
+    var removedRecord = cleanHash && recordsMap && recordsMap[cleanHash] ? recordsMap[cleanHash] : null;
+    if (cleanHash && isBaseCatalogRecord !== false) {
+      nextDeleted[cleanHash] = true;
+    }
+    return {
+      nextRecords: nextRecords,
+      nextDeleted: nextDeleted,
+      removedRecord: removedRecord
+    };
+  }
+
+  function buildTopicFacetSummary(recordsInput) {
+    var list = Array.isArray(recordsInput)
+      ? recordsInput.slice()
+      : Object.keys(recordsInput || {}).map(function (k) { return recordsInput[k]; });
+    list = list.filter(Boolean);
+
+    var catBuckets = {};
+    DEFAULT_CATEGORIES.forEach(function (c) {
+      var meta = CATEGORY_META[c] || { icon: '📁', tone: 'neutral' };
+      catBuckets[c] = {
+        name: c,
+        filterValue: c,
+        count: 0,
+        verifiedCount: 0,
+        needsCount: 0,
+        icon: meta.icon,
+        tone: meta.tone,
+        topicFreq: {},
+        tagFreq: {}
+      };
+    });
+
+    var tagCounts = {};
+    var topicCounts = {};
+    var programCounts = {};
+    var verifiedTotal = 0;
+    var needsTotal = 0;
+
+    list.forEach(function (rec) {
+      var rawCat = String(rec.category || '').trim();
+      var catKey = rawCat || '__uncategorized__';
+      var isVer = rec.status === 'verified';
+      if (isVer) verifiedTotal += 1;
+      else needsTotal += 1;
+
+      if (!catBuckets[catKey]) {
+        var meta = CATEGORY_META[catKey] || { icon: catKey === '__uncategorized__' ? '⚠' : '📁', tone: catKey === '__uncategorized__' ? 'gold' : 'neutral' };
+        catBuckets[catKey] = {
+          name: catKey === '__uncategorized__' ? 'Uncategorized' : catKey,
+          filterValue: catKey,
+          count: 0,
+          verifiedCount: 0,
+          needsCount: 0,
+          icon: meta.icon,
+          tone: meta.tone,
+          topicFreq: {},
+          tagFreq: {}
+        };
+      }
+      var bucket = catBuckets[catKey];
+      bucket.count += 1;
+      if (isVer) bucket.verifiedCount += 1;
+      else bucket.needsCount += 1;
+
+      var topComp = String(rec.topic_or_component || '').trim();
+      if (topComp) {
+        topicCounts[topComp] = (topicCounts[topComp] || 0) + 1;
+        bucket.topicFreq[topComp] = (bucket.topicFreq[topComp] || 0) + 1;
+      }
+
+      var prog = String(rec.program_or_system || '').trim();
+      if (prog) {
+        programCounts[prog] = (programCounts[prog] || 0) + 1;
+      }
+
+      (rec.tags || []).forEach(function (t) {
+        var cleanTag = String(t || '').trim();
+        if (!cleanTag) return;
+        tagCounts[cleanTag] = (tagCounts[cleanTag] || 0) + 1;
+        bucket.tagFreq[cleanTag] = (bucket.tagFreq[cleanTag] || 0) + 1;
+      });
+    });
+
+    function toSortedArray(freqObj, limit) {
+      var arr = Object.keys(freqObj).map(function (k) {
+        return { name: k, count: freqObj[k] };
+      }).sort(function (a, b) {
+        return (b.count - a.count) || a.name.localeCompare(b.name);
+      });
+      return limit ? arr.slice(0, limit) : arr;
+    }
+
+    var categories = Object.keys(catBuckets).map(function (k) {
+      var b = catBuckets[k];
+      var mergedTop = toSortedArray(b.topicFreq, 3).map(function (x) { return x.name; });
+      if (mergedTop.length < 3) {
+        toSortedArray(b.tagFreq, 3).forEach(function (tx) {
+          if (mergedTop.length < 3 && mergedTop.indexOf('#' + tx.name) === -1 && mergedTop.indexOf(tx.name) === -1) {
+            mergedTop.push('#' + tx.name);
+          }
+        });
+      }
+      return {
+        name: b.name,
+        filterValue: b.filterValue,
+        count: b.count,
+        verifiedCount: b.verifiedCount,
+        needsCount: b.needsCount,
+        topTopics: mergedTop,
+        icon: b.icon,
+        tone: b.tone
+      };
+    }).sort(function (a, b) {
+      var aPop = a.count > 0 ? 1 : 0;
+      var bPop = b.count > 0 ? 1 : 0;
+      if (aPop !== bPop) return bPop - aPop;
+      if (a.count !== b.count) return b.count - a.count;
+      return a.name.localeCompare(b.name);
+    });
+
+    return {
+      total: list.length,
+      verified: verifiedTotal,
+      needs: needsTotal,
+      categories: categories,
+      tags: toSortedArray(tagCounts, 18),
+      topics: toSortedArray(topicCounts, 16),
+      programs: toSortedArray(programCounts, 16)
+    };
   }
 
   function buildAiPrompt(record) {
@@ -1260,13 +1420,229 @@
     return 'L' + numStr;
   }
 
+  var HIGH_SIGNAL_SLIDE_RE = /\b(root\s*cause|summary|conclusion|takeaway|lesson|recommend|corrective|action|finding|mitigation|disposition|failure\s*mode|prevent|screening|key\s*point)\b/i;
+
+  function prioritizeExtractedText(extractedText, maxChars) {
+    var budget = Number(maxChars) > 0 ? Number(maxChars) : 2200;
+    var pages = [];
+    if (typeof extractedText === 'string') {
+      var trimmed = extractedText.replace(/\s+/g, ' ').trim();
+      if (trimmed) pages.push({ slide_or_page: 1, text: trimmed });
+    } else if (Array.isArray(extractedText)) {
+      extractedText.forEach(function (item, idx) {
+        if (typeof item === 'string') {
+          var s = item.replace(/\s+/g, ' ').trim();
+          if (s) pages.push({ slide_or_page: idx + 1, text: s });
+          return;
+        }
+        if (!item || typeof item !== 'object') return;
+        var txt = String(item.text || '').replace(/\s+/g, ' ').trim();
+        if (txt) {
+          pages.push({
+            slide_or_page: Number(item.slide_or_page) || (idx + 1),
+            text: txt
+          });
+        }
+      });
+    }
+    if (!pages.length) return '';
+
+    var formatted = pages.map(function (pg) {
+      return '[Slide/Page ' + pg.slide_or_page + '] ' + pg.text;
+    });
+    var full = formatted.join('\n');
+    if (full.length <= budget) return full;
+
+    var priorityIndices = [0];
+    for (var i = 1; i < pages.length - 1; i += 1) {
+      if (HIGH_SIGNAL_SLIDE_RE.test(pages[i].text)) {
+        priorityIndices.push(i);
+      }
+    }
+    if (pages.length > 1) priorityIndices.push(pages.length - 1);
+    for (var j = 1; j < pages.length - 1; j += 1) {
+      if (priorityIndices.indexOf(j) === -1) {
+        priorityIndices.push(j);
+      }
+    }
+
+    var chosenMap = {};
+    var runningLen = 0;
+    for (var k = 0; k < priorityIndices.length; k += 1) {
+      var idx = priorityIndices[k];
+      if (chosenMap[idx]) continue;
+      var line = formatted[idx];
+      var extraLen = runningLen === 0 ? line.length : (line.length + 1);
+      if (runningLen === 0 || runningLen + extraLen <= budget) {
+        chosenMap[idx] = true;
+        runningLen += extraLen;
+      }
+    }
+
+    var orderedLines = [];
+    var chosenCount = 0;
+    for (var p = 0; p < pages.length; p += 1) {
+      if (chosenMap[p]) {
+        orderedLines.push(formatted[p]);
+        chosenCount += 1;
+      }
+    }
+
+    var combined = orderedLines.join('\n');
+    if (combined.length > budget) {
+      combined = combined.slice(0, budget).trimEnd();
+    }
+    if (chosenCount < pages.length || full.length > budget) {
+      combined += '\n... [truncated]';
+    }
+    return combined;
+  }
+
+  function buildStagedUploadPromptBundle(stagedRecords, options) {
+    var opts = options || {};
+    var modeRaw = String(opts.mode || 'direct_attach').toLowerCase();
+    var mode = (modeRaw === 'digest_packet' || modeRaw === 'embedded_text') ? modeRaw : 'direct_attach';
+    var rawChunkSize = opts.chunkSize === undefined ? 5 : Number(opts.chunkSize);
+    var chunkSize = !isNaN(rawChunkSize) ? rawChunkSize : 5;
+    var onlyUntagged = opts.onlyUntagged !== false;
+    var defaultMaxChars = mode === 'digest_packet' ? 2600 : 1800;
+    var maxCharsPerFile = Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : defaultMaxChars;
+
+    var rawList = Array.isArray(stagedRecords)
+      ? stagedRecords.slice()
+      : Object.keys(stagedRecords || {}).map(function (k) { return stagedRecords[k]; });
+    var allList = rawList
+      .map(function (item) { return (item && item.record && !item.file_hash) ? item.record : item; })
+      .filter(function (r) { return r && r.file_hash; })
+      .sort(function (a, b) {
+        return String(a.relative_path || a.filename || '').localeCompare(String(b.relative_path || b.filename || ''))
+          || String(a.file_hash || '').localeCompare(String(b.file_hash || ''));
+      });
+
+    var totalStaged = allList.length;
+    var taggedCount = allList.filter(function (r) { return r.status === 'verified'; }).length;
+    var untaggedCount = totalStaged - taggedCount;
+    var withTextCount = allList.filter(function (r) { return r.extracted_text && r.extracted_text.length > 0; }).length;
+    var withoutTextCount = totalStaged - withTextCount;
+
+    var targets = (onlyUntagged && untaggedCount > 0)
+      ? allList.filter(function (r) { return r.status !== 'verified'; })
+      : allList.slice();
+
+    var pendingCount = targets.length;
+    var effectiveChunkSize = chunkSize <= 0 ? Math.max(1, pendingCount) : Math.max(1, chunkSize);
+    var totalChunks = pendingCount > 0 ? Math.ceil(pendingCount / effectiveChunkSize) : 1;
+    var safeChunkIdx = Math.max(0, Math.min(Number(opts.chunkIndex) || 0, totalChunks - 1));
+
+    var shortIdMap = {};
+    var numberedTargets = targets.map(function (rec, idx) {
+      var sid = formatShortId(idx, pendingCount);
+      shortIdMap[sid] = rec.file_hash;
+      return {
+        id: sid,
+        record: rec
+      };
+    });
+
+    var startIdx = safeChunkIdx * effectiveChunkSize;
+    var sliceItems = numberedTargets.slice(startIdx, startIdx + effectiveChunkSize);
+    var firstId = sliceItems.length ? sliceItems[0].id : 'L001';
+    var lastId = sliceItems.length ? sliceItems[sliceItems.length - 1].id : firstId;
+    var packetFileName = 'copilot_text_packet_batch_' + (safeChunkIdx + 1) + '_of_' + totalChunks + '.txt';
+
+    var lines = [];
+    if (sliceItems.length) {
+      lines.push(
+        'You are helping an Aerospace & EEE Parts engineer curate Lessons Learned metadata in Windows Copilot before uploading these files to our catalog.',
+        'Batch ' + (safeChunkIdx + 1) + ' of ' + totalChunks + ' (' + firstId + '–' + lastId + ', ' + sliceItems.length + ' staged file(s)):'
+      );
+      lines.push('');
+      lines.push('INSTRUCTIONS FOR COPILOT:');
+      if (mode === 'direct_attach') {
+        lines.push('1. I have attached the ' + sliceItems.length + ' presentation file(s) listed below directly to this chat prompt. Open and inspect each attached file carefully (slides, tables, notes, and charts).');
+      } else if (mode === 'digest_packet') {
+        lines.push('1. I have attached ONE combined text packet file ("' + packetFileName + '") containing extracted slide/page text for the ' + sliceItems.length + ' presentation(s) listed below. Read every section carefully.');
+      } else {
+        lines.push('1. Read the extracted slide/page text included under each file entry below carefully.');
+      }
+      lines.push('2. Extract accurate engineering metadata ONLY from real content you find. Do NOT fabricate facts — if a file cannot be opened or has no readable content, keep "status": "needs_metadata".');
+      lines.push('3. Reply with ONE ```json code block containing JSONL (one JSON object per line, no trailing commas) keeping the EXACT "id" and "filename":');
+      lines.push('   {"id":"' + firstId + '","filename":"example.pptx","title":"Concise lesson title","category":"Failure Analysis","program_or_system":"Program or payload","topic_or_component":"Component or spec","root_cause":"1-2 sentences","key_takeaway":"1-2 actionable rules","ai_summary":"2-3 sentence summary","tags":["tag1","tag2"],"status":"verified"}');
+      lines.push('');
+      lines.push('Allowed values for "category": Design, Manufacturing, Test, Failure Analysis, Process, Reliability');
+      lines.push('');
+      lines.push(
+        mode === 'direct_attach'
+          ? 'ATTACHED FILES TO PROCESS:'
+          : (mode === 'digest_packet' ? ('FILES INCLUDED IN ' + packetFileName + ':') : 'STAGED FILES TO PROCESS:')
+      );
+      sliceItems.forEach(function (entry) {
+        var r = entry.record;
+        var typeUpper = String(r.file_type || 'FILE').toUpperCase();
+        lines.push('[' + entry.id + '] filename="' + r.filename + '" (' + typeUpper + ')');
+        if (mode === 'embedded_text') {
+          var excerpt = prioritizeExtractedText(r.extracted_text, maxCharsPerFile);
+          if (excerpt) {
+            lines.push('--- Extracted Text (' + entry.id + ') ---');
+            lines.push(excerpt);
+            lines.push('--- End ' + entry.id + ' ---');
+          } else {
+            lines.push('(No local text extracted for ' + entry.id + ' — attach "' + r.filename + '" directly in Copilot if it is image-only or scanned.)');
+          }
+        }
+      });
+    } else {
+      lines.push('Select or drop .pptx, .pdf, or .docx files in Step 1 to generate a Windows Copilot prompt.');
+    }
+
+    var packetLines = [
+      'LESSONS LEARNED DIGEST PACKET · WINDOWS COPILOT',
+      'Batch ' + (safeChunkIdx + 1) + ' of ' + totalChunks + ' (' + firstId + '–' + lastId + ', ' + sliceItems.length + ' file(s))',
+      'Output ONE JSONL code block keeping exact "id" (L001...) and "filename".',
+      ''
+    ];
+    sliceItems.forEach(function (entry) {
+      var r = entry.record;
+      var typeUpper = String(r.file_type || 'FILE').toUpperCase();
+      packetLines.push('=== [' + entry.id + '] filename="' + r.filename + '" | type="' + typeUpper + '" ===');
+      var pktExcerpt = prioritizeExtractedText(r.extracted_text, Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : 2600);
+      if (pktExcerpt) {
+        packetLines.push(pktExcerpt);
+      } else {
+        packetLines.push('(No embedded text extracted locally — attach "' + r.filename + '" directly in Copilot for vision/OCR)');
+      }
+      packetLines.push('');
+    });
+
+    return {
+      totalStaged: totalStaged,
+      pendingCount: pendingCount,
+      taggedCount: taggedCount,
+      untaggedCount: untaggedCount,
+      withTextCount: withTextCount,
+      withoutTextCount: withoutTextCount,
+      totalChunks: totalChunks,
+      chunkIndex: safeChunkIdx,
+      chunkSize: effectiveChunkSize,
+      firstId: firstId,
+      lastId: lastId,
+      mode: mode,
+      items: sliceItems,
+      shortIdMap: shortIdMap,
+      packetFileName: packetFileName,
+      promptText: lines.join('\n'),
+      digestPacketText: packetLines.join('\n')
+    };
+  }
+
   function buildCopilotExportBundle(recordsInput, options) {
     var opts = options || {};
     var locationStr = String(opts.location || '').trim() || '\\\\fileserver\\Engineering\\Presentations';
-    var mode = String(opts.mode || 'onedrive').toLowerCase() === 'embedded_text' ? 'embedded_text' : 'onedrive';
+    var rawMode = String(opts.mode || 'onedrive').toLowerCase();
+    var mode = (rawMode === 'embedded_text' || rawMode === 'direct_attach' || rawMode === 'digest_packet') ? rawMode : 'onedrive';
     var rawChunkSize = Number(opts.chunkSize);
     var chunkSize = !isNaN(rawChunkSize) ? rawChunkSize : 10;
-    var maxCharsPerFile = Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : 1800;
+    var maxCharsPerFile = Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : (mode === 'digest_packet' ? 2600 : 1800);
 
     var allList = Array.isArray(recordsInput)
       ? recordsInput.slice()
@@ -1300,6 +1676,16 @@
     var endNumber = totalUnverified > 0 ? startIdx + sliceItems.length : 0;
     var firstId = sliceItems.length ? sliceItems[0].id : 'L001';
     var lastId = sliceItems.length ? sliceItems[sliceItems.length - 1].id : firstId;
+    var packetFileName = 'copilot_unverified_batch_' + (safeChunkIdx + 1) + '_of_' + totalChunks + '.txt';
+
+    var step1Instruction = '1. Search the folder / OneDrive / SharePoint location above to locate and open each file matching the exact filename below.';
+    if (mode === 'direct_attach') {
+      step1Instruction = '1. I have attached the ' + sliceItems.length + ' presentation file(s) listed below directly to this chat message. Open and inspect each attached file carefully.';
+    } else if (mode === 'digest_packet') {
+      step1Instruction = '1. I have attached "' + packetFileName + '" containing extracted slide/page text for the ' + sliceItems.length + ' file(s) listed below. Read each section carefully.';
+    } else if (mode === 'embedded_text') {
+      step1Instruction = '1. Read the pre-extracted slide/document text provided under each entry below (use the target folder location only if extracted text is missing).';
+    }
 
     var lines = [
       'You are helping an Aerospace & EEE Parts engineer curate our Lessons Learned library inside Microsoft Windows Copilot.',
@@ -1307,9 +1693,7 @@
       'Batch ' + (safeChunkIdx + 1) + ' of ' + totalChunks + (sliceItems.length ? (' (' + firstId + '–' + lastId + ', ' + sliceItems.length + ' of ' + totalUnverified + ' unverified files):') : ' (0 unverified files).'),
       '',
       'INSTRUCTIONS FOR COPILOT:',
-      mode === 'onedrive'
-        ? '1. Search the folder / OneDrive / SharePoint location above to locate and open each file matching the exact filename below.'
-        : '1. Read the pre-extracted slide/document text provided under each entry below (use the target folder location only if extracted text is missing).',
+      step1Instruction,
       '2. Extract accurate engineering metadata ONLY from real content you find. Do NOT fabricate facts for any file you cannot open — skip inaccessible files or keep "status": "needs_metadata".',
       '3. Reply with ONE ```json code block containing JSONL (one JSON object per line, no trailing commas) keeping the EXACT "id" and "filename":',
       '   {"id":"' + firstId + '","filename":"example.pptx","title":"Concise lesson title","category":"Failure Analysis","program_or_system":"Program or payload","topic_or_component":"Component or spec","root_cause":"1-2 sentences","key_takeaway":"1-2 actionable rules","ai_summary":"2-3 sentence summary","tags":["tag1","tag2"],"status":"verified"}',
@@ -1325,16 +1709,29 @@
         '[' + entry.id + '] filename="' + r.filename + '" | relative_path="' + r.relative_path + '" | expected_location="' + entry.targetPath + '"'
       );
       if (mode === 'embedded_text') {
-        var flat = flattenExtractedText(r.extracted_text);
-        if (flat) {
-          var clipped = flat.length > maxCharsPerFile ? (flat.slice(0, maxCharsPerFile) + '\n... [truncated]') : flat;
+        var clipped = prioritizeExtractedText(r.extracted_text, maxCharsPerFile);
+        if (clipped) {
           lines.push('--- Extracted Text (' + entry.id + ') ---');
           lines.push(clipped);
           lines.push('--- End ' + entry.id + ' ---');
         } else {
-          lines.push('(No local text cached for ' + entry.id + ' — look up "' + r.filename + '" in ' + locationStr + ' if available)');
+          lines.push('(No local text cached for ' + entry.id + ' — attach "' + r.filename + '" directly in Copilot if needed)');
         }
       }
+    });
+
+    var packetLines = [
+      'LESSONS LEARNED UNVERIFIED DIGEST PACKET · WINDOWS COPILOT',
+      'Batch ' + (safeChunkIdx + 1) + ' of ' + totalChunks + ' (' + firstId + '–' + lastId + ', ' + sliceItems.length + ' file(s))',
+      'Output ONE JSONL code block keeping exact "id" (L001...) and "filename".',
+      ''
+    ];
+    sliceItems.forEach(function (entry) {
+      var r = entry.record;
+      packetLines.push('=== [' + entry.id + '] filename="' + r.filename + '" | type="' + String(r.file_type || 'FILE').toUpperCase() + '" ===');
+      var pkt = prioritizeExtractedText(r.extracted_text, Number(opts.maxCharsPerFile) > 0 ? Number(opts.maxCharsPerFile) : 2600);
+      packetLines.push(pkt || '(No local text cached — attach "' + r.filename + '" directly in Copilot)');
+      packetLines.push('');
     });
 
     var csvHeaders = ['ID', 'Filename', 'Relative Path', 'Target Location', 'File Type', 'Has Extracted Text', 'File Hash'];
@@ -1365,7 +1762,9 @@
       mode: mode,
       items: sliceItems,
       shortIdMap: shortIdMap,
+      packetFileName: packetFileName,
       promptText: lines.join('\n'),
+      digestPacketText: packetLines.join('\n'),
       unverifiedCsv: csvRows.join('\r\n') + '\r\n',
       unverifiedJson: {
         instructions: 'Return JSONL or JSON array keeping exact id (L001...) or filename.',
@@ -1383,7 +1782,7 @@
             expected_location: entry.targetPath,
             file_type: entry.record.file_type
           };
-          if (mode === 'embedded_text' && entry.record.extracted_text && entry.record.extracted_text.length) {
+          if ((mode === 'embedded_text' || mode === 'digest_packet') && entry.record.extracted_text && entry.record.extracted_text.length) {
             recObj.extracted_text = entry.record.extracted_text;
           }
           return recObj;
@@ -1855,11 +2254,18 @@
     var handleStore = createHandleStore(typeof indexedDB !== 'undefined' ? indexedDB : null);
     var activeEditingHash = '';
     var activePreviewHash = '';
+    var pendingDeleteHash = '';
     var placeholderUncDismissed = false;
+    var activeTopicFilter = 'all';
+    var activeFacetTab = 'tags';
+    var activeViewMode = 'cards';
     var lastFilteredMatches = [];
     var pendingAiBatchPlan = null;
     var copilotChunkIndex = 0;
     var activeShortIdMap = {};
+    var stagedFilesMap = {};
+    var stagedChunkIndex = 0;
+    var stagedShortIdMap = {};
     var liveFileMap = {};
     var liveHandleMap = {};
     var activeBlobUrls = {};
@@ -1868,6 +2274,7 @@
     var storedUncBase = loadStoredUnc();
     var customUncBase = storedUncBase || baseCatalog.base_unc_path || '\\\\fileserver\\Engineering\\Presentations';
     var copilotLocation = loadStoredCopilotLocation() || customUncBase;
+    var deletedHashes = loadStoredDeleted();
     var localOverlay = loadStoredOverlay();
     var state = buildLiveRecords();
 
@@ -1896,6 +2303,29 @@
     function saveStoredCopilotLocation(val) {
       try {
         if (window.localStorage) window.localStorage.setItem(COPILOT_LOCATION_KEY, val);
+      } catch (e) { /* ignore */ }
+    }
+
+    function loadStoredDeleted() {
+      try {
+        var raw = window.localStorage && window.localStorage.getItem(DELETED_STORAGE_KEY);
+        if (!raw) return {};
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        var clean = {};
+        Object.keys(parsed).forEach(function (k) {
+          if (parsed[k]) clean[String(k).trim().toLowerCase()] = true;
+        });
+        return clean;
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveStoredDeleted() {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      try {
+        window.localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify(deletedHashes));
       } catch (e) { /* ignore */ }
     }
 
@@ -1931,9 +2361,12 @@
     function buildLiveRecords() {
       var map = {};
       Object.keys(baseCatalog.records).forEach(function (h) {
-        map[h] = normalizeRecord(baseCatalog.records[h], h);
+        if (!deletedHashes[h]) {
+          map[h] = normalizeRecord(baseCatalog.records[h], h);
+        }
       });
       Object.keys(localOverlay).forEach(function (h) {
+        if (deletedHashes[h]) return;
         var ov = localOverlay[h];
         if (!ov || typeof ov !== 'object') return;
         if (map[h]) {
@@ -2209,12 +2642,34 @@
       var cats = {};
       var progs = {};
       var tags = {};
+      var hasUncategorized = false;
+      var topicsSet = {};
       DEFAULT_CATEGORIES.forEach(function (c) { cats[c] = true; });
       recs.forEach(function (r) {
         if (r.category) cats[r.category] = true;
+        else hasUncategorized = true;
         if (r.program_or_system) progs[r.program_or_system] = true;
+        if (r.topic_or_component) topicsSet[String(r.topic_or_component).trim().toLowerCase()] = true;
         (r.tags || []).forEach(function (t) { tags[t] = true; });
       });
+
+      var catSel = document.getElementById('llCategoryFilter');
+      if (catSel) {
+        var prevCat = catSel.value || 'all';
+        catSel.replaceChildren();
+        catSel.appendChild(el('option', null, 'All categories')).value = 'all';
+        Object.keys(cats).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (val) {
+          var opt = el('option', null, val);
+          opt.value = val;
+          catSel.appendChild(opt);
+        });
+        if (hasUncategorized) {
+          var uncatOpt = el('option', null, 'Uncategorized');
+          uncatOpt.value = '__uncategorized__';
+          catSel.appendChild(uncatOpt);
+        }
+        catSel.value = (prevCat === 'all' || (prevCat === '__uncategorized__' && hasUncategorized) || cats[prevCat]) ? prevCat : 'all';
+      }
 
       function fillSelect(selId, allLabel, keysObj) {
         var sel = document.getElementById(selId);
@@ -2230,9 +2685,19 @@
         sel.value = (prev === 'all' || keysObj[prev]) ? prev : 'all';
       }
 
-      fillSelect('llCategoryFilter', 'All categories', cats);
       fillSelect('llProgramFilter', 'All programs', progs);
       fillSelect('llTagFilter', 'All tags', tags);
+      if (activeTopicFilter !== 'all' && !topicsSet[activeTopicFilter.toLowerCase()]) {
+        activeTopicFilter = 'all';
+      }
+    }
+
+    function syncRestoreDeletedBtn() {
+      var restoreBtn = document.getElementById('llRestoreDeletedBtn');
+      if (!restoreBtn) return;
+      var delCount = Object.keys(deletedHashes).filter(function (k) { return Boolean(deletedHashes[k]); }).length;
+      restoreBtn.hidden = delCount === 0;
+      restoreBtn.textContent = 'Restore Deleted (' + delCount + ')';
     }
 
     function syncStatsAndQueue() {
@@ -2264,6 +2729,428 @@
       Array.prototype.forEach.call(document.querySelectorAll('.ll-status-pill'), function (btn) {
         btn.classList.toggle('is-active', btn.getAttribute('data-status-pill') === statusFilterVal);
       });
+      syncRestoreDeletedBtn();
+    }
+
+    function openDeleteConfirmModal(fileHash) {
+      var rec = state[fileHash];
+      var modal = document.getElementById('llDeleteConfirmModal');
+      if (!rec || !modal) return;
+      pendingDeleteHash = fileHash;
+      var descEl = document.getElementById('llDeleteConfirmDesc');
+      if (descEl) {
+        descEl.textContent = 'Are you sure you want to delete "' + (rec.title || rec.filename) + '" (' + (rec.filename || fileHash.slice(0, 12)) + ') from the catalog?';
+      }
+      var metaEl = document.getElementById('llDeleteConfirmMeta');
+      if (metaEl) {
+        metaEl.textContent = baseCatalog.records[fileHash]
+          ? 'You can restore deleted shipped catalog entries anytime under Settings / UNC.'
+          : 'Browser-uploaded entry — rescan or re-upload later if you want it back.';
+      }
+      modal.hidden = false;
+      var cancelBtn = document.getElementById('llCancelDeleteBtn');
+      if (cancelBtn) cancelBtn.focus();
+    }
+
+    function closeDeleteConfirmModal() {
+      var modal = document.getElementById('llDeleteConfirmModal');
+      if (modal) modal.hidden = true;
+      pendingDeleteHash = '';
+    }
+
+    function executeConfirmedDelete() {
+      var hash = pendingDeleteHash;
+      var rec = state[hash];
+      if (!rec) {
+        closeDeleteConfirmModal();
+        return;
+      }
+      var isBase = Boolean(baseCatalog.records[hash]);
+      var delRes = applyRecordDeletion(state, deletedHashes, hash, isBase);
+      state = delRes.nextRecords;
+      deletedHashes = delRes.nextDeleted;
+      delete localOverlay[hash];
+      if (isBase) saveStoredDeleted();
+      saveStoredOverlay();
+
+      if (activeBlobUrls[hash]) {
+        try { URL.revokeObjectURL(activeBlobUrls[hash]); } catch (_e) { /* ignore */ }
+        delete activeBlobUrls[hash];
+      }
+      delete liveFileMap[hash];
+      delete liveHandleMap[hash];
+
+      closeDeleteConfirmModal();
+      if (activePreviewHash === hash) closePreviewModal();
+      if (activeEditingHash === hash) closeEditorModal();
+
+      renderCards();
+      showToast('Deleted "' + (rec.title || rec.filename) + '" from catalog.');
+    }
+
+    function renderTopicExplorer() {
+      var facets = buildTopicFacetSummary(state);
+      var catVal = (document.getElementById('llCategoryFilter') && document.getElementById('llCategoryFilter').value) || 'all';
+      var progVal = (document.getElementById('llProgramFilter') && document.getElementById('llProgramFilter').value) || 'all';
+      var tagVal = (document.getElementById('llTagFilter') && document.getElementById('llTagFilter').value) || 'all';
+      var typeVal = (document.getElementById('llTypeFilter') && document.getElementById('llTypeFilter').value) || 'all';
+      var statusVal = (document.getElementById('llStatusFilter') && document.getElementById('llStatusFilter').value) || 'all';
+      var queryVal = (document.getElementById('llSearchInput') && document.getElementById('llSearchInput').value.trim()) || '';
+
+      var tilesGrid = document.getElementById('llCategoryTilesGrid');
+      if (tilesGrid) {
+        tilesGrid.replaceChildren();
+
+        var allTile = el('button', 'll-topic-tile tone-blue' + (catVal === 'all' ? ' is-active' : ''));
+        allTile.type = 'button';
+        allTile.setAttribute('data-topic-cat', 'all');
+        var allHead = el('div', 'll-topic-tile-head');
+        allHead.appendChild(el('span', 'll-topic-tile-name', '✦ All Topics'));
+        allHead.appendChild(el('span', 'll-topic-tile-count', String(facets.total)));
+        allTile.appendChild(allHead);
+        var allBar = el('div', 'll-topic-tile-bar');
+        var allFill = el('div', 'll-topic-tile-fill');
+        allFill.style.width = (facets.total ? Math.round((facets.verified / facets.total) * 100) : 0) + '%';
+        allBar.appendChild(allFill);
+        allTile.appendChild(allBar);
+        allTile.appendChild(el('div', 'll-topic-tile-topics', facets.verified + ' verified · ' + facets.needs + ' needs metadata'));
+        allTile.addEventListener('click', function () {
+          var sel = document.getElementById('llCategoryFilter');
+          if (sel) sel.value = 'all';
+          renderCards();
+        });
+        tilesGrid.appendChild(allTile);
+
+        facets.categories.forEach(function (cat) {
+          var isAct = catVal === cat.filterValue;
+          var tile = el(
+            'button',
+            'll-topic-tile tone-' + cat.tone + (isAct ? ' is-active' : '') + (cat.count === 0 ? ' is-empty' : '')
+          );
+          tile.type = 'button';
+          tile.setAttribute('data-topic-cat', cat.filterValue);
+          tile.title = 'Filter by ' + cat.name + ' (' + cat.count + ' lesson' + (cat.count === 1 ? '' : 's') + ')';
+          var head = el('div', 'll-topic-tile-head');
+          head.appendChild(el('span', 'll-topic-tile-name', cat.icon + ' ' + cat.name));
+          head.appendChild(el('span', 'll-topic-tile-count', String(cat.count)));
+          tile.appendChild(head);
+
+          var bar = el('div', 'll-topic-tile-bar');
+          var fill = el('div', 'll-topic-tile-fill');
+          fill.style.width = (cat.count ? Math.round((cat.verifiedCount / cat.count) * 100) : 0) + '%';
+          bar.appendChild(fill);
+          tile.appendChild(bar);
+
+          var subTxt = cat.topTopics && cat.topTopics.length
+            ? cat.topTopics.join(' · ')
+            : (cat.count ? (cat.verifiedCount + ' verified') : 'No lessons yet');
+          tile.appendChild(el('div', 'll-topic-tile-topics', subTxt));
+
+          tile.addEventListener('click', function () {
+            var sel = document.getElementById('llCategoryFilter');
+            if (!sel) return;
+            sel.value = sel.value === cat.filterValue ? 'all' : cat.filterValue;
+            renderCards();
+          });
+          tilesGrid.appendChild(tile);
+        });
+      }
+
+      Array.prototype.forEach.call(document.querySelectorAll('.ll-facet-tab'), function (tabBtn) {
+        var mode = tabBtn.getAttribute('data-facet-tab') || 'tags';
+        var isSel = mode === activeFacetTab;
+        tabBtn.classList.toggle('is-active', isSel);
+        tabBtn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      });
+
+      var cloudEl = document.getElementById('llFacetCloud');
+      if (cloudEl) {
+        cloudEl.replaceChildren();
+        var items = facets[activeFacetTab] || [];
+        if (!items.length) {
+          cloudEl.appendChild(el('span', 'll-catalog-meta', 'No populated items yet — curate presentation metadata with Copilot to populate this topic cloud.'));
+        } else {
+          items.forEach(function (it) {
+            var isMatch = activeFacetTab === 'tags'
+              ? (tagVal !== 'all' && tagVal.toLowerCase() === it.name.toLowerCase())
+              : (activeFacetTab === 'topics'
+                ? (activeTopicFilter !== 'all' && activeTopicFilter.toLowerCase() === it.name.toLowerCase())
+                : (progVal !== 'all' && progVal === it.name));
+            var pill = el('button', 'll-facet-pill' + (isMatch ? ' is-active' : ''));
+            pill.type = 'button';
+            pill.appendChild(document.createTextNode(activeFacetTab === 'tags' ? ('#' + it.name) : it.name));
+            pill.appendChild(el('span', 'll-facet-pill-count', String(it.count)));
+            pill.addEventListener('click', function () {
+              if (activeFacetTab === 'tags') {
+                var tf = document.getElementById('llTagFilter');
+                if (tf) tf.value = (tf.value.toLowerCase() === it.name.toLowerCase()) ? 'all' : it.name;
+              } else if (activeFacetTab === 'topics') {
+                activeTopicFilter = (activeTopicFilter.toLowerCase() === it.name.toLowerCase()) ? 'all' : it.name;
+              } else {
+                var pf = document.getElementById('llProgramFilter');
+                if (pf) pf.value = (pf.value === it.name) ? 'all' : it.name;
+              }
+              renderCards();
+            });
+            cloudEl.appendChild(pill);
+          });
+        }
+      }
+
+      var chipsEl = document.getElementById('llActiveFilterChips');
+      if (chipsEl) {
+        chipsEl.replaceChildren();
+        var activeList = [];
+        if (catVal !== 'all') {
+          activeList.push({
+            label: 'Category: ' + (catVal === '__uncategorized__' ? 'Uncategorized' : catVal),
+            clear: function () { document.getElementById('llCategoryFilter').value = 'all'; }
+          });
+        }
+        if (activeTopicFilter !== 'all') {
+          activeList.push({
+            label: 'Topic: ' + activeTopicFilter,
+            clear: function () { activeTopicFilter = 'all'; }
+          });
+        }
+        if (progVal !== 'all') {
+          activeList.push({
+            label: 'Program: ' + progVal,
+            clear: function () { document.getElementById('llProgramFilter').value = 'all'; }
+          });
+        }
+        if (tagVal !== 'all') {
+          activeList.push({
+            label: 'Tag: #' + tagVal,
+            clear: function () { document.getElementById('llTagFilter').value = 'all'; }
+          });
+        }
+        if (typeVal !== 'all') {
+          activeList.push({
+            label: 'Type: ' + typeVal.toUpperCase(),
+            clear: function () { document.getElementById('llTypeFilter').value = 'all'; }
+          });
+        }
+        if (statusVal !== 'all') {
+          activeList.push({
+            label: 'Status: ' + (statusVal === 'verified' ? 'Verified' : 'Needs Metadata'),
+            clear: function () { document.getElementById('llStatusFilter').value = 'all'; }
+          });
+        }
+        if (queryVal) {
+          activeList.push({
+            label: 'Search: "' + queryVal + '"',
+            clear: function () { document.getElementById('llSearchInput').value = ''; }
+          });
+        }
+
+        if (!activeList.length) {
+          chipsEl.hidden = true;
+        } else {
+          chipsEl.hidden = false;
+          chipsEl.appendChild(el('span', 'll-active-label', 'Active Filters:'));
+          activeList.forEach(function (item) {
+            var chip = el('button', 'll-active-chip', item.label + ' ×');
+            chip.type = 'button';
+            chip.title = 'Remove filter';
+            chip.addEventListener('click', function () {
+              item.clear();
+              renderCards();
+            });
+            chipsEl.appendChild(chip);
+          });
+          var clearAllChip = el('button', 'll-active-chip is-clear', 'Clear All');
+          clearAllChip.type = 'button';
+          clearAllChip.addEventListener('click', function () {
+            document.getElementById('llResetFiltersBtn').click();
+          });
+          chipsEl.appendChild(clearAllChip);
+        }
+      }
+    }
+
+    function buildLessonCardElement(rec, query, isCompact) {
+      if (isCompact) {
+        var rowCard = el('article', 'll-card ll-card-compact' + (rec.status === 'needs_metadata' ? ' is-needs-metadata' : ''));
+        rowCard.setAttribute('data-file-hash', rec.file_hash);
+
+        var leftCol = el('div', 'll-compact-main');
+        var topLine = el('div', 'll-compact-title-row');
+        var stBadgeCompact = el(
+          'span',
+          'll-badge ll-badge-status ' + (rec.status === 'verified' ? 'is-verified' : 'is-needs'),
+          rec.status === 'verified' ? '✓ Verified' : '⚠ Needs'
+        );
+        topLine.appendChild(stBadgeCompact);
+        if (rec.category) {
+          var compactCatBtn = el('button', 'll-badge ll-badge-cat ll-badge-clickable', rec.category);
+          compactCatBtn.type = 'button';
+          compactCatBtn.title = 'Filter to ' + rec.category;
+          compactCatBtn.addEventListener('click', function () {
+            var cf = document.getElementById('llCategoryFilter');
+            if (cf) {
+              cf.value = cf.value === rec.category ? 'all' : rec.category;
+              renderCards();
+            }
+          });
+          topLine.appendChild(compactCatBtn);
+        }
+        topLine.appendChild(el('span', 'll-badge ll-badge-type', (rec.file_type || 'file').toUpperCase()));
+
+        var cTitleBtn = el('button', 'll-card-title-btn ll-compact-title-btn', rec.title);
+        cTitleBtn.type = 'button';
+        cTitleBtn.addEventListener('click', function () {
+          openPreviewModal(rec.file_hash);
+        });
+        topLine.appendChild(cTitleBtn);
+        leftCol.appendChild(topLine);
+
+        var summaryLine = [rec.program_or_system, rec.topic_or_component, rec.key_takeaway || rec.filename].filter(Boolean).join(' · ');
+        leftCol.appendChild(el('div', 'll-compact-summary', summaryLine));
+        rowCard.appendChild(leftCol);
+
+        var compactActions = el('div', 'll-card-actions');
+        compactActions.appendChild(createOpenFileControl(rec));
+        var cPreviewBtn = el('button', 'export-button ll-preview-btn', 'Preview');
+        cPreviewBtn.type = 'button';
+        cPreviewBtn.addEventListener('click', function () { openPreviewModal(rec.file_hash); });
+        compactActions.appendChild(cPreviewBtn);
+
+        var cEditBtn = el('button', rec.status === 'needs_metadata' ? 'saved-link-add ll-edit-btn' : 'export-button ll-edit-btn', 'Edit');
+        cEditBtn.type = 'button';
+        cEditBtn.addEventListener('click', function () { openEditorModal(rec.file_hash); });
+        compactActions.appendChild(cEditBtn);
+
+        var cDelBtn = el('button', 'export-button ll-delete-btn', 'Delete');
+        cDelBtn.type = 'button';
+        cDelBtn.addEventListener('click', function () { openDeleteConfirmModal(rec.file_hash); });
+        compactActions.appendChild(cDelBtn);
+
+        rowCard.appendChild(compactActions);
+        return rowCard;
+      }
+
+      var card = el('article', 'll-card' + (rec.status === 'needs_metadata' ? ' is-needs-metadata' : ''));
+      card.setAttribute('data-file-hash', rec.file_hash);
+
+      var top = el('div', 'll-card-top');
+      var badges = el('div', 'll-card-badges');
+      if (rec.category) {
+        var catBtn = el('button', 'll-badge ll-badge-cat ll-badge-clickable', rec.category);
+        catBtn.type = 'button';
+        catBtn.title = 'Filter by category: ' + rec.category;
+        catBtn.addEventListener('click', function () {
+          var cf = document.getElementById('llCategoryFilter');
+          if (cf) {
+            cf.value = cf.value === rec.category ? 'all' : rec.category;
+            renderCards();
+          }
+        });
+        badges.appendChild(catBtn);
+      }
+      badges.appendChild(el('span', 'll-badge ll-badge-type', (rec.file_type || 'file').toUpperCase()));
+      top.appendChild(badges);
+
+      var stBadge = el(
+        'span',
+        'll-badge ll-badge-status ' + (rec.status === 'verified' ? 'is-verified' : 'is-needs'),
+        rec.status === 'verified' ? '✓ Verified' : '⚠ Needs Metadata'
+      );
+      top.appendChild(stBadge);
+      card.appendChild(top);
+
+      var titleHeading = el('h3', 'll-card-title');
+      var titleBtn = el('button', 'll-card-title-btn', rec.title);
+      titleBtn.type = 'button';
+      titleBtn.title = 'Preview slides / document & lesson details';
+      titleBtn.addEventListener('click', function () {
+        openPreviewModal(rec.file_hash);
+      });
+      titleHeading.appendChild(titleBtn);
+      card.appendChild(titleHeading);
+
+      var subParts = [];
+      if (rec.program_or_system) subParts.push('Program: ' + rec.program_or_system);
+      if (rec.topic_or_component) subParts.push('Topic: ' + rec.topic_or_component);
+      if (rec.extracted_text && rec.extracted_text.length) subParts.push(rec.extracted_text.length + ' slide/pages');
+      if (subParts.length) {
+        card.appendChild(el('div', 'll-card-sub', subParts.join(' · ')));
+      }
+
+      if (rec.key_takeaway) {
+        card.appendChild(el('p', 'll-card-takeaway', 'Takeaway: ' + rec.key_takeaway));
+      } else if (rec.status === 'needs_metadata') {
+        card.appendChild(el('p', 'll-card-takeaway', 'Metadata pending — click Edit / Add Metadata or use Copy Prompt for AI to populate takeaway and tags.'));
+      }
+
+      if (rec.root_cause) {
+        card.appendChild(el('p', 'll-card-root', 'Root Cause: ' + rec.root_cause));
+      }
+
+      var snippet = query ? findTextSnippet(rec, query) : null;
+      if (snippet) {
+        card.appendChild(el('div', 'll-card-snippet', 'Match on slide/page ' + snippet.slide_or_page + ': "' + snippet.excerpt + '"'));
+      }
+
+      if (rec.tags && rec.tags.length) {
+        var tagsRow = el('div', 'll-tags-row');
+        rec.tags.forEach(function (t) {
+          var tBtn = el('button', 'll-tag-chip', '#' + t);
+          tBtn.type = 'button';
+          tBtn.addEventListener('click', function () {
+            var tf = document.getElementById('llTagFilter');
+            if (tf) {
+              tf.value = t;
+              renderCards();
+            }
+          });
+          tagsRow.appendChild(tBtn);
+        });
+        card.appendChild(tagsRow);
+      }
+
+      var uncRow = el('div', 'll-unc-row', rec.unc_path);
+      uncRow.title = rec.unc_path;
+      card.appendChild(uncRow);
+
+      var footer = el('div', 'll-card-footer');
+      footer.appendChild(el('span', 'll-card-contrib', rec.contributor ? ('By ' + rec.contributor) : (rec.modified_date ? ('Modified ' + rec.modified_date.slice(0, 10)) : rec.filename)));
+
+      var actions = el('div', 'll-card-actions');
+      actions.appendChild(createOpenFileControl(rec));
+
+      var previewBtn = el('button', 'export-button ll-preview-btn', 'Preview');
+      previewBtn.type = 'button';
+      previewBtn.addEventListener('click', function () {
+        openPreviewModal(rec.file_hash);
+      });
+      actions.appendChild(previewBtn);
+
+      var uncBtn = el('button', 'export-button ll-copy-unc-btn', 'Copy UNC Path');
+      uncBtn.type = 'button';
+      uncBtn.addEventListener('click', function () {
+        copyText(rec.unc_path, 'Copied UNC path to clipboard — paste into Windows Explorer or Win+R.');
+      });
+      actions.appendChild(uncBtn);
+
+      var editBtn = el('button', rec.status === 'needs_metadata' ? 'saved-link-add ll-edit-btn' : 'export-button ll-edit-btn', 'Edit / Add Metadata');
+      editBtn.type = 'button';
+      editBtn.addEventListener('click', function () {
+        openEditorModal(rec.file_hash);
+      });
+      actions.appendChild(editBtn);
+
+      var deleteBtn = el('button', 'export-button ll-delete-btn', 'Delete');
+      deleteBtn.type = 'button';
+      deleteBtn.title = 'Remove lesson from catalog';
+      deleteBtn.addEventListener('click', function () {
+        openDeleteConfirmModal(rec.file_hash);
+      });
+      actions.appendChild(deleteBtn);
+
+      footer.appendChild(actions);
+      card.appendChild(footer);
+      return card;
     }
 
     function renderCards() {
@@ -2274,6 +3161,14 @@
 
       syncFilterOptions();
       syncStatsAndQueue();
+      renderTopicExplorer();
+
+      Array.prototype.forEach.call(document.querySelectorAll('.ll-view-btn'), function (vBtn) {
+        var mode = vBtn.getAttribute('data-view-mode') || 'cards';
+        var active = mode === activeViewMode;
+        vBtn.classList.toggle('is-active', active);
+        vBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
 
       var query = (document.getElementById('llSearchInput').value || '').trim();
       var sortEl = document.getElementById('llSortSelect');
@@ -2281,6 +3176,7 @@
         query: query,
         category: document.getElementById('llCategoryFilter').value || 'all',
         program: document.getElementById('llProgramFilter').value || 'all',
+        topic: activeTopicFilter || 'all',
         fileType: document.getElementById('llTypeFilter').value || 'all',
         tag: document.getElementById('llTagFilter').value || 'all',
         status: document.getElementById('llStatusFilter').value || 'all',
@@ -2294,114 +3190,59 @@
         countEl.textContent = 'Showing ' + matches.length + ' of ' + totalCount + ' lessons';
       }
 
+      var isGrouped = activeViewMode === 'by_category' || activeViewMode === 'by_program';
+      var isCompact = activeViewMode === 'compact';
+      grid.classList.toggle('is-grouped', isGrouped);
+      grid.classList.toggle('is-compact', isCompact);
+
       grid.replaceChildren();
       if (empty) empty.hidden = matches.length > 0;
       if (!matches.length) return;
 
       var frag = document.createDocumentFragment();
-      matches.forEach(function (rec) {
-        var card = el('article', 'll-card' + (rec.status === 'needs_metadata' ? ' is-needs-metadata' : ''));
-        card.setAttribute('data-file-hash', rec.file_hash);
-
-        var top = el('div', 'll-card-top');
-        var badges = el('div', 'll-card-badges');
-        if (rec.category) badges.appendChild(el('span', 'll-badge ll-badge-cat', rec.category));
-        badges.appendChild(el('span', 'll-badge ll-badge-type', (rec.file_type || 'file').toUpperCase()));
-        top.appendChild(badges);
-
-        var stBadge = el(
-          'span',
-          'll-badge ll-badge-status ' + (rec.status === 'verified' ? 'is-verified' : 'is-needs'),
-          rec.status === 'verified' ? '✓ Verified' : '⚠ Needs Metadata'
-        );
-        top.appendChild(stBadge);
-        card.appendChild(top);
-
-        var titleHeading = el('h3', 'll-card-title');
-        var titleBtn = el('button', 'll-card-title-btn', rec.title);
-        titleBtn.type = 'button';
-        titleBtn.title = 'Preview slides / document & lesson details';
-        titleBtn.addEventListener('click', function () {
-          openPreviewModal(rec.file_hash);
+      if (isGrouped) {
+        var groupsMap = {};
+        matches.forEach(function (rec) {
+          var grpKey = activeViewMode === 'by_category'
+            ? (String(rec.category || '').trim() || 'Uncategorized')
+            : (String(rec.program_or_system || '').trim() || 'General / Unassigned');
+          if (!groupsMap[grpKey]) groupsMap[grpKey] = [];
+          groupsMap[grpKey].push(rec);
         });
-        titleHeading.appendChild(titleBtn);
-        card.appendChild(titleHeading);
+        var fallbackBucket = activeViewMode === 'by_category' ? 'Uncategorized' : 'General / Unassigned';
+        var groupKeys = Object.keys(groupsMap).sort(function (a, b) {
+          if (a === fallbackBucket && b !== fallbackBucket) return 1;
+          if (b === fallbackBucket && a !== fallbackBucket) return -1;
+          if (groupsMap[a].length !== groupsMap[b].length) return groupsMap[b].length - groupsMap[a].length;
+          return a.localeCompare(b);
+        });
+        groupKeys.forEach(function (gKey) {
+          var groupRecs = groupsMap[gKey];
+          var verInGroup = groupRecs.filter(function (r) { return r.status === 'verified'; }).length;
+          var meta = CATEGORY_META[gKey] || { icon: activeViewMode === 'by_program' ? '🚀' : '📁', tone: 'neutral' };
+          var det = el('details', 'll-group-section');
+          det.open = true;
 
-        var subParts = [];
-        if (rec.program_or_system) subParts.push('Program: ' + rec.program_or_system);
-        if (rec.topic_or_component) subParts.push('Topic: ' + rec.topic_or_component);
-        if (rec.extracted_text && rec.extracted_text.length) subParts.push(rec.extracted_text.length + ' slide/pages');
-        if (subParts.length) {
-          card.appendChild(el('div', 'll-card-sub', subParts.join(' · ')));
-        }
+          var sum = el('summary', 'll-group-head');
+          sum.appendChild(el('span', 'll-group-title', meta.icon + ' ' + gKey));
+          var statsRow = el('span', 'll-group-stats');
+          statsRow.appendChild(el('span', 'll-meta-chip', groupRecs.length + ' lesson' + (groupRecs.length === 1 ? '' : 's')));
+          statsRow.appendChild(el('span', 'll-meta-chip', verInGroup + ' verified'));
+          sum.appendChild(statsRow);
+          det.appendChild(sum);
 
-        if (rec.key_takeaway) {
-          card.appendChild(el('p', 'll-card-takeaway', 'Takeaway: ' + rec.key_takeaway));
-        } else if (rec.status === 'needs_metadata') {
-          card.appendChild(el('p', 'll-card-takeaway', 'Metadata pending — click Edit / Add Metadata or use Copy Prompt for AI to populate takeaway and tags.'));
-        }
-
-        if (rec.root_cause) {
-          card.appendChild(el('p', 'll-card-root', 'Root Cause: ' + rec.root_cause));
-        }
-
-        var snippet = query ? findTextSnippet(rec, query) : null;
-        if (snippet) {
-          card.appendChild(el('div', 'll-card-snippet', 'Match on slide/page ' + snippet.slide_or_page + ': "' + snippet.excerpt + '"'));
-        }
-
-        if (rec.tags && rec.tags.length) {
-          var tagsRow = el('div', 'll-tags-row');
-          rec.tags.forEach(function (t) {
-            var tBtn = el('button', 'll-tag-chip', '#' + t);
-            tBtn.type = 'button';
-            tBtn.addEventListener('click', function () {
-              var tf = document.getElementById('llTagFilter');
-              if (tf) {
-                tf.value = t;
-                renderCards();
-              }
-            });
-            tagsRow.appendChild(tBtn);
+          var groupGrid = el('div', 'll-group-cards');
+          groupRecs.forEach(function (rec) {
+            groupGrid.appendChild(buildLessonCardElement(rec, query, false));
           });
-          card.appendChild(tagsRow);
-        }
-
-        var uncRow = el('div', 'll-unc-row', rec.unc_path);
-        uncRow.title = rec.unc_path;
-        card.appendChild(uncRow);
-
-        var footer = el('div', 'll-card-footer');
-        footer.appendChild(el('span', 'll-card-contrib', rec.contributor ? ('By ' + rec.contributor) : (rec.modified_date ? ('Modified ' + rec.modified_date.slice(0, 10)) : rec.filename)));
-
-        var actions = el('div', 'll-card-actions');
-        actions.appendChild(createOpenFileControl(rec));
-
-        var previewBtn = el('button', 'export-button ll-preview-btn', 'Preview');
-        previewBtn.type = 'button';
-        previewBtn.addEventListener('click', function () {
-          openPreviewModal(rec.file_hash);
+          det.appendChild(groupGrid);
+          frag.appendChild(det);
         });
-        actions.appendChild(previewBtn);
-
-        var uncBtn = el('button', 'export-button ll-copy-unc-btn', 'Copy UNC Path');
-        uncBtn.type = 'button';
-        uncBtn.addEventListener('click', function () {
-          copyText(rec.unc_path, 'Copied UNC path to clipboard — paste into Windows Explorer or Win+R.');
+      } else {
+        matches.forEach(function (rec) {
+          frag.appendChild(buildLessonCardElement(rec, query, isCompact));
         });
-        actions.appendChild(uncBtn);
-
-        var editBtn = el('button', rec.status === 'needs_metadata' ? 'saved-link-add ll-edit-btn' : 'export-button ll-edit-btn', 'Edit / Add Metadata');
-        editBtn.type = 'button';
-        editBtn.addEventListener('click', function () {
-          openEditorModal(rec.file_hash);
-        });
-        actions.appendChild(editBtn);
-
-        footer.appendChild(actions);
-        card.appendChild(footer);
-        frag.appendChild(card);
-      });
+      }
       grid.appendChild(frag);
     }
 
@@ -2707,6 +3548,8 @@
       if (mainUncIn) mainUncIn.value = customUncBase;
       var quickUncIn = document.getElementById('llQuickUncInput');
       if (quickUncIn) quickUncIn.value = customUncBase;
+      var stageUncIn = document.getElementById('llStageUncBaseInput');
+      if (stageUncIn) stageUncIn.value = customUncBase;
       Object.keys(state).forEach(function (h) {
         if (state[h].relative_path) {
           var nextUnc = buildUncPath(customUncBase, state[h].relative_path);
@@ -2923,6 +3766,442 @@
       });
     }
 
+    // Pre-Upload Copilot Intake Wizard Controller
+    function formatBytesShort(bytes) {
+      var b = Number(bytes) || 0;
+      if (b < 1024) return b + ' B';
+      if (b < 1024 * 1024) return Math.round(b / 1024) + ' KB';
+      return (b / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function getStagedBundle() {
+      var modeEl = document.getElementById('llStageModeSelect');
+      var chunkEl = document.getElementById('llStageChunkSizeSelect');
+      var modeVal = (modeEl && modeEl.value) || 'direct_attach';
+      var chunkVal = chunkEl ? Number(chunkEl.value) : 5;
+      var entries = Object.keys(stagedFilesMap).map(function (h) { return stagedFilesMap[h].record; });
+      var bundle = buildStagedUploadPromptBundle(entries, {
+        mode: modeVal,
+        chunkSize: isNaN(chunkVal) ? 5 : chunkVal,
+        chunkIndex: stagedChunkIndex,
+        onlyUntagged: true
+      });
+      stagedChunkIndex = bundle.chunkIndex;
+      stagedShortIdMap = bundle.shortIdMap;
+      return bundle;
+    }
+
+    function renderUploadStageUi() {
+      var bundle = getStagedBundle();
+      var allHashes = Object.keys(stagedFilesMap);
+      var totalStaged = allHashes.length;
+
+      var hashToShort = {};
+      Object.keys(bundle.shortIdMap || {}).forEach(function (sid) {
+        hashToShort[bundle.shortIdMap[sid]] = sid;
+      });
+
+      var summaryEl = document.getElementById('llStageQueueSummary');
+      if (summaryEl) {
+        summaryEl.textContent = totalStaged
+          ? (totalStaged + ' file' + (totalStaged === 1 ? '' : 's') + ' staged (' + bundle.taggedCount + ' ready, ' + bundle.untaggedCount + ' pending)')
+          : '0 files staged';
+      }
+
+      var listEl = document.getElementById('llStageFilesList');
+      if (listEl) {
+        listEl.replaceChildren();
+        if (!totalStaged) {
+          listEl.hidden = true;
+        } else {
+          listEl.hidden = false;
+          var sortedHashes = allHashes.slice().sort(function (a, b) {
+            var ra = stagedFilesMap[a].record;
+            var rb = stagedFilesMap[b].record;
+            return String(ra.relative_path || ra.filename || '').localeCompare(String(rb.relative_path || rb.filename || ''))
+              || a.localeCompare(b);
+          });
+          sortedHashes.forEach(function (h) {
+            var item = stagedFilesMap[h];
+            var r = item.record;
+            var isReady = Boolean(item.metadataApplied || r.status === 'verified');
+            var sid = hashToShort[h] || 'READY';
+            var row = el('div', 'll-stage-file-row' + (isReady ? ' is-ready' : ''));
+
+            var left = el('div', 'll-stage-file-main');
+            var topLine = el('div', 'll-stage-file-title');
+            topLine.appendChild(el('span', 'll-stage-id-chip', sid));
+            topLine.appendChild(el('strong', null, r.filename));
+            topLine.appendChild(el('span', 'll-meta-chip', String(r.file_type || 'FILE').toUpperCase() + ' · ' + formatBytesShort(item.size)));
+            if (item.alreadyInCatalog) {
+              topLine.appendChild(el('span', 'll-meta-chip', 'In Catalog'));
+            }
+            left.appendChild(topLine);
+
+            var subLine = el('div', 'll-stage-file-sub');
+            var slideCnt = r.extracted_text ? r.extracted_text.length : 0;
+            subLine.appendChild(el(
+              'span',
+              'll-stage-extract-badge' + (slideCnt ? ' is-ok' : ' is-warn'),
+              slideCnt ? ('✓ ' + slideCnt + ' slide/page(s) extracted') : '⚠ No local text — attach file directly'
+            ));
+            var statusLabel = isReady
+              ? ('✓ Metadata Ready: ' + r.title + (r.category ? (' [' + r.category + ']') : ''))
+              : 'Pending Copilot Metadata';
+            subLine.appendChild(el('span', 'll-stage-meta-badge' + (isReady ? ' is-ready' : ''), statusLabel));
+            left.appendChild(subLine);
+
+            var rmBtn = el('button', 'export-button ll-stage-remove-btn', 'Remove');
+            rmBtn.type = 'button';
+            rmBtn.title = 'Remove ' + r.filename + ' from staging queue';
+            rmBtn.addEventListener('click', function () {
+              delete stagedFilesMap[h];
+              stagedChunkIndex = 0;
+              renderUploadStageUi();
+            });
+
+            row.appendChild(left);
+            row.appendChild(rmBtn);
+            listEl.appendChild(row);
+          });
+        }
+      }
+
+      var batchBadge = document.getElementById('llStageBatchBadge');
+      if (batchBadge) {
+        if (!totalStaged) {
+          batchBadge.textContent = 'Add files in Step 1';
+        } else if (bundle.untaggedCount === 0) {
+          batchBadge.textContent = 'All ' + totalStaged + ' file(s) Metadata Ready';
+        } else {
+          batchBadge.textContent = 'Batch ' + (bundle.chunkIndex + 1) + ' of ' + bundle.totalChunks + ' (' + bundle.firstId + '–' + bundle.lastId + ')';
+        }
+      }
+
+      var calloutEl = document.getElementById('llStageAttachCallout');
+      if (calloutEl) {
+        if (!totalStaged) {
+          calloutEl.textContent = 'Select files in Step 1 to generate a ready-to-paste Windows Copilot prompt.';
+        } else if (bundle.mode === 'direct_attach') {
+          var namesList = bundle.items.map(function (it) { return it.record.filename; }).join(', ');
+          calloutEl.textContent = 'Attach these ' + bundle.items.length + ' file(s) directly inside Windows Copilot, then paste the copied prompt: ' + namesList;
+        } else if (bundle.mode === 'digest_packet') {
+          calloutEl.textContent = 'Click "Download Text Packet (.txt)", attach "' + bundle.packetFileName + '" inside Windows Copilot, and paste the short prompt (' + bundle.items.length + ' files in 1 upload' +
+            (bundle.withoutTextCount ? ('; ' + bundle.withoutTextCount + ' file(s) had no extractable text') : '') + ').';
+        } else {
+          calloutEl.textContent = 'Click "Copy Copilot Prompt" and paste directly into Windows Copilot — extracted slide/PDF text is embedded inline.';
+        }
+      }
+
+      var promptPre = document.getElementById('llStagePromptPreview');
+      if (promptPre) promptPre.textContent = bundle.promptText;
+
+      var clearBtn = document.getElementById('llStageClearBtn');
+      var copyBtn = document.getElementById('llStageCopyPromptBtn');
+      var pktBtn = document.getElementById('llStageDownloadPacketBtn');
+      var prevBtn = document.getElementById('llStagePrevChunkBtn');
+      var nextBtn = document.getElementById('llStageNextChunkBtn');
+      var applyBtn = document.getElementById('llStageApplyReplyBtn');
+      var verifiedOnlyCheck = document.getElementById('llStageVerifiedOnlyCheck');
+      var commitBtn = document.getElementById('llStageCommitBtn');
+      var commitHint = document.getElementById('llStageCommitHint');
+
+      if (clearBtn) clearBtn.disabled = totalStaged === 0;
+      if (copyBtn) copyBtn.disabled = bundle.items.length === 0;
+      if (pktBtn) pktBtn.disabled = bundle.items.length === 0;
+      if (prevBtn) prevBtn.disabled = totalStaged === 0 || bundle.chunkIndex <= 0;
+      if (nextBtn) nextBtn.disabled = totalStaged === 0 || bundle.chunkIndex >= (bundle.totalChunks - 1);
+      if (applyBtn) applyBtn.disabled = totalStaged === 0;
+
+      var onlyVerified = Boolean(verifiedOnlyCheck && verifiedOnlyCheck.checked);
+      var readyToUploadCount = onlyVerified ? bundle.taggedCount : totalStaged;
+      if (commitBtn) {
+        commitBtn.disabled = readyToUploadCount === 0;
+        commitBtn.textContent = 'Upload to Catalog (' + readyToUploadCount + ')';
+      }
+      if (commitHint) {
+        if (!totalStaged) {
+          commitHint.textContent = 'Nothing is added to the catalog until you click Upload to Catalog.';
+        } else if (onlyVerified) {
+          commitHint.textContent = bundle.taggedCount + ' file(s) with Copilot metadata ready to upload (' + bundle.untaggedCount + ' pending will stay staged).';
+        } else {
+          commitHint.textContent = totalStaged + ' staged file(s) ready to upload (' + bundle.taggedCount + ' Verified, ' + bundle.untaggedCount + ' Needs Metadata).';
+        }
+      }
+      return bundle;
+    }
+
+    function openUploadStageModal() {
+      var modal = document.getElementById('llUploadStageModal');
+      if (!modal) return;
+      var uncIn = document.getElementById('llStageUncBaseInput');
+      if (uncIn && !uncIn.value.trim()) {
+        uncIn.value = customUncBase;
+      }
+      var progEl = document.getElementById('llStageProgressText');
+      if (progEl) progEl.hidden = true;
+      var statusEl = document.getElementById('llStageReplyStatus');
+      if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.classList.remove('is-error');
+      }
+      renderUploadStageUi();
+      modal.hidden = false;
+      var pickBtn = document.getElementById('llStagePickFilesBtn');
+      if (pickBtn) pickBtn.focus();
+    }
+
+    function closeUploadStageModal() {
+      var modal = document.getElementById('llUploadStageModal');
+      if (modal) modal.hidden = true;
+    }
+
+    function stageDiscoveredFiles(fileItems) {
+      var validItems = (fileItems || []).filter(function (item) {
+        var f = item && item.file;
+        return Boolean(f && f.name && f.name.charAt(0) !== '.' && f.name.indexOf('~$') !== 0 && SUPPORTED_EXT_RE.test(f.name));
+      });
+      if (!validItems.length) {
+        showToast('Select or drop .pptx, .pdf, or .docx files to stage.');
+        return Promise.resolve();
+      }
+      var progEl = document.getElementById('llStageProgressText');
+      var uncIn = document.getElementById('llStageUncBaseInput');
+      var activeStageUnc = (uncIn && uncIn.value.trim()) || customUncBase;
+      var added = 0;
+      var updated = 0;
+
+      return validItems.reduce(function (chain, item, idx) {
+        return chain.then(function () {
+          var f = item.file;
+          if (progEl) {
+            progEl.hidden = false;
+            progEl.classList.remove('is-error');
+            progEl.textContent = 'Staging ' + (idx + 1) + ' / ' + validItems.length + ': ' + f.name + ' (computing SHA-256 & extracting text)…';
+          }
+          var rel = String(item.relPath || f.name).trim();
+          var extMatch = /\.([^.]+)$/.exec(f.name);
+          var ext = extMatch ? extMatch[1].toLowerCase() : '';
+          var fileModIso = f.lastModified ? new Date(f.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+
+          return computeFileSha256(f).then(function (hash) {
+            var prevStaged = stagedFilesMap[hash];
+            var catExisting = state[hash];
+            var existingRec = prevStaged ? prevStaged.record : catExisting;
+            var needsExtract = (ext === 'pptx' || ext === 'docx' || ext === 'pdf') &&
+              (!existingRec || !existingRec.extracted_text || !existingRec.extracted_text.length);
+            var extractPromise = needsExtract ? extractTextFromBrowserFile(f, ext) : Promise.resolve(null);
+
+            return extractPromise.then(function (slides) {
+              var hasExtracted = Boolean(slides && slides.length);
+              var rec;
+              if (existingRec) {
+                rec = normalizeRecord(Object.assign({}, existingRec, {
+                  file_hash: hash,
+                  filename: f.name,
+                  relative_path: rel,
+                  unc_path: buildUncPath(activeStageUnc, rel),
+                  file_type: ext || existingRec.file_type,
+                  modified_date: fileModIso,
+                  extracted_text: hasExtracted ? slides : (existingRec.extracted_text || [])
+                }), hash);
+                updated += 1;
+              } else {
+                rec = normalizeRecord({
+                  file_hash: hash,
+                  filename: f.name,
+                  relative_path: rel,
+                  unc_path: buildUncPath(activeStageUnc, rel),
+                  file_type: ext,
+                  modified_date: fileModIso,
+                  extracted_text: hasExtracted ? slides : [],
+                  title: cleanTitleFromFilename(f.name),
+                  status: 'needs_metadata'
+                }, hash);
+                added += 1;
+              }
+              stagedFilesMap[hash] = {
+                record: rec,
+                file: f,
+                handle: item.handle || null,
+                size: Number(f.size) || 0,
+                metadataApplied: Boolean((prevStaged && prevStaged.metadataApplied) || rec.status === 'verified'),
+                alreadyInCatalog: Boolean(catExisting)
+              };
+            });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        if (progEl) progEl.hidden = true;
+        stagedChunkIndex = 0;
+        renderUploadStageUi();
+        showToast('Staged ' + validItems.length + ' file(s) (' + added + ' new, ' + updated + ' updated) — copy the prompt in Step 2 before uploading.');
+      });
+    }
+
+    function applyReplyToStagedQueue(options) {
+      var opts = options || {};
+      var replyEl = document.getElementById('llStageReplyInput');
+      var statusEl = document.getElementById('llStageReplyStatus');
+      var raw = replyEl ? replyEl.value : '';
+      if (!raw || !raw.trim()) {
+        if (opts.silentEmpty) return { ok: true, matchedCount: 0, unmatchedCount: 0 };
+        if (statusEl) {
+          statusEl.textContent = 'Paste Copilot’s reply above before clicking Apply Reply.';
+          statusEl.classList.add('is-error');
+        }
+        return { ok: false, matchedCount: 0, unmatchedCount: 0 };
+      }
+
+      var stagedRecordMap = {};
+      Object.keys(stagedFilesMap).forEach(function (h) {
+        stagedRecordMap[h] = stagedFilesMap[h].record;
+      });
+      if (!Object.keys(stagedRecordMap).length) {
+        if (statusEl) {
+          statusEl.textContent = 'Stage files in Step 1 before applying a Copilot reply.';
+          statusEl.classList.add('is-error');
+        }
+        return { ok: false, matchedCount: 0, unmatchedCount: 0 };
+      }
+
+      try {
+        var parsed = parseAiBatchResponse(raw);
+        if (!Object.keys(stagedShortIdMap).length) {
+          getStagedBundle();
+        }
+        var plan = planAiBatchImport(parsed, stagedRecordMap, stagedShortIdMap);
+        if (!plan.matched.length) {
+          if (statusEl) {
+            statusEl.textContent = 'No staged files matched that Copilot reply — check the Short IDs (L001…) or filenames.';
+            statusEl.classList.add('is-error');
+          }
+          return { ok: false, matchedCount: 0, unmatchedCount: plan.unmatched.length };
+        }
+
+        plan.matched.forEach(function (m) {
+          if (stagedFilesMap[m.file_hash]) {
+            stagedFilesMap[m.file_hash].record = m.nextRecord;
+            stagedFilesMap[m.file_hash].metadataApplied = true;
+          }
+        });
+        if (replyEl) replyEl.value = '';
+        stagedChunkIndex = 0;
+        renderUploadStageUi();
+        if (statusEl) {
+          statusEl.classList.remove('is-error');
+          statusEl.textContent = '✓ Applied Copilot metadata to ' + plan.matched.length + ' staged file(s)' +
+            (plan.unmatched.length ? (' (' + plan.unmatched.length + ' unmatched item(s) ignored).') : ' — click Upload to Catalog when ready.');
+        }
+        return { ok: true, matchedCount: plan.matched.length, unmatchedCount: plan.unmatched.length };
+      } catch (err) {
+        if (statusEl) {
+          statusEl.textContent = 'Error parsing Copilot reply: ' + err.message;
+          statusEl.classList.add('is-error');
+        }
+        return { ok: false, matchedCount: 0, unmatchedCount: 0, error: err };
+      }
+    }
+
+    function commitStagedUploads() {
+      var replyCheck = applyReplyToStagedQueue({ silentEmpty: true });
+      if (!replyCheck.ok) return;
+
+      var allHashes = Object.keys(stagedFilesMap);
+      if (!allHashes.length) return;
+
+      var verifiedOnlyCheck = document.getElementById('llStageVerifiedOnlyCheck');
+      var onlyVerified = Boolean(verifiedOnlyCheck && verifiedOnlyCheck.checked);
+      var statusEl = document.getElementById('llStageReplyStatus');
+
+      var targetHashes = allHashes.filter(function (h) {
+        if (!onlyVerified) return true;
+        var ent = stagedFilesMap[h];
+        return Boolean(ent && (ent.metadataApplied || ent.record.status === 'verified'));
+      });
+      if (!targetHashes.length) {
+        if (statusEl) {
+          statusEl.textContent = 'No staged files have verified Copilot metadata yet — apply a reply in Step 3 or uncheck "Only upload files that have Copilot metadata".';
+          statusEl.classList.add('is-error');
+        }
+        return;
+      }
+
+      var uncIn = document.getElementById('llStageUncBaseInput');
+      var stageUncVal = (uncIn && uncIn.value.trim()) || '';
+      if (stageUncVal && stageUncVal !== customUncBase) {
+        customUncBase = stageUncVal;
+        storedUncBase = stageUncVal;
+        saveStoredUnc(customUncBase);
+        var mainUncIn = document.getElementById('llUncBaseInput');
+        if (mainUncIn) mainUncIn.value = customUncBase;
+        var quickUncIn = document.getElementById('llQuickUncInput');
+        if (quickUncIn) quickUncIn.value = customUncBase;
+        if (!isPlaceholderUncBase(customUncBase)) {
+          hidePlaceholderUncBanner();
+        }
+      }
+
+      var contribRecords = {};
+      var verifiedCount = 0;
+      var needsCount = 0;
+      var deletedChanged = false;
+
+      targetHashes.forEach(function (h) {
+        var entry = stagedFilesMap[h];
+        var nextRec = normalizeRecord(Object.assign({}, entry.record, {
+          unc_path: buildUncPath(customUncBase, entry.record.relative_path || entry.record.filename)
+        }), h);
+        if (deletedHashes[h]) {
+          delete deletedHashes[h];
+          deletedChanged = true;
+        }
+        bindLiveFile(h, entry.file, entry.handle);
+        state[h] = nextRec;
+        localOverlay[h] = nextRec;
+        contribRecords[h] = buildContributionPayload(nextRec, nextRec);
+        if (nextRec.status === 'verified') verifiedCount += 1;
+        else needsCount += 1;
+        delete stagedFilesMap[h];
+      });
+
+      if (deletedChanged) saveStoredDeleted();
+      saveStoredOverlay();
+      maybeShowPlaceholderUncBanner();
+      renderCards();
+
+      var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      var outFileName = 'upload_batch_' + stamp + '.json';
+      var outJson = JSON.stringify({
+        schema_version: '1.0',
+        submitted_at: new Date().toISOString(),
+        records: contribRecords
+      }, null, 2) + '\n';
+
+      var remainingCount = Object.keys(stagedFilesMap).length;
+      if (remainingCount === 0) {
+        closeUploadStageModal();
+      } else {
+        stagedChunkIndex = 0;
+        renderUploadStageUi();
+        if (statusEl) {
+          statusEl.classList.remove('is-error');
+          statusEl.textContent = '✓ Uploaded ' + targetHashes.length + ' file(s) to catalog. ' + remainingCount + ' pending file(s) remain staged.';
+        }
+      }
+
+      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
+        if (!wroteDirectly && verifiedCount > 0) {
+          downloadTextFile(outFileName, outJson);
+        }
+        showToast(
+          'Uploaded ' + targetHashes.length + ' lesson(s) to catalog (' +
+          verifiedCount + ' Verified, ' + needsCount + ' Needs Metadata)' +
+          (wroteDirectly ? (' & saved _contributions/' + outFileName + '.') : '.')
+        );
+      });
+    }
+
     // Directory scanning (File System Access API + webkitdirectory fallback)
     function ingestDiscoveredFiles(fileItems) {
       var byRel = {};
@@ -2936,6 +4215,7 @@
       var newCount = 0;
       var updatedPathCount = 0;
       var extractedSlidesCount = 0;
+      var deletedCleared = false;
       var totalFiles = fileItems.length;
       if (totalFiles > 0) updateScanProgress(0, totalFiles, fileItems[0].file && fileItems[0].file.name);
 
@@ -2970,6 +4250,10 @@
           }
 
           return computeFileSha256(item.file).then(function (hash) {
+            if (deletedHashes[hash]) {
+              delete deletedHashes[hash];
+              deletedCleared = true;
+            }
             bindLiveFile(hash, item.file, item.handle);
             var existing = state[hash];
             var needsExtract = (ext === 'pptx' || ext === 'docx' || ext === 'pdf') && (!existing || !existing.extracted_text || !existing.extracted_text.length);
@@ -3011,6 +4295,7 @@
         hideScanProgress();
         hideOpenHelpBanner();
         maybeShowPlaceholderUncBanner();
+        if (deletedCleared) saveStoredDeleted();
         saveStoredOverlay();
         renderCards();
         showToast(
@@ -3222,8 +4507,8 @@
       return Promise.resolve(outList);
     }
 
-    function handleDroppedDataTransfer(dataTransfer) {
-      if (!dataTransfer) return Promise.resolve();
+    function extractDroppedItemsFromDataTransfer(dataTransfer) {
+      if (!dataTransfer) return Promise.resolve([]);
       var itemsList = dataTransfer.items ? Array.prototype.slice.call(dataTransfer.items) : [];
       var entries = [];
       for (var i = 0; i < itemsList.length; i++) {
@@ -3239,22 +4524,22 @@
             return walkWebkitEntry(ent, '', outList);
           });
         }, Promise.resolve()).then(function () {
-          hideScanHelpBanner();
-          if (!outList.length) {
-            showToast('No .pptx, .pdf, or .docx presentations found in dropped items.');
-            return;
-          }
-          return ingestDiscoveredFiles(outList);
+          return outList;
         });
       }
       var rawFiles = dataTransfer.files ? Array.prototype.slice.call(dataTransfer.files) : [];
-      var fallbackItems = extractRelativePathsFromFileList(rawFiles);
-      hideScanHelpBanner();
-      if (!fallbackItems.length) {
-        showToast('No .pptx, .pdf, or .docx presentations found in dropped items.');
-        return Promise.resolve();
-      }
-      return ingestDiscoveredFiles(fallbackItems);
+      return Promise.resolve(extractRelativePathsFromFileList(rawFiles));
+    }
+
+    function handleDroppedDataTransfer(dataTransfer) {
+      return extractDroppedItemsFromDataTransfer(dataTransfer).then(function (items) {
+        hideScanHelpBanner();
+        if (!items.length) {
+          showToast('No .pptx, .pdf, or .docx presentations found in dropped items.');
+          return;
+        }
+        return ingestDiscoveredFiles(items);
+      });
     }
 
     // Wire events
@@ -3282,6 +4567,169 @@
     var dismissScanHelpBtn = document.getElementById('llDismissScanHelpBtn');
     if (dismissScanHelpBtn) dismissScanHelpBtn.addEventListener('click', hideScanHelpBanner);
 
+    // Pre-Upload Copilot Intake Wizard wiring
+    var uploadFilesBtn = document.getElementById('llUploadFilesBtn');
+    if (uploadFilesBtn) uploadFilesBtn.addEventListener('click', openUploadStageModal);
+    var toolbarUploadBtn = document.getElementById('llToolbarUploadBtn');
+    if (toolbarUploadBtn) toolbarUploadBtn.addEventListener('click', openUploadStageModal);
+
+    var stagePickFilesBtn = document.getElementById('llStagePickFilesBtn');
+    var stageFilesInput = document.getElementById('llStageFilesInput');
+    if (stagePickFilesBtn && stageFilesInput) {
+      stagePickFilesBtn.addEventListener('click', function () {
+        stageFilesInput.click();
+      });
+      stageFilesInput.addEventListener('change', function (e) {
+        var files = Array.prototype.slice.call((e.target && e.target.files) || []);
+        e.target.value = '';
+        if (!files.length) return;
+        stageDiscoveredFiles(extractRelativePathsFromFileList(files));
+      });
+    }
+
+    var stagePickFolderBtn = document.getElementById('llStagePickFolderBtn');
+    var stageFolderInput = document.getElementById('llStageFolderInput');
+    if (stagePickFolderBtn && stageFolderInput) {
+      stagePickFolderBtn.addEventListener('click', function () {
+        stageFolderInput.click();
+      });
+      stageFolderInput.addEventListener('change', function (e) {
+        var files = Array.prototype.slice.call((e.target && e.target.files) || []);
+        e.target.value = '';
+        if (!files.length) return;
+        stageDiscoveredFiles(extractRelativePathsFromFileList(files));
+      });
+    }
+
+    var stageDropZone = document.getElementById('llStageDropZone');
+    if (stageDropZone) {
+      stageDropZone.addEventListener('dragover', function (e) {
+        if (!e.dataTransfer || (e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') === -1)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        stageDropZone.classList.add('is-drag-over');
+      });
+      stageDropZone.addEventListener('dragleave', function (e) {
+        if (e.target === stageDropZone || !stageDropZone.contains(e.relatedTarget)) {
+          stageDropZone.classList.remove('is-drag-over');
+        }
+      });
+      stageDropZone.addEventListener('drop', function (e) {
+        stageDropZone.classList.remove('is-drag-over');
+        if (!e.dataTransfer) return;
+        var hasFiles = (e.dataTransfer.items && e.dataTransfer.items.length) || (e.dataTransfer.files && e.dataTransfer.files.length);
+        if (!hasFiles) return;
+        e.preventDefault();
+        e.stopPropagation();
+        extractDroppedItemsFromDataTransfer(e.dataTransfer).then(stageDiscoveredFiles);
+      });
+    }
+
+    var stageClearBtn = document.getElementById('llStageClearBtn');
+    if (stageClearBtn) {
+      stageClearBtn.addEventListener('click', function () {
+        stagedFilesMap = {};
+        stagedChunkIndex = 0;
+        stagedShortIdMap = {};
+        var statusEl = document.getElementById('llStageReplyStatus');
+        if (statusEl) {
+          statusEl.textContent = '';
+          statusEl.classList.remove('is-error');
+        }
+        renderUploadStageUi();
+      });
+    }
+
+    var stageModeSelect = document.getElementById('llStageModeSelect');
+    if (stageModeSelect) {
+      stageModeSelect.addEventListener('change', function () {
+        stagedChunkIndex = 0;
+        renderUploadStageUi();
+      });
+    }
+    var stageChunkSelect = document.getElementById('llStageChunkSizeSelect');
+    if (stageChunkSelect) {
+      stageChunkSelect.addEventListener('change', function () {
+        stagedChunkIndex = 0;
+        renderUploadStageUi();
+      });
+    }
+    var stagePrevBtn = document.getElementById('llStagePrevChunkBtn');
+    if (stagePrevBtn) {
+      stagePrevBtn.addEventListener('click', function () {
+        stagedChunkIndex = Math.max(0, stagedChunkIndex - 1);
+        renderUploadStageUi();
+      });
+    }
+    var stageNextBtn = document.getElementById('llStageNextChunkBtn');
+    if (stageNextBtn) {
+      stageNextBtn.addEventListener('click', function () {
+        stagedChunkIndex += 1;
+        renderUploadStageUi();
+      });
+    }
+    var stageCopyPromptBtn = document.getElementById('llStageCopyPromptBtn');
+    if (stageCopyPromptBtn) {
+      stageCopyPromptBtn.addEventListener('click', function () {
+        var bundle = getStagedBundle();
+        if (!bundle.items.length) return;
+        copyText(
+          bundle.promptText,
+          'Copied Copilot prompt for ' + bundle.firstId + '–' + bundle.lastId + ' — paste into Windows Copilot!'
+        );
+      });
+    }
+    var stageDownloadPacketBtn = document.getElementById('llStageDownloadPacketBtn');
+    if (stageDownloadPacketBtn) {
+      stageDownloadPacketBtn.addEventListener('click', function () {
+        var bundle = getStagedBundle();
+        if (!bundle.items.length) return;
+        downloadTextFile(bundle.packetFileName, bundle.digestPacketText + '\n', 'text/plain;charset=utf-8');
+        showToast('Downloaded ' + bundle.packetFileName + ' — attach this single file in Windows Copilot!');
+      });
+    }
+    var stageUploadReplyBtn = document.getElementById('llStageUploadReplyBtn');
+    var stageReplyFileInput = document.getElementById('llStageReplyFileInput');
+    if (stageUploadReplyBtn && stageReplyFileInput) {
+      stageUploadReplyBtn.addEventListener('click', function () {
+        stageReplyFileInput.click();
+      });
+      stageReplyFileInput.addEventListener('change', function (e) {
+        var f = e.target && e.target.files && e.target.files[0];
+        if (!f) return;
+        f.text().then(function (txt) {
+          var box = document.getElementById('llStageReplyInput');
+          if (box) box.value = txt;
+          applyReplyToStagedQueue();
+          e.target.value = '';
+        }).catch(function () {
+          e.target.value = '';
+        });
+      });
+    }
+    var stageApplyReplyBtn = document.getElementById('llStageApplyReplyBtn');
+    if (stageApplyReplyBtn) {
+      stageApplyReplyBtn.addEventListener('click', function () {
+        applyReplyToStagedQueue();
+      });
+    }
+    var stageVerifiedOnlyCheck = document.getElementById('llStageVerifiedOnlyCheck');
+    if (stageVerifiedOnlyCheck) {
+      stageVerifiedOnlyCheck.addEventListener('change', renderUploadStageUi);
+    }
+    var stageCommitBtn = document.getElementById('llStageCommitBtn');
+    if (stageCommitBtn) stageCommitBtn.addEventListener('click', commitStagedUploads);
+    var stageCancelBtn = document.getElementById('llStageCancelBtn');
+    if (stageCancelBtn) stageCancelBtn.addEventListener('click', closeUploadStageModal);
+    var closeUploadStageBtn = document.getElementById('llCloseUploadStageBtn');
+    if (closeUploadStageBtn) closeUploadStageBtn.addEventListener('click', closeUploadStageModal);
+    var stageModalEl = document.getElementById('llUploadStageModal');
+    if (stageModalEl) {
+      stageModalEl.addEventListener('click', function (e) {
+        if (e.target === e.currentTarget) closeUploadStageModal();
+      });
+    }
+
     var dragDepth = 0;
     function setDropOverlayVisible(visible) {
       var overlay = document.getElementById('llDropOverlay');
@@ -3291,6 +4739,8 @@
     document.addEventListener('dragenter', function (e) {
       if (!e.dataTransfer || (e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') === -1)) return;
       e.preventDefault();
+      var stModal = document.getElementById('llUploadStageModal');
+      if (stModal && !stModal.hidden) return;
       dragDepth++;
       setDropOverlayVisible(true);
     });
@@ -3313,6 +4763,11 @@
       var hasFiles = (e.dataTransfer.items && e.dataTransfer.items.length) || (e.dataTransfer.files && e.dataTransfer.files.length);
       if (!hasFiles) return;
       e.preventDefault();
+      var stModal = document.getElementById('llUploadStageModal');
+      if (stModal && !stModal.hidden) {
+        extractDroppedItemsFromDataTransfer(e.dataTransfer).then(stageDiscoveredFiles);
+        return;
+      }
       handleDroppedDataTransfer(e.dataTransfer);
     });
 
@@ -3332,11 +4787,24 @@
     });
     document.getElementById('llClearLocalOverlayBtn').addEventListener('click', function () {
       localOverlay = {};
+      deletedHashes = {};
+      saveStoredDeleted();
       saveStoredOverlay();
       state = buildLiveRecords();
       renderCards();
-      showToast('Cleared browser-scanned overlay entries.');
+      showToast('Cleared browser-scanned overlay entries & restored any deleted catalog items.');
     });
+    var restoreDeletedBtn = document.getElementById('llRestoreDeletedBtn');
+    if (restoreDeletedBtn) {
+      restoreDeletedBtn.addEventListener('click', function () {
+        var count = Object.keys(deletedHashes).filter(function (k) { return Boolean(deletedHashes[k]); }).length;
+        deletedHashes = {};
+        saveStoredDeleted();
+        state = buildLiveRecords();
+        renderCards();
+        showToast('Restored ' + count + ' deleted catalog lesson(s).');
+      });
+    }
     var forgetFolderBtn = document.getElementById('llForgetFolderBtn');
     if (forgetFolderBtn) forgetFolderBtn.addEventListener('click', handleForgetSavedFolderClick);
 
@@ -3479,8 +4947,11 @@
       downloadCopilotTxtBtn.addEventListener('click', function () {
         var bundle = getCurrentCopilotBundle();
         if (!bundle.totalUnverified) return;
-        var fname = 'copilot_unverified_batch_' + (bundle.chunkIndex + 1) + '_of_' + bundle.totalChunks + '.txt';
-        downloadTextFile(fname, bundle.promptText + '\n', 'text/plain;charset=utf-8');
+        var fname = bundle.mode === 'digest_packet'
+          ? bundle.packetFileName
+          : ('copilot_unverified_batch_' + (bundle.chunkIndex + 1) + '_of_' + bundle.totalChunks + '.txt');
+        var payloadText = bundle.mode === 'digest_packet' ? bundle.digestPacketText : bundle.promptText;
+        downloadTextFile(fname, payloadText + '\n', 'text/plain;charset=utf-8');
         showToast('Downloaded ' + fname + ' — attach or paste into Windows Copilot.');
       });
     }
@@ -3506,6 +4977,20 @@
       });
     }
 
+    Array.prototype.forEach.call(document.querySelectorAll('.ll-facet-tab'), function (tabBtn) {
+      tabBtn.addEventListener('click', function () {
+        activeFacetTab = tabBtn.getAttribute('data-facet-tab') || 'tags';
+        renderTopicExplorer();
+      });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.ll-view-btn'), function (vBtn) {
+      vBtn.addEventListener('click', function () {
+        activeViewMode = vBtn.getAttribute('data-view-mode') || 'cards';
+        renderCards();
+      });
+    });
+
     Array.prototype.forEach.call(document.querySelectorAll('.ll-status-pill'), function (pill) {
       pill.addEventListener('click', function () {
         document.getElementById('llStatusFilter').value = pill.getAttribute('data-status-pill') || 'all';
@@ -3527,6 +5012,7 @@
       document.getElementById('llTypeFilter').value = 'all';
       document.getElementById('llTagFilter').value = 'all';
       document.getElementById('llStatusFilter').value = 'all';
+      activeTopicFilter = 'all';
       var sortEl = document.getElementById('llSortSelect');
       if (sortEl) sortEl.value = 'needs_first';
       renderCards();
@@ -3575,12 +5061,37 @@
         if (hash) openEditorModal(hash);
       });
     }
+    var previewDeleteBtn = document.getElementById('llPreviewDeleteBtn');
+    if (previewDeleteBtn) {
+      previewDeleteBtn.addEventListener('click', function () {
+        if (activePreviewHash) openDeleteConfirmModal(activePreviewHash);
+      });
+    }
     var closePreviewBtn = document.getElementById('llClosePreviewBtn');
     if (closePreviewBtn) closePreviewBtn.addEventListener('click', closePreviewModal);
     var previewModalEl = document.getElementById('llPreviewModal');
     if (previewModalEl) {
       previewModalEl.addEventListener('click', function (e) {
         if (e.target === e.currentTarget) closePreviewModal();
+      });
+    }
+
+    var editorDeleteBtn = document.getElementById('llEditorDeleteBtn');
+    if (editorDeleteBtn) {
+      editorDeleteBtn.addEventListener('click', function () {
+        if (activeEditingHash) openDeleteConfirmModal(activeEditingHash);
+      });
+    }
+    var confirmDeleteBtn = document.getElementById('llConfirmDeleteBtn');
+    if (confirmDeleteBtn) confirmDeleteBtn.addEventListener('click', executeConfirmedDelete);
+    var cancelDeleteBtn = document.getElementById('llCancelDeleteBtn');
+    if (cancelDeleteBtn) cancelDeleteBtn.addEventListener('click', closeDeleteConfirmModal);
+    var closeDeleteConfirmBtn = document.getElementById('llCloseDeleteConfirmBtn');
+    if (closeDeleteConfirmBtn) closeDeleteConfirmBtn.addEventListener('click', closeDeleteConfirmModal);
+    var deleteConfirmModalEl = document.getElementById('llDeleteConfirmModal');
+    if (deleteConfirmModalEl) {
+      deleteConfirmModalEl.addEventListener('click', function (e) {
+        if (e.target === e.currentTarget) closeDeleteConfirmModal();
       });
     }
 
@@ -3594,6 +5105,16 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      var delModal = document.getElementById('llDeleteConfirmModal');
+      if (delModal && !delModal.hidden) {
+        closeDeleteConfirmModal();
+        return;
+      }
+      var stageModal = document.getElementById('llUploadStageModal');
+      if (stageModal && !stageModal.hidden) {
+        closeUploadStageModal();
+        return;
+      }
       var batchModal = document.getElementById('llAiBatchModal');
       if (batchModal && !batchModal.hidden) {
         closeAiBatchModal();
@@ -3634,6 +5155,7 @@
     UNC_STORAGE_KEY: UNC_STORAGE_KEY,
     HANDLE_DB_NAME: HANDLE_DB_NAME,
     COPILOT_LOCATION_KEY: COPILOT_LOCATION_KEY,
+    DELETED_STORAGE_KEY: DELETED_STORAGE_KEY,
     DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     formatSavedFolderLabel: formatSavedFolderLabel,
     ensureDirectoryPermission: ensureDirectoryPermission,
@@ -3649,8 +5171,10 @@
     extractDocxTextFromBytes: extractDocxTextFromBytes,
     extractPdfTextFromBytes: extractPdfTextFromBytes,
     extractTextFromBrowserFile: extractTextFromBrowserFile,
+    prioritizeExtractedText: prioritizeExtractedText,
     normalizeFilenameKey: normalizeFilenameKey,
     normalizeStemKey: normalizeStemKey,
+    buildStagedUploadPromptBundle: buildStagedUploadPromptBundle,
     buildCopilotExportBundle: buildCopilotExportBundle,
     extractJsonObjectsFromText: extractJsonObjectsFromText,
     parseMarkdownTableBatch: parseMarkdownTableBatch,
@@ -3668,6 +5192,8 @@
     normalizeCatalog: normalizeCatalog,
     findTextSnippet: findTextSnippet,
     filterLessons: filterLessons,
+    applyRecordDeletion: applyRecordDeletion,
+    buildTopicFacetSummary: buildTopicFacetSummary,
     buildAiPrompt: buildAiPrompt,
     parseAiMetadataResponse: parseAiMetadataResponse,
     parseAiBatchResponse: parseAiBatchResponse,

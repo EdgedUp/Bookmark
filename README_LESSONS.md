@@ -51,19 +51,30 @@ Inside `lessons-learned.html`, click **Settings / UNC** to customize the Base UN
 
 ---
 
-## 3. Manual In-Browser Scanning & Multi-User Editing
+## 3. Pre-Upload Copilot Intake & Manual Scanning
+
+### Fast Recommended Workflow (Stage First → Prompt Copilot → Upload Verified)
+If your work Windows Copilot cannot search network shares or OneDrive folders directly without files attached in the prompt:
+1. Click **⬆ Upload Files (Copilot)** in the top bar (or toolbar) and select/drop your `.pptx`, `.pdf`, or `.docx` files. Files are hashed and text-extracted locally in **staging** — nothing is added to the catalog yet.
+2. In **Step 2**, pick how you want to feed Windows Copilot:
+   - **Attach These Files Directly in Copilot (Recommended):** Copies a compact prompt tailored for the files you attach directly in Windows Copilot (best in batches of 3–5).
+   - **Single Text Packet (.txt):** Downloads **one tiny `.txt` file** containing smart-prioritized slide/page text (`Download Text Packet (.txt)`) so you can attach a single `.txt` file for 10–20 presentations at once instead of uploading dozens of binaries.
+   - **Paste Extracted Text Inline:** Embeds prioritized slide/page text right inside the copied prompt.
+3. Paste Copilot's reply (**JSONL, JSON, Markdown tables, CSV, or partial replies**) into **Step 3** to tag the staged files, then click **Upload to Catalog** when ready.
+
+### Folder Rescan & Multi-User Editing
 
 1. Open `lessons-learned.html` directly from disk or HTTP.
 2. Click **Scan Folder for New Files** in the top bar and pick a presentation subfolder (e.g. `F:\Presentations`), **or** click **Browse Drive / Share** to scan a drive root (`F:\`, `Z:\`) or network share directly (or drag and drop folders/files onto the page).
    > **1-Click Rescan Across Sessions:** Folders selected with **Scan Folder for New Files** are remembered automatically in browser IndexedDB. On your next visit or refresh, a **Rescan "<Folder>"** button appears in the top bar so you can re-confirm permission in 1 click without navigating folder trees again (use **Settings / UNC → Forget Saved Folder** to clear it).
    > **Note (`"Can't open this folder because it contains system files"`):** Chrome/Edge's File System Access picker blocks selecting an entire drive root like `F:\` or top-level system directories for direct write access. Clicking **Browse Drive / Share** (or the inline Compatibility Mode button) bypasses this browser block cleanly while still computing SHA-256 hashes and flagging new files.
-   > **In-Browser `.pptx` / `.docx` Extraction:** Scanning or dropping `.pptx` and `.docx` files automatically unpacks slide text, speaker notes, and Word pages in-browser (`DecompressionStream` + XML parser), making new files immediately searchable and previewable before running Python. If your Base Path is still the sample `\\fileserver\...`, an inline banner prompts you to set your real folder path.
+   > **In-Browser `.pptx` / `.docx` / `.pdf` Extraction:** Scanning or dropping `.pptx`, `.docx`, and digital `.pdf` files automatically unpacks slide text, speaker notes, Word pages, and PDF text streams in-browser, making new files immediately searchable and previewable before running Python. If your Base Path is still the sample `\\fileserver\...`, an inline banner prompts you to set your real folder path.
 3. Any newly discovered `.pptx` / `.pdf` / `.docx` files appear immediately in the **Needs Metadata** banner/queue.
 4. Click **Edit / Add Metadata** on a single card **or** click **Copilot AI Export / Import** for bulk enrichment with **Windows / Microsoft 365 Copilot**:
    - **Single card:** Click **Copy Prompt for AI**, run it in Copilot, paste JSON back in, and click **Save Metadata**.
    - **Windows Copilot Bulk Workflow:**
      1. Open **Copilot AI Export / Import** — the modal includes built-in step-by-step instructions for prompting Copilot.
-     2. Enter your **OneDrive / SharePoint or Windows Folder Location** and choose **OneDrive / SharePoint Filename Lookup** (for Copilot to open files in your folder) or **Self-Contained Prompt** (embeds slide/page/PDF text extracted locally).
+     2. Enter your **OneDrive / SharePoint or Windows Folder Location** and choose **OneDrive / SharePoint Filename Lookup**, **Direct File Attachment Prompt**, **Single Text Packet (.txt)**, or **Self-Contained Prompt**.
      3. Export unverified files in chunks of **5–15** with **Copy Copilot Prompt**, **Download Prompt (.txt)**, or **Download Unverified List (.csv)**.
      4. Paste Copilot's reply (accepts **JSON, JSONL, Markdown tables, CSV/TSV, or truncated/partial JSON**) — records match cleanly by Short ID (`L001`), filename, path, or stem even without 64-char hashes.
      - Saving writes `ai_batch_<timestamp>.json` into `_contributions/` when directory write access was granted, or downloads it as a fallback.
@@ -80,6 +91,14 @@ Every card (plus the Metadata Editor header and Preview modal toolbar) provides 
 2. **Opened Locally (`file://`):** When opening `lessons-learned.html` from disk or a Windows share, **Open File** renders a direct `file://` link to the UNC or mapped drive path (configurable under **Settings / UNC**).
 3. **HTTP / Hosted Web Shares:** When hosted on an intranet/GitHub Pages server without having scanned the folder yet, browsers block `file://` navigation from `http(s)://`. Clicking **Open File** automatically copies the UNC/drive path and shows a `Win+R` → `Ctrl+V` → `Enter` bar alongside a 1-click **Browse Drive / Share to Open Directly** button; URLs starting with `http://` or `https://` open directly in a new tab.
 4. **Slide / Page Text Preview:** Clicking **Preview** (or any presentation title) opens the full multi-slide/page extracted text reader with active search term highlighting—even when you don't have network share access handy.
+
+---
+
+## 3C. Interactive Topic Explorer, View Modes & Deleting Lessons
+
+- **Visual Topic Explorer:** Above the filters, color-coded category cards show counts, verified progress bars, and top topics (`Failure Analysis`, `Reliability`, `Design`, `Manufacturing`, `Test`, `Process`, plus `Uncategorized`). Switch between **Popular Tags**, **Components & Topics**, and **Programs & Systems** pills, or click category/tag badges directly on any card; removable active filter chips let you mix and clear filters without hunting through dropdowns.
+- **View Layouts:** Switch between **⊞ Cards**, **🗂 By Category** (collapsible topic sections), **🚀 By Program** (collapsible program shelves), and **☰ Compact** rows using the toolbar toggle.
+- **Deleting & Restoring Lessons:** Click **Delete** on any card (or inside **Preview** / **Edit Metadata**) to open an *"Are you sure you want to delete this file?"* confirmation dialog. Confirming removes the entry from your browser catalog without touching the original `.pptx`/`.pdf`/`.docx` file on disk or the network share. Deleted entries from the shipped catalog can be restored anytime under **Settings / UNC → Restore Deleted (N)** (or by rescanning/re-uploading the file).
 
 ---
 

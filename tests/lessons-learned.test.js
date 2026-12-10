@@ -658,6 +658,185 @@ test('LessonsLearned in-browser PDF text extractor handles uncompressed and Flat
   assert.deepEqual(await Lessons.extractPdfTextFromBytes(new Uint8Array([0, 255, 1, 2])), []);
 });
 
+test('LessonsLearned prioritizeExtractedText retains Slide 1, high-signal conclusion/root-cause slides, and final slide within budget', () => {
+  const slides = [
+    { slide_or_page: 1, text: 'Title: QFN Delamination on Payload PCB Revision B' },
+    { slide_or_page: 2, text: 'Agenda and team attendee list ' + 'x'.repeat(180) },
+    { slide_or_page: 3, text: 'Background test bench photo metadata ' + 'y'.repeat(180) },
+    { slide_or_page: 4, text: 'Root Cause and Corrective Action: Moisture absorption exceeded MSL-3 floor life before reflow.' },
+    { slide_or_page: 5, text: 'More raw oscilloscope noise traces ' + 'z'.repeat(180) },
+    { slide_or_page: 6, text: 'Final Key Takeaway: Bake boards at 125C for 8 hours before assembly.' }
+  ];
+
+  const prioritized = Lessons.prioritizeExtractedText(slides, 290);
+  assert.match(prioritized, /\[Slide\/Page 1\] Title: QFN Delamination/);
+  assert.match(prioritized, /\[Slide\/Page 4\] Root Cause and Corrective Action/);
+  assert.match(prioritized, /\[Slide\/Page 6\] Final Key Takeaway/);
+  assert.doesNotMatch(prioritized, /Agenda and team attendee list/);
+  assert.match(prioritized, /\.\.\. \[truncated\]$/);
+});
+
+test('LessonsLearned buildStagedUploadPromptBundle supports direct_attach, digest_packet, embedded_text, chunking & untagged filtering', () => {
+  const s1 = 'a1'.padEnd(64, '0');
+  const s2 = 'b2'.padEnd(64, '0');
+  const s3 = 'c3'.padEnd(64, '0');
+  const staged = [
+    Lessons.normalizeRecord({
+      file_hash: s1,
+      filename: '01_Scan_Only.pdf',
+      relative_path: '01_Scan_Only.pdf',
+      file_type: 'pdf',
+      extracted_text: [],
+      status: 'needs_metadata'
+    }),
+    Lessons.normalizeRecord({
+      file_hash: s2,
+      filename: '02_MLCC_Cracking.pptx',
+      relative_path: '02_MLCC_Cracking.pptx',
+      file_type: 'pptx',
+      extracted_text: [
+        { slide_or_page: 1, text: 'MLCC Flex Crack Study' },
+        { slide_or_page: 2, text: 'Conclusion: Switch to soft-termination X7R parts.' }
+      ],
+      status: 'needs_metadata'
+    }),
+    Lessons.normalizeRecord({
+      file_hash: s3,
+      filename: '03_Already_Tagged.docx',
+      relative_path: '03_Already_Tagged.docx',
+      file_type: 'docx',
+      extracted_text: [{ slide_or_page: 1, text: 'Verified wirebond pull rule.' }],
+      title: 'Wirebond Pull Rule',
+      category: 'Test',
+      key_takeaway: 'Enforce 5gf pull minimum.',
+      status: 'verified'
+    })
+  ];
+
+  // Default direct_attach skips verified s3 while keeping total/text counts accurate
+  const direct = Lessons.buildStagedUploadPromptBundle(staged, { chunkSize: 2, chunkIndex: 0 });
+  assert.equal(direct.totalStaged, 3);
+  assert.equal(direct.taggedCount, 1);
+  assert.equal(direct.untaggedCount, 2);
+  assert.equal(direct.withTextCount, 2);
+  assert.equal(direct.withoutTextCount, 1);
+  assert.equal(direct.pendingCount, 2);
+  assert.equal(direct.mode, 'direct_attach');
+  assert.equal(direct.totalChunks, 1);
+  assert.equal(direct.items.length, 2);
+  assert.match(direct.promptText, /attached the 2 presentation file\(s\)/i);
+  assert.match(direct.promptText, /\[L001\] filename="01_Scan_Only\.pdf" \(PDF\)/);
+  assert.match(direct.promptText, /\[L002\] filename="02_MLCC_Cracking\.pptx" \(PPTX\)/);
+  assert.doesNotMatch(direct.promptText, /03_Already_Tagged\.docx/);
+
+  // Digest packet produces ultra-short prompt + complete digestPacketText with empty-text warning
+  const digest = Lessons.buildStagedUploadPromptBundle(staged, { mode: 'digest_packet', chunkSize: 1, chunkIndex: 0 });
+  assert.equal(digest.mode, 'digest_packet');
+  assert.equal(digest.totalChunks, 2);
+  assert.match(digest.promptText, /attached ONE combined text packet file/i);
+  assert.match(digest.digestPacketText, /01_Scan_Only\.pdf/);
+  assert.match(digest.digestPacketText, /No embedded text extracted locally/i);
+
+  const digestPage2 = Lessons.buildStagedUploadPromptBundle(staged, { mode: 'digest_packet', chunkSize: 1, chunkIndex: 1 });
+  assert.equal(digestPage2.firstId, 'L002');
+  assert.match(digestPage2.digestPacketText, /Switch to soft-termination X7R parts/);
+
+  // Embedded text mode puts prioritized extracted text inline
+  const embedded = Lessons.buildStagedUploadPromptBundle(staged, { mode: 'embedded_text', chunkSize: 5 });
+  assert.match(embedded.promptText, /--- Extracted Text \(L002\) ---/);
+  assert.match(embedded.promptText, /MLCC Flex Crack Study/);
+
+  // Existing buildCopilotExportBundle also supports direct_attach & digest_packet cleanly
+  const hubPacket = Lessons.buildCopilotExportBundle(staged, { mode: 'digest_packet', chunkSize: 5 });
+  assert.equal(hubPacket.mode, 'digest_packet');
+  assert.match(hubPacket.promptText, /copilot_unverified_batch_1_of_1\.txt/);
+  assert.match(hubPacket.digestPacketText, /02_MLCC_Cracking\.pptx/);
+});
+
+test('LessonsLearned buildTopicFacetSummary, topic/uncategorized filtering & applyRecordDeletion work cleanly', () => {
+  const h1 = 'd1'.padEnd(64, '0');
+  const h2 = 'd2'.padEnd(64, '0');
+  const h3 = 'd3'.padEnd(64, '0');
+  const recordsMap = {
+    [h1]: Lessons.normalizeRecord({
+      file_hash: h1,
+      filename: 'Flex_Crack_Report.pptx',
+      category: 'Failure Analysis',
+      program_or_system: 'Orion PCU',
+      topic_or_component: 'X7R MLCC',
+      tags: ['mlcc', 'flex-crack'],
+      status: 'verified'
+    }),
+    [h2]: Lessons.normalizeRecord({
+      file_hash: h2,
+      filename: 'ELDRS_Note.pdf',
+      category: 'Failure Analysis',
+      program_or_system: 'Orion PCU',
+      topic_or_component: 'Bipolar Linear',
+      tags: ['eldrs', 'mlcc'],
+      status: 'needs_metadata'
+    }),
+    [h3]: Lessons.normalizeRecord({
+      file_hash: h3,
+      filename: 'Raw_Uncat_Slide.docx',
+      category: '',
+      program_or_system: '',
+      topic_or_component: '',
+      tags: [],
+      status: 'needs_metadata'
+    })
+  };
+
+  const facets = Lessons.buildTopicFacetSummary(recordsMap);
+  assert.equal(facets.total, 3);
+  assert.equal(facets.verified, 1);
+  assert.equal(facets.needs, 2);
+
+  const faCat = facets.categories.find((c) => c.filterValue === 'Failure Analysis');
+  assert.ok(faCat);
+  assert.equal(faCat.count, 2);
+  assert.equal(faCat.verifiedCount, 1);
+  assert.equal(faCat.needsCount, 1);
+  assert.equal(faCat.tone, 'danger');
+  assert.ok(faCat.icon.length > 0);
+  assert.ok(faCat.topTopics.includes('Bipolar Linear') && faCat.topTopics.includes('X7R MLCC'));
+
+  const uncat = facets.categories.find((c) => c.filterValue === '__uncategorized__');
+  assert.ok(uncat);
+  assert.equal(uncat.count, 1);
+  assert.equal(uncat.name, 'Uncategorized');
+
+  assert.equal(facets.tags[0].name, 'mlcc');
+  assert.equal(facets.tags[0].count, 2);
+  assert.equal(facets.programs[0].name, 'Orion PCU');
+  assert.equal(facets.programs[0].count, 2);
+  assert.equal(facets.topics.length, 2);
+
+  // Filter by topic_or_component & __uncategorized__
+  const topicHits = Lessons.filterLessons(recordsMap, { topic: 'x7r mlcc' });
+  assert.equal(topicHits.length, 1);
+  assert.equal(topicHits[0].file_hash, h1);
+
+  const uncatHits = Lessons.filterLessons(recordsMap, { category: '__uncategorized__' });
+  assert.equal(uncatHits.length, 1);
+  assert.equal(uncatHits[0].file_hash, h3);
+
+  // applyRecordDeletion immutable behavior & base catalog tombstone
+  const delBase = Lessons.applyRecordDeletion(recordsMap, {}, h1, true);
+  assert.equal(Boolean(delBase.nextRecords[h1]), false);
+  assert.equal(Object.keys(delBase.nextRecords).length, 2);
+  assert.equal(delBase.nextDeleted[h1], true);
+  assert.equal(delBase.removedRecord.file_hash, h1);
+  assert.equal(Boolean(recordsMap[h1]), true); // source unchanged
+
+  const delDraft = Lessons.applyRecordDeletion(delBase.nextRecords, delBase.nextDeleted, h3, false);
+  assert.equal(Boolean(delDraft.nextRecords[h3]), false);
+  assert.equal(Boolean(delDraft.nextDeleted[h3]), false);
+  assert.equal(delDraft.nextDeleted[h1], true);
+});
+
+
+
 
 
 
