@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="MIL-PRF-55342 Pass vs Fail Screening, Trim Kerf, NiCr Corrosion and CTE Fatigue">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">MIL-PRF-55342 SPACE LEVEL T SCREENING &amp; FIELD/DPA DEFECT RECOGNITION</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Level T 100-hr Burn-In Pass Criteria vs. Trim Kerf Micro-Cracks, ECM Corrosion &amp; CTE Fatigue</text>
+
+  <!-- PASS Panel -->
+  <rect x="20" y="70" width="370" height="330" rx="10" fill="#064e3b" fill-opacity="0.22" stroke="#10b981" stroke-width="2"/>
+  <rect x="20" y="70" width="370" height="34" rx="10" fill="#065f46"/>
+  <text x="36" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700">✓ PASS · LEVEL T QUALIFIED &amp; CLEAN DPA</text>
+
+  <rect x="44" y="118" width="322" height="122" rx="6" fill="#090d16" stroke="#10b981"/>
+  <!-- Top View Pass Chip -->
+  <rect x="86" y="136" width="238" height="84" rx="4" fill="#1e293b" stroke="#64748b"/>
+  <rect x="86" y="136" width="34" height="84" fill="#94a3b8"/>
+  <rect x="290" y="136" width="34" height="84" fill="#94a3b8"/>
+  <rect x="120" y="142" width="170" height="72" fill="#0f2942"/>
+  <!-- Clean J/L laser trim -->
+  <path d="M 190 214 L 190 176 Q 190 166 205 166 L 220 166" fill="none" stroke="#10b981" stroke-width="3"/>
+  <text x="205" y="156" text-anchor="middle" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="10" font-weight="700">Clean L-Trim + TaN Passivation</text>
+  <text x="205" y="232" text-anchor="middle" fill="#a7f3d0" font-family="ui-monospace, monospace" font-size="9.5">100 hr Power Cond ΔR &lt; 0.1% · PDA ≤ 2%</text>
+
+  <text x="36" y="274" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">• Smooth Rounded Kerf Root: Eliminates current crowding &amp; cracks</text>
+  <text x="36" y="297" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="11.5">• Space Level T Gate: 100% thermal shock + 100 hr +70 °C burn-in</text>
+  <text x="36" y="320" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="11.5">• Biased Moisture (TM 106 / DLA 04009): Zero anodic TaN drift</text>
+  <text x="36" y="343" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="11.5">• Compliant Solder Fillet: Intact Ni barrier + SnPb toes/heels</text>
+  <text x="36" y="368" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">✓ Zero deletions allowed on MIL-PRF-55342 Space Level T lots</text>
+
+  <!-- FAIL Panel -->
+  <rect x="410" y="70" width="370" height="330" rx="10" fill="#7f1d1d" fill-opacity="0.22" stroke="#ef4444" stroke-width="2"/>
+  <rect x="410" y="70" width="370" height="34" rx="10" fill="#991b1b"/>
+  <text x="426" y="92" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700">✕ FAIL · FILM, METALLURGY &amp; CTE FAILURES</text>
+
+  <!-- 2x2 Defect Grid -->
+  <rect x="428" y="118" width="162" height="72" rx="5" fill="#18181b" stroke="#ef4444"/>
+  <text x="438" y="136" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">1. Laser Kerf Micro-Crack</text>
+  <polyline points="480,182 480,152 496,144" fill="none" stroke="#fbbf24" stroke-width="2.5"/>
+  <text x="438" y="176" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="9.5">Sharp kerf propagates open</text>
+  <text x="438" y="187" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="9.5">after STOL / thermal shock</text>
+
+  <rect x="600" y="118" width="162" height="72" rx="5" fill="#18181b" stroke="#ef4444"/>
+  <text x="610" y="136" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">2. NiCr Moisture Corrosion</text>
+  <circle cx="680" cy="158" r="10" fill="#ef4444" fill-opacity="0.6" stroke="#fca5a5"/>
+  <text x="610" y="176" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="9.5">Biased 10% P wet humidity</text>
+  <text x="610" y="187" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="9.5">eats unpassivated NiCr open</text>
+
+  <rect x="428" y="198" width="162" height="72" rx="5" fill="#18181b" stroke="#f59e0b"/>
+  <text x="438" y="216" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">3. AuSn₄ Fillet Embrittlement</text>
+  <polygon points="444,258 470,258 450,226" fill="#f59e0b" fill-opacity="0.5"/>
+  <text x="478" y="242" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="9.5">Soldering Code G</text>
+  <text x="478" y="255" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="9.5">w/o 2-pot degold</text>
+
+  <rect x="600" y="198" width="162" height="72" rx="5" fill="#18181b" stroke="#ef4444"/>
+  <text x="610" y="216" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">4. RM2512 FR-4 CTE Crack</text>
+  <polyline points="614,258 632,244 646,256" fill="none" stroke="#ef4444" stroke-width="2.5"/>
+  <text x="610" y="258" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="9.5">    Al₂O₃ (7) vs FR-4 (16 ppm)</text>
+
+  <text x="426" y="298" fill="#fecaca" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">• Pure Sn (W/T) Barred: Spontaneous tin whiskers bridge pads</text>
+  <text x="426" y="320" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="11.5">• Char K Risk: Thick film passes K spec despite high 1/f noise &amp; VCR</text>
+  <text x="426" y="342" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="11.5">• Level S ≠ Level T: ER Level S lacks 100-hr burn-in &amp; 100% visual</text>
+  <text x="426" y="368" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">✕ REJECT OR RE-SCREEN TO LEVEL T / DLA 04009 POWER MOISTURE</text>
+</svg>

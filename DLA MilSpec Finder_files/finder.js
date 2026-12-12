@@ -117,7 +117,8 @@
     'wirebond-calc': ['wirebond-calc.js'],
     'thermal-calc': ['thermal-calc.js'],
     'msl-bake-calc': ['msl-bake-calc.js'],
-    'esd-sim': ['esd-sim.js']
+    'esd-sim': ['esd-sim.js'],
+    'res55342-calc': ['res55342-calc.js']
   };
   var loadedScriptPromises = Object.create(null);
   var tabInitPromises = Object.create(null);

@@ -2307,6 +2307,8 @@
         } else if (item.action === 'equivalency') {
           activatePrimaryTab('tab-guides', false);
           activateGuideSection('equivalencySection', false);
+        } else if (item.action === 'resmatrix') {
+          activatePrimaryTab('tab-resmatrix', false);
         } else {
           openTestMethodSearch(item.q, item.std);
         }
@@ -3000,6 +3002,15 @@
           'esdSimWrap',
           'esd-sim',
           function () { return window.EsdSim && window.EsdSim.mountEsdSimulator; }
+        );
+      }
+
+      if (selected.hasRes55342Calc) {
+        mountLazyTutorialCalc(
+          '1f. Interactive MIL-PRF-55342 R_crit, PIN Builder, WCCA/RF & Pulse Workbench',
+          'res55342CalcWrap',
+          'res55342-calc',
+          function () { return window.Res55342Calc && window.Res55342Calc.mountRes55342Calculator; }
         );
       }
 

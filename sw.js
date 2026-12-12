@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-81435486';
+const CACHE_NAME = 'dla-milspec-finder-a8286918';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -57,6 +57,7 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/reference-data.js',
   './DLA%20MilSpec%20Finder_files/res-advanced.js',
   './DLA%20MilSpec%20Finder_files/res-datasheet.js',
+  './DLA%20MilSpec%20Finder_files/res55342-calc.js',
   './DLA%20MilSpec%20Finder_files/review-dossier.js',
   './DLA%20MilSpec%20Finder_files/storage.js',
   './DLA%20MilSpec%20Finder_files/test-methods-data.js',
@@ -111,6 +112,10 @@ const IMAGE_ASSETS = [
   './assets/msl_pf_reflow_profiles.svg',
   './assets/qml05_hybrid_pf.jpg',
   './assets/qml05_v_vs_q_flow.jpg',
+  './assets/res55342_anatomy_film.svg',
+  './assets/res55342_derating_rcrit.svg',
+  './assets/res55342_pf_screening_defects.svg',
+  './assets/res55342_pin_decoder.svg',
   './assets/ta03_anatomy_surge.jpg',
   './assets/ta03_pf_defects.jpg',
   './assets/therm_ic_heat_paths.jpg',

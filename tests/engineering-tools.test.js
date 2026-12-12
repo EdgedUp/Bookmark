@@ -485,7 +485,7 @@ test('filterEquivalencyMatrix and ENGINEERING_CHEAT_SHEETS contain complete stru
   const rTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'prf55342-deep-dive');
   assert.ok(rTut);
   assert.equal(rTut.families.length, 6);
-  assert.equal(rTut.decisionRows.length, 5);
+  assert.ok(rTut.decisionRows.length >= 7);
 
   const taTut = Data.TUTORIAL_PLAYBOOKS.find((t) => t.id === 'tantalum-capacitors');
   assert.ok(taTut);
@@ -3459,3 +3459,125 @@ test('EsdSim and deepened esd-hbm-cdm tutorial module cover waveforms, vendor qu
     assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
   });
 });
+
+test('Res55342Calc and deepened prf55342-deep-dive tutorial cover all 12 slash sheets, D55342/07, R_crit, WCCA, pulse & sw.js wiring', () => {
+  const calcPath = path.join(filesDir, 'res55342-calc.js');
+  const Res55342Calc = require(calcPath);
+  const calcSrc = fs.readFileSync(calcPath, 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(filesDir, 'finder.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  // Security & lazy-loading contract
+  assert.doesNotMatch(calcSrc, /\.\s*(?:innerHTML|outerHTML)\b|\binsertAdjacentHTML\s*\(/);
+  assert.ok(!htmlSrc.includes('res55342-calc.js'), 'res55342-calc.js must be lazy-loaded');
+  assert.ok(finderSrc.includes("'res55342-calc': ['res55342-calc.js']"), 'finder.js must register res55342-calc lazy bundle');
+  assert.ok(swSrc.includes('./DLA%20MilSpec%20Finder_files/res55342-calc.js'), 'sw.js must precache ./DLA%20MilSpec%20Finder_files/res55342-calc.js');
+
+  // All 12 QPL slash sheets & D55342/07 metric exception
+  assert.equal(Res55342Calc.SLASH_SHEETS.length, 12);
+  Res55342Calc.SLASH_SHEETS.forEach((s) => {
+    if (s.slash === '07') assert.equal(s.prefix, 'D55342');
+    else assert.equal(s.prefix, 'M55342');
+  });
+
+  // R_crit & dual power/voltage derating
+  const vLimFail = Res55342Calc.computeDeratingAndRcrit({
+    slash: '12', ohms: 1e6, appliedV: 45, padTempC: 70, tier: 'nasa_l1'
+  });
+  assert.equal(vLimFail.rCritOhms, 25000);
+  assert.equal(vLimFail.regime, 'VOLTAGE_LIMITED');
+  assert.equal(vLimFail.voltagePass, false);
+  assert.equal(vLimFail.overallPass, false);
+  assert.equal(vLimFail.seriesCountMin, 2);
+
+  const pLimPass = Res55342Calc.computeDeratingAndRcrit({
+    slash: '12', ohms: 1000, appliedV: 5, padTempC: 70, tier: 'nasa_l1'
+  });
+  assert.equal(pLimPass.regime, 'POWER_LIMITED');
+  assert.equal(pLimPass.powerPass, true);
+  assert.equal(pLimPass.voltagePass, true);
+  assert.equal(pLimPass.overallPass, true);
+
+  // PIN Builder & Audit (D55342/07, M55342/06, AuSn4 degold blocker, Space Level T blocker)
+  const pin07E = Res55342Calc.buildAndAudit55342Pin({
+    slash: '07', charCode: 'E', termCode: 'B', ohms: 9090, tolPct: 0.1, levelCode: 'R', missionTier: 'mil_er'
+  });
+  assert.equal(pin07E.pin, 'D55342E07B9B09R');
+  assert.equal(pin07E.prefix, 'D55342');
+  assert.equal(pin07E.compliant, true);
+
+  const pin07T = Res55342Calc.buildAndAudit55342Pin({
+    slash: '07', charCode: 'H', termCode: 'B', ohms: 10000, tolPct: 1, levelCode: 'T', missionTier: 'space_l1'
+  });
+  assert.equal(pin07T.pin, 'D55342H07B10E0T');
+  assert.equal(pin07T.compliant, true);
+
+  const pin06Ok = Res55342Calc.buildAndAudit55342Pin({
+    slash: '06', charCode: 'H', termCode: 'B', ohms: 10000, tolPct: 1, levelCode: 'T', missionTier: 'space_l1'
+  });
+  assert.equal(pin06Ok.prefix, 'M55342');
+  assert.equal(pin06Ok.compliant, true);
+
+  const pin06AuSn = Res55342Calc.buildAndAudit55342Pin({
+    slash: '06', charCode: 'H', termCode: 'G', ohms: 10000, tolPct: 1, levelCode: 'T', intendedMount: 'smt_snpb', missionTier: 'space_l1'
+  });
+  assert.equal(pin06AuSn.compliant, false);
+  assert.ok(pin06AuSn.warnings.some((w) => w.msg.includes('AuSn₄')));
+
+  const pin06LevelS = Res55342Calc.buildAndAudit55342Pin({
+    slash: '06', charCode: 'H', termCode: 'B', ohms: 10000, tolPct: 1, levelCode: 'S', intendedMount: 'smt_snpb', missionTier: 'space_l1'
+  });
+  assert.equal(pin06LevelS.compliant, false);
+  assert.ok(pin06LevelS.warnings.some((w) => w.msg.includes('Space Level T')));
+
+  // EOL WCCA & RF parasitical impedance regimes
+  const wccaThin = Res55342Calc.computeWccaAndRf({
+    slash: '12', charCode: 'E', ohms: 10000, tolPct: 0.1, tMinC: -55, tMaxC: 125, appliedV: 15, lifeHr: 2000, freqMhz: 5000
+  });
+  const wccaThick = Res55342Calc.computeWccaAndRf({
+    slash: '12', charCode: 'M', ohms: 10000, tolPct: 0.1, tMinC: -55, tMaxC: 125, appliedV: 15, lifeHr: 2000, freqMhz: 5000
+  });
+  assert.ok(wccaThin.wccaExtremePct < wccaThick.wccaExtremePct);
+  assert.equal(wccaThin.rfRegime, 'CAPACITIVE');
+
+  const rfInd = Res55342Calc.computeWccaAndRf({
+    slash: '12', charCode: 'H', ohms: 10, tolPct: 0.1, freqMhz: 5000
+  });
+  assert.equal(rfInd.rfRegime, 'INDUCTIVE');
+
+  // Pulse overload SOA & CTE fatigue risk
+  const pulseK = Res55342Calc.computePulseAndCte({ slash: '12', charCode: 'K', pulsePowerW: 4, pulseDurationMs: 10, pulsePeakV: 40, pcbSubstrate: 'fr4' });
+  const pulseH = Res55342Calc.computePulseAndCte({ slash: '12', charCode: 'H', pulsePowerW: 4, pulseDurationMs: 10, pulsePeakV: 40, pcbSubstrate: 'fr4' });
+  assert.ok(pulseK.pAllowPulseW > pulseH.pAllowPulseW);
+
+  const cte2512 = Res55342Calc.computePulseAndCte({ slash: '09', charCode: 'H', pcbSubstrate: 'fr4' });
+  const cte0603 = Res55342Calc.computePulseAndCte({ slash: '12', charCode: 'H', pcbSubstrate: 'fr4' });
+  assert.equal(cte2512.cteRisk, 'HIGH');
+  assert.equal(cte0603.cteRisk, 'LOW');
+
+  const mdReport = Res55342Calc.buildRes55342ReportMarkdown({ mode: 'rcrit' }, vLimFail);
+  assert.match(mdReport, /MIL-PRF-55342/);
+  assert.match(mdReport, /RM0603/);
+
+  // Deepened Module 02 checks
+  const mod02 = Data.TUTORIAL_PLAYBOOKS.find((m) => m.id === 'prf55342-deep-dive');
+  assert.ok(mod02);
+  assert.equal(mod02.hasRes55342Calc, true);
+  assert.equal(mod02.keyNumbers.length, 4);
+  assert.ok(mod02.principles.length >= 8);
+  assert.equal(mod02.families.length, 6);
+  assert.equal(mod02.visualGallery.length, 4);
+  assert.equal(mod02.passFailPlates.length, 4);
+  assert.equal(mod02.comparisonMatrix.length, 12);
+  assert.ok(mod02.inspectionMatrix.length >= 7);
+  assert.equal(mod02.caseStudies.length, 4);
+  assert.ok(mod02.decisionRows.length >= 7);
+  assert.ok(mod02.pitfalls.length >= 9);
+  [...mod02.visualGallery, ...mod02.passFailPlates].forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing MIL-PRF-55342 asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
+});
+

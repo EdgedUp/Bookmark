@@ -3397,14 +3397,19 @@
     {
       id: 'prf55342-deep-dive',
       title: 'MIL-PRF-55342 Chip Resistors',
-      badge: 'Construction · Metallurgy · Electrical · Reliability',
+      badge: 'MIL-PRF-55342J · Slash /01–/12 · Thin/Thick Film · Level T · R_crit · WCCA',
       eyebrow: 'TUTORIAL 02 · MIL-PRF-55342 CHIP RESISTORS DEEP DIVE',
-      headline: 'Construction, termination metallurgy, electrical performance & reliability of MIL-PRF-55342 chip resistors',
-      intro: 'MIL-PRF-55342 governs high-reliability thick- and thin-film surface-mount chip resistors (RM0505 through RM2512). Selecting the right part requires balancing film physics (Characteristic E/H/K/M), termination finish (B/C/G/T/U/W), voltage ceiling (V_max), and screening pedigree (C, ER M/P/R/S, or Space Level T).',
+      headline: 'Film physics, D55342/07 & Table III PIN anatomy, Table II metallurgy, R_crit dual derating, Space Level T screening & EOL WCCA',
+      intro: 'MIL-PRF-55342J governs non-established reliability (C), established reliability (M/P/R/S/U/V), and space-level (T) fixed film chip resistors across 12 QPL slash sheets (/01–/12, RM0402–RM2512). Engineering compliant flight circuits demands checking BOTH wattage and Critical Resistance (R_crit) voltage limits, avoiding Char K thick-film substitutions, banning pure Sn or direct-soldered Au terminations, and separating ER Level S from true Space Level T.',
       principles: [
-        { label: 'Thin-Film vs. Thick-Film', detail: 'Characteristics E (±25 ppm/°C) and H (±50 ppm/°C) use sputtered thin-film (NiCr or TaN) for tight tolerance, low 1/f noise, and low VCR. Characteristics K (±100 ppm/°C) and M (±300 ppm/°C) use screen-printed thick-film (RuO₂) for wider ohmic values (up to 22 MΩ) and surge robustness.' },
-        { label: 'Termination & Tin Whiskers', detail: 'Finish B (SnPb over Ni barrier) is the spaceflight baseline. Finish T/W (pure Sn) risks tin-whisker shorts and is barred by EEE-INST-002 Level 1/2. Finish C/G (Au over Ni) is for conductive epoxy or wire-bonding—if soldered with SnPb, >3–4 wt% Au causes brittle AuSn₄ embrittlement.' },
-        { label: 'Dual Power + Voltage Limit', detail: 'Rated power (e.g. RM0603 = 0.1 W @ +70 °C) derates linearly to 0 W at +150 °C AND is capped by Maximum Working Voltage (V_max, e.g. 50 V for 0603/0805). High-ohm resistors hit their derated V_max limit long before reaching their wattage limit.' }
+        { label: 'Thin-Film (E/H) vs. Thick-Film (K/L/M) & Characteristic K Trap', detail: 'Characteristics E (±25 ppm/°C) and H (±50 ppm/°C) use sputtered thin-film (TaN or passivated NiCr, ~200–500 Å) with <1 ppm/V VCR and -35 to -40 dB 1/f noise. Characteristics K (±100 ppm/°C), L (±200), and M (±300) permit screen-printed 850 °C fired RuO₂ thick film (1 Ω–22 MΩ, higher pulse mass, higher VCR/noise). Under Char K, vendors may legally supply thick-film unless thin-film is explicitly ordered (prefer E/H).' },
+        { label: 'D55342/07 Prefix Rule & Table III 4-Char Decade Value Coding', detail: 'MIL-PRF-55342/7 (RM1206) is a metric-coordinated drawing that strictly requires the D55342 prefix (e.g., D55342E07B9B09R), whereas all other slash sheets (/01–/06, /08–/12) use M55342. Value + tolerance share one 4-character Table III code: ±0.1% uses A/B/C, ±0.25% R/U/V, ±0.5% W/Y/Z, ±1% D/E/F, ±2% G/H/T, ±5% J/K/L, ±10% M/N/P across Ω / kΩ / MΩ multipliers.' },
+        { label: 'Table II Termination Metallurgy & Pure-Sn Ban', detail: 'Finish B (SnPb ≥3% Pb wraparound over Ni barrier) is the flight SMT standard. Pure matte tin (legacy W/T solder finishes) is barred on spaceflight due to tin whiskers. Wraparound hybrid terminations C (Ag), U (PtAu/PtAg), and G (Au/Ni) are for conductive epoxy ONLY—if soldered with SnPb without two-pot dynamic degolding, >3–4 wt% dissolved gold forms brittle AuSn₄ plates. Finish W is planar top-only gold for wire-bonding.' },
+        { label: 'Dual Power + Voltage Derating & Critical Resistance (R_crit)', detail: 'Power rates flat to +70 °C and derates linearly to 0 W at +150 °C; NASA EEE-INST-002 Level 1 caps power at ≤50% of the derated curve and voltage at ≤80% of V_max. Above Critical Resistance R_crit = V_max² / P_70 (e.g., 25 kΩ on RM0603), parts become voltage-limited long before hitting thermal wattage—a 1 MΩ RM0603 hits its 40 V Level 1 cap while dissipating only 1.6 mW!' },
+        { label: 'Product Assurance Levels: Non-ER C vs. ER (M–S) vs. U/V vs. Space T', detail: 'Level C skips thermal shock. ER levels M/P/R/S qualify failure rates (1%→0.001%/1k hr) via periodic inspection-lot Group B/C. Levels U/V add production-lot Group B but STILL omit 100-hr burn-in and 100% precap/final visual. Space Level T mandates zero deletions: 100% precap/final visual, 100% thermal shock (−65/+150 °C), 100% 100-hr power conditioning (PDA ≤2%), and production-lot Group B.' },
+        { label: '>90% Pad Thermal Conduction & Ceramic-to-PCB CTE Fatigue', detail: 'In vacuum space hardware, convection vanishes and >90% of chip heat exits through the solder fillets into PCB pads (T_film = T_pad + P × θ_JB, typically 280 °C/W on RM0603). Conversely, 99.6% Al₂O₃ (~7 ppm/°C CTE) expands much less than FR-4 (~16 ppm/°C): large RM2010/RM2208/RM2512 chips suffer cyclic solder fillet fatigue unless mounted on matched polyimide/ceramic substrates or parallel arrays of smaller chips.' },
+        { label: 'Biased Moisture Electrochemistry (TM 106 / DLA 04009)', detail: 'Low DC power (~10% rated power at high humidity) drives electrochemical anodic corrosion far faster than zero-bias humidity or full-power self-heated testing! Self-passivating TaN thin films survive biased humidity cleanly, whereas unpassivated NiCr elements corrode open if overcoat pinholes exist.' },
+        { label: 'Short-Pulse Trim Hotspots, ESD Drift & RF Impedance Roll-Off', detail: 'Per MIL-PRF-55342 §6.7, standard film chips are NOT surge-rated beyond one-time STOL (6.25×P_70 for 5 s)—high dV/dt pulses concentrate joule heating inside narrow laser trim kerfs. Above ~1–2 GHz, low-value chips (<100 Ω) behave inductively due to package inductance L_s (0.25–1.8 nH) while >1 kΩ chips roll off capacitively across C_p (0.025–0.25 pF).' }
       ],
       keyNumbers: [
         { value: '≤ 50% P_derated', label: 'EEE-INST-002 Level 1 Power' },
@@ -3412,79 +3417,250 @@
         { value: '100 hr · PDA ≤ 2%', label: 'Level T Power Conditioning' },
         { value: '< 3–4 wt% Au', label: 'AuSn₄ Embrittlement Threshold' }
       ],
-      families: [
+      visualGallery: [
         {
-          title: 'Construction & Film Physics (TaN / NiCr vs. RuO₂)',
-          methods: [
-            { label: 'Decode M55342K06B10E0R', action: 'decode', value: 'M55342K06B10E0R' },
-            { label: '55342 Screening Guide', action: 'guide', value: 'prf55342' }
-          ],
-          stress: '96% Al₂O₃ ceramic substrate, laser-trimmed resistive film (L-cut or serpentine), protective glass/polymer passivation, and wrap-around or bottom-only inner/barrier/finish electrodes.',
-          catches: 'Thin-film TaN (Tantalum Nitride) is self-passivating against moisture; unpassivated NiCr is susceptible to electrochemical migration under DC bias + humidity. Thick-film RuO₂ tolerates higher pulse energy.',
-          whenToUse: 'Use Characteristic H or E (thin-film) for precision dividers, op-amp gain networks, and low-noise analog front ends; use K or M (thick-film) for pull-ups, damping, and high-ohm (>1 MΩ) bias.'
+          src: './assets/res55342_anatomy_film.svg',
+          tag: 'Layer Anatomy',
+          title: 'MIL-PRF-55342 Film Physics (TaN/NiCr vs. RuO₂) & Table II Terminations',
+          caption: 'Cross-section showing 99.6% Al₂O₃ substrate, laser kerf passivation, Ni barrier, SnPb Code B wraparound vs. hybrid C/G/U/W codes.'
         },
         {
-          title: 'Termination Metallurgy & Gold Embrittlement (B / C / G / U / W)',
+          src: './assets/res55342_pin_decoder.svg',
+          tag: 'PIN & Pedigree',
+          title: 'MIL-PRF-55342 PIN Breakdown, D55342/07 Rule & Table III Decade Matrix',
+          caption: 'Segment-by-segment decoding highlighting the mandatory D55342 prefix for /07 RM1206 and Level T vs. U/V/S distinctions.'
+        },
+        {
+          src: './assets/res55342_derating_rcrit.svg',
+          tag: 'R_crit & Derating',
+          title: 'Dual Power + Voltage Derating (+70→150 °C) & Critical Resistance Knee',
+          caption: 'Graphical proof why high-ohm parts above R_crit = V_max² / P_70 hit voltage limits long before thermal dissipation limits.'
+        },
+        {
+          src: './assets/res55342_pf_screening_defects.svg',
+          tag: 'Screening & DPA',
+          title: 'Space Level T Clean Screening vs. Trim Kerf, NiCr ECM & CTE Cracks',
+          caption: 'DPA visual pass/fail comparison contrasting clean rounded L-trim fillets against moisture corrosion, AuSn₄, and FR-4 shear cracks.'
+        }
+      ],
+      passFailTitle: '1a-ii. Visual & Qualification Pass / Fail Criteria — Film, Metallurgy, R_crit & Level T Gates',
+      passFailPlates: [
+        {
+          category: 'Film & Finish',
+          clause: 'MIL-PRF-55342J §1.2.4 & §3.3',
+          fabOrigin: 'Element Composition & Wraparound Metallurgy',
+          src: './assets/res55342_anatomy_film.svg',
+          title: 'Pass / Fail: Solderable SnPb Code B vs. Pure-Sn / Un-Degolded Hybrid Finishes',
+          passCriteria: 'TaN/passivated NiCr (E/H) with continuous electroplated Ni barrier, wraparound ≥3% Pb SnPb finish (Code B), or Code C/G/U/W matched strictly to epoxy/wire-bond hybrid flow.',
+          failCriteria: 'Soldering Code C/U (non-solderable epoxy) or Code G (>1.25 µm Au/Ni without 2-pot dynamic degold), or accepting matte pure-Sn finishes risking whisker shorts.'
+        },
+        {
+          category: 'PIN & Pedigree',
+          clause: 'DLA Spec /07 & §4.6 Space Level T',
+          fabOrigin: 'Procurement Drawing, Table III & Screening Tier',
+          src: './assets/res55342_pin_decoder.svg',
+          title: 'Pass / Fail: Correct D55342/07 Prefix & Space Level T Mandate',
+          passCriteria: 'Use D55342 strictly on /07 RM1206 and M55342 on /01–/06 & /08–/12; specify Product Level T (100% thermal shock + 100-hr burn-in + prod-lot Group B) for Level 1 spaceflight.',
+          failCriteria: 'Assuming ER Level S (0.001%/1k hr) or Level V satisfies Space Level T, ordering M55342...07 instead of D55342...07, or assuming Char K guarantees thin film.'
+        },
+        {
+          category: 'Dual Derating',
+          clause: 'EEE-INST-002 & R_crit = V_max² / P_70',
+          fabOrigin: 'Power Dissipation, Working Voltage & Pad Conduction',
+          src: './assets/res55342_derating_rcrit.svg',
+          title: 'Pass / Fail: Operating Inside Both Power & Voltage Envelopes',
+          passCriteria: 'P_applied ≤ 50% P_derated(T_pad), V_applied ≤ 80% V_max, and T_film = T_pad + P·θ_JB ≤ 110 °C; split HV strings above V_max across ≥2 series chips.',
+          failCriteria: 'Approving a 1 MΩ RM0603 @ 45 V because dissipation is only 2 mW (<50 mW limit) while violating 80% V_max (40 V), or trusting still-air convective ratings in vacuum.'
+        },
+        {
+          category: 'DPA & Defects',
+          clause: 'TM 106 / TM 107 / TM 108',
+          fabOrigin: 'Laser Trim Quality, Biased Moisture & FR-4 CTE',
+          src: './assets/res55342_pf_screening_defects.svg',
+          title: 'Pass / Fail: Clean Rounded Kerf vs. Moisture ECM & CTE Fillet Fatigue',
+          passCriteria: 'Clean glass passivation, smooth L-trim kerfs passing 100-hr burn-in ΔR <0.1% (PDA ≤2%), TaN moisture stability (DLA 04009), and RM0402–1206 footprints on FR-4.',
+          failCriteria: 'Micro-cracked sharp laser kerfs failing post-STOL/burn-in, anodic NiCr corrosion under biased humidity, or uncompliant RM2010/RM2512 cracks on −55/+125 °C FR-4 boards.'
+        }
+      ],
+      families: [
+        {
+          title: 'Construction & Film Physics (TaN / NiCr Thin-Film vs. RuO₂ Thick-Film)',
+          methods: [
+            { label: 'Open Resistor Matrix Tool', action: 'resmatrix' },
+            { label: 'Decode M55342H06B10E0T', action: 'decode', value: 'M55342H06B10E0T' }
+          ],
+          stress: '99.6% Al₂O₃ substrate supporting either 200–500 Å sputtered TaN/NiCr thin film or 15 µm 850 °C fired RuO₂ cermet thick film beneath glass/polymer passivation and laser trim kerf.',
+          catches: 'Char K vendor substitution (RuO₂ thick film meets K ±100 ppm/°C despite higher 1/f noise and negative VCR), unpassivated NiCr corrosion, and sharp trim-kerf micro-cracks.',
+          whenToUse: 'Mandate E (±25 ppm) or H (±50 ppm) for precision dividers, op-amps & low noise (TaN preferred for humid/non-hermetic); use K/M or pulse resistors for high-ohm (>1 MΩ) or transient surges.'
+        },
+        {
+          title: 'Table II Termination Metallurgy, Gold Embrittlement & Hybrid Finishes (B/C/G/U/W)',
           methods: [
             { label: '202 TM 208 (Solderability)', action: 'method', std: 'MIL-STD-202', q: '208' },
             { label: '202 TM 210 (Solder Heat)', action: 'method', std: 'MIL-STD-202', q: '210' }
           ],
-          stress: 'Nickel barrier layer (prevents silver/gold leaching into solder) topped by SnPb (B), Au (C/G), non-magnetic SnPb (U), or pure Sn (T/W).',
-          catches: 'Leaching of inner AgPd terminations, AuSn₄ intermetallic embrittlement on soldered C/G parts, and tin-whisker growth on pure-Sn T/W terminations.',
-          whenToUse: 'Specify B (SnPb) for standard space/military reflow; U for magnetometer/low-magnetic assemblies; C or G only for conductive epoxy or gold wire-bond hybrids (pre-tin twice if forced to solder).'
+          stress: 'Inner adhesion layer + electroplated Ni leach-barrier topped by Code B (SnPb ≥3% Pb), Code C/U/G (conductive epoxy wraparound Ag, PtAu, or Au/Ni), or Code W (top-only planar Au wire-bond).',
+          catches: 'AuSn₄ intermetallic fillet brittleness (>3–4 wt% dissolved Au) when soldering G terminations, non-wetting C/U epoxy parts placed on solder paste, and tin-whisker shorts on banned pure Sn.',
+          whenToUse: 'Use B exclusively for SnPb SMT reflow; C/G/U only for silver/gold conductive-epoxy hybrids; W for chip-and-wire hybrids; specify U for zero-Sn/non-Ni hybrid assemblies (or MIL-PRF-55342 non-mag BOM review).'
         },
         {
-          title: 'Electrical Performance: TCR, VCR, 1/f Noise & RF Parasitics',
+          title: 'Electrical Performance: TCR, VCR, EOL WCCA & GHz RF Impedance',
           methods: [
             { label: '202 TM 304 (TCR)', action: 'method', std: 'MIL-STD-202', q: '304' },
-            { label: '202 TM 301 (Dielectric)', action: 'method', std: 'MIL-STD-202', q: '301' }
+            { label: 'Open Resistor Matrix Tool', action: 'resmatrix' }
           ],
-          stress: 'Temperature Coefficient of Resistance (TCR), Voltage Coefficient of Resistance (VCR), 1/f excess current noise, and trim-kerf parasitic inductance/capacitance.',
-          catches: 'Gain/offset drift over -55 °C to +125 °C, non-linear resistance drop at high voltage (negative VCR in thick-film), and high-frequency roll-off or self-resonance above 1–2 GHz.',
-          whenToUse: 'For precision ADC/DAC references or >100 V dividers, specify thin-film E/H (near-zero VCR & low 1/f noise). For >1 GHz RF, prefer smaller cases (0505/0603) and avoid high-aspect serpentine trims.'
+          stress: 'Worst-Case Circuit Analysis (WCCA) stacks initial tolerance + TCR×ΔT + reflow shock + 2,000/10,000-hr life + VCR; RF parasitics (0.25–1.8 nH series L_s & 0.025–0.25 pF shunt C_p) bend |Z| above 1 GHz.',
+          catches: 'Gain/offset drift across −55/+125 °C exceeding 12–16 bit ADC LSB budgets (consider VPG Bulk Metal® Z-Foil ±0.2 ppm/°C), negative thick-film VCR distortion, and inductive/capacitive GHz roll-off.',
+          whenToUse: 'Quantify total EOL tolerance stackup via WCCA Mode 3 below—split HV dividers when VCR matters and keep <100 Ω RF terminations in RM0402/RM0505 cases.'
         },
         {
-          title: 'Reliability: Moisture, Sulfur (Ag₂S) & CTE Solder Fatigue',
+          title: 'Reliability: Biased Moisture (TM 106 / DLA 04009), Sulfur & FR-4 CTE Fatigue',
           methods: [
             { label: '202 TM 106 (Moisture)', action: 'method', std: 'MIL-STD-202', q: '106' },
             { label: '202 TM 107 (Thermal Shock)', action: 'method', std: 'MIL-STD-202', q: '107' }
           ],
-          stress: 'Biased 85 °C/85% RH humidity, sulfur-bearing outgassing, and -65 °C to +150 °C CTE mismatch shear between Al₂O₃ (~7 ppm/°C) and FR-4/polyimide (~14–17 ppm/°C).',
-          catches: 'Anodic film corrosion, Ag₂S sulfide creep in thick-film inner electrodes, and solder-fillet cracking on large 2010/2512 bodies.',
-          whenToUse: 'Keep large 2010/2512 chips on compliant leads/pads or verify thermal-cycle fatigue life; prefer TaN thin-film in humid/non-hermetic environments.'
+          stress: '10% rated power biased moisture (TM 106 / DLA 04009 reveals anodic NiCr opens missed at zero power), atmospheric sulfur Ag₂S creep, and −55/+125 °C shear strain between 7 ppm Al₂O₃ and 16 ppm FR-4.',
+          catches: 'Galvanic NiCr etching under conformal/flux moisture, thick-film inner Ag migration in sulfur environments, and catastrophic end-cap fillet cracking on large RM2010/RM2208/RM2512 bodies.',
+          whenToUse: 'Keep FR-4 boards ≤RM1206 where possible (parallel smaller chips for power instead of one 2512!) or use lower-CTE polyimide/ceramic carriers when 2010/2512 is mandatory.'
         },
         {
-          title: 'Screening & QCI: Level C vs. ER (M/P/R/S) vs. Space Level T',
+          title: 'Screening & QCI Hierarchy: Level C vs. ER (M/P/R/S) vs. U/V vs. Space Level T',
           methods: [
-            { label: 'Open 55342 Screening Guide', action: 'guide', value: 'prf55342' },
-            { label: '202 TM 108 (Life Test)', action: 'method', std: 'MIL-STD-202', q: '108' }
+            { label: '55342 Screening Guide', action: 'guide', value: 'prf55342' },
+            { label: '202 TM 108 (Life / STOL)', action: 'method', std: 'MIL-STD-202', q: '108' }
           ],
-          stress: '100% Thermal Shock (TM 107) + Power Conditioning (short-time overload / 100-hr burn-in for Level T) with tight ΔR limits, plus Group A/B/C QCI.',
-          catches: 'Micro-cracks in ceramic/glass overcoat, unstable trim kerfs, and infant-mortality drift.',
-          whenToUse: 'Note that Established Reliability Level S (0.001%/1,000 hr) is a statistical failure-rate level, NOT automatic Space Level T—Level T mandates 100-hr power conditioning, PDA ≤ 2%, and 100% ΔR screening.'
+          stress: '100% thermal shock (−65/+150 °C) + 100-hr +70 °C rated power conditioning (1.5× rated power intermittent on some SCDs / rated CWV per MIL-PRF-55342 §4.8.3) + strict ΔR & PDA ≤2% + production-lot Group B.',
+          catches: 'Latent laser-trim hotspots, overcoat cracks, and unscreened ER inspection lots (S/U/V omit 100-hr burn-in and 100% visual).',
+          whenToUse: 'Remember: Level S (0.001%/1k hr) and Level V are NOT Space Level T! Always order Level T (with zero deletions) for EEE-INST-002 Level 1 flight hardware.'
         },
         {
-          title: 'Power Derating, V_max Ceiling & Pulse Energy',
+          title: 'Dual Power + Voltage Derating, R_crit Knee & Short-Pulse Overload SOA',
           methods: [
-            { label: 'Open Derating Calculator', action: 'derating', value: 'resistor' }
+            { label: 'Open Derating Calculator', action: 'derating', value: 'resistor' },
+            { label: 'Open Resistor Matrix Tool', action: 'resmatrix' }
           ],
-          stress: 'EEE-INST-002 Level 1 limits power to ≤50% of the +70 °C derated curve and voltage to ≤80% of V_max; single-pulse/ESD energy concentrates heat in the laser-trim hotspot.',
-          catches: 'Over-voltage dielectric breakdown across trim kerfs on high-ohm chips and thermal runaway above +70 °C ambient.',
-          whenToUse: 'Always check BOTH P_applied ≤ 0.50 × P_derated(T) AND V_applied ≤ 0.80 × V_max. Split high-voltage drops across 2–3 series resistors to stay within V_max and reduce VCR.'
+          stress: 'EEE-INST-002 Level 1 caps power ≤50% of +70→+150 °C derated wattage AND ≤80% V_max, while T_film = T_pad + P·θ_JB limits junction film hotspots; pulses concentrate energy inside the trim kerf.',
+          catches: 'High-ohm >R_crit over-voltage breakdown at negligible milliwatts, vacuum pad overheating on narrow traces, and thin-film kerf vaporization on unrated µs/ms switching transients.',
+          whenToUse: 'Use the interactive Mode 1 & Mode 4 calculators below on every high-voltage bleeder (>30 V), shunt, or snubber/clamp resistor.'
         }
       ],
+      comparisonTitle: '1b. All 12 MIL-PRF-55342 QPL Slash Sheets (/01–/12) Master Comparison Matrix',
+      comparisonCols: ['Style & Slash Sheet', 'Body Size & P_70 / V_max', 'Critical R_crit & θ_JB', 'Thin vs. Thick Ohmic Span', 'Space Application & CTE Notes'],
+      comparisonMatrix: [
+        { category: 'Small Chip (/11–/12)', param: 'M55342/11 · RM0402', spec27: '0.042 × 0.022 in · 50 mW · 30 V max', classB: 'R_crit = 18.0 kΩ · θ_JB ≈ 420 °C/W · 0.25 nH', classS: 'Thin: 10 Ω–100 kΩ · Thick: 10 Ω–1 MΩ', severity: 'Low CTE / RF Top', severityTone: 'process', delta: '24 V Level 1 cap; tiny fillets demand tight 0402 tombstone reflow symmetry and <12 mW vacuum budget.' },
+        { category: 'Small Chip (/01–/02)', param: 'M55342/01 · RM0502', spec27: '0.050 × 0.025 in · 50 mW · 40 V max', classB: 'R_crit = 32.0 kΩ · θ_JB ≈ 380 °C/W · 0.30 nH', classS: 'Thin: 10 Ω–150 kΩ · Thick: 10 Ω–2.2 MΩ', severity: 'Legacy Micro', severityTone: 'design', delta: 'Legacy hybrid/compact case; verify QPL lead times vs. modern /11 RM0402 or /12 RM0603 stocks.' },
+        { category: 'Small Chip (/01–/02)', param: 'M55342/02 · RM0505', spec27: '0.055 × 0.050 in · 125 mW · 40 V max', classB: 'R_crit = 12.8 kΩ · θ_JB ≈ 240 °C/W · 0.35 nH', classS: 'Thin: 10 Ω–300 kΩ · Thick: 10 Ω–5.1 MΩ', severity: 'Square RF/Hybrid', severityTone: 'process', delta: 'Square footprint ideal for RF 50 Ω terminations and hybrid epoxy wire-bonding (Code W); higher power than 0502.' },
+        { category: 'Small Chip (/11–/12)', param: 'M55342/12 · RM0603', spec27: '0.064 × 0.032 in · 100 mW · 50 V max', classB: 'R_crit = 25.0 kΩ · θ_JB ≈ 280 °C/W · 0.38 nH', classS: 'Thin: 10 Ω–470 kΩ · Thick: 1 Ω–10 MΩ', severity: 'Flight Workhorse', severityTone: 'process', delta: 'Top space thin-film workhorse! Watch 40 V Level 1 ceiling above 25 kΩ (1 MΩ hits V_max at just 1.6 mW).' },
+        { category: 'Mid Chip (/03, /06, /10)', param: 'M55342/06 · RM0705', spec27: '0.080 × 0.050 in · 150 mW · 50 V max', classB: 'R_crit = 16.7 kΩ · θ_JB ≈ 200 °C/W · 0.45 nH', classS: 'Thin: 10 Ω–1.0 MΩ · Thick: 1 Ω–15 MΩ', severity: '0805 Footprint', severityTone: 'process', delta: 'Popular military 0805 equivalent (75 mW L1 cap @ +70 °C); check V_max = 50 V (40 V derated) before using on 48 V rails.' },
+        { category: 'Mid Chip (/03, /06, /10)', param: 'M55342/03 · RM1005', spec27: '0.105 × 0.050 in · 200 mW · 75 V max', classB: 'R_crit = 28.1 kΩ · θ_JB ≈ 165 °C/W · 0.55 nH', classS: 'Thin: 10 Ω–1.5 MΩ · Thick: 1 Ω–22 MΩ', severity: 'Higher Voltage', severityTone: 'design', delta: 'Extended 100 mil length bumps V_max to 75 V (60 V L1 cap) while retaining narrow 50 mil width.' },
+        { category: 'Mid Chip (/03, /06, /10)', param: 'M55342/10 · RM1010', spec27: '0.105 × 0.100 in · 500 mW · 75 V max', classB: 'R_crit = 11.25 kΩ · θ_JB ≈ 95 °C/W · 0.65 nH', classS: 'Thin: 10 Ω–2.2 MΩ · Thick: 1 Ω–22 MΩ', severity: 'Power Dense', severityTone: 'test', delta: 'Wide 100 mil square pads double power rating (250 mW L1) with lower θ_JB; moderate CTE stress on FR-4.' },
+        { category: 'Workhorse (/07 D-Prefix)', param: 'D55342/07 · RM1206', spec27: '0.126 × 0.063 in · 250 mW · 100 V max', classB: 'R_crit = 40.0 kΩ · θ_JB ≈ 135 °C/W · 0.72 nH', classS: 'Thin: 10 Ω–2.2 MΩ · Thick: 1 Ω–22 MΩ', severity: 'D55342 Prefix!', severityTone: 'blocker', delta: 'ONLY slash sheet using D55342 prefix (metric RM1206)! Low CTE risk on FR-4 + 80 V L1 cap makes it ideal for 28–50 V buses.' },
+        { category: 'HV / Long (/04–/05)', param: 'M55342/04 · RM1505', spec27: '0.155 × 0.050 in · 150 mW · 125 V max', classB: 'R_crit = 104.2 kΩ · θ_JB ≈ 145 °C/W · 0.85 nH', classS: 'Thin: 10 Ω–3.3 MΩ · Thick: 1 Ω–22 MΩ', severity: 'HV Creepage', severityTone: 'design', delta: '125 V rating (100 V L1) optimizes voltage creepage per mm² on compact HV telemetry dividers.' },
+        { category: 'Large Power (/08–/09)', param: 'M55342/08 · RM2010', spec27: '0.209 × 0.098 in · 800 mW · 150 V max', classB: 'R_crit = 28.1 kΩ · θ_JB ≈ 55 °C/W · 1.40 nH', classS: 'Thin: 10 Ω–4.7 MΩ · Thick: 1 Ω–22 MΩ', severity: 'FR-4 CTE Alert', severityTone: 'blocker', delta: 'High CTE mismatch on −55/+125 °C FR-4 boards; verify thermal-cycle fillet life or parallel two RM1206s.' },
+        { category: 'HV / Long (/04–/05)', param: 'M55342/05 · RM2208', spec27: '0.230 × 0.075 in · 225 mW · 150 V max', classB: 'R_crit = 100.0 kΩ · θ_JB ≈ 90 °C/W · 1.25 nH', classS: 'Thin: 10 Ω–5.1 MΩ · Thick: 1 Ω–22 MΩ', severity: 'FR-4 CTE Alert', severityTone: 'blocker', delta: 'Long HV bleeder package; inspect board warp and thermal cycling cracks closely on organic FR-4 PCBs.' },
+        { category: 'Large Power (/08–/09)', param: 'M55342/09 · RM2512', spec27: '0.259 × 0.124 in · 1,000 mW · 200 V max', classB: 'R_crit = 40.0 kΩ · θ_JB ≈ 35 °C/W · 1.80 nH', classS: 'Thin: 10 Ω–10 MΩ · Thick: 1 Ω–22 MΩ', severity: 'Max CTE / Power', severityTone: 'blocker', delta: 'Needs generous copper pours + solder-joint fatigue qual on FR-4; prefer 2×–4× RM1206 networks for cyclic orbital loads.' }
+      ],
+      inspectionTitle: '1c. Screening, QCI & DPA Inspection Gate Comparison (ER Levels vs. Space Level T)',
+      inspectionCols: ['Gate & Test Method', 'Physical Defect / Stress', 'ER Levels M/P/R/S (Inspection Lot)', 'Space Level T (Prod Lot · Zero Deletions)', 'Engineering & DPA Rationale'],
+      inspectionMatrix: [
+        { phase: 'In-Process / Element', feature: 'Pre-Cap Element Visual & Laser Trim', physicalDelta: 'Overcoat pinholes, irregular kerfs & peeling barrier adhesion', insp27: 'Sample / in-process check; deletions permitted on C/ER', insp981: '100% element & visual inspection with zero test deletions permitted', why: 'Catches sharp micro-cracked laser trim tips before overcoat seals in future hotspot burnouts.' },
+        { phase: 'Group A · Sub 2', feature: 'Thermal Shock (TM 107 · 5× −65/+150 °C)', physicalDelta: 'Al₂O₃ vs. film/glass interface micro-delamination & cold drift', insp27: '100% on ER M/P/R/S (deleted on Level C)', insp981: 'Mandatory 100% per production lot (zero deletions, tight ΔR ±0.1%)', why: 'Exposes unstable trim kerfs and weak wraparound termination adhesion prior to burn-in.' },
+        { phase: 'Group A · Sub 2', feature: '100-hr Power Conditioning & PDA', physicalDelta: 'Infant mortality film defects, hot-spot drift & current crowding', insp27: 'OMITTED on C, M, P, R, S, U, and V! Only STOL sample on Group B', insp981: 'Mandatory 100% 100-hr +70 °C power conditioning (PDA ≤2% + 100% final visual)', why: 'THIS is the single biggest differentiator separating Level S/V from true NASA Level 1 Space Level T!' },
+        { phase: 'Group B · Every Lot', feature: 'Solderability (TM 208) & Solder Heat (TM 210)', physicalDelta: 'Nickel barrier breach, silver leaching, non-wetting SnPb or oxidized pads', insp27: 'Periodic inspection-lot sampling across M/P/R/S', insp981: 'Mandatory production-lot sampling on EVERY flight lot delivered (same for U/V/T)', why: 'Verifies continuous Ni barrier integrity and unoxidized SnPb finish on the exact flight reel.' },
+        { phase: 'Group B · Every Lot', feature: 'TCR (TM 304) & Biased Moisture (TM 106 / 04009)', physicalDelta: 'NiCr galvanic corrosion in 85 °C/85% RH low bias + out-of-spec ppm/°C', insp27: 'Periodic Group B lot verification', insp981: 'Production-lot Group B TCR + biased moisture checks (critical for TaN vs NiCr)', why: '10% P biased moisture attacks unpassivated NiCr orders of magnitude faster than dry thermal testing.' },
+        { phase: 'Group B · Sub 4', feature: 'Terminal Strength & Board Flex (3.21)', physicalDelta: 'Ceramic body cracking or wraparound end-cap peeling under PCB bow', insp27: 'Periodic sample qualification', insp981: 'Production-lot mounted board-flex & terminal shear verification', why: 'Proves termination adhesion survives depaneling strain and vibration.' },
+        { phase: 'Group C & Trace', feature: 'Rated Power Life (TM 108 · 2k/10k hr)', physicalDelta: 'Long-term oxidation, resistor drift & high-temp exposure at +150 °C', insp27: '10,000-hr ER failure-rate maintenance on periodic sample', insp981: '2,000-hr Group C qualification + unbroken wafer-lot/overcoat traceability & outgassing checks', why: 'Validates long-duration EOL WCCA drift bounds (≤0.5% thin film / ≤2% thick film).' }
+      ],
+      caseStudiesTitle: '1e. Real-World Aerospace MIL-PRF-55342 Design & Failure Case Studies',
+      caseStudyFromLabel: 'Defect / Trap Found: ',
+      caseStudyToLabel: 'Corrected Engineering Solution: ',
+      caseStudiesCols: ['Step / Parameter', 'Initial Non-Compliant Selection', 'Corrected MIL-PRF-55342J Action', 'Hardware & Program Impact'],
+      caseStudies: [
+        {
+          tabLabel: 'Case 1: 1 MΩ RM0603 HV V_max Trap',
+          title: 'Case 1: 1.0 MΩ RM0603 Sense Bleeder Fails NASA L1 V_max @ Just 2.0 mW',
+          visual: { src: './assets/res55342_derating_rcrit.svg', title: '1 MΩ RM0603 Crosses Critical Resistance Knee (25 kΩ) Into Voltage-Limited Zone', caption: 'Even at 4% of derated thermal wattage, 45 V violates the 40 V (80% V_max) EEE-INST-002 cap.' },
+          baselineSummary: 'Engineer selected M55342H12B1F00T (RM0603, 1.0 MΩ, 100 mW / 50 V max) across a +45 V solar array monitor, checking only wattage (45² / 1 MΩ = 2.03 mW ≪ 50 mW L1 cap) and missing R_crit = 25 kΩ.',
+          targetSummary: 'Audit flagged 45 V > 40 V (80% of 50 V V_max). Split into two series 499 kΩ RM0603s (22.5 V each, 56% V_max margin) or upgraded to one D55342H07B1F00T (RM1206, V_max = 100 V → 80 V L1 cap).',
+          impacts: [
+            { value: '25 kΩ R_crit', label: 'RM0603 Regime Knee' },
+            { value: '2.0 mW', label: 'Deceptively Tiny Power' },
+            { value: '45 V > 40 V', label: 'Violated L1 V_max Cap' },
+            { value: 'D55342/07', label: '100 V Fix (Zero Risk)' }
+          ],
+          changes: [
+            { tag: 'Voltage Limit', subsystem: 'HV Array Monitor', from27: '1× RM0603 1.0 MΩ @ 45 V (2.0 mW OK, V_max violated).', to981: '2× 499 kΩ RM0603 in series OR 1× D55342/07 (80 V L1 cap).', impact: 'Cleared EEE-INST-002 Level 1 PSDA audit with >40% V margin.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 2: Level S vs. T & Char K Trap',
+          title: 'Case 2: QPL Broker Supplied Thick-Film RuO₂ on "M55342K06B10E0S" ADC Divider',
+          visual: { src: './assets/res55342_pin_decoder.svg', title: 'Characteristic K Allows Thick Film While Level S Skips 100-hr Power Conditioning', caption: 'Both Char K material substitution and Level S vs. Level T screening gap broke ADC gain budget and failed PDR.' },
+          baselineSummary: 'A 16-bit SAR ADC feedback divider called out M55342K06B10E0S thinking K was thin-film and Level S (0.001%/1k hr) meant Space Grade. Supplier delivered high-VCR/noisy RuO₂ thick film with no 100-hr burn-in or lot Group B.',
+          targetSummary: 'Updated BOM to M55342E06B10B0T (Thin-Film TaN Char E ±25 ppm/°C, ±0.1%, Space Level T) forcing mandatory 100-hr power conditioning, PDA ≤2%, <1 ppm/V VCR, and thin-film 1/f noise (-40 dB).',
+          impacts: [
+            { value: '±30→±25 ppm', label: 'Cut VCR & Thermal Drift' },
+            { value: '-15→-40 dB', label: '1/f Current Noise Drop' },
+            { value: '0→100 hr', label: 'Added Space Burn-In' },
+            { value: 'PDA ≤ 2%', label: 'Caught Trim Outliers' }
+          ],
+          changes: [
+            { tag: 'Pedigree', subsystem: 'ADC Precision Divider', from27: 'Ordered Char K (±100) + ER Level S for Level 1 spaceflight.', to981: 'Ordered Thin-Film Char E (±25) + true Space Level T.', impact: 'Met 16-bit EOL WCCA error budget & NASA EEE-INST-002 Level 1.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 3: D55342/07 & Term G AuSn₄',
+          title: 'Case 3: Rejected PO Prefix ("M55342...07") & Brittle AuSn₄ on Reflowed Code G Chips',
+          visual: { src: './assets/res55342_anatomy_film.svg', title: 'Hybrid Termination Code G Dissolved >4 wt% Gold Into SnPb Fillets', caption: 'Direct SnPb reflow on gold-plated G terminations forms brittle AuSn₄ planes.' },
+          baselineSummary: 'Buyer substituted "M55342H07G100ET" (rejected by QPL ERP for wrong M vs. D prefix on /07) and later procured hybrid spare reels with Code G (gold over Ni) for an SMT SnPb reflow line, causing cracked heel fillets after vibe.',
+          targetSummary: 'Enforced automated PIN builder validation: /07 metric RM1206 corrected to D55342H07B100ET (Termination B wraparound SnPb over Ni barrier), eliminating gold embrittlement and PO bounce delays.',
+          impacts: [
+            { value: 'D55342/07', label: 'Only Slash Using Prefix D' },
+            { value: '> 4 wt% Au', label: 'Code G Reflow Embrittled' },
+            { value: 'Code B SnPb', label: 'Proper SMT Wraparound' },
+            { value: '20 Grms', label: 'Random Vibe Pass' }
+          ],
+          changes: [
+            { tag: 'Metallurgy', subsystem: 'RM1206 Ordering & Finish', from27: 'Used M55342/07 prefix & soldered Code G Au chips.', to981: 'Fixed prefix to D55342/07 & mandated Termination Code B.', impact: 'Zero fillet embrittlement fractures or procurement ERP rejects.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 4: Biased NiCr Corrosion & RM2512 CTE',
+          title: 'Case 4: Biased Humidity Open on Unpassivated NiCr & RM2512 Fillet Cracks on FR-4',
+          visual: { src: './assets/res55342_pf_screening_defects.svg', title: '10% Power Moisture Dissolution & 2512 Al₂O₃-to-FR-4 Shear Fatigue', caption: 'Two classic field mechanisms prevented by TaN thin film and smaller parallel RM1206 chips.' },
+          baselineSummary: 'Avionics ground/flight controller suffered open 100 kΩ bias resistors during humid ground checkout (non-hermetic conformal-coated FR-4, 10% biased power) plus solder cracks under 1 W RM2512 current shunts after 400 thermal cycles.',
+          targetSummary: 'Switched precision resistors to self-passivated TaN thin film (qualified to DLA 04009 biased moisture) and replaced single RM2512 shunts with 4× parallel RM1206 (D55342/07) parts distributing heat and halving CTE strain length.',
+          impacts: [
+            { value: 'TaN Thin Film', label: 'Self-Passivating vs ECM' },
+            { value: '6.6→3.2 mm', label: '51% Shorter CTE Length' },
+            { value: '0.25× Stress', label: 'Parallel 4× RM1206 Network' },
+            { value: '2,000 Cyc', label: '−55/+125 °C Life Pass' }
+          ],
+          changes: [
+            { tag: 'Reliability', subsystem: 'Element & Power Shunt', from27: 'Unpassivated NiCr + single rigid RM2512 on FR-4.', to981: 'TaN (DLA 04009 wet-qualified) + 4× parallel RM1206.', impact: 'Survived humid ground testing and 2,000 thermal cycles cleanly.' }
+          ]
+        }
+      ],
+      hasRes55342Calc: true,
       decisionRows: [
-        { scenario: 'Spaceflight precision 10.0 Ω / 10 kΩ network (low TCR & noise)', cite: 'M55342H06B10E0T (Thin-Film ±50 ppm/°C, SnPb, Level T)', phase: 'Spaceflight L1', pitfall: 'Do not substitute Thick-Film K/M or ER Level S without Level T 100-hr conditioning.', action: 'decode', value: 'M55342K06B10E0R' },
-        { scenario: 'High-voltage (>40 V) resistor divider using 0603/0805', cite: 'Series string or larger case (RM1206/2010, V_max 100–200 V) + Thin-Film E/H', phase: 'Design / Derating', pitfall: 'A 1 MΩ RM0603 (V_max = 50 V) violates 80% V_max (40 V) at just 1.6 mW!', action: 'derating', value: 'resistor' },
-        { scenario: 'Hybrid / MCM substrate using conductive silver epoxy or wire bond', cite: 'Termination C or G (Gold over Nickel)', phase: 'Hybrid Assembly', pitfall: 'Never solder C/G directly with SnPb without Au removal—causes AuSn₄ embrittlement.', action: 'guide', value: 'prf55342' },
-        { scenario: 'Magnetometer or low-stray-field sensor front end', cite: 'Termination U (Non-Magnetic SnPb, no Nickel barrier)', phase: 'Specialty Space', pitfall: 'Standard B termination has a ferromagnetic Nickel barrier layer.', action: 'guide', value: 'prf55342' },
-        { scenario: 'Standard military SnPb PCB assembly (non-space)', cite: 'M55342K06BxxxxR (Thick-Film, SnPb, ER Level R/S)', phase: 'High-Rel / Mil', pitfall: 'Verify termination code is B (SnPb), not W/T (pure Sn) if tin-whisker mitigation applies.', action: 'guide', value: 'prf55342' }
+        { scenario: 'Spaceflight precision 10.0 kΩ network (low TCR, low noise & Level 1)', cite: 'M55342H06B10E0T or M55342E06B10B0T (Thin-Film TaN, SnPb B, Space Level T)', phase: 'Spaceflight L1', pitfall: 'Do not substitute Char K thick-film or ER Level S/U/V without 100-hr burn-in.', action: 'decode', value: 'M55342H06B10E0T' },
+        { scenario: 'Order an RM1206 (/07) QPL chip resistor cleanly without ERP rejection', cite: 'D55342E07B9B09R / D55342H07B10E0T (Mandatory D55342 prefix ONLY on /07!)', phase: 'BOM / PO Gen', pitfall: 'Writing M55342...07 triggers QPL cross-ref failures because /07 is metric-coordinated.', action: 'decode', value: 'D55342E07B9B09R' },
+        { scenario: 'High-voltage (>40 V) divider using RM0603/0805 (>R_crit)', cite: 'Series 2× string or D55342/07 RM1206 (100 V max) + Thin-Film E/H', phase: 'Design / Derating', pitfall: '1 MΩ RM0603 (50 V max) violates 80% V_max (40 V) at just 1.6 mW dissipation!', action: 'derating', value: 'resistor' },
+        { scenario: 'Ultra-precision <0.05% / ±0.2 ppm/°C Space Reference (beyond 55342)', cite: 'VPG Bulk Metal® Z-Foil 303133–303138 or FRSM (MIL-PRF-32663)', phase: 'Precision Analog', pitfall: 'MIL-PRF-55342 Char E stops at ±25 ppm/°C and ±0.1% purchase tolerance.', action: 'resmatrix' },
+        { scenario: 'Hybrid / MCM substrate using conductive silver epoxy or gold wire bond', cite: 'Termination C/U (Epoxy) or W (Planar Au wire-bond) — G only if Au epoxy', phase: 'Hybrid Assembly', pitfall: 'Never reflow Code G with SnPb solder without 2-pot dynamic degold (AuSn₄ cracks).', action: 'guide', value: 'prf55342' },
+        { scenario: 'Audit differences between ER Levels M/P/R/S, U/V, and Space Level T', cite: 'MIL-PRF-55342J Group A/B/C Screening Matrix (zero deletions on Level T)', phase: 'Parts Control', pitfall: 'Level U/V adds Prod-Lot Group B yet STILL skips Level T 100-hr power conditioning.', action: 'guide', value: 'prf55342' },
+        { scenario: 'Non-hermetic humid avionics / ground box under low DC bias (10% P)', cite: 'Specify self-passivated TaN thin film or DLA 04009 power-moisture tested lots', phase: 'Rel / Humid Box', pitfall: 'Unpassivated NiCr corrodes open under 10% power biased humidity (TM 106).', action: 'method', std: 'MIL-STD-202', q: '106' }
       ],
       pitfalls: [
-        'Assuming Established Reliability Level S (0.001%/1k hr) includes Space Level T screening—Level T is a distinct QCI/screening tier with mandatory 100-hr power conditioning and 100% ΔR PDA ≤ 2%.',
-        'Ignoring V_max on high-resistance small-case chips (e.g., 100 kΩ–10 MΩ in RM0505/RM0603), where V_max (40–50 V) limits operation long before rated wattage.',
-        'Ordering termination code W or T (pure matte Sn) on SnPb spaceflight/avionics builds, introducing tin-whisker shorting risk.',
-        'Using large RM2010/RM2512 Al₂O₃ chips on high-CTE FR-4 boards without thermal-cycling fatigue margin or compliant pad geometry.'
+        'Assuming Established Reliability Level S (0.001%/1k hr) or Product Level V satisfies Space Level T—Level T alone mandates 100% 100-hr power conditioning, PDA ≤2%, 100% precap/final visual, and zero test deletions.',
+        'Ordering "M55342...07" for RM1206: MIL-PRF-55342/7 is the ONLY slash sheet that strictly requires the D55342 prefix (M55342 applies to /01–/06 and /08–/12).',
+        'Ignoring R_crit = V_max² / P_70 on high-resistance small chips (e.g., 100 kΩ–10 MΩ RM0603), where V_max (50 V → 40 V L1 cap) limits operation long before rated wattage.',
+        'Specifying Characteristic K (±100 ppm/°C) on low-noise/precision dividers and unintentionally receiving RuO₂ thick-film parts with high 1/f noise and negative VCR.',
+        'Soldering Code G (Au/Ni) or Code C/U (hybrid epoxy) terminations directly onto SnPb boards—Code G forms brittle AuSn₄ unless dynamically degolded twice, and C/U leach/fail wetting.',
+        'Permitting matte pure-Sn finishes (older W/T solder finishes) instead of SnPb (≥3% Pb) Code B on spaceflight assemblies, introducing tin-whisker shorting risks.',
+        'Relying on still-air convective wattage tables in vacuum spaceflight (>90% of chip heat exits through PCB solder pads; T_film = T_pad + P·θ_JB).',
+        'Mounting rigid large Al₂O₃ RM2010/RM2208/RM2512 bodies on high-CTE FR-4 boards across −55/+125 °C cycles without checking fillet fatigue (parallel smaller RM1206s instead!).',
+        'Overlooking biased moisture dissolution on unpassivated NiCr thin film or short-pulse trim-kerf overheating above MIL-PRF-55342 §6.7 STOL limits.'
       ]
     },
     {

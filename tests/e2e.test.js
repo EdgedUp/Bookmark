@@ -286,7 +286,33 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.tutorialBenchmarks = document.querySelectorAll('#tutorialBody .tutorial-benchmark').length;
       out.tutorialQuizCards = document.querySelectorAll('#tutorialBody .tutorial-quiz-card').length;
       document.querySelector('.tutorial-tab[data-tutorial="prf55342-deep-dive"]').click();
+      await waitForEl('#res55342CalcWrap .dpam-calc-card');
       out.tutorial55342Cards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
+      out.res55342BodyText = document.getElementById('tutorialBody')?.textContent || '';
+      out.res55342HasUndefined = /\bundefined\b/i.test(out.res55342BodyText);
+      out.res55342PfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.res55342CaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
+      out.res55342CmpRows = document.querySelectorAll('#tutorialBody .tutorial-delta-table tbody tr').length;
+      out.res55342EmptyCells = Array.from(document.querySelectorAll('#tutorialBody table tbody td'))
+        .filter((td) => td.textContent.trim().length === 0).length;
+      out.res55342CalcMounted = Boolean(document.querySelector('#res55342CalcWrap .dpam-calc-card'));
+      out.res55342CalcSvg = Boolean(document.querySelector('#res55342CalcWrap svg.dpam-step-svg'));
+      const resModeCount = document.querySelectorAll('#res55342CalcWrap .tutorial-delta-pill').length;
+      out.res55342ModeCount = resModeCount;
+      let resAllModeSvgs = true;
+      for (let i = 0; i < resModeCount; i += 1) {
+        const pills = document.querySelectorAll('#res55342CalcWrap .tutorial-delta-pill');
+        if (pills[i]) pills[i].click();
+        await sleep(30);
+        const modeTxt = document.querySelector('#res55342CalcWrap')?.textContent || '';
+        if (!document.querySelector('#res55342CalcWrap svg.dpam-step-svg') || /\bundefined\b/i.test(modeTxt)) {
+          resAllModeSvgs = false;
+        }
+      }
+      out.res55342AllModesHaveSvg = resAllModeSvgs;
+      const resImgs = Array.from(document.querySelectorAll('#tutorialBody img'));
+      await Promise.all(resImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
+      out.res55342ImgsLoaded = resImgs.length >= 4 && resImgs.every((img) => img.complete && img.naturalWidth > 0);
       document.querySelector('.tutorial-tab[data-tutorial="tantalum-capacitors"]').click();
       out.tutorialTantalumCards = document.querySelectorAll('#tutorialBody .tutorial-card').length;
       document.querySelector('.tutorial-tab[data-tutorial="ceramic-mlcc"]').click();
@@ -1583,6 +1609,17 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.tutorialBenchmarks, 4);
     assert.equal(result.tutorialQuizCards, 0);
     assert.equal(result.tutorial55342Cards, 6);
+    assert.equal(result.res55342HasUndefined, false);
+    assert.equal(result.res55342PfCards, 4);
+    assert.equal(result.res55342CaseTabs, 4);
+    assert.equal(result.res55342CmpRows, 12);
+    assert.equal(result.res55342EmptyCells, 0);
+    assert.equal(result.res55342CalcMounted, true);
+    assert.equal(result.res55342CalcSvg, true);
+    assert.equal(result.res55342ModeCount, 4);
+    assert.equal(result.res55342AllModesHaveSvg, true);
+    assert.equal(result.res55342ImgsLoaded, true);
+    assert.match(result.res55342BodyText, /D55342\/07/);
     assert.equal(result.tutorialTantalumCards, 6);
     assert.equal(result.tutorialMlccCards, 6);
     assert.equal(result.mlccPfCards, 2);
