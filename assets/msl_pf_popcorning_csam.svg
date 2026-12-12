@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="J-STD-020 Moisture Sensitivity Popcorning Delamination vs Properly Baked PEM">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">J-STD-020 &amp; J-STD-033 · MOISTURE INGRESS, STEAM EXPANSION &amp; POPCORNING</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Properly Dried Package (Intact Die/Paddle) vs. Reflow Popcorning Delamination</text>
+
+  <!-- PASS -->
+  <rect x="20" y="70" width="370" height="330" rx="10" fill="#064e3b" fill-opacity="0.22" stroke="#10b981" stroke-width="2"/>
+  <rect x="20" y="70" width="370" height="34" rx="10" fill="#065f46"/>
+  <text x="36" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✓ PASS · WITHIN FLOOR LIFE OR PROPERLY BAKED</text>
+
+  <!-- PEM Cross Section (Pass) -->
+  <rect x="65" y="132" width="280" height="118" rx="6" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+  <!-- Paddle -->
+  <rect x="115" y="196" width="180" height="14" fill="#94a3b8"/>
+  <!-- Die Attach & Die -->
+  <rect x="130" y="188" width="150" height="8" fill="#10b981"/>
+  <rect x="136" y="160" width="138" height="28" fill="#38bdf8" stroke="#0284c7"/>
+  <!-- Leads & Bond wires -->
+  <rect x="42" y="198" width="44" height="10" fill="#cbd5e1"/>
+  <rect x="324" y="198" width="44" height="10" fill="#cbd5e1"/>
+  <path d="M 148 160 Q 112 135 80 198" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <path d="M 262 160 Q 298 135 330 198" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <text x="155" y="178" fill="#0f172a" font-family="system-ui, sans-serif" font-size="11" font-weight="700">SILICON DIE</text>
+  <text x="152" y="232" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="11" font-weight="700">ZERO DELAMINATION</text>
+
+  <text x="36" y="290" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Dry Handling: Open-bag time &lt; MSL limit (&lt;5% RH dry cabinet)</text>
+  <text x="36" y="313" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• C-SAM Acoustic Image: Clean paddle &amp; mold interface post-reflow</text>
+  <text x="36" y="336" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Bond Wires &amp; Die Attach: Zero shear stress or steam voids</text>
+  <text x="36" y="359" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">✓ Passes 3× reflow J-STD-020 sensitivity verification cleanly</text>
+
+  <!-- FAIL -->
+  <rect x="410" y="70" width="370" height="330" rx="10" fill="#7f1d1d" fill-opacity="0.22" stroke="#ef4444" stroke-width="2"/>
+  <rect x="410" y="70" width="370" height="34" rx="10" fill="#991b1b"/>
+  <text x="426" y="92" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✕ FAIL · STEAM VAPOR PRESSURE ("POPCORNING")</text>
+
+  <!-- PEM Cross Section (Fail) -->
+  <path d="M 455 132 L 735 132 L 735 245 Q 595 266 455 245 Z" fill="#1e293b" stroke="#ef4444" stroke-width="2"/>
+  <rect x="505" y="196" width="180" height="14" fill="#94a3b8"/>
+  <!-- Steam Void / Delamination under paddle -->
+  <ellipse cx="595" cy="222" rx="86" ry="12" fill="#ef4444" fill-opacity="0.7" stroke="#fca5a5"/>
+  <text x="540" y="226" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">STEAM PRESSURE VOID</text>
+  <!-- Crack propagating down-right -->
+  <polyline points="638,229 656,244 662,256" fill="none" stroke="#fbbf24" stroke-width="3"/>
+  <rect x="520" y="188" width="150" height="8" fill="#f59e0b"/>
+  <rect x="526" y="160" width="138" height="28" fill="#38bdf8" stroke="#ef4444"/>
+  <!-- Lifted/Broken Bond Wire -->
+  <path d="M 538 160 Q 505 130 475 198" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <path d="M 652 152 Q 685 130 715 198" fill="none" stroke="#ef4444" stroke-dasharray="4 3" stroke-width="2"/>
+  <text x="642" y="150" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="10" font-weight="700">BALL LIFT ✕</text>
+
+  <text x="426" y="290" fill="#fecaca" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Reflow &gt;215 °C Flash Vapor: Moisture expands ~1,000× at paddle</text>
+  <text x="426" y="313" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Package Crack &amp; Wire Break: Cracks reach leads; lifts bonds</text>
+  <text x="426" y="336" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• C-SAM Rejection: Bright red phase-inverted interface delamination</text>
+  <text x="426" y="359" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">✕ MUST BAKE PER J-STD-033 (DO NOT EXCEED AIR-OXIDATION CAP)</text>
+</svg>

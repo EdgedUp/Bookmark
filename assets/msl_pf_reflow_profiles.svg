@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="J-STD-001ES SnPb Reflow Profile vs High-Temp SAC305 Mixed Alloy Risk">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">J-STD-001ES (SPACE ADDENDUM) &amp; GEIA-STD-0006 · REFLOW THERMAL PROFILES</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Sn63Pb37 Flight Reflow Profile (215–225 °C) vs. Mixed-Alloy / Over-Bake Risks</text>
+
+  <!-- Left Chart: Reflow Curves -->
+  <rect x="20" y="70" width="465" height="330" rx="10" fill="#1e293b" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="38" y="96" fill="#e0f2fe" font-family="system-ui, sans-serif" font-size="13" font-weight="700">REFLOW PEAK TEMPERATURE &amp; TIME ABOVE LIQUIDUS (TAL)</text>
+
+  <!-- Axes -->
+  <line x1="72" y1="322" x2="455" y2="322" stroke="#64748b" stroke-width="2"/>
+  <line x1="72" y1="120" x2="72" y2="322" stroke="#64748b" stroke-width="2"/>
+  <text x="24" y="135" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">260°C</text>
+  <text x="24" y="185" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">220°C</text>
+  <text x="24" y="220" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="10.5">183°C</text>
+  <text x="24" y="275" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">150°C</text>
+  <text x="200" y="344" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Reflow Time (Ramp ≤ 3 °C/s · Soak · TAL 45–75 s)</text>
+
+  <!-- Liquidus line -->
+  <line x1="72" y1="216" x2="455" y2="216" stroke="#38bdf8" stroke-dasharray="5 4"/>
+
+  <!-- Pb-Free Curve (Danger / Mixed Trap) -->
+  <path d="M 74 318 Q 140 250 210 236 T 305 136 Q 330 128 355 170 L 445 300" fill="none" stroke="#ef4444" stroke-width="3" stroke-dasharray="6 3"/>
+  <text x="255" y="124" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11" font-weight="700">SAC305 Pb-Free Peak: 245–260 °C (3× Steam Force)</text>
+
+  <!-- SnPb Flight Curve (Pass) -->
+  <path d="M 74 318 Q 145 256 215 248 T 305 184 Q 325 178 350 220 L 445 314" fill="none" stroke="#10b981" stroke-width="3.5"/>
+  <text x="278" y="206" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Sn63Pb37 Peak: 215–225 °C ✓</text>
+
+  <text x="38" y="376" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="11.5">• Mixing SAC305 BGA balls at SnPb 215 °C peak leaves uncollapsed cold joints!</text>
+
+  <!-- Right Panel: Key Control Rules -->
+  <rect x="500" y="70" width="280" height="330" rx="10" fill="#1e293b" fill-opacity="0.7" stroke="#10b981" stroke-width="1.5"/>
+  <rect x="500" y="70" width="280" height="34" rx="10" fill="#065f46"/>
+  <text x="515" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="13" font-weight="700">J-STD-001ES REFLOW &amp; CLEAN GATES</text>
+
+  <text x="516" y="132" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">1. Pure-Sn / Pb-Free Guardrail</text>
+  <text x="516" y="150" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">≥ 3% Pb in solder &amp; hot solder dip finish</text>
+  <text x="516" y="166" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">or re-ball BGA before flight assembly.</text>
+
+  <text x="516" y="198" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">2. Baking vs. Dry-Cabinet Rule</text>
+  <text x="516" y="216" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">Avoid excess 125 °C air bakes (IMC</text>
+  <text x="516" y="232" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">growth causes non-wetting). Use N₂</text>
+  <text x="516" y="248" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">or &lt;5% RH dry cabinet storage.</text>
+
+  <text x="516" y="280" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">3. Flux Cleanliness &amp; SIR</text>
+  <text x="516" y="298" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">100% wash &amp; ROSE / Ion Chrom +</text>
+  <text x="516" y="314" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="11.5">SIR ≥ 10⁸ Ω (no blind no-clean trust).</text>
+
+  <text x="516" y="348" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">4. Thermal Pad X-Ray Limit</text>
+  <text x="516" y="366" fill="#fde68a" font-family="system-ui, sans-serif" font-size="11.5">BGA / QFN solder void &lt;25%–30% max.</text>
+</svg>

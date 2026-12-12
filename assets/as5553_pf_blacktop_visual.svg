@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="AS6171 External Visual and Blacktopping Detection Pass vs Fail">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">SAE AS6171/2 &amp; /3 · EXTERNAL VISUAL, SOLVENT &amp; BLACKTOPPING</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700">Authentic Laser-Etched Mold Compound vs. Blacktopped &amp; Remarked Package</text>
+
+  <!-- PASS Panel -->
+  <rect x="20" y="70" width="370" height="330" rx="10" fill="#064e3b" fill-opacity="0.22" stroke="#10b981" stroke-width="2"/>
+  <rect x="20" y="70" width="370" height="34" rx="10" fill="#065f46"/>
+  <text x="36" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✓ PASS · AUTHENTIC OCM MOLD &amp; MARKING</text>
+
+  <!-- IC Package Top View (Pass) -->
+  <rect x="95" y="128" width="220" height="125" rx="6" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+  <circle cx="115" cy="148" r="8" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="145" y="162" fill="#e2e8f0" font-family="ui-monospace, monospace" font-size="13" font-weight="700">5962R9957001VXC</text>
+  <text x="145" y="184" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="11">LOT: 2614A  DC:2614</text>
+  <text x="145" y="204" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">OCM QML-V  PHILLIPS</text>
+  <!-- Leads -->
+  <g fill="#94a3b8">
+    <rect x="115" y="114" width="10" height="14"/><rect x="145" y="114" width="10" height="14"/>
+    <rect x="175" y="114" width="10" height="14"/><rect x="205" y="114" width="10" height="14"/>
+    <rect x="235" y="114" width="10" height="14"/><rect x="265" y="114" width="10" height="14"/>
+    <rect x="115" y="253" width="10" height="14"/><rect x="145" y="253" width="10" height="14"/>
+    <rect x="175" y="253" width="10" height="14"/><rect x="205" y="253" width="10" height="14"/>
+    <rect x="235" y="253" width="10" height="14"/><rect x="265" y="253" width="10" height="14"/>
+  </g>
+  <!-- Callouts Pass -->
+  <text x="36" y="294" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Mold Surface: Uniform fine silica grain &amp; crisp Pin-1 dimple</text>
+  <text x="36" y="316" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Acetone &amp; Dynasolve Swab: Zero ink transfer or resin softening</text>
+  <text x="36" y="338" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Leads: Coplanar uniform plating; zero re-tinned bridge dross</text>
+  <text x="36" y="360" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">✓ Matches OCM Certificate of Conformance lot/date code</text>
+
+  <!-- FAIL Panel -->
+  <rect x="410" y="70" width="370" height="330" rx="10" fill="#7f1d1d" fill-opacity="0.22" stroke="#ef4444" stroke-width="2"/>
+  <rect x="410" y="70" width="370" height="34" rx="10" fill="#991b1b"/>
+  <text x="426" y="92" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✕ FAIL · BLACKTOPPED &amp; SANDED COUNTERFEIT</text>
+
+  <!-- IC Package (Fail) -->
+  <rect x="485" y="128" width="220" height="125" rx="6" fill="#090d16" stroke="#ef4444" stroke-width="2"/>
+  <!-- Sanding / Blacktop texture overlay -->
+  <rect x="492" y="135" width="206" height="111" rx="3" fill="#18181b" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1.5"/>
+  <line x1="495" y1="145" x2="690" y2="145" stroke="#52525b" stroke-width="1" stroke-dasharray="6 4"/>
+  <line x1="495" y1="236" x2="690" y2="236" stroke="#52525b" stroke-width="1" stroke-dasharray="6 4"/>
+  <circle cx="507" cy="150" r="8" fill="#27272a" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="530" y="165" fill="#fca5a5" font-family="ui-monospace, monospace" font-size="13" font-weight="700">5962R9957001VXC</text>
+  <text x="530" y="186" fill="#f87171" font-family="ui-monospace, monospace" font-size="11">LOT: 1844X  (SMEARED)</text>
+  <rect x="598" y="196" width="84" height="22" rx="4" fill="#991b1b" stroke="#f87171"/>
+  <text x="605" y="211" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">BLACKTOP COAT</text>
+  <g fill="#fbbf24">
+    <rect x="505" y="114" width="10" height="14"/><rect x="535" y="114" width="10" height="14"/>
+    <rect x="565" y="114" width="10" height="14"/><rect x="595" y="114" width="10" height="14"/>
+    <rect x="625" y="114" width="10" height="14"/><rect x="655" y="114" width="10" height="14"/>
+    <rect x="505" y="253" width="10" height="14"/><rect x="535" y="253" width="10" height="14"/>
+    <rect x="565" y="253" width="10" height="14"/><rect x="595" y="253" width="10" height="14"/>
+    <rect x="625" y="253" width="10" height="14"/><rect x="655" y="253" width="10" height="14"/>
+  </g>
+  <text x="426" y="294" fill="#fecaca" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Blacktop Edge &amp; Gloss Shift: Epoxy film peels on scrape test</text>
+  <text x="426" y="316" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Heated Acetone Swab: Ink dissolves; exposes sanding grooves</text>
+  <text x="426" y="338" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Pin-1 Dimple Too Shallow: Filled with over-coating resin</text>
+  <text x="426" y="360" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">✕ QUARANTINE LOT · FILE GIDEP &amp; ERAI ALERT</text>
+</svg>

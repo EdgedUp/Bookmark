@@ -5515,9 +5515,12 @@
       headline: 'Spotting remarked/blacktopped parts, broker risks, AS6171 inspection methods & GIDEP reporting',
       intro: 'Obsolete mil-spec parts and long lead times drive programs toward independent brokers—where remarked, blacktopped, salvaged, or cloned parts enter the supply chain. SAE AS5553 (management) and AS6171 (test methods) define the aerospace defense-in-depth framework.',
       principles: [
-        { label: 'Traceability First (QML/QPL & Franchised)', detail: 'Buying directly from the OCM/OEM or franchised/authorized distributors with full CoC traceability eliminates >99% of counterfeit exposure.' },
-        { label: 'Blacktopping & Remarking Indicators', detail: 'Counterfeiters sand off original markings, coat packages in black epoxy ("blacktopping"), and laser-etch fake date/lot codes—leaving mismatched textures, sanding scratches, or acetone-soluble ink.' },
-        { label: 'AS6171 Multi-Tier Verification', detail: 'When non-franchised sourcing is unavoidable, AS6171 combines External Visual, Solvent/Scrape, XRF (lead finish), X-Ray (die/leadframe consistency), CSAM, and Decapsulation (die markings).' }
+        { label: 'Traceability First (AS5553 / AS6081 / DFARS 252.246-7007)', detail: 'Procuring directly from the Original Component Manufacturer (OCM), DLA QML/QPL sources, or franchised/authorized distributors with unbroken OCM Certificate of Conformance (CoC) traceability eliminates >99% of counterfeit exposure. Independent broker buys trigger elevated AS6171 risk levels and formal MRB/customer authorization.' },
+        { label: 'External Visual & Blacktopping Indicators (AS6171/2)', detail: 'Counterfeiters harvest used/rejected devices, grind/sand off original laser marks, spray or transfer-mold opaque black epoxy ("blacktopping"), and re-etch forged date/lot codes. Microscopy at 20–40× exposes directional sanding grooves, filled shallow Pin-1 dimples, uneven glossy sheen, and hot-dipped lead bridges.' },
+        { label: 'Heated Solvent Swabbing & Scrape Hardness (AS6171/3)', detail: 'Cold acetone wipes remove cheap ink over-stamps, whereas modern cured blacktop epoxy requires heated acetone/Dynasolve swabbing plus micro-scrape probing under stereo optics to lift thin resin coats and uncover sanded mold surfaces underneath.' },
+        { label: 'XRF Alloy Verification & 2-Axis X-Ray Consistency (AS6171/4 & /5)', detail: 'Non-destructive X-Ray Fluorescence (XRF) measures lead plating chemistry—catching pure 100% matte Sn or SAC305 on parts marked as QML SnPb (≥3% Pb) or unmasking nickel-repaired pins. Real-time 2-axis X-ray flags mixed die sizes, shifted paddles, swept wires, or empty dummy packages inside a "single lot."' },
+        { label: 'C-SAM Acoustics & Acid Decapsulation Die Audit (AS6171/6 & /7)', detail: 'C-SAM detects mold-compound delamination and reflow-stressed salvaged dies, while acid decapsulation (or ceramic delid) verifies silicon truth: die copyright year, OCM logo, mask revision, pad metallization, and gold vs. substituted copper wire must match a known-good OCM golden sample.' },
+        { label: 'Curve-Trace, 3-Temp Screening & Zero-Return Quarantine (GIDEP)', detail: 'Because counterfeiters remark commercial 0–70 °C silicon into QML-V RHA packages, pin-to-pin I–V curve-trace and full −55/+25/+125 °C ATE screening are essential. Crucially, NEVER return confirmed/suspect counterfeits to a broker for refund—Federal law/AS5553 requires locked quarantine and GIDEP / ERAI reporting.' }
       ],
       keyNumbers: [
         { value: 'AS5553 + AS6171', label: 'Avoidance & Test Standards' },
@@ -5525,53 +5528,207 @@
         { value: 'GIDEP / ERAI', label: 'Mandatory Suspect Reporting' },
         { value: '0 Returns to Broker', label: 'Quarantine Confirmed Fakes' }
       ],
+      visualGallery: [
+        {
+          src: './assets/as5553_pf_blacktop_visual.svg',
+          tag: 'Visual & Blacktop',
+          title: 'Authentic Laser-Etched Mold Compound vs. Blacktopped & Remarked Package (AS6171/2 & /3)',
+          caption: 'Microscopic comparison showing uniform silica-filled mold finish & crisp Pin-1 dimple vs. smeared laser code, blacktop film edge, and filled Pin-1 cavity.'
+        },
+        {
+          src: './assets/as5553_pf_xrf_xray.svg',
+          tag: 'XRF & X-Ray Lot',
+          title: 'Authentic Sn63Pb37 + Uniform Die Lot vs. Pure-Sn Remarked / Mixed-Die Reel (AS6171/4 & /5)',
+          caption: 'XRF spectra confirming 37% Pb vs. disguised 100% pure Sn, paired with 2-axis X-ray screening catching mixed dies and empty dummy packages.'
+        },
+        {
+          src: './assets/as5553_pf_decap_die.svg',
+          tag: 'Acid Decap Die',
+          title: 'Verified OCM Silicon Die Copyright vs. Commercial Die / Sanded Mask Counterfeit (AS6171/7)',
+          caption: 'Die microscope check matching authentic OCM mask copyright & pad ring against unrelated commercial clones stripped of radiation-hardened lineage.'
+        }
+      ],
+      passFailTitle: '1a-ii. Visual & Laboratory Pass / Fail Criteria — AS6171 Authentication Gates',
+      passFailPlates: [
+        {
+          category: 'Visual & Solvent',
+          clause: 'SAE AS6171/2 & AS6171/3',
+          fabOrigin: 'External Microscopy & Heated Solvent Probe',
+          src: './assets/as5553_pf_blacktop_visual.svg',
+          title: 'Pass / Fail: Authentic OCM Mold Marking vs. Blacktopped Counterfeit',
+          passCriteria: 'Uniform silica texture, crisp full-depth Pin-1 eject dimple, coplanar unbridged leads, and zero ink transfer or resin softening under acetone/Dynasolve.',
+          failCriteria: 'Directional sanding marks around mold perimeter, shallow filled Pin-1 dimple, matte paint peeling on scrape test, or mismatched date/lot font kerf.'
+        },
+        {
+          category: 'XRF & 2-Axis X-Ray',
+          clause: 'SAE AS6171/4 & AS6171/5',
+          fabOrigin: 'Elemental Lead Finish & Internal Geometry Check',
+          src: './assets/as5553_pf_xrf_xray.svg',
+          title: 'Pass / Fail: XRF SnPb Confirmation & Uniform Lot X-Ray Signature',
+          passCriteria: 'XRF confirms 3–40 wt% Pb across tested pins matching SMD/QPL spec; 2-axis X-ray shows 100% identical die size, leadframe paddle, and intact bond loops.',
+          failCriteria: '0% Pb (pure Sn or SAC) on a "SnPb" mil-spec part, heavy Ni contamination from re-tinning, mixed die footprints across sample reel, or empty dummy cavity.'
+        },
+        {
+          category: 'Die Verification',
+          clause: 'SAE AS6171/7 (Delid / Decap)',
+          fabOrigin: 'Acid Decapsulation & Optical Mask Comparison',
+          src: './assets/as5553_pf_decap_die.svg',
+          title: 'Pass / Fail: OCM Die Copyright & Topology vs. Commercial Remarked Clone',
+          passCriteria: 'Decapped die reveals crisp OCM logo, matching part family, copyright year consistent with lot date code, golden-die pad topology, and intact Au/Al wires.',
+          failCriteria: 'Unrelated vendor die/copyright, abraded or acid-etched die corner markings, Cu bond wire in a mil-spec SMD part, or older die year-code than package DC.'
+        }
+      ],
       families: [
         {
-          title: 'External Visual, Acetone/Solvent & XRF Screening',
+          title: 'Trusted Supply-Chain Auditing (AS5553 / AS6081 / DFARS)',
           methods: [
+            { label: 'Failure-Test Matcher (Counterfeit)', action: 'matcher', value: 'counterfeit' },
+            { label: 'DLA Authority & QML Rules', action: 'authority' }
+          ],
+          stress: 'Verifies unbroken Certificate of Conformance (CoC), QML/QPL qualification status, and OCM warranty authorization before purchase order release.',
+          catches: 'Forged broker paperwork, manipulated Excel lot-code certificates, and "rebuilt" gray-market reels stitched from dead e-waste stocks.',
+          whenToUse: 'Mandatory procurement gate for every line item; isolate any non-franchised broker buy behind formal Engineering Approval & AS6171 Level 3/4 test plans.'
+        },
+        {
+          title: 'External Visual, Solvent Permanency & Scrape (AS6171/2 & /3)',
+          methods: [
+            { label: '883 TM 2009 (External Visual)', action: 'method', std: 'MIL-STD-883', q: '2009' },
             { label: 'Failure-Test Matcher (Counterfeit)', action: 'matcher', value: 'counterfeit' }
           ],
-          stress: 'Microscopic surface inspection (20–40×), acetone/mineral-spirit swab, heated-solvent blacktop test, and X-Ray Fluorescence (XRF) elemental analysis.',
-          catches: 'Blacktopped epoxy coats, remarked date codes, and unexpected pure-Sn or Pb-free finishes on parts claiming SnPb.',
-          whenToUse: 'Minimum gate for any suspect or broker-sourced lot before board assembly.'
+          stress: '20–40× optical stereo inspection, heated solvent (acetone / Dynasolve 180) rub tests, and micro-hardness scraping across top and underside mold surfaces.',
+          catches: 'Sanded faces, over-sprayed epoxy blacktopping, ghosted earlier markings, reflow solder bumps left on pulled leads, and fake Pin-1 ejector marks.',
+          whenToUse: '100% baseline screening gate (Level 1/2/3/4) on all suspect or non-authorized lots prior to destructive sampling.'
         },
         {
-          title: 'X-Ray, CSAM & Decapsulation (Die Verification)',
+          title: 'XRF Elemental Plating & Real-Time X-Ray Consistency (AS6171/4 & /5)',
           methods: [
-            { label: '883 TM 2012 (X-Ray)', action: 'method', std: 'MIL-STD-883', q: '2012' }
+            { label: '883 TM 2012 (X-Ray)', action: 'method', std: 'MIL-STD-883', q: '2012' },
+            { label: 'BOM Risk Auditor', action: 'bom' }
           ],
-          stress: 'Internal die-size/wire-bond geometry comparison, acoustic delamination scan (CSAM), and acid decapsulation.',
-          catches: 'Mixed dies inside identical packages, missing dies (empty packages), and commercial dies remarked as QML-V.',
-          whenToUse: 'Mandatory under AS6171 for high-risk/flight parts procured outside authorized channels.'
+          stress: 'Non-destructive XRF measures Sn/Pb/Bi/Cu/Ag finish thickness and alloy ratio; 2-axis X-ray compares internal leadframe geometry, paddle holes, and die silhouettes.',
+          catches: 'Pb-free pure Sn commercial dies hot-tinned or remarked as MIL-PRF SnPb, heterogeneous salvaged reels mixing 3–4 sub-lots, and missing/cracked silicon.',
+          whenToUse: 'Mandatory on 100% of suspect lots (X-ray sample or 100% depending on AS6171 Risk Level) to expose internal mismatches non-destructively.'
         },
         {
-          title: 'Electrical Curve-Trace & Full Temperature Verification',
+          title: 'C-SAM Acoustic Delamination & Acid Decap Die Audit (AS6171/6 & /7)',
           methods: [
+            { label: '883 TM 2030 (Ultrasonic C-SAM)', action: 'method', std: 'MIL-STD-883', q: '2030' },
+            { label: '883 TM 2010 (Internal Visual)', action: 'method', std: 'MIL-STD-883', q: '2010' }
+          ],
+          stress: 'Ultrasonic reflection scan checks mold-to-paddle integrity; fuming nitric/sulfuric acid etching exposes bare silicon die surface and copyright strings.',
+          catches: 'Salvaged desoldered parts weakened by second reflow popcorning, commercial copper bond wires masquerading as gold, and completely wrong/cloned die masks.',
+          whenToUse: 'Destructive AS6171 sample testing (Level 2–4) on non-franchised active ICs and obsolete MIL-STD microcircuits.'
+        },
+        {
+          title: 'Curve-Trace Signature & Full 3-Temp (−55/+25/+125 °C) Electrical Screening',
+          methods: [
+            { label: '883 TM 5004 (Screening)', action: 'method', std: 'MIL-STD-883', q: '5004' },
             { label: '883 TM 1015 (Burn-In)', action: 'method', std: 'MIL-STD-883', q: '1015' }
           ],
-          stress: 'Pin-to-pin I-V curve tracing against a known-good golden unit and -55/+25/+125 °C parametric testing.',
-          catches: 'Wrong silicon die inside an authentic-looking package and commercial-temp parts remarked for military range.',
-          whenToUse: 'Run curve-trace + 3-temp electricals on any broker-sourced active component.'
+          stress: 'Compares pin-by-pin clamping curves and ESD diode signatures against a known-good golden unit, followed by tri-temp DC/AC ATE limits over the full military envelope.',
+          catches: 'Up-marked authentic commercial grade parts (e.g., 0–70 °C LM324 remarked as −55/+125 °C 5962-series), failed speed grades, and hidden ESD-damaged broker stock.',
+          whenToUse: 'Critical when decap proves the OCM family is authentic, because counterfeiters frequently remark temperature/RHA grades within the same die family!'
         },
         {
-          title: 'Quarantine, GIDEP Reporting & Supply-Chain Controls',
+          title: 'Quarantine Disposition, GIDEP / ERAI Alerting & Zero Return Policy',
           methods: [
-            { label: 'Failure-Test Matcher (Counterfeit)', action: 'matcher', value: 'counterfeit' }
+            { label: 'Failure-Test Matcher (Counterfeit)', action: 'matcher', value: 'counterfeit' },
+            { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
           ],
-          stress: 'Receiving quarantine, OCM lot-code verification, and GIDEP / ERAI reporting.',
-          catches: 'Re-circulation of confirmed counterfeit parts back to brokers.',
-          whenToUse: 'Never return confirmed counterfeit parts to a broker for refund; quarantine and file a GIDEP alert.'
+          stress: 'Locked bonded cage quarantine, legal evidence chain-of-custody documentation, GIDEP Suspect/Counterfeit notification (within 60 days per DFARS), and ERAI reporting.',
+          catches: 'Eliminates "boomerang" broker recirculation where rejected lots are quietly refunded and resold to another aerospace contractor.',
+          whenToUse: 'Immediately upon confirming any counterfeit physical, chemical, or die indicator—never ship suspect hardware back to the broker.'
+        }
+      ],
+      comparisonTitle: '1b. SAE AS6171 Inspection Methods & Counterfeit Detection Capability Matrix',
+      comparisonCols: ['AS6171 Method & Tool', 'Destructive?', 'Sample & Scope', 'Primary Counterfeit Defects Caught', 'Engineering Blind Spot & Pairing'],
+      comparisonMatrix: [
+        { category: 'Visual & Dimensions', param: 'AS6171/2 (Ext. Visual)', spec27: 'Non-destructive · 20–40× optical', classB: '100% of lot recommended', classS: 'Sanding marks, bent/re-tinned leads, inconsistent fonts & MSL', severity: 'Baseline Screen', severityTone: 'design', delta: 'Top counterfeiters use laser smoothing & clean transfer molds—visual alone misses >50% of sophisticated clones.' },
+        { category: 'Solvent & Scrape', param: 'AS6171/3 (Heated Solvent)', spec27: 'Semi/Non-destructive on sample', classB: 'Per AS6171 sample plan', classS: 'Blacktop paint, forged epoxy coats & ink transfers', severity: 'Blacktop Catch', severityTone: 'process', delta: 'Always heat solvent/Dynasolve carefully; cold IPA alone fails to dissolve cured epoxy blacktop layers.' },
+        { category: 'Alloy Finish', param: 'AS6171/4 (XRF Spectroscopy)', spec27: 'Non-destructive · <30 s / part', classB: 'Sample or 100% suspect pins', classS: 'Pure 100% Sn / SAC disguised as MIL SnPb (≥3% Pb), Cu/Ni base shifts', severity: 'Finish Verification', severityTone: 'test', delta: 'Cannot tell whether inside silicon die is commercial or QML-V RHA—pair with X-Ray and Decap!' },
+        { category: 'Internal Structure', param: 'AS6171/5 (2-Axis X-Ray)', spec27: 'Non-destructive · Image library', classB: 'Sample to 100% of tray/reel', classS: 'Mixed dies in reel, empty cavities, crushed/swept bond wires', severity: 'Lot Homogeneity', severityTone: 'test', delta: 'Exposes mixed salvaged lots fast, but identical-size commercial dies still look indistinguishable on X-ray.' },
+        { category: 'Acoustic Scan', param: 'AS6171/6 (C-SAM)', spec27: 'Non-destructive · Water bath', classB: 'Sample lots · Dry bake post-scan', classS: 'Salvaged reflow delamination, double-mold interfaces & paddle voids', severity: 'Salvage / PEM', severityTone: 'process', delta: 'Parts submerged in C-SAM deionized water tank MUST be baked per J-STD-033 afterward if still usable.' },
+        { category: 'Die Verification', param: 'AS6171/7 (Delid / Decap)', spec27: 'DESTRUCTIVE (Acid / Plasma)', classB: 'Per risk level (min 2–5 pcs)', classS: 'Wrong vendor die, erased die copyright, Cu wire, forged RHA claim', severity: 'Silicon Proof', severityTone: 'blocker', delta: 'Does NOT verify −55/+125 °C parametric margin or speed bin—authentic family die can still be remarked grade!' },
+        { category: 'Electrical Auth', param: 'AS6171/9 & /10 (Curve / 3-Temp)', spec27: 'Non-destructive (if socketed)', classB: 'Sample curve-trace + 100% 3-temp', classS: 'Up-marked 0–70 °C commercial grades, ESD walk-wounded, cloned I/O', severity: 'Flight Gate', severityTone: 'blocker', delta: 'Only 3-temp testing proves a commercial industrial silicon die was not remarked as −55/+125 °C MIL grade.' }
+      ],
+      inspectionTitle: '1c. Defense-in-Depth Counterfeit Avoidance & Receiving Gates',
+      inspectionCols: ['Supply Phase & Gate', 'Counterfeit Threat Mode', 'Commercial / Low-Rigor Check', 'Aerospace AS5553 / AS6171 Flight Control', 'Engineering & Legal Rationale'],
+      inspectionMatrix: [
+        { phase: 'Approved Source', feature: 'OCM / Franchised Lookup', physicalDelta: 'Independent brokers sell commingled returns, factory scrap & remarked clones', insp27: 'Buy lowest quote from stock search portal', insp981: 'Require OCM direct, DLA QML/QPL, or ECIA/TRUSTED authorized distributor with complete CoC trail', why: 'Prevention costs 0 test budget and stops clones before entering receiving.' },
+        { phase: 'Document Audit', feature: 'Lot/Date Code & CoC Match', physicalDelta: 'Forged PDFs list impossible date codes (e.g., Week 54) or wrong wafer-fab packaging', insp27: 'File broker packing slip in PO folder', insp981: 'Cross-check DC/Lot format, country of origin, and DLA SMD slash-sheet revision with OCM portal', why: 'Catches cloned/doctored CoCs before destructive AS6171 lab hours are spent.' },
+        { phase: 'NDE Inspection', feature: 'Visual + Solvent + XRF + X-Ray', physicalDelta: 'Blacktopped e-waste reels contain mixed years, pure-Sn finishes, and swept wires', insp27: 'Count quantity on shipping bag label', insp981: 'AS6171 Level 3/4 lab screen: 40× visual, heated acetone, XRF alloy (% Pb), and 2-axis X-ray check', why: 'Non-destructively convicts blacktopped, re-tinned, or mixed salvaged lots.' },
+        { phase: 'Destructive & Elec', feature: 'Decap + Curve Trace + 3-Temp', physicalDelta: 'Authentic commercial die inside remarked MIL-PRF package fails cold −55 °C / TID', insp27: 'Room-temp continuity check on bench', insp981: 'Acid decap vs. golden OCM mask photo + I–V curve trace + −55/+25/+125 °C ATE screening', why: 'Defeats both wrong-die counterfeits AND up-marked commercial temp grades.' },
+        { phase: 'MRB Quarantine', feature: 'Lockup & GIDEP Reporting', physicalDelta: 'Returning bad parts for refund allows the broker to resell the lot to another contractor', insp27: 'Issue RMA for credit/replacement', insp981: 'Lock in bonded MRB evidence safe; notify Contracting Officer + file GIDEP & ERAI alert within 60 days', why: 'Required by DFARS 252.246-7007 / AS5553 to protect the entire defense supply base.' }
+      ],
+      caseStudiesTitle: '1e. Real-World AS5553 / AS6171 Counterfeit Interception Case Studies',
+      caseStudyFromLabel: 'Suspicious Lot & Indicator: ',
+      caseStudyToLabel: 'Laboratory Authentication & Disposition: ',
+      caseStudiesCols: ['Step / Test Gate', 'Broker Lot Evidence Found', 'AS6171 Verification Method', 'Disposition & Program Impact'],
+      caseStudies: [
+        {
+          tabLabel: 'Case 1: Blacktopped QML Op-Amp',
+          title: 'Case 1: Blacktopped & Pure-Sn Remarked "5962R9957001VXC" Space Op-Amp',
+          visual: { src: './assets/as5553_pf_blacktop_visual.svg', title: 'Shallow Filled Pin-1 Dimple & Heated-Acetone Ink/Coat Stripping', caption: 'Microscopy uncovered matte blacktop resin over grinding grooves, while XRF registered 0% Pb.' },
+          baselineSummary: 'Broker offered 25 scarce RHA space op-amps ("5962R9957001VXC") with a scanned PDF CoC claiming QML-V origin. Visual look at 40× showed slight Pin-1 dimple shallow fill and bright uniform lead lustre.',
+          targetSummary: 'Heated Dynasolve/acetone stripped forged epoxy coat revealing sanded markings; XRF confirmed 100% pure Sn (0% Pb vs. mandated ≥3% Pb), and acid decap revealed an un-marked commercial die with copper wire!',
+          impacts: [
+            { value: '0% Pb XRF', label: 'Pure-Sn Lead Fraud' },
+            { value: 'Blacktop Coat', label: 'Stripped via Solvent' },
+            { value: 'Cu Wire / Clone', label: 'Non-RHA Commercial Die' },
+            { value: 'GIDEP Filed', label: 'Lot Quarantined Forever' }
+          ],
+          changes: [
+            { tag: 'Lab Auth', subsystem: 'Broker Receiving Gate', from27: 'Accepted scanned broker CoC for scarce 5962R op-amp.', to981: 'Ran AS6171/2–/4 & /7: stripped blacktop, proved 0% Pb & Cu wire.', impact: 'Stopped fake non-RHA commercial silicon from flying on a GEO payload.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 2: Mixed-Die Salvaged EEPROM',
+          title: 'Case 2: Salvaged E-Waste "Single-Lot" Space EEPROM Exposed by XRF & X-Ray',
+          visual: { src: './assets/as5553_pf_xrf_xray.svg', title: '2-Axis X-Ray Exposing Mixed Die Silhouettes & Re-Tinned Leads', caption: 'Laser codes matched across all 40 chips, yet X-ray showed 4 totally different die sizes inside.' },
+          baselineSummary: 'Independent broker tape-and-reel of obsolete rad-tolerant EEPROMs showed pristine laser markings sharing one identical date code (`DC:2412`), passing initial cursory 10× visual inspection.',
+          targetSummary: 'AS6171/5 2-axis X-ray on 10 samples exposed 4 incompatible internal die footprints, 2 snapped internal bond wires, and 1 empty leadframe cavity; AS6171/4 XRF found varying SnPb/SAC ratios pin-to-pin.',
+          impacts: [
+            { value: '4 Die Sizes', label: 'Hidden in 1 Date Code' },
+            { value: '2 Snapped', label: 'Internal Wire Pulls' },
+            { value: '1 Dummy', label: 'Empty Cavity Found' },
+            { value: '100% Caught', label: 'Non-Destructive X-Ray' }
+          ],
+          changes: [
+            { tag: 'X-Ray', subsystem: 'Obsolete Reel Screen', from27: 'Cursory visual inspection matched uniform DC:2412 markings.', to981: '2-axis X-ray + XRF revealed harvested multi-lot e-waste reel.', impact: 'Zero flight boards soldered with damaged salvaged parts.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 3: Up-Marked Commercial Silicon',
+          title: 'Case 3: Authentic OCM Die Up-Marked from Industrial Grade to −55/+125 °C MIL Spec',
+          visual: { src: './assets/as5553_pf_decap_die.svg', title: 'Matched OCM Silicon Mask Required Tri-Temp Screening to Expose Remark', caption: 'Even genuine OCM die copyright cannot expose a commercial temperature-bin remarked as military −55/+125 °C.' },
+          baselineSummary: 'Broker-supplied CAN transceiver passed Visual, Blacktop Solvent, XRF (SnPb confirmed), X-ray uniformity, and even Decapsulation showing the genuine OCM copyright logo!',
+          targetSummary: 'Full AS6171/10 tri-temp electrical test (−55/+25/+125 °C) failed cold-start threshold and rise-time limits on 35% of parts at −55 °C—exposing remarked commercial 0–70 °C silicon harvested before final grade laser mark.',
+          impacts: [
+            { value: 'OCM Die OK', label: 'Passed Visual & Decap' },
+            { value: '35% FAIL', label: 'At −55 °C Cold Test' },
+            { value: 'Up-Marked Bin', label: '0–70 °C Remarked MIL' },
+            { value: 'Saved AIT', label: 'Caught Prior to Thermal Vac' }
+          ],
+          changes: [
+            { tag: 'Tri-Temp ATE', subsystem: 'Silicon Grade Verification', from27: 'Stopped auth after decap confirmed genuine OCM logo.', to981: 'Mandated curve-trace + −55/+25/+125 °C full parametric ATE.', impact: 'Prevented cold-soak bus dropout failures during spacecraft thermal-vac.' }
+          ]
         }
       ],
       decisionRows: [
-        { scenario: 'Verify authenticity of an obsolete broker-sourced IC', cite: 'SAE AS6171 (Visual + Solvent + XRF + X-Ray + Decap + Electrical)', phase: 'Receiving / QA', pitfall: 'Accepting a broker "CoC" without physical/electrical authentication.', action: 'matcher', value: 'counterfeit' },
-        { scenario: 'Suspect counterfeit part discovered in receiving or test', cite: 'Quarantine lot + Report to GIDEP & ERAI', phase: 'Quality / Legal', pitfall: 'Returning suspect parts to the broker (allows re-entry into supply chain).', action: 'matcher', value: 'counterfeit' }
+        { scenario: 'Verify authenticity of an obsolete broker-sourced IC', cite: 'SAE AS6171 (Visual + Solvent + XRF + X-Ray + Decap + 3-Temp Electrical)', phase: 'Receiving / QA', pitfall: 'Accepting a broker "CoC" without physical/electrical authentication.', action: 'matcher', value: 'counterfeit' },
+        { scenario: 'Verify internal die homogeneity & bond wires across a broker reel', cite: 'SAE AS6171/5 & MIL-STD-883 TM 2012 (2-Axis X-Ray)', phase: 'Receiving Lab', pitfall: 'Relying on external visual alone—laser remarking hides mixed e-waste dies.', action: 'method', std: 'MIL-STD-883', q: '2012' },
+        { scenario: 'Audit BOM for high-risk obsolete/single-source parts before broker buying', cite: 'SAE AS5553 Traceability Hierarchy & Franchised Stock Audit', phase: 'BOM Review', pitfall: 'Waiting until SMT kitting to discover a part went EOL without OCM LTB stock.', action: 'bom' },
+        { scenario: 'Verify silicon die copyright & copper vs. gold wire substitution', cite: 'SAE AS6171/7 Decap & MIL-STD-883 TM 2010 Internal Visual', phase: 'Destructive QA', pitfall: 'Stopping testing after decap matches OCM logo without 3-temp ATE verification.', action: 'method', std: 'MIL-STD-883', q: '2010' },
+        { scenario: 'Suspect counterfeit part discovered in receiving or lab test', cite: 'Locked Quarantine + Mandatory GIDEP & ERAI Reporting (AS5553)', phase: 'Quality / Legal', pitfall: 'Returning suspect parts to the broker for refund (re-enters supply chain).', action: 'authority' }
       ],
       pitfalls: [
-        'Returning confirmed counterfeit parts to a broker for a refund instead of quarantining and filing a GIDEP alert.',
-        'Relying solely on external visual inspection—modern laser remarking and blacktopping require X-ray, XRF, and decapsulation.',
-        'Skipping electrical curve-trace or 3-temperature testing on suspect lots.',
-        'Accepting broker-generated "Certificates of Conformance" without OCM/QML traceability.'
+        'Returning confirmed or suspect counterfeit parts to a broker for a refund instead of quarantining them and filing a GIDEP / ERAI alert.',
+        'Relying solely on external visual inspection or cold IPA swabs—modern blacktopping and smooth laser remarking require heated solvent, XRF, X-ray, and decap.',
+        'Assuming a genuine OCM die found in AS6171/7 decapsulation proves military/space qualification—counterfeiters routinely up-mark 0–70 °C or non-RHA silicon of the same family.',
+        'Skipping −55/+25/+125 °C electrical screening and I–V curve-tracing on non-franchised active components.',
+        'Accepting broker-generated PDF "Certificates of Conformance" or unverified trace claims without contacting the OCM or DLA QML.',
+        'Forgetting to check XRF elemental finish: disguised pure 100% tin or Pb-free SAC pins on QML-specified SnPb parts expose assemblies to tin whiskers and mixed-alloy joints.',
+        'Installing C-SAM wet-screened broker parts onto flight boards without post-immersion J-STD-033 baking.'
       ]
     },
     {
@@ -5650,9 +5807,12 @@
       headline: 'MSL 1–6 floor life, popcorning physics, dry-pack baking & J-STD-001 Space Addendum controls',
       intro: 'Plastic-encapsulated parts and polymer/organic packages absorb ambient moisture. During reflow (215–260 °C), trapped water flashes to steam—causing internal delamination ("popcorning") and bond-wire lift. J-STD-020 (classification), J-STD-033 (handling/baking), and J-STD-001 (soldering) prevent these latent assembly defects.',
       principles: [
-        { label: 'MSL 1–6 Floor Life (J-STD-020)', detail: 'MSL 1 = Unlimited; MSL 2 = 1 year; MSL 2A = 4 weeks; MSL 3 = 168 hr; MSL 4 = 72 hr; MSL 5 = 48 hr; MSL 5A = 24 hr; MSL 6 = Bake before use (≤30 °C / 60% RH).' },
-        { label: 'Baking Trade-Offs (J-STD-033)', detail: 'Baking removes moisture (e.g., 125 °C for 24–48 hr or 40 °C dry cabinet <5% RH), but excessive high-temp baking oxidizes leads and grows brittle Cu-Sn intermetallics—degrading solderability.' },
-        { label: 'J-STD-001 Space Addendum (ES)', detail: 'Mandates SnPb or approved alloys, ≥3% Pb (no pure Sn), strict ionic cleanliness/SIR, gold-removal pre-tinning, and 100% Class 3+ inspection.' }
+        { label: 'MSL 1–6 Floor Life (IPC/JEDEC J-STD-020)', detail: 'Rated at ≤30 °C / 60% RH: MSL 1 = Unlimited; MSL 2 = 1 year; MSL 2A = 4 weeks; MSL 3 = 168 hr; MSL 4 = 72 hr; MSL 5 = 48 hr; MSL 5A = 24 hr; MSL 6 = Mandatory Bake-Before-Use. Higher peak classification temperature T_c (245–260 °C Pb-free vs. 220–235 °C SnPb) sharply raises steam-pressure delamination risk.' },
+        { label: 'Popcorning & C-SAM Delamination Physics', detail: 'Ambient moisture diffuses into epoxy mold compound and BT/ABF BGA substrates, condensing along the die paddle and die-attach adhesive. Above 215 °C during reflow, trapped water flashes into steam (~1,000× volume expansion), buckling the leadframe paddle, cracking mold compound, and lifting gold wire-bond balls—seen on C-SAM as red phase-inverted reflections.' },
+        { label: 'Dry-Cabinet Storage vs. 125 °C Bake Trade-Off (J-STD-033)', detail: 'Expired floor life requires baking (e.g., 125 °C for 24–48 hr, 90 °C/<5% RH, or 40 °C/<5% RH dry cabinet), or clock pausing inside <5% RH / ≤10% RH dry cabinets per J-STD-033 Table 7-1. However, repeated 125 °C air-oven bakes oxidize leads, cure/degrade standard plastic carrier reels (>60 °C warpage!), and grow brittle Cu-Sn intermetallics that ruin wettability.' },
+        { label: 'J-STD-001ES Space Alloy & Mixed-Metallurgy Guardrails', detail: 'Space Addendum (ES) forbids pure tin (<3% Pb) terminations to stop tin whiskers. Never blindly mix SAC305 Pb-free BGA balls (217 °C liquidus) onto a Sn63Pb37 reflow profile (215–225 °C peak)—backward assembly can create uncollapsed cold "head-in-pillow" joints unless balls are reballed or thermally verified per GEIA-STD-0006.' },
+        { label: 'Gold Embrittlement & Dynamic Degolding (J-STD-001ES)', detail: 'Dissolving ≥3–4 wt% gold into Sn63Pb37 solder precipitates embrittling AuSn₄ intermetallic needles throughout the fillet, failing −55/+125 °C orbital thermal cycling. Parts with >1.25–2.5 µm Au finish (flatpacks, RF connectors, hermetic leads) require two-step dynamic solder-pot gold removal before board placement.' },
+        { label: 'Ionic Cleanliness, SIR & BGA/QFN X-Ray Acceptance', detail: 'Spaceflight bars unverified "no-clean" flux assumptions: J-STD-001ES demands qualified cleaning, Ion Chromatography + ROSE validation, and ≥10⁸ Ω Surface Insulation Resistance (SIR) per IPC-TM-650 2.6.3.7, plus 100% BGA/QFN X-ray inspection (<25–30% voiding in solder balls and thermal pads).' }
       ],
       keyNumbers: [
         { value: '168 hr (MSL 3)', label: 'Floor Life @ ≤30 °C / 60% RH' },
@@ -5660,55 +5820,223 @@
         { value: '215–225 °C (SnPb)', label: 'Reflow Peak vs 245–260 °C Pb-Free' },
         { value: '≥ 10⁸ Ω (SIR)', label: 'Cleanliness / Flux Residue Check' }
       ],
-      families: [
+      visualGallery: [
         {
-          title: 'MSL Classification, Floor Life & Popcorning',
-          methods: [
-            { label: 'MSL Floor Life Cheat Sheet', action: 'cheatsheet', value: 'msl' },
-            { label: 'Failure-Test Matcher (MSL)', action: 'matcher', value: 'popcorning' }
-          ],
-          stress: 'Reflow peak temperature (215–225 °C SnPb vs. 245–260 °C Pb-free) vaporizing absorbed H₂O at die-attach/leadframe interfaces.',
-          catches: 'Internal mold delamination, cracked dies, and broken bond wires.',
-          whenToUse: 'Track open-bag floor life strictly per J-STD-033; bake or store in <5% RH dry cabinets when expired.'
+          src: './assets/msl_floor_life_cycle.jpg',
+          tag: 'Floor Life Workflow',
+          title: 'J-STD-020 / J-STD-033 Moisture Barrier Bag (MBB), HIC & Dry-Cabinet Loop',
+          caption: 'Opening MBB starts the floor-life timer; monitor HIC spots (10% pink = bake) and pause/reset timers inside <5% RH dry cabinets.'
         },
         {
-          title: 'J-STD-001ES Space Soldering, Cleanliness & SIR',
-          methods: [
-            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' }
-          ],
-          stress: 'Reflow thermal profiles (ramp rate ≤3 °C/s, TAL 45–75 s), flux activation, and Surface Insulation Resistance (SIR) under 85 °C/85% RH.',
-          catches: 'Dendritic growth from uncleaned flux residues and cold/voided solder joints.',
-          whenToUse: 'Follow J-STD-001 Space Addendum for all flight PCBA builds.'
+          src: './assets/msl_pf_popcorning_csam.svg',
+          tag: 'Popcorning CSAM',
+          title: 'Properly Dried PEM Package vs. Reflow Steam Pressure Delamination & Ball Lift',
+          caption: 'Cross-section contrasting intact silicon die/paddle against steam-void buckling, bottom-cracking, and lifted wire bonds at >215 °C.'
         },
         {
-          title: 'Low-Temp Dry-Cabinet Recovery vs. 125 °C Air Baking',
-          methods: [
-            { label: 'MSL Floor Life Cheat Sheet', action: 'cheatsheet', value: 'msl' }
-          ],
-          stress: 'Repeated 125 °C air-oven bakes growing intermetallics and oxidizing Cu/SnPb leadframes.',
-          catches: 'Non-wetting / dewetting leads during SMT reflow.',
-          whenToUse: 'Prefer <5% RH dry-cabinet storage or nitrogen-purged low-temp baking over repeated 125 °C air bakes.'
+          src: './assets/msl_pf_reflow_profiles.svg',
+          tag: 'Reflow & Space Rules',
+          title: 'Sn63Pb37 Flight Reflow Profile (215–225 °C) vs. SAC305 Mixed-Alloy & Over-Bake Traps',
+          caption: 'Temperature-time profiles with ramp ≤3 °C/s, TAL 45–75 s, and J-STD-001ES cleanliness, reballing, and <25–30% X-ray void limits.'
         },
         {
-          title: 'BGA / QFN Voiding & X-Ray Acceptance (IPC-A-610)',
-          methods: [
-            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' }
-          ],
-          stress: 'Outgassing flux volatiles trapped under large thermal-pad QFNs and BGA balls.',
-          catches: '>25–30% solder voiding under BGA/QFN thermal pads causing overheating.',
-          whenToUse: 'Inspect 100% of BGAs/QFNs by X-ray and verify voiding meets IPC-A-610 / J-STD-001ES limits.'
+          src: './assets/jstd001_pf_bga_conformal.jpg',
+          tag: 'BGA X-Ray & Conformal',
+          title: 'J-STD-001ES BGA Collapse, Thermal-Pad Voiding & Conformal Coat Coverage',
+          caption: 'Acceptable symmetrical BGA solder fillets and <25% X-ray voiding vs. head-in-pillow defects, bridged balls, and dewetting under coating.'
         }
       ],
-      decisionRows: [
-        { scenario: 'MSL 3 IC bag opened 10 days ago in a 50% RH lab', cite: 'Floor life (168 hr) expired — bake per J-STD-033 before reflow', phase: 'PCBA Assembly', pitfall: 'Reflowing expired MSL parts causes latent internal delamination.', action: 'cheatsheet', value: 'msl' },
-        { scenario: 'Verify spaceflight soldering & cleanliness requirements', cite: 'J-STD-001 + Space Addendum (J-STD-001ES) & IPC-A-610', phase: 'PCBA Assembly', pitfall: 'Using commercial Class 2 or unverified no-clean flux without SIR data.', action: 'cheatsheet', value: 'ipc' }
+      passFailTitle: '1a-ii. Visual Pass / Fail Criteria — MSL Handling, Popcorning, Reflow & BGA X-Ray',
+      passFailPlates: [
+        {
+          category: 'Dry-Pack & HIC',
+          clause: 'J-STD-033D §3–§4',
+          fabOrigin: 'Receiving & Stockroom Dry-Cabinet Control',
+          src: './assets/msl_floor_life_cycle.jpg',
+          title: 'Pass / Fail: Moisture Barrier Bag (MBB) Seal, HIC Card & Floor-Life Tracking',
+          passCriteria: 'Intact vacuum-sealed MBB with blue (<5% / <10%) Humidity Indicator Card (HIC) spots upon opening; cumulative floor-life log within MSL limit or stored <5% RH.',
+          failCriteria: 'Punctured/re-taped MBB, pink 10% HIC indicator spot upon receipt, or unlogged ambient factory exposure exceeding 24–168 hr before reflow.'
+        },
+        {
+          category: 'Package Integrity',
+          clause: 'J-STD-020 / MIL-STD-883 TM 2030',
+          fabOrigin: 'C-SAM Acoustic & Molded PEM Cross-Section',
+          src: './assets/msl_pf_popcorning_csam.svg',
+          title: 'Pass / Fail: Intact Die/Paddle vs. Reflow Steam Delamination ("Popcorning")',
+          passCriteria: 'Tight C-SAM acoustic coupling across die attach and paddle interface after 3× reflow simulation; zero mold-to-lead delamination or wire lift.',
+          failCriteria: 'Bright phase-inverted red C-SAM echoes around die paddle/lead fingers, package bulge, bottom-side craze cracks, or lifted ball bonds post-reflow.'
+        },
+        {
+          category: 'Reflow Profile',
+          clause: 'J-STD-001ES / GEIA-STD-0006',
+          fabOrigin: 'Oven Profiling, Alloy Purity & Flux Cleanliness',
+          src: './assets/msl_pf_reflow_profiles.svg',
+          title: 'Pass / Fail: Sn63Pb37 Flight Profile vs. Mixed SAC305 & Over-Bake Failure',
+          passCriteria: 'Verified K-type thermocouple board profile (≤3 °C/s ramp, 215–225 °C SnPb peak, 45–75 s TAL), ≥3% Pb solder terminations, washed SIR ≥10⁸ Ω.',
+          failCriteria: 'Unreballed SAC305 BGA run at 215 °C SnPb profile (cold joints), running ≥250 °C peak on SnPb-rated PEMs, or excessive 125 °C air-baked non-wetting leads.'
+        },
+        {
+          category: 'BGA / QFN X-Ray',
+          clause: 'IPC-A-610 / J-STD-001ES',
+          fabOrigin: 'Post-Reflow Radiographic & Conformal Inspection',
+          src: './assets/jstd001_pf_bga_conformal.jpg',
+          title: 'Pass / Fail: BGA Sphere Collapse, Void Area & Conformal Coat Integrity',
+          passCriteria: 'Uniform spherical-oval BGA X-ray shadow, centered aligned balls, void area <25% in single ball (<30% QFN thermal pad), uniform pin-hole-free coat.',
+          failCriteria: 'Uncollapsed "snowman" / head-in-pillow BGA joints, solder voids >25–30% at corner/thermal balls, flux residues beneath BGA, or uncoated sharp lead tips.'
+        }
+      ],
+      families: [
+        {
+          title: 'MSL 1–6 Classification & Floor-Life Timers (J-STD-020 / J-STD-033)',
+          methods: [
+            { label: 'MSL Floor Life Cheat Sheet', action: 'cheatsheet', value: 'msl' },
+            { label: 'Failure-Test Matcher (Popcorning)', action: 'matcher', value: 'popcorning' }
+          ],
+          stress: 'Moisture saturation at 85 °C/85% RH or 30 °C/60% RH followed by 3× reflow thermal shock at classification temperature (T_c = 220–260 °C).',
+          catches: 'Delamination along die attach, Cu leadframe paddle, and top-of-die passivation in QFPs, QFNs, BGAs, and optical couplings.',
+          whenToUse: 'Every plastic IC, discrete PEM, laminate BGA, or moisture-sensitive inductor/oscillator delivered for SMT assembly.'
+        },
+        {
+          title: 'Dry-Cabinet Recovery vs. 125 °C Air-Oven Baking (J-STD-033)',
+          methods: [
+            { label: 'MSL Floor Life Cheat Sheet', action: 'cheatsheet', value: 'msl' },
+            { label: 'BOM Risk Auditor', action: 'bom' }
+          ],
+          stress: 'Long high-temperature oxidation (125 °C air oven consumes solderability life budget via IMC growth and Cu₂O/SnO₂ formation) vs. benign ambient-temperature dehydration (<5% RH dry cabinet or N₂ purge).',
+          catches: 'Dewetted/non-wetting SMT fillets caused by baking sensitive Matte-Sn, NiPdAu, or thin-SnPb parts repeatedly at 125 °C without solderability margin.',
+          whenToUse: 'Use J-STD-033 Tables 4-1 to 4-3 and the built-in interactive MSL Calculator below; prefer <5% RH cabinets or 40 °C low-temp carriers before 125 °C air ovens.'
+        },
+        {
+          title: 'J-STD-001ES Sn63Pb37 Reflow & Mixed SAC305 Reballing (GEIA-STD-0006)',
+          methods: [
+            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' },
+            { label: '883 TM 2003 (Solderability)', action: 'method', std: 'MIL-STD-883', q: '2003' }
+          ],
+          stress: 'Liquidus gap between Sn63Pb37 paste (183 °C) and Pb-free SAC305 BGA spheres (217 °C) plus high-peak backward-compatible reflow thermal shock on PCB laminate z-axis expansion.',
+          catches: 'Head-in-Pillow (HiP) open-after-thermal-cycle BGA corners, tin-whisker-prone pure Sn leads, and plated-through-hole barrel cracks on thick space PCBs.',
+          whenToUse: 'Whenever COTS/industrial Pb-free QFNs, BGAs, or chip components are adapted onto SnPb spaceflight PCA assemblies.'
+        },
+        {
+          title: 'Gold Embrittlement Removal (Dynamic Pre-Tinning / Degolding)',
+          methods: [
+            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' },
+            { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
+          ],
+          stress: 'Gold dissolves rapidly into molten tin-lead solder during wave or reflow; once dissolved Au concentration in the joint exceeds ~3–4 wt%, brittle AuSn₄ plates precipitate during cooldown.',
+          catches: 'Catastrophic brittle fillet fracture along ceramic flatpack gullwings or leadless chip carrier castellations during vibration and thermal cycling.',
+          whenToUse: 'Mandatory on all gold-plated leads (>1.25 µm / 50 µin Au) and thick ENIG/ENEPIG PCB pads—note thin Flash ENIG (<0.12 µm Au) does NOT require degolding.'
+        },
+        {
+          title: 'Post-Reflow Cleaning, Ion Chromatography (IC) & SIR (J-STD-001ES)',
+          methods: [
+            { label: 'IPC / Space Cheat Sheet', action: 'cheatsheet', value: 'ipc' },
+            { label: 'Standards Equivalency Matrix', action: 'equivalency' }
+          ],
+          stress: '85 °C / 85% RH / bias Surface Insulation Resistance (SIR) testing detects hygroscopic halide activators and organic acids trapped beneath low-standoff QFNs, LGAs, and 0402 arrays.',
+          catches: 'Electrochemical migration (ECM), conductive anodic filaments (CAF), tin/silver dendrites, and conformal coating delamination/blistering in humid ground testing.',
+          whenToUse: 'Every spaceflight PCA line qualification and objective evidence check per J-STD-001 §8 and J-STD-001ES §8.'
+        },
+        {
+          title: 'BGA / QFN X-Ray Voiding & C-SAM Destructive Moisture Screening',
+          methods: [
+            { label: '883 TM 2012 (X-Ray)', action: 'method', std: 'MIL-STD-883', q: '2012' },
+            { label: '883 TM 2030 (Ultrasonic C-SAM)', action: 'method', std: 'MIL-STD-883', q: '2030' }
+          ],
+          stress: '2D oblique/microfocus X-ray measures solder collapse, bridging, and via-wicking voids; 15–50 MHz C-SAM ultrasound resolves internal resin-to-die delamination invisible from outside.',
+          catches: 'Overheating QFN thermal pads (>25–30% voiding), non-wetting BGA perimeter pads, and invisible popcorning delaminations.',
+          whenToUse: '100% X-ray on bottom-terminated packages (BGA/QFN/LGA) post-reflow and C-SAM sampling during PEM upscreening or MRB teardowns.'
+        }
+      ],
+      comparisonTitle: '1b. Moisture Sensitivity, Baking & Space Soldering Control Matrix',
+      comparisonCols: ['Standard / Level', 'Scope / Rating', 'Limits & Physical Mechanism', 'Flight / J-STD-001ES Requirement', 'Engineering Trap & Mitigation'],
+      comparisonMatrix: [
+        { category: 'MSL 1–2A', param: 'Unconstrained / Long Floor', spec27: 'MSL 1 (Unlim), 2 (1 yr), 2A (4 wk @ ≤30 °C/60% RH)', classB: 'Low moisture diffusivity (small mold body or hermetic)', classS: 'Hermetic ceramic (MIL-PRF-38535 Class Q/V) = inherent MSL 1', severity: 'Low Risk', severityTone: 'process', delta: 'Hermetic MIL-PRF packages are impervious to internal popcorning, but still control pre-reflow storage cleanliness.' },
+        { category: 'MSL 3–4', param: 'Standard Large PEM / BGA', spec27: 'MSL 3 (168 hr), MSL 4 (72 hr @ ≤30 °C/60% RH)', classB: 'Larger die paddle traps vapor; crack risk >215 °C peak', classS: 'Strict MBB + HIC inspection; pause timer in <5% RH cabinet', severity: 'Medium-High', severityTone: 'design', delta: 'High-bay labs above 60% RH cut 168 hr floor life roughly in half! Log both temp and RH at rack level.' },
+        { category: 'MSL 5–6', param: 'Critical / Thick BT BGAs', spec27: 'MSL 5 (48 hr), 5A (24 hr), MSL 6 (Bake Before Use)', classB: 'Thin/thick organic interposers absorb moisture rapidly', classS: 'Bake right before SMT placement; never rely on vendor bag time alone', severity: 'Critical Blocker', severityTone: 'blocker', delta: 'MSL 6 parts ALWAYS require baking per label duration even straight out of an unopened vendor MBB.' },
+        { category: 'Dry vs. Bake', param: 'J-STD-033B/D Recovery', spec27: '125 °C (4–48 hr) vs. 90 °C (9–72 hr) vs. 40 °C (days)', classB: '125 °C grows Cu-Sn / Ni-Sn IMCs and oxidizes finishes', classS: 'Limit cumulative 125 °C air-bake time (≤96 hr) or bake in N₂', severity: 'Solderability Risk', severityTone: 'design', delta: 'Never put standard polystyrene/PET carrier reels into a 125 °C oven—carriers melt/warp above ~60 °C!' },
+        { category: 'SnPb vs. SAC305', param: 'J-STD-001ES Alloy Rule', spec27: 'Sn63Pb37 (183 °C) vs. SAC305 Pb-free (217 °C)', classB: 'Pure Sn grows whiskers; unmelted SAC balls cause cold joints', classS: 'Mandate ≥3% Pb finishes; hot solder dip or reball per GEIA-STD-0006', severity: 'Mission Blocker', severityTone: 'blocker', delta: 'Reflowing a Pb-free SAC305 BGA at 215 °C fails to wet the ball above 217 °C—reball or process-qualify!' },
+        { category: 'Gold Limits', param: 'J-STD-001ES §4.5 Degold', spec27: 'Au plating >1.25–2.5 µm dissolved in SnPb fillet', classB: '≥3–4 wt% Au forms brittle AuSn₄ platelet planes', classS: 'Mandatory two-pot dynamic degold prior to flight assembly', severity: 'Brittle Fracture', severityTone: 'blocker', delta: 'Wait before degolding PCB ENIG pads: flash Au (<0.12 µm) already stays well below 0.5 wt% Au in solder joints.' },
+        { category: 'Clean & X-Ray', param: 'SIR & Thermal Pad Voids', spec27: 'J-STD-001ES §8 & IPC-A-610 Class 3', classB: 'Halide residues migrate under bias; voids overheat die', classS: 'SIR ≥10⁸ Ω + IC/ROSE wash verify + <25–30% BGA/QFN voids', severity: 'Inspection Gate', severityTone: 'test', delta: 'Spot-cleaning with alcohol brushes pushes dissolved flux under QFNs where it cannot evaporate—wash whole assembly!' }
+      ],
+      inspectionTitle: '1c. PCBA Assembly & Moisture Verification Gates',
+      inspectionCols: ['Assembly Phase & Gate', 'Physical Risk / Defect', 'Commercial / Class 2 Practice', 'Space Flight (J-STD-001ES / J-STD-033)', 'Engineering Rationale'],
+      inspectionMatrix: [
+        { phase: 'Incoming MBB', feature: 'Vacuum Bag & HIC Audit', physicalDelta: 'Pinholes in barrier bags let ambient 50–70% RH saturate components in transit', insp27: 'Accept unopened bag on visual check only', insp981: 'Verify vacuum seal + inspect HIC upon opening (if ≥10% pink or bag unsealed, bake + reseal)', why: 'Caught compromised stock before floor-life clock starts.' },
+        { phase: 'Floor-Life Tracking', feature: 'Stop-Clock & Dry Cabinet', physicalDelta: 'SMT feeder setup + idle weekends silently exhaust MSL 3/4 budgets', insp27: 'Write open date in marker on bin', insp981: 'Barcode traveler tracking open minutes; pause timer inside <5% RH (<5 min recovery) N₂/desiccant cabinet', why: 'Extends effective floor life indefinitely when idle under <5% RH (per J-STD-033).' },
+        { phase: 'Pre-Tinning & BGA', feature: 'Degold & Reball Check', physicalDelta: 'Pure Sn whiskers, >3 wt% AuSn₄ brittleness, or unmelted SAC305 BGA spheres', insp27: 'Place factory COTS matte-Sn & SAC305 as supplied', insp981: 'Hot-solder dip Matte-Sn & thick-Au leads (≥3% Pb SnPb); reball SAC305 BGAs or verify backward-compat profile', why: 'Prevents catastrophic thermal-cycle fractures and tin-whisker shorts in flight.' },
+        { phase: 'Reflow Profiling', feature: 'Ramp, Peak & Voiding', physicalDelta: 'Ramp >3 °C/s thermal-shocks MLCCs; peak <215 °C chills large BGAs; >240 °C cooks PEMs', insp27: 'Standard 245 °C universal Pb-free oven zone recipe', insp981: 'Board-specific K-type TC profile: ramp 1–3 °C/s, SnPb peak 215–225 °C, TAL 45–75 s, 100% BGA/QFN X-ray (<25% voids)', why: 'Balances full SnPb wetting against MLCC cracking and PEM vapor pressure.' },
+        { phase: 'Post-Wash Clean', feature: 'ROSE, IC & SIR Evidence', physicalDelta: 'Ionic flux under low-standoff QFNs triggers dendritic shorting in pre-launch testing', insp27: 'No-clean flux left unwashed', insp981: '100% aqueous/semi-aqueous wash + Ion Chromatography + quarterly SIR witness coupon (≥10⁸ Ω)', why: 'Guarantees zero ionic bridging before conformal coating seals residues permanently.' }
+      ],
+      caseStudiesTitle: '1e. Real-World MSL, Reflow & Gold Embrittlement Case Studies',
+      caseStudyFromLabel: 'Defect & Root Cause: ',
+      caseStudyToLabel: 'Corrective Action & Fix: ',
+      caseStudiesCols: ['Step / Parameter', 'Failing Assembly Condition', 'Corrected J-STD-033 / 001ES Control', 'Program & Yield Impact'],
+      caseStudies: [
+        {
+          tabLabel: 'Case 1: Popcorning BGA',
+          title: 'Case 1: Plastic PBGA-256 Ball-Lift Popcorning From Expired MSL 3 Bag',
+          visual: { src: './assets/msl_pf_popcorning_csam.svg', title: 'Reflow Steam-Pocket Delamination & Ball Lift Under Die Paddle', caption: 'C-SAM exposed bright red phase-inverted voids beneath the PBGA substrate after expired parts hit 225 °C.' },
+          baselineSummary: 'MSL 3 PBGA-256 tray sat on the SMT kitting cart for 11 days (~264 hr vs. 168 hr limit) before second-side reflow. Post-reflow boundary scan showed intermittent opens on 3 of 10 flight boards.',
+          targetSummary: 'Implemented J-STD-033 barcode floor-life tracking, moved idle feeders into <5% RH dry cabinets, and baked affected stock at 125 °C for 24 hr (validated via C-SAM on 5 witness units).',
+          impacts: [
+            { value: '264 hr > 168', label: 'Expired MSL 3 Clock' },
+            { value: '30% Flight', label: 'Board Boundary Failures' },
+            { value: '24 hr @ 125 °C', label: 'J-STD-033 Bake Recovery' },
+            { value: '0% Post-Fix', label: 'Delamination Escapes' }
+          ],
+          changes: [
+            { tag: 'Moisture', subsystem: 'Floor-Life & Storage', from27: 'Unlogged 11-day open bench exposure prior to 2nd reflow.', to981: 'Dry cabinet (<5% RH) staging + mandatory 24 hr 125 °C bake.', impact: 'Restored 100% continuity and zero C-SAM delamination.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 2: SAC305 / SnPb Cold BGA',
+          title: 'Case 2: Uncollapsed SAC305 Pb-Free BGA Balls Run at 215 °C SnPb Profile',
+          visual: { src: './assets/msl_pf_reflow_profiles.svg', title: 'Sn63Pb37 (183 °C) vs. SAC305 (217 °C) Melting Point Gap', caption: 'Running 217 °C SAC305 balls through a 215 °C SnPb reflow peak fails to fully melt the upper sphere.' },
+          baselineSummary: 'A COTS automotive DDR4 memory (SAC305 balls, 217 °C liquidus) was placed directly onto Sn63Pb37 paste using a 216 °C flight oven profile. Boards passed room ATE, then opened completely during −55/+105 °C thermal shock.',
+          targetSummary: 'Qualified GEIA-STD-0006 third-party Sn63Pb37 laser/stencil reballing followed by 100% X-ray void/collapse verification and cross-sectioning of witness coupons.',
+          impacts: [
+            { value: '217 °C SAC', label: 'Unmelted Ball Liquidus' },
+            { value: '216 °C Oven', label: 'SnPb Profile Mismatch' },
+            { value: '100% SnPb', label: 'GEIA-STD-0006 Reball' },
+            { value: '1,000 Cyc', label: 'Thermal Shock Pass' }
+          ],
+          changes: [
+            { tag: 'Metallurgy', subsystem: 'BGA Ball Alloy', from27: 'Placed SAC305 balls directly on SnPb paste at 216 °C peak.', to981: 'Reballed BGA to Sn63Pb37 (183 °C liquidus) + X-ray verify.', impact: 'Achieved uniform SnPb metallurgy and passed full flight qualification.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 3: Gold Embrittlement',
+          title: 'Case 3: AuSn₄ Embrittlement Fracture on Un-Degolded Ceramic Flatpack Leads',
+          visual: { src: './assets/jstd001_pf_bga_conformal.jpg', title: 'Dynamic Pre-Tinning Requirement vs. Fragile Intermetallic Fillets', caption: 'Thick >2.5 µm gold finish dissolved into SnPb fillets creates brittle planes unless dynamically degolded.' },
+          baselineSummary: 'Spaceflight QFP-64 ceramic flatpack (2.8 µm soft Au over Ni) was hand-soldered directly without pre-tinning. Micro-section showed shiny gray planar cracks snapping along the gullwing heel after random vibration.',
+          targetSummary: 'Enforced J-STD-001ES §4.5 two-pot dynamic solder-pot gold removal (Sn63Pb37 @ 245 °C, scrupulously maintaining pot Au <0.3 wt%) prior to lead forming and flight soldering.',
+          impacts: [
+            { value: '2.8 µm Au', label: 'Excess Gold Finish' },
+            { value: '> 4 wt% Au', label: 'Brittle AuSn₄ Threshold' },
+            { value: '2-Pot Dip', label: 'Dynamic Degold Process' },
+            { value: '< 1% Au', label: 'Clean Ductile Fillet' }
+          ],
+          changes: [
+            { tag: 'Plating', subsystem: 'Flatpack Lead Prep', from27: 'Soldered thick-Au leads directly without gold removal.', to981: 'Two-step dynamic solder-pot degolding + coupon micro-section.', impact: 'Eliminated brittle heel fractures under 20 Grms space launch vibe.' }
+          ]
+        }
       ],
       hasMslCalc: true,
+      decisionRows: [
+        { scenario: 'MSL 3 IC bag opened 10 days ago in a 50% RH lab', cite: 'Floor life (168 hr) expired — use Interactive Calculator below per J-STD-033', phase: 'PCBA Assembly', pitfall: 'Reflowing expired MSL parts causes latent internal C-SAM delamination.', action: 'cheatsheet', value: 'msl' },
+        { scenario: 'Verify spaceflight soldering, degolding & SIR cleanliness requirements', cite: 'J-STD-001 + Space Addendum (J-STD-001ES) & IPC-A-610', phase: 'PCBA Assembly', pitfall: 'Using commercial Class 2 or unverified no-clean flux without SIR data.', action: 'cheatsheet', value: 'ipc' },
+        { scenario: 'Incorporate Pb-free COTS BGA/QFN into a Sn63Pb37 space build', cite: 'GEIA-STD-0006 Hot Solder Dip / Reballing & GEIA-STD-0005-2', phase: 'Parts / M&P', pitfall: 'Running SAC305 BGA spheres through a 215 °C SnPb peak (cold joints).', action: 'bom' },
+        { scenario: 'Qualify internal PEM die/paddle bond integrity after reflow', cite: 'MIL-STD-883 TM 2030 (Ultrasonic C-SAM) & J-STD-020', phase: 'PEM Upscreen', pitfall: 'Assuming external plastic looks fine when internal paddle delaminated.', action: 'method', std: 'MIL-STD-883', q: '2030' },
+        { scenario: 'Inspect solder voiding beneath placed BGA & QFN thermal pads', cite: 'MIL-STD-883 TM 2012 (X-Ray) & IPC-A-610 (<25–30% limit)', phase: 'Post-Reflow', pitfall: 'Placing open thermal vias beneath QFNs that wick solder into >40% voids.', action: 'method', std: 'MIL-STD-883', q: '2012' }
+      ],
       pitfalls: [
-        'Reflowing MSL 3–5A parts after their out-of-bag floor life has expired without baking per J-STD-033.',
-        'Repeatedly baking parts at 125 °C in air ovens (oxidizes leads and ruins solderability).',
-        'Assuming "no-clean" flux needs no SIR qualification on spaceflight boards.',
-        'Ignoring lower-temperature SnPb vs. higher-temperature Pb-free reflow profiles on mixed-alloy assemblies.'
+        'Reflowing MSL 3–5A parts after out-of-bag floor life expired (or with a ≥10% pink HIC card) without baking per J-STD-033.',
+        'Repeatedly baking parts at 125 °C in air ovens—excess thermal exposure grows brittle IMCs and ruins wettability (prefer <5% RH dry cabinets or N₂ purge).',
+        'Loading standard non-high-temp plastic tape-and-reels or PET trays into a 125 °C bake oven, warping/melting carriers above 40–60 °C.',
+        'Mixing unreballed SAC305 (217 °C liquidus) BGAs into a Sn63Pb37 (215–225 °C peak) reflow profile, leaving weak uncollapsed cold joints.',
+        'Soldering thick gold plating (>1.25–2.5 µm Au) on flatpacks or RF pins directly without J-STD-001ES two-pot dynamic degolding.',
+        'Trusting "no-clean" flux blindly on spaceflight boards without complete washing, Ion Chromatography, and ≥10⁸ Ω SIR qualification.',
+        'Exceeding ≤3 °C/s reflow ramp rates on large ceramic MLCCs/inductors, cracking brittle barium-titanate terminations before solder melts.'
       ]
     },
     {
@@ -5856,70 +6184,288 @@
     {
       id: 'esd-hbm-cdm',
       title: 'ESD Physics & Controls (HBM, CDM & S20.20)',
-      badge: 'TM 3015 · JS-001 · JS-002 · ANSI/ESD S20.20',
+      badge: 'TM 3015 · JS-001 · JS-002 · IEC 61000-4-2 · TLP · S20.20',
       eyebrow: 'TUTORIAL 19 · ELECTROSTATIC DISCHARGE (ESD) ENGINEERING',
-      headline: 'HBM (TM 3015 / JS-001) vs. CDM (JS-002) physics, sensitivity classes & ANSI/ESD S20.20 factory controls',
-      intro: 'As semiconductor geometries shrank below 90 nm, Charged Device Model (CDM) failures overtook Human Body Model (HBM) failures in automated assembly. Understanding HBM vs. CDM waveforms and ANSI/ESD S20.20 workstation/ionizer controls prevents latent gate-oxide damage.',
+      headline: 'How HBM, FICDM, IEC 61000-4-2 & TLP tests differ physically — waveforms, calibration checks, vendor qualification & ANSI/ESD S20.20 controls',
+      intro: 'HBM (100 pF / 1.5 kΩ), Charged Device Model (FICDM <1 ns), and system-level IEC 61000-4-2 (150 pF / 330 Ω powered gun) inject vastly different current peaks, rise times, and energies through different silicon paths. Understanding their waveform verification tolerances, 3-unit/level vendor qualification rules, TLP latch-up design windows, and ANSI/ESD S20.20 EPA controls prevents both false qualification confidence and latent oxide damage.',
       principles: [
-        { label: 'HBM (TM 3015 / JS-001) vs. CDM (JS-002)', detail: 'HBM models a charged human touching a pin (100 pF through 1.5 kΩ, ~150 ns pulse, ~1.3 A @ 2 kV). CDM models the IC package itself charging up and discharging to a grounded metal tool (<1 ns, 10–30 A peak!).' },
-        { label: 'Why CDM Breaks HBM-Safe Parts', detail: 'Sub-nanosecond CDM currents bypass slow HBM input clamps and punch through ultra-thin gate oxides—meaning a 2,000 V HBM IC can still fail at 250 V CDM.' },
-        { label: 'ANSI/ESD S20.20 Factory Controls', detail: 'Requires grounded operators/worksurfaces (1 MΩ), conductive/dissipative packaging, and balanced air ionization (<±35–50 V offset) for unavoidable insulators (e.g., Kapton tape, plastic housings).' }
+        { label: 'HBM Circuit & Waveform Verification (TM 3015.9 / JS-001)', detail: 'Models an unpowered pin receiving a 100 pF discharge through 1,500 Ω. Testers verify both a 0 Ω short (2 kV → 1.20–1.48 A peak, t_r 2–10 ns, decay t_d 130–170 ns) and a 500 Ω load resistor (0.88–1.20 A, t_r 5–25 ns) while bounding socket parasitic capacitance ≤10 pF.' },
+        { label: 'FICDM Dead-Bug Physics & Coin Calibration (JS-002)', detail: 'Charges an unpowered package dead-bug on a field plate and discharges each pin via a pogo probe into a 1 Ω current-sensing disc resistor. Calibration uses standard 6.8 pF (4.5 A ±15% @ 500 V, t_r <250 ps) and 55 pF (18 A ±15%, t_r <350 ps) coins on a ≥4 GHz oscilloscope at ≤30% RH to avoid moisture charge bleed.' },
+        { label: 'System-Level IEC 61000-4-2 vs. Component HBM', detail: 'Models a charged operator holding a metal tool touching an external connector while the PCB/box is POWERED ON: 150 pF through 330 Ω delivers 30 A in 0.8 ns at 8 kV (plus 16 A @ 30 ns, 8 A @ 60 ns verified into a 2 Ω Pellegrini target)—5.6× higher current/kV and ~24× the energy of 2 kV HBM.' },
+        { label: 'Vendor Qualification Flow & Pin-Group Reduction', detail: 'Vendors stress fresh, separate 3-unit sample groups per voltage step (zero cumulative reuse, zero failures permitted) against 25 °C & 125 °C pre/post ATE specs. JS-001 replaces legacy TM 3015 N² pin-pair stress with split I/O-group matrices plus supply-to-supply ±1 zaps, cutting 624-pin FPGA zap counts >10× without masking weak paths.' },
+        { label: 'TLP & VF-TLP Clamp Design Window (ANSI/ESD STM5.5.1)', detail: 'Transmission Line Pulsing injects 100 ns square pulses (VF-TLP: 1–5 ns) to map I_t2 thermal burnout and ensure the ESD clamp stays strictly inside the design window: Holding voltage V_h > 1.1×V_DD (prevents powered latch-up) while trigger V_t1 and peak V_clamp stay safely below core gate-oxide breakdown V_ox,BD.' },
+        { label: 'Latent "Walking Wounded" Oxide Percolation & TDDB', detail: 'Sub-lethal CDM spikes form nanoscale SiO₂ conductive filaments without causing immediate ATE failure at 25 °C. Under orbital power bias and elevated junction temperature, Time-Dependent Dielectric Breakdown (TDDB) grows the filament into abrupt mission failure.' },
+        { label: 'ANSI/ESD S20.20 Grounding & Dissipative Path', detail: 'Bonds personnel and benches identically at ground through controlled dissipation: wrist straps (0.75–35 MΩ with 1 MΩ safety resistor), footwear/flooring (<10⁹ Ω), and worksurfaces (10⁶–10⁹ Ω R_p-p / R_g) so packages bleed gently rather than arcing 20 A into <1 Ω bare metal.' },
+        { label: 'Insulators, Balanced Ionization (<±35 V) & S541 Bags', detail: 'Unavoidable insulators (Kapton tape, optical covers, carrier reels) hold 2–10 kV fields that induce CDM voltage onto nearby floating pins unless separated ≥12 in or neutralized by TR53-verified ionizers (<±35 V offset balance); off-bench transit demands <50 nJ ANSI/ESD S541 metallized shield bags.' }
       ],
       keyNumbers: [
-        { value: '100 pF / 1.5 kΩ', label: 'HBM Model (TM 3015 / JS-001)' },
-        { value: '< 1 ns · 10–30 A', label: 'CDM Discharge Spike (JS-002)' },
-        { value: '< 250 V HBM (Class 0)', label: 'Ultra-Sensitive ESD Threshold' },
-        { value: '1 MΩ Grounding', label: 'S20.20 Wrist/Mat Resistance' }
+        { value: '100 pF / 1.5 kΩ', label: 'HBM Model (TM 3015 · 2–10 ns)' },
+        { value: '< 1 ns · 10–30 A', label: 'FICDM Spike (JS-002 · ≥4 GHz Scope)' },
+        { value: '150 pF / 330 Ω', label: 'IEC 61000-4-2 System (30 A @ 8 kV)' },
+        { value: '3 Units / Level', label: 'Vendor Qual · 0 Failures (1 MΩ EPA)' }
+      ],
+      visualGallery: [
+        {
+          src: './assets/esd_pf_hbm_cdm_waveforms.svg',
+          tag: 'Pulse Waveforms',
+          title: 'HBM (150 ns · 1.3 A @ 2 kV) vs. Ultra-Fast CDM (<1 ns · 10–30 A Spike)',
+          caption: 'Equivalent circuits and current waveforms showing why a 2,000 V HBM-rated IC can blow its core gate oxide during a 250 V CDM event.'
+        },
+        {
+          src: './assets/esd_pf_qual_tlp_window.svg',
+          tag: 'Qual & TLP Window',
+          title: 'Vendor Qualification Flow (3 Units / Level) & TLP 100 ns ESD Design Window',
+          caption: 'Step-by-step vendor calibration, 25/125 °C ATE, fresh 3-unit/level stress & TLP bounds (1.1×V_DD < V_h < V_t1 < V_clamp < V_ox,BD).'
+        },
+        {
+          src: './assets/esd_pf_gate_oxide_damage.svg',
+          tag: 'Die Oxide SEM',
+          title: 'Intact Clamped MOS Gate Oxide vs. CDM Dielectric Rupture ("Walking Wounded")',
+          caption: 'Cross-section of uniform ~2 nm SiO₂ vs. conductive percolation filament formed when <400 ps CDM current bypasses I/O clamps.'
+        },
+        {
+          src: './assets/esd_pf_epa_workstation.svg',
+          tag: 'S20.20 Bench Audit',
+          title: 'Compliant S20.20 EPA Bench (<±35 V Ionizer) vs. Insulator / Pink-Poly Hazards',
+          caption: 'Required 1 MΩ ground bus, 10⁶–10⁹ Ω dissipative mat, and metallized Faraday bag vs. Kapton tribocharging and pink-poly violations.'
+        }
+      ],
+      passFailTitle: '1a-ii. Visual Pass / Fail Criteria — Waveforms, Vendor Qual, TLP Window & EPA Controls',
+      passFailPlates: [
+        {
+          category: 'Waveform Physics',
+          clause: 'TM 3015 / JS-001 vs. JS-002',
+          fabOrigin: 'Silicon Clamp & CDM Discharge Model',
+          src: './assets/esd_pf_hbm_cdm_waveforms.svg',
+          title: 'Pass / Fail: Matching Plant Controls to HBM vs. CDM Physics',
+          passCriteria: 'Explicitly verify HBM (JS-001 / TM 3015) and FICDM (JS-002) separately; enforce ≥4 GHz scope, ≤30% RH cal, and Class 0 EPA controls whenever CDM < 250 V.',
+          failCriteria: 'Treating a "2 kV HBM Class 2" rating as blanket safety while exposing ungrounded packages to <1 ns, 10–30 A CDM metal-nozzle or feeder-tape discharges.'
+        },
+        {
+          category: 'Qual & TLP Window',
+          clause: 'JS-001 / JS-002 / STM5.5.1',
+          fabOrigin: 'Vendor Lot Qual & Clamp Latch-Up Window',
+          src: './assets/esd_pf_qual_tlp_window.svg',
+          title: 'Pass / Fail: Fresh 3-Unit / Level Qual & TLP Design Window',
+          passCriteria: 'Fresh 3-unit/level testing with 0 ATE failures at 25/125 °C; TLP holding voltage V_h > 1.1×V_DD (zero latch-up) and V_clamp < V_ox,BD through target I_t2.',
+          failCriteria: 'Cumulative step-stressing reused ICs, testing FICDM on a 1 GHz scope or >30% RH, or allowing V_h ≤ 1.1×V_DD (post-ESD power-rail latch-up).'
+        },
+        {
+          category: 'Gate Oxide FA',
+          clause: 'MIL-STD-883 TM 5004 / SEM Stripback',
+          fabOrigin: 'CMOS Gate SiO₂ & Curve-Trace Signature',
+          src: './assets/esd_pf_gate_oxide_damage.svg',
+          title: 'Pass / Fail: Intact Gate Oxide vs. Latent "Walking Wounded" Rupture',
+          passCriteria: 'Uniform sub-nA I–V curve-trace leakage, intact ESD clamp turn-on knee, and zero pinhole craters after HF/BOE oxide stripback during failure analysis.',
+          failCriteria: 'Resistive/resistive-knee I–V curve trace leakage (nA–µA shift), OBIRCH hot-spot emission on core logic, or dielectric rupture crater beneath polysilicon gate.'
+        },
+        {
+          category: 'EPA Audit',
+          clause: 'ANSI/ESD S20.20 / ESD TR53',
+          fabOrigin: 'Workstation, Ionizer & Packaging',
+          src: './assets/esd_pf_epa_workstation.svg',
+          title: 'Pass / Fail: S20.20 Workstation & Faraday Shield Packaging',
+          passCriteria: 'Daily-logged wrist strap (<35 MΩ loop), 10⁶–10⁹ Ω dissipative mat via 1 MΩ ground bus, overhead ionizer (<±35 V offset), and sealed metallized shield bags.',
+          failCriteria: 'Kapton tape, plastic trays, or binder sleeves within 12 in of open ICs; bare ungrounded tweezers; or relying on non-shielding pink-poly bags alone.'
+        }
       ],
       families: [
         {
-          title: 'HBM vs. CDM Device Classification & Test Methods',
+          title: 'HBM Waveform Calibration & Classification (TM 3015.9 · TM 1020 · JS-001)',
           methods: [
             { label: '883 TM 3015 (HBM)', action: 'method', std: 'MIL-STD-883', q: '3015' },
             { label: '750 TM 1020 (HBM)', action: 'method', std: 'MIL-STD-750', q: '1020' },
             { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
           ],
-          stress: '100 pF / 1.5 kΩ HBM pulse vs. package self-capacitance CDM discharge.',
-          catches: 'Input ESD clamp meltdown and core gate-oxide dielectric breakdown.',
-          whenToUse: 'Check both HBM and CDM ratings on every modern CMOS/FPGA/ADC datasheet.'
+          stress: 'Unpowered pin-pair discharge from 100 pF through 1,500 Ω: short-wire cal requires 1.20–1.48 A @ 2 kV, t_r 2–10 ns, decay t_d 130–170 ns; 500 Ω load verifies 0.88–1.20 A and high-impedance turn-on stability with socket C_s ≤10 pF.',
+          catches: 'Undersized I/O clamp diodes, ggNMOS snapback current crowding, and human-touch junction burnout (JS-001 Classes 0A–3B vs. TM 3015 Class 1–3).',
+          whenToUse: 'Mandatory QML SMD classification gate—subdivide Class 1 whenever parts are <250 V Class 0A/0B, and add JS-002 because TM 3015 tests only HBM.'
         },
         {
-          title: 'ANSI/ESD S20.20 Program & Ionization Controls',
+          title: 'FICDM Dead-Bug Physics & Coin Calibration (ANSI/ESDA/JEDEC JS-002)',
           methods: [
-            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' }
-          ],
-          stress: 'Triboelectric charging on ungrounded tools, automated pick-and-place nozzles, and non-dissipative tape/plastics.',
-          catches: 'Latent oxide damage ("walking wounded" parts) that pass factory test but fail in orbit/field.',
-          whenToUse: 'Enforce S20.20 wrist-strap/footwear grounding, dissipative mats (10⁶–10⁹ Ω), and ionizers within 12–18 inches of insulators.'
-        },
-        {
-          title: 'Automated Handler & Board-Level CDM Risks',
-          methods: [
-            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' }
-          ],
-          stress: 'Fast sliding on plastic feeder tapes or ungrounded pick-and-place nozzles followed by metal contact.',
-          catches: 'Core transistor gate rupture even on devices with 2 kV HBM protection.',
-          whenToUse: 'Verify static-dissipative feeder tapes, grounded nozzles, and <100 V electrostatic field limits.'
-        },
-        {
-          title: 'ESD-Safe Packaging, Shunts & Travel Handling',
-          methods: [
+            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' },
             { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
           ],
-          stress: 'Triboelectric generation during shipping, kitting, and harness mating.',
-          catches: 'Pin-to-pin or chassis discharge during integration and test.',
-          whenToUse: 'Use static-shielding bags (metallized Faraday cage, not pink poly alone) and ESD-safe connector caps.'
+          stress: 'Dead-bug IC charges over a field plate and discharges each pin into a 1 Ω disc target (<400 ps rise, 10–30 A peak); shifts must verify 6.8 pF (4.5 A @ 500 V) & 55 pF (18 A @ 500 V) coins using a ≥4 GHz scope in ≤30% RH air.',
+          catches: 'Core gate-oxide punch-through in <90 nm FPGAs/ADCs, mixed power-domain SiO₂ cracks, and large-package C_pkg self-capacitance spikes missed by HBM.',
+          whenToUse: 'Always audit alongside HBM before SMT line setup—large ceramic/BGA packages (>20 pF) pull 2–4× more CDM current than small QFNs at the same voltage.'
+        },
+        {
+          title: 'System-Level IEC 61000-4-2 / ISO 10605 & Powered Interface Protection',
+          methods: [
+            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' },
+            { label: 'BOM Risk Auditor', action: 'bom' }
+          ],
+          stress: 'POWERED-ON ESD gun (150 pF / 330 Ω, ISO 10605 also adds 330 pF / 2 kΩ) calibrated into a 2 Ω Pellegrini shunt: 8 kV contact injects 30 A in 0.8 ns plus 16 A @ 30 ns & 8 A @ 60 ns (4,800 µJ = 24× energy of 2 kV HBM!).',
+          catches: 'Connector pin melt, transceiver power-rail latch-up, and board-level functional upsets when flight harnesses or ground umbilicals experience human/tool contact arcs.',
+          whenToUse: 'Never trust an IC "4 kV HBM" datasheet rating for exposed I/O connectors—pair external TVS diodes (low R_dyn, low V_clamp) + 10–47 Ω isolation resistors.'
+        },
+        {
+          title: 'Vendor Qualification Protocol, TLP Design Window & QML Change Control',
+          methods: [
+            { label: '883 TM 5004 (Screening)', action: 'method', std: 'MIL-STD-883', q: '5004' },
+            { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' }
+          ],
+          stress: 'Destructive 3-units-per-level stress with 0 allowed failures across room (25 °C) and hot (125 °C) ATE; TLP (100 ns) & VF-TLP (1–5 ns) sweeps verify 1.1×V_DD < V_h < V_t1 < V_clamp < V_ox,BD and thermal failure current I_t2.',
+          catches: 'Cumulative step-stress oxide fatigue, CDM turn-on overshoot above gate breakdown V_ox,BD, and powered clamp latch-up (V_h ≤ V_DD); triggers re-qual on die shrinks/fab transfers.',
+          whenToUse: 'Qualifying new SMD slash sheets, AEC-Q100-002/-011 COTS upscreens, or auditing supplier Product Change Notifications (PCNs).'
+        },
+        {
+          title: 'ANSI/ESD S20.20 EPA Grounding & Dissipative Surfaces',
+          methods: [
+            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' },
+            { label: 'Standards Equivalency Matrix', action: 'equivalency' }
+          ],
+          stress: 'Limits voltage differential across personnel, benches, tools, and assemblies using controlled leakage resistance (10⁶–10⁹ Ω dissipative surfaces) rather than dead-short metals (<1 Ω) that provoke high-di/dt CDM sparks.',
+          catches: 'Human charging >100 V during walking/seating, intermittent wrist-strap coil breaks, and rapid CDM arc-over from hard conductive metal surfaces onto charged parts.',
+          whenToUse: 'Required across every bench, cleanroom kitting station, probe card fixture, and spacecraft harness integration bay under TR53 compliance audits.'
+        },
+        {
+          title: 'Air Ionization & Process-Required Insulator Controls (STM3.1 / TR53)',
+          methods: [
+            { label: 'Failure-Test Matcher (ESD)', action: 'matcher', value: 'ESD' },
+            { label: 'BOM Risk Auditor', action: 'bom' }
+          ],
+          stress: 'Balanced bipolar steady-state DC or AC ionizers flood insulators with positive/negative air ions, neutralizing 2–10 kV charges on Kapton tape, sapphire lids, quartz windows, and SMT carrier tape backings down to <±35 V offset (<10 s decay).',
+          catches: 'Induction charging of nearby floating IC leadframes caused by unshielded static electric fields (>100 V/cm) from non-groundable insulators.',
+          whenToUse: 'Mandatory whenever process-essential insulators sit within 12 inches of Class 0/1 parts, conformal mask/demask benches, or high-speed SMT feeders.'
+        },
+        {
+          title: 'ESD-Safe Packaging, Shunts & Spacecraft Harness Mating (S541)',
+          methods: [
+            { label: '883/750 Screening Cheat Sheet', action: 'cheatsheet', value: 'screening' },
+            { label: 'BOM Risk Auditor', action: 'bom' }
+          ],
+          stress: 'ANSI/ESD S541 requires both low-charging interior liners (<10¹¹ Ω) and a continuous buried/surface metal Faraday layer (shielding test <50 nJ per STM11.31) plus conductive connector caps/shunts.',
+          catches: 'External static discharge penetrating anti-static pink-poly bags during air freight, depot storage, and Cable-Discharge Events (CDE) on long satellite harnesses.',
+          whenToUse: 'Every off-EPA transport, cleanroom pass-through, incoming inspection lot kitting, and flight box umbilical connector cap procedure.'
+        },
+        {
+          title: 'ESD Failure Analysis: Curve Trace, OBIRCH & SEM Oxide Stripback',
+          methods: [
+            { label: '883 TM 5004 (Screening)', action: 'method', std: 'MIL-STD-883', q: '5004' },
+            { label: '883 TM 2010 (Internal Visual)', action: 'method', std: 'MIL-STD-883', q: '2010' }
+          ],
+          stress: 'Distinguishes true ESD micro-craters/filaments (~1–3 µm localized damage at clamp or thin gate) from gross EOS electrical overstress (melted bond wires, cratered aluminum traces, charred mold compound).',
+          catches: 'Subtle nA–µA leakage shifts after conformal tape pull, probe-card bounce, or dry-nitrogen blow-off.',
+          whenToUse: 'MRB root-cause teardowns whenever ATE, burn-in delta limits, or box-level integration suffer unexplained I_DDQ or pin-leakage escapes.'
         }
       ],
+      comparisonTitle: '1b. ESD Models, Standards & Verification Requirements Comparison Matrix',
+      comparisonCols: ['Standard / Model', 'Test Setup & Power State', 'Waveform / Verification Spec', 'Sample Size & Compliance Gate', 'Key Difference & Engineering Trap'],
+      comparisonMatrix: [
+        { category: 'Component HBM', param: 'MIL-STD-883 TM 3015.9', spec27: 'Unpowered · 100 pF / 1,500 Ω socket relay matrix', classB: 'Short: 1.20–1.48 A @ 2 kV, t_r 2–10 ns, t_d 130–170 ns; 500 Ω load cal', classS: '3 fresh units/level · 0 failures (Classes 1/2/3 + <250 V Class 0 note)', severity: 'QML Baseline', severityTone: 'design', delta: 'Omits CDM entirely; full N² pin-pair counts explode on high-pin FPGAs unless tailored to JS-001.' },
+        { category: 'Component HBM', param: 'ANSI/ESDA/JEDEC JS-001', spec27: 'Unpowered · 100 pF / 1,500 Ω split non-supply/pin groups', classB: 'Same HBM waveform + tighter socket cap ≤10 pF & 500 Ω load check', classS: '3 fresh units/level · ±1 zap/pair · 25/125 °C ATE (Classes 0A–3B)', severity: 'Modern HBM Spec', severityTone: 'design', delta: 'Pin-group reduction cuts 624-pin FPGA zap count >10×; splits sub-250 V parts cleanly into Class 0A & 0B.' },
+        { category: 'Component CDM', param: 'ANSI/ESDA/JEDEC JS-002', spec27: 'Unpowered dead-bug on field plate → 1 Ω pogo disc', classB: '6.8/55 pF coins: 4.5 A / 18 A @ 500 V, t_r <250–350 ps (≥4 GHz scope, ≤30% RH)', classS: '3 fresh units/level · ±3 zaps/pin · pre/post ATE (C0a <125 V to C3 ≥1 kV)', severity: 'Primary Threat', severityTone: 'blocker', delta: 'Fast <1 ns current scales with C_pkg^0.67 and bypasses HBM clamps; >30% RH or 1 GHz scope causes false passes!' },
+        { category: 'System ESD', param: 'IEC 61000-4-2 / ISO 10605', spec27: 'POWERED ON · Hand-held gun (150 pF / 330 Ω) into 2 Ω target', classB: '8 kV contact = 30 A peak in 0.8 ns + 16 A @ 30 ns + 8 A @ 60 ns (4.8 mJ)', classS: '10+ pos/neg zaps per point · Criterion A–D functional/reset pass', severity: 'System Threat', severityTone: 'blocker', delta: '24× higher energy than 2 kV HBM & tests live latch-up! Always add external TVS on external harness interfaces.' },
+        { category: 'Characterization', param: 'ANSI/ESD STM5.5.1 (TLP / VF-TLP)', spec27: 'Wafer/package TDR pulse (100 ns TLP · 1–5 ns VF-TLP)', classB: 'Rectangular pulse staircase mapping I–V snapback (V_t1, V_h, R_on, I_t2)', classS: 'Verify 1.1×V_DD < V_h < V_t1 < V_clamp < V_ox,BD before tape-out', severity: 'Design Gate', severityTone: 'process', delta: 'Only test that reveals clamp holding voltage V_h latch-up risk and picosecond CDM overshoot margins.' },
+        { category: 'Discrete HBM', param: 'MIL-STD-750 TM 1020', spec27: 'Unpowered discrete MOSFETs, JFETs, Schottky/RF diodes', classB: '100 pF / 1,500 Ω (gates have tiny C_iss & zero internal Zeners)', classS: '3–5 units · Class 0/1A common (<100–250 V on SiC/GaAs/RF gates)', severity: 'Discrete Check', severityTone: 'test', delta: 'Unprotected rad-hard MOSFETs routinely blow below 200 V — demand shorted-lead conductive shunts until solder.' },
+        { category: 'Retired Model', param: 'Machine Model (MM / JEP172)', spec27: 'Legacy unpowered 200 pF / 0 Ω (~0.5 µH) damped ring', classB: 'Sinusoidal 15–20 ns oscillation (~3.5 A @ 200 V) — fixture dependent', classS: 'Retired by JEDEC/ESDA (JEP172): replaced completely by HBM + FICDM', severity: 'Retired Spec', severityTone: 'test', delta: 'Do not mandate new MM testing in modern SCDs — MM failures track poor reproducibility vs. JS-002 CDM.' },
+        { category: 'EPA Program', param: 'ANSI/ESD S20.20-2021 / TR53', spec27: 'Factory / Lab / Flight AI&T ESD Protected Area controls', classB: 'Wrist 0.75–35 MΩ · Mat R_g 10⁶–10⁹ Ω · Ionizer <±35 V (decay <10 s)', classS: 'Audit log compliance tailored to <100 V (standard) or <±35 V (Class 0)', severity: 'Factory Gate', severityTone: 'process', delta: 'Hard grounded <1 Ω metal mats/nozzles cause CDM arcs! Insulators within 12 in demand balanced ionization.' },
+        { category: 'Packaging', param: 'ANSI/ESD S541 (STM11.31)', spec27: 'Off-bench transit, kitting bags & conductive storage trays', classB: 'Metallized Faraday shield energy <50 nJ · Interior R_s 10⁴–10¹¹ Ω', classS: 'Lot bag integrity & surface resistivity audit (<10⁵ Ω conductive trays)', severity: 'Logistics Gate', severityTone: 'test', delta: 'Pink anti-static poly offers ZERO Faraday shielding — prohibit pink bags for ESDS transport outside trays.' }
+      ],
+      inspectionTitle: '1c. Waveform Calibration, Vendor Qual & Factory EPA Auditing Gates',
+      inspectionCols: ['Program Phase & Target', 'Physical Stress / Blind Spot', 'Baseline / Legacy Approach', 'JS-001/002 · S20.20 Flight Gate', 'Verification & Failure Rationale'],
+      inspectionMatrix: [
+        { phase: 'Waveform Calibration', feature: 'HBM 0/500 Ω & CDM 6.8/55 pF Coins', physicalDelta: 'Worn relay contacts, fixture parasitic >10 pF, 1 GHz scopes, or >30% RH hide lethal peak di/dt', insp27: 'Annual vendor calibration sticker check only', insp981: 'Verify JS-001 0/500 Ω waveforms + JS-002 6.8/55 pF coins on ≥4 GHz scope at ≤30% RH prior to qual', why: 'A 1 GHz scope or 45% RH chamber can turn an actual 500 V CDM failure into a false Class C2a pass.' },
+        { phase: 'Vendor Qualification', feature: '3 Units/Level, ATE & Change Control', physicalDelta: 'Reusing 3 parts across voltages causes hidden oxide wear-down; missing TLP skips latch-up checks', insp27: 'Single step-stress pass on legacy TM 3015 HBM only', insp981: 'Require fresh 3 units/level for both JS-001 + JS-002, 25/125 °C ATE, TLP window proof & PCN re-qual', why: 'Catches Class C0/C1 CDM blind spots and powered SCR latch-up (V_h ≤ 1.1×V_DD) before CDR.' },
+        { phase: 'Part Selection', feature: 'BOM HBM + CDM + IEC Audit', physicalDelta: 'Vendor datasheets showcase 2 kV HBM while burying 250 V CDM or lacking IEC TVS protection', insp27: 'Accept 2 kV HBM SMD without checking JS-002 or I/O ports', insp981: 'Flag HBM <250 V or CDM <250 V for Class 0 EPA; enforce external TVS + series R for IEC 61000-4-2 ports', why: 'Prevents assuming HBM compliance equates to SMT CDM immunity or umbilical gun survival.' },
+        { phase: 'SMT Assembly', feature: 'Tape-Peel & Pick-and-Place', physicalDelta: 'Polycarbonate carrier tape peels generate 2–6 kV right before metallic nozzle pickup', insp27: 'Conductive pocket tape + bare metal nozzles (<1 Ω)', insp981: 'Feeder-peel ionizer (<±35 V) + static-dissipative PEEK/ceramic tips (10⁶–10⁸ Ω)', why: 'Eliminates instant 10–30 A CDM discharge from charged QFN/BGA package into vacuum chuck.' },
+        { phase: 'Conformal Mask', feature: 'Kapton Tape Stripping', physicalDelta: 'Peeling polyimide tape from warm boards induces 4–10 kV across nearby IC leads', insp27: 'Standard Kapton tape peeled manually without ionization', insp981: 'ESD-safe low-static polyimide tape peeled slowly under overhead/nozzle ionization (<±35 V)', why: 'Tape-peel CDM is the #1 root cause of late-stage box-level conformal coat yield fallout.' },
+        { phase: 'Cleanroom & Vacuum', feature: 'N₂ Blow-Off & Humidity Drops', physicalDelta: 'Un-ionized dry N₂ guns and <25% RH cleanrooms spike tribocharging 10×', insp27: 'Unmonitored dry N₂ compressed blow-off', insp981: 'Ionizing N₂ guns verified ≤±20 V offset; maintain ≥30–40% RH or continuous overhead ionization', why: 'Non-ionizing gas jets turn insulated thermal pads and ceramic lids into high-voltage capacitors.' },
+        { phase: 'Integration / I&T', feature: 'Harness & Umbilical Mating', physicalDelta: 'Long shielded flight cables store >500 pF (CDE) exceeding HBM energy', insp27: 'Visual inspection before connector mating', insp981: 'Bleed cable shields & pins via 1 MΩ shunt tool prior to mate; retain conductive ESD caps until flight mate', why: 'Prevents Cable Discharge Events and live-bus resets from blowing unbuffered LVDS/FPGA pins.' }
+      ],
+      caseStudiesTitle: '1e. Real-World ESD Waveform, Vendor Qualification & Factory Failure Case Studies',
+      caseStudyFromLabel: 'Root Cause & Exposure: ',
+      caseStudyToLabel: 'Corrected Control & Containment: ',
+      caseStudiesCols: ['Step / Parameter', 'Failing / Blind-Spot Condition', 'Corrected Verification & Control', 'Program & Qualification Impact'],
+      caseStudies: [
+        {
+          tabLabel: 'Case 1: QML-V 65 nm CCGA-624 FPGA',
+          title: 'Case 1: 65 nm CCGA-624 Space FPGA Passes 2 kV HBM Yet Fails 500 V FICDM Due to 28 pF Package',
+          visual: { src: './assets/esd_pf_hbm_cdm_waveforms.svg', title: 'Large Ceramic CCGA Package Self-Capacitance Drives 16+ A CDM Spike', caption: 'At 28 pF package capacitance, 500 V FICDM discharges >11–16 A in <300 ps despite passing 2,000 V HBM (1.33 A).' },
+          baselineSummary: '624-pin Rad-Hard FPGA (28 pF ceramic CCGA) passed 3/3 at 2,000 V HBM under legacy TM 3015 (requiring >110,000 worst-case pin-pair zaps) and was cleared for standard SMT assembly, where tungsten pick-and-place nozzles (<1 Ω) caused 4% core PLL I_DDQ latent burn-in failures.',
+          targetSummary: 'Ran JS-001 (8,796 pin-group zaps: 3/3 pass @ 2 kV Class 2) + JS-002 FICDM (passed 250 V 3/3 Class C0b, failed core PLL @ 500 V due to ~11–16 A sub-ns edge); deployed feeder-peel ionizers (<±25 V), dissipative 10⁷ Ω nozzles, and carbon trays.',
+          impacts: [
+            { value: '12.8× Less', label: 'JS-001 vs TM 3015 Zaps' },
+            { value: '2 kV / 250 V', label: 'Class 2 HBM / Class C0b CDM' },
+            { value: '4% → 0%', label: 'Post-Burn-In PLL Fallouts' },
+            { value: '10⁷ Ω Tip', label: 'Eliminated Metal CDM Arc' }
+          ],
+          changes: [
+            { tag: 'Qual + SMT', subsystem: 'JS-002 FICDM & Nozzles', from27: 'Relied solely on TM 3015 HBM 2 kV + bare <1 Ω pick nozzle.', to981: 'Added JS-002 Class C0b qual + peel ionizer & 10⁷ Ω dissipative tip.', impact: 'Stopped latent "walking wounded" core gate-oxide ruptures before spacecraft TVAC.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 2: BiCMOS Op-Amp TLP Latch-Up',
+          title: 'Case 2: QML-Q 15 V BiCMOS Op-Amp Passes 1 kV CDM (4.2 pF) Yet Latches Up After SCR Redesign',
+          visual: { src: './assets/esd_pf_qual_tlp_window.svg', title: 'TLP Holding Voltage V_h Violating 1.1×V_DD Latch-Up Floor', caption: 'An overly aggressive SCR clamp snapped back to V_h = 12 V below the 15 V rail, staying latched ON until fuse blowout.' },
+          baselineSummary: 'Compact CDFP-16 precision op-amp (4.2 pF body) survived 1,000 V FICDM (Class C3) effortlessly, but HBM stalled at 250 V (Class 1A). Vendor tried replacing the small input diode with a deep-snapback SCR clamp having holding voltage V_h = 12.0 V on a 15 V supply rail.',
+          targetSummary: '100 ns TLP testing immediately caught V_h = 12.0 V < 1.1×V_DD (16.5 V) rail latch-up; vendor re-tuned stacked diode-triggered SCR to V_h = 17.5 V and V_t1 = 21.0 V (<28 V V_ox,BD), passing fresh 3-unit/level qual @ 2,000 V HBM zero-latch-up.',
+          impacts: [
+            { value: '4.2 pF C_pkg', label: 'Natural 1 kV CDM Immunity' },
+            { value: '12 V < 16.5 V', label: 'Caught TLP V_h Latch-Up' },
+            { value: '17.5 V V_h', label: 'Safe Re-Tuned SCR Window' },
+            { value: '0/3 Fails', label: 'Fresh 3-Unit 2 kV Qual' }
+          ],
+          changes: [
+            { tag: 'TLP Window', subsystem: 'Input SCR Protection', from27: 'SCR V_h (12 V) fell inside powered 15 V rail operation.', to981: 'Verified TLP 100 ns window: 16.5 V < V_h 17.5 V < V_ox,BD 28 V.', impact: 'Qualified 2 kV HBM Class 2 without powered supply latch-up risk.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 3: 4 kV HBM vs. 8 kV IEC Gun',
+          title: 'Case 3: 4 kV HBM SpaceWire / RS-422 Transceiver Blown by 8 kV IEC 61000-4-2 Contact Strike',
+          visual: { src: './assets/esd_pf_gate_oxide_damage.svg', title: 'Powered IEC 61000-4-2 Gun (30 A · 4.8 mJ) Overwhelming On-Chip Clamp', caption: 'Engineers confused 4 kV HBM datasheet compliance with 8 kV external connector immunity.' },
+          baselineSummary: 'SpaceWire RS-422 transceiver qualified to 4,000 V HBM (Class 3A, ~2.67 A) and 1,000 V CDM (Class C3) connected directly to external umbilical pins without external protection. An 8 kV IEC 61000-4-2 contact pulse (150 pF/330 Ω, 30 A peak, 4.8 mJ, powered on) vaporized I/O metal traces.',
+          targetSummary: 'Added low-dynamic-resistance (<0.3 Ω) space TVS array at the connector bulkhead plus 10 Ω pulse-limiting series resistors isolating the IC clamp, keeping residual current into the transceiver <2 A during 8 kV contact strikes.',
+          impacts: [
+            { value: '30 A vs 2.7 A', label: 'IEC 8 kV vs HBM 4 kV' },
+            { value: '4.8 mJ', label: 'IEC Stored Energy (24×)' },
+            { value: '0.3 Ω TVS + 10 Ω', label: 'Bulkhead Diversion Clamp' },
+            { value: 'Class A Pass', label: 'Zero Data Bit Errors' }
+          ],
+          changes: [
+            { tag: 'System ESD', subsystem: 'Umbilical I/O Bulkhead', from27: 'Assumed 4 kV on-chip HBM survived external IEC strikes.', to981: 'Bulkhead low-R_dyn TVS + 10 Ω series resistor before IC pins.', impact: 'Diverted 28 A into chassis ground and protected live transceivers.' }
+          ]
+        },
+        {
+          tabLabel: 'Case 4: Class 0A MMIC & Harness CDE',
+          title: 'Case 4: 90 V HBM GaAs MMIC Ruptured by Conformal Kapton Demask & Pink-Poly Transit',
+          visual: { src: './assets/esd_pf_epa_workstation.svg', title: '6.2 kV Kapton Tape Peel & Non-Shielding Pink Poly Violations', caption: 'Standard S20.20 <100 V bench without balanced ionization failed to protect a Class 0A RF MMIC.' },
+          baselineSummary: 'Ku-band GaAs LNA (HBM Class 0A: 90 V, CDM Class C0b: 150 V, un-clamped FET gate) shipped in pink anti-static poly bags and had standard Kapton masking tape ripped off adjacent headers dry on an un-ionized bench (+6.2 kV field spike).',
+          targetSummary: 'Enforced Class 0 (<±35 V TR53 balanced ionizers) with low-static ESD-safe polyimide tape, S541 metallized Faraday shield bags (<50 nJ), and 1 MΩ harness bleed-to-chassis prior to umbilical mate.',
+          impacts: [
+            { value: '90 V HBM', label: 'Class 0A RF MMIC Gate' },
+            { value: '6.2 kV → 15 V', label: 'Ionized Peel Field Drop' },
+            { value: '< 50 nJ S541', label: 'Replaced Pink Poly Bags' },
+            { value: '100% Yield', label: 'Zero RF Gain Loss' }
+          ],
+          changes: [
+            { tag: 'Class 0 EPA', subsystem: 'Masking & Transit', from27: 'Standard Kapton peel + pink poly + <100 V bench.', to981: 'TR53 <±20 V ionizers, S541 shield bags & 1 MΩ cable bleed.', impact: 'Eliminated RF gate-recess micro-arcing through delivery.' }
+          ]
+        }
+      ],
+      hasEsdSim: true,
       decisionRows: [
-        { scenario: 'Verify HBM ESD sensitivity class on a military/space IC', cite: 'MIL-STD-883 TM 3015 / ANSI/ESDA/JEDEC JS-001', phase: 'Device Qual', pitfall: 'Assuming high HBM tolerance implies high CDM tolerance.', action: 'method', std: 'MIL-STD-883', q: '3015' },
-        { scenario: 'Audit factory/lab ESD handling for Class 0/1 sensitive parts', cite: 'ANSI/ESD S20.20-2021 (with CDM grounding & ionization)', phase: 'Manufacturing', pitfall: 'Leaving Kapton tape or plastic trays un-ionized near open pins.', action: 'cheatsheet', value: 'screening' }
+        { scenario: 'Verify HBM ESD classification & SMD delta code on a military/space IC', cite: 'MIL-STD-883 TM 3015.9 + ANSI/ESDA/JEDEC JS-001 (3 fresh units/level; subdivide Class 0)', phase: 'Device Qual', pitfall: 'Citing TM 3015 alone ignores CDM & Class 0A/0B subdivisions below 250 V.', action: 'method', std: 'MIL-STD-883', q: '3015' },
+        { scenario: 'Verify automated SMT handler & large-package CDM survivability', cite: 'ANSI/ESDA/JEDEC JS-002 (FICDM 6.8/55 pF coins, ≥4 GHz scope, ≤30% RH)', phase: 'Mfg / SMT Qual', pitfall: 'Testing on a 1 GHz scope or >30% RH chamber hides lethal <400 ps CDM peaks.', action: 'matcher', value: 'ESD' },
+        { scenario: 'Verify system-level umbilical / external connector ESD immunity', cite: 'IEC 61000-4-2 / ISO 10605 (150 pF / 330 Ω powered) + external bulkhead TVS', phase: 'Board Design', pitfall: 'Assuming a 2–4 kV HBM IC rating survives a 30 A @ 8 kV live IEC gun strike.', action: 'bom' },
+        { scenario: 'Audit vendor ESD qual report, TLP latch-up window, or die-shrink PCN', cite: 'JS-001 / JS-002 Fresh 3-Unit Ladder + ANSI/ESD STM5.5.1 TLP (V_h > 1.1×V_DD)', phase: 'Vendor / PCN Audit', pitfall: 'Accepting reused step-stress parts or SCR clamps whose V_h drops below rail V_DD.', action: 'method', std: 'MIL-STD-883', q: '5004' },
+        { scenario: 'Check discrete RF MOSFET, GaAs FET, or Schottky diode ESD rating', cite: 'MIL-STD-750 TM 1020 (Unprotected gates require conductive lead shunts)', phase: 'Component Eng', pitfall: 'Shipping bare-gate power/RF discretes without shorted-lead ESD shunts.', action: 'method', std: 'MIL-STD-750', q: '1020' },
+        { scenario: 'Audit factory/lab EPA wrist straps, mats, ionizers & shielding bags', cite: 'ANSI/ESD S20.20-2021 + TR53 (<±35 V ionizer balance) + S541 (<50 nJ bags)', phase: 'Factory Audit', pitfall: 'Leaving Kapton tape within 12 in un-ionized or using non-shielding pink poly.', action: 'cheatsheet', value: 'screening' },
+        { scenario: 'Flag Class 0 (<250 V HBM or CDM) flight BOM parts for special controls', cite: 'Program Parts List Class 0 / C0 Tailoring (<±35 V S20.20)', phase: 'PDR / CDR', pitfall: 'Sending Class 0 parts down generic 2 kV assembly lines without peel ionizers.', action: 'bom' }
       ],
       pitfalls: [
-        'Ignoring CDM (JS-002) ratings on fine-geometry FPGAs/ASICs.',
-        'Allowing un-ionized insulators (ordinary tape, plastic boxes) on an ESD-safe bench.',
-        'Relying on pink anti-static poly bags instead of metallized static-shielding bags for shipping/storage.',
-        'Skipping daily wrist-strap and periodic mat/ionizer offset-voltage verification.'
+        'Confusing component-level 2–4 kV HBM (100 pF / 1.5 kΩ unpowered, ~1.3–2.7 A) with system-level IEC 61000-4-2 (150 pF / 330 Ω powered, 30 A @ 8 kV, 24× energy)—exposed connectors need external TVS + series isolation.',
+        'Ignoring JS-002 FICDM ratings on fine-geometry or large ceramic CCGA/BGA packages—a 28 pF package passing 2 kV HBM still pulls >11–16 A in <300 ps at 500 V CDM.',
+        'Accepting FICDM verification tested with a <4 GHz oscilloscope or >30% chamber humidity—low scope bandwidth masks peak CDM amps and high RH bleeds package charge to false passes.',
+        'Accepting vendor ESD qualification from cumulative step-stressing the same 3 reused ICs instead of fresh 3-unit/level lots, or skipping re-qual after die shrinks and fab transfers.',
+        'Omitting TLP (STM5.5.1) holding-voltage checks (V_h > 1.1×V_DD), allowing snapback SCR clamps to trigger powered latch-up after an ESD or noise transient.',
+        'Allowing un-ionized insulators (Kapton tape, plastic trays, optical covers, binder sleeves) within 12 inches of exposed ESDS pins on an assembly bench.',
+        'Relying on pink anti-static poly bags instead of ANSI/ESD S541 metallized Faraday shielding bags (<50 nJ) for transport or storage.',
+        'Using bare metal tweezers or tungsten-carbide pick nozzles (<1 Ω) instead of static-dissipative tips (10⁶–10⁹ Ω) that safely limit CDM discharge di/dt.',
+        'Mating long spacecraft harnesses directly to flight connectors without draining stored Cable Discharge Event (CDE) charge through a 1 MΩ shunt.'
       ]
     },
     {

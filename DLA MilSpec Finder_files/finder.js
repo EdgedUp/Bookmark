@@ -116,7 +116,8 @@
     'ipc6012-calc': ['pdf-report.js', 'ipc6012-calc.js'],
     'wirebond-calc': ['wirebond-calc.js'],
     'thermal-calc': ['thermal-calc.js'],
-    'msl-bake-calc': ['msl-bake-calc.js']
+    'msl-bake-calc': ['msl-bake-calc.js'],
+    'esd-sim': ['esd-sim.js']
   };
   var loadedScriptPromises = Object.create(null);
   var tabInitPromises = Object.create(null);

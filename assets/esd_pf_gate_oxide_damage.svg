@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="Intact CMOS Gate Oxide vs CDM Dielectric Punch-Through Crater">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">DIE-LEVEL FA &amp; SEM MICROSCOPY · GATE OXIDE BREAKDOWN PHYSICS</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Intact Clamped MOS Gate Oxide vs. CDM Dielectric Rupture ("Walking Wounded")</text>
+
+  <!-- PASS -->
+  <rect x="20" y="70" width="370" height="330" rx="10" fill="#064e3b" fill-opacity="0.22" stroke="#10b981" stroke-width="2"/>
+  <rect x="20" y="70" width="370" height="34" rx="10" fill="#065f46"/>
+  <text x="36" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✓ PASS · INTACT GATE OXIDE &amp; SAFE CLAMP</text>
+
+  <!-- MOS Cross Section Pass -->
+  <rect x="55" y="128" width="300" height="122" rx="6" fill="#090d16" stroke="#334155"/>
+  <!-- Silicon Substrate -->
+  <rect x="75" y="198" width="260" height="40" fill="#334155"/>
+  <text x="152" y="224" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">P-Silicon Channel</text>
+  <!-- Gate Oxide (clean green thin layer) -->
+  <rect x="135" y="186" width="140" height="12" fill="#10b981"/>
+  <!-- Polysilicon Gate -->
+  <rect x="135" y="156" width="140" height="30" fill="#38bdf8"/>
+  <text x="155" y="175" fill="#0f172a" font-family="system-ui, sans-serif" font-size="11" font-weight="700">GATE ELECTRODE</text>
+  <text x="148" y="195" fill="#ecfdf5" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700">UNIFORM SiO₂ (~2 nm)</text>
+
+  <text x="36" y="286" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Curve-Trace Signature: Crisp sub-nA I-V leakage &amp; ESD diode knee</text>
+  <text x="36" y="309" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Fast CDM Shunt: Charge bleeds safely via S20.20 controlled mats</text>
+  <text x="36" y="332" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• SEM Strip Check: Smooth oxide window with zero pinholes</text>
+  <text x="36" y="355" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">✓ Zero latent reliability wear-out after ATE / Burn-In</text>
+
+  <!-- FAIL -->
+  <rect x="410" y="70" width="370" height="330" rx="10" fill="#7f1d1d" fill-opacity="0.22" stroke="#ef4444" stroke-width="2"/>
+  <rect x="410" y="70" width="370" height="34" rx="10" fill="#991b1b"/>
+  <text x="426" y="92" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✕ FAIL · CDM GATE OXIDE RUPTURE &amp; LEAKAGE</text>
+
+  <!-- MOS Cross Section Fail -->
+  <rect x="445" y="128" width="300" height="122" rx="6" fill="#090d16" stroke="#334155"/>
+  <rect x="465" y="198" width="260" height="40" fill="#334155"/>
+  <rect x="525" y="186" width="140" height="12" fill="#f59e0b"/>
+  <rect x="525" y="156" width="140" height="30" fill="#38bdf8"/>
+  <!-- Rupture Crater / Conductive Filament -->
+  <polygon points="582,164 608,164 614,220 578,220" fill="#ef4444" stroke="#fef2f2" stroke-width="1.5"/>
+  <text x="546" y="149" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11" font-weight="700">OXIDE RUPTURE / FILAMENT ✕</text>
+  <text x="540" y="232" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">SHUNT LEAKAGE PATH</text>
+
+  <text x="426" y="286" fill="#fecaca" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• "Walking Wounded": Weak filament passes ATE initially, fails in orbit</text>
+  <text x="426" y="309" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Core Oxide Vulnerability: Clamp bypassed by &lt;1 ns 20 A CDM current</text>
+  <text x="426" y="332" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Curve Trace / OBIRCH / SEM: Reveals nA–µA leakage spike &amp; pinhole</text>
+  <text x="426" y="355" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">✕ SCRAP LOT AFFECTED BY UNCONTROLLED ESD EVENT</text>
+</svg>

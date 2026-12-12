@@ -384,6 +384,32 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await Promise.all(thermImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
       out.thermImgsLoaded = thermImgs.every((img) => img.complete && img.naturalWidth > 0);
 
+      document.querySelector('.tutorial-tab[data-tutorial="esd-hbm-cdm"]').click();
+      await waitForEl('#esdSimWrap .dpam-calc-card');
+      out.esdBodyText = document.getElementById('tutorialBody')?.textContent || '';
+      out.esdHasUndefined = /\bundefined\b/i.test(out.esdBodyText);
+      out.esdPfCards = document.querySelectorAll('#tutorialBody .tutorial-pf-card').length;
+      out.esdCaseTabs = document.querySelectorAll('#tutorialBody .tutorial-example-tab').length;
+      out.esdEmptyCells = Array.from(document.querySelectorAll('#tutorialBody table tbody td'))
+        .filter((td) => td.textContent.trim().length === 0).length;
+      out.esdSimMounted = Boolean(document.querySelector('#esdSimWrap .dpam-calc-card'));
+      out.esdSimSvg = Boolean(document.querySelector('#esdSimWrap svg.dpam-step-svg'));
+      const esdModePills = Array.from(document.querySelectorAll('#esdSimWrap .tutorial-delta-pill'));
+      out.esdModeCount = esdModePills.length;
+      let allModeSvgs = true;
+      for (const pill of esdModePills) {
+        pill.click();
+        await sleep(30);
+        const modeTxt = document.querySelector('#esdSimWrap')?.textContent || '';
+        if (!document.querySelector('#esdSimWrap svg.dpam-step-svg') || /\bundefined\b/i.test(modeTxt)) {
+          allModeSvgs = false;
+        }
+      }
+      out.esdAllModesHaveSvg = allModeSvgs;
+      const esdImgs = Array.from(document.querySelectorAll('#tutorialBody img'));
+      await Promise.all(esdImgs.map((im) => im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 1500); })));
+      out.esdImgsLoaded = esdImgs.every((img) => img.complete && img.naturalWidth > 0);
+
       const themeSel = document.getElementById('themeSelect');
       themeSel.value = 'orbital';
       themeSel.dispatchEvent(new Event('change'));
@@ -1612,6 +1638,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.thermCalcSvg, true);
     assert.equal(result.thermImgsLoaded, true);
     assert.match(result.thermBodyText, /Ψ_JT/);
+    assert.equal(result.esdHasUndefined, false);
+    assert.equal(result.esdPfCards, 4);
+    assert.equal(result.esdCaseTabs, 4);
+    assert.equal(result.esdEmptyCells, 0);
+    assert.equal(result.esdSimMounted, true);
+    assert.equal(result.esdSimSvg, true);
+    assert.equal(result.esdModeCount, 4);
+    assert.equal(result.esdAllModesHaveSvg, true);
+    assert.equal(result.esdImgsLoaded, true);
+    assert.match(result.esdBodyText, /IEC 61000-4-2/);
     assert.match(result.ipcBodyText, /IPC-6012/);
     assert.match(result.ipcBodyText, /Space Addendum/);
     assert.equal(result.themeOrbital, 'orbital');

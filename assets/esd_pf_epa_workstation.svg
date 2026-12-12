@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="ANSI/ESD S20.20 EPA Workstation Controls Pass vs Insulator Violation">
+  <rect width="800" height="420" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="54" fill="#172554"/>
+  <text x="24" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">ANSI/ESD S20.20 · ELECTROSTATIC PROTECTED AREA (EPA) FACTORY AUDIT</text>
+  <text x="24" y="44" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Compliant S20.20 EPA Bench (&lt;±35 V Ionizer) vs. Insulator / Pink-Poly Hazards</text>
+
+  <!-- PASS -->
+  <rect x="20" y="70" width="370" height="330" rx="10" fill="#064e3b" fill-opacity="0.22" stroke="#10b981" stroke-width="2"/>
+  <rect x="20" y="70" width="370" height="34" rx="10" fill="#065f46"/>
+  <text x="36" y="92" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✓ PASS · COMPLIANT S20.20 WORKSTATION</text>
+
+  <!-- EPA Bench Pass Diagram -->
+  <rect x="44" y="138" width="322" height="108" rx="6" fill="#1e293b" stroke="#10b981" stroke-width="2"/>
+  <rect x="64" y="198" width="160" height="34" rx="4" fill="#065f46" stroke="#6ee7b7"/>
+  <text x="76" y="219" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Dissipative Mat (10⁶–10⁹ Ω)</text>
+  <rect x="240" y="152" width="110" height="46" rx="4" fill="#0f172a" stroke="#38bdf8"/>
+  <text x="248" y="172" fill="#7dd3fc" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">OVERHEAD IONIZER</text>
+  <text x="255" y="188" fill="#6ee7b7" font-family="ui-monospace, monospace" font-size="10">Offset &lt; ±35 V</text>
+  <!-- Common Point Ground -->
+  <rect x="250" y="210" width="90" height="24" rx="4" fill="#172554" stroke="#38bdf8"/>
+  <text x="258" y="226" fill="#bae6fd" font-family="system-ui, sans-serif" font-size="10" font-weight="700">1 MΩ GND BUS</text>
+  <!-- Shield Bag -->
+  <rect x="64" y="152" width="150" height="34" rx="4" fill="#334155" stroke="#94a3b8"/>
+  <text x="74" y="173" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">Metallized Faraday Shield Bag</text>
+
+  <text x="36" y="282" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Operator Ground: Daily verified wrist strap (&lt;35 MΩ loop) + smock</text>
+  <text x="36" y="305" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Insulators Controlled: No tape/plastic within 12 in (or ionizer active)</text>
+  <text x="36" y="328" fill="#d1fae5" font-family="system-ui, sans-serif" font-size="12">• Packaging: Closed metallized static-shielding bag + ESD bin/shunt</text>
+  <text x="36" y="351" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">✓ Meets ANSI/ESD S20.20 &amp; safe for Class 0 / CDM &lt;250 V parts</text>
+
+  <!-- FAIL -->
+  <rect x="410" y="70" width="370" height="330" rx="10" fill="#7f1d1d" fill-opacity="0.22" stroke="#ef4444" stroke-width="2"/>
+  <rect x="410" y="70" width="370" height="34" rx="10" fill="#991b1b"/>
+  <text x="426" y="92" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="13" font-weight="700">✕ FAIL · TRIbo-CHARGED INSULATORS &amp; CDM RISK</text>
+
+  <!-- EPA Bench Fail Diagram -->
+  <rect x="434" y="138" width="322" height="108" rx="6" fill="#18181b" stroke="#ef4444" stroke-width="2"/>
+  <rect x="454" y="198" width="136" height="34" rx="4" fill="#be185d" fill-opacity="0.6" stroke="#f472b6"/>
+  <text x="462" y="219" fill="#fdf2f8" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">PINK POLY (NO SHIELD!)</text>
+  <rect x="606" y="198" width="132" height="34" rx="4" fill="#991b1b" stroke="#fbbf24"/>
+  <text x="614" y="219" fill="#fef2f2" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">KAPTON TAPE (+4 kV)</text>
+  <rect x="454" y="152" width="284" height="34" rx="4" fill="#7f1d1d" stroke="#ef4444"/>
+  <text x="468" y="173" fill="#fecaca" font-family="system-ui, sans-serif" font-size="11" font-weight="700">UNGROUNDED OPERATOR / DRY NOZZLE ✕</text>
+
+  <text x="426" y="282" fill="#fecaca" font-family="system-ui, sans-serif" font-size="12" font-weight="700">• Kapton / Bubble Wrap / Acrylic Lids: Charge packages to 2–10 kV</text>
+  <text x="426" y="305" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Pink Poly Only: Zero Faraday shielding against external ESD arcs</text>
+  <text x="426" y="328" fill="#fee2e2" font-family="system-ui, sans-serif" font-size="12">• Metallic Tweezers Touch Charged IC: Triggers instant CDM rupture</text>
+  <text x="426" y="351" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">✕ STOP WORK · AUDIT WRIST STRAPS, IONIZERS &amp; MATERIALS</text>
+</svg>

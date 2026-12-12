@@ -2994,6 +2994,15 @@
         );
       }
 
+      if (selected.hasEsdSim) {
+        mountLazyTutorialCalc(
+          '1f. Interactive ESD Waveform, Vendor Qualification & Compliance Simulator (HBM · CDM · IEC 61000-4-2 · TLP · S20.20)',
+          'esdSimWrap',
+          'esd-sim',
+          function () { return window.EsdSim && window.EsdSim.mountEsdSimulator; }
+        );
+      }
+
       // Decision Table
       if (selected.decisionRows && selected.decisionRows.length) {
         var decTitle = document.createElement('h3');

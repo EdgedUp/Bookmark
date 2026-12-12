@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-bd78a146';
+const CACHE_NAME = 'dla-milspec-finder-81435486';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/ce-quiz.css',
   './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
   './DLA%20MilSpec%20Finder_files/engineering-tools.js',
+  './DLA%20MilSpec%20Finder_files/esd-sim.js',
   './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',
   './DLA%20MilSpec%20Finder_files/fa-workbench.js',
   './DLA%20MilSpec%20Finder_files/finder-guides-ui.js',
@@ -73,10 +74,17 @@ const CORE_ASSETS = [
   './ecad-cross-probe/assets/ecad-studio.js'
 ];
 const IMAGE_ASSETS = [
+  './assets/as5553_pf_blacktop_visual.svg',
+  './assets/as5553_pf_decap_die.svg',
+  './assets/as5553_pf_xrf_xray.svg',
   './assets/dpa_artifacts_vs_defects.jpg',
   './assets/dpa_fib_cross_section.jpg',
   './assets/dpa_metal_step_coverage.jpg',
   './assets/dpa_step_types_anatomy.jpg',
+  './assets/esd_pf_epa_workstation.svg',
+  './assets/esd_pf_gate_oxide_damage.svg',
+  './assets/esd_pf_hbm_cdm_waveforms.svg',
+  './assets/esd_pf_qual_tlp_window.svg',
   './assets/ipc6012_ist_thermal_cycle.jpg',
   './assets/ipc6012_microsection_defects.jpg',
   './assets/ipc6012_panel_coupons.jpg',
@@ -99,6 +107,8 @@ const IMAGE_ASSETS = [
   './assets/mlcc04_dc_bias_curve.jpg',
   './assets/mlcc04_flex_crack_csam.jpg',
   './assets/msl_floor_life_cycle.jpg',
+  './assets/msl_pf_popcorning_csam.svg',
+  './assets/msl_pf_reflow_profiles.svg',
   './assets/qml05_hybrid_pf.jpg',
   './assets/qml05_v_vs_q_flow.jpg',
   './assets/ta03_anatomy_surge.jpg',

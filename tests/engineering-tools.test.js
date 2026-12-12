@@ -3317,3 +3317,145 @@ test('QplSupplyRisk and BomValidator flag single-source QPL parts and persisted/
   assert.ok(bomReport.traps.some((t) => t.id === 'obsolescence_gidep_alert'));
 });
 
+test('upgraded tutorials (AS5553, MSL/Reflow, ESD) meet comprehensive schema & asset checks', () => {
+  const repoRoot = path.resolve(__dirname, '..');
+  const swText = fs.readFileSync(path.join(repoRoot, 'sw.js'), 'utf8');
+  const targetIds = ['counterfeit-as5553', 'msl-reflow-soldering', 'esd-hbm-cdm'];
+
+  for (const id of targetIds) {
+    const mod = Data.TUTORIAL_PLAYBOOKS.find((m) => m.id === id);
+    assert.ok(mod, `Expected tutorial module ${id}`);
+    assert.ok(Array.isArray(mod.principles) && mod.principles.length >= 6, `${id} principles >= 6`);
+    assert.equal(mod.keyNumbers.length, 4, `${id} keyNumbers === 4`);
+    assert.ok(Array.isArray(mod.families) && mod.families.length >= 6, `${id} families >= 6`);
+    assert.ok(Array.isArray(mod.visualGallery) && mod.visualGallery.length >= 3, `${id} visualGallery >= 3`);
+    assert.ok(Array.isArray(mod.passFailPlates) && mod.passFailPlates.length >= 3, `${id} passFailPlates >= 3`);
+    assert.equal(mod.comparisonCols.length, 5, `${id} comparisonCols === 5`);
+    assert.ok(Array.isArray(mod.comparisonMatrix) && mod.comparisonMatrix.length >= 6, `${id} comparisonMatrix >= 6`);
+    assert.equal(mod.inspectionCols.length, 5, `${id} inspectionCols === 5`);
+    assert.ok(Array.isArray(mod.inspectionMatrix) && mod.inspectionMatrix.length >= 4, `${id} inspectionMatrix >= 4`);
+    assert.equal(mod.caseStudiesCols.length, 4, `${id} caseStudiesCols === 4`);
+    assert.ok(Array.isArray(mod.caseStudies) && mod.caseStudies.length >= 3, `${id} caseStudies >= 3`);
+    assert.ok(Array.isArray(mod.decisionRows) && mod.decisionRows.length >= 4, `${id} decisionRows >= 4`);
+    assert.ok(Array.isArray(mod.pitfalls) && mod.pitfalls.length >= 6, `${id} pitfalls >= 6`);
+
+    const assetSrcs = [
+      ...mod.visualGallery.map((v) => v.src),
+      ...mod.passFailPlates.map((p) => p.src),
+      ...mod.caseStudies.filter((c) => c.visual && c.visual.src).map((c) => c.visual.src)
+    ];
+    for (const src of assetSrcs) {
+      assert.ok(src.startsWith('./assets/'), `${id} unexpected asset path: ${src}`);
+      const rel = src.slice(2);
+      const diskPath = path.join(repoRoot, rel);
+      assert.ok(fs.existsSync(diskPath), `${id} missing asset on disk: ${diskPath}`);
+      assert.ok(swText.includes(src) || swText.includes(`/${rel}`), `${id} asset missing from sw.js: ${src}`);
+    }
+  }
+
+  const mslMod = Data.TUTORIAL_PLAYBOOKS.find((m) => m.id === 'msl-reflow-soldering');
+  assert.equal(mslMod.hasMslCalc, true);
+});
+
+test('EsdSim and deepened esd-hbm-cdm tutorial module cover waveforms, vendor qual, TLP window, S20.20 audit & sw.js wiring', () => {
+  const EsdSim = require(path.join(filesDir, 'esd-sim.js'));
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'DLA MilSpec Finder.html'), 'utf8');
+  const finderSrc = fs.readFileSync(path.join(filesDir, 'finder.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  assert.ok(EsdSim.ESD_PRESETS.length >= 6);
+  assert.ok(!htmlSrc.includes('esd-sim.js'), 'esd-sim.js should be lazy-loaded');
+  assert.ok(finderSrc.includes("'esd-sim.js'"), 'finder.js must register esd-sim.js');
+  assert.ok(swSrc.includes('esd-sim.js'), 'sw.js must precache esd-sim.js');
+
+  // HBM 2,000 V short vs 500 ohm load
+  const hbmShort = EsdSim.computeWaveformSim({ model: 'hbm', voltageV: 2000, loadOhm: 0, scopeGhz: 4 });
+  assert.ok(hbmShort.iPeakA >= 1.20 && hbmShort.iPeakA <= 1.48);
+  assert.ok(hbmShort.tRiseNs >= 2.0 && hbmShort.tRiseNs <= 10.0);
+  assert.ok(hbmShort.tWidthNs >= 130 && hbmShort.tWidthNs <= 170);
+  assert.equal(hbmShort.compliant, true);
+
+  const hbm500 = EsdSim.computeWaveformSim({ model: 'hbm', voltageV: 2000, loadOhm: 500, scopeGhz: 4 });
+  assert.ok(hbm500.iPeakA < 1.15);
+  assert.equal(hbm500.compliant, true);
+
+  // CDM 500 V coins, scope bandwidth attenuation, and humidity chamber rule
+  const cdmSmall = EsdSim.computeWaveformSim({ model: 'cdm', voltageV: 500, cdmModule: 'small_6p8', scopeGhz: 4, rhPct: 25 });
+  assert.ok(cdmSmall.iPeakA >= 3.8 && cdmSmall.iPeakA <= 5.2);
+  assert.equal(cdmSmall.compliant, true);
+
+  const cdmLarge = EsdSim.computeWaveformSim({ model: 'cdm', voltageV: 500, cdmModule: 'large_55', scopeGhz: 4, rhPct: 25 });
+  assert.ok(cdmLarge.iPeakA >= 15.3 && cdmLarge.iPeakA <= 20.7);
+  assert.equal(cdmLarge.compliant, true);
+
+  const cdm1Ghz = EsdSim.computeWaveformSim({ model: 'cdm', voltageV: 500, cdmModule: 'small_6p8', scopeGhz: 1, rhPct: 25 });
+  assert.ok(cdm1Ghz.iPeakA < cdmSmall.iPeakA);
+  assert.ok(cdm1Ghz.tRiseNs > cdmSmall.tRiseNs);
+  assert.equal(cdm1Ghz.compliant, false);
+
+  const cdmHumid = EsdSim.computeWaveformSim({ model: 'cdm', voltageV: 500, cdmModule: 'small_6p8', scopeGhz: 4, rhPct: 45 });
+  assert.equal(cdmHumid.compliant, false);
+
+  // IEC 61000-4-2 8,000 V contact
+  const iec8k = EsdSim.computeWaveformSim({ model: 'iec', voltageV: 8000, scopeGhz: 4 });
+  assert.ok(iec8k.iPeakA >= 25.5 && iec8k.iPeakA <= 34.5);
+  assert.ok(iec8k.tRiseNs >= 0.6 && iec8k.tRiseNs <= 1.0);
+  assert.ok(iec8k.i30nsA >= 14.5 && iec8k.i30nsA <= 17.5);
+  assert.ok(iec8k.i60nsA >= 7.0 && iec8k.i60nsA <= 9.0);
+  assert.ok(iec8k.energyUj > hbmShort.energyUj);
+
+  // Vendor Qualification across presets & zap reduction
+  const fpgaQual = EsdSim.runVendorQualification({
+    presetId: 'fpga_ccga624', standard: 'js001_js002', hbmTargetV: 2000, cdmTargetV: 500, sampleMode: 'fresh'
+  });
+  assert.equal(fpgaQual.hbmClassification.js001Class, 'Class 2');
+  assert.equal(fpgaQual.cdmClassification.js002Class, 'Class C1');
+  assert.ok(fpgaQual.js001HbmZaps < fpgaQual.legacyTm3015Zaps);
+  assert.equal(fpgaQual.hbmUnitsUsed, fpgaQual.hbmLadder.length * 3);
+  assert.equal(fpgaQual.overallVerdict, 'FAIL_TARGET');
+
+  const opampQual = EsdSim.runVendorQualification({
+    presetId: 'opamp_cdfp16', standard: 'js001_js002', hbmTargetV: 250, cdmTargetV: 1000, sampleMode: 'fresh'
+  });
+  assert.equal(opampQual.hbmClassification.js001Class, 'Class 1A');
+  assert.equal(opampQual.cdmClassification.js002Class, 'Class C3');
+  assert.equal(opampQual.overallVerdict, 'QUALIFIED');
+
+  // TLP Latch-Up & Gate Oxide Design Window
+  const tlpPass = EsdSim.computeTlpWindow({ vddV: 3.3, vOxBdV: 9.5, vt1V: 5.8, vhV: 4.3, ronOhm: 0.45, iStressA: 8.0, it2A: 11.0 });
+  assert.equal(tlpPass.verdict, 'PASS');
+  const tlpLatch = EsdSim.computeTlpWindow({ vddV: 15.0, vOxBdV: 28.0, vt1V: 21.0, vhV: 12.0, ronOhm: 2.2, iStressA: 5.0, it2A: 8.5 });
+  assert.equal(tlpLatch.verdict, 'LATCHUP_HAZARD');
+  const tlpOx = EsdSim.computeTlpWindow({ vddV: 3.3, vOxBdV: 6.8, vt1V: 4.5, vhV: 4.0, ronOhm: 0.9, iStressA: 8.0, it2A: 11.0 });
+  assert.equal(tlpOx.verdict, 'OXIDE_RUPTURE');
+
+  // S20.20 EPA Audit
+  const epaFail = EsdSim.computeEpaAudit({
+    hbmClassV: 90, cdmClassV: 150, wristMohm: 1.5, matLogOhm: 7.5, ionizerOffsetV: 85, insulatorV: 5000, insulatorDistIn: 4, packaging: 'pink_poly', nozzleType: 'bare_metal', cPkgPf: 28
+  });
+  assert.equal(epaFail.overallPass, false);
+  const epaPass = EsdSim.computeEpaAudit({
+    hbmClassV: 90, cdmClassV: 150, wristMohm: 1.5, matLogOhm: 7.5, ionizerOffsetV: 15, insulatorV: 3000, insulatorDistIn: 14, packaging: 's541_shield', nozzleType: 'dissipative', cPkgPf: 28
+  });
+  assert.equal(epaPass.overallPass, true);
+
+  assert.match(EsdSim.buildEsdReportMarkdown({ presetName: 'FPGA', simMode: 'waveform' }, hbmShort), /Compliance Status/);
+
+  // Deepened Module 19 checks
+  const mod19 = Data.TUTORIAL_PLAYBOOKS.find((m) => m.id === 'esd-hbm-cdm');
+  assert.equal(mod19.hasEsdSim, true);
+  assert.ok(mod19.principles.length >= 8);
+  assert.ok(mod19.families.length >= 8);
+  assert.ok(mod19.visualGallery.length >= 4);
+  assert.ok(mod19.passFailPlates.length >= 4);
+  assert.ok(mod19.comparisonMatrix.length >= 9);
+  assert.ok(mod19.inspectionMatrix.length >= 7);
+  assert.ok(mod19.caseStudies.length >= 4);
+  assert.ok(mod19.decisionRows.length >= 7);
+  assert.ok(mod19.pitfalls.length >= 9);
+  [...mod19.visualGallery, ...mod19.passFailPlates].forEach((v) => {
+    const rel = v.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `Missing ESD asset ${rel}`);
+    assert.ok(swSrc.includes(v.src), `Expected ${v.src} in sw.js`);
+  });
+});

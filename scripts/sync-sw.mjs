@@ -29,7 +29,7 @@ export function buildSwSource() {
 
   const appFiles = listFilesSorted(filesDir, (n) => /\.(js|css|svg)$/i.test(n));
   const ecadAssets = listFilesSorted(ecadAssetsDir, (n) => /\.(js|css|svg)$/i.test(n));
-  const assetJpgs = listFilesSorted(assetsDir, (n) => /\.jpg$/i.test(n));
+  const assetJpgs = listFilesSorted(assetsDir, (n) => /\.(?:jpg|svg)$/i.test(n));
   const precapJpgs = listFilesSorted(precapDir, (n) => /\.jpg$/i.test(n));
 
   const coreUrls = [
