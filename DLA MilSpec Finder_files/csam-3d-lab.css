@@ -1,0 +1,543 @@
+:root,
+:root[data-theme="dark"] {
+  --cs-bg: #050a14;
+  --cs-surface: #0c1629;
+  --cs-surface-2: #13213c;
+  --cs-border: rgba(148, 163, 184, 0.22);
+  --cs-text: #f1f5f9;
+  --cs-muted: #94a3b8;
+  --cs-accent: #22d3ee;
+  --cs-blue: #38bdf8;
+  --cs-gold: #fbbf24;
+  --cs-emerald: #10b981;
+  --cs-uv: #a3e635;
+  --cs-coral: #f43f5e;
+}
+
+:root[data-theme="light"] {
+  --cs-bg: #edf3f8;
+  --cs-surface: #ffffff;
+  --cs-surface-2: #f4f8fc;
+  --cs-border: rgba(15, 23, 42, 0.14);
+  --cs-text: #0f172a;
+  --cs-muted: #475569;
+  --cs-accent: #0891b2;
+  --cs-blue: #0284c7;
+  --cs-gold: #d97706;
+  --cs-emerald: #059669;
+  --cs-uv: #4d7c0f;
+  --cs-coral: #e11d48;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--cs-bg);
+  color: var(--cs-text);
+  line-height: 1.45;
+}
+
+.cs3d-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 20px;
+  background: var(--cs-surface);
+  border-bottom: 1px solid var(--cs-border);
+}
+
+.cs3d-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.cs3d-brand-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  font-weight: 900;
+  font-size: 0.85rem;
+  color: #04101a;
+  background: linear-gradient(135deg, #22d3ee, #38bdf8, #a3e635);
+}
+
+.cs3d-brand-copy strong { display: block; font-size: 0.94rem; letter-spacing: 0.03em; }
+.cs3d-brand-copy small { display: block; font-size: 0.72rem; color: var(--cs-muted); }
+
+.cs3d-top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.cs3d-top-link,
+.cs3d-top-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cs3d-top-link:hover,
+.cs3d-top-btn:hover { border-color: var(--cs-accent); }
+
+.cs3d-main {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 14px 18px 28px;
+}
+
+.cs3d-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(355px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.cs3d-stage-card,
+.cs3d-panel,
+.cs3d-guide-panel {
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.cs3d-guide-panel {
+  margin-top: 14px;
+  padding: 14px;
+}
+
+.cs3d-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cs3d-cam-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cs3d-pill-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cs3d-pill-btn.is-active {
+  border-color: var(--cs-accent);
+  background: rgba(34, 211, 238, 0.16);
+  color: var(--cs-accent);
+}
+
+.cs3d-canvas-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--cs-border);
+  background: #040914;
+}
+
+.cs3d-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cs3d-stage-hint {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: var(--cs-muted);
+}
+
+.cs3d-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cs3d-btn-sec {
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cs3d-btn-sec.is-active {
+  border-color: var(--cs-accent);
+  background: rgba(34, 211, 238, 0.16);
+  color: var(--cs-accent);
+}
+.cs3d-btn-sec:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs3d-btn-primary {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #0891b2, #0284c7);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cs3d-ascan-card {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+}
+
+.cs3d-ascan-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+}
+
+.cs3d-ascan-svg {
+  display: block;
+  width: 100%;
+  height: 138px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: #060d1c;
+}
+
+.cs3d-section-title {
+  margin: 10px 0 6px;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cs-muted);
+}
+
+.cs3d-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.cs3d-field select,
+.cs3d-field input[type="range"] {
+  width: 100%;
+}
+
+.cs3d-field select {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.79rem;
+}
+
+.cs3d-wl-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cs3d-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.cs3d-val-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  color: var(--cs-accent);
+  font-weight: 800;
+}
+.cs3d-val-pill.is-inv { color: var(--cs-coral); }
+.cs3d-val-pill.is-pos { color: var(--cs-emerald); }
+.cs3d-val-pill.is-uv { color: var(--cs-uv); }
+
+.cs3d-side-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.cs3d-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cs3d-kpi-card {
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+}
+
+.cs3d-kpi-lbl {
+  font-size: 0.66rem;
+  color: var(--cs-muted);
+  text-transform: uppercase;
+}
+
+.cs3d-kpi-val {
+  font-size: 0.84rem;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.cs3d-verdict {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border);
+  font-size: 0.8rem;
+}
+.cs3d-verdict.is-pass {
+  border-color: rgba(16, 185, 129, 0.52);
+  background: rgba(16, 185, 129, 0.12);
+}
+.cs3d-verdict.is-warn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.12);
+}
+.cs3d-verdict.is-fail {
+  border-color: rgba(244, 63, 94, 0.55);
+  background: rgba(244, 63, 94, 0.12);
+}
+
+.cs3d-blind-card {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  background: rgba(251, 191, 36, 0.09);
+  font-size: 0.78rem;
+}
+
+.cs3d-hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cs-border);
+}
+
+.cs3d-tab-btn {
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.cs3d-tab-btn.is-active {
+  border-color: var(--cs-accent);
+  background: rgba(34, 211, 238, 0.18);
+  color: var(--cs-accent);
+}
+
+.cs3d-guide-grid,
+.cs3d-calc-grid,
+.cs3d-tut-grid,
+.cs3d-art-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.cs3d-guide-card,
+.cs3d-calc-card,
+.cs3d-tut-card {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.8rem;
+}
+
+.cs3d-guide-card strong {
+  display: block;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cs-accent);
+}
+
+.cs3d-calc-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.cs3d-calc-inputs input,
+.cs3d-calc-inputs select,
+.cs3d-spec-search {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  font-size: 0.78rem;
+}
+
+.cs3d-spec-search { min-width: 300px; }
+
+.cs3d-calc-out {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: rgba(15, 23, 42, 0.42);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.cs3d-calc-out.is-pass { border-color: rgba(16, 185, 129, 0.5); color: var(--cs-emerald); }
+.cs3d-calc-out.is-warn { border-color: rgba(251, 191, 36, 0.55); color: var(--cs-gold); }
+.cs3d-calc-out.is-fail { border-color: rgba(244, 63, 94, 0.55); color: var(--cs-coral); }
+
+.cs3d-tut-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.78rem;
+}
+.cs3d-tut-list li { margin-bottom: 4px; }
+
+.cs3d-dye-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cs3d-dye-svg {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-border);
+  background: #060d1c;
+}
+
+.cs3d-table-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.cs3d-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.cs3d-table th,
+.cs3d-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--cs-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cs3d-table th {
+  color: var(--cs-muted);
+  font-weight: 700;
+}
+
+.cs3d-table tbody tr:hover {
+  background: rgba(34, 211, 238, 0.08);
+}
+
+.cs3d-realism-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cs3d-realism-btn {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  color: var(--cs-text);
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.cs3d-realism-btn.is-active {
+  border-color: var(--cs-accent);
+  background: rgba(34, 211, 238, 0.18);
+  color: var(--cs-accent);
+}
+
+.cs3d-compare-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cs-accent);
+  background: rgba(34, 211, 238, 0.08);
+}
+
+.cs3d-osc-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+@media (max-width: 1080px) {
+  .cs3d-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .cs3d-guide-grid,
+  .cs3d-calc-grid,
+  .cs3d-tut-grid,
+  .cs3d-art-grid { grid-template-columns: 1fr; }
+}

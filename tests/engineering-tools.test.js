@@ -3581,3 +3581,116 @@ test('Res55342Calc and deepened prf55342-deep-dive tutorial cover all 12 slash s
   });
 });
 
+test('Csam3dData covers 7 commodities, 35 modes, acoustic phase inversion, TM 2030/J-STD-020 rules, dye penetrant & sw.js wiring', () => {
+  const csDataPath = path.join(filesDir, 'csam-3d-data.js');
+  const csEngPath = path.join(filesDir, 'csam-3d-engine.js');
+  const Cs = require(csDataPath);
+  const dataSrc = fs.readFileSync(csDataPath, 'utf8');
+  const engSrc = fs.readFileSync(csEngPath, 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  // Security & SW wiring
+  assert.doesNotMatch(dataSrc, /\.\s*(?:innerHTML|outerHTML)\b|\binsertAdjacentHTML\s*\(/);
+  assert.doesNotMatch(engSrc, /\.\s*(?:innerHTML|outerHTML)\b|\binsertAdjacentHTML\s*\(/);
+  ['csam-3d-lab.html', 'csam-3d-lab.css', 'csam-3d-data.js', 'csam-3d-engine.js'].forEach((asset) => {
+    assert.ok(swSrc.includes(asset), `Expected ${asset} in sw.js`);
+  });
+
+  // 7 commodities x 5 modes = 35 scenarios
+  assert.equal(Cs.CSAM_COMMODITIES.length, 7);
+  const totalModes = Cs.CSAM_COMMODITIES.reduce((acc, c) => acc + c.modes.length, 0);
+  assert.equal(totalModes, 35);
+
+  // Reflection & 180-degree phase inversion physics
+  const emcAir = Cs.computeReflection('emc', 'air');
+  assert.ok(emcAir.r < -0.99);
+  assert.equal(emcAir.phaseInverted, true);
+  assert.equal(emcAir.isAirLike, true);
+
+  const emcSi = Cs.computeReflection('emc', 'silicon');
+  assert.ok(emcSi.r > 0.45);
+  assert.equal(emcSi.phaseInverted, false);
+
+  const emcPi = Cs.computeReflection('emc', 'polyimide');
+  assert.ok(emcPi.r < 0);
+  assert.equal(emcPi.phaseInverted, true);
+  assert.equal(emcPi.isAirLike, false);
+  assert.equal(emcPi.isLowZWarning, true);
+
+  const emcWater = Cs.computeReflection('emc', 'water');
+  assert.ok(emcWater.r < 0 && Math.abs(emcWater.r) < 0.70);
+  assert.equal(emcWater.isLowZWarning, true);
+
+  // Transducer spot resolution vs attenuation scaling
+  const tx150 = Cs.computeTransducerMetrics(150, 12.7, 6.35, 'silicon', 0.5);
+  const tx15 = Cs.computeTransducerMetrics(15, 12.7, 6.35, 'silicon', 0.5);
+  assert.ok(tx150.spotSizeUm < tx15.spotSizeUm);
+  assert.ok(tx150.tofNs > 0 && tx150.attenDb > 0);
+
+  // A-Scan waveform polarity synthesis
+  const ascDefect = Cs.synthesizeAScanWaveform({ commodityId: 'qfp_soic', modeId: 'qfp_active_die_delam', scanSide: 'top', probeRegion: 'defect', freqMhz: 50, gateStartPct: 42, gateWidthPct: 14 });
+  assert.equal(ascDefect.phaseInverted, true);
+  assert.equal(ascDefect.samples.length, 240);
+
+  const ascBonded = Cs.synthesizeAScanWaveform({ commodityId: 'qfp_soic', modeId: 'qfp_active_die_delam', scanSide: 'top', probeRegion: 'bonded', freqMhz: 50, gateStartPct: 42, gateWidthPct: 14 });
+  assert.equal(ascBonded.phaseInverted, false);
+
+  // MIL-STD-883 TM 2030 §3.7a/b/c criteria
+  assert.equal(Cs.evaluateTm2030Criteria({ totalVoidPct: 20, singleVoidPct: 8, cornerVoidPct: 5, maxQuadrantVoidPct: 30 }).pass, true);
+  assert.equal(Cs.evaluateTm2030Criteria({ totalVoidPct: 55, singleVoidPct: 8, cornerVoidPct: 5, maxQuadrantVoidPct: 30 }).pass, false);
+  assert.equal(Cs.evaluateTm2030Criteria({ totalVoidPct: 20, singleVoidPct: 12, cornerVoidPct: 5, maxQuadrantVoidPct: 30 }).pass, false);
+  assert.equal(Cs.evaluateTm2030Criteria({ totalVoidPct: 20, singleVoidPct: 8, cornerVoidPct: 12, maxQuadrantVoidPct: 30 }).pass, false);
+  assert.equal(Cs.evaluateTm2030Criteria({ totalVoidPct: 30, singleVoidPct: 8, cornerVoidPct: 5, maxQuadrantVoidPct: 72 }).pass, false);
+
+  // IPC/JEDEC J-STD-020F §6.2.1 criteria
+  assert.equal(Cs.evaluateJstd020Criteria({ packageType: 'leadframe', activeDieDelamPct: 0, wireBondAreaChangePct: 5, fullLengthSurfaceBreaking: false }).pass, true);
+  assert.equal(Cs.evaluateJstd020Criteria({ packageType: 'leadframe', activeDieDelamPct: 2, wireBondAreaChangePct: 0, fullLengthSurfaceBreaking: false }).pass, false);
+  assert.equal(Cs.evaluateJstd020Criteria({ packageType: 'substrate', activeDieDelamPct: 0, wireBondAreaChangePct: 14, fullLengthSurfaceBreaking: false }).pass, false);
+  assert.equal(Cs.evaluateJstd020Criteria({ packageType: 'leadframe', activeDieDelamPct: 0, wireBondAreaChangePct: 0, fullLengthSurfaceBreaking: true }).pass, false);
+
+  // Dye Penetrant 2x2 Outcomes & Process Guardrails
+  assert.equal(Cs.evaluateDyePenetrantPlan({ method: 'pem_vac_epoxy', csamPhaseInverted: true, surfaceBreaking: true, dyeObserved: true }).outcomeCode, 'CONFIRMED_SURFACE_BREAKING_REJECT');
+  assert.equal(Cs.evaluateDyePenetrantPlan({ method: 'pem_vac_epoxy', csamPhaseInverted: true, surfaceBreaking: false, dyeObserved: false }).outcomeCode, 'CONFIRMED_INTERNAL_CLOSED_DELAM_REJECT');
+  assert.equal(Cs.evaluateDyePenetrantPlan({ method: 'pem_vac_epoxy', csamPhaseInverted: false, surfaceBreaking: true, dyeObserved: true }).outcomeCode, 'WATER_FILLED_FALSE_ADHESION_REJECT');
+  assert.equal(Cs.evaluateDyePenetrantPlan({ method: 'pem_vac_epoxy', csamPhaseInverted: false, surfaceBreaking: false, dyeObserved: false }).outcomeCode, 'CONFIRMED_BONDED_PASS');
+  const bgaVacBoil = Cs.evaluateDyePenetrantPlan({ method: 'bga_dye_pull', csamPhaseInverted: true, surfaceBreaking: true, dyeObserved: true, vacuumInHg: 26 });
+  assert.equal(bgaVacBoil.processValid, false);
+  const unbakedPem = Cs.evaluateDyePenetrantPlan({ method: 'pem_vac_epoxy', csamPhaseInverted: true, surfaceBreaking: true, dyeObserved: false, bakedBeforeDye: false });
+  assert.equal(unbakedPem.processValid, false);
+
+  // Hyper-realistic physics helpers: Realism tiers, Snell refraction, Water ingress decay, RF spectrum & Golden/Rectified A-scan
+  assert.ok(Array.isArray(Cs.CSAM_REALISM_TIERS) && Cs.CSAM_REALISM_TIERS.length === 3);
+  assert.equal(Cs.getRealismTier('expert').id, 'expert');
+
+  const snellSi = Cs.computeSnellFocusShift(1.5, 'silicon', 12.7, 6.35);
+  assert.ok(snellSi.velocityRatio > 5.0 && snellSi.criticalAngleDeg < 12 && snellSi.aberrationRisk === 'HIGH_MODE_CONVERSION');
+
+  const soakDecay = Cs.computeWaterIngressDecay(45, 2, 'emc');
+  assert.ok(soakDecay.fillFraction > 0.8 && soakDecay.contrastDropDb > 1.5 && soakDecay.status === 'FALSE_ADHESION_MASKED');
+  assert.equal(soakDecay.recommendedBakeHr, 24);
+
+  const spec100 = Cs.computeRfSpectrum(100, 'emc', 1.2);
+  assert.equal(spec100.bins.length, 48);
+  assert.ok(spec100.rxCenterMhz < spec100.txCenterMhz && spec100.downshiftMhz > 10);
+
+  const buriedSoaked = Cs.synthesizeAScanWaveform({
+    commodityId: 'qfp_soic', modeId: 'qfp_die_surface', scanSide: 'top', probeRegion: 'defect', freqMhz: 50, gateStartPct: 42, gateWidthPct: 14, gainDb: 20, soakMinutes: 40
+  });
+  const surfaceSoaked = Cs.synthesizeAScanWaveform({
+    commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', probeRegion: 'defect', freqMhz: 50, gateStartPct: 42, gateWidthPct: 14, gainDb: 20, soakMinutes: 40
+  });
+  assert.equal(buriedSoaked.goldenSamples.length, 240);
+  assert.equal(buriedSoaked.rectifiedSamples.length, 240);
+  assert.equal(buriedSoaked.waterDecay.fillFraction, 0);
+  assert.ok(surfaceSoaked.waterDecay && surfaceSoaked.waterDecay.fillFraction > 0.5);
+
+  // Markdown & CSV report sanitization
+  const md = Cs.buildCsamReportMarkdown(null, { commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', freqMhz: 50 });
+  assert.match(md, /180° PHASE INVERSION/);
+  const csv = Cs.buildCsamReportCsv(null, { commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', freqMhz: 50 });
+  assert.match(csv, /Disposition/);
+  assert.match(csv, /SnellFocusRatio/);
+  assert.match(csv, /RxCenterFreq_MHz/);
+});
+
+

@@ -50,6 +50,7 @@ An offline-first static web application and installable PWA combining **9,000+ i
 - **[Live 3D Pre-Cap Microscope Lab](./precap-3d-sim.html):** Interactive 3D inspection across 4 commodities, 22 defects, 10×–200× zoom, oblique tilt, and lot disposition scoring.
 - **[Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab](./wirebond-3d-lab.html):** Dynamic equilibrium FBD vector solver, MIL-STD-883 TM 2011 apex hook, loop/step height, and TM 2023 NDPT / Ball-Shear testing.
 - **[Live 3D Real-Time X-Ray & CT Laminography Lab](./xray-3d-lab.html):** 7 commodities, 35 failure modes, Beer-Lambert attenuation, BGA voiding, and oblique tilt inspection.
+- **[Live 3D C-SAM Acoustic Microscopy & Dye-Penetrant Lab](./csam-3d-lab.html):** 7 commodities, 35 modes, A-scan 180° phase inversion, C/T/B-scans, 365 nm UV dye penetrant confirmation, J-STD-020F / J-STD-035 & MIL-STD-883 TM 2030 criteria.
 - **[CE Quiz Arena](./ce-quiz.html):** 120-question Component Engineering mastery arena across 12 domains with 50/50 & Hint lifelines, teaching cards, and high-score leaderboard.
 
 ---
@@ -60,7 +61,7 @@ An offline-first static web application and installable PWA combining **9,000+ i
 ├── index.html                           # Root entry redirect preserving #hash state
 ├── package.json                         # Unified npm scripts (test, build, sw, catalog, verify)
 ├── DLA MilSpec Finder.html              # Primary offline application page
-├── ce-quiz.html / precap-3d-sim.html / wirebond-3d-lab.html / xray-3d-lab.html
+├── ce-quiz.html / precap-3d-sim.html / wirebond-3d-lab.html / xray-3d-lab.html / csam-3d-lab.html
 ├── manifest.json & sw.js                # PWA manifest & synced offline Service Worker (220+ assets)
 ├── DLA MilSpec Finder_files/            # Pure-JS modular engines, UI controllers, data & microscopy plates
 │   ├── pin-decoder.js                   # Shared pure-JS MIL/SMD PIN decoder

@@ -1755,6 +1755,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       }
       out.palWirebond = await searchPalette('Wire-Bond Inspection');
       out.palXray = await searchPalette('Radiography');
+      out.palCsam = await searchPalette('C-SAM');
       out.palEcad = await searchPalette('ECAD Cross-Probe');
       out.palIpc6012 = await searchPalette('IPC-6012 Class 3');
       out.palThermal = await searchPalette('Thermal Resistance');
@@ -1982,10 +1983,11 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
 
     assert.equal(v2Result.labsInitiallyHidden, true);
     assert.equal(v2Result.labsOpened, true);
-    assert.equal(v2Result.labsLinkCount, 6);
+    assert.equal(v2Result.labsLinkCount, 7);
     assert.equal(v2Result.labsClosedOnEsc, true);
     assert.match(v2Result.palWirebond, /3D Wire-Bond Inspection Lab/);
     assert.match(v2Result.palXray, /3D X-Ray Radiography Lab/);
+    assert.match(v2Result.palCsam, /3D C-SAM Acoustic Microscopy/);
     assert.match(v2Result.palEcad, /ECAD Cross-Probe Studio/);
     assert.match(v2Result.palIpc6012, /IPC-6012 Class 3/);
     assert.match(v2Result.palThermal, /Thermal Resistance/);

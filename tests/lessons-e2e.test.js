@@ -928,7 +928,7 @@ test('Headless Chrome E2E: Interactive Topic Explorer, View Modes, Delete "Are y
       readySelector: '#llCardsGrid .ll-card',
       viewport: { width: 1366, height: 900 }
     });
-    const { evalJs, runtimeErrors, send, waitForSelector } = session;
+    const { evalJs, runtimeErrors, send, waitFor, waitForSelector } = session;
 
     const step1 = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1034,8 +1034,9 @@ test('Headless Chrome E2E: Interactive Topic Explorer, View Modes, Delete "Are y
     assert.match(step1.deleteToast, /Deleted/);
 
     // Verify deletion persists across page reload and Settings -> Restore Deleted brings card back
+    await evalJs('window.__llBeforeReload = true');
     await send('Page.reload', { ignoreCache: false });
-    await waitForSelector('#llCardsGrid .ll-card');
+    await waitFor(`!window.__llBeforeReload && document.readyState === 'complete' && Boolean(document.getElementById('llSettingsBtn')) && document.querySelectorAll('#llCardsGrid .ll-card').length > 0`);
 
     const step2 = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
