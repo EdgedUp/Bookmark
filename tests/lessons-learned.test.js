@@ -835,8 +835,162 @@ test('LessonsLearned buildTopicFacetSummary, topic/uncategorized filtering & app
   assert.equal(delDraft.nextDeleted[h1], true);
 });
 
+test('LessonsLearned crc32Bytes, sanitizeZipEntryName & buildZipArchive round-trip cleanly via parseZipEntries', async () => {
+  const crcCheck = Lessons.crc32Bytes(Buffer.from('123456789', 'ascii'));
+  assert.equal(crcCheck, 0xcbf43926);
 
+  const used = {};
+  assert.equal(Lessons.sanitizeZipEntryName('C:\\Temp\\..\\Sub\\Alpha.pptx', used), 'Temp/Sub/Alpha.pptx');
+  assert.equal(Lessons.sanitizeZipEntryName('Temp\\Sub\\Alpha.pptx', used), 'Temp/Sub/Alpha (2).pptx');
+  assert.equal(Lessons.sanitizeZipEntryName('', {}), 'file.bin');
 
+  const sampleText = 'Prompt 1 — Aerospace Lessons Learned & ELDRS';
+  const binaryBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x11, 0x22, 0x33, 0x44]);
+  const zipBytes = Lessons.buildZipArchive([
+    { name: '00_PROMPT_1.txt', data: sampleText },
+    { name: 'Alpha_Deck.pptx', data: binaryBytes },
+    { name: 'Alpha_Deck.pptx', data: new Uint8Array([1, 2, 3]) }
+  ]);
+  const parsed = Lessons.parseZipEntries(zipBytes);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].name, '00_PROMPT_1.txt');
+  assert.equal(parsed[0].compression, 0);
+  assert.equal(Buffer.from(parsed[0].data).toString('utf8'), sampleText);
+  assert.equal(parsed[1].name, 'Alpha_Deck.pptx');
+  assert.deepEqual(Array.from(parsed[1].data), Array.from(binaryBytes));
+  assert.equal(parsed[2].name, 'Alpha_Deck (2).pptx');
+  assert.deepEqual(Array.from(parsed[2].data), [1, 2, 3]);
+});
 
+test('LessonsLearned two-stage Prompt 1 (locations) + Prompt 2 (extract) & Windows collector .bat script work cleanly', () => {
+  const h1 = 'e1'.padEnd(64, '0');
+  const h2 = 'e2'.padEnd(64, '0');
+  const h3 = 'e3'.padEnd(64, '0');
+  const records = [
+    Lessons.normalizeRecord({ file_hash: h1, filename: '01_Flex_Crack.pptx', relative_path: 'FA/01_Flex_Crack.pptx', file_type: 'pptx', status: 'needs_metadata' }),
+    Lessons.normalizeRecord({ file_hash: h2, filename: '02_ELDRS_Test.pdf', relative_path: 'Rad/02_ELDRS_Test.pdf', file_type: 'pdf', status: 'needs_metadata' }),
+    Lessons.normalizeRecord({ file_hash: h3, filename: '03_PIND_Note.docx', relative_path: 'Test/03_PIND_Note.docx', file_type: 'docx', status: 'needs_metadata' })
+  ];
 
+  const staged = Lessons.buildStagedUploadPromptBundle(records, {
+    location: '\\\\corp-nas\\Engineering\\Lessons',
+    mode: 'location_lookup',
+    chunkSize: 2,
+    chunkIndex: 0
+  });
+  assert.equal(staged.totalChunks, 2);
+  assert.equal(staged.items.length, 2);
+  assert.equal(staged.zipFileName, 'lessons_staged_batch_1_of_2_L001-L002.zip');
+  assert.match(staged.locatePromptText, /STEP 1 OF 2 — LOCATE & VERIFY FILES/);
+  assert.match(staged.locatePromptText, /\\\\corp-nas\\Engineering\\Lessons/);
+  assert.match(staged.locatePromptText, /\[L001\] filename="01_Flex_Crack\.pptx"/);
+  assert.match(staged.locatePromptText, /\\\\corp-nas\\Engineering\\Lessons\\FA\\01_Flex_Crack\.pptx/);
+  assert.doesNotMatch(staged.locatePromptText, /03_PIND_Note\.docx/);
+  assert.match(staged.promptText, /STEP 2 OF 2 — EXTRACT ENGINEERING METADATA/);
+  assert.match(staged.combinedPromptText, /STEP 1 OF 2[\s\S]*STEP 2 OF 2/);
+  assert.match(staged.batchCsv, /01_Flex_Crack\.pptx/);
+  assert.doesNotMatch(staged.batchCsv, /03_PIND_Note\.docx/);
 
+  const batch = Lessons.buildCopilotExportBundle(records, {
+    location: 'OneDrive > Eng > Decks & Notes',
+    mode: 'direct_attach',
+    chunkSize: 2,
+    chunkIndex: 1
+  });
+  assert.equal(batch.firstId, 'L003');
+  assert.equal(batch.zipFileName, 'lessons_batch_2_of_2_L003-L003.zip');
+  assert.match(batch.locatePromptText, /03_PIND_Note\.docx/);
+  assert.match(batch.batchCollectorBat, /@echo off/);
+  assert.match(batch.batchCollectorBat, /\r\n/);
+  assert.match(batch.batchCollectorBat, /explorer "%OUT_DIR%"/);
+
+  // Metacharacter sanitization prevents command injection inside .bat
+  const unsafeBat = Lessons.buildWindowsBatchCollectorScript([{
+    id: 'L001',
+    targetPath: '\\\\server\\share\\foo & calc.exe | dir%PATH%.pptx',
+    record: { filename: 'bad&name|test.pptx' }
+  }], { location: 'C:\\Decks & Tools', batchNumber: 1, firstId: 'L001', lastId: 'L001' });
+  assert.doesNotMatch(unsafeBat, /& calc\.exe/);
+  assert.doesNotMatch(unsafeBat, /\| dir/);
+  assert.doesNotMatch(unsafeBat, /%PATH%/);
+});
+
+test('LessonsLearned createDataStore persists overlays and file blobs safely with size guard & missing-IDB fallback', async () => {
+  const noIdb = Lessons.createDataStore(null);
+  assert.equal(await noIdb.saveOverlay({ a: {} }), false);
+  assert.equal(await noIdb.loadOverlay(), null);
+  assert.equal(await noIdb.putFileBlob('abc', { size: 10 }), false);
+  assert.equal(await noIdb.getFileBlob('abc'), null);
+  assert.deepEqual(await noIdb.listBlobHashes(), []);
+
+  // Oversized >50MB file rejected cleanly
+  const stores = { kv: new Map(), blobs: new Map() };
+  const fakeIdb = {
+    open() {
+      const req = { result: null };
+      queueMicrotask(() => {
+        const db = {
+          objectStoreNames: { contains: (n) => Boolean(stores[n]) },
+          close() {},
+          transaction(storeName) {
+            const m = stores[storeName];
+            const tx = {
+              oncomplete: null,
+              onabort: null,
+              onerror: null,
+              objectStore() {
+                return {
+                  put(val, key) {
+                    m.set(key, val);
+                    const r = { onerror: null };
+                    queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+                    return r;
+                  },
+                  get(key) {
+                    const r = { result: m.has(key) ? m.get(key) : undefined, onsuccess: null, onerror: null };
+                    queueMicrotask(() => { if (r.onsuccess) r.onsuccess(); });
+                    return r;
+                  },
+                  delete(key) {
+                    m.delete(key);
+                    const r = { onerror: null };
+                    queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+                    return r;
+                  },
+                  clear() {
+                    m.clear();
+                    const r = { onerror: null };
+                    queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+                    return r;
+                  },
+                  getAllKeys() {
+                    const r = { result: Array.from(m.keys()), onsuccess: null, onerror: null };
+                    queueMicrotask(() => { if (r.onsuccess) r.onsuccess(); });
+                    return r;
+                  }
+                };
+              }
+            };
+            return tx;
+          }
+        };
+        req.result = db;
+        if (req.onsuccess) req.onsuccess();
+      });
+      return req;
+    }
+  };
+
+  const store = Lessons.createDataStore(fakeIdb);
+  assert.equal(await store.putFileBlob('abc', { size: 60 * 1024 * 1024 }), false);
+  const hashKey = 'a'.repeat(64);
+  assert.equal(await store.saveOverlay({ [hashKey]: { title: 'Persisted' } }), true);
+  assert.equal((await store.loadOverlay())[hashKey].title, 'Persisted');
+  assert.equal(await store.putFileBlob(hashKey, { size: 128, name: 'Deck.pptx' }, { filename: 'Deck.pptx' }), true);
+  assert.deepEqual(await store.listBlobHashes(), [hashKey]);
+  assert.equal((await store.getFileBlob(hashKey)).name, 'Deck.pptx');
+  assert.equal(await store.deleteFileBlob(hashKey), true);
+  assert.deepEqual(await store.listBlobHashes(), []);
+  assert.equal(await store.clearOverlay(), true);
+  assert.equal(await store.loadOverlay(), null);
+});

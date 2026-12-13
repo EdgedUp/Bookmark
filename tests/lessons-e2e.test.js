@@ -1071,6 +1071,242 @@ test('Headless Chrome E2E: Interactive Topic Explorer, View Modes, Delete "Are y
   }
 });
 
+test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver Prompt 1 + Prompt 2, custom batch ZIPs, reload-persistent IndexedDB blobs & batch curation', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  const pptxB64 = buildDeflatedPptxBase64();
+  const pdfB64 = buildFlatePdfBase64('Spaceflight Wirebond Shear Qualification Screening');
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors, send, waitFor } = session;
+
+    const step1 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.__copiedTexts = [];
+      window.__capturedBlobs = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (txt) => { window.__copiedTexts.push(String(txt)); }
+        }
+      });
+      const origCreateUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob) window.__capturedBlobs.push(blob);
+        return origCreateUrl(blob);
+      };
+
+      const b64ToBytes = (b64) => {
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+        return arr;
+      };
+
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(30);
+
+      const locIn = document.getElementById('llStageUncBaseInput');
+      locIn.value = '\\\\\\\\eng-share\\\\Flight_Decks\\\\2026';
+      locIn.dispatchEvent(new Event('change', { bubbles: true }));
+
+      const stageIn = document.getElementById('llStageFilesInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([b64ToBytes(${JSON.stringify(pptxB64)})], '01_QFN_Thermal_Deck.pptx', {
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      }));
+      dt.items.add(new File([b64ToBytes(${JSON.stringify(pdfB64)})], '02_Wirebond_Shear_Guide.pdf', {
+        type: 'application/pdf'
+      }));
+      dt.items.add(new File([new TextEncoder().encode('%PDF-1.4\\n%third-note')], '03_C_SAM_Note.pdf', {
+        type: 'application/pdf'
+      }));
+      stageIn.files = dt.files;
+      stageIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(320);
+
+      // Select custom batch size of 2 files per batch
+      const customChunk = document.getElementById('llStageCustomChunkInput');
+      customChunk.value = '2';
+      customChunk.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(40);
+
+      const badgeText = document.getElementById('llStageBatchBadge')?.textContent || '';
+      const prompt1Preview = document.getElementById('llStageLocatePromptPreview')?.textContent || '';
+      const prompt2Preview = document.getElementById('llStagePromptPreview')?.textContent || '';
+
+      document.getElementById('llStageCopyLocatePromptBtn').click();
+      await sleep(20);
+      const copiedLocate = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
+
+      document.getElementById('llStageCopyCombinedPromptBtn').click();
+      await sleep(20);
+      const copiedCombined = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
+
+      // Download active staged batch as ZIP (2 raw presentations + Prompt 1 + Prompt 2 + manifest)
+      const blobBeforeZip = window.__capturedBlobs.length;
+      document.getElementById('llStageDownloadZipBtn').click();
+      await sleep(160);
+      const zipBlob = window.__capturedBlobs.slice(blobBeforeZip).find((b) => b.type === 'application/zip') || null;
+      let zipEntryNames = [];
+      let zipFirstFileSize = 0;
+      if (zipBlob) {
+        const zipU8 = new Uint8Array(await zipBlob.arrayBuffer());
+        const entries = window.LessonsLearned.parseZipEntries(zipU8);
+        zipEntryNames = entries.map((e) => e.name);
+        const firstPptx = entries.find((e) => e.name === '01_QFN_Thermal_Deck.pptx');
+        zipFirstFileSize = firstPptx ? firstPptx.data.length : 0;
+      }
+
+      // Upload all 3 to catalog as needs_metadata
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(220);
+
+      return {
+        badgeText,
+        prompt1Preview,
+        prompt2Preview,
+        copiedLocate,
+        copiedCombined,
+        zipEntryNames,
+        zipFirstFileSize,
+        cardsAfterCommit: document.querySelectorAll('#llCardsGrid .ll-card').length,
+        topQueueCount: document.getElementById('llTopBatchHubCount')?.textContent || ''
+      };
+    })()`);
+
+    assert.equal(step1.badgeText, 'Batch 1 of 2 (L001–L002)');
+    assert.match(step1.prompt1Preview, /STEP 1 OF 2 — LOCATE & VERIFY FILES/);
+    assert.match(step1.prompt1Preview, /01_QFN_Thermal_Deck\.pptx/);
+    assert.match(step1.prompt1Preview, /02_Wirebond_Shear_Guide\.pdf/);
+    assert.match(step1.prompt1Preview, /\\\\eng-share\\Flight_Decks\\2026\\01_QFN_Thermal_Deck\.pptx/);
+    assert.doesNotMatch(step1.prompt1Preview, /03_C_SAM_Note\.pdf/);
+    assert.match(step1.prompt2Preview, /STEP 2 OF 2 — EXTRACT ENGINEERING METADATA/);
+    assert.equal(step1.copiedLocate, step1.prompt1Preview);
+    assert.match(step1.copiedCombined, /STEP 1 OF 2[\s\S]*STEP 2 OF 2/);
+    assert.deepEqual(step1.zipEntryNames, [
+      '00_PROMPT_1_FILES_AND_LOCATIONS.txt',
+      '00_PROMPT_2_METADATA_EXTRACT.txt',
+      '00_BATCH_MANIFEST.csv',
+      '01_QFN_Thermal_Deck.pptx',
+      '02_Wirebond_Shear_Guide.pdf'
+    ]);
+    assert.ok(step1.zipFirstFileSize > 100);
+    assert.equal(step1.cardsAfterCommit, 6);
+    assert.equal(step1.topQueueCount, '4');
+
+    // Reload page and verify IndexedDB persisted uploaded file blobs so Batch Downloader can ZIP them after reload!
+    await evalJs('window.__llBeforeReload = true');
+    await send('Page.reload', { ignoreCache: false });
+    await waitFor(`!window.__llBeforeReload && document.readyState === 'complete' && document.getElementById('llCountAll')?.textContent === '6'`);
+
+    const step2 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.__copiedTexts = [];
+      window.__capturedBlobs = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (txt) => { window.__copiedTexts.push(String(txt)); }
+        }
+      });
+      const origCreateUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob) window.__capturedBlobs.push(blob);
+        return origCreateUrl(blob);
+      };
+
+      document.getElementById('llTopBatchHubBtn').click();
+      await sleep(160);
+
+      const customBatch = document.getElementById('llCopilotCustomChunkInput');
+      customBatch.value = '2';
+      customBatch.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(80);
+
+      const batchSummary1 = document.getElementById('llCopilotQueueSummary')?.textContent || '';
+      const batchRowsText1 = document.getElementById('llCopilotBatchFilesList')?.textContent || '';
+      const readyPills1 = document.querySelectorAll('#llCopilotBatchFilesList .ll-file-avail-pill.is-ready').length;
+
+      // Download Batch 1 (.zip) AFTER RELOAD from persisted IndexedDB blobs
+      const beforeZip = window.__capturedBlobs.length;
+      document.getElementById('llDownloadBatchZipBtn').click();
+      await sleep(180);
+      const reloadedZipBlob = window.__capturedBlobs.slice(beforeZip).find((b) => b.type === 'application/zip') || null;
+      let reloadedZipEntries = [];
+      if (reloadedZipBlob) {
+        const u8 = new Uint8Array(await reloadedZipBlob.arrayBuffer());
+        reloadedZipEntries = window.LessonsLearned.parseZipEntries(u8).map((e) => e.name);
+      }
+
+      // Download Windows collector .bat script
+      const beforeBat = window.__capturedBlobs.length;
+      document.getElementById('llDownloadBatchScriptBtn').click();
+      await sleep(80);
+      const batBlob = window.__capturedBlobs.slice(beforeBat).find((b) => b.type && b.type.indexOf('text/plain') !== -1) || null;
+      const batText = batBlob ? await batBlob.text() : '';
+
+      // Apply Batch 1 metadata & advance to Batch 2
+      const batchReplyEl = document.getElementById('llAiBatchInput');
+      batchReplyEl.value = [
+        '{"id":"L001","filename":"01_QFN_Thermal_Deck.pptx","title":"QFN Fatigue Thermal Lesson","category":"Failure Analysis","key_takeaway":"Add underfill fillet."}',
+        '{"id":"L002","filename":"02_Wirebond_Shear_Guide.pdf","title":"Wirebond Shear Qual Spec","category":"Test","key_takeaway":"Verify 3gf pull floor."}'
+      ].join('\\n');
+      batchReplyEl.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(320); // auto-preview debounced
+      const autoPreviewText = document.getElementById('llAiBatchStatus')?.textContent || '';
+
+      document.getElementById('llApplyAndNextBatchBtn').click();
+      await sleep(140);
+
+      const batchSummary2 = document.getElementById('llCopilotQueueSummary')?.textContent || '';
+      const batchRowsText2 = document.getElementById('llCopilotBatchFilesList')?.textContent || '';
+      const topQueueAfter = document.getElementById('llTopBatchHubCount')?.textContent || '';
+
+      return {
+        batchSummary1,
+        batchRowsText1,
+        readyPills1,
+        reloadedZipEntries,
+        batText,
+        autoPreviewText,
+        batchSummary2,
+        batchRowsText2,
+        topQueueAfter
+      };
+    })()`);
+
+    assert.match(step2.batchSummary1, /4 unverified file\(s\) · Batch 1 of 2 \(L001–L002\)/);
+    assert.match(step2.batchRowsText1, /01_QFN_Thermal_Deck\.pptx/);
+    assert.match(step2.batchRowsText1, /02_Wirebond_Shear_Guide\.pdf/);
+    assert.equal(step2.readyPills1, 2);
+    assert.deepEqual(step2.reloadedZipEntries, [
+      '00_PROMPT_1_FILES_AND_LOCATIONS.txt',
+      '00_PROMPT_2_METADATA_EXTRACT.txt',
+      '00_BATCH_MANIFEST.csv',
+      '01_QFN_Thermal_Deck.pptx',
+      '02_Wirebond_Shear_Guide.pdf'
+    ]);
+    assert.match(step2.batText, /@echo off/);
+    assert.match(step2.batText, /01_QFN_Thermal_Deck\.pptx/);
+    assert.match(step2.autoPreviewText, /2 matched lesson\(s\)/);
+    assert.match(step2.batchSummary2, /2 unverified file\(s\) · Batch 1 of 1 \(L001–L002\)/);
+    assert.match(step2.batchRowsText2, /03_C_SAM_Note\.pdf/);
+    assert.equal(step2.topQueueAfter, '2');
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
 
 
 
