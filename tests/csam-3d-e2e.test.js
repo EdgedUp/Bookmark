@@ -190,6 +190,179 @@ test('Headless Chrome E2E: Live 3D C-SAM Acoustic Microscopy & Dye-Penetrant Con
       document.getElementById('cs3dDyeChemBtn').click(); await sleep(25);
       const sigDyeRed = getPixelSig();
 
+      // #1/#2/#3 E2E Checks: VRM Planes, Detection Modes, Surface Follower, Focus Z, ROI Quantifier, Reflow Delta, Upload Scan, Polish Scrubber, BGA Grader
+      commSel.value = 'qfp_soic';
+      commSel.dispatchEvent(new Event('change'));
+      await sleep(20);
+      modeSel.value = 'qfp_active_die_delam';
+      modeSel.dispatchEvent(new Event('change'));
+      document.getElementById('cs3dViewCScan').click();
+      await sleep(25);
+
+      document.getElementById('cs3dVrmWiresBtn').click(); await sleep(25);
+      const sigVrmWires = getPixelSig();
+      document.getElementById('cs3dVrmAttachBtn').click(); await sleep(25);
+      const sigVrmAttach = getPixelSig();
+      document.getElementById('cs3dVrmDieBtn').click(); await sleep(20);
+
+      document.getElementById('cs3dDetPhaseBtn').click(); await sleep(20);
+      const sigDetPhase = getPixelSig();
+      document.getElementById('cs3dDetAmpBtn').click(); await sleep(20);
+      const sigDetAmp = getPixelSig();
+      document.getElementById('cs3dDetPosBtn').click(); await sleep(20);
+      const sigDetPos = getPixelSig();
+      document.getElementById('cs3dDetNegBtn').click(); await sleep(20);
+      const sigDetNeg = getPixelSig();
+      document.getElementById('cs3dDetPhaseBtn').click(); await sleep(20);
+
+      // Surface Follower on warped package in C-Scan and B-Scan
+      document.getElementById('cs3dWarpBtn').click(); await sleep(25);
+      const sigWarpNoFollow = getPixelSig();
+      document.getElementById('cs3dSurfFollowBtn').click(); await sleep(25);
+      const sigWarpFollowed = getPixelSig();
+      document.getElementById('cs3dViewBScan').click(); await sleep(25);
+      const sigBScanFollowed = getPixelSig();
+      document.getElementById('cs3dSurfFollowBtn').click(); await sleep(25);
+      const sigBScanClipped = getPixelSig();
+      document.getElementById('cs3dWarpBtn').click(); await sleep(20);
+
+      // Z-Axis Focus Sweep across C-Scan & 3D Tank
+      document.getElementById('cs3dViewCScan').click(); await sleep(20);
+      const sigFocus0 = getPixelSig();
+      const focusSl = document.getElementById('cs3dFocusZSlider');
+      focusSl.value = '1.1';
+      focusSl.dispatchEvent(new Event('input'));
+      await sleep(25);
+      const sigFocus1 = getPixelSig();
+      document.getElementById('cs3dView3dTank').click(); await sleep(25);
+      const sig3dFocus1 = getPixelSig();
+      focusSl.value = '0';
+      focusSl.dispatchEvent(new Event('input'));
+      await sleep(25);
+      const sig3dFocus0 = getPixelSig();
+
+      // J-STD-020F T0->T1 Reflow Delta overlay
+      document.getElementById('cs3dViewCScan').click(); await sleep(20);
+      const sigBeforeDelta = getPixelSig();
+      document.getElementById('cs3dReflowDeltaBtn').click(); await sleep(25);
+      const sigAfterDelta = getPixelSig();
+      document.getElementById('cs3dReflowDeltaBtn').click(); await sleep(20);
+
+      // Interactive ROI Void % Quantifier & Threshold change
+      document.getElementById('cs3dRoiBtn').click(); await sleep(25);
+      const roiSl = document.getElementById('cs3dRoiThreshSlider');
+      roiSl.value = '20'; roiSl.dispatchEvent(new Event('input')); await sleep(25);
+      const roiReadout20 = document.getElementById('cs3dRoiReadout')?.textContent || '';
+      roiSl.value = '75'; roiSl.dispatchEvent(new Event('input')); await sleep(25);
+      const roiReadout75 = document.getElementById('cs3dRoiReadout')?.textContent || '';
+      const sigRoiActive = getPixelSig();
+
+      // Custom Real Lab Scan Image Upload (offline File / DataTransfer) & Scale Bar calibration
+      const tmpC = document.createElement('canvas');
+      tmpC.width = 64; tmpC.height = 64;
+      const tCtx2 = tmpC.getContext('2d');
+      tCtx2.fillStyle = '#0f172a'; tCtx2.fillRect(0, 0, 64, 64);
+      tCtx2.fillStyle = '#e11d48'; tCtx2.fillRect(18, 18, 28, 28);
+      const blob = await new Promise((res) => tmpC.toBlob(res, 'image/png'));
+      const file = new File([blob], 'lab-scan-test.png', { type: 'image/png' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const upInp = document.getElementById('cs3dUploadImgInput');
+      upInp.files = dt.files;
+      upInp.dispatchEvent(new Event('change'));
+      for (let w = 0; w < 20; w += 1) {
+        if (getComputedStyle(document.getElementById('cs3dClearUploadBtn')).display !== 'none') break;
+        await sleep(25);
+      }
+      const clearBtnVisible = getComputedStyle(document.getElementById('cs3dClearUploadBtn')).display !== 'none';
+      const sigUploadedScan = getPixelSig();
+      const scaleInp = document.getElementById('cs3dScaleUmInput');
+      scaleInp.value = '2500';
+      scaleInp.dispatchEvent(new Event('input'));
+      await sleep(25);
+      const sigUploadedScaled = getPixelSig();
+      document.getElementById('cs3dClearUploadBtn').click(); await sleep(25);
+      const clearBtnHiddenAfter = getComputedStyle(document.getElementById('cs3dClearUploadBtn')).display === 'none';
+      document.getElementById('cs3dRoiBtn').click(); await sleep(20);
+
+      // Metallographic Polish-Plane Scrubber on Dye Confirmation
+      document.getElementById('cs3dViewDyeConfirm').click(); await sleep(25);
+      const polSl = document.getElementById('cs3dPolishSlider');
+      polSl.value = '10'; polSl.dispatchEvent(new Event('input')); await sleep(25);
+      const sigPol10 = getPixelSig();
+      polSl.value = '50'; polSl.dispatchEvent(new Event('input')); await sleep(25);
+      const sigPol50 = getPixelSig();
+      polSl.value = '92'; polSl.dispatchEvent(new Event('input')); await sleep(25);
+      const sigPol92 = getPixelSig();
+
+      // Interactive IPC-TM-650 2.4.53 BGA Dye & Pull Fracture Grader
+      commSel.value = 'pbga_lga';
+      commSel.dispatchEvent(new Event('change'));
+      await sleep(20);
+      modeSel.value = 'pbga_dye_and_pull_crater';
+      modeSel.dispatchEvent(new Event('change'));
+      await sleep(25);
+      const bgaBarVisible = getComputedStyle(document.getElementById('cs3dBgaGraderBar')).display !== 'none';
+      const sigBgaBefore = getPixelSig();
+      const bgaSummaryBefore = document.getElementById('cs3dBgaSummary')?.textContent || '';
+      const bgaType = document.getElementById('cs3dBgaTypeSelect');
+      const bgaCov = document.getElementById('cs3dBgaCovSelect');
+      bgaType.value = '5'; bgaType.dispatchEvent(new Event('change'));
+      bgaCov.value = '25'; bgaCov.dispatchEvent(new Event('change'));
+      await sleep(25);
+      const sigBgaAfter = getPixelSig();
+      const bgaSummaryAfter = document.getElementById('cs3dBgaSummary')?.textContent || '';
+
+      // Slider Tooltip Popover, Live Frequency Impact (20 vs 220 MHz), Rainbow Palette, FA Preset Loader, Line Profile & Export PNG
+      commSel.value = 'qfp_soic';
+      commSel.dispatchEvent(new Event('change'));
+      await sleep(20);
+      modeSel.value = 'qfp_active_die_delam';
+      modeSel.dispatchEvent(new Event('change'));
+      document.getElementById('cs3dViewCScan').click();
+      await sleep(25);
+
+      document.getElementById('cs3dTipBtn_freqMhz').click();
+      await sleep(20);
+      const tipPop = document.getElementById('cs3dTooltipPopover');
+      const tooltipVisible = Boolean(tipPop && getComputedStyle(tipPop).display !== 'none');
+      const tipTextInitial = tipPop?.textContent || '';
+
+      const freqSl = document.getElementById('cs3dFreqSlider');
+      freqSl.value = '20'; freqSl.dispatchEvent(new Event('input')); await sleep(25);
+      const sigFreq20 = getPixelSig();
+      const hint20 = document.getElementById('cs3dFreqTradeHint')?.textContent || '';
+      const tipText20 = tipPop?.textContent || '';
+
+      freqSl.value = '220'; freqSl.dispatchEvent(new Event('input')); await sleep(25);
+      const sigFreq220 = getPixelSig();
+      const hint220 = document.getElementById('cs3dFreqTradeHint')?.textContent || '';
+      const tipText220 = tipPop?.textContent || '';
+      document.getElementById('cs3dTipBtn_freqMhz').click(); // unpin close
+      await sleep(20);
+
+      const palSel = document.getElementById('cs3dPaletteSelect');
+      palSel.value = 'sonoscan_rainbow'; palSel.dispatchEvent(new Event('change')); await sleep(25);
+      const sigRainbow = getPixelSig();
+      palSel.value = 'phase_red'; palSel.dispatchEvent(new Event('change')); await sleep(20);
+
+      const presetSel = document.getElementById('cs3dPresetSelect');
+      presetSel.value = 'preset_fc_bumps';
+      presetSel.dispatchEvent(new Event('change'));
+      await sleep(25);
+      const presetComm = commSel.value;
+      const presetMode = modeSel.value;
+
+      document.getElementById('cs3dOscModeProfile').click();
+      await sleep(25);
+      const profileBadge = document.getElementById('cs3dAScanBadge')?.textContent || '';
+      const profilePolyPts = document.querySelector('#cs3dAScanSvg polyline')?.getAttribute('points') || '';
+      document.getElementById('cs3dOscModeRf').click();
+      await sleep(20);
+
+      document.getElementById('cs3dExportPngBtn').click();
+      await sleep(20);
+
       // Test Blind Audit workflow
       document.getElementById('cs3dBlindBtn').click();
       await sleep(25);
@@ -232,6 +405,21 @@ test('Headless Chrome E2E: Live 3D C-SAM Acoustic Microscopy & Dye-Penetrant Con
         fftPolyCount,
         warpChanged: sigWarpedBScan.sum !== sigFlatBScan.sum,
         dyeChemChanged: sigDyeRed.sum !== sigDyeGreen.sum,
+        vrmDistinct: sigVrmWires.sum !== sigVrmAttach.sum,
+        detModesDistinct: sigDetPhase.sum !== sigDetAmp.sum && sigDetAmp.sum !== sigDetPos.sum && sigDetPos.sum !== sigDetNeg.sum,
+        surfFollowerChanged: sigWarpFollowed.sum !== sigWarpNoFollow.sum && sigBScanFollowed.sum !== sigBScanClipped.sum,
+        focusChanged: sigFocus1.sum !== sigFocus0.sum && sig3dFocus1.sum !== sig3dFocus0.sum,
+        reflowDeltaChanged: sigAfterDelta.sum !== sigBeforeDelta.sum,
+        roiHasPct: /%/.test(roiReadout20),
+        roiThreshChanged: roiReadout20 !== roiReadout75 && sigRoiActive.sum > 0,
+        customUploadWorked: clearBtnVisible && sigUploadedScan.sum !== sigRoiActive.sum && sigUploadedScaled.sum !== sigUploadedScan.sum && clearBtnHiddenAfter,
+        polishDistinct: sigPol10.sum !== sigPol50.sum && sigPol50.sum !== sigPol92.sum,
+        bgaGraderWorked: bgaBarVisible && sigBgaAfter.sum !== sigBgaBefore.sum && bgaSummaryAfter !== bgaSummaryBefore,
+        tooltipWorked: tooltipVisible && /Pros/i.test(tipTextInitial) && /Cons/i.test(tipTextInitial) && tipText20 !== tipText220,
+        freqSweepWorked: sigFreq20.sum !== sigFreq220.sum && hint20 !== hint220,
+        rainbowChanged: sigRainbow.sum !== sigFreq220.sum,
+        presetWorked: presetComm === 'flipchip' && presetMode === 'fc_bump_void_bridging',
+        profileWorked: /PROFILE/i.test(profileBadge) && profilePolyPts.length > 20,
         modeDisabledInBlind,
         blindStatusLen: blindStatus.length,
         hasUndefined
@@ -270,6 +458,21 @@ test('Headless Chrome E2E: Live 3D C-SAM Acoustic Microscopy & Dye-Penetrant Con
     assert.equal(result.fftPolyCount, 2);
     assert.equal(result.warpChanged, true);
     assert.equal(result.dyeChemChanged, true);
+    assert.equal(result.vrmDistinct, true);
+    assert.equal(result.detModesDistinct, true);
+    assert.equal(result.surfFollowerChanged, true);
+    assert.equal(result.focusChanged, true);
+    assert.equal(result.reflowDeltaChanged, true);
+    assert.equal(result.roiHasPct, true);
+    assert.equal(result.roiThreshChanged, true);
+    assert.equal(result.customUploadWorked, true);
+    assert.equal(result.polishDistinct, true);
+    assert.equal(result.bgaGraderWorked, true);
+    assert.equal(result.tooltipWorked, true);
+    assert.equal(result.freqSweepWorked, true);
+    assert.equal(result.rainbowChanged, true);
+    assert.equal(result.presetWorked, true);
+    assert.equal(result.profileWorked, true);
     assert.equal(result.modeDisabledInBlind, true);
     assert.ok(result.blindStatusLen > 0);
     assert.equal(result.hasUndefined, false);

@@ -3684,13 +3684,87 @@ test('Csam3dData covers 7 commodities, 35 modes, acoustic phase inversion, TM 20
   assert.equal(buriedSoaked.waterDecay.fillFraction, 0);
   assert.ok(surfaceSoaked.waterDecay && surfaceSoaked.waterDecay.fillFraction > 0.5);
 
+  // Multi-Depth VRM, Detection Modes, Focus/Defocus SAW, ROI Flood-Fill, Reflow Delta, BGA Dye & Polish Scrubber (#1, #2, #3)
+  assert.equal(Cs.VRM_DEPTH_PLANES.length, 5);
+  assert.equal(Cs.getVrmDepthPlane(30).id, 'wire_sweep');
+  assert.equal(Cs.getVrmDepthPlane(84).id, 'backwall_bga');
+  assert.equal(Cs.CSAM_DETECTION_MODES.length, 4);
+
+  const fOpt = Cs.computeFocusDefocusMetrics(0, 50, 'emc');
+  assert.equal(fOpt.status, 'OPTIMAL_WAIST');
+  const fDef = Cs.computeFocusDefocusMetrics(0.8, 50, 'emc');
+  assert.ok(fDef.psfBlurScale > 1.3 && fDef.ampFactor < 1.0 && fDef.status === 'DEFOCUSED_BLUR');
+  const fSaw = Cs.computeFocusDefocusMetrics(0.6, 150, 'silicon');
+  assert.equal(fSaw.status, 'SAW_FRINGE_REGIME');
+  assert.ok(fSaw.sawFringeStrength > 0.15);
+
+  const syntheticGrid = new Uint8Array(400);
+  for (let gy = 0; gy < 4; gy += 1) {
+    for (let gx = 0; gx < 4; gx += 1) syntheticGrid[gy * 20 + gx] = 1;
+  }
+  syntheticGrid[19 * 20 + 18] = 1;
+  syntheticGrid[19 * 20 + 19] = 1;
+  const roiStats = Cs.quantifyRoiVoidMetrics(syntheticGrid, 20, 20, false);
+  assert.equal(roiStats.totalVoidPct, 4.5);
+  assert.equal(roiStats.singleVoidPct, 4);
+  assert.equal(roiStats.cornerVoidPct, 4);
+  assert.equal(roiStats.clusterCount, 2);
+  assert.deepEqual(roiStats.quadrants, [16, 0, 0, 2]);
+  assert.equal(roiStats.tm2030.pass, true);
+
+  const deltaPass = Cs.computeJstd020ReflowDelta(Cs.getModeById('qfp_soic', 'qfp_healthy'), 'jstd020_qual');
+  const deltaFail = Cs.computeJstd020ReflowDelta(Cs.getModeById('qfp_soic', 'qfp_active_die_delam'), 'jstd020_qual');
+  assert.equal(deltaPass.pass, true);
+  assert.equal(deltaFail.pass, false);
+  assert.ok(deltaFail.deltaGrowthPct > 10);
+
+  assert.equal(Cs.BGA_DYE_FRACTURE_TYPES.length, 5);
+  const defBgaGrid = Cs.createDefaultBgaDyeGrid();
+  assert.equal(defBgaGrid.length, 25);
+  const defBgaEval = Cs.evaluateBgaDyePullGrid(defBgaGrid);
+  assert.equal(defBgaEval.pass, false);
+  assert.ok(defBgaEval.craterCount >= 2 && defBgaEval.dyedBallsCount === 5);
+  const cleanBgaGrid = defBgaGrid.map((b) => ({ ...b, fractureType: 3, dyePct: 0 }));
+  assert.equal(Cs.evaluateBgaDyePullGrid(cleanBgaGrid).pass, true);
+
+  assert.equal(Cs.getPolishPlaneStage(10).zoneId, 'outer_emc');
+  assert.equal(Cs.getPolishPlaneStage(50).buriedVoidVisible, true);
+  assert.equal(Cs.getPolishPlaneStage(92).overGroundWarning, true);
+
+  // Slider Tooltips, Live Physics Impact Advisor & FA Case Study Presets
+  const tipKeys = ['freqMhz', 'focusOffsetMm', 'gateStartPct', 'gateWidthPct', 'gainDb', 'scanlineY', 'soakMinutes', 'roiThreshPct', 'polishPlanePct', 'compareSplitPct'];
+  assert.ok(Cs.CSAM_CONTROL_TOOLTIPS);
+  tipKeys.forEach((k) => {
+    const t = Cs.CSAM_CONTROL_TOOLTIPS[k];
+    assert.ok(t && t.title && t.impact && Array.isArray(t.pros) && t.pros.length >= 2 && Array.isArray(t.cons) && t.cons.length >= 2);
+  });
+  const tip20 = Cs.getControlTooltip('freqMhz', { commodityId: 'qfp_soic', modeId: 'qfp_active_die_delam', freqMhz: 20 });
+  const tip50 = Cs.getControlTooltip('freqMhz', { commodityId: 'qfp_soic', modeId: 'qfp_active_die_delam', freqMhz: 50 });
+  const tip220 = Cs.getControlTooltip('freqMhz', { commodityId: 'qfp_soic', modeId: 'qfp_active_die_delam', freqMhz: 220 });
+  assert.equal(tip20.liveStatus, 'caution');
+  assert.equal(tip50.liveStatus, 'optimal');
+  assert.equal(tip220.liveStatus, 'critical');
+  assert.notEqual(tip20.liveSummary, tip220.liveSummary);
+  assert.doesNotMatch(tip220.liveSummary, /\bundefined\b/i);
+
+  assert.ok(Array.isArray(Cs.CSAM_LAB_PRESETS) && Cs.CSAM_LAB_PRESETS.length >= 7);
+  Cs.CSAM_LAB_PRESETS.forEach((pr) => {
+    const cm = Cs.getCommodityById(pr.commodityId);
+    const md = Cs.getModeById(cm.id, pr.modeId);
+    assert.equal(cm.id, pr.commodityId);
+    assert.equal(md.id, pr.modeId);
+  });
+
   // Markdown & CSV report sanitization
-  const md = Cs.buildCsamReportMarkdown(null, { commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', freqMhz: 50 });
+  const md = Cs.buildCsamReportMarkdown(null, { commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', freqMhz: 50, surfaceFollower: true });
   assert.match(md, /180° PHASE INVERSION/);
+  assert.match(md, /Surface Follower/);
   const csv = Cs.buildCsamReportCsv(null, { commodityId: 'qfp_soic', modeId: 'qfp_leadframe_surface', scanSide: 'top', freqMhz: 50 });
   assert.match(csv, /Disposition/);
   assert.match(csv, /SnellFocusRatio/);
   assert.match(csv, /RxCenterFreq_MHz/);
+  assert.match(csv, /DetectionMode/);
+  assert.match(csv, /SurfaceFollower/);
+  assert.match(csv, /VrmPlane/);
 });
-
 

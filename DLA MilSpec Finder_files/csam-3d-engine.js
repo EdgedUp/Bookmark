@@ -21,10 +21,10 @@
 
   var LOGICAL_W = 820;
   var LOGICAL_H = 500;
-  var AC_W = 280;
-  var AC_H = 192;
-  var BS_W = 280;
-  var BS_H = 180;
+  var AC_W = 360;
+  var AC_H = 248;
+  var BS_W = 340;
+  var BS_H = 200;
   var SPECKLE_SIZE = 256;
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var THEME_KEY = 'dla-milspec-theme-v1';
@@ -141,25 +141,37 @@
       return arr;
     }
 
-    // phase_red: negative -> vibrant crimson/magenta-red, 0 -> deep navy, positive -> ice blue-white
+    // phase_red: authentic Nordson SONOSCAN Grayscale (+R structural metal/Si) + Crimson (-R air delam)
     out.phase_red = makeLut(function (s) {
       if (s < 0) {
-        var n = Math.pow(-s, 0.78);
-        return [lerp(10, 248, n), lerp(16, 46, n * 0.72), lerp(32, 98, n * 0.85)];
+        var mag = -s;
+        if (mag < 0.14) {
+          var t0 = mag / 0.14;
+          return [lerp(12, 64, t0), lerp(14, 16, t0), lerp(18, 22, t0)];
+        }
+        var n = Math.pow((mag - 0.14) / 0.86, 0.78);
+        if (n < 0.75) {
+          var q = n / 0.75;
+          return [lerp(64, 234, q), lerp(16, 24, q), lerp(22, 54, q)];
+        }
+        var qh = (n - 0.75) / 0.25;
+        return [lerp(234, 255, qh), lerp(24, 118, qh), lerp(54, 128, qh)];
       }
-      var p = Math.pow(s, 0.84);
-      return [lerp(10, 224, p), lerp(16, 242, p * 0.96), lerp(32, 254, Math.min(1, p * 1.08))];
+      var p = Math.pow(s, 0.86);
+      var g = lerp(12, 240, p);
+      return [g * 0.96, g * 0.99, Math.min(255, g * 1.03)];
     });
 
-    // grayscale: dark zero, cool silver positive, high-contrast bright rimmed negative
+    // grayscale: classic J-STD-035 B&W acoustic (photographic gray +R, stark bright white -R)
     out.grayscale = makeLut(function (s) {
       if (s < 0) {
-        var n = Math.pow(-s, 0.82);
-        return [lerp(18, 250, n * 0.92), lerp(18, 215, n * 0.85), lerp(22, 198, n * 0.8)];
+        var n = Math.pow(-s, 0.72);
+        var w = lerp(16, 255, n);
+        return [Math.min(255, w * 1.01), w * 0.99, w * 0.97];
       }
-      var p = Math.pow(s, 0.88);
-      var g = lerp(12, 242, p);
-      return [g * 0.96, g * 0.99, Math.min(255, g * 1.03)];
+      var p = Math.pow(s, 0.86);
+      var g = lerp(10, 218, p);
+      return [g, g, g];
     });
 
     // ironbow: dark violet -> magenta -> ember -> gold -> white
@@ -197,6 +209,29 @@
       return [lerp(16, 232, q2), lerp(185, 248, q2), lerp(168, 255, q2)];
     });
 
+    // sonoscan_rainbow: industry spectral LUT (obsidian -> indigo -> cobalt -> cyan -> emerald -> gold -> scarlet)
+    out.sonoscan_rainbow = makeLut(function (s) {
+      var u = s < 0 ? clamp(0.55 + (-s) * 0.45, 0.55, 1.0) : clamp(s * 0.55, 0.0, 0.55);
+      if (u < 0.18) {
+        var k1 = u / 0.18;
+        return [lerp(8, 36, k1), lerp(10, 48, k1), lerp(24, 165, k1)];
+      }
+      if (u < 0.38) {
+        var k2 = (u - 0.18) / 0.20;
+        return [lerp(36, 16, k2), lerp(48, 200, k2), lerp(165, 215, k2)];
+      }
+      if (u < 0.58) {
+        var k3 = (u - 0.38) / 0.20;
+        return [lerp(16, 235, k3), lerp(200, 212, k3), lerp(215, 36, k3)];
+      }
+      if (u < 0.82) {
+        var k4 = (u - 0.58) / 0.24;
+        return [lerp(235, 245, k4), lerp(212, 34, k4), lerp(36, 66, k4)];
+      }
+      var k5 = (u - 0.82) / 0.18;
+      return [lerp(245, 255, k5), lerp(34, 150, k5), lerp(66, 155, k5)];
+    });
+
     return out;
   }());
 
@@ -228,6 +263,7 @@
       realismTier: 'realistic',  // 'obvious' | 'realistic' | 'expert'
       defectIntensity: 'realistic',
       freqMhz: 50,
+      focusOffsetMm: 0,
       gateStartPct: 42,
       gateWidthPct: 14,
       gainDb: 20,
@@ -235,6 +271,19 @@
       soakMinutes: 0,
       surfaceBubbles: false,
       packageWarpage: false,
+      surfaceFollower: false,
+      detectionMode: 'phase',
+      roiActive: false,
+      roiBox: { x0: 0.30, y0: 0.26, x1: 0.70, y1: 0.74 },
+      roiThreshPct: 35,
+      roiDragStart: null,
+      customScanImg: null,
+      customScanName: '',
+      customFovUm: 4000,
+      reflowDeltaActive: false,
+      polishPlanePct: 50,
+      bgaGrid: Data.createDefaultBgaDyeGrid(),
+      selectedBgaBallId: 'A1',
       dyeChem: 'epodye_green',   // 'epodye_green' | 'rhodamine_red'
       yawDeg: -28,
       tiltDeg: 32,
@@ -242,12 +291,14 @@
       probeRegion: 'defect',     // 'defect' | 'bonded' | 'lead_edge'
       probeNorm: { x: 0.50, y: 0.50 },
       pointerNorm: { x: 0.50, y: 0.50 },
+      pointerInsideScan: false,
+      ascanHoverPct: null,
       loupeActive: false,
       caliperActive: false,
       caliperPts: [],
       compareActive: false,
       compareSplitPct: 50,
-      oscMode: 'rf',             // 'rf' | 'env' | 'fft'
+      oscMode: 'rf',             // 'rf' | 'env' | 'fft' | 'profile'
       showGoldenOverlay: false,
       showQuadrants: false,
       uvOnlyMode: false,
@@ -311,6 +362,10 @@
     var acCanvas = makeBufCanvas(AC_W, AC_H);
     var acCtx = acCanvas.getContext('2d');
     var acImg = acCtx.createImageData(AC_W, AC_H);
+    var acVoidScoreBuf = new Float32Array(AC_W * AC_H);
+    var acSignedBuf = new Float32Array(AC_W * AC_H);
+    var customSampleCanvas = makeBufCanvas(AC_W, AC_H);
+    var customSampleCtx = customSampleCanvas.getContext('2d');
     var bsCanvas = makeBufCanvas(BS_W, BS_H);
     var bsCtx = bsCanvas.getContext('2d');
     var bsImg = bsCtx.createImageData(BS_W, BS_H);
@@ -344,7 +399,13 @@
     var viewBtnRefs = {};
     var realismBtnRefs = {};
     var oscBtnRefs = {};
+    var vrmBtnRefs = {};
+    var detBtnRefs = {};
     var hubTabRefs = {};
+    var tipBtnRefs = {};
+    var tooltipPopRef = null;
+    var tipState = { id: null, anchor: null, pinned: false };
+    var presetSelRef = null;
     var commSelRef = null;
     var modeSelRef = null;
     var specSelRef = null;
@@ -353,6 +414,9 @@
     var sideBackBtnRef = null;
     var freqSlRef = null;
     var freqValRef = null;
+    var freqHintRef = null;
+    var focusZSlRef = null;
+    var focusZValRef = null;
     var gateStartSlRef = null;
     var gateStartValRef = null;
     var gateWidthSlRef = null;
@@ -367,6 +431,25 @@
     var compareBarRef = null;
     var compareSlRef = null;
     var compareValRef = null;
+    var surfFollowBtnRef = null;
+    var roiBtnRef = null;
+    var roiBarRef = null;
+    var roiThreshSlRef = null;
+    var roiThreshValRef = null;
+    var scaleUmInpRef = null;
+    var roiReadoutRef = null;
+    var reflowDeltaBtnRef = null;
+    var uploadBtnRef = null;
+    var uploadInputRef = null;
+    var clearUploadBtnRef = null;
+    var polishBarRef = null;
+    var polishSlRef = null;
+    var polishValRef = null;
+    var bgaBarRef = null;
+    var bgaBallPillRef = null;
+    var bgaTypeSelRef = null;
+    var bgaCovSelRef = null;
+    var bgaSummaryRef = null;
     var loupeBtnRef = null;
     var caliperBtnRef = null;
     var bubblesBtnRef = null;
@@ -411,26 +494,26 @@
     }
 
     // Defect Spatial Field Mask in normalized coords u,v in [0..1]
-    // Returns { delam: 0..1, popcornWing: 0..1, cornerVoid: 0..1, surfaceCrack: 0..1, dieZone: bool, paddleZone: bool }
+    // Returns { delam, popcornWing, cornerVoid, inDie, inPaddle, rimFactor }
     function evaluateDefectFieldAt(u, v, comm, mode, freqMhz) {
       var dx = u - 0.5;
       var dy = v - 0.5;
       var rDist = Math.hypot(dx, dy);
-      var ang = Math.atan2(dy, dx);
       var org = fbmNoise(u * 2.8, v * 2.8, mode.defectDepthPct * 0.13);
       var orgFine = fbmNoise(u * 6.5 + 1.3, v * 6.5 - 0.8, 3.7);
+      var microFinger = fbmNoise(u * 13.5 - 0.9, v * 13.5 + 1.7, 7.1);
 
       var inDie = false;
       var inPaddle = false;
       var edgeProximity = 0;
 
       if (comm.id === 'qfp_soic') {
-        inDie = Math.abs(dx) <= 0.12 && Math.abs(dy) <= 0.14;
-        inPaddle = Math.abs(dx) <= 0.18 && Math.abs(dy) <= 0.21;
+        inDie = Math.abs(dx) <= 0.13 && Math.abs(dy) <= 0.15;
+        inPaddle = Math.abs(dx) <= 0.19 && Math.abs(dy) <= 0.22;
         edgeProximity = Math.max(Math.abs(dx) / 0.19, Math.abs(dy) / 0.22);
       } else if (comm.id === 'qfn_epad') {
-        inDie = Math.abs(dx) <= 0.15 && Math.abs(dy) <= 0.17;
-        inPaddle = Math.abs(dx) <= 0.23 && Math.abs(dy) <= 0.25;
+        inDie = Math.abs(dx) <= 0.16 && Math.abs(dy) <= 0.18;
+        inPaddle = Math.abs(dx) <= 0.24 && Math.abs(dy) <= 0.26;
         edgeProximity = Math.max(Math.abs(dx) / 0.24, Math.abs(dy) / 0.26);
       } else if (comm.id === 'pbga_lga') {
         inDie = Math.abs(dx) <= 0.17 && Math.abs(dy) <= 0.20;
@@ -459,13 +542,13 @@
       }
 
       if (mode.isHealthy) {
-        return { delam: 0, popcornWing: 0, cornerVoid: 0, inDie: inDie, inPaddle: inPaddle };
+        return { delam: 0, popcornWing: 0, cornerVoid: 0, inDie: inDie, inPaddle: inPaddle, rimFactor: 0 };
       }
 
-      // Artifact: Polyimide die coat has positive/moderate mild halo on C-scan but low R mismatch
+      // Artifact: Polyimide die coat has mild perimeter halo on C-scan but low R mismatch & zero air rim
       if (mode.artifactType === 'polyimide') {
         var piEdge = clamp(1 - Math.abs(rDist - 0.11) / 0.045, 0, 1);
-        return { delam: piEdge * 0.42, popcornWing: 0, cornerVoid: 0, inDie: inDie, inPaddle: inPaddle };
+        return { delam: piEdge * 0.44, popcornWing: 0, cornerVoid: 0, inDie: inDie, inPaddle: inPaddle, rimFactor: 0 };
       }
 
       var delam = 0;
@@ -473,78 +556,104 @@
       var cornerVoid = 0;
       var mid = mode.id;
 
+      function voidBubble(cx, cy, rad) {
+        var d = Math.hypot(dx - cx, dy - cy);
+        return clamp((rad + 0.018 - d) / 0.024, 0, 1);
+      }
+
       if (mode.fullLengthSurfaceBreaking || mode.surfaceBreaking) {
-        // Wedge delamination advancing from left external lead/package edge inward
-        var xProgress = clamp((0.52 - u) / 0.44, 0, 1);
-        var bandY = Math.abs(dy + 0.04 * Math.sin(u * 12) + 0.05 * org) < (0.14 + 0.09 * xProgress);
-        if (u > 0.08 && u < 0.46 && bandY) {
-          delam = clamp(0.65 + 0.35 * (0.5 + 0.5 * orgFine), 0, 1);
+        // Organic capillary wedge advancing inward from left package edge
+        var xProg = clamp((0.52 - u) / 0.44, 0, 1);
+        var centerOff = Math.abs(dy + 0.03 * Math.sin(u * 13) + 0.045 * org + 0.018 * microFinger);
+        var halfBand = 0.11 + 0.08 * xProg;
+        if (u > 0.075 && u < 0.48) {
+          delam = clamp(((halfBand + 0.03) - centerOff) / 0.045, 0, 1) * clamp(0.74 + 0.26 * (0.5 + 0.5 * orgFine), 0, 1);
         }
       } else if (mode.hasPopcornWingCrack || mid.indexOf('popcorn') !== -1) {
         // Die paddle / central delam + dendritic oblique 45-degree wing cracks
-        if (inPaddle && (rDist + 0.045 * org) < 0.23) {
-          delam = clamp(0.76 + 0.24 * orgFine, 0, 1);
+        if (inPaddle) {
+          var pDist = rDist + 0.04 * org + 0.016 * microFinger;
+          delam = clamp((0.24 - pDist) / 0.045, 0, 1) * clamp(0.80 + 0.20 * orgFine, 0, 1);
         }
         var wDx = dx - 0.16;
         var wDy = Math.abs(dy);
-        if (wDx > -0.02 && wDx < 0.25 && Math.abs(wDy - (wDx * 0.48 + 0.03 * org)) < 0.028) {
-          popcornWing = 0.92;
+        var dRight = Math.abs(wDy - (wDx * 0.48 + 0.028 * org + 0.012 * microFinger));
+        if (wDx > -0.02 && wDx < 0.25 && dRight < 0.034) {
+          popcornWing = clamp((0.034 - dRight) / 0.016, 0.2, 0.96);
         }
         var wLx = -dx - 0.16;
-        if (wLx > -0.02 && wLx < 0.22 && Math.abs(wDy - (wLx * 0.42 + 0.025 * orgFine)) < 0.026) {
-          popcornWing = Math.max(popcornWing, 0.85);
+        var dLeft = Math.abs(wDy - (wLx * 0.42 + 0.024 * orgFine + 0.01 * microFinger));
+        if (wLx > -0.02 && wLx < 0.22 && dLeft < 0.032) {
+          popcornWing = Math.max(popcornWing, clamp((0.032 - dLeft) / 0.015, 0.2, 0.92));
         }
       } else if (mid.indexOf('flex') !== -1) {
-        // 45-degree MLCC flex crack propagating from lower-left termination corner
-        var flexDist = Math.abs((u - 0.27) - (v - 0.64) * 0.62 + 0.02 * org);
-        if (v > 0.50 && u > 0.22 && u < 0.44 && flexDist < 0.024) {
-          delam = 0.94;
+        // 45-degree arcuate MLCC flex crack from lower-left termination
+        var flexDist = Math.abs((u - 0.27) - (v - 0.64) * 0.62 + 0.018 * org);
+        if (v > 0.50 && u > 0.21 && u < 0.45 && flexDist < 0.028) {
+          delam = clamp((0.028 - flexDist) / 0.014, 0.25, 0.98);
         }
       } else if (mid.indexOf('seal') !== -1 || mid.indexOf('braze') !== -1) {
-        // Localized breach in bottom-right hermetic Kovar seal/braze ring
-        if (u > 0.58 && u < 0.84 && v > 0.72 && v < 0.86 && (org > -0.35)) {
-          delam = 0.90;
+        // Localized capillary channel breach cutting cleanly across bottom-right hermetic seal ring
+        var chDist = Math.abs((u - 0.70) * 0.7 - (v - 0.80) * 0.7 + 0.016 * orgFine);
+        if (u > 0.57 && u < 0.85 && v > 0.70 && v < 0.88 && chDist < 0.038) {
+          delam = clamp((0.038 - chDist) / 0.018, 0.25, 0.96);
         }
       } else if (mid.indexOf('corner') !== -1 || mid.indexOf('quadrant') !== -1) {
-        // Corner clusters + quadrant stress voids inside attach zone (TM 2030)
-        var cDist = Math.hypot(Math.abs(dx) - 0.14, Math.abs(dy) - 0.15);
-        if (cDist + 0.02 * org < 0.072) cornerVoid = 0.92;
-        if (inPaddle && Math.hypot(dx - 0.04, dy + 0.03) + 0.018 * orgFine < 0.065) delam = 0.85;
+        // Realistic coalesced spherical/elliptical outgassing corner & quadrant voids inside die attach
+        cornerVoid = Math.max(
+          voidBubble(-0.145, -0.155, 0.054),
+          voidBubble(0.140, -0.148, 0.046),
+          voidBubble(-0.132, 0.142, 0.038),
+          voidBubble(0.152, 0.146, 0.058),
+          voidBubble(-0.105, -0.110, 0.032)
+        );
+        if (inPaddle) {
+          delam = Math.max(
+            voidBubble(0.035, -0.025, 0.050),
+            voidBubble(-0.048, 0.042, 0.042),
+            voidBubble(0.065, 0.055, 0.034)
+          );
+        }
       } else if (mid.indexOf('bump') !== -1 || mid.indexOf('c4') !== -1 || mid.indexOf('fillet') !== -1) {
-        // Underfill voids around C4 bump array or meniscus perimeter separation
         if (mid.indexOf('bump') !== -1 || mid.indexOf('c4') !== -1) {
-          var hole1 = Math.hypot(dx + 0.09, dy - 0.06) + 0.015 * org < 0.062;
-          var hole2 = Math.hypot(dx - 0.11, dy + 0.07) + 0.015 * orgFine < 0.054;
-          var hole3 = Math.hypot(dx - 0.02, dy - 0.01) + 0.01 * org < 0.036;
-          if (hole1 || hole2 || hole3) delam = 0.92;
-        } else if (inDie && edgeProximity + 0.08 * org > 0.84) {
-          delam = 0.88;
+          delam = Math.max(
+            voidBubble(-0.09, 0.06, 0.055),
+            voidBubble(0.11, -0.07, 0.048),
+            voidBubble(0.02, 0.01, 0.032)
+          );
+        } else if (inDie && edgeProximity + 0.08 * org > 0.82) {
+          delam = clamp(((edgeProximity + 0.08 * org) - 0.82) / 0.12, 0.2, 0.94);
         }
       } else if (mid.indexOf('porosity') !== -1) {
         // Dispersed sintered-Ag micro-porosity pockets across die attach
-        if (inDie && orgFine > 0.24) {
-          delam = clamp((orgFine - 0.24) * 2.1, 0.25, 0.88);
+        if (inDie && orgFine > 0.20) {
+          delam = clamp((orgFine - 0.20) * 2.2, 0.20, 0.90);
         }
       } else if (mid.indexOf('water_false_adhesion') !== -1) {
-        // Perimeter QFN exposed pad delam (strongly affected by water ingress decay)
-        if (inPaddle && edgeProximity + 0.06 * org > 0.78) {
-          delam = 0.88;
+        if (inPaddle && edgeProximity + 0.06 * org > 0.76) {
+          delam = clamp(((edgeProximity + 0.06 * org) - 0.76) / 0.14, 0.2, 0.92);
         }
       } else {
-        // General ragged delamination island inside active die or attach plane
-        var islandDist = Math.hypot(dx * 1.15 - 0.02, dy * 1.05 + 0.01) + 0.042 * org + 0.02 * orgFine;
-        var thresh = freqMhz >= 100 ? 0.125 : 0.14;
-        if ((inPaddle || inDie) && islandDist < thresh) {
-          delam = clamp(0.75 + 0.25 * (1 - islandDist / thresh), 0, 1);
+        // General organic dendritic delamination island inside active die or attach plane
+        var islandDist = Math.hypot(dx * 1.12 - 0.015, dy * 1.04 + 0.01) + 0.042 * org + 0.022 * orgFine + 0.012 * microFinger;
+        var thresh = freqMhz >= 100 ? 0.132 : 0.146;
+        if (inPaddle || inDie) {
+          delam = clamp((thresh - islandDist) / 0.034, 0, 1);
         }
       }
+
+      var maxRaw = Math.max(delam, popcornWing, cornerVoid);
+      var rimFactor = (maxRaw > 0.08 && maxRaw < 0.56)
+        ? Math.sin(clamp((maxRaw - 0.08) / 0.48, 0, 1) * Math.PI)
+        : 0;
 
       return {
         delam: delam,
         popcornWing: popcornWing,
         cornerVoid: cornerVoid,
         inDie: inDie,
-        inPaddle: inPaddle
+        inPaddle: inPaddle,
+        rimFactor: rimFactor
       };
     }
 
@@ -554,7 +663,6 @@
       if (effSoak <= 0 || mode.isHealthy || mode.artifactType === 'polyimide') return 0;
       var fillFrac = evalData && evalData.waterDecay ? evalData.waterDecay.fillFraction : 0;
       if (fillFrac <= 0.01) return 0;
-      // Surface-breaking defects wick edge-to-center; trapped buried voids barely fill (0.25x)
       var breachBoost = (mode.fullLengthSurfaceBreaking || mode.surfaceBreaking || mode.artifactType === 'water_filled') ? 1.0 : 0.25;
       var edgeBias = clamp(Math.hypot(u - 0.5, v - 0.5) * 1.7 + 0.35, 0.35, 1.0);
       return clamp(fillFrac * breachBoost * edgeBias, 0, 0.94);
@@ -569,238 +677,506 @@
       var mode = pair.mode;
       var isTScan = rState.viewMode === 't_scan';
       var realism = getRealismInfo(rState.realismTier);
+      var detMode = rState.detectionMode || 'phase';
+      var fm = evalData.focusMetrics || { psfBlurScale: 1, ampFactor: 1, sawFringeStrength: 0, status: 'OPTIMAL_WAIST' };
+      var vrmPlane = evalData.vrmPlane || Data.getVrmDepthPlane(rState.gateStartPct + rState.gateWidthPct * 0.5);
 
       tCtx.fillStyle = '#040914';
       tCtx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // Scan frame layout
       var gx = 62;
       var gy = 54;
       var gw = 696;
       var gh = 398;
 
-      // Compute gate coupling efficiency to defect plane
       var gateCenter = rState.gateStartPct + rState.gateWidthPct * 0.5;
       var gateHalf = Math.max(4, rState.gateWidthPct * 0.5);
-      var dDiff = Math.abs(mode.defectDepthPct - gateCenter);
-      var gateMatch = isTScan ? 1.0 : clamp(1.15 - Math.max(0, dDiff - gateHalf * 0.65) / 14, 0.08, 1.0);
-      var gainScale = clamp(0.65 + rState.gainDb / 42, 0.55, 1.45);
-      var psfTight = clamp((rState.freqMhz - 15) / 110, 0, 1); // higher MHz = sharper bumps & finer scatter
+      var gainScale = clamp(0.48 + rState.gainDb / 28, 0.42, 1.85);
+      var gainNoiseBoost = rState.gainDb > 26 ? (1 + (rState.gainDb - 26) * 0.065) : 1.0;
+      var psfTight = clamp(((rState.freqMhz - 15) / 175) / Math.max(1, fm.psfBlurScale), 0.05, 1.0);
+      var attenDb = evalData.txMetrics ? evalData.txMetrics.attenDb : 10;
+      var attenPenalty = isTScan ? 0 : clamp((attenDb - 14) / 28, 0, 0.58);
+      var attenAmpMult = 1 - attenPenalty * 0.55;
 
-      var data = acImg.data;
-      var pIdx = 0;
+      if (rState.customScanImg) {
+        tCtx.drawImage(rState.customScanImg, gx, gy, gw, gh);
+        customSampleCtx.clearRect(0, 0, AC_W, AC_H);
+        customSampleCtx.drawImage(rState.customScanImg, 0, 0, AC_W, AC_H);
+        var sData = customSampleCtx.getImageData(0, 0, AC_W, AC_H).data;
+        for (var k = 0; k < AC_W * AC_H; k += 1) {
+          var cr = sData[k * 4];
+          var cg = sData[k * 4 + 1];
+          var cb = sData[k * 4 + 2];
+          var redDom = clamp((cr - Math.max(cg, cb) * 0.75) / 135, 0, 1);
+          var darkVoid = clamp(1 - (cr * 0.299 + cg * 0.587 + cb * 0.114) / 110, 0, 1);
+          var scVal = isTScan ? darkVoid : Math.max(redDom, darkVoid * 0.65);
+          acVoidScoreBuf[k] = scVal;
+          acSignedBuf[k] = isTScan ? (1 - scVal) : (redDom > 0.2 ? -redDom : (cr * 0.299 + cg * 0.587 + cb * 0.114) / 255);
+        }
+        tCtx.strokeStyle = '#22d3ee';
+        tCtx.lineWidth = 1.6;
+        tCtx.strokeRect(gx, gy, gw, gh);
+        tCtx.fillStyle = '#22d3ee';
+        tCtx.font = 'bold 12px system-ui, sans-serif';
+        tCtx.fillText('REAL LAB SCAN OVERLAY — ' + (rState.customScanName || 'Uploaded Scan') + ' (FOV: ' + (rState.customFovUm || 4000) + ' µm)', gx, 28);
+        tCtx.fillStyle = '#94a3b8';
+        tCtx.font = '11px ui-monospace, monospace';
+        tCtx.fillText('Offline Overlay: Adjust ROI Void Thresh & FOV (µm) above or drag box to run TM 2030 / J-STD quantification', gx, 45);
+      } else {
+        var data = acImg.data;
+        var pIdx = 0;
+        var isMolded = comm.id === 'qfp_soic' || comm.id === 'qfn_epad' || comm.id === 'pbga_lga';
 
-      for (var py = 0; py < AC_H; py += 1) {
-        var v = py / (AC_H - 1);
-        var dy = v - 0.5;
-        for (var px = 0; px < AC_W; px += 1) {
-          var u = px / (AC_W - 1);
-          var dx = u - 0.5;
+        for (var py = 0; py < AC_H; py += 1) {
+          var v = py / (AC_H - 1);
+          var dy = v - 0.5;
+          var scanRowRipple = Math.sin(py * Math.PI) * 0.011;
+          for (var px = 0; px < AC_W; px += 1) {
+            var u = px / (AC_W - 1);
+            var dx = u - 0.5;
 
-          // Package silhouette bounds
-          var pkgW = comm.id === 'mlcc_cer' ? 0.42 : 0.43;
-          var pkgH = comm.id === 'mlcc_cer' ? 0.31 : 0.42;
-          var inPkg = Math.abs(dx) <= pkgW && Math.abs(dy) <= pkgH;
+            var pkgW = comm.id === 'mlcc_cer' ? 0.42 : 0.43;
+            var pkgH = comm.id === 'mlcc_cer' ? 0.31 : 0.42;
+            var edgeClearX = pkgW - Math.abs(dx);
+            var edgeClearY = pkgH - Math.abs(dy);
+            var cornerChamfer = comm.id === 'mlcc_cer' ? 0.036 : 0.022;
+            var outsideCorner = (edgeClearX < cornerChamfer && edgeClearY < cornerChamfer && (cornerChamfer - edgeClearX) + (cornerChamfer - edgeClearY) > cornerChamfer * 1.15);
+            var inPkg = edgeClearX >= 0 && edgeClearY >= 0 && !outsideCorner;
 
-          // Water bath border outside package
-          if (!inPkg) {
-            var bathSpeck = sampleSpeckle(u * 4, v * 4) * 0.03;
-            var bathCol = isTScan ? [16 + bathSpeck * 40, 152 + bathSpeck * 40, 185] : [6 + Math.max(0, bathSpeck) * 40, 14, 28];
-            data[pIdx++] = bathCol[0];
-            data[pIdx++] = bathCol[1];
-            data[pIdx++] = bathCol[2];
-            data[pIdx++] = 255;
-            continue;
-          }
+            if (!inPkg) {
+              var bathSpeck = sampleSpeckle(u * 5, v * 5) * 0.03;
+              var bathCol = isTScan ? [16 + bathSpeck * 40, 148 + bathSpeck * 40, 180] : [5 + Math.max(0, bathSpeck) * 36, 11, 22];
+              data[pIdx++] = bathCol[0];
+              data[pIdx++] = bathCol[1];
+              data[pIdx++] = bathCol[2];
+              data[pIdx++] = 255;
+              acVoidScoreBuf[py * AC_W + px] = 0;
+              acSignedBuf[py * AC_W + px] = isTScan ? 0.85 : 0.0;
+              continue;
+            }
 
-          // Ultrasonic silica filler / ceramic grain speckle
-          var grainFreq = comm.id === 'power_die' ? 28 : (comm.id === 'mlcc_cer' ? 22 : (11 + 8 * psfTight));
-          var speck = sampleSpeckle(u * grainFreq, v * grainFreq);
-          var speckFine = sampleSpeckle(u * 33 + 0.3, v * 33 + 0.7);
-          var noiseAmt = (0.045 + 0.04 * (1 - realism.defectIntensity)) * realism.noiseScale;
+            // Package Warpage vs Surface Follower gate tracking
+            var rEdge2 = clamp((dx * dx + dy * dy) / 0.24, 0, 1.5);
+            var localGate = gateCenter;
+            var warpEdgeArtifact = 0;
+            if (rState.packageWarpage && !rState.surfaceFollower) {
+              localGate = gateCenter + (rEdge2 - 0.38) * 26;
+              warpEdgeArtifact = clamp((rEdge2 - 0.62) * 1.85, 0, 0.85);
+            }
 
-          var df = evaluateDefectFieldAt(u, v, comm, mode, rState.freqMhz);
+            // Multi-Depth VRM Z-Stack Layer Weights
+            var wFse = Math.exp(-Math.pow((localGate - 14) / 11, 2));
+            var wWires = Math.exp(-Math.pow((localGate - 30) / 12, 2));
+            var wDie = Math.exp(-Math.pow((localGate - 48) / 14, 2));
+            var wAttach = Math.exp(-Math.pow((localGate - 66) / 14, 2));
+            var wBack = Math.exp(-Math.pow((localGate - 84) / 14, 2));
 
-          // Structural reflection / transmission map per package anatomy
-          var structAmp = 0.22; // nominal EMC background echo at gated depth
-          var structTrans = 0.88; // nominal T-scan transmission
+            var dDiff = Math.abs(mode.defectDepthPct - localGate);
+            var gateMatch = isTScan ? 1.0 : clamp(1.15 - Math.max(0, dDiff - gateHalf * 0.65) / 14, 0.08, 1.0);
 
-          if (comm.id === 'qfp_soic') {
-            var inLeadBand = Math.max(Math.abs(dx), Math.abs(dy)) > 0.23;
-            if (inLeadBand) {
-              var fingerPhaseX = Math.sin(u * 94) > 0.25 && Math.abs(dy) > 0.24;
-              var fingerPhaseY = Math.sin(v * 74) > 0.25 && Math.abs(dx) > 0.24;
-              if (fingerPhaseX || fingerPhaseY) {
-                structAmp = 0.56;
-                structTrans = 0.72;
+            var grainFreq = comm.id === 'power_die' ? 30 : (comm.id === 'mlcc_cer' ? 24 : (14 + 12 * psfTight));
+            var speck = sampleSpeckle(u * grainFreq, v * grainFreq);
+            var speckFine = sampleSpeckle(u * 42 + 0.3, v * 42 + 0.7);
+            var noiseAmt = ((0.042 + 0.036 * (1 - realism.defectIntensity)) * realism.noiseScale + attenPenalty * 0.085) * gainNoiseBoost;
+
+            var df = evaluateDefectFieldAt(u, v, comm, mode, rState.freqMhz);
+            var rDist = Math.hypot(dx, dy);
+
+            var structAmp = 0.14 + wFse * 0.22 + scanRowRipple;
+            var structTrans = 0.88;
+            var minEdge = Math.min(edgeClearX, edgeClearY);
+
+            // Molded Package Edge Chamfer + Pin-1 Laser Dimple + 4 Ejector Marks
+            if (isMolded) {
+              if (minEdge < 0.022) {
+                structAmp -= (0.022 - minEdge) * 2.4;
               }
-            } else if (df.inDie) {
-              structAmp = 0.52;
-              structTrans = 0.84;
-            } else if (df.inPaddle) {
-              structAmp = 0.44;
-              structTrans = 0.76;
+              if (Math.hypot(dx + 0.34, dy + 0.32) < 0.024) {
+                structAmp += 0.24 * (0.4 + 0.6 * wFse);
+              }
+              var ejDist = Math.min(
+                Math.hypot(Math.abs(dx) - 0.33, Math.abs(dy) - 0.33),
+                0.1
+              );
+              if (ejDist < 0.018 && wFse > 0.2) {
+                structAmp += 0.12 * wFse;
+              }
             }
-          } else if (comm.id === 'qfn_epad') {
-            var qfnEdgePads = (Math.max(Math.abs(dx), Math.abs(dy)) > 0.34) && (Math.sin(u * 78) > 0.3 || Math.sin(v * 64) > 0.3);
-            if (qfnEdgePads) {
-              structAmp = 0.58;
-              structTrans = 0.74;
-            } else if (df.inDie) {
-              structAmp = 0.54;
-              structTrans = 0.84;
-            } else if (df.inPaddle) {
-              structAmp = 0.48;
-              structTrans = 0.76;
+
+            // VRM Wire-Sweep Layer (~30% gate): radial curved bond wires on wired packages
+            if ((comm.id === 'qfp_soic' || comm.id === 'qfn_epad' || comm.id === 'pbga_lga' || comm.id === 'hermetic_lid') && (wWires > 0.22 || isTScan)) {
+              var wireWeight = isTScan ? 0.28 : wWires;
+              var angW = Math.atan2(dy, dx);
+              var rWire = Math.hypot(dx, dy);
+              var wireSpread = lerp(0.955, 0.895, psfTight);
+              var onWireBand = rWire > 0.135 && rWire < 0.325;
+              if (onWireBand && Math.abs(Math.sin(angW * 16 + Math.sin(rWire * 24) * 0.18)) > wireSpread) {
+                structAmp += 0.44 * wireWeight;
+                structTrans -= 0.08 * wireWeight;
+              }
             }
-          } else if (comm.id === 'pbga_lga') {
-            if (df.inDie) {
-              structAmp = 0.56;
-              structTrans = 0.84;
-            } else if (df.inPaddle) {
-              structAmp = 0.38;
-              structTrans = 0.78;
-            } else {
+
+            if (comm.id === 'qfp_soic') {
+              var inLeadBand = Math.max(Math.abs(dx), Math.abs(dy)) > 0.225;
+              var onTieBar = !inLeadBand && Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.015 && rDist > 0.22;
+              if (onTieBar) {
+                structAmp += 0.42 * (0.35 + 0.65 * (wDie + wAttach));
+                structTrans = 0.72;
+              } else if (inLeadBand) {
+                // Tapering radial Cu leadframe fingers around all 4 sides
+                var leadFreqX = 96;
+                var leadFreqY = 76;
+                var leadWaveX = Math.sin((u - 0.5) * leadFreqX * (1 - Math.abs(dy) * 0.22));
+                var leadWaveY = Math.sin((v - 0.5) * leadFreqY * (1 - Math.abs(dx) * 0.22));
+                var leadCut = lerp(0.55, 0.22, psfTight);
+                var fingerPhaseX = leadWaveX > leadCut && Math.abs(dy) > 0.235;
+                var fingerPhaseY = leadWaveY > leadCut && Math.abs(dx) > 0.235;
+                if (fingerPhaseX || fingerPhaseY) {
+                  structAmp += (0.42 + (psfTight > 0.4 ? 0.08 : 0)) * (0.35 + 0.65 * (wDie + wAttach));
+                  structTrans = 0.72;
+                }
+              } else if (df.inDie) {
+                // Silicon die with active IC bond-pad perimeter & fine macro-cell grid at high MHz
+                var padEdgeDist = Math.min(Math.abs(Math.abs(dx) - 0.115), Math.abs(Math.abs(dy) - 0.135));
+                var padRing = padEdgeDist < 0.011 && Math.sin(u * 210 + v * 190) > 0.1;
+                var cellGrid = psfTight > 0.25 && (Math.abs(Math.sin(u * 165)) > 0.94 || Math.abs(Math.sin(v * 145)) > 0.94) ? 0.07 * psfTight : 0;
+                structAmp += (0.36 + (padRing ? 0.16 * psfTight : 0) + cellGrid) * (0.32 + 0.68 * wDie);
+                structTrans = 0.84;
+              } else if (df.inPaddle) {
+                // Cu die paddle + Ag-epoxy fillet rim
+                var paddleStep = Math.max(Math.abs(dx) / 0.19, Math.abs(dy) / 0.22) > 0.91 ? -0.10 : 0.05;
+                structAmp += (0.34 + paddleStep) * (0.32 + 0.68 * (wAttach + wBack * 0.5));
+                structTrans = 0.75;
+              }
+            } else if (comm.id === 'qfn_epad') {
+              var onQfnEdge = Math.max(Math.abs(dx), Math.abs(dy)) > 0.345;
+              var qfnPads = onQfnEdge && ((Math.abs(dy) > 0.345 && Math.sin(u * 86) > 0.22) || (Math.abs(dx) > 0.345 && Math.sin(v * 70) > 0.22));
+              var qfnTie = !df.inPaddle && Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.016 && rDist > 0.26;
+              if (qfnPads || qfnTie) {
+                structAmp += 0.44 * (0.35 + 0.65 * (wDie + wAttach));
+                structTrans = 0.73;
+              } else if (df.inDie) {
+                var qPad = Math.min(Math.abs(Math.abs(dx) - 0.14), Math.abs(Math.abs(dy) - 0.16)) < 0.01;
+                structAmp += (0.38 + (qPad ? 0.12 * psfTight : 0)) * (0.3 + 0.7 * wDie);
+                structTrans = 0.84;
+              } else if (df.inPaddle) {
+                structAmp += 0.32 * (0.3 + 0.7 * wAttach);
+                structTrans = 0.76;
+              }
+            } else if (comm.id === 'pbga_lga') {
               var bx = Math.sin((u - 0.14) * Math.PI * 18);
               var by = Math.sin((v - 0.14) * Math.PI * 18);
-              if (bx * bx + by * by > 1.35 && Math.max(Math.abs(dx), Math.abs(dy)) < 0.38) {
-                structAmp = 0.42;
+              var bMag = bx * bx + by * by;
+              var onBgaBall = bMag > 1.38 && Math.max(Math.abs(dx), Math.abs(dy)) < 0.38;
+              var bgaHalo = bMag > 1.15 && bMag <= 1.38 && Math.max(Math.abs(dx), Math.abs(dy)) < 0.38;
+              var btWeave = (Math.sin(u * 135) * Math.sin(v * 105)) * 0.042;
+              if (df.inDie && wBack < 0.65) {
+                structAmp += (0.38 + (Math.sin(u * 160) > 0.9 ? 0.06 * psfTight : 0)) * (0.3 + 0.7 * wDie);
+                structTrans = 0.84;
+              } else if (onBgaBall) {
+                structAmp += 0.46 * (0.28 + 0.72 * wBack);
+                structTrans = 0.66;
+              } else if (bgaHalo && wBack > 0.35) {
+                structAmp -= 0.10 * wBack;
+              } else if (df.inPaddle) {
+                structAmp += (0.28 + btWeave) * (0.3 + 0.7 * wAttach);
+                structTrans = 0.78;
+              } else {
+                structAmp += btWeave;
+              }
+            } else if (comm.id === 'flipchip') {
+              if (df.inDie) {
+                // Crisp C4 micro-bump array (12x10) modulated by frequency PSF & Snell focus
+                var gxB = ((u - 0.26) / 0.48) * 11;
+                var gyB = ((v - 0.24) / 0.52) * 9;
+                var bdx = gxB - Math.round(gxB);
+                var bdy = gyB - Math.round(gyB);
+                var bR2 = bdx * bdx + bdy * bdy;
+                var psfSigma2 = lerp(0.28, 0.065, psfTight) * Math.max(1, fm.psfBlurScale);
+                var bumpVal = Math.exp(-bR2 / psfSigma2);
+                var bumpRim = Math.exp(-Math.pow((Math.sqrt(bR2) - 0.28) / 0.08, 2)) * psfTight;
+                structAmp += (0.14 + bumpVal * 0.62 - bumpRim * 0.14) * (0.32 + 0.68 * (wDie + wAttach * 0.5));
+                structTrans = 0.86 - bumpVal * 0.22;
+              } else {
+                // Mold/underfill meniscus fillet collar around Si die perimeter
+                var edgeCollar = Math.max(Math.abs(dx) / 0.24, Math.abs(dy) / 0.26);
+                structAmp = edgeCollar < 1.18 ? 0.22 : 0.13;
+                structTrans = 0.90;
+              }
+            } else if (comm.id === 'power_die') {
+              // DBC Copper isolated drain/gate/source islands separated by dark ceramic kerf trenches
+              var inCeramicTrench = (Math.abs(dx + 0.16) < 0.016 && Math.abs(dy) < 0.35) || (Math.abs(dy - 0.29) < 0.015 && Math.abs(dx) < 0.34);
+              if (inCeramicTrench) {
+                structAmp = 0.06;
+                structTrans = 0.65;
+              } else if (df.inDie) {
+                var cellPwr = psfTight > 0.2 ? (Math.sin(u * 140) * Math.sin(v * 140) * 0.05 * psfTight) : 0;
+                structAmp += (0.36 + speckFine * 0.06 + cellPwr) * (0.3 + 0.7 * (wDie + wAttach));
+                structTrans = 0.80;
+              } else if (df.inPaddle) {
+                structAmp += 0.32 * (0.3 + 0.7 * wAttach);
+                structTrans = 0.74;
+              }
+            } else if (comm.id === 'mlcc_cer') {
+              if (Math.abs(dx) > 0.265) {
+                // Ni/Sn wrap-around end termination metallization caps
+                structAmp += 0.46;
                 structTrans = 0.68;
+              } else {
+                var plateWave = Math.sin(v * 155) * 0.075 * (0.4 + 0.6 * psfTight);
+                var activeOverlap = Math.abs(dx) < 0.19 && Math.abs(dy) < 0.22 ? 0.08 : 0;
+                structAmp += 0.20 + activeOverlap + plateWave;
+                structTrans = 0.82;
+              }
+            } else if (comm.id === 'hermetic_lid') {
+              var inRing = (Math.abs(dx) > 0.275 && Math.abs(dx) < 0.39) || (Math.abs(dy) > 0.275 && Math.abs(dy) < 0.39);
+              if (inRing) {
+                structAmp += 0.48;
+                structTrans = 0.78;
+              } else if (df.inDie) {
+                structAmp += 0.38;
+                structTrans = 0.82;
+              } else {
+                structAmp = 0.16;
+                structTrans = 0.15;
               }
             }
-          } else if (comm.id === 'flipchip') {
+
+            // Die-edge diffraction halo + Leaky Rayleigh SAW Interference Fringes during positive defocus
             if (df.inDie) {
-              // Frequency-dependent Gaussian PSF on C4 bump grid!
-              var gxB = ((u - 0.26) / 0.48) * 10;
-              var gyB = ((v - 0.24) / 0.52) * 8;
-              var bdx = gxB - Math.round(gxB);
-              var bdy = gyB - Math.round(gyB);
-              var bR2 = bdx * bdx + bdy * bdy;
-              var psfSigma2 = lerp(0.28, 0.075, psfTight);
-              var bumpVal = Math.exp(-bR2 / psfSigma2);
-              structAmp = 0.30 + bumpVal * 0.58;
-              structTrans = 0.86 - bumpVal * 0.22;
-            } else {
-              structAmp = 0.14;
-              structTrans = 0.90;
-            }
-          } else if (comm.id === 'power_die') {
-            if (df.inDie) {
-              structAmp = 0.54 + speckFine * 0.08;
-              structTrans = 0.80;
-            } else if (df.inPaddle) {
-              structAmp = 0.46;
-              structTrans = 0.74;
-            }
-          } else if (comm.id === 'mlcc_cer') {
-            if (Math.abs(dx) > 0.25) {
-              structAmp = 0.62;
-              structTrans = 0.70;
-            } else {
-              var plateWave = Math.sin(v * 145) * 0.08;
-              structAmp = 0.38 + plateWave;
-              structTrans = 0.82;
-            }
-          } else if (comm.id === 'hermetic_lid') {
-            var inRing = (Math.abs(dx) > 0.28 && Math.abs(dx) < 0.39) || (Math.abs(dy) > 0.28 && Math.abs(dy) < 0.39);
-            if (inRing) {
-              structAmp = 0.66;
-              structTrans = 0.78;
-            } else if (df.inDie) {
-              structAmp = 0.58;
-              structTrans = 0.82;
-            } else {
-              structAmp = 0.20;
-              structTrans = 0.15;
-            }
-          }
-
-          // Die-edge diffraction halo (bright/dark ring artifact even on healthy silicon edges!)
-          if (df.inDie) {
-            var dEdge = Math.min(Math.abs(Math.abs(dx) - (comm.id === 'qfp_soic' ? 0.12 : 0.18)), Math.abs(Math.abs(dy) - (comm.id === 'qfp_soic' ? 0.14 : 0.20)));
-            if (dEdge < 0.016) {
-              structAmp *= 0.45;
-              structTrans *= 0.68;
-            }
-          }
-
-          // Apply defect field (phase inversion in C-scan, blackout in T-scan)
-          var rawDef = Math.max(df.delam, df.popcornWing, df.cornerVoid);
-          var signedVal = structAmp + speck * noiseAmt;
-          var transVal = structTrans + speck * 0.035;
-
-          if (rawDef > 0.01) {
-            if (mode.artifactType === 'polyimide') {
-              // Polyimide film shows amber/positive contrast in C-scan, NO blackout in T-scan
-              signedVal = lerp(signedVal, 0.78, rawDef * gateMatch);
-              transVal = lerp(transVal, 0.78, rawDef * 0.4);
-            } else {
-              // Genuine air-gap delamination: water ingress reduces contrast!
-              var waterW = computeLocalWaterFactor(u, v, mode, rState.soakMinutes, evalData);
-              var effStrength = rawDef * realism.defectIntensity * gateMatch * (1 - waterW * 0.88);
-              // Negative -R polarity echo, softened toward positive when water-filled
-              var defSign = lerp(-0.98, 0.42, waterW);
-              signedVal = lerp(signedVal, defSign, clamp(effStrength * 1.15, 0, 1));
-              // Air blocks nearly 100% of THRU-scan acoustic energy unless water fills crack!
-              transVal = lerp(transVal, lerp(0.02, 0.56, waterW), rawDef * clamp(realism.defectIntensity * 1.15, 0, 1));
-            }
-          }
-
-          // Surface Bubbles Artifact overlay (Fresnel white ring + deep shadow interior)
-          if (rState.surfaceBubbles) {
-            for (var bi = 0; bi < BUBBLE_CENTERS.length; bi += 1) {
-              var bb = BUBBLE_CENTERS[bi];
-              var bd = Math.hypot(u - bb.x, v - bb.y);
-              if (bd < bb.r) {
-                var rim = Math.exp(-Math.pow((bd - bb.r * 0.85) / (bb.r * 0.16), 2));
-                signedVal = rim > 0.45 ? 0.92 : -0.72 * (1 - bd / bb.r);
-                transVal = 0.03;
+              var dEdge = Math.min(Math.abs(Math.abs(dx) - (comm.id === 'qfp_soic' ? 0.13 : 0.18)), Math.abs(Math.abs(dy) - (comm.id === 'qfp_soic' ? 0.15 : 0.20)));
+              if (dEdge < 0.015) {
+                structAmp *= 0.44;
+                structTrans *= 0.68;
+              }
+              if (fm.sawFringeStrength > 0.04 && dEdge < 0.085) {
+                structAmp += Math.sin(dEdge * 240) * fm.sawFringeStrength;
               }
             }
-          }
 
-          var rgb;
-          if (isTScan) {
-            var tv = clamp(transVal * (0.85 + rState.gainDb / 60), 0.01, 1.0);
-            rgb = [
-              lerp(2, 165, Math.pow(tv, 1.15)),
-              lerp(5, 243, Math.pow(tv, 0.92)),
-              lerp(12, 252, Math.pow(tv, 0.85))
-            ];
-          } else {
-            rgb = lookupRgb(rState.palette, clamp(signedVal * gainScale, -1, 1));
-          }
+            // Apply focus amplitude factor, f^2 attenuation penalty & warpage gate-clipping artifact
+            structAmp = structAmp * fm.ampFactor * attenAmpMult + warpEdgeArtifact * 0.38;
 
-          data[pIdx++] = rgb[0];
-          data[pIdx++] = rgb[1];
-          data[pIdx++] = rgb[2];
-          data[pIdx++] = 255;
+            var rawDef = Math.max(df.delam, df.popcornWing, df.cornerVoid);
+            var signedVal = structAmp + speck * noiseAmt;
+            var transVal = structTrans + speck * 0.032;
+            var reflowRim = false;
+            var reflowCore = false;
+
+            if (rawDef > 0.01) {
+              if (mode.artifactType === 'polyimide') {
+                signedVal = lerp(signedVal, -0.36 * gateMatch * attenAmpMult, rawDef * 0.9);
+                transVal = lerp(transVal, 0.78, rawDef * 0.4);
+              } else {
+                var waterW = computeLocalWaterFactor(u, v, mode, rState.soakMinutes, evalData);
+                var effStrength = rawDef * realism.defectIntensity * gateMatch * fm.ampFactor * attenAmpMult * (1 - waterW * 0.88);
+                var defSign = lerp(-0.99, 0.42, waterW);
+                signedVal = lerp(signedVal, defSign, clamp(effStrength * 1.15, 0, 1));
+                // Dark Fresnel destructive-interference perimeter rim around genuine air gaps
+                if (!isTScan && df.rimFactor > 0.04 && waterW < 0.55) {
+                  signedVal *= (1 - df.rimFactor * 0.68);
+                }
+                transVal = lerp(transVal, lerp(0.02, 0.56, waterW), rawDef * clamp(realism.defectIntensity * 1.15, 0, 1));
+                if (rState.reflowDeltaActive && !isTScan && !mode.isHealthy && effStrength > 0.14) {
+                  if (rawDef >= 0.70) reflowCore = true;
+                  else reflowRim = true;
+                }
+              }
+            }
+
+            if (rState.surfaceBubbles) {
+              for (var bi = 0; bi < BUBBLE_CENTERS.length; bi += 1) {
+                var bb = BUBBLE_CENTERS[bi];
+                var bd = Math.hypot(u - bb.x, v - bb.y);
+                if (bd < bb.r) {
+                  var rim = Math.exp(-Math.pow((bd - bb.r * 0.85) / (bb.r * 0.16), 2));
+                  signedVal = rim > 0.45 ? 0.92 : -0.74 * (1 - bd / bb.r);
+                  transVal = 0.03;
+                }
+              }
+            }
+
+            var trueVoidScore = isTScan
+              ? clamp((1 - transVal) * 1.12, 0, 1)
+              : clamp((-signedVal - 0.10) / 0.85, 0, 1);
+            if (mode.artifactType === 'polyimide' && !isTScan) {
+              trueVoidScore = 0;
+            }
+            acVoidScoreBuf[py * AC_W + px] = trueVoidScore;
+
+            // Soft receiver saturation curve at high gain (+28..+42 dB)
+            var ampScaled = signedVal * gainScale;
+            var clippedSigned = ampScaled > 0.92
+              ? clamp(0.92 + (ampScaled - 0.92) * 0.25, -1, 1)
+              : (ampScaled < -0.92 ? clamp(-0.92 + (ampScaled + 0.92) * 0.25, -1, 1) : ampScaled);
+            acSignedBuf[py * AC_W + px] = isTScan ? clamp(transVal * gainScale, 0, 1) : clippedSigned;
+
+            var rgb;
+            if (isTScan) {
+              var tv = clamp(transVal * (0.85 + rState.gainDb / 60), 0.01, 1.0);
+              rgb = [
+                lerp(2, 175, Math.pow(tv, 1.15)),
+                lerp(5, 245, Math.pow(tv, 0.92)),
+                lerp(12, 255, Math.pow(tv, 0.85))
+              ];
+            } else if (reflowCore) {
+              rgb = [56, 189, 248]; // T0 baseline core void
+            } else if (reflowRim) {
+              rgb = [255, 59, 107]; // New post-reflow T1 growth halo
+            } else if (detMode === 'amp') {
+              var aMag = clamp(Math.abs(clippedSigned), 0, 1);
+              rgb = [lerp(10, 250, aMag), lerp(16, 232, Math.pow(aMag, 1.08)), lerp(30, 188, Math.pow(aMag, 1.2))];
+            } else if (detMode === 'peak_pos') {
+              var posVal = clamp(Math.max(0, clippedSigned), 0, 1);
+              rgb = lookupRgb(rState.palette, posVal);
+            } else if (detMode === 'peak_neg') {
+              var negVal = -clamp(Math.max(0, -clippedSigned), 0, 1);
+              rgb = lookupRgb(rState.palette, negVal);
+            } else {
+              rgb = lookupRgb(rState.palette, clippedSigned);
+            }
+
+            data[pIdx++] = rgb[0];
+            data[pIdx++] = rgb[1];
+            data[pIdx++] = rgb[2];
+            data[pIdx++] = 255;
+          }
         }
+
+        acCtx.putImageData(acImg, 0, 0);
+        tCtx.save();
+        tCtx.imageSmoothingEnabled = true;
+        tCtx.drawImage(acCanvas, gx, gy, gw, gh);
+        tCtx.restore();
+
+        // Corner Fiducial Reticles inside scan frame
+        tCtx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        tCtx.lineWidth = 1;
+        [
+          [gx + 14, gy + 14], [gx + gw - 14, gy + 14],
+          [gx + 14, gy + gh - 14], [gx + gw - 14, gy + gh - 14]
+        ].forEach(function (fid) {
+          tCtx.beginPath();
+          tCtx.moveTo(fid[0] - 6, fid[1]); tCtx.lineTo(fid[0] + 6, fid[1]);
+          tCtx.moveTo(fid[0], fid[1] - 6); tCtx.lineTo(fid[0], fid[1] + 6);
+          tCtx.stroke();
+        });
+
+        tCtx.strokeStyle = '#334155';
+        tCtx.lineWidth = 1.5;
+        tCtx.strokeRect(gx, gy, gw, gh);
+
+        tCtx.fillStyle = '#22d3ee';
+        tCtx.font = 'bold 12px system-ui, sans-serif';
+        var titlePrefix = isTScan ? 'THRU-SCAN (T-SCAN) SHADOWGRAM' : 'PLANAR GATED C-SCAN [' + detMode.toUpperCase() + ']';
+        tCtx.fillText(titlePrefix + ' — ' + comm.name + ' @ ' + rState.freqMhz + ' MHz (' + realism.label.toUpperCase() + ')', gx, 28);
+
+        tCtx.fillStyle = '#94a3b8';
+        tCtx.font = '11px ui-monospace, monospace';
+        var soakTag = rState.soakMinutes > 0 ? (' | Soak: ' + rState.soakMinutes + 'm') : '';
+        var bubTag = rState.surfaceBubbles ? ' | +BUBBLES' : '';
+        var warpTag = rState.packageWarpage ? (rState.surfaceFollower ? ' | SURF-FOLLOWER' : ' | WARP-CLIP') : '';
+        var focTag = rState.focusOffsetMm ? (' | Z ' + (rState.focusOffsetMm >= 0 ? '+' : '') + Number(rState.focusOffsetMm).toFixed(1) + 'mm') : '';
+        tCtx.fillText('VRM: ' + vrmPlane.label + ' | Gate: ' + rState.gateStartPct + '%–' + (rState.gateStartPct + rState.gateWidthPct) + '% | +' + rState.gainDb + ' dB' + soakTag + bubTag + warpTag + focTag, gx, 45);
       }
 
-      acCtx.putImageData(acImg, 0, 0);
+      // Live Hover Cursor Echo Readout HUD inside top-right corner of scan
+      if (rState.pointerInsideScan && rState.pointerNorm) {
+        var hx = clamp((rState.pointerNorm.x * LOGICAL_W - gx) / gw, 0, 1);
+        var hy = clamp((rState.pointerNorm.y * LOGICAL_H - gy) / gh, 0, 1);
+        var sampleX = clamp(Math.round(hx * (AC_W - 1)), 0, AC_W - 1);
+        var sampleY = clamp(Math.round(hy * (AC_H - 1)), 0, AC_H - 1);
+        var locVal = acSignedBuf[sampleY * AC_W + sampleX] || 0;
+        var fovH = clamp(Number(rState.customFovUm || 4000), 200, 25000);
+        var umX = Math.round(hx * fovH);
+        var umY = Math.round(hy * fovH * (gh / gw));
+        var echoTag = isTScan
+          ? ('T=' + Math.round(locVal * 100) + '%')
+          : (locVal < -0.18 ? ('-R ' + Math.round(locVal * 100) + '% AIR INV') : ('+R +' + Math.round(Math.max(0, locVal) * 100) + '% BONDED'));
+        tCtx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        tCtx.fillRect(gx + gw - 252, gy + 8, 244, 20);
+        tCtx.strokeStyle = locVal < -0.18 && !isTScan ? '#fb7185' : '#22d3ee';
+        tCtx.lineWidth = 1;
+        tCtx.strokeRect(gx + gw - 252, gy + 8, 244, 20);
+        tCtx.fillStyle = locVal < -0.18 && !isTScan ? '#fda4af' : '#e2e8f0';
+        tCtx.font = 'bold 10px ui-monospace, monospace';
+        tCtx.fillText('(' + umX + ',' + umY + 'µm) ' + echoTag, gx + gw - 244, gy + 21);
+      }
 
-      // Blit upsampled acoustic field onto scan frame with crisp contrast
-      tCtx.save();
-      tCtx.imageSmoothingEnabled = true;
-      tCtx.drawImage(acCanvas, gx, gy, gw, gh);
-      tCtx.restore();
+      // Interactive ROI Box & Pixel-Threshold MIL-STD-883 TM 2030 Void Quantifier
+      if (rState.roiActive && rState.roiBox) {
+        var rb = rState.roiBox;
+        var x0P = clamp(Math.floor(rb.x0 * AC_W), 0, AC_W - 4);
+        var x1P = clamp(Math.ceil(rb.x1 * AC_W), x0P + 4, AC_W);
+        var y0P = clamp(Math.floor(rb.y0 * AC_H), 0, AC_H - 4);
+        var y1P = clamp(Math.ceil(rb.y1 * AC_H), y0P + 4, AC_H);
+        var thresh = clamp((rState.roiThreshPct || 35) / 100, 0.05, 0.95);
+        var rawW = x1P - x0P;
+        var rawH = y1P - y0P;
+        var stepX = Math.max(1, Math.ceil(rawW / 90));
+        var stepY = Math.max(1, Math.ceil(rawH / 70));
+        var mCols = Math.max(2, Math.floor(rawW / stepX));
+        var mRows = Math.max(2, Math.floor(rawH / stepY));
+        var maskGrid = new Uint8Array(mCols * mRows);
 
-      tCtx.strokeStyle = '#334155';
-      tCtx.lineWidth = 1.5;
-      tCtx.strokeRect(gx, gy, gw, gh);
+        var rx = gx + rb.x0 * gw;
+        var ry = gy + rb.y0 * gh;
+        var rw = (rb.x1 - rb.x0) * gw;
+        var rh = (rb.y1 - rb.y0) * gh;
+        var cellW = rw / mCols;
+        var cellH = rh / mRows;
 
-      // Header telemetry
-      tCtx.fillStyle = '#22d3ee';
-      tCtx.font = 'bold 12px system-ui, sans-serif';
-      var titlePrefix = isTScan ? 'THRU-SCAN (T-SCAN) ACOUSTIC SHADOWGRAM' : 'PLANAR GATED C-SCAN IMAGING';
-      tCtx.fillText(titlePrefix + ' — ' + comm.name + ' @ ' + rState.freqMhz + ' MHz (' + realism.label.toUpperCase() + ')', gx, 28);
+        tCtx.save();
+        tCtx.fillStyle = 'rgba(244, 63, 94, 0.36)';
+        for (var mr = 0; mr < mRows; mr += 1) {
+          var sy = Math.min(AC_H - 1, y0P + mr * stepY);
+          for (var mc = 0; mc < mCols; mc += 1) {
+            var sx = Math.min(AC_W - 1, x0P + mc * stepX);
+            if (acVoidScoreBuf[sy * AC_W + sx] >= thresh) {
+              maskGrid[mr * mCols + mc] = 1;
+              tCtx.fillRect(rx + mc * cellW, ry + mr * cellH, Math.max(1, cellW), Math.max(1, cellH));
+            }
+          }
+        }
+        var roiRes = Data.quantifyRoiVoidMetrics(maskGrid, mCols, mRows, rState.specTier === 'nasa_pem_space');
+        tCtx.strokeStyle = roiRes.tm2030.pass ? '#34d399' : '#f43f5e';
+        tCtx.lineWidth = 2;
+        tCtx.setLineDash([6, 3]);
+        tCtx.strokeRect(rx, ry, rw, rh);
+        tCtx.beginPath();
+        tCtx.moveTo(rx + rw * 0.5, ry); tCtx.lineTo(rx + rw * 0.5, ry + rh);
+        tCtx.moveTo(rx, ry + rh * 0.5); tCtx.lineTo(rx + rw, ry + rh * 0.5);
+        tCtx.stroke();
+        tCtx.restore();
 
-      tCtx.fillStyle = '#94a3b8';
-      tCtx.font = '11px ui-monospace, monospace';
-      var soakTag = rState.soakMinutes > 0 ? (' | Water Soak: ' + rState.soakMinutes + ' min') : '';
-      var bubTag = rState.surfaceBubbles ? ' | +SURFACE BUBBLES' : '';
-      tCtx.fillText('Gate: ' + rState.gateStartPct + '%–' + (rState.gateStartPct + rState.gateWidthPct) + '% | Gain: +' + rState.gainDb + ' dB' + soakTag + bubTag, gx, 45);
+        var roiBadgeTxt = 'ROI: Tot ' + roiRes.totalVoidPct + '% · MaxSingle ' + roiRes.singleVoidPct + '% · MaxQuad ' + roiRes.maxQuadrantVoidPct + '% (' + (roiRes.tm2030.pass ? 'TM2030 PASS' : 'TM2030 REJECT') + ')';
+        tCtx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        tCtx.fillRect(rx, Math.max(gy + 4, ry - 20), Math.min(gw - 16, 420), 18);
+        tCtx.fillStyle = roiRes.tm2030.pass ? '#34d399' : '#fda4af';
+        tCtx.font = 'bold 10px ui-monospace, monospace';
+        tCtx.fillText(roiBadgeTxt, rx + 6, Math.max(gy + 16, ry - 7));
+
+        if (roiReadoutRef) {
+          roiReadoutRef.textContent = 'Total ' + roiRes.totalVoidPct + '% | Single ' + roiRes.singleVoidPct + '% | Corner ' + roiRes.cornerVoidPct + '% | Q1–Q4 [' + roiRes.quadrants.join('/') + ']% | ' + roiRes.clusterCount + ' clusters -> ' + (roiRes.tm2030.pass ? 'PASS' : 'REJECT');
+        }
+      } else if (roiReadoutRef) {
+        roiReadoutRef.textContent = 'Enable ROI Void % and drag a box to quantify pixel voids.';
+      }
+
+      // Reflow Delta Legend Banner
+      if (!rState.customScanImg && rState.reflowDeltaActive && !isTScan && evalData.reflowDelta) {
+        tCtx.fillStyle = 'rgba(2, 6, 23, 0.90)';
+        tCtx.fillRect(gx + 10, gy + 10, 390, 22);
+        tCtx.strokeStyle = evalData.reflowDelta.pass ? '#34d399' : '#fb7185';
+        tCtx.strokeRect(gx + 10, gy + 10, 390, 22);
+        tCtx.fillStyle = '#38bdf8';
+        tCtx.fillRect(gx + 18, gy + 17, 10, 8);
+        tCtx.fillStyle = '#ff3b6b';
+        tCtx.fillRect(gx + 118, gy + 17, 10, 8);
+        tCtx.fillStyle = '#e2e8f0';
+        tCtx.font = 'bold 10px ui-monospace, monospace';
+        tCtx.fillText('T0 Baseline    T1 Growth: ' + evalData.reflowDelta.summary.slice(0, 40), gx + 32, gy + 24);
+      }
 
       // Q-BAM Y-scanline overlay
       var slY = gy + gh * (rState.scanlineY / 100);
@@ -862,14 +1238,16 @@
       tCtx.stroke();
       tCtx.restore();
 
-      // Scale bar (500 um assuming ~4000 um package span)
-      var barPx = Math.round(gw * (500 / 4000));
+      // Calibrated Scale Bar (dynamically scaled by rState.customFovUm)
+      var fovUm = clamp(Number(rState.customFovUm || 4000), 200, 25000);
+      var barUm = fovUm >= 3000 ? 500 : (fovUm >= 1000 ? 200 : 100);
+      var barPx = Math.round(gw * (barUm / fovUm));
       tCtx.fillStyle = 'rgba(2, 6, 23, 0.78)';
-      tCtx.fillRect(gx + 12, gy + gh - 30, barPx + 24, 22);
+      tCtx.fillRect(gx + 12, gy + gh - 30, Math.max(barPx + 24, 72), 22);
       tCtx.fillStyle = '#f8fafc';
       tCtx.fillRect(gx + 20, gy + gh - 15, barPx, 3);
       tCtx.font = 'bold 10px ui-monospace, monospace';
-      tCtx.fillText('500 µm', gx + 20, gy + gh - 19);
+      tCtx.fillText(barUm + ' µm', gx + 20, gy + gh - 19);
 
       // Right-hand Color Polarity Calibration Bar
       var cbX = gx + gw + 14;
@@ -877,25 +1255,27 @@
       for (var cby = 0; cby < 220; cby += 2) {
         var cs = 1 - (cby / 220) * 2;
         var col = isTScan
-          ? [lerp(2, 165, Math.max(0, 1 - cby / 220)), lerp(5, 243, 1 - cby / 220), lerp(12, 252, 1 - cby / 220)]
-          : lookupRgb(rState.palette, cs);
+          ? [lerp(2, 175, Math.max(0, 1 - cby / 220)), lerp(5, 245, 1 - cby / 220), lerp(12, 255, 1 - cby / 220)]
+          : (detMode === 'amp'
+              ? [lerp(10, 250, Math.abs(cs)), lerp(16, 232, Math.abs(cs)), lerp(30, 188, Math.abs(cs))]
+              : lookupRgb(rState.palette, detMode === 'peak_pos' ? Math.max(0, cs) : (detMode === 'peak_neg' ? -Math.max(0, -cs) : cs)));
         tCtx.fillStyle = 'rgb(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ')';
         tCtx.fillRect(cbX, gy + 45 + cby, cbW, 2);
       }
       tCtx.strokeStyle = '#475569';
       tCtx.strokeRect(cbX, gy + 45, cbW, 220);
-      tCtx.fillStyle = '#38bdf8';
+      tCtx.fillStyle = '#e2e8f0';
       tCtx.font = 'bold 9px ui-monospace, monospace';
-      tCtx.fillText(isTScan ? '100%' : '+R 0°', cbX - 4, gy + 38);
+      tCtx.fillText(isTScan ? '100%' : (detMode === 'amp' ? '|RF|MAX' : '+R 0°'), cbX - 6, gy + 38);
       tCtx.fillStyle = '#fb7185';
-      tCtx.fillText(isTScan ? '0%BLK' : '-R 180°', cbX - 6, gy + 278);
+      tCtx.fillText(isTScan ? '0%BLK' : (detMode === 'amp' ? '|RF|0' : '-R 180°'), cbX - 6, gy + 278);
 
       // Bottom Status Legend
       var totDelam = mode.activeDieDelamPct || mode.dieAttachTotalPct || mode.leadframeDelamPct || 0;
       var maxSingle = mode.dieAttachSinglePct || 0;
       tCtx.fillStyle = '#94a3b8';
       tCtx.font = '11px ui-monospace, monospace';
-      tCtx.fillText('Spec: ' + comm.governingSpec + '  |  Detected Void: ' + totDelam + '%  |  Max Single: ' + maxSingle + '%', gx, LOGICAL_H - 18);
+      tCtx.fillText('Spec: ' + comm.governingSpec + '  |  Detected Void: ' + totDelam + '%  |  Max Single: ' + maxSingle + '%  |  Pixel Spot: ' + (evalData.txMetrics ? evalData.txMetrics.spotSizeUm : 45) + ' µm', gx, LOGICAL_H - 18);
     }
 
     // -------------------------------------------------------------------------
@@ -923,9 +1303,11 @@
       var scanYNorm = rState.scanlineY / 100;
 
       // Carrier wavelength proportional to frequency (higher freq = tighter pulse)
-      var sigmaZ = lerp(0.028, 0.011, clamp((rState.freqMhz - 15) / 115, 0, 1));
+      var sigmaZ = lerp(0.028, 0.010, clamp((rState.freqMhz - 15) / 145, 0, 1));
       var rfCarrierK = (2 * Math.PI) / (sigmaZ * 1.45);
       var waterFill = computeLocalWaterFactor(0.5, scanYNorm, mode, rState.soakMinutes, evalData);
+      var attenDbB = evalData.txMetrics ? evalData.txMetrics.attenDb : 10;
+      var deepRollOff = clamp(1 - Math.max(0, attenDbB - 15) / 36, 0.35, 1.0);
 
       var bData = bsImg.data;
       var pIdx = 0;
@@ -934,14 +1316,16 @@
         var z = py / (BS_H - 1);
         for (var px = 0; px < BS_W; px += 1) {
           var u = px / (BS_W - 1);
+          var dx = u - 0.5;
           var df = evaluateDefectFieldAt(u, scanYNorm, comm, mode, rState.freqMhz);
-          var speck = sampleSpeckle(u * 16, z * 20) * 0.045 * realism.noiseScale;
+          var speck = sampleSpeckle(u * 18, z * 22) * 0.042 * realism.noiseScale;
 
           // Package thermal warpage parabola across edges if enabled
           var warpShift = rState.packageWarpage ? -0.055 * (1 - Math.pow(2 * u - 1, 2)) + 0.032 : 0;
 
           var zFse = fseBase + warpShift * 0.6;
           var zInt1 = int1Base + warpShift * 0.9;
+          var zLead = (int1Base + 0.03) + warpShift * 0.9;
           var zDef = defDepth + warpShift * 0.95;
           var zInt2 = int2Base + warpShift;
           var zBwe = bweBase + warpShift * 0.85;
@@ -959,7 +1343,7 @@
 
           var rawDef = Math.max(df.delam, df.popcornWing, df.cornerVoid);
           var isTrueAir = rawDef > 0.08 && mode.artifactType !== 'polyimide';
-          var shadowMask = hasBubbleHere ? 0.08 : (isTrueAir ? lerp(0.08, 0.62, waterFill) : 1.0);
+          var shadowMask = hasBubbleHere ? 0.05 : (isTrueAir ? lerp(0.05, 0.62, waterFill) : 1.0);
 
           // Multi-lobe damped Gabor RF wavelet generator
           function gaborBand(zCenter, amp, polarity) {
@@ -968,28 +1352,37 @@
             return amp * polarity * Math.cos(rfCarrierK * dz) * Math.exp(-(dz * dz) / (sigmaZ * sigmaZ));
           }
 
-          var rfVal = speck;
-          // FSE (Water -> Package Top)
-          var inPkgHoriz = Math.abs(u - 0.5) < 0.44;
-          if (inPkgHoriz) {
-            rfVal += gaborBand(zFse, hasBubbleHere ? 1.05 : 0.85, hasBubbleHere ? -1 : 1);
-            // Die/Substrate top interface
+          var rfVal = speck * 0.55;
+          var inPkgHoriz = Math.abs(dx) < 0.44;
+          var onSideWall = Math.abs(Math.abs(dx) - 0.438) < 0.008 && z > zFse && z < zBwe;
+          if (onSideWall) {
+            rfVal += 0.28;
+          } else if (inPkgHoriz) {
+            rfVal += gaborBand(zFse, hasBubbleHere ? 1.05 : 0.88, hasBubbleHere ? -1 : 1);
+            // Flanking Cu leadframe shelves vs central die/paddle
+            var inLeadZone = Math.abs(dx) > 0.24 && Math.abs(dx) < 0.42;
+            if (inLeadZone) {
+              rfVal += gaborBand(zLead, 0.54 * shadowMask * deepRollOff, 1);
+            }
             if (df.inDie || df.inPaddle) {
-              rfVal += gaborBand(zInt1, 0.48 * shadowMask, 1);
+              rfVal += gaborBand(zInt1, 0.52 * shadowMask * deepRollOff, 1);
             }
             // Genuine Delam or Polyimide at defectDepth
             if (rawDef > 0.08) {
               if (mode.artifactType === 'polyimide') {
-                rfVal += gaborBand(zDef, 0.70, 1); // Positive reflection, no shadow!
+                rfVal += gaborBand(zDef, 0.68, 1); // Positive reflection, zero shadow!
               } else {
-                var effDefAmp = 0.95 * realism.defectIntensity * (1 - waterFill * 0.45);
+                var effDefAmp = 0.96 * realism.defectIntensity * deepRollOff * (1 - waterFill * 0.45);
                 var defPol = lerp(-1, 0.35, waterFill);
                 rfVal += gaborBand(zDef, effDefAmp, defPol);
-                // 2x & 3x reverberation multiples below air gap!
+                // 2x & 3x reverberation multiples below dry air gap
                 if (waterFill < 0.5 && realism.defectIntensity > 0.4) {
                   var revStep = zDef - zFse;
-                  if (zDef + revStep < 0.96) {
+                  if (zDef + revStep * 0.45 < 0.96) {
                     rfVal += gaborBand(zDef + revStep * 0.45, 0.32 * effDefAmp, -defPol);
+                  }
+                  if (zDef + revStep * 0.88 < 0.97) {
+                    rfVal += gaborBand(zDef + revStep * 0.88, 0.16 * effDefAmp, defPol);
                   }
                 }
               }
@@ -999,11 +1392,11 @@
               var diagZ = zDef + (u - 0.58) * 0.82;
               rfVal += gaborBand(diagZ, 0.72 * realism.defectIntensity, -1);
             }
-            // Int2 & Backwall Echo (attenuated/blacked out inside acoustic shadow)
+            // Int2 & Backwall Echo (blacked out inside vertical acoustic shadow)
             if (df.inPaddle || df.inDie) {
-              rfVal += gaborBand(zInt2, 0.44 * shadowMask, 1);
+              rfVal += gaborBand(zInt2, 0.46 * shadowMask * deepRollOff, 1);
             }
-            rfVal += gaborBand(zBwe, 0.62 * shadowMask, 1);
+            rfVal += gaborBand(zBwe, 0.66 * shadowMask * deepRollOff, 1);
           }
 
           var rgb = lookupRgb(rState.palette, clamp(rfVal, -1, 1));
@@ -1036,21 +1429,62 @@
         tCtx.beginPath(); tCtx.moveTo(gx, ty); tCtx.lineTo(gx + gw, ty); tCtx.stroke();
       }
 
-      // Live Electronic Gate Band (horizontal window)
-      var gTop = gy + gh * (rState.gateStartPct / 100);
-      var gH = gh * (rState.gateWidthPct / 100);
-      tCtx.fillStyle = 'rgba(34, 211, 238, 0.13)';
-      tCtx.fillRect(gx, gTop, gw, gH);
-      tCtx.strokeStyle = '#22d3ee';
-      tCtx.lineWidth = 1.6;
-      tCtx.strokeRect(gx, gTop, gw, gH);
-      tCtx.fillStyle = '#22d3ee';
-      tCtx.font = 'bold 11px ui-monospace, monospace';
-      tCtx.fillText('ELECTRONIC GATE (' + rState.gateStartPct + '%–' + (rState.gateStartPct + rState.gateWidthPct) + '%)', gx + gw - 220, gTop - 5);
+      // Synced vertical A-Scan probe X-cursor line across B-Scan slice
+      var bsPrX = gx + gw * rState.probeNorm.x;
+      tCtx.save();
+      tCtx.strokeStyle = 'rgba(250, 204, 21, 0.68)';
+      tCtx.lineWidth = 1.2;
+      tCtx.setLineDash([4, 4]);
+      tCtx.beginPath(); tCtx.moveTo(bsPrX, gy); tCtx.lineTo(bsPrX, gy + gh); tCtx.stroke();
+      tCtx.restore();
+
+      // Live Electronic Gate Band (curved FSE-Locked Surface Follower vs Fixed Gate)
+      var gStartF = rState.gateStartPct / 100;
+      var gEndF = (rState.gateStartPct + rState.gateWidthPct) / 100;
+      if (rState.packageWarpage && rState.surfaceFollower) {
+        tCtx.save();
+        tCtx.beginPath();
+        for (var si = 0; si <= 24; si += 1) {
+          var uu = si / 24;
+          var ws = -0.055 * (1 - Math.pow(2 * uu - 1, 2)) + 0.032;
+          var xPt = gx + gw * uu;
+          var yPt = gy + gh * clamp(gStartF + ws * 0.92, 0.02, 0.96);
+          if (si === 0) tCtx.moveTo(xPt, yPt);
+          else tCtx.lineTo(xPt, yPt);
+        }
+        for (var si2 = 24; si2 >= 0; si2 -= 1) {
+          var uu2 = si2 / 24;
+          var ws2 = -0.055 * (1 - Math.pow(2 * uu2 - 1, 2)) + 0.032;
+          var xPt2 = gx + gw * uu2;
+          var yPt2 = gy + gh * clamp(gEndF + ws2 * 0.92, 0.04, 0.98);
+          tCtx.lineTo(xPt2, yPt2);
+        }
+        tCtx.closePath();
+        tCtx.fillStyle = 'rgba(52, 211, 153, 0.16)';
+        tCtx.fill();
+        tCtx.strokeStyle = '#34d399';
+        tCtx.lineWidth = 1.8;
+        tCtx.stroke();
+        tCtx.restore();
+        tCtx.fillStyle = '#34d399';
+        tCtx.font = 'bold 10px ui-monospace, monospace';
+        tCtx.fillText('FSE-LOCKED SURFACE FOLLOWER GATE (' + rState.gateStartPct + '%–' + (rState.gateStartPct + rState.gateWidthPct) + '%)', gx + gw - 308, gy + gh * gStartF - 6);
+      } else {
+        var gTop = gy + gh * gStartF;
+        var gH = gh * (rState.gateWidthPct / 100);
+        tCtx.fillStyle = 'rgba(34, 211, 238, 0.13)';
+        tCtx.fillRect(gx, gTop, gw, gH);
+        tCtx.strokeStyle = '#22d3ee';
+        tCtx.lineWidth = 1.6;
+        tCtx.strokeRect(gx, gTop, gw, gH);
+        tCtx.fillStyle = '#22d3ee';
+        tCtx.font = 'bold 11px ui-monospace, monospace';
+        tCtx.fillText('FIXED ELECTRONIC GATE (' + rState.gateStartPct + '%–' + (rState.gateStartPct + rState.gateWidthPct) + '%)', gx + gw - 245, gTop - 5);
+      }
 
       tCtx.fillStyle = '#22d3ee';
       tCtx.font = 'bold 12px system-ui, sans-serif';
-      var warpNote = rState.packageWarpage ? ' [WARPED BOW]' : '';
+      var warpNote = rState.packageWarpage ? (rState.surfaceFollower ? ' [WARPED BOW · SURFACE FOLLOWER LOCKED]' : ' [WARPED BOW · GATE CLIPPING!]') : '';
       tCtx.fillText('Q-BAM RF B-SCAN TOMOGRAM (X-Section @ Y = ' + rState.scanlineY + '%' + warpNote + ')', gx, 34);
       tCtx.fillStyle = '#94a3b8';
       tCtx.font = '11px ui-monospace, monospace';
@@ -1082,7 +1516,6 @@
         return { x: LOGICAL_W * 0.5 + x1 * scale, y: LOGICAL_H * 0.52 - y2 * scale, s: scale, z: z2 };
       }
 
-      // Rich lab dark-tank backdrop gradient
       var bgGrad = tCtx.createLinearGradient(0, 0, 0, LOGICAL_H);
       bgGrad.addColorStop(0, '#040a17');
       bgGrad.addColorStop(1, '#081226');
@@ -1112,10 +1545,18 @@
         });
       }
 
-      // 1. DI Water Tank Glass Walls & Subtle Fluid Fill
+      // 1. DI Water Tank Glass Walls & Meniscus Water Fill
       drawPrism(380, 270, -145, 78, 'rgba(56, 189, 248, 0.05)', 'rgba(14, 116, 144, 0.14)', 'rgba(8, 145, 178, 0.11)', 'rgba(56, 189, 248, 0.35)');
+      // Specular DI water meniscus sheen line along top tank perimeter
+      var mw0 = project(-188, 76, 134);
+      var mw1 = project(188, 76, 134);
+      tCtx.save();
+      tCtx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
+      tCtx.lineWidth = 1.6;
+      tCtx.beginPath(); tCtx.moveTo(mw0.x, mw0.y); tCtx.lineTo(mw1.x, mw1.y); tCtx.stroke();
+      tCtx.restore();
 
-      // 2. Bottom THRU-Scan Receiver Transducer (below perforated stainless steel tray)
+      // 2. Bottom THRU-Scan Receiver Transducer
       var rxPos = project(0, -138, 0);
       var rxBase = project(0, -162, 0);
       tCtx.save();
@@ -1130,7 +1571,7 @@
       // Perforated specimen fixture tray
       drawPrism(310, 210, -112, -98, '#334155', '#1e293b', '#0f172a', 'rgba(148, 163, 184, 0.35)');
 
-      // 3. IC Package Multi-Layer Stack with realistic shading & package curvature
+      // 3. IC Package Multi-Layer Stack
       var MATERIAL_LAYER_COLORS = {
         air: '#0f172a',
         water: '#0284c7',
@@ -1159,6 +1600,42 @@
         stackY += layerH;
       }
 
+      // External Gull-Wing Leads on QFP/SOIC or BGA Balls on PBGA
+      if (comm.id === 'qfp_soic') {
+        tCtx.save();
+        tCtx.strokeStyle = '#d97706';
+        tCtx.lineWidth = 2.4;
+        for (var lIdx = -3; lIdx <= 3; lIdx += 1) {
+          var zLead = lIdx * 18;
+          var sL = project(-112, -68, zLead);
+          var mL = project(-126, -74, zLead);
+          var fL = project(-134, -95, zLead);
+          tCtx.beginPath(); tCtx.moveTo(sL.x, sL.y); tCtx.lineTo(mL.x, mL.y); tCtx.lineTo(fL.x, fL.y); tCtx.stroke();
+          var sR = project(112, -68, zLead);
+          var mR = project(126, -74, zLead);
+          var fR = project(134, -95, zLead);
+          tCtx.beginPath(); tCtx.moveTo(sR.x, sR.y); tCtx.lineTo(mR.x, mR.y); tCtx.lineTo(fR.x, fR.y); tCtx.stroke();
+        }
+        tCtx.restore();
+      } else if (comm.id === 'pbga_lga') {
+        tCtx.save();
+        tCtx.fillStyle = '#cbd5e1';
+        for (var bx3 = -3; bx3 <= 3; bx3 += 1) {
+          var bPt = project(bx3 * 24, -100, 56);
+          tCtx.beginPath(); tCtx.arc(bPt.x, bPt.y, 4.2 * bPt.s, 0, Math.PI * 2); tCtx.fill();
+        }
+        tCtx.restore();
+      }
+
+      // Pin-1 Laser Dimple on Top Package Surface
+      var pin1 = project(-82, -31, -48);
+      tCtx.save();
+      tCtx.beginPath();
+      tCtx.ellipse(pin1.x, pin1.y, 6 * pin1.s, 3 * pin1.s, 0, 0, Math.PI * 2);
+      tCtx.fillStyle = 'rgba(148, 163, 184, 0.52)';
+      tCtx.fill();
+      tCtx.restore();
+
       // 4. Curved 3D Gold Wire-Bond Loops (QFP / PBGA / Hermetic)
       if (comm.id === 'qfp_soic' || comm.id === 'pbga_lga' || comm.id === 'hermetic_lid') {
         tCtx.save();
@@ -1185,15 +1662,18 @@
         drawPrism(108, 72, defY - 2.5, defY + 2.5, defCol, 'rgba(225, 29, 72, 0.92)', 'rgba(190, 18, 60, 0.88)', '#fda4af');
       }
 
-      // 6. Machined Top Immersion Transducer + Quartz Acoustic Lens + Snell-Refracted Cone!
+      // 6. Machined Top Immersion Transducer + Quartz Acoustic Lens + Z-Axis Focus Sweep + Snell Cone!
+      var focusOffset = Number(rState.focusOffsetMm || 0);
+      var focusWaterY = focusOffset * 24;
+      var solidFocusShiftY = focusOffset * (evalData.snell ? evalData.snell.velocityRatio : 2.2) * 14;
       var txShiftX = Math.sin(rState.scanlineY * 0.1) * 16;
-      var lensPt = project(txShiftX, 118, 0);
-      var barrelTop = project(txShiftX, 168, 0);
-      var coaxTop = project(txShiftX, 188, 0);
+      var lensPt = project(txShiftX, 118 - focusWaterY, 0);
+      var barrelTop = project(txShiftX, 168 - focusWaterY, 0);
+      var coaxTop = project(txShiftX, 188 - focusWaterY, 0);
       var waterEntry = project(txShiftX, -32, 0);
-      var focalPt = project(txShiftX, -98 + totalH * (1 - clamp(mode.defectDepthPct, 20, 82) / 100), 0);
+      var focalPt = project(txShiftX, clamp(-98 + totalH * (1 - clamp(mode.defectDepthPct, 20, 82) / 100) - solidFocusShiftY, -108, -28), 0);
 
-      // Coax + Stainless Steel Housing
+      // Coax + Brushed Stainless Steel Housing + Specular highlight
       tCtx.save();
       tCtx.strokeStyle = '#94a3b8';
       tCtx.lineWidth = 6 * barrelTop.s;
@@ -1201,16 +1681,18 @@
       tCtx.strokeStyle = '#64748b';
       tCtx.lineWidth = 28 * barrelTop.s;
       tCtx.beginPath(); tCtx.moveTo(barrelTop.x, barrelTop.y); tCtx.lineTo(lensPt.x, lensPt.y); tCtx.stroke();
+      tCtx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
+      tCtx.lineWidth = 5 * barrelTop.s;
+      tCtx.beginPath(); tCtx.moveTo(barrelTop.x - 7 * barrelTop.s, barrelTop.y); tCtx.lineTo(lensPt.x - 7 * lensPt.s, lensPt.y); tCtx.stroke();
       tCtx.strokeStyle = '#eab308';
       tCtx.lineWidth = 4 * lensPt.s;
       tCtx.beginPath(); tCtx.moveTo(lensPt.x - 14 * lensPt.s, lensPt.y - 4); tCtx.lineTo(lensPt.x + 14 * lensPt.s, lensPt.y - 4); tCtx.stroke();
-      // Concave Quartz Lens bottom
       tCtx.beginPath();
       tCtx.ellipse(lensPt.x, lensPt.y + 4, 15 * lensPt.s, 6 * lensPt.s, 0, 0, Math.PI * 2);
       tCtx.fillStyle = '#38bdf8';
       tCtx.fill();
 
-      // Water column converging beam + Snell-refracted solid cone!
+      // Water column converging beam + Snell-refracted solid cone
       var topBeamW = 24 * lensPt.s;
       var entryW = 9 * waterEntry.s;
       var solidFlare = clamp((evalData.snell ? evalData.snell.velocityRatio : 2.1) * 4.5, 6, 18) * focalPt.s;
@@ -1234,6 +1716,12 @@
       tCtx.fillStyle = mode.isHealthy ? 'rgba(52, 211, 153, 0.34)' : 'rgba(244, 63, 94, 0.36)';
       tCtx.fill();
 
+      // Focal Waist Caustic Ellipse at focalPt
+      tCtx.beginPath();
+      tCtx.ellipse(focalPt.x, focalPt.y, solidFlare * 0.58, 3.5 * focalPt.s, 0, 0, Math.PI * 2);
+      tCtx.fillStyle = mode.isHealthy ? 'rgba(52, 211, 153, 0.72)' : 'rgba(251, 113, 133, 0.78)';
+      tCtx.fill();
+
       // Pulsed Spherical Wavefront Arcs along Water Beam
       tCtx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
       tCtx.lineWidth = 1.2;
@@ -1245,7 +1733,7 @@
         tCtx.stroke();
       }
 
-      // Transmitted T-Scan beam down to bottom Rx Transducer (faded if air blocks)
+      // Transmitted T-Scan beam down to bottom Rx Transducer
       var thruAlpha = mode.isHealthy ? 0.38 : 0.08;
       tCtx.strokeStyle = 'rgba(34, 211, 238, ' + thruAlpha + ')';
       tCtx.setLineDash([4, 4]);
@@ -1261,18 +1749,19 @@
       tCtx.fillText('LIVE 3D DI-WATER IMMERSION TANK CUTAWAY — ' + comm.name + ' (' + rState.freqMhz + ' MHz)', 24, 28);
       tCtx.fillStyle = '#cbd5e1';
       tCtx.font = '11px ui-monospace, monospace';
-      tCtx.fillText('Top Tx Quartz Lens (' + rState.freqMhz + ' MHz) -> Bottom THRU-Scan Rx  |  Drag to Orbit, Wheel to Zoom', 24, 46);
+      tCtx.fillText('Top Tx Quartz Lens (' + rState.freqMhz + ' MHz, Focus Z ' + (focusOffset >= 0 ? '+' : '') + focusOffset.toFixed(1) + ' mm) -> Bottom THRU-Scan Rx', 24, 46);
 
       if (evalData.snell) {
+        var fm = evalData.focusMetrics;
         tCtx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-        tCtx.fillRect(24, LOGICAL_H - 64, 470, 44);
+        tCtx.fillRect(24, LOGICAL_H - 64, 520, 44);
         tCtx.strokeStyle = '#334155';
-        tCtx.strokeRect(24, LOGICAL_H - 64, 470, 44);
+        tCtx.strokeRect(24, LOGICAL_H - 64, 520, 44);
         tCtx.fillStyle = '#7dd3fc';
         tCtx.font = 'bold 10px ui-monospace, monospace';
-        tCtx.fillText('SNELL FOCAL REFRACTION: v_solid/v_water = ' + evalData.snell.velocityRatio + 'x  |  Crit Angle θ_c = ' + evalData.snell.criticalAngleDeg + '°', 34, LOGICAL_H - 45);
-        tCtx.fillStyle = evalData.snell.aberrationRisk.indexOf('LOW') !== -1 ? '#34d399' : '#fbbf24';
-        tCtx.fillText('Focus Drop Ratio: 1 mm water shift -> ' + evalData.snell.solidFocusDepthMm + ' mm inside EMC (' + evalData.snell.aberrationRisk + ')', 34, LOGICAL_H - 29);
+        tCtx.fillText('SNELL REFRACTION: v_solid/v_water = ' + evalData.snell.velocityRatio + 'x | θ_c = ' + evalData.snell.criticalAngleDeg + '° | Z Offset: ' + (focusOffset >= 0 ? '+' : '') + focusOffset.toFixed(1) + ' mm', 34, LOGICAL_H - 45);
+        tCtx.fillStyle = fm && fm.status !== 'OPTIMAL_WAIST' ? '#fbbf24' : '#34d399';
+        tCtx.fillText((fm ? fm.status : 'OPTIMAL_WAIST') + ': ' + (fm ? 'PSF ' + fm.psfBlurScale + 'x, Amp ' + Math.round(fm.ampFactor * 100) + '% (SAW ' + Math.round(fm.sawFringeStrength * 100) + '%)' : 'Waist locked'), 34, LOGICAL_H - 29);
       }
     }
 
@@ -1292,66 +1781,116 @@
       var dyeGlow = dyeIsRed ? 'rgba(251, 113, 133, 0.42)' : 'rgba(163, 230, 53, 0.42)';
       var dyeBfCol = dyeIsRed ? '#e11d48' : '#84cc16';
 
-      // Special IPC-TM-650 2.4.53 Mirror-Pair BGA Dye & Pull Mode
+      // Interactive IPC-TM-650 2.4.53 Mirror-Pair BGA Dye & Pull Mode
       if (mode.id === 'pbga_dye_and_pull_crater') {
+        var grid = rState.bgaGrid || Data.createDefaultBgaDyeGrid();
+        var gridEval = Data.evaluateBgaDyePullGrid(grid);
+        var selBall = grid.find(function (b) { return b.id === rState.selectedBgaBallId; }) || grid[0];
+        var selTypeInfo = Data.BGA_DYE_FRACTURE_TYPES.find(function (ft) { return ft.type === selBall.fractureType; }) || Data.BGA_DYE_FRACTURE_TYPES[2];
+
         tCtx.fillStyle = '#22d3ee';
-        tCtx.font = 'bold 13px system-ui, sans-serif';
-        tCtx.fillText('IPC-TM-650 2.4.53 BGA DYE & PULL: MIRROR-PAIR PACKAGE vs. PCB BOARD SIDE (≤20 inHg Vac)', 26, 30);
+        tCtx.font = 'bold 12px system-ui, sans-serif';
+        tCtx.fillText('IPC-TM-650 2.4.53 BGA DYE & PULL: CLICK ANY BALL TO GRADE FRACTURE TYPE 1–5 & % STAIN', 26, 28);
 
         var panels = [
-          { label: 'PACKAGE SIDE (Component Underside)', x0: 42, y0: 52, isBoard: false },
-          { label: 'PCB BOARD SIDE (Mirror Image)', x0: 432, y0: 52, isBoard: true }
+          { label: 'PACKAGE SIDE (Component Underside)', x0: 42, y0: 46, isBoard: false },
+          { label: 'PCB BOARD SIDE (Mirror Image)', x0: 432, y0: 46, isBoard: true }
         ];
-        var rows = ['A', 'B', 'C', 'D', 'E'];
         panels.forEach(function (pn) {
           tCtx.fillStyle = pn.isBoard ? '#0b2218' : '#0f172a';
-          tCtx.fillRect(pn.x0, pn.y0, 346, 386);
+          tCtx.fillRect(pn.x0, pn.y0, 346, 378);
           tCtx.strokeStyle = '#475569';
-          tCtx.strokeRect(pn.x0, pn.y0, 346, 386);
+          tCtx.strokeRect(pn.x0, pn.y0, 346, 378);
           tCtx.fillStyle = '#e2e8f0';
           tCtx.font = 'bold 11px system-ui, sans-serif';
-          tCtx.fillText(pn.label, pn.x0 + 14, pn.y0 + 22);
+          tCtx.fillText(pn.label, pn.x0 + 14, pn.y0 + 20);
 
-          for (var r = 0; r < 5; r += 1) {
-            for (var c = 0; c < 5; c += 1) {
-              var colMir = pn.isBoard ? (4 - c) : c;
-              var cx = pn.x0 + 56 + c * 58;
-              var cy = pn.y0 + 76 + r * 60;
-              var isCorner = (r === 0 && colMir === 0) || (r === 4 && colMir === 4) || (r === 0 && colMir === 4);
+          grid.forEach(function (ball) {
+            var dispCol = pn.isBoard ? (4 - ball.col) : ball.col;
+            var cx = pn.x0 + 56 + dispCol * 58;
+            var cy = pn.y0 + 70 + ball.row * 56;
+            var ftInfo = Data.BGA_DYE_FRACTURE_TYPES.find(function (ft) { return ft.type === ball.fractureType; }) || Data.BGA_DYE_FRACTURE_TYPES[2];
+            var isSel = ball.id === selBall.id;
 
-              // Copper solder mask pad outline
+            tCtx.beginPath();
+            tCtx.arc(cx, cy, 20, 0, Math.PI * 2);
+            tCtx.fillStyle = ball.dyePct > 0 && ball.fractureType === 1 ? '#be123c' : '#92400e';
+            tCtx.fill();
+
+            tCtx.beginPath();
+            tCtx.arc(cx, cy, 15, 0, Math.PI * 2);
+            tCtx.fillStyle = '#cbd5e1';
+            tCtx.fill();
+
+            if (ball.dyePct > 0) {
+              var frac = clamp(ball.dyePct / 100, 0, 1);
               tCtx.beginPath();
-              tCtx.arc(cx, cy, 20, 0, Math.PI * 2);
-              tCtx.fillStyle = isCorner ? '#be123c' : '#b45309';
+              tCtx.moveTo(cx, cy);
+              tCtx.arc(cx, cy, 15, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+              tCtx.closePath();
+              tCtx.fillStyle = ftInfo.color;
               tCtx.fill();
-
-              // Fractured solder ball or lifted crater
-              tCtx.beginPath();
-              tCtx.arc(cx, cy, 15, 0, Math.PI * 2);
-              tCtx.fillStyle = isCorner ? dyeBfCol : '#cbd5e1';
-              tCtx.fill();
-
-              if (isCorner) {
-                tCtx.beginPath();
-                tCtx.arc(cx, cy, 22, 0, Math.PI * 2);
-                tCtx.strokeStyle = dyeBright;
-                tCtx.lineWidth = 2.2;
-                tCtx.stroke();
-              }
-
-              tCtx.fillStyle = '#0f172a';
-              tCtx.font = 'bold 9px ui-monospace, monospace';
-              tCtx.fillText(rows[r] + String(colMir + 1), cx - 7, cy + 3);
             }
-          }
-          tCtx.fillStyle = '#fda4af';
+
+            if (isSel) {
+              tCtx.beginPath();
+              tCtx.arc(cx, cy, 23, 0, Math.PI * 2);
+              tCtx.strokeStyle = '#22d3ee';
+              tCtx.lineWidth = 2.6;
+              tCtx.stroke();
+            } else if (ball.dyePct > 0) {
+              tCtx.beginPath();
+              tCtx.arc(cx, cy, 21.5, 0, Math.PI * 2);
+              tCtx.strokeStyle = ftInfo.color;
+              tCtx.lineWidth = 1.6;
+              tCtx.stroke();
+            }
+
+            tCtx.fillStyle = '#020617';
+            tCtx.font = 'bold 9px ui-monospace, monospace';
+            tCtx.fillText(ball.id, cx - 7, cy + 3);
+          });
+
+          tCtx.fillStyle = '#94a3b8';
           tCtx.font = '10px ui-monospace, monospace';
-          tCtx.fillText('100% Corner Type 1/4 Pre-Pull Dye Stain  |  Scale: 500 µm pad pitch', pn.x0 + 14, pn.y0 + 370);
+          tCtx.fillText('LOT SUMMARY: ' + gridEval.dyedBallsCount + '/25 Dyed · ' + gridEval.verdict, pn.x0 + 14, pn.y0 + 366);
         });
+
+        var insX = 42, insY = 432, insW = 736, insH = 58;
+        tCtx.fillStyle = '#091122';
+        tCtx.fillRect(insX, insY, insW, insH);
+        tCtx.strokeStyle = '#334155';
+        tCtx.strokeRect(insX, insY, insW, insH);
+
+        var sx = insX + 18, sy = insY + 8;
+        tCtx.fillStyle = '#14532d'; tCtx.fillRect(sx, sy + 28, 120, 14);
+        tCtx.fillStyle = '#d97706'; tCtx.fillRect(sx + 25, sy + 24, 70, 5);
+        tCtx.fillStyle = '#94a3b8'; tCtx.beginPath(); tCtx.ellipse(sx + 60, sy + 14, 24, 11, 0, 0, Math.PI * 2); tCtx.fill();
+        tCtx.fillStyle = '#1e293b'; tCtx.fillRect(sx + 10, sy - 2, 100, 7);
+        var crackY = selBall.fractureType === 1 ? (sy + 30)
+          : (selBall.fractureType === 2 ? (sy + 24)
+            : (selBall.fractureType === 4 ? (sy + 5)
+              : (selBall.fractureType === 5 ? (sy + 26) : (sy + 14))));
+        if (selBall.dyePct > 0 || selBall.fractureType !== 3) {
+          tCtx.strokeStyle = selTypeInfo.color;
+          tCtx.lineWidth = 3;
+          tCtx.beginPath();
+          tCtx.moveTo(sx + 20, crackY);
+          tCtx.lineTo(sx + 20 + 80 * clamp((selBall.dyePct || 25) / 100, 0.25, 1), crackY + (selBall.fractureType === 1 ? 5 : 0));
+          tCtx.stroke();
+        }
+
+        tCtx.fillStyle = '#22d3ee';
+        tCtx.font = 'bold 11px ui-monospace, monospace';
+        tCtx.fillText('SELECTED BALL ' + selBall.id + ': ' + selTypeInfo.label + ' (' + selBall.dyePct + '% Stain)', insX + 156, insY + 23);
+        tCtx.fillStyle = '#cbd5e1';
+        tCtx.font = '10px ui-monospace, monospace';
+        tCtx.fillText(gridEval.summary, insX + 156, insY + 42);
         return;
       }
 
-      // Micro-section panes: Left = Brightfield 500x (angular silica filler, Cu, Ag fillets, curved bond wire), Right = 365 nm UV
+      // Micro-section panes with Metallographic Polish-Plane Scrubber
+      var polish = Data.getPolishPlaneStage(rState.polishPlanePct);
       var uvOnly = rState.uvOnlyMode;
       var panes = uvOnly
         ? [{ title: '365 nm UV EPIFLUORESCENCE (' + (dyeIsRed ? 'Rhodamine Red' : 'EpoDye Green') + ')', x0: 35, w: 750, isUv: true }]
@@ -1365,7 +1904,7 @@
 
       tCtx.fillStyle = '#22d3ee';
       tCtx.font = 'bold 12px system-ui, sans-serif';
-      tCtx.fillText('METALLOGRAPHIC CROSS-SECTION vs. 365 nm UV DYE PENETRANT CONFIRMATION — ' + comm.name, 25, 32);
+      tCtx.fillText('METALLOGRAPHIC SECTION vs. 365 nm UV DYE — ' + comm.name + '  [' + polish.label + ']', 25, 32);
 
       panes.forEach(function (pn) {
         var y0 = 54;
@@ -1375,10 +1914,16 @@
         tCtx.rect(pn.x0, y0, pn.w, h);
         tCtx.clip();
 
-        tCtx.fillStyle = pn.isUv ? '#03060f' : '#1b2434';
+        if (pn.isUv) {
+          var uvBg = tCtx.createRadialGradient(pn.x0 + pn.w * 0.5, y0 + h * 0.5, 40, pn.x0 + pn.w * 0.5, y0 + h * 0.5, pn.w * 0.72);
+          uvBg.addColorStop(0, '#091026');
+          uvBg.addColorStop(1, '#02040a');
+          tCtx.fillStyle = uvBg;
+        } else {
+          tCtx.fillStyle = '#1b2434';
+        }
         tCtx.fillRect(pn.x0, y0, pn.w, h);
 
-        // Mold compound body region + angular fused-silica filler triangles!
         var emcX = pn.x0 + 26;
         var emcY = y0 + 70;
         var emcW = pn.w - 52;
@@ -1401,70 +1946,91 @@
             tCtx.lineWidth = 0.6;
             tCtx.stroke();
           });
+          // Fine parallel diamond-polish micro-scratches across specimen
+          tCtx.strokeStyle = 'rgba(226, 232, 240, 0.055)';
+          tCtx.lineWidth = 0.8;
+          for (var ms = 0; ms < 8; ms += 1) {
+            var my = emcY + 24 + ms * 32;
+            tCtx.beginPath(); tCtx.moveTo(emcX + 8, my); tCtx.lineTo(emcX + emcW - 8, my - 5); tCtx.stroke();
+          }
         }
 
-        // Silicon Die, Cu Leadframe Fingers, Ag-Epoxy Die Attach & Curved Gold Wire Bond
         var dieW = pn.w * 0.40;
         var dieH = 44;
         var dieX = pn.x0 + (pn.w - dieW) * 0.5;
         var dieY = y0 + 178;
-
-        // Cu Leadframe fingers (Left & Right) + central Cu paddle
         var leadH = 18;
         var leadY = dieY + dieH + 10;
-        tCtx.fillStyle = pn.isUv ? 'rgba(180, 83, 9, 0.28)' : '#d97706';
-        tCtx.fillRect(pn.x0 + 8, leadY - 12, dieX - pn.x0 - 38, leadH);
-        tCtx.fillRect(dieX + dieW + 30, leadY - 12, pn.x0 + pn.w - (dieX + dieW + 38), leadH);
-        tCtx.fillRect(dieX - 20, leadY, dieW + 40, leadH);
 
-        // Ag-Epoxy Fillets & Die Attach layer
-        tCtx.fillStyle = pn.isUv ? 'rgba(148, 163, 184, 0.25)' : '#94a3b8';
-        tCtx.fillRect(dieX - 4, dieY + dieH, dieW + 8, 10);
-        tCtx.beginPath();
-        tCtx.moveTo(dieX - 10, dieY + dieH + 10); tCtx.lineTo(dieX, dieY + dieH - 2); tCtx.lineTo(dieX, dieY + dieH + 10); tCtx.fill();
-        tCtx.beginPath();
-        tCtx.moveTo(dieX + dieW + 10, dieY + dieH + 10); tCtx.lineTo(dieX + dieW, dieY + dieH - 2); tCtx.lineTo(dieX + dieW, dieY + dieH + 10); tCtx.fill();
-
-        // Silicon Die + passivation top
-        tCtx.fillStyle = pn.isUv ? 'rgba(14, 165, 233, 0.25)' : '#0369a1';
-        tCtx.fillRect(dieX, dieY, dieW, dieH);
-        tCtx.fillStyle = pn.isUv ? 'rgba(125, 211, 252, 0.35)' : '#38bdf8';
-        tCtx.fillRect(dieX, dieY, dieW, 3);
-
-        // Polyimide die coat layer if polyimide artifact mode
-        if (mode.artifactType === 'polyimide') {
-          tCtx.fillStyle = pn.isUv ? 'rgba(251, 191, 36, 0.16)' : '#f59e0b';
-          tCtx.fillRect(dieX + 6, dieY - 4, dieW - 12, 4);
+        if (!polish.overGroundWarning) {
+          tCtx.fillStyle = pn.isUv ? 'rgba(180, 83, 9, 0.28)' : '#d97706';
+          tCtx.fillRect(pn.x0 + 8, leadY - 12, dieX - pn.x0 - 38, leadH);
+          tCtx.fillRect(dieX + dieW + 30, leadY - 12, pn.x0 + pn.w - (dieX + dieW + 38), leadH);
+          if (!pn.isUv) {
+            tCtx.fillStyle = 'rgba(253, 224, 71, 0.25)';
+            tCtx.fillRect(pn.x0 + 8, leadY - 12, dieX - pn.x0 - 38, 3);
+            tCtx.fillRect(dieX + dieW + 30, leadY - 12, pn.x0 + pn.w - (dieX + dieW + 38), 3);
+          }
+          if (polish.dieVisible) {
+            tCtx.fillStyle = pn.isUv ? 'rgba(180, 83, 9, 0.28)' : '#d97706';
+            tCtx.fillRect(dieX - 20, leadY, dieW + 40, leadH);
+          }
         }
 
-        // Curved Gold Wire Bond on both sides
-        tCtx.strokeStyle = pn.isUv ? 'rgba(250, 204, 21, 0.38)' : '#facc15';
-        tCtx.lineWidth = 2.2;
-        tCtx.beginPath();
-        tCtx.moveTo(dieX + 12, dieY);
-        tCtx.quadraticCurveTo(dieX - 8, dieY - 42, pn.x0 + 46, leadY - 12);
-        tCtx.stroke();
-        tCtx.beginPath();
-        tCtx.moveTo(dieX + dieW - 12, dieY);
-        tCtx.quadraticCurveTo(dieX + dieW + 8, dieY - 42, pn.x0 + pn.w - 46, leadY - 12);
-        tCtx.stroke();
+        if (polish.dieVisible) {
+          tCtx.fillStyle = pn.isUv ? 'rgba(148, 163, 184, 0.25)' : '#94a3b8';
+          tCtx.fillRect(dieX - 4, dieY + dieH, dieW + 8, 10);
+          tCtx.beginPath();
+          tCtx.moveTo(dieX - 10, dieY + dieH + 10); tCtx.lineTo(dieX, dieY + dieH - 2); tCtx.lineTo(dieX, dieY + dieH + 10); tCtx.fill();
+          tCtx.beginPath();
+          tCtx.moveTo(dieX + dieW + 10, dieY + dieH + 10); tCtx.lineTo(dieX + dieW, dieY + dieH - 2); tCtx.lineTo(dieX + dieW, dieY + dieH + 10); tCtx.fill();
 
-        // Jagged Crack & UV Bloom rendering!
-        if (hasSurfaceDye) {
+          tCtx.fillStyle = pn.isUv ? 'rgba(14, 165, 233, 0.25)' : '#0369a1';
+          tCtx.fillRect(dieX, dieY, dieW, dieH);
+          tCtx.fillStyle = pn.isUv ? 'rgba(125, 211, 252, 0.35)' : '#38bdf8';
+          tCtx.fillRect(dieX, dieY, dieW, 3);
+
+          if (mode.artifactType === 'polyimide') {
+            tCtx.fillStyle = pn.isUv ? 'rgba(251, 191, 36, 0.16)' : '#f59e0b';
+            tCtx.fillRect(dieX + 6, dieY - 4, dieW - 12, 4);
+          }
+        }
+
+        if (polish.wireHeelVisible) {
+          tCtx.strokeStyle = pn.isUv ? 'rgba(250, 204, 21, 0.38)' : '#facc15';
+          tCtx.lineWidth = 2.2;
+          tCtx.beginPath();
+          tCtx.moveTo(dieX + 12, dieY);
+          tCtx.quadraticCurveTo(dieX - 8, dieY - 42, pn.x0 + 46, leadY - 12);
+          tCtx.stroke();
+          tCtx.beginPath();
+          tCtx.moveTo(dieX + dieW - 12, dieY);
+          tCtx.quadraticCurveTo(dieX + dieW + 8, dieY - 42, pn.x0 + pn.w - 46, leadY - 12);
+          tCtx.stroke();
+        }
+
+        // Surface Dye Crack + Meniscus Entry Pooling or Buried Internal Void
+        if (hasSurfaceDye && polish.surfaceCrackVisible) {
           var pathY = leadY - 13;
           tCtx.save();
           tCtx.strokeStyle = pn.isUv ? dyeBright : dyeBfCol;
-          tCtx.lineWidth = pn.isUv ? 4.2 : 2.8;
+          tCtx.lineWidth = pn.isUv ? 4.4 : 2.8;
           if (pn.isUv) {
             tCtx.shadowColor = dyeBright;
-            tCtx.shadowBlur = 14;
+            tCtx.shadowBlur = 16;
           }
+          // Meniscus droplet pool right at exterior EMC shoulder
+          tCtx.fillStyle = pn.isUv ? dyeBright : dyeBfCol;
+          tCtx.beginPath();
+          tCtx.ellipse(pn.x0 + 18, pathY - 1, 8, 5, 0, 0, Math.PI * 2);
+          tCtx.fill();
+
           tCtx.beginPath();
           tCtx.moveTo(pn.x0 + 10, pathY);
-          for (var sx = pn.x0 + 10; sx <= dieX + 26; sx += 14) {
-            tCtx.lineTo(sx, pathY + Math.sin(sx * 0.3) * 2.5);
+          for (var sx = pn.x0 + 10; sx <= dieX + 26; sx += 11) {
+            tCtx.lineTo(sx, pathY + Math.sin(sx * 0.36) * 2.8);
           }
-          if (mode.hasPopcornWingCrack) {
+          if (mode.hasPopcornWingCrack && polish.dieVisible) {
             tCtx.lineTo(dieX + dieW + 46, leadY + 34);
           }
           tCtx.stroke();
@@ -1474,8 +2040,7 @@
             tCtx.fillStyle = dyeGlow;
             tCtx.fillRect(pn.x0 + 10, pathY - 6, dieX + 22 - pn.x0, 14);
           }
-        } else if (showInternalBuried) {
-          // Physical isolated air void inside die attach — visible ONLY in brightfield, ZERO fluorescence in UV!
+        } else if (showInternalBuried && polish.buriedVoidVisible) {
           if (!pn.isUv) {
             tCtx.fillStyle = '#090d16';
             tCtx.fillRect(dieX + dieW * 0.25, dieY + dieH + 1, dieW * 0.45, 7);
@@ -1483,23 +2048,52 @@
             tCtx.lineWidth = 1;
             tCtx.strokeRect(dieX + dieW * 0.25, dieY + dieH + 1, dieW * 0.45, 7);
           }
+        } else if (polish.overGroundWarning) {
+          tCtx.fillStyle = 'rgba(244, 63, 94, 0.20)';
+          tCtx.fillRect(emcX + 16, y0 + 165, emcW - 32, 46);
+          tCtx.strokeStyle = '#fb7185';
+          tCtx.strokeRect(emcX + 16, y0 + 165, emcW - 32, 46);
+          tCtx.fillStyle = '#fda4af';
+          tCtx.font = 'bold 11px ui-monospace, monospace';
+          tCtx.fillText('⚠ OVER-GROUND PAST DIE & DEFECT HORIZON!', emcX + 28, y0 + 193);
         }
 
-        // Caption & Scale Bar inside pane
+        // Top-Down Cut-Plane Reference Mini-Map in top-right of pane
+        var mmW = 76, mmH = 54;
+        var mmX = pn.x0 + pn.w - mmW - 12;
+        var mmY = y0 + 34;
+        tCtx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+        tCtx.fillRect(mmX, mmY, mmW, mmH);
+        tCtx.strokeStyle = '#475569';
+        tCtx.strokeRect(mmX, mmY, mmW, mmH);
+        tCtx.fillStyle = '#0284c7';
+        tCtx.fillRect(mmX + 20, mmY + 12, mmW - 40, mmH - 24);
+        var planeY = mmY + 4 + (mmH - 8) * (polish.polishPct / 100);
+        tCtx.save();
+        tCtx.strokeStyle = polish.overGroundWarning ? '#fb7185' : '#22d3ee';
+        tCtx.lineWidth = 1.6;
+        tCtx.setLineDash([4, 3]);
+        tCtx.beginPath(); tCtx.moveTo(mmX + 2, planeY); tCtx.lineTo(mmX + mmW - 2, planeY); tCtx.stroke();
+        tCtx.restore();
+        tCtx.fillStyle = '#cbd5e1';
+        tCtx.font = '8.5px ui-monospace, monospace';
+        tCtx.fillText('CUT Y=' + polish.polishPct + '%', mmX + 8, mmY + mmH - 4);
+
         tCtx.fillStyle = pn.isUv ? dyeBright : '#e2e8f0';
         tCtx.font = 'bold 11px system-ui, sans-serif';
         tCtx.fillText(pn.title, pn.x0 + 12, y0 + 22);
 
-        tCtx.fillStyle = hasSurfaceDye ? (pn.isUv ? dyeBright : '#f8fafc') : '#94a3b8';
+        tCtx.fillStyle = polish.overGroundWarning ? '#fda4af' : (hasSurfaceDye && polish.surfaceCrackVisible ? (pn.isUv ? dyeBright : '#f8fafc') : '#94a3b8');
         tCtx.font = 'bold 10px ui-monospace, monospace';
-        var dyeStatus = hasSurfaceDye
-          ? 'TRUE POSITIVE: Dye wicked via external surface breach (CRITICAL REJECT)'
-          : (showInternalBuried
-              ? 'ISOLATED INTERNAL VOID: Zero UV dye path (Sealed from Moisture Ingress)'
-              : (mode.artifactType === 'polyimide' ? 'POLYIMIDE ARTIFACT: Intact Die Interface — ZERO Fluorescence' : 'HEALTHY BONDED INTERFACE: ZERO Fluorescence'));
+        var dyeStatus = polish.overGroundWarning
+          ? 'OVER-GROUND: Target Plane Destroyed — Stop Grind Early!'
+          : (hasSurfaceDye && polish.surfaceCrackVisible
+              ? 'TRUE POSITIVE: Dye wicked via external surface breach (CRITICAL REJECT)'
+              : (showInternalBuried
+                  ? (polish.buriedVoidVisible ? 'ISOLATED INTERNAL VOID: Zero UV dye path (Sealed from Ingress)' : 'BURIED VOID NOT EXPOSED AT THIS POLISH PLANE (Grind to 50%)')
+                  : (mode.artifactType === 'polyimide' ? 'POLYIMIDE ARTIFACT: Intact Die Interface — ZERO Fluorescence' : 'HEALTHY BONDED INTERFACE: ZERO Fluorescence')));
         tCtx.fillText(dyeStatus, pn.x0 + 12, y0 + h - 14);
 
-        // 50 um calibration bar
         tCtx.fillStyle = '#f8fafc';
         tCtx.fillRect(pn.x0 + pn.w - 78, y0 + h - 38, 56, 3);
         tCtx.fillText('50 µm', pn.x0 + pn.w - 64, y0 + h - 43);
@@ -1574,7 +2168,7 @@
         var p1 = state.caliperPts[1] || state.pointerNorm;
         var x0 = p0.x * LOGICAL_W, y0 = p0.y * LOGICAL_H;
         var x1 = p1.x * LOGICAL_W, y1 = p1.y * LOGICAL_H;
-        var umPerPx = 4000 / 696;
+        var umPerPx = (state.customFovUm || 4000) / 696;
         var distPx = Math.hypot(x1 - x0, y1 - y0);
         var distUm = Math.round(distPx * umPerPx);
         var distMil = (distUm / 25.4).toFixed(1);
@@ -1645,7 +2239,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // LIVE SYNCHRONIZED A-SCAN / ENVELOPE / FFT OSCILLOSCOPE SVG
+    // LIVE SYNCHRONIZED A-SCAN / ENVELOPE / FFT / LINE PROFILE OSCILLOSCOPE SVG
     // -------------------------------------------------------------------------
     function renderAScanSvg(ev) {
       if (!ascanSvgRef || !ev || !ev.ascan) return;
@@ -1660,7 +2254,6 @@
       ascanSvgRef.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, fill: '#050b16', rx: 6 }));
 
       if (state.oscMode === 'fft' && ev.spectrum && ev.spectrum.bins) {
-        // Frequency Domain: TX Spectrum (dashed cyan) vs RX Attenuated Spectrum (solid amber/crimson)
         var bins = ev.spectrum.bins;
         for (var g = 0; g <= 4; g += 1) {
           var gxPos = padX + (g / 4) * pw;
@@ -1691,9 +2284,68 @@
         fftLabel.textContent = 'TX: ' + ev.spectrum.txCenterMhz + ' MHz -> RX Peak: ' + ev.spectrum.rxCenterMhz + ' MHz (-' + ev.spectrum.downshiftMhz + ' MHz attenuation downshift)';
         ascanSvgRef.appendChild(fftLabel);
 
+        if (state.ascanHoverPct !== null) {
+          var hxF = padX + clamp(state.ascanHoverPct / 100, 0, 1) * pw;
+          var fHover = Math.round((state.ascanHoverPct / 100) * 160);
+          ascanSvgRef.appendChild(svgEl('line', { x1: hxF, y1: padY, x2: hxF, y2: h - padY, stroke: '#facc15', 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }));
+          var fHTxt = svgEl('text', { x: clamp(hxF + 4, padX, w - 95), y: padY + 24, fill: '#fde047', 'font-size': 9.5, 'font-weight': 'bold' });
+          fHTxt.textContent = fHover + ' MHz';
+          ascanSvgRef.appendChild(fHTxt);
+        }
+
         if (ascanBadgeRef) {
           ascanBadgeRef.textContent = 'FFT DOWNSHIFT: -' + ev.spectrum.downshiftMhz + ' MHz';
           ascanBadgeRef.className = 'cs3d-val-pill is-warn';
+        }
+        return;
+      }
+
+      if (state.oscMode === 'profile') {
+        if (state.viewMode !== 'c_scan' && state.viewMode !== 't_scan') {
+          drawCScanOrTScanView(cmpCtx, Object.assign({}, state, { viewMode: 'c_scan' }), ev);
+        }
+        var rowY = clamp(Math.round((state.scanlineY / 100) * (AC_H - 1)), 0, AC_H - 1);
+        var midYP = padY + ph * 0.5;
+        var ampScaleP = ph * 0.45;
+        ascanSvgRef.appendChild(svgEl('line', { x1: padX, y1: midYP, x2: w - padX, y2: midYP, stroke: 'rgba(148,163,184,0.35)', 'stroke-width': 1 }));
+        var threshY = midYP + 0.35 * ampScaleP;
+        ascanSvgRef.appendChild(svgEl('line', { x1: padX, y1: threshY, x2: w - padX, y2: threshY, stroke: '#f43f5e', 'stroke-width': 1.1, 'stroke-dasharray': '4 3' }));
+
+        var pPts = [];
+        var minP = 1;
+        var maxP = -1;
+        for (var colP = 0; colP < AC_W; colP += 2) {
+          var vP = acSignedBuf[rowY * AC_W + colP] || 0;
+          if (vP < minP) minP = vP;
+          if (vP > maxP) maxP = vP;
+          var xP = padX + (colP / (AC_W - 1)) * pw;
+          var yP = midYP - clamp(vP, -1.02, 1.02) * ampScaleP;
+          pPts.push(xP.toFixed(1) + ',' + yP.toFixed(1));
+        }
+
+        var probeXP = padX + clamp(state.probeNorm.x, 0, 1) * pw;
+        ascanSvgRef.appendChild(svgEl('line', { x1: probeXP, y1: padY, x2: probeXP, y2: h - padY, stroke: '#facc15', 'stroke-width': 1.2, 'stroke-dasharray': '3 3' }));
+        ascanSvgRef.appendChild(svgEl('polyline', {
+          points: pPts.join(' '), fill: 'none', stroke: minP < -0.25 ? '#fb7185' : '#22d3ee', 'stroke-width': 2
+        }));
+        var profLbl = svgEl('text', { x: padX + 4, y: padY + 10, fill: '#94a3b8', 'font-size': 9.5, 'font-weight': 'bold' });
+        profLbl.textContent = 'LINE PROFILE @ Y=' + state.scanlineY + '% (Dashed Red = −35% Void Threshold)';
+        ascanSvgRef.appendChild(profLbl);
+
+        if (state.ascanHoverPct !== null) {
+          var hxP = clamp(state.ascanHoverPct / 100, 0, 1);
+          var sxP = padX + hxP * pw;
+          var idxP = clamp(Math.round(hxP * (AC_W - 1)), 0, AC_W - 1);
+          var valAt = acSignedBuf[rowY * AC_W + idxP] || 0;
+          ascanSvgRef.appendChild(svgEl('line', { x1: sxP, y1: padY, x2: sxP, y2: h - padY, stroke: '#facc15', 'stroke-width': 1.1 }));
+          var hPTxt = svgEl('text', { x: clamp(sxP + 4, padX, w - 125), y: h - 4, fill: '#fde047', 'font-size': 9.5, 'font-weight': 'bold' });
+          hPTxt.textContent = 'X=' + Math.round(hxP * (state.customFovUm || 4000)) + ' µm · Echo ' + Math.round(valAt * 100) + '%';
+          ascanSvgRef.appendChild(hPTxt);
+        }
+
+        if (ascanBadgeRef) {
+          ascanBadgeRef.textContent = 'LINE PROFILE Y=' + state.scanlineY + '% (MIN ' + Math.round(minP * 100) + '% / MAX +' + Math.round(maxP * 100) + '%)';
+          ascanBadgeRef.className = 'cs3d-val-pill ' + (minP < -0.25 ? 'is-inv' : 'is-pos');
         }
         return;
       }
@@ -1754,6 +2406,19 @@
         ascanSvgRef.appendChild(lTxt);
       });
 
+      if (state.ascanHoverPct !== null) {
+        var hxT = clamp(state.ascanHoverPct / 100, 0, 1);
+        var sxT = padX + hxT * pw;
+        var idxT = clamp(Math.round(hxT * (activeSrc.length - 1)), 0, activeSrc.length - 1);
+        var sampT = activeSrc[idxT] || { amp: 0 };
+        var ampValT = state.oscMode === 'env' ? (sampT.env !== undefined ? sampT.env : Math.abs(sampT.amp || 0)) : (sampT.amp || 0);
+        var nsT = Math.round(hxT * (ascan.totalNs || 420));
+        ascanSvgRef.appendChild(svgEl('line', { x1: sxT, y1: padY, x2: sxT, y2: h - padY, stroke: '#facc15', 'stroke-width': 1.1, 'stroke-dasharray': '3 2' }));
+        var hTTxt = svgEl('text', { x: clamp(sxT + 4, padX, w - 135), y: padY + 20, fill: '#fde047', 'font-size': 9.5, 'font-weight': 'bold' });
+        hTTxt.textContent = nsT + ' ns (' + Math.round(hxT * 100) + '%) · ' + Math.round(ampValT * 100) + '%';
+        ascanSvgRef.appendChild(hTTxt);
+      }
+
       if (ascanBadgeRef) {
         var soakSuffix = (ascan.waterDecay && ascan.waterDecay.soakMinutes > 0 && !state.blindActive)
           ? (' (SOAK ' + Math.round(ascan.waterDecay.fillFraction * 100) + '%)') : '';
@@ -1780,11 +2445,23 @@
       if (preset.viewMode) state.viewMode = preset.viewMode;
       if (preset.scanSide) state.scanSide = preset.scanSide;
       if (preset.freqMhz) state.freqMhz = preset.freqMhz;
+      if (preset.focusOffsetMm !== undefined) state.focusOffsetMm = preset.focusOffsetMm;
       if (preset.gateStartPct !== undefined) state.gateStartPct = preset.gateStartPct;
       if (preset.gateWidthPct !== undefined) state.gateWidthPct = preset.gateWidthPct;
+      if (preset.gainDb !== undefined) state.gainDb = preset.gainDb;
       if (preset.surfaceBubbles !== undefined) state.surfaceBubbles = !!preset.surfaceBubbles;
       if (preset.packageWarpage !== undefined) state.packageWarpage = !!preset.packageWarpage;
+      if (preset.surfaceFollower !== undefined) state.surfaceFollower = !!preset.surfaceFollower;
       if (preset.soakMinutes !== undefined) state.soakMinutes = preset.soakMinutes;
+      if (preset.palette) state.palette = preset.palette;
+      if (preset.realismTier) {
+        state.realismTier = preset.realismTier;
+        state.defectIntensity = preset.realismTier;
+      }
+      if (preset.specTier) state.specTier = preset.specTier;
+      if (preset.roiActive !== undefined) state.roiActive = !!preset.roiActive;
+      if (preset.reflowDeltaActive !== undefined) state.reflowDeltaActive = !!preset.reflowDeltaActive;
+      state.customScanImg = null;
       syncAllControlsFromState();
       render();
     }
@@ -2234,6 +2911,11 @@
       }
     }
 
+    function refreshTooltipLive() {
+      if (!tipState.id || !tooltipPopRef || !tooltipPopRef.classList.contains('is-visible')) return;
+      showControlTooltip(tipState.id, tipState.anchor, tipState.pinned);
+    }
+
     function syncAllControlsFromState() {
       var pair = getCommodityAndMode(state);
       if (commSelRef) commSelRef.value = pair.comm.id;
@@ -2254,6 +2936,15 @@
       if (sideBackBtnRef) sideBackBtnRef.classList.toggle('is-active', state.scanSide === 'backside');
       if (freqSlRef) freqSlRef.value = String(state.freqMhz);
       if (freqValRef) freqValRef.textContent = state.freqMhz + ' MHz';
+      if (freqHintRef && Data.getControlTooltip) {
+        var fTip = Data.getControlTooltip('freqMhz', state);
+        if (fTip) {
+          freqHintRef.textContent = fTip.liveSummary;
+          freqHintRef.className = 'cs3d-freq-hint is-' + fTip.liveStatus;
+        }
+      }
+      if (focusZSlRef) focusZSlRef.value = String(state.focusOffsetMm);
+      if (focusZValRef) focusZValRef.textContent = (state.focusOffsetMm >= 0 ? '+' : '') + Number(state.focusOffsetMm).toFixed(1) + ' mm';
       if (gateStartSlRef) gateStartSlRef.value = String(state.gateStartPct);
       if (gateStartValRef) gateStartValRef.textContent = state.gateStartPct + '%';
       if (gateWidthSlRef) gateWidthSlRef.value = String(state.gateWidthPct);
@@ -2275,6 +2966,14 @@
         oscBtnRefs[k].classList.toggle('is-active', state.oscMode === k);
       });
 
+      var curVrm = Data.getVrmDepthPlane(state.gateStartPct + state.gateWidthPct * 0.5);
+      Object.keys(vrmBtnRefs).forEach(function (k) {
+        vrmBtnRefs[k].classList.toggle('is-active', curVrm && curVrm.id === k);
+      });
+      Object.keys(detBtnRefs).forEach(function (k) {
+        detBtnRefs[k].classList.toggle('is-active', state.detectionMode === k);
+      });
+
       if (compareBtnRef) compareBtnRef.classList.toggle('is-active', state.compareActive);
       if (compareBarRef) compareBarRef.style.display = state.compareActive ? 'flex' : 'none';
       if (compareSlRef) compareSlRef.value = String(state.compareSplitPct);
@@ -2284,6 +2983,38 @@
       if (caliperBtnRef) caliperBtnRef.classList.toggle('is-active', state.caliperActive);
       if (bubblesBtnRef) bubblesBtnRef.classList.toggle('is-active', state.surfaceBubbles);
       if (warpBtnRef) warpBtnRef.classList.toggle('is-active', state.packageWarpage);
+      if (surfFollowBtnRef) surfFollowBtnRef.classList.toggle('is-active', state.surfaceFollower);
+      if (roiBtnRef) roiBtnRef.classList.toggle('is-active', state.roiActive);
+      if (reflowDeltaBtnRef) reflowDeltaBtnRef.classList.toggle('is-active', state.reflowDeltaActive);
+      if (clearUploadBtnRef) clearUploadBtnRef.style.display = state.customScanImg ? 'inline-flex' : 'none';
+      if (roiBarRef) roiBarRef.style.display = (state.roiActive || state.customScanImg) ? 'flex' : 'none';
+      if (roiThreshSlRef) roiThreshSlRef.value = String(state.roiThreshPct);
+      if (roiThreshValRef) roiThreshValRef.textContent = state.roiThreshPct + '%';
+      if (scaleUmInpRef && document.activeElement !== scaleUmInpRef) scaleUmInpRef.value = String(state.customFovUm);
+
+      var showPolish = state.viewMode === 'dye_confirm' && pair.mode.id !== 'pbga_dye_and_pull_crater';
+      var showBga = state.viewMode === 'dye_confirm' && pair.mode.id === 'pbga_dye_and_pull_crater';
+      if (polishBarRef) polishBarRef.style.display = showPolish ? 'flex' : 'none';
+      if (polishSlRef) polishSlRef.value = String(state.polishPlanePct);
+      if (polishValRef) {
+        var ps = Data.getPolishPlaneStage(state.polishPlanePct);
+        polishValRef.textContent = ps.label;
+        polishValRef.className = 'cs3d-val-pill ' + (ps.overGroundWarning ? 'is-inv' : (ps.buriedVoidVisible ? 'is-pos' : ''));
+      }
+      if (bgaBarRef) bgaBarRef.style.display = showBga ? 'flex' : 'none';
+      if (showBga) {
+        var selBall = state.bgaGrid.find(function (b) { return b.id === state.selectedBgaBallId; }) || state.bgaGrid[0];
+        if (selBall) {
+          if (bgaBallPillRef) bgaBallPillRef.textContent = 'Ball ' + selBall.id + (selBall.isCorner ? ' (Corner)' : '');
+          if (bgaTypeSelRef) bgaTypeSelRef.value = String(selBall.fractureType);
+          if (bgaCovSelRef) bgaCovSelRef.value = String(selBall.dyePct);
+        }
+        if (bgaSummaryRef) {
+          var bgEval = Data.evaluateBgaDyePullGrid(state.bgaGrid);
+          bgaSummaryRef.textContent = bgEval.verdict + ' · ' + bgEval.summary;
+        }
+      }
+
       if (dyeChemBtnRef) {
         dyeChemBtnRef.textContent = state.dyeChem === 'rhodamine_red' ? 'Dye: Rhodamine Red' : 'Dye: EpoDye Green';
         dyeChemBtnRef.classList.toggle('is-active', state.dyeChem === 'rhodamine_red');
@@ -2297,6 +3028,7 @@
       if (probeEdgeBtnRef) probeEdgeBtnRef.classList.toggle('is-active', state.probeRegion === 'lead_edge');
 
       if (blindBoxRef) blindBoxRef.style.display = state.blindActive ? 'flex' : 'none';
+      refreshTooltipLive();
     }
 
     function downloadTextFile(filename, content, mimeType) {
@@ -2310,18 +3042,133 @@
       } catch (e) { /* ignore in headless */ }
     }
 
+    function downloadCanvasPng(filename) {
+      try {
+        if (!canvas || typeof canvas.toDataURL !== 'function') return;
+        var a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = filename || 'csam-lab-snapshot.png';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      } catch (e) { /* ignore in headless */ }
+    }
+
     function render() {
       var ev = Data.evaluateCsamInspection(state);
       renderCanvas(ev);
       renderAScanSvg(ev);
       renderKpisAndVerdict(ev);
       renderHubContent(ev);
+      refreshTooltipLive();
     }
 
     // -------------------------------------------------------------------------
     // BUILD WORKSPACE DOM (Zero innerHTML / outerHTML / insertAdjacentHTML)
     // -------------------------------------------------------------------------
     rootEl.replaceChildren();
+
+    // Shared Interactive Engineering Tooltip Popover (#cs3dTooltipPopover)
+    tooltipPopRef = el('div', 'cs3d-tooltip-popover');
+    tooltipPopRef.id = 'cs3dTooltipPopover';
+    tooltipPopRef.setAttribute('role', 'tooltip');
+
+    function hideControlTooltip(force) {
+      if (!force && tipState.pinned) return;
+      if (tooltipPopRef) tooltipPopRef.classList.remove('is-visible');
+      tipState = { id: null, anchor: null, pinned: false };
+      Object.keys(tipBtnRefs).forEach(function (k) {
+        tipBtnRefs[k].classList.remove('is-open');
+      });
+    }
+
+    function showControlTooltip(controlId, anchorEl, pinned) {
+      if (!tooltipPopRef || !Data.getControlTooltip) return;
+      var tip = Data.getControlTooltip(controlId, state);
+      if (!tip) return;
+
+      tooltipPopRef.replaceChildren();
+
+      var head = el('div', 'cs3d-tip-head');
+      head.appendChild(el('strong', null, tip.title));
+      head.appendChild(el('span', 'cs3d-val-pill', tip.currentLabel));
+      tooltipPopRef.appendChild(head);
+
+      tooltipPopRef.appendChild(el('p', 'cs3d-tip-impact', tip.impact));
+
+      var cols = el('div', 'cs3d-tip-cols');
+      var proBox = el('div', 'cs3d-tip-pro');
+      proBox.appendChild(el('strong', null, 'Pros / When to Use'));
+      var proList = el('ul', null);
+      (tip.pros || []).forEach(function (pt) { proList.appendChild(el('li', null, pt)); });
+      proBox.appendChild(proList);
+
+      var conBox = el('div', 'cs3d-tip-con');
+      conBox.appendChild(el('strong', null, 'Cons / Failure Traps'));
+      var conList = el('ul', null);
+      (tip.cons || []).forEach(function (cn) { conList.appendChild(el('li', null, cn)); });
+      conBox.appendChild(conList);
+
+      cols.appendChild(proBox);
+      cols.appendChild(conBox);
+      tooltipPopRef.appendChild(cols);
+
+      var liveEl = el('div', 'cs3d-tip-live is-' + tip.liveStatus, 'LIVE IMPACT: ' + tip.liveSummary);
+      tooltipPopRef.appendChild(liveEl);
+
+      tooltipPopRef.appendChild(el('div', 'cs3d-tip-rule', 'Field Rule: ' + tip.bestPractice + (pinned ? ' (Pinned — Esc or click outside to close)' : '')));
+
+      tipState = { id: controlId, anchor: anchorEl || tipState.anchor, pinned: Boolean(pinned) };
+      Object.keys(tipBtnRefs).forEach(function (k) {
+        tipBtnRefs[k].classList.toggle('is-open', k === controlId);
+      });
+
+      tooltipPopRef.classList.add('is-visible');
+      var effAnchor = tipState.anchor;
+      if (effAnchor && typeof effAnchor.getBoundingClientRect === 'function') {
+        var aRect = effAnchor.getBoundingClientRect();
+        var pRect = tooltipPopRef.getBoundingClientRect();
+        var winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        var winH = typeof window !== 'undefined' ? window.innerHeight : 800;
+        var popW = pRect.width || 370;
+        var popH = pRect.height || 260;
+        var leftPos = (aRect.right + popW + 14 <= winW) ? (aRect.right + 10) : (aRect.left - popW - 10);
+        leftPos = clamp(leftPos, 10, Math.max(10, winW - popW - 10));
+        var topPos = clamp(aRect.top - 12, 10, Math.max(10, winH - popH - 10));
+        tooltipPopRef.style.left = Math.round(leftPos) + 'px';
+        tooltipPopRef.style.top = Math.round(topPos) + 'px';
+      }
+    }
+
+    function buildTooltipBtn(controlId) {
+      var btn = el('button', 'cs3d-tip-btn', '?');
+      btn.id = 'cs3dTipBtn_' + controlId;
+      btn.type = 'button';
+      var meta = Data.CSAM_CONTROL_TOOLTIPS && Data.CSAM_CONTROL_TOOLTIPS[controlId];
+      btn.setAttribute('aria-label', meta ? ('Explain ' + meta.title) : 'Explain control');
+      btn.title = meta ? (meta.title + ' — Hover or click for Pros, Cons & live physics impact') : 'Physics guide';
+      btn.addEventListener('mouseenter', function () {
+        if (!tipState.pinned) showControlTooltip(controlId, btn, false);
+      });
+      btn.addEventListener('mouseleave', function () {
+        if (!tipState.pinned) hideControlTooltip(false);
+      });
+      btn.addEventListener('focus', function () {
+        if (!tipState.pinned) showControlTooltip(controlId, btn, false);
+      });
+      btn.addEventListener('blur', function () {
+        if (!tipState.pinned) hideControlTooltip(false);
+      });
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (tipState.pinned && tipState.id === controlId) {
+          hideControlTooltip(true);
+        } else {
+          showControlTooltip(controlId, btn, true);
+        }
+      });
+      tipBtnRefs[controlId] = btn;
+      return btn;
+    }
 
     var workspace = el('section', 'cs3d-grid');
 
@@ -2335,14 +3182,14 @@
     // View mode tabs
     var viewRow = el('div', 'cs3d-cam-bar');
     [
-      ['3d_tank', 'cs3dView3dTank', '3D Tank Cutaway'],
-      ['c_scan', 'cs3dViewCScan', 'C-Scan (Planar)'],
-      ['t_scan', 'cs3dViewTScan', 'THRU-Scan (T-Scan)'],
-      ['b_scan', 'cs3dViewBScan', 'Q-BAM B-Scan'],
-      ['dye_confirm', 'cs3dViewDyeConfirm', 'Dye / 365 nm UV']
+      ['3d_tank', 'cs3dView3dTank', '3D Tank Cutaway', 'Interactive 3D DI-water immersion tank, bottom THRU receiver & Snell cone [Key 1]'],
+      ['c_scan', 'cs3dViewCScan', 'C-Scan (Planar)', 'Gated planar X-Y interface image [Key 2]'],
+      ['t_scan', 'cs3dViewTScan', 'THRU-Scan (T-Scan)', 'Transmission shadowgram checking complete ultrasonic blockage [Key 3]'],
+      ['b_scan', 'cs3dViewBScan', 'Q-BAM B-Scan', 'Vertical X-Z cross-section tomogram & gate band [Key 4]'],
+      ['dye_confirm', 'cs3dViewDyeConfirm', 'Dye / 365 nm UV', 'Metallography brightfield vs 365 nm UV fluorescence / BGA Dye & Pull [Key 5]']
     ].forEach(function (vw) {
       var b = el('button', 'cs3d-pill-btn', vw[2]);
-      b.id = vw[1]; b.type = 'button';
+      b.id = vw[1]; b.type = 'button'; b.title = vw[3];
       b.addEventListener('click', function () {
         state.viewMode = vw[0];
         syncAllControlsFromState();
@@ -2362,6 +3209,7 @@
     ].forEach(function (rt) {
       var rb = el('button', 'cs3d-realism-btn', rt[2]);
       rb.id = rt[1]; rb.type = 'button';
+      rb.title = 'Set defect severity & acoustic speckle noise tier: ' + rt[2];
       rb.addEventListener('click', function () {
         state.realismTier = rt[0];
         state.defectIntensity = rt[0];
@@ -2379,6 +3227,7 @@
 
     var autoBtn = el('button', 'cs3d-btn-primary', 'Auto-Tune Focus & Gate');
     autoBtn.id = 'cs3dAutoTuneBtn'; autoBtn.type = 'button';
+    autoBtn.title = 'Auto-select recommended MHz, Top/Backside scan orientation & TOF gate for current defect [Key A]';
     autoBtn.addEventListener('click', function () {
       var mode = getCommodityAndMode(state).mode;
       state.freqMhz = mode.recFreqMhz || 50;
@@ -2392,6 +3241,7 @@
 
     compareBtnRef = el('button', 'cs3d-pill-btn', 'Split Golden Wipe');
     compareBtnRef.id = 'cs3dCompareBtn'; compareBtnRef.type = 'button';
+    compareBtnRef.title = 'Compare Golden Known-Good specimen (left) against active test specimen (right) [Key G]';
     compareBtnRef.addEventListener('click', function () {
       state.compareActive = !state.compareActive;
       syncAllControlsFromState();
@@ -2401,6 +3251,7 @@
 
     loupeBtnRef = el('button', 'cs3d-pill-btn', '2.5x Loupe');
     loupeBtnRef.id = 'cs3dLoupeBtn'; loupeBtnRef.type = 'button';
+    loupeBtnRef.title = 'Toggle 2.5× magnifying inspection lens over cursor [Key L]';
     loupeBtnRef.addEventListener('click', function () {
       state.loupeActive = !state.loupeActive;
       syncAllControlsFromState();
@@ -2410,6 +3261,7 @@
 
     caliperBtnRef = el('button', 'cs3d-pill-btn', 'Caliper (µm)');
     caliperBtnRef.id = 'cs3dCaliperBtn'; caliperBtnRef.type = 'button';
+    caliperBtnRef.title = 'Click two points on canvas to measure physical feature distance in µm / mils';
     caliperBtnRef.addEventListener('click', function () {
       state.caliperActive = !state.caliperActive;
       if (state.caliperActive && state.caliperPts.length === 0) {
@@ -2424,6 +3276,7 @@
 
     quadBtnRef = el('button', 'cs3d-pill-btn', 'TM 2030 Quadrants');
     quadBtnRef.id = 'cs3dQuadrantBtn'; quadBtnRef.type = 'button';
+    quadBtnRef.title = 'Overlay MIL-STD-883 TM 2030 Figure 2030-1 4-quadrant die-attach bisection percentages';
     quadBtnRef.addEventListener('click', function () {
       state.showQuadrants = !state.showQuadrants;
       syncAllControlsFromState();
@@ -2433,6 +3286,7 @@
 
     uvBtnRef = el('button', 'cs3d-pill-btn', '365 nm UV Full');
     uvBtnRef.id = 'cs3dUvToggleBtn'; uvBtnRef.type = 'button';
+    uvBtnRef.title = 'Expand 365 nm UV fluorescence section to full stage width';
     uvBtnRef.addEventListener('click', function () {
       state.uvOnlyMode = !state.uvOnlyMode;
       syncAllControlsFromState();
@@ -2442,6 +3296,7 @@
 
     bubblesBtnRef = el('button', 'cs3d-pill-btn', 'Surface Bubbles');
     bubblesBtnRef.id = 'cs3dBubblesBtn'; bubblesBtnRef.type = 'button';
+    bubblesBtnRef.title = 'Inject adhered tank surface micro-bubbles onto package FSE (artifact training)';
     bubblesBtnRef.addEventListener('click', function () {
       state.surfaceBubbles = !state.surfaceBubbles;
       syncAllControlsFromState();
@@ -2451,6 +3306,7 @@
 
     warpBtnRef = el('button', 'cs3d-pill-btn', 'Pkg Warpage');
     warpBtnRef.id = 'cs3dWarpBtn'; warpBtnRef.type = 'button';
+    warpBtnRef.title = 'Simulate thermally warped package bow that pushes edges out of a flat gate';
     warpBtnRef.addEventListener('click', function () {
       state.packageWarpage = !state.packageWarpage;
       syncAllControlsFromState();
@@ -2460,6 +3316,7 @@
 
     dyeChemBtnRef = el('button', 'cs3d-pill-btn', 'Dye: EpoDye Green');
     dyeChemBtnRef.id = 'cs3dDyeChemBtn'; dyeChemBtnRef.type = 'button';
+    dyeChemBtnRef.title = 'Toggle between EpoDye Fluorescent UV Green and Rhodamine Solvent Red Dye';
     dyeChemBtnRef.addEventListener('click', function () {
       state.dyeChem = state.dyeChem === 'epodye_green' ? 'rhodamine_red' : 'epodye_green';
       syncAllControlsFromState();
@@ -2467,8 +3324,69 @@
     });
     actionRow.appendChild(dyeChemBtnRef);
 
+    surfFollowBtnRef = el('button', 'cs3d-pill-btn', 'Surface Follower');
+    surfFollowBtnRef.id = 'cs3dSurfFollowBtn'; surfFollowBtnRef.type = 'button';
+    surfFollowBtnRef.title = 'Lock acquisition gate dynamically to package front-surface curvature to eliminate warpage clipping';
+    surfFollowBtnRef.addEventListener('click', function () {
+      state.surfaceFollower = !state.surfaceFollower;
+      syncAllControlsFromState();
+      render();
+    });
+    actionRow.appendChild(surfFollowBtnRef);
+
+    roiBtnRef = el('button', 'cs3d-pill-btn', 'ROI Void %');
+    roiBtnRef.id = 'cs3dRoiBtn'; roiBtnRef.type = 'button';
+    roiBtnRef.title = 'Enable draggable ROI quantification box computing TM 2030 Total, Single, Corner & Quadrant %';
+    roiBtnRef.addEventListener('click', function () {
+      state.roiActive = !state.roiActive;
+      if (state.roiActive && state.viewMode !== 'c_scan' && state.viewMode !== 't_scan') {
+        state.viewMode = 'c_scan';
+      }
+      syncAllControlsFromState();
+      render();
+    });
+    actionRow.appendChild(roiBtnRef);
+
+    reflowDeltaBtnRef = el('button', 'cs3d-pill-btn', 'T0→T1 Reflow Δ');
+    reflowDeltaBtnRef.id = 'cs3dReflowDeltaBtn'; reflowDeltaBtnRef.type = 'button';
+    reflowDeltaBtnRef.title = 'Highlight J-STD-020F pre-reflow T0 core (cyan) vs post-3× reflow T1 growth (crimson)';
+    reflowDeltaBtnRef.addEventListener('click', function () {
+      state.reflowDeltaActive = !state.reflowDeltaActive;
+      if (state.reflowDeltaActive && state.viewMode !== 'c_scan') {
+        state.viewMode = 'c_scan';
+      }
+      syncAllControlsFromState();
+      render();
+    });
+    actionRow.appendChild(reflowDeltaBtnRef);
+
+    uploadBtnRef = el('button', 'cs3d-pill-btn', 'Upload Lab Scan');
+    uploadBtnRef.id = 'cs3dUploadImgBtn'; uploadBtnRef.type = 'button';
+    uploadBtnRef.title = 'Load a real PNG/JPG microscope or C-SAM image locally offline for ROI quantification & calipering';
+    uploadInputRef = document.createElement('input');
+    uploadInputRef.id = 'cs3dUploadImgInput';
+    uploadInputRef.type = 'file';
+    uploadInputRef.accept = 'image/*';
+    uploadInputRef.style.display = 'none';
+    uploadBtnRef.addEventListener('click', function () { uploadInputRef.click(); });
+    actionRow.appendChild(uploadBtnRef);
+    actionRow.appendChild(uploadInputRef);
+
+    clearUploadBtnRef = el('button', 'cs3d-btn-sec', 'Clear Scan');
+    clearUploadBtnRef.id = 'cs3dClearUploadBtn'; clearUploadBtnRef.type = 'button';
+    clearUploadBtnRef.style.display = 'none';
+    clearUploadBtnRef.addEventListener('click', function () {
+      state.customScanImg = null;
+      state.customScanName = '';
+      if (uploadInputRef) uploadInputRef.value = '';
+      syncAllControlsFromState();
+      render();
+    });
+    actionRow.appendChild(clearUploadBtnRef);
+
     var blindBtn = el('button', 'cs3d-btn-sec', 'Blind C-SAM Audit');
     blindBtn.id = 'cs3dBlindBtn'; blindBtn.type = 'button';
+    blindBtn.title = 'Practice unknown lot PASS/REJECT disposition without scenario labels';
     blindBtn.addEventListener('click', function () {
       state.blindActive = !state.blindActive;
       state.blindFeedback = '';
@@ -2499,16 +3417,198 @@
     });
     actionRow.appendChild(expCsvBtn);
 
+    var expPngBtn = el('button', 'cs3d-btn-sec', 'Export PNG');
+    expPngBtn.id = 'cs3dExportPngBtn'; expPngBtn.type = 'button';
+    expPngBtn.title = 'Save annotated high-resolution canvas view as PNG snapshot';
+    expPngBtn.addEventListener('click', function () {
+      downloadCanvasPng('csam-lab-snapshot.png');
+    });
+    actionRow.appendChild(expPngBtn);
+
     stageCard.appendChild(actionRow);
+
+    // Sub-bar 1: Multi-Depth VRM Z-Stack Pills + Console Detection Mode Strip
+    var vrmDetBar = el('div', 'cs3d-subbar');
+    var vrmGroup = el('div', 'cs3d-vrm-bar');
+    vrmGroup.style.cssText = 'margin:0;padding:0;border:none;background:none;';
+    vrmGroup.appendChild(el('span', 'cs3d-subbar-lbl', 'VRM Z-Stack:'));
+    [
+      ['fse_top', 'cs3dVrmFseBtn', 'FSE 14%', 14],
+      ['wire_sweep', 'cs3dVrmWiresBtn', 'Wires 30%', 30],
+      ['die_face', 'cs3dVrmDieBtn', 'Die 48%', 48],
+      ['die_attach', 'cs3dVrmAttachBtn', 'Attach 66%', 66],
+      ['backwall_bga', 'cs3dVrmBackBtn', 'Back 84%', 84]
+    ].forEach(function (vp) {
+      var vb = el('button', 'cs3d-pill-btn', vp[2]);
+      vb.id = vp[1]; vb.type = 'button';
+      vb.title = 'Jump electronic TOF gate to ' + vp[2] + ' VRM depth slice [[ / ] keys]';
+      vb.addEventListener('click', function () {
+        state.gateStartPct = clamp(vp[3] - Math.round(state.gateWidthPct * 0.5), 10, 86);
+        if (state.viewMode !== 'c_scan' && state.viewMode !== 'b_scan') {
+          state.viewMode = 'c_scan';
+        }
+        syncAllControlsFromState();
+        render();
+      });
+      vrmBtnRefs[vp[0]] = vb;
+      vrmGroup.appendChild(vb);
+    });
+    vrmDetBar.appendChild(vrmGroup);
+
+    var detGroup = el('div', 'cs3d-det-bar');
+    detGroup.style.cssText = 'margin:0 0 0 auto;padding:0;border:none;background:none;';
+    detGroup.appendChild(el('span', 'cs3d-subbar-lbl', 'Detect:'));
+    [
+      ['phase', 'cs3dDetPhaseBtn', 'Phase ±R', 'Bipolar signed phase map (+R solid / −R air inversion)'],
+      ['amp', 'cs3dDetAmpBtn', 'Amp |RF|', 'Full-wave magnitude map (metal, polyimide & voids all bright)'],
+      ['peak_pos', 'cs3dDetPosBtn', 'Peak +R', 'Positive-only gating highlighting high-Z Si/Cu'],
+      ['peak_neg', 'cs3dDetNegBtn', 'Peak −R', 'Negative-only rectifier isolating 180° air delaminations']
+    ].forEach(function (dm) {
+      var db = el('button', 'cs3d-pill-btn', dm[2]);
+      db.id = dm[1]; db.type = 'button'; db.title = dm[3];
+      db.addEventListener('click', function () {
+        state.detectionMode = dm[0];
+        if (state.viewMode === '3d_tank' || state.viewMode === 'dye_confirm') {
+          state.viewMode = 'c_scan';
+        }
+        syncAllControlsFromState();
+        render();
+      });
+      detBtnRefs[dm[0]] = db;
+      detGroup.appendChild(db);
+    });
+    vrmDetBar.appendChild(detGroup);
+    stageCard.appendChild(vrmDetBar);
+
+    // Sub-bar 2: Interactive ROI Void % Quantifier & Real Lab Scan Calibration Bar
+    roiBarRef = el('div', 'cs3d-roi-bar');
+    roiBarRef.id = 'cs3dRoiBar';
+    roiBarRef.style.display = 'none';
+    var roiLblGrp = el('span', 'cs3d-label-group');
+    roiLblGrp.appendChild(el('span', 'cs3d-subbar-lbl', 'ROI Void Thresh:'));
+    roiLblGrp.appendChild(buildTooltipBtn('roiThreshPct'));
+    roiBarRef.appendChild(roiLblGrp);
+    roiThreshSlRef = document.createElement('input');
+    roiThreshSlRef.id = 'cs3dRoiThreshSlider';
+    roiThreshSlRef.type = 'range';
+    roiThreshSlRef.min = '5'; roiThreshSlRef.max = '90'; roiThreshSlRef.step = '5';
+    roiThreshSlRef.value = String(state.roiThreshPct);
+    var roiTipM = Data.CSAM_CONTROL_TOOLTIPS && Data.CSAM_CONTROL_TOOLTIPS.roiThreshPct;
+    if (roiTipM) roiThreshSlRef.title = roiTipM.title + ' — ' + roiTipM.impact;
+    roiThreshValRef = el('span', 'cs3d-val-pill', state.roiThreshPct + '%');
+    roiThreshSlRef.addEventListener('input', function () {
+      state.roiThreshPct = Number(roiThreshSlRef.value);
+      syncAllControlsFromState();
+      renderCanvas(Data.evaluateCsamInspection(state));
+    });
+    roiBarRef.appendChild(roiThreshSlRef);
+    roiBarRef.appendChild(roiThreshValRef);
+
+    roiBarRef.appendChild(el('span', 'cs3d-subbar-lbl', 'FOV (µm):'));
+    scaleUmInpRef = document.createElement('input');
+    scaleUmInpRef.id = 'cs3dScaleUmInput';
+    scaleUmInpRef.className = 'cs3d-mini-input';
+    scaleUmInpRef.type = 'number';
+    scaleUmInpRef.min = '200'; scaleUmInpRef.max = '25000'; scaleUmInpRef.step = '100';
+    scaleUmInpRef.value = String(state.customFovUm);
+    scaleUmInpRef.title = 'Calibrate horizontal scan width in micrometers (µm) for scale bar & caliper';
+    scaleUmInpRef.addEventListener('input', function () {
+      state.customFovUm = clamp(Number(scaleUmInpRef.value) || 4000, 200, 25000);
+      renderCanvas(Data.evaluateCsamInspection(state));
+    });
+    roiBarRef.appendChild(scaleUmInpRef);
+
+    roiReadoutRef = el('span', 'cs3d-roi-readout', 'Drag box on C-Scan / T-Scan for TM 2030 ROI quantification.');
+    roiReadoutRef.id = 'cs3dRoiReadout';
+    roiBarRef.appendChild(roiReadoutRef);
+    stageCard.appendChild(roiBarRef);
+
+    // Sub-bar 3: Metallographic Polish-Plane Scrubber (shown on Dye Cross-Section mode)
+    polishBarRef = el('div', 'cs3d-polish-bar');
+    polishBarRef.id = 'cs3dPolishBar';
+    polishBarRef.style.display = 'none';
+    var polLblGrp = el('span', 'cs3d-label-group');
+    polLblGrp.appendChild(el('span', 'cs3d-subbar-lbl', 'Grind / Polish Y-Plane:'));
+    polLblGrp.appendChild(buildTooltipBtn('polishPlanePct'));
+    polishBarRef.appendChild(polLblGrp);
+    polishSlRef = document.createElement('input');
+    polishSlRef.id = 'cs3dPolishSlider';
+    polishSlRef.type = 'range';
+    polishSlRef.min = '0'; polishSlRef.max = '100'; polishSlRef.step = '2';
+    polishSlRef.value = String(state.polishPlanePct);
+    var polTipM = Data.CSAM_CONTROL_TOOLTIPS && Data.CSAM_CONTROL_TOOLTIPS.polishPlanePct;
+    if (polTipM) polishSlRef.title = polTipM.title + ' — ' + polTipM.impact;
+    polishValRef = el('span', 'cs3d-val-pill', 'Die Center Target (50%)');
+    polishValRef.id = 'cs3dPolishVal';
+    polishSlRef.addEventListener('input', function () {
+      state.polishPlanePct = Number(polishSlRef.value);
+      syncAllControlsFromState();
+      render();
+    });
+    polishBarRef.appendChild(polishSlRef);
+    polishBarRef.appendChild(polishValRef);
+    stageCard.appendChild(polishBarRef);
+
+    // Sub-bar 4: Interactive IPC-TM-650 2.4.53 BGA Dye & Pull Crack-Type Grader
+    bgaBarRef = el('div', 'cs3d-bga-bar');
+    bgaBarRef.id = 'cs3dBgaGraderBar';
+    bgaBarRef.style.display = 'none';
+    bgaBallPillRef = el('span', 'cs3d-val-pill', 'Ball A1 (Corner)');
+    bgaBallPillRef.id = 'cs3dBgaBallPill';
+    bgaBarRef.appendChild(bgaBallPillRef);
+
+    bgaTypeSelRef = document.createElement('select');
+    bgaTypeSelRef.id = 'cs3dBgaTypeSelect';
+    bgaTypeSelRef.className = 'cs3d-mini-input';
+    Data.BGA_DYE_FRACTURE_TYPES.forEach(function (ft) {
+      var op = document.createElement('option');
+      op.value = String(ft.type);
+      op.textContent = ft.shortLabel;
+      bgaTypeSelRef.appendChild(op);
+    });
+    bgaTypeSelRef.addEventListener('change', function () {
+      var ball = state.bgaGrid.find(function (b) { return b.id === state.selectedBgaBallId; });
+      if (ball) ball.fractureType = Number(bgaTypeSelRef.value) || 3;
+      syncAllControlsFromState();
+      renderCanvas(Data.evaluateCsamInspection(state));
+    });
+    bgaBarRef.appendChild(bgaTypeSelRef);
+
+    bgaCovSelRef = document.createElement('select');
+    bgaCovSelRef.id = 'cs3dBgaCovSelect';
+    bgaCovSelRef.className = 'cs3d-mini-input';
+    [0, 25, 50, 75, 100].forEach(function (cov) {
+      var op = document.createElement('option');
+      op.value = String(cov);
+      op.textContent = cov + '% Dye';
+      bgaCovSelRef.appendChild(op);
+    });
+    bgaCovSelRef.addEventListener('change', function () {
+      var ball = state.bgaGrid.find(function (b) { return b.id === state.selectedBgaBallId; });
+      if (ball) ball.dyePct = Number(bgaCovSelRef.value) || 0;
+      syncAllControlsFromState();
+      renderCanvas(Data.evaluateCsamInspection(state));
+    });
+    bgaBarRef.appendChild(bgaCovSelRef);
+
+    bgaSummaryRef = el('span', 'cs3d-roi-readout', '');
+    bgaSummaryRef.id = 'cs3dBgaSummary';
+    bgaBarRef.appendChild(bgaSummaryRef);
+    stageCard.appendChild(bgaBarRef);
 
     // Split-Screen Golden Wipe Bar
     compareBarRef = el('div', 'cs3d-compare-bar');
     compareBarRef.id = 'cs3dCompareBar';
-    compareBarRef.appendChild(el('span', null, 'Golden Known-Good Wipe:'));
+    var cmpLblGrp = el('span', 'cs3d-label-group');
+    cmpLblGrp.appendChild(el('span', null, 'Golden Known-Good Wipe:'));
+    cmpLblGrp.appendChild(buildTooltipBtn('compareSplitPct'));
+    compareBarRef.appendChild(cmpLblGrp);
     compareSlRef = document.createElement('input');
     compareSlRef.id = 'cs3dCompareSlider';
     compareSlRef.type = 'range';
     compareSlRef.min = '5'; compareSlRef.max = '95'; compareSlRef.value = String(state.compareSplitPct);
+    var cmpTipM = Data.CSAM_CONTROL_TOOLTIPS && Data.CSAM_CONTROL_TOOLTIPS.compareSplitPct;
+    if (cmpTipM) compareSlRef.title = cmpTipM.title + ' — ' + cmpTipM.impact;
     compareSlRef.addEventListener('input', function () {
       state.compareSplitPct = Number(compareSlRef.value);
       syncAllControlsFromState();
@@ -2557,9 +3657,15 @@
     ctx = canvas.getContext('2d');
     canvasWrap.appendChild(canvas);
     stageCard.appendChild(canvasWrap);
+
+    var kbdBar = el('div', 'cs3d-kbd-bar');
+    kbdBar.appendChild(el('span', null, 'Keys: [1–5] Views · [[ / ]] Step VRM Plane · [L] 2.5× Loupe · [G] Golden Wipe · [A] Auto-Tune'));
+    kbdBar.appendChild(el('span', null, 'Tip: Hover or click any (?) icon for Acoustic Physics & Pros/Cons'));
+    stageCard.appendChild(kbdBar);
+
     leftCol.appendChild(stageCard);
 
-    // Synchronized Live RF A-Scan / Envelope / FFT Oscilloscope Card
+    // Synchronized Live RF A-Scan / Envelope / FFT / Line Profile Oscilloscope Card
     var oscCard = el('div', 'cs3d-ascan-card');
     var oscHead = el('div', 'cs3d-ascan-head');
     oscHead.appendChild(el('strong', null, 'LIVE SYNCHRONIZED A-SCAN RF OSCILLOSCOPE'));
@@ -2599,7 +3705,8 @@
     [
       ['rf', 'cs3dOscModeRf', 'RF Bipolar'],
       ['env', 'cs3dOscModeEnv', 'Rectified Env'],
-      ['fft', 'cs3dOscModeFft', 'FFT Spectrum MHz']
+      ['fft', 'cs3dOscModeFft', 'FFT Spectrum MHz'],
+      ['profile', 'cs3dOscModeProfile', 'Line Profile']
     ].forEach(function (om) {
       var ob = el('button', 'cs3d-pill-btn', om[2]);
       ob.id = om[1]; ob.type = 'button';
@@ -2623,22 +3730,64 @@
     oscCard.appendChild(oscCtrlRow);
 
     ascanSvgRef = svgEl('svg', { id: 'cs3dAScanSvg', class: 'cs3d-ascan-svg', viewBox: '0 0 480 158' });
+    ascanSvgRef.addEventListener('pointermove', function (e) {
+      var r = ascanSvgRef.getBoundingClientRect();
+      var xSvg = ((e.clientX - r.left) / Math.max(1, r.width)) * 480;
+      state.ascanHoverPct = clamp(((xSvg - 32) / (480 - 64)) * 100, 0, 100);
+      renderAScanSvg(Data.evaluateCsamInspection(state));
+    });
+    ascanSvgRef.addEventListener('pointerleave', function () {
+      if (state.ascanHoverPct !== null) {
+        state.ascanHoverPct = null;
+        renderAScanSvg(Data.evaluateCsamInspection(state));
+      }
+    });
     oscCard.appendChild(ascanSvgRef);
     leftCol.appendChild(oscCard);
     workspace.appendChild(leftCol);
 
-    // RIGHT COLUMN: Inspection Setup Controls + KPIs + Verdict
+    // RIGHT COLUMN: Preset Loader + Inspection Setup Controls + KPIs + Verdict
     var rightCol = el('aside', 'cs3d-panel');
 
-    var makeField = function (lblText, inputNode, valNode) {
+    var makeField = function (lblText, inputNode, valNode, tooltipKey, extraNode) {
       var w = el('label', 'cs3d-field');
-      var top = el('div', valNode ? 'cs3d-slider-head' : null);
-      top.appendChild(el('span', null, lblText));
+      var top = el('div', (valNode || tooltipKey) ? 'cs3d-slider-head' : null);
+      if (tooltipKey) {
+        var grp = el('span', 'cs3d-label-group');
+        grp.appendChild(el('span', null, lblText));
+        grp.appendChild(buildTooltipBtn(tooltipKey));
+        top.appendChild(grp);
+      } else {
+        top.appendChild(el('span', null, lblText));
+      }
       if (valNode) top.appendChild(valNode);
       w.appendChild(top);
       w.appendChild(inputNode);
+      if (extraNode) w.appendChild(extraNode);
       return w;
     };
+
+    // Quick FA Case Study Presets Selector
+    var presetBox = el('div', 'cs3d-preset-box');
+    presetSelRef = document.createElement('select');
+    presetSelRef.id = 'cs3dPresetSelect';
+    presetSelRef.title = 'Load curated real-world FA inspection scenarios with optimal C-SAM machine parameters';
+    var defPresetOp = document.createElement('option');
+    defPresetOp.value = '';
+    defPresetOp.textContent = '— Load Guided FA Case Study (7) —';
+    presetSelRef.appendChild(defPresetOp);
+    (Data.CSAM_LAB_PRESETS || []).forEach(function (pr) {
+      var op = document.createElement('option');
+      op.value = pr.id;
+      op.textContent = pr.label;
+      presetSelRef.appendChild(op);
+    });
+    presetSelRef.addEventListener('change', function () {
+      var picked = (Data.CSAM_LAB_PRESETS || []).find(function (p) { return p.id === presetSelRef.value; });
+      if (picked) applyDemoPreset(picked);
+    });
+    presetBox.appendChild(makeField('Quick FA Case Study Loader', presetSelRef));
+    rightCol.appendChild(presetBox);
 
     commSelRef = document.createElement('select');
     commSelRef.id = 'cs3dCommoditySelect';
@@ -2680,8 +3829,9 @@
     palSelRef = document.createElement('select');
     palSelRef.id = 'cs3dPaletteSelect';
     [
-      ['phase_red', 'Phase Polarity (Crimson -R / Ice +R)'],
-      ['grayscale', 'Classic Acoustic Grayscale'],
+      ['phase_red', 'Sonoscan Grayscale + Crimson (-R) / (+R)'],
+      ['grayscale', 'Classic Acoustic B&W Polarity'],
+      ['sonoscan_rainbow', 'Sonoscan Spectral Rainbow'],
       ['ironbow', 'Ironbow Thermal Acoustic'],
       ['tof_depth', 'Time-of-Flight (TOF) Depth Map']
     ].forEach(function (o) {
@@ -2703,35 +3853,44 @@
     sideRow.appendChild(sideBackBtnRef);
     rightCol.appendChild(sideRow);
 
-    function makeRangeControl(id, lbl, min, max, step, val, unitStr, onInput) {
+    function makeRangeControl(id, lbl, min, max, step, val, unitStr, onInput, tooltipKey, extraNode) {
       var inp = document.createElement('input');
       inp.id = id; inp.type = 'range';
       inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(val);
+      var meta = tooltipKey && Data.CSAM_CONTROL_TOOLTIPS && Data.CSAM_CONTROL_TOOLTIPS[tooltipKey];
+      if (meta) {
+        inp.title = meta.title + ' — ' + meta.impact + ' Rule: ' + meta.bestPractice;
+      }
       var vSpan = el('span', 'cs3d-val-pill', (unitStr === '+' ? '+' : '') + val + (unitStr === '+' ? ' dB' : ' ' + unitStr));
       inp.addEventListener('input', function () {
         onInput(Number(inp.value));
         syncAllControlsFromState();
         render();
       });
-      return { wrap: makeField(lbl, inp, vSpan), input: inp, valEl: vSpan };
+      return { wrap: makeField(lbl, inp, vSpan, tooltipKey, extraNode), input: inp, valEl: vSpan };
     }
 
-    var cFreq = makeRangeControl('cs3dFreqSlider', 'Transducer Center Freq', 15, 230, 5, state.freqMhz, 'MHz', function (v) { state.freqMhz = v; });
+    freqHintRef = el('div', 'cs3d-freq-hint is-optimal', '');
+    freqHintRef.id = 'cs3dFreqTradeHint';
+    var cFreq = makeRangeControl('cs3dFreqSlider', 'Transducer Center Freq', 15, 230, 5, state.freqMhz, 'MHz', function (v) { state.freqMhz = v; }, 'freqMhz', freqHintRef);
     freqSlRef = cFreq.input; freqValRef = cFreq.valEl; rightCol.appendChild(cFreq.wrap);
 
-    var cGateS = makeRangeControl('cs3dGateStartSlider', 'Electronic Gate Start (TOF)', 10, 86, 1, state.gateStartPct, '%', function (v) { state.gateStartPct = v; });
+    var cFocusZ = makeRangeControl('cs3dFocusZSlider', 'Z-Axis Focus Sweep (Water Offset)', -1.5, 1.5, 0.1, state.focusOffsetMm, 'mm', function (v) { state.focusOffsetMm = v; }, 'focusOffsetMm');
+    focusZSlRef = cFocusZ.input; focusZValRef = cFocusZ.valEl; rightCol.appendChild(cFocusZ.wrap);
+
+    var cGateS = makeRangeControl('cs3dGateStartSlider', 'Electronic Gate Start (TOF)', 10, 86, 1, state.gateStartPct, '%', function (v) { state.gateStartPct = v; }, 'gateStartPct');
     gateStartSlRef = cGateS.input; gateStartValRef = cGateS.valEl; rightCol.appendChild(cGateS.wrap);
 
-    var cGateW = makeRangeControl('cs3dGateWidthSlider', 'Gate Width', 4, 32, 1, state.gateWidthPct, '%', function (v) { state.gateWidthPct = v; });
+    var cGateW = makeRangeControl('cs3dGateWidthSlider', 'Gate Width', 4, 32, 1, state.gateWidthPct, '%', function (v) { state.gateWidthPct = v; }, 'gateWidthPct');
     gateWidthSlRef = cGateW.input; gateWidthValRef = cGateW.valEl; rightCol.appendChild(cGateW.wrap);
 
-    var cGain = makeRangeControl('cs3dGainSlider', 'Receiver Gain', 0, 42, 1, state.gainDb, '+', function (v) { state.gainDb = v; });
+    var cGain = makeRangeControl('cs3dGainSlider', 'Receiver Gain', 0, 42, 1, state.gainDb, '+', function (v) { state.gainDb = v; }, 'gainDb');
     gainSlRef = cGain.input; gainValRef = cGain.valEl; rightCol.appendChild(cGain.wrap);
 
-    var cScan = makeRangeControl('cs3dScanlineYSlider', 'B-Scan Cross-Section Line Y', 10, 90, 2, state.scanlineY, '%', function (v) { state.scanlineY = v; });
+    var cScan = makeRangeControl('cs3dScanlineYSlider', 'B-Scan Cross-Section Line Y', 10, 90, 2, state.scanlineY, '%', function (v) { state.scanlineY = v; }, 'scanlineY');
     scanSlRef = cScan.input; scanValRef = cScan.valEl; rightCol.appendChild(cScan.wrap);
 
-    var cSoak = makeRangeControl('cs3dSoakSlider', 'DI Water Tank Soak Time (Ingress Decay)', 0, 45, 5, state.soakMinutes, 'min', function (v) { state.soakMinutes = v; });
+    var cSoak = makeRangeControl('cs3dSoakSlider', 'DI Water Tank Soak Time (Ingress Decay)', 0, 45, 5, state.soakMinutes, 'min', function (v) { state.soakMinutes = v; }, 'soakMinutes');
     soakSlRef = cSoak.input; soakValRef = cSoak.valEl; rightCol.appendChild(cSoak.wrap);
 
     kpiGridRef = el('div', 'cs3d-kpi-grid');
@@ -2744,6 +3903,7 @@
 
     workspace.appendChild(rightCol);
     rootEl.appendChild(workspace);
+    rootEl.appendChild(tooltipPopRef);
 
     // BOTTOM SECTION: 6-Tab Interactive Mastery Hub
     guideHostRef = el('section', 'cs3d-guide-panel');
@@ -2751,7 +3911,57 @@
     rootEl.appendChild(guideHostRef);
 
     // -------------------------------------------------------------------------
-    // POINTER INTERACTION (3D Orbit/Zoom, Canvas Probe Click, Loupe Track, Caliper)
+    // OFFLINE REAL MICROSCOPE SCAN LOADER (FILE INPUT & CANVAS DRAG-AND-DROP)
+    // -------------------------------------------------------------------------
+    function loadCustomScanDataUrl(dataUrl, filename) {
+      if (!dataUrl || typeof Image === 'undefined') return;
+      var img = new Image();
+      img.onload = function () {
+        state.customScanImg = img;
+        state.customScanName = filename || 'Lab Scan';
+        if (state.viewMode !== 'c_scan' && state.viewMode !== 't_scan') {
+          state.viewMode = 'c_scan';
+        }
+        state.roiActive = true;
+        syncAllControlsFromState();
+        render();
+      };
+      img.src = dataUrl;
+    }
+
+    function loadCustomScanFile(file) {
+      if (!file || typeof FileReader === 'undefined') return;
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        if (ev.target && ev.target.result) {
+          loadCustomScanDataUrl(String(ev.target.result), file.name);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    if (uploadInputRef) {
+      uploadInputRef.addEventListener('change', function () {
+        if (uploadInputRef.files && uploadInputRef.files[0]) {
+          loadCustomScanFile(uploadInputRef.files[0]);
+        }
+      });
+    }
+
+    canvas.addEventListener('dragover', function (e) {
+      e.preventDefault();
+    });
+
+    canvas.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var dt = e.dataTransfer;
+      if (dt && dt.files && dt.files[0]) {
+        loadCustomScanFile(dt.files[0]);
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // POINTER INTERACTION (3D Orbit/Zoom, ROI Drag, BGA Ball Select, Probe, Caliper)
     // -------------------------------------------------------------------------
     var dragging = false;
     var dragLastX = 0;
@@ -2770,12 +3980,42 @@
       dragLastX = e.clientX;
       dragLastY = e.clientY;
       dragMoved = 0;
+      if (state.roiActive && (state.viewMode === 'c_scan' || state.viewMode === 't_scan')) {
+        var pt = clientToCanvasNorm(e);
+        var sx = clamp((pt.x * LOGICAL_W - 62) / 696, 0.02, 0.98);
+        var sy = clamp((pt.y * LOGICAL_H - 54) / 398, 0.02, 0.98);
+        state.roiDragStart = { x: sx, y: sy };
+      } else {
+        state.roiDragStart = null;
+      }
     });
 
     canvas.addEventListener('pointermove', function (e) {
       var pt = clientToCanvasNorm(e);
       state.pointerNorm = pt;
-      if (dragging && state.viewMode === '3d_tank') {
+      var lxP = pt.x * LOGICAL_W;
+      var lyP = pt.y * LOGICAL_H;
+      var wasInside = state.pointerInsideScan;
+      state.pointerInsideScan = (state.viewMode === 'c_scan' || state.viewMode === 't_scan') && lxP >= 62 && lxP <= 758 && lyP >= 54 && lyP <= 452;
+
+      if (dragging && state.roiDragStart && (state.viewMode === 'c_scan' || state.viewMode === 't_scan')) {
+        var dxR = e.clientX - dragLastX;
+        var dyR = e.clientY - dragLastY;
+        dragMoved += Math.abs(dxR) + Math.abs(dyR);
+        dragLastX = e.clientX;
+        dragLastY = e.clientY;
+        if (dragMoved >= 8) {
+          var sx = clamp((pt.x * LOGICAL_W - 62) / 696, 0.02, 0.98);
+          var sy = clamp((pt.y * LOGICAL_H - 54) / 398, 0.02, 0.98);
+          state.roiBox = {
+            x0: Math.min(state.roiDragStart.x, sx),
+            y0: Math.min(state.roiDragStart.y, sy),
+            x1: Math.max(state.roiDragStart.x, sx),
+            y1: Math.max(state.roiDragStart.y, sy)
+          };
+          renderCanvas(Data.evaluateCsamInspection(state));
+        }
+      } else if (dragging && state.viewMode === '3d_tank') {
         var dx = e.clientX - dragLastX;
         var dy = e.clientY - dragLastY;
         dragMoved += Math.abs(dx) + Math.abs(dy);
@@ -2784,7 +4024,14 @@
         dragLastX = e.clientX;
         dragLastY = e.clientY;
         renderCanvas(Data.evaluateCsamInspection(state));
-      } else if (state.loupeActive || (state.caliperActive && state.caliperPts.length === 1)) {
+      } else if (state.loupeActive || (state.caliperActive && state.caliperPts.length === 1) || state.pointerInsideScan || wasInside) {
+        renderCanvas(Data.evaluateCsamInspection(state));
+      }
+    });
+
+    canvas.addEventListener('pointerleave', function () {
+      if (state.pointerInsideScan) {
+        state.pointerInsideScan = false;
         renderCanvas(Data.evaluateCsamInspection(state));
       }
     });
@@ -2792,8 +4039,35 @@
     canvas.addEventListener('pointerup', function (e) {
       var wasClick = dragMoved < 6;
       dragging = false;
+      state.roiDragStart = null;
       if (!wasClick) return;
       var pt = clientToCanvasNorm(e);
+
+      // Hit-test BGA Dye & Pull mirror balls when in BGA Dye mode
+      if (state.viewMode === 'dye_confirm' && getCommodityAndMode(state).mode.id === 'pbga_dye_and_pull_crater') {
+        var pxL = pt.x * LOGICAL_W;
+        var pyL = pt.y * LOGICAL_H;
+        var panelXs = [42, 432];
+        var hitBall = null;
+        panelXs.forEach(function (x0, pIdx) {
+          var isBoard = pIdx === 1;
+          state.bgaGrid.forEach(function (b) {
+            var dispCol = isBoard ? (4 - b.col) : b.col;
+            var bx = x0 + 56 + dispCol * 58;
+            var by = 46 + 70 + b.row * 56;
+            if (Math.hypot(pxL - bx, pyL - by) <= 24) {
+              hitBall = b.id;
+            }
+          });
+        });
+        if (hitBall) {
+          state.selectedBgaBallId = hitBall;
+          syncAllControlsFromState();
+          renderCanvas(Data.evaluateCsamInspection(state));
+          return;
+        }
+      }
+
       if (state.caliperActive) {
         if (state.caliperPts.length >= 2 || state.caliperPts.length === 0) {
           state.caliperPts = [pt];
@@ -2804,7 +4078,6 @@
         return;
       }
       if (state.viewMode === 'c_scan' || state.viewMode === 't_scan') {
-        // Normalize click within scan window (62..758, 54..452)
         var fx = clamp((pt.x * LOGICAL_W - 62) / 696, 0.05, 0.95);
         var fy = clamp((pt.y * LOGICAL_H - 54) / 398, 0.05, 0.95);
         state.probeNorm = { x: fx, y: fy };
@@ -2823,6 +4096,52 @@
       state.zoom = clamp(state.zoom + (e.deltaY < 0 ? 0.08 : -0.08), 0.70, 1.55);
       renderCanvas(Data.evaluateCsamInspection(state));
     }, { passive: false });
+
+    // Outside click & Keyboard Shortcuts
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', function (e) {
+        if (!tipState.pinned || !tooltipPopRef) return;
+        var tgt = e.target;
+        if (tooltipPopRef.contains(tgt) || (tgt && tgt.classList && tgt.classList.contains('cs3d-tip-btn'))) return;
+        hideControlTooltip(true);
+      });
+    }
+
+    root.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        hideControlTooltip(true);
+        return;
+      }
+      var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      var viewMap = { '1': '3d_tank', '2': 'c_scan', '3': 't_scan', '4': 'b_scan', '5': 'dye_confirm' };
+      if (viewMap[e.key]) {
+        state.viewMode = viewMap[e.key];
+        syncAllControlsFromState();
+        render();
+      } else if (e.key === '[' || e.key === ']') {
+        var planes = Data.VRM_DEPTH_PLANES || [];
+        var curP = Data.getVrmDepthPlane(state.gateStartPct + state.gateWidthPct * 0.5);
+        var idxP = Math.max(0, planes.findIndex(function (p) { return curP && p.id === curP.id; }));
+        var nextIdx = clamp(idxP + (e.key === ']' ? 1 : -1), 0, Math.max(0, planes.length - 1));
+        if (planes[nextIdx]) {
+          state.gateStartPct = clamp(planes[nextIdx].centerPct - Math.round(state.gateWidthPct * 0.5), 10, 86);
+          syncAllControlsFromState();
+          render();
+        }
+      } else if (e.key === 'l' || e.key === 'L') {
+        state.loupeActive = !state.loupeActive;
+        syncAllControlsFromState();
+        render();
+      } else if (e.key === 'g' || e.key === 'G') {
+        state.compareActive = !state.compareActive;
+        syncAllControlsFromState();
+        render();
+      } else if (e.key === 'a' || e.key === 'A') {
+        if (autoBtn) autoBtn.click();
+      }
+    });
 
     // Theme Sync via localStorage('dla-milspec-theme-v1')
     var themeBtn = document.getElementById('cs3dThemeToggle');
@@ -2862,7 +4181,8 @@
     return {
       getState: function () { return state; },
       render: render,
-      applyDemoPreset: applyDemoPreset
+      applyDemoPreset: applyDemoPreset,
+      loadCustomScanDataUrl: loadCustomScanDataUrl
     };
   }
 

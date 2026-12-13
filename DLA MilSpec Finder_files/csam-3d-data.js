@@ -1846,6 +1846,409 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // 1. MULTI-DEPTH VRM Z-STACK, DETECTION MODES & Z-AXIS FOCUS SWEEP PHYSICS
+  // ---------------------------------------------------------------------------
+  var VRM_DEPTH_PLANES = [
+    {
+      id: 'fse_top',
+      label: 'FSE Surface (14%)',
+      centerPct: 14,
+      minPct: 0,
+      maxPct: 21,
+      description: 'Water-to-package front surface echo, laser mark, and surface bubbles.'
+    },
+    {
+      id: 'wire_sweep',
+      label: 'Wire Sweep (30%)',
+      centerPct: 30,
+      minPct: 22,
+      maxPct: 39,
+      description: 'Upper mold compound, gold wire-bond arches, and encapsulation micro-voids.'
+    },
+    {
+      id: 'die_face',
+      label: 'Die Top (48%)',
+      centerPct: 48,
+      minPct: 40,
+      maxPct: 57,
+      description: 'Active silicon passivation, polyimide coat, C4 bump plane, and active-face delamination.'
+    },
+    {
+      id: 'die_attach',
+      label: 'Die Attach (66%)',
+      centerPct: 66,
+      minPct: 58,
+      maxPct: 75,
+      description: 'Copper paddle / ePAD / DBC attach bondline, corner voids, and sintered-Ag porosity.'
+    },
+    {
+      id: 'backwall_bga',
+      label: 'Backwall / BGA (84%)',
+      centerPct: 84,
+      minPct: 76,
+      maxPct: 100,
+      description: 'Package backwall echo, BGA solder ball array, and acoustic shadow blackout.'
+    }
+  ];
+
+  function getVrmDepthPlane(gateCenterPct) {
+    var g = clamp(Number(gateCenterPct !== undefined ? gateCenterPct : 48) || 48, 0, 100);
+    for (var i = 0; i < VRM_DEPTH_PLANES.length; i += 1) {
+      var p = VRM_DEPTH_PLANES[i];
+      if (g >= p.minPct && g <= p.maxPct) return p;
+    }
+    return VRM_DEPTH_PLANES[2];
+  }
+
+  var CSAM_DETECTION_MODES = [
+    {
+      id: 'phase',
+      label: 'Phase Polarity (±R)',
+      shortLabel: 'Phase ±R',
+      description: 'Bipolar signed acoustic impedance map (+R ice blue / −R crimson 180° phase inversion).'
+    },
+    {
+      id: 'amp',
+      label: 'Amplitude |RF|',
+      shortLabel: 'Amp |RF|',
+      description: 'Unipolar full-wave magnitude display: metal traces, polyimide, and air gaps all appear bright.'
+    },
+    {
+      id: 'peak_pos',
+      label: 'Peak Positive (+R)',
+      shortLabel: 'Peak +R',
+      description: 'Positive-only gating that emphasizes bonded high-Z silicon/copper while suppressing air voids.'
+    },
+    {
+      id: 'peak_neg',
+      label: 'Peak Negative (−R)',
+      shortLabel: 'Peak −R',
+      description: 'Negative-phase rectifier isolating 180° air-gap delaminations cleanly from solid interfaces.'
+    }
+  ];
+
+  function computeFocusDefocusMetrics(focusOffsetMm, freqMhz, materialId, focalLengthMm, apertureMm) {
+    var offset = clamp(Number(focusOffsetMm) || 0, -1.5, 1.5);
+    var mat = getMaterialById(materialId || 'emc');
+    var tx = computeTransducerMetrics(freqMhz || 50, focalLengthMm || 12.7, apertureMm || 6.35, mat.id, 1.0);
+    var snell = computeSnellFocusShift(Math.abs(offset), mat.id, focalLengthMm || 12.7, apertureMm || 6.35);
+    var dofMm = Math.max(0.08, tx.dofUm / 1000);
+    var defocusRatio = Math.abs(offset) / dofMm;
+    var psfBlurScale = roundTo(clamp(1 + 0.55 * defocusRatio, 1.0, 3.2), 2);
+    var ampFactor = roundTo(clamp(1 / Math.sqrt(1 + 0.45 * defocusRatio * defocusRatio), 0.35, 1.0), 3);
+
+    var highVelSolid = mat.id === 'silicon' || mat.id === 'alumina' || mat.id === 'batio3';
+    var sawFringeStrength = 0;
+    if (highVelSolid && offset > 0.12) {
+      sawFringeStrength = roundTo(clamp((offset - 0.12) * 0.45, 0, 0.55), 2);
+    } else if (offset > 0.25) {
+      sawFringeStrength = 0.06;
+    }
+
+    var status = Math.abs(offset) <= 0.12
+      ? 'OPTIMAL_WAIST'
+      : (sawFringeStrength >= 0.12 ? 'SAW_FRINGE_REGIME' : 'DEFOCUSED_BLUR');
+    var guidance = status === 'OPTIMAL_WAIST'
+      ? ('Focal waist aligned inside ' + mat.name + ' (DOF ±' + roundTo(dofMm * 500, 0) + ' µm).')
+      : (status === 'SAW_FRINGE_REGIME'
+          ? ('Rayleigh / leaky SAW fringes induced at ' + offset + ' mm positive defocus inside high-velocity ' + mat.name + ' (V(z) ripple contrast ' + Math.round(sawFringeStrength * 100) + '%).')
+          : ('Defocused beam waist (' + offset + ' mm water offset -> ' + snell.solidFocusDepthMm + ' mm solid shift): PSF widened ' + psfBlurScale + '×, peak amplitude attenuated to ' + Math.round(ampFactor * 100) + '%.'));
+
+    return {
+      focusOffsetMm: offset,
+      solidShiftMm: snell.solidFocusDepthMm,
+      dofMm: roundTo(dofMm, 3),
+      defocusRatio: roundTo(defocusRatio, 2),
+      psfBlurScale: psfBlurScale,
+      ampFactor: ampFactor,
+      sawFringeStrength: sawFringeStrength,
+      status: status,
+      guidance: guidance
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. ROI PIXEL-THRESHOLD VOID % QUANTIFIER (MIL-STD-883 TM 2030 FLOOD-FILL)
+  // ---------------------------------------------------------------------------
+  function quantifyRoiVoidMetrics(maskGrid, cols, rows, spaceTight) {
+    var c = Math.max(1, Math.floor(Number(cols) || 1));
+    var r = Math.max(1, Math.floor(Number(rows) || 1));
+    var totalPixels = c * r;
+    var visited = new Uint8Array(totalPixels);
+    var voidPixels = 0;
+    var largestCluster = 0;
+    var clusterCount = 0;
+    var qVoid = [0, 0, 0, 0];
+    var qTot = [0, 0, 0, 0];
+    var midC = Math.floor(c / 2);
+    var midR = Math.floor(r / 2);
+
+    var cornerC = Math.max(1, Math.floor(c * 0.25));
+    var cornerR = Math.max(1, Math.floor(r * 0.25));
+    var cornerVoidPx = [0, 0, 0, 0];
+    var cornerTotPx = cornerC * cornerR;
+
+    var x, y, idx;
+    for (y = 0; y < r; y += 1) {
+      for (x = 0; x < c; x += 1) {
+        idx = y * c + x;
+        var val = maskGrid && maskGrid[idx] ? 1 : 0;
+        var qi = (y < midR ? 0 : 2) + (x < midC ? 0 : 1);
+        qTot[qi] += 1;
+        if (val) {
+          voidPixels += 1;
+          qVoid[qi] += 1;
+        }
+        if (x < cornerC && y < cornerR && val) cornerVoidPx[0] += 1;
+        if (x >= c - cornerC && y < cornerR && val) cornerVoidPx[1] += 1;
+        if (x < cornerC && y >= r - cornerR && val) cornerVoidPx[2] += 1;
+        if (x >= c - cornerC && y >= r - cornerR && val) cornerVoidPx[3] += 1;
+      }
+    }
+
+    // Iterative 4-connected BFS/DFS for contiguous clusters
+    var stack = new Int32Array(totalPixels);
+    for (y = 0; y < r; y += 1) {
+      for (x = 0; x < c; x += 1) {
+        var startIdx = y * c + x;
+        if (!maskGrid || !maskGrid[startIdx] || visited[startIdx]) continue;
+        clusterCount += 1;
+        var sp = 0;
+        stack[sp++] = startIdx;
+        visited[startIdx] = 1;
+        var size = 0;
+        while (sp > 0) {
+          var cur = stack[--sp];
+          size += 1;
+          var cx = cur % c;
+          var cy = Math.floor(cur / c);
+          if (cx > 0 && maskGrid[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; stack[sp++] = cur - 1; }
+          if (cx + 1 < c && maskGrid[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; stack[sp++] = cur + 1; }
+          if (cy > 0 && maskGrid[cur - c] && !visited[cur - c]) { visited[cur - c] = 1; stack[sp++] = cur - c; }
+          if (cy + 1 < r && maskGrid[cur + c] && !visited[cur + c]) { visited[cur + c] = 1; stack[sp++] = cur + c; }
+        }
+        if (size > largestCluster) largestCluster = size;
+      }
+    }
+
+    var quadrants = [
+      roundTo((qVoid[0] / Math.max(1, qTot[0])) * 100, 1),
+      roundTo((qVoid[1] / Math.max(1, qTot[1])) * 100, 1),
+      roundTo((qVoid[2] / Math.max(1, qTot[2])) * 100, 1),
+      roundTo((qVoid[3] / Math.max(1, qTot[3])) * 100, 1)
+    ];
+    var totalVoidPct = roundTo((voidPixels / totalPixels) * 100, 1);
+    var singleVoidPct = roundTo((largestCluster / totalPixels) * 100, 1);
+    var cornerMaxPx = Math.max(cornerVoidPx[0], cornerVoidPx[1], cornerVoidPx[2], cornerVoidPx[3]);
+    var cornerVoidPct = roundTo((cornerMaxPx / Math.max(1, totalPixels * 0.25)) * 100 * (cornerTotPx / totalPixels) * 4, 1);
+    // Express corner void area directly as % of total ROI area (MIL-STD-883 TM 2030 §3.7b)
+    cornerVoidPct = roundTo((cornerMaxPx / totalPixels) * 100, 1);
+    var maxQuadrantVoidPct = Math.max(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+
+    var tm2030 = evaluateTm2030Criteria({
+      totalVoidPct: totalVoidPct,
+      singleVoidPct: singleVoidPct,
+      cornerVoidPct: cornerVoidPct,
+      maxQuadrantVoidPct: maxQuadrantVoidPct,
+      spaceTight: Boolean(spaceTight)
+    });
+
+    return {
+      totalPixels: totalPixels,
+      voidPixels: voidPixels,
+      totalVoidPct: totalVoidPct,
+      singleVoidPct: singleVoidPct,
+      cornerVoidPct: cornerVoidPct,
+      quadrants: quadrants,
+      maxQuadrantVoidPct: maxQuadrantVoidPct,
+      clusterCount: clusterCount,
+      tm2030: tm2030
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. J-STD-020F T0 (PRE-REFLOW) vs. T1 (POST-3X REFLOW) DELTA & DYE WORKFLOWS
+  // ---------------------------------------------------------------------------
+  function computeJstd020ReflowDelta(mode, specTier) {
+    var m = mode || {};
+    var tier = specTier || 'jstd020_qual';
+    if (m.isHealthy || m.artifactType === 'polyimide') {
+      return {
+        t0AreaPct: 1.5,
+        t1AreaPct: 1.9,
+        deltaGrowthPct: 0.4,
+        growthRatio: 0.2,
+        pass: true,
+        verdict: 'PASS — STABLE T0->T1 (Δ +0.4%)',
+        summary: 'T0 Pre-Reflow 1.5% -> T1 Post-3× Reflow 1.9% (Δ +0.4% <= 10% limit; 0% active die change).'
+      };
+    }
+    var t1AreaPct = Math.max(m.activeDieDelamPct || 0, m.leadframeDelamPct || 0, m.dieAttachTotalPct || 0, 12);
+    var isReflowNucleated = (m.activeDieDelamPct > 0) || Boolean(m.hasPopcornWingCrack) || (m.id && m.id.indexOf('flex') !== -1);
+    var t0AreaPct = roundTo(t1AreaPct * (isReflowNucleated ? 0.18 : 0.48), 1);
+    var deltaGrowthPct = roundTo(t1AreaPct - t0AreaPct, 1);
+    var growthRatio = roundTo(deltaGrowthPct / Math.max(1, t1AreaPct), 2);
+    var deltaCap = tier === 'nasa_pem_space' ? 5 : 10;
+    var pass = (m.activeDieDelamPct === 0) && !m.fullLengthSurfaceBreaking && !m.hasPopcornWingCrack && (deltaGrowthPct <= deltaCap) && (t1AreaPct <= 50);
+    var verdict = pass ? 'PASS — WITHIN J-STD-020F Δ LIMIT' : 'REJECT — EXCESSIVE T0->T1 REFLOW GROWTH';
+    return {
+      t0AreaPct: t0AreaPct,
+      t1AreaPct: roundTo(t1AreaPct, 1),
+      deltaGrowthPct: deltaGrowthPct,
+      growthRatio: growthRatio,
+      pass: pass,
+      verdict: verdict,
+      summary: 'T0 Baseline ' + t0AreaPct + '% -> T1 Post-Reflow ' + roundTo(t1AreaPct, 1) + '% (Δ +' + deltaGrowthPct + '% vs ≤' + deltaCap + '% limit).'
+    };
+  }
+
+  var BGA_DYE_FRACTURE_TYPES = [
+    { type: 1, label: 'Type 1 — PCB Pad Crater / Laminate Tear', shortLabel: 'Type 1 (Pad Crater)', color: '#f43f5e' },
+    { type: 2, label: 'Type 2 — PCB-Side IMC Brittle Fracture', shortLabel: 'Type 2 (PCB IMC)', color: '#fb923c' },
+    { type: 3, label: 'Type 3 — Bulk Solder Ductile Pull (Healthy)', shortLabel: 'Type 3 (Bulk Ductile)', color: '#34d399' },
+    { type: 4, label: 'Type 4 — Package-Side IMC / SMD Fracture', shortLabel: 'Type 4 (Pkg IMC)', color: '#facc15' },
+    { type: 5, label: 'Type 5 — Copper Trace / Microvia Fracture', shortLabel: 'Type 5 (Trace/Via)', color: '#c084fc' }
+  ];
+
+  function createDefaultBgaDyeGrid() {
+    var rows = ['A', 'B', 'C', 'D', 'E'];
+    var preset = {
+      A1: { fractureType: 1, dyePct: 100 },
+      A5: { fractureType: 4, dyePct: 75 },
+      E5: { fractureType: 1, dyePct: 100 },
+      E1: { fractureType: 2, dyePct: 50 },
+      B1: { fractureType: 4, dyePct: 25 }
+    };
+    var grid = [];
+    for (var r = 0; r < 5; r += 1) {
+      for (var c = 0; c < 5; c += 1) {
+        var id = rows[r] + String(c + 1);
+        var isCorner = (r === 0 || r === 4) && (c === 0 || c === 4);
+        var p = preset[id];
+        grid.push({
+          id: id,
+          row: r,
+          col: c,
+          isCorner: isCorner,
+          fractureType: p ? p.fractureType : 3,
+          dyePct: p ? p.dyePct : 0
+        });
+      }
+    }
+    return grid;
+  }
+
+  function evaluateBgaDyePullGrid(grid) {
+    var list = Array.isArray(grid) && grid.length ? grid : createDefaultBgaDyeGrid();
+    var totalBalls = list.length;
+    var dyedBallsCount = 0;
+    var critical100PctCount = 0;
+    var craterCount = 0;
+    var cornerDyedCount = 0;
+    var maxCoveragePct = 0;
+    var typeCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+
+    list.forEach(function (b) {
+      var cov = Number(b.dyePct || 0);
+      var ft = Number(b.fractureType || 3);
+      if (typeCounts[ft] !== undefined) typeCounts[ft] += 1;
+      if (cov > 0) {
+        dyedBallsCount += 1;
+        if (b.isCorner) cornerDyedCount += 1;
+        if (ft === 1) craterCount += 1;
+      }
+      if (cov >= 100) critical100PctCount += 1;
+      if (cov > maxCoveragePct) maxCoveragePct = cov;
+    });
+
+    var pass = dyedBallsCount === 0;
+    var verdict = pass ? 'PASS (0% Pre-Pull Dye)' : (critical100PctCount > 0 ? 'REJECT — 100% OPEN JOINT(S)' : 'REJECT — PARTIAL PRE-EXISTING CRACKS');
+    var summary = pass
+      ? '0/' + totalBalls + ' dyed pads (100% Type 3 ductile bulk solder pulls).'
+      : (dyedBallsCount + '/' + totalBalls + ' dyed balls · Max ' + maxCoveragePct + '% stain · ' + critical100PctCount + ' complete 100% opens · ' + craterCount + ' Type 1 craters · ' + cornerDyedCount + ' corners affected.');
+
+    return {
+      totalBalls: totalBalls,
+      dyedBallsCount: dyedBallsCount,
+      critical100PctCount: critical100PctCount,
+      craterCount: craterCount,
+      cornerDyedCount: cornerDyedCount,
+      maxCoveragePct: maxCoveragePct,
+      typeCounts: typeCounts,
+      pass: pass,
+      verdict: verdict,
+      summary: summary
+    };
+  }
+
+  function getPolishPlaneStage(polishPct) {
+    var p = clamp(Number(polishPct !== undefined ? polishPct : 50) || 0, 0, 100);
+    if (p <= 20) {
+      return {
+        polishPct: p,
+        zoneId: 'outer_emc',
+        label: 'Outer EMC / Lead Rim (' + p + '%)',
+        dieVisible: false,
+        wireHeelVisible: false,
+        buriedVoidVisible: false,
+        surfaceCrackVisible: true,
+        overGroundWarning: false,
+        guidance: 'Shallow plane before silicon edge: outer lead-to-EMC surface dye shows, but internal die-attach voids remain hidden deeper in Y.'
+      };
+    }
+    if (p <= 38) {
+      return {
+        polishPct: p,
+        zoneId: 'bond_heel',
+        label: 'Wire-Bond Heel Plane (' + p + '%)',
+        dieVisible: true,
+        wireHeelVisible: true,
+        buriedVoidVisible: false,
+        surfaceCrackVisible: true,
+        overGroundWarning: false,
+        guidance: 'Optimal plane for wedge/ball bond heel lift & peripheral stitch delamination inspection.'
+      };
+    }
+    if (p <= 65) {
+      return {
+        polishPct: p,
+        zoneId: 'die_center',
+        label: 'Die Center Target (' + p + '%)',
+        dieVisible: true,
+        wireHeelVisible: true,
+        buriedVoidVisible: true,
+        surfaceCrackVisible: true,
+        overGroundWarning: false,
+        guidance: 'On-target cross-section plane bisecting active silicon, Ag-epoxy die attach voids, and central delamination.'
+      };
+    }
+    if (p <= 84) {
+      return {
+        polishPct: p,
+        zoneId: 'far_heel',
+        label: 'Opposite Bond Heel (' + p + '%)',
+        dieVisible: true,
+        wireHeelVisible: true,
+        buriedVoidVisible: false,
+        surfaceCrackVisible: true,
+        overGroundWarning: false,
+        guidance: 'Far-side wire post & opposite lead finger exit plane; central voids already ground past.'
+      };
+    }
+    return {
+      polishPct: p,
+      zoneId: 'over_ground',
+      label: '⚠ OVER-GROUND PAST DIE (' + p + '%)',
+      dieVisible: false,
+      wireHeelVisible: false,
+      buriedVoidVisible: false,
+      surfaceCrackVisible: false,
+      overGroundWarning: true,
+      guidance: 'DESTRUCTIVE LOSS: Over-ground past target silicon die & defect horizon! Stop SiC wet grind early at C-SAM fiduciary coordinate.'
+    };
+  }
+
   function evaluateCsamInspection(state) {
     var s = state || {};
     var comm = getCommodityById(s.commodityId);
@@ -1856,13 +2259,24 @@
     var specTier = s.specTier || 'jstd020_qual';
     var soakMin = clamp(Number(s.soakMinutes !== undefined ? s.soakMinutes : 0), 0, 60);
     var realismTier = getRealismTier(s.defectIntensity);
+    var gateStartPct = s.gateStartPct !== undefined ? Number(s.gateStartPct) : mode.optimalGatePct - 6;
+    var gateWidthPct = s.gateWidthPct !== undefined ? Number(s.gateWidthPct) : 14;
+    var gateCenterPct = gateStartPct + gateWidthPct * 0.5;
+    var detectionMode = s.detectionMode || 'phase';
+    var surfaceFollower = Boolean(s.surfaceFollower);
+    var focusOffsetMm = s.focusOffsetMm !== undefined ? Number(s.focusOffsetMm) : 0;
+    var polishPlanePct = s.polishPlanePct !== undefined ? Number(s.polishPlanePct) : 50;
 
     var matUnderCap = comm.packageType === 'mlcc' ? 'batio3' : (comm.packageType === 'hermetic' ? 'alumina' : (comm.packageType === 'flipchip' ? 'silicon' : 'emc'));
     var depthMm = comm.packageType === 'flipchip' ? 0.55 : (comm.packageType === 'qfn_epad' ? 0.45 : (comm.packageType === 'power' ? 1.6 : 1.05));
     var txMetrics = computeTransducerMetrics(freqMhz, 12.7, 6.35, matUnderCap, depthMm);
     var snell = computeSnellFocusShift(depthMm / (getMaterialById(matUnderCap).velocityMs / 1480), matUnderCap, 12.7, 6.35);
+    var focusMetrics = computeFocusDefocusMetrics(focusOffsetMm, freqMhz, matUnderCap, 12.7, 6.35);
     var spectrum = computeRfSpectrum(freqMhz, matUnderCap, depthMm);
     var waterDecay = computeWaterIngressDecay(mode.artifactType === 'water_filled' ? Math.max(22, soakMin) : (mode.surfaceBreaking ? soakMin : 0), 2.0, matUnderCap);
+    var vrmPlane = getVrmDepthPlane(gateCenterPct);
+    var reflowDelta = computeJstd020ReflowDelta(mode, specTier);
+    var polishStage = getPolishPlaneStage(polishPlanePct);
 
     var ascan = synthesizeAScanWaveform({
       commodityId: comm.id,
@@ -1870,8 +2284,8 @@
       scanSide: scanSide,
       probeRegion: s.probeRegion || 'defect',
       freqMhz: freqMhz,
-      gateStartPct: s.gateStartPct !== undefined ? s.gateStartPct : mode.optimalGatePct - 6,
-      gateWidthPct: s.gateWidthPct !== undefined ? s.gateWidthPct : 14,
+      gateStartPct: gateStartPct,
+      gateWidthPct: gateWidthPct,
       gainDb: s.gainDb !== undefined ? s.gainDb : 18,
       soakMinutes: soakMin,
       surfaceBubbles: Boolean(s.surfaceBubbles),
@@ -1925,6 +2339,12 @@
     } else if (!mode.isHealthy && ascan.gateStatus === 'GATE_MISSED_DEFECT' && scanMode === 'c_scan') {
       visibilityStatus = 'GATE_OFF_TARGET';
       guidance = '⚠ GATE OFF-TARGET: Defect sits near ' + mode.optimalGatePct + '% TOF depth — slide Electronic Gate Start near ' + Math.max(5, mode.optimalGatePct - 6) + '% or click Auto-Optimize Setup!';
+    } else if (focusMetrics.status === 'SAW_FRINGE_REGIME') {
+      visibilityStatus = 'SAW_FRINGES_ACTIVE';
+      guidance = focusMetrics.guidance;
+    } else if (focusMetrics.status === 'DEFOCUSED_BLUR') {
+      visibilityStatus = 'DEFOCUSED';
+      guidance = focusMetrics.guidance;
     }
 
     var overallVerdict = mode.isHealthy ? 'PASS' : 'REJECT';
@@ -1939,10 +2359,16 @@
       specTier: specTier,
       soakMinutes: soakMin,
       realismTier: realismTier,
+      detectionMode: detectionMode,
+      surfaceFollower: surfaceFollower,
+      vrmPlane: vrmPlane,
       txMetrics: txMetrics,
       snell: snell,
+      focusMetrics: focusMetrics,
       spectrum: spectrum,
       waterDecay: waterDecay,
+      reflowDelta: reflowDelta,
+      polishStage: polishStage,
       ascan: ascan,
       tm2030: tm2030,
       jstd020: jstd020,
@@ -2227,6 +2653,443 @@
     }
   ];
 
+  var CSAM_CONTROL_TOOLTIPS = {
+    freqMhz: {
+      id: 'freqMhz',
+      title: 'Transducer Center Frequency (15–230 MHz)',
+      impact: 'Governs acoustic wavelength λ = c / f, focal spot diameter (−6 dB), axial pulse ring-down, and frequency-squared (f²) silica/EMC attenuation.',
+      pros: [
+        'Higher MHz (75–230 MHz): Tighter lateral spot (15–45 µm), sharper axial separation of thin bondlines, resolves flip-chip C4 bumps & fine wire-bond pads.',
+        'Lower MHz (15–35 MHz): Deep low-loss penetration through 1–3 mm silica-filled EMC, thick PBGA substrates, and Cu/DBC power baseplates.'
+      ],
+      cons: [
+        'Too High for Thick EMC (>100 MHz on QFP/PBGA): Exponential f² mold attenuation + Rayleigh silica scattering starves SNR and downshifts RX center frequency.',
+        'Too Low for Fine Die Features (≤25 MHz): Wide >120 µm beam waist blurs sub-100 µm corner voids and extends Gabor pulse ring-down into adjacent layers.'
+      ],
+      bestPractice: 'Use the highest frequency that still returns a clean unattenuated Backwall Echo (BWE) at <26 dB receiver gain.'
+    },
+    focusOffsetMm: {
+      id: 'focusOffsetMm',
+      title: 'Z-Axis Focus Sweep (Water Path Offset ±1.5 mm)',
+      impact: 'Translates the quartz lens along Z in DI water; because v_solid / v_water is 2–6×, a 1 mm water drop shifts the internal focus 2–6 mm deeper by Snell\'s Law.',
+      pros: [
+        '0.0 mm Waist Lock: Places the diffraction-limited acoustic waist squarely on the gated interface for peak contrast & crisp void edges.',
+        'Slight Positive Defocus (+0.3 to +0.8 mm): Intentionally excites V(z) leaky Rayleigh Surface Acoustic Waves (SAW) to reveal subsurface grain & micro-cracks in Si/ceramics.'
+      ],
+      cons: [
+        'Large Defocus (>±0.8 mm): Expands Point Spread Function (PSF) 1.5–3×, blurs delamination rims, and slashes peak echo amplitude (-4 to -9 dB).',
+        'High-Velocity Solids (Si/Al₂O₃): Over-stepping water travel induces spherical aberration and shear-wave mode conversion.'
+      ],
+      bestPractice: 'Focus directly on the target interface using maximum positive peak amplitude in A-Scan on a known-good bonded region.'
+    },
+    gateStartPct: {
+      id: 'gateStartPct',
+      title: 'Electronic Gate Start (% Time-of-Flight Depth)',
+      impact: 'Sets the exact time-of-flight (ns) depth slice captured into the C-Scan pixels and A-Scan polarity detector.',
+      pros: [
+        'Locks selectively onto a single buried interface (FSE, Wire Sweep, Die Top, Die Attach, or Backwall) without rebuilding hardware.',
+        'Lets engineers isolate top-side active-die delam cleanly from deeper paddle or leadframe echoes.'
+      ],
+      cons: [
+        'Placing gate too shallow or too deep misses the true delamination horizon completely, yielding a dangerous false-PASS green/blue scan.',
+        'Scanning past an upper air gap falls into complete acoustic blackout (100% reflection above).'
+      ],
+      bestPractice: 'Always use B-Scan (Q-BAM) or VRM Z-Stack pills to verify the electronic gate straddles the target reflection peak in Z.'
+    },
+    gateWidthPct: {
+      id: 'gateWidthPct',
+      title: 'Electronic Gate Width (% TOF Window)',
+      impact: 'Controls the vertical Z thickness integrated by the peak/phase detector on every X-Y scan point.',
+      pros: [
+        'Tight Gate (6–10%): Prevents upper/lower neighbor reflections (e.g., polyimide vs die passivation) from bleeding into the C-Scan.',
+        'Moderate Gate (12–18%): Accommodates minor package tilt or die-attach bondline thickness variation.'
+      ],
+      cons: [
+        'Too Narrow (≤6%) on Warped Packages: Thermal bow pushes corners vertically out of the flat gate, fabricating false crescent edge delaminations.',
+        'Too Wide (≥22%): Merges two interfaces together so a bright positive Cu paddle masks a thin inverted air pocket.'
+      ],
+      bestPractice: 'Run 12–16% width for normal production or turn on Surface Follower when scanning warped PBGA/QFP packages.'
+    },
+    gainDb: {
+      id: 'gainDb',
+      title: 'Receiver Amplifier Gain (+0 to +42 dB)',
+      impact: 'Amplifies returning ultrasonic RF echoes before digitization and LUT color mapping.',
+      pros: [
+        '+16 to +24 dB Nominal: Separates true −1.0 inverted air delaminations from subtle positive Z transitions without saturating healthy areas.',
+        'Boosted Gain (+26 to +32 dB): Recovers weak echoes beneath thick attenuative underfills or high-MHz inspection.'
+      ],
+      cons: [
+        'Excess Gain (>+30 dB): Hard-clips waveforms, "blooms" void diameters artificially (inflating TM 2030 %), and amplifies silica grain noise.',
+        'Under-Gain (<+10 dB): Drops legitimate small voids or damped water-wicked fissures into the dark noise floor.'
+      ],
+      bestPractice: 'Set FSE or Golden bonded peak to ~75–85% full scale in A-Scan; never exceed clipping except when diagnosing weak BWE shadows.'
+    },
+    scanlineY: {
+      id: 'scanlineY',
+      title: 'B-Scan (Q-BAM) Cross-Section Line Y (%)',
+      impact: 'Moves the virtual X-Z cross-section slice horizontally across the package for real-time B-Scan tomograms and Line Profile sweeps.',
+      pros: [
+        'Reveals exact depth (Z) of multiple stacked echoes, acoustic shadows, 45° popcorn wings, and package bow curvature in one frame.',
+        'Separates true abrupt step delaminations from smooth gate-clipping warpage.'
+      ],
+      cons: [
+        'Single static slice only: Corner voids or edge cracks located away from the active Y% line are invisible until Y intersects them.',
+        'At coarse 15–25 MHz, lateral beam width averages neighboring bonded structures into the cross-section trace.'
+      ],
+      bestPractice: 'Drag Y% directly across any suspect red C-Scan indication to confirm 180° inverted horizontal bands and vertical BWE blackout.'
+    },
+    soakMinutes: {
+      id: 'soakMinutes',
+      title: 'DI Tank Soak Time — Capillary Water Ingress (0–45 min)',
+      impact: 'Models J-STD-035 Annex B capillary suction of DI water (Z = 1.48 MRayl) into surface-breaking cracks, lowering impedance mismatch vs air.',
+      pros: [
+        '0 min Fast Scan: Preserves maximum −0.9999 solid-to-air reflection contrast across surface-breaking leadframe and underfill cracks.',
+        'Interactive diagnostic reveals how long soak masks real rejects into "false adhesion" if scanning stalls.'
+      ],
+      cons: [
+        '>15–30 min Tank Dwell: Cuts reflection contrast by 1.5–4+ dB so open cracks transmit ultrasound and fade out on C-Scan!',
+        'Wet parts taken straight to UV epoxy dye fail capillary wicking unless dry-baked 125 °C first.'
+      ],
+      bestPractice: 'Scan suspect surface-breaking lots within 10 minutes of immersion; if dwell exceeds 20 min, bake 125 °C ≥24 hr before re-scan or dye.'
+    },
+    roiThreshPct: {
+      id: 'roiThreshPct',
+      title: 'ROI Void Quantifier Threshold (5–90%)',
+      impact: 'Sets the minimum normalized void/phase-inversion score required for pixels inside the draggable ROI box to count as voided area.',
+      pros: [
+        '30–45% Calibration: Cleanly segments true −1.0 air cavities and computes 4-connected MIL-STD-883 TM 2030 Total, Single, Corner & Q1–Q4 metrics.',
+        'Real-image upload compatibility lets you tune segmentation for third-party C-SAM TIF/PNG exports.'
+      ],
+      cons: [
+        'Too Low (≤15%): Counts normal silica filler speckle or dark bonded trenches as false voids, artificially triggering TM 2030 rejection.',
+        'Too High (≥70%): Erodes true delam perimeters and under-reports partial edge/corner voids near failure limits.'
+      ],
+      bestPractice: 'Validate threshold against A-Scan waveform −R transitions and visually check that segmented red overlay matches true void walls.'
+    },
+    polishPlanePct: {
+      id: 'polishPlanePct',
+      title: 'Metallographic Polish-Plane Y-Scrubber (0–100%)',
+      impact: 'Simulates progressive SiC wet grinding into the potted cross-section from outer mold shoulder toward the die center and beyond.',
+      pros: [
+        'Teaches exact Y-depth targeting (40–65% = Die Center) so buried internal die-attach voids and active-die pockets are actually exposed.',
+        'Pairs C-SAM XY coordinates with physical cross-section plane verification.'
+      ],
+      cons: [
+        'Stopping Too Shallow (≤20%): Exposes outer lead-finger dye only; buried center die voids stay invisible inside EMC.',
+        'Over-Grinding (≥86%): Destroys the die and defect evidence past the horizon—irrecoverable sample loss.'
+      ],
+      bestPractice: 'Use C-SAM fiduciary offsets to step down grit size 200 µm ahead of target edge, finishing at 50% center with 1 µm diamond polish.'
+    },
+    compareSplitPct: {
+      id: 'compareSplitPct',
+      title: 'Golden Known-Good Wipe Position (5–95%)',
+      impact: 'Slides the vertical divider comparing the healthy reference C-SAM/B-Scan (left) pixel-for-pixel against the active test unit (right).',
+      pros: [
+        'Eliminates false calls on symmetrical normal package geometry such as polyimide die overcoats, Cu tie bars, or DBC etched gaps.',
+        'Quickly highlights subtle asymmetric corner peels or darkened T-Scan shadows.'
+      ],
+      cons: [
+        'Requires Golden reference to match exact package revision, die size, transducer frequency, and gate timing.',
+        'Over-relying on Golden visual subtraction without checking A-Scan phase polarity can miss uniform lot-wide delamination.'
+      ],
+      bestPractice: 'Overlay Golden A-Scan & Split Wipe whenever a symmetric geometric feature shows unexpected phase inversion.'
+    }
+  };
+
+  function getControlTooltip(controlId, state, evalData) {
+    var meta = CSAM_CONTROL_TOOLTIPS[controlId];
+    if (!meta) return null;
+    var st = state || {};
+    var ev = evalData || evaluateCsamInspection(st);
+    var comm = ev.commodity || getCommodityById(st.commodityId);
+    var mode = ev.mode || getModeById(comm.id, st.modeId);
+    var tx = ev.txMetrics || computeTransducerMetrics(st.freqMhz || 50, 12.7, 6.35, 'emc', 1.0);
+
+    var currentLabel = '';
+    var liveStatus = 'optimal';
+    var liveSummary = '';
+
+    if (controlId === 'freqMhz') {
+      var fVal = Number(st.freqMhz !== undefined ? st.freqMhz : mode.recFreqMhz || 50);
+      currentLabel = fVal + ' MHz';
+      if (tx.attenDb > 22) {
+        liveStatus = 'critical';
+        liveSummary = 'Spot ' + tx.spotSizeUm + ' µm · Axial ' + tx.axialResUm + ' µm · Loss ' + tx.attenDb + ' dB — HIGH ATTENUATION: Drop frequency near ' + (comm.recFreqMhz || 50) + ' MHz or flip Backside.';
+      } else if (fVal <= 25 && tx.spotSizeUm > 95) {
+        liveStatus = 'caution';
+        liveSummary = 'Spot ' + tx.spotSizeUm + ' µm · Axial ' + tx.axialResUm + ' µm · Loss ' + tx.attenDb + ' dB — COARSE SPOT: Fine die pads & micro-voids <120 µm may blur.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'Spot ' + tx.spotSizeUm + ' µm · Axial ' + tx.axialResUm + ' µm · Loss ' + tx.attenDb + ' dB — BALANCED: Clean contrast & penetration for ' + comm.shortName + '.';
+      }
+    } else if (controlId === 'focusOffsetMm') {
+      var fm = ev.focusMetrics || computeFocusDefocusMetrics(st.focusOffsetMm || 0, st.freqMhz || 50, 'emc');
+      currentLabel = (fm.focusOffsetMm >= 0 ? '+' : '') + fm.focusOffsetMm.toFixed(1) + ' mm';
+      if (fm.status === 'SAW_FRINGE_REGIME') {
+        liveStatus = 'caution';
+        liveSummary = 'Solid Z Shift ' + fm.solidShiftMm + ' mm · PSF ' + fm.psfBlurScale + '× · SAW ' + Math.round(fm.sawFringeStrength * 100) + '% — Leaky Rayleigh interference fringes active.';
+      } else if (fm.status === 'DEFOCUSED_BLUR') {
+        liveStatus = Math.abs(fm.focusOffsetMm) >= 1.0 ? 'critical' : 'caution';
+        liveSummary = 'Solid Z Shift ' + fm.solidShiftMm + ' mm · PSF ' + fm.psfBlurScale + '× · Amp ' + Math.round(fm.ampFactor * 100) + '% — Defocused beam softens delam edges.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'DOF ±' + Math.round(fm.dofMm * 500) + ' µm · PSF 1.0× · Amp 100% — Waist locked directly on target horizon.';
+      }
+    } else if (controlId === 'gateStartPct') {
+      var gs = Number(st.gateStartPct !== undefined ? st.gateStartPct : 42);
+      var gw = Number(st.gateWidthPct !== undefined ? st.gateWidthPct : 14);
+      var ge = gs + gw;
+      var vrm = ev.vrmPlane || getVrmDepthPlane(gs + gw * 0.5);
+      currentLabel = gs + '%–' + ge + '%';
+      if (!mode.isHealthy && (mode.defectDepthPct < gs || mode.defectDepthPct > ge)) {
+        liveStatus = 'critical';
+        liveSummary = 'VRM: ' + vrm.label + ' — GATE OFF TARGET (defect sits near ' + mode.defectDepthPct + '% TOF depth).';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'VRM: ' + vrm.label + ' — Active gate window captures target horizon (' + mode.defectDepthPct + '% TOF).';
+      }
+    } else if (controlId === 'gateWidthPct') {
+      var gw2 = Number(st.gateWidthPct !== undefined ? st.gateWidthPct : 14);
+      currentLabel = gw2 + '% Width';
+      if (st.packageWarpage && !st.surfaceFollower && gw2 <= 10) {
+        liveStatus = 'critical';
+        liveSummary = 'Narrow ' + gw2 + '% gate + Warpage active without Surface Follower -> corner echo clipping artifact!';
+      } else if (gw2 >= 22) {
+        liveStatus = 'caution';
+        liveSummary = 'Wide ' + gw2 + '% gate may blend adjacent interfaces together in C-Scan.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'Nominal ' + gw2 + '% gate isolates single interface cleanly.';
+      }
+    } else if (controlId === 'gainDb') {
+      var gn = Number(st.gainDb !== undefined ? st.gainDb : 20);
+      currentLabel = '+' + gn + ' dB';
+      if (gn > 30) {
+        liveStatus = 'critical';
+        liveSummary = 'Over-gained (+' + gn + ' dB): Signal saturation & void perimeter blooming elevate apparent Void %.';
+      } else if (gn < 10) {
+        liveStatus = 'caution';
+        liveSummary = 'Under-gained (+' + gn + ' dB): Weak delam / water-damped echoes may drop below threshold.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'Calibrated receiver gain (+' + gn + ' dB) preserves linear −R/+R polarity contrast.';
+      }
+    } else if (controlId === 'scanlineY') {
+      var sy = Number(st.scanlineY !== undefined ? st.scanlineY : 50);
+      currentLabel = 'Y = ' + sy + '%';
+      liveStatus = 'optimal';
+      liveSummary = 'B-Scan & Line Profile slicing horizontally across Y = ' + sy + '%. Move across corner indications to inspect Z depth.';
+    } else if (controlId === 'soakMinutes') {
+      var sk = Number(st.soakMinutes !== undefined ? st.soakMinutes : 0);
+      var wd = ev.waterDecay || computeWaterIngressDecay(sk, 2.0, 'emc');
+      currentLabel = sk + ' min';
+      if (wd.fillFraction >= 0.6) {
+        liveStatus = 'critical';
+        liveSummary = Math.round(wd.fillFraction * 100) + '% water filled (−' + wd.contrastDropDb + ' dB): Severe false-adhesion masking! Bake 125 °C ' + wd.recommendedBakeHr + 'h.';
+      } else if (sk > 0) {
+        liveStatus = 'caution';
+        liveSummary = Math.round(wd.fillFraction * 100) + '% capillary wicking (−' + wd.contrastDropDb + ' dB): Surface cracks begin dimming vs dry baseline.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = '0 min dry baseline: Full −0.9999 air-gap reflection preserved.';
+      }
+    } else if (controlId === 'roiThreshPct') {
+      var rt = Number(st.roiThreshPct !== undefined ? st.roiThreshPct : 35);
+      currentLabel = rt + '% Threshold';
+      if (rt < 20) {
+        liveStatus = 'caution';
+        liveSummary = 'Low threshold (' + rt + '%) may pick up silica speckle or lead trench edges as false voids.';
+      } else if (rt > 65) {
+        liveStatus = 'caution';
+        liveSummary = 'High threshold (' + rt + '%) only counts saturated air cores and under-reports sloped void rims.';
+      } else {
+        liveStatus = 'optimal';
+        liveSummary = 'Balanced segmentation (' + rt + '%) accurately traces TM 2030 void clusters & Q1–Q4 quadrants.';
+      }
+    } else if (controlId === 'polishPlanePct') {
+      var pp = ev.polishStage || getPolishPlaneStage(st.polishPlanePct !== undefined ? st.polishPlanePct : 50);
+      currentLabel = pp.polishPct + '% (' + pp.zoneId + ')';
+      if (pp.overGroundWarning) {
+        liveStatus = 'critical';
+        liveSummary = pp.guidance;
+      } else if (pp.buriedVoidVisible) {
+        liveStatus = 'optimal';
+        liveSummary = pp.guidance;
+      } else {
+        liveStatus = 'caution';
+        liveSummary = pp.guidance;
+      }
+    } else if (controlId === 'compareSplitPct') {
+      var sp = Number(st.compareSplitPct !== undefined ? st.compareSplitPct : 50);
+      currentLabel = sp + '% Split';
+      liveStatus = 'optimal';
+      liveSummary = 'Left ' + sp + '% renders Golden Known-Good reference vs Right ' + (100 - sp) + '% Active Specimen.';
+    }
+
+    return {
+      id: meta.id,
+      title: meta.title,
+      impact: meta.impact,
+      pros: meta.pros,
+      cons: meta.cons,
+      bestPractice: meta.bestPractice,
+      currentLabel: currentLabel,
+      liveStatus: liveStatus,
+      liveSummary: liveSummary
+    };
+  }
+
+  var CSAM_LAB_PRESETS = [
+    {
+      id: 'preset_qfp_popcorn',
+      label: 'Case 1: QFP Backside Popcorn Crack (Top Shadow Trap -> Backside Flip)',
+      commodityId: 'qfp_soic',
+      modeId: 'qfp_backside_popcorn',
+      viewMode: 'b_scan',
+      scanSide: 'backside',
+      freqMhz: 35,
+      gateStartPct: 54,
+      gateWidthPct: 16,
+      gainDb: 22,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_polyimide_trap',
+      label: 'Case 2: J-STD-035 Polyimide Overcoat "False Delam" Trap',
+      commodityId: 'qfp_soic',
+      modeId: 'qfp_trap_polyimide',
+      viewMode: 'c_scan',
+      scanSide: 'top',
+      freqMhz: 50,
+      gateStartPct: 40,
+      gateWidthPct: 14,
+      gainDb: 20,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_water_soak',
+      label: 'Case 3: J-STD-035 Annex B Water-Filled Crack (35 min Soak Decay)',
+      commodityId: 'qfn_epad',
+      modeId: 'qfn_trap_water_false_adhesion',
+      viewMode: 'c_scan',
+      scanSide: 'top',
+      freqMhz: 75,
+      gateStartPct: 40,
+      gateWidthPct: 14,
+      gainDb: 22,
+      focusOffsetMm: 0,
+      soakMinutes: 35,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_fc_bumps',
+      label: 'Case 4: Flip-Chip 185 MHz C4 Micro-Bump Bridging Inspection',
+      commodityId: 'flipchip',
+      modeId: 'fc_bump_void_bridging',
+      viewMode: 'c_scan',
+      scanSide: 'top',
+      freqMhz: 185,
+      gateStartPct: 46,
+      gateWidthPct: 12,
+      gainDb: 22,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'grayscale',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_power_tm2030',
+      label: 'Case 5: SiC Power DBC Solder Voiding + ROI TM 2030 Audit',
+      commodityId: 'power_die',
+      modeId: 'pwr_macro_corner_reject',
+      viewMode: 'c_scan',
+      scanSide: 'backside',
+      freqMhz: 50,
+      gateStartPct: 54,
+      gateWidthPct: 14,
+      gainDb: 20,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      specTier: 'mil883_2030',
+      roiActive: true,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_bga_dye_pull',
+      label: 'Case 6: IPC-TM-650 2.4.53 PBGA Dye & Pull Interactive Grader',
+      commodityId: 'pbga_lga',
+      modeId: 'pbga_dye_and_pull_crater',
+      viewMode: 'dye_confirm',
+      scanSide: 'backside',
+      freqMhz: 50,
+      gateStartPct: 74,
+      gateWidthPct: 14,
+      gainDb: 20,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: false,
+      surfaceFollower: false,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    },
+    {
+      id: 'preset_warp_follower',
+      label: 'Case 7: Warped PBGA Bow + FSE-Locked Surface Follower Gate',
+      commodityId: 'pbga_lga',
+      modeId: 'pbga_bond_shelf_delam',
+      viewMode: 'b_scan',
+      scanSide: 'top',
+      freqMhz: 35,
+      gateStartPct: 50,
+      gateWidthPct: 12,
+      gainDb: 21,
+      focusOffsetMm: 0,
+      soakMinutes: 0,
+      packageWarpage: true,
+      surfaceFollower: true,
+      surfaceBubbles: false,
+      palette: 'phase_red',
+      realismTier: 'realistic',
+      roiActive: false,
+      reflowDeltaActive: false
+    }
+  ];
+
   function csvCell(v) {
     var s = v === null || v === undefined ? '' : String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
@@ -2246,9 +3109,11 @@
       '- **Commodity Family:** ' + comm.name,
       '- **Inspection Mode:** ' + (blind ? '[Hidden in Blind C-SAM Audit]' : mode.name),
       '- **Defect Realism Tier:** ' + (e.realismTier ? e.realismTier.name : 'Production Realistic'),
+      '- **Detection / Gate Lock:** ' + String(e.detectionMode || 'phase').toUpperCase() + ' · ' + (e.surfaceFollower ? 'Surface Follower (FSE-Locked)' : 'Fixed Time Gate') + ' · VRM Plane: ' + (e.vrmPlane ? e.vrmPlane.label : 'Die Top'),
       '- **Governing Standard:** ' + comm.governingSpec + ' (' + e.specTier.toUpperCase() + ')',
       '- **Acoustic Setup:** ' + e.freqMhz + ' MHz (RX Centroid ' + e.spectrum.rxCenterMhz + ' MHz) · ' + e.scanSide.toUpperCase() + ' Scan · Gate ' + e.ascan.gateStartPct + '%–' + e.ascan.gateEndPct + '% (' + e.txMetrics.spotSizeUm + ' µm spot, ' + e.txMetrics.attenDb + ' dB two-way loss)',
-      '- **Snell Refraction & Tank Soak:** Velocity Ratio ' + e.snell.velocityRatio + '× · Critical Angle ' + e.snell.criticalAngleDeg + '° · Immersion Soak ' + e.soakMinutes + ' min (' + Math.round(e.waterDecay.fillFraction * 100) + '% capillary fill)',
+      '- **Focus Z & Snell Refraction:** Water Offset ' + (e.focusMetrics ? e.focusMetrics.focusOffsetMm : 0) + ' mm (' + (e.focusMetrics ? e.focusMetrics.status : 'OPTIMAL_WAIST') + ') · Velocity Ratio ' + e.snell.velocityRatio + '× · Immersion Soak ' + e.soakMinutes + ' min (' + Math.round(e.waterDecay.fillFraction * 100) + '% capillary fill)',
+      '- **J-STD-020F T0->T1 Reflow Delta:** ' + (e.reflowDelta ? e.reflowDelta.summary : 'N/A'),
       '- **A-Scan Gate Polarity:** ' + e.ascan.gateStatus + (e.ascan.phaseInverted ? ' (180° PHASE INVERSION DETECTED)' : ' (In-Phase Positive / Normal)'),
       '- **TM 2030 / J-STD-020 Check:** ' + e.tm2030.summary + ' | ' + e.jstd020.summary,
       '- **Dye Penetrant Confirmation:** ' + e.dyeEval.verdict,
@@ -2276,7 +3141,8 @@
     var mode = e.mode;
     var blind = Boolean(st.blindActive);
     var headers = [
-      'Commodity', 'Mode', 'RealismTier', 'GoverningSpec', 'SpecTier', 'Frequency_MHz', 'RxCenterFreq_MHz',
+      'Commodity', 'Mode', 'RealismTier', 'DetectionMode', 'SurfaceFollower', 'VrmPlane',
+      'FocusOffset_mm', 'ReflowDelta_Pct', 'GoverningSpec', 'SpecTier', 'Frequency_MHz', 'RxCenterFreq_MHz',
       'SnellFocusRatio', 'TankSoak_Min', 'ScanSide', 'ScanMode',
       'SpotSize_um', 'Atten_dB', 'GateStatus', 'PhaseInverted', 'ActiveDieDelam_Pct',
       'LeadframeChange_Pct', 'DieAttachTotal_Pct', 'SingleVoid_Pct', 'CornerVoid_Pct',
@@ -2286,6 +3152,11 @@
       comm.name,
       blind ? '[Blind Audit Mode]' : mode.name,
       e.realismTier ? e.realismTier.name : 'Production Realistic',
+      e.detectionMode || 'phase',
+      e.surfaceFollower ? 'YES' : 'NO',
+      e.vrmPlane ? e.vrmPlane.id : 'die_face',
+      e.focusMetrics ? e.focusMetrics.focusOffsetMm : 0,
+      e.reflowDelta ? e.reflowDelta.deltaGrowthPct : 0,
       comm.governingSpec,
       e.specTier,
       e.freqMhz,
@@ -2316,6 +3187,11 @@
     CSAM_MATERIALS: CSAM_MATERIALS,
     CSAM_COMMODITIES: CSAM_COMMODITIES,
     CSAM_REALISM_TIERS: CSAM_REALISM_TIERS,
+    VRM_DEPTH_PLANES: VRM_DEPTH_PLANES,
+    CSAM_DETECTION_MODES: CSAM_DETECTION_MODES,
+    BGA_DYE_FRACTURE_TYPES: BGA_DYE_FRACTURE_TYPES,
+    CSAM_CONTROL_TOOLTIPS: CSAM_CONTROL_TOOLTIPS,
+    CSAM_LAB_PRESETS: CSAM_LAB_PRESETS,
     CSAM_EQUIPMENT_TUTORIALS: CSAM_EQUIPMENT_TUTORIALS,
     CSAM_DYE_WORKFLOW_STEPS: CSAM_DYE_WORKFLOW_STEPS,
     CSAM_DYE_TRUTH_MATRIX: CSAM_DYE_TRUTH_MATRIX,
@@ -2325,11 +3201,19 @@
     getCommodityById: getCommodityById,
     getModeById: getModeById,
     getRealismTier: getRealismTier,
+    getVrmDepthPlane: getVrmDepthPlane,
+    getPolishPlaneStage: getPolishPlaneStage,
+    getControlTooltip: getControlTooltip,
     computeReflection: computeReflection,
     computeTransducerMetrics: computeTransducerMetrics,
     computeSnellFocusShift: computeSnellFocusShift,
+    computeFocusDefocusMetrics: computeFocusDefocusMetrics,
     computeWaterIngressDecay: computeWaterIngressDecay,
     computeRfSpectrum: computeRfSpectrum,
+    quantifyRoiVoidMetrics: quantifyRoiVoidMetrics,
+    computeJstd020ReflowDelta: computeJstd020ReflowDelta,
+    createDefaultBgaDyeGrid: createDefaultBgaDyeGrid,
+    evaluateBgaDyePullGrid: evaluateBgaDyePullGrid,
     synthesizeAScanWaveform: synthesizeAScanWaveform,
     evaluateTm2030Criteria: evaluateTm2030Criteria,
     evaluateJstd020Criteria: evaluateJstd020Criteria,
