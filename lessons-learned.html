@@ -397,7 +397,7 @@
         <div>
           <p class="eyebrow">UPLOAD, FOLDER RESCAN &amp; AI CURATION · ZERO-BACKEND</p>
           <h2 id="llUploadStageTitle">Upload Presentations, Rescan Folder &amp; Extract Metadata</h2>
-          <p class="ll-catalog-meta">Configure your folder or server share, link it once to <strong>Rescan for New Files</strong> anytime, download batches cleanly, and attach them in Windows Copilot — existing metadata is automatically retained across redundant or duplicate uploads.</p>
+          <p class="ll-catalog-meta">Fast Intake records only filenames, folder/UNC locations, and existing metadata matches (<strong>no encryption and no slow full-file reading</strong>). Link a folder once to <strong>Rescan for New Files</strong> anytime.</p>
         </div>
         <button id="llCloseUploadStageBtn" class="command-palette-close" type="button" aria-label="Close upload staging modal">Esc</button>
       </div>
@@ -440,7 +440,10 @@
               Rescan detects only new files (keeps existing catalog &amp; metadata untouched)
             </label>
           </div>
-          <p id="llStageFolderStatus" class="ll-folder-status-line">No folder linked yet — click “Link &amp; Scan Folder…” once, then use “Rescan for New Files” anytime.</p>
+          <div class="ll-folder-rescan-row">
+            <p id="llStageFolderStatus" class="ll-folder-status-line">No folder linked yet — click “Link &amp; Scan Folder…” once, then use “Rescan for New Files” anytime.</p>
+            <button id="llOpenLastScanStatusBtn" class="export-button ll-mini-btn" type="button" hidden>📊 View Last Scan Report</button>
+          </div>
         </div>
 
         <div id="llStageDropZone" class="ll-stage-dropzone">
@@ -453,6 +456,10 @@
             <button id="llStageClearBtn" class="export-button" type="button" disabled>Clear Queue</button>
           </div>
           <p>Or drag &amp; drop <code>.pptx</code>, <code>.pdf</code>, or <code>.docx</code> files here — existing verified metadata is automatically retained if you re-upload redundant files.</p>
+          <label class="ll-stage-check" title="Leave unchecked for instant location-only staging when attaching files directly to Windows Copilot">
+            <input id="llStageExtractTextCheck" type="checkbox">
+            Also read slide/PDF text in browser (slower — only needed for Text Packet / Inline Text AI modes)
+          </label>
         </div>
 
         <div class="ll-stage-controls-grid">
@@ -734,6 +741,90 @@
         <span class="ll-save-hint">Tip: Export a Full Backup JSON periodically or copy portable <code>lessons_catalog.js</code> into <code>data/</code> before sharing.</span>
         <div class="ll-modal-btns">
           <button id="llDoneBackupBtn" class="saved-link-add" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Folder Scanner & Metadata Verification Status Popup -->
+  <div id="llScanStatusModal" class="command-palette-backdrop ll-modal-backdrop ll-scan-status-backdrop" role="dialog" aria-modal="true" aria-labelledby="llScanStatusTitle" hidden>
+    <div class="ll-modal ll-scan-status-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">LIVE FOLDER SCANNER &amp; METADATA VERIFICATION</p>
+          <h2 id="llScanStatusTitle">Scanning Folder &amp; Verifying Files</h2>
+        </div>
+        <button id="llCloseScanStatusBtn" class="command-palette-close" type="button" aria-label="Close scan status popup">Esc</button>
+      </div>
+
+      <div id="llScanPhaseBanner" class="ll-scan-phase-banner is-running" role="status" aria-live="polite">
+        <span id="llScanPhaseDot" class="ll-pulse-dot" aria-hidden="true"></span>
+        <div class="ll-scan-phase-copy">
+          <strong id="llScanPhaseHeading">Preparing folder scan…</strong>
+          <p id="llScanPhaseDetail" class="ll-catalog-meta">Fast Mode — checking locations &amp; existing metadata without encrypting or reading full files.</p>
+        </div>
+      </div>
+
+      <div id="llScanModalProgressWrap" class="ll-scan-modal-progress">
+        <div class="ll-scan-progress-head">
+          <span id="llScanModalProgressLabel">Waiting…</span>
+          <span id="llScanModalProgressCount" class="ll-scan-progress-count">0 / 0</span>
+        </div>
+        <div class="ll-progress-track">
+          <div id="llScanModalProgressFill" class="ll-progress-fill"></div>
+        </div>
+      </div>
+
+      <section id="llScanFallbackBox" class="ll-scan-fallback-box" aria-label="Compatibility Folder Picker Fallback" hidden>
+        <strong id="llScanFallbackTitle">Browser blocked direct access to that folder</strong>
+        <p id="llScanFallbackReason"></p>
+        <div class="ll-preview-actions">
+          <button id="llScanFallbackCompatBtn" class="saved-link-add" type="button">📂 Open Compatibility Folder Picker</button>
+        </div>
+      </section>
+
+      <div id="llScanSummaryGrid" class="ll-scan-kpi-grid" aria-label="Scan verification summary">
+        <div class="ll-scan-kpi-card is-verified">
+          <span id="llScanStatVerified" class="ll-scan-kpi-num">0</span>
+          <span class="ll-scan-kpi-label">Verified &amp; Accounted</span>
+        </div>
+        <div class="ll-scan-kpi-card is-tracked">
+          <span id="llScanStatTrackedNeeds" class="ll-scan-kpi-num">0</span>
+          <span class="ll-scan-kpi-label">Tracked (Needs Metadata)</span>
+        </div>
+        <div class="ll-scan-kpi-card is-new">
+          <span id="llScanStatNew" class="ll-scan-kpi-num">0</span>
+          <span class="ll-scan-kpi-label">New Files Found</span>
+        </div>
+        <div class="ll-scan-kpi-card is-retained">
+          <span id="llScanStatRetained" class="ll-scan-kpi-num">0</span>
+          <span class="ll-scan-kpi-label">Metadata Retained</span>
+        </div>
+        <div class="ll-scan-kpi-card is-issues">
+          <span id="llScanStatIssues" class="ll-scan-kpi-num">0</span>
+          <span class="ll-scan-kpi-label">Skipped / Locked</span>
+        </div>
+      </div>
+
+      <div id="llScanLogFilters" class="ll-scan-log-filters">
+        <div class="ll-scan-filter-pills" role="group" aria-label="Filter scan ledger entries">
+          <button class="ll-scan-filter-btn is-active" type="button" data-scan-filter="all">All</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="new">New Only</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="accounted">Accounted For</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="retained">Metadata Retained</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="issues">Skipped / Issues</button>
+        </div>
+        <span id="llScanLogNote" class="ll-catalog-meta">Waiting for files…</span>
+      </div>
+
+      <div id="llScanStatusLog" class="ll-scan-log-list" role="log" aria-live="polite"></div>
+
+      <div class="ll-modal-footer">
+        <span id="llScanStatusFooterHint" class="ll-save-hint">Fast Mode: no file encryption or full-file reading. Locations &amp; existing metadata are verified automatically.</span>
+        <div class="ll-modal-btns">
+          <button id="llScanCancelBtn" class="export-button" type="button" hidden>Stop Scan</button>
+          <button id="llScanActionPrimaryBtn" class="export-button" type="button" hidden>Review Results</button>
+          <button id="llScanDoneBtn" class="saved-link-add" type="button">Done</button>
         </div>
       </div>
     </div>

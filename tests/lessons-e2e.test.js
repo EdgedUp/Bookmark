@@ -1570,6 +1570,231 @@ test('Headless Chrome E2E #8: OPFS folder rescan detects only new files, retains
   }
 });
 
+test('Headless Chrome E2E #9: Live Scan Status Popup reports blocked picker fallback, fault-tolerant folder crawl, ledger filtering & zero full-file hashing', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, runtimeErrors } = session;
+
+    const out = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.__byteReadAttempts = [];
+
+      // Open Upload Studio and configure folder path
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(60);
+      const locIn = document.getElementById('llStageUncBaseInput');
+      locIn.value = '\\\\\\\\eng-share\\\\Reliability\\\\Decks';
+      document.getElementById('llStageSaveLocBtn').click();
+      await sleep(30);
+
+      // 1. Trigger SecurityError (blocked drive root) -> must open Live Scan Status Popup with Compatibility Fallback
+      window.showDirectoryPicker = async () => {
+        throw new DOMException("Can't open this folder because it contains system files.", 'SecurityError');
+      };
+      document.getElementById('llStageLinkFolderBtn').click();
+      await sleep(80);
+
+      const fallbackModalOpen = !document.getElementById('llScanStatusModal')?.hidden;
+      const fallbackBoxVisible = !document.getElementById('llScanFallbackBox')?.hidden;
+      const fallbackReason = document.getElementById('llScanFallbackReason')?.textContent || '';
+      const hasCompatFallbackBtn = Boolean(document.getElementById('llScanFallbackCompatBtn'));
+
+      document.getElementById('llCloseScanStatusBtn').click();
+      await sleep(30);
+
+      // 2. Build mocked corporate share tree:
+      //    - Existing verified catalog file (arrayBuffer/slice poisoned to throw if read!)
+      //    - Brand new 15 MB presentation file (arrayBuffer/slice poisoned to throw if read!)
+      //    - Locked subfolder whose values() throws NotAllowedError (must be skipped gracefully)
+      const verRec = Object.values(window.LESSONS_CATALOG.records || {}).find((r) => r && r.status === 'verified');
+      const relParts = String((verRec && verRec.relative_path) || (verRec && verRec.filename) || 'Existing.pptx').split('/').filter(Boolean);
+
+      function makePoisonFile(name, size, lastModified) {
+        return {
+          name,
+          size,
+          lastModified,
+          arrayBuffer() {
+            window.__byteReadAttempts.push(name + ':arrayBuffer');
+            throw new Error('FORBIDDEN_BYTE_READ:' + name);
+          },
+          slice() {
+            window.__byteReadAttempts.push(name + ':slice');
+            throw new Error('FORBIDDEN_SLICE_READ:' + name);
+          }
+        };
+      }
+
+      function makeFileEntry(name, fileObj) {
+        return {
+          kind: 'file',
+          name,
+          async getFile() {
+            return fileObj;
+          }
+        };
+      }
+
+      const existingEntry = makeFileEntry(
+        relParts[relParts.length - 1],
+        makePoisonFile(relParts[relParts.length - 1], 4200000, Date.UTC(2026, 6, 1))
+      );
+
+      // Nest existing file to match verRec.relative_path exactly if inside subfolder(s)
+      let nestedNode = existingEntry;
+      for (let i = relParts.length - 2; i >= 0; i -= 1) {
+        const childNode = nestedNode;
+        const dirName = relParts[i];
+        nestedNode = {
+          kind: 'directory',
+          name: dirName,
+          async *values() {
+            yield childNode;
+          }
+        };
+      }
+
+      const newBigEntry = makeFileEntry(
+        'New_Large_Flight_Review.pptx',
+        makePoisonFile('New_Large_Flight_Review.pptx', 15000000, Date.UTC(2026, 11, 10))
+      );
+
+      const lockedDirEntry = {
+        kind: 'directory',
+        name: 'Locked_IT_Restricted_Share',
+        values() {
+          throw new DOMException('Corporate ACL denied subfolder read', 'NotAllowedError');
+        }
+      };
+
+      const corpShareRoot = {
+        kind: 'directory',
+        name: 'Reliability_Share',
+        async *values() {
+          yield nestedNode;
+          yield lockedDirEntry;
+          yield newBigEntry;
+        }
+      };
+
+      window.showDirectoryPicker = async () => corpShareRoot;
+      const newOnlyCheck = document.getElementById('llStageNewOnlyCheck');
+      if (newOnlyCheck) newOnlyCheck.checked = true;
+      document.getElementById('llStageLinkFolderBtn').click();
+      await sleep(280);
+
+      const scanModalOpen = !document.getElementById('llScanStatusModal')?.hidden;
+      const scanFallbackHiddenAfterSuccess = Boolean(document.getElementById('llScanFallbackBox')?.hidden);
+      const phaseHeading = document.getElementById('llScanPhaseHeading')?.textContent || '';
+      const statVerified = document.getElementById('llScanStatVerified')?.textContent || '';
+      const statNew = document.getElementById('llScanStatNew')?.textContent || '';
+      const statIssues = document.getElementById('llScanStatIssues')?.textContent || '';
+      const logAllText = document.getElementById('llScanStatusLog')?.textContent || '';
+
+      // Test ledger filter buttons
+      document.querySelector('#llScanLogFilters [data-scan-filter="new"]').click();
+      await sleep(20);
+      const logNewOnlyText = document.getElementById('llScanStatusLog')?.textContent || '';
+
+      document.querySelector('#llScanLogFilters [data-scan-filter="accounted"]').click();
+      await sleep(20);
+      const logAccountedText = document.getElementById('llScanStatusLog')?.textContent || '';
+
+      document.querySelector('#llScanLogFilters [data-scan-filter="issues"]').click();
+      await sleep(20);
+      const logIssuesText = document.getElementById('llScanStatusLog')?.textContent || '';
+
+      document.querySelector('#llScanLogFilters [data-scan-filter="all"]').click();
+      await sleep(20);
+
+      // Close via Done, verify Upload Studio staged list & View Last Scan Report button
+      document.getElementById('llScanDoneBtn').click();
+      await sleep(30);
+      const closedAfterDone = Boolean(document.getElementById('llScanStatusModal')?.hidden);
+      const stagedSummary = document.getElementById('llStageQueueSummary')?.textContent || '';
+      const stagedListText = document.getElementById('llStageFilesList')?.textContent || '';
+      const viewReportBtnVisible = !document.getElementById('llOpenLastScanStatusBtn')?.hidden;
+
+      // Reopen last scan report cleanly
+      document.getElementById('llOpenLastScanStatusBtn').click();
+      await sleep(30);
+      const reopenedModalOpen = !document.getElementById('llScanStatusModal')?.hidden;
+      const reopenedStatNew = document.getElementById('llScanStatNew')?.textContent || '';
+
+      return {
+        existingFilename: relParts[relParts.length - 1],
+        byteReadAttempts: window.__byteReadAttempts,
+        fallbackModalOpen,
+        fallbackBoxVisible,
+        fallbackReason,
+        hasCompatFallbackBtn,
+        scanModalOpen,
+        scanFallbackHiddenAfterSuccess,
+        phaseHeading,
+        statVerified,
+        statNew,
+        statIssues,
+        logAllText,
+        logNewOnlyText,
+        logAccountedText,
+        logIssuesText,
+        closedAfterDone,
+        stagedSummary,
+        stagedListText,
+        viewReportBtnVisible,
+        reopenedModalOpen,
+        reopenedStatNew
+      };
+    })()`);
+
+    assert.deepEqual(out.byteReadAttempts, []);
+    assert.equal(out.fallbackModalOpen, true);
+    assert.equal(out.fallbackBoxVisible, true);
+    assert.match(out.fallbackReason, /system files/i);
+    assert.equal(out.hasCompatFallbackBtn, true);
+
+    assert.equal(out.scanModalOpen, true);
+    assert.equal(out.scanFallbackHiddenAfterSuccess, true);
+    assert.match(out.phaseHeading, /Complete|Rescan/);
+    assert.equal(out.statVerified, '1');
+    assert.equal(out.statNew, '1');
+    assert.equal(out.statIssues, '1');
+    assert.match(out.logAllText, new RegExp(out.existingFilename.replace(/\./g, '\\.')));
+    assert.match(out.logAllText, /New_Large_Flight_Review\.pptx/);
+    assert.match(out.logAllText, /Locked_IT_Restricted_Share/);
+
+    assert.match(out.logNewOnlyText, /New_Large_Flight_Review\.pptx/);
+    assert.doesNotMatch(out.logNewOnlyText, /Locked_IT_Restricted_Share/);
+    assert.match(out.logAccountedText, new RegExp(out.existingFilename.replace(/\./g, '\\.')));
+    assert.doesNotMatch(out.logAccountedText, /New_Large_Flight_Review\.pptx/);
+    assert.match(out.logIssuesText, /Locked_IT_Restricted_Share/);
+    assert.doesNotMatch(out.logIssuesText, /New_Large_Flight_Review\.pptx/);
+
+    assert.equal(out.closedAfterDone, true);
+    assert.match(out.stagedSummary, /1 file staged/);
+    assert.match(out.stagedListText, /New_Large_Flight_Review\.pptx/);
+    assert.match(out.stagedListText, /Fast-indexed/);
+    assert.doesNotMatch(out.stagedListText, new RegExp(out.existingFilename.replace(/\./g, '\\.')));
+    assert.equal(out.viewReportBtnVisible, true);
+    assert.equal(out.reopenedModalOpen, true);
+    assert.equal(out.reopenedStatNew, '1');
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+
 
 
 

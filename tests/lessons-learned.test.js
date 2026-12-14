@@ -1140,3 +1140,148 @@ test('LessonsLearned Metadata Safety Vault preserves redundant upload metadata a
   assert.equal(overwritePlan.nextRecords[h1ReSaved].key_takeaway, 'Master takeaway rule.');
   assert.equal(overwritePlan.nextRecords[h1ReSaved].extracted_text[0].text, 'Keep live slide text');
 });
+
+test('LessonsLearned fast file ID, auto-extract policy, read-only permissions, file:// picker safety, and classifyDiscoveredFile work cleanly', async () => {
+  // 1. computeFastFileId is 64-hex deterministic without reading file bytes
+  const unhashableFile = {
+    name: 'Big_Flight_Deck.pptx',
+    size: 48 * 1024 * 1024,
+    lastModified: 1734000000000,
+    arrayBuffer() {
+      throw new Error('Must NOT read file contents for fast ID');
+    }
+  };
+  const idWinPath = Lessons.computeFastFileId(unhashableFile, '2026\\Big_Flight_Deck.pptx');
+  const idPosixPath = Lessons.computeFastFileId(unhashableFile, '2026/Big_Flight_Deck.pptx');
+  assert.match(idWinPath, /^[0-9a-f]{64}$/);
+  assert.equal(idWinPath, idPosixPath);
+  assert.notEqual(
+    idWinPath,
+    Lessons.computeFastFileId({ name: 'Big_Flight_Deck.pptx', size: 48 * 1024 * 1024 + 1, lastModified: 1734000000000 }, '2026/Big_Flight_Deck.pptx')
+  );
+
+  // 2. shouldAutoExtractText guards bulk folder scans and huge files
+  assert.equal(Lessons.shouldAutoExtractText(5000, 1, { extractText: false }), false);
+  assert.equal(Lessons.shouldAutoExtractText(5000, 1, { extractText: true }), true);
+  assert.equal(Lessons.shouldAutoExtractText(30 * 1024 * 1024, 1, { extractText: true }), false);
+  assert.equal(Lessons.shouldAutoExtractText(50000, 3, 'auto'), true);
+  assert.equal(Lessons.shouldAutoExtractText(3 * 1024 * 1024, 1, 'auto'), false);
+  assert.equal(Lessons.shouldAutoExtractText(50000, 6, 'auto'), false);
+
+  // 3. canUseShowDirectoryPicker avoids native Chrome block on file:// while allowing HTTP and mocks
+  assert.equal(Lessons.canUseShowDirectoryPicker(null), false);
+  assert.equal(Lessons.canUseShowDirectoryPicker({ location: { protocol: 'http:' } }), false);
+  assert.equal(Lessons.canUseShowDirectoryPicker({ location: { protocol: 'http:' }, showDirectoryPicker: async () => ({}) }), true);
+  assert.equal(Lessons.canUseShowDirectoryPicker({ location: { protocol: 'file:' }, showDirectoryPicker: Math.max }), false);
+  assert.equal(Lessons.canUseShowDirectoryPicker({ location: { protocol: 'file:' }, showDirectoryPicker: async () => ({}) }), true);
+
+  // 4. ensureDirectoryPermission(handle, 'read') never prompts for readwrite
+  const requestedModes = [];
+  const roPerm = await Lessons.ensureDirectoryPermission({
+    queryPermission: async ({ mode }) => {
+      requestedModes.push('query:' + mode);
+      return 'prompt';
+    },
+    requestPermission: async ({ mode }) => {
+      requestedModes.push('req:' + mode);
+      return mode === 'read' ? 'granted' : 'denied';
+    }
+  }, 'read');
+  assert.deepEqual(roPerm, { granted: true, mode: 'read' });
+  assert.deepEqual(requestedModes, ['query:read', 'req:read']);
+
+  // 5. classifyDiscoveredFile accurately flags accounted_verified, accounted_needs, path_updated, metadata_retained, and new
+  const fastMovedId = Lessons.computeFastFileId({ size: 2048, lastModified: 1700000000 }, 'OldDir/Moved_Lesson.pptx');
+  const hPyVerified = '11'.repeat(32);
+  const hNeeds = '22'.repeat(32);
+  const hVaultOnly = '33'.repeat(32);
+
+  const stateMap = {
+    [hPyVerified]: Lessons.normalizeRecord({
+      file_hash: hPyVerified,
+      filename: 'Verified_Deck.pptx',
+      relative_path: 'Thermal/Verified_Deck.pptx',
+      category: 'Design',
+      key_takeaway: 'Check derating.',
+      status: 'verified'
+    }),
+    [hNeeds]: Lessons.normalizeRecord({
+      file_hash: hNeeds,
+      filename: 'Pending_Deck.pdf',
+      relative_path: 'Pending_Deck.pdf',
+      status: 'needs_metadata'
+    }),
+    [fastMovedId]: Lessons.normalizeRecord({
+      file_hash: fastMovedId,
+      filename: 'Moved_Lesson.pptx',
+      relative_path: 'OldDir/Moved_Lesson.pptx',
+      category: 'Test',
+      key_takeaway: 'Verify bond pull.',
+      status: 'verified'
+    })
+  };
+  const vaultMap = {
+    [hVaultOnly]: Lessons.normalizeRecord({
+      file_hash: hVaultOnly,
+      filename: 'Deleted_Then_Rescanned.pdf',
+      relative_path: 'Reliability/Deleted_Then_Rescanned.pdf',
+      category: 'Reliability',
+      key_takeaway: 'Retain vault summary.',
+      status: 'verified'
+    })
+  };
+
+  const cVer = Lessons.classifyDiscoveredFile({
+    filename: 'Verified_Deck.pptx',
+    relative_path: 'Thermal\\Verified_Deck.pptx',
+    size: 5500000,
+    lastModified: 1700000001,
+    uncBase: '\\\\srv\\Decks'
+  }, stateMap, {}, vaultMap);
+  assert.equal(cVer.status, 'accounted_verified');
+  assert.equal(cVer.locationAccounted, true);
+  assert.equal(cVer.metadataAccounted, true);
+  assert.equal(cVer.uncPath, '\\\\srv\\Decks\\Thermal\\Verified_Deck.pptx');
+
+  const cNeeds = Lessons.classifyDiscoveredFile({
+    filename: 'Pending_Deck.pdf',
+    relative_path: 'Pending_Deck.pdf',
+    size: 12000,
+    lastModified: 1700000002
+  }, stateMap, {}, vaultMap);
+  assert.equal(cNeeds.status, 'accounted_needs');
+  assert.equal(cNeeds.locationAccounted, true);
+  assert.equal(cNeeds.metadataAccounted, false);
+
+  const cMoved = Lessons.classifyDiscoveredFile({
+    filename: 'Moved_Lesson.pptx',
+    relative_path: 'NewDir/Moved_Lesson.pptx',
+    size: 2048,
+    lastModified: 1700000000,
+    arrayBuffer: undefined
+  }, Object.assign({}, stateMap, {
+    [Lessons.computeFastFileId({ size: 2048, lastModified: 1700000000 }, 'NewDir/Moved_Lesson.pptx')]: stateMap[fastMovedId]
+  }), {}, vaultMap);
+  assert.equal(cMoved.status, 'path_updated');
+  assert.equal(cMoved.locationAccounted, false);
+
+  const cVault = Lessons.classifyDiscoveredFile({
+    filename: 'Deleted_Then_Rescanned.pdf',
+    relative_path: 'Reliability/Deleted_Then_Rescanned.pdf',
+    size: 98000,
+    lastModified: 1700000003
+  }, stateMap, {}, vaultMap);
+  assert.equal(cVault.status, 'metadata_retained');
+  assert.equal(cVault.metadataAccounted, true);
+
+  const cNew = Lessons.classifyDiscoveredFile({
+    filename: 'Brand_New_Brief.pptx',
+    relative_path: '2026/Brand_New_Brief.pptx',
+    size: 9000000,
+    lastModified: 1700000004
+  }, stateMap, {}, vaultMap);
+  assert.equal(cNew.status, 'new');
+  assert.equal(cNew.locationAccounted, false);
+  assert.equal(cNew.metadataAccounted, false);
+});
+
