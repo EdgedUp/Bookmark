@@ -691,13 +691,16 @@ test('Headless Chrome E2E: Lessons Learned extracts FlateDecode PDF text and com
       document.getElementById('llResetFiltersBtn').click();
       await sleep(40);
 
-      // Open Windows Copilot Hub & configure OneDrive location
+      // Open Windows Copilot Hub & configure local folder location (for .bat/CSV only; never sent in Copilot prompt)
       document.getElementById('llOpenAiBatchBtn').click();
       await sleep(40);
+      const copilotMode = document.getElementById('llCopilotModeSelect')?.value || '';
       const locIn = document.getElementById('llCopilotLocationInput');
-      locIn.value = 'OneDrive > Engineering > Flight_Lessons';
-      locIn.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(30);
+      if (locIn) {
+        locIn.value = 'OneDrive > Engineering > Flight_Lessons';
+        locIn.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(30);
+      }
 
       const queueSummary = document.getElementById('llCopilotQueueSummary')?.textContent || '';
       document.getElementById('llCopyCopilotPromptBtn').click();
@@ -727,6 +730,7 @@ test('Headless Chrome E2E: Lessons Learned extracts FlateDecode PDF text and com
 
       return {
         pdfSearchText,
+        copilotMode,
         queueSummary,
         copiedPrompt,
         previewStatus,
@@ -736,9 +740,11 @@ test('Headless Chrome E2E: Lessons Learned extracts FlateDecode PDF text and com
     })()`);
 
     assert.match(out.pdfSearchText, /Copilot ELDRS Test Guide/);
+    assert.equal(out.copilotMode, 'direct_attach');
     assert.match(out.queueSummary, /2 unverified file\(s\).*L001–L002/);
     assert.match(out.copiedPrompt, /Windows Copilot/);
-    assert.match(out.copiedPrompt, /OneDrive > Engineering > Flight_Lessons/);
+    assert.doesNotMatch(out.copiedPrompt, /OneDrive > Engineering > Flight_Lessons/);
+    assert.doesNotMatch(out.copiedPrompt, /LOCATE & VERIFY FILES|search SharePoint|search OneDrive|search the network/i);
     assert.match(out.copiedPrompt, /Copilot_ELDRS_Test_Guide\.pdf/);
     assert.match(out.copiedPrompt, /PIND_Loose_Particle_Screening_Note_RevB\.docx/);
     assert.doesNotMatch(out.copiedPrompt, /MLCC_Flex_Cracking_Depaneling_RevC\.pptx/);
@@ -1139,18 +1145,16 @@ test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver P
       await sleep(40);
 
       const badgeText = document.getElementById('llStageBatchBadge')?.textContent || '';
-      const prompt1Preview = document.getElementById('llStageLocatePromptPreview')?.textContent || '';
-      const prompt2Preview = document.getElementById('llStagePromptPreview')?.textContent || '';
+      const hasLocatePreview = document.getElementById('llStageLocatePromptPreview') !== null;
+      const hasLocateCopyBtn = document.getElementById('llStageCopyLocatePromptBtn') !== null;
+      const hasCombinedCopyBtn = document.getElementById('llStageCopyCombinedPromptBtn') !== null;
+      const promptPreview = document.getElementById('llStagePromptPreview')?.textContent || '';
 
-      document.getElementById('llStageCopyLocatePromptBtn').click();
+      document.getElementById('llStageCopyPromptBtn')?.click();
       await sleep(20);
-      const copiedLocate = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
+      const copiedPrompt = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
 
-      document.getElementById('llStageCopyCombinedPromptBtn').click();
-      await sleep(20);
-      const copiedCombined = window.__copiedTexts[window.__copiedTexts.length - 1] || '';
-
-      // Download active staged batch as ZIP (2 raw presentations + Prompt 1 + Prompt 2 + manifest)
+      // Download active staged batch as ZIP (2 raw presentations + single Copilot Prompt + manifest)
       const blobBeforeZip = window.__capturedBlobs.length;
       document.getElementById('llStageDownloadZipBtn').click();
       await sleep(160);
@@ -1171,10 +1175,11 @@ test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver P
 
       return {
         badgeText,
-        prompt1Preview,
-        prompt2Preview,
-        copiedLocate,
-        copiedCombined,
+        hasLocatePreview,
+        hasLocateCopyBtn,
+        hasCombinedCopyBtn,
+        promptPreview,
+        copiedPrompt,
         zipEntryNames,
         zipFirstFileSize,
         cardsAfterCommit: document.querySelectorAll('#llCardsGrid .ll-card').length,
@@ -1183,17 +1188,18 @@ test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver P
     })()`);
 
     assert.equal(step1.badgeText, 'Batch 1 of 2 (L001–L002)');
-    assert.match(step1.prompt1Preview, /STEP 1 OF 2 — LOCATE & VERIFY FILES/);
-    assert.match(step1.prompt1Preview, /01_QFN_Thermal_Deck\.pptx/);
-    assert.match(step1.prompt1Preview, /02_Wirebond_Shear_Guide\.pdf/);
-    assert.match(step1.prompt1Preview, /\\\\eng-share\\Flight_Decks\\2026\\01_QFN_Thermal_Deck\.pptx/);
-    assert.doesNotMatch(step1.prompt1Preview, /03_C_SAM_Note\.pdf/);
-    assert.match(step1.prompt2Preview, /STEP 2 OF 2 — EXTRACT ENGINEERING METADATA/);
-    assert.equal(step1.copiedLocate, step1.prompt1Preview);
-    assert.match(step1.copiedCombined, /STEP 1 OF 2[\s\S]*STEP 2 OF 2/);
+    assert.equal(step1.hasLocatePreview, false);
+    assert.equal(step1.hasLocateCopyBtn, false);
+    assert.equal(step1.hasCombinedCopyBtn, false);
+    assert.doesNotMatch(step1.promptPreview, /eng-share|LOCATE & VERIFY FILES|00_PROMPT_1/i);
+    assert.match(step1.promptPreview, /01_QFN_Thermal_Deck\.pptx/);
+    assert.match(step1.promptPreview, /02_Wirebond_Shear_Guide\.pdf/);
+    assert.doesNotMatch(step1.promptPreview, /03_C_SAM_Note\.pdf/);
+    if (step1.copiedPrompt) {
+      assert.equal(step1.copiedPrompt, step1.promptPreview);
+    }
     assert.deepEqual(step1.zipEntryNames, [
-      '00_PROMPT_1_FILES_AND_LOCATIONS.txt',
-      '00_PROMPT_2_METADATA_EXTRACT.txt',
+      '00_COPILOT_METADATA_PROMPT.txt',
       '00_BATCH_MANIFEST.csv',
       '01_QFN_Thermal_Deck.pptx',
       '02_Wirebond_Shear_Guide.pdf'
@@ -1288,8 +1294,7 @@ test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver P
     assert.match(step2.batchRowsText1, /02_Wirebond_Shear_Guide\.pdf/);
     assert.equal(step2.readyPills1, 2);
     assert.deepEqual(step2.reloadedZipEntries, [
-      '00_PROMPT_1_FILES_AND_LOCATIONS.txt',
-      '00_PROMPT_2_METADATA_EXTRACT.txt',
+      '00_COPILOT_METADATA_PROMPT.txt',
       '00_BATCH_MANIFEST.csv',
       '01_QFN_Thermal_Deck.pptx',
       '02_Wirebond_Shear_Guide.pdf'
@@ -1300,6 +1305,264 @@ test('Headless Chrome E2E: Overhauled Upload Studio & Batch Downloader deliver P
     assert.match(step2.batchSummary2, /2 unverified file\(s\) · Batch 1 of 1 \(L001–L002\)/);
     assert.match(step2.batchRowsText2, /03_C_SAM_Note\.pdf/);
     assert.equal(step2.topQueueAfter, '2');
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+test('Headless Chrome E2E #8: OPFS folder rescan detects only new files, retains metadata across redundant re-upload, recovers deleted lessons, and exports/restores Backup JSON & JS', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, send, waitFor, runtimeErrors } = session;
+
+    const part1 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.confirm = () => true;
+      window.alert = () => {};
+      window.__capturedBlobs = [];
+      const origCreateUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob) window.__capturedBlobs.push(blob);
+        return origCreateUrl(blob);
+      };
+
+      const makePdfBytes = (label) => {
+        const body = '%PDF-1.4\\n1 0 obj\\n<<>>\\nstream\\nBT /F1 12 Tf 72 720 Td (' + label + ') Tj ET\\nendstream\\nendobj\\n%%EOF\\n';
+        return new TextEncoder().encode(body);
+      };
+
+      // Prepare an OPFS directory to simulate a saved network share folder handle
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('Flight_Decks_Share', { recursive: true }); } catch {}
+      const opfsDir = await opfsRoot.getDirectoryHandle('Flight_Decks_Share', { create: true });
+
+      const writeOpfsFile = async (dir, name, bytes) => {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const wr = await fh.createWritable();
+        await wr.write(bytes);
+        await wr.close();
+      };
+
+      await writeOpfsFile(opfsDir, 'Alpha_Thermal_Lesson.pdf', makePdfBytes('Alpha Thermal Rev1 Baseline'));
+      window.showDirectoryPicker = async () => opfsDir;
+
+      // 1. Open Upload Studio, configure folder/server location & link OPFS folder
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(80);
+      const locIn = document.getElementById('llStageUncBaseInput');
+      locIn.value = '\\\\\\\\eng-srv\\\\Flight_Decks\\\\2026';
+      document.getElementById('llStageSaveLocBtn').click();
+      await sleep(40);
+
+      document.getElementById('llStageLinkFolderBtn').click();
+      await sleep(280);
+
+      const folderStatusAfterLink = document.getElementById('llStageFolderStatus')?.textContent || '';
+      const stagedAfterLink = document.getElementById('llStageFilesList')?.textContent || '';
+
+      // Apply curated metadata & commit Alpha_Thermal_Lesson.pdf
+      const stageReply = document.getElementById('llStageReplyInput');
+      stageReply.value = JSON.stringify([
+        {
+          id: 'L001',
+          filename: 'Alpha_Thermal_Lesson.pdf',
+          title: 'Alpha Thermal Derating Guide',
+          category: 'Design',
+          key_takeaway: 'Keep FET junction below 110C under worst-case orbit.',
+          tags: ['thermal', 'derating', 'mosfet']
+        }
+      ]);
+      document.getElementById('llStageApplyReplyBtn').click();
+      await sleep(80);
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(220);
+
+      // 2. Add a second file into OPFS folder and click Rescan for New Files
+      await writeOpfsFile(opfsDir, 'Beta_Wirebond_Lesson.pdf', makePdfBytes('Beta Wirebond Pull Floor'));
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(80);
+      const newOnlyCheck = document.getElementById('llStageNewOnlyCheck');
+      newOnlyCheck.checked = true;
+      newOnlyCheck.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(20);
+
+      document.getElementById('llStageRescanFolderBtn').click();
+      await sleep(280);
+
+      const folderStatusAfterRescan = document.getElementById('llStageFolderStatus')?.textContent || '';
+      const stagedAfterRescan = document.getElementById('llStageFilesList')?.textContent || '';
+
+      // Reset Upload Studio queue and test redundant re-upload of modified-bytes Alpha_Thermal_Lesson.pdf
+      newOnlyCheck.checked = false;
+      newOnlyCheck.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(20);
+
+      const stageIn = document.getElementById('llStageFilesInput');
+      const dtRedundant = new DataTransfer();
+      dtRedundant.items.add(new File(
+        [makePdfBytes('Alpha Thermal Rev2 Modified Bytes Extra Content')],
+        'Alpha_Thermal_Lesson.pdf',
+        { type: 'application/pdf', lastModified: Date.now() + 5000 }
+      ));
+      stageIn.files = dtRedundant.files;
+      stageIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(260);
+
+      const retainedBadgeCount = document.querySelectorAll('#llStageFilesList .ll-meta-retained-badge').length;
+      const stagedRetainedText = document.getElementById('llStageFilesList')?.textContent || '';
+
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(220);
+
+      const alphaCardsCount = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'))
+        .filter((el) => (el.textContent || '').indexOf('Alpha Thermal Derating Guide') !== -1).length;
+      const alphaCardEl = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'))
+        .find((el) => (el.textContent || '').indexOf('Alpha Thermal Derating Guide') !== -1);
+      const alphaCardText = alphaCardEl?.textContent || '';
+      const alphaHash = alphaCardEl?.getAttribute('data-file-hash') || '';
+
+      // 3. Export Full Backup JSON & Portable lessons_catalog.js
+      document.getElementById('llOpenBackupModalBtn').click();
+      await sleep(60);
+
+      const blobsBeforeJson = window.__capturedBlobs.length;
+      document.getElementById('llBackupExportJsonBtn').click();
+      await sleep(90);
+      const jsonBlob = window.__capturedBlobs.slice(blobsBeforeJson).find((b) => b.type && b.type.indexOf('json') !== -1) || null;
+      const backupJsonText = jsonBlob ? await jsonBlob.text() : '';
+
+      const blobsBeforeJs = window.__capturedBlobs.length;
+      document.getElementById('llBackupExportJsBtn').click();
+      await sleep(90);
+      const jsBlob = window.__capturedBlobs.slice(blobsBeforeJs).find((b) => b.type && (b.type.indexOf('javascript') !== -1 || b.type.indexOf('text') !== -1)) || null;
+      const backupJsText = jsBlob ? await jsBlob.text() : '';
+
+      document.getElementById('llDoneBackupBtn').click();
+      await sleep(40);
+
+      // 4. Delete Alpha Thermal Derating Guide and verify before reload
+      const delBtn = alphaCardEl?.querySelector('.ll-delete-btn');
+      delBtn?.click();
+      await sleep(50);
+      document.getElementById('llConfirmDeleteBtn').click();
+      await sleep(180);
+
+      const presentRightAfterDelete = document.querySelectorAll('.ll-card[data-file-hash="' + alphaHash + '"]').length;
+
+      return {
+        folderStatusAfterLink,
+        stagedAfterLink,
+        folderStatusAfterRescan,
+        stagedAfterRescan,
+        retainedBadgeCount,
+        stagedRetainedText,
+        alphaCardsCount,
+        alphaCardText,
+        backupJsonText,
+        backupJsText,
+        presentRightAfterDelete
+      };
+    })()`);
+
+    assert.match(part1.folderStatusAfterLink, /eng-srv|Flight_Decks_Share/i);
+    assert.match(part1.stagedAfterLink, /Alpha_Thermal_Lesson\.pdf/);
+    assert.match(part1.stagedAfterRescan, /Beta_Wirebond_Lesson\.pdf/);
+    assert.doesNotMatch(part1.stagedAfterRescan, /Alpha_Thermal_Lesson\.pdf/);
+    assert.ok(part1.retainedBadgeCount >= 1);
+    assert.match(part1.stagedRetainedText, /Metadata Retained|Restored from Vault/);
+    assert.match(part1.stagedRetainedText, /Metadata Ready: Alpha Thermal Derating Guide/);
+    assert.equal(part1.alphaCardsCount, 1);
+    assert.match(part1.alphaCardText, /Keep FET junction below 110C under worst-case orbit\./);
+    assert.match(part1.alphaCardText, /Verified/);
+    assert.ok(part1.backupJsonText.includes('Alpha Thermal Derating Guide'));
+    assert.match(part1.backupJsText, /window\.LESSONS_CATALOG\s*=/);
+    assert.ok(part1.backupJsText.includes('Alpha Thermal Derating Guide'));
+    assert.equal(part1.presentRightAfterDelete, 0);
+
+    // Reload page and confirm deletion persisted, then recover via Deleted Recovery Archive
+    await evalJs('window.__llReloadCheckpoint = true');
+    await send('Page.reload', { ignoreCache: false });
+    await waitFor(`!window.__llReloadCheckpoint && document.readyState === 'complete' && document.getElementById('llCountAll') !== null`);
+
+    const part2 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.confirm = () => true;
+      window.alert = () => {};
+
+      const alphaPresentAfterReloadBeforeRecover = (document.getElementById('llCardsGrid')?.textContent || '')
+        .indexOf('Alpha Thermal Derating Guide') !== -1;
+
+      // Open Backup & Recovery modal and recover deleted lesson from Deleted Recovery list
+      document.getElementById('llOpenBackupModalBtn').click();
+      await sleep(80);
+      const deletedListText = document.getElementById('llDeletedRecoveryList')?.textContent || '';
+      const restoreBtn = Array.from(document.querySelectorAll('#llDeletedRecoveryList button'))
+        .find((b) => (b.closest('.ll-deleted-row')?.textContent || '').indexOf('Alpha Thermal Derating Guide') !== -1)
+        || document.querySelector('#llDeletedRecoveryList button');
+      restoreBtn?.click();
+      await sleep(200);
+      document.getElementById('llDoneBackupBtn').click();
+      await sleep(60);
+
+      const gridAfterDeletedRecover = document.getElementById('llCardsGrid')?.textContent || '';
+
+      // 5. Clear local overlay drafts via Settings, confirm gone, then restore from Backup JSON file
+      document.getElementById('llSettingsBtn').click();
+      await sleep(50);
+      document.getElementById('llClearLocalOverlayBtn').click();
+      await sleep(240);
+
+      const gridAfterClearOverlay = document.getElementById('llCardsGrid')?.textContent || '';
+
+      document.getElementById('llOpenBackupModalBtn').click();
+      await sleep(60);
+      const modeSel = document.getElementById('llBackupRestoreModeSelect');
+      if (modeSel) {
+        modeSel.value = 'merge_preserve';
+        modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const backupFileIn = document.getElementById('llBackupFileInput');
+      const dtBackup = new DataTransfer();
+      dtBackup.items.add(new File([${JSON.stringify(part1.backupJsonText)}], 'lessons_backup.json', { type: 'application/json' }));
+      backupFileIn.files = dtBackup.files;
+      backupFileIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(260);
+
+      const backupRestoreStatus = document.getElementById('llBackupStatus')?.textContent || '';
+      document.getElementById('llDoneBackupBtn').click();
+      await sleep(60);
+
+      const gridAfterBackupRestore = document.getElementById('llCardsGrid')?.textContent || '';
+
+      return {
+        alphaPresentAfterReloadBeforeRecover,
+        deletedListText,
+        gridAfterDeletedRecover,
+        gridAfterClearOverlay,
+        backupRestoreStatus,
+        gridAfterBackupRestore
+      };
+    })()`);
+
+    assert.equal(part2.alphaPresentAfterReloadBeforeRecover, false);
+    assert.match(part2.deletedListText, /Alpha Thermal Derating Guide/);
+    assert.match(part2.gridAfterDeletedRecover, /Alpha Thermal Derating Guide/);
+    assert.match(part2.gridAfterDeletedRecover, /Keep FET junction below 110C under worst-case orbit\./);
+    assert.ok(!part2.gridAfterClearOverlay.includes('Alpha Thermal Derating Guide'));
+    assert.match(part2.backupRestoreStatus, /restored|merged|imported/i);
+    assert.match(part2.gridAfterBackupRestore, /Alpha Thermal Derating Guide/);
+    assert.match(part2.gridAfterBackupRestore, /Keep FET junction below 110C under worst-case orbit\./);
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

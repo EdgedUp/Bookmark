@@ -22,7 +22,7 @@
       </span>
     </a>
     <div class="topbar-actions ll-topbar-actions">
-      <button id="llUploadFilesBtn" class="saved-link-add ll-upload-btn" type="button" title="Select or drop presentations, generate Prompt 1 (File Locations) + Prompt 2 (Metadata Extract), or download batch ZIPs">
+      <button id="llUploadFilesBtn" class="saved-link-add ll-upload-btn" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, and extract Copilot metadata">
         <span aria-hidden="true">⬆</span> Upload &amp; AI Import
       </button>
       <button id="llTopBatchHubBtn" class="saved-link-add ll-batch-hub-btn" type="button" title="Select batch sizes, download unverified files in batches (.zip / individual / .bat), and curate with Copilot">
@@ -77,6 +77,7 @@
         </label>
         <div class="ll-settings-actions">
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
+          <button id="llSettingsOpenBackupBtn" class="export-button" type="button" title="Export full catalog backup JSON, portable lessons_catalog.js, or recover deleted lessons">💾 Backup &amp; Recovery…</button>
           <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
           <button id="llRestoreDeletedBtn" class="export-button" type="button" hidden title="Restore catalog lessons you deleted in this browser">Restore Deleted (0)</button>
           <button id="llForgetFolderBtn" class="export-button" type="button" hidden title="Remove remembered folder handle from browser IndexedDB">Forget Saved Folder</button>
@@ -235,7 +236,8 @@
           </label>
           <button id="llExportCsvBtn" class="export-button" type="button" title="Export currently filtered lessons to Excel CSV">Export CSV</button>
           <button id="llExportMdBtn" class="export-button" type="button" title="Export currently filtered lessons as a Design Review Markdown brief">Export Markdown</button>
-          <button id="llToolbarUploadBtn" class="saved-link-add" type="button" title="Stage files, get Prompt 1 (File Locations) + Prompt 2 (Metadata Extract), or download batch ZIPs">⬆ Upload &amp; AI Import</button>
+          <button id="llOpenBackupModalBtn" class="export-button" type="button" title="Export catalog backups, restore deleted items, or recover metadata">💾 Backup / Restore</button>
+          <button id="llToolbarUploadBtn" class="saved-link-add" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, or extract Copilot metadata">⬆ Upload &amp; AI Import</button>
           <button id="llOpenAiBatchBtn" class="saved-link-add" type="button" title="Download unverified files in selectable batches and curate metadata with Copilot">📦 Batch Download &amp; AI Hub</button>
         </div>
       </div>
@@ -393,48 +395,67 @@
     <div class="ll-modal ll-preview-modal ll-copilot-modal ll-upload-stage-modal">
       <div class="ll-modal-head">
         <div>
-          <p class="eyebrow">UPLOAD &amp; TWO-STEP AI CURATION · ZERO-BACKEND</p>
-          <h2 id="llUploadStageTitle">Upload Presentations &amp; Extract AI Metadata</h2>
-          <p class="ll-catalog-meta">Stage files, optionally download them in selectable batches, copy <strong>Prompt 1 (File Names &amp; Locations)</strong> + <strong>Prompt 2 (Metadata Extract)</strong> for Copilot/AI, then upload cleanly to your catalog.</p>
+          <p class="eyebrow">UPLOAD, FOLDER RESCAN &amp; AI CURATION · ZERO-BACKEND</p>
+          <h2 id="llUploadStageTitle">Upload Presentations, Rescan Folder &amp; Extract Metadata</h2>
+          <p class="ll-catalog-meta">Configure your folder or server share, link it once to <strong>Rescan for New Files</strong> anytime, download batches cleanly, and attach them in Windows Copilot — existing metadata is automatically retained across redundant or duplicate uploads.</p>
         </div>
         <button id="llCloseUploadStageBtn" class="command-palette-close" type="button" aria-label="Close upload staging modal">Esc</button>
       </div>
 
       <div class="ll-modal-switcher" role="navigation" aria-label="Import workflow view">
-        <button class="ll-modal-switch-btn is-active" type="button" aria-current="page">⬆ Upload New Files Studio</button>
+        <button class="ll-modal-switch-btn is-active" type="button" aria-current="page">⬆ Upload &amp; Folder Rescan</button>
         <button id="llStageSwitchToBatchHubBtn" class="ll-modal-switch-btn" type="button">📦 Unverified Batch Downloader &amp; AI Hub</button>
       </div>
 
-      <ol class="ll-step-pills" aria-label="Upload workflow steps">
-        <li class="ll-step-pill is-active"><span>1</span> Select Files &amp; Batch Size</li>
-        <li class="ll-step-pill"><span>2</span> Prompt 1: File Locations</li>
-        <li class="ll-step-pill"><span>3</span> Prompt 2: Metadata Extract</li>
-        <li class="ll-step-pill"><span>4</span> Paste Reply &amp; Upload</li>
+      <ol class="ll-step-pills ll-step-pills-3" aria-label="Upload workflow steps">
+        <li class="ll-step-pill is-active"><span>1</span> Folder / Select Files &amp; Batch Size</li>
+        <li class="ll-step-pill"><span>2</span> Copilot Metadata Prompt (Attach Files)</li>
+        <li class="ll-step-pill"><span>3</span> Paste Reply &amp; Upload</li>
       </ol>
 
-      <section class="ll-copilot-export-box" aria-label="Step 1 Select Files Location and Batch Size">
+      <section class="ll-copilot-export-box" aria-label="Step 1 Select Files Folder Location and Batch Size">
         <div class="ll-copilot-box-head">
-          <strong>Step 1 · Select Presentations, Folder Location &amp; Batch Size</strong>
+          <strong>Step 1 · Folder / Server Location, Rescan &amp; Batch Size</strong>
           <span id="llStageQueueSummary" class="ll-meta-chip">0 files staged</span>
+        </div>
+
+        <div class="ll-folder-source-box">
+          <div class="ll-folder-path-row">
+            <label class="ll-field">
+              <span>Folder or Server Location (UNC / Drive Path for file links &amp; local rescan tracking)</span>
+              <input id="llStageUncBaseInput" type="text" autocomplete="off" placeholder="e.g. \\fileserver\Engineering\Presentations or F:\Presentations or C:\Users\Name\Lessons">
+            </label>
+            <div class="ll-folder-path-actions">
+              <button id="llStageSaveLocBtn" class="export-button" type="button" title="Save folder or UNC location across catalog links">Save Path</button>
+              <button id="llStageCopyLocBtn" class="export-button" type="button" title="Copy this folder path so you can paste it into the folder picker">Copy Path</button>
+            </div>
+          </div>
+          <div class="ll-folder-rescan-row">
+            <div class="ll-preview-actions">
+              <button id="llStageLinkFolderBtn" class="export-button" type="button" title="Select and remember this folder in browser IndexedDB for 1-click rescans">📁 Link &amp; Scan Folder…</button>
+              <button id="llStageRescanFolderBtn" class="saved-link-add" type="button" title="Rescan the linked folder right now to stage only newly added files">↻ Rescan for New Files</button>
+            </div>
+            <label class="ll-stage-check">
+              <input id="llStageNewOnlyCheck" type="checkbox" checked>
+              Rescan detects only new files (keeps existing catalog &amp; metadata untouched)
+            </label>
+          </div>
+          <p id="llStageFolderStatus" class="ll-folder-status-line">No folder linked yet — click “Link &amp; Scan Folder…” once, then use “Rescan for New Files” anytime.</p>
         </div>
 
         <div id="llStageDropZone" class="ll-stage-dropzone">
           <div class="ll-preview-actions">
             <button id="llStagePickFilesBtn" class="saved-link-add" type="button">Select Files…</button>
             <input id="llStageFilesInput" type="file" accept=".pptx,.pdf,.docx" multiple hidden>
-            <button id="llStagePickFolderBtn" class="export-button" type="button">Select Folder…</button>
+            <button id="llStagePickFolderBtn" class="export-button" type="button">Pick Folder…</button>
             <input id="llStageFolderInput" type="file" webkitdirectory multiple hidden>
             <button id="llStageLoadUnverifiedBtn" class="export-button" type="button" title="Load existing unverified files from your catalog into this staging workbench">Load Unverified From Catalog</button>
             <button id="llStageClearBtn" class="export-button" type="button" disabled>Clear Queue</button>
           </div>
-          <p>Drag &amp; drop <code>.pptx</code>, <code>.pdf</code>, or <code>.docx</code> files here — hashed once, extracted locally, and stored reliably in IndexedDB when uploaded.</p>
+          <p>Or drag &amp; drop <code>.pptx</code>, <code>.pdf</code>, or <code>.docx</code> files here — existing verified metadata is automatically retained if you re-upload redundant files.</p>
         </div>
 
         <div class="ll-stage-controls-grid">
-          <label class="ll-field">
-            <span>File Folder / UNC / OneDrive / SharePoint Location (used in Prompt 1 &amp; Links)</span>
-            <input id="llStageUncBaseInput" type="text" autocomplete="off" placeholder="e.g. C:\Users\YourName\Presentations or OneDrive > Engineering > Lessons or \\server\share\Presentations">
-          </label>
           <div class="ll-field">
             <span>Batch Size (Preset or Custom Count)</span>
             <div class="ll-chunk-input-group">
@@ -452,11 +473,19 @@
               <input id="llStageCustomChunkInput" class="ll-custom-chunk-input" type="number" min="1" max="500" placeholder="Custom #" title="Enter any exact batch size (e.g. 4 or 12)" aria-label="Custom batch file count">
             </div>
           </div>
+          <div class="ll-field">
+            <span>AI Input Strategy (No Server Search)</span>
+            <select id="llStageModeSelect">
+              <option value="direct_attach" selected>Attach Batch Files Directly in Copilot / AI (Recommended)</option>
+              <option value="digest_packet">Single Text Packet (.txt) — 1 Upload for Many Files</option>
+              <option value="embedded_text">Paste Extracted Text Inline (No Attachment)</option>
+            </select>
+          </div>
         </div>
 
         <div class="ll-copilot-action-row">
           <div class="ll-preview-actions">
-            <button id="llStageDownloadZipBtn" class="saved-link-add" type="button" disabled title="Download the active batch's files plus Prompt 1, Prompt 2, and CSV manifest as one ZIP">📦 Download Batch ZIP</button>
+            <button id="llStageDownloadZipBtn" class="saved-link-add" type="button" disabled title="Download the active batch's files plus Copilot metadata prompt and CSV manifest as one ZIP">📦 Download Batch ZIP</button>
             <button id="llStageDownloadIndividualBtn" class="export-button" type="button" disabled title="Download each file in the active batch individually">⬇ Download Files Individually</button>
           </div>
           <div class="ll-copilot-pager">
@@ -470,57 +499,30 @@
         <div id="llStageFilesList" class="ll-stage-file-list" hidden></div>
       </section>
 
-      <div class="ll-dual-prompts-grid">
-        <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 2 Prompt 1 File Names and Locations">
-          <div class="ll-copilot-box-head">
-            <strong>Step 2 · Prompt 1: Locate Files by Name &amp; Location</strong>
-            <button id="llStageCopyLocatePromptBtn" class="saved-link-add ll-mini-btn" type="button" disabled>Copy Prompt 1 (Locations)</button>
+      <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 2 Copilot Metadata Extraction Prompt">
+        <div class="ll-copilot-box-head">
+          <strong>Step 2 · Copy Copilot Metadata Extraction Prompt (Attach Active Batch Files)</strong>
+          <div class="ll-preview-actions">
+            <button id="llStageCopyPromptBtn" class="saved-link-add ll-mini-btn" type="button" disabled>Copy Copilot Prompt</button>
+            <button id="llStageDownloadPacketBtn" class="export-button ll-mini-btn" type="button" disabled title="Download one combined .txt file with smart-prioritized extracted slide/page text for this batch">Download Text Packet (.txt)</button>
           </div>
-          <p class="ll-prompt-help">Gives AI the exact filename, relative path, and configured folder/UNC/OneDrive location for the active batch.</p>
-          <details class="ll-extract-details" open>
-            <summary>Preview Prompt 1 (File Names &amp; Locations)</summary>
-            <pre id="llStageLocatePromptPreview" class="ll-copilot-prompt-pre">Add or select files in Step 1 to generate Prompt 1.</pre>
-          </details>
-        </section>
+        </div>
 
-        <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 3 Prompt 2 Metadata Extraction">
-          <div class="ll-copilot-box-head">
-            <strong>Step 3 · Prompt 2: Extract Metadata JSONL</strong>
-            <div class="ll-preview-actions">
-              <button id="llStageCopyPromptBtn" class="saved-link-add ll-mini-btn" type="button" disabled>Copy Prompt 2 (Metadata)</button>
-              <button id="llStageCopyCombinedPromptBtn" class="export-button ll-mini-btn" type="button" disabled title="Copy Prompt 1 + Prompt 2 together for a single message">Copy 1 + 2</button>
-            </div>
-          </div>
+        <p id="llStageAttachCallout" class="ll-stage-callout">Select files, drop presentations, or rescan a linked folder in Step 1 to build your Windows Copilot metadata prompt.</p>
 
-          <div class="ll-stage-mode-row">
-            <label class="ll-field">
-              <span>AI Input Method</span>
-              <select id="llStageModeSelect">
-                <option value="direct_attach" selected>Attach Batch Files Directly in Copilot / AI (Recommended)</option>
-                <option value="location_lookup">Folder / OneDrive / SharePoint Location Lookup</option>
-                <option value="digest_packet">Single Text Packet (.txt) — 1 Upload for Many Files</option>
-                <option value="embedded_text">Paste Extracted Text Inline (No Attachment)</option>
-              </select>
-            </label>
-            <button id="llStageDownloadPacketBtn" class="export-button" type="button" disabled title="Download one combined .txt file with smart-prioritized extracted slide/page text for this batch">Download Text Packet (.txt)</button>
-          </div>
-
-          <p id="llStageAttachCallout" class="ll-stage-callout">Select files in Step 1 to generate Prompt 1 (File Locations) &amp; Prompt 2 (Metadata Extraction).</p>
-
-          <details id="llStagePromptDetails" class="ll-extract-details" open>
-            <summary>Generated Prompt 2 (Copy &amp; Paste into Copilot / AI)</summary>
-            <pre id="llStagePromptPreview" class="ll-copilot-prompt-pre">Select files in Step 1 to generate a Copilot prompt.</pre>
-          </details>
-        </section>
-      </div>
+        <details id="llStagePromptDetails" class="ll-extract-details" open>
+          <summary>Generated Copilot Prompt (Attach downloaded batch files directly in Copilot chat &amp; paste)</summary>
+          <pre id="llStagePromptPreview" class="ll-copilot-prompt-pre">Select files in Step 1 to generate a Copilot prompt.</pre>
+        </details>
+      </section>
 
       <div class="ll-preview-toolbar">
         <div class="ll-preview-actions">
-          <strong>Step 4 · Paste AI Metadata Reply (Before Uploading)</strong>
+          <strong>Step 3 · Paste AI Metadata Reply (Before Uploading)</strong>
           <button id="llStageUploadReplyBtn" class="export-button" type="button">Upload Reply File…</button>
           <input id="llStageReplyFileInput" type="file" accept=".json,.jsonl,.txt,.md,.csv,application/json,text/plain,text/csv" hidden>
           <button id="llStageApplyReplyBtn" class="export-button" type="button" disabled>Apply Reply to Staged Files</button>
-          <button id="llStageApplyNextBtn" class="export-button" type="button" disabled title="Apply reply and copy Prompt 2 for any remaining pending files">Apply &amp; Next Batch</button>
+          <button id="llStageApplyNextBtn" class="export-button" type="button" disabled title="Apply reply and copy prompt for any remaining pending files">Apply &amp; Next Batch</button>
         </div>
         <span class="ll-preview-unc">Accepts JSONL, JSON, partial replies, Markdown tables &amp; CSV</span>
       </div>
@@ -555,13 +557,13 @@
         <div>
           <p class="eyebrow">SELECTABLE BATCH FILE DOWNLOADER &amp; AI HUB · UNVERIFIED QUEUE</p>
           <h2 id="llAiBatchTitle">Batch Downloader &amp; Windows Copilot Curation Hub</h2>
-          <p class="ll-catalog-meta">Select any batch size (e.g. 5, 10, 20, or custom), download the exact unverified files as a <strong>.zip</strong> or individually, run <strong>Prompt 1 (File Locations) + Prompt 2 (Metadata Extract)</strong>, and paste results batch by batch.</p>
+          <p class="ll-catalog-meta">Select any batch size (e.g. 5, 10, 20, or custom), download the exact unverified files as a <strong>.zip</strong> or individually, attach them directly in Windows Copilot with the extracted prompt, and paste results batch by batch.</p>
         </div>
         <button id="llCloseAiBatchBtn" class="command-palette-close" type="button" aria-label="Close AI batch import modal">Esc</button>
       </div>
 
       <div class="ll-modal-switcher" role="navigation" aria-label="Import workflow view">
-        <button id="llBatchSwitchToUploadBtn" class="ll-modal-switch-btn" type="button">⬆ Upload New Files Studio</button>
+        <button id="llBatchSwitchToUploadBtn" class="ll-modal-switch-btn" type="button">⬆ Upload &amp; Folder Rescan</button>
         <button class="ll-modal-switch-btn is-active" type="button" aria-current="page">📦 Unverified Batch Downloader &amp; AI Hub</button>
       </div>
 
@@ -577,7 +579,7 @@
 
       <section class="ll-copilot-export-box" aria-label="Step 1 Select Batch Size and Download Unverified Files">
         <div class="ll-copilot-box-head">
-          <strong>Step 1 · Configure Location, Batch Size &amp; Download Batch Files</strong>
+          <strong>Step 1 · Select Batch Size &amp; Download Batch Files for Copilot Attachment</strong>
           <div class="ll-copilot-pager">
             <select id="llCopilotBatchJumpSelect" class="ll-batch-jump-select" aria-label="Jump to batch"></select>
             <button id="llCopilotPrevChunkBtn" class="export-button" type="button">← Prev Batch</button>
@@ -587,14 +589,13 @@
 
         <div class="ll-copilot-controls-grid">
           <label class="ll-field">
-            <span>Windows Folder / UNC / OneDrive / SharePoint Location</span>
-            <input id="llCopilotLocationInput" type="text" autocomplete="off" placeholder="e.g. OneDrive > Engineering > Presentations or \\server\share\Presentations">
+            <span>Local / Server Folder Path (For Links &amp; .bat Collector Only — Not Sent to Copilot)</span>
+            <input id="llCopilotLocationInput" type="text" autocomplete="off" placeholder="e.g. \\server\share\Presentations or C:\Users\Name\Presentations">
           </label>
           <label class="ll-field">
-            <span>Prompt 2 Strategy</span>
+            <span>Copilot Input Strategy</span>
             <select id="llCopilotModeSelect">
-              <option value="onedrive">OneDrive / SharePoint / Folder Lookup</option>
-              <option value="direct_attach">Attach Batch Files Directly in AI (ZIP Download)</option>
+              <option value="direct_attach" selected>Attach Batch Files Directly in AI (ZIP Download — Recommended)</option>
               <option value="digest_packet">Single Text Packet (.txt) — Smart Slide Summary</option>
               <option value="embedded_text">Self-Contained (Embed Slide / PDF Text)</option>
             </select>
@@ -620,10 +621,10 @@
 
         <div class="ll-batch-download-bar">
           <div class="ll-preview-actions">
-            <button id="llDownloadBatchZipBtn" class="saved-link-add" type="button" title="Downloads a single .zip containing all checked files in this batch + Prompt 1 + Prompt 2 + CSV manifest">📦 Download Batch Files (.zip)</button>
+            <button id="llDownloadBatchZipBtn" class="saved-link-add" type="button" title="Downloads a single .zip containing all checked files in this batch + Copilot prompt + CSV manifest">📦 Download Batch Files (.zip)</button>
             <button id="llDownloadBatchIndividualBtn" class="export-button" type="button" title="Download checked raw files in this batch one-by-one">⬇ Download Files (0)</button>
             <button id="llDownloadBatchScriptBtn" class="export-button" type="button" title="Download a Windows .bat script that copies ONLY these batch files from your folder/UNC share into a Batch folder for drag-and-drop">⬇ Windows Collector (.bat)</button>
-            <button id="llCopyBatchFilenamesBtn" class="export-button" type="button" title="Copy only the checked batch filenames and paths">📋 Copy Filenames</button>
+            <button id="llCopyBatchFilenamesBtn" class="export-button" type="button" title="Copy only the checked batch filenames and local paths">📋 Copy Filenames</button>
             <button id="llBatchRelinkFolderBtn" class="export-button" type="button" hidden title="Select or rescan your local presentation folder once to bind raw files for instant ZIP download">🔗 Link / Rescan Folder</button>
           </div>
           <p id="llBatchAvailSummary" class="ll-catalog-meta"></p>
@@ -632,37 +633,20 @@
         <div id="llCopilotBatchFilesList" class="ll-batch-files-panel" aria-label="Files in active batch"></div>
       </section>
 
-      <div class="ll-dual-prompts-grid">
-        <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 2 Prompt 1 File Names and Locations">
-          <div class="ll-copilot-box-head">
-            <strong>Step 2A · Prompt 1 (File Names &amp; Locations)</strong>
-            <button id="llCopyCopilotLocatePromptBtn" class="saved-link-add ll-mini-btn" type="button">Copy Prompt 1 (Locations)</button>
-          </div>
-          <p class="ll-prompt-help">Tells Copilot/AI exactly which files are in this batch and where they live so it can locate or confirm access before extraction.</p>
-          <details class="ll-extract-details" open>
-            <summary>Inspect Prompt 1 (File Names &amp; Locations)</summary>
-            <pre id="llCopilotLocatePromptPreviewText" class="ll-copilot-prompt-pre"></pre>
-          </details>
-        </section>
-
-        <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 2 Prompt 2 Metadata Extraction">
-          <div class="ll-copilot-box-head">
-            <strong>Step 2B · Prompt 2 (Metadata Extraction)</strong>
-            <div class="ll-preview-actions">
-              <button id="llCopyCopilotPromptBtn" class="saved-link-add ll-mini-btn" type="button">Copy Copilot Prompt</button>
-              <button id="llCopyCopilotCombinedPromptBtn" class="export-button ll-mini-btn" type="button" title="Copy Prompt 1 + Prompt 2 combined">Copy 1 + 2</button>
-            </div>
-          </div>
+      <section class="ll-copilot-export-box ll-prompt-card" aria-label="Step 2 Copilot Metadata Extraction Prompt">
+        <div class="ll-copilot-box-head">
+          <strong>Step 2 · Copy Copilot Metadata Extraction Prompt</strong>
           <div class="ll-preview-actions">
+            <button id="llCopyCopilotPromptBtn" class="saved-link-add ll-mini-btn" type="button">Copy Copilot Prompt</button>
             <button id="llDownloadCopilotTxtBtn" class="export-button ll-mini-btn" type="button" title="Download batch prompt as a .txt file to attach in Windows Copilot">Download Prompt (.txt)</button>
             <button id="llDownloadUnverifiedCsvBtn" class="export-button ll-mini-btn" type="button" title="Download full unverified file list as CSV">Download Unverified List (.csv)</button>
           </div>
-          <details class="ll-extract-details" open>
-            <summary>Inspect Prompt 2 (Metadata Extraction Output)</summary>
-            <pre id="llCopilotPromptPreviewText" class="ll-copilot-prompt-pre"></pre>
-          </details>
-        </section>
-      </div>
+        </div>
+        <details class="ll-extract-details" open>
+          <summary>Inspect Prompt (Attach batch files directly inside Copilot chat &amp; paste)</summary>
+          <pre id="llCopilotPromptPreviewText" class="ll-copilot-prompt-pre"></pre>
+        </details>
+      </section>
 
       <div class="ll-preview-toolbar">
         <div class="ll-preview-actions">
@@ -686,8 +670,70 @@
         <span class="ll-save-hint">Writes combined <code>ai_batch_*.json</code> into <code>_contributions/</code> (or downloads it) and marks matched lessons Verified.</span>
         <div class="ll-modal-btns">
           <button id="llCancelAiBatchBtn" class="export-button" type="button">Cancel</button>
-          <button id="llApplyAndNextBatchBtn" class="export-button" type="button" title="Save matches and immediately advance & copy the next unverified batch">Apply &amp; Copy Next Batch</button>
+          <button id="llApplyAndNextBatchBtn" class="export-button" type="button" title="Save matches and immediately advance &amp; copy the next unverified batch">Apply &amp; Copy Next Batch</button>
           <button id="llApplyAiBatchBtn" class="saved-link-add" type="button">Apply &amp; Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Catalog Backup & Metadata Recovery Modal -->
+  <div id="llBackupModal" class="command-palette-backdrop ll-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="llBackupTitle" hidden>
+    <div class="ll-modal ll-backup-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">METADATA SAFETY VAULT · BACKUP &amp; RECOVERY</p>
+          <h2 id="llBackupTitle">Catalog Backup, Restore &amp; Deleted Lesson Recovery</h2>
+        </div>
+        <button id="llCloseBackupBtn" class="command-palette-close" type="button" aria-label="Close backup and recovery modal">Esc</button>
+      </div>
+
+      <div class="ll-copilot-box-head">
+        <span class="ll-catalog-meta">Original metadata is protected automatically during deletions, rescans, and redundant uploads.</span>
+        <span id="llBackupSummaryChip" class="ll-meta-chip">0 active · 0 in Safety Vault · 0 deleted recoverable</span>
+      </div>
+
+      <div class="ll-backup-grid">
+        <section class="ll-backup-section" aria-label="Export Full Backup">
+          <h3>Export Backup</h3>
+          <p>Download a complete JSON snapshot (all lessons, curated metadata, Safety Vault, and deleted archive) or a portable <code>lessons_catalog.js</code> file.</p>
+          <div class="ll-preview-actions">
+            <button id="llBackupExportJsonBtn" class="saved-link-add" type="button">⬇ Export Full Backup (.json)</button>
+            <button id="llBackupExportJsBtn" class="export-button" type="button">⬇ Export Portable lessons_catalog.js</button>
+          </div>
+        </section>
+
+        <section class="ll-backup-section" aria-label="Restore From Backup">
+          <h3>Restore or Recover Metadata</h3>
+          <p>Load any previously exported <code>.json</code> backup, portable <code>lessons_catalog.js</code>, or <code>_contributions/*.json</code> file.</p>
+          <label class="ll-field">
+            <span>Restore Mode</span>
+            <select id="llBackupRestoreModeSelect">
+              <option value="merge_preserve" selected>Merge &amp; Retain Existing Verified Metadata (Recommended)</option>
+              <option value="restore_overwrite">Restore Backup Values (Overwrite Matching Metadata)</option>
+            </select>
+          </label>
+          <div class="ll-preview-actions">
+            <button id="llBackupImportBtn" class="saved-link-add" type="button">⬆ Restore Backup File…</button>
+            <input id="llBackupFileInput" type="file" accept=".json,.js,application/json,text/javascript" hidden>
+          </div>
+        </section>
+      </div>
+
+      <p id="llBackupStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
+
+      <section class="ll-copilot-export-box" aria-label="Deleted Lessons Recovery">
+        <div class="ll-copilot-box-head">
+          <strong>Recently Deleted Lessons (With Original Metadata Intact)</strong>
+          <button id="llBackupRestoreAllDeletedBtn" class="export-button ll-mini-btn" type="button" disabled>Restore All Deleted (0)</button>
+        </div>
+        <div id="llDeletedRecoveryList" class="ll-deleted-list"></div>
+      </section>
+
+      <div class="ll-modal-footer">
+        <span class="ll-save-hint">Tip: Export a Full Backup JSON periodically or copy portable <code>lessons_catalog.js</code> into <code>data/</code> before sharing.</span>
+        <div class="ll-modal-btns">
+          <button id="llDoneBackupBtn" class="saved-link-add" type="button">Done</button>
         </div>
       </div>
     </div>
@@ -704,7 +750,7 @@
         <button id="llCloseDeleteConfirmBtn" class="command-palette-close" type="button" aria-label="Close delete confirmation">Esc</button>
       </div>
       <p id="llDeleteConfirmDesc" class="ll-confirm-desc"></p>
-      <p class="ll-confirm-note">This removes the lesson from your browser catalog and search results. Your original file on disk or the network share is never modified or deleted.</p>
+      <p class="ll-confirm-note">This removes the lesson from your active catalog search. Its metadata is preserved in your local Metadata Safety Vault so you can restore it anytime under <strong>Backup / Restore</strong> or if the file is re-uploaded.</p>
       <div class="ll-modal-footer">
         <span id="llDeleteConfirmMeta" class="ll-save-hint"></span>
         <div class="ll-modal-btns">

@@ -566,20 +566,25 @@ test('LessonsLearned Windows Copilot export bundle excludes verified items, chun
   };
 
   // Unverified-only export chunked (1 per batch, page 0 => B_Capacitor_Flex.pptx)
+  // Legacy 'onedrive' mode safely falls back to 'direct_attach' with no server path search in Copilot prompt
   const bundle0 = Lessons.buildCopilotExportBundle(stateMap, {
     location: 'OneDrive > Engineering > Flight_Lessons',
     mode: 'onedrive',
     chunkSize: 1,
     chunkIndex: 0
   });
+  assert.equal(bundle0.mode, 'direct_attach');
   assert.equal(bundle0.totalUnverified, 2);
   assert.equal(bundle0.totalChunks, 2);
   assert.equal(bundle0.firstId, 'L001');
   assert.equal(bundle0.items.length, 1);
   assert.equal(bundle0.items[0].record.filename, 'B_Capacitor_Flex.pptx');
-  assert.match(bundle0.promptText, /OneDrive > Engineering > Flight_Lessons/);
-  assert.match(bundle0.promptText, /\[L001\] filename="B_Capacitor_Flex\.pptx"/);
+  assert.match(bundle0.promptText, /attached the 1 presentation file\(s\)/i);
+  assert.doesNotMatch(bundle0.promptText, /OneDrive > Engineering > Flight_Lessons/);
+  assert.doesNotMatch(bundle0.promptText, /expected_location=/i);
+  assert.match(bundle0.promptText, /\[L001\] filename="B_Capacitor_Flex\.pptx" \(PPTX\)/);
   assert.doesNotMatch(bundle0.promptText, /Already_Done\.pptx/);
+  assert.match(bundle0.unverifiedCsv, /OneDrive > Engineering > Flight_Lessons/);
   assert.match(bundle0.unverifiedCsv, /L002/);
   assert.doesNotMatch(bundle0.unverifiedCsv, /Already_Done\.pptx/);
 
@@ -862,7 +867,9 @@ test('LessonsLearned crc32Bytes, sanitizeZipEntryName & buildZipArchive round-tr
   assert.deepEqual(Array.from(parsed[2].data), [1, 2, 3]);
 });
 
-test('LessonsLearned two-stage Prompt 1 (locations) + Prompt 2 (extract) & Windows collector .bat script work cleanly', () => {
+test('LessonsLearned removes Copilot server-path lookup while retaining local CSV manifest & sanitized Windows collector .bat script', () => {
+  assert.equal(Lessons.buildLocationDiscoveryPrompt, undefined);
+
   const h1 = 'e1'.padEnd(64, '0');
   const h2 = 'e2'.padEnd(64, '0');
   const h3 = 'e3'.padEnd(64, '0');
@@ -878,28 +885,32 @@ test('LessonsLearned two-stage Prompt 1 (locations) + Prompt 2 (extract) & Windo
     chunkSize: 2,
     chunkIndex: 0
   });
+  assert.equal(staged.mode, 'direct_attach');
   assert.equal(staged.totalChunks, 2);
   assert.equal(staged.items.length, 2);
   assert.equal(staged.zipFileName, 'lessons_staged_batch_1_of_2_L001-L002.zip');
-  assert.match(staged.locatePromptText, /STEP 1 OF 2 — LOCATE & VERIFY FILES/);
-  assert.match(staged.locatePromptText, /\\\\corp-nas\\Engineering\\Lessons/);
-  assert.match(staged.locatePromptText, /\[L001\] filename="01_Flex_Crack\.pptx"/);
-  assert.match(staged.locatePromptText, /\\\\corp-nas\\Engineering\\Lessons\\FA\\01_Flex_Crack\.pptx/);
-  assert.doesNotMatch(staged.locatePromptText, /03_PIND_Note\.docx/);
-  assert.match(staged.promptText, /STEP 2 OF 2 — EXTRACT ENGINEERING METADATA/);
-  assert.match(staged.combinedPromptText, /STEP 1 OF 2[\s\S]*STEP 2 OF 2/);
+  assert.equal(staged.locatePromptText, undefined);
+  assert.equal(staged.combinedPromptText, undefined);
+  assert.match(staged.promptText, /EXTRACT ENGINEERING METADATA/);
+  assert.doesNotMatch(staged.promptText, /corp-nas/);
+  assert.doesNotMatch(staged.promptText, /location=/);
+  assert.match(staged.promptText, /\[L001\] filename="01_Flex_Crack\.pptx" \(PPTX\)/);
+  assert.doesNotMatch(staged.promptText, /03_PIND_Note\.docx/);
   assert.match(staged.batchCsv, /01_Flex_Crack\.pptx/);
+  assert.match(staged.batchCsv, /\\\\corp-nas\\Engineering\\Lessons\\FA\\01_Flex_Crack\.pptx/);
   assert.doesNotMatch(staged.batchCsv, /03_PIND_Note\.docx/);
 
   const batch = Lessons.buildCopilotExportBundle(records, {
-    location: 'OneDrive > Eng > Decks & Notes',
+    location: '\\\\corp-nas\\Engineering\\Decks',
     mode: 'direct_attach',
     chunkSize: 2,
     chunkIndex: 1
   });
   assert.equal(batch.firstId, 'L003');
   assert.equal(batch.zipFileName, 'lessons_batch_2_of_2_L003-L003.zip');
-  assert.match(batch.locatePromptText, /03_PIND_Note\.docx/);
+  assert.equal(batch.locatePromptText, undefined);
+  assert.doesNotMatch(batch.promptText, /corp-nas/);
+  assert.match(batch.promptText, /03_PIND_Note\.docx/);
   assert.match(batch.batchCollectorBat, /@echo off/);
   assert.match(batch.batchCollectorBat, /\r\n/);
   assert.match(batch.batchCollectorBat, /explorer "%OUT_DIR%"/);
@@ -919,6 +930,8 @@ test('LessonsLearned createDataStore persists overlays and file blobs safely wit
   const noIdb = Lessons.createDataStore(null);
   assert.equal(await noIdb.saveOverlay({ a: {} }), false);
   assert.equal(await noIdb.loadOverlay(), null);
+  assert.equal(await noIdb.saveKv('vault', {}), false);
+  assert.equal(await noIdb.loadKv('vault'), null);
   assert.equal(await noIdb.putFileBlob('abc', { size: 10 }), false);
   assert.equal(await noIdb.getFileBlob('abc'), null);
   assert.deepEqual(await noIdb.listBlobHashes(), []);
@@ -986,6 +999,10 @@ test('LessonsLearned createDataStore persists overlays and file blobs safely wit
   const hashKey = 'a'.repeat(64);
   assert.equal(await store.saveOverlay({ [hashKey]: { title: 'Persisted' } }), true);
   assert.equal((await store.loadOverlay())[hashKey].title, 'Persisted');
+  assert.equal(await store.saveKv('metadata_vault', { [hashKey]: { category: 'Test' } }), true);
+  assert.equal((await store.loadKv('metadata_vault'))[hashKey].category, 'Test');
+  assert.equal(await store.deleteKv('metadata_vault'), true);
+  assert.equal(await store.loadKv('metadata_vault'), null);
   assert.equal(await store.putFileBlob(hashKey, { size: 128, name: 'Deck.pptx' }, { filename: 'Deck.pptx' }), true);
   assert.deepEqual(await store.listBlobHashes(), [hashKey]);
   assert.equal((await store.getFileBlob(hashKey)).name, 'Deck.pptx');
@@ -993,4 +1010,133 @@ test('LessonsLearned createDataStore persists overlays and file blobs safely wit
   assert.deepEqual(await store.listBlobHashes(), []);
   assert.equal(await store.clearOverlay(), true);
   assert.equal(await store.loadOverlay(), null);
+});
+
+test('LessonsLearned Metadata Safety Vault preserves redundant upload metadata and restores backups cleanly', () => {
+  const h1 = '1a'.padEnd(64, '0');
+  const h1ReSaved = '1b'.padEnd(64, '0');
+  const h2Deleted = '2a'.padEnd(64, '0');
+  const hAmb1 = '3a'.padEnd(64, '0');
+  const hAmb2 = '3b'.padEnd(64, '0');
+
+  const uncurated = Lessons.normalizeRecord({
+    file_hash: h1,
+    filename: 'MLCC_Crack_Study.pptx',
+    relative_path: 'Cap/MLCC_Crack_Study.pptx',
+    status: 'needs_metadata'
+  });
+  assert.equal(Lessons.hasCuratedMetadata(uncurated), false);
+
+  const curated = Lessons.normalizeRecord({
+    file_hash: h1,
+    filename: 'MLCC_Crack_Study.pptx',
+    relative_path: 'Cap/MLCC_Crack_Study.pptx',
+    title: 'Soft-Term MLCC Prevents Board Flex Cracks',
+    category: 'Failure Analysis',
+    program_or_system: 'Flight Bus',
+    topic_or_component: 'X7R MLCC',
+    root_cause: 'Depaneling strain fractured rigid terminations.',
+    key_takeaway: 'Mandate flexible terminations and 5mm edge keep-out.',
+    tags: ['mlcc', 'flex-crack'],
+    contributor: 'J. Doe',
+    status: 'verified',
+    extracted_text: [{ slide_or_page: 1, text: 'Original deck notes' }]
+  });
+  assert.equal(Lessons.hasCuratedMetadata(curated), true);
+
+  // Redundant incoming unverified re-upload must retain original metadata
+  const redundantIncoming = Lessons.normalizeRecord({
+    file_hash: h1ReSaved,
+    filename: 'MLCC_Crack_Study.pptx',
+    relative_path: 'Cap/MLCC_Crack_Study.pptx',
+    modified_date: '2026-12-13T10:00:00Z',
+    title: 'MLCC Crack Study',
+    status: 'needs_metadata',
+    extracted_text: [{ slide_or_page: 1, text: 'Re-saved deck notes' }]
+  });
+  const merged = Lessons.mergePreservingMetadata(curated, redundantIncoming);
+  assert.equal(merged.metadataRetained, true);
+  assert.equal(merged.record.file_hash, h1ReSaved);
+  assert.equal(merged.record.status, 'verified');
+  assert.equal(merged.record.title, 'Soft-Term MLCC Prevents Board Flex Cracks');
+  assert.equal(merged.record.category, 'Failure Analysis');
+  assert.equal(merged.record.key_takeaway, 'Mandate flexible terminations and 5mm edge keep-out.');
+  assert.deepEqual(merged.record.tags, ['mlcc', 'flex-crack']);
+  assert.equal(merged.record.extracted_text[0].text, 'Re-saved deck notes');
+
+  // Matching via active, base, vault hash, relative_path, and unique filename (and rejecting ambiguous filename)
+  const deletedVaultRec = Lessons.normalizeRecord({
+    file_hash: h2Deleted,
+    filename: 'Unique_PIND_Protocol.pdf',
+    relative_path: 'Test/Unique_PIND_Protocol.pdf',
+    category: 'Test',
+    key_takeaway: 'Run 5-pass PIND.',
+    status: 'verified'
+  });
+  const stateMap = {
+    [h1]: curated,
+    [hAmb1]: Lessons.normalizeRecord({ file_hash: hAmb1, filename: 'Summary.pptx', relative_path: '2024/Summary.pptx', category: 'Design', status: 'verified' }),
+    [hAmb2]: Lessons.normalizeRecord({ file_hash: hAmb2, filename: 'Summary.pptx', relative_path: '2025/Summary.pptx', category: 'Test', status: 'verified' })
+  };
+  const vaultMap = { [h2Deleted]: deletedVaultRec };
+
+  const relMatch = Lessons.findExistingMetadataMatch({ file_hash: h1ReSaved, filename: 'MLCC_Crack_Study.pptx', relative_path: 'cap\\MLCC_Crack_Study.pptx' }, stateMap, {}, vaultMap);
+  assert.equal(relMatch.reason, 'relative_path');
+  assert.equal(relMatch.matchedHash, h1);
+
+  const fnMatch = Lessons.findExistingMetadataMatch({ file_hash: '99'.padEnd(64, '0'), filename: 'Unique_PIND_Protocol.pdf', relative_path: 'Copied/Unique_PIND_Protocol.pdf' }, stateMap, {}, vaultMap);
+  assert.equal(fnMatch.reason, 'filename');
+  assert.equal(fnMatch.matchedHash, h2Deleted);
+
+  const ambiguous = Lessons.findExistingMetadataMatch({ file_hash: 'aa'.padEnd(64, '0'), filename: 'Summary.pptx', relative_path: '2026/Summary.pptx' }, stateMap, {}, vaultMap);
+  assert.equal(ambiguous, null);
+
+  // Full Backup JSON + Portable JS Export/Parse/Restore
+  const fullState = Object.assign({}, stateMap, { [h2Deleted]: deletedVaultRec });
+  const backupObj = Lessons.buildCatalogBackupPayload(fullState, {
+    baseUncPath: '\\\\nas\\Eng\\Lessons',
+    metadataVault: vaultMap,
+    exportedAt: '2026-12-13T12:00:00Z'
+  });
+  assert.equal(backupObj.backup_type, 'dla_lessons_learned_backup');
+  assert.equal(backupObj.record_count, 4);
+  assert.ok(backupObj.metadata_vault[h1]);
+
+  const parsedJsonBackup = Lessons.parseCatalogBackupPayload(JSON.stringify(backupObj));
+  assert.equal(parsedJsonBackup.base_unc_path, '\\\\nas\\Eng\\Lessons');
+  assert.equal(Object.keys(parsedJsonBackup.records).length, 4);
+
+  const portableJs = Lessons.buildPortableCatalogJs(fullState, {
+    baseUncPath: '\\\\nas\\Eng\\Lessons',
+    exportedAt: '2026-12-13T12:00:00Z'
+  });
+  assert.match(portableJs, /window\.LESSONS_CATALOG = /);
+  const parsedJsBackup = Lessons.parseCatalogBackupPayload(portableJs);
+  assert.equal(Object.keys(parsedJsBackup.records).length, 4);
+
+  // Restore into a degraded state (missing h2Deleted + blanked h1 under new hash h1ReSaved)
+  const degradedState = {
+    [h1ReSaved]: redundantIncoming,
+    [hAmb1]: stateMap[hAmb1]
+  };
+  const restorePlan = Lessons.planCatalogBackupRestore(parsedJsonBackup, degradedState, {}, { mode: 'merge_preserve' });
+  assert.equal(restorePlan.restoredMissingCount, 2); // h2Deleted + hAmb2 restored
+  assert.equal(restorePlan.metadataRecoveredCount, 1); // h1ReSaved recovered metadata from h1
+  assert.equal(restorePlan.nextRecords[h1ReSaved].status, 'verified');
+  assert.equal(restorePlan.nextRecords[h1ReSaved].title, 'Soft-Term MLCC Prevents Board Flex Cracks');
+  assert.equal(restorePlan.nextRecords[h2Deleted].key_takeaway, 'Run 5-pass PIND.');
+
+  // Overwrite mode restores backup values onto modified existing record while preserving extracted_text
+  const editedBackup = Lessons.parseCatalogBackupPayload(JSON.stringify({
+    records: {
+      [h1]: Object.assign({}, curated, { title: 'Backup Master Title', key_takeaway: 'Master takeaway rule.' })
+    }
+  }));
+  const overwritePlan = Lessons.planCatalogBackupRestore(editedBackup, {
+    [h1ReSaved]: Object.assign({}, curated, { file_hash: h1ReSaved, title: 'Accidentally Edited Title', extracted_text: [{ slide_or_page: 1, text: 'Keep live slide text' }] })
+  }, {}, { mode: 'restore_overwrite' });
+  assert.equal(overwritePlan.overwrittenCount, 1);
+  assert.equal(overwritePlan.nextRecords[h1ReSaved].title, 'Backup Master Title');
+  assert.equal(overwritePlan.nextRecords[h1ReSaved].key_takeaway, 'Master takeaway rule.');
+  assert.equal(overwritePlan.nextRecords[h1ReSaved].extracted_text[0].text, 'Keep live slide text');
 });
