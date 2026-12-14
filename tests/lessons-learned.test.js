@@ -2,7 +2,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -12,18 +11,25 @@ const { execFileSync } = require('node:child_process');
 const rootDir = path.resolve(__dirname, '..');
 const Lessons = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'lessons-learned.js'));
 
-test('LessonsLearned pure-JS SHA-256 matches Node crypto across inputs', () => {
+test('LessonsLearned removes SHA-256 APIs and generates deterministic 32-hex FNV-128 IDs', () => {
+  assert.equal(Lessons.sha256Bytes, undefined);
+  assert.equal(Lessons.computeFileSha256, undefined);
+  assert.equal(typeof Lessons.fnv128Hex, 'function');
+
   const samples = [
     '',
     'hello world',
     'MIL-STD-883 TM 1019 ELDRS bipolar op-amp test fixture 🚀',
     'a'.repeat(512)
   ];
+  const seen = new Set();
   for (const s of samples) {
-    const buf = Buffer.from(s, 'utf8');
-    const expected = crypto.createHash('sha256').update(buf).digest('hex');
-    const actual = Lessons.sha256Bytes(new Uint8Array(buf));
-    assert.equal(actual, expected);
+    const id1 = Lessons.fnv128Hex(s);
+    const id2 = Lessons.fnv128Hex(s);
+    assert.match(id1, /^[0-9a-f]{32}$/);
+    assert.equal(id1, id2);
+    assert.equal(seen.has(id1), false);
+    seen.add(id1);
   }
 });
 
@@ -92,7 +98,7 @@ test('LessonsLearned normalizes, searches extracted_text, generates AI prompts, 
   assert.equal(payload.status, 'verified');
 });
 
-test('Python lessons_indexer.py extracts PPTX/DOCX/PDF text, merges _contributions, archives, and tracks renames by SHA-256', () => {
+test('Python lessons_indexer.py extracts reordered PPTX/.rels/DOCX/PDF, syncs relative_path contributions, and routes _processed vs _unmatched', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-indexer-'));
   const srcDir = path.join(tmpRoot, 'Presentations');
   const subFa = path.join(srcDir, 'Failure_Analysis');
@@ -107,7 +113,7 @@ test('Python lessons_indexer.py extracts PPTX/DOCX/PDF text, merges _contributio
   const lockPath = path.join(subFa, '~$LockedDraft.pptx');
 
   try {
-    // Use Python stdlib zipfile to build valid .pptx, .docx, and minimal .pdf test fixtures
+    // Use Python stdlib zipfile to build valid .pptx (with reordered slides & remapped notes .rels), .docx, and minimal .pdf fixtures
     const pyFixtureScript = `
 import sys, zipfile
 from pathlib import Path
@@ -115,9 +121,12 @@ from pathlib import Path
 pptx_path, docx_path, pdf_path, lock_path = [Path(p) for p in sys.argv[1:5]]
 
 with zipfile.ZipFile(pptx_path, "w") as z:
-    z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>MLCC Flex Cracking Case Study</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
-    z.writestr("ppt/slides/slide2.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Mandate router depaneling under 500 microstrain.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
-    z.writestr("ppt/notesSlides/notesSlide2.xml", '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Verify with strain gauge prior to MRB closure.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>')
+    z.writestr("ppt/presentation.xml", '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="257" r:id="rId2"/><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>')
+    z.writestr("ppt/_rels/presentation.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/></Relationships>')
+    z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Mandate router depaneling under 500 microstrain.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/slides/_rels/slide1.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdN1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide9.xml"/></Relationships>')
+    z.writestr("ppt/slides/slide2.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>MLCC Flex Cracking Case Study</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/notesSlides/notesSlide9.xml", '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Verify with strain gauge prior to MRB closure.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>')
 
 with zipfile.ZipFile(docx_path, "w") as z:
     z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Wirebond Ball Shear Anomaly Report Page 1</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>TM 2023 ball shear pass floor reached on Gold-Aluminum intermetallics.</w:t></w:r></w:p></w:body></w:document>')
@@ -139,25 +148,44 @@ lock_path.write_bytes(b"temp lock file that must be ignored")
 
     const cat1 = JSON.parse(fs.readFileSync(path.join(outDir, 'lessons_catalog_ai.json'), 'utf8'));
     assert.equal(Object.keys(cat1.records).length, 3, 'Must index exactly 3 files and skip ~$ lock file');
-    const pptxHash = crypto.createHash('sha256').update(fs.readFileSync(pptxPath)).digest('hex');
-    const docxHash = crypto.createHash('sha256').update(fs.readFileSync(docxPath)).digest('hex');
-    const pptxRec1 = cat1.records[pptxHash];
-    const docxRec1 = cat1.records[docxHash];
+    const pptxRec1 = Object.values(cat1.records).find((r) => r.filename === 'Sample_Capacitor_Flex.pptx');
+    const docxRec1 = Object.values(cat1.records).find((r) => r.filename === 'Sample_Wirebond_Note.docx');
+    const pptxHash = pptxRec1.file_hash;
 
     assert.ok(pptxRec1);
+    assert.match(pptxHash, /^[0-9a-f]{32}$/);
     assert.equal(pptxRec1.status, 'needs_metadata');
     assert.equal(pptxRec1.unc_path, '\\\\fileserver\\Engineering\\Presentations\\Failure_Analysis\\Sample_Capacitor_Flex.pptx');
     assert.equal(pptxRec1.extracted_text.length, 2);
+    // slide2.xml was placed first in presentation.xml sldIdLst
+    assert.equal(pptxRec1.extracted_text[0].slide_or_page, 1);
     assert.match(pptxRec1.extracted_text[0].text, /MLCC Flex Cracking Case Study/);
+    // slide1.xml was placed second and maps to notesSlide9.xml via slide1.xml.rels
+    assert.equal(pptxRec1.extracted_text[1].slide_or_page, 2);
+    assert.match(pptxRec1.extracted_text[1].text, /Mandate router depaneling/);
     assert.match(pptxRec1.extracted_text[1].text, /Speaker Notes.*strain gauge/);
 
     assert.ok(docxRec1);
     assert.equal(docxRec1.extracted_text.length, 2);
     assert.match(docxRec1.extracted_text[1].text, /TM 2023 ball shear/);
 
-    // Drop contribution JSON into _contributions/ and rename the PPTX file
-    const contribFile = path.join(contribDir, `${pptxHash}_20261208T150000Z.json`);
-    fs.writeFileSync(contribFile, JSON.stringify({
+    // Drop browser-fast-ID contribution JSON (different file_hash, matched by relative_path) + unmatched JSON + move/rename PPTX
+    const browserFastId = Lessons.computeFastFileId({ name: 'Sample_Wirebond_Note.docx', size: 123, lastModified: 456 }, 'Sample_Wirebond_Note.docx');
+    const browserContribFile = path.join(contribDir, `${browserFastId}_20261208T150000Z.json`);
+    fs.writeFileSync(browserContribFile, JSON.stringify({
+      file_hash: browserFastId,
+      filename: 'Sample_Wirebond_Note.docx',
+      relative_path: 'Sample_Wirebond_Note.docx',
+      title: 'Wirebond Ball Shear Floor',
+      category: 'Test',
+      severity: 'major',
+      affected_specs: ['MIL-STD-883 TM 2023'],
+      review_check: 'Verify ball shear Cpk >= 1.33.',
+      status: 'verified'
+    }, null, 2));
+
+    const pptxContribFile = path.join(contribDir, `${pptxHash}_20261208T150100Z.json`);
+    fs.writeFileSync(pptxContribFile, JSON.stringify({
       file_hash: pptxHash,
       title: 'Verified Flex Crack Rule',
       category: 'Failure Analysis',
@@ -168,10 +196,19 @@ lock_path.write_bytes(b"temp lock file that must be ignored")
       status: 'verified'
     }, null, 2));
 
+    const unmatchedContribFile = path.join(contribDir, 'orphan_12345678.json');
+    fs.writeFileSync(unmatchedContribFile, JSON.stringify({
+      file_hash: 'deadbeef'.repeat(4),
+      filename: 'Deleted_Or_Missing_File.pptx',
+      relative_path: 'Missing/Deleted_Or_Missing_File.pptx',
+      title: 'Missing Deck',
+      status: 'verified'
+    }, null, 2));
+
     const renamedPptx = path.join(srcDir, 'Moved_Capacitor_Flex_Rev2.pptx');
     fs.renameSync(pptxPath, renamedPptx);
 
-    // Run #2: merge contribution, archive it, and retain verified metadata under moved path
+    // Run #2: merge contributions, retain metadata across moved/renamed PPTX via text match, and route _processed vs _unmatched
     execFileSync(
       'python3',
       [indexerPath, '--source', srcDir, '--unc-base', uncBase, '--output-dir', outDir, '--contributions-dir', contribDir],
@@ -188,12 +225,20 @@ lock_path.write_bytes(b"temp lock file that must be ignored")
     assert.equal(pptxRec2.unc_path, '\\\\fileserver\\Engineering\\Presentations\\Moved_Capacitor_Flex_Rev2.pptx');
     assert.deepEqual(pptxRec2.tags, ['mlcc', 'flex-crack']);
 
-    assert.equal(fs.existsSync(contribFile), false, 'Processed contribution must move out of _contributions root');
-    assert.equal(
-      fs.existsSync(path.join(contribDir, '_processed', path.basename(contribFile))),
-      true,
-      'Processed contribution must be archived in _contributions/_processed/'
-    );
+    const docxRec2 = cat2.records[docxRec1.file_hash];
+    assert.ok(docxRec2);
+    assert.equal(docxRec2.status, 'verified');
+    assert.equal(docxRec2.title, 'Wirebond Ball Shear Floor');
+    assert.equal(docxRec2.severity, 'major');
+    assert.deepEqual(docxRec2.affected_specs, ['MIL-STD-883 TM 2023']);
+    assert.equal(docxRec2.review_check, 'Verify ball shear Cpk >= 1.33.');
+
+    assert.equal(fs.existsSync(pptxContribFile), false);
+    assert.equal(fs.existsSync(browserContribFile), false);
+    assert.equal(fs.existsSync(unmatchedContribFile), false);
+    assert.equal(fs.existsSync(path.join(contribDir, '_processed', path.basename(pptxContribFile))), true);
+    assert.equal(fs.existsSync(path.join(contribDir, '_processed', path.basename(browserContribFile))), true);
+    assert.equal(fs.existsSync(path.join(contribDir, '_unmatched', path.basename(unmatchedContribFile))), true);
 
     const jsCompiled = fs.readFileSync(path.join(outDir, 'lessons_catalog.js'), 'utf8');
     const jsSandbox = { window: {} };
@@ -1142,7 +1187,7 @@ test('LessonsLearned Metadata Safety Vault preserves redundant upload metadata a
 });
 
 test('LessonsLearned fast file ID, auto-extract policy, read-only permissions, file:// picker safety, and classifyDiscoveredFile work cleanly', async () => {
-  // 1. computeFastFileId is 64-hex deterministic without reading file bytes
+  // 1. computeFastFileId is 32-hex deterministic without reading file bytes
   const unhashableFile = {
     name: 'Big_Flight_Deck.pptx',
     size: 48 * 1024 * 1024,
@@ -1153,7 +1198,7 @@ test('LessonsLearned fast file ID, auto-extract policy, read-only permissions, f
   };
   const idWinPath = Lessons.computeFastFileId(unhashableFile, '2026\\Big_Flight_Deck.pptx');
   const idPosixPath = Lessons.computeFastFileId(unhashableFile, '2026/Big_Flight_Deck.pptx');
-  assert.match(idWinPath, /^[0-9a-f]{64}$/);
+  assert.match(idWinPath, /^[0-9a-f]{32}$/);
   assert.equal(idWinPath, idPosixPath);
   assert.notEqual(
     idWinPath,
@@ -1379,7 +1424,264 @@ test('LessonsLearned stripOuterQuotes, findExistingRecordMatch, and deduplicateR
   assert.equal(Object.keys(dedup.records).length, 3);
   assert.equal(dedup.records[legacySha].status, 'verified');
   assert.equal(dedup.records[legacySha].title, 'Verified Thermal Lessons');
+  assert.equal(dedup.records[legacySha].tags.length >= 2, true);
   assert.ok(dedup.records[legacySha].tags.includes('thermal'));
   assert.equal(dedup.records[legacySha].extracted_text.length, 1);
 });
+
+test('extractPptxTextFromBytes honors presentation.xml slide order and .rels speaker notes', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-js-pptx-'));
+  try {
+    const pptxPath = path.join(tmpDir, 'reordered.pptx');
+    const pyScript = `
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("ppt/presentation.xml", '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="257" r:id="rId2"/><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>')
+    z.writestr("ppt/_rels/presentation.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/></Relationships>')
+    z.writestr("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Second Slide Depaneling Limit</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/slides/_rels/slide1.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdN" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide9.xml"/></Relationships>')
+    z.writestr("ppt/slides/slide2.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>First Slide Cover Overview</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    z.writestr("ppt/notesSlides/notesSlide9.xml", '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Mapped Note Nine Calibration Check</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>')
+`;
+    execFileSync('python3', ['-c', pyScript, pptxPath], { stdio: 'pipe' });
+    const bytes = new Uint8Array(fs.readFileSync(pptxPath));
+    const slides = await Lessons.extractPptxTextFromBytes(bytes);
+
+    assert.equal(slides.length, 2);
+    assert.equal(slides[0].slide_or_page, 1);
+    assert.match(slides[0].text, /First Slide Cover Overview/);
+    assert.ok(!/Speaker Notes/.test(slides[0].text));
+
+    assert.equal(slides[1].slide_or_page, 2);
+    assert.match(slides[1].text, /Second Slide Depaneling Limit/);
+    assert.match(slides[1].text, /Speaker Notes.*Mapped Note Nine Calibration Check/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('buildCopilotExportBundle and buildStagedUploadPromptBundle omit excludedHashes from prompts and exports', () => {
+  const recKeep = Lessons.normalizeRecord({
+    file_hash: 'aa'.repeat(16),
+    filename: 'Keep_Thermal.pptx',
+    relative_path: 'Thermal/Keep_Thermal.pptx',
+    file_type: 'pptx',
+    status: 'needs_metadata',
+    extracted_text: [{ slide_or_page: 1, text: 'Keep thermal resistance data.' }]
+  });
+  const recDrop = Lessons.normalizeRecord({
+    file_hash: 'bb'.repeat(16),
+    filename: 'Skip_Unchecked.pptx',
+    relative_path: 'Thermal/Skip_Unchecked.pptx',
+    file_type: 'pptx',
+    status: 'needs_metadata',
+    extracted_text: [{ slide_or_page: 1, text: 'Excluded file slide text.' }]
+  });
+  const excludedHashes = { [recDrop.file_hash]: true };
+
+  const hubBundle = Lessons.buildCopilotExportBundle([recKeep, recDrop], {
+    chunkSize: 10,
+    mode: 'embedded_text',
+    location: '\\\\srv\\share\\Lessons',
+    excludedHashes
+  });
+  assert.equal(hubBundle.items.length, 2);
+  assert.equal(hubBundle.activeItems.length, 1);
+  assert.equal(hubBundle.selectedCount, 1);
+  assert.equal(hubBundle.unverifiedJson.files.length, 1);
+  assert.equal(hubBundle.unverifiedJson.files[0].file_hash, recKeep.file_hash);
+  assert.ok(hubBundle.promptText.includes('Keep_Thermal.pptx'));
+  assert.ok(!hubBundle.promptText.includes('Skip_Unchecked.pptx'));
+  assert.ok(!hubBundle.digestPacketText.includes('Skip_Unchecked.pptx'));
+  assert.ok(!hubBundle.batchCsv.includes('Skip_Unchecked.pptx'));
+  assert.ok(!hubBundle.unverifiedCsv.includes('Skip_Unchecked.pptx'));
+  assert.ok(!hubBundle.batchCollectorBat.includes('Skip_Unchecked.pptx'));
+
+  const stagedBundle = Lessons.buildStagedUploadPromptBundle([recKeep, recDrop], {
+    chunkSize: 10,
+    mode: 'digest_packet',
+    location: '\\\\srv\\share\\Lessons',
+    excludedHashes
+  });
+  assert.equal(stagedBundle.items.length, 2);
+  assert.equal(stagedBundle.activeItems.length, 1);
+  assert.equal(stagedBundle.selectedCount, 1);
+  assert.ok(stagedBundle.promptText.includes('Keep_Thermal.pptx'));
+  assert.ok(!stagedBundle.promptText.includes('Skip_Unchecked.pptx'));
+  assert.ok(!stagedBundle.digestPacketText.includes('Skip_Unchecked.pptx'));
+  assert.ok(!stagedBundle.batchCsv.includes('Skip_Unchecked.pptx'));
+  assert.ok(!stagedBundle.batchCollectorBat.includes('Skip_Unchecked.pptx'));
+});
+
+test('LessonsLearned PDF extractor decodes hex strings and ToUnicode CMap bfchar/bfrange tables', async () => {
+  const sampleCmap = [
+    'begincmap',
+    '2 beginbfchar',
+    '<0001> <004D>',
+    '<0002> <004C>',
+    'endbfchar',
+    '1 beginbfrange',
+    '<0003> <0005> <0043>',
+    'endbfrange',
+    'endcmap'
+  ].join('\n');
+  const cmap = Lessons.parsePdfToUnicodeMap(sampleCmap);
+  assert.equal(cmap['0001'], 'M');
+  assert.equal(cmap['0002'], 'L');
+  assert.equal(cmap['0003'], 'C');
+  assert.equal(cmap['0005'], 'E');
+
+  // UTF-16BE BOM decode + mapped glyph codes + literal ASCII hex fallback
+  assert.equal(Lessons.decodePdfHexString('FEFF00410042'), 'AB');
+  assert.equal(Lessons.decodePdfHexString('0001000200030003', cmap), 'MLCC');
+  assert.equal(Lessons.decodePdfHexString('50494E44'), 'PIND');
+
+  const pdfBody = [
+    '%PDF-1.4',
+    '1 0 obj',
+    '<< /Length ' + sampleCmap.length + ' >>',
+    'stream',
+    sampleCmap,
+    'endstream',
+    'endobj',
+    '2 0 obj',
+    '<< /Length 120 >>',
+    'stream',
+    'BT /F1 12 Tf <0001000200030003> Tj [<FEFF0043006100700061006300690074006F0072> -120 <52454C494142494C495459>] TJ ET',
+    'endstream',
+    'endobj',
+    '%%EOF'
+  ].join('\n');
+  const pages = await Lessons.extractPdfTextFromBytes(new TextEncoder().encode(pdfBody));
+  assert.equal(pages.length, 1);
+  assert.match(pages[0].text, /MLCC\s+Capacitor\s+RELIABILITY/);
+});
+
+test('LessonsLearned extractOfficeThumbnailFromBytes extracts docProps/thumbnail image as data URI with size limit', async () => {
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  const zipBytes = Lessons.buildZipArchive([
+    { name: 'docProps/thumbnail.png', data: fakePng }
+  ]);
+  const dataUrl = await Lessons.extractOfficeThumbnailFromBytes(zipBytes, 1024);
+  assert.ok(dataUrl.startsWith('data:image/png;base64,'));
+  assert.equal(await Lessons.extractOfficeThumbnailFromBytes(zipBytes, 4), '');
+});
+
+test('LessonsLearned supports multi-term/quoted/-exclude search, relevance scoring, multi-term snippets, and URL state round-trip', () => {
+  const qParsed = Lessons.parseSearchQuery('"flex crack" mlcc -tantalum');
+  assert.deepEqual(qParsed.include, ['flex crack', 'mlcc']);
+  assert.deepEqual(qParsed.exclude, ['tantalum']);
+
+  const rTitleHit = Lessons.normalizeRecord({
+    file_hash: 'aa'.repeat(16),
+    title: 'Flex Crack Mitigation in Avionics MLCC Assemblies',
+    category: 'Failure Analysis',
+    severity: 'critical',
+    lifecycle_phase: 'PDR',
+    key_takeaway: 'Use soft termination MLCCs and router depaneling.',
+    extracted_text: [{ slide_or_page: 1, text: 'Summary overview' }]
+  });
+  const rExcluded = Lessons.normalizeRecord({
+    file_hash: 'bb'.repeat(16),
+    title: 'MLCC Flex Crack vs Tantalum Ignition',
+    category: 'Design',
+    severity: 'high',
+    extracted_text: [{ slide_or_page: 1, text: 'Contains tantalum comparison.' }]
+  });
+  const rBodyOnly = Lessons.normalizeRecord({
+    file_hash: 'cc'.repeat(16),
+    title: 'General Avionics Power Lesson',
+    category: 'Reliability',
+    severity: 'medium',
+    extracted_text: [
+      { slide_or_page: 1, text: 'Intro' },
+      { slide_or_page: 2, text: 'Observed MLCC flex crack near mounting screw.' }
+    ]
+  });
+
+  const sTitle = Lessons.scoreLessonRelevance(rTitleHit, qParsed.include);
+  const sBody = Lessons.scoreLessonRelevance(rBodyOnly, qParsed.include);
+  assert.ok(sTitle > sBody);
+
+  const res = Lessons.filterLessons([rBodyOnly, rExcluded, rTitleHit], {
+    query: '"flex crack" mlcc -tantalum',
+    sortBy: 'relevance'
+  });
+  assert.deepEqual(res.map((r) => r.file_hash), [rTitleHit.file_hash, rBodyOnly.file_hash]);
+
+  const snip = Lessons.findTextSnippet(rBodyOnly, '"flex crack" -tantalum');
+  assert.ok(snip);
+  assert.equal(snip.slide_or_page, 2);
+  assert.match(snip.excerpt, /flex crack/i);
+
+  const serialized = Lessons.serializeLessonsUrlState({
+    q: 'mlcc -bipolar',
+    cat: 'Failure Analysis',
+    sev: 'critical',
+    phase: 'PDR',
+    pinned: true,
+    sort: 'relevance',
+    lesson: rTitleHit.file_hash
+  });
+  const parsedBack = Lessons.parseLessonsUrlState(serialized);
+  assert.equal(parsedBack.q, 'mlcc -bipolar');
+  assert.equal(parsedBack.cat, 'Failure Analysis');
+  assert.equal(parsedBack.sev, 'critical');
+  assert.equal(parsedBack.phase, 'PDR');
+  assert.equal(parsedBack.pinned, true);
+  assert.equal(parsedBack.sort, 'relevance');
+  assert.equal(parsedBack.lesson, rTitleHit.file_hash);
+});
+
+test('LessonsLearned extracts spec references, builds Finder links, finds related lessons, and exports vector PDF briefing', () => {
+  const PdfReport = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'pdf-report.js'));
+  const r1 = Lessons.normalizeRecord({
+    file_hash: '11'.repeat(16),
+    title: 'ELDRS Screening for Bipolar Regulators',
+    category: 'Reliability',
+    program_or_system: 'LEO Bus',
+    severity: 'critical',
+    lifecycle_phase: 'PDR',
+    affected_specs: ['MIL-STD-883 TM 1019'],
+    tags: ['eldrs', 'bipolar', 'radiation'],
+    review_check: 'Verify <=10 mrad/s LDR wafer lot report for all linear ICs.',
+    key_takeaway: 'Mandate TM 1019 Condition D screening.'
+  });
+  const r2 = Lessons.normalizeRecord({
+    file_hash: '22'.repeat(16),
+    title: 'Companion Bipolar Comparator Radiation Guidance',
+    category: 'Reliability',
+    program_or_system: 'LEO Bus',
+    tags: ['radiation', 'bipolar'],
+    extracted_text: [{ slide_or_page: 1, text: 'References MIL-STD-883 TM 1019 and NASA-HDBK-4002A.' }]
+  });
+  const r3 = Lessons.normalizeRecord({
+    file_hash: '33'.repeat(16),
+    title: 'Unrelated Connector Torque Procedure',
+    category: 'Manufacturing',
+    tags: ['harness']
+  });
+
+  const specs = Lessons.extractSpecReferences(r2);
+  assert.ok(specs.includes('MIL-STD-883 TM 1019'));
+  assert.ok(specs.includes('NASA-HDBK-4002A'));
+  assert.equal(Lessons.buildSpecFinderUrl('MIL-STD-883 TM 1019.9'), './DLA MilSpec Finder.html#tab=methods&q=1019.9');
+  assert.equal(Lessons.buildSpecFinderUrl('MIL-PRF-32535'), './DLA MilSpec Finder.html#tab=search&q=MIL-PRF-32535');
+
+  const related = Lessons.findRelatedLessons(r1, { [r1.file_hash]: r1, [r2.file_hash]: r2, [r3.file_hash]: r3 }, 3);
+  assert.equal(related.length, 1);
+  assert.equal(related[0].file_hash, r2.file_hash);
+
+  const pdfBytes = Lessons.buildLessonsPdfBytes([r1, r2], PdfReport, {
+    exportedAt: '2026-12-14',
+    query: 'eldrs'
+  });
+  assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 1200);
+  const ascii = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.4\n'));
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'));
+  assert.match(ascii, /PDR \/ CDR Design Review Checklist/);
+});
+
+
 

@@ -618,7 +618,13 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       document.getElementById('tab-fa').click();
       await waitTab('tab-fa');
       await waitForEl('#faScenarioSelect');
-      const faSel = document.getElementById('faScenarioSelect');
+      let faSel = document.getElementById('faScenarioSelect');
+      faSel.value = 'mlcc_short';
+      faSel.dispatchEvent(new Event('change'));
+      await sleep(40);
+      out.faLessonsBannerText = document.querySelector('.fa-lessons-banner')?.textContent || '';
+      out.faLessonsBannerHref = document.querySelector('.fa-lessons-banner a.fa-lessons-banner-link')?.getAttribute('href') || '';
+      faSel = document.getElementById('faScenarioSelect');
       faSel.value = 'wirebond_lift';
       faSel.dispatchEvent(new Event('change'));
       await sleep(40);
@@ -1700,6 +1706,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(result.mslSvg, true);
     assert.match(result.mslExpiredText, /EXPIRED/);
     assert.match(result.faViolationText, /EVIDENCE-DESTRUCTION SEQUENCE ALERT/);
+    assert.match(result.faLessonsBannerText, /MLCC Flex Cracking/);
+    assert.match(result.faLessonsBannerHref, /lessons-learned\.html\?lesson=/);
     assert.equal(result.faTechNarrowed, true);
     assert.match(result.faCompText, /ENIG Black Pad/);
     assert.match(result.faPdfFeedback, /Exported PDF/);
@@ -1824,7 +1832,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       await sleep(40);
       out.mlccDraftAfterReset = localStorage.getItem('dla_mlcc_draft_v1');
 
-      // E. Expanded 11-checkbox Review Dossier
+      // E. Expanded 12-checkbox Review Dossier
       document.getElementById('tab-tools').click();
       await sleep(80);
       out.dossierCheckboxCount = document.querySelectorAll('.dossier-include-row input[type="checkbox"]').length;
@@ -1834,7 +1842,8 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
         document.getElementById('dossierIncFa') &&
         document.getElementById('dossierIncDpaMetal') &&
         document.getElementById('dossierIncThermal') &&
-        document.getElementById('dossierIncMsl')
+        document.getElementById('dossierIncMsl') &&
+        document.getElementById('dossierIncLessons')
       );
 
       // G. Section 5 — Batch PSDA, Radiation Tracker, Upscreening Builder & QPL/GIDEP Risk
@@ -1978,6 +1987,16 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
       out.homeCardsAfterChip = document.querySelectorAll('#globalSearchResults .global-search-card').length;
       out.homeSuggestionsHiddenAfterSearch = document.getElementById('globalSearchSuggestions').hidden;
 
+      const gsSourceSel = document.getElementById('globalSourceFilter');
+      gsSourceSel.value = 'Lessons Learned';
+      gsSourceSel.dispatchEvent(new Event('change', { bubbles: true }));
+      gsIn.value = 'MLCC flex cracking';
+      gsIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(160);
+      out.lessonsSearchCount = document.querySelectorAll('#globalSearchResults .global-search-card').length;
+      out.lessonsSearchFirstHref = document.querySelector('#globalSearchResults .global-search-card a.global-search-open')?.getAttribute('href') || '';
+      out.lessonsSearchChipText = document.querySelector('#globalSearchResults .global-search-card .global-source-chip')?.textContent || '';
+
       return out;
     })()`);
 
@@ -2005,7 +2024,7 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(v2Result.faDraftAfterReset, null);
     assert.equal(v2Result.mlccDraftBeforeReset, '1850');
     assert.equal(v2Result.mlccDraftAfterReset, null);
-    assert.equal(v2Result.dossierCheckboxCount, 11);
+    assert.equal(v2Result.dossierCheckboxCount, 12);
     assert.equal(v2Result.hasNewDossierCheckboxes, true);
     assert.ok(v2Result.psdaRows >= 4);
     assert.equal(v2Result.psdaDraftSaved, true);
@@ -2043,6 +2062,9 @@ test('Headless Chrome E2E: full UI, command palette, filters, fuzzy search, side
     assert.equal(v2Result.homeSearchInputAfterChip, 'MIL-PRF-38535');
     assert.ok(v2Result.homeCardsAfterChip >= 1);
     assert.equal(v2Result.homeSuggestionsHiddenAfterSearch, true);
+    assert.ok(v2Result.lessonsSearchCount >= 1);
+    assert.equal(v2Result.lessonsSearchChipText, 'Lessons Learned');
+    assert.match(v2Result.lessonsSearchFirstHref, /lessons-learned\.html\?lesson=/);
     assert.deepEqual(runtimeErrors, [], `Unexpected browser errors after v2 assertions: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

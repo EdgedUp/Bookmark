@@ -1302,9 +1302,11 @@ main { max-width: 1340px; margin: 0 auto; padding: 18px 24px 56px; }
 .global-source-chip.source-test-method { background: #e5f0fc; color: #195394; }
 .global-source-chip.source-ipc { background: #f2edfb; color: #614989; }
 .global-source-chip.source-saved { background: var(--gold-bg); color: var(--gold-ink); }
+.global-source-chip.source-lessons-learned { background: #fef3c7; color: #92400e; }
 :root[data-theme="dark"] .global-source-chip.source-dla { background: #17382e; color: #75dab5; }
 :root[data-theme="dark"] .global-source-chip.source-test-method { background: #19314d; color: #8ec5ff; }
 :root[data-theme="dark"] .global-source-chip.source-ipc { background: #2c2142; color: #c7b0f7; }
+:root[data-theme="dark"] .global-source-chip.source-lessons-learned { background: #452a10; color: #fcd34d; }
 
 .jedec-document-card h3, .industry-reference-card h3, .global-search-card h3 {
   margin: 8px 0 3px;
@@ -8059,3 +8061,53 @@ body.is-capmatrix-fs-open .tools-card {
 }
 .gidep-note-input { flex: 1 1 160px; }
 
+.fa-lessons-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  border-left: 4px solid #d97706;
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  display: grid;
+  gap: 6px;
+}
+.fa-lessons-banner-title {
+  font-weight: 800;
+  color: #92400e;
+}
+.fa-lessons-banner-list {
+  display: grid;
+  gap: 4px;
+}
+.fa-lessons-banner-link {
+  color: var(--blue, #1d4ed8);
+  font-weight: 700;
+  text-decoration: none;
+}
+.fa-lessons-banner-link:hover {
+  text-decoration: underline;
+}
+.fa-lessons-banner-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.fa-lessons-banner-meta {
+  font-size: 0.76rem;
+  opacity: 0.85;
+}
+:root[data-theme="dark"] .fa-lessons-banner,
+[data-theme="dark"] .fa-lessons-banner,
+[data-theme="orbital"] .fa-lessons-banner,
+[data-theme="console"] .fa-lessons-banner,
+[data-theme="contrast"] .fa-lessons-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.38);
+}
+:root[data-theme="dark"] .fa-lessons-banner-title,
+[data-theme="dark"] .fa-lessons-banner-title {
+  color: #fcd34d;
+}

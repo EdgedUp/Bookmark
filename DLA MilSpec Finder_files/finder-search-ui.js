@@ -204,6 +204,75 @@
         });
       });
 
+      function loadMergedLessonsForFinder() {
+        var baseMap = (typeof window !== 'undefined' && window.LESSONS_CATALOG && window.LESSONS_CATALOG.records)
+          ? window.LESSONS_CATALOG.records
+          : {};
+        var merged = {};
+        Object.keys(baseMap).forEach(function (k) {
+          if (baseMap[k] && typeof baseMap[k] === 'object') merged[k] = baseMap[k];
+        });
+        try {
+          var ovRaw = typeof window !== 'undefined' && window.localStorage && window.localStorage.getItem('dla_lessons_local_overlay_v1');
+          var ovMap = ovRaw ? JSON.parse(ovRaw) : null;
+          if (ovMap && typeof ovMap === 'object' && !Array.isArray(ovMap)) {
+            Object.keys(ovMap).forEach(function (k) {
+              if (ovMap[k] && typeof ovMap[k] === 'object') {
+                merged[k] = Object.assign({}, merged[k] || {}, ovMap[k]);
+              }
+            });
+          }
+        } catch (_e) { /* ignore storage errors */ }
+        var deletedMap = {};
+        try {
+          var delRaw = typeof window !== 'undefined' && window.localStorage && window.localStorage.getItem('dla_lessons_deleted_v1');
+          var delParsed = delRaw ? JSON.parse(delRaw) : null;
+          if (delParsed && typeof delParsed === 'object' && !Array.isArray(delParsed)) {
+            deletedMap = delParsed;
+          }
+        } catch (_e2) { /* ignore storage errors */ }
+        return Object.keys(merged)
+          .filter(function (k) { return !deletedMap[k] && merged[k]; })
+          .map(function (k) { return merged[k]; });
+      }
+
+      loadMergedLessonsForFinder().forEach(function (rec) {
+        var extText = Array.isArray(rec.extracted_text)
+          ? rec.extracted_text.map(function (pg) { return (pg && pg.text) || ''; }).join(' ').slice(0, 2000)
+          : '';
+        var hashVal = String(rec.file_hash || '').trim();
+        pushEntry({
+          source: 'Lessons Learned',
+          favId: '',
+          number: rec.category || 'Lesson Learned',
+          title: rec.title || rec.filename || 'Lesson Learned',
+          subtitle: [rec.key_takeaway, rec.root_cause, rec.program_or_system].filter(Boolean).join(' · '),
+          metadata: [
+            rec.severity ? String(rec.severity).toUpperCase() : '',
+            rec.lifecycle_phase,
+            rec.topic_or_component,
+            Array.isArray(rec.affected_specs) ? rec.affected_specs.join(', ') : ''
+          ].filter(Boolean).join(' · ') || 'Lessons Learned',
+          searchText: [
+            rec.title,
+            rec.filename,
+            rec.category,
+            rec.program_or_system,
+            rec.topic_or_component,
+            Array.isArray(rec.tags) ? rec.tags.join(' ') : '',
+            Array.isArray(rec.affected_specs) ? rec.affected_specs.join(' ') : '',
+            rec.key_takeaway,
+            rec.root_cause,
+            rec.ai_summary,
+            rec.review_check,
+            extText,
+            'lessons learned'
+          ].filter(Boolean).join(' '),
+          url: './lessons-learned.html?lesson=' + encodeURIComponent(hashVal),
+          actionLabel: 'Open Lesson ↗'
+        });
+      });
+
       setGlobalSearchIndexDirty(false);
       return index;
     }

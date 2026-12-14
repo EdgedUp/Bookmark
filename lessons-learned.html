@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/lessons-learned.css">
   <script src="./data/lessons_catalog.js"></script>
+  <script src="./DLA MilSpec Finder_files/pdf-report.js"></script>
   <script defer src="./DLA MilSpec Finder_files/lessons-learned.js"></script>
 </head>
 <body>
@@ -22,20 +23,56 @@
       </span>
     </a>
     <div class="topbar-actions ll-topbar-actions">
-      <button id="llUploadFilesBtn" class="saved-link-add ll-upload-btn" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, and extract Copilot metadata">
-        <span aria-hidden="true">⬆</span> Upload &amp; AI Import
-      </button>
+      <div id="llImportMenu" class="labs-menu">
+        <button id="llImportMenuBtn" class="saved-link-add ll-import-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="llImportMenuDropdown" title="Upload files, scan folders, open Batch Hub, or Backup / Restore">
+          Import / Scan ▾
+        </button>
+        <div id="llImportMenuDropdown" class="labs-menu-dropdown" role="menu" hidden>
+          <div class="labs-menu-group-label">Ingest &amp; Folder Scan</div>
+          <button id="llUploadFilesBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, and extract Copilot metadata">
+            <span class="labs-menu-copy">
+              <strong>Upload &amp; AI Import</strong>
+              <small>Stage files, rescan, or run Copilot intake</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">⬆</span>
+          </button>
+          <button id="llScanFolderBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Select a specific folder (e.g. F:\Presentations) for direct read/write scanning">
+            <span class="labs-menu-copy">
+              <strong>Scan Folder for New Files</strong>
+              <small>Direct read/write scan + _contributions</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">⟳</span>
+          </button>
+          <button id="llCompatScanBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Browse any drive root (F:\, Z:\) or network share using compatibility mode — avoids Chrome 'contains system files' block">
+            <span class="labs-menu-copy">
+              <strong>Browse Drive / Share</strong>
+              <small>Compatibility picker for drive roots</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">📁</span>
+          </button>
+          <div class="labs-menu-divider" role="separator"></div>
+          <div class="labs-menu-group-label">Curation &amp; Catalog Tools</div>
+          <button id="llOpenAiBatchBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Download unverified files in selectable batches and curate metadata with Copilot">
+            <span class="labs-menu-copy">
+              <strong>Batch Download &amp; AI Hub</strong>
+              <small>Chunk unverified files for Copilot curation</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">📦</span>
+          </button>
+          <button id="llOpenBackupModalBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Export catalog backups, restore deleted items, or recover metadata">
+            <span class="labs-menu-copy">
+              <strong>Backup &amp; Recovery…</strong>
+              <small>Export JSON / portable catalog or restore deleted</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">💾</span>
+          </button>
+        </div>
+      </div>
       <button id="llTopBatchHubBtn" class="saved-link-add ll-batch-hub-btn" type="button" title="Select batch sizes, download unverified files in batches (.zip / individual / .bat), and curate with Copilot">
         <span aria-hidden="true">📦</span> Batch Queue (<span id="llTopBatchHubCount">0</span>)
       </button>
       <button id="llRescanSavedBtn" class="saved-link-add ll-rescan-btn" type="button" hidden title="1-click rescan of your remembered presentation folder">
         <span aria-hidden="true">↻</span> <span id="llRescanSavedLabel">Rescan Saved Folder</span>
-      </button>
-      <button id="llScanFolderBtn" class="saved-link-add ll-scan-btn" type="button" title="Select a specific folder (e.g. F:\Presentations) for direct read/write scanning">
-        <span aria-hidden="true">⟳</span> Scan Folder for New Files
-      </button>
-      <button id="llCompatScanBtn" class="theme-toggle" type="button" title="Browse any drive root (F:\, Z:\) or network share using compatibility mode — avoids Chrome 'contains system files' block">
-        📁 Browse Drive / Share
       </button>
       <input id="llFallbackDirInput" type="file" webkitdirectory multiple hidden>
       <button id="llSettingsBtn" class="theme-toggle" type="button" aria-expanded="false" aria-controls="llSettingsPanel" title="Configure Base Windows UNC Path and Local Scan State">
@@ -78,7 +115,8 @@
         <div class="ll-settings-actions">
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
           <button id="llSettingsOpenBackupBtn" class="export-button" type="button" title="Export full catalog backup JSON, portable lessons_catalog.js, or recover deleted lessons">💾 Backup &amp; Recovery…</button>
-          <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts</button>
+          <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts…</button>
+          <button id="llPurgeVaultBtn" class="export-button ll-delete-btn" type="button" title="Permanently erase local Metadata Safety Vault and Deleted Recovery archive">Purge Safety Vault…</button>
           <button id="llRestoreDeletedBtn" class="export-button" type="button" hidden title="Restore catalog lessons you deleted in this browser">Restore Deleted (0)</button>
           <button id="llForgetFolderBtn" class="export-button" type="button" hidden title="Remove remembered folder handle from browser IndexedDB">Forget Saved Folder</button>
         </div>
@@ -212,6 +250,28 @@
             <option value="needs_metadata">Needs Metadata</option>
           </select>
         </label>
+        <label class="ll-filter-select">
+          <span>Severity</span>
+          <select id="llSeverityFilter">
+            <option value="all">All severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
+        <label class="ll-filter-select">
+          <span>Phase</span>
+          <select id="llPhaseFilter">
+            <option value="all">All phases</option>
+            <option value="Design">Design</option>
+            <option value="Parts Selection">Parts Selection</option>
+            <option value="PCB / Assembly">PCB / Assembly</option>
+            <option value="Test / Qual">Test / Qual</option>
+            <option value="Failure Analysis">Failure Analysis</option>
+            <option value="Ops / Field">Ops / Field</option>
+          </select>
+        </label>
         <button id="llResetFiltersBtn" class="export-button ll-reset-btn" type="button">Reset Filters</button>
       </div>
 
@@ -228,21 +288,66 @@
             <span>Sort</span>
             <select id="llSortSelect" aria-label="Sort lessons">
               <option value="needs_first">Needs Metadata First</option>
+              <option value="relevance">Best Match (Relevance)</option>
+              <option value="severity_first">Highest Severity</option>
               <option value="newest">Newest Modified</option>
               <option value="title_asc">Title A–Z</option>
               <option value="category">Category A–Z</option>
               <option value="verified_first">Verified First</option>
             </select>
           </label>
+          <button id="llPinnedFilterBtn" class="export-button" type="button" aria-pressed="false" title="Show only shortlisted/pinned lessons for PDR/CDR review">★ Shortlist (<span id="llPinnedCount">0</span>)</button>
+          <button id="llBulkModeBtn" class="export-button" type="button" aria-pressed="false" title="Select multiple lessons for batch tagging, categorization, pinning, PDF export, or deletion">☑ Bulk Select</button>
           <button id="llExportCsvBtn" class="export-button" type="button" title="Export currently filtered lessons to Excel CSV">Export CSV</button>
           <button id="llExportMdBtn" class="export-button" type="button" title="Export currently filtered lessons as a Design Review Markdown brief">Export Markdown</button>
-          <button id="llOpenBackupModalBtn" class="export-button" type="button" title="Export catalog backups, restore deleted items, or recover metadata">💾 Backup / Restore</button>
-          <button id="llToolbarUploadBtn" class="saved-link-add" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, or extract Copilot metadata">⬆ Upload &amp; AI Import</button>
-          <button id="llOpenAiBatchBtn" class="saved-link-add" type="button" title="Download unverified files in selectable batches and curate metadata with Copilot">📦 Batch Download &amp; AI Hub</button>
+          <button id="llExportPdfBtn" class="export-button" type="button" title="Export currently filtered lessons as an offline vector PDF Design Review Briefing">Export PDF Brief</button>
+        </div>
+      </div>
+
+      <div id="llBulkBar" class="ll-bulk-bar" role="region" aria-label="Bulk lesson actions" hidden>
+        <div class="ll-bulk-bar-left">
+          <span id="llBulkCountBadge" class="ll-meta-chip">0 selected</span>
+          <button id="llBulkSelectFilteredBtn" class="export-button ll-mini-btn" type="button">Select All Filtered</button>
+          <button id="llBulkClearBtn" class="export-button ll-mini-btn" type="button">Clear</button>
+        </div>
+        <div class="ll-bulk-bar-actions">
+          <div class="ll-bulk-group">
+            <select id="llBulkCategorySelect" aria-label="Bulk category">
+              <option value="">Set Category…</option>
+              <option value="Design">Design</option>
+              <option value="Manufacturing">Manufacturing</option>
+              <option value="Test">Test</option>
+              <option value="Failure Analysis">Failure Analysis</option>
+              <option value="Process">Process</option>
+              <option value="Reliability">Reliability</option>
+            </select>
+            <button id="llBulkApplyCategoryBtn" class="export-button ll-mini-btn" type="button">Apply</button>
+          </div>
+          <div class="ll-bulk-group">
+            <input id="llBulkTagInput" type="text" placeholder="Add tag…" aria-label="Bulk add tag" autocomplete="off">
+            <button id="llBulkApplyTagBtn" class="export-button ll-mini-btn" type="button">+ Tag</button>
+          </div>
+          <div class="ll-bulk-group">
+            <select id="llBulkSeveritySelect" aria-label="Bulk severity">
+              <option value="">Set Severity…</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <button id="llBulkApplySeverityBtn" class="export-button ll-mini-btn" type="button">Apply</button>
+          </div>
+          <button id="llBulkPinBtn" class="export-button ll-mini-btn" type="button">★ Pin Selected</button>
+          <button id="llBulkExportPdfBtn" class="saved-link-add ll-mini-btn" type="button">Export PDF</button>
+          <button id="llBulkDeleteBtn" class="export-button ll-delete-btn ll-mini-btn" type="button">Delete Selected</button>
         </div>
       </div>
 
       <div id="llCardsGrid" class="ll-cards-grid"></div>
+      <div id="llLoadMoreWrap" class="ll-load-more-wrap" hidden>
+        <button id="llLoadMoreBtn" class="export-button" type="button">Load More</button>
+        <button id="llShowAllBtn" class="export-button" type="button">Show All</button>
+      </div>
       <div id="llEmptyState" class="ll-empty-state" hidden>
         <h3>No lessons match your current search or filters</h3>
         <p>Clear active filters, adjust search terms, or click <strong>Scan Folder for New Files</strong> to discover presentations.</p>
@@ -258,17 +363,21 @@
           <p class="eyebrow">METADATA CURATION · CONTRIBUTION WRITER</p>
           <h2 id="llEditorModalTitle">Edit / Add Presentation Metadata</h2>
         </div>
-        <button id="llCloseEditorBtn" class="command-palette-close" type="button" aria-label="Close metadata editor">Esc</button>
+        <div class="ll-modal-head-right">
+          <span id="llEditorQueueCounter" class="ll-meta-chip" hidden></span>
+          <button id="llCloseEditorBtn" class="command-palette-close" type="button" aria-label="Close metadata editor">Esc</button>
+        </div>
       </div>
 
       <div class="ll-editor-file-info">
         <div class="ll-file-info-row">
           <strong id="llEditorFileName">—</strong>
           <span id="llEditorFileMeta" class="ll-meta-chip">—</span>
+          <button id="llEditorExtractNowBtn" class="export-button ll-mini-btn" type="button" hidden title="Extract slide/page text directly from local file right now">⚡ Extract Slide/Page Text Now</button>
           <div id="llEditorOpenSlot" class="ll-editor-open-slot"></div>
         </div>
         <div class="ll-file-info-sub">
-          <code id="llEditorHash" title="SHA-256 content hash (primary key)">—</code>
+          <code id="llEditorHash" title="Record ID (primary key)">—</code>
           <span id="llEditorUncPath" class="ll-editor-unc">—</span>
         </div>
       </div>
@@ -344,6 +453,40 @@
             <span>AI Summary / Executive Abstract</span>
             <textarea id="llEditAiSummary" rows="2" placeholder="2–3 sentence technical overview…"></textarea>
           </label>
+          <label class="ll-field">
+            <span>Severity / Impact</span>
+            <select id="llEditSeverity">
+              <option value="">Unspecified</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label class="ll-field">
+            <span>Lifecycle Phase</span>
+            <select id="llEditPhase">
+              <option value="">Unspecified</option>
+              <option value="Design">Design</option>
+              <option value="Parts Selection">Parts Selection</option>
+              <option value="PCB / Assembly">PCB / Assembly</option>
+              <option value="Test / Qual">Test / Qual</option>
+              <option value="Failure Analysis">Failure Analysis</option>
+              <option value="Ops / Field">Ops / Field</option>
+            </select>
+          </label>
+          <label class="ll-field">
+            <span>Affected Specs / Standards (comma-separated)</span>
+            <input id="llEditSpecs" type="text" placeholder="e.g. MIL-STD-883 TM 1019, MIL-PRF-32535">
+          </label>
+          <label class="ll-field">
+            <span>Incident / Briefing Date</span>
+            <input id="llEditIncidentDate" type="text" placeholder="YYYY or YYYY-MM-DD">
+          </label>
+          <label class="ll-field ll-span-2">
+            <span>PDR / CDR Review Check (Design Checklist Question)</span>
+            <textarea id="llEditReviewCheck" rows="2" placeholder="Verification check to verify at PDR/CDR (e.g. Are X7R MLCCs restricted to flex-terminated or >=2mm from board edge?)"></textarea>
+          </label>
         </div>
 
         <details id="llEditorExtractDetails" class="ll-extract-details">
@@ -357,6 +500,7 @@
             <button id="llEditorDeleteBtn" class="export-button ll-delete-btn" type="button">Delete Lesson</button>
             <button id="llCancelEditorBtn" class="export-button" type="button">Cancel</button>
             <button id="llSaveMetadataBtn" class="saved-link-add" type="submit">Save Metadata</button>
+            <button id="llSaveAndNextBtn" class="saved-link-add" type="button" hidden>Save &amp; Next Unverified →</button>
           </div>
         </div>
       </form>
@@ -378,7 +522,10 @@
       <div class="ll-preview-toolbar">
         <div class="ll-preview-actions">
           <div id="llPreviewOpenSlot"></div>
+          <button id="llPreviewExtractNowBtn" class="saved-link-add ll-mini-btn" type="button" hidden title="Extract slide/page text directly from local file right now">⚡ Extract Slide/Page Text Now</button>
+          <button id="llPreviewPinBtn" class="export-button" type="button" aria-pressed="false" title="Pin/shortlist this lesson for PDR/CDR review">☆ Pin</button>
           <button id="llPreviewCopyPathBtn" class="export-button" type="button">Copy Path</button>
+          <button id="llPreviewCopyLinkBtn" class="export-button" type="button" title="Copy direct link to this lesson">Copy Link</button>
           <button id="llPreviewEditBtn" class="export-button" type="button">Edit Metadata</button>
           <button id="llPreviewDeleteBtn" class="export-button ll-delete-btn" type="button">Delete</button>
         </div>
@@ -386,7 +533,9 @@
       </div>
 
       <div id="llPreviewSummaryBox" class="ll-preview-summary" hidden></div>
+      <div id="llPreviewSlideNav" class="ll-slide-nav" hidden></div>
       <div id="llPreviewContent" class="ll-preview-content"></div>
+      <div id="llPreviewRelatedBox" class="ll-preview-related" hidden></div>
     </div>
   </div>
 
@@ -849,6 +998,31 @@
         <div class="ll-modal-btns">
           <button id="llCancelDeleteBtn" class="export-button" type="button">Cancel</button>
           <button id="llConfirmDeleteBtn" class="ll-danger-btn" type="button">Yes, Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clear Scan Drafts / Safety Vault Confirmation Modal -->
+  <div id="llClearConfirmModal" class="command-palette-backdrop ll-modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="llClearConfirmTitle" hidden>
+    <div class="ll-modal ll-confirm-modal">
+      <div class="ll-modal-head">
+        <div>
+          <p class="eyebrow">CONFIRM CLEAR LOCAL DRAFTS</p>
+          <h2 id="llClearConfirmTitle">Clear browser scan drafts?</h2>
+        </div>
+        <button id="llCloseClearConfirmBtn" class="command-palette-close" type="button" aria-label="Close clear drafts confirmation">Esc</button>
+      </div>
+      <p id="llClearConfirmDesc" class="ll-confirm-desc">This clears browser-scanned drafts and resets deleted flags back to the shipped catalog. Your Safety Vault protects curated metadata unless you choose to erase it below.</p>
+      <label class="ll-stage-check">
+        <input id="llClearAlsoVaultCheck" type="checkbox">
+        Also permanently erase Metadata Safety Vault &amp; Deleted Recovery archive
+      </label>
+      <div class="ll-modal-footer">
+        <span class="ll-save-hint">Original files on disk or network shares are never touched.</span>
+        <div class="ll-modal-btns">
+          <button id="llCancelClearOverlayBtn" class="export-button" type="button">Cancel</button>
+          <button id="llConfirmClearOverlayBtn" class="ll-danger-btn" type="button">Yes, Clear Drafts</button>
         </div>
       </div>
     </div>

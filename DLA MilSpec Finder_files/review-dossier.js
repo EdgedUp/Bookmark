@@ -39,7 +39,8 @@
       faMrb: incIn.faMrb !== false,
       dpaMetal: incIn.dpaMetal !== false,
       thermal: incIn.thermal !== false,
-      mslBake: incIn.mslBake !== false
+      mslBake: incIn.mslBake !== false,
+      lessonsLearned: incIn.lessonsLearned !== false
     };
 
     var capSnap = s.capSnapshot || null;
@@ -52,6 +53,7 @@
     var dpaMetalSnap = (s.dpaMetalSnapshot && s.dpaMetalSnapshot.hasData) ? s.dpaMetalSnapshot : null;
     var thermalSnap = (s.thermalSnapshot && s.thermalSnapshot.hasData) ? s.thermalSnapshot : null;
     var mslSnap = (s.mslSnapshot && s.mslSnapshot.hasData) ? s.mslSnapshot : null;
+    var lessonsSnap = (s.lessonsSnapshot && s.lessonsSnapshot.hasData && Number(s.lessonsSnapshot.pinnedCount) > 0) ? s.lessonsSnapshot : null;
 
     var openRisks = [];
     var includedSections = [];
@@ -148,6 +150,13 @@
       }
     }
 
+    if (include.lessonsLearned && lessonsSnap) {
+      includedSections.push('Lessons Learned Checklist');
+      if (Number(lessonsSnap.criticalCount) > 0) {
+        openRisks.push('Lessons Learned (' + lessonsSnap.pinnedCount + ' shortlisted): ' + lessonsSnap.criticalCount + ' CRITICAL lesson(s) require PDR/CDR verification sign-off.');
+      }
+    }
+
     var readiness = !includedSections.length
       ? 'EMPTY'
       : (openRisks.length === 0 ? 'READY FOR GATE' : 'ACTION ITEMS OPEN (' + openRisks.length + ')');
@@ -173,7 +182,8 @@
       faSnapshot: faSnap,
       dpaMetalSnapshot: dpaMetalSnap,
       thermalSnapshot: thermalSnap,
-      mslSnapshot: mslSnap
+      mslSnapshot: mslSnap,
+      lessonsSnapshot: lessonsSnap
     };
   }
 
@@ -358,6 +368,26 @@
       }
     }
 
+    if (p.include.lessonsLearned && p.lessonsSnapshot) {
+      var ls = p.lessonsSnapshot;
+      lines.push('', '## 12. Lessons Learned Design Review Checklist', '');
+      lines.push('- **Shortlisted Lessons:** ' + ls.pinnedCount + ' · **Critical:** ' + (ls.criticalCount || 0) + ' · **High:** ' + (ls.highCount || 0));
+      if (Array.isArray(ls.items) && ls.items.length) {
+        lines.push('', mdTable(
+          ['Lesson', 'Severity', 'Phase', 'Specs', 'Review Check / Takeaway'],
+          ls.items.slice(0, 20).map(function (it) {
+            return [
+              it.title || '—',
+              it.severity ? String(it.severity).toUpperCase() : '—',
+              it.lifecycle_phase || '—',
+              (it.affected_specs && it.affected_specs.length) ? it.affected_specs.join(', ') : '—',
+              it.review_check || '—'
+            ];
+          })
+        ));
+      }
+    }
+
     lines.push('', '## Gate Sign-Off Checklist', '');
     lines.push('- [ ] All MIL/NASA QPL exclusions & waivers documented for ' + p.meta.gate);
     lines.push('- [ ] PDN WCA (−55/+125 °C EOL) and Monte Carlo P99 impedance margin verified');
@@ -509,6 +539,31 @@
       var msPdf = p.mslSnapshot;
       doc.sectionHeader('11. MSL Floor-Life & Bake Schedule');
       addTextLines('MSL ' + msPdf.msl + '  |  Out-of-Bag: ' + msPdf.exposureHr + ' hr  |  Remaining: ' + msPdf.remainingHr + ' hr  |  Status: ' + msPdf.status + '  |  Bake: ' + msPdf.bakeHours + ' hr', 'F1', 7.9);
+    }
+
+    if (p.include.lessonsLearned && p.lessonsSnapshot) {
+      var lsPdf = p.lessonsSnapshot;
+      doc.sectionHeader('12. Lessons Learned Design Review Checklist');
+      addTextLines(
+        'Shortlisted Lessons: ' + lsPdf.pinnedCount +
+        '  |  Critical: ' + (lsPdf.criticalCount || 0) +
+        '  |  High: ' + (lsPdf.highCount || 0) +
+        (lsPdf.updatedAt ? ('  |  Synced: ' + String(lsPdf.updatedAt).slice(0, 10)) : ''),
+        'F2',
+        8.0
+      );
+      (lsPdf.items || []).slice(0, 15).forEach(function (it, idx) {
+        var sevTxt = it.severity ? ('[' + String(it.severity).toUpperCase() + '] ') : '';
+        var specsTxt = (it.affected_specs && it.affected_specs.length) ? ('  |  Specs: ' + it.affected_specs.join(', ')) : '';
+        addTextLines(
+          '[ ] ' + (idx + 1) + '. ' + sevTxt + (it.title || 'Lesson') +
+          specsTxt +
+          (it.review_check ? ('  -  Check: ' + it.review_check) : ''),
+          'F1',
+          7.4,
+          '#1e293b'
+        );
+      });
     }
 
     doc.stampFooters('DLA MilSpec Finder  |  ' + p.meta.gate + ' Review Dossier  |  Generated ' + p.meta.generatedAt);

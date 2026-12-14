@@ -3571,6 +3571,7 @@
     var mslSnap = (window.MslBakeCalc && typeof window.MslBakeCalc.getDossierSnapshot === 'function')
       ? window.MslBakeCalc.getDossierSnapshot()
       : readDossierLocalJson('dla_msl_bake_snapshot_v1');
+    var lessonsSnap = readDossierLocalJson('dla_lessons_dossier_snapshot_v1');
 
     return window.ReviewDossier.collectDossierPayload({
       meta: {
@@ -3589,7 +3590,8 @@
         faMrb: Boolean((document.getElementById('dossierIncFa') || {}).checked !== false),
         dpaMetal: Boolean((document.getElementById('dossierIncDpaMetal') || {}).checked !== false),
         thermal: Boolean((document.getElementById('dossierIncThermal') || {}).checked !== false),
-        mslBake: Boolean((document.getElementById('dossierIncMsl') || {}).checked !== false)
+        mslBake: Boolean((document.getElementById('dossierIncMsl') || {}).checked !== false),
+        lessonsLearned: Boolean((document.getElementById('dossierIncLessons') || {}).checked !== false)
       },
       capSnapshot: capSnap,
       resSnapshot: resSnap,
@@ -3600,7 +3602,8 @@
       faSnapshot: faSnap,
       dpaMetalSnapshot: dpaMetalSnap,
       thermalSnapshot: thermalSnap,
-      mslSnapshot: mslSnap
+      mslSnapshot: mslSnap,
+      lessonsSnapshot: lessonsSnap
     });
   }
 
@@ -3615,7 +3618,7 @@
   [
     'dossierProgramInput', 'dossierGateSelect', 'dossierAuthorInput',
     'dossierIncCap', 'dossierIncPdn', 'dossierIncRes', 'dossierIncBom', 'dossierIncDerating',
-    'dossierIncBomVal', 'dossierIncPrecap', 'dossierIncFa', 'dossierIncDpaMetal', 'dossierIncThermal', 'dossierIncMsl'
+    'dossierIncBomVal', 'dossierIncPrecap', 'dossierIncFa', 'dossierIncDpaMetal', 'dossierIncThermal', 'dossierIncMsl', 'dossierIncLessons'
   ].forEach(function (id) {
     var node = document.getElementById(id);
     if (node) node.addEventListener(node.type === 'text' ? 'input' : 'change', refreshDossierPreview);

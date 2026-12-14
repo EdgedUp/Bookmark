@@ -843,6 +843,133 @@
       infoBox.appendChild(document.createTextNode(sc.physicsSummary + ' Common Trap: ' + sc.commonTraps));
       bodyWrap.appendChild(infoBox);
 
+      function loadMergedLessonsForFa() {
+        var baseMap = (root && root.LESSONS_CATALOG && root.LESSONS_CATALOG.records)
+          ? root.LESSONS_CATALOG.records
+          : {};
+        var merged = {};
+        Object.keys(baseMap).forEach(function (k) {
+          if (baseMap[k] && typeof baseMap[k] === 'object') merged[k] = baseMap[k];
+        });
+        try {
+          var ovRaw = root && root.localStorage && root.localStorage.getItem('dla_lessons_local_overlay_v1');
+          var ovMap = ovRaw ? JSON.parse(ovRaw) : null;
+          if (ovMap && typeof ovMap === 'object' && !Array.isArray(ovMap)) {
+            Object.keys(ovMap).forEach(function (k) {
+              if (ovMap[k] && typeof ovMap[k] === 'object') {
+                merged[k] = Object.assign({}, merged[k] || {}, ovMap[k]);
+              }
+            });
+          }
+        } catch (_e) { /* ignore */ }
+        var deletedMap = {};
+        try {
+          var delRaw = root && root.localStorage && root.localStorage.getItem('dla_lessons_deleted_v1');
+          var delParsed = delRaw ? JSON.parse(delRaw) : null;
+          if (delParsed && typeof delParsed === 'object' && !Array.isArray(delParsed)) deletedMap = delParsed;
+        } catch (_e2) { /* ignore */ }
+        return Object.keys(merged)
+          .filter(function (k) { return !deletedMap[k] && merged[k]; })
+          .map(function (k) { return merged[k]; });
+      }
+
+      function findMatchingLessonsForScenario(scenario) {
+        var lessons = loadMergedLessonsForFa();
+        if (!lessons.length || !scenario) return [];
+        var stopWords = {
+          the: true, and: true, for: true, with: true, from: true, short: true,
+          open: true, part: true, parts: true, failure: true, level: true, test: true,
+          high: true, low: true, case: true, cases: true
+        };
+        var specNeedles = [];
+        var specSeen = {};
+        (scenario.primarySpecs || []).forEach(function (sp) {
+          var low = String(sp || '').trim().toLowerCase();
+          if (low && !specSeen[low]) {
+            specSeen[low] = true;
+            specNeedles.push(low);
+          }
+          var codes = low.match(/(?:mil-(?:prf|std|dtl)-\d+[a-z0-9-]*|ipc-[a-z0-9-]+|j-std-\d+[a-z]*|jesd\d+[a-z0-9-]*|geia-[a-z0-9-]+|astm\s+[a-z0-9-]+|nasa-[a-z0-9.-]+|(?:tm|method)\s+\d+(?:\.\d+)?)/gi) || [];
+          codes.forEach(function (cd) {
+            var cLow = cd.trim().toLowerCase();
+            if (cLow && !specSeen[cLow]) {
+              specSeen[cLow] = true;
+              specNeedles.push(cLow);
+            }
+          });
+        });
+
+        function extractTokens(textVal) {
+          var out = [];
+          var seenTok = {};
+          String(textVal || '').toLowerCase().split(/[^a-z0-9]+/).forEach(function (tk) {
+            if (tk.length >= 3 && !stopWords[tk] && !/^\d+$/.test(tk) && !seenTok[tk]) {
+              seenTok[tk] = true;
+              out.push(tk);
+            }
+          });
+          return out;
+        }
+
+        var commodityTokens = extractTokens(scenario.commodity);
+        var titleTokens = extractTokens(scenario.title);
+
+        var scored = [];
+        lessons.forEach(function (rec) {
+          var extStr = Array.isArray(rec.extracted_text)
+            ? rec.extracted_text.map(function (pg) { return (pg && pg.text) || ''; }).join(' ').slice(0, 2000)
+            : '';
+          var hay = [
+            rec.title, rec.filename, rec.category, rec.topic_or_component,
+            rec.key_takeaway, rec.root_cause, rec.ai_summary,
+            Array.isArray(rec.tags) ? rec.tags.join(' ') : '',
+            Array.isArray(rec.affected_specs) ? rec.affected_specs.join(' ') : '',
+            extStr
+          ].filter(Boolean).join(' ').toLowerCase();
+
+          var score = 0;
+          specNeedles.forEach(function (sp) {
+            if (hay.indexOf(sp) !== -1) score += 6;
+          });
+          commodityTokens.forEach(function (tk) {
+            if (hay.indexOf(tk) !== -1) score += 3;
+          });
+          titleTokens.forEach(function (tk) {
+            if (hay.indexOf(tk) !== -1) score += 2;
+          });
+          if (score >= 4) scored.push({ record: rec, score: score });
+        });
+
+        scored.sort(function (a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          return String(a.record.title || '').localeCompare(String(b.record.title || ''));
+        });
+        return scored.slice(0, 3).map(function (item) { return item.record; });
+      }
+
+      var relatedLessons = findMatchingLessonsForScenario(sc);
+      if (relatedLessons.length) {
+        var lessonsBanner = el('div', 'fa-lessons-banner');
+        lessonsBanner.appendChild(el('div', 'fa-lessons-banner-title', 'Related Lessons Learned (' + relatedLessons.length + ')'));
+        var lList = el('div', 'fa-lessons-banner-list');
+        relatedLessons.forEach(function (lr) {
+          var lItem = el('div', 'fa-lessons-banner-item');
+          var lLink = document.createElement('a');
+          lLink.className = 'fa-lessons-banner-link';
+          lLink.href = './lessons-learned.html?lesson=' + encodeURIComponent(lr.file_hash || '');
+          lLink.target = '_blank';
+          lLink.rel = 'noopener noreferrer';
+          lLink.textContent = (lr.title || lr.filename || 'Lesson Learned') + ' ↗';
+          lItem.appendChild(lLink);
+          var badgePart = [lr.severity ? String(lr.severity).toUpperCase() : '', lr.category].filter(Boolean).join(' · ');
+          var metaText = (badgePart ? ('[' + badgePart + '] ') : '') + (lr.key_takeaway || lr.root_cause || '');
+          if (metaText) lItem.appendChild(el('span', 'fa-lessons-banner-meta', metaText));
+          lList.appendChild(lItem);
+        });
+        lessonsBanner.appendChild(lList);
+        bodyWrap.appendChild(lessonsBanner);
+      }
+
       bodyWrap.appendChild(renderPhaseSvg(sc, violations));
 
       var alertBox = el('div', 'dpam-rationale-box ' + (violations.length ? 'is-fail' : 'is-pass'));

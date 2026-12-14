@@ -3768,3 +3768,66 @@ test('Csam3dData covers 7 commodities, 35 modes, acoustic phase inversion, TM 20
   assert.match(csv, /VrmPlane/);
 });
 
+test('ReviewDossier conditionally includes Section 12 Lessons Learned Checklist only when pinned lessons exist', () => {
+  const ReviewDossier = require(path.join(filesDir, 'review-dossier.js'));
+  const PdfReport = require(path.join(filesDir, 'pdf-report.js'));
+
+  const baseInput = {
+    meta: { program: 'Lunar Relay', gate: 'CDR', author: 'EEE Lead' },
+    include: { bomAudit: true, lessonsLearned: true },
+    bomSnapshot: { baseline: 'space', total: 2, pass: 2, review: 0, flag: 0 }
+  };
+
+  const withoutLessons = ReviewDossier.collectDossierPayload(Object.assign({}, baseInput, { lessonsSnapshot: null }));
+  assert.deepEqual(withoutLessons.includedSections, ['BOM Pedigree Audit']);
+  assert.equal(withoutLessons.openRisks.length, 0);
+  const mdAbsent = ReviewDossier.buildReviewDossierMarkdown(withoutLessons);
+  assert.doesNotMatch(mdAbsent, /## 12\. Lessons Learned/);
+
+  const withLessons = ReviewDossier.collectDossierPayload(Object.assign({}, baseInput, {
+    lessonsSnapshot: {
+      hasData: true,
+      pinnedCount: 2,
+      criticalCount: 1,
+      highCount: 1,
+      updatedAt: '2026-12-14T12:00:00Z',
+      items: [
+        {
+          file_hash: 'aa'.repeat(16),
+          title: 'MLCC Flex Cracking During Depaneling',
+          severity: 'critical',
+          lifecycle_phase: 'PDR',
+          affected_specs: ['MIL-PRF-32535'],
+          review_check: 'Enforce 5mm keep-out and router depaneling'
+        },
+        {
+          file_hash: 'bb'.repeat(16),
+          title: 'TM 1019 ELDRS Bipolar Screening',
+          severity: 'high',
+          lifecycle_phase: 'PDR',
+          affected_specs: ['MIL-STD-883 TM 1019'],
+          review_check: 'Confirm 10 mrad/s RLAT lot data'
+        }
+      ]
+    }
+  }));
+
+  assert.deepEqual(withLessons.includedSections, ['BOM Pedigree Audit', 'Lessons Learned Checklist']);
+  assert.equal(withLessons.openRisks.length, 1);
+  assert.match(withLessons.openRisks[0], /CRITICAL lesson\(s\)/);
+  assert.match(withLessons.overallReadiness, /ACTION ITEMS OPEN/);
+
+  const mdPresent = ReviewDossier.buildReviewDossierMarkdown(withLessons);
+  assert.match(mdPresent, /## 12\. Lessons Learned Design Review Checklist/);
+  assert.match(mdPresent, /MLCC Flex Cracking During Depaneling/);
+  assert.match(mdPresent, /MIL-PRF-32535/);
+
+  const pdfBytes = ReviewDossier.buildReviewDossierPdfBytes(withLessons, PdfReport);
+  assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 1500);
+  const ascii = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.4\n'));
+  assert.ok(ascii.trimEnd().endsWith('%%EOF'));
+  assert.match(ascii, /12\. Lessons Learned Design Review Checklist/);
+});
+
+

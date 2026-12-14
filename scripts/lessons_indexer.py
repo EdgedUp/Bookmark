@@ -3,7 +3,7 @@
 Lessons Learned & Presentations Indexer
 Zero-backend, standard-library-first crawler that indexes .pptx, .pdf, and .docx
 presentations into browser-loadable (`data/lessons_catalog.js`) and AI-friendly
-(`data/lessons_catalog_ai.json`) catalogs keyed cleanly by SHA-256 `file_hash`.
+(`data/lessons_catalog_ai.json`) catalogs keyed cleanly by deterministic `file_hash` IDs.
 
 Usage:
   python scripts/lessons_indexer.py
@@ -13,11 +13,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
-import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import sys
@@ -39,6 +40,7 @@ SUPPORTED_EXTENSIONS = {".pptx", ".pdf", ".docx"}
 IGNORED_DIR_NAMES = {
     "_contributions",
     "_processed",
+    "_unmatched",
     "_archive",
     ".git",
     "node_modules",
@@ -56,19 +58,41 @@ METADATA_FIELDS = (
     "tags",
     "contributor",
     "status",
+    "severity",
+    "lifecycle_phase",
+    "affected_specs",
+    "incident_date",
+    "review_check",
+    "thumbnail_data",
 )
+
+_FNV_SEEDS = (0x811C9DC5, 0x9E3779B9, 0x85EBCA6B, 0xC2B2AE35)
+_FNV_PRIMES = (0x01000193, 0x010001B5, 0x010001CB, 0x010001F1)
 
 
 def utc_now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def compute_sha256(file_path: Path) -> str:
-    h = hashlib.sha256()
-    with file_path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def fnv128_hex(text: str) -> str:
+    raw = text.encode("utf-8")
+    out = []
+    for lane in range(4):
+        h = _FNV_SEEDS[lane]
+        prime = _FNV_PRIMES[lane]
+        for idx, b in enumerate(raw):
+            h ^= b ^ ((lane * 31 + idx) & 0xFF)
+            h = (h * prime) & 0xFFFFFFFF
+        h ^= h >> 16
+        h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+        h ^= h >> 13
+        out.append(f"{h:08x}")
+    return "".join(out)
+
+
+def compute_file_id(rel_path: str) -> str:
+    norm_rel = (rel_path or "").replace("\\", "/").lstrip("/").strip().lower()
+    return fnv128_hex(f"ll-id-v2|{norm_rel}")
 
 
 def clean_title_from_filename(filename: str) -> str:
@@ -91,6 +115,18 @@ def iso_mtime(file_path: Path) -> str:
     return datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def norm_rel_key(rel_path: str) -> str:
+    cleaned = str(rel_path or "").strip().replace("\\", "/")
+    cleaned = re.sub(r"^(?:\./)+", "", cleaned).lstrip("/")
+    cleaned = re.sub(r"/+", "/", cleaned)
+    return cleaned.lower()
+
+
+def norm_filename_key(name: str) -> str:
+    base = Path(str(name or "").replace("\\", "/")).name
+    return re.sub(r"\s+", " ", base).strip().lower()
+
+
 def normalize_tags(raw_tags) -> list[str]:
     if isinstance(raw_tags, list):
         items = [str(t).strip() for t in raw_tags]
@@ -108,6 +144,17 @@ def normalize_tags(raw_tags) -> list[str]:
             seen.add(key)
             out.append(t)
     return out
+
+
+def normalize_severity(raw_val) -> str:
+    s = str(raw_val or "").strip().lower()
+    if s in ("critical", "flight-safety", "flight safety", "flight-safety / critical", "high", "cat-1"):
+        return "critical"
+    if s in ("major", "medium", "moderate"):
+        return "major"
+    if s in ("advisory", "minor", "info", "low"):
+        return "advisory"
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -129,32 +176,133 @@ def _collect_xml_paragraphs(xml_bytes: bytes, tag_suffix: str) -> str:
     return "\n".join(lines)
 
 
+def _resolve_zip_rel_target(base_dir: str, target: str) -> str:
+    tgt = str(target or "").strip().replace("\\", "/")
+    if not tgt:
+        return ""
+    if tgt.startswith("/"):
+        return tgt.lstrip("/")
+    joined = posixpath.normpath(f"{base_dir}/{tgt}") if base_dir else posixpath.normpath(tgt)
+    return joined.lstrip("/")
+
+
+def _parse_rels_xml(xml_bytes: bytes, base_dir: str) -> list[dict]:
+    rels = []
+    try:
+        root = ET.fromstring(xml_bytes)
+    except Exception:
+        return rels
+    for elem in root.iter():
+        local = elem.tag.split("}", 1)[-1]
+        if local == "Relationship":
+            rid = elem.attrib.get("Id") or ""
+            rtype = elem.attrib.get("Type") or ""
+            target = elem.attrib.get("Target") or ""
+            if rid and target:
+                rels.append({
+                    "id": rid,
+                    "type": rtype,
+                    "target": _resolve_zip_rel_target(base_dir, target),
+                })
+    return rels
+
+
 def extract_pptx_text(file_path: Path) -> list[dict]:
     pages = []
     with zipfile.ZipFile(file_path, "r") as zf:
-        slide_names = []
-        notes_map = {}
-        for name in zf.namelist():
+        all_names = zf.namelist()
+        name_set = set(all_names)
+        lower_lookup = {n.lower(): n for n in all_names}
+
+        def resolve_existing(path_candidate: str) -> str | None:
+            if not path_candidate:
+                return None
+            if path_candidate in name_set:
+                return path_candidate
+            return lower_lookup.get(path_candidate.lower())
+
+        slide_entries_by_num = []
+        for name in all_names:
             m_slide = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name)
             if m_slide:
-                slide_names.append((int(m_slide.group(1)), name))
+                slide_entries_by_num.append((int(m_slide.group(1)), name))
+        slide_entries_by_num.sort(key=lambda item: item[0])
+
+        ordered_slide_paths: list[str] = []
+        seen_slides: set[str] = set()
+
+        pres_xml_name = resolve_existing("ppt/presentation.xml")
+        pres_rels_name = resolve_existing("ppt/_rels/presentation.xml.rels")
+        if pres_xml_name and pres_rels_name:
+            try:
+                pres_rels = _parse_rels_xml(zf.read(pres_rels_name), "ppt")
+                id_to_slide = {
+                    r["id"]: r["target"]
+                    for r in pres_rels
+                    if r["type"].endswith("/slide") or "slides/" in r["target"].lower()
+                }
+                pres_root = ET.fromstring(zf.read(pres_xml_name))
+                for elem in pres_root.iter():
+                    local = elem.tag.split("}", 1)[-1]
+                    if local == "sldId":
+                        rid = ""
+                        for ak, av in elem.attrib.items():
+                            if ak.endswith("}id") or ak == "r:id":
+                                rid = av
+                                break
+                        if rid and rid in id_to_slide:
+                            resolved = resolve_existing(id_to_slide[rid])
+                            if resolved and resolved not in seen_slides:
+                                ordered_slide_paths.append(resolved)
+                                seen_slides.add(resolved)
+            except Exception:
+                pass
+
+        for _num, sname in slide_entries_by_num:
+            if sname not in seen_slides:
+                ordered_slide_paths.append(sname)
+                seen_slides.add(sname)
+
+        notes_by_num = {}
+        for name in all_names:
             m_note = re.fullmatch(r"ppt/notesSlides/notesSlide(\d+)\.xml", name)
             if m_note:
-                notes_map[int(m_note.group(1))] = name
+                notes_by_num[int(m_note.group(1))] = name
 
-        slide_names.sort(key=lambda item: item[0])
-        for num, slide_name in slide_names:
+        for seq_num, slide_name in enumerate(ordered_slide_paths, start=1):
             try:
                 slide_text = _collect_xml_paragraphs(zf.read(slide_name), "p")
             except Exception as exc:
                 slide_text = f"[Warning: slide XML parse error: {exc}]"
 
-            notes_text = ""
-            if num in notes_map:
+            slide_base = posixpath.basename(slide_name)
+            slide_rels_name = resolve_existing(f"ppt/slides/_rels/{slide_base}.rels")
+            note_path = None
+            if slide_rels_name:
                 try:
-                    raw_notes = _collect_xml_paragraphs(zf.read(notes_map[num]), "p")
-                    # Strip isolated slide number placeholders if present
-                    note_lines = [ln for ln in raw_notes.splitlines() if ln.strip() and ln.strip() != str(num)]
+                    s_rels = _parse_rels_xml(zf.read(slide_rels_name), "ppt/slides")
+                    for r in s_rels:
+                        if r["type"].endswith("/notesSlide"):
+                            note_path = resolve_existing(r["target"])
+                            if note_path:
+                                break
+                except Exception:
+                    note_path = None
+            else:
+                m_orig = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", slide_name)
+                if m_orig:
+                    note_path = notes_by_num.get(int(m_orig.group(1)))
+
+            notes_text = ""
+            if note_path:
+                try:
+                    raw_notes = _collect_xml_paragraphs(zf.read(note_path), "p")
+                    m_orig_num = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", slide_name)
+                    orig_num_str = m_orig_num.group(1) if m_orig_num else ""
+                    note_lines = [
+                        ln for ln in raw_notes.splitlines()
+                        if ln.strip() and ln.strip() != str(seq_num) and ln.strip() != orig_num_str
+                    ]
                     if note_lines:
                         notes_text = "\n[Speaker Notes] " + " ".join(note_lines)
                 except Exception:
@@ -162,10 +310,35 @@ def extract_pptx_text(file_path: Path) -> list[dict]:
 
             combined = (slide_text + notes_text).strip()
             pages.append({
-                "slide_or_page": num,
+                "slide_or_page": seq_num,
                 "text": combined or "(Empty slide)",
             })
     return pages
+
+
+def extract_office_thumbnail(file_path: Path, ext: str, max_bytes: int = 35000) -> str:
+    ext_lower = (ext or "").lower()
+    if ext_lower not in ("pptx", "docx"):
+        return ""
+    try:
+        with zipfile.ZipFile(file_path, "r") as zf:
+            candidates = (
+                ("docProps/thumbnail.jpeg", "image/jpeg"),
+                ("docProps/thumbnail.jpg", "image/jpeg"),
+                ("docProps/thumbnail.png", "image/png"),
+            )
+            lower_map = {n.lower(): n for n in zf.namelist()}
+            for path_key, mime in candidates:
+                actual = lower_map.get(path_key.lower())
+                if not actual:
+                    continue
+                raw = zf.read(actual)
+                if 0 < len(raw) <= max_bytes:
+                    b64 = base64.b64encode(raw).decode("ascii")
+                    return f"data:{mime};base64,{b64}"
+    except Exception:
+        return ""
+    return ""
 
 
 def extract_docx_text(file_path: Path) -> list[dict]:
@@ -319,8 +492,12 @@ def sanitize_metadata_patch(patch: dict) -> dict:
         if field not in patch:
             continue
         val = patch[field]
-        if field == "tags":
-            cleaned["tags"] = normalize_tags(val)
+        if field in ("tags", "affected_specs"):
+            cleaned[field] = normalize_tags(val)
+        elif field == "severity":
+            sev = normalize_severity(val)
+            if sev or str(val or "").strip() == "":
+                cleaned["severity"] = sev
         elif field == "status":
             s = str(val or "").strip().lower()
             if s in ("verified", "needs_metadata"):
@@ -340,30 +517,28 @@ def _extract_contribution_items(payload) -> list[tuple[str, dict]]:
             for fhash, rec in payload["records"].items():
                 if isinstance(rec, dict):
                     h = str(rec.get("file_hash") or fhash).strip().lower()
-                    if h:
+                    if h or rec.get("relative_path") or rec.get("filename"):
                         items.append((h, rec))
-        elif isinstance(payload.get("file_hash"), str) and payload["file_hash"].strip():
-            items.append((payload["file_hash"].strip().lower(), payload))
+        elif (
+            (isinstance(payload.get("file_hash"), str) and payload["file_hash"].strip())
+            or payload.get("relative_path")
+            or payload.get("filename")
+        ):
+            h = str(payload.get("file_hash") or "").strip().lower()
+            items.append((h, payload))
     return items
 
 
-def merge_contributions(contributions_dir: Path, existing_records: dict) -> tuple[dict, int, int]:
-    """Reads all *.json in _contributions/, merges into metadata_by_hash, and archives them."""
-    merged_patches: dict[str, dict] = {}
+def _load_contribution_queue(contributions_dir: Path) -> tuple[list[dict], list[dict]]:
     if not contributions_dir.exists() or not contributions_dir.is_dir():
-        return merged_patches, 0, 0
+        return [], []
 
     pending = sorted(
         [p for p in contributions_dir.iterdir() if p.is_file() and p.suffix.lower() == ".json"],
         key=lambda p: (p.stat().st_mtime, p.name),
     )
-    if not pending:
-        return merged_patches, 0, 0
-
-    processed_dir = contributions_dir / "_processed"
-    processed_dir.mkdir(parents=True, exist_ok=True)
-    applied_records = 0
-    archived_files = 0
+    file_states: list[dict] = []
+    entries: list[dict] = []
 
     for contrib_file in pending:
         try:
@@ -374,31 +549,51 @@ def merge_contributions(contributions_dir: Path, existing_records: dict) -> tupl
 
         pairs = _extract_contribution_items(raw_data)
         if not pairs:
-            print(f"Warning: no valid file_hash entries in {contrib_file.name}; skipping.", file=sys.stderr)
+            print(f"Warning: no valid lesson entries in {contrib_file.name}; moving to _unmatched.", file=sys.stderr)
+            file_states.append({"path": contrib_file, "matched": False})
             continue
 
+        fstate = {"path": contrib_file, "matched": False}
+        file_states.append(fstate)
         for fhash, raw_rec in pairs:
             patch = sanitize_metadata_patch(raw_rec)
-            # Default a user-submitted edit to "verified" unless explicitly tagged needs_metadata
             if "status" not in patch and any(
-                patch.get(k) for k in ("title", "category", "key_takeaway", "root_cause", "ai_summary")
+                patch.get(k) for k in ("title", "category", "key_takeaway", "root_cause", "ai_summary", "review_check")
             ):
                 patch["status"] = "verified"
+            entries.append({
+                "file_state": fstate,
+                "file_hash": str(fhash or "").strip().lower(),
+                "relative_path": str(raw_rec.get("relative_path") or "").strip(),
+                "filename": str(raw_rec.get("filename") or "").strip(),
+                "patch": patch,
+            })
 
-            target = dict(existing_records.get(fhash) or {})
-            target.update(merged_patches.get(fhash) or {})
-            target.update(patch)
-            merged_patches[fhash] = target
-            applied_records += 1
+    return entries, file_states
 
-        dest = processed_dir / contrib_file.name
-        if dest.exists():
-            stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            dest = processed_dir / f"{contrib_file.stem}_{stamp}{contrib_file.suffix}"
-        shutil.move(str(contrib_file), str(dest))
-        archived_files += 1
 
-    return merged_patches, applied_records, archived_files
+def _archive_contribution_file(contrib_file: Path, dest_dir: Path) -> None:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / contrib_file.name
+    if dest.exists():
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dest = dest_dir / f"{contrib_file.stem}_{stamp}{contrib_file.suffix}"
+    shutil.move(str(contrib_file), str(dest))
+
+
+def _text_signature(extracted_text) -> str:
+    if not isinstance(extracted_text, list):
+        return ""
+    parts = []
+    for item in extracted_text:
+        if isinstance(item, dict):
+            t = re.sub(r"\s+", " ", str(item.get("text") or "")).strip()
+            if t and not t.startswith("[PDF text extraction unavailable") and not t.startswith("[Text extraction error"):
+                parts.append(t)
+    joined = "\n".join(parts).strip().lower()
+    if len(joined) < 12 or joined in ("(empty slide)", "(empty document)", "(empty pdf)"):
+        return ""
+    return joined
 
 
 def crawl_presentation_files(source_dir: Path) -> list[Path]:
@@ -442,6 +637,10 @@ def has_meaningful_metadata(rec: dict) -> bool:
             bool(rec.get("key_takeaway")),
             bool(rec.get("ai_summary")),
             bool(rec.get("tags")),
+            bool(rec.get("severity")),
+            bool(rec.get("lifecycle_phase")),
+            bool(rec.get("affected_specs")),
+            bool(rec.get("review_check")),
         ]
     )
 
@@ -460,30 +659,106 @@ def run_indexer(
     existing_catalog = load_existing_catalog(output_dir)
     existing_records: dict = dict(existing_catalog.get("records") or {})
 
-    contrib_patches, contrib_count, archived_count = merge_contributions(
-        contributions_dir, existing_records
-    )
+    contrib_entries, contrib_files = _load_contribution_queue(contributions_dir)
 
     files = crawl_presentation_files(source_dir)
+    crawl_fn_counts: dict[str, int] = {}
+    for fp in files:
+        fnk = norm_filename_key(fp.name)
+        crawl_fn_counts[fnk] = crawl_fn_counts.get(fnk, 0) + 1
+
+    existing_by_rel: dict[str, str] = {}
+    existing_fn_buckets: dict[str, list[str]] = {}
+    existing_text_buckets: dict[str, list[str]] = {}
+    for eh, erec in existing_records.items():
+        if not isinstance(erec, dict):
+            continue
+        rk = norm_rel_key(erec.get("relative_path") or "")
+        if rk and rk not in existing_by_rel:
+            existing_by_rel[rk] = eh
+        fnk = norm_filename_key(erec.get("filename") or "")
+        if fnk:
+            existing_fn_buckets.setdefault(fnk, []).append(eh)
+        tsig = _text_signature(erec.get("extracted_text"))
+        if tsig:
+            existing_text_buckets.setdefault(tsig, []).append(eh)
+
+    claimed_existing: set[str] = set()
     next_records: dict[str, dict] = {}
     new_files_count = 0
     reused_count = 0
     extracted_count = 0
+    contrib_applied_count = 0
 
     for fpath in files:
-        file_hash = compute_sha256(fpath)
         rel_path = fpath.relative_to(source_dir).as_posix()
+        rel_key = norm_rel_key(rel_path)
+        fn_key = norm_filename_key(fpath.name)
         file_type = fpath.suffix.lower().lstrip(".")
         mod_iso = iso_mtime(fpath)
         unc = build_unc_path(base_unc_path, rel_path)
+        path_id = compute_file_id(rel_path)
 
-        prev = existing_records.get(file_hash) or {}
-        patch = contrib_patches.get(file_hash) or {}
-        merged_meta = {**prev, **patch}
+        matched_existing_hash = ""
+        pre_extracted = None
+
+        if path_id in existing_records and path_id not in claimed_existing:
+            matched_existing_hash = path_id
+        elif rel_key in existing_by_rel and existing_by_rel[rel_key] not in claimed_existing:
+            matched_existing_hash = existing_by_rel[rel_key]
+        elif crawl_fn_counts.get(fn_key, 0) == 1:
+            fn_cands = [h for h in existing_fn_buckets.get(fn_key, []) if h not in claimed_existing]
+            if len(fn_cands) == 1:
+                matched_existing_hash = fn_cands[0]
+
+        if not matched_existing_hash:
+            try:
+                pre_extracted = extract_document_text(fpath, file_type)
+                extracted_count += 1
+            except Exception as exc:
+                print(f"Warning: failed extracting text from {fpath.name}: {exc}", file=sys.stderr)
+                pre_extracted = [{"slide_or_page": 1, "text": f"[Text extraction error: {exc}]"}]
+            tsig = _text_signature(pre_extracted)
+            if tsig:
+                t_cands = [h for h in existing_text_buckets.get(tsig, []) if h not in claimed_existing]
+                if len(t_cands) == 1:
+                    matched_existing_hash = t_cands[0]
+
+        if matched_existing_hash:
+            claimed_existing.add(matched_existing_hash)
+            file_hash = matched_existing_hash
+        else:
+            file_hash = path_id
+
+        prev = existing_records.get(matched_existing_hash) or {}
+
+        patch_acc: dict = {}
+        matched_any_contrib = False
+        for cent in contrib_entries:
+            c_hash = cent["file_hash"]
+            c_rel = norm_rel_key(cent["relative_path"])
+            c_fn = norm_filename_key(cent["filename"])
+            is_match = False
+            if c_hash and c_hash in (file_hash, path_id):
+                is_match = True
+            elif c_rel and c_rel == rel_key:
+                is_match = True
+            elif c_fn and c_fn == fn_key and crawl_fn_counts.get(fn_key, 0) == 1:
+                is_match = True
+
+            if is_match:
+                patch_acc.update(cent["patch"])
+                cent["file_state"]["matched"] = True
+                matched_any_contrib = True
+                contrib_applied_count += 1
+
+        merged_meta = {**prev, **patch_acc}
 
         if not force_extract and isinstance(prev.get("extracted_text"), list) and prev.get("extracted_text"):
             extracted = prev["extracted_text"]
             reused_count += 1
+        elif pre_extracted is not None:
+            extracted = pre_extracted
         else:
             try:
                 extracted = extract_document_text(fpath, file_type)
@@ -492,7 +767,7 @@ def run_indexer(
                 print(f"Warning: failed extracting text from {fpath.name}: {exc}", file=sys.stderr)
                 extracted = [{"slide_or_page": 1, "text": f"[Text extraction error: {exc}]"}]
 
-        if file_hash not in existing_records and file_hash not in contrib_patches:
+        if not matched_existing_hash and not matched_any_contrib:
             new_files_count += 1
 
         explicit_status = str(merged_meta.get("status") or "").strip().lower()
@@ -502,6 +777,10 @@ def run_indexer(
             status = "needs_metadata"
         else:
             status = "verified" if has_meaningful_metadata(merged_meta) else "needs_metadata"
+
+        thumb_data = str(merged_meta.get("thumbnail_data") or "").strip()
+        if not thumb_data and file_type in ("pptx", "docx"):
+            thumb_data = extract_office_thumbnail(fpath, file_type)
 
         record = {
             "file_hash": file_hash,
@@ -522,15 +801,51 @@ def run_indexer(
             "contributor": str(merged_meta.get("contributor") or "").strip(),
             "status": status,
         }
+        if normalize_severity(merged_meta.get("severity")):
+            record["severity"] = normalize_severity(merged_meta.get("severity"))
+        if str(merged_meta.get("lifecycle_phase") or "").strip():
+            record["lifecycle_phase"] = str(merged_meta.get("lifecycle_phase") or "").strip()
+        if normalize_tags(merged_meta.get("affected_specs")):
+            record["affected_specs"] = normalize_tags(merged_meta.get("affected_specs"))
+        if str(merged_meta.get("incident_date") or "").strip():
+            record["incident_date"] = str(merged_meta.get("incident_date") or "").strip()
+        if str(merged_meta.get("review_check") or "").strip():
+            record["review_check"] = str(merged_meta.get("review_check") or "").strip()
+        if thumb_data:
+            record["thumbnail_data"] = thumb_data
+
         next_records[file_hash] = record
 
     if keep_missing:
         for old_hash, old_rec in existing_records.items():
             if old_hash not in next_records:
                 merged = dict(old_rec)
-                if old_hash in contrib_patches:
-                    merged.update(contrib_patches[old_hash])
+                old_rel = norm_rel_key(old_rec.get("relative_path") or "")
+                for cent in contrib_entries:
+                    c_hash = cent["file_hash"]
+                    c_rel = norm_rel_key(cent["relative_path"])
+                    if (c_hash and c_hash == old_hash) or (c_rel and old_rel and c_rel == old_rel):
+                        merged.update(cent["patch"])
+                        cent["file_state"]["matched"] = True
+                        contrib_applied_count += 1
                 next_records[old_hash] = merged
+
+    archived_processed = 0
+    archived_unmatched = 0
+    for fstate in contrib_files:
+        cpath = fstate["path"]
+        if not cpath.exists():
+            continue
+        if fstate["matched"]:
+            _archive_contribution_file(cpath, contributions_dir / "_processed")
+            archived_processed += 1
+        else:
+            print(
+                f"Warning: contribution {cpath.name} did not match any indexed file; moved to _contributions/_unmatched/",
+                file=sys.stderr,
+            )
+            _archive_contribution_file(cpath, contributions_dir / "_unmatched")
+            archived_unmatched += 1
 
     verified_count = sum(1 for r in next_records.values() if r.get("status") == "verified")
     needs_count = sum(1 for r in next_records.values() if r.get("status") != "verified")
@@ -544,7 +859,7 @@ def run_indexer(
             "verified": verified_count,
             "needs_metadata": needs_count,
             "new_files_detected": new_files_count,
-            "contributions_merged": contrib_count,
+            "contributions_merged": contrib_applied_count,
         },
         "records": next_records,
     }
@@ -568,8 +883,9 @@ def run_indexer(
         "new_files": new_files_count,
         "extracted": extracted_count,
         "reused": reused_count,
-        "contributions_merged": contrib_count,
-        "contributions_archived": archived_count,
+        "contributions_merged": contrib_applied_count,
+        "contributions_archived": archived_processed,
+        "contributions_unmatched": archived_unmatched,
         "output_json": str(output_dir / "lessons_catalog_ai.json"),
         "output_js": str(output_dir / "lessons_catalog.js"),
     }

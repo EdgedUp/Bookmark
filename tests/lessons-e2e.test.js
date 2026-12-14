@@ -89,7 +89,7 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
 
       // C. Mock writable showDirectoryPicker before editing & scanning
       window.__writtenContributions = {};
-      const fakeNewPptxBytes = new TextEncoder().encode('fake pptx stream for sha256 verification');
+      const fakeNewPptxBytes = new TextEncoder().encode('fake pptx stream for deterministic id verification');
       const fakeRootHandle = {
         name: 'Presentations_Share',
         async *values() {
@@ -301,7 +301,7 @@ test('Headless Chrome E2E: Lessons Learned subpage works offline over file:// an
     assert.equal(result.modalClosedAfterSave, true);
     assert.equal(result.needsCountAfterSave, '1');
     assert.equal(result.writtenContribKeys.length, 1);
-    assert.match(result.writtenContribKeys[0], /^_contributions\/[0-9a-f]{64}_\d{8}T\d{6}Z\.json$/);
+    assert.match(result.writtenContribKeys[0], /^_contributions\/[0-9a-f]{32,64}_\d{8}T\d{6}Z\.json$/);
     assert.equal(result.themeAttr, 'console');
     assert.equal(result.storedTheme, 'console');
     assert.equal(result.hasCompatBtn, true);
@@ -1517,11 +1517,15 @@ test('Headless Chrome E2E #8: OPFS folder rescan detects only new files, retains
 
       const gridAfterDeletedRecover = document.getElementById('llCardsGrid')?.textContent || '';
 
-      // 5. Clear local overlay drafts via Settings, confirm gone, then restore from Backup JSON file
+      // 5. Clear local overlay drafts via Settings confirmation modal, verify Vault preserved, then restore from Backup JSON file
       document.getElementById('llSettingsBtn').click();
       await sleep(50);
       document.getElementById('llClearLocalOverlayBtn').click();
+      await sleep(60);
+      const clearConfirmModalOpen = !document.getElementById('llClearConfirmModal').hidden;
+      document.getElementById('llConfirmClearOverlayBtn').click();
       await sleep(240);
+      const vaultCountAfterClearDrafts = Object.keys(JSON.parse(localStorage.getItem('dla_lessons_metadata_vault_v1') || '{}')).length;
 
       const gridAfterClearOverlay = document.getElementById('llCardsGrid')?.textContent || '';
 
@@ -1549,6 +1553,8 @@ test('Headless Chrome E2E #8: OPFS folder rescan detects only new files, retains
         alphaPresentAfterReloadBeforeRecover,
         deletedListText,
         gridAfterDeletedRecover,
+        clearConfirmModalOpen,
+        vaultCountAfterClearDrafts,
         gridAfterClearOverlay,
         backupRestoreStatus,
         gridAfterBackupRestore
@@ -1559,6 +1565,8 @@ test('Headless Chrome E2E #8: OPFS folder rescan detects only new files, retains
     assert.match(part2.deletedListText, /Alpha Thermal Derating Guide/);
     assert.match(part2.gridAfterDeletedRecover, /Alpha Thermal Derating Guide/);
     assert.match(part2.gridAfterDeletedRecover, /Keep FET junction below 110C under worst-case orbit\./);
+    assert.equal(part2.clearConfirmModalOpen, true);
+    assert.ok(part2.vaultCountAfterClearDrafts >= 1);
     assert.ok(!part2.gridAfterClearOverlay.includes('Alpha Thermal Derating Guide'));
     assert.match(part2.backupRestoreStatus, /restored|merged|imported/i);
     assert.match(part2.gridAfterBackupRestore, /Alpha Thermal Derating Guide/);
@@ -2094,6 +2102,264 @@ test('Headless Chrome E2E #10: Auto-deduplication, immediate manual scan modal, 
     server.close();
   }
 });
+
+test('Headless Chrome E2E #11: Import menu, multi-term/exclude search, URL deep-link, shortlist dossier sync, bulk bar, Save & Next Unverified, slide nav & PDF brief export', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const LessonsNode = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'lessons-learned.js'));
+  const fakePng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89
+  ]);
+  const livePptxBytes = Array.from(LessonsNode.buildZipArchive([
+    { name: 'docProps/thumbnail.png', data: fakePng },
+    {
+      name: 'ppt/slides/slide1.xml',
+      data: '<?xml version="1.0"?><p:sld xmlns:p="a" xmlns:a="b"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Wirebond Pull Test Audit MIL-STD-883 TM 2011</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+    },
+    {
+      name: 'ppt/slides/slide2.xml',
+      data: '<?xml version="1.0"?><p:sld xmlns:p="a" xmlns:a="b"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Slide 2 Corrective Action: calibrate bond hook height.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+    }
+  ]));
+
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let deepSession = null;
+  let session = null;
+  try {
+    // 1. Deep-link URL ?lesson=... opens Preview directly with slide nav, related lessons, and clickable Finder spec links
+    const mlccHash = 'a14e8d9c0b724f31e25a9c6d48f13a72b90c5e61d34f8290a7c1e5b249f03d11';
+    deepSession = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html?lesson=${mlccHash}&q=flex+crack`,
+      readySelector: '#llPreviewModal:not([hidden])',
+      viewport: { width: 1366, height: 900 }
+    });
+    const deepOut = await deepSession.evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {
+        previewOpen: !document.getElementById('llPreviewModal').hidden,
+        previewTitle: document.getElementById('llPreviewTitle')?.textContent || '',
+        searchValueFromUrl: document.getElementById('llSearchInput')?.value || '',
+        slideNavVisible: !document.getElementById('llPreviewSlideNav').hidden,
+        slideChipsCount: document.querySelectorAll('#llPreviewSlideNav .ll-slide-chip').length,
+        hitChipsCount: document.querySelectorAll('#llPreviewSlideNav .ll-slide-chip.has-hit').length,
+        specLinksHrefs: Array.from(document.querySelectorAll('#llPreviewSummaryBox .ll-spec-link')).map((a) => a.getAttribute('href') || ''),
+        relatedHiddenWhenEmpty: document.getElementById('llPreviewRelatedBox').hidden
+      };
+      // Switch to Single Slide and step via ArrowRight
+      const singleBtn = Array.from(document.querySelectorAll('#llPreviewSlideNav .ll-slide-nav-btn')).find((b) => /Single Slide/i.test(b.textContent || ''));
+      if (singleBtn) singleBtn.click();
+      await sleep(30);
+      out.singlePosBefore = document.querySelector('#llPreviewSlideNav .ll-slide-pos-label')?.textContent || '';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await sleep(30);
+      out.singlePosAfterArrow = document.querySelector('#llPreviewSlideNav .ll-slide-pos-label')?.textContent || '';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await sleep(30);
+      out.previewClosedOnEsc = document.getElementById('llPreviewModal').hidden;
+      return out;
+    })()`);
+
+    assert.equal(deepOut.previewOpen, true);
+    assert.match(deepOut.previewTitle, /MLCC Flex Cracking/);
+    assert.equal(deepOut.searchValueFromUrl, 'flex crack');
+    assert.equal(deepOut.slideNavVisible, true);
+    assert.equal(deepOut.slideChipsCount, 4);
+    assert.ok(deepOut.hitChipsCount >= 1);
+    assert.ok(deepOut.specLinksHrefs.some((h) => h.includes('DLA MilSpec Finder.html#tab=')));
+    assert.equal(deepOut.relatedHiddenWhenEmpty, true);
+    assert.equal(deepOut.singlePosBefore, 'Slide 1 / 4');
+    assert.equal(deepOut.singlePosAfterArrow, 'Slide 2 / 4');
+    assert.equal(deepOut.previewClosedOnEsc, true);
+    assert.deepEqual(deepSession.runtimeErrors, [], `Unexpected deep-link errors: ${deepSession.runtimeErrors.join('; ')}`);
+    await deepSession.close();
+    deepSession = null;
+
+    // 2. Main workflow session: Import menu, / shortcut, multi-term search highlight, shortlist snapshot sync, bulk bar, Save & Next Unverified & PDF export
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+
+    const workflowOut = await session.evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {};
+
+      // Intercept Blob URLs to capture PDF exports without breaking blob creation
+      window.__capturedPdfHead = '';
+      const origCreateObjUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob && blob.type === 'application/pdf') {
+          blob.slice(0, 16).text().then((txt) => { window.__capturedPdfHead = txt; });
+        }
+        return origCreateObjUrl(blob);
+      };
+
+      // A. Import dropdown toggle & Escape close
+      const importBtn = document.getElementById('llImportMenuBtn');
+      const importDrop = document.getElementById('llImportMenuDropdown');
+      out.importInitiallyHidden = importDrop.hidden;
+      importBtn.click();
+      await sleep(30);
+      out.importOpened = !importDrop.hidden && importBtn.getAttribute('aria-expanded') === 'true';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await sleep(30);
+      out.importClosedOnEsc = importDrop.hidden && importBtn.getAttribute('aria-expanded') === 'false';
+
+      // B. '/' keyboard shortcut focuses #llSearchInput
+      document.body.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+      out.slashFocusedSearch = document.activeElement === document.getElementById('llSearchInput');
+
+      // C. Multi-term quoted + exclude search with <mark class="ll-mark ll-highlight">
+      const sIn = document.getElementById('llSearchInput');
+      sIn.value = '"flex crack" -bipolar';
+      sIn.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(60);
+      out.searchMatchCount = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      out.markCount = document.querySelectorAll('#llCardsGrid mark.ll-mark.ll-highlight').length;
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(40);
+
+      // D. Shortlist Pin on verified MLCC card -> syncs dla_lessons_dossier_snapshot_v1 -> Unpin removes snapshot -> Re-pin for bulk/filter checks
+      const mlccPinSelector = '#llCardsGrid .ll-card[data-file-hash="' + ${JSON.stringify(mlccHash)} + '"] .ll-pin-btn';
+      document.querySelector(mlccPinSelector).click();
+      await sleep(40);
+      out.pinnedCountAfterPin = document.getElementById('llPinnedCount')?.textContent || '';
+      const snapAfterPin = JSON.parse(localStorage.getItem('dla_lessons_dossier_snapshot_v1') || 'null');
+      out.snapPinnedCount = snapAfterPin ? snapAfterPin.pinnedCount : 0;
+
+      // Unpin clears snapshot cleanly
+      document.querySelector(mlccPinSelector).click();
+      await sleep(40);
+      out.snapAfterUnpin = localStorage.getItem('dla_lessons_dossier_snapshot_v1');
+
+      // Re-pin 1 item and toggle Shortlist Only filter
+      document.querySelector(mlccPinSelector).click();
+      await sleep(40);
+      document.getElementById('llPinnedFilterBtn').click();
+      await sleep(40);
+      out.shortlistFilteredCards = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      // E. Bulk Select bar: Select filtered -> apply category & critical severity -> snapshot reflects criticalCount === 1
+      document.getElementById('llBulkModeBtn').click();
+      await sleep(40);
+      out.bulkBarVisible = !document.getElementById('llBulkBar').hidden;
+      document.getElementById('llBulkSelectFilteredBtn').click();
+      await sleep(30);
+      out.bulkSelectedBadge = document.getElementById('llBulkCountBadge')?.textContent || '';
+      const bulkSev = document.getElementById('llBulkSeveritySelect');
+      bulkSev.value = 'critical';
+      document.getElementById('llBulkApplySeverityBtn').click();
+      await sleep(60);
+      const snapCritical = JSON.parse(localStorage.getItem('dla_lessons_dossier_snapshot_v1') || 'null');
+      out.snapCriticalAfterBulk = snapCritical ? snapCritical.criticalCount : 0;
+      out.cardHasCriticalBadge = Boolean(document.querySelector('#llCardsGrid .ll-sev-badge.is-critical'));
+
+      // Exit bulk mode & reset filters before PDF briefing export and PPTX ingestion
+      document.getElementById('llBulkModeBtn').click();
+      document.getElementById('llResetFiltersBtn').click();
+      await sleep(40);
+
+      // F. Export Vector PDF Briefing
+      document.getElementById('llExportPdfBtn').click();
+      await sleep(80);
+      out.exportedPdfHead = window.__capturedPdfHead;
+
+      // G. Ingest a real live PPTX (with docProps/thumbnail.png) via compatibility input so 2 unverified items exist
+      const pptxBytes = new Uint8Array(${JSON.stringify(livePptxBytes)});
+      const pptxFile = new File([pptxBytes], 'Wirebond_Audit_Rev1.pptx', {
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        lastModified: Date.UTC(2026, 11, 10, 12, 0, 0)
+      });
+      Object.defineProperty(pptxFile, 'webkitRelativePath', { value: 'Audit/Wirebond_Audit_Rev1.pptx' });
+      const fbIn = document.getElementById('llFallbackDirInput');
+      const dt = new DataTransfer();
+      dt.items.add(pptxFile);
+      fbIn.files = dt.files;
+      fbIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(350);
+      const doneScanBtn = document.getElementById('llScanDoneBtn');
+      if (doneScanBtn && !doneScanBtn.hidden) doneScanBtn.click();
+      await sleep(60);
+
+      const wirebondCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Wirebond/i.test(c.textContent || ''));
+      out.wirebondCardHasThumb = Boolean(wirebondCard && wirebondCard.querySelector('img.ll-card-thumb'));
+      out.wirebondNeedsBadge = Boolean(wirebondCard && wirebondCard.classList.contains('is-needs-metadata'));
+
+      // H. Editor: domain fields + Save & Next Unverified advances directly to remaining unverified item (PIND)
+      wirebondCard.querySelector('.ll-edit-btn').click();
+      await sleep(60);
+      out.editorQueueTextBefore = document.getElementById('llEditorQueueCounter')?.textContent || '';
+      out.saveNextVisible = !document.getElementById('llSaveAndNextBtn').hidden;
+      document.getElementById('llEditCategory').value = 'Failure Analysis';
+      document.getElementById('llEditSeverity').value = 'high';
+      document.getElementById('llEditPhase').value = 'Qualification';
+      document.getElementById('llEditSpecs').value = 'MIL-STD-883 TM 2011';
+      document.getElementById('llEditIncidentDate').value = '2026-12-10';
+      document.getElementById('llEditReviewCheck').value = 'Verify bond pull logs per TM 2011.';
+      document.getElementById('llSaveAndNextBtn').click();
+      await sleep(80);
+
+      out.editorStillOpenOnNext = !document.getElementById('llEditorModal').hidden;
+      out.editorNextFileName = document.getElementById('llEditorFileName')?.textContent || '';
+      document.getElementById('llCloseEditorBtn').click();
+      await sleep(40);
+
+      // I. Open Preview on MLCC card -> verify Related Lessons surfaces Wirebond & navigates on click
+      const mlccCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /MLCC Flex Cracking/i.test(c.textContent || ''));
+      mlccCard.querySelector('.ll-preview-btn').click();
+      await sleep(60);
+      const relatedBox = document.getElementById('llPreviewRelatedBox');
+      const relItems = Array.from(document.querySelectorAll('#llPreviewRelatedBox .ll-related-item'));
+      out.relatedVisibleAfterMatch = Boolean(relatedBox && !relatedBox.hidden);
+      out.relatedTitlesText = relItems.map((b) => b.textContent || '').join(' | ');
+      const wirebondRelBtn = relItems.find((b) => /Wirebond/i.test(b.textContent || ''));
+      if (wirebondRelBtn) wirebondRelBtn.click();
+      await sleep(60);
+      out.previewTitleAfterRelatedClick = document.getElementById('llPreviewTitle')?.textContent || '';
+      document.getElementById('llClosePreviewBtn').click();
+
+      return out;
+    })()`);
+
+    assert.equal(workflowOut.importInitiallyHidden, true);
+    assert.equal(workflowOut.importOpened, true);
+    assert.equal(workflowOut.importClosedOnEsc, true);
+    assert.equal(workflowOut.slashFocusedSearch, true);
+    assert.equal(workflowOut.searchMatchCount, 1);
+    assert.ok(workflowOut.markCount >= 1);
+    assert.equal(workflowOut.pinnedCountAfterPin, '1');
+    assert.equal(workflowOut.snapPinnedCount, 1);
+    assert.equal(workflowOut.snapAfterUnpin, null);
+    assert.equal(workflowOut.shortlistFilteredCards, 1);
+    assert.equal(workflowOut.bulkBarVisible, true);
+    assert.equal(workflowOut.bulkSelectedBadge, '1 selected');
+    assert.equal(workflowOut.snapCriticalAfterBulk, 1);
+    assert.equal(workflowOut.cardHasCriticalBadge, true);
+    assert.match(workflowOut.exportedPdfHead, /^%PDF-1\.4/);
+    assert.equal(workflowOut.wirebondCardHasThumb, true);
+    assert.equal(workflowOut.wirebondNeedsBadge, true);
+    assert.match(workflowOut.editorQueueTextBefore, /Unverified \d+ of 2/);
+    assert.equal(workflowOut.saveNextVisible, true);
+    assert.equal(workflowOut.editorStillOpenOnNext, true);
+    assert.match(workflowOut.editorNextFileName, /PIND_Loose_Particle_Screening_Note_RevB\.docx/);
+    assert.equal(workflowOut.relatedVisibleAfterMatch, true);
+    assert.match(workflowOut.relatedTitlesText, /Wirebond/i);
+    assert.match(workflowOut.previewTitleAfterRelatedClick, /Wirebond/i);
+    assert.deepEqual(session.runtimeErrors, [], `Unexpected E2E #11 browser errors: ${session.runtimeErrors.join('; ')}`);
+  } finally {
+    if (deepSession) await deepSession.close();
+    if (session) await session.close();
+    server.close();
+  }
+});
+
 
 
 
