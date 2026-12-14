@@ -1285,3 +1285,101 @@ test('LessonsLearned fast file ID, auto-extract policy, read-only permissions, f
   assert.equal(cNew.metadataAccounted, false);
 });
 
+test('LessonsLearned stripOuterQuotes, findExistingRecordMatch, and deduplicateRecordMap prevent duplicate entries across paths and timestamps', () => {
+  assert.equal(Lessons.stripOuterQuotes('  "\\\\eng-srv\\Presentations\\Sub"  '), '\\\\eng-srv\\Presentations\\Sub');
+  assert.equal(Lessons.stripOuterQuotes(" 'F:\\Lessons\\Deck.pdf' "), 'F:\\Lessons\\Deck.pdf');
+  assert.equal(
+    Lessons.buildUncPath('"\\\\fileserver\\Eng\\"', '"Sub/File #1.pdf"'),
+    '\\\\fileserver\\Eng\\Sub\\File #1.pdf'
+  );
+  assert.equal(
+    Lessons.buildFileUrl('"F:\\Presentations\\Doc #1.pdf"'),
+    'file:///F:/Presentations/Doc%20%231.pdf'
+  );
+
+  const legacySha = 'a'.repeat(64);
+  const fastNewId = 'b'.repeat(64);
+  const unverifiedId = 'c'.repeat(64);
+  const sub2024Id = 'd'.repeat(64);
+
+  const recordsMap = {
+    [legacySha]: Lessons.normalizeRecord({
+      file_hash: legacySha,
+      filename: 'Verified_Brief.pdf',
+      relative_path: 'SubA/Verified_Brief.pdf',
+      unc_path: '\\\\srv\\share\\SubA\\Verified_Brief.pdf',
+      modified_date: '2025-01-01T00:00:00Z',
+      title: 'Verified Thermal Lessons',
+      category: 'Design',
+      status: 'verified'
+    }, legacySha),
+    [unverifiedId]: Lessons.normalizeRecord({
+      file_hash: unverifiedId,
+      filename: 'New_Draft.pptx',
+      relative_path: 'SubA/New_Draft.pptx',
+      unc_path: '\\\\srv\\share\\SubA\\New_Draft.pptx',
+      modified_date: '2025-02-01T00:00:00Z',
+      status: 'needs_metadata'
+    }, unverifiedId),
+    [sub2024Id]: Lessons.normalizeRecord({
+      file_hash: sub2024Id,
+      filename: 'Summary.pptx',
+      relative_path: '2024/Summary.pptx',
+      unc_path: '\\\\srv\\share\\2024\\Summary.pptx',
+      status: 'needs_metadata'
+    }, sub2024Id)
+  };
+
+  // Matches legacy SHA-256 record by relative_path even with new fastId & different modified_date
+  const hitVerified = Lessons.findExistingRecordMatch({
+    file_hash: fastNewId,
+    filename: 'Verified_Brief.pdf',
+    relative_path: './SubA\\Verified_Brief.pdf',
+    unc_path: '\\\\srv\\share\\SubA\\Verified_Brief.pdf'
+  }, recordsMap);
+  assert.ok(hitVerified);
+  assert.equal(hitVerified.hash, legacySha);
+  assert.equal(hitVerified.reason, 'relative_path');
+
+  // Also matches needs_metadata records so repeated folder uploads do not duplicate unverified items
+  const hitNeeds = Lessons.findExistingRecordMatch({
+    file_hash: 'e'.repeat(64),
+    filename: 'New_Draft.pptx',
+    relative_path: 'subA/new_draft.pptx'
+  }, recordsMap);
+  assert.ok(hitNeeds);
+  assert.equal(hitNeeds.hash, unverifiedId);
+
+  // Never collides distinct subfolders sharing the same filename
+  const noCrossFolder = Lessons.findExistingRecordMatch({
+    file_hash: 'f'.repeat(64),
+    filename: 'Summary.pptx',
+    relative_path: '2025/Summary.pptx',
+    unc_path: '\\\\srv\\share\\2025\\Summary.pptx'
+  }, recordsMap);
+  assert.equal(noCrossFolder, null);
+
+  // Losslessly collapses duplicate overlay entries sharing the same relative_path
+  const dupMap = Object.assign({}, recordsMap, {
+    [fastNewId]: Lessons.normalizeRecord({
+      file_hash: fastNewId,
+      filename: 'Verified_Brief.pdf',
+      relative_path: 'SubA\\Verified_Brief.pdf',
+      unc_path: '\\\\srv\\share\\SubA\\Verified_Brief.pdf',
+      extracted_text: [{ slide_or_page: 1, text: 'Longer extracted slide text preserved during merge' }],
+      tags: ['thermal', 'derating'],
+      status: 'needs_metadata'
+    }, fastNewId)
+  });
+
+  const dedup = Lessons.deduplicateRecordMap(dupMap, {});
+  assert.equal(dedup.removedCount, 1);
+  assert.deepEqual(dedup.removedHashes, [fastNewId]);
+  assert.equal(dedup.mergedInto[fastNewId], legacySha);
+  assert.equal(Object.keys(dedup.records).length, 3);
+  assert.equal(dedup.records[legacySha].status, 'verified');
+  assert.equal(dedup.records[legacySha].title, 'Verified Thermal Lessons');
+  assert.ok(dedup.records[legacySha].tags.includes('thermal'));
+  assert.equal(dedup.records[legacySha].extracted_text.length, 1);
+});
+

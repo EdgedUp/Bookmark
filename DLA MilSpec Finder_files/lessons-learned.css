@@ -2288,6 +2288,10 @@
   cursor: pointer;
 }
 
+.ll-scan-filter-btn[data-scan-filter="catalog"]:not(.is-active) {
+  border-style: dashed;
+}
+
 .ll-scan-filter-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);

@@ -808,11 +808,12 @@
 
       <div id="llScanLogFilters" class="ll-scan-log-filters">
         <div class="ll-scan-filter-pills" role="group" aria-label="Filter scan ledger entries">
-          <button class="ll-scan-filter-btn is-active" type="button" data-scan-filter="all">All</button>
-          <button class="ll-scan-filter-btn" type="button" data-scan-filter="new">New Only</button>
-          <button class="ll-scan-filter-btn" type="button" data-scan-filter="accounted">Accounted For</button>
-          <button class="ll-scan-filter-btn" type="button" data-scan-filter="retained">Metadata Retained</button>
-          <button class="ll-scan-filter-btn" type="button" data-scan-filter="issues">Skipped / Issues</button>
+          <button class="ll-scan-filter-btn is-active" type="button" data-scan-filter="all">All (0)</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="new">New Only (0)</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="accounted">Verified / Unchanged (0)</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="retained">Metadata Retained (0)</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="issues">Skipped / Issues (0)</button>
+          <button class="ll-scan-filter-btn" type="button" data-scan-filter="catalog">Current Catalog (0)</button>
         </div>
         <span id="llScanLogNote" class="ll-catalog-meta">Waiting for files…</span>
       </div>
@@ -822,6 +823,7 @@
       <div class="ll-modal-footer">
         <span id="llScanStatusFooterHint" class="ll-save-hint">Fast Mode: no file encryption or full-file reading. Locations &amp; existing metadata are verified automatically.</span>
         <div class="ll-modal-btns">
+          <button id="llScanSwitchManualBtn" class="export-button" type="button" hidden>Upload Folder Manually Instead</button>
           <button id="llScanCancelBtn" class="export-button" type="button" hidden>Stop Scan</button>
           <button id="llScanActionPrimaryBtn" class="export-button" type="button" hidden>Review Results</button>
           <button id="llScanDoneBtn" class="saved-link-add" type="button">Done</button>

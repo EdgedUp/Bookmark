@@ -588,9 +588,19 @@
     return cleaned || String(filename || 'Untitled Presentation');
   }
 
+  function stripOuterQuotes(str) {
+    var s = String(str || '').trim();
+    while (s.length >= 2 &&
+      ((s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') ||
+       (s.charAt(0) === "'" && s.charAt(s.length - 1) === "'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  }
+
   function buildUncPath(baseUnc, relativePath) {
-    var base = String(baseUnc || '').trim().replace(/[\\/]+$/, '');
-    var rel = String(relativePath || '').trim().replace(/\//g, '\\').replace(/^\\+/, '');
+    var base = stripOuterQuotes(baseUnc).replace(/[\\/]+$/, '');
+    var rel = stripOuterQuotes(relativePath).replace(/\//g, '\\').replace(/^\\+/, '');
     if (!base) return rel;
     if (!rel) return base;
     return base + '\\' + rel;
@@ -605,7 +615,7 @@
   }
 
   function buildFileUrl(pathStr) {
-    var s = String(pathStr || '').trim();
+    var s = stripOuterQuotes(pathStr);
     if (!s) return '';
     if (/^(?:javascript|data|vbscript):/i.test(s)) return '';
     if (/^https?:\/\//i.test(s) || /^file:\/\//i.test(s)) return s;
@@ -1136,7 +1146,21 @@
   }
 
   function normRelKey(p) {
-    return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    return stripOuterQuotes(p)
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/^\/+/, '')
+      .replace(/\/+/g, '/')
+      .toLowerCase();
+  }
+
+  function normPathKey(p) {
+    var s = stripOuterQuotes(p).replace(/\//g, '\\');
+    if (!s) return '';
+    if (s.indexOf('\\\\') === 0) {
+      return ('\\\\' + s.slice(2).replace(/\\+/g, '\\')).replace(/\\+$/, '').toLowerCase();
+    }
+    return s.replace(/\\+/g, '\\').replace(/\\+$/, '').toLowerCase();
   }
 
   function isCustomizedTitle(titleStr, record) {
@@ -1369,6 +1393,142 @@
       locationAccounted: false,
       metadataAccounted: false,
       matchReason: ''
+    };
+  }
+
+  function findExistingRecordMatch(candidate, recordMap) {
+    var cand = candidate || {};
+    var map = recordMap || {};
+    var cleanHash = String(cand.file_hash || '').trim().toLowerCase();
+    if (cleanHash) {
+      if (map[cleanHash]) {
+        return { record: map[cleanHash], hash: cleanHash, reason: 'hash' };
+      }
+      var allKeysH = Object.keys(map);
+      for (var i = 0; i < allKeysH.length; i += 1) {
+        var rH = map[allKeysH[i]];
+        if (rH && String(rH.file_hash || '').trim().toLowerCase() === cleanHash) {
+          return { record: rH, hash: allKeysH[i], reason: 'hash' };
+        }
+      }
+    }
+
+    var candRel = normRelKey(cand.relative_path || cand.relPath);
+    var candUnc = normPathKey(cand.unc_path);
+    var keys = Object.keys(map);
+    var relMatch = null;
+    var uncMatch = null;
+
+    function scoreRecordForMatch(rec) {
+      if (!rec) return 0;
+      var score = 0;
+      if (rec.status === 'verified') score += 100;
+      if (hasCuratedMetadata(rec)) score += 40;
+      if (flattenExtractedText(rec.extracted_text).length > 0) score += 10;
+      return score;
+    }
+
+    for (var j = 0; j < keys.length; j += 1) {
+      var k = keys[j];
+      var r = map[k];
+      if (!r || typeof r !== 'object') continue;
+      if (candRel) {
+        var rRel = normRelKey(r.relative_path);
+        if (rRel && rRel === candRel) {
+          if (!relMatch || scoreRecordForMatch(r) > scoreRecordForMatch(relMatch.record)) {
+            relMatch = { record: r, hash: k, reason: 'relative_path' };
+          }
+          continue;
+        }
+      }
+      if (candUnc && candUnc.indexOf('\\') !== -1) {
+        var rUnc = normPathKey(r.unc_path);
+        var rRelCheck = normRelKey(r.relative_path);
+        if (rUnc && rUnc === candUnc && (!candRel || !rRelCheck || candRel === rRelCheck)) {
+          if (!uncMatch || scoreRecordForMatch(r) > scoreRecordForMatch(uncMatch.record)) {
+            uncMatch = { record: r, hash: k, reason: 'unc_path' };
+          }
+        }
+      }
+    }
+
+    return relMatch || uncMatch || null;
+  }
+
+  function deduplicateRecordMap(recordMap, baseRecordsMap) {
+    var src = recordMap || {};
+    var base = baseRecordsMap || {};
+    var groups = {};
+    var groupOrder = [];
+    var entries = Object.keys(src);
+
+    for (var i = 0; i < entries.length; i += 1) {
+      var rawKey = entries[i];
+      var rawRec = src[rawKey];
+      if (!rawRec || typeof rawRec !== 'object') continue;
+      var norm = normalizeRecord(rawRec, rawKey);
+      var keyHash = String(norm.file_hash || rawKey || '').trim().toLowerCase();
+      if (!keyHash) continue;
+      norm.file_hash = keyHash;
+
+      var relK = normRelKey(norm.relative_path);
+      var uncK = normPathKey(norm.unc_path);
+      var groupKey = relK
+        ? ('rel:' + relK)
+        : ((uncK && uncK.indexOf('\\') !== -1) ? ('unc:' + uncK) : ('hash:' + keyHash));
+
+      if (!groups[groupKey]) {
+        groups[groupKey] = [];
+        groupOrder.push(groupKey);
+      }
+      groups[groupKey].push({ key: rawKey, hash: keyHash, rec: norm });
+    }
+
+    function keeperPriority(item) {
+      var inBase = Boolean(base[item.hash]) ? 1000 : 0;
+      var verified = item.rec.status === 'verified' ? 400 : 0;
+      var curated = hasCuratedMetadata(item.rec) ? 100 : 0;
+      var textLen = Math.min(99, flattenExtractedText(item.rec.extracted_text).length);
+      return inBase + verified + curated + textLen;
+    }
+
+    var deduped = {};
+    var removedHashes = [];
+    var mergedInto = {};
+
+    groupOrder.forEach(function (gk) {
+      var list = groups[gk];
+      if (!list || !list.length) return;
+      if (list.length === 1) {
+        deduped[list[0].hash] = list[0].rec;
+        return;
+      }
+
+      var sortedForKeeper = list.slice().sort(function (a, b) {
+        var diff = keeperPriority(b) - keeperPriority(a);
+        if (diff !== 0) return diff;
+        return String(b.rec.modified_date || '').localeCompare(String(a.rec.modified_date || ''));
+      });
+      var keeperHash = sortedForKeeper[0].hash;
+      var accRec = sortedForKeeper[0].rec;
+
+      for (var m = 1; m < sortedForKeeper.length; m += 1) {
+        var other = sortedForKeeper[m];
+        accRec = mergePreservingMetadata(accRec, Object.assign({}, other.rec, { file_hash: keeperHash })).record;
+        if (other.hash !== keeperHash) {
+          removedHashes.push(other.hash);
+          mergedInto[other.hash] = keeperHash;
+        }
+      }
+      accRec.file_hash = keeperHash;
+      deduped[keeperHash] = normalizeRecord(accRec, keeperHash);
+    });
+
+    return {
+      records: deduped,
+      removedHashes: removedHashes,
+      mergedInto: mergedInto,
+      removedCount: removedHashes.length
     };
   }
 
@@ -3438,6 +3598,71 @@
     var activeStageExtractPromise = null;
     var activeScanPrimaryAction = null;
     var activeScanFallbackTarget = 'catalog';
+    var scanHeartbeatTimer = null;
+    var scanManualFallbackFn = null;
+
+    function stopScanHeartbeat() {
+      if (scanHeartbeatTimer) {
+        clearInterval(scanHeartbeatTimer);
+        scanHeartbeatTimer = null;
+      }
+    }
+
+    function setScanSwitchManualVisible(visible, fn) {
+      scanManualFallbackFn = (visible && typeof fn === 'function') ? fn : null;
+      var btn = document.getElementById('llScanSwitchManualBtn');
+      if (btn) btn.hidden = !visible;
+    }
+
+    function ensureScanCatalogSnapshot() {
+      if (!scanSession) return [];
+      if (Array.isArray(scanSession.catalogSnapshot)) return scanSession.catalogSnapshot;
+      var snap = Object.keys(state || {}).map(function (k) {
+        var r = state[k];
+        if (!r) return null;
+        return {
+          file_hash: r.file_hash || k,
+          filename: r.filename || '',
+          title: r.title || r.filename || '',
+          relative_path: r.relative_path || r.filename || '',
+          unc_path: r.unc_path || '',
+          status: r.status || 'needs_metadata'
+        };
+      }).filter(Boolean);
+      snap.sort(function (a, b) {
+        if (a.status !== b.status) return a.status === 'verified' ? -1 : 1;
+        return String(a.relative_path || a.filename).localeCompare(String(b.relative_path || b.filename));
+      });
+      scanSession.catalogSnapshot = snap;
+      return snap;
+    }
+
+    function updateScanElapsedUi() {
+      if (!scanSession || !scanSession.active) return;
+      var secs = Math.max(0, Math.floor((Date.now() - (scanSession.startedAt || Date.now())) / 1000));
+      var lblEl = document.getElementById('llScanModalProgressLabel');
+      var cntEl = document.getElementById('llScanModalProgressCount');
+      if (scanSession.phase === 'waiting_picker') {
+        if (cntEl) cntEl.textContent = secs + 's elapsed';
+        if (lblEl) {
+          lblEl.textContent = scanSession.focusReturned
+            ? ('Browser reading selected folder contents… (' + secs + 's)')
+            : ((scanSession.lastProgressLabelBase || 'Waiting for folder dialog…') + (secs > 0 ? (' (' + secs + 's)') : ''));
+        }
+      } else if (scanSession.phase === 'scanning') {
+        if (cntEl) {
+          var found = scanSession.totalFound || 0;
+          var checked = scanSession.entriesScanned || 0;
+          cntEl.textContent = (found > 0 ? (found + ' found') : (checked + ' item(s) checked')) + (secs > 0 ? (' · ' + secs + 's') : '');
+        }
+      }
+    }
+
+    function startScanHeartbeat() {
+      stopScanHeartbeat();
+      updateScanElapsedUi();
+      scanHeartbeatTimer = setInterval(updateScanElapsedUi, 500);
+    }
 
     function updateScanPhase(heading, detail, bannerClass) {
       var bannerEl = document.getElementById('llScanPhaseBanner');
@@ -3463,7 +3688,9 @@
       var fillEl = document.getElementById('llScanModalProgressFill');
       if (lblEl && label !== undefined) lblEl.textContent = String(label);
       var countStr = indeterminate
-        ? (String(scanSession ? scanSession.totalFound : current) + ' found')
+        ? (scanSession && scanSession.phase === 'waiting_picker'
+          ? (Math.max(0, Math.floor((Date.now() - (scanSession.startedAt || Date.now())) / 1000)) + 's elapsed')
+          : (String(scanSession ? scanSession.totalFound : current) + ' found'))
         : (String(current) + ' / ' + String(total));
       if (cntEl) cntEl.textContent = countStr;
       if (fillEl) {
@@ -3482,6 +3709,26 @@
       }
     }
 
+    function syncScanFilterPillLabels() {
+      var entries = (scanSession && scanSession.entries) || [];
+      var c = (scanSession && scanSession.counts) || { verified: 0, trackedNeeds: 0, newFiles: 0, retained: 0, issues: 0 };
+      var catLen = (scanSession && Array.isArray(scanSession.catalogSnapshot))
+        ? scanSession.catalogSnapshot.length
+        : Object.keys(state || {}).length;
+      var labels = {
+        all: 'All (' + entries.length + ')',
+        new: 'New Only (' + (c.newFiles || 0) + ')',
+        accounted: 'Verified / Unchanged (' + ((c.verified || 0) + (c.trackedNeeds || 0)) + ')',
+        retained: 'Metadata Retained (' + (c.retained || 0) + ')',
+        issues: 'Skipped / Issues (' + (c.issues || 0) + ')',
+        catalog: 'Current Catalog (' + catLen + ')'
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('#llScanLogFilters .ll-scan-filter-btn'), function (btn) {
+        var f = btn.getAttribute('data-scan-filter') || 'all';
+        if (labels[f]) btn.textContent = labels[f];
+      });
+    }
+
     function syncScanKpiUi() {
       var c = (scanSession && scanSession.counts) || { verified: 0, trackedNeeds: 0, newFiles: 0, retained: 0, issues: 0 };
       var vEl = document.getElementById('llScanStatVerified');
@@ -3494,6 +3741,7 @@
       if (nEl) nEl.textContent = String(c.newFiles || 0);
       if (rEl) rEl.textContent = String(c.retained || 0);
       if (iEl) iEl.textContent = String(c.issues || 0);
+      syncScanFilterPillLabels();
     }
 
     function matchesScanFilter(entry, filterName) {
@@ -3549,11 +3797,50 @@
         var btnFilter = btn.getAttribute('data-scan-filter') || 'all';
         btn.classList.toggle('is-active', btnFilter === activeFilter);
       });
+      syncScanFilterPillLabels();
 
       var listEl = document.getElementById('llScanStatusLog');
       var noteEl = document.getElementById('llScanLogNote');
       if (!listEl) return;
       listEl.replaceChildren();
+
+      if (activeFilter === 'catalog') {
+        var catSnap = (scanSession && Array.isArray(scanSession.catalogSnapshot)) ? scanSession.catalogSnapshot : [];
+        var matchedMap = (scanSession && scanSession.matchedCatalogHashes) || {};
+        var matchedCount = Object.keys(matchedMap).length;
+        var visibleCat = catSnap.slice(0, 300);
+        visibleCat.forEach(function (rec) {
+          var mState = matchedMap[rec.file_hash];
+          var isVer = rec.status === 'verified';
+          var stVal = mState === 'path_updated'
+            ? 'path_updated'
+            : (isVer ? 'accounted_verified' : 'accounted_needs');
+          var noteVal = mState === 'path_updated'
+            ? ('↻ Path Updated in this scan · ' + (rec.title || rec.filename))
+            : (mState
+              ? (isVer
+                ? ('✓ Verified & Unchanged in this folder · ' + (rec.title || rec.filename))
+                : ('⚠ Needs Metadata & Unchanged in this folder · ' + (rec.title || rec.filename)))
+              : (isVer
+                ? ('✓ Verified (In Catalog) · ' + (rec.title || rec.filename))
+                : ('⚠ Needs Metadata (In Catalog) · ' + (rec.title || rec.filename))));
+          listEl.appendChild(buildScanLogRow({
+            status: stVal,
+            filename: rec.filename || rec.title || 'Untitled File',
+            location: rec.unc_path || rec.relative_path || rec.filename,
+            metaNote: noteVal
+          }));
+        });
+        if (!visibleCat.length) {
+          listEl.appendChild(el('div', 'll-batch-files-empty', 'No existing catalog files were loaded before this scan.'));
+        }
+        if (noteEl) {
+          noteEl.textContent = catSnap.length
+            ? (catSnap.length + ' catalog file(s) · ' + matchedCount + ' matched as unchanged in this upload/scan.')
+            : 'Catalog was empty before this scan.';
+        }
+        return;
+      }
 
       var allEntries = (scanSession && scanSession.entries) || [];
       var matched = allEntries.filter(function (ent) {
@@ -3611,29 +3898,38 @@
           listEl.appendChild(buildScanLogRow(normEntry));
         }
       }
-      if (noteEl) {
+      if (noteEl && scanSession.activeFilter !== 'catalog') {
         noteEl.textContent = scanSession.entries.length + ' file(s) checked so far…';
       }
     }
 
     function openScanStatusModal(opts) {
       var o = opts || {};
+      stopScanHeartbeat();
       scanSession = {
         active: true,
         cancelled: false,
+        phase: o.phase || 'verifying',
+        focusReturned: false,
         targetMode: o.targetMode || 'catalog',
         title: o.title || 'Scanning Folder & Verifying Files',
         startedAt: Date.now(),
         totalFound: 0,
+        entriesScanned: 0,
         foldersVisited: 0,
         totalToVerify: 0,
         counts: { verified: 0, trackedNeeds: 0, newFiles: 0, retained: 0, issues: 0 },
         entries: [],
+        catalogSnapshot: null,
+        matchedCatalogHashes: {},
+        addedCatalogHashes: {},
         activeFilter: 'all',
         lastSummary: null,
         lastProgressCount: '0 / 0',
-        lastProgressLabel: ''
+        lastProgressLabel: '',
+        lastProgressLabelBase: o.progressLabel || 'Waiting…'
       };
+      ensureScanCatalogSnapshot();
       activeScanPrimaryAction = null;
       activeScanFallbackTarget = o.targetMode || 'catalog';
 
@@ -3648,8 +3944,10 @@
       if (cancelBtn) {
         cancelBtn.hidden = false;
         cancelBtn.disabled = false;
+        cancelBtn.textContent = scanSession.phase === 'waiting_picker' ? 'Cancel' : 'Stop Scan';
       }
       if (primaryBtn) primaryBtn.hidden = true;
+      setScanSwitchManualVisible(Boolean(o.onSwitchManual), o.onSwitchManual);
 
       syncScanKpiUi();
       updateScanPhase(
@@ -3660,10 +3958,26 @@
       updateScanModalProgress(0, 0, o.progressLabel || 'Waiting…', o.indeterminate !== false);
       renderScanStatusLog();
       if (modal) modal.hidden = false;
+      if (scanSession.phase === 'waiting_picker' || scanSession.phase === 'scanning') {
+        startScanHeartbeat();
+      }
+    }
+
+    function openWaitingForPickerModal(opts) {
+      var o = Object.assign({}, opts || {}, {
+        phase: 'waiting_picker',
+        indeterminate: true
+      });
+      openScanStatusModal(o);
     }
 
     function showScanFallbackInModal(reasonText, targetMode) {
-      if (scanSession) scanSession.active = false;
+      stopScanHeartbeat();
+      setScanSwitchManualVisible(false);
+      if (scanSession) {
+        scanSession.active = false;
+        scanSession.phase = 'fallback';
+      }
       activeScanFallbackTarget = targetMode || 'catalog';
       var fbBox = document.getElementById('llScanFallbackBox');
       var fbReason = document.getElementById('llScanFallbackReason');
@@ -3685,7 +3999,12 @@
     }
 
     function finishScanStatusModal(heading, detail, bannerClass, primaryAction) {
-      if (scanSession) scanSession.active = false;
+      stopScanHeartbeat();
+      setScanSwitchManualVisible(false);
+      if (scanSession) {
+        scanSession.active = false;
+        scanSession.phase = 'done';
+      }
       var cancelBtn = document.getElementById('llScanCancelBtn');
       var primaryBtn = document.getElementById('llScanActionPrimaryBtn');
       var viewLastBtn = document.getElementById('llOpenLastScanStatusBtn');
@@ -3693,7 +4012,10 @@
       var cntEl = document.getElementById('llScanModalProgressCount');
       var lblEl = document.getElementById('llScanModalProgressLabel');
 
-      if (cancelBtn) cancelBtn.hidden = true;
+      if (cancelBtn) {
+        cancelBtn.hidden = true;
+        cancelBtn.textContent = 'Stop Scan';
+      }
       if (fillEl) {
         fillEl.classList.remove('is-indeterminate');
         fillEl.style.width = '100%';
@@ -3726,6 +4048,12 @@
     }
 
     function closeScanStatusModal() {
+      stopScanHeartbeat();
+      setScanSwitchManualVisible(false);
+      if (scanSession && scanSession.phase === 'waiting_picker') {
+        scanSession.cancelled = true;
+        scanSession.active = false;
+      }
       var modal = document.getElementById('llScanStatusModal');
       if (modal) modal.hidden = true;
     }
@@ -3735,6 +4063,8 @@
         showToast('Run a folder scan or file staging first to inspect the report.');
         return;
       }
+      stopScanHeartbeat();
+      setScanSwitchManualVisible(false);
       scanSession = lastCompletedScanSession;
       var modal = document.getElementById('llScanStatusModal');
       var titleEl = document.getElementById('llScanStatusTitle');
@@ -3773,6 +4103,7 @@
     var localOverlay = loadStoredOverlay();
     seedVaultFromMaps();
     var state = buildLiveRecords();
+    cleanupStoredDuplicates();
 
     function loadStoredUnc() {
       try {
@@ -4077,6 +4408,9 @@
           });
         }
 
+        if (cleanupStoredDuplicates()) {
+          changed = true;
+        }
         if (changed) {
           seedVaultFromMaps();
           state = buildLiveRecords();
@@ -4091,7 +4425,7 @@
       }).catch(function () { /* ignore IDB hydration errors */ });
     }
 
-    function buildLiveRecords() {
+    function buildLiveRecords(skipDedup) {
       var map = {};
       Object.keys(baseCatalog.records).forEach(function (h) {
         if (!deletedHashes[h]) {
@@ -4115,7 +4449,69 @@
           }
         });
       }
-      return map;
+      if (skipDedup) return map;
+      return deduplicateRecordMap(map, baseCatalog.records).records;
+    }
+
+    function cleanupStoredDuplicates() {
+      var rawMap = buildLiveRecords(true);
+      var dedup = deduplicateRecordMap(rawMap, baseCatalog.records);
+      if (!dedup || !dedup.removedCount) return false;
+
+      var overlayDirty = false;
+      var vaultDirty = false;
+      var delDirty = false;
+
+      (dedup.removedHashes || []).forEach(function (dupHash) {
+        var winnerHash = dedup.mergedInto[dupHash];
+        var oldRec = rawMap[dupHash];
+        if (oldRec && hasCuratedMetadata(oldRec)) {
+          recordMetadataSnapshot(oldRec);
+          vaultDirty = true;
+        }
+        if (liveFileMap[dupHash] && winnerHash && !liveFileMap[winnerHash]) {
+          liveFileMap[winnerHash] = liveFileMap[dupHash];
+        }
+        if (liveHandleMap[dupHash] && winnerHash && !liveHandleMap[winnerHash]) {
+          liveHandleMap[winnerHash] = liveHandleMap[dupHash];
+        }
+        if (cachedBlobHashes[dupHash] && winnerHash && !cachedBlobHashes[winnerHash]) {
+          cachedBlobHashes[winnerHash] = true;
+        }
+        delete liveFileMap[dupHash];
+        delete liveHandleMap[dupHash];
+        delete cachedBlobHashes[dupHash];
+        dataStore.deleteFileBlob(dupHash);
+        if (localOverlay[dupHash]) {
+          delete localOverlay[dupHash];
+          overlayDirty = true;
+        }
+        if (baseCatalog.records[dupHash] && winnerHash && winnerHash !== dupHash && !deletedHashes[dupHash]) {
+          deletedHashes[dupHash] = true;
+          delDirty = true;
+        }
+      });
+
+      Object.keys(dedup.records).forEach(function (keeperHash) {
+        var hadDup = Object.keys(dedup.mergedInto || {}).some(function (dk) {
+          return dedup.mergedInto[dk] === keeperHash;
+        });
+        if (hadDup) {
+          var mergedRec = dedup.records[keeperHash];
+          localOverlay[keeperHash] = mergedRec;
+          if (hasCuratedMetadata(mergedRec)) {
+            recordMetadataSnapshot(mergedRec);
+            vaultDirty = true;
+          }
+          overlayDirty = true;
+        }
+      });
+
+      state = dedup.records;
+      if (delDirty) saveStoredDeleted();
+      if (vaultDirty) saveMetadataVault();
+      if (overlayDirty) saveStoredOverlay();
+      return true;
     }
 
     function showToast(msg) {
@@ -4419,27 +4815,61 @@
       if (!rec || !rec.file_hash) return Promise.resolve('');
       var hash = rec.file_hash;
       if (activeBlobUrls[hash]) return Promise.resolve(activeBlobUrls[hash]);
-      return getLiveFileObject(rec).then(function (fileObj) {
-        if (!fileObj) return '';
-        var expectedMime = getMimeTypeForFileType(rec.file_type);
-        if (typeof Blob !== 'undefined' && fileObj instanceof Blob) {
+      var expectedMime = getMimeTypeForFileType(rec.file_type);
+
+      function clearStaleBinding() {
+        delete liveFileMap[hash];
+        delete liveHandleMap[hash];
+        if (activeBlobUrls[hash]) {
+          try { URL.revokeObjectURL(activeBlobUrls[hash]); } catch (_rErr) { /* ignore */ }
+          delete activeBlobUrls[hash];
+        }
+      }
+
+      function toCleanBlobUrl(fileObj) {
+        if (!fileObj) return Promise.resolve('');
+        if (typeof fileObj.arrayBuffer === 'function') {
+          return fileObj.arrayBuffer().then(function (buf) {
+            if (!buf || !buf.byteLength) return '';
+            var mimeType = expectedMime || (fileObj && fileObj.type) || 'application/octet-stream';
+            var cleanBlob = new Blob([buf], { type: mimeType });
+            var url = URL.createObjectURL(cleanBlob);
+            activeBlobUrls[hash] = url;
+            return url;
+          }).catch(function () {
+            return '';
+          });
+        }
+        if (typeof Blob !== 'undefined' && fileObj instanceof Blob && Number(fileObj.size) > 0) {
           var typedBlob = (expectedMime && fileObj.type !== expectedMime && typeof fileObj.slice === 'function')
             ? fileObj.slice(0, fileObj.size, expectedMime)
             : fileObj;
-          var url = URL.createObjectURL(typedBlob);
-          activeBlobUrls[hash] = url;
-          return url;
+          var fallbackUrl = URL.createObjectURL(typedBlob);
+          activeBlobUrls[hash] = fallbackUrl;
+          return Promise.resolve(fallbackUrl);
         }
-        if (typeof fileObj.arrayBuffer === 'function') {
-          return fileObj.arrayBuffer().then(function (buf) {
-            var blob = new Blob([buf], { type: expectedMime });
-            var url = URL.createObjectURL(blob);
-            activeBlobUrls[hash] = url;
-            return url;
-          });
-        }
-        return '';
+        return Promise.resolve('');
+      }
+
+      return getLiveFileObject(rec).then(function (fileObj) {
+        return toCleanBlobUrl(fileObj).then(function (url) {
+          if (url) return url;
+          clearStaleBinding();
+          if (cachedBlobHashes[hash]) {
+            return dataStore.getFileBlob(hash).then(function (cachedObj) {
+              return toCleanBlobUrl(cachedObj).then(function (cachedUrl) {
+                if (!cachedUrl) delete cachedBlobHashes[hash];
+                return cachedUrl;
+              });
+            }).catch(function () {
+              delete cachedBlobHashes[hash];
+              return '';
+            });
+          }
+          return '';
+        });
       }).catch(function () {
+        clearStaleBinding();
         return '';
       });
     }
@@ -4454,18 +4884,28 @@
         return getLiveBlobUrl(rec).then(function (blobUrl) {
           if (!blobUrl) {
             var fallbackPath = rec.unc_path || rec.relative_path || rec.filename;
-            copyText(fallbackPath, 'File handle expired — copied path to clipboard.');
+            var directFallbackUrl = (pageProtocol === 'file:') ? buildFileUrl(fallbackPath) : '';
+            renderCards();
+            if (directFallbackUrl) {
+              var aDirect = document.createElement('a');
+              aDirect.href = directFallbackUrl;
+              aDirect.target = '_blank';
+              document.body.appendChild(aDirect);
+              aDirect.click();
+              document.body.removeChild(aDirect);
+              return;
+            }
+            copyText(fallbackPath, 'File handle expired or file unreadable — copied path to clipboard.');
             showOpenHelpBanner(fallbackPath);
             return;
           }
           if (rec.file_type === 'pdf') {
             var opened = null;
-            try { opened = window.open(blobUrl, '_blank', 'noopener'); } catch (_e) { opened = null; }
+            try { opened = window.open(blobUrl, '_blank'); } catch (_e) { opened = null; }
             if (!opened) {
               var aPdf = document.createElement('a');
               aPdf.href = blobUrl;
               aPdf.target = '_blank';
-              aPdf.rel = 'noopener';
               document.body.appendChild(aPdf);
               aPdf.click();
               document.body.removeChild(aPdf);
@@ -4486,8 +4926,11 @@
       if (action.mode === 'http_url' || action.mode === 'file_url') {
         if (action.mode === 'http_url') {
           var openedHttp = null;
-          try { openedHttp = window.open(action.url, '_blank', 'noopener,noreferrer'); } catch (_e) { openedHttp = null; }
-          if (openedHttp) return Promise.resolve();
+          try { openedHttp = window.open(action.url, '_blank'); } catch (_e) { openedHttp = null; }
+          if (openedHttp) {
+            try { openedHttp.opener = null; } catch (_opErr) { /* ignore cross-origin opener lock */ }
+            return Promise.resolve();
+          }
         }
         var aLink = document.createElement('a');
         aLink.href = action.url;
@@ -5419,10 +5862,20 @@
       var contentEl = document.getElementById('llPreviewContent');
       contentEl.replaceChildren();
 
-      var isLivePdf = rec.file_type === 'pdf' && Boolean(liveFileMap[rec.file_hash] || liveHandleMap[rec.file_hash]);
+      var isLivePdf = rec.file_type === 'pdf' && isFileDownloadable(rec.file_hash);
       if (isLivePdf) {
         getLiveBlobUrl(rec).then(function (blobUrl) {
-          if (!blobUrl || activePreviewHash !== rec.file_hash) return;
+          if (activePreviewHash !== rec.file_hash) return;
+          if (!blobUrl) {
+            if (!rec.extracted_text || !rec.extracted_text.length) {
+              var expiredBox = el('div', 'll-preview-empty');
+              expiredBox.appendChild(document.createTextNode('Local PDF handle could not be read or expired. Click '));
+              expiredBox.appendChild(el('strong', null, 'Browse Drive / Share'));
+              expiredBox.appendChild(document.createTextNode(' or re-select the folder to re-link live PDF previews.'));
+              contentEl.appendChild(expiredBox);
+            }
+            return;
+          }
           var frame = document.createElement('iframe');
           frame.className = 'll-pdf-frame';
           frame.title = (rec.title || rec.filename || 'PDF') + ' preview';
@@ -5661,7 +6114,7 @@
     }
 
     function applyBaseUncPath(newBase) {
-      var trimmed = String(newBase || '').trim() || '\\\\fileserver\\Engineering\\Presentations';
+      var trimmed = stripOuterQuotes(newBase) || '\\\\fileserver\\Engineering\\Presentations';
       customUncBase = trimmed;
       storedUncBase = trimmed;
       copilotLocation = trimmed;
@@ -6494,6 +6947,11 @@
           indeterminate: false
         });
       } else {
+        if (scanSession) {
+          scanSession.phase = 'verifying';
+          scanSession.active = true;
+        }
+        setScanSwitchManualVisible(false);
         updateScanPhase(
           'Step 3/3 · Checking ' + validItems.length + ' file(s) against catalog & Safety Vault…',
           'Verifying file locations and whether metadata is already accounted for (Fast Mode — zero encryption)…',
@@ -6501,20 +6959,19 @@
         );
       }
       if (scanSession) {
+        ensureScanCatalogSnapshot();
         scanSession.totalFound = Math.max(scanSession.totalFound, validItems.length);
         scanSession.totalToVerify = validItems.length;
       }
       updateScanModalProgress(0, validItems.length, 'Preparing verification…', false);
 
       var uncIn = document.getElementById('llStageUncBaseInput');
-      var activeStageUnc = (uncIn && uncIn.value.trim()) || customUncBase;
-      var byRel = {};
-      var byNameMeta = {};
-      Object.keys(state).forEach(function (h) {
-        var r = state[h];
-        if (!r) return;
-        if (r.relative_path) byRel[normRelKey(r.relative_path)] = r;
-        if (r.filename) byNameMeta[(r.filename + '|' + (r.modified_date || '')).toLowerCase()] = r;
+      var activeStageUnc = (uncIn && stripOuterQuotes(uncIn.value)) || customUncBase;
+      var stagedRecordMap = {};
+      Object.keys(stagedFilesMap).forEach(function (sh) {
+        if (stagedFilesMap[sh] && stagedFilesMap[sh].record) {
+          stagedRecordMap[sh] = stagedFilesMap[sh].record;
+        }
       });
 
       var added = 0;
@@ -6525,6 +6982,7 @@
       var touchedCatalog = false;
       var failedCount = 0;
       var processedCount = 0;
+      var seenRelInBatch = {};
       var failedNames = [];
 
       return validItems.reduce(function (chain, item, idx) {
@@ -6543,6 +7001,12 @@
             updateScanModalProgress(idx + 1, validItems.length, 'Verifying: ' + rel, false);
           }
 
+          if (relKey && seenRelInBatch[relKey]) {
+            if ((idx + 1) % 10 === 0) return yieldToUi();
+            return;
+          }
+          if (relKey) seenRelInBatch[relKey] = true;
+
           var extMatch = /\.([^.]+)$/.exec(f.name);
           var ext = extMatch ? extMatch[1].toLowerCase() : '';
           var fileModIso = f.lastModified ? new Date(f.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -6556,19 +7020,21 @@
             file_type: ext
           }, state, baseCatalog.records, metadataVault);
 
+          var catMatch = findExistingRecordMatch({
+            file_hash: clsInfo.fastId,
+            filename: f.name,
+            relative_path: rel,
+            unc_path: targetUnc
+          }, state);
+
           if (newOnly) {
-            var matchedByRel = byRel[relKey];
-            var matchedByMeta = byNameMeta[(f.name + '|' + fileModIso).toLowerCase()];
-            var fastMatch = matchedByRel
-              || ((matchedByMeta && normRelKey(matchedByMeta.relative_path) === relKey) ? matchedByMeta : null)
-              || state[clsInfo.fastId]
-              || null;
-            if (fastMatch && state[fastMatch.file_hash]) {
-              var catRec = state[fastMatch.file_hash];
+            var matchedCatRec = (catMatch && catMatch.record && state[catMatch.hash]) ? state[catMatch.hash] : null;
+            if (matchedCatRec) {
+              var catRec = matchedCatRec;
               skippedExistingCount += 1;
               bindLiveFile(catRec.file_hash, f, item.handle, null, catRec, { persistBlob: false, batchSize: validItems.length });
               var pathUpdated = false;
-              if (catRec.file_hash === clsInfo.fastId && catRec.relative_path !== rel) {
+              if (catRec.relative_path && rel && normRelKey(catRec.relative_path) !== relKey && catRec.file_hash === clsInfo.fastId) {
                 var movedRec = normalizeRecord(Object.assign({}, catRec, {
                   filename: f.name,
                   relative_path: rel,
@@ -6581,6 +7047,9 @@
                 pathUpdated = true;
                 catRec = movedRec;
               }
+              if (scanSession) {
+                scanSession.matchedCatalogHashes[catRec.file_hash] = pathUpdated ? 'path_updated' : 'unchanged';
+              }
               appendScanLogEntry({
                 status: pathUpdated ? 'path_updated' : (catRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
                 filename: f.name,
@@ -6588,17 +7057,28 @@
                 metaNote: pathUpdated
                   ? ('↻ Path Updated (' + (catRec.status === 'verified' ? 'Verified metadata kept' : 'Needs Metadata') + ')')
                   : (catRec.status === 'verified'
-                    ? ('✓ Verified & Accounted · ' + (catRec.title || f.name))
-                    : '⚠ Already Tracked — Location Accounted (Needs Metadata)')
+                    ? ('✓ Verified & Unchanged · ' + (catRec.title || f.name))
+                    : '⚠ Tracked & Unchanged — Needs Metadata')
               });
               if ((idx + 1) % 10 === 0) return yieldToUi();
               return;
             }
           }
 
-          var hash = clsInfo.fastId;
+          var stagedHit = findExistingRecordMatch({
+            file_hash: clsInfo.fastId,
+            filename: f.name,
+            relative_path: rel,
+            unc_path: targetUnc
+          }, stagedRecordMap);
+          var hash = (catMatch && catMatch.record && state[catMatch.hash])
+            ? catMatch.hash
+            : (stagedHit ? stagedHit.hash : clsInfo.fastId);
           var prevStaged = stagedFilesMap[hash];
           var catExisting = state[hash];
+          if (catExisting && scanSession) {
+            scanSession.matchedCatalogHashes[hash] = 'unchanged';
+          }
           var metaMatch = null;
           var existingSource = prevStaged ? prevStaged.record : (catExisting || null);
           var supersededHash = '';
@@ -6648,7 +7128,7 @@
             var mergeRes = existingSource
               ? mergePreservingMetadata(existingSource, incomingRec)
               : { record: incomingRec, metadataRetained: false };
-            var finalRec = mergeRes.record;
+            var finalRec = normalizeRecord(Object.assign({}, mergeRes.record, { file_hash: hash }), hash);
 
             if (prevStaged || catExisting) {
               updated += 1;
@@ -6673,7 +7153,7 @@
                 filename: f.name,
                 location: targetUnc,
                 metaNote: catExisting.status === 'verified'
-                  ? ('✓ Verified & Accounted · ' + (catExisting.title || f.name))
+                  ? ('✓ Verified & Unchanged · ' + (catExisting.title || f.name))
                   : '⚠ Tracked (Needs Metadata) — Staged for AI'
               });
             } else {
@@ -6685,6 +7165,10 @@
               });
             }
 
+            if (stagedHit && stagedHit.hash !== hash) {
+              delete stagedFilesMap[stagedHit.hash];
+            }
+            stagedRecordMap[hash] = finalRec;
             stagedFilesMap[hash] = {
               record: finalRec,
               file: f,
@@ -6914,7 +7398,7 @@
       }
 
       var uncIn = document.getElementById('llStageUncBaseInput');
-      var stageUncVal = (uncIn && uncIn.value.trim()) || '';
+      var stageUncVal = (uncIn && stripOuterQuotes(uncIn.value)) || '';
       if (stageUncVal && stageUncVal !== customUncBase) {
         customUncBase = stageUncVal;
         storedUncBase = stageUncVal;
@@ -6945,8 +7429,15 @@
           unc_path: buildUncPath(customUncBase, entry.record.relative_path || entry.record.filename)
         }), h);
 
+        var targetKey = h;
+        var dupMatch = !state[targetKey] ? findExistingRecordMatch(nextRec, state) : null;
+        if (dupMatch && dupMatch.record && state[dupMatch.hash]) {
+          targetKey = dupMatch.hash;
+          nextRec = normalizeRecord(Object.assign({}, nextRec, { file_hash: targetKey }), targetKey);
+        }
+
         // Final safety net: never let a redundant unverified upload overwrite curated/verified metadata
-        var safetyOrig = state[h] || null;
+        var safetyOrig = state[targetKey] || null;
         if (!safetyOrig) {
           var safetyHit = findExistingMetadataMatch(nextRec, state, baseCatalog.records, metadataVault);
           if (safetyHit && safetyHit.record) {
@@ -6955,13 +7446,13 @@
         }
         if (safetyOrig && hasCuratedMetadata(safetyOrig)) {
           var safeMerge = mergePreservingMetadata(safetyOrig, nextRec);
-          nextRec = safeMerge.record;
+          nextRec = normalizeRecord(Object.assign({}, safeMerge.record, { file_hash: targetKey }), targetKey);
           if (safeMerge.metadataRetained) retainedCount += 1;
         } else if (entry.metadataRetained) {
           retainedCount += 1;
         }
 
-        if (entry.supersededHash && entry.supersededHash !== h && state[entry.supersededHash] && !baseCatalog.records[entry.supersededHash]) {
+        if (entry.supersededHash && entry.supersededHash !== targetKey && state[entry.supersededHash] && !baseCatalog.records[entry.supersededHash]) {
           var oldSup = state[entry.supersededHash];
           if (hasCuratedMetadata(oldSup)) recordMetadataSnapshot(oldSup);
           delete state[entry.supersededHash];
@@ -6972,22 +7463,22 @@
           dataStore.deleteFileBlob(entry.supersededHash);
         }
 
-        if (deletedHashes[h]) {
-          delete deletedHashes[h];
+        if (deletedHashes[targetKey]) {
+          delete deletedHashes[targetKey];
           deletedChanged = true;
         }
-        if (deletedArchive[h]) {
-          delete deletedArchive[h];
+        if (deletedArchive[targetKey]) {
+          delete deletedArchive[targetKey];
           deletedArchiveChanged = true;
         }
-        bindLiveFile(h, entry.file, entry.handle, entry.cachedBytes, nextRec, {
+        bindLiveFile(targetKey, entry.file, entry.handle, entry.cachedBytes, nextRec, {
           batchSize: targetHashes.length,
           persistBlob: !entry.fromFolderScan && targetHashes.length <= 20
         });
-        state[h] = nextRec;
-        localOverlay[h] = nextRec;
+        state[targetKey] = nextRec;
+        localOverlay[targetKey] = nextRec;
         if (hasCuratedMetadata(nextRec)) recordMetadataSnapshot(nextRec);
-        contribRecords[h] = buildContributionPayload(nextRec, nextRec);
+        contribRecords[targetKey] = buildContributionPayload(nextRec, nextRec);
         if (nextRec.status === 'verified') verifiedCount += 1;
         else needsCount += 1;
         delete stagedFilesMap[h];
@@ -7063,6 +7554,11 @@
           indeterminate: false
         });
       } else {
+        if (scanSession) {
+          scanSession.phase = 'verifying';
+          scanSession.active = true;
+        }
+        setScanSwitchManualVisible(false);
         updateScanPhase(
           'Step 3/3 · Verifying ' + totalFiles + ' file(s) & checking metadata…',
           'Checking file locations against your catalog and Safety Vault without encrypting or copying files…',
@@ -7070,18 +7566,10 @@
         );
       }
       if (scanSession) {
+        ensureScanCatalogSnapshot();
         scanSession.totalFound = Math.max(scanSession.totalFound, totalFiles);
         scanSession.totalToVerify = totalFiles;
       }
-
-      var byRel = {};
-      var byNameMeta = {};
-      Object.keys(state).forEach(function (h) {
-        var r = state[h];
-        if (!r) return;
-        if (r.relative_path) byRel[normRelKey(r.relative_path)] = r;
-        if (r.filename) byNameMeta[(r.filename + '|' + (r.modified_date || '')).toLowerCase()] = r;
-      });
 
       var newCount = 0;
       var updatedPathCount = 0;
@@ -7092,6 +7580,7 @@
       var processedCount = 0;
       var deletedCleared = false;
       var deletedArchiveCleared = false;
+      var seenRelInBatch = {};
       var persistBlobsAllowed = !opts.isFolderScan && totalFiles <= 20;
       var extractOption = opts.extractText !== undefined ? opts.extractText : 'auto';
       updateScanProgress(0, totalFiles, itemsList[0].file && itemsList[0].file.name);
@@ -7105,64 +7594,113 @@
           if (idx === 0 || idx === totalFiles - 1 || (idx + 1) % 5 === 0) {
             updateScanModalProgress(idx + 1, totalFiles, 'Verifying: ' + (item.relPath || (item.file && item.file.name) || ''), false);
           }
-          var relKey = normRelKey(item.relPath || (item.file && item.file.name));
+          var relPathVal = String(item.relPath || (item.file && item.file.name) || '').trim();
+          var relKey = normRelKey(relPathVal);
+          if (relKey && seenRelInBatch[relKey]) {
+            if ((idx + 1) % 10 === 0) return yieldToUi();
+            return;
+          }
+          if (relKey) seenRelInBatch[relKey] = true;
+
           var fileModIso = item.file.lastModified ? new Date(item.file.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           var extMatch = /\.([^.]+)$/.exec(item.file.name);
           var ext = extMatch ? extMatch[1].toLowerCase() : '';
-          var matchedByRel = byRel[relKey];
-          var matchedByMeta = byNameMeta[(item.file.name + '|' + fileModIso).toLowerCase()];
-          var alreadyMatched = (matchedByRel && (!matchedByRel.modified_date || matchedByRel.modified_date === fileModIso))
-            ? matchedByRel
-            : ((matchedByMeta && normRelKey(matchedByMeta.relative_path) === relKey) ? matchedByMeta : null);
-          var targetUnc = buildUncPath(customUncBase, item.relPath || item.file.name);
+          var targetUnc = buildUncPath(customUncBase, relPathVal || item.file.name);
           var shouldExtract = shouldAutoExtractText(item.file.size, totalFiles, extractOption);
+          var candidateHash = computeFastFileId(item.file, relPathVal);
 
-          if (alreadyMatched && state[alreadyMatched.file_hash]) {
-            accountedCount += 1;
-            var curRec = state[alreadyMatched.file_hash];
+          var recMatch = findExistingRecordMatch({
+            file_hash: candidateHash,
+            filename: item.file.name,
+            relative_path: relPathVal,
+            unc_path: targetUnc
+          }, state);
+
+          if (recMatch && recMatch.record && state[recMatch.hash]) {
+            var curHash = recMatch.hash;
+            var curRec = state[curHash];
+            var moved = Boolean(curRec.relative_path && relPathVal && normRelKey(curRec.relative_path) !== relKey);
+            if (moved) updatedPathCount += 1;
+            else accountedCount += 1;
+            if (scanSession) {
+              scanSession.matchedCatalogHashes[curHash] = moved ? 'path_updated' : 'unchanged';
+            }
             var needsExistingText = shouldExtract && (!curRec.extracted_text || !curRec.extracted_text.length) &&
               (ext === 'pptx' || ext === 'docx' || ext === 'pdf');
+
             if (needsExistingText) {
               return fileObjToUint8Array(item.file).then(function (u8) {
-                bindLiveFile(curRec.file_hash, item.file, item.handle, u8, curRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
+                bindLiveFile(curHash, item.file, item.handle, u8, curRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
                 return extractTextFromBytes(u8, ext);
               }).then(function (slides) {
                 if (slides && slides.length) {
-                  var enriched = normalizeRecord(Object.assign({}, state[curRec.file_hash] || curRec, {
+                  var enriched = normalizeRecord(Object.assign({}, state[curHash] || curRec, {
+                    relative_path: relPathVal || curRec.relative_path,
+                    unc_path: targetUnc || curRec.unc_path,
+                    modified_date: fileModIso || curRec.modified_date,
                     extracted_text: slides
-                  }), curRec.file_hash);
-                  state[curRec.file_hash] = enriched;
-                  localOverlay[curRec.file_hash] = enriched;
+                  }), curHash);
+                  state[curHash] = enriched;
+                  localOverlay[curHash] = enriched;
+                  curRec = enriched;
                   extractedSlidesCount += 1;
+                } else if (moved) {
+                  var movedOnlyRec = normalizeRecord(Object.assign({}, curRec, {
+                    filename: item.file.name,
+                    relative_path: relPathVal,
+                    unc_path: targetUnc,
+                    modified_date: fileModIso
+                  }), curHash);
+                  state[curHash] = movedOnlyRec;
+                  localOverlay[curHash] = movedOnlyRec;
+                  curRec = movedOnlyRec;
                 }
               }).catch(function () {
                 failedCount += 1;
               }).then(function () {
                 appendScanLogEntry({
-                  status: curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs',
+                  status: moved ? 'path_updated' : (curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
                   filename: item.file.name,
                   location: targetUnc,
-                  metaNote: curRec.status === 'verified'
-                    ? ('✓ Verified & Accounted · ' + (curRec.title || item.file.name))
-                    : '⚠ Already Tracked — Needs Metadata'
+                  metaNote: moved
+                    ? ('↻ Path Updated (' + (curRec.status === 'verified' ? 'Verified metadata kept' : 'Needs Metadata') + ')')
+                    : (curRec.status === 'verified'
+                      ? ('✓ Verified & Unchanged · ' + (curRec.title || item.file.name))
+                      : '⚠ Tracked & Unchanged — Needs Metadata')
                 });
                 if ((idx + 1) % 10 === 0) return yieldToUi();
               });
             }
-            bindLiveFile(curRec.file_hash, item.file, item.handle, null, curRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
+
+            if (moved || (targetUnc && curRec.unc_path !== targetUnc)) {
+              var patchedRec = normalizeRecord(Object.assign({}, curRec, {
+                filename: item.file.name,
+                relative_path: relPathVal || curRec.relative_path,
+                unc_path: targetUnc || curRec.unc_path,
+                modified_date: fileModIso || curRec.modified_date
+              }), curHash);
+              state[curHash] = patchedRec;
+              if (!baseCatalog.records[curHash] || moved || hasCuratedMetadata(patchedRec)) {
+                localOverlay[curHash] = patchedRec;
+              }
+              curRec = patchedRec;
+            }
+            bindLiveFile(curHash, item.file, item.handle, null, curRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
             appendScanLogEntry({
-              status: curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs',
+              status: moved ? 'path_updated' : (curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
               filename: item.file.name,
               location: targetUnc,
-              metaNote: curRec.status === 'verified'
-                ? ('✓ Verified & Accounted · ' + (curRec.title || item.file.name))
-                : '⚠ Already Tracked — Needs Metadata'
+              metaNote: moved
+                ? ('↻ Path Updated (' + (curRec.status === 'verified' ? 'Verified metadata kept' : 'Needs Metadata') + ')')
+                : (curRec.status === 'verified'
+                  ? ('✓ Verified & Unchanged · ' + (curRec.title || item.file.name))
+                  : '⚠ Tracked & Unchanged — Needs Metadata')
             });
             if ((idx + 1) % 10 === 0) return yieldToUi();
             return;
           }
 
-          var hash = computeFastFileId(item.file, item.relPath);
+          var hash = candidateHash;
           if (deletedHashes[hash]) {
             delete deletedHashes[hash];
             deletedCleared = true;
@@ -7173,7 +7711,7 @@
           }
           var existing = state[hash];
           var vaultMatch = !existing
-            ? findExistingMetadataMatch({ file_hash: hash, filename: item.file.name, relative_path: item.relPath }, state, baseCatalog.records, metadataVault)
+            ? findExistingMetadataMatch({ file_hash: hash, filename: item.file.name, relative_path: relPathVal }, state, baseCatalog.records, metadataVault)
             : null;
           var metaSource = existing || (vaultMatch && hasCuratedMetadata(vaultMatch.record) ? vaultMatch.record : null);
 
@@ -7195,24 +7733,25 @@
             if (existing) {
               var nextExisting = normalizeRecord(Object.assign({}, existing, {
                 filename: item.file.name,
-                relative_path: item.relPath,
+                relative_path: relPathVal,
                 unc_path: targetUnc,
                 modified_date: fileModIso,
                 extracted_text: hasExtracted ? slides : existing.extracted_text
               }), hash);
               bindLiveFile(hash, item.file, item.handle, u8Bytes, nextExisting, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
-              var moved = existing.relative_path !== item.relPath;
-              if (moved) updatedPathCount += 1;
+              var movedEx = existing.relative_path !== relPathVal;
+              if (movedEx) updatedPathCount += 1;
               else accountedCount += 1;
+              if (scanSession) scanSession.matchedCatalogHashes[hash] = movedEx ? 'path_updated' : 'unchanged';
               state[hash] = nextExisting;
               localOverlay[hash] = nextExisting;
               appendScanLogEntry({
-                status: moved ? 'path_updated' : (nextExisting.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
+                status: movedEx ? 'path_updated' : (nextExisting.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
                 filename: item.file.name,
                 location: targetUnc,
-                metaNote: moved
+                metaNote: movedEx
                   ? ('↻ Path Updated (' + (nextExisting.status === 'verified' ? 'Verified metadata kept' : 'Needs Metadata') + ')')
-                  : (nextExisting.status === 'verified' ? ('✓ Verified & Accounted · ' + nextExisting.title) : '⚠ Already Tracked — Needs Metadata')
+                  : (nextExisting.status === 'verified' ? ('✓ Verified & Unchanged · ' + nextExisting.title) : '⚠ Already Tracked — Needs Metadata')
               });
               return;
             }
@@ -7220,7 +7759,7 @@
             var incomingRec = normalizeRecord({
               file_hash: hash,
               filename: item.file.name,
-              relative_path: item.relPath,
+              relative_path: relPathVal,
               unc_path: targetUnc,
               file_type: ext,
               modified_date: fileModIso,
@@ -7247,6 +7786,7 @@
             bindLiveFile(hash, item.file, item.handle, u8Bytes, finalRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
             state[hash] = finalRec;
             localOverlay[hash] = finalRec;
+            if (scanSession) scanSession.addedCatalogHashes[hash] = true;
             if (hasCuratedMetadata(finalRec)) recordMetadataSnapshot(finalRec);
             if (mergedRes.metadataRetained) {
               restoredMetaCount += 1;
@@ -7312,7 +7852,7 @@
           wasStopped
             ? ('Scan Stopped (' + processedCount + ' of ' + totalFiles + ' checked)')
             : ('Folder Verification Complete — ' + totalFiles + ' file(s) checked in ' + elapsedSec + 's'),
-          newCount + ' new · ' + accountedCount + ' already accounted for · ' + restoredMetaCount + ' metadata retained · ' + failedCount + ' skipped/locked.',
+          newCount + ' new · ' + accountedCount + ' unchanged/accounted · ' + restoredMetaCount + ' metadata retained · ' + failedCount + ' skipped/locked.',
           wasStopped ? 'is-warn' : 'is-done',
           unverifiedCount > 0 ? {
             label: 'Filter to Needs Metadata (' + unverifiedCount + ')',
@@ -7362,8 +7902,9 @@
           if (!step || step.done) return outList;
           var entry = step.value;
           if (!entry || !entry.name || entry.name.indexOf('~$') === 0 || isIgnoredSegment(entry.name)) {
-            return nextStep();
+            return maybeYield().then(nextStep);
           }
+          if (hks.onItemVisited) hks.onItemVisited(folderPath, entry.name);
           var rel = prefix ? (prefix + '/' + entry.name) : entry.name;
           if (entry.kind === 'directory') {
             return walkDirectoryHandle(entry, rel, outList, hks).then(function () {
@@ -7395,6 +7936,20 @@
       var throttleLast = 0;
       return {
         isCancelled: function () { return Boolean(scanSession && scanSession.cancelled); },
+        onItemVisited: function (dirPath) {
+          if (!scanSession) return;
+          scanSession.entriesScanned = (scanSession.entriesScanned || 0) + 1;
+          var now = Date.now();
+          if (scanSession.totalFound === 0 && (scanSession.entriesScanned === 1 || now - throttleLast > 140)) {
+            throttleLast = now;
+            updateScanModalProgress(
+              0,
+              0,
+              'Scanning "' + dirPath + '" · ' + scanSession.entriesScanned + ' item(s) checked (' + scanSession.foldersVisited + ' folder(s))',
+              true
+            );
+          }
+        },
         onFolder: function (dirPath) {
           if (scanSession) scanSession.foldersVisited += 1;
           var now = Date.now();
@@ -7439,10 +7994,70 @@
       if (banner) banner.hidden = true;
     }
 
+    function triggerInputWithScanModal(inputEl, modalOpts) {
+      if (!inputEl) return;
+      var mOpts = modalOpts || {};
+      openWaitingForPickerModal({
+        targetMode: mOpts.targetMode || 'catalog',
+        title: mOpts.title || 'Select Folder or Files',
+        heading: mOpts.heading || 'Step 1 · Select folder or files in browser dialog…',
+        detail: mOpts.detail || 'After choosing a folder, Chrome may spend a few seconds reading subfolder entries before counting begins — zero encryption runs.',
+        progressLabel: mOpts.progressLabel || 'Waiting for browser file picker…'
+      });
+      var waiterToken = scanSession;
+      var cleanCancel = function () {
+        inputEl.removeEventListener('change', cleanOnChange);
+        if (scanSession === waiterToken && scanSession && scanSession.phase === 'waiting_picker') {
+          closeScanStatusModal();
+        }
+      };
+      var cleanOnChange = function () {
+        inputEl.removeEventListener('cancel', cleanCancel);
+      };
+      var cleanOnFocus = function () {
+        setTimeout(function () {
+          if (scanSession === waiterToken && scanSession && scanSession.active && scanSession.phase === 'waiting_picker') {
+            scanSession.focusReturned = true;
+            updateScanPhase(
+              mOpts.readingHeading || 'Step 1 · Reading folder structure from drive…',
+              'If you clicked Select/Upload, your browser is collecting filenames across subfolders before verification starts (large or network folders can take a few seconds). Click Cancel if you closed the dialog.',
+              'is-running'
+            );
+            updateScanElapsedUi();
+          }
+        }, 180);
+      };
+      inputEl.addEventListener('cancel', cleanCancel, { once: true });
+      inputEl.addEventListener('change', cleanOnChange, { once: true });
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('focus', cleanOnFocus, { once: true });
+      }
+      inputEl.click();
+    }
+
     function openCompatDrivePicker() {
       hideScanHelpBanner();
       var fallbackInput = document.getElementById('llFallbackDirInput');
-      if (fallbackInput) fallbackInput.click();
+      triggerInputWithScanModal(fallbackInput, {
+        targetMode: 'catalog',
+        title: 'Upload / Scan Folder Into Catalog',
+        heading: 'Step 1 · Select folder in Windows dialog…',
+        detail: 'Pick any local drive, USB, OneDrive, or network folder. Fast Mode checks filenames & existing catalog entries without encrypting or reading full files.',
+        progressLabel: 'Waiting for folder dialog…',
+        readingHeading: 'Step 1 · Reading selected folder contents from disk…'
+      });
+    }
+
+    function openStageManualFolderPicker() {
+      var stageFolderIn = document.getElementById('llStageFolderInput');
+      triggerInputWithScanModal(stageFolderIn, {
+        targetMode: 'stage',
+        title: 'Upload Folder & Verify New vs Existing',
+        heading: 'Step 1 · Select folder in Windows dialog…',
+        detail: 'Fast Mode discerns New files from existing catalog files without duplicating entries or encrypting files. Large folders may take a few seconds to list.',
+        progressLabel: 'Waiting for folder dialog…',
+        readingHeading: 'Step 1 · Reading selected folder & subfolders from disk…'
+      });
     }
 
     function syncSavedFolderUi(statusNote) {
@@ -7474,25 +8089,33 @@
       var newOnlyChk = document.getElementById('llStageNewOnlyCheck');
       var newOnly = !newOnlyChk || Boolean(newOnlyChk.checked);
       if (!canUseShowDirectoryPicker(window)) {
-        var stageFolderIn = document.getElementById('llStageFolderInput');
         stageCompatFromLink = true;
-        if (stageFolderIn) {
-          showToast('Opening compatibility folder picker (safe on file:// pages)…');
-          stageFolderIn.click();
-        }
+        showToast('Opening compatibility folder picker (safe on file:// pages)…');
+        openStageManualFolderPicker();
         return Promise.resolve();
       }
 
-      openScanStatusModal({
+      openWaitingForPickerModal({
         targetMode: 'stage',
         title: 'Link Folder & Verify Presentations',
         heading: 'Step 1/3 · Select folder in Windows dialog…',
         detail: 'Waiting for folder selection. Fast Mode checks filenames, locations & existing metadata without encrypting or reading full files.',
         progressLabel: 'Waiting for browser folder dialog…',
-        indeterminate: true
+        onSwitchManual: function () {
+          stageCompatFromLink = true;
+          openStageManualFolderPicker();
+        }
       });
+      var waiterToken = scanSession;
 
-      return window.showDirectoryPicker({ mode: 'read' }).then(function (handle) {
+      var pickerPromise;
+      try {
+        pickerPromise = Promise.resolve(window.showDirectoryPicker({ mode: 'read' }));
+      } catch (syncErr) {
+        pickerPromise = Promise.reject(syncErr);
+      }
+      return pickerPromise.then(function (handle) {
+        if (scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
         if (!handle) {
           closeScanStatusModal();
           return;
@@ -7500,6 +8123,8 @@
         hideScanHelpBanner();
         activeDirHandle = handle;
         savedDirHandle = handle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
         syncSavedFolderUi('Connected folder: "' + handle.name + '" — fast scan active.');
         handleStore.save(handle).then(function (persisted) {
           dirHandlePersisted = persisted;
@@ -7513,6 +8138,7 @@
           'is-running'
         );
         return walkDirectoryHandle(handle, '', [], buildWalkHooks(handle.name)).then(function (items) {
+          if (scanSession !== waiterToken) return;
           return stageDiscoveredFiles(items, {
             newOnly: newOnly,
             isRescan: true,
@@ -7522,6 +8148,7 @@
           });
         });
       }).catch(function (err) {
+        if (scanSession !== waiterToken) return;
         if (err && err.name === 'AbortError') {
           closeScanStatusModal();
           return;
@@ -7538,7 +8165,7 @@
       var newOnly = !newOnlyChk || Boolean(newOnlyChk.checked);
       if (!savedDirHandle) {
         var uncIn = document.getElementById('llStageUncBaseInput');
-        var locTxt = (uncIn && uncIn.value.trim()) || '';
+        var locTxt = (uncIn && stripOuterQuotes(uncIn.value)) || '';
         if (locTxt && !isPlaceholderUncBase(locTxt) && typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           try { navigator.clipboard.writeText(locTxt); } catch (_cpErr) { /* ignore */ }
         }
@@ -7546,16 +8173,21 @@
       }
       var targetHandle = savedDirHandle;
       var folderTitle = targetHandle.name || 'Saved Folder';
-      openScanStatusModal({
+      openWaitingForPickerModal({
         targetMode: 'stage',
         title: 'Rescan "' + folderTitle + '" for New Files',
         heading: 'Step 1/3 · Verifying folder permission for "' + folderTitle + '"…',
         detail: 'Requesting read access to detect newly added files while keeping existing metadata untouched.',
         progressLabel: 'Checking read permission…',
-        indeterminate: true
+        onSwitchManual: function () {
+          stageCompatFromLink = true;
+          openStageManualFolderPicker();
+        }
       });
+      var waiterToken = scanSession;
 
       return ensureDirectoryPermission(targetHandle, 'read').then(function (perm) {
+        if (scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
         if (!perm || !perm.granted) {
           showScanFallbackInModal(
             'Read permission for "' + folderTitle + '" was declined or expired. Use Compatibility Mode below or re-link the folder.',
@@ -7566,12 +8198,15 @@
         }
         hideScanHelpBanner();
         activeDirHandle = targetHandle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
         updateScanPhase(
           'Step 2/3 · Scanning "' + folderTitle + '"…',
           'Checking for newly added .pptx, .pdf, and .docx files…',
           'is-running'
         );
         return walkDirectoryHandle(targetHandle, '', [], buildWalkHooks(folderTitle)).then(function (items) {
+          if (scanSession !== waiterToken) return;
           return stageDiscoveredFiles(items, {
             newOnly: newOnly,
             isRescan: true,
@@ -7581,6 +8216,7 @@
           });
         });
       }).catch(function (err) {
+        if (scanSession !== waiterToken) return;
         showScanFallbackInModal(
           'Saved folder "' + folderTitle + '" could not be reached (' + ((err && err.message) || 'check VPN/network share or pick the folder again') + ').',
           'stage'
@@ -7594,15 +8230,25 @@
         openCompatDrivePicker();
         return;
       }
-      openScanStatusModal({
+      openWaitingForPickerModal({
         targetMode: 'catalog',
         title: 'Scan Folder Into Catalog',
         heading: 'Step 1/3 · Select folder in Windows dialog…',
         detail: 'Waiting for folder selection. Fast Mode checks filenames, locations & existing metadata without encrypting files.',
         progressLabel: 'Waiting for browser folder dialog…',
-        indeterminate: true
+        onSwitchManual: function () {
+          openCompatDrivePicker();
+        }
       });
-      window.showDirectoryPicker({ mode: 'read' }).then(function (handle) {
+      var waiterToken = scanSession;
+      var pickerPromise;
+      try {
+        pickerPromise = Promise.resolve(window.showDirectoryPicker({ mode: 'read' }));
+      } catch (syncErr) {
+        pickerPromise = Promise.reject(syncErr);
+      }
+      pickerPromise.then(function (handle) {
+        if (scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
         if (!handle) {
           closeScanStatusModal();
           return;
@@ -7610,6 +8256,8 @@
         hideScanHelpBanner();
         activeDirHandle = handle;
         savedDirHandle = handle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
         syncSavedFolderUi('Connected folder: "' + handle.name + '" — saving edits writes JSON directly to _contributions/.');
         handleStore.save(handle).then(function (persisted) {
           dirHandlePersisted = persisted;
@@ -7623,6 +8271,7 @@
           'is-running'
         );
         return walkDirectoryHandle(handle, '', [], buildWalkHooks(handle.name)).then(function (items) {
+          if (scanSession !== waiterToken) return;
           return ingestDiscoveredFiles(items, {
             folderName: handle.name,
             isFolderScan: true,
@@ -7631,6 +8280,7 @@
           });
         });
       }).catch(function (err) {
+        if (scanSession !== waiterToken) return;
         showScanHelpBanner();
         if (err && err.name === 'AbortError') {
           closeScanStatusModal();
@@ -7649,15 +8299,19 @@
       }
       var targetHandle = savedDirHandle;
       var folderTitle = targetHandle.name || 'Saved Folder';
-      openScanStatusModal({
+      openWaitingForPickerModal({
         targetMode: 'catalog',
         title: 'Rescan "' + folderTitle + '"',
         heading: 'Step 1/3 · Verifying folder permission for "' + folderTitle + '"…',
         detail: 'Requesting read access and checking files & metadata…',
         progressLabel: 'Checking read permission…',
-        indeterminate: true
+        onSwitchManual: function () {
+          openCompatDrivePicker();
+        }
       });
+      var waiterToken = scanSession;
       return ensureDirectoryPermission(targetHandle, 'read').then(function (perm) {
+        if (scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
         if (!perm || !perm.granted) {
           showScanFallbackInModal(
             'Permission to read "' + folderTitle + '" was not granted. Use Compatibility Mode below or scan the folder again.',
@@ -7668,6 +8322,8 @@
         }
         hideScanHelpBanner();
         activeDirHandle = targetHandle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
         syncSavedFolderUi(
           'Rescanned folder: "' + folderTitle + '"' +
           (perm.mode === 'readwrite' ? ' — saving edits writes JSON directly to _contributions/.' : ' (read-only access).')
@@ -7678,6 +8334,7 @@
           'is-running'
         );
         return walkDirectoryHandle(targetHandle, '', [], buildWalkHooks(folderTitle)).then(function (items) {
+          if (scanSession !== waiterToken) return;
           return ingestDiscoveredFiles(items, {
             folderName: folderTitle,
             isFolderScan: true,
@@ -7686,6 +8343,7 @@
           });
         });
       }).catch(function (err) {
+        if (scanSession !== waiterToken) return;
         showScanFallbackInModal(
           'Saved folder "' + folderTitle + '" could not be reached (' + ((err && err.message) || 'check VPN or mapped drive') + ').',
           'catalog'
@@ -7719,16 +8377,32 @@
 
     function handleFallbackDirChange(event) {
       var files = Array.prototype.slice.call((event.target && event.target.files) || []);
-      if (!files.length) return;
-      hideScanHelpBanner();
-      var items = extractRelativePathsFromFileList(files);
       event.target.value = '';
+      if (!files.length) {
+        if (scanSession && scanSession.phase === 'waiting_picker') closeScanStatusModal();
+        return;
+      }
+      hideScanHelpBanner();
+      var hadActiveModal = Boolean(scanSession && scanSession.active && scanSession.targetMode === 'catalog');
+      var items = extractRelativePathsFromFileList(files);
+      var pickedName = (files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '');
       if (!items.length) {
+        if (hadActiveModal) {
+          finishScanStatusModal(
+            'Scan Complete — 0 Presentation Files Found',
+            'Checked ' + files.length + ' item(s) in "' + (pickedName || 'selected folder') + '" — no supported .pptx, .pdf, or .docx files found.',
+            'is-warn',
+            null
+          );
+        }
         showToast('No .pptx, .pdf, or .docx presentations found in that selection.');
         return;
       }
-      var pickedName = (files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '');
-      ingestDiscoveredFiles(items, { isFolderScan: items.length > 5, folderName: pickedName });
+      ingestDiscoveredFiles(items, {
+        isFolderScan: items.length > 5,
+        folderName: pickedName,
+        keepStatusModalOpen: hadActiveModal
+      });
     }
 
     function readAllDirectoryEntries(reader) {
@@ -7792,6 +8466,18 @@
       }
       if (entries.length) {
         var outList = [];
+        if (entries.length === 1 && entries[0].isDirectory && typeof entries[0].createReader === 'function') {
+          var rootReader = entries[0].createReader();
+          return readAllDirectoryEntries(rootReader).then(function (children) {
+            return children.reduce(function (chain, child) {
+              return chain.then(function () {
+                return walkWebkitEntry(child, '', outList);
+              });
+            }, Promise.resolve());
+          }).then(function () {
+            return outList;
+          });
+        }
         return entries.reduce(function (chain, ent) {
           return chain.then(function () {
             return walkWebkitEntry(ent, '', outList);
@@ -7872,7 +8558,7 @@
     var stageUncBaseInput = document.getElementById('llStageUncBaseInput');
     if (stageUncBaseInput) {
       var onStageLocChange = function () {
-        var val = stageUncBaseInput.value.trim();
+        var val = stripOuterQuotes(stageUncBaseInput.value);
         Object.keys(stagedFilesMap).forEach(function (h) {
           var rec = stagedFilesMap[h] && stagedFilesMap[h].record;
           if (rec) {
@@ -7888,7 +8574,7 @@
     var stageSaveLocBtn = document.getElementById('llStageSaveLocBtn');
     if (stageSaveLocBtn) {
       stageSaveLocBtn.addEventListener('click', function () {
-        var val = stageUncBaseInput ? stageUncBaseInput.value.trim() : '';
+        var val = stageUncBaseInput ? stripOuterQuotes(stageUncBaseInput.value) : '';
         applyBaseUncPath(val);
         renderUploadStageUi();
       });
@@ -7896,7 +8582,7 @@
     var stageCopyLocBtn = document.getElementById('llStageCopyLocBtn');
     if (stageCopyLocBtn) {
       stageCopyLocBtn.addEventListener('click', function () {
-        var val = (stageUncBaseInput && stageUncBaseInput.value.trim()) || customUncBase;
+        var val = (stageUncBaseInput && stripOuterQuotes(stageUncBaseInput.value)) || customUncBase;
         copyText(val, 'Copied folder / server path "' + val + '" to clipboard.');
       });
     }
@@ -7919,13 +8605,24 @@
     var stageFilesInput = document.getElementById('llStageFilesInput');
     if (stagePickFilesBtn && stageFilesInput) {
       stagePickFilesBtn.addEventListener('click', function () {
-        stageFilesInput.click();
+        triggerInputWithScanModal(stageFilesInput, {
+          targetMode: 'stage',
+          title: 'Select Presentation Files',
+          heading: 'Step 1 · Select presentation files in dialog…',
+          detail: 'Waiting for file selection. Fast Mode checks filenames & existing metadata immediately without full-file encryption.',
+          progressLabel: 'Waiting for file picker…'
+        });
       });
       stageFilesInput.addEventListener('change', function (e) {
         var files = Array.prototype.slice.call((e.target && e.target.files) || []);
         e.target.value = '';
-        if (!files.length) return;
-        stageDiscoveredFiles(extractRelativePathsFromFileList(files));
+        if (!files.length) {
+          if (scanSession && scanSession.phase === 'waiting_picker') closeScanStatusModal();
+          return;
+        }
+        stageDiscoveredFiles(extractRelativePathsFromFileList(files), {
+          keepStatusModalOpen: Boolean(scanSession && scanSession.active && scanSession.targetMode === 'stage')
+        });
       });
     }
 
@@ -7934,30 +8631,26 @@
     if (stagePickFolderBtn && stageFolderInput) {
       stagePickFolderBtn.addEventListener('click', function () {
         stageCompatFromLink = false;
-        stageFolderInput.click();
+        openStageManualFolderPicker();
       });
       stageFolderInput.addEventListener('change', function (e) {
         var files = Array.prototype.slice.call((e.target && e.target.files) || []);
         e.target.value = '';
-        var wasFromLink = stageCompatFromLink;
         stageCompatFromLink = false;
-        if (!files.length) return;
+        if (!files.length) {
+          if (scanSession && scanSession.phase === 'waiting_picker') closeScanStatusModal();
+          return;
+        }
         var items = extractRelativePathsFromFileList(files);
         var pickedName = (files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '');
-        if (wasFromLink) {
-          var newOnlyChk = document.getElementById('llStageNewOnlyCheck');
-          stageDiscoveredFiles(items, {
-            newOnly: !newOnlyChk || Boolean(newOnlyChk.checked),
-            isRescan: true,
-            isFolderScan: true,
-            folderName: pickedName
-          });
-        } else {
-          stageDiscoveredFiles(items, {
-            isFolderScan: true,
-            folderName: pickedName
-          });
-        }
+        var newOnlyChk = document.getElementById('llStageNewOnlyCheck');
+        stageDiscoveredFiles(items, {
+          newOnly: !newOnlyChk || Boolean(newOnlyChk.checked),
+          isRescan: true,
+          isFolderScan: true,
+          folderName: pickedName,
+          keepStatusModalOpen: Boolean(scanSession && scanSession.active && scanSession.targetMode === 'stage')
+        });
       });
     }
 
@@ -8764,11 +9457,34 @@
         }
       });
     }
+    var scanSwitchManualBtn = document.getElementById('llScanSwitchManualBtn');
+    if (scanSwitchManualBtn) {
+      scanSwitchManualBtn.addEventListener('click', function () {
+        if (typeof scanManualFallbackFn === 'function') {
+          var fn = scanManualFallbackFn;
+          scanManualFallbackFn = null;
+          fn();
+        } else {
+          var fallbackTarget = activeScanFallbackTarget;
+          closeScanStatusModal();
+          if (fallbackTarget === 'stage') {
+            stageCompatFromLink = true;
+            openStageManualFolderPicker();
+          } else {
+            openCompatDrivePicker();
+          }
+        }
+      });
+    }
     var scanCancelBtn = document.getElementById('llScanCancelBtn');
     if (scanCancelBtn) {
       scanCancelBtn.addEventListener('click', function () {
         if (!scanSession) return;
         scanSession.cancelled = true;
+        if (scanSession.phase === 'waiting_picker') {
+          closeScanStatusModal();
+          return;
+        }
         scanCancelBtn.disabled = true;
         updateScanPhase('Stopping folder scan…', 'Finishing the current file and keeping everything already checked.', 'is-warn');
       });
@@ -8790,8 +9506,7 @@
         closeScanStatusModal();
         if (target === 'stage') {
           stageCompatFromLink = true;
-          var stageFolderIn = document.getElementById('llStageFolderInput');
-          if (stageFolderIn) stageFolderIn.click();
+          openStageManualFolderPicker();
         } else {
           openCompatDrivePicker();
         }
@@ -8817,7 +9532,7 @@
       if (e.key !== 'Escape') return;
       var scanStModal = document.getElementById('llScanStatusModal');
       if (scanStModal && !scanStModal.hidden) {
-        if (!scanSession || !scanSession.active) {
+        if (!scanSession || !scanSession.active || scanSession.phase === 'waiting_picker') {
           closeScanStatusModal();
         } else {
           scanSession.cancelled = true;
@@ -8945,6 +9660,9 @@
     hasCuratedMetadata: hasCuratedMetadata,
     mergePreservingMetadata: mergePreservingMetadata,
     findExistingMetadataMatch: findExistingMetadataMatch,
+    findExistingRecordMatch: findExistingRecordMatch,
+    deduplicateRecordMap: deduplicateRecordMap,
+    stripOuterQuotes: stripOuterQuotes,
     classifyDiscoveredFile: classifyDiscoveredFile,
     buildCatalogBackupPayload: buildCatalogBackupPayload,
     buildPortableCatalogJs: buildPortableCatalogJs,

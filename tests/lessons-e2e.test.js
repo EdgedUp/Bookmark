@@ -1794,6 +1794,308 @@ test('Headless Chrome E2E #9: Live Scan Status Popup reports blocked picker fall
   }
 });
 
+test('Headless Chrome E2E #10: Auto-deduplication, immediate manual scan modal, zero-duplicate folder re-uploads, single-window PDF open & manual fallback switch', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const { evalJs, send, waitFor, runtimeErrors } = session;
+
+    // Seed pre-existing duplicate overlay entries with same relative_path before reload
+    await evalJs(`(() => {
+      const h1 = '1'.repeat(64);
+      const h2 = '2'.repeat(64);
+      localStorage.setItem('dla_lessons_local_overlay_v1', JSON.stringify({
+        [h1]: {
+          file_hash: h1,
+          filename: 'Legacy_Dup_Test.pptx',
+          relative_path: 'Subfolders/Legacy_Dup_Test.pptx',
+          unc_path: '\\\\\\\\eng-share\\\\Presentations\\\\Subfolders\\\\Legacy_Dup_Test.pptx',
+          file_type: 'pptx',
+          modified_date: '2025-01-01T00:00:00Z',
+          status: 'needs_metadata',
+          extracted_text: [{ slide_or_page: 1, text: 'Fallback unverified slide copy' }]
+        },
+        [h2]: {
+          file_hash: h2,
+          filename: 'Legacy_Dup_Test.pptx',
+          relative_path: 'Subfolders\\\\Legacy_Dup_Test.pptx',
+          unc_path: '\\\\\\\\eng-share\\\\Presentations\\\\Subfolders\\\\Legacy_Dup_Test.pptx',
+          file_type: 'pptx',
+          modified_date: '2025-02-01T00:00:00Z',
+          title: 'Legacy Dedup Keeper Title',
+          category: 'Reliability',
+          key_takeaway: 'Retain verified duplicate metadata cleanly on startup.',
+          status: 'verified'
+        }
+      }));
+      window.__llReloadDedup = true;
+    })()`);
+
+    await send('Page.reload', { ignoreCache: false });
+    await waitFor(`!window.__llReloadDedup && document.readyState === 'complete' && document.querySelectorAll('#llCardsGrid .ll-card').length > 0`);
+
+    const part1 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const allCardsAfterReload = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'));
+      const legacyDupMatches = allCardsAfterReload.filter((c) => /Legacy Dedup Keeper Title|Legacy_Dup_Test/i.test(c.textContent || ''));
+      const cleanedOverlay = JSON.parse(localStorage.getItem('dla_lessons_local_overlay_v1') || '{}');
+      const cleanedOverlayCount = Object.values(cleanedOverlay).filter((r) => r && /Legacy_Dup_Test/i.test(r.filename || '')).length;
+      const baseCardCount = allCardsAfterReload.length;
+
+      // Helper to fabricate files with simulated webkitRelativePath for folder upload
+      function makeFolderFile(contentStr, name, relWithRoot, mime, mtime) {
+        const bytes = new TextEncoder().encode(contentStr);
+        const f = new File([bytes], name, { type: mime, lastModified: mtime });
+        Object.defineProperty(f, 'webkitRelativePath', { value: relWithRoot, configurable: true });
+        return f;
+      }
+
+      // Open Upload Studio and click Pick Folder -> #llScanStatusModal must appear immediately BEFORE change fires
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(40);
+      const stageFolderIn = document.getElementById('llStageFolderInput');
+      let folderInputClickCount = 0;
+      stageFolderIn.click = () => { folderInputClickCount += 1; };
+
+      document.getElementById('llStagePickFolderBtn').click();
+      await sleep(20);
+      const modalImmediateOpen = !document.getElementById('llScanStatusModal')?.hidden;
+      const immediateHeading = document.getElementById('llScanPhaseHeading')?.textContent || '';
+      const immediateCancelLabel = document.getElementById('llScanCancelBtn')?.textContent || '';
+
+      // Deliver initial folder batch containing 1 already-cataloged file (new timestamp) + 2 genuinely new files
+      const dtFolder1 = new DataTransfer();
+      dtFolder1.items.add(makeFolderFile('Dup copy bytes', 'Legacy_Dup_Test.pptx', 'ShareRoot/Subfolders/Legacy_Dup_Test.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 1760000111000));
+      dtFolder1.items.add(makeFolderFile('%PDF-1.4\\n%Thermal brief rev A\\n%%EOF\\n', 'RevA_Thermal_Brief.pdf', 'ShareRoot/2026/Thermal/RevA_Thermal_Brief.pdf', 'application/pdf', 1760000222000));
+      dtFolder1.items.add(makeFolderFile('PK\\x03\\x04mockpptx', 'Gold_Ball_Audit.pptx', 'ShareRoot/2026/Wirebond/Gold_Ball_Audit.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 1760000333000));
+      stageFolderIn.files = dtFolder1.files;
+      stageFolderIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(200);
+
+      const scanStatNew1 = document.getElementById('llScanStatNew')?.textContent || '';
+      const scanStatVerified1 = document.getElementById('llScanStatVerified')?.textContent || '';
+      document.getElementById('llScanDoneBtn').click();
+      await sleep(30);
+
+      const stagedAfterFirstFolder = document.querySelectorAll('#llStageFilesList .ll-stage-file-row').length;
+      const stagedText1 = document.getElementById('llStageFilesList')?.textContent || '';
+
+      // Commit the 2 staged files to catalog
+      const verOnlyChk = document.getElementById('llStageVerifiedOnlyCheck');
+      if (verOnlyChk) verOnlyChk.checked = false;
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(200);
+
+      const cardsAfterCommit = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      // Re-upload the EXACT SAME folder manually via Pick Folder -> 0 duplicates, 0 newly staged
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(40);
+      document.getElementById('llStagePickFolderBtn').click();
+      await sleep(20);
+
+      const dtFolderRepeat = new DataTransfer();
+      dtFolderRepeat.items.add(makeFolderFile('Dup copy bytes', 'Legacy_Dup_Test.pptx', 'ShareRoot/Subfolders/Legacy_Dup_Test.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 1760000999000));
+      dtFolderRepeat.items.add(makeFolderFile('%PDF-1.4\\n%Thermal brief rev A\\n%%EOF\\n', 'RevA_Thermal_Brief.pdf', 'ShareRoot/2026/Thermal/RevA_Thermal_Brief.pdf', 'application/pdf', 1760000888000));
+      dtFolderRepeat.items.add(makeFolderFile('PK\\x03\\x04mockpptx', 'Gold_Ball_Audit.pptx', 'ShareRoot/2026/Wirebond/Gold_Ball_Audit.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 1760000777000));
+      stageFolderIn.files = dtFolderRepeat.files;
+      stageFolderIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(200);
+
+      const repeatStatNew = document.getElementById('llScanStatNew')?.textContent || '';
+      const repeatStatVerified = document.getElementById('llScanStatVerified')?.textContent || '';
+      const repeatStatTracked = document.getElementById('llScanStatTrackedNeeds')?.textContent || '';
+      const catalogPillBtn = document.querySelector('#llScanLogFilters [data-scan-filter="catalog"]');
+      const catalogPillLabel = catalogPillBtn?.textContent || '';
+      catalogPillBtn?.click();
+      await sleep(40);
+      const catalogTabText = document.getElementById('llScanStatusLog')?.textContent || '';
+
+      document.getElementById('llScanDoneBtn').click();
+      await sleep(30);
+      document.getElementById('llCloseUploadStageBtn').click();
+      await sleep(30);
+
+      const cardsAfterRepeatFolder = document.querySelectorAll('#llCardsGrid .ll-card').length;
+      const stagedAfterRepeatFolder = document.querySelectorAll('#llStageFilesList .ll-stage-file-row').length;
+
+      // Re-upload same folder + 1 new PDF via Browse Drive / Share compat input -> +1 card only
+      const compatIn = document.getElementById('llFallbackDirInput');
+      const dtCompat = new DataTransfer();
+      dtCompat.items.add(makeFolderFile('%PDF-1.4\\n%Thermal brief rev A\\n%%EOF\\n', 'RevA_Thermal_Brief.pdf', 'ShareRoot/2026/Thermal/RevA_Thermal_Brief.pdf', 'application/pdf', 1760000555000));
+      dtCompat.items.add(makeFolderFile('%PDF-1.4\\n%Brand New Addon\\n%%EOF\\n', 'New_Add_On.pdf', 'ShareRoot/2026/New_Add_On.pdf', 'application/pdf', 1760000666000));
+      compatIn.files = dtCompat.files;
+      compatIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(200);
+
+      const compatStatNew = document.getElementById('llScanStatNew')?.textContent || '';
+      document.getElementById('llScanDoneBtn').click();
+      await sleep(40);
+
+      const cardsAfterCompat = document.querySelectorAll('#llCardsGrid .ll-card').length;
+
+      // Click Open PDF on RevA_Thermal_Brief.pdf -> verify STRICTLY ONE window opened + valid %PDF blob
+      const pdfCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /RevA Thermal Brief|RevA_Thermal_Brief/i.test(c.textContent || ''));
+      const openCalls = [];
+      let anchorClicks = 0;
+      const origWinOpen = window.open;
+      const origAnchorClick = HTMLAnchorElement.prototype.click;
+      window.open = function (u, target, features) {
+        openCalls.push({ url: String(u), target, features });
+        return { opener: window };
+      };
+      HTMLAnchorElement.prototype.click = function () {
+        anchorClicks += 1;
+        return origAnchorClick.apply(this, arguments);
+      };
+      pdfCard?.querySelector('.ll-open-file-btn')?.click();
+      await sleep(100);
+      window.open = origWinOpen;
+      HTMLAnchorElement.prototype.click = origAnchorClick;
+
+      let fetchedPdfHead = '';
+      let fetchedPdfMime = '';
+      if (openCalls[0]?.url) {
+        const res = await fetch(openCalls[0].url);
+        const blob = await res.blob();
+        fetchedPdfMime = blob.type;
+        fetchedPdfHead = await blob.slice(0, 8).text();
+      }
+
+      // Test pending showDirectoryPicker -> manual fallback switch button
+      let fallbackClicks = 0;
+      compatIn.click = () => { fallbackClicks += 1; };
+      window.showDirectoryPicker = () => new Promise(() => {});
+      document.getElementById('llScanFolderBtn').click();
+      await sleep(60);
+      const pendingModalOpen = !document.getElementById('llScanStatusModal')?.hidden;
+      const switchManualBtn = document.getElementById('llScanSwitchManualBtn');
+      const switchManualVisible = Boolean(switchManualBtn && !switchManualBtn.hidden);
+      switchManualBtn?.click();
+      await sleep(40);
+      const modalStillOpenAfterSwitch = !document.getElementById('llScanStatusModal')?.hidden;
+      document.getElementById('llScanCancelBtn')?.click();
+      await sleep(30);
+
+      // Upload a small single PDF via #llStageFilesInput so IndexedDB caches its blob for next reload preview check
+      document.getElementById('llUploadFilesBtn').click();
+      await sleep(40);
+      const stFilesIn = document.getElementById('llStageFilesInput');
+      const dtSmall = new DataTransfer();
+      dtSmall.items.add(new File([new TextEncoder().encode('%PDF-1.4\\n%Cached IDB Preview\\n%%EOF\\n')], 'IDB_Cached_Preview.pdf', { type: 'application/pdf' }));
+      stFilesIn.files = dtSmall.files;
+      stFilesIn.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(180);
+      document.getElementById('llScanDoneBtn')?.click();
+      await sleep(30);
+      document.getElementById('llStageCommitBtn').click();
+      await sleep(280);
+
+      window.__llReloadPdfPreview = true;
+      return {
+        legacyDupCount: legacyDupMatches.length,
+        legacyDupText: legacyDupMatches[0]?.textContent || '',
+        cleanedOverlayCount,
+        baseCardCount,
+        folderInputClickCount,
+        modalImmediateOpen,
+        immediateHeading,
+        immediateCancelLabel,
+        scanStatNew1,
+        scanStatVerified1,
+        stagedAfterFirstFolder,
+        stagedHasLegacyDup: /Legacy_Dup_Test/i.test(stagedText1),
+        cardsAfterCommit,
+        repeatStatNew,
+        repeatStatVerified,
+        repeatStatTracked,
+        catalogPillLabel,
+        catalogTabText,
+        cardsAfterRepeatFolder,
+        stagedAfterRepeatFolder,
+        compatStatNew,
+        cardsAfterCompat,
+        openCallsCount: openCalls.length,
+        openCallFeatures: openCalls[0]?.features,
+        anchorClicks,
+        fetchedPdfMime,
+        fetchedPdfHead,
+        pendingModalOpen,
+        switchManualVisible,
+        fallbackClicks,
+        modalStillOpenAfterSwitch
+      };
+    })()`);
+
+    // Reload cleanly to clear in-memory liveFileMap and confirm IDB-cached PDF previews cleanly
+    await send('Page.reload', { ignoreCache: false });
+    await waitFor(`!window.__llReloadPdfPreview && document.readyState === 'complete' && document.querySelectorAll('#llCardsGrid .ll-card').length > 0`);
+
+    const part2 = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(220);
+      const cachedCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /IDB Cached Preview|IDB_Cached_Preview/i.test(c.textContent || ''));
+      const openBtnLabelAfterReload = cachedCard?.querySelector('.ll-open-file-btn')?.textContent || '';
+      cachedCard?.querySelector('.ll-preview-btn')?.click();
+      await sleep(150);
+      const idbPdfFrameSrc = document.querySelector('#llPreviewContent iframe.ll-pdf-frame')?.getAttribute('src') || '';
+      return { openBtnLabelAfterReload, idbPdfFrameSrc };
+    })()`);
+
+    assert.equal(part1.legacyDupCount, 1);
+    assert.match(part1.legacyDupText, /Legacy Dedup Keeper Title/);
+    assert.equal(part1.cleanedOverlayCount, 1);
+    assert.equal(part1.folderInputClickCount, 2);
+    assert.equal(part1.modalImmediateOpen, true);
+    assert.match(part1.immediateHeading, /Select folder|Step 1/i);
+    assert.equal(part1.immediateCancelLabel, 'Cancel');
+    assert.equal(part1.scanStatNew1, '2');
+    assert.equal(part1.scanStatVerified1, '1');
+    assert.equal(part1.stagedAfterFirstFolder, 2);
+    assert.equal(part1.stagedHasLegacyDup, false);
+    assert.equal(part1.cardsAfterCommit, part1.baseCardCount + 2);
+
+    assert.equal(part1.repeatStatNew, '0');
+    assert.equal(part1.repeatStatVerified, '1');
+    assert.equal(part1.repeatStatTracked, '2');
+    assert.match(part1.catalogPillLabel, /^Current Catalog \(\d+\)$/);
+    assert.match(part1.catalogTabText, /RevA_Thermal_Brief\.pdf/);
+    assert.match(part1.catalogTabText, /Unchanged/i);
+    assert.equal(part1.cardsAfterRepeatFolder, part1.cardsAfterCommit);
+    assert.equal(part1.stagedAfterRepeatFolder, 0);
+
+    assert.equal(part1.compatStatNew, '1');
+    assert.equal(part1.cardsAfterCompat, part1.cardsAfterCommit + 1);
+
+    assert.equal(part1.openCallsCount, 1);
+    assert.equal(part1.openCallFeatures, undefined);
+    assert.equal(part1.anchorClicks, 0);
+    assert.equal(part1.fetchedPdfMime, 'application/pdf');
+    assert.match(part1.fetchedPdfHead, /^%PDF-1\.4/);
+
+    assert.equal(part1.pendingModalOpen, true);
+    assert.equal(part1.switchManualVisible, true);
+    assert.equal(part1.fallbackClicks, 1);
+    assert.equal(part1.modalStillOpenAfterSwitch, true);
+
+    assert.match(part2.openBtnLabelAfterReload, /Open PDF/);
+    assert.match(part2.idbPdfFrameSrc, /^blob:/);
+    assert.deepEqual(runtimeErrors, [], `Unexpected browser errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+
 
 
 
