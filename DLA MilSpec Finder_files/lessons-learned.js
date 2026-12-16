@@ -34,6 +34,21 @@
   var DOSSIER_SNAPSHOT_KEY = 'dla_lessons_dossier_snapshot_v1';
   var DATA_VAULT_KEY = 'metadata_vault';
   var DATA_DELETED_ARCHIVE_KEY = 'deleted_archive';
+  var SHARED_CATALOG_FILENAME = 'lessons_catalog.json';
+  var SHARED_FOLDER_META_KEY = 'dla_lessons_shared_folder_v1';
+  var SHARED_CATALOG_STORAGE_KEY = 'dla_lessons_shared_catalog_v1';
+  var DATA_SHARED_CATALOG_KEY = 'shared_catalog';
+  var DATA_SHARED_DELETED_KEY = 'shared_deleted_tombstones';
+  var DEMO_SAMPLE_HASHES = {
+    'a14e8d9c0b724f31e25a9c6d48f13a72b90c5e61d34f8290a7c1e5b249f03d11': true,
+    'b82f910d33e7614c890ab45ef120987cd31a45f90e8172b6c4a9120e38d74a22': true,
+    'c79d401e6a238b551f0972ca84de61b3920f48ab156cde7890123456789abc33': true
+  };
+
+  function isDemoSampleHash(fileHash) {
+    var clean = String(fileHash || '').trim().toLowerCase();
+    return Boolean(clean && DEMO_SAMPLE_HASHES[clean]);
+  }
 
   function formatSavedFolderLabel(folderName) {
     var clean = String(folderName || '').trim();
@@ -830,8 +845,92 @@
       affected_specs: normalizeAffectedSpecs(r.affected_specs),
       incident_date: String(r.incident_date || '').trim(),
       review_check: String(r.review_check || '').trim(),
-      thumbnail_data: safeThumb
+      thumbnail_data: safeThumb,
+      updated_at: String(r.updated_at || r.submitted_at || '').trim(),
+      source_folder: String(r.source_folder || '').trim()
     };
+  }
+
+  function hasDistinctFolderOrigin(a, b) {
+    if (!a || !b) return false;
+    var sa = String(a.source_folder || '').trim().toLowerCase();
+    var sb = String(b.source_folder || '').trim().toLowerCase();
+    if (!sa || !sb || sa === sb) return false;
+    var ua = normPathKey(a.unc_path);
+    var ub = normPathKey(b.unc_path);
+    if (ua && ub && ua !== ub) return true;
+    var ra = normRelKey(a.relative_path);
+    var rb = normRelKey(b.relative_path);
+    if (!ra || !rb) return true;
+    var pa = ra.indexOf('/') !== -1 ? ra.split('/')[0] : '';
+    var pb = rb.indexOf('/') !== -1 ? rb.split('/')[0] : '';
+    if (!pa || !pb || pa !== pb) return true;
+    return false;
+  }
+
+  function normalizeLinkedFolders(rawFolders) {
+    var list = Array.isArray(rawFolders) ? rawFolders : [];
+    var byKey = {};
+    var order = [];
+    list.forEach(function (lf) {
+      if (!lf || typeof lf !== 'object') return;
+      var folderName = String(lf.folder_name || lf.folderName || lf.name || '').trim();
+      var uncBase = stripOuterQuotes(lf.unc_base || lf.uncBase || '');
+      if (!folderName && !uncBase) return;
+      var id = String(lf.id || (folderName.toLowerCase() + '|' + uncBase.toLowerCase())).trim();
+      var existing = byKey[id];
+      var linkedAt = String(lf.linked_at || lf.linkedAt || lf.last_synced_at || '').trim();
+      var lastSynced = String(lf.last_synced_at || lf.lastSyncedAt || linkedAt || '').trim();
+      var fileCount = Number(lf.file_count != null ? lf.file_count : lf.fileCount) || 0;
+      if (existing) {
+        if (linkedAt && (!existing.linked_at || linkedAt < existing.linked_at)) existing.linked_at = linkedAt;
+        if (lastSynced && (!existing.last_synced_at || lastSynced >= existing.last_synced_at)) {
+          existing.last_synced_at = lastSynced;
+          if (fileCount > 0) existing.file_count = fileCount;
+        }
+        if (uncBase && !isPlaceholderUncBase(uncBase)) existing.unc_base = uncBase;
+        return;
+      }
+      var entry = {
+        id: id,
+        folder_name: folderName || uncBase,
+        unc_base: uncBase,
+        linked_at: linkedAt,
+        last_synced_at: lastSynced,
+        file_count: fileCount
+      };
+      byKey[id] = entry;
+      order.push(id);
+    });
+    return order.map(function (id) { return byKey[id]; });
+  }
+
+  function normalizeTombstonesMap(rawTombs) {
+    var out = {};
+    function ingestTomb(t, fallbackKey) {
+      if (!t || typeof t !== 'object') return;
+      var rel = String(t.relative_path || '').trim();
+      var sf = String(t.source_folder || '').trim();
+      var th = String(t.file_hash || fallbackKey || '').trim().toLowerCase();
+      if (!th && rel) th = fnv128Hex('tomb|' + normRelKey((sf ? sf + '/' : '') + rel));
+      if (!th) return;
+      var delAt = String(t.deleted_at || t.submitted_at || '').trim();
+      if (out[th] && out[th].deleted_at && (!delAt || out[th].deleted_at > delAt)) return;
+      out[th] = {
+        file_hash: th,
+        relative_path: rel,
+        filename: String(t.filename || '').trim(),
+        title: String(t.title || '').trim(),
+        source_folder: sf,
+        deleted_at: delAt
+      };
+    }
+    if (Array.isArray(rawTombs)) {
+      rawTombs.forEach(function (t) { ingestTomb(t, ''); });
+    } else if (rawTombs && typeof rawTombs === 'object') {
+      Object.keys(rawTombs).forEach(function (k) { ingestTomb(rawTombs[k], k); });
+    }
+    return out;
   }
 
   function normalizeCatalog(rawCatalog) {
@@ -852,6 +951,8 @@
       schema_version: String(src.schema_version || '1.0'),
       generated_at: String(src.generated_at || ''),
       base_unc_path: String(src.base_unc_path || ''),
+      deleted_tombstones: normalizeTombstonesMap(src.deleted_tombstones),
+      linked_folders: normalizeLinkedFolders(src.linked_folders),
       records: recMap
     };
   }
@@ -1494,6 +1595,13 @@
     return s.replace(/\\+/g, '\\').replace(/\\+$/, '').toLowerCase();
   }
 
+  function isRelativePathSuffix(shorterRel, longerRel) {
+    var s = normRelKey(shorterRel);
+    var l = normRelKey(longerRel);
+    if (!s || !l || s === l) return false;
+    return l.length > s.length && l.slice(l.length - s.length - 1) === ('/' + s);
+  }
+
   function isCustomizedTitle(titleStr, record) {
     var t = String(titleStr || '').trim();
     if (!t || t === 'Untitled Presentation') return false;
@@ -1559,6 +1667,13 @@
       ? inc.extracted_text
       : orig.extracted_text;
 
+    var nextUpdatedAt = '';
+    if (orig.updated_at && inc.updated_at) {
+      nextUpdatedAt = orig.updated_at >= inc.updated_at ? orig.updated_at : inc.updated_at;
+    } else {
+      nextUpdatedAt = inc.updated_at || orig.updated_at || '';
+    }
+
     var merged = normalizeRecord({
       file_hash: inc.file_hash || orig.file_hash,
       filename: inc.filename || orig.filename,
@@ -1582,6 +1697,8 @@
       incident_date: pickField('incident_date'),
       review_check: pickField('review_check'),
       thumbnail_data: inc.thumbnail_data || orig.thumbnail_data || '',
+      updated_at: nextUpdatedAt,
+      source_folder: inc.source_folder || orig.source_folder || '',
       status: (orig.status === 'verified' || inc.status === 'verified') ? 'verified' : 'needs_metadata'
     }, inc.file_hash || orig.file_hash);
 
@@ -1598,22 +1715,22 @@
     var base = baseRecordsMap || {};
     var vault = vaultMap || {};
 
-    if (cleanHash && st[cleanHash] && hasCuratedMetadata(st[cleanHash])) {
+    if (cleanHash && st[cleanHash] && hasCuratedMetadata(st[cleanHash]) && !hasDistinctFolderOrigin(cand, st[cleanHash])) {
       return { record: st[cleanHash], reason: 'active_hash', matchedHash: cleanHash };
     }
-    if (cleanHash && base[cleanHash] && hasCuratedMetadata(base[cleanHash])) {
+    if (cleanHash && base[cleanHash] && hasCuratedMetadata(base[cleanHash]) && !hasDistinctFolderOrigin(cand, base[cleanHash])) {
       return { record: base[cleanHash], reason: 'base_hash', matchedHash: cleanHash };
     }
-    if (cleanHash && vault[cleanHash] && hasCuratedMetadata(vault[cleanHash])) {
+    if (cleanHash && vault[cleanHash] && hasCuratedMetadata(vault[cleanHash]) && !hasDistinctFolderOrigin(cand, vault[cleanHash])) {
       return { record: vault[cleanHash], reason: 'vault_hash', matchedHash: cleanHash };
     }
-    if (cleanHash && st[cleanHash]) {
+    if (cleanHash && st[cleanHash] && !hasDistinctFolderOrigin(cand, st[cleanHash])) {
       return { record: st[cleanHash], reason: 'active_hash', matchedHash: cleanHash };
     }
-    if (cleanHash && base[cleanHash]) {
+    if (cleanHash && base[cleanHash] && !hasDistinctFolderOrigin(cand, base[cleanHash])) {
       return { record: base[cleanHash], reason: 'base_hash', matchedHash: cleanHash };
     }
-    if (cleanHash && vault[cleanHash]) {
+    if (cleanHash && vault[cleanHash] && !hasDistinctFolderOrigin(cand, vault[cleanHash])) {
       return { record: vault[cleanHash], reason: 'vault_hash', matchedHash: cleanHash };
     }
 
@@ -1627,6 +1744,7 @@
           var hk = keys[j];
           var r = srcMap[hk];
           if (!r || !hasCuratedMetadata(r)) continue;
+          if (hasDistinctFolderOrigin(cand, r)) continue;
           if (normRelKey(r.relative_path) === candRel) {
             return { record: r, reason: 'relative_path', matchedHash: String(r.file_hash || hk).toLowerCase() };
           }
@@ -1642,6 +1760,7 @@
         Object.keys(srcMap).forEach(function (hk) {
           var r = srcMap[hk];
           if (!r || !hasCuratedMetadata(r)) return;
+          if (hasDistinctFolderOrigin(cand, r)) return;
           var rHash = String(r.file_hash || hk).trim().toLowerCase();
           if (normalizeFilenameKey(r.filename) === candFn && !seenByHash[rHash]) {
             seenByHash[rHash] = true;
@@ -1744,13 +1863,13 @@
     var map = recordMap || {};
     var cleanHash = String(cand.file_hash || '').trim().toLowerCase();
     if (cleanHash) {
-      if (map[cleanHash]) {
+      if (map[cleanHash] && !hasDistinctFolderOrigin(cand, map[cleanHash])) {
         return { record: map[cleanHash], hash: cleanHash, reason: 'hash' };
       }
       var allKeysH = Object.keys(map);
       for (var i = 0; i < allKeysH.length; i += 1) {
         var rH = map[allKeysH[i]];
-        if (rH && String(rH.file_hash || '').trim().toLowerCase() === cleanHash) {
+        if (rH && String(rH.file_hash || '').trim().toLowerCase() === cleanHash && !hasDistinctFolderOrigin(cand, rH)) {
           return { record: rH, hash: allKeysH[i], reason: 'hash' };
         }
       }
@@ -1775,6 +1894,7 @@
       var k = keys[j];
       var r = map[k];
       if (!r || typeof r !== 'object') continue;
+      if (hasDistinctFolderOrigin(cand, r)) continue;
       if (candRel) {
         var rRel = normRelKey(r.relative_path);
         if (rRel && rRel === candRel) {
@@ -1795,7 +1915,30 @@
       }
     }
 
-    return relMatch || uncMatch || null;
+    if (relMatch) return relMatch;
+    if (uncMatch) return uncMatch;
+
+    if (candRel) {
+      var candFn = normalizeFilenameKey(cand.filename || candRel);
+      var suffixMatches = [];
+      for (var m = 0; m < keys.length; m += 1) {
+        var mk = keys[m];
+        var mr = map[mk];
+        if (!mr || typeof mr !== 'object') continue;
+        if (hasDistinctFolderOrigin(cand, mr)) continue;
+        var mrRel = normRelKey(mr.relative_path);
+        if (!mrRel) continue;
+        if (candFn && normalizeFilenameKey(mr.filename || mrRel) !== candFn) continue;
+        if (isRelativePathSuffix(candRel, mrRel) || isRelativePathSuffix(mrRel, candRel)) {
+          suffixMatches.push({ record: mr, hash: mk, reason: 'relative_path_suffix' });
+        }
+      }
+      if (suffixMatches.length === 1) {
+        return suffixMatches[0];
+      }
+    }
+
+    return null;
   }
 
   function deduplicateRecordMap(recordMap, baseRecordsMap) {
@@ -1804,6 +1947,11 @@
     var groups = {};
     var groupOrder = [];
     var entries = Object.keys(src);
+
+    function pathDepth(relStr) {
+      var rk = normRelKey(relStr);
+      return rk ? rk.split('/').filter(Boolean).length : 0;
+    }
 
     for (var i = 0; i < entries.length; i += 1) {
       var rawKey = entries[i];
@@ -1824,23 +1972,145 @@
         groups[groupKey] = [];
         groupOrder.push(groupKey);
       }
-      groups[groupKey].push({ key: rawKey, hash: keyHash, rec: norm });
+      groups[groupKey].push({ key: rawKey, hash: keyHash, rec: norm, depth: pathDepth(norm.relative_path) });
     }
 
-    function keeperPriority(item) {
-      var inBase = Boolean(base[item.hash]) ? 1000 : 0;
-      var verified = item.rec.status === 'verified' ? 400 : 0;
-      var curated = hasCuratedMetadata(item.rec) ? 100 : 0;
+    function keeperPriority(item, includeDepth) {
+      var inBase = Boolean(base[item.hash]) ? 100000 : 0;
+      var verified = item.rec.status === 'verified' ? 40000 : 0;
+      var curated = hasCuratedMetadata(item.rec) ? 10000 : 0;
+      var depthScore = includeDepth ? (Math.min(20, item.depth || 0) * 200) : 0;
       var textLen = Math.min(99, flattenExtractedText(item.rec.extracted_text).length);
-      return inBase + verified + curated + textLen;
+      return inBase + verified + curated + depthScore + textLen;
     }
 
-    var deduped = {};
+    var pass1 = {};
+    var pass1Order = [];
     var removedHashes = [];
     var mergedInto = {};
 
     groupOrder.forEach(function (gk) {
       var list = groups[gk];
+      if (!list || !list.length) return;
+      var subBuckets = [];
+      list.forEach(function (it) {
+        var targetBucket = null;
+        for (var bi = 0; bi < subBuckets.length; bi += 1) {
+          var bList = subBuckets[bi];
+          var incompatible = bList.some(function (existingIt) {
+            return hasDistinctFolderOrigin(it.rec, existingIt.rec);
+          });
+          if (!incompatible) {
+            targetBucket = bList;
+            break;
+          }
+        }
+        if (targetBucket) targetBucket.push(it);
+        else subBuckets.push([it]);
+      });
+
+      subBuckets.forEach(function (subList) {
+        if (subList.length === 1) {
+          pass1[subList[0].hash] = subList[0];
+          pass1Order.push(subList[0].hash);
+          return;
+        }
+
+        var sortedForKeeper = subList.slice().sort(function (a, b) {
+          var diff = keeperPriority(b, false) - keeperPriority(a, false);
+          if (diff !== 0) return diff;
+          return String(b.rec.modified_date || '').localeCompare(String(a.rec.modified_date || ''));
+        });
+        var keeperHash = sortedForKeeper[0].hash;
+        var accRec = sortedForKeeper[0].rec;
+
+        for (var m = 1; m < sortedForKeeper.length; m += 1) {
+          var other = sortedForKeeper[m];
+          accRec = mergePreservingMetadata(accRec, Object.assign({}, other.rec, { file_hash: keeperHash })).record;
+          if (other.hash !== keeperHash) {
+            removedHashes.push(other.hash);
+            mergedInto[other.hash] = keeperHash;
+          }
+        }
+        accRec.file_hash = keeperHash;
+        var normAcc = normalizeRecord(accRec, keeperHash);
+        pass1[keeperHash] = { key: keeperHash, hash: keeperHash, rec: normAcc, depth: pathDepth(normAcc.relative_path) };
+        pass1Order.push(keeperHash);
+      });
+    });
+
+    // Pass 2: Collapse unambiguous path-suffix duplicates (e.g. Deck.pptx vs FA/Deck.pptx vs Root/FA/Deck.pptx)
+    var byFilename = {};
+    pass1Order.forEach(function (h) {
+      var item = pass1[h];
+      if (!item || !item.rec) return;
+      var fn = normalizeFilenameKey(item.rec.filename || item.rec.relative_path);
+      if (!fn) return;
+      if (!byFilename[fn]) byFilename[fn] = [];
+      byFilename[fn].push(item);
+    });
+
+    var suffixParent = {};
+    Object.keys(byFilename).forEach(function (fn) {
+      var bucket = byFilename[fn];
+      if (!bucket || bucket.length < 2) return;
+      bucket.sort(function (a, b) { return a.depth - b.depth; });
+      for (var bi = 0; bi < bucket.length; bi += 1) {
+        var curItem = bucket[bi];
+        var curRel = normRelKey(curItem.rec.relative_path);
+        if (!curRel) continue;
+        var deeper = [];
+        for (var bj = 0; bj < bucket.length; bj += 1) {
+          if (bi === bj) continue;
+          var candItem = bucket[bj];
+          if (hasDistinctFolderOrigin(curItem.rec, candItem.rec)) continue;
+          if (isRelativePathSuffix(curRel, candItem.rec.relative_path)) {
+            deeper.push(candItem);
+          }
+        }
+        if (!deeper.length) continue;
+        var maximalTargets = deeper.filter(function (dItem) {
+          return !deeper.some(function (otherD) {
+            return otherD.hash !== dItem.hash && isRelativePathSuffix(dItem.rec.relative_path, otherD.rec.relative_path);
+          });
+        });
+        if (maximalTargets.length === 1) {
+          suffixParent[curItem.hash] = maximalTargets[0].hash;
+        } else if (maximalTargets.length > 1 && curItem.rec.modified_date) {
+          var dateMatches = maximalTargets.filter(function (dItem) {
+            return dItem.rec.modified_date && dItem.rec.modified_date === curItem.rec.modified_date;
+          });
+          if (dateMatches.length === 1) {
+            suffixParent[curItem.hash] = dateMatches[0].hash;
+          }
+        }
+      }
+    });
+
+    function resolveClusterRoot(h) {
+      var cur = h;
+      var guard = 0;
+      while (suffixParent[cur] && guard < 32) {
+        cur = suffixParent[cur];
+        guard += 1;
+      }
+      return cur;
+    }
+
+    var clusters = {};
+    var clusterOrder = [];
+    pass1Order.forEach(function (h) {
+      var rootHash = resolveClusterRoot(h);
+      if (!clusters[rootHash]) {
+        clusters[rootHash] = [];
+        clusterOrder.push(rootHash);
+      }
+      clusters[rootHash].push(pass1[h]);
+    });
+
+    var deduped = {};
+    clusterOrder.forEach(function (ck) {
+      var list = clusters[ck];
       if (!list || !list.length) return;
       if (list.length === 1) {
         deduped[list[0].hash] = list[0].rec;
@@ -1848,23 +2118,49 @@
       }
 
       var sortedForKeeper = list.slice().sort(function (a, b) {
-        var diff = keeperPriority(b) - keeperPriority(a);
+        var diff = keeperPriority(b, true) - keeperPriority(a, true);
         if (diff !== 0) return diff;
         return String(b.rec.modified_date || '').localeCompare(String(a.rec.modified_date || ''));
       });
       var keeperHash = sortedForKeeper[0].hash;
       var accRec = sortedForKeeper[0].rec;
 
-      for (var m = 1; m < sortedForKeeper.length; m += 1) {
-        var other = sortedForKeeper[m];
-        accRec = mergePreservingMetadata(accRec, Object.assign({}, other.rec, { file_hash: keeperHash })).record;
-        if (other.hash !== keeperHash) {
-          removedHashes.push(other.hash);
-          mergedInto[other.hash] = keeperHash;
+      var sortedByDepth = list.slice().sort(function (a, b) {
+        if (b.depth !== a.depth) return b.depth - a.depth;
+        return String(b.rec.modified_date || '').localeCompare(String(a.rec.modified_date || ''));
+      });
+      var deepestItem = sortedByDepth[0];
+
+      for (var k = 1; k < sortedForKeeper.length; k += 1) {
+        var otherItem = sortedForKeeper[k];
+        accRec = mergePreservingMetadata(accRec, Object.assign({}, otherItem.rec, { file_hash: keeperHash })).record;
+        if (otherItem.hash !== keeperHash) {
+          removedHashes.push(otherItem.hash);
+          mergedInto[otherItem.hash] = keeperHash;
+        }
+      }
+
+      var keeperBaseRec = base[keeperHash];
+      var keeperBaseHasSubdir = keeperBaseRec && normRelKey(keeperBaseRec.relative_path).indexOf('/') !== -1;
+      if (!keeperBaseHasSubdir && deepestItem && deepestItem.rec && deepestItem.rec.relative_path) {
+        accRec.relative_path = deepestItem.rec.relative_path;
+        if (deepestItem.rec.unc_path) {
+          accRec.unc_path = deepestItem.rec.unc_path;
         }
       }
       accRec.file_hash = keeperHash;
       deduped[keeperHash] = normalizeRecord(accRec, keeperHash);
+    });
+
+    // Ensure transitive mergedInto pointers resolve directly to final keeper hashes
+    Object.keys(mergedInto).forEach(function (dupH) {
+      var target = mergedInto[dupH];
+      var guard = 0;
+      while (mergedInto[target] && mergedInto[target] !== target && guard < 32) {
+        target = mergedInto[target];
+        guard += 1;
+      }
+      mergedInto[dupH] = target;
     });
 
     return {
@@ -1934,7 +2230,7 @@
 
   function buildPortableCatalogJs(stateMap, options) {
     var opts = options || {};
-    var exportedAt = String(opts.exportedAt || new Date().toISOString());
+    var exportedAt = String(opts.exportedAt || opts.generatedAt || new Date().toISOString());
     var recMap = {};
     var list = Array.isArray(stateMap)
       ? stateMap
@@ -1945,12 +2241,27 @@
       if (norm.file_hash) recMap[norm.file_hash] = norm;
     });
     var catalogObj = {
-      schema_version: '1.0',
+      schema_version: String(opts.schema_version || opts.schemaVersion || '1.0'),
       generated_at: exportedAt,
-      base_unc_path: String(opts.baseUncPath || '').trim(),
-      records: recMap
+      base_unc_path: String(opts.baseUncPath || opts.base_unc_path || '').trim()
     };
-    return '/* Exported from Lessons Learned Knowledge Base on ' + exportedAt + ' */\nwindow.LESSONS_CATALOG = ' + JSON.stringify(catalogObj, null, 2) + ';\n';
+    if (opts.stats && typeof opts.stats === 'object') {
+      catalogObj.stats = opts.stats;
+    }
+    var rawTombs = opts.deleted_tombstones || opts.deletedTombstones;
+    if (rawTombs && typeof rawTombs === 'object') {
+      catalogObj.deleted_tombstones = normalizeTombstonesMap(rawTombs);
+    }
+    var rawLinked = opts.linked_folders || opts.linkedFolders;
+    if (Array.isArray(rawLinked)) {
+      catalogObj.linked_folders = normalizeLinkedFolders(rawLinked);
+    }
+    catalogObj.records = recMap;
+    var safeJson = JSON.stringify(catalogObj, null, 2)
+      .replace(/<\//g, '<\\/')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    return '/* Exported from Lessons Learned Knowledge Base on ' + exportedAt + ' */\nwindow.LESSONS_CATALOG = ' + safeJson + ';\n';
   }
 
   function parseCatalogBackupPayload(rawText) {
@@ -2024,6 +2335,23 @@
           }
         });
       }
+
+      var deletedTombstones = {};
+      if (parsed.deleted_tombstones && typeof parsed.deleted_tombstones === 'object' && !Array.isArray(parsed.deleted_tombstones)) {
+        Object.keys(parsed.deleted_tombstones).forEach(function (k) {
+          var t = parsed.deleted_tombstones[k];
+          if (!t || typeof t !== 'object') return;
+          var th = String(t.file_hash || k || '').trim().toLowerCase();
+          if (!th) return;
+          deletedTombstones[th] = {
+            file_hash: th,
+            relative_path: String(t.relative_path || '').trim(),
+            filename: String(t.filename || '').trim(),
+            title: String(t.title || '').trim(),
+            deleted_at: String(t.deleted_at || '').trim()
+          };
+        });
+      }
     } else {
       throw new Error('Unsupported backup payload format.');
     }
@@ -2037,7 +2365,1204 @@
       base_unc_path: baseUncPath,
       records: records,
       metadata_vault: vault,
-      deleted_archive: deletedArchive
+      deleted_archive: deletedArchive,
+      deleted_tombstones: deletedTombstones || {}
+    };
+  }
+
+  function extractTimestampFromFilename(filename) {
+    var m = /(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(String(filename || ''));
+    if (!m) return '';
+    return m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] + 'Z';
+  }
+
+  function extractSharedFolderEntriesFromFileList(files) {
+    var arr = Array.prototype.slice.call(files || []);
+    var candidates = [];
+    arr.forEach(function (f) {
+      if (!f || !f.name || f.name.charAt(0) === '.' || f.name.indexOf('~$') === 0) return;
+      var rawRel = String(f.webkitRelativePath || f.name).replace(/\\/g, '/').replace(/^[a-zA-Z]:\/+/, '').replace(/^\/+/, '');
+      var segs = rawRel.split('/').filter(Boolean);
+      if (!segs.length) return;
+      candidates.push({ file: f, segs: segs });
+    });
+
+    if (!candidates.length) {
+      return {
+        folderName: '',
+        presentations: [],
+        catalogFiles: [],
+        contributionFiles: []
+      };
+    }
+
+    var canStripRoot = candidates.every(function (c) { return c.segs.length >= 2; })
+      && candidates.every(function (c) { return c.segs[0] === candidates[0].segs[0]; });
+    var folderName = canStripRoot ? candidates[0].segs[0] : '';
+
+    var presentations = [];
+    var catalogFiles = [];
+    var contributionFiles = [];
+
+    candidates.forEach(function (c) {
+      var relSegs = canStripRoot ? c.segs.slice(1) : c.segs;
+      if (!relSegs.length) return;
+      var relPath = relSegs.join('/');
+      var relLow = relPath.toLowerCase();
+
+      if (relSegs.length === 2 && relSegs[0].toLowerCase() === '_contributions' && /\.json$/i.test(relSegs[1]) && !isIgnoredSegment(relSegs[1])) {
+        contributionFiles.push({
+          relPath: relPath,
+          filename: c.file.name,
+          file: c.file
+        });
+        return;
+      }
+
+      var catPriority = 0;
+      if (relLow === 'lessons_catalog.json') catPriority = 1;
+      else if (relLow === 'lessons_catalog.js') catPriority = 2;
+      else if (relLow === 'data/lessons_catalog_ai.json') catPriority = 3;
+      else if (relLow === 'data/lessons_catalog.js') catPriority = 4;
+
+      if (catPriority > 0) {
+        catalogFiles.push({
+          relPath: relPath,
+          priority: catPriority,
+          file: c.file
+        });
+        return;
+      }
+
+      if (relSegs.slice(0, -1).some(isIgnoredSegment)) return;
+      if (SUPPORTED_EXT_RE.test(c.file.name)) {
+        presentations.push({
+          relPath: relPath,
+          file: c.file
+        });
+      }
+    });
+
+    catalogFiles.sort(function (a, b) { return a.priority - b.priority; });
+    contributionFiles.sort(function (a, b) { return a.relPath.localeCompare(b.relPath); });
+
+    return {
+      folderName: folderName,
+      presentations: presentations,
+      catalogFiles: catalogFiles,
+      contributionFiles: contributionFiles
+    };
+  }
+
+  function parseSharedCatalogPayload(rawText) {
+    var txt = String(rawText || '').replace(/^\uFEFF/, '').trim();
+    if (!txt) {
+      return { ok: false, error: 'Empty shared catalog file.' };
+    }
+
+    var body = txt;
+    if (!/^[\[{]/.test(body)) {
+      body = body
+        .replace(/^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\r\n]*[\r\n]+\s*)*/g, '')
+        .replace(/^(?:window|globalThis|self)\.LESSONS_CATALOG\s*=\s*/i, '')
+        .replace(/;\s*(?:\/\/[^\r\n]*|\/\*[\s\S]*?\*\/\s*)?$/g, '')
+        .trim();
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch (_err) {
+      return { ok: false, error: 'Could not parse shared catalog JSON.' };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'Unsupported shared catalog format.' };
+    }
+    if (Array.isArray(parsed)) {
+      parsed = { records: parsed };
+    }
+
+    var records = {};
+    function ingest(raw, fallbackHash) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      var norm = normalizeRecord(raw, fallbackHash);
+      if (norm.file_hash) records[norm.file_hash] = norm;
+    }
+
+    if (parsed.records && typeof parsed.records === 'object') {
+      if (Array.isArray(parsed.records)) {
+        parsed.records.forEach(function (item) { ingest(item, ''); });
+      } else {
+        Object.keys(parsed.records).forEach(function (k) { ingest(parsed.records[k], k); });
+      }
+    } else if (parsed.file_hash) {
+      ingest(parsed, parsed.file_hash);
+    }
+
+    var tombstones = {};
+    function ingestTombstone(t, fallbackHash) {
+      if (!t || typeof t !== 'object') return;
+      var th = String(t.file_hash || fallbackHash || '').trim().toLowerCase();
+      var tRel = String(t.relative_path || '').trim();
+      if (!th && tRel) th = fnv128Hex('tomb|' + normRelKey(tRel));
+      if (!th) return;
+      tombstones[th] = {
+        file_hash: th,
+        relative_path: tRel,
+        filename: String(t.filename || '').trim(),
+        title: String(t.title || '').trim(),
+        deleted_at: String(t.deleted_at || '').trim()
+      };
+    }
+
+    if (parsed.deleted_tombstones && typeof parsed.deleted_tombstones === 'object') {
+      if (Array.isArray(parsed.deleted_tombstones)) {
+        parsed.deleted_tombstones.forEach(function (t) { ingestTombstone(t, ''); });
+      } else {
+        Object.keys(parsed.deleted_tombstones).forEach(function (k) { ingestTombstone(parsed.deleted_tombstones[k], k); });
+      }
+    }
+
+    return {
+      ok: true,
+      sync_format: String(parsed.sync_format || '').trim(),
+      generated_at: String(parsed.generated_at || parsed.exported_at || '').trim(),
+      folder_name: String(parsed.folder_name || '').trim(),
+      base_unc_path: String(parsed.base_unc_path || '').trim(),
+      records: records,
+      deleted_tombstones: tombstones
+    };
+  }
+
+  function parseSharedContributionFile(rawText, meta) {
+    var m = meta || {};
+    var filename = String(m.filename || '').trim();
+    var txt = String(rawText || '').replace(/^\uFEFF/, '').trim();
+    if (!txt) {
+      return { ok: false, filename: filename, timestamp: '', ops: [], error: 'Empty contribution file.' };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(txt);
+    } catch (_err) {
+      return { ok: false, filename: filename, timestamp: '', ops: [], error: 'Malformed JSON in contribution file.' };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, filename: filename, timestamp: '', ops: [], error: 'Contribution root is not an object or array.' };
+    }
+
+    var baseTs = String(
+      (!Array.isArray(parsed) && (parsed.submitted_at || parsed.deleted_at || parsed.updated_at)) ||
+      m.lastModifiedIso ||
+      extractTimestampFromFilename(filename) ||
+      ''
+    ).trim();
+
+    var ops = [];
+
+    function collectProvidedFields(rawObj) {
+      var pf = {};
+      if (!rawObj || typeof rawObj !== 'object') return pf;
+      Object.keys(rawObj).forEach(function (k) {
+        pf[k] = true;
+      });
+      return pf;
+    }
+
+    function pushDeleteOp(item, fallbackTs) {
+      if (!item || typeof item !== 'object') return;
+      var h = String(item.file_hash || '').trim().toLowerCase();
+      var rel = String(item.relative_path || '').trim();
+      var fn = String(item.filename || '').trim();
+      if (!h && !rel && !fn) return;
+      ops.push({
+        type: 'delete',
+        timestamp: String(item.deleted_at || item.submitted_at || fallbackTs || '').trim(),
+        file_hash: h,
+        relative_path: rel,
+        filename: fn,
+        title: String(item.title || fn || h.slice(0, 8)).trim()
+      });
+    }
+
+    function pushRecordOp(opType, rawObj, fallbackHash, fallbackTs) {
+      if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return;
+      var h = String(rawObj.file_hash || fallbackHash || '').trim().toLowerCase();
+      var rel = String(rawObj.relative_path || '').trim();
+      var fn = String(rawObj.filename || '').trim();
+      if (!h && !rel && !fn) return;
+      var ts = String(rawObj.updated_at || rawObj.submitted_at || fallbackTs || '').trim();
+      var norm = normalizeRecord(Object.assign({}, rawObj, { updated_at: ts }), h || fallbackHash);
+      if (!norm.file_hash && (rel || fn)) {
+        norm.file_hash = fnv128Hex('contrib|' + normRelKey(rel || fn));
+      }
+      if (!norm.file_hash) return;
+      ops.push({
+        type: opType,
+        timestamp: ts,
+        record: norm,
+        providedFields: collectProvidedFields(rawObj)
+      });
+    }
+
+    if (Array.isArray(parsed)) {
+      parsed.forEach(function (entry) {
+        if (!entry || typeof entry !== 'object') return;
+        if (entry.action === 'delete') {
+          if (Array.isArray(entry.deleted)) entry.deleted.forEach(function (d) { pushDeleteOp(d, baseTs); });
+          else pushDeleteOp(entry, baseTs);
+        } else {
+          pushRecordOp(entry.action === 'restore' ? 'restore' : 'upsert', entry, '', baseTs);
+        }
+      });
+    } else if (parsed.action === 'delete') {
+      if (Array.isArray(parsed.deleted)) {
+        parsed.deleted.forEach(function (d) { pushDeleteOp(d, baseTs); });
+      } else {
+        pushDeleteOp(parsed, baseTs);
+      }
+    } else if (parsed.action === 'restore') {
+      if (parsed.records && typeof parsed.records === 'object') {
+        if (Array.isArray(parsed.records)) {
+          parsed.records.forEach(function (item) { pushRecordOp('restore', item, '', baseTs); });
+        } else {
+          Object.keys(parsed.records).forEach(function (k) { pushRecordOp('restore', parsed.records[k], k, baseTs); });
+        }
+      } else {
+        pushRecordOp('restore', parsed, parsed.file_hash, baseTs);
+      }
+    } else if (parsed.records && typeof parsed.records === 'object') {
+      if (Array.isArray(parsed.records)) {
+        parsed.records.forEach(function (item) { pushRecordOp('upsert', item, '', baseTs); });
+      } else {
+        Object.keys(parsed.records).forEach(function (k) { pushRecordOp('upsert', parsed.records[k], k, baseTs); });
+      }
+    } else {
+      pushRecordOp('upsert', parsed, parsed.file_hash, baseTs);
+    }
+
+    return {
+      ok: true,
+      filename: filename,
+      timestamp: baseTs,
+      ops: ops
+    };
+  }
+
+  function buildDeleteContributionPayload(recordsList, dateObj) {
+    var d = dateObj instanceof Date ? dateObj : new Date();
+    var iso = d.toISOString();
+    var list = Array.isArray(recordsList) ? recordsList : [recordsList];
+    var deleted = [];
+    list.forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      var norm = normalizeRecord(r, r.file_hash);
+      if (!norm.file_hash && !norm.relative_path && !norm.filename) return;
+      deleted.push({
+        file_hash: norm.file_hash,
+        relative_path: norm.relative_path,
+        filename: norm.filename,
+        title: norm.title,
+        deleted_at: iso
+      });
+    });
+    return {
+      schema_version: '1.0',
+      action: 'delete',
+      submitted_at: iso,
+      deleted_at: iso,
+      deleted: deleted
+    };
+  }
+
+  function buildRestoreContributionPayload(recordsList, dateObj) {
+    var d = dateObj instanceof Date ? dateObj : new Date();
+    var iso = d.toISOString();
+    var list = Array.isArray(recordsList) ? recordsList : [recordsList];
+    var recMap = {};
+    list.forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      var norm = normalizeRecord(Object.assign({}, r, { updated_at: iso }), r.file_hash);
+      if (norm.file_hash) recMap[norm.file_hash] = norm;
+    });
+    return {
+      schema_version: '1.0',
+      action: 'restore',
+      submitted_at: iso,
+      records: recMap
+    };
+  }
+
+  function buildSharedCatalogJsonPayload(stateMap, options) {
+    var opts = options || {};
+    var exportedAt = String(opts.generatedAt || opts.exportedAt || new Date().toISOString());
+    var rawMap = {};
+    var list = Array.isArray(stateMap)
+      ? stateMap
+      : Object.keys(stateMap || {}).map(function (k) { return stateMap[k]; });
+    list.forEach(function (item) {
+      if (!item || typeof item !== 'object') return;
+      var norm = normalizeRecord(item, item.file_hash);
+      if (norm.file_hash) rawMap[norm.file_hash] = norm;
+    });
+    var deduped = deduplicateRecordMap(rawMap, {}).records;
+    var keys = Object.keys(deduped).sort();
+    var recordsOut = {};
+    var verifiedCount = 0;
+    var needsCount = 0;
+    keys.forEach(function (h) {
+      var rec = deduped[h];
+      recordsOut[h] = rec;
+      if (rec.status === 'verified') verifiedCount += 1;
+      else needsCount += 1;
+    });
+
+    var tombstonesOut = {};
+    Object.keys(opts.tombstones || {}).sort().forEach(function (th) {
+      var t = opts.tombstones[th];
+      if (!t || typeof t !== 'object') return;
+      var cleanTh = String(t.file_hash || th || '').trim().toLowerCase();
+      if (!cleanTh) return;
+      tombstonesOut[cleanTh] = {
+        file_hash: cleanTh,
+        relative_path: String(t.relative_path || '').trim(),
+        filename: String(t.filename || '').trim(),
+        title: String(t.title || '').trim(),
+        source_folder: String(t.source_folder || '').trim(),
+        deleted_at: String(t.deleted_at || '').trim()
+      };
+    });
+
+    return {
+      schema_version: '2.0',
+      sync_format: 'dla_shared_folder_catalog',
+      generated_at: exportedAt,
+      folder_name: String(opts.folderName || '').trim(),
+      base_unc_path: String(opts.baseUncPath || '').trim(),
+      stats: {
+        total: keys.length,
+        verified: verifiedCount,
+        needs_metadata: needsCount
+      },
+      deleted_tombstones: tombstonesOut,
+      records: recordsOut
+    };
+  }
+
+  function isRecordSuppressedByTombstone(candidate, tombstonesMap) {
+    if (!candidate || !tombstonesMap || typeof tombstonesMap !== 'object') return null;
+    var candHash = String(candidate.file_hash || '').trim().toLowerCase();
+    var candRel = normRelKey(candidate.relative_path);
+    var candUpdated = String(candidate.updated_at || '').trim();
+    var hit = null;
+
+    if (candHash && tombstonesMap[candHash] && !hasDistinctFolderOrigin(candidate, tombstonesMap[candHash])) {
+      hit = tombstonesMap[candHash];
+    } else if (candRel) {
+      var tKeys = Object.keys(tombstonesMap);
+      for (var i = 0; i < tKeys.length; i += 1) {
+        var t = tombstonesMap[tKeys[i]];
+        if (!t) continue;
+        if (hasDistinctFolderOrigin(candidate, t)) continue;
+        if (t.relative_path && normRelKey(t.relative_path) === candRel) {
+          hit = t;
+          break;
+        }
+      }
+    }
+    if (!hit) return null;
+    if (candUpdated && hit.deleted_at && candUpdated > hit.deleted_at) {
+      return null;
+    }
+    return hit;
+  }
+
+  function mergeSharedFolderCatalog(inputs) {
+    var inp = inputs || {};
+    var parsedCatalog = null;
+    var hadSharedCatalog = false;
+    if (typeof inp.sharedCatalog === 'string') {
+      var pCat = parseSharedCatalogPayload(inp.sharedCatalog);
+      if (pCat.ok) {
+        parsedCatalog = pCat;
+        hadSharedCatalog = true;
+      }
+    } else if (inp.sharedCatalog && typeof inp.sharedCatalog === 'object') {
+      if (inp.sharedCatalog.ok === false) {
+        parsedCatalog = null;
+        hadSharedCatalog = false;
+      } else {
+        parsedCatalog = {
+          ok: true,
+          base_unc_path: String(inp.sharedCatalog.base_unc_path || '').trim(),
+          records: inp.sharedCatalog.records || {},
+          deleted_tombstones: inp.sharedCatalog.deleted_tombstones || {}
+        };
+        hadSharedCatalog = true;
+      }
+    }
+
+    var mergedRecords = {};
+    var tombstones = {};
+    if (parsedCatalog) {
+      Object.keys(parsedCatalog.records || {}).forEach(function (k) {
+        var norm = normalizeRecord(parsedCatalog.records[k], k);
+        if (norm.file_hash) mergedRecords[norm.file_hash] = norm;
+      });
+      Object.keys(parsedCatalog.deleted_tombstones || {}).forEach(function (tk) {
+        var t = parsedCatalog.deleted_tombstones[tk];
+        if (!t || typeof t !== 'object') return;
+        var cleanTk = String(t.file_hash || tk || '').trim().toLowerCase();
+        if (!cleanTk) return;
+        tombstones[cleanTk] = {
+          file_hash: cleanTk,
+          relative_path: String(t.relative_path || '').trim(),
+          filename: String(t.filename || '').trim(),
+          title: String(t.title || '').trim(),
+          deleted_at: String(t.deleted_at || '').trim()
+        };
+      });
+    }
+
+    var effectiveUncBase = '';
+    if (inp.uncBase && !isPlaceholderUncBase(inp.uncBase)) {
+      effectiveUncBase = String(inp.uncBase).trim();
+    } else if (parsedCatalog && parsedCatalog.base_unc_path && !isPlaceholderUncBase(parsedCatalog.base_unc_path)) {
+      effectiveUncBase = parsedCatalog.base_unc_path;
+    } else {
+      effectiveUncBase = String(inp.uncBase || (parsedCatalog && parsedCatalog.base_unc_path) || '').trim();
+    }
+
+    var stats = {
+      contributionsParsed: 0,
+      contributionsSkipped: 0,
+      contributionsApplied: 0,
+      newOnDisk: 0,
+      matchedOnDisk: 0,
+      pathUpdatedOnDisk: 0,
+      rescuedLocalMeta: 0,
+      suppressedDeleted: 0,
+      tombstonesCreated: 0,
+      tombstonesCleared: 0,
+      duplicatesCollapsed: 0
+    };
+
+    var parsedContribs = [];
+    (inp.contributionFiles || []).forEach(function (cf) {
+      if (!cf) return;
+      if (typeof cf.ok === 'boolean' && Array.isArray(cf.ops)) {
+        if (cf.ok) {
+          parsedContribs.push(cf);
+          stats.contributionsParsed += 1;
+        } else {
+          stats.contributionsSkipped += 1;
+        }
+        return;
+      }
+      var res = parseSharedContributionFile(cf.text != null ? cf.text : cf, {
+        filename: cf.filename || cf.name || '',
+        lastModifiedIso: cf.lastModifiedIso || ''
+      });
+      if (res.ok && res.ops.length) {
+        parsedContribs.push(res);
+        stats.contributionsParsed += 1;
+      } else {
+        stats.contributionsSkipped += 1;
+      }
+    });
+
+    parsedContribs.sort(function (a, b) {
+      var ta = String(a.timestamp || '');
+      var tb = String(b.timestamp || '');
+      if (ta !== tb) return ta.localeCompare(tb);
+      return String(a.filename || '').localeCompare(String(b.filename || ''));
+    });
+
+    function findRecordInMerged(cand) {
+      var hit = findExistingRecordMatch(cand, mergedRecords);
+      if (hit) return hit;
+      var candFn = normalizeFilenameKey((cand && (cand.filename || cand.relative_path)) || '');
+      if (!candFn) return null;
+      var fnHits = [];
+      Object.keys(mergedRecords).forEach(function (hk) {
+        var r = mergedRecords[hk];
+        if (r && normalizeFilenameKey(r.filename || r.relative_path) === candFn) {
+          fnHits.push({ hash: hk, record: r, reason: 'filename' });
+        }
+      });
+      return fnHits.length === 1 ? fnHits[0] : null;
+    }
+
+    function applyContributionToExisting(existingRec, op) {
+      var orig = normalizeRecord(existingRec, existingRec.file_hash);
+      var inc = normalizeRecord(op.record, orig.file_hash);
+      var opTs = String(op.timestamp || inc.updated_at || '').trim();
+      var origTs = String(orig.updated_at || '').trim();
+
+      if (op.type === 'upsert' && hasCuratedMetadata(orig) && !hasCuratedMetadata(inc)) {
+        return mergePreservingMetadata(orig, Object.assign({}, inc, { file_hash: orig.file_hash })).record;
+      }
+
+      var hasFieldMap = op.providedFields && Object.keys(op.providedFields).length > 0;
+      function hasKey(fieldName) {
+        return !hasFieldMap || Boolean(op.providedFields[fieldName]);
+      }
+
+      if (!origTs || !opTs || opTs >= origTs) {
+        var nextTitle = orig.title;
+        if (hasKey('title') && inc.title) {
+          if (isCustomizedTitle(inc.title, inc) || !isCustomizedTitle(orig.title, orig)) {
+            nextTitle = inc.title;
+          }
+        }
+        var nextStatus = orig.status;
+        if (hasKey('status')) {
+          nextStatus = inc.status;
+        } else if (op.type === 'restore' && hasCuratedMetadata(inc)) {
+          nextStatus = inc.status;
+        }
+
+        var patched = normalizeRecord({
+          file_hash: orig.file_hash,
+          filename: (hasKey('filename') && inc.filename) ? inc.filename : orig.filename,
+          relative_path: (hasKey('relative_path') && inc.relative_path) ? inc.relative_path : orig.relative_path,
+          unc_path: (hasKey('unc_path') && inc.unc_path) ? inc.unc_path : orig.unc_path,
+          file_type: inc.file_type || orig.file_type,
+          modified_date: inc.modified_date || orig.modified_date,
+          extracted_text: (inc.extracted_text && inc.extracted_text.length) ? inc.extracted_text : orig.extracted_text,
+          title: nextTitle,
+          category: hasKey('category') ? inc.category : orig.category,
+          program_or_system: hasKey('program_or_system') ? inc.program_or_system : orig.program_or_system,
+          topic_or_component: hasKey('topic_or_component') ? inc.topic_or_component : orig.topic_or_component,
+          root_cause: hasKey('root_cause') ? inc.root_cause : orig.root_cause,
+          key_takeaway: hasKey('key_takeaway') ? inc.key_takeaway : orig.key_takeaway,
+          ai_summary: hasKey('ai_summary') ? inc.ai_summary : orig.ai_summary,
+          tags: hasKey('tags') ? inc.tags : orig.tags,
+          contributor: hasKey('contributor') ? inc.contributor : orig.contributor,
+          severity: hasKey('severity') ? inc.severity : orig.severity,
+          lifecycle_phase: hasKey('lifecycle_phase') ? inc.lifecycle_phase : orig.lifecycle_phase,
+          affected_specs: hasKey('affected_specs') ? inc.affected_specs : orig.affected_specs,
+          incident_date: hasKey('incident_date') ? inc.incident_date : orig.incident_date,
+          review_check: hasKey('review_check') ? inc.review_check : orig.review_check,
+          thumbnail_data: inc.thumbnail_data || orig.thumbnail_data || '',
+          updated_at: opTs || origTs,
+          source_folder: inc.source_folder || orig.source_folder || '',
+          status: nextStatus
+        }, orig.file_hash);
+        return patched;
+      }
+
+      // Older contribution compared to snapshot: backfill empty fields only, preserve newer snapshot values
+      return normalizeRecord({
+        file_hash: orig.file_hash,
+        filename: orig.filename || inc.filename,
+        relative_path: orig.relative_path || inc.relative_path,
+        unc_path: orig.unc_path || inc.unc_path,
+        file_type: orig.file_type || inc.file_type,
+        modified_date: orig.modified_date || inc.modified_date,
+        extracted_text: (orig.extracted_text && orig.extracted_text.length) ? orig.extracted_text : inc.extracted_text,
+        title: isCustomizedTitle(orig.title, orig) ? orig.title : (isCustomizedTitle(inc.title, inc) ? inc.title : orig.title),
+        category: orig.category || inc.category,
+        program_or_system: orig.program_or_system || inc.program_or_system,
+        topic_or_component: orig.topic_or_component || inc.topic_or_component,
+        root_cause: orig.root_cause || inc.root_cause,
+        key_takeaway: orig.key_takeaway || inc.key_takeaway,
+        ai_summary: orig.ai_summary || inc.ai_summary,
+        tags: (orig.tags && orig.tags.length) ? orig.tags : inc.tags,
+        contributor: orig.contributor || inc.contributor,
+        severity: orig.severity || inc.severity,
+        lifecycle_phase: orig.lifecycle_phase || inc.lifecycle_phase,
+        affected_specs: (orig.affected_specs && orig.affected_specs.length) ? orig.affected_specs : inc.affected_specs,
+        incident_date: orig.incident_date || inc.incident_date,
+        review_check: orig.review_check || inc.review_check,
+        thumbnail_data: orig.thumbnail_data || inc.thumbnail_data || '',
+        updated_at: origTs,
+        source_folder: orig.source_folder || inc.source_folder || '',
+        status: orig.status === 'verified' ? 'verified' : inc.status
+      }, orig.file_hash);
+    }
+
+    parsedContribs.forEach(function (cf) {
+      cf.ops.forEach(function (op) {
+        if (op.type === 'delete') {
+          var opRel = normRelKey(op.relative_path);
+          var opHash = String(op.file_hash || '').trim().toLowerCase();
+          var targetKeys = [];
+          if (opHash && mergedRecords[opHash]) {
+            targetKeys.push(opHash);
+          }
+          if (opRel) {
+            Object.keys(mergedRecords).forEach(function (mk) {
+              if (targetKeys.indexOf(mk) === -1 && normRelKey(mergedRecords[mk].relative_path) === opRel) {
+                targetKeys.push(mk);
+              }
+            });
+          }
+
+          var blockedByNewerEdit = false;
+          targetKeys.forEach(function (tk) {
+            var exRec = mergedRecords[tk];
+            if (exRec && exRec.updated_at && op.timestamp && op.timestamp < exRec.updated_at) {
+              blockedByNewerEdit = true;
+            }
+          });
+          if (blockedByNewerEdit) return;
+
+          var tombRel = op.relative_path || '';
+          var tombFn = op.filename || '';
+          var tombTitle = op.title || '';
+          var tombHash = opHash;
+          var anyDeleteEffect = false;
+
+          targetKeys.forEach(function (tk) {
+            var ex = mergedRecords[tk];
+            if (ex) {
+              if (!tombRel) tombRel = ex.relative_path || '';
+              if (!tombFn) tombFn = ex.filename || '';
+              if (!tombTitle) tombTitle = ex.title || '';
+              if (!tombHash) tombHash = tk;
+            }
+            delete mergedRecords[tk];
+            anyDeleteEffect = true;
+            tombstones[tk] = {
+              file_hash: tk,
+              relative_path: tombRel,
+              filename: tombFn,
+              title: tombTitle,
+              deleted_at: op.timestamp || ''
+            };
+          });
+
+          if (!targetKeys.length) {
+            var fallbackKey = tombHash || (opRel ? fnv128Hex('tomb|' + opRel) : '');
+            if (fallbackKey) {
+              var prevTomb = tombstones[fallbackKey];
+              if (!prevTomb || (op.timestamp && (!prevTomb.deleted_at || op.timestamp > prevTomb.deleted_at))) {
+                anyDeleteEffect = true;
+                tombstones[fallbackKey] = {
+                  file_hash: fallbackKey,
+                  relative_path: tombRel || (prevTomb && prevTomb.relative_path) || '',
+                  filename: tombFn || (prevTomb && prevTomb.filename) || '',
+                  title: tombTitle || (prevTomb && prevTomb.title) || '',
+                  deleted_at: op.timestamp || (prevTomb && prevTomb.deleted_at) || ''
+                };
+              }
+            }
+          }
+          if (anyDeleteEffect) {
+            stats.tombstonesCreated += 1;
+            stats.contributionsApplied += 1;
+          }
+          return;
+        }
+
+        // upsert or restore
+        var recIn = op.record;
+        if (!recIn) return;
+        var opTimestamp = String(op.timestamp || recIn.updated_at || '').trim();
+        var recHash = String(recIn.file_hash || '').trim().toLowerCase();
+        var recRel = normRelKey(recIn.relative_path);
+
+        var matchingTombKeys = [];
+        var stalePreDelete = false;
+        Object.keys(tombstones).forEach(function (tk) {
+          var t = tombstones[tk];
+          if (!t) return;
+          var hashMatch = Boolean(recHash && tk === recHash);
+          var relMatch = Boolean(recRel && t.relative_path && normRelKey(t.relative_path) === recRel);
+          if (hashMatch || relMatch) {
+            if (op.type !== 'restore' && t.deleted_at && (!opTimestamp || opTimestamp <= t.deleted_at)) {
+              stalePreDelete = true;
+            } else {
+              matchingTombKeys.push(tk);
+            }
+          }
+        });
+        if (stalePreDelete) return;
+
+        matchingTombKeys.forEach(function (tk) {
+          delete tombstones[tk];
+          stats.tombstonesCleared += 1;
+        });
+
+        var hit = findRecordInMerged(recIn);
+        if (hit && hit.record) {
+          var beforeRec = hit.record;
+          var afterRec = applyContributionToExisting(beforeRec, op);
+          mergedRecords[hit.hash] = afterRec;
+          var changedMeta = recordMetadataFingerprint(afterRec) !== recordMetadataFingerprint(beforeRec) ||
+            afterRec.updated_at !== beforeRec.updated_at ||
+            flattenExtractedText(afterRec.extracted_text).length > flattenExtractedText(beforeRec.extracted_text).length;
+          if (changedMeta) {
+            stats.contributionsApplied += 1;
+          }
+        } else if (recIn.filename || recIn.relative_path) {
+          var cleanIns = normalizeRecord(Object.assign({}, recIn, {
+            updated_at: recIn.updated_at || opTimestamp
+          }), recIn.file_hash);
+          mergedRecords[cleanIns.file_hash] = cleanIns;
+          stats.contributionsApplied += 1;
+        }
+      });
+    });
+
+    var matchedByRelPath = {};
+    if (Array.isArray(inp.discoveredFiles)) {
+      var seenDiskRel = {};
+      inp.discoveredFiles.forEach(function (dItem) {
+        if (!dItem || typeof dItem !== 'object') return;
+        var relPath = String(dItem.relPath || dItem.relative_path || dItem.filename || dItem.name || '').trim();
+        var relKey = normRelKey(relPath);
+        if (relKey && seenDiskRel[relKey]) return;
+        if (relKey) seenDiskRel[relKey] = true;
+
+        var filename = String(dItem.filename || dItem.name || relPath.split(/[\\/]/).pop() || '').trim();
+        if (!filename) return;
+        var extMatch = /\.([^.]+)$/.exec(filename);
+        var ext = extMatch ? extMatch[1].toLowerCase() : String(dItem.file_type || '').toLowerCase();
+        var fileModIso = String(
+          dItem.modified_date ||
+          (dItem.lastModified ? new Date(dItem.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : '')
+        ).trim();
+        var candidateHash = computeFastFileId({
+          filename: filename,
+          relative_path: relPath || filename,
+          size: dItem.size,
+          lastModified: dItem.lastModified,
+          modified_ms: dItem.modified_ms
+        }, relPath || filename);
+        var targetUnc = buildUncPath(effectiveUncBase, relPath || filename);
+
+        if (isRecordSuppressedByTombstone({
+          file_hash: candidateHash,
+          relative_path: relPath,
+          filename: filename
+        }, tombstones)) {
+          stats.suppressedDeleted += 1;
+          return;
+        }
+
+        var diskHit = findExistingRecordMatch({
+          file_hash: candidateHash,
+          filename: filename,
+          relative_path: relPath,
+          unc_path: targetUnc
+        }, mergedRecords);
+
+        if (diskHit && diskHit.record) {
+          var existingRec = diskHit.record;
+          if (normRelKey(existingRec.relative_path) !== relKey) {
+            stats.pathUpdatedOnDisk += 1;
+          }
+          mergedRecords[diskHit.hash] = normalizeRecord(Object.assign({}, existingRec, {
+            filename: filename,
+            relative_path: relPath || existingRec.relative_path,
+            unc_path: targetUnc || existingRec.unc_path,
+            file_type: ext || existingRec.file_type,
+            modified_date: fileModIso || existingRec.modified_date
+          }), diskHit.hash);
+          stats.matchedOnDisk += 1;
+          if (relKey) matchedByRelPath[relKey] = diskHit.hash;
+          return;
+        }
+
+        var vaultHit = findExistingMetadataMatch(
+          { file_hash: candidateHash, filename: filename, relative_path: relPath },
+          {},
+          inp.localVault || {},
+          inp.localOverlay || {}
+        );
+        var rescueSource = (vaultHit && vaultHit.record && hasCuratedMetadata(vaultHit.record)) ? vaultHit.record : null;
+
+        var incomingRec = normalizeRecord({
+          file_hash: candidateHash,
+          filename: filename,
+          relative_path: relPath || filename,
+          unc_path: targetUnc,
+          file_type: ext,
+          modified_date: fileModIso,
+          title: cleanTitleFromFilename(filename),
+          status: 'needs_metadata'
+        }, candidateHash);
+
+        var finalRec;
+        if (rescueSource) {
+          var rescued = mergePreservingMetadata(rescueSource, incomingRec).record;
+          finalRec = normalizeRecord(Object.assign({}, rescued, {
+            file_hash: candidateHash,
+            filename: filename,
+            relative_path: relPath || rescued.relative_path,
+            unc_path: targetUnc
+          }), candidateHash);
+          stats.rescuedLocalMeta += 1;
+        } else {
+          finalRec = incomingRec;
+          stats.newOnDisk += 1;
+        }
+
+        mergedRecords[candidateHash] = finalRec;
+        if (relKey) matchedByRelPath[relKey] = candidateHash;
+      });
+    }
+
+    var dedupedRes = deduplicateRecordMap(mergedRecords, {});
+    stats.duplicatesCollapsed = dedupedRes.removedCount;
+    if (dedupedRes.removedCount && dedupedRes.mergedInto) {
+      Object.keys(matchedByRelPath).forEach(function (rk) {
+        var mapped = matchedByRelPath[rk];
+        if (dedupedRes.mergedInto[mapped]) {
+          matchedByRelPath[rk] = dedupedRes.mergedInto[mapped];
+        }
+      });
+    }
+
+    var dirty = Boolean(
+      !hadSharedCatalog ||
+      stats.contributionsApplied > 0 ||
+      stats.newOnDisk > 0 ||
+      stats.rescuedLocalMeta > 0 ||
+      stats.pathUpdatedOnDisk > 0 ||
+      stats.duplicatesCollapsed > 0 ||
+      stats.tombstonesCreated > 0 ||
+      stats.tombstonesCleared > 0
+    );
+
+    return {
+      records: dedupedRes.records,
+      tombstones: tombstones,
+      baseUncPath: effectiveUncBase,
+      stats: stats,
+      dirty: dirty,
+      matchedByRelPath: matchedByRelPath
+    };
+  }
+
+  function mergeSiteBaselineCatalog(currentCatalog, mutation) {
+    var current = normalizeCatalog(currentCatalog);
+    var mut = mutation || {};
+    var action = String(mut.action || 'merge').trim().toLowerCase();
+    var nowIso = String(mut.submitted_at || new Date().toISOString());
+
+    var records = {};
+    Object.keys(current.records || {}).forEach(function (k) {
+      records[k] = current.records[k];
+    });
+    var tombstones = normalizeTombstonesMap(current.deleted_tombstones);
+    var linkedFolders = normalizeLinkedFolders(current.linked_folders);
+    var baseUnc = String(current.base_unc_path || '').trim();
+    if (mut.base_unc_path && !isPlaceholderUncBase(mut.base_unc_path)) {
+      baseUnc = stripOuterQuotes(mut.base_unc_path);
+    } else if (!baseUnc && mut.base_unc_path) {
+      baseUnc = stripOuterQuotes(mut.base_unc_path);
+    }
+
+    function clearMatchingTombstonesFor(cand) {
+      var candHash = String((cand && cand.file_hash) || '').trim().toLowerCase();
+      var candRel = normRelKey((cand && cand.relative_path) || '');
+      Object.keys(tombstones).forEach(function (tk) {
+        var t = tombstones[tk];
+        if (!t) return;
+        if (hasDistinctFolderOrigin(cand, t)) return;
+        var hashMatch = Boolean(candHash && (tk === candHash || String(t.file_hash || '').toLowerCase() === candHash));
+        var relMatch = Boolean(candRel && t.relative_path && normRelKey(t.relative_path) === candRel);
+        if (hashMatch || relMatch) {
+          delete tombstones[tk];
+        }
+      });
+    }
+
+    function pickNonPlaceholderUnc(preferredUnc, fallbackUnc) {
+      var p = String(preferredUnc || '').trim();
+      var f = String(fallbackUnc || '').trim();
+      if (p && !isPlaceholderUncBase(p)) return p;
+      if (f && !isPlaceholderUncBase(f)) return f;
+      return p || f;
+    }
+
+    function mergeSiteRecordPair(existingRec, incomingRec, preferIncomingFields) {
+      var orig = normalizeRecord(existingRec, existingRec.file_hash);
+      var inc = normalizeRecord(incomingRec, orig.file_hash);
+
+      if (!hasCuratedMetadata(inc) && !preferIncomingFields) {
+        var preserved = mergePreservingMetadata(orig, Object.assign({}, inc, { file_hash: orig.file_hash })).record;
+        preserved.unc_path = pickNonPlaceholderUnc(orig.unc_path, inc.unc_path);
+        preserved.source_folder = orig.source_folder || inc.source_folder || '';
+        if (orig.updated_at && (!inc.updated_at || orig.updated_at >= inc.updated_at)) {
+          preserved.updated_at = orig.updated_at;
+        }
+        return preserved;
+      }
+
+      var origTs = String(orig.updated_at || '').trim();
+      var incTs = String(inc.updated_at || '').trim();
+      if (!origTs || !incTs || incTs >= origTs) {
+        var nextTitle = orig.title;
+        if (preferIncomingFields && inc.title) {
+          nextTitle = inc.title;
+        } else if (inc.title && (isCustomizedTitle(inc.title, inc) || !isCustomizedTitle(orig.title, orig))) {
+          nextTitle = inc.title;
+        }
+        return normalizeRecord({
+          file_hash: orig.file_hash,
+          filename: inc.filename || orig.filename,
+          relative_path: (inc.relative_path && inc.relative_path.length >= orig.relative_path.length)
+            ? inc.relative_path
+            : (orig.relative_path || inc.relative_path),
+          unc_path: pickNonPlaceholderUnc(inc.unc_path, orig.unc_path),
+          file_type: inc.file_type || orig.file_type,
+          modified_date: inc.modified_date || orig.modified_date,
+          extracted_text: (inc.extracted_text && inc.extracted_text.length) ? inc.extracted_text : orig.extracted_text,
+          title: nextTitle,
+          category: preferIncomingFields ? inc.category : (inc.category || orig.category),
+          program_or_system: preferIncomingFields ? inc.program_or_system : (inc.program_or_system || orig.program_or_system),
+          topic_or_component: preferIncomingFields ? inc.topic_or_component : (inc.topic_or_component || orig.topic_or_component),
+          root_cause: preferIncomingFields ? inc.root_cause : (inc.root_cause || orig.root_cause),
+          key_takeaway: preferIncomingFields ? inc.key_takeaway : (inc.key_takeaway || orig.key_takeaway),
+          ai_summary: preferIncomingFields ? inc.ai_summary : (inc.ai_summary || orig.ai_summary),
+          tags: preferIncomingFields ? inc.tags : (inc.tags.length ? normalizeTags(orig.tags.concat(inc.tags)) : orig.tags),
+          contributor: preferIncomingFields ? inc.contributor : (inc.contributor || orig.contributor),
+          severity: preferIncomingFields ? inc.severity : (inc.severity || orig.severity),
+          lifecycle_phase: preferIncomingFields ? inc.lifecycle_phase : (inc.lifecycle_phase || orig.lifecycle_phase),
+          affected_specs: preferIncomingFields
+            ? inc.affected_specs
+            : (inc.affected_specs.length ? normalizeAffectedSpecs(orig.affected_specs.concat(inc.affected_specs)) : orig.affected_specs),
+          incident_date: preferIncomingFields ? inc.incident_date : (inc.incident_date || orig.incident_date),
+          review_check: preferIncomingFields ? inc.review_check : (inc.review_check || orig.review_check),
+          thumbnail_data: inc.thumbnail_data || orig.thumbnail_data || '',
+          updated_at: incTs || origTs,
+          source_folder: inc.source_folder || orig.source_folder || '',
+          status: preferIncomingFields
+            ? inc.status
+            : ((inc.status === 'verified' || orig.status === 'verified') ? 'verified' : 'needs_metadata')
+        }, orig.file_hash);
+      }
+
+      // Existing record is newer than incoming; only backfill missing metadata/text/thumb fields
+      var backfilled = mergePreservingMetadata(inc, Object.assign({}, orig, { file_hash: orig.file_hash })).record;
+      backfilled.unc_path = pickNonPlaceholderUnc(orig.unc_path, inc.unc_path);
+      backfilled.source_folder = orig.source_folder || inc.source_folder || '';
+      backfilled.updated_at = origTs;
+      return backfilled;
+    }
+
+    if (action === 'delete') {
+      var delItems = [];
+      if (Array.isArray(mut.deleted)) delItems = mut.deleted;
+      else if (Array.isArray(mut.records)) delItems = mut.records;
+      else if (mut.deleted && typeof mut.deleted === 'object') {
+        Object.keys(mut.deleted).forEach(function (k) { delItems.push(mut.deleted[k]); });
+      } else if (mut.record) delItems = [mut.record];
+
+      var delTs = String(mut.deleted_at || nowIso).trim();
+      delItems.forEach(function (rawDel) {
+        if (!rawDel || typeof rawDel !== 'object') return;
+        var dn = normalizeRecord(rawDel, rawDel.file_hash);
+        var dHash = dn.file_hash;
+        var dRel = normRelKey(dn.relative_path);
+        var targetKeys = [];
+        if (dHash && records[dHash] && !hasDistinctFolderOrigin(dn, records[dHash])) {
+          targetKeys.push(dHash);
+        }
+        if (dRel) {
+          Object.keys(records).forEach(function (rk) {
+            if (targetKeys.indexOf(rk) !== -1) return;
+            var er = records[rk];
+            if (!er) return;
+            if (hasDistinctFolderOrigin(dn, er)) return;
+            if (normRelKey(er.relative_path) === dRel) targetKeys.push(rk);
+          });
+        }
+        var tombTs = String(rawDel.deleted_at || delTs || nowIso).trim();
+        targetKeys.forEach(function (tk) {
+          var er = records[tk];
+          delete records[tk];
+          tombstones[tk] = {
+            file_hash: tk,
+            relative_path: (er && er.relative_path) || dn.relative_path || '',
+            filename: (er && er.filename) || dn.filename || '',
+            title: (er && er.title) || dn.title || '',
+            source_folder: (er && er.source_folder) || dn.source_folder || '',
+            deleted_at: tombTs
+          };
+        });
+        if (!targetKeys.length) {
+          var fallbackKey = dHash || (dRel ? fnv128Hex('tomb|' + normRelKey((dn.source_folder ? dn.source_folder + '/' : '') + dRel)) : '');
+          if (fallbackKey) {
+            tombstones[fallbackKey] = {
+              file_hash: fallbackKey,
+              relative_path: dn.relative_path || '',
+              filename: dn.filename || '',
+              title: dn.title || '',
+              source_folder: dn.source_folder || '',
+              deleted_at: tombTs
+            };
+          }
+        }
+      });
+    } else if (action === 'restore') {
+      var restItems = [];
+      if (Array.isArray(mut.restored)) restItems = mut.restored;
+      else if (Array.isArray(mut.records)) restItems = mut.records;
+      else if (mut.records && typeof mut.records === 'object') {
+        Object.keys(mut.records).forEach(function (k) { restItems.push(mut.records[k]); });
+      } else if (mut.record) restItems = [mut.record];
+
+      restItems.forEach(function (rawRest) {
+        if (!rawRest || typeof rawRest !== 'object') return;
+        var rn = normalizeRecord(Object.assign({}, rawRest, {
+          updated_at: String(rawRest.updated_at || nowIso).trim()
+        }), rawRest.file_hash);
+        if (!rn.file_hash && (rn.relative_path || rn.filename)) {
+          rn.file_hash = fnv128Hex('ll-id-v2|' + normRelKey((rn.source_folder ? rn.source_folder + '/' : '') + (rn.relative_path || rn.filename)));
+        }
+        if (!rn.file_hash) return;
+        clearMatchingTombstonesFor(rn);
+        var rHit = findExistingRecordMatch(rn, records);
+        if (rHit && rHit.record) {
+          records[rHit.hash] = mergeSiteRecordPair(rHit.record, rn, true);
+        } else {
+          records[rn.file_hash] = rn;
+        }
+      });
+    } else if (action === 'replace_all') {
+      var replaced = {};
+      var repList = Array.isArray(mut.records)
+        ? mut.records
+        : Object.keys(mut.records || {}).map(function (k) { return mut.records[k]; });
+      var repHasReal = repList.some(function (x) { return x && !isDemoSampleHash(x.file_hash); });
+      repList.forEach(function (rawRep) {
+        if (!rawRep || typeof rawRep !== 'object') return;
+        var rn = normalizeRecord(rawRep, rawRep.file_hash);
+        if (!rn.file_hash) return;
+        if (mut.drop_demo_samples && repHasReal && isDemoSampleHash(rn.file_hash)) return;
+        replaced[rn.file_hash] = rn;
+      });
+      records = replaced;
+    } else {
+      // 'merge' (default cumulative baseline merge)
+      var incomingList = [];
+      if (Array.isArray(mut.records)) incomingList = mut.records;
+      else if (mut.records && typeof mut.records === 'object') {
+        Object.keys(mut.records).forEach(function (k) {
+          if (mut.records[k] && typeof mut.records[k] === 'object') {
+            incomingList.push(Object.assign({ file_hash: k }, mut.records[k]));
+          }
+        });
+      } else if (mut.record && typeof mut.record === 'object') {
+        incomingList = [mut.record];
+      }
+
+      var hasNonDemoIncoming = incomingList.some(function (item) {
+        return item && !isDemoSampleHash(item.file_hash);
+      });
+      if (mut.drop_demo_samples && hasNonDemoIncoming) {
+        Object.keys(DEMO_SAMPLE_HASHES).forEach(function (dh) {
+          delete records[dh];
+        });
+      }
+
+      incomingList.forEach(function (rawInc) {
+        if (!rawInc || typeof rawInc !== 'object') return;
+        var inc = normalizeRecord(rawInc, rawInc.file_hash);
+        if (!inc.file_hash && (inc.relative_path || inc.filename)) {
+          var rawRelKey = normRelKey((inc.source_folder ? inc.source_folder + '/' : '') + (inc.relative_path || inc.filename));
+          inc.file_hash = fnv128Hex('ll-id-v2|' + rawRelKey);
+        }
+        if (!inc.file_hash) return;
+
+        if (mut.allow_resurrect) {
+          if (!inc.updated_at) inc.updated_at = nowIso;
+          clearMatchingTombstonesFor(inc);
+        } else {
+          var supp = isRecordSuppressedByTombstone(inc, tombstones);
+          if (supp) return;
+          clearMatchingTombstonesFor(inc);
+        }
+
+        if (records[inc.file_hash] && hasDistinctFolderOrigin(records[inc.file_hash], inc)) {
+          var cleanRel = String(inc.relative_path || inc.filename || '').replace(/^[\\\/]+/, '');
+          var qualRel = (inc.source_folder ? (inc.source_folder + '/') : '') + cleanRel;
+          inc.relative_path = qualRel;
+          inc.file_hash = fnv128Hex('ll-id-v2|' + normRelKey(qualRel));
+        }
+
+        var hit = findExistingRecordMatch(inc, records);
+        if (hit && hit.record) {
+          var mergedRec = mergeSiteRecordPair(hit.record, inc, Boolean(mut.prefer_incoming_fields || mut.allow_resurrect));
+          records[hit.hash] = normalizeRecord(Object.assign({}, mergedRec, { file_hash: hit.hash }), hit.hash);
+        } else {
+          records[inc.file_hash] = inc;
+        }
+      });
+
+      if (mut.linked_folder && typeof mut.linked_folder === 'object') {
+        var lf = mut.linked_folder;
+        var lfName = String(lf.folder_name || lf.folderName || lf.name || '').trim();
+        var lfUnc = stripOuterQuotes(lf.unc_base || lf.uncBase || baseUnc || '');
+        if (lfName || lfUnc) {
+          linkedFolders = normalizeLinkedFolders(linkedFolders.concat([{
+            id: lf.id || (lfName.toLowerCase() + '|' + lfUnc.toLowerCase()),
+            folder_name: lfName,
+            unc_base: lfUnc,
+            linked_at: String(lf.linked_at || lf.linkedAt || nowIso),
+            last_synced_at: String(lf.last_synced_at || lf.lastSyncedAt || nowIso),
+            file_count: Number(lf.file_count != null ? lf.file_count : lf.fileCount) || incomingList.length
+          }]));
+        }
+      }
+    }
+
+    var dedupedOut = deduplicateRecordMap(records, {});
+    var cleanMap = dedupedOut.records || {};
+
+    // Recompute accurate per-folder file counts across deduplicated baseline
+    if (linkedFolders.length) {
+      var countBySource = {};
+      Object.keys(cleanMap).forEach(function (hk) {
+        var rec = cleanMap[hk];
+        var sf = String((rec && rec.source_folder) || '').trim().toLowerCase();
+        if (sf) countBySource[sf] = (countBySource[sf] || 0) + 1;
+      });
+      linkedFolders = linkedFolders.map(function (lf) {
+        var sfKey = String(lf.folder_name || '').trim().toLowerCase();
+        return Object.assign({}, lf, {
+          file_count: sfKey && countBySource[sfKey] !== undefined ? countBySource[sfKey] : lf.file_count
+        });
+      });
+    }
+
+    var sortedKeys = Object.keys(cleanMap).sort();
+    var sortedRecords = {};
+    var verifiedCount = 0;
+    var needsCount = 0;
+    sortedKeys.forEach(function (k) {
+      sortedRecords[k] = cleanMap[k];
+      if (cleanMap[k].status === 'verified') verifiedCount += 1;
+      else needsCount += 1;
+    });
+
+    var statsOut = {
+      total: sortedKeys.length,
+      verified: verifiedCount,
+      needs_metadata: needsCount
+    };
+
+    var catalogOut = {
+      schema_version: '2.0',
+      generated_at: nowIso,
+      base_unc_path: baseUnc,
+      stats: statsOut,
+      deleted_tombstones: tombstones,
+      linked_folders: linkedFolders,
+      records: sortedRecords
+    };
+
+    return {
+      catalog: catalogOut,
+      stats: statsOut
     };
   }
 
@@ -5160,11 +6685,289 @@
     var metadataVault = loadStoredMetadataVault();
     var lastScanMeta = loadStoredLastScanMeta();
     var localOverlay = loadStoredOverlay();
+    var sharedFolderMeta = loadStoredSharedFolderMeta();
+    var sharedCatalogRecords = loadStoredSharedCatalog();
+    var sharedDeletedTombstones = {};
+    var sharedSyncEpoch = 0;
     pinnedHashes = loadStoredPinned();
     seedVaultFromMaps();
     var state = buildLiveRecords();
     cleanupStoredDuplicates();
     syncLessonsDossierSnapshot();
+
+    var siteApiCfg = (typeof window !== 'undefined' && window.LESSONS_SITE_API && window.LESSONS_SITE_API.writable)
+      ? window.LESSONS_SITE_API
+      : null;
+    var siteApiActive = Boolean(siteApiCfg);
+    var siteApiBaseUrl = siteApiCfg ? String(siteApiCfg.baseUrl || './api/lessons').replace(/\/+$/, '') : '';
+    var siteCatalogFile = (siteApiCfg && siteApiCfg.catalogFile) || 'data/lessons_catalog.js';
+    var siteDataDirHandle = null;
+    var siteSyncQueue = Promise.resolve();
+
+    function applyAuthoritativeSiteCatalog(catalogObj, syncedHashesToClear) {
+      if (!catalogObj || typeof catalogObj !== 'object') return;
+      baseCatalog = normalizeCatalog(catalogObj);
+      root.LESSONS_CATALOG = baseCatalog;
+
+      var overlayDirty = false;
+      var delDirty = false;
+      var delArchDirty = false;
+
+      if (Array.isArray(syncedHashesToClear)) {
+        syncedHashesToClear.forEach(function (h) {
+          var cleanH = String(h || '').trim().toLowerCase();
+          if (!cleanH) return;
+          if (localOverlay[cleanH]) {
+            delete localOverlay[cleanH];
+            overlayDirty = true;
+          }
+          if (deletedHashes[cleanH]) {
+            delete deletedHashes[cleanH];
+            delDirty = true;
+          }
+        });
+      }
+
+      var hasRealBase = Object.keys(baseCatalog.records || {}).some(function (k) {
+        return !isDemoSampleHash(k);
+      });
+
+      Object.keys(localOverlay || {}).forEach(function (k) {
+        var ov = localOverlay[k];
+        if (!ov || typeof ov !== 'object') {
+          delete localOverlay[k];
+          overlayDirty = true;
+          return;
+        }
+        if (hasRealBase && isDemoSampleHash(k)) {
+          delete localOverlay[k];
+          overlayDirty = true;
+          return;
+        }
+        if (isRecordSuppressedByTombstone(ov, baseCatalog.deleted_tombstones)) {
+          delete localOverlay[k];
+          overlayDirty = true;
+          return;
+        }
+        if (baseCatalog.records[k]) {
+          var bUpd = String(baseCatalog.records[k].updated_at || '').trim();
+          var oUpd = String(ov.updated_at || '').trim();
+          if (!oUpd || (bUpd && bUpd >= oUpd)) {
+            delete localOverlay[k];
+            overlayDirty = true;
+          }
+        }
+      });
+
+      Object.keys(baseCatalog.records || {}).forEach(function (k) {
+        if (deletedArchive[k]) {
+          delete deletedArchive[k];
+          delArchDirty = true;
+        }
+      });
+
+      if (overlayDirty) saveStoredOverlay();
+      if (delDirty) saveStoredDeleted();
+      if (delArchDirty) saveDeletedArchive();
+
+      if (baseCatalog.base_unc_path && !isPlaceholderUncBase(baseCatalog.base_unc_path) && isPlaceholderUncBase(customUncBase)) {
+        customUncBase = baseCatalog.base_unc_path;
+        storedUncBase = baseCatalog.base_unc_path;
+        copilotLocation = baseCatalog.base_unc_path;
+        saveStoredUnc(customUncBase);
+        saveStoredCopilotLocation(copilotLocation);
+        ['llUncBaseInput', 'llQuickUncInput', 'llStageUncBaseInput', 'llCopilotLocationInput'].forEach(function (id) {
+          var elIn = document.getElementById(id);
+          if (elIn) elIn.value = customUncBase;
+        });
+        if (typeof hidePlaceholderUncBanner === 'function') hidePlaceholderUncBanner();
+      }
+
+      state = buildLiveRecords();
+      seedVaultFromMaps();
+      saveMetadataVault();
+
+      if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      if (typeof syncStageFolderUi === 'function') syncStageFolderUi();
+      if (typeof renderCards === 'function') renderCards({ keepLimit: true });
+
+      var aiModal = document.getElementById('llAiBatchModal');
+      if (aiModal && !aiModal.hidden && typeof getCurrentCopilotBundle === 'function') {
+        getCurrentCopilotBundle();
+      }
+      var bkModal = document.getElementById('llBackupModal');
+      if (bkModal && !bkModal.hidden && typeof renderBackupModalUi === 'function') {
+        renderBackupModalUi();
+      }
+    }
+
+    function syncSiteBaseline(mutation, opts) {
+      var options = opts || {};
+      if (!siteApiActive && !siteDataDirHandle) {
+        return Promise.resolve({ ok: false, skipped: true });
+      }
+      var run = siteSyncQueue.then(function () {
+        if (siteApiActive && typeof fetch === 'function') {
+          return fetch(siteApiBaseUrl + '/baseline', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(mutation || {})
+          }).then(function (res) {
+            return res.json().catch(function () { return null; }).then(function (data) {
+              if (!res.ok || !data || !data.ok) {
+                var errMsg = (data && data.error) || ('HTTP ' + res.status);
+                return { ok: false, error: errMsg };
+              }
+              if (data.catalog) {
+                applyAuthoritativeSiteCatalog(data.catalog, options.syncedHashes);
+              }
+              return {
+                ok: true,
+                mode: 'server',
+                catalog: data.catalog || baseCatalog,
+                stats: data.stats || (data.catalog && data.catalog.stats) || null
+              };
+            });
+          }).catch(function (err) {
+            return { ok: false, error: (err && err.message) || 'Network error updating site baseline.' };
+          });
+        }
+        if (siteDataDirHandle && typeof writeFileToDirHandle === 'function') {
+          var merged = mergeSiteBaselineCatalog(baseCatalog, mutation || {});
+          var cat = merged.catalog;
+          var aiJsonText = JSON.stringify(cat, null, 2) + '\n';
+          var jsText = buildPortableCatalogJs(cat.records, {
+            baseUncPath: cat.base_unc_path,
+            generatedAt: cat.generated_at,
+            schema_version: cat.schema_version,
+            stats: cat.stats,
+            deleted_tombstones: cat.deleted_tombstones,
+            linked_folders: cat.linked_folders
+          });
+          return Promise.all([
+            writeFileToDirHandle(siteDataDirHandle, 'lessons_catalog_ai.json', aiJsonText),
+            writeFileToDirHandle(siteDataDirHandle, 'lessons_catalog.js', jsText)
+          ]).then(function (resPair) {
+            if (!resPair || !resPair[1]) {
+              return { ok: false, error: 'Failed writing lessons_catalog.js into selected data/ folder.' };
+            }
+            applyAuthoritativeSiteCatalog(cat, options.syncedHashes);
+            return { ok: true, mode: 'dir_handle', catalog: cat, stats: merged.stats };
+          }).catch(function (err) {
+            return { ok: false, error: (err && err.message) || 'Failed writing to data/ folder handle.' };
+          });
+        }
+        return { ok: false, skipped: true };
+      });
+      siteSyncQueue = run.catch(function () { return null; });
+      return run;
+    }
+
+    function refreshSiteBaseline() {
+      if (!siteApiActive || typeof fetch !== 'function') {
+        showToast('Site Baseline refresh requires the team server (scripts/start_server.bat or npm run serve).');
+        return Promise.resolve({ ok: false, skipped: true });
+      }
+      return fetch(siteApiBaseUrl + '/catalog', { cache: 'no-store' }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (data) {
+          if (!res.ok || !data || !data.ok || !data.catalog) {
+            var errMsg = (data && data.error) || ('HTTP ' + res.status);
+            showToast('Could not refresh site baseline: ' + errMsg);
+            return { ok: false, error: errMsg };
+          }
+          applyAuthoritativeSiteCatalog(data.catalog);
+          var total = Object.keys(state || {}).length;
+          showToast('Refreshed team baseline from ' + siteCatalogFile + ' (' + total + ' lesson(s)).');
+          return { ok: true, catalog: data.catalog };
+        });
+      }).catch(function (err) {
+        var msg = (err && err.message) || 'Network error refreshing site baseline.';
+        showToast('Could not refresh site baseline: ' + msg);
+        return { ok: false, error: msg };
+      });
+    }
+
+    function saveToWebsiteDataFolder() {
+      var effectiveUnc = !isPlaceholderUncBase(customUncBase) ? customUncBase : (baseCatalog.base_unc_path || '');
+      if (siteApiActive) {
+        return syncSiteBaseline({
+          action: 'replace_all',
+          records: state,
+          base_unc_path: effectiveUnc,
+          drop_demo_samples: true
+        }, { syncedHashes: Object.keys(state || {}) }).then(function (res) {
+          if (res && res.ok) {
+            showToast('Saved updated catalog to ' + siteCatalogFile + ' (' + Object.keys(state || {}).length + ' lesson(s)).');
+          } else {
+            showToast('Could not save site baseline: ' + ((res && res.error) || 'Unknown error'));
+          }
+          return res;
+        });
+      }
+
+      var merged = mergeSiteBaselineCatalog(baseCatalog, {
+        action: 'replace_all',
+        records: state,
+        base_unc_path: effectiveUnc,
+        drop_demo_samples: true
+      });
+      var cat = merged.catalog;
+      var aiJsonText = JSON.stringify(cat, null, 2) + '\n';
+      var jsText = buildPortableCatalogJs(cat.records, {
+        baseUncPath: cat.base_unc_path,
+        generatedAt: cat.generated_at,
+        schema_version: cat.schema_version,
+        stats: cat.stats,
+        deleted_tombstones: cat.deleted_tombstones,
+        linked_folders: cat.linked_folders
+      });
+
+      function fallbackDownloadCatalogJs() {
+        downloadTextFile('lessons_catalog.js', jsText, 'application/javascript;charset=utf-8');
+        showToast('Downloaded lessons_catalog.js — copy it into your website data/ folder so every visitor loads it.');
+        return { ok: true, mode: 'download', catalog: cat };
+      }
+
+      if (!canUseShowDirectoryPicker(window)) {
+        return Promise.resolve(fallbackDownloadCatalogJs());
+      }
+
+      var dirPromise = siteDataDirHandle
+        ? ensureDirectoryPermission(siteDataDirHandle, 'readwrite').then(function (perm) {
+            if (perm && perm.granted && perm.mode === 'readwrite') return siteDataDirHandle;
+            return window.showDirectoryPicker({ mode: 'readwrite' });
+          }).catch(function () {
+            return window.showDirectoryPicker({ mode: 'readwrite' });
+          })
+        : Promise.resolve().then(function () {
+            return window.showDirectoryPicker({ mode: 'readwrite' });
+          });
+
+      return dirPromise.then(function (handle) {
+        if (!handle) return { ok: false, cancelled: true };
+        return ensureDirectoryPermission(handle, 'readwrite').then(function (perm) {
+          if (!perm || !perm.granted || perm.mode !== 'readwrite') {
+            return fallbackDownloadCatalogJs();
+          }
+          siteDataDirHandle = handle;
+          return Promise.all([
+            writeFileToDirHandle(handle, 'lessons_catalog_ai.json', aiJsonText),
+            writeFileToDirHandle(handle, 'lessons_catalog.js', jsText)
+          ]).then(function (resPair) {
+            if (!resPair || !resPair[1]) {
+              return fallbackDownloadCatalogJs();
+            }
+            applyAuthoritativeSiteCatalog(cat, Object.keys(state || {}));
+            showToast('Saved lessons_catalog.js & lessons_catalog_ai.json into "' + (handle.name || 'data') + '/"!');
+            return { ok: true, mode: 'dir_handle', catalog: cat };
+          });
+        });
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return { ok: false, cancelled: true };
+        return fallbackDownloadCatalogJs();
+      });
+    }
 
     function loadStoredUnc() {
       try {
@@ -5399,18 +7202,148 @@
       }
     }
 
+    function loadStoredSharedFolderMeta() {
+      try {
+        var raw = window.localStorage && window.localStorage.getItem(SHARED_FOLDER_META_KEY);
+        if (!raw) return { active: false };
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { active: false };
+        return {
+          active: Boolean(parsed.active),
+          folderName: String(parsed.folderName || '').trim(),
+          lastSyncedAt: String(parsed.lastSyncedAt || '').trim(),
+          writable: Boolean(parsed.writable),
+          mode: String(parsed.mode || '').trim(),
+          catalogFile: String(parsed.catalogFile || '').trim(),
+          recordCount: Number(parsed.recordCount) || 0,
+          contributionsApplied: Number(parsed.contributionsApplied) || 0
+        };
+      } catch (_e) {
+        return { active: false };
+      }
+    }
+
+    function loadStoredSharedCatalog() {
+      try {
+        var raw = window.localStorage && window.localStorage.getItem(SHARED_CATALOG_STORAGE_KEY);
+        if (!raw) return {};
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        var clean = {};
+        Object.keys(parsed).forEach(function (k) {
+          var v = parsed[k];
+          if (!v || typeof v !== 'object') return;
+          var norm = normalizeRecord(v, k);
+          if (norm.file_hash) clean[norm.file_hash] = norm;
+        });
+        return clean;
+      } catch (_e) {
+        return {};
+      }
+    }
+
+    function saveSharedFolderState() {
+      bumpCatalogVersion();
+      dataStore.saveKv(DATA_SHARED_CATALOG_KEY, sharedCatalogRecords);
+      dataStore.saveKv(DATA_SHARED_DELETED_KEY, sharedDeletedTombstones);
+      syncLessonsDossierSnapshot();
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      try {
+        if (sharedFolderMeta && sharedFolderMeta.active) {
+          window.localStorage.setItem(SHARED_FOLDER_META_KEY, JSON.stringify(sharedFolderMeta));
+        } else {
+          window.localStorage.removeItem(SHARED_FOLDER_META_KEY);
+        }
+      } catch (_mErr) { /* ignore */ }
+
+      if (!sharedFolderMeta || !sharedFolderMeta.active) {
+        try {
+          window.localStorage.removeItem(SHARED_CATALOG_STORAGE_KEY);
+        } catch (_rErr) { /* ignore */ }
+        return;
+      }
+
+      try {
+        window.localStorage.setItem(SHARED_CATALOG_STORAGE_KEY, JSON.stringify(sharedCatalogRecords));
+      } catch (_err) {
+        try {
+          var compact = {};
+          Object.keys(sharedCatalogRecords).forEach(function (k) {
+            var rec = sharedCatalogRecords[k];
+            if (!rec || typeof rec !== 'object') return;
+            var txt = flattenExtractedText(rec.extracted_text);
+            if (txt.length > 1000 || rec.thumbnail_data) {
+              compact[k] = Object.assign({}, rec, {
+                thumbnail_data: '',
+                extracted_text: txt.length > 1000
+                  ? [{ slide_or_page: 1, text: prioritizeExtractedText(rec.extracted_text, 1000) }]
+                  : rec.extracted_text
+              });
+            } else {
+              compact[k] = rec;
+            }
+          });
+          window.localStorage.setItem(SHARED_CATALOG_STORAGE_KEY, JSON.stringify(compact));
+        } catch (_err2) {
+          try {
+            window.localStorage.setItem(SHARED_CATALOG_STORAGE_KEY, JSON.stringify(compactRecordMapForStorage(sharedCatalogRecords)));
+          } catch (_err3) {
+            showToast('Browser localStorage quota reached — shared catalog preserved in IndexedDB.');
+          }
+        }
+      }
+    }
+
     function hydrateDataStore() {
+      var hydrateEpoch = sharedSyncEpoch;
       return Promise.all([
         dataStore.loadOverlay().catch(function () { return null; }),
         dataStore.listBlobHashes().catch(function () { return []; }),
         dataStore.loadKv(DATA_VAULT_KEY).catch(function () { return null; }),
-        dataStore.loadKv(DATA_DELETED_ARCHIVE_KEY).catch(function () { return null; })
+        dataStore.loadKv(DATA_DELETED_ARCHIVE_KEY).catch(function () { return null; }),
+        dataStore.loadKv(DATA_SHARED_CATALOG_KEY).catch(function () { return null; }),
+        dataStore.loadKv(DATA_SHARED_DELETED_KEY).catch(function () { return null; })
       ]).then(function (results) {
         var idbOverlay = results[0];
         var blobHashes = Array.isArray(results[1]) ? results[1] : [];
         var idbVault = results[2];
         var idbDelArchive = results[3];
+        var idbSharedCatalog = results[4];
+        var idbSharedDeleted = results[5];
         var changed = false;
+
+        if (hydrateEpoch === sharedSyncEpoch && sharedFolderMeta && sharedFolderMeta.active && idbSharedDeleted && typeof idbSharedDeleted === 'object') {
+          Object.keys(idbSharedDeleted).forEach(function (th) {
+            var t = idbSharedDeleted[th];
+            if (!t || typeof t !== 'object') return;
+            var cleanTh = String(t.file_hash || th || '').trim().toLowerCase();
+            if (cleanTh && !sharedDeletedTombstones[cleanTh]) {
+              sharedDeletedTombstones[cleanTh] = t;
+              changed = true;
+            }
+          });
+        }
+
+        if (hydrateEpoch === sharedSyncEpoch && sharedFolderMeta && sharedFolderMeta.active && idbSharedCatalog && typeof idbSharedCatalog === 'object') {
+          Object.keys(idbSharedCatalog).forEach(function (h) {
+            var sRec = idbSharedCatalog[h];
+            if (!sRec || typeof sRec !== 'object') return;
+            var normS = normalizeRecord(sRec, h);
+            if (!normS.file_hash || isRecordSuppressedByTombstone(normS, sharedDeletedTombstones)) return;
+            var curS = sharedCatalogRecords[normS.file_hash];
+            if (!curS) {
+              sharedCatalogRecords[normS.file_hash] = normS;
+              changed = true;
+            } else {
+              var curSText = flattenExtractedText(curS.extracted_text).length;
+              var idbSText = flattenExtractedText(normS.extracted_text).length;
+              if (idbSText > curSText || (normS.updated_at && (!curS.updated_at || normS.updated_at > curS.updated_at))) {
+                sharedCatalogRecords[normS.file_hash] = Object.assign({}, curS, normS);
+                changed = true;
+              }
+            }
+          });
+        }
 
         if (idbDelArchive && typeof idbDelArchive === 'object') {
           Object.keys(idbDelArchive).forEach(function (h) {
@@ -5481,6 +7414,7 @@
           seedVaultFromMaps();
           state = buildLiveRecords();
           syncLessonsDossierSnapshot();
+          if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
           renderCards();
           var aiModal = document.getElementById('llAiBatchModal');
           if (aiModal && !aiModal.hidden) getCurrentCopilotBundle();
@@ -5499,6 +7433,27 @@
 
     function buildLiveRecords(skipDedup) {
       var map = {};
+      if (sharedFolderMeta && sharedFolderMeta.active) {
+        Object.keys(sharedCatalogRecords || {}).forEach(function (h) {
+          var sRec = sharedCatalogRecords[h];
+          if (!sRec || typeof sRec !== 'object') return;
+          var normS = normalizeRecord(sRec, h);
+          if (!normS.file_hash) return;
+          if (isRecordSuppressedByTombstone(normS, sharedDeletedTombstones)) return;
+          map[normS.file_hash] = normS;
+        });
+        if (storedUncBase) {
+          Object.keys(map).forEach(function (h) {
+            if (map[h].relative_path) {
+              map[h].unc_path = buildUncPath(storedUncBase, map[h].relative_path);
+            }
+          });
+        }
+        if (skipDedup) return map;
+        bumpCatalogVersion();
+        return deduplicateRecordMap(map, {}).records;
+      }
+
       Object.keys(baseCatalog.records).forEach(function (h) {
         if (!deletedHashes[h]) {
           map[h] = normalizeRecord(baseCatalog.records[h], h);
@@ -5508,6 +7463,7 @@
         if (deletedHashes[h]) return;
         var ov = localOverlay[h];
         if (!ov || typeof ov !== 'object') return;
+        if (isRecordSuppressedByTombstone(ov, baseCatalog.deleted_tombstones)) return;
         if (map[h]) {
           map[h] = normalizeRecord(Object.assign({}, map[h], ov), h);
         } else {
@@ -5517,6 +7473,9 @@
       if (storedUncBase) {
         Object.keys(map).forEach(function (h) {
           if (map[h].relative_path) {
+            if (siteApiActive && map[h].source_folder && map[h].unc_path && !isPlaceholderUncBase(map[h].unc_path)) {
+              return;
+            }
             map[h].unc_path = buildUncPath(storedUncBase, map[h].relative_path);
           }
         });
@@ -5527,8 +7486,9 @@
     }
 
     function cleanupStoredDuplicates() {
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
       var rawMap = buildLiveRecords(true);
-      var dedup = deduplicateRecordMap(rawMap, baseCatalog.records);
+      var dedup = deduplicateRecordMap(rawMap, isShared ? {} : baseCatalog.records);
       if (!dedup || !dedup.removedCount) return false;
 
       var overlayDirty = false;
@@ -5555,13 +7515,17 @@
         delete liveHandleMap[dupHash];
         delete cachedBlobHashes[dupHash];
         dataStore.deleteFileBlob(dupHash);
-        if (localOverlay[dupHash]) {
-          delete localOverlay[dupHash];
-          overlayDirty = true;
-        }
-        if (baseCatalog.records[dupHash] && winnerHash && winnerHash !== dupHash && !deletedHashes[dupHash]) {
-          deletedHashes[dupHash] = true;
-          delDirty = true;
+        if (isShared) {
+          delete sharedCatalogRecords[dupHash];
+        } else {
+          if (localOverlay[dupHash]) {
+            delete localOverlay[dupHash];
+            overlayDirty = true;
+          }
+          if (baseCatalog.records[dupHash] && winnerHash && winnerHash !== dupHash && !deletedHashes[dupHash]) {
+            deletedHashes[dupHash] = true;
+            delDirty = true;
+          }
         }
       });
 
@@ -5571,20 +7535,55 @@
         });
         if (hadDup) {
           var mergedRec = dedup.records[keeperHash];
-          localOverlay[keeperHash] = mergedRec;
+          if (isShared) {
+            sharedCatalogRecords[keeperHash] = mergedRec;
+          } else {
+            localOverlay[keeperHash] = mergedRec;
+            overlayDirty = true;
+          }
           if (hasCuratedMetadata(mergedRec)) {
             recordMetadataSnapshot(mergedRec);
             vaultDirty = true;
           }
-          overlayDirty = true;
         }
       });
 
       state = dedup.records;
-      if (delDirty) saveStoredDeleted();
       if (vaultDirty) saveMetadataVault();
-      if (overlayDirty) saveStoredOverlay();
+      if (isShared) {
+        sharedCatalogRecords = dedup.records;
+        sharedFolderMeta.recordCount = Object.keys(dedup.records).length;
+        saveSharedFolderState();
+      } else {
+        if (delDirty) saveStoredDeleted();
+        if (overlayDirty) saveStoredOverlay();
+      }
       return true;
+    }
+
+    function runDeduplicateAndReport() {
+      var beforeCount = Object.keys(state).length;
+      var changed = cleanupStoredDuplicates();
+      if (!changed) {
+        showToast('No duplicate lesson entries detected (' + beforeCount + ' unique entries).');
+        return 0;
+      }
+      var afterCount = Object.keys(state).length;
+      var removed = Math.max(1, beforeCount - afterCount);
+      if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      renderCards();
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+      if (isShared && typeof syncWriteSharedCatalog === 'function') {
+        syncWriteSharedCatalog();
+      } else if (!isShared && (siteApiActive || siteDataDirHandle)) {
+        syncSiteBaseline({
+          action: 'replace_all',
+          records: state,
+          base_unc_path: isPlaceholderUncBase(customUncBase) ? (baseCatalog.base_unc_path || '') : customUncBase
+        }, { syncedHashes: Object.keys(state || {}) });
+      }
+      showToast('Collapsed ' + removed + ' duplicate lesson(s) while preserving curated metadata (' + afterCount + ' total).');
+      return removed;
     }
 
     function showToast(msg) {
@@ -6173,18 +8172,34 @@
     function getAllDeletedHashesList() {
       var seen = {};
       var out = [];
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
       Object.keys(deletedArchive || {}).forEach(function (h) {
         if (!state[h] && !seen[h]) {
           seen[h] = true;
           out.push(h);
         }
       });
-      Object.keys(deletedHashes || {}).forEach(function (h) {
-        if (deletedHashes[h] && !state[h] && !seen[h]) {
-          seen[h] = true;
-          out.push(h);
-        }
-      });
+      if (isShared) {
+        Object.keys(sharedDeletedTombstones || {}).forEach(function (h) {
+          if (!state[h] && !seen[h]) {
+            seen[h] = true;
+            out.push(h);
+          }
+        });
+      } else {
+        Object.keys(deletedHashes || {}).forEach(function (h) {
+          if (deletedHashes[h] && !state[h] && !seen[h]) {
+            seen[h] = true;
+            out.push(h);
+          }
+        });
+        Object.keys((baseCatalog && baseCatalog.deleted_tombstones) || {}).forEach(function (h) {
+          if (!state[h] && !seen[h]) {
+            seen[h] = true;
+            out.push(h);
+          }
+        });
+      }
       return out;
     }
 
@@ -6196,12 +8211,15 @@
       restoreBtn.textContent = 'Restore Deleted (' + delCount + ')';
     }
 
-    function restoreDeletedRecord(fileHash) {
+    function restoreDeletedRecord(fileHash, opts) {
       var cleanHash = String(fileHash || '').trim().toLowerCase();
       if (!cleanHash) return false;
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
       var archivedEnt = deletedArchive[cleanHash];
-      var baseRec = baseCatalog.records[cleanHash];
+      var baseRec = isShared ? null : baseCatalog.records[cleanHash];
       var vaultRec = metadataVault[cleanHash];
+      var baseTombRec = (!isShared && baseCatalog && baseCatalog.deleted_tombstones) ? baseCatalog.deleted_tombstones[cleanHash] : null;
+      var tombRec = sharedDeletedTombstones[cleanHash] || baseTombRec;
 
       var candidate = null;
       if (archivedEnt && archivedEnt.record) {
@@ -6210,37 +8228,115 @@
         candidate = vaultRec ? mergePreservingMetadata(vaultRec, baseRec).record : baseRec;
       } else if (vaultRec) {
         candidate = vaultRec;
+      } else if (tombRec) {
+        candidate = {
+          file_hash: cleanHash,
+          relative_path: tombRec.relative_path || '',
+          filename: tombRec.filename || '',
+          title: tombRec.title || '',
+          source_folder: tombRec.source_folder || '',
+          status: 'needs_metadata'
+        };
       }
       if (!candidate) return false;
 
+      var nowDate = new Date();
+      var nowIso = nowDate.toISOString();
       var restoredRec = normalizeRecord(Object.assign({}, candidate, {
-        unc_path: candidate.relative_path ? buildUncPath(customUncBase, candidate.relative_path) : candidate.unc_path
+        unc_path: candidate.relative_path ? buildUncPath(customUncBase, candidate.relative_path) : candidate.unc_path,
+        updated_at: nowIso
       }), cleanHash);
 
       delete deletedHashes[cleanHash];
       delete deletedArchive[cleanHash];
-      state[cleanHash] = restoredRec;
-      if (!baseRec || hasCuratedMetadata(restoredRec) || (archivedEnt && archivedEnt.record)) {
-        localOverlay[cleanHash] = restoredRec;
+      delete sharedDeletedTombstones[cleanHash];
+      if (!isShared && baseCatalog && baseCatalog.deleted_tombstones) {
+        delete baseCatalog.deleted_tombstones[cleanHash];
       }
+      if (restoredRec.relative_path) {
+        var rKey = normRelKey(restoredRec.relative_path);
+        Object.keys(sharedDeletedTombstones).forEach(function (tk) {
+          var t = sharedDeletedTombstones[tk];
+          if (t && t.relative_path && normRelKey(t.relative_path) === rKey && !hasDistinctFolderOrigin(t, restoredRec)) {
+            delete sharedDeletedTombstones[tk];
+          }
+        });
+        if (!isShared && baseCatalog && baseCatalog.deleted_tombstones) {
+          Object.keys(baseCatalog.deleted_tombstones).forEach(function (tk) {
+            var t = baseCatalog.deleted_tombstones[tk];
+            if (t && t.relative_path && normRelKey(t.relative_path) === rKey && !hasDistinctFolderOrigin(t, restoredRec)) {
+              delete baseCatalog.deleted_tombstones[tk];
+            }
+          });
+        }
+      }
+
+      state[cleanHash] = restoredRec;
       if (hasCuratedMetadata(restoredRec)) {
         recordMetadataSnapshot(restoredRec);
       }
+      if (isShared) {
+        sharedCatalogRecords[cleanHash] = restoredRec;
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+      } else {
+        if (siteApiActive || siteDataDirHandle) {
+          baseCatalog.records[cleanHash] = restoredRec;
+        }
+        if (!baseRec || hasCuratedMetadata(restoredRec) || (archivedEnt && archivedEnt.record)) {
+          localOverlay[cleanHash] = restoredRec;
+        }
+      }
       saveStoredDeleted();
       saveDeletedArchive();
-      saveStoredOverlay();
-      return true;
+      if (!isShared) saveStoredOverlay();
+
+      if (!(opts && opts.deferSharedSync)) {
+        if (!isShared && (siteApiActive || siteDataDirHandle)) {
+          syncSiteBaseline({ action: 'restore', restored: [restoredRec] }, { syncedHashes: [cleanHash] });
+        }
+        if (isShared || activeDirHandle) {
+          var stamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+          var restoreJson = JSON.stringify(buildRestoreContributionPayload([restoredRec], nowDate), null, 2) + '\n';
+          writeContributionToFolder('restore_' + stamp + '.json', restoreJson).then(function () {
+            if (isShared && typeof syncWriteSharedCatalog === 'function') {
+              return syncWriteSharedCatalog();
+            }
+          });
+        }
+      }
+      return restoredRec;
     }
 
     function restoreAllDeletedRecords() {
       var targets = getAllDeletedHashesList();
-      var restored = 0;
+      var restoredRecs = [];
       targets.forEach(function (h) {
-        if (restoreDeletedRecord(h)) restored += 1;
+        var r = restoreDeletedRecord(h, { deferSharedSync: true });
+        if (r) restoredRecs.push(r);
       });
+      var restored = restoredRecs.length;
       if (restored > 0) {
+        var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
         renderCards();
         renderBackupModalUi();
+        if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+        if (!isShared && (siteApiActive || siteDataDirHandle)) {
+          syncSiteBaseline(
+            { action: 'restore', restored: restoredRecs },
+            { syncedHashes: restoredRecs.map(function (item) { return item.file_hash; }) }
+          );
+        }
+        if (isShared || activeDirHandle) {
+          var nowDate = new Date();
+          var stamp = nowDate.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+          var restoreJson = JSON.stringify(buildRestoreContributionPayload(restoredRecs, nowDate), null, 2) + '\n';
+          writeContributionToFolder('restore_' + stamp + '.json', restoreJson).then(function () {
+            if (isShared && typeof syncWriteSharedCatalog === 'function') {
+              return syncWriteSharedCatalog();
+            }
+          });
+        }
         showToast('Restored ' + restored + ' deleted lesson(s) with original metadata.');
       }
       return restored;
@@ -6271,14 +8367,19 @@
       }
 
       delHashes.sort(function (a, b) {
-        var ta = (deletedArchive[a] && deletedArchive[a].deleted_at) || '';
-        var tb = (deletedArchive[b] && deletedArchive[b].deleted_at) || '';
+        var ta = (deletedArchive[a] && deletedArchive[a].deleted_at) ||
+          (sharedDeletedTombstones[a] && sharedDeletedTombstones[a].deleted_at) ||
+          (baseCatalog && baseCatalog.deleted_tombstones && baseCatalog.deleted_tombstones[a] && baseCatalog.deleted_tombstones[a].deleted_at) || '';
+        var tb = (deletedArchive[b] && deletedArchive[b].deleted_at) ||
+          (sharedDeletedTombstones[b] && sharedDeletedTombstones[b].deleted_at) ||
+          (baseCatalog && baseCatalog.deleted_tombstones && baseCatalog.deleted_tombstones[b] && baseCatalog.deleted_tombstones[b].deleted_at) || '';
         return tb.localeCompare(ta);
       });
 
       delHashes.forEach(function (h) {
         var ent = deletedArchive[h];
-        var rec = (ent && ent.record) || metadataVault[h] || baseCatalog.records[h];
+        var tomb = sharedDeletedTombstones[h] || (baseCatalog && baseCatalog.deleted_tombstones && baseCatalog.deleted_tombstones[h]);
+        var rec = (ent && ent.record) || metadataVault[h] || baseCatalog.records[h] || tomb;
         if (!rec) return;
         var norm = normalizeRecord(rec, h);
         var row = el('div', 'll-deleted-row');
@@ -6289,8 +8390,9 @@
         if (norm.category) titleRow.appendChild(el('span', 'll-meta-chip', norm.category));
         info.appendChild(titleRow);
 
+        var delDate = (ent && ent.deleted_at) || (tomb && tomb.deleted_at) || '';
         var subParts = [norm.filename || h.slice(0, 12)];
-        if (ent && ent.deleted_at) subParts.push('Deleted ' + ent.deleted_at.slice(0, 10));
+        if (delDate) subParts.push('Deleted ' + delDate.slice(0, 10));
         if (norm.key_takeaway) subParts.push('Takeaway: ' + norm.key_takeaway);
         var subLine = el('div', 'll-batch-file-path', subParts.join(' · '));
         info.appendChild(subLine);
@@ -6302,6 +8404,7 @@
           if (restoreDeletedRecord(h)) {
             renderCards();
             renderBackupModalUi();
+            if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
             showToast('Restored "' + (norm.title || norm.filename) + '" with original metadata.');
           }
         });
@@ -6355,7 +8458,9 @@
 
       var meta = document.getElementById('llCatalogMeta');
       if (meta) {
-        var gen = baseCatalog.generated_at ? ('Indexed ' + baseCatalog.generated_at.slice(0, 10)) : 'Live local catalog';
+        var gen = (sharedFolderMeta && sharedFolderMeta.active)
+          ? ('Shared Folder "' + (sharedFolderMeta.folderName || 'Team Share') + '"' + (sharedFolderMeta.lastSyncedAt ? (' · Synced ' + sharedFolderMeta.lastSyncedAt.slice(0, 10)) : ''))
+          : (baseCatalog.generated_at ? ('Indexed ' + baseCatalog.generated_at.slice(0, 10)) : 'Live local catalog');
         meta.textContent = all.length + ' lessons indexed (' + verified + ' verified, ' + needs + ' needs metadata) · ' + gen + ' · Base UNC: ' + customUncBase;
       }
 
@@ -6414,20 +8519,25 @@
       var lastTitle = '';
       var anyBaseDeleted = false;
       var pinnedChanged = false;
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+      var nowDate = new Date();
+      var nowIso = nowDate.toISOString();
+      var deletedRecs = [];
 
       hashes.forEach(function (hash) {
         var rec = state[hash];
         if (!rec) return;
         deletedCount += 1;
         lastTitle = rec.title || rec.filename;
-        var isBase = Boolean(baseCatalog.records[hash]);
+        var isBase = !isShared && Boolean(baseCatalog.records[hash]);
         var snapshot = normalizeRecord(rec, hash);
+        deletedRecs.push(snapshot);
         if (hasCuratedMetadata(snapshot)) {
           recordMetadataSnapshot(snapshot);
         }
         deletedArchive[hash] = {
           record: snapshot,
-          deleted_at: new Date().toISOString(),
+          deleted_at: nowIso,
           is_base: isBase
         };
 
@@ -6436,6 +8546,28 @@
         deletedHashes = delRes.nextDeleted;
         if (isBase) anyBaseDeleted = true;
         delete localOverlay[hash];
+        if (isShared) {
+          delete sharedCatalogRecords[hash];
+          sharedDeletedTombstones[hash] = {
+            file_hash: hash,
+            relative_path: snapshot.relative_path || '',
+            filename: snapshot.filename || '',
+            title: snapshot.title || snapshot.filename || '',
+            source_folder: snapshot.source_folder || '',
+            deleted_at: nowIso
+          };
+        } else if (siteApiActive || siteDataDirHandle) {
+          delete baseCatalog.records[hash];
+          if (!baseCatalog.deleted_tombstones) baseCatalog.deleted_tombstones = {};
+          baseCatalog.deleted_tombstones[hash] = {
+            file_hash: hash,
+            relative_path: snapshot.relative_path || '',
+            filename: snapshot.filename || '',
+            title: snapshot.title || snapshot.filename || '',
+            source_folder: snapshot.source_folder || '',
+            deleted_at: nowIso
+          };
+        }
         if (selectedBulkHashes[hash]) delete selectedBulkHashes[hash];
         if (pinnedHashes[hash]) {
           delete pinnedHashes[hash];
@@ -6460,7 +8592,16 @@
       saveDeletedArchive();
       if (anyBaseDeleted) saveStoredDeleted();
       if (pinnedChanged) saveStoredPinned();
-      saveStoredOverlay();
+      if (isShared) {
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+        if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      } else {
+        saveStoredOverlay();
+        if ((siteApiActive || siteDataDirHandle) && typeof syncSharedFolderBarUi === 'function') {
+          syncSharedFolderBarUi();
+        }
+      }
 
       var shouldClosePreview = hashes.indexOf(activePreviewHash) !== -1;
       var shouldCloseEditor = hashes.indexOf(activeEditingHash) !== -1;
@@ -6471,6 +8612,23 @@
       renderCards();
       var bkModal = document.getElementById('llBackupModal');
       if (bkModal && !bkModal.hidden) renderBackupModalUi();
+
+      if (isShared && activeDirHandle) {
+        var delStamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+        var delJson = JSON.stringify(buildDeleteContributionPayload(deletedRecs, nowDate), null, 2) + '\n';
+        writeContributionToFolder('delete_' + delStamp + '.json', delJson).then(function () {
+          if (typeof syncWriteSharedCatalog === 'function') {
+            return syncWriteSharedCatalog();
+          }
+        });
+      } else if (!isShared && (siteApiActive || siteDataDirHandle)) {
+        syncSiteBaseline({
+          action: 'delete',
+          deleted: deletedRecs,
+          deleted_at: nowIso
+        }, { syncedHashes: hashes });
+      }
+
       showToast(
         deletedCount === 1
           ? ('Deleted "' + lastTitle + '" (metadata saved in Backup / Restore vault).')
@@ -7715,18 +9873,220 @@
       if (!activeDirHandle || typeof activeDirHandle.getDirectoryHandle !== 'function') {
         return Promise.resolve(false);
       }
-      return activeDirHandle.getDirectoryHandle('_contributions', { create: true }).then(function (contribDir) {
-        return contribDir.getFileHandle(filename, { create: true });
-      }).then(function (fileHandle) {
-        return fileHandle.createWritable().then(function (writable) {
-          return writable.write(jsonText).then(function () {
-            return writable.close();
+      return ensureDirectoryPermission(activeDirHandle, 'readwrite').then(function (perm) {
+        if (!perm || !perm.granted || perm.mode !== 'readwrite') return false;
+        return activeDirHandle.getDirectoryHandle('_contributions', { create: true }).then(function (contribDir) {
+          return contribDir.getFileHandle(filename, { create: true });
+        }).then(function (fileHandle) {
+          return fileHandle.createWritable().then(function (writable) {
+            return writable.write(jsonText).then(function () {
+              return writable.close();
+            });
           });
+        }).then(function () {
+          return true;
         });
-      }).then(function () {
-        return true;
       }).catch(function () {
         return false;
+      });
+    }
+
+    function writeFileToDirHandle(dirHandle, filename, textContent) {
+      if (!dirHandle || typeof dirHandle.getFileHandle !== 'function') {
+        return Promise.resolve(false);
+      }
+      return ensureDirectoryPermission(dirHandle, 'readwrite').then(function (perm) {
+        if (!perm || !perm.granted || perm.mode !== 'readwrite') return false;
+        return dirHandle.getFileHandle(filename, { create: true }).then(function (fh) {
+          return fh.createWritable().then(function (writable) {
+            return writable.write(textContent).then(function () {
+              return writable.close();
+            });
+          });
+        }).then(function () {
+          return true;
+        });
+      }).catch(function () {
+        return false;
+      });
+    }
+
+    function readTextFromDirSegments(rootDir, segments) {
+      if (!rootDir || !Array.isArray(segments) || !segments.length) {
+        return Promise.resolve(null);
+      }
+      var chain = Promise.resolve(rootDir);
+      for (var i = 0; i < segments.length - 1; i += 1) {
+        (function (dirName) {
+          chain = chain.then(function (curDir) {
+            if (!curDir || typeof curDir.getDirectoryHandle !== 'function') return null;
+            return curDir.getDirectoryHandle(dirName).catch(function () { return null; });
+          });
+        }(segments[i]));
+      }
+      var leafName = segments[segments.length - 1];
+      return chain.then(function (leafDir) {
+        if (!leafDir || typeof leafDir.getFileHandle !== 'function') return null;
+        return leafDir.getFileHandle(leafName).then(function (fh) {
+          if (!fh || typeof fh.getFile !== 'function') return null;
+          return fh.getFile().then(function (f) {
+            return f && typeof f.text === 'function' ? f.text() : null;
+          });
+        }).catch(function () {
+          return null;
+        });
+      }).catch(function () {
+        return null;
+      });
+    }
+
+    function readSharedArtifactsFromDirHandle(dirHandle) {
+      if (!dirHandle || typeof dirHandle.getFileHandle !== 'function') {
+        return Promise.resolve({ sharedCatalog: null, catalogFilename: '', contributionFiles: [] });
+      }
+      var candidates = [
+        { path: 'lessons_catalog.json', segments: ['lessons_catalog.json'] },
+        { path: 'lessons_catalog.js', segments: ['lessons_catalog.js'] },
+        { path: 'data/lessons_catalog_ai.json', segments: ['data', 'lessons_catalog_ai.json'] },
+        { path: 'data/lessons_catalog.js', segments: ['data', 'lessons_catalog.js'] }
+      ];
+
+      function tryNextCandidate(idx) {
+        if (idx >= candidates.length) {
+          return Promise.resolve({ sharedCatalog: null, catalogFilename: '' });
+        }
+        var cand = candidates[idx];
+        return readTextFromDirSegments(dirHandle, cand.segments).then(function (rawTxt) {
+          if (rawTxt && rawTxt.trim()) {
+            var parsed = parseSharedCatalogPayload(rawTxt);
+            if (parsed && parsed.ok) {
+              return { sharedCatalog: parsed, catalogFilename: cand.path };
+            }
+          }
+          return tryNextCandidate(idx + 1);
+        });
+      }
+
+      function readContribDir() {
+        if (typeof dirHandle.getDirectoryHandle !== 'function') {
+          return Promise.resolve([]);
+        }
+        return dirHandle.getDirectoryHandle('_contributions').then(function (contribDir) {
+          if (!contribDir || typeof contribDir.values !== 'function') return [];
+          var iter;
+          try {
+            iter = contribDir.values();
+          } catch (_e) {
+            return [];
+          }
+          var out = [];
+          function stepNext() {
+            return Promise.resolve(iter.next()).then(function (step) {
+              if (!step || step.done) return out;
+              var entry = step.value;
+              if (!entry || entry.kind !== 'file' || !entry.name || entry.name.charAt(0) === '.' || !/\.json$/i.test(entry.name) || typeof entry.getFile !== 'function') {
+                return stepNext();
+              }
+              return Promise.resolve(entry.getFile()).then(function (f) {
+                return f.text().then(function (txt) {
+                  out.push({
+                    filename: entry.name,
+                    text: txt,
+                    lastModifiedIso: f.lastModified ? new Date(f.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : ''
+                  });
+                });
+              }).catch(function () { /* ignore unreadable contribution */ }).then(stepNext);
+            });
+          }
+          return stepNext();
+        }).catch(function () {
+          return [];
+        });
+      }
+
+      return Promise.all([tryNextCandidate(0), readContribDir()]).then(function (res) {
+        return {
+          sharedCatalog: res[0].sharedCatalog,
+          catalogFilename: res[0].catalogFilename,
+          contributionFiles: res[1] || []
+        };
+      });
+    }
+
+    function syncWriteSharedCatalog(options) {
+      var opts = options || {};
+      if (!activeDirHandle || typeof activeDirHandle.getFileHandle !== 'function') {
+        return Promise.resolve({ wrote: false, unsupported: true });
+      }
+      if (!opts.forceWrite && (!sharedFolderMeta || !sharedFolderMeta.active)) {
+        return Promise.resolve({ wrote: false, inactive: true });
+      }
+      return ensureDirectoryPermission(activeDirHandle, 'readwrite').then(function (perm) {
+        if (!perm || !perm.granted || perm.mode !== 'readwrite') {
+          return { wrote: false, readOnly: true };
+        }
+        return readSharedArtifactsFromDirHandle(activeDirHandle).then(function (artifacts) {
+          var combinedRecs = Object.assign({}, (artifacts && artifacts.sharedCatalog && artifacts.sharedCatalog.records) || {});
+          var combinedTombs = Object.assign({}, (artifacts && artifacts.sharedCatalog && artifacts.sharedCatalog.deleted_tombstones) || {}, sharedDeletedTombstones);
+
+          Object.keys(state).forEach(function (hk) {
+            var localR = state[hk];
+            if (!localR) return;
+            var diskR = combinedRecs[hk];
+            if (!diskR || !diskR.updated_at || (localR.updated_at && localR.updated_at >= diskR.updated_at)) {
+              combinedRecs[hk] = localR;
+            }
+          });
+          Object.keys(combinedTombs).forEach(function (tk) {
+            var tb = combinedTombs[tk];
+            var curR = combinedRecs[tk];
+            if (curR && (!curR.updated_at || (tb.deleted_at && tb.deleted_at >= curR.updated_at))) {
+              delete combinedRecs[tk];
+            }
+          });
+
+          var effectiveUnc = !isPlaceholderUncBase(customUncBase)
+            ? customUncBase
+            : ((artifacts && artifacts.sharedCatalog && artifacts.sharedCatalog.base_unc_path) || customUncBase);
+
+          var merged = mergeSharedFolderCatalog({
+            sharedCatalog: {
+              ok: true,
+              records: combinedRecs,
+              deleted_tombstones: combinedTombs,
+              base_unc_path: effectiveUnc
+            },
+            contributionFiles: (artifacts && artifacts.contributionFiles) || [],
+            uncBase: effectiveUnc
+          });
+
+          sharedCatalogRecords = merged.records;
+          sharedDeletedTombstones = merged.tombstones;
+          if (sharedFolderMeta && sharedFolderMeta.active) {
+            state = buildLiveRecords();
+          }
+
+          var payload = buildSharedCatalogJsonPayload(sharedCatalogRecords, {
+            folderName: (sharedFolderMeta && sharedFolderMeta.folderName) || activeDirHandle.name || '',
+            baseUncPath: effectiveUnc,
+            tombstones: sharedDeletedTombstones
+          });
+          var jsonOut = JSON.stringify(payload, null, 2) + '\n';
+          return writeFileToDirHandle(activeDirHandle, SHARED_CATALOG_FILENAME, jsonOut).then(function (ok) {
+            if (ok && sharedFolderMeta && sharedFolderMeta.active) {
+              sharedFolderMeta.lastSyncedAt = payload.generated_at;
+              sharedFolderMeta.writable = true;
+              sharedFolderMeta.catalogFile = SHARED_CATALOG_FILENAME;
+              sharedFolderMeta.recordCount = Object.keys(state).length;
+              saveSharedFolderState();
+              if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+              syncStatsAndQueue();
+            }
+            return { wrote: ok, recordCount: Object.keys(sharedCatalogRecords).length };
+          });
+        });
+      }).catch(function () {
+        return { wrote: false };
       });
     }
 
@@ -7764,12 +10124,30 @@
         formValues.status = 'verified';
       }
 
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
       var contribPayload = buildContributionPayload(rec, formValues);
-      var updated = normalizeRecord(Object.assign({}, rec, contribPayload), rec.file_hash);
+      var updated = normalizeRecord(Object.assign({}, rec, contribPayload, {
+        source_folder: rec.source_folder || '',
+        updated_at: contribPayload.submitted_at
+      }), rec.file_hash);
       state[rec.file_hash] = updated;
-      localOverlay[rec.file_hash] = updated;
       recordMetadataSnapshot(updated);
-      saveStoredOverlay();
+      if (isShared) {
+        delete sharedDeletedTombstones[rec.file_hash];
+        sharedCatalogRecords[rec.file_hash] = updated;
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+        if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      } else {
+        if (baseCatalog && baseCatalog.deleted_tombstones) {
+          delete baseCatalog.deleted_tombstones[rec.file_hash];
+        }
+        if (siteApiActive || siteDataDirHandle) {
+          baseCatalog.records[rec.file_hash] = updated;
+        }
+        localOverlay[rec.file_hash] = updated;
+        saveStoredOverlay();
+      }
 
       var outFileName = buildContributionFilename(rec.file_hash, new Date());
       var outJson = JSON.stringify(contribPayload, null, 2) + '\n';
@@ -7787,9 +10165,32 @@
         closeEditorModal();
       }
 
-      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
+      var siteSyncPromise = (!isShared && (siteApiActive || siteDataDirHandle))
+        ? syncSiteBaseline({
+            action: 'merge',
+            records: [updated],
+            allow_resurrect: true,
+            prefer_incoming_fields: true,
+            drop_demo_samples: !isDemoSampleHash(rec.file_hash)
+          }, { syncedHashes: [rec.file_hash] })
+        : Promise.resolve({ ok: false, skipped: true });
+
+      Promise.all([
+        writeContributionToFolder(outFileName, outJson),
+        siteSyncPromise
+      ]).then(function (pair) {
+        var wroteDirectly = Boolean(pair && pair[0]);
+        var siteRes = pair && pair[1];
+        var savedToSite = Boolean(siteRes && siteRes.ok);
+        if (wroteDirectly && isShared) {
+          syncWriteSharedCatalog();
+        }
         if (openNext && !remainingQueue.length) {
           showToast('Saved "' + updated.title + '" — all unverified lessons processed!');
+        } else if (savedToSite && wroteDirectly) {
+          showToast('Saved "' + updated.title + '" to ' + siteCatalogFile + ' and _contributions/' + outFileName + '.');
+        } else if (savedToSite) {
+          showToast('Saved "' + updated.title + '" to ' + siteCatalogFile + '.');
         } else if (wroteDirectly) {
           showToast('Saved _contributions/' + outFileName + ' directly and updated live UI.');
         } else {
@@ -7858,17 +10259,32 @@
       if (stageUncIn) stageUncIn.value = customUncBase;
       var batchLocIn = document.getElementById('llCopilotLocationInput');
       if (batchLocIn) batchLocIn.value = customUncBase;
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
       Object.keys(state).forEach(function (h) {
         if (state[h].relative_path) {
           var nextUnc = buildUncPath(customUncBase, state[h].relative_path);
           state[h].unc_path = nextUnc;
           if (localOverlay[h]) localOverlay[h].unc_path = nextUnc;
+          if (isShared && sharedCatalogRecords[h]) sharedCatalogRecords[h].unc_path = nextUnc;
+          if (!isShared && baseCatalog.records[h]) baseCatalog.records[h].unc_path = nextUnc;
         }
       });
       if (!isPlaceholderUncBase(customUncBase)) {
         hidePlaceholderUncBanner();
       }
-      saveStoredOverlay();
+      if (isShared) {
+        saveSharedFolderState();
+        if (activeDirHandle) syncWriteSharedCatalog();
+      } else {
+        saveStoredOverlay();
+        if (siteApiActive || siteDataDirHandle) {
+          syncSiteBaseline({
+            action: 'merge',
+            records: state,
+            base_unc_path: customUncBase
+          }, { syncedHashes: Object.keys(state || {}) });
+        }
+      }
       if (typeof syncStageFolderUi === 'function') syncStageFolderUi();
       renderCards();
       showToast('Updated Base Folder / UNC Path across live catalog.');
@@ -8246,23 +10662,61 @@
         return;
       }
 
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+      var nowIso = new Date().toISOString();
       var contribRecords = {};
+      var matchedMap = {};
       plan.matched.forEach(function (m) {
-        state[m.file_hash] = m.nextRecord;
-        localOverlay[m.file_hash] = m.nextRecord;
-        recordMetadataSnapshot(m.nextRecord);
-        contribRecords[m.file_hash] = buildContributionPayload(m.nextRecord, m.patch);
+        var prevSrc = state[m.file_hash] || m.nextRecord;
+        var nextRec = normalizeRecord(Object.assign({}, m.nextRecord, {
+          source_folder: (prevSrc && prevSrc.source_folder) || '',
+          updated_at: nowIso
+        }), m.file_hash);
+        state[m.file_hash] = nextRec;
+        matchedMap[m.file_hash] = nextRec;
+        recordMetadataSnapshot(nextRec);
+        if (isShared) {
+          delete sharedDeletedTombstones[m.file_hash];
+          sharedCatalogRecords[m.file_hash] = nextRec;
+        } else {
+          if (baseCatalog && baseCatalog.deleted_tombstones) {
+            delete baseCatalog.deleted_tombstones[m.file_hash];
+          }
+          if (siteApiActive || siteDataDirHandle) {
+            baseCatalog.records[m.file_hash] = nextRec;
+          }
+          localOverlay[m.file_hash] = nextRec;
+        }
+        contribRecords[m.file_hash] = buildContributionPayload(nextRec, m.patch);
       });
-      saveStoredOverlay();
+      if (isShared) {
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+        if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      } else {
+        saveStoredOverlay();
+      }
       renderCards();
 
-      var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      var stamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
       var outFileName = 'ai_batch_' + stamp + '.json';
       var outJson = JSON.stringify({
         schema_version: '1.0',
-        submitted_at: new Date().toISOString(),
+        submitted_at: nowIso,
         records: contribRecords
       }, null, 2) + '\n';
+
+      var syncedKeys = Object.keys(matchedMap);
+      var hasRealMatched = syncedKeys.some(function (k) { return !isDemoSampleHash(k); });
+      var siteSyncPromise = (!isShared && (siteApiActive || siteDataDirHandle))
+        ? syncSiteBaseline({
+            action: 'merge',
+            records: matchedMap,
+            allow_resurrect: true,
+            prefer_incoming_fields: true,
+            drop_demo_samples: hasRealMatched
+          }, { syncedHashes: syncedKeys })
+        : Promise.resolve({ ok: false, skipped: true });
 
       if (keepOpenAndCopyNext) {
         var input = document.getElementById('llAiBatchInput');
@@ -8291,15 +10745,38 @@
           }
           showToast('All unverified files are now Verified!');
         }
-        writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
-          if (!wroteDirectly) downloadTextFile(outFileName, outJson);
+        Promise.all([
+          writeContributionToFolder(outFileName, outJson),
+          siteSyncPromise
+        ]).then(function (pair) {
+          var wroteDirectly = Boolean(pair && pair[0]);
+          var siteRes = pair && pair[1];
+          var savedToSite = Boolean(siteRes && siteRes.ok);
+          if (wroteDirectly && isShared) {
+            syncWriteSharedCatalog();
+          } else if (!wroteDirectly && !savedToSite) {
+            downloadTextFile(outFileName, outJson);
+          }
         });
         return;
       }
 
       closeAiBatchModal();
-      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
-        if (wroteDirectly) {
+      Promise.all([
+        writeContributionToFolder(outFileName, outJson),
+        siteSyncPromise
+      ]).then(function (pair) {
+        var wroteDirectly = Boolean(pair && pair[0]);
+        var siteRes = pair && pair[1];
+        var savedToSite = Boolean(siteRes && siteRes.ok);
+        if (wroteDirectly && isShared) {
+          syncWriteSharedCatalog();
+        }
+        if (savedToSite && wroteDirectly) {
+          showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s), saved ' + siteCatalogFile + ' & _contributions/' + outFileName + '.');
+        } else if (savedToSite) {
+          showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s) & saved to ' + siteCatalogFile + '.');
+        } else if (wroteDirectly) {
           showToast('Applied AI batch metadata to ' + plan.matched.length + ' lesson(s) & saved _contributions/' + outFileName + '.');
         } else {
           downloadTextFile(outFileName, outJson);
@@ -8684,6 +11161,7 @@
       var newOnly = Boolean(opts.newOnly);
       var isRescan = Boolean(opts.isRescan);
       var isFolderScan = Boolean(opts.isFolderScan);
+      var stageSourceFolder = String(opts.folderName || (savedDirHandle && savedDirHandle.name) || '').trim();
       var validItems = (fileItems || []).filter(function (item) {
         var f = item && item.file;
         return Boolean(f && f.name && f.name.charAt(0) !== '.' && f.name.indexOf('~$') !== 0 && SUPPORTED_EXT_RE.test(f.name));
@@ -8766,7 +11244,8 @@
           if (scanSession && scanSession.cancelled) return;
           processedCount = idx + 1;
           var f = item.file;
-          var rel = String(item.relPath || f.name).trim();
+          var rawRel = String(item.relPath || f.name).trim();
+          var rel = rawRel;
           var relKey = normRelKey(rel);
           if (idx === 0 || idx === validItems.length - 1 || (idx + 1) % 5 === 0) {
             if (progEl) {
@@ -8796,10 +11275,27 @@
             file_type: ext
           }, state, baseCatalog.records, metadataVault);
 
+          if (stageSourceFolder) {
+            var stageOwner = state[clsInfo.fastId] || baseCatalog.records[clsInfo.fastId];
+            if (stageOwner && hasDistinctFolderOrigin({ source_folder: stageSourceFolder }, stageOwner)) {
+              rel = stageSourceFolder + '/' + rawRel.replace(/^[\\\/]+/, '');
+              targetUnc = buildUncPath(activeStageUnc, rel);
+              clsInfo = classifyDiscoveredFile({
+                filename: f.name,
+                relative_path: rel,
+                size: f.size,
+                lastModified: f.lastModified,
+                uncBase: activeStageUnc,
+                file_type: ext
+              }, state, baseCatalog.records, metadataVault);
+            }
+          }
+
           var catMatch = findExistingRecordMatch({
             file_hash: clsInfo.fastId,
             filename: f.name,
             relative_path: rel,
+            source_folder: stageSourceFolder,
             unc_path: targetUnc
           }, state);
 
@@ -8814,6 +11310,7 @@
                 var movedRec = normalizeRecord(Object.assign({}, catRec, {
                   filename: f.name,
                   relative_path: rel,
+                  source_folder: catRec.source_folder || stageSourceFolder,
                   unc_path: targetUnc,
                   modified_date: fileModIso
                 }), catRec.file_hash);
@@ -8845,6 +11342,7 @@
             file_hash: clsInfo.fastId,
             filename: f.name,
             relative_path: rel,
+            source_folder: stageSourceFolder,
             unc_path: targetUnc
           }, stagedRecordMap);
           var hash = (catMatch && catMatch.record && state[catMatch.hash])
@@ -8860,7 +11358,7 @@
           var supersededHash = '';
           if (!existingSource || !hasCuratedMetadata(existingSource)) {
             metaMatch = findExistingMetadataMatch(
-              { file_hash: hash, filename: f.name, relative_path: rel },
+              { file_hash: hash, filename: f.name, relative_path: rel, source_folder: stageSourceFolder },
               state,
               baseCatalog.records,
               metadataVault
@@ -8893,6 +11391,7 @@
               file_hash: hash,
               filename: f.name,
               relative_path: rel,
+              source_folder: (existingSource && existingSource.source_folder) || stageSourceFolder,
               unc_path: targetUnc,
               file_type: ext || (existingSource && existingSource.file_type) || '',
               modified_date: fileModIso,
@@ -8904,7 +11403,10 @@
             var mergeRes = existingSource
               ? mergePreservingMetadata(existingSource, incomingRec)
               : { record: incomingRec, metadataRetained: false };
-            var finalRec = normalizeRecord(Object.assign({}, mergeRes.record, { file_hash: hash }), hash);
+            var finalRec = normalizeRecord(Object.assign({}, mergeRes.record, {
+              file_hash: hash,
+              source_folder: mergeRes.record.source_folder || stageSourceFolder
+            }), hash);
 
             if (prevStaged || catExisting) {
               updated += 1;
@@ -8950,6 +11452,7 @@
               file: f,
               cachedBytes: u8Bytes,
               handle: item.handle || null,
+              folderName: finalRec.source_folder || stageSourceFolder,
               fromFolderScan: Boolean(isFolderScan || item.handle),
               size: Number(f.size) || (u8Bytes ? u8Bytes.length : 0),
               metadataApplied: Boolean((prevStaged && prevStaged.metadataApplied) || finalRec.status === 'verified' || mergeRes.metadataRetained),
@@ -9192,7 +11695,11 @@
         }
       }
 
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+      var nowIso = new Date().toISOString();
       var contribRecords = {};
+      var uploadedMap = {};
+      var linkedFolderName = String((savedDirHandle && savedDirHandle.name) || '').trim();
       var verifiedCount = 0;
       var needsCount = 0;
       var retainedCount = 0;
@@ -9202,8 +11709,13 @@
       targetHashes.forEach(function (h) {
         var entry = stagedFilesMap[h];
         var nextRec = normalizeRecord(Object.assign({}, entry.record, {
-          unc_path: buildUncPath(customUncBase, entry.record.relative_path || entry.record.filename)
+          source_folder: (entry.record && entry.record.source_folder) || entry.folderName || '',
+          unc_path: buildUncPath(customUncBase, entry.record.relative_path || entry.record.filename),
+          updated_at: entry.record.updated_at || nowIso
         }), h);
+        if (!linkedFolderName && (nextRec.source_folder || entry.folderName)) {
+          linkedFolderName = String(nextRec.source_folder || entry.folderName || '').trim();
+        }
 
         var targetKey = h;
         var dupMatch = !state[targetKey] ? findExistingRecordMatch(nextRec, state) : null;
@@ -9215,24 +11727,29 @@
         // Final safety net: never let a redundant unverified upload overwrite curated/verified metadata
         var safetyOrig = state[targetKey] || null;
         if (!safetyOrig) {
-          var safetyHit = findExistingMetadataMatch(nextRec, state, baseCatalog.records, metadataVault);
+          var safetyHit = findExistingMetadataMatch(nextRec, state, isShared ? {} : baseCatalog.records, metadataVault);
           if (safetyHit && safetyHit.record) {
             safetyOrig = safetyHit.record;
           }
         }
         if (safetyOrig && hasCuratedMetadata(safetyOrig)) {
           var safeMerge = mergePreservingMetadata(safetyOrig, nextRec);
-          nextRec = normalizeRecord(Object.assign({}, safeMerge.record, { file_hash: targetKey }), targetKey);
+          nextRec = normalizeRecord(Object.assign({}, safeMerge.record, {
+            file_hash: targetKey,
+            source_folder: safeMerge.record.source_folder || nextRec.source_folder || '',
+            updated_at: nowIso
+          }), targetKey);
           if (safeMerge.metadataRetained) retainedCount += 1;
         } else if (entry.metadataRetained) {
           retainedCount += 1;
         }
 
-        if (entry.supersededHash && entry.supersededHash !== targetKey && state[entry.supersededHash] && !baseCatalog.records[entry.supersededHash]) {
+        if (entry.supersededHash && entry.supersededHash !== targetKey && state[entry.supersededHash] && (isShared || !baseCatalog.records[entry.supersededHash])) {
           var oldSup = state[entry.supersededHash];
           if (hasCuratedMetadata(oldSup)) recordMetadataSnapshot(oldSup);
           delete state[entry.supersededHash];
           delete localOverlay[entry.supersededHash];
+          if (isShared) delete sharedCatalogRecords[entry.supersededHash];
           delete liveFileMap[entry.supersededHash];
           delete liveHandleMap[entry.supersededHash];
           delete cachedBlobHashes[entry.supersededHash];
@@ -9247,12 +11764,43 @@
           delete deletedArchive[targetKey];
           deletedArchiveChanged = true;
         }
+        if (isShared) {
+          delete sharedDeletedTombstones[targetKey];
+          if (nextRec.relative_path) {
+            var nRelKey = normRelKey(nextRec.relative_path);
+            Object.keys(sharedDeletedTombstones).forEach(function (tk) {
+              var t = sharedDeletedTombstones[tk];
+              if (t && t.relative_path && normRelKey(t.relative_path) === nRelKey && !hasDistinctFolderOrigin(t, nextRec)) {
+                delete sharedDeletedTombstones[tk];
+              }
+            });
+          }
+        } else if (baseCatalog && baseCatalog.deleted_tombstones) {
+          delete baseCatalog.deleted_tombstones[targetKey];
+          if (nextRec.relative_path) {
+            var bRelKey = normRelKey(nextRec.relative_path);
+            Object.keys(baseCatalog.deleted_tombstones).forEach(function (tk) {
+              var t = baseCatalog.deleted_tombstones[tk];
+              if (t && t.relative_path && normRelKey(t.relative_path) === bRelKey && !hasDistinctFolderOrigin(t, nextRec)) {
+                delete baseCatalog.deleted_tombstones[tk];
+              }
+            });
+          }
+        }
         bindLiveFile(targetKey, entry.file, entry.handle, entry.cachedBytes, nextRec, {
           batchSize: targetHashes.length,
           persistBlob: !entry.fromFolderScan && targetHashes.length <= 20
         });
         state[targetKey] = nextRec;
-        localOverlay[targetKey] = nextRec;
+        uploadedMap[targetKey] = nextRec;
+        if (isShared) {
+          sharedCatalogRecords[targetKey] = nextRec;
+        } else {
+          if (siteApiActive || siteDataDirHandle) {
+            baseCatalog.records[targetKey] = nextRec;
+          }
+          localOverlay[targetKey] = nextRec;
+        }
         if (hasCuratedMetadata(nextRec)) recordMetadataSnapshot(nextRec);
         contribRecords[targetKey] = buildContributionPayload(nextRec, nextRec);
         if (nextRec.status === 'verified') verifiedCount += 1;
@@ -9263,16 +11811,22 @@
 
       if (deletedChanged) saveStoredDeleted();
       if (deletedArchiveChanged) saveDeletedArchive();
-      saveStoredOverlay();
+      if (isShared) {
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+        if (typeof syncSharedFolderBarUi === 'function') syncSharedFolderBarUi();
+      } else {
+        saveStoredOverlay();
+      }
       maybeShowPlaceholderUncBanner();
       syncStageFolderUi();
       renderCards();
 
-      var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      var stamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
       var outFileName = 'upload_batch_' + stamp + '.json';
       var outJson = JSON.stringify({
         schema_version: '1.0',
-        submitted_at: new Date().toISOString(),
+        submitted_at: nowIso,
         records: contribRecords
       }, null, 2) + '\n';
 
@@ -9288,15 +11842,42 @@
         }
       }
 
-      writeContributionToFolder(outFileName, outJson).then(function (wroteDirectly) {
-        if (!wroteDirectly && verifiedCount > 0) {
+      var uploadedKeys = Object.keys(uploadedMap);
+      var hasRealUploaded = uploadedKeys.some(function (k) { return !isDemoSampleHash(k); });
+      var siteSyncPromise = (!isShared && (siteApiActive || siteDataDirHandle))
+        ? syncSiteBaseline({
+            action: 'merge',
+            records: uploadedMap,
+            linked_folder: linkedFolderName ? {
+              folder_name: linkedFolderName,
+              unc_base: isPlaceholderUncBase(customUncBase) ? '' : customUncBase,
+              file_count: uploadedKeys.length
+            } : null,
+            base_unc_path: isPlaceholderUncBase(customUncBase) ? '' : customUncBase,
+            allow_resurrect: true,
+            prefer_incoming_fields: true,
+            drop_demo_samples: hasRealUploaded
+          }, { syncedHashes: uploadedKeys })
+        : Promise.resolve({ ok: false, skipped: true });
+
+      Promise.all([
+        writeContributionToFolder(outFileName, outJson),
+        siteSyncPromise
+      ]).then(function (pair) {
+        var wroteDirectly = Boolean(pair && pair[0]);
+        var siteRes = pair && pair[1];
+        var savedToSite = Boolean(siteRes && siteRes.ok);
+        if (wroteDirectly && isShared) {
+          syncWriteSharedCatalog();
+        }
+        if (!wroteDirectly && !savedToSite && verifiedCount > 0) {
           downloadTextFile(outFileName, outJson);
         }
         showToast(
           'Uploaded ' + targetHashes.length + ' lesson(s) (' +
           verifiedCount + ' Verified, ' + needsCount + ' Needs Metadata' +
           (retainedCount ? (', ' + retainedCount + ' metadata retained') : '') + ')' +
-          (wroteDirectly ? (' & saved _contributions/' + outFileName + '.') : '.')
+          (savedToSite ? (' & saved to ' + siteCatalogFile + '.') : (wroteDirectly ? (' & saved _contributions/' + outFileName + '.') : '.'))
         );
       });
     }
@@ -9352,11 +11933,14 @@
       var extractedSlidesCount = 0;
       var restoredMetaCount = 0;
       var accountedCount = 0;
+      var suppressedCount = 0;
       var failedCount = 0;
       var processedCount = 0;
       var deletedCleared = false;
       var deletedArchiveCleared = false;
       var seenRelInBatch = {};
+      var touchedForSiteBaseline = {};
+      var sourceFolder = String(opts.folderName || (savedDirHandle && savedDirHandle.name) || '').trim();
       var persistBlobsAllowed = !opts.isFolderScan && totalFiles <= 20;
       var extractOption = opts.extractText !== undefined ? opts.extractText : 'auto';
       updateScanProgress(0, totalFiles, itemsList[0].file && itemsList[0].file.name);
@@ -9370,7 +11954,8 @@
           if (idx === 0 || idx === totalFiles - 1 || (idx + 1) % 5 === 0) {
             updateScanModalProgress(idx + 1, totalFiles, 'Verifying: ' + (item.relPath || (item.file && item.file.name) || ''), false);
           }
-          var relPathVal = String(item.relPath || (item.file && item.file.name) || '').trim();
+          var rawRelPathVal = String(item.relPath || (item.file && item.file.name) || '').trim();
+          var relPathVal = rawRelPathVal;
           var relKey = normRelKey(relPathVal);
           if (relKey && seenRelInBatch[relKey]) {
             if ((idx + 1) % 10 === 0) return yieldToUi();
@@ -9385,10 +11970,40 @@
           var shouldExtract = shouldAutoExtractText(item.file.size, totalFiles, extractOption);
           var candidateHash = computeFastFileId(item.file, relPathVal);
 
+          if (sourceFolder) {
+            var hashOwner = state[candidateHash] ||
+              baseCatalog.records[candidateHash] ||
+              (baseCatalog.deleted_tombstones && baseCatalog.deleted_tombstones[candidateHash]);
+            if (hashOwner && hasDistinctFolderOrigin({ source_folder: sourceFolder }, hashOwner)) {
+              relPathVal = sourceFolder + '/' + rawRelPathVal.replace(/^[\\\/]+/, '');
+              relKey = normRelKey(relPathVal);
+              targetUnc = buildUncPath(customUncBase, relPathVal || item.file.name);
+              candidateHash = computeFastFileId(item.file, relPathVal);
+            }
+          }
+
+          if (siteApiActive && isRecordSuppressedByTombstone({
+            file_hash: candidateHash,
+            filename: item.file.name,
+            relative_path: relPathVal,
+            source_folder: sourceFolder
+          }, baseCatalog.deleted_tombstones)) {
+            suppressedCount += 1;
+            appendScanLogEntry({
+              status: 'issue',
+              filename: item.file.name,
+              location: targetUnc,
+              metaNote: '⊘ Skipped (Deleted in Team Baseline)'
+            });
+            if ((idx + 1) % 10 === 0) return yieldToUi();
+            return;
+          }
+
           var recMatch = findExistingRecordMatch({
             file_hash: candidateHash,
             filename: item.file.name,
             relative_path: relPathVal,
+            source_folder: sourceFolder,
             unc_path: targetUnc
           }, state);
 
@@ -9418,6 +12033,7 @@
                 if ((slides && slides.length) || thumbData) {
                   var enriched = normalizeRecord(Object.assign({}, state[curHash] || curRec, {
                     relative_path: relPathVal || curRec.relative_path,
+                    source_folder: curRec.source_folder || sourceFolder,
                     unc_path: targetUnc || curRec.unc_path,
                     modified_date: fileModIso || curRec.modified_date,
                     extracted_text: (slides && slides.length) ? slides : curRec.extracted_text,
@@ -9427,10 +12043,11 @@
                   localOverlay[curHash] = enriched;
                   curRec = enriched;
                   if (slides && slides.length) extractedSlidesCount += 1;
-                } else if (moved) {
+                } else if (moved || (!curRec.source_folder && sourceFolder)) {
                   var movedOnlyRec = normalizeRecord(Object.assign({}, curRec, {
                     filename: item.file.name,
                     relative_path: relPathVal,
+                    source_folder: curRec.source_folder || sourceFolder,
                     unc_path: targetUnc,
                     modified_date: fileModIso
                   }), curHash);
@@ -9441,6 +12058,7 @@
               }).catch(function () {
                 failedCount += 1;
               }).then(function () {
+                if (state[curHash] || curRec) touchedForSiteBaseline[curHash] = state[curHash] || curRec;
                 appendScanLogEntry({
                   status: moved ? 'path_updated' : (curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
                   filename: item.file.name,
@@ -9455,10 +12073,11 @@
               });
             }
 
-            if (moved || (targetUnc && curRec.unc_path !== targetUnc)) {
+            if (moved || (targetUnc && curRec.unc_path !== targetUnc) || (!curRec.source_folder && sourceFolder)) {
               var patchedRec = normalizeRecord(Object.assign({}, curRec, {
                 filename: item.file.name,
                 relative_path: relPathVal || curRec.relative_path,
+                source_folder: curRec.source_folder || sourceFolder,
                 unc_path: targetUnc || curRec.unc_path,
                 modified_date: fileModIso || curRec.modified_date
               }), curHash);
@@ -9468,6 +12087,7 @@
               }
               curRec = patchedRec;
             }
+            touchedForSiteBaseline[curHash] = curRec;
             bindLiveFile(curHash, item.file, item.handle, null, curRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
             appendScanLogEntry({
               status: moved ? 'path_updated' : (curRec.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
@@ -9494,7 +12114,7 @@
           }
           var existing = state[hash];
           var vaultMatch = !existing
-            ? findExistingMetadataMatch({ file_hash: hash, filename: item.file.name, relative_path: relPathVal }, state, baseCatalog.records, metadataVault)
+            ? findExistingMetadataMatch({ file_hash: hash, filename: item.file.name, relative_path: relPathVal, source_folder: sourceFolder }, state, baseCatalog.records, metadataVault)
             : null;
           var metaSource = existing || (vaultMatch && hasCuratedMetadata(vaultMatch.record) ? vaultMatch.record : null);
 
@@ -9521,6 +12141,7 @@
               var nextExisting = normalizeRecord(Object.assign({}, existing, {
                 filename: item.file.name,
                 relative_path: relPathVal,
+                source_folder: existing.source_folder || sourceFolder,
                 unc_path: targetUnc,
                 modified_date: fileModIso,
                 extracted_text: hasExtracted ? slides : existing.extracted_text,
@@ -9533,6 +12154,7 @@
               if (scanSession) scanSession.matchedCatalogHashes[hash] = movedEx ? 'path_updated' : 'unchanged';
               state[hash] = nextExisting;
               localOverlay[hash] = nextExisting;
+              touchedForSiteBaseline[hash] = nextExisting;
               appendScanLogEntry({
                 status: movedEx ? 'path_updated' : (nextExisting.status === 'verified' ? 'accounted_verified' : 'accounted_needs'),
                 filename: item.file.name,
@@ -9548,18 +12170,25 @@
               file_hash: hash,
               filename: item.file.name,
               relative_path: relPathVal,
+              source_folder: sourceFolder,
               unc_path: targetUnc,
               file_type: ext,
               modified_date: fileModIso,
               extracted_text: hasExtracted ? slides : [],
               thumbnail_data: thumbData,
               title: cleanTitleFromFilename(item.file.name),
-              status: 'needs_metadata'
+              status: 'needs_metadata',
+              updated_at: ''
             }, hash);
             var mergedRes = metaSource
               ? mergePreservingMetadata(metaSource, incomingRec)
               : { record: incomingRec, metadataRetained: false };
-            var finalRec = mergedRes.record;
+            var finalRec = normalizeRecord(Object.assign({}, mergedRes.record, {
+              source_folder: mergedRes.record.source_folder || sourceFolder
+            }), hash);
+            if (!hasCuratedMetadata(finalRec) && !(metaSource && metaSource.updated_at)) {
+              finalRec.updated_at = '';
+            }
 
             if (vaultMatch && vaultMatch.reason === 'relative_path' && vaultMatch.matchedHash && vaultMatch.matchedHash !== hash &&
                 state[vaultMatch.matchedHash] && !baseCatalog.records[vaultMatch.matchedHash]) {
@@ -9575,6 +12204,7 @@
             bindLiveFile(hash, item.file, item.handle, u8Bytes, finalRec, { persistBlob: persistBlobsAllowed, batchSize: totalFiles });
             state[hash] = finalRec;
             localOverlay[hash] = finalRec;
+            touchedForSiteBaseline[hash] = finalRec;
             if (scanSession) scanSession.addedCatalogHashes[hash] = true;
             if (hasCuratedMetadata(finalRec)) recordMetadataSnapshot(finalRec);
             if (mergedRes.metadataRetained) {
@@ -9616,52 +12246,78 @@
         saveStoredOverlay();
         saveLastScanMeta({
           scanned_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-          folder_name: String(opts.folderName || (savedDirHandle && savedDirHandle.name) || ''),
+          folder_name: sourceFolder,
           total_seen: totalFiles,
           new_count: newCount,
           skipped_existing: accountedCount,
           restored_meta: restoredMetaCount
         });
-        syncStageFolderUi();
-        renderCards();
-        var aiModal = document.getElementById('llAiBatchModal');
-        if (relinkReturnToBatchModal || (aiModal && !aiModal.hidden)) {
-          relinkReturnToBatchModal = false;
-          getCurrentCopilotBundle();
-        }
-        var stModal = document.getElementById('llUploadStageModal');
-        if (stModal && !stModal.hidden) {
-          renderUploadStageUi();
-        }
 
-        var wasStopped = Boolean(scanSession && scanSession.cancelled);
-        var elapsedSec = scanSession && scanSession.startedAt ? ((Date.now() - scanSession.startedAt) / 1000).toFixed(2) : '0.00';
-        var unverifiedCount = Object.keys(state).filter(function (k) { return state[k] && state[k].status !== 'verified'; }).length;
-        finishScanStatusModal(
-          wasStopped
-            ? ('Scan Stopped (' + processedCount + ' of ' + totalFiles + ' checked)')
-            : ('Folder Verification Complete — ' + totalFiles + ' file(s) checked in ' + elapsedSec + 's'),
-          newCount + ' new · ' + accountedCount + ' unchanged/accounted · ' + restoredMetaCount + ' metadata retained · ' + failedCount + ' skipped/locked.',
-          wasStopped ? 'is-warn' : 'is-done',
-          unverifiedCount > 0 ? {
-            label: 'Filter to Needs Metadata (' + unverifiedCount + ')',
-            onClick: function () {
-              closeScanStatusModal();
-              var sf = document.getElementById('llStatusFilter');
-              if (sf) sf.value = 'needs_metadata';
-              renderCards();
-            }
-          } : null
-        );
+        var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+        var effectiveBaseUnc = !isPlaceholderUncBase(customUncBase)
+          ? customUncBase
+          : (!isPlaceholderUncBase(baseCatalog.base_unc_path) ? baseCatalog.base_unc_path : '');
+        var siteSyncKeys = Object.keys(touchedForSiteBaseline);
+        var baselineSyncPromise = (!isShared && (siteApiActive || siteDataDirHandle) && (siteSyncKeys.length || sourceFolder))
+          ? syncSiteBaseline({
+              action: 'merge',
+              records: touchedForSiteBaseline,
+              linked_folder: sourceFolder ? {
+                folder_name: sourceFolder,
+                unc_base: effectiveBaseUnc,
+                file_count: Math.max(0, totalFiles - suppressedCount)
+              } : null,
+              base_unc_path: effectiveBaseUnc,
+              drop_demo_samples: true,
+              allow_resurrect: false
+            }, { syncedHashes: siteSyncKeys })
+          : Promise.resolve({ ok: false, skipped: true });
 
-        showToast(
-          'Scanned ' + processedCount + ' file(s): ' + newCount + ' new Need Metadata, ' +
-          updatedPathCount + ' moved/renamed' +
-          (restoredMetaCount ? (', ' + restoredMetaCount + ' metadata recovered from vault') : '') +
-          (extractedSlidesCount ? (', ' + extractedSlidesCount + ' extracted in-browser') : '') +
-          (failedCount ? (', ' + failedCount + ' skipped') : '') +
-          '. Click "Open File" on scanned cards to open directly.'
-        );
+        return baselineSyncPromise.then(function (siteRes) {
+          syncStageFolderUi();
+          renderCards();
+          var aiModal = document.getElementById('llAiBatchModal');
+          if (relinkReturnToBatchModal || (aiModal && !aiModal.hidden)) {
+            relinkReturnToBatchModal = false;
+            getCurrentCopilotBundle();
+          }
+          var stModal = document.getElementById('llUploadStageModal');
+          if (stModal && !stModal.hidden) {
+            renderUploadStageUi();
+          }
+
+          var wasStopped = Boolean(scanSession && scanSession.cancelled);
+          var elapsedSec = scanSession && scanSession.startedAt ? ((Date.now() - scanSession.startedAt) / 1000).toFixed(2) : '0.00';
+          var unverifiedCount = Object.keys(state).filter(function (k) { return state[k] && state[k].status !== 'verified'; }).length;
+          var savedToSiteNote = (siteRes && siteRes.ok) ? (' · Saved to ' + siteCatalogFile) : '';
+          var deletedSkipNote = suppressedCount ? (' · ' + suppressedCount + ' deleted skipped') : '';
+          finishScanStatusModal(
+            wasStopped
+              ? ('Scan Stopped (' + processedCount + ' of ' + totalFiles + ' checked)')
+              : ('Folder Verification Complete — ' + totalFiles + ' file(s) checked in ' + elapsedSec + 's'),
+            newCount + ' new · ' + accountedCount + ' unchanged/accounted · ' + restoredMetaCount + ' metadata retained' + deletedSkipNote + ' · ' + failedCount + ' skipped/locked' + savedToSiteNote + '.',
+            wasStopped ? 'is-warn' : 'is-done',
+            unverifiedCount > 0 ? {
+              label: 'Filter to Needs Metadata (' + unverifiedCount + ')',
+              onClick: function () {
+                closeScanStatusModal();
+                var sf = document.getElementById('llStatusFilter');
+                if (sf) sf.value = 'needs_metadata';
+                renderCards();
+              }
+            } : null
+          );
+
+          showToast(
+            'Scanned ' + processedCount + ' file(s): ' + newCount + ' new Need Metadata, ' +
+            updatedPathCount + ' moved/renamed' +
+            (restoredMetaCount ? (', ' + restoredMetaCount + ' metadata recovered from vault') : '') +
+            (extractedSlidesCount ? (', ' + extractedSlidesCount + ' extracted in-browser') : '') +
+            (suppressedCount ? (', ' + suppressedCount + ' deleted skipped') : '') +
+            (failedCount ? (', ' + failedCount + ' skipped') : '') +
+            ((siteRes && siteRes.ok) ? (' · Saved to ' + siteCatalogFile + '.') : '. Click "Open File" on scanned cards to open directly.')
+          );
+        });
       });
     }
 
@@ -10014,6 +12670,719 @@
       });
     }
 
+    function syncSharedFolderBarUi() {
+      var bar = document.getElementById('llSharedFolderBar');
+      var titleEl = document.getElementById('llSharedFolderTitle');
+      var badgeEl = document.getElementById('llSharedFolderBadge');
+      var detailEl = document.getElementById('llSharedFolderDetail');
+      var baselineBtn = document.getElementById('llBaselineLinkFolderBtn');
+      var refreshBaselineBtn = document.getElementById('llRefreshSiteBaselineBtn');
+      var saveWebsiteDataBtn = document.getElementById('llSaveWebsiteDataBtn');
+      var linkedFoldersEl = document.getElementById('llLinkedFoldersList');
+      var connectBtn = document.getElementById('llConnectSharedFolderBtn');
+      var syncBtn = document.getElementById('llSyncSharedFolderBtn');
+      var compatBtn = document.getElementById('llSharedCompatPickerBtn');
+      var saveCatalogBtn = document.getElementById('llSaveSharedCatalogBtn');
+      var disconnectBtn = document.getElementById('llDisconnectSharedFolderBtn');
+      var connEl = document.getElementById('llFolderConnStatus');
+      var count = Object.keys(state || {}).length;
+
+      if (!bar) return;
+      bar.classList.remove('is-local', 'is-pending', 'is-synced', 'is-readonly');
+
+      if (linkedFoldersEl) {
+        var linkedList = Array.isArray(baseCatalog && baseCatalog.linked_folders) ? baseCatalog.linked_folders : [];
+        linkedFoldersEl.replaceChildren();
+        if (linkedList.length && !(sharedFolderMeta && sharedFolderMeta.active)) {
+          linkedFoldersEl.hidden = false;
+          linkedFoldersEl.appendChild(el('span', 'll-linked-folders-label', 'Linked Folders:'));
+          linkedList.forEach(function (lf) {
+            var labelText = (lf.folder_name || lf.unc_base || 'Linked Folder') +
+              (lf.file_count ? (' (' + lf.file_count + ')') : '');
+            var chip = el('span', 'll-linked-folder-chip', labelText);
+            if (lf.unc_base) {
+              chip.title = lf.unc_base + (lf.last_synced_at ? (' · Synced ' + lf.last_synced_at.slice(0, 16).replace('T', ' ') + ' UTC') : '');
+            }
+            linkedFoldersEl.appendChild(chip);
+          });
+        } else {
+          linkedFoldersEl.hidden = true;
+        }
+      }
+
+      if (sharedFolderMeta && sharedFolderMeta.active) {
+        var fName = sharedFolderMeta.folderName || 'Shared Folder';
+        var syncStamp = sharedFolderMeta.lastSyncedAt ? sharedFolderMeta.lastSyncedAt.slice(0, 16).replace('T', ' ') + ' UTC' : '';
+        if (baselineBtn) baselineBtn.hidden = true;
+        if (refreshBaselineBtn) refreshBaselineBtn.hidden = true;
+        if (saveWebsiteDataBtn) saveWebsiteDataBtn.hidden = true;
+        if (!activeDirHandle && sharedFolderMeta.mode === 'fsa') {
+          bar.classList.add('is-pending');
+          if (titleEl) titleEl.textContent = 'Shared Folder: "' + fName + '" (Click Sync Now to refresh)';
+          if (badgeEl) badgeEl.textContent = 'Cached · ' + count + ' lessons';
+          if (detailEl) {
+            detailEl.textContent = 'Showing last synced shared catalog' +
+              (syncStamp ? (' (' + syncStamp + ')') : '') +
+              '. Click "↻ Sync Now" to pull teammate updates and enable direct Open File.';
+          }
+          if (connectBtn) connectBtn.hidden = true;
+          if (syncBtn) syncBtn.hidden = false;
+          if (compatBtn) compatBtn.hidden = false;
+          if (saveCatalogBtn) saveCatalogBtn.hidden = false;
+          if (disconnectBtn) disconnectBtn.hidden = false;
+        } else if (sharedFolderMeta.writable) {
+          bar.classList.add('is-synced');
+          if (titleEl) titleEl.textContent = 'Shared Folder Synced: "' + fName + '"';
+          if (badgeEl) badgeEl.textContent = 'Read / Write · ' + count + ' lessons';
+          if (detailEl) {
+            detailEl.textContent = 'Team edits, deletes & ' + SHARED_CATALOG_FILENAME + ' save directly into "' + fName + '"' +
+              (syncStamp ? (' (last synced ' + syncStamp + ')') : '') + '.';
+          }
+          if (connectBtn) connectBtn.hidden = true;
+          if (syncBtn) syncBtn.hidden = false;
+          if (compatBtn) compatBtn.hidden = true;
+          if (saveCatalogBtn) saveCatalogBtn.hidden = false;
+          if (disconnectBtn) disconnectBtn.hidden = false;
+        } else {
+          bar.classList.add('is-readonly');
+          var modeText = sharedFolderMeta.mode === 'compat' ? 'Compatibility Mode' : 'Read-Only';
+          if (titleEl) titleEl.textContent = 'Shared Folder Linked: "' + fName + '" (' + modeText + ')';
+          if (badgeEl) badgeEl.textContent = modeText + ' · ' + count + ' lessons';
+          if (detailEl) {
+            detailEl.textContent = 'Loaded ' + (sharedFolderMeta.catalogFile || 'shared folder') +
+              (syncStamp ? (' (' + syncStamp + ')') : '') +
+              '. Edits download a _contributions JSON or can be exported via Save ' + SHARED_CATALOG_FILENAME + '.';
+          }
+          if (connectBtn) connectBtn.hidden = sharedFolderMeta.mode !== 'compat';
+          if (syncBtn) syncBtn.hidden = !savedDirHandle;
+          if (compatBtn) compatBtn.hidden = false;
+          if (saveCatalogBtn) saveCatalogBtn.hidden = false;
+          if (disconnectBtn) disconnectBtn.hidden = false;
+        }
+        if (connEl) {
+          connEl.textContent = 'Shared Folder Mode active ("' + fName + '") — ' +
+            (sharedFolderMeta.writable
+              ? ('read/write sync enabled (' + SHARED_CATALOG_FILENAME + ' + _contributions/).')
+              : 'read-only / compatibility view.');
+        }
+        return;
+      }
+
+      if (siteApiActive) {
+        bar.classList.add('is-synced');
+        if (titleEl) titleEl.textContent = 'Team Baseline Active — auto-saving to ' + siteCatalogFile;
+        if (badgeEl) badgeEl.textContent = 'Site Baseline · ' + count + ' lessons';
+        if (detailEl) {
+          detailEl.textContent = 'Zero-setup mode: every visitor & Incognito session automatically loads ' +
+            siteCatalogFile + '. Link any folder, edit, or delete to save into the shared baseline.';
+        }
+        if (baselineBtn) baselineBtn.hidden = false;
+        if (refreshBaselineBtn) refreshBaselineBtn.hidden = false;
+        if (saveWebsiteDataBtn) saveWebsiteDataBtn.hidden = true;
+        if (connectBtn) connectBtn.hidden = false;
+        if (syncBtn) syncBtn.hidden = true;
+        if (compatBtn) compatBtn.hidden = true;
+        if (saveCatalogBtn) saveCatalogBtn.hidden = true;
+        if (disconnectBtn) disconnectBtn.hidden = true;
+        if (connEl && !savedDirHandle) {
+          connEl.textContent = 'Team Baseline auto-save active — linked folders and edits persist directly to ' + siteCatalogFile + '.';
+        }
+        return;
+      }
+
+      bar.classList.add('is-local');
+      if (titleEl) titleEl.textContent = 'Local Browser Mode — connect a shared Windows / OneDrive folder for a team-wide list';
+      if (badgeEl) badgeEl.textContent = 'Local Mode · ' + count + ' lessons';
+      if (detailEl) {
+        detailEl.textContent = 'Everyone who connects the same shared folder loads its shared ' +
+          SHARED_CATALOG_FILENAME + ' + _contributions/*.json instead of per-browser drafts (works in Incognito too).';
+      }
+      if (baselineBtn) baselineBtn.hidden = false;
+      if (refreshBaselineBtn) refreshBaselineBtn.hidden = true;
+      if (saveWebsiteDataBtn) saveWebsiteDataBtn.hidden = false;
+      if (connectBtn) connectBtn.hidden = false;
+      if (syncBtn) syncBtn.hidden = true;
+      if (compatBtn) compatBtn.hidden = false;
+      if (saveCatalogBtn) saveCatalogBtn.hidden = true;
+      if (disconnectBtn) disconnectBtn.hidden = true;
+      if (connEl && !savedDirHandle) {
+        connEl.textContent = 'Zero-server mode active (catalog loaded from data/lessons_catalog.js). Scan or connect a shared folder to sync _contributions JSON.';
+      }
+    }
+
+    function openSharedCompatPicker() {
+      var sharedIn = document.getElementById('llSharedCompatInput');
+      if (!sharedIn) {
+        openCompatDrivePicker();
+        return;
+      }
+      triggerInputWithScanModal(sharedIn, {
+        targetMode: 'shared',
+        title: 'Sync Shared Folder (Compatibility Mode)',
+        heading: 'Step 1 · Select shared folder in Windows / OneDrive dialog…',
+        detail: 'Pick your shared Windows/OneDrive folder. Reads ' + SHARED_CATALOG_FILENAME + ', _contributions/*.json, and presentation filenames without encrypting files.',
+        progressLabel: 'Waiting for folder dialog…',
+        readingHeading: 'Step 1 · Reading shared folder contents from disk…'
+      });
+    }
+
+    function finalizeSharedFolderSyncResult(merged, items, handle, options) {
+      var opts = options || {};
+      if (opts.syncEpoch !== undefined && opts.syncEpoch !== sharedSyncEpoch) {
+        return Promise.resolve(null);
+      }
+      var folderName = opts.folderName || (handle && handle.name) || 'Shared Folder';
+      var writable = Boolean(opts.writable);
+      var mode = opts.mode || 'fsa';
+      var catalogFile = opts.catalogFile || '';
+      var silent = Boolean(opts.silent);
+
+      if (merged.baseUncPath && !isPlaceholderUncBase(merged.baseUncPath) && isPlaceholderUncBase(customUncBase)) {
+        customUncBase = merged.baseUncPath;
+        storedUncBase = merged.baseUncPath;
+        copilotLocation = merged.baseUncPath;
+        saveStoredUnc(customUncBase);
+        saveStoredCopilotLocation(copilotLocation);
+        var mainUncIn = document.getElementById('llUncBaseInput');
+        if (mainUncIn) mainUncIn.value = customUncBase;
+        var quickUncIn = document.getElementById('llQuickUncInput');
+        if (quickUncIn) quickUncIn.value = customUncBase;
+        var stageUncIn = document.getElementById('llStageUncBaseInput');
+        if (stageUncIn) stageUncIn.value = customUncBase;
+        var batchLocIn = document.getElementById('llCopilotLocationInput');
+        if (batchLocIn) batchLocIn.value = customUncBase;
+      }
+
+      liveFileMap = {};
+      liveHandleMap = {};
+      (items || []).forEach(function (it) {
+        if (!it || !it.file) return;
+        var rk = normRelKey(it.relPath);
+        var targetH = (merged.matchedByRelPath && rk && merged.matchedByRelPath[rk]) || '';
+        if (!targetH) {
+          var m = findExistingRecordMatch({ relative_path: it.relPath, filename: it.file.name }, merged.records);
+          if (m) targetH = m.hash;
+        }
+        if (targetH && merged.records[targetH]) {
+          bindLiveFile(targetH, it.file, it.handle || null, null, merged.records[targetH], {
+            persistBlob: false,
+            batchSize: (items && items.length) || 0
+          });
+        }
+      });
+
+      sharedCatalogRecords = merged.records;
+      sharedDeletedTombstones = merged.tombstones;
+      sharedFolderMeta = {
+        active: true,
+        folderName: folderName,
+        lastSyncedAt: new Date().toISOString(),
+        writable: writable,
+        mode: mode,
+        catalogFile: catalogFile || SHARED_CATALOG_FILENAME,
+        recordCount: Object.keys(merged.records).length,
+        contributionsApplied: (merged.stats && merged.stats.contributionsApplied) || 0
+      };
+
+      state = buildLiveRecords();
+      sharedFolderMeta.recordCount = Object.keys(state).length;
+      seedVaultFromMaps();
+      saveMetadataVault();
+      saveSharedFolderState();
+      saveLastScanMeta({
+        scanned_at: sharedFolderMeta.lastSyncedAt.replace(/\.\d+Z$/, 'Z'),
+        folder_name: folderName,
+        total_seen: (items || []).length,
+        new_count: (merged.stats && merged.stats.newOnDisk) || 0,
+        skipped_existing: (merged.stats && merged.stats.matchedOnDisk) || 0,
+        restored_meta: (merged.stats && merged.stats.rescuedLocalMeta) || 0
+      });
+      hideOpenHelpBanner();
+      maybeShowPlaceholderUncBanner();
+      syncSavedFolderUi(
+        'Connected shared folder: "' + folderName + '"' +
+        (writable ? ' — edits & deletes sync directly to ' + SHARED_CATALOG_FILENAME + ' + _contributions/.' : ' (' + (mode === 'compat' ? 'Compatibility Mode' : 'Read-Only') + ').')
+      );
+      syncSharedFolderBarUi();
+      syncStageFolderUi();
+      renderCards();
+      var aiModal = document.getElementById('llAiBatchModal');
+      if (aiModal && !aiModal.hidden) getCurrentCopilotBundle();
+      var bkModal = document.getElementById('llBackupModal');
+      if (bkModal && !bkModal.hidden) renderBackupModalUi();
+
+      var writePromise = Promise.resolve(false);
+      var shouldWriteSnapshot = Boolean(
+        writable &&
+        handle &&
+        typeof handle.getFileHandle === 'function' &&
+        (!opts.hadSharedCatalog || catalogFile !== SHARED_CATALOG_FILENAME || merged.dirty)
+      );
+      if (shouldWriteSnapshot) {
+        var payload = buildSharedCatalogJsonPayload(state, {
+          folderName: folderName,
+          baseUncPath: merged.baseUncPath || customUncBase,
+          tombstones: sharedDeletedTombstones
+        });
+        writePromise = writeFileToDirHandle(handle, SHARED_CATALOG_FILENAME, JSON.stringify(payload, null, 2) + '\n').then(function (ok) {
+          if (opts.syncEpoch !== undefined && opts.syncEpoch !== sharedSyncEpoch) return false;
+          if (ok) {
+            sharedFolderMeta.lastSyncedAt = payload.generated_at;
+            sharedFolderMeta.catalogFile = SHARED_CATALOG_FILENAME;
+            saveSharedFolderState();
+            syncSharedFolderBarUi();
+            syncStatsAndQueue();
+          }
+          return ok;
+        });
+      }
+
+      var siteMergePromise = Promise.resolve({ ok: false, skipped: true });
+      if (siteApiActive) {
+        var taggedForSite = {};
+        Object.keys(merged.records || {}).forEach(function (k) {
+          var sr = merged.records[k];
+          if (!sr) return;
+          taggedForSite[k] = normalizeRecord(Object.assign({}, sr, {
+            source_folder: sr.source_folder || folderName
+          }), k);
+        });
+        var siteHasReal = Object.keys(taggedForSite).some(function (k) { return !isDemoSampleHash(k); });
+        siteMergePromise = syncSiteBaseline({
+          action: 'merge',
+          records: taggedForSite,
+          linked_folder: folderName ? {
+            folder_name: folderName,
+            unc_base: merged.baseUncPath || (isPlaceholderUncBase(customUncBase) ? '' : customUncBase),
+            file_count: Object.keys(taggedForSite).length
+          } : null,
+          base_unc_path: merged.baseUncPath || (isPlaceholderUncBase(customUncBase) ? '' : customUncBase),
+          drop_demo_samples: siteHasReal,
+          allow_resurrect: false
+        }, { syncedHashes: Object.keys(taggedForSite) });
+      }
+
+      return Promise.all([writePromise, siteMergePromise]).then(function (pair) {
+        var wroteSnapshot = Boolean(pair && pair[0]);
+        var siteRes = pair && pair[1];
+        if (opts.syncEpoch !== undefined && opts.syncEpoch !== sharedSyncEpoch) return null;
+        var st = merged.stats || {};
+        if (!silent) {
+          if (scanSession) {
+            ensureScanCatalogSnapshot();
+            Object.keys(state).forEach(function (h) {
+              var rec = state[h];
+              if (!rec) return;
+              var entryStatus = rec.status === 'verified' ? 'accounted_verified' : 'accounted_needs';
+              if (Array.isArray(scanSession.entries) && scanSession.entries.length < 300) {
+                appendScanLogEntry({
+                  status: entryStatus,
+                  filename: rec.filename || rec.title || h.slice(0, 8),
+                  location: rec.unc_path || rec.relative_path || '',
+                  metaNote: rec.status === 'verified'
+                    ? ('✓ Verified · ' + (rec.title || rec.filename))
+                    : '⚠ Needs Metadata'
+                });
+              }
+            });
+          }
+          var totalActive = Object.keys(state).length;
+          var verTotal = Object.keys(state).filter(function (k) { return state[k] && state[k].status === 'verified'; }).length;
+          var summaryDetail = totalActive + ' shared lessons (' + verTotal + ' verified)' +
+            (st.contributionsApplied ? (' · ' + st.contributionsApplied + ' contribution(s) merged') : '') +
+            (st.newOnDisk ? (' · ' + st.newOnDisk + ' new on disk') : '') +
+            (st.rescuedLocalMeta ? (' · ' + st.rescuedLocalMeta + ' local metadata rescued') : '') +
+            (st.duplicatesCollapsed ? (' · ' + st.duplicatesCollapsed + ' duplicates collapsed') : '') +
+            (st.suppressedDeleted ? (' · ' + st.suppressedDeleted + ' deleted hidden') : '') +
+            (wroteSnapshot ? (' · Saved ' + SHARED_CATALOG_FILENAME) : '') +
+            ((siteRes && siteRes.ok) ? (' · Saved to ' + siteCatalogFile) : '');
+
+          finishScanStatusModal(
+            'Shared Folder Synced — "' + folderName + '"',
+            summaryDetail,
+            'is-done',
+            null
+          );
+          showToast('Synced "' + folderName + '": ' + summaryDetail);
+        }
+        return { records: state, stats: st, wroteSnapshot: wroteSnapshot };
+      });
+    }
+
+    function runSharedFolderSyncWithHandle(handle, options) {
+      var opts = options || {};
+      var silent = Boolean(opts.silent);
+      var myEpoch = (opts.syncEpoch !== undefined) ? opts.syncEpoch : sharedSyncEpoch;
+      var folderName = (handle && handle.name) || (sharedFolderMeta && sharedFolderMeta.folderName) || 'Shared Folder';
+      var waiterToken = scanSession;
+
+      if (!silent) {
+        updateScanPhase(
+          'Step 1/3 · Reading shared catalog & _contributions in "' + folderName + '"…',
+          'Checking ' + SHARED_CATALOG_FILENAME + ' and teammate contributions…',
+          'is-running'
+        );
+      }
+
+      return readSharedArtifactsFromDirHandle(handle).then(function (artifacts) {
+        if (myEpoch !== sharedSyncEpoch) return null;
+        if (!silent && scanSession !== waiterToken) return null;
+        if (!silent) {
+          updateScanPhase(
+            'Step 2/3 · Scanning "' + folderName + '" for presentations…',
+            'Walking folder tree for .pptx, .pdf, and .docx files (zero file encryption)…',
+            'is-running'
+          );
+        }
+        return walkDirectoryHandle(handle, '', [], silent ? {} : buildWalkHooks(folderName)).then(function (items) {
+          if (myEpoch !== sharedSyncEpoch) return null;
+          if (!silent && scanSession !== waiterToken) return null;
+          if (!silent) {
+            updateScanPhase(
+              'Step 3/3 · Reconciling shared catalog & teammate edits…',
+              'Merging ' + ((artifacts && artifacts.contributionFiles && artifacts.contributionFiles.length) || 0) + ' contribution file(s) with ' + items.length + ' on-disk file(s)…',
+              'is-running'
+            );
+          }
+          var discoveredMeta = items.map(function (it) {
+            return {
+              relPath: it.relPath,
+              filename: it.file && it.file.name,
+              size: it.file && it.file.size,
+              lastModified: it.file && it.file.lastModified
+            };
+          });
+          var merged = mergeSharedFolderCatalog({
+            sharedCatalog: artifacts && artifacts.sharedCatalog,
+            contributionFiles: (artifacts && artifacts.contributionFiles) || [],
+            discoveredFiles: discoveredMeta,
+            localVault: metadataVault,
+            localOverlay: localOverlay,
+            uncBase: customUncBase,
+            authoritative: true
+          });
+
+          var writablePromise;
+          if (opts.writable !== undefined) {
+            writablePromise = Promise.resolve(Boolean(opts.writable));
+          } else if (typeof handle.queryPermission === 'function') {
+            writablePromise = Promise.resolve(handle.queryPermission({ mode: 'readwrite' })).then(function (st) {
+              return st === 'granted';
+            }).catch(function () { return false; });
+          } else {
+            writablePromise = Promise.resolve(true);
+          }
+
+          return writablePromise.then(function (isWritable) {
+            if (myEpoch !== sharedSyncEpoch) return null;
+            return finalizeSharedFolderSyncResult(merged, items, handle, {
+              folderName: folderName,
+              writable: isWritable,
+              mode: 'fsa',
+              catalogFile: (artifacts && artifacts.catalogFilename) || '',
+              hadSharedCatalog: Boolean(artifacts && artifacts.sharedCatalog && artifacts.sharedCatalog.ok),
+              silent: silent,
+              syncEpoch: myEpoch
+            });
+          });
+        });
+      });
+    }
+
+    function connectAndSyncSharedFolder() {
+      if (!canUseShowDirectoryPicker(window)) {
+        openSharedCompatPicker();
+        return Promise.resolve();
+      }
+      sharedSyncEpoch += 1;
+      var myEpoch = sharedSyncEpoch;
+      openWaitingForPickerModal({
+        targetMode: 'shared',
+        title: 'Connect & Sync Shared Folder',
+        heading: 'Step 1/3 · Select shared folder in Windows / OneDrive dialog…',
+        detail: 'Choose your team shared folder (e.g. \\\\server\\share\\Presentations or OneDrive folder). Reads ' + SHARED_CATALOG_FILENAME + ', _contributions/*.json, and presentations.',
+        progressLabel: 'Waiting for browser folder dialog…',
+        onSwitchManual: function () {
+          openSharedCompatPicker();
+        }
+      });
+      var waiterToken = scanSession;
+
+      var pickerPromise;
+      try {
+        pickerPromise = Promise.resolve(window.showDirectoryPicker({ mode: 'readwrite' })).catch(function (rwErr) {
+          if (rwErr && rwErr.name === 'AbortError') throw rwErr;
+          return window.showDirectoryPicker({ mode: 'read' });
+        });
+      } catch (syncErr) {
+        pickerPromise = Promise.reject(syncErr);
+      }
+
+      return pickerPromise.then(function (handle) {
+        if (myEpoch !== sharedSyncEpoch || scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
+        if (!handle) {
+          closeScanStatusModal();
+          return;
+        }
+        hideScanHelpBanner();
+        activeDirHandle = handle;
+        savedDirHandle = handle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
+        handleStore.save(handle).then(function (persisted) {
+          dirHandlePersisted = persisted;
+        });
+
+        var rwCheck = typeof handle.queryPermission === 'function'
+          ? Promise.resolve(handle.queryPermission({ mode: 'readwrite' })).then(function (st) { return st === 'granted'; }).catch(function () { return false; })
+          : Promise.resolve(true);
+
+        return rwCheck.then(function (isWritable) {
+          if (myEpoch !== sharedSyncEpoch) return null;
+          return runSharedFolderSyncWithHandle(handle, { writable: isWritable, silent: false, syncEpoch: myEpoch });
+        });
+      }).catch(function (err) {
+        if (myEpoch !== sharedSyncEpoch || scanSession !== waiterToken) return;
+        if (err && err.name === 'AbortError') {
+          closeScanStatusModal();
+          return;
+        }
+        var reason = (err && err.message) ? err.message : 'Browser blocked direct folder access on this drive root or share.';
+        showScanFallbackInModal(reason, 'shared');
+        showToast('Direct folder access blocked — click "Open Compatibility Folder Picker" in the popup.');
+      });
+    }
+
+    function syncSavedSharedFolder() {
+      if (!savedDirHandle) {
+        return connectAndSyncSharedFolder();
+      }
+      sharedSyncEpoch += 1;
+      var myEpoch = sharedSyncEpoch;
+      var targetHandle = savedDirHandle;
+      var folderTitle = targetHandle.name || (sharedFolderMeta && sharedFolderMeta.folderName) || 'Shared Folder';
+      openWaitingForPickerModal({
+        targetMode: 'shared',
+        title: 'Sync Shared Folder "' + folderTitle + '"',
+        heading: 'Step 1/3 · Verifying access to "' + folderTitle + '"…',
+        detail: 'Checking folder permissions and pulling shared catalog + _contributions updates…',
+        progressLabel: 'Checking folder permission…',
+        onSwitchManual: function () {
+          openSharedCompatPicker();
+        }
+      });
+      var waiterToken = scanSession;
+      return ensureDirectoryPermission(targetHandle, 'readwrite').then(function (perm) {
+        if (myEpoch !== sharedSyncEpoch || scanSession !== waiterToken || (scanSession && scanSession.cancelled)) return;
+        if (!perm || !perm.granted) {
+          showScanFallbackInModal(
+            'Permission to read "' + folderTitle + '" was not granted. Use Compatibility Mode below or reconnect the folder.',
+            'shared'
+          );
+          showToast('Permission to read "' + folderTitle + '" was not granted.');
+          return;
+        }
+        hideScanHelpBanner();
+        activeDirHandle = targetHandle;
+        if (scanSession) scanSession.phase = 'scanning';
+        setScanSwitchManualVisible(false);
+        return runSharedFolderSyncWithHandle(targetHandle, {
+          writable: perm.mode === 'readwrite',
+          silent: false,
+          syncEpoch: myEpoch
+        });
+      }).catch(function (err) {
+        if (myEpoch !== sharedSyncEpoch || scanSession !== waiterToken) return;
+        showScanFallbackInModal(
+          'Shared folder "' + folderTitle + '" could not be reached (' + ((err && err.message) || 'check VPN or mapped drive') + ').',
+          'shared'
+        );
+        showToast('Shared folder "' + folderTitle + '" could not be reached — check network/VPN or reconnect.');
+      });
+    }
+
+    function handleSharedCompatDirChange(event) {
+      var files = Array.prototype.slice.call((event.target && event.target.files) || []);
+      event.target.value = '';
+      if (!files.length) {
+        if (scanSession && scanSession.phase === 'waiting_picker') closeScanStatusModal();
+        return;
+      }
+      sharedSyncEpoch += 1;
+      var myEpoch = sharedSyncEpoch;
+      hideScanHelpBanner();
+      var hadActiveModal = Boolean(scanSession && scanSession.active);
+      var entries = extractSharedFolderEntriesFromFileList(files);
+      var folderTitle = entries.folderName || 'Shared Folder';
+
+      if (!hadActiveModal) {
+        openScanStatusModal({
+          targetMode: 'shared',
+          title: 'Syncing Shared Folder "' + folderTitle + '"',
+          heading: 'Reading shared catalog & contributions…',
+          detail: 'Fast Mode (Compatibility Picker) — zero encryption.',
+          progressLabel: 'Reading files…',
+          indeterminate: true
+        });
+      } else {
+        if (scanSession) {
+          scanSession.phase = 'scanning';
+          scanSession.active = true;
+        }
+        updateScanPhase(
+          'Step 2/3 · Reading shared catalog & contributions…',
+          'Found ' + entries.presentations.length + ' presentation(s), ' + entries.catalogFiles.length + ' catalog file(s), ' + entries.contributionFiles.length + ' contribution(s)…',
+          'is-running'
+        );
+      }
+
+      var catalogPromise = entries.catalogFiles.length
+        ? entries.catalogFiles[0].file.text().then(function (txt) {
+            return { catalog: parseSharedCatalogPayload(txt), filename: entries.catalogFiles[0].relPath };
+          }).catch(function () {
+            return { catalog: null, filename: '' };
+          })
+        : Promise.resolve({ catalog: null, filename: '' });
+
+      var contribPromises = entries.contributionFiles.map(function (cf) {
+        return cf.file.text().then(function (txt) {
+          return {
+            filename: cf.filename,
+            text: txt,
+            lastModifiedIso: cf.file.lastModified ? new Date(cf.file.lastModified).toISOString().replace(/\.\d+Z$/, 'Z') : ''
+          };
+        }).catch(function () {
+          return null;
+        });
+      });
+
+      return Promise.all([catalogPromise, Promise.all(contribPromises)]).then(function (res) {
+        if (myEpoch !== sharedSyncEpoch) return null;
+        var catInfo = res[0];
+        var contribList = (res[1] || []).filter(Boolean);
+        var discoveredMeta = entries.presentations.map(function (it) {
+          return {
+            relPath: it.relPath,
+            filename: it.file.name,
+            size: it.file.size,
+            lastModified: it.file.lastModified
+          };
+        });
+        var merged = mergeSharedFolderCatalog({
+          sharedCatalog: catInfo.catalog,
+          contributionFiles: contribList,
+          discoveredFiles: discoveredMeta,
+          localVault: metadataVault,
+          localOverlay: localOverlay,
+          uncBase: customUncBase,
+          authoritative: true
+        });
+        return finalizeSharedFolderSyncResult(merged, entries.presentations, null, {
+          folderName: folderTitle,
+          writable: false,
+          mode: 'compat',
+          catalogFile: catInfo.filename,
+          hadSharedCatalog: Boolean(catInfo.catalog && catInfo.catalog.ok),
+          silent: false,
+          syncEpoch: myEpoch
+        });
+      });
+    }
+
+    function disconnectSharedFolder() {
+      sharedSyncEpoch += 1;
+      var disconnectEpoch = sharedSyncEpoch;
+      sharedFolderMeta = { active: false };
+      sharedCatalogRecords = {};
+      sharedDeletedTombstones = {};
+      activeDirHandle = null;
+      savedDirHandle = null;
+      dirHandlePersisted = false;
+      liveFileMap = {};
+      liveHandleMap = {};
+      dataStore.deleteKv(DATA_SHARED_CATALOG_KEY);
+      dataStore.deleteKv(DATA_SHARED_DELETED_KEY);
+      saveSharedFolderState();
+      state = buildLiveRecords();
+      syncSavedFolderUi('Zero-server mode active (catalog loaded from data/lessons_catalog.js). Scan or connect a shared folder to sync _contributions JSON.');
+      syncSharedFolderBarUi();
+      syncStageFolderUi();
+      renderCards();
+      showToast('Disconnected Shared Folder — returned to local catalog mode.');
+      return handleStore.clear().then(function () {
+        if (disconnectEpoch !== sharedSyncEpoch) return;
+        syncSharedFolderBarUi();
+      });
+    }
+
+    function saveOrDownloadSharedCatalog() {
+      var payload = buildSharedCatalogJsonPayload(state, {
+        folderName: (sharedFolderMeta && sharedFolderMeta.folderName) || (activeDirHandle && activeDirHandle.name) || '',
+        baseUncPath: customUncBase,
+        tombstones: sharedDeletedTombstones
+      });
+      var jsonStr = JSON.stringify(payload, null, 2) + '\n';
+      if (activeDirHandle && typeof activeDirHandle.getFileHandle === 'function') {
+        return writeFileToDirHandle(activeDirHandle, SHARED_CATALOG_FILENAME, jsonStr).then(function (ok) {
+          if (ok) {
+            if (sharedFolderMeta && sharedFolderMeta.active) {
+              sharedFolderMeta.lastSyncedAt = payload.generated_at;
+              sharedFolderMeta.writable = true;
+              sharedFolderMeta.catalogFile = SHARED_CATALOG_FILENAME;
+              sharedFolderMeta.recordCount = payload.stats.total;
+              saveSharedFolderState();
+              syncSharedFolderBarUi();
+              syncStatsAndQueue();
+            }
+            showToast('Saved ' + SHARED_CATALOG_FILENAME + ' directly into "' + (activeDirHandle.name || 'Shared Folder') + '".');
+            return true;
+          }
+          downloadTextFile(SHARED_CATALOG_FILENAME, jsonStr, 'application/json;charset=utf-8');
+          showToast('Folder is read-only — downloaded ' + SHARED_CATALOG_FILENAME + ' to place in your shared folder.');
+          return false;
+        });
+      }
+      downloadTextFile(SHARED_CATALOG_FILENAME, jsonStr, 'application/json;charset=utf-8');
+      showToast('Downloaded ' + SHARED_CATALOG_FILENAME + ' — copy into your shared folder root.');
+      return Promise.resolve(false);
+    }
+
+    function mergeSharedArtifactsIntoLocalState(artifacts) {
+      if (!artifacts) return false;
+      var hasCat = Boolean(artifacts.sharedCatalog && artifacts.sharedCatalog.ok);
+      var hasContribs = Boolean(artifacts.contributionFiles && artifacts.contributionFiles.length);
+      if (!hasCat && !hasContribs) return false;
+      var merged = mergeSharedFolderCatalog({
+        sharedCatalog: hasCat ? artifacts.sharedCatalog : null,
+        contributionFiles: artifacts.contributionFiles || [],
+        uncBase: customUncBase
+      });
+      var changed = false;
+      Object.keys(merged.records || {}).forEach(function (h) {
+        var r = merged.records[h];
+        if (!r || isRecordSuppressedByTombstone(r, merged.tombstones)) return;
+        if (!hasCuratedMetadata(r)) return;
+        var existingMatch = findExistingRecordMatch(r, state);
+        if (existingMatch && existingMatch.record) {
+          var prev = existingMatch.record;
+          var nextRec = mergePreservingMetadata(prev, Object.assign({}, r, { file_hash: existingMatch.hash })).record;
+          if (recordMetadataFingerprint(nextRec) !== recordMetadataFingerprint(prev)) {
+            state[existingMatch.hash] = nextRec;
+            localOverlay[existingMatch.hash] = nextRec;
+            recordMetadataSnapshot(nextRec);
+            changed = true;
+          }
+        } else {
+          state[h] = r;
+          localOverlay[h] = r;
+          recordMetadataSnapshot(r);
+          changed = true;
+        }
+      });
+      if (changed) saveStoredOverlay();
+      return changed;
+    }
+
     function handleScanFolderClick() {
       if (!canUseShowDirectoryPicker(window)) {
         openCompatDrivePicker();
@@ -10059,8 +13428,14 @@
           'Walking folder tree for .pptx, .pdf, and .docx presentations (zero file-content encryption)…',
           'is-running'
         );
-        return walkDirectoryHandle(handle, '', [], buildWalkHooks(handle.name)).then(function (items) {
+        return Promise.all([
+          walkDirectoryHandle(handle, '', [], buildWalkHooks(handle.name)),
+          readSharedArtifactsFromDirHandle(handle).catch(function () { return null; })
+        ]).then(function (res) {
           if (scanSession !== waiterToken) return;
+          var items = res[0];
+          var artifacts = res[1];
+          if (artifacts) mergeSharedArtifactsIntoLocalState(artifacts);
           return ingestDiscoveredFiles(items, {
             folderName: handle.name,
             isFolderScan: true,
@@ -10082,6 +13457,9 @@
     }
 
     function handleRescanSavedFolderClick() {
+      if (sharedFolderMeta && sharedFolderMeta.active) {
+        return syncSavedSharedFolder();
+      }
       if (!savedDirHandle) {
         handleScanFolderClick();
         return Promise.resolve();
@@ -10122,8 +13500,14 @@
           'Checking folder contents against existing catalog metadata…',
           'is-running'
         );
-        return walkDirectoryHandle(targetHandle, '', [], buildWalkHooks(folderTitle)).then(function (items) {
+        return Promise.all([
+          walkDirectoryHandle(targetHandle, '', [], buildWalkHooks(folderTitle)),
+          readSharedArtifactsFromDirHandle(targetHandle).catch(function () { return null; })
+        ]).then(function (res) {
           if (scanSession !== waiterToken) return;
+          var items = res[0];
+          var artifacts = res[1];
+          if (artifacts) mergeSharedArtifactsIntoLocalState(artifacts);
           return ingestDiscoveredFiles(items, {
             folderName: folderTitle,
             isFolderScan: true,
@@ -10147,19 +13531,48 @@
       dirHandlePersisted = false;
       return handleStore.clear().then(function () {
         syncSavedFolderUi('Zero-server mode active (catalog loaded from data/lessons_catalog.js). Scan a folder to enable direct _contributions JSON writes.');
+        syncSharedFolderBarUi();
         showToast('Cleared saved folder from browser storage.');
       });
     }
 
     function restoreSavedDirHandle() {
+      var restoreEpoch = sharedSyncEpoch;
       return handleStore.load().then(function (handle) {
-        if (!handle || savedDirHandle) return null;
+        if (restoreEpoch !== sharedSyncEpoch) return null;
+        if (!handle || savedDirHandle) {
+          syncSharedFolderBarUi();
+          return null;
+        }
         savedDirHandle = handle;
         dirHandlePersisted = true;
         syncSavedFolderUi(
           'Saved folder remembered: "' + (handle.name || 'Saved Folder') + '" — click "' +
           formatSavedFolderLabel(handle.name) + '" in the top bar for 1-click rescan & live Open File access.'
         );
+        syncSharedFolderBarUi();
+        if (sharedFolderMeta && sharedFolderMeta.active && typeof handle.queryPermission === 'function') {
+          Promise.resolve(handle.queryPermission({ mode: 'read' })).then(function (permState) {
+            if (restoreEpoch !== sharedSyncEpoch || !sharedFolderMeta || !sharedFolderMeta.active) return;
+            if (permState !== 'granted') return;
+            activeDirHandle = handle;
+            return Promise.resolve(handle.queryPermission({ mode: 'readwrite' })).then(function (rwState) {
+              if (restoreEpoch !== sharedSyncEpoch || !sharedFolderMeta || !sharedFolderMeta.active) return null;
+              return runSharedFolderSyncWithHandle(handle, {
+                writable: rwState === 'granted',
+                silent: true,
+                syncEpoch: restoreEpoch
+              });
+            }).catch(function () {
+              if (restoreEpoch !== sharedSyncEpoch || !sharedFolderMeta || !sharedFolderMeta.active) return null;
+              return runSharedFolderSyncWithHandle(handle, {
+                writable: false,
+                silent: true,
+                syncEpoch: restoreEpoch
+              });
+            });
+          }).catch(function () { /* ignore background permission check error */ });
+        }
         return handle;
       });
     }
@@ -10305,6 +13718,30 @@
     var rescanSavedBtn = document.getElementById('llRescanSavedBtn');
     if (rescanSavedBtn) rescanSavedBtn.addEventListener('click', handleRescanSavedFolderClick);
     document.getElementById('llFallbackDirInput').addEventListener('change', handleFallbackDirChange);
+
+    var baselineLinkBtn = document.getElementById('llBaselineLinkFolderBtn');
+    if (baselineLinkBtn) baselineLinkBtn.addEventListener('click', handleScanFolderClick);
+    var refreshBaselineBtnEl = document.getElementById('llRefreshSiteBaselineBtn');
+    if (refreshBaselineBtnEl) refreshBaselineBtnEl.addEventListener('click', refreshSiteBaseline);
+    var saveWebsiteDataBtnEl = document.getElementById('llSaveWebsiteDataBtn');
+    if (saveWebsiteDataBtnEl) saveWebsiteDataBtnEl.addEventListener('click', saveToWebsiteDataFolder);
+
+    var sharedCompatIn = document.getElementById('llSharedCompatInput');
+    if (sharedCompatIn) sharedCompatIn.addEventListener('change', handleSharedCompatDirChange);
+    var menuConnectSharedBtn = document.getElementById('llMenuConnectSharedBtn');
+    if (menuConnectSharedBtn) menuConnectSharedBtn.addEventListener('click', connectAndSyncSharedFolder);
+    var connectSharedFolderBtn = document.getElementById('llConnectSharedFolderBtn');
+    if (connectSharedFolderBtn) connectSharedFolderBtn.addEventListener('click', connectAndSyncSharedFolder);
+    var syncSharedFolderBtn = document.getElementById('llSyncSharedFolderBtn');
+    if (syncSharedFolderBtn) syncSharedFolderBtn.addEventListener('click', syncSavedSharedFolder);
+    var sharedCompatPickerBtn = document.getElementById('llSharedCompatPickerBtn');
+    if (sharedCompatPickerBtn) sharedCompatPickerBtn.addEventListener('click', openSharedCompatPicker);
+    var saveSharedCatalogBtn = document.getElementById('llSaveSharedCatalogBtn');
+    if (saveSharedCatalogBtn) saveSharedCatalogBtn.addEventListener('click', saveOrDownloadSharedCatalog);
+    var disconnectSharedFolderBtn = document.getElementById('llDisconnectSharedFolderBtn');
+    if (disconnectSharedFolderBtn) disconnectSharedFolderBtn.addEventListener('click', disconnectSharedFolder);
+    var cleanDuplicatesBtn = document.getElementById('llCleanDuplicatesBtn');
+    if (cleanDuplicatesBtn) cleanDuplicatesBtn.addEventListener('click', runDeduplicateAndReport);
 
     var compatScanBtn = document.getElementById('llCompatScanBtn');
     if (compatScanBtn) compatScanBtn.addEventListener('click', openCompatDrivePicker);
@@ -11192,20 +14629,67 @@
     function applyBulkFieldUpdate(transformFn, toastPrefix) {
       var sel = getSelectedBulkHashes();
       if (!sel.length) return;
+      var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+      var nowIso = new Date().toISOString();
+      var contribRecords = {};
+      var updatedMap = {};
       sel.forEach(function (h) {
         var r = state[h];
         if (!r) return;
         var patch = transformFn(r);
-        var updated = normalizeRecord(Object.assign({}, r, patch), h);
+        var updated = normalizeRecord(Object.assign({}, r, patch, {
+          source_folder: r.source_folder || '',
+          updated_at: nowIso
+        }), h);
         if (updated.status === 'needs_metadata' && hasCuratedMetadata(updated)) {
           updated.status = 'verified';
         }
         state[h] = updated;
-        localOverlay[h] = updated;
+        updatedMap[h] = updated;
+        if (isShared) {
+          delete sharedDeletedTombstones[h];
+          sharedCatalogRecords[h] = updated;
+        } else {
+          if (baseCatalog && baseCatalog.deleted_tombstones) {
+            delete baseCatalog.deleted_tombstones[h];
+          }
+          if (siteApiActive || siteDataDirHandle) {
+            baseCatalog.records[h] = updated;
+          }
+          localOverlay[h] = updated;
+        }
         if (hasCuratedMetadata(updated)) recordMetadataSnapshot(updated);
+        contribRecords[h] = buildContributionPayload(updated, updated);
       });
-      saveStoredOverlay();
+      if (isShared) {
+        sharedFolderMeta.recordCount = Object.keys(state).length;
+        saveSharedFolderState();
+        syncSharedFolderBarUi();
+      } else {
+        saveStoredOverlay();
+        if ((siteApiActive || siteDataDirHandle) && Object.keys(updatedMap).length) {
+          syncSiteBaseline({
+            action: 'merge',
+            records: updatedMap,
+            allow_resurrect: true,
+            prefer_incoming_fields: true
+          }, { syncedHashes: Object.keys(updatedMap) });
+        }
+      }
       renderCards({ keepLimit: true });
+      if (activeDirHandle && Object.keys(contribRecords).length) {
+        var stamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+        var outJson = JSON.stringify({
+          schema_version: '1.0',
+          submitted_at: nowIso,
+          records: contribRecords
+        }, null, 2) + '\n';
+        writeContributionToFolder('bulk_' + stamp + '.json', outJson).then(function (wroteDirectly) {
+          if (wroteDirectly && isShared) {
+            syncWriteSharedCatalog();
+          }
+        });
+      }
       showToast(toastPrefix + sel.length + ' lesson(s).');
     }
 
@@ -11401,6 +14885,21 @@
       });
     }
 
+    var backupExportSharedJsonBtn = document.getElementById('llBackupExportSharedJsonBtn');
+    if (backupExportSharedJsonBtn) {
+      backupExportSharedJsonBtn.addEventListener('click', function () {
+        saveOrDownloadSharedCatalog().then(function (wroteDirectly) {
+          var bkSt = document.getElementById('llBackupStatus');
+          if (bkSt) {
+            bkSt.classList.remove('is-error');
+            bkSt.textContent = wroteDirectly
+              ? ('✓ Saved ' + SHARED_CATALOG_FILENAME + ' directly into the connected shared folder.')
+              : ('✓ Exported ' + SHARED_CATALOG_FILENAME + ' — place inside your shared Windows / OneDrive folder root.');
+          }
+        });
+      });
+    }
+
     var backupImportBtn = document.getElementById('llBackupImportBtn');
     var backupFileInput = document.getElementById('llBackupFileInput');
     if (backupImportBtn && backupFileInput) {
@@ -11414,6 +14913,8 @@
           var parsedBackup = parseCatalogBackupPayload(txt);
           var modeSel = document.getElementById('llBackupRestoreModeSelect');
           var restoreMode = (modeSel && modeSel.value) || 'merge_preserve';
+          var isShared = Boolean(sharedFolderMeta && sharedFolderMeta.active);
+          var prevStateRef = state;
           var plan = planCatalogBackupRestore(parsedBackup, state, metadataVault, { mode: restoreMode });
 
           if (plan.suggestedUncBase && isPlaceholderUncBase(customUncBase) && !isPlaceholderUncBase(plan.suggestedUncBase)) {
@@ -11435,17 +14936,39 @@
 
           metadataVault = plan.nextVault;
           state = plan.nextRecords;
+          var nowDate = new Date();
+          var nowIso = nowDate.toISOString();
           var delHashChanged = false;
           var delArchChanged = false;
+          var restoredForShared = [];
+
           Object.keys(state).forEach(function (rh) {
             var r = state[rh];
             if (!r) return;
             if (storedUncBase && r.relative_path) {
-              r.unc_path = buildUncPath(storedUncBase, r.relative_path);
+              if (!(siteApiActive && r.source_folder && r.unc_path && !isPlaceholderUncBase(r.unc_path))) {
+                r.unc_path = buildUncPath(storedUncBase, r.relative_path);
+              }
             }
-            if (!baseCatalog.records[rh] || hasCuratedMetadata(r) ||
-                recordMetadataFingerprint(r) !== recordMetadataFingerprint(baseCatalog.records[rh])) {
-              localOverlay[rh] = r;
+            var prevR = prevStateRef[rh];
+            var didChange = !prevR || recordMetadataFingerprint(r) !== recordMetadataFingerprint(prevR);
+            if (didChange) {
+              r.updated_at = nowIso;
+              restoredForShared.push(r);
+            }
+            if (isShared) {
+              if (sharedDeletedTombstones[rh]) {
+                delete sharedDeletedTombstones[rh];
+              }
+              sharedCatalogRecords[rh] = r;
+            } else {
+              if (baseCatalog && baseCatalog.deleted_tombstones && baseCatalog.deleted_tombstones[rh]) {
+                delete baseCatalog.deleted_tombstones[rh];
+              }
+              if (!baseCatalog.records[rh] || hasCuratedMetadata(r) ||
+                  recordMetadataFingerprint(r) !== recordMetadataFingerprint(baseCatalog.records[rh])) {
+                localOverlay[rh] = r;
+              }
             }
             if (deletedHashes[rh]) {
               delete deletedHashes[rh];
@@ -11460,10 +14983,33 @@
           if (delHashChanged) saveStoredDeleted();
           if (delArchChanged) saveDeletedArchive();
           saveMetadataVault();
-          saveStoredOverlay();
+          if (isShared) {
+            sharedFolderMeta.recordCount = Object.keys(state).length;
+            saveSharedFolderState();
+            syncSharedFolderBarUi();
+          } else {
+            saveStoredOverlay();
+            if (siteApiActive || siteDataDirHandle) {
+              syncSiteBaseline({
+                action: 'replace_all',
+                records: state,
+                base_unc_path: isPlaceholderUncBase(customUncBase) ? (baseCatalog.base_unc_path || '') : customUncBase
+              }, { syncedHashes: Object.keys(state || {}) });
+            }
+          }
           syncStageFolderUi();
           renderCards();
           renderBackupModalUi();
+
+          if ((isShared || activeDirHandle) && restoredForShared.length) {
+            var stamp = nowIso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+            var restoreJson = JSON.stringify(buildRestoreContributionPayload(restoredForShared, nowDate), null, 2) + '\n';
+            writeContributionToFolder('restore_' + stamp + '.json', restoreJson).then(function (wroteDirectly) {
+              if (wroteDirectly && isShared) {
+                syncWriteSharedCatalog();
+              }
+            });
+          }
 
           var bkSt = document.getElementById('llBackupStatus');
           var msg = '✓ Restored backup (' + (restoreMode === 'restore_overwrite' ? 'Overwrite matching' : 'Merge & retain metadata') + '): ' +
@@ -11605,6 +15151,8 @@
           if (fallbackTarget === 'stage') {
             stageCompatFromLink = true;
             openStageManualFolderPicker();
+          } else if (fallbackTarget === 'shared') {
+            openSharedCompatPicker();
           } else {
             openCompatDrivePicker();
           }
@@ -11642,6 +15190,8 @@
         if (target === 'stage') {
           stageCompatFromLink = true;
           openStageManualFolderPicker();
+        } else if (target === 'shared') {
+          openSharedCompatPicker();
         } else {
           openCompatDrivePicker();
         }
@@ -11798,6 +15348,7 @@
       pendingUrlLessonHash = '';
       openPreviewModal(initialLessonOpenHash);
     }
+    syncSharedFolderBarUi();
     restoreSavedDirHandle();
     hydrateDataStore();
     return {
@@ -11821,6 +15372,9 @@
     LAST_SCAN_STORAGE_KEY: LAST_SCAN_STORAGE_KEY,
     PINNED_STORAGE_KEY: PINNED_STORAGE_KEY,
     DOSSIER_SNAPSHOT_KEY: DOSSIER_SNAPSHOT_KEY,
+    SHARED_CATALOG_FILENAME: SHARED_CATALOG_FILENAME,
+    SHARED_FOLDER_META_KEY: SHARED_FOLDER_META_KEY,
+    SHARED_CATALOG_STORAGE_KEY: SHARED_CATALOG_STORAGE_KEY,
     DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     formatSavedFolderLabel: formatSavedFolderLabel,
     ensureDirectoryPermission: ensureDirectoryPermission,
@@ -11889,17 +15443,32 @@
     buildContributionFilename: buildContributionFilename,
     buildContributionPayload: buildContributionPayload,
     buildAiBatchPayload: buildAiBatchPayload,
+    buildDeleteContributionPayload: buildDeleteContributionPayload,
+    buildRestoreContributionPayload: buildRestoreContributionPayload,
+    buildSharedCatalogJsonPayload: buildSharedCatalogJsonPayload,
     hasCuratedMetadata: hasCuratedMetadata,
     mergePreservingMetadata: mergePreservingMetadata,
     findExistingMetadataMatch: findExistingMetadataMatch,
     findExistingRecordMatch: findExistingRecordMatch,
     deduplicateRecordMap: deduplicateRecordMap,
+    isRelativePathSuffix: isRelativePathSuffix,
     stripOuterQuotes: stripOuterQuotes,
     classifyDiscoveredFile: classifyDiscoveredFile,
     buildCatalogBackupPayload: buildCatalogBackupPayload,
     buildPortableCatalogJs: buildPortableCatalogJs,
     parseCatalogBackupPayload: parseCatalogBackupPayload,
     planCatalogBackupRestore: planCatalogBackupRestore,
-    extractRelativePathsFromFileList: extractRelativePathsFromFileList
+    extractRelativePathsFromFileList: extractRelativePathsFromFileList,
+    extractSharedFolderEntriesFromFileList: extractSharedFolderEntriesFromFileList,
+    parseSharedCatalogPayload: parseSharedCatalogPayload,
+    parseSharedContributionFile: parseSharedContributionFile,
+    isRecordSuppressedByTombstone: isRecordSuppressedByTombstone,
+    mergeSharedFolderCatalog: mergeSharedFolderCatalog,
+    DEMO_SAMPLE_HASHES: DEMO_SAMPLE_HASHES,
+    isDemoSampleHash: isDemoSampleHash,
+    hasDistinctFolderOrigin: hasDistinctFolderOrigin,
+    normalizeLinkedFolders: normalizeLinkedFolders,
+    normalizeTombstonesMap: normalizeTombstonesMap,
+    mergeSiteBaselineCatalog: mergeSiteBaselineCatalog
   };
 }));

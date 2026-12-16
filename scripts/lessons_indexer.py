@@ -64,6 +64,8 @@ METADATA_FIELDS = (
     "incident_date",
     "review_check",
     "thumbnail_data",
+    "source_folder",
+    "updated_at",
 )
 
 _FNV_SEEDS = (0x811C9DC5, 0x9E3779B9, 0x85EBCA6B, 0xC2B2AE35)
@@ -486,6 +488,62 @@ def load_existing_catalog(output_dir: Path) -> dict:
     return {"schema_version": "1.0", "records": {}}
 
 
+def load_shared_folder_catalog(source_dir: Path) -> dict:
+    shared_json = source_dir / "lessons_catalog.json"
+    if shared_json.exists() and shared_json.is_file():
+        try:
+            data = json.loads(shared_json.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict):
+                return data
+        except Exception as exc:
+            print(f"Warning: could not parse {shared_json}: {exc}", file=sys.stderr)
+    return {}
+
+
+def _normalize_tombstone_map(raw_tombstones) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    items: list[tuple[str, object]] = []
+    if isinstance(raw_tombstones, dict):
+        items = [(str(k or "").strip().lower(), v) for k, v in raw_tombstones.items()]
+    elif isinstance(raw_tombstones, list):
+        items = [("", v) for v in raw_tombstones]
+    else:
+        return out
+
+    for fallback_key, raw_item in items:
+        if isinstance(raw_item, dict):
+            rel = str(raw_item.get("relative_path") or "").strip()
+            fn = str(raw_item.get("filename") or "").strip()
+            title = str(raw_item.get("title") or "").strip()
+            deleted_at = str(raw_item.get("deleted_at") or raw_item.get("submitted_at") or "").strip()
+            fhash = str(raw_item.get("file_hash") or fallback_key or "").strip().lower()
+        else:
+            if not raw_item or not fallback_key:
+                continue
+            rel = ""
+            fn = ""
+            title = ""
+            deleted_at = ""
+            fhash = fallback_key
+
+        if not fhash and rel:
+            fhash = compute_file_id(rel)
+        if not fhash:
+            continue
+
+        prev = out.get(fhash)
+        if prev and str(prev.get("deleted_at") or "") > deleted_at:
+            continue
+        out[fhash] = {
+            "file_hash": fhash,
+            "relative_path": rel,
+            "filename": fn,
+            "title": title,
+            "deleted_at": deleted_at,
+        }
+    return out
+
+
 def sanitize_metadata_patch(patch: dict) -> dict:
     cleaned = {}
     for field in METADATA_FIELDS:
@@ -529,6 +587,31 @@ def _extract_contribution_items(payload) -> list[tuple[str, dict]]:
     return items
 
 
+def _extract_delete_targets(payload: dict) -> list[dict]:
+    targets = []
+    raw_list = payload.get("deleted")
+    if isinstance(raw_list, list):
+        candidates = raw_list
+    elif (
+        (isinstance(payload.get("file_hash"), str) and payload["file_hash"].strip())
+        or payload.get("relative_path")
+        or payload.get("filename")
+    ):
+        candidates = [payload]
+    else:
+        candidates = []
+
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        h = str(item.get("file_hash") or "").strip().lower()
+        rel = str(item.get("relative_path") or "").strip()
+        fn = str(item.get("filename") or "").strip()
+        if h or rel or fn:
+            targets.append(item)
+    return targets
+
+
 def _load_contribution_queue(contributions_dir: Path) -> tuple[list[dict], list[dict]]:
     if not contributions_dir.exists() or not contributions_dir.is_dir():
         return [], []
@@ -547,12 +630,43 @@ def _load_contribution_queue(contributions_dir: Path) -> tuple[list[dict], list[
             print(f"Warning: skipping malformed contribution {contrib_file.name}: {exc}", file=sys.stderr)
             continue
 
+        raw_action = str(raw_data.get("action") or "").strip().lower() if isinstance(raw_data, dict) else ""
+        if isinstance(raw_data, dict) and raw_action == "delete":
+            del_targets = _extract_delete_targets(raw_data)
+            if not del_targets:
+                print(f"Warning: no valid delete targets in {contrib_file.name}; moving to _unmatched.", file=sys.stderr)
+                file_states.append({"path": contrib_file, "matched": False})
+                continue
+
+            fstate = {"path": contrib_file, "matched": False}
+            file_states.append(fstate)
+            for item in del_targets:
+                ts = str(
+                    item.get("deleted_at")
+                    or raw_data.get("deleted_at")
+                    or raw_data.get("submitted_at")
+                    or utc_now_iso()
+                ).strip()
+                entries.append({
+                    "action": "delete",
+                    "file_state": fstate,
+                    "file_hash": str(item.get("file_hash") or "").strip().lower(),
+                    "relative_path": str(item.get("relative_path") or "").strip(),
+                    "filename": str(item.get("filename") or "").strip(),
+                    "title": str(item.get("title") or "").strip(),
+                    "deleted_at": ts,
+                    "timestamp": ts,
+                    "patch": {},
+                })
+            continue
+
         pairs = _extract_contribution_items(raw_data)
         if not pairs:
             print(f"Warning: no valid lesson entries in {contrib_file.name}; moving to _unmatched.", file=sys.stderr)
             file_states.append({"path": contrib_file, "matched": False})
             continue
 
+        entry_action = "restore" if raw_action == "restore" else "upsert"
         fstate = {"path": contrib_file, "matched": False}
         file_states.append(fstate)
         for fhash, raw_rec in pairs:
@@ -561,11 +675,20 @@ def _load_contribution_queue(contributions_dir: Path) -> tuple[list[dict], list[
                 patch.get(k) for k in ("title", "category", "key_takeaway", "root_cause", "ai_summary", "review_check")
             ):
                 patch["status"] = "verified"
+            ts = str(
+                raw_rec.get("updated_at")
+                or (raw_data.get("submitted_at") if isinstance(raw_data, dict) else "")
+                or ""
+            ).strip()
+            if ts and "updated_at" not in patch:
+                patch["updated_at"] = ts
             entries.append({
+                "action": entry_action,
                 "file_state": fstate,
                 "file_hash": str(fhash or "").strip().lower(),
                 "relative_path": str(raw_rec.get("relative_path") or "").strip(),
                 "filename": str(raw_rec.get("filename") or "").strip(),
+                "timestamp": ts,
                 "patch": patch,
             })
 
@@ -645,6 +768,27 @@ def has_meaningful_metadata(rec: dict) -> bool:
     )
 
 
+def _find_active_tombstone(
+    file_hash: str,
+    path_id: str,
+    rel_key: str,
+    active_tombstones: dict[str, dict],
+) -> tuple[str | None, dict | None]:
+    if not active_tombstones:
+        return None, None
+    for candidate_hash in (file_hash, path_id):
+        if candidate_hash and candidate_hash in active_tombstones:
+            return candidate_hash, active_tombstones[candidate_hash]
+    for tkey, tomb in active_tombstones.items():
+        thash = str(tomb.get("file_hash") or "").strip().lower()
+        if thash and (thash == file_hash or thash == path_id):
+            return tkey, tomb
+        trel = norm_rel_key(tomb.get("relative_path") or "")
+        if rel_key and trel and trel == rel_key:
+            return tkey, tomb
+    return None, None
+
+
 def run_indexer(
     source_dir: Path,
     base_unc_path: str,
@@ -658,8 +802,93 @@ def run_indexer(
 
     existing_catalog = load_existing_catalog(output_dir)
     existing_records: dict = dict(existing_catalog.get("records") or {})
+    existing_linked_folders = existing_catalog.get("linked_folders") if isinstance(existing_catalog.get("linked_folders"), list) else []
+    shared_catalog = load_shared_folder_catalog(source_dir)
+
+    shared_records = shared_catalog.get("records") if isinstance(shared_catalog.get("records"), dict) else {}
+    if shared_records:
+        existing_rel_index: dict[str, str] = {}
+        for eh, erec in existing_records.items():
+            if isinstance(erec, dict):
+                erk = norm_rel_key(erec.get("relative_path") or "")
+                if erk and erk not in existing_rel_index:
+                    existing_rel_index[erk] = eh
+        for sh, srec in shared_records.items():
+            if not isinstance(srec, dict):
+                continue
+            clean_sh = str(srec.get("file_hash") or sh or "").strip().lower()
+            if not clean_sh:
+                continue
+            s_rel_key = norm_rel_key(srec.get("relative_path") or "")
+            target_eh = ""
+            if clean_sh in existing_records:
+                target_eh = clean_sh
+            elif s_rel_key and s_rel_key in existing_rel_index:
+                target_eh = existing_rel_index[s_rel_key]
+            if target_eh and isinstance(existing_records.get(target_eh), dict):
+                erec = dict(existing_records[target_eh])
+                spatch = sanitize_metadata_patch(srec)
+                s_upd = str(srec.get("updated_at") or "").strip()
+                e_upd = str(erec.get("updated_at") or "").strip()
+                if s_upd >= e_upd:
+                    for fk, fv in spatch.items():
+                        if fv not in ("", None, []):
+                            erec[fk] = fv
+                    if s_upd:
+                        erec["updated_at"] = s_upd
+                else:
+                    for fk, fv in spatch.items():
+                        if fv not in ("", None, []) and not erec.get(fk):
+                            erec[fk] = fv
+                if not erec.get("extracted_text") and isinstance(srec.get("extracted_text"), list) and srec.get("extracted_text"):
+                    erec["extracted_text"] = srec["extracted_text"]
+                existing_records[target_eh] = erec
+            else:
+                new_rec = dict(srec)
+                new_rec["file_hash"] = clean_sh
+                existing_records[clean_sh] = new_rec
+                if s_rel_key and s_rel_key not in existing_rel_index:
+                    existing_rel_index[s_rel_key] = clean_sh
+
+    active_tombstones = _normalize_tombstone_map(existing_catalog.get("deleted_tombstones"))
+    for tk, tomb in _normalize_tombstone_map(shared_catalog.get("deleted_tombstones")).items():
+        prev_tomb = active_tombstones.get(tk)
+        if not prev_tomb or str(tomb.get("deleted_at") or "") >= str(prev_tomb.get("deleted_at") or ""):
+            active_tombstones[tk] = tomb
 
     contrib_entries, contrib_files = _load_contribution_queue(contributions_dir)
+
+    for _idx, cent in sorted(enumerate(contrib_entries), key=lambda pair: (pair[1].get("timestamp") or "", pair[0])):
+        c_act = cent.get("action")
+        c_hash = cent["file_hash"]
+        c_rel = norm_rel_key(cent["relative_path"])
+        c_ts = str(cent.get("timestamp") or "").strip()
+        if c_act == "delete":
+            tkey = c_hash or (compute_file_id(c_rel) if c_rel else fnv128_hex(f"ll-del|{cent.get('filename', '')}"))
+            prev_t = active_tombstones.get(tkey)
+            if not prev_t or not prev_t.get("deleted_at") or not c_ts or c_ts >= prev_t["deleted_at"]:
+                active_tombstones[tkey] = {
+                    "file_hash": tkey,
+                    "relative_path": str(cent.get("relative_path") or "").strip(),
+                    "filename": str(cent.get("filename") or "").strip(),
+                    "title": str(cent.get("title") or "").strip(),
+                    "deleted_at": c_ts or utc_now_iso(),
+                }
+            cent["file_state"]["matched"] = True
+        else:
+            for tk in list(active_tombstones.keys()):
+                tomb = active_tombstones[tk]
+                th = str(tomb.get("file_hash") or "").strip().lower()
+                tr = norm_rel_key(tomb.get("relative_path") or "")
+                matches_tomb = (c_hash and (c_hash == tk or c_hash == th)) or (c_rel and tr and c_rel == tr)
+                if not matches_tomb:
+                    continue
+                t_del = str(tomb.get("deleted_at") or "").strip()
+                if c_act == "restore" and (not c_ts or not t_del or c_ts >= t_del):
+                    del active_tombstones[tk]
+                    cent["file_state"]["matched"] = True
+                elif c_act == "upsert" and c_ts and t_del and c_ts > t_del:
+                    del active_tombstones[tk]
 
     files = crawl_presentation_files(source_dir)
     crawl_fn_counts: dict[str, int] = {}
@@ -734,7 +963,11 @@ def run_indexer(
 
         patch_acc: dict = {}
         matched_any_contrib = False
+        matched_restore = False
+        latest_contrib_ts = ""
         for cent in contrib_entries:
+            if cent.get("action") == "delete":
+                continue
             c_hash = cent["file_hash"]
             c_rel = norm_rel_key(cent["relative_path"])
             c_fn = norm_filename_key(cent["filename"])
@@ -751,6 +984,22 @@ def run_indexer(
                 cent["file_state"]["matched"] = True
                 matched_any_contrib = True
                 contrib_applied_count += 1
+                if cent.get("action") == "restore":
+                    matched_restore = True
+                c_ts = str(cent.get("timestamp") or "").strip()
+                if c_ts and c_ts > latest_contrib_ts:
+                    latest_contrib_ts = c_ts
+
+        tomb_key, tomb = _find_active_tombstone(file_hash, path_id, rel_key, active_tombstones)
+        if tomb is not None:
+            latest_update_ts = max(latest_contrib_ts, str(prev.get("updated_at") or "").strip())
+            tomb_del_ts = str(tomb.get("deleted_at") or "").strip()
+            can_restore = matched_restore and (not latest_contrib_ts or not tomb_del_ts or latest_contrib_ts >= tomb_del_ts)
+            if can_restore or (latest_update_ts and tomb_del_ts and latest_update_ts > tomb_del_ts):
+                if tomb_key in active_tombstones:
+                    del active_tombstones[tomb_key]
+            else:
+                continue
 
         merged_meta = {**prev, **patch_acc}
 
@@ -811,8 +1060,13 @@ def run_indexer(
             record["incident_date"] = str(merged_meta.get("incident_date") or "").strip()
         if str(merged_meta.get("review_check") or "").strip():
             record["review_check"] = str(merged_meta.get("review_check") or "").strip()
+        if str(merged_meta.get("updated_at") or "").strip():
+            record["updated_at"] = str(merged_meta.get("updated_at") or "").strip()
         if thumb_data:
             record["thumbnail_data"] = thumb_data
+        sf_val = str(merged_meta.get("source_folder") or source_dir.name or "").strip()
+        if sf_val:
+            record["source_folder"] = sf_val
 
         next_records[file_hash] = record
 
@@ -821,13 +1075,34 @@ def run_indexer(
             if old_hash not in next_records:
                 merged = dict(old_rec)
                 old_rel = norm_rel_key(old_rec.get("relative_path") or "")
+                old_matched_restore = False
+                old_latest_ts = ""
                 for cent in contrib_entries:
+                    if cent.get("action") == "delete":
+                        continue
                     c_hash = cent["file_hash"]
                     c_rel = norm_rel_key(cent["relative_path"])
                     if (c_hash and c_hash == old_hash) or (c_rel and old_rel and c_rel == old_rel):
                         merged.update(cent["patch"])
                         cent["file_state"]["matched"] = True
                         contrib_applied_count += 1
+                        if cent.get("action") == "restore":
+                            old_matched_restore = True
+                        c_ts = str(cent.get("timestamp") or "").strip()
+                        if c_ts and c_ts > old_latest_ts:
+                            old_latest_ts = c_ts
+
+                tomb_key, tomb = _find_active_tombstone(old_hash, old_hash, old_rel, active_tombstones)
+                if tomb is not None:
+                    latest_update_ts = max(old_latest_ts, str(old_rec.get("updated_at") or "").strip())
+                    tomb_del_ts = str(tomb.get("deleted_at") or "").strip()
+                    can_restore = old_matched_restore and (not old_latest_ts or not tomb_del_ts or old_latest_ts >= tomb_del_ts)
+                    if can_restore or (latest_update_ts and tomb_del_ts and latest_update_ts > tomb_del_ts):
+                        if tomb_key in active_tombstones:
+                            del active_tombstones[tomb_key]
+                    else:
+                        continue
+
                 next_records[old_hash] = merged
 
     archived_processed = 0
@@ -861,6 +1136,8 @@ def run_indexer(
             "new_files_detected": new_files_count,
             "contributions_merged": contrib_applied_count,
         },
+        "deleted_tombstones": active_tombstones,
+        "linked_folders": existing_linked_folders,
         "records": next_records,
     }
 

@@ -29,6 +29,13 @@
         </button>
         <div id="llImportMenuDropdown" class="labs-menu-dropdown" role="menu" hidden>
           <div class="labs-menu-group-label">Ingest &amp; Folder Scan</div>
+          <button id="llMenuConnectSharedBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Connect or sync a shared Windows network or OneDrive folder (lessons_catalog.json + _contributions)">
+            <span class="labs-menu-copy">
+              <strong>Connect / Sync Shared Folder</strong>
+              <small>Windows Share / OneDrive — shared team list</small>
+            </span>
+            <span class="labs-menu-arrow" aria-hidden="true">⇄</span>
+          </button>
           <button id="llUploadFilesBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Select, drop, or rescan a folder for new presentations, download batch ZIPs, and extract Copilot metadata">
             <span class="labs-menu-copy">
               <strong>Upload &amp; AI Import</strong>
@@ -75,6 +82,7 @@
         <span aria-hidden="true">↻</span> <span id="llRescanSavedLabel">Rescan Saved Folder</span>
       </button>
       <input id="llFallbackDirInput" type="file" webkitdirectory multiple hidden>
+      <input id="llSharedCompatInput" type="file" webkitdirectory multiple hidden>
       <button id="llSettingsBtn" class="theme-toggle" type="button" aria-expanded="false" aria-controls="llSettingsPanel" title="Configure Base Windows UNC Path and Local Scan State">
         ⚙ Settings / UNC
       </button>
@@ -116,6 +124,7 @@
           <button id="llSaveUncBtn" class="saved-link-add" type="button">Save UNC Path</button>
           <button id="llSettingsOpenBackupBtn" class="export-button" type="button" title="Export full catalog backup JSON, portable lessons_catalog.js, or recover deleted lessons">💾 Backup &amp; Recovery…</button>
           <button id="llClearLocalOverlayBtn" class="export-button" type="button" title="Reset browser-scanned drafts back to shipped/indexed catalog">Clear Browser Scan Drafts…</button>
+          <button id="llCleanDuplicatesBtn" class="export-button" type="button" title="Collapse older duplicate file path entries in this browser into unique lessons">🧹 Deduplicate Now</button>
           <button id="llPurgeVaultBtn" class="export-button ll-delete-btn" type="button" title="Permanently erase local Metadata Safety Vault and Deleted Recovery archive">Purge Safety Vault…</button>
           <button id="llRestoreDeletedBtn" class="export-button" type="button" hidden title="Restore catalog lessons you deleted in this browser">Restore Deleted (0)</button>
           <button id="llForgetFolderBtn" class="export-button" type="button" hidden title="Remove remembered folder handle from browser IndexedDB">Forget Saved Folder</button>
@@ -155,6 +164,28 @@
           <button id="llDismissPlaceholderUncBtn" class="export-button" type="button">Keep Sample</button>
         </div>
       </div>
+    </section>
+
+    <section id="llSharedFolderBar" class="ll-shared-bar is-local" aria-live="polite">
+      <div class="ll-shared-head">
+        <div class="ll-shared-title-wrap">
+          <span id="llSharedFolderDot" class="ll-shared-dot" aria-hidden="true"></span>
+          <strong id="llSharedFolderTitle" class="ll-shared-title">Browser-Local Mode (Shared Folder Not Connected)</strong>
+          <span id="llSharedFolderBadge" class="ll-shared-badge">Local Browser</span>
+        </div>
+        <div class="ll-shared-actions">
+          <button id="llBaselineLinkFolderBtn" class="saved-link-add" type="button" title="Link or scan any folder (e.g. F:\Presentations or OneDrive) and save all files into the shared baseline (data/lessons_catalog.js)">+ Link &amp; Baseline Folder…</button>
+          <button id="llRefreshSiteBaselineBtn" class="export-button" type="button" hidden title="Reload latest team baseline from data/lessons_catalog.js">↻ Refresh Baseline</button>
+          <button id="llSaveWebsiteDataBtn" class="export-button" type="button" title="Save or export updated lessons_catalog.js and lessons_catalog_ai.json into the website data/ folder">Save to data/…</button>
+          <button id="llConnectSharedFolderBtn" class="export-button" type="button" title="Connect a shared Windows network or OneDrive folder containing lessons_catalog.json">Connect Shared Folder…</button>
+          <button id="llSyncSharedFolderBtn" class="saved-link-add" type="button" hidden title="Sync updates from and to the connected shared folder">Sync Now</button>
+          <button id="llSharedCompatPickerBtn" class="export-button" type="button" title="Select a shared folder in Compatibility Mode (works on file:// or read-only shares)">Compatibility Mode…</button>
+          <button id="llSaveSharedCatalogBtn" class="export-button" type="button" hidden title="Save or download updated lessons_catalog.json for your shared folder">Save lessons_catalog.json</button>
+          <button id="llDisconnectSharedFolderBtn" class="export-button" type="button" hidden title="Switch back to browser-local mode">Disconnect</button>
+        </div>
+      </div>
+      <p id="llSharedFolderDetail" class="ll-shared-detail">Connect a shared Windows network or OneDrive presentations folder so every team member and Incognito session sees the exact same list.</p>
+      <div id="llLinkedFoldersList" class="ll-linked-folders" hidden></div>
     </section>
 
     <section id="llNeedsQueueBanner" class="ll-needs-banner" aria-live="polite" hidden>
@@ -856,6 +887,7 @@
           <div class="ll-preview-actions">
             <button id="llBackupExportJsonBtn" class="saved-link-add" type="button">⬇ Export Full Backup (.json)</button>
             <button id="llBackupExportJsBtn" class="export-button" type="button">⬇ Export Portable lessons_catalog.js</button>
+            <button id="llBackupExportSharedJsonBtn" class="export-button" type="button" title="Export shared-folder lessons_catalog.json including deleted tombstones">⬇ Export Shared lessons_catalog.json</button>
           </div>
         </section>
 

@@ -19,6 +19,7 @@
     "catalog:fetch-nasa": "node scripts/refresh-catalogs.mjs --fetch-nasa",
     "catalog:diff": "node scripts/refresh-catalogs.mjs --snapshot-summary",
     "verify": "npm run sw:check && npm run test && npm run test:e2e",
-    "serve": "npx --yes http-server . -p 8080 -c-1"
+    "serve": "node scripts/lessons-server.mjs",
+    "serve:static": "npx --yes http-server . -p 8080 -c-1"
   }
 }

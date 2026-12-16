@@ -1683,5 +1683,614 @@ test('LessonsLearned extracts spec references, builds Finder links, finds relate
   assert.match(ascii, /PDR \/ CDR Design Review Checklist/);
 });
 
+test('LessonsLearned deduplicateRecordMap collapses unambiguous multi-depth suffix duplicates while preserving distinct sibling folders', () => {
+  const shallowId = '11'.repeat(16);
+  const midId = '22'.repeat(16);
+  const deepId = '33'.repeat(16);
+  const sibling2024Id = '44'.repeat(16);
+  const sibling2025Id = '55'.repeat(16);
+  const otherId = '66'.repeat(16);
+
+  const dupRecords = {
+    [shallowId]: Lessons.normalizeRecord({
+      file_hash: shallowId,
+      filename: 'Deck.pptx',
+      relative_path: 'Deck.pptx',
+      title: 'Deck',
+      status: 'needs_metadata'
+    }, shallowId),
+    [midId]: Lessons.normalizeRecord({
+      file_hash: midId,
+      filename: 'Deck.pptx',
+      relative_path: 'FA/Deck.pptx',
+      title: 'Thermal Cycling Failure Lessons',
+      category: 'Failure Analysis',
+      tags: ['thermal'],
+      status: 'verified'
+    }, midId),
+    [deepId]: Lessons.normalizeRecord({
+      file_hash: deepId,
+      filename: 'Deck.pptx',
+      relative_path: 'Root/FA/Deck.pptx',
+      extracted_text: [{ slide_or_page: 1, text: 'Detailed copper fatigue findings' }],
+      tags: ['pcb', 'thermal'],
+      status: 'needs_metadata'
+    }, deepId),
+    [sibling2024Id]: Lessons.normalizeRecord({
+      file_hash: sibling2024Id,
+      filename: 'Summary.pptx',
+      relative_path: '2024/Summary.pptx',
+      title: '2024 Summary',
+      status: 'verified'
+    }, sibling2024Id),
+    [sibling2025Id]: Lessons.normalizeRecord({
+      file_hash: sibling2025Id,
+      filename: 'Summary.pptx',
+      relative_path: '2025/Summary.pptx',
+      title: '2025 Summary',
+      status: 'verified'
+    }, sibling2025Id),
+    [otherId]: Lessons.normalizeRecord({
+      file_hash: otherId,
+      filename: 'Other.pptx',
+      relative_path: 'SubB/Other.pptx',
+      title: 'Other Deck',
+      status: 'needs_metadata'
+    }, otherId)
+  };
+
+  assert.equal(Lessons.isRelativePathSuffix('FA/Deck.pptx', 'Root/FA/Deck.pptx'), true);
+  assert.equal(Lessons.isRelativePathSuffix('Deck.pptx', 'Root/FA/Deck.pptx'), true);
+  assert.equal(Lessons.isRelativePathSuffix('2024/Summary.pptx', '2025/Summary.pptx'), false);
+
+  // Ambiguous shorter suffix across two siblings must NOT merge
+  assert.equal(Lessons.findExistingRecordMatch({
+    file_hash: '77'.repeat(16),
+    filename: 'Summary.pptx',
+    relative_path: 'Summary.pptx'
+  }, dupRecords), null);
+
+  // Unambiguous suffix against a single deepest record MUST match
+  const uniqueHit = Lessons.findExistingRecordMatch({
+    file_hash: '88'.repeat(16),
+    filename: 'Other.pptx',
+    relative_path: 'Other.pptx'
+  }, dupRecords);
+  assert.ok(uniqueHit);
+  assert.equal(uniqueHit.hash, otherId);
+
+  const dedup = Lessons.deduplicateRecordMap(dupRecords, {});
+  assert.equal(dedup.removedCount, 2);
+  assert.equal(Object.keys(dedup.records).length, 4);
+
+  const deckEntries = Object.values(dedup.records).filter((r) => r.filename === 'Deck.pptx');
+  assert.equal(deckEntries.length, 1);
+  assert.equal(deckEntries[0].relative_path, 'Root/FA/Deck.pptx');
+  assert.equal(deckEntries[0].status, 'verified');
+  assert.equal(deckEntries[0].title, 'Thermal Cycling Failure Lessons');
+  assert.equal(deckEntries[0].category, 'Failure Analysis');
+  assert.ok(deckEntries[0].tags.includes('thermal'));
+  assert.ok(deckEntries[0].tags.includes('pcb'));
+  assert.equal(deckEntries[0].extracted_text.length, 1);
+
+  const summaryEntries = Object.values(dedup.records).filter((r) => r.filename === 'Summary.pptx');
+  assert.equal(summaryEntries.length, 2);
+});
+
+test('LessonsLearned Shared Folder engine parses payloads, merges concurrent edits, honors delete/restore tombstones & OneDrive timestamps, and excludes stale local drafts', () => {
+  const mkFile = (relPath, size = 2048, lastModified = Date.UTC(2026, 11, 10)) => ({
+    name: relPath.split('/').pop(),
+    size,
+    lastModified,
+    webkitRelativePath: relPath
+  });
+
+  const compatEntries = Lessons.extractSharedFolderEntriesFromFileList([
+    mkFile('TeamShare/lessons_catalog.json', 1024),
+    mkFile('TeamShare/_contributions/edit1.json', 512),
+    mkFile('TeamShare/_contributions/_processed/old.json', 512),
+    mkFile('TeamShare/~$Lock.pptx', 128),
+    mkFile('TeamShare/FA/BriefA.pptx', 4096),
+    mkFile('TeamShare/Rel/BriefB.pdf', 8192)
+  ]);
+  assert.equal(compatEntries.folderName, 'TeamShare');
+  assert.equal(compatEntries.catalogFiles.length, 1);
+  assert.equal(compatEntries.catalogFiles[0].relPath, 'lessons_catalog.json');
+  assert.equal(compatEntries.contributionFiles.length, 1);
+  assert.equal(compatEntries.contributionFiles[0].relPath, '_contributions/edit1.json');
+  assert.deepEqual(compatEntries.presentations.map((p) => p.relPath).sort(), ['FA/BriefA.pptx', 'Rel/BriefB.pdf']);
+
+  const hashA = Lessons.computeFastFileId({ filename: 'BriefA.pptx', size: 4096, lastModified: Date.UTC(2026, 11, 1) }, 'FA/BriefA.pptx');
+  const hashB = Lessons.computeFastFileId({ filename: 'BriefB.pdf', size: 8192, lastModified: Date.UTC(2026, 11, 1) }, 'Rel/BriefB.pdf');
+  const hashC = Lessons.computeFastFileId({ filename: 'BriefC.docx', size: 3000, lastModified: Date.UTC(2026, 11, 1) }, 'Ops/BriefC.docx');
+  const hashDel = Lessons.computeFastFileId({ filename: 'DeletedOnDisk.pptx', size: 1500, lastModified: Date.UTC(2026, 11, 1) }, 'Old/DeletedOnDisk.pptx');
+  const hashNew = Lessons.computeFastFileId({ filename: 'LocalVaultOnly.pptx', size: 5555, lastModified: Date.UTC(2026, 11, 5) }, 'New/LocalVaultOnly.pptx');
+
+  const seedCatalog = Lessons.buildSharedCatalogJsonPayload({
+    [hashA]: {
+      file_hash: hashA,
+      filename: 'BriefA.pptx',
+      relative_path: 'FA/BriefA.pptx',
+      title: 'Original A',
+      status: 'needs_metadata',
+      updated_at: '2026-12-10T10:00:00Z'
+    },
+    [hashB]: {
+      file_hash: hashB,
+      filename: 'BriefB.pdf',
+      relative_path: 'Rel/BriefB.pdf',
+      title: 'Verified B',
+      category: 'Reliability',
+      status: 'verified',
+      updated_at: '2026-12-10T10:00:00Z'
+    },
+    [hashC]: {
+      file_hash: hashC,
+      filename: 'BriefC.docx',
+      relative_path: 'Ops/BriefC.docx',
+      title: 'Original C',
+      category: 'Manufacturing',
+      status: 'verified',
+      updated_at: '2026-12-10T10:00:00Z'
+    }
+  }, {
+    folderName: 'TeamShare',
+    baseUncPath: '\\\\filesrv\\Eng\\Presentations',
+    generatedAt: '2026-12-10T10:00:00Z',
+    tombstones: {
+      [hashDel]: {
+        file_hash: hashDel,
+        relative_path: 'Old/DeletedOnDisk.pptx',
+        filename: 'DeletedOnDisk.pptx',
+        title: 'Restored Brief',
+        deleted_at: '2026-12-10T09:00:00Z'
+      }
+    }
+  });
+
+  const parsedCatalog = Lessons.parseSharedCatalogPayload(JSON.stringify(seedCatalog));
+  assert.equal(parsedCatalog.ok, true);
+  assert.equal(Object.keys(parsedCatalog.records).length, 3);
+  assert.equal(Object.keys(parsedCatalog.deleted_tombstones).length, 1);
+
+  const deletePayload = Lessons.buildDeleteContributionPayload([seedCatalog.records[hashB]], new Date('2026-12-10T12:05:00Z'));
+  const restorePayload = Lessons.buildRestoreContributionPayload([{
+    file_hash: hashDel,
+    filename: 'DeletedOnDisk.pptx',
+    relative_path: 'Old/DeletedOnDisk.pptx',
+    title: 'Restored Brief',
+    category: 'Design',
+    status: 'verified'
+  }], new Date('2026-12-10T12:10:00Z'));
+
+  const parsedDel = Lessons.parseSharedContributionFile(JSON.stringify(deletePayload), { filename: 'delete_b.json' });
+  assert.equal(parsedDel.ok, true);
+  assert.equal(parsedDel.ops[0].type, 'delete');
+
+  const merged = Lessons.mergeSharedFolderCatalog({
+    sharedCatalog: JSON.stringify(seedCatalog),
+    contributionFiles: [
+      {
+        filename: 'userB_newer.json',
+        text: JSON.stringify({
+          file_hash: hashA,
+          relative_path: 'FA/BriefA.pptx',
+          title: 'Edited A Winner',
+          category: 'Failure Analysis',
+          status: 'verified',
+          updated_at: '2026-12-10T12:00:00Z'
+        })
+      },
+      {
+        filename: 'userA_older.json',
+        text: JSON.stringify({
+          file_hash: hashA,
+          relative_path: 'FA/BriefA.pptx',
+          title: 'Edited A Older',
+          category: 'Test',
+          status: 'verified',
+          updated_at: '2026-12-10T11:00:00Z'
+        })
+      },
+      {
+        filename: 'userC_concurrent.json',
+        text: JSON.stringify({
+          file_hash: hashC,
+          relative_path: 'Ops/BriefC.docx',
+          root_cause: 'Torqued loose during vibration',
+          updated_at: '2026-12-10T11:30:00Z'
+        })
+      },
+      { filename: 'delete_b.json', text: JSON.stringify(deletePayload) },
+      { filename: 'restore_old.json', text: JSON.stringify(restorePayload) }
+    ],
+    discoveredFiles: [
+      // Simulate OneDrive timestamp difference from catalog hash
+      { filename: 'BriefA.pptx', relPath: 'FA/BriefA.pptx', size: 4096, lastModified: Date.UTC(2026, 11, 12, 8, 0, 0) },
+      { filename: 'BriefB.pdf', relPath: 'Rel/BriefB.pdf', size: 8192, lastModified: Date.UTC(2026, 11, 12, 8, 0, 0) },
+      { filename: 'DeletedOnDisk.pptx', relPath: 'Old/DeletedOnDisk.pptx', size: 1500, lastModified: Date.UTC(2026, 11, 12, 8, 0, 0) },
+      { filename: 'LocalVaultOnly.pptx', relPath: 'New/LocalVaultOnly.pptx', size: 5555, lastModified: Date.UTC(2026, 11, 5) }
+    ],
+    localVault: {
+      [hashNew]: Lessons.normalizeRecord({
+        file_hash: hashNew,
+        filename: 'LocalVaultOnly.pptx',
+        relative_path: 'New/LocalVaultOnly.pptx',
+        title: 'Rescued From Safety Vault',
+        category: 'Process',
+        status: 'verified'
+      }, hashNew),
+      ['99'.repeat(16)]: Lessons.normalizeRecord({
+        file_hash: '99'.repeat(16),
+        filename: 'StaleDraft.pptx',
+        relative_path: 'Unrelated/StaleDraft.pptx',
+        title: 'Should Not Leak Into Shared Mode',
+        status: 'verified'
+      }, '99'.repeat(16))
+    }
+  });
+
+  const outList = Object.values(merged.records);
+  const rels = outList.map((r) => r.relative_path).sort();
+  assert.deepEqual(rels, [
+    'FA/BriefA.pptx',
+    'New/LocalVaultOnly.pptx',
+    'Old/DeletedOnDisk.pptx',
+    'Ops/BriefC.docx'
+  ]);
+  assert.equal(outList.filter((r) => r.relative_path === 'FA/BriefA.pptx').length, 1);
+  assert.equal(merged.records[hashA].title, 'Edited A Winner');
+  assert.equal(merged.records[hashA].category, 'Failure Analysis');
+  assert.equal(merged.records[hashC].root_cause, 'Torqued loose during vibration');
+  assert.equal(merged.records[hashNew].title, 'Rescued From Safety Vault');
+  assert.ok(!outList.some((r) => r.relative_path === 'Rel/BriefB.pdf'));
+  assert.ok(!outList.some((r) => r.relative_path === 'Unrelated/StaleDraft.pptx'));
+  assert.ok(merged.tombstones[hashB]);
+  assert.ok(!merged.tombstones[hashDel]);
+});
+
+test('Python lessons_indexer.py merges source_dir/lessons_catalog.json, honors delete/tombstone suppression, and archives deletes to _processed', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-shared-py-'));
+  const srcDir = path.join(tmpRoot, 'shared_src');
+  const outDir = path.join(tmpRoot, 'out');
+  const contribDir = path.join(srcDir, '_contributions');
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(contribDir, { recursive: true });
+
+  const keepDocx = path.join(srcDir, 'Keep_Me.docx');
+  const tombDocx = path.join(srcDir, 'Delete_Via_Tombstone.docx');
+  const delContribDocx = path.join(srcDir, 'Delete_Via_Contrib.docx');
+
+  try {
+    const pyDocs = `
+import sys, zipfile
+from pathlib import Path
+for idx, p_str in enumerate(sys.argv[1:]):
+    p = Path(p_str)
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Document {p.name}</w:t></w:r></w:p></w:body></w:document>')
+`;
+    execFileSync('python3', ['-c', pyDocs, keepDocx, tombDocx, delContribDocx], { stdio: 'pipe' });
+
+    fs.writeFileSync(path.join(srcDir, 'lessons_catalog.json'), JSON.stringify({
+      schema_version: '2.0',
+      sync_format: 'dla_shared_folder_catalog',
+      deleted_tombstones: {
+        dead1111dead1111dead1111dead1111: {
+          file_hash: 'dead1111dead1111dead1111dead1111',
+          relative_path: 'Delete_Via_Tombstone.docx',
+          filename: 'Delete_Via_Tombstone.docx',
+          deleted_at: '2026-12-12T09:00:00Z'
+        }
+      },
+      records: {
+        cafe1234cafe1234cafe1234cafe1234: {
+          file_hash: 'cafe1234cafe1234cafe1234cafe1234',
+          filename: 'Keep_Me.docx',
+          relative_path: 'Keep_Me.docx',
+          title: 'Team Curated Keep',
+          category: 'Reliability',
+          updated_at: '2026-12-12T10:00:00Z',
+          status: 'verified'
+        }
+      }
+    }, null, 2));
+
+    const delContribPath = path.join(contribDir, 'delete_20261212T103000Z.json');
+    fs.writeFileSync(delContribPath, JSON.stringify({
+      schema_version: '1.0',
+      action: 'delete',
+      submitted_at: '2026-12-12T10:30:00Z',
+      deleted_at: '2026-12-12T10:30:00Z',
+      deleted: [
+        {
+          file_hash: 'deadc0de'.repeat(4),
+          relative_path: 'Delete_Via_Contrib.docx',
+          filename: 'Delete_Via_Contrib.docx',
+          deleted_at: '2026-12-12T10:30:00Z'
+        }
+      ]
+    }, null, 2));
+
+    const indexerPath = path.join(rootDir, 'scripts', 'lessons_indexer.py');
+    execFileSync(
+      'python3',
+      [indexerPath, '--source', srcDir, '--unc-base', '\\\\filesrv\\Shared', '--output-dir', outDir, '--contributions-dir', contribDir],
+      { stdio: 'pipe' }
+    );
+
+    const outCatalog = JSON.parse(fs.readFileSync(path.join(outDir, 'lessons_catalog_ai.json'), 'utf8'));
+    const outRecs = Object.values(outCatalog.records || {});
+    assert.equal(outRecs.length, 1);
+    assert.equal(outRecs[0].filename, 'Keep_Me.docx');
+    assert.equal(outRecs[0].title, 'Team Curated Keep');
+    assert.equal(outRecs[0].category, 'Reliability');
+    assert.equal(outRecs[0].status, 'verified');
+
+    const tombRels = Object.values(outCatalog.deleted_tombstones || {}).map((t) => t.relative_path);
+    assert.ok(tombRels.includes('Delete_Via_Tombstone.docx'));
+    assert.ok(tombRels.includes('Delete_Via_Contrib.docx'));
+
+    assert.equal(fs.existsSync(delContribPath), false);
+    assert.equal(fs.existsSync(path.join(contribDir, '_processed', 'delete_20261212T103000Z.json')), true);
+    assert.equal(fs.existsSync(path.join(contribDir, '_unmatched', 'delete_20261212T103000Z.json')), false);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('LessonsLearned mergeSiteBaselineCatalog drops demo samples, cumulatively merges colliding folders, deduplicates re-links, and honors tombstones', () => {
+  const demoRecords = {};
+  Object.keys(Lessons.DEMO_SAMPLE_HASHES).forEach((dh, i) => {
+    demoRecords[dh] = Lessons.normalizeRecord({
+      file_hash: dh,
+      filename: `Demo_${i}.pptx`,
+      relative_path: `Demo_${i}.pptx`,
+      title: `Sample Lesson ${i}`,
+      status: 'verified'
+    }, dh);
+  });
+
+  const initialCat = Lessons.normalizeCatalog({
+    schema_version: '2.0',
+    base_unc_path: '',
+    records: demoRecords
+  });
+
+  // 1. Link Folder 1 -> drops 3 demo samples automatically
+  const thermalMerge = Lessons.mergeSiteBaselineCatalog(initialCat, {
+    action: 'merge',
+    records: [
+      {
+        filename: 'Thermal_Guide.docx',
+        relative_path: 'Thermal_Guide.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      },
+      {
+        filename: 'Summary.docx',
+        relative_path: 'Summary.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      }
+    ],
+    linked_folder: { folder_name: 'Thermal_Decks', unc_base: '\\\\srv\\Thermal_Decks', file_count: 2 },
+    drop_demo_samples: true,
+    allow_resurrect: false
+  });
+  assert.equal(thermalMerge.stats.total, 2);
+  assert.equal(Object.keys(thermalMerge.catalog.records).some((h) => Lessons.isDemoSampleHash(h)), false);
+  assert.equal(thermalMerge.catalog.linked_folders.length, 1);
+  assert.equal(thermalMerge.catalog.linked_folders[0].folder_name, 'Thermal_Decks');
+  assert.equal(thermalMerge.catalog.linked_folders[0].file_count, 2);
+
+  // 2. Cumulatively link Folder 2 (with same-named Summary.docx) -> 4 total without clobbering
+  const relMerge = Lessons.mergeSiteBaselineCatalog(thermalMerge.catalog, {
+    action: 'merge',
+    records: [
+      {
+        filename: 'Vibration_Note.pdf',
+        relative_path: 'Vibration_Note.pdf',
+        source_folder: 'Reliability_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      },
+      {
+        filename: 'Summary.docx',
+        relative_path: 'Summary.docx',
+        source_folder: 'Reliability_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      }
+    ],
+    linked_folder: { folder_name: 'Reliability_Decks', unc_base: '\\\\srv\\Reliability_Decks', file_count: 2 },
+    drop_demo_samples: true,
+    allow_resurrect: false
+  });
+  assert.equal(relMerge.stats.total, 4);
+  const summaries = Object.values(relMerge.catalog.records).filter((r) => r.filename === 'Summary.docx');
+  assert.equal(summaries.length, 2);
+  assert.deepEqual(summaries.map((r) => r.source_folder).sort(), ['Reliability_Decks', 'Thermal_Decks']);
+  assert.equal(relMerge.catalog.linked_folders.length, 2);
+
+  // 3. Re-link Folder 1 -> 0 duplicates
+  const relinkThermal = Lessons.mergeSiteBaselineCatalog(relMerge.catalog, {
+    action: 'merge',
+    records: [
+      {
+        filename: 'Thermal_Guide.docx',
+        relative_path: 'Thermal_Guide.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      },
+      {
+        filename: 'Summary.docx',
+        relative_path: 'Summary.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      }
+    ],
+    linked_folder: { folder_name: 'Thermal_Decks', unc_base: '\\\\srv\\Thermal_Decks', file_count: 2 },
+    drop_demo_samples: true,
+    allow_resurrect: false
+  });
+  assert.equal(relinkThermal.stats.total, 4);
+
+  // 4. Delete Thermal_Guide.docx -> tombstoned & suppressed on routine re-link
+  const thermalGuide = Object.values(relinkThermal.catalog.records).find((r) => r.filename === 'Thermal_Guide.docx');
+  assert.ok(thermalGuide);
+  const afterDel = Lessons.mergeSiteBaselineCatalog(relinkThermal.catalog, {
+    action: 'delete',
+    deleted: [thermalGuide],
+    deleted_at: '2026-12-15T10:00:00Z'
+  });
+  assert.equal(afterDel.stats.total, 3);
+  assert.ok(Object.keys(afterDel.catalog.deleted_tombstones).length >= 1);
+
+  const reLinkAfterDel = Lessons.mergeSiteBaselineCatalog(afterDel.catalog, {
+    action: 'merge',
+    records: [
+      {
+        filename: 'Thermal_Guide.docx',
+        relative_path: 'Thermal_Guide.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      },
+      {
+        filename: 'Summary.docx',
+        relative_path: 'Summary.docx',
+        source_folder: 'Thermal_Decks',
+        status: 'needs_metadata',
+        updated_at: ''
+      }
+    ],
+    drop_demo_samples: true,
+    allow_resurrect: false
+  });
+  assert.equal(reLinkAfterDel.stats.total, 3);
+  assert.equal(
+    Object.values(reLinkAfterDel.catalog.records).some((r) => r.filename === 'Thermal_Guide.docx'),
+    false
+  );
+
+  // 5. Restore brings deleted record back cleanly and clears tombstone
+  const restored = Lessons.mergeSiteBaselineCatalog(reLinkAfterDel.catalog, {
+    action: 'restore',
+    restored: [thermalGuide]
+  });
+  assert.equal(restored.stats.total, 4);
+  assert.equal(
+    Object.values(restored.catalog.records).some((r) => r.filename === 'Thermal_Guide.docx'),
+    true
+  );
+  assert.equal(Object.keys(restored.catalog.deleted_tombstones).length, 0);
+});
+
+test('scripts/lessons-server.mjs injects HTTP-only API marker without mutating disk, serializes concurrent writes, and blocks path traversal', async () => {
+  const http = require('node:http');
+  const { pathToFileURL } = require('node:url');
+  const { createLessonsServer } = await import(pathToFileURL(path.join(rootDir, 'scripts', 'lessons-server.mjs')).href);
+
+  const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'll-server-test-'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog.js'), path.join(tmpDataDir, 'lessons_catalog.js'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog_ai.json'), path.join(tmpDataDir, 'lessons_catalog_ai.json'));
+
+  const srv = createLessonsServer({ rootDir, dataDir: tmpDataDir, host: '127.0.0.1', port: 0 });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Live JS endpoint injects LESSONS_SITE_API with no-store while disk remains clean
+    const jsRes = await fetch(`${baseUrl}/data/lessons_catalog.js`);
+    assert.equal(jsRes.status, 200);
+    assert.match(jsRes.headers.get('cache-control') || '', /no-store/i);
+    const servedJs = await jsRes.text();
+    assert.match(servedJs, /window\.LESSONS_SITE_API/);
+    const diskJsBefore = fs.readFileSync(path.join(tmpDataDir, 'lessons_catalog.js'), 'utf8');
+    assert.doesNotMatch(diskJsBefore, /LESSONS_SITE_API/);
+
+    // 2. Status & catalog JSON endpoints
+    const statusJson = await (await fetch(`${baseUrl}/api/lessons/status`)).json();
+    assert.equal(statusJson.ok, true);
+    assert.equal(statusJson.writable, true);
+    assert.equal(statusJson.stats.total, 3);
+
+    const catalogJson = await (await fetch(`${baseUrl}/api/lessons/catalog`)).json();
+    assert.equal(catalogJson.ok, true);
+    assert.equal(Object.keys(catalogJson.catalog.records).length, 3);
+
+    // 3. Concurrent POST /api/lessons/baseline writes serialize cleanly without dropping either folder
+    const [resA, resB] = await Promise.all([
+      fetch(`${baseUrl}/api/lessons/baseline`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'merge',
+          records: [
+            { filename: 'Thermal_Guide.docx', relative_path: 'Thermal_Guide.docx', source_folder: 'Thermal_Decks', updated_at: '' },
+            { filename: 'Summary.docx', relative_path: 'Summary.docx', source_folder: 'Thermal_Decks', updated_at: '' }
+          ],
+          linked_folder: { folder_name: 'Thermal_Decks', unc_base: '\\\\srv\\Thermal_Decks', file_count: 2 },
+          drop_demo_samples: true,
+          allow_resurrect: false
+        })
+      }),
+      fetch(`${baseUrl}/api/lessons/baseline`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'merge',
+          records: [
+            { filename: 'Vibration_Note.pdf', relative_path: 'Vibration_Note.pdf', source_folder: 'Reliability_Decks', updated_at: '' },
+            { filename: 'Summary.docx', relative_path: 'Summary.docx', source_folder: 'Reliability_Decks', updated_at: '' }
+          ],
+          linked_folder: { folder_name: 'Reliability_Decks', unc_base: '\\\\srv\\Reliability_Decks', file_count: 2 },
+          drop_demo_samples: true,
+          allow_resurrect: false
+        })
+      })
+    ]);
+    assert.equal(resA.status, 200);
+    assert.equal(resB.status, 200);
+    assert.equal((await resA.json()).ok, true);
+    assert.equal((await resB.json()).ok, true);
+
+    const latest = await (await fetch(`${baseUrl}/api/lessons/catalog`)).json();
+    assert.equal(Object.keys(latest.catalog.records).length, 4);
+    assert.equal(latest.catalog.linked_folders.length, 2);
+
+    // Disk files in tmpDataDir reflect all 4 merged lessons and remain pure static JS/JSON
+    const diskJson = JSON.parse(fs.readFileSync(path.join(tmpDataDir, 'lessons_catalog_ai.json'), 'utf8'));
+    assert.equal(Object.keys(diskJson.records).length, 4);
+    const diskJsAfter = fs.readFileSync(path.join(tmpDataDir, 'lessons_catalog.js'), 'utf8');
+    assert.doesNotMatch(diskJsAfter, /LESSONS_SITE_API/);
+    const sandbox = { window: {} };
+    vm.runInNewContext(diskJsAfter, sandbox);
+    assert.equal(Object.keys(sandbox.window.LESSONS_CATALOG.records).length, 4);
+
+    // 4. Strict traversal guard returns 403
+    const rawStatus = await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path: '/..%2fpackage.json', method: 'GET' }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(rawStatus, 403);
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
+  }
+});
+
+
+
 
 

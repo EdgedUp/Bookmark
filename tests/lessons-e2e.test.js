@@ -2360,6 +2360,612 @@ test('Headless Chrome E2E #11: Import menu, multi-term/exclude search, URL deep-
   }
 });
 
+test('Headless Chrome E2E (#12): Shared Folder sync delivers identical catalog across users/Incognito, Finder Unified Search & Compatibility Mode via OPFS', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+
+  const tmpDocDir = fs.mkdtempSync(path.join(os.tmpdir(), 'll-shared-e2e-'));
+  const doc1Path = path.join(tmpDocDir, 'Shared_Lesson_One.docx');
+  const doc2Path = path.join(tmpDocDir, 'Shared_Lesson_Two_DeleteMe.docx');
+  const doc3Path = path.join(tmpDocDir, 'Shared_Lesson_Three_Team.docx');
+  let doc1Bytes = [];
+  let doc2Bytes = [];
+  let doc3Bytes = [];
+  try {
+    const pyScript = `
+import sys, zipfile
+from pathlib import Path
+for idx, p_str in enumerate(sys.argv[1:]):
+    p = Path(p_str)
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Shared engineering lesson body {p.name}</w:t></w:r></w:p></w:body></w:document>')
+`;
+    execFileSync('python3', ['-c', pyScript, doc1Path, doc2Path, doc3Path], { stdio: 'pipe' });
+    doc1Bytes = Array.from(fs.readFileSync(doc1Path));
+    doc2Bytes = Array.from(fs.readFileSync(doc2Path));
+    doc3Bytes = Array.from(fs.readFileSync(doc3Path));
+  } finally {
+    fs.rmSync(tmpDocDir, { recursive: true, force: true });
+  }
+
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'lessons-learned.html' });
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let session = null;
+
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `${baseUrl}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1440, height: 920 }
+    });
+    const { evalJs, send, waitFor, waitForSelector } = session;
+
+    // 1. Seed OPFS Shared Folder ('ll_shared_e2e_test') + dirty local overlay with duplicate & unrelated draft
+    await evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('ll_shared_e2e_test', { recursive: true }); } catch (_e) {}
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test', { create: true });
+      const subDir = await sharedDir.getDirectoryHandle('SubA', { create: true });
+
+      async function writeOpfsFile(dir, name, bytes) {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const wr = await fh.createWritable();
+        await wr.write(new Uint8Array(bytes));
+        await wr.close();
+      }
+      await writeOpfsFile(subDir, 'Shared_Lesson_One.docx', ${JSON.stringify(doc1Bytes)});
+      await writeOpfsFile(sharedDir, 'Shared_Lesson_Two_DeleteMe.docx', ${JSON.stringify(doc2Bytes)});
+      await writeOpfsFile(sharedDir, 'Shared_Lesson_Three_Team.docx', ${JSON.stringify(doc3Bytes)});
+
+      localStorage.setItem('dla_lessons_local_overlay_v1', JSON.stringify({
+        ['a'.repeat(32)]: {
+          file_hash: 'a'.repeat(32),
+          filename: 'Shared_Lesson_One.docx',
+          relative_path: 'Shared_Lesson_One.docx',
+          title: 'Shared Lesson One',
+          status: 'needs_metadata'
+        },
+        ['c'.repeat(32)]: {
+          file_hash: 'c'.repeat(32),
+          filename: 'Shared_Lesson_One.docx',
+          relative_path: 'SubA/Shared_Lesson_One.docx',
+          title: 'Shared Lesson One',
+          status: 'needs_metadata'
+        },
+        ['b'.repeat(32)]: {
+          file_hash: 'b'.repeat(32),
+          filename: 'Unrelated_Local_Draft.pptx',
+          relative_path: 'Drafts/Unrelated_Local_Draft.pptx',
+          title: 'Unrelated Stale Local Draft',
+          status: 'verified'
+        }
+      }));
+      window.__llBeforeReload = true;
+    })()`);
+
+    await send('Page.reload', {});
+    await waitFor(
+      `!window.__llBeforeReload && document.readyState === 'complete' && Boolean(document.getElementById('llSharedFolderBar')) && document.querySelectorAll('#llCardsGrid .ll-card').length >= 4`,
+      { timeoutMs: 12000, label: 'post-reload preConnect ready' }
+    );
+
+    const preConnect = await evalJs(`(() => ({
+      isLocalBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-local'),
+      titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '')
+    }))()`);
+    assert.equal(preConnect.isLocalBar, true);
+    assert.ok(preConnect.titles.length >= 4);
+    assert.ok(preConnect.titles.some((t) => /Unrelated Stale Local Draft/i.test(t)));
+
+    // 2. User A connects Shared OPFS Folder -> excludes demo samples & unrelated local drafts, writes lessons_catalog.json
+    await evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      window.showDirectoryPicker = async () => sharedDir;
+      document.getElementById('llConnectSharedFolderBtn').click();
+    })()`);
+
+    await waitFor(`
+      document.getElementById('llSharedFolderBar')?.classList.contains('is-synced') &&
+      document.querySelectorAll('#llCardsGrid .ll-card').length === 3
+    `, { timeoutMs: 12000, label: 'User A shared folder sync' });
+
+    await waitFor(`(async () => {
+      try {
+        const opfsRoot = await navigator.storage.getDirectory();
+        const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+        const fh = await sharedDir.getFileHandle('lessons_catalog.json');
+        const txt = await (await fh.getFile()).text();
+        return txt.includes('dla_shared_folder_catalog');
+      } catch (_e) {
+        return false;
+      }
+    })()`, { timeoutMs: 12000, label: 'User A OPFS lessons_catalog.json write' });
+
+    const userAConnect = await evalJs(`(() => {
+      const doneBtn = document.getElementById('llScanDoneBtn');
+      if (doneBtn && !doneBtn.hidden) doneBtn.click();
+      return {
+        isSyncedBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-synced'),
+        titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '')
+      };
+    })()`);
+    assert.equal(userAConnect.isSyncedBar, true);
+    assert.equal(userAConnect.titles.length, 3);
+    assert.ok(!userAConnect.titles.some((t) => /MLCC|Unrelated Stale Local Draft/i.test(t)));
+    assert.ok(userAConnect.titles.some((t) => /Shared Lesson One/i.test(t)));
+    assert.ok(userAConnect.titles.some((t) => /Shared Lesson Two DeleteMe/i.test(t)));
+    assert.ok(userAConnect.titles.some((t) => /Shared Lesson Three Team/i.test(t)));
+
+    // 3. User A edits Lesson 1 and deletes Lesson 2
+    await evalJs(`(() => {
+      const card1 = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Shared Lesson One/i.test(c.textContent || ''));
+      card1.querySelector('.ll-edit-btn').click();
+    })()`);
+    await waitFor(`!document.getElementById('llEditorModal')?.hidden`);
+    await evalJs(`(() => {
+      document.getElementById('llEditTitle').value = 'Shared Lesson One Verified';
+      document.getElementById('llEditCategory').value = 'Reliability';
+      document.getElementById('llEditKeyTakeaway').value = 'User A verified takeaway';
+      document.getElementById('llEditStatus').value = 'verified';
+      document.getElementById('llSaveMetadataBtn').click();
+    })()`);
+    await waitFor(`document.getElementById('llEditorModal')?.hidden`);
+    await waitFor(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      const txt = await (await (await sharedDir.getFileHandle('lessons_catalog.json')).getFile()).text();
+      return txt.includes('Shared Lesson One Verified');
+    })()`, { timeoutMs: 12000, label: 'OPFS catalog updated with User A edit' });
+
+    await evalJs(`(() => {
+      const card2 = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Shared Lesson Two DeleteMe/i.test(c.textContent || ''));
+      card2.querySelector('.ll-preview-btn').click();
+    })()`);
+    await waitFor(`!document.getElementById('llPreviewModal')?.hidden`);
+    await evalJs(`document.getElementById('llPreviewDeleteBtn').click()`);
+    await waitFor(`!document.getElementById('llDeleteConfirmModal')?.hidden`);
+    await evalJs(`document.getElementById('llConfirmDeleteBtn').click()`);
+
+    await waitFor(`document.querySelectorAll('#llCardsGrid .ll-card').length === 2`, { timeoutMs: 10000 });
+    await waitFor(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      const cat = JSON.parse(await (await (await sharedDir.getFileHandle('lessons_catalog.json')).getFile()).text());
+      const contribDir = await sharedDir.getDirectoryHandle('_contributions');
+      let hasDeleteJson = false;
+      for await (const ent of contribDir.values()) {
+        if (ent.kind === 'file' && ent.name.startsWith('delete_') && ent.name.endsWith('.json')) hasDeleteJson = true;
+      }
+      return Object.keys(cat.records || {}).length === 2 &&
+        Object.keys(cat.deleted_tombstones || {}).length === 1 &&
+        hasDeleteJson;
+    })()`, { timeoutMs: 12000, label: 'OPFS catalog & delete contribution persisted' });
+
+    // 4. Simulate User B / Incognito: navigate off page to release IDB locks, wipe localStorage + IndexedDB, reload lessons-learned.html
+    await send('Page.navigate', { url: `${baseUrl}/DLA%20MilSpec%20Finder.html` });
+    await waitFor(
+      `location.pathname.includes('Finder.html') && document.readyState === 'complete'`,
+      { timeoutMs: 10000, label: 'navigate away to release IDB' }
+    );
+    await evalJs(`(async () => {
+      localStorage.clear();
+      sessionStorage.clear();
+      function delDb(name) {
+        return new Promise((resolve) => {
+          const req = indexedDB.deleteDatabase(name);
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => resolve(false);
+          req.onblocked = () => resolve(false);
+        });
+      }
+      await Promise.all([delDb('dla_lessons_data_v1'), delDb('dla_lessons_dir_handles_v1')]);
+    })()`);
+
+    await send('Page.navigate', { url: `${baseUrl}/lessons-learned.html` });
+    await waitFor(
+      `location.pathname.endsWith('lessons-learned.html') && document.readyState === 'complete' && Boolean(document.getElementById('llSharedFolderBar')) && document.querySelectorAll('#llCardsGrid .ll-card').length === 3`,
+      { timeoutMs: 12000, label: 'User B fresh lessons-learned.html load' }
+    );
+
+    const userBFresh = await evalJs(`(() => ({
+      isLocalBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-local'),
+      titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '')
+    }))()`);
+    assert.equal(userBFresh.isLocalBar, true);
+    assert.equal(userBFresh.titles.length, 3);
+
+    // User B connects the SAME shared OPFS folder -> gets exact User A state (2 items, User A edit present, deleted item absent, 0 samples)
+    await evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      window.showDirectoryPicker = async () => sharedDir;
+      document.getElementById('llConnectSharedFolderBtn').click();
+    })()`);
+
+    await waitFor(`
+      document.getElementById('llSharedFolderBar')?.classList.contains('is-synced') &&
+      document.querySelectorAll('#llCardsGrid .ll-card').length === 2
+    `, { timeoutMs: 12000, label: 'User B shared folder sync' });
+
+    const userBSynced = await evalJs(`(() => {
+      const doneBtn = document.getElementById('llScanDoneBtn');
+      if (doneBtn && !doneBtn.hidden) doneBtn.click();
+      return {
+        titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '').sort()
+      };
+    })()`);
+    assert.deepEqual(userBSynced.titles, ['Shared Lesson One Verified', 'Shared Lesson Three Team']);
+
+    // 5. User B edits Lesson 3 -> both User A & User B edits persist together in lessons_catalog.json
+    await evalJs(`(() => {
+      const card3 = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((c) => /Shared Lesson Three Team/i.test(c.textContent || ''));
+      card3.querySelector('.ll-edit-btn').click();
+    })()`);
+    await waitFor(`!document.getElementById('llEditorModal')?.hidden`);
+    await evalJs(`(() => {
+      document.getElementById('llEditTitle').value = 'Shared Lesson Three Confirmed';
+      document.getElementById('llEditCategory').value = 'Design';
+      document.getElementById('llEditKeyTakeaway').value = 'User B design rule';
+      document.getElementById('llEditStatus').value = 'verified';
+      document.getElementById('llSaveMetadataBtn').click();
+    })()`);
+    await waitFor(`document.getElementById('llEditorModal')?.hidden`);
+    await waitFor(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      const txt = await (await (await sharedDir.getFileHandle('lessons_catalog.json')).getFile()).text();
+      return txt.includes('Shared Lesson One Verified') && txt.includes('Shared Lesson Three Confirmed');
+    })()`, { timeoutMs: 12000, label: 'Both User A & User B edits present in OPFS catalog' });
+
+    // 6. Verify DLA MilSpec Finder.html Unified Search reflects shared catalog only (no demo samples)
+    await send('Page.navigate', { url: `${baseUrl}/DLA%20MilSpec%20Finder.html` });
+    await waitFor(
+      `location.pathname.includes('Finder.html') && document.readyState === 'complete' && Boolean(document.getElementById('globalSearchInput'))`,
+      { timeoutMs: 12000, label: 'DLA MilSpec Finder.html Unified Search ready' }
+    );
+    const finderOut = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const srcSel = document.getElementById('globalSourceFilter');
+      const inp = document.getElementById('globalSearchInput');
+      srcSel.value = 'Lessons Learned';
+      srcSel.dispatchEvent(new Event('change', { bubbles: true }));
+      inp.value = 'Shared Lesson';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(160);
+      const sharedCards = Array.from(document.querySelectorAll('#globalSearchResults .global-search-card')).map((el) => el.textContent || '');
+
+      inp.value = 'MLCC flex cracking';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(160);
+      const sampleCards = document.querySelectorAll('#globalSearchResults .global-search-card').length;
+      return { sharedCards, sampleCards };
+    })()`);
+    assert.equal(finderOut.sharedCards.length, 2);
+    assert.ok(finderOut.sharedCards.some((t) => /Shared Lesson One Verified/.test(t)));
+    assert.ok(finderOut.sharedCards.some((t) => /Shared Lesson Three Confirmed/.test(t)));
+    assert.equal(finderOut.sampleCards, 0);
+
+    // 7. Return to lessons-learned.html, Disconnect, then verify Compatibility Mode (#llSharedCompatInput) loads .is-readonly list identically
+    await send('Page.navigate', { url: `${baseUrl}/lessons-learned.html` });
+    await waitFor(
+      `location.pathname.endsWith('lessons-learned.html') && document.readyState === 'complete' && Boolean(document.getElementById('llDisconnectSharedFolderBtn')) && !document.getElementById('llDisconnectSharedFolderBtn').hidden`,
+      { timeoutMs: 12000, label: 'lessons-learned.html ready before Disconnect' }
+    );
+    await evalJs(`document.getElementById('llDisconnectSharedFolderBtn').click()`);
+    await waitFor(`document.getElementById('llSharedFolderBar')?.classList.contains('is-local')`);
+
+    await evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      const sharedDir = await opfsRoot.getDirectoryHandle('ll_shared_e2e_test');
+      const dt = new DataTransfer();
+      async function collectDir(dirHandle, prefix) {
+        for await (const ent of dirHandle.values()) {
+          if (ent.kind === 'directory') {
+            await collectDir(ent, prefix + '/' + ent.name);
+          } else {
+            const raw = await ent.getFile();
+            const f = new File([raw], ent.name, { type: raw.type, lastModified: raw.lastModified });
+            Object.defineProperty(f, 'webkitRelativePath', { value: prefix + '/' + ent.name });
+            dt.items.add(f);
+          }
+        }
+      }
+      await collectDir(sharedDir, 'Team_Shared_Repo');
+      const compatIn = document.getElementById('llSharedCompatInput');
+      compatIn.files = dt.files;
+      compatIn.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+
+    await waitFor(`
+      document.getElementById('llSharedFolderBar')?.classList.contains('is-readonly') &&
+      document.querySelectorAll('#llCardsGrid .ll-card').length === 2
+    `, { timeoutMs: 12000, label: 'Compatibility Mode shared folder load' });
+
+    const compatOut = await evalJs(`(() => ({
+      isReadOnlyBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-readonly'),
+      badgeText: document.getElementById('llSharedFolderBadge')?.textContent || '',
+      titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '').sort()
+    }))()`);
+    assert.equal(compatOut.isReadOnlyBar, true);
+    assert.match(compatOut.badgeText, /Compatibility Mode/i);
+    assert.deepEqual(compatOut.titles, ['Shared Lesson One Verified', 'Shared Lesson Three Confirmed']);
+
+    assert.deepEqual(session.runtimeErrors, [], `Unexpected E2E #12 browser errors: ${session.runtimeErrors.join('; ')}`);
+  } finally {
+    if (session) {
+      try {
+        await session.evalJs(`(async () => {
+          const opfsRoot = await navigator.storage.getDirectory();
+          await opfsRoot.removeEntry('ll_shared_e2e_test', { recursive: true });
+        })()`);
+      } catch {
+        // Ignore OPFS cleanup failure on teardown.
+      }
+      await session.close();
+    }
+    server.close();
+  }
+});
+
+test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively across 3 fresh browser profiles without manual folder selection', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { pathToFileURL } = require('node:url');
+  const { createLessonsServer } = await import(pathToFileURL(path.join(rootDir, 'scripts', 'lessons-server.mjs')).href);
+
+  const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'll-site-e2e-'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog.js'), path.join(tmpDataDir, 'lessons_catalog.js'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog_ai.json'), path.join(tmpDataDir, 'lessons_catalog_ai.json'));
+
+  const srv = createLessonsServer({ rootDir, dataDir: tmpDataDir, host: '127.0.0.1', port: 0 });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  let sessionA = null;
+  let sessionB = null;
+  let sessionC = null;
+
+  try {
+    // 1. User A opens fresh session, sees Site Baseline Mode active, links OPFS folder Thermal_Decks
+    sessionA = await launchCdpSession({
+      chromeBin,
+      url: `${baseUrl}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const initA = await sessionA.evalJs(`(() => ({
+      isSyncedBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-synced'),
+      badgeText: document.getElementById('llSharedFolderBadge')?.textContent || '',
+      initialCount: document.querySelectorAll('#llCardsGrid .ll-card').length
+    }))()`);
+    assert.equal(initA.isSyncedBar, true);
+    assert.match(initA.badgeText, /Site Baseline/i);
+    assert.equal(initA.initialCount, 3);
+
+    await sessionA.evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('Thermal_Decks', { recursive: true }); } catch {}
+      const thermalDir = await opfsRoot.getDirectoryHandle('Thermal_Decks', { create: true });
+      const writeFile = async (dir, name, text) => {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const wr = await fh.createWritable();
+        await wr.write(new TextEncoder().encode(text));
+        await wr.close();
+      };
+      await writeFile(thermalDir, 'Thermal_Guide.docx', 'Thermal design derating guide content');
+      await writeFile(thermalDir, 'Summary.docx', 'Thermal Decks executive summary content');
+      window.showDirectoryPicker = async () => thermalDir;
+      document.getElementById('llBaselineLinkFolderBtn').click();
+    })()`);
+
+    await sessionA.waitFor(`
+      document.querySelectorAll('#llCardsGrid .ll-card').length === 2 &&
+      document.querySelectorAll('#llLinkedFoldersList .ll-linked-folder-chip').length === 1 &&
+      !document.getElementById('llScanStatusModal')?.hidden &&
+      document.getElementById('llScanPhaseBanner')?.classList.contains('is-done')
+    `, { timeoutMs: 15000, label: 'User A baseline link of Thermal_Decks' });
+
+    const statusAfterA = await (await fetch(`${baseUrl}/api/lessons/status`)).json();
+    assert.equal(statusAfterA.stats.total, 2);
+    assert.equal(statusAfterA.linked_folders.length, 1);
+    assert.equal(statusAfterA.linked_folders[0].folder_name, 'Thermal_Decks');
+    assert.deepEqual(sessionA.runtimeErrors, [], `Session A errors: ${sessionA.runtimeErrors.join('; ')}`);
+    await sessionA.close();
+    sessionA = null;
+
+    // 2. User B opens brand-new browser profile with ZERO clicks -> immediately sees User A's 2 lessons
+    sessionB = await launchCdpSession({
+      chromeBin,
+      url: `${baseUrl}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const initB = await sessionB.evalJs(`(() => ({
+      isSyncedBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-synced'),
+      titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '').sort(),
+      chips: Array.from(document.querySelectorAll('#llLinkedFoldersList .ll-linked-folder-chip')).map((el) => el.textContent || '')
+    }))()`);
+    assert.equal(initB.isSyncedBar, true);
+    assert.deepEqual(initB.titles, ['Summary', 'Thermal Guide']);
+    assert.equal(initB.chips.length, 1);
+    assert.match(initB.chips[0], /Thermal_Decks/);
+
+    // User B links second folder Reliability_Decks (including colliding Summary.docx)
+    await sessionB.evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('Reliability_Decks', { recursive: true }); } catch {}
+      const relDir = await opfsRoot.getDirectoryHandle('Reliability_Decks', { create: true });
+      const writeFile = async (dir, name, text) => {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const wr = await fh.createWritable();
+        await wr.write(new TextEncoder().encode(text));
+        await wr.close();
+      };
+      await writeFile(relDir, 'Vibration_Note.pdf', '%PDF-1.4\\n%Vibration isolation margin test note\\n%%EOF\\n');
+      await writeFile(relDir, 'Summary.docx', 'Reliability Decks quarterly summary unique bytes');
+      window.showDirectoryPicker = async () => relDir;
+      document.getElementById('llBaselineLinkFolderBtn').click();
+    })()`);
+
+    await sessionB.waitFor(`
+      document.querySelectorAll('#llCardsGrid .ll-card').length === 4 &&
+      document.querySelectorAll('#llLinkedFoldersList .ll-linked-folder-chip').length === 2 &&
+      document.getElementById('llScanPhaseBanner')?.classList.contains('is-done')
+    `, { timeoutMs: 15000, label: 'User B cumulative link of Reliability_Decks' });
+
+    // Close scan modal & verify zero fallback download when editing Vibration_Note.pdf
+    await sessionB.evalJs(`(() => {
+      document.getElementById('llScanDoneBtn').click();
+      window.__capturedDownloadBlobs = [];
+      const origCreateUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        if (blob) window.__capturedDownloadBlobs.push(blob.type || 'unknown');
+        return origCreateUrl(blob);
+      };
+      const cards = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'));
+      const vibCard = cards.find((el) => /Vibration Note/i.test(el.textContent || ''));
+      if (!vibCard) throw new Error('Could not find Vibration Note card');
+      vibCard.querySelector('.ll-edit-btn').click();
+    })()`);
+
+    await sessionB.waitFor(`!document.getElementById('llEditorModal')?.hidden`, { timeoutMs: 8000, label: 'Editor modal open' });
+
+    await sessionB.evalJs(`(() => {
+      document.getElementById('llEditTitle').value = 'Vibration Isolation Note';
+      document.getElementById('llEditCategory').value = 'Reliability';
+      document.getElementById('llEditKeyTakeaway').value = 'Verify isolator natural frequency margin.';
+      document.getElementById('llEditorForm').requestSubmit();
+    })()`);
+
+    await sessionB.waitFor(`
+      Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).some((el) =>
+        /Vibration Isolation Note/.test(el.textContent || '') &&
+        Boolean(el.querySelector('.ll-badge-status.is-verified'))
+      )
+    `, { timeoutMs: 12000, label: 'Vibration Isolation Note verified card' });
+
+    // Wait briefly to confirm baseline POST settled on disk with zero fallback JSON downloads
+    for (let i = 0; i < 40; i += 1) {
+      const catJson = await (await fetch(`${baseUrl}/api/lessons/catalog`)).json();
+      const vib = Object.values(catJson.catalog.records || {}).find((r) => r.title === 'Vibration Isolation Note');
+      if (vib && vib.status === 'verified') break;
+      await new Promise((r) => setTimeout(r, 75));
+    }
+    const downloadsB = await sessionB.evalJs(`window.__capturedDownloadBlobs`);
+    assert.deepEqual(downloadsB, []);
+    assert.deepEqual(sessionB.runtimeErrors, [], `Session B errors: ${sessionB.runtimeErrors.join('; ')}`);
+    await sessionB.close();
+    sessionB = null;
+
+    // 3. User C opens fresh browser profile -> immediately sees all 4 lessons + User B's edits
+    sessionC = await launchCdpSession({
+      chromeBin,
+      url: `${baseUrl}/lessons-learned.html`,
+      readySelector: '#llCardsGrid .ll-card',
+      viewport: { width: 1366, height: 900 }
+    });
+    const initC = await sessionC.evalJs(`(() => ({
+      count: document.querySelectorAll('#llCardsGrid .ll-card').length,
+      chips: Array.from(document.querySelectorAll('#llLinkedFoldersList .ll-linked-folder-chip')).map((el) => el.textContent || ''),
+      hasEditedVerified: Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).some((el) =>
+        /Vibration Isolation Note/.test(el.textContent || '') &&
+        Boolean(el.querySelector('.ll-badge-status.is-verified'))
+      ),
+      summaryCount: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).filter((el) => (el.textContent || '') === 'Summary').length
+    }))()`);
+    assert.equal(initC.count, 4);
+    assert.equal(initC.chips.length, 2);
+    assert.equal(initC.hasEditedVerified, true);
+    assert.equal(initC.summaryCount, 2);
+
+    // Check Finder Unified Search sees the baselined lessons with zero clicks
+    await sessionC.send('Page.navigate', { url: `${baseUrl}/DLA%20MilSpec%20Finder.html` });
+    await sessionC.waitFor(
+      `document.readyState === 'complete' && Boolean(document.getElementById('globalSearchInput'))`,
+      { timeoutMs: 12000, label: 'DLA MilSpec Finder ready' }
+    );
+    await sessionC.evalJs(`(() => {
+      const inp = document.getElementById('globalSearchInput');
+      inp.value = 'Vibration Isolation Note';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await sessionC.waitFor(
+      `Array.from(document.querySelectorAll('#globalSearchResults .global-search-card')).some((el) => /Vibration Isolation Note/.test(el.textContent || ''))`,
+      { timeoutMs: 10000, label: 'Finder unified search matches baselined lesson' }
+    );
+
+    // Navigate back to lessons-learned.html, delete Thermal Guide, and re-link Thermal_Decks -> stays 3
+    await sessionC.send('Page.navigate', { url: `${baseUrl}/lessons-learned.html` });
+    await sessionC.waitFor(
+      `location.pathname.endsWith('lessons-learned.html') && document.querySelectorAll('#llCardsGrid .ll-card').length === 4`,
+      { timeoutMs: 12000, label: 'lessons-learned.html back with 4 cards' }
+    );
+    await sessionC.evalJs(`(() => {
+      const cards = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'));
+      const tg = cards.find((el) => /Thermal Guide/.test(el.textContent || ''));
+      if (!tg) throw new Error('Thermal Guide card missing before delete');
+      tg.querySelector('.ll-delete-btn').click();
+    })()`);
+    await sessionC.waitFor(`!document.getElementById('llDeleteConfirmModal')?.hidden`, { timeoutMs: 6000, label: 'Delete confirm modal' });
+    await sessionC.evalJs(`document.getElementById('llConfirmDeleteBtn').click()`);
+    await sessionC.waitFor(`document.querySelectorAll('#llCardsGrid .ll-card').length === 3`, { timeoutMs: 10000, label: 'Card count reduced to 3' });
+
+    for (let i = 0; i < 40; i += 1) {
+      const st = await (await fetch(`${baseUrl}/api/lessons/status`)).json();
+      if (st.stats.total === 3) break;
+      await new Promise((r) => setTimeout(r, 75));
+    }
+
+    // Re-link Thermal_Decks (contains both Thermal_Guide.docx & Summary.docx) -> still 3 cards (tombstone enforced, zero duplicates)
+    await sessionC.evalJs(`(async () => {
+      const opfsRoot = await navigator.storage.getDirectory();
+      try { await opfsRoot.removeEntry('Thermal_Decks', { recursive: true }); } catch {}
+      const thermalDir = await opfsRoot.getDirectoryHandle('Thermal_Decks', { create: true });
+      const writeFile = async (dir, name, text) => {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const wr = await fh.createWritable();
+        await wr.write(new TextEncoder().encode(text));
+        await wr.close();
+      };
+      await writeFile(thermalDir, 'Thermal_Guide.docx', 'Thermal design derating guide content');
+      await writeFile(thermalDir, 'Summary.docx', 'Thermal Decks executive summary content');
+      window.showDirectoryPicker = async () => thermalDir;
+      document.getElementById('llBaselineLinkFolderBtn').click();
+    })()`);
+
+    await sessionC.waitFor(`
+      !document.getElementById('llScanStatusModal')?.hidden &&
+      document.getElementById('llScanPhaseBanner')?.classList.contains('is-done')
+    `, { timeoutMs: 15000, label: 'User C re-link scan completion' });
+
+    const finalC = await sessionC.evalJs(`(() => ({
+      count: document.querySelectorAll('#llCardsGrid .ll-card').length,
+      titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '').sort()
+    }))()`);
+    assert.equal(finalC.count, 3);
+    assert.deepEqual(finalC.titles, ['Summary', 'Summary', 'Vibration Isolation Note']);
+
+    const finalServerStatus = await (await fetch(`${baseUrl}/api/lessons/status`)).json();
+    assert.equal(finalServerStatus.stats.total, 3);
+    assert.deepEqual(sessionC.runtimeErrors, [], `Session C errors: ${sessionC.runtimeErrors.join('; ')}`);
+  } finally {
+    if (sessionA) await sessionA.close();
+    if (sessionB) await sessionB.close();
+    if (sessionC) await sessionC.close();
+    await srv.close();
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
+  }
+});
+
+
+
 
 
 

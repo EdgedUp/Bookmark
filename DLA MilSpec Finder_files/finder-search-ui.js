@@ -205,6 +205,25 @@
       });
 
       function loadMergedLessonsForFinder() {
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            var shMetaRaw = window.localStorage.getItem('dla_lessons_shared_folder_v1');
+            var shMeta = shMetaRaw ? JSON.parse(shMetaRaw) : null;
+            if (shMeta && typeof shMeta === 'object' && shMeta.active) {
+              var shCatRaw = window.localStorage.getItem('dla_lessons_shared_catalog_v1');
+              var shCat = shCatRaw ? JSON.parse(shCatRaw) : null;
+              var shRecs = (shCat && typeof shCat === 'object' && shCat.records && typeof shCat.records === 'object' && !Array.isArray(shCat.records))
+                ? shCat.records
+                : shCat;
+              if (shRecs && typeof shRecs === 'object' && !Array.isArray(shRecs)) {
+                return Object.keys(shRecs)
+                  .map(function (k) { return shRecs[k]; })
+                  .filter(function (r) { return r && typeof r === 'object'; });
+              }
+            }
+          }
+        } catch (_e0) { /* ignore storage errors */ }
+
         var baseMap = (typeof window !== 'undefined' && window.LESSONS_CATALOG && window.LESSONS_CATALOG.records)
           ? window.LESSONS_CATALOG.records
           : {};

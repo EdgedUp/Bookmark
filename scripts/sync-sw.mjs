@@ -114,6 +114,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.indexOf('/api/lessons/') !== -1) return;
 
   // Cache-first for image plates (populated on first view); network-first for HTML/JS/CSS shell.
   if (/\\.(?:jpg|jpeg|png|webp|svg)$/i.test(url.pathname)) {

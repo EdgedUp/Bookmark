@@ -81,6 +81,28 @@ If your work Windows Copilot cannot search network shares or OneDrive folders di
 5. Use the toolbar **Sort** dropdown (`Needs Metadata First`, `Newest`, `Title A–Z`, `Category`, `Verified First`) and **Export CSV** / **Export Markdown** to build Excel or Design Review briefing handouts from your active filter set.
 6. On the next run of `scripts/run_indexer.bat`, all team contributions in `_contributions/` are automatically merged and archived without overwrite conflicts.
 
+### Zero-Setup Team Baseline (`scripts/start_server.bat` / `npm run serve`)
+
+For a true zero-setup catalog where **every team member and Incognito session** automatically loads the exact same list without needing to manually select folders first:
+
+1. Start the built-in site server (zero npm dependencies — uses Node.js standard library):
+   - **Windows Double-Click:** [`scripts/start_server.bat`](./scripts/start_server.bat)
+   - **CLI:** `npm run serve` (or `node scripts/lessons-server.mjs --port 8080`)
+2. Open the printed URL (e.g. `http://localhost:8080/lessons-learned.html` or `http://<your-PC-IP>:8080/lessons-learned.html`).
+3. **Zero Manual Folder Selection for Visitors:** Any visitor or Incognito browser immediately sees every lesson stored in [`data/lessons_catalog.js`](./data/lessons_catalog.js) and [`data/lessons_catalog_ai.json`](./data/lessons_catalog_ai.json). `DLA MilSpec Finder.html` Unified Search and Failure Analysis Workbench also search that shared baseline automatically.
+4. **Cumulative Multi-Folder Baselining:** Anyone can click **+ Link & Baseline Folder…** (or edit, batch-tag, delete, or restore cards) at any time — changes automatically save back into `data/lessons_catalog.js` and `data/lessons_catalog_ai.json` on disk, drop the 3 initial demo samples once real files exist, track linked folders (`linked_folders`), and keep same-named files from distinct folders separate.
+5. **Static / `file://` Exports:** Even without the Node server, clicking **Save to data/…** writes updated `lessons_catalog.js` & `lessons_catalog_ai.json` directly into your chosen `data/` folder (or downloads `lessons_catalog.js`).
+
+### Shared Windows / OneDrive Folder Sync (Team-Wide Consistent List)
+
+To ensure everyone (including **Incognito** windows and fresh browsers) sees the exact same Lessons Learned catalog instead of per-browser local drafts:
+
+1. Click **Connect Shared Folder…** in the Shared Folder bar above the queue (or **Upload & Sync ▾ → Connect / Sync Shared Folder**) and pick your team's shared Windows network share (`\\server\share\Presentations`, `F:\Presentations`) or synced **OneDrive / SharePoint** folder.
+2. **Authoritative Shared Mode:** Connecting enters **Shared Folder Mode**, reading `<SharedFolder>/lessons_catalog.json` + pending `_contributions/*.json` + on-disk presentations directly—excluding unrelated local browser drafts and demo sample cards. `DLA MilSpec Finder.html` Unified Search and Failure Analysis Workbench read this same active shared catalog.
+3. **Concurrent Edits, Deletes & Restores (`Read / Write`):** Single-card edits, AI batch imports, bulk updates, deletions, and restores merge chronologically by `updated_at` / `deleted_at` (with delete tombstones in `deleted_tombstones` and `_contributions/delete_*.json` / `restore_*.json`) and automatically write back to `<SharedFolder>/lessons_catalog.json` without overwriting teammates' edits or different OneDrive timestamps (`lastModified`).
+4. **Read-Only & Compatibility Mode:** If a share is read-only or opened from `file://`, click **Compatibility Mode…** (`<SharedFolder>` picker). Browsers with read-only access still load the shared list cleanly and download `_contributions/*.json` or updated `lessons_catalog.json` via **Save lessons_catalog.json** / **Backup & Recovery… → Export Shared lessons_catalog.json**.
+5. **Cleaning Legacy Browser Duplicates:** If a browser accumulated multi-depth duplicate paths from older scans, use **Settings / UNC → 🧹 Deduplicate Now** to collapse unambiguous matching suffixes without merging distinct subfolders that share a filename (such as `2024/Summary.pptx` vs `2025/Summary.pptx`).
+
 ---
 
 ## 3B. Opening & Previewing Files
