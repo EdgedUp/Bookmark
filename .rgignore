@@ -1,0 +1,7 @@
+ecad-cross-probe/assets/
+ecad-studio/node_modules/
+sw.js
+DLA MilSpec Finder_files/*-data.js
+data/lessons_catalog.js
+data/lessons_catalog_ai.json
+docs/CODE_MAP.md

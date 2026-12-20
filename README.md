@@ -13,8 +13,9 @@ An offline-first static web application and installable PWA combining **9,000+ i
 
 ## Core Platform & Navigation
 
-- **Command Palette (`Ctrl+K` / `Cmd+K`):** Jump instantly to any of 9,000+ standards, 426 MIL-STD test methods, 103 hardware acronyms, all playbooks, tabs, themes, standalone Labs (`ECAD Studio`, `3D Pre-Cap`, `3D Wire-Bond`, `3D X-Ray`, `CE Quiz Arena`), and interactive engineering calculators (`Batch PSDA`, `Radiation Margin Tracker`, `Upscreening Builder`, `DPA Metal`, `Thermal T_J`, `IPC-6012`, `Bond-Pull`).
-- **Decluttered Header & Global Theme Sync:** Standalone apps live cleanly under **Labs & Apps ▾** (`#labsMenuBtn`), while [`dla-milspec-theme-v1`](./DLA%20MilSpec%20Finder_files/finder.js) synchronizes all **7 color themes** (`Auto`, `Aerospace Slate`, `Engineering Paper`, `Midnight Telemetry`, `Orbital Blueprint`, `Avionics Console`, `High-Contrast Lab`) across the Finder, Quiz Arena, and 3D Labs.
+- **Command Palette (`Ctrl+K` / `Cmd+K`):** On Finder, jump instantly to any of 9,000+ standards, 426 MIL-STD test methods, 103 hardware acronyms, playbooks, tabs, themes, standalone Labs, and calculators. On standalone pages, [`site-shell.js`](./DLA%20MilSpec%20Finder_files/site-shell.js) provides a lightweight `Ctrl+K` app & workbench switcher.
+- **Unified Site Shell, Theme Sync & Accessibility ([`site-shell.js`](./DLA%20MilSpec%20Finder_files/site-shell.js) / [`site-shell.css`](./DLA%20MilSpec%20Finder_files/site-shell.css)):** Every HTML page shares a `Skip to main content` link, universal keyboard modal focus trapping & focus restoration, a unified **Labs & Apps ▾** dropdown switcher with arrow-key navigation and active-page badge, automatic Service Worker registration over HTTP/HTTPS, and cross-tab `dla-milspec-theme-v1` theme synchronization (including light/dark mode in **ECAD Cross-Probe Studio**).
+- **Tiered Offline PWA Architecture ([`sw.js`](./sw.js) / [`scripts/sync-sw.mjs`](./scripts/sync-sw.mjs)):** First-visit install precaches only the lean Finder shell (`CORE_ASSETS`, ~3 MB), while standalone apps/ECAD/lazy workbench bundles (`OPTIONAL_APP_ASSETS`) and microscopy plates (`IMAGE_ASSETS`) cache on demand or via the **Download full offline pack** button.
 - **Smart Cross-Catalog Search All & Exports:** Search DLA (7,445 records), JEDEC (1,518 records), NASA All Standards (86 records), IPC lifecycle standards, DoD/SAE/RTCA/ECSS/Automotive references, and TI/Infineon/AVX/Vishay/Microchip/ADI app notes—with acronym expansion (`CDM`, `MSD`, `ELDRS`, `ENIG`, `BGA`, `FAIR`) and fuzzy fallback. Export **CSV**, **Copy Markdown**, or **Vector PDF** anywhere.
 - **Global Workspace Backup (`Export all` / `Import all`):** Backs up and restores Quick links, Saved links, Favorites, Theme preference, Active Project BOM, PDN board rails, PDF Vault adjudications, Obsolescence/GIDEP notes, CE Quiz scores/XP, 3D Pre-Cap mastery, and all workbench drafts (`precap`, `fa`, `bomval`, `mlcc`, `psda`, `radiation`, `upscreening`, and calculator snapshots).
 
@@ -29,10 +30,10 @@ An offline-first static web application and installable PWA combining **9,000+ i
 - **Single-Part Derating + Batch PSDA Matrix:** Live `EEE-INST-002` / `MIL-STD-1547` / `ECSS-Q-ST-30-11C` PASS/MARGINAL/FAIL evaluation for a single part or a pasted/CSV multi-part BOM (`RefDes, PIN, Commodity, RatedV/P, AppliedV/P, TempC`), exporting complete **CSV**, **Markdown**, and **Vector PDF** PSDA matrices via [`pdf-report.js`](./DLA%20MilSpec%20Finder_files/pdf-report.js).
 - **Radiation Hardness (`TID / ELDRS / SEE / DD`) Margin Tracker ([`radiation-tracker.js`](./DLA%20MilSpec%20Finder_files/radiation-tracker.js)):** Orbit preset selector (`LEO ISS` → `GEO 15-Yr` → `Deep Space`), mission TID × RDF margin calculation from RHA PIN codes, **MIL-STD-883 TM 1019 Cond. D** bipolar/BiCMOS ELDRS screening flags, heavy-ion LET threshold validation, proton displacement damage checks, and PDF/CSV/MD export.
 - **MSL Dry-Pack, Floor-Life & Bake Calculator (`J-STD-020` / `J-STD-033`):** Ambient floor-life derating, popcorning risk, and reel bake scheduler ([`msl-bake-calc.js`](./DLA%20MilSpec%20Finder_files/msl-bake-calc.js)).
-- **11-Section PDR / CDR Review Dossier Exporter ([`review-dossier.js`](./DLA%20MilSpec%20Finder_files/review-dossier.js)):** Aggregates Cap Trade Study, PDN WCA & Monte Carlo, Resistor 55342 Trade, BOM Pedigree, Derating Worksheet, BOM Validator, Pre-Cap Lot Disposition, FA / 8D MRB Summary, DPA Metal Step-Coverage, Thermal ($T_J$), and MSL Bake Schedule into a single Markdown or multi-page Vector PDF package.
+- **12-Section PDR / CDR Review Dossier Exporter ([`review-dossier.js`](./DLA%20MilSpec%20Finder_files/review-dossier.js)):** Aggregates Cap Trade Study, PDN WCA & Monte Carlo, Resistor 55342 Trade, BOM Pedigree, Derating Worksheet, BOM Validator, Pre-Cap Lot Disposition, FA / 8D MRB Summary, DPA Metal Step-Coverage, Thermal ($T_J$), MSL Bake Schedule, and **Lessons Learned** into a single Markdown or multi-page Vector PDF package.
 - **RFP & Drawing-Notes Standards Scanner + Local PDF Vault Linker:** Zero-upload extraction of cited specs/test methods/PINs from SOWs and in-memory matching of licensed local PDFs with persisted adjudication decisions.
 
-### Specialized Design & Inspection Workbenches
+### Specialized Design & Inspection Workbenches (Lazy-Loaded JS + CSS)
 - **MLCC Master Designer (`#tab=mlcc`):** `0402`–`2220` physics workbench, `|Z|`/`ESR` & DC-bias curves, 3-axis cutaway, Prokopowicz-Vaskas survival, and MIL-STD-690 failure-rate lot simulator ([`mlcc-designer.js`](./DLA%20MilSpec%20Finder_files/mlcc-designer.js)).
 - **Cap Datasheet & PDN Decoupling Studio (`#tab=capmatrix`):** Multi-vendor QPL overlay (**KEMET**, **KYOCERA AVX**, **Vishay**, **Presidio**) across `32535`, `123`, `55681`, `S311P829`, `55365`, and `32700`, PDN impedance/Monte Carlo WCA, and Cap BOM Consolidator.
 - **MIL-PRF-55342 & VPG Foil Resistors (`#tab=resmatrix`):** Multi-vendor QPL (`Vishay`, `SOTA`, `IRC`, `MSI`, `VPG Z-Foil`), self-heating & Critical Resistance ($R_{\text{crit}}$) analyzer, divider noise/TCR, Monte Carlo WCA, and reverse PIN decoder.
@@ -46,7 +47,8 @@ An offline-first static web application and installable PWA combining **9,000+ i
 - **25 Interactive Tutorial Playbooks:** Embedded calculators for DPA Thinning Metallization & Black's MTF, IPC-6012 Class 3/A Lot Acceptance, TM 2011 Bond-Pull & TM 2019 Die-Shear, Microcircuit Thermal Resistance ($T_J$ / $\Psi_{JT}$), MSL Floor Life, and Radiation TID/ELDRS Margin Tracking.
 
 ### Standalone Labs & Apps (`Labs & Apps ▾`)
-- **[ECAD Cross-Probe Studio](./ecad-cross-probe/index.html)** (`ecad-studio/` React + TypeScript + Vite bundle): Offline BOM ↔ Schematic Vector PDF ↔ PBA Assembly Drawing tri-pane cross-probing, multi-tab Excel sheet picker, 3-way DNP verifier, ECO BOM comparison diff, named project sessions, Active BOM handoff, and PIN decode deep-links.
+- **[Lessons Learned & Presentations Knowledge Base](./lessons-learned.html):** Modular client-side engine (`lessons-sync.js`, `lessons-extractors.js`, `lessons-export.js`, `lessons-learned.js`) indexing `.pptx`/`.pdf`/`.docx` decks with deduplication, Copilot batch curation, Shared Folder sync, and optional **Team Site Baseline Server** ([`scripts/lessons-server.mjs`](./scripts/lessons-server.mjs), [`scripts/start_server.bat`](./scripts/start_server.bat)) providing CSRF-protected cumulative saves, rolling backups, and live SSE auto-updates across sessions.
+- **[ECAD Cross-Probe Studio](./ecad-cross-probe/index.html)** (`ecad-studio/` React + TypeScript + Vite bundle): Offline BOM ↔ Schematic Vector PDF ↔ PBA Assembly Drawing tri-pane cross-probing, synced light/dark themes, `J`/`K` (or `↑`/`↓`) BOM row stepping, multi-tab Excel sheet picker, 3-way DNP verifier, ECO BOM comparison diff, named project sessions, Active BOM handoff, and PIN decode deep-links.
 - **[Live 3D Pre-Cap Microscope Lab](./precap-3d-sim.html):** Interactive 3D inspection across 4 commodities, 22 defects, 10×–200× zoom, oblique tilt, and lot disposition scoring.
 - **[Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab](./wirebond-3d-lab.html):** Dynamic equilibrium FBD vector solver, MIL-STD-883 TM 2011 apex hook, loop/step height, and TM 2023 NDPT / Ball-Shear testing.
 - **[Live 3D Real-Time X-Ray & CT Laminography Lab](./xray-3d-lab.html):** 7 commodities, 35 failure modes, Beer-Lambert attenuation, BGA voiding, and oblique tilt inspection.
@@ -58,12 +60,15 @@ An offline-first static web application and installable PWA combining **9,000+ i
 ## Project Structure
 
 ```text
-├── index.html                           # Root entry redirect preserving #hash state
+├── index.html                           # Root entry redirect preserving ?search & #hash state
 ├── package.json                         # Unified npm scripts (test, build, sw, catalog, verify)
 ├── DLA MilSpec Finder.html              # Primary offline application page
-├── ce-quiz.html / precap-3d-sim.html / wirebond-3d-lab.html / xray-3d-lab.html / csam-3d-lab.html
-├── manifest.json & sw.js                # PWA manifest & synced offline Service Worker (220+ assets)
-├── DLA MilSpec Finder_files/            # Pure-JS modular engines, UI controllers, data & microscopy plates
+├── lessons-learned.html / ce-quiz.html / precap-3d-sim.html / wirebond-3d-lab.html / xray-3d-lab.html / csam-3d-lab.html
+├── manifest.json & sw.js                # PWA manifest & tiered offline Service Worker
+├── DLA MilSpec Finder_files/            # Pure-JS modular engines, UI controllers, CSS & microscopy plates
+│   ├── site-shell.js / site-shell.css   # Shared skip links, focus trap, Apps switcher, Ctrl+K & SW registration
+│   ├── finder.css / finder-workbenches.css # Lean eager shell CSS + lazy-loaded workbench CSS
+│   ├── lessons-sync.js / lessons-extractors.js / lessons-export.js / lessons-learned.js
 │   ├── pin-decoder.js                   # Shared pure-JS MIL/SMD PIN decoder
 │   ├── engineering-tools.js             # Scanner, BOM Pedigree Auditor, Derating, Batch PSDA & PDF exporter
 │   ├── radiation-tracker.js             # TID / ELDRS (TM 1019) / SEE / DD Margin Tracker
@@ -74,12 +79,13 @@ An offline-first static web application and installable PWA combining **9,000+ i
 ├── ecad-studio/                         # React + Vite source for ECAD Cross-Probe Studio
 ├── ecad-cross-probe/                    # Built offline bundle (index.html + assets/ecad-studio.js)
 ├── scripts/
-│   ├── sync-sw.mjs                      # Deterministic Service Worker precache manifest generator & verifier
+│   ├── sync-sw.mjs                      # Deterministic tiered Service Worker generator & verifier
+│   ├── lessons-server.mjs / start_server.bat # Local team baseline server (SSE live sync + backups)
 │   └── refresh-catalogs.mjs             # Catalog JSON snapshot export/compile, NASA fetch, & diff-stats
-├── tests/                               # Node unit tests & 6 headless Chrome E2E verification suites
+├── tests/                               # Node unit tests & 8 headless Chrome E2E verification suites
 └── .github/workflows/
-    ├── ci.yml                           # Unit, 6× Chrome E2E & ECAD Studio build verification
-    ├── pages.yml                        # GitHub Pages staging & sw.js asset verification deploy
+    ├── ci.yml                           # SW check, unit tests, 8× Chrome E2E & ECAD Studio verification
+    ├── pages.yml                        # GitHub Pages staging & tiered sw.js asset verification deploy
     └── catalog-refresh.yml              # Scheduled monthly NASA refresh & PR creation with diff stats
 ```
 
@@ -93,7 +99,7 @@ Requires **Node.js 18+** (Google Chrome/Chromium required for E2E suites):
 # Run all unit tests + ECAD TypeScript/Vitest checks
 npm test
 
-# Run all 6 headless Chrome E2E suites
+# Run all 8 headless Chrome E2E suites
 npm run test:e2e
 
 # Rebuild ECAD Studio production bundle & re-sync sw.js
@@ -102,8 +108,11 @@ npm run build
 # Verify sw.js matches all on-disk assets
 npm run sw:check
 
-# Full pre-merge verification gate (SW check + Unit + ECAD + 6× Chrome E2E)
+# Full pre-merge verification gate (SW check + Unit + ECAD + 8× Chrome E2E)
 npm run verify
+
+# Start the optional Lessons Learned Team Baseline server (live SSE + rolling backups)
+node scripts/lessons-server.mjs
 
 # Refresh NASA catalog & inspect snapshot counts / diff stats
 npm run catalog:fetch-nasa && npm run sw:sync

@@ -3,5 +3,41 @@
 ## Testing & Verification Workflow
 
 - **Do NOT run the full E2E test suite (`npm run test:e2e` or `npm run verify`) after minor or intermediate edits.**
-- Rely on fast checks during incremental edits (e.g., `npm run sw:check`, `npm run test:unit`, `npm run test:ecad`, or targeted single-file runs such as `node --test <file>`).
+- Rely on fast checks during incremental edits (e.g., `npm run sw:check`, `npm run index:check`, `npm run test:quiet`, `npm run test:unit:quiet`, `npm run test:ecad`, or targeted runs like `node --test --test-reporter=dot <file>`).
 - Run targeted or full E2E tests **only** after completing a logical feature/fix milestone or when explicitly requested.
+- Prefer quiet reporters (`test:quiet`, `test:unit:quiet`, `test:e2e:quiet`) to avoid multi-KB TAP passing logs.
+
+## Token-Efficiency Rules
+
+- Jump via `rg <symbol> docs/CODE_MAP.md` before scanning large files; always read narrow `StartLine`/`EndLine` slices instead of full monoliths.
+- Skip `ecad-cross-probe/assets/*`, `sw.js`, and `DLA MilSpec Finder_files/*-data.js` (also excluded in `.rgignore`) unless directly editing data or `scripts/sync-sw.mjs`.
+- Run `npm run index:gen` after adding/moving modules or major symbols, and `npm run sw:sync` after modifying HTML/CSS/JS/ECAD assets.
+
+## Hard Guardrails (Never Violate)
+
+- **Zero `innerHTML =`**, **zero `eval`**, **zero external CDNs**, and **100% `file://` compatibility** (use `el(...)` / `textContent` / `replaceChildren()`).
+- Keep `DLA MilSpec Finder.html` `<head>` `script[src]` count **`<= 15`** (asserted by `tests/e2e.test.js`; keep `site-shell.js` at end of `<body>`).
+- Never mutate git-tracked `data/` files during tests; keep `window.LESSONS_SITE_API` HTTP-only (stripped when `sw.js` caches `lessons_catalog.js`).
+- After editing `ecad-studio/src/`, run `npm run build:ecad` and `npm run sw:sync`.
+
+## Feature → File → Targeted Test Map
+
+| Area | Primary Files | Fast Check / Targeted E2E |
+|---|---|---|
+| Finder Core & Shell | `DLA MilSpec Finder.html`, `finder.js`, `finder.css`, `finder-search-ui.js`, `finder-saved-ui.js`, `storage.js` | `tests/catalog-utils.test.js` / `tests/e2e.test.js` |
+| Finder Tools & Guides | `finder-tools-ui.js`, `finder-guides-ui.js`, `engineering-tools.js`, `pin-decoder.js`, `pdf-report.js`, `review-dossier.js` | `tests/engineering-tools.test.js` / `tests/e2e.test.js` |
+| Lazy Workbenches | `finder-workbenches.css`, `precap-fundamentals.css`, `cap-*.js`, `res-*.js`, `bom-validator.js`, `precap-inspector.js`, `fa-*.js`, `mlcc-designer.js` | `tests/engineering-tools.test.js` / `tests/e2e.test.js` |
+| Shared Site Shell | `site-shell.js`, `site-shell.css` (SW reg, skip link, focus trap, Apps menu, standalone `Ctrl+K`) | `tests/catalog-utils.test.js` / `tests/e2e.test.js` |
+| Lessons Learned (UI/Engine) | `lessons-learned.html`, `lessons-learned.css`, `lessons-sync.js`, `lessons-extractors.js`, `lessons-export.js`, `lessons-learned.js` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js` |
+| Lessons Team Server | `scripts/lessons-server.mjs`, `scripts/start_server.bat`, `scripts/lessons_indexer.py` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js` |
+| ECAD Cross-Probe Studio | `ecad-studio/src/**` → `npm run build:ecad` → `ecad-cross-probe/` | `npm run test:ecad` / `tests/ecad-e2e.test.js` |
+| 3D Pre-Cap Lab | `precap-3d-sim.html`, `precap-3d-engine.js`, `precap-3d-sim.css`, `precap-3d-data.js` | `tests/precap-3d-e2e.test.js` |
+| 3D Wire-Bond Lab | `wirebond-3d-lab.html`, `wirebond-3d-engine.js`, `wirebond-3d-lab.css`, `wirebond-3d-data.js` | `tests/wirebond-3d-e2e.test.js` |
+| 3D X-Ray Lab | `xray-3d-lab.html`, `xray-3d-engine.js`, `xray-3d-lab.css`, `xray-3d-data.js` | `tests/xray-3d-e2e.test.js` |
+| 3D C-SAM Lab | `csam-3d-lab.html`, `csam-3d-engine.js`, `csam-3d-lab.css`, `csam-3d-data.js` | `tests/csam-3d-e2e.test.js` |
+| CE Quiz Arena | `ce-quiz.html`, `ce-quiz-engine.js`, `ce-quiz.css`, `ce-quiz-data.js` | `tests/ce-quiz-e2e.test.js` |
+| PWA / CI / Pages / Index | `scripts/sync-sw.mjs`, `sw.js`, `scripts/gen-index.mjs`, `docs/CODE_MAP.md`, `.github/workflows/*.yml` | `npm run sw:check && npm run index:check` |
+
+## Shared Storage Keys
+
+`dla-milspec-theme-v1` (7-theme sync across Finder, Lessons, 3D Labs, Quiz, ECAD) · `dla-milspec-active-bom-v1` (Active Project BOM handoff) · `dla_lessons_*` (overlay, vault, tombstones, shared folder, pinned, dossier snapshot).

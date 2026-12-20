@@ -337,5 +337,79 @@ test('refresh-catalogs diff stats helpers, root package.json scripts, and schedu
   assert.match(wfText, /gh pr create/);
 });
 
+test('sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shell.js exposes unified app navigation', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const swText = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
+  const extract = (name) => {
+    const m = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(swText);
+    assert.ok(m, `Missing ${name} in sw.js`);
+    return Array.from(m[1].matchAll(/'([^']+)'/g), (x) => x[1]);
+  };
 
+  const coreUrls = extract('CORE_ASSETS');
+  const optUrls = extract('OPTIONAL_APP_ASSETS');
+  const imgUrls = extract('IMAGE_ASSETS');
+  assert.ok(coreUrls.length > 5 && coreUrls.length < 40, `Unexpected CORE_ASSETS count: ${coreUrls.length}`);
+  assert.ok(optUrls.length > 20, `Unexpected OPTIONAL_APP_ASSETS count: ${optUrls.length}`);
+  assert.ok(imgUrls.length > 100, `Unexpected IMAGE_ASSETS count: ${imgUrls.length}`);
+
+  const coreBytes = coreUrls.reduce((sum, u) => {
+    if (u === './') return sum;
+    const rel = decodeURIComponent(u.replace(/^\.\//, ''));
+    return sum + fs.statSync(path.join(rootDir, rel)).size;
+  }, 0);
+  assert.ok(coreBytes < 4.5 * 1024 * 1024, `CORE_ASSETS exceeded 4.5 MB budget: ${coreBytes}`);
+
+  for (const needle of [
+    'ecad-studio.js',
+    'lessons-learned.js',
+    'lessons-sync.js',
+    'lessons-extractors.js',
+    'lessons-export.js',
+    'finder-workbenches.css',
+    'precap-fundamentals.css',
+    'precap-3d-engine.js'
+  ]) {
+    assert.ok(optUrls.some((u) => u.includes(needle)), `Expected ${needle} in OPTIONAL_APP_ASSETS`);
+  }
+  assert.match(swText, /sanitizeLessonsCatalogForCache/);
+
+  const pagesYml = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'pages.yml'), 'utf8');
+  assert.match(pagesYml, /OPTIONAL_APP_ASSETS/);
+
+  const SiteShell = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'site-shell.js'));
+  assert.equal(SiteShell.SITE_APPS.length, 8);
+  assert.equal(SiteShell.resolveHref('./', 'DLA MilSpec Finder.html#tab=tools'), './DLA%20MilSpec%20Finder.html#tab=tools');
+  assert.equal(SiteShell.resolveHref('..', 'lessons-learned.html'), '../lessons-learned.html');
+  const hits = SiteShell.filterQuickJumpItems('wire-bond', './');
+  assert.ok(hits.some((h) => h.id === 'wirebond-3d'));
+  const tabHits = SiteShell.filterQuickJumpItems('bom validator', './');
+  assert.ok(tabHits.some((h) => h.id === 'tab-bomval'));
+});
+
+test('token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, synced CODE_MAP.md) is valid', async () => {
+  const { pathToFileURL } = require('node:url');
+  const rootDir = path.resolve(__dirname, '..');
+
+  const rgignore = fs.readFileSync(path.join(rootDir, '.rgignore'), 'utf8');
+  assert.match(rgignore, /ecad-cross-probe\/assets\//);
+  assert.match(rgignore, /\*-data\.js/);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  for (const s of ['test:quiet', 'test:unit:quiet', 'test:e2e:quiet', 'index:gen', 'index:check']) {
+    assert.ok(typeof pkg.scripts?.[s] === 'string' && pkg.scripts[s].length > 0, `Missing script: ${s}`);
+  }
+
+  const agents = fs.readFileSync(path.join(rootDir, 'AGENTS.md'), 'utf8');
+  assert.ok(agents.split(/\r?\n/).length <= 110, 'AGENTS.md should stay compact');
+  assert.match(agents, /test:quiet/);
+  assert.match(agents, /CODE_MAP\.md/);
+  assert.match(agents, /innerHTML/);
+
+  const codeMapPath = path.join(rootDir, 'docs', 'CODE_MAP.md');
+  assert.equal(fs.existsSync(codeMapPath), true);
+  const { buildCodeMap } = await import(pathToFileURL(path.join(rootDir, 'scripts', 'gen-index.mjs')).href);
+  const current = fs.readFileSync(codeMapPath, 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(current, buildCodeMap(), 'docs/CODE_MAP.md is out of sync; run npm run index:gen');
+});
 

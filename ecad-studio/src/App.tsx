@@ -8,6 +8,7 @@ import { DnpVerifierModal } from './components/DnpVerifierModal';
 import { BomCompareModal } from './components/BomCompareModal';
 import { useCrossProbeStore } from './store/useCrossProbeStore';
 import { loadActiveProjectBom } from './utils/activeBomHandoff';
+import { applyEcadTheme } from './utils/themeSync';
 
 export function App() {
   const layoutPreset = useCrossProbeStore((s) => s.layoutPreset);
@@ -33,6 +34,17 @@ export function App() {
 
   const storageWarning = useCrossProbeStore((s) => s.storageWarning);
   const dismissStorageWarning = useCrossProbeStore((s) => s.dismissStorageWarning);
+
+  // Sync theme on initial boot and register parent SW when served over HTTP/HTTPS
+  useEffect(() => {
+    applyEcadTheme();
+    if (
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      'serviceWorker' in navigator
+    ) {
+      navigator.serviceWorker.register('../sw.js').catch(() => {});
+    }
+  }, []);
 
   // Restore last air-gapped session on launch, then import handed-off Active BOM if #importBom=1
   useEffect(() => {
@@ -171,6 +183,12 @@ export function App() {
       onDrop={(e) => void handleGlobalDrop(e)}
       className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden"
     >
+      <a
+        href="#ecadMain"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-3 focus:py-1.5 focus:rounded focus:bg-cyan-600 focus:text-white focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       <TopToolbar />
 
       {storageWarning && (
@@ -239,7 +257,7 @@ export function App() {
         </div>
       )}
 
-      <main className="flex-1 flex min-h-0 relative">
+      <main id="ecadMain" tabIndex={-1} className="flex-1 flex min-h-0 relative">
         {/* Left BOM Pane (hidden in Side-by-Side or Focus modes unless Tri-View) */}
         {layoutPreset === 'tri-view' && (
           <>

@@ -120,8 +120,45 @@
     'esd-sim': ['esd-sim.js'],
     'res55342-calc': ['res55342-calc.js']
   };
+  var LAZY_CSS_BUNDLES = {
+    'tab-precap': ['finder-workbenches.css', 'precap-fundamentals.css'],
+    'tab-capmatrix': ['finder-workbenches.css'],
+    'tab-resmatrix': ['finder-workbenches.css'],
+    'tab-bomval': ['finder-workbenches.css'],
+    'tab-fa': ['finder-workbenches.css'],
+    'tab-tools': ['finder-workbenches.css']
+  };
+  var loadedCssPromises = Object.create(null);
   var loadedScriptPromises = Object.create(null);
   var tabInitPromises = Object.create(null);
+
+  function loadStylesheetOnce(fileName) {
+    if (loadedCssPromises[fileName]) return loadedCssPromises[fileName];
+    var p = new Promise(function (resolve) {
+      if (typeof document === 'undefined' || !document.head) {
+        resolve();
+        return;
+      }
+      var existing = document.querySelector('link[data-lazy-css="' + fileName + '"]');
+      if (existing) {
+        resolve();
+        return;
+      }
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = './DLA MilSpec Finder_files/' + fileName;
+      link.setAttribute('data-lazy-css', fileName);
+      link.onload = function () { resolve(); };
+      link.onerror = function () {
+        delete loadedCssPromises[fileName];
+        link.remove();
+        resolve();
+      };
+      document.head.appendChild(link);
+    });
+    loadedCssPromises[fileName] = p;
+    return p;
+  }
 
   function loadScriptOnce(fileName) {
     if (loadedScriptPromises[fileName]) return loadedScriptPromises[fileName];
@@ -152,14 +189,19 @@
   }
 
   function loadLazyBundle(bundleKey) {
+    var cssFiles = LAZY_CSS_BUNDLES[bundleKey] || [];
     var files = LAZY_MODULE_BUNDLES[bundleKey] || [];
-    return files.reduce(function (chain, fileName) {
+    var cssPromise = Promise.all(cssFiles.map(loadStylesheetOnce));
+    var jsPromise = files.reduce(function (chain, fileName) {
       return chain.then(function () { return loadScriptOnce(fileName); });
     }, Promise.resolve());
+    return Promise.all([cssPromise, jsPromise]).then(function () {});
   }
 
   window.MilSpecFinderLoader = {
     bundles: LAZY_MODULE_BUNDLES,
+    cssBundles: LAZY_CSS_BUNDLES,
+    loadStylesheet: loadStylesheetOnce,
     loadBundle: loadLazyBundle,
     whenTabReady: function (tabId) {
       return tabInitPromises[tabId] || Promise.resolve();
@@ -3768,6 +3810,11 @@
     if (!msg) return;
     var cachedCount = Number(msg.cachedCount) || 0;
     var totalCount = Number(msg.totalCount) || 0;
+    var optionalCachedCount = Number(msg.optionalCachedCount);
+    var optionalTotalCount = Number(msg.optionalTotalCount);
+    var hasFull = Number.isFinite(Number(msg.fullTotalCount)) && Number(msg.fullTotalCount) > 0;
+    var fullCachedCount = hasFull ? (Number(msg.fullCachedCount) || 0) : cachedCount;
+    var fullTotalCount = hasFull ? Number(msg.fullTotalCount) : totalCount;
     var failedCount = Number(msg.failedCount) || 0;
     var done = Number(msg.done);
     if (!Number.isFinite(done)) done = cachedCount;
@@ -3775,19 +3822,21 @@
     if (msg.type === 'CACHE_STATUS') {
       if (offlineProgressEl) offlineProgressEl.hidden = true;
       if (offlineStatusEl) {
-        if (totalCount > 0 && cachedCount >= totalCount) {
-          offlineStatusEl.textContent = 'All ' + totalCount + ' inspection plates are cached for offline use.';
+        if (fullTotalCount > 0 && fullCachedCount >= fullTotalCount) {
+          offlineStatusEl.textContent = 'All ' + fullTotalCount + ' apps, workbenches & inspection plates are cached for offline use.';
+        } else if (hasFull && Number.isFinite(optionalTotalCount)) {
+          offlineStatusEl.textContent = fullCachedCount + ' / ' + fullTotalCount + ' offline assets cached (' + (optionalCachedCount || 0) + '/' + optionalTotalCount + ' apps & workbenches · ' + cachedCount + '/' + totalCount + ' plates).';
         } else {
-          offlineStatusEl.textContent = cachedCount + ' / ' + totalCount + ' inspection plates cached offline.';
+          offlineStatusEl.textContent = cachedCount + ' / ' + totalCount + ' offline assets cached.';
         }
       }
       if (precacheImagesBtn) {
-        if (totalCount > 0 && cachedCount >= totalCount) {
+        if (fullTotalCount > 0 && fullCachedCount >= fullTotalCount) {
           precacheImagesBtn.disabled = true;
-          precacheImagesBtn.textContent = 'All inspection plates cached';
+          precacheImagesBtn.textContent = 'Full offline suite cached';
         } else {
           precacheImagesBtn.disabled = false;
-          precacheImagesBtn.textContent = 'Download all inspection plates';
+          precacheImagesBtn.textContent = 'Download full offline pack';
         }
       }
     } else if (msg.type === 'PRECACHE_IMAGES_PROGRESS') {
@@ -3805,14 +3854,14 @@
         if (precacheImagesBtn) {
           if (totalCount > 0 && cachedCount >= totalCount && failedCount === 0) {
             precacheImagesBtn.disabled = true;
-            precacheImagesBtn.textContent = 'All inspection plates cached';
+            precacheImagesBtn.textContent = 'Full offline suite cached';
           } else {
             precacheImagesBtn.disabled = false;
-            precacheImagesBtn.textContent = 'Retry missing plates';
+            precacheImagesBtn.textContent = 'Retry missing assets';
           }
         }
       } else if (offlineStatusEl) {
-        offlineStatusEl.textContent = 'Caching inspection plates: ' + done + ' / ' + totalCount + ' (' + cachedCount + ' saved)…';
+        offlineStatusEl.textContent = 'Caching full offline pack: ' + done + ' / ' + totalCount + ' (' + cachedCount + ' saved)…';
       }
     }
   }
@@ -3840,6 +3889,7 @@
 
     navigator.serviceWorker.addEventListener('controllerchange', requestSwCacheStatus);
 
+    window.__DLA_SW_REGISTERED__ = true;
     navigator.serviceWorker.register('./sw.js').then(function () {
       requestSwCacheStatus();
     }).catch(function () {
@@ -3851,14 +3901,14 @@
     if (precacheImagesBtn) {
       precacheImagesBtn.addEventListener('click', function () {
         precacheImagesBtn.disabled = true;
-        if (offlineStatusEl) offlineStatusEl.textContent = 'Caching inspection plates for offline use…';
+        if (offlineStatusEl) offlineStatusEl.textContent = 'Caching apps, workbenches & inspection plates for offline use…';
         if (offlineProgressEl) {
           offlineProgressEl.hidden = false;
           offlineProgressEl.value = 0;
         }
         getActiveSw().then(function (sw) {
           if (sw) {
-            sw.postMessage({ type: 'PRECACHE_IMAGES' });
+            sw.postMessage({ type: 'PRECACHE_OFFLINE_PACK' });
           } else {
             precacheImagesBtn.disabled = false;
             if (offlineStatusEl) offlineStatusEl.textContent = 'Service Worker is still initializing — try again in a moment.';

@@ -94,9 +94,86 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate',
     Pragma: 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
     ...extraHeaders
   });
   res.end(body);
+}
+
+function validateWriteRequest(req) {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return { ok: false, status: 403, error: 'Cross-site write rejected.' };
+  }
+  const originHeader = String(req.headers.origin || '').trim();
+  if (originHeader) {
+    if (originHeader === 'null') {
+      return { ok: false, status: 403, error: 'Cross-origin write rejected.' };
+    }
+    let originUrl;
+    try {
+      originUrl = new URL(originHeader);
+    } catch {
+      return { ok: false, status: 403, error: 'Invalid Origin header.' };
+    }
+    const hostHeader = String(req.headers.host || '').trim().toLowerCase();
+    if (!hostHeader || originUrl.host.toLowerCase() !== hostHeader) {
+      return { ok: false, status: 403, error: 'Cross-origin write rejected.' };
+    }
+  }
+  const contentType = String(req.headers['content-type'] || '').trim();
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+    return { ok: false, status: 415, error: 'Content-Type must be application/json.' };
+  }
+  return { ok: true };
+}
+
+function createRollingBackupSync(dataDir, maxBackups, seqNum) {
+  if (!maxBackups || maxBackups <= 0) return null;
+  const aiJsonPath = path.join(dataDir, 'lessons_catalog_ai.json');
+  if (!fs.existsSync(aiJsonPath)) return null;
+
+  const backupsDir = path.join(dataDir, '.backups');
+  fs.mkdirSync(backupsDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+  const seq = String(seqNum || 0).padStart(4, '0');
+  const filename = `lessons_catalog_${stamp}_${seq}.json`;
+  const existingBytes = fs.readFileSync(aiJsonPath, 'utf8');
+  writeFileAtomicSync(path.join(backupsDir, filename), existingBytes);
+
+  const files = fs
+    .readdirSync(backupsDir, { withFileTypes: true })
+    .filter((ent) => ent.isFile() && ent.name.endsWith('.json'))
+    .map((ent) => ent.name)
+    .sort((a, b) => a.localeCompare(b));
+  while (files.length > maxBackups) {
+    const oldest = files.shift();
+    if (!oldest) break;
+    try {
+      fs.unlinkSync(path.join(backupsDir, oldest));
+    } catch {
+      // Ignore cleanup race.
+    }
+  }
+  return filename;
+}
+
+function listBackupsSync(dataDir) {
+  const backupsDir = path.join(dataDir, '.backups');
+  if (!fs.existsSync(backupsDir)) return [];
+  return fs
+    .readdirSync(backupsDir, { withFileTypes: true })
+    .filter((ent) => ent.isFile() && ent.name.endsWith('.json'))
+    .map((ent) => {
+      const fullPath = path.join(backupsDir, ent.name);
+      const st = fs.statSync(fullPath);
+      return {
+        filename: ent.name,
+        size: st.size,
+        created_at: st.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => b.filename.localeCompare(a.filename));
 }
 
 function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
@@ -162,8 +239,33 @@ export function createLessonsServer(options = {}) {
   const dataDir = path.resolve(options.dataDir || path.join(rootDir, 'data'));
   const host = String(options.host || '0.0.0.0');
   const requestedPort = Number.isFinite(Number(options.port)) ? Number(options.port) : 8080;
+  const maxBackups = options.maxBackups === undefined ? 20 : Math.max(0, Number(options.maxBackups) || 0);
 
   let writeQueue = Promise.resolve();
+  let backupSeq = 0;
+  const sseClients = new Set();
+
+  const sseHeartbeat = setInterval(() => {
+    for (const client of Array.from(sseClients)) {
+      try {
+        client.write(': keepalive\n\n');
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }, 25000);
+  if (typeof sseHeartbeat.unref === 'function') sseHeartbeat.unref();
+
+  function broadcastSse(eventName, payload) {
+    const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of Array.from(sseClients)) {
+      try {
+        client.write(frame);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }
 
   function enqueueWrite(taskFn) {
     const run = writeQueue.then(taskFn, taskFn);
@@ -213,7 +315,8 @@ export function createLessonsServer(options = {}) {
       if (method === 'HEAD') {
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store, no-cache, must-revalidate'
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'X-Content-Type-Options': 'nosniff'
         });
         res.end();
         return;
@@ -231,7 +334,8 @@ export function createLessonsServer(options = {}) {
       if (method === 'HEAD') {
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store, no-cache, must-revalidate'
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'X-Content-Type-Options': 'nosniff'
         });
         res.end();
         return;
@@ -244,9 +348,62 @@ export function createLessonsServer(options = {}) {
       return;
     }
 
+    if (pathname === '/api/lessons/backups') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'GET, HEAD' });
+        return;
+      }
+      if (method === 'HEAD') {
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        res.end();
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        maxBackups,
+        backups: listBackupsSync(dataDir)
+      });
+      return;
+    }
+
+    if (pathname === '/api/lessons/events') {
+      if (method !== 'GET') {
+        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'GET' });
+        return;
+      }
+      const catalog = readCurrentCatalog(dataDir);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+        Connection: 'keep-alive',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      const readyPayload = {
+        generated_at: catalog.generated_at || '',
+        total: Object.keys(catalog.records || {}).length
+      };
+      res.write(`event: ready\ndata: ${JSON.stringify(readyPayload)}\n\n`);
+      sseClients.add(res);
+      const cleanup = () => { sseClients.delete(res); };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      return;
+    }
+
     if (pathname === '/api/lessons/baseline') {
       if (method !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'POST' });
+        return;
+      }
+      const writeCheck = validateWriteRequest(req);
+      if (!writeCheck.ok) {
+        sendJson(res, writeCheck.status, { ok: false, error: writeCheck.error });
         return;
       }
       let body;
@@ -257,8 +414,10 @@ export function createLessonsServer(options = {}) {
         return;
       }
 
+      const clientId = String(req.headers['x-lessons-client-id'] || (body && body.client_id) || '').trim();
       try {
         const result = await enqueueWrite(async () => {
+          createRollingBackupSync(dataDir, maxBackups, ++backupSeq);
           const current = readCurrentCatalog(dataDir);
           const merged = Lessons.mergeSiteBaselineCatalog(current, body);
           const cat = merged.catalog;
@@ -274,6 +433,13 @@ export function createLessonsServer(options = {}) {
           writeFileAtomicSync(path.join(dataDir, 'lessons_catalog_ai.json'), aiJsonText);
           writeFileAtomicSync(path.join(dataDir, 'lessons_catalog.js'), jsText);
           return merged;
+        });
+
+        broadcastSse('baseline_updated', {
+          generated_at: result.catalog.generated_at || '',
+          total: result.stats.total,
+          verified: result.stats.verified,
+          client_id: clientId
         });
 
         sendJson(res, 200, {
@@ -317,7 +483,8 @@ export function createLessonsServer(options = {}) {
       res.writeHead(200, {
         'Content-Type': 'application/javascript; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
-        Pragma: 'no-cache'
+        Pragma: 'no-cache',
+        'X-Content-Type-Options': 'nosniff'
       });
       if (method === 'HEAD') res.end();
       else res.end(body);
@@ -332,18 +499,24 @@ export function createLessonsServer(options = {}) {
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
-        Pragma: 'no-cache'
+        Pragma: 'no-cache',
+        'X-Content-Type-Options': 'nosniff'
       });
       if (method === 'HEAD') res.end();
       else res.end(body);
       return;
     }
 
-    // Strict static path resolution inside rootDir
+    // Strict static path resolution inside rootDir (block dotfile/dot-directory access too)
     const defaultRel = fs.existsSync(path.join(rootDir, 'DLA MilSpec Finder.html'))
       ? 'DLA MilSpec Finder.html'
       : 'index.html';
     const relPath = pathname === '/' ? defaultRel : pathname.replace(/^\/+/, '');
+    if (relPath.split(/[\\/]+/).some((seg) => seg.startsWith('.'))) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
     const filePath = path.resolve(rootDir, relPath);
     if (!filePath.startsWith(rootDir + path.sep) && filePath !== rootDir) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -359,7 +532,8 @@ export function createLessonsServer(options = {}) {
 
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, {
-      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream'
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff'
     });
     if (method === 'HEAD') {
       res.end();
@@ -384,7 +558,19 @@ export function createLessonsServer(options = {}) {
   }
 
   async function close() {
+    clearInterval(sseHeartbeat);
     await writeQueue.catch(() => {});
+    for (const client of Array.from(sseClients)) {
+      try {
+        client.end();
+      } catch {
+        // Ignore already-closed SSE socket errors.
+      }
+    }
+    sseClients.clear();
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
+    }
     if (!server.listening) return;
     await new Promise((resolve) => server.close(() => resolve()));
   }

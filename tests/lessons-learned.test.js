@@ -2290,7 +2290,172 @@ test('scripts/lessons-server.mjs injects HTTP-only API marker without mutating d
   }
 });
 
+test('scripts/lessons-server.mjs enforces CSRF/Origin/Content-Type guards, rolling backups, dotfile blocking, and SSE live updates', async () => {
+  const http = require('node:http');
+  const { pathToFileURL } = require('node:url');
+  const { createLessonsServer } = await import(pathToFileURL(path.join(rootDir, 'scripts', 'lessons-server.mjs')).href);
 
+  const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'll-server-sec-'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog.js'), path.join(tmpDataDir, 'lessons_catalog.js'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog_ai.json'), path.join(tmpDataDir, 'lessons_catalog_ai.json'));
 
+  const srv = createLessonsServer({ rootDir, dataDir: tmpDataDir, host: '127.0.0.1', port: 0, maxBackups: 3 });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let sseReq = null;
 
+  try {
+    // 1. CSRF / Origin / Content-Type validation
+    const badOrigin = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ action: 'merge', records: [] })
+    });
+    assert.equal(badOrigin.status, 403);
 
+    const nullOrigin = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'null' },
+      body: JSON.stringify({ action: 'merge', records: [] })
+    });
+    assert.equal(nullOrigin.status, 403);
+
+    const crossSite = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+      body: JSON.stringify({ action: 'merge', records: [] })
+    });
+    assert.equal(crossSite.status, 403);
+
+    const badMime = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'merge', records: [] })
+    });
+    assert.equal(badMime.status, 415);
+
+    // 2. Open live SSE stream and await initial ready event
+    let sseBuffer = '';
+    let resolveReady;
+    let resolveUpdate;
+    const readyPromise = new Promise((r) => { resolveReady = r; });
+    const updatePromise = new Promise((r) => { resolveUpdate = r; });
+
+    sseReq = http.get(`${baseUrl}/api/lessons/events`, (res) => {
+      assert.equal(res.statusCode, 200);
+      assert.match(res.headers['content-type'] || '', /text\/event-stream/i);
+      assert.equal(res.headers['x-content-type-options'], 'nosniff');
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        sseBuffer += chunk;
+        if (sseBuffer.includes('event: ready') && resolveReady) {
+          resolveReady();
+          resolveReady = null;
+        }
+        const m = /event: baseline_updated\ndata: ([^\n]+)\n/.exec(sseBuffer);
+        if (m && resolveUpdate) {
+          resolveUpdate(JSON.parse(m[1]));
+          resolveUpdate = null;
+        }
+      });
+    });
+
+    await Promise.race([
+      readyPromise,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('SSE ready timeout')), 5000))
+    ]);
+
+    // 3. Fire 5 sequential writes -> verify SSE broadcast + rolling backup cap of 3
+    for (let i = 1; i <= 5; i += 1) {
+      const r = await fetch(`${baseUrl}/api/lessons/baseline`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Lessons-Client-Id': i === 1 ? 'writer-1' : `writer-${i}`
+        },
+        body: JSON.stringify({
+          action: 'merge',
+          records: [{
+            filename: `Doc_${i}.docx`,
+            relative_path: `Doc_${i}.docx`,
+            source_folder: 'Live_Test',
+            updated_at: ''
+          }],
+          drop_demo_samples: true,
+          allow_resurrect: false
+        })
+      });
+      assert.equal(r.status, 200);
+    }
+
+    const sseEvent = await Promise.race([
+      updatePromise,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('SSE baseline_updated timeout')), 5000))
+    ]);
+    assert.equal(sseEvent.client_id, 'writer-1');
+    assert.equal(sseEvent.total, 1);
+
+    const backupsRes = await (await fetch(`${baseUrl}/api/lessons/backups`)).json();
+    assert.equal(backupsRes.ok, true);
+    assert.equal(backupsRes.maxBackups, 3);
+    assert.equal(backupsRes.backups.length, 3);
+    const diskBackups = fs.readdirSync(path.join(tmpDataDir, '.backups')).filter((f) => f.endsWith('.json'));
+    assert.equal(diskBackups.length, 3);
+
+    // 4. Dotfile / .backups static access blocked with 403
+    const dotStatus = await fetch(`${baseUrl}/data/.backups/${backupsRes.backups[0].filename}`);
+    assert.equal(dotStatus.status, 403);
+    const gitStatus = await fetch(`${baseUrl}/.github/workflows/ci.yml`);
+    assert.equal(gitStatus.status, 403);
+  } finally {
+    if (sseReq) sseReq.destroy();
+    await srv.close();
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
+  }
+});
+
+test('CI, GitHub Pages, index redirect, and sw.js cache hygiene match requirements', () => {
+  const pagesYml = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'pages.yml'), 'utf8');
+  assert.match(pagesYml, /\bcsam-3d-lab\.html\b/);
+
+  const ciYml = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ciYml, /npm run sw:check/);
+  assert.match(ciYml, /npm run test:unit/);
+  assert.match(ciYml, /npm run test:e2e/);
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.match(indexHtml, /window\.location\.search/);
+  assert.match(indexHtml, /window\.location\.hash/);
+
+  const swJs = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
+  assert.match(swJs, /isResponseCacheable/);
+  assert.match(swJs, /no-store/);
+  assert.match(swJs, /sanitizeLessonsCatalogForCache/);
+  assert.match(swJs, /LESSONS_SITE_API/);
+});
+
+test('modular lessons-sync, lessons-extractors, and lessons-export load standalone and match LessonsLearned facade', () => {
+  const filesDir = path.join(rootDir, 'DLA MilSpec Finder_files');
+  const Sync = require(path.join(filesDir, 'lessons-sync.js'));
+  const Extractors = require(path.join(filesDir, 'lessons-extractors.js'));
+  const Exporter = require(path.join(filesDir, 'lessons-export.js'));
+
+  assert.equal(typeof Sync.mergeSiteBaselineCatalog, 'function');
+  assert.equal(typeof Extractors.extractPptxTextFromBytes, 'function');
+  assert.equal(typeof Exporter.buildLessonsPdfBytes, 'function');
+
+  for (const [key, val] of Object.entries(Lessons)) {
+    const owners = [
+      ['sync', Sync],
+      ['extractors', Extractors],
+      ['export', Exporter]
+    ].filter(([, modObj]) => Object.prototype.hasOwnProperty.call(modObj, key));
+    assert.ok(owners.length >= 1, `LessonsLearned.${key} should come from a sub-module`);
+    const [modName, modObj] = owners[0];
+    assert.strictEqual(
+      val,
+      modObj[key],
+      `LessonsLearned.${key} should match lessons-${modName}.${key}`
+    );
+  }
+});

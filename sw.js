@@ -1,37 +1,14 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-ef6e2227';
+const CACHE_NAME = 'dla-milspec-finder-8a453c72';
 const CORE_ASSETS = [
   './',
   './index.html',
   './DLA%20MilSpec%20Finder.html',
-  './ce-quiz.html',
-  './lessons-learned.html',
-  './precap-3d-sim.html',
-  './wirebond-3d-lab.html',
-  './xray-3d-lab.html',
-  './csam-3d-lab.html',
   './manifest.json',
-  './DLA%20MilSpec%20Finder_files/bom-validator.js',
-  './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
-  './DLA%20MilSpec%20Finder_files/cap-bom.js',
-  './DLA%20MilSpec%20Finder_files/cap-data.js',
-  './DLA%20MilSpec%20Finder_files/cap-datasheet.js',
-  './DLA%20MilSpec%20Finder_files/cap-decoupling.js',
-  './DLA%20MilSpec%20Finder_files/cap-pdn-ui.js',
   './DLA%20MilSpec%20Finder_files/catalog-data.js',
   './DLA%20MilSpec%20Finder_files/catalog-utils.js',
-  './DLA%20MilSpec%20Finder_files/ce-quiz-data.js',
-  './DLA%20MilSpec%20Finder_files/ce-quiz-engine.js',
-  './DLA%20MilSpec%20Finder_files/ce-quiz.css',
-  './DLA%20MilSpec%20Finder_files/csam-3d-data.js',
-  './DLA%20MilSpec%20Finder_files/csam-3d-engine.js',
-  './DLA%20MilSpec%20Finder_files/csam-3d-lab.css',
-  './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
   './DLA%20MilSpec%20Finder_files/engineering-tools.js',
-  './DLA%20MilSpec%20Finder_files/esd-sim.js',
-  './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',
-  './DLA%20MilSpec%20Finder_files/fa-workbench.js',
   './DLA%20MilSpec%20Finder_files/finder-guides-ui.js',
   './DLA%20MilSpec%20Finder_files/finder-packages-3d.js',
   './DLA%20MilSpec%20Finder_files/finder-saved-ui.js',
@@ -40,15 +17,49 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/finder.css',
   './DLA%20MilSpec%20Finder_files/finder.js',
   './DLA%20MilSpec%20Finder_files/icon.svg',
-  './DLA%20MilSpec%20Finder_files/ipc6012-calc.js',
   './DLA%20MilSpec%20Finder_files/jedec-catalog-data.js',
+  './DLA%20MilSpec%20Finder_files/nasa-catalog-data.js',
+  './DLA%20MilSpec%20Finder_files/pin-decoder.js',
+  './DLA%20MilSpec%20Finder_files/reference-data.js',
+  './DLA%20MilSpec%20Finder_files/site-shell.css',
+  './DLA%20MilSpec%20Finder_files/site-shell.js',
+  './DLA%20MilSpec%20Finder_files/storage.js',
+  './DLA%20MilSpec%20Finder_files/test-methods-data.js'
+];
+const OPTIONAL_APP_ASSETS = [
+  './ce-quiz.html',
+  './lessons-learned.html',
+  './precap-3d-sim.html',
+  './wirebond-3d-lab.html',
+  './xray-3d-lab.html',
+  './csam-3d-lab.html',
+  './DLA%20MilSpec%20Finder_files/bom-validator.js',
+  './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
+  './DLA%20MilSpec%20Finder_files/cap-bom.js',
+  './DLA%20MilSpec%20Finder_files/cap-data.js',
+  './DLA%20MilSpec%20Finder_files/cap-datasheet.js',
+  './DLA%20MilSpec%20Finder_files/cap-decoupling.js',
+  './DLA%20MilSpec%20Finder_files/cap-pdn-ui.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz-data.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz-engine.js',
+  './DLA%20MilSpec%20Finder_files/ce-quiz.css',
+  './DLA%20MilSpec%20Finder_files/csam-3d-data.js',
+  './DLA%20MilSpec%20Finder_files/csam-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/csam-3d-lab.css',
+  './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
+  './DLA%20MilSpec%20Finder_files/esd-sim.js',
+  './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',
+  './DLA%20MilSpec%20Finder_files/fa-workbench.js',
+  './DLA%20MilSpec%20Finder_files/finder-workbenches.css',
+  './DLA%20MilSpec%20Finder_files/ipc6012-calc.js',
+  './DLA%20MilSpec%20Finder_files/lessons-export.js',
+  './DLA%20MilSpec%20Finder_files/lessons-extractors.js',
   './DLA%20MilSpec%20Finder_files/lessons-learned.css',
   './DLA%20MilSpec%20Finder_files/lessons-learned.js',
+  './DLA%20MilSpec%20Finder_files/lessons-sync.js',
   './DLA%20MilSpec%20Finder_files/mlcc-designer.js',
   './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
-  './DLA%20MilSpec%20Finder_files/nasa-catalog-data.js',
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
-  './DLA%20MilSpec%20Finder_files/pin-decoder.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-data.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-engine.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-sim.css',
@@ -58,13 +69,10 @@ const CORE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
   './DLA%20MilSpec%20Finder_files/qpl-supply-risk.js',
   './DLA%20MilSpec%20Finder_files/radiation-tracker.js',
-  './DLA%20MilSpec%20Finder_files/reference-data.js',
   './DLA%20MilSpec%20Finder_files/res-advanced.js',
   './DLA%20MilSpec%20Finder_files/res-datasheet.js',
   './DLA%20MilSpec%20Finder_files/res55342-calc.js',
   './DLA%20MilSpec%20Finder_files/review-dossier.js',
-  './DLA%20MilSpec%20Finder_files/storage.js',
-  './DLA%20MilSpec%20Finder_files/test-methods-data.js',
   './DLA%20MilSpec%20Finder_files/thermal-calc.js',
   './DLA%20MilSpec%20Finder_files/upscreening-builder.js',
   './DLA%20MilSpec%20Finder_files/wirebond-3d-data.js',
@@ -253,6 +261,32 @@ const IMAGE_ASSETS = [
   './DLA%20MilSpec%20Finder_files/precap-images/precap_wire_unglassivated.jpg'
 ];
 
+function isResponseCacheable(response) {
+  if (!response || !response.ok) return false;
+  const cc = (response.headers && response.headers.get('cache-control')) || '';
+  return !/no-store/i.test(cc);
+}
+
+function isLessonsCatalogPath(pathname) {
+  return pathname === '/data/lessons_catalog.js' || pathname.endsWith('/data/lessons_catalog.js');
+}
+
+function sanitizeLessonsCatalogForCache(response) {
+  return response.text().then((body) => {
+    const cleanBody = body.replace(/\r?\n?window\.LESSONS_SITE_API\s*=\s*\{[\s\S]*?\};\s*$/, '');
+    const headers = new Headers(response.headers);
+    headers.delete('cache-control');
+    headers.delete('pragma');
+    headers.delete('content-length');
+    headers.set('content-type', 'application/javascript; charset=utf-8');
+    return new Response(cleanBody, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
@@ -279,7 +313,7 @@ self.addEventListener('fetch', (event) => {
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((response) => {
-          if (response && response.ok) {
+          if (isResponseCacheable(response)) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
@@ -292,7 +326,12 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     fetch(event.request).then((response) => {
-      if (response && response.ok) {
+      if (response && response.ok && isLessonsCatalogPath(url.pathname)) {
+        const clone = response.clone();
+        sanitizeLessonsCatalogForCache(clone).then((cleanResp) => {
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cleanResp));
+        }).catch(() => {});
+      } else if (isResponseCacheable(response)) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
       }
@@ -317,14 +356,21 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'GET_CACHE_STATUS') {
     event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) => Promise.all(
-        IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))
-      )).then((hits) => {
-        const cachedCount = hits.reduce((sum, n) => sum + n, 0);
+      caches.open(CACHE_NAME).then((cache) => Promise.all([
+        Promise.all(IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))),
+        Promise.all(OPTIONAL_APP_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0))))
+      ])).then(([imgHits, optHits]) => {
+        const cachedCount = imgHits.reduce((sum, n) => sum + n, 0);
+        const optionalCachedCount = optHits.reduce((sum, n) => sum + n, 0);
         return replyToClient(event, {
           type: 'CACHE_STATUS',
           cachedCount,
           totalCount: IMAGE_ASSETS.length,
+          optionalCachedCount,
+          optionalTotalCount: OPTIONAL_APP_ASSETS.length,
+          fullCachedCount: optionalCachedCount + cachedCount,
+          fullTotalCount: OPTIONAL_APP_ASSETS.length + IMAGE_ASSETS.length,
+          coreCount: CORE_ASSETS.length,
           cacheName: CACHE_NAME
         });
       })
@@ -332,27 +378,34 @@ self.addEventListener('message', (event) => {
     return;
   }
 
-  if (data.type === 'PRECACHE_IMAGES') {
+  if (data.type === 'PRECACHE_IMAGES' || data.type === 'PRECACHE_OFFLINE_PACK') {
     event.waitUntil((async () => {
       const cache = await caches.open(CACHE_NAME);
+      const targetUrls = data.scope === 'images' ? IMAGE_ASSETS : OPTIONAL_APP_ASSETS.concat(IMAGE_ASSETS);
       const missing = [];
       let cachedCount = 0;
-      for (const u of IMAGE_ASSETS) {
+      for (const u of targetUrls) {
         const hit = await cache.match(u);
         if (hit) cachedCount += 1;
         else missing.push(u);
       }
       let done = cachedCount;
       let failedCount = 0;
-      const totalCount = IMAGE_ASSETS.length;
+      const totalCount = targetUrls.length;
       const BATCH_SIZE = 6;
       for (let i = 0; i < missing.length; i += BATCH_SIZE) {
         const batch = missing.slice(i, i + BATCH_SIZE);
         await Promise.all(batch.map(async (u) => {
           try {
-            const resp = await fetch(u);
+            const isCatalog = isLessonsCatalogPath(u);
+            const resp = await fetch(u, isCatalog ? { cache: 'no-store' } : undefined);
             if (resp && resp.ok) {
-              await cache.put(u, resp);
+              if (isCatalog) {
+                const cleanResp = await sanitizeLessonsCatalogForCache(resp);
+                await cache.put(u, cleanResp);
+              } else {
+                await cache.put(u, resp);
+              }
               cachedCount += 1;
             } else {
               failedCount += 1;

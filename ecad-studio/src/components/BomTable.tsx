@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, CheckCircle2, ExternalLink, Search, Shield, X } from 'lucide-react';
 import { selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
@@ -115,6 +115,37 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
     overscan: 12,
   });
 
+  // Keyboard stepping across filtered BOM rows (J/K or ArrowDown/ArrowUp)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'j' && key !== 'k' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (!filteredRows.length) return;
+      e.preventDefault();
+      const curIdx = selectedBomRowId ? filteredRows.findIndex((r) => r.id === selectedBomRowId) : -1;
+      const isNext = key === 'j' || e.key === 'ArrowDown';
+      const nextIdx =
+        curIdx === -1
+          ? isNext
+            ? 0
+            : filteredRows.length - 1
+          : isNext
+            ? Math.min(filteredRows.length - 1, curIdx + 1)
+            : Math.max(0, curIdx - 1);
+      const nextRow = filteredRows[nextIdx];
+      if (!nextRow) return;
+      selectBomRow(nextRow.id);
+      virtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filteredRows, selectedBomRowId, selectBomRow, virtualizer]);
+
   // Sub-unit pills for active multi-gate IC (e.g., U1 -> U1A, U1B, U1C, U1D)
   const activeSubUnits = useMemo(() => {
     if (!activeRefDes || !schematicIndex) return [];
@@ -142,7 +173,7 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
             Parts List / BOM
           </span>
-          <span className="text-[11px] font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-slate-400" title="Keyboard: J / K or ↑ / ↓ to step rows">
             {filteredRows.length} / {bomRows.length} rows
           </span>
         </div>

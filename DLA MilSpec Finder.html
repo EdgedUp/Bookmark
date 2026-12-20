@@ -8,7 +8,7 @@
   <title>DLA Mil-Spec Finder</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
-  <link rel="stylesheet" href="./DLA MilSpec Finder_files/precap-fundamentals.css">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/site-shell.css">
   <script defer src="./DLA MilSpec Finder_files/catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/jedec-catalog-data.js"></script>
   <script defer src="./DLA MilSpec Finder_files/nasa-catalog-data.js"></script>
@@ -2629,12 +2629,12 @@
 
           <div class="offline-cache-bar">
             <div class="workspace-backup-copy">
-              <strong>Offline &amp; air-gapped inspection plates cache</strong>
-              <span id="offlineCacheStatus" role="status" aria-live="polite">Checking cached inspection plates…</span>
+              <strong>Offline &amp; air-gapped full suite cache</strong>
+              <span id="offlineCacheStatus" role="status" aria-live="polite">Checking offline pack cache…</span>
               <progress id="offlineCacheProgress" class="offline-cache-progress" max="100" value="0" hidden></progress>
             </div>
             <div class="workspace-backup-actions">
-              <button id="precacheImagesBtn" class="export-button" type="button" disabled>Download all inspection plates</button>
+              <button id="precacheImagesBtn" class="export-button" type="button" disabled>Download full offline pack</button>
             </div>
           </div>
 
@@ -2763,5 +2763,6 @@
 
   <button id="scrollTopBtn" class="scroll-top-btn" type="button" aria-label="Back to top" title="Back to top" hidden>↑ Top</button>
   <script src="./data/lessons_catalog.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/site-shell.js"></script>
 </body>
 </html>

@@ -32,18 +32,47 @@ export function buildSwSource() {
   const assetJpgs = listFilesSorted(assetsDir, (n) => /\.(?:jpg|svg)$/i.test(n));
   const precapJpgs = listFilesSorted(precapDir, (n) => /\.jpg$/i.test(n));
 
+  const FINDER_CORE_FILES = new Set([
+    'icon.svg',
+    'site-shell.css',
+    'site-shell.js',
+    'finder.css',
+    'catalog-data.js',
+    'jedec-catalog-data.js',
+    'nasa-catalog-data.js',
+    'reference-data.js',
+    'test-methods-data.js',
+    'catalog-utils.js',
+    'pin-decoder.js',
+    'engineering-tools.js',
+    'storage.js',
+    'finder-packages-3d.js',
+    'finder-tools-ui.js',
+    'finder-guides-ui.js',
+    'finder-search-ui.js',
+    'finder-saved-ui.js',
+    'finder.js',
+  ]);
+
+  const coreAppFiles = appFiles.filter((n) => FINDER_CORE_FILES.has(n));
+  const optionalAppFiles = appFiles.filter((n) => !FINDER_CORE_FILES.has(n));
+
   const coreUrls = [
     './',
     './index.html',
     './DLA%20MilSpec%20Finder.html',
+    './manifest.json',
+    ...coreAppFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
+  ];
+
+  const optionalUrls = [
     './ce-quiz.html',
     './lessons-learned.html',
     './precap-3d-sim.html',
     './wirebond-3d-lab.html',
     './xray-3d-lab.html',
     './csam-3d-lab.html',
-    './manifest.json',
-    ...appFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
+    ...optionalAppFiles.map((n) => `./DLA%20MilSpec%20Finder_files/${encodeURIComponent(n)}`),
     ...(hasLessonsCatalog ? ['./data/lessons_catalog.js'] : []),
     ...(hasEcadIndex ? ['./ecad-cross-probe/index.html'] : []),
     ...ecadAssets.map((n) => `./ecad-cross-probe/assets/${encodeURIComponent(n)}`),
@@ -84,6 +113,7 @@ export function buildSwSource() {
   const shortHash = hash.digest('hex').slice(0, 8);
   const cacheName = `dla-milspec-finder-${shortHash}`;
   const coreLines = coreUrls.map((u) => `  '${u}'`).join(',\n');
+  const optionalLines = optionalUrls.map((u) => `  '${u}'`).join(',\n');
   const imageLines = imageUrls.map((u) => `  '${u}'`).join(',\n');
 
   const content = `'use strict';
@@ -92,9 +122,38 @@ const CACHE_NAME = '${cacheName}';
 const CORE_ASSETS = [
 ${coreLines}
 ];
+const OPTIONAL_APP_ASSETS = [
+${optionalLines}
+];
 const IMAGE_ASSETS = [
 ${imageLines}
 ];
+
+function isResponseCacheable(response) {
+  if (!response || !response.ok) return false;
+  const cc = (response.headers && response.headers.get('cache-control')) || '';
+  return !/no-store/i.test(cc);
+}
+
+function isLessonsCatalogPath(pathname) {
+  return pathname === '/data/lessons_catalog.js' || pathname.endsWith('/data/lessons_catalog.js');
+}
+
+function sanitizeLessonsCatalogForCache(response) {
+  return response.text().then((body) => {
+    const cleanBody = body.replace(/\\r?\\n?window\\.LESSONS_SITE_API\\s*=\\s*\\{[\\s\\S]*?\\};\\s*$/, '');
+    const headers = new Headers(response.headers);
+    headers.delete('cache-control');
+    headers.delete('pragma');
+    headers.delete('content-length');
+    headers.set('content-type', 'application/javascript; charset=utf-8');
+    return new Response(cleanBody, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+  });
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -122,7 +181,7 @@ self.addEventListener('fetch', (event) => {
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((response) => {
-          if (response && response.ok) {
+          if (isResponseCacheable(response)) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
@@ -135,7 +194,12 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     fetch(event.request).then((response) => {
-      if (response && response.ok) {
+      if (response && response.ok && isLessonsCatalogPath(url.pathname)) {
+        const clone = response.clone();
+        sanitizeLessonsCatalogForCache(clone).then((cleanResp) => {
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cleanResp));
+        }).catch(() => {});
+      } else if (isResponseCacheable(response)) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
       }
@@ -160,14 +224,21 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'GET_CACHE_STATUS') {
     event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) => Promise.all(
-        IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))
-      )).then((hits) => {
-        const cachedCount = hits.reduce((sum, n) => sum + n, 0);
+      caches.open(CACHE_NAME).then((cache) => Promise.all([
+        Promise.all(IMAGE_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0)))),
+        Promise.all(OPTIONAL_APP_ASSETS.map((u) => cache.match(u).then((hit) => (hit ? 1 : 0))))
+      ])).then(([imgHits, optHits]) => {
+        const cachedCount = imgHits.reduce((sum, n) => sum + n, 0);
+        const optionalCachedCount = optHits.reduce((sum, n) => sum + n, 0);
         return replyToClient(event, {
           type: 'CACHE_STATUS',
           cachedCount,
           totalCount: IMAGE_ASSETS.length,
+          optionalCachedCount,
+          optionalTotalCount: OPTIONAL_APP_ASSETS.length,
+          fullCachedCount: optionalCachedCount + cachedCount,
+          fullTotalCount: OPTIONAL_APP_ASSETS.length + IMAGE_ASSETS.length,
+          coreCount: CORE_ASSETS.length,
           cacheName: CACHE_NAME
         });
       })
@@ -175,27 +246,34 @@ self.addEventListener('message', (event) => {
     return;
   }
 
-  if (data.type === 'PRECACHE_IMAGES') {
+  if (data.type === 'PRECACHE_IMAGES' || data.type === 'PRECACHE_OFFLINE_PACK') {
     event.waitUntil((async () => {
       const cache = await caches.open(CACHE_NAME);
+      const targetUrls = data.scope === 'images' ? IMAGE_ASSETS : OPTIONAL_APP_ASSETS.concat(IMAGE_ASSETS);
       const missing = [];
       let cachedCount = 0;
-      for (const u of IMAGE_ASSETS) {
+      for (const u of targetUrls) {
         const hit = await cache.match(u);
         if (hit) cachedCount += 1;
         else missing.push(u);
       }
       let done = cachedCount;
       let failedCount = 0;
-      const totalCount = IMAGE_ASSETS.length;
+      const totalCount = targetUrls.length;
       const BATCH_SIZE = 6;
       for (let i = 0; i < missing.length; i += BATCH_SIZE) {
         const batch = missing.slice(i, i + BATCH_SIZE);
         await Promise.all(batch.map(async (u) => {
           try {
-            const resp = await fetch(u);
+            const isCatalog = isLessonsCatalogPath(u);
+            const resp = await fetch(u, isCatalog ? { cache: 'no-store' } : undefined);
             if (resp && resp.ok) {
-              await cache.put(u, resp);
+              if (isCatalog) {
+                const cleanResp = await sanitizeLessonsCatalogForCache(resp);
+                await cache.put(u, cleanResp);
+              } else {
+                await cache.put(u, resp);
+              }
               cachedCount += 1;
             } else {
               failedCount += 1;
@@ -228,7 +306,14 @@ self.addEventListener('message', (event) => {
 });
 `;
 
-  return { content, cacheName, assetCount: coreUrls.length + imageUrls.length };
+  return {
+    content,
+    cacheName,
+    assetCount: coreUrls.length + optionalUrls.length + imageUrls.length,
+    coreCount: coreUrls.length,
+    optionalCount: optionalUrls.length,
+    imageCount: imageUrls.length,
+  };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

@@ -9,8 +9,13 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/finder.css">
   <link rel="stylesheet" href="./DLA MilSpec Finder_files/lessons-learned.css">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/site-shell.css">
+  <script defer src="./DLA MilSpec Finder_files/site-shell.js"></script>
   <script src="./data/lessons_catalog.js"></script>
   <script src="./DLA MilSpec Finder_files/pdf-report.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-sync.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-extractors.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-export.js"></script>
   <script defer src="./DLA MilSpec Finder_files/lessons-learned.js"></script>
 </head>
 <body>
@@ -102,7 +107,7 @@
         </select>
       </div>
       <a class="theme-toggle" href="./DLA MilSpec Finder.html">← Mil-Spec Finder</a>
-      <a class="theme-toggle" href="./ecad-cross-probe/index.html">ECAD Studio ↗</a>
+      <div data-site-apps-menu data-current-app="lessons-learned"></div>
     </div>
   </header>
 
@@ -182,9 +187,41 @@
           <button id="llSharedCompatPickerBtn" class="export-button" type="button" title="Select a shared folder in Compatibility Mode (works on file:// or read-only shares)">Compatibility Mode…</button>
           <button id="llSaveSharedCatalogBtn" class="export-button" type="button" hidden title="Save or download updated lessons_catalog.json for your shared folder">Save lessons_catalog.json</button>
           <button id="llDisconnectSharedFolderBtn" class="export-button" type="button" hidden title="Switch back to browser-local mode">Disconnect</button>
+          <div class="labs-menu" id="llAdvancedSyncMenu" hidden>
+            <button id="llAdvancedSyncMenuBtn" class="export-button ll-import-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="llAdvancedSyncMenuDropdown">
+              Advanced Sync <span aria-hidden="true">&#9662;</span>
+            </button>
+            <div id="llAdvancedSyncMenuDropdown" class="labs-menu-dropdown" role="menu" hidden>
+              <button id="llAdvConnectSharedBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Connect a shared Windows network or OneDrive folder containing lessons_catalog.json">
+                <span class="labs-menu-copy">
+                  <strong>Connect Shared Folder…</strong>
+                  <small>Legacy shared network / OneDrive folder mode</small>
+                </span>
+                <span class="labs-menu-arrow" aria-hidden="true">⇄</span>
+              </button>
+              <button id="llAdvCompatSharedBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Select a shared folder in Compatibility Mode (works on file:// or read-only shares)">
+                <span class="labs-menu-copy">
+                  <strong>Compatibility Mode…</strong>
+                  <small>Read-only / file:// shared folder picker</small>
+                </span>
+                <span class="labs-menu-arrow" aria-hidden="true">📁</span>
+              </button>
+              <button id="llAdvSaveDataBtn" class="labs-menu-item ll-menu-btn" role="menuitem" type="button" title="Save or export updated lessons_catalog.js and lessons_catalog_ai.json into the website data/ folder">
+                <span class="labs-menu-copy">
+                  <strong>Save / Export to data/…</strong>
+                  <small>Write or download portable lessons_catalog.js</small>
+                </span>
+                <span class="labs-menu-arrow" aria-hidden="true">💾</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
       <p id="llSharedFolderDetail" class="ll-shared-detail">Connect a shared Windows network or OneDrive presentations folder so every team member and Incognito session sees the exact same list.</p>
+      <div id="llLiveUpdateNotice" class="ll-live-update-notice" role="status" aria-live="polite" hidden>
+        <span id="llLiveUpdateText"></span>
+        <button id="llApplyLiveUpdateBtn" class="saved-link-add ll-mini-btn" type="button">Apply Updates</button>
+      </div>
       <div id="llLinkedFoldersList" class="ll-linked-folders" hidden></div>
     </section>
 

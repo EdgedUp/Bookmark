@@ -2743,11 +2743,15 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
     const initA = await sessionA.evalJs(`(() => ({
       isSyncedBar: document.getElementById('llSharedFolderBar')?.classList.contains('is-synced'),
       badgeText: document.getElementById('llSharedFolderBadge')?.textContent || '',
-      initialCount: document.querySelectorAll('#llCardsGrid .ll-card').length
+      initialCount: document.querySelectorAll('#llCardsGrid .ll-card').length,
+      advMenuVisible: Boolean(document.getElementById('llAdvancedSyncMenu') && !document.getElementById('llAdvancedSyncMenu').hidden),
+      legacyConnectHidden: Boolean(document.getElementById('llConnectSharedFolderBtn') && document.getElementById('llConnectSharedFolderBtn').hidden)
     }))()`);
     assert.equal(initA.isSyncedBar, true);
     assert.match(initA.badgeText, /Site Baseline/i);
     assert.equal(initA.initialCount, 3);
+    assert.equal(initA.advMenuVisible, true);
+    assert.equal(initA.legacyConnectHidden, true);
 
     await sessionA.evalJs(`(async () => {
       const opfsRoot = await navigator.storage.getDirectory();
@@ -2860,11 +2864,8 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
     }
     const downloadsB = await sessionB.evalJs(`window.__capturedDownloadBlobs`);
     assert.deepEqual(downloadsB, []);
-    assert.deepEqual(sessionB.runtimeErrors, [], `Session B errors: ${sessionB.runtimeErrors.join('; ')}`);
-    await sessionB.close();
-    sessionB = null;
 
-    // 3. User C opens fresh browser profile -> immediately sees all 4 lessons + User B's edits
+    // 3. Keep User B open while User C opens fresh browser profile -> sees all 4 lessons + User B's edits
     sessionC = await launchCdpSession({
       chromeBin,
       url: `${baseUrl}/lessons-learned.html`,
@@ -2885,6 +2886,63 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
     assert.equal(initC.hasEditedVerified, true);
     assert.equal(initC.summaryCount, 2);
 
+    // Wait a moment for Session C's EventSource to connect, then edit Thermal Guide in Session B -> auto-updates Session C via SSE
+    await new Promise((r) => setTimeout(r, 250));
+    await sessionB.evalJs(`(() => {
+      const cards = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'));
+      const tg = cards.find((el) => /Thermal Guide/.test(el.textContent || ''));
+      if (!tg) throw new Error('Thermal Guide card missing in Session B');
+      tg.querySelector('.ll-edit-btn').click();
+    })()`);
+    await sessionB.waitFor(`!document.getElementById('llEditorModal')?.hidden`, { timeoutMs: 6000, label: 'Session B editor for Thermal Guide' });
+    await sessionB.evalJs(`(() => {
+      document.getElementById('llEditTitle').value = 'Thermal Guide Live Update';
+      document.getElementById('llEditorForm').requestSubmit();
+    })()`);
+
+    await sessionC.waitFor(
+      `Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).some((el) => /Thermal Guide Live Update/.test(el.textContent || ''))`,
+      { timeoutMs: 10000, label: 'Session C live SSE auto-update' }
+    );
+
+    // Open Editor modal in Session C while Session B saves another edit -> verify deferral banner protects active modal
+    await sessionC.evalJs(`(() => {
+      const summaryCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((el) => /Summary/.test(el.textContent || ''));
+      summaryCard.querySelector('.ll-edit-btn').click();
+    })()`);
+    await sessionC.waitFor(`!document.getElementById('llEditorModal')?.hidden`, { timeoutMs: 6000, label: 'Session C blocking editor open' });
+
+    await new Promise((r) => setTimeout(r, 50));
+    await sessionB.evalJs(`(() => {
+      const vibCard = Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).find((el) => /Vibration Isolation Note/.test(el.textContent || ''));
+      vibCard.querySelector('.ll-edit-btn').click();
+    })()`);
+    await sessionB.waitFor(`!document.getElementById('llEditorModal')?.hidden`, { timeoutMs: 6000, label: 'Session B editor for Vibration note' });
+    await sessionB.evalJs(`(() => {
+      document.getElementById('llEditTitle').value = 'Vibration Isolation Live Deferred';
+      document.getElementById('llEditorForm').requestSubmit();
+    })()`);
+
+    await sessionC.waitFor(
+      `!document.getElementById('llLiveUpdateNotice')?.hidden`,
+      { timeoutMs: 10000, label: 'Session C live update deferral banner' }
+    );
+    const stillEditingInC = await sessionC.evalJs(`!document.getElementById('llEditorModal')?.hidden`);
+    assert.equal(stillEditingInC, true);
+
+    await sessionC.evalJs(`(() => {
+      document.getElementById('llCancelEditorBtn').click();
+      document.getElementById('llApplyLiveUpdateBtn').click();
+    })()`);
+    await sessionC.waitFor(`
+      document.getElementById('llLiveUpdateNotice')?.hidden &&
+      Array.from(document.querySelectorAll('#llCardsGrid .ll-card')).some((el) => /Vibration Isolation Live Deferred/.test(el.textContent || ''))
+    `, { timeoutMs: 10000, label: 'Session C applied deferred live update' });
+
+    assert.deepEqual(sessionB.runtimeErrors, [], `Session B errors: ${sessionB.runtimeErrors.join('; ')}`);
+    await sessionB.close();
+    sessionB = null;
+
     // Check Finder Unified Search sees the baselined lessons with zero clicks
     await sessionC.send('Page.navigate', { url: `${baseUrl}/DLA%20MilSpec%20Finder.html` });
     await sessionC.waitFor(
@@ -2893,15 +2951,15 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
     );
     await sessionC.evalJs(`(() => {
       const inp = document.getElementById('globalSearchInput');
-      inp.value = 'Vibration Isolation Note';
+      inp.value = 'Vibration Isolation Live Deferred';
       inp.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await sessionC.waitFor(
-      `Array.from(document.querySelectorAll('#globalSearchResults .global-search-card')).some((el) => /Vibration Isolation Note/.test(el.textContent || ''))`,
+      `Array.from(document.querySelectorAll('#globalSearchResults .global-search-card')).some((el) => /Vibration Isolation Live Deferred/.test(el.textContent || ''))`,
       { timeoutMs: 10000, label: 'Finder unified search matches baselined lesson' }
     );
 
-    // Navigate back to lessons-learned.html, delete Thermal Guide, and re-link Thermal_Decks -> stays 3
+    // Navigate back to lessons-learned.html, delete Thermal Guide Live Update, and re-link Thermal_Decks -> stays 3
     await sessionC.send('Page.navigate', { url: `${baseUrl}/lessons-learned.html` });
     await sessionC.waitFor(
       `location.pathname.endsWith('lessons-learned.html') && document.querySelectorAll('#llCardsGrid .ll-card').length === 4`,
@@ -2909,8 +2967,8 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
     );
     await sessionC.evalJs(`(() => {
       const cards = Array.from(document.querySelectorAll('#llCardsGrid .ll-card'));
-      const tg = cards.find((el) => /Thermal Guide/.test(el.textContent || ''));
-      if (!tg) throw new Error('Thermal Guide card missing before delete');
+      const tg = cards.find((el) => /Thermal Guide Live Update/.test(el.textContent || ''));
+      if (!tg) throw new Error('Thermal Guide Live Update card missing before delete');
       tg.querySelector('.ll-delete-btn').click();
     })()`);
     await sessionC.waitFor(`!document.getElementById('llDeleteConfirmModal')?.hidden`, { timeoutMs: 6000, label: 'Delete confirm modal' });
@@ -2950,7 +3008,7 @@ test('Headless Chrome E2E #13: Zero-setup Team Baseline persists cumulatively ac
       titles: Array.from(document.querySelectorAll('#llCardsGrid .ll-card .ll-card-title')).map((el) => el.textContent || '').sort()
     }))()`);
     assert.equal(finalC.count, 3);
-    assert.deepEqual(finalC.titles, ['Summary', 'Summary', 'Vibration Isolation Note']);
+    assert.deepEqual(finalC.titles, ['Summary', 'Summary', 'Vibration Isolation Live Deferred']);
 
     const finalServerStatus = await (await fetch(`${baseUrl}/api/lessons/status`)).json();
     assert.equal(finalServerStatus.stats.total, 3);

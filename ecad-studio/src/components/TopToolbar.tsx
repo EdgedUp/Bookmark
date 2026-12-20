@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,16 +13,28 @@ import {
   Layers,
   LayoutGrid,
   Maximize2,
+  Moon,
   Route,
   Save,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { selectAuditReport, selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { LayoutPreset } from '../types/ecad';
+import { applyEcadTheme, subscribeToThemeSync, toggleEcadTheme, type EcadThemeMode } from '../utils/themeSync';
+
+const SIBLING_APPS = [
+  { label: 'Lessons Learned', href: '../lessons-learned.html', sub: 'Search .pptx/.pdf/.docx lessons' },
+  { label: 'CE Quiz Arena', href: '../ce-quiz.html', sub: '120 EEE questions & leaderboard' },
+  { label: '3D Pre-Cap Lab', href: '../precap-3d-sim.html', sub: '4 commodities · 22 defects' },
+  { label: '3D Wire-Bond Lab', href: '../wirebond-3d-lab.html', sub: 'TM 2011 pull vectors & shear' },
+  { label: '3D X-Ray Lab', href: '../xray-3d-lab.html', sub: 'TM 2012 / IPC-7095 radiography' },
+  { label: '3D C-SAM Lab', href: '../csam-3d-lab.html', sub: 'J-STD-035 acoustic & dye' },
+];
 
 export const TopToolbar: React.FC = () => {
   const bomFileName = useCrossProbeStore((s) => s.bomFileName);
@@ -58,7 +70,34 @@ export const TopToolbar: React.FC = () => {
   const deleteNamedProjectSession = useCrossProbeStore((s) => s.deleteNamedProjectSession);
 
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
+  const [appsMenuOpen, setAppsMenuOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<EcadThemeMode>(() => applyEcadTheme());
   const [sessionNameDraft, setSessionNameDraft] = useState('');
+
+  const appsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setThemeMode(applyEcadTheme());
+    return subscribeToThemeSync(setThemeMode);
+  }, []);
+
+  useEffect(() => {
+    if (!appsMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (appsMenuRef.current && !appsMenuRef.current.contains(e.target as Node)) {
+        setAppsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAppsMenuOpen(false);
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [appsMenuOpen]);
 
   const audit = useCrossProbeStore(selectAuditReport);
   const dnpAudit = useCrossProbeStore(selectDnpAudit);
@@ -95,7 +134,7 @@ export const TopToolbar: React.FC = () => {
 
   return (
     <header className="bg-slate-900/95 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 select-none">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
         <a
           href="../DLA%20MilSpec%20Finder.html"
           className="text-xs font-medium text-slate-400 hover:text-cyan-300 transition-colors flex items-center gap-1 px-2 py-1 rounded bg-slate-800/70 border border-slate-700/70"
@@ -104,7 +143,54 @@ export const TopToolbar: React.FC = () => {
           <ArrowLeft className="w-3.5 h-3.5" />
           DLA Finder
         </a>
-        <div className="flex items-center gap-2">
+        <div className="relative" ref={appsMenuRef}>
+          <button
+            id="ecadAppsMenuBtn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={appsMenuOpen}
+            aria-controls="ecadAppsMenuDropdown"
+            onClick={() => setAppsMenuOpen((o) => !o)}
+            className="text-xs font-medium text-slate-300 hover:text-cyan-300 transition-colors flex items-center gap-1 px-2 py-1 rounded bg-slate-800/70 border border-slate-700/70"
+            title="Switch to another app or 3D inspection lab"
+          >
+            Apps ▾
+          </button>
+          {appsMenuOpen && (
+            <div
+              id="ecadAppsMenuDropdown"
+              role="menu"
+              className="absolute left-0 top-full mt-1.5 w-64 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-1.5 z-50 space-y-0.5 text-xs"
+            >
+              {SIBLING_APPS.map((app) => (
+                <a
+                  key={app.href}
+                  role="menuitem"
+                  href={app.href}
+                  onClick={() => setAppsMenuOpen(false)}
+                  className="block px-2.5 py-2 rounded-lg hover:bg-slate-800/70 text-slate-200 transition-colors"
+                >
+                  <div className="font-semibold flex items-center justify-between">
+                    <span>{app.label}</span>
+                    <span className="text-[10px] text-slate-400" aria-hidden="true">↗</span>
+                  </div>
+                  <div className="text-[10.5px] text-slate-400">{app.sub}</div>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+        <button
+          id="ecadThemeToggleBtn"
+          type="button"
+          onClick={() => setThemeMode(toggleEcadTheme())}
+          className="p-1.5 rounded bg-slate-800/70 hover:bg-slate-700 text-slate-300 border border-slate-700/70"
+          aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={themeMode === 'dark' ? 'Switch to Aerospace Slate light theme' : 'Switch to Midnight dark theme'}
+        >
+          {themeMode === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+        </button>
+        <div className="flex items-center gap-2 ml-1">
           <div className="w-7 h-7 rounded-md bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
             <Cpu className="w-4 h-4" />
           </div>
