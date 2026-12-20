@@ -20,56 +20,81 @@
   var METALS = [
     {
       id: 'al_si',
-      name: 'Al-1%Si (Classic Hi-Rel)',
+      name: 'Al-1%Si (Subtractive Conformal)',
+      arch: 'subtractive',
       rhoOhmCm: 2.9e-6,
-      jMaxMA: 0.5,        // Conservative MIL-STD / QML-V design limit (MA/cm²)
-      eaEv: 0.65,         // Grain-boundary EM activation energy (eV)
-      nExp: 2.0,          // Black's equation current-density exponent
-      tcr: 0.0039,        // Temperature coefficient of resistance (/K)
+      jMaxMA: 0.5,
+      eaEv: 0.65,
+      nExp: 2.0,
+      tcr: 0.0039,
+      tMeltC: 660,
+      blechCrit: 3000,
+      linerName: 'TiN ARC / Barrier',
+      capName: 'SiO₂/Si₃N₄ Passiv.',
       color: '#cbd5e1',
       note: 'Lower EM resistance than Cu; classic DPA failure site over steep SiO₂ steps per MIL-STD-883 TM 2018.'
     },
     {
       id: 'al_cu',
-      name: 'Al-0.5%Cu (Hi-Rel Grain Control)',
+      name: 'Al-0.5%Cu (Subtractive Grain Control)',
+      arch: 'subtractive',
       rhoOhmCm: 3.1e-6,
       jMaxMA: 0.75,
       eaEv: 0.78,
       nExp: 2.0,
       tcr: 0.0038,
+      tMeltC: 660,
+      blechCrit: 3500,
+      linerName: 'Ti/TiN ARC Liner',
+      capName: 'SiO₂/Si₃N₄ Passiv.',
       color: '#d8dee9',
       note: 'Small Cu addition decorates grain boundaries, suppressing Al EM drift and roughly doubling life vs. Al-1%Si.'
     },
     {
       id: 'cu_dam',
-      name: 'Cu Dual-Damascene (TaN Liner)',
+      name: 'Cu Dual-Damascene (TaN/Ta + SiCN)',
+      arch: 'damascene',
       rhoOhmCm: 1.9e-6,
       jMaxMA: 1.5,
       eaEv: 0.85,
       nExp: 1.5,
       tcr: 0.0038,
+      tMeltC: 1085,
+      blechCrit: 4000,
+      linerName: 'U-Shaped TaN/Ta',
+      capName: 'SiCN Dielectric Cap',
       color: '#d98a4e',
-      note: 'Higher EM margin with TaN/Ta diffusion barrier, but vulnerable to barrier/seed voids at via bottoms.'
+      note: 'Planarized CMP trench with U-shaped TaN/Ta barrier and SiCN cap; watch for CMP dishing & via-bottom seed voids.'
     },
     {
       id: 'au_mmic',
       name: 'Au Electroplated (RF MMIC)',
+      arch: 'subtractive',
       rhoOhmCm: 2.4e-6,
       jMaxMA: 1.2,
       eaEv: 0.88,
       nExp: 1.8,
       tcr: 0.0034,
+      tMeltC: 1064,
+      blechCrit: 5000,
+      linerName: 'Ti/Pt Seed Liner',
+      capName: 'Si₃N₄ Air-Bridge',
       color: '#e9c878',
       note: 'Ti/Pt/Au air-bridge & top RF metallization resists corrosion and EM; inspect plating voids and bridge thinning.'
     },
     {
       id: 'w_via',
       name: 'W-Plug Via (CVD Tungsten)',
+      arch: 'subtractive',
       rhoOhmCm: 8.5e-6,
       jMaxMA: 0.8,
       eaEv: 0.90,
       nExp: 2.0,
       tcr: 0.0045,
+      tMeltC: 3422,
+      blechCrit: 6000,
+      linerName: 'CVD Ti/TiN Liner',
+      capName: 'SiO₂ ILD',
       color: '#94a3b8',
       note: 'Refractory plug resists EM itself, but drives severe current crowding & voiding in adjacent Al/Cu landing metal.'
     }
@@ -542,23 +567,82 @@
     var areaM1Um2 = widthUm * (thickUm * 0.85);
     var jM1MA = (currentA * (shareM1 / 100)) / (areaM1Um2 * 1e-8) / 1e6;
 
-    // Estimate localized Joule ΔT (simplified thermal resistance scaling with I²R)
+    var Solver = (typeof self !== 'undefined' && self.CurrentDensity3dSolver) ? self.CurrentDensity3dSolver : (typeof require === 'function' ? (function () { try { return require('./current-density-3d-solver.js'); } catch (_e) { return null; } }()) : null);
+    var waveformMode = p.waveformMode || 'dc';
+    var dutyPct = clamp(p.dutyPct != null && !isNaN(Number(p.dutyPct)) ? Number(p.dutyPct) : 50, 5, 100);
+    var freqHz = clamp(Number(p.freqHz) || 1000, 1, 1e6);
+    var lineLengthUm = clamp(Number(p.lineLengthUm) || 40, 2, 250);
+    var grainMode = p.grainMode === 'bamboo' ? 'bamboo' : 'poly';
+
+    var wf = Solver
+      ? Solver.computeWaveform(waveformMode, dutyPct, freqHz, jNomMA)
+      : { mode: waveformMode, dutyPct: dutyPct, freqHz: freqHz, jAvgMA: jNomMA, jRmsMA: jNomMA, recoveryFactor: 1.0 };
+
+    // Cached 2D Laplace + coupled electro-thermal solve (keeps 60 FPS smooth)
+    var pdeKey = [
+      metal.id, metal.arch || 'subtractive', Math.round(stepCovPct), Math.round(voidPct),
+      Math.round(emAgePct), Math.round(stepAngleDeg), Math.round(tempC),
+      (wf.jRmsMA || jNomMA).toFixed(2)
+    ].join('|');
+    var pde = null;
+    if (Solver) {
+      if (computeMetrics._lastPdeKey === pdeKey && computeMetrics._lastPde) {
+        pde = computeMetrics._lastPde;
+      } else {
+        pde = Solver.solve2DElectroThermal({
+          nx: 64, ny: 24,
+          stepCovPct: stepCovPct,
+          voidPct: voidPct,
+          emAgePct: emAgePct,
+          stepAngleDeg: stepAngleDeg,
+          arch: metal.arch || 'subtractive',
+          tempC: tempC,
+          rhoOhmCm: metal.rhoOhmCm,
+          tcr: metal.tcr,
+          tMeltC: metal.tMeltC || 660,
+          jRmsMA: wf.jRmsMA
+        });
+        computeMetrics._lastPdeKey = pdeKey;
+        computeMetrics._lastPde = pde;
+      }
+    }
+
+    // Use PDE corner-crowding & Joule heating when available (bounded so 100% nominal stays anchored to I/A)
+    var grainMult = grainMode === 'bamboo' ? 2.4 : 1.0;
+    if (pde) {
+      var stepSeverity = Math.max(0, 1 - stepCovPct / 100) + (effectiveVoidPct / 100);
+      var kCrowd = 1.0 + Math.min(0.85, (pde.crowdFactor - 1.0) * 0.25 * Math.min(1, stepSeverity * 2.0));
+      jPeakMA = jPeakMA * (wf.jRmsMA / Math.max(1e-5, jNomMA)) * kCrowd * crowdMult;
+      effectiveVoidPct = Math.max(effectiveVoidPct, pde.voidSpanFrac * 100);
+    }
+
+    var blech = Solver
+      ? Solver.computeBlechAndStress(wf.jAvgMA * (jPeakMA / Math.max(1e-5, jNomMA)), lineLengthUm, metal.blechCrit || 3000, emAgePct)
+      : { lineLengthUm: lineLengthUm, jLAcm: wf.jAvgMA * lineLengthUm * 100, blechCritAcm: metal.blechCrit || 3000, immortal: false, marginRatio: 1.0, stressMaxMPa: 180, profile: [] };
+
+    // Estimate localized Joule ΔT (coupled with PDE thermal solver + runaway check)
     var rho = metal.rhoOhmCm * (1 + metal.tcr * (tempC - 25));
-    var rRatio = 1 / effFactor;
-    var rNomOhm = (rho * 20e-4) / (areaNomUm2 * 1e-8);
+    var linerShunted = Boolean(pde && pde.linerShunted);
+    var rRatio = pde ? Math.max(1 / effFactor, pde.rRatioPDE) : (1 / effFactor);
+    var rNomOhm = (rho * lineLengthUm * 1e-4) / (areaNomUm2 * 1e-8);
     var rStepOhm = rNomOhm * rRatio;
-    var deltaT = clamp(0.65 * Math.pow(jPeakMA / Math.max(0.25, metal.jMaxMA), 2) * (1 + 0.12 * (rRatio - 1)), 0.1, 160);
-    var tempEffK = (tempC + deltaT) + 273.15;
+    var deltaTAnalytic = clamp(0.65 * Math.pow((jPeakMA * (wf.jRmsMA / Math.max(1e-5, wf.jAvgMA || jNomMA))) / Math.max(0.25, metal.jMaxMA), 2) * (1 + 0.12 * (rRatio - 1)), 0.1, 700);
+    var sevBlend = Math.min(1, (Math.max(0, 1 - stepCovPct / 100) + effectiveVoidPct / 100) * 2.0);
+    var deltaT = pde ? clamp(deltaTAnalytic * (1 - sevBlend * 0.4) + pde.deltaTMax * (sevBlend * 0.6), 0.1, (metal.tMeltC || 660) + 120) : Math.min(180, deltaTAnalytic);
+    var tMaxC = tempC + deltaT;
+    var thermalRunaway = tMaxC >= (metal.tMeltC || 660);
+    var tempEffK = tMaxC + 273.15;
     var tempNomK = tempC + 273.15;
 
     // Black's Eq life ratio: MTTF_nom / MTTF_peak (>1 means accelerated failure)
-    var jFactor = Math.pow(jPeakMA / Math.max(1e-6, jNomMA), metal.nExp);
+    var jEmRatio = Math.max(0.2, (jPeakMA * (wf.jAvgMA / Math.max(1e-5, jNomMA))) / Math.max(1e-6, jNomMA));
+    var jFactor = Math.pow(jEmRatio, metal.nExp);
     var arrFactor = Math.exp((metal.eaEv / KB_EV) * ((1 / tempNomK) - (1 / tempEffK)));
-    var lifeDegradeX = clamp(jFactor * arrFactor, 1, 1e6);
+    var lifeDegradeX = clamp((jFactor * arrFactor) / (wf.recoveryFactor * grainMult), 0.1, 1e6);
 
-    // Representative nominal MTTF in years at 100 °C & J_max
-    var mttfNomHrs = 1.2e6 * Math.pow(metal.jMaxMA / Math.max(0.05, jNomMA), metal.nExp);
-    var mttfEffHrs = mttfNomHrs / lifeDegradeX;
+    // Representative nominal MTTF in hours at operating temp & J_nom
+    var mttfNomHrs = 1.2e6 * Math.pow(metal.jMaxMA / Math.max(0.05, jNomMA), metal.nExp) * wf.recoveryFactor * grainMult;
+    var mttfEffHrs = blech.immortal ? 1e8 : (mttfNomHrs / Math.max(0.1, lifeDegradeX));
 
     // Via current crowding factor (1.2 µm x 1.2 µm W-plug nominal area each)
     var viaLoss = (effectiveVoidPct >= 30 || faultType === 'keyhole_via') ? 1 : 0;
@@ -571,8 +655,8 @@
     // TM 2018 & EM verdicts
     var stepStatus = stepCovPct >= 50 ? 'PASS' : (stepCovPct >= 30 ? 'MARGINAL' : 'REJECT');
     var jRatio = jPeakMA / metal.jMaxMA;
-    var emStatus = (jRatio <= 1.0 && emAgePct < 88) ? 'PASS' : (jRatio <= 1.6 ? 'MARGINAL' : 'REJECT');
-    var overallStatus = (stepStatus === 'REJECT' || emStatus === 'REJECT' || faultType === 'interlayer_short')
+    var emStatus = (thermalRunaway || linerShunted) ? 'REJECT' : (blech.immortal ? 'PASS' : ((jRatio <= 1.0 && emAgePct < 88) ? 'PASS' : (jRatio <= 1.6 ? 'MARGINAL' : 'REJECT')));
+    var overallStatus = (stepStatus === 'REJECT' || emStatus === 'REJECT' || faultType === 'interlayer_short' || thermalRunaway || linerShunted)
       ? 'REJECT'
       : ((stepStatus === 'MARGINAL' || emStatus === 'MARGINAL') ? 'MARGINAL' : 'PASS');
 
@@ -590,7 +674,7 @@
       bondwire: { title: '1 mil Au Bond Wire', tUm: 25.4, wUm: 25.4, areaUm2: areaWireUm2, iMa: currentMa, jMA: jWireMA, limitMA: 1.2, rOhm: 0.09, dT: deltaT * 0.08, note: 'Thermosonic Au wire; carries total bond-pad current into M3.' },
       m3: { title: 'M3 Power Bus', tUm: thickUm * 1.45, wUm: widthUm, areaUm2: areaM3Um2, iMa: currentMa * (shareM3 / 100), jMA: jM3MA, limitMA: metal.jMaxMA, rOhm: rNomOhm * 0.72, dT: deltaT * 0.25, note: 'Thickest top bus distributes current down into Via 2 array.' },
       via2: { title: 'Via 2 (W-Plug Array)', tUm: 0.95, wUm: 1.2, areaUm2: viaAreaUm2, iMa: iPerViaMa, jMA: jVia2MA, limitMA: 0.8, rOhm: 1.45 / viaEff, dT: deltaT * 0.42, note: viaLoss ? 'Damaged center plug forces edge-via crowding!' : 'Parallel W-plug array sharing current cleanly.' },
-      m2: { title: 'M2 Thinned Step Wall', tUm: tStepUm, wUm: widthUm, areaUm2: areaEffUm2, iMa: currentMa * (shareM2 / 100), jMA: jPeakMA, limitMA: metal.jMaxMA, rOhm: rStepOhm, dT: deltaT, note: 'Primary TM 2018 DPA hotspot. Effective void: ' + Math.round(effectiveVoidPct) + '%.' },
+      m2: { title: 'M2 ' + (metal.arch === 'damascene' ? 'Cu Trench' : 'Step Wall'), tUm: tStepUm, wUm: widthUm, areaUm2: areaEffUm2, iMa: currentMa * (shareM2 / 100), jMA: jPeakMA, limitMA: metal.jMaxMA, rOhm: rStepOhm, dT: deltaT, note: (linerShunted ? 'LINER SHUNTED into ' + metal.linerName + '! ' : '') + (blech.immortal ? 'Blech Immortal.' : 'Effective void: ' + Math.round(effectiveVoidPct) + '%.') },
       via1: { title: 'Via 1 (TiN/W Plug)', tUm: 0.85, wUm: 1.2, areaUm2: viaAreaUm2, iMa: (currentMa * (shareM1 / 100)) / viaEff, jMA: jVia1MA, limitMA: 0.8, rOhm: 1.55 / viaEff, dT: deltaT * 0.30, note: 'Bridges M2 down to parallel M1 local bus.' },
       m1: { title: 'M1 Local Bus', tUm: thickUm * 0.85, wUm: widthUm, areaUm2: areaM1Um2, iMa: currentMa * (shareM1 / 100), jMA: jM1MA, limitMA: metal.jMaxMA, rOhm: rNomOhm * 1.18, dT: deltaT * 0.32, note: faultType === 'interlayer_short' ? 'Overloaded via hillock short from M2!' : 'Acts as parallel shunt path when M2 degrades.' },
       poly: { title: 'Poly Gate / CMOS Active', tUm: 0.25, wUm: 1.0, areaUm2: 0.25, iMa: currentMa * 0.15, jMA: (currentMa * 0.15 * 1e-3) / (0.25e-8) / 1e6, limitMA: 1.5, rOhm: 12.0, dT: deltaT * 0.18, note: 'Silicided polysilicon gate + W contact plugs to M1.' },
@@ -608,6 +692,13 @@
       effectiveVoidPct: effectiveVoidPct,
       emAgePct: emAgePct,
       faultType: faultType,
+      grainMode: grainMode,
+      waveform: wf,
+      blech: blech,
+      pde: pde,
+      linerShunted: linerShunted,
+      thermalRunaway: thermalRunaway,
+      tMaxC: tMaxC,
       rRatio: rRatio,
       rStepOhm: rStepOhm,
       effFactor: effFactor,
@@ -634,6 +725,15 @@
       overallStatus: overallStatus
     };
   }
+
+  var FORENSIC_CASES = [
+    { id: 'fc_1', lot: 'LOT-883A-14', metalId: 'al_si', thickUm: 1.00, stepCovPct: 24, stepAngleDeg: 84, voidPct: 8, emAgePct: 12, currentMa: 30, faultType: 'step_thin', cause: 'Step Shadowing', verdict: 'REJECT', hint: 'Steep 84° oxide step with extreme wall thinning (<30% nominal).' },
+    { id: 'fc_2', lot: 'LOT-901B-07', metalId: 'al_cu', thickUm: 0.90, stepCovPct: 68, stepAngleDeg: 66, voidPct: 44, emAgePct: 20, currentMa: 36, faultType: 'keyhole_via', cause: 'Keyhole Void', verdict: 'REJECT', hint: 'Conformal wall passes (>50%), but center W-plug shows a severe void.' },
+    { id: 'fc_3', lot: 'LOT-742C-29', metalId: 'al_si', thickUm: 1.10, stepCovPct: 41, stepAngleDeg: 76, voidPct: 42, emAgePct: 68, currentMa: 48, faultType: 'em_drift', cause: 'EM Void', verdict: 'REJECT', hint: 'Cathode-side mass depletion void after prolonged burn-in stress.' },
+    { id: 'fc_4', lot: 'LOT-615D-03', metalId: 'cu_dam', thickUm: 0.85, stepCovPct: 78, stepAngleDeg: 58, voidPct: 2, emAgePct: 5, currentMa: 28, faultType: 'none', cause: 'Step Shadowing', verdict: 'PASS', hint: 'Healthy planarized dual-damascene trench meeting ≥50% TM 2018.' },
+    { id: 'fc_5', lot: 'LOT-808E-11', metalId: 'al_si', thickUm: 0.95, stepCovPct: 38, stepAngleDeg: 79, voidPct: 4, emAgePct: 8, currentMa: 24, faultType: 'step_thin', cause: 'Step Shadowing', verdict: 'MARGINAL', hint: 'Wall thickness falls inside the 30–49% TM 2018 marginal risk band.' },
+    { id: 'fc_6', lot: 'LOT-550F-41', metalId: 'al_si', thickUm: 0.90, stepCovPct: 52, stepAngleDeg: 72, voidPct: 62, emAgePct: 88, currentMa: 115, faultType: 'interlayer_short', cause: 'EOS', verdict: 'REJECT', hint: 'Severe fusing/overcurrent thermal spike & inter-layer extrusion.' }
+  ];
 
   var QUIZ_QUESTIONS = [
     {
@@ -664,6 +764,7 @@
     DPA_PREP_STEPS: DPA_PREP_STEPS,
     FAULT_PRESETS: FAULT_PRESETS,
     DPA_STAGE_MODES: DPA_STAGE_MODES,
+    FORENSIC_CASES: FORENSIC_CASES,
     QUIZ_QUESTIONS: QUIZ_QUESTIONS,
     getMetalById: getMetalById,
     getExampleById: getExampleById,

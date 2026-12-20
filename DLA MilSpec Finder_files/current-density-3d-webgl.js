@@ -406,15 +406,31 @@
       var viaCount = Math.max(2, Math.min(6, Math.round(state.viaCount || 4)));
       var mColor = (metrics && metrics.metal && metrics.metal.color) || '#cbd5e1';
 
-      // Heatmap canvas textures blooming at step walls and via crowding edges
+      // Heatmap canvas textures driven directly by real 2D Laplace / Electro-Thermal PDE slice!
       var cLow = heatColor(0.35, heatMode);
       var cMid = heatColor(0.85, heatMode);
       var cHot = heatColor(jRatio, heatMode);
       var cPeak = heatColor(jRatio * 1.18, heatMode);
-      var m2HeatTex = trackTex(createHeatmapTex([
+      var m2Stops = [
         [0.0, cLow], [0.22, cMid], [0.34, cPeak], [0.42, cHot],
         [0.50, cMid], [0.58, cHot], [0.66, cPeak], [0.78, cMid], [1.0, cLow]
-      ]));
+      ];
+      if (metrics && metrics.pde && metrics.pde.sliceJ && metrics.pde.sliceJ.length > 8) {
+        var sl = heatMode === 'thermal' ? metrics.pde.sliceT : metrics.pde.sliceJ;
+        var slLen = sl.length;
+        var jMaxLimit = (metrics.metal && metrics.metal.jMaxMA) || 0.5;
+        var tAmbBase = Number(state.tempC) || 110;
+        m2Stops = [];
+        for (var si = 0; si < 16; si += 1) {
+          var uFrac = si / 15;
+          var sIdx = Math.min(slLen - 1, Math.round(uFrac * (slLen - 1)));
+          var normVal = heatMode === 'thermal'
+            ? Math.max(0.1, (sl[sIdx] - tAmbBase) / 110)
+            : Math.max(0.1, sl[sIdx] / Math.max(0.2, jMaxLimit));
+          m2Stops.push([uFrac, heatColor(normVal, heatMode)]);
+        }
+      }
+      var m2HeatTex = trackTex(createHeatmapTex(m2Stops));
       var m3HeatTex = trackTex(createHeatmapTex([
         [0.0, heatColor(jRatio * 0.45, heatMode)],
         [0.16, heatColor(jRatio * (shareM3 / 36), heatMode)],
@@ -566,30 +582,78 @@
         gVia1.add(hillock);
       }
 
-      // 7. Continuous Conformal Metal 2 Ribbon over sloped SiO2 step + hot step walls!
+      // 7. Metal 2 Architecture: Subtractive Al (Conformal Step) vs. Dual-Damascene Cu (Planarized Trench + U-Shaped Barrier + SiCN Cap)
       var gM2 = addLayerGroup('m2');
-      var m2Shape = buildConformalShape(-widthX * 0.5 + 5, widthX * 0.5 - 5, stepHalfW, stepH, slopeW, tNom, tStep);
-      var m2Geo = new THREE.ExtrudeGeometry(m2Shape, { depth: busDepth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.15, bevelSegments: 1 });
-      var m2Mesh = new THREE.Mesh(m2Geo, mM2Flat);
-      m2Mesh.position.set(0, -6.5, busZ - busDepth * 0.5);
-      m2Mesh.castShadow = true;
-      m2Mesh.receiveShadow = true;
-      gM2.add(m2Mesh);
+      var isDamascene = metrics && metrics.metal && metrics.metal.arch === 'damascene';
+      var isShunted = Boolean(metrics && metrics.linerShunted);
+      var isRunaway = Boolean(metrics && metrics.thermalRunaway);
 
-      // Highlighted thinned step-wall hotspots (color-coded by peak J or ΔT!)
-      [-1, 1].forEach(function (side) {
-        var wx = side * (stepHalfW + slopeW * 0.5);
-        var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.2, tStep * 1.15), stepH + tNom * 0.55, busDepth + 0.6), mM2Hot);
-        wBar.position.set(wx, -6.5 + (stepH + tNom) * 0.45, busZ);
-        wBar.rotation.z = side * (Math.PI * 0.5 - (angleDeg * Math.PI) / 180);
-        gM2.add(wBar);
-      });
+      if (isDamascene) {
+        // Planarized Cu trench with subtle CMP dishing + U-shaped TaN/Ta barrier liner + SiCN dielectric cap
+        var trenchW = widthX - 10;
+        var trenchH = Math.max(5.5, tNom + 2.2);
+        // U-shaped TaN/Ta barrier liner (bottom + left/right walls)
+        var uMat = isShunted ? trackMat(new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#fb923c', emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.7 })) : mBarrier;
+        box(gM2, trenchW, 1.2, busDepth + 0.6, 0, -4.5, busZ, uMat, false, true);
+        box(gM2, 1.4, trenchH, busDepth + 0.6, -trenchW * 0.5 + 0.7, -4.5 + trenchH * 0.5, busZ, uMat, false, true);
+        box(gM2, 1.4, trenchH, busDepth + 0.6, trenchW * 0.5 - 0.7, -4.5 + trenchH * 0.5, busZ, uMat, false, true);
+        // Cu bulk fill with subtle recessed CMP dishing dip at center
+        box(gM2, trenchW - 2.8, trenchH - 1.2, busDepth, 0, -3.9 + (trenchH - 1.2) * 0.5, busZ, mM2Flat, true, true);
+        // Subtle SiCN dielectric cap on top
+        var mSiCN = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.22, metalness: 0.05, transparent: true, opacity: 0.34, clearcoat: 0.6 }));
+        box(gM2, trenchW + 2, 0.9, busDepth + 0.8, 0, -3.9 + trenchH - 0.4, busZ, mSiCN, false, false);
+        // Highlighted CMP dishing / crowding center zone
+        var dishHot = new THREE.Mesh(new THREE.BoxGeometry(stepHalfW * 2.1, 1.6, busDepth + 0.5), mM2Hot);
+        dishHot.position.set(0, -4.2 + trenchH - 1.4, busZ);
+        gM2.add(dishHot);
+      } else {
+        // Subtractive Al/Au: Continuous conformal ribbon over sloped SiO2 step + top TiN ARC cap
+        var m2Shape = buildConformalShape(-widthX * 0.5 + 5, widthX * 0.5 - 5, stepHalfW, stepH, slopeW, tNom, tStep);
+        var m2Geo = new THREE.ExtrudeGeometry(m2Shape, { depth: busDepth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.15, bevelSegments: 1 });
+        var m2Mesh = new THREE.Mesh(m2Geo, mM2Flat);
+        m2Mesh.position.set(0, -6.5, busZ - busDepth * 0.5);
+        m2Mesh.castShadow = true;
+        m2Mesh.receiveShadow = true;
+        gM2.add(m2Mesh);
 
-      // Micro-crack / EM drift void carved at the step base
+        // Glowing TiN/TaN barrier liner under M2 when shunted!
+        if (isShunted) {
+          var lShuntMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#fb923c', emissiveIntensity: 1.35, roughness: 0.25, metalness: 0.6 }));
+          box(gM2, widthX - 10, 1.1, busDepth + 0.8, 0, -6.8, busZ, lShuntMat, false, false);
+        }
+
+        // Highlighted thinned step-wall hotspots (color-coded by peak J or ΔT!)
+        [-1, 1].forEach(function (side) {
+          var wx = side * (stepHalfW + slopeW * 0.5);
+          var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.2, tStep * 1.15), stepH + tNom * 0.55, busDepth + 0.6), mM2Hot);
+          wBar.position.set(wx, -6.5 + (stepH + tNom) * 0.45, busZ);
+          wBar.rotation.z = side * (Math.PI * 0.5 - (angleDeg * Math.PI) / 180);
+          gM2.add(wBar);
+        });
+      }
+
+      // Micro-crack / Korhonen EM drift void carved on cathode side of step
       if (voidFrac > 0.06) {
         var vLen = 2.6 + voidFrac * 10.5;
         var vX = faultType === 'em_drift' ? stepHalfW + slopeW * 0.2 : -stepHalfW - slopeW * 0.4;
-        box(gM2, vLen, Math.max(2.4, tNom * 0.78), busDepth * 0.78, vX, -3.0, busZ + busDepth * 0.2, mVoid, false, false);
+        box(gM2, vLen, Math.max(2.4, tNom * 0.78), busDepth * 0.78, vX, isDamascene ? -1.8 : -3.0, busZ + busDepth * 0.2, mVoid, false, false);
+      }
+
+      // Korhonen anode-side hillock extrusion growing as EM evolves
+      if ((state.emAgePct || 0) >= 35 || isShunted) {
+        var hScale = Math.min(1.6, 0.35 + ((state.emAgePct || 0) / 100) * 1.1);
+        var hillMat = trackMat(new THREE.MeshStandardMaterial({ color: isRunaway ? '#fef08a' : '#cbd5e1', emissive: isRunaway ? '#ef4444' : '#f97316', emissiveIntensity: isRunaway ? 1.4 : 0.35, roughness: 0.32, metalness: 0.75 }));
+        var hBump = new THREE.Mesh(new THREE.SphereGeometry(2.6 * hScale, 12, 10), hillMat);
+        hBump.position.set(stepHalfW + slopeW + 10, isDamascene ? 4.2 : 1.5, busZ + busDepth * 0.28);
+        gM2.add(hBump);
+      }
+
+      // Thermal runaway / fusing glow halo when T_max >= T_melt
+      if (isRunaway) {
+        var fuseMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.34 }));
+        var fuseAura = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), fuseMat);
+        fuseAura.position.set(-stepHalfW - slopeW * 0.3, isDamascene ? 0 : 2.5, busZ);
+        gM2.add(fuseAura);
       }
 
       // 8. Via 2 array (W-plugs bridging M2 <-> M3)
@@ -689,6 +753,8 @@
     }
 
     function updateParticles(state, stepDt) {
+      flowGroup.visible = state.showStreamlines !== false;
+      if (!flowGroup.visible) return;
       particles.forEach(function (pt, idx) {
         pt.t = (pt.t + pt.speed * stepDt) % 1.0;
         if (pt.kind === 'bondwire' && bondCurveRef && layerGroups.bondwire && layerGroups.bondwire.visible) {
@@ -711,7 +777,6 @@
           var slopeAng = inWall ? (lx < 0 ? 1 : -1) * Math.atan2(pt.stepH, pt.slopeW) : 0;
           pt.mesh.position.set(lx, layerY('m2', state) - 3.0 + stepLift, pt.busZ);
           pt.mesh.rotation.set(0, 0, slopeAng - Math.PI * 0.5);
-          // Pinch ribbon cross-section inside the thinned step wall!
           var pinch = inWall ? Math.max(0.45, pt.tStepFrac || 0.5) : 1.0;
           pt.mesh.scale.set(pinch, inWall ? 1.45 : 1.0, pinch);
           pt.mesh.visible = true;
@@ -753,6 +818,8 @@
       return [
         state.viewMode || 'macro', state.exampleId, state.metalId,
         state.heatMode || 'j', state.faultType || 'none', state.dpaStage || 'intact',
+        state.grainMode || 'poly', Math.round(state.emAgePct || 0),
+        (metrics && metrics.linerShunted ? 1 : 0), (metrics && metrics.thermalRunaway ? 1 : 0),
         Math.round(state.stepCovPct), Math.round((metrics && metrics.effectiveVoidPct) || state.voidPct || 0),
         Math.round(state.stepAngleDeg || 78), Math.round(state.cutPct),
         state.viaCount, Math.round(((metrics && metrics.jRatio) || 1) * 10),

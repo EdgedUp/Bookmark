@@ -9,6 +9,7 @@
 
   var Data = root && root.CurrentDensity3dData;
   var GL = root && root.CurrentDensity3dWebGL;
+  var Solver = root && root.CurrentDensity3dSolver;
   var Common = root && root.Lab3dCommon;
 
   function el(tag, cls, text) {
@@ -46,6 +47,7 @@
       stepIdx: 0,
       viewMode: 'macro',    // 'macro' (die + wirebond cutaway) | 'cross' (focused DPA cross-section)
       showLabels: true,
+      showStreamlines: true,
       exampleId: defEx.id,
       metalId: defEx.metalId,
       currentMa: defEx.currentMa,
@@ -56,10 +58,18 @@
       voidPct: defEx.voidPct,
       tempC: defEx.tempC,
       viaCount: defEx.viaCount,
+      lineLengthUm: 40,
+      grainMode: 'poly',    // 'poly' | 'bamboo'
+      waveformMode: 'dc',   // 'dc' | 'pulsed' | 'ac'
+      dutyPct: 50,
+      freqHz: 1000,
       explodePct: 0,
       cutPct: 68,
       playing: true,
       heatMode: 'j',        // 'j' (current density) | 'thermal' (Joule ΔT)
+      faMode: 'cad',        // 'cad' | 'se' | 'bse' | 'obirch'
+      showCalipers: false,
+      calipers: { nomTop: 126, nomBot: 148, stepL: 214, stepR: 224 },
       faultType: 'none',    // active fault preset id
       emAgePct: 0,          // 0..100% toward MTTF
       splitCompare: false,  // true => left conformal 86% vs right active
@@ -67,6 +77,12 @@
       dpaStage: 'intact',   // intact | decap | potting | polish | stain | fib
       polishBevelDeg: 0,    // 0..35° mechanical bevel polish angle
       selectedProbe: null,  // clicked anchor id
+      hoverProbe: null,     // live hover 3D probe readout
+      blindCaseIdx: -1,
+      forensicCause: 'Step Shadowing',
+      forensicVerdict: 'REJECT',
+      forensicResult: null,
+      mcSeed: 2018,
       visibleLayers: visInit,
       quizAns: {}
     };
@@ -315,18 +331,70 @@
     }
     stageCol.appendChild(layerStrip);
 
-    // Upgraded SEM / DPA Cross-Section Schematic Inset
+    // Upgraded SEM / DPA Cross-Section Schematic Inset with FA Imaging Modes & Virtual Calipers
     var crossCard = el('div', 'cd3d-cross-card');
     var crossHead = el('div', 'cd3d-cross-head');
-    crossHead.appendChild(el('span', null, 'Calibrated SEM / DPA Step-Coverage Cross-Section (MIL-STD-883 TM 2018)'));
+    crossHead.appendChild(el('span', null, 'Calibrated Cross-Section & Virtual FA Microscopy (MIL-STD-883 TM 2018)'));
     var crossReadout = el('span', null, '');
     crossHead.appendChild(crossReadout);
+    var faBar = el('div', 'cd3d-fa-bar');
+    var faBtns = {};
+    [
+      { id: 'cad', lbl: 'CAD' },
+      { id: 'se', lbl: 'SE SEM' },
+      { id: 'bse', lbl: 'BSE Material' },
+      { id: 'obirch', lbl: 'OBIRCH / IR' }
+    ].forEach(function (fm) {
+      var fb = el('button', 'cd3d-pill' + (state.faMode === fm.id ? ' is-active' : ''), fm.lbl);
+      fb.type = 'button';
+      fb.addEventListener('click', function () {
+        state.faMode = fm.id;
+        Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === fm.id); });
+        drawCrossSection(Data.computeMetrics(state));
+      });
+      faBtns[fm.id] = fb;
+      faBar.appendChild(fb);
+    });
+    var calBtn = el('button', 'cd3d-pill', '📏 Calipers');
+    calBtn.type = 'button';
+    calBtn.addEventListener('click', function () {
+      state.showCalipers = !state.showCalipers;
+      calBtn.classList.toggle('is-active', state.showCalipers);
+      drawCrossSection(Data.computeMetrics(state));
+    });
+    faBar.appendChild(calBtn);
     var crossCanvas = document.createElement('canvas');
     crossCanvas.id = 'cd3dCrossCanvas';
     crossCanvas.className = 'cd3d-cross-canvas';
     crossCanvas.width = 740;
     crossCanvas.height = 195;
+
+    // Draggable virtual caliper handles on crossCanvas
+    var calDrag = null;
+    crossCanvas.addEventListener('mousedown', function (e) {
+      if (!state.showCalipers) return;
+      var rect = crossCanvas.getBoundingClientRect();
+      var cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * crossCanvas.width;
+      var cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * crossCanvas.height;
+      if (cx < 145) {
+        calDrag = Math.abs(cy - state.calipers.nomTop) < Math.abs(cy - state.calipers.nomBot) ? 'nomTop' : 'nomBot';
+      } else {
+        calDrag = Math.abs(cx - state.calipers.stepL) < Math.abs(cx - state.calipers.stepR) ? 'stepL' : 'stepR';
+      }
+    });
+    root.addEventListener('mousemove', function (e) {
+      if (!calDrag) return;
+      var rect = crossCanvas.getBoundingClientRect();
+      var cx = Math.max(120, Math.min(340, ((e.clientX - rect.left) / Math.max(1, rect.width)) * crossCanvas.width));
+      var cy = Math.max(40, Math.min(165, ((e.clientY - rect.top) / Math.max(1, rect.height)) * crossCanvas.height));
+      if (calDrag === 'nomTop' || calDrag === 'nomBot') state.calipers[calDrag] = cy;
+      else state.calipers[calDrag] = cx;
+      drawCrossSection(Data.computeMetrics(state));
+    });
+    root.addEventListener('mouseup', function () { calDrag = null; });
+
     crossCard.appendChild(crossHead);
+    crossCard.appendChild(faBar);
     crossCard.appendChild(crossCanvas);
     stageCol.appendChild(crossCard);
 
@@ -482,106 +550,166 @@
           ctx.fillText(a.text, lx + 5, ly + 2.5);
         });
       }
+
+      // Live Hover 3D Point-Probe Cursor Pill
+      if (state.hoverProbe) {
+        var hp = state.hoverProbe;
+        var pTxt = hp.label + '  (' + Math.round(hp.wx) + ',' + Math.round(hp.wy) + ',' + Math.round(hp.wz) + ')  |J|=' + hp.jMA.toFixed(2) + ' MA/cm²  ΔT=+' + hp.dT.toFixed(1) + '°C';
+        ctx.font = 'bold 9.5px ui-monospace, monospace';
+        var pw = ctx.measureText(pTxt).width + 14;
+        var px = Math.max(8, Math.min(W - pw - 8, hp.sx + 12));
+        var py = Math.max(36, Math.min(H - 54, hp.sy - 20));
+        ctx.fillStyle = 'rgba(2,6,23,0.88)';
+        ctx.fillRect(px, py, pw, 18);
+        ctx.strokeStyle = 'rgba(253,224,71,0.75)';
+        ctx.strokeRect(px, py, pw, 18);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText(pTxt, px + 7, py + 12);
+      }
     }
 
     function drawCrossSection(m) {
       var ctx = crossCanvas.getContext('2d');
       if (!ctx) return;
       var W = crossCanvas.width, H = crossCanvas.height;
+      var fa = state.faMode || 'cad';
+      var isDam = m.metal && m.metal.arch === 'damascene';
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = '#060c18';
+      ctx.fillStyle = fa === 'se' ? '#111418' : (fa === 'bse' ? '#0c0c0d' : (fa === 'obirch' ? '#05020c' : '#060c18'));
       ctx.fillRect(0, 0, W, H);
 
       var ang = Math.max(42, Math.min(88, state.stepAngleDeg)) * Math.PI / 180;
-      var stepH = 62;
-      var slopePx = Math.max(4, Math.min(58, stepH / Math.tan(ang)));
-      var baseY = 148, topY = baseY - stepH;
+      var stepH = isDam ? 0 : 62;
+      var slopePx = isDam ? 0 : Math.max(4, Math.min(58, stepH / Math.tan(ang)));
+      var baseY = isDam ? 132 : 148, topY = baseY - stepH;
       var xL1 = 230 - slopePx, xL2 = 230, xR1 = 510, xR2 = 510 + slopePx;
 
       // Si bulk + diffusion wells
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = fa === 'se' ? '#2c3138' : (fa === 'bse' ? '#3d3d40' : (fa === 'obirch' ? '#120826' : '#1e293b'));
       ctx.fillRect(0, baseY + 12, W, H - baseY);
-      ctx.fillStyle = '#1e3a5f';
+      ctx.fillStyle = fa === 'se' ? '#3b424c' : (fa === 'bse' ? '#4a4a4e' : (fa === 'obirch' ? '#1b0f35' : '#1e3a5f'));
       ctx.fillRect(70, baseY + 12, 95, 16);
-      ctx.fillStyle = '#3b2e4d';
+      ctx.fillStyle = fa === 'se' ? '#3f4650' : (fa === 'bse' ? '#4e4e52' : (fa === 'obirch' ? '#1e103b' : '#3b2e4d'));
       ctx.fillRect(575, baseY + 12, 95, 16);
 
-      // Sloped trapezoidal SiO2 step
-      ctx.fillStyle = (state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#3b6c8c' : '#475569';
+      // Sloped trapezoidal SiO2 step (or planarized ILD trench for Dual-Damascene Cu)
+      ctx.fillStyle = fa === 'se' ? '#464b52' : (fa === 'bse' ? '#262628' : (fa === 'obirch' ? '#1a0b2e' : ((state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#3b6c8c' : '#475569')));
       ctx.beginPath();
       ctx.moveTo(0, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
       ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W, baseY);
       ctx.lineTo(W, baseY + 12); ctx.lineTo(0, baseY + 12); ctx.closePath();
       ctx.fill();
 
-      // Continuous conformal metal ribbon over step
-      var tNomPx = Math.max(12, Math.min(34, state.thickUm * 22));
+      var tNomPx = Math.max(14, Math.min(36, state.thickUm * 24));
       var tStepPx = Math.max(2.5, tNomPx * (state.stepCovPct / 100));
       var hotCol = (GL && GL.heatColor) ? GL.heatColor(m.jRatio, state.heatMode) : (m.overallStatus === 'PASS' ? '#34d399' : '#fb7185');
+      if (fa === 'se') hotCol = '#cbd5e1';
+      else if (fa === 'bse') hotCol = '#e5e7eb';
+      else if (fa === 'obirch') hotCol = '#fde047';
 
-      // TiN barrier liner stripe
-      ctx.strokeStyle = (state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#d49a35' : '#92703d';
-      ctx.lineWidth = 2.5;
+      // Barrier liner stripe (U-shaped TaN/Ta for Dual-Damascene Cu, bottom TiN for Al)
+      ctx.strokeStyle = m.linerShunted ? '#fb923c' : (fa === 'bse' ? '#f8fafc' : (fa === 'se' ? '#94a3b8' : ((state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#d49a35' : '#92703d')));
+      ctx.lineWidth = m.linerShunted ? 4.0 : 2.5;
       ctx.beginPath();
-      ctx.moveTo(18, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
-      ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W - 18, baseY);
+      if (isDam) {
+        ctx.moveTo(18, baseY - tNomPx); ctx.lineTo(18, baseY); ctx.lineTo(W - 18, baseY); ctx.lineTo(W - 18, baseY - tNomPx);
+      } else {
+        ctx.moveTo(18, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
+        ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W - 18, baseY);
+      }
       ctx.stroke();
 
-      // Flat metal segments with vertical FESEM metallic gradient + SE top-edge rim
+      // Metal segments
       var metGrad = ctx.createLinearGradient(0, topY - tNomPx, 0, baseY);
-      if (state.heatMode === 'thermal') {
-        metGrad.addColorStop(0, '#6d28d9');
-        metGrad.addColorStop(1, '#3b0764');
+      if (fa === 'se') {
+        metGrad.addColorStop(0, '#d1d5db'); metGrad.addColorStop(0.5, '#7c828a'); metGrad.addColorStop(1, '#4b5563');
+      } else if (fa === 'bse') {
+        var bseCol = isDam ? '#d4d4d8' : '#a1a1aa';
+        metGrad.addColorStop(0, bseCol); metGrad.addColorStop(1, bseCol);
+      } else if (fa === 'obirch') {
+        metGrad.addColorStop(0, '#4c1d95'); metGrad.addColorStop(1, '#1e1b4b');
+      } else if (state.heatMode === 'thermal') {
+        metGrad.addColorStop(0, '#6d28d9'); metGrad.addColorStop(1, '#3b0764');
       } else {
-        metGrad.addColorStop(0, '#f1f5f9');
-        metGrad.addColorStop(0.55, m.metal.color);
-        metGrad.addColorStop(1, '#64748b');
+        metGrad.addColorStop(0, '#f1f5f9'); metGrad.addColorStop(0.55, m.metal.color); metGrad.addColorStop(1, '#64748b');
       }
       ctx.fillStyle = metGrad;
-      ctx.fillRect(18, baseY - tNomPx, xL1 - 18, tNomPx);
-      ctx.fillRect(xL2, topY - tNomPx, xR1 - xL2, tNomPx);
-      ctx.fillRect(xR2, baseY - tNomPx, W - 18 - xR2, tNomPx);
 
-      // Thinned sloped wall metal segments (color-coded by peak J or ΔT!)
-      ctx.fillStyle = hotCol;
-      ctx.beginPath();
-      ctx.moveTo(xL1 - tStepPx, baseY - tNomPx);
-      ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
-      ctx.lineTo(xL2, topY);
-      ctx.lineTo(xL1, baseY);
-      ctx.closePath();
-      ctx.fill();
+      if (isDam) {
+        // Planarized Dual-Damascene Cu fill with CMP dishing
+        ctx.beginPath();
+        ctx.moveTo(18, baseY);
+        ctx.lineTo(18, baseY - tNomPx);
+        ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, W - 18, baseY - tNomPx);
+        ctx.lineTo(W - 18, baseY);
+        ctx.closePath();
+        ctx.fill();
+        // SiCN dielectric cap
+        ctx.fillStyle = fa === 'se' ? '#9ca3af' : (fa === 'bse' ? '#3f3f46' : 'rgba(56,189,248,0.45)');
+        ctx.fillRect(14, baseY - tNomPx - 5, W - 28, 5);
+      } else {
+        ctx.fillRect(18, baseY - tNomPx, xL1 - 18, tNomPx);
+        ctx.fillRect(xL2, topY - tNomPx, xR1 - xL2, tNomPx);
+        ctx.fillRect(xR2, baseY - tNomPx, W - 18 - xR2, tNomPx);
+        ctx.fillStyle = hotCol;
+        ctx.beginPath();
+        ctx.moveTo(xL1 - tStepPx, baseY - tNomPx);
+        ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
+        ctx.lineTo(xL2, topY);
+        ctx.lineTo(xL1, baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(xR1, topY);
+        ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
+        ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
+        ctx.lineTo(xR2, baseY);
+        ctx.closePath();
+        ctx.fill();
+      }
 
-      ctx.beginPath();
-      ctx.moveTo(xR1, topY);
-      ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
-      ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
-      ctx.lineTo(xR2, baseY);
-      ctx.closePath();
-      ctx.fill();
+      // OBIRCH / IR thermal emission bloom at step wall & void perimeter
+      if (fa === 'obirch') {
+        var hx = isDam ? W * 0.5 : xL1;
+        var hy = isDam ? baseY - tNomPx * 0.5 : (baseY + topY) * 0.5;
+        var rad = 36 + Math.min(80, m.jRatio * 24);
+        var og = ctx.createRadialGradient(hx, hy, 4, hx, hy, rad);
+        og.addColorStop(0, 'rgba(255,255,220,0.95)');
+        og.addColorStop(0.28, 'rgba(251,146,60,0.75)');
+        og.addColorStop(0.65, 'rgba(190,18,60,0.35)');
+        og.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = og;
+        ctx.fillRect(hx - rad, hy - rad, rad * 2, rad * 2);
+      }
 
-      // Secondary-electron bright edge highlight along top metal contour
-      ctx.strokeStyle = 'rgba(255,255,255,0.62)';
-      ctx.lineWidth = 1.25;
+      // Secondary-electron bright edge highlight
+      ctx.strokeStyle = fa === 'se' ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.58)';
+      ctx.lineWidth = fa === 'se' ? 1.8 : 1.2;
       ctx.beginPath();
-      ctx.moveTo(18, baseY - tNomPx);
-      ctx.lineTo(xL1 - tStepPx, baseY - tNomPx);
-      ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
-      ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
-      ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
-      ctx.lineTo(W - 18, baseY - tNomPx);
+      if (isDam) {
+        ctx.moveTo(18, baseY - tNomPx);
+        ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, W - 18, baseY - tNomPx);
+      } else {
+        ctx.moveTo(18, baseY - tNomPx);
+        ctx.lineTo(xL1 - tStepPx, baseY - tNomPx);
+        ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
+        ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
+        ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
+        ctx.lineTo(W - 18, baseY - tNomPx);
+      }
       ctx.stroke();
 
       // Effective void / EM drift notch
       if (m.effectiveVoidPct > 6) {
         ctx.fillStyle = '#04060c';
-        var vX = state.faultType === 'em_drift' ? xR1 + 2 : xL1 - tStepPx * 0.8;
-        ctx.fillRect(vX, baseY - 22, Math.max(3, tStepPx * (m.effectiveVoidPct / 75)), 16);
+        var vX = state.faultType === 'em_drift' ? xR1 + 2 : xL1 - Math.max(4, tStepPx * 0.8);
+        ctx.fillRect(vX, baseY - 22, Math.max(4, tStepPx * (m.effectiveVoidPct / 70)), 18);
       }
 
-      // Subtle FESEM raster scanline & FIB micro-curtain overlay
-      ctx.fillStyle = 'rgba(255,255,255,0.025)';
-      for (var sy = 0; sy < H; sy += 3) ctx.fillRect(0, sy, W, 1);
+      // SE SEM noise & raster scanlines
+      var lineStep = fa === 'se' ? 2 : 3;
+      ctx.fillStyle = fa === 'se' ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.022)';
+      for (var sy = 0; sy < H; sy += lineStep) ctx.fillRect(0, sy, W, 1);
 
       // Soft micrograph radial vignette
       var vig = ctx.createRadialGradient(W * 0.5, H * 0.5, H * 0.45, W * 0.5, H * 0.5, W * 0.62);
@@ -590,25 +718,39 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
 
-      // Dimension annotations & wall angle
+      // Virtual draggable measurement calipers (Item #10)
+      if (state.showCalipers) {
+        var cal = state.calipers;
+        var nomPx = Math.max(1, Math.abs(cal.nomBot - cal.nomTop));
+        var stpPx = Math.max(1, Math.abs(cal.stepR - cal.stepL));
+        var measPct = (stpPx / nomPx) * 100;
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(40, cal.nomTop); ctx.lineTo(135, cal.nomTop); ctx.moveTo(40, cal.nomBot); ctx.lineTo(135, cal.nomBot); ctx.stroke();
+        ctx.strokeStyle = '#fde047';
+        ctx.beginPath(); ctx.moveTo(cal.stepL, 58); ctx.lineTo(cal.stepL, 160); ctx.moveTo(cal.stepR, 58); ctx.lineTo(cal.stepR, 160); ctx.stroke();
+        ctx.fillStyle = 'rgba(2,6,23,0.86)';
+        ctx.fillRect(14, 6, 290, 18);
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.fillText('CALIPER: t_nom=' + nomPx.toFixed(0) + 'px  t_step=' + stpPx.toFixed(0) + 'px  →  ' + measPct.toFixed(0) + '%', 20, 19);
+      }
+
+      // Dimension annotations & mode label
       ctx.fillStyle = '#e2e8f0';
       ctx.font = 'bold 11px ui-monospace, monospace';
       ctx.fillText('Si Bulk', 16, 180);
-      ctx.fillText('N+ Well', 92, 174);
-      ctx.fillText('P+ Well', 596, 174);
-      ctx.fillText('SiO₂ Oxide Step (α = ' + Math.round(state.stepAngleDeg) + '°)', 282, 122);
+      ctx.fillText(isDam ? 'Dual-Damascene Cu (CMP + SiCN Cap)' : ('SiO₂ Oxide Step (α = ' + Math.round(state.stepAngleDeg) + '°)'), isDam ? 255 : 282, isDam ? 168 : 122);
       ctx.fillText('t_nom = ' + state.thickUm.toFixed(2) + ' µm', 36, baseY - tNomPx - 8);
       ctx.fillStyle = hotCol;
-      var topLine = 't_step = ' + m.tStepUm.toFixed(2) + ' µm (' + Math.round(state.stepCovPct) + '%)  ·  ' +
-        (state.heatMode === 'thermal' ? ('Peak ΔT = +' + m.deltaT.toFixed(1) + ' °C') : ('Peak J = ' + m.jPeakMA.toFixed(2) + ' MA/cm²')) +
-        '  ·  Void ' + Math.round(m.effectiveVoidPct) + '%';
-      ctx.fillText(topLine, 128, 28);
+      var topLine = '[' + fa.toUpperCase() + ']  t_step = ' + m.tStepUm.toFixed(2) + ' µm (' + Math.round(state.stepCovPct) + '%)  ·  Peak J = ' + m.jPeakMA.toFixed(2) + ' MA/cm²  ·  Void ' + Math.round(m.effectiveVoidPct) + '%';
+      ctx.fillText(topLine, state.showCalipers ? 316 : 112, 24);
       if (state.polishBevelDeg > 0) {
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% error)', 225, 46);
+        ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% error)', 225, 42);
       }
       ctx.fillStyle = '#d49a35';
-      ctx.fillText('TiN/TaN liner', 580, baseY - tNomPx - 8);
+      ctx.fillText(m.metal.linerName, 560, baseY - tNomPx - 8);
       ctx.fillStyle = '#94a3b8';
       ctx.fillText('TM 2018: ≥50% Pass · 30–49% Marginal · <30% Reject', 280, 180);
 
@@ -635,7 +777,15 @@
       hud.appendChild(el('span', 'cd3d-chip ' + statusClass(m.overallStatus), 'TM 2018 / EM: ' + m.overallStatus));
       hud.appendChild(el('span', 'cd3d-chip', 'Peak J: ' + m.jPeakMA.toFixed(2) + ' MA/cm²'));
       hud.appendChild(el('span', 'cd3d-chip', 'ΔT: +' + m.deltaT.toFixed(1) + '°C'));
-      hud.appendChild(el('span', 'cd3d-chip', 'MTTF Loss: ' + (m.lifeDegradeX >= 100 ? Math.round(m.lifeDegradeX) : m.lifeDegradeX.toFixed(1)) + '×'));
+      if (m.blech && m.blech.immortal) {
+        hud.appendChild(el('span', 'cd3d-chip is-immortal', 'BLECH IMMORTAL'));
+      }
+      if (m.linerShunted) {
+        hud.appendChild(el('span', 'cd3d-chip is-warn', 'LINER SHUNTED'));
+      }
+      if (m.thermalRunaway) {
+        hud.appendChild(el('span', 'cd3d-chip is-runaway', '⚠ THERMAL RUNAWAY / FUSING'));
+      }
     }
 
     function addSlider(parent, label, min, max, step, val, fmt, onChange) {
@@ -660,10 +810,11 @@
       var m = Data.computeMetrics(state);
       tabBar.replaceChildren();
       [
-        { id: 'tutorials', lbl: '🎓 Tutorials' },
-        { id: 'sim', lbl: '⚡ Simulator' },
-        { id: 'stack', lbl: '🧱 Stack-Up' },
-        { id: 'dpa', lbl: '🔬 DPA & Quiz' }
+        { id: 'tutorials', lbl: '🎓 Learn' },
+        { id: 'sim', lbl: '⚡ Sim' },
+        { id: 'stats', lbl: '📊 Stats' },
+        { id: 'stack', lbl: '🧱 Stack' },
+        { id: 'dpa', lbl: '🔬 DPA' }
       ].forEach(function (t) {
         var b = el('button', 'cd3d-tab' + (state.tab === t.id ? ' is-active' : ''), t.lbl);
         b.type = 'button';
@@ -779,6 +930,7 @@
         addSlider(tabBody, 'Current I', 1, 150, 1, state.currentMa, function (v) { return v + ' mA'; }, function (v) { state.currentMa = v; updateLiveOnly(); });
         addSlider(tabBody, 'Trace Width w', 1, 20, 0.5, state.widthUm, function (v) { return v.toFixed(1) + ' µm'; }, function (v) { state.widthUm = v; updateLiveOnly(); });
         addSlider(tabBody, 'Nominal Thickness t', 0.3, 2.5, 0.05, state.thickUm, function (v) { return v.toFixed(2) + ' µm'; }, function (v) { state.thickUm = v; updateLiveOnly(); });
+        addSlider(tabBody, 'Line Length L (Blech)', 2, 200, 1, state.lineLengthUm, function (v) { return Math.round(v) + ' µm'; }, function (v) { state.lineLengthUm = v; updateLiveOnly(); });
         addSlider(tabBody, 'Step Coverage %', 10, 100, 1, state.stepCovPct, function (v) { return Math.round(v) + '%'; }, function (v) { state.stepCovPct = v; updateLiveOnly(); });
         addSlider(tabBody, 'Oxide Step Angle α', 45, 88, 1, state.stepAngleDeg, function (v) { return Math.round(v) + '°'; }, function (v) { state.stepAngleDeg = v; updateLiveOnly(); });
         addSlider(tabBody, 'Base Void / Notch %', 0, 75, 1, state.voidPct, function (v) { return Math.round(v) + '%'; }, function (v) { state.voidPct = v; updateLiveOnly(); });
@@ -786,9 +938,51 @@
         addSlider(tabBody, 'Ambient Temp T', 25, 175, 5, state.tempC, function (v) { return Math.round(v) + ' °C'; }, function (v) { state.tempC = v; updateLiveOnly(); });
         addSlider(tabBody, 'Parallel W-Vias', 2, 6, 1, state.viaCount, function (v) { return v + ' vias'; }, function (v) { state.viaCount = v; updateLiveOnly(); });
 
+        // Grain Structure + JEDEC JEP122 Waveform Engine controls
+        var grainRow = el('div', 'cd3d-fa-bar');
+        grainRow.style.marginTop = '4px';
+        grainRow.appendChild(el('small', null, 'GRAIN:'));
+        ['poly', 'bamboo'].forEach(function (gm) {
+          var gb = el('button', 'cd3d-pill' + (state.grainMode === gm ? ' is-active' : ''), gm === 'poly' ? 'Polycrystalline' : 'Bamboo (2.4×)');
+          gb.type = 'button';
+          gb.addEventListener('click', function () { state.grainMode = gm; renderConsole(); });
+          grainRow.appendChild(gb);
+        });
+        tabBody.appendChild(grainRow);
+
+        var wfField = el('div', 'cd3d-field');
+        wfField.appendChild(el('span', null, 'Waveform Mode (JEDEC JEP122)'));
+        var wfSel = document.createElement('select');
+        [
+          ['dc', 'Constant DC'],
+          ['pulsed', 'Unipolar Pulsed DC (Recovery)'],
+          ['ac', 'Bipolar AC (Self-Healing)']
+        ].forEach(function (wp) {
+          var op = document.createElement('option');
+          op.value = wp[0]; op.textContent = wp[1];
+          if (state.waveformMode === wp[0]) op.selected = true;
+          wfSel.appendChild(op);
+        });
+        wfSel.addEventListener('change', function () { state.waveformMode = wfSel.value; renderConsole(); });
+        wfField.appendChild(wfSel);
+        tabBody.appendChild(wfField);
+        if (state.waveformMode === 'pulsed') {
+          addSlider(tabBody, 'Duty Cycle D', 10, 95, 5, state.dutyPct, function (v) { return Math.round(v) + '%'; }, function (v) { state.dutyPct = v; updateLiveOnly(); });
+        }
+        if (state.waveformMode !== 'dc') {
+          addSlider(tabBody, 'Frequency f', 10, 100000, 100, state.freqHz, function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz'; }, function (v) { state.freqHz = v; updateLiveOnly(); });
+        }
+
         var metricsBox = el('div', 'cd3d-metrics');
         metricsBox.id = 'cd3dMetricsGrid';
         tabBody.appendChild(metricsBox);
+
+        var stressCanvas = document.createElement('canvas');
+        stressCanvas.id = 'cd3dStressCanvas';
+        stressCanvas.className = 'cd3d-mini-canvas';
+        stressCanvas.width = 360; stressCanvas.height = 104;
+        tabBody.appendChild(stressCanvas);
+
         var pathBox = el('div', 'cd3d-bar-wrap');
         pathBox.id = 'cd3dPathBars';
         tabBody.appendChild(pathBox);
@@ -796,6 +990,79 @@
         barsBox.id = 'cd3dLayerBars';
         tabBody.appendChild(barsBox);
         updateLiveOnly();
+      } else if (state.tab === 'stats') {
+        var mc = Solver ? Solver.runMonteCarlo({
+          samples: 1000,
+          seed: state.mcSeed,
+          baseMttfHrs: m.mttfEffHrs,
+          stepCovPct: state.stepCovPct,
+          voidPct: state.voidPct,
+          tempC: state.tempC,
+          eaEv: m.metal.eaEv,
+          nExp: m.metal.nExp
+        }) : null;
+        var stCard = el('div', 'cd3d-prep-card');
+        stCard.appendChild(el('strong', null, 'Monte Carlo Reliability (1,000 Samples)'));
+        stCard.appendChild(el('p', 'cd3d-note', 'Varies step coverage (±7.5%), void % (±5%), temp (±8 °C), and log-normal grain life to fit Weibull & Log-Normal CDFs.'));
+        var reroll = el('button', 'cd3d-btn is-active', '🎲 Re-Run 1,000 Samples');
+        reroll.type = 'button';
+        reroll.style.marginTop = '6px';
+        reroll.addEventListener('click', function () { state.mcSeed = (state.mcSeed + 7919) % 999999; renderConsole(); });
+        stCard.appendChild(reroll);
+        tabBody.appendChild(stCard);
+
+        if (mc) {
+          var sGrid = el('div', 'cd3d-metrics');
+          [
+            ['t₅₀ (MTTF)', Math.round(mc.t50Hrs).toLocaleString() + ' hr'],
+            ['t₀.₁ (1000 ppm)', Math.round(mc.t01Hrs).toLocaleString() + ' hr'],
+            ['Weibull β / η', mc.weibullBeta.toFixed(2) + ' / ' + Math.round(mc.weibullEtaHrs / 1000) + 'k hr'],
+            ['FIT (10-yr)', Math.round(mc.fitRate).toLocaleString() + ' FIT']
+          ].forEach(function (kv) {
+            var b = el('div', 'cd3d-metric');
+            b.appendChild(el('small', null, kv[0]));
+            b.appendChild(el('strong', null, kv[1]));
+            sGrid.appendChild(b);
+          });
+          tabBody.appendChild(sGrid);
+
+          var cdfCan = document.createElement('canvas');
+          cdfCan.className = 'cd3d-mini-canvas';
+          cdfCan.width = 360; cdfCan.height = 175;
+          tabBody.appendChild(cdfCan);
+          var cg = cdfCan.getContext('2d');
+          if (cg) {
+            var CW = cdfCan.width, CH = cdfCan.height;
+            cg.fillStyle = '#060c18'; cg.fillRect(0, 0, CW, CH);
+            var padL = 34, padR = 14, padT = 22, padB = 26;
+            var pw = CW - padL - padR, ph = CH - padT - padB;
+            cg.strokeStyle = 'rgba(148,163,184,0.28)';
+            cg.strokeRect(padL, padT, pw, ph);
+            cg.fillStyle = '#bae6fd'; cg.font = 'bold 10px ui-monospace, monospace';
+            cg.fillText('Log-Normal (Cyan) vs. Weibull Fit (Amber) CDF', padL, 14);
+            // Empirical Log-Normal CDF curve
+            cg.strokeStyle = '#38bdf8'; cg.lineWidth = 2; cg.beginPath();
+            mc.curve.forEach(function (pt, idx) {
+              var x = padL + (idx / (mc.curve.length - 1)) * pw;
+              var y = padT + (1 - pt.empCdf) * ph;
+              if (idx === 0) cg.moveTo(x, y); else cg.lineTo(x, y);
+            });
+            cg.stroke();
+            // Weibull fit curve
+            cg.strokeStyle = '#fbbf24'; cg.lineWidth = 1.6; cg.setLineDash([4, 3]); cg.beginPath();
+            mc.curve.forEach(function (pt, idx) {
+              var x = padL + (idx / (mc.curve.length - 1)) * pw;
+              var y = padT + (1 - pt.weibullCdf) * ph;
+              if (idx === 0) cg.moveTo(x, y); else cg.lineTo(x, y);
+            });
+            cg.stroke(); cg.setLineDash([]);
+            cg.fillStyle = '#94a3b8'; cg.font = '9.5px ui-monospace, monospace';
+            cg.fillText('100%', 3, padT + 6);
+            cg.fillText('0%', 12, padT + ph);
+            cg.fillText(Math.round(mc.curve[0].tHrs) + ' hr', padL, CH - 8);
+            cg.fillText(Math.round(mc.curve[mc.curve.length - 1].tHrs).toLocaleString() + ' hr', CW - 84, CH - 8);
+          }
+        }
       } else if (state.tab === 'stack') {
         tabBody.appendChild(el('p', 'cd3d-note', 'Toggle any layer (including Bond Wire & Package) to inspect internal vias, barrier liners, CMOS wells, and dielectric steps.'));
         var extraLayers = [{ id: 'bondwire', name: '1 mil Au Bond Wire & Ball', thicknessUm: 25.4, material: '99.99% Au Wire / Al Pad', process: 'Thermosonic ball/wedge bond', dpaNote: 'Current enters M3 pad here and fans out vertically through W vias.' }];
@@ -817,6 +1084,94 @@
           tabBody.appendChild(card);
         });
       } else {
+        // Interactive MIL-STD-883 TM 2018 Blind Field-Failure Forensic Lab (Item #10)
+        if (Data.FORENSIC_CASES && Data.FORENSIC_CASES.length) {
+          var fCard = el('div', 'cd3d-prep-card');
+          fCard.appendChild(el('strong', null, '🕵️ Blind TM 2018 Forensic Lab'));
+          var fBtns = el('div', 'cd3d-tut-nav');
+          var loadBlindBtn = el('button', 'cd3d-btn is-active', 'Load Blind Die');
+          loadBlindBtn.type = 'button';
+          loadBlindBtn.addEventListener('click', function () {
+            state.blindCaseIdx = (state.blindCaseIdx + 1) % Data.FORENSIC_CASES.length;
+            var fc = Data.FORENSIC_CASES[state.blindCaseIdx];
+            state.metalId = fc.metalId;
+            state.thickUm = fc.thickUm;
+            state.stepCovPct = fc.stepCovPct;
+            state.stepAngleDeg = fc.stepAngleDeg;
+            state.voidPct = fc.voidPct;
+            state.emAgePct = fc.emAgePct;
+            state.currentMa = fc.currentMa;
+            state.faultType = fc.faultType;
+            state.viewMode = 'cross';
+            state.faMode = 'se';
+            state.showCalipers = true;
+            state.forensicResult = null;
+            Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === 'se'); });
+            calBtn.classList.add('is-active');
+            syncViewBtns();
+            setCamPreset('cross');
+            renderConsole();
+          });
+          var expJsonBtn = el('button', 'cd3d-btn', 'Export JSON Report');
+          expJsonBtn.type = 'button';
+          expJsonBtn.addEventListener('click', function () {
+            var report = {
+              standard: 'MIL-STD-883 TM 2018 / JEDEC JEP122',
+              timestamp: new Date().toISOString(),
+              activeMetal: m.metal.name,
+              stepCoveragePct: state.stepCovPct,
+              peakJ_MAcm2: Number(m.jPeakMA.toFixed(3)),
+              deltaT_C: Number(m.deltaT.toFixed(2)),
+              blechImmortal: Boolean(m.blech && m.blech.immortal),
+              linerShunted: Boolean(m.linerShunted),
+              thermalRunaway: Boolean(m.thermalRunaway),
+              overallVerdict: m.overallStatus,
+              forensicGrade: state.forensicResult || 'not_attempted'
+            };
+            var blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = 'dpa-tm2018-compliance-report.json'; a.click();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          });
+          fBtns.appendChild(loadBlindBtn);
+          fBtns.appendChild(expJsonBtn);
+          fCard.appendChild(fBtns);
+
+          if (state.blindCaseIdx >= 0) {
+            var curFc = Data.FORENSIC_CASES[state.blindCaseIdx];
+            fCard.appendChild(el('p', 'cd3d-note', 'Active Sample: ' + curFc.lot + ' — Drag the calipers on the SE SEM cross-section above, then classify root cause & verdict:'));
+            var fSelRow = el('div', 'cd3d-forensic-grid');
+            var cSel = document.createElement('select');
+            ['Step Shadowing', 'EM Void', 'EOS', 'Keyhole Void'].forEach(function (nm) {
+              var op = document.createElement('option'); op.value = nm; op.textContent = nm;
+              if (state.forensicCause === nm) op.selected = true;
+              cSel.appendChild(op);
+            });
+            cSel.addEventListener('change', function () { state.forensicCause = cSel.value; });
+            var vSel = document.createElement('select');
+            ['PASS', 'MARGINAL', 'REJECT'].forEach(function (nm) {
+              var op = document.createElement('option'); op.value = nm; op.textContent = nm;
+              if (state.forensicVerdict === nm) op.selected = true;
+              vSel.appendChild(op);
+            });
+            vSel.addEventListener('change', function () { state.forensicVerdict = vSel.value; });
+            fSelRow.appendChild(cSel);
+            fSelRow.appendChild(vSel);
+            fCard.appendChild(fSelRow);
+            var gradeBtn = el('button', 'cd3d-btn is-active', 'Submit Diagnosis');
+            gradeBtn.type = 'button';
+            gradeBtn.addEventListener('click', function () {
+              var ok = (state.forensicCause === curFc.cause && state.forensicVerdict === curFc.verdict);
+              state.forensicResult = (ok ? '✓ PASS — ' : '✕ RETRY — ') + 'Truth: ' + curFc.cause + ' / ' + curFc.verdict + '. ' + curFc.hint;
+              renderConsole();
+            });
+            fCard.appendChild(gradeBtn);
+            if (state.forensicResult) fCard.appendChild(el('p', 'cd3d-note', state.forensicResult));
+          }
+          tabBody.appendChild(fCard);
+        }
+
         // Interactive DPA Sample-Prep Walkthrough (Item #9)
         if (Data.DPA_STAGE_MODES && Data.DPA_STAGE_MODES.length) {
           var dCard = el('div', 'cd3d-prep-card');
@@ -910,18 +1265,44 @@
       if (mg) {
         mg.replaceChildren();
         [
-          ['Peak J (M2 Step)', m.jPeakMA.toFixed(2) + ' MA/cm²'],
-          ['Nominal J', m.jNomMA.toFixed(2) + ' MA/cm²'],
-          ['Joule ΔT', '+' + m.deltaT.toFixed(1) + ' °C'],
-          ['Resistance R/R₀', m.rRatio.toFixed(2) + '× (' + Math.round(m.effectiveVoidPct) + '% void)'],
-          ['Life Loss', (m.lifeDegradeX >= 100 ? Math.round(m.lifeDegradeX) : m.lifeDegradeX.toFixed(1)) + '× faster'],
-          ['Current / Via', m.iPerViaMa.toFixed(1) + ' mA (' + m.viaEff + ' eff)']
+          ['Peak J (PDE)', m.jPeakMA.toFixed(2) + ' MA/cm²'],
+          ['J_avg / J_rms', (m.waveform ? m.waveform.jAvgMA : m.jNomMA).toFixed(2) + ' / ' + (m.waveform ? m.waveform.jRmsMA : m.jNomMA).toFixed(2)],
+          ['T_max / ΔT', Math.round(m.tMaxC || (state.tempC + m.deltaT)) + '°C (+' + m.deltaT.toFixed(0) + '°)'],
+          ['R/R₀ & Void', m.rRatio.toFixed(2) + '× (' + Math.round(m.effectiveVoidPct) + '%)'],
+          ['Blech jL', m.blech ? (Math.round(m.blech.jLAcm) + (m.blech.immortal ? ' ✓' : ' A/cm')) : '—'],
+          ['JEP122 Rec.', (m.waveform ? m.waveform.recoveryFactor.toFixed(1) : '1.0') + '× life']
         ].forEach(function (kv) {
           var box = el('div', 'cd3d-metric');
           box.appendChild(el('small', null, kv[0]));
           box.appendChild(el('strong', null, kv[1]));
           mg.appendChild(box);
         });
+      }
+      var sc = document.getElementById('cd3dStressCanvas');
+      if (sc && m.blech && m.blech.profile && m.blech.profile.length) {
+        var sg = sc.getContext('2d');
+        if (sg) {
+          var SW = sc.width, SH = sc.height;
+          sg.fillStyle = '#060c18'; sg.fillRect(0, 0, SW, SH);
+          var midY = SH * 0.56;
+          sg.strokeStyle = 'rgba(148,163,184,0.3)';
+          sg.beginPath(); sg.moveTo(26, midY); sg.lineTo(SW - 14, midY); sg.stroke();
+          var prof = m.blech.profile;
+          var sMax = Math.max(100, m.blech.stressMaxMPa);
+          var grad = sg.createLinearGradient(26, 0, SW - 14, 0);
+          grad.addColorStop(0, '#fb7185'); grad.addColorStop(0.5, '#cbd5e1'); grad.addColorStop(1, '#38bdf8');
+          sg.strokeStyle = grad; sg.lineWidth = 2.2; sg.beginPath();
+          prof.forEach(function (pt, i) {
+            var x = 26 + pt.xFrac * (SW - 40);
+            var y = midY - (pt.stressMPa / sMax) * (SH * 0.34);
+            if (i === 0) sg.moveTo(x, y); else sg.lineTo(x, y);
+          });
+          sg.stroke();
+          sg.fillStyle = '#bae6fd'; sg.font = 'bold 9.5px ui-monospace, monospace';
+          sg.fillText('Hydrostatic Stress σ(x): Cathode (Tensile −) → Anode (Comp. +)', 10, 14);
+          sg.fillStyle = '#fb7185'; sg.fillText('−' + Math.round(sMax) + ' MPa', 26, SH - 7);
+          sg.fillStyle = '#38bdf8'; sg.fillText('+' + Math.round(sMax) + ' MPa', SW - 76, 30);
+        }
       }
       var pb = document.getElementById('cd3dPathBars');
       if (pb && m.pathStages) {
@@ -971,8 +1352,24 @@
       drag.sx = e.clientX; drag.sy = e.clientY; drag.moved = 0;
     });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    canvas.addEventListener('mouseleave', function () { state.hoverProbe = null; });
     root.addEventListener('mousemove', function (e) {
-      if (!drag.on) return;
+      if (!drag.on) {
+        if (e.target === canvas && glRenderer && typeof glRenderer.hitTestAnchor === 'function') {
+          var rect = canvas.getBoundingClientRect();
+          var hx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
+          var hy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
+          var hHit = glRenderer.hitTestAnchor(hx, hy, canvas.width, canvas.height, state);
+          if (hHit) {
+            var hm = Data.computeMetrics(state);
+            var sp = (hm.probeSpecs && hm.probeSpecs[hHit.id]) || { jMA: hm.jPeakMA, dT: hm.deltaT };
+            state.hoverProbe = { label: hHit.text, wx: hHit.x, wy: hHit.y, wz: hHit.z, sx: hx, sy: hy, jMA: sp.jMA, dT: sp.dT };
+          } else {
+            state.hoverProbe = null;
+          }
+        }
+        return;
+      }
       var dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
       drag.moved += Math.abs(dx) + Math.abs(dy);
       drag.lx = e.clientX; drag.ly = e.clientY;

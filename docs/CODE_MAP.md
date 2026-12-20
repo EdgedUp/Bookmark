@@ -12,8 +12,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### csam-3d-lab.html (36 lines)
 - L33:main#csam3dRoot
 
-### current-density-3d-lab.html (38 lines)
-- L35:main#cd3dRoot
+### current-density-3d-lab.html (39 lines)
+- L36:main#cd3dRoot
 
 ### DLA MilSpec Finder.html (2769 lines)
 - L65:#labsMenuDropdown, L102:main#appLayout, L316:#recentDocsBar, L322:#panel-search, L372:#panel-standards, L373:#ipc-library-panel
@@ -89,16 +89,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (1030 lines)
-- L14:el, L21:init, L76:setCamPreset, L83:applyExample, L135:syncViewBtns, L311:syncLayerPills, L346:statusClass
-- L350:updateProbeCard, L391:drawHudOverlay, L487:drawCrossSection, L630:updateHud, L641:addSlider, L659:renderConsole, L889:applyTutStep
-- L904:updateLiveOnly, L1014:frame
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (861 lines)
+### DLA MilSpec Finder_files/current-density-3d-engine.js (1427 lines)
+- L15:el, L22:init, L92:setCamPreset, L99:applyExample, L151:syncViewBtns, L327:syncLayerPills, L414:statusClass
+- L418:updateProbeCard, L459:drawHudOverlay, L571:drawCrossSection, L772:updateHud, L791:addSlider, L809:renderConsole, L1244:applyTutStep
+- L1259:updateLiveOnly, L1411:frame
+### DLA MilSpec Finder_files/current-density-3d-solver.js (448 lines)
+- L20:clamp, L24:seededRand, L33:boxMuller, L43:computeWaveform, L78:computeBlechAndStress, L116:solve2DElectroThermal, L364:runMonteCarlo
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (928 lines)
 - L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
 - L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createMetalGrainBump, L189:createDieTopTexture, L233:createRenderer
 - L318:trackMat, L319:trackTex, L320:clearGroup, L328:addLayerGroup, L335:box, L345:buildConformalShape, L365:buildStack
-- L675:applyExplodeAndVis, L686:layerY, L691:updateParticles, L737:applyCam, L752:buildKeyFor, L763:render, L804:projectWorld
-- L810:getLabelAnchors, L827:hitTestAnchor, L841:dispose
+- L739:applyExplodeAndVis, L750:layerY, L755:updateParticles, L802:applyCam, L817:buildKeyFor, L830:render, L871:projectWorld
+- L877:getLabelAnchors, L894:hitTestAnchor, L908:dispose
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
 - L37:estimateCurrentBound, L164:clamp, L168:roundTo, L173:getAlloyById, L180:getStepTypeById, L187:computeThinningMetalMetrics, L329:buildMrbRationaleMarkdown
 - L354:buildDpaMetalPdfBytes, L382:addLine, L525:el, L532:svgEl, L543:appendRich, L569:svgRichText, L591:richSpan
