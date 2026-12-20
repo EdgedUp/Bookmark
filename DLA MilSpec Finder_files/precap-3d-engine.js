@@ -777,7 +777,8 @@
       };
     }
     try {
-      if (root.localStorage && root.localStorage.getItem(RENDER_MODE_KEY) === 'webgl' && webglAvailable) {
+      var savedMode = root.localStorage ? root.localStorage.getItem(RENDER_MODE_KEY) : null;
+      if (webglAvailable && savedMode !== '2d') {
         setWebglMode(true);
       }
     } catch (_e) { /* ignore storage errors */ }
