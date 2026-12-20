@@ -353,44 +353,121 @@
     }
 
     function addBondWire(parent, p0, p1, archH, wireType, dType, wireIdx) {
-      if (dType === 'missing_lifted_wire') return;
-      var wMat = wireType === 'al' ? mat.alWire : mat.goldWire;
+      var isAl = wireType === 'al';
+      var wMat = isAl ? mat.alWire : mat.goldWire;
       var padMat = mat.alPad;
-      // Bond pad
-      addBox(parent, p0.x - 3.8, p0.y - 3.8, p0.z - 0.1, p0.x + 3.8, p0.y + 3.8, p0.z + 0.25, padMat, false, true);
-      // Ball / wedge bond
+      // Outer Al metallization + recessed passivation window frame
+      addBox(parent, p0.x - 4.1, p0.y - 4.1, p0.z - 0.1, p0.x + 4.1, p0.y + 4.1, p0.z + 0.12, mat.dieBody, false, true);
+      addBox(parent, p0.x - 3.2, p0.y - 3.2, p0.z + 0.08, p0.x + 3.2, p0.y + 3.2, p0.z + 0.25, padMat, false, true);
+
+      // Gold landing post finger
+      var dirX = p1.x - p0.x;
+      var dirY = p1.y - p0.y;
+      var dLen = Math.max(1, Math.hypot(dirX, dirY));
+      var uX = dirX / dLen;
+      var uY = dirY / dLen;
+      var outX = Math.abs(p1.x) > Math.abs(p1.y) ? (p1.x > 0 ? p1.x + 28 : p1.x - 28) : p1.x;
+      var outY = Math.abs(p1.y) >= Math.abs(p1.x) ? (p1.y > 0 ? p1.y + 28 : p1.y - 28) : p1.y;
+      addBox(parent, Math.min(p1.x, outX) - 2, Math.min(p1.y, outY) - 2, p1.z - 0.15, Math.max(p1.x, outX) + 2, Math.max(p1.y, outY) + 2, p1.z + 0.35, mat.gold, false, true);
+
+      // Ball / wedge bond with IMC halo & capillary chamfer torus collar
       var isSquash = dType === 'ball_oversquash';
       var isOff = dType === 'ball_offpad';
       var bx = p0.x + (isOff ? 2.8 : 0);
       var by = p0.y + (isOff ? 2.2 : 0);
-      var bR = isSquash ? 3.2 : 2.1;
-      var bH = isSquash ? 0.55 : 0.9;
-      var ball = new THREE.Mesh(new THREE.SphereGeometry(bR, 16, 12), wMat);
-      ball.scale.set(1, bH, 1);
-      ball.position.set(bx, p0.z + bR * bH * 0.5, by);
-      ball.castShadow = true;
-      parent.add(ball);
+      var bR = isSquash ? 3.2 : 2.15;
+      var bH = isSquash ? 0.48 : 0.88;
 
-      // Smooth 3D Bezier wire loop tube
+      if (!isAl) {
+        var imc = new THREE.Mesh(new THREE.CylinderGeometry(bR * 1.18, bR * 1.22, 0.08, 24), mat.bleedResin);
+        imc.position.set(bx, p0.z + 0.24, by);
+        parent.add(imc);
+        var ball = new THREE.Mesh(new THREE.SphereGeometry(bR, 24, 16), wMat);
+        ball.scale.set(1, bH, 1);
+        ball.position.set(bx, p0.z + bR * bH * 0.48 + 0.18, by);
+        ball.castShadow = true;
+        ball.receiveShadow = true;
+        parent.add(ball);
+        // Capillary chamfer ring collar
+        var collar = new THREE.Mesh(new THREE.TorusGeometry(bR * 0.62, 0.22, 10, 24), mat.gold);
+        collar.rotation.x = Math.PI * 0.5;
+        collar.position.set(bx, p0.z + bR * bH * 0.82 + 0.18, by);
+        parent.add(collar);
+      } else {
+        var wedge = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.6, 0.75, 16), wMat);
+        wedge.scale.set(1.8, 1, 0.9);
+        wedge.rotation.y = -Math.atan2(dirY, dirX);
+        wedge.position.set(bx, p0.z + 0.45, by);
+        wedge.castShadow = true;
+        parent.add(wedge);
+      }
+
+      // Smooth 40x14 3D Bezier wire loop tube with authentic HAZ vertical exit
+      var wireRadius = isAl ? 0.92 : 0.70;
+      if (dType === 'missing_lifted_wire') {
+        var stubCurve = new THREE.CubicBezierCurve3(
+          w2t(bx, by, p0.z + 1.1),
+          w2t(bx + uX * 4, by + uY * 4, p0.z + 12.5),
+          w2t(bx + uX * 14, by + uY * 14, p0.z + 13.0),
+          w2t(bx + uX * 22, by + uY * 22, p0.z + 6.5)
+        );
+        var stubTube = new THREE.Mesh(new THREE.TubeGeometry(stubCurve, 28, wireRadius * 0.94, 12, false), wMat);
+        stubTube.castShadow = true;
+        parent.add(stubTube);
+        return;
+      }
+
       var hMod = dType === 'sagging_loop' ? archH * 0.28 : (dType === 'excessive_loop_height' ? archH * 1.65 : archH);
       var crossOff = dType === 'crossing_wires' ? (wireIdx % 2 === 0 ? 14 : -14) : 0;
       var mx = (bx + p1.x) * 0.5 + crossOff * 0.35;
       var my = (by + p1.y) * 0.5 + crossOff * 0.35;
-      var curve = new THREE.CubicBezierCurve3(
-        w2t(bx, by, p0.z + 1.0),
-        w2t(bx + (mx - bx) * 0.35, by + (my - by) * 0.35, Math.max(p0.z, p1.z) + hMod),
-        w2t(p1.x + (mx - p1.x) * 0.45, p1.y + (my - p1.y) * 0.45, Math.max(p0.z, p1.z) + hMod * 0.85),
-        w2t(p1.x, p1.y, p1.z + 0.5)
+      var loopCurve = new THREE.CubicBezierCurve3(
+        w2t(bx, by, p0.z + 1.25),
+        w2t(bx + (isAl ? uX * 8 : 0), by + (isAl ? uY * 8 : 0), Math.max(p0.z, p1.z) + hMod * (isAl ? 0.85 : 1.08)),
+        w2t(p1.x + (mx - p1.x) * 0.42, p1.y + (my - p1.y) * 0.42, Math.max(p0.z, p1.z) + hMod * 0.82),
+        w2t(p1.x, p1.y, p1.z + 0.55)
       );
-      var wireRadius = wireType === 'al' ? 0.95 : 0.72;
-      var tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, wireRadius, 10, false), wMat);
+      var tube = new THREE.Mesh(new THREE.TubeGeometry(loopCurve, 40, wireRadius, 14, false), wMat);
       tube.castShadow = true;
+      tube.receiveShadow = true;
       parent.add(tube);
 
-      // Gold landing post finger
-      var outX = Math.abs(p1.x) > Math.abs(p1.y) ? (p1.x > 0 ? p1.x + 28 : p1.x - 28) : p1.x;
-      var outY = Math.abs(p1.y) >= Math.abs(p1.x) ? (p1.y > 0 ? p1.y + 28 : p1.y - 28) : p1.y;
-      addBox(parent, Math.min(p1.x, outX) - 2, Math.min(p1.y, outY) - 2, p1.z - 0.15, Math.max(p1.x, outX) + 2, Math.max(p1.y, outY) + 2, p1.z + 0.35, mat.gold, false, true);
+      // Flattened crescent/fishtail stitch bond at landing post
+      var stitch = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, 0.52, 18), wMat);
+      stitch.scale.set(1.6, 1, 0.88);
+      stitch.rotation.y = -Math.atan2(dirY, dirX);
+      stitch.position.set(p1.x, p1.z + 0.52, p1.y);
+      stitch.castShadow = true;
+      parent.add(stitch);
+
+      if (dType === 'wedge_heel_crack') {
+        var crack = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.85, 2.6), mat.defectDark);
+        crack.rotation.y = -Math.atan2(dirY, dirX);
+        crack.position.set(p1.x - uX * 1.4, p1.z + 0.72, p1.y - uY * 1.4);
+        parent.add(crack);
+      }
+
+      // Real 3D curved cylindrical pigtail wire tail (dramatic whip when long_pigtail!)
+      var isLong = dType === 'long_pigtail';
+      var perpX = -uY;
+      var perpY = uX;
+      var sideSign = ((p1.x * 0.17 + p1.y * 0.31) % 1) > 0 ? 1 : -1;
+      var tailLen = isLong ? 11.5 : 2.1;
+      var tailRise = isLong ? 4.4 : 0.72;
+      var tailCurve = new THREE.CubicBezierCurve3(
+        w2t(p1.x + uX * 0.9, p1.y + uY * 0.9, p1.z + 0.56),
+        w2t(p1.x + uX * (tailLen * 0.38) + perpX * (isLong ? 2.8 * sideSign : 0.1), p1.y + uY * (tailLen * 0.38) + perpY * (isLong ? 2.8 * sideSign : 0.1), p1.z + 0.56 + tailRise * 0.48),
+        w2t(p1.x + uX * (tailLen * 0.74) - perpX * (isLong ? 2.1 * sideSign : 0), p1.y + uY * (tailLen * 0.74) - perpY * (isLong ? 2.1 * sideSign : 0), p1.z + 0.56 + tailRise * 0.92),
+        w2t(p1.x + uX * tailLen + perpX * (isLong ? 0.9 * sideSign : 0), p1.y + uY * tailLen + perpY * (isLong ? 0.9 * sideSign : 0), p1.z + 0.56 + tailRise)
+      );
+      var tailTube = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, isLong ? 24 : 8, wireRadius * (isLong ? 0.86 : 0.78), 10, false), wMat);
+      tailTube.castShadow = true;
+      parent.add(tailTube);
+      // Bright sheared chisel tip bead
+      var tipEnd = tailCurve.getPoint(1);
+      var tipCap = new THREE.Mesh(new THREE.SphereGeometry(wireRadius * (isLong ? 0.82 : 0.70), 10, 8), wMat);
+      tipCap.position.copy(tipEnd);
+      parent.add(tipCap);
     }
 
     function addDefectsGlobal(parent, dMap) {
@@ -509,7 +586,7 @@
         var pairs = Data.getCommodityBondPairs(comm, unit.hybridConfigId);
         pairs.forEach(function (pair) {
           var dType = null;
-          ['ball_oversquash', 'ball_offpad', 'sagging_loop', 'crossing_wires', 'missing_lifted_wire', 'excessive_loop_height'].forEach(function (k) {
+          ['ball_oversquash', 'ball_offpad', 'long_pigtail', 'wedge_heel_crack', 'sagging_loop', 'crossing_wires', 'missing_lifted_wire', 'excessive_loop_height'].forEach(function (k) {
             if (dMap[k] && dMap[k].targetIdx === pair.idx) dType = k;
           });
           addBondWire(unitGroup, pair.pad, pair.post, 16, pair.wireType || 'au', dType, pair.idx);

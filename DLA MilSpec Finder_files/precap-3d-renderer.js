@@ -688,9 +688,13 @@
     function drawSubstrateLandingPad(ctx, post, wireType, defectType, padDirX, padDirY, w, h, bondVar, subTier, isCircularPost) {
       var bv = bondVar || {};
       var st = subTier || getUnitSubtlety();
+      var lv = getLightVec();
+      var cTex = getMicroTextures(ctx);
       if (isCircularPost) {
-        fillMetallicPoly(ctx, projectEllipse3D(post.x, post.y, post.z, 3.85, 3.85, 18, w, h), '#a16207', '#fef08a', '#713f12', 0.85);
-        fillMetallicPoly(ctx, projectEllipse3D(post.x, post.y, post.z + 0.06, 3.05, 3.05, 16, w, h), '#ca8a04', '#fef9c3', '#854d0e', 0.75);
+        fillMetallicPoly(ctx, projectEllipse3D(post.x, post.y, post.z, 3.85, 3.85, 22, w, h), '#a16207', '#fef08a', '#713f12', 0.85);
+        var cInPts = projectEllipse3D(post.x, post.y, post.z + 0.06, 3.05, 3.05, 20, w, h);
+        fillMetallicPoly(ctx, cInPts, '#ca8a04', '#fef9c3', '#854d0e', 0.72);
+        if (cTex && cTex.dieMetal) drawPoly(ctx, cInPts, cTex.dieMetal, null, 0);
       } else {
         var ps = 7.8;
         // Outer Ni/Au pad chamfered base + gleaming brushed Au top plating
@@ -698,55 +702,176 @@
         var p2 = project(post.x + ps * 0.5, post.y - ps * 0.5, post.z, w, h);
         var p3 = project(post.x + ps * 0.5, post.y + ps * 0.5, post.z, w, h);
         var p4 = project(post.x - ps * 0.5, post.y + ps * 0.5, post.z, w, h);
-        fillMetallicPoly(ctx, [p1, p2, p3, p4], '#a16207', '#fef08a', '#713f12', 0.9);
+        fillMetallicPoly(ctx, [p1, p2, p3, p4], '#a16207', '#fef08a', '#713f12', 0.85);
         var ip = 6.2;
-        var i1 = project(post.x - ip * 0.5, post.y - ip * 0.5, post.z + 0.06, w, h);
-        var i2 = project(post.x + ip * 0.5, post.y - ip * 0.5, post.z + 0.06, w, h);
-        var i3 = project(post.x + ip * 0.5, post.y + ip * 0.5, post.z + 0.06, w, h);
-        var i4 = project(post.x - ip * 0.5, post.y + ip * 0.5, post.z + 0.06, w, h);
-        fillMetallicPoly(ctx, [i1, i2, i3, i4], '#ca8a04', '#fef9c3', '#854d0e', 0.85);
+        var iPts = [
+          project(post.x - ip * 0.5, post.y - ip * 0.5, post.z + 0.06, w, h),
+          project(post.x + ip * 0.5, post.y - ip * 0.5, post.z + 0.06, w, h),
+          project(post.x + ip * 0.5, post.y + ip * 0.5, post.z + 0.06, w, h),
+          project(post.x - ip * 0.5, post.y + ip * 0.5, post.z + 0.06, w, h)
+        ];
+        fillMetallicPoly(ctx, iPts, '#ca8a04', '#fef9c3', '#854d0e', 0.75);
+        if (cTex && cTex.dieMetal) drawPoly(ctx, iPts, cTex.dieMetal, null, 0);
+        // Subtle chamfered specular lip facing ring light
+        drawLine3D(ctx, post.x - ip * 0.5, post.y - ip * 0.5, post.z + 0.09, post.x + ip * 0.5, post.y - ip * 0.5, post.z + 0.09, 'rgba(255, 251, 235, 0.45)', 0.5, w, h);
       }
 
       var sx = post.x + (bv.stitchOffX || 0);
       var sy = post.y + (bv.stitchOffY || 0);
       var ang = Math.atan2(padDirY, padDirX);
+      var cA = Math.cos(ang), sA = Math.sin(ang);
+      var nX = -sA, nY = cA;
 
       if (defectType === 'bond_on_die_mount') {
-        var mTex = getMicroTextures(ctx);
         drawOrganicBlob3D(ctx, sx + 0.6, sy + 0.4, post.z + 0.09, 2.9, 2.2, sx + sy, 'rgba(155, 108, 44, 0.28)', null, null, w, h);
-        drawOrganicBlob3D(ctx, sx + 0.4, sy + 0.2, post.z + 0.14, 2.35, 1.75, sx * 0.7 + sy, mTex.epoxy || '#98a2b0', 'rgba(248, 250, 252, 0.22)', 'rgba(71, 85, 105, 0.55)', w, h);
+        drawOrganicBlob3D(ctx, sx + 0.4, sy + 0.2, post.z + 0.14, 2.35, 1.75, sx * 0.7 + sy, cTex.epoxy || '#98a2b0', 'rgba(248, 250, 252, 0.22)', 'rgba(71, 85, 105, 0.55)', w, h);
       }
 
-      // True 3D perspective crescent/fishtail stitch & ultrasonic wedge footprint
+      // Sculpted 3D perspective crescent / fishtail stitch & ultrasonic wedge footprint
       if (defectType !== 'missing_lifted_wire') {
+        var isAl = wireType === 'al';
         var stitchZ = post.z + 0.28;
-        // Soft contact shadow beneath stitch
-        drawPoly(ctx, projectOrientedEllipse3D(sx + 0.3, sy + 0.35, post.z + 0.12, 2.75, 1.55, ang, 14, w, h), 'rgba(2, 6, 23, 0.24)', null, 0);
+        // Soft directional contact shadow beneath stitch
+        drawPoly(ctx, projectOrientedEllipse3D(sx - lv.x * 0.45, sy - lv.y * 0.45, post.z + 0.11, 2.95, 1.62, ang, 18, w, h), 'rgba(2, 6, 23, 0.28)', null, 0);
 
         if (defectType === 'bad_compound_bond') {
-          // Illegal bimetallic / <75% overlap compound bond: Al wedge base + misaligned Au security ball
-          fillMetallicPoly(ctx, projectOrientedEllipse3D(sx, sy, stitchZ, 2.7, 1.5, ang, 16, w, h), '#cbd5e1', '#f8fafc', '#334155', 0.85);
+          fillMetallicPoly(ctx, projectOrientedEllipse3D(sx, sy, stitchZ, 2.75, 1.55, ang, 18, w, h), '#cbd5e1', '#f8fafc', '#334155', 0.8);
           drawDome3D(ctx, sx + 1.55, sy - 1.15, stitchZ + 0.15, 2.0, 2.0, 1.4, '#ca8a04', '#fef08a', '#713f12', w, h);
         } else if (defectType === 'xaxis_skidded_crescent') {
-          // Skidded X-axis (3-to-9) crescent: smeared laterally perpendicular to wire axis
-          fillMetallicPoly(ctx, projectOrientedEllipse3D(sx + 0.6, sy + 0.3, stitchZ, 3.1, 1.15, ang + Math.PI * 0.5, 16, w, h), '#f59e0b', '#fef08a', '#92400e', 0.85);
+          fillMetallicPoly(ctx, projectOrientedEllipse3D(sx + 0.6, sy + 0.3, stitchZ, 3.15, 1.18, ang + Math.PI * 0.5, 18, w, h), '#d97706', '#fef08a', '#713f12', 0.8);
+          drawLine3D(ctx, sx + 0.6 - cA * 1.4, sy + 0.3 - sA * 1.4, stitchZ + 0.08, sx + 0.6 + cA * 1.4, sy + 0.3 + sA * 1.4, stitchZ + 0.08, 'rgba(15, 23, 42, 0.45)', 0.65, w, h);
         } else {
-          var isAl = wireType === 'al';
-          var stCol = isAl ? '#e2e8f0' : '#facc15';
+          // 22-vertex sculpted fishtail/crescent silhouette: narrow compressed heel -> flared squash bulge
+          var fishPts = [];
+          for (var fi = 0; fi < 22; fi += 1) {
+            var fa = (fi / 22) * Math.PI * 2;
+            var ux = Math.cos(fa);
+            var uy = Math.sin(fa);
+            // Taper heel side (ux < 0) slightly; flare trailing crescent lobes (ux > 0)
+            var flare = ux > 0 ? (1 + 0.24 * Math.pow(ux, 0.7)) : (1 - 0.18 * (-ux));
+            var indent = ux > 0.65 ? (1 - 0.18 * (1 - Math.abs(uy))) : 1;
+            var lx = ux * 2.72 * indent;
+            var ly = uy * 1.48 * flare;
+            fishPts.push(project(sx + lx * cA - ly * sA, sy + lx * sA + ly * cA, stitchZ, w, h));
+          }
+          var stCol = isAl ? '#cbd5e1' : '#eab308';
           var stHi = isAl ? '#ffffff' : '#fef9c3';
-          var stEdge = isAl ? '#475569' : '#713f12';
-          fillMetallicPoly(ctx, projectOrientedEllipse3D(sx, sy, stitchZ, 2.65, 1.45, ang, 16, w, h), stCol, stHi, stEdge, 0.9);
-          // Capillary crescent / ultrasonic tool impression arc
-          var nx = -Math.sin(ang);
-          var ny = Math.cos(ang);
-          drawLine3D(ctx, sx - nx * 1.1, sy - ny * 1.1, stitchZ + 0.08, sx + nx * 1.1, sy + ny * 1.1, stitchZ + 0.08, 'rgba(15, 23, 42, 0.48)', 0.75, w, h);
+          var stEdge = isAl ? '#334155' : '#713f12';
+          fillMetallicPoly(ctx, fishPts, stCol, stHi, stEdge, 0.75);
+          // Raised squash crown highlight + recessed capillary crescent arc shadow
+          drawPoly(ctx, projectOrientedEllipse3D(sx + cA * 0.45, sy + sA * 0.45, stitchZ + 0.08, 1.55, 0.92, ang, 14, w, h), null, isAl ? 'rgba(255,255,255,0.52)' : 'rgba(254,249,195,0.58)', 0.55);
+          // Curved capillary knife-edge crescent impression (not a flat straight line)
+          ctx.save();
+          ctx.beginPath();
+          for (var ci = -5; ci <= 5; ci += 1) {
+            var cf = ci / 5;
+            var cp = project(sx + nX * (cf * 1.25) + cA * (0.28 - cf * cf * 0.55), sy + nY * (cf * 1.25) + sA * (0.28 - cf * cf * 0.55), stitchZ + 0.10, w, h);
+            if (ci === -5) ctx.moveTo(cp.x, cp.y);
+            else ctx.lineTo(cp.x, cp.y);
+          }
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.56)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.40)';
+          ctx.lineWidth = 0.35;
+          ctx.stroke();
+          ctx.restore();
         }
 
-        // Natural short acceptable tail (1.2-2.8 units) on healthy stitches; excessive tail when long_pigtail
+        // Photorealistic curved 3D cylindrical pigtail wire rendered via drawWireTubeSegment
+        var isLong = defectType === 'long_pigtail';
         var len = Math.max(1, Math.hypot(padDirX, padDirY));
-        var tail = defectType === 'long_pigtail' ? st.pigtailLen : (bv.tailLen || 1.6);
-        var tailZ = defectType === 'long_pigtail' ? (post.z + 2.4) : (post.z + 0.52);
-        drawLine3D(ctx, sx, sy, post.z + 0.36, sx + (padDirX / len) * tail, sy + (padDirY / len) * tail, tailZ, wireType === 'al' ? '#e2e8f0' : '#fbbf24', wireType === 'al' ? 1.3 : 1.05, w, h);
+        var dxU = padDirX / len;
+        var dyU = padDirY / len;
+        var pPerpX = -dyU;
+        var pPerpY = dxU;
+        var tailLen = isLong ? Math.max(9.2, (st.pigtailLen || 7.4) * 1.38) : (bv.tailLen || 1.65);
+        var tailSegs = isLong ? 16 : 6;
+        var seedOff = ((post.x * 0.13 + post.y * 0.29) % 1) > 0 ? 1 : -1;
+        var tailWorld = [];
+        var tailProj = [];
+        var tailShad = [];
+
+        for (var ti = 0; ti <= tailSegs; ti += 1) {
+          var t = ti / tailSegs;
+          var fwd = t * tailLen;
+          // Natural S-curve whip/curl on excessive pigtails; gentle stub lift on healthy tails
+          var lat = isLong
+            ? (Math.sin(t * Math.PI * 1.35) * 2.6 * seedOff + Math.pow(t, 2.2) * 1.8 * (-seedOff))
+            : (Math.sin(t * Math.PI * 0.8) * 0.18 * seedOff);
+          var tz = isLong
+            ? (post.z + 0.34 + Math.pow(t, 0.78) * 3.8 + Math.sin(t * Math.PI * 1.6) * 0.85)
+            : (post.z + 0.34 + Math.pow(t, 0.9) * 0.52);
+          var wx = sx + dxU * (0.9 + fwd) + pPerpX * lat;
+          var wy = sy + dyU * (0.9 + fwd) + pPerpY * lat;
+          tailWorld.push({ x: wx, y: wy, z: tz });
+          tailProj.push(project(wx, wy, tz, w, h));
+          var hAbv = Math.max(0.05, tz - post.z);
+          tailShad.push(project(wx - lv.x * hAbv * 0.38, wy - lv.y * hAbv * 0.38, post.z + 0.08, w, h));
+        }
+
+        // 1. Soft two-layer cast shadow beneath pigtail onto gold pad & ceramic shelf
+        if (tailShad.length > 1) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          for (var s1 = 0; s1 < tailShad.length; s1 += 1) {
+            if (s1 === 0) ctx.moveTo(tailShad[s1].x, tailShad[s1].y);
+            else ctx.lineTo(tailShad[s1].x, tailShad[s1].y);
+          }
+          ctx.strokeStyle = 'rgba(2, 6, 23, 0.16)';
+          ctx.lineWidth = isLong ? 2.8 : 1.7;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(2, 6, 23, 0.28)';
+          ctx.lineWidth = isLong ? 1.45 : 0.9;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 2. Seamless tapered cylindrical metallic pigtail segments (reusing wire tube shader!)
+        var tailNorms = computeWireVertexNormals(tailProj);
+        var tailColor = isAl ? '#e2e8f0' : '#fbbf24';
+        var isDfTail = cam.lightMode === 'darkfield';
+        var tMidN = tailNorms[Math.floor(tailNorms.length * 0.5)] || { nx: 0, ny: -1 };
+        var tGSign = (tMidN.nx * -0.5 + tMidN.ny * -0.7) >= 0 ? 1 : -1;
+        for (var ts = 0; ts < tailProj.length - 1; ts += 1) {
+          var tf = ts / Math.max(1, tailProj.length - 1);
+          // Realistic pinched neck at stitch exit tapering gently to sheared chisel tip
+          var taper = isLong ? (0.96 - tf * 0.28) : (0.92 - tf * 0.24);
+          var wBase = (isAl ? 1.12 : 0.94) * taper;
+          drawWireTubeSegment(ctx, {
+            a: tailProj[ts],
+            b: tailProj[ts + 1],
+            nA: tailNorms[ts],
+            nB: tailNorms[ts + 1],
+            gradSign: tGSign,
+            isFirst: ts === 0,
+            isLast: ts === tailProj.length - 2,
+            color: tailColor,
+            wireType: wireType || 'au',
+            widthScale: wBase,
+            shade: 0.94 + Math.sin(tf * Math.PI) * 0.18,
+            isDarkfield: isDfTail
+          });
+        }
+
+        // 3. Bright sheared/torn chisel facet at the free tip of the pigtail
+        var tipP = tailProj[tailProj.length - 1];
+        if (tipP) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(tipP.x, tipP.y, Math.max(0.8, tipP.scale * (isLong ? 0.52 : 0.36)), 0, Math.PI * 2);
+          ctx.fillStyle = isAl ? '#ffffff' : '#fef9c3';
+          ctx.fill();
+          ctx.strokeStyle = isAl ? '#475569' : '#713f12';
+          ctx.lineWidth = 0.45;
+          ctx.stroke();
+          ctx.restore();
+          if (isLong && isDfTail) {
+            drawStarGlint(ctx, tipP.x, tipP.y, 8, 0.88);
+          }
+        }
       }
       return { x: sx, y: sy, z: post.z + 0.35 };
     }
@@ -768,7 +893,7 @@
       var lv = getLightVec();
       var bv = bondVar || {};
       var st = subTier || getUnitSubtlety();
-      var segs = 28;
+      var segs = 44;
       var pts3d = [];
       var shadPts = [];
       var segShades = [];
@@ -1061,6 +1186,11 @@
         var midN = norms[Math.floor(norms.length * 0.5)] || { nx: 0, ny: -1 };
         var gSign = (midN.nx * -0.5 + midN.ny * -0.7) >= 0 ? 1 : -1;
         for (var i = 0; i < pts.length - 1; i += 1) {
+          var tSeg = i / Math.max(1, pts.length - 1);
+          var endTaper = 1.0;
+          if (tSeg < 0.08) endTaper = 1.14 - (tSeg / 0.08) * 0.14;
+          else if (tSeg > 0.90 && arch.defectType !== 'missing_lifted_wire') endTaper = 1.0 - ((tSeg - 0.90) / 0.10) * 0.18;
+          if (arch.defectType === 'missing_lifted_wire' && tSeg > 0.85) endTaper = 1.0 - ((tSeg - 0.85) / 0.15) * 0.42;
           allSegs.push({
             a: pts[i],
             b: pts[i + 1],
@@ -1072,7 +1202,7 @@
             depth: (pts[i].depth + pts[i + 1].depth) * 0.5,
             color: arch.wireColor,
             wireType: arch.wireType,
-            widthScale: arch.widthScale * ((arch.defectType === 'wire_neck_nick' && i >= 7 && i <= 9) ? 0.54 : 1.0),
+            widthScale: arch.widthScale * endTaper * ((arch.defectType === 'wire_neck_nick' && i >= 11 && i <= 14) ? 0.52 : 1.0),
             shade: arch.segShades[i] || 1.0,
             isDarkfield: isDarkfield
           });
@@ -1083,8 +1213,21 @@
         drawWireTubeSegment(ctx, seg);
       });
 
-      // Draw realistic notched fracture clefts on wedge heel cracks and wire neck nicks
+      // Draw realistic notched fracture clefts on wedge heel cracks, wire neck nicks, and snapped lifted wire tips
       arches.forEach(function (arch) {
+        if (arch.defectType === 'missing_lifted_wire' && arch.pts3d.length > 2) {
+          var bt = arch.pts3d[arch.pts3d.length - 1];
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(bt.x, bt.y, Math.max(0.85, bt.scale * 0.42), 0, Math.PI * 2);
+          ctx.fillStyle = arch.wireType === 'al' ? '#ffffff' : '#fef9c3';
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 0.45;
+          ctx.stroke();
+          ctx.restore();
+          if (isDarkfield) drawStarGlint(ctx, bt.x, bt.y, 7, 0.86);
+        }
         if (arch.defectType === 'wedge_heel_crack') {
           var p0 = arch.p0;
           var p1 = arch.p1;

@@ -202,19 +202,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
 - L246:spawnNextUnit, L290:startNewSession, L306:submitDisposition, L367:updateHudBar, L609:setWebglMode, L744:renderZonesUi, L855:closeDefectContextMenu
 - L862:classifyInspectionZone, L959:openDefectContextMenu, L1125:renderConsole
-### DLA MilSpec Finder_files/precap-3d-renderer.js (4341 lines)
+### DLA MilSpec Finder_files/precap-3d-renderer.js (4484 lines)
 - L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
 - L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
 - L359:drawLine3D, L371:drawBox3D, L423:fillMetallicPoly, L443:projectEllipse3D, L457:drawPolygonSlab3D, L499:drawDome3D, L515:drawOrganicBlob3D
-- L536:drawStarGlint, L564:drawGlassFeedthroughPin, L658:getUnitSubtlety, L669:getUnitVisualProfile, L688:drawSubstrateLandingPad, L754:projectOrientedEllipse3D, L767:buildWireArchData
-- L855:computeWireVertexNormals, L872:drawWireTubeSegment, L989:renderBondPairs3D, L1118:drawWireArch, L1160:drawBondPadAndBall, L1353:buildRoundedFilletContour, L1375:buildOrganicWettingPts
-- L1385:drawEpoxySubstrateBleed3D, L1407:drawEpoxyDieCreep3D, L1437:renderParabolicFilletPass, L1474:buildDieAttachFillet3D, L1640:drawMetalScratch3D, (+29 more)
+- L536:drawStarGlint, L564:drawGlassFeedthroughPin, L658:getUnitSubtlety, L669:getUnitVisualProfile, L688:drawSubstrateLandingPad, L879:projectOrientedEllipse3D, L892:buildWireArchData
+- L980:computeWireVertexNormals, L997:drawWireTubeSegment, L1114:renderBondPairs3D, L1261:drawWireArch, L1303:drawBondPadAndBall, L1496:buildRoundedFilletContour, L1518:buildOrganicWettingPts
+- L1528:drawEpoxySubstrateBleed3D, L1550:drawEpoxyDieCreep3D, L1580:renderParabolicFilletPass, L1617:buildDieAttachFillet3D, L1783:drawMetalScratch3D, (+29 more)
 ### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
 - (no top-level named functions/exports)
-### DLA MilSpec Finder_files/precap-3d-webgl.js (603 lines)
+### DLA MilSpec Finder_files/precap-3d-webgl.js (680 lines)
 - L21:isSupported, L35:makeCanvasTex, L50:makeSeededRand, L58:createPbrTextures, L176:createPrecapWebGLRenderer, L268:w2t, L272:addBox
-- L285:addCavity, L315:addDieBlock, L355:addBondWire, L396:addDefectsGlobal, L424:addMlcc, L437:disposeGroup, L445:rebuildUnit
-- L522:render, L581:dispose
+- L285:addCavity, L315:addDieBlock, L355:addBondWire, L473:addDefectsGlobal, L501:addMlcc, L514:disposeGroup, L522:rebuildUnit
+- L599:render, L658:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
