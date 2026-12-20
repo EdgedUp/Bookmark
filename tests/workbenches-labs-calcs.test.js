@@ -1563,3 +1563,22 @@ test('Pre-Cap 3D geometry clearance audit across all 7 layouts (no wire crossing
     }
   }
 });
+
+test('CurrentDensity3dData physics, step coverage, Black Eq MTTF, adjacent-layer share & sw.js integration', () => {
+  const Cd = require(path.join(filesDir, 'current-density-3d-data.js'));
+  assert.equal(Cd.EXAMPLES.length, 5);
+  assert.equal(Cd.STACK_LAYERS.length, 10);
+  assert.equal(Cd.TUTORIALS.length, 5);
+  const nom = Cd.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, stepCovPct: 100, voidPct: 0, tempC: 110, viaCount: 3 });
+  const thin = Cd.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, stepCovPct: 30, voidPct: 20, tempC: 110, viaCount: 3 });
+  assert.ok(thin.jPeakMA > nom.jPeakMA * 3);
+  assert.ok(thin.lifeDegradeX > nom.lifeDegradeX * 10);
+  assert.ok(thin.shareM2 < nom.shareM2);
+  assert.ok(Math.abs((thin.shareM1 + thin.shareM2 + thin.shareM3) - 100) < 0.01);
+  assert.equal(thin.overallStatus, 'REJECT');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  ['current-density-3d-lab.html', 'current-density-3d-data.js', 'current-density-3d-webgl.js', 'current-density-3d-engine.js'].forEach((a) => {
+    assert.ok(swSrc.includes(a), `Missing ${a} from sw.js`);
+  });
+});
+

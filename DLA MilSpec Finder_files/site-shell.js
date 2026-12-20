@@ -65,6 +65,13 @@
       subtitle: 'J-STD-035 / TM 2030 acoustic & dye penetrant',
       path: 'csam-3d-lab.html',
       group: '3D Inspection Labs'
+    },
+    {
+      id: 'current-density-3d',
+      title: '3D Current Density Lab',
+      subtitle: 'TM 2018 step coverage, die stack-up & DPA',
+      path: 'current-density-3d-lab.html',
+      group: '3D Inspection Labs'
     }
   ];
 

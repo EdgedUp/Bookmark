@@ -12,6 +12,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### csam-3d-lab.html (36 lines)
 - L33:main#csam3dRoot
 
+### current-density-3d-lab.html (38 lines)
+- L35:main#cd3dRoot
+
 ### DLA MilSpec Finder.html (2769 lines)
 - L65:#labsMenuDropdown, L102:main#appLayout, L316:#recentDocsBar, L322:#panel-search, L372:#panel-standards, L373:#ipc-library-panel
 - L389:#panel-jedec, L451:#panel-nasa, L497:#panel-aerospace, L540:#panel-automotive, L584:#panel-dla, L593:#dlaSearchPanel
@@ -86,6 +89,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
+### DLA MilSpec Finder_files/current-density-3d-engine.js (518 lines)
+- L12:el, L19:init, L62:setCamPreset, L69:applyExample, L174:statusClass, L178:drawCrossSection, L231:draw2dFallback
+- L243:updateHud, L253:addSlider, L271:renderConsole, L411:applyTutStep, L424:updateLiveOnly, L504:frame
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (378 lines)
+- L18:isSupported, L28:jToColor, L35:makeEnv, L63:createRenderer, L127:trackMat, L128:clearGroup, L138:addLayerGroup
+- L146:makeBox, L155:buildStack, L299:applyExplodeAndVis, L310:render, L358:dispose
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
 - L37:estimateCurrentBound, L164:clamp, L168:roundTo, L173:getAlloyById, L180:getStepTypeById, L187:computeThinningMetalMetrics, L329:buildMrbRationaleMarkdown
 - L354:buildDpaMetalPdfBytes, L382:addLine, L525:el, L532:svgEl, L543:appendRich, L569:svgRichText, L591:richSpan
@@ -198,7 +207,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/pin-decoder.js (1076 lines)
 - L109:compactKey, L113:stripTrailingRevision, L158:resolveGuideSpecId, L167:resolvePackageModelId, L217:formatPicofarads, L227:_decodePartOrStandardNumber, L232:findCatalogMatch
 - L1020:decodePartOrStandardNumber, L1029:summarizeDecodedPin
-### DLA MilSpec Finder_files/precap-3d-bonds.js (328 lines)
+### DLA MilSpec Finder_files/precap-3d-bonds.js (329 lines)
 - L10:addBondWire
 ### DLA MilSpec Finder_files/precap-3d-defects.js (180 lines)
 - L10:addJaggedCrack, L33:addDefectsGlobal
@@ -258,10 +267,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/review-dossier.js (584 lines)
 - L9:sanitizePlain, L13:formatOhmsCompact, L20:formatCapCompact, L27:collectDossierPayload, L190:mdTable, L201:buildReviewDossierMarkdown, L398:buildReviewDossierPdfBytes
 - L420:addTextLines
-### DLA MilSpec Finder_files/site-shell.js (609 lines)
-- L123:resolveHref, L136:filterQuickJumpItems, L155:el, L162:getRootPrefix, L180:registerServiceWorker, L190:initSkipLink, L202:isElementVisible
-- L211:getOpenDialogs, L221:getFocusableElements, L231:initFocusTrap, L287:wireMenuArrowNavigation, L326:initAppsMenus, L426:initStandaloneQuickSwitcher, L549:initSwUpdatePrompt
-- L580:initSiteShell
+### DLA MilSpec Finder_files/site-shell.js (616 lines)
+- L130:resolveHref, L143:filterQuickJumpItems, L162:el, L169:getRootPrefix, L187:registerServiceWorker, L197:initSkipLink, L209:isElementVisible
+- L218:getOpenDialogs, L228:getFocusableElements, L238:initFocusTrap, L294:wireMenuArrowNavigation, L333:initAppsMenus, L433:initStandaloneQuickSwitcher, L556:initSwUpdatePrompt
+- L587:initSiteShell
 ### DLA MilSpec Finder_files/storage.js (407 lines)
 - L9:downloadFile, L21:copyToClipboard, L30:fallbackCopy, L51:openDatabase, L75:readAllFromDb, L94:writeToDb, L103:clearDb
 - L112:readLegacyLocalStorageOverrides, L253:scanDirectoryHandle, L257:step
@@ -299,8 +308,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/refresh-catalogs.mjs (471 lines)
 - L29:loadBrowserCatalog, L35:sanitizeCatalogText, L56:compileDlaJs, L113:compileJedecJs, L209:compileNasaJs, L243:updateHtmlSnapshotDate, L254:runCli
 - L386:computeCatalogDiffStats, L429:compareSnapshotDirs, L450:formatCatalogDiffMarkdown
-### scripts/sync-sw.mjs (337 lines)
-- L11:listFilesSorted, L20:buildSwSource, L132:isResponseCacheable, L138:isLessonsCatalogPath, L142:sanitizeLessonsCatalogForCache, L211:replyToClient
+### scripts/sync-sw.mjs (339 lines)
+- L11:listFilesSorted, L20:buildSwSource, L134:isResponseCacheable, L140:isLessonsCatalogPath, L144:sanitizeLessonsCatalogForCache, L213:replyToClient
 
 ## ECAD Studio (ecad-studio/src/)
 
@@ -488,7 +497,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
-### tests/workbenches-labs-calcs.test.js (1566 lines, 22 cases)
+### tests/workbenches-labs-calcs.test.js (1585 lines, 23 cases)
 - L10: TUTORIAL_PLAYBOOKS magnetics-981-27 includes 1-to-1 delta matrix, X-ray App. …
 - L49: DpaMetalCalc models thinning metallization current density, Black\'s MTF & MR…
 - L143: TUTORIAL_PLAYBOOKS ipc6012-class3-lot-acceptance covers Class 3/A coupons, IS…
@@ -511,6 +520,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1333: Csam3dData covers 7 commodities, 35 modes, acoustic phase inversion, TM 2030/…
 - L1520: Lab3dCommon resolves all 7 Finder theme presets and exports shared toggle hel…
 - L1536: Pre-Cap 3D geometry clearance audit across all 7 layouts (no wire crossings, …
+- L1567: CurrentDensity3dData physics, step coverage, Black Eq MTTF, adjacent-layer sh…
 ### tests/workbenches-passives.test.js (1457 lines, 12 cases)
 - L10: PrecapInspector covers 12 stages, 120 singular criteria across MIL-STD-883/75…
 - L46: PrecapInspector maps all 120 criteria 1:1 to unique .jpg plates on disk and i…

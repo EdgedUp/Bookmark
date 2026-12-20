@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-f6e72524';
+const CACHE_NAME = 'dla-milspec-finder-d3e5eea4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -33,6 +33,7 @@ const OPTIONAL_APP_ASSETS = [
   './wirebond-3d-lab.html',
   './xray-3d-lab.html',
   './csam-3d-lab.html',
+  './current-density-3d-lab.html',
   './DLA%20MilSpec%20Finder_files/bom-validator.js',
   './DLA%20MilSpec%20Finder_files/cap-bom-ui.js',
   './DLA%20MilSpec%20Finder_files/cap-bom.js',
@@ -46,6 +47,10 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/csam-3d-data.js',
   './DLA%20MilSpec%20Finder_files/csam-3d-engine.js',
   './DLA%20MilSpec%20Finder_files/csam-3d-lab.css',
+  './DLA%20MilSpec%20Finder_files/current-density-3d-data.js',
+  './DLA%20MilSpec%20Finder_files/current-density-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/current-density-3d-lab.css',
+  './DLA%20MilSpec%20Finder_files/current-density-3d-webgl.js',
   './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
   './DLA%20MilSpec%20Finder_files/esd-sim.js',
   './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',

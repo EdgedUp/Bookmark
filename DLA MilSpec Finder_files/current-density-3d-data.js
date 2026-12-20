@@ -1,0 +1,488 @@
+/*
+ * Live 3D Current Density, Step Coverage & DPA Cross-Section Lab — Data & Physics Engine.
+ * Pure UMD module, zero DOM/innerHTML sinks, 100% file:// compatible.
+ * References: MIL-STD-883 TM 2018 (SEM), TM 2010, JEDEC JEP122 (Black's Eq / EM).
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.CurrentDensity3dData = api;
+  }
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var KB_EV = 8.617333262e-5; // eV/K
+
+  var METALS = [
+    {
+      id: 'al_si',
+      name: 'Al-1%Si (Classic Hi-Rel)',
+      rhoOhmCm: 2.9e-6,
+      jMaxMA: 0.5,        // Conservative MIL-STD / QML-V design limit (MA/cm²)
+      eaEv: 0.65,         // Grain-boundary EM activation energy (eV)
+      nExp: 2.0,          // Black's equation current-density exponent
+      tcr: 0.0039,        // Temperature coefficient of resistance (/K)
+      color: '#cbd5e1',
+      note: 'Lower EM resistance than Cu; classic DPA failure site over steep SiO₂ steps per MIL-STD-883 TM 2018.'
+    },
+    {
+      id: 'cu_dam',
+      name: 'Cu Dual-Damascene (TaN Liner)',
+      rhoOhmCm: 1.9e-6,
+      jMaxMA: 1.5,
+      eaEv: 0.85,
+      nExp: 1.5,
+      tcr: 0.0038,
+      color: '#d98a4e',
+      note: 'Higher EM margin with TaN/Ta diffusion barrier, but vulnerable to barrier/seed voids at via bottoms.'
+    },
+    {
+      id: 'w_via',
+      name: 'W-Plug Via (CVD Tungsten)',
+      rhoOhmCm: 8.5e-6,
+      jMaxMA: 0.8,
+      eaEv: 0.90,
+      nExp: 2.0,
+      tcr: 0.0045,
+      color: '#94a3b8',
+      note: 'Refractory plug resists EM itself, but drives severe current crowding & voiding in adjacent Al/Cu landing metal.'
+    }
+  ];
+
+  var STACK_LAYERS = [
+    {
+      id: 'substrate',
+      name: 'Si Substrate (Wafer Bulk)',
+      zOrder: 0,
+      thicknessUm: 350,
+      material: 'Single-crystal P-type Si (100)',
+      color: '#334155',
+      process: 'Czochralski ingot slicing, CMP polishing, epi growth, well implantation.',
+      dpaNote: 'Reference plane for mechanical cross-section grinding; supports heat spreading out of active devices.'
+    },
+    {
+      id: 'sti',
+      name: 'STI / Field Oxide (SiO₂)',
+      zOrder: 1,
+      thicknessUm: 0.45,
+      material: 'Thermal / HDP-CVD SiO₂',
+      color: '#475569',
+      process: 'Trench etch or LOCOS oxidation isolates neighboring transistors.',
+      dpaNote: 'Topography from field oxide steps is the classic root cause of poor Al step coverage in upper metal.'
+    },
+    {
+      id: 'poly',
+      name: 'Poly Gate & Contacts',
+      zOrder: 2,
+      thicknessUm: 0.25,
+      material: 'Doped Polysilicon / Silicide + W Contacts',
+      color: '#64748b',
+      process: 'Gate oxide growth, poly deposition/etch, spacer formation, contact plug fill.',
+      dpaNote: 'Exposed after glassivation/metal stripping to check gate ESD damage or oxide pinholes.'
+    },
+    {
+      id: 'ild0',
+      name: 'ILD0 / PMD Dielectric',
+      zOrder: 3,
+      thicknessUm: 0.70,
+      material: 'BPSG / TEOS SiO₂ (planarized)',
+      color: '#38bdf8',
+      process: 'Pre-metal dielectric deposition + reflow or CMP to soften underlying topography.',
+      dpaNote: 'Check steepness (>70° walls accelerate Al shadowing during PVD sputter deposition).'
+    },
+    {
+      id: 'm1',
+      name: 'Metal 1 (M1 Local Interconnect)',
+      zOrder: 4,
+      thicknessUm: 0.65,
+      material: 'TiN / Al-1%Si / TiN or Cu',
+      color: '#94a3b8',
+      process: 'PVD sputter (Al) or dual-damascene plating (Cu) + photolithography/etch.',
+      dpaNote: 'Primary local routing layer; acts as an alternate parallel current path if M2 thins or opens.'
+    },
+    {
+      id: 'via1',
+      name: 'ILD1 & Via 1 (W-Plug Array)',
+      zOrder: 5,
+      thicknessUm: 0.85,
+      material: 'SiO₂ + CVD W Plug / TiN Liner',
+      color: '#cbd5e1',
+      process: 'Inter-metal dielectric deposition, via etch, Ti/TiN liner, W fill + CMP.',
+      dpaNote: 'Keyhole voids or incomplete liner coverage drive high contact resistance & current crowding into edge vias.'
+    },
+    {
+      id: 'm2',
+      name: 'Metal 2 (M2 Signal / Bus)',
+      zOrder: 6,
+      thicknessUm: 0.90,
+      material: 'Al-1%Si or Cu (Mid-Level Bus)',
+      color: '#e2e8f0',
+      process: 'Higher-current intermediate metal; crosses oxide/M1 topography steps.',
+      dpaNote: 'Frequent TM 2018 SEM cross-section target for step-coverage thinning (<50% wall / <30% reject).'
+    },
+    {
+      id: 'via2',
+      name: 'ILD2 & Via 2 (Power Redistribution)',
+      zOrder: 7,
+      thicknessUm: 0.95,
+      material: 'SiO₂ + CVD W Plug Array',
+      color: '#cbd5e1',
+      process: 'Connects thick top power metal (M3) down into M2/M1 current-spreading grid.',
+      dpaNote: 'Inspect in DPA for via pullout, delamination, or EM voiding directly beneath the plug.'
+    },
+    {
+      id: 'm3',
+      name: 'Metal 3 (M3 Top Power / Pad)',
+      zOrder: 8,
+      thicknessUm: 1.40,
+      material: 'Thick Al-1%Si or Cu',
+      color: '#f1f5f9',
+      process: 'Thickest metallization layer for bond pads, global VDD/VSS buses, and current distribution.',
+      dpaNote: 'Carries bond-wire current downward into stacked vias; probe marks & thinning affect entire fan-out.'
+    },
+    {
+      id: 'passivation',
+      name: 'Passivation (Si₃N₄ / SiO₂)',
+      zOrder: 9,
+      thicknessUm: 0.80,
+      material: 'PECVD SiO₂ + Si₃N₄ Overcoat',
+      color: '#7dd3fc',
+      process: 'Final hermeticity/scratch barrier deposited over top metal, opened only at bond pads.',
+      dpaNote: 'Stripped via plasma/wet etch during DPA to inspect underlying metal micro-cracks and EM hillocks.'
+    }
+  ];
+
+  var EXAMPLES = [
+    {
+      id: 'al_step_oxide',
+      name: 'Al-1%Si Over Steep Oxide Step',
+      shortName: 'Oxide Step Thinning',
+      metalId: 'al_si',
+      currentMa: 28,
+      widthUm: 4.0,
+      thickUm: 0.90,
+      stepCovPct: 36,
+      voidPct: 12,
+      tempC: 110,
+      viaCount: 3,
+      summary: 'Classic MIL-STD-883 TM 2018 SEM failure: PVD aluminum shadows over a steep oxide step, thinning wall metal to <50% nominal and multiplying current density J.',
+      camPreset: 'step',
+      cutPct: 50,
+      explodePct: 0,
+      clause: 'MIL-STD-883 TM 2018 §3.3'
+    },
+    {
+      id: 'dual_via_array',
+      name: 'Stacked W-Plug Via Array (M1–V1–M2–V2–M3)',
+      shortName: 'Via Crowding',
+      metalId: 'w_via',
+      currentMa: 34,
+      widthUm: 5.0,
+      thickUm: 0.90,
+      stepCovPct: 68,
+      voidPct: 28,
+      tempC: 125,
+      viaCount: 4,
+      summary: 'When one via in a redundant stacked array voids or degrades, current crowds into the remaining edge vias and heats adjacent M1/M2 landing pads.',
+      camPreset: 'cross',
+      cutPct: 48,
+      explodePct: 25,
+      clause: 'MIL-STD-883 TM 2018 / JEDEC JEP122'
+    },
+    {
+      id: 'cu_damascene_bar',
+      name: 'Cu Dual-Damascene Barrier / Seed Void',
+      shortName: 'Cu Barrier Void',
+      metalId: 'cu_dam',
+      currentMa: 65,
+      widthUm: 3.5,
+      thickUm: 0.85,
+      stepCovPct: 78,
+      voidPct: 40,
+      tempC: 115,
+      viaCount: 3,
+      summary: 'A liner/seed void beneath M2 chokes cross-section in a high-density Cu line. Current detours through higher-resistance TaN liner and parallel M1/M3 buses.',
+      camPreset: 'iso',
+      cutPct: 62,
+      explodePct: 35,
+      clause: 'JEDEC JEP122H (EM / SM)'
+    },
+    {
+      id: 'power_metal_notch',
+      name: 'Notched High-Current Al Power Bus',
+      shortName: 'Power Bus Notch',
+      metalId: 'al_si',
+      currentMa: 90,
+      widthUm: 10.0,
+      thickUm: 1.20,
+      stepCovPct: 62,
+      voidPct: 38,
+      tempC: 130,
+      viaCount: 4,
+      summary: 'A localized scratch/etch notch pinches a wide VDD bus, spiking local J = I/A, triggering Joule self-heating (I²R) and accelerating electromigration.',
+      camPreset: 'top',
+      cutPct: 100,
+      explodePct: 10,
+      clause: 'MIL-STD-883 TM 2010 §3.2 / TM 2018'
+    },
+    {
+      id: 'bondpad_reroute',
+      name: 'Bond-Pad to M2/M1 Current Fan-Out',
+      shortName: 'Pad Fan-Out',
+      metalId: 'al_si',
+      currentMa: 48,
+      widthUm: 6.0,
+      thickUm: 1.00,
+      stepCovPct: 74,
+      voidPct: 10,
+      tempC: 95,
+      viaCount: 4,
+      summary: 'Shows how bond-wire current lands on M3, funnels through parallel W-plug vias into M2 and M1, and redistributes whenever any intermediate layer thins.',
+      camPreset: 'iso',
+      cutPct: 100,
+      explodePct: 65,
+      clause: 'MIL-STD-883 TM 2010 §3.3'
+    }
+  ];
+
+  var TUTORIALS = [
+    {
+      id: 'tut_stack',
+      title: '1. Wafer & Die Stack-Up Construction',
+      badge: 'Foundations',
+      steps: [
+        {
+          heading: 'Bottom-Up Layering on Silicon',
+          body: 'Microcircuits are built from the silicon wafer upward: doped transistors sit in the Si bulk, isolated by STI/field oxide (SiO₂), topped by polysilicon gates and pre-metal dielectric (ILD0).',
+          action: { preset: 'iso', explodePct: 80, cutPct: 100, stepCovPct: 80, voidPct: 0, exampleId: 'bondpad_reroute' }
+        },
+        {
+          heading: 'Multi-Level Metal & W-Plug Vias',
+          body: 'M1 handles dense local wiring, M2 routes intermediate buses, and thick M3 carries global power and bond pads. Vertical tungsten (W) vias bridge dielectric layers between metals.',
+          action: { preset: 'cross', explodePct: 50, cutPct: 50, stepCovPct: 75, voidPct: 0, exampleId: 'dual_via_array' }
+        },
+        {
+          heading: 'Passivation Overcoat',
+          body: 'A protective SiO₂ / Si₃N₄ passivation layer seals the top metal against scratches and moisture, opened only at bond pads. DPA labs strip or cross-section this to inspect underneath.',
+          action: { preset: 'iso', explodePct: 25, cutPct: 100, stepCovPct: 75, voidPct: 0, exampleId: 'bondpad_reroute' }
+        }
+      ]
+    },
+    {
+      id: 'tut_j_formula',
+      title: '2. Current Density (J = I / A) & Thinning',
+      badge: 'Physics',
+      steps: [
+        {
+          heading: 'Area Shrinks, Density Spikes',
+          body: 'Current density J = I / (w × t_eff). Keeping current I constant while thinning metal thickness t_eff by 50% doubles J locally—even though average trace width looks fine top-down.',
+          action: { preset: 'step', explodePct: 0, cutPct: 50, stepCovPct: 50, voidPct: 0, exampleId: 'al_step_oxide' }
+        },
+        {
+          heading: 'Black’s Equation & Life Collapse',
+          body: 'Electromigration lifetime follows MTTF = A₀ · J^(-n) · exp(Ea / kT). Because J is raised to power n ≈ 2 for Al, doubling J cuts life by ~4×—before Joule self-heating (I²R) makes it even worse.',
+          action: { preset: 'step', explodePct: 0, cutPct: 50, stepCovPct: 28, voidPct: 20, exampleId: 'al_step_oxide' }
+        }
+      ]
+    },
+    {
+      id: 'tut_step_cov',
+      title: '3. Step Coverage Over Oxide Steps (TM 2018)',
+      badge: 'DPA Failures',
+      steps: [
+        {
+          heading: 'Shadowing During PVD Sputtering',
+          body: 'Line-of-sight sputtered Al builds thick on flat tops (t_nom) but deposits thinly along steep vertical oxide walls (t_step). Step coverage % = (t_step / t_nom) × 100%.',
+          action: { preset: 'step', explodePct: 0, cutPct: 50, stepCovPct: 36, voidPct: 0, exampleId: 'al_step_oxide' }
+        },
+        {
+          heading: 'MIL-STD-883 TM 2018 Criteria',
+          body: '≥50% step coverage is typically acceptable for high-rel builds, 30–49% is marginal/risk-flagged, and <30% (or micro-cracks at the step base) is a hard DPA reject.',
+          action: { preset: 'cross', explodePct: 0, cutPct: 48, stepCovPct: 24, voidPct: 18, exampleId: 'al_step_oxide' }
+        }
+      ]
+    },
+    {
+      id: 'tut_reroute',
+      title: '4. Adjacent-Layer Current Redistribution',
+      badge: 'Simulation',
+      steps: [
+        {
+          heading: 'Balanced Parallel Paths',
+          body: 'When M1, M2, and M3 are healthy and connected by redundant vias, current shares smoothly across all metal layers in proportion to each layer’s conductance (w × t / ρ).',
+          action: { preset: 'iso', explodePct: 45, cutPct: 100, stepCovPct: 85, voidPct: 0, exampleId: 'bondpad_reroute' }
+        },
+        {
+          heading: 'Thinning M2 Forces Shunting to M1 & M3',
+          body: 'As M2 thins or develops a void, its resistance spikes. Watch the animated flow particles slow in M2 and accelerate into adjacent M1/M3 layers through the vertical vias—overloading neighbors!',
+          action: { preset: 'cross', explodePct: 35, cutPct: 52, stepCovPct: 32, voidPct: 45, exampleId: 'cu_damascene_bar' }
+        }
+      ]
+    },
+    {
+      id: 'tut_dpa_prep',
+      title: '5. How DPA Cross-Sections Are Made',
+      badge: 'Lab Practice',
+      steps: [
+        {
+          heading: 'Coarse Grind & Fine Polish (Mechanical)',
+          body: 'Samples are potted in epoxy, ground flat to the target bus with SiC papers, then polished with 1 µm → 0.05 µm diamond/alumina slurries. Slide the Cut Plane to mimic progressive polishing.',
+          action: { preset: 'cross', explodePct: 0, cutPct: 50, stepCovPct: 42, voidPct: 10, exampleId: 'al_step_oxide' }
+        },
+        {
+          heading: 'FIB Milling for Sub-Micron Precision',
+          body: 'Focused Ion Beam (Ga⁺) cuts crisp vertical trenches directly across a suspect via or step wall without mechanical smearing, revealing true film thickness, barrier liners, and keyhole voids.',
+          action: { preset: 'step', explodePct: 15, cutPct: 48, stepCovPct: 34, voidPct: 26, exampleId: 'dual_via_array' }
+        }
+      ]
+    }
+  ];
+
+  var DPA_PREP_STEPS = [
+    {
+      step: '1. Non-Destructive Survey',
+      detail: 'Perform optical inspection (TM 2010), X-ray (TM 2012), and acoustic microscopy (TM 2030) to record external anomalies and locate target metallization buses before cutting.'
+    },
+    {
+      step: '2. Delid & Glassivation Strip',
+      detail: 'Decap hermetic lid cleanly. For top-down SEM step-coverage views, remove Si₃N₄/SiO₂ passivation with controlled CF₄/O₂ plasma etch so Al metal is not attacked.'
+    },
+    {
+      step: '3. Epoxy Potting & Alignment',
+      detail: 'Mount die vertically or at a slight bevel in low-shrinkage vacuum-degassed epoxy, aligning the target oxide step or via row parallel to the polishing plane.'
+    },
+    {
+      step: '4. Mechanical Polish or FIB Trench',
+      detail: 'Step-grind down to the target trace using SiC grit (400 → 1200) and diamond slurry (6 µm → 0.25 µm), OR use a Ga⁺ Focused Ion Beam (FIB) for smear-free sub-µm cross-sections.'
+    },
+    {
+      step: '5. Light Metal Etch (Optional Decoration)',
+      detail: 'Brief selective dielectric etch highlights SiO₂ steps, TiN barrier liners, and W-plug interfaces under FESEM.'
+    },
+    {
+      step: '6. FESEM Measurement (TM 2018)',
+      detail: 'Tilt 0–30° at 10,000×–50,000×. Measure flat top thickness t_nom and minimum wall thickness t_step. Compute Step Coverage % = (t_step / t_nom) × 100%.'
+    }
+  ];
+
+  function getMetalById(id) {
+    for (var i = 0; i < METALS.length; i += 1) {
+      if (METALS[i].id === id) return METALS[i];
+    }
+    return METALS[0];
+  }
+
+  function getExampleById(id) {
+    for (var i = 0; i < EXAMPLES.length; i += 1) {
+      if (EXAMPLES[i].id === id) return EXAMPLES[i];
+    }
+    return EXAMPLES[0];
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  /**
+   * Computes physically grounded current density, Black's Eq MTTF ratio,
+   * Joule self-heating ΔT, TM 2018 step-coverage verdict, and adjacent-layer
+   * current redistribution percentages (M3, M2, M1 summing to 100%).
+   */
+  function computeMetrics(params) {
+    var p = params || {};
+    var metal = getMetalById(p.metalId);
+    var currentMa = clamp(Number(p.currentMa) || 0, 0.1, 500);
+    var widthUm = clamp(Number(p.widthUm) || 4, 0.5, 100);
+    var thickUm = clamp(Number(p.thickUm) || 0.9, 0.1, 10);
+    var stepCovPct = clamp(Number(p.stepCovPct) != null ? Number(p.stepCovPct) : 100, 5, 100);
+    var voidPct = clamp(Number(p.voidPct) || 0, 0, 90);
+    var tempC = clamp(Number(p.tempC) != null ? Number(p.tempC) : 100, 25, 250);
+    var viaCount = Math.max(1, Math.min(8, Math.round(Number(p.viaCount) || 3)));
+
+    // Convert µm² to cm²: 1 µm = 1e-4 cm → 1 µm² = 1e-8 cm²
+    var areaNomUm2 = widthUm * thickUm;
+    var tStepUm = thickUm * (stepCovPct / 100);
+    var effFactor = Math.max(0.05, (stepCovPct / 100) * (1 - voidPct / 100));
+    var areaEffUm2 = areaNomUm2 * effFactor;
+
+    var currentA = currentMa * 1e-3;
+    var jNomMA = currentA / (areaNomUm2 * 1e-8) / 1e6;
+    var jPeakMA = currentA / (areaEffUm2 * 1e-8) / 1e6;
+
+    // Parallel layer conductance model (M3 thickest, M2 target thinned layer, M1 base)
+    var gM3 = widthUm * (thickUm * 1.45);
+    var gM2 = widthUm * (thickUm * effFactor);
+    var gM1 = widthUm * (thickUm * 0.85);
+    var gSum = Math.max(1e-6, gM3 + gM2 + gM1);
+
+    var shareM3 = (gM3 / gSum) * 100;
+    var shareM2 = (gM2 / gSum) * 100;
+    var shareM1 = 100 - shareM3 - shareM2;
+
+    // Estimate localized Joule ΔT (simplified thermal resistance scaling with I²R)
+    var rho = metal.rhoOhmCm * (1 + metal.tcr * (tempC - 25));
+    var rRatio = 1 / effFactor;
+    var deltaT = clamp(0.65 * Math.pow(jPeakMA / Math.max(0.25, metal.jMaxMA), 2) * (1 + 0.12 * (rRatio - 1)), 0.1, 140);
+    var tempEffK = (tempC + deltaT) + 273.15;
+    var tempNomK = tempC + 273.15;
+
+    // Black's Eq life ratio: MTTF_nom / MTTF_peak (>1 means accelerated failure)
+    var jFactor = Math.pow(jPeakMA / Math.max(1e-6, jNomMA), metal.nExp);
+    var arrFactor = Math.exp((metal.eaEv / KB_EV) * ((1 / tempNomK) - (1 / tempEffK)));
+    var lifeDegradeX = clamp(jFactor * arrFactor, 1, 1e6);
+
+    // Representative nominal MTTF in years at 100 °C & J_max
+    var mttfNomHrs = 1.2e6 * Math.pow(metal.jMaxMA / Math.max(0.05, jNomMA), metal.nExp);
+    var mttfEffHrs = mttfNomHrs / lifeDegradeX;
+
+    // Via current crowding factor
+    var viaEff = Math.max(1, viaCount - (voidPct >= 30 ? 1 : 0));
+    var iPerViaMa = (currentMa * (shareM2 / 100 + shareM1 / 100)) / viaEff;
+
+    // TM 2018 & EM verdicts
+    var stepStatus = stepCovPct >= 50 ? 'PASS' : (stepCovPct >= 30 ? 'MARGINAL' : 'REJECT');
+    var jRatio = jPeakMA / metal.jMaxMA;
+    var emStatus = jRatio <= 1.0 ? 'PASS' : (jRatio <= 1.6 ? 'MARGINAL' : 'REJECT');
+    var overallStatus = (stepStatus === 'REJECT' || emStatus === 'REJECT')
+      ? 'REJECT'
+      : ((stepStatus === 'MARGINAL' || emStatus === 'MARGINAL') ? 'MARGINAL' : 'PASS');
+
+    return {
+      metal: metal,
+      areaNomUm2: areaNomUm2,
+      areaEffUm2: areaEffUm2,
+      tStepUm: tStepUm,
+      effFactor: effFactor,
+      jNomMA: jNomMA,
+      jPeakMA: jPeakMA,
+      jRatio: jRatio,
+      deltaT: deltaT,
+      lifeDegradeX: lifeDegradeX,
+      mttfNomHrs: mttfNomHrs,
+      mttfEffHrs: mttfEffHrs,
+      shareM3: shareM3,
+      shareM2: shareM2,
+      shareM1: shareM1,
+      iPerViaMa: iPerViaMa,
+      viaEff: viaEff,
+      stepStatus: stepStatus,
+      emStatus: emStatus,
+      overallStatus: overallStatus
+    };
+  }
+
+  return {
+    METALS: METALS,
+    STACK_LAYERS: STACK_LAYERS,
+    EXAMPLES: EXAMPLES,
+    TUTORIALS: TUTORIALS,
+    DPA_PREP_STEPS: DPA_PREP_STEPS,
+    getMetalById: getMetalById,
+    getExampleById: getExampleById,
+    computeMetrics: computeMetrics
+  };
+}));

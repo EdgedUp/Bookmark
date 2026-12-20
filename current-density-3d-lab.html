@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050a14">
+  <meta name="description" content="Interactive 3D Die-Level Current Density, Step Coverage, Electromigration & DPA Cross-Section Lab with guided tutorials, multi-layer wafer stack-up, and live current redistribution simulations per MIL-STD-883 TM 2018 and JEDEC JEP122.">
+  <title>Live 3D Current Density &amp; Die Stack-Up Lab — DLA Mil-Spec Finder</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/current-density-3d-lab.css">
+  <link rel="stylesheet" href="./DLA MilSpec Finder_files/site-shell.css">
+  <script defer src="./DLA MilSpec Finder_files/site-shell.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lab-3d-common.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/precap-3d-webgl-vendor.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/current-density-3d-data.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/current-density-3d-webgl.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/current-density-3d-engine.js"></script>
+</head>
+<body>
+  <header class="cd3d-topbar">
+    <a class="cd3d-brand" href="./current-density-3d-lab.html">
+      <span class="cd3d-brand-badge" aria-hidden="true">J/A</span>
+      <span class="cd3d-brand-copy">
+        <strong>LIVE 3D CURRENT DENSITY &amp; DIE STACK-UP LAB</strong>
+        <small>MIL-STD-883 TM 2018 · JEDEC JEP122 · Black's Equation · Step Coverage &amp; DPA Cross-Sections</small>
+      </span>
+    </a>
+    <div class="cd3d-top-actions">
+      <button id="cd3dThemeToggle" class="cd3d-top-btn" type="button">☀️ Lab Light</button>
+      <a class="cd3d-top-link" href="./DLA MilSpec Finder.html">← Finder</a>
+      <div data-site-apps-menu data-current-app="current-density-3d"></div>
+    </div>
+  </header>
+
+  <main id="cd3dRoot" class="cd3d-main"></main>
+</body>
+</html>
