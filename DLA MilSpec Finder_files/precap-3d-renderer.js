@@ -4387,6 +4387,7 @@
         userPins = [];
         caliperPts = [];
         revealDefects = false;
+        cam.revealDefects = false;
         cam.showPristinePeek = false;
         drawFrame();
       },
@@ -4423,6 +4424,7 @@
       },
       setRevealDefects: function (flag) {
         revealDefects = Boolean(flag);
+        cam.revealDefects = revealDefects;
         drawFrame();
         if (revealDefects && root && typeof root.requestAnimationFrame === 'function') {
           root.requestAnimationFrame(tickAnimation);

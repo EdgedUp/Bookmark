@@ -335,21 +335,21 @@
         envScene.add(p);
         disposables.push(g, m);
       }
-      // Room shell: dim neutral grey lab walls, darker floor
+      // Soft neutral diffused lab room (keeps reflections natural, not chrome-like)
       var roomG = new THREE.BoxGeometry(40, 20, 40);
-      var roomM = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#5a5e66', emissiveIntensity: 0.8, side: THREE.DoubleSide });
+      var roomM = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#4d525a', emissiveIntensity: 0.42, side: THREE.DoubleSide });
       var room = new THREE.Mesh(roomG, roomM);
       room.position.y = 6;
       envScene.add(room);
       disposables.push(roomG, roomM);
-      panel(40, 40, '#0d0f12', 1.0, [0, -3.9, 0], [0, 10, 0]);
-      // Overhead softbox, two side strip-boxes and a warm ring-light halo
-      panel(20, 20, '#ffffff', 3.5, [0, 15.5, 0], [0, 0, 0]);
-      panel(3, 12, '#fff4e0', 4.0, [14, 6, 6], [0, 0, 0]);
-      panel(3, 12, '#e6f0ff', 3.0, [-14, 6, -6], [0, 0, 0]);
-      panel(14, 2, '#ffffff', 2.2, [0, 4, -16], [0, 0, 0]);
-      var ringG = new THREE.TorusGeometry(7, 1.2, 12, 64);
-      var ringM = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#fffaf0', emissiveIntensity: 5.0 });
+      panel(40, 40, '#0e1116', 0.8, [0, -3.9, 0], [0, 10, 0]);
+      // Diffused microscope softboxes & subtle ring light
+      panel(24, 24, '#f8fafc', 1.5, [0, 15.5, 0], [0, 0, 0]);
+      panel(8, 14, '#fff6e8', 1.2, [14, 7, 6], [0, 0, 0]);
+      panel(8, 14, '#edf2f7', 0.9, [-14, 7, -6], [0, 0, 0]);
+      panel(16, 4, '#f1f5f9', 0.9, [0, 5, -16], [0, 0, 0]);
+      var ringG = new THREE.TorusGeometry(8, 1.6, 12, 64);
+      var ringM = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#fffaf0', emissiveIntensity: 1.7 });
       var ring = new THREE.Mesh(ringG, ringM);
       ring.position.set(0, 9, 0);
       ring.rotation.x = Math.PI / 2;
@@ -387,7 +387,7 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (THREE.ACESFilmicToneMapping) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
+      renderer.toneMappingExposure = 0.95;
     }
     if (THREE.SRGBColorSpace) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -414,29 +414,29 @@
 
     // Shared PBR materials (base colors approximate measured reflectance: Au, Al, Si, 92% Al2O3)
     var mat = {
-      pkgBody: new THREE.MeshPhysicalMaterial({ map: tex.ceramicAlbedoW, roughness: 0.78, metalness: 0.0, bumpMap: tex.ceramicBumpW, bumpScale: 0.1, sheen: 0.25, sheenRoughness: 0.8, sheenColor: '#fff8ee', envMapIntensity: 0.8 }),
-      platedGold: new THREE.MeshStandardMaterial({ color: '#f2c86e', roughness: 0.55, roughnessMap: tex.platingW, metalness: 1.0, bumpMap: tex.platingW, bumpScale: 0.025 }),
-      brazeGold: new THREE.MeshStandardMaterial({ color: '#e9bf66', roughness: 0.3, metalness: 1.0 }),
-      floorKovar: new THREE.MeshStandardMaterial({ color: '#e6bd6a', roughness: 0.42, roughnessMap: tex.kovarBump, metalness: 1.0, bumpMap: tex.kovarBump, bumpScale: 0.06 }),
+      pkgBody: new THREE.MeshPhysicalMaterial({ map: tex.ceramicAlbedoW, roughness: 0.88, metalness: 0.0, bumpMap: tex.ceramicBumpW, bumpScale: 0.1, sheen: 0.08, sheenRoughness: 0.9, sheenColor: '#f5efe6', envMapIntensity: 0.30 }),
+      platedGold: new THREE.MeshStandardMaterial({ color: '#dfc07a', roughness: 0.68, roughnessMap: tex.platingW, metalness: 0.92, bumpMap: tex.platingW, bumpScale: 0.025, envMapIntensity: 0.48 }),
+      brazeGold: new THREE.MeshStandardMaterial({ color: '#d6b46e', roughness: 0.52, metalness: 0.92, envMapIntensity: 0.48 }),
+      floorKovar: new THREE.MeshStandardMaterial({ color: '#d9b974', roughness: 0.58, roughnessMap: tex.kovarBump, metalness: 0.90, bumpMap: tex.kovarBump, bumpScale: 0.05, envMapIntensity: 0.48 }),
       ceramicShelf: new THREE.MeshStandardMaterial({ map: tex.ceramicAlbedo, bumpMap: tex.ceramicBump, bumpScale: 0.14, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.7 }),
-      gold: new THREE.MeshStandardMaterial({ color: '#f2c86e', roughness: 0.5, roughnessMap: tex.kovarBump, metalness: 1.0, bumpMap: tex.kovarBump, bumpScale: 0.03 }),
-      goldWire: new THREE.MeshStandardMaterial({ color: '#f5cf7a', roughness: 0.16, metalness: 1.0 }),
-      alWire: new THREE.MeshStandardMaterial({ color: '#d9dce0', roughness: 0.24, metalness: 1.0 }),
-      alPad: new THREE.MeshStandardMaterial({ color: '#c9ccd1', roughness: 0.38, metalness: 1.0 }),
+      gold: new THREE.MeshStandardMaterial({ color: '#e0c078', roughness: 0.62, roughnessMap: tex.kovarBump, metalness: 0.92, bumpMap: tex.kovarBump, bumpScale: 0.03, envMapIntensity: 0.50 }),
+      goldWire: new THREE.MeshStandardMaterial({ color: '#e6c67c', roughness: 0.30, metalness: 0.95, envMapIntensity: 0.60 }),
+      alWire: new THREE.MeshStandardMaterial({ color: '#cfd3d8', roughness: 0.38, metalness: 0.92, envMapIntensity: 0.55 }),
+      alPad: new THREE.MeshStandardMaterial({ color: '#c2c6cc', roughness: 0.52, metalness: 0.88, envMapIntensity: 0.46 }),
       dieBody: new THREE.MeshStandardMaterial({ color: '#50545c', roughness: 0.48, metalness: 0.55, bumpMap: tex.ceramicBumpW, bumpScale: 0.04 }),
-      dieTop: new THREE.MeshPhysicalMaterial({ map: tex.dieAlbedo, metalnessMap: tex.dieMetal, roughnessMap: tex.dieRough, roughness: 0.6, metalness: 0.9, clearcoat: 1.0, clearcoatRoughness: 0.04, iridescence: 0.35, iridescenceIOR: 2.0 }),
-      mosfetDieTop: new THREE.MeshPhysicalMaterial({ map: tex.mosfetAlbedo, metalnessMap: tex.mosfetMetal, roughnessMap: tex.mosfetRough, roughness: 0.55, metalness: 0.92, clearcoat: 0.72, clearcoatRoughness: 0.1 }),
-      hybridSubstrate: new THREE.MeshPhysicalMaterial({ map: tex.hybridSubAlbedo, bumpMap: tex.ceramicBumpW, bumpScale: 0.1, roughness: 0.84, metalness: 0.0, sheen: 0.2, sheenRoughness: 0.85, envMapIntensity: 0.72 }),
+      dieTop: new THREE.MeshPhysicalMaterial({ map: tex.dieAlbedo, metalnessMap: tex.dieMetal, roughnessMap: tex.dieRough, roughness: 0.68, metalness: 0.72, clearcoat: 0.30, clearcoatRoughness: 0.24, iridescence: 0.16, iridescenceIOR: 1.8, envMapIntensity: 0.42 }),
+      mosfetDieTop: new THREE.MeshPhysicalMaterial({ map: tex.mosfetAlbedo, metalnessMap: tex.mosfetMetal, roughnessMap: tex.mosfetRough, roughness: 0.64, metalness: 0.78, clearcoat: 0.24, clearcoatRoughness: 0.26, envMapIntensity: 0.42 }),
+      hybridSubstrate: new THREE.MeshPhysicalMaterial({ map: tex.hybridSubAlbedo, bumpMap: tex.ceramicBumpW, bumpScale: 0.1, roughness: 0.90, metalness: 0.0, sheen: 0.06, sheenRoughness: 0.92, envMapIntensity: 0.28 }),
       glassSeal: new THREE.MeshPhysicalMaterial({ color: '#1a232e', roughness: 0.12, metalness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.04 }),
-      niTinTerm: new THREE.MeshStandardMaterial({ color: '#cfd3d8', roughness: 0.26, metalness: 1.0 }),
-      epoxy: new THREE.MeshPhysicalMaterial({ map: worldTex(tex.epoxyAlbedo, 1 / 12), roughness: 0.42, metalness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
-      solder: new THREE.MeshStandardMaterial({ color: '#c8ccd2', roughness: 0.18, metalness: 1.0 }),
+      niTinTerm: new THREE.MeshStandardMaterial({ color: '#c4c8ce', roughness: 0.42, metalness: 0.90, envMapIntensity: 0.46 }),
+      epoxy: new THREE.MeshPhysicalMaterial({ map: worldTex(tex.epoxyAlbedo, 1 / 12), roughness: 0.62, metalness: 0.42, clearcoat: 0.08, clearcoatRoughness: 0.45, envMapIntensity: 0.35 }),
+      solder: new THREE.MeshStandardMaterial({ color: '#bcc0c7', roughness: 0.38, metalness: 0.88, envMapIntensity: 0.50 }),
       dewetted: new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.62, metalness: 0.7 }),
       mlccBody: new THREE.MeshStandardMaterial({ color: '#8a6a4a', roughness: 0.7, metalness: 0.0, bumpMap: tex.ceramicBump, bumpScale: 0.1 }),
-      quartz: new THREE.MeshPhysicalMaterial({ color: '#f1f7fb', roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.03, ior: 1.46 }),
-      clipMetal: new THREE.MeshStandardMaterial({ color: '#b8bcc2', roughness: 0.3, metalness: 1.0 }),
+      quartz: new THREE.MeshPhysicalMaterial({ color: '#eef4f8', roughness: 0.12, metalness: 0.0, transparent: true, opacity: 0.48, clearcoat: 0.45, clearcoatRoughness: 0.12, ior: 1.46, envMapIntensity: 0.48 }),
+      clipMetal: new THREE.MeshStandardMaterial({ color: '#b0b5bc', roughness: 0.46, metalness: 0.88, envMapIntensity: 0.46 }),
       defectDark: new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.9, metalness: 0.1 }),
-      bleedResin: new THREE.MeshPhysicalMaterial({ color: '#78350f', roughness: 0.14, metalness: 0.0, transparent: true, opacity: 0.36, clearcoat: 1.0, clearcoatRoughness: 0.06 }),
+      bleedResin: new THREE.MeshPhysicalMaterial({ color: '#6b3410', roughness: 0.28, metalness: 0.0, transparent: true, opacity: 0.26, clearcoat: 0.35, clearcoatRoughness: 0.25 }),
       fiberMat: new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.6, metalness: 0.0, transparent: true, opacity: 0.88, sheen: 0.6 }),
       corrosionMat: new THREE.MeshStandardMaterial({ color: '#5c6b42', roughness: 0.92, metalness: 0.08, transparent: true, opacity: 0.86 }),
       corrosionHalo: new THREE.MeshStandardMaterial({ color: '#8a6f3a', roughness: 0.82, metalness: 0.05, transparent: true, opacity: 0.52 }),
@@ -447,16 +447,17 @@
       nickelUnder: new THREE.MeshStandardMaterial({ color: '#6b7078', roughness: 0.45, metalness: 0.88 }),
       epoxySilver: new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.48, metalness: 0.62 }),
       toroidCore: new THREE.MeshStandardMaterial({ color: '#2b2d32', roughness: 0.72, metalness: 0.22 }),
-      copperWire: new THREE.MeshStandardMaterial({ color: '#c87533', roughness: 0.24, metalness: 0.98 }),
+      copperWire: new THREE.MeshStandardMaterial({ color: '#be7338', roughness: 0.36, metalness: 0.92, envMapIntensity: 0.52 }),
       resistorBody: new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.78, metalness: 0.12 }),
       laserKerf: new THREE.MeshStandardMaterial({ color: '#d4cdc0', roughness: 0.9, metalness: 0.0 }),
-      goldRibbon: new THREE.MeshStandardMaterial({ color: '#f2c86e', roughness: 0.14, metalness: 1.0, side: THREE.DoubleSide }),
-      darkAmberEpoxy: new THREE.MeshPhysicalMaterial({ color: '#5c2d0c', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.82, clearcoat: 0.9 })
+      goldRibbon: new THREE.MeshStandardMaterial({ color: '#e2c278', roughness: 0.30, metalness: 0.94, envMapIntensity: 0.56, side: THREE.DoubleSide }),
+      darkAmberEpoxy: new THREE.MeshPhysicalMaterial({ color: '#5c2d0c', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.82, clearcoat: 0.9 }),
+      calloutMat: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#fb7185', emissiveIntensity: 1.35, roughness: 0.4, transparent: true, opacity: 0.88 })
     };
 
     // Anti-static bench mat under the package for grounding + contact shadows
     var benchGeo = new THREE.PlaneGeometry(1600, 1600);
-    var benchMat = new THREE.MeshStandardMaterial({ map: tex.benchAlbedo, roughness: 0.98, metalness: 0.0, envMapIntensity: 0.2 });
+    var benchMat = new THREE.MeshStandardMaterial({ map: tex.benchAlbedo, roughness: 0.99, metalness: 0.0, envMapIntensity: 0.10 });
     var bench = new THREE.Mesh(benchGeo, benchMat);
     bench.rotation.x = -Math.PI / 2;
     bench.position.y = -0.05;
@@ -617,11 +618,17 @@
       });
 
       if (hasSealDefect) {
-        var smud = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 8.8, 1.2, 24), mat.defectDark);
-        smud.position.set(hw + 8, depth + 2.5, -20);
-        smud.scale.set(1, 1, 1.4);
-        smud.castShadow = true;
-        parent.add(smud);
+        // Subtle irregular organic/charred seal-ring contamination cluster (flush, not a thick puck)
+        var tarnish = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 0.08, 22), mat.corrosionHalo);
+        tarnish.position.set(hw + 7.5, depth + 2.16, -20);
+        tarnish.scale.set(0.95, 1, 1.55);
+        parent.add(tarnish);
+        [[0, 0, 2.2, 1.2], [1.4, -3.4, 1.6, 0.9], [-1.3, 3.8, 1.5, 1.1], [0.8, 1.9, 1.1, 0.8], [-1.8, -1.6, 1.2, 1.0]].forEach(function (sp) {
+          var speck = new THREE.Mesh(new THREE.SphereGeometry(sp[2], 12, 8), mat.scorchMat);
+          speck.scale.set(sp[3], 0.16, 0.9);
+          speck.position.set(hw + 7.5 + sp[0], depth + 2.22, -20 + sp[1]);
+          parent.add(speck);
+        });
       }
     }
 
@@ -646,18 +653,19 @@
         addSlab(dieGrp, -hw - fPad, -hh - fPad, hw + fPad, hh + fPad, zBot - 0.1, zBot + fH, fPad + 1.5, Math.min(fPad, fH) * 0.95, mat.epoxy, null, true);
       }
       if (dMap.epoxy_bleedout) {
-        // Translucent amber resin halo + splatter droplets creeping out across the floor
-        var bleed = new THREE.Mesh(new THREE.CylinderGeometry(18, 21, 0.28, 32), mat.bleedResin);
-        bleed.position.set(hw + 7, zBot + 0.12, hh + 5);
-        dieGrp.add(bleed);
-        var bleed2 = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, 0.22, 24), mat.bleedResin);
-        bleed2.position.set(-hw - 6, zBot + 0.1, hh + 6);
-        dieGrp.add(bleed2);
-        [[hw + 22, hh - 6, 2.8], [hw + 14, hh + 18, 2.2], [-hw - 12, hh - 2, 1.9], [hw + 26, hh + 8, 1.5]].forEach(function (dr) {
-          var drop = new THREE.Mesh(new THREE.SphereGeometry(dr[2], 14, 10), mat.bleedResin);
-          drop.scale.set(1.2, 0.22, 1.0);
-          drop.position.set(dr[0], zBot + 0.15, dr[1]);
-          dieGrp.add(drop);
+        // Thin irregular capillary amber resin lobes creeping outward from the die-attach fillet
+        [
+          [hw + 3.5, hh * 0.45, 7.5, 0.72, 1.55],
+          [hw + 6.5, hh * 0.85, 5.2, 1.35, 0.8],
+          [hw * 0.5, hh + 4.0, 6.4, 1.4, 0.65],
+          [-hw - 2.8, hh * 0.65, 4.8, 0.7, 1.3],
+          [hw + 11.5, hh * 0.6, 2.1, 1.1, 0.9],
+          [hw + 9.2, hh + 6.5, 1.6, 0.9, 1.2]
+        ].forEach(function (lb) {
+          var lobe = new THREE.Mesh(new THREE.SphereGeometry(lb[2], 16, 10), mat.bleedResin);
+          lobe.scale.set(lb[3], 0.045, lb[4]);
+          lobe.position.set(lb[0], zBot + 0.08, lb[1]);
+          dieGrp.add(lobe);
         });
       }
       // Silicon body + clearcoat metallization top
@@ -686,13 +694,13 @@
       }
       if (dMap.metal_scratch) {
         // Deep gouged dark scratch trench cutting across metallization with bright raised Al burrs
-        var sc = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.4, 34), 0.45, 2.4), mat.crackMat);
-        sc.position.set(4, zTop + 0.16, 0);
+        var sc = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.3, 30), 0.22, 0.95), mat.crackMat);
+        sc.position.set(4, zTop + 0.09, 0);
         sc.rotation.y = -0.56;
         dieGrp.add(sc);
-        [-1.35, 1.35].forEach(function (off) {
-          var burr = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.3, 31), 0.65, 0.65), mat.alWire);
-          burr.position.set(4 + Math.sin(0.56) * off, zTop + 0.26, Math.cos(0.56) * off);
+        [-0.62, 0.62].forEach(function (off) {
+          var burr = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.2, 27), 0.30, 0.32), mat.alWire);
+          burr.position.set(4 + Math.sin(0.56) * off, zTop + 0.14, Math.cos(0.56) * off);
           burr.rotation.y = -0.56;
           dieGrp.add(burr);
         });
@@ -725,15 +733,15 @@
       }
       if (dMap.oxide_pinhole_void) {
         // ESD / oxide melt crater with scorch halo and bright raised ejecta rim
-        var scorch = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.8, 0.12, 24), mat.scorchMat);
-        scorch.position.set(hw * 0.15, zTop + 0.09, hh * 0.12);
+        var scorch = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.08, 22), mat.scorchMat);
+        scorch.position.set(hw * 0.15, zTop + 0.07, hh * 0.12);
         dieGrp.add(scorch);
-        var rim = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.72, 10, 24), mat.craterRim);
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.38, 10, 22), mat.craterRim);
         rim.rotation.x = Math.PI * 0.5;
-        rim.position.set(hw * 0.15, zTop + 0.42, hh * 0.12);
+        rim.position.set(hw * 0.15, zTop + 0.24, hh * 0.12);
         dieGrp.add(rim);
-        var hole = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 1.8, 0.55, 20), mat.crackMat);
-        hole.position.set(hw * 0.15, zTop + 0.2, hh * 0.12);
+        var hole = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.0, 0.32, 18), mat.crackMat);
+        hole.position.set(hw * 0.15, zTop + 0.14, hh * 0.12);
         dieGrp.add(hole);
       }
       parent.add(dieGrp);
@@ -1013,30 +1021,37 @@
       }
       if (dMap.gold_plating_blister) {
         var gp = dMap.gold_plating_blister.worldPos || { x: 64, y: -58, z: 3.4 };
-        var peelBase = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 0.28, 22), mat.nickelUnder);
-        peelBase.position.set(gp.x, gp.z + 0.1, gp.y);
+        var peelBase = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.14, 22), mat.nickelUnder);
+        peelBase.position.set(gp.x, gp.z + 0.06, gp.y);
         parent.add(peelBase);
-        [[-2.2, 0.4, 3.2], [2.4, -1.6, 2.5], [1.2, 2.5, 2.1]].forEach(function (bl) {
-          var dome = new THREE.Mesh(new THREE.SphereGeometry(bl[2], 18, 12), mat.gold);
-          dome.scale.set(1.0, 0.48, 1.0);
-          dome.position.set(gp.x + bl[0], gp.z + 0.55, gp.y + bl[1]);
+        [[-1.4, 0.3, 1.75], [1.5, -1.0, 1.35], [0.7, 1.5, 1.1]].forEach(function (bl) {
+          var dome = new THREE.Mesh(new THREE.SphereGeometry(bl[2], 16, 10), mat.gold);
+          dome.scale.set(1.0, 0.38, 1.0);
+          dome.position.set(gp.x + bl[0], gp.z + 0.28, gp.y + bl[1]);
           dome.castShadow = true;
           parent.add(dome);
         });
       }
       if (dMap.solder_bridge_splash) {
-        var sp = dMap.solder_bridge_splash.worldPos || { x: 22, y: 48, z: 8.2 };
-        var spl = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.2, 1.2, 24), mat.solder);
-        spl.scale.set(1.35, 1.0, 0.85);
-        spl.position.set(sp.x, sp.z + 0.4, sp.y);
-        spl.castShadow = true;
-        parent.add(spl);
-        [[11, 3, 2.4], [-10, -4, 2.0], [6, -9, 1.6]].forEach(function (b) {
-          var bead = new THREE.Mesh(new THREE.SphereGeometry(b[2], 14, 10), mat.solder);
-          bead.scale.set(1, 0.65, 1);
-          bead.position.set(sp.x + b[0], sp.z + b[2] * 0.45, sp.y + b[1]);
-          bead.castShadow = true;
-          parent.add(bead);
+        // Low-profile irregular solder splatter streak + realistic micro solder balls (SnPb scale)
+        var sp = dMap.solder_bridge_splash.worldPos || { x: 22, y: 48, z: 6.4 };
+        [
+          [0, 0, 2.6, 1.85, 0.22, 0.68, 0.3],
+          [3.6, -1.2, 1.9, 1.35, 0.20, 0.62, -0.4],
+          [-2.8, 1.4, 1.7, 1.25, 0.18, 0.58, 0.8],
+          [5.8, -0.6, 1.05, 0.95, 0.28, 0.95, 0.0],
+          [1.6, 3.1, 0.78, 1.0, 0.55, 1.0, 0.0],
+          [-4.9, -1.1, 0.62, 1.0, 0.58, 1.0, 0.0],
+          [7.4, 1.8, 0.52, 1.0, 0.60, 1.0, 0.0],
+          [-1.5, -2.9, 0.46, 1.0, 0.62, 1.0, 0.0],
+          [4.1, 2.4, 0.42, 1.0, 0.62, 1.0, 0.0]
+        ].forEach(function (d) {
+          var sMesh = new THREE.Mesh(new THREE.SphereGeometry(d[2], 16, 10), mat.solder);
+          sMesh.scale.set(d[3], d[4], d[5]);
+          sMesh.rotation.y = d[6];
+          sMesh.position.set(sp.x + d[0], sp.z + d[2] * d[4] * 0.55, sp.y + d[1]);
+          sMesh.castShadow = true;
+          parent.add(sMesh);
         });
       }
       if (dMap.glass_meniscus_crack) {
@@ -1045,22 +1060,26 @@
         gCol.position.set(gm.x, gm.z + 0.35, gm.y);
         parent.add(gCol);
         [0.4, 1.65, 2.95].forEach(function (ang) {
-          var gCr = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.85, 0.75), mat.crackMat);
+          var gCr = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.42, 0.32), mat.crackMat);
           gCr.rotation.y = ang;
-          gCr.position.set(gm.x + Math.cos(ang) * 2.5, gm.z + 0.45, gm.y - Math.sin(ang) * 2.5);
+          gCr.position.set(gm.x + Math.cos(ang) * 2.2, gm.z + 0.56, gm.y - Math.sin(ang) * 2.2);
           parent.add(gCr);
         });
       }
       if (dMap.substrate_crack && comm === 'hybrid') {
         var scP = dMap.substrate_crack.worldPos || { x: -28, y: 7, z: 6.4 };
-        var crA = new THREE.Mesh(new THREE.BoxGeometry(46, 0.32, 1.15), mat.crackMat);
-        crA.position.set(scP.x, 6.42, scP.y);
+        var crA = new THREE.Mesh(new THREE.BoxGeometry(36, 0.16, 0.45), mat.crackMat);
+        crA.position.set(scP.x, 6.32, scP.y);
         crA.rotation.y = 0.52;
         parent.add(crA);
-        var crB = new THREE.Mesh(new THREE.BoxGeometry(28, 0.32, 0.9), mat.crackMat);
-        crB.position.set(scP.x + 24, 6.42, scP.y - 16);
-        crB.rotation.y = -0.35;
+        var crB = new THREE.Mesh(new THREE.BoxGeometry(22, 0.16, 0.36), mat.crackMat);
+        crB.position.set(scP.x + 19, 6.32, scP.y - 13);
+        crB.rotation.y = -0.32;
         parent.add(crB);
+        var crC = new THREE.Mesh(new THREE.BoxGeometry(12, 0.16, 0.28), mat.crackMat);
+        crC.position.set(scP.x - 18, 6.32, scP.y + 8);
+        crC.rotation.y = 0.15;
+        parent.add(crC);
       }
       if (dMap.substrate_metallization_void && comm === 'hybrid') {
         var mv = dMap.substrate_metallization_void.worldPos || { x: -60, y: -82, z: 6.4 };
@@ -1156,11 +1175,13 @@
       }
     }
 
-    function rebuildUnit(unit) {
+    function rebuildUnit(unit, isPristinePeek, showCallouts) {
       disposeGroup(unitGroup);
       if (!unit) return;
       var dMap = Object.create(null);
-      (unit.defects || []).forEach(function (d) { dMap[d.id] = d; });
+      if (!isPristinePeek) {
+        (unit.defects || []).forEach(function (d) { dMap[d.id] = d; });
+      }
       var comm = unit.commodityId || 'monolithic';
       var bondOpts = {};
 
@@ -1295,66 +1316,95 @@
       }
 
       addDefectsGlobal(unitGroup, dMap, comm);
+
+      // 3D Defect View / debrief highlight rings around every active defect
+      if (showCallouts && !isPristinePeek && unit.defects && unit.defects.length) {
+        unit.defects.forEach(function (d) {
+          var wp = d.worldPos || { x: 0, y: 0, z: 12 };
+          var cRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.72, 10, 32), mat.calloutMat);
+          cRing.rotation.x = Math.PI * 0.5;
+          cRing.position.set(wp.x, (wp.z || 10) + 1.8, wp.y);
+          unitGroup.add(cRing);
+        });
+      }
     }
 
     function render(unit, cam) {
       if (!cam) return;
-      var unitKey = unit ? (unit.commodityId + '|' + (unit.hybridConfigId || '') + '|' + (unit.unitNum || unit.seed || '') + '|' + ((unit.defects || []).map(function (d) { return d.id; }).join(','))) : '';
+      var isPeek = Boolean(cam.showPristinePeek);
+      var showCallouts = Boolean(cam.revealDefects);
+      var unitKey = unit ? (
+        unit.commodityId + '|' + (unit.hybridConfigId || '') + '|' + (unit.unitNum || unit.seed || '') +
+        '|' + ((unit.defects || []).map(function (d) { return d.id; }).join(',')) +
+        '|p:' + (isPeek ? '1' : '0') + '|r:' + (showCallouts ? '1' : '0')
+      ) : '';
       if (unitKey !== lastUnitKey) {
         lastUnitKey = unitKey;
-        rebuildUnit(unit);
+        rebuildUnit(unit, isPeek, showCallouts);
       }
 
-      // Sync microscope camera pose
+      // Exact 1:1 gimbal-free camera basis matching precap-3d-renderer.js project() & focusOn():
+      // tiltDeg = 0° is straight top-down; tiltDeg = 70° is low oblique side view.
       var yaw = ((cam.yawDeg || 0) * Math.PI) / 180;
-      var tilt = Math.max(8, Math.min(89, cam.tiltDeg || 32));
+      var tilt = Math.max(0.5, Math.min(72, cam.tiltDeg != null ? cam.tiltDeg : 32));
       var tiltRad = (tilt * Math.PI) / 180;
-      var dist = 420 / Math.max(0.32, (cam.mag || 30) / 30);
-      var tx = -(cam.panX || 0) * 0.7;
-      var tz = -(cam.panY || 0) * 0.7;
+      var sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+      var sinT = Math.sin(tiltRad), cosT = Math.cos(tiltRad);
+      var dist = 480 / Math.max(0.32, (cam.mag || 30) / 30);
 
+      // Invert 2D panX/panY onto world target plane (y=10) so panning follows the mouse at any yaw/tilt
+      var panX = cam.panX || 0;
+      var panY = cam.panY || 0;
+      var safeCt = Math.max(0.35, cosT);
+      var ryPan = -panY / safeCt;
+      var rxPan = -panX;
+      var tx = rxPan * cosY + ryPan * sinY;
+      var tz = -rxPan * sinY + ryPan * cosY;
+      var ty = 10;
+
+      // Orthogonal camera direction & up vector (zero gimbal lock even at Top 0°)
+      camera.up.set(-sinY * cosT, sinT, -cosY * cosT);
       camera.position.set(
-        tx + Math.sin(yaw) * Math.cos(tiltRad) * dist,
-        Math.sin(tiltRad) * dist + 14,
-        tz + Math.cos(yaw) * Math.cos(tiltRad) * dist
+        tx + sinT * sinY * dist,
+        ty + cosT * dist,
+        tz + sinT * cosY * dist
       );
-      camera.lookAt(tx, 10, tz);
+      camera.lookAt(tx, ty, tz);
 
-      // Sync microscope lighting mode & angle
-      var fillK = envRT ? 0.25 : 1;
-      var envK = 1;
+      // Sync calibrated diffused microscope lighting mode & angle (reduced glare/reflectivity)
+      var fillK = envRT ? 0.30 : 1;
+      var envK = 0.45;
       var la = ((cam.lightAngleDeg || 35) * Math.PI) / 180;
       if (cam.lightMode === 'darkfield') {
         scene.background.set('#04070d');
         ambLight.intensity = 0.08 * fillK;
-        envK = 0.10;
+        envK = 0.08;
         hemiLight.intensity = 0.12 * fillK;
-        keyLight.intensity = 0.22;
-        rimLight.intensity = 3200;
-        dfLightA.intensity = 4800;
-        dfLightB.intensity = 4200;
-        dfLightA.position.set(Math.cos(la) * 165, 28, Math.sin(la) * 165);
-        dfLightB.position.set(-Math.cos(la) * 165, 28, -Math.sin(la) * 165);
+        keyLight.intensity = 0.18;
+        rimLight.intensity = 2200;
+        dfLightA.intensity = 3400;
+        dfLightB.intensity = 3000;
+        dfLightA.position.set(Math.cos(la) * 165, 26, Math.sin(la) * 165);
+        dfLightB.position.set(-Math.cos(la) * 165, 26, -Math.sin(la) * 165);
       } else if (cam.lightMode === 'coaxial') {
-        // Steep vertical epi-illumination: mirror-bright flat tops, darker sloped sides
-        scene.background.set('#0a101d');
-        ambLight.intensity = 0.30 * fillK;
-        envK = 0.65;
-        hemiLight.intensity = 0.38 * fillK;
-        keyLight.intensity = 3.2;
+        scene.background.set('#0b111e');
+        ambLight.intensity = 0.40 * fillK;
+        envK = 0.36;
+        hemiLight.intensity = 0.48 * fillK;
+        keyLight.intensity = 2.4;
         keyLight.position.set(0, 380, 12);
-        rimLight.intensity = 900;
+        rimLight.intensity = 500;
         dfLightA.intensity = 0;
         dfLightB.intensity = 0;
       } else {
-        // Oblique ring-light mode (balanced so 92% alumina retains grain & shadows)
+        // Diffused oblique ring-light mode
         scene.background.set('#090e1a');
-        ambLight.intensity = 0.36 * fillK;
-        envK = 0.88;
-        hemiLight.intensity = 0.48 * fillK;
-        keyLight.intensity = 2.1;
-        keyLight.position.set(Math.cos(la) * 210, 220, Math.sin(la) * 210);
-        rimLight.intensity = 3600;
+        ambLight.intensity = 0.52 * fillK;
+        envK = 0.48;
+        hemiLight.intensity = 0.65 * fillK;
+        keyLight.intensity = 1.65;
+        keyLight.position.set(Math.cos(la) * 210, 230, Math.sin(la) * 210);
+        rimLight.intensity = 1600;
         dfLightA.intensity = 0;
         dfLightB.intensity = 0;
       }
