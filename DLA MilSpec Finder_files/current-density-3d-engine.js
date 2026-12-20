@@ -527,8 +527,17 @@
       ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W - 18, baseY);
       ctx.stroke();
 
-      // Flat metal segments
-      ctx.fillStyle = state.heatMode === 'thermal' ? '#4c1d95' : m.metal.color;
+      // Flat metal segments with vertical FESEM metallic gradient + SE top-edge rim
+      var metGrad = ctx.createLinearGradient(0, topY - tNomPx, 0, baseY);
+      if (state.heatMode === 'thermal') {
+        metGrad.addColorStop(0, '#6d28d9');
+        metGrad.addColorStop(1, '#3b0764');
+      } else {
+        metGrad.addColorStop(0, '#f1f5f9');
+        metGrad.addColorStop(0.55, m.metal.color);
+        metGrad.addColorStop(1, '#64748b');
+      }
+      ctx.fillStyle = metGrad;
       ctx.fillRect(18, baseY - tNomPx, xL1 - 18, tNomPx);
       ctx.fillRect(xL2, topY - tNomPx, xR1 - xL2, tNomPx);
       ctx.fillRect(xR2, baseY - tNomPx, W - 18 - xR2, tNomPx);
@@ -551,12 +560,35 @@
       ctx.closePath();
       ctx.fill();
 
+      // Secondary-electron bright edge highlight along top metal contour
+      ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(18, baseY - tNomPx);
+      ctx.lineTo(xL1 - tStepPx, baseY - tNomPx);
+      ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
+      ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
+      ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
+      ctx.lineTo(W - 18, baseY - tNomPx);
+      ctx.stroke();
+
       // Effective void / EM drift notch
       if (m.effectiveVoidPct > 6) {
-        ctx.fillStyle = '#060c18';
+        ctx.fillStyle = '#04060c';
         var vX = state.faultType === 'em_drift' ? xR1 + 2 : xL1 - tStepPx * 0.8;
         ctx.fillRect(vX, baseY - 22, Math.max(3, tStepPx * (m.effectiveVoidPct / 75)), 16);
       }
+
+      // Subtle FESEM raster scanline & FIB micro-curtain overlay
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      for (var sy = 0; sy < H; sy += 3) ctx.fillRect(0, sy, W, 1);
+
+      // Soft micrograph radial vignette
+      var vig = ctx.createRadialGradient(W * 0.5, H * 0.5, H * 0.45, W * 0.5, H * 0.5, W * 0.62);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(2,6,23,0.48)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
 
       // Dimension annotations & wall angle
       ctx.fillStyle = '#e2e8f0';
@@ -575,10 +607,21 @@
         ctx.fillStyle = '#fbbf24';
         ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% error)', 225, 46);
       }
-      ctx.fillStyle = '#92703d';
+      ctx.fillStyle = '#d49a35';
       ctx.fillText('TiN/TaN liner', 580, baseY - tNomPx - 8);
       ctx.fillStyle = '#94a3b8';
       ctx.fillText('TM 2018: ≥50% Pass · 30–49% Marginal · <30% Reject', 280, 180);
+
+      // Calibrated FESEM 1.0 µm scale bar (bottom-right)
+      var sbX = W - 82, sbY = 182, sbW = 54;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sbX, sbY - 3); ctx.lineTo(sbX, sbY); ctx.lineTo(sbX + sbW, sbY); ctx.lineTo(sbX + sbW, sbY - 3);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 9.5px ui-monospace, monospace';
+      ctx.fillText('1.0 µm', sbX + 10, sbY - 5);
 
       crossReadout.textContent = 'Step Cov: ' + Math.round(state.stepCovPct) + '% · ' + m.stepStatus;
       crossReadout.style.color = m.stepStatus === 'PASS' ? '#34d399' : (m.stepStatus === 'MARGINAL' ? '#fbbf24' : '#fb7185');

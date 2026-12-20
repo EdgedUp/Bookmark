@@ -89,15 +89,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (987 lines)
+### DLA MilSpec Finder_files/current-density-3d-engine.js (1030 lines)
 - L14:el, L21:init, L76:setCamPreset, L83:applyExample, L135:syncViewBtns, L311:syncLayerPills, L346:statusClass
-- L350:updateProbeCard, L391:drawHudOverlay, L487:drawCrossSection, L587:updateHud, L598:addSlider, L616:renderConsole, L846:applyTutStep
-- L861:updateLiveOnly, L971:frame
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (717 lines)
-- L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L94:createDieTopTexture
-- L121:createRenderer, L187:trackMat, L188:trackTex, L189:clearGroup, L197:addLayerGroup, L204:box, L214:buildConformalShape
-- L234:buildStack, L536:applyExplodeAndVis, L547:layerY, L552:updateParticles, L598:applyCam, L613:buildKeyFor, L624:render
-- L665:projectWorld, L671:getLabelAnchors, L688:hitTestAnchor, L702:dispose
+- L350:updateProbeCard, L391:drawHudOverlay, L487:drawCrossSection, L630:updateHud, L641:addSlider, L659:renderConsole, L889:applyTutStep
+- L904:updateLiveOnly, L1014:frame
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (861 lines)
+- L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
+- L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createMetalGrainBump, L189:createDieTopTexture, L233:createRenderer
+- L318:trackMat, L319:trackTex, L320:clearGroup, L328:addLayerGroup, L335:box, L345:buildConformalShape, L365:buildStack
+- L675:applyExplodeAndVis, L686:layerY, L691:updateParticles, L737:applyCam, L752:buildKeyFor, L763:render, L804:projectWorld
+- L810:getLabelAnchors, L827:hitTestAnchor, L841:dispose
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
 - L37:estimateCurrentBound, L164:clamp, L168:roundTo, L173:getAlloyById, L180:getStepTypeById, L187:computeThinningMetalMetrics, L329:buildMrbRationaleMarkdown
 - L354:buildDpaMetalPdfBytes, L382:addLine, L525:el, L532:svgEl, L543:appendRich, L569:svgRichText, L591:richSpan

@@ -67,7 +67,7 @@
     if (!THREE.PMREMGenerator) return null;
     try {
       var es = new THREE.Scene();
-      es.background = new THREE.Color('#141a24');
+      es.background = new THREE.Color('#0f1622');
       var disp = [];
       function panel(w, h, col, inten, pos) {
         var g = new THREE.PlaneGeometry(w, h);
@@ -78,11 +78,15 @@
         es.add(p);
         disp.push(g, m);
       }
-      panel(30, 30, '#f8fafc', 1.7, [0, 16, 0]);
-      panel(12, 12, '#fff7ed', 1.1, [16, 6, 8]);
-      panel(12, 12, '#e0f2fe', 0.9, [-16, 6, -8]);
+      // 6-panel softbox cleanroom studio for realistic anisotropic metallic reflections
+      panel(34, 34, '#f8fafc', 1.85, [0, 18, 0]);     // overhead diffuser
+      panel(14, 14, '#fff3dc', 1.35, [16, 7, 10]);    // warm key softbox
+      panel(14, 14, '#dbeafe', 1.05, [-16, 7, 8]);    // cool fill softbox
+      panel(20, 8, '#e0f2fe', 1.25, [0, 9, -18]);     // crisp rear rim strip
+      panel(10, 10, '#fef3c7', 0.55, [14, -10, 0]);   // subtle warm gold floor bounce
+      panel(24, 24, '#0b1220', 0.30, [0, -16, 0]);    // dark ambient floor
       var pmrem = new THREE.PMREMGenerator(renderer);
-      var rt = pmrem.fromScene(es, 0.03);
+      var rt = pmrem.fromScene(es, 0.025);
       pmrem.dispose();
       disp.forEach(function (d) { d.dispose(); });
       return rt;
@@ -91,31 +95,139 @@
     }
   }
 
+  function seededRand(seed) {
+    var s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  }
+
+  function makeCanvasTex(c, isSRGB, repeatX, repeatY) {
+    var t = new THREE.CanvasTexture(c);
+    if (isSRGB && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    if (THREE.RepeatWrapping && (repeatX > 1 || repeatY > 1)) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(repeatX || 1, repeatY || 1);
+    }
+    return t;
+  }
+
+  function createCeramicPBR() {
+    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    var b = document.createElement('canvas'); b.width = 256; b.height = 256;
+    var g = c.getContext('2d'), bg = b.getContext('2d');
+    if (!g || !bg) return {};
+    var r = seededRand(101);
+    g.fillStyle = '#d8d0c2'; g.fillRect(0, 0, 256, 256);
+    bg.fillStyle = '#808080'; bg.fillRect(0, 0, 256, 256);
+    for (var i = 0; i < 4200; i += 1) {
+      var x = r() * 256, y = r() * 256, sz = 0.8 + r() * 2.2;
+      var d = Math.floor((r() - 0.5) * 28);
+      g.fillStyle = 'rgb(' + (214 + d) + ',' + (206 + d) + ',' + (192 + d) + ')';
+      g.fillRect(x, y, sz, sz);
+      var bv = 128 + d * 2;
+      bg.fillStyle = 'rgb(' + bv + ',' + bv + ',' + bv + ')';
+      bg.fillRect(x, y, sz, sz);
+    }
+    return { map: makeCanvasTex(c, true, 2, 2), bumpMap: makeCanvasTex(b, false, 2, 2) };
+  }
+
+  function createBrushedGoldPBR() {
+    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    var b = document.createElement('canvas'); b.width = 256; b.height = 256;
+    var g = c.getContext('2d'), bg = b.getContext('2d');
+    if (!g || !bg) return {};
+    var r = seededRand(202);
+    g.fillStyle = '#dfc072'; g.fillRect(0, 0, 256, 256);
+    bg.fillStyle = '#808080'; bg.fillRect(0, 0, 256, 256);
+    for (var y = 0; y < 256; y += 1) {
+      var d = Math.floor((r() - 0.5) * 22);
+      g.fillStyle = 'rgb(' + (223 + d) + ',' + (192 + d) + ',' + (114 + Math.round(d * 0.6)) + ')';
+      g.fillRect(0, y, 256, 1);
+      var bv = 128 + d * 2;
+      bg.fillStyle = 'rgb(' + bv + ',' + bv + ',' + bv + ')';
+      bg.fillRect(0, y, 256, 1);
+    }
+    return { map: makeCanvasTex(c, true, 2, 2), bumpMap: makeCanvasTex(b, false, 2, 2) };
+  }
+
+  function createEpoxyPBR() {
+    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    var b = document.createElement('canvas'); b.width = 256; b.height = 256;
+    var g = c.getContext('2d'), bg = b.getContext('2d');
+    if (!g || !bg) return {};
+    var r = seededRand(303);
+    g.fillStyle = '#6f7785'; g.fillRect(0, 0, 256, 256);
+    bg.fillStyle = '#606060'; bg.fillRect(0, 0, 256, 256);
+    for (var i = 0; i < 3600; i += 1) {
+      var x = r() * 256, y = r() * 256, sz = 1 + r() * 3;
+      var hi = r() > 0.45 ? Math.floor(140 + r() * 75) : Math.floor(65 + r() * 45);
+      g.fillStyle = 'rgb(' + hi + ',' + hi + ',' + Math.min(255, hi + 4) + ')';
+      g.fillRect(x, y, sz, sz * 0.7);
+      bg.fillStyle = 'rgb(' + hi + ',' + hi + ',' + hi + ')';
+      bg.fillRect(x, y, sz, sz * 0.7);
+    }
+    return { map: makeCanvasTex(c, true, 2, 2), bumpMap: makeCanvasTex(b, false, 2, 2) };
+  }
+
+  function createMetalGrainBump() {
+    var b = document.createElement('canvas'); b.width = 256; b.height = 256;
+    var bg = b.getContext('2d');
+    if (!bg) return null;
+    var r = seededRand(404);
+    bg.fillStyle = '#808080'; bg.fillRect(0, 0, 256, 256);
+    // Polycrystalline sputtered grain cell patches
+    for (var i = 0; i < 900; i += 1) {
+      var x = r() * 256, y = r() * 256, w = 4 + r() * 14, h = 4 + r() * 14;
+      var v = Math.floor(92 + r() * 72);
+      bg.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.35)';
+      bg.fillRect(x, y, w, h);
+    }
+    return makeCanvasTex(b, false, 2, 1);
+  }
+
   function createDieTopTexture() {
     var c = document.createElement('canvas');
-    c.width = 512; c.height = 256;
+    c.width = 1024; c.height = 512;
     var g = c.getContext('2d');
     if (!g) return null;
-    g.fillStyle = '#1d2b3f';
-    g.fillRect(0, 0, 512, 256);
-    g.strokeStyle = 'rgba(203,213,225,0.42)';
-    g.lineWidth = 4;
-    g.strokeRect(8, 8, 496, 240);
-    // Standard-cell rows & SRAM grid texture
-    for (var y = 26; y < 230; y += 14) {
-      g.fillStyle = y % 28 === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(56,189,248,0.14)';
-      g.fillRect(24, y, 464, 5);
-    }
-    for (var x = 40; x < 480; x += 36) {
-      g.fillStyle = 'rgba(226,232,240,0.18)';
-      g.fillRect(x, 22, 2, 212);
-    }
-    // Thick power straps
-    g.fillStyle = 'rgba(226,232,240,0.55)';
-    g.fillRect(20, 120, 472, 12);
-    var t = new THREE.CanvasTexture(c);
-    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+    // Deep iridescent SiN/poly silicon base
+    var bgGrad = g.createLinearGradient(0, 0, 1024, 512);
+    bgGrad.addColorStop(0, '#132033');
+    bgGrad.addColorStop(0.5, '#1d324c');
+    bgGrad.addColorStop(1, '#18253a');
+    g.fillStyle = bgGrad;
+    g.fillRect(0, 0, 1024, 512);
+    // Guard ring frame
+    g.strokeStyle = 'rgba(203,213,225,0.52)';
+    g.lineWidth = 8;
+    g.strokeRect(14, 14, 996, 484);
+    g.strokeStyle = 'rgba(56,189,248,0.28)';
+    g.lineWidth = 2;
+    g.strokeRect(28, 28, 968, 456);
+    // Logic / SRAM macro banks
+    var banks = [[48, 48, 280, 180], [360, 48, 300, 180], [692, 48, 284, 180], [48, 276, 440, 184], [520, 276, 456, 184]];
+    banks.forEach(function (bk, bi) {
+      g.fillStyle = bi % 2 === 0 ? 'rgba(30,58,95,0.55)' : 'rgba(42,67,98,0.45)';
+      g.fillRect(bk[0], bk[1], bk[2], bk[3]);
+      g.strokeStyle = 'rgba(148,163,184,0.36)';
+      g.lineWidth = 2;
+      g.strokeRect(bk[0], bk[1], bk[2], bk[3]);
+      for (var y = bk[1] + 10; y < bk[1] + bk[3] - 6; y += 12) {
+        g.fillStyle = (y % 24 === 0) ? 'rgba(186,230,253,0.22)' : 'rgba(148,163,184,0.18)';
+        g.fillRect(bk[0] + 6, y, bk[2] - 12, 4);
+      }
+      for (var x = bk[0] + 18; x < bk[0] + bk[2] - 8; x += 28) {
+        g.fillStyle = 'rgba(226,232,240,0.14)';
+        g.fillRect(x, bk[1] + 4, 1.5, bk[3] - 8);
+      }
+    });
+    // Thick VDD/VSS power bus stripes across center channel
+    g.fillStyle = 'rgba(226,232,240,0.62)';
+    g.fillRect(28, 240, 968, 10);
+    g.fillStyle = 'rgba(251,191,36,0.38)';
+    g.fillRect(28, 255, 968, 5);
+    return makeCanvasTex(c, true, 1, 1);
   }
 
   function createRenderer(canvas) {
@@ -133,30 +245,49 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (THREE.ACESFilmicToneMapping) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
+      renderer.toneMappingExposure = 1.06;
     }
     if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color('#070d18');
+    scene.background = new THREE.Color('#060c16');
+    if (THREE.FogExp2) scene.fog = new THREE.FogExp2('#060c16', 0.00115);
     var envRT = makeEnv(renderer);
     if (envRT) scene.environment = envRT.texture;
-    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.50;
+    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.62;
 
     var camera = new THREE.PerspectiveCamera(34, W / H, 1, 2200);
-    scene.add(new THREE.AmbientLight('#dbeafe', 0.48));
-    scene.add(new THREE.HemisphereLight('#f8fafc', '#0f172a', 0.52));
-    var key = new THREE.DirectionalLight('#fffaf0', 1.85);
-    key.position.set(160, 220, 160);
+    scene.add(new THREE.AmbientLight('#dbeafe', 0.42));
+    scene.add(new THREE.HemisphereLight('#f8fafc', '#0b1220', 0.56));
+    var key = new THREE.DirectionalLight('#fff8eb', 2.05);
+    key.position.set(170, 230, 155);
     key.castShadow = true;
-    key.shadow.mapSize.width = 1024;
-    key.shadow.mapSize.height = 1024;
+    key.shadow.mapSize.width = 2048;
+    key.shadow.mapSize.height = 2048;
+    if (key.shadow.camera) {
+      key.shadow.camera.left = -210;
+      key.shadow.camera.right = 180;
+      key.shadow.camera.top = 180;
+      key.shadow.camera.bottom = -160;
+      key.shadow.camera.near = 40;
+      key.shadow.camera.far = 650;
+    }
+    key.shadow.bias = -0.0005;
+    if ('normalBias' in key.shadow) key.shadow.normalBias = 0.04;
     scene.add(key);
-    var fill = new THREE.PointLight('#bae6fd', 900, 560, 1.8);
-    fill.position.set(-150, 70, 120);
+    var fill = new THREE.PointLight('#bae6fd', 1100, 620, 1.75);
+    fill.position.set(-165, 85, 130);
     scene.add(fill);
+    var rim = new THREE.DirectionalLight('#93c5fd', 0.95);
+    rim.position.set(-90, 130, -190);
+    scene.add(rim);
 
+    // Persistent reusable procedural PBR maps (created once per renderer)
     var dieTopTex = createDieTopTexture();
+    var cerPBR = createCeramicPBR();
+    var goldPBR = createBrushedGoldPBR();
+    var epoxyPBR = createEpoxyPBR();
+    var grainBump = createMetalGrainBump();
     var layerOrder = ['pkg', 'substrate', 'sti', 'poly', 'ild0', 'm1', 'via1', 'm2', 'via2', 'm3', 'passivation', 'bondwire'];
     var baseY = {
       pkg: -38,
@@ -299,32 +430,34 @@
         [1.0, heatColor(jRatio * 0.35, heatMode)]
       ]));
 
-      // Rich PBR Materials
-      var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#d6cfc2', roughness: 0.86, metalness: 0.0 }));
-      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#e2c074', roughness: 0.42, metalness: 0.92 }));
-      var mAuWire = trackMat(new THREE.MeshStandardMaterial({ color: '#e9c878', roughness: 0.28, metalness: 0.95 }));
-      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: isPotted ? '#334155' : '#9ca3af', roughness: isPotted ? 0.72 : 0.56, metalness: isPotted ? 0.08 : 0.45 }));
-      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3545', roughness: 0.72, metalness: 0.22 }));
-      var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.65, metalness: 0.1 }));
-      var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#3b2e4d', roughness: 0.65, metalness: 0.1 }));
-      var mOxide = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#3b6c8c' : '#506073', roughness: isStain ? 0.46 : 0.68, metalness: isStain ? 0.12 : 0.05 }));
-      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.48, metalness: 0.35 }));
-      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#c88a2b' : '#785a32', roughness: 0.40, metalness: 0.84 }));
-      var mVia = trackMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.32, metalness: 0.88 }));
-      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#06080f', roughness: 0.96, metalness: 0.05 }));
-      var mM1 = trackMat(new THREE.MeshStandardMaterial({ map: m1HeatTex || null, color: '#ffffff', emissive: heatMode === 'thermal' ? cMid : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.25 : 0, roughness: 0.36, metalness: 0.52 }));
-      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ map: m2HeatTex || null, color: heatMode === 'thermal' ? '#ffffff' : mColor, emissive: heatMode === 'thermal' ? cHot : cHot, emissiveIntensity: heatMode === 'thermal' ? 0.32 : 0.10, roughness: 0.32, metalness: heatMode === 'thermal' ? 0.25 : 0.65 }));
+      // High-fidelity PBR Materials with procedural grain, brushed metal, ceramic & iridescence
+      var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#e5ddd0', map: cerPBR.map || null, bumpMap: cerPBR.bumpMap || null, bumpScale: 0.45, roughness: 0.88, metalness: 0.0 }));
+      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#e8c776', map: goldPBR.map || null, bumpMap: goldPBR.bumpMap || null, bumpScale: 0.16, roughness: 0.30, metalness: 0.94 }));
+      var mAuWire = trackMat(new THREE.MeshStandardMaterial({ color: '#f0cf7d', bumpMap: goldPBR.bumpMap || null, bumpScale: 0.08, roughness: 0.22, metalness: 0.96 }));
+      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: isPotted ? '#3b4656' : '#c0c6cf', map: epoxyPBR.map || null, bumpMap: epoxyPBR.bumpMap || null, bumpScale: 0.55, roughness: isPotted ? 0.72 : 0.46, metalness: isPotted ? 0.08 : 0.52 }));
+      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#283242', bumpMap: grainBump || null, bumpScale: 0.18, roughness: 0.58, metalness: 0.28 }));
+      var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1b3a63', roughness: 0.52, metalness: 0.14 }));
+      var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#412b57', roughness: 0.52, metalness: 0.14 }));
+      var mOxide = trackMat(new THREE.MeshPhysicalMaterial({ color: isStain ? '#3b6c8c' : '#536478', bumpMap: grainBump || null, bumpScale: 0.12, roughness: isStain ? 0.40 : 0.62, metalness: isStain ? 0.12 : 0.04, clearcoat: isStain ? 0.35 : 0.08 }));
+      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', bumpMap: grainBump || null, bumpScale: 0.15, roughness: 0.42, metalness: 0.44 }));
+      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#d6972e' : '#8a6635', bumpMap: grainBump || null, bumpScale: 0.10, roughness: 0.34, metalness: 0.88 }));
+      var mVia = trackMat(new THREE.MeshStandardMaterial({ color: '#a1aebf', bumpMap: grainBump || null, bumpScale: 0.12, roughness: 0.26, metalness: 0.90 }));
+      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#04060c', roughness: 0.98, metalness: 0.02 }));
+      var mM1 = trackMat(new THREE.MeshStandardMaterial({ map: m1HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.22, color: '#ffffff', emissive: heatMode === 'thermal' ? cMid : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.26 : 0, roughness: 0.30, metalness: 0.64 }));
+      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ map: m2HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.24, color: heatMode === 'thermal' ? '#ffffff' : mColor, emissive: heatMode === 'thermal' ? cHot : cHot, emissiveIntensity: heatMode === 'thermal' ? 0.32 : 0.11, roughness: 0.26, metalness: heatMode === 'thermal' ? 0.26 : 0.72 }));
       var mM2Hot = trackMat(new THREE.MeshStandardMaterial({
         color: cHot,
+        bumpMap: grainBump || null,
+        bumpScale: 0.18,
         emissive: cHot,
-        emissiveIntensity: (jRatio > 1.05 || heatMode === 'thermal') ? 0.62 : 0.20,
-        roughness: 0.28,
-        metalness: heatMode === 'thermal' ? 0.18 : 0.60
+        emissiveIntensity: (jRatio > 1.05 || heatMode === 'thermal') ? 0.68 : 0.22,
+        roughness: 0.24,
+        metalness: heatMode === 'thermal' ? 0.18 : 0.62
       }));
-      var mM3 = trackMat(new THREE.MeshStandardMaterial({ map: m3HeatTex || null, color: '#ffffff', emissive: heatMode === 'thermal' ? cLow : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.20 : 0, roughness: 0.34, metalness: 0.54 }));
-      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.22 }));
-      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.28, metalness: 0.0, transparent: true, opacity: isStain ? 0.14 : 0.08 }));
-      var mDieSurf = dieTopTex ? trackMat(new THREE.MeshStandardMaterial({ map: dieTopTex, roughness: 0.55, metalness: 0.38 })) : mSi;
+      var mM3 = trackMat(new THREE.MeshStandardMaterial({ map: m3HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.22, color: '#ffffff', emissive: heatMode === 'thermal' ? cLow : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.22 : 0, roughness: 0.28, metalness: 0.66 }));
+      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.14, metalness: 0.0, transparent: true, opacity: 0.24, clearcoat: 0.85, clearcoatRoughness: 0.12, iridescence: 0.72, iridescenceIOR: 1.9 }));
+      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.22, metalness: 0.0, transparent: true, opacity: isStain ? 0.15 : 0.08, clearcoat: 0.35 }));
+      var mDieSurf = dieTopTex ? trackMat(new THREE.MeshPhysicalMaterial({ map: dieTopTex, roughness: 0.38, metalness: 0.48, clearcoat: 0.42, clearcoatRoughness: 0.22, iridescence: 0.36, iridescenceIOR: 1.48 })) : mSi;
 
       // 0. Ceramic Package Ledge, Gold Floor & Ag-Epoxy Die-Attach Fillet (or epoxy potting slab in DPA mode)
       var gPkg = addLayerGroup('pkg');
@@ -367,6 +500,12 @@
       stiMesh.receiveShadow = true;
       stiMesh.castShadow = true;
       gSti.add(stiMesh);
+      if (THREE.EdgesGeometry && THREE.LineSegments && THREE.LineBasicMaterial) {
+        var edgeMat = trackMat(new THREE.LineBasicMaterial({ color: isStain ? '#bae6fd' : '#94a3b8', transparent: true, opacity: 0.28 }));
+        var stiEdge = new THREE.LineSegments(new THREE.EdgesGeometry(stiGeo, 25), edgeMat);
+        stiEdge.position.set(0, -1.5, zBack);
+        gSti.add(stiEdge);
+      }
 
       // 3. Poly Gate electrodes, thin gate oxide & W contact plugs dropping from M1 into wells
       var gPoly = addLayerGroup('poly');
@@ -704,6 +843,11 @@
       clearGroup(flowGroup);
       matList.forEach(function (m) { if (m && m.dispose) m.dispose(); });
       texList.forEach(function (t) { if (t && t.dispose) t.dispose(); });
+      [cerPBR, goldPBR, epoxyPBR].forEach(function (p) {
+        if (p && p.map) p.map.dispose();
+        if (p && p.bumpMap) p.bumpMap.dispose();
+      });
+      if (grainBump) grainBump.dispose();
       if (dieTopTex) dieTopTex.dispose();
       if (envRT) envRT.dispose();
       if (renderer && renderer.dispose) renderer.dispose();
