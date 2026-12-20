@@ -211,11 +211,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1528:drawEpoxySubstrateBleed3D, L1550:drawEpoxyDieCreep3D, L1580:renderParabolicFilletPass, L1617:buildDieAttachFillet3D, L1783:drawMetalScratch3D, (+29 more)
 ### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
 - (no top-level named functions/exports)
-### DLA MilSpec Finder_files/precap-3d-webgl.js (1083 lines)
+### DLA MilSpec Finder_files/precap-3d-webgl.js (1392 lines)
 - L21:isSupported, L35:makeCanvasTex, L50:makeSeededRand, L58:createPbrTextures, L94:drawDie, L196:drawMosfetDie, L323:createStudioEnvironment
-- L369:createPrecapWebGLRenderer, L404:worldTex, L491:w2t, L495:addBox, L508:roundRectShape, L528:addSlab, L552:addCavity
-- L614:addDieBlock, L656:addBondWire, L803:addDefectsGlobal, L831:addMlcc, L856:disposeGroup, L864:rebuildUnit, L991:render
-- L1057:dispose
+- L369:createPrecapWebGLRenderer, L404:worldTex, L505:w2t, L509:addBox, L522:roundRectShape, L542:addSlab, L566:addCavity
+- L628:addDieBlock, L742:addBondWire, L988:addDefectsGlobal, L1120:addMlcc, L1151:disposeGroup, L1159:rebuildUnit, L1300:render
+- L1366:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab

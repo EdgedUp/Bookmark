@@ -436,8 +436,22 @@
       quartz: new THREE.MeshPhysicalMaterial({ color: '#f1f7fb', roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.03, ior: 1.46 }),
       clipMetal: new THREE.MeshStandardMaterial({ color: '#b8bcc2', roughness: 0.3, metalness: 1.0 }),
       defectDark: new THREE.MeshStandardMaterial({ color: '#141518', roughness: 0.9, metalness: 0.1 }),
-      bleedResin: new THREE.MeshPhysicalMaterial({ color: '#92400e', roughness: 0.18, metalness: 0.0, transparent: true, opacity: 0.6, clearcoat: 0.9 }),
-      fiberMat: new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.6, metalness: 0.0, transparent: true, opacity: 0.88, sheen: 0.6 })
+      bleedResin: new THREE.MeshPhysicalMaterial({ color: '#78350f', roughness: 0.14, metalness: 0.0, transparent: true, opacity: 0.36, clearcoat: 1.0, clearcoatRoughness: 0.06 }),
+      fiberMat: new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.6, metalness: 0.0, transparent: true, opacity: 0.88, sheen: 0.6 }),
+      corrosionMat: new THREE.MeshStandardMaterial({ color: '#5c6b42', roughness: 0.92, metalness: 0.08, transparent: true, opacity: 0.86 }),
+      corrosionHalo: new THREE.MeshStandardMaterial({ color: '#8a6f3a', roughness: 0.82, metalness: 0.05, transparent: true, opacity: 0.52 }),
+      peelMat: new THREE.MeshPhysicalMaterial({ color: '#a5b4fc', roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.62, clearcoat: 0.8, side: THREE.DoubleSide }),
+      scorchMat: new THREE.MeshStandardMaterial({ color: '#1b1410', roughness: 0.95, metalness: 0.05, transparent: true, opacity: 0.85 }),
+      craterRim: new THREE.MeshStandardMaterial({ color: '#c0c4ca', roughness: 0.35, metalness: 0.92 }),
+      crackMat: new THREE.MeshStandardMaterial({ color: '#0c0e12', roughness: 0.95, metalness: 0.05 }),
+      nickelUnder: new THREE.MeshStandardMaterial({ color: '#6b7078', roughness: 0.45, metalness: 0.88 }),
+      epoxySilver: new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.48, metalness: 0.62 }),
+      toroidCore: new THREE.MeshStandardMaterial({ color: '#2b2d32', roughness: 0.72, metalness: 0.22 }),
+      copperWire: new THREE.MeshStandardMaterial({ color: '#c87533', roughness: 0.24, metalness: 0.98 }),
+      resistorBody: new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.78, metalness: 0.12 }),
+      laserKerf: new THREE.MeshStandardMaterial({ color: '#d4cdc0', roughness: 0.9, metalness: 0.0 }),
+      goldRibbon: new THREE.MeshStandardMaterial({ color: '#f2c86e', roughness: 0.14, metalness: 1.0, side: THREE.DoubleSide }),
+      darkAmberEpoxy: new THREE.MeshPhysicalMaterial({ color: '#5c2d0c', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.82, clearcoat: 0.9 })
     };
 
     // Anti-static bench mat under the package for grounding + contact shadows
@@ -612,55 +626,153 @@
     }
 
     function addDieBlock(parent, cx, cy, hw, hh, zBot, zTop, dMap, topMat) {
+      var dieGrp = new THREE.Group();
+      dieGrp.position.set(cx, 0, cy);
+      if (dMap.die_rotation_misalign) {
+        // Noticeable ~9 deg die placement skew
+        dieGrp.rotation.y = 0.16;
+      }
+
       // Epoxy / eutectic fillet skirt beneath die
-      var fPad = dMap.insufficient_fillet ? 1.2 : 4.2;
-      // Concave meniscus: deep bevel makes the fillet climb the die sidewall like real Ag-epoxy
-      var fH = dMap.insufficient_fillet ? 1.4 : 3.4;
-      addSlab(parent, cx - hw - fPad, cy - hh - fPad, cx + hw + fPad, cy + hh + fPad, zBot - 0.1, zBot + fH, fPad + 1.5, Math.min(fPad, fH) * 0.95, mat.epoxy, null, true);
+      var isStarved = Boolean(dMap.insufficient_fillet);
+      var fPad = isStarved ? 0.6 : 4.2;
+      var fH = isStarved ? 1.1 : 3.4;
+      if (isStarved) {
+        // Only partial starved fillet on two sides — dark un-attached gap exposed on front/right
+        addSlab(dieGrp, -hw - 0.8, -hh - 0.8, hw - 4, hh - 4, zBot - 0.1, zBot + fH, 1.0, 0.4, mat.epoxy, null, true);
+        addBox(dieGrp, hw - 6, -hh + 6, zBot - 0.05, hw + 0.5, hh + 0.5, zBot + 0.6, mat.crackMat, false, false);
+      } else {
+        // Concave meniscus: deep bevel makes the fillet climb the die sidewall like real Ag-epoxy
+        addSlab(dieGrp, -hw - fPad, -hh - fPad, hw + fPad, hh + fPad, zBot - 0.1, zBot + fH, fPad + 1.5, Math.min(fPad, fH) * 0.95, mat.epoxy, null, true);
+      }
       if (dMap.epoxy_bleedout) {
-        var bleed = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 0.35, 24), mat.bleedResin);
-        bleed.position.set(cx + hw + 6, zBot + 0.1, cy + hh + 4);
-        parent.add(bleed);
+        // Translucent amber resin halo + splatter droplets creeping out across the floor
+        var bleed = new THREE.Mesh(new THREE.CylinderGeometry(18, 21, 0.28, 32), mat.bleedResin);
+        bleed.position.set(hw + 7, zBot + 0.12, hh + 5);
+        dieGrp.add(bleed);
+        var bleed2 = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, 0.22, 24), mat.bleedResin);
+        bleed2.position.set(-hw - 6, zBot + 0.1, hh + 6);
+        dieGrp.add(bleed2);
+        [[hw + 22, hh - 6, 2.8], [hw + 14, hh + 18, 2.2], [-hw - 12, hh - 2, 1.9], [hw + 26, hh + 8, 1.5]].forEach(function (dr) {
+          var drop = new THREE.Mesh(new THREE.SphereGeometry(dr[2], 14, 10), mat.bleedResin);
+          drop.scale.set(1.2, 0.22, 1.0);
+          drop.position.set(dr[0], zBot + 0.15, dr[1]);
+          dieGrp.add(drop);
+        });
       }
       // Silicon body + clearcoat metallization top
-      addSlab(parent, cx - hw, cy - hh, cx + hw, cy + hh, zBot, zTop - 0.3, 0.4, 0.18, mat.dieBody, null, true);
+      addSlab(dieGrp, -hw, -hh, hw, hh, zBot, zTop - 0.3, 0.4, 0.18, mat.dieBody, null, true);
       var topGeo = new THREE.BoxGeometry(hw * 2, 0.4, hh * 2);
       var topMesh = new THREE.Mesh(topGeo, topMat || mat.dieTop);
-      topMesh.position.set(cx, zTop - 0.15, cy);
+      topMesh.position.set(0, zTop - 0.15, 0);
       topMesh.receiveShadow = true;
-      parent.add(topMesh);
+      dieGrp.add(topMesh);
 
       if (dMap.die_edge_crack) {
-        var chip = new THREE.Mesh(new THREE.BoxGeometry(10, zTop - zBot + 0.6, 12), mat.defectDark);
-        chip.position.set(cx + hw - 2, (zBot + zTop) * 0.5, cy - hh * 0.22);
-        chip.rotation.y = 0.45;
-        parent.add(chip);
+        // Conchoidal silicon edge chip + angled fracture plane + tiny Si sliver debris
+        var chip = new THREE.Mesh(new THREE.BoxGeometry(11, zTop - zBot + 0.8, 13), mat.crackMat);
+        chip.position.set(hw - 2.2, (zBot + zTop) * 0.5, -hh * 0.22);
+        chip.rotation.y = 0.46;
+        dieGrp.add(chip);
+        var crackLine = new THREE.Mesh(new THREE.BoxGeometry(16, 0.35, 0.9), mat.crackMat);
+        crackLine.position.set(hw - 10, zTop + 0.1, -hh * 0.22 + 5);
+        crackLine.rotation.y = -0.62;
+        dieGrp.add(crackLine);
+        var sliver = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.8, 3.0), mat.dieBody);
+        sliver.position.set(hw + 7, zBot + 0.45, -hh * 0.22 - 4);
+        sliver.rotation.set(0.1, 0.8, 0.15);
+        sliver.castShadow = true;
+        dieGrp.add(sliver);
       }
       if (dMap.metal_scratch) {
-        var sc = new THREE.Mesh(new THREE.BoxGeometry(28, 0.5, 2.2), mat.defectDark);
-        sc.position.set(cx + 4, zTop + 0.18, cy);
+        // Deep gouged dark scratch trench cutting across metallization with bright raised Al burrs
+        var sc = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.4, 34), 0.45, 2.4), mat.crackMat);
+        sc.position.set(4, zTop + 0.16, 0);
         sc.rotation.y = -0.56;
-        parent.add(sc);
-        var burr = new THREE.Mesh(new THREE.BoxGeometry(26, 0.6, 0.55), mat.alWire);
-        burr.position.set(cx + 4.8, zTop + 0.25, cy + 1.1);
-        burr.rotation.y = -0.56;
-        parent.add(burr);
+        dieGrp.add(sc);
+        [-1.35, 1.35].forEach(function (off) {
+          var burr = new THREE.Mesh(new THREE.BoxGeometry(Math.min(hw * 1.3, 31), 0.65, 0.65), mat.alWire);
+          burr.position.set(4 + Math.sin(0.56) * off, zTop + 0.26, Math.cos(0.56) * off);
+          burr.rotation.y = -0.56;
+          dieGrp.add(burr);
+        });
       }
       if (dMap.metal_bridging) {
-        var br = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.55, 8.5), mat.alWire);
-        br.position.set(cx - hw * 0.18, zTop + 0.22, cy - 3.5);
-        parent.add(br);
+        // Smeared metallic conductor bridge shorting adjacent traces
+        var br = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.58, 13), mat.alWire);
+        br.position.set(-hw * 0.18, zTop + 0.24, -4);
+        br.rotation.y = 0.22;
+        dieGrp.add(br);
+        var br2 = new THREE.Mesh(new THREE.BoxGeometry(10, 0.42, 4.2), mat.alPad);
+        br2.position.set(-hw * 0.18 + 3, zTop + 0.2, 1.5);
+        dieGrp.add(br2);
       }
+      if (dMap.passivation_crack_peel) {
+        // Branching dark glassivation cracks + lifted curled translucent passivation flake
+        var pCr1 = new THREE.Mesh(new THREE.BoxGeometry(22, 0.3, 0.75), mat.crackMat);
+        pCr1.position.set(-hw * 0.22, zTop + 0.14, hh * 0.18);
+        pCr1.rotation.y = 0.5;
+        dieGrp.add(pCr1);
+        var pCr2 = new THREE.Mesh(new THREE.BoxGeometry(15, 0.3, 0.65), mat.crackMat);
+        pCr2.position.set(-hw * 0.12, zTop + 0.14, hh * 0.04);
+        pCr2.rotation.y = -0.7;
+        dieGrp.add(pCr2);
+        var flake = new THREE.Mesh(new THREE.PlaneGeometry(11, 8, 4, 4), mat.peelMat);
+        flake.rotation.set(-Math.PI * 0.44, 0.25, 0.18);
+        flake.position.set(-hw * 0.20, zTop + 2.2, hh * 0.18);
+        flake.castShadow = true;
+        dieGrp.add(flake);
+      }
+      if (dMap.oxide_pinhole_void) {
+        // ESD / oxide melt crater with scorch halo and bright raised ejecta rim
+        var scorch = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.8, 0.12, 24), mat.scorchMat);
+        scorch.position.set(hw * 0.15, zTop + 0.09, hh * 0.12);
+        dieGrp.add(scorch);
+        var rim = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.72, 10, 24), mat.craterRim);
+        rim.rotation.x = Math.PI * 0.5;
+        rim.position.set(hw * 0.15, zTop + 0.42, hh * 0.12);
+        dieGrp.add(rim);
+        var hole = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 1.8, 0.55, 20), mat.crackMat);
+        hole.position.set(hw * 0.15, zTop + 0.2, hh * 0.12);
+        dieGrp.add(hole);
+      }
+      parent.add(dieGrp);
     }
 
-    function addBondWire(parent, p0, p1, archH, wireType, dType, wireIdx, opts) {
+    function addBondWire(parent, p0, p1, archH, wireType, dTypes, wireIdx, opts) {
       opts = opts || {};
+      var dt = (dTypes && typeof dTypes === 'object') ? dTypes : Object.create(null);
+      if (typeof dTypes === 'string' && dTypes) dt[dTypes] = true;
       var isAl = wireType === 'al';
       var wMat = isAl ? mat.alWire : mat.goldWire;
       var padMat = mat.alPad;
       // Outer Al metallization + recessed passivation window frame
       addBox(parent, p0.x - 4.1, p0.y - 4.1, p0.z - 0.1, p0.x + 4.1, p0.y + 4.1, p0.z + 0.12, mat.dieBody, false, true);
       addBox(parent, p0.x - 3.2, p0.y - 3.2, p0.z + 0.08, p0.x + 3.2, p0.y + 3.2, p0.z + 0.25, padMat, false, true);
+
+      // Pad-level defects: corrosion bloom, excessive probe scrub
+      if (dt.passivation_corrosion) {
+        var cHalo = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 0.16, 20), mat.corrosionHalo);
+        cHalo.position.set(p0.x, p0.z + 0.26, p0.y);
+        parent.add(cHalo);
+        for (var ci = 0; ci < 5; ci += 1) {
+          var ang = ci * 1.25;
+          var cb = new THREE.Mesh(new THREE.SphereGeometry(1.15 + (ci % 2) * 0.45, 10, 8), mat.corrosionMat);
+          cb.scale.set(1.2, 0.45, 1.0);
+          cb.position.set(p0.x + Math.cos(ang) * 2.6, p0.z + 0.4, p0.y + Math.sin(ang) * 2.6);
+          parent.add(cb);
+        }
+      }
+      if (dt.excessive_probe_disturbed) {
+        var pGouge = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.32, 2.2), mat.crackMat);
+        pGouge.position.set(p0.x - 0.4, p0.z + 0.28, p0.y - 1.1);
+        pGouge.rotation.y = 0.25;
+        parent.add(pGouge);
+        var pPile = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.65, 1.1), mat.alWire);
+        pPile.position.set(p0.x - 0.2, p0.z + 0.42, p0.y - 2.3);
+        pPile.rotation.y = 0.25;
+        parent.add(pPile);
+      }
 
       // Gold landing post finger (or glass-sealed hermetic post for discrete power packages)
       var dirX = p1.x - p0.x;
@@ -700,16 +812,33 @@
         }
       }
 
-      // Ball / wedge bond with IMC halo & capillary chamfer torus collar
-      var isSquash = dType === 'ball_oversquash';
-      var isOff = dType === 'ball_offpad';
-      var bx = p0.x + (isOff ? 2.8 : 0);
-      var by = p0.y + (isOff ? 2.2 : 0);
-      var bR = isSquash ? 3.2 : 2.15;
-      var bH = isSquash ? 0.48 : 0.88;
+      // First bond geometry (ball or wedge) with all bond-head defects
+      var isSquash = Boolean(dt.ball_oversquash);
+      var isOff = Boolean(dt.ball_offpad);
+      var isSmall = Boolean(dt.undersized_ball);
+      var isGolf = Boolean(dt.golf_club_exit);
+      var bx = p0.x + (isOff ? 3.5 : 0);
+      var by = p0.y + (isOff ? 2.8 : 0);
+      var bR = isSquash ? 3.7 : (isSmall ? 1.28 : 2.15);
+      var bH = isSquash ? 0.36 : (isSmall ? 0.95 : 0.88);
+      var exitOffX = isGolf ? -uY * 1.9 : 0;
+      var exitOffY = isGolf ? uX * 1.9 : 0;
+
+      if (dt.illegal_rebond) {
+        // Crushed ghost / first-attempt ball footprint beside the stacked rebond ball
+        var ghost = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.38, 22), mat.bleedResin);
+        ghost.position.set(p0.x - 1.9, p0.z + 0.32, p0.y - 1.5);
+        parent.add(ghost);
+        var ghostRing = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.34, 8, 20), mat.gold);
+        ghostRing.rotation.x = Math.PI * 0.5;
+        ghostRing.position.set(p0.x - 1.9, p0.z + 0.5, p0.y - 1.5);
+        parent.add(ghostRing);
+        bx = p0.x + 1.5;
+        by = p0.y + 1.2;
+      }
 
       if (!isAl) {
-        var imc = new THREE.Mesh(new THREE.CylinderGeometry(bR * 1.18, bR * 1.22, 0.08, 24), mat.bleedResin);
+        var imc = new THREE.Mesh(new THREE.CylinderGeometry(bR * (isSquash ? 1.32 : 1.18), bR * (isSquash ? 1.36 : 1.22), 0.1, 24), mat.bleedResin);
         imc.position.set(bx, p0.z + 0.24, by);
         parent.add(imc);
         var ball = new THREE.Mesh(new THREE.SphereGeometry(bR, 24, 16), wMat);
@@ -724,22 +853,42 @@
         collar.position.set(bx, p0.z + bR * bH * 0.82 + 0.18, by);
         parent.add(collar);
       } else {
-        var wedge = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.6, 0.75, 16), wMat);
-        wedge.scale.set(1.8, 1, 0.9);
+        var wScaleZ = dt.heavy_dog_ears ? 1.85 : 0.9;
+        var wedge = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.65, 0.78, 16), wMat);
+        wedge.scale.set(dt.heavy_dog_ears ? 2.1 : 1.8, 1, wScaleZ);
         wedge.rotation.y = -Math.atan2(dirY, dirX);
         wedge.position.set(bx, p0.z + 0.45, by);
         wedge.castShadow = true;
         parent.add(wedge);
+        if (dt.heavy_dog_ears) {
+          // Pronounced lateral squeezed-out "dog ear" wings (>2x wire dia)
+          var perpWX = -uY, perpWY = uX;
+          [-2.3, 2.3].forEach(function (side) {
+            var ear = new THREE.Mesh(new THREE.SphereGeometry(1.25, 12, 10), wMat);
+            ear.scale.set(1.35, 0.55, 1.2);
+            ear.position.set(bx + perpWX * side, p0.z + 0.55, by + perpWY * side);
+            ear.castShadow = true;
+            parent.add(ear);
+          });
+        }
+      }
+
+      // Wire neck nick right above the first bond HAZ
+      if (dt.wire_neck_nick) {
+        var nick = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.34, 8, 16), mat.crackMat);
+        nick.position.set(bx + uX * 3.5, p0.z + 6.8, by + uY * 3.5);
+        nick.rotation.x = Math.PI * 0.38;
+        parent.add(nick);
       }
 
       // Smooth 40x14 3D Bezier wire loop tube with authentic HAZ vertical exit
       var wireRadius = isAl ? 0.92 : 0.70;
-      if (dType === 'missing_lifted_wire') {
+      if (dt.missing_lifted_wire) {
         var stubCurve = new THREE.CubicBezierCurve3(
-          w2t(bx, by, p0.z + 1.1),
-          w2t(bx + uX * 4, by + uY * 4, p0.z + 12.5),
-          w2t(bx + uX * 14, by + uY * 14, p0.z + 13.0),
-          w2t(bx + uX * 22, by + uY * 22, p0.z + 6.5)
+          w2t(bx + exitOffX, by + exitOffY, p0.z + 1.1),
+          w2t(bx + uX * 5, by + uY * 5, p0.z + 14.0),
+          w2t(bx + uX * 15, by + uY * 15, p0.z + 13.5),
+          w2t(bx + uX * 23, by + uY * 23, p0.z + 6.0)
         );
         var stubTube = new THREE.Mesh(new THREE.TubeGeometry(stubCurve, 28, wireRadius * 0.94, 12, false), wMat);
         stubTube.castShadow = true;
@@ -747,16 +896,37 @@
         return;
       }
 
-      var hMod = dType === 'sagging_loop' ? archH * 0.28 : (dType === 'excessive_loop_height' ? archH * 1.65 : archH);
-      var crossOff = dType === 'crossing_wires' ? (wireIdx % 2 === 0 ? 14 : -14) : 0;
-      var mx = (bx + p1.x) * 0.5 + crossOff * 0.35;
-      var my = (by + p1.y) * 0.5 + crossOff * 0.35;
-      var loopCurve = new THREE.CubicBezierCurve3(
-        w2t(bx, by, p0.z + 1.25),
-        w2t(bx + (isAl ? uX * 8 : 0), by + (isAl ? uY * 8 : 0), Math.max(p0.z, p1.z) + hMod * (isAl ? 0.85 : 1.08)),
-        w2t(p1.x + (mx - p1.x) * 0.42, p1.y + (my - p1.y) * 0.42, Math.max(p0.z, p1.z) + hMod * 0.82),
-        w2t(p1.x, p1.y, p1.z + 0.55)
-      );
+      // Second bond target (shifted onto die-attach epoxy melt for bond_on_die_mount)
+      var sX = dt.bond_on_die_mount ? (p0.x + uX * 9.5) : p1.x;
+      var sY = dt.bond_on_die_mount ? (p0.y + uY * 9.5) : p1.y;
+      var sZ = dt.bond_on_die_mount ? (Math.min(p0.z, p1.z) + 0.6) : p1.z;
+      if (dt.bond_on_die_mount) {
+        var meltPool = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.55, 20), mat.epoxy);
+        meltPool.position.set(sX, sZ - 0.1, sY);
+        parent.add(meltPool);
+      }
+
+      var hMod = dt.sagging_loop ? archH * 0.22 : (dt.excessive_loop_height ? archH * 1.9 : archH);
+      var crossOff = dt.crossing_wires ? (wireIdx % 2 === 0 ? 17 : -17) : 0;
+      var mx = (bx + sX) * 0.5 + crossOff * 0.5;
+      var my = (by + sY) * 0.5 + crossOff * 0.5;
+      var loopCurve;
+      if (dt.no_stress_relief_taut) {
+        // Dead-straight taut harp-string wire with zero stress-relief arc
+        loopCurve = new THREE.CubicBezierCurve3(
+          w2t(bx + exitOffX, by + exitOffY, p0.z + 1.2),
+          w2t(bx + (sX - bx) * 0.33, by + (sY - by) * 0.33, p0.z + (sZ - p0.z) * 0.33 + 1.0),
+          w2t(bx + (sX - bx) * 0.67, by + (sY - by) * 0.67, p0.z + (sZ - p0.z) * 0.67 + 0.7),
+          w2t(sX, sY, sZ + 0.55)
+        );
+      } else {
+        loopCurve = new THREE.CubicBezierCurve3(
+          w2t(bx + exitOffX, by + exitOffY, p0.z + 1.25),
+          w2t(bx + exitOffX * 2.2 + (isAl ? uX * 8 : 0), by + exitOffY * 2.2 + (isAl ? uY * 8 : 0), Math.max(p0.z, sZ) + hMod * (isAl ? 0.85 : 1.08)),
+          w2t(sX + (mx - sX) * 0.45, sY + (my - sY) * 0.45, Math.max(p0.z, sZ) + hMod * 0.82),
+          w2t(sX, sY, sZ + 0.55)
+        );
+      }
       var tube = new THREE.Mesh(new THREE.TubeGeometry(loopCurve, 40, wireRadius, 14, false), wMat);
       tube.castShadow = true;
       tube.receiveShadow = true;
@@ -764,31 +934,46 @@
 
       // Flattened crescent/fishtail stitch bond at landing post
       var stitch = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, 0.52, 18), wMat);
-      stitch.scale.set(1.6, 1, 0.88);
+      stitch.scale.set(dt.xaxis_skidded_crescent ? 2.4 : 1.6, 1, dt.xaxis_skidded_crescent ? 1.45 : 0.88);
       stitch.rotation.y = -Math.atan2(dirY, dirX);
-      stitch.position.set(p1.x, p1.z + 0.52, p1.y);
+      stitch.position.set(sX, sZ + 0.52, sY);
       stitch.castShadow = true;
       parent.add(stitch);
 
-      if (dType === 'wedge_heel_crack') {
-        var crack = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.85, 2.6), mat.defectDark);
+      if (dt.xaxis_skidded_crescent) {
+        // Dark torn skid trench next to smeared X-axis crescent
+        var skid = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.42, 1.5), mat.crackMat);
+        skid.rotation.y = -Math.atan2(dirY, dirX);
+        skid.position.set(sX - uY * 1.6, sZ + 0.52, sY + uX * 1.6);
+        parent.add(skid);
+      }
+      if (dt.bad_compound_bond) {
+        // Illegal mismatched silver/gold offset ball stacked poorly on crescent
+        var compBall = new THREE.Mesh(new THREE.SphereGeometry(2.0, 16, 12), mat.alWire);
+        compBall.scale.set(1.0, 0.68, 1.0);
+        compBall.position.set(sX + 1.4, sZ + 1.25, sY + 1.1);
+        compBall.castShadow = true;
+        parent.add(compBall);
+      }
+      if (dt.wedge_heel_crack) {
+        var crack = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.95, 3.0), mat.crackMat);
         crack.rotation.y = -Math.atan2(dirY, dirX);
-        crack.position.set(p1.x - uX * 1.4, p1.z + 0.72, p1.y - uY * 1.4);
+        crack.position.set(sX - uX * 1.4, sZ + 0.78, sY - uY * 1.4);
         parent.add(crack);
       }
 
       // Real 3D curved cylindrical pigtail wire tail (dramatic whip when long_pigtail!)
-      var isLong = dType === 'long_pigtail';
+      var isLong = Boolean(dt.long_pigtail);
       var perpX = -uY;
       var perpY = uX;
-      var sideSign = ((p1.x * 0.17 + p1.y * 0.31) % 1) > 0 ? 1 : -1;
-      var tailLen = isLong ? 11.5 : 2.1;
-      var tailRise = isLong ? 4.4 : 0.72;
+      var sideSign = ((sX * 0.17 + sY * 0.31) % 1) > 0 ? 1 : -1;
+      var tailLen = isLong ? 12.5 : 2.1;
+      var tailRise = isLong ? 4.8 : 0.72;
       var tailCurve = new THREE.CubicBezierCurve3(
-        w2t(p1.x + uX * 0.9, p1.y + uY * 0.9, p1.z + 0.56),
-        w2t(p1.x + uX * (tailLen * 0.38) + perpX * (isLong ? 2.8 * sideSign : 0.1), p1.y + uY * (tailLen * 0.38) + perpY * (isLong ? 2.8 * sideSign : 0.1), p1.z + 0.56 + tailRise * 0.48),
-        w2t(p1.x + uX * (tailLen * 0.74) - perpX * (isLong ? 2.1 * sideSign : 0), p1.y + uY * (tailLen * 0.74) - perpY * (isLong ? 2.1 * sideSign : 0), p1.z + 0.56 + tailRise * 0.92),
-        w2t(p1.x + uX * tailLen + perpX * (isLong ? 0.9 * sideSign : 0), p1.y + uY * tailLen + perpY * (isLong ? 0.9 * sideSign : 0), p1.z + 0.56 + tailRise)
+        w2t(sX + uX * 0.9, sY + uY * 0.9, sZ + 0.56),
+        w2t(sX + uX * (tailLen * 0.38) + perpX * (isLong ? 3.2 * sideSign : 0.1), sY + uY * (tailLen * 0.38) + perpY * (isLong ? 3.2 * sideSign : 0.1), sZ + 0.56 + tailRise * 0.48),
+        w2t(sX + uX * (tailLen * 0.74) - perpX * (isLong ? 2.4 * sideSign : 0), sY + uY * (tailLen * 0.74) - perpY * (isLong ? 2.4 * sideSign : 0), sZ + 0.56 + tailRise * 0.92),
+        w2t(sX + uX * tailLen + perpX * (isLong ? 1.1 * sideSign : 0), sY + uY * tailLen + perpY * (isLong ? 1.1 * sideSign : 0), sZ + 0.56 + tailRise)
       );
       var tailTube = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, isLong ? 24 : 8, wireRadius * (isLong ? 0.86 : 0.78), 10, false), wMat);
       tailTube.castShadow = true;
@@ -800,35 +985,139 @@
       parent.add(tipCap);
     }
 
-    function addDefectsGlobal(parent, dMap) {
+    function addDefectsGlobal(parent, dMap, comm) {
       if (dMap.conductive_fod) {
-        var fp = dMap.conductive_fod.worldPos;
+        var fp = dMap.conductive_fod.worldPos || { x: 46, y: 46, z: 10.2 };
         var curve = new THREE.CubicBezierCurve3(
-          w2t(fp.x - 3.5, fp.y - 1.5, fp.z + 0.8),
-          w2t(fp.x - 1.0, fp.y + 2.4, fp.z + 2.2),
-          w2t(fp.x + 2.2, fp.y - 1.8, fp.z + 1.6),
-          w2t(fp.x + 3.8, fp.y + 1.1, fp.z + 0.7)
+          w2t(fp.x - 4.2, fp.y - 1.8, fp.z + 0.9),
+          w2t(fp.x - 1.2, fp.y + 3.0, fp.z + 2.6),
+          w2t(fp.x + 2.8, fp.y - 2.2, fp.z + 1.8),
+          w2t(fp.x + 4.8, fp.y + 1.4, fp.z + 0.8)
         );
-        var shaving = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 1.05, 8, false), mat.goldWire);
-        shaving.scale.set(1, 0.48, 1);
+        var shaving = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 1.25, 10, false), mat.goldWire);
+        shaving.scale.set(1, 0.55, 1);
         shaving.castShadow = true;
         parent.add(shaving);
       }
       if (dMap.organic_fiber_fod) {
-        var bp = dMap.organic_fiber_fod.worldPos;
+        var bp = dMap.organic_fiber_fod.worldPos || { x: 10, y: 10, z: 12.6 };
         var fCurve = new THREE.CubicBezierCurve3(
-          w2t(bp.x - 10, bp.y + 2.5, bp.z + 0.5),
-          w2t(bp.x - 3, bp.y - 3.2, bp.z + 1.6),
-          w2t(bp.x + 4, bp.y + 3.0, bp.z + 1.2),
-          w2t(bp.x + 11, bp.y - 1.2, bp.z + 0.45)
+          w2t(bp.x - 12, bp.y + 3.0, bp.z + 0.6),
+          w2t(bp.x - 3.5, bp.y - 4.0, bp.z + 1.9),
+          w2t(bp.x + 5, bp.y + 3.5, bp.z + 1.4),
+          w2t(bp.x + 13, bp.y - 1.6, bp.z + 0.5)
         );
-        var fib = new THREE.Mesh(new THREE.TubeGeometry(fCurve, 28, 0.42, 8, false), mat.fiberMat);
+        var fib = new THREE.Mesh(new THREE.TubeGeometry(fCurve, 28, 0.48, 8, false), mat.fiberMat);
         fib.castShadow = true;
         parent.add(fib);
       }
+      if (dMap.gold_plating_blister) {
+        var gp = dMap.gold_plating_blister.worldPos || { x: 64, y: -58, z: 3.4 };
+        var peelBase = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 0.28, 22), mat.nickelUnder);
+        peelBase.position.set(gp.x, gp.z + 0.1, gp.y);
+        parent.add(peelBase);
+        [[-2.2, 0.4, 3.2], [2.4, -1.6, 2.5], [1.2, 2.5, 2.1]].forEach(function (bl) {
+          var dome = new THREE.Mesh(new THREE.SphereGeometry(bl[2], 18, 12), mat.gold);
+          dome.scale.set(1.0, 0.48, 1.0);
+          dome.position.set(gp.x + bl[0], gp.z + 0.55, gp.y + bl[1]);
+          dome.castShadow = true;
+          parent.add(dome);
+        });
+      }
+      if (dMap.solder_bridge_splash) {
+        var sp = dMap.solder_bridge_splash.worldPos || { x: 22, y: 48, z: 8.2 };
+        var spl = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.2, 1.2, 24), mat.solder);
+        spl.scale.set(1.35, 1.0, 0.85);
+        spl.position.set(sp.x, sp.z + 0.4, sp.y);
+        spl.castShadow = true;
+        parent.add(spl);
+        [[11, 3, 2.4], [-10, -4, 2.0], [6, -9, 1.6]].forEach(function (b) {
+          var bead = new THREE.Mesh(new THREE.SphereGeometry(b[2], 14, 10), mat.solder);
+          bead.scale.set(1, 0.65, 1);
+          bead.position.set(sp.x + b[0], sp.z + b[2] * 0.45, sp.y + b[1]);
+          bead.castShadow = true;
+          parent.add(bead);
+        });
+      }
+      if (dMap.glass_meniscus_crack) {
+        var gm = dMap.glass_meniscus_crack.worldPos || { x: -42, y: -76, z: 8.4 };
+        var gCol = new THREE.Mesh(new THREE.CylinderGeometry(7.0, 7.4, 0.72, 24), mat.glassSeal);
+        gCol.position.set(gm.x, gm.z + 0.35, gm.y);
+        parent.add(gCol);
+        [0.4, 1.65, 2.95].forEach(function (ang) {
+          var gCr = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.85, 0.75), mat.crackMat);
+          gCr.rotation.y = ang;
+          gCr.position.set(gm.x + Math.cos(ang) * 2.5, gm.z + 0.45, gm.y - Math.sin(ang) * 2.5);
+          parent.add(gCr);
+        });
+      }
+      if (dMap.substrate_crack && comm === 'hybrid') {
+        var scP = dMap.substrate_crack.worldPos || { x: -28, y: 7, z: 6.4 };
+        var crA = new THREE.Mesh(new THREE.BoxGeometry(46, 0.32, 1.15), mat.crackMat);
+        crA.position.set(scP.x, 6.42, scP.y);
+        crA.rotation.y = 0.52;
+        parent.add(crA);
+        var crB = new THREE.Mesh(new THREE.BoxGeometry(28, 0.32, 0.9), mat.crackMat);
+        crB.position.set(scP.x + 24, 6.42, scP.y - 16);
+        crB.rotation.y = -0.35;
+        parent.add(crB);
+      }
+      if (dMap.substrate_metallization_void && comm === 'hybrid') {
+        var mv = dMap.substrate_metallization_void.worldPos || { x: -60, y: -82, z: 6.4 };
+        addSlab(parent, mv.x - 16, mv.y - 2.6, mv.x + 16, mv.y + 2.6, 6.18, 6.52, 1.0, 0.12, mat.platedGold, null, false);
+        var vGap = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.55, 6.0), mat.crackMat);
+        vGap.position.set(mv.x, 6.42, mv.y);
+        parent.add(vGap);
+      }
+      if (dMap.resistor_trim_overcut && comm === 'hybrid') {
+        var rp = dMap.resistor_trim_overcut.worldPos || { x: -24, y: 68, z: 6.4 };
+        // 3D thick-film RuO2 chip resistor with >75% laser-trim overcut kerf
+        addSlab(parent, rp.x - 16, rp.y - 7, rp.x - 10, rp.y + 7, 6.2, 7.1, 0.6, 0.18, mat.platedGold, null, true);
+        addSlab(parent, rp.x + 10, rp.y - 7, rp.x + 16, rp.y + 7, 6.2, 7.1, 0.6, 0.18, mat.platedGold, null, true);
+        addSlab(parent, rp.x - 10.5, rp.y - 6.6, rp.x + 10.5, rp.y + 6.6, 6.2, 6.95, 0.5, 0.15, mat.resistorBody, null, true);
+        var kerf = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 11.4), mat.laserKerf);
+        kerf.position.set(rp.x - 1.2, 6.9, rp.y + 1.1);
+        parent.add(kerf);
+      }
+      if (dMap.gold_ribbon_lift && comm === 'hybrid') {
+        var rb = dMap.gold_ribbon_lift.worldPos || { x: -4, y: -12, z: 7.2 };
+        var rCurve = new THREE.CubicBezierCurve3(
+          w2t(rb.x - 14, rb.y, 6.8),
+          w2t(rb.x - 4, rb.y - 2, 16.5),
+          w2t(rb.x + 8, rb.y + 2, 18.0),
+          w2t(rb.x + 14, rb.y, 14.5)
+        );
+        var rib = new THREE.Mesh(new THREE.TubeGeometry(rCurve, 26, 2.2, 8, false), mat.goldRibbon);
+        rib.scale.set(1, 0.35, 1);
+        rib.castShadow = true;
+        parent.add(rib);
+      }
+      if (dMap.toroid_staking_crack && comm === 'hybrid') {
+        var tp = dMap.toroid_staking_crack.worldPos || { x: -72, y: 48, z: 6.4 };
+        // Compact ferrite toroid inductor with copper windings & cracked amber staking epoxy
+        var tor = new THREE.Mesh(new THREE.TorusGeometry(9.0, 3.6, 14, 28), mat.toroidCore);
+        tor.rotation.x = Math.PI * 0.5;
+        tor.position.set(tp.x, 10.2, tp.y);
+        tor.castShadow = true;
+        parent.add(tor);
+        for (var wi = 0; wi < 8; wi += 1) {
+          var wa = (wi / 8) * Math.PI * 2;
+          var coil = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.55, 8, 14), mat.copperWire);
+          coil.position.set(tp.x + Math.cos(wa) * 9.0, 10.2, tp.y + Math.sin(wa) * 9.0);
+          coil.rotation.y = -wa;
+          parent.add(coil);
+        }
+        var stake = new THREE.Mesh(new THREE.CylinderGeometry(11.8, 13.5, 4.2, 24), mat.darkAmberEpoxy);
+        stake.position.set(tp.x, 8.2, tp.y);
+        parent.add(stake);
+        var sCr = new THREE.Mesh(new THREE.BoxGeometry(22, 4.8, 1.3), mat.crackMat);
+        sCr.rotation.y = 0.65;
+        sCr.position.set(tp.x, 8.5, tp.y);
+        parent.add(sCr);
+      }
     }
 
-    function addMlcc(parent, cx, cy, zBase, len, wid, hCap, isDewetted) {
+    function addMlcc(parent, cx, cy, zBase, len, wid, hCap, isDewetted, isCracked) {
       var hx = len * 0.5, hy = wid * 0.5;
       var capW = Math.min(6.2, len * 0.22);
       // Center BaTiO3 ceramic dielectric body recessed cleanly inside terminations (zero z-fighting)
@@ -850,6 +1139,12 @@
         ball.position.set(cx - hx - 1.2, zBase + 2.5, cy);
         ball.castShadow = true;
         parent.add(ball);
+      }
+      if (isCracked) {
+        var mCr = new THREE.Mesh(new THREE.BoxGeometry(len * 0.42, hCap + 0.6, 1.15), mat.crackMat);
+        mCr.position.set(cx + 1.5, zBase + hCap * 0.52, cy);
+        mCr.rotation.y = 0.72;
+        parent.add(mCr);
       }
     }
 
@@ -875,7 +1170,7 @@
         addSlab(unitGroup, -116, -90, -10, 90, 2.0, 8.0, 1.5, 0.35, mat.pkgBody, null, true);
         // Die aligned to data pads (-58, 0, z=12.2, pads at ±19)
         addDieBlock(unitGroup, -58, 0, 26, 32, 8.0, 12.0, dMap);
-        addMlcc(unitGroup, -58, 56, 8.0, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet));
+        addMlcc(unitGroup, -58, 56, 8.0, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack));
         bondOpts = { traceLen: 14, minX: -112, maxX: -13, minY: -84, maxY: 84 };
 
         // Slim formed Kovar/stainless spring mounting clips gripping the crystal blank
@@ -918,6 +1213,17 @@
         var elBot = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 15.5, 0.18, 32), mat.brazeGold);
         elBot.position.set(0, -1.45, 0);
         qGroup.add(elBot);
+        if (dMap.crystal_epoxy_bridging) {
+          // Silver conductive epoxy smear bridging from left mounting clip onto gold keyhole electrode
+          var eBridge = new THREE.Mesh(new THREE.BoxGeometry(24, 0.55, 7.5), mat.epoxySilver);
+          eBridge.position.set(-22, 1.56, 1.2);
+          eBridge.rotation.y = 0.08;
+          qGroup.add(eBridge);
+          var eBlob = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 10), mat.epoxySilver);
+          eBlob.scale.set(1.4, 0.28, 0.9);
+          eBlob.position.set(-14, 1.58, 0.8);
+          qGroup.add(eBlob);
+        }
         if (dMap.crystal_blank_chip) {
           var qChip = new THREE.Mesh(new THREE.BoxGeometry(13, 3.4, 11), mat.defectDark);
           qChip.position.set(31, 0, -22);
@@ -932,11 +1238,7 @@
         // Die sized to encompass all 6 source pads (-36..39, -14) AND gate pad (-44, 34) cleanly
         addDieBlock(unitGroup, 0, 2, 52, 42, 8.0, 14.0, dMap, mat.mosfetDieTop);
         bondOpts = { hermeticPost: true, postBaseZ: 8.0 };
-        if (dMap.solder_bridge_splash) {
-          var sb = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 7.6, 1.4, 24), mat.solder);
-          sb.position.set(22, 8.8, 48);
-          unitGroup.add(sb);
-        }
+
       } else if (comm === 'hybrid') {
         addCavity(unitGroup, 132, 108, 28, Boolean(dMap.seal_ring_contamination));
         // Thick-film alumina substrate top at z = 6.2 matching precap-3d-data.js post.z = 6.3
@@ -946,23 +1248,23 @@
         if (hCfg === 'power_dc_dc') {
           addDieBlock(unitGroup, -66, -24, 28, 26, 6.2, 13.5, dMap);
           addDieBlock(unitGroup, 44, -22, 34, 26, 6.2, 13.5, {}, mat.mosfetDieTop);
-          addMlcc(unitGroup, -36, 56, 6.2, 36, 18, 8.0, Boolean(dMap.dewetted_solder_fillet));
+          addMlcc(unitGroup, -36, 56, 6.2, 36, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack));
           addMlcc(unitGroup, 50, 56, 6.2, 32, 16, 7.5, false);
         } else if (hCfg === 'rf_microwave_ltcc') {
           addDieBlock(unitGroup, -58, 0, 26, 24, 6.2, 12.0, dMap);
           addDieBlock(unitGroup, 54, 0, 26, 24, 6.2, 12.0, {});
-          addMlcc(unitGroup, 0, 68, 6.2, 28, 14, 6.5, Boolean(dMap.dewetted_solder_fillet));
+          addMlcc(unitGroup, 0, 68, 6.2, 28, 14, 6.5, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack));
         } else if (hCfg === 'quad_sensor_afe') {
           addDieBlock(unitGroup, -72, -30, 20, 18, 6.2, 12.0, dMap);
           addDieBlock(unitGroup, 0, -30, 20, 18, 6.2, 12.0, {});
           addDieBlock(unitGroup, -72, 22, 20, 18, 6.2, 12.0, {});
           addDieBlock(unitGroup, 0, 22, 20, 18, 6.2, 12.0, {});
-          addMlcc(unitGroup, 68, 2, 6.2, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet));
+          addMlcc(unitGroup, 68, 2, 6.2, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack));
         } else {
           // dual_asic_mcm (default)
           addDieBlock(unitGroup, -56, -18, 28, 26, 6.2, 13.5, dMap);
           addDieBlock(unitGroup, 52, -18, 29, 26, 6.2, 13.5, {});
-          addMlcc(unitGroup, 38, 56, 6.2, 34, 18, 8.0, Boolean(dMap.dewetted_solder_fillet));
+          addMlcc(unitGroup, 38, 56, 6.2, 34, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack));
           addMlcc(unitGroup, -62, 60, 6.2, 28, 14, 7.0, false);
         }
       } else {
@@ -976,16 +1278,23 @@
       // Wire bonds from shared data source
       if (Data && typeof Data.getCommodityBondPairs === 'function') {
         var pairs = Data.getCommodityBondPairs(comm, unit.hybridConfigId);
+        var WIRE_DEFECT_IDS = [
+          'ball_oversquash', 'ball_offpad', 'undersized_ball', 'illegal_rebond',
+          'golf_club_exit', 'bad_compound_bond', 'wire_neck_nick', 'wedge_heel_crack',
+          'heavy_dog_ears', 'xaxis_skidded_crescent', 'long_pigtail', 'missing_lifted_wire',
+          'sagging_loop', 'excessive_loop_height', 'crossing_wires', 'no_stress_relief_taut',
+          'bond_on_die_mount', 'passivation_corrosion', 'excessive_probe_disturbed'
+        ];
         pairs.forEach(function (pair) {
-          var dType = null;
-          ['ball_oversquash', 'ball_offpad', 'long_pigtail', 'wedge_heel_crack', 'sagging_loop', 'crossing_wires', 'missing_lifted_wire', 'excessive_loop_height'].forEach(function (k) {
-            if (dMap[k] && dMap[k].targetIdx === pair.idx) dType = k;
+          var dTypes = Object.create(null);
+          WIRE_DEFECT_IDS.forEach(function (k) {
+            if (dMap[k] && dMap[k].targetIdx === pair.idx) dTypes[k] = true;
           });
-          addBondWire(unitGroup, pair.pad, pair.post, 16, pair.wireType || 'au', dType, pair.idx, bondOpts);
+          addBondWire(unitGroup, pair.pad, pair.post, 16, pair.wireType || 'au', dTypes, pair.idx, bondOpts);
         });
       }
 
-      addDefectsGlobal(unitGroup, dMap);
+      addDefectsGlobal(unitGroup, dMap, comm);
     }
 
     function render(unit, cam) {

@@ -593,7 +593,7 @@
     });
     lightRow.appendChild(sweepBtn);
 
-    var RENDER_MODE_KEY = 'dla_precap_render_mode_v1';
+    var RENDER_MODE_KEY = 'dla_precap_render_mode_v2';
     var webglRenderer = null;
     var webglActive = false;
     var webglAvailable = Boolean(root && root.Precap3dWebGL && typeof root.Precap3dWebGL.isSupported === 'function' && root.Precap3dWebGL.isSupported());
