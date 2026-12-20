@@ -246,9 +246,9 @@
 
     // Reusable static geometry pool (avoids reallocating common micro-primitives across rebuilds)
     var geoPool = {
-      via: geoPool.via,
-      glassCollar: geoPool.glassCollar,
-      pin1: geoPool.pin1,
+      via: new THREE.CylinderGeometry(1.1, 1.1, 0.16, 16),
+      glassCollar: new THREE.CylinderGeometry(6.8, 7.2, 0.7, 24),
+      pin1: new THREE.CylinderGeometry(2.8, 2.8, 0.7, 32),
       tipCapAu: new THREE.SphereGeometry(0.5, 10, 8),
       tipCapAl: new THREE.SphereGeometry(0.66, 10, 8),
       ballUnit: new THREE.SphereGeometry(1.0, 20, 14),
