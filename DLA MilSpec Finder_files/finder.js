@@ -107,7 +107,7 @@
     'tab-capmatrix': ['pdf-report.js', 'cap-data.js', 'cap-bom.js', 'cap-decoupling.js', 'cap-bom-ui.js', 'cap-pdn-ui.js', 'cap-datasheet.js'],
     'tab-resmatrix': ['pdf-report.js', 'res-datasheet.js', 'res-advanced.js'],
     'tab-bomval': ['pdf-report.js', 'cap-data.js', 'res-datasheet.js', 'res-advanced.js', 'qpl-supply-risk.js', 'bom-validator.js'],
-    'tab-precap': ['precap-fundamentals-data.js', 'precap-fundamentals-ui.js', 'precap-inspector.js'],
+    'tab-precap': ['precap-fundamentals-data.js', 'precap-fundamentals-ui.js', 'precap-inspector-data.js', 'precap-inspector.js'],
     'tab-fa': ['pdf-report.js', 'fa-diagnostics.js', 'fa-workbench.js'],
     'tab-tools': ['pdf-report.js', 'cap-data.js', 'res-datasheet.js', 'qpl-supply-risk.js', 'radiation-tracker.js', 'review-dossier.js', 'msl-bake-calc.js'],
     'upscreening-builder': ['pdf-report.js', 'upscreening-builder.js'],

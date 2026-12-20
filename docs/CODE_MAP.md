@@ -28,8 +28,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L613:#llUploadStageModal, L780:#llAiBatchModal, L907:#llBackupModal, L952:#llServerBackupsSection, L978:#llScanStatusModal, L996:#llScanModalProgressWrap
 - L1002:#llScanModalProgressFill, L1006:#llScanFallbackBox, L1064:#llDeleteConfirmModal, L1086:#llClearConfirmModal, L1110:#llDropOverlay
 
-### precap-3d-sim.html (43 lines)
-- L40:main#precap3dRoot
+### precap-3d-sim.html (44 lines)
+- L41:main#precap3dRoot
 
 ### wirebond-3d-lab.html (37 lines)
 - L34:main#wirebond3dRoot
@@ -198,23 +198,25 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/pin-decoder.js (1076 lines)
 - L109:compactKey, L113:stripTrailingRevision, L158:resolveGuideSpecId, L167:resolvePackageModelId, L217:formatPicofarads, L227:_decodePartOrStandardNumber, L232:findCatalogMatch
 - L1020:decodePartOrStandardNumber, L1029:summarizeDecodedPin
-### DLA MilSpec Finder_files/precap-3d-engine.js (5333 lines)
-- L24:clamp, L28:degToRad, L32:shadeColor, L47:getMicroTextures, L138:playCleanroomSfx, L187:createPrecap3dRenderer, L218:getLightVec
-- L223:getViewVec, L231:getLightVec3D, L239:shadeParabolicQuad, L261:getScaleFactor, L266:project, L288:screenToWorldZ, L304:drawPoly
-- L323:drawLine3D, L335:drawBox3D, L364:fillMetallicPoly, L384:projectEllipse3D, L398:drawPolygonSlab3D, L440:drawDome3D, L456:drawOrganicBlob3D
-- L477:drawStarGlint, L493:drawGlassFeedthroughPin, L581:getUnitSubtlety, L592:getUnitVisualProfile, L611:drawSubstrateLandingPad, L677:projectOrientedEllipse3D, L690:buildWireArchData
-- L778:computeWireVertexNormals, L795:drawWireTubeSegment, L896:renderBondPairs3D, L1004:drawWireArch, L1046:drawBondPadAndBall, L1205:buildRoundedFilletContour, L1227:buildOrganicWettingPts
-- L1237:drawEpoxySubstrateBleed3D, L1259:drawEpoxyDieCreep3D, L1289:renderParabolicFilletPass, L3669:el, L3676:mountPrecap3dSim, (+41 more)
+### DLA MilSpec Finder_files/precap-3d-engine.js (1709 lines)
+- L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
+- L246:spawnNextUnit, L286:startNewSession, L302:submitDisposition, L363:updateHudBar, L699:renderZonesUi, L862:renderConsole
+### DLA MilSpec Finder_files/precap-3d-renderer.js (3864 lines)
+- L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
+- L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
+- L359:drawLine3D, L371:drawBox3D, L400:fillMetallicPoly, L420:projectEllipse3D, L434:drawPolygonSlab3D, L476:drawDome3D, L492:drawOrganicBlob3D
+- L513:drawStarGlint, L541:drawGlassFeedthroughPin, L629:getUnitSubtlety, L640:getUnitVisualProfile, L659:drawSubstrateLandingPad, L725:projectOrientedEllipse3D, L738:buildWireArchData
+- L826:computeWireVertexNormals, L843:drawWireTubeSegment, L944:renderBondPairs3D, L1052:drawWireArch, L1094:drawBondPadAndBall, L1253:buildRoundedFilletContour, L1275:buildOrganicWettingPts
+- L1285:drawEpoxySubstrateBleed3D, L1307:drawEpoxyDieCreep3D, L1337:renderParabolicFilletPass, L1374:buildDieAttachFillet3D, L1540:drawMetalScratch3D, (+29 more)
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
 - L916:renderModule, L990:init
-### DLA MilSpec Finder_files/precap-inspector.js (3923 lines)
-- L2046:createSvgEl, L2059:addText, L2072:drawSceneForState, L2481:buildCriterionVisualSvg, L2540:matchesCommodity, L2567:getCriteriaForProfile, L2586:computeChecklistSummary
-- L2617:getProfileMeta, L2622:exportPrecapReportMarkdown, L2647:csvCell, L2653:exportPrecapCsv, L2682:loadPrecapDraft, L2694:savePrecapDraft, L2714:clearPrecapDraft
-- L2721:getDossierSnapshot, L2753:el, L2798:getPhotoForCriterion, L3074:buildRealisticMicroscopyCanvas, L3093:drawBrushedMetal, L3110:drawGoldBall, L3392:openPrecapLightbox
-- L3404:close, L3408:onKey, L3423:renderPrecapModule, L3640:initPrecapInspector, L3806:computeWireThresholds, L3808:fmt, L3828:renderWireThresholds
-- L3876:renderPrecapRulebook
+### DLA MilSpec Finder_files/precap-inspector.js (1954 lines)
+- L19:createSvgEl, L32:addText, L45:drawSceneForState, L454:buildCriterionVisualSvg, L513:matchesCommodity, L540:getCriteriaForProfile, L559:computeChecklistSummary
+- L590:getProfileMeta, L595:exportPrecapReportMarkdown, L620:csvCell, L626:exportPrecapCsv, L655:loadPrecapDraft, L667:savePrecapDraft, L687:clearPrecapDraft
+- L694:getDossierSnapshot, L726:el, L771:get3dDeepLinkForCriterion, L814:getPhotoForCriterion, L1090:buildRealisticMicroscopyCanvas, L1408:openPrecapLightbox, L1439:renderPrecapModule
+- L1671:initPrecapInspector, L1837:computeWireThresholds, L1859:renderWireThresholds, L1907:renderPrecapRulebook, (+5 more)
 ### DLA MilSpec Finder_files/qpl-supply-risk.js (334 lines)
 - L18:resolveCapData, L26:resolveResData, L34:normalizePartKey, L38:loadAllNotes, L50:writeAllNotes, L60:getNote, L67:saveNote
 - L84:deleteNote, L94:clearAllNotes, L98:parseCapCodePf, L107:formatVendors, L120:checkCapVendorBounds, L147:assessQplSupplyRisk

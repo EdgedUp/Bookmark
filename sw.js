@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-3936380e';
+const CACHE_NAME = 'dla-milspec-finder-15de23e4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -65,10 +65,12 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-data.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-engine.js',
+  './DLA%20MilSpec%20Finder_files/precap-3d-renderer.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-sim.css',
   './DLA%20MilSpec%20Finder_files/precap-fundamentals-data.js',
   './DLA%20MilSpec%20Finder_files/precap-fundamentals-ui.js',
   './DLA%20MilSpec%20Finder_files/precap-fundamentals.css',
+  './DLA%20MilSpec%20Finder_files/precap-inspector-data.js',
   './DLA%20MilSpec%20Finder_files/precap-inspector.js',
   './DLA%20MilSpec%20Finder_files/qpl-supply-risk.js',
   './DLA%20MilSpec%20Finder_files/radiation-tracker.js',
