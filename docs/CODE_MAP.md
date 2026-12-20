@@ -89,13 +89,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (692 lines)
-- L14:el, L21:init, L68:setCamPreset, L75:applyExample, L121:syncViewBtns, L212:statusClass, L216:drawHudOverlay
-- L280:drawCrossSection, L372:updateHud, L382:addSlider, L400:renderConsole, L565:applyTutStep, L580:updateLiveOnly, L676:frame
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (578 lines)
-- L20:isSupported, L30:jToColor, L37:makeEnv, L65:createDieTopTexture, L92:createRenderer, L157:trackMat, L158:clearGroup
-- L166:addLayerGroup, L173:box, L183:buildConformalShape, L203:buildStack, L465:applyExplodeAndVis, L476:layerY, L481:render
-- L541:projectWorld, L547:getLabelAnchors, L564:dispose
+### DLA MilSpec Finder_files/current-density-3d-engine.js (987 lines)
+- L14:el, L21:init, L76:setCamPreset, L83:applyExample, L135:syncViewBtns, L311:syncLayerPills, L346:statusClass
+- L350:updateProbeCard, L391:drawHudOverlay, L487:drawCrossSection, L587:updateHud, L598:addSlider, L616:renderConsole, L846:applyTutStep
+- L861:updateLiveOnly, L971:frame
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (717 lines)
+- L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L94:createDieTopTexture
+- L121:createRenderer, L187:trackMat, L188:trackTex, L189:clearGroup, L197:addLayerGroup, L204:box, L214:buildConformalShape
+- L234:buildStack, L536:applyExplodeAndVis, L547:layerY, L552:updateParticles, L598:applyCam, L613:buildKeyFor, L624:render
+- L665:projectWorld, L671:getLabelAnchors, L688:hitTestAnchor, L702:dispose
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
 - L37:estimateCurrentBound, L164:clamp, L168:roundTo, L173:getAlloyById, L180:getStepTypeById, L187:computeThinningMetalMetrics, L329:buildMrbRationaleMarkdown
 - L354:buildDpaMetalPdfBytes, L382:addLine, L525:el, L532:svgEl, L543:appendRich, L569:svgRichText, L591:richSpan

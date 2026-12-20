@@ -34,6 +34,35 @@
     return '#fb7185';                    // critical red
   }
 
+  function thermalToColor(ratio) {
+    if (ratio <= 0.45) return '#3b0764'; // cool indigo
+    if (ratio <= 0.85) return '#9333ea'; // warm violet
+    if (ratio <= 1.25) return '#f97316'; // hot orange
+    if (ratio <= 1.75) return '#fde047'; // very hot yellow
+    return '#fef9c3';                    // white-hot
+  }
+
+  function heatColor(ratio, heatMode) {
+    return heatMode === 'thermal' ? thermalToColor(ratio) : jToColor(ratio);
+  }
+
+  function createHeatmapTex(stops) {
+    var c = document.createElement('canvas');
+    c.width = 256; c.height = 32;
+    var g = c.getContext('2d');
+    if (!g) return null;
+    var grad = g.createLinearGradient(0, 0, 256, 0);
+    stops.forEach(function (st) { grad.addColorStop(st[0], st[1]); });
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 32);
+    // Subtle grain / current-line micro-streaks for depth
+    g.fillStyle = 'rgba(255,255,255,0.09)';
+    for (var y = 3; y < 30; y += 6) g.fillRect(0, y, 256, 1.2);
+    var t = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
   function makeEnv(renderer) {
     if (!THREE.PMREMGenerator) return null;
     try {
@@ -93,7 +122,7 @@
     if (!isSupported() || !canvas) return null;
     var renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     } catch (_e) {
       return null;
     }
@@ -151,10 +180,12 @@
 
     var particles = [];
     var matList = [];
+    var texList = [];
     var lastBuildKey = '';
     var bondCurveRef = null;
 
     function trackMat(m) { matList.push(m); return m; }
+    function trackTex(t) { if (t) texList.push(t); return t; }
     function clearGroup(g) {
       while (g.children.length > 0) {
         var c = g.children[0];
@@ -207,9 +238,18 @@
       particles = [];
       matList.forEach(function (m) { if (m && m.dispose) m.dispose(); });
       matList = [];
+      texList.forEach(function (t) { if (t && t.dispose) t.dispose(); });
+      texList = [];
       bondCurveRef = null;
 
       var isMacro = state.viewMode !== 'cross';
+      var heatMode = state.heatMode === 'thermal' ? 'thermal' : 'j';
+      var faultType = state.faultType || 'none';
+      var dpaStage = state.dpaStage || 'intact';
+      var isStain = dpaStage === 'stain' || dpaStage === 'fib';
+      var isFib = dpaStage === 'fib';
+      var isPotted = dpaStage === 'potting' || dpaStage === 'polish' || isStain;
+
       var cutFrac = Math.max(0.22, Math.min(1.0, (state.cutPct != null ? state.cutPct : (isMacro ? 65 : 52)) / 100));
       var widthX = 176;
       var fullZ = isMacro ? 116 : 64;
@@ -219,7 +259,8 @@
       var zCenter = zBack + depthZ * 0.5;
 
       var stepCov = Math.max(0.10, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 36) / 100));
-      var voidFrac = Math.max(0, Math.min(0.88, (state.voidPct || 0) / 100));
+      var effVoidPct = (metrics && metrics.effectiveVoidPct != null) ? metrics.effectiveVoidPct : (state.voidPct || 0);
+      var voidFrac = Math.max(0, Math.min(0.92, effVoidPct / 100));
       var angleDeg = Math.max(42, Math.min(88, Number(state.stepAngleDeg) || 78));
       var stepH = 11.0;
       var slopeW = Math.max(1.4, stepH / Math.tan((angleDeg * Math.PI) / 180));
@@ -234,53 +275,76 @@
       var viaCount = Math.max(2, Math.min(6, Math.round(state.viaCount || 4)));
       var mColor = (metrics && metrics.metal && metrics.metal.color) || '#cbd5e1';
 
+      // Heatmap canvas textures blooming at step walls and via crowding edges
+      var cLow = heatColor(0.35, heatMode);
+      var cMid = heatColor(0.85, heatMode);
+      var cHot = heatColor(jRatio, heatMode);
+      var cPeak = heatColor(jRatio * 1.18, heatMode);
+      var m2HeatTex = trackTex(createHeatmapTex([
+        [0.0, cLow], [0.22, cMid], [0.34, cPeak], [0.42, cHot],
+        [0.50, cMid], [0.58, cHot], [0.66, cPeak], [0.78, cMid], [1.0, cLow]
+      ]));
+      var m3HeatTex = trackTex(createHeatmapTex([
+        [0.0, heatColor(jRatio * 0.45, heatMode)],
+        [0.16, heatColor(jRatio * (shareM3 / 36), heatMode)],
+        [0.50, heatColor(jRatio * 0.52, heatMode)],
+        [0.84, heatColor(jRatio * (shareM3 / 36), heatMode)],
+        [1.0, heatColor(jRatio * 0.42, heatMode)]
+      ]));
+      var m1HeatTex = trackTex(createHeatmapTex([
+        [0.0, heatColor(jRatio * 0.35, heatMode)],
+        [0.24, heatColor(jRatio * (shareM1 / 32), heatMode)],
+        [0.50, heatColor(faultType === 'interlayer_short' ? 1.9 : jRatio * 0.48, heatMode)],
+        [0.76, heatColor(jRatio * (shareM1 / 32), heatMode)],
+        [1.0, heatColor(jRatio * 0.35, heatMode)]
+      ]));
+
       // Rich PBR Materials
       var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#d6cfc2', roughness: 0.86, metalness: 0.0 }));
       var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#e2c074', roughness: 0.42, metalness: 0.92 }));
       var mAuWire = trackMat(new THREE.MeshStandardMaterial({ color: '#e9c878', roughness: 0.28, metalness: 0.95 }));
-      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.56, metalness: 0.45 }));
+      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: isPotted ? '#334155' : '#9ca3af', roughness: isPotted ? 0.72 : 0.56, metalness: isPotted ? 0.08 : 0.45 }));
       var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3545', roughness: 0.72, metalness: 0.22 }));
       var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.65, metalness: 0.1 }));
       var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#3b2e4d', roughness: 0.65, metalness: 0.1 }));
-      var mOxide = trackMat(new THREE.MeshStandardMaterial({ color: '#506073', roughness: 0.68, metalness: 0.05 }));
+      var mOxide = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#3b6c8c' : '#506073', roughness: isStain ? 0.46 : 0.68, metalness: isStain ? 0.12 : 0.05 }));
       var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.48, metalness: 0.35 }));
-      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#785a32', roughness: 0.44, metalness: 0.82 }));
+      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#c88a2b' : '#785a32', roughness: 0.40, metalness: 0.84 }));
       var mVia = trackMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.32, metalness: 0.88 }));
-      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#080b12', roughness: 0.95, metalness: 0.05 }));
-      var mM1 = trackMat(new THREE.MeshStandardMaterial({ color: jToColor(jRatio * (shareM1 / 32)), roughness: 0.36, metalness: 0.78 }));
-      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ color: mColor, roughness: 0.32, metalness: 0.84 }));
+      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#06080f', roughness: 0.96, metalness: 0.05 }));
+      var mM1 = trackMat(new THREE.MeshStandardMaterial({ map: m1HeatTex || null, color: '#ffffff', emissive: heatMode === 'thermal' ? cMid : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.25 : 0, roughness: 0.36, metalness: 0.52 }));
+      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ map: m2HeatTex || null, color: heatMode === 'thermal' ? '#ffffff' : mColor, emissive: heatMode === 'thermal' ? cHot : cHot, emissiveIntensity: heatMode === 'thermal' ? 0.32 : 0.10, roughness: 0.32, metalness: heatMode === 'thermal' ? 0.25 : 0.65 }));
       var mM2Hot = trackMat(new THREE.MeshStandardMaterial({
-        color: jToColor(jRatio),
-        emissive: jToColor(jRatio),
-        emissiveIntensity: jRatio > 1.1 ? 0.52 : 0.16,
-        roughness: 0.30,
-        metalness: 0.68
+        color: cHot,
+        emissive: cHot,
+        emissiveIntensity: (jRatio > 1.05 || heatMode === 'thermal') ? 0.62 : 0.20,
+        roughness: 0.28,
+        metalness: heatMode === 'thermal' ? 0.18 : 0.60
       }));
-      var mM3 = trackMat(new THREE.MeshStandardMaterial({ color: jToColor(jRatio * (shareM3 / 45)), roughness: 0.32, metalness: 0.82 }));
-      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.20 }));
-      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.28, metalness: 0.0, transparent: true, opacity: 0.08 }));
+      var mM3 = trackMat(new THREE.MeshStandardMaterial({ map: m3HeatTex || null, color: '#ffffff', emissive: heatMode === 'thermal' ? cLow : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.20 : 0, roughness: 0.34, metalness: 0.54 }));
+      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.22 }));
+      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.28, metalness: 0.0, transparent: true, opacity: isStain ? 0.14 : 0.08 }));
       var mDieSurf = dieTopTex ? trackMat(new THREE.MeshStandardMaterial({ map: dieTopTex, roughness: 0.55, metalness: 0.38 })) : mSi;
 
-      // 0. Ceramic Package Ledge, Gold Floor & Ag-Epoxy Die-Attach Fillet (gives top-to-bottom context!)
+      // 0. Ceramic Package Ledge, Gold Floor & Ag-Epoxy Die-Attach Fillet (or epoxy potting slab in DPA mode)
       var gPkg = addLayerGroup('pkg');
       if (isMacro) {
-        // Gold-plated package floor extending beneath die + shelf on far left for bond wire post
         box(gPkg, widthX + 94, 4.0, fullZ + 28, -26, -2.0, 0, mGold, false, true);
-        // Alumina ceramic wirebond shelf on far left
         box(gPkg, 52, 68, fullZ + 18, -124, 34, 0, mCer, true, true);
-        // Gold landing post finger atop shelf
         box(gPkg, 30, 1.8, 18, -116, 69, -12, mGold, false, true);
-        // Ag-epoxy die-attach fillet skirt under silicon die
         box(gPkg, widthX + 12, 5.2, depthZ + 10, 0, 2.6, zCenter, mEpoxy, true, true);
       } else {
-        // Clean dark epoxy potting slab framing the FESEM/FIB cross-section
         box(gPkg, widthX + 16, 6.0, depthZ + 10, 0, -2.0, zCenter, mEpoxy, false, true);
+      }
+      if (isPotted && !isMacro) {
+        // Subtle epoxy mounting side walls framing the cross-section
+        box(gPkg, 4, 108, depthZ + 8, -widthX * 0.5 - 6, 48, zCenter, mEpoxy, false, false);
+        box(gPkg, 4, 108, depthZ + 8, widthX * 0.5 + 6, 48, zCenter, mEpoxy, false, false);
       }
 
       // 1. P-Type Si Bulk Substrate + N+/P+ diffusion wells
       var gSub = addLayerGroup('substrate');
       box(gSub, widthX, 15, depthZ, 0, 0, zCenter, mSi, false, true);
-      // Exposed CMOS diffusion wells along cross-section face
       [-56, -24, 24, 56].forEach(function (wx, wi) {
         box(gSub, 22, 4.2, Math.min(depthZ, 26), wx, 5.6, zFront - Math.min(depthZ, 26) * 0.5 + 0.15, wi % 2 ? mWellP : mWellN, false, false);
       });
@@ -308,10 +372,8 @@
       var gPoly = addLayerGroup('poly');
       [-56, 56].forEach(function (gx) {
         box(gPoly, 10, 3.6, Math.min(depthZ, 22), gx, 1.5, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mPoly, true, true);
-        // Nitride sidewall spacers
         box(gPoly, 1.8, 3.0, Math.min(depthZ, 22), gx - 5.9, 1.2, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mOxide, false, false);
         box(gPoly, 1.8, 3.0, Math.min(depthZ, 22), gx + 5.9, 1.2, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mOxide, false, false);
-        // Source/Drain W contact plugs up to M1
         [-11, 11].forEach(function (off) {
           var ct = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.6, 11.5, 12), mVia);
           ct.position.set(gx + off, 6.2, zFront - 10);
@@ -319,7 +381,7 @@
         });
       });
 
-      // 4. Very subtle ILD0 dielectric hint (keeps internal view crystal clear!)
+      // 4. Subtle ILD0 dielectric hint
       var gIld0 = addLayerGroup('ild0');
       box(gIld0, widthX, 8.0, depthZ * 0.94, 0, 0, zCenter - 1, mIld, false, false);
 
@@ -328,36 +390,42 @@
       var busZ = zFront - 11;
       var busDepth = Math.min(depthZ, 24);
       box(gM1, widthX - 10, 4.8, busDepth, 0, 0, busZ, mM1, true, true);
-      // TiN barrier under-stripe on cut face
       box(gM1, widthX - 10, 0.9, busDepth + 0.3, 0, -2.7, busZ, mBarrier, false, false);
 
-      // 6. Via 1 array (tapered W-plugs with TiN liner collar + optional keyhole void)
+      // 6. Via 1 array (tapered W-plugs with TiN liner collar + optional keyhole void + hillock short!)
       var gVia1 = addLayerGroup('via1');
       var viaXs = [];
       for (var vi = 0; vi < viaCount; vi += 1) {
         viaXs.push(-66 + (viaCount === 1 ? 66 : (vi * 132) / (viaCount - 1)));
       }
+      var damagedViaIdx = (voidFrac >= 0.30 || faultType === 'keyhole_via') ? Math.floor(viaCount / 2) : -1;
       viaXs.forEach(function (vx, idx) {
         var onStep = Math.abs(vx) < stepHalfW - 2;
         var vH = onStep ? 18.0 : 12.5;
         var vY = onStep ? 4.2 : -0.5;
-        var isDamaged = voidFrac >= 0.30 && idx === Math.floor(viaCount / 2);
-        // TiN barrier collar
+        var isDamaged = idx === damagedViaIdx;
         var liner = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 3.7, vH, 16), mBarrier);
         liner.position.set(vx, vY, busZ);
         gVia1.add(liner);
-        // W plug core
         var plug = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.0, vH + 0.2, 16), isDamaged ? mVoid : mVia);
         plug.position.set(vx, vY, busZ);
         plug.castShadow = true;
         gVia1.add(plug);
-        // Keyhole void visible at top center of damaged via
         if (isDamaged) {
           var kh = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.0, vH * 0.65, 12), mVoid);
           kh.position.set(vx, vY + 1.5, busZ + 2.8);
           gVia1.add(kh);
         }
       });
+
+      // Inter-layer hillock / extrusion short filament bridging M2 down to M1
+      if (faultType === 'interlayer_short') {
+        var shortMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fb7185', emissive: '#fb7185', emissiveIntensity: 0.95, roughness: 0.25, metalness: 0.5 }));
+        var hillock = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 1.6, 13.0, 12), shortMat);
+        hillock.position.set(-42, -1.5, busZ + 5.0);
+        hillock.rotation.z = 0.22;
+        gVia1.add(hillock);
+      }
 
       // 7. Continuous Conformal Metal 2 Ribbon over sloped SiO2 step + hot step walls!
       var gM2 = addLayerGroup('m2');
@@ -369,7 +437,7 @@
       m2Mesh.receiveShadow = true;
       gM2.add(m2Mesh);
 
-      // Highlighted thinned step-wall hotspots (color-coded by peak J!)
+      // Highlighted thinned step-wall hotspots (color-coded by peak J or ΔT!)
       [-1, 1].forEach(function (side) {
         var wx = side * (stepHalfW + slopeW * 0.5);
         var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.2, tStep * 1.15), stepH + tNom * 0.55, busDepth + 0.6), mM2Hot);
@@ -378,46 +446,52 @@
         gM2.add(wBar);
       });
 
-      // Optional micro-crack / void carved at the step base
+      // Micro-crack / EM drift void carved at the step base
       if (voidFrac > 0.06) {
-        var vLen = 2.6 + voidFrac * 7.5;
-        box(gM2, vLen, Math.max(2.4, tNom * 0.72), busDepth * 0.75, -stepHalfW - slopeW * 0.4, -3.2, busZ + busDepth * 0.2, mVoid, false, false);
+        var vLen = 2.6 + voidFrac * 10.5;
+        var vX = faultType === 'em_drift' ? stepHalfW + slopeW * 0.2 : -stepHalfW - slopeW * 0.4;
+        box(gM2, vLen, Math.max(2.4, tNom * 0.78), busDepth * 0.78, vX, -3.0, busZ + busDepth * 0.2, mVoid, false, false);
       }
 
       // 8. Via 2 array (W-plugs bridging M2 <-> M3)
       var gVia2 = addLayerGroup('via2');
-      viaXs.forEach(function (vx) {
+      viaXs.forEach(function (vx, idx) {
         var onStep = Math.abs(vx) < stepHalfW - 2;
         var v2H = onStep ? 9.5 : 17.5;
         var v2Y = onStep ? 5.2 : 0.2;
+        var isDamaged = idx === damagedViaIdx;
         var l2 = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.0, v2H, 16), mBarrier);
         l2.position.set(vx, v2Y, busZ);
         gVia2.add(l2);
-        var p2 = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.3, v2H + 0.2, 16), mVia);
+        var p2 = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.3, v2H + 0.2, 16), isDamaged ? mVoid : mVia);
         p2.position.set(vx, v2Y, busZ);
         p2.castShadow = true;
         gVia2.add(p2);
       });
 
+      // Subtle vertical Ga+ FIB milling curtain when in FIB/SEM prep mode
+      if (isFib) {
+        var fibMat = trackMat(new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.16, side: THREE.DoubleSide }));
+        var fibPlane = new THREE.Mesh(new THREE.PlaneGeometry(widthX * 0.9, 108), fibMat);
+        fibPlane.position.set(0, 14, zFront + 1.0);
+        gVia2.add(fibPlane);
+      }
+
       // 9. Metal 3 (thick global top power / bond-pad bus)
       var gM3 = addLayerGroup('m3');
       box(gM3, widthX - 10, 7.6, Math.min(depthZ, 30), 0, 0, busZ, mM3, true, true);
-      // Bond-pad Al landing window on left side of M3
       box(gM3, 30, 1.4, Math.min(depthZ, 26), -62, 4.4, busZ, mVia, false, true);
 
-      // 10. Passivation Overcoat (plus top die surface behind the cutaway in macro mode!)
+      // 10. Passivation Overcoat (plus top die surface behind cutaway in macro mode!)
       var gPass = addLayerGroup('passivation');
       if (isMacro && depthZ > 36) {
-        // Textured upper die surface showing overall die context behind the cutaway slice!
         box(gPass, widthX, 1.4, depthZ - 28, 0, 0.5, zBack + (depthZ - 28) * 0.5, mDieSurf, false, true);
       }
-      // Subtle translucent passivation lip over top metal along cutaway (opened at bond pad!)
       box(gPass, widthX - 42, 3.2, Math.min(depthZ, 30), 19, 0.6, busZ, mPass, false, false);
 
       // 11. REAL 3D GOLD BOND WIRE + BALL BOND + CAPILLARY COLLAR + HAZ NECK (macro view!)
       var gBw = addLayerGroup('bondwire');
       if (isMacro) {
-        // Au ball bond + capillary chamfer collar flush on M3 pad (-62, world y≈49 -> local -5)
         var ball = new THREE.Mesh(new THREE.SphereGeometry(5.6, 22, 14), mAuWire);
         ball.scale.set(1.0, 0.72, 1.0);
         ball.position.set(-62, -3.2, busZ);
@@ -427,7 +501,6 @@
         col.rotation.x = Math.PI * 0.5;
         col.position.set(-62, -1.2, busZ);
         gBw.add(col);
-        // Smooth curved 1 mil Au bond wire arching from landing post (-116, world y=31.9 -> local -22.1) to die pad (-62)
         bondCurveRef = new THREE.CubicBezierCurve3(
           new THREE.Vector3(-116, -22.1, -12),
           new THREE.Vector3(-108, 30, -12),
@@ -437,29 +510,27 @@
         var wireMesh = new THREE.Mesh(new THREE.TubeGeometry(bondCurveRef, 36, 1.85, 12, false), mAuWire);
         wireMesh.castShadow = true;
         gBw.add(wireMesh);
-        // Flattened stitch bond seated flush on gold landing post
         var st = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 1.2, 16), mAuWire);
         st.position.set(-116, -22.1, -12);
         gBw.add(st);
       }
 
-      // ---- Animated 3D Current-Density Particles along FULL vertical path! ----
-      function spawnTrack(kind, count, colorHex, speedMul, size) {
-        var pg = new THREE.SphereGeometry(size, 8, 6);
-        var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.55, roughness: 0.2 }));
+      // ---- Animated Tapered 3D Flux Ribbons / Streamlines along FULL vertical path! ----
+      function spawnTrack(kind, count, colorHex, speedMul, radius) {
+        var pg = new THREE.CylinderGeometry(radius * 0.45, radius * 1.15, 7.2, 8);
+        var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.65, roughness: 0.2 }));
         for (var pi = 0; pi < count; pi += 1) {
           var mesh = new THREE.Mesh(pg, pm);
           flowGroup.add(mesh);
-          particles.push({ mesh: mesh, kind: kind, t: pi / Math.max(1, count), speed: 0.28 * speedMul, busZ: busZ, stepHalfW: stepHalfW, slopeW: slopeW, stepH: stepH, viaXs: viaXs });
+          particles.push({ mesh: mesh, kind: kind, t: pi / Math.max(1, count), speed: 0.28 * speedMul, busZ: busZ, stepHalfW: stepHalfW, slopeW: slopeW, stepH: stepH, viaXs: viaXs, tStepFrac: stepCov });
         }
       }
 
-      if (isMacro) spawnTrack('bondwire', 7, jToColor((metrics && metrics.jWireMA || 0.5) / 1.2), 0.72, 1.9);
-      spawnTrack('m3', Math.max(6, Math.round(shareM3 * 0.2)), jToColor(jRatio * (shareM3 / 44)), 0.8 + shareM3 * 0.012, 1.7);
-      spawnTrack('m2', Math.max(5, Math.round(shareM2 * 0.22)), jToColor(jRatio), 0.7 + jRatio * 0.55, jRatio > 1.5 ? 2.15 : 1.7);
-      spawnTrack('m1', Math.max(5, Math.round(shareM1 * 0.2)), jToColor(jRatio * (shareM1 / 30)), 0.8 + shareM1 * 0.014, 1.65);
-      // Vertical current stream particles dropping through outer healthy vias!
-      spawnTrack('via_drop', 6, jToColor((metrics && metrics.jVia2MA || 0.7) / 0.8), 0.9 + (voidFrac * 0.8), 1.55);
+      if (isMacro) spawnTrack('bondwire', 7, heatColor((metrics && metrics.jWireMA || 0.5) / 1.2, heatMode), 0.72, 1.55);
+      spawnTrack('m3', Math.max(6, Math.round(shareM3 * 0.2)), heatColor(jRatio * (shareM3 / 44), heatMode), 0.8 + shareM3 * 0.012, 1.45);
+      spawnTrack('m2', Math.max(5, Math.round(shareM2 * 0.22)), heatColor(jRatio, heatMode), 0.75 + jRatio * 0.55, jRatio > 1.4 ? 1.8 : 1.4);
+      spawnTrack('m1', Math.max(5, Math.round(shareM1 * 0.2)), heatColor(jRatio * (shareM1 / 30), heatMode), 0.8 + shareM1 * 0.014, 1.4);
+      spawnTrack('via_drop', 6, heatColor((metrics && metrics.jVia2MA || 0.7) / 0.8, heatMode), 0.95 + (voidFrac * 0.85), 1.35);
     }
 
     function applyExplodeAndVis(state) {
@@ -478,50 +549,53 @@
       return g ? g.position.y : baseY[id];
     }
 
-    function render(state, metrics, cam, dtSec) {
-      var key = [
-        state.viewMode || 'macro', state.exampleId, state.metalId,
-        Math.round(state.stepCovPct), Math.round(state.voidPct),
-        Math.round(state.stepAngleDeg || 78), Math.round(state.cutPct),
-        state.viaCount, Math.round(((metrics && metrics.jRatio) || 1) * 10),
-        (Number(state.thickUm) || 0.9).toFixed(2)
-      ].join('|');
-      if (key !== lastBuildKey) {
-        lastBuildKey = key;
-        buildStack(state, metrics);
-      }
-      applyExplodeAndVis(state);
-
-      var stepDt = (state.playing !== false) ? Math.min(0.08, Math.max(0, dtSec || 0.016)) : 0;
+    function updateParticles(state, stepDt) {
       particles.forEach(function (pt, idx) {
         pt.t = (pt.t + pt.speed * stepDt) % 1.0;
         if (pt.kind === 'bondwire' && bondCurveRef && layerGroups.bondwire && layerGroups.bondwire.visible) {
           var bp = bondCurveRef.getPoint(pt.t);
+          var bt = bondCurveRef.getTangent(pt.t);
           pt.mesh.position.set(bp.x, bp.y + layerGroups.bondwire.position.y, bp.z);
+          pt.mesh.rotation.set(0, 0, Math.atan2(bt.y, bt.x) - Math.PI * 0.5);
+          pt.mesh.scale.set(1, 1, 1);
           pt.mesh.visible = true;
         } else if (pt.kind === 'm3' && layerGroups.m3 && layerGroups.m3.visible) {
           pt.mesh.position.set(-72 + pt.t * 144, layerY('m3', state) + 0.5, pt.busZ);
+          pt.mesh.rotation.set(0, 0, -Math.PI * 0.5);
+          pt.mesh.scale.set(1, 1, 1);
           pt.mesh.visible = true;
         } else if (pt.kind === 'm2' && layerGroups.m2 && layerGroups.m2.visible) {
           var lx = -72 + pt.t * 144;
           var ax = Math.abs(lx);
-          var stepLift = ax < pt.stepHalfW ? pt.stepH : (ax < pt.stepHalfW + pt.slopeW ? pt.stepH * (1 - (ax - pt.stepHalfW) / pt.slopeW) : 0);
+          var inWall = ax >= pt.stepHalfW && ax <= pt.stepHalfW + pt.slopeW;
+          var stepLift = ax < pt.stepHalfW ? pt.stepH : (inWall ? pt.stepH * (1 - (ax - pt.stepHalfW) / pt.slopeW) : 0);
+          var slopeAng = inWall ? (lx < 0 ? 1 : -1) * Math.atan2(pt.stepH, pt.slopeW) : 0;
           pt.mesh.position.set(lx, layerY('m2', state) - 3.0 + stepLift, pt.busZ);
+          pt.mesh.rotation.set(0, 0, slopeAng - Math.PI * 0.5);
+          // Pinch ribbon cross-section inside the thinned step wall!
+          var pinch = inWall ? Math.max(0.45, pt.tStepFrac || 0.5) : 1.0;
+          pt.mesh.scale.set(pinch, inWall ? 1.45 : 1.0, pinch);
           pt.mesh.visible = true;
         } else if (pt.kind === 'm1' && layerGroups.m1 && layerGroups.m1.visible) {
           pt.mesh.position.set(-72 + pt.t * 144, layerY('m1', state) + 0.5, pt.busZ);
+          pt.mesh.rotation.set(0, 0, -Math.PI * 0.5);
+          pt.mesh.scale.set(1, 1, 1);
           pt.mesh.visible = true;
         } else if (pt.kind === 'via_drop' && layerGroups.via2 && layerGroups.via2.visible) {
           var vx = pt.viaXs[idx % 2 === 0 ? 0 : pt.viaXs.length - 1];
           var yTop = layerY('m3', state);
           var yBot = layerY('m1', state);
           pt.mesh.position.set(vx, yTop - pt.t * (yTop - yBot), pt.busZ);
+          pt.mesh.rotation.set(0, 0, Math.PI);
+          pt.mesh.scale.set(1, 1, 1);
           pt.mesh.visible = true;
         } else {
           pt.mesh.visible = false;
         }
       });
+    }
 
+    function applyCam(state, cam) {
       var yaw = ((cam.yawDeg || 0) * Math.PI) / 180;
       var tilt = Math.max(0.5, Math.min(86, cam.tiltDeg != null ? cam.tiltDeg : 66));
       var tiltRad = (tilt * Math.PI) / 180;
@@ -534,7 +608,57 @@
       camera.up.set(-sinY * cosT, sinT, -cosY * cosT);
       camera.position.set(tx + sinT * sinY * dist, ty + cosT * dist, tz + sinT * cosY * dist);
       camera.lookAt(tx, ty, tz);
+    }
 
+    function buildKeyFor(state, metrics) {
+      return [
+        state.viewMode || 'macro', state.exampleId, state.metalId,
+        state.heatMode || 'j', state.faultType || 'none', state.dpaStage || 'intact',
+        Math.round(state.stepCovPct), Math.round((metrics && metrics.effectiveVoidPct) || state.voidPct || 0),
+        Math.round(state.stepAngleDeg || 78), Math.round(state.cutPct),
+        state.viaCount, Math.round(((metrics && metrics.jRatio) || 1) * 10),
+        (Number(state.thickUm) || 0.9).toFixed(2)
+      ].join('|');
+    }
+
+    function render(state, metrics, cam, dtSec) {
+      var stepDt = (state.playing !== false) ? Math.min(0.08, Math.max(0, dtSec || 0.016)) : 0;
+      applyCam(state, cam);
+
+      if (state.splitCompare && root && root.CurrentDensity3dData) {
+        var splitX = Math.max(40, Math.min(W - 40, Math.round(W * (state.splitPos != null ? state.splitPos : 0.5))));
+        renderer.setScissorTest(true);
+
+        // Left half: Healthy conformal baseline (86% step coverage, 0% void)
+        var baseState = Object.assign({}, state, { stepCovPct: 86, stepAngleDeg: 52, voidPct: 0, emAgePct: 0, faultType: 'none' });
+        var baseMetrics = root.CurrentDensity3dData.computeMetrics(baseState);
+        buildStack(baseState, baseMetrics);
+        applyExplodeAndVis(baseState);
+        updateParticles(baseState, 0);
+        renderer.setViewport(0, 0, W, H);
+        renderer.setScissor(0, 0, splitX, H);
+        renderer.render(scene, camera);
+
+        // Right half: Active thinned/voided state
+        buildStack(state, metrics);
+        applyExplodeAndVis(state);
+        updateParticles(state, stepDt);
+        renderer.setScissor(splitX, 0, W - splitX, H);
+        renderer.render(scene, camera);
+
+        renderer.setScissorTest(false);
+        lastBuildKey = ''; // Force clean rebuild when exiting split mode
+        return;
+      }
+
+      var key = buildKeyFor(state, metrics);
+      if (key !== lastBuildKey) {
+        lastBuildKey = key;
+        buildStack(state, metrics);
+      }
+      applyExplodeAndVis(state);
+      updateParticles(state, stepDt);
+      renderer.setViewport(0, 0, W, H);
       renderer.render(scene, camera);
     }
 
@@ -561,17 +685,32 @@
       return out.filter(function (a) { return layerGroups[a.id] && layerGroups[a.id].visible; });
     }
 
+    function hitTestAnchor(px, py, w, h, state) {
+      var anchors = getLabelAnchors(state);
+      var best = null;
+      var bestD = 38;
+      anchors.forEach(function (a) {
+        if (a.id === 'pkg') return;
+        var p = projectWorld(a.x, a.y, a.z, w, h);
+        if (!p || p.z < -1 || p.z > 1) return;
+        var d = Math.hypot(p.x - px, p.y - py);
+        if (d < bestD) { bestD = d; best = a; }
+      });
+      return best;
+    }
+
     function dispose() {
       clearGroup(stackRoot);
       clearGroup(flowGroup);
       matList.forEach(function (m) { if (m && m.dispose) m.dispose(); });
+      texList.forEach(function (t) { if (t && t.dispose) t.dispose(); });
       if (dieTopTex) dieTopTex.dispose();
       if (envRT) envRT.dispose();
       if (renderer && renderer.dispose) renderer.dispose();
     }
 
-    return { render: render, projectWorld: projectWorld, getLabelAnchors: getLabelAnchors, dispose: dispose };
+    return { render: render, projectWorld: projectWorld, getLabelAnchors: getLabelAnchors, hitTestAnchor: hitTestAnchor, dispose: dispose };
   }
 
-  return { isSupported: isSupported, createRenderer: createRenderer, jToColor: jToColor };
+  return { isSupported: isSupported, createRenderer: createRenderer, jToColor: jToColor, thermalToColor: thermalToColor, heatColor: heatColor };
 }));

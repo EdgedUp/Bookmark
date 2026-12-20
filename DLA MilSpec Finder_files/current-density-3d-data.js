@@ -30,6 +30,17 @@
       note: 'Lower EM resistance than Cu; classic DPA failure site over steep SiO₂ steps per MIL-STD-883 TM 2018.'
     },
     {
+      id: 'al_cu',
+      name: 'Al-0.5%Cu (Hi-Rel Grain Control)',
+      rhoOhmCm: 3.1e-6,
+      jMaxMA: 0.75,
+      eaEv: 0.78,
+      nExp: 2.0,
+      tcr: 0.0038,
+      color: '#d8dee9',
+      note: 'Small Cu addition decorates grain boundaries, suppressing Al EM drift and roughly doubling life vs. Al-1%Si.'
+    },
+    {
       id: 'cu_dam',
       name: 'Cu Dual-Damascene (TaN Liner)',
       rhoOhmCm: 1.9e-6,
@@ -39,6 +50,17 @@
       tcr: 0.0038,
       color: '#d98a4e',
       note: 'Higher EM margin with TaN/Ta diffusion barrier, but vulnerable to barrier/seed voids at via bottoms.'
+    },
+    {
+      id: 'au_mmic',
+      name: 'Au Electroplated (RF MMIC)',
+      rhoOhmCm: 2.4e-6,
+      jMaxMA: 1.2,
+      eaEv: 0.88,
+      nExp: 1.8,
+      tcr: 0.0034,
+      color: '#e9c878',
+      note: 'Ti/Pt/Au air-bridge & top RF metallization resists corrosion and EM; inspect plating voids and bridge thinning.'
     },
     {
       id: 'w_via',
@@ -369,6 +391,78 @@
     }
   ];
 
+  var FAULT_PRESETS = [
+    {
+      id: 'nominal',
+      label: 'Healthy Planarized',
+      faultType: 'none',
+      stepCovPct: 86,
+      stepAngleDeg: 52,
+      voidPct: 0,
+      emAgePct: 0,
+      note: 'CMP-planarized dielectric yields ≥85% conformal wall coverage with balanced M1/M2/M3 current sharing.'
+    },
+    {
+      id: 'step_thin',
+      label: 'Oxide Step Mousebite',
+      faultType: 'step_thin',
+      stepCovPct: 28,
+      stepAngleDeg: 82,
+      voidPct: 22,
+      emAgePct: 18,
+      note: 'Steep 82° oxide wall shadows PVD Al deposition, pinching M2 to 28% with a step-base mousebite notch.'
+    },
+    {
+      id: 'keyhole_via',
+      label: 'W-Plug Keyhole Void',
+      faultType: 'keyhole_via',
+      stepCovPct: 68,
+      stepAngleDeg: 66,
+      voidPct: 42,
+      emAgePct: 25,
+      note: 'Center W-plug void opens a vertical path, forcing current to crowd into outer redundant vias.'
+    },
+    {
+      id: 'corner_crowd',
+      label: 'Corner Current Crowding',
+      faultType: 'corner_crowd',
+      stepCovPct: 44,
+      stepAngleDeg: 78,
+      voidPct: 16,
+      emAgePct: 30,
+      note: 'Sharp 90° bend + step entry packs electron flux along the inner corner, triggering localized Joule heating.'
+    },
+    {
+      id: 'em_drift',
+      label: 'EM Drift Void',
+      faultType: 'em_drift',
+      stepCovPct: 40,
+      stepAngleDeg: 76,
+      voidPct: 48,
+      emAgePct: 72,
+      note: 'Downstream electromigration void grows across M2, raising R(t) and shunting current onto M1 & M3.'
+    },
+    {
+      id: 'interlayer_short',
+      label: 'Hillock / Inter-Layer Short',
+      faultType: 'interlayer_short',
+      stepCovPct: 58,
+      stepAngleDeg: 70,
+      voidPct: 14,
+      emAgePct: 55,
+      note: 'Compressive EM stress extrudes a metallic hillock across ILD1, creating a parasitic shunt short from M2 to M1.'
+    }
+  ];
+
+  var DPA_STAGE_MODES = [
+    { id: 'intact', label: '0. Intact Die', cutPct: 100, showPass: true, potting: false, stain: false, fib: false, desc: 'As-received die sealed under Si₃N₄/SiO₂ passivation.' },
+    { id: 'decap', label: '1. Decap / Strip', cutPct: 92, showPass: false, potting: false, stain: false, fib: false, desc: 'Hermetic lid opened and glassivation stripped via CF₄/O₂ plasma to expose top M3 buses.' },
+    { id: 'potting', label: '2. Epoxy Potting', cutPct: 86, showPass: false, potting: true, stain: false, fib: false, desc: 'Die mounted in vacuum-degassed low-shrinkage epoxy aligned parallel to the target step.' },
+    { id: 'polish', label: '3. Grind / Polish', cutPct: 54, showPass: false, potting: true, stain: false, fib: false, desc: 'SiC grinding + diamond slurry reaches the mid-bus cross-section plane. Check bevel angle!' },
+    { id: 'stain', label: '4. Chemical Stain', cutPct: 50, showPass: false, potting: true, stain: true, fib: false, desc: 'Selective dielectric etch highlights SiO₂ steps, TiN/TaN barrier liners, and W-plug interfaces.' },
+    { id: 'fib', label: '5. FIB / SEM Trench', cutPct: 46, showPass: false, potting: true, stain: true, fib: true, desc: 'Ga⁺ Focused Ion Beam mills a smear-free vertical trench across the suspect step wall or via.' }
+  ];
+
   function getMetalById(id) {
     for (var i = 0; i < METALS.length; i += 1) {
       if (METALS[i].id === id) return METALS[i];
@@ -400,24 +494,37 @@
     var thickUm = clamp(Number(p.thickUm) || 0.9, 0.1, 10);
     var stepCovPct = clamp(Number(p.stepCovPct) != null ? Number(p.stepCovPct) : 100, 5, 100);
     var voidPct = clamp(Number(p.voidPct) || 0, 0, 90);
+    var emAgePct = clamp(Number(p.emAgePct) || 0, 0, 100);
+    var faultType = p.faultType || 'none';
+    var polishBevelDeg = clamp(Number(p.polishBevelDeg) || 0, 0, 35);
     var tempC = clamp(Number(p.tempC) != null ? Number(p.tempC) : 100, 25, 250);
     var viaCount = Math.max(1, Math.min(8, Math.round(Number(p.viaCount) || 3)));
+
+    // EM evolution accelerates void growth nonlinearly as time approaches MTTF
+    var emVoidAdd = (emAgePct / 100) * (emAgePct / 100) * 52;
+    var effectiveVoidPct = clamp(voidPct + emVoidAdd, 0, 92);
 
     // Convert µm² to cm²: 1 µm = 1e-4 cm → 1 µm² = 1e-8 cm²
     var areaNomUm2 = widthUm * thickUm;
     var stepAngleDeg = clamp(Number(p.stepAngleDeg) != null && !isNaN(Number(p.stepAngleDeg)) ? Number(p.stepAngleDeg) : 78, 40, 88);
     var tStepUm = thickUm * (stepCovPct / 100);
-    var effFactor = Math.max(0.05, (stepCovPct / 100) * (1 - voidPct / 100));
+    // Apparent thickness distortion when mechanical polish is beveled at angle θ
+    var cosBevel = Math.max(0.5, Math.cos((polishBevelDeg * Math.PI) / 180));
+    var tApparentUm = tStepUm / cosBevel;
+    var bevelErrorPct = ((tApparentUm - tStepUm) / Math.max(1e-6, tStepUm)) * 100;
+
+    var effFactor = Math.max(0.05, (stepCovPct / 100) * (1 - effectiveVoidPct / 100));
     var areaEffUm2 = areaNomUm2 * effFactor;
+    var crowdMult = faultType === 'corner_crowd' ? 1.32 : 1.0;
 
     var currentA = currentMa * 1e-3;
     var jNomMA = currentA / (areaNomUm2 * 1e-8) / 1e6;
-    var jPeakMA = currentA / (areaEffUm2 * 1e-8) / 1e6;
+    var jPeakMA = (currentA / (areaEffUm2 * 1e-8) / 1e6) * crowdMult;
 
     // Parallel layer conductance model (M3 thickest, M2 target thinned layer, M1 base)
     var gM3 = widthUm * (thickUm * 1.45);
     var gM2 = widthUm * (thickUm * effFactor);
-    var gM1 = widthUm * (thickUm * 0.85);
+    var gM1 = widthUm * (thickUm * 0.85) * (faultType === 'interlayer_short' ? 1.55 : 1.0);
     var gSum = Math.max(1e-6, gM3 + gM2 + gM1);
 
     var shareM3 = (gM3 / gSum) * 100;
@@ -438,7 +545,9 @@
     // Estimate localized Joule ΔT (simplified thermal resistance scaling with I²R)
     var rho = metal.rhoOhmCm * (1 + metal.tcr * (tempC - 25));
     var rRatio = 1 / effFactor;
-    var deltaT = clamp(0.65 * Math.pow(jPeakMA / Math.max(0.25, metal.jMaxMA), 2) * (1 + 0.12 * (rRatio - 1)), 0.1, 140);
+    var rNomOhm = (rho * 20e-4) / (areaNomUm2 * 1e-8);
+    var rStepOhm = rNomOhm * rRatio;
+    var deltaT = clamp(0.65 * Math.pow(jPeakMA / Math.max(0.25, metal.jMaxMA), 2) * (1 + 0.12 * (rRatio - 1)), 0.1, 160);
     var tempEffK = (tempC + deltaT) + 273.15;
     var tempNomK = tempC + 273.15;
 
@@ -451,8 +560,9 @@
     var mttfNomHrs = 1.2e6 * Math.pow(metal.jMaxMA / Math.max(0.05, jNomMA), metal.nExp);
     var mttfEffHrs = mttfNomHrs / lifeDegradeX;
 
-    // Via current crowding factor (1.0 µm x 1.0 µm W-plug nominal area each)
-    var viaEff = Math.max(1, viaCount - (voidPct >= 30 ? 1 : 0));
+    // Via current crowding factor (1.2 µm x 1.2 µm W-plug nominal area each)
+    var viaLoss = (effectiveVoidPct >= 30 || faultType === 'keyhole_via') ? 1 : 0;
+    var viaEff = Math.max(1, viaCount - viaLoss);
     var iPerViaMa = (currentMa * (shareM2 / 100 + shareM1 / 100)) / viaEff;
     var viaAreaUm2 = 1.2 * 1.2;
     var jVia2MA = ((iPerViaMa * 1e-3) / (viaAreaUm2 * 1e-8)) / 1e6;
@@ -461,8 +571,8 @@
     // TM 2018 & EM verdicts
     var stepStatus = stepCovPct >= 50 ? 'PASS' : (stepCovPct >= 30 ? 'MARGINAL' : 'REJECT');
     var jRatio = jPeakMA / metal.jMaxMA;
-    var emStatus = jRatio <= 1.0 ? 'PASS' : (jRatio <= 1.6 ? 'MARGINAL' : 'REJECT');
-    var overallStatus = (stepStatus === 'REJECT' || emStatus === 'REJECT')
+    var emStatus = (jRatio <= 1.0 && emAgePct < 88) ? 'PASS' : (jRatio <= 1.6 ? 'MARGINAL' : 'REJECT');
+    var overallStatus = (stepStatus === 'REJECT' || emStatus === 'REJECT' || faultType === 'interlayer_short')
       ? 'REJECT'
       : ((stepStatus === 'MARGINAL' || emStatus === 'MARGINAL') ? 'MARGINAL' : 'PASS');
 
@@ -476,12 +586,30 @@
       { id: 'm1', label: 'M1 Local Bus', jMA: jM1MA, limitMA: metal.jMaxMA }
     ];
 
+    var probeSpecs = {
+      bondwire: { title: '1 mil Au Bond Wire', tUm: 25.4, wUm: 25.4, areaUm2: areaWireUm2, iMa: currentMa, jMA: jWireMA, limitMA: 1.2, rOhm: 0.09, dT: deltaT * 0.08, note: 'Thermosonic Au wire; carries total bond-pad current into M3.' },
+      m3: { title: 'M3 Power Bus', tUm: thickUm * 1.45, wUm: widthUm, areaUm2: areaM3Um2, iMa: currentMa * (shareM3 / 100), jMA: jM3MA, limitMA: metal.jMaxMA, rOhm: rNomOhm * 0.72, dT: deltaT * 0.25, note: 'Thickest top bus distributes current down into Via 2 array.' },
+      via2: { title: 'Via 2 (W-Plug Array)', tUm: 0.95, wUm: 1.2, areaUm2: viaAreaUm2, iMa: iPerViaMa, jMA: jVia2MA, limitMA: 0.8, rOhm: 1.45 / viaEff, dT: deltaT * 0.42, note: viaLoss ? 'Damaged center plug forces edge-via crowding!' : 'Parallel W-plug array sharing current cleanly.' },
+      m2: { title: 'M2 Thinned Step Wall', tUm: tStepUm, wUm: widthUm, areaUm2: areaEffUm2, iMa: currentMa * (shareM2 / 100), jMA: jPeakMA, limitMA: metal.jMaxMA, rOhm: rStepOhm, dT: deltaT, note: 'Primary TM 2018 DPA hotspot. Effective void: ' + Math.round(effectiveVoidPct) + '%.' },
+      via1: { title: 'Via 1 (TiN/W Plug)', tUm: 0.85, wUm: 1.2, areaUm2: viaAreaUm2, iMa: (currentMa * (shareM1 / 100)) / viaEff, jMA: jVia1MA, limitMA: 0.8, rOhm: 1.55 / viaEff, dT: deltaT * 0.30, note: 'Bridges M2 down to parallel M1 local bus.' },
+      m1: { title: 'M1 Local Bus', tUm: thickUm * 0.85, wUm: widthUm, areaUm2: areaM1Um2, iMa: currentMa * (shareM1 / 100), jMA: jM1MA, limitMA: metal.jMaxMA, rOhm: rNomOhm * 1.18, dT: deltaT * 0.32, note: faultType === 'interlayer_short' ? 'Overloaded via hillock short from M2!' : 'Acts as parallel shunt path when M2 degrades.' },
+      poly: { title: 'Poly Gate / CMOS Active', tUm: 0.25, wUm: 1.0, areaUm2: 0.25, iMa: currentMa * 0.15, jMA: (currentMa * 0.15 * 1e-3) / (0.25e-8) / 1e6, limitMA: 1.5, rOhm: 12.0, dT: deltaT * 0.18, note: 'Silicided polysilicon gate + W contact plugs to M1.' },
+      substrate: { title: 'Si Bulk Substrate', tUm: 350, wUm: 1200, areaUm2: 420000, iMa: 0.01, jMA: 0.001, limitMA: 10, rOhm: 0.2, dT: deltaT * 0.05, note: 'Single-crystal P-type Si wafer acts as mechanical & thermal base.' }
+    };
+
     return {
       metal: metal,
       areaNomUm2: areaNomUm2,
       areaEffUm2: areaEffUm2,
       stepAngleDeg: stepAngleDeg,
       tStepUm: tStepUm,
+      tApparentUm: tApparentUm,
+      bevelErrorPct: bevelErrorPct,
+      effectiveVoidPct: effectiveVoidPct,
+      emAgePct: emAgePct,
+      faultType: faultType,
+      rRatio: rRatio,
+      rStepOhm: rStepOhm,
       effFactor: effFactor,
       jNomMA: jNomMA,
       jPeakMA: jPeakMA,
@@ -500,6 +628,7 @@
       jVia2MA: jVia2MA,
       jVia1MA: jVia1MA,
       pathStages: pathStages,
+      probeSpecs: probeSpecs,
       stepStatus: stepStatus,
       emStatus: emStatus,
       overallStatus: overallStatus
@@ -533,6 +662,8 @@
     EXAMPLES: EXAMPLES,
     TUTORIALS: TUTORIALS,
     DPA_PREP_STEPS: DPA_PREP_STEPS,
+    FAULT_PRESETS: FAULT_PRESETS,
+    DPA_STAGE_MODES: DPA_STAGE_MODES,
     QUIZ_QUESTIONS: QUIZ_QUESTIONS,
     getMetalById: getMetalById,
     getExampleById: getExampleById,
