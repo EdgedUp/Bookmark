@@ -808,10 +808,10 @@
           addDieBlock(targetGrp, 54, 0, 26, 24, 6.2, 12.0, {}, mat.rfDieTop, aMap);
           addMlcc(targetGrp, 0, 68, 6.2, 28, 14, 6.5, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
         } else if (hCfg === 'quad_sensor_afe') {
-          addDieBlock(targetGrp, -72, -30, 20, 18, 6.2, 12.0, dMap);
-          addDieBlock(targetGrp, 0, -30, 20, 18, 6.2, 12.0, {});
-          addDieBlock(targetGrp, -72, 22, 20, 18, 6.2, 12.0, {});
-          addDieBlock(targetGrp, 0, 22, 20, 18, 6.2, 12.0, {});
+          addDieBlock(targetGrp, -72, -48, 20, 18, 6.2, 12.0, dMap);
+          addDieBlock(targetGrp, 0, -48, 20, 18, 6.2, 12.0, {});
+          addDieBlock(targetGrp, -72, 46, 20, 18, 6.2, 12.0, {});
+          addDieBlock(targetGrp, 0, 46, 20, 18, 6.2, 12.0, {});
           addMlcc(targetGrp, 68, 2, 6.2, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
         } else {
           // dual_asic_mcm (default)
@@ -846,7 +846,7 @@
           var pPad = pair.pad;
           if (dMap.die_rotation_misalign) {
             var dCx = comm === 'hybrid' ? (unit.hybridConfigId === 'power_dc_dc' ? -66 : (unit.hybridConfigId === 'rf_microwave_ltcc' ? -58 : (unit.hybridConfigId === 'quad_sensor_afe' ? -72 : -56))) : (comm === 'oscillator' ? -58 : 0);
-            var dCy = comm === 'hybrid' ? (unit.hybridConfigId === 'power_dc_dc' ? -24 : (unit.hybridConfigId === 'rf_microwave_ltcc' ? 0 : (unit.hybridConfigId === 'quad_sensor_afe' ? -30 : -18))) : (comm === 'discrete' ? 2 : 0);
+            var dCy = comm === 'hybrid' ? (unit.hybridConfigId === 'power_dc_dc' ? -24 : (unit.hybridConfigId === 'rf_microwave_ltcc' ? 0 : (unit.hybridConfigId === 'quad_sensor_afe' ? -48 : -18))) : (comm === 'discrete' ? 2 : 0);
             var applyRot = comm !== 'hybrid' || !pair.dieIndex;
             if (applyRot) {
               var rx0 = pPad.x - dCx, ry0 = pPad.y - dCy;

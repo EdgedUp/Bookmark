@@ -1129,12 +1129,12 @@
         return pairs;
       }
       if (hCfg === 'quad_sensor_afe') {
-        // 14 Au bonds across 4 precision dice: (-72,-30), (0,-30), (-72,22), (0,22)
+        // 14 Au bonds across 4 precision dice with generous center channel (-48 vs +46)
         var qDice = [
-          { cx: -72, cy: -30, count: 4 },
-          { cx: 0, cy: -30, count: 4 },
-          { cx: -72, cy: 22, count: 3 },
-          { cx: 0, cy: 22, count: 3 }
+          { cx: -72, cy: -48, count: 4 },
+          { cx: 0, cy: -48, count: 4 },
+          { cx: -72, cy: 46, count: 3 },
+          { cx: 0, cy: 46, count: 3 }
         ];
         var qIdx = 0;
         qDice.forEach(function (qd, dIdx) {
@@ -1266,9 +1266,9 @@
       }
       if (hCfg === 'quad_sensor_afe') {
         return [
-          { id: 'adc1', label: 'Precision Op-Amp #1', x: -72, y: -30, z: 12, zoneMag: 85, zoneTilt: 28 },
-          { id: 'adc2', label: '16-Bit ADC Die', x: 0, y: -30, z: 12, zoneMag: 85, zoneTilt: 28 },
-          { id: 'jfet', label: 'Matched JFET Pair', x: -72, y: 22, z: 12, zoneMag: 85, zoneTilt: 28 },
+          { id: 'adc1', label: 'Precision Op-Amp #1', x: -72, y: -48, z: 12, zoneMag: 85, zoneTilt: 28 },
+          { id: 'adc2', label: '16-Bit ADC Die', x: 0, y: -48, z: 12, zoneMag: 85, zoneTilt: 28 },
+          { id: 'jfet', label: 'Matched JFET Pair', x: -72, y: 46, z: 12, zoneMag: 85, zoneTilt: 28 },
           { id: 'rbank', label: 'Precision Resistor Bank', x: 76, y: -12, z: 12, zoneMag: 95, zoneTilt: 25 },
           { id: 'mlcc', label: 'Solder MLCC Filter', x: 76, y: 46, z: 15, zoneMag: 105, zoneTilt: 35 },
           { id: 'glass', label: 'Glass Feedthroughs', x: -60, y: -82, z: 6, zoneMag: 95, zoneTilt: 40 }
@@ -1431,13 +1431,13 @@
       if (defectId === 'metal_scratch') {
         if (hc === 'power_dc_dc') return { worldPos: { x: -64, y: -22, z: 13.8 }, targetIdx: 0 };
         if (hc === 'rf_microwave_ltcc') return { worldPos: { x: -56, y: 0, z: 12.4 }, targetIdx: 0 };
-        if (hc === 'quad_sensor_afe') return { worldPos: { x: -70, y: -30, z: 12.4 }, targetIdx: 0 };
+        if (hc === 'quad_sensor_afe') return { worldPos: { x: -70, y: -48, z: 12.4 }, targetIdx: 0 };
         return { worldPos: { x: -54, y: -18, z: 13.8 }, targetIdx: 0 };
       }
       if (defectId === 'metal_bridging') {
         if (hc === 'power_dc_dc') return { worldPos: { x: -70, y: -24, z: 13.8 }, targetIdx: 0 };
         if (hc === 'rf_microwave_ltcc') return { worldPos: { x: -62, y: -2, z: 12.4 }, targetIdx: 0 };
-        if (hc === 'quad_sensor_afe') return { worldPos: { x: -75, y: -32, z: 12.4 }, targetIdx: 0 };
+        if (hc === 'quad_sensor_afe') return { worldPos: { x: -75, y: -50, z: 12.4 }, targetIdx: 0 };
         return { worldPos: { x: -60, y: -20, z: 13.8 }, targetIdx: 0 };
       }
       if (defectId === 'epoxy_bleedout') {
