@@ -476,7 +476,7 @@ test('Precap3dData covers 4 commodities, 22 defects, procedural generation & dis
   });
 
   assert.equal(P3d.COMMODITIES.length, 4);
-  assert.equal(P3d.DEFECT_CATALOG.length, 43);
+  assert.equal(P3d.DEFECT_CATALOG.length, 53);
   assert.equal(P3d.COSMETIC_ANOMALIES.length, 8);
   assert.equal(P3d.EXCURSION_SCENARIOS.length, 12);
   const expectedBondCounts = { monolithic: 16, hybrid: 14, oscillator: 8, discrete: 7 };

@@ -167,7 +167,7 @@ test('Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Def
     assert.equal(topChecks.loupeOn, true);
     assert.equal(topChecks.cmpOn, true);
     assert.equal(topChecks.swOn, true);
-    assert.equal(topChecks.codexCount, 43);
+    assert.equal(topChecks.codexCount, 53);
     assert.equal(topChecks.afterUnitComm, 'oscillator');
 
     // Verify optical graticule select, Z-focus slider/AF, Snapshot & Lot Log buttons, and Leaderboard category analytics

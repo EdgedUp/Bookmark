@@ -405,6 +405,14 @@
     webglCanvas.height = LOGICAL_H;
     webglCanvas.hidden = true;
     canvasWrap.appendChild(webglCanvas);
+    var hudCanvas = document.createElement('canvas');
+    hudCanvas.id = 'p3dHudCanvas';
+    hudCanvas.className = 'p3d-hud-canvas';
+    hudCanvas.width = LOGICAL_W;
+    hudCanvas.height = LOGICAL_H;
+    hudCanvas.hidden = true;
+    canvasWrap.appendChild(hudCanvas);
+    var lastMouseHud = null;
     canvasWrap.appendChild(canvasEl);
     stageCol.appendChild(canvasWrap);
 
@@ -613,6 +621,7 @@
       }
       webglActive = Boolean(enable && webglRenderer);
       webglCanvas.hidden = !webglActive;
+      hudCanvas.hidden = !webglActive;
       canvasWrap.classList.toggle('is-webgl', webglActive);
       webglBtn.classList.toggle('is-active', webglActive);
       webglBtn.textContent = webglActive ? '⚡ WebGL PBR: ON' : '⚡ WebGL PBR';
@@ -769,10 +778,171 @@
     renderer = createPrecap3dRenderer(canvasEl);
     var _origDrawFrame = renderer && typeof renderer.drawFrame === 'function' ? renderer.drawFrame.bind(renderer) : null;
     if (_origDrawFrame) {
+      function drawWebglHud() {
+        if (!webglActive || !hudCanvas || !renderer) return;
+        var ctx = hudCanvas.getContext('2d');
+        if (!ctx) return;
+        var W = LOGICAL_W, H = LOGICAL_H;
+        ctx.clearRect(0, 0, W, H);
+        var cam = renderer.cam;
+
+        // Subtle Z-Focus optical defocus cue when manually defocused away from nominal die plane (10..15)
+        if (!cam.autoFocus) {
+          var dz = Math.max(0, Math.abs((cam.focusZ || 14) - 12.5) - 3.5);
+          if (dz > 0) {
+            var blurAlpha = Math.min(0.28, dz * 0.014);
+            var fg = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.14, W * 0.5, H * 0.5, W * 0.62);
+            fg.addColorStop(0, 'rgba(9,14,26,0)');
+            fg.addColorStop(1, 'rgba(9,14,26,' + blurAlpha.toFixed(3) + ')');
+            ctx.fillStyle = fg;
+            ctx.fillRect(0, 0, W, H);
+          }
+        }
+
+        // Optical graticule / reticle
+        var ret = cam.reticleMode || 'crosshair';
+        if (ret === 'crosshair') {
+          ctx.strokeStyle = 'rgba(56,189,248,0.38)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(W * 0.5 - 24, H * 0.5); ctx.lineTo(W * 0.5 - 6, H * 0.5);
+          ctx.moveTo(W * 0.5 + 6, H * 0.5); ctx.lineTo(W * 0.5 + 24, H * 0.5);
+          ctx.moveTo(W * 0.5, H * 0.5 - 24); ctx.lineTo(W * 0.5, H * 0.5 - 6);
+          ctx.moveTo(W * 0.5, H * 0.5 + 6); ctx.lineTo(W * 0.5, H * 0.5 + 24);
+          ctx.stroke();
+        } else if (ret === 'ball_gauge') {
+          [16, 26, 38].forEach(function (r, idx) {
+            ctx.strokeStyle = idx === 1 ? 'rgba(52,211,153,0.48)' : 'rgba(251,191,36,0.42)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, r, 0, Math.PI * 2); ctx.stroke();
+          });
+        } else if (ret === 'pitch_grid') {
+          ctx.strokeStyle = 'rgba(56,189,248,0.16)';
+          ctx.lineWidth = 1;
+          var step = Math.max(18, Math.round(32 * Math.max(0.6, (cam.mag || 30) / 30)));
+          ctx.beginPath();
+          for (var gx = W * 0.5 % step; gx < W; gx += step) { ctx.moveTo(gx, 0); ctx.lineTo(gx, H); }
+          for (var gy = H * 0.5 % step; gy < H; gy += step) { ctx.moveTo(0, gy); ctx.lineTo(W, gy); }
+          ctx.stroke();
+        }
+
+        // Calibrated scale bar (bottom-left)
+        var barPx = Math.max(40, Math.min(180, Math.round(84 * ((cam.mag || 30) / 30))));
+        var milVal = Math.max(1, Math.round((84 / barPx) * 10 * ((30 / Math.max(10, cam.mag || 30)))));
+        var umVal = Math.round(milVal * 25.4);
+        ctx.fillStyle = 'rgba(2,6,23,0.68)';
+        ctx.fillRect(16, H - 36, barPx + 18, 22);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(25, H - 22); ctx.lineTo(25 + barPx, H - 22);
+        ctx.moveTo(25, H - 26); ctx.lineTo(25, H - 18);
+        ctx.moveTo(25 + barPx, H - 26); ctx.lineTo(25 + barPx, H - 18);
+        ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 10.5px ui-monospace, monospace';
+        ctx.fillText(milVal + ' mil (' + umVal + ' \u00b5m)', 25, H - 28);
+
+        // Component Labels (A)
+        if (cam.showLabels && session.unit) {
+          var comm = session.unit.commodityId || 'monolithic';
+          var lbls = comm === 'oscillator' ? [['IC Die', -58, 0, 14], ['Quartz Blank', 35, 0, 22], ['MLCC', -58, 56, 16]]
+            : comm === 'discrete' ? [['Power MOSFET', 0, 2, 16], ['Hermetic Posts', 0, -76, 14]]
+              : comm === 'hybrid' ? [['ASIC Die', -56, -18, 16], ['Driver Die', 52, -18, 16], ['MLCC', 38, 56, 16]]
+                : [['VLSI Die', 0, 0, 14], ['Seal Ring', 112, -20, 30], ['Bond Shelf', -90, 0, 12]];
+          lbls.forEach(function (lb) {
+            var p = renderer.project ? renderer.project(lb[1], lb[2], lb[3], W, H) : null;
+            if (!p) return;
+            ctx.font = 'bold 10.5px system-ui, sans-serif';
+            var tw = ctx.measureText(lb[0]).width + 12;
+            ctx.fillStyle = 'rgba(2,6,23,0.78)';
+            ctx.fillRect(p.x - tw * 0.5, p.y - 10, tw, 18);
+            ctx.strokeStyle = 'rgba(56,189,248,0.6)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(p.x - tw * 0.5, p.y - 10, tw, 18);
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillText(lb[0], p.x - tw * 0.5 + 6, p.y + 3);
+          });
+        }
+
+        // User Pins (P)
+        if (session.pins && session.pins.length && renderer.project) {
+          session.pins.forEach(function (pn, idx) {
+            var p = renderer.project(pn.x, pn.y, pn.z || 12, W, H);
+            ctx.strokeStyle = '#fb7185';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#fb7185';
+            ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); ctx.fill();
+            ctx.font = 'bold 10px system-ui, sans-serif';
+            ctx.fillText('P' + (idx + 1), p.x + 12, p.y - 4);
+          });
+        }
+
+        // Caliper Measurement Line (M)
+        if (session.caliperPts && session.caliperPts.length > 0 && renderer.project) {
+          var pA = renderer.project(session.caliperPts[0].x, session.caliperPts[0].y, session.caliperPts[0].z || 12, W, H);
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath(); ctx.arc(pA.x, pA.y, 4, 0, Math.PI * 2); ctx.fill();
+          if (session.caliperPts.length >= 2) {
+            var c1 = session.caliperPts[0], c2 = session.caliperPts[1];
+            var pB = renderer.project(c2.x, c2.y, c2.z || 12, W, H);
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.stroke();
+            ctx.beginPath(); ctx.arc(pB.x, pB.y, 4, 0, Math.PI * 2); ctx.fill();
+            var dMil = (Math.hypot(c2.x - c1.x, c2.y - c1.y) * 0.28).toFixed(1);
+            var dUm = Math.round(Number(dMil) * 25.4);
+            var mx = (pA.x + pB.x) * 0.5, my = (pA.y + pB.y) * 0.5 - 8;
+            ctx.fillStyle = 'rgba(2,6,23,0.85)';
+            ctx.fillRect(mx - 44, my - 11, 88, 17);
+            ctx.fillStyle = '#fde68a';
+            ctx.font = 'bold 10px ui-monospace, monospace';
+            ctx.fillText(dMil + 'm / ' + dUm + '\u00b5m', mx - 38, my + 1);
+          }
+        }
+
+        // Split Compare badge when enabled
+        if (cam.compareSplit) {
+          var sx = Math.round(clamp(cam.splitRatio || 0.5, 0.1, 0.9) * W);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
+          ctx.fillStyle = 'rgba(2,6,23,0.8)';
+          ctx.fillRect(14, 14, 134, 20);
+          ctx.fillStyle = '#fb7185';
+          ctx.font = 'bold 10px system-ui, sans-serif';
+          ctx.fillText('UNIT UNDER TEST', 22, 28);
+          ctx.fillStyle = 'rgba(2,6,23,0.8)';
+          ctx.fillRect(W - 156, 14, 142, 20);
+          ctx.fillStyle = '#34d399';
+          ctx.fillText('PRISTINE REF (HOLD)', W - 148, 28);
+        }
+
+        // Live 2.5x Optical Loupe sampling directly from #p3dWebglCanvas
+        if (cam.loupeEnabled && lastMouseHud) {
+          var lx = lastMouseHud.x, ly = lastMouseHud.y, rL = 62;
+          var srcX = (lx / W) * webglCanvas.width, srcY = (ly / H) * webglCanvas.height;
+          var sR = (rL / 2.5) * (webglCanvas.width / W);
+          ctx.save();
+          ctx.beginPath(); ctx.arc(lx, ly, rL, 0, Math.PI * 2); ctx.clip();
+          ctx.drawImage(webglCanvas, srcX - sR, srcY - sR, sR * 2, sR * 2, lx - rL, ly - rL, rL * 2, rL * 2);
+          ctx.restore();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.arc(lx, ly, rL, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = 'rgba(2,6,23,0.8)';
+          ctx.fillRect(lx - 20, ly + rL - 18, 40, 14);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.font = 'bold 9.5px ui-monospace, monospace';
+          ctx.fillText('2.5\u00d7', lx - 12, ly + rL - 8);
+        }
+      }
       renderer.drawFrame = function () {
         _origDrawFrame();
         if (webglActive && webglRenderer && session.unit) {
           webglRenderer.render(session.unit, renderer.cam);
+          drawWebglHud();
         }
       };
     }
@@ -816,10 +986,13 @@
       var rect = canvasEl.getBoundingClientRect();
       var sx = (e.clientX - rect.left) * (LOGICAL_W / Math.max(1, rect.width));
       var sy = (e.clientY - rect.top) * (LOGICAL_H / Math.max(1, rect.height));
+      lastMouseHud = { x: sx, y: sy };
       renderer.setMousePos({ x: sx, y: sy });
+      if (webglActive && renderer.cam.loupeEnabled) drawWebglHud();
     });
 
     canvasEl.addEventListener('mouseleave', function () {
+      lastMouseHud = null;
       if (renderer) renderer.setMousePos(null);
     });
 

@@ -672,6 +672,136 @@
       threshold: 'Thick-film/thin-film conductor voids/nicks >50% of trace width are reject.',
       physics: 'Screen-print pinholes or handling gouges choke cross-section on high-current gold busbars, causing resistive heating and fusing.',
       idealMag: 100, idealTilt: 24, pinRadius: 26
+    },
+    {
+      id: 'purple_plague_imc',
+      name: 'Purple Plague / AuAl₂ Intermetallic Voiding Ring',
+      shortName: 'Purple Plague IMC',
+      icon: '🟣',
+      visualCue: 'Dark granular purple-grey intermetallic ring spreading around Au ball bond on Al pad',
+      category: 'Wire Bonding',
+      commodities: ['monolithic', 'hybrid', 'oscillator'],
+      clause: 'MIL-STD-883 TM 2010 §3.3.1',
+      threshold: 'Visible Au-Al intermetallic voiding/cracking or peripheral purple-grey ring is reject.',
+      physics: 'Excessive thermal exposure drives Kirkendall diffusion between gold ball and aluminum pad, creating brittle AuAl₂ voids that cause open-circuit lift.',
+      idealMag: 140, idealTilt: 20, pinRadius: 18
+    },
+    {
+      id: 'swept_bowed_wire',
+      name: 'Swept / Bowed Bond Wire (<2× Dia Clearance)',
+      shortName: 'Swept Wire',
+      icon: '↪️',
+      visualCue: 'Bond wire bowed laterally toward adjacent wire or die edge without crossing',
+      category: 'Wire Routing',
+      commodities: ['monolithic', 'hybrid', 'oscillator', 'discrete'],
+      clause: 'MIL-STD-883 TM 2010 §3.3.4',
+      threshold: 'Wire-to-wire or wire-to-edge lateral clearance <2× wire diameter is reject.',
+      physics: 'Handling shock or poor loop trajectory sweeps wires close enough to arc or short under vibration.',
+      idealMag: 100, idealTilt: 38, pinRadius: 24
+    },
+    {
+      id: 'al_wedge_tool_mark',
+      name: 'Heavy Al Wedge Over-Bond / Deep Tool Mark',
+      shortName: 'Wedge Tool Mark',
+      icon: '🪓',
+      visualCue: 'Deep transverse ultrasonic tool gouge cutting across heavy Al wedge impression',
+      category: 'Wire Bonding',
+      commodities: ['discrete', 'hybrid'],
+      clause: 'MIL-STD-750 TM 2072 §3.3',
+      threshold: 'Severe tool scoring reducing heel thickness >25% or splitting the wedge is reject.',
+      physics: 'Excessive ultrasonic force or worn bonding wedge scores the wire, initiating fatigue cracks under power cycling.',
+      idealMag: 130, idealTilt: 30, pinRadius: 20
+    },
+    {
+      id: 'dendrite_migration',
+      name: 'Electrochemical Migration / Dendritic Filaments',
+      shortName: 'Dendrite Growth',
+      icon: '🌿',
+      visualCue: 'Feathery branching silver-grey metallic filaments creeping between adjacent pads',
+      category: 'Die & Metal',
+      commodities: ['monolithic', 'hybrid', 'oscillator'],
+      clause: 'MIL-STD-883 TM 2010 §3.2.4',
+      threshold: 'Any conductive dendritic growth bridging >25% of spacing between biased conductors is reject.',
+      physics: 'Ionic contamination plus residual moisture under bias dissolves metal ions and redeposits conductive filaments causing leakage or shorts.',
+      idealMag: 130, idealTilt: 18, pinRadius: 22
+    },
+    {
+      id: 'misaligned_passivation_window',
+      name: 'Misaligned Passivation Window Over Bond Pad',
+      shortName: 'Passivation Overlap',
+      icon: '🪟',
+      visualCue: 'Semi-opaque glassivation ledge encroaching across active bond pad metallization',
+      category: 'Die & Metal',
+      commodities: ['monolithic', 'hybrid', 'oscillator'],
+      clause: 'MIL-STD-883 TM 2010 §3.1.2',
+      threshold: 'Passivation covering active bond contact area and interfering with >25% of ball footprint is reject.',
+      physics: 'Mask misalignment shrinks the exposed Al window, forcing the ball onto brittle glassivation where it can crack or lift.',
+      idealMag: 150, idealTilt: 16, pinRadius: 18
+    },
+    {
+      id: 'wafer_reject_ink_spot',
+      name: 'Stray Wafer-Reject Ink Spot on Active Die',
+      shortName: 'Reject Ink Spot',
+      icon: '🔵',
+      visualCue: 'Small dark blue-black epoxy/probe reject ink dot mistakenly packaged on die surface',
+      category: 'Die & Metal',
+      commodities: ['monolithic', 'hybrid', 'discrete'],
+      clause: 'MIL-STD-883 TM 2010 §3.2.1',
+      threshold: 'Any wafer-sort ink dot present inside a sealed package indicates a failed die escapee and is reject.',
+      physics: 'Probe-failed dies are marked with ink at wafer sort; presence post-attach indicates a severe lot-escape or counterfeit screen failure.',
+      idealMag: 100, idealTilt: 18, pinRadius: 22
+    },
+    {
+      id: 'tin_whisker',
+      name: 'Conductive Tin Whisker Filament',
+      shortName: 'Tin Whisker',
+      icon: '🪡',
+      visualCue: 'Ultra-fine bright metallic hair growing outward off tin-plated termination',
+      category: 'Attach & FOD',
+      commodities: ['hybrid', 'oscillator', 'discrete'],
+      clause: 'MIL-STD-883 TM 2010 §3.4 / GEIA-STD-0005-2',
+      threshold: 'Any conductive metallic whisker ≥0.5 mil posing a shorting risk is reject for Class S/QML-V.',
+      physics: 'Compressive residual stress in pure-Sn platings extrudes single-crystal metallic whiskers that break loose or bridge fine-pitch conductors.',
+      idealMag: 130, idealTilt: 32, pinRadius: 22
+    },
+    {
+      id: 'quartz_surface_haze',
+      name: 'Quartz Resonator Surface Haze / Outgassing Film',
+      shortName: 'Quartz Haze',
+      icon: '🌫️',
+      visualCue: 'Cloudy pale residue spots fogging the translucent AT-cut quartz crystal blank',
+      category: 'Oscillator',
+      commodities: ['oscillator'],
+      clause: 'MIL-PRF-55310 §3.6 / TM 2017',
+      threshold: 'Visible particulate film, fogging, or outgassing condensation on the quartz blank is reject.',
+      physics: 'Uncured organic adhesive outgassing condenses on the resonator surface, mass-loading the crystal and causing frequency drift.',
+      idealMag: 90, idealTilt: 24, pinRadius: 28
+    },
+    {
+      id: 'seal_ring_corner_crack',
+      name: 'Ceramic Seal-Ring / Corner Micro-Crack',
+      shortName: 'Corner Crack',
+      icon: '⚡',
+      visualCue: 'Hairline dark fracture radiating outward from an inner ceramic cavity corner',
+      category: 'Attach & FOD',
+      commodities: ['monolithic', 'hybrid', 'oscillator', 'discrete'],
+      clause: 'MIL-STD-883 TM 2010 §3.4.1',
+      threshold: 'Any crack crossing the seal-ring area or radiating from a cavity corner >50% of wall width is reject.',
+      physics: 'Thermal-shock stress concentrates at sharp alumina cavity corners, threatening hermetic seal loss and moisture ingress.',
+      idealMag: 90, idealTilt: 26, pinRadius: 24
+    },
+    {
+      id: 'tilted_tombstone_passive',
+      name: 'Tilted / Partially Tombstoned Chip Capacitor',
+      shortName: 'Tilted Passive',
+      icon: '📐',
+      visualCue: 'MLCC tilted noticeably upward at one end with uneven solder meniscus',
+      category: 'Hybrid / MCM',
+      commodities: ['hybrid', 'oscillator'],
+      clause: 'MIL-STD-883 TM 2017 §3.1.2',
+      threshold: 'Passive end-cap lifted off its landing pad or tilted >10° is reject.',
+      physics: 'Uneven reflow wetting tension pulls one termination upward during solder melt, creating a weak intermittent joint.',
+      idealMag: 110, idealTilt: 40, pinRadius: 24
     }
   ];
 
@@ -1194,7 +1324,7 @@
       if (auPairs.length) pair = auPairs[Math.floor(rand() * auPairs.length)];
     }
 
-    if (defectId === 'ball_oversquash' || defectId === 'ball_offpad' || defectId === 'illegal_rebond' || defectId === 'passivation_corrosion' || defectId === 'golf_club_exit' || defectId === 'undersized_ball' || defectId === 'excessive_probe_disturbed' || defectId === 'heavy_dog_ears') {
+    if (defectId === 'ball_oversquash' || defectId === 'ball_offpad' || defectId === 'illegal_rebond' || defectId === 'passivation_corrosion' || defectId === 'golf_club_exit' || defectId === 'undersized_ball' || defectId === 'excessive_probe_disturbed' || defectId === 'heavy_dog_ears' || defectId === 'purple_plague_imc' || defectId === 'misaligned_passivation_window' || defectId === 'al_wedge_tool_mark') {
       return { worldPos: { x: pair.pad.x, y: pair.pad.y, z: pair.pad.z + 1 }, targetIdx: pair.idx };
     }
     if (defectId === 'wedge_heel_crack' || defectId === 'long_pigtail' || defectId === 'bad_compound_bond' || defectId === 'xaxis_skidded_crescent' || defectId === 'bond_on_die_mount') {
@@ -1230,7 +1360,7 @@
         targetIdx: pair.idx
       };
     }
-    if (defectId === 'sagging_loop' || defectId === 'crossing_wires' || defectId === 'missing_lifted_wire') {
+    if (defectId === 'sagging_loop' || defectId === 'crossing_wires' || defectId === 'missing_lifted_wire' || defectId === 'swept_bowed_wire') {
       return {
         worldPos: {
           x: (pair.pad.x + pair.post.x) * 0.5,
@@ -1271,6 +1401,15 @@
       }
       if (defectId === 'seal_ring_contamination') {
         return { worldPos: { x: 112, y: -22, z: 30 }, targetIdx: 0 };
+      }
+      if (defectId === 'seal_ring_corner_crack') {
+        return { worldPos: { x: 108, y: -108, z: 30 }, targetIdx: 0 };
+      }
+      if (defectId === 'dendrite_migration') {
+        return { worldPos: { x: -12, y: 26, z: 12.6 }, targetIdx: 0 };
+      }
+      if (defectId === 'wafer_reject_ink_spot') {
+        return { worldPos: { x: 14, y: -10, z: 12.6 }, targetIdx: 0 };
       }
       return { worldPos: { x: pick([-64, 64]), y: pick([-58, 58]), z: 4 }, targetIdx: 0 };
     }
@@ -1316,6 +1455,21 @@
       if (defectId === 'seal_ring_contamination') {
         return { worldPos: { x: 136, y: -22, z: 34 }, targetIdx: 0 };
       }
+      if (defectId === 'seal_ring_corner_crack') {
+        return { worldPos: { x: 130, y: -106, z: 30 }, targetIdx: 0 };
+      }
+      if (defectId === 'dendrite_migration') {
+        return { worldPos: { x: -56, y: -2, z: 14 }, targetIdx: 0 };
+      }
+      if (defectId === 'wafer_reject_ink_spot') {
+        return { worldPos: { x: 48, y: -14, z: 14 }, targetIdx: 0 };
+      }
+      if (defectId === 'tin_whisker') {
+        return { worldPos: { x: 52, y: 56, z: 10 }, targetIdx: 0 };
+      }
+      if (defectId === 'tilted_tombstone_passive') {
+        return { worldPos: { x: 38, y: 56, z: 12 }, targetIdx: 0 };
+      }
       if (defectId === 'dewetted_solder_fillet') {
         if (hc === 'power_dc_dc') return { worldPos: { x: -8, y: 46, z: 12 }, targetIdx: 0 };
         if (hc === 'quad_sensor_afe') return { worldPos: { x: 62, y: 46, z: 12 }, targetIdx: 0 };
@@ -1360,6 +1514,21 @@
     if (commodityId === 'oscillator') {
       if (defectId === 'crystal_blank_chip') {
         return { worldPos: { x: 64, y: -22, z: 21 }, targetIdx: 0 };
+      }
+      if (defectId === 'quartz_surface_haze') {
+        return { worldPos: { x: 35, y: 6, z: 21 }, targetIdx: 0 };
+      }
+      if (defectId === 'tilted_tombstone_passive') {
+        return { worldPos: { x: -58, y: 56, z: 13 }, targetIdx: 0 };
+      }
+      if (defectId === 'tin_whisker') {
+        return { worldPos: { x: -42, y: 56, z: 11 }, targetIdx: 0 };
+      }
+      if (defectId === 'seal_ring_corner_crack') {
+        return { worldPos: { x: 116, y: -90, z: 28 }, targetIdx: 0 };
+      }
+      if (defectId === 'dendrite_migration') {
+        return { worldPos: { x: -52, y: 12, z: 12.6 }, targetIdx: 0 };
       }
       if (defectId === 'crystal_epoxy_bridging') {
         return { worldPos: { x: 10, y: 0, z: 21 }, targetIdx: 0 };

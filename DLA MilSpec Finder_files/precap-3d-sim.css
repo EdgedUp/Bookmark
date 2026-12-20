@@ -161,6 +161,15 @@ body {
   pointer-events: none;
   z-index: 1;
 }
+.p3d-hud-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 2;
+}
 .p3d-canvas-wrap.is-webgl #p3dCanvas {
   opacity: 0.01;
 }
