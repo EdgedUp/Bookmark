@@ -24,17 +24,15 @@
 
 | Area | Primary Files | Fast Check / Targeted E2E |
 |---|---|---|
-| Finder Core & Shell | `DLA MilSpec Finder.html`, `finder.js`, `finder.css`, `finder-search-ui.js`, `finder-saved-ui.js`, `storage.js` | `tests/catalog-utils.test.js` / `tests/e2e.test.js` |
+| Finder Core & Shell | `DLA MilSpec Finder.html`, `finder.js`, `finder.css`, `finder-search-ui.js`, `finder-saved-ui.js`, `storage.js` | `tests/catalog-utils.test.js` / `tests/e2e.test.js`, `tests/e2e-workflows.test.js` |
 | Finder Tools & Guides | `finder-tools-ui.js`, `finder-guides-ui.js`, `engineering-tools.js`, `pin-decoder.js`, `pdf-report.js`, `review-dossier.js` | `tests/engineering-tools.test.js` / `tests/e2e.test.js` |
-| Lazy Workbenches | `finder-workbenches.css`, `precap-fundamentals.css`, `cap-*.js`, `res-*.js`, `bom-validator.js`, `precap-inspector.js`, `fa-*.js`, `mlcc-designer.js` | `tests/engineering-tools.test.js` / `tests/e2e.test.js` |
-| Shared Site Shell | `site-shell.js`, `site-shell.css` (SW reg, skip link, focus trap, Apps menu, standalone `Ctrl+K`) | `tests/catalog-utils.test.js` / `tests/e2e.test.js` |
-| Lessons Learned (UI/Engine) | `lessons-learned.html`, `lessons-learned.css`, `lessons-sync.js`, `lessons-extractors.js`, `lessons-export.js`, `lessons-learned.js` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js` |
-| Lessons Team Server | `scripts/lessons-server.mjs`, `scripts/start_server.bat`, `scripts/lessons_indexer.py` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js` |
+| Lazy Workbenches | `finder-workbenches.css`, `precap-fundamentals.css`, `cap-*.js`, `res-*.js`, `bom-validator.js`, `precap-inspector.js`, `fa-*.js`, `mlcc-designer.js` | `tests/workbenches-passives.test.js`, `tests/workbenches-labs-calcs.test.js` |
+| Shared Site Shell | `site-shell.js`, `site-shell.css` (SW reg, update toast, skip link, focus trap, Apps menu, standalone `Ctrl+K`) | `tests/catalog-utils.test.js` / `tests/e2e-workflows.test.js` |
+| Lessons Learned (UI/Engine) | `lessons-learned.html`, `lessons-learned.css`, `lessons-sync.js`, `lessons-extractors.js`, `lessons-export.js`, `lessons-ui-modals.js`, `lessons-ui-batch.js`, `lessons-learned.js` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js`, `tests/lessons-e2e-sync.test.js` |
+| Lessons Team Server | `scripts/lessons-server.mjs`, `scripts/start_server.bat`, `scripts/lessons_indexer.py` | `tests/lessons-learned.test.js` / `tests/lessons-e2e-sync.test.js` |
 | ECAD Cross-Probe Studio | `ecad-studio/src/**` → `npm run build:ecad` → `ecad-cross-probe/` | `npm run test:ecad` / `tests/ecad-e2e.test.js` |
-| 3D Pre-Cap Lab | `precap-3d-sim.html`, `precap-3d-engine.js`, `precap-3d-sim.css`, `precap-3d-data.js` | `tests/precap-3d-e2e.test.js` |
-| 3D Wire-Bond Lab | `wirebond-3d-lab.html`, `wirebond-3d-engine.js`, `wirebond-3d-lab.css`, `wirebond-3d-data.js` | `tests/wirebond-3d-e2e.test.js` |
-| 3D X-Ray Lab | `xray-3d-lab.html`, `xray-3d-engine.js`, `xray-3d-lab.css`, `xray-3d-data.js` | `tests/xray-3d-e2e.test.js` |
-| 3D C-SAM Lab | `csam-3d-lab.html`, `csam-3d-engine.js`, `csam-3d-lab.css`, `csam-3d-data.js` | `tests/csam-3d-e2e.test.js` |
+| 3D Labs Shared Shell | `lab-3d-common.js` (theme/storage sync + SFX toggle for all 4 3D labs) | `tests/workbenches-labs-calcs.test.js` |
+| 3D Pre-Cap / Wire / X-Ray / C-SAM | `{precap,wirebond,xray,csam}-3d-*.{html,js,css}` | `tests/{precap,wirebond,xray,csam}-3d-e2e.test.js` |
 | CE Quiz Arena | `ce-quiz.html`, `ce-quiz-engine.js`, `ce-quiz.css`, `ce-quiz-data.js` | `tests/ce-quiz-e2e.test.js` |
 | PWA / CI / Pages / Index | `scripts/sync-sw.mjs`, `sw.js`, `scripts/gen-index.mjs`, `docs/CODE_MAP.md`, `.github/workflows/*.yml` | `npm run sw:check && npm run index:check` |
 

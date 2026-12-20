@@ -999,8 +999,22 @@
     return { include: include, exclude: exclude, raw: raw };
   }
 
+  var searchEntryCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
   function buildLessonSearchEntry(rec) {
     var r = rec || {};
+    var isObj = Boolean(rec && typeof rec === 'object');
+    var stamp = isObj
+      ? (String(r.updated_at || '') + '|' + String(r.title || '') + '|' + String(r.status || '') +
+        '|' + String(r.root_cause || '') + '|' + String(r.key_takeaway || '') +
+        '|' + (Array.isArray(r.extracted_text) ? r.extracted_text.length : (typeof r.extracted_text === 'string' ? r.extracted_text.length : 0)) +
+        '|' + (Array.isArray(r.tags) ? r.tags.length : 0) +
+        '|' + (Array.isArray(r.affected_specs) ? r.affected_specs.length : 0))
+      : '';
+    if (searchEntryCache && isObj) {
+      var cached = searchEntryCache.get(rec);
+      if (cached && cached.stamp === stamp) return cached.entry;
+    }
     var title = String(r.title || '').toLowerCase();
     var specs = Array.isArray(r.affected_specs) ? r.affected_specs.join(' ').toLowerCase() : '';
     var topic = String(r.topic_or_component || '').toLowerCase();
@@ -1021,7 +1035,7 @@
       title, filename, relPath, category, program, topic, rootCause,
       takeaway, reviewCheck, summary, contributor, specs, severity, phase, tags, extracted
     ].join(' \n ');
-    return {
+    var entry = {
       title: title,
       specs: specs,
       topic: topic,
@@ -1037,6 +1051,10 @@
       extracted: extracted,
       fullHaystack: fullHaystack
     };
+    if (searchEntryCache && isObj) {
+      searchEntryCache.set(rec, { stamp: stamp, entry: entry });
+    }
+    return entry;
   }
 
   function scoreLessonRelevance(rec, includeTermsOrQuery, cachedEntry) {

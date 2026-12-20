@@ -2459,3 +2459,127 @@ test('modular lessons-sync, lessons-extractors, and lessons-export load standalo
     );
   }
 });
+
+test('buildLessonSearchEntry memoizes repeated calls and invalidates on field changes', () => {
+  const rec = {
+    file_hash: 'a'.repeat(32),
+    title: 'Capacitor Cracking',
+    root_cause: 'Board flex',
+    key_takeaway: 'Keep MLCCs away from depanel edge',
+    status: 'verified',
+    tags: ['mlcc'],
+    affected_specs: ['MIL-PRF-32535'],
+    extracted_text: [{ slide_or_page: 1, text: 'Initial text' }],
+    updated_at: '2026-12-19T00:00:00Z'
+  };
+  const first = Lessons.buildLessonSearchEntry(rec);
+  const second = Lessons.buildLessonSearchEntry(rec);
+  assert.strictEqual(first, second, 'Expected cached search entry object on unchanged record');
+
+  rec.root_cause = 'Thermal shock';
+  const third = Lessons.buildLessonSearchEntry(rec);
+  assert.notStrictEqual(third, first, 'Expected cache invalidation after field mutation');
+  assert.match(third.rootCause, /thermal shock/);
+});
+
+test('scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-restore backup and SSE broadcast', async () => {
+  const http = require('node:http');
+  const { pathToFileURL } = require('node:url');
+  const { createLessonsServer } = await import(pathToFileURL(path.join(rootDir, 'scripts', 'lessons-server.mjs')).href);
+
+  const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'll-server-restore-'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog.js'), path.join(tmpDataDir, 'lessons_catalog.js'));
+  fs.copyFileSync(path.join(rootDir, 'data', 'lessons_catalog_ai.json'), path.join(tmpDataDir, 'lessons_catalog_ai.json'));
+
+  const srv = createLessonsServer({ rootDir, dataDir: tmpDataDir, host: '127.0.0.1', port: 0, maxBackups: 5 });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let sseReq = null;
+
+  try {
+    // Write baseline state 1 (1 doc), then state 2 (2 docs)
+    const r1 = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'merge',
+        records: [{ filename: 'One.docx', relative_path: 'One.docx', source_folder: 'F1', updated_at: '' }],
+        drop_demo_samples: true,
+        allow_resurrect: false
+      })
+    });
+    assert.equal(r1.status, 200);
+    const r2 = await fetch(`${baseUrl}/api/lessons/baseline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'merge',
+        records: [{ filename: 'Two.docx', relative_path: 'Two.docx', source_folder: 'F1', updated_at: '' }],
+        drop_demo_samples: true,
+        allow_resurrect: false
+      })
+    });
+    assert.equal(r2.status, 200);
+
+    const listRes = await (await fetch(`${baseUrl}/api/lessons/backups`)).json();
+    assert.equal(listRes.backups.length, 2);
+    const oneDocSnap = listRes.backups.find((b) => b.record_count === 1);
+    assert.ok(oneDocSnap, 'Expected a snapshot with 1 lesson');
+
+    // Guard tests: 400 traversal, 403 bad Origin, 404 missing
+    assert.equal((await fetch(`${baseUrl}/api/lessons/backups/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: '../lessons_catalog_ai.json' })
+    })).status, 400);
+    assert.equal((await fetch(`${baseUrl}/api/lessons/backups/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ filename: oneDocSnap.filename })
+    })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/lessons/backups/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'lessons_catalog_20990101T000000000Z_9999.json' })
+    })).status, 404);
+
+    // Open SSE and trigger valid rollback
+    let sseBuf = '';
+    let resolveRestore;
+    const restoreEvent = new Promise((res) => { resolveRestore = res; });
+    sseReq = http.get(`${baseUrl}/api/lessons/events`, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        sseBuf += chunk;
+        const m = /event: baseline_updated\ndata: ([^\n]+)\n/.exec(sseBuf);
+        if (m && resolveRestore) {
+          resolveRestore(JSON.parse(m[1]));
+          resolveRestore = null;
+        }
+      });
+    });
+    await new Promise((r) => setTimeout(r, 120));
+
+    const restoreRes = await (await fetch(`${baseUrl}/api/lessons/backups/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Lessons-Client-Id': 'rollback-tester' },
+      body: JSON.stringify({ filename: oneDocSnap.filename })
+    })).json();
+    assert.equal(restoreRes.ok, true);
+    assert.equal(restoreRes.stats.total, 1);
+    assert.equal(restoreRes.backups.length, 3, 'Expected pre-restore safety snapshot to be saved');
+
+    const evt = await Promise.race([
+      restoreEvent,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('SSE restore event timeout')), 5000))
+    ]);
+    assert.equal(evt.action, 'restore_backup');
+    assert.equal(evt.total, 1);
+    assert.equal(evt.client_id, 'rollback-tester');
+  } finally {
+    if (sseReq) sseReq.destroy();
+    await srv.close();
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
+  }
+});
+

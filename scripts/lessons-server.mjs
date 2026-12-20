@@ -158,6 +158,8 @@ function createRollingBackupSync(dataDir, maxBackups, seqNum) {
   return filename;
 }
 
+const BACKUP_FILENAME_RE = /^lessons_catalog_[A-Za-z0-9_]+\.json$/;
+
 function listBackupsSync(dataDir) {
   const backupsDir = path.join(dataDir, '.backups');
   if (!fs.existsSync(backupsDir)) return [];
@@ -167,9 +169,19 @@ function listBackupsSync(dataDir) {
     .map((ent) => {
       const fullPath = path.join(backupsDir, ent.name);
       const st = fs.statSync(fullPath);
+      let recordCount = null;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+        if (parsed && parsed.records && typeof parsed.records === 'object') {
+          recordCount = Object.keys(parsed.records).length;
+        }
+      } catch {
+        recordCount = null;
+      }
       return {
         filename: ent.name,
         size: st.size,
+        record_count: recordCount,
         created_at: st.mtime.toISOString()
       };
     })
@@ -451,6 +463,80 @@ export function createLessonsServer(options = {}) {
         });
       } catch (err) {
         sendJson(res, 500, { ok: false, error: err.message || 'Failed writing site baseline.' });
+      }
+      return;
+    }
+
+    if (pathname === '/api/lessons/backups/restore') {
+      if (method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'POST' });
+        return;
+      }
+      const writeCheck = validateWriteRequest(req);
+      if (!writeCheck.ok) {
+        sendJson(res, writeCheck.status, { ok: false, error: writeCheck.error });
+        return;
+      }
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        sendJson(res, err.statusCode || 400, { ok: false, error: err.message || 'Bad Request' });
+        return;
+      }
+      const filename = String((body && body.filename) || '').trim();
+      if (!BACKUP_FILENAME_RE.test(filename)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid backup snapshot filename.' });
+        return;
+      }
+      const backupPath = path.join(dataDir, '.backups', filename);
+      if (!fs.existsSync(backupPath)) {
+        sendJson(res, 404, { ok: false, error: 'Backup snapshot not found.' });
+        return;
+      }
+      const clientId = String(req.headers['x-lessons-client-id'] || (body && body.client_id) || '').trim();
+      try {
+        const result = await enqueueWrite(async () => {
+          const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+          createRollingBackupSync(dataDir, maxBackups, ++backupSeq);
+          const cat = Lessons.normalizeCatalog(parsed);
+          cat.generated_at = new Date().toISOString();
+          const recKeys = Object.keys(cat.records || {});
+          const verified = recKeys.filter((k) => cat.records[k] && cat.records[k].status === 'verified').length;
+          const stats = { total: recKeys.length, verified, needs_metadata: recKeys.length - verified };
+          cat.stats = stats;
+          const aiJsonText = JSON.stringify(cat, null, 2) + '\n';
+          const jsText = Lessons.buildPortableCatalogJs(cat.records, {
+            baseUncPath: cat.base_unc_path,
+            generatedAt: cat.generated_at,
+            schema_version: cat.schema_version,
+            stats,
+            deleted_tombstones: cat.deleted_tombstones,
+            linked_folders: cat.linked_folders
+          });
+          writeFileAtomicSync(path.join(dataDir, 'lessons_catalog_ai.json'), aiJsonText);
+          writeFileAtomicSync(path.join(dataDir, 'lessons_catalog.js'), jsText);
+          return { catalog: cat, stats, backups: listBackupsSync(dataDir) };
+        });
+
+        broadcastSse('baseline_updated', {
+          action: 'restore_backup',
+          restored_from: filename,
+          generated_at: result.catalog.generated_at || '',
+          total: result.stats.total,
+          verified: result.stats.verified,
+          client_id: clientId
+        });
+
+        sendJson(res, 200, {
+          ok: true,
+          restored_from: filename,
+          catalog: result.catalog,
+          stats: result.stats,
+          backups: result.backups
+        });
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: err.message || 'Failed restoring backup snapshot.' });
       }
       return;
     }

@@ -3802,6 +3802,15 @@
 
   loadCatalogOverridesAsync();
 
+  var scheduleIdlePrewarm = typeof window.requestIdleCallback === 'function'
+    ? function (fn) { window.requestIdleCallback(fn, { timeout: 1500 }); }
+    : function (fn) { window.setTimeout(fn, 350); };
+  scheduleIdlePrewarm(function () {
+    if (globalSearchIndexDirty && typeof ensureGlobalSearchIndex === 'function') {
+      ensureGlobalSearchIndex();
+    }
+  });
+
   var offlineStatusEl = document.getElementById('offlineCacheStatus');
   var offlineProgressEl = document.getElementById('offlineCacheProgress');
   var precacheImagesBtn = document.getElementById('precacheImagesBtn');

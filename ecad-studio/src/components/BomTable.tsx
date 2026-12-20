@@ -470,6 +470,16 @@ export const BomTable: React.FC<BomTableProps> = ({ searchInputRef }) => {
                 >
                   DLA Finder <ExternalLink className="w-2.5 h-2.5" />
                 </a>
+                <a
+                  id="inspectorRelatedLessonsLink"
+                  href={`../lessons-learned.html?q=${encodeURIComponent(decoded ? decoded.spec : selRow.partNumber)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Search team Lessons Learned for this spec or part"
+                  className="text-[10px] font-mono text-amber-400 hover:underline flex items-center gap-0.5"
+                >
+                  Lessons <ExternalLink className="w-2.5 h-2.5" />
+                </a>
               </div>
             </div>
             <div className="font-mono text-slate-200 truncate">

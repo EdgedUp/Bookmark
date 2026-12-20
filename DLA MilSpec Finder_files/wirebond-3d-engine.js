@@ -2433,51 +2433,72 @@
       if (host) {
         root._wb3dInstance = mountWirebond3dLab(host);
       }
-      var THEME_KEY = 'dla-milspec-theme-v1';
-      function resolveGlobalLabTheme() {
-        try {
-          var pref = window.localStorage.getItem(THEME_KEY);
-          if (pref === 'light' || pref === 'parchment') return 'light';
-          if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
-          if (pref === 'system' && window.matchMedia) {
-            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          }
-        } catch (e) { /* ignore */ }
-        return null;
-      }
-      function applyLabTheme(themeName) {
-        var t = themeName === 'light' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', t);
-        if (themeBtn) themeBtn.textContent = t === 'dark' ? '☀️ Lab Light' : '🌙 Lab Dark';
-      }
-      var themeBtn = document.getElementById('wb3dThemeToggle');
-      var initialGlobalTheme = resolveGlobalLabTheme();
-      if (initialGlobalTheme) {
-        applyLabTheme(initialGlobalTheme);
-      }
-      if (themeBtn) {
-        themeBtn.addEventListener('click', function () {
-          var cur = document.documentElement.getAttribute('data-theme') || 'dark';
-          var next = cur === 'dark' ? 'light' : 'dark';
-          applyLabTheme(next);
-          try { window.localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+      var common = root.Lab3dCommon;
+      if (common && typeof common.bindLabThemeToggle === 'function') {
+        common.bindLabThemeToggle({
+          buttonId: 'wb3dThemeToggle',
+          lightLabel: '🌙 Lab Dark',
+          darkLabel: '☀️ Lab Light',
+          defaultTheme: document.documentElement.getAttribute('data-theme') || 'dark',
+          storageTarget: root
         });
-      }
-      root.addEventListener('storage', function (e) {
-        if (e && e.key === THEME_KEY) {
-          var synced = resolveGlobalLabTheme();
-          if (synced) applyLabTheme(synced);
+      } else {
+        var THEME_KEY = 'dla-milspec-theme-v1';
+        var resolveGlobalLabTheme = function () {
+          try {
+            var pref = window.localStorage.getItem(THEME_KEY);
+            if (pref === 'light' || pref === 'parchment') return 'light';
+            if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
+            if (pref === 'system' && window.matchMedia) {
+              return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+          } catch (e) { /* ignore */ }
+          return null;
+        };
+        var themeBtn = document.getElementById('wb3dThemeToggle');
+        var applyLabTheme = function (themeName) {
+          var t = themeName === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          if (themeBtn) themeBtn.textContent = t === 'dark' ? '☀️ Lab Light' : '🌙 Lab Dark';
+        };
+        var initialGlobalTheme = resolveGlobalLabTheme();
+        if (initialGlobalTheme) applyLabTheme(initialGlobalTheme);
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+            var next = cur === 'dark' ? 'light' : 'dark';
+            applyLabTheme(next);
+            try { window.localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+          });
         }
-      });
-      var sfxBtn = document.getElementById('wb3dSoundToggle');
-      if (sfxBtn) {
-        sfxBtn.addEventListener('click', function () {
-          if (root._wb3dInstance) {
-            var st = root._wb3dInstance.getState();
-            st.soundEnabled = !st.soundEnabled;
-            sfxBtn.textContent = st.soundEnabled ? '🔊 SFX On' : '🔇 SFX Off';
+        root.addEventListener('storage', function (e) {
+          if (e && e.key === THEME_KEY) {
+            var synced = resolveGlobalLabTheme();
+            if (synced) applyLabTheme(synced);
           }
         });
+      }
+      if (common && typeof common.bindLabSoundToggle === 'function') {
+        common.bindLabSoundToggle({
+          buttonId: 'wb3dSoundToggle',
+          onLabel: '🔊 SFX On',
+          offLabel: '🔇 SFX Off',
+          getEnabled: function () { return root._wb3dInstance ? Boolean(root._wb3dInstance.getState().soundEnabled) : true; },
+          setEnabled: function (val) {
+            if (root._wb3dInstance) root._wb3dInstance.getState().soundEnabled = val;
+          }
+        });
+      } else {
+        var sfxBtn = document.getElementById('wb3dSoundToggle');
+        if (sfxBtn) {
+          sfxBtn.addEventListener('click', function () {
+            if (root._wb3dInstance) {
+              var st = root._wb3dInstance.getState();
+              st.soundEnabled = !st.soundEnabled;
+              sfxBtn.textContent = st.soundEnabled ? '🔊 SFX On' : '🔇 SFX Off';
+            }
+          });
+        }
       }
     });
   }

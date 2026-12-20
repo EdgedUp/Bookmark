@@ -2403,42 +2403,51 @@
       if (host) {
         root._xr3dInstance = mountXray3dLab(host);
       }
-      var THEME_KEY = 'dla-milspec-theme-v1';
-      function resolveGlobalLabTheme() {
-        try {
-          var pref = window.localStorage.getItem(THEME_KEY);
-          if (pref === 'light' || pref === 'parchment') return 'light';
-          if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
-          if (pref === 'system' && window.matchMedia) {
-            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      var common = root.Lab3dCommon;
+      if (common && typeof common.bindLabThemeToggle === 'function') {
+        common.bindLabThemeToggle({
+          buttonId: 'xr3dThemeToggle',
+          lightLabel: '🌙 Lab Dark',
+          darkLabel: '☀️ Lab Light',
+          defaultTheme: document.documentElement.getAttribute('data-theme') || 'dark',
+          storageTarget: root
+        });
+      } else {
+        var THEME_KEY = 'dla-milspec-theme-v1';
+        var resolveGlobalLabTheme = function () {
+          try {
+            var pref = window.localStorage.getItem(THEME_KEY);
+            if (pref === 'light' || pref === 'parchment') return 'light';
+            if (pref === 'dark' || pref === 'orbital' || pref === 'console' || pref === 'contrast') return 'dark';
+            if (pref === 'system' && window.matchMedia) {
+              return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+          } catch (e) { /* ignore */ }
+          return null;
+        };
+        var themeBtn = document.getElementById('xr3dThemeToggle');
+        var applyLabTheme = function (themeName) {
+          var t = themeName === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          if (themeBtn) themeBtn.textContent = t === 'dark' ? '☀️ Lab Light' : '🌙 Lab Dark';
+        };
+        var initialGlobalTheme = resolveGlobalLabTheme();
+        if (initialGlobalTheme) applyLabTheme(initialGlobalTheme);
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+            var next = cur === 'dark' ? 'light' : 'dark';
+            applyLabTheme(next);
+            try { window.localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+          });
+        }
+        root.addEventListener('storage', function (e) {
+          if (e && e.key === THEME_KEY) {
+            var synced = resolveGlobalLabTheme();
+            if (synced) applyLabTheme(synced);
           }
-        } catch (e) { /* ignore */ }
-        return null;
-      }
-      function applyLabTheme(themeName) {
-        var t = themeName === 'light' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', t);
-        if (themeBtn) themeBtn.textContent = t === 'dark' ? '☀️ Lab Light' : '🌙 Lab Dark';
-      }
-      var themeBtn = document.getElementById('xr3dThemeToggle');
-      var initialGlobalTheme = resolveGlobalLabTheme();
-      if (initialGlobalTheme) {
-        applyLabTheme(initialGlobalTheme);
-      }
-      if (themeBtn) {
-        themeBtn.addEventListener('click', function () {
-          var cur = document.documentElement.getAttribute('data-theme') || 'dark';
-          var next = cur === 'dark' ? 'light' : 'dark';
-          applyLabTheme(next);
-          try { window.localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
         });
       }
-      root.addEventListener('storage', function (e) {
-        if (e && e.key === THEME_KEY) {
-          var synced = resolveGlobalLabTheme();
-          if (synced) applyLabTheme(synced);
-        }
-      });
     });
   }
 

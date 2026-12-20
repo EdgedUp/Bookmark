@@ -4143,38 +4143,44 @@
       }
     });
 
-    // Theme Sync via localStorage('dla-milspec-theme-v1')
-    var themeBtn = document.getElementById('cs3dThemeToggle');
-    function applyTheme(nextTheme, persist) {
-      var clean = nextTheme === 'light' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', clean);
-      var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', clean === 'light' ? '#f8fafc' : '#050a14');
-      if (themeBtn) themeBtn.textContent = clean === 'light' ? '🌙 Lab Dark' : '☀️ Lab Light';
-      if (persist) {
-        try { localStorage.setItem(THEME_KEY, clean); } catch (err) { /* ignore */ }
+    // Theme Sync via shared Lab3dCommon (supports all 7 Finder presets via dla-milspec-theme-v1)
+    if (root.Lab3dCommon && typeof root.Lab3dCommon.bindLabThemeToggle === 'function') {
+      root.Lab3dCommon.bindLabThemeToggle({
+        buttonId: 'cs3dThemeToggle',
+        lightLabel: '🌙 Lab Dark',
+        darkLabel: '☀️ Lab Light',
+        lightMetaColor: '#f8fafc',
+        darkMetaColor: '#050a14',
+        defaultTheme: document.documentElement.getAttribute('data-theme') || 'dark',
+        storageTarget: root
+      });
+    } else {
+      var themeBtn = document.getElementById('cs3dThemeToggle');
+      var applyTheme = function (nextTheme, persist) {
+        var clean = nextTheme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', clean);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', clean === 'light' ? '#f8fafc' : '#050a14');
+        if (themeBtn) themeBtn.textContent = clean === 'light' ? '🌙 Lab Dark' : '☀️ Lab Light';
+        if (persist) {
+          try { localStorage.setItem(THEME_KEY, clean); } catch (err) { /* ignore */ }
+        }
+      };
+      try {
+        var savedTheme = localStorage.getItem(THEME_KEY);
+        if (savedTheme === 'light' || savedTheme === 'dark') applyTheme(savedTheme, false);
+        else applyTheme(document.documentElement.getAttribute('data-theme') || 'dark', false);
+      } catch (err) { /* ignore */ }
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+          applyTheme(cur === 'light' ? 'dark' : 'light', true);
+        });
       }
-    }
-    try {
-      var savedTheme = localStorage.getItem(THEME_KEY);
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        applyTheme(savedTheme, false);
-      } else {
-        applyTheme(document.documentElement.getAttribute('data-theme') || 'dark', false);
-      }
-    } catch (err) { /* ignore */ }
-
-    if (themeBtn) {
-      themeBtn.addEventListener('click', function () {
-        var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-        applyTheme(cur === 'light' ? 'dark' : 'light', true);
+      root.addEventListener('storage', function (ev) {
+        if (ev.key === THEME_KEY && (ev.newValue === 'light' || ev.newValue === 'dark')) applyTheme(ev.newValue, false);
       });
     }
-    root.addEventListener('storage', function (ev) {
-      if (ev.key === THEME_KEY && (ev.newValue === 'light' || ev.newValue === 'dark')) {
-        applyTheme(ev.newValue, false);
-      }
-    });
 
     syncAllControlsFromState();
     render();

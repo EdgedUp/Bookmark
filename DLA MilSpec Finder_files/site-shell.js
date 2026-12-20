@@ -546,10 +546,42 @@
     });
   }
 
+  function initSwUpdatePrompt() {
+    if (typeof window === 'undefined' || !window.location || typeof document === 'undefined' || !document.body) return;
+    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    if (window.__DLA_SW_UPDATE_PROMPT_BOUND__) return;
+    window.__DLA_SW_UPDATE_PROMPT_BOUND__ = true;
+
+    var hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (document.getElementById('siteSwUpdateToast')) return;
+      var toast = el('div', 'site-update-toast');
+      toast.id = 'siteSwUpdateToast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      toast.appendChild(el('span', '', 'App updated \u2014 reload to use the latest version.'));
+      var reloadBtn = el('button', 'site-update-toast-btn', 'Reload');
+      reloadBtn.type = 'button';
+      reloadBtn.addEventListener('click', function () { window.location.reload(); });
+      var dismissBtn = el('button', 'site-update-toast-dismiss', 'Dismiss');
+      dismissBtn.type = 'button';
+      dismissBtn.addEventListener('click', function () { toast.remove(); });
+      toast.appendChild(reloadBtn);
+      toast.appendChild(dismissBtn);
+      document.body.appendChild(toast);
+    });
+  }
+
   function initSiteShell() {
     if (typeof document === 'undefined') return;
     var rootPrefix = getRootPrefix();
     registerServiceWorker(rootPrefix);
+    initSwUpdatePrompt();
     initSkipLink();
     initFocusTrap();
     initAppsMenus(rootPrefix);
@@ -570,6 +602,7 @@
     SITE_DEEP_LINKS: SITE_DEEP_LINKS,
     resolveHref: resolveHref,
     filterQuickJumpItems: filterQuickJumpItems,
+    initSwUpdatePrompt: initSwUpdatePrompt,
     initSiteShell: initSiteShell
   };
 }));

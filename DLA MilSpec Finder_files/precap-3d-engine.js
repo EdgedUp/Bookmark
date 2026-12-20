@@ -3756,28 +3756,48 @@
     }
 
     function bindTopbar() {
-      var tBtn = document.getElementById('p3dThemeToggle');
-      if (tBtn && !tBtn._p3dBound) {
-        tBtn._p3dBound = true;
-        tBtn.addEventListener('click', function () {
-          simState.theme = simState.theme === 'light' ? 'dark' : 'light';
-          Data.saveSimState(null, simState);
-          try { if (root.localStorage) root.localStorage.setItem(GLOBAL_THEME_KEY, simState.theme); } catch (e) { /* ignore */ }
-          applyTheme();
-        });
-      }
-      if (!root._p3dThemeStorageBound && root.addEventListener) {
-        root._p3dThemeStorageBound = true;
-        root.addEventListener('storage', function (e) {
-          if (e && e.key === GLOBAL_THEME_KEY) {
-            var synced = resolveGlobalThemePref();
-            if (synced) {
-              simState.theme = synced;
+      var common = root.Lab3dCommon;
+      if (common && typeof common.bindLabThemeToggle === 'function') {
+        common.bindLabThemeToggle({
+          buttonId: 'p3dThemeToggle',
+          lightLabel: '🌙 Cleanroom Dark',
+          darkLabel: '☀️ Lab Light',
+          defaultTheme: simState.theme,
+          storageTarget: root,
+          onApply: function (nextTheme, persist) {
+            if (simState.theme !== nextTheme) {
+              simState.theme = nextTheme;
               Data.saveSimState(null, simState);
-              applyTheme();
+            } else if (persist) {
+              Data.saveSimState(null, simState);
             }
+            applyTheme();
           }
         });
+      } else {
+        var tBtn = document.getElementById('p3dThemeToggle');
+        if (tBtn && !tBtn._p3dBound) {
+          tBtn._p3dBound = true;
+          tBtn.addEventListener('click', function () {
+            simState.theme = simState.theme === 'light' ? 'dark' : 'light';
+            Data.saveSimState(null, simState);
+            try { if (root.localStorage) root.localStorage.setItem(GLOBAL_THEME_KEY, simState.theme); } catch (e) { /* ignore */ }
+            applyTheme();
+          });
+        }
+        if (!root._p3dThemeStorageBound && root.addEventListener) {
+          root._p3dThemeStorageBound = true;
+          root.addEventListener('storage', function (e) {
+            if (e && e.key === GLOBAL_THEME_KEY) {
+              var synced = resolveGlobalThemePref();
+              if (synced) {
+                simState.theme = synced;
+                Data.saveSimState(null, simState);
+                applyTheme();
+              }
+            }
+          });
+        }
       }
       var bBtn = document.getElementById('p3dTopBoardBtn');
       if (bBtn && !bBtn._p3dBound) {
@@ -3806,15 +3826,32 @@
           renderConsole();
         });
       }
-      var sBtn = document.getElementById('p3dSoundToggle');
-      if (sBtn && !sBtn._p3dBound) {
-        sBtn._p3dBound = true;
-        sBtn.addEventListener('click', function () {
-          simState.soundEnabled = !simState.soundEnabled;
-          Data.saveSimState(null, simState);
-          applyTheme();
-          if (simState.soundEnabled) playCleanroomSfx('click', true);
+      if (common && typeof common.bindLabSoundToggle === 'function') {
+        common.bindLabSoundToggle({
+          buttonId: 'p3dSoundToggle',
+          onLabel: '🔊 SFX On',
+          offLabel: '🔇 SFX Off',
+          getEnabled: function () { return Boolean(simState.soundEnabled); },
+          setEnabled: function (val) {
+            simState.soundEnabled = val;
+            Data.saveSimState(null, simState);
+          },
+          onToggle: function (val) {
+            applyTheme();
+            if (val) playCleanroomSfx('click', true);
+          }
         });
+      } else {
+        var sBtn = document.getElementById('p3dSoundToggle');
+        if (sBtn && !sBtn._p3dBound) {
+          sBtn._p3dBound = true;
+          sBtn.addEventListener('click', function () {
+            simState.soundEnabled = !simState.soundEnabled;
+            Data.saveSimState(null, simState);
+            applyTheme();
+            if (simState.soundEnabled) playCleanroomSfx('click', true);
+          });
+        }
       }
     }
 

@@ -413,3 +413,14 @@ test('token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md
   assert.equal(current, buildCodeMap(), 'docs/CODE_MAP.md is out of sync; run npm run index:gen');
 });
 
+test('ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell exposes initSwUpdatePrompt', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const ci = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /cache:\s*'npm'/);
+  assert.match(ci, /npm run index:check/);
+  assert.match(ci, /innerHTML/);
+  assert.match(ci, /git diff --exit-code ecad-cross-probe\//);
+
+  const SiteShell = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'site-shell.js'));
+  assert.equal(typeof SiteShell.initSwUpdatePrompt, 'function');
+});

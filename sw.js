@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-8a453c72';
+const CACHE_NAME = 'dla-milspec-finder-3936380e';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -52,11 +52,14 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/fa-workbench.js',
   './DLA%20MilSpec%20Finder_files/finder-workbenches.css',
   './DLA%20MilSpec%20Finder_files/ipc6012-calc.js',
+  './DLA%20MilSpec%20Finder_files/lab-3d-common.js',
   './DLA%20MilSpec%20Finder_files/lessons-export.js',
   './DLA%20MilSpec%20Finder_files/lessons-extractors.js',
   './DLA%20MilSpec%20Finder_files/lessons-learned.css',
   './DLA%20MilSpec%20Finder_files/lessons-learned.js',
   './DLA%20MilSpec%20Finder_files/lessons-sync.js',
+  './DLA%20MilSpec%20Finder_files/lessons-ui-batch.js',
+  './DLA%20MilSpec%20Finder_files/lessons-ui-modals.js',
   './DLA%20MilSpec%20Finder_files/mlcc-designer.js',
   './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
   './DLA%20MilSpec%20Finder_files/pdf-report.js',

@@ -14,14 +14,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: 'npm'
+          cache-dependency-path: ecad-studio/package-lock.json
       - name: Verify Service Worker manifest is in sync
         run: npm run sw:check
+      - name: Verify docs/CODE_MAP.md is in sync
+        run: npm run index:check
+      - name: Enforce zero innerHTML assignments
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dirs = ["DLA MilSpec Finder_files", "ecad-studio/src", "scripts"];
+            const hits = [];
+            const walk = (d) => {
+              for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                const p = path.join(d, e.name);
+                if (e.isDirectory()) {
+                  if (e.name !== "node_modules" && e.name !== "precap-images") walk(p);
+                } else if (/\.(js|mjs|ts|tsx)$/i.test(e.name)) {
+                  const text = fs.readFileSync(p, "utf8");
+                  if (/\binnerHTML\s*=/.test(text)) hits.push(p);
+                }
+              }
+            };
+            dirs.forEach(walk);
+            if (hits.length) {
+              console.error("Forbidden innerHTML assignment found in:", hits);
+              process.exit(1);
+            }
+            console.log("Verified zero innerHTML assignments.");
+          '
       - name: Run unit tests
         run: npm run test:unit
       - name: Run all headless Chrome E2E suites
         run: npm run test:e2e
       - name: Install, test, and build ECAD Studio
         run: cd ecad-studio && npm ci && npm test && npm run build
+      - name: Verify committed ecad-cross-probe bundle is up to date
+        run: git diff --exit-code ecad-cross-probe/
       - name: Verify ecad-cross-probe/assets contains only built bundle files
         run: |
           node -e '

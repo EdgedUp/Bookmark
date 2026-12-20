@@ -16,6 +16,8 @@
   <script defer src="./DLA MilSpec Finder_files/lessons-sync.js"></script>
   <script defer src="./DLA MilSpec Finder_files/lessons-extractors.js"></script>
   <script defer src="./DLA MilSpec Finder_files/lessons-export.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-ui-modals.js"></script>
+  <script defer src="./DLA MilSpec Finder_files/lessons-ui-batch.js"></script>
   <script defer src="./DLA MilSpec Finder_files/lessons-learned.js"></script>
 </head>
 <body>
@@ -946,6 +948,14 @@
       </div>
 
       <p id="llBackupStatus" class="ll-ai-status" role="status" aria-live="polite"></p>
+
+      <section id="llServerBackupsSection" class="ll-copilot-export-box" aria-label="Team Server Snapshot Backups" hidden>
+        <div class="ll-copilot-box-head">
+          <strong>Team Server Snapshots (1-Click Rollback)</strong>
+          <button id="llRefreshServerBackupsBtn" class="export-button ll-mini-btn" type="button">↻ Refresh Snapshots</button>
+        </div>
+        <div id="llServerBackupsList" class="ll-deleted-list"></div>
+      </section>
 
       <section class="ll-copilot-export-box" aria-label="Deleted Lessons Recovery">
         <div class="ll-copilot-box-head">
