@@ -395,6 +395,29 @@
       faces.forEach(function (f) {
         drawPoly(ctx, [p[f.idx[0]], p[f.idx[1]], p[f.idx[2]], p[f.idx[3]]], f.col, f.stroke, 0.9);
       });
+      // Chamfered top-edge specular bevel strips catching the ring light
+      if (z2 - z1 >= 1.2 && cam.lightMode !== 'darkfield') {
+        var topEdges = [
+          { a: p[4], b: p[5], dot: -lv.y },
+          { a: p[5], b: p[6], dot: lv.x },
+          { a: p[6], b: p[7], dot: lv.y },
+          { a: p[7], b: p[4], dot: -lv.x }
+        ];
+        ctx.save();
+        ctx.lineCap = 'round';
+        topEdges.forEach(function (e) {
+          var alpha = e.dot > 0.1 ? Math.min(0.46, e.dot * 0.42) : 0.08;
+          ctx.beginPath();
+          ctx.moveTo(e.a.x, e.a.y);
+          ctx.lineTo(e.b.x, e.b.y);
+          ctx.strokeStyle = e.dot > 0.1
+            ? 'rgba(255, 250, 235, ' + alpha.toFixed(2) + ')'
+            : 'rgba(15, 23, 42, 0.28)';
+          ctx.lineWidth = e.dot > 0.1 ? 1.15 : 0.7;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
     }
 
     function fillMetallicPoly(ctx, pts, baseCol, hiCol, stroke, lineW) {
@@ -569,6 +592,12 @@
       drawPoly(ctx, projectEllipse3D(x, y, zGlass + 0.03, rGlass * 0.90, rGlass * 0.90, segs, w, h), '#065f46', '#047857', 0.55);
       drawPoly(ctx, projectEllipse3D(x, y, zGlass + 0.05, rGlass * 0.62, rGlass * 0.62, segs, w, h), '#047857', null, 0);
       drawPoly(ctx, projectEllipse3D(x + lv.x * (rGlass * 0.34), y + lv.y * (rGlass * 0.34), zGlass + 0.08, rGlass * 0.28, rGlass * 0.20, 12, w, h), 'rgba(167, 243, 208, 0.54)', null, 0);
+      // Refractive cyan/amber subsurface rim glint across opposing glass meniscus wall
+      var rimAlpha = cam.lightMode === 'darkfield' ? 0.68 : (cam.lightMode === 'oblique' ? 0.42 : 0.22);
+      drawPoly(ctx, projectEllipse3D(x - lv.x * (rGlass * 0.36), y - lv.y * (rGlass * 0.36), zGlass + 0.09, rGlass * 0.26, rGlass * 0.14, 10, w, h), 'rgba(103, 232, 249, ' + rimAlpha.toFixed(2) + ')', null, 0);
+      if (cam.lightMode === 'darkfield' || cam.lightMode === 'oblique') {
+        drawPoly(ctx, projectEllipse3D(x + lv.x * (rGlass * 0.14), y - lv.y * (rGlass * 0.38), zGlass + 0.10, rGlass * 0.16, rGlass * 0.09, 8, w, h), 'rgba(253, 230, 138, ' + (rimAlpha * 0.65).toFixed(2) + ')', null, 0);
+      }
 
       // 3. Benign <25% outer-rim glass chip (Cosmetic Accept Trap)
       if (o.hasBenignChip && !isCracked) {
@@ -901,21 +930,23 @@
       var ux = (nmx / nmLen) * gSign;
       var uy = (nmy / nmLen) * gSign;
 
+      var lv = getLightVec();
+      var specBias = clamp(0.5 + (ux * lv.x + uy * lv.y) * 0.24, 0.28, 0.78);
       var grad = ctx.createLinearGradient(mx - ux * rCore, my - uy * rCore, mx + ux * rCore, my + uy * rCore);
       if (isAl) {
-        grad.addColorStop(0.0, '#475569');
-        grad.addColorStop(0.24, shadeColor('#cbd5e1', shade));
-        grad.addColorStop(0.55, '#f8fafc');
-        grad.addColorStop(0.72, seg.isDarkfield ? '#ffffff' : 'rgba(255, 255, 255, 0.94)');
-        grad.addColorStop(0.88, '#cbd5e1');
-        grad.addColorStop(1.0, '#64748b');
+        grad.addColorStop(0.0, '#334155');
+        grad.addColorStop(0.22, shadeColor('#cbd5e1', shade));
+        grad.addColorStop(Math.max(0.28, specBias - 0.14), '#f1f5f9');
+        grad.addColorStop(specBias, seg.isDarkfield ? '#ffffff' : 'rgba(255, 255, 255, 0.96)');
+        grad.addColorStop(Math.min(0.92, specBias + 0.14), '#cbd5e1');
+        grad.addColorStop(1.0, '#475569');
       } else {
-        grad.addColorStop(0.0, '#78350f');
-        grad.addColorStop(0.22, shadeColor('#ca8a04', shade));
-        grad.addColorStop(0.50, mainCol);
-        grad.addColorStop(0.68, seg.isDarkfield ? '#ffffff' : '#fef9c3');
-        grad.addColorStop(0.86, shadeColor('#eab308', shade));
-        grad.addColorStop(1.0, '#854d0e');
+        grad.addColorStop(0.0, '#5c2808');
+        grad.addColorStop(0.20, shadeColor('#ca8a04', shade));
+        grad.addColorStop(Math.max(0.28, specBias - 0.14), mainCol);
+        grad.addColorStop(specBias, seg.isDarkfield ? '#ffffff' : '#fffbeb');
+        grad.addColorStop(Math.min(0.92, specBias + 0.14), shadeColor('#eab308', shade));
+        grad.addColorStop(1.0, '#713f12');
       }
 
       ctx.beginPath();
@@ -926,6 +957,20 @@
       ctx.closePath();
       ctx.fillStyle = grad;
       ctx.fill();
+
+      // Narrow anisotropic metallic specular filament tracking ring light
+      var offF = (specBias - 0.5) * 1.45 * gSign;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.x + nA.nx * rCore * offF, a.y + nA.ny * rCore * offF);
+      ctx.lineTo(bx + nB.nx * rCore * offF, by + nB.ny * rCore * offF);
+      ctx.strokeStyle = isAl
+        ? (seg.isDarkfield ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.52)')
+        : (seg.isDarkfield ? 'rgba(255,251,235,0.92)' : 'rgba(255,251,235,0.58)');
+      ctx.lineWidth = Math.max(0.42, rCore * 0.28);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
 
       if (seg.isFirst) {
         ctx.beginPath();
@@ -978,23 +1023,31 @@
         return buildWireArchData(ep.p0, ep.p1, m.archH, m.wireColor, w, h, m.dType, m.pair.idx, m.bv, m.st, m.wireType, m.isHeavyAl);
       });
 
-      // Pass B: Soft two-layer diffuse wire cast shadows BEFORE any elevated wire arch
+      // Pass B: Soft height-adaptive two-layer diffuse wire cast shadows BEFORE any elevated wire arch
       arches.forEach(function (arch) {
         if (arch.shadPts.length > 1) {
           var sc = arch.pts3d[0].scale * (arch.widthScale || 1.0);
+          var zPeak = 0;
+          var zBase = Math.min(arch.p0.z, arch.p1.z);
+          for (var zi = 0; zi < arch.pts3d.length; zi += 1) {
+            if (arch.pts3d[zi].z > zPeak) zPeak = arch.pts3d[zi].z;
+          }
+          var hFactor = clamp((zPeak - zBase) / 24, 0.25, 1.35);
+          var outerA = clamp(0.14 - hFactor * 0.04, 0.06, 0.14);
+          var innerA = clamp(0.28 - hFactor * 0.08, 0.12, 0.26);
           ctx.beginPath();
           ctx.moveTo(arch.shadPts[0].x, arch.shadPts[0].y);
           for (var si = 1; si < arch.shadPts.length; si += 1) ctx.lineTo(arch.shadPts[si].x, arch.shadPts[si].y);
-          ctx.strokeStyle = 'rgba(2, 6, 23, 0.11)';
-          ctx.lineWidth = Math.max(1.8, sc * 1.9);
+          ctx.strokeStyle = 'rgba(2, 6, 23, ' + outerA.toFixed(2) + ')';
+          ctx.lineWidth = Math.max(1.8, sc * (1.5 + hFactor * 0.85));
           ctx.lineCap = 'round';
           ctx.stroke();
 
           ctx.beginPath();
           ctx.moveTo(arch.shadPts[0].x, arch.shadPts[0].y);
           for (var si2 = 1; si2 < arch.shadPts.length; si2 += 1) ctx.lineTo(arch.shadPts[si2].x, arch.shadPts[si2].y);
-          ctx.strokeStyle = 'rgba(2, 6, 23, 0.22)';
-          ctx.lineWidth = Math.max(1.0, sc * 1.05);
+          ctx.strokeStyle = 'rgba(2, 6, 23, ' + innerA.toFixed(2) + ')';
+          ctx.lineWidth = Math.max(0.95, sc * (0.85 + hFactor * 0.25));
           ctx.lineCap = 'round';
           ctx.stroke();
         }
@@ -1030,21 +1083,34 @@
         drawWireTubeSegment(ctx, seg);
       });
 
-      // Draw wedge heel crack markers on top of their stitch sites
+      // Draw realistic notched fracture clefts on wedge heel cracks and wire neck nicks
       arches.forEach(function (arch) {
         if (arch.defectType === 'wedge_heel_crack') {
           var p0 = arch.p0;
           var p1 = arch.p1;
           var hx = p1.x - (p1.x - p0.x) * 0.08;
           var hy = p1.y - (p1.y - p0.y) * 0.08;
-          var hz = p1.z + 1.2;
+          var hz = p1.z + 1.15;
           var cs = arch.crackScale;
-          drawLine3D(ctx, hx - 1.3 * cs, hy - 1.1 * cs, hz, hx + 1.2 * cs, hy + 1.2 * cs, hz - 0.25, '#090e1a', 1.3 * cs + 0.3, w, h);
-          drawLine3D(ctx, hx + 0.6 * cs, hy - 0.9 * cs, hz + 0.1, hx - 0.7 * cs, hy + 0.9 * cs, hz - 0.2, '#475569', 0.7, w, h);
+          var cleftPts = [
+            project(hx - 1.35 * cs, hy - 0.95 * cs, hz, w, h),
+            project(hx - 0.25 * cs, hy - 0.15 * cs, hz + 0.08, w, h),
+            project(hx + 1.25 * cs, hy + 1.05 * cs, hz - 0.20, w, h),
+            project(hx + 0.85 * cs, hy + 1.28 * cs, hz - 0.22, w, h),
+            project(hx - 0.45 * cs, hy + 0.28 * cs, hz + 0.02, w, h),
+            project(hx - 1.48 * cs, hy - 0.62 * cs, hz - 0.06, w, h)
+          ];
+          drawPoly(ctx, cleftPts, '#020617', 'rgba(226, 232, 240, 0.55)', 0.42);
         } else if (arch.defectType === 'wire_neck_nick' && arch.nickPt) {
           var np = arch.nickPt;
-          drawLine3D(ctx, np.x - 0.9, np.y - 0.8, np.z + 0.45, np.x + 0.9, np.y + 0.8, np.z - 0.35, '#090e1a', 1.35, w, h);
-          drawLine3D(ctx, np.x - 0.4, np.y + 0.5, np.z + 0.55, np.x + 0.5, np.y - 0.4, np.z + 0.45, '#f8fafc', 0.55, w, h);
+          var nickPts = [
+            project(np.x - 0.85, np.y - 0.65, np.z + 0.42, w, h),
+            project(np.x + 0.12, np.y - 0.05, np.z + 0.15, w, h),
+            project(np.x + 0.88, np.y + 0.72, np.z - 0.30, w, h),
+            project(np.x + 0.42, np.y + 0.86, np.z - 0.22, w, h),
+            project(np.x - 0.28, np.y + 0.24, np.z + 0.06, w, h)
+          ];
+          drawPoly(ctx, nickPts, '#020617', 'rgba(248, 250, 252, 0.72)', 0.4);
         }
       });
     }
@@ -1158,27 +1224,58 @@
 
       if (defectType === 'passivation_corrosion') {
         var cSc = st.corrScale;
-        drawOrganicBlob3D(ctx, padX + 0.4, padY - 0.3, padZ + 0.22, 3.8 * cSc + 0.8, 3.4 * cSc + 0.8, padX + padY, 'rgba(22, 62, 44, 0.82)', 'rgba(74, 222, 128, 0.18)', '#14532d', w, h);
+        // Darkened pitted Al pad base + branching chloride/purple-plague corrosion nodules
+        var baseRaw = [];
+        for (var ci = 0; ci < 18; ci += 1) {
+          var ca = (ci / 18) * Math.PI * 2;
+          var cm = 1 + 0.24 * Math.sin(ca * 5 + padX) + 0.16 * Math.cos(ca * 8 - padY);
+          baseRaw.push(project(padX + 0.3 + Math.cos(ca) * (3.2 * cSc + 0.6) * cm, padY - 0.2 + Math.sin(ca) * (2.9 * cSc + 0.5) * cm, padZ + 0.19, w, h));
+        }
+        drawPoly(ctx, baseRaw, 'rgba(30, 41, 38, 0.88)', 'rgba(20, 83, 45, 0.85)', 0.65);
+        // Dendritic green-white/purple-brown corrosion crystals radiating from pad edge
+        var nodColors = ['rgba(74, 222, 128, 0.42)', 'rgba(134, 239, 172, 0.34)', 'rgba(126, 34, 206, 0.32)', 'rgba(22, 101, 52, 0.72)'];
+        for (var ni = 0; ni < 7; ni += 1) {
+          var na = (ni / 7) * Math.PI * 2 + padX * 0.17;
+          var nr = (1.4 + (ni % 3) * 0.85) * cSc;
+          var nx = padX + Math.cos(na) * nr;
+          var ny = padY + Math.sin(na) * nr;
+          var npPts = [];
+          for (var nj = 0; nj < 10; nj += 1) {
+            var nb = (nj / 10) * Math.PI * 2;
+            var nm = 1 + 0.32 * Math.sin(nb * 3 + ni);
+            npPts.push(project(nx + Math.cos(nb) * 0.72 * nm, ny + Math.sin(nb) * 0.62 * nm, padZ + 0.23, w, h));
+          }
+          drawPoly(ctx, npPts, nodColors[ni % nodColors.length], 'rgba(15, 23, 42, 0.48)', 0.35);
+        }
       } else if (defectType === 'excessive_probe_disturbed') {
-        // Unmistakable over-driven wafer-probe scrub crater (>55% window disturbed, extending from under ball out across open Al window)
+        // Photorealistic over-driven wafer-probe scrub crater (>55% window disturbed) with serrated ridges & curled Al mound
         var crDirX = -inY;
         var crDirY = inX;
         var crAng = Math.atan2(crDirY, crDirX);
         var crCx = padX + crDirX * 0.55 - inX * 0.35;
         var crCy = padY + crDirY * 0.55 - inY * 0.35;
-        // Layer 1: Jagged torn Al perimeter lip
-        drawPoly(ctx, projectOrientedEllipse3D(crCx, crCy, padZ + 0.12, 2.75, 1.55, crAng, 16, w, h), '#64748b', '#334155', 0.75);
-        // Layer 2: Exposed underlying SiO2 dielectric / dark slate-blue oxide floor + iridescent reflection + striations
-        var crOxide = projectOrientedEllipse3D(crCx, crCy, padZ + 0.14, 2.35, 1.18, crAng, 16, w, h);
-        drawPoly(ctx, crOxide, '#1e293b', '#0f172a', 0.75);
-        drawPoly(ctx, projectOrientedEllipse3D(crCx + crDirX * 0.2, crCy + crDirY * 0.2, padZ + 0.15, 1.65, 0.65, crAng, 12, w, h), 'rgba(56, 189, 248, 0.18)', null, 0);
-        drawLine3D(ctx, crCx - crDirX * 1.9, crCy - crDirY * 1.9, padZ + 0.16, crCx + crDirX * 1.9, crCy + crDirY * 1.9, padZ + 0.16, '#090e1a', 0.85, w, h);
-        drawLine3D(ctx, crCx - crDirX * 1.6 - crDirY * 0.4, crCy - crDirY * 1.6 + crDirX * 0.4, padZ + 0.16, crCx + crDirX * 1.7 - crDirY * 0.35, crCy + crDirY * 1.7 + crDirX * 0.35, padZ + 0.16, '#334155', 0.65, w, h);
-        // Layer 3: Raised bright metallic-silver Al "snowplow" mound at far scrub terminus
+        // Layer 1: Irregular torn Al perimeter lip
+        var lipRaw = [];
+        for (var li = 0; li < 20; li += 1) {
+          var la = (li / 20) * Math.PI * 2;
+          var lm = 1 + 0.14 * Math.sin(la * 5 + 0.6) + 0.08 * Math.cos(la * 9);
+          var lx0 = Math.cos(la) * 2.8 * lm, ly0 = Math.sin(la) * 1.6 * lm;
+          lipRaw.push(project(crCx + lx0 * Math.cos(crAng) - ly0 * Math.sin(crAng), crCy + lx0 * Math.sin(crAng) + ly0 * Math.cos(crAng), padZ + 0.12, w, h));
+        }
+        drawPoly(ctx, lipRaw, '#64748b', '#334155', 0.65);
+        // Layer 2: Exposed SiO2 oxide floor with thin-film cyan/violet interference + 4 serrated drag grooves
+        var crOxide = projectOrientedEllipse3D(crCx, crCy, padZ + 0.14, 2.35, 1.18, crAng, 18, w, h);
+        drawPoly(ctx, crOxide, '#0f172a', '#020617', 0.7);
+        drawPoly(ctx, projectOrientedEllipse3D(crCx + crDirX * 0.18, crCy + crDirY * 0.18, padZ + 0.15, 1.72, 0.72, crAng, 14, w, h), 'rgba(56, 189, 248, 0.24)', 'rgba(192, 132, 252, 0.22)', 0.4);
+        [-0.45, -0.14, 0.16, 0.44].forEach(function (off, idx) {
+          drawLine3D(ctx, crCx - crDirX * 1.85 - crDirY * off, crCy - crDirY * 1.85 + crDirX * off, padZ + 0.16, crCx + crDirX * 1.85 - crDirY * off, crCy + crDirY * 1.85 + crDirX * off, padZ + 0.16, idx === 1 ? '#020617' : (idx === 2 ? 'rgba(226, 232, 240, 0.42)' : '#334155'), idx === 1 ? 0.75 : 0.45, w, h);
+        });
+        // Layer 3: Raised curled metallic-silver Al "snowplow" mound + tiny shed flake
         var spX = crCx + crDirX * 2.15;
         var spY = crCy + crDirY * 2.15;
-        drawPoly(ctx, projectOrientedEllipse3D(spX + 0.18, spY + 0.2, padZ + 0.14, 0.72, 1.12, crAng, 10, w, h), 'rgba(2, 6, 23, 0.35)', null, 0);
-        fillMetallicPoly(ctx, projectOrientedEllipse3D(spX, spY, padZ + 0.22, 0.68, 1.05, crAng, 12, w, h), '#e2e8f0', '#ffffff', '#475569', 0.75);
+        drawPoly(ctx, projectOrientedEllipse3D(spX + 0.18, spY + 0.2, padZ + 0.14, 0.78, 1.18, crAng, 12, w, h), 'rgba(2, 6, 23, 0.40)', null, 0);
+        fillMetallicPoly(ctx, projectOrientedEllipse3D(spX, spY, padZ + 0.23, 0.72, 1.08, crAng, 14, w, h), '#cbd5e1', '#ffffff', '#475569', 0.65);
+        fillMetallicPoly(ctx, projectEllipse3D(spX + crDirX * 0.75, spY + crDirY * 0.65, padZ + 0.18, 0.34, 0.24, 8, w, h), '#cbd5e1', '#f8fafc', '#475569', 0.35);
       }
 
       var isAlWedge = wireType === 'al' || (String(ballColor).toLowerCase().indexOf('fa') === -1 && String(ballColor).toLowerCase().indexOf('fb') === -1);
@@ -1204,10 +1301,12 @@
         // Main metallic Al wedge footprint
         fillMetallicPoly(ctx, projectOrientedEllipse3D(bx, by, wZ, wLenR, wWidR, wAng, 18, w, h), '#cbd5e1', '#ffffff', isDogEars ? '#991b1b' : '#334155', isDogEars ? 0.95 : 0.8);
 
-        // Distinct V-groove ultrasonic tool impression or crushed dog-ear flat groove
+        // Distinct V-groove ultrasonic tool impression + parallel micro-striations
         var nxW = -Math.sin(wAng);
         var nyW = Math.cos(wAng);
         drawLine3D(ctx, bx - nxW * wWidR * 0.72, by - nyW * wWidR * 0.72, wZ + 0.08, bx + nxW * wWidR * 0.72, by + nyW * wWidR * 0.72, wZ + 0.08, 'rgba(15, 23, 42, 0.52)', isDogEars ? 1.1 : 0.75, w, h);
+        drawLine3D(ctx, bx - Math.cos(wAng) * 0.65 - nxW * wWidR * 0.56, by - Math.sin(wAng) * 0.65 - nyW * wWidR * 0.56, wZ + 0.09, bx - Math.cos(wAng) * 0.65 + nxW * wWidR * 0.56, by - Math.sin(wAng) * 0.65 + nyW * wWidR * 0.56, wZ + 0.09, 'rgba(71, 85, 105, 0.36)', 0.45, w, h);
+        drawLine3D(ctx, bx + Math.cos(wAng) * 0.65 - nxW * wWidR * 0.56, by + Math.sin(wAng) * 0.65 - nyW * wWidR * 0.56, wZ + 0.09, bx + Math.cos(wAng) * 0.65 + nxW * wWidR * 0.56, by + Math.sin(wAng) * 0.65 + nyW * wWidR * 0.56, wZ + 0.09, 'rgba(241, 245, 249, 0.42)', 0.45, w, h);
         if (!isDogEars) {
           // Undisturbed top wire crown specular ridge
           drawLine3D(ctx, bx - Math.cos(wAng) * 1.4, by - Math.sin(wAng) * 1.4, wZ + 0.12, bx + Math.cos(wAng) * 1.6, by + Math.sin(wAng) * 1.6, wZ + 0.12, 'rgba(255, 255, 255, 0.82)', 0.9, w, h);
@@ -1235,9 +1334,10 @@
       }
 
       drawDome3D(ctx, bx, by, padZ + 0.18, rx, ry, ballH, '#ca8a04', '#fef08a', 'rgba(120, 53, 15, 0.85)', w, h);
-      // Capillary chamfer imprint ring + inner chamfer highlight
+      // Capillary chamfer imprint ring + inner chamfer highlight + grazing specular rim
       drawPoly(ctx, projectEllipse3D(bx, by, padZ + 0.18 + ballH * 0.62, rx * 0.68, ry * 0.68, 16, w, h), null, 'rgba(133, 77, 14, 0.68)', 0.75);
       drawPoly(ctx, projectEllipse3D(bx - lv.x * 0.15, by - lv.y * 0.15, padZ + 0.18 + ballH * 0.66, rx * 0.60, ry * 0.60, 16, w, h), null, 'rgba(254, 249, 195, 0.55)', 0.5);
+      drawPoly(ctx, projectEllipse3D(bx + lv.x * 0.18, by + lv.y * 0.18, padZ + 0.18 + ballH * 0.70, rx * 0.44, ry * 0.44, 12, w, h), null, 'rgba(255, 255, 255, 0.48)', 0.45);
 
       var neckX = isGolfClub ? (bx + rx * 0.92) : bx;
       var neckY = isGolfClub ? (by + ry * 0.35) : by;
@@ -1544,68 +1644,116 @@
       var cy = dy;
       var halfLen = Math.max(4.5, trackPitch * (1.85 + 0.95 * sc));
       var trenchHalfW = Math.max(0.65, trackHalfW * (0.92 + 0.38 * sc));
-      var ang = 0.56; // ~32 deg diagonal gouge across parallel tracks
+      var ang = 0.56;
       var ca = Math.cos(ang), sa = Math.sin(ang);
       var nx = -sa, ny = ca;
+      var N = 22;
 
       function gPt(u, v) {
         return [cx + ca * u + nx * v, cy + sa * u + ny * v];
       }
+      function centerCurve(t) {
+        // Organic slight S-curve hand-drag deviation
+        return Math.sin(t * Math.PI * 1.35) * trenchHalfW * 0.32 + Math.sin(t * Math.PI * 3.1) * trenchHalfW * 0.11;
+      }
+      function halfWidthAt(t, side) {
+        var env = Math.sin(clamp((t + 1) * 0.5, 0, 1) * Math.PI);
+        var taper = Math.pow(env, 0.42);
+        var jitter = 1 + 0.22 * Math.sin(t * 17.3 + side * 2.1) + 0.12 * Math.cos(t * 29.7 - side * 1.4);
+        return trenchHalfW * Math.max(0.12, taper) * jitter;
+      }
 
-      // 1. Tapered 7-point curved gouge polygon exposing dark SiO2 dielectric beneath metal
-      var rawPoly = [
-        gPt(-halfLen, 0),
-        gPt(-halfLen * 0.52, -trenchHalfW * 0.72),
-        gPt(0, -trenchHalfW),
-        gPt(halfLen * 0.58, -trenchHalfW * 0.85),
-        gPt(halfLen, 0.15),
-        gPt(halfLen * 0.52, trenchHalfW * 0.92),
-        gPt(-0.1, trenchHalfW * 0.95),
-        gPt(-halfLen * 0.55, trenchHalfW * 0.65)
-      ];
+      // 1. High-resolution sinuous carved trench exposing dark SiO2 dielectric
+      var topSide = [];
+      var botSide = [];
+      for (var i = 0; i <= N; i += 1) {
+        var t = -1 + (2 * i) / N;
+        var u = t * halfLen;
+        var vc = centerCurve(t);
+        topSide.push(gPt(u, vc - halfWidthAt(t, -1)));
+        botSide.unshift(gPt(u, vc + halfWidthAt(t, 1)));
+      }
+      var rawPoly = topSide.concat(botSide);
       var trenchPts = rawPoly.map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.16); });
-      drawPoly(ctx, trenchPts, '#090e1a', 'rgba(15, 23, 42, 0.88)', 0.75);
+      drawPoly(ctx, trenchPts, '#060a14', 'rgba(15, 23, 42, 0.92)', 0.7);
 
-      // 2. Thin-film oxide iridescence inside exposed SiO2 trench floor
-      var iridPts = [
-        gPt(-halfLen * 0.65, -trenchHalfW * 0.48),
-        gPt(halfLen * 0.65, -trenchHalfW * 0.45),
-        gPt(halfLen * 0.65, trenchHalfW * 0.45),
-        gPt(-halfLen * 0.65, trenchHalfW * 0.48)
-      ].map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.17); });
-      var iridG = ctx.createLinearGradient(iridPts[0].x, iridPts[0].y, iridPts[2].x, iridPts[2].y);
-      iridG.addColorStop(0.0, 'rgba(56, 189, 248, 0.24)');
-      iridG.addColorStop(0.5, 'rgba(192, 132, 252, 0.20)');
-      iridG.addColorStop(1.0, 'rgba(56, 189, 248, 0.16)');
+      // 2. Thin-film oxide iridescence shimmering inside exposed trench floor
+      var innerTop = [];
+      var innerBot = [];
+      for (var j = 2; j <= N - 2; j += 1) {
+        var tj = -1 + (2 * j) / N;
+        var uj = tj * halfLen;
+        var vcj = centerCurve(tj);
+        innerTop.push(gPt(uj, vcj - halfWidthAt(tj, -1) * 0.52));
+        innerBot.unshift(gPt(uj, vcj + halfWidthAt(tj, 1) * 0.52));
+      }
+      var iridPts = innerTop.concat(innerBot).map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.17); });
+      var iridG = ctx.createLinearGradient(iridPts[0].x, iridPts[0].y, iridPts[Math.floor(iridPts.length * 0.5)].x, iridPts[Math.floor(iridPts.length * 0.5)].y);
+      iridG.addColorStop(0.0, 'rgba(56, 189, 248, 0.28)');
+      iridG.addColorStop(0.35, 'rgba(52, 211, 153, 0.20)');
+      iridG.addColorStop(0.68, 'rgba(192, 132, 252, 0.24)');
+      iridG.addColorStop(1.0, 'rgba(251, 191, 36, 0.12)');
       drawPoly(ctx, iridPts, iridG, null, 0);
 
-      // 3. Fine longitudinal drag striations along gouge bottom
-      [-0.36, 0.05, 0.38].forEach(function (f, idx) {
-        var a = rotPt.apply(null, gPt(-halfLen * 0.75, trenchHalfW * f));
-        var b = rotPt.apply(null, gPt(halfLen * 0.75, trenchHalfW * f));
-        drawLine3D(ctx, a[0], a[1], zTop + 0.18, b[0], b[1], zTop + 0.18, idx === 1 ? '#020617' : 'rgba(148, 163, 184, 0.36)', idx === 1 ? 0.65 : 0.48, w, h);
+      // 3. Curved longitudinal chatter striations inside gouge floor
+      [-0.42, -0.10, 0.20, 0.44].forEach(function (f, idx) {
+        ctx.save();
+        ctx.beginPath();
+        for (var si = 1; si < N; si += 1) {
+          var ts = -1 + (2 * si) / N;
+          var sp = projDie.apply(null, gPt(ts * halfLen, centerCurve(ts) + halfWidthAt(ts, 1) * f).concat([zTop + 0.18]));
+          if (si === 1) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.strokeStyle = idx === 1 ? '#020617' : (idx === 2 ? 'rgba(226, 232, 240, 0.34)' : 'rgba(100, 116, 139, 0.42)');
+        ctx.lineWidth = idx === 1 ? 0.65 : 0.42;
+        ctx.stroke();
+        ctx.restore();
       });
 
-      // 4. Displaced ductile Al / Au plowed burrs along gouge flanks + leeward shadow
+      // 4. Irregular plowed ductile Al / Au burrs along both flanks with leeward shadow
       var burrCol = isGaas ? '#fef08a' : '#f8fafc';
       var burrBase = isGaas ? '#ca8a04' : '#cbd5e1';
+      var burrEdge = isGaas ? '#713f12' : '#475569';
+      var shOffX = -lv.x * 0.28;
+      var shOffY = -lv.y * 0.28;
       [-1, 1].forEach(function (side) {
-        var b0 = rotPt.apply(null, gPt(-halfLen * 0.68, side * trenchHalfW * 0.96));
-        var b1 = rotPt.apply(null, gPt(0, side * trenchHalfW * 1.12));
-        var b2 = rotPt.apply(null, gPt(halfLen * 0.72, side * trenchHalfW * 0.98));
-        var shOffX = -lv.x * 0.32;
-        var shOffY = -lv.y * 0.32;
-        drawLine3D(ctx, b0[0] + shOffX, b0[1] + shOffY, zTop + 0.18, b1[0] + shOffX, b1[1] + shOffY, zTop + 0.18, 'rgba(2, 6, 23, 0.45)', 0.9, w, h);
-        drawLine3D(ctx, b1[0] + shOffX, b1[1] + shOffY, zTop + 0.18, b2[0] + shOffX, b2[1] + shOffY, zTop + 0.18, 'rgba(2, 6, 23, 0.45)', 0.9, w, h);
-        drawLine3D(ctx, b0[0], b0[1], zTop + 0.21, b1[0], b1[1], zTop + 0.21, burrCol, 0.85, w, h);
-        drawLine3D(ctx, b1[0], b1[1], zTop + 0.21, b2[0], b2[1], zTop + 0.21, burrCol, 0.85, w, h);
+        var bOuter = [];
+        var bInner = [];
+        for (var bi = 1; bi < N; bi += 1) {
+          var tb = -1 + (2 * bi) / N;
+          var ub = tb * halfLen;
+          var vb = centerCurve(tb) + side * halfWidthAt(tb, side);
+          var lipW = 0.22 + 0.28 * Math.abs(Math.sin(tb * 13.7 + side));
+          bInner.push(gPt(ub, vb - side * 0.08));
+          bOuter.unshift(gPt(ub, vb + side * lipW));
+        }
+        var burrPoly = bInner.concat(bOuter);
+        var burrShad = burrPoly.map(function (pt) { return projDie(pt[0] + shOffX, pt[1] + shOffY, zTop + 0.175); });
+        drawPoly(ctx, burrShad, 'rgba(2, 6, 23, 0.42)', null, 0);
+        fillMetallicPoly(ctx, burrPoly.map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.21); }), burrBase, burrCol, burrEdge, 0.45);
       });
 
-      // 5. Raised curled metallic "snowplow" mound at gouge exit
-      var ex = gPt(halfLen * 0.88, 0.1);
+      // 5. Curled multi-lobed metallic "snowplow" chip mound + micro-debris specks at exit
+      var ex = gPt(halfLen * 0.90, centerCurve(0.9));
       var exR = rotPt(ex[0], ex[1]);
-      drawPoly(ctx, projectOrientedEllipse3D(exR[0] - lv.x * 0.35, exR[1] - lv.y * 0.35, zTop + 0.17, trenchHalfW * 0.95, trenchHalfW * 1.25, ang, 10, w, h), 'rgba(2, 6, 23, 0.40)', null, 0);
-      fillMetallicPoly(ctx, projectOrientedEllipse3D(exR[0], exR[1], zTop + 0.24, trenchHalfW * 0.88, trenchHalfW * 1.18, ang, 12, w, h), burrBase, burrCol, isGaas ? '#713f12' : '#475569', 0.65);
+      var moundPts = [];
+      for (var mi = 0; mi < 16; mi += 1) {
+        var ma = (mi / 16) * Math.PI * 2;
+        var mr = trenchHalfW * (0.85 + 0.26 * Math.sin(ma * 3 + 0.7) + 0.14 * Math.cos(ma * 5));
+        moundPts.push([exR[0] + Math.cos(ma + ang) * mr * 0.95, exR[1] + Math.sin(ma + ang) * mr * 1.2]);
+      }
+      drawPoly(ctx, moundPts.map(function (pt) { return projDie(pt[0] + shOffX * 1.2, pt[1] + shOffY * 1.2, zTop + 0.17); }), 'rgba(2, 6, 23, 0.42)', null, 0);
+      fillMetallicPoly(ctx, moundPts.map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.24); }), burrBase, burrCol, burrEdge, 0.6);
+      [
+        [halfLen * 1.12, -trenchHalfW * 0.7, 0.34],
+        [halfLen * 1.06, trenchHalfW * 1.15, 0.26],
+        [halfLen * 0.38, -trenchHalfW * 1.75, 0.24],
+        [-halfLen * 0.15, trenchHalfW * 1.85, 0.28]
+      ].forEach(function (sp) {
+        var spt = rotPt.apply(null, gPt(sp[0], sp[1]));
+        fillMetallicPoly(ctx, projectEllipse3D(spt[0], spt[1], zTop + 0.20, sp[2], sp[2] * 0.78, 8, w, h), burrBase, burrCol, burrEdge, 0.3);
+      });
 
       if (cam.lightMode === 'darkfield') {
         var gp = projDie(cx, cy, zTop + 0.26);
@@ -1622,47 +1770,57 @@
       var gapMidY = (yTopTrack + yBotTrack) * 0.5;
       var bw = Math.max(0.9, trackHalfW * (1.55 + 0.75 * sc));
 
-      // 1. Contact shadow cast onto recessed SiO2 dielectric gap beneath smeared metal bridge
-      var shadPoly = [
-        [cx - bw * 1.15, yTopTrack + trackHalfW * 0.2],
-        [cx + bw * 0.95, yTopTrack + trackHalfW * 0.25],
-        [cx + bw * 0.72, gapMidY],
-        [cx + bw * 1.08, yBotTrack - trackHalfW * 0.2],
-        [cx - bw * 0.92, yBotTrack - trackHalfW * 0.15],
-        [cx - bw * 0.68, gapMidY]
-      ].map(function (pt) { return projDie(pt[0] - lv.x * 0.38, pt[1] - lv.y * 0.38, zTop + 0.13); });
-      drawPoly(ctx, shadPoly, 'rgba(2, 6, 23, 0.38)', null, 0);
+      // Smooth 24-vertex organic smeared metallic filament with irregular torn edges
+      var steps = 10;
+      var leftEdge = [];
+      var rightEdge = [];
+      for (var i = 0; i <= steps; i += 1) {
+        var f = i / steps;
+        var y = (yTopTrack - trackHalfW * 0.28) + f * ((yBotTrack + trackHalfW * 0.28) - (yTopTrack - trackHalfW * 0.28));
+        var waist = 1 - 0.36 * Math.sin(f * Math.PI);
+        var drift = Math.sin(f * Math.PI * 1.4) * bw * 0.18;
+        var rL = bw * waist * (0.94 + 0.18 * Math.sin(f * 13.3 + 0.6));
+        var rR = bw * waist * (0.94 + 0.18 * Math.cos(f * 15.1 - 0.4));
+        leftEdge.push([cx + drift - rL, y]);
+        rightEdge.unshift([cx + drift + rR, y]);
+      }
+      var bridgeRaw = leftEdge.concat(rightEdge);
 
-      // 2. Drag-smear source scar on Track A showing ductile metal smeared across the dielectric gap
-      var scarP = rotPt(cx - bw * 0.15, yTopTrack);
-      drawPoly(ctx, projectOrientedEllipse3D(scarP[0], scarP[1], zTop + 0.15, bw * 0.82, trackHalfW * 0.68, 0.25, 10, w, h), 'rgba(30, 41, 59, 0.45)', null, 0);
+      // 1. Soft recessed drop shadow onto SiO2 dielectric gap
+      var shadPts = bridgeRaw.map(function (pt) { return projDie(pt[0] - lv.x * 0.42, pt[1] - lv.y * 0.42, zTop + 0.13); });
+      drawPoly(ctx, shadPts, 'rgba(2, 6, 23, 0.42)', null, 0);
 
-      // 3. Organic 12-vertex smeared / incomplete-etch metallic filament welding Track A to Track B
-      var bridgeRaw = [
-        [cx - bw * 1.20, yTopTrack - trackHalfW * 0.25],
-        [cx + bw * 1.05, yTopTrack - trackHalfW * 0.18],
-        [cx + bw * 0.72, yTopTrack + trackHalfW * 0.65],
-        [cx + bw * 0.56, gapMidY - trackPitch * 0.12],
-        [cx + bw * 0.78, gapMidY + trackPitch * 0.16],
-        [cx + bw * 1.12, yBotTrack - trackHalfW * 0.50],
-        [cx + bw * 1.25, yBotTrack + trackHalfW * 0.28],
-        [cx - bw * 1.05, yBotTrack + trackHalfW * 0.22],
-        [cx - bw * 0.76, yBotTrack - trackHalfW * 0.55],
-        [cx - bw * 0.58, gapMidY + trackPitch * 0.10],
-        [cx - bw * 0.82, gapMidY - trackPitch * 0.16],
-        [cx - bw * 0.95, yTopTrack + trackHalfW * 0.62]
-      ];
+      // 2. Drag-smear source scar on Track A
+      var scarP = rotPt(cx - bw * 0.18, yTopTrack);
+      drawPoly(ctx, projectOrientedEllipse3D(scarP[0], scarP[1], zTop + 0.15, bw * 0.88, trackHalfW * 0.64, 0.25, 12, w, h), 'rgba(15, 23, 42, 0.50)', null, 0);
+
+      // 3. Multi-tone metallic smeared weld body
       var bridgePts = bridgeRaw.map(function (pt) { return projDie(pt[0], pt[1], zTop + 0.18); });
-      var bCol = isGaas ? '#ca8a04' : '#cbd5e1';
-      var bHi = isGaas ? '#fef9c3' : '#ffffff';
-      var bEdge = isGaas ? '#713f12' : '#475569';
-      fillMetallicPoly(ctx, bridgePts, bCol, bHi, bEdge, 0.72);
+      var bCol = isGaas ? '#b45309' : '#94a3b8';
+      var bHi = isGaas ? '#fef9c3' : '#f8fafc';
+      var bEdge = isGaas ? '#713f12' : '#334155';
+      fillMetallicPoly(ctx, bridgePts, bCol, bHi, bEdge, 0.65);
 
-      // 4. Parallel smear striations & raised weld ridge along bridge axis
-      [-0.38, 0.0, 0.36].forEach(function (f, idx) {
-        var sa = rotPt(cx + bw * f - 0.15, yTopTrack + trackHalfW * 0.1);
-        var sb = rotPt(cx + bw * f + 0.25, yBotTrack - trackHalfW * 0.1);
-        drawLine3D(ctx, sa[0], sa[1], zTop + 0.21, sb[0], sb[1], zTop + 0.21, idx === 1 ? bHi : 'rgba(71, 85, 105, 0.55)', idx === 1 ? 0.85 : 0.52, w, h);
+      // 4. Curved drag striations & tiny micro-void porosity pinholes inside smear
+      [-0.42, -0.05, 0.34].forEach(function (off, idx) {
+        ctx.save();
+        ctx.beginPath();
+        for (var k = 0; k <= steps; k += 1) {
+          var fk = k / steps;
+          var yk = yTopTrack + fk * (yBotTrack - yTopTrack);
+          var driftk = Math.sin(fk * Math.PI * 1.4) * bw * 0.18 + off * bw * (0.68 + 0.16 * Math.sin(fk * Math.PI));
+          var sp = projDie(cx + driftk, yk, zTop + 0.21);
+          if (k === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.strokeStyle = idx === 1 ? 'rgba(255, 255, 255, 0.75)' : 'rgba(51, 65, 85, 0.50)';
+        ctx.lineWidth = idx === 1 ? 0.75 : 0.45;
+        ctx.stroke();
+        ctx.restore();
+      });
+      [[cx - bw * 0.18, gapMidY - 0.35], [cx + bw * 0.26, gapMidY + 0.45]].forEach(function (pv) {
+        var vp = rotPt(pv[0], pv[1]);
+        drawPoly(ctx, projectEllipse3D(vp[0], vp[1], zTop + 0.215, 0.28, 0.22, 8, w, h), '#0f172a', 'rgba(226, 232, 240, 0.35)', 0.3);
       });
 
       if (cam.lightMode === 'darkfield') {
@@ -1756,7 +1914,9 @@
         stroke: '#64748b',
         topStroke: '#94a3b8',
         sideColorFn: hasCrack ? function (idx, j, shade) {
-          if (idx >= 2 && idx <= 5) return shadeColor('#1e293b', shade * 0.9);
+          if (idx >= 2 && idx <= 5) {
+            return idx % 2 === 0 ? shadeColor('#cbd5e1', shade * 0.72) : shadeColor('#1e293b', shade * 0.92);
+          }
           return null;
         } : null
       }, w, h);
@@ -1764,7 +1924,7 @@
       // Front-facing parabolic die-attach meniscus climbing the vertical silicon walls
       renderParabolicFilletPass(ctx, filletMesh.frontQuads, filletTex, 0.22);
 
-      // Scribe guard-ring around active area
+      // Scribe guard-ring + diced saw-street bevel + 4 corner wafer alignment fiducials
       var gr = [
         projDie(dx - hw * 0.88, dy - hh * 0.88, zTop + 0.08),
         projDie(dx + hw * 0.88, dy - hh * 0.88, zTop + 0.08),
@@ -1772,6 +1932,25 @@
         projDie(dx - hw * 0.88, dy + hh * 0.88, zTop + 0.08)
       ];
       drawPoly(ctx, gr, 'rgba(30, 64, 175, 0.18)', 'rgba(148, 163, 184, 0.55)', 0.9);
+      var grIn = [
+        projDie(dx - hw * 0.84, dy - hh * 0.84, zTop + 0.09),
+        projDie(dx + hw * 0.84, dy - hh * 0.84, zTop + 0.09),
+        projDie(dx + hw * 0.84, dy + hh * 0.84, zTop + 0.09),
+        projDie(dx - hw * 0.84, dy + hh * 0.84, zTop + 0.09)
+      ];
+      drawPoly(ctx, grIn, null, 'rgba(226, 232, 240, 0.22)', 0.5);
+      // Corner lithography alignment crosshairs
+      var fidOffX = hw * 0.92;
+      var fidOffY = hh * 0.92;
+      var fidSz = Math.max(1.1, Math.min(hw, hh) * 0.045);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c) {
+        var fx0 = dx + c[0] * fidOffX;
+        var fy0 = dy + c[1] * fidOffY;
+        var hA = rotPt(fx0 - fidSz, fy0), hB = rotPt(fx0 + fidSz, fy0);
+        var vA = rotPt(fx0, fy0 - fidSz), vB = rotPt(fx0, fy0 + fidSz);
+        drawLine3D(ctx, hA[0], hA[1], zTop + 0.11, hB[0], hB[1], zTop + 0.11, 'rgba(226, 232, 240, 0.42)', 0.45, w, h);
+        drawLine3D(ctx, vA[0], vA[1], zTop + 0.11, vB[0], vB[1], zTop + 0.11, 'rgba(226, 232, 240, 0.42)', 0.45, w, h);
+      });
 
       var trackPitch = isMosfet ? (hh * 0.28) : Math.min(4.2, hh * 0.17, hw * 0.17);
       var trackHalfW = isMosfet ? 1.6 : Math.max(0.55, trackPitch * 0.28);
@@ -1871,7 +2050,7 @@
         }
       }
 
-      // Iridescent thin-film SiO2/Si3N4 specular sheen shifting with lightAngleDeg
+      // Iridescent thin-film SiO2/Si3N4 interference bands shifting with orbit & lightAngleDeg
       var lv = getLightVec();
       var shPts = [
         projDie(dx - hw * 0.85, dy - hh * 0.85, zTop + 0.09),
@@ -1879,14 +2058,22 @@
         projDie(dx + hw * 0.85, dy + hh * 0.85, zTop + 0.09),
         projDie(dx - hw * 0.85, dy + hh * 0.85, zTop + 0.09)
       ];
-      var sx0 = (shPts[0].x + shPts[2].x) * 0.5 - lv.x * 38;
-      var sy0 = (shPts[0].y + shPts[2].y) * 0.5 - lv.y * 38;
-      var sx1 = (shPts[0].x + shPts[2].x) * 0.5 + lv.x * 38;
-      var sy1 = (shPts[0].y + shPts[2].y) * 0.5 + lv.y * 38;
+      var shCx = (shPts[0].x + shPts[2].x) * 0.5;
+      var shCy = (shPts[0].y + shPts[2].y) * 0.5;
+      var phase = ((cam.yawDeg || 0) * 0.015 + (cam.tiltDeg || 0) * 0.01 + (cam.lightAngleDeg || 0) * 0.008) % 1;
+      if (phase < 0) phase += 1;
+      var shift = (phase - 0.5) * 14;
+      var sx0 = shCx - lv.x * 46 + lv.y * shift;
+      var sy0 = shCy - lv.y * 46 - lv.x * shift;
+      var sx1 = shCx + lv.x * 46 + lv.y * shift;
+      var sy1 = shCy + lv.y * 46 - lv.x * shift;
+      var sheenAlpha = cam.lightMode === 'darkfield' ? 0.09 : (cam.lightMode === 'coaxial' ? 0.16 : 0.13);
       var sheenG = ctx.createLinearGradient(sx0, sy0, sx1, sy1);
       sheenG.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
-      sheenG.addColorStop(0.45, pal.sheenA);
-      sheenG.addColorStop(0.55, pal.sheenB);
+      sheenG.addColorStop(0.24, 'rgba(52, 211, 153, ' + (sheenAlpha * 0.85).toFixed(2) + ')');
+      sheenG.addColorStop(0.42, 'rgba(56, 189, 248, ' + (sheenAlpha * 0.95).toFixed(2) + ')');
+      sheenG.addColorStop(0.56, 'rgba(192, 132, 252, ' + sheenAlpha.toFixed(2) + ')');
+      sheenG.addColorStop(0.74, 'rgba(251, 191, 36, ' + (sheenAlpha * 0.45).toFixed(2) + ')');
       sheenG.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
       drawPoly(ctx, shPts, sheenG, null, 0);
       if (tex.dieMetal) {
@@ -1909,36 +2096,79 @@
         var c1 = rotPt(dx + hw - cDepth * 0.85, dy - hh * 0.22);
         var c2 = rotPt(dx + hw - cDepth * 1.5, dy - hh * 0.12);
         var c3 = rotPt(dx + hw - cDepth * 1.9, dy + hh * 0.04);
-        drawLine3D(ctx, c1[0], c1[1], zTop + 0.24, c2[0], c2[1], zTop + 0.24, '#020617', 0.95, w, h);
-        drawLine3D(ctx, c2[0], c2[1], zTop + 0.24, c3[0], c3[1], zTop + 0.24, '#334155', 0.6, w, h);
+        // Dark silicon cleavage fissure
+        drawLine3D(ctx, c1[0], c1[1], zTop + 0.24, c2[0], c2[1], zTop + 0.24, '#020617', 1.15, w, h);
+        drawLine3D(ctx, c2[0], c2[1], zTop + 0.24, c3[0], c3[1], zTop + 0.24, '#334155', 0.72, w, h);
+        // Bright conchoidal cleavage facet catching light along the fracture lip
+        var fA = projDie(dx + hw - cDepth * 0.82, dy - hh * 0.26, zTop + 0.25);
+        var fB = projDie(dx + hw - cDepth * 1.46, dy - hh * 0.16, zTop + 0.25);
+        var fC = projDie(dx + hw - cDepth * 1.25, dy - hh * 0.06, zTop + 0.25);
+        drawPoly(ctx, [fA, fB, fC], 'rgba(226, 232, 240, 0.58)', 'rgba(255, 255, 255, 0.72)', 0.45);
+        drawLine3D(ctx, c1[0] + 0.3, c1[1] - 0.35, zTop + 0.26, c2[0] + 0.25, c2[1] - 0.3, zTop + 0.26, 'rgba(248, 250, 252, 0.78)', 0.55, w, h);
       }
 
       if (ex.hasPassivationPeel) {
-        // Crazed Si3N4 glassivation fracture web + lifted iridescent peeling flake
+        // Irregular lifted Si3N4 glassivation flake with branching crazed fracture web & Newton interference tint
         var pCx = dx - hw * 0.28, pCy = dy + hh * 0.28;
-        var pf = [
-          projDie(pCx - 7.5, pCy - 4.2, zTop + 0.22),
-          projDie(pCx + 4.5, pCy - 6.0, zTop + 0.35),
-          projDie(pCx + 8.0, pCy + 2.5, zTop + 0.55),
-          projDie(pCx - 2.5, pCy + 6.0, zTop + 0.28)
-        ];
-        drawPoly(ctx, [
-          projDie(pCx - 6.8, pCy - 3.5, zTop + 0.16),
-          projDie(pCx + 4.8, pCy - 5.2, zTop + 0.16),
-          projDie(pCx + 8.3, pCy + 3.2, zTop + 0.16),
-          projDie(pCx - 2.0, pCy + 6.4, zTop + 0.16)
-        ], 'rgba(2, 6, 23, 0.34)', null, 0);
-        drawPoly(ctx, pf, 'rgba(56, 189, 248, 0.28)', 'rgba(224, 242, 254, 0.78)', 0.85);
-        var cr1A = rotPt(pCx - 11, pCy - 2), cr1B = rotPt(pCx - 3, pCy + 1), cr1C = rotPt(pCx + 5, pCy + 8);
-        drawLine3D(ctx, cr1A[0], cr1A[1], zTop + 0.24, cr1B[0], cr1B[1], zTop + 0.24, '#0f172a', 0.85, w, h);
-        drawLine3D(ctx, cr1B[0], cr1B[1], zTop + 0.24, cr1C[0], cr1C[1], zTop + 0.24, '#e2e8f0', 0.65, w, h);
+        var fRaw = [];
+        for (var fi = 0; fi < 16; fi += 1) {
+          var fa = (fi / 16) * Math.PI * 2;
+          var fm = 1 + 0.24 * Math.sin(fa * 3 + 0.5) + 0.14 * Math.cos(fa * 6 - 0.8);
+          fRaw.push([pCx + Math.cos(fa) * 6.8 * fm, pCy + Math.sin(fa) * 4.8 * fm]);
+        }
+        var fShad = fRaw.map(function (pt) { return projDie(pt[0] - lv.x * 0.9 + 0.5, pt[1] - lv.y * 0.9 + 0.5, zTop + 0.15); });
+        drawPoly(ctx, fShad, 'rgba(2, 6, 23, 0.42)', null, 0);
+        var pf = fRaw.map(function (pt, idx) {
+          var lift = Math.max(0, Math.sin((idx / fRaw.length) * Math.PI)) * 0.58;
+          return projDie(pt[0], pt[1], zTop + 0.22 + lift);
+        });
+        var flakeG = ctx.createLinearGradient(pf[0].x, pf[0].y, pf[8].x, pf[8].y);
+        flakeG.addColorStop(0.0, 'rgba(56, 189, 248, 0.34)');
+        flakeG.addColorStop(0.45, 'rgba(192, 132, 252, 0.30)');
+        flakeG.addColorStop(0.78, 'rgba(52, 211, 153, 0.28)');
+        flakeG.addColorStop(1.0, 'rgba(251, 191, 36, 0.22)');
+        drawPoly(ctx, pf, flakeG, 'rgba(224, 242, 254, 0.82)', 0.72);
+        // Branching hairline glassivation cracks radiating outward
+        [
+          [[-11.5, -2.4], [-6.2, -0.5], [-1.8, 1.4], [3.5, 4.6], [7.2, 8.2]],
+          [[-1.8, 1.4], [1.4, -2.8], [5.8, -5.6]],
+          [[-6.2, -0.5], [-8.8, 3.6], [-10.4, 6.4]]
+        ].forEach(function (path, idx) {
+          ctx.save();
+          ctx.beginPath();
+          path.forEach(function (o, k) {
+            var cp = projDie(pCx + o[0], pCy + o[1], zTop + 0.24);
+            if (k === 0) ctx.moveTo(cp.x, cp.y);
+            else ctx.lineTo(cp.x, cp.y);
+          });
+          ctx.strokeStyle = idx === 0 ? 'rgba(15, 23, 42, 0.88)' : 'rgba(15, 23, 42, 0.62)';
+          ctx.lineWidth = idx === 0 ? 0.72 : 0.48;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(241, 245, 249, 0.52)';
+          ctx.lineWidth = 0.28;
+          ctx.stroke();
+          ctx.restore();
+        });
       }
 
       if (ex.hasOxidePinhole) {
-        // Active-area ESD melt crater / oxide pinhole with thermal discoloration halo
+        // Active-area ESD melt crater with radial thermal scorch rings & jagged melted rim
         var oxP = rotPt(dx + hw * 0.32, dy - hh * 0.25);
-        drawPoly(ctx, projectEllipse3D(oxP[0], oxP[1], zTop + 0.16, 4.4, 3.8, 14, w, h), 'rgba(180, 83, 9, 0.36)', 'rgba(192, 132, 252, 0.42)', 0.65);
-        drawPoly(ctx, projectEllipse3D(oxP[0], oxP[1], zTop + 0.19, 2.3, 2.0, 12, w, h), '#020617', '#cbd5e1', 0.8);
+        var cProj = project(oxP[0], oxP[1], zTop + 0.16, w, h);
+        var radPx = Math.max(8, cProj.scale * 5.2);
+        var scorchG = ctx.createRadialGradient(cProj.x, cProj.y, radPx * 0.18, cProj.x, cProj.y, radPx);
+        scorchG.addColorStop(0.0, 'rgba(15, 23, 42, 0.85)');
+        scorchG.addColorStop(0.42, 'rgba(180, 83, 9, 0.52)');
+        scorchG.addColorStop(0.72, 'rgba(147, 51, 234, 0.34)');
+        scorchG.addColorStop(1.0, 'rgba(147, 51, 234, 0.0)');
+        drawPoly(ctx, projectEllipse3D(oxP[0], oxP[1], zTop + 0.16, 5.2, 4.4, 20, w, h), scorchG, null, 0);
+        var rimRaw = [];
+        for (var ri = 0; ri < 14; ri += 1) {
+          var ra = (ri / 14) * Math.PI * 2;
+          var rm = 1 + 0.22 * Math.sin(ra * 4 + 1.1) + 0.10 * Math.cos(ra * 7);
+          rimRaw.push([oxP[0] + Math.cos(ra) * 2.2 * rm, oxP[1] + Math.sin(ra) * 1.9 * rm]);
+        }
+        drawPoly(ctx, rimRaw.map(function (p) { return project(p[0], p[1], zTop + 0.19, w, h); }), '#020617', 'rgba(226, 232, 240, 0.72)', 0.72);
       }
 
       if (hasBleed) {
@@ -1990,6 +2220,7 @@
     }
 
     function drawCavityWallAndRing(ctx, wall, depth, gWarm, w, h, hasSealDefect, drawPin1) {
+      var cTex = getMicroTextures(ctx);
       var wallCol = { top: '#334155', side: '#1e293b', stroke: '#475569' };
       var b = wall.box;
       drawBox3D(ctx, b[0], b[1], b[2], b[3], b[4], b[5], wallCol, w, h);
@@ -1997,12 +2228,24 @@
       var ringCol = shadeColor('#eab308', gWarm);
       var r = wall.ring;
       drawBox3D(ctx, r[0], r[1], depth, r[2], r[3], depth + 2, { top: ringCol, side: '#ca8a04', stroke: '#a16207' }, w, h);
-      fillMetallicPoly(ctx, [
+      var rPts = [
         project(r[0], r[1], depth + 2.02, w, h),
         project(r[2], r[1], depth + 2.02, w, h),
         project(r[2], r[3], depth + 2.02, w, h),
         project(r[0], r[3], depth + 2.02, w, h)
-      ], shadeColor('#ca8a04', gWarm), '#fef08a', '#a16207', 0.7);
+      ];
+      fillMetallicPoly(ctx, rPts, shadeColor('#ca8a04', gWarm), '#fef08a', '#a16207', 0.7);
+      if (cTex && cTex.dieMetal) {
+        drawPoly(ctx, rPts, cTex.dieMetal, null, 0);
+      }
+      // Subtle seam-weld track line & brushed edge bevel along gold seal ring center
+      var isHoriz = (r[2] - r[0]) > (r[3] - r[1]);
+      var rmX0 = isHoriz ? r[0] + 4 : (r[0] + r[2]) * 0.5;
+      var rmY0 = isHoriz ? (r[1] + r[3]) * 0.5 : r[1] + 4;
+      var rmX1 = isHoriz ? r[2] - 4 : (r[0] + r[2]) * 0.5;
+      var rmY1 = isHoriz ? (r[1] + r[3]) * 0.5 : r[3] - 4;
+      drawLine3D(ctx, rmX0, rmY0, depth + 2.05, rmX1, rmY1, depth + 2.05, 'rgba(113, 63, 18, 0.24)', 0.7, w, h);
+      drawLine3D(ctx, rmX0, rmY0 + (isHoriz ? -0.9 : 0), depth + 2.06, rmX1, rmY1 + (isHoriz ? -0.9 : 0), depth + 2.06, 'rgba(255, 251, 235, 0.34)', 0.45, w, h);
 
       if (drawPin1 && wall.id === 'N') {
         drawDome3D(ctx, b[0] + 8, b[1] + 8, depth + 2.1, 3.0, 3.0, 0.5, '#fef08a', '#ffffff', '#854d0e', w, h);
@@ -2124,85 +2367,236 @@
       if (!fod) return;
       var lv = getLightVec();
       var fSc = getUnitSubtlety().fodScale;
-      // Faceted irregular metallic gold/solder shaving scaled by subtlety
-      drawOrganicBlob3D(ctx, fod.worldPos.x - lv.x * 2.0, fod.worldPos.y - lv.y * 2.0, fod.worldPos.z, 3.8 * fSc + 0.5, 2.5 * fSc + 0.4, 2.1, 'rgba(2, 6, 23, 0.50)', null, null, w, h);
-      drawPolygonSlab3D(ctx, [
-        [fod.worldPos.x - 3.3 * fSc, fod.worldPos.y - 1.4 * fSc],
-        [fod.worldPos.x + 0.8 * fSc, fod.worldPos.y - 2.9 * fSc],
-        [fod.worldPos.x + 3.7 * fSc, fod.worldPos.y + 0.6 * fSc],
-        [fod.worldPos.x + 1.1 * fSc, fod.worldPos.y + 2.6 * fSc],
-        [fod.worldPos.x - 2.5 * fSc, fod.worldPos.y + 1.6 * fSc]
-      ], fod.worldPos.z + 0.3, fod.worldPos.z + 0.5 + 1.8 * fSc, {
-        top: '#facc15',
-        side: '#ca8a04',
-        stroke: '#fffbeb'
-      }, w, h);
+      var fx = fod.worldPos.x, fy = fod.worldPos.y, fz = fod.worldPos.z;
+      var N = 16;
+
+      // Build curled, serrated irregular gold/solder metallic shaving contour
+      var outer = [];
+      var inner = [];
+      for (var i = 0; i <= N; i += 1) {
+        var t = -1 + (2 * i) / N;
+        var ang = t * 1.15;
+        var rad = (3.4 + 0.65 * Math.sin(t * 7.2) + 0.35 * Math.cos(t * 13.5)) * fSc;
+        var thick = (0.75 + 0.55 * Math.cos(t * Math.PI * 0.48)) * fSc;
+        outer.push([fx + Math.cos(ang) * rad, fy + Math.sin(ang) * rad * 0.72]);
+        inner.unshift([fx + Math.cos(ang) * (rad - thick), fy + Math.sin(ang) * (rad - thick) * 0.72]);
+      }
+      var chipRaw = outer.concat(inner);
+      var zChipBot = fz + 0.28;
+      var zChipTop = fz + 0.75 + 1.15 * fSc;
+
+      // 1. Soft directional drop shadow cast along ring-light vector
+      var shPts = chipRaw.map(function (pt) { return project(pt[0] - lv.x * 1.8, pt[1] - lv.y * 1.8, fz + 0.08, w, h); });
+      drawPoly(ctx, shPts, 'rgba(2, 6, 23, 0.44)', null, 0);
+      var shCore = chipRaw.map(function (pt) { return project(pt[0] - lv.x * 0.9, pt[1] - lv.y * 0.9, fz + 0.09, w, h); });
+      drawPoly(ctx, shCore, 'rgba(2, 6, 23, 0.28)', null, 0);
+
+      // 2. Sculpted 3D metallic ribbon body with brushed gold-solder gradient
+      var topPts = chipRaw.map(function (pt, idx) {
+        var curl = Math.sin((idx / chipRaw.length) * Math.PI * 2) * 0.45 * fSc;
+        return project(pt[0], pt[1], zChipTop + curl, w, h);
+      });
+      var sidePts = outer.map(function (pt) { return project(pt[0], pt[1], zChipBot, w, h); })
+        .concat(outer.slice().reverse().map(function (pt, idx) {
+          var curl = Math.sin(((outer.length - 1 - idx) / chipRaw.length) * Math.PI * 2) * 0.45 * fSc;
+          return project(pt[0], pt[1], zChipTop + curl, w, h);
+        }));
+      fillMetallicPoly(ctx, sidePts, '#854d0e', '#ca8a04', '#422006', 0.45);
+      fillMetallicPoly(ctx, topPts, '#ca8a04', '#fef9c3', '#713f12', 0.55);
+
+      // 3. Machined micro-striations & sharp specular edge highlight along curled spine
+      ctx.save();
+      ctx.beginPath();
+      for (var k = 1; k < outer.length - 1; k += 1) {
+        var sp = project(
+          (outer[k][0] + inner[inner.length - 1 - k][0]) * 0.5,
+          (outer[k][1] + inner[inner.length - 1 - k][1]) * 0.5,
+          zChipTop + 0.12 + Math.sin((k / outer.length) * Math.PI) * 0.35 * fSc,
+          w, h
+        );
+        if (k === 1) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      }
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.85)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.restore();
+
+      // 4. Tiny satellite micro-shaving flake beside main chip
+      var flakePts = [];
+      for (var fi = 0; fi < 10; fi += 1) {
+        var fa = (fi / 10) * Math.PI * 2;
+        var fr = (0.85 + 0.35 * Math.sin(fa * 3 + 1.2)) * fSc;
+        flakePts.push(project(fx - 3.6 * fSc + Math.cos(fa) * fr, fy + 2.1 * fSc + Math.sin(fa) * fr * 0.7, fz + 0.35, w, h));
+      }
+      fillMetallicPoly(ctx, flakePts, '#a16207', '#fef08a', '#713f12', 0.35);
+
       if (cam.lightMode === 'darkfield') {
-        var fGp = project(fod.worldPos.x + 0.5, fod.worldPos.y, fod.worldPos.z + 2.0, w, h);
-        drawStarGlint(ctx, fGp.x, fGp.y, 9, 0.92);
+        var fGp = project(fx + 0.5, fy, zChipTop + 0.4, w, h);
+        drawStarGlint(ctx, fGp.x, fGp.y, 11, 0.94);
       }
     }
 
     function drawBenignFlecks(ctx, w, h) {
       var vp = getUnitVisualProfile();
       if (!vp.benignFlecks || !vp.benignFlecks.length) return;
+      var isDf = cam.lightMode === 'darkfield';
       vp.benignFlecks.forEach(function (fl) {
-        drawOrganicBlob3D(ctx, fl.x, fl.y, 2.25, fl.rx, fl.ry, fl.seed, 'rgba(148, 163, 184, 0.14)', null, null, w, h);
+        var pts = [];
+        var segs = 12;
+        for (var i = 0; i < segs; i += 1) {
+          var a = (i / segs) * Math.PI * 2;
+          var mod = 1 + 0.28 * Math.sin(a * 3 + fl.seed) + 0.18 * Math.cos(a * 5 - fl.seed * 1.4);
+          pts.push(project(fl.x + Math.cos(a) * fl.rx * mod, fl.y + Math.sin(a) * fl.ry * mod, 2.25, w, h));
+        }
+        drawPoly(
+          ctx, pts,
+          isDf ? 'rgba(226, 232, 240, 0.26)' : 'rgba(148, 163, 184, 0.14)',
+          isDf ? 'rgba(255, 255, 255, 0.32)' : 'rgba(71, 85, 105, 0.12)',
+          0.4
+        );
       });
     }
 
     function drawSolderBridgeIfPresent(ctx, dMap, w, h) {
       var sb = dMap.solder_bridge_splash;
       if (!sb) return;
+      var lv = getLightVec();
       var sx = sb.worldPos.x, sy = sb.worldPos.y, sz = sb.worldPos.z;
-      // Shiny tin-lead solder web + satellite splash spheres
-      drawOrganicBlob3D(ctx, sx, sy, sz + 0.2, 6.8, 3.5, 4.7, '#cbd5e1', '#ffffff', '#475569', w, h);
-      [[-8, -4], [7, 5], [10, -3]].forEach(function (off) {
-        drawDome3D(ctx, sx + off[0], sy + off[1], sz + 0.15, 1.7, 1.7, 1.2, '#94a3b8', '#f8fafc', '#334155', w, h);
+      // Smooth irregular reflowed tin-lead meniscus with contact shadow & satellite droplets
+      var pts = buildOrganicWettingPts(sx, sy, sz + 0.22, 6.8, 3.6, 4.7, 26, w, h);
+      var shPts = buildOrganicWettingPts(sx - lv.x * 0.9, sy - lv.y * 0.9, sz + 0.08, 7.1, 3.8, 4.7, 22, w, h);
+      drawPoly(ctx, shPts, 'rgba(2, 6, 23, 0.38)', null, 0);
+      fillMetallicPoly(ctx, pts, '#64748b', '#f8fafc', '#334155', 0.65);
+      // Curved reflow specular crest inside solder pool
+      var hiPts = buildOrganicWettingPts(sx + lv.x * 1.1, sy + lv.y * 0.6, sz + 0.35, 3.8, 1.4, 2.1, 16, w, h);
+      drawPoly(ctx, hiPts, 'rgba(255, 255, 255, 0.42)', null, 0);
+      [[-8.2, -3.8, 1.55], [7.2, 4.8, 1.35], [10.4, -2.6, 1.1], [-4.5, 5.2, 0.85]].forEach(function (off) {
+        drawPoly(ctx, projectEllipse3D(sx + off[0] - lv.x * 0.35, sy + off[1] - lv.y * 0.35, sz + 0.08, off[2] * 1.1, off[2] * 1.05, 10, w, h), 'rgba(2, 6, 23, 0.34)', null, 0);
+        drawDome3D(ctx, sx + off[0], sy + off[1], sz + 0.14, off[2], off[2], off[2] * 0.72, '#94a3b8', '#ffffff', '#334155', w, h);
       });
       if (cam.lightMode === 'darkfield') {
         var gp = project(sx, sy, sz + 0.6, w, h);
-        drawStarGlint(ctx, gp.x, gp.y, 8, 0.9);
+        drawStarGlint(ctx, gp.x, gp.y, 9, 0.92);
       }
     }
 
     function drawPlatingBlisterIfPresent(ctx, dMap, w, h) {
       var pb = dMap.gold_plating_blister;
       if (!pb) return;
+      var lv = getLightVec();
       var bx = pb.worldPos.x, by = pb.worldPos.y, bz = pb.worldPos.z;
-      // Exposed dull gray Ni underplate + peeled raised gold plating blister dome
-      drawPoly(ctx, projectEllipse3D(bx + 0.3, by + 0.3, bz - 0.05, 5.2, 4.1, 14, w, h), 'rgba(2, 6, 23, 0.35)', null, 0);
-      drawPoly(ctx, projectEllipse3D(bx, by, bz, 4.6, 3.6, 14, w, h), '#64748b', '#334155', 0.8);
-      drawDome3D(ctx, bx - 1.1, by - 0.6, bz + 0.12, 3.4, 2.7, 1.8, '#ca8a04', '#fef08a', '#713f12', w, h);
+      // Irregular ruptured gold plating crater exposing dull granular Ni underplate
+      var craterRaw = [];
+      for (var i = 0; i < 18; i += 1) {
+        var a = (i / 18) * Math.PI * 2;
+        var m = 1 + 0.16 * Math.sin(a * 4 + 0.8) + 0.10 * Math.cos(a * 7 - 0.5);
+        craterRaw.push([bx + Math.cos(a) * 4.5 * m, by + Math.sin(a) * 3.5 * m]);
+      }
+      drawPoly(ctx, craterRaw.map(function (p) { return project(p[0] - lv.x * 0.5, p[1] - lv.y * 0.5, bz - 0.04, w, h); }), 'rgba(2, 6, 23, 0.40)', null, 0);
+      drawPoly(ctx, craterRaw.map(function (p) { return project(p[0], p[1], bz, w, h); }), '#475569', '#1e293b', 0.7);
+      // Exposed grainy Ni floor specks
+      [[-1.2, 0.6, 0.55], [0.8, -0.9, 0.45], [1.6, 0.8, 0.4]].forEach(function (sp) {
+        drawPoly(ctx, projectEllipse3D(bx + sp[0], by + sp[1], bz + 0.03, sp[2], sp[2] * 0.8, 8, w, h), 'rgba(148, 163, 184, 0.35)', null, 0);
+      });
+      // Lifted curled gold flap casting shadow into crater
+      var flapRaw = [];
+      for (var j = 0; j < 14; j += 1) {
+        var b = (j / 14) * Math.PI * 2;
+        var fm = 1 + 0.14 * Math.cos(b * 3 + 0.4);
+        flapRaw.push([bx - 1.3 + Math.cos(b) * 3.1 * fm, by - 0.7 + Math.sin(b) * 2.4 * fm]);
+      }
+      drawPoly(ctx, flapRaw.map(function (p) { return project(p[0] - lv.x * 0.7, p[1] - lv.y * 0.7, bz + 0.06, w, h); }), 'rgba(2, 6, 23, 0.42)', null, 0);
+      fillMetallicPoly(ctx, flapRaw.map(function (p, idx) {
+        return project(p[0], p[1], bz + 0.25 + Math.max(0, Math.sin(idx * 0.45)) * 1.15, w, h);
+      }), '#a16207', '#fef08a', '#713f12', 0.6);
     }
 
     function drawOrganicFiberIfPresent(ctx, dMap, w, h) {
       var fb = dMap.organic_fiber_fod;
       if (!fb) return;
+      var lv = getLightVec();
       var fx = fb.worldPos.x, fy = fb.worldPos.y, fz = fb.worldPos.z;
-      var pts = [
-        [fx - 8.5, fy + 3.2, fz + 0.25],
-        [fx - 4.0, fy - 1.6, fz + 0.85],
-        [fx + 1.2, fy + 2.4, fz + 1.20],
-        [fx + 6.5, fy - 2.1, fz + 0.65],
-        [fx + 10.5, fy + 1.1, fz + 0.25]
-      ];
-      for (var i = 0; i < pts.length - 1; i += 1) {
-        drawLine3D(ctx, pts[i][0] - 0.5, pts[i][1] + 0.7, fz + 0.06, pts[i + 1][0] - 0.5, pts[i + 1][1] + 0.7, fz + 0.06, 'rgba(2, 6, 23, 0.24)', 1.25, w, h);
+      var samples = 36;
+      var strandPts = [];
+      var shadPts = [];
+      for (var i = 0; i <= samples; i += 1) {
+        var t = i / samples;
+        // Natural twisted organic lint curve with gentle elevation arch
+        var x = fx - 9.5 + t * 21.0 + Math.sin(t * Math.PI * 2.5) * 1.6;
+        var y = fy + Math.sin(t * Math.PI * 3.2 + 0.5) * 2.8 + Math.cos(t * Math.PI * 1.4) * 1.1;
+        var z = fz + 0.22 + Math.sin(t * Math.PI) * 1.15 + Math.sin(t * Math.PI * 3.0) * 0.28;
+        strandPts.push(project(x, y, z, w, h));
+        shadPts.push(project(x - lv.x * (z - fz) * 0.9, y - lv.y * (z - fz) * 0.9, fz + 0.06, w, h));
       }
-      var fibCol = cam.lightMode === 'darkfield' ? 'rgba(248, 250, 252, 0.94)' : 'rgba(241, 245, 249, 0.76)';
-      for (var j = 0; j < pts.length - 1; j += 1) {
-        drawLine3D(ctx, pts[j][0], pts[j][1], pts[j][2], pts[j + 1][0], pts[j + 1][1], pts[j + 1][2], fibCol, 1.05, w, h);
+
+      // 1. Soft diffuse shadow on substrate beneath twisted lint fiber
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (var si = 0; si < shadPts.length; si += 1) {
+        if (si === 0) ctx.moveTo(shadPts[si].x, shadPts[si].y);
+        else ctx.lineTo(shadPts[si].x, shadPts[si].y);
       }
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.20)';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      // 2. Translucent cellulose outer scatter halo (stronger in darkfield)
+      var isDf = cam.lightMode === 'darkfield';
+      ctx.beginPath();
+      for (var hi = 0; hi < strandPts.length; hi += 1) {
+        if (hi === 0) ctx.moveTo(strandPts[hi].x, strandPts[hi].y);
+        else ctx.lineTo(strandPts[hi].x, strandPts[hi].y);
+      }
+      ctx.strokeStyle = isDf ? 'rgba(226, 232, 240, 0.42)' : 'rgba(203, 213, 225, 0.34)';
+      ctx.lineWidth = isDf ? 2.4 : 1.9;
+      ctx.stroke();
+
+      // 3. Sharp bright translucent fiber core
+      ctx.strokeStyle = isDf ? 'rgba(255, 255, 255, 0.94)' : 'rgba(241, 245, 249, 0.80)';
+      ctx.lineWidth = 0.92;
+      ctx.stroke();
+
+      // 4. Two splayed micro-fibrils branching off main lint strand
+      [[10, -2.6, 1.8], [24, 2.2, -1.9]].forEach(function (br) {
+        var b0 = strandPts[br[0]];
+        var b1 = project(
+          fx - 9.5 + (br[0] / samples) * 21.0 + br[1],
+          fy + Math.sin((br[0] / samples) * Math.PI * 3.2 + 0.5) * 2.8 + br[2],
+          fz + 0.72,
+          w, h
+        );
+        ctx.beginPath();
+        ctx.moveTo(b0.x, b0.y);
+        ctx.quadraticCurveTo((b0.x + b1.x) * 0.5 + br[1] * 0.3, (b0.y + b1.y) * 0.5 - 2, b1.x, b1.y);
+        ctx.strokeStyle = isDf ? 'rgba(248, 250, 252, 0.65)' : 'rgba(226, 232, 240, 0.48)';
+        ctx.lineWidth = 0.52;
+        ctx.stroke();
+      });
+      ctx.restore();
     }
 
     function drawSubstrateMetalVoidIfPresent(ctx, dMap, w, h) {
       var mv = dMap.substrate_metallization_void;
       if (!mv) return;
       var vx = mv.worldPos.x, vy = mv.worldPos.y, vz = mv.worldPos.z;
-      // Bare white alumina void slicing >60% across gold thick-film conductor run
-      drawPoly(ctx, projectOrientedEllipse3D(vx, vy, vz - 0.65, 3.2, 2.2, 0.35, 12, w, h), '#e2e8f0', '#475569', 0.85);
-      drawLine3D(ctx, vx - 2.8, vy - 1.2, vz - 0.6, vx + 2.5, vy + 1.4, vz - 0.6, '#334155', 0.75, w, h);
+      // Irregular etched/eroded alumina void slicing across gold thick-film conductor
+      var voidRaw = [];
+      for (var i = 0; i < 18; i += 1) {
+        var a = (i / 18) * Math.PI * 2;
+        var m = 1 + 0.22 * Math.sin(a * 3 + 0.6) + 0.14 * Math.cos(a * 6 - 0.9);
+        voidRaw.push([vx + Math.cos(a) * 3.2 * m, vy + Math.sin(a) * 2.1 * m]);
+      }
+      var voidPts = voidRaw.map(function (p) { return project(p[0], p[1], vz - 0.65, w, h); });
+      var cTex = getMicroTextures(ctx);
+      drawPoly(ctx, voidPts, cTex.ceramic || '#e2e8f0', '#713f12', 0.8);
+      // Inner recessed shadow rim along eroded gold overhang
+      var innerPts = voidRaw.map(function (p) {
+        return project(vx + (p[0] - vx) * 0.82, vy + (p[1] - vy) * 0.82, vz - 0.64, w, h);
+      });
+      drawPoly(ctx, innerPts, 'rgba(148, 163, 184, 0.22)', 'rgba(51, 65, 85, 0.38)', 0.45);
     }
 
     function rotateDiePadPairs(pairs, pivotX, pivotY, rotRad, filterFn) {
@@ -2385,10 +2779,24 @@
       if (mode === 'pad') return;
 
       if (isDewetted) {
-        // Matte balled-up non-wetted solder globule pulled back from bare gold pad
-        var dx = side < 0 ? (x1 + 0.6) : (x2 - 0.6);
+        // Irregular rippled high-contact-angle non-wetted solder ball pulled back from tarnished gold pad
+        var lvD = getLightVec();
+        var dx = side < 0 ? (x1 + 0.7) : (x2 - 0.7);
         var dy = (y1 + y2) * 0.5;
-        drawDome3D(ctx, dx, dy, zBase + 0.15, 3.0, 4.2, 2.6, '#64748b', '#94a3b8', '#1e293b', w, h);
+        // Translucent amber flux residue halo + exposed tarnished intermetallic pad edge
+        var flPts = buildOrganicWettingPts(dx - side * 1.1, dy, zBase + 0.08, 4.2, 4.9, dx + 1.3, 18, w, h);
+        drawPoly(ctx, flPts, 'rgba(180, 120, 40, 0.24)', 'rgba(120, 53, 15, 0.18)', 0.45);
+        // Directional contact shadow
+        var dSh = buildOrganicWettingPts(dx - lvD.x * 0.7, dy - lvD.y * 0.7, zBase + 0.10, 3.2, 4.3, 2.7, 16, w, h);
+        drawPoly(ctx, dSh, 'rgba(2, 6, 23, 0.42)', null, 0);
+        // Rippled matte Sn-Pb globule pulled tightly onto termination
+        var dRaw = buildOrganicWettingPts(dx, dy, zBase + 0.18, 2.9, 4.0, 3.9, 18, w, h);
+        fillMetallicPoly(ctx, dRaw, '#475569', '#cbd5e1', '#1e293b', 0.65);
+        drawDome3D(ctx, dx + side * 0.1, dy - 0.15, zBase + 0.22, 2.2, 2.9, 2.1, '#64748b', '#e2e8f0', '#1e293b', w, h);
+        // Tiny ejected satellite solder micro-balls on exposed bare gold pad
+        [[dx - side * 2.2, dy - 1.9, 0.46], [dx - side * 1.7, dy + 2.1, 0.38]].forEach(function (mb) {
+          drawDome3D(ctx, mb[0], mb[1], zBase + 0.11, mb[2], mb[2], mb[2] * 0.85, '#94a3b8', '#f8fafc', '#334155', w, h);
+        });
         return;
       }
 
@@ -2502,12 +2910,34 @@
           [cx - hx + 3, cy + hy + 4]
         ];
         drawPolygonSlab3D(ctx, skew, zBase, zTop, { top: '#b45309', side: '#92400e', stroke: '#451a03' }, w, h);
-        drawLine3D(ctx, cx - 6, cy - hy + 1, zTop + 0.3, cx + 2, cy + 2, zTop + 0.3, '#090e1a', 1.8, w, h);
-        drawLine3D(ctx, cx + 2, cy + 2, zTop + 0.3, cx + 9, cy + hy - 2, zTop + 0.3, '#090e1a', 1.5, w, h);
+        // Jagged thermal-shock ceramic crack with bright cleaved BaTiO3 edge
+        var ckPts = [
+          project(cx - 6.2, cy - hy + 0.8, zTop + 0.25, w, h),
+          project(cx - 1.8, cy - 0.8, zTop + 0.25, w, h),
+          project(cx + 2.2, cy + 2.1, zTop + 0.25, w, h),
+          project(cx + 8.8, cy + hy - 1.8, zTop + 0.25, w, h),
+          project(cx + 7.9, cy + hy - 1.2, zTop + 0.25, w, h),
+          project(cx + 1.4, cy + 2.9, zTop + 0.25, w, h),
+          project(cx - 2.6, cy + 0.1, zTop + 0.25, w, h),
+          project(cx - 7.0, cy - hy + 1.5, zTop + 0.25, w, h)
+        ];
+        drawPoly(ctx, ckPts, '#090e1a', 'rgba(254, 243, 199, 0.55)', 0.45);
       } else {
         drawBox3D(ctx, cx - hx, cy - hy, zBase, cx + hx, cy + hy, zTop, { top: '#b45309', side: '#78350f', stroke: '#451a03' }, w, h);
+        var mTex = getMicroTextures(ctx);
+        if (mTex && mTex.dieMetal) {
+          drawPoly(ctx, [
+            project(cx - hx + 5, cy - hy + 0.3, zTop + 0.05, w, h),
+            project(cx + hx - 5, cy - hy + 0.3, zTop + 0.05, w, h),
+            project(cx + hx - 5, cy + hy - 0.3, zTop + 0.05, w, h),
+            project(cx - hx + 5, cy + hy - 0.3, zTop + 0.05, w, h)
+          ], mTex.dieMetal, null, 0);
+        }
         drawBox3D(ctx, lx1, cy - hy, zBase, lx2, cy + hy, zTop + 0.2, { top: '#cbd5e1', side: '#94a3b8', stroke: '#475569' }, w, h);
         drawBox3D(ctx, rx1, cy - hy, zBase, rx2, cy + hy, zTop + 0.2, { top: '#cbd5e1', side: '#94a3b8', stroke: '#475569' }, w, h);
+        // Subtle specular sheen along rounded tin-plated end-cap crown
+        drawLine3D(ctx, lx1 + 1.2, cy - hy + 0.6, zTop + 0.24, lx1 + 1.2, cy + hy - 0.6, zTop + 0.24, 'rgba(255,255,255,0.62)', 0.65, w, h);
+        drawLine3D(ctx, rx2 - 1.2, cy - hy + 0.6, zTop + 0.24, rx2 - 1.2, cy + hy - 0.6, zTop + 0.24, 'rgba(255,255,255,0.62)', 0.65, w, h);
       }
 
       // Front-facing meniscus drawn in front of the termination face
@@ -2992,11 +3422,13 @@
         var zRight = dMap.crystal_clip_tilt ? 9 : 20;
         var zSlopeX = (zRight - zLeft) / 78;
 
-        // Left Formed Spring Clip Lower Base (stem under quartz blank)
+        // Left Formed Spring Clip Lower Base (stem under quartz blank) + spot-weld dimple
         drawBox3D(ctx, -4, -12, 3.2, 6, 12, zLeft - 3.0, { top: '#94a3b8', side: '#64748b', stroke: '#334155' }, w, h);
+        drawDome3D(ctx, 1, 0, zLeft - 2.95, 1.8, 1.8, 0.35, '#64748b', '#e2e8f0', '#334155', w, h);
 
-        // Right Formed Spring Clip Lower Base (tilted/collapsed if crystal_clip_tilt)
+        // Right Formed Spring Clip Lower Base (tilted/collapsed if crystal_clip_tilt) + spot-weld dimple
         drawBox3D(ctx, 74, -12, 3.2, 84, 12, zRight - 3.0, { top: '#94a3b8', side: '#64748b', stroke: '#334155' }, w, h);
+        drawDome3D(ctx, 79, 0, zRight - 2.95, 1.8, 1.8, 0.35, '#64748b', '#e2e8f0', '#334155', w, h);
 
         // Quartz Blank 2D contour (carved 7-vertex conchoidal fracture notch when crystal_blank_chip is active!)
         var qContour = dMap.crystal_blank_chip ? [
@@ -3023,6 +3455,9 @@
         // Bottom evaporated gold keyhole electrode faintly visible *through* translucent quartz slab
         var zBotFn = function (wx) { return zLeft - 3.0 + (wx - (-4)) * zSlopeX; };
         var zTopFn = function (wx) { return zLeft + (wx - (-4)) * zSlopeX; };
+        // Subtle frosted-quartz refractive edge halo along blank perimeter
+        var qRimPts = qContour.map(function (pt) { return project(pt[0], pt[1], zTopFn(pt[0]) + 0.04, w, h); });
+        drawPoly(ctx, qRimPts, null, 'rgba(224, 242, 254, 0.36)', 1.4);
         var zMidBot = zBotFn(36) - 0.1;
         drawPoly(ctx, projectEllipse3D(36, 0, zMidBot, 16, 16, 22, w, h, zSlopeX), 'rgba(202, 138, 4, 0.34)', null, 0);
 
@@ -3205,13 +3640,32 @@
 
     function drawLightingAndReticle(ctx, w, h) {
       if (cam.lightMode === 'oblique') {
-        var lx = w * 0.5 + Math.cos(degToRad(cam.lightAngleDeg)) * w * 0.28;
-        var ly = h * 0.5 + Math.sin(degToRad(cam.lightAngleDeg)) * h * 0.28;
+        var angRad = degToRad(cam.lightAngleDeg);
+        var lx = w * 0.5 + Math.cos(angRad) * w * 0.28;
+        var ly = h * 0.5 + Math.sin(angRad) * h * 0.28;
         var grad = ctx.createRadialGradient(lx, ly, 24, w * 0.5, h * 0.5, w * 0.72);
         grad.addColorStop(0, 'rgba(255, 250, 235, 0.16)');
         grad.addColorStop(1, 'rgba(2, 6, 23, 0.42)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
+
+        // Subtle segmented LED ring-light specular arc sweeping with lightAngleDeg
+        ctx.save();
+        var ringR = Math.min(w, h) * 0.24;
+        for (var li = -2; li <= 2; li += 1) {
+          var ledAng = angRad + li * 0.24;
+          var rx = w * 0.5 + Math.cos(ledAng) * ringR;
+          var ry = h * 0.5 + Math.sin(ledAng) * ringR * 0.82;
+          var ledAlpha = (0.042 - Math.abs(li) * 0.011).toFixed(3);
+          var ledG = ctx.createRadialGradient(rx, ry, 2, rx, ry, 34);
+          ledG.addColorStop(0, 'rgba(255, 252, 240, ' + ledAlpha + ')');
+          ledG.addColorStop(1, 'rgba(255, 252, 240, 0)');
+          ctx.fillStyle = ledG;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       } else if (cam.lightMode === 'darkfield') {
         var dfGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 45, w * 0.5, h * 0.5, w * 0.65);
         dfGrad.addColorStop(0, 'rgba(15, 23, 42, 0.12)');
@@ -3718,6 +4172,29 @@
       } else {
         renderScenePass(ctx, false);
       }
+
+      // Subtle apochromatic objective bloom & delicate outer rim chromatic tint
+      ctx.save();
+      var cxOpt = LOGICAL_W * 0.5;
+      var cyOpt = LOGICAL_H * 0.5;
+      var rOpt = Math.max(LOGICAL_W, LOGICAL_H) * 0.62;
+      if (cam.lightMode === 'darkfield') {
+        ctx.globalCompositeOperation = 'screen';
+        var dfBloom = ctx.createRadialGradient(cxOpt, cyOpt, 18, cxOpt, cyOpt, rOpt * 0.52);
+        dfBloom.addColorStop(0, 'rgba(224, 242, 254, 0.045)');
+        dfBloom.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = dfBloom;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      var rimG = ctx.createRadialGradient(cxOpt, cyOpt, rOpt * 0.62, cxOpt, cyOpt, rOpt);
+      rimG.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      rimG.addColorStop(0.76, 'rgba(56, 189, 248, 0.025)');
+      rimG.addColorStop(0.92, 'rgba(251, 191, 36, 0.02)');
+      rimG.addColorStop(1, 'rgba(2, 6, 23, 0.14)');
+      ctx.fillStyle = rimG;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+      ctx.restore();
 
       drawLoupeOverlay(ctx, dpr);
       ctx.restore();

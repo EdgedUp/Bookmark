@@ -244,6 +244,7 @@
     }
 
     function spawnNextUnit(resetViewFlag) {
+      if (typeof closeDefectContextMenu === 'function') closeDefectContextMenu();
       if (session.mode === 'story' && typeof Data.generateStoryUnit === 'function') {
         session.unit = Data.generateStoryUnit(session.storyId, session.tier, session.subtlety);
         session.selectedRootCauseId = session.unit.storyScenario && session.unit.storyScenario.rootCauseOptions[0]
@@ -272,6 +273,9 @@
       session.debrief = null;
       if (renderer) {
         renderer.setUnit(session.unit);
+        if (typeof webglActive !== 'undefined' && webglActive && webglRenderer) {
+          webglRenderer.render(session.unit, renderer.cam);
+        }
         renderer.cam.showLabels = Boolean(session.showLabels);
         if (labelsBtn) labelsBtn.classList.toggle('is-active', renderer.cam.showLabels);
         if (resetViewFlag) renderer.resetView();
@@ -394,6 +398,13 @@
     canvasEl.id = 'p3dCanvas';
     canvasEl.width = LOGICAL_W;
     canvasEl.height = LOGICAL_H;
+    var webglCanvas = document.createElement('canvas');
+    webglCanvas.id = 'p3dWebglCanvas';
+    webglCanvas.className = 'p3d-webgl-canvas';
+    webglCanvas.width = LOGICAL_W;
+    webglCanvas.height = LOGICAL_H;
+    webglCanvas.hidden = true;
+    canvasWrap.appendChild(webglCanvas);
     canvasWrap.appendChild(canvasEl);
     stageCol.appendChild(canvasWrap);
 
@@ -582,6 +593,40 @@
     });
     lightRow.appendChild(sweepBtn);
 
+    var RENDER_MODE_KEY = 'dla_precap_render_mode_v1';
+    var webglRenderer = null;
+    var webglActive = false;
+    var webglAvailable = Boolean(root && root.Precap3dWebGL && typeof root.Precap3dWebGL.isSupported === 'function' && root.Precap3dWebGL.isSupported());
+
+    var webglBtn = el('button', 'p3d-mini-btn', '⚡ WebGL PBR');
+    webglBtn.id = 'p3dWebglBtn';
+    webglBtn.type = 'button';
+    webglBtn.title = webglAvailable
+      ? 'Toggle real-time Three.js PBR WebGL renderer (2D Canvas fallback)'
+      : 'WebGL unavailable in this browser — using 2D Canvas renderer';
+    if (!webglAvailable) webglBtn.disabled = true;
+
+    function setWebglMode(enable) {
+      if (enable && !webglAvailable) enable = false;
+      if (enable && !webglRenderer && root.Precap3dWebGL && typeof root.Precap3dWebGL.createPrecapWebGLRenderer === 'function') {
+        webglRenderer = root.Precap3dWebGL.createPrecapWebGLRenderer(webglCanvas);
+      }
+      webglActive = Boolean(enable && webglRenderer);
+      webglCanvas.hidden = !webglActive;
+      canvasWrap.classList.toggle('is-webgl', webglActive);
+      webglBtn.classList.toggle('is-active', webglActive);
+      webglBtn.textContent = webglActive ? '⚡ WebGL PBR: ON' : '⚡ WebGL PBR';
+      try {
+        if (root.localStorage) root.localStorage.setItem(RENDER_MODE_KEY, webglActive ? 'webgl' : '2d');
+      } catch (_e) { /* ignore storage errors */ }
+      if (renderer) renderer.drawFrame();
+    }
+
+    webglBtn.addEventListener('click', function () {
+      setWebglMode(!webglActive);
+    });
+    lightRow.appendChild(webglBtn);
+
     var retSel = document.createElement('select');
     retSel.id = 'p3dReticleSelect';
     retSel.className = 'p3d-dock-select';
@@ -714,7 +759,7 @@
       });
     }
 
-    dock.appendChild(el('p', 'p3d-controls-hint', 'Controls: Drag Orbit · Shift+Drag Pan · Scroll/1–5 Zoom · T/O/L Tilt · (P) Pin · (M) Caliper · (A) Labels · (Z) Loupe · (C) Split Compare'));
+    dock.appendChild(el('p', 'p3d-controls-hint', 'Controls: Click Part to Cite Defect · Drag Orbit · Shift+Drag Pan · Scroll/1–5 Zoom · T/O/L Tilt · (P) Pin · (M) Caliper · (A) Labels · (Z) Loupe · (C) Split'));
     stageCol.appendChild(dock);
 
     layout.appendChild(stageCol);
@@ -722,6 +767,20 @@
     container.appendChild(layout);
 
     renderer = createPrecap3dRenderer(canvasEl);
+    var _origDrawFrame = renderer && typeof renderer.drawFrame === 'function' ? renderer.drawFrame.bind(renderer) : null;
+    if (_origDrawFrame) {
+      renderer.drawFrame = function () {
+        _origDrawFrame();
+        if (webglActive && webglRenderer && session.unit) {
+          webglRenderer.render(session.unit, renderer.cam);
+        }
+      };
+    }
+    try {
+      if (root.localStorage && root.localStorage.getItem(RENDER_MODE_KEY) === 'webgl' && webglAvailable) {
+        setWebglMode(true);
+      }
+    } catch (_e) { /* ignore storage errors */ }
     var dragging = false;
     var dragPan = false;
     var splitDrag = false;
@@ -791,6 +850,204 @@
       checkScanDiscipline();
     });
 
+    var ctxMenuEl = null;
+
+    function closeDefectContextMenu() {
+      if (ctxMenuEl && ctxMenuEl.parentNode) {
+        ctxMenuEl.parentNode.removeChild(ctxMenuEl);
+      }
+      ctxMenuEl = null;
+    }
+
+    function classifyInspectionZone(unit, wp) {
+      if (!unit) return { label: 'Inspection Stage', defects: [] };
+      var commId = unit.commodityId || 'monolithic';
+      var commDefects = (typeof Data.getDefectsForCommodity === 'function')
+        ? Data.getDefectsForCommodity(commId)
+        : (Data.DEFECT_CATALOG || []);
+
+      var zoneKey = 'cavity';
+      var zoneLabel = 'Cavity Floor / Package';
+
+      // 1. Check proximity to bond balls, landing posts, and wire loop midpoints
+      var pairs = (typeof Data.getCommodityBondPairs === 'function')
+        ? Data.getCommodityBondPairs(commId, unit.hybridConfigId)
+        : [];
+      var bestPadD = 999, bestPostD = 999, bestWireD = 999;
+      pairs.forEach(function (p) {
+        var dp = Math.hypot(wp.x - p.pad.x, wp.y - p.pad.y);
+        if (dp < bestPadD) bestPadD = dp;
+        var dq = Math.hypot(wp.x - p.post.x, wp.y - p.post.y);
+        if (dq < bestPostD) bestPostD = dq;
+        var mx = (p.pad.x + p.post.x) * 0.5;
+        var my = (p.pad.y + p.post.y) * 0.5;
+        var dw = Math.hypot(wp.x - mx, wp.y - my);
+        if (dw < bestWireD) bestWireD = dw;
+      });
+
+      if (bestPadD <= 13) {
+        zoneKey = 'bond_ball';
+        zoneLabel = 'Bond Pad / Ball Zone';
+      } else if (bestPostD <= 14) {
+        zoneKey = 'bond_wedge';
+        zoneLabel = 'Wedge / Landing Post';
+      } else if (bestWireD <= 16) {
+        zoneKey = 'wire_loop';
+        zoneLabel = 'Wire Loop / Span';
+      } else if (commId === 'oscillator') {
+        if (Math.abs(wp.x) <= 68 && Math.abs(wp.y) <= 44) {
+          zoneKey = 'crystal';
+          zoneLabel = 'Quartz Blank / Mount Clips';
+        } else {
+          zoneKey = 'seal';
+          zoneLabel = 'Package Seal / Cavity';
+        }
+      } else if (commId === 'discrete') {
+        if (Math.abs(wp.x) <= 58 && Math.abs(wp.y) <= 44) {
+          zoneKey = 'discrete_joint';
+          zoneLabel = 'Die / Solder / Ribbon Joint';
+        } else {
+          zoneKey = 'seal';
+          zoneLabel = 'Glass Seal / Staking / Leads';
+        }
+      } else {
+        var ax = Math.abs(wp.x), ay = Math.abs(wp.y);
+        var edgeX = commId === 'hybrid' ? 112 : 98;
+        var edgeY = commId === 'hybrid' ? 92 : 98;
+        if (ax >= edgeX || ay >= edgeY) {
+          zoneKey = 'seal';
+          zoneLabel = commId === 'hybrid' ? 'Seal Ring / Feedthroughs' : 'Seal Ring / Cavity Wall';
+        } else if (ax <= 48 && ay <= 48) {
+          zoneKey = 'die_surface';
+          zoneLabel = 'Die Surface / Metallization';
+        } else if (ax <= 62 && ay <= 62) {
+          zoneKey = 'die_attach';
+          zoneLabel = 'Die Edge / Attach Fillet';
+        } else {
+          zoneKey = commId === 'hybrid' ? 'substrate' : 'cavity';
+          zoneLabel = commId === 'hybrid' ? 'Substrate / Passives / Trim' : 'Ceramic Shelf / Cavity Floor';
+        }
+      }
+
+      var zoneRegex = {
+        bond_ball: /ball|pad|rebond|probe|corrosion|golf|undersiz|skid|bond_on_die/,
+        bond_wedge: /wedge|heel|pigtail|dog_ear|compound|missing|lifted|bond_on_die/,
+        wire_loop: /wire|loop|sag|crossing|nick|taut|missing|lifted|ribbon/,
+        die_surface: /scratch|bridg|passivation|oxide|pinhole|corrosion|metal|die_rot/,
+        die_attach: /fillet|bleed|die_edge|crack|die_rot|void|eutectic/,
+        seal: /seal|glass|meniscus|blister|staking|toroid|fod|fiber/,
+        crystal: /crystal|quartz|clip|epoxy_bridg/,
+        discrete_joint: /solder|dewet|ribbon|die_edge|scratch|crack|meniscus/,
+        substrate: /substrate|passive|trim|resistor|void|solder|blister|fod|fiber/,
+        cavity: /fod|fiber|seal|blister|void|fillet|bleed/
+      };
+      var re = zoneRegex[zoneKey] || /fod|crack/;
+      var matched = [];
+      var fallback = [];
+      commDefects.forEach(function (d) {
+        var hay = (d.id + ' ' + (d.shortName || '') + ' ' + (d.category || '')).toLowerCase();
+        if (re.test(hay) || d.id === 'conductive_fod' || d.id === 'organic_fiber_fod') {
+          matched.push(d);
+        } else {
+          fallback.push(d);
+        }
+      });
+      var list = matched.length ? matched.slice(0, 10) : fallback.slice(0, 8);
+      return { label: zoneLabel, defects: list };
+    }
+
+    function openDefectContextMenu(clientX, clientY, wp) {
+      closeDefectContextMenu();
+      if (!session.unit || !canvasWrap) return;
+      var info = classifyInspectionZone(session.unit, wp);
+      var wrapRect = canvasWrap.getBoundingClientRect();
+
+      var menu = el('div', 'p3d-ctx-menu');
+      menu.setAttribute('role', 'menu');
+      menu.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+      menu.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+      var head = el('div', 'p3d-ctx-head');
+      var titleBox = el('div', null);
+      titleBox.appendChild(el('div', 'p3d-ctx-title', info.label));
+      titleBox.appendChild(el('div', 'p3d-ctx-coords', 'X:' + Math.round(wp.x) + ' Y:' + Math.round(wp.y) + ' · Click to cite'));
+      head.appendChild(titleBox);
+      var closeBtn = el('button', 'p3d-ctx-close', '✕');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Close menu');
+      closeBtn.addEventListener('click', closeDefectContextMenu);
+      head.appendChild(closeBtn);
+      menu.appendChild(head);
+
+      var quick = el('div', 'p3d-ctx-quick');
+      var passBtn = el('button', 'p3d-ctx-quick-btn is-pass', '✓ Area Clean');
+      passBtn.type = 'button';
+      passBtn.addEventListener('click', function () {
+        playCleanroomSfx('click', simState.soundEnabled);
+        closeDefectContextMenu();
+      });
+      var pinOnlyBtn = el('button', 'p3d-ctx-quick-btn is-pin', '📍 Pin Only');
+      pinOnlyBtn.type = 'button';
+      pinOnlyBtn.addEventListener('click', function () {
+        session.pins.push(wp);
+        renderer.setPins(session.pins);
+        playCleanroomSfx('pin', simState.soundEnabled);
+        closeDefectContextMenu();
+        renderConsole();
+      });
+      quick.appendChild(passBtn);
+      quick.appendChild(pinOnlyBtn);
+      menu.appendChild(quick);
+
+      var listEl = el('div', 'p3d-ctx-list');
+      info.defects.forEach(function (d) {
+        var isCited = session.selectedDefectIds.indexOf(d.id) !== -1;
+        var item = el('button', 'p3d-ctx-item' + (isCited ? ' is-selected' : ''));
+        item.type = 'button';
+        item.setAttribute('role', 'menuitem');
+        item.appendChild(el('span', null, d.icon || '⚠'));
+        var txt = el('div', 'p3d-ctx-item-text');
+        txt.appendChild(el('span', 'p3d-ctx-item-name', d.shortName || d.name));
+        txt.appendChild(el('span', 'p3d-ctx-item-sub', d.clause || d.category || ''));
+        item.appendChild(txt);
+        if (isCited) {
+          item.appendChild(el('span', 'p3d-ctx-item-badge', 'CITED'));
+        }
+        item.addEventListener('click', function () {
+          var idx = session.selectedDefectIds.indexOf(d.id);
+          if (idx === -1) {
+            session.selectedDefectIds.push(d.id);
+            var hasNearPin = session.pins.some(function (p) {
+              return Math.hypot(p.x - wp.x, p.y - wp.y) < 10;
+            });
+            if (!hasNearPin) {
+              session.pins.push(wp);
+              renderer.setPins(session.pins);
+            }
+            playCleanroomSfx('pin', simState.soundEnabled);
+          } else {
+            session.selectedDefectIds.splice(idx, 1);
+            playCleanroomSfx('click', simState.soundEnabled);
+          }
+          closeDefectContextMenu();
+          renderConsole();
+        });
+        listEl.appendChild(item);
+      });
+      menu.appendChild(listEl);
+
+      canvasWrap.appendChild(menu);
+      var menuW = 274;
+      var menuH = Math.min(320, menu.offsetHeight || 280);
+      var rawX = clientX - wrapRect.left + 8;
+      var rawY = clientY - wrapRect.top + 8;
+      var left = clamp(rawX, 8, Math.max(8, wrapRect.width - menuW - 8));
+      var top = clamp(rawY, 8, Math.max(8, wrapRect.height - menuH - 8));
+      menu.style.left = Math.round(left) + 'px';
+      menu.style.top = Math.round(top) + 'px';
+      ctxMenuEl = menu;
+    }
+
     root.addEventListener('mouseup', function (e) {
       if (!dragging) return;
       dragging = false;
@@ -810,13 +1067,18 @@
           renderer.setPins(session.pins);
           playCleanroomSfx('pin', simState.soundEnabled);
           renderConsole();
+        } else if (session.unit && e.target === canvasEl) {
+          openDefectContextMenu(e.clientX, e.clientY, wp);
         }
+      } else if (movedDist >= 5) {
+        closeDefectContextMenu();
       }
     });
 
     canvasEl.addEventListener('wheel', function (e) {
       e.preventDefault();
       if (!renderer) return;
+      closeDefectContextMenu();
       var factor = e.deltaY < 0 ? 1.15 : 0.87;
       renderer.cam.mag = Math.round(clamp(renderer.cam.mag * factor, 10, 200));
       renderer.drawFrame();
@@ -833,6 +1095,7 @@
         var tag = e.target && e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         var k = String(e.key || '').toLowerCase();
+        if (k === 'escape') { closeDefectContextMenu(); return; }
         var magMap = { '1': 10, '2': 30, '3': 60, '4': 100, '5': 200 };
         if (magMap[k]) {
           renderer.cam.mag = magMap[k];

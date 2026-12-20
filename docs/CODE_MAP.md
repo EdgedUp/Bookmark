@@ -28,8 +28,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L613:#llUploadStageModal, L780:#llAiBatchModal, L907:#llBackupModal, L952:#llServerBackupsSection, L978:#llScanStatusModal, L996:#llScanModalProgressWrap
 - L1002:#llScanModalProgressFill, L1006:#llScanFallbackBox, L1064:#llDeleteConfirmModal, L1086:#llClearConfirmModal, L1110:#llDropOverlay
 
-### precap-3d-sim.html (44 lines)
-- L41:main#precap3dRoot
+### precap-3d-sim.html (46 lines)
+- L43:main#precap3dRoot
 
 ### wirebond-3d-lab.html (37 lines)
 - L34:main#wirebond3dRoot
@@ -198,16 +198,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/pin-decoder.js (1076 lines)
 - L109:compactKey, L113:stripTrailingRevision, L158:resolveGuideSpecId, L167:resolvePackageModelId, L217:formatPicofarads, L227:_decodePartOrStandardNumber, L232:findCatalogMatch
 - L1020:decodePartOrStandardNumber, L1029:summarizeDecodedPin
-### DLA MilSpec Finder_files/precap-3d-engine.js (1709 lines)
+### DLA MilSpec Finder_files/precap-3d-engine.js (1972 lines)
 - L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
-- L246:spawnNextUnit, L286:startNewSession, L302:submitDisposition, L363:updateHudBar, L699:renderZonesUi, L862:renderConsole
-### DLA MilSpec Finder_files/precap-3d-renderer.js (3864 lines)
+- L246:spawnNextUnit, L290:startNewSession, L306:submitDisposition, L367:updateHudBar, L609:setWebglMode, L744:renderZonesUi, L855:closeDefectContextMenu
+- L862:classifyInspectionZone, L959:openDefectContextMenu, L1125:renderConsole
+### DLA MilSpec Finder_files/precap-3d-renderer.js (4341 lines)
 - L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
 - L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
-- L359:drawLine3D, L371:drawBox3D, L400:fillMetallicPoly, L420:projectEllipse3D, L434:drawPolygonSlab3D, L476:drawDome3D, L492:drawOrganicBlob3D
-- L513:drawStarGlint, L541:drawGlassFeedthroughPin, L629:getUnitSubtlety, L640:getUnitVisualProfile, L659:drawSubstrateLandingPad, L725:projectOrientedEllipse3D, L738:buildWireArchData
-- L826:computeWireVertexNormals, L843:drawWireTubeSegment, L944:renderBondPairs3D, L1052:drawWireArch, L1094:drawBondPadAndBall, L1253:buildRoundedFilletContour, L1275:buildOrganicWettingPts
-- L1285:drawEpoxySubstrateBleed3D, L1307:drawEpoxyDieCreep3D, L1337:renderParabolicFilletPass, L1374:buildDieAttachFillet3D, L1540:drawMetalScratch3D, (+29 more)
+- L359:drawLine3D, L371:drawBox3D, L423:fillMetallicPoly, L443:projectEllipse3D, L457:drawPolygonSlab3D, L499:drawDome3D, L515:drawOrganicBlob3D
+- L536:drawStarGlint, L564:drawGlassFeedthroughPin, L658:getUnitSubtlety, L669:getUnitVisualProfile, L688:drawSubstrateLandingPad, L754:projectOrientedEllipse3D, L767:buildWireArchData
+- L855:computeWireVertexNormals, L872:drawWireTubeSegment, L989:renderBondPairs3D, L1118:drawWireArch, L1160:drawBondPadAndBall, L1353:buildRoundedFilletContour, L1375:buildOrganicWettingPts
+- L1385:drawEpoxySubstrateBleed3D, L1407:drawEpoxyDieCreep3D, L1437:renderParabolicFilletPass, L1474:buildDieAttachFillet3D, L1640:drawMetalScratch3D, (+29 more)
+### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
+- (no top-level named functions/exports)
+### DLA MilSpec Finder_files/precap-3d-webgl.js (603 lines)
+- L21:isSupported, L35:makeCanvasTex, L50:makeSeededRand, L58:createPbrTextures, L176:createPrecapWebGLRenderer, L268:w2t, L272:addBox
+- L285:addCavity, L315:addDieBlock, L355:addBondWire, L396:addDefectsGlobal, L424:addMlcc, L437:disposeGroup, L445:rebuildUnit
+- L522:render, L581:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
