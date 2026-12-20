@@ -647,6 +647,14 @@
       if (enable && !webglAvailable) enable = false;
       if (enable && !webglRenderer && root.Precap3dWebGL && typeof root.Precap3dWebGL.createPrecapWebGLRenderer === 'function') {
         webglRenderer = root.Precap3dWebGL.createPrecapWebGLRenderer(webglCanvas);
+        if (webglRenderer && typeof webglRenderer.setContextLostHandler === 'function') {
+          webglRenderer.setContextLostHandler(function (lost) {
+            if (lost) {
+              setWebglMode(false);
+              if (webglBtn) webglBtn.title = 'WebGL context lost — using 2D Canvas fallback';
+            }
+          });
+        }
       }
       webglActive = Boolean(enable && webglRenderer);
       webglCanvas.hidden = !webglActive;
@@ -953,6 +961,30 @@
           }
         }
 
+        // Numbered Defect View callout badges (D1, D2, ...) matching debrief list
+        if (cam.revealDefects && !cam.showPristinePeek && session.unit && session.unit.defects && session.unit.defects.length) {
+          session.unit.defects.forEach(function (dd, di) {
+            var wp = dd.worldPos || { x: 0, y: 0, z: 12 };
+            var pt = (webglRenderer && typeof webglRenderer.projectWorld === 'function')
+              ? webglRenderer.projectWorld(wp.x, wp.y, (wp.z || 10) + 3, W, H)
+              : (renderer.project ? renderer.project(wp.x, wp.y, (wp.z || 10) + 3, W, H) : null);
+            if (!pt) return;
+            var tag = 'D' + (di + 1);
+            ctx.fillStyle = 'rgba(190,18,60,0.92)';
+            ctx.beginPath(); ctx.arc(pt.x + 14, pt.y - 14, 9.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffe4e6';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 9.5px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, pt.x + 14, pt.y - 14);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+          });
+        }
+
         // Split Compare badge when enabled
         if (cam.compareSplit) {
           var sx = Math.round(clamp(cam.splitRatio || 0.5, 0.1, 0.9) * W);
@@ -972,9 +1004,11 @@
 
         // Subtle hover-zone highlight ring before clicking to cite a defect
         if (lastMouseHud && !cam.loupeEnabled && renderer.screenToWorldZ && typeof classifyInspectionZone === 'function' && session.unit) {
+          var hz3 = (webglRenderer && typeof webglRenderer.hitTestZone === 'function')
+            ? webglRenderer.hitTestZone(session.unit, lastMouseHud.x, lastMouseHud.y, W, H) : null;
           var hwp = renderer.screenToWorldZ(lastMouseHud.x, lastMouseHud.y, 12);
-          if (hwp && Math.abs(hwp.x) < 160 && Math.abs(hwp.y) < 140) {
-            var hz = classifyInspectionZone(session.unit, hwp);
+          if (hz3 || (hwp && Math.abs(hwp.x) < 160 && Math.abs(hwp.y) < 140)) {
+            var hz = hz3 || classifyInspectionZone(session.unit, hwp);
             if (hz && hz.label) {
               if (!session.seenZones) session.seenZones = { overview: true };
               if (hz.label.indexOf('Bond') !== -1 || hz.label.indexOf('Wire') !== -1) session.seenZones.bonds = true;

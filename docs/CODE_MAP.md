@@ -28,8 +28,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L613:#llUploadStageModal, L780:#llAiBatchModal, L907:#llBackupModal, L952:#llServerBackupsSection, L978:#llScanStatusModal, L996:#llScanModalProgressWrap
 - L1002:#llScanModalProgressFill, L1006:#llScanFallbackBox, L1064:#llDeleteConfirmModal, L1086:#llClearConfirmModal, L1110:#llDropOverlay
 
-### precap-3d-sim.html (46 lines)
-- L43:main#precap3dRoot
+### precap-3d-sim.html (47 lines)
+- L44:main#precap3dRoot
 
 ### wirebond-3d-lab.html (37 lines)
 - L34:main#wirebond3dRoot
@@ -198,10 +198,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/pin-decoder.js (1076 lines)
 - L109:compactKey, L113:stripTrailingRevision, L158:resolveGuideSpecId, L167:resolvePackageModelId, L217:formatPicofarads, L227:_decodePartOrStandardNumber, L232:findCatalogMatch
 - L1020:decodePartOrStandardNumber, L1029:summarizeDecodedPin
-### DLA MilSpec Finder_files/precap-3d-engine.js (2278 lines)
+### DLA MilSpec Finder_files/precap-3d-engine.js (2312 lines)
 - L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
-- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L646:setWebglMode, L794:renderZonesUi, L1161:closeDefectContextMenu
-- L1168:classifyInspectionZone, L1265:openDefectContextMenu, L1431:renderConsole
+- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L646:setWebglMode, L802:renderZonesUi, L1195:closeDefectContextMenu
+- L1202:classifyInspectionZone, L1299:openDefectContextMenu, L1465:renderConsole
 ### DLA MilSpec Finder_files/precap-3d-renderer.js (4486 lines)
 - L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
 - L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
@@ -209,13 +209,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L536:drawStarGlint, L564:drawGlassFeedthroughPin, L658:getUnitSubtlety, L669:getUnitVisualProfile, L688:drawSubstrateLandingPad, L879:projectOrientedEllipse3D, L892:buildWireArchData
 - L980:computeWireVertexNormals, L997:drawWireTubeSegment, L1114:renderBondPairs3D, L1261:drawWireArch, L1303:drawBondPadAndBall, L1496:buildRoundedFilletContour, L1518:buildOrganicWettingPts
 - L1528:drawEpoxySubstrateBleed3D, L1550:drawEpoxyDieCreep3D, L1580:renderParabolicFilletPass, L1617:buildDieAttachFillet3D, L1783:drawMetalScratch3D, (+29 more)
+### DLA MilSpec Finder_files/precap-3d-textures.js (453 lines)
+- L10:makeCanvasTex, L25:makeSeededRand, L33:createPbrTextures, L69:drawDie, L171:drawMosfetDie, L271:drawRfDie, L317:drawOscDie
 ### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
 - (no top-level named functions/exports)
-### DLA MilSpec Finder_files/precap-3d-webgl.js (1831 lines)
-- L21:isSupported, L35:makeCanvasTex, L50:makeSeededRand, L58:createPbrTextures, L94:drawDie, L196:drawMosfetDie, L296:drawRfDie
-- L342:drawOscDie, L441:createStudioEnvironment, L487:createPrecapWebGLRenderer, L522:worldTex, L640:w2t, L644:addBox, L657:roundRectShape
-- L677:addSlab, L701:addCavity, L824:addDieBlock, L966:addBondWire, L1260:addDefectsGlobal, L1414:addMlcc, L1460:disposeGroup
-- L1482:rebuildUnit, L1679:render, L1797:getScalePxPerWorld, L1803:dispose
+### DLA MilSpec Finder_files/precap-3d-webgl.js (1510 lines)
+- L21:isSupported, L36:makeCanvasTex, L39:createPbrTextures, L45:createStudioEnvironment, L91:createPrecapWebGLRenderer, L126:worldTex, L254:onCtxLost
+- L258:onCtxRestored, L268:w2t, L272:addBox, L285:roundRectShape, L305:addSlab, L329:addCavity, L452:addDieBlock
+- L594:addBondWire, L888:addDefectsGlobal, L1042:addMlcc, L1088:disposeGroup, L1110:rebuildUnit, L1309:render, L1427:projectWorld
+- L1437:hitTestZone, L1469:setContextLostHandler, L1471:getScalePxPerWorld, L1477:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
