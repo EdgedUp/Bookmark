@@ -383,6 +383,14 @@
         var seenCount = Object.keys(session.seenZones).length;
         hud.appendChild(el('span', 'p3d-hud-chip', 'Coverage ' + seenCount + '/4'));
       }
+      if (session.history && session.history.length) {
+        var passCnt = 0, escCnt = 0;
+        session.history.forEach(function (hi) {
+          if (hi.outcome === 'FALSE_ACCEPT_ESCAPE') escCnt += 1;
+          else if (hi.outcome && hi.outcome.indexOf('CORRECT') === 0) passCnt += 1;
+        });
+        hud.appendChild(el('span', 'p3d-hud-chip', 'Shift ' + passCnt + '/' + session.history.length + (escCnt ? ' · ' + escCnt + ' Esc' : '')));
+      }
       if (session.debrief && session.unit && session.unit.defects && session.unit.defects.length && renderer) {
         var defs = session.unit.defects;
         var stIdx = Math.max(0, Math.min(defs.length - 1, session.defectStepIdx || 0));
@@ -901,6 +909,15 @@
         ctx.fillStyle = '#e2e8f0';
         ctx.font = 'bold 10.5px ui-monospace, monospace';
         ctx.fillText(milVal + ' mil (' + umVal + ' \u00b5m)', 25, H - 28);
+        // Z-Focus optical plane readout chip (bottom-right)
+        var fz = Math.round(cam.focusZ || 14);
+        var fLbl = fz <= 6 ? 'Floor ' + fz + ' \u00b5m' : (fz <= 16 ? 'Die ' + fz + ' \u00b5m' : 'Loop ' + fz + ' \u00b5m');
+        var fTag = (cam.autoFocus ? 'AF · ' : 'Z · ') + fLbl;
+        ctx.fillStyle = 'rgba(2,6,23,0.68)';
+        ctx.fillRect(W - 118, H - 36, 102, 22);
+        ctx.fillStyle = cam.autoFocus ? '#7dd3fc' : '#fde68a';
+        ctx.font = 'bold 10.5px ui-monospace, monospace';
+        ctx.fillText(fTag, W - 110, H - 21);
 
         // Component Labels (A)
         if (cam.showLabels && session.unit) {
@@ -1408,7 +1425,9 @@
           playCleanroomSfx('pin', simState.soundEnabled);
           renderConsole();
         } else if (session.unit && e.target === canvasEl) {
-          openDefectContextMenu(e.clientX, e.clientY, wp);
+          var hit3 = (webglActive && webglRenderer && typeof webglRenderer.hitTestZone === 'function')
+            ? webglRenderer.hitTestZone(session.unit, sx, sy, LOGICAL_W, LOGICAL_H) : null;
+          openDefectContextMenu(e.clientX, e.clientY, hit3 ? { x: hit3.x, y: hit3.y, z: hit3.z } : wp);
         }
       } else if (movedDist >= 5) {
         closeDefectContextMenu();
@@ -1448,6 +1467,15 @@
           renderer.cam.tiltDeg = 45; renderer.cam.yawDeg = -25; renderer.drawFrame(); updateHudBar(); checkScanDiscipline();
         } else if (k === 'l') {
           renderer.cam.tiltDeg = 65; renderer.cam.yawDeg = -18; renderer.drawFrame(); updateHudBar(); checkScanDiscipline();
+        } else if (k === 'r') {
+          renderer.resetView(); updateHudBar();
+        } else if ((k === '[' || k === ']') && session.debrief && session.unit && session.unit.defects && session.unit.defects.length) {
+          var defsK = session.unit.defects;
+          var curK = session.defectStepIdx || 0;
+          session.defectStepIdx = k === ']' ? (curK + 1) % defsK.length : (curK - 1 + defsK.length) % defsK.length;
+          var dk = defsK[session.defectStepIdx];
+          renderer.focusOn(dk.worldPos, dk.idealMag || 110, dk.idealTilt || 28);
+          updateHudBar();
         } else if (k === 'p') {
           pinToggleBtn.click();
         } else if (k === 'm') {
