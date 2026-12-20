@@ -1,7 +1,9 @@
 /*
- * Live 3D Current Density, Step Coverage & DPA Cross-Section WebGL Renderer.
+ * Live 3D Current Density, Step Coverage & DPA Cross-Section WebGL Renderer (v2).
+ * Full top-to-bottom vertical cutaway: Au Bond Wire -> Ball Bond -> M3 Pad -> Via2 (W)
+ * -> Conformal M2 over sloped SiO2 Step -> Via1 (W) -> M1 -> W Contacts -> CMOS Active Si
+ * -> Ag-Epoxy Attach -> Gold Package Floor.
  * Reuses offline precap-3d-webgl-vendor.js (THREE_PRECAP). Zero external CDNs.
- * Pure UMD module, 100% file:// compatible.
  */
 (function (root, factory) {
   'use strict';
@@ -26,9 +28,9 @@
   }
 
   function jToColor(ratio) {
-    if (ratio <= 0.85) return '#38bdf8'; // safe cyan
-    if (ratio <= 1.15) return '#34d399'; // nominal green
-    if (ratio <= 1.65) return '#fbbf24'; // marginal amber
+    if (ratio <= 0.65) return '#38bdf8'; // low cyan
+    if (ratio <= 1.0) return '#34d399';  // nominal green
+    if (ratio <= 1.55) return '#fbbf24'; // marginal amber
     return '#fb7185';                    // critical red
   }
 
@@ -36,7 +38,7 @@
     if (!THREE.PMREMGenerator) return null;
     try {
       var es = new THREE.Scene();
-      es.background = new THREE.Color('#161b24');
+      es.background = new THREE.Color('#141a24');
       var disp = [];
       function panel(w, h, col, inten, pos) {
         var g = new THREE.PlaneGeometry(w, h);
@@ -47,17 +49,44 @@
         es.add(p);
         disp.push(g, m);
       }
-      panel(28, 28, '#f8fafc', 1.8, [0, 14, 0]);
-      panel(10, 12, '#dbeafe', 1.2, [14, 6, 8]);
-      panel(10, 12, '#fef3c7', 1.1, [-14, 6, -8]);
+      panel(30, 30, '#f8fafc', 1.7, [0, 16, 0]);
+      panel(12, 12, '#fff7ed', 1.1, [16, 6, 8]);
+      panel(12, 12, '#e0f2fe', 0.9, [-16, 6, -8]);
       var pmrem = new THREE.PMREMGenerator(renderer);
-      var rt = pmrem.fromScene(es, 0.04);
+      var rt = pmrem.fromScene(es, 0.03);
       pmrem.dispose();
       disp.forEach(function (d) { d.dispose(); });
       return rt;
     } catch (_e) {
       return null;
     }
+  }
+
+  function createDieTopTexture() {
+    var c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    var g = c.getContext('2d');
+    if (!g) return null;
+    g.fillStyle = '#1d2b3f';
+    g.fillRect(0, 0, 512, 256);
+    g.strokeStyle = 'rgba(203,213,225,0.42)';
+    g.lineWidth = 4;
+    g.strokeRect(8, 8, 496, 240);
+    // Standard-cell rows & SRAM grid texture
+    for (var y = 26; y < 230; y += 14) {
+      g.fillStyle = y % 28 === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(56,189,248,0.14)';
+      g.fillRect(24, y, 464, 5);
+    }
+    for (var x = 40; x < 480; x += 36) {
+      g.fillStyle = 'rgba(226,232,240,0.18)';
+      g.fillRect(x, 22, 2, 212);
+    }
+    // Thick power straps
+    g.fillStyle = 'rgba(226,232,240,0.55)';
+    g.fillRect(20, 120, 472, 12);
+    var t = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }
 
   function createRenderer(canvas) {
@@ -75,7 +104,7 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (THREE.ACESFilmicToneMapping) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.02;
+      renderer.toneMappingExposure = 1.0;
     }
     if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -83,46 +112,47 @@
     scene.background = new THREE.Color('#070d18');
     var envRT = makeEnv(renderer);
     if (envRT) scene.environment = envRT.texture;
-    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.52;
+    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.50;
 
-    var camera = new THREE.PerspectiveCamera(34, W / H, 1, 1800);
-    var amb = new THREE.AmbientLight('#dbeafe', 0.42);
-    scene.add(amb);
-    var hemi = new THREE.HemisphereLight('#f1f5f9', '#0f172a', 0.5);
-    scene.add(hemi);
-    var key = new THREE.DirectionalLight('#fffaf0', 1.9);
-    key.position.set(140, 210, 130);
+    var camera = new THREE.PerspectiveCamera(34, W / H, 1, 2200);
+    scene.add(new THREE.AmbientLight('#dbeafe', 0.48));
+    scene.add(new THREE.HemisphereLight('#f8fafc', '#0f172a', 0.52));
+    var key = new THREE.DirectionalLight('#fffaf0', 1.85);
+    key.position.set(160, 220, 160);
     key.castShadow = true;
     key.shadow.mapSize.width = 1024;
     key.shadow.mapSize.height = 1024;
     scene.add(key);
-    var rim = new THREE.PointLight('#38bdf8', 1800, 480, 1.8);
-    rim.position.set(-140, 90, -110);
-    scene.add(rim);
+    var fill = new THREE.PointLight('#bae6fd', 900, 560, 1.8);
+    fill.position.set(-150, 70, 120);
+    scene.add(fill);
 
-    // Layer groups mapped by layer id so visibility & explode sliders work instantaneously
-    var layerGroups = Object.create(null);
-    var layerOrder = ['substrate', 'sti', 'poly', 'ild0', 'm1', 'via1', 'm2', 'via2', 'm3', 'passivation'];
+    var dieTopTex = createDieTopTexture();
+    var layerOrder = ['pkg', 'substrate', 'sti', 'poly', 'ild0', 'm1', 'via1', 'm2', 'via2', 'm3', 'passivation', 'bondwire'];
     var baseY = {
-      substrate: -24,
-      sti: -10,
-      poly: -5,
-      ild0: -1,
+      pkg: -38,
+      substrate: -26,
+      sti: -13,
+      poly: -7,
+      ild0: -2,
       m1: 6,
-      via1: 14,
+      via1: 15,
       m2: 24,
-      via2: 33,
-      m3: 42,
-      passivation: 51
+      via2: 34,
+      m3: 44,
+      passivation: 52,
+      bondwire: 54
     };
+    var layerGroups = Object.create(null);
     var stackRoot = new THREE.Group();
     scene.add(stackRoot);
     var flowGroup = new THREE.Group();
     scene.add(flowGroup);
 
     var particles = [];
-    var lastBuildKey = '';
     var matList = [];
+    var lastBuildKey = '';
+    var bondCurveRef = null;
 
     function trackMat(m) { matList.push(m); return m; }
     function clearGroup(g) {
@@ -130,11 +160,9 @@
         var c = g.children[0];
         clearGroup(c);
         if (c.geometry && typeof c.geometry.dispose === 'function') c.geometry.dispose();
-        if (c.userData && c.userData._ownMat && c.material && typeof c.material.dispose === 'function') c.material.dispose();
         g.remove(c);
       }
     }
-
     function addLayerGroup(id) {
       var g = new THREE.Group();
       g.position.y = baseY[id];
@@ -142,158 +170,296 @@
       stackRoot.add(g);
       return g;
     }
+    function box(parent, sx, sy, sz, x, y, z, mat, cast, recv) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(x, y, z);
+      m.castShadow = Boolean(cast);
+      m.receiveShadow = recv !== false;
+      parent.add(m);
+      return m;
+    }
 
-    function makeBox(parent, sx, sy, sz, x, y, z, mat, cast, recv) {
-      var mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = Boolean(cast);
-      mesh.receiveShadow = recv !== false;
-      parent.add(mesh);
-      return mesh;
+    // Continuous conformal ribbon extruded along Z for realistic sloped oxide-step coverage!
+    function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
+      var s = new THREE.Shape();
+      // Top surface left -> climb -> crown -> descend -> right
+      s.moveTo(xL, tNom);
+      s.lineTo(-stepHalfW - slopeW, tNom);
+      s.lineTo(-stepHalfW, stepH + tNom);
+      s.lineTo(stepHalfW, stepH + tNom);
+      s.lineTo(stepHalfW + slopeW, tNom);
+      s.lineTo(xR, tNom);
+      // Bottom surface right -> descend -> inner crown -> climb -> left
+      s.lineTo(xR, 0);
+      s.lineTo(stepHalfW + slopeW - tStep * 0.15, 0);
+      s.lineTo(stepHalfW - tStep * 0.15, stepH);
+      s.lineTo(-stepHalfW + tStep * 0.15, stepH);
+      s.lineTo(-stepHalfW - slopeW + tStep * 0.15, 0);
+      s.lineTo(xL, 0);
+      s.closePath();
+      return s;
     }
 
     function buildStack(state, metrics) {
       clearGroup(stackRoot);
       clearGroup(flowGroup);
+      layerGroups = Object.create(null);
       particles = [];
       matList.forEach(function (m) { if (m && m.dispose) m.dispose(); });
       matList = [];
+      bondCurveRef = null;
 
-      var cutFrac = Math.max(0.18, Math.min(1.0, (state.cutPct != null ? state.cutPct : 100) / 100));
-      var depthZ = 110 * cutFrac;
-      var zCenter = -55 + depthZ * 0.5;
-      var widthX = 160;
-      var stepCov = Math.max(0.08, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 60) / 100));
+      var isMacro = state.viewMode !== 'cross';
+      var cutFrac = Math.max(0.22, Math.min(1.0, (state.cutPct != null ? state.cutPct : (isMacro ? 65 : 52)) / 100));
+      var widthX = 176;
+      var fullZ = isMacro ? 116 : 64;
+      var depthZ = fullZ * cutFrac;
+      var zBack = -fullZ * 0.5;
+      var zFront = zBack + depthZ;
+      var zCenter = zBack + depthZ * 0.5;
+
+      var stepCov = Math.max(0.10, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 36) / 100));
       var voidFrac = Math.max(0, Math.min(0.88, (state.voidPct || 0) / 100));
-      var metalColor = (metrics && metrics.metal && metrics.metal.color) || '#cbd5e1';
-      var jRatio = (metrics && metrics.jRatio) || 0.8;
+      var angleDeg = Math.max(42, Math.min(88, Number(state.stepAngleDeg) || 78));
+      var stepH = 11.0;
+      var slopeW = Math.max(1.4, stepH / Math.tan((angleDeg * Math.PI) / 180));
+      var stepHalfW = 24;
+      var tNom = Math.max(4.4, Math.min(8.2, (Number(state.thickUm) || 0.9) * 6.0));
+      var tStep = Math.max(0.85, tNom * stepCov);
+
+      var jRatio = (metrics && metrics.jRatio) || 1.0;
       var shareM3 = (metrics && metrics.shareM3) || 40;
       var shareM2 = (metrics && metrics.shareM2) || 30;
       var shareM1 = (metrics && metrics.shareM1) || 30;
-      var viaCount = Math.max(1, Math.min(6, Math.round(state.viaCount || 3)));
+      var viaCount = Math.max(2, Math.min(6, Math.round(state.viaCount || 4)));
+      var mColor = (metrics && metrics.metal && metrics.metal.color) || '#cbd5e1';
 
-      var mSub = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3648', roughness: 0.72, metalness: 0.25 }));
-      var mSti = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.65, metalness: 0.05 }));
-      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.45, metalness: 0.45 }));
-      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.17 }));
-      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.18, metalness: 0.0, transparent: true, opacity: 0.22 }));
+      // Rich PBR Materials
+      var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#d6cfc2', roughness: 0.86, metalness: 0.0 }));
+      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#e2c074', roughness: 0.42, metalness: 0.92 }));
+      var mAuWire = trackMat(new THREE.MeshStandardMaterial({ color: '#e9c878', roughness: 0.28, metalness: 0.95 }));
+      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.56, metalness: 0.45 }));
+      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3545', roughness: 0.72, metalness: 0.22 }));
+      var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.65, metalness: 0.1 }));
+      var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#3b2e4d', roughness: 0.65, metalness: 0.1 }));
+      var mOxide = trackMat(new THREE.MeshStandardMaterial({ color: '#506073', roughness: 0.68, metalness: 0.05 }));
+      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.48, metalness: 0.35 }));
+      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#785a32', roughness: 0.44, metalness: 0.82 }));
       var mVia = trackMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.32, metalness: 0.88 }));
-      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#0b101b', roughness: 0.92, metalness: 0.1 }));
-
-      var mM1 = trackMat(new THREE.MeshStandardMaterial({ color: jToColor(jRatio * (shareM1 / 33)), roughness: 0.38, metalness: 0.78 }));
-      var mM2Base = trackMat(new THREE.MeshStandardMaterial({ color: metalColor, roughness: 0.34, metalness: 0.85 }));
+      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#080b12', roughness: 0.95, metalness: 0.05 }));
+      var mM1 = trackMat(new THREE.MeshStandardMaterial({ color: jToColor(jRatio * (shareM1 / 32)), roughness: 0.36, metalness: 0.78 }));
+      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ color: mColor, roughness: 0.32, metalness: 0.84 }));
       var mM2Hot = trackMat(new THREE.MeshStandardMaterial({
         color: jToColor(jRatio),
         emissive: jToColor(jRatio),
-        emissiveIntensity: jRatio > 1.2 ? 0.52 : 0.16,
-        roughness: 0.32,
-        metalness: 0.7
+        emissiveIntensity: jRatio > 1.1 ? 0.52 : 0.16,
+        roughness: 0.30,
+        metalness: 0.68
       }));
       var mM3 = trackMat(new THREE.MeshStandardMaterial({ color: jToColor(jRatio * (shareM3 / 45)), roughness: 0.32, metalness: 0.82 }));
-      var mCutGlow = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#38bdf8', emissiveIntensity: 0.6, transparent: true, opacity: 0.08 }));
+      var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.20 }));
+      var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.28, metalness: 0.0, transparent: true, opacity: 0.08 }));
+      var mDieSurf = dieTopTex ? trackMat(new THREE.MeshStandardMaterial({ map: dieTopTex, roughness: 0.55, metalness: 0.38 })) : mSi;
 
-      // 0. Si Substrate bulk
+      // 0. Ceramic Package Ledge, Gold Floor & Ag-Epoxy Die-Attach Fillet (gives top-to-bottom context!)
+      var gPkg = addLayerGroup('pkg');
+      if (isMacro) {
+        // Gold-plated package floor extending beneath die + shelf on far left for bond wire post
+        box(gPkg, widthX + 94, 4.0, fullZ + 28, -26, -2.0, 0, mGold, false, true);
+        // Alumina ceramic wirebond shelf on far left
+        box(gPkg, 52, 68, fullZ + 18, -124, 34, 0, mCer, true, true);
+        // Gold landing post finger atop shelf
+        box(gPkg, 30, 1.8, 18, -116, 69, -12, mGold, false, true);
+        // Ag-epoxy die-attach fillet skirt under silicon die
+        box(gPkg, widthX + 12, 5.2, depthZ + 10, 0, 2.6, zCenter, mEpoxy, true, true);
+      } else {
+        // Clean dark epoxy potting slab framing the FESEM/FIB cross-section
+        box(gPkg, widthX + 16, 6.0, depthZ + 10, 0, -2.0, zCenter, mEpoxy, false, true);
+      }
+
+      // 1. P-Type Si Bulk Substrate + N+/P+ diffusion wells
       var gSub = addLayerGroup('substrate');
-      makeBox(gSub, widthX, 14, depthZ, 0, 0, zCenter, mSub, false, true);
-
-      // 1. STI / Field oxide with prominent central step topography
-      var gSti = addLayerGroup('sti');
-      makeBox(gSti, widthX, 4.5, depthZ, 0, 0, zCenter, mSti, true, true);
-      // Steep oxide step pedestal driving TM 2018 step coverage thinning in M2
-      makeBox(gSti, 52, 8.5, depthZ * 0.98, 0, 6.2, zCenter, mSti, true, true);
-
-      // 2. Poly gate fingers + contact dots
-      var gPoly = addLayerGroup('poly');
-      [-52, -16, 16, 52].forEach(function (px) {
-        makeBox(gPoly, 8, 3.0, depthZ * 0.92, px, 0, zCenter, mPoly, true, true);
+      box(gSub, widthX, 15, depthZ, 0, 0, zCenter, mSi, false, true);
+      // Exposed CMOS diffusion wells along cross-section face
+      [-56, -24, 24, 56].forEach(function (wx, wi) {
+        box(gSub, 22, 4.2, Math.min(depthZ, 26), wx, 5.6, zFront - Math.min(depthZ, 26) * 0.5 + 0.15, wi % 2 ? mWellP : mWellN, false, false);
       });
 
-      // 3. ILD0 translucent dielectric
+      // 2. STI / Field Oxide with trapezoidal central step topography
+      var gSti = addLayerGroup('sti');
+      var stiShape = new THREE.Shape();
+      stiShape.moveTo(-widthX * 0.5, 0);
+      stiShape.lineTo(widthX * 0.5, 0);
+      stiShape.lineTo(widthX * 0.5, 4.2);
+      stiShape.lineTo(stepHalfW + slopeW, 4.2);
+      stiShape.lineTo(stepHalfW, 4.2 + stepH);
+      stiShape.lineTo(-stepHalfW, 4.2 + stepH);
+      stiShape.lineTo(-stepHalfW - slopeW, 4.2);
+      stiShape.lineTo(-widthX * 0.5, 4.2);
+      stiShape.closePath();
+      var stiGeo = new THREE.ExtrudeGeometry(stiShape, { depth: depthZ, bevelEnabled: false });
+      var stiMesh = new THREE.Mesh(stiGeo, mOxide);
+      stiMesh.position.set(0, -1.5, zBack);
+      stiMesh.receiveShadow = true;
+      stiMesh.castShadow = true;
+      gSti.add(stiMesh);
+
+      // 3. Poly Gate electrodes, thin gate oxide & W contact plugs dropping from M1 into wells
+      var gPoly = addLayerGroup('poly');
+      [-56, 56].forEach(function (gx) {
+        box(gPoly, 10, 3.6, Math.min(depthZ, 22), gx, 1.5, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mPoly, true, true);
+        // Nitride sidewall spacers
+        box(gPoly, 1.8, 3.0, Math.min(depthZ, 22), gx - 5.9, 1.2, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mOxide, false, false);
+        box(gPoly, 1.8, 3.0, Math.min(depthZ, 22), gx + 5.9, 1.2, zFront - Math.min(depthZ, 22) * 0.5 + 0.1, mOxide, false, false);
+        // Source/Drain W contact plugs up to M1
+        [-11, 11].forEach(function (off) {
+          var ct = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.6, 11.5, 12), mVia);
+          ct.position.set(gx + off, 6.2, zFront - 10);
+          gPoly.add(ct);
+        });
+      });
+
+      // 4. Very subtle ILD0 dielectric hint (keeps internal view crystal clear!)
       var gIld0 = addLayerGroup('ild0');
-      makeBox(gIld0, widthX, 7.0, depthZ, 0, 0, zCenter, mIld, false, false);
+      box(gIld0, widthX, 8.0, depthZ * 0.94, 0, 0, zCenter - 1, mIld, false, false);
 
-      // 4. Metal 1 (local interconnect bus — parallel path for rerouted current)
+      // 5. Metal 1 (local interconnect bus — parallel shunt path)
       var gM1 = addLayerGroup('m1');
-      makeBox(gM1, widthX - 8, 4.8, Math.min(depthZ, 38), 0, 0, Math.min(zCenter, -16), mM1, true, true);
+      var busZ = zFront - 11;
+      var busDepth = Math.min(depthZ, 24);
+      box(gM1, widthX - 10, 4.8, busDepth, 0, 0, busZ, mM1, true, true);
+      // TiN barrier under-stripe on cut face
+      box(gM1, widthX - 10, 0.9, busDepth + 0.3, 0, -2.7, busZ, mBarrier, false, false);
 
-      // 5. Via 1 array (W-plugs bridging M1 <-> M2)
+      // 6. Via 1 array (tapered W-plugs with TiN liner collar + optional keyhole void)
       var gVia1 = addLayerGroup('via1');
       var viaXs = [];
       for (var vi = 0; vi < viaCount; vi += 1) {
-        viaXs.push(-58 + (viaCount === 1 ? 58 : (vi * 116) / (viaCount - 1)));
+        viaXs.push(-66 + (viaCount === 1 ? 66 : (vi * 132) / (viaCount - 1)));
       }
       viaXs.forEach(function (vx, idx) {
+        var onStep = Math.abs(vx) < stepHalfW - 2;
+        var vH = onStep ? 18.0 : 12.5;
+        var vY = onStep ? 4.2 : -0.5;
         var isDamaged = voidFrac >= 0.30 && idx === Math.floor(viaCount / 2);
-        var cyl = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.6, 13.5, 16), isDamaged ? mVoid : mVia);
-        cyl.position.set(vx, 0, -16);
-        cyl.castShadow = true;
-        gVia1.add(cyl);
+        // TiN barrier collar
+        var liner = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 3.7, vH, 16), mBarrier);
+        liner.position.set(vx, vY, busZ);
+        gVia1.add(liner);
+        // W plug core
+        var plug = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.0, vH + 0.2, 16), isDamaged ? mVoid : mVia);
+        plug.position.set(vx, vY, busZ);
+        plug.castShadow = true;
+        gVia1.add(plug);
+        // Keyhole void visible at top center of damaged via
+        if (isDamaged) {
+          var kh = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.0, vH * 0.65, 12), mVoid);
+          kh.position.set(vx, vY + 1.5, busZ + 2.8);
+          gVia1.add(kh);
+        }
       });
 
-      // 6. Metal 2 (target bus with live step-coverage thinning & void/notch!)
+      // 7. Continuous Conformal Metal 2 Ribbon over sloped SiO2 step + hot step walls!
       var gM2 = addLayerGroup('m2');
-      var busZ = Math.min(zCenter, -16);
-      var busW = Math.min(depthZ, 34);
-      // Left flat section (nominal thickness)
-      makeBox(gM2, 50, 6.2, busW, -51, -2.5, busZ, mM2Base, true, true);
-      // Right flat section (nominal thickness)
-      makeBox(gM2, 50, 6.2, busW, 51, -2.5, busZ, mM2Base, true, true);
-      // Raised flat crown over oxide step
-      makeBox(gM2, 48, 6.0, busW, 0, 4.2, busZ, mM2Base, true, true);
-      // THINNED STEP WALLS (left & right vertical climbs — directly scaled by stepCov!)
-      var wallThick = Math.max(0.85, 6.2 * stepCov);
-      makeBox(gM2, wallThick, 12.8, busW * (1 - voidFrac * 0.45), -25.5, 0.9, busZ, mM2Hot, true, true);
-      makeBox(gM2, wallThick, 12.8, busW * (1 - voidFrac * 0.45), 25.5, 0.9, busZ, mM2Hot, true, true);
-      // Visible void / etch notch carved on step wall or Cu barrier bottom
-      if (voidFrac > 0.05) {
-        makeBox(gM2, 3.2 + voidFrac * 8, 5.2 + voidFrac * 3.5, busW * 0.62, -25.5, 0.8, busZ + busW * 0.25, mVoid, false, false);
+      var m2Shape = buildConformalShape(-widthX * 0.5 + 5, widthX * 0.5 - 5, stepHalfW, stepH, slopeW, tNom, tStep);
+      var m2Geo = new THREE.ExtrudeGeometry(m2Shape, { depth: busDepth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.15, bevelSegments: 1 });
+      var m2Mesh = new THREE.Mesh(m2Geo, mM2Flat);
+      m2Mesh.position.set(0, -6.5, busZ - busDepth * 0.5);
+      m2Mesh.castShadow = true;
+      m2Mesh.receiveShadow = true;
+      gM2.add(m2Mesh);
+
+      // Highlighted thinned step-wall hotspots (color-coded by peak J!)
+      [-1, 1].forEach(function (side) {
+        var wx = side * (stepHalfW + slopeW * 0.5);
+        var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.2, tStep * 1.15), stepH + tNom * 0.55, busDepth + 0.6), mM2Hot);
+        wBar.position.set(wx, -6.5 + (stepH + tNom) * 0.45, busZ);
+        wBar.rotation.z = side * (Math.PI * 0.5 - (angleDeg * Math.PI) / 180);
+        gM2.add(wBar);
+      });
+
+      // Optional micro-crack / void carved at the step base
+      if (voidFrac > 0.06) {
+        var vLen = 2.6 + voidFrac * 7.5;
+        box(gM2, vLen, Math.max(2.4, tNom * 0.72), busDepth * 0.75, -stepHalfW - slopeW * 0.4, -3.2, busZ + busDepth * 0.2, mVoid, false, false);
       }
 
-      // 7. Via 2 array (W-plugs bridging M2 <-> M3)
+      // 8. Via 2 array (W-plugs bridging M2 <-> M3)
       var gVia2 = addLayerGroup('via2');
       viaXs.forEach(function (vx) {
-        var cyl2 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.0, 13.5, 16), mVia);
-        cyl2.position.set(vx, 0, -16);
-        cyl2.castShadow = true;
-        gVia2.add(cyl2);
+        var onStep = Math.abs(vx) < stepHalfW - 2;
+        var v2H = onStep ? 9.5 : 17.5;
+        var v2Y = onStep ? 5.2 : 0.2;
+        var l2 = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.0, v2H, 16), mBarrier);
+        l2.position.set(vx, v2Y, busZ);
+        gVia2.add(l2);
+        var p2 = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.3, v2H + 0.2, 16), mVia);
+        p2.position.set(vx, v2Y, busZ);
+        p2.castShadow = true;
+        gVia2.add(p2);
       });
 
-      // 8. Metal 3 (thick global top power / bond-pad layer)
+      // 9. Metal 3 (thick global top power / bond-pad bus)
       var gM3 = addLayerGroup('m3');
-      makeBox(gM3, widthX - 10, 8.2, Math.min(depthZ, 44), 0, 0, Math.min(zCenter, -16), mM3, true, true);
-      // Subtle bond-pad landing square on left end of M3
-      makeBox(gM3, 30, 1.4, Math.min(depthZ, 30), -58, 4.6, Math.min(zCenter, -16), mVia, false, true);
+      box(gM3, widthX - 10, 7.6, Math.min(depthZ, 30), 0, 0, busZ, mM3, true, true);
+      // Bond-pad Al landing window on left side of M3
+      box(gM3, 30, 1.4, Math.min(depthZ, 26), -62, 4.4, busZ, mVia, false, true);
 
-      // 9. Translucent Passivation overcoat
+      // 10. Passivation Overcoat (plus top die surface behind the cutaway in macro mode!)
       var gPass = addLayerGroup('passivation');
-      makeBox(gPass, widthX, 4.5, depthZ, 0, 0, zCenter, mPass, false, false);
+      if (isMacro && depthZ > 36) {
+        // Textured upper die surface showing overall die context behind the cutaway slice!
+        box(gPass, widthX, 1.4, depthZ - 28, 0, 0.5, zBack + (depthZ - 28) * 0.5, mDieSurf, false, true);
+      }
+      // Subtle translucent passivation lip over top metal along cutaway (opened at bond pad!)
+      box(gPass, widthX - 42, 3.2, Math.min(depthZ, 30), 19, 0.6, busZ, mPass, false, false);
 
-      // Subtle glowing DPA cross-section plane rim when cut < 98%
-      if (cutFrac < 0.98) {
-        var cutFrame = new THREE.Mesh(new THREE.PlaneGeometry(widthX + 4, 88), mCutGlow);
-        cutFrame.position.set(0, 14, -55 + depthZ + 0.6);
-        stackRoot.add(cutFrame);
+      // 11. REAL 3D GOLD BOND WIRE + BALL BOND + CAPILLARY COLLAR + HAZ NECK (macro view!)
+      var gBw = addLayerGroup('bondwire');
+      if (isMacro) {
+        // Au ball bond + capillary chamfer collar flush on M3 pad (-62, world y≈49 -> local -5)
+        var ball = new THREE.Mesh(new THREE.SphereGeometry(5.6, 22, 14), mAuWire);
+        ball.scale.set(1.0, 0.72, 1.0);
+        ball.position.set(-62, -3.2, busZ);
+        ball.castShadow = true;
+        gBw.add(ball);
+        var col = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.55, 10, 20), mGold);
+        col.rotation.x = Math.PI * 0.5;
+        col.position.set(-62, -1.2, busZ);
+        gBw.add(col);
+        // Smooth curved 1 mil Au bond wire arching from landing post (-116, world y=31.9 -> local -22.1) to die pad (-62)
+        bondCurveRef = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(-116, -22.1, -12),
+          new THREE.Vector3(-108, 30, -12),
+          new THREE.Vector3(-72, 26, busZ),
+          new THREE.Vector3(-62, -0.4, busZ)
+        );
+        var wireMesh = new THREE.Mesh(new THREE.TubeGeometry(bondCurveRef, 36, 1.85, 12, false), mAuWire);
+        wireMesh.castShadow = true;
+        gBw.add(wireMesh);
+        // Flattened stitch bond seated flush on gold landing post
+        var st = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 1.2, 16), mAuWire);
+        st.position.set(-116, -22.1, -12);
+        gBw.add(st);
       }
 
-      // Build animated current-density flow particles across M3, M2, and M1
-      function spawnTrack(layerId, count, yLocal, zPos, speedMul, colorHex, size) {
-        var pGeo = new THREE.SphereGeometry(size, 8, 6);
-        var pMat = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.5, roughness: 0.2 }));
+      // ---- Animated 3D Current-Density Particles along FULL vertical path! ----
+      function spawnTrack(kind, count, colorHex, speedMul, size) {
+        var pg = new THREE.SphereGeometry(size, 8, 6);
+        var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.55, roughness: 0.2 }));
         for (var pi = 0; pi < count; pi += 1) {
-          var pm = new THREE.Mesh(pGeo, pMat);
-          var t = pi / Math.max(1, count);
-          pm.position.set(-72 + t * 144, baseY[layerId] + yLocal, zPos);
-          flowGroup.add(pm);
-          particles.push({ mesh: pm, layerId: layerId, yLocal: yLocal, zPos: zPos, t: t, speed: 0.26 * speedMul });
+          var mesh = new THREE.Mesh(pg, pm);
+          flowGroup.add(mesh);
+          particles.push({ mesh: mesh, kind: kind, t: pi / Math.max(1, count), speed: 0.28 * speedMul, busZ: busZ, stepHalfW: stepHalfW, slopeW: slopeW, stepH: stepH, viaXs: viaXs });
         }
       }
 
-      var cM3 = jToColor(jRatio * (shareM3 / 42));
-      var cM2 = jToColor(jRatio);
-      var cM1 = jToColor(jRatio * (shareM1 / 30));
-      spawnTrack('m3', Math.max(6, Math.round(shareM3 * 0.22)), 0.5, -16, 0.75 + shareM3 * 0.015, cM3, 1.8);
-      spawnTrack('m2', Math.max(5, Math.round(shareM2 * 0.22)), 2.5, -16, 0.65 + jRatio * 0.55, cM2, 1.7 + (jRatio > 1.5 ? 0.5 : 0));
-      spawnTrack('m1', Math.max(5, Math.round(shareM1 * 0.22)), 0.5, -16, 0.75 + shareM1 * 0.018, cM1, 1.7);
+      if (isMacro) spawnTrack('bondwire', 7, jToColor((metrics && metrics.jWireMA || 0.5) / 1.2), 0.72, 1.9);
+      spawnTrack('m3', Math.max(6, Math.round(shareM3 * 0.2)), jToColor(jRatio * (shareM3 / 44)), 0.8 + shareM3 * 0.012, 1.7);
+      spawnTrack('m2', Math.max(5, Math.round(shareM2 * 0.22)), jToColor(jRatio), 0.7 + jRatio * 0.55, jRatio > 1.5 ? 2.15 : 1.7);
+      spawnTrack('m1', Math.max(5, Math.round(shareM1 * 0.2)), jToColor(jRatio * (shareM1 / 30)), 0.8 + shareM1 * 0.014, 1.65);
+      // Vertical current stream particles dropping through outer healthy vias!
+      spawnTrack('via_drop', 6, jToColor((metrics && metrics.jVia2MA || 0.7) / 0.8), 0.9 + (voidFrac * 0.8), 1.55);
     }
 
     function applyExplodeAndVis(state) {
@@ -303,15 +469,22 @@
         var g = layerGroups[id];
         if (!g) return;
         g.visible = vis[id] !== false;
-        g.position.y = baseY[id] + (idx - 4.5) * ex * 11.5;
+        g.position.y = baseY[id] + (idx - 5.0) * ex * 10.5;
       });
+    }
+
+    function layerY(id, state) {
+      var g = layerGroups[id];
+      return g ? g.position.y : baseY[id];
     }
 
     function render(state, metrics, cam, dtSec) {
       var key = [
-        state.exampleId, state.metalId, Math.round(state.stepCovPct),
-        Math.round(state.voidPct), Math.round(state.cutPct), state.viaCount,
-        Math.round((metrics && metrics.jRatio || 1) * 10)
+        state.viewMode || 'macro', state.exampleId, state.metalId,
+        Math.round(state.stepCovPct), Math.round(state.voidPct),
+        Math.round(state.stepAngleDeg || 78), Math.round(state.cutPct),
+        state.viaCount, Math.round(((metrics && metrics.jRatio) || 1) * 10),
+        (Number(state.thickUm) || 0.9).toFixed(2)
       ].join('|');
       if (key !== lastBuildKey) {
         lastBuildKey = key;
@@ -319,32 +492,42 @@
       }
       applyExplodeAndVis(state);
 
-      // Update animated current particles
       var stepDt = (state.playing !== false) ? Math.min(0.08, Math.max(0, dtSec || 0.016)) : 0;
-      var ex = (state.explodePct || 0) / 100;
-      particles.forEach(function (pt) {
+      particles.forEach(function (pt, idx) {
         pt.t = (pt.t + pt.speed * stepDt) % 1.0;
-        var lx = -72 + pt.t * 144;
-        var idx = layerOrder.indexOf(pt.layerId);
-        var ly = baseY[pt.layerId] + (idx - 4.5) * ex * 11.5 + pt.yLocal;
-        // Follow oxide step profile on M2!
-        if (pt.layerId === 'm2') {
-          if (Math.abs(lx) < 24) ly += 4.2;
-          else if (Math.abs(lx) < 28) ly += 1.0;
-          else ly -= 2.2;
+        if (pt.kind === 'bondwire' && bondCurveRef && layerGroups.bondwire && layerGroups.bondwire.visible) {
+          var bp = bondCurveRef.getPoint(pt.t);
+          pt.mesh.position.set(bp.x, bp.y + layerGroups.bondwire.position.y, bp.z);
+          pt.mesh.visible = true;
+        } else if (pt.kind === 'm3' && layerGroups.m3 && layerGroups.m3.visible) {
+          pt.mesh.position.set(-72 + pt.t * 144, layerY('m3', state) + 0.5, pt.busZ);
+          pt.mesh.visible = true;
+        } else if (pt.kind === 'm2' && layerGroups.m2 && layerGroups.m2.visible) {
+          var lx = -72 + pt.t * 144;
+          var ax = Math.abs(lx);
+          var stepLift = ax < pt.stepHalfW ? pt.stepH : (ax < pt.stepHalfW + pt.slopeW ? pt.stepH * (1 - (ax - pt.stepHalfW) / pt.slopeW) : 0);
+          pt.mesh.position.set(lx, layerY('m2', state) - 3.0 + stepLift, pt.busZ);
+          pt.mesh.visible = true;
+        } else if (pt.kind === 'm1' && layerGroups.m1 && layerGroups.m1.visible) {
+          pt.mesh.position.set(-72 + pt.t * 144, layerY('m1', state) + 0.5, pt.busZ);
+          pt.mesh.visible = true;
+        } else if (pt.kind === 'via_drop' && layerGroups.via2 && layerGroups.via2.visible) {
+          var vx = pt.viaXs[idx % 2 === 0 ? 0 : pt.viaXs.length - 1];
+          var yTop = layerY('m3', state);
+          var yBot = layerY('m1', state);
+          pt.mesh.position.set(vx, yTop - pt.t * (yTop - yBot), pt.busZ);
+          pt.mesh.visible = true;
+        } else {
+          pt.mesh.visible = false;
         }
-        pt.mesh.position.set(lx, ly, pt.zPos);
-        var g = layerGroups[pt.layerId];
-        pt.mesh.visible = Boolean(g && g.visible);
       });
 
-      // Camera pose
       var yaw = ((cam.yawDeg || 0) * Math.PI) / 180;
-      var tilt = Math.max(0.5, Math.min(82, cam.tiltDeg != null ? cam.tiltDeg : 64));
+      var tilt = Math.max(0.5, Math.min(86, cam.tiltDeg != null ? cam.tiltDeg : 66));
       var tiltRad = (tilt * Math.PI) / 180;
-      var dist = (cam.dist || 275);
-      var tx = -(cam.panX || 0);
-      var ty = 12 - (cam.panY || 0);
+      var dist = cam.dist || 310;
+      var tx = (state.viewMode !== 'cross' ? -18 : 0) - (cam.panX || 0);
+      var ty = 14 - (cam.panY || 0);
       var tz = -8;
       var sinY = Math.sin(yaw), cosY = Math.cos(yaw);
       var sinT = Math.sin(tiltRad), cosT = Math.cos(tiltRad);
@@ -355,23 +538,40 @@
       renderer.render(scene, camera);
     }
 
+    function projectWorld(wx, wy, wz, w, h) {
+      var v = new THREE.Vector3(wx, wy, wz);
+      v.project(camera);
+      return { x: (v.x * 0.5 + 0.5) * (w || W), y: (-v.y * 0.5 + 0.5) * (h || H), z: v.z };
+    }
+
+    function getLabelAnchors(state) {
+      var out = [
+        { id: 'm3', text: 'M3 Power Bus', x: 76, y: layerY('m3', state), z: 8 },
+        { id: 'via2', text: 'Via 2 (W-Plug)', x: 66, y: layerY('via2', state), z: 8 },
+        { id: 'm2', text: 'M2 Step Wall (' + Math.round(state.stepCovPct) + '%)', x: -24, y: layerY('m2', state) + 4, z: 10 },
+        { id: 'via1', text: 'Via 1 (TiN/W)', x: -66, y: layerY('via1', state), z: 8 },
+        { id: 'm1', text: 'M1 Local Bus', x: 76, y: layerY('m1', state), z: 8 },
+        { id: 'poly', text: 'Poly Gate / CMOS', x: -56, y: layerY('poly', state), z: 12 },
+        { id: 'substrate', text: 'Si Bulk Substrate', x: 68, y: layerY('substrate', state), z: 12 }
+      ];
+      if (state.viewMode !== 'cross') {
+        out.push({ id: 'bondwire', text: '1 mil Au Bond Wire', x: -94, y: layerY('bondwire', state) + 22, z: -8 });
+        out.push({ id: 'pkg', text: 'Ag-Epoxy / Gold Floor', x: -102, y: layerY('pkg', state) + 4, z: 14 });
+      }
+      return out.filter(function (a) { return layerGroups[a.id] && layerGroups[a.id].visible; });
+    }
+
     function dispose() {
       clearGroup(stackRoot);
       clearGroup(flowGroup);
       matList.forEach(function (m) { if (m && m.dispose) m.dispose(); });
+      if (dieTopTex) dieTopTex.dispose();
       if (envRT) envRT.dispose();
       if (renderer && renderer.dispose) renderer.dispose();
     }
 
-    return {
-      render: render,
-      dispose: dispose
-    };
+    return { render: render, projectWorld: projectWorld, getLabelAnchors: getLabelAnchors, dispose: dispose };
   }
 
-  return {
-    isSupported: isSupported,
-    createRenderer: createRenderer,
-    jToColor: jToColor
-  };
+  return { isSupported: isSupported, createRenderer: createRenderer, jToColor: jToColor };
 }));

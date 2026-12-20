@@ -89,12 +89,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (518 lines)
-- L12:el, L19:init, L62:setCamPreset, L69:applyExample, L174:statusClass, L178:drawCrossSection, L231:draw2dFallback
-- L243:updateHud, L253:addSlider, L271:renderConsole, L411:applyTutStep, L424:updateLiveOnly, L504:frame
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (378 lines)
-- L18:isSupported, L28:jToColor, L35:makeEnv, L63:createRenderer, L127:trackMat, L128:clearGroup, L138:addLayerGroup
-- L146:makeBox, L155:buildStack, L299:applyExplodeAndVis, L310:render, L358:dispose
+### DLA MilSpec Finder_files/current-density-3d-engine.js (692 lines)
+- L14:el, L21:init, L68:setCamPreset, L75:applyExample, L121:syncViewBtns, L212:statusClass, L216:drawHudOverlay
+- L280:drawCrossSection, L372:updateHud, L382:addSlider, L400:renderConsole, L565:applyTutStep, L580:updateLiveOnly, L676:frame
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (578 lines)
+- L20:isSupported, L30:jToColor, L37:makeEnv, L65:createDieTopTexture, L92:createRenderer, L157:trackMat, L158:clearGroup
+- L166:addLayerGroup, L173:box, L183:buildConformalShape, L203:buildStack, L465:applyExplodeAndVis, L476:layerY, L481:render
+- L541:projectWorld, L547:getLabelAnchors, L564:dispose
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
 - L37:estimateCurrentBound, L164:clamp, L168:roundTo, L173:getAlloyById, L180:getStepTypeById, L187:computeThinningMetalMetrics, L329:buildMrbRationaleMarkdown
 - L354:buildDpaMetalPdfBytes, L382:addLine, L525:el, L532:svgEl, L543:appendRich, L569:svgRichText, L591:richSpan

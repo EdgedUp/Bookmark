@@ -405,6 +405,7 @@
 
     // Convert µm² to cm²: 1 µm = 1e-4 cm → 1 µm² = 1e-8 cm²
     var areaNomUm2 = widthUm * thickUm;
+    var stepAngleDeg = clamp(Number(p.stepAngleDeg) != null && !isNaN(Number(p.stepAngleDeg)) ? Number(p.stepAngleDeg) : 78, 40, 88);
     var tStepUm = thickUm * (stepCovPct / 100);
     var effFactor = Math.max(0.05, (stepCovPct / 100) * (1 - voidPct / 100));
     var areaEffUm2 = areaNomUm2 * effFactor;
@@ -423,6 +424,17 @@
     var shareM2 = (gM2 / gSum) * 100;
     var shareM1 = 100 - shareM3 - shareM2;
 
+    // Full vertical current-density path profile (Bond Wire → Ball → M3 → Via2 → M2 Step → Via1 → M1)
+    var wireDiaUm = 25.4; // standard 1.0 mil Au bond wire
+    var areaWireUm2 = Math.PI * Math.pow(wireDiaUm * 0.5, 2);
+    var jWireMA = currentA / (areaWireUm2 * 1e-8) / 1e6;
+    var areaBallUm2 = Math.PI * Math.pow(wireDiaUm * 1.25, 2);
+    var jBallMA = currentA / (areaBallUm2 * 1e-8) / 1e6;
+    var areaM3Um2 = widthUm * (thickUm * 1.45);
+    var jM3MA = (currentA * (shareM3 / 100)) / (areaM3Um2 * 1e-8) / 1e6;
+    var areaM1Um2 = widthUm * (thickUm * 0.85);
+    var jM1MA = (currentA * (shareM1 / 100)) / (areaM1Um2 * 1e-8) / 1e6;
+
     // Estimate localized Joule ΔT (simplified thermal resistance scaling with I²R)
     var rho = metal.rhoOhmCm * (1 + metal.tcr * (tempC - 25));
     var rRatio = 1 / effFactor;
@@ -439,9 +451,12 @@
     var mttfNomHrs = 1.2e6 * Math.pow(metal.jMaxMA / Math.max(0.05, jNomMA), metal.nExp);
     var mttfEffHrs = mttfNomHrs / lifeDegradeX;
 
-    // Via current crowding factor
+    // Via current crowding factor (1.0 µm x 1.0 µm W-plug nominal area each)
     var viaEff = Math.max(1, viaCount - (voidPct >= 30 ? 1 : 0));
     var iPerViaMa = (currentMa * (shareM2 / 100 + shareM1 / 100)) / viaEff;
+    var viaAreaUm2 = 1.2 * 1.2;
+    var jVia2MA = ((iPerViaMa * 1e-3) / (viaAreaUm2 * 1e-8)) / 1e6;
+    var jVia1MA = (((currentMa * (shareM1 / 100)) / viaEff) * 1e-3) / (viaAreaUm2 * 1e-8) / 1e6;
 
     // TM 2018 & EM verdicts
     var stepStatus = stepCovPct >= 50 ? 'PASS' : (stepCovPct >= 30 ? 'MARGINAL' : 'REJECT');
@@ -451,10 +466,21 @@
       ? 'REJECT'
       : ((stepStatus === 'MARGINAL' || emStatus === 'MARGINAL') ? 'MARGINAL' : 'PASS');
 
+    var pathStages = [
+      { id: 'wire', label: '1 mil Au Wire', jMA: jWireMA, limitMA: 1.2 },
+      { id: 'ball', label: 'Ball Bond Pad', jMA: jBallMA, limitMA: 0.8 },
+      { id: 'm3', label: 'M3 Power Bus', jMA: jM3MA, limitMA: metal.jMaxMA },
+      { id: 'via2', label: 'Via 2 (W-Plug)', jMA: jVia2MA, limitMA: 0.8 },
+      { id: 'm2_step', label: 'M2 Step Wall', jMA: jPeakMA, limitMA: metal.jMaxMA },
+      { id: 'via1', label: 'Via 1 (W-Plug)', jMA: jVia1MA, limitMA: 0.8 },
+      { id: 'm1', label: 'M1 Local Bus', jMA: jM1MA, limitMA: metal.jMaxMA }
+    ];
+
     return {
       metal: metal,
       areaNomUm2: areaNomUm2,
       areaEffUm2: areaEffUm2,
+      stepAngleDeg: stepAngleDeg,
       tStepUm: tStepUm,
       effFactor: effFactor,
       jNomMA: jNomMA,
@@ -469,11 +495,37 @@
       shareM1: shareM1,
       iPerViaMa: iPerViaMa,
       viaEff: viaEff,
+      jWireMA: jWireMA,
+      jBallMA: jBallMA,
+      jVia2MA: jVia2MA,
+      jVia1MA: jVia1MA,
+      pathStages: pathStages,
       stepStatus: stepStatus,
       emStatus: emStatus,
       overallStatus: overallStatus
     };
   }
+
+  var QUIZ_QUESTIONS = [
+    {
+      q: 'If constant current I flows through an Al trace whose thickness over an oxide step thins to 25% of nominal, how much does peak current density J increase?',
+      opts: ['2×', '4×', '8×', 'No change'],
+      ans: 1,
+      why: 'J = I / (w × t_eff). Reducing t_eff to 0.25× nominal multiplies J by 1 / 0.25 = 4× — and by Black’s equation (n ≈ 2), EM life collapses ~16× even before self-heating.'
+    },
+    {
+      q: 'Under MIL-STD-883 TM 2018 (SEM inspection), what is the typical minimum acceptable metal step coverage over a steep oxide step for high-rel builds?',
+      opts: ['≥ 20%', '≥ 30%', '≥ 50%', '≥ 90%'],
+      ans: 2,
+      why: '≥50% step coverage is typically passing; 30–49% is marginal/risk-flagged; <30% or micro-cracking at the step base is a hard DPA reject.'
+    },
+    {
+      q: 'When M2 develops a void or severely thins over a step inside a parallel M1/M2/M3 stack-up, what happens to the current?',
+      opts: ['Current stops completely', 'It shunts via W-plug vias into adjacent M1/M3 layers', 'It jumps into the SiO₂ dielectric', 'Nothing changes in adjacent layers'],
+      ans: 1,
+      why: 'Increased resistance in M2 forces current to redistribute through connecting vias into parallel lower-resistance M1 and M3 buses, risking crowding in edge vias.'
+    }
+  ];
 
   return {
     METALS: METALS,
@@ -481,6 +533,7 @@
     EXAMPLES: EXAMPLES,
     TUTORIALS: TUTORIALS,
     DPA_PREP_STEPS: DPA_PREP_STEPS,
+    QUIZ_QUESTIONS: QUIZ_QUESTIONS,
     getMetalById: getMetalById,
     getExampleById: getExampleById,
     computeMetrics: computeMetrics
