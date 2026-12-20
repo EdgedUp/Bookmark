@@ -223,9 +223,10 @@
       }
 
       var hMod = dt.sagging_loop ? archH * 0.22 : (dt.excessive_loop_height ? archH * 1.9 : archH * archJitter);
-      var crossOff = dt.crossing_wires ? (wireIdx % 2 === 0 ? 17 : -17) : (dt.swept_bowed_wire ? (wireIdx % 2 === 0 ? 9.5 * activeSubScale : -9.5 * activeSubScale) : sweepJitter);
-      var mx = (bx + sX) * 0.5 + crossOff * 0.5;
-      var my = (by + sY) * 0.5 + crossOff * 0.5;
+      var perpLX = -uY;
+      var perpLY = uX;
+      var latAmp = dt.crossing_wires ? ((wireIdx % 2 === 0 ? 1 : -1) * 20 * activeSubScale)
+        : (dt.swept_bowed_wire ? ((wireIdx % 2 === 0 ? 1 : -1) * 14.5 * activeSubScale) : sweepJitter);
       var loopCurve;
       if (dt.no_stress_relief_taut) {
         // Dead-straight taut harp-string wire with zero stress-relief arc
@@ -238,8 +239,8 @@
       } else {
         loopCurve = new THREE.CubicBezierCurve3(
           w2t(bx + exitOffX, by + exitOffY, p0.z + 1.25),
-          w2t(bx + exitOffX * 2.2 + (isAl ? uX * 8 : 0), by + exitOffY * 2.2 + (isAl ? uY * 8 : 0), Math.max(p0.z, sZ) + hMod * (isAl ? 0.85 : 1.08)),
-          w2t(sX + (mx - sX) * 0.45, sY + (my - sY) * 0.45, Math.max(p0.z, sZ) + hMod * 0.82),
+          w2t(bx + exitOffX * 2.2 + (isAl ? uX * 8 : 0) + (sX - bx) * 0.22 + perpLX * latAmp, by + exitOffY * 2.2 + (isAl ? uY * 8 : 0) + (sY - by) * 0.22 + perpLY * latAmp, Math.max(p0.z, sZ) + hMod * (isAl ? 0.85 : 1.08)),
+          w2t(bx + (sX - bx) * 0.72 + perpLX * latAmp * 0.92, by + (sY - by) * 0.72 + perpLY * latAmp * 0.92, Math.max(p0.z, sZ) + hMod * 0.82),
           w2t(sX, sY, sZ + 0.55)
         );
       }

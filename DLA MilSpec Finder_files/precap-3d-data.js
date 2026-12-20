@@ -1388,7 +1388,7 @@
         return { worldPos: { x: 0, y: 0, z: 12 }, targetIdx: 0 };
       }
       if (defectId === 'gold_plating_blister') {
-        return { worldPos: { x: 72, y: -48, z: 3 }, targetIdx: 0 };
+        return { worldPos: { x: 60, y: -48, z: 3.4 }, targetIdx: 0 };
       }
       if (defectId === 'organic_fiber_fod') {
         return { worldPos: { x: -62, y: 48, z: 3 }, targetIdx: 0 };
@@ -1546,10 +1546,10 @@
         return { worldPos: { x: -58, y: -6, z: 13 }, targetIdx: 0 };
       }
       if (defectId === 'gold_plating_blister') {
-        return { worldPos: { x: -86, y: 62, z: 3 }, targetIdx: 0 };
+        return { worldPos: { x: 46, y: 60, z: 3.4 }, targetIdx: 0 };
       }
       if (defectId === 'organic_fiber_fod') {
-        return { worldPos: { x: -12, y: 58, z: 4 }, targetIdx: 0 };
+        return { worldPos: { x: -24, y: 54, z: 8.2 }, targetIdx: 0 };
       }
       if (defectId === 'metal_scratch') {
         return { worldPos: { x: -56, y: 0, z: 12.4 }, targetIdx: 0 };
@@ -1560,7 +1560,7 @@
       if (defectId === 'seal_ring_contamination') {
         return { worldPos: { x: 122, y: -22, z: 36 }, targetIdx: 0 };
       }
-      return { worldPos: { x: -16, y: 55, z: 4 }, targetIdx: 0 };
+      return { worldPos: { x: -24, y: 58, z: 8.2 }, targetIdx: 0 };
     }
 
     // discrete MOSFET
@@ -1577,10 +1577,10 @@
       return { worldPos: { x: 0, y: 12, z: 14 }, targetIdx: 0 };
     }
     if (defectId === 'gold_plating_blister') {
-      return { worldPos: { x: 88, y: -56, z: 3 }, targetIdx: 0 };
+      return { worldPos: { x: 76, y: -52, z: 8.2 }, targetIdx: 0 };
     }
     if (defectId === 'organic_fiber_fod') {
-      return { worldPos: { x: -88, y: 56, z: 3 }, targetIdx: 0 };
+      return { worldPos: { x: -76, y: 52, z: 8.2 }, targetIdx: 0 };
     }
     if (defectId === 'die_edge_crack' || defectId === 'insufficient_fillet') {
       return { worldPos: { x: 56, y: 10, z: 10 }, targetIdx: 0 };
