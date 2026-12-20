@@ -1532,3 +1532,34 @@ test('Lab3dCommon resolves all 7 Finder theme presets and exports shared toggle 
   assert.equal(typeof Lab3dCommon.bindLabThemeToggle, 'function');
   assert.equal(typeof Lab3dCommon.bindLabSoundToggle, 'function');
 });
+
+test('Pre-Cap 3D geometry clearance audit across all 7 layouts (no wire crossings, off-die pads, or out-of-cavity posts)', () => {
+  const P3d = require(path.join(filesDir, 'precap-3d-data.js'));
+  const segCross = (a, b, c, d) => {
+    const ccw = (p, q, r) => (r.y - p.y) * (q.x - p.x) > (q.y - p.y) * (r.x - p.x);
+    return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+  };
+  const layouts = [
+    ['monolithic', null, { hw: 112, hh: 112 }, [{ cx: 0, cy: 0, hw: 48, hh: 48 }]],
+    ['hybrid', 'dual_asic_mcm', { hw: 130, hh: 106 }, [{ cx: -56, cy: -18, hw: 28, hh: 26 }, { cx: 52, cy: -18, hw: 29, hh: 26 }]],
+    ['hybrid', 'power_dc_dc', { hw: 130, hh: 106 }, [{ cx: -66, cy: -24, hw: 28, hh: 26 }, { cx: 44, cy: -22, hw: 34, hh: 26 }]],
+    ['hybrid', 'rf_microwave_ltcc', { hw: 130, hh: 106 }, [{ cx: -58, cy: 0, hw: 26, hh: 24 }, { cx: 54, cy: 0, hw: 26, hh: 24 }]],
+    ['hybrid', 'quad_sensor_afe', { hw: 130, hh: 106 }, [{ cx: -72, cy: -48, hw: 20, hh: 18 }, { cx: 0, cy: -48, hw: 20, hh: 18 }, { cx: -72, cy: 46, hw: 20, hh: 18 }, { cx: 0, cy: 46, hw: 20, hh: 18 }]],
+    ['oscillator', null, { hw: 118, hh: 92 }, [{ cx: -58, cy: 0, hw: 26, hh: 32 }]],
+    ['discrete', null, { hw: 96, hh: 86 }, [{ cx: 0, cy: 2, hw: 52, hh: 42 }]]
+  ];
+  for (const [comm, hc, cav, dies] of layouts) {
+    const pairs = P3d.getCommodityBondPairs(comm, hc);
+    const label = hc ? `${comm}/${hc}` : comm;
+    for (let i = 0; i < pairs.length; i++) {
+      const p = pairs[i];
+      assert.ok(dies.some(d => Math.abs(p.pad.x - d.cx) <= d.hw - 2 && Math.abs(p.pad.y - d.cy) <= d.hh - 2), `${label} pad #${p.idx} off die`);
+      assert.ok(Math.abs(p.post.x) <= cav.hw - 2 && Math.abs(p.post.y) <= cav.hh - 2, `${label} post #${p.idx} outside cavity`);
+      for (let j = i + 1; j < pairs.length; j++) {
+        const q = pairs[j];
+        assert.equal(segCross(p.pad, p.post, q.pad, q.post), false, `${label} wires #${p.idx} and #${q.idx} cross`);
+        assert.ok(Math.hypot(p.post.x - q.post.x, p.post.y - q.post.y) >= 8, `${label} posts #${p.idx} and #${q.idx} too close`);
+      }
+    }
+  }
+});

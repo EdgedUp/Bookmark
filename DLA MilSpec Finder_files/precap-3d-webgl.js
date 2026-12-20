@@ -348,6 +348,12 @@
       var rw = 12;
       addSlab(parent, -hw - rw - 2, -hh - rw - 2, hw + rw + 2, hh + rw + 2, depth - 0.05, depth + 0.5, 3, 0.2, mat.brazeGold, [-hw - 1, -hh - 1, hw + 1, hh + 1, 1], false);
       addSlab(parent, -hw - rw, -hh - rw, hw + rw, hh + rw, depth + 0.3, depth + 2.1, 2.5, 0.55, mat.gold, [-hw - 3, -hh - 3, hw + 3, hh + 3, 1], true);
+      // Subtle seam-weld corner tack marks on gold seal ring (hermetic lid-seal cue)
+      [[-hw - rw * 0.5, -hh - rw * 0.5], [hw + rw * 0.5, -hh - rw * 0.5], [-hw - rw * 0.5, hh + rw * 0.5], [hw + rw * 0.5, hh + rw * 0.5]].forEach(function (wc) {
+        var weld = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.4, 0.14, 14), mat.brazeGold);
+        weld.position.set(wc[0], depth + 2.16, wc[1]);
+        parent.add(weld);
+      });
       // Pin-1 fiducial dot
       var pin1 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.7, 32), mat.gold);
       pin1.position.set(-hw - 8, depth + 2.4, -hh - 8);
@@ -1037,6 +1043,16 @@
       return best;
     }
 
+    var baseExposure = 0.95;
+    function setExposure(val) {
+      baseExposure = Math.max(0.55, Math.min(1.5, Number(val) || 0.95));
+      if (renderer) renderer.toneMappingExposure = baseExposure;
+    }
+    function refreshPixelRatio() {
+      if (renderer && typeof renderer.setPixelRatio === 'function') {
+        renderer.setPixelRatio(Math.min(2, (root && root.devicePixelRatio) || 1));
+      }
+    }
     function setContextLostHandler(cb) { contextLostCb = cb; }
 
     function getScalePxPerWorld(cam) {
@@ -1069,6 +1085,8 @@
       projectWorld: projectWorld,
       hitTestZone: hitTestZone,
       setContextLostHandler: setContextLostHandler,
+      setExposure: setExposure,
+      refreshPixelRatio: refreshPixelRatio,
       dispose: dispose
     };
   }

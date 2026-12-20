@@ -202,10 +202,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L10:addBondWire
 ### DLA MilSpec Finder_files/precap-3d-defects.js (180 lines)
 - L10:addJaggedCrack, L33:addDefectsGlobal
-### DLA MilSpec Finder_files/precap-3d-engine.js (2362 lines)
+### DLA MilSpec Finder_files/precap-3d-engine.js (2427 lines)
 - L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
-- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L666:setWebglMode, L832:renderZonesUi, L1234:closeDefectContextMenu
-- L1241:classifyInspectionZone, L1338:openDefectContextMenu, L1515:renderConsole
+- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L680:setWebglMode, L863:renderZonesUi, L1285:closeDefectContextMenu
+- L1292:classifyInspectionZone, L1389:openDefectContextMenu, L1580:renderConsole
 ### DLA MilSpec Finder_files/precap-3d-renderer.js (4486 lines)
 - L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
 - L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
@@ -213,15 +213,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L536:drawStarGlint, L564:drawGlassFeedthroughPin, L658:getUnitSubtlety, L669:getUnitVisualProfile, L688:drawSubstrateLandingPad, L879:projectOrientedEllipse3D, L892:buildWireArchData
 - L980:computeWireVertexNormals, L997:drawWireTubeSegment, L1114:renderBondPairs3D, L1261:drawWireArch, L1303:drawBondPadAndBall, L1496:buildRoundedFilletContour, L1518:buildOrganicWettingPts
 - L1528:drawEpoxySubstrateBleed3D, L1550:drawEpoxyDieCreep3D, L1580:renderParabolicFilletPass, L1617:buildDieAttachFillet3D, L1783:drawMetalScratch3D, (+29 more)
-### DLA MilSpec Finder_files/precap-3d-textures.js (453 lines)
-- L10:makeCanvasTex, L25:makeSeededRand, L33:createPbrTextures, L69:drawDie, L171:drawMosfetDie, L271:drawRfDie, L317:drawOscDie
+### DLA MilSpec Finder_files/precap-3d-textures.js (424 lines)
+- L10:makeCanvasTex, L25:makeSeededRand, L33:createPbrTextures, L69:drawDie, L155:drawMosfetDie, L249:drawRfDie, L295:drawOscDie
 ### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
 - (no top-level named functions/exports)
-### DLA MilSpec Finder_files/precap-3d-webgl.js (1081 lines)
+### DLA MilSpec Finder_files/precap-3d-webgl.js (1099 lines)
 - L21:isSupported, L38:makeCanvasTex, L41:createPbrTextures, L47:createStudioEnvironment, L93:createPrecapWebGLRenderer, L128:worldTex, L260:onCtxLost
-- L264:onCtxRestored, L274:w2t, L278:addBox, L291:roundRectShape, L311:addSlab, L335:addCavity, L450:addDieBlock
-- L591:addBondWire, L600:addDefectsGlobal, L606:addMlcc, L652:disposeGroup, L674:rebuildUnit, L875:render, L998:projectWorld
-- L1008:hitTestZone, L1040:setContextLostHandler, L1042:getScalePxPerWorld, L1048:dispose
+- L264:onCtxRestored, L274:w2t, L278:addBox, L291:roundRectShape, L311:addSlab, L335:addCavity, L456:addDieBlock
+- L597:addBondWire, L606:addDefectsGlobal, L612:addMlcc, L658:disposeGroup, L680:rebuildUnit, L881:render, L1004:projectWorld
+- L1014:hitTestZone, L1047:setExposure, L1051:refreshPixelRatio, L1056:setContextLostHandler, L1058:getScalePxPerWorld, L1064:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
@@ -488,7 +488,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
-### tests/workbenches-labs-calcs.test.js (1535 lines, 21 cases)
+### tests/workbenches-labs-calcs.test.js (1566 lines, 22 cases)
 - L10: TUTORIAL_PLAYBOOKS magnetics-981-27 includes 1-to-1 delta matrix, X-ray App. …
 - L49: DpaMetalCalc models thinning metallization current density, Black\'s MTF & MR…
 - L143: TUTORIAL_PLAYBOOKS ipc6012-class3-lot-acceptance covers Class 3/A coupons, IS…
@@ -510,6 +510,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1212: Res55342Calc and deepened prf55342-deep-dive tutorial cover all 12 slash shee…
 - L1333: Csam3dData covers 7 commodities, 35 modes, acoustic phase inversion, TM 2030/…
 - L1520: Lab3dCommon resolves all 7 Finder theme presets and exports shared toggle hel…
+- L1536: Pre-Cap 3D geometry clearance audit across all 7 layouts (no wire crossings, …
 ### tests/workbenches-passives.test.js (1457 lines, 12 cases)
 - L10: PrecapInspector covers 12 stages, 120 singular criteria across MIL-STD-883/75…
 - L46: PrecapInspector maps all 120 criteria 1:1 to unique .jpg plates on disk and i…
