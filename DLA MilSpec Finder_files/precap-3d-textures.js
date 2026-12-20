@@ -131,24 +131,8 @@
         g.fillStyle = M(0.45 + rnd() * 0.3);
         if (horiz) g.fillRect(vx, vy, ln, s * 0.003); else g.fillRect(vx, vy, s * 0.003, ln);
       }
-      // Peripheral I/O ring: bond pads with opened passivation windows
-      var nPad = 14;
-      for (var i = 0; i < nPad; i += 1) {
-        var t = 0.1 + (i / (nPad - 1)) * 0.8;
-        [[t, 0.075], [t, 0.925], [0.075, t], [0.925, t]].forEach(function (c) {
-          var px = c[0] * s, py = c[1] * s, pw = s * 0.042;
-          g.fillStyle = M(1);
-          g.fillRect(px - pw / 2, py - pw / 2, pw, pw);
-          if (isA) {
-            g.strokeStyle = 'rgba(40,36,56,0.9)';
-            g.lineWidth = s * 0.004;
-            g.strokeRect(px - pw / 2 + s * 0.004, py - pw / 2 + s * 0.004, pw - s * 0.008, pw - s * 0.008);
-            // probe scrub mark
-            g.fillStyle = 'rgba(120,118,110,0.55)';
-            g.fillRect(px - pw * 0.15, py - pw * 0.06, pw * 0.3, pw * 0.12);
-          }
-        });
-      }
+      // Note: real 3D recessed-passivation Al bond pads are placed at exact pair.pad
+      // coordinates in precap-3d-bonds.js so pristine bonds never look off-pad or double-padded.
       // Fiducials + die mark
       g.strokeStyle = M(0.8);
       g.lineWidth = Math.max(1, s / 500);
@@ -208,20 +192,14 @@
       // Horizontal source bus bar linking fingers near the top bond row
       g.fillStyle = isA ? '#d5dae0' : (mode === 'metal' ? '#ffffff' : '#282828');
       g.fillRect(s * 0.075, s * 0.25, s * 0.85, s * 0.16);
-      // Distinct lower-left gate bond pad + gate bus runner
-      g.fillStyle = isA ? '#d5dae0' : (mode === 'metal' ? '#ffffff' : '#262626');
-      g.fillRect(s * 0.06, s * 0.76, s * 0.14, s * 0.16);
+      // Gate distribution spine aligned to actual 3D gate bond pad (u=0.077, v=0.881)
       if (isA) {
-        g.strokeStyle = '#1f2937';
-        g.lineWidth = 3;
-        g.strokeRect(s * 0.07, s * 0.77, s * 0.12, s * 0.14);
-        // Gate distribution spine along bottom
         g.fillStyle = '#c4c9d0';
-        g.fillRect(s * 0.20, s * 0.83, s * 0.72, s * 0.022);
+        g.fillRect(s * 0.075, s * 0.87, s * 0.845, s * 0.022);
         // Etched fab mark
         g.fillStyle = 'rgba(220,226,232,0.65)';
         g.font = 'bold ' + Math.round(s * 0.036) + 'px ui-monospace, monospace';
-        g.fillText('JANS FET', s * 0.28, s * 0.89);
+        g.fillText('JANS FET', s * 0.28, s * 0.83);
       }
     }
 
@@ -338,14 +316,7 @@
         g.lineWidth = Math.max(1, s / 220);
         g.strokeRect(b[0] * s, b[1] * s, b[2] * s, b[3] * s);
       });
-      // Left/right bond pads
-      for (var pi = 0; pi < 4; pi += 1) {
-        var py = s * (0.2 + pi * 0.2);
-        [s * 0.09, s * 0.85].forEach(function (px) {
-          g.fillStyle = alC;
-          g.fillRect(px, py - s * 0.04, s * 0.06, s * 0.08);
-        });
-      }
+      // Bond pads are rendered in 3D at exact pair.pad coordinates (no misaligned texture pads).
       if (isA) {
         g.fillStyle = 'rgba(218,228,226,0.68)';
         g.font = 'bold ' + Math.round(s * 0.032) + 'px ui-monospace, monospace';
