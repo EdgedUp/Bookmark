@@ -271,6 +271,8 @@
       session.scanSteps = { lowMag: true, highMag: false, tiltAngle: false };
       session.usedPeek = false;
       session.debrief = null;
+      session.seenZones = { overview: true };
+      session.defectStepIdx = 0;
       if (renderer) {
         renderer.setUnit(session.unit);
         if (typeof webglActive !== 'undefined' && webglActive && webglRenderer) {
@@ -377,6 +379,32 @@
       if (renderer) {
         hud.appendChild(el('span', 'p3d-hud-chip is-cam', renderer.cam.mag + '× · Tilt ' + Math.round(renderer.cam.tiltDeg) + '° · Yaw ' + Math.round(renderer.cam.yawDeg) + '°'));
       }
+      if (session.seenZones) {
+        var seenCount = Object.keys(session.seenZones).length;
+        hud.appendChild(el('span', 'p3d-hud-chip', 'Coverage ' + seenCount + '/4'));
+      }
+      if (session.debrief && session.unit && session.unit.defects && session.unit.defects.length && renderer) {
+        var defs = session.unit.defects;
+        var stIdx = Math.max(0, Math.min(defs.length - 1, session.defectStepIdx || 0));
+        var prevB = el('button', 'p3d-mini-btn', '◀ Defect');
+        prevB.type = 'button';
+        prevB.addEventListener('click', function () {
+          session.defectStepIdx = (stIdx - 1 + defs.length) % defs.length;
+          var dd = defs[session.defectStepIdx];
+          renderer.focusOn(dd.worldPos, dd.idealMag || 110, dd.idealTilt || 28);
+          updateHudBar();
+        });
+        var nextB = el('button', 'p3d-mini-btn', 'Defect ' + (stIdx + 1) + '/' + defs.length + ' ▶');
+        nextB.type = 'button';
+        nextB.addEventListener('click', function () {
+          session.defectStepIdx = (stIdx + 1) % defs.length;
+          var dd = defs[session.defectStepIdx];
+          renderer.focusOn(dd.worldPos, dd.idealMag || 110, dd.idealTilt || 28);
+          updateHudBar();
+        });
+        hud.appendChild(prevB);
+        hud.appendChild(nextB);
+      }
     }
 
     container.replaceChildren();
@@ -413,6 +441,7 @@
     hudCanvas.hidden = true;
     canvasWrap.appendChild(hudCanvas);
     var lastMouseHud = null;
+    var webglPulseRaf = 0;
     canvasWrap.appendChild(canvasEl);
     stageCol.appendChild(canvasWrap);
 
@@ -622,6 +651,7 @@
       webglActive = Boolean(enable && webglRenderer);
       webglCanvas.hidden = !webglActive;
       hudCanvas.hidden = !webglActive;
+      if (!webglActive) webglCanvas.style.filter = '';
       canvasWrap.classList.toggle('is-webgl', webglActive);
       webglBtn.classList.toggle('is-active', webglActive);
       webglBtn.textContent = webglActive ? '⚡ WebGL PBR: ON' : '⚡ WebGL PBR';
@@ -693,7 +723,18 @@
     snapBtn.addEventListener('click', function () {
       if (!canvasEl) return;
       try {
-        var url = canvasEl.toDataURL('image/png');
+        var url;
+        if (webglActive && webglCanvas && hudCanvas) {
+          var outC = document.createElement('canvas');
+          outC.width = webglCanvas.width;
+          outC.height = webglCanvas.height;
+          var oCtx = outC.getContext('2d');
+          oCtx.drawImage(webglCanvas, 0, 0, outC.width, outC.height);
+          oCtx.drawImage(hudCanvas, 0, 0, outC.width, outC.height);
+          url = outC.toDataURL('image/png');
+        } else {
+          url = canvasEl.toDataURL('image/png');
+        }
         var a = document.createElement('a');
         a.href = url;
         a.download = (session.unit ? session.unit.serial : 'precap-3d') + '.png';
@@ -786,18 +827,21 @@
         ctx.clearRect(0, 0, W, H);
         var cam = renderer.cam;
 
-        // Subtle Z-Focus optical defocus cue when manually defocused away from nominal die plane (10..15)
+        // True Z-Focus optical depth-of-field blur cue when manually defocused off the nominal die/loop plane
+        var blurPx = 0;
         if (!cam.autoFocus) {
-          var dz = Math.max(0, Math.abs((cam.focusZ || 14) - 12.5) - 3.5);
+          var dz = Math.max(0, Math.abs((cam.focusZ || 14) - 12.5) - 3.0);
+          blurPx = Math.min(3.5, dz * 0.18);
           if (dz > 0) {
-            var blurAlpha = Math.min(0.28, dz * 0.014);
-            var fg = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.14, W * 0.5, H * 0.5, W * 0.62);
+            var blurAlpha = Math.min(0.24, dz * 0.012);
+            var fg = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.16, W * 0.5, H * 0.5, W * 0.62);
             fg.addColorStop(0, 'rgba(9,14,26,0)');
             fg.addColorStop(1, 'rgba(9,14,26,' + blurAlpha.toFixed(3) + ')');
             ctx.fillStyle = fg;
             ctx.fillRect(0, 0, W, H);
           }
         }
+        webglCanvas.style.filter = blurPx > 0.05 ? ('blur(' + blurPx.toFixed(2) + 'px)') : '';
 
         // Optical graticule / reticle
         var ret = cam.reticleMode || 'crosshair';
@@ -826,9 +870,16 @@
           ctx.stroke();
         }
 
-        // Calibrated scale bar (bottom-left)
-        var barPx = Math.max(40, Math.min(180, Math.round(84 * ((cam.mag || 30) / 30))));
-        var milVal = Math.max(1, Math.round((84 / barPx) * 10 * ((30 / Math.max(10, cam.mag || 30)))));
+        // Camera-calibrated scale bar (bottom-left) locked to WebGL FOV/distance
+        var pxPerW = (webglRenderer && typeof webglRenderer.getScalePxPerWorld === 'function')
+          ? webglRenderer.getScalePxPerWorld(cam) : (2.8 * ((cam.mag || 30) / 30));
+        var pxPerMil = pxPerW / 0.28; // matches caliper conversion
+        var milSteps = [1, 2, 5, 10, 20, 50];
+        var milVal = 10;
+        for (var ms = 0; ms < milSteps.length; ms += 1) {
+          if (milSteps[ms] * pxPerMil >= 52) { milVal = milSteps[ms]; break; }
+        }
+        var barPx = Math.max(40, Math.min(180, Math.round(milVal * pxPerMil)));
         var umVal = Math.round(milVal * 25.4);
         ctx.fillStyle = 'rgba(2,6,23,0.68)';
         ctx.fillRect(16, H - 36, barPx + 18, 22);
@@ -919,6 +970,31 @@
           ctx.fillText('PRISTINE REF (HOLD)', W - 148, 28);
         }
 
+        // Subtle hover-zone highlight ring before clicking to cite a defect
+        if (lastMouseHud && !cam.loupeEnabled && renderer.screenToWorldZ && typeof classifyInspectionZone === 'function' && session.unit) {
+          var hwp = renderer.screenToWorldZ(lastMouseHud.x, lastMouseHud.y, 12);
+          if (hwp && Math.abs(hwp.x) < 160 && Math.abs(hwp.y) < 140) {
+            var hz = classifyInspectionZone(session.unit, hwp);
+            if (hz && hz.label) {
+              if (!session.seenZones) session.seenZones = { overview: true };
+              if (hz.label.indexOf('Bond') !== -1 || hz.label.indexOf('Wire') !== -1) session.seenZones.bonds = true;
+              else if (hz.label.indexOf('Die') !== -1) session.seenZones.die = true;
+              else if (hz.label.indexOf('Seal') !== -1 || hz.label.indexOf('Cavity') !== -1) session.seenZones.seal = true;
+              ctx.strokeStyle = 'rgba(56,189,248,0.52)';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.arc(lastMouseHud.x, lastMouseHud.y, 14, 0, Math.PI * 2); ctx.stroke();
+              ctx.font = 'bold 9.5px system-ui, sans-serif';
+              var htw = ctx.measureText(hz.label).width + 10;
+              var hlx = Math.min(W - htw - 6, lastMouseHud.x + 16);
+              var hly = Math.max(18, lastMouseHud.y - 12);
+              ctx.fillStyle = 'rgba(2,6,23,0.72)';
+              ctx.fillRect(hlx, hly - 10, htw, 16);
+              ctx.fillStyle = '#bae6fd';
+              ctx.fillText(hz.label, hlx + 5, hly + 1);
+            }
+          }
+        }
+
         // Live 2.5x Optical Loupe sampling directly from #p3dWebglCanvas
         if (cam.loupeEnabled && lastMouseHud) {
           var lx = lastMouseHud.x, ly = lastMouseHud.y, rL = 62;
@@ -943,6 +1019,15 @@
         if (webglActive && webglRenderer && session.unit) {
           webglRenderer.render(session.unit, renderer.cam);
           drawWebglHud();
+          if (renderer.cam.revealDefects && !webglPulseRaf && root && typeof root.requestAnimationFrame === 'function') {
+            webglPulseRaf = root.requestAnimationFrame(function tickCallout() {
+              webglPulseRaf = 0;
+              if (!webglActive || !webglRenderer || !renderer || !renderer.cam.revealDefects) return;
+              webglRenderer.render(session.unit, renderer.cam);
+              drawWebglHud();
+              webglPulseRaf = root.requestAnimationFrame(tickCallout);
+            });
+          }
         }
       };
     }
@@ -988,8 +1073,55 @@
       var sy = (e.clientY - rect.top) * (LOGICAL_H / Math.max(1, rect.height));
       lastMouseHud = { x: sx, y: sy };
       renderer.setMousePos({ x: sx, y: sy });
-      if (webglActive && renderer.cam.loupeEnabled) drawWebglHud();
+      if (webglActive) drawWebglHud();
     });
+
+    // Touch / mobile navigation: 1-finger orbit, 2-finger pan + pinch-to-zoom
+    var touchState = { active: false, mode: '', lastX: 0, lastY: 0, lastDist: 0, lastMag: 30 };
+    canvasEl.addEventListener('touchstart', function (e) {
+      if (!renderer || !e.touches || !e.touches.length) return;
+      renderer.cancelAnim();
+      touchState.active = true;
+      if (e.touches.length === 1) {
+        touchState.mode = 'orbit';
+        touchState.lastX = e.touches[0].clientX;
+        touchState.lastY = e.touches[0].clientY;
+      } else {
+        touchState.mode = 'pinch';
+        var t0 = e.touches[0], t1 = e.touches[1];
+        touchState.lastX = (t0.clientX + t1.clientX) * 0.5;
+        touchState.lastY = (t0.clientY + t1.clientY) * 0.5;
+        touchState.lastDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        touchState.lastMag = renderer.cam.mag || 30;
+      }
+      e.preventDefault();
+    }, { passive: false });
+    canvasEl.addEventListener('touchmove', function (e) {
+      if (!touchState.active || !renderer || !e.touches || !e.touches.length) return;
+      if (e.touches.length === 1 && touchState.mode === 'orbit') {
+        var dx = e.touches[0].clientX - touchState.lastX;
+        var dy = e.touches[0].clientY - touchState.lastY;
+        touchState.lastX = e.touches[0].clientX;
+        touchState.lastY = e.touches[0].clientY;
+        renderer.cam.yawDeg = (renderer.cam.yawDeg + dx * 0.48) % 360;
+        renderer.cam.tiltDeg = clamp(renderer.cam.tiltDeg + dy * 0.36, 0, 70);
+      } else if (e.touches.length >= 2) {
+        var a = e.touches[0], b = e.touches[1];
+        var mx = (a.clientX + b.clientX) * 0.5, my = (a.clientY + b.clientY) * 0.5;
+        var dist = Math.max(10, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY));
+        var sc = (Math.min(LOGICAL_W, LOGICAL_H) / 310) * (renderer.cam.mag / 30);
+        renderer.cam.panX += (mx - touchState.lastX) / Math.max(0.5, sc);
+        renderer.cam.panY += (my - touchState.lastY) / Math.max(0.5, sc);
+        renderer.cam.mag = clamp(touchState.lastMag * (dist / touchState.lastDist), 10, 200);
+        touchState.lastX = mx;
+        touchState.lastY = my;
+      }
+      renderer.drawFrame();
+      updateHudBar();
+      checkScanDiscipline();
+      e.preventDefault();
+    }, { passive: false });
+    canvasEl.addEventListener('touchend', function () { touchState.active = false; touchState.mode = ''; });
 
     canvasEl.addEventListener('mouseleave', function () {
       lastMouseHud = null;

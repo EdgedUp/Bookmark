@@ -580,7 +580,8 @@
       inkSpotMat: new THREE.MeshStandardMaterial({ color: '#172554', roughness: 0.42, metalness: 0.05 }),
       hazeMat: new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.92, metalness: 0.0, transparent: true, opacity: 0.34, depthWrite: false }),
       stainMat: new THREE.MeshStandardMaterial({ color: '#b59d78', roughness: 0.94, metalness: 0.0, transparent: true, opacity: 0.22, depthWrite: false }),
-      whiskerMat: new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.22, metalness: 0.95 })
+      whiskerMat: new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.22, metalness: 0.95 }),
+      blackAlumina: new THREE.MeshPhysicalMaterial({ color: '#343840', bumpMap: tex.ceramicBumpW, bumpScale: 0.1, roughness: 0.88, metalness: 0.0, sheen: 0.06, sheenRoughness: 0.9, envMapIntensity: 0.28 })
     };
 
     // Anti-static bench mat under the package for grounding + contact shadows
@@ -628,7 +629,12 @@
 
     var unitGroup = new THREE.Group();
     scene.add(unitGroup);
+    var pristineGroup = new THREE.Group();
+    pristineGroup.visible = false;
+    scene.add(pristineGroup);
     var lastUnitKey = '';
+    var lastPristineKey = '';
+    var activePkgMat = mat.pkgBody;
 
     // Coordinate conversion: 2D engine uses (x, y, z-up); Three.js uses (x, y-up, z)
     function w2t(x, y, z) {
@@ -692,16 +698,18 @@
       return mesh;
     }
 
-    function addCavity(parent, hw, hh, depth, hasSealDefect, dMap, aMap) {
+    function addCavity(parent, hw, hh, depth, hasSealDefect, dMap, aMap, unitMeta) {
+      unitMeta = unitMeta || {};
+      var wallMat = activePkgMat || wallMat;
       dMap = dMap || {}; aMap = aMap || {};
       var wt = 16;
       var ow = hw + wt, oh = hh + wt;
       // Co-fired alumina base (multilayer: visible as a slightly larger bottom tier)
-      addSlab(parent, -ow - 2, -oh - 2, ow + 2, oh + 2, 0, 3.2, 5, 0.9, mat.pkgBody, null, true);
+      addSlab(parent, -ow - 2, -oh - 2, ow + 2, oh + 2, 0, 3.2, 5, 0.9, wallMat, null, true);
       // Gold-plated die-attach floor metallization
       addSlab(parent, -hw + 1, -hh + 1, hw - 1, hh - 1, 2.9, 3.25, 1.5, 0.12, mat.platedGold, null, false);
       // Cavity wall ring (one continuous fired-ceramic frame with soft fillets)
-      addSlab(parent, -ow, -oh, ow, oh, 3.0, depth, 4, 0.8, mat.pkgBody, [-hw, -hh, hw, hh, 1.2], true);
+      addSlab(parent, -ow, -oh, ow, oh, 3.0, depth, 4, 0.8, wallMat, [-hw, -hh, hw, hh, 1.2], true);
       // Brazed Kovar seal ring, gold plated, with braze meniscus
       var rw = 12;
       addSlab(parent, -hw - rw - 2, -hh - rw - 2, hw + rw + 2, hh + rw + 2, depth - 0.05, depth + 0.5, 3, 0.2, mat.brazeGold, [-hw - 1, -hh - 1, hw + 1, hh + 1, 1], false);
@@ -757,9 +765,27 @@
         strip.position.set(ab[0], 3.30, ab[1]);
         parent.add(strip);
       });
-      // Laser-etched part mark along front exterior ceramic wall
-      var markMesh = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(140, hw * 1.1), 16), mat.pkgMarkMat);
+      // Dynamic laser-etched part mark (serial + lotCode + commodity spec) on front ceramic wall
+      var markMatUse = mat.pkgMarkMat;
+      var dynTex = null;
+      if (unitMeta.serial || unitMeta.lotCode) {
+        var commCode = unitMeta.commodityId === 'oscillator' ? 'XO-55310'
+          : unitMeta.commodityId === 'discrete' ? 'JANS-750'
+            : unitMeta.commodityId === 'hybrid' ? 'HYB-2017' : '5962-QMLV';
+        var labelTxt = commCode + '  ' + (unitMeta.serial || 'SN-0000') + '  ' + (unitMeta.lotCode || '');
+        dynTex = makeCanvasTex(512, function (g, sz) {
+          g.clearRect(0, 0, sz, sz);
+          g.fillStyle = wallMat === mat.blackAlumina ? 'rgba(218,224,232,0.72)' : 'rgba(68,62,52,0.70)';
+          g.font = 'bold 34px ui-monospace, monospace';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(labelTxt, sz * 0.5, sz * 0.5);
+        }, 1, 1, true);
+        markMatUse = new THREE.MeshStandardMaterial({ map: dynTex, transparent: true, depthWrite: false, roughness: 0.9, metalness: 0.0 });
+      }
+      var markMesh = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(165, hw * 1.25), 16), markMatUse);
       markMesh.position.set(0, depth * 0.52, oh + 0.92);
+      if (dynTex) markMesh.userData._disposeMatTex = true;
       parent.add(markMesh);
 
       if (dMap.seal_ring_corner_crack) {
@@ -803,6 +829,12 @@
         // Noticeable ~9 deg die placement skew
         dieGrp.rotation.y = 0.16;
       }
+
+      // Soft contact AO shadow skirt anchoring die-attach fillet to the floor/substrate
+      var dieAo = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 + 12, hh * 2 + 12), mat.creviceAoMat);
+      dieAo.rotation.x = -Math.PI * 0.5;
+      dieAo.position.set(0, zBot + 0.04, 0);
+      dieGrp.add(dieAo);
 
       // Epoxy / eutectic fillet skirt beneath die
       var isStarved = Boolean(dMap.insufficient_fillet);
@@ -1068,6 +1100,11 @@
         collar.rotation.x = Math.PI * 0.5;
         collar.position.set(bx, p0.z + bR * bH * 0.82 + 0.18, by);
         parent.add(collar);
+        // Subtle tapered HAZ neck transition bridging ball chamfer into bond wire
+        var haz = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 1.08, 1.55, 14), wMat);
+        haz.position.set(bx, p0.z + bR * bH * 0.92 + 0.85, by);
+        haz.castShadow = true;
+        parent.add(haz);
       } else {
         var wScaleZ = dt.heavy_dog_ears ? 1.85 : 0.9;
         var wedge = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.65, 0.78, 16), wMat);
@@ -1386,6 +1423,11 @@
       cx = 0; cy = 0; zBase = 0;
       var hx = len * 0.5, hy = wid * 0.5;
       var capW = Math.min(6.2, len * 0.22);
+      // Soft contact AO skirt grounding MLCC beneath terminations
+      var mAo = new THREE.Mesh(new THREE.PlaneGeometry(len + 6, wid + 5), mat.creviceAoMat);
+      mAo.rotation.x = -Math.PI * 0.5;
+      mAo.position.set(0, 0.04, 0);
+      targetP.add(mAo);
       // Center BaTiO3 ceramic dielectric body recessed cleanly inside terminations (zero z-fighting)
       addSlab(targetP, cx - hx + capW - 0.6, cy - hy + 0.35, cx + hx - capW + 0.6, cy + hy - 0.35, zBase + 0.15, zBase + hCap - 0.1, 0.8, 0.35, mat.mlccBody, null, true);
       // Gold thick-film landing pads + rounded Ni/Sn end-cap terminations + concave solder fillets
@@ -1416,15 +1458,30 @@
     }
 
     function disposeGroup(g) {
-      while (g.children.length > 0) {
-        var child = g.children[0];
-        if (child.geometry && typeof child.geometry.dispose === 'function') child.geometry.dispose();
-        g.remove(child);
+      var seenGeo = typeof Set === 'function' ? new Set() : null;
+      function rec(node) {
+        while (node.children && node.children.length > 0) {
+          var child = node.children[0];
+          rec(child);
+          if (child.geometry && typeof child.geometry.dispose === 'function') {
+            if (!seenGeo || !seenGeo.has(child.geometry)) {
+              if (seenGeo) seenGeo.add(child.geometry);
+              child.geometry.dispose();
+            }
+          }
+          if (child.userData && child.userData._disposeMatTex && child.material) {
+            if (child.material.map && typeof child.material.map.dispose === 'function') child.material.map.dispose();
+            if (typeof child.material.dispose === 'function') child.material.dispose();
+          }
+          node.remove(child);
+        }
       }
+      rec(g);
     }
 
-    function rebuildUnit(unit, isPristinePeek, showCallouts) {
-      disposeGroup(unitGroup);
+    function rebuildUnit(targetGrp, unit, isPristinePeek, showCallouts) {
+      targetGrp = targetGrp || unitGroup;
+      disposeGroup(targetGrp);
       if (!unit) return;
       var dMap = Object.create(null);
       var aMap = Object.create(null);
@@ -1433,15 +1490,16 @@
         (unit.cosmeticAnomalies || []).forEach(function (a) { aMap[a.id] = a; });
       }
       var comm = unit.commodityId || 'monolithic';
+      activePkgMat = (comm === 'hybrid' && unit.hybridConfigId === 'rf_microwave_ltcc') ? mat.blackAlumina : mat.pkgBody;
       var bondOpts = {};
 
       if (comm === 'oscillator') {
-        addCavity(unitGroup, 118, 92, 26, Boolean(dMap.seal_ring_contamination), dMap, aMap);
+        addCavity(targetGrp, 118, 92, 26, Boolean(dMap.seal_ring_contamination), dMap, aMap, unit);
         // Alumina IC shelf on left half cleanly clearing all right-side posts (-20)
-        addSlab(unitGroup, -116, -90, -10, 90, 2.0, 8.0, 1.5, 0.35, mat.pkgBody, null, true);
+        addSlab(targetGrp, -116, -90, -10, 90, 2.0, 8.0, 1.5, 0.35, mat.pkgBody, null, true);
         // Die aligned to data pads (-58, 0, z=12.2, pads at ±19)
-        addDieBlock(unitGroup, -58, 0, 26, 32, 8.0, 12.0, dMap, mat.oscDieTop, aMap);
-        addMlcc(unitGroup, -58, 56, 8.0, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
+        addDieBlock(targetGrp, -58, 0, 26, 32, 8.0, 12.0, dMap, mat.oscDieTop, aMap);
+        addMlcc(targetGrp, -58, 56, 8.0, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
         bondOpts = { traceLen: 14, minX: -112, maxX: -13, minY: -84, maxY: 84 };
 
         // Slim formed Kovar/stainless spring mounting clips gripping the crystal blank
@@ -1454,15 +1512,15 @@
           { x: 71, zTop: zRight }
         ].forEach(function (cp, ci) {
           // Base solder mounting pad on gold floor
-          addSlab(unitGroup, cp.x - 6, -13, cp.x + 6, 13, 3.0, 4.1, 1.2, 0.25, mat.solder, null, false);
+          addSlab(targetGrp, cp.x - 6, -13, cp.x + 6, 13, 3.0, 4.1, 1.2, 0.25, mat.solder, null, false);
           // Slim vertical spring pedestal
-          addSlab(unitGroup, cp.x - 2.1, -9, cp.x + 2.1, 9, 3.9, cp.zTop - 2.2, 0.6, 0.25, mat.clipMetal, null, true);
+          addSlab(targetGrp, cp.x - 2.1, -9, cp.x + 2.1, 9, 3.9, cp.zTop - 2.2, 0.6, 0.25, mat.clipMetal, null, true);
           // Top clamping jaw tab gripping crystal edge + silver conductive epoxy fillet dot
           var jx = ci === 0 ? cp.x + 4.5 : cp.x - 4.5;
-          addSlab(unitGroup, Math.min(cp.x - 2.0, jx), -8.5, Math.max(cp.x + 2.0, jx), 8.5, cp.zTop - 0.1, cp.zTop + 1.0, 0.8, 0.22, mat.clipMetal, null, true);
+          addSlab(targetGrp, Math.min(cp.x - 2.0, jx), -8.5, Math.max(cp.x + 2.0, jx), 8.5, cp.zTop - 0.1, cp.zTop + 1.0, 0.8, 0.22, mat.clipMetal, null, true);
           var epDot = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.6, 20), mat.epoxy);
           epDot.position.set(ci === 0 ? cp.x + 3.2 : cp.x - 3.2, cp.zTop + 0.1, 0);
-          unitGroup.add(epDot);
+          targetGrp.add(epDot);
         });
 
         // Translucent AT-cut quartz crystal blank
@@ -1509,68 +1567,68 @@
           qChip.rotation.y = 0.5;
           qGroup.add(qChip);
         }
-        unitGroup.add(qGroup);
+        targetGrp.add(qGroup);
       } else if (comm === 'discrete') {
-        addCavity(unitGroup, 96, 86, 26, Boolean(dMap.seal_ring_contamination), dMap, aMap);
+        addCavity(targetGrp, 96, 86, 26, Boolean(dMap.seal_ring_contamination), dMap, aMap, unit);
         // Gold-plated Cu/Mo flange base inside cavity
-        addSlab(unitGroup, -94, -84, 94, 84, 2.0, 8.0, 1.5, 0.35, mat.platedGold, null, false);
+        addSlab(targetGrp, -94, -84, 94, 84, 2.0, 8.0, 1.5, 0.35, mat.platedGold, null, false);
         // Die sized to encompass all 6 source pads (-36..39, -14) AND gate pad (-44, 34) cleanly
-        addDieBlock(unitGroup, 0, 2, 52, 42, 8.0, 14.0, dMap, mat.mosfetDieTop, aMap);
+        addDieBlock(targetGrp, 0, 2, 52, 42, 8.0, 14.0, dMap, mat.mosfetDieTop, aMap);
         bondOpts = { hermeticPost: true, postBaseZ: 8.0 };
 
       } else if (comm === 'hybrid') {
-        addCavity(unitGroup, 132, 108, 28, Boolean(dMap.seal_ring_contamination), dMap, aMap);
+        addCavity(targetGrp, 132, 108, 28, Boolean(dMap.seal_ring_contamination), dMap, aMap, unit);
         // Thick-film alumina substrate top at z = 6.2 matching precap-3d-data.js post.z = 6.3
-        addSlab(unitGroup, -130, -106, 130, 106, 2.0, 6.2, 2.0, 0.35, mat.pkgBody, null, false);
+        addSlab(targetGrp, -130, -106, 130, 106, 2.0, 6.2, 2.0, 0.35, mat.pkgBody, null, false);
         // UV-normalized thick-film substrate graphic plane (gold bus, routed tracks, vias, RuO2 resistors)
         var hybTop = new THREE.Mesh(new THREE.PlaneGeometry(256, 208), mat.hybridSubstrate);
         hybTop.rotation.x = -Math.PI * 0.5;
         hybTop.position.set(0, 6.23, 0);
         hybTop.receiveShadow = true;
-        unitGroup.add(hybTop);
+        targetGrp.add(hybTop);
         if (aMap.benign_substrate_stain) {
           var sStain = new THREE.Mesh(new THREE.CylinderGeometry(18, 20, 0.05, 24), mat.stainMat);
           sStain.scale.set(1.4, 1, 0.8);
           sStain.position.set(-18, 6.26, 74);
-          unitGroup.add(sStain);
+          targetGrp.add(sStain);
         }
         if (aMap.benign_trim_kerf && !dMap.resistor_trim_overcut) {
-          addSlab(unitGroup, -106, 70, -100, 82, 6.2, 7.0, 0.5, 0.14, mat.platedGold, null, true);
-          addSlab(unitGroup, -84, 70, -78, 82, 6.2, 7.0, 0.5, 0.14, mat.platedGold, null, true);
-          addSlab(unitGroup, -100.5, 70.5, -83.5, 81.5, 6.2, 6.85, 0.4, 0.12, mat.resistorBody, null, true);
+          addSlab(targetGrp, -106, 70, -100, 82, 6.2, 7.0, 0.5, 0.14, mat.platedGold, null, true);
+          addSlab(targetGrp, -84, 70, -78, 82, 6.2, 7.0, 0.5, 0.14, mat.platedGold, null, true);
+          addSlab(targetGrp, -100.5, 70.5, -83.5, 81.5, 6.2, 6.85, 0.4, 0.12, mat.resistorBody, null, true);
           var okKerf = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 3.8), mat.laserKerf);
           okKerf.position.set(-92, 6.85, 79.4);
-          unitGroup.add(okKerf);
+          targetGrp.add(okKerf);
         }
         var hCfg = unit.hybridConfigId || 'dual_asic_mcm';
         bondOpts = { shortPad: true };
         if (hCfg === 'power_dc_dc') {
-          addDieBlock(unitGroup, -66, -24, 28, 26, 6.2, 13.5, dMap);
-          addDieBlock(unitGroup, 44, -22, 34, 26, 6.2, 13.5, {}, mat.mosfetDieTop);
-          addMlcc(unitGroup, -36, 56, 6.2, 36, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
-          addMlcc(unitGroup, 50, 56, 6.2, 32, 16, 7.5, false);
+          addDieBlock(targetGrp, -66, -24, 28, 26, 6.2, 13.5, dMap);
+          addDieBlock(targetGrp, 44, -22, 34, 26, 6.2, 13.5, {}, mat.mosfetDieTop);
+          addMlcc(targetGrp, -36, 56, 6.2, 36, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
+          addMlcc(targetGrp, 50, 56, 6.2, 32, 16, 7.5, false);
         } else if (hCfg === 'rf_microwave_ltcc') {
-          addDieBlock(unitGroup, -58, 0, 26, 24, 6.2, 12.0, dMap, mat.rfDieTop, aMap);
-          addDieBlock(unitGroup, 54, 0, 26, 24, 6.2, 12.0, {}, mat.rfDieTop, aMap);
-          addMlcc(unitGroup, 0, 68, 6.2, 28, 14, 6.5, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
+          addDieBlock(targetGrp, -58, 0, 26, 24, 6.2, 12.0, dMap, mat.rfDieTop, aMap);
+          addDieBlock(targetGrp, 54, 0, 26, 24, 6.2, 12.0, {}, mat.rfDieTop, aMap);
+          addMlcc(targetGrp, 0, 68, 6.2, 28, 14, 6.5, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
         } else if (hCfg === 'quad_sensor_afe') {
-          addDieBlock(unitGroup, -72, -30, 20, 18, 6.2, 12.0, dMap);
-          addDieBlock(unitGroup, 0, -30, 20, 18, 6.2, 12.0, {});
-          addDieBlock(unitGroup, -72, 22, 20, 18, 6.2, 12.0, {});
-          addDieBlock(unitGroup, 0, 22, 20, 18, 6.2, 12.0, {});
-          addMlcc(unitGroup, 68, 2, 6.2, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
+          addDieBlock(targetGrp, -72, -30, 20, 18, 6.2, 12.0, dMap);
+          addDieBlock(targetGrp, 0, -30, 20, 18, 6.2, 12.0, {});
+          addDieBlock(targetGrp, -72, 22, 20, 18, 6.2, 12.0, {});
+          addDieBlock(targetGrp, 0, 22, 20, 18, 6.2, 12.0, {});
+          addMlcc(targetGrp, 68, 2, 6.2, 32, 16, 7.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
         } else {
           // dual_asic_mcm (default)
-          addDieBlock(unitGroup, -56, -18, 28, 26, 6.2, 13.5, dMap);
-          addDieBlock(unitGroup, 52, -18, 29, 26, 6.2, 13.5, {});
-          addMlcc(unitGroup, 38, 56, 6.2, 34, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
-          addMlcc(unitGroup, -62, 60, 6.2, 28, 14, 7.0, false);
+          addDieBlock(targetGrp, -56, -18, 28, 26, 6.2, 13.5, dMap);
+          addDieBlock(targetGrp, 52, -18, 29, 26, 6.2, 13.5, {});
+          addMlcc(targetGrp, 38, 56, 6.2, 34, 18, 8.0, Boolean(dMap.dewetted_solder_fillet), Boolean(dMap.passive_misalign_crack), Boolean(dMap.tilted_tombstone_passive));
+          addMlcc(targetGrp, -62, 60, 6.2, 28, 14, 7.0, false);
         }
       } else {
         // Monolithic IC — single continuous bevelled shelf frame (zero corner seams!)
-        addCavity(unitGroup, 112, 112, 28, Boolean(dMap.seal_ring_contamination), dMap, aMap);
-        addSlab(unitGroup, -110, -110, 110, 110, 2.0, 10.0, 1.5, 0.35, mat.pkgBody, [-70, -70, 70, 70, 1.5], true);
-        addDieBlock(unitGroup, 0, 0, 48, 48, 2.0, 12.0, dMap, mat.dieTop, aMap);
+        addCavity(targetGrp, 112, 112, 28, Boolean(dMap.seal_ring_contamination), dMap, aMap, unit);
+        addSlab(targetGrp, -110, -110, 110, 110, 2.0, 10.0, 1.5, 0.35, mat.pkgBody, [-70, -70, 70, 70, 1.5], true);
+        addDieBlock(targetGrp, 0, 0, 48, 48, 2.0, 12.0, dMap, mat.dieTop, aMap);
         bondOpts = { traceLen: 22, minX: -108, maxX: 108, minY: -108, maxY: 108 };
       }
 
@@ -1589,11 +1647,22 @@
           WIRE_DEFECT_IDS.forEach(function (k) {
             if (dMap[k] && dMap[k].targetIdx === pair.idx) dTypes[k] = true;
           });
-          addBondWire(unitGroup, pair.pad, pair.post, 16, pair.wireType || 'au', dTypes, pair.idx, bondOpts, aMap);
+          var pPad = pair.pad;
+          if (dMap.die_rotation_misalign) {
+            var dCx = comm === 'hybrid' ? (unit.hybridConfigId === 'power_dc_dc' ? -66 : (unit.hybridConfigId === 'rf_microwave_ltcc' ? -58 : (unit.hybridConfigId === 'quad_sensor_afe' ? -72 : -56))) : (comm === 'oscillator' ? -58 : 0);
+            var dCy = comm === 'hybrid' ? (unit.hybridConfigId === 'power_dc_dc' ? -24 : (unit.hybridConfigId === 'rf_microwave_ltcc' ? 0 : (unit.hybridConfigId === 'quad_sensor_afe' ? -30 : -18))) : (comm === 'discrete' ? 2 : 0);
+            var applyRot = comm !== 'hybrid' || !pair.dieIndex;
+            if (applyRot) {
+              var rx0 = pPad.x - dCx, ry0 = pPad.y - dCy;
+              var ca = Math.cos(0.16), sa = Math.sin(0.16);
+              pPad = { x: dCx + rx0 * ca + ry0 * sa, y: dCy - rx0 * sa + ry0 * ca, z: pPad.z };
+            }
+          }
+          addBondWire(targetGrp, pPad, pair.post, 16, pair.wireType || 'au', dTypes, pair.idx, bondOpts, aMap);
         });
       }
 
-      addDefectsGlobal(unitGroup, dMap, comm);
+      addDefectsGlobal(targetGrp, dMap, comm);
 
       // 3D Defect View / debrief highlight rings around every active defect
       if (showCallouts && !isPristinePeek && unit.defects && unit.defects.length) {
@@ -1602,7 +1671,7 @@
           var cRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.72, 10, 32), mat.calloutMat);
           cRing.rotation.x = Math.PI * 0.5;
           cRing.position.set(wp.x, (wp.z || 10) + 1.8, wp.y);
-          unitGroup.add(cRing);
+          targetGrp.add(cRing);
         });
       }
     }
@@ -1618,7 +1687,7 @@
       ) : '';
       if (unitKey !== lastUnitKey) {
         lastUnitKey = unitKey;
-        rebuildUnit(unit, isPeek, showCallouts);
+        rebuildUnit(unitGroup, unit, isPeek, showCallouts);
       }
 
       // Exact 1:1 gimbal-free camera basis matching precap-3d-renderer.js project() & focusOn():
@@ -1692,11 +1761,48 @@
         var pulse = 0.85 + 0.55 * Math.sin((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.006);
         mat.calloutMat.emissiveIntensity = pulse;
       }
-      renderer.render(scene, camera);
+      if (cam.compareSplit && unit) {
+        var baseKey = unit.commodityId + '|' + (unit.hybridConfigId || '') + '|' + (unit.unitNum || unit.seed || '');
+        if (baseKey !== lastPristineKey) {
+          lastPristineKey = baseKey;
+          rebuildUnit(pristineGroup, unit, true, false);
+        }
+        var wCss = 760;
+        var hCss = 510;
+        var splitX = Math.max(1, Math.min(wCss - 1, Math.round((cam.splitRatio || 0.5) * wCss)));
+        renderer.setScissorTest(true);
+        // Left half: active unit under test
+        unitGroup.visible = true;
+        pristineGroup.visible = false;
+        renderer.setScissor(0, 0, splitX, hCss);
+        renderer.setViewport(0, 0, wCss, hCss);
+        renderer.render(scene, camera);
+        // Right half: pristine golden reference
+        unitGroup.visible = false;
+        pristineGroup.visible = true;
+        renderer.setScissor(splitX, 0, wCss - splitX, hCss);
+        renderer.setViewport(0, 0, wCss, hCss);
+        renderer.render(scene, camera);
+        renderer.setScissorTest(false);
+        unitGroup.visible = true;
+        pristineGroup.visible = false;
+      } else {
+        renderer.setScissorTest(false);
+        unitGroup.visible = true;
+        pristineGroup.visible = false;
+        renderer.render(scene, camera);
+      }
+    }
+
+    function getScalePxPerWorld(cam) {
+      var dist = 480 / Math.max(0.32, ((cam && cam.mag) || 30) / 30);
+      var worldH = 2 * dist * Math.tan((34 * Math.PI) / 360);
+      return 510 / Math.max(1, worldH);
     }
 
     function dispose() {
       disposeGroup(unitGroup);
+      disposeGroup(pristineGroup);
       benchGeo.dispose();
       ['ceramicAlbedoW', 'ceramicBumpW', 'platingW'].forEach(function (k) { if (tex[k]) tex[k].dispose(); });
       benchMat.dispose();
@@ -1712,6 +1818,7 @@
 
     return {
       render: render,
+      getScalePxPerWorld: getScalePxPerWorld,
       dispose: dispose
     };
   }
