@@ -392,7 +392,11 @@
         hud.appendChild(el('span', 'p3d-hud-chip', 'Shift ' + passCnt + '/' + session.history.length + (escCnt ? ' · ' + escCnt + ' Esc' : '')));
       }
       if (session.debrief && session.unit && session.unit.defects && session.unit.defects.length && renderer) {
-        var defs = session.unit.defects;
+        var citedSet = session.selectedDefectIds || [];
+        var defs = session.missedOnlyStep
+          ? session.unit.defects.filter(function (x) { return citedSet.indexOf(x.id) === -1; })
+          : session.unit.defects;
+        if (!defs.length) defs = session.unit.defects;
         var stIdx = Math.max(0, Math.min(defs.length - 1, session.defectStepIdx || 0));
         var prevB = el('button', 'p3d-mini-btn', '◀ Defect');
         prevB.type = 'button';
@@ -410,8 +414,16 @@
           renderer.focusOn(dd.worldPos, dd.idealMag || 110, dd.idealTilt || 28);
           updateHudBar();
         });
+        var missBtn = el('button', 'p3d-mini-btn' + (session.missedOnlyStep ? ' is-active' : ''), session.missedOnlyStep ? 'Missed Only: ON' : 'Missed Only');
+        missBtn.type = 'button';
+        missBtn.addEventListener('click', function () {
+          session.missedOnlyStep = !session.missedOnlyStep;
+          session.defectStepIdx = 0;
+          updateHudBar();
+        });
         hud.appendChild(prevB);
         hud.appendChild(nextB);
+        hud.appendChild(missBtn);
       }
     }
 
@@ -788,6 +800,16 @@
         mode: session.mode,
         score: session.score
       });
+      if (simState && simState.categoryStats) {
+        md += '\n\n## Per-Category Accuracy\n';
+        Object.keys(simState.categoryStats).forEach(function (ck) {
+          var st = simState.categoryStats[ck];
+          if (st && st.total) md += '- **' + ck + ':** ' + Math.round((st.correct / st.total) * 100) + '% (' + st.correct + '/' + st.total + ')\n';
+        });
+      }
+      if (webglActive && webglCanvas) {
+        md += '\n\n_Rendered via WebGL PBR (use Snapshot PNG button to attach viewport image)._\n';
+      }
       try {
         var blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
         var url = URL.createObjectURL(blob);
@@ -1462,11 +1484,11 @@
           updateHudBar();
           checkScanDiscipline();
         } else if (k === 't') {
-          renderer.cam.tiltDeg = 0; renderer.cam.yawDeg = 0; renderer.drawFrame(); updateHudBar(); checkScanDiscipline();
+          if (renderer.focusOn) renderer.focusOn({ x: 0, y: 0, z: 10 }, renderer.cam.mag, 0); else { renderer.cam.tiltDeg = 0; renderer.cam.yawDeg = 0; renderer.drawFrame(); } updateHudBar(); checkScanDiscipline();
         } else if (k === 'o') {
-          renderer.cam.tiltDeg = 45; renderer.cam.yawDeg = -25; renderer.drawFrame(); updateHudBar(); checkScanDiscipline();
+          if (renderer.focusOn) renderer.focusOn({ x: 0, y: 0, z: 10 }, renderer.cam.mag, 45); else { renderer.cam.tiltDeg = 45; renderer.cam.yawDeg = -25; renderer.drawFrame(); } updateHudBar(); checkScanDiscipline();
         } else if (k === 'l') {
-          renderer.cam.tiltDeg = 65; renderer.cam.yawDeg = -18; renderer.drawFrame(); updateHudBar(); checkScanDiscipline();
+          if (renderer.focusOn) renderer.focusOn({ x: 0, y: 0, z: 10 }, renderer.cam.mag, 65); else { renderer.cam.tiltDeg = 65; renderer.cam.yawDeg = -18; renderer.drawFrame(); } updateHudBar(); checkScanDiscipline();
         } else if (k === 'r') {
           renderer.resetView(); updateHudBar();
         } else if ((k === '[' || k === ']') && session.debrief && session.unit && session.unit.defects && session.unit.defects.length) {

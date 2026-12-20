@@ -255,6 +255,16 @@ test('Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Def
     assert.equal(expChecks.subVal, 'marginal');
     assert.equal(expChecks.varyChanged, true);
 
+    // Verify WebGL PBR default & HUD overlay canvases are mounted cleanly
+    const glState = await evalJs(`(() => {
+      const gl = document.getElementById('p3dWebglCanvas');
+      const hud = document.getElementById('p3dHudCanvas');
+      return { hasGl: Boolean(gl), hasHud: Boolean(hud), glHidden: gl ? gl.hidden : true, hudHidden: hud ? hud.hidden : true };
+    })()`);
+    assert.equal(glState.hasGl, true);
+    assert.equal(glState.hasHud, true);
+    assert.equal(glState.glHidden, glState.hudHidden);
+
     assert.deepEqual(runtimeErrors, [], 'Unexpected browser console/runtime errors: ' + runtimeErrors.join(' | '));
   } finally {
     if (session) await session.close();

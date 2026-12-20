@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-99b7b47d';
+const CACHE_NAME = 'dla-milspec-finder-d2769919';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -63,6 +63,7 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/mlcc-designer.js',
   './DLA%20MilSpec%20Finder_files/msl-bake-calc.js',
   './DLA%20MilSpec%20Finder_files/pdf-report.js',
+  './DLA%20MilSpec%20Finder_files/precap-3d-bonds.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-data.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-defects.js',
   './DLA%20MilSpec%20Finder_files/precap-3d-engine.js',

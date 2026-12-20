@@ -28,8 +28,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L613:#llUploadStageModal, L780:#llAiBatchModal, L907:#llBackupModal, L952:#llServerBackupsSection, L978:#llScanStatusModal, L996:#llScanModalProgressWrap
 - L1002:#llScanModalProgressFill, L1006:#llScanFallbackBox, L1064:#llDeleteConfirmModal, L1086:#llClearConfirmModal, L1110:#llDropOverlay
 
-### precap-3d-sim.html (48 lines)
-- L45:main#precap3dRoot
+### precap-3d-sim.html (49 lines)
+- L46:main#precap3dRoot
 
 ### wirebond-3d-lab.html (37 lines)
 - L34:main#wirebond3dRoot
@@ -198,12 +198,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/pin-decoder.js (1076 lines)
 - L109:compactKey, L113:stripTrailingRevision, L158:resolveGuideSpecId, L167:resolvePackageModelId, L217:formatPicofarads, L227:_decodePartOrStandardNumber, L232:findCatalogMatch
 - L1020:decodePartOrStandardNumber, L1029:summarizeDecodedPin
+### DLA MilSpec Finder_files/precap-3d-bonds.js (328 lines)
+- L10:addBondWire
 ### DLA MilSpec Finder_files/precap-3d-defects.js (180 lines)
 - L10:addJaggedCrack, L33:addDefectsGlobal
-### DLA MilSpec Finder_files/precap-3d-engine.js (2340 lines)
+### DLA MilSpec Finder_files/precap-3d-engine.js (2362 lines)
 - L26:el, L33:mountPrecap3dSim, L37:resolveGlobalThemePref, L99:applyTheme, L115:bindTopbar, L215:renderScanStepsUi, L232:checkScanDiscipline
-- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L654:setWebglMode, L810:renderZonesUi, L1212:closeDefectContextMenu
-- L1219:classifyInspectionZone, L1316:openDefectContextMenu, L1493:renderConsole
+- L246:spawnNextUnit, L292:startNewSession, L308:submitDisposition, L369:updateHudBar, L666:setWebglMode, L832:renderZonesUi, L1234:closeDefectContextMenu
+- L1241:classifyInspectionZone, L1338:openDefectContextMenu, L1515:renderConsole
 ### DLA MilSpec Finder_files/precap-3d-renderer.js (4486 lines)
 - L22:clamp, L26:degToRad, L30:shadeColor, L45:getMicroTextures, L170:playCleanroomSfx, L219:createPrecap3dRenderer, L250:getLightVec
 - L255:getViewVec, L263:getLightVec3D, L271:shadeParabolicQuad, L297:getScaleFactor, L302:project, L324:screenToWorldZ, L340:drawPoly
@@ -215,11 +217,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L10:makeCanvasTex, L25:makeSeededRand, L33:createPbrTextures, L69:drawDie, L171:drawMosfetDie, L271:drawRfDie, L317:drawOscDie
 ### DLA MilSpec Finder_files/precap-3d-webgl-vendor.js (4236 lines)
 - (no top-level named functions/exports)
-### DLA MilSpec Finder_files/precap-3d-webgl.js (1361 lines)
-- L21:isSupported, L37:makeCanvasTex, L40:createPbrTextures, L46:createStudioEnvironment, L92:createPrecapWebGLRenderer, L127:worldTex, L255:onCtxLost
-- L259:onCtxRestored, L269:w2t, L273:addBox, L286:roundRectShape, L306:addSlab, L330:addCavity, L445:addDieBlock
-- L586:addBondWire, L887:addDefectsGlobal, L893:addMlcc, L939:disposeGroup, L961:rebuildUnit, L1160:render, L1278:projectWorld
-- L1288:hitTestZone, L1320:setContextLostHandler, L1322:getScalePxPerWorld, L1328:dispose
+### DLA MilSpec Finder_files/precap-3d-webgl.js (1081 lines)
+- L21:isSupported, L38:makeCanvasTex, L41:createPbrTextures, L47:createStudioEnvironment, L93:createPrecapWebGLRenderer, L128:worldTex, L260:onCtxLost
+- L264:onCtxRestored, L274:w2t, L278:addBox, L291:roundRectShape, L311:addSlab, L335:addCavity, L450:addDieBlock
+- L591:addBondWire, L600:addDefectsGlobal, L606:addMlcc, L652:disposeGroup, L674:rebuildUnit, L875:render, L998:projectWorld
+- L1008:hitTestZone, L1040:setContextLostHandler, L1042:getScalePxPerWorld, L1048:dispose
 ### DLA MilSpec Finder_files/precap-fundamentals-ui.js (1002 lines)
 - L21:getData, L25:el, L32:svgEl, L77:makeClauseBadge, L101:renderActiveTooltip, L115:makeInstructorDrawer, L127:renderBondSimSvg
 - L210:renderPullLoopSvg, L244:renderScenarioSvg, L301:renderStandardsTab, L400:renderSimulatorsTab, L626:renderMatrixTab, L704:renderProcessTab, L802:renderInspectorTab
@@ -482,7 +484,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/precap-3d-e2e.test.js (264 lines, 1 cases)
+### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
