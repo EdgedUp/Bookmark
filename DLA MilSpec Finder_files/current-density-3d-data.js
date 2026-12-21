@@ -885,6 +885,153 @@
     }
   ];
 
+  var THINNING_SITES = [
+    {
+      id: 'none',
+      label: 'Healthy Die (Baseline)',
+      shortLabel: 'Balanced',
+      stageDesc: 'All metallization layers, vias, and bond pads meet nominal thickness across the die.',
+      impactSummary: 'Balanced current sharing across Logic, SRAM, Analog/PLL, and Output Drivers with minimal IR drop.'
+    },
+    {
+      id: 'pad_neck',
+      label: 'VDD Pad / M3 Entry Neck',
+      shortLabel: 'VDD Pad Neck',
+      stageDesc: 'Thinning at the M3 bus exiting the VDD bond pad opening (series bottleneck for the entire die).',
+      impactSummary: 'Series bottleneck: total die current must squeeze through the neck, raising IR drop and ΔT across every downstream block.'
+    },
+    {
+      id: 'trunk_step',
+      label: 'Main M3→M2 Trunk Step',
+      shortLabel: 'Trunk Step',
+      stageDesc: 'Oxide-step thinning on the central M2 power trunk feeding Logic and SRAM blocks.',
+      impactSummary: 'Local resistance spikes on the main trunk, forcing extra current through the parallel M3 bypass and Via 2 edge plugs.'
+    },
+    {
+      id: 'logic_m2',
+      label: 'Logic Core M2 Branch',
+      shortLabel: 'Logic M2',
+      stageDesc: 'Steep topography thinning inside the high-density Logic Core M2 power stripe.',
+      impactSummary: 'Logic Core voltage droops (timing risk), while parallel SRAM/Analog buses pick up a small shifted return share.'
+    },
+    {
+      id: 'sram_via',
+      label: 'SRAM Macro Via 2 Array',
+      shortLabel: 'SRAM Via 2',
+      stageDesc: 'Keyhole void / liner thinning in the Via 2 W-plug array supplying the SRAM macro.',
+      impactSummary: 'Remaining healthy edge vias absorb crowded current, sharply increasing local Joule ΔT and reducing SRAM retention margin.'
+    },
+    {
+      id: 'output_m1',
+      label: 'Output Driver M1 Return Rail',
+      shortLabel: 'VSS M1 Return',
+      stageDesc: 'Thinning/voiding on the M1 ground-return rail connecting the Output Driver bank to VSS pads.',
+      impactSummary: 'Raises ground bounce (ΔV_SS) on the return side, heating the VSS bond-pad entry and degrading noise margin chip-wide.'
+    }
+  ];
+
+  /**
+   * Computes an end-to-end full-die current, IR-drop, ΔT, J_peak, MTTF, and status map
+   * across 7 sequential/parallel stages:
+   *   VDD Bond Wires -> VDD Pad/M3 Neck -> Main M3/M2 Trunk -> [Logic M2 | SRAM Via2 | Analog] -> Output M1/VSS Return -> VSS Bond Wires.
+   */
+  function computeFullDieModel(params, baseMetrics) {
+    var p = params || {};
+    var m = baseMetrics || computeMetrics(p);
+    var metal = m.metal;
+    var site = p.fullDieThinSite || 'none';
+    var covFrac = clamp(numOr(p.stepCovPct, 36) / 100, 0.10, 1.0);
+    var voidFrac = clamp(numOr(m.effectiveVoidPct, 0) / 100, 0, 0.90);
+    var thinFactor = site === 'none' ? 1.0 : Math.max(0.08, covFrac * (1 - voidFrac * 0.65));
+    var totalI = Math.max(0.1, numOr(p.currentMa, 28) * 3.0); // Representative full-die total (3x single bus baseline)
+    var rho = metal.rhoOhmCm * Math.max(0.2, 1 + metal.tcr * (numOr(p.tempC, 110) - 25));
+    var a0 = numOr(p.a0Override, metal.a0Black || 2.0e-3);
+    var nExp = numOr(p.nOverride, metal.nExp);
+    var eaEv = numOr(p.eaOverrideEv, metal.eaEv);
+    var tAmbC = numOr(p.tempC, 110);
+    var rThOx = 1.5e-6 / 1.4; // m²·K/W sourced SiO2 barrier
+
+    // Parallel block conductance redistribution (Logic 46%, SRAM 34%, Analog/PLL 20% nominal)
+    var gLogic = 0.46 * (site === 'logic_m2' ? thinFactor : 1.0);
+    var gSram = 0.34 * (site === 'sram_via' ? Math.max(0.25, thinFactor) : 1.0);
+    var gAnalog = 0.20;
+    var gSum = Math.max(1e-6, gLogic + gSram + gAnalog);
+
+    var iLogic = totalI * (gLogic / gSum);
+    var iSram = totalI * (gSram / gSum);
+    var iAnalog = totalI * (gAnalog / gSum);
+
+    function makeStage(id, label, layer, iMa, nomWUm, nomTUm, lenUm, isThinned, limitMA) {
+      var effT = isThinned ? Math.max(0.04, nomTUm * thinFactor) : nomTUm;
+      var areaNom = nomWUm * nomTUm;
+      var areaEff = nomWUm * effT;
+      var jMA = (iMa * 1e-3) / (areaEff * 1e-8) / 1e6;
+      var jNom = (iMa * 1e-3) / (areaNom * 1e-8) / 1e6;
+      var rOhm = (rho * lenUm * 1e-4) / (areaEff * 1e-8);
+      var irMv = iMa * rOhm; // mA * Ohm = mV
+      var jAm2 = jMA * 1e10;
+      var dT = clamp((rho * 1e-2) * jAm2 * jAm2 * (effT * 1e-6) * rThOx * 0.55, 0.1, (metal.tMeltC || 660) + 120);
+      var tEffK = (tAmbC + dT) + 273.15;
+      var mttfHrs = clamp(a0 * Math.pow(Math.max(1e-4, jMA), -nExp) * Math.exp(eaEv / (KB_EV * tEffK)), 1, 1e9);
+      var ratio = jMA / Math.max(0.05, limitMA);
+      var status = (tAmbC + dT >= (metal.tMeltC || 660) || ratio > 1.55) ? 'REJECT' : (ratio > 1.0 ? 'MARGINAL' : 'PASS');
+      return {
+        id: id,
+        label: label,
+        layer: layer,
+        isThinned: isThinned,
+        iMa: iMa,
+        nomTUm: nomTUm,
+        effTUm: effT,
+        jMA: jMA,
+        jNomMA: jNom,
+        limitMA: limitMA,
+        rOhm: rOhm,
+        irMv: irMv,
+        dT: dT,
+        mttfHrs: mttfHrs,
+        status: status
+      };
+    }
+
+    var stages = [
+      makeStage('vdd_wire', 'VDD Au Bond Wires (×3)', '1 mil Au', totalI, 3 * 25.4, 19.9, 600, false, 1.2),
+      makeStage('pad_neck', 'VDD Pad / M3 Entry Neck', 'M3', totalI, 12.0, 1.40, 28, site === 'pad_neck', metal.jMaxMA),
+      makeStage('trunk_step', 'Main M3→M2 Trunk Step', 'M2/V2', totalI * 0.78, 10.0, 0.90, 45, site === 'trunk_step', metal.jMaxMA),
+      makeStage('logic_m2', 'Logic Core M2 Branch', 'M2', iLogic, 6.0, 0.90, 65, site === 'logic_m2', metal.jMaxMA),
+      makeStage('sram_via', 'SRAM Macro Via 2 Array', 'Via 2 (W)', iSram, 4.8, 1.20, 1.0, site === 'sram_via', 0.8),
+      makeStage('analog_bus', 'Analog / PLL Power Bus', 'M2/M1', iAnalog, 4.5, 0.85, 55, false, metal.jMaxMA),
+      makeStage('output_m1', 'Output Driver M1 Return', 'M1/VSS', totalI * 0.82, 10.0, 0.78, 52, site === 'output_m1', metal.jMaxMA),
+      makeStage('vss_wire', 'VSS Return Bond Wires (×3)', '1 mil Au', totalI, 3 * 25.4, 19.9, 600, false, 1.2)
+    ];
+
+    var totalIrDropMv = stages.reduce(function (acc, st) {
+      if (st.id === 'logic_m2' || st.id === 'sram_via' || st.id === 'analog_bus') return acc;
+      return acc + st.irMv;
+    }, 0) + Math.max(stages[3].irMv, stages[4].irMv, stages[5].irMv);
+
+    var worstStage = stages[0];
+    stages.forEach(function (st) {
+      if ((st.jMA / st.limitMA) > (worstStage.jMA / worstStage.limitMA)) worstStage = st;
+    });
+
+    var siteInfo = THINNING_SITES.filter(function (s) { return s.id === site; })[0] || THINNING_SITES[0];
+    var maxDT = stages.reduce(function (mx, st) { return Math.max(mx, st.dT); }, 0);
+    var minMttfHrs = stages.reduce(function (mn, st) { return Math.min(mn, st.mttfHrs); }, 1e9);
+
+    return {
+      totalDieIMa: totalI,
+      thinSite: site,
+      siteInfo: siteInfo,
+      thinFactor: thinFactor,
+      totalIrDropMv: totalIrDropMv,
+      maxDT: maxDT,
+      minMttfHrs: minMttfHrs,
+      worstStage: worstStage,
+      stages: stages
+    };
+  }
+
   return {
     METALS: METALS,
     STACK_LAYERS: STACK_LAYERS,
@@ -894,9 +1041,11 @@
     FAULT_PRESETS: FAULT_PRESETS,
     DPA_STAGE_MODES: DPA_STAGE_MODES,
     FORENSIC_CASES: FORENSIC_CASES,
+    THINNING_SITES: THINNING_SITES,
     QUIZ_QUESTIONS: QUIZ_QUESTIONS,
     getMetalById: getMetalById,
     getExampleById: getExampleById,
-    computeMetrics: computeMetrics
+    computeMetrics: computeMetrics,
+    computeFullDieModel: computeFullDieModel
   };
 }));

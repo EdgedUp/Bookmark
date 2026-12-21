@@ -1654,6 +1654,18 @@ test('CurrentDensity3dSolver v3: connectivity, convergence, mesh refinement, KCL
   ]);
   assert.equal(cal.ok, true);
   assert.ok(cal.rSquared > 0.99);
+
+  // 11. Full-Die End-to-End Metallization Model
+  assert.equal(D.THINNING_SITES.length, 6);
+  const fdBase = D.computeFullDieModel({ metalId: 'al_si', currentMa: 28, stepCovPct: 30, voidPct: 10, tempC: 110, fullDieThinSite: 'none', skipPDE: true });
+  const fdNeck = D.computeFullDieModel({ metalId: 'al_si', currentMa: 28, stepCovPct: 30, voidPct: 10, tempC: 110, fullDieThinSite: 'pad_neck', skipPDE: true });
+  const fdLogic = D.computeFullDieModel({ metalId: 'al_si', currentMa: 28, stepCovPct: 30, voidPct: 10, tempC: 110, fullDieThinSite: 'logic_m2', skipPDE: true });
+  assert.equal(fdBase.stages.length, 8);
+  assert.ok(fdNeck.totalIrDropMv > fdBase.totalIrDropMv);
+  assert.equal(fdNeck.worstStage.id, 'pad_neck');
+  const baseLogicI = fdBase.stages.find((s) => s.id === 'logic_m2').iMa;
+  const thinLogicI = fdLogic.stages.find((s) => s.id === 'logic_m2').iMa;
+  assert.ok(thinLogicI < baseLogicI, 'Thinning Logic M2 should shift parallel current away from Logic branch');
 });
 
 

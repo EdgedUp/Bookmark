@@ -42,11 +42,18 @@
     var visInit = { pkg: true, bondwire: true };
     Data.STACK_LAYERS.forEach(function (ly) { visInit[ly.id] = true; });
 
+    var initView = 'macro';
+    try {
+      var qv = new URLSearchParams(root.location ? root.location.search : '').get('view');
+      if (qv === 'fulldie' || qv === 'cross' || qv === 'macro') initView = qv;
+    } catch (_e) {}
+
     var state = {
       tab: 'tutorials',
       tutIdx: 0,
       stepIdx: 0,
-      viewMode: 'macro',
+      viewMode: initView,
+      fullDieThinSite: 'trunk_step',
       showLabels: true,
       showStreamlines: true,
       exampleId: defEx.id,
@@ -107,6 +114,13 @@
     var cam = { yawDeg: -22, tiltDeg: 66, dist: 315, panX: 0, panY: 0 };
 
     function setCamPreset(preset) {
+      if (state.viewMode === 'fulldie') {
+        if (preset === 'top') { cam.yawDeg = 0; cam.tiltDeg = 4; cam.dist = 345; cam.panX = 0; cam.panY = 0; }
+        else if (preset === 'cross') { cam.yawDeg = 0; cam.tiltDeg = 68; cam.dist = 335; cam.panX = 0; cam.panY = 2; }
+        else if (preset === 'step') { cam.yawDeg = -12; cam.tiltDeg = 52; cam.dist = 225; cam.panX = -18; cam.panY = 6; }
+        else { cam.yawDeg = -18; cam.tiltDeg = 56; cam.dist = 355; cam.panX = 0; cam.panY = 4; }
+        return;
+      }
       if (preset === 'cross') { cam.yawDeg = 0; cam.tiltDeg = 84; cam.dist = state.viewMode === 'macro' ? 305 : 235; cam.panX = 0; cam.panY = 4; }
       else if (preset === 'top') { cam.yawDeg = 0; cam.tiltDeg = 6; cam.dist = 335; cam.panX = 0; cam.panY = 0; }
       else if (preset === 'step') { cam.yawDeg = -10; cam.tiltDeg = 76; cam.dist = 195; cam.panX = 12; cam.panY = 10; }
@@ -160,16 +174,30 @@
     stageCol.appendChild(cWrap);
 
     var dock = el('div', 'cd3d-dock');
+    var fullDieBtn = el('button', 'cd3d-btn', '🧩 Full Die');
+    fullDieBtn.id = 'cd3dFullDieBtn';
+    fullDieBtn.type = 'button';
     var macroBtn = el('button', 'cd3d-btn is-active', '🔬 Die + Wirebond');
     macroBtn.id = 'cd3dMacroBtn';
     macroBtn.type = 'button';
     var crossBtn = el('button', 'cd3d-btn', '📐 DPA Cross-Section');
     crossBtn.id = 'cd3dCrossBtn';
     crossBtn.type = 'button';
+    var fullDieCardRef = null;
     function syncViewBtns() {
+      fullDieBtn.classList.toggle('is-active', state.viewMode === 'fulldie');
       macroBtn.classList.toggle('is-active', state.viewMode === 'macro');
       crossBtn.classList.toggle('is-active', state.viewMode === 'cross');
+      if (fullDieCardRef) fullDieCardRef.hidden = state.viewMode !== 'fulldie';
     }
+    fullDieBtn.addEventListener('click', function () {
+      state.viewMode = 'fulldie';
+      state.splitCompare = false;
+      splitBtn.classList.remove('is-active');
+      splitWrap.hidden = true;
+      syncViewBtns(); setCamPreset('iso');
+      updateLiveOnly();
+    });
     macroBtn.addEventListener('click', function () {
       state.viewMode = 'macro'; state.cutPct = 68; cutSlider.value = '68';
       syncViewBtns(); setCamPreset('iso');
@@ -178,8 +206,10 @@
       state.viewMode = 'cross'; state.cutPct = 50; cutSlider.value = '50';
       syncViewBtns(); setCamPreset('cross');
     });
+    dock.appendChild(fullDieBtn);
     dock.appendChild(macroBtn);
     dock.appendChild(crossBtn);
+    syncViewBtns();
 
     [
       { id: 'iso', lbl: 'Iso' },
@@ -349,6 +379,128 @@
     }
     stageCol.appendChild(layerStrip);
 
+    // Full-Die End-to-End Thinning Site & Impact Card (shown in Full Die view)
+    var fullDieCard = el('div', 'cd3d-prep-card');
+    fullDieCard.id = 'cd3dFullDieCard';
+    fullDieCard.hidden = state.viewMode !== 'fulldie';
+    fullDieCardRef = fullDieCard;
+    var fdHead = el('div', 'cd3d-cross-head');
+    fdHead.appendChild(el('span', null, 'Full-Die End-to-End Metallization Loop & Thinning Impact'));
+    var fdInspectBtn = el('button', 'cd3d-pill is-active', '📐 Inspect Step in DPA');
+    fdInspectBtn.type = 'button';
+    fdInspectBtn.addEventListener('click', function () {
+      state.viewMode = 'cross';
+      state.cutPct = 50;
+      cutSlider.value = '50';
+      syncViewBtns();
+      setCamPreset('cross');
+      updateLiveOnly();
+    });
+    fdHead.appendChild(fdInspectBtn);
+    fullDieCard.appendChild(fdHead);
+
+    var fdSiteBar = el('div', 'cd3d-fa-bar');
+    fdSiteBar.appendChild(el('small', null, 'THINNING SITE:'));
+    var fdSiteBtns = {};
+    (Data.THINNING_SITES || []).forEach(function (siteItem) {
+      var sb = el('button', 'cd3d-pill' + (state.fullDieThinSite === siteItem.id ? ' is-active' : ''), siteItem.shortLabel);
+      sb.type = 'button';
+      sb.title = siteItem.stageDesc;
+      sb.addEventListener('click', function () {
+        state.fullDieThinSite = siteItem.id;
+        Object.keys(fdSiteBtns).forEach(function (k) { fdSiteBtns[k].classList.toggle('is-active', k === siteItem.id); });
+        updateLiveOnly();
+      });
+      fdSiteBtns[siteItem.id] = sb;
+      fdSiteBar.appendChild(sb);
+    });
+    fullDieCard.appendChild(fdSiteBar);
+
+    var fdSummary = el('div', 'cd3d-note', '');
+    fdSummary.id = 'cd3dFullDieSummary';
+    fullDieCard.appendChild(fdSummary);
+
+    var fdMetrics = el('div', 'cd3d-metrics');
+    fdMetrics.id = 'cd3dFullDieMetrics';
+    fdMetrics.style.marginTop = '6px';
+    fdMetrics.style.gridTemplateColumns = 'repeat(5, minmax(0, 1fr))';
+    fullDieCard.appendChild(fdMetrics);
+
+    var fdTableWrap = el('div', null);
+    fdTableWrap.style.overflowX = 'auto';
+    fdTableWrap.style.marginTop = '6px';
+    var fdTable = el('table', null);
+    fdTable.style.width = '100%';
+    fdTable.style.borderCollapse = 'collapse';
+    fdTable.style.fontSize = '0.72rem';
+    fdTable.style.fontFamily = 'ui-monospace, monospace';
+    fdTableWrap.appendChild(fdTable);
+    fullDieCard.appendChild(fdTableWrap);
+    stageCol.appendChild(fullDieCard);
+
+    function updateFullDieCard(m) {
+      if (!fullDieCard || typeof Data.computeFullDieModel !== 'function') return;
+      fullDieCard.hidden = state.viewMode !== 'fulldie';
+      if (fullDieCard.hidden) return;
+      var fd = Data.computeFullDieModel(state, m);
+      fdSummary.textContent = fd.siteInfo.label + ': ' + fd.siteInfo.impactSummary;
+      fdMetrics.replaceChildren();
+      [
+        ['Total Die I', fd.totalDieIMa.toFixed(1) + ' mA'],
+        ['Total IR Drop', fd.totalIrDropMv.toFixed(0) + ' mV'],
+        ['Peak ΔT', '+' + fd.maxDT.toFixed(1) + ' °C'],
+        ['Min MTTF', fd.minMttfHrs >= 1e6 ? (fd.minMttfHrs / 1e6).toFixed(1) + 'M hr' : Math.round(fd.minMttfHrs).toLocaleString() + ' hr'],
+        ['Bottleneck', fd.worstStage.label.split(' ')[0] + ' (' + fd.worstStage.status + ')']
+      ].forEach(function (kv) {
+        var bx = el('div', 'cd3d-metric');
+        bx.appendChild(el('small', null, kv[0]));
+        bx.appendChild(el('strong', null, kv[1]));
+        fdMetrics.appendChild(bx);
+      });
+      fdTable.replaceChildren();
+      var thead = document.createElement('thead');
+      var hr = document.createElement('tr');
+      ['Stage', 'I (mA)', 't_eff (µm)', 'J (MA/cm²)', 'IR (mV)', 'ΔT (°C)', 'MTTF', 'Status'].forEach(function (h) {
+        var th = el('th', null, h);
+        th.style.textAlign = h === 'Stage' ? 'left' : 'right';
+        th.style.padding = '3px 5px';
+        th.style.borderBottom = '1px solid rgba(148,163,184,0.28)';
+        th.style.color = '#94a3b8';
+        hr.appendChild(th);
+      });
+      thead.appendChild(hr);
+      fdTable.appendChild(thead);
+      var tbody = document.createElement('tbody');
+      fd.stages.forEach(function (st) {
+        var tr = document.createElement('tr');
+        if (st.isThinned) tr.style.background = 'rgba(251,113,133,0.14)';
+        var mttfTxt = st.mttfHrs >= 1e6 ? (st.mttfHrs / 1e6).toFixed(1) + 'M' : (st.mttfHrs >= 1e3 ? (st.mttfHrs / 1e3).toFixed(1) + 'k' : Math.round(st.mttfHrs));
+        var vals = [
+          st.label + (st.isThinned ? ' ★' : ''),
+          st.iMa.toFixed(1),
+          st.effTUm.toFixed(2),
+          st.jMA.toFixed(2),
+          st.irMv.toFixed(1),
+          '+' + st.dT.toFixed(1),
+          mttfTxt + 'h',
+          st.status
+        ];
+        vals.forEach(function (v, vi) {
+          var td = el('td', null, v);
+          td.style.textAlign = vi === 0 ? 'left' : 'right';
+          td.style.padding = '3px 5px';
+          td.style.borderBottom = '1px solid rgba(148,163,184,0.12)';
+          if (vi === 7) {
+            td.style.fontWeight = '700';
+            td.style.color = st.status === 'PASS' ? '#34d399' : (st.status === 'MARGINAL' ? '#fbbf24' : '#fb7185');
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      fdTable.appendChild(tbody);
+    }
+
     // Upgraded SEM / DPA Cross-Section Schematic Inset with FA Imaging Modes & Virtual Calipers
     var crossCard = el('div', 'cd3d-cross-card');
     var crossHead = el('div', 'cd3d-cross-head');
@@ -481,10 +633,12 @@
       ctx.clearRect(0, 0, W, H);
 
       // View mode badge (top-left)
-      var modeTxt = (state.viewMode === 'macro' ? 'FULL DIE + WIREBOND CUTAWAY' : 'DPA CROSS-SECTION VIEW') +
+      var modeTxt = (state.viewMode === 'fulldie'
+        ? 'FULL DIE END-TO-END POWER LOOP'
+        : (state.viewMode === 'macro' ? 'FULL DIE + WIREBOND CUTAWAY' : 'DPA CROSS-SECTION VIEW')) +
         (state.heatMode === 'thermal' ? '  ·  THERMAL ΔT' : '');
       ctx.fillStyle = 'rgba(2,6,23,0.74)';
-      ctx.fillRect(12, 12, state.heatMode === 'thermal' ? 286 : 204, 20);
+      ctx.fillRect(12, 12, state.heatMode === 'thermal' ? 304 : 226, 20);
       ctx.fillStyle = state.heatMode === 'thermal' ? '#fde047' : '#bae6fd';
       ctx.font = 'bold 10px ui-monospace, monospace';
       ctx.fillText(modeTxt, 20, 26);
@@ -1459,6 +1613,7 @@
       }
       updateHud(m);
       updateProbeCard(m);
+      updateFullDieCard(m);
       drawCrossSection(m);
     }
 
@@ -1481,6 +1636,7 @@
       var m = Data.computeMetrics(state);
       updateHud(m);
       updateProbeCard(m);
+      updateFullDieCard(m);
       drawCrossSection(m);
       var mg = document.getElementById('cd3dMetricsGrid');
       if (mg) {

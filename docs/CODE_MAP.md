@@ -89,20 +89,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (1675 lines)
-- L16:el, L23:init, L109:setCamPreset, L116:applyExample, L169:syncViewBtns, L345:syncLayerPills, L432:statusClass
-- L436:updateProbeCard, L477:drawHudOverlay, L589:drawCrossSection, L790:updateHud, L811:addSlider, L829:renderConsole, L1465:applyTutStep
-- L1480:updateLiveOnly, L1659:frame
+### DLA MilSpec Finder_files/current-density-3d-engine.js (1831 lines)
+- L16:el, L23:init, L116:setCamPreset, L130:applyExample, L187:syncViewBtns, L375:syncLayerPills, L441:updateFullDieCard
+- L584:statusClass, L588:updateProbeCard, L629:drawHudOverlay, L743:drawCrossSection, L944:updateHud, L965:addSlider, L983:renderConsole
+- L1620:applyTutStep, L1635:updateLiveOnly, L1815:frame
 ### DLA MilSpec Finder_files/current-density-3d-solver.js (1103 lines)
 - L37:clamp, L42:numOr, L48:seededRand, L57:boxMuller, L67:checkConnectivity, L73:isConductive, L115:computeWaveform
 - L156:computeBlech, L177:solveLinearDense, L221:solveResistiveNetwork, L269:addR, L336:solveKorhonen1D, L402:buildKorhonenResult, L451:solve2DElectroThermal
 - L814:fitDistributions, L862:normCdf, L875:runMonteCarlo, L980:solveInverseDesign, L982:lifeAt, L1052:calibrateBlack
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (928 lines)
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (1268 lines)
 - L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
 - L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createMetalGrainBump, L189:createDieTopTexture, L233:createRenderer
-- L318:trackMat, L319:trackTex, L320:clearGroup, L328:addLayerGroup, L335:box, L345:buildConformalShape, L365:buildStack
-- L739:applyExplodeAndVis, L750:layerY, L755:updateParticles, L802:applyCam, L817:buildKeyFor, L830:render, L871:projectWorld
-- L877:getLabelAnchors, L894:hitTestAnchor, L908:dispose
+- L321:trackMat, L322:trackTex, L323:clearGroup, L331:addLayerGroup, L338:box, L348:buildConformalShape, L368:buildFullDie
+- L629:buildStack, L1010:applyExplodeAndVis, L1027:layerY, L1032:updateParticles, L1130:applyCam, L1145:buildKeyFor, L1158:render
+- L1199:projectWorld, L1205:getLabelAnchors, L1234:hitTestAnchor, L1248:dispose
 ### DLA MilSpec Finder_files/current-density-3d-worker.js (148 lines)
 - L35:ensureWorker, L92:runMainThread, L115:runTask, L130:terminate
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
@@ -507,7 +507,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
-### tests/workbenches-labs-calcs.test.js (1660 lines, 24 cases)
+### tests/workbenches-labs-calcs.test.js (1672 lines, 24 cases)
 - L10: TUTORIAL_PLAYBOOKS magnetics-981-27 includes 1-to-1 delta matrix, X-ray App. …
 - L49: DpaMetalCalc models thinning metallization current density, Black\'s MTF & MR…
 - L143: TUTORIAL_PLAYBOOKS ipc6012-class3-lot-acceptance covers Class 3/A coupons, IS…
