@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-cc72666d';
+const CACHE_NAME = 'dla-milspec-finder-1e06d045';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -52,6 +52,7 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/current-density-3d-lab.css',
   './DLA%20MilSpec%20Finder_files/current-density-3d-solver.js',
   './DLA%20MilSpec%20Finder_files/current-density-3d-webgl.js',
+  './DLA%20MilSpec%20Finder_files/current-density-3d-worker.js',
   './DLA%20MilSpec%20Finder_files/dpa-metal-calc.js',
   './DLA%20MilSpec%20Finder_files/esd-sim.js',
   './DLA%20MilSpec%20Finder_files/fa-diagnostics.js',

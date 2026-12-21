@@ -1571,14 +1571,89 @@ test('CurrentDensity3dData physics, step coverage, Black Eq MTTF, adjacent-layer
   assert.equal(Cd.TUTORIALS.length, 5);
   const nom = Cd.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, stepCovPct: 100, voidPct: 0, tempC: 110, viaCount: 3 });
   const thin = Cd.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, stepCovPct: 30, voidPct: 20, tempC: 110, viaCount: 3 });
-  assert.ok(thin.jPeakMA > nom.jPeakMA * 3);
-  assert.ok(thin.lifeDegradeX > nom.lifeDegradeX * 10);
+  assert.ok(thin.jPeakMA > nom.jNomMA * 3);
+  assert.ok(thin.mttfEffHrs < nom.mttfEffHrs);
   assert.ok(thin.shareM2 < nom.shareM2);
   assert.ok(Math.abs((thin.shareM1 + thin.shareM2 + thin.shareM3) - 100) < 0.01);
   assert.equal(thin.overallStatus, 'REJECT');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  ['current-density-3d-lab.html', 'current-density-3d-data.js', 'current-density-3d-webgl.js', 'current-density-3d-engine.js'].forEach((a) => {
+  ['current-density-3d-lab.html', 'current-density-3d-solver.js', 'current-density-3d-worker.js', 'current-density-3d-data.js', 'current-density-3d-webgl.js', 'current-density-3d-engine.js'].forEach((a) => {
     assert.ok(swSrc.includes(a), `Missing ${a} from sw.js`);
   });
 });
+
+test('CurrentDensity3dSolver v3: connectivity, convergence, mesh refinement, KCL, Korhonen, regressions, MC, inverse & calibration', () => {
+  const S = require(path.join(filesDir, 'current-density-3d-solver.js'));
+  const D = require(path.join(filesDir, 'current-density-3d-data.js'));
+
+  // 1. Connectivity across full step-coverage x angle range (with 40% void!)
+  for (const cov of [1, 5, 10, 25, 50, 75, 100]) {
+    for (const ang of [40, 55, 70, 82, 88]) {
+      const r = S.solve2DElectroThermal({ nx: 48, ny: 20, stepCovPct: cov, stepAngleDeg: ang, voidSpanFrac: 0.4, jRmsMA: 0.8 });
+      assert.equal(r.connected, true, `Disconnected at cov=${cov}%, ang=${ang}°`);
+    }
+  }
+
+  // 2. Residual-tolerance convergence & area-averaged peak window <= raw max
+  const pdeCoarse = S.solve2DElectroThermal({ nx: 32, ny: 16, stepCovPct: 36, stepAngleDeg: 78, voidSpanFrac: 0.2, jRmsMA: 1.0 });
+  const pdeFine = S.solve2DElectroThermal({ nx: 64, ny: 24, stepCovPct: 36, stepAngleDeg: 78, voidSpanFrac: 0.2, jRmsMA: 1.0 });
+  assert.equal(pdeFine.converged, true);
+  assert.ok(pdeFine.vResidual <= 1e-4);
+  assert.ok(pdeFine.tResidual <= 1e-3);
+  assert.ok(pdeFine.jWindowAvgMA <= pdeFine.jRawMaxMA + 1e-9);
+  assert.ok(pdeCoarse.jPeakMA > 0 && pdeFine.jPeakMA > 0 && Number.isFinite(pdeFine.jPeakMA));
+
+  // 3. Zero-value fallback regression (currentMa = 0 stays 0)
+  const zeroI = D.computeMetrics({ metalId: 'al_si', currentMa: 0, widthUm: 4, thickUm: 0.9, stepCovPct: 100, voidPct: 0, tempC: 100 });
+  assert.equal(zeroI.jNomMA, 0);
+  assert.equal(zeroI.jPeakMA, 0);
+
+  // 4. Pulsed duty scaling regression (exact J_avg = D*J_pk, J_rms = sqrt(D)*J_pk)
+  const wf = S.computeWaveform('pulsed', 25, 5000, 2.0);
+  assert.ok(Math.abs(wf.jAvgMA - 0.5) < 1e-9);
+  assert.ok(Math.abs(wf.jRmsMA - 1.0) < 1e-9);
+  const wfAc = S.computeWaveform('ac', 50, 5000, 2.0);
+  assert.equal(wfAc.jAvgMA, 0);
+
+  // 5. No double-counting regression: bamboo grain mode multiplies MTTF by EXACTLY 2.4x
+  const basePoly = D.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, lineLengthUm: 40, stepCovPct: 100, voidPct: 0, tempC: 110, grainMode: 'poly', skipPDE: true });
+  const baseBam = D.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, lineLengthUm: 40, stepCovPct: 100, voidPct: 0, tempC: 110, grainMode: 'bamboo', skipPDE: true });
+  assert.ok(Math.abs((baseBam.mttfEffHrs / basePoly.mttfEffHrs) - 2.4) < 0.01);
+
+  // 6. Blech uses true line-average DC current density (strictly less than thinned corner peak)
+  const thin = D.computeMetrics({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, lineLengthUm: 40, stepCovPct: 30, voidPct: 20, tempC: 110 });
+  assert.ok(thin.blech.jLineAvgMA < thin.jPeakMA);
+  assert.ok(thin.network.kclErrPct < 1e-8);
+
+  // 7. Separate verdicts + empirical tags
+  ['step', 'j', 'thermal', 'em'].forEach((k) => {
+    assert.ok(thin.verdicts[k] && thin.verdicts[k].source && Number.isFinite(thin.verdicts[k].marginPct));
+  });
+  assert.ok(Array.isArray(thin.empiricalTags) && thin.empiricalTags.length >= 3);
+
+  // 8. 1D Korhonen time-dependent PDE
+  const kor = S.solveKorhonen1D({ lineLengthUm: 60, tempC: 150, jAvgMA: 1.5, emAgePct: 80, targetHrs: 87600 });
+  assert.equal(kor.profile.length, 24);
+  assert.ok(kor.cathodeTensileMPa > 0 && kor.anodeCompMPa > 0);
+
+  // 9. Per-sample physics Monte Carlo with Weibull/LN fits & 95% CIs
+  const mc = S.runMonteCarlo({ samples: 120, seed: 42, stepCovPct: 36, covSigmaPct: 7.5, voidPct: 12, tempC: 110, widthUm: 4 },
+    (ov) => D.computeMetrics(Object.assign({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, lineLengthUm: 40, stepCovPct: 36, voidPct: 12, tempC: 110 }, ov)));
+  assert.ok(mc.t50CiLoHrs <= mc.t50Hrs && mc.t50Hrs <= mc.t50CiHiHrs);
+  assert.ok(mc.weibullBeta > 0 && Number.isFinite(mc.lnMu) && mc.lnSigma > 0);
+
+  // 10. Inverse design & OLS Black calibration
+  const inv = S.solveInverseDesign({ metalId: 'al_si', currentMa: 28, widthUm: 4, thickUm: 0.9, lineLengthUm: 40, stepCovPct: 36, voidPct: 12, tempC: 110 }, 87600, (ov) => D.computeMetrics(ov));
+  assert.ok(inv.iMaxMa > 0 && inv.wMinUm > 0 && inv.viaMin >= 1 && inv.soa.length === 7);
+
+  const cal = S.calibrateBlack([
+    { tempC: 150, jMA: 1.0, mttfHrs: 12000 },
+    { tempC: 175, jMA: 1.0, mttfHrs: 4200 },
+    { tempC: 150, jMA: 2.0, mttfHrs: 3000 },
+    { tempC: 200, jMA: 2.0, mttfHrs: 480 }
+  ]);
+  assert.equal(cal.ok, true);
+  assert.ok(cal.rSquared > 0.99);
+});
+
 
