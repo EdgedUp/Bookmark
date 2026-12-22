@@ -55,6 +55,7 @@
       viewMode: initView,
       fullDieThinSite: 'trunk_step',
       semPeelPct: 100,
+      semBlendPct: 0,
       dielectricOpacity: 0.28,
       semCut: { u1: 0.12, v1: 0.32, u2: 0.88, v2: 0.32 },
       showLabels: true,
@@ -93,6 +94,7 @@
       faZoom: 1,
       debugScenarioId: '',
       debugReveal: false,
+      debugSteps: { obirch: false, cut: false, calipers: false },
       dpaStage: 'intact',
       polishBevelDeg: 0,
       selectedProbe: null,
@@ -222,6 +224,7 @@
     crossBtn.type = 'button';
     var fullDieCardRef = null;
     var peelWrapRef = null;
+    var blendWrapRef = null;
     var glassWrapRef = null;
     function syncViewBtns() {
       fullDieBtn.classList.toggle('is-active', state.viewMode === 'fulldie');
@@ -230,6 +233,7 @@
       crossBtn.classList.toggle('is-active', state.viewMode === 'cross');
       if (fullDieCardRef) fullDieCardRef.hidden = state.viewMode !== 'fulldie';
       if (peelWrapRef) peelWrapRef.hidden = (state.viewMode !== 'sem' && state.viewMode !== 'fulldie');
+      if (blendWrapRef) blendWrapRef.hidden = state.viewMode !== 'sem';
       if (glassWrapRef) glassWrapRef.hidden = state.viewMode !== 'fulldie';
     }
     fullDieBtn.addEventListener('click', function () {
@@ -271,6 +275,17 @@
     peelWrap.appendChild(peelSlider);
     peelWrapRef = peelWrap;
     dock.appendChild(peelWrap);
+    var blendWrap = el('label', 'cd3d-slider-grp');
+    blendWrap.id = 'cd3dBlendWrap';
+    blendWrap.title = 'Blend 0% Realistic SE SEM micrograph ↔ 100% Educational Current Map';
+    blendWrap.appendChild(el('span', null, 'Map'));
+    var blendSlider = document.createElement('input');
+    blendSlider.id = 'cd3dBlendSlider';
+    blendSlider.type = 'range'; blendSlider.min = '0'; blendSlider.max = '100'; blendSlider.value = String(state.semBlendPct || 0);
+    blendSlider.addEventListener('input', function () { state.semBlendPct = Number(blendSlider.value); });
+    blendWrap.appendChild(blendSlider);
+    blendWrapRef = blendWrap;
+    dock.appendChild(blendWrap);
     var glassWrap = el('label', 'cd3d-slider-grp');
     glassWrap.id = 'cd3dGlassWrap';
     glassWrap.title = 'Adjust SiO2/SiN dielectric opacity (0% = full etch back to bare metal)';
@@ -475,7 +490,10 @@
     var cutSlider = document.createElement('input');
     cutSlider.id = 'cd3dCutSlider';
     cutSlider.type = 'range'; cutSlider.min = '22'; cutSlider.max = '100'; cutSlider.value = String(state.cutPct);
-    cutSlider.addEventListener('input', function () { state.cutPct = Number(cutSlider.value); });
+    cutSlider.addEventListener('input', function () {
+      state.cutPct = Number(cutSlider.value);
+      if (state.debugSteps) state.debugSteps.cut = true;
+    });
     cutWrap.appendChild(cutSlider);
     dock.appendChild(cutWrap);
     dock.appendChild(splitWrap);
@@ -612,7 +630,10 @@
         var tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.title = 'Hover to isolate in 3D · Click to zoom camera to ' + st.label;
-        if (st.isThinned && !hideTruth) tr.style.background = 'rgba(251,113,133,0.14)';
+        if (st.isThinned && !hideTruth) {
+          tr.style.background = 'rgba(251,113,133,0.14)';
+          tr.style.borderLeft = st.status === 'REJECT' ? '3px solid #fb7185' : '3px solid #fbbf24';
+        }
         if (state.highlightStageId === st.id) tr.style.background = 'rgba(253,224,71,0.18)';
         tr.addEventListener('mouseenter', function () { state.highlightStageId = st.id; });
         tr.addEventListener('mouseleave', function () { if (state.highlightStageId === st.id) state.highlightStageId = ''; });
@@ -634,7 +655,8 @@
         vals.forEach(function (v, vi) {
           var td = el('td', null, v);
           td.style.textAlign = vi === 0 ? 'left' : 'right';
-          td.style.padding = '3px 5px';
+          td.style.padding = '3px 6px';
+          td.style.fontVariantNumeric = 'tabular-nums';
           td.style.borderBottom = '1px solid rgba(148,163,184,0.12)';
           if (vi === 7) {
             td.style.fontWeight = '700';
@@ -665,6 +687,7 @@
       fb.type = 'button';
       fb.addEventListener('click', function () {
         state.faMode = fm.id;
+        if (fm.id === 'obirch' && state.debugSteps) state.debugSteps.obirch = true;
         Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === fm.id); });
         drawCrossSection(Data.computeMetrics(state));
       });
@@ -675,8 +698,10 @@
     calBtn.type = 'button';
     calBtn.addEventListener('click', function () {
       state.showCalipers = !state.showCalipers;
+      if (state.showCalipers && state.debugSteps) state.debugSteps.calipers = true;
       calBtn.classList.toggle('is-active', state.showCalipers);
       drawCrossSection(Data.computeMetrics(state));
+      if (state.debugScenarioId) renderConsole();
     });
     faBar.appendChild(calBtn);
     var faZoomBtns = {};
@@ -698,13 +723,25 @@
     crossCanvas.width = 740;
     crossCanvas.height = 195;
 
-    // Draggable virtual caliper handles on crossCanvas
+    // Draggable virtual caliper handles + clickable OBIRCH hotspot → jump to stage in 3D
     var calDrag = null;
     crossCanvas.addEventListener('mousedown', function (e) {
-      if (!state.showCalipers) return;
       var rect = crossCanvas.getBoundingClientRect();
       var cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * crossCanvas.width;
       var cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * crossCanvas.height;
+      if (state.faMode === 'obirch' && !state.showCalipers) {
+        // Clicking the glowing thermal hotspot jumps directly to the bottleneck stage in Full Die 3D
+        if (Math.hypot(cx - 210, cy - 118) < 90 || Math.hypot(cx - 370, cy - 108) < 90) {
+          var targetStage = state.fullDieThinSite && state.fullDieThinSite !== 'none' ? state.fullDieThinSite : 'trunk_step';
+          state.viewMode = 'fulldie';
+          state.highlightStageId = targetStage;
+          syncViewBtns();
+          focusStageIn3D(targetStage);
+          updateLiveOnly();
+          return;
+        }
+      }
+      if (!state.showCalipers) return;
       if (cx < 145) {
         calDrag = Math.abs(cy - state.calipers.nomTop) < Math.abs(cy - state.calipers.nomBot) ? 'nomTop' : 'nomBot';
       } else {
@@ -909,28 +946,63 @@
       ctx.fillStyle = '#94a3b8';
       ctx.fillText('Cut: ' + Math.round(state.cutPct) + '%  ·  α=' + Math.round(state.stepAngleDeg) + '°  ·  EM ' + Math.round(state.emAgePct) + '%', bx, by + 20);
 
-      // Projected 3D layer callout labels
+      // Projected 3D layer callout labels with smart margin-stacked collision-avoidance & leader lines
       if (state.showLabels && glRenderer && typeof glRenderer.getLabelAnchors === 'function') {
         var anchors = glRenderer.getLabelAnchors(state);
+        var hlId = state.highlightStageId || '';
+        ctx.font = 'bold 9.5px system-ui, sans-serif';
+        var leftItems = [], rightItems = [];
         anchors.forEach(function (a) {
           var p = glRenderer.projectWorld(a.x, a.y, a.z, W, H);
-          if (!p || p.z < -1 || p.z > 1 || p.x < 10 || p.x > W - 10 || p.y < 14 || p.y > H - 46) return;
-          ctx.font = 'bold 9.5px system-ui, sans-serif';
-          var tw = ctx.measureText(a.text).width + 10;
-          var lx = Math.max(8, Math.min(W - tw - 8, p.x + 12));
-          var ly = Math.max(16, Math.min(H - 52, p.y));
-          ctx.strokeStyle = state.selectedProbe === a.id ? '#fde047' : 'rgba(186,230,253,0.55)';
-          ctx.lineWidth = state.selectedProbe === a.id ? 1.8 : 1;
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(lx, ly); ctx.stroke();
-          ctx.fillStyle = a.id === 'm2' ? (GL && GL.heatColor ? GL.heatColor(m.jRatio, state.heatMode) : '#fb7185') : (state.selectedProbe === a.id ? '#fde047' : '#38bdf8');
-          ctx.beginPath(); ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = 'rgba(2,6,23,0.78)';
-          ctx.fillRect(lx, ly - 8, tw, 15);
-          ctx.strokeStyle = state.selectedProbe === a.id ? '#fde047' : 'rgba(148,163,184,0.4)';
-          ctx.strokeRect(lx, ly - 8, tw, 15);
-          ctx.fillStyle = '#e2e8f0';
-          ctx.fillText(a.text, lx + 5, ly + 2.5);
+          if (!p || p.z < -1 || p.z > 1 || p.x < 6 || p.x > W - 6 || p.y < 10 || p.y > H - 40) return;
+          var item = { a: a, p: p, tw: ctx.measureText(a.text).width + 12, ly: p.y };
+          if (p.x < W * 0.48) leftItems.push(item);
+          else rightItems.push(item);
         });
+        function stackSide(list, yMin, yMax) {
+          list.sort(function (u, v) { return u.p.y - v.p.y; });
+          var minGap = 21;
+          for (var i = 0; i < list.length; i += 1) {
+            list[i].ly = Math.max(yMin + i * minGap, Math.min(yMax, list[i].p.y));
+            if (i > 0 && list[i].ly - list[i - 1].ly < minGap) list[i].ly = list[i - 1].ly + minGap;
+          }
+          for (var j = list.length - 1; j >= 0; j -= 1) {
+            if (list[j].ly > yMax) list[j].ly = yMax;
+            if (j < list.length - 1 && list[j + 1].ly - list[j].ly < minGap) list[j].ly = list[j + 1].ly - minGap;
+          }
+        }
+        stackSide(leftItems, 52, H - 78);
+        stackSide(rightItems, 44, H - 56);
+        function drawStack(list, isLeft) {
+          list.forEach(function (it) {
+            var a = it.a, p = it.p, tw = it.tw, ly = it.ly;
+            var isSel = state.selectedProbe === a.id || (hlId && hlId === a.id);
+            var isDim = hlId && hlId !== a.id;
+            var lx = isLeft ? 10 : (W - tw - 10);
+            var edgeX = isLeft ? (lx + tw) : lx;
+            var elbowX = isLeft ? Math.min(p.x - 10, edgeX + 16) : Math.max(p.x + 10, edgeX - 16);
+            ctx.save();
+            ctx.globalAlpha = isDim ? 0.24 : 1.0;
+            ctx.strokeStyle = isSel ? '#fde047' : 'rgba(148,163,184,0.68)';
+            ctx.lineWidth = isSel ? 1.8 : 1.1;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(elbowX, ly);
+            ctx.lineTo(edgeX, ly);
+            ctx.stroke();
+            ctx.fillStyle = a.id === 'm2' ? (GL && GL.heatColor ? GL.heatColor(m.jRatio, state.heatMode) : '#fb7185') : (isSel ? '#fde047' : '#38bdf8');
+            ctx.beginPath(); ctx.arc(p.x, p.y, isSel ? 3.5 : 2.6, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(2,6,23,0.88)';
+            ctx.fillRect(lx, ly - 8.5, tw, 17);
+            ctx.strokeStyle = isSel ? '#fde047' : 'rgba(148,163,184,0.48)';
+            ctx.strokeRect(lx, ly - 8.5, tw, 17);
+            ctx.fillStyle = isSel ? '#fef08a' : '#e2e8f0';
+            ctx.fillText(a.text, lx + 6, ly + 3);
+            ctx.restore();
+          });
+        }
+        drawStack(leftItems, true);
+        drawStack(rightItems, false);
       }
 
       // Live Hover 3D Point-Probe Cursor Pill (synchronized with IR & MTTF)
@@ -1180,22 +1252,24 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
 
-      // Virtual draggable measurement calipers (Item #10)
+      // Virtual draggable measurement calipers (live TM 2018 classification)
       if (state.showCalipers) {
         var cal = state.calipers;
         var nomPx = Math.max(1, Math.abs(cal.nomBot - cal.nomTop));
         var stpPx = Math.max(1, Math.abs(cal.stepR - cal.stepL));
         var measPct = (stpPx / nomPx) * 100;
+        var calVerdict = measPct >= 50 ? 'PASS' : (measPct >= 30 ? 'MARGINAL' : 'REJECT');
+        var calCol = calVerdict === 'PASS' ? '#34d399' : (calVerdict === 'MARGINAL' ? '#fbbf24' : '#fb7185');
         ctx.strokeStyle = '#22d3ee';
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(40, cal.nomTop); ctx.lineTo(135, cal.nomTop); ctx.moveTo(40, cal.nomBot); ctx.lineTo(135, cal.nomBot); ctx.stroke();
         ctx.strokeStyle = '#fde047';
         ctx.beginPath(); ctx.moveTo(cal.stepL, 58); ctx.lineTo(cal.stepL, 160); ctx.moveTo(cal.stepR, 58); ctx.lineTo(cal.stepR, 160); ctx.stroke();
-        ctx.fillStyle = 'rgba(2,6,23,0.86)';
-        ctx.fillRect(14, 6, 290, 18);
-        ctx.fillStyle = '#22d3ee';
-        ctx.font = 'bold 10px ui-monospace, monospace';
-        ctx.fillText('CALIPER: t_nom=' + nomPx.toFixed(0) + 'px  t_step=' + stpPx.toFixed(0) + 'px  →  ' + measPct.toFixed(0) + '%', 20, 19);
+        ctx.fillStyle = 'rgba(2,6,23,0.90)';
+        ctx.fillRect(14, 6, 360, 18);
+        ctx.fillStyle = calCol;
+        ctx.font = 'bold 9.5px ui-monospace, monospace';
+        ctx.fillText('CALIPER: t_step=' + stpPx.toFixed(0) + 'px / t_flat=' + nomPx.toFixed(0) + 'px = ' + measPct.toFixed(0) + '% · TM 2018: ' + calVerdict, 20, 18);
       }
 
       // Open-Circuit failure flag when EM age reaches 100% and line is not Blech-immortal
@@ -1364,6 +1438,22 @@
             dbgCard.appendChild(btn);
             if (isAct) {
               dbgCard.appendChild(el('p', 'cd3d-note', ds.mission + ' ' + ds.prompt));
+              var stp = state.debugSteps || { obirch: false, cut: false, calipers: false };
+              var chkWrap = el('div', 'cd3d-note');
+              chkWrap.style.marginTop = '4px';
+              chkWrap.style.fontFamily = 'ui-monospace, monospace';
+              chkWrap.style.fontSize = '0.70rem';
+              [
+                [stp.obirch, '1. Inspect OBIRCH / IR hotspot'],
+                [stp.cut, '2. Drag Cut slider through defect'],
+                [stp.calipers, '3. Measure step cov with Calipers'],
+                [state.debugReveal, '4. Confirm root cause & TM 2018']
+              ].forEach(function (pair) {
+                var ln = el('div', null, (pair[0] ? '☑ ' : '☐ ') + pair[1]);
+                ln.style.color = pair[0] ? 'var(--cd-pass)' : 'var(--cd-muted)';
+                chkWrap.appendChild(ln);
+              });
+              dbgCard.appendChild(chkWrap);
               var dbgActions = el('div', 'cd3d-tut-nav');
               var revBtn = el('button', 'cd3d-btn is-active', state.debugReveal ? '✓ Revealed' : 'Reveal Root Cause');
               revBtn.type = 'button';

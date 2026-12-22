@@ -278,8 +278,8 @@
     var fill = new THREE.PointLight('#bae6fd', 1100, 620, 1.75);
     fill.position.set(-165, 85, 130);
     scene.add(fill);
-    var rim = new THREE.DirectionalLight('#93c5fd', 0.95);
-    rim.position.set(-90, 130, -190);
+    var rim = new THREE.DirectionalLight('#93c5fd', 1.15);
+    rim.position.set(-120, 140, -180);
     scene.add(rim);
 
     // Persistent reusable procedural PBR maps (created once per renderer)
@@ -730,8 +730,20 @@
         fullDieBeacon = ring;
       }
 
-      // Glowing laser cross-section slicing frame synced to Cut slider
+      // Dynamic EM cathode void notch when trunk_step or sram_via hits REJECT
+      if ((site === 'trunk_step' || site === 'sram_via') && stageMap[site] && stageMap[site].status === 'REJECT') {
+        var vxNotch = site === 'trunk_step' ? -33.5 : 2.0;
+        var vyNotch = site === 'trunk_step' ? 26.2 : 27.6;
+        var vzNotch = site === 'trunk_step' ? -12.0 : 12.0;
+        box(gM2, 4.2, 3.2, 5.2, vxNotch, vyNotch, vzNotch, mVoid, false, false);
+        var glowNotchMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fb7185', emissive: '#ef4444', emissiveIntensity: 1.5, transparent: true, opacity: 0.72 }));
+        box(gM2, 5.2, 0.9, 6.2, vxNotch, vyNotch + 1.8, vzNotch, glowNotchMat, false, false);
+      }
+
+      // Glowing laser cross-section slicing frame + ΔT thermal outline strip synced to Cut slider
       if (state.cutPct != null && state.cutPct < 99) {
+        var dTVal = (fd && fd.maxDT) || 10;
+        var thermCol = heatColor(Math.max(0.18, dTVal / 85), 'thermal');
         var sPlaneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.9, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
         var sPlane = new THREE.Mesh(new THREE.PlaneGeometry(dieW + 14, 44), sPlaneMat);
         sPlane.position.set(0, 22, zFront);
@@ -741,28 +753,32 @@
         box(gM3, dieW + 16, 0.8, 0.8, 0, 2, zFront, sBarMat, false, false);
         box(gM3, 0.8, 42, 0.8, -dieW * 0.5 - 7, 23, zFront, sBarMat, false, false);
         box(gM3, 0.8, 42, 0.8, dieW * 0.5 + 7, 23, zFront, sBarMat, false, false);
+        // Subtle glowing ΔT thermal outline strip right along the active M2 cut face
+        var tStripMat = trackMat(new THREE.MeshStandardMaterial({ color: thermCol, emissive: thermCol, emissiveIntensity: 1.4, transparent: true, opacity: 0.85 }));
+        box(gM3, dieW - 4, 1.3, 1.1, 0, 25.8, zFront + 0.4, tStripMat, false, false);
       }
 
-      // Animated End-to-End Current Streamlines across ALL layers (Au Wire → M3 → Via2 → M2 → Via1 → M1 → VSS Wire)
-      function spawnFd(kind, count, colorHex, speedMul, radius, lane) {
-        var pg = new THREE.CylinderGeometry(radius * 0.42, radius * 1.12, 4.8, 8);
-        var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.75, roughness: 0.2 }));
+      // Animated Bottleneck-Aware Current Streamlines (speed & compression scale directly with J/J_limit!)
+      function spawnFd(kind, count, colorHex, speedMul, radius, lane, scaleY) {
+        var pg = new THREE.CylinderGeometry(radius * 0.42, radius * 1.15, 4.8 * (scaleY || 1), 8);
+        var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.85, roughness: 0.18 }));
         for (var pi = 0; pi < count; pi += 1) {
           var mesh = new THREE.Mesh(pg, pm);
           flowGroup.add(mesh);
-          particles.push({ mesh: mesh, kind: kind, t: pi / Math.max(1, count), speed: 0.32 * speedMul, lane: lane || 0 });
+          particles.push({ mesh: mesh, kind: kind, t: pi / Math.max(1, count), speed: 0.28 * speedMul, lane: lane || 0 });
         }
       }
+      var rWireIn = stRatio('vdd_wire'), rNeck = stRatio('pad_neck'), rLogic = stRatio('logic_m2'), rSram = stRatio('sram_via'), rRet = stRatio('output_m1'), rWireOut = stRatio('vss_wire');
       [0, 1, 2].forEach(function (wi) {
-        spawnFd('fd_vdd_wire', 4, heatColor(stRatio('vdd_wire'), heatMode), 0.85, 1.1, wi);
-        spawnFd('fd_vss_wire', 4, heatColor(stRatio('vss_wire'), heatMode), 0.85, 1.1, wi);
+        spawnFd('fd_vdd_wire', 4, heatColor(rWireIn, heatMode), 0.58 + rWireIn * 0.35, 1.05, wi, 0.9);
+        spawnFd('fd_vss_wire', 4, heatColor(rWireOut, heatMode), 0.58 + rWireOut * 0.35, 1.05, wi, 0.9);
       });
-      spawnFd('fd_neck', Math.max(4, Math.round(shareM3 * 0.14)), heatColor(stRatio('pad_neck'), heatMode), 1.0 + stRatio('pad_neck') * 0.35, 1.25, 0);
-      spawnFd('fd_via2', 5, heatColor(stRatio('sram_via'), heatMode), 0.95 + voidFrac * 0.8, 1.05, 0);
-      spawnFd('fd_logic', Math.max(5, Math.round(shareM2 * 0.22)), heatColor(stRatio('logic_m2'), heatMode), 0.9 + stRatio('logic_m2') * 0.35, 1.15, 0);
-      spawnFd('fd_sram', 5, heatColor(stRatio('sram_via'), heatMode), 0.9 + stRatio('sram_via') * 0.35, 1.15, 0);
-      spawnFd('fd_via1', 5, heatColor(stRatio('output_m1'), heatMode), 0.9 + voidFrac * 0.8, 1.05, 0);
-      spawnFd('fd_return', Math.max(5, Math.round(shareM1 * 0.20)), heatColor(stRatio('output_m1'), heatMode), 0.95 + stRatio('output_m1') * 0.35, 1.2, 0);
+      spawnFd('fd_neck', Math.max(5, Math.round(shareM3 * 0.18 + rNeck * 2)), heatColor(rNeck, heatMode), 0.85 + rNeck * 0.55, rNeck > 1.0 ? 1.4 : 1.15, 0, rNeck > 1.0 ? 1.3 : 1.0);
+      spawnFd('fd_via2', 5, heatColor(rSram, heatMode), 0.85 + voidFrac * 0.9, 1.05, 0, 1.1);
+      spawnFd('fd_logic', Math.max(5, Math.round(shareM2 * 0.22 + rLogic * 2)), heatColor(rLogic, heatMode), 0.75 + rLogic * 0.45, 1.15, 0, rLogic > 1.0 ? 1.25 : 1.0);
+      spawnFd('fd_sram', Math.max(5, Math.round(4 + rSram * 2)), heatColor(rSram, heatMode), 0.75 + rSram * 0.45, 1.15, 0, rSram > 1.0 ? 1.25 : 1.0);
+      spawnFd('fd_via1', 5, heatColor(rRet, heatMode), 0.85 + voidFrac * 0.9, 1.05, 0, 1.1);
+      spawnFd('fd_return', Math.max(5, Math.round(shareM1 * 0.20 + rRet * 2)), heatColor(rRet, heatMode), 0.80 + rRet * 0.45, 1.2, 0, rRet > 1.0 ? 1.25 : 1.0);
     }
 
     function buildSemTopDown(state) {
@@ -822,18 +838,32 @@
           if (hf.viaMask[gi]) baseGray *= 0.72; // recessed via dimple dark center
 
           var rimStrength = 0.82;
+          // Slight oblique topographic directional shadowing so M3, M2 step, and recessed pad windows pop
+          var shadowDot = Math.max(0.45, Math.min(1.22, 0.88 + (nx * 0.16 + nz * 0.12)));
           // Deterministic fine grain micro-texture simulating secondary-electron shot noise
           var hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
-          var subtleNoise = ((hash - Math.floor(hash)) - 0.5) * 0.065;
-          var intensity = baseGray + rimStrength * Math.pow(1.0 - dotNV, 2.5) + subtleNoise;
+          var subtleNoise = ((hash - Math.floor(hash)) - 0.5) * 0.068;
+          var intensity = baseGray * shadowDot + rimStrength * Math.pow(1.0 - dotNV, 2.5) + subtleNoise;
           var val = Math.max(8, Math.min(255, Math.round(intensity * 255)));
 
           var off = (py * tw + px) * 4;
-          // Very subtle warm-cool SE phosphor tint; hint cyan on buried step walls when peeled
-          var stepTint = (peel < 0.6 && Math.abs(sampleL(hf.ox, u + du, v) - sampleL(hf.ox, u - du, v)) > 0.08) ? 28 : 0;
-          data[off] = Math.max(0, Math.min(255, val - (stepTint > 0 ? 18 : 0)));
-          data[off + 1] = Math.min(255, val + Math.round(stepTint * 0.7));
-          data[off + 2] = Math.min(255, val + stepTint);
+          var blend = Math.max(0, Math.min(1, (state.semBlendPct != null ? state.semBlendPct : 0) / 100));
+          var stepSlope = Math.abs(sampleL(hf.ox, u + du, v) - sampleL(hf.ox, u - du, v));
+          var rOut = val, gOut = val, bOut = val;
+          if (blend > 0.02) {
+            // Educational current-density false-color overlay (cyan M3/flat, amber/red steep step & via pinch)
+            var eduR = hf.viaMask[gi] ? 251 : (stepSlope > 0.055 ? 249 : (hf.m3Mask[gi] ? 56 : (hf.m2Mask[gi] ? 52 : 30)));
+            var eduG = hf.viaMask[gi] ? 113 : (stepSlope > 0.055 ? 115 : (hf.m3Mask[gi] ? 189 : (hf.m2Mask[gi] ? 211 : 41)));
+            var eduB = hf.viaMask[gi] ? 133 : (stepSlope > 0.055 ? 22 : (hf.m3Mask[gi] ? 248 : (hf.m2Mask[gi] ? 153 : 59)));
+            rOut = Math.round(val * (1 - blend) + eduR * blend);
+            gOut = Math.round(val * (1 - blend) + eduG * blend);
+            bOut = Math.round(val * (1 - blend) + eduB * blend);
+          } else if (peel < 0.6 && stepSlope > 0.08) {
+            rOut = Math.max(0, val - 18); gOut = Math.min(255, val + 20); bOut = Math.min(255, val + 28);
+          }
+          data[off] = rOut;
+          data[off + 1] = gOut;
+          data[off + 2] = bOut;
           data[off + 3] = 255;
         }
       }
@@ -1438,6 +1468,7 @@
       return [
         state.viewMode || 'macro', state.fullDieThinSite || 'none', state.highlightStageId || '',
         Math.round(state.semPeelPct != null ? state.semPeelPct : 100),
+        Math.round(state.semBlendPct || 0),
         state.exampleId, state.metalId,
         state.heatMode || 'j', state.faultType || 'none', state.dpaStage || 'intact',
         state.grainMode || 'poly', Math.round(state.emAgePct || 0),
