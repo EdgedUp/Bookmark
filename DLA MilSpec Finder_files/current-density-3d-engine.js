@@ -45,7 +45,7 @@
     var initView = 'macro';
     try {
       var qv = new URLSearchParams(root.location ? root.location.search : '').get('view');
-      if (qv === 'fulldie' || qv === 'cross' || qv === 'macro') initView = qv;
+      if (qv === 'fulldie' || qv === 'cross' || qv === 'macro' || qv === 'sem') initView = qv;
     } catch (_e) {}
 
     var state = {
@@ -54,6 +54,8 @@
       stepIdx: 0,
       viewMode: initView,
       fullDieThinSite: 'trunk_step',
+      semPeelPct: 100,
+      semCut: { u1: 0.12, v1: 0.32, u2: 0.88, v2: 0.32 },
       showLabels: true,
       showStreamlines: true,
       exampleId: defEx.id,
@@ -121,7 +123,12 @@
 
     function setCamPreset(preset, instant) {
       var dst = instant ? cam : camTarget;
-      if (state.viewMode === 'fulldie') {
+      if (state.viewMode === 'sem') {
+        if (preset === 'iso') { dst.yawDeg = -14; dst.tiltDeg = 32; dst.dist = 285; dst.panX = 0; dst.panY = 4; }
+        else if (preset === 'cross') { dst.yawDeg = 0; dst.tiltDeg = 68; dst.dist = 265; dst.panX = 0; dst.panY = 6; }
+        else if (preset === 'step') { dst.yawDeg = 0; dst.tiltDeg = 8; dst.dist = 185; dst.panX = 12; dst.panY = 4; }
+        else { dst.yawDeg = 0; dst.tiltDeg = 4; dst.dist = 290; dst.panX = 0; dst.panY = 4; }
+      } else if (state.viewMode === 'fulldie') {
         if (preset === 'top') { dst.yawDeg = 0; dst.tiltDeg = 4; dst.dist = 345; dst.panX = 0; dst.panY = 0; }
         else if (preset === 'cross') { dst.yawDeg = 0; dst.tiltDeg = 68; dst.dist = 335; dst.panX = 0; dst.panY = 2; }
         else if (preset === 'step') { dst.yawDeg = -12; dst.tiltDeg = 52; dst.dist = 225; dst.panX = -18; dst.panY = 6; }
@@ -203,6 +210,9 @@
     var fullDieBtn = el('button', 'cd3d-btn', '🧩 Full Die');
     fullDieBtn.id = 'cd3dFullDieBtn';
     fullDieBtn.type = 'button';
+    var semBtn = el('button', 'cd3d-btn', '🔬 SE SEM (Top)');
+    semBtn.id = 'cd3dSemBtn';
+    semBtn.type = 'button';
     var macroBtn = el('button', 'cd3d-btn is-active', '🔬 Die + Wirebond');
     macroBtn.id = 'cd3dMacroBtn';
     macroBtn.type = 'button';
@@ -210,11 +220,14 @@
     crossBtn.id = 'cd3dCrossBtn';
     crossBtn.type = 'button';
     var fullDieCardRef = null;
+    var peelWrapRef = null;
     function syncViewBtns() {
       fullDieBtn.classList.toggle('is-active', state.viewMode === 'fulldie');
+      semBtn.classList.toggle('is-active', state.viewMode === 'sem');
       macroBtn.classList.toggle('is-active', state.viewMode === 'macro');
       crossBtn.classList.toggle('is-active', state.viewMode === 'cross');
       if (fullDieCardRef) fullDieCardRef.hidden = state.viewMode !== 'fulldie';
+      if (peelWrapRef) peelWrapRef.hidden = state.viewMode !== 'sem';
     }
     fullDieBtn.addEventListener('click', function () {
       state.viewMode = 'fulldie';
@@ -222,6 +235,14 @@
       splitBtn.classList.remove('is-active');
       splitWrap.hidden = true;
       syncViewBtns(); setCamPreset('iso');
+      updateLiveOnly();
+    });
+    semBtn.addEventListener('click', function () {
+      state.viewMode = 'sem';
+      state.splitCompare = false;
+      splitBtn.classList.remove('is-active');
+      splitWrap.hidden = true;
+      syncViewBtns(); setCamPreset('top');
       updateLiveOnly();
     });
     macroBtn.addEventListener('click', function () {
@@ -233,8 +254,20 @@
       syncViewBtns(); setCamPreset('cross');
     });
     dock.appendChild(fullDieBtn);
+    dock.appendChild(semBtn);
     dock.appendChild(macroBtn);
     dock.appendChild(crossBtn);
+    var peelWrap = el('label', 'cd3d-slider-grp');
+    peelWrap.id = 'cd3dPeelWrap';
+    peelWrap.title = 'Fade top M2/M3 metal to reveal buried oxide step & Poly/M1 underneath';
+    peelWrap.appendChild(el('span', null, 'Peel'));
+    var peelSlider = document.createElement('input');
+    peelSlider.id = 'cd3dPeelSlider';
+    peelSlider.type = 'range'; peelSlider.min = '0'; peelSlider.max = '100'; peelSlider.value = String(state.semPeelPct);
+    peelSlider.addEventListener('input', function () { state.semPeelPct = Number(peelSlider.value); });
+    peelWrap.appendChild(peelSlider);
+    peelWrapRef = peelWrap;
+    dock.appendChild(peelWrap);
     syncViewBtns();
 
     [
@@ -745,15 +778,47 @@
       ctx.clearRect(0, 0, W, H);
 
       // View mode badge (top-left)
-      var modeTxt = (state.viewMode === 'fulldie'
-        ? 'FULL DIE END-TO-END POWER LOOP'
-        : (state.viewMode === 'macro' ? 'FULL DIE + WIREBOND CUTAWAY' : 'DPA CROSS-SECTION VIEW')) +
+      var modeTxt = (state.viewMode === 'sem'
+        ? ('SE SEM TOP-DOWN  ·  PEEL ' + Math.round(state.semPeelPct) + '%  ·  DRAG A—A\'')
+        : (state.viewMode === 'fulldie'
+          ? 'FULL DIE END-TO-END POWER LOOP'
+          : (state.viewMode === 'macro' ? 'FULL DIE + WIREBOND CUTAWAY' : 'DPA CROSS-SECTION VIEW'))) +
         (state.heatMode === 'thermal' ? '  ·  THERMAL ΔT' : '');
-      ctx.fillStyle = 'rgba(2,6,23,0.74)';
-      ctx.fillRect(12, 12, state.heatMode === 'thermal' ? 304 : 226, 20);
-      ctx.fillStyle = state.heatMode === 'thermal' ? '#fde047' : '#bae6fd';
+      ctx.fillStyle = 'rgba(2,6,23,0.78)';
+      ctx.fillRect(12, 12, state.viewMode === 'sem' ? 320 : (state.heatMode === 'thermal' ? 304 : 226), 20);
+      ctx.fillStyle = state.viewMode === 'sem' ? '#67e8f9' : (state.heatMode === 'thermal' ? '#fde047' : '#bae6fd');
       ctx.font = 'bold 10px ui-monospace, monospace';
       ctx.fillText(modeTxt, 20, 26);
+
+      // Interactive Draggable Virtual Cut-Line (A — A') on Top-Down SE SEM View
+      if (state.viewMode === 'sem' && glRenderer && typeof glRenderer.projectWorld === 'function') {
+        var sc = state.semCut;
+        var p1 = glRenderer.projectWorld((sc.u1 - 0.5) * 212, 30, (sc.v1 - 0.5) * 146, W, H);
+        var p2 = glRenderer.projectWorld((sc.u2 - 0.5) * 212, 30, (sc.v2 - 0.5) * 146, W, H);
+        if (p1 && p2) {
+          ctx.save();
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([8, 5]);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 9]);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+          ctx.restore();
+          [[p1, 'A'], [p2, "A'"]].forEach(function (pair) {
+            var pt = pair[0], lb = pair[1];
+            ctx.fillStyle = 'rgba(2,6,23,0.9)';
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 9.5px ui-monospace, monospace';
+            ctx.fillText(lb, pt.x - (lb.length > 1 ? 5 : 3.5), pt.y + 3.5);
+          });
+        }
+      }
 
       // Split compare divider, labels & trade-study delta strip
       if (state.splitCompare) {
@@ -878,6 +943,64 @@
       if (!ctx) return;
       var W = crossCanvas.width, H = crossCanvas.height;
       var fa = state.faMode || 'cad';
+      if (state.viewMode === 'sem' && typeof Data.buildSemHeightfield === 'function' && typeof Data.sampleSemSlice === 'function') {
+        var hf = Data.buildSemHeightfield(state);
+        var sc = state.semCut || { u1: 0.12, v1: 0.32, u2: 0.88, v2: 0.32 };
+        var sl = Data.sampleSemSlice(hf, sc.u1, sc.v1, sc.u2, sc.v2, 108);
+        var pts = sl.points;
+        var yBase = 162, yScale = 30;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = fa === 'se' ? '#101419' : '#060c18';
+        ctx.fillRect(0, 0, W, H);
+        // Si substrate base
+        ctx.fillStyle = fa === 'se' ? '#2c3138' : '#1e293b';
+        ctx.fillRect(0, yBase, W, H - yBase);
+        function fillProfile(key, color, baseArr) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          for (var i = 0; i < pts.length; i += 1) {
+            var x = (i / (pts.length - 1)) * W;
+            var y = yBase - pts[i][key] * yScale;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          for (var j = pts.length - 1; j >= 0; j -= 1) {
+            var xb = (j / (pts.length - 1)) * W;
+            var yb = baseArr ? (yBase - pts[j][baseArr] * yScale) : yBase;
+            ctx.lineTo(xb, yb);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+        fillProfile('ox', fa === 'se' ? '#4b5563' : '#475569', null);
+        fillProfile('poly', fa === 'se' ? '#6b7280' : '#64748b', null);
+        fillProfile('m1', fa === 'se' ? '#9ca3af' : '#34d399', 'ox');
+        fillProfile('m2', fa === 'se' ? '#d1d5db' : '#fbbf24', 'm1');
+        fillProfile('m3', fa === 'se' ? '#f1f5f9' : '#38bdf8', 'm2');
+        // Secondary-electron bright rim highlight on top surface
+        ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (var k = 0; k < pts.length; k += 1) {
+          var xr = (k / (pts.length - 1)) * W;
+          var yr = yBase - pts[k].m3 * yScale;
+          if (k === 0) ctx.moveTo(xr, yr); else ctx.lineTo(xr, yr);
+        }
+        ctx.stroke();
+        // Labels & TM 2018 live verdict from the exact A-A' slice
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 10.5px ui-monospace, monospace';
+        ctx.fillText("LIVE SLICE  A → A'  (" + (sc.u1 * 100).toFixed(0) + '%,' + (sc.v1 * 100).toFixed(0) + '%) → (' + (sc.u2 * 100).toFixed(0) + '%,' + (sc.v2 * 100).toFixed(0) + '%)', 14, 18);
+        var vCol = sl.verdict === 'PASS' ? '#34d399' : (sl.verdict === 'MARGINAL' ? '#fbbf24' : '#fb7185');
+        ctx.fillStyle = vCol;
+        ctx.fillText('t_nom=' + sl.tNomUm.toFixed(2) + 'µm  t_step=' + sl.tStepUm.toFixed(2) + 'µm  Step Cov=' + Math.round(sl.effCovPct) + '%  ·  TM 2018: ' + sl.verdict + (sl.hasVia ? '  [W-VIA DIVOT]' : ''), 14, 34);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('Si Bulk (Sub)', 14, 182);
+        ctx.fillText('Poly/Oxide Step (α=' + Math.round(state.stepAngleDeg) + '°)', 260, 182);
+        ctx.fillText('M1 (Green) · M2 (Amber) · M3 (Cyan)', 480, 182);
+        crossReadout.textContent = "Slice A–A': " + Math.round(sl.effCovPct) + '% · ' + sl.verdict;
+        crossReadout.style.color = vCol;
+        return;
+      }
       var isDam = m.metal && m.metal.arch === 'damascene';
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = fa === 'se' ? '#111418' : (fa === 'bse' ? '#0c0c0d' : (fa === 'obirch' ? '#05020c' : '#060c18'));
@@ -1988,9 +2111,20 @@
       }
     }
 
-    var drag = { on: false, pan: false, lx: 0, ly: 0, sx: 0, sy: 0, moved: 0 };
+    var drag = { on: false, pan: false, cutHandle: null, lx: 0, ly: 0, sx: 0, sy: 0, moved: 0 };
     canvas.addEventListener('mousedown', function (e) {
       drag.on = true; drag.pan = e.shiftKey || e.button === 2;
+      drag.cutHandle = null;
+      if (state.viewMode === 'sem' && glRenderer && typeof glRenderer.projectWorld === 'function') {
+        var r0 = canvas.getBoundingClientRect();
+        var mx = ((e.clientX - r0.left) / Math.max(1, r0.width)) * canvas.width;
+        var my = ((e.clientY - r0.top) / Math.max(1, r0.height)) * canvas.height;
+        var sc = state.semCut;
+        var hp1 = glRenderer.projectWorld((sc.u1 - 0.5) * 212, 30, (sc.v1 - 0.5) * 146, canvas.width, canvas.height);
+        var hp2 = glRenderer.projectWorld((sc.u2 - 0.5) * 212, 30, (sc.v2 - 0.5) * 146, canvas.width, canvas.height);
+        if (hp1 && Math.hypot(mx - hp1.x, my - hp1.y) < 22) drag.cutHandle = 'p1';
+        else if (hp2 && Math.hypot(mx - hp2.x, my - hp2.y) < 22) drag.cutHandle = 'p2';
+      }
       drag.lx = e.clientX; drag.ly = e.clientY;
       drag.sx = e.clientX; drag.sy = e.clientY; drag.moved = 0;
     });
@@ -2024,12 +2158,25 @@
       var dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
       drag.moved += Math.abs(dx) + Math.abs(dy);
       drag.lx = e.clientX; drag.ly = e.clientY;
+      if (drag.cutHandle) {
+        var du = dx / 520;
+        var dv = dy / 360;
+        if (drag.cutHandle === 'p1') {
+          state.semCut.u1 = Math.max(0.02, Math.min(0.98, state.semCut.u1 + du));
+          state.semCut.v1 = Math.max(0.02, Math.min(0.98, state.semCut.v1 + dv));
+        } else {
+          state.semCut.u2 = Math.max(0.02, Math.min(0.98, state.semCut.u2 + du));
+          state.semCut.v2 = Math.max(0.02, Math.min(0.98, state.semCut.v2 + dv));
+        }
+        drawCrossSection(Data.computeMetrics(state));
+        return;
+      }
       if (drag.pan) { cam.panX += dx * 0.45; cam.panY -= dy * 0.45; }
       else { cam.yawDeg = (cam.yawDeg + dx * 0.5) % 360; cam.tiltDeg = Math.max(2, Math.min(86, cam.tiltDeg + dy * 0.4)); }
       camTarget.yawDeg = cam.yawDeg; camTarget.tiltDeg = cam.tiltDeg; camTarget.panX = cam.panX; camTarget.panY = cam.panY;
     });
     root.addEventListener('mouseup', function (e) {
-      if (drag.on && drag.moved < 5 && e.target === canvas && glRenderer && typeof glRenderer.hitTestAnchor === 'function') {
+      if (drag.on && !drag.cutHandle && drag.moved < 5 && e.target === canvas && glRenderer && typeof glRenderer.hitTestAnchor === 'function') {
         var rect = canvas.getBoundingClientRect();
         var px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
         var py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
@@ -2038,6 +2185,7 @@
         if (hit && state.viewMode === 'fulldie') focusStageIn3D(hit.id);
         updateProbeCard(Data.computeMetrics(state));
       }
+      drag.cutHandle = null;
       drag.on = false;
     });
     canvas.addEventListener('wheel', function (e) {

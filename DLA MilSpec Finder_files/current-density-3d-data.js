@@ -1068,6 +1068,199 @@
     }
   ];
 
+  /**
+   * Builds a shared 2D conformal topography heightfield where buried features
+   * (Poly/CMOS, M1, oxide steps, W-via divots) propagate upward into M2/M3 traces
+   * with Gaussian smoothing controlled by Oxide Step Angle alpha.
+   * Returns layer heights (um) on a (w x h) grid for both 3D SE SEM shading
+   * and arbitrary cut-line DPA cross-section slicing.
+   */
+  function buildSemHeightfield(params) {
+    var p = params || {};
+    var W = 128, H = 88;
+    var alphaDeg = clamp(numOr(p.stepAngleDeg, 78), 40, 88);
+    var covFrac = clamp(numOr(p.stepCovPct, 36) / 100, 0.10, 1.0);
+    var tNom = clamp(numOr(p.thickUm, 0.90), 0.25, 2.2);
+    var voidFrac = clamp(numOr(p.voidPct, 0) / 100, 0, 0.85);
+    var smoothR = Math.max(1, Math.round(1 + ((90 - alphaDeg) / 50) * 3.5));
+
+    var poly = new Float32Array(W * H);
+    var m1 = new Float32Array(W * H);
+    var ox = new Float32Array(W * H);
+    var m2 = new Float32Array(W * H);
+    var m3 = new Float32Array(W * H);
+    var m2Mask = new Uint8Array(W * H);
+    var m3Mask = new Uint8Array(W * H);
+    var viaMask = new Uint8Array(W * H);
+
+    var vias = [
+      [0.24, 0.32], [0.24, 0.68],
+      [0.50, 0.32], [0.50, 0.68],
+      [0.76, 0.32], [0.76, 0.68]
+    ];
+
+    for (var y = 0; y < H; y += 1) {
+      var v = y / (H - 1);
+      for (var x = 0; x < W; x += 1) {
+        var u = x / (W - 1);
+        var idx = y * W + x;
+
+        // Buried Poly / CMOS gate fingers (vertical strips)
+        var inPoly = (u > 0.14 && u < 0.21) || (u > 0.79 && u < 0.86);
+        poly[idx] = inPoly ? 0.35 : 0.0;
+
+        // Buried central SiO2 oxide step plateau
+        var inStep = (u > 0.34 && u < 0.66) && (v > 0.14 && v < 0.86);
+        ox[idx] = (inStep ? 0.95 : 0.0) + poly[idx] * 0.72;
+
+        // Buried M1 horizontal local power rails
+        var inM1 = (v > 0.22 && v < 0.42) || (v > 0.58 && v < 0.78);
+        m1[idx] = inM1 ? (ox[idx] + 0.52) : ox[idx];
+
+        // W-via locations (recessed circular divots)
+        var divot = 0;
+        for (var vi = 0; vi < vias.length; vi += 1) {
+          var dx = (u - vias[vi][0]) * 1.45;
+          var dy = (v - vias[vi][1]);
+          var dr = Math.hypot(dx, dy);
+          if (dr < 0.055) {
+            viaMask[idx] = 1;
+            divot = Math.max(divot, 0.38 * (1 - dr / 0.055));
+          }
+        }
+
+        // Upper M2 conformal trace (narrows/pinches slightly over steep buried steps!)
+        var pinch = inStep ? (0.018 * (1 - covFrac * 0.55) * (alphaDeg / 78)) : 0;
+        var inM2 = (v > (0.24 + pinch) && v < (0.40 - pinch)) || (v > (0.60 + pinch) && v < (0.76 - pinch));
+        if (inM2) {
+          m2Mask[idx] = 1;
+          // EM void notch near left step wall
+          var inVoid = voidFrac > 0.08 && Math.abs(u - 0.34) < (0.015 + voidFrac * 0.032) && v > 0.24 && v < 0.40;
+          m2[idx] = inVoid ? Math.max(ox[idx], m1[idx]) : (m1[idx] + tNom - divot);
+        } else {
+          m2[idx] = m1[idx];
+        }
+
+        // Top M3 bus bars on left/right + cross bridge (conformal over underlying topography)
+        var inM3 = (u > 0.06 && u < 0.19) || (u > 0.81 && u < 0.94) || (v > 0.45 && v < 0.55 && u > 0.12 && u < 0.88);
+        if (inM3) {
+          m3Mask[idx] = 1;
+          m3[idx] = m2[idx] + tNom * 0.85 - divot * 0.65;
+        } else {
+          m3[idx] = m2[idx];
+        }
+      }
+    }
+
+    // Separable box-blur passes approximate Gaussian edge smoothing controlled by alphaDeg
+    function blurLayer(src, radius, passes) {
+      var cur = new Float32Array(src);
+      var tmp = new Float32Array(W * H);
+      for (var ps = 0; ps < passes; ps += 1) {
+        for (var y = 0; y < H; y += 1) {
+          for (var x = 0; x < W; x += 1) {
+            var sum = 0, cnt = 0;
+            for (var k = -radius; k <= radius; k += 1) {
+              var xx = Math.max(0, Math.min(W - 1, x + k));
+              sum += cur[y * W + xx];
+              cnt += 1;
+            }
+            tmp[y * W + x] = sum / cnt;
+          }
+        }
+        for (var y2 = 0; y2 < H; y2 += 1) {
+          for (var x2 = 0; x2 < W; x2 += 1) {
+            var sum2 = 0, cnt2 = 0;
+            for (var k2 = -radius; k2 <= radius; k2 += 1) {
+              var yy = Math.max(0, Math.min(H - 1, y2 + k2));
+              sum2 += tmp[yy * W + x2];
+              cnt2 += 1;
+            }
+            cur[y2 * W + x2] = sum2 / cnt2;
+          }
+        }
+      }
+      return cur;
+    }
+
+    var oxS = blurLayer(ox, smoothR, 2);
+    var m1S = blurLayer(m1, Math.max(1, smoothR - 1), 2);
+    var m2S = blurLayer(m2, smoothR, 2);
+    var m3S = blurLayer(m3, smoothR, 2);
+
+    return {
+      width: W,
+      height: H,
+      alphaDeg: alphaDeg,
+      tNom: tNom,
+      covFrac: covFrac,
+      poly: poly,
+      ox: oxS,
+      m1: m1S,
+      m2: m2S,
+      m3: m3S,
+      m2Mask: m2Mask,
+      m3Mask: m3Mask,
+      viaMask: viaMask
+    };
+  }
+
+  function sampleSemSlice(field, u1, v1, u2, v2, samples) {
+    var n = Math.max(16, samples || 96);
+    var out = [];
+    var W = field.width, H = field.height;
+    var maxSlope = 0;
+    var hasVia = false;
+    var maxStepJump = 0;
+
+    for (var i = 0; i < n; i += 1) {
+      var t = i / (n - 1);
+      var u = clamp(u1 + (u2 - u1) * t, 0, 1);
+      var v = clamp(v1 + (v2 - v1) * t, 0, 1);
+      var gx = Math.min(W - 1, Math.max(0, Math.round(u * (W - 1))));
+      var gy = Math.min(H - 1, Math.max(0, Math.round(v * (H - 1))));
+      var idx = gy * W + gx;
+      var pt = {
+        t: t,
+        u: u,
+        v: v,
+        poly: field.poly[idx],
+        ox: field.ox[idx],
+        m1: field.m1[idx],
+        m2: field.m2[idx],
+        m3: field.m3[idx],
+        hasM2: field.m2Mask[idx] === 1,
+        hasM3: field.m3Mask[idx] === 1,
+        hasVia: field.viaMask[idx] === 1
+      };
+      if (pt.hasVia) hasVia = true;
+      if (i > 0) {
+        var dOx = Math.abs(pt.ox - out[i - 1].ox);
+        if (dOx > maxStepJump) maxStepJump = dOx;
+        var sl = dOx * 14;
+        if (sl > maxSlope) maxSlope = sl;
+      }
+      out.push(pt);
+    }
+
+    // Local step coverage drops when slicing directly across a steep buried oxide step
+    var stepPenalty = clamp(maxStepJump * 2.2, 0, 1.0);
+    var effCovPct = clamp((100 - stepPenalty * (100 - field.covFrac * 100)), 8, 100);
+    var tStepUm = field.tNom * (effCovPct / 100);
+    var verdict = effCovPct >= 50 ? 'PASS' : (effCovPct >= 30 ? 'MARGINAL' : 'REJECT');
+
+    return {
+      points: out,
+      maxSlope: maxSlope,
+      maxStepJump: maxStepJump,
+      hasVia: hasVia,
+      effCovPct: effCovPct,
+      tNomUm: field.tNom,
+      tStepUm: tStepUm,
+      verdict: verdict
+    };
+  }
+
   return {
     METALS: METALS,
     STACK_LAYERS: STACK_LAYERS,
@@ -1083,6 +1276,8 @@
     getMetalById: getMetalById,
     getExampleById: getExampleById,
     computeMetrics: computeMetrics,
-    computeFullDieModel: computeFullDieModel
+    computeFullDieModel: computeFullDieModel,
+    buildSemHeightfield: buildSemHeightfield,
+    sampleSemSlice: sampleSemSlice
   };
 }));

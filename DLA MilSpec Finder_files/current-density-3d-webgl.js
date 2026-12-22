@@ -652,6 +652,117 @@
       spawnFd('fd_return', 6, colRet, 0.95 + stRatio('output_m1') * 0.35, 1.2, 0);
     }
 
+    function buildSemTopDown(state) {
+      var DataRef = root && root.CurrentDensity3dData;
+      if (!DataRef || typeof DataRef.buildSemHeightfield !== 'function') return;
+      var hf = DataRef.buildSemHeightfield(state);
+      var Wf = hf.width, Hf = hf.height;
+      var peel = Math.max(0, Math.min(1, (state.semPeelPct != null ? state.semPeelPct : 100) / 100));
+
+      // Evaluate true surface normal & exact SE SEM edge-enhancement formula into CanvasTexture:
+      //   intensity = baseGray + rimStrength * pow(1.0 - abs(dot(N, V)), 2.5) + subtleNoise
+      var tw = 512, th = 352;
+      var cv = document.createElement('canvas');
+      cv.width = tw; cv.height = th;
+      var ctx = cv.getContext('2d');
+      var img = ctx.createImageData(tw, th);
+      var data = img.data;
+
+      function sampleL(arr, u, v) {
+        var fx = Math.max(0, Math.min(Wf - 1.001, u * (Wf - 1)));
+        var fy = Math.max(0, Math.min(Hf - 1.001, v * (Hf - 1)));
+        var x0 = Math.floor(fx), y0 = Math.floor(fy);
+        var tx = fx - x0, ty = fy - y0;
+        var a = arr[y0 * Wf + x0], b = arr[y0 * Wf + x0 + 1];
+        var c = arr[(y0 + 1) * Wf + x0], d = arr[(y0 + 1) * Wf + x0 + 1];
+        return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+      }
+
+      var du = 1 / (Wf - 1), dv = 1 / (Hf - 1);
+      var zScale = 5.4;
+      for (var py = 0; py < th; py += 1) {
+        var v = py / (th - 1);
+        for (var px = 0; px < tw; px += 1) {
+          var u = px / (tw - 1);
+          var gx = Math.min(Wf - 1, Math.round(u * (Wf - 1)));
+          var gy = Math.min(Hf - 1, Math.round(v * (Hf - 1)));
+          var gi = gy * Wf + gx;
+
+          var hTop = sampleL(hf.m3, u, v);
+          var hBur = sampleL(hf.m1, u, v);
+          var h = hBur + (hTop - hBur) * peel;
+
+          var hL = sampleL(hf.m1, Math.max(0, u - du), v) + (sampleL(hf.m3, Math.max(0, u - du), v) - sampleL(hf.m1, Math.max(0, u - du), v)) * peel;
+          var hR = sampleL(hf.m1, Math.min(1, u + du), v) + (sampleL(hf.m3, Math.min(1, u + du), v) - sampleL(hf.m1, Math.min(1, u + du), v)) * peel;
+          var hD = sampleL(hf.m1, u, Math.max(0, v - dv)) + (sampleL(hf.m3, u, Math.max(0, v - dv)) - sampleL(hf.m1, u, Math.max(0, v - dv))) * peel;
+          var hU = sampleL(hf.m1, u, Math.min(1, v + dv)) + (sampleL(hf.m3, u, Math.min(1, v + dv)) - sampleL(hf.m1, u, Math.min(1, v + dv))) * peel;
+
+          var nx = -(hR - hL) * zScale;
+          var nz = -(hU - hD) * zScale;
+          var ny = 1.0;
+          var invLen = 1.0 / Math.hypot(nx, ny, nz);
+          var dotNV = Math.abs(ny * invLen); // top-down camera V = (0, 1, 0)
+
+          var isMetalTop = (hf.m2Mask[gi] || hf.m3Mask[gi]);
+          var baseGray = isMetalTop ? (0.36 + 0.14 * (h / 3.8)) : (0.14 + 0.08 * (h / 3.8));
+          if (peel < 0.85 && hf.poly[gi] > 0.1 && !isMetalTop) baseGray = 0.28;
+          if (hf.viaMask[gi]) baseGray *= 0.72; // recessed via dimple dark center
+
+          var rimStrength = 0.82;
+          // Deterministic fine grain micro-texture simulating secondary-electron shot noise
+          var hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
+          var subtleNoise = ((hash - Math.floor(hash)) - 0.5) * 0.065;
+          var intensity = baseGray + rimStrength * Math.pow(1.0 - dotNV, 2.5) + subtleNoise;
+          var val = Math.max(8, Math.min(255, Math.round(intensity * 255)));
+
+          var off = (py * tw + px) * 4;
+          // Very subtle warm-cool SE phosphor tint; hint cyan on buried step walls when peeled
+          var stepTint = (peel < 0.6 && Math.abs(sampleL(hf.ox, u + du, v) - sampleL(hf.ox, u - du, v)) > 0.08) ? 28 : 0;
+          data[off] = Math.max(0, Math.min(255, val - (stepTint > 0 ? 18 : 0)));
+          data[off + 1] = Math.min(255, val + Math.round(stepTint * 0.7));
+          data[off + 2] = Math.min(255, val + stepTint);
+          data[off + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      var semTex = trackTex(new THREE.CanvasTexture(cv));
+      semTex.needsUpdate = true;
+
+      // Displaced 3D conformal mesh using the exact same heightfield
+      var segX = 95, segZ = 65;
+      var planeGeo = new THREE.PlaneGeometry(212, 146, segX, segZ);
+      planeGeo.rotateX(-Math.PI * 0.5);
+      var pos = planeGeo.attributes && planeGeo.attributes.position;
+      if (pos) {
+        for (var vi = 0; vi < pos.count; vi += 1) {
+          var vx = pos.getX(vi);
+          var vz = pos.getZ(vi);
+          var u2 = (vx / 212) + 0.5;
+          var v2 = (vz / 146) + 0.5;
+          var ht = sampleL(hf.m1, u2, v2) + (sampleL(hf.m3, u2, v2) - sampleL(hf.m1, u2, v2)) * peel;
+          pos.setY(vi, 6 + ht * 8.5);
+        }
+        pos.needsUpdate = true;
+        planeGeo.computeVertexNormals();
+      }
+      var semMat = trackMat(new THREE.MeshStandardMaterial({
+        map: semTex,
+        emissiveMap: semTex,
+        emissive: '#ffffff',
+        emissiveIntensity: 0.72,
+        roughness: 0.85,
+        metalness: 0.08
+      }));
+      var gSem = new THREE.Group();
+      layerGroups.sem = gSem;
+      stackRoot.add(gSem);
+      var semMesh = new THREE.Mesh(planeGeo, semMat);
+      gSem.add(semMesh);
+
+      var mBase = trackMat(new THREE.MeshStandardMaterial({ color: '#111622', roughness: 0.9, metalness: 0.2 }));
+      box(gSem, 216, 6, 150, 0, 2.5, 0, mBase, false, true);
+    }
+
     function buildStack(state, metrics) {
       clearGroup(stackRoot);
       clearGroup(flowGroup);
@@ -665,6 +776,10 @@
       fullDieCurves = { vdd: [], vss: [] };
       fullDieBeacon = null;
 
+      if (state.viewMode === 'sem') {
+        buildSemTopDown(state);
+        return;
+      }
       if (state.viewMode === 'fulldie') {
         buildFullDie(state, metrics);
         return;
@@ -1034,7 +1149,7 @@
     }
 
     function applyExplodeAndVis(state) {
-      if (state.viewMode === 'fulldie') {
+      if (state.viewMode === 'fulldie' || state.viewMode === 'sem') {
         Object.keys(layerGroups).forEach(function (k) {
           if (layerGroups[k]) { layerGroups[k].visible = true; layerGroups[k].position.y = 0; }
         });
@@ -1056,6 +1171,7 @@
     }
 
     function updateParticles(state, stepDt) {
+      if (state.viewMode === 'sem') { flowGroup.visible = false; return; }
       flowGroup.visible = state.showStreamlines !== false;
       if (state.viewMode === 'fulldie') {
         fullDiePhase += stepDt * 3.8;
@@ -1171,6 +1287,7 @@
     function buildKeyFor(state, metrics) {
       return [
         state.viewMode || 'macro', state.fullDieThinSite || 'none', state.highlightStageId || '',
+        Math.round(state.semPeelPct != null ? state.semPeelPct : 100),
         state.exampleId, state.metalId,
         state.heatMode || 'j', state.faultType || 'none', state.dpaStage || 'intact',
         state.grainMode || 'poly', Math.round(state.emAgePct || 0),
@@ -1233,6 +1350,15 @@
     }
 
     function getLabelAnchors(state) {
+      if (state.viewMode === 'sem') {
+        return [
+          { id: 'sem_m3', text: 'M3 Bus Bar', x: -80, y: 26, z: 0 },
+          { id: 'sem_step', text: 'Buried Oxide Step', x: -34, y: 22, z: -26 },
+          { id: 'sem_via', text: 'W-Via Divot', x: 0, y: 24, z: -26 },
+          { id: 'sem_m2', text: 'M2 Conformal Pinch', x: 24, y: 22, z: 26 },
+          { id: 'sem_poly', text: 'Poly / CMOS Gate', x: 70, y: 18, z: -20 }
+        ];
+      }
       if (state.viewMode === 'fulldie') {
         return [
           { id: 'vdd_wire', text: 'VDD Au Wires (×3)', x: -96, y: 40, z: -26 },
