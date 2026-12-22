@@ -1032,6 +1032,42 @@
     };
   }
 
+  var DEBUG_SCENARIOS = [
+    {
+      id: 'dbg_step_open',
+      title: 'Case 1: Open-Circuit at M3→M2 Oxide Step',
+      mission: 'Flight FPGA qualification failure at 125°C burn-in (4,800 hr).',
+      prompt: 'Inspect the die in SE SEM, OBIRCH / IR, and Calipers modes to locate the highest-J bottleneck and classify under MIL-STD-883 TM 2018.',
+      truthSite: 'trunk_step',
+      truthCause: 'Step Shadowing',
+      truthVerdict: 'REJECT',
+      hint: 'Severe thinning (<30%) on the steep M3→M2 trunk step creates an OBIRCH hotspot and thermal runaway open-circuit.',
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'trunk_step', metalId: 'al_si', stepCovPct: 22, stepAngleDeg: 84, voidPct: 28, emAgePct: 92, currentMa: 42 }
+    },
+    {
+      id: 'dbg_pad_neck',
+      title: 'Case 2: VDD Bond-Pad Entry Neck Burnout',
+      mission: 'Telemetry power-rail droop (+180 mV IR) on DC/DC controller.',
+      prompt: 'Check the Full Die end-to-end loop table and switch to OBIRCH / IR to find which series interconnect is choking total die current.',
+      truthSite: 'pad_neck',
+      truthCause: 'EOS',
+      truthVerdict: 'REJECT',
+      hint: 'Series bottleneck at the VDD Pad / M3 Entry Neck carries 100% of total die current, causing localized Joule heating and pad-entry neck damage.',
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'pad_neck', metalId: 'al_si', stepCovPct: 30, stepAngleDeg: 78, voidPct: 35, emAgePct: 78, currentMa: 54 }
+    },
+    {
+      id: 'dbg_sram_via',
+      title: 'Case 3: SRAM Via 2 Electromigration Void',
+      mission: 'Intermittent single-bit retention errors at elevated temperature.',
+      prompt: 'Look at the parallel branch currents and via plug cross-section to diagnose the hidden W-plug failure.',
+      truthSite: 'sram_via',
+      truthCause: 'Keyhole Void',
+      truthVerdict: 'REJECT',
+      hint: 'A keyhole void in the SRAM Macro Via 2 array forces crowded current through adjacent healthy edge vias.',
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'sram_via', metalId: 'al_cu', stepCovPct: 62, stepAngleDeg: 68, voidPct: 48, emAgePct: 66, currentMa: 38 }
+    }
+  ];
+
   return {
     METALS: METALS,
     STACK_LAYERS: STACK_LAYERS,
@@ -1041,6 +1077,7 @@
     FAULT_PRESETS: FAULT_PRESETS,
     DPA_STAGE_MODES: DPA_STAGE_MODES,
     FORENSIC_CASES: FORENSIC_CASES,
+    DEBUG_SCENARIOS: DEBUG_SCENARIOS,
     THINNING_SITES: THINNING_SITES,
     QUIZ_QUESTIONS: QUIZ_QUESTIONS,
     getMetalById: getMetalById,

@@ -372,6 +372,7 @@
         : null;
       var heatMode = state.heatMode === 'thermal' ? 'thermal' : 'j';
       var site = (fd && fd.thinSite) || state.fullDieThinSite || 'none';
+      var hl = state.highlightStageId || '';
       var stageMap = {};
       if (fd && fd.stages) {
         fd.stages.forEach(function (st) { stageMap[st.id] = st; });
@@ -386,28 +387,39 @@
       function stMat(id, baseMetalness) {
         var r = stRatio(id);
         var col = heatColor(r, heatMode);
+        var isHl = hl && hl === id;
+        var isDim = hl && hl !== id;
         var hot = (site === id) || r > 1.05;
+        var cStart = heatColor(Math.max(0.12, r * 0.52), heatMode);
+        var cPeak = heatColor(Math.min(2.2, r * (hot ? 1.24 : 1.05)), heatMode);
+        var cEnd = heatColor(Math.max(0.16, r * 0.68), heatMode);
+        var gradTex = trackTex(createHeatmapTex([
+          [0.0, cStart], [0.35, col], [0.55, cPeak], [0.78, col], [1.0, cEnd]
+        ]));
         return trackMat(new THREE.MeshStandardMaterial({
-          color: col,
+          color: heatMode === 'thermal' ? '#ffffff' : col,
+          map: (heatMode === 'thermal' || hot) ? gradTex : null,
           bumpMap: grainBump || null,
-          bumpScale: 0.14,
-          emissive: col,
-          emissiveIntensity: site === id ? 0.85 : (hot ? 0.52 : (heatMode === 'thermal' ? 0.30 : 0.14)),
-          roughness: hot ? 0.24 : 0.30,
-          metalness: heatMode === 'thermal' ? 0.25 : (baseMetalness != null ? baseMetalness : 0.68)
+          bumpScale: 0.16,
+          emissive: isHl ? '#fde047' : col,
+          emissiveIntensity: isHl ? 1.15 : (isDim ? 0.04 : (site === id ? 0.85 : (hot ? 0.54 : (heatMode === 'thermal' ? 0.36 : 0.16)))),
+          roughness: hot ? 0.20 : 0.24,
+          metalness: heatMode === 'thermal' ? 0.32 : (baseMetalness != null ? baseMetalness : 0.88),
+          transparent: isDim,
+          opacity: isDim ? 0.24 : 1.0
         }));
       }
 
-      var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#e5ddd0', map: cerPBR.map || null, bumpMap: cerPBR.bumpMap || null, bumpScale: 0.45, roughness: 0.88, metalness: 0.0 }));
-      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#e8c776', map: goldPBR.map || null, bumpMap: goldPBR.bumpMap || null, bumpScale: 0.16, roughness: 0.28, metalness: 0.94 }));
-      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#c4cbd4', map: epoxyPBR.map || null, bumpMap: epoxyPBR.bumpMap || null, bumpScale: 0.50, roughness: 0.44, metalness: 0.52 }));
-      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#1e2736', bumpMap: grainBump || null, bumpScale: 0.18, roughness: 0.52, metalness: 0.36 }));
+      var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#e5ddd0', map: cerPBR.map || null, bumpMap: cerPBR.bumpMap || null, bumpScale: 0.48, roughness: 0.86, metalness: 0.0 }));
+      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#ecd07c', map: goldPBR.map || null, bumpMap: goldPBR.bumpMap || null, bumpScale: 0.18, roughness: 0.22, metalness: 0.96 }));
+      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#c4cbd4', map: epoxyPBR.map || null, bumpMap: epoxyPBR.bumpMap || null, bumpScale: 0.55, roughness: 0.42, metalness: 0.56 }));
+      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#1b2434', bumpMap: grainBump || null, bumpScale: 0.28, roughness: 0.46, metalness: 0.42 }));
       var mDieTop = dieTopTex
-        ? trackMat(new THREE.MeshPhysicalMaterial({ map: dieTopTex, roughness: 0.36, metalness: 0.48, clearcoat: 0.45, clearcoatRoughness: 0.20, iridescence: 0.32, iridescenceIOR: 1.48 }))
+        ? trackMat(new THREE.MeshPhysicalMaterial({ map: dieTopTex, bumpMap: grainBump || null, bumpScale: 0.14, roughness: 0.28, metalness: 0.56, clearcoat: 0.65, clearcoatRoughness: 0.14, iridescence: 0.42, iridescenceIOR: 1.52 }))
         : mSi;
-      var mOxide = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.60, metalness: 0.08 }));
+      var mOxide = trackMat(new THREE.MeshPhysicalMaterial({ color: '#4c617a', roughness: 0.36, metalness: 0.06, clearcoat: 0.42, transparent: true, opacity: 0.86 }));
       var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#050811', roughness: 0.98, metalness: 0.02 }));
-      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#9c7438', roughness: 0.32, metalness: 0.88 }));
+      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#a87d3d', roughness: 0.26, metalness: 0.92 }));
 
       var gPkg = new THREE.Group();
       gPkg.position.y = 0;
@@ -595,6 +607,20 @@
         ring.position.set(sitePos[site][0], sitePos[site][1], sitePos[site][2]);
         gMet.add(ring);
         fullDieBeacon = ring;
+      }
+
+      // Glowing laser cross-section slicing frame synced to Cut slider (state.cutPct)
+      if (state.cutPct != null && state.cutPct < 99) {
+        var sliceZ = -52 + (Math.max(5, Math.min(99, state.cutPct)) / 100) * 104;
+        var sPlaneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.9, transparent: true, opacity: 0.14, side: THREE.DoubleSide }));
+        var sPlane = new THREE.Mesh(new THREE.PlaneGeometry(166, 36), sPlaneMat);
+        sPlane.position.set(0, 22, sliceZ);
+        gMet.add(sPlane);
+        var sBarMat = trackMat(new THREE.MeshStandardMaterial({ color: '#67e8f9', emissive: '#22d3ee', emissiveIntensity: 1.5, roughness: 0.1 }));
+        box(gMet, 168, 0.9, 0.9, 0, 40, sliceZ, sBarMat, false, false);
+        box(gMet, 168, 0.9, 0.9, 0, 4, sliceZ, sBarMat, false, false);
+        box(gMet, 0.9, 36, 0.9, -83, 22, sliceZ, sBarMat, false, false);
+        box(gMet, 0.9, 36, 0.9, 83, 22, sliceZ, sBarMat, false, false);
       }
 
       // Animated End-to-End Current Streamlines across the ENTIRE Die
@@ -1144,7 +1170,8 @@
 
     function buildKeyFor(state, metrics) {
       return [
-        state.viewMode || 'macro', state.fullDieThinSite || 'none', state.exampleId, state.metalId,
+        state.viewMode || 'macro', state.fullDieThinSite || 'none', state.highlightStageId || '',
+        state.exampleId, state.metalId,
         state.heatMode || 'j', state.faultType || 'none', state.dpaStage || 'intact',
         state.grainMode || 'poly', Math.round(state.emAgePct || 0),
         (metrics && metrics.linerShunted ? 1 : 0), (metrics && metrics.thermalRunaway ? 1 : 0),
@@ -1163,8 +1190,11 @@
         var splitX = Math.max(40, Math.min(W - 40, Math.round(W * (state.splitPos != null ? state.splitPos : 0.5))));
         renderer.setScissorTest(true);
 
-        // Left half: Healthy conformal baseline (86% step coverage, 0% void)
-        var baseState = Object.assign({}, state, { stepCovPct: 86, stepAngleDeg: 52, voidPct: 0, emAgePct: 0, faultType: 'none' });
+        // Left half: Trade-study metal comparison (or healthy conformal baseline when compareMetalId === 'baseline')
+        var cmpId = state.compareMetalId || 'baseline';
+        var baseState = cmpId === 'baseline'
+          ? Object.assign({}, state, { stepCovPct: 86, stepAngleDeg: 52, voidPct: 0, emAgePct: 0, faultType: 'none' })
+          : Object.assign({}, state, { metalId: cmpId });
         var baseMetrics = root.CurrentDensity3dData.computeMetrics(baseState);
         buildStack(baseState, baseMetrics);
         applyExplodeAndVis(baseState);
@@ -1173,7 +1203,7 @@
         renderer.setScissor(0, 0, splitX, H);
         renderer.render(scene, camera);
 
-        // Right half: Active thinned/voided state
+        // Right half: Active state
         buildStack(state, metrics);
         applyExplodeAndVis(state);
         updateParticles(state, stepDt);
