@@ -55,6 +55,7 @@
       viewMode: initView,
       fullDieThinSite: 'trunk_step',
       semPeelPct: 100,
+      dielectricOpacity: 0.28,
       semCut: { u1: 0.12, v1: 0.32, u2: 0.88, v2: 0.32 },
       showLabels: true,
       showStreamlines: true,
@@ -221,13 +222,15 @@
     crossBtn.type = 'button';
     var fullDieCardRef = null;
     var peelWrapRef = null;
+    var glassWrapRef = null;
     function syncViewBtns() {
       fullDieBtn.classList.toggle('is-active', state.viewMode === 'fulldie');
       semBtn.classList.toggle('is-active', state.viewMode === 'sem');
       macroBtn.classList.toggle('is-active', state.viewMode === 'macro');
       crossBtn.classList.toggle('is-active', state.viewMode === 'cross');
       if (fullDieCardRef) fullDieCardRef.hidden = state.viewMode !== 'fulldie';
-      if (peelWrapRef) peelWrapRef.hidden = state.viewMode !== 'sem';
+      if (peelWrapRef) peelWrapRef.hidden = (state.viewMode !== 'sem' && state.viewMode !== 'fulldie');
+      if (glassWrapRef) glassWrapRef.hidden = state.viewMode !== 'fulldie';
     }
     fullDieBtn.addEventListener('click', function () {
       state.viewMode = 'fulldie';
@@ -263,11 +266,22 @@
     peelWrap.appendChild(el('span', null, 'Peel'));
     var peelSlider = document.createElement('input');
     peelSlider.id = 'cd3dPeelSlider';
-    peelSlider.type = 'range'; peelSlider.min = '0'; peelSlider.max = '100'; peelSlider.value = String(state.semPeelPct);
+    peelSlider.type = 'range'; peelSlider.min = '10'; peelSlider.max = '100'; peelSlider.value = String(state.semPeelPct);
     peelSlider.addEventListener('input', function () { state.semPeelPct = Number(peelSlider.value); });
     peelWrap.appendChild(peelSlider);
     peelWrapRef = peelWrap;
     dock.appendChild(peelWrap);
+    var glassWrap = el('label', 'cd3d-slider-grp');
+    glassWrap.id = 'cd3dGlassWrap';
+    glassWrap.title = 'Adjust SiO2/SiN dielectric opacity (0% = full etch back to bare metal)';
+    glassWrap.appendChild(el('span', null, 'Glass'));
+    var glassSlider = document.createElement('input');
+    glassSlider.id = 'cd3dGlassSlider';
+    glassSlider.type = 'range'; glassSlider.min = '0'; glassSlider.max = '80'; glassSlider.value = String(Math.round((state.dielectricOpacity != null ? state.dielectricOpacity : 0.28) * 100));
+    glassSlider.addEventListener('input', function () { state.dielectricOpacity = Number(glassSlider.value) / 100; });
+    glassWrap.appendChild(glassSlider);
+    glassWrapRef = glassWrap;
+    dock.appendChild(glassWrap);
     syncViewBtns();
 
     [
