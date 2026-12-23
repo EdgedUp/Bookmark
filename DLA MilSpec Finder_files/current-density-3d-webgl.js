@@ -485,94 +485,100 @@
       box(parent, sx, arcH, Math.max(0.3, sz - coreH * 0.18), x, y + coreH * 0.5 + arcH * 0.5, z, matArc, false, recv);
     }
 
-    // Exact symmetric conformal PVD step coverage profile (MIL-STD-883 TM 2018):
-    //   - Uses analytical miter corner offset: d = tNom => uniform thickness everywhere (terrace === wall)
-    //   - For cov < 100%: smoothly pinches inward toward the sloped oxide wall down to exact perpendicular tStep
-    //   - Strictly symmetric across x=0 with zero self-intersections for all angles (40°-88°) & coverages (5%-100%)
+    // Realistic symmetric PVD step coverage profile (MIL-STD-883 TM 2018):
+    //   - At 100% coverage (>= 98.5%): exact uniform parallel offset (terrace === wall)
+    //   - Below 100%: Chaikin-smoothed organic profile — rounded top shoulder rolling smoothly off the
+    //     upper terrace, broad sidewall thinning down to perpendicular tStep, and soft concave toe fillet
+    //   - Strictly symmetric across x=0 with zero self-intersections across 40°-88° and 5%-100%
     function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
       var cov = Math.max(0.05, Math.min(1.0, tStep / Math.max(0.01, tNom)));
       var effStep = tNom * cov;
+      var sev = 1.0 - cov;
       var L = Math.max(1e-4, Math.hypot(slopeW, stepH));
       var sinT = stepH / L;
       var cosT = slopeW / L;
-      // Analytical miter offset for a flat-to-slope corner of angle theta
       var miterShift = tNom * (1.0 - cosT) / Math.max(1e-4, sinT);
 
-      // Left wall base corners
       var axL = -stepHalfW - slopeW;
       var bxL = -stepHalfW;
-      // Right wall base corners (exact mirror)
       var axR = stepHalfW + slopeW;
       var bxR = stepHalfW;
-
-      // For a point on the oxide wall at parameter s in [0, 1] (0=toe, 1=crest),
-      // its outer normal offset at perpendicular distance d is:
-      //   ox = wx - d * sinT,  oy = wy + d * cosT
-      // Notice at s=0 and s=1, we anchor directly to the exact miter corners so there is zero fold/gap!
-      var nSeg = 14;
-      var leftWallOuter = [];
-      var rightWallOuter = [];
-
-      // Exact miter corners at toe (y = tNom) and crest (y = stepH + tNom)
       var lToeX = axL - miterShift;
       var lCrestX = bxL - miterShift;
       var rCrestX = bxR + miterShift;
       var rToeX = axR + miterShift;
 
+      var leftPts = [];
       if (cov >= 0.985) {
-        // 100% step coverage: razor-clean exact uniform parallel offset (zero artifacts)
-        leftWallOuter.push({ x: lToeX, y: tNom });
-        leftWallOuter.push({ x: lCrestX, y: stepH + tNom });
-        rightWallOuter.push({ x: rCrestX, y: stepH + tNom });
-        rightWallOuter.push({ x: rToeX, y: tNom });
+        // 100% step coverage: exact uniform parallel miter
+        leftPts.push({ x: lToeX, y: tNom });
+        leftPts.push({ x: lCrestX, y: stepH + tNom });
       } else {
-        // Authentic PVD sputtered sidewall profile (MIL-STD-883 TM 2018):
-        //   - Broad, uniform thinning across the lower-to-mid sidewall (no hourglass flare-out)
-        //   - Smooth rounded transition into the flat t_nom top terrace with subtle PVD crest shoulder
-        function wallThickness(s) {
-          // Flat-bottomed super-Gaussian / plateau window centered on the sidewall (s = 0.42)
-          var u = Math.max(0, Math.min(1, s));
-          var bell = Math.pow(Math.sin(Math.PI * u), 0.34);
-          var broadPinch = Math.exp(-Math.pow((u - 0.44) / 0.44, 2.4)) * bell;
-          // Subtle rounded PVD bread-loafing shoulder just below the crest when cov < 100%
-          var shoulder = Math.exp(-Math.pow((u - 0.93) / 0.08, 2)) * (1.0 - cov) * tNom * 0.06;
-          return Math.max(tNom * 0.05, tNom - (tNom - effStep) * Math.min(1.0, broadPinch * 1.08) + shoulder);
-        }
+        var raw = [];
+        // 1. Lower terrace rolling smoothly into concave toe depression
+        var toeStart = lToeX - tNom * (0.4 + 1.0 * sev);
+        raw.push({ x: toeStart, y: tNom });
+        var toeDipY = tNom * (1.0 - 0.55 * sev);
+        raw.push({ x: axL - effStep * 1.15 - tNom * 0.25 * cov, y: Math.max(effStep * 1.05, toeDipY) });
 
-        leftWallOuter.push({ x: lToeX, y: tNom });
-        for (var i = 1; i < nSeg; i += 1) {
-          var s = i / nSeg;
+        // 2. Smooth sloped wall thinning from lower-mid toe (s=0.14) up to rounded crest (s=0.86)
+        var wallN = 10;
+        for (var i = 1; i <= wallN; i += 1) {
+          var s = 0.14 + (i / wallN) * 0.72;
           var wy = s * stepH;
-          var wxL = axL + s * slopeW;
-          var d = wallThickness(s);
-          var oxL = wxL - d * sinT;
+          var wx = axL + s * slopeW;
+          var pinch = Math.exp(-Math.pow((s - 0.34) / 0.42, 2));
+          var upperThin = Math.pow(s, 1.5) * sev * 0.25;
+          var d = Math.max(effStep, tNom * (1.0 - upperThin) - (tNom - effStep) * pinch * 0.98);
+          var ox = wx - d * sinT;
           var oy = wy + d * cosT;
-          if (oy > tNom + 0.04 && oy < stepH + tNom - 0.04) {
-            leftWallOuter.push({ x: oxL, y: oy });
-          }
+          raw.push({ x: ox, y: Math.max(effStep * 0.95, oy) });
         }
-        leftWallOuter.push({ x: lCrestX, y: stepH + tNom });
 
-        // Exact mirror for right wall (crest -> toe)
-        for (var j = leftWallOuter.length - 1; j >= 0; j -= 1) {
-          rightWallOuter.push({ x: -leftWallOuter[j].x, y: leftWallOuter[j].y });
+        // 3. Rounded upper corner shoulder rolling smoothly onto the flat top terrace
+        var crestDrop = sev * tNom * 0.34;
+        var shoulderW = Math.min(18, tNom * (0.55 + 1.85 * sev));
+        raw.push({ x: bxL - tNom * (0.28 + 0.35 * cov) * sinT, y: stepH + tNom - crestDrop * 0.72 });
+        raw.push({ x: bxL + shoulderW * 0.25, y: stepH + tNom - crestDrop * 0.22 });
+        raw.push({ x: bxL + shoulderW * 0.78, y: stepH + tNom - crestDrop * 0.04 });
+        raw.push({ x: bxL + shoulderW * 1.25, y: stepH + tNom });
+
+        // Chaikin corner-rounding passes for silky-smooth organic PVD film
+        var pts = raw;
+        var passes = cov > 0.72 ? 2 : 3;
+        for (var p = 0; p < passes; p += 1) {
+          var nxt = [pts[0]];
+          for (var k = 0; k < pts.length - 1; k += 1) {
+            var a = pts[k], b = pts[k + 1];
+            nxt.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y });
+            nxt.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y });
+          }
+          nxt.push(pts[pts.length - 1]);
+          pts = nxt;
+        }
+
+        // Clamp strictly outside oxide slope so low coverage never clips into SiO2
+        for (var m = 0; m < pts.length; m += 1) {
+          var pt = pts[m];
+          if (pt.y > 0.1 && pt.y < stepH) {
+            var wxCheck = axL + (pt.y / stepH) * slopeW;
+            if (pt.x > wxCheck - effStep * 0.85) pt = { x: wxCheck - effStep * 0.85, y: pt.y };
+          }
+          leftPts.push(pt);
         }
       }
 
       var sh = new THREE.Shape();
-      // Left flat terrace top
       sh.moveTo(xL, tNom);
-      // Left wall outer contour (toe -> crest)
-      for (var li = 0; li < leftWallOuter.length; li += 1) {
-        sh.lineTo(leftWallOuter[li].x, leftWallOuter[li].y);
+      for (var li = 0; li < leftPts.length; li += 1) {
+        sh.lineTo(leftPts[li].x, leftPts[li].y);
       }
-      // Top terrace (flat, exact thickness tNom)
-      for (var ri = 0; ri < rightWallOuter.length; ri += 1) {
-        sh.lineTo(rightWallOuter[ri].x, rightWallOuter[ri].y);
+      // Mirror left contour symmetrically for right side (crest -> toe)
+      for (var ri = leftPts.length - 1; ri >= 0; ri -= 1) {
+        sh.lineTo(-leftPts[ri].x, leftPts[ri].y);
       }
-      // Right flat terrace top
       sh.lineTo(xR, tNom);
-      // Bottom oxide step contour (exact)
+      // Exact underlying SiO2 oxide step contour
       sh.lineTo(xR, 0);
       sh.lineTo(axR, 0);
       sh.lineTo(bxR, stepH);
