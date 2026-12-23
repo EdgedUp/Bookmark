@@ -49,6 +49,7 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
       labsBtn.click();
       out.labsOpened = Boolean(labsMenu && !labsMenu.hidden);
       out.labsLinkCount = labsMenu ? labsMenu.querySelectorAll('a.labs-menu-item').length : 0;
+      out.labsHrefs = labsMenu ? Array.from(labsMenu.querySelectorAll('a.labs-menu-item'), (link) => link.getAttribute('href')) : [];
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       out.labsClosedOnEsc = Boolean(labsMenu && labsMenu.hidden);
 
@@ -305,7 +306,18 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
 
     assert.equal(v2Result.labsInitiallyHidden, true);
     assert.equal(v2Result.labsOpened, true);
-    assert.equal(v2Result.labsLinkCount, 7);
+    assert.equal(v2Result.labsLinkCount, 9);
+    assert.deepEqual(v2Result.labsHrefs, [
+      './precap-3d-sim.html',
+      './wirebond-3d-lab.html',
+      './xray-3d-lab.html',
+      './csam-3d-lab.html',
+      './current-density-3d-lab.html',
+      './pcb-3d-viewer/index.html',
+      './ce-quiz.html',
+      './ecad-cross-probe/index.html',
+      './lessons-learned.html'
+    ]);
     assert.equal(v2Result.labsClosedOnEsc, true);
     assert.match(v2Result.palWirebond, /3D Wire-Bond Inspection Lab/);
     assert.match(v2Result.palXray, /3D X-Ray Radiography Lab/);
