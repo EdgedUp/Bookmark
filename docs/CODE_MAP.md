@@ -97,13 +97,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:clamp, L42:numOr, L48:seededRand, L57:boxMuller, L67:checkConnectivity, L73:isConductive, L115:computeWaveform
 - L156:computeBlech, L177:solveLinearDense, L221:solveResistiveNetwork, L269:addR, L336:solveKorhonen1D, L402:buildKorhonenResult, L451:solve2DElectroThermal
 - L814:fitDistributions, L862:normCdf, L875:runMonteCarlo, L980:solveInverseDesign, L982:lifeAt, L1052:calibrateBlack
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (1882 lines)
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (1954 lines)
 - L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
 - L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createAlGrainPBR, L245:createMetalGrainBump, L249:createSeSemMaterial
 - L293:createDieTopTexture, L337:createRenderer, L432:trackMat, L433:trackTex, L434:clearGroup, L442:addLayerGroup, L449:box
-- L459:trapezoidBar, L479:sandwichedTrace, L491:buildConformalShape, L528:buildFullDie, L1050:buildSemTopDown, L1175:buildStack, L1560:applyExplodeAndVis
-- L1600:layerY, L1605:updateParticles, L1722:applyCam, L1737:buildKeyFor, L1755:render, L1799:projectWorld, L1805:getLabelAnchors
-- L1844:hitTestAnchor, L1858:dispose
+- L459:trapezoidBar, L479:sandwichedTrace, L491:buildConformalShape, L528:buildFullDie, L1050:buildSemTopDown, L1175:buildStack, L1632:applyExplodeAndVis
+- L1672:layerY, L1677:updateParticles, L1794:applyCam, L1809:buildKeyFor, L1827:render, L1871:projectWorld, L1877:getLabelAnchors
+- L1916:hitTestAnchor, L1930:dispose
 ### DLA MilSpec Finder_files/current-density-3d-worker.js (148 lines)
 - L35:ensureWorker, L92:runMainThread, L115:runTask, L130:terminate
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
