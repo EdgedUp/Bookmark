@@ -485,85 +485,101 @@
       box(parent, sx, arcH, Math.max(0.3, sz - coreH * 0.18), x, y + coreH * 0.5 + arcH * 0.5, z, matArc, false, recv);
     }
 
-    // True conformal PVD step coverage profile (MIL-STD-883 TM 2018):
-    // Offsets every point along the oxide step by the TRUE perpendicular outward normal:
-    //   100% step coverage => uniform tNom thickness everywhere (terrace === wall)
-    //   <100% step coverage => smooth pinch to tStep at lower third of wall + PVD bread-loafing crest + toe notch
+    // Exact symmetric conformal PVD step coverage profile (MIL-STD-883 TM 2018):
+    //   - Uses analytical miter corner offset: d = tNom => uniform thickness everywhere (terrace === wall)
+    //   - For cov < 100%: smoothly pinches inward toward the sloped oxide wall down to exact perpendicular tStep
+    //   - Strictly symmetric across x=0 with zero self-intersections for all angles (40°-88°) & coverages (5%-100%)
     function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
-      var cov = Math.max(0.08, Math.min(1.0, tStep / Math.max(0.01, tNom)));
-      var breadBulge = (1.0 - cov) * tNom * 0.28; // Sputtered PVD overhang only when cov < 100%
-      var notchDepth = (1.0 - cov) * Math.min(stepH * 0.22, tNom * 0.35);
+      var cov = Math.max(0.05, Math.min(1.0, tStep / Math.max(0.01, tNom)));
+      var effStep = tNom * cov;
+      var L = Math.max(1e-4, Math.hypot(slopeW, stepH));
+      var sinT = stepH / L;
+      var cosT = slopeW / L;
+      // Analytical miter offset for a flat-to-slope corner of angle theta
+      var miterShift = tNom * (1.0 - cosT) / Math.max(1e-4, sinT);
 
-      var bPts = [];
-      function addSpan(x0, y0, x1, y1, n, wallSide) {
-        for (var i = 0; i <= n; i += 1) {
-          var u = i / n;
-          if (bPts.length && i === 0) continue;
-          bPts.push({ x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, u: u, wall: wallSide });
+      // Left wall base corners
+      var axL = -stepHalfW - slopeW;
+      var bxL = -stepHalfW;
+      // Right wall base corners (exact mirror)
+      var axR = stepHalfW + slopeW;
+      var bxR = stepHalfW;
+
+      // For a point on the oxide wall at parameter s in [0, 1] (0=toe, 1=crest),
+      // its outer normal offset at perpendicular distance d is:
+      //   ox = wx - d * sinT,  oy = wy + d * cosT
+      // Notice at s=0 and s=1, we anchor directly to the exact miter corners so there is zero fold/gap!
+      var nSeg = 14;
+      var leftWallOuter = [];
+      var rightWallOuter = [];
+
+      // Exact miter corners at toe (y = tNom) and crest (y = stepH + tNom)
+      var lToeX = axL - miterShift;
+      var lCrestX = bxL - miterShift;
+      var rCrestX = bxR + miterShift;
+      var rToeX = axR + miterShift;
+
+      if (cov >= 0.985) {
+        // 100% step coverage: razor-clean exact uniform parallel offset (zero artifacts)
+        leftWallOuter.push({ x: lToeX, y: tNom });
+        leftWallOuter.push({ x: lCrestX, y: stepH + tNom });
+        rightWallOuter.push({ x: rCrestX, y: stepH + tNom });
+        rightWallOuter.push({ x: rToeX, y: tNom });
+      } else {
+        // Smooth inward pinch profile: 0 at toe/crest, 1 at s=0.40 (lower-mid wall)
+        function wallThickness(s) {
+          // Gaussian pinch centered at s=0.40, tapered smoothly to tNom at s=0 and s=1
+          var bell = Math.sin(Math.PI * s);
+          var pinch = Math.exp(-Math.pow((s - 0.38) / 0.34, 2)) * Math.pow(bell, 0.55);
+          // Slight PVD bread-loafing bulge right at outer upper crest (s near 1)
+          var bulge = Math.exp(-Math.pow((s - 0.90) / 0.14, 2)) * (1.0 - cov) * tNom * 0.12;
+          return Math.max(tNom * 0.08, tNom - (tNom - effStep) * pinch + bulge);
+        }
+
+        leftWallOuter.push({ x: lToeX, y: tNom });
+        for (var i = 1; i < nSeg; i += 1) {
+          var s = i / nSeg;
+          var wy = s * stepH;
+          var wxL = axL + s * slopeW;
+          var d = wallThickness(s);
+          // Offset perpendicular to oxide wall by exact distance d
+          var oxL = wxL - d * sinT;
+          var oy = wy + d * cosT;
+          // Keep point strictly inside horizontal/vertical envelope so it never folds behind the corner
+          if (oy > tNom + 0.05 && oy < stepH + tNom - 0.05) {
+            leftWallOuter.push({ x: oxL, y: oy });
+          }
+        }
+        leftWallOuter.push({ x: lCrestX, y: stepH + tNom });
+
+        // Exact mirror for right wall (crest -> toe)
+        for (var j = leftWallOuter.length - 1; j >= 0; j -= 1) {
+          rightWallOuter.push({ x: -leftWallOuter[j].x, y: leftWallOuter[j].y });
         }
       }
-      addSpan(xL, 0, -stepHalfW - slopeW, 0, 6, 0);
-      addSpan(-stepHalfW - slopeW, 0, -stepHalfW, stepH, 14, -1); // left climbing wall (u=0 toe, u=1 crest)
-      addSpan(-stepHalfW, stepH, stepHalfW, stepH, 10, 2);       // top terrace
-      addSpan(stepHalfW, stepH, stepHalfW + slopeW, 0, 14, 1);   // right descending wall (u=0 crest, u=1 toe)
-      addSpan(stepHalfW + slopeW, 0, xR, 0, 6, 0);
 
-      // Compute outward left-hand normal pointing upward/outward into metal
-      var slopeLen = Math.max(1e-4, Math.hypot(slopeW, stepH));
-      var nLeftX = -stepH / slopeLen, nLeftY = slopeW / slopeLen;
-      var nRightX = stepH / slopeLen, nRightY = slopeW / slopeLen;
-
-      var topPts = [];
-      for (var k = 0; k < bPts.length; k += 1) {
-        var bp = bPts[k];
-        var nx = 0, ny = 1, tLocal = tNom;
-        if (bp.wall === -1) {
-          nx = nLeftX; ny = nLeftY;
-          // At 100% cov, tLocal === tNom everywhere along wall!
-          var pinchL = Math.exp(-Math.pow((bp.u - 0.34) / 0.36, 2));
-          tLocal = tNom - (tNom - tStep) * pinchL;
-          if (bp.u > 0.78) tLocal += breadBulge * ((bp.u - 0.78) / 0.22);
-          if (bp.u < 0.22) tLocal -= notchDepth * Math.pow(1 - bp.u / 0.22, 2);
-        } else if (bp.wall === 1) {
-          nx = nRightX; ny = nRightY;
-          var sR = 1.0 - bp.u; // 0 at toe, 1 at crest
-          var pinchR = Math.exp(-Math.pow((sR - 0.34) / 0.36, 2));
-          tLocal = tNom - (tNom - tStep) * pinchR;
-          if (sR > 0.78) tLocal += breadBulge * ((sR - 0.78) / 0.22);
-          if (sR < 0.22) tLocal -= notchDepth * Math.pow(1 - sR / 0.22, 2);
-        } else if (bp.wall === 2) {
-          // Outer terrace crests smoothly receive small PVD bread-loaf bulge when cov < 100%
-          var edgeDist = Math.min(bp.u, 1 - bp.u);
-          if (edgeDist < 0.14) tLocal += breadBulge * (1 - edgeDist / 0.14) * 0.75;
-        }
-        tLocal = Math.max(tNom * 0.08, tLocal);
-        topPts.push({ x: bp.x + nx * tLocal, y: bp.y + ny * tLocal });
+      var sh = new THREE.Shape();
+      // Left flat terrace top
+      sh.moveTo(xL, tNom);
+      // Left wall outer contour (toe -> crest)
+      for (var li = 0; li < leftWallOuter.length; li += 1) {
+        sh.lineTo(leftWallOuter[li].x, leftWallOuter[li].y);
       }
-
-      // Compute clean corner-offset intersection for exact uniform 100% terrace-to-wall miter
-      var miterOffset = tNom * (slopeLen / Math.max(1e-4, stepH));
-      void miterOffset;
-      var s = new THREE.Shape();
-      s.moveTo(xL, tNom);
-      // Skip toe/crest points that would fold backward on sharp inner corners
-      var prevX = xL;
-      for (var t = 1; t < topPts.length - 1; t += 1) {
-        var tp = topPts[t];
-        // At inner toe corner keep monotonic x to avoid self-intersection
-        if (tp.x < prevX - 0.01 && bPts[t].wall !== 2) continue;
-        s.lineTo(tp.x, Math.max(tNom * 0.12, tp.y));
-        prevX = Math.max(prevX, tp.x);
+      // Top terrace (flat, exact thickness tNom)
+      for (var ri = 0; ri < rightWallOuter.length; ri += 1) {
+        sh.lineTo(rightWallOuter[ri].x, rightWallOuter[ri].y);
       }
-      s.lineTo(xR, tNom);
+      // Right flat terrace top
+      sh.lineTo(xR, tNom);
       // Bottom oxide step contour (exact)
-      s.lineTo(xR, 0);
-      s.lineTo(stepHalfW + slopeW, 0);
-      s.lineTo(stepHalfW, stepH);
-      s.lineTo(-stepHalfW, stepH);
-      s.lineTo(-stepHalfW - slopeW, 0);
-      s.lineTo(xL, 0);
-      s.closePath();
-      return s;
+      sh.lineTo(xR, 0);
+      sh.lineTo(axR, 0);
+      sh.lineTo(bxR, stepH);
+      sh.lineTo(bxL, stepH);
+      sh.lineTo(axL, 0);
+      sh.lineTo(xL, 0);
+      sh.closePath();
+      return sh;
     }
 
     function buildFullDie(state, metrics) {
