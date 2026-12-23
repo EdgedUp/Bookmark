@@ -31,6 +31,7 @@
 | Lessons Learned (UI/Engine) | `lessons-learned.html`, `lessons-learned.css`, `lessons-sync.js`, `lessons-extractors.js`, `lessons-export.js`, `lessons-ui-modals.js`, `lessons-ui-batch.js`, `lessons-learned.js` | `tests/lessons-learned.test.js` / `tests/lessons-e2e.test.js`, `tests/lessons-e2e-sync.test.js` |
 | Lessons Team Server | `scripts/lessons-server.mjs`, `scripts/start_server.bat`, `scripts/lessons_indexer.py` | `tests/lessons-learned.test.js` / `tests/lessons-e2e-sync.test.js` |
 | ECAD Cross-Probe Studio | `ecad-studio/src/**` → `npm run build:ecad` → `ecad-cross-probe/` | `npm run test:ecad` / `tests/ecad-e2e.test.js` |
+| 3D IPC-2581 PCB Viewer | `pcb-3d-studio/src/**` → `npm run build:pcb3d` → `pcb-3d-viewer/` | `npm run test:pcb3d` / `tests/pcb-3d-e2e.test.js` |
 | 3D Labs Shared Shell | `lab-3d-common.js` (theme/storage sync + SFX toggle for all 4 3D labs) | `tests/workbenches-labs-calcs.test.js` |
 | 3D Pre-Cap / Wire / X-Ray / C-SAM | `{precap,wirebond,xray,csam}-3d-*.{html,js,css}` | `tests/{precap,wirebond,xray,csam}-3d-e2e.test.js` |
 | CE Quiz Arena | `ce-quiz.html`, `ce-quiz-engine.js`, `ce-quiz.css`, `ce-quiz-data.js` | `tests/ce-quiz-e2e.test.js` |

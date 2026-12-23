@@ -29,7 +29,12 @@ const MIME_TYPES = {
   '.bat': 'text/plain; charset=utf-8',
   '.py': 'text/x-python; charset=utf-8',
   '.yml': 'text/yaml; charset=utf-8',
-  '.yaml': 'text/yaml; charset=utf-8'
+  '.yaml': 'text/yaml; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.xml': 'application/xml; charset=utf-8',
+  '.cvg': 'application/xml; charset=utf-8',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json'
 };
 
 function writeFileAtomicSync(targetPath, content) {

@@ -135,11 +135,13 @@ function collectModulesSection() {
   const jsFiles = listFiles('DLA MilSpec Finder_files', (n) => n.endsWith('.js') && !n.endsWith('-data.js'));
   const scriptFiles = listFiles('scripts', (n) => n.endsWith('.mjs'));
   const ecadFiles = listFilesRecursive('ecad-studio/src', (n) => /\.(ts|tsx)$/.test(n) && !n.endsWith('.test.ts') && !n.endsWith('.d.ts'));
+  const pcb3dFiles = listFilesRecursive('pcb-3d-studio/src', (n) => /\.(ts|tsx)$/.test(n) && !n.endsWith('.test.ts') && !n.endsWith('.d.ts'));
 
   const groups = [
     ['JS Modules (DLA MilSpec Finder_files/, excluding *-data.js)', jsFiles],
     ['Scripts (scripts/)', scriptFiles],
     ['ECAD Studio (ecad-studio/src/)', ecadFiles],
+    ['3D PCB Viewer Studio (pcb-3d-studio/src/)', pcb3dFiles],
   ];
 
   const lines = [];
@@ -167,6 +169,7 @@ function collectCssSection() {
     'DLA MilSpec Finder_files/lessons-learned.css',
     'DLA MilSpec Finder_files/site-shell.css',
     'ecad-studio/src/index.css',
+    'pcb-3d-studio/src/index.css',
   ].filter((rel) => fs.existsSync(path.join(rootDir, rel)));
 
   const lines = ['## CSS Section Map', ''];
@@ -208,6 +211,7 @@ function collectTestsSection() {
     }
   };
   walkTests(path.join(rootDir, 'ecad-studio/src'), 'ecad-studio/src');
+  walkTests(path.join(rootDir, 'pcb-3d-studio/src'), 'pcb-3d-studio/src');
 
   const lines = ['## Test Suites Map', ''];
   for (const rel of [...nodeTests, ...ecadTests]) {

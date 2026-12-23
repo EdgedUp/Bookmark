@@ -9,13 +9,19 @@ const os = require('node:os');
 const DEFAULT_MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.wasm': 'application/wasm',
+  '.xml': 'application/xml; charset=utf-8',
+  '.cvg': 'application/xml; charset=utf-8',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json'
 };
 
 function findChromeBinary() {
@@ -88,7 +94,8 @@ async function launchCdpSession({
   targetPredicate = null,
   readySelector = null,
   readyTimeoutMs = 12000,
-  startupTimeoutMs = 12000
+  startupTimeoutMs = 12000,
+  disableGpu = true
 } = {}) {
   if (!chromeBin) {
     throw new Error('chromeBin is required for launchCdpSession');
@@ -97,7 +104,7 @@ async function launchCdpSession({
   const chromeArgs = [
     '--headless=new',
     '--no-sandbox',
-    '--disable-gpu',
+    ...(disableGpu ? ['--disable-gpu'] : []),
     '--disable-dev-shm-usage',
     '--no-first-run',
     '--no-default-browser-check',

@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  FileSpreadsheet,
+  Search,
+  Send,
+  Upload,
+} from 'lucide-react';
+import { naturalCompare } from '../../core/boardData';
+import type { BomRow } from '../../core/pluginTypes';
+import { loadActiveProjectBom, saveActiveProjectBom } from '../../utils/activeBomHandoff';
+import { exportBomCsv, exportBomExcel } from './bomExport';
+import {
+  mergeExternalBomTable,
+  parseDelimitedText,
+  parseExternalBomFile,
+} from './bomExtractor';
+
+export interface BomCrossProbePanelProps {
+  boardName: string;
+  bomRows: BomRow[];
+  externalColumns: string[];
+  externalFileName: string | null;
+  selectedComponentId: string | null;
+  onSelectComponent: (id: string) => void;
+  onMergeResult: (rows: BomRow[], extraCols: string[], fileName: string | null) => void;
+  onToast: (msg: string) => void;
+}
+
+type SortKey = 'refDes' | 'partNumber' | 'packageName' | 'side' | 'pinCount' | string;
+
+export function BomCrossProbePanel({
+  boardName,
+  bomRows,
+  externalColumns,
+  externalFileName,
+  selectedComponentId,
+  onSelectComponent,
+  onMergeResult,
+  onToast,
+}: BomCrossProbePanelProps) {
+  const [query, setQuery] = useState('');
+  const [sideFilter, setSideFilter] = useState<'ALL' | 'TOP' | 'BOTTOM'>('ALL');
+  const [sortKey, setSortKey] = useState<SortKey>('refDes');
+  const [sortAsc, setSortAsc] = useState(true);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+
+  // Scroll matching row into view when selected from 3D board
+  useEffect(() => {
+    if (!selectedComponentId) return;
+    const node = rowRefs.current[selectedComponentId];
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [selectedComponentId]);
+
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = bomRows.filter((row) => {
+      if (sideFilter !== 'ALL' && row.side.toUpperCase() !== sideFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        row.refDes,
+        row.partNumber,
+        row.packageName,
+        row.side,
+        row.mount,
+        ...Object.values(row.attributes),
+        ...Object.values(row.extras),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+
+    const sorted = [...list].sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === 'pinCount') {
+        cmp = a.pinCount - b.pinCount;
+      } else if (sortKey === 'refDes' || sortKey === 'partNumber' || sortKey === 'packageName' || sortKey === 'side') {
+        cmp = naturalCompare(a[sortKey], b[sortKey]);
+      } else {
+        cmp = naturalCompare(a.extras[sortKey] ?? '', b.extras[sortKey] ?? '');
+      }
+      return sortAsc ? cmp : -cmp;
+    });
+    return sorted;
+  }, [bomRows, query, sideFilter, sortKey, sortAsc]);
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) setSortAsc((v) => !v);
+    else {
+      setSortKey(key);
+      setSortAsc(true);
+    }
+  };
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) return null;
+    return sortAsc ? (
+      <ArrowUp className="inline h-3 w-3 ml-0.5" />
+    ) : (
+      <ArrowDown className="inline h-3 w-3 ml-0.5" />
+    );
+  };
+
+  const handleExternalFile = async (file: File) => {
+    try {
+      const table = await parseExternalBomFile(file);
+      const result = mergeExternalBomTable(bomRows, table);
+      onMergeResult(result.rows, result.extraColumns, file.name);
+      onToast(
+        `Merged ${result.matchedCount}/${bomRows.length} components from ${file.name} (${result.extraColumns.length} columns).`,
+      );
+    } catch (err) {
+      onToast(`Failed to parse BOM: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handlePullActiveBom = () => {
+    const active = loadActiveProjectBom();
+    if (!active) {
+      onToast('No Active Project BOM found in localStorage (send one from DLA Finder or ECAD Studio first).');
+      return;
+    }
+    const table = parseDelimitedText(active.text);
+    const result = mergeExternalBomTable(bomRows, table);
+    onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
+    onToast(`Pulled Active BOM: matched ${result.matchedCount}/${bomRows.length} components.`);
+  };
+
+  const handlePushActiveBom = () => {
+    const ok = saveActiveProjectBom(bomRows, externalColumns, `${boardName || 'pcb-board'}-bom.csv`);
+    onToast(ok ? `Saved ${bomRows.length} components to Active Project BOM.` : 'Failed to save Active Project BOM.');
+  };
+
+  if (!bomRows.length) {
+    return (
+      <div className="p-4 text-xs text-slate-400">
+        No components found on this board (or load an IPC-2581 file to cross-probe the BOM).
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col gap-2 p-2.5 text-xs">
+      <div className="flex items-center gap-1.5">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400" />
+          <input
+            id="bomSearchInput"
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter RefDes, part, pkg, MPN..."
+            className="w-full rounded border border-slate-700 bg-slate-800 py-1 pl-7 pr-2 text-xs text-slate-100 placeholder-slate-400 focus:border-cyan-500 focus:outline-none"
+          />
+        </div>
+        <select
+          aria-label="Filter by board side"
+          value={sideFilter}
+          onChange={(e) => setSideFilter(e.target.value as 'ALL' | 'TOP' | 'BOTTOM')}
+          className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100 focus:border-cyan-500 focus:outline-none"
+        >
+          <option value="ALL">All</option>
+          <option value="TOP">Top</option>
+          <option value="BOTTOM">Bot</option>
+        </select>
+      </div>
+
+      <input
+        ref={uploadRef}
+        id="bomMergeFileInput"
+        type="file"
+        accept=".csv,.tsv,.txt,.xlsx"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleExternalFile(file);
+          e.target.value = '';
+        }}
+      />
+
+      <div className="flex flex-wrap items-center gap-1">
+        <button
+          id="bomMergeUploadBtn"
+          type="button"
+          onClick={() => uploadRef.current?.click()}
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
+          title="Upload external CSV/TSV/XLSX BOM to merge MPN, manufacturer, cost, lifecycle columns"
+        >
+          <Upload className="h-3 w-3" /> Merge CSV/XLSX
+        </button>
+        <button
+          id="bomPullActiveBtn"
+          type="button"
+          onClick={handlePullActiveBom}
+          className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
+          title="Merge from shared Active Project BOM (dla-milspec-active-bom-v1)"
+        >
+          Pull Active
+        </button>
+        <button
+          id="bomSendToFinderBtn"
+          type="button"
+          onClick={handlePushActiveBom}
+          className="inline-flex items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/40 px-2 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/50"
+          title="Save this board's BOM to Active Project BOM for DLA Finder & ECAD Studio"
+        >
+          <Send className="h-3 w-3" /> Send BOM
+        </button>
+        <button
+          id="bomExportCsvBtn"
+          type="button"
+          onClick={() => exportBomCsv(filteredRows, externalColumns, boardName)}
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
+        >
+          <Download className="h-3 w-3" /> CSV
+        </button>
+        <button
+          id="bomExportExcelBtn"
+          type="button"
+          onClick={() => exportBomExcel(filteredRows, externalColumns, boardName)}
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
+        >
+          <FileSpreadsheet className="h-3 w-3" /> Excel
+        </button>
+      </div>
+
+      <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <span>
+          Showing {filteredRows.length} of {bomRows.length} parts
+        </span>
+        {externalFileName && (
+          <span className="truncate max-w-[160px] text-emerald-400" title={externalFileName}>
+            Merged: {externalFileName}
+          </span>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto rounded border border-slate-800 bg-slate-900/80">
+        <table id="bomCrossProbeTable" className="w-full border-collapse text-left text-[11px]">
+          <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 shadow-sm">
+            <tr>
+              <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100" onClick={() => handleSort('refDes')}>
+                RefDes{renderSortIcon('refDes')}
+              </th>
+              <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100" onClick={() => handleSort('partNumber')}>
+                Part{renderSortIcon('partNumber')}
+              </th>
+              <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100" onClick={() => handleSort('packageName')}>
+                Package{renderSortIcon('packageName')}
+              </th>
+              <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100" onClick={() => handleSort('side')}>
+                Side{renderSortIcon('side')}
+              </th>
+              <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 text-right hover:text-slate-100" onClick={() => handleSort('pinCount')}>
+                Pins{renderSortIcon('pinCount')}
+              </th>
+              {externalColumns.slice(0, 8).map((col) => (
+                <th
+                  key={col}
+                  className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100"
+                  onClick={() => handleSort(col)}
+                >
+                  {col}
+                  {renderSortIcon(col)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/70">
+            {filteredRows.map((row) => {
+              const active = selectedComponentId === row.id;
+              return (
+                <tr
+                  key={row.id}
+                  ref={(el) => {
+                    rowRefs.current[row.id] = el;
+                  }}
+                  data-component-id={row.id}
+                  onClick={() => onSelectComponent(row.id)}
+                  className={`cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-cyan-950/60 text-cyan-200'
+                      : 'text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  <td className="whitespace-nowrap px-2 py-1 font-mono font-semibold">
+                    {row.refDes}
+                    {row.matchedExternal && (
+                      <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" title="Matched external BOM" />
+                    )}
+                  </td>
+                  <td className="max-w-[140px] truncate px-2 py-1 font-mono" title={row.partNumber}>
+                    {row.partNumber || '—'}
+                  </td>
+                  <td className="max-w-[140px] truncate px-2 py-1" title={row.packageName}>
+                    {row.packageName || '—'}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{row.side || '—'}</td>
+                  <td className="whitespace-nowrap px-2 py-1 text-right font-mono text-slate-300">
+                    {row.pinCount}
+                  </td>
+                  {externalColumns.slice(0, 8).map((col) => (
+                    <td key={col} className="max-w-[120px] truncate px-2 py-1 text-emerald-300/90" title={row.extras[col] ?? ''}>
+                      {row.extras[col] || '—'}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

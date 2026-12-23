@@ -17,6 +17,22 @@ function listFilesSorted(dirPath, extFilter) {
     .sort((a, b) => a.localeCompare(b, 'en'));
 }
 
+function listFilesRecursiveSorted(dirPath, extFilter) {
+  if (!fs.existsSync(dirPath)) return [];
+  const results = [];
+  const walk = (curAbs, curRel) => {
+    const entries = fs.readdirSync(curAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    for (const entry of entries) {
+      const nextAbs = path.join(curAbs, entry.name);
+      const nextRel = curRel ? `${curRel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(nextAbs, nextRel);
+      else if (entry.isFile() && extFilter(entry.name)) results.push(nextRel);
+    }
+  };
+  walk(dirPath, '');
+  return results;
+}
+
 export function buildSwSource() {
   const filesDir = path.join(rootDir, 'DLA MilSpec Finder_files');
   const assetsDir = path.join(rootDir, 'assets');
@@ -25,10 +41,16 @@ export function buildSwSource() {
   const ecadDir = path.join(rootDir, 'ecad-cross-probe');
   const ecadAssetsDir = path.join(ecadDir, 'assets');
   const hasEcadIndex = fs.existsSync(path.join(ecadDir, 'index.html'));
+  const pcb3dDir = path.join(rootDir, 'pcb-3d-viewer');
+  const pcb3dAssetsDir = path.join(pcb3dDir, 'assets');
+  const pcb3dSamplesDir = path.join(pcb3dDir, 'samples');
+  const hasPcb3dIndex = fs.existsSync(path.join(pcb3dDir, 'index.html'));
   const hasLessonsCatalog = fs.existsSync(path.join(rootDir, 'data', 'lessons_catalog.js'));
 
   const appFiles = listFilesSorted(filesDir, (n) => /\.(js|css|svg)$/i.test(n));
   const ecadAssets = listFilesSorted(ecadAssetsDir, (n) => /\.(js|css|svg)$/i.test(n));
+  const pcb3dAssets = listFilesSorted(pcb3dAssetsDir, (n) => /\.(js|mjs|css|wasm|svg)$/i.test(n));
+  const pcb3dSamples = listFilesRecursiveSorted(pcb3dSamplesDir, (n) => /\.(xml|cvg|json|gltf|glb)$/i.test(n));
   const assetJpgs = listFilesSorted(assetsDir, (n) => /\.(?:jpg|svg)$/i.test(n));
   const precapJpgs = listFilesSorted(precapDir, (n) => /\.jpg$/i.test(n));
 
@@ -77,6 +99,9 @@ export function buildSwSource() {
     ...(hasLessonsCatalog ? ['./data/lessons_catalog.js'] : []),
     ...(hasEcadIndex ? ['./ecad-cross-probe/index.html'] : []),
     ...ecadAssets.map((n) => `./ecad-cross-probe/assets/${encodeURIComponent(n)}`),
+    ...(hasPcb3dIndex ? ['./pcb-3d-viewer/index.html'] : []),
+    ...pcb3dAssets.map((n) => `./pcb-3d-viewer/assets/${encodeURIComponent(n)}`),
+    ...pcb3dSamples.map((rel) => `./pcb-3d-viewer/samples/${rel.split('/').map(encodeURIComponent).join('/')}`),
   ];
 
   const imageUrls = [
@@ -101,6 +126,9 @@ export function buildSwSource() {
     ...(hasLessonsCatalog ? [path.join('data', 'lessons_catalog.js')] : []),
     ...(hasEcadIndex ? [path.join('ecad-cross-probe', 'index.html')] : []),
     ...ecadAssets.map((n) => path.join('ecad-cross-probe', 'assets', n)),
+    ...(hasPcb3dIndex ? [path.join('pcb-3d-viewer', 'index.html')] : []),
+    ...pcb3dAssets.map((n) => path.join('pcb-3d-viewer', 'assets', n)),
+    ...pcb3dSamples.map((rel) => path.join('pcb-3d-viewer', 'samples', rel)),
     ...assetJpgs.map((n) => path.join('assets', n)),
     ...precapJpgs.map((n) => path.join('DLA MilSpec Finder_files', 'precap-images', n)),
   ];

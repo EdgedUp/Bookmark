@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-f83c3f4a';
+const CACHE_NAME = 'dla-milspec-finder-71a3cdae';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -101,7 +101,25 @@ const OPTIONAL_APP_ASSETS = [
   './DLA%20MilSpec%20Finder_files/xray-3d-lab.css',
   './data/lessons_catalog.js',
   './ecad-cross-probe/index.html',
-  './ecad-cross-probe/assets/ecad-studio.js'
+  './ecad-cross-probe/assets/ecad-studio.js',
+  './pcb-3d-viewer/index.html',
+  './pcb-3d-viewer/assets/boardui_wasm_bg-Cy4pIN6e.wasm',
+  './pcb-3d-viewer/assets/bvh.worker-egBBnQje.js',
+  './pcb-3d-viewer/assets/dist-CUdKZ9p6.js',
+  './pcb-3d-viewer/assets/index-B4Y7X2FW.js',
+  './pcb-3d-viewer/assets/index-Cokzj79Z.css',
+  './pcb-3d-viewer/assets/MTLLoader-CYsFllIX.js',
+  './pcb-3d-viewer/assets/OBJLoader-Cn5HBuLu.js',
+  './pcb-3d-viewer/assets/occt-import-js-BhHfLpto.wasm',
+  './pcb-3d-viewer/assets/step.worker-CLlaRqtC.js',
+  './pcb-3d-viewer/assets/worker-C80K4ONs.js',
+  './pcb-3d-viewer/samples/altium-ldo-pcb/LDO-PCB.cvg',
+  './pcb-3d-viewer/samples/hand-written/minimal-2layer/minimal-2layer.xml',
+  './pcb-3d-viewer/samples/hand-written/user-models/models.json',
+  './pcb-3d-viewer/samples/hand-written/user-models/r0603.gltf',
+  './pcb-3d-viewer/samples/hand-written/user-models/user-models.xml',
+  './pcb-3d-viewer/samples/kicad-blind-buried-vias/blind-buried-vias.xml',
+  './pcb-3d-viewer/samples/kicad-miao/miao.xml'
 ];
 const IMAGE_ASSETS = [
   './assets/as5553_pf_blacktop_visual.svg',
