@@ -526,14 +526,17 @@
         rightWallOuter.push({ x: rCrestX, y: stepH + tNom });
         rightWallOuter.push({ x: rToeX, y: tNom });
       } else {
-        // Smooth inward pinch profile: 0 at toe/crest, 1 at s=0.40 (lower-mid wall)
+        // Authentic PVD sputtered sidewall profile (MIL-STD-883 TM 2018):
+        //   - Broad, uniform thinning across the lower-to-mid sidewall (no hourglass flare-out)
+        //   - Smooth rounded transition into the flat t_nom top terrace with subtle PVD crest shoulder
         function wallThickness(s) {
-          // Gaussian pinch centered at s=0.40, tapered smoothly to tNom at s=0 and s=1
-          var bell = Math.sin(Math.PI * s);
-          var pinch = Math.exp(-Math.pow((s - 0.38) / 0.34, 2)) * Math.pow(bell, 0.55);
-          // Slight PVD bread-loafing bulge right at outer upper crest (s near 1)
-          var bulge = Math.exp(-Math.pow((s - 0.90) / 0.14, 2)) * (1.0 - cov) * tNom * 0.12;
-          return Math.max(tNom * 0.08, tNom - (tNom - effStep) * pinch + bulge);
+          // Flat-bottomed super-Gaussian / plateau window centered on the sidewall (s = 0.42)
+          var u = Math.max(0, Math.min(1, s));
+          var bell = Math.pow(Math.sin(Math.PI * u), 0.34);
+          var broadPinch = Math.exp(-Math.pow((u - 0.44) / 0.44, 2.4)) * bell;
+          // Subtle rounded PVD bread-loafing shoulder just below the crest when cov < 100%
+          var shoulder = Math.exp(-Math.pow((u - 0.93) / 0.08, 2)) * (1.0 - cov) * tNom * 0.06;
+          return Math.max(tNom * 0.05, tNom - (tNom - effStep) * Math.min(1.0, broadPinch * 1.08) + shoulder);
         }
 
         leftWallOuter.push({ x: lToeX, y: tNom });
@@ -542,11 +545,9 @@
           var wy = s * stepH;
           var wxL = axL + s * slopeW;
           var d = wallThickness(s);
-          // Offset perpendicular to oxide wall by exact distance d
           var oxL = wxL - d * sinT;
           var oy = wy + d * cosT;
-          // Keep point strictly inside horizontal/vertical envelope so it never folds behind the corner
-          if (oy > tNom + 0.05 && oy < stepH + tNom - 0.05) {
+          if (oy > tNom + 0.04 && oy < stepH + tNom - 0.04) {
             leftWallOuter.push({ x: oxL, y: oy });
           }
         }
@@ -1258,7 +1259,7 @@
       var zFront = zBack + depthZ;
       var zCenter = zBack + depthZ * 0.5;
 
-      var stepCov = Math.max(0.10, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 36) / 100));
+      var stepCov = Math.max(0.05, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 36) / 100));
       var effVoidPct = (metrics && metrics.effectiveVoidPct != null) ? metrics.effectiveVoidPct : (state.voidPct || 0);
       var voidFrac = Math.max(0, Math.min(0.92, effVoidPct / 100));
       var angleDeg = Math.max(42, Math.min(88, Number(state.stepAngleDeg) || 78));
@@ -1266,7 +1267,7 @@
       var slopeW = Math.max(1.4, stepH / Math.tan((angleDeg * Math.PI) / 180));
       var stepHalfW = 24;
       var tNom = Math.max(4.4, Math.min(8.2, (Number(state.thickUm) || 0.9) * 6.0));
-      var tStep = Math.max(0.85, tNom * stepCov);
+      var tStep = Math.max(tNom * 0.05, tNom * stepCov);
 
       var jRatio = (metrics && metrics.jRatio) || 1.0;
       var shareM3 = (metrics && metrics.shareM3) || 40;
@@ -1561,16 +1562,16 @@
         }
       }
 
-      // Jagged faceted cathode slit/wedge void eating into grain boundary (seated inside wall face)
-      if (voidFrac > 0.06) {
-        var vLen = Math.min(tNom * 0.65, 1.8 + voidFrac * 5.2);
+      // Jagged faceted cathode slit/wedge void eating into grain boundary (clamped strictly inside wall)
+      if (voidFrac > 0.06 && (isDamascene || stepCov >= 0.22)) {
+        var vLen = Math.min(tStep * 0.72, 1.4 + voidFrac * 3.8);
         var vX = faultType === 'em_drift' ? stepHalfW + slopeW * 0.45 : -stepHalfW - slopeW * 0.45;
         var vShape = new THREE.Shape();
-        vShape.moveTo(-vLen * 0.5, -1.2); vShape.lineTo(vLen * 0.4, -0.3); vShape.lineTo(vLen * 0.1, 1.7); vShape.lineTo(-vLen * 0.45, 1.1);
+        vShape.moveTo(-vLen * 0.45, -1.0); vShape.lineTo(vLen * 0.35, -0.2); vShape.lineTo(vLen * 0.1, 1.4); vShape.lineTo(-vLen * 0.4, 0.9);
         vShape.closePath();
-        var vGeo = new THREE.ExtrudeGeometry(vShape, { depth: busDepth * 0.25, bevelEnabled: false });
+        var vGeo = new THREE.ExtrudeGeometry(vShape, { depth: busDepth * 0.20, bevelEnabled: false });
         var vMesh = new THREE.Mesh(vGeo, mVoid);
-        vMesh.position.set(vX, isDamascene ? -2.0 : -3.8, busZ + busDepth * 0.26);
+        vMesh.position.set(vX, isDamascene ? -2.0 : -3.5, busZ + busDepth * 0.30);
         gM2.add(vMesh);
       }
 
