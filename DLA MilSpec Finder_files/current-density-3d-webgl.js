@@ -376,6 +376,10 @@
         ? DataRef.computeFullDieModel(state, metrics)
         : null;
       var heatMode = state.heatMode === 'thermal' ? 'thermal' : 'j';
+      var thinSites = (fd && Array.isArray(fd.thinSites))
+        ? fd.thinSites
+        : (Array.isArray(state.fullDieThinSites) ? state.fullDieThinSites : ((state.fullDieThinSite && state.fullDieThinSite !== 'none') ? [state.fullDieThinSite] : []));
+      function isDegradedSite(id) { return thinSites.indexOf(id) >= 0; }
       var site = (fd && fd.thinSite) || state.fullDieThinSite || 'none';
       var hl = state.highlightStageId || '';
       var stageMap = {};
@@ -400,18 +404,23 @@
       function stRatio(id) {
         var st = stageMap[id];
         if (!st) return 0.5;
-        return heatMode === 'thermal'
-          ? Math.max(0.08, st.dT / 110)
-          : Math.max(0.08, st.jMA / Math.max(0.1, st.limitMA));
+        if (heatMode === 'thermal') {
+          var peakRef = (fd && fd.maxDT) ? Math.max(24, fd.maxDT * 1.15) : 90;
+          return Math.max(0.08, (st.dT + (st.crosstalkDT || 0) * 0.45) / peakRef * 1.4);
+        }
+        return Math.max(0.08, st.jMA / Math.max(0.1, st.limitMA));
       }
       function stMat(id, baseMetalness, isPeelable) {
         var r = stRatio(id);
+        var st = stageMap[id];
         var col = heatColor(r, heatMode);
         var isHl = hl && hl === id;
         var isDim = hl && hl !== id;
-        var hot = (site === id) || r > 1.05;
+        var isDeg = isDegradedSite(id);
+        var hasXt = st && (st.crosstalkDT || 0) > 1.5;
+        var hot = isDeg || r > 1.05 || (heatMode === 'thermal' && hasXt);
         var cStart = heatColor(Math.max(0.12, r * 0.52), heatMode);
-        var cPeak = heatColor(Math.min(2.2, r * (hot ? 1.24 : 1.05)), heatMode);
+        var cPeak = heatColor(Math.min(2.2, r * (hot ? 1.28 : 1.05)), heatMode);
         var cEnd = heatColor(Math.max(0.16, r * 0.68), heatMode);
         var gradTex = trackTex(createHeatmapTex([
           [0.0, cStart], [0.35, col], [0.55, cPeak], [0.78, col], [1.0, cEnd]
@@ -422,7 +431,7 @@
           bumpMap: grainBump || null,
           bumpScale: 0.18,
           emissive: isHl ? '#fde047' : col,
-          emissiveIntensity: isHl ? 1.2 : (isDim ? 0.04 : (site === id ? 0.85 : (hot ? 0.54 : (heatMode === 'thermal' ? 0.36 : 0.16)))),
+          emissiveIntensity: isHl ? 1.2 : (isDim ? 0.04 : (isDeg ? 0.88 : (hot ? 0.58 : (heatMode === 'thermal' ? 0.36 : 0.16)))),
           roughness: hot ? 0.22 : 0.28,
           metalness: heatMode === 'thermal' ? 0.32 : (baseMetalness != null ? baseMetalness : 0.84),
           transparent: isDim || (isPeelable && peel < 0.99),

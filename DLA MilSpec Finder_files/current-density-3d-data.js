@@ -563,7 +563,7 @@
     var faultType = p.faultType || 'none';
     var polishBevelDeg = clamp(numOr(p.polishBevelDeg, 0), 0, 35);
     var tempC = clamp(numOr(p.tempC, 100), 25, 300);
-    var viaCount = Math.max(1, Math.min(8, Math.round(numOr(p.viaCount, 3))));
+    var viaCount = Math.max(1, Math.min(16, Math.round(numOr(p.via2Count != null ? p.via2Count : p.viaCount, 3))));
     var grainMode = p.grainMode === 'bamboo' ? 'bamboo' : 'poly';
     var waveformMode = p.waveformMode || 'dc';
     var dutyPct = clamp(numOr(p.dutyPct, 50), 5, 100);
@@ -571,10 +571,14 @@
     var dRRcrit = clamp(numOr(p.dRRcrit, 0.20), 0.02, 2.0);
     var targetLifeHrs = clamp(numOr(p.targetLifeHrs, 87600), 100, 1e7);
 
-    // Optional calibrated Black's Eq overrides from test data
+    // Optional calibrated Black's Eq & stack-up overrides
     var eaEv = numOr(p.eaOverrideEv, metal.eaEv);
     var nExp = numOr(p.nOverride, metal.nExp);
     var a0Black = numOr(p.a0Override, metal.a0Black || 2.0e-3);
+    var tcrEff = numOr(p.tcrOverride, metal.tcr);
+    var blechCritEff = numOr(p.blechCritOverride, metal.blechCrit || 3000);
+    var widthScale = clamp(numOr(p.metalWidthScale, 1.0), 0.4, 2.5);
+    widthUm = clamp(widthUm * widthScale, 0.2, 200);
 
     var Solver = (typeof self !== 'undefined' && self.CurrentDensity3dSolver)
       ? self.CurrentDensity3dSolver
@@ -596,7 +600,7 @@
       : { mode: waveformMode, dutyPct: dutyPct, freqHz: freqHz, jAvgMA: jNomMA, jRmsMA: jNomMA, recoveryFactor: 1.0, modelLabel: 'DC exact' };
 
     // 3. Temperature-dependent resistivity ρ(T) = ρ₀[1 + α(T - 25°C)]
-    var rho = metal.rhoOhmCm * Math.max(0.2, 1 + metal.tcr * (tempC - 25));
+    var rho = metal.rhoOhmCm * Math.max(0.2, 1 + tcrEff * (tempC - 25));
 
     // 4. Time-dependent 1D Korhonen stress-diffusion PDE (evolves void & ΔR/R criterion)
     var korhonen = Solver
@@ -640,8 +644,8 @@
     // 6. Blech check uses TRUE average DC current density in target M2 line (NOT corner peak!)
     var jM2AvgDcMA = wf.mode === 'ac' ? 0 : ((net.iM2Ma * 1e-3) / (areaNomUm2 * 1e-8) / 1e6) * (wf.mode === 'pulsed' ? wf.dutyPct / 100 : 1.0);
     var blech = Solver
-      ? Solver.computeBlech(jM2AvgDcMA, lineLengthUm, metal.blechCrit || 3000)
-      : { lineLengthUm: lineLengthUm, jLineAvgMA: jM2AvgDcMA, jLAcm: jM2AvgDcMA * lineLengthUm * 100, blechCritAcm: metal.blechCrit || 3000, immortal: false, marginRatio: 1.0 };
+      ? Solver.computeBlech(jM2AvgDcMA, lineLengthUm, blechCritEff)
+      : { lineLengthUm: lineLengthUm, jLineAvgMA: jM2AvgDcMA, jLAcm: jM2AvgDcMA * lineLengthUm * 100, blechCritAcm: blechCritEff, immortal: false, marginRatio: 1.0 };
 
     // 7. 2D FVM Laplace + Fourier Joule heating solver (skipped during fast Monte Carlo inner loop if skipPDE=true)
     var pde = null;
@@ -930,105 +934,289 @@
     }
   ];
 
+  function solveLinearFallback(A, b) {
+    var n = b.length;
+    var M = A.map(function (row) { return row.slice(); });
+    var rhs = b.slice();
+    for (var col = 0; col < n; col += 1) {
+      var piv = col;
+      var maxAbs = Math.abs(M[col][col]);
+      for (var r = col + 1; r < n; r += 1) {
+        if (Math.abs(M[r][col]) > maxAbs) { maxAbs = Math.abs(M[r][col]); piv = r; }
+      }
+      if (maxAbs < 1e-18) continue;
+      if (piv !== col) {
+        var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+        var tr = rhs[col]; rhs[col] = rhs[piv]; rhs[piv] = tr;
+      }
+      var diag = M[col][col];
+      for (var r2 = col + 1; r2 < n; r2 += 1) {
+        var f = M[r2][col] / diag;
+        if (f === 0) continue;
+        for (var c2 = col; c2 < n; c2 += 1) M[r2][c2] -= f * M[col][c2];
+        rhs[r2] -= f * rhs[col];
+      }
+    }
+    var x = new Array(n).fill(0);
+    for (var i = n - 1; i >= 0; i -= 1) {
+      var sum = rhs[i];
+      for (var j = i + 1; j < n; j += 1) sum -= M[i][j] * x[j];
+      x[i] = Math.abs(M[i][i]) > 1e-18 ? sum / M[i][i] : 0;
+    }
+    return x;
+  }
+
   /**
-   * Computes an end-to-end full-die current, IR-drop, ΔT, J_peak, MTTF, and status map
-   * across 7 sequential/parallel stages:
-   *   VDD Bond Wires -> VDD Pad/M3 Neck -> Main M3/M2 Trunk -> [Logic M2 | SRAM Via2 | Analog] -> Output M1/VSS Return -> VSS Bond Wires.
+   * Dynamic DC resistor-network (nodal analysis) electro-thermal solver for the Full Die:
+   * - Models each stage with temperature-dependent R(T) = R0 * [1 + α(T - T0)]
+   * - Supports multi-site fault injection via params.fullDieThinSites (array) or params.fullDieThinSite
+   * - Solves parallel M3 bypass / Via 2 edge plug redistribution around Main M3->M2 Trunk Step
+   * - Solves parallel Logic M2 | SRAM Via 2 | Analog/PLL branches via G·V = I
+   * - Computes 1D/2D lateral thermal crosstalk ΔT across adjacent CMOS wells & SRAM Via 2
+   * - Evaluates per-stage Blech product (J·L) vs (J·L)_c so top status never contradicts REJECT rows
    */
   function computeFullDieModel(params, baseMetrics) {
     var p = params || {};
     var m = baseMetrics || computeMetrics(p);
     var metal = m.metal;
-    var site = p.fullDieThinSite || 'none';
+    var Solver = (typeof self !== 'undefined' && self.CurrentDensity3dSolver)
+      ? self.CurrentDensity3dSolver
+      : (typeof require === 'function' ? (function () { try { return require('./current-density-3d-solver.js'); } catch (_e) { return null; } }()) : null);
+    var solveLin = (Solver && typeof Solver.solveLinearDense === 'function') ? Solver.solveLinearDense : solveLinearFallback;
+
+    // Multi-site thinning selection (backward compatible with single fullDieThinSite)
+    var thinSites = [];
+    if (Array.isArray(p.fullDieThinSites)) {
+      thinSites = p.fullDieThinSites.filter(function (s) { return s && s !== 'none'; });
+    } else if (p.fullDieThinSite && p.fullDieThinSite !== 'none') {
+      thinSites = [p.fullDieThinSite];
+    }
+    function isSiteDegraded(id) { return thinSites.indexOf(id) >= 0; }
+    var primarySite = thinSites.length ? thinSites[0] : 'none';
+
     var covFrac = clamp(numOr(p.stepCovPct, 36) / 100, 0.10, 1.0);
     var voidFrac = clamp(numOr(m.effectiveVoidPct, 0) / 100, 0, 0.90);
-    var thinFactor = site === 'none' ? 1.0 : Math.max(0.08, covFrac * (1 - voidFrac * 0.65));
-    var totalI = Math.max(0.1, numOr(p.currentMa, 28) * 3.0); // Representative full-die total (3x single bus baseline)
-    var rho = metal.rhoOhmCm * Math.max(0.2, 1 + metal.tcr * (numOr(p.tempC, 110) - 25));
+    var thinFactor = thinSites.length === 0 ? 1.0 : Math.max(0.08, covFrac * (1 - voidFrac * 0.65));
+    var totalI = Math.max(0.1, numOr(p.currentMa, 28) * 3.0);
+    var tAmbC = numOr(p.tempC, 110);
+    var tRefC = 25;
+    var tcr = numOr(p.tcrOverride, metal.tcr || 0.0039);
+    var rho0 = metal.rhoOhmCm;
     var a0 = numOr(p.a0Override, metal.a0Black || 2.0e-3);
     var nExp = numOr(p.nOverride, metal.nExp);
     var eaEv = numOr(p.eaOverrideEv, metal.eaEv);
-    var tAmbC = numOr(p.tempC, 110);
-    var rThOx = 1.5e-6 / 1.4; // m²·K/W sourced SiO2 barrier
+    var blechCrit = numOr(p.blechCritOverride, metal.blechCrit || 3000);
+    var lineLenOverride = numOr(p.lineLengthUm, 45);
+    var widthScale = clamp(numOr(p.metalWidthScale, 1.0), 0.4, 2.5);
+    var ildScale = clamp((numOr(p.ild0Um, 0.6) + numOr(p.ild1Um, 0.9) + numOr(p.ild2Um, 1.0)) / 2.5, 0.5, 2.5);
+    var via2Count = Math.max(1, Math.min(16, Math.round(numOr(p.via2Count != null ? p.via2Count : p.viaCount, 4))));
+    var rThOx = (1.5e-6 / 1.4) * ildScale; // m²·K/W scaled by ILD thickness
 
-    // Parallel block conductance redistribution (Logic 46%, SRAM 34%, Analog/PLL 20% nominal)
-    var gLogic = 0.46 * (site === 'logic_m2' ? thinFactor : 1.0);
-    var gSram = 0.34 * (site === 'sram_via' ? Math.max(0.25, thinFactor) : 1.0);
-    var gAnalog = 0.20;
-    var gSum = Math.max(1e-6, gLogic + gSram + gAnalog);
-
-    var iLogic = totalI * (gLogic / gSum);
-    var iSram = totalI * (gSram / gSum);
-    var iAnalog = totalI * (gAnalog / gSum);
-
-    function makeStage(id, label, layer, iMa, nomWUm, nomTUm, lenUm, isThinned, limitMA) {
-      var effT = isThinned ? Math.max(0.04, nomTUm * thinFactor) : nomTUm;
-      var areaNom = nomWUm * nomTUm;
-      var areaEff = nomWUm * effT;
-      var jMA = (iMa * 1e-3) / (areaEff * 1e-8) / 1e6;
-      var jNom = (iMa * 1e-3) / (areaNom * 1e-8) / 1e6;
-      var rOhm = (rho * lenUm * 1e-4) / (areaEff * 1e-8);
-      var irMv = iMa * rOhm; // mA * Ohm = mV
-      var jAm2 = jMA * 1e10;
-      var dT = clamp((rho * 1e-2) * jAm2 * jAm2 * (effT * 1e-6) * rThOx * 0.55, 0.1, (metal.tMeltC || 660) + 120);
-      var tEffK = (tAmbC + dT) + 273.15;
-      var mttfHrs = clamp(a0 * Math.pow(Math.max(1e-4, jMA), -nExp) * Math.exp(eaEv / (KB_EV * tEffK)), 1, 1e9);
-      var ratio = jMA / Math.max(0.05, limitMA);
-      var status = (tAmbC + dT >= (metal.tMeltC || 660) || ratio > 1.55) ? 'REJECT' : (ratio > 1.0 ? 'MARGINAL' : 'PASS');
-      return {
-        id: id,
-        label: label,
-        layer: layer,
-        isThinned: isThinned,
-        iMa: iMa,
-        nomTUm: nomTUm,
-        effTUm: effT,
-        jMA: jMA,
-        jNomMA: jNom,
-        limitMA: limitMA,
-        rOhm: rOhm,
-        irMv: irMv,
-        dT: dT,
-        mttfHrs: mttfHrs,
-        status: status
-      };
-    }
-
-    var stages = [
-      makeStage('vdd_wire', 'VDD Au Bond Wires (×3)', '1 mil Au', totalI, 3 * 25.4, 19.9, 600, false, 1.2),
-      makeStage('pad_neck', 'VDD Pad / M3 Entry Neck', 'M3', totalI, 12.0, 1.40, 28, site === 'pad_neck', metal.jMaxMA),
-      makeStage('trunk_step', 'Main M3→M2 Trunk Step', 'M2/V2', totalI * 0.78, 10.0, 0.90, 45, site === 'trunk_step', metal.jMaxMA),
-      makeStage('logic_m2', 'Logic Core M2 Branch', 'M2', iLogic, 6.0, 0.90, 65, site === 'logic_m2', metal.jMaxMA),
-      makeStage('sram_via', 'SRAM Macro Via 2 Array', 'Via 2 (W)', iSram, 4.8, 1.20, 1.0, site === 'sram_via', 0.8),
-      makeStage('analog_bus', 'Analog / PLL Power Bus', 'M2/M1', iAnalog, 4.5, 0.85, 55, false, metal.jMaxMA),
-      makeStage('output_m1', 'Output Driver M1 Return', 'M1/VSS', totalI * 0.82, 10.0, 0.78, 52, site === 'output_m1', metal.jMaxMA),
-      makeStage('vss_wire', 'VSS Return Bond Wires (×3)', '1 mil Au', totalI, 3 * 25.4, 19.9, 600, false, 1.2)
+    var stageDefs = [
+      { id: 'vdd_wire', label: 'VDD Au Bond Wires (×3)', layer: '1 mil Au', wUm: 3 * 25.4, tUm: 19.9, lenUm: 600, limitMA: 1.2, rhoBase: 2.4e-6, alpha: 0.0034, pos: [0.0, 0.5] },
+      { id: 'pad_neck', label: 'VDD Pad / M3 Entry Neck', layer: 'M3', wUm: 12.0 * widthScale, tUm: 1.40, lenUm: 28, limitMA: metal.jMaxMA, rhoBase: rho0, alpha: tcr, pos: [0.16, 0.5] },
+      { id: 'trunk_step', label: 'Main M3→M2 Trunk Step', layer: 'M2/V2', wUm: 10.0 * widthScale, tUm: 0.90, lenUm: lineLenOverride, limitMA: metal.jMaxMA, rhoBase: rho0, alpha: tcr, pos: [0.36, 0.5] },
+      { id: 'logic_m2', label: 'Logic Core M2 Branch', layer: 'M2', wUm: 6.0 * widthScale, tUm: 0.90, lenUm: 65, limitMA: metal.jMaxMA, rhoBase: rho0, alpha: tcr, pos: [0.58, 0.22] },
+      { id: 'sram_via', label: 'SRAM Macro Via 2 Array', layer: 'Via 2 (W)', wUm: 1.2 * via2Count, tUm: 1.20, lenUm: 1.0, limitMA: 0.8, rhoBase: 8.5e-6, alpha: 0.0045, pos: [0.58, 0.52] },
+      { id: 'analog_bus', label: 'Analog / PLL Power Bus', layer: 'M2/M1', wUm: 4.5 * widthScale, tUm: 0.85, lenUm: 55, limitMA: metal.jMaxMA, rhoBase: rho0, alpha: tcr, pos: [0.58, 0.82] },
+      { id: 'output_m1', label: 'Output Driver M1 Return', layer: 'M1/VSS', wUm: 10.0 * widthScale, tUm: 0.78, lenUm: 52, limitMA: metal.jMaxMA, rhoBase: rho0, alpha: tcr, pos: [0.80, 0.5] },
+      { id: 'vss_wire', label: 'VSS Return Bond Wires (×3)', layer: '1 mil Au', wUm: 3 * 25.4, tUm: 19.9, lenUm: 600, limitMA: 1.2, rhoBase: 2.4e-6, alpha: 0.0034, pos: [0.98, 0.5] }
     ];
 
-    var totalIrDropMv = stages.reduce(function (acc, st) {
-      if (st.id === 'logic_m2' || st.id === 'sram_via' || st.id === 'analog_bus') return acc;
-      return acc + st.irMv;
-    }, 0) + Math.max(stages[3].irMv, stages[4].irMv, stages[5].irMv);
+    var defMap = {};
+    var tempMap = {};
+    var r0Map = {};
+    var effTMap = {};
+    stageDefs.forEach(function (sd) {
+      defMap[sd.id] = sd;
+      var deg = isSiteDegraded(sd.id);
+      var effT = deg ? Math.max(0.04, sd.tUm * (sd.id === 'sram_via' ? Math.max(0.22, thinFactor) : thinFactor)) : sd.tUm;
+      effTMap[sd.id] = effT;
+      tempMap[sd.id] = tAmbC;
+      r0Map[sd.id] = Math.max(1e-4, (sd.rhoBase * sd.lenUm * 1e-4) / (sd.wUm * effT * 1e-8));
+    });
+    // Parallel M3 bypass / Via 2 edge plugs shunting trunk_step, and ring return shunting output_m1
+    var r0BypassM3 = r0Map.trunk_step * 2.85;
+    var r0BypassVss = r0Map.output_m1 * 3.2;
 
+    var lastI = {};
+    var lastR = {};
+    var lastP = {};
+    var selfDT = {};
+    var crosstalkDT = {};
+    var nodeV = [0, 0, 0, 0, 0, 0];
+    var iBypassM3 = 0;
+    var iBypassVss = 0;
+
+    // 5-iteration coupled electro-thermal nodal solve: R(T) -> G·V=I -> P=I²R -> ΔT + 2D crosstalk
+    for (var iter = 0; iter < 5; iter += 1) {
+      stageDefs.forEach(function (sd) {
+        var dTPrev = tempMap[sd.id] - tRefC;
+        lastR[sd.id] = Math.max(1e-4, r0Map[sd.id] * Math.max(0.2, 1 + sd.alpha * dTPrev));
+      });
+      var rBypassM3 = Math.max(1e-4, r0BypassM3 * (1 + tcr * (tempMap.trunk_step - tRefC)));
+      var rBypassVss = Math.max(1e-4, r0BypassVss * (1 + tcr * (tempMap.output_m1 - tRefC)));
+
+      // 6 unknown nodes (0..5), node 6 = VSS ground (0V)
+      // 0->1: vdd_wire, 1->2: pad_neck, 2->3: trunk_step || bypassM3,
+      // 3->4: logic_m2 || sram_via || analog_bus, 4->5: output_m1 || bypassVss, 5->GND: vss_wire
+      var G = [];
+      for (var gi = 0; gi < 6; gi += 1) G.push([0, 0, 0, 0, 0, 0]);
+      function stampR(a, b, rOhm) {
+        var g = 1 / Math.max(1e-5, rOhm);
+        if (a < 6) G[a][a] += g;
+        if (b < 6) G[b][b] += g;
+        if (a < 6 && b < 6) { G[a][b] -= g; G[b][a] -= g; }
+      }
+      stampR(0, 1, lastR.vdd_wire);
+      stampR(1, 2, lastR.pad_neck);
+      stampR(2, 3, lastR.trunk_step);
+      stampR(2, 3, rBypassM3);
+      stampR(3, 4, lastR.logic_m2);
+      stampR(3, 4, lastR.sram_via);
+      stampR(3, 4, lastR.analog_bus);
+      stampR(4, 5, lastR.output_m1);
+      stampR(4, 5, rBypassVss);
+      stampR(5, 6, lastR.vss_wire);
+
+      var Ivec = [totalI * 1e-3, 0, 0, 0, 0, 0]; // Amps
+      nodeV = solveLin(G, Ivec);
+
+      lastI.vdd_wire = Math.max(0, (nodeV[0] - nodeV[1]) / lastR.vdd_wire) * 1e3;
+      lastI.pad_neck = Math.max(0, (nodeV[1] - nodeV[2]) / lastR.pad_neck) * 1e3;
+      lastI.trunk_step = Math.max(0, (nodeV[2] - nodeV[3]) / lastR.trunk_step) * 1e3;
+      iBypassM3 = Math.max(0, (nodeV[2] - nodeV[3]) / rBypassM3) * 1e3;
+      lastI.logic_m2 = Math.max(0, (nodeV[3] - nodeV[4]) / lastR.logic_m2) * 1e3;
+      lastI.sram_via = Math.max(0, (nodeV[3] - nodeV[4]) / lastR.sram_via) * 1e3;
+      lastI.analog_bus = Math.max(0, (nodeV[3] - nodeV[4]) / lastR.analog_bus) * 1e3;
+      lastI.output_m1 = Math.max(0, (nodeV[4] - nodeV[5]) / lastR.output_m1) * 1e3;
+      iBypassVss = Math.max(0, (nodeV[4] - nodeV[5]) / rBypassVss) * 1e3;
+      lastI.vss_wire = Math.max(0, nodeV[5] / lastR.vss_wire) * 1e3;
+
+      // Self-heating ΔT from Joule power density
+      stageDefs.forEach(function (sd) {
+        var iMa = lastI[sd.id];
+        var effT = effTMap[sd.id];
+        var areaEff = sd.wUm * effT;
+        var jMA = (iMa * 1e-3) / (areaEff * 1e-8) / 1e6;
+        var rhoAtT = sd.rhoBase * Math.max(0.2, 1 + sd.alpha * (tempMap[sd.id] - tRefC));
+        var jAm2 = jMA * 1e10;
+        lastP[sd.id] = (iMa * 1e-3) * (iMa * 1e-3) * lastR[sd.id] * 1e3; // mW
+        selfDT[sd.id] = clamp((rhoAtT * 1e-2) * jAm2 * jAm2 * (effT * 1e-6) * rThOx * 0.55, 0.1, (metal.tMeltC || 660) + 120);
+      });
+
+      // 2D lateral thermal crosstalk (Gaussian kernel across die coordinates)
+      stageDefs.forEach(function (sd) {
+        var xtalk = 0;
+        stageDefs.forEach(function (other) {
+          if (other.id === sd.id) return;
+          var dx = sd.pos[0] - other.pos[0];
+          var dy = sd.pos[1] - other.pos[1];
+          var dist2 = dx * dx + dy * dy;
+          var coupling = 0.22 * Math.exp(-dist2 / 0.14);
+          xtalk += selfDT[other.id] * coupling;
+        });
+        crosstalkDT[sd.id] = xtalk;
+        tempMap[sd.id] = clamp(tAmbC + selfDT[sd.id] + xtalk, tAmbC, (metal.tMeltC || 660) + 180);
+      });
+    }
+
+    var stages = stageDefs.map(function (sd) {
+      var deg = isSiteDegraded(sd.id);
+      var iMa = lastI[sd.id];
+      var effT = effTMap[sd.id];
+      var areaNom = sd.wUm * sd.tUm;
+      var areaEff = sd.wUm * effT;
+      var jMA = (iMa * 1e-3) / (areaEff * 1e-8) / 1e6;
+      var jNom = (iMa * 1e-3) / (areaNom * 1e-8) / 1e6;
+      var rOhm = lastR[sd.id];
+      var irMv = iMa * rOhm;
+      var dT = tempMap[sd.id] - tAmbC;
+      var tEffK = tempMap[sd.id] + 273.15;
+      var mttfHrs = clamp(a0 * Math.pow(Math.max(1e-4, jMA), -nExp) * Math.exp(eaEv / (KB_EV * tEffK)), 1, 1e9);
+      var jLAcm = jMA * sd.lenUm * 100;
+      var blechImm = jLAcm < blechCrit;
+      var ratio = jMA / Math.max(0.05, sd.limitMA);
+      var status = (tempMap[sd.id] >= (metal.tMeltC || 660) || ratio > 1.55) ? 'REJECT' : (ratio > 1.0 ? 'MARGINAL' : 'PASS');
+      return {
+        id: sd.id,
+        label: sd.label,
+        layer: sd.layer,
+        isThinned: deg,
+        iMa: iMa,
+        nomTUm: sd.tUm,
+        effTUm: effT,
+        lenUm: sd.lenUm,
+        jMA: jMA,
+        jNomMA: jNom,
+        limitMA: sd.limitMA,
+        rOhm: rOhm,
+        irMv: irMv,
+        powerMw: lastP[sd.id],
+        selfDT: selfDT[sd.id],
+        crosstalkDT: crosstalkDT[sd.id],
+        dT: dT,
+        mttfHrs: mttfHrs,
+        jLAcm: jLAcm,
+        blechImmortal: blechImm,
+        pos: sd.pos,
+        status: status
+      };
+    });
+
+    var totalIrDropMv = nodeV[0] * 1e3;
     var worstStage = stages[0];
     stages.forEach(function (st) {
       if ((st.jMA / st.limitMA) > (worstStage.jMA / worstStage.limitMA)) worstStage = st;
     });
 
-    var siteInfo = THINNING_SITES.filter(function (s) { return s.id === site; })[0] || THINNING_SITES[0];
+    var siteInfo = THINNING_SITES.filter(function (s) { return s.id === primarySite; })[0] || THINNING_SITES[0];
+    if (thinSites.length > 1) {
+      var names = thinSites.map(function (id) {
+        var found = THINNING_SITES.filter(function (s) { return s.id === id; })[0];
+        return found ? found.shortLabel : id;
+      });
+      siteInfo = {
+        id: 'multi',
+        label: 'Multi-Site: ' + names.join(' + '),
+        shortLabel: names.length + ' Sites',
+        stageDesc: 'Coupled multi-site fault injection across ' + names.join(', ') + '.',
+        impactSummary: 'Combined Joule heating propagates lateral thermal crosstalk ΔT into adjacent CMOS wells & SRAM Via 2; nodal solver shifts parallel current into M3 bypass & edge plugs.'
+      };
+    }
+
     var maxDT = stages.reduce(function (mx, st) { return Math.max(mx, st.dT); }, 0);
+    var maxCrosstalkDT = stages.reduce(function (mx, st) { return Math.max(mx, st.crosstalkDT); }, 0);
     var minMttfHrs = stages.reduce(function (mn, st) { return Math.min(mn, st.mttfHrs); }, 1e9);
+    var anyReject = stages.some(function (st) { return st.status === 'REJECT'; });
+    var anyMarginal = stages.some(function (st) { return st.status === 'MARGINAL'; });
+    var allBlechImmortal = stages.every(function (st) { return st.blechImmortal; }) && !anyReject;
+    var kclErrPct = Math.abs(lastI.vdd_wire - (lastI.trunk_step + iBypassM3)) / Math.max(1e-6, totalI) * 100;
+    var thermalMap = {};
+    stages.forEach(function (st) { thermalMap[st.id] = st.dT; });
 
     return {
       totalDieIMa: totalI,
-      thinSite: site,
+      thinSite: primarySite,
+      thinSites: thinSites,
       siteInfo: siteInfo,
       thinFactor: thinFactor,
       totalIrDropMv: totalIrDropMv,
       maxDT: maxDT,
+      maxCrosstalkDT: maxCrosstalkDT,
       minMttfHrs: minMttfHrs,
       worstStage: worstStage,
-      stages: stages
+      stages: stages,
+      nodeVoltagesMv: nodeV.map(function (v) { return v * 1e3; }),
+      bypassM3Ma: iBypassM3,
+      bypassM3Pct: (iBypassM3 / Math.max(1e-6, totalI)) * 100,
+      bypassVssMa: iBypassVss,
+      kclErrPct: kclErrPct,
+      thermalMap: thermalMap,
+      anyReject: anyReject,
+      anyMarginal: anyMarginal,
+      allBlechImmortal: allBlechImmortal,
+      blechCritAcm: blechCrit
     };
   }
 
@@ -1039,10 +1227,16 @@
       mission: 'Flight FPGA qualification failure at 125°C burn-in (4,800 hr).',
       prompt: 'Inspect the die in SE SEM, OBIRCH / IR, and Calipers modes to locate the highest-J bottleneck and classify under MIL-STD-883 TM 2018.',
       truthSite: 'trunk_step',
+      truthMechanism: 'Step Coverage Thinning',
       truthCause: 'Step Shadowing',
       truthVerdict: 'REJECT',
       hint: 'Severe thinning (<30%) on the steep M3→M2 trunk step creates an OBIRCH hotspot and thermal runaway open-circuit.',
-      apply: { viewMode: 'fulldie', fullDieThinSite: 'trunk_step', metalId: 'al_si', stepCovPct: 22, stepAngleDeg: 84, voidPct: 28, emAgePct: 92, currentMa: 42 }
+      hints: [
+        'Tier 1: Check the Full-Die IR drop and switch to OBIRCH / IR to see where heat concentrates between the pad neck and logic core.',
+        'Tier 2: Look closely at the central M3→M2 power trunk step with Calipers — compare flat-top thickness vs. oxide-step wall.',
+        'Tier 3: Step coverage is ~22% on a steep 84° SiO₂ step at the Main M3→M2 Trunk Step, triggering Step Coverage Thinning (REJECT).'
+      ],
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'trunk_step', fullDieThinSites: ['trunk_step'], metalId: 'al_si', stepCovPct: 22, stepAngleDeg: 84, voidPct: 28, emAgePct: 92, currentMa: 42 }
     },
     {
       id: 'dbg_pad_neck',
@@ -1050,10 +1244,16 @@
       mission: 'Telemetry power-rail droop (+180 mV IR) on DC/DC controller.',
       prompt: 'Check the Full Die end-to-end loop table and switch to OBIRCH / IR to find which series interconnect is choking total die current.',
       truthSite: 'pad_neck',
+      truthMechanism: 'Joule Burnout',
       truthCause: 'EOS',
       truthVerdict: 'REJECT',
       hint: 'Series bottleneck at the VDD Pad / M3 Entry Neck carries 100% of total die current, causing localized Joule heating and pad-entry neck damage.',
-      apply: { viewMode: 'fulldie', fullDieThinSite: 'pad_neck', metalId: 'al_si', stepCovPct: 30, stepAngleDeg: 78, voidPct: 35, emAgePct: 78, currentMa: 54 }
+      hints: [
+        'Tier 1: Notice that the entire die current passes through the entry stages before splitting into Logic/SRAM/Analog.',
+        'Tier 2: Compare IR drop and ΔT on VDD Pad / M3 Entry Neck against the parallel core branches.',
+        'Tier 3: The series VDD Pad / M3 Entry Neck suffers severe Joule Burnout under 100% die current (REJECT).'
+      ],
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'pad_neck', fullDieThinSites: ['pad_neck'], metalId: 'al_si', stepCovPct: 30, stepAngleDeg: 78, voidPct: 35, emAgePct: 78, currentMa: 54 }
     },
     {
       id: 'dbg_sram_via',
@@ -1061,10 +1261,16 @@
       mission: 'Intermittent single-bit retention errors at elevated temperature.',
       prompt: 'Look at the parallel branch currents and via plug cross-section to diagnose the hidden W-plug failure.',
       truthSite: 'sram_via',
+      truthMechanism: 'EM Voiding',
       truthCause: 'Keyhole Void',
       truthVerdict: 'REJECT',
       hint: 'A keyhole void in the SRAM Macro Via 2 array forces crowded current through adjacent healthy edge vias.',
-      apply: { viewMode: 'fulldie', fullDieThinSite: 'sram_via', metalId: 'al_cu', stepCovPct: 62, stepAngleDeg: 68, voidPct: 48, emAgePct: 66, currentMa: 38 }
+      hints: [
+        'Tier 1: Check how current splits among the three parallel branches (Logic Core, SRAM Macro, Analog/PLL).',
+        'Tier 2: Step coverage is healthy (~62%), so look for void percentage and Via 2 plug resistance jump.',
+        'Tier 3: EM Voiding (keyhole void) inside the SRAM Macro Via 2 Array crowds current into surviving edge vias (REJECT).'
+      ],
+      apply: { viewMode: 'fulldie', fullDieThinSite: 'sram_via', fullDieThinSites: ['sram_via'], metalId: 'al_cu', stepCovPct: 62, stepAngleDeg: 68, voidPct: 48, emAgePct: 66, currentMa: 38 }
     }
   ];
 

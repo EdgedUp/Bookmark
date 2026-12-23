@@ -54,6 +54,7 @@
       stepIdx: 0,
       viewMode: initView,
       fullDieThinSite: 'trunk_step',
+      fullDieThinSites: ['trunk_step'],
       semPeelPct: 100,
       semBlendPct: 0,
       dielectricOpacity: 0.28,
@@ -71,6 +72,11 @@
       voidPct: defEx.voidPct,
       tempC: defEx.tempC,
       viaCount: defEx.viaCount,
+      via2Count: 4,
+      ild0Um: 0.6,
+      ild1Um: 0.9,
+      ild2Um: 1.0,
+      metalWidthScale: 1.0,
       lineLengthUm: 40,
       dRRcrit: 0.20,
       targetLifeHrs: 87600,
@@ -84,6 +90,8 @@
       heatMode: 'j',
       faMode: 'cad',
       showCalipers: false,
+      caliperClass: 'S',
+      caliperLog: [],
       calipers: { nomTop: 126, nomBot: 148, stepL: 214, stepR: 224 },
       faultType: 'none',
       emAgePct: 0,
@@ -94,7 +102,11 @@
       faZoom: 1,
       debugScenarioId: '',
       debugReveal: false,
-      debugSteps: { obirch: false, cut: false, calipers: false },
+      debugHintTier: 0,
+      debugGuessSite: 'trunk_step',
+      debugGuessMechanism: 'Step Coverage Thinning',
+      debugScore: null,
+      debugSteps: { se: false, obirch: false, cut: false, calipers: false },
       dpaStage: 'intact',
       polishBevelDeg: 0,
       selectedProbe: null,
@@ -104,6 +116,12 @@
       forensicVerdict: 'REJECT',
       forensicResult: null,
       mcSeed: 2018,
+      mcCorner: 'typical',
+      mcCornerResult: null,
+      mcWorstCorner: null,
+      mcAngleSigmaDeg: 4.0,
+      mcThickSigmaPct: 6.0,
+      mcViaRSigmaPct: 12.0,
       covSigmaPct: 7.5,
       tempSigmaC: 8.0,
       voidSigmaPct: 5.0,
@@ -116,6 +134,8 @@
       eaOverrideEv: null,
       nOverride: null,
       a0Override: null,
+      tcrOverride: null,
+      blechCritOverride: null,
       pinnedScenarioA: null,
       visibleLayers: visInit,
       quizAns: {}
@@ -271,7 +291,10 @@
     var peelSlider = document.createElement('input');
     peelSlider.id = 'cd3dPeelSlider';
     peelSlider.type = 'range'; peelSlider.min = '10'; peelSlider.max = '100'; peelSlider.value = String(state.semPeelPct);
-    peelSlider.addEventListener('input', function () { state.semPeelPct = Number(peelSlider.value); });
+    peelSlider.addEventListener('input', function () {
+      state.semPeelPct = Number(peelSlider.value);
+      if (typeof drawCrossSection === 'function') drawCrossSection(Data.computeMetrics(state));
+    });
     peelWrap.appendChild(peelSlider);
     peelWrapRef = peelWrap;
     dock.appendChild(peelWrap);
@@ -395,13 +418,15 @@
     csvBtn.title = 'Export calculation dossier CSV';
     csvBtn.addEventListener('click', function () {
       var m = Data.computeMetrics(state);
+      var fd = Data.computeFullDieModel(state, m);
       var rows = [
         ['Parameter', 'Value'],
         ['Example', state.exampleId],
         ['Metal', m.metal.name],
         ['Fault Preset', state.faultType],
+        ['Active Thinning Sites', (fd.thinSites && fd.thinSites.length) ? fd.thinSites.join(' + ') : 'none'],
         ['Current I (mA)', state.currentMa],
-        ['Width w (um)', state.widthUm],
+        ['Width w (um)', (state.widthUm * (state.metalWidthScale || 1)).toFixed(2)],
         ['Nominal Thickness t (um)', state.thickUm],
         ['Step Coverage (%)', state.stepCovPct],
         ['Oxide Step Angle (deg)', state.stepAngleDeg],
@@ -411,12 +436,30 @@
         ['Peak J (MA/cm2)', m.jPeakMA.toFixed(3)],
         ['Nominal J (MA/cm2)', m.jNomMA.toFixed(3)],
         ['Joule dT (C)', m.deltaT.toFixed(2)],
+        ['Lateral Crosstalk dT (C)', fd.maxCrosstalkDT.toFixed(2)],
+        ['M3 Bypass Current (%)', fd.bypassM3Pct.toFixed(1)],
         ['Resistance Ratio R/R0', m.rRatio.toFixed(2)],
         ['Life Degrade (x)', m.lifeDegradeX.toFixed(2)],
         ['Share M3 / M2 / M1 (%)', m.shareM3.toFixed(1) + ' / ' + m.shareM2.toFixed(1) + ' / ' + m.shareM1.toFixed(1)],
+        ['Blech Product (A/cm)', (m.blech ? m.blech.jLAcm.toFixed(0) : '0')],
+        ['Blech Critical (A/cm)', (fd.blechCritAcm || 3000)],
+        ['All-Die Blech Immortal', fd.allBlechImmortal ? 'YES' : 'NO'],
+        ['TM 2018 Class', state.caliperClass || 'S'],
         ['TM 2018 Step Verdict', m.stepStatus],
-        ['Overall Verdict', m.overallStatus]
+        ['Overall Verdict', fd.anyReject ? 'REJECT' : (fd.anyMarginal ? 'MARGINAL' : m.overallStatus)]
       ];
+      if (state.caliperLog && state.caliperLog.length) {
+        rows.push(['', '']);
+        rows.push(['Caliper Log #', 'Timestamp | Class | Mag | t_flat (px) | t_step (px) | Step Cov (%) | Coords | Verdict']);
+        state.caliperLog.forEach(function (entry, idx) {
+          rows.push([
+            'Measurement ' + (idx + 1),
+            entry.ts + ' | Class ' + entry.cls + ' | ' + entry.zoom + 'x | ' +
+            entry.nomPx.toFixed(1) + ' | ' + entry.stepPx.toFixed(1) + ' | ' +
+            entry.covPct.toFixed(1) + '% | ' + entry.coords + ' | ' + entry.verdict
+          ]);
+        });
+      }
       var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
       var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
       var url = URL.createObjectURL(blob);
@@ -455,18 +498,39 @@
           '<td style="text-align:right">' + st.effTUm.toFixed(2) + '</td>' +
           '<td style="text-align:right">' + st.jMA.toFixed(2) + '</td>' +
           '<td style="text-align:right">' + st.irMv.toFixed(1) + '</td>' +
-          '<td style="text-align:right">+' + st.dT.toFixed(1) + '</td>' +
+          '<td style="text-align:right">+' + st.dT.toFixed(1) + ' <small style="color:#64748b">(+' + st.crosstalkDT.toFixed(1) + ' xt)</small></td>' +
           '<td style="text-align:right">' + Math.round(st.mttfHrs).toLocaleString() + '</td>' +
           '<td style="text-align:center">' + badge(st.status) + '</td></tr>';
       }).join('');
-      var htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><title>Engineering DPA Report — ' + esc(fd.siteInfo.label) + '</title>' +
-        '<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#0f172a}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;margin-top:20px}.meta{color:#475569;font-size:12px;margin-bottom:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}img{width:100%;border:1px solid #cbd5e1;border-radius:6px;background:#060c18}table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}th,td{border:1px solid #cbd5e1;padding:6px 8px}th{background:#f1f5f9}.kpi{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.kpi div{background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:6px 12px;font-size:12px}</style></head><body>' +
-        '<h1>MIL-STD-883 TM 2018 / JEDEC JEP122 Engineering DPA Report</h1>' +
-        '<div class="meta">Generated ' + esc(new Date().toISOString()) + ' · Metal: <b>' + esc(m.metal.name) + '</b> · Thinning Site: <b>' + esc(fd.siteInfo.label) + '</b></div>' +
-        '<div class="kpi"><div><b>Total Die I:</b> ' + fd.totalDieIMa.toFixed(1) + ' mA</div><div><b>Total IR Drop:</b> ' + fd.totalIrDropMv.toFixed(0) + ' mV</div><div><b>Peak ΔT:</b> +' + fd.maxDT.toFixed(1) + ' °C</div><div><b>Step Cov:</b> ' + Math.round(state.stepCovPct) + '% ' + badge(m.stepStatus) + '</div><div><b>Overall:</b> ' + badge(m.overallStatus) + '</div></div>' +
-        '<div class="grid"><div><h2>3D Current Density Snapshot</h2>' + (snap3d ? '<img src="' + snap3d + '">' : '') + '</div><div><h2>DPA Cross-Section (' + esc(state.faMode.toUpperCase()) + ')</h2>' + (snap2d ? '<img src="' + snap2d + '">' : '') + '</div></div>' +
-        '<h2>End-to-End Metallization Loop Table</h2><table><thead><tr><th style="text-align:left">Stage</th><th>I (mA)</th><th>t_eff (µm)</th><th>J (MA/cm²)</th><th>IR (mV)</th><th>ΔT (°C)</th><th>MTTF (hr)</th><th>Status</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
-        '<h2>Black’s Equation &amp; Physics Assumptions</h2><p style="font-size:12px;color:#334155">MTTF = A₀ · J<sup>−n</sup> · exp(E<sub>a</sub> / k<sub>B</sub>T<sub>eff</sub>) &nbsp;|&nbsp; E<sub>a</sub> = ' + m.metal.eaEv + ' eV, n = ' + m.metal.nExp + ', ρ₀ = ' + m.metal.rhoOhmCm.toExponential(1) + ' Ω·cm, T<sub>amb</sub> = ' + state.tempC + ' °C, α = ' + Math.round(state.stepAngleDeg) + '°, Void = ' + Math.round(m.effectiveVoidPct) + '%.</p>' +
+      var calLogHtml = '';
+      if (state.caliperLog && state.caliperLog.length) {
+        calLogHtml = '<h2>MIL-STD-883 TM 2018 Caliper Measurement Log (Class ' + esc(state.caliperClass || 'S') + ')</h2>' +
+          '<table><thead><tr><th>#</th><th>Time</th><th>Mag</th><th>t_flat (px)</th><th>t_step (px)</th><th>Step Cov</th><th>Coords</th><th>Verdict</th></tr></thead><tbody>' +
+          state.caliperLog.map(function (e, i) {
+            return '<tr><td>' + (i + 1) + '</td><td>' + esc(e.ts) + '</td><td>' + e.zoom + '×</td>' +
+              '<td style="text-align:right">' + e.nomPx.toFixed(1) + '</td><td style="text-align:right">' + e.stepPx.toFixed(1) + '</td>' +
+              '<td style="text-align:right">' + e.covPct.toFixed(1) + '%</td><td>' + esc(e.coords) + '</td>' +
+              '<td style="text-align:center">' + badge(e.verdict) + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      }
+      var finalVerdict = fd.anyReject ? 'REJECT' : (fd.anyMarginal ? 'MARGINAL' : m.overallStatus);
+      var a0Val = state.a0Override != null ? state.a0Override : (m.metal.a0Black || 2.0e-3);
+      var nVal = state.nOverride != null ? state.nOverride : m.metal.nExp;
+      var eaVal = state.eaOverrideEv != null ? state.eaOverrideEv : m.metal.eaEv;
+      var htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><title>Aerospace DPA Report — ' + esc(fd.siteInfo.label) + '</title>' +
+        '<style>@media print{body{margin:0;padding:12px}}body{font-family:system-ui,-apple-system,sans-serif;max-width:980px;margin:20px auto;padding:0 16px;color:#0f172a;line-height:1.4}header{border-bottom:2px solid #0f172a;padding-bottom:10px;display:flex;justify-content:space-between;align-items:flex-end}h1{font-size:20px;margin:0}h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #cbd5e1;padding-bottom:3px;margin-top:18px;color:#1e293b}.meta{color:#475569;font-size:11.5px;margin-top:4px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}img{width:100%;border:1px solid #cbd5e1;border-radius:6px;background:#060c18}table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}th,td{border:1px solid #cbd5e1;padding:5px 7px}th{background:#f1f5f9}.kpi{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.kpi div{background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;font-size:11.5px}.signoff{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:18px;padding:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:11px}.sigline{border-top:1px solid #475569;margin-top:26px;padding-top:3px;color:#475569}</style></head><body>' +
+        '<header><div><h1>DESTRUCTIVE PHYSICAL ANALYSIS (DPA) REPORT</h1>' +
+        '<div class="meta">MIL-STD-883 TM 2018 (SEM Metallization) &amp; JEDEC JEP122 (Electromigration) · Report ID: DPA-' + esc(Date.now().toString(36).toUpperCase()) + '</div></div>' +
+        '<div style="text-align:right;font-size:11.5px"><div><b>Disposition:</b> ' + badge(finalVerdict) + '</div><div style="color:#475569;margin-top:2px">' + esc(new Date().toISOString().slice(0, 19).replace('T', ' ')) + ' UTC</div></div></header>' +
+        '<div class="meta">Metal Scheme: <b>' + esc(m.metal.name) + '</b> · Fault Site(s): <b>' + esc(fd.siteInfo.label) + '</b> · Screening Class: <b>Class ' + esc(state.caliperClass || 'S') + '</b> · Cut Plane: <b>' + Math.round(state.cutPct) + '%</b></div>' +
+        '<div class="kpi"><div><b>Total Die I:</b> ' + fd.totalDieIMa.toFixed(1) + ' mA</div><div><b>Total IR Drop:</b> ' + fd.totalIrDropMv.toFixed(1) + ' mV</div><div><b>M3 Bypass:</b> ' + fd.bypassM3Pct.toFixed(1) + '%</div><div><b>Peak ΔT:</b> +' + fd.maxDT.toFixed(1) + ' °C (xt +' + fd.maxCrosstalkDT.toFixed(1) + ' °C)</div><div><b>Step Cov:</b> ' + Math.round(state.stepCovPct) + '% ' + badge(m.stepStatus) + '</div><div><b>Blech Status:</b> ' + (fd.allBlechImmortal ? 'IMMORTAL' : 'ACTIVE EM') + '</div></div>' +
+        '<div class="grid"><div><h2>3D Full-Die Current Density / Thermal View</h2>' + (snap3d ? '<img src="' + snap3d + '">' : '') + '</div><div><h2>DPA Cross-Section (' + esc(state.faMode.toUpperCase()) + (state.showCalipers ? ' + Calipers' : '') + ')</h2>' + (snap2d ? '<img src="' + snap2d + '">' : '') + '</div></div>' +
+        '<h2>Full-Die End-to-End Metallization Loop (Nodal Analysis Solver)</h2><table><thead><tr><th style="text-align:left">Stage</th><th>I (mA)</th><th>t_eff (µm)</th><th>J (MA/cm²)</th><th>IR (mV)</th><th>ΔT (°C)</th><th>MTTF (hr)</th><th>Status</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+        calLogHtml +
+        '<h2>Black’s Equation &amp; Physics Parameters</h2><p style="font-size:11.5px;color:#334155">MTTF = A · J<sup>−n</sup> · exp(E<sub>a</sub> / k<sub>B</sub>T) &nbsp;|&nbsp; <b>A</b> = ' + a0Val.toExponential(2) + ', <b>n</b> = ' + nVal.toFixed(2) + ', <b>E<sub>a</sub></b> = ' + eaVal.toFixed(3) + ' eV, <b>T<sub>amb</sub></b> = ' + state.tempC + ' °C, <b>α (TCR)</b> = ' + (state.tcrOverride != null ? state.tcrOverride : m.metal.tcr).toFixed(4) + '/°C, <b>(J·L)<sub>c</sub></b> = ' + fd.blechCritAcm + ' A/cm, <b>L</b> = ' + state.lineLengthUm + ' µm, <b>Void</b> = ' + Math.round(m.effectiveVoidPct) + '%.</p>' +
+        '<div class="signoff"><div><b>Compliance Summary</b><br>Standard: MIL-STD-883 TM 2018 / JEDEC JEP122<br>Final Verdict: ' + badge(finalVerdict) + '<br>KCL Conservation Err: ' + fd.kclErrPct.toFixed(4) + '%</div>' +
+        '<div><b>Prepared By (FA Engineer)</b><div class="sigline">Signature / Date</div></div>' +
+        '<div><b>Quality / MRB Approval</b><div class="sigline">Signature / Date</div></div></div>' +
         '</body></html>';
       var blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
       var url = URL.createObjectURL(blob);
@@ -493,6 +557,7 @@
     cutSlider.addEventListener('input', function () {
       state.cutPct = Number(cutSlider.value);
       if (state.debugSteps) state.debugSteps.cut = true;
+      if (typeof drawCrossSection === 'function') drawCrossSection(Data.computeMetrics(state));
     });
     cutWrap.appendChild(cutSlider);
     dock.appendChild(cutWrap);
@@ -552,20 +617,55 @@
     fullDieCard.appendChild(fdHead);
 
     var fdSiteBar = el('div', 'cd3d-fa-bar');
-    fdSiteBar.appendChild(el('small', null, 'THINNING SITE:'));
-    var fdSiteBtns = {};
-    (Data.THINNING_SITES || []).forEach(function (siteItem) {
-      var sb = el('button', 'cd3d-pill' + (state.fullDieThinSite === siteItem.id ? ' is-active' : ''), siteItem.shortLabel);
-      sb.type = 'button';
-      sb.title = siteItem.stageDesc;
-      sb.addEventListener('click', function () {
-        state.fullDieThinSite = siteItem.id;
-        Object.keys(fdSiteBtns).forEach(function (k) { fdSiteBtns[k].classList.toggle('is-active', k === siteItem.id); });
+    fdSiteBar.appendChild(el('small', null, 'THINNING SITES (multi-select):'));
+    var fdSiteChks = {};
+    function syncFdSiteChks() {
+      var list = Array.isArray(state.fullDieThinSites) ? state.fullDieThinSites : [];
+      Object.keys(fdSiteChks).forEach(function (k) {
+        fdSiteChks[k].checked = list.indexOf(k) >= 0;
+        if (fdSiteChks[k].parentNode) {
+          fdSiteChks[k].parentNode.classList.toggle('is-active', fdSiteChks[k].checked);
+        }
+      });
+    }
+    (Data.THINNING_SITES || []).filter(function (s) { return s.id !== 'none'; }).forEach(function (siteItem) {
+      var lbl = el('label', 'cd3d-pill');
+      lbl.style.display = 'inline-flex';
+      lbl.style.alignItems = 'center';
+      lbl.style.gap = '4px';
+      lbl.style.cursor = 'pointer';
+      lbl.title = siteItem.stageDesc;
+      var chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.style.margin = '0';
+      chk.checked = (state.fullDieThinSites || []).indexOf(siteItem.id) >= 0;
+      chk.addEventListener('change', function () {
+        var cur = Array.isArray(state.fullDieThinSites) ? state.fullDieThinSites.slice() : [];
+        if (chk.checked) {
+          if (cur.indexOf(siteItem.id) < 0) cur.push(siteItem.id);
+        } else {
+          cur = cur.filter(function (x) { return x !== siteItem.id; });
+        }
+        state.fullDieThinSites = cur;
+        state.fullDieThinSite = cur.length ? cur[0] : 'none';
+        syncFdSiteChks();
         updateLiveOnly();
       });
-      fdSiteBtns[siteItem.id] = sb;
-      fdSiteBar.appendChild(sb);
+      lbl.classList.toggle('is-active', chk.checked);
+      lbl.appendChild(chk);
+      lbl.appendChild(el('span', null, siteItem.shortLabel));
+      fdSiteChks[siteItem.id] = chk;
+      fdSiteBar.appendChild(lbl);
     });
+    var fdClearBtn = el('button', 'cd3d-pill', 'Clear All');
+    fdClearBtn.type = 'button';
+    fdClearBtn.addEventListener('click', function () {
+      state.fullDieThinSites = [];
+      state.fullDieThinSite = 'none';
+      syncFdSiteChks();
+      updateLiveOnly();
+    });
+    fdSiteBar.appendChild(fdClearBtn);
     fullDieCard.appendChild(fdSiteBar);
 
     var fdSummary = el('div', 'cd3d-note', '');
@@ -575,7 +675,7 @@
     var fdMetrics = el('div', 'cd3d-metrics');
     fdMetrics.id = 'cd3dFullDieMetrics';
     fdMetrics.style.marginTop = '6px';
-    fdMetrics.style.gridTemplateColumns = 'repeat(5, minmax(0, 1fr))';
+    fdMetrics.style.gridTemplateColumns = 'repeat(6, minmax(0, 1fr))';
     fullDieCard.appendChild(fdMetrics);
 
     var fdTableWrap = el('div', null);
@@ -598,12 +698,13 @@
       var hideTruth = Boolean(state.debugScenarioId && !state.debugReveal);
       fdSummary.textContent = hideTruth
         ? '🕵️ Debug Mode Active: Inspect the 3D die, SE SEM, OBIRCH / IR, and Calipers to identify the hidden bottleneck.'
-        : (fd.siteInfo.label + ': ' + fd.siteInfo.impactSummary);
+        : (fd.siteInfo.label + ': ' + fd.siteInfo.impactSummary + '  [Nodal G·V=I KCL err: ' + fd.kclErrPct.toFixed(4) + '%]');
       fdMetrics.replaceChildren();
       [
         ['Total Die I', fd.totalDieIMa.toFixed(1) + ' mA'],
-        ['Total IR Drop', fd.totalIrDropMv.toFixed(0) + ' mV'],
-        ['Peak ΔT', '+' + fd.maxDT.toFixed(1) + ' °C'],
+        ['Total IR Drop', fd.totalIrDropMv.toFixed(1) + ' mV'],
+        ['M3 Bypass', fd.bypassM3Pct.toFixed(1) + '%'],
+        ['Peak ΔT (xt)', '+' + fd.maxDT.toFixed(1) + '°C (+' + fd.maxCrosstalkDT.toFixed(1) + ')'],
         ['Min MTTF', fd.minMttfHrs >= 1e6 ? (fd.minMttfHrs / 1e6).toFixed(1) + 'M hr' : Math.round(fd.minMttfHrs).toLocaleString() + ' hr'],
         ['Bottleneck', hideTruth ? 'Hidden (?)' : (fd.worstStage.label.split(' ')[0] + ' (' + fd.worstStage.status + ')')]
       ].forEach(function (kv) {
@@ -615,7 +716,7 @@
       fdTable.replaceChildren();
       var thead = document.createElement('thead');
       var hr = document.createElement('tr');
-      ['Stage (hover/click → 3D)', 'I (mA)', 't_eff (µm)', 'J (MA/cm²)', 'IR (mV)', 'ΔT (°C)', 'MTTF', 'Status'].forEach(function (h) {
+      ['Stage (hover/click → 3D)', 'I (mA)', 't_eff (µm)', 'R(T) Ω', 'J (MA/cm²)', 'IR (mV)', 'ΔT (°C)', 'MTTF', 'Status'].forEach(function (h) {
         var th = el('th', null, h);
         th.style.textAlign = h.indexOf('Stage') === 0 ? 'left' : 'right';
         th.style.padding = '3px 5px';
@@ -629,7 +730,7 @@
       fd.stages.forEach(function (st) {
         var tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
-        tr.title = 'Hover to isolate in 3D · Click to zoom camera to ' + st.label;
+        tr.title = 'Hover to isolate in 3D · Click to zoom camera to ' + st.label + ' (Self ΔT +' + st.selfDT.toFixed(1) + '°C, Crosstalk +' + st.crosstalkDT.toFixed(1) + '°C, J·L=' + Math.round(st.jLAcm) + ' A/cm)';
         if (st.isThinned && !hideTruth) {
           tr.style.background = 'rgba(251,113,133,0.14)';
           tr.style.borderLeft = st.status === 'REJECT' ? '3px solid #fb7185' : '3px solid #fbbf24';
@@ -646,6 +747,7 @@
           st.label + ((st.isThinned && !hideTruth) ? ' ★' : ''),
           st.iMa.toFixed(1),
           st.effTUm.toFixed(2),
+          st.rOhm.toFixed(2),
           st.jMA.toFixed(2),
           st.irMv.toFixed(1),
           '+' + st.dT.toFixed(1),
@@ -655,10 +757,10 @@
         vals.forEach(function (v, vi) {
           var td = el('td', null, v);
           td.style.textAlign = vi === 0 ? 'left' : 'right';
-          td.style.padding = '3px 6px';
+          td.style.padding = '3px 5px';
           td.style.fontVariantNumeric = 'tabular-nums';
           td.style.borderBottom = '1px solid rgba(148,163,184,0.12)';
-          if (vi === 7) {
+          if (vi === 8) {
             td.style.fontWeight = '700';
             td.style.color = st.status === 'PASS' ? '#34d399' : (st.status === 'MARGINAL' ? '#fbbf24' : '#fb7185');
           }
@@ -687,23 +789,90 @@
       fb.type = 'button';
       fb.addEventListener('click', function () {
         state.faMode = fm.id;
-        if (fm.id === 'obirch' && state.debugSteps) state.debugSteps.obirch = true;
+        if (state.debugSteps) {
+          if (fm.id === 'se') state.debugSteps.se = true;
+          if (fm.id === 'obirch') state.debugSteps.obirch = true;
+        }
         Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === fm.id); });
         drawCrossSection(Data.computeMetrics(state));
+        if (state.debugScenarioId) renderConsole();
       });
       faBtns[fm.id] = fb;
       faBar.appendChild(fb);
     });
     var calBtn = el('button', 'cd3d-pill', '📏 Calipers');
     calBtn.type = 'button';
+    var calSnapBtn = el('button', 'cd3d-pill', '⌖ Snap');
+    calSnapBtn.type = 'button';
+    calSnapBtn.title = 'Snap virtual caliper endpoints to flat-top metal (t_flat) and thinnest oxide-step wall (t_step)';
+    calSnapBtn.hidden = !state.showCalipers;
+    var calLogBtn = el('button', 'cd3d-pill', '＋ Log');
+    calLogBtn.type = 'button';
+    calLogBtn.title = 'Log measured coordinates, magnification & MIL-STD-883 verdict to CSV/Report';
+    calLogBtn.hidden = !state.showCalipers;
+    var clsSBtn = el('button', 'cd3d-pill' + (state.caliperClass === 'S' ? ' is-active' : ''), 'Class S');
+    clsSBtn.type = 'button';
+    clsSBtn.title = 'MIL-STD-883 TM 2018 Class S: Pass ≥50%, Marginal 30–49%, Reject <30%';
+    var clsBBtn = el('button', 'cd3d-pill' + (state.caliperClass === 'B' ? ' is-active' : ''), 'Class B');
+    clsBBtn.type = 'button';
+    clsBBtn.title = 'MIL-STD-883 TM 2018 Class B: Pass ≥40%, Marginal 25–39%, Reject <25%';
+    function syncCalCls() {
+      clsSBtn.classList.toggle('is-active', state.caliperClass === 'S');
+      clsBBtn.classList.toggle('is-active', state.caliperClass === 'B');
+    }
+    clsSBtn.addEventListener('click', function () { state.caliperClass = 'S'; syncCalCls(); drawCrossSection(Data.computeMetrics(state)); });
+    clsBBtn.addEventListener('click', function () { state.caliperClass = 'B'; syncCalCls(); drawCrossSection(Data.computeMetrics(state)); });
+
     calBtn.addEventListener('click', function () {
       state.showCalipers = !state.showCalipers;
       if (state.showCalipers && state.debugSteps) state.debugSteps.calipers = true;
       calBtn.classList.toggle('is-active', state.showCalipers);
+      calSnapBtn.hidden = !state.showCalipers;
+      calLogBtn.hidden = !state.showCalipers;
       drawCrossSection(Data.computeMetrics(state));
       if (state.debugScenarioId) renderConsole();
     });
+    calSnapBtn.addEventListener('click', function () {
+      var mNow = Data.computeMetrics(state);
+      var isDam = mNow.metal && mNow.metal.arch === 'damascene';
+      var ang = Math.max(42, Math.min(88, state.stepAngleDeg)) * Math.PI / 180;
+      var stepH = isDam ? 0 : 62;
+      var slopePx = isDam ? 0 : Math.max(4, Math.min(58, stepH / Math.tan(ang)));
+      var baseY = isDam ? 132 : 148;
+      var tNomPx = Math.max(14, Math.min(36, state.thickUm * 24));
+      var tStepPx = Math.max(2.5, tNomPx * (state.stepCovPct / 100));
+      var xL1 = 230 - slopePx;
+      state.calipers = { nomTop: baseY - tNomPx, nomBot: baseY, stepL: xL1 - tStepPx, stepR: xL1 };
+      if (state.debugSteps) state.debugSteps.calipers = true;
+      drawCrossSection(mNow);
+    });
+    calLogBtn.addEventListener('click', function () {
+      var cal = state.calipers;
+      var nomPx = Math.max(1, Math.abs(cal.nomBot - cal.nomTop));
+      var stpPx = Math.max(1, Math.abs(cal.stepR - cal.stepL));
+      var covPct = (stpPx / nomPx) * 100;
+      var passTh = state.caliperClass === 'B' ? 40 : 50;
+      var margTh = state.caliperClass === 'B' ? 25 : 30;
+      var verdict = covPct >= passTh ? 'PASS' : (covPct >= margTh ? 'MARGINAL' : 'REJECT');
+      state.caliperLog.push({
+        ts: new Date().toISOString().slice(11, 19),
+        cls: state.caliperClass || 'S',
+        zoom: state.faZoom || 1,
+        nomPx: nomPx,
+        stepPx: stpPx,
+        covPct: covPct,
+        coords: 'flat[' + Math.round(cal.nomTop) + '→' + Math.round(cal.nomBot) + '] step[' + Math.round(cal.stepL) + '→' + Math.round(cal.stepR) + ']',
+        verdict: verdict
+      });
+      calLogBtn.textContent = '✓ Logged (' + state.caliperLog.length + ')';
+      setTimeout(function () { calLogBtn.textContent = '＋ Log'; }, 1200);
+      drawCrossSection(Data.computeMetrics(state));
+    });
     faBar.appendChild(calBtn);
+    faBar.appendChild(calSnapBtn);
+    faBar.appendChild(calLogBtn);
+    faBar.appendChild(clsSBtn);
+    faBar.appendChild(clsBBtn);
     var faZoomBtns = {};
     [1, 2, 4].forEach(function (zm) {
       var zb = el('button', 'cd3d-pill' + (state.faZoom === zm ? ' is-active' : ''), zm + '×');
@@ -1182,18 +1351,90 @@
         ctx.fill();
       }
 
-      // OBIRCH / IR thermal emission bloom at step wall & void perimeter
+      // Via 2 Tungsten (W) plugs connecting down through oxide (true high-Z brightness in BSE)
+      var viaPlugXs = [150, 355, 385, 595];
+      viaPlugXs.forEach(function (vx) {
+        var isSramVoid = (state.fullDieThinSites || []).indexOf('sram_via') >= 0 && vx === 355;
+        ctx.fillStyle = fa === 'bse' ? '#f8fafc' : (fa === 'se' ? '#b8c0cc' : (fa === 'obirch' ? '#3b0764' : '#64748b'));
+        ctx.fillRect(vx - 6, baseY, 12, 14);
+        if (isSramVoid) {
+          ctx.fillStyle = '#04060c';
+          ctx.beginPath(); ctx.ellipse(vx, baseY + 7, 3.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+
+      // SE SEM topographic edge-effect brightness on M3->M2 oxide step walls & columnar grain boundaries
+      if (fa === 'se' && !isDam) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(xL1, baseY); ctx.lineTo(xL2, topY);
+        ctx.moveTo(xR1, topY); ctx.lineTo(xR2, baseY);
+        ctx.stroke();
+        // Columnar Al grain boundary striations
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1;
+        for (var gb = 34; gb < W - 26; gb += 19) {
+          var inTop = gb >= xL2 && gb <= xR1;
+          var gTop = inTop ? topY - tNomPx : baseY - tNomPx;
+          var gBot = inTop ? topY : baseY;
+          ctx.beginPath(); ctx.moveTo(gb, gTop); ctx.lineTo(gb + ((gb % 38 === 0) ? 2 : -2), gBot); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // BSE Material atomic-number (Z) contrast legend
+      if (fa === 'bse') {
+        ctx.fillStyle = 'rgba(10,10,12,0.82)';
+        ctx.fillRect(W - 228, 30, 214, 18);
+        ctx.fillStyle = '#e5e7eb';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.fillText('BSE Z: W(74) > Cu(29) > Si(14) > Al(13) > SiO₂(11)', W - 222, 42);
+      }
+
+      // OBIRCH / IR localized Gaussian thermal-spot overlay centered on highest I²R bottleneck
       if (fa === 'obirch') {
+        var fdNow = (typeof Data.computeFullDieModel === 'function') ? Data.computeFullDieModel(state, m) : null;
+        var worstId = (fdNow && fdNow.worstStage) ? fdNow.worstStage.id : 'trunk_step';
         var hx = isDam ? W * 0.5 : xL1;
         var hy = isDam ? baseY - tNomPx * 0.5 : (baseY + topY) * 0.5;
-        var rad = 36 + Math.min(80, m.jRatio * 24);
-        var og = ctx.createRadialGradient(hx, hy, 4, hx, hy, rad);
-        og.addColorStop(0, 'rgba(255,255,220,0.95)');
-        og.addColorStop(0.28, 'rgba(251,146,60,0.75)');
-        og.addColorStop(0.65, 'rgba(190,18,60,0.35)');
+        if (worstId === 'pad_neck') { hx = 105; hy = baseY - tNomPx * 0.5; }
+        else if (worstId === 'sram_via') { hx = 355; hy = baseY + 6; }
+        else if (worstId === 'logic_m2') { hx = 370; hy = topY - tNomPx * 0.5; }
+        else if (worstId === 'output_m1') { hx = 595; hy = baseY - tNomPx * 0.4; }
+        else if (worstId === 'trunk_step') { hx = xL1; hy = (baseY + topY) * 0.5; }
+        var pwrRatio = fdNow ? Math.max(0.5, fdNow.maxDT / 18) : m.jRatio;
+        var rad = 34 + Math.min(92, pwrRatio * 26);
+        var og = ctx.createRadialGradient(hx, hy, 3, hx, hy, rad);
+        og.addColorStop(0, 'rgba(255,255,220,0.96)');
+        og.addColorStop(0.22, 'rgba(251,146,60,0.80)');
+        og.addColorStop(0.55, 'rgba(190,18,60,0.38)');
         og.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = og;
         ctx.fillRect(hx - rad, hy - rad, rad * 2, rad * 2);
+        ctx.strokeStyle = 'rgba(253,224,71,0.75)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.fillText('PEAK I²R: ' + worstId.toUpperCase(), Math.max(12, Math.min(W - 140, hx + 14)), Math.max(46, hy - 8));
+      }
+
+      // Live 3D Cut-plane vertical slice marker (synced to Cut slider)
+      var cutFrac = Math.max(0.22, Math.min(1.0, (state.cutPct != null ? state.cutPct : 100) / 100));
+      if (cutFrac < 0.99) {
+        var cutX = 24 + cutFrac * (W - 48);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(34,211,238,0.82)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(cutX, 32); ctx.lineTo(cutX, baseY + 26); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.fillText('CUT ' + Math.round(state.cutPct) + '%', Math.max(8, cutX - 24), 42);
+        ctx.restore();
       }
 
       // Secondary-electron bright edge highlight
@@ -1213,11 +1454,17 @@
       }
       ctx.stroke();
 
-      // Effective void / EM drift notch & open-circuit break
+      // Effective void / EM drift notch & micro-void grain rim
       if (m.effectiveVoidPct > 6) {
-        ctx.fillStyle = '#04060c';
         var vX = state.faultType === 'em_drift' ? xR1 + 2 : xL1 - Math.max(4, tStepPx * 0.8);
-        ctx.fillRect(vX, baseY - 22, Math.max(4, tStepPx * (m.effectiveVoidPct / 70)), 18);
+        var vW = Math.max(4, tStepPx * (m.effectiveVoidPct / 70));
+        ctx.fillStyle = '#04060c';
+        ctx.fillRect(vX, baseY - 22, vW, 18);
+        if (fa === 'se') {
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(vX, baseY - 22, vW, 18);
+        }
       }
 
       // Oxide step angle arc (α) annotation on left step corner
@@ -1252,24 +1499,26 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
 
-      // Virtual draggable measurement calipers (live TM 2018 classification)
+      // Virtual draggable measurement calipers (MIL-STD-883 TM 2018 Class S/B)
+      var calPassTh = state.caliperClass === 'B' ? 40 : 50;
+      var calMargTh = state.caliperClass === 'B' ? 25 : 30;
       if (state.showCalipers) {
         var cal = state.calipers;
         var nomPx = Math.max(1, Math.abs(cal.nomBot - cal.nomTop));
         var stpPx = Math.max(1, Math.abs(cal.stepR - cal.stepL));
         var measPct = (stpPx / nomPx) * 100;
-        var calVerdict = measPct >= 50 ? 'PASS' : (measPct >= 30 ? 'MARGINAL' : 'REJECT');
+        var calVerdict = measPct >= calPassTh ? 'PASS' : (measPct >= calMargTh ? 'MARGINAL' : 'REJECT');
         var calCol = calVerdict === 'PASS' ? '#34d399' : (calVerdict === 'MARGINAL' ? '#fbbf24' : '#fb7185');
         ctx.strokeStyle = '#22d3ee';
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(40, cal.nomTop); ctx.lineTo(135, cal.nomTop); ctx.moveTo(40, cal.nomBot); ctx.lineTo(135, cal.nomBot); ctx.stroke();
         ctx.strokeStyle = '#fde047';
         ctx.beginPath(); ctx.moveTo(cal.stepL, 58); ctx.lineTo(cal.stepL, 160); ctx.moveTo(cal.stepR, 58); ctx.lineTo(cal.stepR, 160); ctx.stroke();
-        ctx.fillStyle = 'rgba(2,6,23,0.90)';
-        ctx.fillRect(14, 6, 360, 18);
+        ctx.fillStyle = 'rgba(2,6,23,0.92)';
+        ctx.fillRect(14, 6, 405, 18);
         ctx.fillStyle = calCol;
         ctx.font = 'bold 9.5px ui-monospace, monospace';
-        ctx.fillText('CALIPER: t_step=' + stpPx.toFixed(0) + 'px / t_flat=' + nomPx.toFixed(0) + 'px = ' + measPct.toFixed(0) + '% · TM 2018: ' + calVerdict, 20, 18);
+        ctx.fillText('CALIPER [Class ' + (state.caliperClass || 'S') + ']: ' + stpPx.toFixed(0) + ' / ' + nomPx.toFixed(0) + 'px = ' + measPct.toFixed(0) + '% · TM 2018: ' + calVerdict + (state.caliperLog.length ? ' (Log:' + state.caliperLog.length + ')' : ''), 20, 18);
       }
 
       // Open-Circuit failure flag when EM age reaches 100% and line is not Blech-immortal
@@ -1291,7 +1540,7 @@
       ctx.fillText('t_nom = ' + state.thickUm.toFixed(2) + ' µm', 36, baseY - tNomPx - 8);
       ctx.fillStyle = hotCol;
       var topLine = '[' + fa.toUpperCase() + ' ' + zm + '×]  t_step = ' + m.tStepUm.toFixed(2) + ' µm (' + Math.round(state.stepCovPct) + '%)  ·  Peak J = ' + m.jPeakMA.toFixed(2) + ' MA/cm²  ·  Void ' + Math.round(m.effectiveVoidPct) + '%';
-      ctx.fillText(topLine, state.showCalipers ? 316 : 96, 24);
+      ctx.fillText(topLine, state.showCalipers ? 426 : 96, 24);
       if (state.polishBevelDeg > 0) {
         ctx.fillStyle = '#fbbf24';
         ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% error)', 225, 42);
@@ -1299,7 +1548,7 @@
       ctx.fillStyle = '#d49a35';
       ctx.fillText(m.metal.linerName, 560, baseY - tNomPx - 8);
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('TM 2018: ≥50% Pass · 30–49% Marginal · <30% Reject', 280, 180);
+      ctx.fillText('TM 2018 Class ' + (state.caliperClass || 'S') + ': ≥' + calPassTh + '% Pass · ' + calMargTh + '–' + (calPassTh - 1) + '% Marginal · <' + calMargTh + '% Reject', 235, 180);
 
       // Calibrated live µm scale bar synced to FA zoom (bottom-right)
       var barUm = zm >= 4 ? '0.25 µm' : (zm >= 2 ? '0.50 µm' : '1.0 µm');
@@ -1313,22 +1562,27 @@
       ctx.font = 'bold 9.5px ui-monospace, monospace';
       ctx.fillText(barUm, sbX + 8, sbY - 5);
 
-      crossReadout.textContent = 'Step Cov: ' + Math.round(state.stepCovPct) + '% · ' + m.stepStatus + (isOpenCkt ? ' · OPEN-CKT' : '');
+      crossReadout.textContent = 'Step Cov: ' + Math.round(state.stepCovPct) + '% · ' + m.stepStatus + ' (Class ' + (state.caliperClass || 'S') + ')' + (isOpenCkt ? ' · OPEN-CKT' : '');
       crossReadout.style.color = isOpenCkt ? '#fb7185' : (m.stepStatus === 'PASS' ? '#34d399' : (m.stepStatus === 'MARGINAL' ? '#fbbf24' : '#fb7185'));
     }
 
     function updateHud(m) {
+      var fd = (typeof Data.computeFullDieModel === 'function') ? Data.computeFullDieModel(state, m) : null;
+      var syncJStatus = (fd && fd.anyReject) ? 'REJECT' : ((fd && fd.anyMarginal) ? 'MARGINAL' : (m.jStatus || m.overallStatus));
+      var trulyImmortal = Boolean(m.blech && m.blech.immortal) && !(fd && fd.anyReject) && (!fd || fd.allBlechImmortal);
       hud.replaceChildren();
       hud.appendChild(el('span', 'cd3d-chip', state.presetLabel || 'Custom'));
       hud.appendChild(el('span', 'cd3d-chip', m.metal.name.split(' ')[0]));
       hud.appendChild(el('span', 'cd3d-chip ' + statusClass(m.stepStatus), 'STEP: ' + m.stepStatus));
-      hud.appendChild(el('span', 'cd3d-chip ' + statusClass(m.jStatus || m.overallStatus), 'J: ' + (m.jStatus || m.overallStatus)));
+      hud.appendChild(el('span', 'cd3d-chip ' + statusClass(syncJStatus), 'J: ' + syncJStatus));
       hud.appendChild(el('span', 'cd3d-chip ' + statusClass(m.thermalStatus || 'PASS'), 'T: ' + (m.thermalStatus || 'PASS')));
       hud.appendChild(el('span', 'cd3d-chip ' + statusClass(m.emStatus), 'EM: ' + m.emStatus));
-      hud.appendChild(el('span', 'cd3d-chip', 'J=' + m.jPeakMA.toFixed(2)));
-      hud.appendChild(el('span', 'cd3d-chip', 'ΔT=+' + m.deltaT.toFixed(1) + '°C'));
-      if (m.blech && m.blech.immortal) {
+      hud.appendChild(el('span', 'cd3d-chip', 'J=' + (fd ? fd.worstStage.jMA : m.jPeakMA).toFixed(2)));
+      hud.appendChild(el('span', 'cd3d-chip', 'ΔT=+' + (fd ? fd.maxDT : m.deltaT).toFixed(1) + '°C'));
+      if (trulyImmortal) {
         hud.appendChild(el('span', 'cd3d-chip is-immortal', 'BLECH IMMORTAL'));
+      } else {
+        hud.appendChild(el('span', 'cd3d-chip ' + ((fd && fd.anyReject) ? 'is-fail' : 'is-warn'), (fd && fd.anyReject) ? 'ACTIVE EM VOIDING' : 'EM DRIFT ACTIVE'));
       }
       if (m.linerShunted) {
         hud.appendChild(el('span', 'cd3d-chip is-warn', 'LINER SHUNTED'));
@@ -1415,8 +1669,8 @@
         if (Data.DEBUG_SCENARIOS && Data.DEBUG_SCENARIOS.length) {
           var dbgCard = el('div', 'cd3d-prep-card');
           dbgCard.style.marginTop = '8px';
-          dbgCard.appendChild(el('strong', null, '🕵️ Debug Mode / Failure-Analysis Case Studies'));
-          dbgCard.appendChild(el('p', 'cd3d-note', 'Load a realistic aerospace failure. The bottleneck label stays hidden until you inspect in SE SEM, OBIRCH / IR & Calipers and click Reveal.'));
+          dbgCard.appendChild(el('strong', null, '🕵️ Debug Mode / FA Lab Assessment'));
+          dbgCard.appendChild(el('p', 'cd3d-note', 'Load an aerospace failure case. The bottleneck stays hidden until you inspect in SE SEM, OBIRCH / IR & Calipers and submit your diagnosis.'));
           Data.DEBUG_SCENARIOS.forEach(function (ds) {
             var isAct = state.debugScenarioId === ds.id;
             var btn = el('button', 'cd3d-btn' + (isAct ? ' is-active' : ''), ds.title);
@@ -1428,8 +1682,16 @@
             btn.addEventListener('click', function () {
               state.debugScenarioId = ds.id;
               state.debugReveal = false;
+              state.debugHintTier = 0;
+              state.debugScore = null;
+              state.debugSteps = { se: false, obirch: false, cut: false, calipers: false };
               Object.keys(ds.apply).forEach(function (k) { state[k] = ds.apply[k]; });
+              if (Array.isArray(ds.apply.fullDieThinSites)) {
+                state.fullDieThinSites = ds.apply.fullDieThinSites.slice();
+                syncFdSiteChks();
+              }
               state.faMode = 'obirch';
+              state.debugSteps.obirch = true;
               Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === 'obirch'); });
               syncViewBtns();
               setCamPreset('iso');
@@ -1438,34 +1700,111 @@
             dbgCard.appendChild(btn);
             if (isAct) {
               dbgCard.appendChild(el('p', 'cd3d-note', ds.mission + ' ' + ds.prompt));
-              var stp = state.debugSteps || { obirch: false, cut: false, calipers: false };
+              var stp = state.debugSteps || { se: false, obirch: false, cut: false, calipers: false };
               var chkWrap = el('div', 'cd3d-note');
               chkWrap.style.marginTop = '4px';
               chkWrap.style.fontFamily = 'ui-monospace, monospace';
               chkWrap.style.fontSize = '0.70rem';
               [
-                [stp.obirch, '1. Inspect OBIRCH / IR hotspot'],
-                [stp.cut, '2. Drag Cut slider through defect'],
+                [stp.se, '1. Inspect in SE SEM mode'],
+                [stp.obirch, '2. Inspect OBIRCH / IR hotspot'],
                 [stp.calipers, '3. Measure step cov with Calipers'],
-                [state.debugReveal, '4. Confirm root cause & TM 2018']
+                [stp.cut, '4. Drag Cut slider through defect']
               ].forEach(function (pair) {
                 var ln = el('div', null, (pair[0] ? '☑ ' : '☐ ') + pair[1]);
                 ln.style.color = pair[0] ? 'var(--cd-pass)' : 'var(--cd-muted)';
                 chkWrap.appendChild(ln);
               });
               dbgCard.appendChild(chkWrap);
-              var dbgActions = el('div', 'cd3d-tut-nav');
-              var revBtn = el('button', 'cd3d-btn is-active', state.debugReveal ? '✓ Revealed' : 'Reveal Root Cause');
+
+              // Suspect stage & primary failure mechanism selectors
+              var dGrid = el('div', 'cd3d-forensic-grid');
+              dGrid.style.marginTop = '6px';
+              var stSel = document.createElement('select');
+              [
+                ['pad_neck', 'VDD Pad / M3 Entry Neck'],
+                ['trunk_step', 'Main M3→M2 Trunk Step'],
+                ['logic_m2', 'Logic Core M2 Branch'],
+                ['sram_via', 'SRAM Macro Via 2 Array'],
+                ['output_m1', 'Output Driver M1 Return']
+              ].forEach(function (pair) {
+                var op = document.createElement('option');
+                op.value = pair[0]; op.textContent = pair[1];
+                if (state.debugGuessSite === pair[0]) op.selected = true;
+                stSel.appendChild(op);
+              });
+              stSel.addEventListener('change', function () { state.debugGuessSite = stSel.value; });
+
+              var mechSel = document.createElement('select');
+              ['Step Coverage Thinning', 'EM Voiding', 'Joule Burnout'].forEach(function (mc) {
+                var op = document.createElement('option');
+                op.value = mc; op.textContent = mc;
+                if (state.debugGuessMechanism === mc) op.selected = true;
+                mechSel.appendChild(op);
+              });
+              mechSel.addEventListener('change', function () { state.debugGuessMechanism = mechSel.value; });
+              dGrid.appendChild(stSel);
+              dGrid.appendChild(mechSel);
+              dbgCard.appendChild(dGrid);
+
+              // 3-tier hint system
+              var hintRow = el('div', 'cd3d-tut-nav');
+              hintRow.style.marginTop = '6px';
+              var hintBtn = el('button', 'cd3d-btn', state.debugHintTier >= 3 ? 'Hints Exhausted (3/3)' : ('💡 Hint (' + state.debugHintTier + '/3)'));
+              hintBtn.type = 'button';
+              hintBtn.disabled = state.debugHintTier >= 3;
+              hintBtn.addEventListener('click', function () {
+                state.debugHintTier = Math.min(3, (state.debugHintTier || 0) + 1);
+                renderConsole();
+              });
+              var revBtn = el('button', 'cd3d-btn is-active', state.debugReveal ? '✓ Diagnosed' : 'Submit Diagnosis');
               revBtn.type = 'button';
-              revBtn.addEventListener('click', function () { state.debugReveal = true; renderConsole(); });
-              var exitBtn = el('button', 'cd3d-btn', 'Exit Debug Mode');
+              revBtn.addEventListener('click', function () {
+                var siteOk = state.debugGuessSite === ds.truthSite;
+                var mechOk = state.debugGuessMechanism === (ds.truthMechanism || 'Step Coverage Thinning');
+                var checksDone = (stp.se ? 1 : 0) + (stp.obirch ? 1 : 0) + (stp.calipers ? 1 : 0);
+                var rawScore = (siteOk ? 45 : 0) + (mechOk ? 35 : 0) + Math.round((checksDone / 3) * 20);
+                var penalty = (state.debugHintTier || 0) * 10;
+                state.debugScore = {
+                  score: Math.max(0, rawScore - penalty),
+                  siteOk: siteOk,
+                  mechOk: mechOk,
+                  checksDone: checksDone,
+                  hintsUsed: state.debugHintTier || 0
+                };
+                state.debugReveal = true;
+                renderConsole();
+              });
+              var exitBtn = el('button', 'cd3d-btn', 'Exit');
               exitBtn.type = 'button';
-              exitBtn.addEventListener('click', function () { state.debugScenarioId = ''; state.debugReveal = false; renderConsole(); });
-              dbgActions.appendChild(revBtn);
-              dbgActions.appendChild(exitBtn);
-              dbgCard.appendChild(dbgActions);
-              if (state.debugReveal) {
-                dbgCard.appendChild(el('p', 'cd3d-note', 'Truth: ' + ds.truthCause + ' / ' + ds.truthVerdict + ' (' + ds.truthSite + ') — ' + ds.hint));
+              exitBtn.addEventListener('click', function () {
+                state.debugScenarioId = ''; state.debugReveal = false; state.debugScore = null; renderConsole();
+              });
+              hintRow.appendChild(hintBtn);
+              hintRow.appendChild(revBtn);
+              hintRow.appendChild(exitBtn);
+              dbgCard.appendChild(hintRow);
+
+              if (state.debugHintTier > 0 && Array.isArray(ds.hints)) {
+                for (var hi = 0; hi < Math.min(state.debugHintTier, ds.hints.length); hi += 1) {
+                  var hp = el('div', 'cd3d-note', ds.hints[hi]);
+                  hp.style.marginTop = '4px';
+                  hp.style.color = '#fbbf24';
+                  dbgCard.appendChild(hp);
+                }
+              }
+
+              if (state.debugReveal && state.debugScore) {
+                var sc = state.debugScore;
+                var cmp = el('div', 'cd3d-prep-card');
+                cmp.style.marginTop = '6px';
+                cmp.style.borderColor = sc.score >= 70 ? '#34d399' : '#fbbf24';
+                cmp.appendChild(el('strong', null, 'Diagnostic Accuracy Score: ' + sc.score + ' / 100'));
+                cmp.appendChild(el('div', 'cd3d-note', 'Your Stage: ' + state.debugGuessSite + (sc.siteOk ? ' ✓' : ' ✕') + '  |  Truth: ' + ds.truthSite));
+                cmp.appendChild(el('div', 'cd3d-note', 'Your Mechanism: ' + state.debugGuessMechanism + (sc.mechOk ? ' ✓' : ' ✕') + '  |  Truth: ' + (ds.truthMechanism || ds.truthCause)));
+                cmp.appendChild(el('div', 'cd3d-note', 'Evidence Checks: ' + sc.checksDone + '/3 (SE SEM, OBIRCH, Calipers) · Hints: ' + sc.hintsUsed + '/3 (-' + (sc.hintsUsed * 10) + ' pts)'));
+                cmp.appendChild(el('div', 'cd3d-note', 'Root Cause: ' + ds.hint));
+                dbgCard.appendChild(cmp);
               }
             }
           });
@@ -1645,6 +1984,32 @@
           addSlider(tabBody, 'Frequency f', 10, 100000, 100, state.freqHz, function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz'; }, markCustomAndUpdate(function (v) { state.freqHz = v; }));
         }
 
+        // Dedicated Blech-Effect & Void-Nucleation Sub-Model (Item #2)
+        var blechCard = el('div', 'cd3d-prep-card');
+        blechCard.style.marginTop = '8px';
+        blechCard.appendChild(el('strong', null, '⚡ Blech-Effect & Void-Nucleation Sub-Model'));
+        var curBlechCrit = state.blechCritOverride != null ? state.blechCritOverride : (m.metal.blechCrit || 3000);
+        var fdB = (typeof Data.computeFullDieModel === 'function') ? Data.computeFullDieModel(state, m) : null;
+        var bStatusEl = el('div', 'cd3d-note', '');
+        function syncBlechStatus() {
+          var mm = Data.computeMetrics(state);
+          var fdm = (typeof Data.computeFullDieModel === 'function') ? Data.computeFullDieModel(state, mm) : null;
+          var jl = mm.blech ? mm.blech.jLAcm : 0;
+          var crit = state.blechCritOverride != null ? state.blechCritOverride : (mm.metal.blechCrit || 3000);
+          var imm = (jl < crit) && !(fdm && fdm.anyReject) && (!fdm || fdm.allBlechImmortal);
+          bStatusEl.textContent = (imm ? 'BLECH IMMORTAL — back-stress balances electron wind (J·L = ' : 'ACTIVE EM VOIDING — electron wind overcomes back-stress (J·L = ') +
+            Math.round(jl) + ' vs. (J·L)c = ' + Math.round(crit) + ' A/cm' +
+            (fdm && fdm.anyReject ? ' · REJECT stage detected!' : '') + ')';
+          bStatusEl.style.color = imm ? 'var(--cd-pass)' : 'var(--cd-fail)';
+          bStatusEl.style.fontWeight = '700';
+        }
+        addSlider(blechCard, 'Segment Length L (µm)', 2, 200, 1, state.lineLengthUm, function (v) { return Math.round(v) + ' µm'; }, markCustomAndUpdate(function (v) { state.lineLengthUm = v; syncBlechStatus(); }));
+        addSlider(blechCard, 'Critical (J·L)c (A/cm)', 500, 10000, 100, curBlechCrit, function (v) { return Math.round(v) + ' A/cm'; }, markCustomAndUpdate(function (v) { state.blechCritOverride = v; syncBlechStatus(); }));
+        addSlider(blechCard, 'Ambient T_amb (°C)', 25, 175, 5, state.tempC, function (v) { return Math.round(v) + ' °C'; }, markCustomAndUpdate(function (v) { state.tempC = v; syncBlechStatus(); }));
+        syncBlechStatus();
+        blechCard.appendChild(bStatusEl);
+        tabBody.appendChild(blechCard);
+
         var metricsBox = el('div', 'cd3d-metrics');
         metricsBox.id = 'cd3dMetricsGrid';
         tabBody.appendChild(metricsBox);
@@ -1675,6 +2040,136 @@
         tabBody.appendChild(barsBox);
         updateLiveOnly();
       } else if (state.tab === 'stats') {
+        // 1,000-Sample Wafer-Lot Process Corner Sweeper (Item #7)
+        var cornerCard = el('div', 'cd3d-prep-card');
+        cornerCard.appendChild(el('strong', null, '📊 Wafer-Lot Process Corner Sweeper (1,000 Samples)'));
+        cornerCard.appendChild(el('p', 'cd3d-note', 'Sweeps oxide step angle (θ), minimum step coverage, metal thickness, and Via 2 resistance across Fast / Typical / Slow corners.'));
+        var cRow = el('div', 'cd3d-fa-bar');
+        cRow.appendChild(el('small', null, 'CORNER:'));
+        [
+          { id: 'fast', lbl: 'Fast' },
+          { id: 'typical', lbl: 'Typical' },
+          { id: 'slow', lbl: 'Slow' }
+        ].forEach(function (cn) {
+          var cb = el('button', 'cd3d-pill' + (state.mcCorner === cn.id ? ' is-active' : ''), cn.lbl);
+          cb.type = 'button';
+          cb.addEventListener('click', function () { state.mcCorner = cn.id; renderConsole(); });
+          cRow.appendChild(cb);
+        });
+        cornerCard.appendChild(cRow);
+        addSlider(cornerCard, 'Step Angle σ (θ)', 1, 10, 0.5, state.mcAngleSigmaDeg, function (v) { return '±' + v.toFixed(1) + '°'; }, function (v) { state.mcAngleSigmaDeg = v; });
+        addSlider(cornerCard, 'Metal Thick σ', 1, 15, 0.5, state.mcThickSigmaPct, function (v) { return '±' + v.toFixed(1) + '%'; }, function (v) { state.mcThickSigmaPct = v; });
+        addSlider(cornerCard, 'Via 2 R σ', 2, 30, 1, state.mcViaRSigmaPct, function (v) { return '±' + Math.round(v) + '%'; }, function (v) { state.mcViaRSigmaPct = v; });
+
+        var runCornerBtn = el('button', 'cd3d-btn is-active', '🎲 Run 1,000-Sample Corner Sweep');
+        runCornerBtn.type = 'button';
+        runCornerBtn.style.marginTop = '5px';
+        runCornerBtn.addEventListener('click', function () {
+          var N = 1000;
+          var seed = (state.mcSeed = (state.mcSeed + 3571) % 999999);
+          function rng() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+          function gauss() { return Math.sqrt(-2 * Math.log(Math.max(1e-9, rng()))) * Math.cos(2 * Math.PI * rng()); }
+          var shift = state.mcCorner === 'fast' ? 1.0 : (state.mcCorner === 'slow' ? -1.0 : 0.0);
+          var jArr = new Float64Array(N);
+          var mArr = new Float64Array(N);
+          var nPass = 0, nMarg = 0, nRej = 0;
+          var worst = { jMA: -1, stepCovPct: state.stepCovPct, stepAngleDeg: state.stepAngleDeg, thickUm: state.thickUm, voidPct: state.voidPct };
+          var metal = Data.getMetalById(state.metalId);
+          var limitMA = metal.jMaxMA || 0.5;
+          var a0 = state.a0Override != null ? state.a0Override : (metal.a0Black || 2.0e-3);
+          var nExp = state.nOverride != null ? state.nOverride : metal.nExp;
+          var eaEv = state.eaOverrideEv != null ? state.eaOverrideEv : metal.eaEv;
+          var tK = state.tempC + 273.15;
+          var wUm = Math.max(0.2, state.widthUm * (state.metalWidthScale || 1));
+          for (var i = 0; i < N; i += 1) {
+            var ang = Math.max(40, Math.min(88, state.stepAngleDeg - shift * 3 + gauss() * state.mcAngleSigmaDeg));
+            var cov = Math.max(8, Math.min(100, state.stepCovPct + shift * 8 + gauss() * state.covSigmaPct));
+            var thk = Math.max(0.15, state.thickUm * (1 + shift * 0.06 + gauss() * (state.mcThickSigmaPct / 100)));
+            var viaMult = Math.max(0.5, Math.exp(gauss() * (state.mcViaRSigmaPct / 100) - shift * 0.08));
+            var effArea = wUm * thk * (cov / 100);
+            var jVal = ((state.currentMa * 1e-3) / (effArea * 1e-8) / 1e6) * (0.85 + 0.15 * viaMult);
+            var mttfVal = Math.max(10, Math.min(1e9, a0 * Math.pow(Math.max(1e-4, jVal), -nExp) * Math.exp(eaEv / (8.617333e-5 * tK))));
+            jArr[i] = jVal;
+            mArr[i] = mttfVal;
+            var r = jVal / Math.max(0.05, limitMA);
+            if (r > 1.55) nRej += 1; else if (r > 1.0) nMarg += 1; else nPass += 1;
+            if (jVal > worst.jMA) worst = { jMA: jVal, stepCovPct: Math.round(cov), stepAngleDeg: Math.round(ang), thickUm: Number(thk.toFixed(2)), mttfHrs: mttfVal };
+          }
+          state.mcCornerResult = { N: N, corner: state.mcCorner, jArr: jArr, mArr: mArr, nPass: nPass, nMarg: nMarg, nRej: nRej };
+          state.mcWorstCorner = worst;
+          renderConsole();
+        });
+        cornerCard.appendChild(runCornerBtn);
+
+        if (state.mcCornerResult) {
+          var cr = state.mcCornerResult;
+          var pctPass = (cr.nPass / cr.N * 100).toFixed(1);
+          var pctMarg = (cr.nMarg / cr.N * 100).toFixed(1);
+          var pctRej = (cr.nRej / cr.N * 100).toFixed(1);
+          var yldRow = el('div', 'cd3d-metrics');
+          yldRow.style.marginTop = '6px';
+          yldRow.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))';
+          [['PASS', pctPass + '%', '#34d399'], ['MARGINAL', pctMarg + '%', '#fbbf24'], ['REJECT', pctRej + '%', '#fb7185']].forEach(function (kv) {
+            var b = el('div', 'cd3d-metric');
+            b.appendChild(el('small', null, kv[0]));
+            var s = el('strong', null, kv[1]); s.style.color = kv[2];
+            b.appendChild(s); yldRow.appendChild(b);
+          });
+          cornerCard.appendChild(yldRow);
+
+          var histCan = document.createElement('canvas');
+          histCan.className = 'cd3d-mini-canvas';
+          histCan.width = 360; histCan.height = 140;
+          histCan.style.marginTop = '6px';
+          cornerCard.appendChild(histCan);
+          var hg = histCan.getContext('2d');
+          if (hg) {
+            hg.fillStyle = '#060c18'; hg.fillRect(0, 0, 360, 140);
+            function drawHist(arr, x0, title, col, isLog) {
+              var bins = 14;
+              var vals = Array.prototype.map.call(arr, function (v) { return isLog ? Math.log10(Math.max(10, v)) : v; });
+              var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+              if (mx <= mn) mx = mn + 1;
+              var cnt = new Array(bins).fill(0);
+              vals.forEach(function (v) { var bi = Math.min(bins - 1, Math.floor((v - mn) / (mx - mn) * bins)); cnt[bi] += 1; });
+              var cMax = Math.max(1, Math.max.apply(null, cnt));
+              var bw = 152 / bins;
+              hg.fillStyle = col;
+              cnt.forEach(function (c, idx) {
+                var bh = (c / cMax) * 86;
+                hg.fillRect(x0 + idx * bw, 114 - bh, Math.max(2, bw - 2), bh);
+              });
+              hg.fillStyle = '#bae6fd'; hg.font = 'bold 9.5px ui-monospace, monospace';
+              hg.fillText(title, x0, 16);
+              hg.fillStyle = '#94a3b8'; hg.font = '8.5px ui-monospace, monospace';
+              hg.fillText(isLog ? ('10^' + mn.toFixed(1) + 'h') : mn.toFixed(2), x0, 130);
+              hg.fillText(isLog ? ('10^' + mx.toFixed(1) + 'h') : mx.toFixed(2), x0 + 106, 130);
+            }
+            drawHist(cr.jArr, 14, 'J Histogram (MA/cm²)', '#38bdf8', false);
+            drawHist(cr.mArr, 194, 'log₁₀ MTTF (hours)', '#fbbf24', true);
+          }
+
+          if (state.mcWorstCorner) {
+            var wc = state.mcWorstCorner;
+            var wcBtn = el('button', 'cd3d-btn', '⚠ Highlight Worst-Case Corner in 3D (J=' + wc.jMA.toFixed(2) + ')');
+            wcBtn.type = 'button';
+            wcBtn.style.marginTop = '6px';
+            wcBtn.addEventListener('click', function () {
+              state.stepCovPct = wc.stepCovPct;
+              state.stepAngleDeg = wc.stepAngleDeg;
+              state.thickUm = wc.thickUm;
+              state.viewMode = 'fulldie';
+              state.faMode = 'obirch';
+              Object.keys(faBtns).forEach(function (k) { faBtns[k].classList.toggle('is-active', k === 'obirch'); });
+              syncViewBtns();
+              setCamPreset('iso');
+              updateLiveOnly();
+            });
+            cornerCard.appendChild(wcBtn);
+          }
+        }
+        tabBody.appendChild(cornerCard);
+
         var stCard = el('div', 'cd3d-prep-card');
         stCard.appendChild(el('strong', null, 'Monte Carlo Reliability (' + state.mcMode + ')'));
         stCard.appendChild(el('p', 'cd3d-note', 'Reruns real physics (KCL + Korhonen + Black Eq) per sample with fitted Weibull (OLS), Log-Normal (MLE), and 95% confidence bounds.'));
@@ -1880,6 +2375,62 @@
         if (state.calStatus) calCard.appendChild(el('p', 'cd3d-note', state.calStatus));
         tabBody.appendChild(calCard);
       } else if (state.tab === 'stack') {
+        // Custom Die Stack-Up & Alloy Material Library (Item #10)
+        var libCard = el('div', 'cd3d-prep-card');
+        libCard.appendChild(el('strong', null, '🧱 Alloy Material Library & Custom Stack-Up'));
+        libCard.appendChild(el('p', 'cd3d-note', 'Switch metallization schemes to update sheet resistance, TCR (α), activation energy (Ea), current exponent (n), and EM limits across the entire simulation.'));
+        var matField = el('div', 'cd3d-field');
+        matField.style.marginTop = '4px';
+        matField.appendChild(el('span', null, 'Metallization Preset'));
+        var matSel = document.createElement('select');
+        [
+          ['al_si', 'Al-1%Si (Subtractive Conformal)'],
+          ['al_cu', 'Al-0.5%Cu (Grain Control)'],
+          ['cu_dam', 'Dual-Damascene Cu (TaN Barrier)']
+        ].forEach(function (pair) {
+          var op = document.createElement('option');
+          op.value = pair[0]; op.textContent = pair[1];
+          if (state.metalId === pair[0]) op.selected = true;
+          matSel.appendChild(op);
+        });
+        matSel.addEventListener('change', function () {
+          state.metalId = matSel.value;
+          state.tcrOverride = null;
+          state.eaOverrideEv = null;
+          state.nOverride = null;
+          state.a0Override = null;
+          state.blechCritOverride = null;
+          state.presetLabel = 'Custom';
+          renderConsole();
+        });
+        matField.appendChild(matSel);
+        libCard.appendChild(matField);
+
+        var curMet = Data.getMetalById(state.metalId);
+        var rsOhmSq = (curMet.rhoOhmCm / Math.max(1e-5, state.thickUm * 1e-4));
+        var propRow = el('div', 'cd3d-metrics');
+        propRow.style.marginTop = '6px';
+        propRow.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
+        [
+          ['R_sheet', rsOhmSq.toFixed(3) + ' Ω/□'],
+          ['TCR (α)', (curMet.tcr * 1000).toFixed(2) + '‰/K'],
+          ['E_a / n', curMet.eaEv + 'eV / ' + curMet.nExp],
+          ['J_max', curMet.jMaxMA + ' MA/cm²']
+        ].forEach(function (kv) {
+          var b = el('div', 'cd3d-metric');
+          b.appendChild(el('small', null, kv[0]));
+          b.appendChild(el('strong', null, kv[1]));
+          propRow.appendChild(b);
+        });
+        libCard.appendChild(propRow);
+
+        addSlider(libCard, 'ILD0 Thickness (µm)', 0.2, 2.0, 0.05, state.ild0Um, function (v) { return v.toFixed(2) + ' µm'; }, function (v) { state.ild0Um = v; updateLiveOnly(); });
+        addSlider(libCard, 'ILD1 Thickness (µm)', 0.3, 2.2, 0.05, state.ild1Um, function (v) { return v.toFixed(2) + ' µm'; }, function (v) { state.ild1Um = v; updateLiveOnly(); });
+        addSlider(libCard, 'ILD2 Thickness (µm)', 0.3, 2.5, 0.05, state.ild2Um, function (v) { return v.toFixed(2) + ' µm'; }, function (v) { state.ild2Um = v; updateLiveOnly(); });
+        addSlider(libCard, 'Metal Line Width Scale', 0.5, 2.0, 0.05, state.metalWidthScale, function (v) { return v.toFixed(2) + '×'; }, function (v) { state.metalWidthScale = v; updateLiveOnly(); });
+        addSlider(libCard, 'Via 2 Plug Count', 1, 12, 1, state.via2Count, function (v) { return Math.round(v) + ' plugs'; }, function (v) { state.via2Count = Math.round(v); state.viaCount = Math.round(v); updateLiveOnly(); });
+        tabBody.appendChild(libCard);
+
         tabBody.appendChild(el('p', 'cd3d-note', 'Toggle any layer (including Bond Wire & Package) to inspect internal vias, barrier liners, CMOS wells, and dielectric steps.'));
         var extraLayers = [{ id: 'bondwire', name: '1 mil Au Bond Wire & Ball', thicknessUm: 25.4, material: '99.99% Au Wire / Al Pad', process: 'Thermosonic ball/wedge bond', dpaNote: 'Current enters M3 pad here and fans out vertically through W vias.' }];
         extraLayers.concat(Data.STACK_LAYERS.slice().reverse()).forEach(function (ly) {
