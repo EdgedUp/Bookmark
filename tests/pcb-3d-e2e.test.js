@@ -141,6 +141,147 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.notEqual(beforeTheme, afterTheme.attr);
     assert.equal(afterTheme.stored, afterTheme.attr);
 
+    // 11. Finish & Realism appearance panel updates PBR presets on <board-viewer>
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('appearancePanel'))`, 5000);
+    await evalJs(`document.querySelector('[data-pad-finish="enig"]').click()`);
+    await evalJs(`document.querySelector('[data-mask-preset="matte-black"]').click()`);
+    await evalJs(`document.getElementById('fiberglassWeaveToggle').click()`);
+    const appearance = await evalJs(`document.querySelector('board-viewer').appearance`);
+    assert.equal(appearance.padFinish, 'enig');
+    assert.equal(appearance.solderMaskPreset, 'matte-black');
+    assert.equal(appearance.fiberglassWeave, false);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!document.getElementById('appearancePanel')`, 5000);
+
+    // 12. Ctrl+K > super-queries execute explode and pad finish commands
+    const runSuperQuery = async (cmd) => {
+      await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))`);
+      await waitFor(`Boolean(document.getElementById('pcbCommandPaletteInput'))`, 5000);
+      await evalJs(`(() => {
+        const inp = document.getElementById('pcbCommandPaletteInput');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(inp, ${JSON.stringify(cmd)});
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await waitFor(`(document.querySelector('#pcbCommandPalette ul li button')?.textContent || '').includes(${JSON.stringify(cmd)})`, 5000);
+      await evalJs(`document.getElementById('pcbCommandPaletteInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+      await waitFor(`!document.getElementById('pcbCommandPalette')`, 5000);
+    };
+    await runSuperQuery('>explode 50%');
+    assert.equal(await evalJs(`document.querySelector('board-viewer').explode`), 0.5);
+    await runSuperQuery('>finish hasl');
+    assert.equal(await evalJs(`document.querySelector('board-viewer').appearance.padFinish`), 'hasl');
+
+    // 13. Shareable URL hash serializes sample, camera, nets, explode, and finish
+    await evalJs(`document.getElementById('shareViewBtn').click()`);
+    await waitFor(`window.location.hash.includes('exp=50')`, 5000);
+    const shareHash = await evalJs(`window.location.hash`);
+    assert.match(shareHash, /sample=/);
+    assert.match(shareHash, /cam=/);
+    assert.match(shareHash, /exp=50/);
+    assert.match(shareHash, /fin=hasl/);
+    assert.match(shareHash, /nets=/);
+
+    // 14. Expanded export pipeline: transparent PNG capture, menu items, and element coords copy
+    const pngUrl = await evalJs(`document.querySelector('board-viewer').capturePng({ transparent: true, scale: 1 })`);
+    assert.ok(typeof pngUrl === 'string' && pngUrl.startsWith('data:image/png;base64,') && pngUrl.length > 500, 'Expected valid PNG data URL');
+    await evalJs(`document.getElementById('exportMenuBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('exportMenuDropdown'))`, 5000);
+    const exportKinds = await evalJs(`Array.from(document.querySelectorAll('#exportMenuDropdown [data-export-kind]')).map(b => b.getAttribute('data-export-kind'))`);
+    for (const kind of ['png-transparent', 'png', 'glb', 'bom-csv', 'bom-xls', 'netlist-json', 'netlist-csv', 'coords-csv']) {
+      assert.ok(exportKinds.includes(kind), `Expected export menu item ${kind}`);
+    }
+    const cardState = await evalJs(`({
+      text: document.getElementById('elementDetailsCard')?.textContent || '',
+      hasCopyBtn: Boolean(document.getElementById('copyElementCoordsBtn')),
+    })`);
+    assert.match(cardState.text, /Center X, Y, Z/);
+    assert.equal(cardState.hasCopyBtn, true);
+
+    // 15. (#3) Section & Explode popover + cross-section clipping plane + >slice off
+    await evalJs(`document.getElementById('sectionPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('sectionPanel'))`, 5000);
+    await evalJs(`document.getElementById('clipPlaneToggle').click()`);
+    await evalJs(`document.querySelector('[data-clip-axis="x"]').click()`);
+    await evalJs(`(() => {
+      const sl = document.getElementById('clipPlaneSlider');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(sl, '40');
+      sl.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(`document.querySelector('board-viewer').clippingPlane?.axis === 'x'`, 5000);
+    await runSuperQuery('>slice off');
+    assert.equal(await evalJs(`document.querySelector('board-viewer').clippingPlane`), null);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!document.getElementById('sectionPanel')`, 5000);
+
+    // 16. (#2) Signal-Path & Trace-Length Inspector shows real trace length, resistance, and delay
+    await evalJs(`document.getElementById('pcbTab-signals').click()`);
+    await waitFor(`Boolean(document.getElementById('signalPathPanel')) && document.querySelectorAll('[data-signal-net]').length >= 1`, 10000);
+    const signalText = await evalJs(`document.getElementById('signalPathPanel').textContent`);
+    assert.match(signalText, /\d+\.\d+\s*mm/);
+    assert.match(signalText, /(?:mΩ|Ω)/);
+    assert.match(signalText, /ps/);
+
+    // 17. (#7) Assembly & Soldering Guide mode persists progress in localStorage
+    await evalJs(`document.getElementById('pcbTab-assembly').click()`);
+    await waitFor(`Boolean(document.getElementById('assemblyGuidePanel'))`, 10000);
+    await evalJs(`document.getElementById('assemblyModeToggle').click()`);
+    await waitFor(`document.getElementById('assemblyModeToggle').checked === true`, 5000);
+    await evalJs(`document.querySelector('#assemblyGuidePanel [data-assembly-group] input[type="checkbox"]').click()`);
+    await waitFor(`Object.keys(localStorage).some(k => k.startsWith('dla-pcb3d-assembly-v1:'))`, 5000);
+    const asmStored = await evalJs(`(() => {
+      const k = Object.keys(localStorage).find(x => x.startsWith('dla-pcb3d-assembly-v1:'));
+      return k ? Object.keys(JSON.parse(localStorage.getItem(k) || '{}')).length : 0;
+    })()`);
+    assert.ok(asmStored >= 1, 'Expected assembly progress persisted in localStorage');
+    await evalJs(`document.getElementById('assemblyModeToggle').click()`);
+
+    // 18. (#6) Enhanced 3D Measurement panel shows Z-Height Clearance & nearest clearances
+    await evalJs(`document.getElementById('pcbTab-measure').click()`);
+    await waitFor(`Boolean(document.getElementById('minClearancePanel'))`, 10000);
+    const measText = await evalJs(`document.getElementById('activeMeasurementCard')?.textContent || ''`);
+    assert.match(measText, /Z-Height Clearance/);
+    const neighborCount = await evalJs(`document.querySelectorAll('#minClearancePanel button').length`);
+    assert.ok(neighborCount >= 1, 'Expected nearest neighbor clearance rows in #minClearancePanel');
+
+    // 19. (#1) Procedural 3D Component Packages & 3D Silkscreen RefDes Projection
+    await evalJs(`document.getElementById('pcbTab-models').click()`);
+    await waitFor(`Boolean(document.getElementById('proceduralModelsToggle'))`, 10000);
+    assert.equal(await evalJs(`document.getElementById('proceduralModelsToggle').checked`), true);
+    await waitFor(`(document.querySelector('board-viewer').modelStatus?.loaded || 0) >= 1`, 15000);
+    await evalJs(`document.getElementById('silkscreenLabelsToggle').click()`);
+    await waitFor(`document.querySelector('board-viewer').silkscreenLabelsVisible === true`, 5000);
+
+    // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
+    await evalJs(`document.getElementById('pcbTab-drc').click()`);
+    await waitFor(`Boolean(document.getElementById('runDrcBtn')) && !document.getElementById('runDrcBtn').disabled`, 10000);
+    await evalJs(`document.getElementById('runDrcBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('drcSummary'))`, 20000);
+    const drcText = await evalJs(`document.getElementById('drcSummary').textContent`);
+    assert.match(drcText, /Checked\s+[1-9]\d*\s+traces/);
+    assert.match(drcText, /[1-9]\d*\s+holes/);
+
+    // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
+    await evalJs(`document.getElementById('pcbTab-diff').click()`);
+    await waitFor(`Boolean(document.getElementById('diffSimulateRevBBtn')) && !document.getElementById('diffSimulateRevBBtn').disabled`, 10000);
+    await evalJs(`document.getElementById('diffSimulateRevBBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('boardDiffCanvas'))`, 20000);
+    const diffInfo = await evalJs(`(() => {
+      const c = document.getElementById('boardDiffCanvas');
+      return {
+        added: Number(c.getAttribute('data-added-pixels') || '0'),
+        removed: Number(c.getAttribute('data-removed-pixels') || '0'),
+        text: document.getElementById('boardDiffPanel').textContent || '',
+      };
+    })()`);
+    assert.ok(diffInfo.added > 0 && diffInfo.removed > 0, `Expected non-zero added/removed diff pixels, got ${JSON.stringify(diffInfo)}`);
+    assert.match(diffInfo.text, /TP_REVB/);
+    await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
+    await waitFor(`document.getElementById('diffHighlight3dBtn').getAttribute('aria-pressed') === 'true'`, 5000);
+    await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
+
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

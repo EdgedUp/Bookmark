@@ -1,0 +1,273 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, Play, ShieldCheck } from 'lucide-react';
+import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import {
+  DRC_PRESETS,
+  serializeDrcReportCsv,
+  type DrcPresetId,
+  type DrcReport,
+  type DrcRuleConfig,
+  type DrcRuleId,
+  type DrcViolation,
+} from './drcEngine';
+
+export interface DrcPanelProps {
+  boardName: string;
+  hasGeometry: boolean;
+  running: boolean;
+  report: DrcReport | null;
+  activeViolationId: string | null;
+  onRunChecks: (config: DrcRuleConfig) => void;
+  onSelectViolation: (v: DrcViolation) => void;
+  onToast: (msg: string) => void;
+}
+
+export function DrcPanel({
+  boardName,
+  hasGeometry,
+  running,
+  report,
+  activeViolationId,
+  onRunChecks,
+  onSelectViolation,
+  onToast,
+}: DrcPanelProps) {
+  const [preset, setPreset] = useState<DrcPresetId>('standard');
+  const [config, setConfig] = useState<DrcRuleConfig>({ ...DRC_PRESETS.standard.config });
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');
+  const [ruleFilter, setRuleFilter] = useState<DrcRuleId | 'all'>('all');
+
+  const applyPreset = (p: DrcPresetId) => {
+    setPreset(p);
+    setConfig({ ...DRC_PRESETS[p].config });
+  };
+
+  const filtered = useMemo(() => {
+    if (!report) return [];
+    return report.violations.filter((v) => {
+      if (severityFilter !== 'all' && v.severity !== severityFilter) return false;
+      if (ruleFilter !== 'all' && v.rule !== ruleFilter) return false;
+      return true;
+    });
+  }, [report, ruleFilter, severityFilter]);
+
+  const handleExportCsv = () => {
+    if (!report) return;
+    const stem = safeFileStem(boardName);
+    downloadTextFile(serializeDrcReportCsv(report), `${stem}-drc-report.csv`, 'text/csv;charset=utf-8');
+    onToast(`Exported ${stem}-drc-report.csv`);
+  };
+
+  const handleExportJson = () => {
+    if (!report) return;
+    const stem = safeFileStem(boardName);
+    downloadTextFile(JSON.stringify(report, null, 2), `${stem}-drc-report.json`, 'application/json;charset=utf-8');
+    onToast(`Exported ${stem}-drc-report.json`);
+  };
+
+  return (
+    <div id="drcPanel" className="flex h-full flex-col overflow-hidden text-xs">
+      <div className="space-y-2 border-b border-slate-800 p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>DFM / ERC Lite (Worker)</span>
+          </div>
+          <button
+            id="runDrcBtn"
+            type="button"
+            disabled={!hasGeometry || running}
+            onClick={() => onRunChecks(config)}
+            className="inline-flex items-center gap-1 rounded bg-cyan-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500 disabled:opacity-40"
+          >
+            <Play className="h-3 w-3" />
+            {running ? 'Running...' : 'Run Checks'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1">
+          {(Object.keys(DRC_PRESETS) as DrcPresetId[]).map((id) => (
+            <button
+              key={id}
+              type="button"
+              data-drc-preset={id}
+              onClick={() => applyPreset(id)}
+              className={`rounded border px-1.5 py-1 text-[10px] ${
+                preset === id
+                  ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {DRC_PRESETS[id].label.split(' ')[0]}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+          <label className="flex items-center justify-between gap-1 rounded bg-slate-900/70 px-1.5 py-1">
+            <span className="text-slate-400">Annular (mm)</span>
+            <input
+              type="number"
+              min={0.02}
+              max={1}
+              step={0.025}
+              value={config.minAnnularRingMm}
+              onChange={(e) => setConfig((c) => ({ ...c, minAnnularRingMm: Number(e.target.value) || 0.1 }))}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1 font-mono text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-1 rounded bg-slate-900/70 px-1.5 py-1">
+            <span className="text-slate-400">Clearance</span>
+            <input
+              type="number"
+              min={0.02}
+              max={2}
+              step={0.025}
+              value={config.minTraceClearanceMm}
+              onChange={(e) => setConfig((c) => ({ ...c, minTraceClearanceMm: Number(e.target.value) || 0.1 }))}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1 font-mono text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-1 rounded bg-slate-900/70 px-1.5 py-1">
+            <span className="text-slate-400">Edge (mm)</span>
+            <input
+              type="number"
+              min={0.05}
+              max={3}
+              step={0.05}
+              value={config.minEdgeClearanceMm}
+              onChange={(e) => setConfig((c) => ({ ...c, minEdgeClearanceMm: Number(e.target.value) || 0.25 }))}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1 font-mono text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-1 rounded bg-slate-900/70 px-1.5 py-1">
+            <span className="text-slate-400">Width (mm)</span>
+            <input
+              type="number"
+              min={0.02}
+              max={2}
+              step={0.025}
+              value={config.minTraceWidthMm}
+              onChange={(e) => setConfig((c) => ({ ...c, minTraceWidthMm: Number(e.target.value) || 0.1 }))}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1 font-mono text-slate-100"
+            />
+          </label>
+        </div>
+
+        {!hasGeometry && (
+          <div className="rounded border border-amber-500/40 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200">
+            Load an IPC-2581 XML/CVG file to run geometric DFM/ERC checks.
+          </div>
+        )}
+      </div>
+
+      {/* Results */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
+        {report && (
+          <>
+            <div id="drcSummary" className="rounded border border-slate-800 bg-slate-900/80 p-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-mono text-[11px]">
+                  <span className="text-rose-300 font-semibold">{report.errorCount} ERR</span>
+                  <span className="text-amber-300 font-semibold">{report.warningCount} WARN</span>
+                  <span className="text-slate-400">{report.elapsedMs} ms</span>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] hover:bg-slate-700"
+                  >
+                    <Download className="h-2.5 w-2.5" /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] hover:bg-slate-700"
+                  >
+                    <Download className="h-2.5 w-2.5" /> JSON
+                  </button>
+                </div>
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">
+                Checked {report.checkedTraces} traces · {report.checkedHoles} holes · {report.checkedComponents} parts · {report.checkedNets} nets
+              </div>
+              {report.truncated && (
+                <div className="text-[9px] text-amber-300">
+                  Violation list capped at {report.violations.length}.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Filter DRC severity"
+                value={severityFilter}
+                onChange={(e) => setSeverityFilter(e.target.value as 'all' | 'error' | 'warning')}
+                className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+              >
+                <option value="all">All Severities</option>
+                <option value="error">Errors</option>
+                <option value="warning">Warnings</option>
+              </select>
+              <select
+                aria-label="Filter DRC rule"
+                value={ruleFilter}
+                onChange={(e) => setRuleFilter(e.target.value as DrcRuleId | 'all')}
+                className="flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+              >
+                <option value="all">All Rules</option>
+                <option value="annular-ring">Annular Ring</option>
+                <option value="trace-clearance">Trace Clearance</option>
+                <option value="edge-clearance">Board Edge</option>
+                <option value="trace-width">Trace Width</option>
+                <option value="component-overlap">Component Overlap</option>
+                <option value="floating-copper">Floating Copper</option>
+                <option value="single-pin-net">Single-Pin Net</option>
+                <option value="unrouted-net">Unrouted Net</option>
+              </select>
+            </div>
+
+            {filtered.length === 0 ? (
+              <div className="flex items-center gap-2 rounded border border-emerald-700/50 bg-emerald-950/20 p-2.5 text-[11px] text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>No violations match the active filters.</span>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {filtered.map((v) => {
+                  const active = activeViolationId === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => onSelectViolation(v)}
+                      className={`w-full rounded border px-2 py-1.5 text-left transition-colors ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-950/40'
+                          : v.severity === 'error'
+                            ? 'border-rose-700/50 bg-rose-950/20 hover:bg-rose-950/35'
+                            : 'border-amber-700/40 bg-amber-950/15 hover:bg-amber-950/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="inline-flex items-center gap-1 font-mono font-semibold uppercase">
+                          <AlertTriangle
+                            className={`h-3 w-3 ${v.severity === 'error' ? 'text-rose-400' : 'text-amber-400'}`}
+                          />
+                          {v.rule}
+                        </span>
+                        {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-200">{v.message}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

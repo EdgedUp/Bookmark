@@ -4,11 +4,15 @@ import { FolderUp, Globe, Trash2 } from 'lucide-react';
 
 export interface RuntimeModelsPanelProps {
   modelsShown: boolean;
+  proceduralModelsEnabled: boolean;
+  silkscreenLabelsVisible: boolean;
   kicadOnlineEnabled: boolean;
   localModelCount: number;
   localModelLabel: string | null;
   modelStatus: ModelStatus | null;
   onToggleModelsShown: (on: boolean) => void;
+  onToggleProceduralModels: (on: boolean) => void;
+  onToggleSilkscreenLabels: (on: boolean) => void;
   onToggleKicadOnline: (on: boolean) => void;
   onPickLocalFiles: (files: FileList) => void;
   onClearLocalModels: () => void;
@@ -16,11 +20,15 @@ export interface RuntimeModelsPanelProps {
 
 export function RuntimeModelsPanel({
   modelsShown,
+  proceduralModelsEnabled,
+  silkscreenLabelsVisible,
   kicadOnlineEnabled,
   localModelCount,
   localModelLabel,
   modelStatus,
   onToggleModelsShown,
+  onToggleProceduralModels,
+  onToggleSilkscreenLabels,
   onToggleKicadOnline,
   onPickLocalFiles,
   onClearLocalModels,
@@ -41,8 +49,38 @@ export function RuntimeModelsPanel({
             className="h-4 w-4 accent-cyan-500"
           />
         </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer border-t border-slate-800 pt-2">
+          <div>
+            <div className="font-medium text-slate-200">Procedural 3D IC &amp; Passive Packages</div>
+            <div className="text-[10px] text-slate-400">
+              Auto-synthesizes 0402–2512, SOIC, QFP, QFN, BGA, SOT, DIP &amp; electrolytic cans offline (instanced).
+            </div>
+          </div>
+          <input
+            id="proceduralModelsToggle"
+            type="checkbox"
+            checked={proceduralModelsEnabled}
+            onChange={(e) => onToggleProceduralModels(e.target.checked)}
+            className="h-4 w-4 shrink-0 accent-cyan-500"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer border-t border-slate-800 pt-2">
+          <div>
+            <div className="font-medium text-slate-200">3D Silkscreen RefDes Projection</div>
+            <div className="text-[10px] text-slate-400">
+              Renders crisp RefDes decal badges above/below component bodies.
+            </div>
+          </div>
+          <input
+            id="silkscreenLabelsToggle"
+            type="checkbox"
+            checked={silkscreenLabelsVisible}
+            onChange={(e) => onToggleSilkscreenLabels(e.target.checked)}
+            className="h-4 w-4 shrink-0 accent-cyan-500"
+          />
+        </label>
         <p className="text-[11px] text-slate-400">
-          Replaces placeholder boxes with STEP (AP203/214/242 via OpenCascade WASM), OBJ, or glTF/GLB bodies.
+          Replaces placeholder boxes with STEP (AP203/214/242 via OpenCascade WASM), OBJ, glTF/GLB, or procedural bodies.
         </p>
       </div>
 

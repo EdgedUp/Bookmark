@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, Terminal, X } from 'lucide-react';
 import type { CommandEntry } from '../../core/pluginTypes';
 import { filterAndRankCommands } from './commandIndex';
+import { buildSuperCommandPreview, type ParsedSuperCommand } from './commandParser';
 
 export interface CommandPaletteProps {
   open: boolean;
   entries: CommandEntry[];
+  onDispatchSuperCommand: (cmd: ParsedSuperCommand) => boolean;
   onClose: () => void;
 }
 
@@ -18,7 +20,12 @@ const FILTERS: Array<{ key: CommandEntry['kind'] | 'all'; label: string }> = [
   { key: 'action', label: 'Actions' },
 ];
 
-export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) {
+export function CommandPalette({
+  open,
+  entries,
+  onDispatchSuperCommand,
+  onClose,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CommandEntry['kind'] | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -32,10 +39,14 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
     }
   }, [open]);
 
-  const results = useMemo(
-    () => filterAndRankCommands(entries, query, kindFilter, 60),
-    [entries, query, kindFilter],
-  );
+  const isSuperMode = query.trim().startsWith('>');
+
+  const results = useMemo(() => {
+    if (isSuperMode) {
+      return buildSuperCommandPreview(query, onDispatchSuperCommand);
+    }
+    return filterAndRankCommands(entries, query, kindFilter, 60);
+  }, [entries, isSuperMode, kindFilter, onDispatchSuperCommand, query]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -46,6 +57,14 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
   const executeSelected = (idx: number) => {
     const item = results[idx];
     if (!item) return;
+    if (isSuperMode && item.id.startsWith('super:tpl:')) {
+      // Fill template if incomplete (ends with space), otherwise execute
+      if (item.title.endsWith(' ') || ['>focus', '>net', '>isolate', '>hide', '>show', '>copy xy'].includes(item.title)) {
+        setQuery(item.title.endsWith(' ') ? item.title : `${item.title} `);
+        inputRef.current?.focus();
+        return;
+      }
+    }
     item.execute();
     onClose();
   };
@@ -63,7 +82,11 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
     >
       <div className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-2.5">
-          <Search className="h-4 w-4 text-cyan-400" />
+          {isSuperMode ? (
+            <Terminal className="h-4 w-4 text-amber-400" />
+          ) : (
+            <Search className="h-4 w-4 text-cyan-400" />
+          )}
           <input
             ref={inputRef}
             id="pcbCommandPaletteInput"
@@ -85,7 +108,7 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
                 executeSelected(activeIndex);
               }
             }}
-            placeholder="Jump to RefDes (U1), Net (GND), Pin (R1.1), Layer, or Action..."
+            placeholder="Jump to RefDes/Net/Pin, or type > for commands (>explode 50%, >finish enig)..."
             className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-400 focus:outline-none"
           />
           <button
@@ -98,21 +121,36 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1 border-b border-slate-800 bg-slate-950/40 px-3 py-1.5">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setKindFilter(f.key)}
-              className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                kindFilter === f.key
-                  ? 'bg-cyan-600 text-white'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800 bg-slate-950/40 px-3 py-1.5">
+          <div className="flex flex-wrap gap-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                disabled={isSuperMode}
+                onClick={() => setKindFilter(f.key)}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-40 ${
+                  !isSuperMode && kindFilter === f.key
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery(isSuperMode ? '' : '>');
+              inputRef.current?.focus();
+            }}
+            className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+              isSuperMode ? 'bg-amber-600 text-slate-950' : 'bg-slate-800 text-amber-300 hover:bg-slate-700'
+            }`}
+          >
+            &gt; Commands
+          </button>
         </div>
 
         <ul className="max-h-80 overflow-y-auto divide-y divide-slate-800/60 p-1">
@@ -133,7 +171,13 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
                     <div className="truncate text-[11px] text-slate-400">{entry.subtitle}</div>
                   )}
                 </div>
-                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                    entry.badge === 'RUN'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-slate-800 text-cyan-300'
+                  }`}
+                >
                   {entry.badge}
                 </span>
               </button>
@@ -141,7 +185,9 @@ export function CommandPalette({ open, entries, onClose }: CommandPaletteProps) 
           ))}
           {!results.length && (
             <li className="px-4 py-6 text-center text-xs text-slate-500">
-              No matching RefDes, net, pin, layer, or action.
+              {isSuperMode
+                ? 'Type a command like >focus U1, >explode 50%, >finish enig, or >export png-transparent'
+                : 'No matching RefDes, net, pin, layer, or action.'}
             </li>
           )}
         </ul>

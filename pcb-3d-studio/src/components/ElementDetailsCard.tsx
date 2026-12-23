@@ -1,24 +1,29 @@
 import type { ElementInfo } from '@boardui/viewer';
-import { Crosshair, ExternalLink, Highlighter, MapPin, Ruler, X } from 'lucide-react';
+import { Copy, Crosshair, ExternalLink, Highlighter, MapPin, Ruler, X } from 'lucide-react';
+import type { FormattedElementCoords } from '../utils/exportPipeline';
 
 export interface ElementDetailsCardProps {
   info: ElementInfo;
   isHovered: boolean;
+  coords: FormattedElementCoords | null;
   onClose: () => void;
   onFocus: (id: string) => void;
   onHighlightNet: (netId: string) => void;
   onStartPin: (info: ElementInfo) => void;
   onMeasureFrom: (id: string) => void;
+  onCopyCoords: (coords: FormattedElementCoords, id: string) => void;
 }
 
 export function ElementDetailsCard({
   info,
   isHovered,
+  coords,
   onClose,
   onFocus,
   onHighlightNet,
   onStartPin,
   onMeasureFrom,
+  onCopyCoords,
 }: ElementDetailsCardProps) {
   const { attributes, ...props } = info.properties as Record<string, unknown> & {
     attributes?: Record<string, string>;
@@ -35,6 +40,9 @@ export function ElementDetailsCard({
     (typeof props.part === 'string' && props.part ? props.part : '');
 
   const rows: Array<[string, string]> = [];
+  if (coords) {
+    rows.push(['Center X, Y, Z', `${coords.xyzText} mm`]);
+  }
   for (const [k, v] of Object.entries(props)) {
     if (v === null || v === undefined || v === '') continue;
     rows.push([k, typeof v === 'object' ? JSON.stringify(v) : String(v)]);
@@ -83,6 +91,17 @@ export function ElementDetailsCard({
           >
             <Crosshair className="h-3 w-3" /> Focus
           </button>
+          {coords && (
+            <button
+              id="copyElementCoordsBtn"
+              type="button"
+              onClick={() => onCopyCoords(coords, info.id)}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+              title="Copy X, Y mm coordinates to clipboard"
+            >
+              <Copy className="h-3 w-3" /> Copy X,Y
+            </button>
+          )}
           {netId && (
             <button
               type="button"
@@ -120,7 +139,7 @@ export function ElementDetailsCard({
       )}
 
       <div className="divide-y divide-slate-800/80">
-        {rows.slice(0, 14).map(([k, v]) => (
+        {rows.slice(0, 15).map(([k, v]) => (
           <div key={k} className="flex justify-between gap-2 py-1 text-[11px]">
             <span className="shrink-0 text-slate-400">{k}</span>
             <span className="truncate font-mono text-slate-200" title={v}>

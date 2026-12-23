@@ -3,31 +3,41 @@ import { kicadSource, registerLoaders } from '@boardui/models';
 import { BoardViewer } from '@boardui/react';
 import {
   OPTIONAL_ROLES,
+  type BoardAppearanceOptions,
   type BoardViewerElement,
+  type ClippingPlaneConfig,
   type ElementInfo,
   type LoadProgress,
   type ModelSource,
   type ModelStatus,
+  type WorldBounds,
 } from '@boardui/viewer';
 import {
+  Activity,
   BarChart3,
   Box,
   Cpu,
+  GitCompare,
   Highlighter,
   Layers,
   MapPin,
   Ruler,
+  ShieldCheck,
   Table2,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
+import { AppearancePanel } from './components/AppearancePanel';
 import { BoardStatsPanel } from './components/BoardStatsPanel';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
+import { SectionPanel } from './components/SectionPanel';
 import { TopToolbar } from './components/TopToolbar';
 import { extractBoardData } from './core/boardData';
-import { buildGeometryIndexFromGlb } from './core/geometryIndex';
+import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
+import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
 import type { CommandEntry, PluginTabId } from './core/pluginTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
@@ -38,8 +48,28 @@ import {
 } from './plugins/annotations/annotationSchema';
 import { AnnotationsPanel } from './plugins/annotations/AnnotationsPanel';
 import { AnnotationWidgets } from './plugins/annotations/AnnotationWidgets';
+import { AssemblyGuidePanel } from './plugins/assembly/AssemblyGuidePanel';
+import {
+  buildAssemblyGroups,
+  loadAssemblyState,
+  saveAssemblyState,
+  type AssemblyGroup,
+  type AssemblyPlacedMap,
+} from './plugins/assembly/assemblyStorage';
 import { BomCrossProbePanel } from './plugins/bom/BomCrossProbePanel';
-import { computeMeasurement, type MeasurementResult } from './plugins/measure/measureMath';
+import { exportBomCsv, exportBomExcel } from './plugins/bom/bomExport';
+import { BoardDiffPanel } from './plugins/diff/BoardDiffPanel';
+import { createSyntheticRevBXml, type BoardDiffReport } from './plugins/diff/boardDiffEngine';
+import type { DiffWorkerRequest, DiffWorkerResponse } from './plugins/diff/diff.worker';
+import { DrcPanel } from './plugins/drc/DrcPanel';
+import { DRC_PRESETS, type DrcRuleConfig, type DrcViolation } from './plugins/drc/drcEngine';
+import type { DrcWorkerRequest, DrcWorkerResponse } from './plugins/drc/drc.worker';
+import {
+  buildSnapIndex,
+  computeMeasurement,
+  type MeasurementResult,
+  type SnapFeature,
+} from './plugins/measure/measureMath';
 import { MeasurePanel } from './plugins/measure/MeasurePanel';
 import { MeasureWidgets } from './plugins/measure/MeasureWidgets';
 import {
@@ -47,28 +77,56 @@ import {
   createLocalSourceFromUrls,
   localEntriesFromFileList,
 } from './plugins/models/localModelSource';
+import {
+  createProceduralModelSource,
+  registerProceduralModelLoader,
+  type ProceduralMetaHint,
+} from './plugins/models/proceduralPackages';
 import { RuntimeModelsPanel } from './plugins/models/RuntimeModelsPanel';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
 import { CommandPalette } from './plugins/search/CommandPalette';
+import type { ExportKind, ParsedSuperCommand } from './plugins/search/commandParser';
 import { MultiNetPanel } from './plugins/search/MultiNetPanel';
+import { SignalPathPanel } from './plugins/signals/SignalPathPanel';
 import { StackupCrossSection } from './plugins/stackup/StackupCrossSection';
-import { useViewerStore } from './state/viewerStore';
+import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
+import {
+  buildEcadCoordsCsv,
+  buildNetlistCsv,
+  buildNetlistJson,
+  copyToClipboard,
+  downloadDataUrl,
+  downloadTextFile,
+  formatElementCoordsMm,
+  safeFileStem,
+  type FormattedElementCoords,
+} from './utils/exportPipeline';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
+import { buildShareableUrl, decodeViewStateHash, type ShareableViewState } from './utils/urlState';
 
 const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'bom', label: 'BOM', icon: Table2 },
   { id: 'stackup', label: 'Stackup', icon: Layers },
   { id: 'nets', label: 'Nets', icon: Highlighter },
   { id: 'layers', label: 'Layers', icon: Layers },
-  { id: 'annotations', label: 'Pins', icon: MapPin },
+  { id: 'signals', label: 'Signals', icon: Activity },
+  { id: 'assembly', label: 'Assembly', icon: Wrench },
   { id: 'measure', label: 'Measure', icon: Ruler },
+  { id: 'annotations', label: 'Pins', icon: MapPin },
   { id: 'models', label: 'Models', icon: Cpu },
+  { id: 'drc', label: 'DFM/ERC', icon: ShieldCheck },
+  { id: 'diff', label: 'Diff', icon: GitCompare },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
+  const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
+  const drcWorkerRef = useRef<Worker | null>(null);
+  const diffWorkerRef = useRef<Worker | null>(null);
+  const drcReqIdRef = useRef(0);
+  const diffReqIdRef = useRef(0);
   const pendingXmlRef = useRef<string | null>(null);
   const pendingMetaRef = useRef<{
     boardName: string;
@@ -78,6 +136,9 @@ export default function App() {
     glbBytes: ArrayBuffer | null;
   } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pendingShareStateRef = useRef<ShareableViewState | null>(
+    typeof window !== 'undefined' ? decodeViewStateHash(window.location.hash) : null,
+  );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
 
@@ -98,11 +159,16 @@ export default function App() {
     }, 3600);
   }, []);
 
-  // Register STEP/OBJ loaders once on mount
+  // Register STEP/OBJ + procedural 3D loaders once on mount & dispose workers on unmount
   useEffect(() => {
     const step = registerLoaders();
+    registerProceduralModelLoader();
     return () => {
       step.dispose();
+      drcWorkerRef.current?.terminate();
+      drcWorkerRef.current = null;
+      diffWorkerRef.current?.terminate();
+      diffWorkerRef.current = null;
     };
   }, []);
 
@@ -124,13 +190,40 @@ export default function App() {
     useViewerStore.getState().setHighlightedNets([]);
   }, []);
 
-  // Compute combined ModelSources (local air-gapped source first, optional KiCad opt-in second)
+  const clearDiffHighlights = useCallback(() => {
+    for (const dispose of diffHighlightDisposersRef.current) {
+      try {
+        dispose();
+      } catch {
+        // ignore stale disposer
+      }
+    }
+    diffHighlightDisposersRef.current = [];
+  }, []);
+
+  // Build offline procedural 3D package source using BOM + GLB footprint hints
+  const proceduralModelSource = useMemo<ModelSource | null>(() => {
+    if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
+    const metaById = new Map<string, ProceduralMetaHint>();
+    for (const row of state.bomRows) {
+      const box = state.geometryIndex?.getBox(row.id) ?? null;
+      metaById.set(row.id, {
+        pinCount: row.pinCount,
+        widthMm: box ? Math.abs(box.max[0] - box.min[0]) * 1000 : undefined,
+        heightMm: box ? Math.abs(box.max[2] - box.min[2]) * 1000 : undefined,
+      });
+    }
+    return createProceduralModelSource(metaById);
+  }, [state.bomRows, state.geometryIndex, state.proceduralModelsEnabled]);
+
+  // Compute combined ModelSources (local air-gapped first, optional KiCad second, procedural fallback third)
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
     const sources: ModelSource[] = [];
     if (state.localModelSource) sources.push(state.localModelSource);
     if (state.kicadOnlineEnabled) sources.push(kicadSource());
+    if (proceduralModelSource) sources.push(proceduralModelSource);
     return sources;
-  }, [state.localModelSource, state.kicadOnlineEnabled]);
+  }, [state.localModelSource, state.kicadOnlineEnabled, proceduralModelSource]);
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -244,6 +337,102 @@ export default function App() {
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
 
+  const resolveLiveBox = useCallback((id: string): GeometryBox | null => {
+    const viewer = viewerRef.current;
+    if (viewer?.loaded) {
+      try {
+        const b = viewer.getElementBounds(id);
+        if (b) {
+          return {
+            min: b.min,
+            max: b.max,
+            center: [
+              (b.min[0] + b.max[0]) / 2,
+              (b.min[1] + b.max[1]) / 2,
+              (b.min[2] + b.max[2]) / 2,
+            ],
+          };
+        }
+      } catch {
+        // fallback to GLB static box
+      }
+    }
+    return useViewerStore.getState().geometryIndex?.getBox(id) ?? null;
+  }, []);
+
+  const snapIndex = useMemo(() => {
+    if (!state.geometryIndex && !state.ipcGeometry) return null;
+    return buildSnapIndex(
+      state.bomRows,
+      state.pins,
+      state.geometryIndex,
+      state.ipcGeometry,
+      resolveLiveBox,
+    );
+  }, [resolveLiveBox, state.bomRows, state.geometryIndex, state.ipcGeometry, state.pins]);
+
+  const applyShareStateIfPending = useCallback(
+    (viewer: BoardViewerElement) => {
+      const share = pendingShareStateRef.current;
+      const store = useViewerStore.getState();
+      if (!share) {
+        viewer.setAppearance(store.appearance);
+        if (store.explodeFactor > 0.001) viewer.setExplode(store.explodeFactor, false);
+        viewer.setSilkscreenLabelsVisible(store.silkscreenLabelsVisible);
+        return;
+      }
+      pendingShareStateRef.current = null;
+      if (share.appearance) {
+        const merged = { ...DEFAULT_APPEARANCE, ...share.appearance };
+        store.setAppearance(merged);
+        viewer.setAppearance(merged);
+      }
+      if (typeof share.explodeFactor === 'number') {
+        store.setExplodeFactor(share.explodeFactor);
+        viewer.setExplode(share.explodeFactor, false);
+      }
+      if (share.clippingPlane) {
+        store.setClippingPlane(share.clippingPlane);
+        viewer.setClippingPlane(share.clippingPlane);
+      }
+      if (typeof share.silkscreenLabelsVisible === 'boolean') {
+        store.setSilkscreenLabelsVisible(share.silkscreenLabelsVisible);
+        viewer.setSilkscreenLabelsVisible(share.silkscreenLabelsVisible);
+      }
+      if (typeof share.xray === 'boolean') {
+        store.setXray(share.xray);
+        viewer.setXray(share.xray);
+      }
+      if (share.visibleLayerIds?.length || share.hiddenLayerIds?.length) {
+        const layerIds = new Set(viewer.layers.map((l) => l.id));
+        for (const id of share.visibleLayerIds ?? []) {
+          if (layerIds.has(id)) viewer.setLayerVisible(id, true);
+        }
+        for (const id of share.hiddenLayerIds ?? []) {
+          if (layerIds.has(id)) viewer.setLayerVisible(id, false);
+        }
+        store.setLayers(viewer.layers);
+      }
+      if (share.highlightedNets?.length) {
+        const nets = useViewerStore.getState().nets;
+        for (const item of share.highlightedNets) {
+          const net = nets.find((n) => n.id === item.netId);
+          highlightNet(item.netId, net?.name ?? item.netId.replace(/^net\//, ''), item.color);
+        }
+      }
+      if (share.selectionId) {
+        selectAndFocus(share.selectionId, false);
+      }
+      if (share.activeTab) {
+        useViewerStore.getState().setActiveTab(share.activeTab);
+      }
+      if (share.camera) {
+        viewer.setCameraState(share.camera, false);
+      }
+    },
+    [highlightNet, selectAndFocus],
+  );
+
   const loadIpcFile = useCallback(
     async (file: File, sampleId: string | null = null, sampleModels?: BundledSample['models']) => {
       const viewer = viewerRef.current;
@@ -301,8 +490,10 @@ export default function App() {
           pendingMetaRef.current = meta;
           const geometryIndex = buildGeometryIndexFromGlb(result.glb);
           const ipcStackup = parseIpc2581Stackup(xmlText);
+          const ipcGeometry = parseIpc2581Geometry(xmlText);
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
+          const assemblyPlaced = loadAssemblyState(data.boardSha256);
           useViewerStore.getState().setBoardLoadedData({
             boardName: baseName,
             boardSha256: data.boardSha256,
@@ -313,14 +504,18 @@ export default function App() {
             conversion: result,
             glbBytes: result.glb,
             rawXmlName: file.name,
+            rawXmlText: xmlText,
             geometryIndex,
             ipcStackup,
+            ipcGeometry,
             layers: viewer.layers,
             bomRows: data.bomRows,
             nets: data.nets,
             pins: data.pins,
             annotations,
+            assemblyPlaced,
           });
+          applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
         }
       } catch (err) {
@@ -329,7 +524,7 @@ export default function App() {
         showToast(`Load error: ${message}`);
       }
     },
-    [isFileProtocol, showToast],
+    [applyShareStateIfPending, isFileProtocol, showToast],
   );
 
   const loadSampleBoard = useCallback(
@@ -355,10 +550,12 @@ export default function App() {
     [isFileProtocol, loadIpcFile, showToast],
   );
 
-  // Support optional ?sample=<id> query param on initial load
+  // Support optional ?sample=<id> query param or shareable URL hash #sample=<id> on initial load
   useEffect(() => {
     if (isFileProtocol) return;
-    const sampleId = new URLSearchParams(window.location.search).get('sample');
+    const sampleId =
+      new URLSearchParams(window.location.search).get('sample') ??
+      pendingShareStateRef.current?.sampleId;
     if (!sampleId) return;
     const found = BUNDLED_SAMPLES.find((s) => s.id === sampleId);
     if (found) void loadSampleBoard(found);
@@ -372,7 +569,9 @@ export default function App() {
     const data = extractBoardData(viewer);
     const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
     const ipcStackup = pendingXmlRef.current ? parseIpc2581Stackup(pendingXmlRef.current) : null;
+    const ipcGeometry = pendingXmlRef.current ? parseIpc2581Geometry(pendingXmlRef.current) : null;
     const annotations = loadAnnotationsFromStorage(data.boardSha256);
+    const assemblyPlaced = loadAssemblyState(data.boardSha256);
     useViewerStore.getState().setBoardLoadedData({
       boardName: meta.boardName,
       boardSha256: data.boardSha256,
@@ -383,20 +582,42 @@ export default function App() {
       conversion: null,
       glbBytes: meta.glbBytes,
       rawXmlName: meta.rawXmlName,
+      rawXmlText: pendingXmlRef.current,
       geometryIndex,
       ipcStackup,
+      ipcGeometry,
       layers: viewer.layers,
       bomRows: data.bomRows,
       nets: data.nets,
       pins: data.pins,
       annotations,
+      assemblyPlaced,
     });
+    applyShareStateIfPending(viewer);
     showToast(`Loaded ${meta.boardName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
-  }, [showToast]);
+  }, [applyShareStateIfPending, showToast]);
 
   const handleBoardUnload = useCallback(() => {
     netHighlightDisposersRef.current.clear();
+    diffHighlightDisposersRef.current = [];
   }, []);
+
+  const measurePairWithIds = useCallback(
+    (fromId: string, toId: string, overrideToBox?: GeometryBox) => {
+      const startBox = resolveLiveBox(fromId);
+      const endBox = overrideToBox ?? resolveLiveBox(toId);
+      if (!startBox || !endBox) {
+        showToast(`No 3D bounds found for ${!startBox ? fromId : toId}.`);
+        return;
+      }
+      const meas = computeMeasurement(fromId, toId, startBox, endBox);
+      const s = useViewerStore.getState();
+      s.setMeasurePoints(fromId, toId, meas);
+      s.addSavedMeasurement(meas);
+      s.setActiveTab('measure');
+    },
+    [resolveLiveBox, showToast],
+  );
 
   const handleSelectEvent = useCallback(
     (e: CustomEvent<ElementInfo | null>) => {
@@ -412,26 +633,21 @@ export default function App() {
 
       if (!info) return;
 
-      // Measurement mode: capture A then B
+      // Measurement mode: capture A then B using live 3D bounds (reflects loaded STEP/glTF/procedural models)
       if (store.measureMode) {
-        const gIdx = store.geometryIndex;
-        const box = gIdx?.getBox(info.id) ?? (resolvedComp ? gIdx?.getBox(resolvedComp) : null) ?? null;
+        const directBox = resolveLiveBox(info.id);
+        const fallbackBox = resolvedComp ? resolveLiveBox(resolvedComp) : null;
+        const box = directBox ?? fallbackBox;
         if (!box) {
           showToast(`No 3D bounds found for ${info.id}. Try clicking a pin, pad, via, or component.`);
           return;
         }
-        const targetId = gIdx?.getBox(info.id) ? info.id : (resolvedComp ?? info.id);
+        const targetId = directBox ? info.id : (resolvedComp ?? info.id);
         if (!store.measureStartId || (store.measureStartId && store.measureEndId)) {
           store.setMeasurePoints(targetId, null, null);
           store.setActiveTab('measure');
         } else {
-          const startBox = gIdx?.getBox(store.measureStartId);
-          if (startBox) {
-            const meas = computeMeasurement(store.measureStartId, targetId, startBox, box);
-            store.setMeasurePoints(store.measureStartId, targetId, meas);
-            store.addSavedMeasurement(meas);
-            store.setActiveTab('measure');
-          }
+          measurePairWithIds(store.measureStartId, targetId, box);
         }
         return;
       }
@@ -442,7 +658,7 @@ export default function App() {
         showToast(`Selected ${info.id} — enter note title and click Add.`);
       }
     },
-    [showToast],
+    [measurePairWithIds, resolveLiveBox, showToast],
   );
 
   const handleHoverEvent = useCallback((e: CustomEvent<ElementInfo | null>) => {
@@ -453,17 +669,549 @@ export default function App() {
     useViewerStore.getState().setModelStatus(e.detail);
   }, []);
 
-  const handleExportGlb = useCallback(() => {
-    const { glbBytes, boardName } = useViewerStore.getState();
-    if (!glbBytes) return;
-    const url = URL.createObjectURL(new Blob([glbBytes], { type: 'model/gltf-binary' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_')}.glb`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    showToast(`Exported ${boardName || 'pcb-board'}.glb`);
+  const handleChangeAppearance = useCallback((patch: Partial<BoardAppearanceOptions>) => {
+    const store = useViewerStore.getState();
+    const next = { ...store.appearance, ...patch };
+    store.setAppearance(next);
+    viewerRef.current?.setAppearance(next);
+  }, []);
+
+  const handleChangeExplode = useCallback((factor: number, animate = false) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0));
+    useViewerStore.getState().setExplodeFactor(clamped);
+    viewerRef.current?.setExplode(clamped, animate);
+  }, []);
+
+  const handleChangeClipping = useCallback((plane: ClippingPlaneConfig | null) => {
+    useViewerStore.getState().setClippingPlane(plane);
+    viewerRef.current?.setClippingPlane(plane);
+  }, []);
+
+  const handleToggleSilkscreenLabels = useCallback((on: boolean) => {
+    useViewerStore.getState().setSilkscreenLabelsVisible(on);
+    viewerRef.current?.setSilkscreenLabelsVisible(on);
+  }, []);
+
+  const handleResetAppearance = useCallback(() => {
+    useViewerStore.getState().resetAppearance();
+    viewerRef.current?.setAppearance({ ...DEFAULT_APPEARANCE });
+    viewerRef.current?.setExplode(0, false);
+    showToast('Reset material finish & layer explode.');
   }, [showToast]);
+
+  const handleUpdateAssemblyPlaced = useCallback((next: AssemblyPlacedMap) => {
+    const sha = useViewerStore.getState().boardSha256;
+    useViewerStore.getState().setAssemblyPlaced(next);
+    if (sha) saveAssemblyState(sha, next);
+  }, []);
+
+  // Assembly Guide pulsing highlight effect
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || !viewer.loaded) return;
+    if (!state.assemblyMode || !state.assemblyActiveGroupKey) {
+      viewer.setPulseHighlight(null);
+      return;
+    }
+    const groups = buildAssemblyGroups(state.bomRows, state.pins);
+    const active = groups.find((g) => g.key === state.assemblyActiveGroupKey);
+    if (!active) {
+      viewer.setPulseHighlight(null);
+      return;
+    }
+    viewer.setPulseHighlight([...active.componentIds, ...active.pinIds], '#f59e0b');
+    return () => {
+      try {
+        viewer.setPulseHighlight(null);
+      } catch {
+        // board may have unloaded
+      }
+    };
+  }, [state.assemblyActiveGroupKey, state.assemblyMode, state.bomRows, state.pins]);
+
+  // Run DFM/ERC checks in dedicated Web Worker
+  const handleRunDrc = useCallback(
+    (config: DrcRuleConfig) => {
+      const s = useViewerStore.getState();
+      if (!s.ipcGeometry) {
+        showToast('Load an IPC-2581 XML/CVG board to run DFM/ERC checks.');
+        return;
+      }
+      if (!drcWorkerRef.current) {
+        const w = new Worker(new URL('./plugins/drc/drc.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
+          if (ev.data.id !== drcReqIdRef.current) return;
+          const st = useViewerStore.getState();
+          st.setDrcRunning(false);
+          if (ev.data.error) {
+            showToast(`DRC worker error: ${ev.data.error}`);
+            return;
+          }
+          if (ev.data.report) {
+            st.setDrcReport(ev.data.report);
+            showToast(
+              `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
+            );
+          }
+        });
+        drcWorkerRef.current = w;
+      }
+      const reqId = ++drcReqIdRef.current;
+      s.setDrcRunning(true);
+      s.setDrcActiveViolation(null);
+      const req: DrcWorkerRequest = {
+        id: reqId,
+        geometry: s.ipcGeometry,
+        bomRows: s.bomRows,
+        nets: s.nets,
+        pins: s.pins,
+        config,
+      };
+      drcWorkerRef.current.postMessage(req);
+    },
+    [showToast],
+  );
+
+  const handleSelectDrcViolation = useCallback(
+    (v: DrcViolation) => {
+      useViewerStore.getState().setDrcActiveViolation(v);
+      const target = v.targetIds[0];
+      if (target) {
+        if (target.startsWith('net/')) {
+          const s = useViewerStore.getState();
+          const net = s.nets.find((n) => n.id === target || n.name === v.netName);
+          if (net) {
+            highlightNet(net.id, net.name, v.severity === 'error' ? '#ef4444' : '#f59e0b');
+            focusElement(net.id);
+          }
+        } else {
+          selectAndFocus(target, true);
+        }
+      }
+      showToast(`${v.rule}: ${v.message}`);
+    },
+    [focusElement, highlightNet, selectAndFocus, showToast],
+  );
+
+  // Dual-Board Diff Web Worker
+  const handleRunDiff = useCallback(
+    (revBName: string, revBXml: string) => {
+      const s = useViewerStore.getState();
+      if (!s.ipcGeometry) {
+        showToast('Load an IPC-2581 Rev A board first.');
+        return;
+      }
+      if (!diffWorkerRef.current) {
+        const w = new Worker(new URL('./plugins/diff/diff.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
+          if (ev.data.id !== diffReqIdRef.current) return;
+          const st = useViewerStore.getState();
+          st.setDiffRunning(false);
+          if (ev.data.error) {
+            showToast(`Diff worker error: ${ev.data.error}`);
+            return;
+          }
+          if (ev.data.report) {
+            st.setDiffReport(ev.data.report);
+            showToast(
+              `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
+            );
+          }
+        });
+        diffWorkerRef.current = w;
+      }
+      clearDiffHighlights();
+      const reqId = ++diffReqIdRef.current;
+      s.setDiffRunning(true);
+      s.setDiffHighlight3d(false);
+      const req: DiffWorkerRequest = {
+        id: reqId,
+        revAName: s.boardName || 'Rev A',
+        revAGeom: s.ipcGeometry,
+        revAStackup: s.ipcStackup,
+        revBName,
+        revBXml,
+        rasterSize: 512,
+      };
+      diffWorkerRef.current.postMessage(req);
+    },
+    [clearDiffHighlights, showToast],
+  );
+
+  const handleRunDiffSample = useCallback(
+    async (sample: BundledSample) => {
+      try {
+        const resp = await fetch(sample.xmlUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const xml = await resp.text();
+        handleRunDiff(sample.name, xml);
+      } catch (err) {
+        showToast(`Failed loading Rev B sample: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [handleRunDiff, showToast],
+  );
+
+  const handleSimulateRevB = useCallback(() => {
+    const xml = useViewerStore.getState().rawXmlText;
+    if (!xml) {
+      showToast('Load an IPC-2581 XML/CVG file to simulate Rev B.');
+      return;
+    }
+    handleRunDiff(`${useViewerStore.getState().boardName}-RevB-Demo`, createSyntheticRevBXml(xml));
+  }, [handleRunDiff, showToast]);
+
+  const applyDiffHighlightsToViewer = useCallback(
+    (on: boolean, report: BoardDiffReport | null) => {
+      clearDiffHighlights();
+      const viewer = viewerRef.current;
+      if (!on || !report || !viewer?.loaded) return;
+      const bomByRef = new Map(
+        useViewerStore.getState().bomRows.map((r) => [r.refDes.toUpperCase(), r.id]),
+      );
+      const mapIds = (refs: string[]) =>
+        refs.map((r) => bomByRef.get(r.toUpperCase())).filter((id): id is string => Boolean(id));
+      const added = mapIds(report.highlightAddedRefDes);
+      const modified = mapIds(report.highlightModifiedRefDes);
+      const removed = mapIds(report.highlightRemovedRefDes);
+      if (added.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: added }, { color: '#22c55e' }));
+      if (modified.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: modified }, { color: '#f59e0b' }));
+      if (removed.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: removed }, { color: '#ef4444' }));
+    },
+    [clearDiffHighlights],
+  );
+
+  const handleToggleDiffHighlight3d = useCallback(
+    (on: boolean) => {
+      useViewerStore.getState().setDiffHighlight3d(on);
+      applyDiffHighlightsToViewer(on, useViewerStore.getState().diffReport);
+    },
+    [applyDiffHighlightsToViewer],
+  );
+
+  const handleExport = useCallback(
+    (kind: ExportKind) => {
+      const s = useViewerStore.getState();
+      const stem = safeFileStem(s.boardName);
+      if (kind === 'png-transparent') {
+        const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });
+        if (!dataUrl) {
+          showToast('Screenshot failed — viewer is not ready.');
+          return;
+        }
+        downloadDataUrl(dataUrl, `${stem}-transparent.png`);
+        showToast(`Exported ${stem}-transparent.png`);
+        return;
+      }
+      if (kind === 'png') {
+        const dataUrl = viewerRef.current?.capturePng({
+          scale: 2,
+          background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
+        });
+        if (!dataUrl) {
+          showToast('Screenshot failed — viewer is not ready.');
+          return;
+        }
+        downloadDataUrl(dataUrl, `${stem}.png`);
+        showToast(`Exported ${stem}.png`);
+        return;
+      }
+      if (kind === 'glb') {
+        if (!s.glbBytes) return;
+        const url = URL.createObjectURL(new Blob([s.glbBytes], { type: 'model/gltf-binary' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${stem}.glb`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        showToast(`Exported ${stem}.glb`);
+        return;
+      }
+      if (kind === 'bom-csv') {
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName);
+        showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
+        return;
+      }
+      if (kind === 'bom-xls') {
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName);
+        showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
+        return;
+      }
+      if (kind === 'netlist-json') {
+        downloadTextFile(
+          buildNetlistJson(s.boardName, s.nets, s.pins),
+          `${stem}-netlist.json`,
+          'application/json;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-netlist.json (${s.nets.length} nets)`);
+        return;
+      }
+      if (kind === 'netlist-csv') {
+        downloadTextFile(
+          buildNetlistCsv(s.nets, s.pins),
+          `${stem}-netlist.csv`,
+          'text/csv;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-netlist.csv`);
+        return;
+      }
+      if (kind === 'coords-csv') {
+        downloadTextFile(
+          buildEcadCoordsCsv(s.bomRows, s.geometryIndex),
+          `${stem}-centroids.csv`,
+          'text/csv;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
+      }
+    },
+    [showToast, themeMode],
+  );
+
+  const handleShareView = useCallback(async () => {
+    const s = useViewerStore.getState();
+    const viewer = viewerRef.current;
+    const hiddenLayerIds: string[] = [];
+    const visibleLayerIds: string[] = [];
+    for (const l of s.layers) {
+      const isOptional = Boolean(l.role && OPTIONAL_ROLES.has(l.role));
+      if (!isOptional && !l.visible) hiddenLayerIds.push(l.id);
+      if (isOptional && l.visible) visibleLayerIds.push(l.id);
+    }
+    const url = buildShareableUrl(window.location.href, {
+      sampleId: s.sampleId,
+      camera: viewer?.getCameraState() ?? null,
+      highlightedNets: s.highlightedNets,
+      hiddenLayerIds,
+      visibleLayerIds,
+      xray: s.xray,
+      explodeFactor: s.explodeFactor,
+      clippingPlane: s.clippingPlane,
+      silkscreenLabelsVisible: s.silkscreenLabelsVisible,
+      appearance: s.appearance,
+      selectionId: s.selection?.id ?? null,
+      activeTab: s.activeTab,
+    });
+    window.history.replaceState(null, '', url);
+    const copied = await copyToClipboard(url);
+    showToast(copied ? 'Shareable URL copied to clipboard.' : 'Updated URL hash with current view.');
+  }, [showToast]);
+
+  const handleCopyCoords = useCallback(
+    (coords: FormattedElementCoords, id: string) => {
+      void copyToClipboard(coords.xyText).then((ok) => {
+        showToast(ok ? `Copied ${id}: ${coords.xyText} mm` : `Coords ${id}: ${coords.xyText} mm`);
+      });
+    },
+    [showToast],
+  );
+
+  const dispatchSuperCommand = useCallback(
+    (cmd: ParsedSuperCommand): boolean => {
+      const s = useViewerStore.getState();
+      const viewer = viewerRef.current;
+      const resolveElementId = (raw: string): string | null => {
+        const needle = raw.trim().toLowerCase();
+        if (!needle) return null;
+        const comp = s.bomRows.find(
+          (r) => r.id.toLowerCase() === needle || r.refDes.toLowerCase() === needle,
+        );
+        if (comp) return comp.id;
+        const net = s.nets.find(
+          (n) => n.id.toLowerCase() === needle || n.name.toLowerCase() === needle,
+        );
+        if (net) return net.id;
+        const pin = s.pins.find(
+          (p) =>
+            p.id.toLowerCase() === needle ||
+            `${p.refDes}.${p.number}`.toLowerCase() === needle ||
+            `${p.refDes}-${p.number}`.toLowerCase() === needle,
+        );
+        if (pin) return pin.id;
+        if (viewer?.loaded && viewer.info(raw.trim())) return raw.trim();
+        return null;
+      };
+      const matchLayers = (query: string) => {
+        const needle = query.trim().toLowerCase();
+        const exact = s.layers.filter(
+          (l) => l.id.toLowerCase() === needle || l.name.toLowerCase() === needle,
+        );
+        if (exact.length > 0) return exact;
+        return s.layers.filter((l) =>
+          `${l.id} ${l.name} ${l.role ?? ''} ${l.side ?? ''}`.toLowerCase().includes(needle),
+        );
+      };
+
+      switch (cmd.type) {
+        case 'focus': {
+          const targetId = resolveElementId(cmd.target);
+          if (!targetId) {
+            showToast(`Could not find "${cmd.target}".`);
+            return false;
+          }
+          selectAndFocus(targetId, true);
+          return true;
+        }
+        case 'net': {
+          const needle = cmd.name.trim().toLowerCase();
+          const net =
+            s.nets.find((n) => n.name.toLowerCase() === needle || n.id.toLowerCase() === needle) ??
+            s.nets.find((n) => n.name.toLowerCase().includes(needle));
+          if (!net) {
+            showToast(`Net "${cmd.name}" not found.`);
+            return false;
+          }
+          highlightNet(net.id, net.name, cmd.color);
+          focusElement(net.id);
+          s.setActiveTab('nets');
+          return true;
+        }
+        case 'clear-nets':
+          clearAllHighlights();
+          showToast('Cleared all net highlights.');
+          return true;
+        case 'explode':
+          handleChangeExplode(cmd.percent / 100, s.explodeAnimated);
+          showToast(`Layer explode set to ${Math.round(cmd.percent)}%.`);
+          return true;
+        case 'slice': {
+          if (cmd.axis === 'off') {
+            handleChangeClipping(null);
+            showToast('Cross-section clipping plane disabled.');
+            return true;
+          }
+          const bounds = viewer?.getBoardBounds() ?? null;
+          const idx = cmd.axis === 'x' ? 0 : cmd.axis === 'y' ? 1 : 2;
+          const lo = bounds ? bounds.min[idx] : -0.05;
+          const hi = bounds ? bounds.max[idx] : 0.05;
+          const span = Math.max(hi - lo, 0.001);
+          const pct = Math.max(0, Math.min(100, cmd.percent ?? 50));
+          const position = (lo - span * 0.02) + (pct / 100) * (span * 1.04);
+          handleChangeClipping({ axis: cmd.axis, position, flip: Boolean(cmd.flip) });
+          showToast(`Clip ${cmd.axis.toUpperCase()} @ ${Math.round(pct)}%${cmd.flip ? ' (flipped)' : ''}`);
+          return true;
+        }
+        case 'labels': {
+          const next = cmd.mode === 'toggle' ? !s.silkscreenLabelsVisible : cmd.mode === 'on';
+          handleToggleSilkscreenLabels(next);
+          showToast(`3D silkscreen RefDes labels ${next ? 'shown' : 'hidden'}.`);
+          return true;
+        }
+        case 'procedural': {
+          const next = cmd.mode === 'toggle' ? !s.proceduralModelsEnabled : cmd.mode === 'on';
+          s.setProceduralModelsEnabled(next);
+          showToast(`Procedural 3D packages ${next ? 'enabled' : 'disabled'}.`);
+          return true;
+        }
+        case 'drc':
+          s.setActiveTab('drc');
+          if (s.ipcGeometry) handleRunDrc(DRC_PRESETS.standard.config);
+          return true;
+        case 'assembly':
+          s.setActiveTab('assembly');
+          s.setAssemblyMode(true);
+          return true;
+        case 'view':
+          if (!viewer?.loaded) return false;
+          if (cmd.preset === 'fit') viewer.frame();
+          else viewer.setView(cmd.preset);
+          return true;
+        case 'xray': {
+          const next = cmd.mode === 'toggle' ? !s.xray : cmd.mode === 'on';
+          s.setXray(next);
+          viewer?.setXray(next);
+          showToast(`X-Ray mode ${next ? 'enabled' : 'disabled'}.`);
+          return true;
+        }
+        case 'hide-layer':
+        case 'show-layer': {
+          if (!viewer?.loaded) return false;
+          const matches = matchLayers(cmd.query);
+          if (matches.length === 0) {
+            showToast(`No layer matches "${cmd.query}".`);
+            return false;
+          }
+          const visible = cmd.type === 'show-layer';
+          for (const l of matches) viewer.setLayerVisible(l.id, visible);
+          s.setLayers(viewer.layers);
+          showToast(`${visible ? 'Shown' : 'Hidden'} ${matches.length} layer(s).`);
+          return true;
+        }
+        case 'isolate-layer': {
+          if (!viewer?.loaded) return false;
+          const matches = matchLayers(cmd.query);
+          if (matches.length === 0) {
+            showToast(`No layer matches "${cmd.query}".`);
+            return false;
+          }
+          const keep = new Set(matches.map((l) => l.id));
+          for (const l of viewer.layers) viewer.setLayerVisible(l.id, keep.has(l.id));
+          s.setLayers(viewer.layers);
+          showToast(`Isolated ${matches.length} layer(s).`);
+          return true;
+        }
+        case 'layers-reset':
+          applyLayerPreset('all-board');
+          showToast('Restored default board layers.');
+          return true;
+        case 'finish':
+          handleChangeAppearance({ padFinish: cmd.preset });
+          showToast(`Pad finish set to ${cmd.preset.toUpperCase()}.`);
+          return true;
+        case 'mask':
+          handleChangeAppearance({
+            solderMaskPreset: cmd.preset,
+            solderMaskColor: undefined,
+            ...(cmd.finish ? { solderMaskFinish: cmd.finish } : {}),
+          });
+          showToast(`Solder mask set to ${cmd.preset}${cmd.finish ? ` (${cmd.finish})` : ''}.`);
+          return true;
+        case 'silk':
+          handleChangeAppearance({ silkscreenColor: cmd.preset });
+          showToast(`Silkscreen ink set to ${cmd.preset}.`);
+          return true;
+        case 'export':
+          handleExport(cmd.kind);
+          return true;
+        case 'copy-link':
+          void handleShareView();
+          return true;
+        case 'copy-xy': {
+          const id = cmd.target ? resolveElementId(cmd.target) : (s.selection?.id ?? null);
+          if (!id || !s.geometryIndex) {
+            showToast(cmd.target ? `No bounds found for "${cmd.target}".` : 'Select an element first.');
+            return false;
+          }
+          const box = s.geometryIndex.getBox(id);
+          if (!box) {
+            showToast(`No 3D bounds found for ${id}.`);
+            return false;
+          }
+          handleCopyCoords(formatElementCoordsMm(box), id);
+          return true;
+        }
+      }
+    },
+    [
+      applyLayerPreset,
+      clearAllHighlights,
+      focusElement,
+      handleChangeAppearance,
+      handleChangeClipping,
+      handleChangeExplode,
+      handleCopyCoords,
+      handleExport,
+      handleRunDrc,
+      handleShareView,
+      handleToggleSilkscreenLabels,
+      highlightNet,
+      selectAndFocus,
+      showToast,
+    ],
+  );
 
   const handleLocalModelFiles = useCallback(
     async (files: FileList) => {
@@ -502,6 +1250,11 @@ export default function App() {
       { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
       { id: 'act:measure', kind: 'action', title: 'Toggle Measurement Mode', subtitle: 'Shortcut: M', badge: 'TOOL', searchText: 'measure distance clearance', execute: () => { const s = useViewerStore.getState(); s.setMeasureMode(!s.measureMode); s.setActiveTab('measure'); } },
       { id: 'act:clear-hl', kind: 'action', title: 'Clear All Net Highlights', subtitle: 'Remove color overlays', badge: 'NET', searchText: 'clear net highlight', execute: clearAllHighlights },
+      { id: 'act:share-url', kind: 'action', title: 'Copy Shareable View URL', subtitle: 'Serializes camera, nets, layers & finish', badge: 'SHARE', searchText: 'copy share link url hash', execute: () => { void handleShareView(); } },
+      { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & explode', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode', execute: () => useViewerStore.getState().setAppearanceOpen(true) },
+      { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => useViewerStore.getState().setSectionOpen(true) },
+      { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Annular ring, trace clearance, edge, single-pin', badge: 'DFM', searchText: 'drc dfm erc checks worker', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) handleRunDrc(DRC_PRESETS.standard.config); } },
+      { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Step-by-step pulsing placement checklist', badge: 'ASM', searchText: 'assembly soldering guide pulse', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
     ];
     return buildUnifiedCommandIndex({
       bomRows: state.bomRows,
@@ -528,7 +1281,7 @@ export default function App() {
         if (layer) toggleLayer(layerId, !layer.visible);
       },
     });
-  }, [state.bomRows, state.nets, state.pins, state.layers, clearAllHighlights, focusElement, highlightNet, selectAndFocus, toggleLayer]);
+  }, [state.bomRows, state.nets, state.pins, state.layers, clearAllHighlights, focusElement, handleRunDrc, handleShareView, highlightNet, selectAndFocus, toggleLayer]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -548,6 +1301,8 @@ export default function App() {
       const s = useViewerStore.getState();
       if (e.key === 'Escape') {
         if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
+        else if (s.sectionOpen) s.setSectionOpen(false);
+        else if (s.appearanceOpen) s.setAppearanceOpen(false);
         else if (s.aboutOpen) s.setAboutOpen(false);
         else if (s.measureMode) s.setMeasureMode(false);
         else if (s.pinMode) s.setPinMode(false);
@@ -572,6 +1327,15 @@ export default function App() {
   }, [selectAndFocus]);
 
   const cardInfo = state.selection ?? state.hovered;
+  const cardCoords = useMemo<FormattedElementCoords | null>(() => {
+    if (!cardInfo || !state.geometryIndex) return null;
+    const compId =
+      typeof cardInfo.properties?.component === 'string' ? cardInfo.properties.component : null;
+    const box =
+      state.geometryIndex.getBox(cardInfo.id) ??
+      (compId ? state.geometryIndex.getBox(compId) : null);
+    return box ? formatElementCoordsMm(box) : null;
+  }, [cardInfo, state.geometryIndex]);
 
   return (
     <div
@@ -600,12 +1364,17 @@ export default function App() {
         themeMode={themeMode}
         measureMode={state.measureMode}
         pinMode={state.pinMode}
+        appearanceOpen={state.appearanceOpen}
+        sectionOpen={state.sectionOpen}
         onPickFile={(f) => void loadIpcFile(f)}
         onSelectSample={(s) => void loadSampleBoard(s)}
         onSetView={(v) => viewerRef.current?.setView(v)}
         onFrame={() => viewerRef.current?.frame()}
         onToggleXray={() => state.setXray(!state.xray)}
-        onExportGlb={handleExportGlb}
+        onExport={handleExport}
+        onShareView={() => void handleShareView()}
+        onToggleAppearance={() => state.setAppearanceOpen(!state.appearanceOpen)}
+        onToggleSection={() => state.setSectionOpen(!state.sectionOpen)}
         onOpenCommandPalette={() => state.setCommandPaletteOpen(true)}
         onToggleMeasureMode={() => {
           state.setMeasureMode(!state.measureMode);
@@ -749,6 +1518,7 @@ export default function App() {
               <ElementDetailsCard
                 info={cardInfo}
                 isHovered={!state.selection && Boolean(state.hovered)}
+                coords={cardCoords}
                 onClose={() => selectAndFocus(null)}
                 onFocus={focusElement}
                 onHighlightNet={(netId) => {
@@ -763,9 +1533,44 @@ export default function App() {
                   state.setMeasurePoints(id, null, null);
                   state.setActiveTab('measure');
                 }}
+                onCopyCoords={handleCopyCoords}
               />
             </div>
           )}
+
+          {/* Finish & Realism popover */}
+          <AppearancePanel
+            open={state.appearanceOpen}
+            appearance={state.appearance}
+            explodeFactor={state.explodeFactor}
+            silkscreenLabelsVisible={state.silkscreenLabelsVisible}
+            onChangeAppearance={handleChangeAppearance}
+            onChangeExplode={(f) => handleChangeExplode(f, false)}
+            onToggleSilkscreenLabels={handleToggleSilkscreenLabels}
+            onReset={handleResetAppearance}
+            onClose={() => state.setAppearanceOpen(false)}
+          />
+
+          {/* Section & Explode popover */}
+          <SectionPanel
+            open={state.sectionOpen}
+            explodeFactor={state.explodeFactor}
+            explodeAnimated={state.explodeAnimated}
+            explodeOffsets={viewerRef.current?.loaded ? viewerRef.current.getExplodeOffsets() : []}
+            clippingPlane={state.clippingPlane}
+            boardBounds={
+              viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
+            }
+            onChangeExplode={handleChangeExplode}
+            onToggleExplodeAnimated={(on) => state.setExplodeAnimated(on)}
+            onChangeClipping={handleChangeClipping}
+            onReset={() => {
+              handleChangeExplode(0, false);
+              handleChangeClipping(null);
+              showToast('Reset explode & cross-section clipping plane.');
+            }}
+            onClose={() => state.setSectionOpen(false)}
+          />
 
           {/* Drag-and-drop overlay */}
           {dragActive && (
@@ -793,14 +1598,14 @@ export default function App() {
                     id={`pcbTab-${id}`}
                     type="button"
                     onClick={() => state.setActiveTab(id)}
-                    className={`flex items-center justify-center gap-1 border-b-2 px-1.5 py-2 font-medium transition-colors ${
+                    className={`flex items-center justify-center gap-1 border-b-2 px-1 py-2 font-medium transition-colors ${
                       active
                         ? 'border-cyan-400 bg-slate-950 text-cyan-300'
                         : 'border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{label}</span>
                   </button>
                 );
               })}
@@ -851,6 +1656,55 @@ export default function App() {
                 />
               )}
 
+              {state.activeTab === 'signals' && (
+                <SignalPathPanel
+                  boardName={state.boardName}
+                  ipcGeometry={state.ipcGeometry}
+                  ipcStackup={state.ipcStackup}
+                  nets={state.nets}
+                  pins={state.pins}
+                  geometryIndex={state.geometryIndex}
+                  onHighlightAndFocusNet={(netId, netName) => {
+                    highlightNet(netId, netName);
+                    focusElement(netId);
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'assembly' && (
+                <AssemblyGuidePanel
+                  boardName={state.boardName}
+                  bomRows={state.bomRows}
+                  pins={state.pins}
+                  assemblyMode={state.assemblyMode}
+                  dimNonActive={state.assemblyDimNonActive}
+                  activeGroupKey={state.assemblyActiveGroupKey}
+                  placedMap={state.assemblyPlaced}
+                  onToggleAssemblyMode={(on) => {
+                    state.setAssemblyMode(on);
+                    if (!on && state.assemblyDimNonActive) {
+                      viewerRef.current?.setXray(state.xray);
+                    } else if (on && state.assemblyDimNonActive) {
+                      viewerRef.current?.setXray(true);
+                    }
+                  }}
+                  onToggleDimNonActive={(on) => {
+                    state.setAssemblyDimNonActive(on);
+                    if (state.assemblyMode) {
+                      viewerRef.current?.setXray(on ? true : state.xray);
+                    }
+                  }}
+                  onSelectGroup={(grp: AssemblyGroup | null) => {
+                    state.setAssemblyActiveGroupKey(grp?.key ?? null);
+                    if (grp?.componentIds[0]) focusElement(grp.componentIds[0]);
+                  }}
+                  onUpdatePlaced={handleUpdateAssemblyPlaced}
+                  onFocusComponent={(id) => selectAndFocus(id, true)}
+                  onToast={showToast}
+                />
+              )}
+
               {state.activeTab === 'annotations' && (
                 <AnnotationsPanel
                   boardName={state.boardName}
@@ -873,12 +1727,27 @@ export default function App() {
                   boardName={state.boardName}
                   measureMode={state.measureMode}
                   unit={state.measureUnit}
+                  snapFilter={state.measureSnapFilter}
+                  snapIndex={snapIndex}
                   startId={state.measureStartId}
                   endId={state.measureEndId}
+                  hoveredId={state.hovered?.id ?? null}
+                  selectedId={state.selection?.id ?? null}
                   activeMeasurement={state.activeMeasurement}
                   savedMeasurements={state.savedMeasurements}
+                  resolveBox={resolveLiveBox}
                   onToggleMode={() => state.setMeasureMode(!state.measureMode)}
                   onChangeUnit={(u) => state.setMeasureUnit(u)}
+                  onChangeSnapFilter={(f) => state.setMeasureSnapFilter(f)}
+                  onSetPointA={(id) => state.setMeasurePoints(id, null, null)}
+                  onSetPointB={(id) => {
+                    const start = state.measureStartId;
+                    if (start) measurePairWithIds(start, id);
+                    else state.setMeasurePoints(id, null, null);
+                  }}
+                  onMeasureToFeature={(fromId, feat: SnapFeature) => {
+                    measurePairWithIds(fromId, feat.id, feat.rawBox);
+                  }}
                   onResetCurrent={() => state.setMeasurePoints(null, null, null)}
                   onFocusPair={(m: MeasurementResult) => {
                     state.setMeasurePoints(m.fromId, m.toId, m);
@@ -892,11 +1761,22 @@ export default function App() {
               {state.activeTab === 'models' && (
                 <RuntimeModelsPanel
                   modelsShown={state.modelsShown}
+                  proceduralModelsEnabled={state.proceduralModelsEnabled}
+                  silkscreenLabelsVisible={state.silkscreenLabelsVisible}
                   kicadOnlineEnabled={state.kicadOnlineEnabled}
                   localModelCount={state.localModelCount}
                   localModelLabel={state.localModelLabel}
                   modelStatus={state.modelStatus}
                   onToggleModelsShown={(on) => state.setModelsShown(on)}
+                  onToggleProceduralModels={(on) => {
+                    state.setProceduralModelsEnabled(on);
+                    showToast(
+                      on
+                        ? 'Enabled offline procedural 3D IC & passive packages.'
+                        : 'Disabled procedural 3D packages (showing placeholder boxes).',
+                    );
+                  }}
+                  onToggleSilkscreenLabels={handleToggleSilkscreenLabels}
                   onToggleKicadOnline={(on) => {
                     state.setKicadOnlineEnabled(on);
                     showToast(
@@ -907,6 +1787,41 @@ export default function App() {
                   }}
                   onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                   onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}
+                />
+              )}
+
+              {state.activeTab === 'drc' && (
+                <DrcPanel
+                  boardName={state.boardName}
+                  hasGeometry={Boolean(state.ipcGeometry)}
+                  running={state.drcRunning}
+                  report={state.drcReport}
+                  activeViolationId={state.drcActiveViolation?.id ?? null}
+                  onRunChecks={handleRunDrc}
+                  onSelectViolation={handleSelectDrcViolation}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'diff' && (
+                <BoardDiffPanel
+                  revAName={state.boardName}
+                  hasRevA={Boolean(state.ipcGeometry)}
+                  running={state.diffRunning}
+                  report={state.diffReport}
+                  highlight3d={state.diffHighlight3d}
+                  onRunDiffWithXml={handleRunDiff}
+                  onRunDiffWithSample={(s) => void handleRunDiffSample(s)}
+                  onSimulateRevB={handleSimulateRevB}
+                  onToggleHighlight3d={handleToggleDiffHighlight3d}
+                  onFocusRefDes={(refDes) => {
+                    const row = state.bomRows.find(
+                      (r) => r.refDes.toUpperCase() === refDes.toUpperCase(),
+                    );
+                    if (row) selectAndFocus(row.id, true);
+                    else showToast(`${refDes} is only present in Rev B.`);
+                  }}
+                  onToast={showToast}
                 />
               )}
 
@@ -935,6 +1850,7 @@ export default function App() {
       <CommandPalette
         open={state.commandPaletteOpen}
         entries={commandEntries}
+        onDispatchSuperCommand={dispatchSuperCommand}
         onClose={() => state.setCommandPaletteOpen(false)}
       />
 

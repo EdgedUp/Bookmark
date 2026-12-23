@@ -1,4 +1,12 @@
-import { type GeometryBox, gltfToBoardMm, mmToMils } from '../../core/geometryIndex';
+import { type GeometryBox, type GeometryIndex, gltfToBoardMm, mmToMils } from '../../core/geometryIndex';
+import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
+import type { BomRow, PinSummary } from '../../core/pluginTypes';
+import {
+  boxToBoxDist3d,
+  boxToBoxDistXy,
+  SpatialIndex,
+  type SpatialEntry,
+} from '../../core/spatialIndex';
 
 export interface MeasurementResult {
   id: string;
@@ -14,9 +22,35 @@ export interface MeasurementResult {
   xyDistanceMm: number;
   clearance3dMm: number;
   clearanceXyMm: number;
+  clearanceZMm: number;
 }
 
 export type MeasureUnit = 'mm' | 'mils';
+export type SnapKind = 'all' | 'component' | 'pin' | 'via';
+
+export interface SnapFeature {
+  id: string;
+  kind: Exclude<SnapKind, 'all'>;
+  label: string;
+  boxMm: {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    minZ: number;
+    maxZ: number;
+  };
+  rawBox: GeometryBox;
+}
+
+export interface NearestClearanceEntry {
+  feature: SnapFeature;
+  clearanceXyMm: number;
+  clearance3dMm: number;
+  clearanceZMm: number;
+  centerDistMm: number;
+  belowThreshold: boolean;
+}
 
 function boxToBoardMmBounds(box: GeometryBox): {
   min: [number, number, number];
@@ -84,6 +118,7 @@ export function computeMeasurement(
     xyDistanceMm,
     clearance3dMm,
     clearanceXyMm,
+    clearanceZMm: gz,
   };
 }
 
@@ -94,4 +129,142 @@ export function formatDistance(mm: number, unit: MeasureUnit, decimals?: number)
   }
   const d = decimals ?? 3;
   return `${mm.toFixed(d)} mm`;
+}
+
+export function buildSnapIndex(
+  bomRows: readonly BomRow[],
+  pins: readonly PinSummary[],
+  geometryIndex: GeometryIndex | null,
+  ipcGeometry: IpcBoardGeometry | null,
+  liveBoundsFn?: (id: string) => GeometryBox | null,
+): SpatialIndex<SnapFeature> {
+  const entries: SpatialEntry<SnapFeature>[] = [];
+
+  const getBox = (id: string): GeometryBox | null =>
+    liveBoundsFn?.(id) ?? geometryIndex?.getBox(id) ?? null;
+
+  for (const row of bomRows) {
+    const box = getBox(row.id);
+    if (!box) continue;
+    const b = boxToBoardMmBounds(box);
+    entries.push({
+      minX: b.min[0],
+      minY: b.min[1],
+      maxX: b.max[0],
+      maxY: b.max[1],
+      item: {
+        id: row.id,
+        kind: 'component',
+        label: row.refDes,
+        boxMm: { minX: b.min[0], minY: b.min[1], maxX: b.max[0], maxY: b.max[1], minZ: b.min[2], maxZ: b.max[2] },
+        rawBox: box,
+      },
+    });
+  }
+
+  for (const pin of pins) {
+    const box = getBox(pin.id);
+    if (!box) continue;
+    const b = boxToBoardMmBounds(box);
+    entries.push({
+      minX: b.min[0],
+      minY: b.min[1],
+      maxX: b.max[0],
+      maxY: b.max[1],
+      item: {
+        id: pin.id,
+        kind: 'pin',
+        label: `${pin.refDes}.${pin.number}`,
+        boxMm: { minX: b.min[0], minY: b.min[1], maxX: b.max[0], maxY: b.max[1], minZ: b.min[2], maxZ: b.max[2] },
+        rawBox: box,
+      },
+    });
+  }
+
+  if (ipcGeometry) {
+    for (let i = 0; i < ipcGeometry.holes.length; i++) {
+      const h = ipcGeometry.holes[i];
+      const r = (h.padDiameterMm ?? h.diameterMm) / 2;
+      const cxM = h.x / 1000;
+      const czM = -h.y / 1000;
+      const rM = r / 1000;
+      entries.push({
+        minX: h.x - r,
+        minY: h.y - r,
+        maxX: h.x + r,
+        maxY: h.y + r,
+        item: {
+          id: `via/${h.name || i + 1}`,
+          kind: 'via',
+          label: h.name || `Via ${i + 1}`,
+          boxMm: { minX: h.x - r, minY: h.y - r, maxX: h.x + r, maxY: h.y + r, minZ: -0.8, maxZ: 0.8 },
+          rawBox: {
+            min: [cxM - rM, -0.0008, czM - rM],
+            max: [cxM + rM, 0.0008, czM + rM],
+            center: [cxM, 0, czM],
+          },
+        },
+      });
+    }
+  }
+
+  return SpatialIndex.bulkLoad(entries);
+}
+
+export function findNearestClearances(
+  targetId: string,
+  targetBox: GeometryBox,
+  index: SpatialIndex<SnapFeature>,
+  snapFilter: SnapKind = 'all',
+  limit = 5,
+  thresholdMm = 0.2,
+): NearestClearanceEntry[] {
+  const b = boxToBoardMmBounds(targetBox);
+  const targetMmBox = {
+    minX: b.min[0],
+    minY: b.min[1],
+    maxX: b.max[0],
+    maxY: b.max[1],
+    minZ: b.min[2],
+    maxZ: b.max[2],
+  };
+  const cx = b.center[0];
+  const cy = b.center[1];
+  const candidates = index.kNearest(
+    cx,
+    cy,
+    Math.max(limit * 4, 24),
+    (entry) => {
+      if (entry.item.id === targetId) return false;
+      if (snapFilter !== 'all' && entry.item.kind !== snapFilter) return false;
+      // Avoid matching child pins of the same component when inspecting a component
+      if (targetId.startsWith('cmp/') && entry.item.kind === 'pin') {
+        const ref = targetId.slice(4);
+        if (entry.item.label.startsWith(`${ref}.`)) return false;
+      }
+      return true;
+    },
+  );
+
+  const out: NearestClearanceEntry[] = candidates.map(({ entry }) => {
+    const f = entry.item;
+    const clearanceXyMm = boxToBoxDistXy(targetMmBox, f.boxMm);
+    const clearance3dMm = boxToBoxDist3d(targetMmBox, f.boxMm);
+    const clearanceZMm = axisGap(targetMmBox.minZ, targetMmBox.maxZ, f.boxMm.minZ, f.boxMm.maxZ);
+    const fcx = (f.boxMm.minX + f.boxMm.maxX) / 2;
+    const fcy = (f.boxMm.minY + f.boxMm.maxY) / 2;
+    const fcz = (f.boxMm.minZ + f.boxMm.maxZ) / 2;
+    const centerDistMm = Math.hypot(fcx - cx, fcy - cy, fcz - b.center[2]);
+    return {
+      feature: f,
+      clearanceXyMm,
+      clearance3dMm,
+      clearanceZMm,
+      centerDistMm,
+      belowThreshold: clearanceXyMm < thresholdMm,
+    };
+  });
+
+  out.sort((a, bItem) => a.clearanceXyMm - bItem.clearanceXyMm || a.centerDistMm - bItem.centerDistMm);
+  return out.slice(0, limit);
 }

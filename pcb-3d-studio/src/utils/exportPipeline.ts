@@ -1,0 +1,182 @@
+import { type GeometryBox, type GeometryIndex, gltfToBoardMm, mmToMils } from '../core/geometryIndex';
+import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
+import { escapeCsvCell } from './activeBomHandoff';
+
+export interface FormattedElementCoords {
+  xMm: number;
+  yMm: number;
+  zMm: number;
+  sizeXMm: number;
+  sizeYMm: number;
+  xyText: string;
+  xyzText: string;
+}
+
+export function formatElementCoordsMm(box: GeometryBox): FormattedElementCoords {
+  const c = gltfToBoardMm(box.center);
+  const a = gltfToBoardMm(box.min);
+  const b = gltfToBoardMm(box.max);
+  const xMm = c[0];
+  const yMm = c[1];
+  const zMm = c[2];
+  const sizeXMm = Math.abs(b[0] - a[0]);
+  const sizeYMm = Math.abs(b[1] - a[1]);
+  return {
+    xMm,
+    yMm,
+    zMm,
+    sizeXMm,
+    sizeYMm,
+    xyText: `${xMm.toFixed(3)}, ${yMm.toFixed(3)}`,
+    xyzText: `${xMm.toFixed(3)}, ${yMm.toFixed(3)}, ${zMm.toFixed(3)}`,
+  };
+}
+
+export function buildEcadCoordsCsv(
+  bomRows: readonly BomRow[],
+  geometryIndex: GeometryIndex | null,
+): string {
+  const headers = [
+    'RefDes',
+    'Part Number',
+    'Package',
+    'Side',
+    'Mount',
+    'Center X (mm)',
+    'Center Y (mm)',
+    'Center Z (mm)',
+    'Center X (mil)',
+    'Center Y (mil)',
+    'Size X (mm)',
+    'Size Y (mm)',
+    'Pins',
+  ];
+  const lines = [headers.map(escapeCsvCell).join(',')];
+  for (const row of bomRows) {
+    const box = geometryIndex?.getBox(row.id) ?? null;
+    const coords = box ? formatElementCoordsMm(box) : null;
+    lines.push(
+      [
+        row.refDes,
+        row.partNumber,
+        row.packageName,
+        row.side,
+        row.mount,
+        coords ? coords.xMm.toFixed(4) : '',
+        coords ? coords.yMm.toFixed(4) : '',
+        coords ? coords.zMm.toFixed(4) : '',
+        coords ? mmToMils(coords.xMm).toFixed(2) : '',
+        coords ? mmToMils(coords.yMm).toFixed(2) : '',
+        coords ? coords.sizeXMm.toFixed(4) : '',
+        coords ? coords.sizeYMm.toFixed(4) : '',
+        row.pinCount,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+export function buildNetlistJson(
+  boardName: string,
+  nets: readonly NetSummary[],
+  pins: readonly PinSummary[],
+): string {
+  const pinsByNet = new Map<string, Array<{ pin: string; refDes: string; number: string; name: string }>>();
+  for (const pin of pins) {
+    if (!pin.netId) continue;
+    const list = pinsByNet.get(pin.netId) ?? [];
+    list.push({
+      pin: pin.id,
+      refDes: pin.refDes,
+      number: pin.number,
+      name: pin.name,
+    });
+    pinsByNet.set(pin.netId, list);
+  }
+  const payload = {
+    version: 1,
+    board: boardName || 'pcb-board',
+    exportedAt: new Date().toISOString(),
+    netCount: nets.length,
+    pinCount: pins.length,
+    nets: nets.map((net) => ({
+      id: net.id,
+      name: net.name,
+      pinCount: net.pinCount,
+      nodes: pinsByNet.get(net.id) ?? [],
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function buildNetlistCsv(
+  nets: readonly NetSummary[],
+  pins: readonly PinSummary[],
+): string {
+  const nameById = new Map(nets.map((n) => [n.id, n.name]));
+  const headers = ['Net Name', 'Net ID', 'RefDes', 'Pin Number', 'Pin Name'];
+  const lines = [headers.map(escapeCsvCell).join(',')];
+  for (const pin of pins) {
+    if (!pin.netId) continue;
+    lines.push(
+      [
+        pin.netName ?? nameById.get(pin.netId) ?? pin.netId,
+        pin.netId,
+        pin.refDes,
+        pin.number,
+        pin.name,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+export function safeFileStem(boardName: string): string {
+  return (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
+}
+
+export function downloadDataUrl(dataUrl: string, filename: string): void {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  a.click();
+}
+
+export function downloadTextFile(content: string, filename: string, mime = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to textarea fallback
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}

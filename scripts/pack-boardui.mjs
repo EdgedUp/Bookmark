@@ -15,6 +15,7 @@ const BOARDUI_REF = process.env.BOARDUI_REF || 'master';
 const WASM_BINDGEN_VERSION = '0.2.129';
 const BINARYEN_VERSION = 'version_133';
 const keepBuildDir = process.argv.includes('--keep-build-dir');
+const viewerOnly = process.argv.includes('--viewer-only');
 
 const dirFlagIdx = process.argv.indexOf('--dir');
 const buildDir =
@@ -178,15 +179,53 @@ function main() {
     console.log(`Reusing existing clone at ${buildDir}`);
   }
 
-  ensureWasmTarget();
-  ensureWasmBindgen();
-  ensureWasmOpt();
+  const patchScript = path.join(__dirname, 'patch-boardui-viewer.mjs');
+  if (fs.existsSync(patchScript)) {
+    run('node', [patchScript, buildDir]);
+  }
 
   const buildEnv = {
     ...process.env,
     RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN || 'stable',
     PATH: `${toolsBinDir}${path.delimiter}${process.env.PATH || ''}`,
   };
+
+  if (viewerOnly) {
+    const convTgz = path.join(vendorDir, 'boardui-converter-1.2.0.tgz');
+    if (!fs.existsSync(convTgz)) {
+      throw new Error(`--viewer-only requires existing ${convTgz}`);
+    }
+    const convDir = path.join(buildDir, 'packages', 'converter');
+    run('tar', ['-xzf', convTgz, '-C', convDir, '--strip-components=1', 'package/dist', 'package/wasm']);
+    run('pnpm', ['install', '--frozen-lockfile', '--config.engine-strict=false'], {
+      cwd: buildDir,
+      env: buildEnv,
+    });
+    run('pnpm', ['--filter', '@boardui/viewer', 'build'], {
+      cwd: buildDir,
+      env: buildEnv,
+    });
+    fs.mkdirSync(vendorDir, { recursive: true });
+    run('pnpm', ['pack', '--pack-destination', vendorDir], {
+      cwd: path.join(buildDir, 'packages', 'viewer'),
+      env: buildEnv,
+    });
+    verifyTarballContains(path.join(vendorDir, 'boardui-viewer-1.2.0.tgz'), [
+      'package/dist/index.js',
+      'package/dist/bvh.worker.js',
+      'package/dist/materials.js',
+      'package/dist/renderer.js',
+    ]);
+    if (!keepBuildDir) {
+      fs.rmSync(buildDir, { recursive: true, force: true });
+      console.log(`Removed temporary build directory ${buildDir}`);
+    }
+    return;
+  }
+
+  ensureWasmTarget();
+  ensureWasmBindgen();
+  ensureWasmOpt();
 
   run('pnpm', ['install', '--frozen-lockfile', '--config.engine-strict=false'], {
     cwd: buildDir,

@@ -1,0 +1,434 @@
+import type { IpcBoardGeometry, IpcTraceSegment } from '../../core/ipcGeometryParser';
+import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
+import { SpatialIndex, type SpatialEntry } from '../../core/spatialIndex';
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
+
+export type DrcPresetId = 'standard' | 'advanced' | 'aerospace';
+
+export type DrcRuleId =
+  | 'annular-ring'
+  | 'trace-clearance'
+  | 'edge-clearance'
+  | 'trace-width'
+  | 'component-overlap'
+  | 'floating-copper'
+  | 'single-pin-net'
+  | 'unrouted-net';
+
+export interface DrcRuleConfig {
+  minAnnularRingMm: number;
+  minTraceClearanceMm: number;
+  minEdgeClearanceMm: number;
+  minTraceWidthMm: number;
+  minComponentClearanceMm: number;
+  maxViolations: number;
+}
+
+export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: DrcRuleConfig }>> = {
+  standard: {
+    label: 'Standard (6/6 mil)',
+    config: {
+      minAnnularRingMm: 0.125,
+      minTraceClearanceMm: 0.15,
+      minEdgeClearanceMm: 0.3,
+      minTraceWidthMm: 0.15,
+      minComponentClearanceMm: 0.1,
+      maxViolations: 250,
+    },
+  },
+  advanced: {
+    label: 'HDI / Fine (4/4 mil)',
+    config: {
+      minAnnularRingMm: 0.08,
+      minTraceClearanceMm: 0.1,
+      minEdgeClearanceMm: 0.2,
+      minTraceWidthMm: 0.1,
+      minComponentClearanceMm: 0.05,
+      maxViolations: 250,
+    },
+  },
+  aerospace: {
+    label: 'IPC Class 3 (Aero)',
+    config: {
+      minAnnularRingMm: 0.15,
+      minTraceClearanceMm: 0.2,
+      minEdgeClearanceMm: 0.5,
+      minTraceWidthMm: 0.18,
+      minComponentClearanceMm: 0.25,
+      maxViolations: 250,
+    },
+  },
+};
+
+export interface DrcViolation {
+  id: string;
+  rule: DrcRuleId;
+  severity: 'error' | 'warning';
+  message: string;
+  measuredMm?: number;
+  limitMm?: number;
+  layerName?: string;
+  netName?: string;
+  xMm?: number;
+  yMm?: number;
+  targetIds: string[];
+}
+
+export interface DrcReport {
+  checkedTraces: number;
+  checkedHoles: number;
+  checkedComponents: number;
+  checkedNets: number;
+  errorCount: number;
+  warningCount: number;
+  truncated: boolean;
+  elapsedMs: number;
+  violations: DrcViolation[];
+}
+
+export function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function orient(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): boolean {
+  const o1 = orient(ax, ay, bx, by, cx, cy);
+  const o2 = orient(ax, ay, bx, by, dx, dy);
+  const o3 = orient(cx, cy, dx, dy, ax, ay);
+  const o4 = orient(cx, cy, dx, dy, bx, by);
+  return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
+}
+
+export function segmentToSegmentDist(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  x4: number,
+  y4: number,
+): number {
+  if (segmentsIntersect(x1, y1, x2, y2, x3, y3, x4, y4)) return 0;
+  return Math.min(
+    pointToSegmentDist(x1, y1, x3, y3, x4, y4),
+    pointToSegmentDist(x2, y2, x3, y3, x4, y4),
+    pointToSegmentDist(x3, y3, x1, y1, x2, y2),
+    pointToSegmentDist(x4, y4, x1, y1, x2, y2),
+  );
+}
+
+export function pointToPolygonEdgeDist(
+  px: number,
+  py: number,
+  poly: ReadonlyArray<{ x: number; y: number }>,
+): number {
+  if (poly.length < 2) return Infinity;
+  let minD = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const d = pointToSegmentDist(px, py, a.x, a.y, b.x, b.y);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+export function runDrcChecks(
+  geometry: IpcBoardGeometry,
+  bomRows: readonly BomRow[],
+  nets: readonly NetSummary[],
+  pins: readonly PinSummary[],
+  config: DrcRuleConfig,
+): DrcReport {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const violations: DrcViolation[] = [];
+  let truncated = false;
+  let errorCount = 0;
+  let warningCount = 0;
+
+  const push = (v: Omit<DrcViolation, 'id'>) => {
+    if (v.severity === 'error') errorCount++;
+    else warningCount++;
+    if (violations.length < config.maxViolations) {
+      violations.push({ ...v, id: `drc-${violations.length + 1}` });
+    } else {
+      truncated = true;
+    }
+  };
+
+  // 1. Annular Ring Check
+  for (const h of geometry.holes) {
+    if (h.padDiameterMm === null) continue;
+    const isPlated = h.platingStatus.includes('VIA') || h.platingStatus === 'PLATED';
+    if (!isPlated) continue;
+    const ring = (h.padDiameterMm - h.diameterMm) / 2;
+    if (ring < config.minAnnularRingMm - 1e-5) {
+      push({
+        rule: 'annular-ring',
+        severity: ring <= 0 ? 'error' : 'warning',
+        message: `Hole ${h.name || 'via'} annular ring ${ring.toFixed(3)} mm < ${config.minAnnularRingMm.toFixed(3)} mm`,
+        measuredMm: ring,
+        limitMm: config.minAnnularRingMm,
+        netName: h.net || undefined,
+        xMm: h.x,
+        yMm: h.y,
+        targetIds: h.net ? [`net/${h.net}`] : [],
+      });
+    }
+  }
+
+  // 2. Minimum Trace Width & Floating Copper Check
+  const netTraceCounts = new Map<string, number>();
+  for (const seg of geometry.traces) {
+    if (seg.net) {
+      netTraceCounts.set(seg.net, (netTraceCounts.get(seg.net) ?? 0) + 1);
+    } else {
+      push({
+        rule: 'floating-copper',
+        severity: 'warning',
+        message: `Unassigned copper segment on ${seg.layerName} (${seg.lengthMm.toFixed(2)} mm)`,
+        layerName: seg.layerName,
+        xMm: (seg.x1 + seg.x2) / 2,
+        yMm: (seg.y1 + seg.y2) / 2,
+        targetIds: [],
+      });
+    }
+
+    if (seg.widthMm < config.minTraceWidthMm - 1e-5) {
+      push({
+        rule: 'trace-width',
+        severity: 'warning',
+        message: `Trace width ${seg.widthMm.toFixed(3)} mm on ${seg.layerName} < ${config.minTraceWidthMm.toFixed(3)} mm`,
+        measuredMm: seg.widthMm,
+        limitMm: config.minTraceWidthMm,
+        layerName: seg.layerName,
+        netName: seg.net || undefined,
+        xMm: (seg.x1 + seg.x2) / 2,
+        yMm: (seg.y1 + seg.y2) / 2,
+        targetIds: seg.net ? [`net/${seg.net}`] : [],
+      });
+    }
+  }
+
+  // 3. Board-Edge Clearance Check (Traces & Holes vs Profile Polygon)
+  if (geometry.profileOutline.length >= 3) {
+    const poly = geometry.profileOutline;
+    for (const seg of geometry.traces) {
+      const midX = (seg.x1 + seg.x2) / 2;
+      const midY = (seg.y1 + seg.y2) / 2;
+      const edgeDist =
+        Math.min(
+          pointToPolygonEdgeDist(seg.x1, seg.y1, poly),
+          pointToPolygonEdgeDist(seg.x2, seg.y2, poly),
+          pointToPolygonEdgeDist(midX, midY, poly),
+        ) -
+        seg.widthMm / 2;
+      if (edgeDist >= -0.5 && edgeDist < config.minEdgeClearanceMm - 1e-5) {
+        push({
+          rule: 'edge-clearance',
+          severity: edgeDist < 0.05 ? 'error' : 'warning',
+          message: `Trace edge clearance ${Math.max(0, edgeDist).toFixed(3)} mm on ${seg.layerName} < ${config.minEdgeClearanceMm.toFixed(3)} mm`,
+          measuredMm: Math.max(0, edgeDist),
+          limitMm: config.minEdgeClearanceMm,
+          layerName: seg.layerName,
+          netName: seg.net || undefined,
+          xMm: midX,
+          yMm: midY,
+          targetIds: seg.net ? [`net/${seg.net}`] : [],
+        });
+      }
+    }
+  }
+
+  // 4. Trace-to-Trace Clearance Check per Conductor Layer via SpatialIndex R-Tree
+  const byLayer = new Map<string, IpcTraceSegment[]>();
+  for (const seg of geometry.traces) {
+    const list = byLayer.get(seg.layerName) ?? [];
+    list.push(seg);
+    byLayer.set(seg.layerName, list);
+  }
+  const clearancePad = config.minTraceClearanceMm + 0.5;
+  for (const [layerName, segs] of byLayer.entries()) {
+    const indexed: SpatialEntry<{ idx: number; seg: IpcTraceSegment }>[] = segs.map((seg, idx) => ({
+      minX: Math.min(seg.x1, seg.x2) - seg.widthMm / 2,
+      minY: Math.min(seg.y1, seg.y2) - seg.widthMm / 2,
+      maxX: Math.max(seg.x1, seg.x2) + seg.widthMm / 2,
+      maxY: Math.max(seg.y1, seg.y2) + seg.widthMm / 2,
+      item: { idx, seg },
+    }));
+    const tree = SpatialIndex.bulkLoad(indexed);
+    for (let i = 0; i < indexed.length; i++) {
+      const a = indexed[i];
+      const candidates = tree.search({
+        minX: a.minX - clearancePad,
+        minY: a.minY - clearancePad,
+        maxX: a.maxX + clearancePad,
+        maxY: a.maxY + clearancePad,
+      });
+      for (const b of candidates) {
+        if (b.item.idx <= i) continue;
+        const sa = a.item.seg;
+        const sb = b.item.seg;
+        if (!sa.net || !sb.net || sa.net === sb.net) continue;
+        const centerDist = segmentToSegmentDist(sa.x1, sa.y1, sa.x2, sa.y2, sb.x1, sb.y1, sb.x2, sb.y2);
+        const gap = centerDist - (sa.widthMm + sb.widthMm) / 2;
+        if (gap < config.minTraceClearanceMm - 1e-5) {
+          push({
+            rule: 'trace-clearance',
+            severity: gap < config.minTraceClearanceMm * 0.6 ? 'error' : 'warning',
+            message: `Clearance ${Math.max(0, gap).toFixed(3)} mm between ${sa.net} and ${sb.net} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
+            measuredMm: Math.max(0, gap),
+            limitMm: config.minTraceClearanceMm,
+            layerName,
+            netName: sa.net,
+            xMm: (sa.x1 + sb.x1) / 2,
+            yMm: (sa.y1 + sb.y1) / 2,
+            targetIds: [`net/${sa.net}`, `net/${sb.net}`],
+          });
+        }
+      }
+    }
+  }
+
+  // 5. Component Courtyard Overlap Check (same board side)
+  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string }>[] = [];
+  const bomByRef = new Map(bomRows.map((b) => [b.refDes.toUpperCase(), b]));
+  for (const c of geometry.components) {
+    const r = 0.6;
+    const bom = bomByRef.get(c.refDes.toUpperCase());
+    compEntries.push({
+      minX: c.x - r,
+      minY: c.y - r,
+      maxX: c.x + r,
+      maxY: c.y + r,
+      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}` },
+    });
+  }
+  const compTree = SpatialIndex.bulkLoad(compEntries);
+  for (let i = 0; i < compEntries.length; i++) {
+    const a = compEntries[i];
+    const hits = compTree.search({
+      minX: a.minX - config.minComponentClearanceMm,
+      minY: a.minY - config.minComponentClearanceMm,
+      maxX: a.maxX + config.minComponentClearanceMm,
+      maxY: a.maxY + config.minComponentClearanceMm,
+    });
+    for (const b of hits) {
+      if (b.item.refDes <= a.item.refDes) continue;
+      if (a.item.side !== b.item.side) continue;
+      const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
+      if (dist < 0.8 + config.minComponentClearanceMm) {
+        push({
+          rule: 'component-overlap',
+          severity: 'warning',
+          message: `Close component centers: ${a.item.refDes} ↔ ${b.item.refDes} (${dist.toFixed(2)} mm on ${a.item.side})`,
+          measuredMm: dist,
+          limitMm: 0.8 + config.minComponentClearanceMm,
+          xMm: (a.minX + a.maxX + b.minX + b.maxX) / 4,
+          yMm: (a.minY + a.maxY + b.minY + b.maxY) / 4,
+          targetIds: [a.item.id, b.item.id],
+        });
+      }
+    }
+  }
+
+  // 6. ERC: Single-pin nets & Unrouted multi-pin nets
+  const pinsByNet = new Map<string, number>();
+  for (const p of pins) {
+    if (!p.netName) continue;
+    pinsByNet.set(p.netName, (pinsByNet.get(p.netName) ?? 0) + 1);
+  }
+  for (const n of nets) {
+    const pinCount = Math.max(n.pinCount, pinsByNet.get(n.name) ?? 0);
+    if (pinCount === 1) {
+      push({
+        rule: 'single-pin-net',
+        severity: 'warning',
+        message: `Single-pin net "${n.name}" (possible unconnected / floating pin)`,
+        netName: n.name,
+        targetIds: [n.id],
+      });
+    } else if (pinCount >= 2 && geometry.traces.length > 0 && (netTraceCounts.get(n.name) ?? 0) === 0) {
+      push({
+        rule: 'unrouted-net',
+        severity: 'error',
+        message: `Multi-pin net "${n.name}" (${pinCount} pins) has no copper trace segments`,
+        netName: n.name,
+        targetIds: [n.id],
+      });
+    }
+  }
+
+  const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  return {
+    checkedTraces: geometry.traces.length,
+    checkedHoles: geometry.holes.length,
+    checkedComponents: geometry.components.length,
+    checkedNets: nets.length,
+    errorCount,
+    warningCount,
+    truncated,
+    elapsedMs: Number((t1 - t0).toFixed(2)),
+    violations,
+  };
+}
+
+export function serializeDrcReportCsv(report: DrcReport): string {
+  const headers = [
+    'ID',
+    'Rule',
+    'Severity',
+    'Message',
+    'Measured (mm)',
+    'Limit (mm)',
+    'Layer',
+    'Net',
+    'X (mm)',
+    'Y (mm)',
+  ];
+  const lines = [headers.map(escapeCsvCell).join(',')];
+  for (const v of report.violations) {
+    lines.push(
+      [
+        v.id,
+        v.rule,
+        v.severity.toUpperCase(),
+        v.message,
+        v.measuredMm !== undefined ? v.measuredMm.toFixed(4) : '',
+        v.limitMm !== undefined ? v.limitMm.toFixed(4) : '',
+        v.layerName ?? '',
+        v.netName ?? '',
+        v.xMm !== undefined ? v.xMm.toFixed(3) : '',
+        v.yMm !== undefined ? v.yMm.toFixed(3) : '',
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+  return lines.join('\n');
+}

@@ -1,5 +1,6 @@
 import type { LayerState } from '@boardui/viewer';
 import type { BomRow, CommandEntry, NetSummary, PinSummary } from '../../core/pluginTypes';
+import { fuzzyScore } from './commandParser';
 
 export const MULTI_NET_PALETTE = [
   '#00e5ff',
@@ -141,15 +142,14 @@ export function scoreCommandEntry(entry: CommandEntry, query: string): number {
     if (entry.kind === 'layer') return 20;
     return 10;
   }
-  const title = entry.title.toLowerCase();
-  if (title === q) return 1000;
-  if (title.startsWith(q)) return 600 - Math.min(200, title.length);
-  if (title.includes(q)) return 400 - title.indexOf(q);
+  const titleScore = fuzzyScore(entry.title, q);
+  if (titleScore >= 500) return titleScore;
   const terms = q.split(/\s+/).filter(Boolean);
   if (terms.every((t) => entry.searchText.includes(t))) {
-    return 200 + (entry.kind === 'component' ? 20 : entry.kind === 'net' ? 15 : 0);
+    return Math.max(titleScore, 220 + (entry.kind === 'component' ? 20 : entry.kind === 'net' ? 15 : 0));
   }
-  return 0;
+  const fuzzySub = fuzzyScore(entry.searchText, q);
+  return Math.max(titleScore, fuzzySub > 0 ? Math.min(200, fuzzySub) : 0);
 }
 
 export function filterAndRankCommands(

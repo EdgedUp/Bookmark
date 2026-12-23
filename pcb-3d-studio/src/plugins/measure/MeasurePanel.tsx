@@ -1,16 +1,35 @@
-import { Download, Ruler, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Download, Magnet, Ruler, Trash2 } from 'lucide-react';
+import type { GeometryBox } from '../../core/geometryIndex';
+import type { SpatialIndex } from '../../core/spatialIndex';
 import { serializeMeasurementsCsv } from '../bom/bomExport';
-import { formatDistance, type MeasureUnit, type MeasurementResult } from './measureMath';
+import {
+  findNearestClearances,
+  formatDistance,
+  type MeasureUnit,
+  type MeasurementResult,
+  type SnapFeature,
+  type SnapKind,
+} from './measureMath';
 
 export interface MeasurePanelProps {
   measureMode: boolean;
   unit: MeasureUnit;
   startId: string | null;
   endId: string | null;
+  hoveredId: string | null;
+  selectedId: string | null;
   activeMeasurement: MeasurementResult | null;
   savedMeasurements: MeasurementResult[];
+  snapFilter: SnapKind;
+  snapIndex: SpatialIndex<SnapFeature> | null;
+  resolveBox: (id: string) => GeometryBox | null;
   onToggleMode: () => void;
   onChangeUnit: (unit: MeasureUnit) => void;
+  onChangeSnapFilter: (filter: SnapKind) => void;
+  onSetPointA: (id: string, box?: GeometryBox) => void;
+  onSetPointB: (id: string, box?: GeometryBox) => void;
+  onMeasureToFeature: (fromId: string, toFeature: SnapFeature) => void;
   onResetCurrent: () => void;
   onFocusPair: (m: MeasurementResult) => void;
   onDeleteSaved: (id: string) => void;
@@ -18,21 +37,47 @@ export interface MeasurePanelProps {
   boardName: string;
 }
 
+const SNAP_FILTERS: Array<{ id: SnapKind; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'component', label: 'Parts' },
+  { id: 'pin', label: 'Pins' },
+  { id: 'via', label: 'Vias' },
+];
+
 export function MeasurePanel({
   measureMode,
   unit,
   startId,
   endId,
+  hoveredId,
+  selectedId,
   activeMeasurement,
   savedMeasurements,
+  snapFilter,
+  snapIndex,
+  resolveBox,
   onToggleMode,
   onChangeUnit,
+  onChangeSnapFilter,
+  onSetPointA,
+  onSetPointB,
+  onMeasureToFeature,
   onResetCurrent,
   onFocusPair,
   onDeleteSaved,
   onClearAll,
   boardName,
 }: MeasurePanelProps) {
+  const [thresholdMm, setThresholdMm] = useState(0.2);
+
+  const anchorId = startId ?? selectedId;
+  const nearestList = useMemo(() => {
+    if (!anchorId || !snapIndex) return [];
+    const box = resolveBox(anchorId);
+    if (!box) return [];
+    return findNearestClearances(anchorId, box, snapIndex, snapFilter, 5, thresholdMm);
+  }, [anchorId, resolveBox, snapFilter, snapIndex, thresholdMm]);
+
   const handleExport = () => {
     const csv = serializeMeasurementsCsv(savedMeasurements);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -81,6 +126,52 @@ export function MeasurePanel({
         </div>
       </div>
 
+      {/* Snap Filter */}
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+          <Magnet className="h-3 w-3 text-cyan-400" /> R-Tree Snap
+        </span>
+        <div className="flex gap-1">
+          {SNAP_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              data-snap-filter={f.id}
+              onClick={() => onChangeSnapFilter(f.id)}
+              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                snapFilter === f.id
+                  ? 'bg-cyan-600 text-white'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {hoveredId && (
+        <div className="flex items-center justify-between gap-2 rounded border border-cyan-700/40 bg-cyan-950/20 px-2 py-1 text-[10px]">
+          <span className="truncate font-mono text-cyan-200">Snap: {hoveredId}</span>
+          <div className="flex shrink-0 gap-1">
+            <button
+              type="button"
+              onClick={() => onSetPointA(hoveredId)}
+              className="rounded bg-amber-600/80 px-1.5 py-0.5 font-mono text-[9px] text-white"
+            >
+              Set A
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetPointB(hoveredId)}
+              className="rounded bg-cyan-600/80 px-1.5 py-0.5 font-mono text-[9px] text-white"
+            >
+              Set B
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="rounded border border-slate-800 bg-slate-900/80 p-2.5 space-y-1.5 text-[11px]">
         <div className="flex items-center justify-between">
           <span className="text-amber-300 font-semibold">Point A</span>
@@ -126,18 +217,78 @@ export function MeasurePanel({
               <div>{formatDistance(activeMeasurement.dzMm, unit)}</div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+          <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
             <div className="rounded bg-slate-900/80 px-2 py-1">
-              <div className="text-[9px] text-slate-400">3D Box Clearance</div>
+              <div className="text-[9px] text-slate-400">3D Clearance</div>
               <div className="text-emerald-300">{formatDistance(activeMeasurement.clearance3dMm, unit)}</div>
             </div>
             <div className="rounded bg-slate-900/80 px-2 py-1">
-              <div className="text-[9px] text-slate-400">XY Box Clearance</div>
+              <div className="text-[9px] text-slate-400">XY Clearance</div>
               <div className="text-emerald-300">{formatDistance(activeMeasurement.clearanceXyMm, unit)}</div>
             </div>
+            <div className="rounded bg-slate-900/80 px-2 py-1">
+              <div className="text-[9px] text-slate-400">Z-Height Clearance</div>
+              <div className="text-cyan-300">{formatDistance(activeMeasurement.clearanceZMm, unit)}</div>
+            </div>
+          </div>
+          <div className="text-[9px] text-slate-400">
+            Uses live 3D model bounding boxes when glTF/STEP/procedural models are loaded.
           </div>
         </div>
       )}
+
+      {/* Nearest Min Clearance Panel */}
+      <div id="minClearancePanel" className="rounded border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+            Nearest Clearances
+          </span>
+          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+            <span>Min</span>
+            <input
+              id="minClearanceThresholdInput"
+              type="number"
+              min={0.01}
+              max={10}
+              step={0.05}
+              value={thresholdMm}
+              onChange={(e) => setThresholdMm(Math.max(0.01, Number(e.target.value) || 0.2))}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 font-mono text-[10px] text-slate-100"
+            />
+            <span>mm</span>
+          </label>
+        </div>
+        {!anchorId ? (
+          <div className="text-[10px] text-slate-500">
+            Select a component, pin, or set Point A to inspect nearest neighbors.
+          </div>
+        ) : nearestList.length === 0 ? (
+          <div className="text-[10px] text-slate-500">No neighboring features indexed for this filter.</div>
+        ) : (
+          <div className="space-y-1">
+            {nearestList.map((n) => (
+              <button
+                key={n.feature.id}
+                type="button"
+                onClick={() => onMeasureToFeature(anchorId, n.feature)}
+                className={`flex w-full items-center justify-between gap-2 rounded border px-2 py-1 text-left font-mono text-[10px] ${
+                  n.belowThreshold
+                    ? 'border-rose-500/50 bg-rose-950/30 text-rose-200 hover:bg-rose-950/50'
+                    : 'border-slate-800 bg-slate-950/60 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <span className="truncate">
+                  {n.feature.label}{' '}
+                  <span className="text-[9px] uppercase text-slate-400">({n.feature.kind})</span>
+                </span>
+                <span className="shrink-0">
+                  XY {formatDistance(n.clearanceXyMm, unit, unit === 'mils' ? 1 : 2)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div>
         <div className="mb-1 flex items-center justify-between">

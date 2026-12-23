@@ -1,0 +1,778 @@
+import type { IpcUnit } from './ipcStackupParser';
+
+export interface IpcPoint2D {
+  x: number;
+  y: number;
+}
+
+export interface IpcTraceSegment {
+  layerName: string;
+  net: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  widthMm: number;
+  lengthMm: number;
+  isArc: boolean;
+}
+
+export interface IpcPadFeature {
+  layerName: string;
+  net: string;
+  x: number;
+  y: number;
+  widthMm: number;
+  heightMm: number;
+  diameterMm: number;
+  componentRef?: string;
+  pin?: string;
+  padUsage?: string;
+}
+
+export interface IpcHoleFeature {
+  name: string;
+  net: string;
+  x: number;
+  y: number;
+  diameterMm: number;
+  padDiameterMm: number | null;
+  platingStatus: string;
+  fromLayer?: string;
+  toLayer?: string;
+}
+
+export interface IpcComponentPlacement {
+  refDes: string;
+  part: string;
+  packageRef: string;
+  layerRef: string;
+  side: 'TOP' | 'BOTTOM' | 'OTHER';
+  mountType: string;
+  heightMm: number | null;
+  x: number;
+  y: number;
+  rotationDeg: number;
+}
+
+export interface IpcBoardGeometry {
+  unit: IpcUnit;
+  conductorLayers: string[];
+  layerSides: Record<string, string>;
+  profileOutline: IpcPoint2D[];
+  boardBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  traces: IpcTraceSegment[];
+  pads: IpcPadFeature[];
+  holes: IpcHoleFeature[];
+  components: IpcComponentPlacement[];
+  netPins: Record<string, string[]>;
+}
+
+function unitToMm(value: number, unit: IpcUnit): number {
+  switch (unit) {
+    case 'INCH':
+      return value * 25.4;
+    case 'MIL':
+      return value * 0.0254;
+    case 'MICRON':
+      return value / 1000;
+    case 'MILLIMETER':
+    default:
+      return value;
+  }
+}
+
+function parseUnit(raw: string | undefined, fallback: IpcUnit = 'MILLIMETER'): IpcUnit {
+  const u = (raw || '').trim().toUpperCase();
+  if (u === 'INCH') return 'INCH';
+  if (u === 'MICRON') return 'MICRON';
+  if (u === 'MIL') return 'MIL';
+  if (u === 'MILLIMETER' || u === 'MM') return 'MILLIMETER';
+  return fallback;
+}
+
+function parseAttrs(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const re = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    attrs[m[1]] = m[2] ?? m[3] ?? '';
+  }
+  return attrs;
+}
+
+function num(v: string | undefined, fallback = NaN): number {
+  if (v === undefined || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+interface PrimitiveSize {
+  widthMm: number;
+  heightMm: number;
+  diameterMm: number;
+}
+
+function rotate2d(x: number, y: number, deg: number): IpcPoint2D {
+  if (!deg) return { x, y };
+  const rad = (deg * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: x * c - y * s, y: x * s + y * c };
+}
+
+function arcLengthMm(
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number,
+  cx: number,
+  cy: number,
+  clockwise: boolean,
+): number {
+  const r = Math.hypot(sx - cx, sy - cy);
+  if (r <= 1e-9) return Math.hypot(ex - sx, ey - sy);
+  const a1 = Math.atan2(sy - cy, sx - cx);
+  const a2 = Math.atan2(ey - cy, ex - cx);
+  let delta = clockwise ? a1 - a2 : a2 - a1;
+  while (delta < 0) delta += Math.PI * 2;
+  while (delta > Math.PI * 2) delta -= Math.PI * 2;
+  if (delta <= 1e-7 && Math.hypot(ex - sx, ey - sy) <= 1e-5) {
+    delta = Math.PI * 2;
+  }
+  return r * delta;
+}
+
+/**
+ * Pure string-scanning IPC-2581 geometry extractor (no DOMParser).
+ * Safe inside Main Thread, Web Workers, and Vitest Node environments.
+ */
+export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
+  // Determine global CadHeader units
+  let globalUnit: IpcUnit = 'MILLIMETER';
+  const cadHeaderMatch = /<CadHeader\b([^>]*)>/i.exec(xml);
+  if (cadHeaderMatch) {
+    const attrs = parseAttrs(cadHeaderMatch[1]);
+    globalUnit = parseUnit(attrs.units, 'MILLIMETER');
+  }
+
+  // Extract DictionaryLineDesc & DictionaryStandard
+  const lineWidths = new Map<string, number>();
+  const stdPrims = new Map<string, PrimitiveSize>();
+
+  // Parse blocks linearly using a lightweight tag tokenizer for open/close nesting
+  const conductorLayers: string[] = [];
+  const conductorSet = new Set<string>();
+  const layerSides: Record<string, string> = {};
+  const profileOutline: IpcPoint2D[] = [];
+  const traces: IpcTraceSegment[] = [];
+  const pads: IpcPadFeature[] = [];
+  const holes: IpcHoleFeature[] = [];
+  const components: IpcComponentPlacement[] = [];
+  const netPinsMap = new Map<string, Set<string>>();
+
+  const addNetPin = (net: string, refDes: string, pin: string) => {
+    if (!net || !refDes) return;
+    const label = pin ? `${refDes}.${pin}` : refDes;
+    let set = netPinsMap.get(net);
+    if (!set) {
+      set = new Set<string>();
+      netPinsMap.set(net, set);
+    }
+    set.add(label);
+  };
+
+  // Context stack tracking minimal state without building a full DOM tree
+  interface Ctx {
+    dictLineUnit: IpcUnit | null;
+    dictStdUnit: IpcUnit | null;
+    entryLineId: string | null;
+    entryStdId: string | null;
+    inProfile: boolean;
+    inLayerFeature: string | null;
+    setNet: string;
+    setPadUsage: string;
+    inFeatures: boolean;
+    featOffsetX: number;
+    featOffsetY: number;
+    inPad: boolean;
+    inPadStackNet: string | null;
+    padStackHoles: IpcHoleFeature[];
+    padStackPadDia: number | null;
+    padX: number;
+    padY: number;
+    padHasLoc: boolean;
+    padPrimRef: string | null;
+    padLayerRef: string | null;
+    padCompRef: string | null;
+    padPin: string | null;
+    padRotDeg: number;
+    pendingHole: IpcHoleFeature | null;
+    inPolyline: boolean;
+    polyPts: Array<{ x: number; y: number; cx?: number; cy?: number; cw?: boolean; isArc: boolean }>;
+    polyWidthMm: number;
+    pendingLine: { x1: number; y1: number; x2: number; y2: number; widthMm: number; isArc: boolean; lengthMm: number } | null;
+    inComponent: boolean;
+    comp: Partial<IpcComponentPlacement> | null;
+  }
+
+  const stack: string[] = [];
+  let dictLineUnit: IpcUnit = globalUnit;
+  let dictStdUnit: IpcUnit = globalUnit;
+  let entryLineId: string | null = null;
+  let entryStdId: string | null = null;
+
+  let inProfile = false;
+  let profileStarted = false;
+  let curProfilePts: IpcPoint2D[] = [];
+
+  let activeLayerFeature: string | null = null;
+  let activeSetNet = '';
+  let activeSetPadUsage = '';
+  let inFeatures = false;
+  let featOffsetX = 0;
+  let featOffsetY = 0;
+
+  let inPadStackNet: string | null = null;
+  let padStackHoles: IpcHoleFeature[] = [];
+  let padStackLayerPads: IpcPadFeature[] = [];
+
+  let inPad = false;
+  let padLayerRef = '';
+  let padX = 0;
+  let padY = 0;
+  let padHasLoc = false;
+  let padPrimRef = '';
+  let padCompRef = '';
+  let padPin = '';
+  let padRotDeg = 0;
+  let padInlineWidth = 0;
+  let padInlineHeight = 0;
+  let padInlineDia = 0;
+
+  let curHole: IpcHoleFeature | null = null;
+
+  let inPolyline = false;
+  let polySteps: Array<{ x: number; y: number; isArc: boolean; cx: number; cy: number; cw: boolean }> = [];
+  let polyWidthMm = 0;
+
+  let pendingTrace: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    isArc: boolean;
+    lengthMm: number;
+    widthMm: number;
+  } | null = null;
+
+  let inComponent = false;
+  let curComp: IpcComponentPlacement | null = null;
+  let inPackage = false;
+
+  // Unused interface guard removed cleanly via void reference pattern not needed; skip Ctx type.
+  void (0 as unknown as Ctx);
+
+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
+  let match: RegExpExecArray | null;
+
+  const flushTrace = () => {
+    if (!pendingTrace) return;
+    if (activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+      traces.push({
+        layerName: activeLayerFeature,
+        net: activeSetNet,
+        x1: pendingTrace.x1,
+        y1: pendingTrace.y1,
+        x2: pendingTrace.x2,
+        y2: pendingTrace.y2,
+        widthMm: pendingTrace.widthMm > 0 ? pendingTrace.widthMm : 0.2,
+        lengthMm: pendingTrace.lengthMm,
+        isArc: pendingTrace.isArc,
+      });
+    }
+    pendingTrace = null;
+  };
+
+  const flushPolyline = () => {
+    if (!inPolyline) return;
+    if (activeLayerFeature && conductorSet.has(activeLayerFeature) && polySteps.length >= 2) {
+      const w = polyWidthMm > 0 ? polyWidthMm : 0.2;
+      for (let i = 1; i < polySteps.length; i++) {
+        const a = polySteps[i - 1];
+        const b = polySteps[i];
+        const len = b.isArc
+          ? arcLengthMm(a.x, a.y, b.x, b.y, b.cx, b.cy, b.cw)
+          : Math.hypot(b.x - a.x, b.y - a.y);
+        if (len <= 1e-6) continue;
+        traces.push({
+          layerName: activeLayerFeature,
+          net: activeSetNet,
+          x1: a.x,
+          y1: a.y,
+          x2: b.x,
+          y2: b.y,
+          widthMm: w,
+          lengthMm: len,
+          isArc: b.isArc,
+        });
+      }
+    }
+    inPolyline = false;
+    polySteps = [];
+    polyWidthMm = 0;
+  };
+
+  const flushPad = () => {
+    if (!inPad) return;
+    if (padHasLoc) {
+      const prim = padPrimRef ? stdPrims.get(padPrimRef) : undefined;
+      const baseW = prim?.widthMm ?? (padInlineWidth || padInlineDia || 0.4);
+      const baseH = prim?.heightMm ?? (padInlineHeight || padInlineDia || 0.4);
+      const dia = prim?.diameterMm ?? (padInlineDia || Math.max(baseW, baseH));
+      const rot = rotate2d(0, 0, padRotDeg);
+      void rot;
+      const targetLayer = padLayerRef || activeLayerFeature || '';
+      const net = inPadStackNet !== null ? inPadStackNet : activeSetNet;
+      const entry: IpcPadFeature = {
+        layerName: targetLayer,
+        net,
+        x: padX,
+        y: padY,
+        widthMm: baseW,
+        heightMm: baseH,
+        diameterMm: dia,
+        ...(padCompRef ? { componentRef: padCompRef } : {}),
+        ...(padPin ? { pin: padPin } : {}),
+        ...(activeSetPadUsage ? { padUsage: activeSetPadUsage } : {}),
+      };
+      if (inPadStackNet !== null) {
+        padStackLayerPads.push(entry);
+      }
+      if (!targetLayer || conductorSet.has(targetLayer)) {
+        pads.push(entry);
+      }
+      if (net && padCompRef) {
+        addNetPin(net, padCompRef, padPin);
+      }
+    }
+    inPad = false;
+    padLayerRef = '';
+    padHasLoc = false;
+    padPrimRef = '';
+    padCompRef = '';
+    padPin = '';
+    padRotDeg = 0;
+    padInlineWidth = 0;
+    padInlineHeight = 0;
+    padInlineDia = 0;
+  };
+
+  const flushPadStack = () => {
+    if (inPadStackNet === null) return;
+    for (const h of padStackHoles) {
+      // Find largest matching conductor pad diameter at same hole XY
+      let bestPadDia: number | null = null;
+      for (const p of padStackLayerPads) {
+        if (p.layerName && !conductorSet.has(p.layerName)) continue;
+        if (Math.hypot(p.x - h.x, p.y - h.y) <= 0.05) {
+          if (bestPadDia === null || p.diameterMm > bestPadDia) {
+            bestPadDia = p.diameterMm;
+          }
+        }
+      }
+      h.padDiameterMm = bestPadDia;
+      holes.push(h);
+    }
+    inPadStackNet = null;
+    padStackHoles = [];
+    padStackLayerPads = [];
+  };
+
+  const finalizeOpenTag = (rawName: string, attrText: string, selfClosing: boolean) => {
+    const name = rawName.toLowerCase();
+    const attrs = attrText.trim() ? parseAttrs(attrText) : {};
+
+    if (name === 'dictionarylinedesc') {
+      dictLineUnit = parseUnit(attrs.units, globalUnit);
+    } else if (name === 'dictionarystandard') {
+      dictStdUnit = parseUnit(attrs.units, globalUnit);
+    } else if (name === 'entrylinedesc') {
+      entryLineId = attrs.id || null;
+    } else if (name === 'entrystandard') {
+      entryStdId = attrs.id || null;
+    } else if (name === 'linedesc') {
+      const w = unitToMm(num(attrs.lineWidth, 0), entryLineId ? dictLineUnit : globalUnit);
+      if (Number.isFinite(w) && w > 0) {
+        if (entryLineId) lineWidths.set(entryLineId, w);
+        if (pendingTrace) pendingTrace.widthMm = w;
+        if (inPolyline) polyWidthMm = w;
+      }
+    } else if (name === 'linedescrefs' || name === 'linedescref') {
+      const w = attrs.id ? lineWidths.get(attrs.id) : undefined;
+      if (w && w > 0) {
+        if (pendingTrace) pendingTrace.widthMm = w;
+        if (inPolyline) polyWidthMm = w;
+      }
+    } else if (name === 'circle') {
+      const u = entryStdId ? dictStdUnit : globalUnit;
+      const d = unitToMm(num(attrs.diameter, 0), u);
+      if (Number.isFinite(d) && d > 0) {
+        if (entryStdId) stdPrims.set(entryStdId, { widthMm: d, heightMm: d, diameterMm: d });
+        if (inPad) padInlineDia = d;
+      }
+    } else if (name === 'rectcenter' || name === 'rectround' || name === 'oval') {
+      const u = entryStdId ? dictStdUnit : globalUnit;
+      const w = unitToMm(num(attrs.width, 0), u);
+      const h = unitToMm(num(attrs.height, 0), u);
+      if (Number.isFinite(w) && Number.isFinite(h) && (w > 0 || h > 0)) {
+        const d = Math.max(w, h);
+        if (entryStdId) stdPrims.set(entryStdId, { widthMm: w, heightMm: h, diameterMm: d });
+        if (inPad) {
+          padInlineWidth = w;
+          padInlineHeight = h;
+          padInlineDia = Math.min(w, h);
+        }
+      }
+    } else if (name === 'layer') {
+      const layerName = attrs.name || '';
+      const fn = (attrs.layerFunction || '').toUpperCase();
+      const side = (attrs.side || '').toUpperCase();
+      if (layerName) {
+        layerSides[layerName] = side || 'INTERNAL';
+        if (
+          fn.includes('CONDUCTOR') ||
+          fn.includes('SIGNAL') ||
+          fn.includes('PLANE') ||
+          fn.includes('POWER') ||
+          fn.includes('MIXED')
+        ) {
+          conductorSet.add(layerName);
+          conductorLayers.push(layerName);
+        }
+      }
+    } else if (name === 'profile') {
+      inProfile = true;
+      profileStarted = false;
+      curProfilePts = [];
+    } else if (name === 'package') {
+      inPackage = true;
+    } else if (name === 'component') {
+      inComponent = true;
+      const layerRef = attrs.layerRef || '';
+      const sideRaw = (layerSides[layerRef] || layerRef).toUpperCase();
+      const side: 'TOP' | 'BOTTOM' | 'OTHER' = sideRaw.includes('TOP') || sideRaw.includes('F.')
+        ? 'TOP'
+        : sideRaw.includes('BOT') || sideRaw.includes('B.')
+          ? 'BOTTOM'
+          : 'OTHER';
+      const hRaw = num(attrs.height, NaN);
+      curComp = {
+        refDes: attrs.refDes || '',
+        part: attrs.part || '',
+        packageRef: attrs.packageRef || '',
+        layerRef,
+        side,
+        mountType: (attrs.mountType || 'SMT').toUpperCase(),
+        heightMm: Number.isFinite(hRaw) ? unitToMm(hRaw, globalUnit) : null,
+        x: 0,
+        y: 0,
+        rotationDeg: 0,
+      };
+    } else if (name === 'padstack') {
+      inPadStackNet = attrs.net ?? '';
+      padStackHoles = [];
+      padStackLayerPads = [];
+    } else if (name === 'layerfeature') {
+      activeLayerFeature = attrs.layerRef || null;
+      activeSetNet = '';
+      activeSetPadUsage = '';
+    } else if (name === 'set') {
+      activeSetNet = attrs.net ?? '';
+      activeSetPadUsage = attrs.padUsage ?? '';
+    } else if (name === 'features') {
+      inFeatures = true;
+      featOffsetX = 0;
+      featOffsetY = 0;
+    } else if (name === 'pad' || name === 'layerpad') {
+      inPad = true;
+      padLayerRef = attrs.layerRef || '';
+      padX = 0;
+      padY = 0;
+      padHasLoc = false;
+      padPrimRef = '';
+      padCompRef = '';
+      padPin = '';
+      padRotDeg = 0;
+      padInlineWidth = 0;
+      padInlineHeight = 0;
+      padInlineDia = 0;
+    } else if (name === 'hole' || name === 'layerhole') {
+      const x = unitToMm(num(attrs.x, NaN), globalUnit);
+      const y = unitToMm(num(attrs.y, NaN), globalUnit);
+      const d = unitToMm(num(attrs.diameter, 0), globalUnit);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(d) && d > 0) {
+        curHole = {
+          name: attrs.name || '',
+          net: inPadStackNet !== null ? inPadStackNet : activeSetNet,
+          x: x + (inFeatures ? featOffsetX : 0),
+          y: y + (inFeatures ? featOffsetY : 0),
+          diameterMm: d,
+          padDiameterMm: null,
+          platingStatus: (attrs.platingStatus || 'VIA').toUpperCase(),
+        };
+      } else {
+        curHole = null;
+      }
+    } else if (name === 'span') {
+      if (curHole) {
+        curHole.fromLayer = attrs.fromLayer || undefined;
+        curHole.toLayer = attrs.toLayer || undefined;
+      }
+    } else if (name === 'standardprimitiveref') {
+      if (inPad && attrs.id) padPrimRef = attrs.id;
+    } else if (name === 'pinref') {
+      if (inPad) {
+        padCompRef = attrs.componentRef || '';
+        padPin = attrs.pin || '';
+      }
+    } else if (name === 'xform') {
+      const rot = num(attrs.rotation, 0);
+      if (inComponent && curComp) curComp.rotationDeg = rot;
+      else if (inPad) padRotDeg = rot;
+    } else if (name === 'location') {
+      const x = unitToMm(num(attrs.x, 0), globalUnit);
+      const y = unitToMm(num(attrs.y, 0), globalUnit);
+      if (inComponent && curComp) {
+        curComp.x = x;
+        curComp.y = y;
+      } else if (inPad) {
+        padX = x;
+        padY = y;
+        padHasLoc = true;
+      } else if (inFeatures && !inPolyline) {
+        featOffsetX = x;
+        featOffsetY = y;
+      }
+    } else if (name === 'line') {
+      if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+        const sx = unitToMm(num(attrs.startX, NaN), globalUnit) + featOffsetX;
+        const sy = unitToMm(num(attrs.startY, NaN), globalUnit) + featOffsetY;
+        const ex = unitToMm(num(attrs.endX, NaN), globalUnit) + featOffsetX;
+        const ey = unitToMm(num(attrs.endY, NaN), globalUnit) + featOffsetY;
+        if ([sx, sy, ex, ey].every(Number.isFinite)) {
+          const len = Math.hypot(ex - sx, ey - sy);
+          if (len > 1e-6) {
+            pendingTrace = { x1: sx, y1: sy, x2: ex, y2: ey, isArc: false, lengthMm: len, widthMm: 0 };
+          }
+        }
+      }
+    } else if (name === 'arc') {
+      if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+        const sx = unitToMm(num(attrs.startX, NaN), globalUnit) + featOffsetX;
+        const sy = unitToMm(num(attrs.startY, NaN), globalUnit) + featOffsetY;
+        const ex = unitToMm(num(attrs.endX, NaN), globalUnit) + featOffsetX;
+        const ey = unitToMm(num(attrs.endY, NaN), globalUnit) + featOffsetY;
+        const cx = unitToMm(num(attrs.centerX, NaN), globalUnit) + featOffsetX;
+        const cy = unitToMm(num(attrs.centerY, NaN), globalUnit) + featOffsetY;
+        const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
+        if ([sx, sy, ex, ey, cx, cy].every(Number.isFinite)) {
+          const len = arcLengthMm(sx, sy, ex, ey, cx, cy, cw);
+          if (len > 1e-6) {
+            pendingTrace = { x1: sx, y1: sy, x2: ex, y2: ey, isArc: true, lengthMm: len, widthMm: 0 };
+          }
+        }
+      }
+    } else if (name === 'polyline') {
+      if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+        inPolyline = true;
+        polySteps = [];
+        polyWidthMm = 0;
+      }
+    } else if (name === 'polybegin') {
+      const x = unitToMm(num(attrs.x, NaN), globalUnit);
+      const y = unitToMm(num(attrs.y, NaN), globalUnit);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        if (inProfile && !profileStarted) {
+          curProfilePts = [{ x, y }];
+        } else if (inPolyline) {
+          polySteps = [{ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false }];
+        }
+      }
+    } else if (name === 'polystepsegment') {
+      const x = unitToMm(num(attrs.x, NaN), globalUnit);
+      const y = unitToMm(num(attrs.y, NaN), globalUnit);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        if (inProfile && !profileStarted) {
+          curProfilePts.push({ x, y });
+        } else if (inPolyline) {
+          polySteps.push({ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false });
+        }
+      }
+    } else if (name === 'polystepcurve') {
+      const x = unitToMm(num(attrs.x, NaN), globalUnit);
+      const y = unitToMm(num(attrs.y, NaN), globalUnit);
+      const cx = unitToMm(num(attrs.centerX, x), globalUnit);
+      const cy = unitToMm(num(attrs.centerY, y), globalUnit);
+      const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        if (inProfile && !profileStarted) {
+          curProfilePts.push({ x, y });
+        } else if (inPolyline) {
+          polySteps.push({
+            x: x + featOffsetX,
+            y: y + featOffsetY,
+            isArc: true,
+            cx: cx + featOffsetX,
+            cy: cy + featOffsetY,
+            cw,
+          });
+        }
+      }
+    }
+
+    if (selfClosing) {
+      finalizeCloseTag(name);
+    } else {
+      stack.push(name);
+    }
+  };
+
+  const finalizeCloseTag = (rawName: string) => {
+    const name = rawName.toLowerCase();
+    if (name === 'entrylinedesc') {
+      entryLineId = null;
+    } else if (name === 'entrystandard') {
+      entryStdId = null;
+    } else if (name === 'polygon' && inProfile && !profileStarted && curProfilePts.length >= 3) {
+      profileOutline.push(...curProfilePts);
+      profileStarted = true;
+    } else if (name === 'profile') {
+      inProfile = false;
+    } else if (name === 'package') {
+      inPackage = false;
+    } else if (name === 'component') {
+      if (inComponent && curComp && curComp.refDes) {
+        components.push(curComp);
+      }
+      inComponent = false;
+      curComp = null;
+    } else if (name === 'pad' || name === 'layerpad') {
+      flushPad();
+    } else if (name === 'hole' || name === 'layerhole') {
+      if (curHole) {
+        if (inPadStackNet !== null) padStackHoles.push(curHole);
+        else holes.push(curHole);
+        curHole = null;
+      }
+    } else if (name === 'padstack') {
+      flushPadStack();
+    } else if (name === 'line' || name === 'arc') {
+      flushTrace();
+    } else if (name === 'polyline') {
+      flushPolyline();
+    } else if (name === 'features') {
+      flushTrace();
+      flushPolyline();
+      inFeatures = false;
+      featOffsetX = 0;
+      featOffsetY = 0;
+    } else if (name === 'set') {
+      flushTrace();
+      flushPolyline();
+      activeSetNet = '';
+      activeSetPadUsage = '';
+    } else if (name === 'layerfeature') {
+      flushTrace();
+      flushPolyline();
+      activeLayerFeature = null;
+      activeSetNet = '';
+      activeSetPadUsage = '';
+    }
+  };
+
+  while ((match = tagRe.exec(xml)) !== null) {
+    if (!match[2]) continue; // comment
+    const isClose = match[1] === '/';
+    const tagName = match[2];
+    const attrs = match[3] || '';
+    const selfClosing = match[4] === '/';
+    if (isClose) {
+      finalizeCloseTag(tagName);
+      // Pop matching entry cleanly if present
+      const low = tagName.toLowerCase();
+      if (stack.length && stack[stack.length - 1] === low) stack.pop();
+    } else {
+      finalizeOpenTag(tagName, attrs, selfClosing);
+    }
+  }
+
+  // Fallback: match standalone `<Hole>`s to co-located conductor pads when padDiameterMm is missing
+  if (holes.some((h) => h.padDiameterMm === null) && pads.length > 0) {
+    const padBuckets = new Map<string, IpcPadFeature[]>();
+    for (const p of pads) {
+      const key = `${Math.round(p.x * 10)}:${Math.round(p.y * 10)}`;
+      const list = padBuckets.get(key) ?? [];
+      list.push(p);
+      padBuckets.set(key, list);
+    }
+    for (const h of holes) {
+      if (h.padDiameterMm !== null) continue;
+      const bx = Math.round(h.x * 10);
+      const by = Math.round(h.y * 10);
+      let best: number | null = null;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = padBuckets.get(`${bx + dx}:${by + dy}`);
+          if (!list) continue;
+          for (const p of list) {
+            if (Math.hypot(p.x - h.x, p.y - h.y) <= 0.08) {
+              if (best === null || p.diameterMm > best) best = p.diameterMm;
+            }
+          }
+        }
+      }
+      if (best !== null) h.padDiameterMm = best;
+    }
+  }
+
+  // Compute board bounds in mm from profile outline (or fallback to features/components)
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const expand = (x: number, y: number) => {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  };
+  if (profileOutline.length > 0) {
+    for (const pt of profileOutline) expand(pt.x, pt.y);
+  } else {
+    for (const t of traces) {
+      expand(t.x1, t.y1);
+      expand(t.x2, t.y2);
+    }
+    for (const p of pads) expand(p.x, p.y);
+    for (const c of components) expand(c.x, c.y);
+  }
+
+  const netPins: Record<string, string[]> = {};
+  for (const [net, set] of netPinsMap.entries()) {
+    netPins[net] = [...set].sort();
+  }
+
+  return {
+    unit: globalUnit,
+    conductorLayers,
+    layerSides,
+    profileOutline,
+    boardBoundsMm: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null,
+    traces,
+    pads,
+    holes,
+    components,
+    netPins,
+  };
+}

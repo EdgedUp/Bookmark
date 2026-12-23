@@ -8,9 +8,13 @@ export type PluginTabId =
   | 'stackup'
   | 'nets'
   | 'layers'
-  | 'annotations'
+  | 'signals'
+  | 'assembly'
   | 'measure'
+  | 'annotations'
   | 'models'
+  | 'drc'
+  | 'diff'
   | 'stats';
 
 export interface BomRow {

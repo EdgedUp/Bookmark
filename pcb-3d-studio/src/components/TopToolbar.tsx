@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box,
+  ChevronDown,
   Compass,
   Download,
   Eye,
@@ -8,11 +9,15 @@ import {
   Info,
   Maximize2,
   Moon,
+  Palette,
+  Scissors,
   Search,
+  Share2,
   Sun,
   X,
 } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
+import type { ExportKind } from '../plugins/search/commandParser';
 import type { PcbThemeMode } from '../utils/themeSync';
 
 export interface TopToolbarProps {
@@ -24,12 +29,17 @@ export interface TopToolbarProps {
   themeMode: PcbThemeMode;
   measureMode: boolean;
   pinMode: boolean;
+  appearanceOpen: boolean;
+  sectionOpen: boolean;
   onPickFile: (file: File) => void;
   onSelectSample: (sample: BundledSample) => void;
   onSetView: (view: 'top' | 'bottom' | 'iso') => void;
   onFrame: () => void;
   onToggleXray: () => void;
-  onExportGlb: () => void;
+  onExport: (kind: ExportKind) => void;
+  onShareView: () => void;
+  onToggleAppearance: () => void;
+  onToggleSection: () => void;
   onOpenCommandPalette: () => void;
   onToggleMeasureMode: () => void;
   onTogglePinMode: () => void;
@@ -38,6 +48,17 @@ export interface TopToolbarProps {
   onToggleSidebar: () => void;
   sidebarOpen: boolean;
 }
+
+const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
+  { kind: 'png-transparent', label: 'Screenshot PNG (Transparent 2×)', group: 'Visual' },
+  { kind: 'png', label: 'Screenshot PNG (Opaque 2×)', group: 'Visual' },
+  { kind: 'glb', label: '3D Model (.glb)', group: 'Visual' },
+  { kind: 'bom-csv', label: 'BOM Table (.csv)', group: 'Data' },
+  { kind: 'bom-xls', label: 'BOM Excel (.xls)', group: 'Data' },
+  { kind: 'netlist-json', label: 'Netlist (.json)', group: 'Data' },
+  { kind: 'netlist-csv', label: 'Netlist (.csv)', group: 'Data' },
+  { kind: 'coords-csv', label: 'ECAD Centroids / PnP (.csv)', group: 'Data' },
+];
 
 export function TopToolbar({
   boardName,
@@ -48,12 +69,17 @@ export function TopToolbar({
   themeMode,
   measureMode,
   pinMode,
+  appearanceOpen,
+  sectionOpen,
   onPickFile,
   onSelectSample,
   onSetView,
   onFrame,
   onToggleXray,
-  onExportGlb,
+  onExport,
+  onShareView,
+  onToggleAppearance,
+  onToggleSection,
   onOpenCommandPalette,
   onToggleMeasureMode,
   onTogglePinMode,
@@ -63,6 +89,19 @@ export function TopToolbar({
   sidebarOpen,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const exportRef = useRef<HTMLDivElement>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [exportOpen]);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
@@ -122,7 +161,7 @@ export function TopToolbar({
           const hit = BUNDLED_SAMPLES.find((s) => s.id === e.target.value);
           if (hit) onSelectSample(hit);
         }}
-        className="max-w-[175px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
+        className="max-w-[165px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
       >
         <option value="" disabled>
           Sample boards...
@@ -196,6 +235,38 @@ export function TopToolbar({
           <span className="hidden sm:inline">X-Ray</span>
         </button>
         <button
+          id="finishPanelBtn"
+          type="button"
+          disabled={!hasBoard}
+          aria-pressed={appearanceOpen}
+          onClick={onToggleAppearance}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+            appearanceOpen
+              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
+              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+          }`}
+          title="Solder mask, ENIG/HASL pad finish, fiberglass weave & layer explode"
+        >
+          <Palette className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Finish</span>
+        </button>
+        <button
+          id="sectionPanelBtn"
+          type="button"
+          disabled={!hasBoard}
+          aria-pressed={sectionOpen}
+          onClick={onToggleSection}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+            sectionOpen
+              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
+              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+          }`}
+          title="Layer explode & cross-section clipping plane"
+        >
+          <Scissors className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Section</span>
+        </button>
+        <button
           id="toolbarMeasureBtn"
           type="button"
           disabled={!hasBoard}
@@ -209,7 +280,7 @@ export function TopToolbar({
           title="Toggle point-to-point measurement mode (M)"
         >
           <Compass className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Measure</span>
+          <span className="hidden 2xl:inline">Measure</span>
         </button>
         <button
           id="toolbarPinBtn"
@@ -231,7 +302,7 @@ export function TopToolbar({
       <div className="ml-auto flex items-center gap-1.5">
         {boardName && (
           <span
-            className="hidden 2xl:inline max-w-[180px] truncate rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300"
+            className="hidden 2xl:inline max-w-[150px] truncate rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300"
             title={boardName}
           >
             {boardName}
@@ -242,23 +313,74 @@ export function TopToolbar({
           type="button"
           disabled={!hasBoard}
           onClick={onOpenCommandPalette}
-          className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-          title="Unified Jump & Search (Ctrl+K)"
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+          title="Unified Jump & > Super-Commands (Ctrl+K)"
         >
           <Search className="h-3.5 w-3.5" />
           <span className="hidden md:inline font-mono text-[10px] text-slate-400">Ctrl+K</span>
         </button>
         <button
-          id="exportGlbBtn"
+          id="shareViewBtn"
           type="button"
           disabled={!hasBoard}
-          onClick={onExportGlb}
+          onClick={onShareView}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          title="Export converted board as GLB"
+          title="Copy shareable link with camera pose, nets, layers & finish"
         >
-          <Download className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">GLB</span>
+          <Share2 className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">Share</span>
         </button>
+
+        {/* Export dropdown */}
+        <div ref={exportRef} className="relative">
+          <button
+            id="exportMenuBtn"
+            type="button"
+            disabled={!hasBoard}
+            aria-haspopup="menu"
+            aria-expanded={exportOpen}
+            onClick={() => setExportOpen((v) => !v)}
+            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+            title="Export PNG screenshots, GLB, BOM, Netlist, and ECAD coordinates"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Export</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {exportOpen && (
+            <div
+              id="exportMenuDropdown"
+              role="menu"
+              className="absolute right-0 top-full z-40 mt-1 w-60 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 text-xs shadow-2xl"
+            >
+              {EXPORT_ITEMS.map((item, i) => {
+                const showHeader = i === 0 || EXPORT_ITEMS[i - 1].group !== item.group;
+                return (
+                  <div key={item.kind}>
+                    {showHeader && (
+                      <div className="px-3 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {item.group}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-export-kind={item.kind}
+                      onClick={() => {
+                        setExportOpen(false);
+                        onExport(item.kind);
+                      }}
+                      className="flex w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200"
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <button
           id="pcbThemeToggleBtn"
           type="button"

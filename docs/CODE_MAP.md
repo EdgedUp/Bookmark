@@ -316,9 +316,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/lessons-server.mjs (730 lines)
 - L40:writeFileAtomicSync, L59:readCurrentCatalog, L96:sendJson, L108:validateWriteRequest, L136:createRollingBackupSync, L168:listBackupsSync, L196:readJsonBody
 - L254:createLessonsServer, L678:getLanIpv4Addresses, L691:parseCliArgs
-### scripts/pack-boardui.mjs (284 lines)
-- L30:run, L38:capture, L46:hasCommand, L56:ensureWasmTarget, L65:ensureWasmBindgen, L125:ensureWasmOpt, L152:copySampleFile
-- L162:verifyTarballContains, L173:main
+### scripts/pack-boardui.mjs (323 lines)
+- L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
+- L163:verifyTarballContains, L174:main
+### scripts/patch-boardui-viewer.mjs (1175 lines)
+- L12:replaceExact, L192:XRAY_OPACITY, L194:XRAY_COPPER_OPACITY, L275:createFiberglassWeaveTexture, L340:hasAppearanceOverride, L352:appearanceKey, L365:BoardMaterials
+- L662:materialKey, L671:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
 - L29:loadBrowserCatalog, L35:sanitizeCatalogText, L56:compileDlaJs, L113:compileJedecJs, L209:compileNasaJs, L243:updateHtmlSnapshotDate, L254:runCli
 - L386:computeCatalogDiffStats, L429:compareSnapshotDirs, L450:formatCatalogDiffMarkdown
@@ -379,30 +382,38 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (955 lines)
-- L69:App
+### pcb-3d-studio/src/App.tsx (1871 lines)
+- L122:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
+### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
+- L48:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (125 lines)
 - L27:BoardStatsPanel
-### pcb-3d-studio/src/components/ElementDetailsCard.tsx (135 lines)
-- L14:ElementDetailsCard
+### pcb-3d-studio/src/components/ElementDetailsCard.tsx (154 lines)
+- L17:ElementDetailsCard
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (147 lines)
 - L23:LayerVisibilityPanel
-### pcb-3d-studio/src/components/TopToolbar.tsx (295 lines)
-- L42:TopToolbar
+### pcb-3d-studio/src/components/SectionPanel.tsx (246 lines)
+- L35:SectionPanel
+### pcb-3d-studio/src/components/TopToolbar.tsx (417 lines)
+- L63:TopToolbar
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (779 lines)
+- L150:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
-### pcb-3d-studio/src/core/pluginTypes.ts (87 lines)
+### pcb-3d-studio/src/core/pluginTypes.ts (91 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
+### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
+- L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (165 lines)
@@ -411,38 +422,67 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L27:AnnotationsPanel
 ### pcb-3d-studio/src/plugins/annotations/AnnotationWidgets.tsx (105 lines)
 - L20:AnnotationWidgets
+### pcb-3d-studio/src/plugins/assembly/AssemblyGuidePanel.tsx (322 lines)
+- L28:AssemblyGuidePanel
+### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (131 lines)
+- L29:buildAssemblyGroups, L82:loadAssemblyState, L99:saveAssemblyState, L112:serializeAssemblyChecklistCsv
 ### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (322 lines)
 - L34:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (106 lines)
 - L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
 - L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
-### pcb-3d-studio/src/plugins/measure/measureMath.ts (98 lines)
-- L51:computeMeasurement, L90:formatDistance
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (197 lines)
-- L21:MeasurePanel
+### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (510 lines)
+- L148:computeBoardDiff, L380:createSyntheticRevBXml, L490:serializeDiffReportCsv
+### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (299 lines)
+- L21:BoardDiffPanel
+### pcb-3d-studio/src/plugins/diff/diff.worker.ts (49 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (435 lines)
+- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L401:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (274 lines)
+- L25:DrcPanel
+### pcb-3d-studio/src/plugins/measure/measureMath.ts (271 lines)
+- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L214:findNearestClearances
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (348 lines)
+- L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (156 lines)
-- L17:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (608 lines)
+- L54:classifyPackage, L322:buildProceduralPackageGeometry, L567:registerProceduralModelLoader, L579:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (194 lines)
+- L21:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
-- L4:MULTI_NET_PALETTE, L15:nextHighlightColor, L29:detectDifferentialPairs, L76:buildUnifiedCommandIndex, L135:scoreCommandEntry, L155:filterAndRankCommands
-### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (152 lines)
-- L21:CommandPalette
+- L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
+### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (198 lines)
+- L23:CommandPalette
+### pcb-3d-studio/src/plugins/search/commandParser.ts (284 lines)
+- L83:SUPER_QUERY_TEMPLATES, L111:parseSuperCommand, L216:fuzzyScore, L244:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (413 lines)
+- L73:copperResistanceOhm, L86:propagationDelayPs, L144:compareNetPair, L162:detectDiffPairs, L198:analyzeSignals, L371:formatResistance, L377:serializeSignalReportCsv
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (332 lines)
+- L28:SignalPathPanel
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (263 lines)
 - L15:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (234 lines)
-- L124:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (364 lines)
+- L187:DEFAULT_APPEARANCE, L196:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
 - L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
+### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
+- L15:formatElementCoordsMm, L35:buildEcadCoordsCsv, L81:buildNetlistJson, L114:buildNetlistCsv, L138:safeFileStem, L142:downloadDataUrl, L149:downloadTextFile
+- L159:copyToClipboard
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
+### pcb-3d-studio/src/utils/urlState.ts (226 lines)
+- L61:encodeViewStateHash, L112:decodeViewStateHash, L215:buildShareableUrl
 
 ## CSS Section Map
 
@@ -499,7 +539,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: CE Quiz Arena (120 Qs, Lifelines, Right/Wrong Teaching C…
 ### tests/csam-3d-e2e.test.js (496 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D C-SAM Acoustic Microscopy & Dye-Penetrant Confir…
-### tests/e2e-workflows.test.js (377 lines, 1 cases)
+### tests/e2e-workflows.test.js (389 lines, 1 cases)
 - L11: Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation, U…
 ### tests/e2e.test.js (1727 lines, 1 cases)
 - L11: Headless Chrome E2E: full UI, command palette, filters, fuzzy search, sidebar…
@@ -576,7 +616,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (150 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (291 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -650,6 +690,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
 - L35: rejects malformed payloads and skips invalid entries
+### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
+- L8: assemblyStorage
+- L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -659,10 +702,32 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
 - L56: auto-detects differential pairs across _P/_N and +/- naming
+### pcb-3d-studio/src/__tests__/commandParser.test.ts (105 lines, 5 cases)
+- L9: commandParser
+- L10: scores exact, prefix, word-boundary, and subsequence fuzzy matches in descend…
+- L25: returns null for normal search queries and invalid super-commands
+- L36: parses all supported > super-commands
+- L94: builds executable super-command preview entries
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (104 lines, 4 cases)
+- L12: DRC engine & Dual-Board Diff engine
+- L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
+- L63: computes structural BOM deltas and visual green/red copper raster diff
+- L91: produces non-zero added and removed copper pixels on layerRasters[0] for LDO-…
+### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (107 lines, 5 cases)
+- L12: exportPipeline
+- L13: converts glTF metres into board mm coordinates with Y-flip and formats strings
+- L29: builds ECAD centroid CSV with mm and mil columns
+- L76: builds netlist JSON and CSV with pin membership
+- L102: sanitizes filenames cleanly
 ### pcb-3d-studio/src/__tests__/geometryIndex.test.ts (184 lines, 3 cases)
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (61 lines, 4 cases)
+- L8: ipcGeometryParser
+- L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
+- L31: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
+- L42: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
@@ -677,3 +742,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (47 lines, 3 cases)
+- L7: proceduralPackages
+- L8: classifies common IPC-2581 package families accurately
+- L21: builds valid non-empty Three.js geometry with normals resting at y >= 0
+### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
+- L10: signalAnalyzer
+- L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
+- L22: aggregates per-layer lengths, counts vias, and detects differential pair skew
+### pcb-3d-studio/src/__tests__/spatialIndex.test.ts (47 lines, 3 cases)
+- L4: SpatialIndex
+- L5: handles bbox search, radius search, and kNearest queries accurately
+- L40: handles empty indexes gracefully
+### pcb-3d-studio/src/__tests__/urlState.test.ts (111 lines, 4 cases)
+- L9: urlState
+- L10: round-trips full shareable view state through URL hash
+- L79: omits defaults cleanly and builds URLs without duplicating hashes
+- L104: handles empty and malformed hashes gracefully

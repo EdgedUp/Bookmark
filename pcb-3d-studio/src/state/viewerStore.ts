@@ -1,11 +1,22 @@
 import { create } from 'zustand';
 import type { ConvertResult } from '@boardui/converter';
-import type { ElementInfo, LayerState, ModelSource, ModelStatus } from '@boardui/viewer';
+import type {
+  BoardAppearanceOptions,
+  ClippingPlaneConfig,
+  ElementInfo,
+  LayerState,
+  ModelSource,
+  ModelStatus,
+} from '@boardui/viewer';
 import type { GeometryIndex } from '../core/geometryIndex';
+import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
 import type { BomRow, NetSummary, PinSummary, PluginTabId } from '../core/pluginTypes';
 import type { ReviewAnnotation } from '../plugins/annotations/annotationSchema';
-import type { MeasureUnit, MeasurementResult } from '../plugins/measure/measureMath';
+import type { AssemblyPlacedMap } from '../plugins/assembly/assemblyStorage';
+import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
+import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
+import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
 
 export interface ActiveNetHighlight {
   netId: string;
@@ -28,10 +39,12 @@ export interface PcbViewerState {
   conversion: ConvertResult | null;
   glbBytes: ArrayBuffer | null;
   rawXmlName: string | null;
+  rawXmlText: string | null;
 
   // Derived metadata
   geometryIndex: GeometryIndex | null;
   ipcStackup: IpcStackupData | null;
+  ipcGeometry: IpcBoardGeometry | null;
   layers: LayerState[];
   bomRows: BomRow[];
   externalBomColumns: string[];
@@ -61,18 +74,45 @@ export interface PcbViewerState {
   // Measurement tool
   measureMode: boolean;
   measureUnit: MeasureUnit;
+  measureSnapFilter: SnapKind;
   measureStartId: string | null;
   measureEndId: string | null;
   activeMeasurement: MeasurementResult | null;
   savedMeasurements: MeasurementResult[];
 
-  // Runtime 3D models (air-gapped by default)
+  // Runtime & procedural 3D models (air-gapped by default)
   modelsShown: boolean;
+  proceduralModelsEnabled: boolean;
+  silkscreenLabelsVisible: boolean;
   kicadOnlineEnabled: boolean;
   localModelCount: number;
   localModelLabel: string | null;
   localModelSource: ModelSource | null;
   modelStatus: ModelStatus | null;
+
+  // PBR surface finish, realism, layer explode & clipping plane
+  appearance: BoardAppearanceOptions;
+  explodeFactor: number;
+  explodeAnimated: boolean;
+  clippingPlane: ClippingPlaneConfig | null;
+  appearanceOpen: boolean;
+  sectionOpen: boolean;
+
+  // Assembly & Soldering Guide
+  assemblyMode: boolean;
+  assemblyDimNonActive: boolean;
+  assemblyActiveGroupKey: string | null;
+  assemblyPlaced: AssemblyPlacedMap;
+
+  // DFM/ERC Worker
+  drcRunning: boolean;
+  drcReport: DrcReport | null;
+  drcActiveViolation: DrcViolation | null;
+
+  // Dual-Board Diff Worker
+  diffRunning: boolean;
+  diffReport: BoardDiffReport | null;
+  diffHighlight3d: boolean;
 
   // Setters / actions
   setBoardLoading: (loading: boolean, text?: string, fraction?: number) => void;
@@ -87,13 +127,16 @@ export interface PcbViewerState {
     conversion: ConvertResult | null;
     glbBytes: ArrayBuffer | null;
     rawXmlName: string | null;
+    rawXmlText: string | null;
     geometryIndex: GeometryIndex | null;
     ipcStackup: IpcStackupData | null;
+    ipcGeometry: IpcBoardGeometry | null;
     layers: LayerState[];
     bomRows: BomRow[];
     nets: NetSummary[];
     pins: PinSummary[];
     annotations: ReviewAnnotation[];
+    assemblyPlaced: AssemblyPlacedMap;
   }) => void;
   setLayers: (layers: LayerState[]) => void;
   setXray: (xray: boolean) => void;
@@ -111,15 +154,44 @@ export interface PcbViewerState {
   setShowAnnotationWidgets: (on: boolean) => void;
   setMeasureMode: (on: boolean) => void;
   setMeasureUnit: (unit: MeasureUnit) => void;
+  setMeasureSnapFilter: (filter: SnapKind) => void;
   setMeasurePoints: (startId: string | null, endId: string | null, result: MeasurementResult | null) => void;
   addSavedMeasurement: (m: MeasurementResult) => void;
   removeSavedMeasurement: (id: string) => void;
   clearSavedMeasurements: () => void;
   setModelsShown: (on: boolean) => void;
+  setProceduralModelsEnabled: (on: boolean) => void;
+  setSilkscreenLabelsVisible: (on: boolean) => void;
   setKicadOnlineEnabled: (on: boolean) => void;
   setLocalModelSource: (source: ModelSource | null, count: number, label: string | null) => void;
   setModelStatus: (status: ModelStatus | null) => void;
+  setAppearance: (patch: Partial<BoardAppearanceOptions>) => void;
+  resetAppearance: () => void;
+  setExplodeFactor: (factor: number) => void;
+  setExplodeAnimated: (on: boolean) => void;
+  setClippingPlane: (plane: ClippingPlaneConfig | null) => void;
+  setAppearanceOpen: (open: boolean) => void;
+  setSectionOpen: (open: boolean) => void;
+  setAssemblyMode: (on: boolean) => void;
+  setAssemblyDimNonActive: (on: boolean) => void;
+  setAssemblyActiveGroupKey: (key: string | null) => void;
+  setAssemblyPlaced: (placed: AssemblyPlacedMap) => void;
+  setDrcRunning: (running: boolean) => void;
+  setDrcReport: (report: DrcReport | null) => void;
+  setDrcActiveViolation: (v: DrcViolation | null) => void;
+  setDiffRunning: (running: boolean) => void;
+  setDiffReport: (report: BoardDiffReport | null) => void;
+  setDiffHighlight3d: (on: boolean) => void;
 }
+
+export const DEFAULT_APPEARANCE: BoardAppearanceOptions = {
+  solderMaskPreset: 'original',
+  solderMaskFinish: 'glossy',
+  solderMaskOpacity: 0.82,
+  padFinish: 'original',
+  silkscreenColor: 'original',
+  fiberglassWeave: true,
+};
 
 export const useViewerStore = create<PcbViewerState>((set) => ({
   boardName: '',
@@ -135,9 +207,11 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   conversion: null,
   glbBytes: null,
   rawXmlName: null,
+  rawXmlText: null,
 
   geometryIndex: null,
   ipcStackup: null,
+  ipcGeometry: null,
   layers: [],
   bomRows: [],
   externalBomColumns: [],
@@ -163,17 +237,40 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
 
   measureMode: false,
   measureUnit: 'mm',
+  measureSnapFilter: 'all',
   measureStartId: null,
   measureEndId: null,
   activeMeasurement: null,
   savedMeasurements: [],
 
   modelsShown: true,
+  proceduralModelsEnabled: true,
+  silkscreenLabelsVisible: false,
   kicadOnlineEnabled: false,
   localModelCount: 0,
   localModelLabel: null,
   localModelSource: null,
   modelStatus: null,
+
+  appearance: { ...DEFAULT_APPEARANCE },
+  explodeFactor: 0,
+  explodeAnimated: true,
+  clippingPlane: null,
+  appearanceOpen: false,
+  sectionOpen: false,
+
+  assemblyMode: false,
+  assemblyDimNonActive: false,
+  assemblyActiveGroupKey: null,
+  assemblyPlaced: {},
+
+  drcRunning: false,
+  drcReport: null,
+  drcActiveViolation: null,
+
+  diffRunning: false,
+  diffReport: null,
+  diffHighlight3d: false,
 
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
@@ -196,6 +293,15 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
       activeMeasurement: null,
       savedMeasurements: [],
       modelStatus: null,
+      assemblyMode: false,
+      assemblyActiveGroupKey: null,
+      drcRunning: false,
+      drcReport: null,
+      drcActiveViolation: null,
+      diffRunning: false,
+      diffReport: null,
+      diffHighlight3d: false,
+      clippingPlane: null,
     }),
   setLayers: (layers) => set({ layers }),
   setXray: (xray) => set({ xray }),
@@ -218,6 +324,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
       ...(measureMode ? { pinMode: false } : { measureStartId: null, measureEndId: null }),
     }),
   setMeasureUnit: (measureUnit) => set({ measureUnit }),
+  setMeasureSnapFilter: (measureSnapFilter) => set({ measureSnapFilter }),
   setMeasurePoints: (measureStartId, measureEndId, activeMeasurement) =>
     set({ measureStartId, measureEndId, activeMeasurement }),
   addSavedMeasurement: (m) =>
@@ -226,8 +333,31 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
     set((s) => ({ savedMeasurements: s.savedMeasurements.filter((m) => m.id !== id) })),
   clearSavedMeasurements: () => set({ savedMeasurements: [], activeMeasurement: null, measureStartId: null, measureEndId: null }),
   setModelsShown: (modelsShown) => set({ modelsShown }),
+  setProceduralModelsEnabled: (proceduralModelsEnabled) => set({ proceduralModelsEnabled }),
+  setSilkscreenLabelsVisible: (silkscreenLabelsVisible) => set({ silkscreenLabelsVisible }),
   setKicadOnlineEnabled: (kicadOnlineEnabled) => set({ kicadOnlineEnabled }),
   setLocalModelSource: (localModelSource, localModelCount, localModelLabel) =>
     set({ localModelSource, localModelCount, localModelLabel }),
   setModelStatus: (modelStatus) => set({ modelStatus }),
+  setAppearance: (patch) =>
+    set((s) => ({ appearance: { ...s.appearance, ...patch } })),
+  resetAppearance: () => set({ appearance: { ...DEFAULT_APPEARANCE }, explodeFactor: 0 }),
+  setExplodeFactor: (factor) =>
+    set({ explodeFactor: Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0)) }),
+  setExplodeAnimated: (explodeAnimated) => set({ explodeAnimated }),
+  setClippingPlane: (clippingPlane) => set({ clippingPlane }),
+  setAppearanceOpen: (appearanceOpen) =>
+    set({ appearanceOpen, ...(appearanceOpen ? { sectionOpen: false } : {}) }),
+  setSectionOpen: (sectionOpen) =>
+    set({ sectionOpen, ...(sectionOpen ? { appearanceOpen: false } : {}) }),
+  setAssemblyMode: (assemblyMode) => set({ assemblyMode }),
+  setAssemblyDimNonActive: (assemblyDimNonActive) => set({ assemblyDimNonActive }),
+  setAssemblyActiveGroupKey: (assemblyActiveGroupKey) => set({ assemblyActiveGroupKey }),
+  setAssemblyPlaced: (assemblyPlaced) => set({ assemblyPlaced }),
+  setDrcRunning: (drcRunning) => set({ drcRunning }),
+  setDrcReport: (drcReport) => set({ drcReport }),
+  setDrcActiveViolation: (drcActiveViolation) => set({ drcActiveViolation }),
+  setDiffRunning: (diffRunning) => set({ diffRunning }),
+  setDiffReport: (diffReport) => set({ diffReport }),
+  setDiffHighlight3d: (diffHighlight3d) => set({ diffHighlight3d }),
 }));
