@@ -586,7 +586,6 @@
           color: heatMode === 'thermal' ? '#ffffff' : col,
           map: (heatMode === 'thermal' || hot) ? gradTex : null,
           normalMap: alGrainPBR.normalMap || null,
-          normalScale: (THREE.Vector2 && alGrainPBR.normalMap) ? new THREE.Vector2(0.55, 0.55) : undefined,
           roughnessMap: alGrainPBR.roughnessMap || null,
           bumpMap: grainBump || null,
           bumpScale: 0.14,
@@ -697,22 +696,22 @@
         box(gSub, 0.45, 1.35, Math.max(6, dieD * 0.68), gx - 1.0, 13.08, zMid, mSpacer, false, true);
         box(gSub, 0.45, 1.35, Math.max(6, dieD * 0.68), gx + 1.0, 13.08, zMid, mSpacer, false, true);
       });
-      // Dense W Contact Plug (Via 0) grid via THREE.InstancedMesh connecting FEOL -> M1
+      // Dense W Contact Plug (Via 0) grid using shared geometry (THREE_PRECAP compatible)
       var cPts = [];
       gateXs.forEach(function (gx) {
-        for (var cz = -34; cz <= 34; cz += 11) {
+        for (var cz = -34; cz <= 34; cz += 14) {
           if (cz > zFront - 3.5) continue;
           cPts.push([gx + 4.2, 14.3, cz]);
           cPts.push([gx - 4.2, 14.3, cz]);
         }
       });
-      if (THREE.InstancedMesh && cPts.length > 0) {
+      if (cPts.length > 0) {
         var cGeo = new THREE.CylinderGeometry(0.68, 0.56, 3.6, 8);
-        var cInst = new THREE.InstancedMesh(cGeo, mWPlug, cPts.length);
-        var cMat4 = new THREE.Matrix4();
-        cPts.forEach(function (p, i) { cMat4.makeTranslation(p[0], p[1], p[2]); cInst.setMatrixAt(i, cMat4); });
-        cInst.instanceMatrix.needsUpdate = true;
-        gSub.add(cInst);
+        cPts.forEach(function (p) {
+          var cm = new THREE.Mesh(cGeo, mWPlug);
+          cm.position.set(p[0], p[1], p[2]);
+          gSub.add(cm);
+        });
       }
 
       // 2. Metal 1 (Thin Local Interconnects ~0.5x = 1.6) + Ti/TiW & TiN ARC Sandwich + ILD0
@@ -759,23 +758,21 @@
           via1Pts.push([v1x, 20.8, v1z]);
         });
       }
-      if (THREE.InstancedMesh && via1Pts.length > 0) {
+      if (via1Pts.length > 0) {
         var v1PlugGeo = new THREE.CylinderGeometry(0.95, 0.78, 5.9, 10);
         var v1ColGeo = new THREE.CylinderGeometry(1.18, 1.12, 0.85, 10);
-        var v1Plugs = new THREE.InstancedMesh(v1PlugGeo, mWPlug, via1Pts.length);
-        var v1Tops = new THREE.InstancedMesh(v1ColGeo, mBarrier, via1Pts.length);
-        var v1Bots = new THREE.InstancedMesh(v1ColGeo, mBarrier, via1Pts.length);
-        var m4 = new THREE.Matrix4();
-        via1Pts.forEach(function (p, i) {
-          m4.makeTranslation(p[0], p[1], p[2]); v1Plugs.setMatrixAt(i, m4);
-          m4.makeTranslation(p[0], p[1] + 2.6, p[2]); v1Tops.setMatrixAt(i, m4);
-          m4.makeTranslation(p[0], p[1] - 2.6, p[2]); v1Bots.setMatrixAt(i, m4);
+        via1Pts.forEach(function (p) {
+          var pm = new THREE.Mesh(v1PlugGeo, mWPlug);
+          pm.position.set(p[0], p[1], p[2]);
+          pm.castShadow = true;
+          gVia1.add(pm);
+          var tm = new THREE.Mesh(v1ColGeo, mBarrier);
+          tm.position.set(p[0], p[1] + 2.6, p[2]);
+          gVia1.add(tm);
+          var bm = new THREE.Mesh(v1ColGeo, mBarrier);
+          bm.position.set(p[0], p[1] - 2.6, p[2]);
+          gVia1.add(bm);
         });
-        v1Plugs.instanceMatrix.needsUpdate = true;
-        v1Tops.instanceMatrix.needsUpdate = true;
-        v1Bots.instanceMatrix.needsUpdate = true;
-        v1Plugs.castShadow = true;
-        gVia1.add(v1Plugs); gVia1.add(v1Tops); gVia1.add(v1Bots);
       }
 
       // 4. Metal 2 Intermediate Routing (~0.85x = 2.6) — True Conformal PVD Step Coverage!
@@ -817,32 +814,28 @@
         });
       }
       var damagedViaIdx = (voidFrac >= 0.28 || isDegradedSite('sram_via')) ? Math.floor(via2Pts.length * 0.72) : -1;
-      if (THREE.InstancedMesh && via2Pts.length > 0) {
+      if (via2Pts.length > 0) {
         var v2PlugGeo = new THREE.CylinderGeometry(1.05, 0.85, 6.1, 10);
         var v2ColGeo = new THREE.CylinderGeometry(1.28, 1.22, 0.9, 10);
-        var v2Plugs = new THREE.InstancedMesh(v2PlugGeo, mWPlug, via2Pts.length);
-        var v2Tops = new THREE.InstancedMesh(v2ColGeo, mBarrier, via2Pts.length);
-        var v2Bots = new THREE.InstancedMesh(v2ColGeo, mBarrier, via2Pts.length);
-        var m4b = new THREE.Matrix4();
         via2Pts.forEach(function (p, i) {
           var isVoidPlug = (i === damagedViaIdx);
-          m4b.makeTranslation(p[0], p[1], p[2]);
-          if (isVoidPlug) m4b.makeScale(0.01, 0.01, 0.01);
-          v2Plugs.setMatrixAt(i, m4b);
-          m4b.makeTranslation(p[0], p[1] + 2.7, p[2]); v2Tops.setMatrixAt(i, m4b);
-          m4b.makeTranslation(p[0], p[1] - 2.7, p[2]); v2Bots.setMatrixAt(i, m4b);
+          if (!isVoidPlug) {
+            var pm = new THREE.Mesh(v2PlugGeo, mWPlug);
+            pm.position.set(p[0], p[1], p[2]);
+            pm.castShadow = true;
+            gVia2.add(pm);
+          } else {
+            var vp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 6, 4), mVoid);
+            vp.position.set(p[0], p[1], p[2]);
+            gVia2.add(vp);
+          }
+          var tm = new THREE.Mesh(v2ColGeo, mBarrier);
+          tm.position.set(p[0], p[1] + 2.7, p[2]);
+          gVia2.add(tm);
+          var bm = new THREE.Mesh(v2ColGeo, mBarrier);
+          bm.position.set(p[0], p[1] - 2.7, p[2]);
+          gVia2.add(bm);
         });
-        v2Plugs.instanceMatrix.needsUpdate = true;
-        v2Tops.instanceMatrix.needsUpdate = true;
-        v2Bots.instanceMatrix.needsUpdate = true;
-        v2Plugs.castShadow = true;
-        gVia2.add(v2Plugs); gVia2.add(v2Tops); gVia2.add(v2Bots);
-        if (damagedViaIdx >= 0 && via2Pts[damagedViaIdx]) {
-          var dp = via2Pts[damagedViaIdx];
-          var vp = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 0), mVoid);
-          vp.position.set(dp[0], dp[1], dp[2]);
-          gVia2.add(vp);
-        }
       }
 
       // 6. Metal 3 Global Power Distribution (~1.4x = 4.2 thick & wide) + Sandwich + Bond Pads
@@ -919,13 +912,12 @@
       }
       padZs.forEach(function (pz) {
         if (pz > zFront - 4) return;
-        var vddCurve = new THREE.CatmullRomCurve3([
+        var vddCurve = new THREE.CubicBezierCurve3(
           new THREE.Vector3(-104, 21.5, pz),
-          new THREE.Vector3(-97, 46, pz),
-          new THREE.Vector3(-82, 62, pz),
-          new THREE.Vector3(-64, 52, pz),
+          new THREE.Vector3(-95, 62, pz),
+          new THREE.Vector3(-70, 58, pz),
           new THREE.Vector3(-62, 41.2, pz)
-        ]);
+        );
         var wIn = new THREE.Mesh(new THREE.TubeGeometry(vddCurve, 32, 1.18, 12, false), mVddWire);
         wIn.castShadow = true;
         gBw.add(wIn);
@@ -935,13 +927,12 @@
         gBw.add(stIn);
         fullDieCurves.vdd.push(vddCurve);
 
-        var vssCurve = new THREE.CatmullRomCurve3([
+        var vssCurve = new THREE.CubicBezierCurve3(
           new THREE.Vector3(62, 41.2, pz),
-          new THREE.Vector3(64, 52, pz),
-          new THREE.Vector3(82, 62, pz),
-          new THREE.Vector3(97, 46, pz),
+          new THREE.Vector3(70, 58, pz),
+          new THREE.Vector3(95, 62, pz),
           new THREE.Vector3(104, 21.5, pz)
-        ]);
+        );
         var wOut = new THREE.Mesh(new THREE.TubeGeometry(vssCurve, 32, 1.18, 12, false), mVssWire);
         wOut.castShadow = true;
         gBw.add(wOut);
@@ -1364,13 +1355,13 @@
           ctPts.push([gx - 6.0, 6.0, cz]);
         });
       });
-      if (THREE.InstancedMesh && ctPts.length > 0) {
+      if (ctPts.length > 0) {
         var ctGeo = new THREE.CylinderGeometry(1.05, 0.85, 11.2, 10);
-        var ctInst = new THREE.InstancedMesh(ctGeo, mVia, ctPts.length);
-        var ctM4 = new THREE.Matrix4();
-        ctPts.forEach(function (p, i) { ctM4.makeTranslation(p[0], p[1], p[2]); ctInst.setMatrixAt(i, ctM4); });
-        ctInst.instanceMatrix.needsUpdate = true;
-        gPoly.add(ctInst);
+        ctPts.forEach(function (p) {
+          var cm = new THREE.Mesh(ctGeo, mVia);
+          cm.position.set(p[0], p[1], p[2]);
+          gPoly.add(cm);
+        });
       }
 
       // 4. Subtle ILD0 dielectric volume + solid front cleave cap
@@ -1384,7 +1375,7 @@
       var mArcCap = trackMat(new THREE.MeshStandardMaterial({ color: '#4c4637', roughness: 0.24, metalness: 0.88 }));
       sandwichedTrace(gM1, widthX - 10, 3.6, busDepth, 0, 0, busZ, mM1, mBarrier, mArcCap, true, true);
 
-      // 6. Via 1 Dense InstancedMesh Array (tapered W-plugs + Ti/TiN barrier collars)
+      // 6. Via 1 Dense Shared-Geometry Array (tapered W-plugs + Ti/TiN barrier collars)
       var gVia1 = addLayerGroup('via1');
       var viaXs = [];
       for (var vi = 0; vi < Math.max(viaCount, 6); vi += 1) {
@@ -1400,38 +1391,28 @@
           v1Pts.push({ x: vx, y: onStep ? 4.2 : -0.5, z: vz, h: onStep ? 18.0 : 12.5, dam: (idx === damagedViaIdx && zOff === 0) });
         });
       });
-      if (THREE.InstancedMesh && v1Pts.length > 0) {
+      if (v1Pts.length > 0) {
         var v1PG = new THREE.CylinderGeometry(1.55, 1.28, 1.0, 10);
         var v1CG = new THREE.CylinderGeometry(1.95, 1.85, 1.3, 10);
-        var v1PInst = new THREE.InstancedMesh(v1PG, mVia, v1Pts.length);
-        var v1TInst = new THREE.InstancedMesh(v1CG, mBarrier, v1Pts.length);
-        var v1BInst = new THREE.InstancedMesh(v1CG, mBarrier, v1Pts.length);
-        var v1M4 = new THREE.Matrix4();
-        var v1Q = new THREE.Quaternion();
-        var v1S = new THREE.Vector3();
-        var v1Pos = new THREE.Vector3();
-        v1Pts.forEach(function (pt, i) {
-          if (pt.dam) {
-            v1S.set(0.01, 0.01, 0.01);
+        v1Pts.forEach(function (pt) {
+          if (!pt.dam) {
+            var pm = new THREE.Mesh(v1PG, mVia);
+            pm.position.set(pt.x, pt.y, pt.z);
+            pm.scale.set(1, pt.h, 1);
+            pm.castShadow = true;
+            gVia1.add(pm);
           } else {
-            v1S.set(1, pt.h, 1);
+            var vp = new THREE.Mesh(new THREE.SphereGeometry(1.8, 6, 4), mVoid);
+            vp.position.set(pt.x, pt.y, pt.z);
+            gVia1.add(vp);
           }
-          v1Pos.set(pt.x, pt.y, pt.z);
-          v1M4.compose(v1Pos, v1Q, v1S);
-          v1PInst.setMatrixAt(i, v1M4);
-          v1S.set(1, 1, 1);
-          v1Pos.set(pt.x, pt.y + pt.h * 0.45, pt.z);
-          v1M4.compose(v1Pos, v1Q, v1S);
-          v1TInst.setMatrixAt(i, v1M4);
-          v1Pos.set(pt.x, pt.y - pt.h * 0.45, pt.z);
-          v1M4.compose(v1Pos, v1Q, v1S);
-          v1BInst.setMatrixAt(i, v1M4);
+          var tm = new THREE.Mesh(v1CG, mBarrier);
+          tm.position.set(pt.x, pt.y + pt.h * 0.45, pt.z);
+          gVia1.add(tm);
+          var bm = new THREE.Mesh(v1CG, mBarrier);
+          bm.position.set(pt.x, pt.y - pt.h * 0.45, pt.z);
+          gVia1.add(bm);
         });
-        v1PInst.instanceMatrix.needsUpdate = true;
-        v1TInst.instanceMatrix.needsUpdate = true;
-        v1BInst.instanceMatrix.needsUpdate = true;
-        v1PInst.castShadow = true;
-        gVia1.add(v1PInst); gVia1.add(v1TInst); gVia1.add(v1BInst);
       }
 
       // Inter-layer hillock / extrusion short filament bridging M2 down to M1
@@ -1515,7 +1496,7 @@
         gM2.add(fuseAura);
       }
 
-      // 8. Via 2 Dense InstancedMesh Array (tapered W-plugs + Ti/TiN barrier collars)
+      // 8. Via 2 Dense Shared-Geometry Array (tapered W-plugs + Ti/TiN barrier collars)
       var gVia2 = addLayerGroup('via2');
       var v2Pts = [];
       viaXs.forEach(function (vx, idx) {
@@ -1526,34 +1507,28 @@
           v2Pts.push({ x: vx, y: onStep ? 5.2 : 0.2, z: vz, h: onStep ? 9.5 : 17.5, dam: (idx === damagedViaIdx && zOff === 0) });
         });
       });
-      if (THREE.InstancedMesh && v2Pts.length > 0) {
+      if (v2Pts.length > 0) {
         var v2PG = new THREE.CylinderGeometry(1.7, 1.4, 1.0, 10);
         var v2CG = new THREE.CylinderGeometry(2.1, 2.0, 1.4, 10);
-        var v2PInst = new THREE.InstancedMesh(v2PG, mVia, v2Pts.length);
-        var v2TInst = new THREE.InstancedMesh(v2CG, mBarrier, v2Pts.length);
-        var v2BInst = new THREE.InstancedMesh(v2CG, mBarrier, v2Pts.length);
-        var v2M4 = new THREE.Matrix4();
-        var v2Q = new THREE.Quaternion();
-        var v2S = new THREE.Vector3();
-        var v2Pos = new THREE.Vector3();
-        v2Pts.forEach(function (pt, i) {
-          v2S.set(pt.dam ? 0.01 : 1, pt.dam ? 0.01 : pt.h, pt.dam ? 0.01 : 1);
-          v2Pos.set(pt.x, pt.y, pt.z);
-          v2M4.compose(v2Pos, v2Q, v2S);
-          v2PInst.setMatrixAt(i, v2M4);
-          v2S.set(1, 1, 1);
-          v2Pos.set(pt.x, pt.y + pt.h * 0.45, pt.z);
-          v2M4.compose(v2Pos, v2Q, v2S);
-          v2TInst.setMatrixAt(i, v2M4);
-          v2Pos.set(pt.x, pt.y - pt.h * 0.45, pt.z);
-          v2M4.compose(v2Pos, v2Q, v2S);
-          v2BInst.setMatrixAt(i, v2M4);
+        v2Pts.forEach(function (pt) {
+          if (!pt.dam) {
+            var pm = new THREE.Mesh(v2PG, mVia);
+            pm.position.set(pt.x, pt.y, pt.z);
+            pm.scale.set(1, pt.h, 1);
+            pm.castShadow = true;
+            gVia2.add(pm);
+          } else {
+            var vp = new THREE.Mesh(new THREE.SphereGeometry(2.0, 6, 4), mVoid);
+            vp.position.set(pt.x, pt.y, pt.z);
+            gVia2.add(vp);
+          }
+          var tm = new THREE.Mesh(v2CG, mBarrier);
+          tm.position.set(pt.x, pt.y + pt.h * 0.45, pt.z);
+          gVia2.add(tm);
+          var bm = new THREE.Mesh(v2CG, mBarrier);
+          bm.position.set(pt.x, pt.y - pt.h * 0.45, pt.z);
+          gVia2.add(bm);
         });
-        v2PInst.instanceMatrix.needsUpdate = true;
-        v2TInst.instanceMatrix.needsUpdate = true;
-        v2BInst.instanceMatrix.needsUpdate = true;
-        v2PInst.castShadow = true;
-        gVia2.add(v2PInst); gVia2.add(v2TInst); gVia2.add(v2BInst);
       }
 
       if (isFib) {
@@ -1577,7 +1552,7 @@
       // Chamfered passivation collar around bond pad opening
       box(gPass, 3.2, 2.2, Math.min(depthZ, 28), -46, 0.2, busZ, mSpacer, false, true);
 
-      // 11. Authentic Thermosonic Au Ball Bond (IMC collar + flattened ball + capillary imprint + HAZ neck) & CatmullRomCurve3 Loop
+      // 11. Authentic Thermosonic Au Ball Bond (IMC collar + flattened ball + capillary imprint + HAZ neck) & High Loop
       var gBw = addLayerGroup('bondwire');
       if (isMacro) {
         var mImcMacro = trackMat(new THREE.MeshStandardMaterial({ color: '#a87d32', roughness: 0.34, metalness: 0.84 }));
@@ -1596,13 +1571,12 @@
         var hazM = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 3.2, 4.0, 14), mAuWire);
         hazM.position.set(-62, 0.8, busZ);
         gBw.add(hazM);
-        bondCurveRef = new THREE.CatmullRomCurve3([
+        bondCurveRef = new THREE.CubicBezierCurve3(
           new THREE.Vector3(-116, -22.1, -12),
-          new THREE.Vector3(-110, 12, -12),
-          new THREE.Vector3(-92, 34, -8),
-          new THREE.Vector3(-66, 20, busZ),
+          new THREE.Vector3(-106, 36, -10),
+          new THREE.Vector3(-72, 32, busZ),
           new THREE.Vector3(-62, 2.4, busZ)
-        ]);
+        );
         var wireMesh = new THREE.Mesh(new THREE.TubeGeometry(bondCurveRef, 40, 1.85, 12, false), mAuWire);
         wireMesh.castShadow = true;
         gBw.add(wireMesh);
