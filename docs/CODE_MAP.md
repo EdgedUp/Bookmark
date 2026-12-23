@@ -89,10 +89,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2109:renderViewToCanvas, L2124:renderCanvas, L2244:renderAScanSvg, L2441:applyDemoPreset, L2469:renderHubContent, L2875:renderKpisAndVerdict, L2914:refreshTooltipLive
 - L2919:syncAllControlsFromState, L3034:downloadTextFile, L3045:downloadCanvasPng, L3055:render, L3074:hideControlTooltip, L3083:showControlTooltip, L3141:buildTooltipBtn
 - L3856:makeRangeControl, L3916:loadCustomScanDataUrl, L3932:loadCustomScanFile, L3971:clientToCanvasNorm
-### DLA MilSpec Finder_files/current-density-3d-engine.js (2893 lines)
+### DLA MilSpec Finder_files/current-density-3d-engine.js (3146 lines)
 - L16:el, L23:init, L147:setCamPreset, L169:focusStageIn3D, L186:applyExample, L249:syncViewBtns, L592:syncLayerPills
 - L622:syncFdSiteChks, L693:updateFullDieCard, L819:syncCalCls, L949:statusClass, L953:updateProbeCard, L994:drawHudOverlay, L1196:drawCrossSection
-- L1569:updateHud, L1595:addSlider, L1613:renderConsole, L2637:applyTutStep, L2652:updateLiveOnly, L2869:frame
+- L1818:updateHud, L1844:addSlider, L1862:renderConsole, L2886:applyTutStep, L2901:updateLiveOnly, L3118:frame
 ### DLA MilSpec Finder_files/current-density-3d-solver.js (1103 lines)
 - L37:clamp, L42:numOr, L48:seededRand, L57:boxMuller, L67:checkConnectivity, L73:isConductive, L115:computeWaveform
 - L156:computeBlech, L177:solveLinearDense, L221:solveResistiveNetwork, L269:addR, L336:solveKorhonen1D, L402:buildKorhonenResult, L451:solve2DElectroThermal

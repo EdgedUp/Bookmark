@@ -1257,271 +1257,517 @@
         return;
       }
       var isDam = m.metal && m.metal.arch === 'damascene';
+      var faNow = fa;
+      var flowPhase = state._csFlowPhase || 0;
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = fa === 'se' ? '#111418' : (fa === 'bse' ? '#0c0c0d' : (fa === 'obirch' ? '#05020c' : '#060c18'));
+      ctx.fillStyle = faNow === 'se' ? '#101216' : (faNow === 'bse' ? '#09090b' : (faNow === 'obirch' ? '#07060d' : '#08101c'));
       ctx.fillRect(0, 0, W, H);
 
-      var ang = Math.max(42, Math.min(88, state.stepAngleDeg)) * Math.PI / 180;
+      var angDeg = Math.max(42, Math.min(88, state.stepAngleDeg || 78));
+      var ang = angDeg * Math.PI / 180;
       var stepH = isDam ? 0 : 62;
-      var slopePx = isDam ? 0 : Math.max(4, Math.min(58, stepH / Math.tan(ang)));
-      var baseY = isDam ? 132 : 148, topY = baseY - stepH;
+      var slopePx = isDam ? 0 : Math.max(6, Math.min(58, stepH / Math.tan(ang)));
+      var baseY = isDam ? 132 : 148;
+      var topY = baseY - stepH;
       var xL1 = 230 - slopePx, xL2 = 230, xR1 = 510, xR2 = 510 + slopePx;
+      var tNomPx = Math.max(15, Math.min(34, (state.thickUm || 0.9) * 24));
+      var covFrac = Math.max(0.08, Math.min(1.0, (state.stepCovPct != null ? state.stepCovPct : 36) / 100));
+      var tMinPx = Math.max(2.2, tNomPx * covFrac);
+      var voidPctEff = Math.max(0, Math.min(90, Number(m.effectiveVoidPct) || 0));
+      var voidFrac = voidPctEff / 100;
+      var calPassTh = state.caliperClass === 'B' ? 40 : 50;
+      var calMargTh = state.caliperClass === 'B' ? 25 : 30;
+      var isBamboo = state.grainMode === 'bamboo';
 
-      // Si bulk + diffusion wells
-      ctx.fillStyle = fa === 'se' ? '#2c3138' : (fa === 'bse' ? '#3d3d40' : (fa === 'obirch' ? '#120826' : '#1e293b'));
-      ctx.fillRect(0, baseY + 12, W, H - baseY);
-      ctx.fillStyle = fa === 'se' ? '#3b424c' : (fa === 'bse' ? '#4a4a4e' : (fa === 'obirch' ? '#1b0f35' : '#1e3a5f'));
-      ctx.fillRect(70, baseY + 12, 95, 16);
-      ctx.fillStyle = fa === 'se' ? '#3f4650' : (fa === 'bse' ? '#4e4e52' : (fa === 'obirch' ? '#1e103b' : '#3b2e4d'));
-      ctx.fillRect(575, baseY + 12, 95, 16);
+      function lerpHex(c1, c2, t) {
+        t = Math.max(0, Math.min(1, t));
+        var r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
+        var r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
+        return 'rgb(' + Math.round(r1 + (r2 - r1) * t) + ',' + Math.round(g1 + (g2 - g1) * t) + ',' + Math.round(b1 + (b2 - b1) * t) + ')';
+      }
+      function crowdColor(ratio) {
+        if (ratio <= 1.25) return '#38bdf8';
+        if (ratio <= 2.15) return lerpHex('#38bdf8', '#f59e0b', (ratio - 1.25) / 0.9);
+        return lerpHex('#f59e0b', '#ef4444', Math.min(1, (ratio - 2.15) / 1.1));
+      }
 
-      // Sloped trapezoidal SiO2 step (or planarized ILD trench for Dual-Damascene Cu)
-      ctx.fillStyle = fa === 'se' ? '#464b52' : (fa === 'bse' ? '#262628' : (fa === 'obirch' ? '#1a0b2e' : ((state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#3b6c8c' : '#475569')));
+      // 1. Si Bulk Substrate (with crystalline interface line)
+      var siCol = faNow === 'se' ? '#2c3138' : (faNow === 'bse' ? '#45484f' : (faNow === 'obirch' ? '#191a20' : '#182232'));
+      ctx.fillStyle = siCol;
+      ctx.fillRect(0, baseY + 12, W, H - (baseY + 12));
+      ctx.fillStyle = faNow === 'se' ? '#363c44' : (faNow === 'bse' ? '#50535a' : (faNow === 'obirch' ? '#22232a' : '#1e334f'));
+      ctx.fillRect(72, baseY + 12, 92, 16);
+      ctx.fillRect(576, baseY + 12, 92, 16);
+      ctx.strokeStyle = faNow === 'se' ? 'rgba(226,232,240,0.42)' : 'rgba(148,163,184,0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, baseY + 12); ctx.lineTo(W, baseY + 12); ctx.stroke();
+
+      // 2. SiO2 Dielectric Step (dark slate-blue with subtle diagonal cross-hatch sheen)
+      var oxCol = faNow === 'se' ? '#444950' : (faNow === 'bse' ? '#1e2024' : (faNow === 'obirch' ? '#25262e' : ((state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#355c78' : '#334457')));
+      ctx.fillStyle = oxCol;
       ctx.beginPath();
       ctx.moveTo(0, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
       ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W, baseY);
       ctx.lineTo(W, baseY + 12); ctx.lineTo(0, baseY + 12); ctx.closePath();
       ctx.fill();
 
-      var tNomPx = Math.max(14, Math.min(36, state.thickUm * 24));
-      var tStepPx = Math.max(2.5, tNomPx * (state.stepCovPct / 100));
-      var hotCol = (GL && GL.heatColor) ? GL.heatColor(m.jRatio, state.heatMode) : (m.overallStatus === 'PASS' ? '#34d399' : '#fb7185');
-      if (fa === 'se') hotCol = '#cbd5e1';
-      else if (fa === 'bse') hotCol = '#e5e7eb';
-      else if (fa === 'obirch') hotCol = '#fde047';
-
-      // Barrier liner stripe (U-shaped TaN/Ta for Dual-Damascene Cu, bottom TiN for Al)
-      ctx.strokeStyle = m.linerShunted ? '#fb923c' : (fa === 'bse' ? '#f8fafc' : (fa === 'se' ? '#94a3b8' : ((state.dpaStage === 'stain' || state.dpaStage === 'fib') ? '#d49a35' : '#92703d')));
-      ctx.lineWidth = m.linerShunted ? 4.0 : 2.5;
+      // Subtle SiO2 diagonal hatch / glass sheen (clipped to oxide)
+      ctx.save();
       ctx.beginPath();
-      if (isDam) {
-        ctx.moveTo(18, baseY - tNomPx); ctx.lineTo(18, baseY); ctx.lineTo(W - 18, baseY); ctx.lineTo(W - 18, baseY - tNomPx);
-      } else {
-        ctx.moveTo(18, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
-        ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W - 18, baseY);
+      ctx.moveTo(0, baseY); ctx.lineTo(xL1, baseY); ctx.lineTo(xL2, topY);
+      ctx.lineTo(xR1, topY); ctx.lineTo(xR2, baseY); ctx.lineTo(W, baseY);
+      ctx.lineTo(W, baseY + 12); ctx.lineTo(0, baseY + 12); ctx.closePath();
+      ctx.clip();
+      ctx.strokeStyle = faNow === 'bse' ? 'rgba(255,255,255,0.03)' : 'rgba(186,230,253,0.075)';
+      ctx.lineWidth = 1;
+      for (var hx0 = -H; hx0 < W + H; hx0 += 14) {
+        ctx.beginPath(); ctx.moveTo(hx0, baseY + 14); ctx.lineTo(hx0 + 48, topY - 4); ctx.stroke();
       }
-      ctx.stroke();
+      ctx.restore();
 
-      // Metal segments
-      var metGrad = ctx.createLinearGradient(0, topY - tNomPx, 0, baseY);
-      if (fa === 'se') {
-        metGrad.addColorStop(0, '#d1d5db'); metGrad.addColorStop(0.5, '#7c828a'); metGrad.addColorStop(1, '#4b5563');
-      } else if (fa === 'bse') {
-        var bseCol = isDam ? '#d4d4d8' : '#a1a1aa';
-        metGrad.addColorStop(0, bseCol); metGrad.addColorStop(1, bseCol);
-      } else if (fa === 'obirch') {
-        metGrad.addColorStop(0, '#4c1d95'); metGrad.addColorStop(1, '#1e1b4b');
-      } else if (state.heatMode === 'thermal') {
-        metGrad.addColorStop(0, '#6d28d9'); metGrad.addColorStop(1, '#3b0764');
-      } else {
-        metGrad.addColorStop(0, '#f1f5f9'); metGrad.addColorStop(0.55, m.metal.color); metGrad.addColorStop(1, '#64748b');
-      }
-      ctx.fillStyle = metGrad;
-
-      if (isDam) {
-        // Planarized Dual-Damascene Cu fill with CMP dishing
-        ctx.beginPath();
-        ctx.moveTo(18, baseY);
-        ctx.lineTo(18, baseY - tNomPx);
-        ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, W - 18, baseY - tNomPx);
-        ctx.lineTo(W - 18, baseY);
-        ctx.closePath();
-        ctx.fill();
-        // SiCN dielectric cap
-        ctx.fillStyle = fa === 'se' ? '#9ca3af' : (fa === 'bse' ? '#3f3f46' : 'rgba(56,189,248,0.45)');
-        ctx.fillRect(14, baseY - tNomPx - 5, W - 28, 5);
-      } else {
-        ctx.fillRect(18, baseY - tNomPx, xL1 - 18, tNomPx);
-        ctx.fillRect(xL2, topY - tNomPx, xR1 - xL2, tNomPx);
-        ctx.fillRect(xR2, baseY - tNomPx, W - 18 - xR2, tNomPx);
-        ctx.fillStyle = hotCol;
-        ctx.beginPath();
-        ctx.moveTo(xL1 - tStepPx, baseY - tNomPx);
-        ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
-        ctx.lineTo(xL2, topY);
-        ctx.lineTo(xL1, baseY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(xR1, topY);
-        ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
-        ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
-        ctx.lineTo(xR2, baseY);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Via 2 Tungsten (W) plugs connecting down through oxide (true high-Z brightness in BSE)
-      var viaPlugXs = [150, 355, 385, 595];
-      viaPlugXs.forEach(function (vx) {
+      // High-Z W Via Plugs in oxide (brightest white in BSE Material)
+      [150, 355, 385, 595].forEach(function (vx) {
         var isSramVoid = (state.fullDieThinSites || []).indexOf('sram_via') >= 0 && vx === 355;
-        ctx.fillStyle = fa === 'bse' ? '#f8fafc' : (fa === 'se' ? '#b8c0cc' : (fa === 'obirch' ? '#3b0764' : '#64748b'));
-        ctx.fillRect(vx - 6, baseY, 12, 14);
+        ctx.fillStyle = faNow === 'bse' ? '#f8fafc' : (faNow === 'se' ? '#c2c8d2' : (faNow === 'obirch' ? '#3a3b45' : '#94a3b8'));
+        ctx.fillRect(vx - 5.5, baseY, 11, 13);
+        ctx.strokeStyle = faNow === 'bse' ? '#ffffff' : 'rgba(15,23,42,0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(vx - 5.5, baseY, 11, 13);
         if (isSramVoid) {
-          ctx.fillStyle = '#04060c';
-          ctx.beginPath(); ctx.ellipse(vx, baseY + 7, 3.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#030508';
+          ctx.beginPath(); ctx.ellipse(vx, baseY + 6.5, 3.2, 4.5, 0, 0, Math.PI * 2); ctx.fill();
         }
       });
 
-      // SE SEM topographic edge-effect brightness on M3->M2 oxide step walls & columnar grain boundaries
-      if (fa === 'se' && !isDam) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255,255,255,0.78)';
-        ctx.lineWidth = 2.4;
+      // Helper to sample continuous SiO2 interface & outward normal from x=18 to x=W-18
+      var xStart = 18, xEnd = W - 18;
+      var nPts = 220;
+      var basePts = [];
+      function oxideSurfaceY(x) {
+        if (isDam) return baseY;
+        if (x <= xL1) return baseY;
+        if (x < xL2) return baseY - ((x - xL1) / Math.max(1, slopePx)) * stepH;
+        if (x <= xR1) return topY;
+        if (x < xR2) return topY + ((x - xR1) / Math.max(1, slopePx)) * stepH;
+        return baseY;
+      }
+      // Build dense polyline along interface (with extra resolution on sloped walls)
+      var rawXs = [];
+      for (var ix = 0; ix <= nPts; ix += 1) {
+        rawXs.push(xStart + (ix / nPts) * (xEnd - xStart));
+      }
+      if (!isDam) {
+        [xL1 - 4, xL1 - 1, xL1, xL1 + 0.5, xL1 + slopePx * 0.3, xL2 - 0.5, xL2, xL2 + 1, xL2 + 4,
+         xR1 - 4, xR1 - 1, xR1, xR1 + 0.5, xR2 - slopePx * 0.3, xR2 - 0.5, xR2, xR2 + 1, xR2 + 4].forEach(function (xx) {
+          if (xx > xStart && xx < xEnd) rawXs.push(xx);
+        });
+      }
+      rawXs.sort(function (a, b) { return a - b; });
+      // Deduplicate closely spaced x values
+      var xs = [];
+      rawXs.forEach(function (xv) {
+        if (!xs.length || xv - xs[xs.length - 1] > 0.35) xs.push(xv);
+      });
+      for (var pi = 0; pi < xs.length; pi += 1) {
+        var bx = xs[pi];
+        var by = oxideSurfaceY(bx);
+        basePts.push({ x: bx, y: by, nx: 0, ny: -1, tLocal: tNomPx, tGhost: tNomPx, ratio: 1.0, onLeftSlope: false });
+      }
+      // Compute smoothed outward normals pointing upward/outward into metal
+      for (var ni = 0; ni < basePts.length; ni += 1) {
+        var p0 = basePts[Math.max(0, ni - 1)];
+        var p1 = basePts[Math.min(basePts.length - 1, ni + 1)];
+        var dx = p1.x - p0.x, dy = p1.y - p0.y;
+        var dl = Math.max(1e-4, Math.hypot(dx, dy));
+        // Left-hand normal of (+x) tangent points upward (-y)
+        basePts[ni].nx = dy / dl;
+        basePts[ni].ny = -dx / dl;
+      }
+      // Smooth normals lightly to avoid sharp self-intersection spikes
+      for (var pass = 0; pass < 2; pass += 1) {
+        var copyN = basePts.map(function (pt) { return { nx: pt.nx, ny: pt.ny }; });
+        for (var si = 1; si < basePts.length - 1; si += 1) {
+          var sx = copyN[si - 1].nx * 0.25 + copyN[si].nx * 0.5 + copyN[si + 1].nx * 0.25;
+          var sy = copyN[si - 1].ny * 0.25 + copyN[si].ny * 0.5 + copyN[si + 1].ny * 0.25;
+          var sl = Math.max(1e-4, Math.hypot(sx, sy));
+          basePts[si].nx = sx / sl;
+          basePts[si].ny = sy / sl;
+        }
+      }
+
+      // Compute physical PVD local thickness: bread-loafing crest (+6-8%), sidewall taper to tMinPx, bottom mousebite notch
+      var minWallIdx = -1;
+      var minWallT = 1e9;
+      var notchDepthMax = voidFrac > 0 ? Math.max(2.0, tMinPx * 0.55 + voidFrac * tNomPx * 0.42) : 0;
+
+      for (var ti = 0; ti < basePts.length; ti += 1) {
+        var pt = basePts[ti];
+        var tLocal = tNomPx;
+        if (!isDam) {
+          // Bread-loafing bulge at outer step crests (+6-8% above t_nom)
+          var dCrestL = Math.abs(pt.x - xL2);
+          var dCrestR = Math.abs(pt.x - xR1);
+          var bulge = (Math.exp(-(dCrestL * dCrestL) / 95) + Math.exp(-(dCrestR * dCrestR) / 95)) * tNomPx * 0.075;
+          tLocal += bulge;
+
+          // Left sloped wall taper -> pinch at lower third (s ≈ 0.30 from toe xL1)
+          if (pt.x > xL1 - 4 && pt.x < xL2 + 3) {
+            var sL = (pt.x - xL1) / Math.max(1, slopePx); // 0 at toe, 1 at crest
+            var pinchL = Math.exp(-Math.pow((sL - 0.30) / 0.38, 2));
+            tLocal = Math.min(tLocal, tNomPx - (tNomPx - tMinPx) * pinchL) + (sL > 0.72 ? bulge : 0);
+            pt.onLeftSlope = (sL >= 0.05 && sL <= 0.95);
+            if (pt.onLeftSlope && tLocal < minWallT) {
+              minWallT = tLocal;
+              minWallIdx = ti;
+            }
+          }
+          // Right sloped wall symmetric taper
+          if (pt.x > xR1 - 3 && pt.x < xR2 + 4) {
+            var sR = (xR2 - pt.x) / Math.max(1, slopePx); // 0 at toe, 1 at crest
+            var pinchR = Math.exp(-Math.pow((sR - 0.30) / 0.38, 2));
+            tLocal = Math.min(tLocal, tNomPx - (tNomPx - tMinPx) * pinchR) + (sR > 0.72 ? bulge : 0);
+          }
+          // Bottom inside corner concave mousebite / shadowing notch scaled by Base Void / Notch %
+          var dToeL = Math.abs(pt.x - (xL1 + 1.5));
+          var dToeR = Math.abs(pt.x - (xR2 - 1.5));
+          var notchL = Math.exp(-(dToeL * dToeL) / 38) * notchDepthMax;
+          var notchR = Math.exp(-(dToeR * dToeR) / 38) * (notchDepthMax * (state.faultType === 'em_drift' ? 1.0 : 0.45));
+          tLocal = Math.max(1.8, tLocal - notchL - notchR);
+        }
+        pt.tLocal = tLocal;
+        pt.ratio = tNomPx / Math.max(1.4, tLocal);
+        pt.ox = pt.x + pt.nx * tLocal;
+        pt.oy = pt.y + pt.ny * tLocal;
+        pt.gx = pt.x + pt.nx * tNomPx;
+        pt.gy = pt.y + pt.ny * tNomPx;
+      }
+
+      // Clamp outer contour Y so it stays comfortably inside canvas bounds
+      basePts.forEach(function (pt) {
+        pt.oy = Math.max(36, Math.min(baseY - 2, pt.oy));
+        pt.gy = Math.max(34, Math.min(baseY - 2, pt.gy));
+      });
+
+      // Fallback pinch index if step is ultra-steep
+      if (minWallIdx < 0 && !isDam) {
+        var targetX = xL1 + slopePx * 0.30;
+        var bestD = 1e9;
+        for (var fi = 0; fi < basePts.length; fi += 1) {
+          var df = Math.abs(basePts[fi].x - targetX);
+          if (df < bestD) { bestD = df; minWallIdx = fi; minWallT = basePts[fi].tLocal; }
+        }
+      }
+
+      // 3. Draw Continuous Al-1%Si Metallization Closed Polygon
+      function traceMetalPolygon() {
         ctx.beginPath();
-        ctx.moveTo(xL1, baseY); ctx.lineTo(xL2, topY);
-        ctx.moveTo(xR1, topY); ctx.lineTo(xR2, baseY);
+        if (isDam) {
+          ctx.moveTo(xStart, baseY);
+          ctx.lineTo(xStart, baseY - tNomPx);
+          ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, xEnd, baseY - tNomPx);
+          ctx.lineTo(xEnd, baseY);
+          ctx.closePath();
+          return;
+        }
+        ctx.moveTo(basePts[0].x, basePts[0].y);
+        for (var i1 = 0; i1 < basePts.length; i1 += 1) ctx.lineTo(basePts[i1].ox, basePts[i1].oy);
+        for (var i2 = basePts.length - 1; i2 >= 0; i2 -= 1) ctx.lineTo(basePts[i2].x, basePts[i2].y);
+        ctx.closePath();
+      }
+
+      var metGrad = ctx.createLinearGradient(0, topY - tNomPx - 4, 0, baseY);
+      if (faNow === 'se') {
+        metGrad.addColorStop(0, '#c8ced6');
+        metGrad.addColorStop(0.45, '#868d96');
+        metGrad.addColorStop(1, '#555b63');
+      } else if (faNow === 'bse') {
+        var bseFill = isDam ? '#d4d4d8' : '#b0b5bc';
+        metGrad.addColorStop(0, bseFill);
+        metGrad.addColorStop(1, bseFill);
+      } else if (faNow === 'obirch') {
+        metGrad.addColorStop(0, '#3a3c44');
+        metGrad.addColorStop(1, '#23252c');
+      } else {
+        // Authentic CAD Al-1%Si silver-gray metallic gradient
+        metGrad.addColorStop(0, '#c5cfd9');
+        metGrad.addColorStop(0.52, '#8a96a3');
+        metGrad.addColorStop(1, '#6e7b88');
+      }
+      ctx.fillStyle = metGrad;
+      traceMetalPolygon();
+      ctx.fill();
+
+      // 4. Columnar (or Bamboo) Grain Boundaries clipped inside continuous Al-1%Si polygon
+      ctx.save();
+      traceMetalPolygon();
+      ctx.clip();
+      var gSpacing = isBamboo ? 28 : 11;
+      ctx.strokeStyle = faNow === 'se' ? 'rgba(20,24,30,0.38)' : (faNow === 'bse' ? 'rgba(30,32,38,0.12)' : 'rgba(15,23,42,0.22)');
+      ctx.lineWidth = 1;
+      for (var gxIdx = 0; gxIdx < basePts.length; gxIdx += 1) {
+        var gpt = basePts[gxIdx];
+        if (Math.floor((gpt.x - xStart) / gSpacing) === Math.floor(((gxIdx > 0 ? basePts[gxIdx - 1].x : xStart - 1) - xStart) / gSpacing)) continue;
+        var gNx = isBamboo ? 0 : gpt.nx;
+        var gNy = isBamboo ? -1 : gpt.ny;
+        // Tilt grain lines sharply at step corners to show PVD grain tilt & stress concentration
+        if (!isBamboo && !isDam) {
+          var nearL = Math.abs(gpt.x - xL1) < 12 || Math.abs(gpt.x - xL2) < 12;
+          var nearR = Math.abs(gpt.x - xR1) < 12 || Math.abs(gpt.x - xR2) < 12;
+          if (nearL) { gNx = gpt.nx * 1.45 - 0.35; gNy = gpt.ny; }
+          else if (nearR) { gNx = gpt.nx * 1.45 + 0.35; gNy = gpt.ny; }
+          var gl = Math.max(1e-4, Math.hypot(gNx, gNy));
+          gNx /= gl; gNy /= gl;
+        }
+        ctx.beginPath();
+        ctx.moveTo(gpt.x, gpt.y);
+        ctx.lineTo(gpt.x + gNx * (gpt.tLocal + 6), gpt.y + gNy * (gpt.tLocal + 6));
         ctx.stroke();
-        // Columnar Al grain boundary striations
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        ctx.lineWidth = 1;
-        for (var gb = 34; gb < W - 26; gb += 19) {
-          var inTop = gb >= xL2 && gb <= xR1;
-          var gTop = inTop ? topY - tNomPx : baseY - tNomPx;
-          var gBot = inTop ? topY : baseY;
-          ctx.beginPath(); ctx.moveTo(gb, gTop); ctx.lineTo(gb + ((gb % 38 === 0) ? 2 : -2), gBot); ctx.stroke();
+      }
+
+      // 5. Current-Crowding Streamlines (7 smooth curves compressed inside thinned walls & void notch)
+      if (state.showStreamlines !== false && faNow !== 'bse') {
+        var nLines = 7;
+        for (var k = 0; k < nLines; k += 1) {
+          var frac = (k + 0.5) / nLines;
+          var segStart = 0;
+          while (segStart < basePts.length - 1) {
+            var pA = basePts[segStart];
+            var pB = basePts[segStart + 1];
+            var localRatio = Math.max(pA.ratio, pB.ratio);
+            var ax = pA.x + (pA.ox - pA.x) * frac;
+            var ay = pA.y + (pA.oy - pA.y) * frac;
+            var bx2 = pB.x + (pB.ox - pB.x) * frac;
+            var by2 = pB.y + (pB.oy - pB.y) * frac;
+            ctx.strokeStyle = faNow === 'se' ? 'rgba(255,255,255,0.22)' : crowdColor(localRatio);
+            ctx.lineWidth = localRatio > 1.8 ? 1.55 : 1.1;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(bx2, by2);
+            ctx.stroke();
+
+            // Animated current-flow dashes/pulses accelerating inside narrow cross-section (J = I/A)
+            if (faNow !== 'se' && (segStart % 8 === 0)) {
+              var localSpeed = 1.0 + (localRatio - 1.0) * 1.45;
+              var tAnim = ((flowPhase * localSpeed + k * 0.14 + segStart * 0.045) % 1.0);
+              if (tAnim < 0.22) {
+                var px2 = ax + (bx2 - ax) * (tAnim / 0.22);
+                var py2 = ay + (by2 - ay) * (tAnim / 0.22);
+                ctx.fillStyle = localRatio > 2.0 ? '#ffffff' : '#e0f2fe';
+                ctx.beginPath();
+                ctx.arc(px2, py2, localRatio > 1.9 ? 1.7 : 1.25, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+            segStart += 1;
+          }
+        }
+      }
+      ctx.restore();
+
+      // 6. Crisp continuous TiN ARC / Barrier Band (#d4a34a in CAD, brightest white in BSE)
+      var tinCol = m.linerShunted ? '#fb923c' : (faNow === 'bse' ? '#ffffff' : (faNow === 'se' ? '#b0b8c2' : (faNow === 'obirch' ? '#52545f' : '#d4a34a')));
+      ctx.strokeStyle = tinCol;
+      ctx.lineWidth = m.linerShunted ? 4.0 : 2.8;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (isDam) {
+        ctx.moveTo(xStart, baseY - tNomPx); ctx.lineTo(xStart, baseY); ctx.lineTo(xEnd, baseY); ctx.lineTo(xEnd, baseY - tNomPx);
+      } else {
+        ctx.moveTo(basePts[0].x, basePts[0].y);
+        for (var bi = 1; bi < basePts.length; bi += 1) ctx.lineTo(basePts[bi].x, basePts[bi].y);
+      }
+      ctx.stroke();
+
+      // 7. 100% Conformal Ghost Outline (dashed cyan reference tracing ideal t_nom surface)
+      if (!isDam && faNow === 'cad') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120, 220, 255, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(basePts[0].gx, basePts[0].gy);
+        for (var gi2 = 1; gi2 < basePts.length; gi2 += 1) ctx.lineTo(basePts[gi2].gx, basePts[gi2].gy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // 8. Dark Void Cavity at Bottom Inside Corner (Mousebite / Oxide-Metal Toe)
+      if (voidPctEff > 0 && !isDam) {
+        var toeX = state.faultType === 'em_drift' ? xR2 - 2.5 : xL1 + 1.5;
+        var vw = Math.max(3.5, Math.min(18, 3.5 + voidFrac * 16));
+        var vh = Math.max(3.0, Math.min(15, 3.0 + voidFrac * 13));
+        ctx.save();
+        ctx.fillStyle = faNow === 'se' ? '#050608' : '#03050a';
+        ctx.beginPath();
+        ctx.ellipse(toeX, baseY - vh * 0.42, vw * 0.55, vh * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (faNow === 'se') {
+          // Deep shadow interior + bright SE rim around void lip
+          ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
         }
         ctx.restore();
       }
 
-      // BSE Material atomic-number (Z) contrast legend
-      if (fa === 'bse') {
-        ctx.fillStyle = 'rgba(10,10,12,0.82)';
-        ctx.fillRect(W - 228, 30, 214, 18);
-        ctx.fillStyle = '#e5e7eb';
-        ctx.font = 'bold 9px ui-monospace, monospace';
-        ctx.fillText('BSE Z: W(74) > Cu(29) > Si(14) > Al(13) > SiO₂(11)', W - 222, 42);
+      // 9. Crisp Outer Surface Stroke (bright white SE edge-effect on top corners in SE SEM mode)
+      ctx.strokeStyle = faNow === 'se' ? 'rgba(255,255,255,0.94)' : (faNow === 'bse' ? 'rgba(255,255,255,0.28)' : 'rgba(226,232,240,0.68)');
+      ctx.lineWidth = faNow === 'se' ? 2.1 : 1.15;
+      ctx.beginPath();
+      if (isDam) {
+        ctx.moveTo(xStart, baseY - tNomPx);
+        ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, xEnd, baseY - tNomPx);
+      } else {
+        ctx.moveTo(basePts[0].ox, basePts[0].oy);
+        for (var oi = 1; oi < basePts.length; oi += 1) ctx.lineTo(basePts[oi].ox, basePts[oi].oy);
       }
+      ctx.stroke();
 
-      // OBIRCH / IR localized Gaussian thermal-spot overlay centered on highest I²R bottleneck
-      if (fa === 'obirch') {
+      // 10. OBIRCH / IR Localized Hotspot Glow strictly centered on pinched step wall & base void
+      if (faNow === 'obirch') {
         var fdNow = (typeof Data.computeFullDieModel === 'function') ? Data.computeFullDieModel(state, m) : null;
         var worstId = (fdNow && fdNow.worstStage) ? fdNow.worstStage.id : 'trunk_step';
-        var hx = isDam ? W * 0.5 : xL1;
-        var hy = isDam ? baseY - tNomPx * 0.5 : (baseY + topY) * 0.5;
-        if (worstId === 'pad_neck') { hx = 105; hy = baseY - tNomPx * 0.5; }
-        else if (worstId === 'sram_via') { hx = 355; hy = baseY + 6; }
-        else if (worstId === 'logic_m2') { hx = 370; hy = topY - tNomPx * 0.5; }
-        else if (worstId === 'output_m1') { hx = 595; hy = baseY - tNomPx * 0.4; }
-        else if (worstId === 'trunk_step') { hx = xL1; hy = (baseY + topY) * 0.5; }
-        var pwrRatio = fdNow ? Math.max(0.5, fdNow.maxDT / 18) : m.jRatio;
-        var rad = 34 + Math.min(92, pwrRatio * 26);
-        var og = ctx.createRadialGradient(hx, hy, 3, hx, hy, rad);
-        og.addColorStop(0, 'rgba(255,255,220,0.96)');
-        og.addColorStop(0.22, 'rgba(251,146,60,0.80)');
-        og.addColorStop(0.55, 'rgba(190,18,60,0.38)');
-        og.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = og;
-        ctx.fillRect(hx - rad, hy - rad, rad * 2, rad * 2);
-        ctx.strokeStyle = 'rgba(253,224,71,0.75)';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(hx, hy, 12, 0, Math.PI * 2); ctx.stroke();
+        var pinchPt = (minWallIdx >= 0 && basePts[minWallIdx]) ? basePts[minWallIdx] : { x: xL1, y: (baseY + topY) * 0.5, ox: xL1 - 4, oy: (baseY + topY) * 0.5 };
+        var hotX = (pinchPt.x + pinchPt.ox) * 0.5;
+        var hotY = (pinchPt.y + pinchPt.oy) * 0.5;
+        if (worstId === 'sram_via') { hotX = 355; hotY = baseY + 6; }
+        else if (worstId === 'pad_neck') { hotX = 105; hotY = baseY - tNomPx * 0.5; }
+        else if (worstId === 'output_m1') { hotX = 595; hotY = baseY - tNomPx * 0.45; }
+        var pwrScale = Math.max(0.6, Math.min(2.4, m.jRatio || 1.2));
+        var hRad = 32 + pwrScale * 34;
+        var obGrad = ctx.createRadialGradient(hotX, hotY, 2, hotX, hotY, hRad);
+        obGrad.addColorStop(0, 'rgba(255,255,220,0.96)');
+        obGrad.addColorStop(0.22, 'rgba(251,146,60,0.82)');
+        obGrad.addColorStop(0.55, 'rgba(220,38,38,0.38)');
+        obGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = obGrad;
+        ctx.fillRect(hotX - hRad, hotY - hRad, hRad * 2, hRad * 2);
+        ctx.strokeStyle = 'rgba(253,224,71,0.82)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.arc(hotX, hotY, 11, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = '#fef08a';
         ctx.font = 'bold 9px ui-monospace, monospace';
-        ctx.fillText('PEAK I²R: ' + worstId.toUpperCase(), Math.max(12, Math.min(W - 140, hx + 14)), Math.max(46, hy - 8));
+        ctx.fillText('OBIRCH PEAK: ' + worstId.toUpperCase(), Math.max(12, Math.min(W - 148, hotX + 14)), Math.max(46, hotY - 8));
       }
 
-      // Live 3D Cut-plane vertical slice marker (synced to Cut slider)
+      // 11. Live 3D Cut-plane vertical slice marker
       var cutFrac = Math.max(0.22, Math.min(1.0, (state.cutPct != null ? state.cutPct : 100) / 100));
       if (cutFrac < 0.99) {
         var cutX = 24 + cutFrac * (W - 48);
         ctx.save();
-        ctx.strokeStyle = 'rgba(34,211,238,0.82)';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(34,211,238,0.75)';
+        ctx.lineWidth = 1.3;
         ctx.setLineDash([4, 3]);
-        ctx.beginPath(); ctx.moveTo(cutX, 32); ctx.lineTo(cutX, baseY + 26); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cutX, 34); ctx.lineTo(cutX, baseY + 26); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#22d3ee';
         ctx.font = 'bold 9px ui-monospace, monospace';
-        ctx.fillText('CUT ' + Math.round(state.cutPct) + '%', Math.max(8, cutX - 24), 42);
+        ctx.fillText('CUT ' + Math.round(state.cutPct) + '%', Math.max(8, cutX - 24), 44);
         ctx.restore();
       }
 
-      // Secondary-electron bright edge highlight
-      ctx.strokeStyle = fa === 'se' ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.58)';
-      ctx.lineWidth = fa === 'se' ? 1.8 : 1.2;
-      ctx.beginPath();
-      if (isDam) {
-        ctx.moveTo(18, baseY - tNomPx);
-        ctx.quadraticCurveTo(W * 0.5, baseY - tNomPx + 7, W - 18, baseY - tNomPx);
-      } else {
-        ctx.moveTo(18, baseY - tNomPx);
-        ctx.lineTo(xL1 - tStepPx, baseY - tNomPx);
-        ctx.lineTo(xL2 - tStepPx * 0.25, topY - tNomPx);
-        ctx.lineTo(xR1 + tStepPx * 0.25, topY - tNomPx);
-        ctx.lineTo(xR2 + tStepPx, baseY - tNomPx);
-        ctx.lineTo(W - 18, baseY - tNomPx);
-      }
-      ctx.stroke();
-
-      // Effective void / EM drift notch & micro-void grain rim
-      if (m.effectiveVoidPct > 6) {
-        var vX = state.faultType === 'em_drift' ? xR1 + 2 : xL1 - Math.max(4, tStepPx * 0.8);
-        var vW = Math.max(4, tStepPx * (m.effectiveVoidPct / 70));
-        ctx.fillStyle = '#04060c';
-        ctx.fillRect(vX, baseY - 22, vW, 18);
-        if (fa === 'se') {
-          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(vX, baseY - 22, vW, 18);
-        }
-      }
-
-      // Oxide step angle arc (α) annotation on left step corner
+      // 12. Oxide step angle arc (α)
       if (!isDam) {
-        ctx.strokeStyle = 'rgba(34,211,238,0.85)';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(56,189,248,0.8)';
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.arc(xL1, baseY, 20, -ang, 0);
+        ctx.arc(xL1, baseY, 19, -ang, 0);
         ctx.stroke();
-        ctx.fillStyle = '#67e8f9';
+        ctx.fillStyle = '#7dd3fc';
         ctx.font = 'bold 9.5px ui-monospace, monospace';
-        ctx.fillText('α=' + Math.round(state.stepAngleDeg) + '°', xL1 + 22, baseY - 6);
+        ctx.fillText('α=' + Math.round(angDeg) + '°', xL1 + 21, baseY - 5);
       }
 
-      // Authentic SE SEM deterministic grain speckles & raster scanlines
-      var lineStep = fa === 'se' ? 2 : 3;
-      ctx.fillStyle = fa === 'se' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.022)';
+      // 13. TiN ARC / Barrier callout leader anchored directly to the golden band
+      var leadX = Math.min(xEnd - 24, xR2 + 38);
+      var leadY = oxideSurfaceY(leadX);
+      ctx.strokeStyle = faNow === 'bse' ? '#ffffff' : '#d4a34a';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(leadX, leadY);
+      ctx.lineTo(leadX + 12, topY - tNomPx - 8);
+      ctx.lineTo(leadX + 24, topY - tNomPx - 8);
+      ctx.stroke();
+      ctx.fillStyle = faNow === 'bse' ? '#ffffff' : '#d4a34a';
+      ctx.beginPath(); ctx.arc(leadX, leadY, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.font = 'bold 9.5px ui-monospace, monospace';
+      ctx.fillText(m.metal.linerName || 'TiN ARC / Barrier', Math.min(W - 122, leadX + 26), topY - tNomPx - 5);
+
+      // 14. BSE Z-contrast legend & SE SEM micro-grain raster noise
+      if (faNow === 'bse') {
+        ctx.fillStyle = 'rgba(9,9,11,0.86)';
+        ctx.fillRect(W - 236, 30, 222, 18);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.fillText('BSE Z: W/TiN > Cu(29) > Al(13) > Si(14) > SiO₂', W - 230, 42);
+      }
+      var lineStep = faNow === 'se' ? 2 : 4;
+      ctx.fillStyle = faNow === 'se' ? 'rgba(255,255,255,0.055)' : 'rgba(255,255,255,0.015)';
       for (var sy = 0; sy < H; sy += lineStep) ctx.fillRect(0, sy, W, 1);
-      if (fa === 'se') {
-        for (var gi = 0; gi < 260; gi += 1) {
+      if (faNow === 'se') {
+        for (var gi = 0; gi < 320; gi += 1) {
           var gx = ((gi * 197 + 31) % W);
           var gy = ((gi * 131 + 17) % H);
-          ctx.fillStyle = (gi % 2 === 0) ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.16)';
-          ctx.fillRect(gx, gy, 1.5, 1.5);
+          ctx.fillStyle = (gi % 2 === 0) ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.18)';
+          ctx.fillRect(gx, gy, 1.4, 1.4);
         }
       }
 
-      // Soft micrograph radial vignette
-      var vig = ctx.createRadialGradient(W * 0.5, H * 0.5, H * 0.45, W * 0.5, H * 0.5, W * 0.62);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(2,6,23,0.48)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, W, H);
-
-      // Virtual draggable measurement calipers (MIL-STD-883 TM 2018 Class S/B)
-      var calPassTh = state.caliperClass === 'B' ? 40 : 50;
-      var calMargTh = state.caliperClass === 'B' ? 25 : 30;
+      // 15. On-Geometry CAD-Style MIL-STD-883 TM 2018 Dimension Calipers
+      function drawArrowHead(ax, ay, ux, uy, sz) {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - ux * sz - uy * sz * 0.45, ay - uy * sz + ux * sz * 0.45);
+        ctx.lineTo(ax - ux * sz + uy * sz * 0.45, ay - uy * sz - ux * sz * 0.45);
+        ctx.closePath();
+        ctx.fill();
+      }
       if (state.showCalipers) {
-        var cal = state.calipers;
-        var nomPx = Math.max(1, Math.abs(cal.nomBot - cal.nomTop));
-        var stpPx = Math.max(1, Math.abs(cal.stepR - cal.stepL));
-        var measPct = (stpPx / nomPx) * 100;
-        var calVerdict = measPct >= calPassTh ? 'PASS' : (measPct >= calMargTh ? 'MARGINAL' : 'REJECT');
-        var calCol = calVerdict === 'PASS' ? '#34d399' : (calVerdict === 'MARGINAL' ? '#fbbf24' : '#fb7185');
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(40, cal.nomTop); ctx.lineTo(135, cal.nomTop); ctx.moveTo(40, cal.nomBot); ctx.lineTo(135, cal.nomBot); ctx.stroke();
-        ctx.strokeStyle = '#fde047';
-        ctx.beginPath(); ctx.moveTo(cal.stepL, 58); ctx.lineTo(cal.stepL, 160); ctx.moveTo(cal.stepR, 58); ctx.lineTo(cal.stepR, 160); ctx.stroke();
-        ctx.fillStyle = 'rgba(2,6,23,0.92)';
-        ctx.fillRect(14, 6, 405, 18);
-        ctx.fillStyle = calCol;
+        // Nominal vertical caliper on flat upper terrace
+        var nomX = (xL2 + xR1) * 0.5;
+        var nomBot = isDam ? baseY : topY;
+        var nomTop = nomBot - tNomPx;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = '#38bdf8';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(nomX - 10, nomTop); ctx.lineTo(nomX + 10, nomTop);
+        ctx.moveTo(nomX - 10, nomBot); ctx.lineTo(nomX + 10, nomBot);
+        ctx.moveTo(nomX, nomTop); ctx.lineTo(nomX, nomBot);
+        ctx.stroke();
+        drawArrowHead(nomX, nomTop, 0, -1, 5);
+        drawArrowHead(nomX, nomBot, 0, 1, 5);
         ctx.font = 'bold 9.5px ui-monospace, monospace';
-        ctx.fillText('CALIPER [Class ' + (state.caliperClass || 'S') + ']: ' + stpPx.toFixed(0) + ' / ' + nomPx.toFixed(0) + 'px = ' + measPct.toFixed(0) + '% · TM 2018: ' + calVerdict + (state.caliperLog.length ? ' (Log:' + state.caliperLog.length + ')' : ''), 20, 18);
+        ctx.fillText('t_nom = ' + (state.thickUm || 0.9).toFixed(2) + ' µm', nomX + 12, (nomTop + nomBot) * 0.5 + 3);
+
+        // Perpendicular minimum-wall caliper at exact thinnest pinch point on left oxide slope
+        if (!isDam && minWallIdx >= 0 && basePts[minWallIdx]) {
+          var pp = basePts[minWallIdx];
+          var covNow = Math.round((state.stepCovPct != null ? state.stepCovPct : 36));
+          var cCol = covNow >= calPassTh ? '#34d399' : (covNow >= calMargTh ? '#fbbf24' : '#ef4444');
+          var tUmMin = (state.thickUm || 0.9) * (covNow / 100);
+          ctx.strokeStyle = cCol;
+          ctx.fillStyle = cCol;
+          ctx.lineWidth = 1.5;
+          var wx = -pp.ny, wy = pp.nx; // witness tangent along oxide wall
+          ctx.beginPath();
+          ctx.moveTo(pp.x - wx * 7, pp.y - wy * 7); ctx.lineTo(pp.x + wx * 7, pp.y + wy * 7);
+          ctx.moveTo(pp.ox - wx * 7, pp.oy - wy * 7); ctx.lineTo(pp.ox + wx * 7, pp.oy + wy * 7);
+          ctx.moveTo(pp.x, pp.y); ctx.lineTo(pp.ox, pp.oy);
+          ctx.stroke();
+          drawArrowHead(pp.x, pp.y, -pp.nx, -pp.ny, 4.5);
+          drawArrowHead(pp.ox, pp.oy, pp.nx, pp.ny, 4.5);
+          var lblX = Math.max(12, Math.min(pp.ox - 122, 118));
+          var lblY = Math.max(46, Math.min(baseY - 16, pp.oy - 6));
+          ctx.fillStyle = 'rgba(2,6,23,0.88)';
+          ctx.fillRect(lblX - 3, lblY - 10, 128, 14);
+          ctx.fillStyle = cCol;
+          ctx.fillText('t_min=' + tUmMin.toFixed(2) + 'µm (' + covNow + '%)', lblX, lblY);
+        }
       }
 
-      // Open-Circuit failure flag when EM age reaches 100% and line is not Blech-immortal
+      // Open-Circuit failure banner
       var isOpenCkt = (state.emAgePct >= 100) && !(m.blech && m.blech.immortal);
       if (isOpenCkt) {
         ctx.fillStyle = 'rgba(159,18,57,0.92)';
@@ -1531,26 +1777,29 @@
         ctx.fillText('⚠ EM OPEN-CIRCUIT FAILURE', W * 0.5 - 92, 63);
       }
 
-      // Dimension annotations & mode label
+      // Header, labels & zoom-calibrated scale bar
       var zm = state.faZoom || 1;
+      var hotCol = (GL && GL.heatColor) ? GL.heatColor(m.jRatio, state.heatMode) : (m.overallStatus === 'PASS' ? '#34d399' : '#fb7185');
+      if (faNow === 'se') hotCol = '#e2e8f0';
+      else if (faNow === 'bse') hotCol = '#f8fafc';
+      else if (faNow === 'obirch') hotCol = '#fde047';
+
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.font = 'bold 10.5px ui-monospace, monospace';
       ctx.fillText('Si Bulk', 16, 180);
-      ctx.fillText(isDam ? 'Dual-Damascene Cu (CMP + SiCN Cap)' : ('SiO₂ Oxide Step (α = ' + Math.round(state.stepAngleDeg) + '°)'), isDam ? 255 : 282, isDam ? 168 : 122);
-      ctx.fillText('t_nom = ' + state.thickUm.toFixed(2) + ' µm', 36, baseY - tNomPx - 8);
+      ctx.fillText(isDam ? 'Dual-Damascene Cu (CMP)' : ('SiO₂ Step (α = ' + Math.round(angDeg) + '°)'), isDam ? 275 : 300, isDam ? 168 : 124);
+      ctx.fillText('t_nom = ' + (state.thickUm || 0.9).toFixed(2) + ' µm', 34, baseY - tNomPx - 8);
       ctx.fillStyle = hotCol;
-      var topLine = '[' + fa.toUpperCase() + ' ' + zm + '×]  t_step = ' + m.tStepUm.toFixed(2) + ' µm (' + Math.round(state.stepCovPct) + '%)  ·  Peak J = ' + m.jPeakMA.toFixed(2) + ' MA/cm²  ·  Void ' + Math.round(m.effectiveVoidPct) + '%';
-      ctx.fillText(topLine, state.showCalipers ? 426 : 96, 24);
+      var topLine = '[' + faNow.toUpperCase() + ' ' + zm + '×]  t_min = ' + m.tStepUm.toFixed(2) + ' µm (' + Math.round(state.stepCovPct) + '%)  ·  Peak J = ' + m.jPeakMA.toFixed(2) + ' MA/cm²  ·  Void ' + Math.round(voidPctEff) + '%  ·  ' + (isBamboo ? 'Bamboo' : 'Columnar');
+      ctx.fillText(topLine, 16, 18);
       if (state.polishBevelDeg > 0) {
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% error)', 225, 42);
+        ctx.fillText('Bevel θ=' + Math.round(state.polishBevelDeg) + '° → t_app=' + m.tApparentUm.toFixed(2) + ' µm (+' + m.bevelErrorPct.toFixed(1) + '% err)', 210, 36);
       }
-      ctx.fillStyle = '#d49a35';
-      ctx.fillText(m.metal.linerName, 560, baseY - tNomPx - 8);
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('TM 2018 Class ' + (state.caliperClass || 'S') + ': ≥' + calPassTh + '% Pass · ' + calMargTh + '–' + (calPassTh - 1) + '% Marginal · <' + calMargTh + '% Reject', 235, 180);
+      ctx.font = 'bold 9.5px ui-monospace, monospace';
+      ctx.fillText('TM 2018 Class ' + (state.caliperClass || 'S') + ': ≥' + calPassTh + '% Pass · ' + calMargTh + '–' + (calPassTh - 1) + '% Marginal · <' + calMargTh + '% Reject', 220, 180);
 
-      // Calibrated live µm scale bar synced to FA zoom (bottom-right)
       var barUm = zm >= 4 ? '0.25 µm' : (zm >= 2 ? '0.50 µm' : '1.0 µm');
       var sbX = W - 82, sbY = 182, sbW = 54;
       ctx.strokeStyle = '#e2e8f0';
@@ -2881,6 +3130,10 @@
       if (glRenderer) {
         glRenderer.render(state, m, cam, dt);
         drawHudOverlay(m);
+      }
+      if (state.playing !== false && state.showStreamlines !== false && state.viewMode !== 'sem' && state.faMode !== 'bse') {
+        state._csFlowPhase = ((state._csFlowPhase || 0) + dt * 0.48) % 1.0;
+        drawCrossSection(m);
       }
       root.requestAnimationFrame(frame);
     }
