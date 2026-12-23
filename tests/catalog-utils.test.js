@@ -378,11 +378,13 @@ test('sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shel
   assert.match(pagesYml, /OPTIONAL_APP_ASSETS/);
 
   const SiteShell = require(path.join(rootDir, 'DLA MilSpec Finder_files', 'site-shell.js'));
-  assert.equal(SiteShell.SITE_APPS.length, 8);
+  assert.equal(SiteShell.SITE_APPS.length, 9);
   assert.equal(SiteShell.resolveHref('./', 'DLA MilSpec Finder.html#tab=tools'), './DLA%20MilSpec%20Finder.html#tab=tools');
   assert.equal(SiteShell.resolveHref('..', 'lessons-learned.html'), '../lessons-learned.html');
   const hits = SiteShell.filterQuickJumpItems('wire-bond', './');
   assert.ok(hits.some((h) => h.id === 'wirebond-3d'));
+  const cdHits = SiteShell.filterQuickJumpItems('current density', './');
+  assert.ok(cdHits.some((h) => h.id === 'current-density-3d'));
   const tabHits = SiteShell.filterQuickJumpItems('bom validator', './');
   assert.ok(tabHits.some((h) => h.id === 'tab-bomval'));
 });

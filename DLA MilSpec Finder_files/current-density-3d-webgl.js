@@ -170,20 +170,124 @@
     return { map: makeCanvasTex(c, true, 2, 2), bumpMap: makeCanvasTex(b, false, 2, 2) };
   }
 
-  function createMetalGrainBump() {
-    var b = document.createElement('canvas'); b.width = 256; b.height = 256;
-    var bg = b.getContext('2d');
-    if (!bg) return null;
+  function createAlGrainPBR() {
+    var sz = 256;
     var r = seededRand(404);
-    bg.fillStyle = '#808080'; bg.fillRect(0, 0, 256, 256);
-    // Polycrystalline sputtered grain cell patches
-    for (var i = 0; i < 900; i += 1) {
-      var x = r() * 256, y = r() * 256, w = 4 + r() * 14, h = 4 + r() * 14;
-      var v = Math.floor(92 + r() * 72);
-      bg.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.35)';
-      bg.fillRect(x, y, w, h);
+    var nSeeds = 48;
+    var sx = new Float32Array(nSeeds);
+    var sy = new Float32Array(nSeeds);
+    var sv = new Float32Array(nSeeds);
+    for (var i = 0; i < nSeeds; i += 1) {
+      sx[i] = r() * sz;
+      sy[i] = r() * sz;
+      sv[i] = 0.25 + r() * 0.7;
     }
-    return makeCanvasTex(b, false, 2, 1);
+    var hField = new Float32Array(sz * sz);
+    for (var y = 0; y < sz; y += 1) {
+      for (var x = 0; x < sz; x += 1) {
+        var d1 = 1e9, d2 = 1e9, gVal = 0.5;
+        for (var k = 0; k < nSeeds; k += 1) {
+          var dx = Math.abs(x - sx[k]);
+          if (dx > sz * 0.5) dx = sz - dx;
+          var dy = Math.abs(y - sy[k]);
+          if (dy > sz * 0.5) dy = sz - dy;
+          var d = Math.sqrt(dx * dx + dy * dy);
+          if (d < d1) { d2 = d1; d1 = d; gVal = sv[k]; }
+          else if (d < d2) { d2 = d; }
+        }
+        var edge = Math.min(1, (d2 - d1) / 3.5);
+        // Grain interior variation + sharp dark grain boundary groove
+        hField[y * sz + x] = (0.35 + 0.45 * gVal) * (0.28 + 0.72 * edge);
+      }
+    }
+    var bc = document.createElement('canvas'); bc.width = sz; bc.height = sz;
+    var nc = document.createElement('canvas'); nc.width = sz; nc.height = sz;
+    var rc = document.createElement('canvas'); rc.width = sz; rc.height = sz;
+    var bg = bc.getContext('2d'), ng = nc.getContext('2d'), rg = rc.getContext('2d');
+    if (!bg || !ng || !rg) return { bumpMap: null, normalMap: null, roughnessMap: null };
+    var bImg = bg.createImageData(sz, sz);
+    var nImg = ng.createImageData(sz, sz);
+    var rImg = rg.createImageData(sz, sz);
+    for (var yy = 0; yy < sz; yy += 1) {
+      var ym = (yy - 1 + sz) % sz, yp = (yy + 1) % sz;
+      for (var xx = 0; xx < sz; xx += 1) {
+        var xm = (xx - 1 + sz) % sz, xp = (xx + 1) % sz;
+        var idx = yy * sz + xx;
+        var p = idx * 4;
+        var hv = Math.max(0, Math.min(255, Math.round(hField[idx] * 255)));
+        bImg.data[p] = hv; bImg.data[p + 1] = hv; bImg.data[p + 2] = hv; bImg.data[p + 3] = 255;
+
+        // Tangent-space normal from height gradient
+        var gx = (hField[yy * sz + xp] - hField[yy * sz + xm]) * 2.8;
+        var gy = (hField[yp * sz + xx] - hField[ym * sz + xx]) * 2.8;
+        var gz = 1.0;
+        var invL = 1 / Math.sqrt(gx * gx + gy * gy + gz * gz);
+        nImg.data[p] = Math.round((-gx * invL * 0.5 + 0.5) * 255);
+        nImg.data[p + 1] = Math.round((-gy * invL * 0.5 + 0.5) * 255);
+        nImg.data[p + 2] = Math.round((gz * invL * 0.5 + 0.5) * 255);
+        nImg.data[p + 3] = 255;
+
+        // Roughness: grain boundaries rougher (brighter), crystal facets smoother (darker)
+        var rv = Math.max(38, Math.min(220, Math.round((1.0 - hField[idx] * 0.68) * 190)));
+        rImg.data[p] = rv; rImg.data[p + 1] = rv; rImg.data[p + 2] = rv; rImg.data[p + 3] = 255;
+      }
+    }
+    bg.putImageData(bImg, 0, 0);
+    ng.putImageData(nImg, 0, 0);
+    rg.putImageData(rImg, 0, 0);
+    return {
+      bumpMap: makeCanvasTex(bc, false, 3, 2),
+      normalMap: makeCanvasTex(nc, false, 3, 2),
+      roughnessMap: makeCanvasTex(rc, false, 3, 2)
+    };
+  }
+
+  function createMetalGrainBump() {
+    return createAlGrainPBR().bumpMap;
+  }
+
+  function createSeSemMaterial(baseGray, rimBoost) {
+    if (!THREE.ShaderMaterial) return new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.72, metalness: 0.25 });
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: baseGray != null ? baseGray : 0.28 },
+        uRim: { value: rimBoost != null ? rimBoost : 0.85 }
+      },
+      vertexShader: [
+        'varying vec3 vNormal;',
+        'varying vec3 vViewPos;',
+        'varying vec3 vWorldPos;',
+        'void main() {',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vWorldPos = wp.xyz;',
+        '  vec4 mv = viewMatrix * wp;',
+        '  vViewPos = -mv.xyz;',
+        '  vNormal = normalize(normalMatrix * normal);',
+        '  gl_Position = projectionMatrix * mv;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uBase;',
+        'uniform float uRim;',
+        'varying vec3 vNormal;',
+        'varying vec3 vViewPos;',
+        'varying vec3 vWorldPos;',
+        'float hash(vec2 p) {',
+        '  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);',
+        '}',
+        'void main() {',
+        '  vec3 N = normalize(vNormal);',
+        '  vec3 V = normalize(vViewPos);',
+        '  float ndv = abs(dot(N, V));',
+        '  float fres = pow(1.0 - ndv, 2.2);',
+        '  float top = smoothstep(-0.3, 0.9, N.y);',
+        '  float scan = 0.94 + 0.06 * sin(vWorldPos.z * 9.5);',
+        '  float grain = (hash(floor(vWorldPos.xz * 7.5 + vWorldPos.y * 5.0)) - 0.5) * 0.09;',
+        '  float lum = clamp((uBase * (0.65 + 0.35 * top) + uRim * fres + grain) * scan, 0.03, 0.98);',
+        '  gl_FragColor = vec4(vec3(lum), 1.0);',
+        '}'
+      ].join('\n')
+    });
   }
 
   function createDieTopTexture() {
@@ -243,6 +347,7 @@
     renderer.setSize(W, H, false);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.localClippingEnabled = true;
     if (THREE.ACESFilmicToneMapping) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
@@ -287,7 +392,8 @@
     var cerPBR = createCeramicPBR();
     var goldPBR = createBrushedGoldPBR();
     var epoxyPBR = createEpoxyPBR();
-    var grainBump = createMetalGrainBump();
+    var alGrainPBR = createAlGrainPBR();
+    var grainBump = alGrainPBR.bumpMap;
     var layerOrder = ['pkg', 'substrate', 'sti', 'poly', 'ild0', 'm1', 'via1', 'm2', 'via2', 'm3', 'passivation', 'bondwire'];
     var baseY = {
       pkg: -38,
@@ -349,22 +455,71 @@
       return m;
     }
 
-    // Continuous conformal ribbon extruded along Z for realistic sloped oxide-step coverage!
-    function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
+    // Trapezoidal RIE plasma-etch trace (~84° sidewall slope + subtle top bevel)
+    function trapezoidBar(parent, sx, sy, sz, x, y, z, mat, cast, recv) {
+      var inset = Math.min(sz * 0.14, sy * 0.105); // ~84 deg sidewall
       var s = new THREE.Shape();
-      // Top surface left -> climb -> crown -> descend -> right
+      s.moveTo(-sz * 0.5, -sy * 0.5);
+      s.lineTo(sz * 0.5, -sy * 0.5);
+      s.lineTo(sz * 0.5 - inset, sy * 0.5);
+      s.lineTo(-sz * 0.5 + inset, sy * 0.5);
+      s.closePath();
+      var g = new THREE.ExtrudeGeometry(s, { depth: sx, bevelEnabled: true, bevelThickness: Math.min(0.18, sy * 0.06), bevelSize: Math.min(0.12, sy * 0.04), bevelSegments: 1 });
+      g.translate(0, 0, -sx * 0.5);
+      g.rotateY(Math.PI * 0.5);
+      var m = new THREE.Mesh(g, mat);
+      m.position.set(x, y, z);
+      m.castShadow = Boolean(cast);
+      m.receiveShadow = recv !== false;
+      parent.add(m);
+      return m;
+    }
+
+    // Thin-film metallization sandwich: Ti/TiW bottom barrier + Al-1%Si body + TiN ARC top cap
+    function sandwichedTrace(parent, sx, sy, sz, x, y, z, matMetal, matBarrier, matArc, cast, recv) {
+      var barH = Math.max(0.16, sy * 0.095);
+      var arcH = Math.max(0.16, sy * 0.095);
+      var coreH = Math.max(0.35, sy - barH - arcH);
+      trapezoidBar(parent, sx, coreH, sz, x, y, z, matMetal, cast, recv);
+      box(parent, sx, barH, sz, x, y - coreH * 0.5 - barH * 0.5, z, matBarrier, false, recv);
+      box(parent, sx, arcH, Math.max(0.3, sz - coreH * 0.18), x, y + coreH * 0.5 + arcH * 0.5, z, matArc, false, recv);
+    }
+
+    // True conformal PVD step coverage profile (MIL-STD-883 TM 2018):
+    // Includes bread-loafing overhang at top outer corners, sharp sidewall thinning to tStep,
+    // and re-entrant micro-crack / keyholing notch at the bottom inner corners.
+    function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
+      var cov = Math.max(0.08, Math.min(1.0, tStep / Math.max(0.01, tNom)));
+      var breadBulge = (1.0 - cov) * tNom * 0.36; // Sputtered PVD overhang on outer corner
+      var notchDepth = (1.0 - cov) * Math.min(stepH * 0.32, tNom * 0.65);
+      var s = new THREE.Shape();
+      // Top surface left -> re-entrant dip -> bread-loaf bulge -> crown -> right
       s.moveTo(xL, tNom);
-      s.lineTo(-stepHalfW - slopeW, tNom);
-      s.lineTo(-stepHalfW, stepH + tNom);
-      s.lineTo(stepHalfW, stepH + tNom);
-      s.lineTo(stepHalfW + slopeW, tNom);
+      s.lineTo(-stepHalfW - slopeW - tStep * 0.65, tNom);
+      s.quadraticCurveTo(
+        -stepHalfW - slopeW - tStep * 0.12, tNom - notchDepth * 0.55,
+        -stepHalfW - slopeW + tStep * 0.1, tNom + Math.min(stepH * 0.25, tStep * 0.6)
+      );
+      s.quadraticCurveTo(
+        -stepHalfW - breadBulge * 0.85, stepH + tNom + breadBulge,
+        -stepHalfW + breadBulge * 0.25, stepH + tNom + breadBulge * 0.35
+      );
+      s.lineTo(stepHalfW - breadBulge * 0.25, stepH + tNom + breadBulge * 0.35);
+      s.quadraticCurveTo(
+        stepHalfW + breadBulge * 0.85, stepH + tNom + breadBulge,
+        stepHalfW + slopeW - tStep * 0.1, tNom + Math.min(stepH * 0.25, tStep * 0.6)
+      );
+      s.quadraticCurveTo(
+        stepHalfW + slopeW + tStep * 0.12, tNom - notchDepth * 0.55,
+        stepHalfW + slopeW + tStep * 0.65, tNom
+      );
       s.lineTo(xR, tNom);
-      // Bottom surface right -> descend -> inner crown -> climb -> left
+      // Bottom surface following underlying steep SiO2 step
       s.lineTo(xR, 0);
-      s.lineTo(stepHalfW + slopeW - tStep * 0.15, 0);
-      s.lineTo(stepHalfW - tStep * 0.15, stepH);
-      s.lineTo(-stepHalfW + tStep * 0.15, stepH);
-      s.lineTo(-stepHalfW - slopeW + tStep * 0.15, 0);
+      s.lineTo(stepHalfW + slopeW, 0);
+      s.lineTo(stepHalfW, stepH);
+      s.lineTo(-stepHalfW, stepH);
+      s.lineTo(-stepHalfW - slopeW, 0);
       s.lineTo(xL, 0);
       s.closePath();
       return s;
@@ -410,7 +565,9 @@
         }
         return Math.max(0.08, st.jMA / Math.max(0.1, st.limitMA));
       }
+      var isSeShader = (state.faMode === 'se' && state.viewMode === 'fulldie' && state.seOverride === true);
       function stMat(id, baseMetalness, isPeelable) {
+        if (isSeShader) return trackMat(createSeSemMaterial(0.46, 0.88));
         var r = stRatio(id);
         var st = stageMap[id];
         var col = heatColor(r, heatMode);
@@ -425,50 +582,60 @@
         var gradTex = trackTex(createHeatmapTex([
           [0.0, cStart], [0.35, col], [0.55, cPeak], [0.78, col], [1.0, cEnd]
         ]));
-        var mat = trackMat(new THREE.MeshStandardMaterial({
+        var matOpts = {
           color: heatMode === 'thermal' ? '#ffffff' : col,
           map: (heatMode === 'thermal' || hot) ? gradTex : null,
+          normalMap: alGrainPBR.normalMap || null,
+          normalScale: (THREE.Vector2 && alGrainPBR.normalMap) ? new THREE.Vector2(0.55, 0.55) : undefined,
+          roughnessMap: alGrainPBR.roughnessMap || null,
           bumpMap: grainBump || null,
-          bumpScale: 0.18,
+          bumpScale: 0.14,
           emissive: isHl ? '#fde047' : col,
-          emissiveIntensity: isHl ? 1.2 : (isDim ? 0.04 : (isDeg ? 0.88 : (hot ? 0.58 : (heatMode === 'thermal' ? 0.36 : 0.16)))),
-          roughness: hot ? 0.22 : 0.28,
-          metalness: heatMode === 'thermal' ? 0.32 : (baseMetalness != null ? baseMetalness : 0.84),
+          emissiveIntensity: isHl ? 1.2 : (isDim ? 0.04 : (isDeg ? 0.84 : (hot ? 0.52 : (heatMode === 'thermal' ? 0.34 : 0.14)))),
+          roughness: hot ? 0.28 : 0.34,
+          metalness: heatMode === 'thermal' ? 0.32 : (baseMetalness != null ? baseMetalness : 0.86),
           transparent: isDim || (isPeelable && peel < 0.99),
           opacity: isDim ? 0.20 : (isPeelable ? peel : 1.0)
-        }));
+        };
+        var mat = trackMat(new THREE.MeshStandardMaterial(matOpts));
         if (isPeelable) fdPeelMats.push({ mat: mat, baseOp: isDim ? 0.20 : 1.0 });
         return mat;
       }
 
       // Distinct PBR materials for every IC layer
       var mCer = trackMat(new THREE.MeshStandardMaterial({ color: '#e5ddd0', map: cerPBR.map || null, bumpMap: cerPBR.bumpMap || null, bumpScale: 0.48, roughness: 0.86, metalness: 0.0 }));
-      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#ecd07c', map: goldPBR.map || null, bumpMap: goldPBR.bumpMap || null, bumpScale: 0.18, roughness: 0.20, metalness: 0.96 }));
-      var mImc = trackMat(new THREE.MeshStandardMaterial({ color: '#b48a3e', roughness: 0.35, metalness: 0.82 }));
-      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#c4cbd4', map: epoxyPBR.map || null, bumpMap: epoxyPBR.bumpMap || null, bumpScale: 0.55, roughness: 0.42, metalness: 0.56 }));
-      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#1b2434', bumpMap: grainBump || null, bumpScale: 0.28, roughness: 0.42, metalness: 0.48 }));
-      var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1e40af', roughness: 0.50, metalness: 0.18 }));
-      var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#5b21b6', roughness: 0.50, metalness: 0.18 }));
-      var mSti = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.52, metalness: 0.08 }));
-      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', bumpMap: grainBump || null, bumpScale: 0.14, roughness: 0.38, metalness: 0.52 }));
-      var mWPlug = trackMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', bumpMap: grainBump || null, bumpScale: 0.12, roughness: 0.44, metalness: 0.80 }));
-      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#a87d3d', roughness: 0.26, metalness: 0.92 }));
-      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#050811', roughness: 0.98, metalness: 0.02 }));
-      var mOxideStep = trackMat(new THREE.MeshPhysicalMaterial({ color: '#4c617a', roughness: 0.38, metalness: 0.06, clearcoat: 0.38, transparent: true, opacity: Math.max(0.25, dieOp + 0.35) }));
-      fdGlassMats.push({ mat: mOxideStep, scale: 1.0, minOp: 0.18 });
+      var mGold = trackMat(new THREE.MeshStandardMaterial({ color: '#f0cf72', map: goldPBR.map || null, bumpMap: goldPBR.bumpMap || null, bumpScale: 0.12, roughness: 0.18, metalness: 0.95 }));
+      var mImc = trackMat(new THREE.MeshStandardMaterial({ color: '#a87d32', roughness: 0.34, metalness: 0.84 }));
+      var mEpoxy = trackMat(new THREE.MeshStandardMaterial({ color: '#b8c0ca', map: epoxyPBR.map || null, bumpMap: epoxyPBR.bumpMap || null, bumpScale: 0.52, roughness: 0.44, metalness: 0.54 }));
+      var mSi = trackMat(new THREE.MeshStandardMaterial({ color: '#141c29', normalMap: alGrainPBR.normalMap || null, roughness: 0.28, metalness: 0.62 }));
+      var mWellN = trackMat(new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.46, metalness: 0.22 }));
+      var mWellP = trackMat(new THREE.MeshStandardMaterial({ color: '#6d28d9', roughness: 0.46, metalness: 0.22 }));
+      var mSti = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.42, metalness: 0.06 }));
+      var mPoly = trackMat(new THREE.MeshStandardMaterial({ color: '#5b6b80', bumpMap: grainBump || null, bumpScale: 0.12, roughness: 0.36, metalness: 0.56 }));
+      var mSpacer = trackMat(new THREE.MeshStandardMaterial({ color: '#7a8ea3', roughness: 0.34, metalness: 0.08 }));
+      var mWPlug = trackMat(new THREE.MeshStandardMaterial({ color: '#9ca8b8', bumpMap: grainBump || null, bumpScale: 0.10, roughness: 0.38, metalness: 0.84 }));
+      var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: '#3b4252', roughness: 0.28, metalness: 0.90 }));
+      var mArc = trackMat(new THREE.MeshStandardMaterial({ color: '#4c4637', roughness: 0.24, metalness: 0.88 }));
+      var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#03050a', roughness: 0.99, metalness: 0.02 }));
+      var mOxideStep = trackMat(new THREE.MeshPhysicalMaterial({ color: '#52708f', roughness: 0.26, metalness: 0.04, clearcoat: 0.48, transparent: true, opacity: Math.max(0.32, dieOp + 0.38) }));
+      fdGlassMats.push({ mat: mOxideStep, scale: 1.0, minOp: 0.22 });
 
       function makeGlassMat(colHex, scale) {
         var gm = trackMat(new THREE.MeshPhysicalMaterial({
-          color: colHex, roughness: 0.16, metalness: 0.0, clearcoat: 0.72,
+          color: colHex, roughness: 0.14, metalness: 0.0, clearcoat: 0.78,
           transparent: true, opacity: dieOp * scale, depthWrite: false
         }));
         fdGlassMats.push({ mat: gm, scale: scale, minOp: 0.0 });
         return gm;
       }
-      var mIld0 = makeGlassMat('#60a5fa', 0.55);
-      var mIld1 = makeGlassMat('#38bdf8', 0.50);
-      var mIld2 = makeGlassMat('#7dd3fc', 0.48);
-      var mPass = makeGlassMat('#93c5fd', 0.75);
+      var mIld0 = makeGlassMat('#60a5fa', 0.46);
+      var mIld1 = makeGlassMat('#38bdf8', 0.42);
+      var mIld2 = makeGlassMat('#5eead4', 0.38);
+      var mPass = makeGlassMat('#7dd3fc', 0.68);
+      // Solid cross-section cap materials for FIB/DPA Cut plane (never hollow)
+      var mCapSi = trackMat(new THREE.MeshStandardMaterial({ color: '#1a2436', roughness: 0.32, metalness: 0.55 }));
+      var mCapIld = trackMat(new THREE.MeshStandardMaterial({ color: '#3c546e', roughness: 0.38, metalness: 0.08, transparent: true, opacity: 0.78 }));
+      var mCapMetal = trackMat(new THREE.MeshStandardMaterial({ color: '#b8c4d4', normalMap: alGrainPBR.normalMap || null, roughness: 0.28, metalness: 0.88 }));
 
       var mPadNeck = stMat('pad_neck', 0.88, true);
       var mTrunk = stMat('trunk_step', 0.86, false);
@@ -511,86 +678,116 @@
         box(gPkg, 9, 2.6, 6, 129, 8, lz, mGold, false, false);
       });
 
-      // 1. Si Bulk Substrate + Active CMOS N/P Wells + STI + Polysilicon Gates + W Contacts (Via 0)
+      // 1. Si Bulk Substrate + N/P Wells + STI Channels + Fine-Pitched Poly Gates w/ Si3N4 Spacers + InstancedMesh W Contacts
       var gSub = new THREE.Group();
       layerGroups.substrate = gSub;
       stackRoot.add(gSub);
-      box(gSub, dieW + 8, 2.8, dieD + 8, 0, 2.6, zMid, mEpoxy, true, true);
-      box(gSub, dieW, 7.6, dieD, 0, 7.8, zMid, mSi, true, true);
-      // N-Well / P-Well diffusions & STI oxide trenches sitting flush on Si top (y = 11.6)
-      [-46, -16, 16, 46].forEach(function (wx, wi) {
-        box(gSub, 22, 2.0, Math.max(8, dieD * 0.72), wx, 11.1, zMid, wi % 2 === 0 ? mWellN : mWellP, false, true);
-        box(gSub, 4.0, 1.6, Math.max(8, dieD * 0.80), wx + 13.5, 11.3, zMid, mSti, false, true);
+      box(gSub, dieW + 8, 2.6, dieD + 8, 0, 2.5, zMid, mEpoxy, true, true);
+      box(gSub, dieW, 8.6, dieD, 0, 8.1, zMid, mSi, true, true);
+      // N-Well / P-Well diffusions & STI oxide channels flush on Si top (y = 12.4)
+      [-48, -18, 12, 42].forEach(function (wx, wi) {
+        box(gSub, 24, 1.6, Math.max(8, dieD * 0.78), wx, 11.9, zMid, wi % 2 === 0 ? mWellN : mWellP, false, true);
+        box(gSub, 4.4, 1.4, Math.max(8, dieD * 0.84), wx + 14.5, 12.1, zMid, mSti, false, true);
       });
-      // Polysilicon MOSFET gate lines + Via 0 tungsten S/D contacts rising to M1 (y = 15.8)
-      [-46, -16, 16, 46].forEach(function (gx) {
-        box(gSub, 3.2, 1.6, Math.max(6, dieD * 0.66), gx, 12.6, zMid, mPoly, true, true);
-        [-7, 7].forEach(function (off) {
-          [-22, 10].forEach(function (cz) {
-            if (cz > zFront - 4) return;
-            var ct = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.25, 4.0, 10), mWPlug);
-            ct.position.set(gx + off, 13.8, cz);
-            gSub.add(ct);
-          });
-        });
+      // Fine-pitched Polysilicon gate lines with thin Si3N4 sidewall spacers
+      var gateXs = [];
+      for (var gx0 = -56; gx0 <= 56; gx0 += 14) gateXs.push(gx0);
+      gateXs.forEach(function (gx) {
+        box(gSub, 1.6, 1.5, Math.max(6, dieD * 0.68), gx, 13.15, zMid, mPoly, true, true);
+        box(gSub, 0.45, 1.35, Math.max(6, dieD * 0.68), gx - 1.0, 13.08, zMid, mSpacer, false, true);
+        box(gSub, 0.45, 1.35, Math.max(6, dieD * 0.68), gx + 1.0, 13.08, zMid, mSpacer, false, true);
       });
+      // Dense W Contact Plug (Via 0) grid via THREE.InstancedMesh connecting FEOL -> M1
+      var cPts = [];
+      gateXs.forEach(function (gx) {
+        for (var cz = -34; cz <= 34; cz += 11) {
+          if (cz > zFront - 3.5) continue;
+          cPts.push([gx + 4.2, 14.3, cz]);
+          cPts.push([gx - 4.2, 14.3, cz]);
+        }
+      });
+      if (THREE.InstancedMesh && cPts.length > 0) {
+        var cGeo = new THREE.CylinderGeometry(0.68, 0.56, 3.6, 8);
+        var cInst = new THREE.InstancedMesh(cGeo, mWPlug, cPts.length);
+        var cMat4 = new THREE.Matrix4();
+        cPts.forEach(function (p, i) { cMat4.makeTranslation(p[0], p[1], p[2]); cInst.setMatrixAt(i, cMat4); });
+        cInst.instanceMatrix.needsUpdate = true;
+        gSub.add(cInst);
+      }
 
-      // 2. Metal 1 (Local Interconnects) + ILD0 translucent glass slab (y = 15.8 .. 18.2)
+      // 2. Metal 1 (Thin Local Interconnects ~0.5x = 1.6) + Ti/TiW & TiN ARC Sandwich + ILD0
       var gM1 = new THREE.Group();
       layerGroups.m1 = gM1;
       stackRoot.add(gM1);
-      box(gM1, dieW - 2, 4.0, dieD - 2, 0, 13.8, zMid, mIld0, false, false);
-      // Local M1 horizontal buses (Logic, SRAM, Analog) + right Output Driver M1 return rail
-      if (-24 <= zFront - 4) box(gM1, 108, 2.2, 7.5, -4, 16.9, -24, mM1Bus, true, true);
-      if (12 <= zFront - 4) box(gM1, 108, 2.2, 7.5, -4, 16.9, 12, mM1Bus, true, true);
-      if (36 <= zFront - 4) box(gM1, 108, 2.2, 6.2, -4, 16.9, 36, mM1Bus, true, true);
-      var outW = site === 'output_m1' ? Math.max(3.2, 7.6 * thinS) : 7.6;
-      var outH = site === 'output_m1' ? Math.max(0.9, 2.4 * thinS) : 2.4;
-      box(gM1, outW, outH, Math.min(dieD - 14, 78), 44, 17.0, Math.min(0, zFront - 40), mOutM1, true, true);
-      // M1 feeder stubs out to right VSS pads
+      box(gM1, dieW - 1.6, 3.8, dieD - 1.6, 0, 14.3, zMid, mIld0, false, false);
+      var tM1 = 1.65;
+      if (-24 <= zFront - 3) sandwichedTrace(gM1, 108, tM1, 6.2, -4, 16.9, -24, mM1Bus, mBarrier, mArc, true, true);
+      if (12 <= zFront - 3) sandwichedTrace(gM1, 108, tM1, 6.2, -4, 16.9, 12, mM1Bus, mBarrier, mArc, true, true);
+      if (36 <= zFront - 3) sandwichedTrace(gM1, 108, tM1, 5.2, -4, 16.9, 36, mM1Bus, mBarrier, mArc, true, true);
+      var outW = isDegradedSite('output_m1') ? Math.max(3.0, 7.2 * thinS) : 7.2;
+      var outH = isDegradedSite('output_m1') ? Math.max(0.8, 1.9 * thinS) : 1.9;
+      sandwichedTrace(gM1, outW, outH, Math.min(dieD - 14, 78), 44, 17.0, Math.min(0, zFront - 40), mOutM1, mBarrier, mArc, true, true);
       padZs.forEach(function (pz) {
-        if (pz > zFront - 4) return;
-        box(gM1, 19, 2.0, 4.6, 54, 16.8, pz, mVssWire, true, true);
+        if (pz > zFront - 3.5) return;
+        sandwichedTrace(gM1, 19, 1.6, 4.2, 54, 16.9, pz, mVssWire, mBarrier, mArc, true, true);
       });
 
-      // 3. Via 1 Array (CVD W-Plugs) + ILD1 glass + Central Conformal Oxide Step (y = 18.2 .. 24.4)
+      // 3. Via 1 Dense InstancedMesh Array (Tapered W Plugs + Ti/TiN Barrier Collars) + ILD1 + Buried Oxide Step
       var gVia1 = new THREE.Group();
       layerGroups.via1 = gVia1;
       stackRoot.add(gVia1);
-      box(gVia1, dieW - 2, 6.2, dieD - 2, 0, 21.3, zMid, mIld1, false, false);
-      // Buried central SiO2 oxide step plateau pushing M2 upward
-      box(gVia1, 34, 4.2, Math.min(dieD - 18, 72), -12, 20.3, Math.min(0, zFront - 38), mOxideStep, false, true);
-      var viaXs = [];
-      for (var vi = 0; vi < viaCount; vi += 1) {
-        viaXs.push(-40 + (viaCount === 1 ? 40 : (vi * 84) / (viaCount - 1)));
-      }
-      var damagedViaIdx = (voidFrac >= 0.28 || site === 'sram_via') ? Math.floor(viaCount / 2) : -1;
-      viaXs.forEach(function (vx, idx) {
-        [-24, 12].forEach(function (vz) {
-          if (vz > zFront - 4) return;
-          var isDam = (idx === damagedViaIdx);
-          var liner = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.1, 6.2, 12), mBarrier);
-          liner.position.set(vx, 21.3, vz);
-          gVia1.add(liner);
-          var plug = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.55, 6.4, 12), isDam ? mVoid : mWPlug);
-          plug.position.set(vx, 21.3, vz);
-          plug.castShadow = true;
-          gVia1.add(plug);
-        });
-      });
+      box(gVia1, dieW - 1.6, 6.0, dieD - 1.6, 0, 20.8, zMid, mIld1, false, false);
+      // Steep non-planarized SiO2 oxide step plateau underneath M2 transition
+      var stepH = 4.2;
+      var slopeW = Math.max(0.8, stepH / Math.tan((angleDeg * Math.PI) / 180));
+      var oxShape = new THREE.Shape();
+      oxShape.moveTo(-17 - slopeW, 0);
+      oxShape.lineTo(-17, stepH);
+      oxShape.lineTo(17, stepH);
+      oxShape.lineTo(17 + slopeW, 0);
+      oxShape.closePath();
+      var oxDepth = Math.min(dieD - 16, 74);
+      var oxGeo = new THREE.ExtrudeGeometry(oxShape, { depth: oxDepth, bevelEnabled: false });
+      var oxMesh = new THREE.Mesh(oxGeo, mOxideStep);
+      oxMesh.position.set(-12, 17.8, Math.min(0, zFront - 38) - oxDepth * 0.5);
+      gVia1.add(oxMesh);
 
-      // 4. Metal 2 Intermediate Routing (Conformal Step Wall over SiO2 Step!) (y = 24.4 .. 27.6)
+      var via1Pts = [];
+      for (var v1x = -46; v1x <= 46; v1x += 11.5) {
+        [-25.5, -22.5, 10.5, 13.5].forEach(function (v1z) {
+          if (v1z > zFront - 3) return;
+          via1Pts.push([v1x, 20.8, v1z]);
+        });
+      }
+      if (THREE.InstancedMesh && via1Pts.length > 0) {
+        var v1PlugGeo = new THREE.CylinderGeometry(0.95, 0.78, 5.9, 10);
+        var v1ColGeo = new THREE.CylinderGeometry(1.18, 1.12, 0.85, 10);
+        var v1Plugs = new THREE.InstancedMesh(v1PlugGeo, mWPlug, via1Pts.length);
+        var v1Tops = new THREE.InstancedMesh(v1ColGeo, mBarrier, via1Pts.length);
+        var v1Bots = new THREE.InstancedMesh(v1ColGeo, mBarrier, via1Pts.length);
+        var m4 = new THREE.Matrix4();
+        via1Pts.forEach(function (p, i) {
+          m4.makeTranslation(p[0], p[1], p[2]); v1Plugs.setMatrixAt(i, m4);
+          m4.makeTranslation(p[0], p[1] + 2.6, p[2]); v1Tops.setMatrixAt(i, m4);
+          m4.makeTranslation(p[0], p[1] - 2.6, p[2]); v1Bots.setMatrixAt(i, m4);
+        });
+        v1Plugs.instanceMatrix.needsUpdate = true;
+        v1Tops.instanceMatrix.needsUpdate = true;
+        v1Bots.instanceMatrix.needsUpdate = true;
+        v1Plugs.castShadow = true;
+        gVia1.add(v1Plugs); gVia1.add(v1Tops); gVia1.add(v1Bots);
+      }
+
+      // 4. Metal 2 Intermediate Routing (~0.85x = 2.6) — True Conformal PVD Step Coverage!
       var gM2 = new THREE.Group();
       layerGroups.m2 = gM2;
       stackRoot.add(gM2);
-      var stepH = 4.2;
-      var slopeW = Math.max(1.0, stepH / Math.tan((angleDeg * Math.PI) / 180));
-      var tNomM2 = 2.6;
-      var tStepM2 = Math.max(0.55, tNomM2 * covFrac);
+      var tNomM2 = 2.65;
+      var tStepM2 = Math.max(0.50, tNomM2 * covFrac);
       var m2Shape = buildConformalShape(-46, 52, 17, stepH, slopeW, tNomM2, tStepM2);
       [-24, 12].forEach(function (mz, mi) {
-        if (mz > zFront - 4) return;
-        var bDepth = mi === 0 ? 10 : 9;
+        if (mz > zFront - 3.5) return;
+        var bDepth = mi === 0 ? 10 : 9.2;
         var m2Geo = new THREE.ExtrudeGeometry(m2Shape, { depth: bDepth, bevelEnabled: false });
         var matUse = mi === 0 ? mLogicBus : mSramVia;
         var m2Mesh = new THREE.Mesh(m2Geo, matUse);
@@ -599,130 +796,176 @@
         m2Mesh.receiveShadow = true;
         gM2.add(m2Mesh);
       });
-      if (36 <= zFront - 4) box(gM2, 98, 2.2, 6.2, 0, 25.5, 36, mAnalogBus, true, true);
-      // Central M2 trunk bar explicitly showing conformal thinning at trunk_step
-      var trH = site === 'trunk_step' ? Math.max(0.85, 2.8 * thinS) : 2.8;
-      box(gM2, 11, trH, Math.min(dieD - 16, 72), -28, 25.8 + (trH - 2.8) * 0.4, Math.min(0, zFront - 38), mTrunk, true, true);
+      if (36 <= zFront - 3.5) sandwichedTrace(gM2, 98, 2.3, 6.0, 0, 25.4, 36, mAnalogBus, mBarrier, mArc, true, true);
+      var trH = isDegradedSite('trunk_step') ? Math.max(0.85, 2.75 * thinS) : 2.75;
+      sandwichedTrace(gM2, 11, trH, Math.min(dieD - 16, 72), -28, 25.6 + (trH - 2.75) * 0.4, Math.min(0, zFront - 38), mTrunk, mBarrier, mArc, true, true);
 
-      // 5. Via 2 Array (CVD W-Plugs) + ILD2 translucent glass slab (y = 27.6 .. 33.8)
+      // 5. Via 2 Dense InstancedMesh Array (Extra dense 6×4 SRAM Macro Via 2 Array + Barrier Collars!) + ILD2
       var gVia2 = new THREE.Group();
       layerGroups.via2 = gVia2;
       stackRoot.add(gVia2);
-      box(gVia2, dieW - 2, 6.2, dieD - 2, 0, 30.7, zMid, mIld2, false, false);
-      viaXs.forEach(function (vx, idx) {
-        [-24, 12].forEach(function (vz) {
-          if (vz > zFront - 4) return;
-          var isDam = (idx === damagedViaIdx && vz === 12);
-          var liner2 = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.2, 6.2, 12), mBarrier);
-          liner2.position.set(vx, 30.7, vz);
-          gVia2.add(liner2);
-          var plug2 = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.65, 6.4, 12), isDam ? mVoid : (vz === 12 ? mSramVia : mWPlug));
-          plug2.position.set(vx, 30.7, vz);
-          plug2.castShadow = true;
-          gVia2.add(plug2);
+      box(gVia2, dieW - 1.6, 6.2, dieD - 1.6, 0, 30.2, zMid, mIld2, false, false);
+      var via2Pts = [];
+      for (var v2x = -46; v2x <= 46; v2x += 9.5) {
+        if (-24 <= zFront - 3) { via2Pts.push([v2x, 30.2, -26.2]); via2Pts.push([v2x, 30.2, -21.8]); }
+      }
+      // Dense 6×4 SRAM Macro Via 2 W-plug array
+      for (var sx = -14; sx <= 21; sx += 7.0) {
+        [6.5, 9.8, 13.1, 16.4].forEach(function (sz) {
+          if (sz > zFront - 3) return;
+          via2Pts.push([sx, 30.2, sz]);
         });
-      });
+      }
+      var damagedViaIdx = (voidFrac >= 0.28 || isDegradedSite('sram_via')) ? Math.floor(via2Pts.length * 0.72) : -1;
+      if (THREE.InstancedMesh && via2Pts.length > 0) {
+        var v2PlugGeo = new THREE.CylinderGeometry(1.05, 0.85, 6.1, 10);
+        var v2ColGeo = new THREE.CylinderGeometry(1.28, 1.22, 0.9, 10);
+        var v2Plugs = new THREE.InstancedMesh(v2PlugGeo, mWPlug, via2Pts.length);
+        var v2Tops = new THREE.InstancedMesh(v2ColGeo, mBarrier, via2Pts.length);
+        var v2Bots = new THREE.InstancedMesh(v2ColGeo, mBarrier, via2Pts.length);
+        var m4b = new THREE.Matrix4();
+        via2Pts.forEach(function (p, i) {
+          var isVoidPlug = (i === damagedViaIdx);
+          m4b.makeTranslation(p[0], p[1], p[2]);
+          if (isVoidPlug) m4b.makeScale(0.01, 0.01, 0.01);
+          v2Plugs.setMatrixAt(i, m4b);
+          m4b.makeTranslation(p[0], p[1] + 2.7, p[2]); v2Tops.setMatrixAt(i, m4b);
+          m4b.makeTranslation(p[0], p[1] - 2.7, p[2]); v2Bots.setMatrixAt(i, m4b);
+        });
+        v2Plugs.instanceMatrix.needsUpdate = true;
+        v2Tops.instanceMatrix.needsUpdate = true;
+        v2Bots.instanceMatrix.needsUpdate = true;
+        v2Plugs.castShadow = true;
+        gVia2.add(v2Plugs); gVia2.add(v2Tops); gVia2.add(v2Bots);
+        if (damagedViaIdx >= 0 && via2Pts[damagedViaIdx]) {
+          var dp = via2Pts[damagedViaIdx];
+          var vp = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 0), mVoid);
+          vp.position.set(dp[0], dp[1], dp[2]);
+          gVia2.add(vp);
+        }
+      }
 
-      // 6. Metal 3 Global Power Distribution & Bond Pad Collector Ring (y = 33.8 .. 37.2)
+      // 6. Metal 3 Global Power Distribution (~1.4x = 4.2 thick & wide) + Sandwich + Bond Pads
       var gM3 = new THREE.Group();
       layerGroups.m3 = gM3;
       stackRoot.add(gM3);
-      // Heavy VDD collector ring on left + VSS collector ring on right
-      box(gM3, 12, 3.2, Math.min(dieD - 16, 62), -60, 35.4, Math.min(0, zFront - 33), mVddWire, true, true);
-      box(gM3, 12, 3.2, Math.min(dieD - 16, 62), 60, 35.4, Math.min(0, zFront - 33), mVssWire, true, true);
-      // Pad Entry Neck connecting left VDD ring to global M3 distribution trunk
-      var pnH = site === 'pad_neck' ? Math.max(1.1, 3.2 * thinS) : 3.2;
-      var pnW = site === 'pad_neck' ? Math.max(4.0, 10.0 * thinS) : 10.0;
-      box(gM3, 28, pnH, pnW, -44, 35.4, 0, mPadNeck, true, true);
-      // Global wide M3 redistribution runners
+      var tM3 = 4.1;
+      sandwichedTrace(gM3, 13.5, tM3, Math.min(dieD - 14, 66), -60, 35.3, Math.min(0, zFront - 35), mVddWire, mBarrier, mArc, true, true);
+      sandwichedTrace(gM3, 13.5, tM3, Math.min(dieD - 14, 66), 60, 35.3, Math.min(0, zFront - 35), mVssWire, mBarrier, mArc, true, true);
+      var pnH = isDegradedSite('pad_neck') ? Math.max(1.2, tM3 * thinS) : tM3;
+      var pnW = isDegradedSite('pad_neck') ? Math.max(4.0, 10.6 * thinS) : 10.6;
+      sandwichedTrace(gM3, 28, pnH, pnW, -44, 35.3, 0, mPadNeck, mBarrier, mArc, true, true);
       [-24, 12].forEach(function (rz) {
-        if (rz > zFront - 4) return;
-        box(gM3, 98, 3.0, 8.5, -2, 35.4, rz, mM3Bus, true, true);
+        if (rz > zFront - 3.5) return;
+        sandwichedTrace(gM3, 98, tM3 * 0.92, 9.6, -2, 35.3, rz, mM3Bus, mBarrier, mArc, true, true);
       });
-      // Exposed Al bond pads at left VDD & right VSS
+      // Exposed Al-1%Si bond pads with chamfered frame rim
       padZs.forEach(function (pz) {
         if (pz > zFront - 4) return;
-        box(gM3, 11, 1.4, 11, -62, 37.1, pz, mGold, false, true);
-        box(gM3, 11, 1.4, 11, 62, 37.1, pz, mGold, false, true);
+        box(gM3, 11.4, 1.3, 11.4, -62, 37.5, pz, mGold, false, true);
+        box(gM3, 11.4, 1.3, 11.4, 62, 37.5, pz, mGold, false, true);
       });
 
-      // 7. Passivation Blanket (Si3N4/SiO2) with Etched Open Bond Pad Windows (y = 37.2 .. 38.8)
+      // 7. Conformal Passivation Blanket (Si3N4 / PSG) with Stepped Chamfered Bond-Pad Window Openings & Rounded Mounds
       var gPass = new THREE.Group();
       layerGroups.passivation = gPass;
       stackRoot.add(gPass);
-      // Central blanket leaving left/right pad columns clearly open
-      box(gPass, dieW - 42, 1.5, dieD - 4, 0, 38.0, zMid, mPass, false, false);
+      box(gPass, dieW - 40, 1.6, dieD - 4, 0, 38.4, zMid, mPass, false, false);
+      // Conformal passivation mounds over M3 runners
+      [-24, 12].forEach(function (rz) {
+        if (rz > zFront - 4) return;
+        var mound = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.4, 1.15, 14), mPass);
+        mound.rotation.z = Math.PI * 0.5;
+        mound.scale.set(0.28, 98 / 10.4, 1.0);
+        mound.position.set(-2, 39.2, rz);
+        gPass.add(mound);
+      });
+      // Stepped chamfered passivation window collars exposing M3 pads
+      padZs.forEach(function (pz) {
+        if (pz > zFront - 4) return;
+        [-62, 62].forEach(function (px) {
+          box(gPass, 14.2, 1.3, 1.6, px, 38.3, pz - 6.3, mSpacer, false, true);
+          box(gPass, 14.2, 1.3, 1.6, px, 38.3, pz + 6.3, mSpacer, false, true);
+          box(gPass, 1.6, 1.3, 11.0, px - 6.3, 38.3, pz, mSpacer, false, true);
+          box(gPass, 1.6, 1.3, 11.0, px + 6.3, 38.3, pz, mSpacer, false, true);
+        });
+      });
 
-      // 8. Thermosonic 1 mil Au Ball Bonds (nail-head + IMC collar) & Curved Wire Loops
+      // 8. Authentic Thermosonic Au Ball Bonds (flattened ball + capillary imprint + HAZ neck) & CatmullRomCurve3 High Loops
       var gBw = new THREE.Group();
       layerGroups.bondwire = gBw;
       stackRoot.add(gBw);
       fullDieCurves = { vdd: [], vss: [] };
+      function addAuBallBond(px, py, pz) {
+        // Intermetallic Au-Al collar ring
+        var imc = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.55, 16), mImc);
+        imc.position.set(px, py - 0.5, pz);
+        gBw.add(imc);
+        // Compressed flattened thermosonic gold ball
+        var ball = new THREE.Mesh(new THREE.SphereGeometry(3.25, 18, 12), mGold);
+        ball.scale.set(1.0, 0.62, 1.0);
+        ball.position.set(px, py + 0.35, pz);
+        ball.castShadow = true;
+        gBw.add(ball);
+        // Subtle capillary-tip ring imprint on top shoulder
+        var imp = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.28, 8, 18), mImc);
+        imp.rotation.x = Math.PI * 0.5;
+        imp.position.set(px, py + 1.85, pz);
+        gBw.add(imp);
+        // Tapered Heat-Affected Zone (HAZ) neck transitioning into wire
+        var haz = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.75, 2.6, 12), mGold);
+        haz.position.set(px, py + 2.75, pz);
+        gBw.add(haz);
+      }
       padZs.forEach(function (pz) {
         if (pz > zFront - 4) return;
-        // VDD wire IN (left package finger -> die pad)
-        var vddCurve = new THREE.CubicBezierCurve3(
-          new THREE.Vector3(-104, 21.4, pz),
-          new THREE.Vector3(-94, 58, pz),
-          new THREE.Vector3(-72, 54, pz),
-          new THREE.Vector3(-62, 38.2, pz)
-        );
-        var wIn = new THREE.Mesh(new THREE.TubeGeometry(vddCurve, 28, 1.2, 10, false), mVddWire);
+        var vddCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-104, 21.5, pz),
+          new THREE.Vector3(-97, 46, pz),
+          new THREE.Vector3(-82, 62, pz),
+          new THREE.Vector3(-64, 52, pz),
+          new THREE.Vector3(-62, 41.2, pz)
+        ]);
+        var wIn = new THREE.Mesh(new THREE.TubeGeometry(vddCurve, 32, 1.18, 12, false), mVddWire);
         wIn.castShadow = true;
         gBw.add(wIn);
-        var bIn = new THREE.Mesh(new THREE.SphereGeometry(3.2, 14, 10), mGold);
-        bIn.scale.set(1, 0.72, 1);
-        bIn.position.set(-62, 38.0, pz);
-        gBw.add(bIn);
-        var imcIn = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.6, 0.6, 14), mImc);
-        imcIn.position.set(-62, 37.3, pz);
-        gBw.add(imcIn);
-        var stIn = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.2, 0.9, 12), mGold);
+        addAuBallBond(-62, 38.0, pz);
+        var stIn = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 2.3, 0.85, 12), mGold);
         stIn.position.set(-104, 21.5, pz);
         gBw.add(stIn);
         fullDieCurves.vdd.push(vddCurve);
 
-        // VSS wire OUT (right die pad -> right package finger)
-        var vssCurve = new THREE.CubicBezierCurve3(
-          new THREE.Vector3(62, 38.2, pz),
-          new THREE.Vector3(72, 54, pz),
-          new THREE.Vector3(94, 58, pz),
-          new THREE.Vector3(104, 21.4, pz)
-        );
-        var wOut = new THREE.Mesh(new THREE.TubeGeometry(vssCurve, 28, 1.2, 10, false), mVssWire);
+        var vssCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(62, 41.2, pz),
+          new THREE.Vector3(64, 52, pz),
+          new THREE.Vector3(82, 62, pz),
+          new THREE.Vector3(97, 46, pz),
+          new THREE.Vector3(104, 21.5, pz)
+        ]);
+        var wOut = new THREE.Mesh(new THREE.TubeGeometry(vssCurve, 32, 1.18, 12, false), mVssWire);
         wOut.castShadow = true;
         gBw.add(wOut);
-        var bOut = new THREE.Mesh(new THREE.SphereGeometry(3.2, 14, 10), mGold);
-        bOut.scale.set(1, 0.72, 1);
-        bOut.position.set(62, 38.0, pz);
-        gBw.add(bOut);
-        var imcOut = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.6, 0.6, 14), mImc);
-        imcOut.position.set(62, 37.3, pz);
-        gBw.add(imcOut);
-        var stOut = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.2, 0.9, 12), mGold);
+        addAuBallBond(62, 38.0, pz);
+        var stOut = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 2.3, 0.85, 12), mGold);
         stOut.position.set(104, 21.5, pz);
         gBw.add(stOut);
         fullDieCurves.vss.push(vssCurve);
       });
 
-      // Vertical dashed alignment guides shown when exploded!
-      if (THREE.LineBasicMaterial && THREE.LineSegments && THREE.EdgesGeometry) {
-        var guideMat = trackMat(new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.45 }));
-        viaXs.forEach(function (vx) {
-          [-24, 12].forEach(function (vz) {
-            if (vz > zFront - 4) return;
-            var gGeo = new THREE.CylinderGeometry(0.18, 0.18, 92, 4);
-            var gm = new THREE.Mesh(gGeo, trackMat(new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.9, transparent: true, opacity: 0.35 })));
-            gm.position.set(vx, 34, vz);
-            fdGuidesGroup.add(gm);
-          });
+      // Vertical alignment guides shown when exploded
+      for (var gx2 = -46; gx2 <= 46; gx2 += 23) {
+        [-24, 12].forEach(function (vz) {
+          if (vz > zFront - 4) return;
+          var gGeo = new THREE.CylinderGeometry(0.16, 0.16, 92, 4);
+          var gm = new THREE.Mesh(gGeo, trackMat(new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.9, transparent: true, opacity: 0.32 })));
+          gm.position.set(gx2, 34, vz);
+          fdGuidesGroup.add(gm);
         });
-        void guideMat;
       }
 
-      // Highlight pulsing beacon ring on active thinned site
+      // Highlight pulsing beacon ring on primary degraded site
       var sitePos = {
-        pad_neck: [-44, 38.2, 0],
+        pad_neck: [-44, 38.6, 0],
         trunk_step: [-28, 29.0, 0],
         logic_m2: [4, 28.5, -24],
         sram_via: [4, 30.5, 12],
@@ -732,44 +975,56 @@
       if (sitePos[site]) {
         var bCol = heatMode === 'thermal' ? '#fde047' : '#fb7185';
         var bMat = trackMat(new THREE.MeshStandardMaterial({ color: bCol, emissive: bCol, emissiveIntensity: 1.4, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.78, side: THREE.DoubleSide }));
-        var ring = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.85, 10, 28), bMat);
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.75, 10, 28), bMat);
         ring.rotation.x = Math.PI * 0.5;
         ring.position.set(sitePos[site][0], sitePos[site][1], sitePos[site][2]);
         gM3.add(ring);
         fullDieBeacon = ring;
       }
 
-      // Dynamic EM cathode void notch when trunk_step or sram_via hits REJECT
-      if ((site === 'trunk_step' || site === 'sram_via') && stageMap[site] && stageMap[site].status === 'REJECT') {
-        var vxNotch = site === 'trunk_step' ? -33.5 : 2.0;
-        var vyNotch = site === 'trunk_step' ? 26.2 : 27.6;
-        var vzNotch = site === 'trunk_step' ? -12.0 : 12.0;
-        box(gM2, 4.2, 3.2, 5.2, vxNotch, vyNotch, vzNotch, mVoid, false, false);
-        var glowNotchMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fb7185', emissive: '#ef4444', emissiveIntensity: 1.5, transparent: true, opacity: 0.72 }));
-        box(gM2, 5.2, 0.9, 6.2, vxNotch, vyNotch + 1.8, vzNotch, glowNotchMat, false, false);
-      }
+      // Active EM Voiding: jagged faceted cathode slit/wedge voids + downstream hillock extrusion bumps
+      thinSites.forEach(function (ds) {
+        if (stageMap[ds] && (stageMap[ds].status === 'REJECT' || voidFrac >= 0.2)) {
+          var vx = ds === 'trunk_step' ? -33.2 : (ds === 'sram_via' ? 2.5 : (ds === 'pad_neck' ? -46 : (ds === 'output_m1' ? 44 : 0)));
+          var vy = ds === 'pad_neck' ? 35.8 : (ds === 'output_m1' ? 17.5 : 26.2);
+          var vz = ds === 'sram_via' ? 12.0 : (ds === 'logic_m2' ? -24.0 : 0.0);
+          var vShape = new THREE.Shape();
+          vShape.moveTo(0, 0); vShape.lineTo(1.6, 2.2); vShape.lineTo(0.8, 3.4); vShape.lineTo(-1.1, 2.5); vShape.lineTo(-0.4, 0.9);
+          vShape.closePath();
+          var vGeo = new THREE.ExtrudeGeometry(vShape, { depth: 3.6, bevelEnabled: false });
+          var vMesh = new THREE.Mesh(vGeo, mVoid);
+          vMesh.position.set(vx, vy - 1.5, vz - 1.8);
+          gM2.add(vMesh);
+          // Downstream compressive hillock bump
+          var hillock = new THREE.Mesh(new THREE.SphereGeometry(2.1, 10, 8), ds === 'pad_neck' ? mPadNeck : mTrunk);
+          hillock.scale.set(1.2, 0.55, 1.1);
+          hillock.position.set(vx + 6.5, vy + 1.5, vz);
+          gM2.add(hillock);
+        }
+      });
 
-      // Glowing laser cross-section slicing frame + ΔT thermal outline strip synced to Cut slider
+      // Solid FIB/DPA Cleave Cross-Section Cap + ΔT thermal outline strip synced to Cut slider
       if (state.cutPct != null && state.cutPct < 99) {
         var dTVal = (fd && fd.maxDT) || 10;
         var thermCol = heatColor(Math.max(0.18, dTVal / 85), 'thermal');
-        var sPlaneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#06b6d4', emissiveIntensity: 0.9, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
-        var sPlane = new THREE.Mesh(new THREE.PlaneGeometry(dieW + 14, 44), sPlaneMat);
-        sPlane.position.set(0, 22, zFront);
-        gM3.add(sPlane);
-        var sBarMat = trackMat(new THREE.MeshStandardMaterial({ color: '#67e8f9', emissive: '#22d3ee', emissiveIntensity: 1.5, roughness: 0.1 }));
-        box(gM3, dieW + 16, 0.8, 0.8, 0, 44, zFront, sBarMat, false, false);
-        box(gM3, dieW + 16, 0.8, 0.8, 0, 2, zFront, sBarMat, false, false);
-        box(gM3, 0.8, 42, 0.8, -dieW * 0.5 - 7, 23, zFront, sBarMat, false, false);
-        box(gM3, 0.8, 42, 0.8, dieW * 0.5 + 7, 23, zFront, sBarMat, false, false);
-        // Subtle glowing ΔT thermal outline strip right along the active M2 cut face
-        var tStripMat = trackMat(new THREE.MeshStandardMaterial({ color: thermCol, emissive: thermCol, emissiveIntensity: 1.4, transparent: true, opacity: 0.85 }));
-        box(gM3, dieW - 4, 1.3, 1.1, 0, 25.8, zFront + 0.4, tStripMat, false, false);
+        // Solid capped cross-section faces so sliced die looks polished & solid, not hollow
+        box(gSub, dieW, 8.6, 0.5, 0, 8.1, zFront, mCapSi, false, true);
+        box(gM1, dieW - 1.6, 25.0, 0.35, 0, 25.0, zFront + 0.02, mCapIld, false, true);
+        box(gM2, dieW - 4, 2.2, 0.45, 0, 25.4, zFront + 0.08, mCapMetal, false, true);
+        box(gM3, dieW - 4, 3.4, 0.45, 0, 35.3, zFront + 0.08, mCapMetal, false, true);
+        // Subtle glowing cyan laser frame & ΔT thermal strip along active cut plane
+        var sBarMat = trackMat(new THREE.MeshStandardMaterial({ color: '#67e8f9', emissive: '#22d3ee', emissiveIntensity: 1.4, roughness: 0.1 }));
+        box(gM3, dieW + 14, 0.7, 0.7, 0, 41.5, zFront + 0.2, sBarMat, false, false);
+        box(gM3, dieW + 14, 0.7, 0.7, 0, 2.5, zFront + 0.2, sBarMat, false, false);
+        box(gM3, 0.7, 39, 0.7, -dieW * 0.5 - 6.5, 22, zFront + 0.2, sBarMat, false, false);
+        box(gM3, 0.7, 39, 0.7, dieW * 0.5 + 6.5, 22, zFront + 0.2, sBarMat, false, false);
+        var tStripMat = trackMat(new THREE.MeshStandardMaterial({ color: thermCol, emissive: thermCol, emissiveIntensity: 1.45, transparent: true, opacity: 0.9 }));
+        box(gM3, dieW - 4, 1.2, 0.9, 0, 25.6, zFront + 0.35, tStripMat, false, false);
       }
 
-      // Animated Bottleneck-Aware Current Streamlines (speed & compression scale directly with J/J_limit!)
+      // Animated Bottleneck-Aware Current Streamlines (including parallel M3 bypass lane synced to nodal solver!)
       function spawnFd(kind, count, colorHex, speedMul, radius, lane, scaleY) {
-        var pg = new THREE.CylinderGeometry(radius * 0.42, radius * 1.15, 4.8 * (scaleY || 1), 8);
+        var pg = new THREE.CylinderGeometry(radius * 0.38, radius * 1.12, 4.6 * (scaleY || 1), 8);
         var pm = trackMat(new THREE.MeshStandardMaterial({ color: '#000000', emissive: colorHex, emissiveIntensity: 1.85, roughness: 0.18 }));
         for (var pi = 0; pi < count; pi += 1) {
           var mesh = new THREE.Mesh(pg, pm);
@@ -778,16 +1033,18 @@
         }
       }
       var rWireIn = stRatio('vdd_wire'), rNeck = stRatio('pad_neck'), rLogic = stRatio('logic_m2'), rSram = stRatio('sram_via'), rRet = stRatio('output_m1'), rWireOut = stRatio('vss_wire');
+      var bypassPct = (fd && fd.bypassM3Pct) || 18;
       [0, 1, 2].forEach(function (wi) {
-        spawnFd('fd_vdd_wire', 4, heatColor(rWireIn, heatMode), 0.58 + rWireIn * 0.35, 1.05, wi, 0.9);
-        spawnFd('fd_vss_wire', 4, heatColor(rWireOut, heatMode), 0.58 + rWireOut * 0.35, 1.05, wi, 0.9);
+        spawnFd('fd_vdd_wire', 4, heatColor(rWireIn, heatMode), 0.58 + rWireIn * 0.35, 1.0, wi, 0.9);
+        spawnFd('fd_vss_wire', 4, heatColor(rWireOut, heatMode), 0.58 + rWireOut * 0.35, 1.0, wi, 0.9);
       });
-      spawnFd('fd_neck', Math.max(5, Math.round(shareM3 * 0.18 + rNeck * 2)), heatColor(rNeck, heatMode), 0.85 + rNeck * 0.55, rNeck > 1.0 ? 1.4 : 1.15, 0, rNeck > 1.0 ? 1.3 : 1.0);
-      spawnFd('fd_via2', 5, heatColor(rSram, heatMode), 0.85 + voidFrac * 0.9, 1.05, 0, 1.1);
-      spawnFd('fd_logic', Math.max(5, Math.round(shareM2 * 0.22 + rLogic * 2)), heatColor(rLogic, heatMode), 0.75 + rLogic * 0.45, 1.15, 0, rLogic > 1.0 ? 1.25 : 1.0);
-      spawnFd('fd_sram', Math.max(5, Math.round(4 + rSram * 2)), heatColor(rSram, heatMode), 0.75 + rSram * 0.45, 1.15, 0, rSram > 1.0 ? 1.25 : 1.0);
-      spawnFd('fd_via1', 5, heatColor(rRet, heatMode), 0.85 + voidFrac * 0.9, 1.05, 0, 1.1);
-      spawnFd('fd_return', Math.max(5, Math.round(shareM1 * 0.20 + rRet * 2)), heatColor(rRet, heatMode), 0.80 + rRet * 0.45, 1.2, 0, rRet > 1.0 ? 1.25 : 1.0);
+      spawnFd('fd_neck', Math.max(5, Math.round(shareM3 * 0.18 + rNeck * 2)), heatColor(rNeck, heatMode), 0.85 + rNeck * 0.55, rNeck > 1.0 ? 1.35 : 1.1, 0, rNeck > 1.0 ? 1.25 : 1.0);
+      spawnFd('fd_m3_bypass', Math.max(3, Math.round(bypassPct * 0.22)), heatColor(Math.max(rNeck, bypassPct / 22), heatMode), 0.9 + bypassPct * 0.025, 0.98, 0, 1.1);
+      spawnFd('fd_via2', 6, heatColor(rSram, heatMode), 0.85 + voidFrac * 0.9, 0.95, 0, 1.1);
+      spawnFd('fd_logic', Math.max(5, Math.round(shareM2 * 0.22 + rLogic * 2)), heatColor(rLogic, heatMode), 0.75 + rLogic * 0.45, 1.1, 0, rLogic > 1.0 ? 1.2 : 1.0);
+      spawnFd('fd_sram', Math.max(5, Math.round(4 + rSram * 2)), heatColor(rSram, heatMode), 0.75 + rSram * 0.45, 1.1, 0, rSram > 1.0 ? 1.2 : 1.0);
+      spawnFd('fd_via1', 6, heatColor(rRet, heatMode), 0.85 + voidFrac * 0.9, 0.95, 0, 1.1);
+      spawnFd('fd_return', Math.max(5, Math.round(shareM1 * 0.20 + rRet * 2)), heatColor(rRet, heatMode), 0.80 + rRet * 0.45, 1.15, 0, rRet > 1.0 ? 1.2 : 1.0);
     }
 
     function buildSemTopDown(state) {
@@ -1382,6 +1639,10 @@
             pt.mesh.position.set(-60 + pt.t * 58, 37.6 + yM3, 0);
             pt.mesh.rotation.set(0, 0, -Math.PI * 0.5);
             pt.mesh.visible = Boolean(layerGroups.m3 && layerGroups.m3.visible);
+          } else if (pt.kind === 'fd_m3_bypass') {
+            pt.mesh.position.set(-48 + pt.t * 92, 37.6 + yM3, -24);
+            pt.mesh.rotation.set(0, 0, -Math.PI * 0.5);
+            pt.mesh.visible = Boolean(layerGroups.m3 && layerGroups.m3.visible);
           } else if (pt.kind === 'fd_via2') {
             var vx2 = idx % 2 === 0 ? -40 : 44;
             pt.mesh.position.set(vx2, (34.0 + yM3) - pt.t * ((34.0 + yM3) - (26.5 + yM2)), -24);
@@ -1474,8 +1735,9 @@
     }
 
     function buildKeyFor(state, metrics) {
+      var sitesKey = Array.isArray(state.fullDieThinSites) ? state.fullDieThinSites.slice().sort().join(',') : (state.fullDieThinSite || 'none');
       return [
-        state.viewMode || 'macro', state.fullDieThinSite || 'none', state.highlightStageId || '',
+        state.viewMode || 'macro', sitesKey, state.highlightStageId || '', state.faMode || 'cad',
         Math.round(state.semPeelPct != null ? state.semPeelPct : 100),
         Math.round(state.semBlendPct || 0),
         state.exampleId, state.metalId,
@@ -1484,7 +1746,8 @@
         (metrics && metrics.linerShunted ? 1 : 0), (metrics && metrics.thermalRunaway ? 1 : 0),
         Math.round(state.stepCovPct), Math.round((metrics && metrics.effectiveVoidPct) || state.voidPct || 0),
         Math.round(state.stepAngleDeg || 78), Math.round(state.cutPct),
-        state.viaCount, Math.round(((metrics && metrics.jRatio) || 1) * 10),
+        state.viaCount, state.via2Count || 4, (state.metalWidthScale || 1).toFixed(2),
+        Math.round(((metrics && metrics.jRatio) || 1) * 10),
         (Number(state.thickUm) || 0.9).toFixed(2)
       ].join('|');
     }
@@ -1601,7 +1864,11 @@
         if (p && p.map) p.map.dispose();
         if (p && p.bumpMap) p.bumpMap.dispose();
       });
-      if (grainBump) grainBump.dispose();
+      if (alGrainPBR) {
+        if (alGrainPBR.bumpMap) alGrainPBR.bumpMap.dispose();
+        if (alGrainPBR.normalMap) alGrainPBR.normalMap.dispose();
+        if (alGrainPBR.roughnessMap) alGrainPBR.roughnessMap.dispose();
+      }
       if (dieTopTex) dieTopTex.dispose();
       if (envRT) envRT.dispose();
       if (renderer && renderer.dispose) renderer.dispose();

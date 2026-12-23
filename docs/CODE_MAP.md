@@ -15,14 +15,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### current-density-3d-lab.html (40 lines)
 - L37:main#cd3dRoot
 
-### DLA MilSpec Finder.html (2769 lines)
-- L65:#labsMenuDropdown, L102:main#appLayout, L316:#recentDocsBar, L322:#panel-search, L372:#panel-standards, L373:#ipc-library-panel
-- L389:#panel-jedec, L451:#panel-nasa, L497:#panel-aerospace, L540:#panel-automotive, L584:#panel-dla, L593:#dlaSearchPanel
-- L676:#panel-tools, L687:#decoderSection, L721:#scannerSection, L771:#vaultSection, L800:#bomAuditorSection, L861:#deratingSection
-- L922:#psdaBatchSection, L964:#radiationTrackerSection, L970:#mslBakeSection, L976:#reviewDossierSection, L1019:#panel-methods, L1020:#testMethodsSection
-- L1080:#panel-guides, L1094:#cheatSheetsSection, L1114:#screeningGuidesSection, L1173:#equivalencySection, L1207:#comparatorSection, L1316:#matcherSection
-- L1342:#dlaAuthoritySection, L1354:#glossarySection, L1380:#tutorialsSection, L1400:#packagesSection, L1483:#panel-mlcc, L1484:#mlccDesignerApp
-- L1746:#panel-capmatrix, L1747:#capMatrixApp, L1839:#capmFinderPanel, L1906:#capmDecouplingPanel
+### DLA MilSpec Finder.html (2778 lines)
+- L65:#labsMenuDropdown, L106:main#appLayout, L324:#recentDocsBar, L330:#panel-search, L380:#panel-standards, L381:#ipc-library-panel
+- L397:#panel-jedec, L459:#panel-nasa, L505:#panel-aerospace, L548:#panel-automotive, L592:#panel-dla, L601:#dlaSearchPanel
+- L684:#panel-tools, L695:#decoderSection, L729:#scannerSection, L779:#vaultSection, L808:#bomAuditorSection, L869:#deratingSection
+- L930:#psdaBatchSection, L972:#radiationTrackerSection, L978:#mslBakeSection, L984:#reviewDossierSection, L1027:#panel-methods, L1028:#testMethodsSection
+- L1088:#panel-guides, L1102:#cheatSheetsSection, L1122:#screeningGuidesSection, L1181:#equivalencySection, L1215:#comparatorSection, L1324:#matcherSection
+- L1350:#dlaAuthoritySection, L1362:#glossarySection, L1388:#tutorialsSection, L1408:#packagesSection, L1491:#panel-mlcc, L1492:#mlccDesignerApp
+- L1754:#panel-capmatrix, L1755:#capMatrixApp, L1847:#capmFinderPanel, L1914:#capmDecouplingPanel
 - (+22 more landmarks)
 
 ### lessons-learned.html (1122 lines)
@@ -97,12 +97,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:clamp, L42:numOr, L48:seededRand, L57:boxMuller, L67:checkConnectivity, L73:isConductive, L115:computeWaveform
 - L156:computeBlech, L177:solveLinearDense, L221:solveResistiveNetwork, L269:addR, L336:solveKorhonen1D, L402:buildKorhonenResult, L451:solve2DElectroThermal
 - L814:fitDistributions, L862:normCdf, L875:runMonteCarlo, L980:solveInverseDesign, L982:lifeAt, L1052:calibrateBlack
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (1615 lines)
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (1882 lines)
 - L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
-- L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createMetalGrainBump, L189:createDieTopTexture, L233:createRenderer
-- L326:trackMat, L327:trackTex, L328:clearGroup, L336:addLayerGroup, L343:box, L353:buildConformalShape, L373:buildFullDie
-- L793:buildSemTopDown, L918:buildStack, L1303:applyExplodeAndVis, L1343:layerY, L1348:updateParticles, L1461:applyCam, L1476:buildKeyFor
-- L1492:render, L1536:projectWorld, L1542:getLabelAnchors, L1581:hitTestAnchor, L1595:dispose
+- L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createAlGrainPBR, L245:createMetalGrainBump, L249:createSeSemMaterial
+- L293:createDieTopTexture, L337:createRenderer, L432:trackMat, L433:trackTex, L434:clearGroup, L442:addLayerGroup, L449:box
+- L459:trapezoidBar, L479:sandwichedTrace, L491:buildConformalShape, L528:buildFullDie, L1050:buildSemTopDown, L1175:buildStack, L1560:applyExplodeAndVis
+- L1600:layerY, L1605:updateParticles, L1722:applyCam, L1737:buildKeyFor, L1755:render, L1799:projectWorld, L1805:getLabelAnchors
+- L1844:hitTestAnchor, L1858:dispose
 ### DLA MilSpec Finder_files/current-density-3d-worker.js (148 lines)
 - L35:ensureWorker, L92:runMainThread, L115:runTask, L130:terminate
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
@@ -144,10 +145,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L327:resetSavedLinkFormState, L334:openSavedLinkEditor, L344:loadSavedLinks, L365:persistSavedLinks, L375:startSavedLinkEdit, L390:cancelSavedLinkEdit, L395:renderSavedLinks
 - L535:addSavedLink, L594:exportSavedLinks, L611:importSavedLinks, L686:readOptionalStorageJson, L695:writeOptionalStorageJson, L702:buildWorkspacePayload, L733:applyWorkspaceImportData
 - L806:exportWorkspaceBackup, L817:importWorkspaceBackup, L843:syncWorkspaceToLinkedFile, L854:loadWorkspaceFromLinkedFile, L866:exportSavedLinksCsv, L877:copySavedLinksMarkdown
-### DLA MilSpec Finder_files/finder-search-ui.js (820 lines)
+### DLA MilSpec Finder_files/finder-search-ui.js (821 lines)
 - L13:createSearchController, L82:buildUnifiedSearchIndex, L299:ensureGlobalSearchIndex, L308:searchUnifiedRecords, L364:renderGlobalSearchFreshness, L386:renderGlobalSearch, L512:openUnifiedSearch
-- L524:exportGlobalCsv, L535:copyGlobalMarkdown, L548:getPaletteCommands, L648:updatePaletteSelection, L667:executePaletteItem, L680:renderCommandPalette, L778:openCommandPalette
-- L788:closeCommandPalette
+- L524:exportGlobalCsv, L535:copyGlobalMarkdown, L548:getPaletteCommands, L649:updatePaletteSelection, L668:executePaletteItem, L681:renderCommandPalette, L779:openCommandPalette
+- L789:closeCommandPalette
 ### DLA MilSpec Finder_files/finder-tools-ui.js (1682 lines)
 - L13:defaultAppendCell, L29:createToolsController, L81:loadSavedVaultDecisions, L90:saveVaultDecision, L102:renderPartDecoder, L237:runStandardsScanner, L366:handleScannerFile
 - L384:exportScannerCsv, L400:copyScannerMarkdown, L416:confirmVaultItem, L432:rejectVaultItem, L444:findCatalogSuggestionsForQuery, L465:renderLocalVaultBrowser, L765:refreshTabsForVaultChange
@@ -397,7 +398,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Test Suites Map
 
-### tests/catalog-utils.test.js (427 lines, 24 cases)
+### tests/catalog-utils.test.js (429 lines, 24 cases)
 - L22: reorderArray fixes downward drag-and-drop by 1 and to last position
 - L34: buildJedecDocuments preserves direct catalog URLs and only fills fallback URLs
 - L52: csvValue escapes quotes and neutralizes spreadsheet formula injection
@@ -420,8 +421,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L261: validateWorkspaceBackup preserves obsolescenceNotes and Section 5 drafts and …
 - L293: refresh-catalogs diff stats helpers, root package.json scripts, and scheduled…
 - L340: sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shell.j…
-- L390: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
-- L416: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
+- L392: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
+- L418: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
 ### tests/ce-quiz-e2e.test.js (195 lines, 1 cases)
 - L11: Headless Chrome E2E: CE Quiz Arena (120 Qs, Lifelines, Right/Wrong Teaching C…
 ### tests/csam-3d-e2e.test.js (496 lines, 1 cases)
