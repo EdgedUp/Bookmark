@@ -1271,18 +1271,53 @@
       var mBarrier = trackMat(new THREE.MeshStandardMaterial({ color: isStain ? '#d6972e' : '#8a6635', bumpMap: grainBump || null, bumpScale: 0.10, roughness: 0.34, metalness: 0.88 }));
       var mVia = trackMat(new THREE.MeshStandardMaterial({ color: '#a1aebf', bumpMap: grainBump || null, bumpScale: 0.12, roughness: 0.26, metalness: 0.90 }));
       var mVoid = trackMat(new THREE.MeshStandardMaterial({ color: '#04060c', roughness: 0.98, metalness: 0.02 }));
-      var mM1 = trackMat(new THREE.MeshStandardMaterial({ map: m1HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.22, color: '#ffffff', emissive: heatMode === 'thermal' ? cMid : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.26 : 0, roughness: 0.30, metalness: 0.64 }));
-      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({ map: m2HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.24, color: heatMode === 'thermal' ? '#ffffff' : mColor, emissive: heatMode === 'thermal' ? cHot : cHot, emissiveIntensity: heatMode === 'thermal' ? 0.32 : 0.11, roughness: 0.26, metalness: heatMode === 'thermal' ? 0.26 : 0.72 }));
-      var mM2Hot = trackMat(new THREE.MeshStandardMaterial({
-        color: cHot,
+      var metalBaseHex = (metrics && metrics.metal && metrics.metal.id === 'cu_dam') ? '#c9824f' : ((metrics && metrics.metal && metrics.metal.id === 'au_mmic') ? '#e3c16d' : '#c2cbd6');
+      var mM1 = trackMat(new THREE.MeshStandardMaterial({
+        map: heatMode === 'thermal' ? (m1HeatTex || null) : null,
+        normalMap: alGrainPBR.normalMap || null,
+        roughnessMap: alGrainPBR.roughnessMap || null,
+        bumpMap: grainBump || null,
+        bumpScale: 0.16,
+        color: heatMode === 'thermal' ? '#ffffff' : metalBaseHex,
+        emissive: heatMode === 'thermal' ? cMid : '#000000',
+        emissiveIntensity: heatMode === 'thermal' ? 0.28 : 0,
+        roughness: 0.28,
+        metalness: heatMode === 'thermal' ? 0.28 : 0.86
+      }));
+      var mM2Flat = trackMat(new THREE.MeshStandardMaterial({
+        map: heatMode === 'thermal' ? (m2HeatTex || null) : null,
+        normalMap: alGrainPBR.normalMap || null,
+        roughnessMap: alGrainPBR.roughnessMap || null,
         bumpMap: grainBump || null,
         bumpScale: 0.18,
-        emissive: cHot,
-        emissiveIntensity: (jRatio > 1.05 || heatMode === 'thermal') ? 0.68 : 0.22,
+        color: heatMode === 'thermal' ? '#ffffff' : metalBaseHex,
+        emissive: heatMode === 'thermal' ? cHot : '#000000',
+        emissiveIntensity: heatMode === 'thermal' ? 0.34 : 0,
         roughness: 0.24,
-        metalness: heatMode === 'thermal' ? 0.18 : 0.62
+        metalness: heatMode === 'thermal' ? 0.26 : 0.88
       }));
-      var mM3 = trackMat(new THREE.MeshStandardMaterial({ map: m3HeatTex || null, bumpMap: grainBump || null, bumpScale: 0.22, color: '#ffffff', emissive: heatMode === 'thermal' ? cLow : '#000000', emissiveIntensity: heatMode === 'thermal' ? 0.22 : 0, roughness: 0.28, metalness: 0.66 }));
+      var mM2Hot = trackMat(new THREE.MeshStandardMaterial({
+        color: heatMode === 'thermal' ? cHot : metalBaseHex,
+        normalMap: alGrainPBR.normalMap || null,
+        bumpMap: grainBump || null,
+        bumpScale: 0.18,
+        emissive: heatMode === 'thermal' ? cHot : '#000000',
+        emissiveIntensity: heatMode === 'thermal' ? 0.62 : 0,
+        roughness: 0.24,
+        metalness: heatMode === 'thermal' ? 0.20 : 0.88
+      }));
+      var mM3 = trackMat(new THREE.MeshStandardMaterial({
+        map: heatMode === 'thermal' ? (m3HeatTex || null) : null,
+        normalMap: alGrainPBR.normalMap || null,
+        roughnessMap: alGrainPBR.roughnessMap || null,
+        bumpMap: grainBump || null,
+        bumpScale: 0.16,
+        color: heatMode === 'thermal' ? '#ffffff' : metalBaseHex,
+        emissive: heatMode === 'thermal' ? cLow : '#000000',
+        emissiveIntensity: heatMode === 'thermal' ? 0.24 : 0,
+        roughness: 0.26,
+        metalness: heatMode === 'thermal' ? 0.28 : 0.88
+      }));
       var mPass = trackMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.14, metalness: 0.0, transparent: true, opacity: 0.24, clearcoat: 0.85, clearcoatRoughness: 0.12, iridescence: 0.72, iridescenceIOR: 1.9 }));
       var mIld = trackMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', roughness: 0.22, metalness: 0.0, transparent: true, opacity: isStain ? 0.15 : 0.08, clearcoat: 0.35 }));
       var mDieSurf = dieTopTex ? trackMat(new THREE.MeshPhysicalMaterial({ map: dieTopTex, roughness: 0.38, metalness: 0.48, clearcoat: 0.42, clearcoatRoughness: 0.22, iridescence: 0.36, iridescenceIOR: 1.48 })) : mSi;
@@ -1457,13 +1492,16 @@
           box(gM2, widthX - 10, 1.1, busDepth + 0.8, 0, -6.8, busZ, lShuntMat, false, false);
         }
 
-        [-1, 1].forEach(function (side) {
-          var wx = side * (stepHalfW + slopeW * 0.5);
-          var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.0, tStep * 1.05), stepH + tNom * 0.5, busDepth + 0.5), mM2Hot);
-          wBar.position.set(wx, -6.5 + (stepH + tNom) * 0.45, busZ);
-          wBar.rotation.z = side * (Math.PI * 0.5 - (angleDeg * Math.PI) / 180);
-          gM2.add(wBar);
-        });
+        // Only add a thin amber/red thermal overlay right inside the step wall when ΔT heatmap mode is active
+        if (heatMode === 'thermal') {
+          [-1, 1].forEach(function (side) {
+            var wx = side * (stepHalfW + slopeW * 0.5);
+            var wBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.6, tStep * 0.65), stepH * 0.85, busDepth + 0.12), mM2Hot);
+            wBar.position.set(wx, -6.5 + (stepH + tNom) * 0.45, busZ);
+            wBar.rotation.z = side * (Math.PI * 0.5 - (angleDeg * Math.PI) / 180);
+            gM2.add(wBar);
+          });
+        }
       }
 
       // Jagged faceted cathode slit/wedge void eating into grain boundary
