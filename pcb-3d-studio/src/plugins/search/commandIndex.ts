@@ -1,0 +1,169 @@
+import type { LayerState } from '@boardui/viewer';
+import type { BomRow, CommandEntry, NetSummary, PinSummary } from '../../core/pluginTypes';
+
+export const MULTI_NET_PALETTE = [
+  '#00e5ff',
+  '#ffd400',
+  '#ff6d00',
+  '#76ff03',
+  '#ff4081',
+  '#b388ff',
+  '#18ffff',
+  '#ffab40',
+] as const;
+
+export function nextHighlightColor(usedColors: readonly string[]): string {
+  return (
+    MULTI_NET_PALETTE.find((c) => !usedColors.includes(c)) ??
+    MULTI_NET_PALETTE[usedColors.length % MULTI_NET_PALETTE.length]
+  );
+}
+
+export interface DiffPairCandidate {
+  label: string;
+  posNet: NetSummary;
+  negNet: NetSummary;
+}
+
+/** Auto-detect differential pair candidates (`_P`/`_N`, `+/-`, `DP`/`DN`). */
+export function detectDifferentialPairs(nets: readonly NetSummary[]): DiffPairCandidate[] {
+  const byName = new Map<string, NetSummary>();
+  for (const n of nets) byName.set(n.name.toUpperCase(), n);
+  const pairs: DiffPairCandidate[] = [];
+  const used = new Set<string>();
+
+  for (const net of nets) {
+    const up = net.name.toUpperCase();
+    if (used.has(up)) continue;
+    const patterns: Array<[RegExp, string, string]> = [
+      [/^(.+)_P$/, '$1_N', '$1'],
+      [/^(.+)\+$/, '$1-', '$1'],
+      [/^(.+)DP$/, '$1DN', '$1'],
+      [/^(.+)_POS$/, '$1_NEG', '$1'],
+    ];
+    for (const [re, negRepl, baseRepl] of patterns) {
+      if (re.test(up)) {
+        const negKey = up.replace(re, negRepl);
+        const neg = byName.get(negKey);
+        if (neg && !used.has(negKey)) {
+          used.add(up);
+          used.add(negKey);
+          pairs.push({
+            label: net.name.replace(re, baseRepl) || net.name,
+            posNet: net,
+            negNet: neg,
+          });
+          break;
+        }
+      }
+    }
+  }
+  return pairs;
+}
+
+export interface SearchIndexInput {
+  bomRows: readonly BomRow[];
+  nets: readonly NetSummary[];
+  pins: readonly PinSummary[];
+  layers: readonly LayerState[];
+  extraActions?: CommandEntry[];
+  onSelectComponent: (id: string) => void;
+  onJumpNet: (netId: string) => void;
+  onJumpPin: (pinId: string) => void;
+  onToggleLayer: (layerId: string) => void;
+}
+
+export function buildUnifiedCommandIndex(input: SearchIndexInput): CommandEntry[] {
+  const items: CommandEntry[] = [];
+
+  for (const a of input.extraActions ?? []) {
+    items.push(a);
+  }
+
+  for (const row of input.bomRows) {
+    items.push({
+      id: `cmd:${row.id}`,
+      kind: 'component',
+      title: row.refDes,
+      subtitle: [row.partNumber, row.packageName, row.side].filter(Boolean).join(' · '),
+      badge: 'COMP',
+      searchText: `${row.refDes} ${row.partNumber} ${row.packageName} ${row.side} ${Object.values(row.attributes).join(' ')} ${Object.values(row.extras).join(' ')}`.toLowerCase(),
+      execute: () => input.onSelectComponent(row.id),
+    });
+  }
+
+  for (const net of input.nets) {
+    items.push({
+      id: `cmd:${net.id}`,
+      kind: 'net',
+      title: net.name,
+      subtitle: `${net.pinCount} pin${net.pinCount === 1 ? '' : 's'} · Highlight & Focus`,
+      badge: 'NET',
+      searchText: `${net.name} ${net.id}`.toLowerCase(),
+      execute: () => input.onJumpNet(net.id),
+    });
+  }
+
+  for (const pin of input.pins) {
+    const label = `${pin.refDes}.${pin.number}`;
+    items.push({
+      id: `cmd:${pin.id}`,
+      kind: 'pin',
+      title: label,
+      subtitle: [pin.name, pin.netName ? `Net: ${pin.netName}` : 'Unconnected'].filter(Boolean).join(' · '),
+      badge: 'PIN',
+      searchText: `${label} ${pin.refDes} ${pin.number} ${pin.name} ${pin.netName ?? ''}`.toLowerCase(),
+      execute: () => input.onJumpPin(pin.id),
+    });
+  }
+
+  for (const layer of input.layers) {
+    items.push({
+      id: `cmd:${layer.id}`,
+      kind: 'layer',
+      title: layer.name,
+      subtitle: `${layer.visible ? 'Hide' : 'Show'} ${layer.kind === 'drill' ? 'drill' : (layer.role || '').toLowerCase()} layer`,
+      badge: 'LAYER',
+      searchText: `${layer.name} ${layer.role ?? layer.kind}`.toLowerCase(),
+      execute: () => input.onToggleLayer(layer.id),
+    });
+  }
+
+  return items;
+}
+
+export function scoreCommandEntry(entry: CommandEntry, query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    if (entry.kind === 'action') return 50;
+    if (entry.kind === 'component') return 30;
+    if (entry.kind === 'net') return 25;
+    if (entry.kind === 'layer') return 20;
+    return 10;
+  }
+  const title = entry.title.toLowerCase();
+  if (title === q) return 1000;
+  if (title.startsWith(q)) return 600 - Math.min(200, title.length);
+  if (title.includes(q)) return 400 - title.indexOf(q);
+  const terms = q.split(/\s+/).filter(Boolean);
+  if (terms.every((t) => entry.searchText.includes(t))) {
+    return 200 + (entry.kind === 'component' ? 20 : entry.kind === 'net' ? 15 : 0);
+  }
+  return 0;
+}
+
+export function filterAndRankCommands(
+  entries: readonly CommandEntry[],
+  query: string,
+  kindFilter: CommandEntry['kind'] | 'all' = 'all',
+  limit = 60,
+): CommandEntry[] {
+  const scored: Array<{ entry: CommandEntry; score: number }> = [];
+  for (const entry of entries) {
+    if (kindFilter !== 'all' && entry.kind !== kindFilter) continue;
+    const score = scoreCommandEntry(entry, query);
+    if (score > 0) scored.push({ entry, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title, 'en', { numeric: true }));
+  return scored.slice(0, limit).map((s) => s.entry);
+}

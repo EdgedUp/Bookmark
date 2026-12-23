@@ -1,0 +1,294 @@
+import { useRef } from 'react';
+import {
+  Box,
+  Compass,
+  Download,
+  Eye,
+  FolderOpen,
+  Info,
+  Maximize2,
+  Moon,
+  Search,
+  Sun,
+  X,
+} from 'lucide-react';
+import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
+import type { PcbThemeMode } from '../utils/themeSync';
+
+export interface TopToolbarProps {
+  boardName: string;
+  sampleId: string | null;
+  loading: boolean;
+  xray: boolean;
+  hasBoard: boolean;
+  themeMode: PcbThemeMode;
+  measureMode: boolean;
+  pinMode: boolean;
+  onPickFile: (file: File) => void;
+  onSelectSample: (sample: BundledSample) => void;
+  onSetView: (view: 'top' | 'bottom' | 'iso') => void;
+  onFrame: () => void;
+  onToggleXray: () => void;
+  onExportGlb: () => void;
+  onOpenCommandPalette: () => void;
+  onToggleMeasureMode: () => void;
+  onTogglePinMode: () => void;
+  onToggleTheme: () => void;
+  onOpenAbout: () => void;
+  onToggleSidebar: () => void;
+  sidebarOpen: boolean;
+}
+
+export function TopToolbar({
+  boardName,
+  sampleId,
+  loading,
+  xray,
+  hasBoard,
+  themeMode,
+  measureMode,
+  pinMode,
+  onPickFile,
+  onSelectSample,
+  onSetView,
+  onFrame,
+  onToggleXray,
+  onExportGlb,
+  onOpenCommandPalette,
+  onToggleMeasureMode,
+  onTogglePinMode,
+  onToggleTheme,
+  onOpenAbout,
+  onToggleSidebar,
+  sidebarOpen,
+}: TopToolbarProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
+      <div className="flex items-center gap-2 pr-2 border-r border-slate-800">
+        <a
+          href="../DLA%20MilSpec%20Finder.html"
+          className="rounded px-1.5 py-1 text-[11px] font-medium text-cyan-400 hover:bg-slate-800 transition-colors"
+          title="Back to DLA Mil-Spec Finder"
+        >
+          ← Finder
+        </a>
+        <a
+          href="../ecad-cross-probe/index.html"
+          className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
+          title="Open ECAD Cross-Probe Studio"
+        >
+          ECAD
+        </a>
+        <div className="flex items-center gap-1.5 font-semibold tracking-tight text-slate-100">
+          <Box className="h-4 w-4 text-cyan-400" />
+          <span className="hidden md:inline">3D IPC-2581 PCB Viewer</span>
+          <span className="md:hidden">PCB 3D</span>
+        </div>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        id="pcbFileInput"
+        type="file"
+        accept=".xml,.cvg,.glb"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onPickFile(file);
+          e.target.value = '';
+        }}
+      />
+
+      <button
+        id="openPcbFileBtn"
+        type="button"
+        disabled={loading}
+        onClick={() => fileInputRef.current?.click()}
+        className="inline-flex items-center gap-1.5 rounded bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors"
+        title="Open local IPC-2581 (.xml, .cvg) or .glb file (100% client-side)"
+      >
+        <FolderOpen className="h-3.5 w-3.5" />
+        <span>Open</span>
+      </button>
+
+      <select
+        id="sampleBoardSelect"
+        aria-label="Load sample IPC-2581 board"
+        disabled={loading}
+        value={sampleId ?? ''}
+        onChange={(e) => {
+          const hit = BUNDLED_SAMPLES.find((s) => s.id === e.target.value);
+          if (hit) onSelectSample(hit);
+        }}
+        className="max-w-[175px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
+      >
+        <option value="" disabled>
+          Sample boards...
+        </option>
+        {BUNDLED_SAMPLES.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name} ({s.format})
+          </option>
+        ))}
+      </select>
+
+      <div className="hidden lg:flex items-center gap-1 border-l border-slate-800 pl-2">
+        <button
+          id="viewTopBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={() => onSetView('top')}
+          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          title="Top view (T)"
+        >
+          Top
+        </button>
+        <button
+          id="viewBottomBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={() => onSetView('bottom')}
+          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          title="Bottom view (B)"
+        >
+          Bot
+        </button>
+        <button
+          id="viewIsoBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={() => onSetView('iso')}
+          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          title="Isometric view (I)"
+        >
+          Iso
+        </button>
+        <button
+          id="viewFitBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={onFrame}
+          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700 disabled:opacity-40"
+          title="Fit visible board to view"
+          aria-label="Fit board"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
+        <button
+          id="xrayToggleBtn"
+          type="button"
+          disabled={!hasBoard}
+          aria-pressed={xray}
+          onClick={onToggleXray}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+            xray
+              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
+              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+          }`}
+          title="Toggle X-Ray translucency mode (X)"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">X-Ray</span>
+        </button>
+        <button
+          id="toolbarMeasureBtn"
+          type="button"
+          disabled={!hasBoard}
+          aria-pressed={measureMode}
+          onClick={onToggleMeasureMode}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+            measureMode
+              ? 'border-amber-500 bg-amber-950/50 text-amber-300'
+              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+          }`}
+          title="Toggle point-to-point measurement mode (M)"
+        >
+          <Compass className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Measure</span>
+        </button>
+        <button
+          id="toolbarPinBtn"
+          type="button"
+          disabled={!hasBoard}
+          aria-pressed={pinMode}
+          onClick={onTogglePinMode}
+          className={`rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+            pinMode
+              ? 'border-emerald-500 bg-emerald-950/50 text-emerald-300'
+              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+          }`}
+          title="Click-to-pin review note on any component/pin/net"
+        >
+          Pin
+        </button>
+      </div>
+
+      <div className="ml-auto flex items-center gap-1.5">
+        {boardName && (
+          <span
+            className="hidden 2xl:inline max-w-[180px] truncate rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300"
+            title={boardName}
+          >
+            {boardName}
+          </span>
+        )}
+        <button
+          id="openCommandPaletteBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={onOpenCommandPalette}
+          className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+          title="Unified Jump & Search (Ctrl+K)"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden md:inline font-mono text-[10px] text-slate-400">Ctrl+K</span>
+        </button>
+        <button
+          id="exportGlbBtn"
+          type="button"
+          disabled={!hasBoard}
+          onClick={onExportGlb}
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          title="Export converted board as GLB"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">GLB</span>
+        </button>
+        <button
+          id="pcbThemeToggleBtn"
+          type="button"
+          onClick={onToggleTheme}
+          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          title={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+          aria-label="Toggle color theme"
+        >
+          {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          id="pcbAboutBtn"
+          type="button"
+          onClick={onOpenAbout}
+          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          title="About & open-source licenses"
+          aria-label="About and licenses"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+        <button
+          id="toggleSidebarBtn"
+          type="button"
+          onClick={onToggleSidebar}
+          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
+          title={sidebarOpen ? 'Collapse inspector panel' : 'Expand inspector panel'}
+        >
+          {sidebarOpen ? <X className="h-3.5 w-3.5" /> : 'Panel'}
+        </button>
+      </div>
+    </header>
+  );
+}

@@ -1,5 +1,9 @@
 ecad-cross-probe/assets/
 ecad-studio/node_modules/
+pcb-3d-viewer/assets/
+pcb-3d-viewer/samples/
+pcb-3d-studio/node_modules/
+pcb-3d-studio/vendor/
 sw.js
 DLA MilSpec Finder_files/*-data.js
 data/lessons_catalog.js

@@ -25,7 +25,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const path = require("path");
-            const dirs = ["DLA MilSpec Finder_files", "ecad-studio/src", "scripts"];
+            const dirs = ["DLA MilSpec Finder_files", "ecad-studio/src", "pcb-3d-studio/src", "scripts"];
             const hits = [];
             const walk = (d) => {
               for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -53,6 +53,10 @@ jobs:
         run: cd ecad-studio && npm ci && npm test && npm run build
       - name: Verify committed ecad-cross-probe bundle is up to date
         run: git diff --exit-code ecad-cross-probe/
+      - name: Install, test, and build 3D PCB Viewer Studio
+        run: cd pcb-3d-studio && npm ci && npm test && npm run build
+      - name: Verify committed pcb-3d-viewer bundle is up to date
+        run: git diff --exit-code pcb-3d-viewer/
       - name: Verify ecad-cross-probe/assets contains only built bundle files
         run: |
           node -e '

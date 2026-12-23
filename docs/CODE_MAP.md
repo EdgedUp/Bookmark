@@ -15,14 +15,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### current-density-3d-lab.html (40 lines)
 - L37:main#cd3dRoot
 
-### DLA MilSpec Finder.html (2778 lines)
-- L65:#labsMenuDropdown, L106:main#appLayout, L324:#recentDocsBar, L330:#panel-search, L380:#panel-standards, L381:#ipc-library-panel
-- L397:#panel-jedec, L459:#panel-nasa, L505:#panel-aerospace, L548:#panel-automotive, L592:#panel-dla, L601:#dlaSearchPanel
-- L684:#panel-tools, L695:#decoderSection, L729:#scannerSection, L779:#vaultSection, L808:#bomAuditorSection, L869:#deratingSection
-- L930:#psdaBatchSection, L972:#radiationTrackerSection, L978:#mslBakeSection, L984:#reviewDossierSection, L1027:#panel-methods, L1028:#testMethodsSection
-- L1088:#panel-guides, L1102:#cheatSheetsSection, L1122:#screeningGuidesSection, L1181:#equivalencySection, L1215:#comparatorSection, L1324:#matcherSection
-- L1350:#dlaAuthoritySection, L1362:#glossarySection, L1388:#tutorialsSection, L1408:#packagesSection, L1491:#panel-mlcc, L1492:#mlccDesignerApp
-- L1754:#panel-capmatrix, L1755:#capMatrixApp, L1847:#capmFinderPanel, L1914:#capmDecouplingPanel
+### DLA MilSpec Finder.html (2786 lines)
+- L65:#labsMenuDropdown, L110:main#appLayout, L332:#recentDocsBar, L338:#panel-search, L388:#panel-standards, L389:#ipc-library-panel
+- L405:#panel-jedec, L467:#panel-nasa, L513:#panel-aerospace, L556:#panel-automotive, L600:#panel-dla, L609:#dlaSearchPanel
+- L692:#panel-tools, L703:#decoderSection, L737:#scannerSection, L787:#vaultSection, L816:#bomAuditorSection, L877:#deratingSection
+- L938:#psdaBatchSection, L980:#radiationTrackerSection, L986:#mslBakeSection, L992:#reviewDossierSection, L1035:#panel-methods, L1036:#testMethodsSection
+- L1096:#panel-guides, L1110:#cheatSheetsSection, L1130:#screeningGuidesSection, L1189:#equivalencySection, L1223:#comparatorSection, L1332:#matcherSection
+- L1358:#dlaAuthoritySection, L1370:#glossarySection, L1396:#tutorialsSection, L1416:#packagesSection, L1499:#panel-mlcc, L1500:#mlccDesignerApp
+- L1762:#panel-capmatrix, L1763:#capMatrixApp, L1855:#capmFinderPanel, L1922:#capmDecouplingPanel
 - (+22 more landmarks)
 
 ### lessons-learned.html (1122 lines)
@@ -97,13 +97,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:clamp, L42:numOr, L48:seededRand, L57:boxMuller, L67:checkConnectivity, L73:isConductive, L115:computeWaveform
 - L156:computeBlech, L177:solveLinearDense, L221:solveResistiveNetwork, L269:addR, L336:solveKorhonen1D, L402:buildKorhonenResult, L451:solve2DElectroThermal
 - L814:fitDistributions, L862:normCdf, L875:runMonteCarlo, L980:solveInverseDesign, L982:lifeAt, L1052:calibrateBlack
-### DLA MilSpec Finder_files/current-density-3d-webgl.js (1928 lines)
+### DLA MilSpec Finder_files/current-density-3d-webgl.js (2030 lines)
 - L20:isSupported, L30:jToColor, L37:thermalToColor, L45:heatColor, L49:createHeatmapTex, L66:makeEnv, L98:seededRand
 - L104:makeCanvasTex, L115:createCeramicPBR, L135:createBrushedGoldPBR, L154:createEpoxyPBR, L173:createAlGrainPBR, L245:createMetalGrainBump, L249:createSeSemMaterial
 - L293:createDieTopTexture, L337:createRenderer, L432:trackMat, L433:trackTex, L434:clearGroup, L442:addLayerGroup, L449:box
-- L459:trapezoidBar, L479:sandwichedTrace, L491:buildConformalShape, L528:buildFullDie, L1041:buildSemTopDown, L1166:buildStack, L1606:applyExplodeAndVis
-- L1646:layerY, L1651:updateParticles, L1768:applyCam, L1783:buildKeyFor, L1801:render, L1845:projectWorld, L1851:getLabelAnchors
-- L1890:hitTestAnchor, L1904:dispose
+- L459:trapezoidBar, L479:sandwichedTrace, L493:buildConformalShape, L592:buildFullDie, L1105:buildSemTopDown, L1230:buildStack, L1708:applyExplodeAndVis
+- L1748:layerY, L1753:updateParticles, L1870:applyCam, L1885:buildKeyFor, L1903:render, L1947:projectWorld, L1953:getLabelAnchors
+- L1992:hitTestAnchor, L2006:dispose
 ### DLA MilSpec Finder_files/current-density-3d-worker.js (148 lines)
 - L35:ensureWorker, L92:runMainThread, L115:runTask, L130:terminate
 ### DLA MilSpec Finder_files/dpa-metal-calc.js (1344 lines)
@@ -278,10 +278,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### DLA MilSpec Finder_files/review-dossier.js (584 lines)
 - L9:sanitizePlain, L13:formatOhmsCompact, L20:formatCapCompact, L27:collectDossierPayload, L190:mdTable, L201:buildReviewDossierMarkdown, L398:buildReviewDossierPdfBytes
 - L420:addTextLines
-### DLA MilSpec Finder_files/site-shell.js (616 lines)
-- L130:resolveHref, L143:filterQuickJumpItems, L162:el, L169:getRootPrefix, L187:registerServiceWorker, L197:initSkipLink, L209:isElementVisible
-- L218:getOpenDialogs, L228:getFocusableElements, L238:initFocusTrap, L294:wireMenuArrowNavigation, L333:initAppsMenus, L433:initStandaloneQuickSwitcher, L556:initSwUpdatePrompt
-- L587:initSiteShell
+### DLA MilSpec Finder_files/site-shell.js (623 lines)
+- L137:resolveHref, L150:filterQuickJumpItems, L169:el, L176:getRootPrefix, L194:registerServiceWorker, L204:initSkipLink, L216:isElementVisible
+- L225:getOpenDialogs, L235:getFocusableElements, L245:initFocusTrap, L301:wireMenuArrowNavigation, L340:initAppsMenus, L440:initStandaloneQuickSwitcher, L563:initSwUpdatePrompt
+- L594:initSiteShell
 ### DLA MilSpec Finder_files/storage.js (407 lines)
 - L9:downloadFile, L21:copyToClipboard, L30:fallbackCopy, L51:openDatabase, L75:readAllFromDb, L94:writeToDb, L103:clearDb
 - L112:readLegacyLocalStorageOverrides, L253:scanDirectoryHandle, L257:step
@@ -310,17 +310,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Scripts (scripts/)
 
-### scripts/gen-index.mjs (264 lines)
+### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
-- L98:extractSymbolsFromModule, L134:collectModulesSection, L163:collectCssSection, L198:collectTestsSection, L229:buildCodeMap
-### scripts/lessons-server.mjs (725 lines)
-- L35:writeFileAtomicSync, L54:readCurrentCatalog, L91:sendJson, L103:validateWriteRequest, L131:createRollingBackupSync, L163:listBackupsSync, L191:readJsonBody
-- L249:createLessonsServer, L673:getLanIpv4Addresses, L686:parseCliArgs
+- L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
+### scripts/lessons-server.mjs (730 lines)
+- L40:writeFileAtomicSync, L59:readCurrentCatalog, L96:sendJson, L108:validateWriteRequest, L136:createRollingBackupSync, L168:listBackupsSync, L196:readJsonBody
+- L254:createLessonsServer, L678:getLanIpv4Addresses, L691:parseCliArgs
+### scripts/pack-boardui.mjs (284 lines)
+- L30:run, L38:capture, L46:hasCommand, L56:ensureWasmTarget, L65:ensureWasmBindgen, L125:ensureWasmOpt, L152:copySampleFile
+- L162:verifyTarballContains, L173:main
 ### scripts/refresh-catalogs.mjs (471 lines)
 - L29:loadBrowserCatalog, L35:sanitizeCatalogText, L56:compileDlaJs, L113:compileJedecJs, L209:compileNasaJs, L243:updateHtmlSnapshotDate, L254:runCli
 - L386:computeCatalogDiffStats, L429:compareSnapshotDirs, L450:formatCatalogDiffMarkdown
-### scripts/sync-sw.mjs (339 lines)
-- L11:listFilesSorted, L20:buildSwSource, L134:isResponseCacheable, L140:isLessonsCatalogPath, L144:sanitizeLessonsCatalogForCache, L213:replyToClient
+### scripts/sync-sw.mjs (367 lines)
+- L11:listFilesSorted, L20:listFilesRecursiveSorted, L36:buildSwSource, L162:isResponseCacheable, L168:isLessonsCatalogPath, L172:sanitizeLessonsCatalogForCache, L241:replyToClient
 
 ## ECAD Studio (ecad-studio/src/)
 
@@ -374,6 +377,73 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### ecad-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolveEcadThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyEcadTheme, L39:toggleEcadTheme, L55:subscribeToThemeSync
 
+## 3D PCB Viewer Studio (pcb-3d-studio/src/)
+
+### pcb-3d-studio/src/App.tsx (955 lines)
+- L69:App
+### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
+- L8:AboutModal
+### pcb-3d-studio/src/components/BoardStatsPanel.tsx (125 lines)
+- L27:BoardStatsPanel
+### pcb-3d-studio/src/components/ElementDetailsCard.tsx (135 lines)
+- L14:ElementDetailsCard
+### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
+- L3:FileProtocolNotice
+### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (147 lines)
+- L23:LayerVisibilityPanel
+### pcb-3d-studio/src/components/TopToolbar.tsx (295 lines)
+- L42:TopToolbar
+### pcb-3d-studio/src/core/boardData.ts (124 lines)
+- L4:naturalCompare, L18:extractBoardData
+### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
+- L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
+### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
+- L168:parseIpc2581Stackup
+### pcb-3d-studio/src/core/pluginTypes.ts (87 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/core/samples.ts (64 lines)
+- L15:BUNDLED_SAMPLES
+### pcb-3d-studio/src/main.tsx (14 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (165 lines)
+- L39:annotationStorageKey, L43:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L63:validateAnnotationsList, L113:serializeAnnotationBundle, L128:parseAnnotationBundleJson
+### pcb-3d-studio/src/plugins/annotations/AnnotationsPanel.tsx (329 lines)
+- L27:AnnotationsPanel
+### pcb-3d-studio/src/plugins/annotations/AnnotationWidgets.tsx (105 lines)
+- L20:AnnotationWidgets
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (322 lines)
+- L34:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/bomExport.ts (106 lines)
+- L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
+### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
+- L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
+### pcb-3d-studio/src/plugins/measure/measureMath.ts (98 lines)
+- L51:computeMeasurement, L90:formatDistance
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (197 lines)
+- L21:MeasurePanel
+### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
+- L11:MeasureWidgets
+### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
+- L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (156 lines)
+- L17:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
+- L4:MULTI_NET_PALETTE, L15:nextHighlightColor, L29:detectDifferentialPairs, L76:buildUnifiedCommandIndex, L135:scoreCommandEntry, L155:filterAndRankCommands
+### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (152 lines)
+- L21:CommandPalette
+### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
+- L16:MultiNetPanel
+### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (263 lines)
+- L15:StackupCrossSection
+### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
+- L58:buildStackupModel
+### pcb-3d-studio/src/state/viewerStore.ts (234 lines)
+- L124:useViewerStore
+### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
+- L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
+### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
+- L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
+
 ## CSS Section Map
 
 ### DLA MilSpec Finder_files/finder.css (4326 lines)
@@ -395,10 +465,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
+### pcb-3d-studio/src/index.css (160 lines)
+- L39:"Light-mode Aerospace Slate theme override synced with…", L150:"Anchored 3D widget styles"
 
 ## Test Suites Map
 
-### tests/catalog-utils.test.js (429 lines, 24 cases)
+### tests/catalog-utils.test.js (433 lines, 24 cases)
 - L22: reorderArray fixes downward drag-and-drop by 1 and to last position
 - L34: buildJedecDocuments preserves direct catalog URLs and only fills fallback URLs
 - L52: csvValue escapes quotes and neutralizes spreadsheet formula injection
@@ -421,8 +493,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L261: validateWorkspaceBackup preserves obsolescenceNotes and Section 5 drafts and …
 - L293: refresh-catalogs diff stats helpers, root package.json scripts, and scheduled…
 - L340: sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shell.j…
-- L392: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
-- L418: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
+- L396: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
+- L422: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
 ### tests/ce-quiz-e2e.test.js (195 lines, 1 cases)
 - L11: Headless Chrome E2E: CE Quiz Arena (120 Qs, Lifelines, Right/Wrong Teaching C…
 ### tests/csam-3d-e2e.test.js (496 lines, 1 cases)
@@ -504,6 +576,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
+### tests/pcb-3d-e2e.test.js (150 lines, 1 cases)
+- L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
@@ -572,3 +646,34 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: maps Finder light and parchment presets to light mode
 - L10: maps Finder dark presets to dark mode
 - L17: falls back to system preference when unset or system
+### pcb-3d-studio/src/__tests__/annotationSchema.test.ts (46 lines, 3 cases)
+- L8: annotationSchema
+- L9: round-trips a valid annotation bundle JSON
+- L35: rejects malformed payloads and skips invalid entries
+### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
+- L52: bomExtractor & export
+- L53: expands comma-separated and range RefDes expressions
+- L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
+- L71: serializes BOM to CSV and Excel SpreadsheetML
+### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
+- L8: commandIndex
+- L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
+- L56: auto-detects differential pairs across _P/_N and +/- naming
+### pcb-3d-studio/src/__tests__/geometryIndex.test.ts (184 lines, 3 cases)
+- L151: geometryIndex
+- L152: converts glTF Y-up meters to IPC-2581 board mm and mils
+- L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
+- L8: ipcStackupParser
+- L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
+- L17: parses Altium LDO-PCB.cvg without throwing
+- L24: parses KiCad blind-buried-vias.xml multi-layer stackup
+- L30: converts INCH stackup thickness and parses copper weight and dielectric Er
+### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
+- L20: localModelSource
+- L21: resolves explicit models.json rules before filename fallback
+- L57: falls back to matching component package filename when no mapping rule matches
+### pcb-3d-studio/src/__tests__/measureMath.test.ts (28 lines, 3 cases)
+- L4: measureMath
+- L5: computes 3D Euclidean distance, deltas, and AABB clearance
+- L20: reports zero clearance for overlapping bounding boxes

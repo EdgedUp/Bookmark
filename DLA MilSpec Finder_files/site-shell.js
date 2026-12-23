@@ -72,6 +72,13 @@
       subtitle: 'TM 2018 step coverage, die stack-up & DPA',
       path: 'current-density-3d-lab.html',
       group: '3D Inspection Labs'
+    },
+    {
+      id: 'pcb-3d-viewer',
+      title: '3D IPC-2581 PCB Viewer',
+      subtitle: 'Client-side WASM PCB, BOM cross-probe, stackup & measure',
+      path: 'pcb-3d-viewer/index.html',
+      group: '3D Inspection Labs'
     }
   ];
 
