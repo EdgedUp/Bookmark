@@ -486,35 +486,76 @@
     }
 
     // True conformal PVD step coverage profile (MIL-STD-883 TM 2018):
-    // Includes bread-loafing overhang at top outer corners, sharp sidewall thinning to tStep,
-    // and re-entrant micro-crack / keyholing notch at the bottom inner corners.
+    // Offsets every point along the oxide step by the TRUE perpendicular outward normal:
+    //   100% step coverage => uniform tNom thickness everywhere (terrace === wall)
+    //   <100% step coverage => smooth pinch to tStep at lower third of wall + PVD bread-loafing crest + toe notch
     function buildConformalShape(xL, xR, stepHalfW, stepH, slopeW, tNom, tStep) {
       var cov = Math.max(0.08, Math.min(1.0, tStep / Math.max(0.01, tNom)));
-      var breadBulge = (1.0 - cov) * tNom * 0.36; // Sputtered PVD overhang on outer corner
-      var notchDepth = (1.0 - cov) * Math.min(stepH * 0.32, tNom * 0.65);
+      var breadBulge = (1.0 - cov) * tNom * 0.28; // Sputtered PVD overhang only when cov < 100%
+      var notchDepth = (1.0 - cov) * Math.min(stepH * 0.22, tNom * 0.35);
+
+      var bPts = [];
+      function addSpan(x0, y0, x1, y1, n, wallSide) {
+        for (var i = 0; i <= n; i += 1) {
+          var u = i / n;
+          if (bPts.length && i === 0) continue;
+          bPts.push({ x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, u: u, wall: wallSide });
+        }
+      }
+      addSpan(xL, 0, -stepHalfW - slopeW, 0, 6, 0);
+      addSpan(-stepHalfW - slopeW, 0, -stepHalfW, stepH, 14, -1); // left climbing wall (u=0 toe, u=1 crest)
+      addSpan(-stepHalfW, stepH, stepHalfW, stepH, 10, 2);       // top terrace
+      addSpan(stepHalfW, stepH, stepHalfW + slopeW, 0, 14, 1);   // right descending wall (u=0 crest, u=1 toe)
+      addSpan(stepHalfW + slopeW, 0, xR, 0, 6, 0);
+
+      // Compute outward left-hand normal pointing upward/outward into metal
+      var slopeLen = Math.max(1e-4, Math.hypot(slopeW, stepH));
+      var nLeftX = -stepH / slopeLen, nLeftY = slopeW / slopeLen;
+      var nRightX = stepH / slopeLen, nRightY = slopeW / slopeLen;
+
+      var topPts = [];
+      for (var k = 0; k < bPts.length; k += 1) {
+        var bp = bPts[k];
+        var nx = 0, ny = 1, tLocal = tNom;
+        if (bp.wall === -1) {
+          nx = nLeftX; ny = nLeftY;
+          // At 100% cov, tLocal === tNom everywhere along wall!
+          var pinchL = Math.exp(-Math.pow((bp.u - 0.34) / 0.36, 2));
+          tLocal = tNom - (tNom - tStep) * pinchL;
+          if (bp.u > 0.78) tLocal += breadBulge * ((bp.u - 0.78) / 0.22);
+          if (bp.u < 0.22) tLocal -= notchDepth * Math.pow(1 - bp.u / 0.22, 2);
+        } else if (bp.wall === 1) {
+          nx = nRightX; ny = nRightY;
+          var sR = 1.0 - bp.u; // 0 at toe, 1 at crest
+          var pinchR = Math.exp(-Math.pow((sR - 0.34) / 0.36, 2));
+          tLocal = tNom - (tNom - tStep) * pinchR;
+          if (sR > 0.78) tLocal += breadBulge * ((sR - 0.78) / 0.22);
+          if (sR < 0.22) tLocal -= notchDepth * Math.pow(1 - sR / 0.22, 2);
+        } else if (bp.wall === 2) {
+          // Outer terrace crests smoothly receive small PVD bread-loaf bulge when cov < 100%
+          var edgeDist = Math.min(bp.u, 1 - bp.u);
+          if (edgeDist < 0.14) tLocal += breadBulge * (1 - edgeDist / 0.14) * 0.75;
+        }
+        tLocal = Math.max(tNom * 0.08, tLocal);
+        topPts.push({ x: bp.x + nx * tLocal, y: bp.y + ny * tLocal });
+      }
+
+      // Compute clean corner-offset intersection for exact uniform 100% terrace-to-wall miter
+      var miterOffset = tNom * (slopeLen / Math.max(1e-4, stepH));
+      void miterOffset;
       var s = new THREE.Shape();
-      // Top surface left -> re-entrant dip -> bread-loaf bulge -> crown -> right
       s.moveTo(xL, tNom);
-      s.lineTo(-stepHalfW - slopeW - tStep * 0.65, tNom);
-      s.quadraticCurveTo(
-        -stepHalfW - slopeW - tStep * 0.12, tNom - notchDepth * 0.55,
-        -stepHalfW - slopeW + tStep * 0.1, tNom + Math.min(stepH * 0.25, tStep * 0.6)
-      );
-      s.quadraticCurveTo(
-        -stepHalfW - breadBulge * 0.85, stepH + tNom + breadBulge,
-        -stepHalfW + breadBulge * 0.25, stepH + tNom + breadBulge * 0.35
-      );
-      s.lineTo(stepHalfW - breadBulge * 0.25, stepH + tNom + breadBulge * 0.35);
-      s.quadraticCurveTo(
-        stepHalfW + breadBulge * 0.85, stepH + tNom + breadBulge,
-        stepHalfW + slopeW - tStep * 0.1, tNom + Math.min(stepH * 0.25, tStep * 0.6)
-      );
-      s.quadraticCurveTo(
-        stepHalfW + slopeW + tStep * 0.12, tNom - notchDepth * 0.55,
-        stepHalfW + slopeW + tStep * 0.65, tNom
-      );
+      // Skip toe/crest points that would fold backward on sharp inner corners
+      var prevX = xL;
+      for (var t = 1; t < topPts.length - 1; t += 1) {
+        var tp = topPts[t];
+        // At inner toe corner keep monotonic x to avoid self-intersection
+        if (tp.x < prevX - 0.01 && bPts[t].wall !== 2) continue;
+        s.lineTo(tp.x, Math.max(tNom * 0.12, tp.y));
+        prevX = Math.max(prevX, tp.x);
+      }
       s.lineTo(xR, tNom);
-      // Bottom surface following underlying steep SiO2 step
+      // Bottom oxide step contour (exact)
       s.lineTo(xR, 0);
       s.lineTo(stepHalfW + slopeW, 0);
       s.lineTo(stepHalfW, stepH);
@@ -1504,16 +1545,16 @@
         }
       }
 
-      // Jagged faceted cathode slit/wedge void eating into grain boundary
+      // Jagged faceted cathode slit/wedge void eating into grain boundary (seated inside wall face)
       if (voidFrac > 0.06) {
-        var vLen = 2.4 + voidFrac * 9.5;
-        var vX = faultType === 'em_drift' ? stepHalfW + slopeW * 0.2 : -stepHalfW - slopeW * 0.4;
+        var vLen = Math.min(tNom * 0.65, 1.8 + voidFrac * 5.2);
+        var vX = faultType === 'em_drift' ? stepHalfW + slopeW * 0.45 : -stepHalfW - slopeW * 0.45;
         var vShape = new THREE.Shape();
-        vShape.moveTo(-vLen * 0.5, -1.6); vShape.lineTo(vLen * 0.4, -0.4); vShape.lineTo(vLen * 0.1, 2.2); vShape.lineTo(-vLen * 0.45, 1.4);
+        vShape.moveTo(-vLen * 0.5, -1.2); vShape.lineTo(vLen * 0.4, -0.3); vShape.lineTo(vLen * 0.1, 1.7); vShape.lineTo(-vLen * 0.45, 1.1);
         vShape.closePath();
-        var vGeo = new THREE.ExtrudeGeometry(vShape, { depth: busDepth * 0.72, bevelEnabled: false });
+        var vGeo = new THREE.ExtrudeGeometry(vShape, { depth: busDepth * 0.25, bevelEnabled: false });
         var vMesh = new THREE.Mesh(vGeo, mVoid);
-        vMesh.position.set(vX, isDamascene ? -1.8 : -3.0, busZ - busDepth * 0.25);
+        vMesh.position.set(vX, isDamascene ? -2.0 : -3.8, busZ + busDepth * 0.26);
         gM2.add(vMesh);
       }
 
