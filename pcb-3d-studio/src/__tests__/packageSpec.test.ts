@@ -56,7 +56,7 @@ describe('packageSpec resolver', () => {
     });
     expect(spec.family).toBe('ceramic-qfp');
     expect(spec.material).toBe('ceramic');
-    expect(spec.leadForm).toBe('flat');
+    expect(spec.leadForm).toBe('formed-flat');
     expect(spec.pinCount).toBe(100);
     expect(spec.pitchMm).toBeCloseTo(0.65);
     expect(spec.bodyXmm).toBeCloseTo(8.8);
@@ -138,5 +138,145 @@ describe('packageSpec resolver', () => {
     expect(spec.pitchMm).toBeCloseTo(0.5);
     expect(spec.pinSides).toEqual([4, 4, 4, 4]);
     expect(spec.leadSpanXmm).toBeCloseTo(6.3, 1);
+  });
+
+  it('decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names', () => {
+    const fp14 = resolvePackageSpec({
+      packageName: 'fp14_hyw__space_c', partName: '5962F07A0701VXC', refDes: 'U1', pinCount: 14,
+    });
+    expect(fp14.family).toBe('ceramic-flatpack');
+    expect(fp14.canonicalDesignation).toMatch(/ceramic dual flatpack 14/);
+    expect(fp14.leadForm).toBe('formed-flat');
+    expect(fp14.bodyXmm).toBeCloseTo(6.6);
+    expect(fp14.bodyYmm).toBeCloseTo(9.91);
+    expect(fp14.bodyZmm).toBeCloseTo(2.29);
+    expect(fp14.leadLengthMm).toBeCloseTo(2.0);
+    expect(fp14.leadWidthMm).toBeCloseTo(0.47, 2);
+    expect(fp14.leadThicknessMm).toBeCloseTo(0.17, 2);
+    expect(fp14.dimensionSource).toMatch(/MIL-STD-1835 CDFP3-F14/);
+    expect(fp14.unformedLeadLengthMm).toBeGreaterThan(fp14.leadLengthMm ?? 0);
+
+    const fp86 = resolvePackageSpec({
+      packageName: 'fp86_hyw_hxsr06432dv', partName: '5962H1023201VXC', refDes: 'U3', pinCount: 86,
+    });
+    expect(fp86.family).toBe('ceramic-flatpack');
+    expect(fp86.pinCount).toBe(86);
+    expect(fp86.pitchMm).toBeCloseTo(0.635);
+    expect(fp86.bodyXmm).toBeCloseTo(15.24);
+    expect(fp86.bodyYmm).toBeCloseTo(29.21, 2);
+    expect(fp86.leadLengthMm).toBeCloseTo(2.0);
+    expect(fp86.dimensionSource).toMatch(/extrapolated prior/);
+
+    const cdfp = resolvePackageSpec({
+      packageName: 'fp16_09128_cdfp4', partName: '5962F9568902VXC', refDes: 'U25', pinCount: 16,
+    });
+    expect(cdfp.family).toBe('ceramic-flatpack');
+    expect(cdfp.material).toBe('ceramic');
+
+    const mil1835 = resolvePackageSpec({
+      packageName: 'fp16_mil_std_1835d_cdf', partName: '5962F9666302VXC', refDes: 'U26', pinCount: 16,
+    });
+    expect(mil1835.family).toBe('ceramic-flatpack');
+
+    const cqfp77 = resolvePackageSpec({
+      packageName: 'cqfp77_mil_5962h1321201vxc', partName: '5962H1321201VXC', refDes: 'U2', pinCount: 0,
+    });
+    expect(cqfp77.family).toBe('ceramic-qfp');
+    expect(cqfp77.pinCount).toBe(77);
+    expect(cqfp77.code).toBe('CQFP77');
+    expect(cqfp77.bodyXmm).toBeGreaterThan(15.5);
+    expect(cqfp77.bodyXmm).toBeLessThan(16.5);
+    expect(cqfp77.leadLengthMm).toBeCloseTo(2.0);
+    expect(cqfp77.dimensionSource).toMatch(/CQFP-44/);
+
+    const lga255 = resolvePackageSpec({
+      packageName: 'LGA255-127P16X16_21', partName: '5962F07A0101VUC', refDes: 'U17', pinCount: 255,
+    });
+    expect(lga255.family).toBe('cga');
+    expect(lga255.subtype).toBe('LGA-CCGA');
+    expect(lga255.leadForm).toBe('column');
+    expect(lga255.columnHeightMm).toBeCloseTo(2.2);
+    expect(lga255.columnDiameterMm).toBeCloseTo(0.51);
+    expect(lga255.bodyZmm).toBeCloseTo(3.8);
+    expect(lga255.canonicalDesignation).toMatch(/column attach \(CCGA assumed/);
+    expect(lga255.pitchMm).toBeCloseTo(1.27);
+    expect(lga255.rows).toBe(16);
+    expect(lga255.cols).toBe(16);
+    expect(lga255.bodyXmm).toBeCloseTo(21);
+    expect(lga255.bodyYmm).toBeCloseTo(21);
+
+    const lga728 = resolvePackageSpec({
+      packageName: 'LGA728CP127_27X27_3', partName: '58039037-006', refDes: 'U16', pinCount: 728,
+    });
+    expect(lga728.family).toBe('cga');
+    expect(lga728.leadForm).toBe('column');
+    expect(lga728.columnHeightMm).toBeCloseTo(2.2);
+    expect(lga728.pitchMm).toBeCloseTo(1.27);
+    expect(lga728.rows).toBe(27);
+    expect(lga728.cols).toBe(27);
+    expect(lga728.bodyXmm).toBeGreaterThan(34);
+    expect(lga728.bodyYmm).toBeGreaterThan(34);
+    expect(lga728.bodyZmm).toBeCloseTo(5.2);
+
+    const dfn = resolvePackageSpec({
+      packageName: 'DIODFN3_1015X751X3', partName: '5962F0052302VYC', refDes: 'U18', pinCount: 3,
+    });
+    expect(dfn.family).toBe('qfn');
+    expect(dfn.subtype).toBe('DFN');
+    expect(dfn.passiveKind).toBe('diode');
+    expect(dfn.bodyXmm).toBeCloseTo(1.015);
+    expect(dfn.bodyYmm).toBeCloseTo(0.751);
+
+    const tp = resolvePackageSpec({
+      packageName: 'tp1_0bfa5_tp_rnd_028', partName: 'TP-RND-028', refDes: 'TP1144', pinCount: 1,
+    });
+    expect(tp.family).toBe('testpoint');
+    expect(tp.leadForm).toBe('none');
+    expect(tp.bodyZmm).toBeLessThan(0.1);
+    expect(tp.evidence.join(' ')).toMatch(/layout pad only, no model/);
+  });
+
+  it('decodes passive subtypes and Reference & Guides priors', () => {
+    expect(resolvePackageSpec({ packageName: 'C0805', refDes: 'C1', pinCount: 2 }).passiveKind).toBe('mlcc');
+    expect(resolvePackageSpec({ packageName: 'R0805', refDes: 'R1', pinCount: 2 }).bodyZmm).toBeCloseTo(0.56);
+    const tantalum = resolvePackageSpec({ packageName: 'CWR11_CASE_B', refDes: 'C2', pinCount: 2 });
+    expect(tantalum.family).toBe('polarized-chip');
+    expect(tantalum.passiveKind).toBe('tantalum');
+    expect(tantalum.bodyXmm).toBeCloseTo(3.5);
+    expect(tantalum.bodyYmm).toBeCloseTo(2.8);
+    const squareMelf = resolvePackageSpec({ packageName: 'DO-213AA', refDes: 'D1', pinCount: 2 });
+    expect(squareMelf.passiveKind).toBe('melf');
+    expect(squareMelf.subtype).toBe('square-melf');
+    expect(resolvePackageSpec({ packageName: 'MELF_ROUND', refDes: 'D2', pinCount: 2 }).subtype).toBe('round-melf');
+    expect(resolvePackageSpec({ packageName: 'INDC3216X110N', refDes: 'L1', pinCount: 2 }).passiveKind).toBe('inductor');
+  });
+
+  it('uses IPC flatpack pad span for installed lead length, not unformed length', () => {
+    const pins = [];
+    let number = 1;
+    for (const x of [-5.08, 5.08]) {
+      for (let i = 0; i < 7; i++) {
+        pins.push({
+          number: String(number++), x, y: (i - 3) * 1.27, widthMm: 1.6, heightMm: 0.5,
+        });
+      }
+    }
+    const spec = resolvePackageSpec({
+      packageName: 'fp14_hyw__space_c',
+      partName: '5962F07A0701VXC',
+      refDes: 'U1',
+      pinCount: 14,
+      packageDefinition: {
+        name: 'fp14_hyw__space_c',
+        assemblyBoundsMm: { minX: -3.3, minY: -4.955, maxX: 3.3, maxY: 4.955 },
+        pins,
+      },
+    });
+    expect(spec.family).toBe('ceramic-flatpack');
+    expect(spec.bodyXmm).toBeCloseTo(6.6);
+    expect(spec.leadSpanXmm).toBeCloseTo(11.76);
+    expect(spec.leadLengthMm).toBeCloseTo(2.58);
+    expect(spec.leadLengthMm).toBeLessThan(spec.unformedLeadLengthMm ?? Infinity);
+    expect(spec.evidence.join(' ')).toMatch(/Installed formed lead/);
   });
 });

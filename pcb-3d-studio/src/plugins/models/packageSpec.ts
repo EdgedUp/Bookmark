@@ -8,9 +8,13 @@ export type PackageFamily =
   | 'chip'
   | 'polarized-chip'
   | 'soic'
+  | 'flatpack'
+  | 'ceramic-flatpack'
   | 'qfp'
   | 'ceramic-qfp'
   | 'qfn'
+  | 'lga'
+  | 'cga'
   | 'bga'
   | 'sot'
   | 'electrolytic'
@@ -19,7 +23,10 @@ export type PackageFamily =
   | 'plcc'
   | 'lcc'
   | 'header'
+  | 'testpoint'
   | 'generic';
+
+export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf';
 
 export type PackageMaterial =
   | 'plastic'
@@ -35,8 +42,12 @@ export type LeadForm =
   | 'flat'
   | 'j-lead'
   | 'castellated'
+  | 'formed-flat'
   | 'no-lead'
+  | 'land'
+  | 'column'
   | 'ball'
+  | 'none'
   | 'through-hole'
   | 'unknown';
 
@@ -52,6 +63,9 @@ export interface PackageSpec {
   family: PackageFamily;
   code: string;
   subtype?: string;
+  passiveKind?: PassiveKind;
+  canonicalDesignation?: string;
+  construction?: string;
   material: PackageMaterial;
   leadForm: LeadForm;
   bodyXmm: number;
@@ -62,7 +76,12 @@ export interface PackageSpec {
   leadSpanXmm?: number;
   leadSpanYmm?: number;
   leadLengthMm?: number;
+  unformedLeadLengthMm?: number;
   leadWidthMm?: number;
+  leadThicknessMm?: number;
+  columnHeightMm?: number;
+  columnDiameterMm?: number;
+  dimensionSource?: string;
   exposedPadXmm?: number;
   exposedPadYmm?: number;
   polarized?: boolean;
@@ -125,6 +144,34 @@ const METRIC_TO_EIA: Readonly<Record<string, string>> = {
   '6332': '2512',
 };
 
+
+const RESISTOR_HEIGHT_MM: Readonly<Record<string, number>> = {
+  '01005': 0.2, '0201': 0.3, '0402': 0.38, '0603': 0.46, '0805': 0.56,
+  '1206': 0.56, '1210': 0.56, '1806': 0.56, '1812': 0.64, '2010': 0.64,
+  '2220': 0.64, '2512': 0.64,
+};
+const MLCC_HEIGHT_MM: Readonly<Record<string, number>> = {
+  '0402': 0.5, '0603': 0.8, '0805': 1.25, '1206': 1.6, '1210': 1.8,
+  '1812': 2.5, '2220': 2.5,
+};
+const TANTALUM_CASES: Readonly<Record<string, [number, number, number, number]>> = {
+  A: [3.2, 1.6, 1.6, 0.8],
+  B: [3.5, 2.8, 1.9, 0.8],
+  C: [6.0, 3.2, 2.5, 1.3],
+  D: [7.3, 4.3, 2.8, 1.3],
+  H: [7.24, 3.81, 2.79, 1.27],
+};
+
+function passiveKindFromText(text: string, refDes: string): PassiveKind | undefined {
+  if (/MELF|DO[-_]?213/.test(text)) return 'melf';
+  if (/CWR|CAPCWR|CAPMP|TANT/.test(text)) return 'tantalum';
+  if (/RESC|RESISTOR|(?:^|[_-])RM\d{4}/.test(text) || /^R\d/i.test(refDes)) return 'chip-resistor';
+  if (/INDC|INDUCTOR/.test(text) || /^L\d/i.test(refDes)) return 'inductor';
+  if (/DIODE|DIODFN/.test(text) || /^D\d/i.test(refDes)) return 'diode';
+  if (/CAPC|CDR\d|MLCC/.test(text) || /^C\d/i.test(refDes)) return 'mlcc';
+  return undefined;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -181,7 +228,7 @@ function pinCountFromName(text: string, familyPattern: string): number | undefin
   return count >= 2 && count <= 2500 ? count : undefined;
 }
 
-function parseChipName(text: string, refDes: string): PartialSpec | null {
+function parseChipName(text: string, refDes: string, context = ''): PartialSpec | null {
   const ipc = /^(CAPCAV|CAPCAF|CAPCWR|CAPPC|CAPCP|CAPMP|CAPM|CAPC|RESC|INDC)(\d{3,4})X(\d{2,4})(?:X(\d{2,4}))?(?:L(\d{2,3})(?:X(\d{2,3}))?)?([LMN])?(?=$|[_-])/.exec(text);
   if (ipc) {
     const prefix = ipc[1];
@@ -199,12 +246,17 @@ function parseChipName(text: string, refDes: string): PartialSpec | null {
     } else {
       return null;
     }
-    const polarized = prefix.includes('P') && prefix !== 'CAPC';
+    const passiveKind = passiveKindFromText(`${text} ${context}`, refDes) ??
+      (prefix.startsWith('CAPM') || prefix === 'CAPCWR' ? 'tantalum' :
+        prefix === 'RESC' ? 'chip-resistor' : prefix === 'INDC' ? 'inductor' : 'mlcc');
+    const polarized = passiveKind === 'tantalum' || (prefix.includes('P') && prefix !== 'CAPC');
     return {
       family: polarized ? 'polarized-chip' : 'chip',
       code: text.split(/[_-]/)[0],
       subtype: prefix,
-      material: prefix.startsWith('CAPM') ? 'tantalum' : 'ceramic',
+      passiveKind,
+      canonicalDesignation: `${passiveKind} ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm`,
+      material: passiveKind === 'tantalum' ? 'tantalum' : 'ceramic',
       leadForm: 'chip-termination',
       bodyXmm: bodyX,
       bodyYmm: bodyY,
@@ -223,17 +275,58 @@ function parseChipName(text: string, refDes: string): PartialSpec | null {
     };
   }
 
+  const melf = /(?:DO[-_]?213AA|MELF)(?:[-_]?(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?))?/.exec(text);
+  if (melf) {
+    const bodyX = melf[1] ? Number(melf[1]) : 3.5;
+    const crossSection = melf[2] ? Number(melf[2]) : 1.6;
+    const round = /CYLINDRICAL|ROUND[-_ ]?MELF|MELF[-_ ]?ROUND|DO[-_]?213[^A-Z0-9]*ROUND/.test(`${text} ${context}`);
+    return {
+      family: 'chip', code: round ? 'DO213AA' : 'SQ-MELF',
+      subtype: round ? 'round-melf' : 'square-melf', passiveKind: 'melf',
+      canonicalDesignation: round ? 'round MELF diode' : 'square-MELF diode', material: 'ceramic',
+      leadForm: 'chip-termination', bodyXmm: bodyX, bodyYmm: crossSection, bodyZmm: crossSection,
+      pinCount: 2, pitchMm: bodyX * 0.72, leadLengthMm: 0.45, leadWidthMm: crossSection,
+      polarized: true, confidence: 0.9, source: 'standard-table',
+      dimensionSource: melf[1] ? 'parsed-name' : 'extrapolated prior',
+      evidence: [round
+        ? 'Explicit cylindrical/round MELF designation; round body retained'
+        : 'Hi-rel default: square-MELF flat-sided body with end terminations and cathode band'],
+    };
+  }
+  const cwr = /(?:CWR(?:09|11|19|29)?|TANT(?:ALUM)?)[-_ ]?(?:CASE[-_ ]?)?([ABCDH])(?=$|[^A-Z0-9])/.exec(text);
+  if (cwr && TANTALUM_CASES[cwr[1]]) {
+    const [bodyX, bodyY, bodyZ, term] = TANTALUM_CASES[cwr[1]];
+    return {
+      family: 'polarized-chip', code: `CWR-CASE-${cwr[1]}`, subtype: `CWR${cwr[1]}`,
+      passiveKind: 'tantalum', canonicalDesignation: `CWR tantalum Case ${cwr[1]}`,
+      material: 'tantalum', leadForm: 'chip-termination',
+      bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
+      pitchMm: bodyX * 0.72, leadLengthMm: term, leadWidthMm: bodyY,
+      polarized: true, confidence: 0.92, source: 'standard-table',
+      evidence: [`Matched Reference & Guides CWR Case ${cwr[1]} tantalum prior`],
+    };
+  }
+
   const metric = /(?:^|[_-])(0402|0603|1005|1608|2012|3216|3225|4516|4532|5025|5650|6332)METRIC(?=$|[^A-Z0-9])/.exec(text);
   const eia = metric
     ? METRIC_TO_EIA[metric[1]]
     : /(?:^|[^0-9])(01005|0201|0402|0603|0805|1206|1210|1806|1812|1825|2010|2220|2512)(?=$|[^0-9])/.exec(text)?.[1];
   if (eia && CHIP_DIMS_MM[eia]) {
-    const [bodyX, bodyY, bodyZ] = CHIP_DIMS_MM[eia];
-    const polarized = /TANT|POLAR|CAPMP|CAPPC/.test(text);
+    const [bodyX, bodyY, genericZ] = CHIP_DIMS_MM[eia];
+    const passiveKind = passiveKindFromText(`${text} ${context}`, refDes) ?? 'mlcc';
+    const bodyZ = passiveKind === 'chip-resistor'
+      ? (RESISTOR_HEIGHT_MM[eia] ?? genericZ)
+      : passiveKind === 'mlcc'
+        ? (MLCC_HEIGHT_MM[eia] ?? genericZ)
+        : genericZ;
+    const polarized = passiveKind === 'tantalum' || /POLAR|CAPMP|CAPPC/.test(text);
     return {
       family: polarized ? 'polarized-chip' : 'chip',
       code: eia,
-      material: polarized ? 'tantalum' : /^R\d/i.test(refDes) ? 'ceramic' : 'ceramic',
+      subtype: eia,
+      passiveKind,
+      canonicalDesignation: `${passiveKind} EIA ${eia}`,
+      material: passiveKind === 'tantalum' ? 'tantalum' : 'ceramic',
       leadForm: 'chip-termination',
       bodyXmm: bodyX,
       bodyYmm: bodyY,
@@ -245,7 +338,7 @@ function parseChipName(text: string, refDes: string): PartialSpec | null {
       polarized,
       confidence: metric ? 0.9 : 0.82,
       source: 'standard-table',
-      evidence: [`Matched ${metric ? 'metric' : 'EIA'} chip size ${metric?.[1] ?? eia}`],
+      evidence: [`Matched ${metric ? 'metric' : 'EIA'} ${passiveKind} size ${metric?.[1] ?? eia}; Reference & Guides height prior ${bodyZ.toFixed(2)} mm`],
     };
   }
   return null;
@@ -346,9 +439,12 @@ function parseQuadName(
       } else if (pitchLike && actualPinCount !== value) {
         pitch = asPitch;
         evidence.push(`Interpreted ${familyToken}${leading[1]} as ${pitch.toFixed(3)} mm pitch`);
-      } else if (value >= 16 && value % 4 === 0) {
+      } else if (value >= 16) {
+        // Vendor/military names such as cqfp77_mil use the number as a
+        // package/pin designation even when it is not divisible by four.
+        // Actual IPC pin count still overrides this in resolvePackageSpec.
         pinCount = value;
-        evidence.push(`Decoded ${familyToken} pin quantity ${value}`);
+        evidence.push(`Decoded ${familyToken}${value} package/pin designation; IPC pin count overrides if different`);
       }
     }
   }
@@ -359,30 +455,43 @@ function parseQuadName(
   if (!pinCount) pinCount = 64;
 
   const perSide = Math.max(4, Math.round(pinCount / 4));
-  if (!leadLength) leadLength = ceramic ? 1.6 : pitch >= 0.8 ? 1.2 : 1.0;
-  if (!leadWidth) leadWidth = clamp(pitch * 0.45, 0.14, 0.45);
+  if (!leadLength) leadLength = ceramic ? 2.0 : pitch >= 0.8 ? 1.2 : 1.0;
+  if (!leadWidth) leadWidth = ceramic ? clamp(pitch * 0.37, 0.18, 0.56) : clamp(pitch * 0.45, 0.14, 0.45);
   let bodyX = dims?.x;
   let bodyY = dims?.y;
   if ((!bodyX || !bodyY) && leadSpanX && leadSpanY) {
     bodyX = Math.max(2, leadSpanX - leadLength * 2);
     bodyY = Math.max(2, leadSpanY - leadLength * 2);
   }
+  let dimensionSource = dims ? 'parsed-name' : leadSpanX && leadSpanY ? 'parsed-name lead span' : undefined;
   if (!bodyX || !bodyY) {
     const arraySpan = (perSide - 1) * pitch;
-    bodyX = Math.max(3.5, arraySpan + pitch * 2.2);
+    if (ceramic) {
+      // CQFP-44 Reference prior: 14x14 body, 20x20 footprint, P0.80.
+      // Scale end margin by topology; CQFP77/P0.65 -> about 16 mm body.
+      const endMargin = clamp(3.0 * Math.sqrt(44 / Math.max(pinCount, 44)), 1.6, 3.0);
+      bodyX = Math.max(3.5, arraySpan + endMargin * 2);
+      dimensionSource = 'extrapolated prior (CQFP-44 Reference prior scaled by topology)';
+      evidence.push(`Dimension source: ${dimensionSource}; body ${bodyX.toFixed(2)} mm from ${perSide}/side at P${pitch.toFixed(3)}`);
+    } else {
+      bodyX = Math.max(3.5, arraySpan + pitch * 2.2);
+      dimensionSource = 'extrapolated prior';
+      evidence.push('Estimated quad body from pin count and pitch');
+    }
     bodyY = bodyX;
-    evidence.push('Estimated quad body from pin count and pitch');
   }
   if (!leadSpanX) leadSpanX = bodyX + leadLength * 2;
   if (!leadSpanY) leadSpanY = bodyY + leadLength * 2;
-  if (!bodyZ) bodyZ = ceramic ? 3.2 : familyToken.includes('TQFP') || familyToken.includes('LQFP') ? 1.4 : 2.0;
+  if (!bodyZ) bodyZ = ceramic ? 3.0 : familyToken.includes('TQFP') || familyToken.includes('LQFP') ? 1.4 : 2.0;
 
   return {
     family: ceramic ? 'ceramic-qfp' : 'qfp',
     code: `${familyToken}${pinCount}`,
     subtype: familyToken,
+    canonicalDesignation: `${ceramic ? 'ceramic quad flatpack' : 'quad flatpack'} ${pinCount}`,
+    construction: ceramic ? 'ceramic hermetic' : 'plastic molded',
     material: ceramic ? 'ceramic' : 'plastic',
-    leadForm: ceramic ? 'flat' : 'gull-wing',
+    leadForm: ceramic ? 'formed-flat' : 'gull-wing',
     bodyXmm: bodyX,
     bodyYmm: bodyY,
     bodyZmm: bodyZ,
@@ -390,11 +499,136 @@ function parseQuadName(
     pitchMm: pitch,
     leadSpanXmm: leadSpanX,
     leadSpanYmm: leadSpanY,
-    leadLengthMm: leadLength,
+    leadLengthMm: ceramic ? clamp(leadLength, 1.5, 2.5) : leadLength,
+    unformedLeadLengthMm: ceramic ? Math.max(leadLength, 3.2) : undefined,
     leadWidthMm: leadWidth,
+    leadThicknessMm: ceramic ? clamp(pitch * 0.13, 0.08, 0.2) : clamp(pitch * 0.12, 0.06, 0.16),
+    dimensionSource,
     confidence: libraryExpert || ipc || dims ? 0.92 : 0.72,
     source: libraryExpert || ipc || dims ? 'parsed-name' : 'standard-table',
     evidence: evidence.length ? evidence : [`Matched ${familyToken} family`],
+  };
+}
+
+
+function parseTestPointName(text: string, refDes: string, actualPinCount: number): PartialSpec | null {
+  const isTestPoint = /^TP\d/i.test(refDes) ||
+    /(?:^|[_-])TP\d*(?:[_-]|$)|TEST[-_]?POINT|TESTPOINT/.test(text);
+  if (!isTestPoint || actualPinCount > 2) return null;
+  return {
+    family: 'testpoint',
+    code: 'TESTPOINT',
+    subtype: 'TP',
+    canonicalDesignation: 'test point (no component body)',
+    construction: 'board pad',
+    material: 'unknown',
+    leadForm: 'none',
+    bodyXmm: 0.9,
+    bodyYmm: 0.9,
+    bodyZmm: 0.04,
+    pinCount: 1,
+    pitchMm: 1.27,
+    leadLengthMm: 0,
+    leadWidthMm: 0,
+    confidence: 0.94,
+    source: 'parsed-name',
+    evidence: ['Test point — layout pad only, no model; procedural/KiCad body suppressed'],
+  };
+}
+
+interface FlatpackPrior {
+  bodyXmm: number;
+  bodyYmm: number;
+  bodyZmm: number;
+  pitchMm: number;
+  unformedLeadMm: number;
+  source: string;
+}
+
+// MIL-STD-1835 CDFP representative outlines. Body X is across the leads,
+// body Y is along the lead rows. F14/F24 also match Reference & Guides.
+const CDFP_PRIORS: Readonly<Record<number, FlatpackPrior>> = {
+  10: { bodyXmm: 6.35, bodyYmm: 7.37, bodyZmm: 2.29, pitchMm: 1.27, unformedLeadMm: 7.88, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP3-F10)' },
+  14: { bodyXmm: 6.60, bodyYmm: 9.91, bodyZmm: 2.29, pitchMm: 1.27, unformedLeadMm: 8.13, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP3-F14; Reference & Guides CDFP-14)' },
+  16: { bodyXmm: 6.73, bodyYmm: 11.18, bodyZmm: 2.42, pitchMm: 1.27, unformedLeadMm: 7.88, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP4-F16)' },
+  20: { bodyXmm: 6.92, bodyYmm: 13.72, bodyZmm: 2.54, pitchMm: 1.27, unformedLeadMm: 7.88, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP4-F20)' },
+  24: { bodyXmm: 9.65, bodyYmm: 15.75, bodyZmm: 2.54, pitchMm: 1.27, unformedLeadMm: 6.60, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP-F24; Reference & Guides CDFP-24)' },
+  28: { bodyXmm: 12.45, bodyYmm: 18.80, bodyZmm: 2.54, pitchMm: 1.27, unformedLeadMm: 7.88, source: 'JEDEC/MIL reference (MIL-STD-1835 CDFP3-F28)' },
+};
+
+function flatpackPrior(pinCount: number, pitch: number): FlatpackPrior {
+  const known = CDFP_PRIORS[pinCount];
+  if (known && Math.abs(known.pitchMm - pitch) < 0.01) return known;
+  const perSide = Math.ceil(pinCount / 2);
+  const bodyYmm = Math.max(5, (perSide - 1) * pitch + 2.54);
+  // Large ceramic hybrids are wider than small CDFPs, but the old 20.32 mm
+  // pin-count table made FP86 look like a slab. 15.24 mm (0.600 in) is a
+  // defensible extrapolated hybrid width absent IPC outline geometry.
+  const bodyXmm = pinCount > 64 ? 15.24 : pinCount > 48 ? 12.70 : pinCount > 32 ? 10.16 : 7.62;
+  return {
+    bodyXmm,
+    bodyYmm,
+    bodyZmm: pinCount > 48 ? 3.05 : 2.54,
+    pitchMm: pitch,
+    unformedLeadMm: Math.max(3.2, pitch * 4),
+    source: 'extrapolated prior (no exact JEDEC/MIL outline for this pin count/pitch)',
+  };
+}
+
+function parseFlatpackName(
+  text: string,
+  actualPinCount: number,
+  context: string,
+  geometryPitch?: number,
+): PartialSpec | null {
+  const combined = `${text} ${context}`;
+  const cdfp = /(?:^|[^A-Z])(CDFP|CERFP|CFP)(?:[-_ ]?(\d{1,3}))?(?=$|[^0-9])/.exec(text);
+  const fp = /(?:^|[_-])FP[-_]?(\d{1,3})(?=$|[^0-9])/.exec(text);
+  const named = /FLAT[-_ ]?PACK(?:[-_ ]?(\d{1,3}))?/.exec(text);
+  if (!cdfp && !fp && !named) return null;
+
+  const tokenPins = Number(cdfp?.[2] ?? fp?.[1] ?? named?.[1] ?? 0) || undefined;
+  const pinCount = actualPinCount || tokenPins || 14;
+  const ceramic = Boolean(cdfp) ||
+    /CDFP|CERAMIC|MIL|SPACE|1835|HYW|5962/.test(combined);
+  const pitch = geometryPitch ?? explicitPitch(text) ??
+    (pinCount > 64 ? 0.635 : pinCount > 48 ? 0.8 : 1.27);
+  const prior = flatpackPrior(pinCount, pitch);
+  const bodyX = prior.bodyXmm;
+  const bodyY = prior.bodyYmm;
+  const bodyZ = ceramic ? prior.bodyZmm : 1.6;
+  const installedLead = ceramic ? 2.0 : 1.6;
+  const unformedLead = prior.unformedLeadMm;
+  const designation = ceramic ? `CDFP-${pinCount}` : `FP-${pinCount}`;
+  const leadWidth = clamp(pitch * 0.37, 0.18, 0.56);
+  const leadThickness = clamp(pitch * 0.13, 0.08, 0.2);
+  return {
+    family: ceramic ? 'ceramic-flatpack' : 'flatpack',
+    code: designation.replace('-', ''),
+    subtype: cdfp?.[1] ?? 'FP',
+    canonicalDesignation: `${ceramic ? 'ceramic dual flatpack' : 'dual flatpack'} ${pinCount}`,
+    construction: ceramic ? 'ceramic hermetic' : 'plastic molded',
+    material: ceramic ? 'ceramic' : 'plastic',
+    leadForm: 'formed-flat',
+    bodyXmm: bodyX,
+    bodyYmm: bodyY,
+    bodyZmm: bodyZ,
+    pinCount,
+    pitchMm: pitch,
+    leadSpanXmm: bodyX + installedLead * 2,
+    leadSpanYmm: bodyY,
+    leadLengthMm: installedLead,
+    unformedLeadLengthMm: unformedLead,
+    leadWidthMm: leadWidth,
+    leadThicknessMm: leadThickness,
+    dimensionSource: prior.source,
+    confidence: cdfp || fp ? 0.9 : 0.78,
+    source: 'parsed-name',
+    evidence: [
+      `Decoded JEDEC FP flatpack token as ${designation}; ${ceramic ? 'ceramic construction from CDFP/military context' : 'plastic construction'}`,
+      `Dimension source: ${prior.source}; body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm`,
+      `Installed formed lead ${installedLead.toFixed(2)} mm, width ${leadWidth.toFixed(2)} mm, thickness ${leadThickness.toFixed(2)} mm; unformed datasheet lead ~${unformedLead.toFixed(2)} mm is not drawn at full length`,
+    ],
   };
 }
 
@@ -417,18 +651,21 @@ function parseDualName(text: string, actualPinCount: number): PartialSpec | null
       const height = ipc[3] ? dimensionFromCode(ipc[3]) : 3.2;
       const pins = ipc[4] ? Number(ipc[4]) : pinCount || 16;
       return {
-        family: 'ceramic-dip',
+        family: 'ceramic-flatpack',
         code: `CFP${pins}`,
         subtype: 'CFP',
         material: 'ceramic',
-        leadForm: 'flat',
-        bodyXmm: Math.max(3, leadSpan - 2.4),
+        leadForm: 'formed-flat',
+        bodyXmm: Math.max(3, leadSpan - 4.0),
         bodyYmm: Math.max(5, (pins / 2 - 1) * pitchFromCode(ipc[1]) + 2),
         bodyZmm: height,
         pinCount: pins,
         pitchMm: pitchFromCode(ipc[1]),
         leadSpanXmm: leadSpan,
-        leadLengthMm: 1.2,
+        leadLengthMm: 2.0,
+        leadWidthMm: clamp(pitchFromCode(ipc[1]) * 0.37, 0.18, 0.56),
+        leadThicknessMm: clamp(pitchFromCode(ipc[1]) * 0.13, 0.08, 0.2),
+        dimensionSource: 'parsed-name lead span',
         confidence: 0.9,
         source: 'parsed-name',
         evidence: ['Decoded ceramic flat package pitch, span, and height'],
@@ -462,57 +699,158 @@ function parseDualName(text: string, actualPinCount: number): PartialSpec | null
   };
 }
 
-function parseNoLeadOrArrayName(text: string, actualPinCount: number): PartialSpec | null {
+function encodedDimension(value: string): number {
+  const numeric = Number(value);
+  if (value.includes('.')) return numeric;
+  if (numeric >= 100) return numeric / 1000;
+  if (numeric >= 10) return numeric / 10;
+  return numeric;
+}
+
+function parseNoLeadOrArrayName(
+  text: string,
+  actualPinCount: number,
+  context = '',
+): PartialSpec | null {
   const dims = explicitDimensions(text);
   const pitch = explicitPitch(text);
   const ep = /EP(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)MM/.exec(text);
-  const qfn = /(VQFN|WQFN|QFN|DFN|WSON|SON|LFCSP)/.exec(text);
+  const qfn = /(DIODFN|VQFN|WQFN|QFN|DFN|WSON|SON|LFCSP)/.exec(text);
   if (qfn) {
     const pinCount = pinCountFromName(text, qfn[1]) ?? actualPinCount ?? 32;
-    const side = dims?.x ?? Math.max(2, Math.ceil(Math.sqrt(pinCount)) * (pitch ?? 0.5) + 1);
+    const encoded = new RegExp(`${qfn[1]}[-_]?${pinCount}(?:[_-]|P\\d+[_-])?(\\d{3,4})X(\\d{3,4})(?:X(\\d{1,4}))?`).exec(text);
+    const bodyX = dims?.x ?? (encoded ? encodedDimension(encoded[1]) : undefined) ??
+      Math.max(2, Math.ceil(Math.sqrt(pinCount)) * (pitch ?? 0.5) + 1);
+    const bodyY = dims?.y ?? (encoded ? encodedDimension(encoded[2]) : undefined) ?? bodyX;
+    const bodyZ = encoded?.[3] ? clamp(encoded[3].length === 1 ? Number(encoded[3]) / 10 : encodedDimension(encoded[3]), 0.25, 1.2) : 0.85;
+    const subtype = qfn[1] === 'DIODFN' ? 'DFN' : qfn[1];
     return {
       family: 'qfn',
-      code: `${qfn[1]}${pinCount}`,
-      subtype: qfn[1],
+      code: `${subtype}${pinCount}`,
+      subtype,
+      passiveKind: qfn[1] === 'DIODFN' ? 'diode' : undefined,
+      canonicalDesignation: `${qfn[1] === 'DIODFN' ? 'diode ' : ''}${subtype} ${pinCount}`,
+      construction: 'plastic molded',
       material: 'plastic',
       leadForm: 'no-lead',
-      bodyXmm: side,
-      bodyYmm: dims?.y ?? side,
-      bodyZmm: 0.85,
+      bodyXmm: bodyX,
+      bodyYmm: bodyY,
+      bodyZmm: bodyZ,
       pinCount,
-      pitchMm: pitch ?? 0.5,
+      pitchMm: pitch ?? (pinCount <= 3 ? 0.65 : 0.5),
       leadLengthMm: 0.4,
       leadWidthMm: 0.25,
       exposedPadXmm: ep ? Number(ep[1]) : undefined,
       exposedPadYmm: ep ? Number(ep[2]) : undefined,
-      confidence: dims ? 0.9 : 0.72,
-      source: dims ? 'parsed-name' : 'standard-table',
-      evidence: [`Matched ${qfn[1]} family${dims ? ' with explicit body dimensions' : ''}`],
+      confidence: dims || encoded ? 0.92 : 0.72,
+      source: dims || encoded ? 'parsed-name' : 'standard-table',
+      evidence: [
+        `Matched ${subtype} family${encoded ? ` with encoded body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm` : dims ? ' with explicit body dimensions' : ''}`,
+      ],
     };
   }
 
-  const bga = /(TFBGA|LFBGA|FBGA|BGA|WLCSP|CSP|LGA)/.exec(text);
-  if (bga) {
-    const pinCount = pinCountFromName(text, bga[1]) ?? actualPinCount ?? 100;
-    const resolvedPitch = pitch ?? 0.8;
-    const grid = Math.ceil(Math.sqrt(pinCount));
-    const bodyX = dims?.x ?? Math.max(3, grid * resolvedPitch + 1);
+  const array = /(CCGA|CGA|TFBGA|LFBGA|FBGA|BGA|WLCSP|CSP|LGA)/.exec(text);
+  if (array) {
+    const token = array[1];
+    let family: PackageFamily = token.includes('CGA') ? 'cga' : token === 'LGA' ? 'lga' : 'bga';
+    const pinCount = pinCountFromName(text, token) ?? actualPinCount ?? 100;
+    const rest = text.slice((array.index ?? 0) + token.length);
+    const pitchCode = /(\d{2,3})P(?=\d|X|[_-]|$)/.exec(rest) ?? /(?:CP|P)(\d{2,3})(?=$|[^0-9])/.exec(rest);
+    const resolvedPitch = pitch ?? (pitchCode ? pitchFromCode(pitchCode[1]) : 0.8);
+    const sequences = [...rest.matchAll(/(?:^|[^0-9])(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)(?=$|[_-])/g)]
+      .map((match) => [Number(match[1]), Number(match[2])] as [number, number]);
+    let rows: number | undefined;
+    let cols: number | undefined;
+    let bodyX = dims?.x;
+    let bodyY = dims?.y;
+    for (const [x, y] of sequences) {
+      const product = x * y;
+      const arrayExtent = Math.max(x, y) * resolvedPitch;
+      const looksLikeGrid =
+        Number.isInteger(x) && Number.isInteger(y) &&
+        product >= pinCount && product <= pinCount * 1.6 &&
+        arrayExtent <= Math.max(8, Math.sqrt(pinCount) * resolvedPitch * 1.8);
+      if (looksLikeGrid && !cols) {
+        cols = x;
+        rows = y;
+      } else if (!bodyX && x >= 3 && y >= 3 && x <= 80 && y <= 80) {
+        bodyX = x;
+        bodyY = y;
+      }
+    }
+    const trailing = /[_-](\d+(?:\.\d+)?)$/.exec(rest);
+    let bodyZ = family === 'cga' ? 3.1 : family === 'lga' ? 1.6 : 1.1;
+    if (trailing) {
+      const value = Number(trailing[1]);
+      if (!bodyX && cols && value >= 8 && value <= 80) {
+        bodyX = value;
+        bodyY = value;
+      } else if ((bodyX || cols) && value >= 0.4 && value <= 8) {
+        bodyZ = value;
+      }
+    }
+    if (!cols || !rows) {
+      cols = Math.ceil(Math.sqrt(pinCount));
+      rows = Math.ceil(pinCount / cols);
+    }
+    const arraySpanX = (cols - 1) * resolvedPitch;
+    const arraySpanY = (rows - 1) * resolvedPitch;
+    if (!bodyX || !bodyY) {
+      bodyX = Math.max(3, arraySpanX + resolvedPitch * 1.6);
+      bodyY = Math.max(3, arraySpanY + resolvedPitch * 1.6);
+    }
+    bodyX = Math.max(bodyX, arraySpanX + resolvedPitch * 0.8);
+    bodyY = Math.max(bodyY, arraySpanY + resolvedPitch * 0.8);
+    const militaryContext = /CERAMIC|MIL|5962|SPACE|HI[-_ ]?REL|CCGA/.test(`${text} ${context}`);
+    const hiRelLga = token === 'LGA' && (
+      pinCount >= 100 || militaryContext || (resolvedPitch >= 1.0 && Math.max(bodyX, bodyY) >= 10)
+    );
+    if (hiRelLga) family = 'cga';
+    const ceramic = family === 'cga' || militaryContext;
+    const columnHeight = family === 'cga' ? 2.2 : undefined;
+    const columnDiameter = family === 'cga'
+      ? (resolvedPitch >= 1.0 ? 0.51 : clamp(resolvedPitch * 0.45, 0.25, 0.51))
+      : undefined;
+    // bodyZ is total seated height. For an LGA name, the parsed/default
+    // height is the ceramic substrate/package thickness before column
+    // attach, so add the column once. Explicit CGA/CCGA heights are treated
+    // as total seated height to avoid double-counting.
+    const substrateZ = token === 'LGA' ? bodyZ : family === 'cga' ? Math.max(0.7, bodyZ - (columnHeight ?? 0)) : bodyZ;
+    const totalZ = family === 'cga' ? substrateZ + (columnHeight ?? 0) : bodyZ;
+    const leadForm: LeadForm = family === 'lga' ? 'land' : family === 'cga' ? 'column' : 'ball';
     return {
-      family: 'bga',
-      code: `${bga[1]}${pinCount}`,
-      subtype: bga[1],
-      material: 'plastic',
-      leadForm: 'ball',
+      family,
+      code: hiRelLga ? `LGA${pinCount}-CCGA` : `${token}${pinCount}`,
+      subtype: hiRelLga ? 'LGA-CCGA' : token,
+      canonicalDesignation: hiRelLga
+        ? `LGA ${pinCount} with column attach (CCGA assumed for hi-rel)`
+        : `${family === 'lga' ? 'land grid array' : family === 'cga' ? 'column grid array' : 'ball grid array'} ${pinCount}`,
+      construction: ceramic ? 'ceramic substrate' : 'organic/plastic substrate',
+      material: ceramic ? 'ceramic' : 'plastic',
+      leadForm,
       bodyXmm: bodyX,
-      bodyYmm: dims?.y ?? bodyX,
-      bodyZmm: 1.1,
+      bodyYmm: bodyY,
+      bodyZmm: totalZ,
       pinCount,
       pitchMm: resolvedPitch,
-      rows: grid,
-      cols: grid,
-      confidence: dims ? 0.9 : 0.7,
-      source: dims ? 'parsed-name' : 'standard-table',
-      evidence: [`Matched ${bga[1]} family`],
+      leadSpanXmm: arraySpanX,
+      leadSpanYmm: arraySpanY,
+      leadLengthMm: family === 'cga' ? columnHeight : family === 'bga' ? 0.45 : 0.08,
+      leadWidthMm: columnDiameter ?? clamp(resolvedPitch * 0.45, 0.15, 0.6),
+      columnHeightMm: columnHeight,
+      columnDiameterMm: columnDiameter,
+      dimensionSource: pitchCode || sequences.length ? 'parsed-name' : 'extrapolated prior',
+      rows,
+      cols,
+      confidence: pitchCode || sequences.length ? 0.92 : 0.72,
+      source: pitchCode || sequences.length ? 'parsed-name' : 'standard-table',
+      evidence: [
+        `Decoded ${token}${pinCount}: ${cols}×${rows} grid, pitch ${resolvedPitch.toFixed(3)} mm, body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm, substrate ${substrateZ.toFixed(2)} mm, total seated height ${totalZ.toFixed(2)} mm`,
+        hiRelLga
+          ? `Hi-rel default: LGA lands assumed column-attached as CCGA; columns ${(columnHeight ?? 0).toFixed(2)} mm tall × ${(columnDiameter ?? 0).toFixed(2)} mm diameter`
+          : family === 'lga' ? 'Small commercial LGA lands only; no columns assumed' : family === 'cga' ? 'CGA columns, not BGA balls' : 'BGA balls',
+      ],
     };
   }
 
@@ -520,23 +858,25 @@ function parseNoLeadOrArrayName(text: string, actualPinCount: number): PartialSp
   if (plcc) {
     const pinCount = plcc[2] ? Number(plcc[2]) : actualPinCount || 32;
     const ceramic = plcc[1] !== 'PLCC';
-    const body = dims?.x ?? (pinCount <= 20 ? 9.0 : pinCount <= 32 ? 11.5 : pinCount <= 44 ? 16.6 : 25.3);
+    const body = dims?.x ?? (pinCount <= 20 ? 8.89 : pinCount <= 32 ? 11.5 : pinCount <= 44 ? 16.6 : 25.3);
     return {
       family: ceramic ? 'lcc' : 'plcc',
       code: `${plcc[1]}${pinCount}`,
       subtype: plcc[1],
+      canonicalDesignation: `${ceramic ? 'ceramic leadless chip carrier' : 'plastic leaded chip carrier'} ${pinCount}`,
+      construction: ceramic ? 'ceramic hermetic' : 'plastic molded',
       material: ceramic ? 'ceramic' : 'plastic',
       leadForm: ceramic ? 'castellated' : 'j-lead',
       bodyXmm: body,
       bodyYmm: dims?.y ?? body,
-      bodyZmm: ceramic ? 2.2 : 4.2,
+      bodyZmm: ceramic ? 2.03 : 4.2,
       pinCount,
       pitchMm: pitch ?? 1.27,
       leadLengthMm: 1.0,
       leadWidthMm: 0.45,
-      confidence: 0.78,
+      confidence: 0.82,
       source: 'standard-table',
-      evidence: [`Matched ${plcc[1]} family`],
+      evidence: [`Matched ${plcc[1]} family; Reference & Guides CLCC prior where applicable`],
     };
   }
   return null;
@@ -609,22 +949,30 @@ export function parsePackageName(
   refDes = '',
   actualPinCount = 0,
   geometryPitch?: number,
+  attributes: Readonly<Record<string, string>> = {},
 ): PartialSpec | null {
   const packageText = normalizeName(packageName);
   const partText = normalizeName(partName);
+  const attributeText = normalizeName(
+    Object.entries(attributes).map(([key, value]) => `${key}=${value}`).join(' '),
+  );
+  const context = `${packageText} ${partText} ${attributeText}`;
   const candidates = [packageText, partText].filter(Boolean);
   for (const text of candidates) {
     const parsed =
+      parseTestPointName(text, refDes, actualPinCount) ??
+      parseFlatpackName(text, actualPinCount, context, geometryPitch) ??
       parseElectrolyticName(text) ??
-      parseChipName(text, refDes) ??
+      parseChipName(text, refDes, context) ??
       parseQuadName(text, actualPinCount, geometryPitch) ??
-      parseNoLeadOrArrayName(text, actualPinCount) ??
+      parseNoLeadOrArrayName(text, actualPinCount, context) ??
       parseDualName(text, actualPinCount) ??
       parseSotName(text, actualPinCount) ??
       parseHeaderName(text, refDes, actualPinCount);
     if (parsed) return parsed;
   }
-  return null;
+  // Refdes-only test points can have opaque vendor package names.
+  return parseTestPointName(packageText, refDes, actualPinCount);
 }
 
 interface GeometryInference {
@@ -796,6 +1144,15 @@ function familyFromGeometry(
   const pins = input.pinCount || geometry.points.length;
   const sides = geometry.pinSides;
   const ref = input.refDes ?? '';
+  if (pins <= 1 || /^TP\d/i.test(ref)) {
+    return {
+      family: 'testpoint', code: 'TESTPOINT', subtype: 'TP',
+      canonicalDesignation: 'test point (no component body)', construction: 'board pad',
+      material: 'unknown', leadForm: 'none', bodyXmm: 0.9, bodyYmm: 0.9, bodyZmm: 0.04,
+      pinCount: 1, confidence: 0.9, source: 'ipc-geometry',
+      evidence: ['Test point — layout pad only, no model; single-terminal topology inferred from IPC geometry'],
+    };
+  }
   if (pins === 2 && /^[CRLD]\d/i.test(ref)) {
     return {
       family: 'chip', code: 'CHIP-GEOMETRY', material: 'ceramic', leadForm: 'chip-termination',
@@ -809,7 +1166,7 @@ function familyFromGeometry(
       family: ceramic ? 'ceramic-qfp' : 'qfp',
       code: `${ceramic ? 'CQFP' : 'QFP'}${pins}`,
       material: ceramic ? 'ceramic' : 'plastic',
-      leadForm: ceramic ? 'flat' : 'gull-wing',
+      leadForm: ceramic ? 'formed-flat' : 'gull-wing',
       pinCount: pins,
       confidence: 0.66,
       source: 'ipc-geometry',
@@ -817,17 +1174,39 @@ function familyFromGeometry(
     };
   }
   if (sides && sides[0] >= 2 && sides[1] >= 2 && sides[2] <= 2 && sides[3] <= 2 && pins >= 4) {
+    const ceramic = /CDFP|CFP|CERAMIC|MIL|SPACE|1835|5962/i.test(`${input.packageName} ${input.partName ?? ''}`);
+    const flatpack = ceramic || /(?:^|[_-])FP\d/i.test(input.packageName);
     return {
-      family: 'soic', code: `SOIC${pins}`, material: 'plastic', leadForm: 'gull-wing',
-      pinCount: pins, confidence: 0.62, source: 'ipc-geometry',
+      family: flatpack ? (ceramic ? 'ceramic-flatpack' : 'flatpack') : 'soic',
+      code: flatpack ? `${ceramic ? 'CDFP' : 'FP'}${pins}` : `SOIC${pins}`,
+      canonicalDesignation: flatpack ? `${ceramic ? 'ceramic dual flatpack' : 'dual flatpack'} ${pins}` : `SOIC ${pins}`,
+      construction: ceramic ? 'ceramic hermetic' : 'plastic molded',
+      material: ceramic ? 'ceramic' : 'plastic',
+      leadForm: flatpack ? 'formed-flat' : 'gull-wing',
+      pinCount: pins, confidence: 0.68, source: 'ipc-geometry',
       evidence: ['Two-sided lead arrangement inferred from IPC pin geometry'],
     };
   }
   if ((geometry.rows ?? 0) >= 3 && (geometry.cols ?? 0) >= 3 && pins >= 9) {
+    const token = /(CCGA|CGA|LGA|BGA)/i.exec(`${input.packageName} ${input.partName ?? ''}`)?.[1]?.toUpperCase();
+    const hiRelLga = token === 'LGA' && pins >= 100;
+    const family: PackageFamily = token?.includes('CGA') || hiRelLga ? 'cga' : token === 'LGA' ? 'lga' : 'bga';
     return {
-      family: 'bga', code: `BGA${pins}`, material: 'plastic', leadForm: 'ball',
-      pinCount: pins, confidence: 0.6, source: 'ipc-geometry',
-      evidence: ['Grid pin arrangement inferred from IPC pin geometry'],
+      family, code: hiRelLga ? `LGA${pins}-CCGA` : `${token ?? 'BGA'}${pins}`,
+      subtype: hiRelLga ? 'LGA-CCGA' : token,
+      canonicalDesignation: hiRelLga
+        ? `LGA ${pins} with column attach (CCGA assumed for hi-rel)`
+        : `${family === 'lga' ? 'land grid array' : family === 'cga' ? 'column grid array' : 'ball grid array'} ${pins}`,
+      material: family === 'cga' ? 'ceramic' : 'plastic',
+      leadForm: family === 'lga' ? 'land' : family === 'cga' ? 'column' : 'ball',
+      columnHeightMm: family === 'cga' ? 2.2 : undefined,
+      columnDiameterMm: family === 'cga' ? 0.51 : undefined,
+      pinCount: pins, confidence: 0.66, source: 'ipc-geometry',
+      dimensionSource: 'IPC geometry',
+      evidence: [
+        'Grid terminal arrangement inferred from IPC pin geometry',
+        ...(hiRelLga ? ['Hi-rel default: LGA lands assumed column-attached as CCGA; columns 2.20 mm tall × 0.51 mm diameter'] : []),
+      ],
     };
   }
   return null;
@@ -843,6 +1222,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
       input.refDes ?? '',
       actualPins,
       geometry.pitchMm,
+      input.attributes ?? {},
     ) ?? familyFromGeometry(input, geometry);
 
   const evidence = [...(parsed?.evidence ?? []), ...geometry.evidence];
@@ -865,27 +1245,55 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
 
   let bodyX = parsed?.bodyXmm;
   let bodyY = parsed?.bodyYmm;
-  const estimatedBody = parsed?.evidence.some((entry) => entry.startsWith('Estimated '));
-  if (estimatedBody && (assemblySize || outlineSize || placeholderLocal || geometry.leadSpanXmm)) {
+  let dimensionSource = parsed?.dimensionSource;
+  const estimatedBody = parsed?.evidence.some((entry) => entry.startsWith('Estimated ')) ||
+    dimensionSource?.startsWith('extrapolated');
+  const explicitBody = dimensionSource === 'parsed-name';
+  if (assemblySize && !explicitBody && family !== 'testpoint') {
+    bodyX = assemblySize.x;
+    bodyY = assemblySize.y;
+    dimensionSource = 'IPC geometry (assembly outline)';
+    evidence.push(`Dimension source: IPC geometry assembly outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm`);
+  } else if (estimatedBody && geometry.leadSpanXmm && geometry.leadSpanYmm &&
+      (family.includes('flatpack') || family.includes('qfp'))) {
+    const allowance = 2.0;
+    bodyX = Math.max(0.3, geometry.leadSpanXmm - allowance * 2);
+    bodyY = family.includes('flatpack')
+      ? Math.max(0.3, geometry.leadSpanYmm + 2.0)
+      : Math.max(0.3, geometry.leadSpanYmm - allowance * 2);
+    dimensionSource = 'IPC geometry (pad span minus formed-lead allowance)';
+    evidence.push(`Dimension source: IPC geometry; body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm derived from pad span minus ${allowance.toFixed(2)} mm formed-lead allowance`);
+  } else if (estimatedBody && (outlineSize || placeholderLocal) && !bodyX) {
     bodyX = undefined;
     bodyY = undefined;
   }
   if ((!bodyX || !bodyY) && assemblySize) {
     bodyX = assemblySize.x;
     bodyY = assemblySize.y;
+    dimensionSource = 'IPC geometry (assembly outline)';
     evidence.push(`Assembly outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm`);
   }
   if ((!bodyX || !bodyY) && geometry.leadSpanXmm && geometry.leadSpanYmm) {
-    const insetX = family === 'chip' || family === 'polarized-chip' ? 0.25 : family.includes('qfp') ? 1.6 : family === 'header' ? 0.7 : 0.8;
-    const insetY = family === 'chip' || family === 'polarized-chip' ? 0.45 : family.includes('qfp') ? 1.6 : family === 'header' ? 0.7 : 0.35;
+    const insetX = family === 'chip' || family === 'polarized-chip' ? 0.25 :
+      family.includes('flatpack') ? 2.0 :
+      family.includes('qfp') ? 2.0 :
+      family === 'lga' || family === 'cga' || family === 'bga' ? -0.5 :
+      family === 'header' ? 0.7 : 0.8;
+    const insetY = family === 'chip' || family === 'polarized-chip' ? 0.45 :
+      family.includes('flatpack') ? -1.0 :
+      family.includes('qfp') ? 2.0 :
+      family === 'lga' || family === 'cga' || family === 'bga' ? -0.5 :
+      family === 'header' ? 0.7 : 0.35;
     bodyX = Math.max(0.3, geometry.leadSpanXmm - insetX * 2);
     bodyY = Math.max(0.3, geometry.leadSpanYmm - insetY * 2);
+    dimensionSource = 'IPC geometry (pad span minus formed-lead allowance)';
     evidence.push('Body estimated inset from IPC lead span');
   }
   if ((!bodyX || !bodyY) && outlineSize) {
     bodyX = Math.max(0.3, outlineSize.x - 0.5);
     bodyY = Math.max(0.3, outlineSize.y - 0.5);
-    evidence.push(`Package outline ${outlineSize.x.toFixed(2)}×${outlineSize.y.toFixed(2)} mm`);
+    dimensionSource = 'IPC geometry (package outline)';
+    evidence.push(`Dimension source: IPC geometry package outline ${outlineSize.x.toFixed(2)}×${outlineSize.y.toFixed(2)} mm`);
   }
   if ((!bodyX || !bodyY) && placeholderLocal) {
     bodyX = placeholderLocal.x;
@@ -894,6 +1302,19 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   }
   bodyX = clamp(bodyX ?? 2.4, 0.2, 120);
   bodyY = clamp(bodyY ?? 1.6, 0.2, 120);
+  if ((family === 'lga' || family === 'cga' || family === 'bga') && geometry.leadSpanXmm && geometry.leadSpanYmm) {
+    const coveredX = geometry.leadSpanXmm + 0.6;
+    const coveredY = geometry.leadSpanYmm + 0.6;
+    if (bodyX < coveredX || bodyY < coveredY) {
+      evidence.push('Array body expanded to cover IPC land/ball/column extent');
+      bodyX = Math.max(bodyX, coveredX);
+      bodyY = Math.max(bodyY, coveredY);
+    }
+  }
+  if (family === 'testpoint') {
+    bodyX = Math.min(bodyX, 1.2);
+    bodyY = Math.min(bodyY, 1.2);
+  }
 
   // Align a two-terminal body with its actual pin axis.
   if ((family === 'chip' || family === 'polarized-chip') && geometry.points.length >= 2) {
@@ -910,12 +1331,14 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const componentHeight = plausibleHeight(input.componentHeightMm, family);
   const packageHeight = plausibleHeight(input.packageDefinition?.heightMm, family);
   const placeholderHeight = plausibleHeight(placeholderLocal?.z, family);
-  const bodyZ = clamp(
-    parsed?.bodyZmm ?? componentHeight ?? packageHeight ?? placeholderHeight ??
-      (pinCount >= 8 ? 1.4 : 0.75),
-    0.15,
-    80,
-  );
+  const bodyZ = family === 'testpoint'
+    ? 0.04
+    : clamp(
+        parsed?.bodyZmm ?? componentHeight ?? packageHeight ?? placeholderHeight ??
+          (pinCount >= 8 ? 1.4 : 0.75),
+        0.15,
+        80,
+      );
   if (!parsed?.bodyZmm && (componentHeight || packageHeight)) {
     evidence.push(`Height ${bodyZ.toFixed(2)} mm from IPC component/package data`);
   }
@@ -929,8 +1352,15 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   }
   pitch = clamp(pitch ?? 1.27, 0.2, 5.08);
 
-  const leadLength = parsed?.leadLengthMm ??
-    (family.includes('qfp') ? 1.2 : family === 'soic' ? 1.1 : family === 'chip' ? bodyX * 0.22 : 0.6);
+  let leadLength = parsed?.leadLengthMm ??
+    (family.includes('qfp') || family.includes('flatpack') ? 2.0 : family === 'soic' ? 1.1 : family === 'chip' ? bodyX * 0.22 : 0.6);
+  if ((family.includes('flatpack') || family.includes('qfp')) && geometry.leadSpanXmm) {
+    const installed = Math.max(0.35, (geometry.leadSpanXmm - bodyX) / 2);
+    if (Math.abs(installed - leadLength) > 0.05) {
+      evidence.push(`Installed formed lead length ${installed.toFixed(2)} mm derived from IPC pad span; unformed length not drawn`);
+    }
+    leadLength = installed;
+  }
   const leadSpanX = geometry.leadSpanXmm ?? parsed?.leadSpanXmm ?? bodyX + leadLength * 2;
   const leadSpanY = geometry.leadSpanYmm ?? parsed?.leadSpanYmm ?? bodyY + leadLength * 2;
   const confidence = clamp(
@@ -943,6 +1373,9 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     family,
     code: parsed?.code ?? `GEN_${Math.round(bodyX * 10)}X${Math.round(bodyY * 10)}_${pinCount}`,
     subtype: parsed?.subtype,
+    passiveKind: parsed?.passiveKind,
+    canonicalDesignation: parsed?.canonicalDesignation,
+    construction: parsed?.construction,
     material: parsed?.material ?? 'unknown',
     leadForm: parsed?.leadForm ?? 'unknown',
     bodyXmm: bodyX,
@@ -953,7 +1386,12 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     leadSpanXmm: leadSpanX,
     leadSpanYmm: leadSpanY,
     leadLengthMm: leadLength,
-    leadWidthMm: parsed?.leadWidthMm ?? clamp(pitch * 0.42, 0.12, 0.6),
+    unformedLeadLengthMm: parsed?.unformedLeadLengthMm,
+    leadWidthMm: parsed?.leadWidthMm ?? clamp(pitch * 0.37, 0.12, 0.6),
+    leadThicknessMm: parsed?.leadThicknessMm ?? clamp(pitch * 0.13, 0.06, 0.2),
+    columnHeightMm: parsed?.columnHeightMm,
+    columnDiameterMm: parsed?.columnDiameterMm,
+    dimensionSource,
     exposedPadXmm: geometry.exposedPadXmm ?? parsed?.exposedPadXmm,
     exposedPadYmm: geometry.exposedPadYmm ?? parsed?.exposedPadYmm,
     polarized: parsed?.polarized,
@@ -986,9 +1424,11 @@ function pinLayoutHash(spec: PackageSpec): string {
 export function packageSpecKey(spec: PackageSpec): string {
   const rounded = (value: number | undefined) => Math.round((value ?? 0) * 1000);
   return [
-    'proc2',
+    'proc3',
     spec.family,
     spec.code,
+    spec.subtype ?? '',
+    spec.passiveKind ?? '',
     spec.material,
     spec.leadForm,
     rounded(spec.bodyXmm),
@@ -1000,6 +1440,9 @@ export function packageSpecKey(spec: PackageSpec): string {
     rounded(spec.leadSpanYmm),
     rounded(spec.leadLengthMm),
     rounded(spec.leadWidthMm),
+    rounded(spec.leadThicknessMm),
+    rounded(spec.columnHeightMm),
+    rounded(spec.columnDiameterMm),
     rounded(spec.exposedPadXmm),
     rounded(spec.exposedPadYmm),
     spec.pinSides?.join('-') ?? '',
@@ -1011,5 +1454,6 @@ export function packageSpecKey(spec: PackageSpec): string {
 }
 
 export function summarizePackageSpec(spec: PackageSpec): string {
-  return `${spec.code} · ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)}×${spec.bodyZmm.toFixed(2)} mm · ${spec.pinCount} pins · P${spec.pitchMm.toFixed(3)}`;
+  const designation = spec.canonicalDesignation ?? spec.code;
+  return `${designation} · ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)}×${spec.bodyZmm.toFixed(2)} mm · ${spec.pinCount} pins · P${spec.pitchMm.toFixed(3)} · ${spec.leadForm}`;
 }

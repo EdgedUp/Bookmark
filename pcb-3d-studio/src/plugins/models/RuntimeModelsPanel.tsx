@@ -63,7 +63,7 @@ export function RuntimeModelsPanel({
           <div>
             <div className="font-medium text-slate-200">Procedural 3D IC &amp; Passive Packages</div>
             <div className="text-[10px] text-slate-400">
-              Decodes IPC/vendor package names and IPC pin geometry, then synthesizes chip, ceramic/plastic QFP, SOIC, QFN, BGA, SOT, DIP, PLCC/LCC &amp; electrolytic packages offline.
+              Decodes JEDEC/vendor/military package names and IPC topology, then generates ceramic flatpacks/CQFP with installed formed leads, large LGA as column-attached CCGA, square-MELF, MLCC/resistor/tantalum and other packages offline when KiCad has no genuine equivalent. Test points use layout pads only, with no model body.
             </div>
           </div>
           <input
@@ -162,7 +162,7 @@ export function RuntimeModelsPanel({
               <Globe className="h-3.5 w-3.5" /> Fetch KiCad Online Libraries (Opt-in)
             </div>
             <p className="mt-0.5 text-[10px] text-amber-200/80">
-              Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict dimensional aliases for vendor/IPC packages, from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
+              Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict KiCad equivalents decoded from JEDEC/vendor/IPC packages (never scaled; wrong material/lead form/pitch/grid rejected), from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
             </p>
           </div>
           <input
@@ -209,11 +209,12 @@ export function RuntimeModelsPanel({
           <span>Local: {diagnostics.summary.local}</span>
           <span>KiCad utility: {diagnostics.summary.kicadUtility}</span>
           <span>KiCad exact: {diagnostics.summary.kicadExact}</span>
-          <span>KiCad alias: {diagnostics.summary.kicadAlias}</span>
+          <span>KiCad equivalent: {diagnostics.summary.kicadAlias}</span>
           <span>KiCad proxy: {diagnostics.summary.kicadProxy}</span>
           <span>Procedural: {diagnostics.summary.procedural}</span>
           <span>Generic: {diagnostics.summary.generic}</span>
           <span>Placeholder: {diagnostics.summary.placeholder}</span>
+          <span>No model (layout pad only): {diagnostics.summary.noModel}</span>
           <span>Failed: {diagnostics.summary.failed}</span>
         </div>
         <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
@@ -230,7 +231,7 @@ export function RuntimeModelsPanel({
                 </span>
               </summary>
               <div className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-400">
-                <div>{summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.material} · {group.spec.confidenceLabel} confidence</div>
+                <div>Canonical: {summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.construction ?? group.spec.material} · {group.spec.confidenceLabel} confidence</div>
                 <div>Refs: {group.refDes.join(', ')}</div>
                 {group.details.map((detail) => <div key={detail}>{detail}</div>)}
                 {group.spec.evidence.map((evidence) => <div key={evidence}>Evidence: {evidence}</div>)}

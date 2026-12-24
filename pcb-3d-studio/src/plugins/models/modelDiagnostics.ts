@@ -10,6 +10,7 @@ export type ModelOutcomeKind =
   | 'procedural'
   | 'generic'
   | 'placeholder'
+  | 'no-model'
   | 'failed';
 
 export interface ComponentModelOutcome {
@@ -42,6 +43,7 @@ export interface ModelDiagnosticSummary {
   procedural: number;
   generic: number;
   placeholder: number;
+  noModel: number;
   failed: number;
   kicadUtility: number;
 }
@@ -62,6 +64,7 @@ export function buildPackageDiagnostics(
     procedural: 0,
     generic: 0,
     placeholder: 0,
+    noModel: 0,
     failed: 0,
     kicadUtility: 0,
   };
@@ -87,10 +90,12 @@ export function buildPackageDiagnostics(
     if (group.refDes.length < 6) group.refDes.push(row.refDes);
 
     const outcome = outcomeById.get(row.id);
-    const kind: ModelOutcomeKind = outcome?.kind ??
+    const kind: ModelOutcomeKind = spec.family === 'testpoint' ? 'no-model' : outcome?.kind ??
       (spec.family === 'generic' ? 'generic' : 'placeholder');
     group.outcomes[kind] = (group.outcomes[kind] ?? 0) + 1;
-    const detail = outcome?.candidatePath
+    const detail = spec.family === 'testpoint'
+      ? 'Test point — layout pad only, no model'
+      : outcome?.candidatePath
       ? `${outcome.detail ?? kind}: ${outcome.candidatePath}`
       : outcome?.detail;
     if (detail && !group.details.includes(detail) && group.details.length < 4) {
@@ -103,6 +108,7 @@ export function buildPackageDiagnostics(
     else if (kind === 'kicad-proxy') summary.kicadProxy++;
     else if (kind === 'procedural') summary.procedural++;
     else if (kind === 'generic') summary.generic++;
+    else if (kind === 'no-model') summary.noModel++;
     else if (kind === 'failed') summary.failed++;
     else summary.placeholder++;
   }
@@ -121,7 +127,7 @@ export function formatModelDiagnosticsText(
   const lines = [
     'PCB 3D model-source diagnostics',
     `Components: ${summary.components}; unique package specs: ${summary.uniquePackages}`,
-    `Local: ${summary.local}; KiCad exact: ${summary.kicadExact}; KiCad alias: ${summary.kicadAlias}; KiCad proxy: ${summary.kicadProxy}; procedural: ${summary.procedural}; generic: ${summary.generic}; placeholder/unresolved: ${summary.placeholder}; failed: ${summary.failed}`,
+    `Local: ${summary.local}; KiCad exact: ${summary.kicadExact}; KiCad alias: ${summary.kicadAlias}; KiCad proxy: ${summary.kicadProxy}; procedural: ${summary.procedural}; generic: ${summary.generic}; placeholder/unresolved: ${summary.placeholder}; no-model/layout-pad-only: ${summary.noModel}; failed: ${summary.failed}`,
     '',
   ];
   for (const group of groups) {
@@ -130,7 +136,7 @@ export function formatModelDiagnosticsText(
       .join(', ');
     lines.push(
       `${group.packageName} ×${group.componentCount} [${group.refDes.join(', ')}]`,
-      `  ${summarizePackageSpec(group.spec)}; family=${group.spec.family}; material=${group.spec.material}; confidence=${group.spec.confidenceLabel} (${group.spec.confidence.toFixed(2)}); source=${group.spec.source}`,
+      `  Canonical: ${summarizePackageSpec(group.spec)}; family=${group.spec.family}; subtype=${group.spec.subtype ?? '-'}; passive=${group.spec.passiveKind ?? '-'}; construction=${group.spec.construction ?? '-'}; material=${group.spec.material}; leadForm=${group.spec.leadForm}; confidence=${group.spec.confidenceLabel} (${group.spec.confidence.toFixed(2)}); source=${group.spec.source}; dimensionSource=${group.spec.dimensionSource ?? '-'}`,
       `  Outcomes: ${outcomes}`,
     );
     for (const detail of group.details) lines.push(`  ${detail}`);

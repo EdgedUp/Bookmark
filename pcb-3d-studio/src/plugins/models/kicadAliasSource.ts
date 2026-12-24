@@ -22,7 +22,8 @@ export interface KicadAliasCandidate {
   exposedPadYmm?: number;
   rows?: number;
   cols?: number;
-  chipKind?: 'capacitor' | 'resistor' | 'inductor' | 'diode';
+  chipKind?: 'capacitor' | 'resistor' | 'inductor' | 'diode' | 'tantalum';
+  leadForm?: PackageSpec['leadForm'];
 }
 
 export interface KicadAliasMatch {
@@ -93,7 +94,6 @@ const QFP_MODELS = [
   'TQFP-44-1EP_10x10mm_P0.8mm_EP4.5x4.5mm',
   'TQFP-48_7x7mm_P0.5mm',
   'TQFP-48-1EP_7x7mm_P0.5mm_EP3.5x3.5mm',
-  'TQFP-52_10x10mm_P0.65mm',
   'TQFP-52-1EP_10x10mm_P0.65mm_EP6.5x6.5mm',
   'TQFP-64_7x7mm_P0.4mm',
   'TQFP-64_10x10mm_P0.5mm',
@@ -110,10 +110,6 @@ const QFP_MODELS = [
   'TQFP-144_16x16mm_P0.4mm',
   'TQFP-144_20x20mm_P0.5mm',
   'TQFP-176_24x24mm_P0.5mm',
-  'VQFP-80_14x14mm_P0.65mm',
-  'VQFP-100_14x14mm_P0.5mm',
-  'VQFP-128_14x14mm_P0.4mm',
-  'VQFP-176_20x20mm_P0.4mm',
 ];
 
 function candidate(
@@ -133,7 +129,7 @@ function candidate(
     bodyYmm,
     pitchMm,
     material: 'plastic',
-    leadSpanXmm: pitchMm && (family === 'qfp' || family === 'soic')
+    leadSpanXmm: pitchMm && (family === 'qfp' || family === 'soic' || family === 'flatpack')
       ? bodyXmm + (family === 'qfp' ? 2.0 : 2.2)
       : undefined,
     leadSpanYmm: family === 'qfp' ? bodyYmm + 2.0 : undefined,
@@ -152,8 +148,16 @@ function buildIndex(): KicadAliasCandidate[] {
       ['diode', 'Diode_SMD', 'D'],
     ] as const;
     for (const [chipKind, library, prefix] of kinds) {
+      // Verified against KiCad packages3D tag 10.0.7; do not index paths
+      // that are known to 404 at the pinned tag.
+      const unavailable =
+        (chipKind === 'resistor' && ['1825', '2220', '3640'].includes(eia)) ||
+        (chipKind === 'inductor' && ['1825', '2220', '3640'].includes(eia)) ||
+        (chipKind === 'diode' && !['0603', '0805', '1206', '2010'].includes(eia));
+      if (unavailable) continue;
+      const metricCode = chipKind === 'capacitor' && eia === '2220' ? '5750' : metric;
       index.push(candidate(
-        `${library}.3dshapes/${prefix}_${eia}_${metric}Metric.step`,
+        `${library}.3dshapes/${prefix}_${eia}_${metricCode}Metric.step`,
         'chip',
         2,
         x,
@@ -164,9 +168,54 @@ function buildIndex(): KicadAliasCandidate[] {
     }
   }
 
+  index.push(candidate(
+    'Diode_SMD.3dshapes/D_MELF.step',
+    'chip',
+    2,
+    3.5,
+    1.6,
+    2.52,
+    { bodyZmm: 1.6, chipKind: 'diode', material: 'ceramic', subtype: 'round-melf' },
+  ));
+
+  const tantalum: Array<[string, number, number, number]> = [
+    ['CP_EIA-1608-08_AVX-J', 1.6, 0.8, 0.8],
+    ['CP_EIA-1608-10_AVX-L', 1.6, 0.8, 1.0],
+    ['CP_EIA-2012-12_Kemet-R', 2.0, 1.2, 1.2],
+    ['CP_EIA-2012-15_AVX-P', 2.0, 1.2, 1.5],
+    ['CP_EIA-3216-10_Kemet-I', 3.2, 1.6, 1.0],
+    ['CP_EIA-3216-12_Kemet-S', 3.2, 1.6, 1.2],
+    ['CP_EIA-3216-18_Kemet-A', 3.2, 1.6, 1.8],
+    ['CP_EIA-3528-12_Kemet-T', 3.5, 2.8, 1.2],
+    ['CP_EIA-3528-15_AVX-H', 3.5, 2.8, 1.5],
+    ['CP_EIA-3528-21_Kemet-B', 3.5, 2.8, 2.1],
+    ['CP_EIA-6032-15_Kemet-U', 6.0, 3.2, 1.5],
+    ['CP_EIA-6032-20_AVX-F', 6.0, 3.2, 2.0],
+    ['CP_EIA-6032-28_Kemet-C', 6.0, 3.2, 2.8],
+    ['CP_EIA-7343-15_Kemet-W', 7.3, 4.3, 1.5],
+    ['CP_EIA-7343-20_Kemet-V', 7.3, 4.3, 2.0],
+    ['CP_EIA-7343-30_AVX-N', 7.3, 4.3, 3.0],
+    ['CP_EIA-7343-31_Kemet-D', 7.3, 4.3, 3.1],
+    ['CP_EIA-7343-40_Kemet-Y', 7.3, 4.3, 4.0],
+    ['CP_EIA-7343-43_Kemet-X', 7.3, 4.3, 4.3],
+    ['CP_EIA-7360-38_Kemet-E', 7.3, 6.0, 3.8],
+    ['CP_EIA-7361-38_AVX-V', 7.3, 6.1, 3.8],
+  ];
+  for (const [model, x, y, z] of tantalum) {
+    index.push(candidate(
+      `Capacitor_Tantalum_SMD.3dshapes/${model}.step`,
+      'polarized-chip',
+      2,
+      x,
+      y,
+      x * 0.72,
+      { bodyZmm: z, chipKind: 'tantalum', material: 'tantalum', subtype: model },
+    ));
+  }
+
   for (const [diameter, height] of [
     [3, 5.4], [4, 5.4], [5, 5.4], [6.3, 5.4], [6.3, 7.7],
-    [8, 6.2], [8, 10.2], [10, 10.2],
+    [8, 6.2], [8, 10.5], [10, 10.5],
   ] as const) {
     index.push(candidate(
       `Capacitor_SMD.3dshapes/CP_Elec_${diameter}x${height}.step`,
@@ -220,15 +269,27 @@ function buildIndex(): KicadAliasCandidate[] {
     ));
   }
 
-  const qfn: Array<[number, number, number]> = [
-    [12, 2, 0.5], [16, 3, 0.5], [20, 3, 0.4], [20, 4, 0.65],
-    [24, 4, 0.5], [28, 5, 0.5], [32, 5, 0.5], [40, 6, 0.5],
-    [48, 7, 0.5], [56, 8, 0.5], [64, 9, 0.5], [68, 10, 0.5],
-    [88, 10, 0.4],
+  const qfn: Array<[string, number, number, number, number, number]> = [
+    ['QFN-12-1EP_3x3mm_P0.5mm_EP1.65x1.65mm', 12, 3, 0.5, 1.65, 1.65],
+    ['QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm', 16, 3, 0.5, 1.7, 1.7],
+    ['QFN-16-1EP_4x4mm_P0.65mm_EP2.5x2.5mm', 16, 4, 0.65, 2.5, 2.5],
+    ['QFN-20-1EP_4x4mm_P0.5mm_EP2.5x2.5mm', 20, 4, 0.5, 2.5, 2.5],
+    ['QFN-20-1EP_5x5mm_P0.65mm_EP3.35x3.35mm', 20, 5, 0.65, 3.35, 3.35],
+    ['QFN-24-1EP_4x4mm_P0.5mm_EP2.6x2.6mm', 24, 4, 0.5, 2.6, 2.6],
+    ['QFN-24-1EP_5x5mm_P0.65mm_EP3.6x3.6mm', 24, 5, 0.65, 3.6, 3.6],
+    ['QFN-28-1EP_5x5mm_P0.5mm_EP3.35x3.35mm', 28, 5, 0.5, 3.35, 3.35],
+    ['QFN-28-1EP_6x6mm_P0.65mm_EP4.8x4.8mm', 28, 6, 0.65, 4.8, 4.8],
+    ['QFN-32-1EP_5x5mm_P0.5mm_EP3.3x3.3mm', 32, 5, 0.5, 3.3, 3.3],
+    ['QFN-32-1EP_5x5mm_P0.5mm_EP3.7x3.7mm', 32, 5, 0.5, 3.7, 3.7],
+    ['QFN-40-1EP_6x6mm_P0.5mm_EP4.6x4.6mm', 40, 6, 0.5, 4.6, 4.6],
+    ['QFN-48-1EP_7x7mm_P0.5mm_EP5.15x5.15mm', 48, 7, 0.5, 5.15, 5.15],
+    ['QFN-56-1EP_8x8mm_P0.5mm_EP4.5x5.2mm', 56, 8, 0.5, 4.5, 5.2],
+    ['QFN-64-1EP_9x9mm_P0.5mm_EP6x6mm', 64, 9, 0.5, 6, 6],
+    ['QFN-68-1EP_8x8mm_P0.4mm_EP5.2x5.2mm', 68, 8, 0.4, 5.2, 5.2],
   ];
-  for (const [pins, body, pitch] of qfn) {
+  for (const [model, pins, body, pitch, epX, epY] of qfn) {
     index.push(candidate(
-      `Package_DFN_QFN.3dshapes/QFN-${pins}-1EP_${body}x${body}mm_P${pitch}mm.step`,
+      `Package_DFN_QFN.3dshapes/${model}.step`,
       'qfn',
       pins,
       body,
@@ -237,20 +298,52 @@ function buildIndex(): KicadAliasCandidate[] {
       {
         subtype: 'QFN',
         bodyZmm: 0.85,
-        exposedPadXmm: body * 0.62,
-        exposedPadYmm: body * 0.62,
+        exposedPadXmm: epX,
+        exposedPadYmm: epY,
       },
     ));
   }
 
+  const dfn: Array<[string, number, number, number, number, number, number]> = [
+    ['DFN-6-1EP_1.2x1.2mm_P0.4mm_EP0.3x0.94mm', 6, 1.2, 1.2, 0.4, 0.3, 0.94],
+    ['DFN-6-1EP_2x2mm_P0.5mm_EP0.61x1.42mm', 6, 2, 2, 0.5, 0.61, 1.42],
+    ['DFN-6-1EP_2x2mm_P0.65mm_EP1x1.6mm', 6, 2, 2, 0.65, 1, 1.6],
+    ['DFN-8_2x2mm_P0.5mm', 8, 2, 2, 0.5, 0, 0],
+    ['DFN-8-1EP_2x2mm_P0.5mm_EP0.6x1.2mm', 8, 2, 2, 0.5, 0.6, 1.2],
+    ['DFN-8-1EP_3x2mm_P0.5mm_EP1.7x1.6mm', 8, 3, 2, 0.5, 1.7, 1.6],
+    ['DFN-8-1EP_3x3mm_P0.5mm_EP1.66x2.38mm', 8, 3, 3, 0.5, 1.66, 2.38],
+    ['DFN-10-1EP_2x3mm_P0.5mm_EP0.64x2.4mm', 10, 2, 3, 0.5, 0.64, 2.4],
+    ['DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm', 10, 3, 3, 0.5, 1.65, 2.38],
+    ['DFN-12-1EP_3x4mm_P0.5mm_EP1.7x3.3mm', 12, 3, 4, 0.5, 1.7, 3.3],
+    ['DFN-14-1EP_3x4mm_P0.5mm_EP1.7x3.3mm', 14, 3, 4, 0.5, 1.7, 3.3],
+    ['DFN-16-1EP_4x5mm_P0.5mm_EP2.44x4.34mm', 16, 4, 5, 0.5, 2.44, 4.34],
+    ['DFN-20-1EP_5x6mm_P0.5mm_EP3.24x4.24mm', 20, 5, 6, 0.5, 3.24, 4.24],
+    ['DFN-24-1EP_4x7mm_P0.5mm_EP2.64x6.44mm', 24, 4, 7, 0.5, 2.64, 6.44],
+  ];
+  for (const [model, pins, x, y, pitch, epX, epY] of dfn) {
+    index.push(candidate(
+      `Package_DFN_QFN.3dshapes/${model}.step`,
+      'qfn',
+      pins,
+      x,
+      y,
+      pitch,
+      {
+        subtype: 'DFN',
+        bodyZmm: 0.85,
+        exposedPadXmm: epX || undefined,
+        exposedPadYmm: epY || undefined,
+      },
+    ));
+  }
   const sot: Array<[string, number, number, number, number, number]> = [
     ['SOT-23', 3, 2.9, 1.4, 0.95, 1.1],
     ['SOT-23-5', 5, 2.9, 1.4, 0.95, 1.1],
     ['SOT-23-6', 6, 2.9, 1.4, 0.95, 1.1],
     ['SOT-23-8', 8, 2.9, 1.4, 0.65, 1.1],
     ['SOT-223', 4, 6.5, 3.5, 2.3, 1.6],
-    ['SOT-323', 3, 2.0, 1.25, 0.65, 0.95],
-    ['SOT-363', 6, 2.0, 1.25, 0.65, 0.95],
+    ['SOT-323_SC-70', 3, 2.0, 1.25, 0.65, 0.95],
+    ['SOT-363_SC-70-6', 6, 2.0, 1.25, 0.65, 0.95],
   ];
   for (const [model, pins, x, y, pitch, z] of sot) {
     index.push(candidate(
@@ -264,10 +357,18 @@ function buildIndex(): KicadAliasCandidate[] {
     ));
   }
 
-  for (const pins of [8, 14, 16, 18, 20, 24, 28, 40]) {
-    for (const width of [7.62, 10.16, 15.24]) {
-      if (pins <= 20 && width === 15.24) continue;
-      if (pins >= 24 && width === 7.62) continue;
+  const dipWidths: Array<[number, number[]]> = [
+    [8, [7.62, 10.16]],
+    [14, [7.62, 10.16]],
+    [16, [7.62, 10.16]],
+    [18, [7.62]],
+    [20, [7.62]],
+    [24, [7.62, 10.16, 15.24]],
+    [28, [7.62, 15.24]],
+    [40, [15.24]],
+  ];
+  for (const [pins, widths] of dipWidths) {
+    for (const width of widths) {
       const length = (pins / 2 - 1) * 2.54 + 2.54;
       index.push(candidate(
         `Package_DIP.3dshapes/DIP-${pins}_W${width}mm.step`,
@@ -282,9 +383,9 @@ function buildIndex(): KicadAliasCandidate[] {
   }
 
   const bga: Array<[string, number, number, number, number, number]> = [
-    ['BGA-64_5.0x5.0mm_Layout8x8_P0.5mm_Ball0.3mm_Pad0.25mm_NSMD', 64, 5, 5, 0.5, 8],
-    ['BGA-100_7.0x7.0mm_Layout10x10_P0.5mm_Ball0.3mm_Pad0.25mm_NSMD', 100, 7, 7, 0.5, 10],
-    ['BGA-144_10.0x10.0mm_Layout12x12_P0.8mm_Ball0.45mm_Pad0.32mm_NSMD', 144, 10, 10, 0.8, 12],
+    ['BGA-64_9.0x9.0mm_Layout10x10_P0.8mm', 64, 9, 9, 0.8, 10],
+    ['BGA-100_9.0x9.0mm_Layout10x10_P0.8mm', 100, 9, 9, 0.8, 10],
+    ['BGA-144_13.0x13.0mm_Layout12x12_P1.0mm', 144, 13, 13, 1.0, 12],
     ['BGA-256_11.0x11.0mm_Layout20x20_P0.5mm_Ball0.3mm_Pad0.25mm_NSMD', 256, 11, 11, 0.5, 20],
     ['BGA-256_14.0x14.0mm_Layout16x16_P0.8mm_Ball0.45mm_Pad0.32mm_NSMD', 256, 14, 14, 0.8, 16],
     ['BGA-256_17.0x17.0mm_Layout16x16_P1.0mm_Ball0.5mm_Pad0.4mm_NSMD', 256, 17, 17, 1.0, 16],
@@ -301,6 +402,64 @@ function buildIndex(): KicadAliasCandidate[] {
     ));
   }
 
+  const extraBga: Array<[string, number, number, number, number, number, number]> = [
+    ['BGA-25_6.35x6.35mm_Layout5x5_P1.27mm', 25, 6.35, 6.35, 1.27, 5, 5],
+    ['Analog_BGA-49_6.25x6.25mm_Layout7x7_P0.8mm', 49, 6.25, 6.25, 0.8, 7, 7],
+    ['BGA-100_11.0x11.0mm_Layout10x10_P1.0mm_Ball0.5mm_Pad0.4mm_NSMD', 100, 11, 11, 1.0, 10, 10],
+    ['BGA-121_9.0x9.0mm_Layout11x11_P0.8mm', 121, 9, 9, 0.8, 11, 11],
+    ['BGA-169_11.0x11.0mm_Layout13x13_P0.8mm_Ball0.5mm_Pad0.4mm_NSMD', 169, 11, 11, 0.8, 13, 13],
+    ['BGA-324_15.0x15.0mm_Layout18x18_P0.8mm_Ball0.5mm_Pad0.4mm_NSMD', 324, 15, 15, 0.8, 18, 18],
+    ['BGA-400_21.0x21.0mm_Layout20x20_P1.0mm', 400, 21, 21, 1.0, 20, 20],
+    ['BGA-484_23.0x23.0mm_Layout22x22_P1.0mm', 484, 23, 23, 1.0, 22, 22],
+    ['BGA-625_21.0x21.0mm_Layout25x25_P0.8mm', 625, 21, 21, 0.8, 25, 25],
+  ];
+  for (const [model, pins, x, y, pitch, rows, cols] of extraBga) {
+    index.push(candidate(
+      `Package_BGA.3dshapes/${model}.step`,
+      'bga',
+      pins,
+      x,
+      y,
+      pitch,
+      { subtype: 'BGA', bodyZmm: 1.2, rows, cols, leadForm: 'ball' },
+    ));
+  }
+
+  const lga: Array<[string, number, number, number, number, number?, number?]> = [
+    ['LGA-12_2x2mm_P0.5mm', 12, 2, 2, 0.5],
+    ['LGA-14_2x2mm_P0.35mm_LayoutBorder3x4y', 14, 2, 2, 0.35, 4, 3],
+    ['LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y', 14, 3, 2.5, 0.5, 4, 3],
+    ['LGA-14_3x5mm_P0.8mm_LayoutBorder1x6y', 14, 3, 5, 0.8, 6, 1],
+    ['LGA-16_3x3mm_P0.5mm', 16, 3, 3, 0.5, 4, 4],
+    ['LGA-16_3x3mm_P0.5mm_LayoutBorder3x5y', 16, 3, 3, 0.5, 5, 3],
+    ['LGA-16_4x4mm_P0.65mm_LayoutBorder4x4y', 16, 4, 4, 0.65, 4, 4],
+    ['LGA-24L_3x3.5mm_P0.43mm', 24, 3, 3.5, 0.43],
+    ['LGA-28_5.2x3.8mm_P0.5mm', 28, 5.2, 3.8, 0.5],
+    ['LGA-8_3x5mm_P1.25mm', 8, 3, 5, 1.25],
+    ['Linear_LGA-133_15.0x15.0_Layout12x12_P1.27mm', 133, 15, 15, 1.27, 12, 12],
+  ];
+  for (const [model, pins, x, y, pitch, rows, cols] of lga) {
+    index.push(candidate(
+      `Package_LGA.3dshapes/${model}.step`,
+      'lga',
+      pins,
+      x,
+      y,
+      pitch,
+      { subtype: 'LGA', bodyZmm: 1.0, rows, cols, leadForm: 'land' },
+    ));
+  }
+
+  index.push(candidate(
+    'Package_LCC.3dshapes/Analog_LCC-8_5x5mm_P1.27mm.step',
+    'lcc',
+    8,
+    5,
+    5,
+    1.27,
+    { subtype: 'LCC', bodyZmm: 1.1, material: 'ceramic', leadForm: 'castellated' },
+  ));
+
   return index;
 }
 
@@ -308,7 +467,10 @@ export const KICAD_ALIAS_INDEX: readonly KicadAliasCandidate[] = buildIndex();
 
 function chipKindFor(component: Pick<ModelComponent, 'refDes' | 'package' | 'part'>, spec: PackageSpec) {
   const text = `${component.package} ${component.part} ${spec.subtype ?? ''}`.toUpperCase();
-  if (/RESC|RESISTOR/.test(text) || /^R\d/i.test(component.refDes)) return 'resistor';
+  if (spec.passiveKind === 'tantalum' || /CWR|TANT/.test(text)) return 'tantalum';
+  if (spec.passiveKind === 'chip-resistor' || /RESC|RESISTOR/.test(text) || /^R\d/i.test(component.refDes)) return 'resistor';
+  if (spec.passiveKind === 'inductor') return 'inductor';
+  if (spec.passiveKind === 'diode' || spec.passiveKind === 'melf') return 'diode';
   if (/INDC|INDUCTOR/.test(text) || /^L\d/i.test(component.refDes)) return 'inductor';
   if (/DIODE/.test(text) || /^D\d/i.test(component.refDes)) return 'diode';
   return 'capacitor';
@@ -317,8 +479,11 @@ function chipKindFor(component: Pick<ModelComponent, 'refDes' | 'package' | 'par
 function familyCompatible(spec: PackageSpec, candidate: KicadAliasCandidate, proxy: boolean): boolean {
   if (spec.family === candidate.family) return true;
   if (proxy && spec.family === 'ceramic-qfp' && candidate.family === 'qfp') return true;
+  if (proxy && spec.family === 'ceramic-flatpack' && (candidate.family === 'flatpack' || candidate.family === 'soic')) return true;
   if (proxy && spec.family === 'ceramic-dip' && candidate.family === 'dip') return true;
   if (proxy && spec.family === 'polarized-chip' && candidate.family === 'chip') return true;
+  if (proxy && spec.family === 'lga' && candidate.family === 'bga') return true;
+  if (proxy && spec.family === 'cga' && candidate.family === 'bga') return true;
   return false;
 }
 
@@ -331,6 +496,29 @@ function scoreCandidate(
   const candidateY = rotated ? candidate.bodyXmm : candidate.bodyYmm;
   const failures: string[] = [];
   let score = 0;
+  if (
+    spec.material !== 'unknown' &&
+    candidate.material !== 'unknown' &&
+    spec.material !== candidate.material &&
+    !(spec.family === 'chip' && candidate.material === 'ceramic')
+  ) {
+    failures.push(`material ${candidate.material} differs from ${spec.material}`);
+    score += 1.5;
+  }
+  if (candidate.leadForm && spec.leadForm !== 'unknown' && candidate.leadForm !== spec.leadForm) {
+    failures.push(`lead form ${candidate.leadForm} differs from ${spec.leadForm}`);
+    score += 1.5;
+  }
+  if (spec.passiveKind === 'melf' && candidate.subtype && candidate.subtype !== spec.subtype) {
+    failures.push(`candidate subtype ${candidate.subtype} differs from ${spec.subtype}`);
+    score += 1.5;
+  }
+  if (spec.subtype === 'DFN' && candidate.subtype && candidate.subtype !== 'DFN') {
+    failures.push(`candidate subtype ${candidate.subtype} is not DFN`);
+  }
+  if (spec.family === 'qfn' && spec.subtype !== 'DFN' && candidate.subtype === 'DFN') {
+    failures.push('candidate subtype DFN is not QFN');
+  }
   const bodyTolerance = spec.family === 'chip' || spec.family === 'polarized-chip' ? 0.12 : 0.35;
   const dx = Math.abs(spec.bodyXmm - candidateX);
   const dy = Math.abs(spec.bodyYmm - candidateY);
@@ -348,7 +536,7 @@ function scoreCandidate(
   if (candidate.bodyZmm && spec.confidence >= 0.75) {
     const dz = Math.abs(spec.bodyZmm - candidate.bodyZmm);
     score += dz * 0.35;
-    const tolerance = spec.family === 'chip' ? 0.32 : Math.max(0.55, spec.bodyZmm * 0.38);
+    const tolerance = spec.family === 'chip' || spec.family === 'polarized-chip' ? 0.35 : Math.max(0.55, spec.bodyZmm * 0.38);
     if (dz > tolerance) failures.push(`height ${candidate.bodyZmm} mm differs from ${spec.bodyZmm.toFixed(2)} mm`);
   }
   if (
@@ -403,7 +591,7 @@ export function matchKicadAlias(
   const evaluated = relevant.flatMap((entry) => {
     const proxy = !familyCompatible(spec, entry, false);
     const orientations = [false];
-    const symmetric = ['chip', 'polarized-chip', 'qfp', 'ceramic-qfp', 'qfn', 'bga'].includes(spec.family);
+    const symmetric = ['chip', 'polarized-chip', 'qfp', 'ceramic-qfp', 'flatpack', 'ceramic-flatpack', 'qfn', 'bga', 'lga', 'cga', 'lcc', 'plcc'].includes(spec.family);
     if (symmetric && Math.abs(entry.bodyXmm - entry.bodyYmm) > 0.01) orientations.push(true);
     return orientations.map((rotated) => ({
       candidate: entry,
@@ -420,13 +608,13 @@ export function matchKicadAlias(
       score: strict.score,
       proxy: false,
       rotated: strict.rotated,
-      reason: `KiCad strict alias matched ${strict.candidate.path}`,
+      reason: `KiCad strict equivalent matched ${strict.candidate.path} (score ${strict.score.toFixed(3)})`,
     };
   }
   if (options.allowProxy) {
     const proxy = evaluated.find((entry) =>
       entry.score <= (spec.family === 'chip' ? 0.85 : 2.4) &&
-      !entry.failures.some((failure) => failure.startsWith('pitch') || failure.startsWith('grid')));
+      !entry.failures.some((failure) => /^(pitch|grid)/.test(failure)));
     if (proxy) {
       return {
         candidate: proxy.candidate,
@@ -594,10 +782,21 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
   const report = (outcome: ComponentModelOutcome) => options.onOutcome?.(outcome);
 
   return {
-    name: 'KiCad Online (exact + strict alias)',
+    name: 'KiCad Online (exact + strict equivalent)',
     attribution: KICAD_ATTRIBUTION,
     stats,
     async resolve(component: ModelComponent, board: ModelBoard, signal: AbortSignal) {
+      const earlySpec = options.specById.get(component.id);
+      if (earlySpec?.family === 'testpoint') {
+        report({
+          componentId: component.id,
+          refDes: component.refDes,
+          packageName: component.package,
+          kind: 'no-model',
+          detail: 'Test point — layout pad only, no model',
+        });
+        return null;
+      }
       if (options.exactSource) {
         try {
           const exact = await options.exactSource.resolve(component, board, signal);

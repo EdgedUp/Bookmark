@@ -361,7 +361,7 @@ export default function App() {
       if (outcome.kind === 'local' && !state.localModelSource) continue;
       if (outcome.kind.startsWith('kicad-') && !state.kicadOnlineEnabled) continue;
       if (
-        (outcome.kind === 'procedural' || outcome.kind === 'generic') &&
+        (outcome.kind === 'procedural' || outcome.kind === 'generic' || outcome.kind === 'no-model') &&
         !state.proceduralModelsEnabled
       ) continue;
       currentOutcomes.set(componentId, outcome);
@@ -387,8 +387,10 @@ export default function App() {
         componentId: component.id,
         refDes: component.refDes,
         packageName: component.package,
-        kind: spec.family === 'generic' ? 'generic' : 'procedural',
-        detail: summarizePackageSpec(spec),
+        kind: spec.family === 'testpoint' ? 'no-model' : spec.family === 'generic' ? 'generic' : 'procedural',
+        detail: spec.family === 'testpoint'
+          ? 'Test point — layout pad only, no model'
+          : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}`,
       }),
     });
   }, [packageSpecById, recordModelOutcome, state.bomRows, state.proceduralModelsEnabled]);
@@ -412,7 +414,7 @@ export default function App() {
     });
   }, [packageSpecById, recordModelOutcome, state.kicadOnlineEnabled, state.kicadProxyEnabled]);
 
-  // Local air-gapped first, optional KiCad exact/alias second, procedural fallback third.
+  // Local first, KiCad exact/strict equivalent second, generated JEDEC/reference third; proxy only if opted in.
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
     const sources: ModelSource[] = [];
     if (localModelSource) sources.push(localModelSource);
@@ -2097,7 +2099,7 @@ export default function App() {
                     state.setKicadOnlineEnabled(on);
                     showToast(
                       on
-                        ? 'Enabled KiCad exact + strict alias libraries (gitlab.com).'
+                        ? 'Enabled KiCad exact + strict equivalent libraries (gitlab.com).'
                         : 'Disabled KiCad online libraries (air-gapped offline mode).',
                     );
                   }}

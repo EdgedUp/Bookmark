@@ -74,7 +74,7 @@ describe('KiCad alias matching', () => {
       pinCount: 32,
     });
     expect(matchKicadAlias(qfn, component('VendorQFN32', 'U3')).candidate?.path)
-      .toContain('QFN-32-1EP_5x5mm_P0.5mm.step');
+      .toContain('QFN-32-1EP_5x5mm_P0.5mm_EP3.3x3.3mm.step');
   });
 
   it('fetches once, caches the STEP bytes, and reports alias outcome', async () => {
@@ -131,5 +131,61 @@ describe('KiCad alias matching', () => {
     expect(await source.resolve(comp, board, signal)).toBeNull();
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(source.stats.rateLimited).toBeGreaterThanOrEqual(1);
+  });
+
+  it('matches tantalum EIA equivalents and rejects large LGA / ceramic flatpack substitutes', () => {
+    const tantalum = resolvePackageSpec({
+      packageName: 'CWR11_CASE_B',
+      refDes: 'C9',
+      pinCount: 2,
+    });
+    // Reference prior height is 1.9 mm; KiCad B case is 2.1 mm, within the
+    // polarized-chip height tolerance and exact in body footprint.
+    const tantalumMatch = matchKicadAlias(tantalum, component('CWR11_CASE_B', 'C9'));
+    expect(tantalumMatch.candidate?.path).toContain('Capacitor_Tantalum_SMD.3dshapes/CP_EIA-3528-21_Kemet-B.step');
+    expect(tantalumMatch.proxy).toBe(false);
+
+    const lga = resolvePackageSpec({
+      packageName: 'LGA255-127P16X16_21',
+      partName: '5962F07A0101VUC',
+      refDes: 'U17',
+      pinCount: 255,
+    });
+    const lgaMatch = matchKicadAlias(lga, component('LGA255-127P16X16_21', 'U17'));
+    expect(lgaMatch.candidate).toBeNull();
+    expect(lga.family).toBe('cga');
+    expect(lgaMatch.reason).toMatch(/no indexed cga candidate|rejected/);
+
+    const flatpack = resolvePackageSpec({
+      packageName: 'fp14_hyw__space_c',
+      partName: '5962F07A0701VXC',
+      refDes: 'U1',
+      pinCount: 14,
+    });
+expect(matchKicadAlias(flatpack, component('fp14_hyw__space_c', 'U1')).candidate).toBeNull();
+
+    const squareMelf = resolvePackageSpec({ packageName: 'DO-213AA', refDes: 'D1', pinCount: 2 });
+    expect(squareMelf.subtype).toBe('square-melf');
+    expect(matchKicadAlias(squareMelf, component('DO-213AA', 'D1')).candidate).toBeNull();
+  });
+
+  it('matches small LGA and DFN equivalents without substituting BGA balls', () => {
+    const lga = resolvePackageSpec({
+      packageName: 'LGA-16_3x3mm_P0.5mm',
+      refDes: 'U4',
+      pinCount: 16,
+    });
+    expect(lga.family).toBe('lga');
+    expect(matchKicadAlias(lga, component('VendorLGA16', 'U4')).candidate?.path)
+      .toContain('Package_LGA.3dshapes/LGA-16_3x3mm_P0.5mm.step');
+
+    const dfn = resolvePackageSpec({
+      packageName: 'DFN-8_2x2mm_P0.5mm',
+      refDes: 'U5',
+      pinCount: 8,
+    });
+    expect(dfn.subtype).toBe('DFN');
+    expect(matchKicadAlias(dfn, component('VendorDFN8', 'U5')).candidate?.path)
+      .toContain('DFN-8_2x2mm_P0.5mm.step');
   });
 });

@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2223 lines)
+### pcb-3d-studio/src/App.tsx (2225 lines)
 - L160:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
@@ -459,17 +459,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (695 lines)
-- L307:KICAD_ALIAS_INDEX, L380:matchKicadAlias, L518:createKicadAliasSource
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (894 lines)
+- L466:KICAD_ALIAS_INDEX, L568:matchKicadAlias, L706:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
-### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (213 lines)
-- L49:buildPackageDiagnostics, L117:formatModelDiagnosticsText, L153:wrapModelSource, L176:wrapModelRef
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1016 lines)
-- L606:parsePackageName, L836:resolvePackageSpec, L986:packageSpecKey, L1013:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (673 lines)
-- L31:classifyPackage, L336:buildProceduralPackageGeometry, L627:registerProceduralModelLoader, L644:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (277 lines)
+### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (219 lines)
+- L51:buildPackageDiagnostics, L123:formatModelDiagnosticsText, L159:wrapModelSource, L182:wrapModelRef
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1460 lines)
+- L946:parsePackageName, L1215:resolvePackageSpec, L1424:packageSpecKey, L1456:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (874 lines)
+- L31:classifyPackage, L361:buildProceduralPackageGeometry, L827:registerProceduralModelLoader, L844:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (278 lines)
 - L27:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
@@ -790,13 +790,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L253: diagnoses duplicate stackup entries and zero recognized dielectrics
 - L276: repairs mil copper values in an inch stackup with dielectric layers omitted
 - L308: synthesizes omitted dielectrics without rescaling correct inch copper
-### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (136 lines, 6 cases)
+### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (192 lines, 8 cases)
 - L26: KiCad alias matching
 - L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…
 - L43: does not substitute plastic LQFP for ceramic CQFP unless proxy mode is enabled
 - L62: strictly matches QFP and QFN dimensional aliases
 - L80: fetches once, caches the STEP bytes, and reports alias outcome
 - L112: stops alias requests after HTTP 429
+- L136: matches tantalum EIA equivalents and rejects large LGA / ceramic flatpack sub…
+- L172: matches small LGA and DFN equivalents without substituting BGA balls
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
@@ -805,7 +807,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (143 lines, 7 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (283 lines, 10 cases)
 - L23: packageSpec resolver
 - L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L39: decodes the older combined chip body grammar
@@ -813,14 +815,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L67: decodes newer pin-quantity plus pitch quad grammar
 - L80: uses IPC package pins, sides, pitch, pin 1, and ignores placeholder height
 - L106: transforms rotated component pads into package-local geometry
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (113 lines, 7 cases)
-- L26: proceduralPackages
-- L27: classifies common IPC-2581 package families accurately
-- L40: builds valid non-empty Three.js geometry with normals resting at y >= 0
-- L66: preserves exact CAPC body and termination dimensions
-- L76: builds layered ceramic CQFP geometry at full lead span
-- L85: does not cap QFP, BGA, or header pin geometry
-- L99: uses actual depopulated pin positions
+- L143: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
+- L239: decodes passive subtypes and Reference & Guides priors
+- L254: uses IPC flatpack pad span for installed lead length, not unformed length
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (191 lines, 11 cases)
+- L27: proceduralPackages
+- L28: classifies common IPC-2581 package families accurately
+- L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
+- L67: preserves exact CAPC body and termination dimensions
+- L77: builds layered ceramic CQFP geometry at full lead span
+- L86: does not cap QFP, BGA, or header pin geometry
+- L100: uses actual depopulated pin positions
+- L114: renders flatpack toes at IPC pads without unformed lead overhang
+- L140: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
+- L165: renders square-MELF with flat sides by default
+- L175: keeps chip terminations as thin wraps rather than solid end blocks
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
 - L10: signalAnalyzer
 - L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

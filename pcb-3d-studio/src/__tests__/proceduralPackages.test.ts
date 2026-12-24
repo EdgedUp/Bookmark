@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildProceduralPackageGeometry,
   classifyPackage,
+  createProceduralModelSource,
 } from '../plugins/models/proceduralPackages';
 import { resolvePackageSpec } from '../plugins/models/packageSpec';
 
@@ -108,5 +109,82 @@ describe('proceduralPackages', () => {
       ],
     };
     expect(geometryStats(depopulated).vertices).toBeLessThan(geometryStats(full).vertices);
+  });
+
+  it('renders flatpack toes at IPC pads without unformed lead overhang', () => {
+    const pins = [];
+    let number = 1;
+    for (const x of [-5.08, 5.08]) {
+      for (let i = 0; i < 7; i++) {
+        pins.push({ number: String(number++), x, y: (i - 3) * 1.27, widthMm: 1.6, heightMm: 0.5 });
+      }
+    }
+    const spec = resolvePackageSpec({
+      packageName: 'fp14_hyw__space_c',
+      partName: '5962F07A0701VXC',
+      refDes: 'U1',
+      pinCount: 14,
+      packageDefinition: {
+        name: 'fp14_hyw__space_c',
+        assemblyBoundsMm: { minX: -3.3, minY: -4.955, maxX: 3.3, maxY: 4.955 },
+        pins,
+      },
+    });
+    const stats = geometryStats(spec);
+    const spanMm = (stats.max.x - stats.min.x) * 1000;
+    expect(spanMm).toBeCloseTo(11.76, 1);
+    expect(spanMm).toBeLessThan(spec.bodyXmm + (spec.unformedLeadLengthMm ?? 0) * 2 - 4);
+    expect(stats.parts).toBeGreaterThanOrEqual(3);
+  });
+
+  it('renders hi-rel LGA as column-attached CCGA and suppresses test-point models', async () => {
+    const lga = classifyPackage('LGA255-127P16X16_21', '5962F07A0101VUC', 'U17', 255);
+    const lgaStats = geometryStats(lga);
+    expect(lga.family).toBe('cga');
+    expect(lga.leadForm).toBe('column');
+    expect((lgaStats.max.x - lgaStats.min.x) * 1000).toBeCloseTo(21, 0);
+    expect((lgaStats.max.z - lgaStats.min.z) * 1000).toBeCloseTo(21, 0);
+    expect(lgaStats.max.y * 1000).toBeCloseTo(3.8, 1);
+    expect(lgaStats.min.y * 1000).toBeCloseTo(0, 2);
+
+    const tp = classifyPackage('tp1_0bfa5_tp_rnd_028', 'TP-RND-028', 'TP1144', 1);
+    expect(tp.family).toBe('testpoint');
+    expect(buildProceduralPackageGeometry(tp).parts).toHaveLength(0);
+    const outcomes: string[] = [];
+    const source = createProceduralModelSource(
+      new Map([['tp1', { pinCount: 1, spec: tp }]]),
+      { onResolve: (_component, spec) => outcomes.push(spec.family) },
+    );
+    await expect(source.resolve({
+      id: 'tp1', refDes: 'TP1144', part: 'TP-RND-028',
+      package: 'tp1_0bfa5_tp_rnd_028', side: 'top', mount: 'smd', attributes: {},
+    }, {} as never, new AbortController().signal)).resolves.toBeNull();
+    expect(outcomes).toEqual(['testpoint']);
+  });
+
+  it('renders square-MELF with flat sides by default', () => {
+    const spec = classifyPackage('DO-213AA', '1N4148', 'D1', 2);
+    expect(spec.subtype).toBe('square-melf');
+    const stats = geometryStats(spec);
+    expect((stats.max.x - stats.min.x) * 1000).toBeCloseTo(3.5, 1);
+    expect((stats.max.z - stats.min.z) * 1000).toBeCloseTo(1.6, 1);
+    expect(stats.max.y * 1000).toBeCloseTo(1.6, 1);
+    expect(stats.parts).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps chip terminations as thin wraps rather than solid end blocks', () => {
+    const spec = classifyPackage('CAPC185X100X137L40M', '1uF', 'C42', 2);
+    const geo = buildProceduralPackageGeometry(spec);
+    const metal = geo.parts[1];
+    metal.geometry.computeBoundingBox();
+    const metalBox = metal.geometry.boundingBox!;
+    // Overall metal extent reaches the body ends, but the part count shows
+    // shell pieces (end/top/bottom/side/fillet) instead of two solid caps.
+    expect((metalBox.max.x - metalBox.min.x) * 1000).toBeGreaterThan(1.7);
+    expect(metal.geometry.getAttribute('position').count).toBeGreaterThan(100);
+    for (const part of geo.parts) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
   });
 });
