@@ -323,6 +323,73 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.getElementById('diffHighlight3dBtn').getAttribute('aria-pressed') === 'true'`, 5000);
     await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
 
+    // 22. Broken stackup auto-repair banner, raw/repaired reload, Inner Cu, diagnostics copy
+    await evalJs(`(async () => {
+      const response = await fetch('./samples/hand-written/minimal-2layer/minimal-2layer.xml');
+      let xml = await response.text();
+      xml = xml.replace(
+        '<Layer name="BOTTOM"',
+        '<Layer name="D1" layerFunction="PREPREG" side="INTERNAL"></Layer>' +
+        '<Layer name="IN1" layerFunction="CONDUCTOR" side="INTERNAL"></Layer>' +
+        '<Layer name="D2" layerFunction="CORE" side="INTERNAL"></Layer>' +
+        '<Layer name="IN2" layerFunction="CONDUCTOR" side="INTERNAL"></Layer>' +
+        '<Layer name="D3" layerFunction="DIELBONDPLY" side="INTERNAL"></Layer>' +
+        '<Layer name="BOTTOM"',
+      );
+      xml = xml.replace(
+        '<Step name="board">',
+        '<Stackup overallThickness="1.34"><StackupGroup name="G">' +
+        '<StackupLayer layerOrGroupRef="TOP" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D1" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="IN1" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D2" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="IN2" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D3" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="BOTTOM" thickness="35"/>' +
+        '</StackupGroup></Stackup><Step name="board">',
+      );
+      xml = xml.replace(
+        '</Step>',
+        '<LayerFeature layerRef="IN1"><Set net="N2"><Pad><Location x="7" y="3"/><StandardPrimitiveRef id="VIA"/></Pad></Set></LayerFeature>' +
+        '<LayerFeature layerRef="IN2"><Set net="N2"><Pad><Location x="7" y="3"/><StandardPrimitiveRef id="VIA"/></Pad></Set></LayerFeature></Step>',
+      );
+      const file = new File([xml], 'broken-stackup.xml', { type: 'application/xml' });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const root = document.querySelector('#root > div');
+      root.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    })()`);
+    await waitFor(`(document.querySelector('#pcbToast')?.textContent || '').includes('broken-stackup')`, 30000);
+    await evalJs(`document.getElementById('pcbTab-stackup').click()`);
+    await waitFor(`Boolean(document.getElementById('stackupDiagnosticsBanner'))`, 10000);
+    const stackupBannerText = await evalJs(`document.getElementById('stackupDiagnosticsBanner').textContent`);
+    assert.match(stackupBannerText, /Stackup anomalies detected/);
+    assert.match(stackupBannerText, /1340\.0000 mm/);
+    assert.match(stackupBannerText, /1\.3400 mm/);
+    assert.equal(await evalJs(`document.getElementById('stackupAutoRepairBtn').getAttribute('aria-pressed')`), 'true');
+    await waitFor(`Boolean(document.getElementById('innerCopperToggleBtn'))`, 10000);
+    const innerCuBefore = await evalJs(`document.querySelector('board-viewer').layers.filter(l => l.role === 'COPPER' && l.side === 'INTERNAL').map(l => l.visible)`);
+    assert.ok(innerCuBefore.length >= 2, `Expected internal copper layers, got ${JSON.stringify(innerCuBefore)}`);
+    await evalJs(`document.getElementById('innerCopperToggleBtn').click()`);
+    const innerCuAfter = await evalJs(`document.querySelector('board-viewer').layers.filter(l => l.role === 'COPPER' && l.side === 'INTERNAL').map(l => l.visible)`);
+    assert.notDeepEqual(innerCuAfter, innerCuBefore);
+    const copiedDiagnostics = await evalJs(`(async () => {
+      let copied = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { copied = text; } },
+      });
+      document.getElementById('stackupCopyDiagnosticsBtn').click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return copied;
+    })()`);
+    assert.match(copiedDiagnostics, /non-proprietary summary/);
+    assert.doesNotMatch(copiedDiagnostics, /broken-stackup/);
+    await evalJs(`document.getElementById('stackupViewRawBtn').click()`);
+    await waitFor(`document.getElementById('stackupViewRawBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
+    await evalJs(`document.getElementById('stackupAutoRepairBtn').click()`);
+    await waitFor(`document.getElementById('stackupAutoRepairBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
+
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

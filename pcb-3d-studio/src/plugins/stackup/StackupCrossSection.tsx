@@ -1,24 +1,33 @@
 import { useMemo, useState } from 'react';
 import type { BoardViewerElement, LayerState } from '@boardui/viewer';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
+import type { StackupSanitizationSummary } from '../../core/ipcStackupSanitizer';
 import { buildStackupModel } from './stackupModel';
 
 export interface StackupCrossSectionProps {
   viewer: BoardViewerElement | null;
   layers: LayerState[];
   ipcStackup: IpcStackupData | null;
+  stackupSanitization?: StackupSanitizationSummary | null;
+  autoRepairStackup?: boolean;
+  onToggleAutoRepairStackup?: (on: boolean) => void;
   onToggleLayer: (id: string, visible: boolean) => void;
   onIsolateLayer: (id: string) => void;
   onRestoreDefaults: () => void;
+  onToast?: (message: string) => void;
 }
 
 export function StackupCrossSection({
   viewer,
   layers,
   ipcStackup,
+  stackupSanitization = null,
+  autoRepairStackup = true,
+  onToggleAutoRepairStackup,
   onToggleLayer,
   onIsolateLayer,
   onRestoreDefaults,
+  onToast,
 }: StackupCrossSectionProps) {
   const [unit, setUnit] = useState<'um' | 'mil'>('um');
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -27,6 +36,33 @@ export function StackupCrossSection({
     () => buildStackupModel(viewer, layers, ipcStackup),
     [viewer, layers, ipcStackup],
   );
+
+  const copperRows = model.layers.filter((layer) => layer.role === 'COPPER');
+  const internalCopperRows = copperRows.filter((layer) => layer.side.toUpperCase() === 'INTERNAL');
+  const innerCopperRows =
+    internalCopperRows.length > 0 ? internalCopperRows : copperRows.slice(1, -1);
+  const innerCopperVisibleCount = innerCopperRows.filter((layer) => layer.visible).length;
+  const innerCopperState =
+    innerCopperRows.length === 0
+      ? 'none'
+      : innerCopperVisibleCount === innerCopperRows.length
+        ? 'on'
+        : innerCopperVisibleCount === 0
+          ? 'off'
+          : 'mixed';
+  const toggleInnerCopper = () => {
+    const nextVisible = innerCopperState !== 'on';
+    for (const layer of innerCopperRows) onToggleLayer(layer.id, nextVisible);
+  };
+  const copyStackupDiagnostics = async () => {
+    if (!stackupSanitization) return;
+    try {
+      await navigator.clipboard.writeText(stackupSanitization.diagnosticsText);
+      onToast?.('Copied non-proprietary stackup diagnostics.');
+    } catch {
+      onToast?.('Clipboard unavailable; stackup diagnostics were not copied.');
+    }
+  };
 
   if (!model.layers.length) {
     return (
@@ -83,6 +119,18 @@ export function StackupCrossSection({
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {innerCopperRows.length > 0 && (
+            <button
+              id="innerCopperToggleBtn"
+              type="button"
+              aria-pressed={innerCopperState === 'on'}
+              onClick={toggleInnerCopper}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] hover:bg-slate-700"
+              title="Show or hide all internal copper layers"
+            >
+              Inner Cu: {innerCopperState === 'mixed' ? 'Mixed' : innerCopperState === 'on' ? 'On' : 'Off'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setUnit(unit === 'um' ? 'mil' : 'um')}
@@ -104,6 +152,66 @@ export function StackupCrossSection({
       <p className="text-[10px] text-slate-400">
         Click any layer to toggle visibility in 3D. Shift-click (or use Isolate) to isolate a single layer.
       </p>
+
+      {stackupSanitization?.repaired && (
+        <div
+          id="stackupDiagnosticsBanner"
+          className="rounded border border-amber-700/70 bg-amber-950/40 p-2 text-[11px] text-amber-100"
+        >
+          <div className="font-semibold">Stackup anomalies detected</div>
+          <div className="mt-1 font-mono text-[10px] text-amber-200">
+            Raw total:{' '}
+            {stackupSanitization.rawTotalThicknessMm === null
+              ? 'unknown'
+              : `${stackupSanitization.rawTotalThicknessMm.toFixed(4)} mm`}
+            {' · '}Auto-repaired:{' '}
+            {stackupSanitization.repairedTotalThicknessMm === null
+              ? 'unknown'
+              : `${stackupSanitization.repairedTotalThicknessMm.toFixed(4)} mm`}
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-100/90">
+            {stackupSanitization.issues.map((issue, index) => (
+              <li key={`${issue.code}-${index}`}>{issue.message}</li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <button
+              id="stackupViewRawBtn"
+              type="button"
+              aria-pressed={!autoRepairStackup}
+              onClick={() => onToggleAutoRepairStackup?.(false)}
+              className={`rounded border px-2 py-0.5 text-[10px] ${
+                !autoRepairStackup
+                  ? 'border-amber-400 bg-amber-900/70 text-amber-50'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+              }`}
+            >
+              View Raw
+            </button>
+            <button
+              id="stackupAutoRepairBtn"
+              type="button"
+              aria-pressed={autoRepairStackup}
+              onClick={() => onToggleAutoRepairStackup?.(true)}
+              className={`rounded border px-2 py-0.5 text-[10px] ${
+                autoRepairStackup
+                  ? 'border-amber-400 bg-amber-900/70 text-amber-50'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+              }`}
+            >
+              Auto-Repair
+            </button>
+            <button
+              id="stackupCopyDiagnosticsBtn"
+              type="button"
+              onClick={() => void copyStackupDiagnostics()}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] hover:bg-slate-700"
+            >
+              Copy Diagnostics
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded border border-slate-800 bg-slate-950/60 p-1">
         <svg

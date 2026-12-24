@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2025 lines)
-- L147:App
+### pcb-3d-studio/src/App.tsx (2075 lines)
+- L152:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -415,6 +415,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L150:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (734 lines)
+- L331:sanitizeIpc2581Stackup, L728:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/pluginTypes.ts (91 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -475,12 +477,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L73:copperResistanceOhm, L86:propagationDelayPs, L144:compareNetPair, L162:detectDiffPairs, L198:analyzeSignals, L371:formatResistance, L377:serializeSignalReportCsv
 ### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (332 lines)
 - L28:SignalPathPanel
-### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (263 lines)
-- L15:StackupCrossSection
+### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (371 lines)
+- L20:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (389 lines)
-- L203:DEFAULT_APPEARANCE, L212:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (402 lines)
+- L212:DEFAULT_APPEARANCE, L221:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
 - L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
@@ -623,7 +625,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (332 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (399 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -763,6 +765,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17: parses Altium LDO-PCB.cvg without throwing
 - L24: parses KiCad blind-buried-vias.xml multi-layer stackup
 - L30: converts INCH stackup thickness and parses copper weight and dielectric Er
+### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (248 lines, 14 cases)
+- L80: ipcStackupSanitizer
+- L81: leaves all bundled healthy samples untouched
+- L97: normalizes vendor dielectric layer functions
+- L118: reclassifies empty internal dielectric layers mislabeled as conductor
+- L148: does not reclassify an internal layer that carries copper features
+- L169: rescales micrometre thicknesses in a millimetre stackup against overallThickn…
+- L179: rescales mil thicknesses in a millimetre stackup without overallThickness
+- L186: rescales mil thicknesses in an inch stackup
+- L192: rescales millimetre thicknesses in an inch stackup
+- L199: rescales only copper when dielectric thicknesses are already plausible
+- L208: falls back to proportional rescaling for an implausible total
+- L217: fills missing dielectric thicknesses from overallThickness
+- L229: inserts a thickness attribute when dielectric thickness is absent
+- L239: produces a non-proprietary diagnostics summary
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback

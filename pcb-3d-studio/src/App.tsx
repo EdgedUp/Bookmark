@@ -46,6 +46,11 @@ import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryInde
 import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
 import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
+import {
+  sanitizeIpc2581Stackup,
+  summarizeStackupSanitization,
+  type StackupSanitizationSummary,
+} from './core/ipcStackupSanitizer';
 import type { CommandEntry, PluginTabId } from './core/pluginTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
 import {
@@ -210,6 +215,8 @@ export default function App() {
       errorText: error.message || 'Viewer error',
       rawXmlName: current.rawXmlName,
       rawXmlText: current.rawXmlText,
+      rawOriginalXmlText: current.rawOriginalXmlText,
+      stackupSanitization: current.stackupSanitization,
       conversionDiagnostics: bundle,
       lastException: exception,
     });
@@ -502,6 +509,7 @@ export default function App() {
       const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
       const lower = file.name.toLowerCase();
       let xmlTextForDiagnostics: string | null = null;
+      let stackupSanitization: StackupSanitizationSummary | null = null;
       let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
       store.setConversionDiagnostics(null);
       store.setLastException(null);
@@ -538,9 +546,15 @@ export default function App() {
           // Diagnostics keep the original text; normalization preserves
           // line numbers and, where possible, byte offsets.
           const compatibleXmlText = normalizeIpc2581Compatibility(xmlText).xml;
-          pendingXmlRef.current = compatibleXmlText;
+          const sanitization = sanitizeIpc2581Stackup(compatibleXmlText);
+          stackupSanitization = summarizeStackupSanitization(sanitization);
+          const effectiveXmlText =
+            useViewerStore.getState().autoRepairStackup && sanitization.repaired
+              ? sanitization.xml
+              : compatibleXmlText;
+          pendingXmlRef.current = effectiveXmlText;
           const result = await viewer.loadIpc2581(
-            new Blob([compatibleXmlText], { type: 'application/xml' }),
+            new Blob([effectiveXmlText], { type: 'application/xml' }),
             {
               onProgress: (p: LoadProgress) => {
                 conversionStage = `${p.step || 'Converting'}...`;
@@ -560,8 +574,8 @@ export default function App() {
           };
           pendingMetaRef.current = meta;
           const geometryIndex = buildGeometryIndexFromGlb(result.glb);
-          const ipcStackup = parseIpc2581Stackup(compatibleXmlText);
-          const ipcGeometry = parseIpc2581Geometry(compatibleXmlText);
+          const ipcStackup = parseIpc2581Stackup(effectiveXmlText);
+          const ipcGeometry = parseIpc2581Geometry(effectiveXmlText);
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
           const assemblyPlaced = loadAssemblyState(data.boardSha256);
@@ -584,6 +598,8 @@ export default function App() {
             glbBytes: result.glb,
             rawXmlName: file.name,
             rawXmlText: xmlText,
+            rawOriginalXmlText: xmlText,
+            stackupSanitization,
             conversionDiagnostics,
             lastException: null,
             geometryIndex,
@@ -617,6 +633,8 @@ export default function App() {
           errorText: message,
           rawXmlName: lower.endsWith('.glb') ? null : file.name,
           rawXmlText: xmlTextForDiagnostics,
+          rawOriginalXmlText: xmlTextForDiagnostics,
+          stackupSanitization,
           conversionDiagnostics,
           lastException: exception,
         });
@@ -647,6 +665,8 @@ export default function App() {
           errorText: message,
           rawXmlName: null,
           rawXmlText: null,
+          rawOriginalXmlText: null,
+          stackupSanitization: null,
           conversionDiagnostics: buildConversionDiagnosticBundle({
             rawXmlText: null,
             warnings: [],
@@ -659,6 +679,30 @@ export default function App() {
       }
     },
     [isFileProtocol, loadIpcFile, showToast],
+  );
+
+  const reloadWithStackupMode = useCallback(
+    async (autoRepair: boolean) => {
+      const store = useViewerStore.getState();
+      store.setAutoRepairStackup(autoRepair);
+      const rawOriginalXmlText = store.rawOriginalXmlText;
+      const rawXmlName = store.rawXmlName;
+      if (!rawOriginalXmlText || !rawXmlName) {
+        showToast(
+          autoRepair
+            ? 'Stackup auto-repair will apply to the next IPC-2581 load.'
+            : 'Raw stackup mode will apply to the next IPC-2581 load.',
+        );
+        return;
+      }
+      const sample = store.sampleId
+        ? BUNDLED_SAMPLES.find((candidate) => candidate.id === store.sampleId)
+        : undefined;
+      const file = new File([rawOriginalXmlText], rawXmlName, { type: 'application/xml' });
+      await loadIpcFile(file, store.sampleId, sample?.models);
+      showToast(autoRepair ? 'Reloaded with stackup auto-repair.' : 'Reloaded raw stackup.');
+    },
+    [loadIpcFile, showToast],
   );
 
   // Support optional ?sample=<id> query param or shareable URL hash #sample=<id> on initial load
@@ -694,6 +738,8 @@ export default function App() {
       glbBytes: meta.glbBytes,
       rawXmlName: meta.rawXmlName,
       rawXmlText: pendingXmlRef.current,
+      rawOriginalXmlText: null,
+      stackupSanitization: null,
       conversionDiagnostics: null,
       lastException: null,
       geometryIndex,
@@ -1761,9 +1807,13 @@ export default function App() {
                   viewer={viewerRef.current}
                   layers={state.layers}
                   ipcStackup={state.ipcStackup}
+                  stackupSanitization={state.stackupSanitization}
+                  autoRepairStackup={state.autoRepairStackup}
+                  onToggleAutoRepairStackup={(on) => void reloadWithStackupMode(on)}
                   onToggleLayer={toggleLayer}
                   onIsolateLayer={isolateLayer}
                   onRestoreDefaults={() => applyLayerPreset('all-board')}
+                  onToast={showToast}
                 />
               )}
 

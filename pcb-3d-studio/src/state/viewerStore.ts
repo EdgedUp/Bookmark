@@ -12,6 +12,7 @@ import type { ConversionDiagnosticBundle, ConversionExceptionRecord } from '../c
 import type { GeometryIndex } from '../core/geometryIndex';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
+import type { StackupSanitizationSummary } from '../core/ipcStackupSanitizer';
 import type { BomRow, NetSummary, PinSummary, PluginTabId } from '../core/pluginTypes';
 import type { ReviewAnnotation } from '../plugins/annotations/annotationSchema';
 import type { AssemblyPlacedMap } from '../plugins/assembly/assemblyStorage';
@@ -41,6 +42,9 @@ export interface PcbViewerState {
   glbBytes: ArrayBuffer | null;
   rawXmlName: string | null;
   rawXmlText: string | null;
+  rawOriginalXmlText: string | null;
+  stackupSanitization: StackupSanitizationSummary | null;
+  autoRepairStackup: boolean;
   conversionDiagnostics: ConversionDiagnosticBundle | null;
   lastException: ConversionExceptionRecord | null;
   warningsPanelOpen: boolean;
@@ -125,9 +129,12 @@ export interface PcbViewerState {
     errorText: string;
     rawXmlName: string | null;
     rawXmlText: string | null;
+    rawOriginalXmlText: string | null;
+    stackupSanitization: StackupSanitizationSummary | null;
     conversionDiagnostics: ConversionDiagnosticBundle | null;
     lastException: ConversionExceptionRecord | null;
   }) => void;
+  setAutoRepairStackup: (on: boolean) => void;
   setConversionDiagnostics: (bundle: ConversionDiagnosticBundle | null) => void;
   setLastException: (exception: ConversionExceptionRecord | null) => void;
   setWarningsPanelOpen: (open: boolean) => void;
@@ -142,6 +149,8 @@ export interface PcbViewerState {
     glbBytes: ArrayBuffer | null;
     rawXmlName: string | null;
     rawXmlText: string | null;
+    rawOriginalXmlText: string | null;
+    stackupSanitization: StackupSanitizationSummary | null;
     conversionDiagnostics: ConversionDiagnosticBundle | null;
     lastException: ConversionExceptionRecord | null;
     geometryIndex: GeometryIndex | null;
@@ -224,6 +233,9 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   glbBytes: null,
   rawXmlName: null,
   rawXmlText: null,
+  rawOriginalXmlText: null,
+  stackupSanitization: null,
+  autoRepairStackup: true,
   conversionDiagnostics: null,
   lastException: null,
   warningsPanelOpen: false,
@@ -296,6 +308,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),
   setConversionFailure: (payload) =>
     set({ ...payload, loading: false, progressText: '', progressFraction: 0 }),
+  setAutoRepairStackup: (autoRepairStackup) => set({ autoRepairStackup }),
   setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
   setLastException: (lastException) => set({ lastException }),
   setWarningsPanelOpen: (warningsPanelOpen) => set({ warningsPanelOpen }),

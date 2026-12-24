@@ -1,0 +1,733 @@
+import type { IpcUnit } from './ipcStackupParser';
+
+export type StackupSanitizationIssueCode =
+  | 'dielectric-function-normalized'
+  | 'misclassified-dielectric'
+  | 'thickness-unit-rescaled'
+  | 'copper-thickness-rescaled'
+  | 'thickness-proportionally-rescaled'
+  | 'missing-dielectric-thickness-filled';
+
+export interface StackupSanitizationIssue {
+  code: StackupSanitizationIssueCode;
+  message: string;
+  layerName?: string;
+}
+
+export interface StackupSanitizationSummary {
+  repaired: boolean;
+  issues: StackupSanitizationIssue[];
+  unit: IpcUnit;
+  layerCount: number;
+  copperLayerCount: number;
+  dielectricLayerCount: number;
+  rawTotalThicknessMm: number | null;
+  repairedTotalThicknessMm: number | null;
+  overallThicknessMm: number | null;
+  diagnosticsText: string;
+}
+
+export interface StackupSanitizationResult extends StackupSanitizationSummary {
+  xml: string;
+}
+
+interface Attr {
+  name: string;
+  value: string;
+  valueStart: number;
+  valueEnd: number;
+}
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface LayerInfo {
+  name: string;
+  layerFunction: string;
+  finalFunction: string;
+  side: string;
+  functionAttr: Attr | null;
+  tagStart: number;
+  tagText: string;
+}
+
+interface StackupEntry {
+  layerName: string;
+  thicknessRaw: number | null;
+  thicknessAttr: Attr | null;
+  tolPlusAttr: Attr | null;
+  tolMinusAttr: Attr | null;
+  materialType: string;
+  specRefs: string[];
+  tagStart: number;
+  tagText: string;
+  sequence: number | null;
+  order: number;
+}
+
+const DIELECTRIC_FUNCTIONS = new Set(['DIELPREG', 'DIELCORE']);
+const COPPER_FUNCTIONS = new Set(['CONDUCTOR', 'SIGNAL', 'PLANE']);
+const VENDOR_DIELECTRIC_FUNCTIONS = new Set([
+  'DIELBONDPLY',
+  'PREPREG',
+  'CORE',
+  'SUBSTRATE',
+  'LAMINATE',
+]);
+const DIELECTRIC_HINT =
+  /fr-?4|prepreg|bond\s*ply|bondply|\bcore\b|dielectric|laminate|substrate|polyimide|rogers|megtron|isola|nelco|taconic|ptfe|cyanate|bismaleimide|\bbt\b/i;
+const PREPREG_HINT = /prepreg|bond\s*ply|bondply|dielpreg/i;
+const COPPER_FEATURE_TAG =
+  /<(?:Pad|Line|Arc|Polyline|Polygon|Rect|Circle|Oval|Contour|Fill|Trace|Via|Hole|Slot|Text)\b/i;
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function parseAttrs(tagText: string, tagStart: number): Attr[] {
+  const attrs: Attr[] = [];
+  const pattern = /([A-Za-z_:][\w:.-]*)\s*=\s*(["'])(.*?)\2/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(tagText)) !== null) {
+    const value = match[3];
+    const localValueStart = match.index + match[0].lastIndexOf(value);
+    attrs.push({
+      name: match[1],
+      value: decodeXmlEntities(value),
+      valueStart: tagStart + localValueStart,
+      valueEnd: tagStart + localValueStart + value.length,
+    });
+  }
+  return attrs;
+}
+
+function attrByName(attrs: readonly Attr[], name: string): Attr | null {
+  return attrs.find((attr) => attr.name === name) ?? null;
+}
+
+function parseNumber(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function parseUnit(raw: string | undefined): IpcUnit {
+  const unit = (raw ?? 'MILLIMETER').trim().toUpperCase();
+  if (unit === 'INCH' || unit === 'MICRON' || unit === 'MIL') return unit;
+  return 'MILLIMETER';
+}
+
+function unitToMm(value: number, unit: IpcUnit): number {
+  switch (unit) {
+    case 'INCH':
+      return value * 25.4;
+    case 'MIL':
+      return value * 0.0254;
+    case 'MICRON':
+      return value / 1000;
+    default:
+      return value;
+  }
+}
+
+function mmToUnit(valueMm: number, unit: IpcUnit): number {
+  switch (unit) {
+    case 'INCH':
+      return valueMm / 25.4;
+    case 'MIL':
+      return valueMm / 0.0254;
+    case 'MICRON':
+      return valueMm * 1000;
+    default:
+      return valueMm;
+  }
+}
+
+function formatNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  const rounded = Number(value.toPrecision(10));
+  return String(rounded);
+}
+
+function median(values: readonly number[]): number | null {
+  const sorted = values.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function ignoredRanges(xml: string): Array<[number, number]> {
+  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) return [];
+  const ranges: Array<[number, number]> = [];
+  const pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  return ranges;
+}
+
+function isIgnored(offset: number, ranges: readonly [number, number][]): boolean {
+  for (const [start, end] of ranges) {
+    if (offset < start) return false;
+    if (offset < end) return true;
+  }
+  return false;
+}
+
+function findBlockEnd(xml: string, tagName: string, openStart: number, openEnd: number): number {
+  const openTag = xml.slice(openStart, openEnd);
+  if (openTag.endsWith('/>')) return openEnd;
+  const pattern = new RegExp(`</?${tagName}\\b[^>]*>`, 'gi');
+  pattern.lastIndex = openEnd;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml)) !== null) {
+    if (match[0].startsWith('</')) {
+      depth -= 1;
+      if (depth === 0) return match.index + match[0].length;
+    } else if (!match[0].endsWith('/>')) {
+      depth += 1;
+    }
+  }
+  return xml.length;
+}
+
+function specHints(xml: string, ignored: readonly [number, number][]): Map<string, string> {
+  const hints = new Map<string, string>();
+  const pattern = /<Spec\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml)) !== null) {
+    if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
+    const attrs = parseAttrs(match[0], match.index);
+    const name = attrByName(attrs, 'name')?.value;
+    const end = findBlockEnd(xml, 'Spec', match.index, match.index + match[0].length);
+    if (name) {
+      const block = xml.slice(match.index, end);
+      const pieces = [name];
+      const propertyPattern = /<Property\b[^>]*>/gi;
+      let property: RegExpExecArray | null;
+      while ((property = propertyPattern.exec(block)) !== null) {
+        const propertyAttrs = parseAttrs(property[0], 0);
+        for (const key of ['text', 'value']) {
+          const value = attrByName(propertyAttrs, key)?.value;
+          if (value) pieces.push(value);
+        }
+      }
+      const typePattern = /<(?:Dielectric|Conductor|General)\b[^>]*\btype\s*=\s*(["'])(.*?)\1/gi;
+      let typeMatch: RegExpExecArray | null;
+      while ((typeMatch = typePattern.exec(block)) !== null) pieces.push(typeMatch[2]);
+      hints.set(name, pieces.join(' '));
+    }
+    pattern.lastIndex = Math.max(pattern.lastIndex, end);
+  }
+  return hints;
+}
+
+function layerFeatureCounts(
+  xml: string,
+  wanted: ReadonlySet<string>,
+  ignored: readonly [number, number][],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const name of wanted) counts.set(name, 0);
+  if (wanted.size === 0) return counts;
+  const pattern = /<LayerFeature\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml)) !== null) {
+    if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
+    const attrs = parseAttrs(match[0], match.index);
+    const layerRef = attrByName(attrs, 'layerRef')?.value;
+    if (!layerRef || !wanted.has(layerRef)) continue;
+    const end = findBlockEnd(xml, 'LayerFeature', match.index, match.index + match[0].length);
+    const block = xml.slice(match.index + match[0].length, end);
+    if (COPPER_FEATURE_TAG.test(block)) {
+      counts.set(layerRef, (counts.get(layerRef) ?? 0) + 1);
+    }
+    pattern.lastIndex = Math.max(pattern.lastIndex, end);
+  }
+  return counts;
+}
+
+function applyEdits(xml: string, edits: readonly Edit[]): string {
+  if (edits.length === 0) return xml;
+  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of sorted) {
+    if (edit.start < cursor) continue;
+    parts.push(xml.slice(cursor, edit.start), edit.text);
+    cursor = edit.end;
+  }
+  parts.push(xml.slice(cursor));
+  return parts.join('');
+}
+
+function cadHeaderSummary(xml: string): string {
+  const match = /<CadHeader\b[^>]*>/.exec(xml);
+  if (!match) return '<CadHeader> not present';
+  const attrs = parseAttrs(match[0], 0);
+  const allowed = ['units', 'vendor', 'software', 'revision', 'created', 'lastModified'];
+  const pieces = allowed
+    .map((name) => {
+      const value = attrByName(attrs, name)?.value;
+      return value ? `${name}="${value.replace(/"/g, "'")}"` : null;
+    })
+    .filter((piece): piece is string => piece !== null);
+  return `<CadHeader${pieces.length ? ` ${pieces.join(' ')}` : ''}>`;
+}
+
+function buildDiagnosticsText(
+  xml: string,
+  summary: Omit<StackupSanitizationSummary, 'diagnosticsText'>,
+): string {
+  const issueCounts = new Map<StackupSanitizationIssueCode, number>();
+  for (const issue of summary.issues) {
+    issueCounts.set(issue.code, (issueCounts.get(issue.code) ?? 0) + 1);
+  }
+  const fmt = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(4)} mm`);
+  return [
+    'IPC-2581 stackup diagnostics (non-proprietary summary)',
+    cadHeaderSummary(xml),
+    `Units: ${summary.unit}`,
+    `Layers: ${summary.layerCount} total, ${summary.copperLayerCount} copper, ${summary.dielectricLayerCount} dielectric`,
+    `Overall thickness: ${fmt(summary.overallThicknessMm)}`,
+    `Stackup layer thickness sum: raw ${fmt(summary.rawTotalThicknessMm)}, repaired ${fmt(summary.repairedTotalThicknessMm)}`,
+    `Auto-repair needed: ${summary.repaired ? 'yes' : 'no'}`,
+    ...(issueCounts.size
+      ? [...issueCounts.entries()].map(([code, count]) => `Issue: ${code} x${count}`)
+      : ['Issues: none']),
+  ].join('\n');
+}
+
+function plausibleOverall(valueMm: number | null): valueMm is number {
+  return valueMm !== null && valueMm >= 0.1 && valueMm <= 12;
+}
+
+function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
+  const near = (target: number) => Math.abs(scale / target - 1) < 0.02;
+  if (copperOnly) return 'copper thickness unit mismatch';
+  if (near(0.001) && unit === 'MILLIMETER') return 'micrometre values in a millimetre stackup';
+  if (near(0.001) && unit === 'INCH') return 'mil values in an inch stackup';
+  if (near(0.0254) && unit === 'MILLIMETER') return 'mil values in a millimetre stackup';
+  if (near(1 / 25.4) && unit === 'INCH') return 'millimetre values in an inch stackup';
+  if (near(1 / 39.37)) return 'mil/millimetre thickness mismatch';
+  return 'thickness unit mismatch';
+}
+
+/**
+ * Non-invasive IPC-2581 stackup repair pass. Pure string scanning and
+ * rewriting: no DOMParser and no innerHTML. Healthy boards are returned
+ * byte-for-byte unchanged.
+ */
+export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
+  const ignored = ignoredRanges(xml);
+  const cadHeaderMatch = /<CadHeader\b[^>]*>/i.exec(xml);
+  const unit = parseUnit(
+    cadHeaderMatch
+      ? attrByName(parseAttrs(cadHeaderMatch[0], cadHeaderMatch.index), 'units')?.value
+      : undefined,
+  );
+  const specs = specHints(xml, ignored);
+
+  const layers = new Map<string, LayerInfo>();
+  const layerPattern = /<Layer\b[^>]*>/gi;
+  let layerMatch: RegExpExecArray | null;
+  while ((layerMatch = layerPattern.exec(xml)) !== null) {
+    if (ignored.length > 0 && isIgnored(layerMatch.index, ignored)) continue;
+    const attrs = parseAttrs(layerMatch[0], layerMatch.index);
+    const name = attrByName(attrs, 'name')?.value;
+    if (!name || layers.has(name)) continue;
+    const layerFunction = (attrByName(attrs, 'layerFunction')?.value ?? '').toUpperCase();
+    layers.set(name, {
+      name,
+      layerFunction,
+      finalFunction: layerFunction,
+      side: (attrByName(attrs, 'side')?.value ?? '').toUpperCase(),
+      functionAttr: attrByName(attrs, 'layerFunction'),
+      tagStart: layerMatch.index,
+      tagText: layerMatch[0],
+    });
+  }
+
+  const stackupMatch = /<Stackup\b[^>]*>/i.exec(xml);
+  let overallRaw: number | null = null;
+  let overallAttr: Attr | null = null;
+  let stackupStart = -1;
+  let stackupEnd = -1;
+  if (stackupMatch && !(ignored.length > 0 && isIgnored(stackupMatch.index, ignored))) {
+    const attrs = parseAttrs(stackupMatch[0], stackupMatch.index);
+    overallAttr = attrByName(attrs, 'overallThickness');
+    overallRaw = parseNumber(overallAttr?.value);
+    stackupStart = stackupMatch.index;
+    stackupEnd = findBlockEnd(xml, 'Stackup', stackupStart, stackupStart + stackupMatch[0].length);
+  }
+  const overallThicknessMm = overallRaw !== null ? unitToMm(overallRaw, unit) : null;
+
+  const entries: StackupEntry[] = [];
+  if (stackupStart >= 0) {
+    const stackupXml = xml.slice(stackupStart, stackupEnd);
+    const entryPattern = /<StackupLayer\b[^>]*>/gi;
+    let entryMatch: RegExpExecArray | null;
+    let order = 0;
+    while ((entryMatch = entryPattern.exec(stackupXml)) !== null) {
+      const tagStart = stackupStart + entryMatch.index;
+      if (ignored.length > 0 && isIgnored(tagStart, ignored)) continue;
+      const attrs = parseAttrs(entryMatch[0], tagStart);
+      const layerName =
+        attrByName(attrs, 'layerOrGroupRef')?.value ?? attrByName(attrs, 'name')?.value;
+      if (!layerName) continue;
+      const end = findBlockEnd(xml, 'StackupLayer', tagStart, tagStart + entryMatch[0].length);
+      const block = xml.slice(tagStart, end);
+      const specRefs: string[] = [];
+      const specRefPattern = /<SpecRef\b[^>]*>/gi;
+      let specRefMatch: RegExpExecArray | null;
+      while ((specRefMatch = specRefPattern.exec(block)) !== null) {
+        const ref = attrByName(parseAttrs(specRefMatch[0], 0), 'id')?.value;
+        if (ref) specRefs.push(ref);
+      }
+      entries.push({
+        layerName,
+        thicknessRaw: parseNumber(attrByName(attrs, 'thickness')?.value),
+        thicknessAttr: attrByName(attrs, 'thickness'),
+        tolPlusAttr: attrByName(attrs, 'tolPlus'),
+        tolMinusAttr: attrByName(attrs, 'tolMinus'),
+        materialType: attrByName(attrs, 'materialType')?.value ?? '',
+        specRefs,
+        tagStart,
+        tagText: entryMatch[0],
+        sequence: parseNumber(attrByName(attrs, 'sequence')?.value),
+        order: order++,
+      });
+      entryPattern.lastIndex = Math.max(entryPattern.lastIndex, end - stackupStart);
+    }
+    entries.sort((a, b) => {
+      if (a.sequence !== null && b.sequence !== null && a.sequence !== b.sequence) {
+        return a.sequence - b.sequence;
+      }
+      return a.order - b.order;
+    });
+  }
+
+  const entryByLayer = new Map(entries.map((entry) => [entry.layerName, entry]));
+  const hintForLayer = (layer: LayerInfo): string => {
+    const entry = entryByLayer.get(layer.name);
+    return [
+      layer.name,
+      entry?.materialType ?? '',
+      ...(entry?.specRefs.map((ref) => specs.get(ref) ?? ref) ?? []),
+    ].join(' ');
+  };
+
+  const edits: Edit[] = [];
+  const issues: StackupSanitizationIssue[] = [];
+  const setLayerFunction = (
+    layer: LayerInfo,
+    nextFunction: string,
+    code: StackupSanitizationIssueCode,
+    message: string,
+  ) => {
+    if (!layer.functionAttr || layer.finalFunction === nextFunction) return;
+    edits.push({
+      start: layer.functionAttr.valueStart,
+      end: layer.functionAttr.valueEnd,
+      text: nextFunction,
+    });
+    layer.finalFunction = nextFunction;
+    issues.push({ code, message, layerName: layer.name });
+  };
+
+  // Pass 1: vendor dielectric layer functions boardui does not recognize.
+  for (const layer of layers.values()) {
+    if (!VENDOR_DIELECTRIC_FUNCTIONS.has(layer.layerFunction)) continue;
+    const hint = hintForLayer(layer);
+    const nextFunction =
+      layer.layerFunction === 'DIELBONDPLY' ||
+      layer.layerFunction === 'PREPREG' ||
+      PREPREG_HINT.test(hint)
+        ? 'DIELPREG'
+        : 'DIELCORE';
+    setLayerFunction(
+      layer,
+      nextFunction,
+      'dielectric-function-normalized',
+      `Normalized ${layer.layerFunction} layer "${layer.name}" to ${nextFunction}.`,
+    );
+  }
+
+  // Pass 2: empty internal conductor layers that are clearly dielectric.
+  const misclassifiedCandidates = [...layers.values()].filter((layer) => {
+    if (!COPPER_FUNCTIONS.has(layer.finalFunction)) return false;
+    if (layer.side !== 'INTERNAL') return false;
+    if (!entryByLayer.has(layer.name)) return false;
+    return DIELECTRIC_HINT.test(hintForLayer(layer));
+  });
+  const featureCounts = layerFeatureCounts(
+    xml,
+    new Set(misclassifiedCandidates.map((layer) => layer.name)),
+    ignored,
+  );
+  for (const layer of misclassifiedCandidates) {
+    if ((featureCounts.get(layer.name) ?? 0) > 0) continue;
+    const nextFunction = PREPREG_HINT.test(hintForLayer(layer)) ? 'DIELPREG' : 'DIELCORE';
+    setLayerFunction(
+      layer,
+      nextFunction,
+      'misclassified-dielectric',
+      `Reclassified empty internal ${layer.layerFunction} layer "${layer.name}" as ${nextFunction}.`,
+    );
+  }
+
+  const isCopperEntry = (entry: StackupEntry): boolean => {
+    const layer = layers.get(entry.layerName);
+    if (layer && COPPER_FUNCTIONS.has(layer.finalFunction)) return true;
+    return /copper/i.test(entry.materialType);
+  };
+  const isDielectricEntry = (entry: StackupEntry): boolean => {
+    const layer = layers.get(entry.layerName);
+    return Boolean(layer && DIELECTRIC_FUNCTIONS.has(layer.finalFunction));
+  };
+  const thicknessMm = (entry: StackupEntry): number | null =>
+    entry.thicknessRaw !== null && entry.thicknessRaw > 0
+      ? unitToMm(entry.thicknessRaw, unit)
+      : null;
+
+  const rawTotalThicknessMm =
+    entries.length > 0
+      ? entries.reduce((sum, entry) => sum + (thicknessMm(entry) ?? 0), 0)
+      : null;
+  const copperEntries = entries.filter(isCopperEntry);
+  const dielectricEntries = entries.filter(isDielectricEntry);
+  const medianCopperMm = median(
+    copperEntries.map((entry) => thicknessMm(entry)).filter((value): value is number => value !== null),
+  );
+  const medianDielectricMm = median(
+    dielectricEntries
+      .map((entry) => thicknessMm(entry))
+      .filter((value): value is number => value !== null),
+  );
+  const overallPlausible = plausibleOverall(overallThicknessMm);
+  const consistentWithOverall =
+    !overallPlausible ||
+    rawTotalThicknessMm === null ||
+    rawTotalThicknessMm === 0 ||
+    (rawTotalThicknessMm / overallThicknessMm >= 0.5 &&
+      rawTotalThicknessMm / overallThicknessMm <= 1.5);
+  const healthyThickness =
+    (rawTotalThicknessMm === null || rawTotalThicknessMm <= 12) &&
+    (medianCopperMm === null || medianCopperMm <= 0.45) &&
+    consistentWithOverall;
+
+  const repairedThicknessRaw = new Map<StackupEntry, number>();
+  const setEntryThicknessMm = (entry: StackupEntry, valueMm: number) => {
+    repairedThicknessRaw.set(entry, mmToUnit(valueMm, unit));
+  };
+  const scaleEntry = (entry: StackupEntry, scale: number) => {
+    if (entry.thicknessRaw !== null) {
+      repairedThicknessRaw.set(entry, entry.thicknessRaw * scale);
+    }
+    for (const attr of [entry.tolPlusAttr, entry.tolMinusAttr]) {
+      const value = parseNumber(attr?.value);
+      if (attr && value !== null && value !== 0) {
+        edits.push({
+          start: attr.valueStart,
+          end: attr.valueEnd,
+          text: formatNumber(value * scale),
+        });
+      }
+    }
+  };
+
+  // Pass 3: thickness unit mismatch detection and rescaling.
+  if (!healthyThickness && rawTotalThicknessMm !== null && rawTotalThicknessMm > 0) {
+    let globalScale: number | null = null;
+    let copperOnlyScale: number | null = null;
+    let proportional = false;
+
+    const dielectricLooksPlausible =
+      dielectricEntries.length > 0 &&
+      (medianDielectricMm === null || medianDielectricMm <= 3) &&
+      dielectricEntries.reduce((sum, entry) => sum + (thicknessMm(entry) ?? 0), 0) <= 10;
+    if (medianCopperMm !== null && medianCopperMm > 0.45 && dielectricLooksPlausible) {
+      const candidates = [0.0254, 0.001, 1 / 25.4, 0.1];
+      copperOnlyScale =
+        candidates.find((scale) => {
+          const scaledMedian = medianCopperMm * scale;
+          return scaledMedian >= 0.005 && scaledMedian <= 0.45;
+        }) ?? null;
+    }
+
+    const missingDielectricExplainsShortfall =
+      overallPlausible &&
+      rawTotalThicknessMm < overallThicknessMm &&
+      dielectricEntries.some((entry) => thicknessMm(entry) === null);
+    if (copperOnlyScale === null && overallPlausible && !missingDielectricExplainsShortfall) {
+      const ratio = rawTotalThicknessMm / overallThicknessMm;
+      const knownRatios = [1000, 39.37, 25.4];
+      const known = knownRatios.find((target) => Math.abs(ratio / target - 1) <= 0.15);
+      if (known) {
+        globalScale = 1 / known;
+      } else if (ratio > 1.5 || ratio < 0.5) {
+        const exactScale = overallThicknessMm / rawTotalThicknessMm;
+        const scaledMedian = medianCopperMm === null ? null : medianCopperMm * exactScale;
+        if (scaledMedian === null || scaledMedian <= 0.6) globalScale = exactScale;
+      }
+    }
+
+    if (copperOnlyScale === null && globalScale === null && !missingDielectricExplainsShortfall) {
+      const candidates = [0.001, 0.0254, 1 / 25.4, 0.1, 25.4, 1000];
+      let best: { scale: number; score: number } | null = null;
+      for (const scale of candidates) {
+        const scaledTotal = rawTotalThicknessMm * scale;
+        const scaledMedian = medianCopperMm === null ? null : medianCopperMm * scale;
+        if (scaledTotal < 0.1 || scaledTotal > 12) continue;
+        if (scaledMedian !== null && (scaledMedian < 0.005 || scaledMedian > 0.45)) continue;
+        const target = overallPlausible ? overallThicknessMm : 1.6;
+        const score = Math.abs(Math.log(scaledTotal / target));
+        if (!best || score < best.score) best = { scale, score };
+      }
+      globalScale = best?.scale ?? null;
+    }
+
+    if (copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 12) {
+      globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
+      proportional = true;
+    }
+
+    if (copperOnlyScale !== null) {
+      for (const entry of copperEntries) scaleEntry(entry, copperOnlyScale);
+      issues.push({
+        code: 'copper-thickness-rescaled',
+        message: `Rescaled copper thicknesses for a ${scaleLabel(unit, copperOnlyScale, true)} (x${formatNumber(copperOnlyScale)}).`,
+      });
+    } else if (globalScale !== null && Math.abs(globalScale - 1) > 1e-9) {
+      for (const entry of entries) scaleEntry(entry, globalScale);
+      // Rescale an implausible overall/group thickness with the layers;
+      // a plausible overallThickness is the reference and stays put.
+      if (!overallPlausible && overallAttr && overallRaw !== null && overallRaw !== 0) {
+        edits.push({
+          start: overallAttr.valueStart,
+          end: overallAttr.valueEnd,
+          text: formatNumber(overallRaw * globalScale),
+        });
+      }
+      if (stackupStart >= 0) {
+        const groupPattern = /<StackupGroup\b[^>]*>/gi;
+        const stackupXml = xml.slice(stackupStart, stackupEnd);
+        let groupMatch: RegExpExecArray | null;
+        while ((groupMatch = groupPattern.exec(stackupXml)) !== null) {
+          const attrs = parseAttrs(groupMatch[0], stackupStart + groupMatch.index);
+          for (const name of ['thickness', 'tolPlus', 'tolMinus']) {
+            const attr = attrByName(attrs, name);
+            const value = parseNumber(attr?.value);
+            if (!attr || value === null || value === 0) continue;
+            if (name === 'thickness' && plausibleOverall(unitToMm(value, unit))) continue;
+            edits.push({
+              start: attr.valueStart,
+              end: attr.valueEnd,
+              text: formatNumber(value * globalScale),
+            });
+          }
+        }
+      }
+      issues.push({
+        code: proportional ? 'thickness-proportionally-rescaled' : 'thickness-unit-rescaled',
+        message: proportional
+          ? `Proportionally rescaled stackup thicknesses (x${formatNumber(globalScale)}) to a physically plausible total.`
+          : `Rescaled stackup thicknesses for ${scaleLabel(unit, globalScale, false)} (x${formatNumber(globalScale)}).`,
+      });
+    }
+  }
+
+  const currentThicknessMm = (entry: StackupEntry): number | null => {
+    const repairedRaw = repairedThicknessRaw.get(entry);
+    if (repairedRaw !== undefined) return repairedRaw > 0 ? unitToMm(repairedRaw, unit) : null;
+    return thicknessMm(entry);
+  };
+
+  // Pass 4: honor overallThickness when dielectric thicknesses are missing.
+  const unknownDielectrics = dielectricEntries.filter(
+    (entry) => currentThicknessMm(entry) === null,
+  );
+  if (
+    copperEntries.length >= 4 &&
+    overallPlausible &&
+    unknownDielectrics.length > 0
+  ) {
+    const knownCopperMm = copperEntries.reduce(
+      (sum, entry) => sum + (currentThicknessMm(entry) ?? 0),
+      0,
+    );
+    const eachMm = (overallThicknessMm - knownCopperMm) / unknownDielectrics.length;
+    if (eachMm >= 0.01 && eachMm <= 5) {
+      for (const entry of unknownDielectrics) setEntryThicknessMm(entry, eachMm);
+      issues.push({
+        code: 'missing-dielectric-thickness-filled',
+        message: `Filled ${unknownDielectrics.length} missing dielectric thickness(es) at ${eachMm.toFixed(4)} mm each from overallThickness.`,
+      });
+    }
+  }
+
+  for (const [entry, rawValue] of repairedThicknessRaw) {
+    if (entry.thicknessAttr) {
+      if (parseNumber(entry.thicknessAttr.value) !== rawValue) {
+        edits.push({
+          start: entry.thicknessAttr.valueStart,
+          end: entry.thicknessAttr.valueEnd,
+          text: formatNumber(rawValue),
+        });
+      }
+    } else {
+      const insertAt = entry.tagText.endsWith('/>')
+        ? entry.tagStart + entry.tagText.length - 2
+        : entry.tagStart + entry.tagText.length - 1;
+      edits.push({
+        start: insertAt,
+        end: insertAt,
+        text: ` thickness="${formatNumber(rawValue)}"`,
+      });
+    }
+  }
+
+  const repairedTotalThicknessMm =
+    entries.length > 0
+      ? entries.reduce((sum, entry) => sum + (currentThicknessMm(entry) ?? 0), 0)
+      : null;
+  const copperLayerCount = [...layers.values()].filter((layer) =>
+    COPPER_FUNCTIONS.has(layer.finalFunction),
+  ).length;
+  const dielectricLayerCount = [...layers.values()].filter((layer) =>
+    DIELECTRIC_FUNCTIONS.has(layer.finalFunction),
+  ).length;
+  const summaryWithoutDiagnostics: Omit<StackupSanitizationSummary, 'diagnosticsText'> = {
+    repaired: edits.length > 0,
+    issues,
+    unit,
+    layerCount: layers.size,
+    copperLayerCount,
+    dielectricLayerCount,
+    rawTotalThicknessMm,
+    repairedTotalThicknessMm,
+    overallThicknessMm,
+  };
+  return {
+    ...summaryWithoutDiagnostics,
+    diagnosticsText: buildDiagnosticsText(xml, summaryWithoutDiagnostics),
+    xml: applyEdits(xml, edits),
+  };
+}
+
+export function summarizeStackupSanitization(
+  result: StackupSanitizationResult,
+): StackupSanitizationSummary {
+  const { xml: _xml, ...summary } = result;
+  return summary;
+}
