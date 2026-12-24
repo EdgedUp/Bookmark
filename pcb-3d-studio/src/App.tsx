@@ -35,7 +35,13 @@ import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
 import { SectionPanel } from './components/SectionPanel';
 import { TopToolbar } from './components/TopToolbar';
+import { WarningsDebugPanel } from './components/WarningsDebugPanel';
 import { extractBoardData } from './core/boardData';
+import {
+  buildConversionDiagnosticBundle,
+  createConversionExceptionRecord,
+  type GlbLayerZRange,
+} from './core/conversionDiagnostics';
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
 import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
@@ -119,6 +125,24 @@ const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
+function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
+  return viewer.layers.map((layer) => {
+    const info = viewer.info(layer.id)?.properties ?? {};
+    const zMin = typeof info.zMin === 'number' && Number.isFinite(info.zMin) ? info.zMin : null;
+    const zMax = typeof info.zMax === 'number' && Number.isFinite(info.zMax) ? info.zMax : null;
+    return {
+      id: layer.id,
+      name: layer.name,
+      kind: layer.kind === 'drill' ? 'drill' : 'layer',
+      zMin,
+      zMax,
+      zMinMm: zMin === null ? null : zMin * 1000,
+      zMaxMm: zMax === null ? null : zMax * 1000,
+      thicknessMm: zMin === null || zMax === null ? null : Math.max(0, (zMax - zMin) * 1000),
+    };
+  });
+}
+
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
@@ -157,6 +181,37 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       useViewerStore.getState().setToast(null);
     }, 3600);
+  }, []);
+
+  const handleViewerError = useCallback((event: ErrorEvent) => {
+    const error = new Error(event.message || 'Viewer error');
+    const current = useViewerStore.getState();
+    const exception = createConversionExceptionRecord(
+      error,
+      current.rawXmlText,
+      current.progressText || 'Viewer error',
+    );
+    const bundle = current.conversionDiagnostics
+      ? {
+          ...current.conversionDiagnostics,
+          exception,
+          exceptionCount: 1,
+        }
+      : buildConversionDiagnosticBundle({
+          rawXmlText: current.rawXmlText,
+          warnings: current.conversion?.warnings ?? [],
+          exception,
+          fileName: current.rawXmlName,
+          boardName: current.boardName || null,
+          glbBytes: current.glbBytes,
+        });
+    current.setConversionFailure({
+      errorText: error.message || 'Viewer error',
+      rawXmlName: current.rawXmlName,
+      rawXmlText: current.rawXmlText,
+      conversionDiagnostics: bundle,
+      lastException: exception,
+    });
   }, []);
 
   // Register STEP/OBJ + procedural 3D loaders once on mount & dispose workers on unmount
@@ -445,7 +500,12 @@ export default function App() {
       const store = useViewerStore.getState();
       const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
       const lower = file.name.toLowerCase();
-      store.setBoardLoading(true, lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...', 0.02);
+      let xmlTextForDiagnostics: string | null = null;
+      let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
+      store.setConversionDiagnostics(null);
+      store.setLastException(null);
+      store.setWarningsPanelOpen(false);
+      store.setBoardLoading(true, conversionStage, 0.02);
 
       try {
         // Pre-configure sample runtime models if bundled sample defines them
@@ -471,12 +531,14 @@ export default function App() {
           await viewer.load(buf.slice(0));
         } else {
           const xmlText = await file.text();
+          xmlTextForDiagnostics = xmlText;
           pendingXmlRef.current = xmlText;
           const result = await viewer.loadIpc2581(new Blob([xmlText], { type: 'application/xml' }), {
             onProgress: (p: LoadProgress) => {
+              conversionStage = `${p.step || 'Converting'}...`;
               useViewerStore
                 .getState()
-                .setBoardLoading(true, `${p.step || 'Converting'}...`, p.fraction ?? 0);
+                .setBoardLoading(true, conversionStage, p.fraction ?? 0);
             },
           });
           // Ensure board metadata is updated in case bui-load fired before promise returned
@@ -494,6 +556,14 @@ export default function App() {
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
           const assemblyPlaced = loadAssemblyState(data.boardSha256);
+          const conversionDiagnostics = buildConversionDiagnosticBundle({
+            rawXmlText: xmlText,
+            warnings: result.warnings,
+            fileName: file.name,
+            boardName: baseName,
+            glbBytes: result.glb,
+            glbLayers: viewerLayerZRanges(viewer),
+          });
           useViewerStore.getState().setBoardLoadedData({
             boardName: baseName,
             boardSha256: data.boardSha256,
@@ -505,6 +575,8 @@ export default function App() {
             glbBytes: result.glb,
             rawXmlName: file.name,
             rawXmlText: xmlText,
+            conversionDiagnostics,
+            lastException: null,
             geometryIndex,
             ipcStackup,
             ipcGeometry,
@@ -520,7 +592,25 @@ export default function App() {
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        useViewerStore.getState().setBoardError(message);
+        const exception = createConversionExceptionRecord(
+          err,
+          xmlTextForDiagnostics,
+          conversionStage,
+        );
+        const conversionDiagnostics = buildConversionDiagnosticBundle({
+          rawXmlText: xmlTextForDiagnostics,
+          warnings: [],
+          exception,
+          fileName: lower.endsWith('.glb') ? null : file.name,
+          boardName: baseName,
+        });
+        useViewerStore.getState().setConversionFailure({
+          errorText: message,
+          rawXmlName: lower.endsWith('.glb') ? null : file.name,
+          rawXmlText: xmlTextForDiagnostics,
+          conversionDiagnostics,
+          lastException: exception,
+        });
         showToast(`Load error: ${message}`);
       }
     },
@@ -543,7 +633,19 @@ export default function App() {
         await loadIpcFile(file, sample.id, sample.models);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        useViewerStore.getState().setBoardError(message);
+        const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
+        useViewerStore.getState().setConversionFailure({
+          errorText: message,
+          rawXmlName: null,
+          rawXmlText: null,
+          conversionDiagnostics: buildConversionDiagnosticBundle({
+            rawXmlText: null,
+            warnings: [],
+            exception,
+            boardName: sample.name,
+          }),
+          lastException: exception,
+        });
         showToast(`Sample load failed: ${message}`);
       }
     },
@@ -583,6 +685,8 @@ export default function App() {
       glbBytes: meta.glbBytes,
       rawXmlName: meta.rawXmlName,
       rawXmlText: pendingXmlRef.current,
+      conversionDiagnostics: null,
+      lastException: null,
       geometryIndex,
       ipcStackup,
       ipcGeometry,
@@ -1388,6 +1492,14 @@ export default function App() {
         onOpenAbout={() => state.setAboutOpen(true)}
         onToggleSidebar={() => state.setSidebarOpen(!state.sidebarOpen)}
         sidebarOpen={state.sidebarOpen}
+        warningUniqueCount={state.conversionDiagnostics?.uniqueWarningCount ?? state.conversion?.warnings.length ?? 0}
+        warningTotalOccurrences={
+          state.conversionDiagnostics?.totalOccurrences ??
+          state.conversion?.warnings.reduce((sum, warning) => sum + warning.occurrences, 0) ??
+          0
+        }
+        exceptionCount={state.conversionDiagnostics?.exceptionCount ?? (state.lastException ? 1 : 0)}
+        onOpenWarnings={() => state.setWarningsPanelOpen(true)}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -1410,7 +1522,7 @@ export default function App() {
               onHover={handleHoverEvent}
               onModelProgress={handleModelStatusEvent}
               onModelDone={handleModelStatusEvent}
-              onError={(e) => state.setBoardError(e.message || 'Viewer error')}
+              onError={handleViewerError}
               style={{ width: '100%', height: '100%' }}
             >
               <AnnotationWidgets
@@ -1497,7 +1609,17 @@ export default function App() {
               role="alert"
               className="absolute left-3 top-3 z-20 max-w-md rounded border border-rose-500/50 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg"
             >
-              {state.errorText}
+              <div>{state.errorText}</div>
+              {(state.conversionDiagnostics || state.lastException) && (
+                <button
+                  id="inspectDebugInfoBtn"
+                  type="button"
+                  onClick={() => state.setWarningsPanelOpen(true)}
+                  className="mt-2 rounded border border-rose-300/40 bg-rose-900/70 px-2 py-1 font-medium text-rose-50 hover:bg-rose-800"
+                >
+                  Inspect / Export Debug Info
+                </button>
+              )}
             </div>
           )}
 
@@ -1840,12 +1962,35 @@ export default function App() {
                   conversion={state.conversion}
                   glbBytes={state.glbBytes}
                   geometryIndex={state.geometryIndex}
+                  conversionDiagnostics={state.conversionDiagnostics}
+                  rawXmlText={state.rawXmlText}
+                  onToast={showToast}
                 />
               )}
             </div>
           </aside>
         )}
       </main>
+
+      {state.warningsPanelOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/60" role="dialog" aria-modal="true" aria-label="Warning Debugger">
+          <button
+            type="button"
+            aria-label="Close Warning Debugger backdrop"
+            className="min-w-0 flex-1 cursor-default"
+            onClick={() => state.setWarningsPanelOpen(false)}
+          />
+          <aside className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-700 bg-slate-950 p-3 shadow-2xl">
+            <WarningsDebugPanel
+              bundle={state.conversionDiagnostics}
+              rawXmlText={state.rawXmlText}
+              variant="drawer"
+              onClose={() => state.setWarningsPanelOpen(false)}
+              onToast={showToast}
+            />
+          </aside>
+        </div>
+      )}
 
       <CommandPalette
         open={state.commandPaletteOpen}

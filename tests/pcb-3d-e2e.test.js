@@ -41,6 +41,47 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     })()`);
     await waitFor(`document.querySelectorAll('#bomCrossProbeTable tbody tr').length >= 2 && (document.querySelector('#pcbToast')?.textContent || '').includes('LDO-PCB')`, 45000);
 
+    // 2b. Warning Debugger opens from toolbar, expands XML source, and exports uncapped diagnostics
+    await waitFor(`Boolean(document.getElementById('warningsMenuBtn'))`, 10000);
+    await evalJs(`document.getElementById('warningsMenuBtn').click()`);
+    await waitFor(`Boolean(document.querySelector('#warningsDrawer [data-warning-row]'))`, 10000);
+    const warningCounts = await evalJs(`(() => {
+      const panel = document.getElementById('warningsDrawer');
+      return {
+        unique: Number(panel.getAttribute('data-unique-warnings')),
+        total: Number(panel.getAttribute('data-total-occurrences')),
+        text: document.getElementById('warningsDrawerCounts')?.textContent || '',
+      };
+    })()`);
+    assert.ok(warningCounts.unique > 0, `Expected LDO sample warnings, got ${JSON.stringify(warningCounts)}`);
+    assert.ok(warningCounts.total >= warningCounts.unique);
+    assert.match(warningCounts.text, /unique warnings/);
+    await evalJs(`document.querySelector('#warningsDrawer [data-warning-expand]').click()`);
+    await waitFor(`Boolean(document.querySelector('#warningsDrawer [data-warning-snippet]'))`, 5000);
+    const snippetText = await evalJs(`document.querySelector('#warningsDrawer [data-warning-snippet]').textContent`);
+    assert.match(snippetText, /\d+/);
+    const diagnosticExports = await evalJs(`(async () => {
+      const blobs = [];
+      const originalCreate = URL.createObjectURL;
+      const originalClick = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = (blob) => { blobs.push(blob); return 'blob:diagnostic-test'; };
+      HTMLAnchorElement.prototype.click = function () {};
+      try {
+        for (const kind of ['json', 'markdown', 'csv']) {
+          document.querySelector('#warningsDrawer [data-diagnostic-export="' + kind + '"]').click();
+        }
+        return await Promise.all(blobs.map((blob) => blob.text()));
+      } finally {
+        URL.createObjectURL = originalCreate;
+        HTMLAnchorElement.prototype.click = originalClick;
+      }
+    })()`);
+    assert.equal(JSON.parse(diagnosticExports[0]).uniqueWarningCount, warningCounts.unique);
+    assert.match(diagnosticExports[1], /PCB Conversion Debug Report/);
+    assert.match(diagnosticExports[2], /^occurrences,line,offset,source,resolution,message,source_line/);
+    await evalJs(`document.querySelector('#warningsDrawer button[aria-label="Close Warning Debugger"]').click()`);
+    await waitFor(`!document.getElementById('warningsDrawer')`, 5000);
+
     // 3. BOM cross-probe row click syncs 3D viewer selection & details card
     const selectedCompId = await evalJs(`(() => {
       const row = document.querySelector('#bomCrossProbeTable tbody tr');

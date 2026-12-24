@@ -8,6 +8,7 @@ import type {
   ModelSource,
   ModelStatus,
 } from '@boardui/viewer';
+import type { ConversionDiagnosticBundle, ConversionExceptionRecord } from '../core/conversionDiagnostics';
 import type { GeometryIndex } from '../core/geometryIndex';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
@@ -40,6 +41,9 @@ export interface PcbViewerState {
   glbBytes: ArrayBuffer | null;
   rawXmlName: string | null;
   rawXmlText: string | null;
+  conversionDiagnostics: ConversionDiagnosticBundle | null;
+  lastException: ConversionExceptionRecord | null;
+  warningsPanelOpen: boolean;
 
   // Derived metadata
   geometryIndex: GeometryIndex | null;
@@ -117,6 +121,16 @@ export interface PcbViewerState {
   // Setters / actions
   setBoardLoading: (loading: boolean, text?: string, fraction?: number) => void;
   setBoardError: (error: string | null) => void;
+  setConversionFailure: (payload: {
+    errorText: string;
+    rawXmlName: string | null;
+    rawXmlText: string | null;
+    conversionDiagnostics: ConversionDiagnosticBundle | null;
+    lastException: ConversionExceptionRecord | null;
+  }) => void;
+  setConversionDiagnostics: (bundle: ConversionDiagnosticBundle | null) => void;
+  setLastException: (exception: ConversionExceptionRecord | null) => void;
+  setWarningsPanelOpen: (open: boolean) => void;
   setBoardLoadedData: (payload: {
     boardName: string;
     boardSha256: string;
@@ -128,6 +142,8 @@ export interface PcbViewerState {
     glbBytes: ArrayBuffer | null;
     rawXmlName: string | null;
     rawXmlText: string | null;
+    conversionDiagnostics: ConversionDiagnosticBundle | null;
+    lastException: ConversionExceptionRecord | null;
     geometryIndex: GeometryIndex | null;
     ipcStackup: IpcStackupData | null;
     ipcGeometry: IpcBoardGeometry | null;
@@ -208,6 +224,9 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   glbBytes: null,
   rawXmlName: null,
   rawXmlText: null,
+  conversionDiagnostics: null,
+  lastException: null,
+  warningsPanelOpen: false,
 
   geometryIndex: null,
   ipcStackup: null,
@@ -275,6 +294,11 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),
+  setConversionFailure: (payload) =>
+    set({ ...payload, loading: false, progressText: '', progressFraction: 0 }),
+  setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
+  setLastException: (lastException) => set({ lastException }),
+  setWarningsPanelOpen: (warningsPanelOpen) => set({ warningsPanelOpen }),
   setBoardLoadedData: (payload) =>
     set({
       ...payload,
@@ -282,6 +306,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
       progressText: '',
       progressFraction: 1,
       errorText: null,
+      warningsPanelOpen: false,
       externalBomColumns: [],
       externalBomFileName: null,
       selection: null,

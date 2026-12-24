@@ -382,14 +382,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (1871 lines)
-- L122:App
+### pcb-3d-studio/src/App.tsx (2016 lines)
+- L146:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
 - L48:AppearancePanel
-### pcb-3d-studio/src/components/BoardStatsPanel.tsx (125 lines)
-- L27:BoardStatsPanel
+### pcb-3d-studio/src/components/BoardStatsPanel.tsx (127 lines)
+- L32:BoardStatsPanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (154 lines)
 - L17:ElementDetailsCard
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
@@ -398,10 +398,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (246 lines)
 - L35:SectionPanel
-### pcb-3d-studio/src/components/TopToolbar.tsx (417 lines)
-- L63:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (448 lines)
+- L69:TopToolbar
+### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (415 lines)
+- L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
+### pcb-3d-studio/src/core/conversionDiagnostics.ts (1182 lines)
+- L177:createLineIndex, L303:extractXmlSnippet, L433:resolveWarningSource, L534:scanAdditionalOccurrences, L627:extractBoardHeaderSnapshot, L706:extractGlbLayerZRanges, L754:createConversionExceptionRecord
+- L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L974:serializeDiagnosticBundleJson, L981:serializeDiagnosticWarningsCsv, L1035:serializeDiagnosticReportMarkdown, L1151:filterDiagnosticWarnings, L1176:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (779 lines)
@@ -472,8 +477,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (364 lines)
-- L187:DEFAULT_APPEARANCE, L196:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (389 lines)
+- L203:DEFAULT_APPEARANCE, L212:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
 - L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
@@ -616,7 +621,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (291 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (332 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -708,6 +713,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
+### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
+- L44: conversionDiagnostics line index and snippets
+- L45: handles LF, CRLF, byte offsets, and non-ASCII text
+- L61: windows minified long lines around the target offset
+- L75: conversionDiagnostics bundle
+- L76: resolves parser, matched-symbol, stackup, and header snapshot data
+- L106: scans additional occurrences with configurable limits
+- L118: captures exception line, byte, stage, stack, and ±5 context lines
+- L132: handles 2,500+ unique warnings without caps in model or exports
+- L147: redacts file, net, component, and part names while preserving structure and v…
+- L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
+- L198: formats compact badge counts
 ### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (104 lines, 4 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…

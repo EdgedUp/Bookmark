@@ -14,10 +14,12 @@ import {
   Search,
   Share2,
   Sun,
+  TriangleAlert,
   X,
 } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
 import type { ExportKind } from '../plugins/search/commandParser';
+import { formatCompactCount } from '../core/conversionDiagnostics';
 import type { PcbThemeMode } from '../utils/themeSync';
 
 export interface TopToolbarProps {
@@ -47,6 +49,10 @@ export interface TopToolbarProps {
   onOpenAbout: () => void;
   onToggleSidebar: () => void;
   sidebarOpen: boolean;
+  warningUniqueCount: number;
+  warningTotalOccurrences: number;
+  exceptionCount: number;
+  onOpenWarnings: () => void;
 }
 
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
@@ -87,6 +93,10 @@ export function TopToolbar({
   onOpenAbout,
   onToggleSidebar,
   sidebarOpen,
+  warningUniqueCount,
+  warningTotalOccurrences,
+  exceptionCount,
+  onOpenWarnings,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -307,6 +317,27 @@ export function TopToolbar({
           >
             {boardName}
           </span>
+        )}
+        {(warningUniqueCount > 0 || exceptionCount > 0) && (
+          <button
+            id="warningsMenuBtn"
+            type="button"
+            onClick={onOpenWarnings}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors ${
+              exceptionCount > 0
+                ? 'border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
+                : 'border-amber-500/50 bg-amber-950/50 text-amber-200 hover:bg-amber-950/80'
+            }`}
+            title="Open Warning Debugger with XML source lines and debug exports"
+            aria-label={`Open Warning Debugger: ${warningUniqueCount} unique warnings, ${warningTotalOccurrences} total occurrences${exceptionCount ? `, ${exceptionCount} exception` : ''}`}
+          >
+            <TriangleAlert className="h-3.5 w-3.5" />
+            <span className="font-mono text-[11px]">
+              {exceptionCount > 0
+                ? `! ${exceptionCount}${warningUniqueCount ? ` · ${formatCompactCount(warningUniqueCount)} / ${formatCompactCount(warningTotalOccurrences)}` : ''}`
+                : `${formatCompactCount(warningUniqueCount)} / ${formatCompactCount(warningTotalOccurrences)}`}
+            </span>
+          </button>
         )}
         <button
           id="openCommandPaletteBtn"
