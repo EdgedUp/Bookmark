@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2075 lines)
-- L152:App
+### pcb-3d-studio/src/App.tsx (2223 lines)
+- L160:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -411,12 +411,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (324 lines)
 - L158:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (779 lines)
-- L150:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (890 lines)
+- L172:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (957 lines)
-- L420:sanitizeIpc2581Stackup, L951:summarizeStackupSanitization
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1112 lines)
+- L426:sanitizeIpc2581Stackup, L1106:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/pluginTypes.ts (91 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -459,12 +459,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (695 lines)
+- L307:KICAD_ALIAS_INDEX, L380:matchKicadAlias, L518:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (608 lines)
-- L54:classifyPackage, L322:buildProceduralPackageGeometry, L567:registerProceduralModelLoader, L579:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (194 lines)
-- L21:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (213 lines)
+- L49:buildPackageDiagnostics, L117:formatModelDiagnosticsText, L153:wrapModelSource, L176:wrapModelRef
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1016 lines)
+- L606:parsePackageName, L836:resolvePackageSpec, L986:packageSpecKey, L1013:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (673 lines)
+- L31:classifyPackage, L336:buildProceduralPackageGeometry, L627:registerProceduralModelLoader, L644:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (277 lines)
+- L27:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (198 lines)
@@ -481,8 +487,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (402 lines)
-- L212:DEFAULT_APPEARANCE, L221:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (406 lines)
+- L214:DEFAULT_APPEARANCE, L223:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
 - L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
@@ -625,7 +631,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (402 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (411 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -754,18 +760,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L72: does not rewrite unreferenced packages
 - L79: rewrites name-addressed pins beyond two terminals
 - L98: ignores PinRef-looking text inside comments
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (61 lines, 4 cases)
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (83 lines, 5 cases)
 - L8: ipcGeometryParser
 - L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L31: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
 - L42: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
+- L61: extracts package definitions, pins, and assembly outlines
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
 - L17: parses Altium LDO-PCB.cvg without throwing
 - L24: parses KiCad blind-buried-vias.xml multi-layer stackup
 - L30: converts INCH stackup thickness and parses copper weight and dielectric Er
-### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (276 lines, 15 cases)
+### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (325 lines, 17 cases)
 - L80: ipcStackupSanitizer
 - L81: leaves all bundled healthy samples untouched
 - L97: normalizes vendor dielectric layer functions
@@ -781,6 +788,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L229: inserts a thickness attribute when dielectric thickness is absent
 - L239: produces a non-proprietary diagnostics summary
 - L253: diagnoses duplicate stackup entries and zero recognized dielectrics
+- L276: repairs mil copper values in an inch stackup with dielectric layers omitted
+- L308: synthesizes omitted dielectrics without rescaling correct inch copper
+### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (136 lines, 6 cases)
+- L26: KiCad alias matching
+- L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…
+- L43: does not substitute plastic LQFP for ceramic CQFP unless proxy mode is enabled
+- L62: strictly matches QFP and QFN dimensional aliases
+- L80: fetches once, caches the STEP bytes, and reports alias outcome
+- L112: stops alias requests after HTTP 429
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
@@ -789,10 +805,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (47 lines, 3 cases)
-- L7: proceduralPackages
-- L8: classifies common IPC-2581 package families accurately
-- L21: builds valid non-empty Three.js geometry with normals resting at y >= 0
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (143 lines, 7 cases)
+- L23: packageSpec resolver
+- L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
+- L39: decodes the older combined chip body grammar
+- L51: disambiguates CQFP65 as pitch when IPC pin count is not 65
+- L67: decodes newer pin-quantity plus pitch quad grammar
+- L80: uses IPC package pins, sides, pitch, pin 1, and ignores placeholder height
+- L106: transforms rotated component pads into package-local geometry
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (113 lines, 7 cases)
+- L26: proceduralPackages
+- L27: classifies common IPC-2581 package families accurately
+- L40: builds valid non-empty Three.js geometry with normals resting at y >= 0
+- L66: preserves exact CAPC body and termination dimensions
+- L76: builds layered ceramic CQFP geometry at full lead span
+- L85: does not cap QFP, BGA, or header pin geometry
+- L99: uses actual depopulated pin positions
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
 - L10: signalAnalyzer
 - L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

@@ -3,6 +3,25 @@ import {
   buildProceduralPackageGeometry,
   classifyPackage,
 } from '../plugins/models/proceduralPackages';
+import { resolvePackageSpec } from '../plugins/models/packageSpec';
+
+function geometryStats(spec: ReturnType<typeof classifyPackage>) {
+  const geo = buildProceduralPackageGeometry(spec);
+  let vertices = 0;
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const part of geo.parts) {
+    const pos = part.geometry.getAttribute('position');
+    vertices += pos.count;
+    part.geometry.computeBoundingBox();
+    const box = part.geometry.boundingBox!;
+    min.x = Math.min(min.x, box.min.x); min.y = Math.min(min.y, box.min.y); min.z = Math.min(min.z, box.min.z);
+    max.x = Math.max(max.x, box.max.x); max.y = Math.max(max.y, box.max.y); max.z = Math.max(max.z, box.max.z);
+    part.geometry.dispose();
+    part.material.dispose();
+  }
+  return { parts: geo.parts.length, vertices, min, max };
+}
 
 describe('proceduralPackages', () => {
   it('classifies common IPC-2581 package families accurately', () => {
@@ -42,5 +61,52 @@ describe('proceduralPackages', () => {
         part.material.dispose();
       }
     }
+  });
+
+  it('preserves exact CAPC body and termination dimensions', () => {
+    const spec = classifyPackage('CAPC185X100X137L40M', '1uF', 'C42', 2);
+    const stats = geometryStats(spec);
+    expect(stats.parts).toBeGreaterThanOrEqual(2);
+    expect((stats.max.x - stats.min.x) * 1000).toBeCloseTo(1.85, 1);
+    expect((stats.max.z - stats.min.z) * 1000).toBeCloseTo(1.0, 1);
+    expect(stats.max.y * 1000).toBeGreaterThan(1.3);
+    expect(stats.max.y * 1000).toBeLessThan(1.5);
+  });
+
+  it('builds layered ceramic CQFP geometry at full lead span', () => {
+    const spec = classifyPackage('CQFP64P50_1200X1200X320L160X30', 'ASIC', 'U9', 64);
+    const stats = geometryStats(spec);
+    expect(spec.family).toBe('ceramic-qfp');
+    expect(stats.parts).toBeGreaterThanOrEqual(3);
+    expect((stats.max.x - stats.min.x) * 1000).toBeCloseTo(12, 0);
+    expect(stats.max.y * 1000).toBeCloseTo(3.2, 0);
+  });
+
+  it('does not cap QFP, BGA, or header pin geometry', () => {
+    const qfp64 = geometryStats(classifyPackage('LQFP-64_10x10mm_P0.5mm', 'MCU', 'U1', 64));
+    const qfp256 = geometryStats(classifyPackage('LQFP-256_28x28mm_P0.4mm', 'ASIC', 'U2', 256));
+    expect(qfp256.vertices).toBeGreaterThan(qfp64.vertices * 1.8);
+
+    const bga100 = geometryStats(classifyPackage('BGA-100_7x7mm_P0.5mm', 'SOC', 'U3', 100));
+    const bga256 = geometryStats(classifyPackage('BGA-256_17x17mm_P1mm', 'SOC', 'U4', 256));
+    expect(bga256.vertices).toBeGreaterThan(bga100.vertices * 1.8);
+
+    const header8 = geometryStats(classifyPackage('PinHeader_1x08', 'CONN', 'J1', 8));
+    const header40 = geometryStats(classifyPackage('PinHeader_2x20', 'CONN', 'J2', 40));
+    expect(header40.vertices).toBeGreaterThan(header8.vertices * 1.5);
+  });
+
+  it('uses actual depopulated pin positions', () => {
+    const full = resolvePackageSpec({ packageName: 'BGA-16_5x5mm_P1mm', refDes: 'U5', pinCount: 16 });
+    const depopulated = {
+      ...full,
+      pinCount: 3,
+      pinPositions: [
+        { pin: 'A1', xMm: -1.5, yMm: 1.5 },
+        { pin: 'A4', xMm: 1.5, yMm: 1.5 },
+        { pin: 'D1', xMm: -1.5, yMm: -1.5 },
+      ],
+    };
+    expect(geometryStats(depopulated).vertices).toBeLessThan(geometryStats(full).vertices);
   });
 });

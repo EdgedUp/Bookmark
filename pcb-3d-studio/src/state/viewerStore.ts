@@ -93,6 +93,7 @@ export interface PcbViewerState {
   proceduralModelsEnabled: boolean;
   silkscreenLabelsVisible: boolean;
   kicadOnlineEnabled: boolean;
+  kicadProxyEnabled: boolean;
   localModelCount: number;
   localModelLabel: string | null;
   localModelSource: ModelSource | null;
@@ -188,6 +189,7 @@ export interface PcbViewerState {
   setProceduralModelsEnabled: (on: boolean) => void;
   setSilkscreenLabelsVisible: (on: boolean) => void;
   setKicadOnlineEnabled: (on: boolean) => void;
+  setKicadProxyEnabled: (on: boolean) => void;
   setLocalModelSource: (source: ModelSource | null, count: number, label: string | null) => void;
   setModelStatus: (status: ModelStatus | null) => void;
   setAppearance: (patch: Partial<BoardAppearanceOptions>) => void;
@@ -278,6 +280,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   proceduralModelsEnabled: true,
   silkscreenLabelsVisible: false,
   kicadOnlineEnabled: false,
+  kicadProxyEnabled: false,
   localModelCount: 0,
   localModelLabel: null,
   localModelSource: null,
@@ -374,6 +377,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setProceduralModelsEnabled: (proceduralModelsEnabled) => set({ proceduralModelsEnabled }),
   setSilkscreenLabelsVisible: (silkscreenLabelsVisible) => set({ silkscreenLabelsVisible }),
   setKicadOnlineEnabled: (kicadOnlineEnabled) => set({ kicadOnlineEnabled }),
+  setKicadProxyEnabled: (kicadProxyEnabled) => set({ kicadProxyEnabled }),
   setLocalModelSource: (localModelSource, localModelCount, localModelLabel) =>
     set({ localModelSource, localModelCount, localModelLabel }),
   setModelStatus: (modelStatus) => set({ modelStatus }),

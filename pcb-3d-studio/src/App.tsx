@@ -89,6 +89,14 @@ import {
   createLocalSourceFromUrls,
   localEntriesFromFileList,
 } from './plugins/models/localModelSource';
+import { createKicadAliasSource } from './plugins/models/kicadAliasSource';
+import {
+  buildPackageDiagnostics,
+  formatModelDiagnosticsText,
+  wrapModelSource,
+  type ComponentModelOutcome,
+} from './plugins/models/modelDiagnostics';
+import { resolvePackageSpec, summarizePackageSpec, type PackageSpec } from './plugins/models/packageSpec';
 import {
   createProceduralModelSource,
   registerProceduralModelLoader,
@@ -171,6 +179,9 @@ export default function App() {
   );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
+  const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
+  const modelDiagnosticsTimerRef = useRef<number | null>(null);
+  const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
 
   const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
   const forceWebgl = useMemo(() => {
@@ -264,29 +275,151 @@ export default function App() {
     diffHighlightDisposersRef.current = [];
   }, []);
 
-  // Build offline procedural 3D package source using BOM + GLB footprint hints
+  const recordModelOutcome = useCallback((outcome: ComponentModelOutcome) => {
+    const previous = modelOutcomesRef.current.get(outcome.componentId);
+    let next = outcome;
+    if (
+      previous?.detail?.startsWith('KiCad') &&
+      (outcome.kind === 'procedural' || outcome.kind === 'generic') &&
+      !outcome.detail?.includes(previous.detail)
+    ) {
+      next = {
+        ...outcome,
+        detail: `${previous.detail}; fallback: ${outcome.detail ?? outcome.kind}`,
+        candidatePath: previous.candidatePath,
+        score: previous.score,
+      };
+    }
+    if (
+      previous?.kind === next.kind &&
+      previous.detail === next.detail &&
+      previous.candidatePath === next.candidatePath
+    ) {
+      return;
+    }
+    modelOutcomesRef.current.set(outcome.componentId, next);
+    if (modelDiagnosticsTimerRef.current === null) {
+      modelDiagnosticsTimerRef.current = window.setTimeout(() => {
+        modelDiagnosticsTimerRef.current = null;
+        setModelDiagnosticsVersion((version) => version + 1);
+      }, 75);
+    }
+  }, []);
+
+  // Resolve every package once from its name, IPC package/pin geometry,
+  // placement, attributes, and placeholder bounds. KiCad alias matching and
+  // procedural synthesis share this canonical spec.
+  const packageSpecById = useMemo(() => {
+    const specs = new Map<string, PackageSpec>();
+    const packagesByName = new Map(
+      (state.ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
+    );
+    const placementsByRef = new Map(
+      (state.ipcGeometry?.components ?? []).map((placement) => [placement.refDes, placement]),
+    );
+    const padsByRef = new Map<string, NonNullable<typeof state.ipcGeometry>['pads']>();
+    for (const pad of state.ipcGeometry?.pads ?? []) {
+      if (!pad.componentRef) continue;
+      const pads = padsByRef.get(pad.componentRef) ?? [];
+      pads.push(pad);
+      padsByRef.set(pad.componentRef, pads);
+    }
+    for (const row of state.bomRows) {
+      const placement = placementsByRef.get(row.refDes) ?? null;
+      const box = state.geometryIndex?.getBox(row.id) ?? null;
+      specs.set(row.id, resolvePackageSpec({
+        packageName: row.packageName,
+        partName: row.partNumber,
+        refDes: row.refDes,
+        pinCount: row.pinCount,
+        mount: row.mount,
+        attributes: row.attributes,
+        packageDefinition:
+          packagesByName.get(row.packageName) ??
+          (placement ? packagesByName.get(placement.packageRef) : undefined) ??
+          null,
+        componentHeightMm: placement?.heightMm,
+        placement,
+        pads: padsByRef.get(row.refDes) ?? [],
+        placeholderMm: box
+          ? {
+              x: Math.abs(box.max[0] - box.min[0]) * 1000,
+              y: Math.abs(box.max[2] - box.min[2]) * 1000,
+              z: Math.abs(box.max[1] - box.min[1]) * 1000,
+              rotationDeg: placement?.rotationDeg,
+            }
+          : null,
+      }));
+    }
+    return specs;
+  }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
+
+  const modelDiagnostics = useMemo(() => {
+    void modelDiagnosticsVersion;
+    const currentOutcomes = new Map<string, ComponentModelOutcome>();
+    for (const [componentId, outcome] of modelOutcomesRef.current) {
+      if (outcome.kind === 'local' && !state.localModelSource) continue;
+      if (outcome.kind.startsWith('kicad-') && !state.kicadOnlineEnabled) continue;
+      if (
+        (outcome.kind === 'procedural' || outcome.kind === 'generic') &&
+        !state.proceduralModelsEnabled
+      ) continue;
+      currentOutcomes.set(componentId, outcome);
+    }
+    return buildPackageDiagnostics(state.bomRows, packageSpecById, currentOutcomes);
+  }, [
+    modelDiagnosticsVersion,
+    packageSpecById,
+    state.bomRows,
+    state.kicadOnlineEnabled,
+    state.localModelSource,
+    state.proceduralModelsEnabled,
+  ]);
+
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
     for (const row of state.bomRows) {
-      const box = state.geometryIndex?.getBox(row.id) ?? null;
-      metaById.set(row.id, {
-        pinCount: row.pinCount,
-        widthMm: box ? Math.abs(box.max[0] - box.min[0]) * 1000 : undefined,
-        heightMm: box ? Math.abs(box.max[2] - box.min[2]) * 1000 : undefined,
-      });
+      metaById.set(row.id, { pinCount: row.pinCount, spec: packageSpecById.get(row.id) });
     }
-    return createProceduralModelSource(metaById);
-  }, [state.bomRows, state.geometryIndex, state.proceduralModelsEnabled]);
+    return createProceduralModelSource(metaById, {
+      onResolve: (component, spec) => recordModelOutcome({
+        componentId: component.id,
+        refDes: component.refDes,
+        packageName: component.package,
+        kind: spec.family === 'generic' ? 'generic' : 'procedural',
+        detail: summarizePackageSpec(spec),
+      }),
+    });
+  }, [packageSpecById, recordModelOutcome, state.bomRows, state.proceduralModelsEnabled]);
 
-  // Compute combined ModelSources (local air-gapped first, optional KiCad second, procedural fallback third)
+  const localModelSource = useMemo<ModelSource | null>(() => {
+    if (!state.localModelSource) return null;
+    return wrapModelSource(state.localModelSource, {
+      kind: 'local',
+      detail: 'Local model',
+      onOutcome: recordModelOutcome,
+    });
+  }, [recordModelOutcome, state.localModelSource]);
+
+  const kicadModelSource = useMemo<ModelSource | null>(() => {
+    if (!state.kicadOnlineEnabled) return null;
+    return createKicadAliasSource({
+      specById: packageSpecById,
+      allowProxy: state.kicadProxyEnabled,
+      exactSource: kicadSource(),
+      onOutcome: recordModelOutcome,
+    });
+  }, [packageSpecById, recordModelOutcome, state.kicadOnlineEnabled, state.kicadProxyEnabled]);
+
+  // Local air-gapped first, optional KiCad exact/alias second, procedural fallback third.
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
     const sources: ModelSource[] = [];
-    if (state.localModelSource) sources.push(state.localModelSource);
-    if (state.kicadOnlineEnabled) sources.push(kicadSource());
+    if (localModelSource) sources.push(localModelSource);
+    if (kicadModelSource) sources.push(kicadModelSource);
     if (proceduralModelSource) sources.push(proceduralModelSource);
     return sources;
-  }, [state.localModelSource, state.kicadOnlineEnabled, proceduralModelSource]);
+  }, [kicadModelSource, localModelSource, proceduralModelSource]);
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -1945,6 +2078,8 @@ export default function App() {
                   proceduralModelsEnabled={state.proceduralModelsEnabled}
                   silkscreenLabelsVisible={state.silkscreenLabelsVisible}
                   kicadOnlineEnabled={state.kicadOnlineEnabled}
+                  kicadProxyEnabled={state.kicadProxyEnabled}
+                  diagnostics={modelDiagnostics}
                   localModelCount={state.localModelCount}
                   localModelLabel={state.localModelLabel}
                   modelStatus={state.modelStatus}
@@ -1962,9 +2097,22 @@ export default function App() {
                     state.setKicadOnlineEnabled(on);
                     showToast(
                       on
-                        ? 'Enabled optional KiCad online 3D libraries (gitlab.com).'
+                        ? 'Enabled KiCad exact + strict alias libraries (gitlab.com).'
                         : 'Disabled KiCad online libraries (air-gapped offline mode).',
                     );
+                  }}
+                  onToggleKicadProxy={(on) => {
+                    state.setKicadProxyEnabled(on);
+                    showToast(
+                      on
+                        ? 'KiCad visual proxies enabled; substitutions will be labeled in diagnostics.'
+                        : 'KiCad visual proxies disabled; strict dimensional matching only.',
+                    );
+                  }}
+                  onCopyDiagnostics={() => {
+                    void copyToClipboard(
+                      formatModelDiagnosticsText(modelDiagnostics.groups, modelDiagnostics.summary),
+                    ).then((ok) => showToast(ok ? 'Copied model-source diagnostics.' : 'Could not copy diagnostics.'));
                   }}
                   onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                   onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}

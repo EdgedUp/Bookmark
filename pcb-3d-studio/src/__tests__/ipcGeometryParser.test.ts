@@ -57,4 +57,26 @@ describe('ipcGeometryParser', () => {
     expect(miao.traces.length).toBeGreaterThan(100);
     expect(miao.components.length).toBeGreaterThanOrEqual(10);
   });
+
+  it('extracts package definitions, pins, and assembly outlines', () => {
+    const minimalXml = fs.readFileSync(
+      path.join(samplesDir, 'hand-written/minimal-2layer/minimal-2layer.xml'),
+      'utf8',
+    );
+    const minimal = parseIpc2581Geometry(minimalXml);
+    expect(minimal.packages.length).toBeGreaterThanOrEqual(1);
+    expect(minimal.packages[0].pins).toHaveLength(2);
+    expect(minimal.packages[0].outlineBoundsMm).not.toBeNull();
+
+    const bbXml = fs.readFileSync(
+      path.join(samplesDir, 'kicad-blind-buried-vias/blind-buried-vias.xml'),
+      'utf8',
+    );
+    const bb = parseIpc2581Geometry(bbXml);
+    const cap = bb.packages.find((definition) => definition.name.includes('C_0805'));
+    expect(cap).toBeDefined();
+    expect(cap!.pins).toHaveLength(2);
+    expect(cap!.assemblyBoundsMm).not.toBeNull();
+    expect(Math.abs(cap!.pins[0].x)).toBeGreaterThan(0.5);
+  });
 });

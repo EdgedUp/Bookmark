@@ -272,4 +272,53 @@ describe('ipcStackupSanitizer', () => {
     expect(result.diagnosticsText).toContain('2 duplicate entries');
     expect(result.diagnosticLayers.filter((layer) => layer.layerName === 'IN1')).toHaveLength(2);
   });
+
+  it('repairs mil copper values in an inch stackup with dielectric layers omitted', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'SILK', fn: 'SILKSCREEN', side: 'TOP', thickness: 0 },
+        { name: 'MASK', fn: 'SOLDERMASK', side: 'TOP', thickness: 0 },
+        { name: 'L1', fn: 'SIGNAL', side: 'TOP', thickness: 0.51892, features: true },
+        { name: 'L2', fn: 'PLANE', side: 'INTERNAL', thickness: 2.07567, features: true },
+        { name: 'L3', fn: 'SIGNAL', side: 'INTERNAL', thickness: 0.51892, features: true },
+        { name: 'L4', fn: 'PLANE', side: 'INTERNAL', thickness: 1.03783, features: true },
+      ],
+      { units: 'INCH', overall: 0.1872 },
+    );
+    const result = sanitizeIpc2581Stackup(xml);
+    expect(result.appliedScale).toBe(0.001);
+    expect(result.appliedScaleReason).toContain('mils in an inch stackup');
+    expect(result.synthesizedDielectricCount).toBe(3);
+    const copperMm = (0.51892 + 2.07567 + 0.51892 + 1.03783) * 0.0254;
+    expect(result.synthesizedDielectricThicknessMm).toBeCloseTo((4.75488 - copperMm) / 3, 6);
+    expect(result.repairedTotalThicknessMm).toBeCloseTo(4.75488, 6);
+    expect(result.issues.map((issue) => issue.code)).toEqual([
+      'copper-thickness-rescaled',
+      'dielectric-layers-synthesized',
+    ]);
+    expect(result.xml).toContain('thickness="0.00051892"');
+    expect(result.xml).toContain('name="__MUSE_DIEL_1" layerFunction="DIELPREG"');
+    expect(result.xml).toContain('layerOrGroupRef="__MUSE_DIEL_3"');
+    const parsed = parseIpc2581Stackup(result.xml);
+    expect(parsed?.orderedLayers.filter((layer) => layer.layerName.startsWith('__MUSE_DIEL_'))).toHaveLength(3);
+    expect(parsed?.orderedLayers.reduce((sum, layer) => sum + (layer.thicknessMm ?? 0), 0)).toBeCloseTo(4.75488, 4);
+    expect(result.diagnosticsText).toContain('Synthesized dielectric layers: 3');
+  });
+
+  it('synthesizes omitted dielectrics without rescaling correct inch copper', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'TOP', fn: 'SIGNAL', side: 'TOP', thickness: 0.00138, features: true },
+        { name: 'IN1', fn: 'PLANE', side: 'INTERNAL', thickness: 0.00138, features: true },
+        { name: 'IN2', fn: 'PLANE', side: 'INTERNAL', thickness: 0.00138, features: true },
+        { name: 'BOTTOM', fn: 'SIGNAL', side: 'BOTTOM', thickness: 0.00138, features: true },
+      ],
+      { units: 'INCH', overall: 0.062 },
+    );
+    const result = sanitizeIpc2581Stackup(xml);
+    expect(result.appliedScale).toBeNull();
+    expect(result.synthesizedDielectricCount).toBe(3);
+    expect(result.repairedTotalThicknessMm).toBeCloseTo(0.062 * 25.4, 6);
+    expect(result.xml).toContain('thickness="0.00138"');
+  });
 });

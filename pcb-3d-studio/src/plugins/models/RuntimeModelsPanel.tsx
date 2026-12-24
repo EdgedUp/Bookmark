@@ -1,12 +1,16 @@
 import { useRef } from 'react';
 import type { ModelStatus } from '@boardui/viewer';
-import { FolderUp, Globe, Trash2 } from 'lucide-react';
+import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
+import type { ModelDiagnosticSummary, PackageDiagnosticGroup } from './modelDiagnostics';
+import { summarizePackageSpec } from './packageSpec';
 
 export interface RuntimeModelsPanelProps {
   modelsShown: boolean;
   proceduralModelsEnabled: boolean;
   silkscreenLabelsVisible: boolean;
   kicadOnlineEnabled: boolean;
+  kicadProxyEnabled: boolean;
+  diagnostics: { groups: PackageDiagnosticGroup[]; summary: ModelDiagnosticSummary };
   localModelCount: number;
   localModelLabel: string | null;
   modelStatus: ModelStatus | null;
@@ -14,6 +18,8 @@ export interface RuntimeModelsPanelProps {
   onToggleProceduralModels: (on: boolean) => void;
   onToggleSilkscreenLabels: (on: boolean) => void;
   onToggleKicadOnline: (on: boolean) => void;
+  onToggleKicadProxy: (on: boolean) => void;
+  onCopyDiagnostics: () => void;
   onPickLocalFiles: (files: FileList) => void;
   onClearLocalModels: () => void;
 }
@@ -23,6 +29,8 @@ export function RuntimeModelsPanel({
   proceduralModelsEnabled,
   silkscreenLabelsVisible,
   kicadOnlineEnabled,
+  kicadProxyEnabled,
+  diagnostics,
   localModelCount,
   localModelLabel,
   modelStatus,
@@ -30,6 +38,8 @@ export function RuntimeModelsPanel({
   onToggleProceduralModels,
   onToggleSilkscreenLabels,
   onToggleKicadOnline,
+  onToggleKicadProxy,
+  onCopyDiagnostics,
   onPickLocalFiles,
   onClearLocalModels,
 }: RuntimeModelsPanelProps) {
@@ -53,7 +63,7 @@ export function RuntimeModelsPanel({
           <div>
             <div className="font-medium text-slate-200">Procedural 3D IC &amp; Passive Packages</div>
             <div className="text-[10px] text-slate-400">
-              Auto-synthesizes 0402–2512, SOIC, QFP, QFN, BGA, SOT, DIP &amp; electrolytic cans offline (instanced).
+              Decodes IPC/vendor package names and IPC pin geometry, then synthesizes chip, ceramic/plastic QFP, SOIC, QFN, BGA, SOT, DIP, PLCC/LCC &amp; electrolytic packages offline.
             </div>
           </div>
           <input
@@ -152,7 +162,7 @@ export function RuntimeModelsPanel({
               <Globe className="h-3.5 w-3.5" /> Fetch KiCad Online Libraries (Opt-in)
             </div>
             <p className="mt-0.5 text-[10px] text-amber-200/80">
-              Disabled by default to preserve air-gapped operation. Enabling fetches STEP models by footprint name from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
+              Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict dimensional aliases for vendor/IPC packages, from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
             </p>
           </div>
           <input
@@ -163,6 +173,79 @@ export function RuntimeModelsPanel({
             className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
           />
         </label>
+        <label className="flex items-start justify-between gap-2 cursor-pointer border-t border-amber-500/20 pt-2">
+          <div>
+            <div className="font-medium text-amber-100">Allow KiCad visual proxies</div>
+            <p className="mt-0.5 text-[10px] text-amber-200/80">
+              Off by default. When on, a close KiCad model may substitute for a ceramic or dimensionally different package and is labeled as a proxy below.
+            </p>
+          </div>
+          <input
+            id="kicadProxyToggle"
+            type="checkbox"
+            checked={kicadProxyEnabled}
+            disabled={!kicadOnlineEnabled}
+            onChange={(e) => onToggleKicadProxy(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500 disabled:opacity-40"
+          />
+        </label>
+      </div>
+
+      <div id="modelSourceDiagnostics" className="rounded border border-slate-800 bg-slate-900/80 p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-semibold text-slate-200">Model-Source Diagnostics</div>
+          <button
+            type="button"
+            id="copyModelDiagnosticsBtn"
+            onClick={onCopyDiagnostics}
+            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700"
+          >
+            <Copy className="h-3 w-3" /> Copy
+          </button>
+        </div>
+        <div id="modelSourceSummary" className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-slate-300">
+          <span>Components: {diagnostics.summary.components}</span>
+          <span>Unique specs: {diagnostics.summary.uniquePackages}</span>
+          <span>Local: {diagnostics.summary.local}</span>
+          <span>KiCad utility: {diagnostics.summary.kicadUtility}</span>
+          <span>KiCad exact: {diagnostics.summary.kicadExact}</span>
+          <span>KiCad alias: {diagnostics.summary.kicadAlias}</span>
+          <span>KiCad proxy: {diagnostics.summary.kicadProxy}</span>
+          <span>Procedural: {diagnostics.summary.procedural}</span>
+          <span>Generic: {diagnostics.summary.generic}</span>
+          <span>Placeholder: {diagnostics.summary.placeholder}</span>
+          <span>Failed: {diagnostics.summary.failed}</span>
+        </div>
+        <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+          {diagnostics.groups.slice(0, 80).map((group) => (
+            <details
+              key={group.key}
+              data-model-diagnostic-package={group.packageName}
+              className="rounded border border-slate-800 bg-slate-950/50 px-2 py-1.5"
+            >
+              <summary className="cursor-pointer text-[11px] text-slate-200">
+                <span className="font-mono">{group.packageName}</span> ×{group.componentCount}
+                <span className="ml-1 text-slate-400">
+                  {Object.entries(group.outcomes).map(([kind, count]) => `${kind}=${count}`).join(', ')}
+                </span>
+              </summary>
+              <div className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-400">
+                <div>{summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.material} · {group.spec.confidenceLabel} confidence</div>
+                <div>Refs: {group.refDes.join(', ')}</div>
+                {group.details.map((detail) => <div key={detail}>{detail}</div>)}
+                {group.spec.evidence.map((evidence) => <div key={evidence}>Evidence: {evidence}</div>)}
+              </div>
+            </details>
+          ))}
+          {diagnostics.groups.length > 80 && (
+            <div className="text-[10px] text-slate-500">
+              Showing 80 of {diagnostics.groups.length} package specs; Copy includes all.
+            </div>
+          )}
+          {diagnostics.groups.length === 0 && (
+            <div className="text-[11px] text-slate-500">Load a board to see package resolution.</div>
+          )}
+        </div>
       </div>
 
       {modelStatus && (

@@ -294,6 +294,15 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`(document.querySelector('board-viewer').modelStatus?.loaded || 0) >= 1`, 15000);
     await evalJs(`document.getElementById('silkscreenLabelsToggle').click()`);
     await waitFor(`document.querySelector('board-viewer').silkscreenLabelsVisible === true`, 5000);
+    assert.equal(await evalJs(`document.getElementById('kicadOnlineToggle').checked`), false);
+    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').checked`), false);
+    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').disabled`), true);
+    await waitFor(`Boolean(document.getElementById('modelSourceDiagnostics')) && document.querySelectorAll('[data-model-diagnostic-package]').length >= 1`, 10000);
+    const modelDiagText = await evalJs(`document.getElementById('modelSourceDiagnostics').textContent`);
+    assert.match(modelDiagText, /Model-Source Diagnostics/);
+    assert.match(modelDiagText, /KiCad utility:/);
+    assert.match(modelDiagText, /(procedural|generic|local)=[1-9]/);
+    assert.equal(await evalJs(`Boolean(document.getElementById('copyModelDiagnosticsBtn'))`), true);
 
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
     await evalJs(`document.getElementById('pcbTab-drc').click()`);
