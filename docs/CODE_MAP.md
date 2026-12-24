@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2016 lines)
-- L146:App
+### pcb-3d-studio/src/App.tsx (2025 lines)
+- L147:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -409,6 +409,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L974:serializeDiagnosticBundleJson, L981:serializeDiagnosticWarningsCsv, L1035:serializeDiagnosticReportMarkdown, L1151:filterDiagnosticWarnings, L1176:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (324 lines)
+- L158:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (779 lines)
 - L150:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
@@ -740,6 +742,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (108 lines, 9 cases)
+- L14: normalizeIpc2581Compatibility
+- L15: returns canonical documents unchanged
+- L25: normalizes PinRef element and attribute casing at the same length
+- L37: rewrites ordinal package pin numbers to the referenced names
+- L50: handles decimal ordinals while preserving length
+- L62: keeps packages genuinely numbered from zero when referenced by number
+- L72: does not rewrite unreferenced packages
+- L79: rewrites name-addressed pins beyond two terminals
+- L98: ignores PinRef-looking text inside comments
 ### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (61 lines, 4 cases)
 - L8: ipcGeometryParser
 - L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component

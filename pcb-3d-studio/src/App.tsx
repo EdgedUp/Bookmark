@@ -43,6 +43,7 @@ import {
   type GlbLayerZRange,
 } from './core/conversionDiagnostics';
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
+import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
 import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
 import type { CommandEntry, PluginTabId } from './core/pluginTypes';
@@ -532,15 +533,23 @@ export default function App() {
         } else {
           const xmlText = await file.text();
           xmlTextForDiagnostics = xmlText;
-          pendingXmlRef.current = xmlText;
-          const result = await viewer.loadIpc2581(new Blob([xmlText], { type: 'application/xml' }), {
-            onProgress: (p: LoadProgress) => {
-              conversionStage = `${p.step || 'Converting'}...`;
-              useViewerStore
-                .getState()
-                .setBoardLoading(true, conversionStage, p.fraction ?? 0);
+          // Accept exporter variations the WASM reader rejects (PinRef
+          // casing, package pins addressed by name with ordinal numbers).
+          // Diagnostics keep the original text; normalization preserves
+          // line numbers and, where possible, byte offsets.
+          const compatibleXmlText = normalizeIpc2581Compatibility(xmlText).xml;
+          pendingXmlRef.current = compatibleXmlText;
+          const result = await viewer.loadIpc2581(
+            new Blob([compatibleXmlText], { type: 'application/xml' }),
+            {
+              onProgress: (p: LoadProgress) => {
+                conversionStage = `${p.step || 'Converting'}...`;
+                useViewerStore
+                  .getState()
+                  .setBoardLoading(true, conversionStage, p.fraction ?? 0);
+              },
             },
-          });
+          );
           // Ensure board metadata is updated in case bui-load fired before promise returned
           const meta = {
             boardName: baseName,
@@ -551,8 +560,8 @@ export default function App() {
           };
           pendingMetaRef.current = meta;
           const geometryIndex = buildGeometryIndexFromGlb(result.glb);
-          const ipcStackup = parseIpc2581Stackup(xmlText);
-          const ipcGeometry = parseIpc2581Geometry(xmlText);
+          const ipcStackup = parseIpc2581Stackup(compatibleXmlText);
+          const ipcGeometry = parseIpc2581Geometry(compatibleXmlText);
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
           const assemblyPlaced = loadAssemblyState(data.boardSha256);

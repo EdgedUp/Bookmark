@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-c2d96a5b';
+const CACHE_NAME = 'dla-milspec-finder-3e8622b9';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -108,10 +108,10 @@ const OPTIONAL_APP_ASSETS = [
   './pcb-3d-viewer/assets/diff.worker-DB5zH5bB.js',
   './pcb-3d-viewer/assets/dist-CUdKZ9p6.js',
   './pcb-3d-viewer/assets/drc.worker-BN2rp8IU.js',
-  './pcb-3d-viewer/assets/index-BQ1X_XMA.css',
-  './pcb-3d-viewer/assets/index-rrRv2GZ2.js',
-  './pcb-3d-viewer/assets/MTLLoader-De7e-xV4.js',
-  './pcb-3d-viewer/assets/OBJLoader-BDzBHitb.js',
+  './pcb-3d-viewer/assets/index-BFz7anOT.js',
+  './pcb-3d-viewer/assets/index-CVZI5bRZ.css',
+  './pcb-3d-viewer/assets/MTLLoader-gBoojP__.js',
+  './pcb-3d-viewer/assets/OBJLoader-BcIcKwJZ.js',
   './pcb-3d-viewer/assets/occt-import-js-BhHfLpto.wasm',
   './pcb-3d-viewer/assets/step.worker-CLlaRqtC.js',
   './pcb-3d-viewer/assets/worker-C80K4ONs.js',

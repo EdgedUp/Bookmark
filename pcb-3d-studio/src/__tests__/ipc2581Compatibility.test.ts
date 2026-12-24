@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
+
+function board(packagePins: string, pinRefs: string): string {
+  return [
+    '<IPC-2581><Ecad><CadData><Step name="board">',
+    `<Package name="RESC1106X84N" type="OTHER" pinOneOrientation="OTHER">${packagePins}</Package>`,
+    '<Component refDes="R269" packageRef="RESC1106X84N" layerRef="TOP"/>',
+    `<LayerFeature layerRef="TOP"><Set net="N1"><Pad>${pinRefs}</Pad></Set></LayerFeature>`,
+    '</Step></CadData></Ecad></IPC-2581>',
+  ].join('\n');
+}
+
+describe('normalizeIpc2581Compatibility', () => {
+  it('returns canonical documents unchanged', () => {
+    const xml = board(
+      '<Pin number="1" name="1"/><Pin number="2" name="2"/>',
+      '<PinRef pin="1" componentRef="R269"/><PinRef pin="2" componentRef="R269"/>',
+    );
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.changed).toBe(false);
+    expect(result.xml).toBe(xml);
+  });
+
+  it('normalizes PinRef element and attribute casing at the same length', () => {
+    const xml = board(
+      '<Pin number="1"/><Pin number="2"/>',
+      '<pinref Pin="1" ComponentRef="R269"/><PINREF PIN="2" COMPONENTREF="R269"/>',
+    );
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.pinRefCaseNormalizations).toBe(2);
+    expect(result.xml).toContain('<PinRef pin="1" componentRef="R269"/>');
+    expect(result.xml).toContain('<PinRef pin="2" componentRef="R269"/>');
+    expect(result.xml.length).toBe(xml.length);
+  });
+
+  it('rewrites ordinal package pin numbers to the referenced names', () => {
+    const xml = board(
+      '<Pin number="0" name="1" type="SURFACE"/><Pin number="1" name="2" type="SURFACE"/>',
+      '<PinRef pin="1" componentRef="R269"/><PinRef pin="2" componentRef="R269"/>',
+    );
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.ordinalPinPackages).toBe(1);
+    expect(result.ordinalPinsNormalized).toBe(2);
+    expect(result.xml).toContain('<Pin number="1" name="1" type="SURFACE"/>');
+    expect(result.xml).toContain('<Pin number="2" name="2" type="SURFACE"/>');
+    expect(result.xml.length).toBe(xml.length);
+  });
+
+  it('handles decimal ordinals while preserving length', () => {
+    const xml = board(
+      '<Pin number="0.0" name="1"/><Pin number="1.0" name="2"/>',
+      '<PinRef pin="1" componentRef="R269"/><PinRef pin="2" componentRef="R269"/>',
+    );
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.xml).toContain('number="1"');
+    expect(result.xml).toContain('number="2"');
+    expect(result.xml).not.toContain('number="0.0"');
+    expect(result.xml.length).toBe(xml.length);
+  });
+
+  it('keeps packages genuinely numbered from zero when referenced by number', () => {
+    const xml = board(
+      '<Pin number="0" name="1"/><Pin number="1" name="2"/>',
+      '<PinRef pin="0" componentRef="R269"/><PinRef pin="1" componentRef="R269"/>',
+    );
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.changed).toBe(false);
+    expect(result.xml).toBe(xml);
+  });
+
+  it('does not rewrite unreferenced packages', () => {
+    const xml = board('<Pin number="0" name="1"/><Pin number="1" name="2"/>', '');
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.changed).toBe(false);
+    expect(result.xml).toBe(xml);
+  });
+
+  it('rewrites name-addressed pins beyond two terminals', () => {
+    const pins = Array.from(
+      { length: 12 },
+      (_, i) => `<Pin number="${i}" name="${i + 1}"/>`,
+    ).join('');
+    const refs = Array.from(
+      { length: 12 },
+      (_, i) => `<PinRef pin="${i + 1}" componentRef="R269"/>`,
+    ).join('');
+    const xml = board(pins, refs);
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.ordinalPinsNormalized).toBe(12);
+    expect(result.xml).toContain('<Pin number="10" name="10"/>');
+    expect(result.xml).toContain('<Pin number="12" name="12"/>');
+    // Pins 10-12 grow by one character each; no removable whitespace
+    // exists in these compact tags, so length can grow slightly.
+    expect(result.xml.length).toBeLessThanOrEqual(xml.length + 3);
+  });
+
+  it('ignores PinRef-looking text inside comments', () => {
+    const xml = `<!-- <pinref Pin="1" ComponentRef="R269"/> -->${board(
+      '<Pin number="1"/>',
+      '<PinRef pin="1" componentRef="R269"/>',
+    )}`;
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.changed).toBe(false);
+    expect(result.xml).toBe(xml);
+  });
+});

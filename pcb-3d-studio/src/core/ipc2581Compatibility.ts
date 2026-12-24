@@ -1,0 +1,323 @@
+export interface Ipc2581CompatibilityResult {
+  xml: string;
+  changed: boolean;
+  pinRefCaseNormalizations: number;
+  ordinalPinPackages: number;
+  ordinalPinsNormalized: number;
+}
+
+interface Attr {
+  name: string;
+  value: string;
+  /** Offset of the attribute name within the tag text. */
+  nameStart: number;
+  /** Offset of the first value character within the tag text. */
+  valueStart: number;
+  /** Offset just after the last value character within the tag text. */
+  valueEnd: number;
+}
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface PackagePin {
+  name: string | null;
+  number: string | null;
+  tagStart: number;
+  tagText: string;
+  numberAttr: Attr | null;
+}
+
+interface PackageInfo {
+  name: string;
+  pins: PackagePin[];
+}
+
+const TAG_PATTERN = /<\/?(Package|Pin|Component|PinRef)\b[^>]*>/gi;
+const ATTR_PATTERN = /([A-Za-z_:][\w:.-]*)\s*=\s*(["'])(.*?)\2/g;
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function escapeXmlAttribute(value: string, quote: string): string {
+  const escaped = value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return quote === "'"
+    ? escaped.replace(/'/g, '&apos;')
+    : escaped.replace(/"/g, '&quot;');
+}
+
+function parseAttrs(tagText: string): Attr[] {
+  const attrs: Attr[] = [];
+  ATTR_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ATTR_PATTERN.exec(tagText)) !== null) {
+    const value = match[3];
+    const valueStart = match.index + match[0].lastIndexOf(value);
+    attrs.push({
+      name: match[1],
+      value: decodeXmlEntities(value),
+      nameStart: match.index,
+      valueStart,
+      valueEnd: valueStart + value.length,
+    });
+  }
+  return attrs;
+}
+
+function attrByName(attrs: readonly Attr[], name: string): Attr | null {
+  return attrs.find((attr) => attr.name === name) ?? null;
+}
+
+function attrByLowerName(attrs: readonly Attr[], lowerName: string): Attr | null {
+  return attrs.find((attr) => attr.name.toLowerCase() === lowerName) ?? null;
+}
+
+/** Ranges whose contents are text, not markup: comments, CDATA and PIs. */
+function ignoredRanges(xml: string): Array<[number, number]> {
+  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) return [];
+  const ranges: Array<[number, number]> = [];
+  const pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  return ranges;
+}
+
+function isIgnored(offset: number, ranges: readonly [number, number][]): boolean {
+  // Ranges are in document order and tag offsets increase monotonically.
+  for (const [start, end] of ranges) {
+    if (offset < start) return false;
+    if (offset < end) return true;
+  }
+  return false;
+}
+
+/**
+ * Rewrite one attribute value inside a tag, adjusting insignificant
+ * whitespace so the tag keeps its original length whenever possible.
+ * Preserving length keeps reader line/byte positions valid against the
+ * original document that diagnostics display.
+ */
+function replaceAttrValuePreservingLength(tagText: string, attr: Attr, value: string): string {
+  const quote = tagText[attr.valueStart - 1] || '"';
+  const escaped = escapeXmlAttribute(value, quote);
+  let next =
+    tagText.slice(0, attr.valueStart) + escaped + tagText.slice(attr.valueEnd);
+  const delta = next.length - tagText.length;
+  if (delta > 0) {
+    // Remove up to `delta` spaces that separate attributes or precede `>`.
+    let remove = delta;
+    next = next.replace(/ {2,}/g, (spaces) => {
+      if (remove <= 0) return spaces;
+      const cut = Math.min(remove, spaces.length - 1);
+      remove -= cut;
+      return spaces.slice(cut);
+    });
+    if (remove > 0) {
+      next = next.replace(/(\s+)(\/?>)$/, (_all, spaces: string, close: string) => {
+        const cut = Math.min(remove, spaces.length);
+        remove -= cut;
+        return spaces.slice(cut) + close;
+      });
+    }
+  } else if (delta < 0) {
+    const pad = ' '.repeat(-delta);
+    next = next.replace(/(\/?>)$/, `${pad}$1`);
+  }
+  return next;
+}
+
+/**
+ * Compatibility normalization for exporter variations the WASM reader
+ * does not accept:
+ *
+ * 1. `PinRef` element/attribute casing (`<pinref Pin="1" ComponentRef="R1"/>`).
+ *    XML names are case-sensitive and the reader requires the canonical
+ *    `PinRef` / `pin` / `componentRef` spellings.
+ * 2. Package pins whose `name` is the pin identity referenced by `PinRef`
+ *    while `number` is only a zero-based ordinal, e.g.
+ *    `<Pin number="0" name="1"/> <Pin number="1" name="2"/>` referenced as
+ *    `pin="1"` / `pin="2"`. The reader indexes package pins by `number`
+ *    only, so pin "2" is reported unknown and pin "1" resolves to the
+ *    second physical pin. When the referenced pin values match `name`
+ *    better than `number`, `number` is rewritten to `name`.
+ *
+ * The scan is a single linear pass collecting only Package/Pin/Component/
+ * PinRef tags. Documents needing no change are returned as-is.
+ */
+export function normalizeIpc2581Compatibility(xml: string): Ipc2581CompatibilityResult {
+  const unchanged: Ipc2581CompatibilityResult = {
+    xml,
+    changed: false,
+    pinRefCaseNormalizations: 0,
+    ordinalPinPackages: 0,
+    ordinalPinsNormalized: 0,
+  };
+  if (!xml.includes('<')) return unchanged;
+
+  const ignored = ignoredRanges(xml);
+  const edits: Edit[] = [];
+  let pinRefCaseNormalizations = 0;
+
+  const packages = new Map<string, PackageInfo>();
+  const componentPackage = new Map<string, string>();
+  const referencedPinsByPackage = new Map<string, string[]>();
+  const pinRefs: Array<{ componentRef: string | null; pin: string | null }> = [];
+  let currentPackage: PackageInfo | null = null;
+
+  TAG_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = TAG_PATTERN.exec(xml)) !== null) {
+    const tagText = match[0];
+    const tagStart = match.index;
+    if (ignored.length > 0 && isIgnored(tagStart, ignored)) continue;
+    const rawName = match[1];
+    const lowerName = rawName.toLowerCase();
+    const isClose = tagText.startsWith('</');
+    const isSelfClosing = tagText.endsWith('/>');
+
+    if (lowerName === 'package') {
+      if (isClose) {
+        currentPackage = null;
+      } else {
+        const attrs = parseAttrs(tagText);
+        const name = attrByName(attrs, 'name')?.value ?? '';
+        currentPackage = { name, pins: [] };
+        if (name && !packages.has(name)) packages.set(name, currentPackage);
+        if (isSelfClosing) currentPackage = null;
+      }
+      continue;
+    }
+    if (isClose) continue;
+
+    if (lowerName === 'pin') {
+      if (currentPackage && rawName === 'Pin') {
+        const attrs = parseAttrs(tagText);
+        currentPackage.pins.push({
+          name: attrByName(attrs, 'name')?.value ?? null,
+          number: attrByName(attrs, 'number')?.value ?? null,
+          tagStart,
+          tagText,
+          numberAttr: attrByName(attrs, 'number'),
+        });
+      }
+      continue;
+    }
+
+    if (lowerName === 'component') {
+      if (rawName === 'Component') {
+        const attrs = parseAttrs(tagText);
+        const refDes = attrByName(attrs, 'refDes')?.value;
+        const packageRef = attrByName(attrs, 'packageRef')?.value;
+        if (refDes && packageRef) componentPackage.set(refDes, packageRef);
+      }
+      continue;
+    }
+
+    // PinRef, in any casing.
+    const attrs = parseAttrs(tagText);
+    const pinAttr = attrByLowerName(attrs, 'pin');
+    const componentAttr = attrByLowerName(attrs, 'componentref');
+    pinRefs.push({
+      componentRef: componentAttr?.value ?? null,
+      pin: pinAttr?.value ?? null,
+    });
+
+    let normalizedTag = tagText;
+    let tagChanged = false;
+    if (rawName !== 'PinRef') {
+      normalizedTag = `<PinRef${normalizedTag.slice(1 + rawName.length)}`;
+      tagChanged = true;
+    }
+    // Rename attributes right-to-left so earlier offsets stay valid.
+    const renames: Array<{ attr: Attr; canonical: string }> = [];
+    if (pinAttr && pinAttr.name !== 'pin') renames.push({ attr: pinAttr, canonical: 'pin' });
+    if (componentAttr && componentAttr.name !== 'componentRef') {
+      renames.push({ attr: componentAttr, canonical: 'componentRef' });
+    }
+    renames.sort((a, b) => b.attr.nameStart - a.attr.nameStart);
+    for (const { attr, canonical } of renames) {
+      normalizedTag =
+        normalizedTag.slice(0, attr.nameStart) +
+        canonical +
+        normalizedTag.slice(attr.nameStart + attr.name.length);
+      tagChanged = true;
+    }
+    if (tagChanged) {
+      pinRefCaseNormalizations += 1;
+      edits.push({ start: tagStart, end: tagStart + tagText.length, text: normalizedTag });
+    }
+  }
+
+  for (const pinRef of pinRefs) {
+    if (!pinRef.componentRef || pinRef.pin === null) continue;
+    const packageName = componentPackage.get(pinRef.componentRef);
+    if (!packageName) continue;
+    const list = referencedPinsByPackage.get(packageName);
+    if (list) list.push(pinRef.pin);
+    else referencedPinsByPackage.set(packageName, [pinRef.pin]);
+  }
+
+  let ordinalPinPackages = 0;
+  let ordinalPinsNormalized = 0;
+  for (const pkg of packages.values()) {
+    if (pkg.pins.length === 0) continue;
+    if (pkg.pins.some((pin) => !pin.name || pin.number === null || !pin.numberAttr)) continue;
+    const names = pkg.pins.map((pin) => pin.name as string);
+    if (new Set(names).size !== names.length) continue;
+    if (pkg.pins.every((pin) => pin.name === pin.number)) continue;
+
+    const referenced = referencedPinsByPackage.get(pkg.name);
+    if (!referenced || referenced.length === 0) continue;
+    const nameSet = new Set(names);
+    const numberSet = new Set(pkg.pins.map((pin) => pin.number as string));
+    let nameMatches = 0;
+    let numberMatches = 0;
+    for (const value of referenced) {
+      if (nameSet.has(value)) nameMatches += 1;
+      if (numberSet.has(value)) numberMatches += 1;
+    }
+    // Only rewrite when PinRefs clearly address pins by `name`. A package
+    // genuinely numbered 0/1 and referenced that way keeps its numbers.
+    if (nameMatches === 0 || nameMatches <= numberMatches) continue;
+
+    ordinalPinPackages += 1;
+    for (const pin of pkg.pins) {
+      if (pin.name === pin.number || !pin.numberAttr) continue;
+      const nextTag = replaceAttrValuePreservingLength(pin.tagText, pin.numberAttr, pin.name as string);
+      edits.push({
+        start: pin.tagStart,
+        end: pin.tagStart + pin.tagText.length,
+        text: nextTag,
+      });
+      ordinalPinsNormalized += 1;
+    }
+  }
+
+  if (edits.length === 0) return unchanged;
+  edits.sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of edits) {
+    parts.push(xml.slice(cursor, edit.start), edit.text);
+    cursor = edit.end;
+  }
+  parts.push(xml.slice(cursor));
+  return {
+    xml: parts.join(''),
+    changed: true,
+    pinRefCaseNormalizations,
+    ordinalPinPackages,
+    ordinalPinsNormalized,
+  };
+}
