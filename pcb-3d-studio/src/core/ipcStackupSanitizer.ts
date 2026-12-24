@@ -6,12 +6,39 @@ export type StackupSanitizationIssueCode =
   | 'thickness-unit-rescaled'
   | 'copper-thickness-rescaled'
   | 'thickness-proportionally-rescaled'
-  | 'missing-dielectric-thickness-filled';
+  | 'missing-dielectric-thickness-filled'
+  | 'no-dielectric-layers';
 
 export interface StackupSanitizationIssue {
   code: StackupSanitizationIssueCode;
   message: string;
   layerName?: string;
+}
+
+export interface StackupDiagnosticLayer {
+  index: number;
+  layerName: string;
+  layerFunction: string;
+  finalFunction: string;
+  side: string;
+  sequence: number | null;
+  rawThickness: number | null;
+  rawThicknessMm: number | null;
+  repairedThicknessMm: number | null;
+  materialType: string;
+  materialCategory: string;
+  specRefs: string[];
+  featureCount: number | null;
+  duplicateCount: number;
+  groupDepth: number;
+}
+
+export interface StackupScaleCandidate {
+  label: string;
+  scale: number;
+  totalThicknessMm: number | null;
+  medianCopperMm: number | null;
+  plausible: boolean;
 }
 
 export interface StackupSanitizationSummary {
@@ -21,9 +48,23 @@ export interface StackupSanitizationSummary {
   layerCount: number;
   copperLayerCount: number;
   dielectricLayerCount: number;
+  stackupEntryCount: number;
+  uniqueStackupLayerCount: number;
+  duplicateStackupEntryCount: number;
+  functionCounts: Record<string, number>;
+  overallRawThickness: number | null;
+  rawTotalThickness: number | null;
   rawTotalThicknessMm: number | null;
   repairedTotalThicknessMm: number | null;
   overallThicknessMm: number | null;
+  rawToOverallRatio: number | null;
+  medianCopperRawThickness: number | null;
+  medianCopperThicknessMm: number | null;
+  medianDielectricThicknessMm: number | null;
+  appliedScale: number | null;
+  appliedScaleReason: string | null;
+  scaleCandidates: StackupScaleCandidate[];
+  diagnosticLayers: StackupDiagnosticLayer[];
   diagnosticsText: string;
 }
 
@@ -66,6 +107,7 @@ interface StackupEntry {
   tagText: string;
   sequence: number | null;
   order: number;
+  groupDepth: number;
 }
 
 const DIELECTRIC_FUNCTIONS = new Set(['DIELPREG', 'DIELCORE']);
@@ -293,21 +335,68 @@ function buildDiagnosticsText(
   for (const issue of summary.issues) {
     issueCounts.set(issue.code, (issueCounts.get(issue.code) ?? 0) + 1);
   }
-  const fmt = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(4)} mm`);
-  return [
+  const fmtMm = (value: number | null) =>
+    value === null ? 'unknown' : `${value.toFixed(4)} mm`;
+  const fmtRaw = (value: number | null) =>
+    value === null ? 'unknown' : formatNumber(value);
+  const functionCounts = Object.entries(summary.functionCounts)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([fn, count]) => `${fn || '(none)'}=${count}`)
+    .join(', ');
+  const lines = [
     'IPC-2581 stackup diagnostics (non-proprietary summary)',
     cadHeaderSummary(xml),
     `Units: ${summary.unit}`,
     `Layers: ${summary.layerCount} total, ${summary.copperLayerCount} copper, ${summary.dielectricLayerCount} dielectric`,
-    `Overall thickness: ${fmt(summary.overallThicknessMm)}`,
-    `Stackup layer thickness sum: raw ${fmt(summary.rawTotalThicknessMm)}, repaired ${fmt(summary.repairedTotalThicknessMm)}`,
+    `Layer functions: ${functionCounts || 'none'}`,
+    `Stackup entries: ${summary.stackupEntryCount} (${summary.uniqueStackupLayerCount} unique layer refs, ${summary.duplicateStackupEntryCount} duplicate entries)`,
+    `Overall thickness: raw ${fmtRaw(summary.overallRawThickness)} ${summary.unit} = ${fmtMm(summary.overallThicknessMm)}`,
+    `Stackup thickness sum: raw ${fmtRaw(summary.rawTotalThickness)} ${summary.unit} = ${fmtMm(summary.rawTotalThicknessMm)}, repaired ${fmtMm(summary.repairedTotalThicknessMm)}`,
+    `Raw/overall ratio: ${summary.rawToOverallRatio === null ? 'unknown' : summary.rawToOverallRatio.toFixed(4)}`,
+    `Median copper thickness: raw ${fmtRaw(summary.medianCopperRawThickness)} ${summary.unit} = ${fmtMm(summary.medianCopperThicknessMm)}`,
+    `Median dielectric thickness: ${fmtMm(summary.medianDielectricThicknessMm)}`,
+    `Applied scale: ${summary.appliedScale === null ? 'none' : `x${formatNumber(summary.appliedScale)}`}${summary.appliedScaleReason ? ` (${summary.appliedScaleReason})` : ''}`,
     `Auto-repair needed: ${summary.repaired ? 'yes' : 'no'}`,
     ...(issueCounts.size
       ? [...issueCounts.entries()].map(([code, count]) => `Issue: ${code} x${count}`)
       : ['Issues: none']),
-  ].join('\n');
+    '',
+    'Scale candidates (scale applied to raw thickness values):',
+    ...summary.scaleCandidates.map(
+      (candidate) =>
+        `- ${candidate.label}: x${formatNumber(candidate.scale)} -> total ${fmtMm(candidate.totalThicknessMm)}, median Cu ${fmtMm(candidate.medianCopperMm)}, plausible=${candidate.plausible ? 'yes' : 'no'}`,
+    ),
+    '',
+    'Stackup entries (layer names redacted):',
+    'idx | function -> final | side | seq | raw thickness | raw mm | repaired mm | material category | copper features | duplicates | group depth',
+    ...summary.diagnosticLayers.map(
+      (layer) =>
+        `${layer.index} | ${layer.layerFunction || '(none)'} -> ${layer.finalFunction || '(none)'} | ${layer.side || '(none)'} | ${layer.sequence ?? ''} | ${fmtRaw(layer.rawThickness)} | ${layer.rawThicknessMm === null ? '' : layer.rawThicknessMm.toFixed(4)} | ${layer.repairedThicknessMm === null ? '' : layer.repairedThicknessMm.toFixed(4)} | ${layer.materialCategory} | ${layer.featureCount ?? ''} | ${layer.duplicateCount} | ${layer.groupDepth}`,
+    ),
+  ];
+  return lines.join('\n');
 }
 
+function materialCategory(hint: string): string {
+  const categories: Array<[RegExp, string]> = [
+    [/prepreg|bond\s*ply|bondply/i, 'prepreg'],
+    [/fr-?4/i, 'FR-4'],
+    [/\bcore\b/i, 'core'],
+    [/dielectric/i, 'dielectric'],
+    [/laminate/i, 'laminate'],
+    [/substrate/i, 'substrate'],
+    [/polyimide/i, 'polyimide'],
+    [/rogers/i, 'Rogers'],
+    [/megtron/i, 'Megtron'],
+    [/ptfe|taconic/i, 'PTFE'],
+    [/copper/i, 'copper'],
+    [/solder\s*(?:mask|resist)/i, 'soldermask'],
+    [/silk/i, 'silkscreen'],
+    [/paste/i, 'paste'],
+  ];
+  const found = categories.filter(([pattern]) => pattern.test(hint)).map(([, label]) => label);
+  return found.length ? [...new Set(found)].join('+') : 'unknown';
+}
 function plausibleOverall(valueMm: number | null): valueMm is number {
   return valueMm !== null && valueMm >= 0.1 && valueMm <= 12;
 }
@@ -406,6 +495,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         tagText: entryMatch[0],
         sequence: parseNumber(attrByName(attrs, 'sequence')?.value),
         order: order++,
+        groupDepth: 0,
       });
       entryPattern.lastIndex = Math.max(entryPattern.lastIndex, end - stackupStart);
     }
@@ -415,6 +505,28 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       }
       return a.order - b.order;
     });
+  }
+
+  if (stackupStart >= 0 && entries.length > 0) {
+    const groupRanges: Array<[number, number]> = [];
+    const groupPattern = /<StackupGroup\b[^>]*>/gi;
+    const stackupXml = xml.slice(stackupStart, stackupEnd);
+    let groupMatch: RegExpExecArray | null;
+    while ((groupMatch = groupPattern.exec(stackupXml)) !== null) {
+      const groupStart = stackupStart + groupMatch.index;
+      const groupEnd = findBlockEnd(
+        xml,
+        'StackupGroup',
+        groupStart,
+        groupStart + groupMatch[0].length,
+      );
+      groupRanges.push([groupStart, groupEnd]);
+    }
+    for (const entry of entries) {
+      entry.groupDepth = groupRanges.filter(
+        ([start, end]) => entry.tagStart > start && entry.tagStart < end,
+      ).length;
+    }
   }
 
   const entryByLayer = new Map(entries.map((entry) => [entry.layerName, entry]));
@@ -546,6 +658,9 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     }
   };
 
+  let appliedScale: number | null = null;
+  let appliedScaleReason: string | null = null;
+
   // Pass 3: thickness unit mismatch detection and rescaling.
   if (!healthyThickness && rawTotalThicknessMm !== null && rawTotalThicknessMm > 0) {
     let globalScale: number | null = null;
@@ -603,12 +718,18 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     }
 
     if (copperOnlyScale !== null) {
+      appliedScale = copperOnlyScale;
+      appliedScaleReason = 'copper-only unit mismatch';
       for (const entry of copperEntries) scaleEntry(entry, copperOnlyScale);
       issues.push({
         code: 'copper-thickness-rescaled',
         message: `Rescaled copper thicknesses for a ${scaleLabel(unit, copperOnlyScale, true)} (x${formatNumber(copperOnlyScale)}).`,
       });
     } else if (globalScale !== null && Math.abs(globalScale - 1) > 1e-9) {
+      appliedScale = globalScale;
+      appliedScaleReason = proportional
+        ? 'proportional fallback to a physically plausible total'
+        : scaleLabel(unit, globalScale, false);
       for (const entry of entries) scaleEntry(entry, globalScale);
       // Rescale an implausible overall/group thickness with the layers;
       // a plausible overallThickness is the reference and stays put.
@@ -707,6 +828,91 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   const dielectricLayerCount = [...layers.values()].filter((layer) =>
     DIELECTRIC_FUNCTIONS.has(layer.finalFunction),
   ).length;
+  if (copperLayerCount >= 4 && dielectricLayerCount === 0 && entries.length > 0) {
+    issues.push({
+      code: 'no-dielectric-layers',
+      message:
+        'No dielectric layers were recognized; dielectric layers may be omitted, misclassified, or use an unrecognized layerFunction.',
+    });
+  }
+
+  const functionCounts: Record<string, number> = {};
+  for (const layer of layers.values()) {
+    const key = layer.layerFunction || '(none)';
+    functionCounts[key] = (functionCounts[key] ?? 0) + 1;
+  }
+  const entryCounts = new Map<string, number>();
+  for (const entry of entries) {
+    entryCounts.set(entry.layerName, (entryCounts.get(entry.layerName) ?? 0) + 1);
+  }
+  const duplicateStackupEntryCount = entries.filter(
+    (entry) => (entryCounts.get(entry.layerName) ?? 0) > 1,
+  ).length;
+  const rawTotalThickness =
+    entries.length > 0
+      ? entries.reduce(
+          (sum, entry) => sum + (entry.thicknessRaw !== null && entry.thicknessRaw > 0 ? entry.thicknessRaw : 0),
+          0,
+        )
+      : null;
+  const medianCopperRawThickness = median(
+    copperEntries
+      .map((entry) => entry.thicknessRaw)
+      .filter((value): value is number => value !== null),
+  );
+  const diagnosticFeatureCounts =
+    !healthyThickness || dielectricLayerCount === 0 || issues.length > 0
+      ? layerFeatureCounts(xml, new Set(entries.map((entry) => entry.layerName)), ignored)
+      : featureCounts;
+  const diagnosticLayers: StackupDiagnosticLayer[] = entries.map((entry, index) => {
+    const layer = layers.get(entry.layerName);
+    const hint = layer ? hintForLayer(layer) : entry.materialType;
+    return {
+      index: index + 1,
+      layerName: entry.layerName,
+      layerFunction: layer?.layerFunction ?? '',
+      finalFunction: layer?.finalFunction ?? '',
+      side: layer?.side ?? '',
+      sequence: entry.sequence,
+      rawThickness: entry.thicknessRaw,
+      rawThicknessMm: thicknessMm(entry),
+      repairedThicknessMm: currentThicknessMm(entry),
+      materialType: entry.materialType,
+      materialCategory: materialCategory(hint),
+      specRefs: entry.specRefs,
+      featureCount: diagnosticFeatureCounts.get(entry.layerName) ?? null,
+      duplicateCount: entryCounts.get(entry.layerName) ?? 1,
+      groupDepth: entry.groupDepth,
+    };
+  });
+  const candidateDefinitions: Array<[string, number]> = [
+    ...(overallPlausible && rawTotalThicknessMm
+      ? [['exact overallThickness ratio', overallThicknessMm / rawTotalThicknessMm] as [string, number]]
+      : []),
+    ['x0.001 (um->mm or mil->inch)', 0.001],
+    ['x0.0254 (mil->mm)', 0.0254],
+    ['x1/25.4 (mm->inch)', 1 / 25.4],
+    ['x0.1', 0.1],
+    ['x1 (as declared)', 1],
+    ['x25.4 (inch->mm)', 25.4],
+    ['x1000 (mm->um)', 1000],
+  ];
+  const scaleCandidates: StackupScaleCandidate[] = candidateDefinitions.map(([label, scale]) => {
+    const totalThicknessMm = rawTotalThicknessMm === null ? null : rawTotalThicknessMm * scale;
+    const candidateMedianCopperMm = medianCopperMm === null ? null : medianCopperMm * scale;
+    return {
+      label,
+      scale,
+      totalThicknessMm,
+      medianCopperMm: candidateMedianCopperMm,
+      plausible:
+        totalThicknessMm !== null &&
+        totalThicknessMm >= 0.1 &&
+        totalThicknessMm <= 12 &&
+        (candidateMedianCopperMm === null ||
+          (candidateMedianCopperMm >= 0.005 && candidateMedianCopperMm <= 0.45)),
+    };
+  });
   const summaryWithoutDiagnostics: Omit<StackupSanitizationSummary, 'diagnosticsText'> = {
     repaired: edits.length > 0,
     issues,
@@ -714,9 +920,26 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     layerCount: layers.size,
     copperLayerCount,
     dielectricLayerCount,
+    stackupEntryCount: entries.length,
+    uniqueStackupLayerCount: entryCounts.size,
+    duplicateStackupEntryCount,
+    functionCounts,
+    overallRawThickness: overallRaw,
+    rawTotalThickness,
     rawTotalThicknessMm,
     repairedTotalThicknessMm,
     overallThicknessMm,
+    rawToOverallRatio:
+      rawTotalThicknessMm !== null && overallThicknessMm
+        ? rawTotalThicknessMm / overallThicknessMm
+        : null,
+    medianCopperRawThickness,
+    medianCopperThicknessMm: medianCopperMm,
+    medianDielectricThicknessMm: medianDielectricMm,
+    appliedScale,
+    appliedScaleReason,
+    scaleCandidates,
+    diagnosticLayers,
   };
   return {
     ...summaryWithoutDiagnostics,

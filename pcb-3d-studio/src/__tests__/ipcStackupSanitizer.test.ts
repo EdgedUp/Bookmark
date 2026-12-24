@@ -241,7 +241,35 @@ describe('ipcStackupSanitizer', () => {
     const result = sanitizeIpc2581Stackup(xml);
     expect(result.diagnosticsText).toContain('<CadHeader units="MILLIMETER">');
     expect(result.diagnosticsText).toContain('4 copper, 3 dielectric');
-    expect(result.diagnosticsText).not.toContain('TOP');
+    expect(result.diagnosticsText).toContain('Stackup entries: 7 (7 unique layer refs');
+    expect(result.diagnosticsText).toContain('Raw/overall ratio: 1000.0000');
+    expect(result.diagnosticsText).toContain('Applied scale: x0.001');
+    expect(result.diagnosticsText).toContain('1 | CONDUCTOR -> CONDUCTOR | TOP | 0 | 35');
     expect(result.diagnosticsText).not.toContain('D1');
+    expect(result.diagnosticLayers).toHaveLength(7);
+    expect(result.scaleCandidates.some((candidate) => candidate.plausible)).toBe(true);
+  });
+
+  it('diagnoses duplicate stackup entries and zero recognized dielectrics', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'TOP', fn: 'CONDUCTOR', side: 'TOP', thickness: 0.035, features: true },
+        { name: 'IN1', fn: 'CONDUCTOR', side: 'INTERNAL', thickness: 0.035, features: true },
+        { name: 'IN2', fn: 'CONDUCTOR', side: 'INTERNAL', thickness: 0.035, features: true },
+        { name: 'BOTTOM', fn: 'CONDUCTOR', side: 'BOTTOM', thickness: 0.035, features: true },
+      ],
+      { overall: 0.14 },
+    ).replace(
+      '</StackupGroup>',
+      '<StackupLayer layerOrGroupRef="IN1" thickness="0.035" sequence="99"/></StackupGroup>',
+    );
+    const result = sanitizeIpc2581Stackup(xml);
+    expect(result.stackupEntryCount).toBe(5);
+    expect(result.uniqueStackupLayerCount).toBe(4);
+    expect(result.duplicateStackupEntryCount).toBe(2);
+    expect(result.functionCounts).toEqual({ CONDUCTOR: 4 });
+    expect(result.issues.map((issue) => issue.code)).toContain('no-dielectric-layers');
+    expect(result.diagnosticsText).toContain('2 duplicate entries');
+    expect(result.diagnosticLayers.filter((layer) => layer.layerName === 'IN1')).toHaveLength(2);
   });
 });

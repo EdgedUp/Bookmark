@@ -153,7 +153,7 @@ export function StackupCrossSection({
         Click any layer to toggle visibility in 3D. Shift-click (or use Isolate) to isolate a single layer.
       </p>
 
-      {stackupSanitization?.repaired && (
+      {stackupSanitization && (stackupSanitization.repaired || stackupSanitization.issues.length > 0) && (
         <div
           id="stackupDiagnosticsBanner"
           className="rounded border border-amber-700/70 bg-amber-950/40 p-2 text-[11px] text-amber-100"
@@ -210,6 +210,70 @@ export function StackupCrossSection({
               Copy Diagnostics
             </button>
           </div>
+          <div className="mt-2 font-mono text-[10px] text-amber-200">
+            Entries: {stackupSanitization.stackupEntryCount} ({stackupSanitization.uniqueStackupLayerCount} unique,{' '}
+            {stackupSanitization.duplicateStackupEntryCount} duplicates) · Raw/overall:{' '}
+            {stackupSanitization.rawToOverallRatio === null
+              ? 'unknown'
+              : stackupSanitization.rawToOverallRatio.toFixed(3)}
+            {' · '}Median Cu raw:{' '}
+            {stackupSanitization.medianCopperRawThickness === null
+              ? 'unknown'
+              : `${stackupSanitization.medianCopperRawThickness} ${stackupSanitization.unit}`}
+            {' · '}Applied scale:{' '}
+            {stackupSanitization.appliedScale === null
+              ? 'none'
+              : `x${stackupSanitization.appliedScale}`}
+          </div>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[10px] font-semibold text-amber-100">
+              Stackup entry debugger
+            </summary>
+            <div className="mt-1 max-h-64 overflow-auto rounded border border-amber-900/70 bg-slate-950/70">
+              <table className="w-full border-collapse text-left font-mono text-[9px] text-slate-200">
+                <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                  <tr>
+                    <th className="px-1 py-1">#</th>
+                    <th className="px-1 py-1">Layer</th>
+                    <th className="px-1 py-1">Function</th>
+                    <th className="px-1 py-1">Side</th>
+                    <th className="px-1 py-1">Raw</th>
+                    <th className="px-1 py-1">Raw mm</th>
+                    <th className="px-1 py-1">Fixed mm</th>
+                    <th className="px-1 py-1">Material</th>
+                    <th className="px-1 py-1">Feat</th>
+                    <th className="px-1 py-1">Dup</th>
+                    <th className="px-1 py-1">Grp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stackupSanitization.diagnosticLayers.map((layer) => (
+                    <tr key={`${layer.index}-${layer.layerName}`} className="border-t border-slate-800/70">
+                      <td className="px-1 py-0.5">{layer.index}</td>
+                      <td className="max-w-[90px] truncate px-1 py-0.5" title={layer.layerName}>{layer.layerName}</td>
+                      <td className="px-1 py-0.5">{layer.layerFunction || '—'}{layer.finalFunction !== layer.layerFunction ? `→${layer.finalFunction}` : ''}</td>
+                      <td className="px-1 py-0.5">{layer.side || '—'}</td>
+                      <td className="px-1 py-0.5">{layer.rawThickness ?? '—'}</td>
+                      <td className="px-1 py-0.5">{layer.rawThicknessMm?.toFixed(4) ?? '—'}</td>
+                      <td className="px-1 py-0.5">{layer.repairedThicknessMm?.toFixed(4) ?? '—'}</td>
+                      <td className="px-1 py-0.5">{layer.materialCategory}</td>
+                      <td className="px-1 py-0.5">{layer.featureCount ?? '—'}</td>
+                      <td className="px-1 py-0.5">{layer.duplicateCount}</td>
+                      <td className="px-1 py-0.5">{layer.groupDepth}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-1 font-mono text-[9px] text-amber-200/90">
+              {stackupSanitization.scaleCandidates.map((candidate) => (
+                <div key={candidate.label}>
+                  {candidate.label}: total {candidate.totalThicknessMm?.toFixed(4) ?? 'unknown'} mm, median Cu{' '}
+                  {candidate.medianCopperMm?.toFixed(4) ?? 'unknown'} mm, plausible {candidate.plausible ? 'yes' : 'no'}
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
       )}
 

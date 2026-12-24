@@ -415,8 +415,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L150:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (734 lines)
-- L331:sanitizeIpc2581Stackup, L728:summarizeStackupSanitization
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (957 lines)
+- L420:sanitizeIpc2581Stackup, L951:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/pluginTypes.ts (91 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -477,7 +477,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L73:copperResistanceOhm, L86:propagationDelayPs, L144:compareNetPair, L162:detectDiffPairs, L198:analyzeSignals, L371:formatResistance, L377:serializeSignalReportCsv
 ### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (332 lines)
 - L28:SignalPathPanel
-### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (371 lines)
+### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (435 lines)
 - L20:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
@@ -625,7 +625,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (399 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (402 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -765,7 +765,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17: parses Altium LDO-PCB.cvg without throwing
 - L24: parses KiCad blind-buried-vias.xml multi-layer stackup
 - L30: converts INCH stackup thickness and parses copper weight and dielectric Er
-### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (248 lines, 14 cases)
+### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (276 lines, 15 cases)
 - L80: ipcStackupSanitizer
 - L81: leaves all bundled healthy samples untouched
 - L97: normalizes vendor dielectric layer functions
@@ -780,6 +780,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L217: fills missing dielectric thicknesses from overallThickness
 - L229: inserts a thickness attribute when dielectric thickness is absent
 - L239: produces a non-proprietary diagnostics summary
+- L253: diagnoses duplicate stackup entries and zero recognized dielectrics
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback

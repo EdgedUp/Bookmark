@@ -384,6 +384,9 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       return copied;
     })()`);
     assert.match(copiedDiagnostics, /non-proprietary summary/);
+    assert.match(copiedDiagnostics, /Stackup entries: 7 \(7 unique layer refs/);
+    assert.match(copiedDiagnostics, /Scale candidates/);
+    assert.match(copiedDiagnostics, /Stackup entries \(layer names redacted\)/);
     assert.doesNotMatch(copiedDiagnostics, /broken-stackup/);
     await evalJs(`document.getElementById('stackupViewRawBtn').click()`);
     await waitFor(`document.getElementById('stackupViewRawBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
