@@ -104,9 +104,19 @@ describe('normalizeIpc2581Compatibility', () => {
       <Location x="1.5" y="1.75"/>
       <StandardPrimitiveRef id ="r20"/>
       </Pad>
+      </Set><Set polarity="POSITIVE" geometry="mh_3581">
+      <NonstandardAttribute name=".tooling_hole" type="BOOLEAN" value="true"/>
+      <NonstandardAttribute name=".drill" type="STRING" value="non_plated"/>
+      <Pad>
+      <Location x="-0.075" y="3.135"/>
+      <StandardPrimitiveRef id ="r20"/>
+      </Pad>
       </Set></LayerFeature></Step></Ecad></IPC-2581>`;
     const result = normalizeIpc2581Compatibility(xml);
     expect(result.xml).toContain('<Hole name="drill1" diameter="0.02" platingStatus="VIA" plusTol="0" minusTol="0" x="1.5" y="1.75"/>');
+    expect(result.xml).toContain('platingStatus="NONPLATED"');
+    expect(result.drillPlated).toBe(1);
+    expect(result.drillNonPlated).toBe(1);
     expect(result.xml.split('\n')).toHaveLength(xml.split('\n').length);
   });
 

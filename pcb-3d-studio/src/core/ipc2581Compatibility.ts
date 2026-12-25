@@ -5,6 +5,8 @@ export interface Ipc2581CompatibilityResult {
   ordinalPinPackages: number;
   ordinalPinsNormalized: number;
   drillPadsRewritten: number;
+  drillPlated: number;
+  drillNonPlated: number;
 }
 
 interface Attr {
@@ -170,13 +172,13 @@ function unitMm(u: string | undefined, fallback: number): number {
  * the primitive's diameter (converted to CadHeader units), preserving line
  * count for diagnostics.
  */
-export function transformDrillPadsToHoles(xml: string): { xml: string; count: number } {
+export function transformDrillPadsToHoles(xml: string): { xml: string; count: number; plated: number; nonPlated: number } {
   const drillLayers = new Set<string>();
   for (const m of xml.matchAll(/<Layer\b[^>]*layerFunction\s*=\s*"DRILL"[^>]*>/gi)) {
     const name = /\bname\s*=\s*"([^"]+)"/.exec(m[0])?.[1];
     if (name) drillLayers.add(name);
   }
-  if (drillLayers.size === 0) return { xml, count: 0 };
+  if (drillLayers.size === 0) return { xml, count: 0, plated: 0, nonPlated: 0 };
   const headerUnit = unitMm(/<CadHeader\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], 1);
   const dictUnit = unitMm(/<DictionaryStandard\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], headerUnit);
   const primDia = new Map<string, number>();
@@ -184,6 +186,8 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     primDia.set(m[1], (parseFloat(m[2]) * dictUnit) / headerUnit);
   }
   let count = 0;
+  let plated = 0;
+  let nonPlated = 0;
   let out = '';
   let cursor = 0;
   const featureRe = /<LayerFeature\b[^>]*\blayerRef\s*=\s*"([^"]+)"[^>]*>/gi;
@@ -195,16 +199,24 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     if (sectionEnd < 0) break;
     const section = xml.slice(sectionStart, sectionEnd);
     if (!section.includes('<Pad')) continue;
-    const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string) => {
+    const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string, offset: number, full: string) => {
       const loc = /<Location\b[^>]*\bx\s*=\s*"([\d.eE+-]+)"[^>]*\by\s*=\s*"([\d.eE+-]+)"/i.exec(inner)
         || /<Location\b[^>]*\by\s*=\s*"([\d.eE+-]+)"[^>]*\bx\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
       const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*"([^"]+)"/i.exec(inner)?.[1];
       const dia = prim ? primDia.get(prim) : undefined;
       if (!loc || !dia) return whole;
       count += 1;
+      // Plating from enclosing Set: .drill="non_plated" / .tooling_hole
+      // marks NPTH; .drill="via" (or unknown) stays plated.
+      const setStart = full.lastIndexOf('<Set', offset);
+      const setContext = setStart >= 0 ? full.slice(setStart, offset) : '';
+      const drillValue = /name\s*=\s*"\.drill"[^>]*value\s*=\s*"([^"]+)"/i.exec(setContext)?.[1]?.toLowerCase();
+      const tooling = /name\s*=\s*"\.tooling_hole"[^>]*value\s*=\s*"true"/i.test(setContext);
+      const isNonPlated = drillValue === 'non_plated' || drillValue === 'nonplated' || tooling;
+      if (isNonPlated) nonPlated += 1; else plated += 1;
       // plusTol/minusTol are required by the converter reader; omitting
       // them fails the whole conversion.
-      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="VIA" plusTol="0" minusTol="0" x="${loc[1]}" y="${loc[2]}"/>`;
+      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${loc[1]}" y="${loc[2]}"/>`;
       const newlines = (whole.match(/\n/g) || []).length;
       return hole + '\n'.repeat(newlines);
     });
@@ -212,9 +224,9 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     cursor = sectionEnd;
     featureRe.lastIndex = sectionEnd;
   }
-  if (count === 0) return { xml, count: 0 };
+  if (count === 0) return { xml, count: 0, plated: 0, nonPlated: 0 };
   out += xml.slice(cursor);
-  return { xml: out, count };
+  return { xml: out, count, plated, nonPlated };
 }
 
 export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581CompatibilityOptions = {}): Ipc2581CompatibilityResult {
@@ -227,6 +239,8 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     ordinalPinPackages: 0,
     ordinalPinsNormalized: 0,
     drillPadsRewritten: drill.count,
+    drillPlated: drill.plated,
+    drillNonPlated: drill.nonPlated,
   };
   if (!xml.includes('<')) return unchanged;
 
@@ -385,5 +399,7 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     ordinalPinPackages,
     ordinalPinsNormalized,
     drillPadsRewritten: drill.count,
+    drillPlated: drill.plated,
+    drillNonPlated: drill.nonPlated,
   };
 }

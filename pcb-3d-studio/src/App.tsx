@@ -312,6 +312,7 @@ export default function App() {
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
   const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
   const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
+  const [drillNonPlated, setDrillNonPlated] = useState(0);
   const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
   useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
@@ -950,6 +951,7 @@ export default function App() {
           // line numbers and, where possible, byte offsets.
           const compat = normalizeIpc2581Compatibility(xmlText);
           setDrillPadsRewritten(compat.drillPadsRewritten);
+          setDrillNonPlated(compat.drillNonPlated);
           const compatibleXmlText = compat.xml;
           const sanitization = sanitizeIpc2581Stackup(compatibleXmlText);
           stackupSanitization = summarizeStackupSanitization(sanitization);
@@ -2669,6 +2671,7 @@ export default function App() {
                   layerCount={state.layers.length}
                   drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
                   drillPadsRewritten={drillPadsRewritten}
+                  drillNonPlated={drillNonPlated}
                   conversion={state.conversion}
                   glbBytes={state.glbBytes}
                   geometryIndex={state.geometryIndex}

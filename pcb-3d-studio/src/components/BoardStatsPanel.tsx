@@ -17,6 +17,7 @@ export interface BoardStatsPanelProps {
   layerCount: number;
   drillHoleCount?: number;
   drillPadsRewritten?: number;
+  drillNonPlated?: number;
   conversion: ConvertResult | null;
   glbBytes: ArrayBuffer | null;
   geometryIndex: GeometryIndex | null;
@@ -44,6 +45,7 @@ export function BoardStatsPanel({
   layerCount,
   drillHoleCount,
   drillPadsRewritten,
+  drillNonPlated,
   conversion,
   glbBytes,
   geometryIndex,
@@ -65,6 +67,7 @@ export function BoardStatsPanel({
   ];
   if (drillHoleCount !== undefined) rows.push(['Drill Holes (parsed)', drillHoleCount.toLocaleString()]);
   if (drillPadsRewritten !== undefined) rows.push(['Drill Holes (rewritten)', drillPadsRewritten.toLocaleString()]);
+  if (drillNonPlated !== undefined) rows.push(['Drill Non-Plated', drillNonPlated.toLocaleString()]);
   if (conversion) rows.push(['Drill Layers (converter)', String(conversion.stats.drills)]);
   if (sizeXMm !== null && sizeYMm !== null) {
     rows.push(['Footprint (X × Y)', `${sizeXMm.toFixed(2)} × ${sizeYMm.toFixed(2)} mm`]);
