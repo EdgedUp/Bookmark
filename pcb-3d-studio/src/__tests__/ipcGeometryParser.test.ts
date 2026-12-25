@@ -28,6 +28,21 @@ describe('ipcGeometryParser', () => {
     expect(geom.netPins.N1).toContain('R1.1');
   });
 
+  it('keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)', () => {
+    const xml = `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="INCH"/>
+      <Layer name="top" layerFunction="SIGNAL" side="TOP"/>
+      <Layer name="top_pads_i" layerFunction="OTHER" side="TOP"/>
+      <Step name="sbc"><LayerFeature layerRef="top_pads_i">
+      <Set net="GND" polarity="POSITIVE" geometry="v254_635r.nsm_type1" padUsage="VIA">
+      <Pad><Xform rotation="0" mirror="false"/><Location x="4.03" y="1.6575"/>
+      <StandardPrimitiveRef id="r25"/></Pad></Set>
+      </LayerFeature></Step></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    const viaPads = geom.pads.filter((p) => p.padUsage === 'VIA');
+    expect(viaPads).toHaveLength(1);
+    expect(viaPads[0].net).toBe('GND');
+  });
+
   it('parses Altium LDO-PCB.cvg PadStacks, arcs, and lines', () => {
     const xml = fs.readFileSync(path.join(samplesDir, 'altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
     const geom = parseIpc2581Geometry(xml);

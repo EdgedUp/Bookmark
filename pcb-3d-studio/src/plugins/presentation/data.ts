@@ -458,6 +458,16 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
   for (const hole of viaHoles) {
     if (hole.net) netViaCounts.set(hole.net, (netViaCounts.get(hole.net) ?? 0) + 1);
   }
+  // padUsage="VIA" pad exporters: one pad per layer per via, dedupe net+XY.
+  const viaPadSeen = new Set<string>();
+  for (const pad of geom?.pads ?? []) {
+    if (!pad.net || (pad.padUsage ?? '').toUpperCase() !== 'VIA') continue;
+    const key = `${pad.net}|${pad.x.toFixed(3)}|${pad.y.toFixed(3)}`;
+    if (viaPadSeen.has(key)) continue;
+    viaPadSeen.add(key);
+    netViaCounts.set(pad.net, (netViaCounts.get(pad.net) ?? 0) + 1);
+  }
+  const viaPadCount = viaPadSeen.size;
   const testPointNets = new Set<string>();
   for (const pin of pins) {
     if (pin.netName && inferComponentKind(pin.refDes) === 'testpoint') testPointNets.add(pin.netName);
@@ -482,7 +492,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
       classes: conn ? [...conn.classes] : classifyNetName(name).classes,
       layers: conn?.layers.length ? [...conn.layers] : byLayer ? [...byLayer.keys()] : [],
       copperLengthMm: conn && conn.traceLengthMm > 0 ? conn.traceLengthMm : traceLength,
-      viaCount: conn?.viaCount ?? netViaCounts.get(name) ?? 0,
+      viaCount: Math.max(conn?.viaCount ?? 0, netViaCounts.get(name) ?? 0),
       hasTestPoint: conn?.hasTestpoint ?? testPointNets.has(name),
     };
   }).sort((a, b) => b.pinCount - a.pinCount || natural(a.name, b.name));
@@ -702,7 +712,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     uniquePackages: new Set(populated.map((c) => c.packageName).filter(Boolean)).size,
     nets: nets.length,
     pins: pins.length > 0 ? pins.length : nets.reduce((acc, n) => acc + n.pinCount, 0),
-    vias: viaHoles.length,
+    vias: viaHoles.length + viaPadCount,
     holes: holes.length,
     pads: geom?.pads.length ?? 0,
     traces: geom?.traces.length ?? 0,

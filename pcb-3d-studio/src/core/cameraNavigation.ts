@@ -1,20 +1,28 @@
 /**
- * Robust camera navigation over the vendored viewer's public camera API.
+ * Standard camera navigation over the vendored viewer's public camera API.
  *
- * Why not the built-in OrbitControls alone: it clamps polar angle to
- * [0, π], so vertical drag stops dead at the top/bottom poles ("camera
- * gets locked"), pans in the board plane rather than screen space, and
- * zoom-to-cursor can walk the orbit target far off the board. This module
- * keeps an *unwrapped* azimuth/polar pair, so rotation continues smoothly
- * over the top and underneath; pans in screen space with the target
- * clamped near the board; zooms toward the cursor; and supports keyboard
- * orbit/pan/roll, pinch, double-click home, and a reset button.
+ * Controls (no inertia, no damping, zero motion after release):
+ * left-drag orbits a full 360° in azimuth and polar (over the top and
+ * underneath, never clamped), right/middle-drag (or Shift+left-drag) pans
+ * in screen space, wheel zooms toward the cursor, one finger orbits and
+ * two fingers pinch-zoom/pan on touch. The pose is applied synchronously
+ * from the pointer position on every move, so tracking is 1:1 and the
+ * camera stops the instant the pointer stops.
  *
- * Pure math is exported for unit tests; `attachCameraNavigation` wires DOM
- * pointer/wheel/keyboard events on the viewport container in the capture
- * phase. Plain clicks pass through untouched so picking/selection in the
- * viewer keeps working — takeover only begins after a drag threshold, at
- * which point the pre-drag pose is restored before applying our delta.
+ * Why intercept everything in the capture phase: the vendored viewer runs
+ * three.js OrbitControls with damping enabled on its canvas. The previous
+ * implementation let OrbitControls see the first few pixels of a drag
+ * (accumulating damped spherical delta), then took over and swallowed
+ * pointerup in capture — so OrbitControls never left its drag state and
+ * kept rotating on plain hover after release, while its damping residue
+ * fought the re-asserted pose. That was the post-release glitch. Now
+ * OrbitControls never receives pointer/wheel input at all: every drag
+ * event is stopped in capture before it reaches the canvas, and a plain
+ * click is forwarded to the viewer as a synthetic press/release via
+ * `host.pickAt` so picking/selection still works. Hover (no buttons)
+ * passes through untouched.
+ *
+ * Pure math is exported for unit tests.
  */
 
 export type Vec3 = [number, number, number];
@@ -187,10 +195,32 @@ export interface CameraNavigationHost {
   /** Home/reset view (frame board). */
   resetView(): void;
   isLoaded(): boolean;
+  /**
+   * Forward a plain click (press+release with minimal travel) to the
+   * viewer's picker. Called on pointerup after restoring the pre-click
+   * pose, so selection happens exactly where the user clicked.
+   */
+  pickAt?(clientX: number, clientY: number, pointerId: number, pointerType: string): void;
 }
 
 export interface CameraNavigationOptions {
-  dragThresholdPx?: number;
+  /** Max pointer travel (px) that still counts as a click for picking. */
+  clickSlopPx?: number;
+}
+
+/** Marker set on synthetic pick events so capture handlers ignore them. */
+export const SYNTHETIC_PICK_EVENT = '__pcbSyntheticPick';
+
+interface DragState {
+  pointerId: number;
+  pointerType: string;
+  button: number;
+  mode: 'rotate' | 'pan';
+  startX: number;
+  startY: number;
+  startPose: CameraPose;
+  startOrbit: SphericalOrbit;
+  movedPx: number;
 }
 
 /**
@@ -202,91 +232,117 @@ export function attachCameraNavigation(
   host: CameraNavigationHost,
   options: CameraNavigationOptions = {},
 ): () => void {
-  const threshold = options.dragThresholdPx ?? 4;
-  interface DragState {
-    pointerId: number;
-    button: number;
-    mode: 'rotate' | 'pan';
-    startX: number;
-    startY: number;
-    startPose: CameraPose;
-    startOrbit: SphericalOrbit;
-    active: boolean;
-    shiftKey: boolean;
-  }
+  const clickSlop = options.clickSlopPx ?? 4;
   let drag: DragState | null = null;
   const pointers = new Map<number, { x: number; y: number }>();
+  /** Pointers left over after a pinch ends; ignored until they lift. */
+  const ignored = new Set<number>();
   let pinch: { distance: number; center: { x: number; y: number }; pose: CameraPose } | null = null;
-  let enforceTimer = 0;
+  // Unwrapped orbit of the last pose we set, so keyboard orbit continues
+  // past a pole instead of reversing (a pose alone only gives polar in
+  // [0, π]). Validated against the live pose before reuse.
+  let lastOrbit: { orbit: SphericalOrbit; pose: CameraPose } | null = null;
+  const cachedOrbit = (pose: CameraPose): SphericalOrbit | undefined => {
+    if (!lastOrbit) return undefined;
+    const close = (a: Vec3, b: Vec3) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+    return close(pose.position, lastOrbit.pose.position) && close(pose.target, lastOrbit.pose.target)
+      ? lastOrbit.orbit
+      : undefined;
+  };
 
   const rect = () => element.getBoundingClientRect();
   const isInteractiveTarget = (event: Event): boolean => {
     const target = event.target as HTMLElement | null;
-    return Boolean(target?.closest?.('button, input, select, textarea, a, [data-camera-nav-ignore]'));
+    return Boolean(target?.closest?.(
+      'button, input, select, textarea, a, [data-camera-nav-ignore], [data-annotation-widget]',
+    ));
+  };
+  const isSyntheticPick = (event: Event): boolean =>
+    Boolean((event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT]);
+  const capture = (pointerId: number) => {
+    try { element.setPointerCapture(pointerId); } catch { /* synthetic/inactive pointer */ }
+  };
+  const release = (pointerId: number) => {
+    try {
+      if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
+    } catch { /* already released */ }
+  };
+  const stop = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
   };
 
-  /** Kill OrbitControls damping residue after takeover by re-asserting pose. */
-  const enforcePose = (pose: CameraPose) => {
-    cancelAnimationFrame(enforceTimer);
-    let frames = 0;
-    const step = () => {
+  const applyDrag = (state: DragState, clientX: number, clientY: number) => {
+    const dx = clientX - state.startX;
+    const dy = clientY - state.startY;
+    state.movedPx = Math.max(state.movedPx, Math.hypot(dx, dy));
+    const r = rect();
+    if (state.mode === 'pan') {
+      const pose = panPose(state.startPose, dx, dy, r.height, host.getBounds());
       host.setPose(pose);
-      if (++frames < 12) enforceTimer = requestAnimationFrame(step);
-    };
-    enforceTimer = requestAnimationFrame(step);
+      lastOrbit = { orbit: state.startOrbit, pose };
+    } else {
+      const rotated = rotateOrbit(state.startPose, dx, dy, r.height, state.startOrbit);
+      host.setPose(rotated.pose);
+      lastOrbit = { orbit: rotated.orbit, pose: rotated.pose };
+    }
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (!host.isLoaded() || isInteractiveTarget(event)) return;
+    if (isSyntheticPick(event) || !host.isLoaded() || isInteractiveTarget(event)) return;
+    if (event.pointerType === 'mouse' && event.button > 2) return;
     element.focus({ preventScroll: true });
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    capture(event.pointerId);
+    stop(event);
     if (pointers.size === 2) {
+      // Second finger: switch to pinch from the current pose, no jump.
       const [a, b] = [...pointers.values()];
       const pose = host.getPose();
       if (pose) {
         pinch = {
-          distance: Math.hypot(a.x - b.x, a.y - b.y),
+          distance: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1),
           center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
           pose,
         };
       }
       drag = null;
-      event.preventDefault();
-      event.stopPropagation();
+      return;
+    }
+    if (pointers.size > 2 || drag) {
+      ignored.add(event.pointerId);
       return;
     }
     const pose = host.getPose();
     if (!pose) return;
-    const pan = event.button === 1 || event.button === 2 || event.shiftKey;
+    const pan = event.button === 1 || event.button === 2 ||
+      (event.button === 0 && event.shiftKey && event.pointerType === 'mouse');
     drag = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       button: event.button,
       mode: pan ? 'pan' : 'rotate',
       startX: event.clientX,
       startY: event.clientY,
       startPose: pose,
       startOrbit: orbitFromPose(pose),
-      active: pan, // pan takes over immediately; rotate waits for threshold so clicks pick
-      shiftKey: event.shiftKey,
+      movedPx: 0,
     };
-    if (pan) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (isSyntheticPick(event)) return;
     if (pointers.has(event.pointerId)) {
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
     if (pinch && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
-      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const distance = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
       const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const r = rect();
       let pose = zoomPose(
         pinch.pose,
-        pinch.distance / Math.max(distance, 1),
+        pinch.distance / distance,
         {
           x: ((center.x - r.left) / Math.max(r.width, 1)) * 2 - 1,
           y: -(((center.y - r.top) / Math.max(r.height, 1)) * 2 - 1),
@@ -296,48 +352,62 @@ export function attachCameraNavigation(
       );
       pose = panPose(pose, center.x - pinch.center.x, center.y - pinch.center.y, r.height, host.getBounds());
       host.setPose(pose);
-      event.preventDefault();
-      event.stopPropagation();
+      stop(event);
+      return;
+    }
+    if (drag && event.pointerId === drag.pointerId) {
+      applyDrag(drag, event.clientX, event.clientY);
+      stop(event);
+      return;
+    }
+    // No active drag: hover passes through to the viewer for highlighting.
+    // A move with buttons held that we did not start (e.g. pressed on a
+    // widget) is left alone too.
+  };
+
+  const endPointer = (event: PointerEvent, cancelled: boolean) => {
+    if (isSyntheticPick(event)) return;
+    const wasPinching = pinch !== null;
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (wasPinching) {
+      // Remaining finger must not resume orbiting mid-gesture (jump).
+      for (const id of pointers.keys()) ignored.add(id);
+    }
+    if (ignored.delete(event.pointerId)) {
+      release(event.pointerId);
+      stop(event);
       return;
     }
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!drag.active) {
-      if (Math.hypot(dx, dy) < threshold) return;
-      drag.active = true;
-      // Undo the few pixels of built-in orbit before takeover.
-      host.setPose(drag.startPose);
+    const state = drag;
+    drag = null;
+    release(event.pointerId);
+    stop(event);
+    if (!cancelled && state.button === 0 && state.mode === 'rotate' &&
+        state.movedPx <= clickSlop &&
+        Math.hypot(event.clientX - state.startX, event.clientY - state.startY) <= clickSlop) {
+      // Plain click: undo the sub-slop rotation, then pick exactly here.
+      host.setPose(state.startPose);
+      host.pickAt?.(event.clientX, event.clientY, event.pointerId, event.pointerType);
+      return;
     }
-    const r = rect();
-    const pose = drag.mode === 'pan'
-      ? panPose(drag.startPose, dx, dy, r.height, host.getBounds())
-      : rotateOrbit(drag.startPose, dx, dy, r.height, drag.startOrbit).pose;
-    host.setPose(pose);
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
-  const endPointer = (event: PointerEvent) => {
-    pointers.delete(event.pointerId);
-    if (pointers.size < 2) pinch = null;
-    if (drag && event.pointerId === drag.pointerId) {
-      if (drag.active) {
-        const pose = host.getPose();
-        if (pose) enforcePose(pose);
-        event.preventDefault();
-        event.stopPropagation();
-      }
-      drag = null;
+    if (!cancelled) {
+      // Land exactly on the release point; nothing moves after this.
+      applyDrag(state, event.clientX, event.clientY);
     }
   };
+  const onPointerUp = (event: PointerEvent) => endPointer(event, false);
+  const onPointerCancel = (event: PointerEvent) => endPointer(event, true);
 
   const onWheel = (event: WheelEvent) => {
     if (!host.isLoaded() || isInteractiveTarget(event)) return;
     const pose = host.getPose();
     if (!pose) return;
     const r = rect();
-    const factor = Math.exp(Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 240) * 0.0016);
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? r.height : 1;
+    const delta = Math.max(-240, Math.min(240, event.deltaY * unit));
+    const factor = Math.exp(delta * 0.0011);
     host.setPose(zoomPose(
       pose,
       factor,
@@ -348,19 +418,11 @@ export function attachCameraNavigation(
       host.getBounds(),
       r.width / Math.max(r.height, 1),
     ));
-    event.preventDefault();
-    event.stopPropagation();
+    stop(event);
   };
 
   const onContextMenu = (event: Event) => {
     if (host.isLoaded() && !isInteractiveTarget(event)) event.preventDefault();
-  };
-
-  const onDoubleClick = (event: MouseEvent) => {
-    if (!host.isLoaded() || isInteractiveTarget(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    host.resetView();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -372,16 +434,26 @@ export function attachCameraNavigation(
     const step = event.shiftKey ? 90 : 36;
     const key = event.key.toLowerCase();
     let next: CameraPose | null = null;
-    if (event.key === 'ArrowLeft') next = rotateOrbit(pose, step, 0, r.height).pose;
-    else if (event.key === 'ArrowRight') next = rotateOrbit(pose, -step, 0, r.height).pose;
-    else if (event.key === 'ArrowUp') next = rotateOrbit(pose, 0, step, r.height).pose;
-    else if (event.key === 'ArrowDown') next = rotateOrbit(pose, 0, -step, r.height).pose;
+    const orbit = cachedOrbit(pose);
+    const keyRotate = (dx: number, dy: number): CameraPose => {
+      const rotated = rotateOrbit(pose, dx, dy, r.height, orbit);
+      lastOrbit = { orbit: rotated.orbit, pose: rotated.pose };
+      return rotated.pose;
+    };
+    if (event.key === 'ArrowLeft') next = keyRotate(step, 0);
+    else if (event.key === 'ArrowRight') next = keyRotate(-step, 0);
+    else if (event.key === 'ArrowUp') next = keyRotate(0, step);
+    else if (event.key === 'ArrowDown') next = keyRotate(0, -step);
     else if (key === 'a') next = panPose(pose, step, 0, r.height, host.getBounds());
     else if (key === 'd') next = panPose(pose, -step, 0, r.height, host.getBounds());
     else if (key === 'w') next = panPose(pose, 0, step, r.height, host.getBounds());
     else if (key === 's') next = panPose(pose, 0, -step, r.height, host.getBounds());
-    else if (key === 'q') next = rollPose(pose, Math.PI / 24);
-    else if (key === 'e') next = rollPose(pose, -Math.PI / 24);
+    else if (key === 'q' || key === 'e') {
+      const base = orbit ?? orbitFromPose(pose);
+      const rolledOrbit = { ...base, azimuth: base.azimuth + (key === 'q' ? Math.PI / 24 : -Math.PI / 24) };
+      next = poseFromOrbit(pose.target, rolledOrbit);
+      lastOrbit = { orbit: rolledOrbit, pose: next };
+    }
     else if (key === '+' || key === '=') next = zoomPose(pose, 0.85, { x: 0, y: 0 }, host.getBounds());
     else if (key === '-' || key === '_') next = zoomPose(pose, 1.18, { x: 0, y: 0 }, host.getBounds());
     else if (event.key === 'Home') {
@@ -392,39 +464,36 @@ export function attachCameraNavigation(
     if (next) {
       event.preventDefault();
       host.setPose(next);
-      enforcePose(next);
     }
   };
 
   const onBlur = () => {
     pointers.clear();
+    ignored.clear();
     drag = null;
     pinch = null;
   };
 
   element.addEventListener('pointerdown', onPointerDown, true);
   element.addEventListener('pointermove', onPointerMove, true);
-  element.addEventListener('pointerup', endPointer, true);
-  element.addEventListener('pointercancel', endPointer, true);
+  element.addEventListener('pointerup', onPointerUp, true);
+  element.addEventListener('pointercancel', onPointerCancel, true);
   element.addEventListener('wheel', onWheel, { capture: true, passive: false });
   element.addEventListener('contextmenu', onContextMenu, true);
-  element.addEventListener('dblclick', onDoubleClick, true);
   element.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('blur', onBlur);
   return () => {
-    cancelAnimationFrame(enforceTimer);
     element.removeEventListener('pointerdown', onPointerDown, true);
     element.removeEventListener('pointermove', onPointerMove, true);
-    element.removeEventListener('pointerup', endPointer, true);
-    element.removeEventListener('pointercancel', endPointer, true);
+    element.removeEventListener('pointerup', onPointerUp, true);
+    element.removeEventListener('pointercancel', onPointerCancel, true);
     element.removeEventListener('wheel', onWheel, true);
     element.removeEventListener('contextmenu', onContextMenu, true);
-    element.removeEventListener('dblclick', onDoubleClick, true);
     element.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('blur', onBlur);
   };
 }
 
 export const CAMERA_NAV_HELP =
-  'Drag: rotate (over the top/underneath too) · Right/middle-drag or Shift+drag: pan · ' +
-  'Wheel: zoom to cursor · Double-click / Home: reset view · Arrows: orbit · WASD: pan · Q/E: roll · +/-: zoom';
+  'Left-drag: rotate (full 360°, over the top/underneath) · Right/middle-drag or Shift+drag: pan · ' +
+  'Wheel: zoom to cursor · Click: select · Home / Reset view: frame board · Arrows: orbit · WASD: pan · Q/E: roll · +/-: zoom';

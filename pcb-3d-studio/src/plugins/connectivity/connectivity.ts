@@ -504,6 +504,16 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     if (plating.includes('VIA') || plating === 'PLATED') info.vias += 1;
     attach(h.net, h.x, h.y);
   }
+  // Exporters that emit vias as padUsage="VIA" pads (one per layer, no
+  // Hole/PadStack): count each net+XY once.
+  const viaPadSeen = new Set<string>();
+  for (const p of geom.pads) {
+    if (!p.net || (p.padUsage ?? '').toUpperCase() !== 'VIA') continue;
+    const key = `${p.net}|${p.x.toFixed(3)}|${p.y.toFixed(3)}`;
+    if (viaPadSeen.has(key)) continue;
+    viaPadSeen.add(key);
+    get(p.net).vias += 1;
+  }
   for (const [net, info] of byNet) {
     const uf = ufs.get(net);
     const set = anchors.get(net);
@@ -1160,6 +1170,15 @@ function computeIntegrityChecks(
       evidence: [{ kind: 'netlist', label: `${a.unconnectedPinIds.length} pins lack a net assignment`, confidence: 'proven' }],
     });
   }
+  const anyViasParsed = graph.nets.some((n) => n.viaCount > 0);
+  if (!anyViasParsed && graph.sources.geometry && graph.nets.some((n) => n.fanout >= 10)) {
+    add({
+      code: 'via-data-unparsed', severity: 'info', confidence: 'heuristic',
+      title: 'No via-to-net assignments were parsed from this export',
+      detail: 'Zero vias were attributed to any net, which almost certainly means this exporter\'s via/padstack structure was not recognized — not that the board has no vias. Per-rail via warnings are suppressed until via data parses.',
+      evidence: [{ kind: 'geometry', label: 'viaCount = 0 for every net', confidence: 'heuristic' }],
+    });
+  }
   for (const net of graph.nets) {
     if (net.fanout >= 2 && net.physicalIslands !== null && net.physicalIslands > 1) {
       add({
@@ -1169,7 +1188,7 @@ function computeIntegrityChecks(
         evidence: [{ kind: 'geometry', label: `${net.segmentCount} segments, ${net.padCount} pads, ${net.viaCount} vias`, confidence: 'likely' }],
       });
     }
-    if ((net.netClass === 'power' || net.netClass === 'ground') && net.fanout >= 10 && net.viaCount === 0 && graph.sources.geometry) {
+    if (anyViasParsed && (net.netClass === 'power' || net.netClass === 'ground') && net.fanout >= 10 && net.viaCount === 0 && graph.sources.geometry) {
       add({
         code: 'power-via-count', severity: 'warning', confidence: 'heuristic', netId: net.id, netName: net.name,
         title: `${net.name}: ${net.fanout} pins but no vias found`,

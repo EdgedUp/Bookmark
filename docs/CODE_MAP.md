@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2611 lines)
-- L224:App
+### pcb-3d-studio/src/App.tsx (2641 lines)
+- L225:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -406,9 +406,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
-### pcb-3d-studio/src/core/cameraNavigation.ts (431 lines)
-- L54:orbitFromPose, L64:poseFromOrbit, L77:rotateOrbit, L94:cameraBasis, L103:boardDiagonal, L108:clampTargetToBoard, L120:panPose
-- L142:zoomPose, L174:rollPose, L200:attachCameraNavigation, L428:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/cameraNavigation.ts (500 lines)
+- L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L102:cameraBasis, L111:boardDiagonal, L116:clampTargetToBoard, L128:panPose
+- L150:zoomPose, L182:rollPose, L212:SYNTHETIC_PICK_EVENT, L230:attachCameraNavigation, L497:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1195 lines)
 - L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L928:planRepairTransforms, L964:presetRepairSelection, L972:presetFindingSelection
 - L977:filterConformanceFindings, L1029:applyConformanceRepairs, L1099:conformanceExportFileNames, L1113:serializeConformanceAudit
@@ -705,7 +705,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (611 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (651 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -787,13 +787,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (90 lines, 6 cases)
-- L15: camera navigation math
-- L16: rotates past the top pole without locking (unwrapped polar)
-- L36: rotates past the bottom pole and azimuth is unrestricted
-- L45: pans in screen space and clamps the target near the board
-- L58: zooms toward the cursor and clamps distance
-- L84: pose/orbit round-trips
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (213 lines, 12 cases)
+- L16: camera navigation math
+- L17: rotates past the top pole without locking (unwrapped polar)
+- L37: rotates past the bottom pole and azimuth is unrestricted
+- L46: pans in screen space and clamps the target near the board
+- L59: zooms toward the cursor and clamps distance
+- L85: pose/orbit round-trips
+- L93: attachCameraNavigation (standard controls, no drift)
+- L140: rotates full revolutions in both axes with no clamp and returns to start
+- L148: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L168: plain click restores the pose and forwards a pick
+- L179: right-drag pans, wheel zooms, double-click does not reset
+- L198: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches

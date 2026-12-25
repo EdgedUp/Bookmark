@@ -61,6 +61,7 @@ import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryInde
 import {
   attachCameraNavigation,
   CAMERA_NAV_HELP,
+  SYNTHETIC_PICK_EVENT,
   type CameraPose,
 } from './core/cameraNavigation';
 import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
@@ -237,6 +238,35 @@ export default function App() {
         else viewerRef.current?.frame();
       },
       isLoaded: () => Boolean(viewerRef.current?.loaded),
+      pickAt: (clientX, clientY, pointerId, pointerType) => {
+        // Camera navigation intercepts real pointer input in capture so the
+        // vendored OrbitControls (damping) never sees it; forward a plain
+        // click to the viewer's canvas so its picker selects as usual.
+        const canvas = viewerRef.current?.shadowRoot?.querySelector('canvas');
+        if (!canvas) return;
+        const fire = (type: string, buttons: number) => {
+          const event = new PointerEvent(type, {
+            bubbles: true, composed: true, cancelable: true,
+            pointerId, pointerType, button: 0, buttons, clientX, clientY,
+            isPrimary: true,
+          });
+          (event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT] = true;
+          canvas.dispatchEvent(event);
+        };
+        // OrbitControls calls setPointerCapture on press; a synthetic press
+        // has no active pointer to capture, so neutralise it synchronously.
+        const originalCapture = canvas.setPointerCapture;
+        const originalRelease = canvas.releasePointerCapture;
+        canvas.setPointerCapture = () => {};
+        canvas.releasePointerCapture = () => {};
+        try {
+          fire('pointerdown', 1);
+          fire('pointerup', 0);
+        } finally {
+          canvas.setPointerCapture = originalCapture;
+          canvas.releasePointerCapture = originalRelease;
+        }
+      },
     });
   }, []);
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
@@ -1989,7 +2019,7 @@ export default function App() {
                 className="hidden max-w-md rounded-md border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-[10px] leading-tight text-slate-300 backdrop-blur lg:block"
                 title={CAMERA_NAV_HELP}
               >
-                Drag rotate · Right-drag pan · Wheel zoom · Double-click reset
+                Left-drag rotate · Right-drag pan · Wheel zoom · Click select
               </span>
               <button
                 type="button"

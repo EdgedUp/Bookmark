@@ -555,9 +555,17 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       };
       // Drag down far enough to rotate over the top and underneath.
       fire('pointerdown', cx, cy);
-      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy + i * 55);
-      fire('pointerup', cx, cy + 550);
-      await sleep(350);
+      const midDrag = [];
+      for (let i = 1; i <= 10; i++) {
+        fire('pointermove', cx + i * 20, cy + i * 55);
+        midDrag.push(viewer.getCameraState().position);
+      }
+      fire('pointerup', cx + 200, cy + 550);
+      const atRelease = viewer.getCameraState();
+      // No drift/inertia: hover moves after release must not rotate.
+      for (let i = 1; i <= 5; i++) fire('pointermove', cx + i * 60, cy - i * 30);
+      await sleep(600);
+      const afterRelease = viewer.getCameraState();
       const under = viewer.getCameraState();
       // Keep rotating: pose must keep changing (no pole lock).
       fire('pointerdown', cx, cy);
@@ -570,8 +578,30 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       fire('pointerdown', cx, cy, 2);
       for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 30, cy + i * 10, 2);
       fire('pointerup', cx + 300, cy + 100, 2);
-      await sleep(350);
+      const panAtRelease = viewer.getCameraState();
+      await sleep(600);
+      const panAfterRelease = viewer.getCameraState();
       const panned = viewer.getCameraState();
+      // Wheel zoom: immediate, and stops when the wheel stops.
+      const distOf = (p) => Math.hypot(p.position[0] - p.target[0], p.position[1] - p.target[1], p.position[2] - p.target[2]);
+      const distBeforeWheel = distOf(viewer.getCameraState());
+      section.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, cancelable: true, deltaY: -240, clientX: cx, clientY: cy,
+      }));
+      const wheelAtRelease = viewer.getCameraState();
+      await sleep(600);
+      const wheelAfterRelease = viewer.getCameraState();
+      const distAfterWheel = distOf(wheelAfterRelease);
+      // Plain click still picks (bui-select fires) without moving the camera.
+      let selectEvents = 0;
+      const onSelect = () => { selectEvents++; };
+      viewer.addEventListener('bui-select', onSelect);
+      const beforeClick = viewer.getCameraState();
+      fire('pointerdown', cx, cy);
+      fire('pointerup', cx + 1, cy + 1);
+      await sleep(100);
+      viewer.removeEventListener('bui-select', onSelect);
+      const afterClick = viewer.getCameraState();
       const bounds = viewer.getBoardBounds();
       // Keyboard orbit after focusing the viewport.
       section.focus();
@@ -583,7 +613,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       document.getElementById('cameraResetBtn').click();
       await sleep(600);
       const reset = viewer.getCameraState();
-      return { start, under, further, beforePan, panned, bounds, beforeKey, afterKey, reset,
+      return { start, under, further, beforePan, panned, bounds, beforeKey, afterKey, reset, midDrag, atRelease, afterRelease, panAtRelease, panAfterRelease, wheelAtRelease, wheelAfterRelease, distBeforeWheel, distAfterWheel, selectEvents, beforeClick, afterClick,
         resetBtn: Boolean(document.getElementById('cameraResetBtn')) };
     })()`);
     assert.ok(camera.resetBtn, 'camera reset button present');
@@ -601,6 +631,16 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       'pan target clamped near board');
     assert.notDeepEqual(camera.afterKey.position, camera.beforeKey.position, 'keyboard orbits');
     assert.ok(camera.reset.position[1] > camera.reset.target[1], 'reset recovers above-board view');
+    // Continuous motion through the drag, zero motion after release.
+    for (let i = 1; i < camera.midDrag.length; i++) {
+      assert.notDeepEqual(camera.midDrag[i], camera.midDrag[i - 1], `drag step ${i} moved camera`);
+    }
+    assert.deepEqual(camera.afterRelease, camera.atRelease, 'no rotate drift 600ms after release + hover');
+    assert.deepEqual(camera.panAfterRelease, camera.panAtRelease, 'no pan drift 600ms after release');
+    assert.deepEqual(camera.wheelAfterRelease, camera.wheelAtRelease, 'no zoom drift 600ms after wheel');
+    assert.ok(camera.distAfterWheel < camera.distBeforeWheel, 'wheel zooms in');
+    assert.ok(camera.selectEvents >= 1, 'plain click still picks (bui-select fired)');
+    assert.deepEqual(camera.afterClick, camera.beforeClick, 'click does not move camera');
 
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {

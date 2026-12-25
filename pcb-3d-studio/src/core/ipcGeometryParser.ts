@@ -379,7 +379,11 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       if (inPadStackNet !== null) {
         padStackLayerPads.push(entry);
       }
-      if (!targetLayer || conductorSet.has(targetLayer)) {
+      // Some exporters (e.g. Cadence) emit vias as Pad features with
+      // padUsage="VIA" on dedicated pad layers (top_pads_i, ...) with no
+      // Hole/PadStack at all — keep those pads even off conductor layers
+      // so via-to-net attribution survives.
+      if (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA') {
         pads.push(entry);
       }
       if (net && padCompRef) {
