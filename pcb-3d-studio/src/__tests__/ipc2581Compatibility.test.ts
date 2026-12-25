@@ -95,6 +95,21 @@ describe('normalizeIpc2581Compatibility', () => {
     expect(result.xml.length).toBeLessThanOrEqual(xml.length + 3);
   });
 
+  it('rewrites drill-layer Pads to Hole for the converter', () => {
+    const xml = `<IPC-2581><Ecad><CadHeader units="INCH"/>
+      <DictionaryStandard units="INCH"><EntryStandard id="r20"><Circle diameter="0.02"/></EntryStandard></DictionaryStandard>
+      <Layer name="d_1_28" layerFunction="DRILL"><Span fromLayer="top" toLayer="bot"/></Layer>
+      <Step><LayerFeature layerRef="d_1_28"><Set net="GND" padUsage="VIA">
+      <Pad>
+      <Location x="1.5" y="1.75"/>
+      <StandardPrimitiveRef id="r20"/>
+      </Pad>
+      </Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.xml).toContain('<Hole name="drill" diameter="0.02" platingStatus="VIA" x="1.5" y="1.75"/>');
+    expect(result.xml.split('\n')).toHaveLength(xml.split('\n').length);
+  });
+
   it('ignores PinRef-looking text inside comments', () => {
     const xml = `<!-- <pinref Pin="1" ComponentRef="R269"/> -->${board(
       '<Pin number="1"/>',
