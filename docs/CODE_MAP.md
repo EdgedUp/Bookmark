@@ -567,7 +567,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (406 lines)
+### pcb-3d-studio/src/state/viewerStore.ts (411 lines)
 - L214:DEFAULT_APPEARANCE, L223:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
 - L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
