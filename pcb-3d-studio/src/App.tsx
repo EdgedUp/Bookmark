@@ -1981,7 +1981,8 @@ export default function App() {
       setTimeout(() => useViewerStore.getState().setModelsShown(true), 300);
     }
     showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
-    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: 'Re-resolving model sources…', ok: null });
+    for (const id of ids) modelOutcomesRef.current.delete(id);
+    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Mapping ${mapping.scope} → model ${mapping.modelId}. Re-resolving…`, ok: null });
     const checkIds = ids;
     setTimeout(() => {
       const outcomes = checkIds.map((id) => modelOutcomesRef.current.get(id)).filter(Boolean);
@@ -1993,12 +1994,12 @@ export default function App() {
         setSwapStatus({
           title: `Model swap FAILED: ${mapping.match}`,
           detail: fallback
-            ? `Fell back to ${fallback.kind}. Reason: ${fallback.detail ?? 'vault source did not resolve this component — check mapping scope/match, model file validity, and source preference.'}`
+            ? `Fell back to ${fallback.kind}. Vault mapping ${mapping.scope}:${mapping.match} → ${mapping.modelId} did not win. Outcome detail: ${fallback.detail ?? 'none'}`
             : 'No model outcome recorded — viewer did not re-resolve. Try Auto-center + fit, or check Models tab diagnostics.',
           ok: false,
         });
       }
-    }, 6000);
+    }, 12000);
   }, [showToast, vaultSnapshot.mappings]);
 
   const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
