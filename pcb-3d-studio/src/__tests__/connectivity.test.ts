@@ -1,0 +1,437 @@
+import { describe, expect, it } from 'vitest';
+import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
+import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
+import {
+  allLayers, articulationPoints, buildConnectivity, buildConnectivityMemo,
+  classifyNetName, commonNets, filterNets, findAlternatePaths, findPath,
+  findShortCandidates, formatPathReport, inferComponentKind, layoutNeighborhood,
+  neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
+  serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
+  serializeNetlistCsv, serializePinNetCsv,
+  type ConnectivityInput,
+} from '../plugins/connectivity/connectivity';
+
+function bom(refDes: string, partNumber = 'PART-1', packageName = 'QFN-32'): BomRow {
+  return {
+    id: `comp/${refDes}`, refDes, partNumber, packageName, side: 'TOP', mount: 'SMT',
+    populate: 'YES', pinCount: 0, nets: [], attributes: {}, extras: {}, matchedExternal: false,
+  };
+}
+function pin(refDes: string, number: string, netName: string | null, name = ''): PinSummary {
+  return {
+    id: `pin/${refDes}.${number}`, number, name, componentId: `comp/${refDes}`, refDes,
+    netId: netName ? `net/${netName}` : null, netName,
+  };
+}
+function net(name: string, pinCount = 0): NetSummary {
+  return { id: `net/${name}`, name, pinCount };
+}
+
+function sampleInput(): ConnectivityInput {
+  const pins: PinSummary[] = [
+    pin('U1', '1', 'GND'), pin('U1', '2', '3V3'), pin('U1', '3', 'USB_P'), pin('U1', '4', 'USB_N'),
+    pin('U1', '5', 'CLK_25M'), pin('U1', '6', 'NRST'), pin('U1', '7', 'DATA0'), pin('U1', '8', 'DATA1'),
+    pin('U1', '9', 'DATA2'), pin('U1', '10', 'DATA3'), pin('U1', '11', null), pin('U1', '12', 'NC'),
+    pin('U2', '1', 'GND'), pin('U2', '2', '3V3'), pin('U2', '3', 'DATA0'), pin('U2', '4', 'DATA1'),
+    pin('U2', '5', 'DATA2'), pin('U2', '6', 'DATA3'), pin('U2', '7', 'SIG_A'),
+    pin('J1', '1', 'USB_P'), pin('J1', '2', 'USB_N'), pin('J1', '3', 'GND'), pin('J1', '4', 'VBUS'),
+    pin('TP1', '1', 'SIG_A'),
+    pin('R1', '1', 'SIG_A'), pin('R1', '2', 'SIG_B'),
+    pin('U3', '1', 'SIG_B'), pin('U3', '2', 'STUB_NET'),
+    pin('U9', '1', 'ISO_A'), pin('R9', '1', 'ISO_A'),
+  ];
+  const netNames = [...new Set(pins.map((p) => p.netName).filter(Boolean))] as string[];
+  return {
+    nets: netNames.map((n) => net(n)),
+    pins,
+    bomRows: [bom('U1'), bom('U2'), bom('U3'), bom('U9'), bom('J1', 'USB-C', 'CONN'), bom('TP1', 'TESTPOINT', 'TP'), bom('R1', '10K', '0402'), bom('R9', '10K', '0402')],
+    ipcGeometry: null,
+    rawXml: null,
+  };
+}
+
+function sampleGeometry(): IpcBoardGeometry {
+  return {
+    unit: 'MILLIMETER',
+    conductorLayers: ['TOP', 'BOTTOM'],
+    layerSides: { TOP: 'TOP', BOTTOM: 'BOTTOM' },
+    profileOutline: [],
+    boardBoundsMm: null,
+    traces: [
+      { layerName: 'TOP', net: 'USB_P', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10, isArc: false },
+      { layerName: 'BOTTOM', net: 'USB_P', x1: 10, y1: 0, x2: 15, y2: 0, widthMm: 0.2, lengthMm: 5, isArc: false },
+      { layerName: 'TOP', net: 'USB_N', x1: 0, y1: 1, x2: 14, y2: 1, widthMm: 0.2, lengthMm: 14, isArc: false },
+      { layerName: 'TOP', net: 'GND', x1: 0, y1: 2, x2: 15, y2: 2, widthMm: 0.5, lengthMm: 15, isArc: false },
+      // SIG_A: two disconnected copper islands
+      { layerName: 'TOP', net: 'SIG_A', x1: 0, y1: 10, x2: 5, y2: 10, widthMm: 0.2, lengthMm: 5, isArc: false },
+      { layerName: 'TOP', net: 'SIG_A', x1: 20, y1: 10, x2: 25, y2: 10, widthMm: 0.2, lengthMm: 5, isArc: false },
+      // SHORT_X crosses SHORT_Y on TOP
+      { layerName: 'TOP', net: 'SHORT_X', x1: 0, y1: 20, x2: 10, y2: 20, widthMm: 0.3, lengthMm: 10, isArc: false },
+      { layerName: 'TOP', net: 'SHORT_Y', x1: 5, y1: 15, x2: 5, y2: 25, widthMm: 0.3, lengthMm: 10, isArc: false },
+      { layerName: 'BOTTOM', net: 'SHORT_Y', x1: 5, y1: 15, x2: 5, y2: 25, widthMm: 0.3, lengthMm: 10, isArc: false },
+    ],
+    pads: [
+      { layerName: 'TOP', net: 'USB_P', x: 0, y: 0, widthMm: 0.4, heightMm: 0.4, diameterMm: 0.4, componentRef: 'U1', pin: '3' },
+      { layerName: 'BOTTOM', net: 'USB_P', x: 15, y: 0, widthMm: 0.4, heightMm: 0.4, diameterMm: 0.4, componentRef: 'J1', pin: '1' },
+      { layerName: 'TOP', net: 'GND', x: 0, y: 2, widthMm: 0.4, heightMm: 0.4, diameterMm: 0.4, componentRef: 'U1', pin: '1' },
+    ],
+    holes: [
+      { name: 'V1', net: 'USB_P', x: 10, y: 0, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA' },
+    ],
+    components: [],
+    packages: [],
+    netPins: { SIG_B: ['R1.2', 'U3.1'], EXTRA_NET: ['U7.1', 'U7.2'] },
+  };
+}
+
+describe('classification', () => {
+  it('classifies rails, clock, reset, control, test, NC with evidence', () => {
+    expect(classifyNetName('GND').classes).toContain('ground');
+    expect(classifyNetName('AGND').classes).toContain('ground');
+    expect(classifyNetName('3V3').classes).toContain('power');
+    expect(classifyNetName('+12V').classes).toContain('power');
+    expect(classifyNetName('VBUS').classes).toContain('power');
+    expect(classifyNetName('CLK_25M').classes).toContain('clock');
+    expect(classifyNetName('NRST').classes).toContain('reset');
+    expect(classifyNetName('SPI_MOSI').classes).toContain('control');
+    expect(classifyNetName('JTAG_TCK').classes).toContain('test');
+    expect(classifyNetName('NC').classes).toContain('no-connect');
+    expect(classifyNetName('FOO_BAR').classes).toEqual(['signal']);
+    expect(classifyNetName('GND').evidence.length).toBeGreaterThan(0);
+  });
+  it('infers component kinds from refdes/part', () => {
+    expect(inferComponentKind('J1')).toBe('connector');
+    expect(inferComponentKind('TP3')).toBe('testpoint');
+    expect(inferComponentKind('R12')).toBe('passive');
+    expect(inferComponentKind('U4')).toBe('ic');
+    expect(inferComponentKind('Q2')).toBe('discrete');
+    expect(inferComponentKind('MH1')).toBe('mechanical');
+  });
+});
+
+describe('graph build + analytics', () => {
+  it('builds bipartite graph with fanout, hubs, islands, stubs', () => {
+    const g = buildConnectivity(sampleInput());
+    const gnd = g.nets.find((n) => n.name === 'GND')!;
+    expect(gnd.netClass).toBe('ground');
+    expect(gnd.fanout).toBe(3);
+    expect(gnd.degree).toBe(3);
+    expect(g.analytics.maxFanout).toBe(3);
+    expect(g.analytics.hubs[0].refDes).toBe('U1');
+    expect(g.analytics.singlePinNetIds).toContain('net/STUB_NET');
+    expect(g.analytics.stubNetIds).toContain('net/STUB_NET');
+    expect(g.analytics.unconnectedPinIds).toContain('pin/U1.11');
+    expect(g.analytics.noConnectPinIds).toContain('pin/U1.12');
+    // U9/R9 form an isolated subcircuit
+    expect(g.analytics.islands.length).toBeGreaterThanOrEqual(2);
+    expect(g.analytics.isolatedSubcircuits.some((i) =>
+      i.componentIds.some((id) => g.componentById.get(id)?.refDes === 'U9'))).toBe(true);
+    expect(g.analytics.islands[0].isMain).toBe(true);
+  });
+
+  it('detects diff pairs, buses, testpoint coverage, connector maps', () => {
+    const g = buildConnectivity(sampleInput());
+    expect(g.analytics.diffPairs).toHaveLength(1);
+    expect(g.analytics.diffPairs[0].label).toContain('USB');
+    const usbP = g.nets.find((n) => n.name === 'USB_P')!;
+    expect(usbP.classes).toContain('diff-pair');
+    expect(usbP.hasConnector).toBe(true);
+    const bus = g.analytics.buses.find((b) => b.name === 'DATA');
+    expect(bus?.netIds).toHaveLength(4);
+    expect(bus?.missingIndices).toEqual([]);
+    const sigA = g.nets.find((n) => n.name === 'SIG_A')!;
+    expect(sigA.hasTestpoint).toBe(true);
+    expect(sigA.testpointRefDes).toEqual(['TP1']);
+    expect(g.analytics.testpointCoverage.coveredNetIds).toContain(sigA.id);
+    expect(g.analytics.testpointCoverage.ratio).toBeGreaterThan(0);
+    expect(g.analytics.testpointCoverage.ratio).toBeLessThan(1);
+    const j1 = g.analytics.connectorMaps.find((m) => m.refDes === 'J1')!;
+    expect(j1.pins.map((p) => p.netName)).toEqual(['USB_P', 'USB_N', 'GND', 'VBUS']);
+    expect(j1.pins[3].netClass).toBe('power');
+  });
+
+  it('flags critical nets / articulation components in a chain', () => {
+    // U1 -NET_A- R1 -NET_B- U2 : R1 and both nets are articulation points
+    const g = buildConnectivity({
+      nets: [net('NET_A'), net('NET_B')],
+      pins: [pin('U1', '1', 'NET_A'), pin('R1', '1', 'NET_A'), pin('R1', '2', 'NET_B'), pin('U2', '1', 'NET_B')],
+      bomRows: [bom('U1'), bom('R1'), bom('U2')],
+      ipcGeometry: null,
+    });
+    expect(g.analytics.articulationComponentIds).toContain('comp/R1');
+    expect(g.analytics.criticalNetIds).toContain('net/NET_A');
+    expect(g.analytics.criticalNetIds).toContain('net/NET_B');
+  });
+
+  it('articulationPoints handles a ring (none) and a star (center)', () => {
+    const ring = new Map([['a', ['b', 'd']], ['b', ['a', 'c']], ['c', ['b', 'd']], ['d', ['c', 'a']]]);
+    expect(articulationPoints(ring).size).toBe(0);
+    const star = new Map([['c', ['a', 'b', 'd']], ['a', ['c']], ['b', ['c']], ['d', ['c']]]);
+    expect([...articulationPoints(star)]).toEqual(['c']);
+  });
+
+  it('detects duplicate pin refs and pins on multiple nets', () => {
+    const g = buildConnectivity({
+      nets: [net('A'), net('B')],
+      pins: [pin('U1', '1', 'A'), pin('U1', '1', 'B'), pin('U1', '2', 'A'), pin('U1', '2', 'A')],
+      bomRows: [bom('U1')],
+      ipcGeometry: null,
+    });
+    expect(g.analytics.pinsOnMultipleNets).toEqual([{ key: 'U1.1', netNames: ['A', 'B'] }]);
+    expect(g.analytics.duplicatePinRefs.map((d) => d.key)).toContain('U1.2');
+    expect(g.checks.some((c) => c.code === 'pin-multiple-nets' && c.confidence === 'proven')).toBe(true);
+  });
+
+  it('memoizes by input identity', () => {
+    const input = sampleInput();
+    expect(buildConnectivityMemo(input)).toBe(buildConnectivityMemo(input));
+  });
+
+  it('handles empty input', () => {
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null });
+    expect(g.nets).toHaveLength(0);
+    expect(g.analytics.islands).toHaveLength(0);
+    expect(g.checks).toHaveLength(0);
+  });
+});
+
+describe('geometry / physical connectivity', () => {
+  it('aggregates layers, length, vias, pads and pin positions', () => {
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    const usbP = g.nets.find((n) => n.name === 'USB_P')!;
+    expect(usbP.traceLengthMm).toBeCloseTo(15);
+    expect(usbP.layers).toEqual(expect.arrayContaining(['TOP', 'BOTTOM']));
+    expect(usbP.viaCount).toBe(1);
+    expect(usbP.padCount).toBe(2);
+    expect(usbP.physicalIslands).toBe(1);
+    const u1p3 = g.pinById.get('pin/U1.3')!;
+    expect(u1p3.positionMm).toEqual({ x: 0, y: 0 });
+    expect(u1p3.padLayers).toContain('TOP');
+    expect(allLayers(g)).toContain('BOTTOM');
+    expect(netsOnLayer(g, 'BOTTOM').map((n) => n.name)).toContain('USB_P');
+  });
+
+  it('flags physical islands as open candidates (likely, not proven)', () => {
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    const sigA = g.nets.find((n) => n.name === 'SIG_A')!;
+    expect(sigA.physicalIslands).toBe(2);
+    const check = g.checks.find((c) => c.code === 'open-candidate' && c.netName === 'SIG_A');
+    expect(check?.confidence).toBe('likely');
+  });
+
+  it('finds same-layer short candidates but not cross-layer crossings', () => {
+    const shorts = findShortCandidates(sampleGeometry());
+    const pair = shorts.find((s) => s.netA === 'SHORT_X' && s.netB === 'SHORT_Y');
+    expect(pair?.layer).toBe('TOP');
+    expect(pair!.gapMm).toBeLessThan(0);
+    expect(shorts.some((s) => s.layer === 'BOTTOM')).toBe(false);
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    const check = g.checks.find((c) => c.code === 'short-candidate');
+    expect(check?.confidence).toBe('heuristic');
+  });
+
+  it('derives pins from geometry netPins without inventing others', () => {
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    const extra = g.nets.find((n) => n.name === 'EXTRA_NET')!;
+    expect(extra.fanout).toBe(2);
+    expect(extra.sources).toContain('geometry');
+  });
+});
+
+describe('IPC-2581 XML parsing', () => {
+  const xml = `<?xml version="1.0"?>
+<IPC-2581>
+  <!-- <Net name="COMMENTED"><PinRef componentRef="U99" pin="1"/></Net> -->
+  <CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Layer name="BOTTOM" layerFunction="CONDUCTOR" side="BOTTOM"/>
+    <Package name="QFN-32"><Pin number="1" name="GND"/><Pin number="2" name="VDD"/></Package>
+    <Component refDes="U1" part="MCU" packageRef="QFN-32" layerRef="TOP"/>
+    <Component refDes="U2" part="SENSOR" packageRef="QFN-32" layerRef="TOP"/>
+    <Net name="GND"><PinRef componentRef="U1" pin="1"/><PinRef componentRef="U2" pin="1"/></Net>
+    <Net name="3V3"><PinRef componentRef="U1" pin="2"/><PinRef componentRef="U2" pin="9"/><PinRef componentRef="U404" pin="1"/></Net>
+    <LayerFeature layerRef="TOP"><Set net="GND"/></LayerFeature>
+    <PadStack net="GND"><Hole name="V1" platingStatus="VIA"/></PadStack>
+    <![CDATA[<Net name="CDATA_NET"><PinRef componentRef="U1" pin="1"/></Net>]]>
+  </CadData>
+</IPC-2581>`;
+
+  it('parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA', () => {
+    const parsed = parseIpcConnectivityXml(xml);
+    expect([...parsed.netPinRefs.keys()].sort()).toEqual(['3V3', 'GND']);
+    expect(parsed.netPinRefs.get('GND')).toHaveLength(2);
+    expect(parsed.components.map((c) => c.refDes)).toEqual(['U1', 'U2']);
+    expect(parsed.packages[0].pins).toHaveLength(2);
+    expect(parsed.layers.map((l) => l.name)).toEqual(['TOP', 'BOTTOM']);
+    expect(parsed.viaCountByNet.get('GND')).toBe(1);
+    expect(parsed.layersByNet.get('GND')).toContain('TOP');
+  });
+
+  it('builds graph from XML alone and flags missing/unknown PinRefs', () => {
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [bom('U1'), bom('U2')], ipcGeometry: null, rawXml: xml });
+    const gnd = g.nets.find((n) => n.name === 'GND')!;
+    expect(gnd.fanout).toBe(2);
+    expect(gnd.viaCount).toBe(1);
+    expect(g.nets.some((n) => n.name === 'COMMENTED' || n.name === 'CDATA_NET')).toBe(false);
+    expect(g.checks.some((c) => c.code === 'missing-pinref-component' && c.title.includes('U404'))).toBe(true);
+    expect(g.checks.some((c) => c.code === 'pinref-unknown-pin' && c.title.includes('U2'))).toBe(true);
+  });
+});
+
+describe('pathfinding', () => {
+  it('pin-to-pin on same net is proven membership only', () => {
+    const g = buildConnectivity(sampleInput());
+    const path = findPath(g, 'U1.3', 'J1.1');
+    expect(path.found).toBe(true);
+    expect(path.steps.map((s) => s.label)).toEqual(['U1.3', 'USB_P', 'J1.1']);
+    expect(path.note).toContain('proven');
+  });
+
+  it('component-to-component traverses nets and labels internal hops', () => {
+    const g = buildConnectivity(sampleInput());
+    const path = findPath(g, 'U2', 'U3');
+    expect(path.found).toBe(true);
+    expect(path.netIds.length).toBeGreaterThanOrEqual(2);
+    expect(path.steps.some((s) => s.via === 'component-internal' && s.confidence === 'heuristic')).toBe(true);
+    expect(path.note).toContain('logical assumption');
+  });
+
+  it('reports no path across islands and unresolvable endpoints', () => {
+    const g = buildConnectivity(sampleInput());
+    expect(findPath(g, 'U1', 'U9').found).toBe(false);
+    const bad = findPath(g, 'NOPE', 'U1');
+    expect(bad.found).toBe(false);
+    expect(bad.note).toContain('NOPE');
+  });
+
+  it('avoidPowerGround prefers signal routes; alternates differ', () => {
+    const g = buildConnectivity(sampleInput());
+    const direct = findPath(g, 'U1', 'U2');
+    expect(direct.found).toBe(true);
+    const alts = findAlternatePaths(g, 'U1', 'U2', 3);
+    expect(alts.length).toBeGreaterThanOrEqual(2);
+    const sigs = new Set(alts.map((p) => p.steps.map((s) => s.label).join('>')));
+    expect(sigs.size).toBe(alts.length);
+    const avoiding = findPath(g, 'U1', 'U2', { avoidPowerGround: true });
+    const avoidingNets = avoiding.netIds.map((id) => g.netById.get(id)?.name);
+    expect(avoidingNets).not.toContain('GND');
+    expect(formatPathReport(direct, 'U1', 'U2')).toContain('U1');
+  });
+
+  it('physical summary includes layers/vias/copper/manhattan', () => {
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    const path = findPath(g, 'U1.3', 'J1.1');
+    expect(path.physical.layers).toEqual(expect.arrayContaining(['TOP', 'BOTTOM']));
+    expect(path.physical.viaCount).toBe(1);
+    expect(path.physical.copperLengthMm).toBeCloseTo(15);
+    expect(path.physical.manhattanMm).toBeCloseTo(15);
+    expect(path.physical.layerTransitions).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('queries', () => {
+  it('filters by class/fanout/layer/kind/warnings', () => {
+    const input = sampleInput();
+    input.ipcGeometry = sampleGeometry();
+    const g = buildConnectivity(input);
+    expect(filterNets(g, { classes: ['power'] }).map((n) => n.name).sort()).toEqual(['3V3', 'VBUS']);
+    expect(filterNets(g, { minFanout: 3 }).every((n) => n.fanout >= 3)).toBe(true);
+    expect(filterNets(g, { layer: 'BOTTOM' }).map((n) => n.name)).toContain('USB_P');
+    expect(filterNets(g, { componentKind: 'connector' }).map((n) => n.name)).toContain('VBUS');
+    expect(filterNets(g, { query: 'usb' }).map((n) => n.name).sort()).toEqual(['USB_N', 'USB_P']);
+    expect(filterNets(g, { onlyWarnings: true }).length).toBeGreaterThan(0);
+  });
+
+  it('neighborhood, common nets, layout are deterministic', () => {
+    const g = buildConnectivity(sampleInput());
+    const hood1 = neighborhood(g, 'U1', 1);
+    expect(hood1.netIds).toContain('net/GND');
+    expect(hood1.componentIds).toEqual(['comp/U1']);
+    const hood2 = neighborhood(g, 'USB_P', 2);
+    expect(hood2.componentIds).toEqual(expect.arrayContaining(['comp/U1', 'comp/J1']));
+    expect(commonNets(g, 'U1', 'U2').map((n) => n.name).sort())
+      .toEqual(['3V3', 'DATA0', 'DATA1', 'DATA2', 'DATA3', 'GND']);
+    const layoutA = layoutNeighborhood(g, 'U1', 2, { collapsePowerGround: true });
+    const layoutB = layoutNeighborhood(g, 'U1', 2, { collapsePowerGround: true });
+    expect(layoutA.nodes).toEqual(layoutB.nodes);
+    expect(layoutA.nodes.some((n) => n.label === 'GND')).toBe(false);
+    expect(layoutA.edges.length).toBeGreaterThan(0);
+    expect(resolveEndpoint(g, 'u1.3')?.kind).toBe('pin');
+    expect(resolveEndpoint(g, 'gnd')?.kind).toBe('net');
+  });
+});
+
+describe('exports + redaction', () => {
+  it('serializes JSON/graph/netlist/pin-net/markdown', () => {
+    const g = buildConnectivity(sampleInput());
+    const json = JSON.parse(serializeConnectivityJson(g, { boardName: 'demo' }));
+    expect(json.board).toBe('demo');
+    expect(json.summary.nets).toBe(g.nets.length);
+    const graph = JSON.parse(serializeGraphJson(g));
+    expect(graph.nodes.length).toBe(g.nets.length + g.components.length);
+    expect(graph.edges.length).toBeGreaterThan(0);
+    const netlist = serializeNetlistCsv(g);
+    expect(netlist.split('\n')[0]).toContain('Net,Class,Fanout');
+    expect(netlist).toContain('USB_P');
+    const pinNet = serializePinNetCsv(g);
+    expect(pinNet).toContain('U1,3,,USB_P');
+    const md = serializeConnectivityMarkdown(g, { boardName: 'demo' });
+    expect(md).toContain('# Connectivity report — demo');
+    expect(md).toContain('Testpoint coverage');
+  });
+
+  it('redaction removes net names, refdes, parts and board name consistently', () => {
+    const g = buildConnectivity(sampleInput());
+    for (const text of [
+      serializeConnectivityJson(g, { boardName: 'secret-board', redact: true }),
+      serializeGraphJson(g, { boardName: 'secret-board', redact: true }),
+      serializeNetlistCsv(g, { redact: true }),
+      serializePinNetCsv(g, { redact: true }),
+      serializeConnectivityMarkdown(g, { boardName: 'secret-board', redact: true }),
+    ]) {
+      expect(text).not.toContain('USB_P');
+      expect(text).not.toContain('secret-board');
+      expect(text).not.toContain('PART-1');
+      expect(text).toMatch(/NET_\d{4}|redacted/);
+    }
+  });
+});
+
+describe('benchmark: synthetic 5000-part / 2000-net board', () => {
+  it('builds + analyses + paths within a generous bound', () => {
+    const PARTS = 5000;
+    const NETS = 2000;
+    const bomRows: BomRow[] = [];
+    const pins: PinSummary[] = [];
+    for (let i = 0; i < PARTS; i++) {
+      const ref = i % 10 === 0 ? `J${i}` : `U${i}`;
+      bomRows.push(bom(ref));
+      for (let p = 0; p < 4; p++) {
+        const netIdx = (i * 4 + p) % NETS;
+        const name = p === 0 ? 'GND' : p === 1 ? '3V3' : `NET_${netIdx}`;
+        pins.push(pin(ref, String(p + 1), name));
+      }
+    }
+    const nets = [net('GND'), net('3V3'), ...Array.from({ length: NETS }, (_, i) => net(`NET_${i}`))];
+    const start = performance.now();
+    const g = buildConnectivity({ nets, pins, bomRows, ipcGeometry: null });
+    const path = findPath(g, 'U1', 'U4999');
+    const elapsed = performance.now() - start;
+    expect(g.analytics.componentCount).toBe(PARTS);
+    expect(g.analytics.pinCount).toBe(PARTS * 4);
+    expect(g.analytics.netCount).toBe(NETS + 2);
+    expect(g.nets.find((n) => n.name === 'GND')?.fanout).toBe(PARTS);
+    expect(path.found).toBe(true);
+    expect(elapsed).toBeLessThan(15000);
+  });
+});

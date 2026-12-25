@@ -37,6 +37,10 @@ const VALID_TABS = new Set<PluginTabId>([
   'models',
   'drc',
   'diff',
+  'conformance',
+  'performance',
+  'connectivity',
+  'review',
   'stats',
 ]);
 

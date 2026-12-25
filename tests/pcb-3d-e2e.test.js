@@ -325,6 +325,44 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.getElementById('benchmarkResults').textContent.includes('801 comps')`, 20000);
     const perfText = await evalJs(`document.getElementById('performancePanel').textContent`);
     assert.match(perfText, /(Adaptive|cache|GPU|waterfall|p95)/i);
+    // 19b. (#8) Connectivity graph workspace: net list, detail, graph, path
+    await evalJs(`document.getElementById('pcbTab-connectivity').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-panel"]'))`, 10000);
+    await waitFor(`document.querySelectorAll('[data-testid="connectivity-net-row"]').length >= 1`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-net-row"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-net-detail"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-graph"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-graph"] svg, [data-testid="connectivity-graph"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-path"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-from"]'))`, 10000);
+    const pathResult = await evalJs(`(() => {
+      const from = document.querySelector('[data-testid="connectivity-path-from"]');
+      const to = document.querySelector('[data-testid="connectivity-path-to"]');
+      const opts = [...document.querySelectorAll('#connectivity-path-options option')].map((o) => o.value).filter(Boolean);
+      if (opts.length < 2) return 'no-options';
+      const set = (el, v) => { el.focus(); document.execCommand('selectAll', false, null); document.execCommand('insertText', false, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+      set(from, opts[0]); set(to, opts[opts.length - 1]);
+      document.querySelector('[data-testid="connectivity-path-find"]').click();
+      return 'clicked';
+    })()`);
+    assert.equal(pathResult, 'clicked');
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-result"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-checks"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-checks"]'))`, 10000);
+
+    // 19c. (#9) Design review & ECO workspace: dashboard, checklist, findings, approvals, export
+    await evalJs(`document.getElementById('pcbTab-review').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-dashboard"]'))`, 10000);
+    const reviewText = await evalJs(`document.querySelector('[data-testid="review-dashboard"]').textContent`);
+    assert.match(reviewText, /(readiness|gate)/i);
+    await evalJs(`document.querySelector('[data-testid="review-tab-checklist"]').click()`);
+    await waitFor(`document.querySelectorAll('[data-testid="review-checklist-item"]').length >= 1`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-findings"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-create-finding"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-approvals"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-approvals"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-export"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-export-markdown"]')) && Boolean(document.querySelector('[data-testid="review-export-html"]'))`, 10000);
     await evalJs(`document.getElementById('pcbTab-models').click()`);
 
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry

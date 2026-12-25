@@ -26,6 +26,8 @@ import {
   Table2,
   Gauge,
   FileCheck2,
+  Network,
+  ClipboardCheck,
   Home,
   Upload,
   Wrench,
@@ -34,6 +36,11 @@ import { AboutModal } from './components/AboutModal';
 import { AppearancePanel } from './components/AppearancePanel';
 import { BoardStatsPanel } from './components/BoardStatsPanel';
 import { ConformancePanel } from './components/ConformancePanel';
+import { analyzeIpc2581Conformance } from './core/conformance';
+import { ConnectivityPanel } from './plugins/connectivity/ConnectivityPanel';
+import { buildConnectivityMemo } from './plugins/connectivity/connectivity';
+import { ReviewPanel, type PendingFindingDraft } from './plugins/review/ReviewPanel';
+import { buildAutoFindings, buildEcoChanges } from './plugins/review/reviewIntegration';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
@@ -186,6 +193,8 @@ const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'diff', label: 'Diff', icon: GitCompare },
   { id: 'conformance', label: 'Repair', icon: FileCheck2 },
   { id: 'performance', label: 'Perf', icon: Gauge },
+  { id: 'connectivity', label: 'Graph', icon: Network },
+  { id: 'review', label: 'Review', icon: ClipboardCheck },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
@@ -248,6 +257,7 @@ export default function App() {
   const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
   const modelDiagnosticsTimerRef = useRef<number | null>(null);
   const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
+  const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -477,6 +487,22 @@ export default function App() {
     vaultSnapshot.mappings.length,
     verifierWaivers,
   ]);
+
+  const reviewAutoFindings = useMemo(() => {
+    if (!state.boardName) return [];
+    const connectivityChecks = state.nets.length
+      ? buildConnectivityMemo({ nets: state.nets, pins: state.pins, bomRows: state.bomRows, ipcGeometry: state.ipcGeometry, rawXml: state.rawOriginalXmlText }).checks
+      : [];
+    return buildAutoFindings({
+      conformance: state.rawOriginalXmlText ? analyzeIpc2581Conformance(state.rawOriginalXmlText) : null,
+      drc: state.drcReport,
+      modelGroups: modelDiagnostics.groups,
+      connectivityChecks,
+      stackup: state.stackupSanitization,
+      bomRows: state.bomRows,
+    });
+  }, [state.boardName, state.nets, state.pins, state.bomRows, state.ipcGeometry, state.rawOriginalXmlText, state.drcReport, state.stackupSanitization, modelDiagnostics.groups]);
+  const reviewEcoChanges = useMemo(() => buildEcoChanges(state.diffReport), [state.diffReport]);
 
   const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
     ? adaptiveQuality
@@ -1688,6 +1714,8 @@ export default function App() {
       { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & explode', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode', execute: () => useViewerStore.getState().setAppearanceOpen(true) },
       { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => useViewerStore.getState().setSectionOpen(true) },
       { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Annular ring, trace clearance, edge, single-pin', badge: 'DFM', searchText: 'drc dfm erc checks worker', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) handleRunDrc(DRC_PRESETS.standard.config); } },
+      { id: 'act:connectivity', kind: 'action', title: 'Open Connectivity Graph & Net Cross-Probe', subtitle: 'Nets, paths, integrity checks', badge: 'NET', searchText: 'connectivity graph nets path cross probe', execute: () => useViewerStore.getState().setActiveTab('connectivity') },
+      { id: 'act:review', kind: 'action', title: 'Open Design Review & ECO Package', subtitle: 'Checklists, findings, approvals, ECO', badge: 'REV', searchText: 'design review eco findings checklist approvals rid', execute: () => useViewerStore.getState().setActiveTab('review') },
       { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Step-by-step pulsing placement checklist', badge: 'ASM', searchText: 'assembly soldering guide pulse', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
     ];
     return buildUnifiedCommandIndex({
@@ -2374,6 +2402,59 @@ export default function App() {
                   timings={{ ...loadTimings, modelResolutionMs: modelResolutionMsRef.current }}
                   onQualityPreset={(preset) => { setQualityPreset(preset); if (preset !== 'auto') setAdaptiveQuality(null); showToast(`Model quality preset: ${preset}.`); }}
                   onAdaptiveQuality={(quality, reason) => { setAdaptiveQuality(quality); showToast(`Adaptive quality: ${quality} (${reason}).`); }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'connectivity' && (
+                <ConnectivityPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName}
+                  nets={state.nets}
+                  pins={state.pins}
+                  bomRows={state.bomRows}
+                  ipcGeometry={state.ipcGeometry}
+                  rawXml={state.rawOriginalXmlText}
+                  highlightedNets={state.highlightedNets}
+                  selectionId={state.selection?.id ?? null}
+                  onHighlightNet={highlightNet}
+                  onRemoveHighlight={removeNetHighlight}
+                  onClearHighlights={clearAllHighlights}
+                  onFocusElement={focusElement}
+                  onSelectElement={(id) => selectAndFocus(id, false)}
+                  onCreateFinding={(draft) => {
+                    setPendingFindingDraft({
+                      ...draft,
+                      evidence: draft.evidence.map((e) => ({
+                        kind: (['net', 'component', 'pin', 'layer', 'finding', 'board', 'document'].includes(e.kind) ? e.kind : 'other') as 'net' | 'component' | 'pin' | 'layer' | 'finding' | 'board' | 'document' | 'other',
+                        id: e.id ?? e.label,
+                        label: e.label,
+                      })),
+                    });
+                    useViewerStore.getState().setActiveTab('review');
+                    showToast('Finding draft sent to Review tab.');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'review' && (
+                <ReviewPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName || 'no-board'}
+                  selection={state.selection ? { id: state.selection.id, label: String(state.selection.properties?.name ?? state.selection.properties?.refDes ?? state.selection.id), kind: state.selection.kind } : null}
+                  autoFindings={reviewAutoFindings}
+                  ecoChanges={reviewEcoChanges}
+                  ecoBaselineLabel={state.diffReport ? `${state.diffReport.revAName} vs ${state.diffReport.revBName}` : undefined}
+                  pendingFindingDraft={pendingFindingDraft}
+                  onConsumePendingDraft={() => setPendingFindingDraft(null)}
+                  onFocusElement={focusElement}
+                  onHighlightNet={(netId, netName) => highlightNet(netId, netName)}
+                  onOpenNet={(netId, netName) => {
+                    highlightNet(netId, netName);
+                    focusElement(netId);
+                    useViewerStore.getState().setActiveTab('connectivity');
+                  }}
                   onToast={showToast}
                 />
               )}

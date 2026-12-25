@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2447 lines)
-- L210:App
+### pcb-3d-studio/src/App.tsx (2528 lines)
+- L219:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -425,7 +425,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L168:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1117 lines)
 - L426:sanitizeIpc2581Stackup, L1111:summarizeStackupSanitization
-### pcb-3d-studio/src/core/pluginTypes.ts (93 lines)
+### pcb-3d-studio/src/core/pluginTypes.ts (95 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
@@ -449,6 +449,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
 - L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1858 lines)
+- L239:parseIpcConnectivityXml, L357:classifyNetName, L377:inferComponentKind, L515:buildConnectivity, L843:articulationPoints, L1019:findShortCandidates, L1070:groundReturnDistances
+- L1306:resolveEndpoint, L1401:findPath, L1498:findAlternatePaths, L1519:formatPathReport, L1544:filterNets, L1567:neighborhood, L1599:commonNets
+- L1611:netsOnLayer, L1615:allLayers, L1622:layoutNeighborhood, L1701:serializeConnectivityJson, L1750:serializeGraphJson, L1771:serializeNetlistCsv, L1784:serializePinNetCsv
+- L1800:serializeConnectivityMarkdown, L1851:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1003 lines)
+- L89:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
+- (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (510 lines)
 - L148:computeBoardDiff, L380:createSyntheticRevBXml, L490:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (299 lines)
@@ -506,6 +515,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L944:compareBenchmark, L981:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (292 lines)
 - L60:PerformancePanel
+### pcb-3d-studio/src/plugins/review/review.ts (2495 lines)
+- L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
+- L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
+- L648:updateChecklistItem, L682:checklistProgress, L697:FINDING_TRANSITIONS, L705:canTransitionFinding, L709:nextRid, L739:addFinding, L816:transitionFinding
+- L850:updateFinding, L872:addFindingComment, L890:addFindingAttachment, L916:isFindingOverdue, L935:ingestAutoFindings, L989:decideAutoFinding, L1049:normalizeEcoChangeType
+- L1064:fingerprintEcoChange, L1076:addEcoChanges, L1130:updateEcoMetadata, L1143:removeEcoChange, L1157:addRedline, L1179:updateRedlineStatus, L1224:analyzeEcoImpact
+- L1268:recordApproval, L1296:updateGateConfig, L1329:evaluateGate, L1408:computeMetrics, L1438:computeReadiness
+### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (185 lines)
+- L26:buildAutoFindings, L144:buildEcoChanges
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1430 lines)
+- L184:ReviewPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (198 lines)
@@ -531,8 +551,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L159:copyToClipboard
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
-### pcb-3d-studio/src/utils/urlState.ts (226 lines)
-- L61:encodeViewStateHash, L112:decodeViewStateHash, L215:buildShareableUrl
+### pcb-3d-studio/src/utils/urlState.ts (230 lines)
+- L65:encodeViewStateHash, L116:decodeViewStateHash, L219:buildShareableUrl
 
 ## CSS Section Map
 
@@ -666,7 +686,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (503 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (541 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -792,6 +812,40 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (438 lines, 33 cases)
+- L87: classification
+- L88: classifies rails, clock, reset, control, test, NC with evidence
+- L102: infers component kinds from refdes/part
+- L112: graph build + analytics
+- L113: builds bipartite graph with fanout, hubs, islands, stubs
+- L132: detects diff pairs, buses, testpoint coverage, connector maps
+- L153: flags critical nets / articulation components in a chain
+- L166: articulationPoints handles a ring (none) and a star (center)
+- L173: detects duplicate pin refs and pins on multiple nets
+- L185: memoizes by input identity
+- L190: handles empty input
+- L198: geometry / physical connectivity
+- L199: aggregates layers, length, vias, pads and pin positions
+- L216: flags physical islands as open candidates (likely, not proven)
+- L226: finds same-layer short candidates but not cross-layer crossings
+- L239: derives pins from geometry netPins without inventing others
+- L249: IPC-2581 XML parsing
+- L267: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L278: builds graph from XML alone and flags missing/unknown PinRefs
+- L289: pathfinding
+- L290: pin-to-pin on same net is proven membership only
+- L298: component-to-component traverses nets and labels internal hops
+- L307: reports no path across islands and unresolvable endpoints
+- L315: avoidPowerGround prefers signal routes; alternates differ
+- L329: physical summary includes layers/vias/copper/manhattan
+- L342: queries
+- L343: filters by class/fanout/layer/kind/warnings
+- L355: neighborhood, common nets, layout are deterministic
+- L374: exports + redaction
+- L375: serializes JSON/graph/netlist/pin-net/markdown
+- L393: redaction removes net names, refdes, parts and board name consistently
+- L410: benchmark: synthetic 5000-part / 2000-net board
+- L411: builds + analyses + paths within a generous bound
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1025,6 +1079,47 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L254: CQFP65 leads extend beyond all four body sides even with 2-sided pads
 - L270: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L298: SMD-0.5 renders ceramic body with lid above pads
+### pcb-3d-studio/src/__tests__/review.test.ts (574 lines, 40 cases)
+- L82: review session & checklist templates
+- L83: creates a session with metadata, default gate roles and instantiated checklist
+- L93: ships all seven templates incl. hi-rel/space
+- L106: tracks checklist status/evidence/owner/due and progress
+- L123: findings workflow
+- L124: assigns sequential RIDs and records audit + activity
+- L133: rejects empty titles
+- L139: enforces open → action → verified → closed, with reopen
+- L165: requires a reason to waive, and clears it on reopen
+- L177: detects duplicates by normalized title + evidence
+- L203: supports discussion thread and attachment metadata
+- L217: auto-populate queue
+- L232: normalizes analyser severities/categories
+- L241: ingests, dedupes against findings and queue, counts invalid
+- L252: accept creates a finding; dismiss requires reason and sticks
+- L270: ECO builder & impact
+- L271: normalizes diff change types
+- L279: adds changes with dedupe, metadata, disposition and redlines
+- L303: scores risk from change type, severity and breadth
+- L329: approvals, gate & readiness
+- L330: blocks on open critical and missing quorum; waiving unblocks critical
+- L348: rejection blocks even with quorum; quorum config relaxes required roles
+- L360: checklist incompleteness warns by default and blocks when configured
+- L373: readiness rises as checklist/findings/approvals complete
+- L392: metrics count severity/status/category and overdue
+- L405: freeze snapshot
+- L406: FNV checksum is stable, labelled non-cryptographic, and detects changes
+- L417: async freeze uses SHA-256 when WebCrypto is available
+- L428: persistence, import/export, merge
+- L429: round-trips through storage per board key
+- L439: recovers gracefully from corrupt or malformed stored data
+- L457: serializes/parses packages and rejects malformed imports
+- L473: merge keeps newer by updatedAt, adds new, and reports conflicts
+- L493: merge re-sequences colliding RIDs from different findings
+- L504: reports
+- (+5 more)
+### pcb-3d-studio/src/__tests__/reviewIntegration.test.ts (44 lines, 3 cases)
+- L5: reviewIntegration
+- L6: maps analyser outputs to stable auto-findings
+- L29: maps diff report to ECO changes with impact inputs
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
 - L10: signalAnalyzer
 - L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
