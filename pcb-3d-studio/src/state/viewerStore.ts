@@ -279,7 +279,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   modelsShown: true,
   proceduralModelsEnabled: true,
   silkscreenLabelsVisible: false,
-  kicadOnlineEnabled: false,
+  kicadOnlineEnabled: true,
   kicadProxyEnabled: false,
   localModelCount: 0,
   localModelLabel: null,

@@ -163,6 +163,8 @@ import {
 import { PerformancePanel } from './plugins/performance/PerformancePanel';
 import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
 import { RuntimeModelsPanel } from './plugins/models/RuntimeModelsPanel';
+import { ComponentContextMenu, type ContextComponent } from './plugins/models/ComponentContextMenu';
+import { DEFAULT_VAULT_TRANSFORM } from './plugins/models/modelVault';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
 import { CommandPalette } from './plugins/search/CommandPalette';
 import type { ExportKind, ParsedSuperCommand } from './plugins/search/commandParser';
@@ -225,9 +227,31 @@ function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; component: ContextComponent } | null>(null);
   useEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
+    const firePick = (clientX: number, clientY: number, pointerId: number, pointerType: string) => {
+      const canvas = viewerRef.current?.shadowRoot?.querySelector('canvas');
+      if (!canvas) return;
+      const fire = (type: string, buttons: number) => {
+        const event = new PointerEvent(type, {
+          bubbles: true, composed: true, cancelable: true,
+          pointerId, pointerType, button: 0, buttons, clientX, clientY, isPrimary: true,
+        });
+        (event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT] = true;
+        canvas.dispatchEvent(event);
+      };
+      const originalCapture = canvas.setPointerCapture;
+      const originalRelease = canvas.releasePointerCapture;
+      canvas.setPointerCapture = () => {};
+      canvas.releasePointerCapture = () => {};
+      try { fire('pointerdown', 1); fire('pointerup', 0); }
+      finally {
+        canvas.setPointerCapture = originalCapture;
+        canvas.releasePointerCapture = originalRelease;
+      }
+    };
     return attachCameraNavigation(element, {
       getPose: () => viewerRef.current?.getCameraState() as CameraPose | null,
       setPose: (pose) => viewerRef.current?.setCameraState(pose, false),
@@ -238,34 +262,24 @@ export default function App() {
         else viewerRef.current?.frame();
       },
       isLoaded: () => Boolean(viewerRef.current?.loaded),
-      pickAt: (clientX, clientY, pointerId, pointerType) => {
-        // Camera navigation intercepts real pointer input in capture so the
-        // vendored OrbitControls (damping) never sees it; forward a plain
-        // click to the viewer's canvas so its picker selects as usual.
-        const canvas = viewerRef.current?.shadowRoot?.querySelector('canvas');
-        if (!canvas) return;
-        const fire = (type: string, buttons: number) => {
-          const event = new PointerEvent(type, {
-            bubbles: true, composed: true, cancelable: true,
-            pointerId, pointerType, button: 0, buttons, clientX, clientY,
-            isPrimary: true,
-          });
-          (event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT] = true;
-          canvas.dispatchEvent(event);
-        };
-        // OrbitControls calls setPointerCapture on press; a synthetic press
-        // has no active pointer to capture, so neutralise it synchronously.
-        const originalCapture = canvas.setPointerCapture;
-        const originalRelease = canvas.releasePointerCapture;
-        canvas.setPointerCapture = () => {};
-        canvas.releasePointerCapture = () => {};
-        try {
-          fire('pointerdown', 1);
-          fire('pointerup', 0);
-        } finally {
-          canvas.setPointerCapture = originalCapture;
-          canvas.releasePointerCapture = originalRelease;
-        }
+      pickAt: firePick,
+      onContextPick: (clientX, clientY, pointerId, pointerType) => {
+        firePick(clientX, clientY, pointerId, pointerType);
+        const store = useViewerStore.getState();
+        const info = store.selection;
+        const compId = info?.kind === 'component' ? info.id
+          : typeof info?.properties?.component === 'string' ? info.properties.component : null;
+        const row = store.bomRows.find((r) => r.id === compId || r.refDes === compId || r.refDes === info?.id);
+        if (!row && !compId) { setContextMenu(null); return; }
+        setContextMenu({
+          x: clientX, y: clientY,
+          component: {
+            id: row?.id ?? compId ?? '',
+            refDes: row?.refDes ?? compId ?? '',
+            partNumber: row?.partNumber ?? String(info?.properties?.part ?? ''),
+            packageName: row?.packageName ?? String(info?.properties?.package ?? ''),
+          },
+        });
       },
     });
   }, []);
@@ -2036,6 +2050,58 @@ export default function App() {
                 <Home className="h-3.5 w-3.5" /> Reset view
               </button>
             </div>
+          )}
+
+          {contextMenu && (
+            <ComponentContextMenu
+              x={contextMenu.x}
+              y={contextMenu.y}
+              component={contextMenu.component}
+              vaultModels={vaultSnapshot.models}
+              mappings={vaultSnapshot.mappings.filter((m) =>
+                (m.scope === 'component' && m.match === contextMenu.component.refDes) ||
+                (m.scope === 'part' && m.match === contextMenu.component.partNumber) ||
+                (m.scope === 'package' && m.match === contextMenu.component.packageName))}
+              onClose={() => setContextMenu(null)}
+              onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
+              onAssignFile={(file, scope) => {
+                void (async () => {
+                  const result = await importVaultFiles([file]);
+                  setVaultSnapshot(result.snapshot);
+                  const added = result.results.find((r) => r.modelId)?.modelId
+                    ?? result.snapshot.models.find((m) => m.name === file.name)?.id;
+                  if (!added) { showToast(`Model import failed for ${file.name}.`); return; }
+                  const match = scope === 'component' ? contextMenu.component.refDes
+                    : scope === 'part' ? contextMenu.component.partNumber : contextMenu.component.packageName;
+                  if (!match) { showToast('Imported to vault; no match key for that scope.'); return; }
+                  await handleSaveVaultMapping({
+                    id: `ctx-${Date.now()}`, modelId: added, scope, match,
+                    boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
+                    transform: { ...DEFAULT_VAULT_TRANSFORM }, enabled: true, priority: 100,
+                    origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
+                  });
+                })();
+              }}
+              onChooseModel={(modelId, scope) => {
+                const match = scope === 'component' ? contextMenu.component.refDes
+                  : scope === 'part' ? contextMenu.component.partNumber : contextMenu.component.packageName;
+                if (!match) { showToast('No match key for that scope.'); return; }
+                void handleSaveVaultMapping({
+                  id: `ctx-${Date.now()}`, modelId, scope, match,
+                  boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
+                  transform: { ...DEFAULT_VAULT_TRANSFORM }, enabled: true, priority: 100,
+                  origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
+                });
+              }}
+              onRemoveMapping={(id) => void vaultAction(deleteVaultMapping(id), 'Vault mapping removed.')}
+              onCopy={(text, label) => {
+                void navigator.clipboard?.writeText(text).then(
+                  () => showToast(`${label} copied: ${text}`),
+                  () => showToast(text),
+                );
+              }}
+              onOpenModels={() => state.setActiveTab('models')}
+            />
           )}
 
           {/* Landing overlay before a board is loaded */}

@@ -36,11 +36,11 @@ export interface CaptureViewDef {
 }
 
 export const CAPTURE_VIEWS: readonly CaptureViewDef[] = [
-  { id: 'hero', label: 'Hero (3/4 top)', azimuthDeg: 35, elevationDeg: 38, distanceFactor: 1.25, explode: 0 },
-  { id: 'iso-top', label: 'Isometric top', azimuthDeg: 45, elevationDeg: 52, distanceFactor: 1.3, explode: 0 },
-  { id: 'iso-bottom', label: 'Isometric bottom', azimuthDeg: 135, elevationDeg: -52, distanceFactor: 1.3, explode: 0 },
-  { id: 'profile', label: 'Edge profile', azimuthDeg: 0, elevationDeg: 7, distanceFactor: 1.45, explode: 0 },
-  { id: 'exploded', label: 'Exploded stackup', azimuthDeg: -35, elevationDeg: 32, distanceFactor: 1.55, explode: 0.85 },
+  { id: 'hero', label: 'Hero (3/4 top)', azimuthDeg: 35, elevationDeg: 38, distanceFactor: 0.95, explode: 0 },
+  { id: 'iso-top', label: 'Isometric top', azimuthDeg: 45, elevationDeg: 52, distanceFactor: 1.0, explode: 0 },
+  { id: 'iso-bottom', label: 'Isometric bottom', azimuthDeg: 135, elevationDeg: -52, distanceFactor: 1.0, explode: 0 },
+  { id: 'profile', label: 'Edge profile', azimuthDeg: 0, elevationDeg: 7, distanceFactor: 1.1, explode: 0 },
+  { id: 'exploded', label: 'Exploded stackup', azimuthDeg: -35, elevationDeg: 32, distanceFactor: 1.2, explode: 0.85 },
 ];
 
 export interface CaptureBounds {

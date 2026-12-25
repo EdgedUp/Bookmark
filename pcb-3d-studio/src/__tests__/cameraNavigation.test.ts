@@ -112,6 +112,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     let pose: CameraPose = { position: [0, 0.16, 0.12], target: [0, 0, 0] };
     const setPoseCalls: CameraPose[] = [];
     const picks: Array<[number, number]> = [];
+    const contextPicks: Array<[number, number]> = [];
     let resets = 0;
     const detach = attachCameraNavigation(element as never, {
       getPose: () => pose,
@@ -120,6 +121,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       resetView: () => { resets++; },
       isLoaded: () => true,
       pickAt: (x, y) => { picks.push([x, y]); },
+      onContextPick: (x, y) => { contextPicks.push([x, y]); },
     });
     const fire = (type: string, props: Record<string, unknown> = {}) => {
       const event = {
@@ -134,7 +136,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       for (const fn of handlers.get(type) ?? []) fn(event as never);
       return event;
     };
-    return { fire, detach, picks, setPoseCalls, get pose() { return pose; }, get resets() { return resets; } };
+    return { fire, detach, picks, contextPicks, setPoseCalls, get pose() { return pose; }, get resets() { return resets; } };
   }
 
   it('rotates full revolutions in both axes with no clamp and returns to start', () => {
@@ -198,6 +200,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     h.fire('pointerup', { clientX: 700, clientY: 450, button: 2, buttons: 0 });
     expect(h.pose.target).not.toEqual([0, 0, 0]);
     expect(h.picks).toEqual([]);
+    expect(h.contextPicks).toEqual([]); // right-DRAG pans, no menu
     const distBefore = Math.hypot(...h.pose.position.map((v, i) => v - h.pose.target[i]));
     const wheel = h.fire('wheel', { deltaY: -120 });
     expect(wheel.stopped).toBe(true);
@@ -207,6 +210,17 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     h.fire('dblclick');
     expect(h.resets).toBe(0);
     expect(h.setPoseCalls.length).toBe(calls);
+    h.detach();
+  });
+
+  it('right-click (minimal travel) fires context pick without panning', () => {
+    const h = harness();
+    const start = h.pose;
+    h.fire('pointerdown', { button: 2, buttons: 2 });
+    h.fire('pointermove', { clientX: 602, clientY: 401, button: 2, buttons: 2 });
+    h.fire('pointerup', { clientX: 602, clientY: 401, button: 2, buttons: 0 });
+    expect(h.contextPicks).toEqual([[602, 401]]);
+    expect(h.pose).toEqual(start);
     h.detach();
   });
 

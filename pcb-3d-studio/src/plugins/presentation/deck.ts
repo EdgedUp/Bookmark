@@ -326,8 +326,26 @@ function sectionStackup(ctx: Ctx): void {
   if (d.stackupIssues.length > 0) {
     lead.push(callout(ctx, 'warn', 'Stackup sanitizer findings', d.stackupIssues.slice(0, 3).join(' ')));
   }
-  addSlide(ctx, 'stackup', 'Layer stackup', lead,
+  addSlide(ctx, 'stackup', physical.length > 16 ? 'Layer stackup — full overview' : 'Layer stackup', lead,
     `Cross-section is drawn to scale with a labelled minimum-height clamp for thin layers. ${d.stackupRepaired ? 'The source stackup was repaired on import; agree the repaired construction with the fabricator before quoting impedance.' : 'No stackup repair was needed.'}`);
+  if (physical.length > 16) {
+    const mid = Math.ceil(physical.length / 2);
+    const halves: Array<[string, typeof physical]> = [
+      [`Top half (layers 1–${mid} of ${physical.length})`, physical.slice(0, mid)],
+      [`Bottom half (layers ${mid + 1}–${physical.length} of ${physical.length})`, physical.slice(mid)],
+    ];
+    for (const [label, part] of halves) {
+      addSlide(ctx, 'stackup', `Layer stackup — ${label}`, [
+        { kind: 'svg', svg: stackupSvg(part, ctx.theme, { compact: false, title: `Stackup cross-section — ${label}` }), caption: 'Detailed view at readable scale; see full overview for whole construction.' },
+      ], `${label}: detailed cross-section so layer names/materials stay legible on a ${physical.length}-layer stackup.`);
+    }
+    const copperOnly = physical.filter((l) => l.isCopper);
+    if (copperOnly.length > 0 && copperOnly.length < physical.length) {
+      addSlide(ctx, 'stackup', 'Layer stackup — copper (active) layers only', [
+        { kind: 'svg', svg: stackupSvg(copperOnly, ctx.theme, { compact: copperOnly.length > 16, title: `Copper layers only (${copperOnly.length})` }), caption: 'Dielectric/mask/paste omitted; spacing not to scale between copper layers.' },
+      ], 'Copper-only view for signal/plane assignment review; dielectric thicknesses are in the detail table.');
+    }
+  }
   addTableSlides(ctx, 'stackup', 'Stackup detail', LAYER_COLUMNS, layerRows(ctx, physical.length ? physical : d.layers), {
     numericCols: [0, 4, 8, 9],
     caption: '*Copper coverage inferred from trace/pad area; plane pours are undercounted.',
@@ -368,17 +386,22 @@ function sectionLayerGallery(ctx: Ctx): void {
       ] },
     ], `${layer.name}: ${int(layer.featureCount)} features across ${int(layer.netCount)} nets. Coverage is inferred and undercounts pours.`);
   }
-  for (let i = 0; i < rest.length; i += 4) {
-    const group = rest.slice(i, i + 4);
+  for (let i = 0; i < rest.length; i += 2) {
+    const group = rest.slice(i, i + 2);
     const cell = (layer: PresentationData['layers'][number]): SlideElement[] => {
       const svg = d.layerArtwork[layer.name] ?? placeholderSvg(layer.name, 'artwork not in file', ctx.theme);
-      return [{ kind: 'svg', svg, caption: `${layer.name} · ${artworkCaption(svg)}` }];
+      return [
+        { kind: 'svg', svg, caption: `${layer.name} · ${artworkCaption(svg)}` },
+        { kind: 'metrics', metrics: [
+          { label: 'Features', value: int(layer.featureCount) },
+          { label: 'Nets', value: int(layer.netCount) },
+          { label: 'Coverage*', value: pct(layer.copperCoveragePct, 1), provenance: 'inferred' },
+        ] },
+      ];
     };
-    const left = group.slice(0, 2).flatMap(cell);
-    const right = group.slice(2, 4).flatMap(cell);
     addSlide(ctx, 'layer-gallery', `Inner copper layers ${group.map((l) => l.name).join(', ')}`, [
-      { kind: 'columns', left, right: right.length > 0 ? right : [callout(ctx, 'info', 'Grouped view', 'Remaining copper layers are grouped four-up; see appendix for the full layer table.')] },
-    ], 'Grouped inner-layer artwork (four-up) to keep the deck readable; individual feature counts are in the stackup table.');
+      { kind: 'columns', left: cell(group[0]), right: group[1] ? cell(group[1]) : [callout(ctx, 'info', 'Grouped view', 'See appendix for the full layer table.')] },
+    ], 'Inner-layer artwork two-up at readable size; feature counts are in the stackup table.');
   }
 }
 

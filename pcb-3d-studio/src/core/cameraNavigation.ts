@@ -201,6 +201,8 @@ export interface CameraNavigationHost {
    * pose, so selection happens exactly where the user clicked.
    */
   pickAt?(clientX: number, clientY: number, pointerId: number, pointerType: string): void;
+  /** Right-click (press+release, minimal travel; right-drag still pans). */
+  onContextPick?(clientX: number, clientY: number, pointerId: number, pointerType: string): void;
 }
 
 export interface CameraNavigationOptions {
@@ -399,6 +401,12 @@ export function attachCameraNavigation(
       // Plain click: undo the sub-slop rotation, then pick exactly here.
       host.setPose(state.startPose);
       host.pickAt?.(event.clientX, event.clientY, event.pointerId, event.pointerType);
+      return;
+    }
+    if (!cancelled && state.button === 2 && state.movedPx <= clickSlop &&
+        Math.hypot(event.clientX - state.startX, event.clientY - state.startY) <= clickSlop) {
+      host.setPose(state.startPose);
+      host.onContextPick?.(event.clientX, event.clientY, event.pointerId, event.pointerType);
       return;
     }
     if (!cancelled) {

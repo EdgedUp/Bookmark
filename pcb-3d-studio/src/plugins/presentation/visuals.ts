@@ -76,18 +76,23 @@ function layerColor(layer: LayerInfo, p: SvgPalette): string {
 }
 
 /** To-scale stackup cross-section; thin layers get a labelled minimum-height clamp. */
-export function stackupSvg(layers: readonly LayerInfo[], theme?: DeckTheme | Partial<SvgPalette> | null): string {
+export function stackupSvg(
+  layers: readonly LayerInfo[],
+  theme?: DeckTheme | Partial<SvgPalette> | null,
+  opts?: { compact?: boolean; title?: string },
+): string {
+  const compact = opts?.compact ?? layers.length > 16;
   const p = resolvePalette(theme);
   if (layers.length === 0) return placeholderSvg('Layer stackup', 'No stackup layers in file', p);
   const known = layers.map((l) => l.thicknessMm).filter((v): v is number => v !== null && v > 0);
   const total = known.reduce((a, b) => a + b, 0);
   const targetH = 460;
   const scale = total > 0 ? targetH / total : 0;
-  const MIN_H = 24;
-  const MAX_H = 110;
+  const MIN_H = compact ? 13 : 24;
+  const MAX_H = compact ? 48 : 110;
   let clamped = false;
   const heights = layers.map((l) => {
-    if (l.thicknessMm === null || l.thicknessMm <= 0 || scale === 0) { clamped = true; return 16; }
+    if (l.thicknessMm === null || l.thicknessMm <= 0 || scale === 0) { clamped = true; return compact ? 13 : 16; }
     const h = l.thicknessMm * scale;
     if (h < MIN_H || h > MAX_H) clamped = true;
     return Math.min(MAX_H, Math.max(MIN_H, h));
@@ -98,7 +103,7 @@ export function stackupSvg(layers: readonly LayerInfo[], theme?: DeckTheme | Par
   const x1 = 560;
   let y = 46;
   const parts: string[] = [
-    `<text x="${x0}" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="${p.ink}">Stackup cross-section (top → bottom)</text>`,
+    `<text x="${x0}" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="${p.ink}">${esc(opts?.title ?? 'Stackup cross-section (top → bottom)')}</text>`,
   ];
   layers.forEach((layer, i) => {
     const h = heights[i];
@@ -114,7 +119,7 @@ export function stackupSvg(layers: readonly LayerInfo[], theme?: DeckTheme | Par
       layer.dielectricEr !== null ? `Er ${layer.dielectricEr}` : '',
     ].filter(Boolean).join(' · ');
     if (h < 36) {
-      parts.push(`<text x="${x1 + 16}" y="${n1(y + h / 2 + 5)}" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="${p.ink}">${esc(trunc(layer.name, 30))} <tspan fill="${p.muted}">(${esc(trunc(layer.function, 14))}) ${esc(thick)}${extra ? ` · ${esc(trunc(extra, 20))}` : ''}</tspan></text>`);
+      parts.push(`<text x="${x1 + 16}" y="${n1(y + h / 2 + 5)}" font-family="Segoe UI, Arial, sans-serif" font-size="${compact ? 12 : 15}" fill="${p.ink}">${esc(trunc(layer.name, 30))} <tspan fill="${p.muted}">(${esc(trunc(layer.function, 14))}) ${esc(thick)}${extra && !compact ? ` · ${esc(trunc(extra, 20))}` : ''}</tspan></text>`);
     } else {
       parts.push(
         `<text x="${x1 + 16}" y="${n1(y + h / 2 - 2)}" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="${p.ink}">${esc(trunc(layer.name, 34))} <tspan fill="${p.muted}">(${esc(trunc(layer.function, 18))})</tspan></text>`,

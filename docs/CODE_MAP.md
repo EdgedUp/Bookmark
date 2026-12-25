@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2641 lines)
-- L225:App
+### pcb-3d-studio/src/App.tsx (2707 lines)
+- L227:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -406,9 +406,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
-### pcb-3d-studio/src/core/cameraNavigation.ts (500 lines)
+### pcb-3d-studio/src/core/cameraNavigation.ts (524 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L102:cameraBasis, L111:boardDiagonal, L116:clampTargetToBoard, L128:panPose
-- L150:zoomPose, L182:rollPose, L212:SYNTHETIC_PICK_EVENT, L230:attachCameraNavigation, L497:CAMERA_NAV_HELP
+- L150:zoomPose, L182:rollPose, L214:SYNTHETIC_PICK_EVENT, L232:attachCameraNavigation, L521:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1195 lines)
 - L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L928:planRepairTransforms, L964:presetRepairSelection, L972:presetFindingSelection
 - L977:filterConformanceFindings, L1029:applyConformanceRepairs, L1099:conformanceExportFileNames, L1113:serializeConformanceAudit
@@ -419,7 +419,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (326 lines)
 - L160:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (890 lines)
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (894 lines)
 - L172:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
@@ -449,11 +449,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
 - L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1858 lines)
-- L239:parseIpcConnectivityXml, L357:classifyNetName, L377:inferComponentKind, L515:buildConnectivity, L843:articulationPoints, L1019:findShortCandidates, L1070:groundReturnDistances
-- L1306:resolveEndpoint, L1401:findPath, L1498:findAlternatePaths, L1519:formatPathReport, L1544:filterNets, L1567:neighborhood, L1599:commonNets
-- L1611:netsOnLayer, L1615:allLayers, L1622:layoutNeighborhood, L1701:serializeConnectivityJson, L1750:serializeGraphJson, L1771:serializeNetlistCsv, L1784:serializePinNetCsv
-- L1800:serializeConnectivityMarkdown, L1851:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1877 lines)
+- L239:parseIpcConnectivityXml, L357:classifyNetName, L377:inferComponentKind, L525:buildConnectivity, L853:articulationPoints, L1029:findShortCandidates, L1080:groundReturnDistances
+- L1325:resolveEndpoint, L1420:findPath, L1517:findAlternatePaths, L1538:formatPathReport, L1563:filterNets, L1586:neighborhood, L1618:commonNets
+- L1630:netsOnLayer, L1634:allLayers, L1641:layoutNeighborhood, L1720:serializeConnectivityJson, L1769:serializeGraphJson, L1790:serializeNetlistCsv, L1803:serializePinNetCsv
+- L1819:serializeConnectivityMarkdown, L1870:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1003 lines)
 - L89:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
@@ -476,6 +476,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (136 lines)
+- L33:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
 - L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
@@ -518,22 +520,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/capture.ts (497 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
 - L141:looksBlankJpeg, L168:collectSvgElements, L236:findViewerCanvas, L369:captureBoardViews, L431:rasterizeSvg, L476:rasterizeDeckSvgs
-### pcb-3d-studio/src/plugins/presentation/data.ts (739 lines)
+### pcb-3d-studio/src/plugins/presentation/data.ts (749 lines)
 - L81:inferLayerFunction, L130:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (767 lines)
-- L25:AUDIENCE_PRESETS, L738:buildDeck
+### pcb-3d-studio/src/plugins/presentation/deck.ts (790 lines)
+- L25:AUDIENCE_PRESETS, L761:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1304 lines)
 - L667:deckToPptx, L834:deckToPdf, L964:sanitizeSvg, L1021:deckToHtml, L1198:deckToMarkdown, L1235:deckAppendixJson, L1272:deckTablesCsv
 - L1292:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (988 lines)
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (992 lines)
 - L422:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
 - L17:DECK_THEMES, L93:SECTION_IDS, L98:SECTION_LABELS, L106:fmtMm, L110:fmtMmShort, L114:escapeHtml, L117:escapeXml
-### pcb-3d-studio/src/plugins/presentation/visuals.ts (434 lines)
-- L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L56:placeholderSvg, L79:stackupSvg, L135:ARTWORK_ELEMENT_CAP, L161:layerArtworkSvg, L219:densitySvg
-- L275:outlineSvg, L358:graphSvg, L407:barChartSvg
+### pcb-3d-studio/src/plugins/presentation/visuals.ts (439 lines)
+- L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L56:placeholderSvg, L79:stackupSvg, L140:ARTWORK_ELEMENT_CAP, L166:layerArtworkSvg, L224:densitySvg
+- L280:outlineSvg, L363:graphSvg, L412:barChartSvg
 ### pcb-3d-studio/src/plugins/review/review.ts (2495 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
@@ -787,7 +789,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (213 lines, 12 cases)
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (242 lines, 14 cases)
 - L16: camera navigation math
 - L17: rotates past the top pole without locking (unwrapped polar)
 - L37: rotates past the bottom pole and azimuth is unrestricted
@@ -795,11 +797,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L59: zooms toward the cursor and clamps distance
 - L85: pose/orbit round-trips
 - L93: attachCameraNavigation (standard controls, no drift)
-- L140: rotates full revolutions in both axes with no clamp and returns to start
-- L148: left-drag rotates from the first pixel, stops events, and never moves after r…
-- L168: plain click restores the pose and forwards a pick
-- L179: right-drag pans, wheel zooms, double-click does not reset
-- L198: two-finger pinch zooms and the remaining finger does not jump-orbit
+- L142: rotates full revolutions in both axes with no clamp and returns to start
+- L150: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L170: missed release: move with buttons=0 ends drag without rotating
+- L185: plain click restores the pose and forwards a pick
+- L196: right-drag pans, wheel zooms, double-click does not reset
+- L216: right-click (minimal travel) fires context pick without panning
+- L227: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -916,12 +920,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L72: does not rewrite unreferenced packages
 - L79: rewrites name-addressed pins beyond two terminals
 - L98: ignores PinRef-looking text inside comments
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (83 lines, 5 cases)
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (98 lines, 6 cases)
 - L8: ipcGeometryParser
 - L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
-- L31: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
-- L42: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
-- L61: extracts package definitions, pins, and assembly outlines
+- L31: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
+- L46: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
+- L57: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
+- L76: extracts package definitions, pins, and assembly outlines
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
@@ -1098,7 +1103,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L171: captureBoardViews degradation
 - L172: returns {} without a viewer or DOM, without throwing
 - L177: restores camera/explode/layers even when no canvas is available
-### pcb-3d-studio/src/__tests__/presentationData.test.ts (317 lines, 15 cases)
+### pcb-3d-studio/src/__tests__/presentationData.test.ts (334 lines, 16 cases)
 - L145: presentation data
 - L146: builds 801-component board quickly with correct extremes and counts
 - L183: accepts a real connectivity graph
@@ -1108,12 +1113,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L228: paginates long tables at 14 rows with (cont.) titles
 - L244: filters sections by preset and by explicit inclusion
 - L257: uses hero/view images when present and placeholders otherwise
-- L268: groups copper layers beyond the first eight four-up
-- L281: presentation visuals
-- L282: escapes XML in generated SVGs
-- L295: stackup svg is to-scale labelled and contains every layer name
-- L304: Altium layer classification (visual QA regression)
-- L305: name signals win over generic SIGNAL exporter hints
+- L268: groups copper layers beyond the first eight two-up
+- L279: splits a 30-layer stackup into overview, halves, and copper-only
+- L298: presentation visuals
+- L299: escapes XML in generated SVGs
+- L312: stackup svg is to-scale labelled and contains every layer name
+- L321: Altium layer classification (visual QA regression)
+- L322: name signals win over generic SIGNAL exporter hints
 ### pcb-3d-studio/src/__tests__/presentationExporters.test.ts (278 lines, 9 cases)
 - L103: presentation exporters
 - L104: builds a valid deterministic PPTX with slides, notes, media and escaped XML

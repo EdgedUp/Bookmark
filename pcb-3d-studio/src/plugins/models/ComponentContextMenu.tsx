@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import type { VaultMapping, VaultMappingScope, VaultModelMeta } from './modelVault';
+import { vaultModelDisplayName } from './modelVault';
+
+export interface ContextComponent {
+  id: string;
+  refDes: string;
+  partNumber: string;
+  packageName: string;
+}
+
+interface Props {
+  x: number;
+  y: number;
+  component: ContextComponent;
+  vaultModels: VaultModelMeta[];
+  mappings: VaultMapping[];
+  onClose: () => void;
+  onFocus: () => void;
+  onAssignFile: (file: File, scope: VaultMappingScope) => void;
+  onChooseModel: (modelId: string, scope: VaultMappingScope) => void;
+  onRemoveMapping: (mappingId: string) => void;
+  onCopy: (text: string, label: string) => void;
+  onOpenModels: () => void;
+}
+
+const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
+  { id: 'component', label: 'This component only' },
+  { id: 'part', label: 'All with this part number' },
+  { id: 'package', label: 'All with this package' },
+];
+
+export function ComponentContextMenu(p: Props) {
+  const [scope, setScope] = useState<VaultMappingScope>('package');
+  const [showModels, setShowModels] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose(); };
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) p.onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onDown, true);
+    };
+  }, [p]);
+
+  const item = 'block w-full px-3 py-1.5 text-left text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40';
+  const left = Math.min(p.x, window.innerWidth - 280);
+  const top = Math.min(p.y, window.innerHeight - 420);
+  return (
+    <div
+      ref={rootRef}
+      data-camera-nav-ignore
+      role="menu"
+      aria-label={`Component ${p.component.refDes} actions`}
+      className="fixed z-50 w-64 rounded-md border border-slate-600 bg-slate-900/95 py-1 shadow-2xl backdrop-blur"
+      style={{ left, top }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="border-b border-slate-700 px-3 py-2">
+        <div className="text-sm font-semibold text-slate-50">{p.component.refDes}</div>
+        <div className="truncate text-[11px] text-slate-400">
+          {p.component.partNumber || 'part not in file'} · {p.component.packageName || 'package not in file'}
+        </div>
+      </div>
+      <button type="button" className={item} onClick={() => { p.onFocus(); p.onClose(); }}>Focus / frame component</button>
+      <div className="px-3 py-1.5">
+        <label className="text-[11px] text-slate-400" htmlFor="ctx-scope">Model mapping scope</label>
+        <select
+          id="ctx-scope"
+          className="mt-0.5 w-full rounded border border-slate-600 bg-slate-800 px-1 py-1 text-xs text-slate-100"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as VaultMappingScope)}
+        >
+          {SCOPES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </div>
+      <button type="button" className={item} onClick={() => fileRef.current?.click()}>
+        Assign STEP/GLB/OBJ model file…
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".step,.stp,.glb,.gltf,.obj"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) p.onAssignFile(file, scope);
+          p.onClose();
+        }}
+      />
+      <button
+        type="button"
+        className={item}
+        disabled={p.vaultModels.length === 0}
+        onClick={() => setShowModels((v) => !v)}
+      >
+        Choose existing vault model{p.vaultModels.length ? ` (${p.vaultModels.length})` : ' (vault empty)'} {showModels ? '▾' : '▸'}
+      </button>
+      {showModels && (
+        <div className="max-h-36 overflow-y-auto border-y border-slate-700">
+          {p.vaultModels.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={item}
+              onClick={() => { p.onChooseModel(m.id, scope); p.onClose(); }}
+            >
+              {vaultModelDisplayName(m)}
+            </button>
+          ))}
+        </div>
+      )}
+      {p.mappings.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className={item}
+          onClick={() => { p.onRemoveMapping(m.id); p.onClose(); }}
+        >
+          Remove mapping ({m.scope}: {m.match})
+        </button>
+      ))}
+      <button type="button" className={item} onClick={() => { p.onCopy(p.component.refDes, 'Refdes'); p.onClose(); }}>Copy refdes</button>
+      <button type="button" className={item} disabled={!p.component.partNumber} onClick={() => { p.onCopy(p.component.partNumber, 'Part number'); p.onClose(); }}>Copy part number</button>
+      <button type="button" className={item} disabled={!p.component.packageName} onClick={() => { p.onCopy(p.component.packageName, 'Package'); p.onClose(); }}>Copy package name</button>
+      <button type="button" className={item} onClick={() => { p.onOpenModels(); p.onClose(); }}>Open Models tab</button>
+    </div>
+  );
+}

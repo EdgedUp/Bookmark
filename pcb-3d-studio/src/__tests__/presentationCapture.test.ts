@@ -72,7 +72,7 @@ describe('presentation capture poses', () => {
     const profile = poseForView(bounds, 'profile');
     // Edge-on: mostly +Z offset, only slightly above the board plane.
     expect(Math.abs(profile.position[0])).toBeLessThan(1e-9);
-    expect(profile.position[2]).toBeGreaterThan(0.15);
+    expect(profile.position[2]).toBeGreaterThan(0.1);
     expect(profile.position[1]).toBeGreaterThan(0);
     expect(profile.position[1]).toBeLessThan(0.03);
     // Exploded sits farther out than hero to frame the separated layers.

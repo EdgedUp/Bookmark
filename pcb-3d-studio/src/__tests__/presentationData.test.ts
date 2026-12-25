@@ -265,16 +265,33 @@ describe('presentation deck', () => {
     expect(JSON.stringify(noImages.slides[0].elements)).toContain('"kind":"svg"');
   });
 
-  it('groups copper layers beyond the first eight four-up', () => {
+  it('groups copper layers beyond the first eight two-up', () => {
     const input = syntheticInput();
     const geom = input.ipcGeometry as IpcBoardGeometry;
     geom.conductorLayers = Array.from({ length: 12 }, (_, i) => `CU${i + 1}`);
     const data = buildPresentationData(input);
     const deck = buildDeck(data, options({ includedSections: ['layer-gallery'] }));
-    // First 8 copper layers individual, the rest grouped four-up.
     expect(data.copperLayerCount).toBeGreaterThan(8);
-    expect(deck.slides).toHaveLength(8 + Math.ceil((data.copperLayerCount - 8) / 4));
+    expect(deck.slides).toHaveLength(8 + Math.ceil((data.copperLayerCount - 8) / 2));
     expect(deck.slides[deck.slides.length - 1].elements[0].kind).toBe('columns');
+  });
+
+  it('splits a 30-layer stackup into overview, halves, and copper-only', () => {
+    const data = buildPresentationData(syntheticInput());
+    const base = data.layers.find((l) => l.isCopper) ?? data.layers[0];
+    data.layers = Array.from({ length: 30 }, (_, i) => ({
+      ...base,
+      name: `L${i + 1}`,
+      function: i % 2 === 0 ? 'SIGNAL' : 'DIELECTRIC',
+      isCopper: i % 2 === 0,
+      sequence: i + 1,
+    }));
+    const deck = buildDeck(data, options({ includedSections: ['stackup'] }));
+    const titles = deck.slides.map((s) => s.title);
+    expect(titles.some((t) => t.includes('full overview'))).toBe(true);
+    expect(titles.some((t) => t.includes('Top half'))).toBe(true);
+    expect(titles.some((t) => t.includes('Bottom half'))).toBe(true);
+    expect(titles.some((t) => t.includes('copper (active) layers only'))).toBe(true);
   });
 });
 
