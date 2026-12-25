@@ -390,6 +390,14 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       if (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA') {
         pads.push(entry);
       }
+      // Drill layers whose features are Pad elements (no Hole): each pad
+      // is a drill hit with the layer's declared span.
+      if (targetLayer && drillLayerSpans.has(targetLayer)) {
+        holes.push({
+          name: '', net, x: padX, y: padY, diameterMm: dia, padDiameterMm: null,
+          platingStatus: 'VIA', ...drillLayerSpans.get(targetLayer),
+        });
+      }
       if (net && padCompRef) {
         addNetPin(net, padCompRef, padPin);
       }
@@ -599,12 +607,13 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       const d = unitToMm(num(attrs.diameter, 0), globalUnit);
-      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(d) && d > 0) {
+      if (Number.isFinite(d) && d > 0) {
+        // x/y may arrive via a child <Location> instead of attributes.
         curHole = {
           name: attrs.name || '',
           net: inPadStackNet !== null ? inPadStackNet : activeSetNet,
-          x: x + (inFeatures ? featOffsetX : 0),
-          y: y + (inFeatures ? featOffsetY : 0),
+          x: Number.isFinite(x) ? x + (inFeatures ? featOffsetX : 0) : NaN,
+          y: Number.isFinite(y) ? y + (inFeatures ? featOffsetY : 0) : NaN,
           diameterMm: d,
           padDiameterMm: null,
           platingStatus: (attrs.platingStatus || 'VIA').toUpperCase(),
@@ -647,6 +656,9 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         padX = x;
         padY = y;
         padHasLoc = true;
+      } else if (curHole) {
+        curHole.x = x;
+        curHole.y = y;
       } else if (inFeatures && !inPolyline) {
         featOffsetX = x;
         featOffsetY = y;
@@ -784,11 +796,11 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'pad' || name === 'layerpad') {
       flushPad();
     } else if (name === 'hole' || name === 'layerhole') {
-      if (curHole) {
+      if (curHole && Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
         if (inPadStackNet !== null) padStackHoles.push(curHole);
         else holes.push(curHole);
-        curHole = null;
       }
+      curHole = null;
     } else if (name === 'padstack') {
       flushPadStack();
     } else if (name === 'line' || name === 'arc') {
