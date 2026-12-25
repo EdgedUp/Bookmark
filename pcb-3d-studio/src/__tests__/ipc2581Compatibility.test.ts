@@ -102,7 +102,7 @@ describe('normalizeIpc2581Compatibility', () => {
       <Step><LayerFeature layerRef="d_1_28"><Set net="GND" padUsage="VIA">
       <Pad>
       <Location x="1.5" y="1.75"/>
-      <StandardPrimitiveRef id="r20"/>
+      <StandardPrimitiveRef id ="r20"/>
       </Pad>
       </Set></LayerFeature></Step></Ecad></IPC-2581>`;
     const result = normalizeIpc2581Compatibility(xml);

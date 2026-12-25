@@ -4,6 +4,7 @@ export interface Ipc2581CompatibilityResult {
   pinRefCaseNormalizations: number;
   ordinalPinPackages: number;
   ordinalPinsNormalized: number;
+  drillPadsRewritten: number;
 }
 
 interface Attr {
@@ -171,21 +172,21 @@ function unitMm(u: string | undefined, fallback: number): number {
  */
 export function transformDrillPadsToHoles(xml: string): { xml: string; count: number } {
   const drillLayers = new Set<string>();
-  for (const m of xml.matchAll(/<Layer\b[^>]*layerFunction="DRILL"[^>]*>/gi)) {
-    const name = /\bname="([^"]+)"/.exec(m[0])?.[1];
+  for (const m of xml.matchAll(/<Layer\b[^>]*layerFunction\s*=\s*"DRILL"[^>]*>/gi)) {
+    const name = /\bname\s*=\s*"([^"]+)"/.exec(m[0])?.[1];
     if (name) drillLayers.add(name);
   }
   if (drillLayers.size === 0) return { xml, count: 0 };
-  const headerUnit = unitMm(/<CadHeader\b[^>]*\bunits="([^"]+)"/i.exec(xml)?.[1], 1);
-  const dictUnit = unitMm(/<DictionaryStandard\b[^>]*\bunits="([^"]+)"/i.exec(xml)?.[1], headerUnit);
+  const headerUnit = unitMm(/<CadHeader\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], 1);
+  const dictUnit = unitMm(/<DictionaryStandard\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], headerUnit);
   const primDia = new Map<string, number>();
-  for (const m of xml.matchAll(/<EntryStandard\b[^>]*\bid="([^"]+)"[^>]*>\s*<Circle\b[^>]*\bdiameter="([\d.eE+-]+)"/gi)) {
+  for (const m of xml.matchAll(/<EntryStandard\b[^>]*\bid\s*=\s*"([^"]+)"[^>]*>\s*<Circle\b[^>]*\bdiameter\s*=\s*"([\d.eE+-]+)"/gi)) {
     primDia.set(m[1], (parseFloat(m[2]) * dictUnit) / headerUnit);
   }
   let count = 0;
   let out = '';
   let cursor = 0;
-  const featureRe = /<LayerFeature\b[^>]*\blayerRef="([^"]+)"[^>]*>/gi;
+  const featureRe = /<LayerFeature\b[^>]*\blayerRef\s*=\s*"([^"]+)"[^>]*>/gi;
   let fm: RegExpExecArray | null;
   while ((fm = featureRe.exec(xml)) !== null) {
     if (!drillLayers.has(fm[1])) continue;
@@ -195,9 +196,9 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     const section = xml.slice(sectionStart, sectionEnd);
     if (!section.includes('<Pad')) continue;
     const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string) => {
-      const loc = /<Location\b[^>]*\bx="([\d.eE+-]+)"[^>]*\by="([\d.eE+-]+)"/i.exec(inner)
-        || /<Location\b[^>]*\by="([\d.eE+-]+)"[^>]*\bx="([\d.eE+-]+)"/i.exec(inner);
-      const prim = /<StandardPrimitiveRef\b[^>]*\bid="([^"]+)"/i.exec(inner)?.[1];
+      const loc = /<Location\b[^>]*\bx\s*=\s*"([\d.eE+-]+)"[^>]*\by\s*=\s*"([\d.eE+-]+)"/i.exec(inner)
+        || /<Location\b[^>]*\by\s*=\s*"([\d.eE+-]+)"[^>]*\bx\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
+      const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*"([^"]+)"/i.exec(inner)?.[1];
       const dia = prim ? primDia.get(prim) : undefined;
       if (!loc || !dia) return whole;
       count += 1;
@@ -225,6 +226,7 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     pinRefCaseNormalizations: 0,
     ordinalPinPackages: 0,
     ordinalPinsNormalized: 0,
+    drillPadsRewritten: drill.count,
   };
   if (!xml.includes('<')) return unchanged;
 
@@ -382,5 +384,6 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     pinRefCaseNormalizations,
     ordinalPinPackages,
     ordinalPinsNormalized,
+    drillPadsRewritten: drill.count,
   };
 }

@@ -311,6 +311,7 @@ export default function App() {
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
   const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
+  const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
   const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
   useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
@@ -947,7 +948,9 @@ export default function App() {
           // casing, package pins addressed by name with ordinal numbers).
           // Diagnostics keep the original text; normalization preserves
           // line numbers and, where possible, byte offsets.
-          const compatibleXmlText = normalizeIpc2581Compatibility(xmlText).xml;
+          const compat = normalizeIpc2581Compatibility(xmlText);
+          setDrillPadsRewritten(compat.drillPadsRewritten);
+          const compatibleXmlText = compat.xml;
           const sanitization = sanitizeIpc2581Stackup(compatibleXmlText);
           stackupSanitization = summarizeStackupSanitization(sanitization);
           const effectiveXmlText =
@@ -2665,6 +2668,7 @@ export default function App() {
                   pinCount={state.pins.length}
                   layerCount={state.layers.length}
                   drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
+                  drillPadsRewritten={drillPadsRewritten}
                   conversion={state.conversion}
                   glbBytes={state.glbBytes}
                   geometryIndex={state.geometryIndex}
