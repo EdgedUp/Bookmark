@@ -24,6 +24,7 @@ interface Props {
   onOpenModels: () => void;
   onExportEdits: () => void;
   onImportEdits: (file: File) => void;
+  onChooseSource: (source: 'original' | 'procedural' | 'kicad' | 'generic') => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -139,6 +140,12 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onCopy(p.component.refDes, 'Refdes'); p.onClose(); }}>Copy refdes</button>
       <button type="button" className={item} disabled={!p.component.partNumber} onClick={() => { p.onCopy(p.component.partNumber, 'Part number'); p.onClose(); }}>Copy part number</button>
       <button type="button" className={item} disabled={!p.component.packageName} onClick={() => { p.onCopy(p.component.packageName, 'Package'); p.onClose(); }}>Copy package name</button>
+      <div className="border-t border-slate-700 py-1">
+        <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Model source suggestions</div>
+        {([['original','Keep original low-poly import'],['procedural','Generated procedural model'],['kicad','KiCad equivalent (online)'],['generic','Generic box']] as const).map(([id,label]) => (
+          <button key={id} type="button" className={item} onClick={() => { p.onChooseSource(id); p.onClose(); }}>{label}</button>
+        ))}
+      </div>
       {recommended.length > 0 && (
         <div className="border-t border-slate-700 py-1">
           <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Recommended models — pick preferred</div>

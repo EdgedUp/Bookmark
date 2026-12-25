@@ -432,7 +432,7 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
   });
 
   it('fiducials are no-model bare-board marks', () => {
-    const spec = resolvePackageSpec({ packageName: 'fiducial_40', partName: 'FIDUCIAL_TIED', refDes: 'FD1', pinCount: 1 });
+    const spec = resolvePackageSpec({ packageName: 'fiducial_40', partName: 'FIDUCIAL_TIED', refDes: 'FD1', pinCount: 3 });
     expect(spec.family).toBe('testpoint');
     expect(spec.code).toBe('FIDUCIAL');
   });

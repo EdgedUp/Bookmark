@@ -60,7 +60,6 @@ import {
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
 import {
   attachCameraNavigation,
-  rotateOrbit,
   CAMERA_NAV_HELP,
   SYNTHETIC_PICK_EVENT,
   type CameraPose,
@@ -165,6 +164,7 @@ import { PerformancePanel } from './plugins/performance/PerformancePanel';
 import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
 import { RuntimeModelsPanel } from './plugins/models/RuntimeModelsPanel';
 import { ComponentContextMenu, type ContextComponent } from './plugins/models/ComponentContextMenu';
+import { FeaturesPanel } from './components/FeaturesPanel';
 import { DEFAULT_VAULT_TRANSFORM } from './plugins/models/modelVault';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
 import { CommandPalette } from './plugins/search/CommandPalette';
@@ -314,6 +314,7 @@ export default function App() {
   const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
   const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
   const [drillNonPlated, setDrillNonPlated] = useState(0);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
   const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
   useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
@@ -514,6 +515,17 @@ export default function App() {
       saveStoredFootprintSignatures(learnedSignaturesRef.current);
     }
   }, [packageSpecById]);
+
+  // Fiducials/test points: hide the converter's original component box so
+  // bare board shows (no-model outcome alone leaves the imported box).
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer?.loaded || state.bomRows.length === 0) return;
+    const ids = state.bomRows.filter((r) => packageSpecById.get(r.id)?.family === 'testpoint').map((r) => r.id);
+    if (ids.length === 0) return;
+    const restore = viewer.hide({ ids });
+    return restore;
+  }, [state.bomRows, packageSpecById, state.boardSha256]);
 
   const modelDiagnostics = useMemo(() => {
     void modelDiagnosticsVersion;
@@ -2097,26 +2109,29 @@ export default function App() {
               >
                 <Home className="h-3.5 w-3.5" /> Reset view
               </button>
-              <button type="button" title="Cinematic presentation: matte-black/ENIG finish + slow orbit tour"
+              <button type="button" className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => setFeaturesOpen((v) => !v)}>✨ Features</button>
+              <button type="button" title="Cinematic tour: dimensions, exploded view, orbit — original colors unchanged"
                 className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
                 onClick={() => {
-                  handleChangeAppearance({ solderMaskPreset: 'matte-black', solderMaskFinish: 'satin', padFinish: 'enig', silkscreenColor: 'white', fiberglassWeave: true });
                   const viewer = viewerRef.current;
                   if (!viewer?.loaded) return;
-                  viewer.frame();
-                  const start = performance.now();
+                  const b = viewer.getBoardBounds();
+                  const dims = b ? `${((b.max[0]-b.min[0])*1000).toFixed(1)} × ${((b.max[2]-b.min[2])*1000).toFixed(1)} mm, thickness ${((b.max[1]-b.min[1])*1000).toFixed(2)} mm` : 'dimensions unavailable';
+                  const steps: Array<[number, () => void, string]> = [
+                    [0, () => viewer.setView('iso'), `Board ${dims}`],
+                    [2500, () => viewer.setView('top'), 'Top side'],
+                    [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
+                    [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
+                    [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
+                  ];
                   let cancelled = false;
-                  const cancel = () => { cancelled = true; window.removeEventListener('pointerdown', cancel, true); };
+                  const cancel = () => { cancelled = true; viewer.setExplode(0, true); window.removeEventListener('pointerdown', cancel, true); };
                   window.addEventListener('pointerdown', cancel, true);
-                  const tick = (now: number) => {
-                    const t = (now - start) / 12000;
-                    if (cancelled || t >= 1) { window.removeEventListener('pointerdown', cancel, true); return; }
-                    const pose = viewer.getCameraState();
-                    if (pose) viewer.setCameraState(rotateOrbit(pose, 2.2, Math.sin(t * Math.PI * 2) * 0.35, 800).pose, false);
-                    requestAnimationFrame(tick);
-                  };
-                  requestAnimationFrame(tick);
-                  showToast('Cinematic tour: matte-black + ENIG, slow orbit. Drag anytime to take over.');
+                  for (const [delay, fn, label] of steps) {
+                    setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
+                  }
+                  setTimeout(() => window.removeEventListener('pointerdown', cancel, true), 11000);
                 }}>🎬 Cinematic</button>
               <button type="button" title="Export standalone viewer file (GLB embedded) + user edits"
                 className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
@@ -2139,6 +2154,17 @@ export default function App() {
                   showToast('Standalone viewer exported (single HTML, GLB embedded) + user-edits JSON.');
                 }}>⤓ Standalone</button>
             </div>
+          )}
+
+          {featuresOpen && hasBoard && (
+            <FeaturesPanel
+              getViewer={() => viewerRef.current}
+              bomRows={state.bomRows}
+              onSignalsPreset={() => { state.setXray(true); applyLayerPreset('signals'); }}
+              onOpacity={(v) => handleChangeAppearance({ solderMaskOpacity: v })}
+              onExportStandalone={() => showToast('Use ⤓ Standalone (top right) — exports embedded-GLB HTML or GLB + edits for large boards.')}
+              onToast={showToast}
+            />
           )}
 
           {contextMenu && (
@@ -2188,6 +2214,16 @@ export default function App() {
                   () => showToast(`${label} copied: ${text}`),
                   () => showToast(text),
                 );
+              }}
+              onChooseSource={(source) => {
+                const key = `pcb3d-model-source:${contextMenu.component.packageName || contextMenu.component.partNumber}`;
+                try { localStorage.setItem(key, source); } catch { /* ignore */ }
+                if (source === 'original') {
+                  for (const m of vaultSnapshot.mappings.filter((m) => m.match === contextMenu.component.packageName || m.match === contextMenu.component.partNumber)) {
+                    void vaultAction(deleteVaultMapping(m.id), 'Reverted to original low-poly import.');
+                  }
+                }
+                showToast(`Preferred model source for ${contextMenu.component.packageName}: ${source} (saved; reload board to apply source change).`);
               }}
               onOpenModels={() => state.setActiveTab('models')}
               onExportEdits={() => {

@@ -144,7 +144,7 @@ export function MeasurePanel({
           </div>
         ))}
         <div className="font-mono text-cyan-200">
-          ΔX {pdx.toFixed(3)} mm · ΔY {pdy.toFixed(3)} mm · Dist {pDist.toFixed(3)} mm ({(pDist / 0.0254).toFixed(1)} mil)
+          ΔX {pdx.toFixed(3)} mm · ΔY {pdy.toFixed(3)} mm · Dist {pDist.toFixed(3)} mm ({(pDist / 0.0254).toFixed(1)} mil) · Angle {(Math.atan2(pdy, pdx) * 180 / Math.PI).toFixed(1)}°
         </div>
       </div>
 

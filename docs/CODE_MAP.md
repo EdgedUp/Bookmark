@@ -382,21 +382,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2707 lines)
-- L227:App
+### pcb-3d-studio/src/App.tsx (2855 lines)
+- L228:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
 - L48:AppearancePanel
-### pcb-3d-studio/src/components/BoardStatsPanel.tsx (127 lines)
-- L32:BoardStatsPanel
+### pcb-3d-studio/src/components/BoardStatsPanel.tsx (137 lines)
+- L35:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (326 lines)
 - L29:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (154 lines)
 - L17:ElementDetailsCard
+### pcb-3d-studio/src/components/FeaturesPanel.tsx (114 lines)
+- L14:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
-### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (147 lines)
+### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (246 lines)
 - L35:SectionPanel
@@ -406,9 +408,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
-### pcb-3d-studio/src/core/cameraNavigation.ts (524 lines)
-- L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L102:cameraBasis, L111:boardDiagonal, L116:clampTargetToBoard, L128:panPose
-- L150:zoomPose, L182:rollPose, L214:SYNTHETIC_PICK_EVENT, L232:attachCameraNavigation, L521:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/cameraNavigation.ts (528 lines)
+- L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
+- L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L525:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1195 lines)
 - L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L928:planRepairTransforms, L964:presetRepairSelection, L972:presetFindingSelection
 - L977:filterConformanceFindings, L1029:applyConformanceRepairs, L1099:conformanceExportFileNames, L1113:serializeConformanceAudit
@@ -417,9 +419,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L974:serializeDiagnosticBundleJson, L981:serializeDiagnosticWarningsCsv, L1035:serializeDiagnosticReportMarkdown, L1151:filterDiagnosticWarnings, L1176:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (326 lines)
-- L160:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (894 lines)
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (406 lines)
+- L175:transformDrillPadsToHoles, L232:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (916 lines)
 - L172:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
 - L168:parseIpc2581Stackup
@@ -472,12 +474,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:DrcPanel
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (271 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L214:findNearestClearances
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (348 lines)
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (370 lines)
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (136 lines)
-- L33:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (169 lines)
+- L36:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
 - L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
@@ -495,8 +497,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L408:dedupeVaultModels, L425:resolveVaultMapping, L488:filterVaultModels, L511:searchVaultModels, L516:sortVaultModels, L532:collectVaultTags, L544:filterVaultMappings
 - L558:searchVaultMappings, L561:sortVaultMappings, L582:createVaultMappingId, L620:detectVaultMappingConflicts, L653:cloneVaultMapping, L666:withVaultMappingEnabled, L669:toggleVaultMappingEnabled
 - L672:setVaultMappingsEnabled, L679:removeVaultMappings, L696:selectVaultSnapshot, L749:checkVaultHealth, L864:repairVaultSnapshot
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1760 lines)
-- L402:parseMilPartNumber, L1167:parsePackageName, L1439:resolvePackageSpec, L1724:packageSpecKey, L1756:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1761 lines)
+- L402:parseMilPartNumber, L1168:parsePackageName, L1440:resolvePackageSpec, L1725:packageSpecKey, L1757:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1277 lines)
 - L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L952:formatPackageVerificationText, L971:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L999:loadPackageVerifierWaivers, L1017:savePackageVerifierWaivers
 - L1031:acknowledgePackageGroup, L1057:clearPackageGroupWaiver, L1066:findPackageWaiver, L1075:isConflictWaived, L1090:applyPackageWaiver, L1125:hasActiveConflicts, L1135:filterConflictsOnly
@@ -789,21 +791,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (242 lines, 14 cases)
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (241 lines, 14 cases)
 - L16: camera navigation math
-- L17: rotates past the top pole without locking (unwrapped polar)
-- L37: rotates past the bottom pole and azimuth is unrestricted
+- L17: rotates smoothly to the underside without pole flip
+- L37: clamps at bottom pole and azimuth is unrestricted
 - L46: pans in screen space and clamps the target near the board
 - L59: zooms toward the cursor and clamps distance
 - L85: pose/orbit round-trips
 - L93: attachCameraNavigation (standard controls, no drift)
-- L142: rotates full revolutions in both axes with no clamp and returns to start
-- L150: left-drag rotates from the first pixel, stops events, and never moves after r…
-- L170: missed release: move with buttons=0 ends drag without rotating
-- L185: plain click restores the pose and forwards a pick
-- L196: right-drag pans, wheel zooms, double-click does not reset
-- L216: right-click (minimal travel) fires context pick without panning
-- L227: two-finger pinch zooms and the remaining finger does not jump-orbit
+- L142: azimuth full revolutions; polar clamps shy of poles
+- L149: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L169: missed release: move with buttons=0 ends drag without rotating
+- L184: plain click restores the pose and forwards a pick
+- L195: right-drag pans, wheel zooms, double-click does not reset
+- L215: right-click (minimal travel) fires context pick without panning
+- L226: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -910,7 +912,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (108 lines, 9 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (133 lines, 10 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -919,14 +921,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L62: keeps packages genuinely numbered from zero when referenced by number
 - L72: does not rewrite unreferenced packages
 - L79: rewrites name-addressed pins beyond two terminals
-- L98: ignores PinRef-looking text inside comments
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (98 lines, 6 cases)
+- L98: rewrites drill-layer Pads to Hole for the converter
+- L123: ignores PinRef-looking text inside comments
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (114 lines, 7 cases)
 - L8: ipcGeometryParser
 - L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L31: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
-- L46: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
-- L57: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
-- L76: extracts package definitions, pins, and assembly outlines
+- L46: reads drill-layer holes with span from Layer/Span declaration
+- L62: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
+- L73: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
+- L92: extracts package definitions, pins, and assembly outlines
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
@@ -1005,7 +1009,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L414: groups by package, counts only unresolved outcomes, searches and filters
 - L437: suggests scale from model-vs-spec body size (inch/mm catch)
 - L445: persists accept/reject decisions and applies mapping to same package
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (434 lines, 22 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (440 lines, 23 cases)
 - L23: packageSpec resolver
 - L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L39: decodes the older combined chip body grammar
@@ -1028,6 +1032,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L386: forces four-sided pinSides when IPC pads cover only two sides
 - L401: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
 - L421: detects Keystone 5015 variants; generic test points stay no-model
+- L434: fiducials are no-model bare-board marks
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain

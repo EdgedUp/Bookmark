@@ -703,7 +703,7 @@ function parseTestPointName(text: string, refDes: string, actualPinCount: number
   const isFiducial = /FIDUCIAL/.test(text) || /^FD\d/i.test(refDes);
   const isTestPoint = isFiducial || /^TP\d/i.test(refDes) ||
     /(?:^|[_-])TP\d*(?:[_-]|$)|TEST[-_]?POINT|TESTPOINT/.test(text);
-  if (!isTestPoint || actualPinCount > 2) return null;
+  if (!isTestPoint || (!isFiducial && actualPinCount > 2)) return null;
   return {
     family: 'testpoint',
     code: isFiducial ? 'FIDUCIAL' : 'TESTPOINT',
