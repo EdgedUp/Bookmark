@@ -1957,7 +1957,16 @@ export default function App() {
       }
     }
     setVaultSnapshot(await saveVaultMapping(mapping));
-    showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}.`);
+    // Targeted in-place refresh: hide/show only matched components so the
+    // viewer re-resolves their model without a page refresh.
+    const viewer = viewerRef.current;
+    const rows = useViewerStore.getState().bomRows;
+    const ids = rows.filter((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match).map((r) => r.id);
+    if (viewer?.loaded && ids.length > 0) {
+      const restore = viewer.hide({ ids });
+      setTimeout(restore, 250);
+    }
+    showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
   }, [showToast]);
 
   const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
