@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2855 lines)
+### pcb-3d-studio/src/App.tsx (3090 lines)
 - L228:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
@@ -480,8 +480,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (169 lines)
-- L36:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (221 lines)
+- L38:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
 - L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
@@ -492,22 +492,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelVault.ts (2267 lines)
+### pcb-3d-studio/src/plugins/models/modelVault.ts (2275 lines)
 - L75:DEFAULT_VAULT_TRANSFORM, L78:VAULT_MODEL_EXTENSIONS, L80:MAX_VAULT_MODEL_BYTES, L82:VAULT_IMPORT_WARN_BYTES, L84:MAX_VAULT_BUNDLE_BINARY_BYTES, L86:VAULT_BUNDLE_WARN_BYTES, L87:VAULT_QUEUE_DECISIONS_STORAGE_KEY
 - L92:normalizeVaultKey, L95:vaultFormatFromName, L101:formatVaultBytes, L116:normalizeVaultTags, L131:vaultModelDisplayName, L136:normalizeVaultModelMeta, L153:normalizeVaultMapping
 - L167:validateVaultTransform, L182:vaultTransformToModelTransform, L200:applyVaultModelPatch, L211:patchVaultModelList, L289:validateVaultImport, L387:validateVaultModelBytes, L393:hashModelBytes
 - L408:dedupeVaultModels, L425:resolveVaultMapping, L488:filterVaultModels, L511:searchVaultModels, L516:sortVaultModels, L532:collectVaultTags, L544:filterVaultMappings
 - L558:searchVaultMappings, L561:sortVaultMappings, L582:createVaultMappingId, L620:detectVaultMappingConflicts, L653:cloneVaultMapping, L666:withVaultMappingEnabled, L669:toggleVaultMappingEnabled
 - L672:setVaultMappingsEnabled, L679:removeVaultMappings, L696:selectVaultSnapshot, L749:checkVaultHealth, L864:repairVaultSnapshot
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1761 lines)
-- L402:parseMilPartNumber, L1168:parsePackageName, L1440:resolvePackageSpec, L1725:packageSpecKey, L1757:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1777 lines)
+- L403:parseMilPartNumber, L1169:parsePackageName, L1441:resolvePackageSpec, L1741:packageSpecKey, L1773:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1277 lines)
 - L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L952:formatPackageVerificationText, L971:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L999:loadPackageVerifierWaivers, L1017:savePackageVerifierWaivers
 - L1031:acknowledgePackageGroup, L1057:clearPackageGroupWaiver, L1066:findPackageWaiver, L1075:isConflictWaived, L1090:applyPackageWaiver, L1125:hasActiveConflicts, L1135:filterConflictsOnly
 - L1192:exportPackageVerificationsJson, L1207:exportPackageVerificationsCsv, L1240:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1088 lines)
-- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L922:buildFarSimplifiedPackageGeometry, L949:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L950:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L951:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
-- L990:getProceduralCacheStats, L995:setProceduralGeometryCacheLimits, L1003:clearProceduralCaches, L1013:getOrBuildProceduralGeometry, L1039:registerProceduralModelLoader, L1057:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1092 lines)
+- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L926:buildFarSimplifiedPackageGeometry, L953:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L954:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L955:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
+- L994:getProceduralCacheStats, L999:setProceduralGeometryCacheLimits, L1007:clearProceduralCaches, L1017:getOrBuildProceduralGeometry, L1043:registerProceduralModelLoader, L1061:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (578 lines)
 - L69:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
