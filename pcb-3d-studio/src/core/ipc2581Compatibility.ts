@@ -201,7 +201,9 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
       const dia = prim ? primDia.get(prim) : undefined;
       if (!loc || !dia) return whole;
       count += 1;
-      const hole = `<Hole name="drill" diameter="${dia}" platingStatus="VIA" x="${loc[1]}" y="${loc[2]}"/>`;
+      // plusTol/minusTol are required by the converter reader; omitting
+      // them fails the whole conversion.
+      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="VIA" plusTol="0" minusTol="0" x="${loc[1]}" y="${loc[2]}"/>`;
       const newlines = (whole.match(/\n/g) || []).length;
       return hole + '\n'.repeat(newlines);
     });

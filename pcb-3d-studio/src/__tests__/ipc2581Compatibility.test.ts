@@ -106,7 +106,7 @@ describe('normalizeIpc2581Compatibility', () => {
       </Pad>
       </Set></LayerFeature></Step></Ecad></IPC-2581>`;
     const result = normalizeIpc2581Compatibility(xml);
-    expect(result.xml).toContain('<Hole name="drill" diameter="0.02" platingStatus="VIA" x="1.5" y="1.75"/>');
+    expect(result.xml).toContain('<Hole name="drill1" diameter="0.02" platingStatus="VIA" plusTol="0" minusTol="0" x="1.5" y="1.75"/>');
     expect(result.xml.split('\n')).toHaveLength(xml.split('\n').length);
   });
 

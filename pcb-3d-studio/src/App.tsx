@@ -2664,6 +2664,7 @@ export default function App() {
                   netCount={state.nets.length}
                   pinCount={state.pins.length}
                   layerCount={state.layers.length}
+                  drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
                   conversion={state.conversion}
                   glbBytes={state.glbBytes}
                   geometryIndex={state.geometryIndex}
