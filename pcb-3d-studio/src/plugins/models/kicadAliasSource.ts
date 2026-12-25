@@ -26,10 +26,13 @@ export interface KicadAliasCandidate {
   leadForm?: PackageSpec['leadForm'];
 }
 
+export type KicadMatchLevel = 'equivalent' | 'close-equivalent' | 'proxy';
+
 export interface KicadAliasMatch {
   candidate: KicadAliasCandidate | null;
   score: number;
   proxy: boolean;
+  level?: KicadMatchLevel;
   rotated: boolean;
   reason: string;
   nearest?: KicadAliasCandidate;
@@ -168,15 +171,25 @@ function buildIndex(): KicadAliasCandidate[] {
     }
   }
 
-  index.push(candidate(
-    'Diode_SMD.3dshapes/D_MELF.step',
-    'chip',
-    2,
-    3.5,
-    1.6,
-    2.52,
-    { bodyZmm: 1.6, chipKind: 'diode', material: 'ceramic', subtype: 'round-melf' },
-  ));
+  // KiCad Diode_SMD MELF models (verified at tag 10.0.7). Dimensions are
+  // the standard outlines: MELF DO-213AB, MiniMELF SOD-80/DO-213AA,
+  // MicroMELF. KiCad models are round; a square-MELF spec matches as a
+  // labeled close equivalent, generated square-MELF stays offline fallback.
+  for (const [model, x, y] of [
+    ['D_MELF', 4.95, 2.54],
+    ['D_MiniMELF', 3.5, 1.5],
+    ['D_MicroMELF', 1.9, 1.15],
+  ] as const) {
+    index.push(candidate(
+      `Diode_SMD.3dshapes/${model}.step`,
+      'chip',
+      2,
+      x,
+      y,
+      x * 0.72,
+      { bodyZmm: y, chipKind: 'diode', material: 'ceramic', subtype: 'round-melf' },
+    ));
+  }
 
   const tantalum: Array<[string, number, number, number]> = [
     ['CP_EIA-1608-08_AVX-J', 1.6, 0.8, 0.8],
@@ -200,6 +213,7 @@ function buildIndex(): KicadAliasCandidate[] {
     ['CP_EIA-7343-43_Kemet-X', 7.3, 4.3, 4.3],
     ['CP_EIA-7360-38_Kemet-E', 7.3, 6.0, 3.8],
     ['CP_EIA-7361-38_AVX-V', 7.3, 6.1, 3.8],
+    ['CP_EIA-7361-438_AVX-U', 7.3, 6.1, 4.38],
   ];
   for (const [model, x, y, z] of tantalum) {
     index.push(candidate(
@@ -491,11 +505,13 @@ function scoreCandidate(
   spec: PackageSpec,
   candidate: KicadAliasCandidate,
   rotated: boolean,
-): { score: number; failures: string[] } {
+): { score: number; failures: string[]; closeFailures: string[] } {
   const candidateX = rotated ? candidate.bodyYmm : candidate.bodyXmm;
   const candidateY = rotated ? candidate.bodyXmm : candidate.bodyYmm;
   const failures: string[] = [];
+  const closeFailures: string[] = [];
   let score = 0;
+  const isChip = spec.family === 'chip' || spec.family === 'polarized-chip';
   if (
     spec.material !== 'unknown' &&
     candidate.material !== 'unknown' &&
@@ -503,41 +519,100 @@ function scoreCandidate(
     !(spec.family === 'chip' && candidate.material === 'ceramic')
   ) {
     failures.push(`material ${candidate.material} differs from ${spec.material}`);
+    closeFailures.push(failures[failures.length - 1]);
     score += 1.5;
   }
   if (candidate.leadForm && spec.leadForm !== 'unknown' && candidate.leadForm !== spec.leadForm) {
     failures.push(`lead form ${candidate.leadForm} differs from ${spec.leadForm}`);
+    closeFailures.push(failures[failures.length - 1]);
     score += 1.5;
   }
   if (spec.passiveKind === 'melf' && candidate.subtype && candidate.subtype !== spec.subtype) {
-    failures.push(`candidate subtype ${candidate.subtype} differs from ${spec.subtype}`);
-    score += 1.5;
+    // KiCad MELF models are round; square-MELF specs use them as labeled
+    // close equivalents when KiCad is enabled.
+    failures.push(`candidate subtype ${candidate.subtype} differs from ${spec.subtype} (round KiCad MELF vs square-MELF)`);
+    score += 0.4;
   }
   if (spec.subtype === 'DFN' && candidate.subtype && candidate.subtype !== 'DFN') {
     failures.push(`candidate subtype ${candidate.subtype} is not DFN`);
+    closeFailures.push(failures[failures.length - 1]);
   }
   if (spec.family === 'qfn' && spec.subtype !== 'DFN' && candidate.subtype === 'DFN') {
     failures.push('candidate subtype DFN is not QFN');
+    closeFailures.push(failures[failures.length - 1]);
   }
-  const bodyTolerance = spec.family === 'chip' || spec.family === 'polarized-chip' ? 0.12 : 0.35;
   const dx = Math.abs(spec.bodyXmm - candidateX);
   const dy = Math.abs(spec.bodyYmm - candidateY);
   score += dx + dy;
-  if (dx > bodyTolerance || dy > bodyTolerance) {
-    failures.push(`body ${candidateX}×${candidateY} mm differs from ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)} mm`);
-  }
-  if (candidate.pitchMm) {
-    const dp = Math.abs(spec.pitchMm - candidate.pitchMm);
-    score += dp * 8;
-    if (dp > Math.max(0.025, spec.pitchMm * 0.04)) {
-      failures.push(`pitch ${candidate.pitchMm} mm differs from ${spec.pitchMm.toFixed(3)} mm`);
+  if (isChip) {
+    // Two-terminal chips have no package pitch: IPC pad-center spacing is a
+    // footprint choice. Match on body, height, termination, and whether the
+    // candidate body fits the IPC pad span instead.
+    if (dx > 0.12 || dy > 0.12) {
+      failures.push(`body ${candidateX}×${candidateY} mm differs from ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)} mm`);
     }
-  }
-  if (candidate.bodyZmm && spec.confidence >= 0.75) {
-    const dz = Math.abs(spec.bodyZmm - candidate.bodyZmm);
-    score += dz * 0.35;
-    const tolerance = spec.family === 'chip' || spec.family === 'polarized-chip' ? 0.35 : Math.max(0.55, spec.bodyZmm * 0.38);
-    if (dz > tolerance) failures.push(`height ${candidate.bodyZmm} mm differs from ${spec.bodyZmm.toFixed(2)} mm`);
+    const isTantalum = spec.passiveKind === 'tantalum' && candidate.chipKind === 'tantalum';
+    const closeBody = spec.family === 'polarized-chip' ? 0.12 : 0.2;
+    // CWR09/19/29 MIL cases have no exact KiCad EIA equivalent; the nearest
+    // Capacitor_Tantalum_SMD case is used as a labeled close equivalent.
+    const closeDx = isTantalum ? Math.max(1.0, spec.bodyXmm * 0.42) : Math.max(closeBody, spec.bodyXmm * 0.16);
+    const closeDy = isTantalum ? Math.max(0.65, spec.bodyYmm * 0.42) : Math.max(closeBody, spec.bodyYmm * 0.22);
+    if (dx > closeDx || dy > closeDy) {
+      closeFailures.push(`body ${candidateX}×${candidateY} mm differs from ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)} mm`);
+    }
+    if (candidate.bodyZmm && spec.confidence >= 0.75) {
+      const dz = Math.abs(spec.bodyZmm - candidate.bodyZmm);
+      score += dz * 0.35;
+      if (dz > 0.35) failures.push(`height ${candidate.bodyZmm} mm differs from ${spec.bodyZmm.toFixed(2)} mm`);
+      const closeHeight = spec.passiveKind === 'tantalum' ? 1.25 : spec.family === 'polarized-chip' ? 0.35 : 0.55;
+      if (dz > closeHeight) closeFailures.push(`height ${candidate.bodyZmm} mm differs from ${spec.bodyZmm.toFixed(2)} mm`);
+    }
+    // Termination compatibility: candidate termination is ~22% of body
+    // length for standard chips; large disagreement is a soft penalty.
+    if (spec.leadLengthMm) {
+      const candidateTerm = candidateX * 0.22;
+      const dt = Math.abs(spec.leadLengthMm - candidateTerm);
+      score += dt * 0.2;
+      if (dt > Math.max(0.45, spec.bodyXmm * 0.3)) {
+        const msg = `termination ${candidateTerm.toFixed(2)} mm differs from ${spec.leadLengthMm.toFixed(2)} mm`;
+        failures.push(msg);
+        closeFailures.push(msg);
+      }
+    }
+    // Pad-span compatibility: candidate body must sit on the IPC pads.
+    if (spec.leadSpanXmm && spec.pinPositions?.length) {
+      const span = Math.max(spec.leadSpanXmm, spec.leadSpanYmm ?? 0);
+      if (candidateX > span + 0.3) {
+        const msg = `body length ${candidateX} mm exceeds IPC pad span ${span.toFixed(2)} mm`;
+        failures.push(msg);
+        closeFailures.push(msg);
+      }
+      score += Math.max(0, span - candidateX) * 0.05;
+    }
+  } else {
+    if (dx > 0.35 || dy > 0.35) {
+      failures.push(`body ${candidateX}×${candidateY} mm differs from ${spec.bodyXmm.toFixed(2)}×${spec.bodyYmm.toFixed(2)} mm`);
+    }
+    closeFailures.push(...failures.filter((f) => f.startsWith('body ')));
+    if (candidate.pitchMm) {
+      const dp = Math.abs(spec.pitchMm - candidate.pitchMm);
+      score += dp * 8;
+      if (dp > Math.max(0.025, spec.pitchMm * 0.04)) {
+        const msg = `pitch ${candidate.pitchMm} mm differs from ${spec.pitchMm.toFixed(3)} mm`;
+        failures.push(msg);
+        closeFailures.push(msg);
+      }
+    }
+    if (candidate.bodyZmm && spec.confidence >= 0.75) {
+      const dz = Math.abs(spec.bodyZmm - candidate.bodyZmm);
+      score += dz * 0.35;
+      const tolerance = Math.max(0.55, spec.bodyZmm * 0.38);
+      if (dz > tolerance) {
+        const msg = `height ${candidate.bodyZmm} mm differs from ${spec.bodyZmm.toFixed(2)} mm`;
+        failures.push(msg);
+        closeFailures.push(msg);
+      }
+    }
   }
   if (
     !spec.exposedPadXmm &&
@@ -546,23 +621,30 @@ function scoreCandidate(
   ) {
     score += 0.75;
     failures.push('candidate is an exposed-pad variant not indicated by the package');
+    closeFailures.push(failures[failures.length - 1]);
   }
   if (spec.exposedPadXmm && spec.exposedPadYmm) {
     if (!candidate.exposedPadXmm || !candidate.exposedPadYmm) {
       failures.push('candidate has no exposed pad');
+      closeFailures.push('candidate has no exposed pad');
     } else {
       const dep = Math.abs(spec.exposedPadXmm - candidate.exposedPadXmm) +
         Math.abs(spec.exposedPadYmm - candidate.exposedPadYmm);
       score += dep * 0.5;
-      if (dep > 0.9) failures.push('exposed-pad size differs');
+      if (dep > 0.9) {
+        failures.push('exposed-pad size differs');
+        closeFailures.push('exposed-pad size differs');
+      }
     }
   }
   if (spec.rows && spec.cols && candidate.rows && candidate.cols) {
     if (spec.rows !== candidate.rows || spec.cols !== candidate.cols) {
-      failures.push(`grid ${candidate.cols}×${candidate.rows} differs from ${spec.cols}×${spec.rows}`);
+      const msg = `grid ${candidate.cols}×${candidate.rows} differs from ${spec.cols}×${spec.rows}`;
+      failures.push(msg);
+      closeFailures.push(msg);
     }
   }
-  return { score, failures };
+  return { score, failures, closeFailures };
 }
 
 export function matchKicadAlias(
@@ -584,7 +666,7 @@ export function matchKicadAlias(
       score: Infinity,
       proxy: false,
       rotated: false,
-      reason: `KiCad alias rejected: no indexed ${spec.family} candidate with ${spec.pinCount} pins`,
+      reason: `KiCad alias rejected: no indexed ${spec.family} candidate with ${spec.pinCount} pins; generated model used`,
     };
   }
 
@@ -607,8 +689,20 @@ export function matchKicadAlias(
       candidate: strict.candidate,
       score: strict.score,
       proxy: false,
+      level: 'equivalent',
       rotated: strict.rotated,
-      reason: `KiCad strict equivalent matched ${strict.candidate.path} (score ${strict.score.toFixed(3)})`,
+      reason: `KiCad equivalent matched ${strict.candidate.path} (score ${strict.score.toFixed(3)})`,
+    };
+  }
+  const close = evaluated.find((entry) => !entry.proxy && entry.closeFailures.length === 0);
+  if (close) {
+    return {
+      candidate: close.candidate,
+      score: close.score,
+      proxy: false,
+      level: 'close-equivalent',
+      rotated: close.rotated,
+      reason: `KiCad close equivalent matched ${close.candidate.path} (${close.failures.join('; ') || 'near dimensions'}; score ${close.score.toFixed(3)})`,
     };
   }
   if (options.allowProxy) {
@@ -620,6 +714,7 @@ export function matchKicadAlias(
         candidate: proxy.candidate,
         score: proxy.score,
         proxy: true,
+        level: 'proxy',
         rotated: proxy.rotated,
         reason: `KiCad visual proxy matched ${proxy.candidate.path}` +
           (proxy.failures.length ? ` (${proxy.failures.join('; ')})` : ''),
@@ -633,13 +728,14 @@ export function matchKicadAlias(
     proxy: false,
     rotated: nearest.rotated,
     nearest: nearest.candidate,
-    reason: `KiCad alias rejected: nearest ${nearest.candidate.path} — ${nearest.failures.join('; ') || 'outside strict tolerance'}`,
+    reason: `KiCad alias rejected: nearest ${nearest.candidate.path} — ${nearest.closeFailures.join('; ') || nearest.failures.join('; ') || 'outside tolerance'}; generated model used`,
   };
 }
 
 export interface KicadAliasStats {
   exactResolved: number;
   aliasResolved: number;
+  closeResolved: number;
   proxyResolved: number;
   rejected: number;
   requests: number;
@@ -707,6 +803,7 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
   const stats: KicadAliasStats = {
     exactResolved: 0,
     aliasResolved: 0,
+    closeResolved: 0,
     proxyResolved: 0,
     rejected: 0,
     requests: 0,
@@ -782,7 +879,7 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
   const report = (outcome: ComponentModelOutcome) => options.onOutcome?.(outcome);
 
   return {
-    name: 'KiCad Online (exact + strict equivalent)',
+    name: 'KiCad Online (exact + equivalent/close-equivalent)',
     attribution: KICAD_ATTRIBUTION,
     stats,
     async resolve(component: ModelComponent, board: ModelBoard, signal: AbortSignal) {
@@ -865,7 +962,7 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
       const tag = options.ref ?? kicadTag(board.source.software);
       const kind = match.proxy ? 'kicad-proxy' : 'kicad-alias';
       if (match.proxy) stats.proxyResolved++;
-      else stats.aliasResolved++;
+      else { stats.aliasResolved++; if (match.level === 'close-equivalent') stats.closeResolved++; }
       report({
         componentId: component.id,
         refDes: component.refDes,

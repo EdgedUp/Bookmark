@@ -459,17 +459,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (894 lines)
-- L466:KICAD_ALIAS_INDEX, L568:matchKicadAlias, L706:createKicadAliasSource
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (991 lines)
+- L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L802:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
-### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (219 lines)
-- L51:buildPackageDiagnostics, L123:formatModelDiagnosticsText, L159:wrapModelSource, L182:wrapModelRef
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1460 lines)
-- L946:parsePackageName, L1215:resolvePackageSpec, L1424:packageSpecKey, L1456:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (874 lines)
-- L31:classifyPackage, L361:buildProceduralPackageGeometry, L827:registerProceduralModelLoader, L844:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (278 lines)
+### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (224 lines)
+- L52:buildPackageDiagnostics, L125:formatModelDiagnosticsText, L164:wrapModelSource, L187:wrapModelRef
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1684 lines)
+- L400:parseMilPartNumber, L1115:parsePackageName, L1384:resolvePackageSpec, L1648:packageSpecKey, L1680:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (900 lines)
+- L31:classifyPackage, L363:buildProceduralPackageGeometry, L853:registerProceduralModelLoader, L870:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (279 lines)
 - L27:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
@@ -790,7 +790,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L253: diagnoses duplicate stackup entries and zero recognized dielectrics
 - L276: repairs mil copper values in an inch stackup with dielectric layers omitted
 - L308: synthesizes omitted dielectrics without rescaling correct inch copper
-### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (192 lines, 8 cases)
+### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (269 lines, 16 cases)
 - L26: KiCad alias matching
 - L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…
 - L43: does not substitute plastic LQFP for ceramic CQFP unless proxy mode is enabled
@@ -799,6 +799,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L112: stops alias requests after HTTP 429
 - L136: matches tantalum EIA equivalents and rejects large LGA / ceramic flatpack sub…
 - L172: matches small LGA and DFN equivalents without substituting BGA balls
+- L193: KiCad chip utilization (801-part board examples)
+- L200: matches RESC1106 as close equivalent R_0402, not nearest 0603
+- L210: matches CAPC1005 and RESC2013 as equivalents despite pad spacing
+- L226: keeps CAPC185 generated exact; proxy only when enabled
+- L235: uses nearest KiCad EIA tantalum for narrow CWR19 cases as close equivalent
+- L243: KiCad tantalum and MELF nearest-case matching
+- L244: maps CWR cases to nearest Capacitor_Tantalum_SMD models as close equivalents
+- L261: uses KiCad MELF models by size for square-MELF specs
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
@@ -807,7 +815,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (283 lines, 10 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (365 lines, 17 cases)
 - L23: packageSpec resolver
 - L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L39: decodes the older combined chip body grammar
@@ -818,7 +826,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
 - L239: decodes passive subtypes and Reference & Guides priors
 - L254: uses IPC flatpack pad span for installed lead length, not unformed length
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (191 lines, 11 cases)
+- L284: MIL part-number verifier
+- L285: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
+- L302: decodes CAPPM tantalum dimension names instead of generic
+- L313: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
+- L331: identifies UB/UBC hermetic ceramic from JAN part number
+- L344: decodes CDR and RM cases and recognizes 5962 without inventing outline
+- L358: reports part-number/package conflicts in verification evidence
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (252 lines, 16 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
@@ -830,6 +845,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L140: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
 - L165: renders square-MELF with flat sides by default
 - L175: keeps chip terminations as thin wraps rather than solid end blocks
+- L191: MIL discrete and CWR geometry
+- L192: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
+- L206: builds narrow CWR19 tantalum with compliant terminations
+- L216: geometry sanity
+- L217: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
 - L10: signalAnalyzer
 - L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

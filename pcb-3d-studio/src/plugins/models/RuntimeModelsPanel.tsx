@@ -209,7 +209,8 @@ export function RuntimeModelsPanel({
           <span>Local: {diagnostics.summary.local}</span>
           <span>KiCad utility: {diagnostics.summary.kicadUtility}</span>
           <span>KiCad exact: {diagnostics.summary.kicadExact}</span>
-          <span>KiCad equivalent: {diagnostics.summary.kicadAlias}</span>
+          <span>KiCad equivalent: {diagnostics.summary.kicadAlias - diagnostics.summary.kicadClose}</span>
+          <span>KiCad close equivalent: {diagnostics.summary.kicadClose}</span>
           <span>KiCad proxy: {diagnostics.summary.kicadProxy}</span>
           <span>Procedural: {diagnostics.summary.procedural}</span>
           <span>Generic: {diagnostics.summary.generic}</span>

@@ -39,6 +39,7 @@ export interface ModelDiagnosticSummary {
   local: number;
   kicadExact: number;
   kicadAlias: number;
+  kicadClose: number;
   kicadProxy: number;
   procedural: number;
   generic: number;
@@ -60,6 +61,7 @@ export function buildPackageDiagnostics(
     local: 0,
     kicadExact: 0,
     kicadAlias: 0,
+    kicadClose: 0,
     kicadProxy: 0,
     procedural: 0,
     generic: 0,
@@ -104,7 +106,7 @@ export function buildPackageDiagnostics(
 
     if (kind === 'local') summary.local++;
     else if (kind === 'kicad-exact') summary.kicadExact++;
-    else if (kind === 'kicad-alias') summary.kicadAlias++;
+    else if (kind === 'kicad-alias') { summary.kicadAlias++; if (/close equivalent/i.test(outcome?.detail ?? '')) summary.kicadClose++; }
     else if (kind === 'kicad-proxy') summary.kicadProxy++;
     else if (kind === 'procedural') summary.procedural++;
     else if (kind === 'generic') summary.generic++;
@@ -127,7 +129,7 @@ export function formatModelDiagnosticsText(
   const lines = [
     'PCB 3D model-source diagnostics',
     `Components: ${summary.components}; unique package specs: ${summary.uniquePackages}`,
-    `Local: ${summary.local}; KiCad exact: ${summary.kicadExact}; KiCad alias: ${summary.kicadAlias}; KiCad proxy: ${summary.kicadProxy}; procedural: ${summary.procedural}; generic: ${summary.generic}; placeholder/unresolved: ${summary.placeholder}; no-model/layout-pad-only: ${summary.noModel}; failed: ${summary.failed}`,
+    `Local: ${summary.local}; KiCad exact: ${summary.kicadExact}; KiCad equivalent: ${summary.kicadAlias - summary.kicadClose}; KiCad close equivalent: ${summary.kicadClose}; KiCad proxy: ${summary.kicadProxy}; procedural: ${summary.procedural}; generic: ${summary.generic}; placeholder/unresolved: ${summary.placeholder}; no-model/layout-pad-only: ${summary.noModel}; failed: ${summary.failed}`,
     '',
   ];
   for (const group of groups) {
@@ -139,7 +141,10 @@ export function formatModelDiagnosticsText(
       `  Canonical: ${summarizePackageSpec(group.spec)}; family=${group.spec.family}; subtype=${group.spec.subtype ?? '-'}; passive=${group.spec.passiveKind ?? '-'}; construction=${group.spec.construction ?? '-'}; material=${group.spec.material}; leadForm=${group.spec.leadForm}; confidence=${group.spec.confidenceLabel} (${group.spec.confidence.toFixed(2)}); source=${group.spec.source}; dimensionSource=${group.spec.dimensionSource ?? '-'}`,
       `  Outcomes: ${outcomes}`,
     );
-    for (const detail of group.details) lines.push(`  ${detail}`);
+    if (group.spec.packageDecode) lines.push(`  ${group.spec.packageDecode}`);
+    if (group.spec.partNumberDecode) lines.push(`  ${group.spec.partNumberDecode}`);
+    for (const detail of group.details) lines.push(`  Chosen source: ${detail}`);
+    for (const verification of group.spec.verificationEvidence ?? []) lines.push(`  Verification: ${verification}`);
     for (const evidence of group.spec.evidence) lines.push(`  Evidence: ${evidence}`);
   }
   return lines.join('\n');

@@ -166,7 +166,7 @@ expect(matchKicadAlias(flatpack, component('fp14_hyw__space_c', 'U1')).candidate
 
     const squareMelf = resolvePackageSpec({ packageName: 'DO-213AA', refDes: 'D1', pinCount: 2 });
     expect(squareMelf.subtype).toBe('square-melf');
-    expect(matchKicadAlias(squareMelf, component('DO-213AA', 'D1')).candidate).toBeNull();
+    expect(matchKicadAlias(squareMelf, component('DO-213AA', 'D1')).candidate?.path).toContain('D_MiniMELF.step');
   });
 
   it('matches small LGA and DFN equivalents without substituting BGA balls', () => {
@@ -187,5 +187,82 @@ expect(matchKicadAlias(flatpack, component('fp14_hyw__space_c', 'U1')).candidate
     expect(dfn.subtype).toBe('DFN');
     expect(matchKicadAlias(dfn, component('VendorDFN8', 'U5')).candidate?.path)
       .toContain('DFN-8_2x2mm_P0.5mm.step');
+  });
+});
+
+describe('KiCad chip utilization (801-part board examples)', () => {
+  const chipSpec = (packageName: string, refDes: string, pitchMm: number) => {
+    const spec = resolvePackageSpec({ packageName, refDes, pinCount: 2 });
+    spec.pitchMm = pitchMm; // IPC pad-center spacing; must not gate chips
+    return spec;
+  };
+
+  it('matches RESC1106 as close equivalent R_0402, not nearest 0603', () => {
+    const match = matchKicadAlias(
+      chipSpec('RESC1106X84N', 'R1', 1.0),
+      component('RESC1106X84N', 'R1'),
+    );
+    expect(match.candidate?.path).toContain('R_0402_1005Metric.step');
+    expect(match.level).toBe('close-equivalent');
+    expect(match.reason).toMatch(/close equivalent/);
+  });
+
+  it('matches CAPC1005 and RESC2013 as equivalents despite pad spacing', () => {
+    const cap = matchKicadAlias(
+      chipSpec('CAPC1005X60N', 'C6', 1.0),
+      component('CAPC1005X60N', 'C6'),
+    );
+    expect(cap.candidate?.path).toContain('C_0402_1005Metric.step');
+    expect(cap.level).toBe('equivalent');
+
+    const res = matchKicadAlias(
+      chipSpec('RESC2013X84N', 'R92', 2.2),
+      component('RESC2013X84N', 'R92'),
+    );
+    expect(res.candidate?.path).toContain('R_0805_2012Metric.step');
+    expect(res.level).toBe('equivalent');
+  });
+
+  it('keeps CAPC185 generated exact; proxy only when enabled', () => {
+    const spec = chipSpec('CAPC185X100X137L40M', 'C2', 1.8);
+    const rejected = matchKicadAlias(spec, component('CAPC185X100X137L40M', 'C2'));
+    expect(rejected.candidate).toBeNull();
+    expect(rejected.reason).toMatch(/generated model used/);
+    const proxy = matchKicadAlias(spec, component('CAPC185X100X137L40M', 'C2'), { allowProxy: true });
+    if (proxy.candidate) expect(proxy.level).toBe('proxy');
+  });
+
+  it('uses nearest KiCad EIA tantalum for narrow CWR19 cases as close equivalent', () => {
+    const spec = resolvePackageSpec({ packageName: 'CWR19_CASE_B', refDes: 'C9', pinCount: 2 });
+    const match = matchKicadAlias(spec, component('CWR19_CASE_B', 'C9'));
+    expect(match.candidate?.path).toContain('CP_EIA-3216-12_Kemet-S');
+    expect(match.level).toBe('close-equivalent');
+  });
+});
+
+describe('KiCad tantalum and MELF nearest-case matching', () => {
+  it('maps CWR cases to nearest Capacitor_Tantalum_SMD models as close equivalents', () => {
+    const cases: Array<[string, string, string]> = [
+      ['CWR19_CASE_A', 'CWR19KH105KCCB', 'CP_EIA-2012-12_Kemet-R'],
+      ['CWR19_CASE_B', 'CWR19KH105KCCB', 'CP_EIA-3216-12_Kemet-S'],
+      ['CWR19_CASE_D', 'CWR19KH105KCCB', 'CP_EIA-3528-12_Kemet-T'],
+      ['CWR29_CASE_H', 'CWR29KH105KCCB', 'CP_EIA-7343-30_AVX-N'],
+      ['CAPPM724X381X317L133X349M', 'CWR29KH105KCCB', 'CP_EIA-7343-31_Kemet-D'],
+    ];
+    for (const [pkg, part, expected] of cases) {
+      const spec = resolvePackageSpec({ packageName: pkg, partName: part, refDes: 'C1', pinCount: 2 });
+      const match = matchKicadAlias(spec, { refDes: 'C1', package: pkg, part });
+      expect(match.candidate?.path).toContain(expected);
+      expect(match.level).toBe('close-equivalent');
+      expect(match.reason).toMatch(/close equivalent/);
+    }
+  });
+
+  it('uses KiCad MELF models by size for square-MELF specs', () => {
+    const spec = resolvePackageSpec({ packageName: 'DO-213AA', partName: '1N6642', refDes: 'D1', pinCount: 2 });
+    expect(spec.subtype).toBe('square-melf');
+    const match = matchKicadAlias(spec, { refDes: 'D1', package: 'DO-213AA', part: '1N6642' });
+    expect(match.candidate?.path).toContain('D_MiniMELF.step');
+    expect(match.level).toBe('close-equivalent');
   });
 });

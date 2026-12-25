@@ -178,13 +178,74 @@ describe('proceduralPackages', () => {
     const metal = geo.parts[1];
     metal.geometry.computeBoundingBox();
     const metalBox = metal.geometry.boundingBox!;
-    // Overall metal extent reaches the body ends, but the part count shows
-    // shell pieces (end/top/bottom/side/fillet) instead of two solid caps.
-    expect((metalBox.max.x - metalBox.min.x) * 1000).toBeGreaterThan(1.7);
-    expect(metal.geometry.getAttribute('position').count).toBeGreaterThan(100);
+    // Two solid end caps reaching the body ends (no hollow shells).
+    expect((metalBox.max.x - metalBox.min.x) * 1000).toBeCloseTo(1.85, 1);
+    expect(metal.geometry.getAttribute('position').count).toBe(72);
     for (const part of geo.parts) {
       part.geometry.dispose();
       part.material.dispose();
+    }
+  });
+});
+
+describe('MIL discrete and CWR geometry', () => {
+  it('builds U8C ceramic-lid and UBC hermetic bodies with bottom pads', () => {
+    const u8c = classifyPackage('TRXDFN3_795x541x269l200x206am', 'JANSR2N7503U8C', 'Q1', 3);
+    expect(u8c.family).toBe('ceramic-discrete');
+    const u8cStats = geometryStats(u8c);
+    expect((u8cStats.max.x - u8cStats.min.x) * 1000).toBeCloseTo(7.95, 0);
+    expect(u8cStats.max.y * 1000).toBeGreaterThan(2.6);
+    expect(u8cStats.parts).toBeGreaterThanOrEqual(4);
+
+    const ubc = classifyPackage('VENDOR_PKG', 'JANSR2N2222AUBC', 'Q2', 4);
+    const ubcStats = geometryStats(ubc);
+    expect((ubcStats.max.x - ubcStats.min.x) * 1000).toBeCloseTo(3.08, 0);
+    expect(ubcStats.max.y * 1000).toBeGreaterThan(1.5);
+  });
+
+  it('builds narrow CWR19 tantalum with compliant terminations', () => {
+    const spec = classifyPackage('CWR19_CASE_B', 'CWR19KH105KCCB', 'C9', 2);
+    expect(spec.subtype).toBe('CWR19B');
+    const stats = geometryStats(spec);
+    expect((stats.max.x - stats.min.x) * 1000).toBeGreaterThan(3.7);
+    expect((stats.max.z - stats.min.z) * 1000).toBeCloseTo(1.27, 0);
+    expect(stats.parts).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('geometry sanity', () => {
+  it('chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate', () => {
+    const cases: Array<[string, string, string, number]> = [
+      ['RESC1106X84N', 'RM0402', 'R1', 2],
+      ['CAPC185X100X137L40M', 'CDR01', 'C1', 2],
+      ['CWR19_CASE_B', 'CWR19KH105KCCB', 'C9', 2],
+      ['DO-213AA', '1N6642UB', 'D1', 2],
+      ['TRXDFN3_795x541x269l200x206am', 'JANSR2N7503U8C', 'Q1', 3],
+    ];
+    for (const [pkg, part, ref, pins] of cases) {
+      const spec = classifyPackage(pkg, part, ref, pins);
+      const geo = buildProceduralPackageGeometry(spec);
+      for (const partGeo of geo.parts) {
+        const pos = partGeo.geometry.getAttribute('position');
+        const norm = partGeo.geometry.getAttribute('normal');
+        expect(pos.count % 3).toBe(0);
+        for (let i = 0; i < pos.count; i++) {
+          expect(Number.isFinite(pos.getX(i))).toBe(true);
+          const n = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+          expect(n).toBeGreaterThan(0.9);
+          expect(n).toBeLessThan(1.1);
+        }
+        // No triangle spans more than the package diagonal.
+        const diag = Math.hypot(spec.bodyXmm, spec.bodyYmm, spec.bodyZmm) * 0.001 * 1.6;
+        for (let t = 0; t < pos.count; t += 3) {
+          const dx = pos.getX(t) - pos.getX(t + 1);
+          const dy = pos.getY(t) - pos.getY(t + 1);
+          const dz = pos.getZ(t) - pos.getZ(t + 1);
+          expect(Math.hypot(dx, dy, dz)).toBeLessThanOrEqual(diag);
+        }
+        partGeo.geometry.dispose();
+        partGeo.material.dispose();
+      }
     }
   });
 });

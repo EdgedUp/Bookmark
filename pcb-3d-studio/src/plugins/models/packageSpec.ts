@@ -22,6 +22,7 @@ export type PackageFamily =
   | 'ceramic-dip'
   | 'plcc'
   | 'lcc'
+  | 'ceramic-discrete'
   | 'header'
   | 'testpoint'
   | 'generic';
@@ -94,6 +95,9 @@ export interface PackageSpec {
   confidence: number;
   confidenceLabel: 'high' | 'medium' | 'low';
   evidence: string[];
+  packageDecode?: string;
+  partNumberDecode?: string;
+  verificationEvidence?: string[];
   source: 'parsed-name' | 'ipc-geometry' | 'standard-table' | 'generic-fallback';
 }
 
@@ -154,6 +158,8 @@ const MLCC_HEIGHT_MM: Readonly<Record<string, number>> = {
   '0402': 0.5, '0603': 0.8, '0805': 1.25, '1206': 1.6, '1210': 1.8,
   '1812': 2.5, '2220': 2.5,
 };
+// CWR11 is the metric/EIA-case style. CWR06/09/19/29 use the narrower
+// MIL-PRF-55365 molded-case outlines below; do not conflate the two.
 const TANTALUM_CASES: Readonly<Record<string, [number, number, number, number]>> = {
   A: [3.2, 1.6, 1.6, 0.8],
   B: [3.5, 2.8, 1.9, 0.8],
@@ -161,10 +167,21 @@ const TANTALUM_CASES: Readonly<Record<string, [number, number, number, number]>>
   D: [7.3, 4.3, 2.8, 1.3],
   H: [7.24, 3.81, 2.79, 1.27],
 };
+const CWR_MIL_CASES: Readonly<Record<string, [number, number, number, number]>> = {
+  A: [2.54, 1.27, 1.27, 0.76],
+  B: [3.81, 1.27, 1.27, 0.76],
+  C: [5.08, 1.27, 1.27, 0.76],
+  D: [3.81, 2.54, 1.27, 0.76],
+  E: [5.08, 2.54, 1.27, 0.76],
+  F: [5.59, 3.43, 1.78, 0.76],
+  G: [6.73, 2.79, 2.79, 1.27],
+  H: [7.24, 3.81, 2.79, 1.27],
+  X: [6.93, 5.41, 2.74, 1.19],
+};
 
 function passiveKindFromText(text: string, refDes: string): PassiveKind | undefined {
   if (/MELF|DO[-_]?213/.test(text)) return 'melf';
-  if (/CWR|CAPCWR|CAPMP|TANT/.test(text)) return 'tantalum';
+  if (/CWR|CAPCWR|CAPMP|CAPPM|CAPP|TANT/.test(text)) return 'tantalum';
   if (/RESC|RESISTOR|(?:^|[_-])RM\d{4}/.test(text) || /^R\d/i.test(refDes)) return 'chip-resistor';
   if (/INDC|INDUCTOR/.test(text) || /^L\d/i.test(refDes)) return 'inductor';
   if (/DIODE|DIODFN/.test(text) || /^D\d/i.test(refDes)) return 'diode';
@@ -229,7 +246,7 @@ function pinCountFromName(text: string, familyPattern: string): number | undefin
 }
 
 function parseChipName(text: string, refDes: string, context = ''): PartialSpec | null {
-  const ipc = /^(CAPCAV|CAPCAF|CAPCWR|CAPPC|CAPCP|CAPMP|CAPM|CAPC|RESC|INDC)(\d{3,4})X(\d{2,4})(?:X(\d{2,4}))?(?:L(\d{2,3})(?:X(\d{2,3}))?)?([LMN])?(?=$|[_-])/.exec(text);
+  const ipc = /^(CAPCAV|CAPCAF|CAPCWR|CAPPM|CAPPC|CAPCP|CAPMP|CAPM|CAPC|RESC|INDC)(\d{3,4})X(\d{2,4})(?:X(\d{2,4}))?(?:L(\d{2,3})(?:X(\d{2,3}))?)?([LMN])?(?=$|[_-])/.exec(text);
   if (ipc) {
     const prefix = ipc[1];
     let bodyX: number;
@@ -249,7 +266,7 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
     const passiveKind = passiveKindFromText(`${text} ${context}`, refDes) ??
       (prefix.startsWith('CAPM') || prefix === 'CAPCWR' ? 'tantalum' :
         prefix === 'RESC' ? 'chip-resistor' : prefix === 'INDC' ? 'inductor' : 'mlcc');
-    const polarized = passiveKind === 'tantalum' || (prefix.includes('P') && prefix !== 'CAPC');
+    const polarized = passiveKind === 'tantalum' || prefix.startsWith('CAPP') || prefix === 'CAPMP';
     return {
       family: polarized ? 'polarized-chip' : 'chip',
       code: text.split(/[_-]/)[0],
@@ -293,18 +310,25 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
         : 'Hi-rel default: square-MELF flat-sided body with end terminations and cathode band'],
     };
   }
-  const cwr = /(?:CWR(?:09|11|19|29)?|TANT(?:ALUM)?)[-_ ]?(?:CASE[-_ ]?)?([ABCDH])(?=$|[^A-Z0-9])/.exec(text);
-  if (cwr && TANTALUM_CASES[cwr[1]]) {
-    const [bodyX, bodyY, bodyZ, term] = TANTALUM_CASES[cwr[1]];
-    return {
-      family: 'polarized-chip', code: `CWR-CASE-${cwr[1]}`, subtype: `CWR${cwr[1]}`,
-      passiveKind: 'tantalum', canonicalDesignation: `CWR tantalum Case ${cwr[1]}`,
-      material: 'tantalum', leadForm: 'chip-termination',
-      bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
-      pitchMm: bodyX * 0.72, leadLengthMm: term, leadWidthMm: bodyY,
-      polarized: true, confidence: 0.92, source: 'standard-table',
-      evidence: [`Matched Reference & Guides CWR Case ${cwr[1]} tantalum prior`],
-    };
+  const cwr = /CWR(06|09|11|19|29)?[-_ ]?(?:CASE[-_ ]?)?([A-HX])(?=$|[^A-Z0-9])/.exec(text);
+  if (cwr) {
+    const style = cwr[1] ?? '11';
+    const table = style === '11' ? TANTALUM_CASES : CWR_MIL_CASES;
+    const dims = table[cwr[2]];
+    if (dims) {
+      const [bodyX, bodyY, bodyZ, term] = dims;
+      return {
+        family: 'polarized-chip', code: `CWR${style}-CASE-${cwr[2]}`, subtype: `CWR${style}${cwr[2]}`,
+        passiveKind: 'tantalum', canonicalDesignation: `CWR${style} tantalum Case ${cwr[2]}`,
+        construction: style === '11' ? 'molded metric tantalum' : 'molded MIL tantalum, compliant terminations',
+        material: 'tantalum', leadForm: 'chip-termination',
+        bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
+        pitchMm: bodyX * 0.72, leadLengthMm: term, leadWidthMm: bodyY,
+        polarized: true, confidence: 0.94, source: 'standard-table',
+        dimensionSource: style === '11' ? 'JEDEC/MIL reference (CWR11 metric case)' : 'JEDEC/MIL reference (MIL-PRF-55365 CWR case)',
+        evidence: [`Matched CWR${style} Case ${cwr[2]} tantalum outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm`],
+      };
+    }
   }
 
   const metric = /(?:^|[_-])(0402|0603|1005|1608|2012|3216|3225|4516|4532|5025|5650|6332)METRIC(?=$|[^A-Z0-9])/.exec(text);
@@ -340,6 +364,145 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
       source: 'standard-table',
       evidence: [`Matched ${metric ? 'metric' : 'EIA'} ${passiveKind} size ${metric?.[1] ?? eia}; Reference & Guides height prior ${bodyZ.toFixed(2)} mm`],
     };
+  }
+  return null;
+}
+
+
+const CDR_CASES: Readonly<Record<string, [string, number, number, number]>> = {
+  '01': ['0805', 2.03, 1.27, 1.25],
+  '32': ['1206', 3.20, 1.60, 1.60],
+  '33': ['1210', 3.20, 2.50, 1.80],
+  '34': ['1812', 4.50, 3.20, 2.50],
+  '35': ['2220', 5.70, 5.00, 2.50],
+};
+
+const DISCRETE_OUTLINES: Readonly<Record<string, {
+  designation: string; body: [number, number, number]; pins: number;
+  material: PackageMaterial; construction: string;
+}>> = {
+  U8: { designation: 'SMD-0.2 metal-lid (U8)', body: [7.95, 5.41, 2.46], pins: 3, material: 'metal-lid', construction: 'ceramic base, metal lid, bottom pads' },
+  U8C: { designation: 'SMD-0.2 ceramic-lid (U8C)', body: [7.95, 5.41, 2.69], pins: 3, material: 'ceramic', construction: 'ceramic base and lid, bottom pads' },
+  UB: { designation: 'UB hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
+  UBC: { designation: 'UBC hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
+  UBN: { designation: 'UBN hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
+  UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
+  UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
+  US: { designation: 'US square-endcap surface-mount', body: [3.05, 2.41, 1.14], pins: 2, material: 'ceramic', construction: 'ceramic square-endcap diode package' },
+};
+
+/**
+ * Second verifier: decode standardized MIL part numbers independently of
+ * the (often vendor-encoded) package name. Returns a partial spec when the
+ * PIN determines the outline, or evidence-only when it identifies the
+ * family but the case/outline is not encoded in the PIN itself.
+ */
+export function parseMilPartNumber(partName: string): PartialSpec | null {
+  const text = normalizeName(partName).replace(/[-_]/g, '');
+  if (!text) return null;
+
+  const cwr = /^CWR(06|09|11|19|29)([A-Z])([A-Z])(\d{3})([JKM])([A-Z])([A-Z]?)([A-HX]?)([A-Z]?)$/.exec(text);
+  if (cwr) {
+    const style = cwr[1];
+    // CWR19/29 PINs carry an explicit case code; CWR06/09 case is set by
+    // the capacitance/voltage rating table, not the PIN, so only use a
+    // case letter when the format unambiguously provides one.
+    const caseCode = (style === '19' || style === '29' || style === '11') ? (cwr[8] || undefined) : undefined;
+    const table = style === '11' ? TANTALUM_CASES : CWR_MIL_CASES;
+    const dims = caseCode ? table[caseCode] : undefined;
+    const decode = `MIL part number: CWR${style} tantalum${caseCode ? ` Case ${caseCode}` : ' (case set by rating table, not PIN)'}, voltage code ${cwr[2]}, termination finish ${cwr[3]}`;
+    if (!dims) {
+      return {
+        passiveKind: 'tantalum', family: 'polarized-chip', material: 'tantalum',
+        leadForm: 'chip-termination', polarized: true, confidence: 0.8,
+        source: 'standard-table', evidence: [decode],
+        partNumberDecode: decode,
+      };
+    }
+    const [bodyX, bodyY, bodyZ, term] = dims;
+    return {
+      family: 'polarized-chip', code: `CWR${style}-CASE-${caseCode}`, subtype: `CWR${style}${caseCode}`,
+      passiveKind: 'tantalum', canonicalDesignation: `CWR${style} tantalum Case ${caseCode}`,
+      construction: style === '11' ? 'molded metric tantalum' : 'molded MIL tantalum, compliant terminations',
+      material: 'tantalum', leadForm: 'chip-termination',
+      bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
+      pitchMm: bodyX * 0.72, leadLengthMm: term, leadWidthMm: bodyY,
+      polarized: true, confidence: 0.95, source: 'standard-table',
+      dimensionSource: style === '11' ? 'JEDEC/MIL reference (CWR11 metric case)' : 'JEDEC/MIL reference (MIL-PRF-55365 CWR case)',
+      evidence: [decode, `CWR${style} Case ${caseCode} outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm`],
+      partNumberDecode: decode,
+    };
+  }
+
+  const cdr = /^CDR(\d{2})/.exec(text);
+  if (cdr && CDR_CASES[cdr[1]]) {
+    const [eia, bodyX, bodyY, bodyZ] = CDR_CASES[cdr[1]];
+    const decode = `MIL part number: CDR${cdr[1]} ceramic MLCC, EIA ${eia} case`;
+    return {
+      family: 'chip', code: `CDR${cdr[1]}`, subtype: `CDR${cdr[1]}`, passiveKind: 'mlcc',
+      canonicalDesignation: `CDR${cdr[1]} MLCC (EIA ${eia})`,
+      material: 'ceramic', leadForm: 'chip-termination',
+      bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
+      pitchMm: bodyX * 0.72, leadLengthMm: bodyX * 0.22, leadWidthMm: bodyY,
+      confidence: 0.9, source: 'standard-table',
+      dimensionSource: 'JEDEC/MIL reference (CDR case)',
+      evidence: [decode], partNumberDecode: decode,
+    };
+  }
+
+  const rm = /^RM(01005|0201|0402|0603|0805|1206|1210|1806|1812|2010|2220|2512)/.exec(text);
+  if (rm && CHIP_DIMS_MM[rm[1]]) {
+    const [bodyX, bodyY] = CHIP_DIMS_MM[rm[1]];
+    const bodyZ = RESISTOR_HEIGHT_MM[rm[1]] ?? CHIP_DIMS_MM[rm[1]][2];
+    const decode = `MIL part number: RM${rm[1]} chip resistor, EIA ${rm[1]} case`;
+    return {
+      family: 'chip', code: `RM${rm[1]}`, subtype: `RM${rm[1]}`, passiveKind: 'chip-resistor',
+      canonicalDesignation: `RM${rm[1]} chip resistor`,
+      material: 'ceramic', leadForm: 'chip-termination',
+      bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: 2,
+      pitchMm: bodyX * 0.72, leadLengthMm: bodyX * 0.22, leadWidthMm: bodyY,
+      confidence: 0.9, source: 'standard-table',
+      dimensionSource: 'JEDEC/MIL reference (RM case)',
+      evidence: [decode], partNumberDecode: decode,
+    };
+  }
+
+  // JAN-family discretes: JAN/JANTX/JANTXV/JANS/JANSR (+RHA letter) 1N/2N
+  // device, then package suffix (UA/UB/UBC/US/UD/UMC/U8/U8C...), then an
+  // optional lead-finish letter.
+  const jan = /^JAN[A-Z]*?(1N|2N)(\d{3,5})([A-Z0-9]*)$/.exec(text);
+  if (jan) {
+    const rest = jan[3];
+    const suffix = /(UBCN|UBC|UBN|UB|U8C|U8|UMC|UA|US|UD)([A-Z])?$/.exec(rest);
+    if (suffix) {
+      const outline = DISCRETE_OUTLINES[suffix[1]];
+      const decode = `MIL part number: JAN ${jan[1]}${jan[2]} discrete, package suffix ${suffix[1]}${outline ? ` = ${outline.designation}` : ' (recognized; outline from package name/IPC geometry)'}`;
+      if (!outline) {
+        return {
+          family: 'ceramic-discrete', subtype: suffix[1], material: 'ceramic',
+          leadForm: 'no-lead', confidence: 0.78, source: 'standard-table',
+          evidence: [decode], partNumberDecode: decode,
+        };
+      }
+      const [bodyX, bodyY, bodyZ] = outline.body;
+      return {
+        family: 'ceramic-discrete', code: suffix[1], subtype: suffix[1],
+        canonicalDesignation: outline.designation, construction: outline.construction,
+        material: outline.material, leadForm: 'no-lead',
+        bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: outline.pins,
+        pitchMm: suffix[1].startsWith('U8') ? 2.54 : 1.27,
+        leadLengthMm: 0.5, leadWidthMm: 0.5,
+        confidence: 0.95, source: 'standard-table',
+        dimensionSource: 'JEDEC/MIL reference (MIL-PRF-19500 discrete outline)',
+        evidence: [decode, `${suffix[1]} outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm, ${outline.pins} pads`],
+        partNumberDecode: decode,
+      };
+    }
+  }
+
+  if (/^5962[A-Z]/.test(text)) {
+    const decode = 'MIL part number: 5962 microcircuit PIN recognized; case outline taken from package name/IPC geometry (slash-sheet case not inferred)';
+    return { confidence: 0.6, source: 'standard-table', evidence: [decode], partNumberDecode: decode };
   }
   return null;
 }
@@ -715,14 +878,20 @@ function parseNoLeadOrArrayName(
   const dims = explicitDimensions(text);
   const pitch = explicitPitch(text);
   const ep = /EP(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)MM/.exec(text);
-  const qfn = /(DIODFN|VQFN|WQFN|QFN|DFN|WSON|SON|LFCSP)/.exec(text);
+  const qfn = /(TRXDFN|TRDFN|DIODFN|VQFN|WQFN|QFN|DFN|WSON|SON|LFCSP)/.exec(text);
   if (qfn) {
     const pinCount = pinCountFromName(text, qfn[1]) ?? actualPinCount ?? 32;
-    const encoded = new RegExp(`${qfn[1]}[-_]?${pinCount}(?:[_-]|P\\d+[_-])?(\\d{3,4})X(\\d{3,4})(?:X(\\d{1,4}))?`).exec(text);
-    const bodyX = dims?.x ?? (encoded ? encodedDimension(encoded[1]) : undefined) ??
+    const encoded = new RegExp(`${qfn[1]}[-_]?${pinCount}(?:[_-]|P\\d+[_-])?(\\d{3,4})X(\\d{3,4})(?:X(\\d{1,4}))?(?:L(\\d{2,3})X(\\d{2,3}))?`).exec(text);
+    // TRXDFN power packages encode hundredths (795 = 7.95 mm); small
+    // DIODFN/QFN names encode thousandths (1015 = 1.015 mm).
+    const hundredths = qfn[1].startsWith('TR');
+    const decodeDim = (value: string) => hundredths ? Number(value) / 100 : encodedDimension(value);
+    const bodyX = dims?.x ?? (encoded ? decodeDim(encoded[1]) : undefined) ??
       Math.max(2, Math.ceil(Math.sqrt(pinCount)) * (pitch ?? 0.5) + 1);
-    const bodyY = dims?.y ?? (encoded ? encodedDimension(encoded[2]) : undefined) ?? bodyX;
-    const bodyZ = encoded?.[3] ? clamp(encoded[3].length === 1 ? Number(encoded[3]) / 10 : encodedDimension(encoded[3]), 0.25, 1.2) : 0.85;
+    const bodyY = dims?.y ?? (encoded ? decodeDim(encoded[2]) : undefined) ?? bodyX;
+    const bodyZ = encoded?.[3]
+      ? (hundredths ? Number(encoded[3]) / 100 : clamp(encoded[3].length === 1 ? Number(encoded[3]) / 10 : encodedDimension(encoded[3]), 0.25, 1.2))
+      : 0.85;
     const subtype = qfn[1] === 'DIODFN' ? 'DFN' : qfn[1];
     return {
       family: 'qfn',
@@ -738,8 +907,8 @@ function parseNoLeadOrArrayName(
       bodyZmm: bodyZ,
       pinCount,
       pitchMm: pitch ?? (pinCount <= 3 ? 0.65 : 0.5),
-      leadLengthMm: 0.4,
-      leadWidthMm: 0.25,
+      leadLengthMm: encoded?.[4] ? Number(encoded[4]) / 100 : 0.4,
+      leadWidthMm: encoded?.[5] ? Number(encoded[5]) / 100 : 0.25,
       exposedPadXmm: ep ? Number(ep[1]) : undefined,
       exposedPadYmm: ep ? Number(ep[2]) : undefined,
       confidence: dims || encoded ? 0.92 : 0.72,
@@ -1215,17 +1384,67 @@ function familyFromGeometry(
 export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const geometry = inferGeometry(input);
   const actualPins = input.pinCount || geometry.points.length || 0;
-  const parsed =
-    parsePackageName(
-      input.packageName,
-      input.partName ?? '',
-      input.refDes ?? '',
-      actualPins,
-      geometry.pitchMm,
-      input.attributes ?? {},
-    ) ?? familyFromGeometry(input, geometry);
+  const packageParsed = parsePackageName(
+    input.packageName,
+    '',
+    input.refDes ?? '',
+    actualPins,
+    geometry.pitchMm,
+    input.attributes ?? {},
+  );
+  const milParsed = input.partName ? parseMilPartNumber(input.partName) : null;
+  const verificationEvidence: string[] = [];
+  let parsed: PartialSpec | null = packageParsed;
+  if (milParsed) {
+    const milHasBody = finitePositive(milParsed.bodyXmm) && finitePositive(milParsed.bodyYmm);
+    const packageWeak = !packageParsed || packageParsed.family === 'generic' ||
+      (milParsed.family === 'ceramic-discrete' && packageParsed.family === 'qfn') ||
+      (milParsed.passiveKind && packageParsed.code === 'CHIP-GEOMETRY');
+    if (milHasBody && packageWeak) {
+      parsed = milParsed;
+      verificationEvidence.push(
+        `Part-number verifier supplied the outline${packageParsed ? ` (package name alone decoded as ${packageParsed.family})` : ''}` +
+        (packageParsed?.bodyXmm && milParsed.bodyXmm
+          ? `; package-name body ${packageParsed.bodyXmm.toFixed(2)}×${(packageParsed.bodyYmm ?? 0).toFixed(2)} mm ${Math.abs(packageParsed.bodyXmm - milParsed.bodyXmm) <= 0.4 ? 'agrees with' : 'conflicts with'} part-number outline`
+          : ''),
+      );
+    } else if (packageParsed) {
+      // Keep package-name dimensions (they encode the as-placed body), but
+      // let a specific MIL decode correct family/material/construction.
+      const merged: PartialSpec = { ...packageParsed, evidence: [...packageParsed.evidence] };
+      if (milParsed.family && milParsed.family !== packageParsed.family &&
+          (milParsed.family === 'ceramic-discrete' || milParsed.passiveKind)) {
+        verificationEvidence.push(
+          `Conflict: package name decoded as ${packageParsed.family}, part number as ${milParsed.family}; using part-number family with package-name dimensions`,
+        );
+        merged.family = milParsed.family;
+        merged.code = milParsed.code ?? merged.code;
+        merged.subtype = milParsed.subtype ?? merged.subtype;
+        merged.canonicalDesignation = milParsed.canonicalDesignation ?? merged.canonicalDesignation;
+        merged.construction = milParsed.construction ?? merged.construction;
+        merged.material = milParsed.material ?? merged.material;
+        merged.leadForm = milParsed.leadForm ?? merged.leadForm;
+        merged.passiveKind = milParsed.passiveKind ?? merged.passiveKind;
+        merged.polarized = milParsed.polarized ?? merged.polarized;
+      } else if (milHasBody && packageParsed.bodyXmm && packageParsed.bodyYmm) {
+        const dx = Math.abs((milParsed.bodyXmm ?? 0) - packageParsed.bodyXmm);
+        const dy = Math.abs((milParsed.bodyYmm ?? 0) - packageParsed.bodyYmm);
+        verificationEvidence.push(dx <= 0.4 && dy <= 0.4
+          ? `Part-number and package-name outlines agree (${(milParsed.bodyXmm ?? 0).toFixed(2)}×${(milParsed.bodyYmm ?? 0).toFixed(2)} vs ${packageParsed.bodyXmm.toFixed(2)}×${packageParsed.bodyYmm.toFixed(2)} mm)`
+          : `Conflict: part-number outline ${(milParsed.bodyXmm ?? 0).toFixed(2)}×${(milParsed.bodyYmm ?? 0).toFixed(2)} mm differs from package-name outline ${packageParsed.bodyXmm.toFixed(2)}×${packageParsed.bodyYmm.toFixed(2)} mm; using package-name dimensions, IPC geometry authoritative for pads`);
+        if (milParsed.subtype && !merged.subtype?.startsWith('CWR')) merged.subtype = milParsed.subtype;
+        if (milParsed.construction && !merged.construction) merged.construction = milParsed.construction;
+      }
+      merged.partNumberDecode = milParsed.partNumberDecode;
+      merged.evidence.push(...milParsed.evidence);
+      parsed = merged;
+    } else {
+      parsed = milParsed;
+    }
+  }
+  parsed = parsed ?? familyFromGeometry(input, geometry);
 
-  const evidence = [...(parsed?.evidence ?? []), ...geometry.evidence];
+  const evidence = [...(parsed?.evidence ?? []), ...verificationEvidence, ...geometry.evidence];
   const family = parsed?.family ?? 'generic';
   const pinCount = Math.max(1, actualPins || parsed?.pinCount || 2);
   if (parsed?.pinCount && actualPins && parsed.pinCount !== actualPins) {
@@ -1248,7 +1467,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   let dimensionSource = parsed?.dimensionSource;
   const estimatedBody = parsed?.evidence.some((entry) => entry.startsWith('Estimated ')) ||
     dimensionSource?.startsWith('extrapolated');
-  const explicitBody = dimensionSource === 'parsed-name';
+  const explicitBody = dimensionSource === 'parsed-name' || dimensionSource?.startsWith('JEDEC/MIL reference');
   if (assemblySize && !explicitBody && family !== 'testpoint') {
     bodyX = assemblySize.x;
     bodyY = assemblySize.y;
@@ -1403,6 +1622,11 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     confidence,
     confidenceLabel: confidence >= 0.85 ? 'high' : confidence >= 0.6 ? 'medium' : 'low',
     evidence,
+    packageDecode: packageParsed
+      ? `Package name: ${packageParsed.canonicalDesignation ?? packageParsed.code} (${packageParsed.family})`
+      : `Package name: no family decode for ${input.packageName || '(unnamed)'}`,
+    partNumberDecode: parsed?.partNumberDecode ?? milParsed?.partNumberDecode,
+    verificationEvidence,
     source: parsed?.source ?? 'generic-fallback',
   };
 }

@@ -84,8 +84,10 @@ function mm(value: number): number {
 }
 
 function createExtrudedBody(widthM: number, depthM: number, heightM: number, bevelM: number): BufferGeometry {
-  const hw = widthM / 2;
-  const hd = depthM / 2;
+  // ExtrudeGeometry bevel expands outward by bevelSize; shrink the shape
+  // so the finished body matches the requested dimensions exactly.
+  const hw = Math.max(widthM / 2 - bevelM, widthM * 0.3);
+  const hd = Math.max(depthM / 2 - bevelM, depthM * 0.3);
   const radius = Math.min(hw, hd) * 0.08;
   const shape = new Shape();
   shape.moveTo(-hw + radius, -hd);
@@ -423,70 +425,27 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       else band.translate(0, radius, -mm(lengthMm * 0.28));
       accentGeos.push(band);
     } else {
+      // Solid chip: full-width center body with solid end terminations
+      // slightly proud of the body. (The previous thin wrap-around shells
+      // rendered as hollow frames with visible triangulation artifacts.)
       const terminationMm = clamp(spec.leadLengthMm ?? lengthMm * 0.22, 0.06, lengthMm * 0.38);
-      const centerLengthMm = Math.max(0.08, lengthMm - terminationMm * 0.72);
+      const centerLengthMm = Math.max(0.08, lengthMm - terminationMm * 1.15);
       const center = createExtrudedBody(
-        alongX ? mm(centerLengthMm) : width * 0.9,
-        alongX ? depth * 0.9 : mm(centerLengthMm),
-        height * (spec.passiveKind === 'tantalum' ? 0.98 : 0.94),
-        mm(clamp(Math.min(widthMm, spec.bodyZmm) * 0.06, 0.015, 0.09)),
+        alongX ? mm(centerLengthMm) : width * 0.985,
+        alongX ? depth * 0.985 : mm(centerLengthMm),
+        height * 0.97,
+        mm(clamp(Math.min(widthMm, spec.bodyZmm) * 0.05, 0.012, 0.07)),
       );
-      center.translate(0, mm(spec.passiveKind === 'tantalum' ? 0.035 : 0.025), 0);
+      center.translate(0, mm(0.015), 0);
       bodyGeos.push(center);
-
-      // Terminations are thin wrap-around shells, not solid end blocks:
-      // end face + short top wrap + bottom wrap + narrow side wraps.
       for (const sign of [-1, 1]) {
-        const endX = sign * (lengthMm / 2 - 0.018);
-        const topCenter = sign * (lengthMm / 2 - terminationMm * 0.34);
-        const bottomCenter = sign * (lengthMm / 2 - terminationMm * 0.42);
-        const addBox = (
-          sizeAlongMm: number,
-          sizeAcrossMm: number,
-          sizeHeightMm: number,
-          centerAlongMm: number,
-          centerHeightMm: number,
-          centerAcrossMm = 0,
-        ) => {
-          const box = alongX
-            ? new BoxGeometry(mm(sizeAlongMm), mm(sizeHeightMm), mm(sizeAcrossMm))
-            : new BoxGeometry(mm(sizeAcrossMm), mm(sizeHeightMm), mm(sizeAlongMm));
-          if (alongX) box.translate(mm(centerAlongMm), mm(centerHeightMm), mm(centerAcrossMm));
-          else box.translate(mm(centerAcrossMm), mm(centerHeightMm), mm(-centerAlongMm));
-          metalGeos.push(box);
-        };
-        addBox(0.045, widthMm * 0.98, spec.bodyZmm * 0.92, endX, spec.bodyZmm * 0.48);
-        addBox(terminationMm * 0.68, widthMm * 0.98, 0.045, topCenter, spec.bodyZmm - 0.018);
-        addBox(terminationMm * 0.84, widthMm * 0.98, 0.05, bottomCenter, 0.025);
-        for (const side of [-1, 1]) {
-          addBox(
-            terminationMm * 0.62,
-            0.04,
-            spec.bodyZmm * 0.72,
-            topCenter,
-            spec.bodyZmm * 0.42,
-            side * (widthMm / 2 - 0.02),
-          );
-        }
-        // Small solder fillet wedge at each toe.
-        const filletShape = new Shape();
-        filletShape.moveTo(0, 0);
-        filletShape.lineTo(mm(0.22), 0);
-        filletShape.lineTo(0, mm(Math.min(0.28, spec.bodyZmm * 0.32)));
-        filletShape.closePath();
-        const fillet = new ExtrudeGeometry(filletShape, {
-          depth: mm(widthMm * 0.82),
-          bevelEnabled: false,
-        });
-        fillet.translate(0, 0, -mm(widthMm * 0.41));
-        if (alongX) {
-          if (sign < 0) fillet.rotateY(Math.PI);
-          fillet.translate(sign * mm(lengthMm / 2 - 0.24), 0, 0);
-        } else {
-          fillet.rotateY(sign > 0 ? -Math.PI / 2 : Math.PI / 2);
-          fillet.translate(0, 0, -sign * mm(lengthMm / 2 - 0.24));
-        }
-        metalGeos.push(fillet);
+        const capLengthMm = terminationMm * 1.15;
+        const cap = alongX
+          ? new BoxGeometry(mm(capLengthMm), height, depth)
+          : new BoxGeometry(width, height, mm(capLengthMm));
+        if (alongX) cap.translate(sign * mm(lengthMm / 2 - capLengthMm / 2), height / 2, 0);
+        else cap.translate(0, height / 2, -sign * mm(lengthMm / 2 - capLengthMm / 2));
+        metalGeos.push(cap);
       }
 
       if (spec.passiveKind === 'chip-resistor') {
@@ -504,14 +463,26 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
         else stripe.translate(0, height + mm(0.012), -depth * 0.31);
         accentGeos.push(stripe);
         if (spec.passiveKind === 'tantalum') {
-          const bevel = alongX
-            ? new BoxGeometry(mm(0.16), height * 0.72, depth * 0.9)
-            : new BoxGeometry(width * 0.9, height * 0.72, mm(0.16));
-          bevel.rotateZ(alongX ? -0.5 : 0);
-          if (!alongX) bevel.rotateX(0.5);
-          if (alongX) bevel.translate(width * 0.43, height * 0.72, 0);
-          else bevel.translate(0, height * 0.72, -depth * 0.43);
-          bodyGeos.push(bevel);
+          if (spec.subtype?.startsWith('CWR')) {
+            // CWR molded tantalum: compliant L-shaped terminations wrap
+            // under the body and extend slightly past each end; the anode
+            // riser tab is visible at the polarity end.
+            for (const sign of [-1, 1]) {
+              const footLengthMm = clamp((spec.leadLengthMm ?? 0.76) * 0.9, 0.3, lengthMm * 0.3);
+              const foot = alongX
+                ? new BoxGeometry(mm(footLengthMm), mm(0.09), depth * 0.92)
+                : new BoxGeometry(width * 0.92, mm(0.09), mm(footLengthMm));
+              if (alongX) foot.translate(sign * mm(lengthMm / 2 - footLengthMm / 2 + 0.06), mm(0.045), 0);
+              else foot.translate(0, mm(0.045), -sign * mm(lengthMm / 2 - footLengthMm / 2 + 0.06));
+              metalGeos.push(foot);
+            }
+            const riser = alongX
+              ? new BoxGeometry(mm(0.14), height * 0.5, depth * 0.55)
+              : new BoxGeometry(width * 0.55, height * 0.5, mm(0.14));
+            if (alongX) riser.translate(mm(lengthMm / 2 - 0.1), height * 0.62, 0);
+            else riser.translate(0, height * 0.62, -mm(lengthMm / 2 - 0.1));
+            metalGeos.push(riser);
+          }
         }
       }
     }
@@ -603,6 +574,61 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
     }
     baseBall.dispose();
     addPinOneMarker(spec, accentGeos, spec.bodyZmm);
+  } else if (spec.family === 'ceramic-discrete') {
+    // Hermetic ceramic discrete (SMD-0.2 U8/U8C, UB/UBC, UA/US): ceramic
+    // base, seal ring, lid (ceramic or metal), bottom pads at IPC positions
+    // or a standard generated layout.
+    const lidHeightMm = clamp(spec.bodyZmm * 0.26, 0.25, 0.7);
+    const sealHeightMm = clamp(spec.bodyZmm * 0.07, 0.08, 0.18);
+    const baseHeightMm = Math.max(0.3, spec.bodyZmm - lidHeightMm - sealHeightMm);
+    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03));
+    base.translate(0, mm(0.06), 0);
+    bodyGeos.push(base);
+    const seal = createExtrudedBody(
+      Math.max(mm(0.5), width - mm(0.7)),
+      Math.max(mm(0.5), depth - mm(0.7)),
+      mm(sealHeightMm),
+      mm(0.02),
+    );
+    seal.translate(0, mm(0.06 + baseHeightMm), 0);
+    accentGeos.push(seal);
+    const lid = createTaperedBody(
+      Math.max(mm(0.5), width - mm(0.9)),
+      Math.max(mm(0.5), depth - mm(0.9)),
+      mm(lidHeightMm),
+      mm(0.28),
+    );
+    lid.translate(0, mm(0.06 + baseHeightMm + sealHeightMm), 0);
+    lidGeos.push(lid);
+    const pads: PackagePinPosition[] = spec.pinPositions?.length
+      ? spec.pinPositions
+      : spec.pinCount >= 4
+        ? [
+            { number: '1', xMm: -spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '2', xMm: spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '3', xMm: -spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '4', xMm: spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+          ]
+        : spec.pinCount === 3
+          ? [
+              { number: '1', xMm: -spec.bodyXmm * 0.28, yMm: 0, widthMm: spec.bodyXmm * 0.34, heightMm: spec.bodyYmm * 0.72 },
+              { number: '2', xMm: spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.24, widthMm: spec.bodyXmm * 0.26, heightMm: spec.bodyYmm * 0.34 },
+              { number: '3', xMm: spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.24, widthMm: spec.bodyXmm * 0.26, heightMm: spec.bodyYmm * 0.34 },
+            ]
+          : [
+              { number: '1', xMm: -spec.bodyXmm * 0.3, yMm: 0, widthMm: 0.8, heightMm: spec.bodyYmm * 0.8 },
+              { number: '2', xMm: spec.bodyXmm * 0.3, yMm: 0, widthMm: 0.8, heightMm: spec.bodyYmm * 0.8 },
+            ];
+    for (const pad of pads) {
+      const padGeo = new BoxGeometry(
+        mm(clamp(pad.widthMm ?? 0.6, 0.25, spec.bodyXmm)),
+        mm(0.07),
+        mm(clamp(pad.heightMm ?? 0.6, 0.25, spec.bodyYmm)),
+      );
+      padGeo.translate(mm(pad.xMm), mm(0.035), mm(-pad.yMm));
+      metalGeos.push(padGeo);
+    }
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm + 0.06);
   } else if (spec.family === 'ceramic-qfp' || spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-dip' || spec.family === 'lcc') {
     const liftMm = spec.family === 'lcc' ? 0 : 0.12;
     const lidHeightMm = clamp(spec.bodyZmm * 0.2, 0.25, 0.45);
@@ -790,7 +816,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
   if (lidGeos.length) {
     parts.push({
       geometry: mergeGeometries(lidGeos),
-      material: new MeshStandardMaterial({ color: spec.family === 'lga' || spec.family === 'cga' ? '#9aa5b1' : spec.material === 'ceramic' ? '#d4af37' : '#9aa5b1', roughness: 0.34, metalness: 0.62 }),
+      material: new MeshStandardMaterial({ color: spec.family === 'ceramic-discrete' && spec.material === 'ceramic' ? '#e3dccb' : spec.family === 'lga' || spec.family === 'cga' ? '#9aa5b1' : spec.material === 'ceramic' ? '#d4af37' : '#9aa5b1', roughness: 0.34, metalness: 0.62 }),
     });
   }
   if (metalGeos.length) parts.push({ geometry: mergeGeometries(metalGeos), material: metalMaterial(spec) });

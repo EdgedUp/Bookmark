@@ -280,3 +280,85 @@ describe('packageSpec resolver', () => {
     expect(spec.evidence.join(' ')).toMatch(/Installed formed lead/);
   });
 });
+
+describe('MIL part-number verifier', () => {
+  it('decodes CWR09/19/29 style-specific cases separately from CWR11 metric', () => {
+    const b = resolvePackageSpec({ packageName: 'CWR19_CASE_B', refDes: 'C1', pinCount: 2 });
+    expect(b.bodyXmm).toBeCloseTo(3.81);
+    expect(b.bodyYmm).toBeCloseTo(1.27);
+    expect(b.bodyZmm).toBeCloseTo(1.27);
+    const h = resolvePackageSpec({ packageName: 'CWR29_CASE_H', refDes: 'C2', pinCount: 2 });
+    expect(h.bodyXmm).toBeCloseTo(7.24);
+    expect(h.bodyYmm).toBeCloseTo(3.81);
+    const metricB = resolvePackageSpec({ packageName: 'CWR11_CASE_B', refDes: 'C3', pinCount: 2 });
+    expect(metricB.bodyXmm).toBeCloseTo(3.5);
+    expect(metricB.bodyYmm).toBeCloseTo(2.8);
+    const a = resolvePackageSpec({ packageName: 'VENDOR_TANT', partName: 'CWR19KH105KCCA', refDes: 'C4', pinCount: 2 });
+    expect(a.passiveKind).toBe('tantalum');
+    expect(a.bodyXmm).toBeCloseTo(2.54);
+    expect(a.partNumberDecode).toMatch(/CWR19 tantalum Case A/);
+  });
+
+  it('decodes CAPPM tantalum dimension names instead of generic', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'CAPPM724X381X317L133X349M', refDes: 'C120', pinCount: 2,
+    });
+    expect(spec.family).toBe('polarized-chip');
+    expect(spec.passiveKind).toBe('tantalum');
+    expect(spec.bodyXmm).toBeCloseTo(7.24);
+    expect(spec.bodyYmm).toBeCloseTo(3.81);
+    expect(spec.bodyZmm).toBeCloseTo(3.17);
+  });
+
+  it('identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'TRXDFN3_795x541x269l200x206am',
+      partName: 'JANSR2N7503U8C',
+      refDes: 'Q1',
+      pinCount: 3,
+    });
+    expect(spec.family).toBe('ceramic-discrete');
+    expect(spec.subtype).toBe('U8C');
+    expect(spec.canonicalDesignation).toMatch(/SMD-0\.2 ceramic-lid/);
+    expect(spec.bodyXmm).toBeCloseTo(7.95);
+    expect(spec.bodyYmm).toBeCloseTo(5.41);
+    expect(spec.bodyZmm).toBeCloseTo(2.69);
+    expect(spec.pinCount).toBe(3);
+    expect(spec.partNumberDecode).toMatch(/U8C/);
+    expect(spec.verificationEvidence?.join(' ')).toMatch(/Conflict|agree/);
+  });
+
+  it('identifies UB/UBC hermetic ceramic from JAN part number', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'VENDOR_PKG', partName: 'JANSR2N2222AUBC', refDes: 'Q2', pinCount: 4,
+    });
+    expect(spec.family).toBe('ceramic-discrete');
+    expect(spec.subtype).toBe('UBC');
+    expect(spec.bodyXmm).toBeCloseTo(3.08);
+    expect(spec.bodyYmm).toBeCloseTo(2.45);
+    expect(spec.bodyZmm).toBeCloseTo(1.57);
+    expect(spec.pinCount).toBe(4);
+    expect(spec.construction).toMatch(/pad 4/);
+  });
+
+  it('decodes CDR and RM cases and recognizes 5962 without inventing outline', () => {
+    const cdr = resolvePackageSpec({ packageName: 'VENDOR', partName: 'CDR32BX105K', refDes: 'C5', pinCount: 2 });
+    expect(cdr.passiveKind).toBe('mlcc');
+    expect(cdr.bodyXmm).toBeCloseTo(3.2);
+    const rm = resolvePackageSpec({ packageName: 'VENDOR', partName: 'RM0805FR', refDes: 'R5', pinCount: 2 });
+    expect(rm.passiveKind).toBe('chip-resistor');
+    expect(rm.bodyXmm).toBeCloseTo(2.0);
+    const mil = resolvePackageSpec({
+      packageName: 'fp14_hyw__space_c', partName: '5962F07A0701VXC', refDes: 'U1', pinCount: 14,
+    });
+    expect(mil.family).toBe('ceramic-flatpack');
+    expect(mil.partNumberDecode).toMatch(/5962 microcircuit/);
+  });
+
+  it('reports part-number/package conflicts in verification evidence', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'RESC2013X84N', partName: 'CWR19KH105KCCA', refDes: 'C6', pinCount: 2,
+    });
+    expect(spec.verificationEvidence?.join(' ')).toMatch(/Conflict/);
+  });
+});
