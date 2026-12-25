@@ -22,6 +22,8 @@ interface Props {
   onRemoveMapping: (mappingId: string) => void;
   onCopy: (text: string, label: string) => void;
   onOpenModels: () => void;
+  onExportEdits: () => void;
+  onImportEdits: (file: File) => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -34,6 +36,7 @@ export function ComponentContextMenu(p: Props) {
   const [scope, setScope] = useState<VaultMappingScope>('package');
   const [showModels, setShowModels] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const editsRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,6 +52,13 @@ export function ComponentContextMenu(p: Props) {
     };
   }, [p]);
 
+  const tokens = `${p.component.packageName} ${p.component.partNumber}`.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+  const recommended = p.vaultModels.map((m) => {
+    const name = vaultModelDisplayName(m).toLowerCase();
+    const score = tokens.reduce((acc, t) => acc + (name.includes(t) ? t.length : 0), 0);
+    return { m, score };
+  }).sort((a, b) => b.score - a.score).slice(0, 5);
+  const preferredId = p.mappings.find((m) => m.enabled !== false)?.modelId;
   const item = 'block w-full px-3 py-1.5 text-left text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40';
   const left = Math.min(p.x, window.innerWidth - 280);
   const top = Math.min(p.y, window.innerHeight - 420);
@@ -129,6 +139,22 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onCopy(p.component.refDes, 'Refdes'); p.onClose(); }}>Copy refdes</button>
       <button type="button" className={item} disabled={!p.component.partNumber} onClick={() => { p.onCopy(p.component.partNumber, 'Part number'); p.onClose(); }}>Copy part number</button>
       <button type="button" className={item} disabled={!p.component.packageName} onClick={() => { p.onCopy(p.component.packageName, 'Package'); p.onClose(); }}>Copy package name</button>
+      {recommended.length > 0 && (
+        <div className="border-t border-slate-700 py-1">
+          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Recommended models — pick preferred</div>
+          {recommended.map(({ m, score }) => (
+            <button key={m.id} type="button" className={item} onClick={() => { p.onChooseModel(m.id, scope); p.onClose(); }}>
+              {m.id === preferredId ? '★ ' : ''}{vaultModelDisplayName(m)}{score > 0 ? ` · match ${score}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="border-t border-slate-700 py-1">
+        <button type="button" className={item} onClick={() => { p.onExportEdits(); p.onClose(); }}>Save user edits (export file)…</button>
+        <button type="button" className={item} onClick={() => editsRef.current?.click()}>Load user edits (import file)…</button>
+        <input ref={editsRef} type="file" accept=".json,application/json" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onImportEdits(f); p.onClose(); }} />
+      </div>
       <button type="button" className={item} onClick={() => { p.onOpenModels(); p.onClose(); }}>Open Models tab</button>
     </div>
   );

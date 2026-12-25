@@ -14,7 +14,7 @@ const bounds = { min: [-0.05, 0, -0.04] as [number, number, number], max: [0.05,
 const topPose: CameraPose = { position: [0, 0.2, 0.001], target: [0, 0, 0] };
 
 describe('camera navigation math', () => {
-  it('rotates past the top pole without locking (unwrapped polar)', () => {
+  it('rotates smoothly to the underside without pole flip', () => {
     const start = orbitFromPose(topPose);
     expect(start.polar).toBeLessThan(0.02);
     // Drag up repeatedly: polar keeps decreasing through 0, camera goes
@@ -22,23 +22,23 @@ describe('camera navigation math', () => {
     let pose = topPose;
     let orbit = start;
     for (let i = 0; i < 10; i++) {
-      const next = rotateOrbit(pose, 0, 120, 800, orbit);
+      const next = rotateOrbit(pose, 0, -120, 800, orbit);
       pose = next.pose;
       orbit = next.orbit;
     }
-    expect(orbit.polar).toBeLessThan(-1);
+    expect(orbit.polar).toBeCloseTo(Math.PI - 0.02, 5);
     expect(pose.position[1]).toBeLessThan(0);
     // And it can rotate all the way back.
-    const back = rotateOrbit(pose, 0, -1200, 800, orbit);
-    expect(back.orbit.polar).toBeCloseTo(start.polar, 5);
+    const back = rotateOrbit(pose, 0, 1200, 800, orbit);
+    expect(back.orbit.polar).toBeCloseTo(0.02, 5);
     expect(back.pose.position[1]).toBeGreaterThan(0.19);
   });
 
-  it('rotates past the bottom pole and azimuth is unrestricted', () => {
+  it('clamps at bottom pole and azimuth is unrestricted', () => {
     const bottom: CameraPose = { position: [0, -0.2, 0.001], target: [0, 0, 0] };
     const { orbit, pose } = rotateOrbit(bottom, 1600, -400, 800);
-    expect(orbit.polar).toBeGreaterThan(Math.PI);
-    expect(pose.position[1]).toBeGreaterThan(0);
+    expect(orbit.polar).toBeCloseTo(Math.PI - 0.02, 5);
+    expect(pose.position[1]).toBeLessThan(0);
     const spun = rotateOrbit(topPose, 8000, 0, 800);
     expect(Math.abs(spun.orbit.azimuth)).toBeGreaterThan(4 * Math.PI);
   });
@@ -139,12 +139,11 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     return { fire, detach, picks, contextPicks, setPoseCalls, get pose() { return pose; }, get resets() { return resets; } };
   }
 
-  it('rotates full revolutions in both axes with no clamp and returns to start', () => {
+  it('azimuth full revolutions; polar clamps shy of poles', () => {
     const start: CameraPose = { position: [0.05, 0.16, 0.12], target: [0, 0, 0] };
     const spun = rotateOrbit(start, 1600, 1600, 800); // 2 full turns each axis
     expect(Math.abs(spun.orbit.azimuth - orbitFromPose(start).azimuth)).toBeCloseTo(4 * Math.PI, 9);
-    expect(Math.abs(spun.orbit.polar - orbitFromPose(start).polar)).toBeCloseTo(4 * Math.PI, 9);
-    spun.pose.position.forEach((v, i) => expect(v).toBeCloseTo(start.position[i], 9));
+    expect(spun.orbit.polar).toBeCloseTo(0.02, 5);
   });
 
   it('left-drag rotates from the first pixel, stops events, and never moves after release', () => {

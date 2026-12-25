@@ -91,9 +91,13 @@ export function rotateOrbit(
 ): { pose: CameraPose; orbit: SphericalOrbit } {
   const orbit = startOrbit ?? orbitFromPose(pose);
   const speed = (2 * Math.PI) / Math.max(viewportHeightPx, 1);
+  // Clamp just shy of the poles: the viewer pose API has no up vector
+  // (fixed +Y lookAt), so crossing a pole flips the image 180°. Stopping
+  // ~1° shy keeps rotation smooth and continuous to the underside.
+  const EPS = 0.02;
   const next: SphericalOrbit = {
     azimuth: orbit.azimuth - dxPx * speed,
-    polar: orbit.polar - dyPx * speed,
+    polar: Math.min(Math.PI - EPS, Math.max(EPS, orbit.polar - dyPx * speed)),
     distance: orbit.distance,
   };
   return { pose: poseFromOrbit(pose.target, next), orbit: next };

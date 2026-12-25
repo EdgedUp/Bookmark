@@ -2120,6 +2120,26 @@ export default function App() {
                 );
               }}
               onOpenModels={() => state.setActiveTab('models')}
+              onExportEdits={() => {
+                const payload = {
+                  kind: 'pcb3d-user-edits', version: 1, exportedAt: new Date().toISOString(),
+                  boardName: state.boardName, boardSha256: state.boardSha256,
+                  vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)),
+                  annotations: state.annotations,
+                };
+                downloadTextFile(JSON.stringify(payload, null, 2), 'pcb3d-user-edits.json', 'application/json');
+                showToast('User edits exported (model mappings + annotations). Share the file for others to load.');
+              }}
+              onImportEdits={(file) => {
+                void file.text().then(async (text) => {
+                  const data = JSON.parse(text);
+                  if (data?.kind !== 'pcb3d-user-edits') throw new Error('not a pcb3d user-edits file');
+                  const result = await importVaultBundleDetailed(JSON.stringify(data.vaultBundle));
+                  setVaultSnapshot(result.snapshot);
+                  if (Array.isArray(data.annotations)) state.setAnnotations(data.annotations);
+                  showToast(`User edits loaded: ${result.snapshot.mappings.length} mapping(s), ${Array.isArray(data.annotations) ? data.annotations.length : 0} annotation(s).`);
+                }).catch((err) => showToast(`Load user edits failed: ${err instanceof Error ? err.message : String(err)}`));
+              }}
             />
           )}
 
