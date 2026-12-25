@@ -25,6 +25,8 @@ interface Props {
   onExportEdits: () => void;
   onImportEdits: (file: File) => void;
   onChooseSource: (source: 'original' | 'procedural' | 'kicad' | 'generic') => void;
+  onAdjustMapping: (mapping: VaultMapping) => void;
+  onAutoFit: () => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -140,6 +142,28 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onCopy(p.component.refDes, 'Refdes'); p.onClose(); }}>Copy refdes</button>
       <button type="button" className={item} disabled={!p.component.partNumber} onClick={() => { p.onCopy(p.component.partNumber, 'Part number'); p.onClose(); }}>Copy part number</button>
       <button type="button" className={item} disabled={!p.component.packageName} onClick={() => { p.onCopy(p.component.packageName, 'Package'); p.onClose(); }}>Copy package name</button>
+      <div className="border-t border-slate-700 py-1">
+        <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Reposition custom model</div>
+        {p.mappings.length > 0 ? (
+          <div className="px-3 py-1 text-[11px]">
+            <div className="mb-1 rounded bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-300">
+              <span className="text-rose-400">X</span> → right along board length · <span className="text-emerald-400">Y</span> ↑ toward board top edge · <span className="text-sky-400">Z</span> ⤒ up off board surface
+            </div>
+            <div className="mb-1 text-slate-400">Offset [{p.mappings[0].transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot Z {p.mappings[0].transform.rotationDeg[2]}° · scale {p.mappings[0].transform.scale.toFixed(3)}</div>
+            <div className="flex flex-wrap gap-1">
+              {([['X-',0,-0.5],['X+',0,0.5],['Y-',1,-0.5],['Y+',1,0.5],['Z-',2,-0.5],['Z+',2,0.5]] as const).map(([label, axis, delta]) => (
+                <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
+                  onClick={() => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] += delta; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }}>{label}</button>
+              ))}
+              <button type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
+                onClick={() => { const m = p.mappings[0]; p.onAdjustMapping({ ...m, transform: { ...m.transform, rotationDeg: [m.transform.rotationDeg[0], m.transform.rotationDeg[1], m.transform.rotationDeg[2] + 90] }, updatedAt: Date.now() }); }}>Rotate 90</button>
+              <button type="button" className="rounded border border-emerald-600 px-1.5 py-0.5 text-emerald-300 hover:bg-slate-700" onClick={() => p.onAutoFit()}>Auto-center + fit</button>
+              <button type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
+                onClick={() => { const m = p.mappings[0]; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: [0,0,0], rotationDeg: [0,0,0], scale: 1 }, updatedAt: Date.now() }); }}>Reset</button>
+            </div>
+          </div>
+        ) : <div className="px-3 py-1 text-[11px] text-slate-400">Assign a STEP first, then reposition here.</div>}
+      </div>
       <div className="border-t border-slate-700 py-1">
         <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Model source suggestions</div>
         {([['original','Keep original low-poly import'],['procedural','Generated procedural model'],['kicad','KiCad equivalent (online)'],['generic','Generic box']] as const).map(([id,label]) => (

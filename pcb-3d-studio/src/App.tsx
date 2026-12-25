@@ -2303,6 +2303,22 @@ export default function App() {
                 });
               }}
               onRemoveMapping={(id) => void vaultAction(deleteVaultMapping(id), 'Vault mapping removed.')}
+              onAdjustMapping={(mapping) => void handleSaveVaultMapping(mapping)}
+              onAutoFit={() => {
+                const comp = contextMenu.component;
+                const mapping = vaultSnapshot.mappings.find((m) => m.match === comp.packageName || m.match === comp.partNumber || m.match === comp.refDes);
+                const spec = packageSpecById.get(comp.id);
+                const bounds = viewerRef.current?.getElementBounds(comp.id);
+                if (!mapping || !spec) { showToast('Auto-center needs a mapped model.'); return; }
+                const off = spec.originOffsetMm ?? { x: 0, y: 0 };
+                let scale = mapping.transform.scale;
+                if (bounds) {
+                  const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
+                  if (modelX > 0.01) scale = Math.min(50, Math.max(0.02, mapping.transform.scale * (spec.bodyXmm / modelX)));
+                }
+                void handleSaveVaultMapping({ ...mapping, transform: { ...mapping.transform, offsetMm: [off.x, off.y, 0], scale }, updatedAt: Date.now() });
+                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, ${off.y.toFixed(2)}, 0] mm, scale ${scale.toFixed(3)}.`);
+              }}
               onCopy={(text, label) => {
                 void navigator.clipboard?.writeText(text).then(
                   () => showToast(`${label} copied: ${text}`),
@@ -2401,7 +2417,7 @@ export default function App() {
           )}
 
           {/* Model loading progress */}
-          {!state.loading && state.bomRows.length > 0 && modelOutcomesRef.current.size < state.bomRows.length && (
+          {!state.loading && state.bomRows.length > 0 && modelOutcomesRef.current.size < state.bomRows.length - 5 && (
             <div className="absolute bottom-3 left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between text-slate-100">
                 <span>Loading component models…</span>

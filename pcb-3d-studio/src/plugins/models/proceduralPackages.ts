@@ -842,7 +842,6 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const base = createExtrudedBody(width, depth, height, mm(0.06));
     bodyGeos.push(base);
     const pinSizeMm = clamp(spec.pitchMm * 0.25, 0.18, 0.64);
-    const exposedMm = clamp(spec.pitchMm * 0.9, 0.7, 2.8);
     const positions = samplePoints(spec.pinPositions?.length
       ? spec.pinPositions.slice(0, spec.pinCount)
       : (() => {
@@ -871,8 +870,8 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         metalGeos.push(tab);
         return;
       }
-      const pin = new BoxGeometry(mm(pinSizeMm), height + mm(exposedMm), mm(pinSizeMm));
-      pin.translate(mm(point.xMm), (height + mm(exposedMm)) / 2 - mm(0.8), mm(-point.yMm));
+      const pin = new BoxGeometry(mm(pinSizeMm), height * 0.9 + mm(1.6), mm(pinSizeMm));
+      pin.translate(mm(point.xMm), (height * 0.9 + mm(1.6)) / 2 - mm(1.6), mm(-point.yMm));
       metalGeos.push(pin);
     });
   } else {
