@@ -315,6 +315,16 @@ export default function App() {
   const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
   const [drillNonPlated, setDrillNonPlated] = useState(0);
   const [featuresOpen, setFeaturesOpen] = useState(false);
+  const [modelSourcePrefs, setModelSourcePrefs] = useState<Record<string, string>>(() => {
+    const prefs: Record<string, string> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith('pcb3d-model-source:')) prefs[k.slice('pcb3d-model-source:'.length)] = localStorage.getItem(k) ?? '';
+      }
+    } catch { /* ignore */ }
+    return prefs;
+  });
   const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
   useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
@@ -686,13 +696,24 @@ export default function App() {
 
   // Local first, KiCad exact/strict equivalent second, generated JEDEC/reference third; proxy only if opted in.
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
-    const sources: ModelSource[] = [];
-    if (vaultModelSource) sources.push(vaultModelSource);
-    if (localModelSource) sources.push(localModelSource);
-    if (kicadModelSource) sources.push(kicadModelSource);
-    if (proceduralModelSource) sources.push(proceduralModelSource);
-    return sources;
-  }, [kicadModelSource, localModelSource, proceduralModelSource, vaultModelSource]);
+    const tagged: Array<[string, ModelSource | null]> = [
+      ['vault', vaultModelSource], ['local', localModelSource],
+      ['kicad', kicadModelSource], ['procedural', proceduralModelSource],
+    ];
+    // Per-package source preference (right-click menu) applies dynamically:
+    // changing prefs rebuilds sources and the viewer re-resolves in place.
+    return tagged.filter(([, src]) => src).map(([kind, src]) => ({
+      ...src!,
+      resolve: async (component: never, board: never, signal: AbortSignal) => {
+        const pref = modelSourcePrefs[(component as { package?: string }).package ?? ''];
+        if (pref === 'original') return null;
+        if (pref === 'procedural' && kind !== 'procedural') return null;
+        if (pref === 'generic' && kind !== 'procedural') return null;
+        if (pref === 'kicad' && kind !== 'kicad' && kind !== 'vault') return null;
+        return src!.resolve(component, board, signal);
+      },
+    })) as ModelSource[];
+  }, [kicadModelSource, localModelSource, proceduralModelSource, vaultModelSource, modelSourcePrefs]);
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -2223,7 +2244,8 @@ export default function App() {
                     void vaultAction(deleteVaultMapping(m.id), 'Reverted to original low-poly import.');
                   }
                 }
-                showToast(`Preferred model source for ${contextMenu.component.packageName}: ${source} (saved; reload board to apply source change).`);
+                setModelSourcePrefs((prev) => ({ ...prev, [contextMenu.component.packageName]: source }));
+                showToast(`Model source for ${contextMenu.component.packageName}: ${source} — applying now, no reload needed.`);
               }}
               onOpenModels={() => state.setActiveTab('models')}
               onExportEdits={() => {
