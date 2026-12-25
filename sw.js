@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-86d28ecd';
+const CACHE_NAME = 'dla-milspec-finder-9bb23baa';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -105,13 +105,13 @@ const OPTIONAL_APP_ASSETS = [
   './pcb-3d-viewer/index.html',
   './pcb-3d-viewer/assets/boardui_wasm_bg-Cy4pIN6e.wasm',
   './pcb-3d-viewer/assets/bvh.worker-egBBnQje.js',
-  './pcb-3d-viewer/assets/diff.worker-CaH2m4Te.js',
+  './pcb-3d-viewer/assets/diff.worker-BrN6Q5y7.js',
   './pcb-3d-viewer/assets/dist-CUdKZ9p6.js',
   './pcb-3d-viewer/assets/drc.worker-BN2rp8IU.js',
-  './pcb-3d-viewer/assets/index-B8GUQt0j.js',
+  './pcb-3d-viewer/assets/index-CFEXAsdq.js',
   './pcb-3d-viewer/assets/index-CMIc0Qa9.css',
-  './pcb-3d-viewer/assets/MTLLoader-CvZxjDS0.js',
-  './pcb-3d-viewer/assets/OBJLoader-BxyqGKSc.js',
+  './pcb-3d-viewer/assets/MTLLoader-2kqghm7L.js',
+  './pcb-3d-viewer/assets/OBJLoader-BkaoAnpu.js',
   './pcb-3d-viewer/assets/occt-import-js-BhHfLpto.wasm',
   './pcb-3d-viewer/assets/step.worker-CLlaRqtC.js',
   './pcb-3d-viewer/assets/worker-C80K4ONs.js',

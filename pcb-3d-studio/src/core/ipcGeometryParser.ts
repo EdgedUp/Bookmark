@@ -250,6 +250,10 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let curProfilePts: IpcPoint2D[] = [];
 
   let activeLayerFeature: string | null = null;
+  // Drill layers declare their span once: <Layer name="d_1_28"
+  // layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/>
+  const drillLayerSpans = new Map<string, { fromLayer: string; toLayer: string }>();
+  let currentDrillLayer: string | null = null;
   let activeSetNet = '';
   let activeSetPadUsage = '';
   let inFeatures = false;
@@ -488,6 +492,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const side = (attrs.side || '').toUpperCase();
       if (layerName) {
         layerSides[layerName] = side || 'INTERNAL';
+        currentDrillLayer = fn === 'DRILL' ? layerName : null;
         if (
           fn.includes('CONDUCTOR') ||
           fn.includes('SIGNAL') ||
@@ -603,6 +608,9 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           diameterMm: d,
           padDiameterMm: null,
           platingStatus: (attrs.platingStatus || 'VIA').toUpperCase(),
+          ...(activeLayerFeature && drillLayerSpans.has(activeLayerFeature)
+            ? drillLayerSpans.get(activeLayerFeature)
+            : {}),
         };
       } else {
         curHole = null;
@@ -611,6 +619,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       if (curHole) {
         curHole.fromLayer = attrs.fromLayer || undefined;
         curHole.toLayer = attrs.toLayer || undefined;
+      } else if (currentDrillLayer && attrs.fromLayer && attrs.toLayer) {
+        drillLayerSpans.set(currentDrillLayer, { fromLayer: attrs.fromLayer, toLayer: attrs.toLayer });
       }
     } else if (name === 'standardprimitiveref') {
       if (inPad && attrs.id) padPrimRef = attrs.id;

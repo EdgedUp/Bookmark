@@ -43,6 +43,22 @@ describe('ipcGeometryParser', () => {
     expect(viaPads[0].net).toBe('GND');
   });
 
+  it('reads drill-layer holes with span from Layer/Span declaration', () => {
+    const xml = `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="INCH"/>
+      <Layer name="top_pads_1" side="TOP" layerFunction="SIGNAL"/>
+      <Layer name="bot_pads_28" side="BOTTOM" layerFunction="SIGNAL"/>
+      <Layer name="d_1_28" side="NONE" layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/></Layer>
+      <Step name="sbc"><LayerFeature layerRef="d_1_28">
+      <Set net="GND"><Hole name="h1" diameter="0.01" platingStatus="VIA" x="1" y="2"/></Set>
+      </LayerFeature></Step></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.holes).toHaveLength(1);
+    expect(geom.holes[0].net).toBe('GND');
+    expect(geom.holes[0].fromLayer).toBe('top_pads_1');
+    expect(geom.holes[0].toLayer).toBe('bot_pads_28');
+    expect(geom.holes[0].diameterMm).toBeCloseTo(0.254, 3);
+  });
+
   it('parses Altium LDO-PCB.cvg PadStacks, arcs, and lines', () => {
     const xml = fs.readFileSync(path.join(samplesDir, 'altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
     const geom = parseIpc2581Geometry(xml);
