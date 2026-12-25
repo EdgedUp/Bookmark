@@ -887,11 +887,21 @@ export default function App() {
     [highlightNet, selectAndFocus],
   );
 
+  const loadInProgressRef = useRef(false);
   const loadIpcFile = useCallback(
     async (file: File, sampleId: string | null = null, sampleModels?: BundledSample['models']) => {
       const viewer = viewerRef.current;
       if (!viewer) return;
+      // The WASM converter is not re-entrant: a second load while one is
+      // running throws wasm-bindgen "attempted to take ownership of Rust
+      // value while it was borrowed" and can poison the instance.
+      if (loadInProgressRef.current) {
+        showToast('A board conversion is still running — wait for it to finish before loading another file.');
+        return;
+      }
+      loadInProgressRef.current = true;
       if (isFileProtocol) {
+        loadInProgressRef.current = false;
         showToast('Serve over HTTP (npm run serve) to run WASM conversion workers.');
         return;
       }
@@ -1039,7 +1049,11 @@ export default function App() {
           conversionDiagnostics,
           lastException: exception,
         });
-        showToast(`Load error: ${message}`);
+        showToast(/borrowed|ownership of Rust/i.test(message)
+          ? 'Converter was still busy from the previous load — reload the page, then load the file once and let it finish.'
+          : `Load error: ${message}`);
+      } finally {
+        loadInProgressRef.current = false;
       }
     },
     [applyShareStateIfPending, isFileProtocol, showToast],
