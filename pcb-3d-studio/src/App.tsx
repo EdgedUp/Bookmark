@@ -1982,24 +1982,48 @@ export default function App() {
     }
     showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
     for (const id of ids) modelOutcomesRef.current.delete(id);
-    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Mapping ${mapping.scope} → model ${mapping.modelId}. Re-resolving…`, ok: null });
+    const startedAt = Date.now();
+    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving mapping ${mapping.scope} → ${mapping.modelId}…`, ok: null });
     const checkIds = ids;
-    setTimeout(() => {
+    let phase = 1;
+    const poll = setInterval(() => {
+      const elapsed = Math.round((Date.now() - startedAt) / 1000);
       const outcomes = checkIds.map((id) => modelOutcomesRef.current.get(id)).filter(Boolean);
       const vaultHit = outcomes.find((o) => o?.kind === 'vault');
-      if (vaultHit) {
-        setSwapStatus({ title: `Model swapped: ${mapping.match}`, detail: vaultHit.detail ?? 'Vault STEP model active.', ok: true });
-      } else {
+      const failed = outcomes.find((o) => o?.kind === 'failed');
+      if (failed) {
+        clearInterval(poll);
+        setSwapStatus({ title: `Model swap FAILED: ${mapping.match}`, detail: `Phase ${phase}/3 failed after ${elapsed}s. ${failed.detail ?? 'Model load failed.'}`, ok: false });
+        return;
+      }
+      if (vaultHit && phase === 1) {
+        phase = 2;
+        setSwapStatus({ title: `Loading STEP: ${mapping.match}`, detail: `Phase 2/3 tessellating/rendering… ${elapsed}s elapsed. Model may not appear yet.`, ok: null });
+        // Phase 3 after render settles
+        setTimeout(() => {
+          clearInterval(poll);
+          setSwapStatus({ title: `Model swapped: ${mapping.match}`, detail: `Phase 3/3 displayed. ${vaultHit.detail ?? 'Vault STEP active.'} (${Math.round((Date.now() - startedAt) / 1000)}s total)`, ok: true });
+        }, 4000);
+        return;
+      }
+      if (elapsed > 90) {
+        clearInterval(poll);
         const fallback = outcomes[0];
         setSwapStatus({
           title: `Model swap FAILED: ${mapping.match}`,
           detail: fallback
-            ? `Fell back to ${fallback.kind}. Vault mapping ${mapping.scope}:${mapping.match} → ${mapping.modelId} did not win. Outcome detail: ${fallback.detail ?? 'none'}`
-            : 'No model outcome recorded — viewer did not re-resolve. Try Auto-center + fit, or check Models tab diagnostics.',
+            ? `Timed out after 90s, fell back to ${fallback.kind}. Vault mapping ${mapping.scope}:${mapping.match} → ${mapping.modelId} did not win. Detail: ${fallback.detail ?? 'none'}`
+            : 'Timed out after 90s with no model outcome — viewer did not re-resolve.',
           ok: false,
         });
+        return;
       }
-    }, 12000);
+      if (phase === 2) {
+        setSwapStatus({ title: `Loading STEP: ${mapping.match}`, detail: `Phase 2/3 tessellating/rendering… ${elapsed}s elapsed.`, ok: null });
+      } else if (elapsed > 5) {
+        setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving… ${elapsed}s elapsed.`, ok: null });
+      }
+    }, 2000);
   }, [showToast, vaultSnapshot.mappings]);
 
   const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
