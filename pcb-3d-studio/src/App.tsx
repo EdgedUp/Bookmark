@@ -1315,6 +1315,61 @@ export default function App() {
     [measurePairWithIds, resolveLiveBox, showToast],
   );
 
+  // Click-anywhere point measure: raycast click to board plane (y=0).
+  const clickPointRef = useRef<{ x: number; y: number } | null>(null);
+  const clickDownRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => { clickDownRef.current = { x: e.clientX, y: e.clientY }; };
+    const onUp = (e: PointerEvent) => {
+      const down = clickDownRef.current;
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+      const store = useViewerStore.getState();
+      if (!store.measureMode || e.button !== 0) return;
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) return;
+      const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+      const pose = viewer.getCameraState();
+      if (!pose) return;
+      const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      const fov = 35 * Math.PI / 180;
+      const aspect = rect.width / rect.height;
+      const fwd = [pose.target[0]-pose.position[0], pose.target[1]-pose.position[1], pose.target[2]-pose.position[2]];
+      const fl = Math.hypot(...fwd); const f = fwd.map((v) => v / fl);
+      const up0 = pose.up ?? [0, 1, 0];
+      const right = [f[1]*up0[2]-f[2]*up0[1], f[2]*up0[0]-f[0]*up0[2], f[0]*up0[1]-f[1]*up0[0]];
+      const rl = Math.hypot(...right) || 1; const r = right.map((v) => v / rl);
+      const up = [r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
+      const t = Math.tan(fov / 2);
+      const dir = [0,1,2].map((i) => f[i] + r[i] * ndcX * t * aspect + up[i] * ndcY * t);
+      if (Math.abs(dir[1]) < 1e-6) return;
+      const s2 = -pose.position[1] / dir[1];
+      if (s2 <= 0) return;
+      const px = (pose.position[0] + dir[0] * s2) * 1000;
+      const py = -(pose.position[2] + dir[2] * s2) * 1000;
+      const prev = clickPointRef.current;
+      if (!prev) {
+        clickPointRef.current = { x: px, y: py };
+        showToast(`Point A (${px.toFixed(2)}, ${py.toFixed(2)}) mm — click second point.`);
+      } else {
+        const dist = Math.hypot(px - prev.x, py - prev.y);
+        clickPointRef.current = null;
+        store.addSavedMeasurement({
+          id: `pt-${Date.now()}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
+          fromId: 'point/A', toId: 'point/B',
+          fromCenterMm: [prev.x, prev.y, 0], toCenterMm: [px, py, 0],
+          dxMm: px - prev.x, dyMm: py - prev.y, dzMm: 0,
+          euclideanMm: dist, xyDistanceMm: dist, clearance3dMm: 0, clearanceXyMm: 0, clearanceZMm: 0,
+        });
+        showToast(`Distance ${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil) · ΔX ${(px-prev.x).toFixed(2)} ΔY ${(py-prev.y).toFixed(2)} mm`);
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    return () => { window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointerup', onUp); };
+  }, [showToast]);
+
   const handleHoverEvent = useCallback((e: CustomEvent<ElementInfo | null>) => {
     useViewerStore.getState().setHovered(e.detail);
   }, []);
