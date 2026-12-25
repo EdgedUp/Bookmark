@@ -1951,6 +1951,11 @@ export default function App() {
     showToast(`Vault import: ${result.added} added, ${result.deduped} duplicate(s) deduped${rejected.length ? `; rejected ${rejected.map((r) => `${r.name} (${r.errors[0]?.message ?? 'invalid'})`).join(', ')}` : ''}.`);
   }, [showToast]);
   const handleSaveVaultMapping = useCallback(async (mapping: VaultMapping) => {
+    for (const m of vaultSnapshot.mappings) {
+      if (m.id !== mapping.id && m.scope === mapping.scope && m.match === mapping.match) {
+        await deleteVaultMapping(m.id);
+      }
+    }
     setVaultSnapshot(await saveVaultMapping(mapping));
     showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}.`);
   }, [showToast]);
