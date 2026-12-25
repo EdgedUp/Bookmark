@@ -445,12 +445,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (131 lines)
 - L29:buildAssemblyGroups, L82:loadAssemblyState, L99:saveAssemblyState, L112:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (322 lines)
-- L34:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (358 lines)
+- L35:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (106 lines)
 - L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
 - L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
+### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (96 lines)
+- L30:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1877 lines)
 - L239:parseIpcConnectivityXml, L357:classifyNetName, L377:inferComponentKind, L525:buildConnectivity, L853:articulationPoints, L1029:findShortCandidates, L1080:groundReturnDistances
 - L1325:resolveEndpoint, L1420:findPath, L1517:findAlternatePaths, L1538:formatPathReport, L1563:filterNets, L1586:neighborhood, L1618:commonNets
@@ -1205,6 +1207,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: SpatialIndex
 - L5: handles bbox search, radius search, and kNearest queries accurately
 - L40: handles empty indexes gracefully
+### pcb-3d-studio/src/__tests__/teamcenterBom.test.ts (28 lines, 2 cases)
+- L10: Teamcenter BOM compare
+- L11: official PN wins, deltas classified
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (111 lines, 4 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

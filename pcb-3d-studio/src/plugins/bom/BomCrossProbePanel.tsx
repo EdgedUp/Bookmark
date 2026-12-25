@@ -17,6 +17,7 @@ import {
   parseDelimitedText,
   parseExternalBomFile,
 } from './bomExtractor';
+import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
 
 export interface BomCrossProbePanelProps {
   boardName: string;
@@ -46,6 +47,8 @@ export function BomCrossProbePanel({
   const [sortKey, setSortKey] = useState<SortKey>('refDes');
   const [sortAsc, setSortAsc] = useState(true);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const tcRef = useRef<HTMLInputElement>(null);
+  const [tcResult, setTcResult] = useState<TeamcenterCompare | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   // Scroll matching row into view when selected from 3D board
@@ -117,6 +120,18 @@ export function BomCrossProbePanel({
       );
     } catch (err) {
       onToast(`Failed to parse BOM: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleTeamcenterFile = async (file: File) => {
+    try {
+      const table = await parseExternalBomFile(file);
+      const result = compareTeamcenterBom(bomRows, table);
+      setTcResult(result);
+      onMergeResult(result.rows, ['Schematic PN', 'Official PN (Teamcenter)'], `Teamcenter: ${file.name}`);
+      onToast(`Teamcenter BOM applied: ${result.matched} matched, ${result.pnChanged} PN changed, ${result.missing} missing, ${result.extra} extra, ${result.qtyMismatch} qty mismatch.`);
+    } catch (err) {
+      onToast(`Teamcenter BOM import failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -194,6 +209,13 @@ export function BomCrossProbePanel({
         >
           <Upload className="h-3 w-3" /> Merge CSV/XLSX
         </button>
+        <button type="button" onClick={() => tcRef.current?.click()}
+          className="inline-flex items-center gap-1 rounded border border-emerald-600/50 bg-emerald-950/40 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-900/50"
+          title="Import official Teamcenter BOM (CSV/TSV/XLSX): official PNs replace schematic placeholders, deltas shown">
+          <Upload className="h-3 w-3" /> Teamcenter BOM
+        </button>
+        <input ref={tcRef} type="file" accept=".csv,.tsv,.txt,.xlsx" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleTeamcenterFile(f); e.target.value = ''; }} />
         <button
           id="bomPullActiveBtn"
           type="button"
@@ -241,6 +263,20 @@ export function BomCrossProbePanel({
         )}
       </div>
 
+      {tcResult && (
+        <details open className="rounded border border-emerald-700/40 bg-emerald-950/20 p-2 text-[11px]">
+          <summary className="cursor-pointer font-semibold text-emerald-300">
+            Teamcenter delta analysis: {tcResult.matched} matched · {tcResult.pnChanged} PN changed · {tcResult.missing} missing in TC · {tcResult.extra} extra in TC · {tcResult.qtyMismatch} qty mismatch
+          </summary>
+          <div className="mt-1 max-h-40 overflow-y-auto font-mono">
+            {tcResult.deltas.slice(0, 200).map((d, i) => (
+              <div key={i}>{d.refDes}: {d.kind} {d.schematicPn && `${d.schematicPn} → `}{d.officialPn} — {d.detail}</div>
+            ))}
+            {tcResult.deltas.length > 200 && <div>…and {tcResult.deltas.length - 200} more</div>}
+            {tcResult.deltas.length === 0 && <div>No deltas — schematic and Teamcenter agree.</div>}
+          </div>
+        </details>
+      )}
       <div className="min-h-0 flex-1 overflow-auto rounded border border-slate-800 bg-slate-900/80">
         <table id="bomCrossProbeTable" className="w-full border-collapse text-left text-[11px]">
           <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 shadow-sm">
