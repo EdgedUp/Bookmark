@@ -148,9 +148,18 @@ export function ComponentContextMenu(p: Props) {
         {p.mappings.length > 0 ? (
           <div className="px-3 py-1 text-[11px]">
             <div className="mb-1 rounded bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-300">
-              <span className="text-rose-400">X</span> → right along board length · <span className="text-emerald-400">Y</span> ↑ toward board top edge · <span className="text-sky-400">Z</span> ⤒ up off board surface
+              <svg width="72" height="54" viewBox="0 0 72 54" className="mb-1">
+                <line x1="14" y1="42" x2="58" y2="42" stroke="#fb7185" strokeWidth="2.5" markerEnd="url(#ax)"/>
+                <line x1="14" y1="42" x2="14" y2="8" stroke="#34d399" strokeWidth="2.5"/>
+                <line x1="14" y1="42" x2="34" y2="26" stroke="#38bdf8" strokeWidth="2.5"/>
+                <text x="60" y="46" fill="#fb7185" fontSize="11" fontWeight="bold">X</text>
+                <text x="8" y="8" fill="#34d399" fontSize="11" fontWeight="bold">Y</text>
+                <text x="36" y="24" fill="#38bdf8" fontSize="11" fontWeight="bold">Z</text>
+                <text x="40" y="52" fill="#94a3b8" fontSize="8">board top view</text>
+              </svg>
+              <div><span className="text-rose-400">X</span> east (board length) · <span className="text-emerald-400">Y</span> north (board width) · <span className="text-sky-400">Z</span> up from board</div>
             </div>
-            <div className="mb-1 text-slate-400">Offset [{p.mappings[0].transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot Z {p.mappings[0].transform.rotationDeg[2]}° · scale {p.mappings[0].transform.scale.toFixed(3)}</div>
+            <div className="mb-1 text-slate-400">Offset [{p.mappings[0].transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot [{p.mappings[0].transform.rotationDeg.join(', ')}]° · scale {p.mappings[0].transform.scale.toFixed(3)}</div>
             <div className="mb-1 flex items-center gap-1">
               <span className="text-slate-400">Step mm:</span>
               {[0.1, 0.5, 1, 5, 10].map((v) => (
@@ -172,8 +181,10 @@ export function ComponentContextMenu(p: Props) {
                 <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
                   onClick={() => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] += delta; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }}>{label}</button>
               ))}
-              <button type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
-                onClick={() => { const m = p.mappings[0]; p.onAdjustMapping({ ...m, transform: { ...m.transform, rotationDeg: [m.transform.rotationDeg[0], m.transform.rotationDeg[1], m.transform.rotationDeg[2] + 90] }, updatedAt: Date.now() }); }}>Rotate 90</button>
+              {([['Rot X 90',0,90],['Rot Y 90',1,90],['Rot Z 90',2,90],['Rot Z 180',2,180],['Flip X 180',0,180],['Flip Y 180',1,180]] as const).map(([label, axis, deg]) => (
+                <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
+                  onClick={() => { const m = p.mappings[0]; const rot = [...m.transform.rotationDeg] as [number,number,number]; rot[axis] = (rot[axis] + deg) % 360; p.onAdjustMapping({ ...m, transform: { ...m.transform, rotationDeg: rot }, updatedAt: Date.now() }); }}>{label}</button>
+              ))}
               <button type="button" className="rounded border border-emerald-600 px-1.5 py-0.5 text-emerald-300 hover:bg-slate-700" onClick={() => p.onAutoFit()}>Auto-center + fit</button>
               <button type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
                 onClick={() => { const m = p.mappings[0]; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: [0,0,0], rotationDeg: [0,0,0], scale: 1 }, updatedAt: Date.now() }); }}>Reset</button>

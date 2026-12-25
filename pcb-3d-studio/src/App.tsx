@@ -1317,6 +1317,7 @@ export default function App() {
 
   // Click-anywhere point measure: raycast click to board plane (y=0).
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [measureOverlay, setMeasureOverlay] = useState<{ ax: number; ay: number; bx?: number; by?: number; label?: string } | null>(null);
   const clickDownRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const onDown = (e: PointerEvent) => { clickDownRef.current = { x: e.clientX, y: e.clientY }; };
@@ -1351,10 +1352,12 @@ export default function App() {
       const prev = clickPointRef.current;
       if (!prev) {
         clickPointRef.current = { x: px, y: py };
+        setMeasureOverlay({ ax: e.clientX, ay: e.clientY });
         showToast(`Point A (${px.toFixed(2)}, ${py.toFixed(2)}) mm — click second point.`);
       } else {
         const dist = Math.hypot(px - prev.x, py - prev.y);
         clickPointRef.current = null;
+        setMeasureOverlay((prev) => prev ? { ...prev, bx: e.clientX, by: e.clientY, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
         store.addSavedMeasurement({
           id: `pt-${Date.now()}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
           fromId: 'point/A', toId: 'point/B',
@@ -2450,6 +2453,27 @@ export default function App() {
               </div>
               <div className="mt-1 text-[10px] text-slate-400">Board is usable while models stream in; bar disappears at 100%.</div>
             </div>
+          )}
+
+          {measureOverlay && (
+            <svg className="pointer-events-none fixed inset-0 z-30 h-full w-full">
+              {measureOverlay.bx !== undefined && (
+                <line x1={measureOverlay.ax} y1={measureOverlay.ay} x2={measureOverlay.bx} y2={measureOverlay.by} stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 3" />
+              )}
+              <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="6" fill="none" stroke="#f59e0b" strokeWidth="2" />
+              <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="2" fill="#f59e0b" />
+              <text x={measureOverlay.ax + 10} y={measureOverlay.ay - 8} fill="#fbbf24" fontSize="12" fontWeight="bold">A</text>
+              {measureOverlay.bx !== undefined && (
+                <>
+                  <circle cx={measureOverlay.bx} cy={measureOverlay.by} r="6" fill="none" stroke="#22d3ee" strokeWidth="2" />
+                  <circle cx={measureOverlay.bx} cy={measureOverlay.by} r="2" fill="#22d3ee" />
+                  <text x={measureOverlay.bx + 10} y={(measureOverlay.by ?? 0) - 8} fill="#22d3ee" fontSize="12" fontWeight="bold">B</text>
+                  <text x={(measureOverlay.ax + measureOverlay.bx) / 2} y={(measureOverlay.ay + (measureOverlay.by ?? 0)) / 2 - 10}
+                    fill="#fde68a" fontSize="13" fontWeight="bold" textAnchor="middle"
+                    style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 4 }}>{measureOverlay.label}</text>
+                </>
+              )}
+            </svg>
           )}
 
           {/* Error banner */}
