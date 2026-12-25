@@ -279,7 +279,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   modelsShown: true,
   proceduralModelsEnabled: true,
   silkscreenLabelsVisible: false,
-  kicadOnlineEnabled: true,
+  kicadOnlineEnabled: false,
   kicadProxyEnabled: false,
   localModelCount: 0,
   localModelLabel: null,
@@ -376,8 +376,13 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setModelsShown: (modelsShown) => set({ modelsShown }),
   setProceduralModelsEnabled: (proceduralModelsEnabled) => set({ proceduralModelsEnabled }),
   setSilkscreenLabelsVisible: (silkscreenLabelsVisible) => set({ silkscreenLabelsVisible }),
-  setKicadOnlineEnabled: (kicadOnlineEnabled) => set({ kicadOnlineEnabled }),
-  setKicadProxyEnabled: (kicadProxyEnabled) => set({ kicadProxyEnabled }),
+  setKicadOnlineEnabled: (kicadOnlineEnabled) => set((s) => ({
+    kicadOnlineEnabled,
+    kicadProxyEnabled: kicadOnlineEnabled ? s.kicadProxyEnabled : false,
+  })),
+  setKicadProxyEnabled: (kicadProxyEnabled) => set((s) => ({
+    kicadProxyEnabled: s.kicadOnlineEnabled && kicadProxyEnabled,
+  })),
   setLocalModelSource: (localModelSource, localModelCount, localModelLabel) =>
     set({ localModelSource, localModelCount, localModelLabel }),
   setModelStatus: (modelStatus) => set({ modelStatus }),

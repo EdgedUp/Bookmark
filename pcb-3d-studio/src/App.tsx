@@ -1339,7 +1339,7 @@ export default function App() {
       const aspect = rect.width / rect.height;
       const fwd = [pose.target[0]-pose.position[0], pose.target[1]-pose.position[1], pose.target[2]-pose.position[2]];
       const fl = Math.hypot(...fwd); const f = fwd.map((v) => v / fl);
-      const up0 = pose.up ?? [0, 1, 0];
+      const up0: [number, number, number] = [0, 1, 0];
       const right = [f[1]*up0[2]-f[2]*up0[1], f[2]*up0[0]-f[0]*up0[2], f[0]*up0[1]-f[1]*up0[0]];
       const rl = Math.hypot(...right) || 1; const r = right.map((v) => v / rl);
       const up = [r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
