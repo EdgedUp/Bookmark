@@ -19,6 +19,7 @@ export type PluginTabId =
   | 'performance'
   | 'connectivity'
   | 'review'
+  | 'present'
   | 'stats';
 
 export interface BomRow {

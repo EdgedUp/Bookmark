@@ -365,6 +365,76 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`Boolean(document.querySelector('[data-testid="review-export-markdown"]')) && Boolean(document.querySelector('[data-testid="review-export-html"]'))`, 10000);
     await evalJs(`document.getElementById('pcbTab-models').click()`);
 
+    // 19d. Presentation generator: auto-preview, generate with 3D captures,
+    // slide navigation, and HTML + PPTX export via captured download blobs
+    await evalJs(`document.getElementById('pcbTab-present').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="presentation-panel"]')) && Boolean(document.getElementById('presentationGenerateBtn'))`, 10000);
+    // Auto-generated preview (no captures) populates slide count + preview
+    await waitFor(`Number(document.getElementById('presentationSlideCount')?.getAttribute('data-slide-count') || '0') >= 5 && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 30000);
+    const presInfo = await evalJs(`({
+      slideCount: Number(document.getElementById('presentationSlideCount').getAttribute('data-slide-count')),
+      slideTitle: document.querySelector('[data-testid="presentation-slide"] h3')?.textContent || '',
+      thumbCount: document.querySelectorAll('[data-presentation-thumb]').length,
+      exportKinds: Array.from(document.querySelectorAll('[data-presentation-export]')).map((b) => b.getAttribute('data-presentation-export')),
+      captureChecked: document.getElementById('presentationCaptureToggle').checked,
+    })`);
+    assert.ok(presInfo.slideCount >= 5, `Expected a multi-slide deck, got ${presInfo.slideCount}`);
+    assert.ok(presInfo.slideTitle.length > 0, 'Preview slide should render a title');
+    assert.equal(presInfo.thumbCount, presInfo.slideCount, 'Thumbnail strip should list every slide');
+    for (const kind of ['pptx', 'pdf', 'html', 'md', 'json', 'csv']) {
+      assert.ok(presInfo.exportKinds.includes(kind), `Expected presentation export button ${kind}`);
+    }
+    assert.equal(presInfo.captureChecked, true);
+    // Explicit Generate refreshes the preview (with 3D captures enabled)
+    await evalJs(`document.getElementById('presentationGenerateBtn').click()`);
+    await waitFor(`!document.getElementById('presentationGenerateBtn').disabled && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 60000);
+    const presAfterGenerate = await evalJs(`({
+      slideCount: Number(document.getElementById('presentationSlideCount').getAttribute('data-slide-count')),
+      firstSlideId: document.querySelector('[data-testid="presentation-slide"]').getAttribute('data-slide-id'),
+    })`);
+    assert.ok(presAfterGenerate.slideCount >= 5);
+    // Next-slide navigation advances the preview
+    await evalJs(`document.querySelector('button[aria-label="Next slide"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="presentation-slide"]')?.getAttribute('data-slide-id') !== ${JSON.stringify('__FIRST__')}`.replace('__FIRST__', presAfterGenerate.firstSlideId), 5000);
+    // Capture download blobs (keeping real blob URLs so SVG rasterization works)
+    await evalJs(`(() => {
+      window.__presBlobs = [];
+      const originalCreate = URL.createObjectURL.bind(URL);
+      window.__presRestoreCreate = () => { URL.createObjectURL = originalCreate; };
+      URL.createObjectURL = (blob) => { window.__presBlobs.push(blob); return originalCreate(blob); };
+      window.__presOriginalClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {};
+    })()`);
+    try {
+      await evalJs(`document.querySelector('[data-presentation-export="html"]').click()`);
+      await waitFor(`window.__presBlobs.some((b) => b.type.includes('text/html'))`, 90000);
+      const htmlExport = await evalJs(`(async () => {
+        const blob = window.__presBlobs.find((b) => b.type.includes('text/html'));
+        const text = await blob.text();
+        return { size: blob.size, head: text.slice(0, 200), hasSlideTitle: text.includes(${JSON.stringify(presInfo.slideTitle)}) };
+      })()`);
+      assert.ok(htmlExport.size > 1000, `HTML deck export too small: ${htmlExport.size} bytes`);
+      assert.match(htmlExport.head, /<!doctype html>|<html/i);
+      assert.equal(htmlExport.hasSlideTitle, true, 'HTML export should contain the preview slide title');
+
+      await evalJs(`document.querySelector('[data-presentation-export="pptx"]').click()`);
+      await waitFor(`window.__presBlobs.some((b) => b.type.includes('presentationml'))`, 90000);
+      const pptxExport = await evalJs(`(async () => {
+        const blob = window.__presBlobs.find((b) => b.type.includes('presentationml'));
+        const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+        return { size: blob.size, magic: String.fromCharCode(head[0], head[1]) };
+      })()`);
+      assert.ok(pptxExport.size > 1000, `PPTX export too small: ${pptxExport.size} bytes`);
+      assert.equal(pptxExport.magic, 'PK', 'PPTX should be a ZIP (PK) container');
+    } finally {
+      await evalJs(`(() => {
+        if (window.__presRestoreCreate) window.__presRestoreCreate();
+        if (window.__presOriginalClick) HTMLAnchorElement.prototype.click = window.__presOriginalClick;
+        delete window.__presBlobs;
+      })()`);
+    }
+    await evalJs(`document.getElementById('pcbTab-models').click()`);
+
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
     await evalJs(`document.getElementById('pcbTab-drc').click()`);
     await waitFor(`Boolean(document.getElementById('runDrcBtn')) && !document.getElementById('runDrcBtn').disabled`, 10000);

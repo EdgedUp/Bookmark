@@ -41,6 +41,7 @@ const VALID_TABS = new Set<PluginTabId>([
   'performance',
   'connectivity',
   'review',
+  'present',
   'stats',
 ]);
 

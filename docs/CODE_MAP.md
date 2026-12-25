@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2528 lines)
-- L219:App
+### pcb-3d-studio/src/App.tsx (2611 lines)
+- L224:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -425,7 +425,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L168:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1117 lines)
 - L426:sanitizeIpc2581Stackup, L1111:summarizeStackupSanitization
-### pcb-3d-studio/src/core/pluginTypes.ts (95 lines)
+### pcb-3d-studio/src/core/pluginTypes.ts (96 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
@@ -515,6 +515,25 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L944:compareBenchmark, L981:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (292 lines)
 - L60:PerformancePanel
+### pcb-3d-studio/src/plugins/presentation/capture.ts (497 lines)
+- L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
+- L141:looksBlankJpeg, L168:collectSvgElements, L236:findViewerCanvas, L369:captureBoardViews, L431:rasterizeSvg, L476:rasterizeDeckSvgs
+### pcb-3d-studio/src/plugins/presentation/data.ts (739 lines)
+- L81:inferLayerFunction, L130:buildPresentationData
+### pcb-3d-studio/src/plugins/presentation/deck.ts (767 lines)
+- L25:AUDIENCE_PRESETS, L738:buildDeck
+### pcb-3d-studio/src/plugins/presentation/exporters.ts (1304 lines)
+- L667:deckToPptx, L834:deckToPdf, L964:sanitizeSvg, L1021:deckToHtml, L1198:deckToMarkdown, L1235:deckAppendixJson, L1272:deckTablesCsv
+- L1292:presentationFileName
+### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (988 lines)
+- L422:PresentationPanel
+### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
+- L17:DECK_THEMES, L93:SECTION_IDS, L98:SECTION_LABELS, L106:fmtMm, L110:fmtMmShort, L114:escapeHtml, L117:escapeXml
+### pcb-3d-studio/src/plugins/presentation/visuals.ts (434 lines)
+- L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L56:placeholderSvg, L79:stackupSvg, L135:ARTWORK_ELEMENT_CAP, L161:layerArtworkSvg, L219:densitySvg
+- L275:outlineSvg, L358:graphSvg, L407:barChartSvg
 ### pcb-3d-studio/src/plugins/review/review.ts (2495 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
@@ -551,8 +570,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L159:copyToClipboard
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
-### pcb-3d-studio/src/utils/urlState.ts (230 lines)
-- L65:encodeViewStateHash, L116:decodeViewStateHash, L219:buildShareableUrl
+### pcb-3d-studio/src/utils/urlState.ts (231 lines)
+- L66:encodeViewStateHash, L117:decodeViewStateHash, L220:buildShareableUrl
 
 ## CSS Section Map
 
@@ -686,7 +705,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (541 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (611 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1058,6 +1077,47 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347: distance LOD
 - L348: High is always exact; far huge arrays simplify; zoom-in is exact
 - L364: far-simplified huge array keeps body extent with far fewer vertices
+### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (195 lines, 14 cases)
+- L21: presentation capture poses
+- L22: exposes the five standard views in order
+- L36: targets the board centre for every view
+- L46: scales camera distance with the board diagonal
+- L66: puts hero/iso-top above, iso-bottom below, profile near the board plane
+- L86: falls back to a sane default for missing/degenerate bounds
+- L100: presentation capture pure helpers
+- L101: encodes SVG data URLs without raw markup
+- L108: normalizes SVG roots for rasterization
+- L121: flags cleared-frame JPEGs as blank but not real frames
+- L131: collects SVG elements with exporter image keys, including nested columns
+- L171: captureBoardViews degradation
+- L172: returns {} without a viewer or DOM, without throwing
+- L177: restores camera/explode/layers even when no canvas is available
+### pcb-3d-studio/src/__tests__/presentationData.test.ts (317 lines, 15 cases)
+- L145: presentation data
+- L146: builds 801-component board quickly with correct extremes and counts
+- L183: accepts a real connectivity graph
+- L195: reports missing data as not in file, never invented
+- L209: presentation deck
+- L210: redacts board, nets, parts, and refdes everywhere with stable aliases
+- L228: paginates long tables at 14 rows with (cont.) titles
+- L244: filters sections by preset and by explicit inclusion
+- L257: uses hero/view images when present and placeholders otherwise
+- L268: groups copper layers beyond the first eight four-up
+- L281: presentation visuals
+- L282: escapes XML in generated SVGs
+- L295: stackup svg is to-scale labelled and contains every layer name
+- L304: Altium layer classification (visual QA regression)
+- L305: name signals win over generic SIGNAL exporter hints
+### pcb-3d-studio/src/__tests__/presentationExporters.test.ts (278 lines, 9 cases)
+- L103: presentation exporters
+- L104: builds a valid deterministic PPTX with slides, notes, media and escaped XML
+- L154: builds a multi-page PDF with correct xref, JPEG embed and escaped strings
+- L180: builds a self-contained HTML deck with nav, notes toggle and no external refs
+- L205: sanitizes hostile SVG
+- L214: renders Markdown, appendix JSON and tables CSV
+- L243: sanitizes dated filenames
+- L251: overflows gracefully: long tables and bullet lists truncate with a marker
+- L270: handles an empty deck without crashing
 ### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (308 lines, 20 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately

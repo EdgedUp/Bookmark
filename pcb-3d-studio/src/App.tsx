@@ -28,6 +28,7 @@ import {
   FileCheck2,
   Network,
   ClipboardCheck,
+  Presentation,
   Home,
   Upload,
   Wrench,
@@ -41,6 +42,9 @@ import { ConnectivityPanel } from './plugins/connectivity/ConnectivityPanel';
 import { buildConnectivityMemo } from './plugins/connectivity/connectivity';
 import { ReviewPanel, type PendingFindingDraft } from './plugins/review/ReviewPanel';
 import { buildAutoFindings, buildEcoChanges } from './plugins/review/reviewIntegration';
+import { checklistProgress, computeReadiness, evaluateGate, loadReviewSession } from './plugins/review/review';
+import { PresentationPanel } from './plugins/presentation/PresentationPanel';
+import type { PresentationInput } from './plugins/presentation/data';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
@@ -195,6 +199,7 @@ const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'performance', label: 'Perf', icon: Gauge },
   { id: 'connectivity', label: 'Graph', icon: Network },
   { id: 'review', label: 'Review', icon: ClipboardCheck },
+  { id: 'present', label: 'Present', icon: Presentation },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
@@ -503,6 +508,73 @@ export default function App() {
     });
   }, [state.boardName, state.nets, state.pins, state.bomRows, state.ipcGeometry, state.rawOriginalXmlText, state.drcReport, state.stackupSanitization, modelDiagnostics.groups]);
   const reviewEcoChanges = useMemo(() => buildEcoChanges(state.diffReport), [state.diffReport]);
+
+  // Presentation generator input: assembled only while the Present tab is
+  // open so connectivity/conformance/review derivations stay off the hot
+  // path for the other tabs. Recomputed on tab entry, so review findings
+  // recorded since the last visit are reflected.
+  const presentationInput = useMemo<PresentationInput | null>(() => {
+    if (!state.boardName || state.activeTab !== 'present') return null;
+    const boardKey = state.boardSha256 || state.boardName;
+    let reviewSummary: PresentationInput['reviewSummary'] = null;
+    try {
+      const { session } = loadReviewSession(window.localStorage, boardKey);
+      if (session) {
+        const openBySeverity = (['critical', 'major', 'minor', 'info'] as const).map((severity) => ({
+          severity,
+          count: session.findings.filter(
+            (f) => f.severity === severity && (f.status === 'open' || f.status === 'action'),
+          ).length,
+        }));
+        reviewSummary = {
+          readiness: computeReadiness(session).score,
+          openBySeverity,
+          checklistPct: checklistProgress(session).percent,
+          gate: evaluateGate(session).ready ? 'READY' : 'BLOCKED',
+        };
+      }
+    } catch {
+      reviewSummary = null;
+    }
+    return {
+      boardName: state.boardName,
+      boardSha256: state.boardSha256,
+      exportedBy: state.exportedBy,
+      functionMode: state.functionMode,
+      boardThicknessMm: state.boardThicknessMm,
+      bomRows: state.bomRows,
+      nets: state.nets,
+      pins: state.pins,
+      layers: state.layers,
+      geometryIndex: state.geometryIndex,
+      ipcGeometry: state.ipcGeometry,
+      ipcStackup: state.ipcStackup,
+      stackupSanitization: state.stackupSanitization,
+      packageSpecById,
+      modelDiagnostics,
+      connectivity: state.nets.length
+        ? buildConnectivityMemo({
+            nets: state.nets,
+            pins: state.pins,
+            bomRows: state.bomRows,
+            ipcGeometry: state.ipcGeometry,
+            rawXml: state.rawOriginalXmlText,
+          })
+        : null,
+      conformance: state.rawOriginalXmlText
+        ? analyzeIpc2581Conformance(state.rawOriginalXmlText)
+        : null,
+      drcReport: state.drcReport,
+      reviewSummary,
+      rawXmlText: state.rawOriginalXmlText ?? state.rawXmlText,
+    };
+  }, [
+    state.activeTab, state.boardName, state.boardSha256, state.exportedBy, state.functionMode,
+    state.boardThicknessMm, state.bomRows, state.nets, state.pins, state.layers,
+    state.geometryIndex, state.ipcGeometry, state.ipcStackup, state.stackupSanitization,
+    state.rawOriginalXmlText, state.rawXmlText, state.drcReport,
+    packageSpecById, modelDiagnostics,
+  ]);
 
   const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
     ? adaptiveQuality
@@ -1716,6 +1788,7 @@ export default function App() {
       { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Annular ring, trace clearance, edge, single-pin', badge: 'DFM', searchText: 'drc dfm erc checks worker', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) handleRunDrc(DRC_PRESETS.standard.config); } },
       { id: 'act:connectivity', kind: 'action', title: 'Open Connectivity Graph & Net Cross-Probe', subtitle: 'Nets, paths, integrity checks', badge: 'NET', searchText: 'connectivity graph nets path cross probe', execute: () => useViewerStore.getState().setActiveTab('connectivity') },
       { id: 'act:review', kind: 'action', title: 'Open Design Review & ECO Package', subtitle: 'Checklists, findings, approvals, ECO', badge: 'REV', searchText: 'design review eco findings checklist approvals rid', execute: () => useViewerStore.getState().setActiveTab('review') },
+      { id: 'act:present', kind: 'action', title: 'Open Presentation Generator', subtitle: 'Engineering deck: PPTX, PDF, HTML, Markdown', badge: 'DECK', searchText: 'presentation deck slides pptx pdf export present', execute: () => useViewerStore.getState().setActiveTab('present') },
       { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Step-by-step pulsing placement checklist', badge: 'ASM', searchText: 'assembly soldering guide pulse', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
     ];
     return buildUnifiedCommandIndex({
@@ -2455,6 +2528,16 @@ export default function App() {
                     focusElement(netId);
                     useViewerStore.getState().setActiveTab('connectivity');
                   }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'present' && (
+                <PresentationPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName || 'no-board'}
+                  input={presentationInput}
+                  getViewer={() => viewerRef.current}
                   onToast={showToast}
                 />
               )}
