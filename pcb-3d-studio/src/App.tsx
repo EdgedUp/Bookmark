@@ -60,6 +60,7 @@ import {
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
 import {
   attachCameraNavigation,
+  rotateOrbit,
   CAMERA_NAV_HELP,
   SYNTHETIC_PICK_EVENT,
   type CameraPose,
@@ -777,7 +778,7 @@ export default function App() {
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
 
-  const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all') => {
+  const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all' | 'signals' | 'no-planes' | 'planes') => {
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
     for (const l of viewer.layers) {
@@ -787,11 +788,39 @@ export default function App() {
       else if (preset === 'copper') show = l.kind === 'layer' && l.role === 'COPPER';
       else if (preset === 'top') show = l.kind === 'drill' || (!isOptional && l.side === 'TOP');
       else if (preset === 'bottom') show = l.kind === 'drill' || (!isOptional && l.side === 'BOTTOM');
+      else if (preset === 'signals') show = l.kind === 'drill' || ((/signal/i.test(l.name) || l.role === 'COPPER') && !/^(gnd|pwr|plane)/i.test(l.name)) || l.role === 'SOLDERMASK' || l.role === 'SILKSCREEN';
+      else if (preset === 'no-planes') show = !isOptional && !/^(gnd|pwr|plane)/i.test(l.name);
+      else if (preset === 'planes') show = l.kind === 'drill' || /^(gnd|pwr|plane)/i.test(l.name);
       else show = true;
       viewer.setLayerVisible(l.id, show);
     }
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
+
+  // X-ray with every layer visible is the main lag source on big boards:
+  // auto-hide planes/dielectric when entering x-ray with many layers on.
+  const xrayOptimizedRef = useRef(false);
+  const xrayPrevVisibilityRef = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    if (!state.xray) {
+      xrayOptimizedRef.current = false;
+      const prev = xrayPrevVisibilityRef.current;
+      if (prev && viewerRef.current?.loaded) {
+        for (const l of viewerRef.current.layers) viewerRef.current.setLayerVisible(l.id, prev.get(l.id) ?? l.visible);
+        useViewerStore.getState().setLayers(viewerRef.current.layers);
+      }
+      xrayPrevVisibilityRef.current = null;
+      return;
+    }
+    if (xrayOptimizedRef.current) return;
+    const visible = state.layers.filter((l) => l.visible).length;
+    if (visible > 24) {
+      xrayOptimizedRef.current = true;
+      xrayPrevVisibilityRef.current = new Map(state.layers.map((l) => [l.id, l.visible]));
+      applyLayerPreset('no-planes');
+      showToast('X-Ray performance: hid GND/power planes (use Layers presets to change).');
+    }
+  }, [state.xray, state.layers, applyLayerPreset, showToast]);
 
   const resolveLiveBox = useCallback((id: string): GeometryBox | null => {
     const viewer = viewerRef.current;
@@ -2068,6 +2097,47 @@ export default function App() {
               >
                 <Home className="h-3.5 w-3.5" /> Reset view
               </button>
+              <button type="button" title="Cinematic presentation: matte-black/ENIG finish + slow orbit tour"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  handleChangeAppearance({ solderMaskPreset: 'matte-black', solderMaskFinish: 'satin', padFinish: 'enig', silkscreenColor: 'white', fiberglassWeave: true });
+                  const viewer = viewerRef.current;
+                  if (!viewer?.loaded) return;
+                  viewer.frame();
+                  const start = performance.now();
+                  let cancelled = false;
+                  const cancel = () => { cancelled = true; window.removeEventListener('pointerdown', cancel, true); };
+                  window.addEventListener('pointerdown', cancel, true);
+                  const tick = (now: number) => {
+                    const t = (now - start) / 12000;
+                    if (cancelled || t >= 1) { window.removeEventListener('pointerdown', cancel, true); return; }
+                    const pose = viewer.getCameraState();
+                    if (pose) viewer.setCameraState(rotateOrbit(pose, 2.2, Math.sin(t * Math.PI * 2) * 0.35, 800).pose, false);
+                    requestAnimationFrame(tick);
+                  };
+                  requestAnimationFrame(tick);
+                  showToast('Cinematic tour: matte-black + ENIG, slow orbit. Drag anytime to take over.');
+                }}>🎬 Cinematic</button>
+              <button type="button" title="Export standalone viewer file (GLB embedded) + user edits"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  const glb = state.glbBytes;
+                  if (!glb) { showToast('Load a board first.'); return; }
+                  const edits = { kind: 'pcb3d-user-edits', version: 1, boardName: state.boardName, boardSha256: state.boardSha256, vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)), annotations: state.annotations };
+                  downloadTextFile(JSON.stringify(edits, null, 2), 'pcb3d-user-edits.json', 'application/json');
+                  if (glb.byteLength > 60_000_000) {
+                    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+                    const a = document.createElement('a'); a.href = url; a.download = `${state.boardName || 'board'}.glb`; a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 10000);
+                    showToast('Board GLB is large (>60 MB): exported GLB + user-edits JSON for fast re-import instead of embedded HTML.');
+                    return;
+                  }
+                  const bytes = new Uint8Array(glb); let bin = '';
+                  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+                  const html = `<!doctype html><meta charset="utf-8"><title>${(state.boardName || 'PCB').replace(/[<>&]/g, '')} — standalone viewer</title><script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></scr` + `ipt><style>body{margin:0;background:#0b1020}model-viewer{width:100vw;height:100vh}</style><model-viewer camera-controls auto-rotate src="data:model/gltf-binary;base64,${btoa(bin)}"></model-viewer>`;
+                  downloadTextFile(html, `${state.boardName || 'board'}-standalone.html`, 'text/html');
+                  showToast('Standalone viewer exported (single HTML, GLB embedded) + user-edits JSON.');
+                }}>⤓ Standalone</button>
             </div>
           )}
 

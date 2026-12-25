@@ -700,14 +700,15 @@ function parseKeystone5015Name(text: string, context: string): PartialSpec | nul
 }
 
 function parseTestPointName(text: string, refDes: string, actualPinCount: number): PartialSpec | null {
-  const isTestPoint = /^TP\d/i.test(refDes) ||
+  const isFiducial = /FIDUCIAL/.test(text) || /^FD\d/i.test(refDes);
+  const isTestPoint = isFiducial || /^TP\d/i.test(refDes) ||
     /(?:^|[_-])TP\d*(?:[_-]|$)|TEST[-_]?POINT|TESTPOINT/.test(text);
   if (!isTestPoint || actualPinCount > 2) return null;
   return {
     family: 'testpoint',
-    code: 'TESTPOINT',
-    subtype: 'TP',
-    canonicalDesignation: 'test point (no component body)',
+    code: isFiducial ? 'FIDUCIAL' : 'TESTPOINT',
+    subtype: isFiducial ? 'FD' : 'TP',
+    canonicalDesignation: isFiducial ? 'fiducial mark (bare board, no component body)' : 'test point (no component body)',
     construction: 'board pad',
     material: 'unknown',
     leadForm: 'none',

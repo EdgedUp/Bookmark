@@ -430,4 +430,10 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
     const generic = resolvePackageSpec({ packageName: 'tp1_0bfa5_tp_rnd_028', partName: 'TP-RND-028', refDes: 'TP1144', pinCount: 1 });
     expect(generic.family).toBe('testpoint');
   });
+
+  it('fiducials are no-model bare-board marks', () => {
+    const spec = resolvePackageSpec({ packageName: 'fiducial_40', partName: 'FIDUCIAL_TIED', refDes: 'FD1', pinCount: 1 });
+    expect(spec.family).toBe('testpoint');
+    expect(spec.code).toBe('FIDUCIAL');
+  });
 });

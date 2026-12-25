@@ -5,7 +5,7 @@ export interface LayerVisibilityPanelProps {
   layers: LayerState[];
   onToggleLayer: (id: string, visible: boolean) => void;
   onIsolateLayer: (id: string) => void;
-  onApplyPreset: (preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all') => void;
+  onApplyPreset: (preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all' | 'signals' | 'no-planes' | 'planes') => void;
 }
 
 const ROLE_COLORS: Record<string, string> = {
@@ -115,6 +115,10 @@ export function LayerVisibilityPanel({
         >
           Bottom Side
         </button>
+        {([['signals','Signals Only'],['no-planes','Hide GND/Power'],['planes','Planes Only']] as const).map(([id,label]) => (
+          <button key={id} type="button" onClick={() => onApplyPreset(id)}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700">{label}</button>
+        ))}
         <button
           type="button"
           onClick={() => onApplyPreset('all')}
