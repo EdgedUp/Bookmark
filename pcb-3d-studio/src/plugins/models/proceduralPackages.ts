@@ -909,6 +909,11 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       }),
     });
   }
+  if (spec.originOffsetMm && (Math.abs(spec.originOffsetMm.x) > 0.01 || Math.abs(spec.originOffsetMm.y) > 0.01)) {
+    for (const part of parts) {
+      (part.geometry as BufferGeometry).translate(mm(spec.originOffsetMm.x), 0, mm(-spec.originOffsetMm.y));
+    }
+  }
   return { parts };
 }
 

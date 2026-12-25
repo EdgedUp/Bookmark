@@ -88,6 +88,7 @@ export interface PackageSpec {
   exposedPadYmm?: number;
   polarized?: boolean;
   pinPositions?: PackagePinPosition[];
+  originOffsetMm?: { x: number; y: number };
   /** Left, right, bottom, top counts in package-local coordinates. */
   pinSides?: [number, number, number, number];
   pinOne?: { x: number; y: number };
@@ -1136,7 +1137,7 @@ function parseSotName(text: string, actualPinCount: number): PartialSpec | null 
 }
 
 function parseHeaderName(text: string, refDes: string, actualPinCount: number): PartialSpec | null {
-  if (!/(HEADER|PINHEADER|CONN|JST|MOLEX|USB|SM\d{2}B|BM\d{2}B)/.test(text) && !/^J\d/i.test(refDes)) return null;
+  if (!/(HEADER|PINHEADER|CONN|TCON|PIHCONN|INLINE|JST|MOLEX|USB|SM\d{2}B|BM\d{2}B)/.test(text) && !/^J\d/i.test(refDes)) return null;
   const pinCount = clamp(actualPinCount || 2, 2, 256);
   const grid = /(?:^|[_-])(\d{1,2})X(\d{1,3})(?=$|[_-])/.exec(text);
   const rows = grid ? clamp(Number(grid[1]), 1, 8) : 1;
@@ -1691,7 +1692,17 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     exposedPadXmm: geometry.exposedPadXmm ?? parsed?.exposedPadXmm,
     exposedPadYmm: geometry.exposedPadYmm ?? parsed?.exposedPadYmm,
     polarized: parsed?.polarized,
-    pinPositions: geometry.points.length ? geometry.points : undefined,
+    pinPositions: geometry.points.length ? (() => {
+      const xs = geometry.points.map((pt) => pt.xMm);
+      const ys = geometry.points.map((pt) => pt.yMm);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      return geometry.points.map((pt) => ({ ...pt, xMm: pt.xMm - cx, yMm: pt.yMm - cy }));
+    })() : undefined,
+    originOffsetMm: geometry.points.length ? {
+      x: (Math.min(...geometry.points.map((pt) => pt.xMm)) + Math.max(...geometry.points.map((pt) => pt.xMm))) / 2,
+      y: (Math.min(...geometry.points.map((pt) => pt.yMm)) + Math.max(...geometry.points.map((pt) => pt.yMm))) / 2,
+    } : undefined,
     pinSides,
     pinOne: geometry.pinOne,
     rows: geometry.rows ?? parsed?.rows,
