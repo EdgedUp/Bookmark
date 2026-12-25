@@ -872,7 +872,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         return;
       }
       const pin = new BoxGeometry(mm(pinSizeMm), height + mm(exposedMm), mm(pinSizeMm));
-      pin.translate(mm(point.xMm), (height + mm(exposedMm)) / 2, mm(-point.yMm));
+      pin.translate(mm(point.xMm), (height + mm(exposedMm)) / 2 - mm(0.8), mm(-point.yMm));
       metalGeos.push(pin);
     });
   } else {

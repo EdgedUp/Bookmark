@@ -1791,6 +1791,14 @@ export async function loadVaultSnapshot(): Promise<VaultSnapshot> {
     ...snapshot.mappings,
     ...sessionSnapshot.mappings.filter((m) => !knownMappings.has(m.id)),
   ];
+  // Dedupe: one mapping per scope+match, newest wins.
+  const byKey = new Map<string, VaultMapping>();
+  for (const m of snapshot.mappings) {
+    const key = `${m.scope}:${m.match}`;
+    const prev = byKey.get(key);
+    if (!prev || m.updatedAt > prev.updatedAt) byKey.set(key, m);
+  }
+  snapshot.mappings = [...byKey.values()];
   return commitSession(snapshot);
 }
 

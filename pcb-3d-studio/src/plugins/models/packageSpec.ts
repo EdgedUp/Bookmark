@@ -1574,7 +1574,12 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     dimensionSource = 'IPC geometry (package outline)';
     evidence.push(`Dimension source: IPC geometry package outline ${outlineSize.x.toFixed(2)}×${outlineSize.y.toFixed(2)} mm`);
   }
-  if ((!bodyX || !bodyY) && placeholderLocal) {
+  if (family === 'header' && placeholderLocal) {
+    bodyX = placeholderLocal.x;
+    bodyY = placeholderLocal.y;
+    dimensionSource = 'IPC placeholder (original low-poly box)';
+    evidence.push(`Dimension source: original low-poly box ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm`);
+  } else if ((!bodyX || !bodyY) && placeholderLocal) {
     bodyX = placeholderLocal.x;
     bodyY = placeholderLocal.y;
     evidence.push('Placeholder bounds used as body-size fallback');
@@ -1613,7 +1618,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const bodyZ = family === 'testpoint'
     ? 0.04
     : clamp(
-        parsed?.bodyZmm ?? componentHeight ?? packageHeight ?? placeholderHeight ??
+        (family === 'header' ? placeholderHeight ?? componentHeight ?? parsed?.bodyZmm : parsed?.bodyZmm ?? componentHeight ?? packageHeight ?? placeholderHeight) ??
           (pinCount >= 8 ? 1.4 : 0.75),
         0.15,
         80,

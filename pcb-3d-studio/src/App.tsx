@@ -2400,6 +2400,23 @@ export default function App() {
             </div>
           )}
 
+          {/* Model loading progress */}
+          {!state.loading && state.bomRows.length > 0 && modelOutcomesRef.current.size < state.bomRows.length && (
+            <div className="absolute bottom-3 left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl">
+              <div className="mb-1.5 flex items-center justify-between text-slate-100">
+                <span>Loading component models…</span>
+                <span className="font-mono text-cyan-400">
+                  {modelOutcomesRef.current.size} / {state.bomRows.length} ({Math.round((modelOutcomesRef.current.size / state.bomRows.length) * 100)}%)
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full bg-cyan-500 transition-all duration-300"
+                  style={{ width: `${Math.max(2, (modelOutcomesRef.current.size / state.bomRows.length) * 100)}%` }} />
+              </div>
+              <div className="mt-1 text-[10px] text-slate-400">Board is usable while models stream in; bar disappears at 100%.</div>
+            </div>
+          )}
+
           {/* Error banner */}
           {state.errorText && (
             <div
