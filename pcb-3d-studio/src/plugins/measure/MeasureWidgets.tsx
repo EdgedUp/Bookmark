@@ -28,7 +28,7 @@ export function MeasureWidgets({
           <div className="flex flex-col items-center gap-0.5">
             {activeMeasurement && (
               <span className="rounded border border-amber-400/80 bg-slate-950/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200 shadow-xl">
-                {formatDistance(activeMeasurement.euclideanMm, unit)}
+                {activeMeasurement.fromId === activeMeasurement.toId ? `⌀ ${formatDistance(activeMeasurement.euclideanMm, unit)}` : `${formatDistance(activeMeasurement.euclideanMm, unit)} · ΔX ${activeMeasurement.dxMm.toFixed(2)} ΔY ${activeMeasurement.dyMm.toFixed(2)} mm`}
               </span>
             )}
             <span className="rounded-full border border-cyan-300 bg-cyan-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-950 shadow-lg">

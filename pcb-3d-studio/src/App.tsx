@@ -1283,12 +1283,25 @@ export default function App() {
           showToast(`No 3D bounds found for ${info.id}. Try clicking a pin, pad, via, or component.`);
           return;
         }
-        const targetId = directBox ? info.id : (resolvedComp ?? info.id);
+        let targetId = directBox ? info.id : (resolvedComp ?? info.id);
+        let measureBox = box;
+        // Snap to nearest drill hole (incl. non-plated, not pickable) near click.
+        const holes = store.ipcGeometry?.holes ?? [];
+        if (holes.length) {
+          const cx = box.center[0] * 1000; const cy = -box.center[2] * 1000;
+          let best: (typeof holes)[number] | null = null; let bestD = 3;
+          for (const h of holes) { const d = Math.hypot(h.x - cx, h.y - cy); if (d < bestD) { bestD = d; best = h; } }
+          if (best && bestD < Math.max(1, best.diameterMm)) {
+            const r = best.diameterMm / 2000;
+            targetId = `hole/${best.name || `${best.x.toFixed(2)},${best.y.toFixed(2)}`}`;
+            measureBox = { min: [best.x / 1000 - r, -0.001, -best.y / 1000 - r], max: [best.x / 1000 + r, 0.001, -best.y / 1000 + r], center: [best.x / 1000, 0, -best.y / 1000] };
+          }
+        }
         if (!store.measureStartId || (store.measureStartId && store.measureEndId)) {
           store.setMeasurePoints(targetId, null, null);
           store.setActiveTab('measure');
         } else {
-          measurePairWithIds(store.measureStartId, targetId, box);
+          measurePairWithIds(store.measureStartId, targetId, measureBox);
         }
         return;
       }
