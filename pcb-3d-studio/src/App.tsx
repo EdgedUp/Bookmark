@@ -2286,9 +2286,10 @@ export default function App() {
                   await handleSaveVaultMapping({
                     id: `ctx-${Date.now()}`, modelId: added, scope, match,
                     boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
-                    transform: { ...DEFAULT_VAULT_TRANSFORM }, enabled: true, priority: 100,
+                    transform: { ...DEFAULT_VAULT_TRANSFORM, offsetMm: (() => { const o = packageSpecById.get(contextMenu.component.id)?.originOffsetMm; return o ? [o.x, o.y, 0] as [number, number, number] : [0, 0, 0] as [number, number, number]; })() }, enabled: true, priority: 100,
                     origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
                   });
+                  showToast('STEP assigned with footprint-center offset pre-applied. Use Auto-center + fit if scale/rotation look off.');
                 })();
               }}
               onChooseModel={(modelId, scope) => {
@@ -2317,7 +2318,16 @@ export default function App() {
                   if (modelX > 0.01) scale = Math.min(50, Math.max(0.02, mapping.transform.scale * (spec.bodyXmm / modelX)));
                 }
                 void handleSaveVaultMapping({ ...mapping, transform: { ...mapping.transform, offsetMm: [off.x, off.y, 0], scale }, updatedAt: Date.now() });
-                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, ${off.y.toFixed(2)}, 0] mm, scale ${scale.toFixed(3)}.`);
+                const faults: string[] = [];
+                if (bounds) {
+                  const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
+                  const modelY = (bounds.max[2] - bounds.min[2]) * 1000;
+                  const ratio = spec.bodyXmm / Math.max(modelX, 0.01);
+                  if (Math.abs(ratio - 25.4) < 2 || Math.abs(ratio - 1 / 25.4) < 0.01) faults.push('inch/mm unit mismatch detected and corrected');
+                  if (modelY > modelX * 1.5 && spec.bodyXmm > spec.bodyYmm * 1.5) faults.push('model appears rotated 90° vs footprint — use Rotate 90 if pins misalign');
+                  if (Math.abs(off.x) > spec.bodyXmm || Math.abs(off.y) > spec.bodyYmm) faults.push('large origin offset — STEP origin likely at corner/pin-1');
+                }
+                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, ${off.y.toFixed(2)}, 0] mm, scale ${scale.toFixed(3)}.${faults.length ? ' Faults: ' + faults.join('; ') + '.' : ' No placement faults detected.'}`);
               }}
               onCopy={(text, label) => {
                 void navigator.clipboard?.writeText(text).then(

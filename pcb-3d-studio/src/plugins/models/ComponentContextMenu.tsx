@@ -38,6 +38,7 @@ const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
 export function ComponentContextMenu(p: Props) {
   const [scope, setScope] = useState<VaultMappingScope>('package');
   const [showModels, setShowModels] = useState(false);
+  const [stepMm, setStepMm] = useState(0.5);
   const fileRef = useRef<HTMLInputElement>(null);
   const editsRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -63,15 +64,15 @@ export function ComponentContextMenu(p: Props) {
   }).sort((a, b) => b.score - a.score).slice(0, 5);
   const preferredId = p.mappings.find((m) => m.enabled !== false)?.modelId;
   const item = 'block w-full px-3 py-1.5 text-left text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40';
-  const left = Math.min(p.x, window.innerWidth - 280);
-  const top = Math.min(p.y, window.innerHeight - 420);
+  const left = Math.max(8, Math.min(p.x, window.innerWidth - 296));
+  const top = Math.max(8, Math.min(p.y, window.innerHeight - 580));
   return (
     <div
       ref={rootRef}
       data-camera-nav-ignore
       role="menu"
       aria-label={`Component ${p.component.refDes} actions`}
-      className="fixed z-50 w-64 rounded-md border border-slate-600 bg-slate-900/95 py-1 shadow-2xl backdrop-blur"
+      className="fixed z-50 max-h-[calc(100vh-16px)] w-72 overflow-y-auto rounded-md border border-slate-600 bg-slate-900/95 py-1 shadow-2xl backdrop-blur"
       style={{ left, top }}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -150,8 +151,24 @@ export function ComponentContextMenu(p: Props) {
               <span className="text-rose-400">X</span> → right along board length · <span className="text-emerald-400">Y</span> ↑ toward board top edge · <span className="text-sky-400">Z</span> ⤒ up off board surface
             </div>
             <div className="mb-1 text-slate-400">Offset [{p.mappings[0].transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot Z {p.mappings[0].transform.rotationDeg[2]}° · scale {p.mappings[0].transform.scale.toFixed(3)}</div>
+            <div className="mb-1 flex items-center gap-1">
+              <span className="text-slate-400">Step mm:</span>
+              {[0.1, 0.5, 1, 5, 10].map((v) => (
+                <button key={v} type="button" className={`rounded border px-1.5 py-0.5 ${stepMm === v ? 'border-cyan-400 text-cyan-300' : 'border-slate-600'}`} onClick={() => setStepMm(v)}>{v}</button>
+              ))}
+              <input type="number" step="0.1" value={stepMm} onChange={(e) => setStepMm(Math.max(0.01, Number(e.target.value) || 0.5))}
+                className="w-16 rounded border border-slate-600 bg-slate-800 px-1 py-0.5" aria-label="Step size mm" />
+            </div>
+            <div className="mb-1 flex items-center gap-1">
+              <span className="text-slate-400">Set offset:</span>
+              {([0,1,2] as const).map((axis) => (
+                <input key={axis} type="number" step="0.1" defaultValue={p.mappings[0].transform.offsetMm[axis].toFixed(2)}
+                  className="w-16 rounded border border-slate-600 bg-slate-800 px-1 py-0.5" aria-label={`Offset ${'XYZ'[axis]} mm`}
+                  onBlur={(e) => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] = Number(e.target.value) || 0; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }} />
+              ))}
+            </div>
             <div className="flex flex-wrap gap-1">
-              {([['X-',0,-0.5],['X+',0,0.5],['Y-',1,-0.5],['Y+',1,0.5],['Z-',2,-0.5],['Z+',2,0.5]] as const).map(([label, axis, delta]) => (
+              {([['X-',0,-stepMm],['X+',0,stepMm],['Y-',1,-stepMm],['Y+',1,stepMm],['Z-',2,-stepMm],['Z+',2,stepMm]] as const).map(([label, axis, delta]) => (
                 <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
                   onClick={() => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] += delta; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }}>{label}</button>
               ))}
