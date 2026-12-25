@@ -1317,6 +1317,7 @@ export default function App() {
 
   // Click-anywhere point measure: raycast click to board plane (y=0).
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [swapStatus, setSwapStatus] = useState<{ title: string; detail: string; ok: boolean | null } | null>(null);
   const [measureOverlay, setMeasureOverlay] = useState<{ ax: number; ay: number; bx?: number; by?: number; label?: string } | null>(null);
   const clickDownRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -1954,10 +1955,16 @@ export default function App() {
     showToast(`Vault import: ${result.added} added, ${result.deduped} duplicate(s) deduped${rejected.length ? `; rejected ${rejected.map((r) => `${r.name} (${r.errors[0]?.message ?? 'invalid'})`).join(', ')}` : ''}.`);
   }, [showToast]);
   const handleSaveVaultMapping = useCallback(async (mapping: VaultMapping) => {
+    const rows0 = useViewerStore.getState().bomRows;
+    const comp0 = rows0.find((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match);
+    const matchKeys = new Set([mapping.match, comp0?.packageName, comp0?.partNumber, comp0?.refDes].filter(Boolean));
     for (const m of vaultSnapshot.mappings) {
-      if (m.id !== mapping.id && m.scope === mapping.scope && m.match === mapping.match) {
+      if (m.id !== mapping.id && matchKeys.has(m.match)) {
         await deleteVaultMapping(m.id);
       }
+    }
+    if (comp0?.packageName) {
+      setModelSourcePrefs((prev) => { const next = { ...prev }; delete next[comp0.packageName]; return next; });
     }
     setVaultSnapshot(await saveVaultMapping(mapping));
     // Targeted in-place refresh: hide/show only matched components so the
@@ -1968,9 +1975,31 @@ export default function App() {
     if (viewer?.loaded && ids.length > 0) {
       const restore = viewer.hide({ ids });
       setTimeout(restore, 250);
+      // Force true model re-resolution (viewer caches per component).
+      const store = useViewerStore.getState();
+      store.setModelsShown(false);
+      setTimeout(() => useViewerStore.getState().setModelsShown(true), 300);
     }
     showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
-  }, [showToast]);
+    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: 'Re-resolving model sources…', ok: null });
+    const checkIds = ids;
+    setTimeout(() => {
+      const outcomes = checkIds.map((id) => modelOutcomesRef.current.get(id)).filter(Boolean);
+      const vaultHit = outcomes.find((o) => o?.kind === 'vault');
+      if (vaultHit) {
+        setSwapStatus({ title: `Model swapped: ${mapping.match}`, detail: vaultHit.detail ?? 'Vault STEP model active.', ok: true });
+      } else {
+        const fallback = outcomes[0];
+        setSwapStatus({
+          title: `Model swap FAILED: ${mapping.match}`,
+          detail: fallback
+            ? `Fell back to ${fallback.kind}. Reason: ${fallback.detail ?? 'vault source did not resolve this component — check mapping scope/match, model file validity, and source preference.'}`
+            : 'No model outcome recorded — viewer did not re-resolve. Try Auto-center + fit, or check Models tab diagnostics.',
+          ok: false,
+        });
+      }
+    }, 6000);
+  }, [showToast, vaultSnapshot.mappings]);
 
   const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
     try { setVaultSnapshot(await action); showToast(message); }
@@ -2474,6 +2503,16 @@ export default function App() {
                 </>
               )}
             </svg>
+          )}
+
+          {swapStatus && (
+            <div className={`absolute bottom-3 left-3 z-30 w-80 rounded-lg border p-3 text-xs shadow-2xl ${swapStatus.ok === true ? 'border-emerald-500/60 bg-emerald-950/95 text-emerald-100' : swapStatus.ok === false ? 'border-rose-500/60 bg-rose-950/95 text-rose-100' : 'border-cyan-500/60 bg-slate-900/95 text-slate-100'}`}>
+              <div className="mb-1 flex items-center justify-between font-semibold">
+                <span>{swapStatus.ok === null ? '⏳ ' : swapStatus.ok ? '✓ ' : '✗ '}{swapStatus.title}</span>
+                <button type="button" className="text-slate-400 hover:text-white" onClick={() => setSwapStatus(null)}>✕</button>
+              </div>
+              <div className="text-[11px] opacity-90">{swapStatus.detail}</div>
+            </div>
           )}
 
           {/* Error banner */}
