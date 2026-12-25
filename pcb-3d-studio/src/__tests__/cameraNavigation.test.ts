@@ -165,6 +165,21 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     h.detach();
   });
 
+  it('missed release: move with buttons=0 ends drag without rotating', () => {
+    const h = harness();
+    h.fire('pointerdown');
+    h.fire('pointermove', { clientX: 700, clientY: 400 });
+    const midDrag = h.pose;
+    const calls = h.setPoseCalls.length;
+    // No pointerup ever arrives; next move reports no buttons held.
+    h.fire('pointermove', { clientX: 900, clientY: 200, buttons: 0 });
+    expect(h.pose).toBe(midDrag);
+    expect(h.setPoseCalls.length).toBe(calls);
+    h.fire('pointermove', { clientX: 100, clientY: 100, buttons: 0 });
+    expect(h.pose).toBe(midDrag);
+    h.detach();
+  });
+
   it('plain click restores the pose and forwards a pick', () => {
     const h = harness();
     const start = h.pose;

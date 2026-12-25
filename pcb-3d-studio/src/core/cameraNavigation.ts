@@ -356,6 +356,15 @@ export function attachCameraNavigation(
       return;
     }
     if (drag && event.pointerId === drag.pointerId) {
+      // Failsafe: a mouse move with no buttons held means the release was
+      // missed (outside window, capture loss, ...). End the drag here and
+      // do NOT rotate — camera must never follow a released mouse.
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        drag = null;
+        pointers.delete(event.pointerId);
+        release(event.pointerId);
+        return;
+      }
       applyDrag(drag, event.clientX, event.clientY);
       stop(event);
       return;
@@ -478,6 +487,10 @@ export function attachCameraNavigation(
   element.addEventListener('pointermove', onPointerMove, true);
   element.addEventListener('pointerup', onPointerUp, true);
   element.addEventListener('pointercancel', onPointerCancel, true);
+  // Release outside the viewport must still end the drag.
+  window.addEventListener('pointerup', onPointerUp, true);
+  window.addEventListener('pointercancel', onPointerCancel, true);
+  element.addEventListener('lostpointercapture', onPointerCancel, true);
   element.addEventListener('wheel', onWheel, { capture: true, passive: false });
   element.addEventListener('contextmenu', onContextMenu, true);
   element.addEventListener('keydown', onKeyDown, true);
@@ -487,6 +500,9 @@ export function attachCameraNavigation(
     element.removeEventListener('pointermove', onPointerMove, true);
     element.removeEventListener('pointerup', onPointerUp, true);
     element.removeEventListener('pointercancel', onPointerCancel, true);
+    window.removeEventListener('pointerup', onPointerUp, true);
+    window.removeEventListener('pointercancel', onPointerCancel, true);
+    element.removeEventListener('lostpointercapture', onPointerCancel, true);
     element.removeEventListener('wheel', onWheel, true);
     element.removeEventListener('contextmenu', onContextMenu, true);
     element.removeEventListener('keydown', onKeyDown, true);
