@@ -155,7 +155,9 @@ function replaceAttrValuePreservingLength(tagText: string, attr: Attr, value: st
  * The scan is a single linear pass collecting only Package/Pin/Component/
  * PinRef tags. Documents needing no change are returned as-is.
  */
-export function normalizeIpc2581Compatibility(xml: string): Ipc2581CompatibilityResult {
+export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins?: boolean }
+
+export function normalizeIpc2581Compatibility(xml: string, options: Ipc2581CompatibilityOptions = {}): Ipc2581CompatibilityResult {
   const unchanged: Ipc2581CompatibilityResult = {
     xml,
     changed: false,
@@ -255,7 +257,7 @@ export function normalizeIpc2581Compatibility(xml: string): Ipc2581Compatibility
     }
     if (tagChanged) {
       pinRefCaseNormalizations += 1;
-      edits.push({ start: tagStart, end: tagStart + tagText.length, text: normalizedTag });
+      if (options.pinRefCase !== false) edits.push({ start: tagStart, end: tagStart + tagText.length, text: normalizedTag });
     }
   }
 
@@ -270,7 +272,7 @@ export function normalizeIpc2581Compatibility(xml: string): Ipc2581Compatibility
 
   let ordinalPinPackages = 0;
   let ordinalPinsNormalized = 0;
-  for (const pkg of packages.values()) {
+  for (const pkg of options.ordinalPins === false ? [] : packages.values()) {
     if (pkg.pins.length === 0) continue;
     if (pkg.pins.some((pin) => !pin.name || pin.number === null || !pin.numberAttr)) continue;
     const names = pkg.pins.map((pin) => pin.name as string);

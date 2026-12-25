@@ -24,12 +24,15 @@ import {
   Ruler,
   ShieldCheck,
   Table2,
+  Gauge,
+  FileCheck2,
   Upload,
   Wrench,
 } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
 import { AppearancePanel } from './components/AppearancePanel';
 import { BoardStatsPanel } from './components/BoardStatsPanel';
+import { ConformancePanel } from './components/ConformancePanel';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
@@ -91,17 +94,50 @@ import {
 } from './plugins/models/localModelSource';
 import { createKicadAliasSource } from './plugins/models/kicadAliasSource';
 import {
+  acknowledgePackageGroup,
   buildPackageDiagnostics,
+  clearPackageGroupWaiver,
+  exportModelDiagnosticsCsv,
+  exportModelDiagnosticsJson,
+  exportModelDiagnosticsMarkdown,
   formatModelDiagnosticsText,
+  loadPackageVerifierWaivers,
   wrapModelSource,
   type ComponentModelOutcome,
+  type PackageVerifierWaiver,
 } from './plugins/models/modelDiagnostics';
 import { resolvePackageSpec, summarizePackageSpec, type PackageSpec } from './plugins/models/packageSpec';
 import {
   createProceduralModelSource,
   registerProceduralModelLoader,
+  resolveModelQuality,
+  type ModelQualityPreset,
   type ProceduralMetaHint,
+  type ResolvedModelQuality,
 } from './plugins/models/proceduralPackages';
+import {
+  bulkDeleteVaultMappings,
+  bulkDeleteVaultModels,
+  cleanupVaultStorage,
+  cloneVaultMapping,
+  createVaultModelSource,
+  deleteVaultMapping,
+  deleteVaultModel,
+  estimateVaultBundleSize,
+  exportVaultBundle,
+  importVaultBundleDetailed,
+  importVaultFiles,
+  loadVaultSnapshot,
+  saveVaultMapping,
+  serializeSelectedVaultBundle,
+  serializeVaultBundle,
+  updateVaultMappingEnabled,
+  updateVaultModel,
+  type VaultMapping,
+  type VaultSnapshot,
+} from './plugins/models/modelVault';
+import { PerformancePanel } from './plugins/performance/PerformancePanel';
+import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
 import { RuntimeModelsPanel } from './plugins/models/RuntimeModelsPanel';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
 import { CommandPalette } from './plugins/search/CommandPalette';
@@ -136,6 +172,8 @@ const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'models', label: 'Models', icon: Cpu },
   { id: 'drc', label: 'DFM/ERC', icon: ShieldCheck },
   { id: 'diff', label: 'Diff', icon: GitCompare },
+  { id: 'conformance', label: 'Repair', icon: FileCheck2 },
+  { id: 'performance', label: 'Perf', icon: Gauge },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
@@ -182,6 +220,12 @@ export default function App() {
   const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
   const modelDiagnosticsTimerRef = useRef<number | null>(null);
   const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
+  const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
+  const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
+  const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
+  const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
+  const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
+  useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
   const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
   const forceWebgl = useMemo(() => {
@@ -309,7 +353,9 @@ export default function App() {
   // Resolve every package once from its name, IPC package/pin geometry,
   // placement, attributes, and placeholder bounds. KiCad alias matching and
   // procedural synthesis share this canonical spec.
+  const modelResolutionMsRef = useRef<number | null>(null);
   const packageSpecById = useMemo(() => {
+    const resolveStarted = performance.now();
     const specs = new Map<string, PackageSpec>();
     const packagesByName = new Map(
       (state.ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
@@ -351,6 +397,7 @@ export default function App() {
           : null,
       }));
     }
+    modelResolutionMsRef.current = performance.now() - resolveStarted;
     return specs;
   }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
 
@@ -358,6 +405,7 @@ export default function App() {
     void modelDiagnosticsVersion;
     const currentOutcomes = new Map<string, ComponentModelOutcome>();
     for (const [componentId, outcome] of modelOutcomesRef.current) {
+      if (outcome.kind === 'vault' && vaultSnapshot.mappings.length === 0) continue;
       if (outcome.kind === 'local' && !state.localModelSource) continue;
       if (outcome.kind.startsWith('kicad-') && !state.kicadOnlineEnabled) continue;
       if (
@@ -366,7 +414,7 @@ export default function App() {
       ) continue;
       currentOutcomes.set(componentId, outcome);
     }
-    return buildPackageDiagnostics(state.bomRows, packageSpecById, currentOutcomes);
+    return buildPackageDiagnostics(state.bomRows, packageSpecById, currentOutcomes, { waivers: verifierWaivers });
   }, [
     modelDiagnosticsVersion,
     packageSpecById,
@@ -374,8 +422,13 @@ export default function App() {
     state.kicadOnlineEnabled,
     state.localModelSource,
     state.proceduralModelsEnabled,
+    vaultSnapshot.mappings.length,
+    verifierWaivers,
   ]);
 
+  const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
+    ? adaptiveQuality
+    : resolveModelQuality(qualityPreset, state.bomRows.length, packageSpecById.size);
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
@@ -383,6 +436,7 @@ export default function App() {
       metaById.set(row.id, { pinCount: row.pinCount, spec: packageSpecById.get(row.id) });
     }
     return createProceduralModelSource(metaById, {
+      quality: resolvedQuality,
       onResolve: (component, spec) => recordModelOutcome({
         componentId: component.id,
         refDes: component.refDes,
@@ -393,7 +447,14 @@ export default function App() {
           : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}`,
       }),
     });
-  }, [packageSpecById, recordModelOutcome, state.bomRows, state.proceduralModelsEnabled]);
+  }, [packageSpecById, recordModelOutcome, resolvedQuality, state.bomRows, state.proceduralModelsEnabled]);
+
+  const vaultModelSource = useMemo<ModelSource | null>(() => {
+    if (vaultSnapshot.mappings.length === 0 || vaultSnapshot.models.length === 0) return null;
+    return wrapModelSource(createVaultModelSource({ snapshot: vaultSnapshot, specById: packageSpecById, boardSha256: state.boardSha256 }), {
+      kind: 'vault', detail: 'Local model vault mapping', onOutcome: recordModelOutcome,
+    });
+  }, [packageSpecById, recordModelOutcome, state.boardSha256, vaultSnapshot]);
 
   const localModelSource = useMemo<ModelSource | null>(() => {
     if (!state.localModelSource) return null;
@@ -417,11 +478,12 @@ export default function App() {
   // Local first, KiCad exact/strict equivalent second, generated JEDEC/reference third; proxy only if opted in.
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
     const sources: ModelSource[] = [];
+    if (vaultModelSource) sources.push(vaultModelSource);
     if (localModelSource) sources.push(localModelSource);
     if (kicadModelSource) sources.push(kicadModelSource);
     if (proceduralModelSource) sources.push(proceduralModelSource);
     return sources;
-  }, [kicadModelSource, localModelSource, proceduralModelSource]);
+  }, [kicadModelSource, localModelSource, proceduralModelSource, vaultModelSource]);
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -674,6 +736,7 @@ export default function App() {
           };
           await viewer.load(buf.slice(0));
         } else {
+          const loadStarted = performance.now();
           const xmlText = await file.text();
           xmlTextForDiagnostics = xmlText;
           // Accept exporter variations the WASM reader rejects (PinRef
@@ -688,6 +751,8 @@ export default function App() {
               ? sanitization.xml
               : compatibleXmlText;
           pendingXmlRef.current = effectiveXmlText;
+          const parseMs = performance.now() - loadStarted;
+          const conversionStarted = performance.now();
           const result = await viewer.loadIpc2581(
             new Blob([effectiveXmlText], { type: 'application/xml' }),
             {
@@ -708,6 +773,7 @@ export default function App() {
             glbBytes: result.glb,
           };
           pendingMetaRef.current = meta;
+          const conversionMs = performance.now() - conversionStarted;
           const geometryIndex = buildGeometryIndexFromGlb(result.glb);
           const ipcStackup = parseIpc2581Stackup(effectiveXmlText);
           const ipcGeometry = parseIpc2581Geometry(effectiveXmlText);
@@ -746,6 +812,12 @@ export default function App() {
             pins: data.pins,
             annotations,
             assemblyPlaced,
+          });
+          setLoadTimings({
+            parseMs,
+            conversionMs,
+            modelResolutionMs: modelResolutionMsRef.current,
+            totalMs: performance.now() - loadStarted,
           });
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
@@ -1529,6 +1601,22 @@ export default function App() {
     [showToast],
   );
 
+  const handleImportVaultFiles = useCallback(async (files: File[]) => {
+    const result = await importVaultFiles(files);
+    setVaultSnapshot(result.snapshot);
+    const rejected = result.results.filter((r) => r.status === 'error' || r.status === 'skipped');
+    showToast(`Vault import: ${result.added} added, ${result.deduped} duplicate(s) deduped${rejected.length ? `; rejected ${rejected.map((r) => `${r.name} (${r.errors[0]?.message ?? 'invalid'})`).join(', ')}` : ''}.`);
+  }, [showToast]);
+  const handleSaveVaultMapping = useCallback(async (mapping: VaultMapping) => {
+    setVaultSnapshot(await saveVaultMapping(mapping));
+    showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}.`);
+  }, [showToast]);
+
+  const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
+    try { setVaultSnapshot(await action); showToast(message); }
+    catch (err) { showToast(`Vault action failed: ${err instanceof Error ? err.message : String(err)}`); }
+  }, [showToast]);
+
   const handleUpdateAnnotations = useCallback((next: ReviewAnnotation[]) => {
     const sha = useViewerStore.getState().boardSha256;
     useViewerStore.getState().setAnnotations(next);
@@ -2118,6 +2206,37 @@ export default function App() {
                   }}
                   onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                   onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}
+                  vault={vaultSnapshot}
+                  onImportVaultFiles={(files) => void handleImportVaultFiles(files)}
+                  onSaveVaultMapping={(mapping) => void handleSaveVaultMapping(mapping)}
+                  onDeleteVaultModel={(modelId) => void deleteVaultModel(modelId).then((snapshot) => { setVaultSnapshot(snapshot); showToast('Deleted vault model and mappings.'); })}
+                  onImportVaultBundle={(file) => void file.text().then((text) => importVaultBundleDetailed(text)).then((result) => { setVaultSnapshot(result.snapshot); showToast(`Vault bundle imported: ${result.restoredModelIds.length} model binar${result.restoredModelIds.length === 1 ? 'y' : 'ies'} restored, ${result.missingModelIds.length} missing, ${result.skippedBinaries.length} skipped.`); }).catch((err) => showToast(`Vault bundle import failed: ${err instanceof Error ? err.message : String(err)}`))}
+                  onExportVaultBundle={() => { downloadTextFile(serializeVaultBundle(vaultSnapshot), 'pcb3d-model-vault.json', 'application/json'); showToast('Exported vault mapping bundle (metadata/mappings; binaries stay local).'); }}
+                  onExportVaultBundleWithBinaries={() => {
+                    const estimate = estimateVaultBundleSize(vaultSnapshot, { includeBinaries: true });
+                    if (estimate.requiresConfirmation && !window.confirm(estimate.warning ?? 'Embedded bundle is large. Continue?')) return;
+                    void exportVaultBundle(vaultSnapshot, { includeBinaries: true }).then((result) => {
+                      downloadTextFile(result.text, 'pcb3d-model-vault-embedded.json', 'application/json');
+                      showToast(`Exported vault bundle with embedded model binaries (${(result.estimate.estimatedTotalBytes / 1048576).toFixed(1)} MB). Keep it private.`);
+                    }).catch((err) => showToast(`Embedded bundle export failed: ${err instanceof Error ? err.message : String(err)}`));
+                  }}
+                  onExportSelectedVaultBundle={(modelIds) => { downloadTextFile(serializeSelectedVaultBundle(vaultSnapshot, { modelIds }), 'pcb3d-model-vault-selected.json', 'application/json'); showToast(`Exported ${modelIds.length} selected vault model(s) metadata/mappings.`); }}
+                  onBulkDeleteVaultModels={(ids) => void vaultAction(bulkDeleteVaultModels(ids), `Deleted ${ids.length} vault model(s).`)}
+                  onUpdateVaultModel={(id, patch) => void vaultAction(updateVaultModel(id, patch), 'Updated vault model metadata.')}
+                  onToggleVaultMapping={(id, enabled) => void vaultAction(updateVaultMappingEnabled(id, enabled), enabled ? 'Vault mapping enabled.' : 'Vault mapping disabled.')}
+                  onCloneVaultMapping={(mapping) => void vaultAction(saveVaultMapping(cloneVaultMapping(mapping)), 'Cloned vault mapping.')}
+                  onDeleteVaultMapping={(id) => void vaultAction(deleteVaultMapping(id), 'Deleted vault mapping.')}
+                  onBulkDeleteVaultMappings={(ids) => void vaultAction(bulkDeleteVaultMappings(ids), `Deleted ${ids.length} vault mapping(s).`)}
+                  onCleanupVault={() => void cleanupVaultStorage({ deleteOrphanBlobs: true }).then((result) => { setVaultSnapshot(result.snapshot); showToast(`Vault cleanup: removed ${result.removedMappingIds.length} mapping(s), disabled ${result.disabledMappingIds.length}, ${result.orphanBlobIds.length} orphan blob(s).`); }).catch((err) => showToast(`Vault cleanup failed: ${err instanceof Error ? err.message : String(err)}`))}
+                  onAcknowledgeVerifierGroup={(groupKey, packageName) => { setVerifierWaivers(acknowledgePackageGroup(groupKey, { packageName })); showToast(`Acknowledged verifier conflicts for ${packageName}.`); }}
+                  onClearVerifierWaiver={(groupKey) => { setVerifierWaivers(clearPackageGroupWaiver(groupKey)); showToast('Verifier waiver cleared.'); }}
+                  onExportVerifier={(format) => {
+                    const stamp = new Date().toISOString().slice(0, 10);
+                    if (format === 'csv') downloadTextFile(exportModelDiagnosticsCsv(modelDiagnostics.groups), `package-verifier-${stamp}.csv`, 'text/csv');
+                    else if (format === 'json') downloadTextFile(exportModelDiagnosticsJson(modelDiagnostics.groups, modelDiagnostics.summary), `package-verifier-${stamp}.json`, 'application/json');
+                    else downloadTextFile(exportModelDiagnosticsMarkdown(modelDiagnostics.groups, modelDiagnostics.summary), `package-verifier-${stamp}.md`, 'text/markdown');
+                    showToast(`Exported package verifier ${format.toUpperCase()}.`);
+                  }}
                 />
               )}
 
@@ -2152,6 +2271,27 @@ export default function App() {
                     if (row) selectAndFocus(row.id, true);
                     else showToast(`${refDes} is only present in Rev B.`);
                   }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'conformance' && (
+                <ConformancePanel
+                  boardName={state.boardName}
+                  rawXmlName={state.rawXmlName}
+                  rawOriginalXmlText={state.rawOriginalXmlText}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'performance' && (
+                <PerformancePanel
+                  componentCount={state.bomRows.length}
+                  specs={[...packageSpecById.values()]}
+                  qualityPreset={qualityPreset}
+                  timings={{ ...loadTimings, modelResolutionMs: modelResolutionMsRef.current }}
+                  onQualityPreset={(preset) => { setQualityPreset(preset); if (preset !== 'auto') setAdaptiveQuality(null); showToast(`Model quality preset: ${preset}.`); }}
+                  onAdaptiveQuality={(quality, reason) => { setAdaptiveQuality(quality); showToast(`Adaptive quality: ${quality} (${reason}).`); }}
                   onToast={showToast}
                 />
               )}

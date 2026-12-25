@@ -804,7 +804,12 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     const missingDielectricExplainsShortfall =
       overallPlausible &&
       rawTotalThicknessMm < overallThicknessMm &&
-      dielectricEntries.some((entry) => thicknessMm(entry) === null);
+      (dielectricEntries.some((entry) => thicknessMm(entry) === null) ||
+        // No dielectric entries at all (and too few copper layers to
+        // synthesize gaps): the shortfall is missing dielectric, not a
+        // unit error. Scaling copper up to overallThickness would make
+        // copper the whole board and oscillate on re-import.
+        (dielectricEntries.length === 0 && copperEntries.length >= 2));
     if (copperOnlyScale === null && overallPlausible && !missingDielectricExplainsShortfall) {
       const ratio = rawTotalThicknessMm / overallThicknessMm;
       const knownRatios = [1000, 39.37, 25.4];
@@ -814,7 +819,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       } else if (ratio > 1.5 || ratio < 0.5) {
         const exactScale = overallThicknessMm / rawTotalThicknessMm;
         const scaledMedian = medianCopperMm === null ? null : medianCopperMm * exactScale;
-        if (scaledMedian === null || scaledMedian <= 0.6) globalScale = exactScale;
+        if (scaledMedian === null || scaledMedian <= 0.45) globalScale = exactScale;
       }
     }
 

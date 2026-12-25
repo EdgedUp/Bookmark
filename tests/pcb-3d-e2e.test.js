@@ -303,6 +303,29 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.match(modelDiagText, /KiCad utility:/);
     assert.match(modelDiagText, /(procedural|generic|local)=[1-9]/);
     assert.equal(await evalJs(`Boolean(document.getElementById('copyModelDiagnosticsBtn'))`), true);
+    assert.equal(await evalJs(`Boolean(document.getElementById('modelVaultPanel'))`), true);
+    assert.match(await evalJs(`document.getElementById('modelVaultPanel').textContent`), /Local STEP Model Vault/);
+    assert.match(modelDiagText, /Verifier conflicts:/);
+    assert.match(modelDiagText, /Active conflicts:/);
+    for (const id of ['vaultSearch', 'vaultSort', 'vaultHealth', 'vaultExportEmbeddedBtn', 'vaultCleanupBtn', 'vaultQueueSearch', 'verifierConflictsOnly', 'verifierExportCsvBtn', 'verifierExportJsonBtn', 'verifierExportMdBtn']) {
+      assert.equal(await evalJs(`Boolean(document.getElementById('${id}'))`), true, `missing #${id}`);
+    }
+    await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
+    await waitFor(`document.getElementById('verifierConflictsOnly').checked === true`, 5000);
+    await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
+    await evalJs(`document.getElementById('pcbTab-conformance').click()`);
+    await waitFor(`Boolean(document.getElementById('conformancePanel'))`, 10000);
+    const conformanceText = await evalJs(`document.getElementById('conformancePanel').textContent`);
+    assert.match(conformanceText, /Conformance & Repair Center/);
+    assert.match(conformanceText, /(KiCad|Altium|Cadence|Mentor|Generic|vendor)/i);
+    await evalJs(`document.getElementById('pcbTab-performance').click()`);
+    await waitFor(`Boolean(document.getElementById('performancePanel'))`, 10000);
+    assert.equal(await evalJs(`document.getElementById('modelQualityPreset').value`), 'auto');
+    await evalJs(`document.querySelector('[data-benchmark-count="801"]').click()`);
+    await waitFor(`document.getElementById('benchmarkResults').textContent.includes('801 comps')`, 20000);
+    const perfText = await evalJs(`document.getElementById('performancePanel').textContent`);
+    assert.match(perfText, /(Adaptive|cache|GPU|waterfall|p95)/i);
+    await evalJs(`document.getElementById('pcbTab-models').click()`);
 
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
     await evalJs(`document.getElementById('pcbTab-drc').click()`);

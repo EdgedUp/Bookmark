@@ -321,4 +321,19 @@ describe('ipcStackupSanitizer', () => {
     expect(result.repairedTotalThicknessMm).toBeCloseTo(0.062 * 25.4, 6);
     expect(result.xml).toContain('thickness="0.00138"');
   });
+  it('is idempotent when dielectrics are omitted with too few copper layers to synthesize', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'TOP', fn: 'SIGNAL', side: 'TOP', thickness: 0.00138, features: true },
+        { name: 'BOT', fn: 'SIGNAL', side: 'BOTTOM', thickness: 0.00138, features: true },
+        { name: 'BOT', fn: 'SIGNAL', side: 'BOTTOM', thickness: 0.00138, features: true },
+      ],
+      { units: 'INCH', overall: 0.062 },
+    );
+    const first = sanitizeIpc2581Stackup(xml);
+    const second = sanitizeIpc2581Stackup(first.xml);
+    expect(first.appliedScale).toBeNull();
+    expect(second.xml).toBe(first.xml);
+    expect(second.appliedScale).toBeNull();
+  });
 });

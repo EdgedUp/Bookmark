@@ -24,9 +24,33 @@ import {
   type PackagePinPosition,
   type PackageSpec,
 } from './packageSpec';
+import {
+  LruCache,
+  estimateGeometryBytes,
+  type LruCacheStats,
+} from '../performance/geometryCache';
 
 export type { PackageFamily, PackageSpec };
 export type ProceduralPackageSpec = PackageSpec;
+export type ModelQualityPreset = 'auto' | 'high' | 'balanced' | 'performance';
+export type ResolvedModelQuality = Exclude<ModelQualityPreset, 'auto'>;
+export function resolveModelQuality(preset: ModelQualityPreset, componentCount: number, uniqueSpecs = 0): ResolvedModelQuality {
+  if (preset !== 'auto') return preset;
+  if (componentCount >= 2500 || uniqueSpecs >= 250) return 'performance';
+  if (componentCount >= 801 || uniqueSpecs >= 100) return 'balanced';
+  return 'high';
+}
+function qualitySegments(quality: ResolvedModelQuality, high: number): number {
+  if (quality === 'high') return high;
+  if (quality === 'balanced') return Math.max(6, Math.ceil(high * 0.65));
+  return Math.max(5, Math.ceil(high * 0.4));
+}
+function samplePoints<T>(points: readonly T[], quality: ResolvedModelQuality, balancedCap: number, performanceCap: number): T[] {
+  const cap = quality === 'high' ? Infinity : quality === 'balanced' ? balancedCap : performanceCap;
+  if (points.length <= cap) return [...points];
+  const stride = Math.ceil(points.length / cap);
+  return points.filter((_, i) => i % stride === 0);
+}
 
 export function classifyPackage(
   packageName: string,
@@ -83,7 +107,7 @@ function mm(value: number): number {
   return value * 0.001;
 }
 
-function createExtrudedBody(widthM: number, depthM: number, heightM: number, bevelM: number): BufferGeometry {
+function createExtrudedBody(widthM: number, depthM: number, heightM: number, bevelM: number, quality: ResolvedModelQuality = 'high'): BufferGeometry {
   // ExtrudeGeometry bevel expands outward by bevelSize; shrink the shape
   // so the finished body matches the requested dimensions exactly.
   const hw = Math.max(widthM / 2 - bevelM, widthM * 0.3);
@@ -103,7 +127,7 @@ function createExtrudedBody(widthM: number, depthM: number, heightM: number, bev
     depth: Math.max(heightM - bevelM * 2, heightM * 0.5),
     bevelEnabled: bevelM > 0,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments: quality === 'performance' ? 1 : quality === 'balanced' ? 2 : 3,
     steps: 1,
     bevelSize: bevelM,
     bevelThickness: bevelM,
@@ -182,6 +206,7 @@ function createFormedFlatLead(
   widthM: number,
   heightM: number,
   thicknessM: number,
+  quality: ResolvedModelQuality = 'high',
 ): BufferGeometry {
   const shoulder = Math.min(leadLengthM * 0.32, mm(0.45));
   const footStart = Math.max(shoulder + mm(0.12), leadLengthM * 0.58);
@@ -194,7 +219,7 @@ function createFormedFlatLead(
   shape.lineTo(footStart - mm(0.04), 0);
   shape.quadraticCurveTo(shoulder, heightM * 0.45, 0, heightM - thicknessM);
   shape.closePath();
-  const geometry = new ExtrudeGeometry(shape, { depth: widthM, bevelEnabled: false });
+  const geometry = new ExtrudeGeometry(shape, { depth: widthM, bevelEnabled: false, curveSegments: quality === 'performance' ? 2 : quality === 'balanced' ? 4 : 12 });
   geometry.translate(0, 0, -widthM / 2);
   return geometry;
 }
@@ -248,8 +273,10 @@ function addPerimeterLeads(
   spec: PackageSpec,
   metalGeos: BufferGeometry[],
   liftMm: number,
+  quality: ResolvedModelQuality = 'high',
 ): void {
-  const points = spec.pinPositions?.length ? spec.pinPositions : generatedPerimeterPoints(spec);
+  const allPoints = spec.pinPositions?.length ? spec.pinPositions : generatedPerimeterPoints(spec);
+  const points = samplePoints(allPoints, quality, 256, 128);
   const leadWidth = mm(spec.leadWidthMm ?? Math.min(0.4, spec.pitchMm * 0.45));
   const thickness = mm(spec.leadThicknessMm ?? (spec.material === 'ceramic' ? 0.16 : 0.1));
   for (const point of points) {
@@ -264,7 +291,7 @@ function addPerimeterLeads(
     const heightMm = liftMm + Math.min(spec.bodyZmm * 0.38, 0.85);
     let lead: BufferGeometry;
     if (spec.leadForm === 'formed-flat' || spec.leadForm === 'flat') {
-      lead = createFormedFlatLead(mm(lengthMm), leadWidth, mm(heightMm), thickness);
+      lead = createFormedFlatLead(mm(lengthMm), leadWidth, mm(heightMm), thickness, quality);
     } else if (spec.leadForm === 'j-lead') {
       lead = createGullWingLead(mm(lengthMm * 0.72), leadWidth, mm(heightMm), thickness);
       const foot = new BoxGeometry(mm(lengthMm * 0.45), thickness, leadWidth);
@@ -301,9 +328,10 @@ function addPinOneMarker(
   spec: PackageSpec,
   accentGeos: BufferGeometry[],
   topMm: number,
+  quality: ResolvedModelQuality = 'high',
 ): void {
   const radius = mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.45));
-  const marker = new CylinderGeometry(radius, radius, mm(0.035), 14);
+  const marker = new CylinderGeometry(radius, radius, mm(0.035), qualitySegments(quality, 14));
   const x = (spec.pinOne?.x ?? -0.72) * spec.bodyXmm * 0.38;
   const y = (spec.pinOne?.y ?? 0.72) * spec.bodyYmm * 0.38;
   marker.translate(mm(x), mm(topMm) + mm(0.018), mm(-y));
@@ -360,7 +388,7 @@ function metalMaterial(spec: PackageSpec): MeshStandardMaterial {
  * Y-up, metres, resting at y=0, package-local X to the right and package
  * local Y toward the top of the footprint (hence negative Z here).
  */
-export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry {
+export function buildProceduralPackageGeometry(spec: PackageSpec, quality: ResolvedModelQuality = 'high'): ModelGeometry {
   const bodyGeos: BufferGeometry[] = [];
   const metalGeos: BufferGeometry[] = [];
   const accentGeos: BufferGeometry[] = [];
@@ -405,20 +433,20 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       accentGeos.push(band);
     } else if (spec.passiveKind === 'melf') {
       const radius = mm(Math.min(widthMm, spec.bodyZmm) / 2);
-      const body = new CylinderGeometry(radius, radius, mm(lengthMm * 0.72), 20);
+      const body = new CylinderGeometry(radius, radius, mm(lengthMm * 0.72), qualitySegments(quality, 20));
       body.rotateZ(alongX ? Math.PI / 2 : 0);
       if (!alongX) body.rotateX(Math.PI / 2);
       body.translate(0, radius, 0);
       bodyGeos.push(body);
       for (const sign of [-1, 1]) {
-        const cap = new CylinderGeometry(radius * 1.01, radius * 1.01, mm(lengthMm * 0.16), 20);
+        const cap = new CylinderGeometry(radius * 1.01, radius * 1.01, mm(lengthMm * 0.16), qualitySegments(quality, 20));
         cap.rotateZ(alongX ? Math.PI / 2 : 0);
         if (!alongX) cap.rotateX(Math.PI / 2);
         if (alongX) cap.translate(sign * mm(lengthMm * 0.42), radius, 0);
         else cap.translate(0, radius, sign * mm(lengthMm * 0.42));
         metalGeos.push(cap);
       }
-      const band = new CylinderGeometry(radius * 1.015, radius * 1.015, mm(0.18), 20);
+      const band = new CylinderGeometry(radius * 1.015, radius * 1.015, mm(0.18), qualitySegments(quality, 20));
       band.rotateZ(alongX ? Math.PI / 2 : 0);
       if (!alongX) band.rotateX(Math.PI / 2);
       if (alongX) band.translate(mm(lengthMm * 0.28), radius, 0);
@@ -518,8 +546,8 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       lid.translate(0, height - mm(lidHeightMm), 0);
       lidGeos.push(lid);
     }
-    const profileSteps = spec.pinCount > 256 ? 4 : spec.pinCount > 64 ? 5 : 6;
-    const radialSegments = spec.pinCount > 256 ? 5 : spec.pinCount > 64 ? 6 : 7;
+    const profileSteps = quality === 'performance' ? 3 : quality === 'balanced' ? 4 : spec.pinCount > 256 ? 4 : spec.pinCount > 64 ? 5 : 6;
+    const radialSegments = quality === 'performance' ? 5 : quality === 'balanced' ? 6 : spec.pinCount > 256 ? 5 : spec.pinCount > 64 ? 6 : 7;
     const profile: Vector2[] = [];
     for (let i = 0; i <= profileSteps; i++) {
       const angle = -Math.PI / 2 + (i / profileSteps) * Math.PI;
@@ -550,7 +578,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       // Lands are flush pads under the substrate. For very large arrays they
       // are hidden by the body, so cap rendered land geometry for performance
       // while keeping the full substrate/body extent.
-      const landPoints = points.length > 320 ? points.filter((_, index) => index % 4 === 0) : points;
+      const landPoints = samplePoints(points.length > 320 ? points.filter((_, index) => index % 4 === 0) : points, quality, 320, 160);
       const landSize = mm(clamp(spec.pitchMm * 0.48, 0.18, 0.62));
       for (const point of landPoints) {
         const land = new BoxGeometry(landSize, mm(0.035), landSize);
@@ -559,21 +587,21 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       }
     } else if (spec.family === 'cga') {
       const columnRadius = mm((spec.columnDiameterMm ?? clamp(spec.pitchMm * 0.4, 0.16, 0.51)) / 2);
-      const columnPoints = points;
+      const columnPoints = samplePoints(points, quality, 512, 256);
       for (const point of columnPoints) {
-        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), 7);
+        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), qualitySegments(quality, 7));
         column.translate(mm(point.xMm), mm(ballHeightMm / 2), mm(-point.yMm));
         metalGeos.push(column);
       }
     } else {
-      for (const point of points) {
+      for (const point of samplePoints(points, quality, 512, 256)) {
         const ball = baseBall.clone();
         ball.translate(mm(point.xMm), 0, mm(-point.yMm));
         metalGeos.push(ball);
       }
     }
     baseBall.dispose();
-    addPinOneMarker(spec, accentGeos, spec.bodyZmm);
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
   } else if (spec.family === 'ceramic-discrete') {
     // Hermetic ceramic discrete (SMD-0.2 U8/U8C, UB/UBC, UA/US): ceramic
     // base, seal ring, lid (ceramic or metal), bottom pads at IPC positions
@@ -628,7 +656,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       padGeo.translate(mm(pad.xMm), mm(0.035), mm(-pad.yMm));
       metalGeos.push(padGeo);
     }
-    addPinOneMarker(spec, accentGeos, spec.bodyZmm + 0.06);
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm + 0.06, quality);
   } else if (spec.family === 'ceramic-qfp' || spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-dip' || spec.family === 'lcc') {
     const liftMm = spec.family === 'lcc' ? 0 : 0.12;
     const lidHeightMm = clamp(spec.bodyZmm * 0.2, 0.25, 0.45);
@@ -658,16 +686,16 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       for (const side of [-1, 1]) {
         for (let i = 0; i < perSide; i++) {
           const y = (i - (perSide - 1) / 2) * spec.pitchMm;
-          const leg = createFormedFlatLead(mm(spec.leadLengthMm ?? 1.2), mm(spec.leadWidthMm ?? 0.4), mm(0.55), mm(spec.leadThicknessMm ?? 0.16));
+          const leg = createFormedFlatLead(mm(spec.leadLengthMm ?? 1.2), mm(spec.leadWidthMm ?? 0.4), mm(0.55), mm(spec.leadThicknessMm ?? 0.16), quality);
           if (side < 0) leg.rotateY(Math.PI);
           leg.translate(side * (width / 2 - mm(0.03)), 0, mm(-y));
           metalGeos.push(leg);
         }
       }
     } else {
-      addPerimeterLeads(spec, metalGeos, liftMm);
+      addPerimeterLeads(spec, metalGeos, liftMm, quality);
     }
-    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm);
+    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm, quality);
   } else if (
     spec.family === 'qfp' ||
     spec.family === 'flatpack' ||
@@ -679,13 +707,13 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
     const body = createTaperedBody(width, depth, height, mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.045, 0.04, 0.28)));
     body.translate(0, mm(liftMm), 0);
     bodyGeos.push(body);
-    addPerimeterLeads(spec, metalGeos, liftMm);
+    addPerimeterLeads(spec, metalGeos, liftMm, quality);
     if (spec.exposedPadXmm && spec.exposedPadYmm) {
       const pad = new BoxGeometry(mm(spec.exposedPadXmm), mm(0.08), mm(spec.exposedPadYmm));
       pad.translate(0, mm(0.04), 0);
       metalGeos.push(pad);
     }
-    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm);
+    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm, quality);
   } else if (spec.family === 'dip') {
     const liftMm = 0.45;
     const body = createTaperedBody(width, depth, height, mm(0.18));
@@ -702,7 +730,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
         metalGeos.push(shoulder, leg);
       }
     }
-    const notch = new CylinderGeometry(mm(0.65), mm(0.65), mm(0.04), 16);
+    const notch = new CylinderGeometry(mm(0.65), mm(0.65), mm(0.04), qualitySegments(quality, 16));
     notch.translate(0, mm(liftMm + spec.bodyZmm) + mm(0.02), depth * 0.42);
     accentGeos.push(notch);
   } else if (spec.family === 'sot') {
@@ -721,7 +749,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
         metalGeos.push(lead);
       }
     } else if (spec.pinPositions?.length) {
-      addPerimeterLeads(spec, metalGeos, liftMm);
+      addPerimeterLeads(spec, metalGeos, liftMm, quality);
     } else {
       const allPositions: Array<[number, number]> = [
         [-0.36, 1], [-0.12, 1], [0.12, 1], [0.36, 1], [0.24, -1], [-0.24, -1],
@@ -750,7 +778,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
       new Vector2(radius * 0.88, height),
       new Vector2(0.00001, height),
     ];
-    bodyGeos.push(new LatheGeometry(profile, 24));
+    bodyGeos.push(new LatheGeometry(profile, qualitySegments(quality, 24)));
     const stripe = new BoxGeometry(mm(0.55), Math.max(mm(1), height - mm(1.1)), mm(0.06));
     stripe.translate(-radius * 0.58, height / 2 + mm(0.2), -radius * 0.82);
     accentGeos.push(stripe);
@@ -770,7 +798,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
     bodyGeos.push(base);
     const pinSizeMm = clamp(spec.pitchMm * 0.25, 0.18, 0.64);
     const exposedMm = clamp(spec.pitchMm * 0.9, 0.7, 2.8);
-    const positions = spec.pinPositions?.length
+    const positions = samplePoints(spec.pinPositions?.length
       ? spec.pinPositions.slice(0, spec.pinCount)
       : (() => {
           const rows = Math.max(1, spec.rows ?? 1);
@@ -786,7 +814,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
             }
           }
           return generated;
-        })();
+        })(), quality, 512, 256);
     const areas = positions.map((point) => (point.widthMm ?? pinSizeMm) * (point.heightMm ?? pinSizeMm));
     const sortedAreas = [...areas].sort((a, b) => a - b);
     const medianArea = sortedAreas[Math.floor(sortedAreas.length / 2)] ?? 0;
@@ -806,9 +834,9 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
     const body = createTaperedBody(width, depth, height, mm(0.06));
     bodyGeos.push(body);
     if (spec.pinPositions?.length && spec.pinCount > 2) {
-      addPerimeterLeads(spec, metalGeos, 0.05);
+      addPerimeterLeads(spec, metalGeos, 0.05, quality);
     }
-    addPinOneMarker(spec, accentGeos, spec.bodyZmm);
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
   }
 
   const parts: ModelPart[] = [];
@@ -839,13 +867,126 @@ export function buildProceduralPackageGeometry(spec: PackageSpec): ModelGeometry
   return { parts };
 }
 
-const proceduralCache = new Map<string, PackageSpec>();
+/**
+ * Far-zoom simplified model for huge arrays: exact body footprint/height plus
+ * one merged array plate, no per-lead/ball/column geometry. Rendering only —
+ * selection and measurement use board geometry, never this silhouette, so
+ * they are unaffected. Non-huge packages fall back to Performance quality.
+ * High quality never routes here (see recommendDistanceLod).
+ */
+export function buildFarSimplifiedPackageGeometry(spec: PackageSpec): ModelGeometry {
+  if (spec.family === 'testpoint') return { parts: [] };
+  const hugeArray = spec.pinCount >= 256 ||
+    ((spec.family === 'lga' || spec.family === 'cga' || spec.family === 'bga') && spec.pinCount >= 128);
+  if (!hugeArray) return buildProceduralPackageGeometry(spec, 'performance');
+  const width = mm(spec.bodyXmm);
+  const depth = mm(spec.bodyYmm);
+  const height = mm(spec.bodyZmm);
+  const body = createExtrudedBody(width, depth, height, mm(0.04), 'performance');
+  const plateHeightMm = clamp(spec.bodyZmm * 0.12, 0.05, 0.35);
+  const plate = new BoxGeometry(width * 0.94, mm(plateHeightMm), depth * 0.94);
+  plate.translate(0, mm(plateHeightMm / 2), 0);
+  return {
+    parts: [
+      { geometry: body, material: bodyMaterial(spec) },
+      { geometry: plate, material: metalMaterial(spec) },
+    ],
+  };
+}
+
+/**
+ * Bounded caches (iteration 2, #10): spec entries keyed by model key, and
+ * built geometry *templates* keyed by spec+quality. Templates are never
+ * handed to the viewer — it disposes mesh geometry — so every load returns a
+ * clone; a hit still skips the extrude/merge/lathe build. Evicted templates
+ * are disposed. Caps keep a long session of board/quality switches bounded.
+ */
+export const PROCEDURAL_SPEC_CACHE_MAX_ENTRIES = 1024;
+export const PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES = 256;
+export const PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+
+const proceduralSpecCache = new LruCache<{ spec: PackageSpec; quality: ResolvedModelQuality }>({
+  maxEntries: PROCEDURAL_SPEC_CACHE_MAX_ENTRIES,
+  sizeOf: () => 512,
+});
+
+function disposeModelGeometry(model: ModelGeometry): void {
+  for (const part of model.parts) {
+    (part.geometry as BufferGeometry).dispose?.();
+    const material = part.material as { dispose?: () => void } | undefined;
+    material?.dispose?.();
+  }
+}
+
+function cloneModelGeometry(model: ModelGeometry): ModelGeometry {
+  return {
+    parts: model.parts.map((part) => ({
+      geometry: (part.geometry as BufferGeometry).clone(),
+      material: (part.material as MeshStandardMaterial | undefined)?.clone?.() ?? part.material,
+    })),
+  };
+}
+
+const proceduralGeometryCache = new LruCache<ModelGeometry>({
+  maxEntries: PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES,
+  maxBytes: PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES,
+  sizeOf: (model) => model.parts.reduce(
+    (sum, part) => sum + estimateGeometryBytes(part.geometry as BufferGeometry),
+    0,
+  ),
+  onEvict: disposeModelGeometry,
+});
+
+export interface ProceduralCacheStats {
+  spec: LruCacheStats;
+  geometry: LruCacheStats;
+}
+
+export function getProceduralCacheStats(): ProceduralCacheStats {
+  return { spec: proceduralSpecCache.stats(), geometry: proceduralGeometryCache.stats() };
+}
+
+/** Adjust geometry-template caps at runtime (trims/disposes immediately). */
+export function setProceduralGeometryCacheLimits(limits: {
+  maxEntries?: number;
+  maxBytes?: number | null;
+}): void {
+  proceduralGeometryCache.setLimits(limits);
+}
+
+/** Drop cached specs/templates (disposing templates), e.g. on board close. */
+export function clearProceduralCaches(resetStats = false): void {
+  proceduralSpecCache.clear(resetStats);
+  proceduralGeometryCache.clear(resetStats);
+}
+
+/**
+ * Cache-aware build used by the loader: returns a fresh clone the caller may
+ * dispose/transform; the template stays in the LRU. `far` builds the
+ * far-simplified silhouette instead of a quality tier.
+ */
+export function getOrBuildProceduralGeometry(
+  spec: PackageSpec,
+  quality: ResolvedModelQuality | 'far' = 'high',
+): ModelGeometry {
+  const key = `${packageSpecKey(spec)}:${quality}`;
+  const template = proceduralGeometryCache.get(key);
+  if (template) return cloneModelGeometry(template);
+  const built = quality === 'far'
+    ? buildFarSimplifiedPackageGeometry(spec)
+    : buildProceduralPackageGeometry(spec, quality);
+  // If oversize-bypassed, `built` was not retained, so hand it over directly
+  // instead of cloning (and leaking the original).
+  if (!proceduralGeometryCache.set(key, built)) return built;
+  return cloneModelGeometry(built);
+}
 
 const proceduralLoader: ModelLoader = {
   async load(_data, { ref }) {
-    const spec = proceduralCache.get(ref.key) ??
+    const cached = proceduralSpecCache.get(ref.key);
+    const spec = cached?.spec ??
       classifyPackage(ref.key.replace(/^proc\d?:/, ''), '', '', 4);
-    return buildProceduralPackageGeometry(spec);
+    return getOrBuildProceduralGeometry(spec, cached?.quality ?? 'high');
   },
 };
 
@@ -865,6 +1006,7 @@ export interface ProceduralMetaHint {
 
 export interface ProceduralSourceOptions {
   onResolve?: (component: ModelComponent, spec: PackageSpec) => void;
+  quality?: ResolvedModelQuality;
 }
 
 export function createProceduralModelSource(
@@ -887,8 +1029,9 @@ export function createProceduralModelSource(
       );
       options.onResolve?.(component, spec);
       if (spec.family === 'testpoint') return null;
-      const key = packageSpecKey(spec);
-      proceduralCache.set(key, spec);
+      const quality = options.quality ?? 'high';
+      const key = `${packageSpecKey(spec)}:${quality}`;
+      proceduralSpecCache.set(key, { spec, quality });
       return {
         key,
         format: 'procedural',
