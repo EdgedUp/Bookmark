@@ -166,6 +166,7 @@ const DISCRETE_19500: Readonly<Record<string, {
   UBC: { designation: 'UBC hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
   UBN: { designation: 'UBN hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
   UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
+  U3: { designation: 'SMD-0.5 ceramic metal-sealed (U3)', body: [10.16, 7.62, 3.05], pins: 3, material: 'ceramic', construction: 'ceramic metal-sealed bottom-terminal chip carrier (CBCC1-N3 / SMD-0.5), 3 bottom pads, case connected to collector terminal' },
   UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
   US: { designation: 'US square-endcap surface-mount', body: [3.05, 2.41, 1.14], pins: 2, material: 'ceramic', construction: 'ceramic square-endcap diode package' },
 };
@@ -240,7 +241,7 @@ export function decodePackageDesignations(input: PackageDecodeInput): PackageDec
       detail: `Quality prefix ${JAN_QUALITY[jan[1]]}; device ${jan[2]}${jan[3]}. Quality level does not by itself determine the outline.`,
       fields: { quality: jan[1], device: `${jan[2]}${jan[3]}` },
     });
-    const suffix = /(UBCN|UBC|UBN|UB|U8C|U8|UMC|UA|US|UD)([A-Z])?$/.exec(jan[4]);
+    const suffix = /(UBCN|UBC|UBN|UB|U8C|U8|U3C|U3|UMC|UA|US|UD)([A-Z])?$/.exec(jan[4]);
     if (suffix) {
       const outline = DISCRETE_19500[suffix[1]];
       if (outline) {
@@ -278,7 +279,7 @@ export function decodePackageDesignations(input: PackageDecodeInput): PackageDec
         provenance: 'recognized-only',
         knownOutline: false,
         confidence: 0.45,
-        detail: `Trailing "${jan[4]}" after the device number is not a known UB/UBC/U8/U8C/UA/US/UD/UMC suffix; no outline inferred from it.`,
+        detail: `Trailing "${jan[4]}" after the device number is not a known UB/UBC/U8/U8C/U3/UA/US/UD/UMC suffix; no outline inferred from it.`,
         fields: { suffix: jan[4] },
       });
     }
@@ -297,7 +298,7 @@ export function decodePackageDesignations(input: PackageDecodeInput): PackageDec
       knownOutline: false,
       confidence: m ? 0.75 : 0.6,
       detail: m
-        ? `5962 PIN structure recognized (prefix letter ${m[1]}, slash-sheet candidate ${m[2]}, device type ${m[3]}, class candidate ${m[4]}, case-letter candidate ${m[5]}, lead-finish candidate ${m[6]}). The case letter is slash-sheet-defined and is not decoded to an outline here; outline comes from the package name/IPC geometry.`
+        ? `5962 PIN structure recognized (prefix letter ${m[1]}, slash-sheet candidate ${m[2]}, device type ${m[3]}, class candidate ${m[4]}, case-letter candidate ${m[5]}, lead-finish candidate ${m[6]}). The case letter is slash-sheet-defined and is not decoded to an outline from the letter alone${spec?.subtype === 'SMD-0.5' ? '; here the SMD-0.5/CBCC1-N3 footprint signature corroborates the case for this device' : ''}; outline comes from the package name/IPC geometry/footprint signature.`
         : '5962 microcircuit PIN recognized; structure did not match the expected prefix/slash-sheet/device/class/case/finish pattern, so no fields are decoded. Outline comes from the package name/IPC geometry.',
       fields: m
         ? {
@@ -445,6 +446,19 @@ export function decodePackageDesignations(input: PackageDecodeInput): PackageDec
       confidence: 0.88,
       detail: 'Ceramic quad flatpack with formed-flat leads; a plastic LQFP/TQFP gull-wing model is a proxy, not an equivalent. Body/pitch come from the name encoding, IPC geometry, or a scaled CQFP reference prior.',
       fields: { pins, pitchMm: spec?.pitchMm, material: 'ceramic', leadForm: 'formed-flat' },
+    });
+  }
+
+  if (/(?:KEY|KEYSTONE|STP\d*_KEY)[-_ ]?5015/.test(pkg) || spec?.family === 'testpoint-loop') {
+    decodes.push({
+      kind: 'package-name',
+      designation: 'Keystone 5015 SMT test-point loop',
+      standard: 'Keystone 5015 (formed phosphor-bronze loop)',
+      provenance: 'standard-table',
+      knownOutline: true,
+      confidence: 0.96,
+      detail: 'Physical SMT test-point loop (2.67×1.02 mm footprint, 1.52 mm high, 0.25 mm stock), not a layout pad; generic test points remain no-model.',
+      fields: { bodyXmm: 2.67, bodyYmm: 1.02, bodyZmm: 1.52, pins: 2 },
     });
   }
 

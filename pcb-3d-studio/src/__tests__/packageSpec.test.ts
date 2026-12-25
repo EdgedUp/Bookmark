@@ -221,11 +221,13 @@ describe('packageSpec resolver', () => {
     const dfn = resolvePackageSpec({
       packageName: 'DIODFN3_1015X751X3', partName: '5962F0052302VYC', refDes: 'U18', pinCount: 3,
     });
-    expect(dfn.family).toBe('qfn');
-    expect(dfn.subtype).toBe('DFN');
-    expect(dfn.passiveKind).toBe('diode');
-    expect(dfn.bodyXmm).toBeCloseTo(1.015);
-    expect(dfn.bodyYmm).toBeCloseTo(0.751);
+    // 1015x751 is hundredths: the SMD-0.5 ceramic carrier, not a 1 mm diode DFN.
+    expect(dfn.family).toBe('ceramic-discrete');
+    expect(dfn.subtype).toBe('SMD-0.5');
+    expect(dfn.material).toBe('ceramic');
+    expect(dfn.bodyXmm).toBeCloseTo(10.15);
+    expect(dfn.bodyYmm).toBeCloseTo(7.51);
+    expect(dfn.bodyZmm).toBeCloseTo(3.0);
 
     const tp = resolvePackageSpec({
       packageName: 'tp1_0bfa5_tp_rnd_028', partName: 'TP-RND-028', refDes: 'TP1144', pinCount: 1,
@@ -360,5 +362,72 @@ describe('MIL part-number verifier', () => {
       packageName: 'RESC2013X84N', partName: 'CWR19KH105KCCA', refDes: 'C6', pinCount: 2,
     });
     expect(spec.verificationEvidence?.join(' ')).toMatch(/Conflict/);
+  });
+});
+
+describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
+  it('detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68', () => {
+    for (const pins of [64, 65, 68]) {
+      const spec = resolvePackageSpec({ packageName: 'CQFP65', partName: '5962X', refDes: 'U2', pinCount: pins });
+      expect(spec.family).toBe('ceramic-qfp');
+      expect(spec.material).toBe('ceramic');
+      expect(spec.leadForm).toBe('formed-flat');
+      expect(spec.pinCount).toBe(pins);
+      expect(spec.pinSides).toHaveLength(4);
+      expect(spec.pinSides!.every((c) => c > 0)).toBe(true);
+      expect(spec.pinSides!.reduce((a, b) => a + b, 0)).toBe(pins);
+    }
+    const vendor = resolvePackageSpec({
+      packageName: 'fp_cqfp65_mil', partName: '5962X', refDes: 'U2', pinCount: 64,
+    });
+    expect(vendor.family).toBe('ceramic-qfp');
+  });
+
+  it('forces four-sided pinSides when IPC pads cover only two sides', () => {
+    const pads = Array.from({ length: 32 }, (_, i) => ({
+      componentRef: 'U2', pin: String(i + 1),
+      xMm: i < 16 ? -8 : 8, yMm: -6 + (i % 16) * 0.8,
+      widthMm: 0.3, heightMm: 0.8,
+    }));
+    const spec = resolvePackageSpec({
+      packageName: 'CQFP65', partName: '5962X', refDes: 'U2', pinCount: 64,
+      placement: { refDes: 'U2', packageRef: 'CQFP65', xMm: 0, yMm: 0, rotationDeg: 0, side: 'TOP' },
+      pads,
+    } as never);
+    expect(spec.family).toBe('ceramic-qfp');
+    expect(spec.pinSides!.every((c) => c > 0)).toBe(true);
+  });
+
+  it('decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes', () => {
+    for (const part of ['JANS2N6193U3', 'JAN2N6193U3', 'JANTX2N6193U3', 'JANSR2N6193U3']) {
+      const spec = resolvePackageSpec({
+        packageName: 'TRXDFN3_1015X751X305', partName: part, refDes: 'Q1', pinCount: 3,
+      });
+      expect(spec.family).toBe('ceramic-discrete');
+      expect(spec.subtype).toBe('SMD-0.5');
+      expect(spec.material).toBe('ceramic');
+      expect(spec.bodyXmm).toBeCloseTo(10.15);
+      expect(spec.bodyYmm).toBeCloseTo(7.51);
+      expect(spec.partNumberDecode).toMatch(/SMD-0\.5/);
+    }
+    const bare = resolvePackageSpec({
+      packageName: 'TRXDFN3', partName: 'JANS2N6193U3', refDes: 'Q1', pinCount: 3,
+    });
+    expect(bare.bodyXmm).toBeCloseTo(10.16);
+    expect(bare.bodyYmm).toBeCloseTo(7.62);
+    expect(bare.bodyZmm).toBeCloseTo(3.05);
+  });
+
+  it('detects Keystone 5015 variants; generic test points stay no-model', () => {
+    for (const name of ['stp1_key_5015', 'key_5015', 'KEYSTONE_5015']) {
+      const spec = resolvePackageSpec({ packageName: name, partName: 'TP', refDes: 'TP1', pinCount: 2 });
+      expect(spec.family).toBe('testpoint-loop');
+      expect(spec.bodyXmm).toBeCloseTo(2.67);
+      expect(spec.bodyZmm).toBeCloseTo(1.52);
+    }
+    const byPart = resolvePackageSpec({ packageName: 'VENDOR', partName: '5015', refDes: 'TP1', pinCount: 2 });
+    expect(byPart.family).toBe('testpoint-loop');
+    const generic = resolvePackageSpec({ packageName: 'tp1_0bfa5_tp_rnd_028', partName: 'TP-RND-028', refDes: 'TP1144', pinCount: 1 });
+    expect(generic.family).toBe('testpoint');
   });
 });

@@ -249,3 +249,59 @@ describe('geometry sanity', () => {
     }
   });
 });
+
+describe('five-observation geometry', () => {
+  it('CQFP65 leads extend beyond all four body sides even with 2-sided pads', () => {
+    const pads = Array.from({ length: 32 }, (_, i) => ({
+      number: String(i + 1), xMm: i < 16 ? -8 : 8, yMm: -6 + (i % 16) * 0.8,
+      widthMm: 0.3, heightMm: 0.8,
+    }));
+    const spec = {
+      ...resolvePackageSpec({ packageName: 'CQFP65', partName: '5962X', refDes: 'U2', pinCount: 64 }),
+      pinPositions: pads,
+    };
+    const stats = geometryStats(spec as never);
+    expect(stats.min.x * 1000).toBeLessThan(-spec.bodyXmm / 2 - 0.8);
+    expect(stats.max.x * 1000).toBeGreaterThan(spec.bodyXmm / 2 + 0.8);
+    expect(stats.min.z * 1000).toBeLessThan(-spec.bodyYmm / 2 - 0.8);
+    expect(stats.max.z * 1000).toBeGreaterThan(spec.bodyYmm / 2 + 0.8);
+  });
+
+  it('Keystone 5015 is a raised loop with an open eye, oriented to pads', () => {
+    const spec = resolvePackageSpec({ packageName: 'stp1_key_5015', partName: 'TP', refDes: 'TP1', pinCount: 2 });
+    const geo = buildProceduralPackageGeometry(spec);
+    expect(geo.parts.length).toBeGreaterThan(0);
+    const pos = geo.parts[0].geometry.getAttribute('position');
+    let maxY = 0;
+    let eyeVertices = 0;
+    for (let i = 0; i < pos.count; i++) {
+      maxY = Math.max(maxY, pos.getY(i));
+      // Inside the eye region (centre, mid height) there must be no metal.
+      if (Math.abs(pos.getX(i)) < 0.0002 && pos.getY(i) > 0.0005 && pos.getY(i) < 0.0011) eyeVertices++;
+    }
+    expect(maxY * 1000).toBeCloseTo(1.52, 1);
+    expect(eyeVertices).toBe(0);
+    geo.parts.forEach((p) => { p.geometry.dispose(); p.material.dispose(); });
+
+    const rotated = {
+      ...spec,
+      pinPositions: [
+        { number: '1', xMm: 0, yMm: -1.2, widthMm: 0.7, heightMm: 0.6 },
+        { number: '2', xMm: 0, yMm: 1.2, widthMm: 0.7, heightMm: 0.6 },
+      ],
+    };
+    const stats = geometryStats(rotated as never);
+    expect((stats.max.z - stats.min.z) * 1000).toBeGreaterThan(2.4);
+    expect((stats.max.x - stats.min.x) * 1000).toBeLessThan(1.1);
+  });
+
+  it('SMD-0.5 renders ceramic body with lid above pads', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'DIODFN3_1015X751X3', partName: '5962F0052302VYC', refDes: 'U18', pinCount: 3,
+    });
+    const stats = geometryStats(spec as never);
+    expect(stats.parts).toBeGreaterThanOrEqual(2);
+    expect(stats.max.y * 1000).toBeGreaterThan(2.4);
+    expect((stats.max.x - stats.min.x) * 1000).toBeGreaterThan(9.5);
+  });
+});

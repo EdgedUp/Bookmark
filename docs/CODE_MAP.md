@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2365 lines)
-- L198:App
+### pcb-3d-studio/src/App.tsx (2447 lines)
+- L210:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
@@ -406,6 +406,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/boardData.ts (124 lines)
 - L4:naturalCompare, L18:extractBoardData
+### pcb-3d-studio/src/core/cameraNavigation.ts (431 lines)
+- L54:orbitFromPose, L64:poseFromOrbit, L77:rotateOrbit, L94:cameraBasis, L103:boardDiagonal, L108:clampTargetToBoard, L120:panPose
+- L142:zoomPose, L174:rollPose, L200:attachCameraNavigation, L428:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1195 lines)
 - L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L928:planRepairTransforms, L964:presetRepairSelection, L972:presetFindingSelection
 - L977:filterConformanceFindings, L1029:applyConformanceRepairs, L1099:conformanceExportFileNames, L1113:serializeConformanceAudit
@@ -464,6 +467,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
 - L11:MeasureWidgets
+### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
+- L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
+- L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
 ### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (991 lines)
 - L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L802:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
@@ -478,15 +484,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L408:dedupeVaultModels, L425:resolveVaultMapping, L488:filterVaultModels, L511:searchVaultModels, L516:sortVaultModels, L532:collectVaultTags, L544:filterVaultMappings
 - L558:searchVaultMappings, L561:sortVaultMappings, L582:createVaultMappingId, L620:detectVaultMappingConflicts, L653:cloneVaultMapping, L666:withVaultMappingEnabled, L669:toggleVaultMappingEnabled
 - L672:setVaultMappingsEnabled, L679:removeVaultMappings, L696:selectVaultSnapshot, L749:checkVaultHealth, L864:repairVaultSnapshot
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1684 lines)
-- L400:parseMilPartNumber, L1115:parsePackageName, L1384:resolvePackageSpec, L1648:packageSpecKey, L1680:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1263 lines)
-- L224:decodePackageDesignations, L538:pinOneQuadrant, L592:verifyPackage, L938:formatPackageVerificationText, L957:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L985:loadPackageVerifierWaivers, L1003:savePackageVerifierWaivers
-- L1017:acknowledgePackageGroup, L1043:clearPackageGroupWaiver, L1052:findPackageWaiver, L1061:isConflictWaived, L1076:applyPackageWaiver, L1111:hasActiveConflicts, L1121:filterConflictsOnly
-- L1178:exportPackageVerificationsJson, L1193:exportPackageVerificationsCsv, L1226:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1043 lines)
-- L37:resolveModelQuality, L55:classifyPackage, L391:buildProceduralPackageGeometry, L877:buildFarSimplifiedPackageGeometry, L904:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L905:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L906:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
-- L945:getProceduralCacheStats, L950:setProceduralGeometryCacheLimits, L958:clearProceduralCaches, L968:getOrBuildProceduralGeometry, L994:registerProceduralModelLoader, L1012:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1760 lines)
+- L402:parseMilPartNumber, L1167:parsePackageName, L1439:resolvePackageSpec, L1724:packageSpecKey, L1756:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1277 lines)
+- L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L952:formatPackageVerificationText, L971:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L999:loadPackageVerifierWaivers, L1017:savePackageVerifierWaivers
+- L1031:acknowledgePackageGroup, L1057:clearPackageGroupWaiver, L1066:findPackageWaiver, L1075:isConflictWaived, L1090:applyPackageWaiver, L1125:hasActiveConflicts, L1135:filterConflictsOnly
+- L1192:exportPackageVerificationsJson, L1207:exportPackageVerificationsCsv, L1240:exportPackageVerificationsMarkdown
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1088 lines)
+- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L922:buildFarSimplifiedPackageGeometry, L949:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L950:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L951:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
+- L990:getProceduralCacheStats, L995:setProceduralGeometryCacheLimits, L1003:clearProceduralCaches, L1013:getOrBuildProceduralGeometry, L1039:registerProceduralModelLoader, L1057:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (578 lines)
 - L69:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -549,8 +555,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (160 lines)
-- L39:"Light-mode Aerospace Slate theme override synced with…", L150:"Anchored 3D widget styles"
+### pcb-3d-studio/src/index.css (170 lines)
+- L39:"Light-mode Aerospace Slate theme override synced with…", L160:"Anchored 3D widget styles"
 
 ## Test Suites Map
 
@@ -660,7 +666,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (434 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (503 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -742,6 +748,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (90 lines, 6 cases)
+- L15: camera navigation math
+- L16: rotates past the top pole without locking (unwrapped polar)
+- L36: rotates past the bottom pole and azimuth is unrestricted
+- L45: pans in screen space and clamps the target near the board
+- L58: zooms toward the cursor and clamps distance
+- L84: pose/orbit round-trips
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -802,6 +815,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: builds ECAD centroid CSV with mm and mil columns
 - L76: builds netlist JSON and CSV with pin membership
 - L102: sanitizes filenames cleanly
+### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (90 lines, 7 cases)
+- L11: footprint signatures
+- L12: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
+- L21: matches rotated footprints
+- L33: rejects false positives: wrong pin count, wrong size, missing token
+- L52: learns from a confirmed MIL identification and reuses it on unknowns
+- L65: vault-confirmed rows teach signatures
+- L73: persists learned signatures and survives malformed storage
 ### pcb-3d-studio/src/__tests__/geometryIndex.test.ts (184 lines, 3 cases)
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
@@ -900,7 +921,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L414: groups by package, counts only unresolved outcomes, searches and filters
 - L437: suggests scale from model-vs-spec body size (inch/mm catch)
 - L445: persists accept/reject decisions and applies mapping to same package
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (365 lines, 17 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (434 lines, 22 cases)
 - L23: packageSpec resolver
 - L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L39: decodes the older combined chip body grammar
@@ -909,15 +930,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L80: uses IPC package pins, sides, pitch, pin 1, and ignores placeholder height
 - L106: transforms rotated component pads into package-local geometry
 - L143: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
-- L239: decodes passive subtypes and Reference & Guides priors
-- L254: uses IPC flatpack pad span for installed lead length, not unformed length
-- L284: MIL part-number verifier
-- L285: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
-- L302: decodes CAPPM tantalum dimension names instead of generic
-- L313: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
-- L331: identifies UB/UBC hermetic ceramic from JAN part number
-- L344: decodes CDR and RM cases and recognizes 5962 without inventing outline
-- L358: reports part-number/package conflicts in verification evidence
+- L241: decodes passive subtypes and Reference & Guides priors
+- L256: uses IPC flatpack pad span for installed lead length, not unformed length
+- L286: MIL part-number verifier
+- L287: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
+- L304: decodes CAPPM tantalum dimension names instead of generic
+- L315: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
+- L333: identifies UB/UBC hermetic ceramic from JAN part number
+- L346: decodes CDR and RM cases and recognizes 5962 without inventing outline
+- L360: reports part-number/package conflicts in verification evidence
+- L368: five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015
+- L369: detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68
+- L386: forces four-sided pinSides when IPC pads cover only two sides
+- L401: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
+- L421: detects Keystone 5015 variants; generic test points stay no-model
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain
@@ -978,7 +1004,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347: distance LOD
 - L348: High is always exact; far huge arrays simplify; zoom-in is exact
 - L364: far-simplified huge array keeps body extent with far fewer vertices
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (252 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (308 lines, 20 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
@@ -995,6 +1021,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L206: builds narrow CWR19 tantalum with compliant terminations
 - L216: geometry sanity
 - L217: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
+- L253: five-observation geometry
+- L254: CQFP65 leads extend beyond all four body sides even with 2-sided pads
+- L270: Keystone 5015 is a raised loop with an open eye, oriented to pads
+- L298: SMD-0.5 renders ceramic body with lid above pads
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (64 lines, 3 cases)
 - L10: signalAnalyzer
 - L11: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

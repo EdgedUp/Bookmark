@@ -25,6 +25,7 @@ export type PackageFamily =
   | 'ceramic-discrete'
   | 'header'
   | 'testpoint'
+  | 'testpoint-loop'
   | 'generic';
 
 export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf';
@@ -387,6 +388,7 @@ const DISCRETE_OUTLINES: Readonly<Record<string, {
   UBC: { designation: 'UBC hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
   UBN: { designation: 'UBN hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
   UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
+  U3: { designation: 'SMD-0.5 ceramic metal-sealed (U3)', body: [10.16, 7.62, 3.05], pins: 3, material: 'ceramic', construction: 'ceramic metal-sealed bottom-terminal chip carrier (CBCC1-N3 / SMD-0.5), 3 bottom pads, case connected to collector terminal' },
   UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
   US: { designation: 'US square-endcap surface-mount', body: [3.05, 2.41, 1.14], pins: 2, material: 'ceramic', construction: 'ceramic square-endcap diode package' },
 };
@@ -473,24 +475,24 @@ export function parseMilPartNumber(partName: string): PartialSpec | null {
   const jan = /^JAN[A-Z]*?(1N|2N)(\d{3,5})([A-Z0-9]*)$/.exec(text);
   if (jan) {
     const rest = jan[3];
-    const suffix = /(UBCN|UBC|UBN|UB|U8C|U8|UMC|UA|US|UD)([A-Z])?$/.exec(rest);
+    const suffix = /(UBCN|UBC|UBN|UB|U8C|U8|U3C|U3|UMC|UA|US|UD)([A-Z])?$/.exec(rest);
     if (suffix) {
       const outline = DISCRETE_OUTLINES[suffix[1]];
       const decode = `MIL part number: JAN ${jan[1]}${jan[2]} discrete, package suffix ${suffix[1]}${outline ? ` = ${outline.designation}` : ' (recognized; outline from package name/IPC geometry)'}`;
       if (!outline) {
         return {
-          family: 'ceramic-discrete', subtype: suffix[1], material: 'ceramic',
+          family: 'ceramic-discrete', subtype: suffix[1].startsWith('U3') ? 'SMD-0.5' : suffix[1], material: 'ceramic',
           leadForm: 'no-lead', confidence: 0.78, source: 'standard-table',
           evidence: [decode], partNumberDecode: decode,
         };
       }
       const [bodyX, bodyY, bodyZ] = outline.body;
       return {
-        family: 'ceramic-discrete', code: suffix[1], subtype: suffix[1],
+        family: 'ceramic-discrete', code: suffix[1].startsWith('U3') ? 'SMD-0.5' : suffix[1], subtype: suffix[1].startsWith('U3') ? 'SMD-0.5' : suffix[1],
         canonicalDesignation: outline.designation, construction: outline.construction,
         material: outline.material, leadForm: 'no-lead',
         bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: outline.pins,
-        pitchMm: suffix[1].startsWith('U8') ? 2.54 : 1.27,
+        pitchMm: suffix[1].startsWith('U8') || suffix[1].startsWith('U3') ? 2.54 : 1.27,
         leadLengthMm: 0.5, leadWidthMm: 0.5,
         confidence: 0.95, source: 'standard-table',
         dimensionSource: 'JEDEC/MIL reference (MIL-PRF-19500 discrete outline)',
@@ -501,7 +503,8 @@ export function parseMilPartNumber(partName: string): PartialSpec | null {
   }
 
   if (/^5962[A-Z]/.test(text)) {
-    const decode = 'MIL part number: 5962 microcircuit PIN recognized; case outline taken from package name/IPC geometry (slash-sheet case not inferred)';
+    const caseLetter = /^5962[A-Z][0-9A-Z]{5}\d{2}[A-Z]([A-Z])[A-Z]$/.exec(text)?.[1];
+    const decode = `MIL part number: 5962 microcircuit PIN recognized${caseLetter ? `, case-letter candidate ${caseLetter}` : ''}; case outline taken from package name/IPC geometry/footprint signature (slash-sheet case not inferred from the letter alone)`;
     return { confidence: 0.6, source: 'standard-table', evidence: [decode], partNumberDecode: decode };
   }
   return null;
@@ -673,6 +676,28 @@ function parseQuadName(
   };
 }
 
+
+/**
+ * Keystone 5015 is a physical SMT formed-wire test-point loop, unlike a
+ * generic layout test pad. Detect it before the no-model testpoint rule.
+ */
+function parseKeystone5015Name(text: string, context: string): PartialSpec | null {
+  const combined = `${text} ${context}`;
+  const hit = /(?:^|[^A-Z0-9])(?:STP\d*[_-]?KEY|KEYSTONE|KEY)[-_ ]?5015(?=$|[^0-9])/.test(combined) ||
+    /(?:^|[^A-Z0-9])5015(?=$|[^0-9])/.test(text) && /KEY|TEST|STP|TP/.test(combined);
+  if (!hit) return null;
+  return {
+    family: 'testpoint-loop', code: 'KEYSTONE-5015', subtype: '5015',
+    canonicalDesignation: 'Keystone 5015 SMT test-point loop',
+    construction: 'formed phosphor-bronze flat-wire loop, silver finish, two solder feet',
+    material: 'metal-lid', leadForm: 'flat',
+    bodyXmm: 2.67, bodyYmm: 1.02, bodyZmm: 1.52, pinCount: 2, pitchMm: 2.67,
+    leadSpanXmm: 2.67, leadSpanYmm: 1.02, leadLengthMm: 0.65, leadWidthMm: 0.76,
+    leadThicknessMm: 0.25, dimensionSource: 'standard-table (Keystone 5015)',
+    confidence: 0.96, source: 'standard-table',
+    evidence: ['Keystone 5015 physical test-point loop: 2.67×1.02 mm footprint, 1.52 mm high, 0.25 mm stock; modeled as formed metal loop, not a layout pad'],
+  };
+}
 
 function parseTestPointName(text: string, refDes: string, actualPinCount: number): PartialSpec | null {
   const isTestPoint = /^TP\d/i.test(refDes) ||
@@ -882,16 +907,43 @@ function parseNoLeadOrArrayName(
   if (qfn) {
     const pinCount = pinCountFromName(text, qfn[1]) ?? actualPinCount ?? 32;
     const encoded = new RegExp(`${qfn[1]}[-_]?${pinCount}(?:[_-]|P\\d+[_-])?(\\d{3,4})X(\\d{3,4})(?:X(\\d{1,4}))?(?:L(\\d{2,3})X(\\d{2,3}))?`).exec(text);
-    // TRXDFN power packages encode hundredths (795 = 7.95 mm); small
-    // DIODFN/QFN names encode thousandths (1015 = 1.015 mm).
-    const hundredths = qfn[1].startsWith('TR');
+    // TRXDFN power packages encode hundredths (795 = 7.95 mm). DIODFN is
+    // ambiguous: small diode DFNs encode thousandths (1015 = 1.015 mm),
+    // but the 3-terminal SMD-0.5 footprint encodes hundredths
+    // (DIODFN3_1015X751X3 = 10.15×7.51×~3 mm). A >=700 code on a
+    // 3-terminal DIODFN/TRXDFN is the large hermetic footprint, not a
+    // sub-millimetre diode.
+    const largeThreeTerminal = pinCount === 3 && encoded != null &&
+      (Number(encoded[1]) >= 700 || Number(encoded[2]) >= 700);
+    const hundredths = qfn[1].startsWith('TR') || largeThreeTerminal;
     const decodeDim = (value: string) => hundredths ? Number(value) / 100 : encodedDimension(value);
     const bodyX = dims?.x ?? (encoded ? decodeDim(encoded[1]) : undefined) ??
       Math.max(2, Math.ceil(Math.sqrt(pinCount)) * (pitch ?? 0.5) + 1);
     const bodyY = dims?.y ?? (encoded ? decodeDim(encoded[2]) : undefined) ?? bodyX;
     const bodyZ = encoded?.[3]
-      ? (hundredths ? Number(encoded[3]) / 100 : clamp(encoded[3].length === 1 ? Number(encoded[3]) / 10 : encodedDimension(encoded[3]), 0.25, 1.2))
+      ? (hundredths
+          ? (encoded[3].length === 1 ? Number(encoded[3]) : Number(encoded[3]) / 100)
+          : clamp(encoded[3].length === 1 ? Number(encoded[3]) / 10 : encodedDimension(encoded[3]), 0.25, 1.2))
       : 0.85;
+    // SMD-0.5 / CBCC1-N3: 10.16×7.62×~3.05 mm ceramic bottom-terminal
+    // carrier masquerading under vendor DFN names. Require the footprint
+    // dimensions to corroborate; token alone is not enough.
+    const smd05 = pinCount === 3 && (qfn[1] === 'DIODFN' || qfn[1].startsWith('TR')) &&
+      Math.abs(Math.max(bodyX, bodyY) - 10.16) <= 1.6 &&
+      Math.abs(Math.min(bodyX, bodyY) - 7.62) <= 1.3;
+    if (smd05) {
+      return {
+        family: 'ceramic-discrete', code: 'SMD-0.5', subtype: 'SMD-0.5',
+        canonicalDesignation: 'SMD-0.5 ceramic metal-sealed (CBCC1-N3)',
+        construction: 'ceramic metal-sealed bottom-terminal chip carrier, 3 bottom pads, case connected to collector terminal',
+        material: 'ceramic', leadForm: 'no-lead',
+        bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: clamp(bodyZ, 2.4, 3.6),
+        pinCount: 3, pitchMm: 2.54, leadLengthMm: 0.5, leadWidthMm: 0.5,
+        dimensionSource: 'parsed-name (SMD-0.5 footprint corroborated)',
+        confidence: 0.93, source: 'parsed-name',
+        evidence: [`${qfn[1]}3 encoded footprint ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm corroborates SMD-0.5/CBCC1-N3 ceramic carrier, not a plastic DFN`],
+      };
+    }
     const subtype = qfn[1] === 'DIODFN' ? 'DFN' : qfn[1];
     return {
       family: 'qfn',
@@ -1129,19 +1181,22 @@ export function parsePackageName(
   const candidates = [packageText, partText].filter(Boolean);
   for (const text of candidates) {
     const parsed =
+      parseKeystone5015Name(text, context) ??
+      parseKeystone5015Name(partText, `${context} ${normalizeName(refDes)}`) ??
       parseTestPointName(text, refDes, actualPinCount) ??
+      // Quad before dual flatpack: CQFP65 must never be captured by an
+      // FP/CFP token elsewhere in a vendor name.
+      parseQuadName(text, actualPinCount, geometryPitch) ??
       parseFlatpackName(text, actualPinCount, context, geometryPitch) ??
       parseElectrolyticName(text) ??
       parseChipName(text, refDes, context) ??
-      parseQuadName(text, actualPinCount, geometryPitch) ??
       parseNoLeadOrArrayName(text, actualPinCount, context) ??
       parseDualName(text, actualPinCount) ??
       parseSotName(text, actualPinCount) ??
       parseHeaderName(text, refDes, actualPinCount);
     if (parsed) return parsed;
   }
-  // Refdes-only test points can have opaque vendor package names.
-  return parseTestPointName(packageText, refDes, actualPinCount);
+  return parseKeystone5015Name(partText, `${context} ${normalizeName(refDes)}`) ?? parseTestPointName(packageText, refDes, actualPinCount);
 }
 
 interface GeometryInference {
@@ -1393,8 +1448,11 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     input.attributes ?? {},
   );
   const milParsed = input.partName ? parseMilPartNumber(input.partName) : null;
+  const keystoneByPart = input.partName && /^TP\d/i.test(input.refDes ?? '')
+    ? parseKeystone5015Name(normalizeName(input.partName), normalizeName(input.refDes ?? ''))
+    : null;
   const verificationEvidence: string[] = [];
-  let parsed: PartialSpec | null = packageParsed;
+  let parsed: PartialSpec | null = keystoneByPart ?? packageParsed;
   if (milParsed) {
     const milHasBody = finitePositive(milParsed.bodyXmm) && finitePositive(milParsed.bodyYmm);
     const packageWeak = !packageParsed || packageParsed.family === 'generic' ||
@@ -1587,6 +1645,24 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     0.05,
     0.99,
   );
+  // Quad topology override: a QFP/CQFP/PLCC/LCC has leads on all four
+  // sides by definition. IPC pad capture sometimes only surfaces two
+  // sides (other sides on another layer/feature type); trusting that
+  // pinSides rendered CQFPs with leads on 2 of 4 sides.
+  const isQuad = family.includes('qfp') || family === 'plcc' || family === 'lcc';
+  let pinSides = geometry.pinSides;
+  if (isQuad && pinCount >= 8) {
+    const covered = pinSides ? pinSides.filter((c) => c > 0).length : 0;
+    if (!pinSides || covered < 4) {
+      const base = Math.floor(pinCount / 4);
+      const remainder = pinCount % 4;
+      pinSides = [base + (remainder > 0 ? 1 : 0), base + (remainder > 1 ? 1 : 0), base, base + (remainder > 2 ? 1 : 0)];
+      evidence.push(`Quad topology: leads distributed on all 4 sides (${pinSides.join('/')}); IPC pad capture covered ${covered} side(s)`);
+    }
+  }
+  if (family === 'ceramic-discrete' && parsed?.subtype === 'SMD-0.5' && milParsed?.partNumberDecode?.includes('5962')) {
+    verificationEvidence.push('5962 case-letter candidate corroborated by SMD-0.5/CBCC1-N3 footprint signature; letter alone was not generalized');
+  }
 
   return {
     family,
@@ -1615,7 +1691,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     exposedPadYmm: geometry.exposedPadYmm ?? parsed?.exposedPadYmm,
     polarized: parsed?.polarized,
     pinPositions: geometry.points.length ? geometry.points : undefined,
-    pinSides: geometry.pinSides,
+    pinSides,
     pinOne: geometry.pinOne,
     rows: geometry.rows ?? parsed?.rows,
     cols: geometry.cols ?? parsed?.cols,

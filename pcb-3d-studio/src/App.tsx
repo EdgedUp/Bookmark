@@ -26,6 +26,7 @@ import {
   Table2,
   Gauge,
   FileCheck2,
+  Home,
   Upload,
   Wrench,
 } from 'lucide-react';
@@ -46,6 +47,11 @@ import {
   type GlbLayerZRange,
 } from './core/conversionDiagnostics';
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
+import {
+  attachCameraNavigation,
+  CAMERA_NAV_HELP,
+  type CameraPose,
+} from './core/cameraNavigation';
 import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
 import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
@@ -106,7 +112,13 @@ import {
   type ComponentModelOutcome,
   type PackageVerifierWaiver,
 } from './plugins/models/modelDiagnostics';
-import { resolvePackageSpec, summarizePackageSpec, type PackageSpec } from './plugins/models/packageSpec';
+import { summarizePackageSpec, type PackageResolveInput, type PackageSpec } from './plugins/models/packageSpec';
+import {
+  loadStoredFootprintSignatures,
+  resolvePackageSpecsTwoPass,
+  saveStoredFootprintSignatures,
+  type FootprintSignature,
+} from './plugins/models/footprintSignature';
 import {
   createProceduralModelSource,
   registerProceduralModelLoader,
@@ -197,6 +209,22 @@ function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
 
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
+  const viewportRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    return attachCameraNavigation(element, {
+      getPose: () => viewerRef.current?.getCameraState() as CameraPose | null,
+      setPose: (pose) => viewerRef.current?.setCameraState(pose, false),
+      getBounds: () => viewerRef.current?.getBoardBounds() ?? null,
+      resetView: () => {
+        const selection = useViewerStore.getState().selection;
+        if (selection) viewerRef.current?.focus(selection.id);
+        else viewerRef.current?.frame();
+      },
+      isLoaded: () => Boolean(viewerRef.current?.loaded),
+    });
+  }, []);
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
   const drcWorkerRef = useRef<Worker | null>(null);
@@ -354,9 +382,9 @@ export default function App() {
   // placement, attributes, and placeholder bounds. KiCad alias matching and
   // procedural synthesis share this canonical spec.
   const modelResolutionMsRef = useRef<number | null>(null);
+  const learnedSignaturesRef = useRef<FootprintSignature[]>([]);
   const packageSpecById = useMemo(() => {
     const resolveStarted = performance.now();
-    const specs = new Map<string, PackageSpec>();
     const packagesByName = new Map(
       (state.ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
     );
@@ -370,10 +398,10 @@ export default function App() {
       pads.push(pad);
       padsByRef.set(pad.componentRef, pads);
     }
-    for (const row of state.bomRows) {
+    const inputs: PackageResolveInput[] = state.bomRows.map((row) => {
       const placement = placementsByRef.get(row.refDes) ?? null;
       const box = state.geometryIndex?.getBox(row.id) ?? null;
-      specs.set(row.id, resolvePackageSpec({
+      return {
         packageName: row.packageName,
         partName: row.partNumber,
         refDes: row.refDes,
@@ -395,11 +423,35 @@ export default function App() {
               rotationDeg: placement?.rotationDeg,
             }
           : null,
-      }));
-    }
+      };
+    });
+    // Vault/manual mappings confirm an identification, so those rows teach
+    // footprint signatures that later unknown rows can reuse.
+    const vaultConfirmedIndexes = new Set<number>();
+    state.bomRows.forEach((row, index) => {
+      const confirmed = vaultSnapshot.mappings.some((mapping) => mapping.enabled !== false && (
+        (mapping.scope === 'component' && mapping.match === row.refDes) ||
+        (mapping.scope === 'part' && mapping.match === row.partNumber) ||
+        (mapping.scope === 'package' && mapping.match === row.packageName) ||
+        (mapping.scope === 'manual' && (mapping.match === row.packageName || mapping.match === row.partNumber))
+      ));
+      if (confirmed) vaultConfirmedIndexes.add(index);
+    });
+    const { specs: resolved, signatures } = resolvePackageSpecsTwoPass(inputs, {
+      storedSignatures: loadStoredFootprintSignatures(),
+      vaultConfirmedIndexes,
+    });
+    learnedSignaturesRef.current = signatures;
+    const specs = new Map<string, PackageSpec>();
+    state.bomRows.forEach((row, index) => specs.set(row.id, resolved[index]));
     modelResolutionMsRef.current = performance.now() - resolveStarted;
     return specs;
-  }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
+  }, [state.bomRows, state.geometryIndex, state.ipcGeometry, vaultSnapshot.mappings]);
+  useEffect(() => {
+    if (learnedSignaturesRef.current.length) {
+      saveStoredFootprintSignatures(learnedSignaturesRef.current);
+    }
+  }, [packageSpecById]);
 
   const modelDiagnostics = useMemo(() => {
     void modelDiagnosticsVersion;
@@ -1782,7 +1834,12 @@ export default function App() {
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* 3D Viewport */}
-        <section className="relative min-w-0 flex-1 bg-slate-950">
+        <section
+          ref={viewportRef}
+          tabIndex={0}
+          aria-label={`3D board viewport. ${CAMERA_NAV_HELP}`}
+          className="relative min-w-0 flex-1 bg-slate-950 outline-none"
+        >
           {isFileProtocol ? (
             <div className="flex h-full items-center justify-center">
               <FileProtocolNotice />
@@ -1823,6 +1880,31 @@ export default function App() {
                 unit={state.measureUnit}
               />
             </BoardViewer>
+          )}
+
+          {hasBoard && (
+            <div className="absolute right-3 top-3 z-20 flex items-center gap-2" data-camera-nav-ignore>
+              <span
+                className="hidden max-w-md rounded-md border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-[10px] leading-tight text-slate-300 backdrop-blur lg:block"
+                title={CAMERA_NAV_HELP}
+              >
+                Drag rotate · Right-drag pan · Wheel zoom · Double-click reset
+              </span>
+              <button
+                type="button"
+                id="cameraResetBtn"
+                title={`Reset camera view. ${CAMERA_NAV_HELP}`}
+                aria-label="Reset camera view"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  const selection = useViewerStore.getState().selection;
+                  if (selection) viewerRef.current?.focus(selection.id);
+                  else viewerRef.current?.frame();
+                }}
+              >
+                <Home className="h-3.5 w-3.5" /> Reset view
+              </button>
+            </div>
           )}
 
           {/* Landing overlay before a board is loaded */}

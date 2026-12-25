@@ -229,8 +229,9 @@ type Side = 'left' | 'right' | 'bottom' | 'top';
 function generatedPerimeterPoints(spec: PackageSpec): PackagePinPosition[] {
   const sides = spec.pinSides;
   const quad = spec.family.includes('qfp') || (spec.family === 'qfn' && spec.subtype !== 'DFN' && spec.pinCount > 3) || spec.family === 'plcc' || spec.family === 'lcc';
-  const counts: [number, number, number, number] = sides
-    ? sides
+  const usableSides = sides && (!quad || sides.every((c) => c > 0)) ? sides : undefined;
+  const counts: [number, number, number, number] = usableSides
+    ? usableSides
     : quad
       ? (() => {
           const base = Math.floor(spec.pinCount / 4);
@@ -275,7 +276,13 @@ function addPerimeterLeads(
   liftMm: number,
   quality: ResolvedModelQuality = 'high',
 ): void {
-  const allPoints = spec.pinPositions?.length ? spec.pinPositions : generatedPerimeterPoints(spec);
+  const quadFamily = spec.family.includes('qfp') || spec.family === 'plcc' || spec.family === 'lcc';
+  const actualSides = new Set((spec.pinPositions ?? []).map((point) => sideForPoint(spec, point)));
+  const actualIncomplete = quadFamily && spec.pinCount >= 8 &&
+    (!spec.pinPositions?.length || actualSides.size < 4 || spec.pinPositions.length < spec.pinCount * 0.8);
+  const allPoints = actualIncomplete
+    ? generatedPerimeterPoints(spec)
+    : spec.pinPositions?.length ? spec.pinPositions : generatedPerimeterPoints(spec);
   const points = samplePoints(allPoints, quality, 256, 128);
   const leadWidth = mm(spec.leadWidthMm ?? Math.min(0.4, spec.pitchMm * 0.45));
   const thickness = mm(spec.leadThicknessMm ?? (spec.material === 'ceramic' ? 0.16 : 0.1));
@@ -314,10 +321,11 @@ function addPerimeterLeads(
     } else if (side === 'right') {
       lead.translate(mm(spec.bodyXmm / 2 - 0.04), 0, mm(-point.yMm));
     } else if (side === 'bottom') {
-      lead.rotateY(Math.PI / 2);
+      // Package-local bottom is world +Z; rotate local +X outward to +Z.
+      lead.rotateY(-Math.PI / 2);
       lead.translate(mm(point.xMm), 0, mm(spec.bodyYmm / 2 - 0.04));
     } else {
-      lead.rotateY(-Math.PI / 2);
+      lead.rotateY(Math.PI / 2);
       lead.translate(mm(point.xMm), 0, mm(-spec.bodyYmm / 2 + 0.04));
     }
     metalGeos.push(lead);
@@ -343,6 +351,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function bodyMaterial(spec: PackageSpec): MeshStandardMaterial {
+  if (spec.family === 'testpoint-loop') {
+    return new MeshStandardMaterial({ color: '#d7dde6', roughness: 0.28, metalness: 0.85 });
+  }
   if (spec.family === 'electrolytic') {
     return new MeshStandardMaterial({ color: '#b8c2cc', roughness: 0.3, metalness: 0.82 });
   }
@@ -400,6 +411,40 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
   if (spec.family === 'testpoint') {
     // Layout pads only: no procedural body/disc is generated.
     return { parts: [] };
+  } else if (spec.family === 'testpoint-loop') {
+    // Keystone 5015: formed flat-wire loop. Two solder feet, slanted legs,
+    // and a top bridge leave a real probe-eye opening (no solid body).
+    const stockMm = spec.leadThicknessMm ?? 0.25;
+    const stripMm = clamp(spec.bodyYmm * 0.75, 0.5, 0.9);
+    const footMm = clamp(spec.bodyXmm * 0.24, 0.45, 0.75);
+    const bridgeMm = clamp(spec.bodyXmm * 0.3, 0.5, 0.95);
+    const halfL = spec.bodyXmm / 2;
+    const halfB = bridgeMm / 2;
+    const H = spec.bodyZmm;
+    // Single formed-strip profile: flat feet, slanted legs, top bridge,
+    // with a genuine open probe eye underneath the bridge.
+    const shape = new Shape();
+    const pts: Array<[number, number]> = [
+      [-halfL, 0], [-halfL, stockMm], [-halfL + footMm, stockMm],
+      [-halfB, H], [halfB, H], [halfL - footMm, stockMm],
+      [halfL, stockMm], [halfL, 0], [halfL - footMm, 0],
+      [Math.max(0.05, halfB - stockMm * 0.7), H - stockMm], [-Math.max(0.05, halfB - stockMm * 0.7), H - stockMm],
+      [-halfL + footMm, 0],
+    ];
+    shape.moveTo(mm(pts[0][0]), mm(pts[0][1]));
+    for (const [x, y] of pts.slice(1)) shape.lineTo(mm(x), mm(y));
+    shape.closePath();
+    const loop = new ExtrudeGeometry(shape, { depth: mm(stripMm), bevelEnabled: false });
+    loop.translate(0, 0, -mm(stripMm) / 2);
+    const geos: BufferGeometry[] = [loop];
+    // Orient loop along the actual pad axis when IPC pads run along Y.
+    const padPts = spec.pinPositions ?? [];
+    if (padPts.length >= 2) {
+      const xSpan = Math.max(...padPts.map((q) => q.xMm)) - Math.min(...padPts.map((q) => q.xMm));
+      const ySpan = Math.max(...padPts.map((q) => q.yMm)) - Math.min(...padPts.map((q) => q.yMm));
+      if (ySpan > xSpan) for (const g of geos) g.rotateY(Math.PI / 2);
+    }
+    metalGeos.push(...geos);
   } else if (spec.family === 'chip' || spec.family === 'polarized-chip') {
     const alongX = spec.bodyXmm >= spec.bodyYmm;
     const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
@@ -620,11 +665,11 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     );
     seal.translate(0, mm(0.06 + baseHeightMm), 0);
     accentGeos.push(seal);
-    const lid = createTaperedBody(
+    const lid = createExtrudedBody(
       Math.max(mm(0.5), width - mm(0.9)),
       Math.max(mm(0.5), depth - mm(0.9)),
       mm(lidHeightMm),
-      mm(0.28),
+      mm(0.05),
     );
     lid.translate(0, mm(0.06 + baseHeightMm + sealHeightMm), 0);
     lidGeos.push(lid);
@@ -844,7 +889,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
   if (lidGeos.length) {
     parts.push({
       geometry: mergeGeometries(lidGeos),
-      material: new MeshStandardMaterial({ color: spec.family === 'ceramic-discrete' && spec.material === 'ceramic' ? '#e3dccb' : spec.family === 'lga' || spec.family === 'cga' ? '#9aa5b1' : spec.material === 'ceramic' ? '#d4af37' : '#9aa5b1', roughness: 0.34, metalness: 0.62 }),
+      material: new MeshStandardMaterial({ color: spec.family === 'ceramic-discrete' && spec.material === 'ceramic' ? '#e3dccb' : spec.family === 'lga' || spec.family === 'cga' ? '#9aa5b1' : spec.material === 'ceramic' ? '#d4af37' : '#9aa5b1', roughness: 0.34, metalness: spec.family === 'ceramic-discrete' ? 0.18 : 0.62 }),
     });
   }
   if (metalGeos.length) parts.push({ geometry: mergeGeometries(metalGeos), material: metalMaterial(spec) });

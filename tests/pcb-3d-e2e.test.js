@@ -425,6 +425,75 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('stackupAutoRepairBtn').click()`);
     await waitFor(`document.getElementById('stackupAutoRepairBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
 
+
+    // Camera navigation: rotate past the pole (no OrbitControls lock),
+    // screen-space pan with clamped target, keyboard orbit, reset.
+    const camera = await evalJs(`(async () => {
+      const viewer = document.querySelector('board-viewer');
+      const section = viewer.closest('section');
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      viewer.frame();
+      await sleep(900);
+      const start = viewer.getCameraState();
+      const rect = section.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const fire = (type, x, y, button = 0, shiftKey = false) => {
+        section.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse',
+          button, buttons: type === 'pointerup' ? 0 : (button === 2 ? 2 : 1),
+          clientX: x, clientY: y, shiftKey,
+        }));
+      };
+      // Drag down far enough to rotate over the top and underneath.
+      fire('pointerdown', cx, cy);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy + i * 55);
+      fire('pointerup', cx, cy + 550);
+      await sleep(350);
+      const under = viewer.getCameraState();
+      // Keep rotating: pose must keep changing (no pole lock).
+      fire('pointerdown', cx, cy);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy + i * 40);
+      fire('pointerup', cx, cy + 400);
+      await sleep(350);
+      const further = viewer.getCameraState();
+      // Right-drag pan: target moves but stays near the board.
+      const beforePan = viewer.getCameraState();
+      fire('pointerdown', cx, cy, 2);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 30, cy + i * 10, 2);
+      fire('pointerup', cx + 300, cy + 100, 2);
+      await sleep(350);
+      const panned = viewer.getCameraState();
+      const bounds = viewer.getBoardBounds();
+      // Keyboard orbit after focusing the viewport.
+      section.focus();
+      const beforeKey = viewer.getCameraState();
+      section.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+      await sleep(350);
+      const afterKey = viewer.getCameraState();
+      // Reset button recovers a framed top-side view.
+      document.getElementById('cameraResetBtn').click();
+      await sleep(600);
+      const reset = viewer.getCameraState();
+      return { start, under, further, beforePan, panned, bounds, beforeKey, afterKey, reset,
+        resetBtn: Boolean(document.getElementById('cameraResetBtn')) };
+    })()`);
+    assert.ok(camera.resetBtn, 'camera reset button present');
+    assert.ok(camera.start.position[1] > camera.start.target[1], 'starts above board');
+    assert.ok(camera.under.position[1] < camera.under.target[1],
+      `drag rotated past top pole underneath, got ${JSON.stringify(camera.under)}`);
+    assert.notDeepEqual(camera.further.position, camera.under.position, 'rotation continues, no lock');
+    assert.notDeepEqual(camera.panned.target, camera.beforePan.target, 'right-drag pans target');
+    const diag = Math.hypot(
+      camera.bounds.max[0] - camera.bounds.min[0],
+      camera.bounds.max[1] - camera.bounds.min[1],
+      camera.bounds.max[2] - camera.bounds.min[2],
+    );
+    assert.ok(Math.abs(camera.panned.target[0]) <= Math.abs(camera.bounds.max[0]) + diag,
+      'pan target clamped near board');
+    assert.notDeepEqual(camera.afterKey.position, camera.beforeKey.position, 'keyboard orbits');
+    assert.ok(camera.reset.position[1] > camera.reset.target[1], 'reset recovers above-board view');
+
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();
