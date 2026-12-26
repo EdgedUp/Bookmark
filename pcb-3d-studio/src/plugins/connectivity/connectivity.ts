@@ -365,7 +365,7 @@ const CLOCK_RE = /(^|[_-])(clk|clock|xtal|osc|mclk|sclk|bclk|lrclk|pclk|hse|lse)
 const RESET_RE = /(^|[_-])(rst|reset|nrst|por|mclr|init)([_-]|\d|$)/i;
 const CONTROL_RE = /(^|[_-])(en|enable|cs|ss|mosi|miso|sck|scl|sda|int|irq|gpio|ce|oe|we|rd|wr|ale|hold|wp|boot|mode|sel|addr|ctrl|ctl)([_-]|\d|$)/i;
 const TEST_RE = /(^|[_-])(tp|test|jtag|swd|swdio|swclk|tdi|tdo|tck|tms|trst|debug|dbg)([_-]|\d|$)/i;
-const NC_RE = /^(nc|n\/c|no[_-]?connect|unconnected|nc\d+|.*[_-]nc\d*)$/i;
+const NC_RE = /^(\$none\$?|none|no[_-]?net|unused|nc|n\/c|no[_-]?connect|unconnected|nc\d+|.*[_-]nc\d*)$/i;
 
 export function classifyNetName(name: string): { classes: NetClass[]; evidence: Evidence[] } {
   const classes: NetClass[] = [];
@@ -443,6 +443,77 @@ interface PhysicalNetInfo {
   padPosByPinKey: Map<string, { x: number; y: number }>;
 }
 
+const ATTACH_TOL_MM = 0.35;
+const ATTACH_TOL_SQ = ATTACH_TOL_MM * ATTACH_TOL_MM;
+
+function distPointToSegSq(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) {
+    const ex = px - x1;
+    const ey = py - y1;
+    return ex * ex + ey * ey;
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const projX = x1 + t * dx;
+  const projY = y1 + t * dy;
+  const rx = px - projX;
+  const ry = py - projY;
+  return rx * rx + ry * ry;
+}
+
+interface PolyBox {
+  layerName: string;
+  net: string;
+  points: ReadonlyArray<{ x: number; y: number }>;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  anchorKey: string;
+}
+
+function pointInOrNearPolygon(x: number, y: number, poly: PolyBox): boolean {
+  if (
+    x < poly.minX - ATTACH_TOL_MM ||
+    x > poly.maxX + ATTACH_TOL_MM ||
+    y < poly.minY - ATTACH_TOL_MM ||
+    y > poly.maxY + ATTACH_TOL_MM
+  ) {
+    return false;
+  }
+  const pts = poly.points;
+  const n = pts.length;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi) {
+      inside = !inside;
+    }
+  }
+  if (inside) return true;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    if (distPointToSegSq(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y) <= ATTACH_TOL_SQ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function layersCompatible(a: string, b: string, layerSides: Record<string, string>): boolean {
+  if (!a || !b || a === '*' || b === '*' || a === b) return true;
+  if (/pads/i.test(a) || /pads/i.test(b)) {
+    const sideA = layerSides[a]?.toUpperCase();
+    const sideB = layerSides[b]?.toUpperCase();
+    if ((sideA === 'TOP' || sideA === 'BOTTOM') && sideA === sideB) return true;
+  }
+  return false;
+}
+
 function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
   const byNet = new Map<string, PhysicalNetInfo>();
   const get = (net: string): PhysicalNetInfo => {
@@ -466,6 +537,78 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     anchors.get(net)?.add(k);
     return k;
   };
+
+  // Pre-index copper pours / planes (`geom.polygons`) by net so pads, traces,
+  // and vias landing on a same-net pour union into one physical copper island.
+  const polysByNet = new Map<string, PolyBox[]>();
+  if (geom.polygons?.length) {
+    for (let i = 0; i < geom.polygons.length; i++) {
+      const poly = geom.polygons[i];
+      if (!poly.net || poly.points.length < 3) continue;
+      const info = get(poly.net);
+      if (poly.layerName && !info.layers.has(poly.layerName)) info.layers.set(poly.layerName, 0);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const pt of poly.points) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      const anchorKey = `poly|${poly.layerName || '*'}|${i}`;
+      ufFor(poly.net).find(anchorKey);
+      anchors.get(poly.net)?.add(anchorKey);
+      const box: PolyBox = {
+        layerName: poly.layerName,
+        net: poly.net,
+        points: poly.points,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        anchorKey,
+      };
+      const list = polysByNet.get(poly.net) ?? [];
+      list.push(box);
+      polysByNet.set(poly.net, list);
+    }
+    // Union overlapping same-net, compatible-layer polygons.
+    for (const [net, polys] of polysByNet) {
+      if (polys.length < 2) continue;
+      const uf = ufFor(net);
+      for (let i = 0; i < polys.length; i++) {
+        const a = polys[i];
+        for (let j = i + 1; j < polys.length; j++) {
+          const b = polys[j];
+          if (!layersCompatible(a.layerName, b.layerName, geom.layerSides)) continue;
+          if (
+            a.maxX + ATTACH_TOL_MM < b.minX ||
+            b.maxX + ATTACH_TOL_MM < a.minX ||
+            a.maxY + ATTACH_TOL_MM < b.minY ||
+            b.maxY + ATTACH_TOL_MM < a.minY
+          ) {
+            continue;
+          }
+          const overlaps =
+            a.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, b)) ||
+            b.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, a));
+          if (overlaps) uf.union(a.anchorKey, b.anchorKey);
+        }
+      }
+    }
+  }
+
+  const attachPolygons = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
+    const polys = polysByNet.get(net);
+    if (!polys) return;
+    const uf = ufFor(net);
+    for (const poly of polys) {
+      if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
+      if (pointInOrNearPolygon(x, y, poly)) {
+        uf.union(selfAnchor, poly.anchorKey);
+      }
+    }
+  };
+
   // Spatial index of trace and pad endpoints per net/layer for attachment and via bridging.
   const endpointIndex = new Map<string, Array<{ net: string; layer: string; x: number; y: number }>>();
   const addEndpoint = (net: string, layer: string, x: number, y: number) => {
@@ -474,28 +617,68 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     list.push({ net, layer, x, y });
     endpointIndex.set(k, list);
   };
+
+  // Coarse 1 mm spatial grid of trace segments for mid-segment T-junction / via hits.
+  const traceGrid = new Map<string, Array<{ layer: string; x1: number; y1: number; x2: number; y2: number; anchorKey: string }>>();
   for (const t of geom.traces) {
     if (!t.net) continue;
     const info = get(t.net);
     info.layers.set(t.layerName, (info.layers.get(t.layerName) ?? 0) + t.lengthMm);
     info.segments += 1;
     const uf = ufFor(t.net);
-    uf.union(anchor(t.net, t.layerName, t.x1, t.y1), anchor(t.net, t.layerName, t.x2, t.y2));
+    const a1 = anchor(t.net, t.layerName, t.x1, t.y1);
+    const a2 = anchor(t.net, t.layerName, t.x2, t.y2);
+    uf.union(a1, a2);
+    attachPolygons(t.net, t.layerName, t.x1, t.y1, a1);
+    attachPolygons(t.net, t.layerName, t.x2, t.y2, a2);
     addEndpoint(t.net, t.layerName, t.x1, t.y1);
     addEndpoint(t.net, t.layerName, t.x2, t.y2);
+
+    const minBx = Math.floor((Math.min(t.x1, t.x2) - ATTACH_TOL_MM));
+    const maxBx = Math.floor((Math.max(t.x1, t.x2) + ATTACH_TOL_MM));
+    const minBy = Math.floor((Math.min(t.y1, t.y2) - ATTACH_TOL_MM));
+    const maxBy = Math.floor((Math.max(t.y1, t.y2) + ATTACH_TOL_MM));
+    if ((maxBx - minBx + 1) * (maxBy - minBy + 1) <= 256) {
+      const segEntry = { layer: t.layerName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, anchorKey: a1 };
+      for (let bx = minBx; bx <= maxBx; bx++) {
+        for (let by = minBy; by <= maxBy; by++) {
+          const gk = `${t.net}|${bx}:${by}`;
+          const list = traceGrid.get(gk) ?? [];
+          list.push(segEntry);
+          traceGrid.set(gk, list);
+        }
+      }
+    }
   }
+
+  const attachMidSegments = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
+    const uf = ufFor(net);
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const list = traceGrid.get(`${net}|${bx}:${by}`);
+    if (!list) return;
+    for (const seg of list) {
+      if (layer !== '*' && !layersCompatible(layer, seg.layer, geom.layerSides)) continue;
+      if (distPointToSegSq(x, y, seg.x1, seg.y1, seg.x2, seg.y2) <= ATTACH_TOL_SQ) {
+        uf.union(selfAnchor, seg.anchorKey);
+      }
+    }
+  };
+
   const attachLayer = (net: string, layer: string, x: number, y: number) => {
-    // Union with same-net, same-layer endpoints within 0.35 mm.
+    // Union with same-net, compatible-layer endpoints, mid-segments, and pours within 0.35 mm.
     const uf = ufFor(net);
     const self = anchor(net, layer, x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
-        if (e.net === net && (e.layer === layer || !e.layer) && Math.hypot(e.x - x, e.y - y) <= 0.35) {
+        if (e.net === net && layersCompatible(e.layer, layer, geom.layerSides) && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
           uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
         }
       }
     }
+    attachMidSegments(net, layer, x, y, self);
+    attachPolygons(net, layer, x, y, self);
     return self;
   };
   const attachBridge = (net: string, x: number, y: number) => {
@@ -505,11 +688,13 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
-        if (e.net === net && Math.hypot(e.x - x, e.y - y) <= 0.35) {
+        if (e.net === net && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
           uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
         }
       }
     }
+    attachMidSegments(net, '*', x, y, self);
+    attachPolygons(net, '*', x, y, self);
     return self;
   };
   for (const p of geom.pads) {
@@ -792,11 +977,11 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
   const classPriority: NetClass[] = ['no-connect', 'ground', 'power', 'diff-pair', 'clock', 'reset', 'test', 'bus', 'control', 'connector', 'signal', 'unknown'];
   for (const net of nets) {
     net.netClass = classPriority.find((c) => net.classes.includes(c)) ?? 'signal';
-    if (net.isSinglePin) net.warnings.push('single-pin net');
-    if (net.physicalIslands !== null && net.physicalIslands > 1 && net.fanout >= 2) {
+    if (net.isSinglePin && net.netClass !== 'no-connect') net.warnings.push('single-pin net');
+    if (net.netClass !== 'no-connect' && net.physicalIslands !== null && net.physicalIslands > 1 && net.fanout >= 2) {
       net.warnings.push(`${net.physicalIslands} physical copper islands`);
     }
-    if (net.fanout >= 2 && net.segmentCount === 0 && geom) net.warnings.push('no routed copper found');
+    if (net.fanout >= 2 && net.segmentCount === 0 && geom && net.netClass !== 'no-connect') net.warnings.push('no routed copper found');
   }
 
   /* bipartite adjacency */
@@ -1228,7 +1413,7 @@ function computeIntegrityChecks(
     });
   }
   for (const net of graph.nets) {
-    if (net.fanout >= 2 && net.physicalIslands !== null && net.physicalIslands > 1) {
+    if (net.netClass !== 'no-connect' && net.fanout >= 2 && net.physicalIslands !== null && net.physicalIslands > 1) {
       add({
         code: 'open-candidate', severity: 'warning', confidence: 'likely', netId: net.id, netName: net.name,
         title: `Net ${net.name}: ${net.physicalIslands} physical copper islands`,

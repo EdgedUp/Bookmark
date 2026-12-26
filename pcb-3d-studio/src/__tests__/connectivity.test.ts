@@ -223,6 +223,59 @@ describe('geometry / physical connectivity', () => {
     expect(check?.confidence).toBe('likely');
   });
 
+  it('unions pads/vias on copper pours, mid-segment traces, and outer pad layers, and suppresses $NONE$ island warnings', () => {
+    const geom = sampleGeometry();
+    geom.conductorLayers.push('L2_PWR', 'top_pads_1');
+    geom.layerSides['top_pads_1'] = 'TOP';
+    geom.polygons = [
+      {
+        layerName: 'L2_PWR',
+        net: '+1.1V',
+        points: [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 40, y: 30 },
+          { x: 0, y: 30 },
+        ],
+      },
+    ];
+    geom.holes.push(
+      { name: 'V1', net: '+1.1V', x: 5, y: 5, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA' },
+      { name: 'V2', net: '+1.1V', x: 35, y: 25, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA' },
+    );
+    geom.pads.push(
+      { net: '+1.1V', layerName: 'top_pads_1', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, componentRef: 'U1', pin: '1' },
+      { net: '+1.1V', layerName: 'top_pads_1', x: 35, y: 25, widthMm: 0.6, heightMm: 0.6, componentRef: 'C1', pin: '1' },
+      { net: '$NONE$', layerName: 'TOP', x: 2, y: 2, widthMm: 0.5, heightMm: 0.5, componentRef: 'R9', pin: '1' },
+      { net: '$NONE$', layerName: 'TOP', x: 22, y: 18, widthMm: 0.5, heightMm: 0.5, componentRef: 'R10', pin: '1' },
+    );
+    geom.traces.push(
+      // Mid-segment T-junction on TOP: long trace + pad at midpoint (20, 10)
+      { net: 'T_MID', layerName: 'TOP', x1: 10, y1: 10, x2: 30, y2: 10, lengthMm: 20, widthMm: 0.2, isArc: false },
+    );
+    geom.pads.push(
+      { net: 'T_MID', layerName: 'top_pads_1', x: 20, y: 10, widthMm: 0.5, heightMm: 0.5, componentRef: 'R11', pin: '1' },
+    );
+    geom.netPins['+1.1V'] = ['U1.1', 'C1.1'];
+    geom.netPins['$NONE$'] = ['R9.1', 'R10.1'];
+    geom.netPins['T_MID'] = ['R11.1'];
+
+    const input = sampleInput();
+    input.ipcGeometry = geom;
+    const g = buildConnectivity(input);
+
+    const rail1v1 = g.nets.find((n) => n.name === '+1.1V')!;
+    expect(rail1v1.physicalIslands).toBe(1);
+    expect(g.checks.some((c) => c.code === 'open-candidate' && c.netName === '+1.1V')).toBe(false);
+
+    const tMid = g.nets.find((n) => n.name === 'T_MID')!;
+    expect(tMid.physicalIslands).toBe(1);
+
+    const noneNet = g.nets.find((n) => n.name === '$NONE$')!;
+    expect(noneNet.netClass).toBe('no-connect');
+    expect(g.checks.some((c) => c.code === 'open-candidate' && c.netName === '$NONE$')).toBe(false);
+  });
+
   it('finds same-layer short candidates but not cross-layer crossings', () => {
     const shorts = findShortCandidates(sampleGeometry());
     const pair = shorts.find((s) => s.netA === 'SHORT_X' && s.netB === 'SHORT_Y');

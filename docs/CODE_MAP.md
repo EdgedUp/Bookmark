@@ -481,11 +481,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:parseDelimitedText, L58:expandRefDesList, L112:mergeExternalBomTable, L172:parseExternalBomFile, L185:collectAttributeColumns
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1932 lines)
-- L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L569:buildConnectivity, L898:articulationPoints, L1074:findShortCandidates, L1128:groundReturnDistances
-- L1373:resolveEndpoint, L1470:findPath, L1567:findAlternatePaths, L1588:formatPathReport, L1613:filterNets, L1636:neighborhood, L1679:commonNets
-- L1691:netsOnLayer, L1695:allLayers, L1702:layoutNeighborhood, L1775:serializeConnectivityJson, L1824:serializeGraphJson, L1845:serializeNetlistCsv, L1858:serializePinNetCsv
-- L1874:serializeConnectivityMarkdown, L1925:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2117 lines)
+- L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L754:buildConnectivity, L1083:articulationPoints, L1259:findShortCandidates, L1313:groundReturnDistances
+- L1558:resolveEndpoint, L1655:findPath, L1752:findAlternatePaths, L1773:formatPathReport, L1798:filterNets, L1821:neighborhood, L1864:commonNets
+- L1876:netsOnLayer, L1880:allLayers, L1887:layoutNeighborhood, L1960:serializeConnectivityJson, L2009:serializeGraphJson, L2030:serializeNetlistCsv, L2043:serializePinNetCsv
+- L2059:serializeConnectivityMarkdown, L2110:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1073 lines)
 - L91:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
@@ -912,7 +912,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (438 lines, 33 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (491 lines, 34 cases)
 - L87: classification
 - L88: classifies rails, clock, reset, control, test, NC with evidence
 - L102: infers component kinds from refdes/part
@@ -927,25 +927,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L198: geometry / physical connectivity
 - L199: aggregates layers, length, vias, pads and pin positions
 - L216: flags physical islands as open candidates (likely, not proven)
-- L226: finds same-layer short candidates but not cross-layer crossings
-- L239: derives pins from geometry netPins without inventing others
-- L249: IPC-2581 XML parsing
-- L267: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L278: builds graph from XML alone and flags missing/unknown PinRefs
-- L289: pathfinding
-- L290: pin-to-pin on same net is proven membership only
-- L298: component-to-component traverses nets and labels internal hops
-- L307: reports no path across islands and unresolvable endpoints
-- L315: avoidPowerGround prefers signal routes; alternates differ
-- L329: physical summary includes layers/vias/copper/manhattan
-- L342: queries
-- L343: filters by class/fanout/layer/kind/warnings
-- L355: neighborhood, common nets, layout are deterministic
-- L374: exports + redaction
-- L375: serializes JSON/graph/netlist/pin-net/markdown
-- L393: redaction removes net names, refdes, parts and board name consistently
-- L410: benchmark: synthetic 5000-part / 2000-net board
-- L411: builds + analyses + paths within a generous bound
+- L226: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L279: finds same-layer short candidates but not cross-layer crossings
+- L292: derives pins from geometry netPins without inventing others
+- L302: IPC-2581 XML parsing
+- L320: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L331: builds graph from XML alone and flags missing/unknown PinRefs
+- L342: pathfinding
+- L343: pin-to-pin on same net is proven membership only
+- L351: component-to-component traverses nets and labels internal hops
+- L360: reports no path across islands and unresolvable endpoints
+- L368: avoidPowerGround prefers signal routes; alternates differ
+- L382: physical summary includes layers/vias/copper/manhattan
+- L395: queries
+- L396: filters by class/fanout/layer/kind/warnings
+- L408: neighborhood, common nets, layout are deterministic
+- L427: exports + redaction
+- L428: serializes JSON/graph/netlist/pin-net/markdown
+- L446: redaction removes net names, refdes, parts and board name consistently
+- L463: benchmark: synthetic 5000-part / 2000-net board
+- L464: builds + analyses + paths within a generous bound
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
