@@ -428,8 +428,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (420 lines)
-- L146:transformDrillPadsToHoles, L246:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (454 lines)
+- L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (953 lines)
 - L157:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
@@ -971,7 +971,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (133 lines, 10 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (176 lines, 12 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -982,6 +982,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79: rewrites name-addressed pins beyond two terminals
 - L98: rewrites drill-layer Pads to Hole for the converter
 - L123: ignores PinRef-looking text inside comments
+- L133: uses only the immediate first direct Circle child inside EntryStandard
+- L152: resolves DictionaryStandard units per block and regardless of CadHeader order
 ### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (220 lines, 13 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases

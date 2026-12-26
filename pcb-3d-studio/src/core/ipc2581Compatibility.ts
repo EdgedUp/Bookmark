@@ -145,11 +145,13 @@ function unitMm(u: string | undefined, fallback: number): number {
  */
 export function transformDrillPadsToHoles(xml: string): { xml: string; count: number; plated: number; nonPlated: number } {
   const drillLayers = new Set<string>();
-  const primDia = new Map<string, number>();
-  let headerUnit = 1;
-  let dictUnit = 1;
-  let hasDictUnit = false;
+  const rawPrims: Array<{ id: string; dia: number; dictUnit: number | null }> = [];
+  let headerUnit: number | null = null;
+  let currentDictUnit: number | null = null;
+  let inDictStandard = false;
   let currentEntryStdId: string | null = null;
+  let entryStdChildDepth = 0;
+  let entryStdFirstChildSeen = false;
   let inDrillFeature = false;
   let drillFeatureStart = -1;
   const drillFeatureRanges: Array<[number, number]> = [];
@@ -158,15 +160,15 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     const low = token.localName.toLowerCase();
     if (!token.isClose) {
       if (low === 'cadheader') {
-        const a = parseXmlAttrs(token.rawAttrs);
-        headerUnit = unitMm(a.units, 1);
-        if (!hasDictUnit) dictUnit = headerUnit;
+        if (headerUnit === null) {
+          const a = parseXmlAttrs(token.rawAttrs);
+          if (a.units) headerUnit = unitMm(a.units, 1);
+        }
       } else if (low === 'dictionarystandard') {
         const a = parseXmlAttrs(token.rawAttrs);
-        if (a.units) {
-          dictUnit = unitMm(a.units, headerUnit);
-          hasDictUnit = true;
-        }
+        inDictStandard = !token.selfClosing;
+        const parsed = a.units ? unitMm(a.units, Number.NaN) : Number.NaN;
+        currentDictUnit = Number.isFinite(parsed) ? parsed : null;
       } else if (low === 'layer') {
         const a = parseXmlAttrs(token.rawAttrs);
         if ((a.layerFunction || '').toUpperCase() === 'DRILL' && a.name) {
@@ -174,13 +176,32 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         }
       } else if (low === 'entrystandard') {
         const a = parseXmlAttrs(token.rawAttrs);
-        currentEntryStdId = a.id || null;
-      } else if (low === 'circle' && currentEntryStdId) {
-        const a = parseXmlAttrs(token.rawAttrs);
-        const dia = parseFloat(a.diameter || '');
-        if (Number.isFinite(dia) && dia > 0) {
-          primDia.set(currentEntryStdId, (dia * dictUnit) / headerUnit);
+        if (a.id && !token.selfClosing) {
+          currentEntryStdId = a.id;
+          entryStdChildDepth = 0;
+          entryStdFirstChildSeen = false;
+        } else {
+          currentEntryStdId = null;
+          entryStdChildDepth = 0;
+          entryStdFirstChildSeen = false;
         }
+      } else if (currentEntryStdId !== null) {
+        // Only capture the immediate first direct <Circle> child of <EntryStandard>.
+        // Nested <Circle> elements (e.g., inside <Thermal>, <Donut>, <Moire>, <Contour>)
+        // or subsequent sibling shapes must not overwrite the primitive diameter.
+        if (entryStdChildDepth === 0 && !entryStdFirstChildSeen && low === 'circle') {
+          const a = parseXmlAttrs(token.rawAttrs);
+          const dia = parseFloat(a.diameter || '');
+          if (Number.isFinite(dia) && dia > 0) {
+            rawPrims.push({
+              id: currentEntryStdId,
+              dia,
+              dictUnit: inDictStandard ? currentDictUnit : null,
+            });
+          }
+        }
+        if (entryStdChildDepth === 0) entryStdFirstChildSeen = true;
+        if (!token.selfClosing) entryStdChildDepth++;
       } else if (low === 'layerfeature') {
         const a = parseXmlAttrs(token.rawAttrs);
         if (a.layerRef && drillLayers.has(a.layerRef) && !token.selfClosing) {
@@ -188,11 +209,15 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
           drillFeatureStart = token.start;
         }
       }
-      if (token.selfClosing && low === 'entrystandard') {
-        currentEntryStdId = null;
-      }
     } else if (low === 'entrystandard') {
       currentEntryStdId = null;
+      entryStdChildDepth = 0;
+      entryStdFirstChildSeen = false;
+    } else if (currentEntryStdId !== null) {
+      if (entryStdChildDepth > 0) entryStdChildDepth--;
+    } else if (low === 'dictionarystandard') {
+      inDictStandard = false;
+      currentDictUnit = null;
     } else if (low === 'layerfeature' && inDrillFeature && drillFeatureStart >= 0) {
       drillFeatureRanges.push([drillFeatureStart, token.start]);
       inDrillFeature = false;
@@ -202,6 +227,15 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
 
   if (drillLayers.size === 0 || drillFeatureRanges.length === 0) {
     return { xml, count: 0, plated: 0, nonPlated: 0 };
+  }
+
+  // Resolve headerUnit after the full pass so <DictionaryStandard> appearing
+  // before <CadHeader> is converted against the actual header unit.
+  const resolvedHeaderUnit = headerUnit ?? 1;
+  const primDia = new Map<string, number>();
+  for (const p of rawPrims) {
+    const resolvedDictUnit = p.dictUnit ?? resolvedHeaderUnit;
+    primDia.set(p.id, (p.dia * resolvedDictUnit) / resolvedHeaderUnit);
   }
 
   let count = 0;

@@ -129,4 +129,47 @@ describe('normalizeIpc2581Compatibility', () => {
     expect(result.changed).toBe(false);
     expect(result.xml).toBe(xml);
   });
+
+  it('uses only the immediate first direct Circle child inside EntryStandard', () => {
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM">
+        <EntryStandard id="via1"><Circle diameter="0.3"/><Thermal><Circle diameter="12.0"/></Thermal></EntryStandard>
+        <EntryStandard id="donut1"><Donut outerDiameter="10.0" innerDiameter="0.3"><Circle diameter="10.0"/></Donut></EntryStandard>
+      </DictionaryStandard>
+      <Layer name="d_drill" layerFunction="DRILL"/>
+      <Step><LayerFeature layerRef="d_drill"><Set net="GND">
+        <Pad><Location x="1" y="2"/><StandardPrimitiveRef id="via1"/></Pad>
+        <Pad><Location x="3" y="4"/><StandardPrimitiveRef id="donut1"/></Pad>
+      </Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.drillPadsRewritten).toBe(1);
+    expect(result.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="1" y="2"/>');
+    expect(result.xml).not.toContain('diameter="12"');
+    expect(result.xml).not.toContain('diameter="10"');
+    expect(result.xml).toContain('<StandardPrimitiveRef id="donut1"/>');
+  });
+
+  it('resolves DictionaryStandard units per block and regardless of CadHeader order', () => {
+    const xml = `<IPC-2581><Ecad>
+      <DictionaryStandard units="INCH"><EntryStandard id="p_in"><Circle diameter="0.02"/></EntryStandard></DictionaryStandard>
+      <DictionaryStandard units="MM"><EntryStandard id="p_mm"><Circle diameter="0.5"/></EntryStandard></DictionaryStandard>
+      <DictionaryStandard><EntryStandard id="p_def"><Circle diameter="0.01"/></EntryStandard></DictionaryStandard>
+      <CadHeader units="INCH"/>
+      <Layer name='d_drill' layerFunction='DRILL'/>
+      <!-- <Layer name="fake_drill" layerFunction="DRILL"/> -->
+      <Step><LayerFeature layerRef='d_drill'><Set net="GND">
+        <Pad><Location x='1' y='1'/><StandardPrimitiveRef id='p_in'/></Pad>
+        <Pad><Location x='2' y='2'/><StandardPrimitiveRef id='p_mm'/></Pad>
+        <Pad><Location x='3' y='3'/><StandardPrimitiveRef id='p_def'/></Pad>
+      </Set></LayerFeature>
+      <LayerFeature layerRef='fake_drill'><Set net="GND">
+        <Pad><Location x='9' y='9'/><StandardPrimitiveRef id='p_in'/></Pad>
+      </Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.drillPadsRewritten).toBe(3);
+    expect(result.xml).toContain('name="drill1" diameter="0.02"');
+    expect(result.xml).toContain(`name="drill2" diameter="${0.5 / 25.4}"`);
+    expect(result.xml).toContain('name="drill3" diameter="0.01"');
+    expect(result.xml).not.toContain('name="drill4"');
+  });
 });
