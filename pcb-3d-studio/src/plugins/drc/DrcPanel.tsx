@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Play, ShieldCheck } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   DRC_PRESETS,
@@ -19,6 +19,7 @@ export interface DrcPanelProps {
   activeViolationId: string | null;
   onRunChecks: (config: DrcRuleConfig) => void;
   onSelectViolation: (v: DrcViolation) => void;
+  onCreateFinding?: (v: DrcViolation) => void;
   onToast: (msg: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function DrcPanel({
   activeViolationId,
   onRunChecks,
   onSelectViolation,
+  onCreateFinding,
   onToast,
 }: DrcPanelProps) {
   const [preset, setPreset] = useState<DrcPresetId>('standard');
@@ -257,7 +259,30 @@ export function DrcPanel({
                           />
                           {v.rule}
                         </span>
-                        {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
+                        <div className="flex items-center gap-1.5">
+                          {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
+                          {onCreateFinding && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onCreateFinding(v);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onCreateFinding(v);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200 hover:bg-cyan-900/70"
+                              title="Log as Design Review finding"
+                            >
+                              <ClipboardPlus className="h-2.5 w-2.5" /> Log
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-200">{v.message}</div>
                     </button>

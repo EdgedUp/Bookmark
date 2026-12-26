@@ -19,6 +19,7 @@ import {
   type XmlSnippet,
 } from '../core/conversionDiagnostics';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../utils/exportPipeline';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export interface WarningsDebugPanelProps {
   bundle: ConversionDiagnosticBundle | null;
@@ -82,6 +83,8 @@ export function WarningsDebugPanel({
   const listRef = useRef<HTMLDivElement | null>(null);
   const idPrefix = variant === 'drawer' ? 'warningsDrawer' : 'warningsEmbedded';
   const viewportHeight = variant === 'drawer' ? 460 : 360;
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusTrap(panelRef, variant === 'drawer');
 
   useEffect(() => {
     lineIndexRef.current = null;
@@ -220,6 +223,7 @@ export function WarningsDebugPanel({
 
   return (
     <section
+      ref={panelRef}
       id={idPrefix}
       data-warnings-debug-panel
       data-unique-warnings={displayBundle.uniqueWarningCount}

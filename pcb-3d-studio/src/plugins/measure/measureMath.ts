@@ -275,3 +275,68 @@ export function findNearestClearances(
   out.sort((a, bItem) => a.clearanceXyMm - bItem.clearanceXyMm || a.centerDistMm - bItem.centerDistMm);
   return out.slice(0, limit);
 }
+
+export interface NetClearanceResult {
+  netA: string;
+  netB: string;
+  minXyMm: number;
+  min3dMm: number;
+  fromPin: string;
+  toPin: string;
+}
+
+/**
+ * Computes minimum XY and 3D pin-to-pin clearance between two named nets
+ * using `GeometryIndex` pin/feature bounding boxes.
+ */
+export function computeMinNetClearanceMm(
+  geometryIndex: GeometryIndex | null,
+  pins: readonly PinSummary[],
+  netA: string,
+  netB: string,
+): NetClearanceResult | null {
+  if (!geometryIndex || !netA || !netB || netA === netB) return null;
+  const keyA = netA.trim().toLowerCase();
+  const keyB = netB.trim().toLowerCase();
+  const boxesA: Array<{ label: string; box: SnapFeature['boxMm'] }> = [];
+  const boxesB: Array<{ label: string; box: SnapFeature['boxMm'] }> = [];
+
+  for (const p of pins) {
+    const netLower = (p.netName ?? '').trim().toLowerCase();
+    if (netLower !== keyA && netLower !== keyB) continue;
+    const raw = geometryIndex.getBox(p.id);
+    if (!raw) continue;
+    const mm = boxToBoardMmBounds(raw);
+    const box = {
+      minX: mm.min[0],
+      minY: mm.min[1],
+      maxX: mm.max[0],
+      maxY: mm.max[1],
+      minZ: mm.min[2],
+      maxZ: mm.max[2],
+    };
+    const label = `${p.refDes}.${p.number}`;
+    if (netLower === keyA) boxesA.push({ label, box });
+    else boxesB.push({ label, box });
+  }
+  if (boxesA.length === 0 || boxesB.length === 0) return null;
+
+  let best: NetClearanceResult | null = null;
+  for (const a of boxesA) {
+    for (const b of boxesB) {
+      const xy = boxToBoxDistXy(a.box, b.box);
+      const d3 = boxToBoxDist3d(a.box, b.box);
+      if (!best || xy < best.minXyMm || (xy === best.minXyMm && d3 < best.min3dMm)) {
+        best = {
+          netA,
+          netB,
+          minXyMm: xy,
+          min3dMm: d3,
+          fromPin: a.label,
+          toPin: b.label,
+        };
+      }
+    }
+  }
+  return best;
+}

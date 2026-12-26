@@ -683,7 +683,11 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
   if (input.drcReport) {
     const byRule = countBy(input.drcReport.violations.map((v) => v.rule))
       .map(({ label, count }) => ({ rule: label, count }));
-    drc = { violations: input.drcReport.violations.length, byRule };
+    const markers = input.drcReport.violations
+      .filter((v) => typeof v.xMm === 'number' && Number.isFinite(v.xMm) && typeof v.yMm === 'number' && Number.isFinite(v.yMm))
+      .slice(0, 150)
+      .map((v) => ({ xMm: v.xMm!, yMm: v.yMm!, severity: v.severity, rule: v.rule }));
+    drc = { violations: input.drcReport.violations.length, byRule, ...(markers.length ? { markers } : {}) };
   }
 
   /* ---- risks ---- */

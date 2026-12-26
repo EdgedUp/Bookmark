@@ -11,12 +11,6 @@ import {
 import { naturalCompare } from '../../core/boardData';
 import type { BomRow } from '../../core/pluginTypes';
 import { loadActiveProjectBom, saveActiveProjectBom } from '../../utils/activeBomHandoff';
-import { exportBomCsv, exportBomExcel } from './bomExport';
-import {
-  mergeExternalBomTable,
-  parseDelimitedText,
-  parseExternalBomFile,
-} from './bomExtractor';
 import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
 
 export interface BomCrossProbePanelProps {
@@ -116,6 +110,7 @@ export function BomCrossProbePanel({
 
   const handleExternalFile = async (file: File) => {
     try {
+      const { mergeExternalBomTable, parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
       const result = mergeExternalBomTable(bomRows, table);
       onMergeResult(result.rows, result.extraColumns, file.name);
@@ -129,6 +124,7 @@ export function BomCrossProbePanel({
 
   const handleTeamcenterFile = async (file: File) => {
     try {
+      const { parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
       const result = compareTeamcenterBom(bomRows, table);
       const tcColumns = new Set<string>(['Schematic PN', 'Official PN (Teamcenter)']);
@@ -146,12 +142,13 @@ export function BomCrossProbePanel({
     }
   };
 
-  const handlePullActiveBom = () => {
+  const handlePullActiveBom = async () => {
     const active = loadActiveProjectBom();
     if (!active) {
       onToast('No Active Project BOM found in localStorage (send one from DLA Finder or ECAD Studio first).');
       return;
     }
+    const { mergeExternalBomTable, parseDelimitedText } = await import('./bomExtractor');
     const table = parseDelimitedText(active.text);
     const result = mergeExternalBomTable(bomRows, table);
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
@@ -248,7 +245,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportCsvBtn"
           type="button"
-          onClick={() => exportBomCsv(filteredRows, externalColumns, boardName)}
+          onClick={() => { void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <Download className="h-3 w-3" /> CSV
@@ -256,7 +253,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportExcelBtn"
           type="button"
-          onClick={() => exportBomExcel(filteredRows, externalColumns, boardName)}
+          onClick={() => { void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <FileSpreadsheet className="h-3 w-3" /> Excel

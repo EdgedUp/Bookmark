@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMeasurement, formatDistance } from '../plugins/measure/measureMath';
+import { computeMeasurement, computeMinNetClearanceMm, formatDistance } from '../plugins/measure/measureMath';
 
 describe('measureMath', () => {
   it('computes 3D Euclidean distance, deltas, and AABB clearance', () => {
@@ -23,5 +23,22 @@ describe('measureMath', () => {
     const m = computeMeasurement('cmp/A', 'cmp/B', a, b, 't2');
     expect(m.clearance3dMm).toBe(0);
     expect(m.clearanceXyMm).toBe(0);
+  });
+
+  it('computes minimum pin-to-pin clearance between two nets', () => {
+    const byId = new Map([
+      ['pin/U1.1', { min: [0, 0, 0] as [number, number, number], max: [0.001, 0.001, 0.001] as [number, number, number], center: [0.0005, 0.0005, 0.0005] as [number, number, number] }],
+      ['pin/U2.1', { min: [0.004, 0, 0] as [number, number, number], max: [0.005, 0.001, 0.001] as [number, number, number], center: [0.0045, 0.0005, 0.0005] as [number, number, number] }],
+    ]);
+    const idx = { getBox: (id: string) => byId.get(id) ?? null } as unknown as Parameters<typeof computeMinNetClearanceMm>[0];
+    const pins = [
+      { id: 'pin/U1.1', number: '1', name: '1', componentId: 'comp/U1', refDes: 'U1', netId: 'net/HV', netName: 'HV' },
+      { id: 'pin/U2.1', number: '1', name: '1', componentId: 'comp/U2', refDes: 'U2', netId: 'net/GND', netName: 'GND' },
+    ];
+    const res = computeMinNetClearanceMm(idx, pins, 'HV', 'GND');
+    expect(res).not.toBeNull();
+    expect(res!.minXyMm).toBeCloseTo(3, 4);
+    expect(res!.fromPin).toBe('U1.1');
+    expect(res!.toPin).toBe('U2.1');
   });
 });

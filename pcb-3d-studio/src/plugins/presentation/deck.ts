@@ -20,7 +20,7 @@ import {
   type Slide,
   type SlideElement,
 } from './types';
-import { barChartSvg, densitySvg, graphSvg, outlineSvg, placeholderSvg, rethemeSvg, stackupSvg } from './visuals';
+import { barChartSvg, densitySvg, drcMapSvg, graphSvg, outlineSvg, placeholderSvg, rethemeSvg, stackupSvg } from './visuals';
 
 export const AUDIENCE_PRESETS: Record<AudiencePreset, { label: string; sections: string[] }> = {
   'design-review': {
@@ -624,10 +624,33 @@ function sectionPower(ctx: Ctx): void {
     ], 'Do not infer a power tree from absence; name the rails explicitly in review.');
     return;
   }
+  const powerCount = rails.filter((n) => n.classes.includes('power')).length;
+  const gndCount = rails.filter((n) => n.classes.includes('ground')).length;
+  const topRails = rails.slice(0, 12).map((n) => ({
+    label: ctx.red.net(n.name),
+    value: n.pinCount,
+    display: `${n.pinCount}p · ${n.viaCount ?? 0}v`,
+    color: n.classes.includes('ground') ? '#34d399' : '#f59e0b',
+  }));
+  addSlide(ctx, 'power', 'Power architecture overview', [
+    {
+      kind: 'metrics',
+      metrics: [
+        { label: 'Power rails', value: int(powerCount) },
+        { label: 'Ground nets', value: int(gndCount) },
+        { label: 'Top rail fanout', value: rails[0] ? int(rails[0].pinCount) : '0', sub: rails[0] ? ctx.red.net(rails[0].name) : '' },
+      ],
+    },
+    {
+      kind: 'svg',
+      svg: barChartSvg(topRails, ctx.theme, 'Top power & ground rails (pins · vias)'),
+      caption: 'Green = ground nets, Amber = power rails; verify stitching vias on high-fanout rails',
+    },
+  ], 'Walk each rail from primary input through series regulators/inductors/pass elements to loads and verify return-path stitching.');
   addTableSlides(ctx, 'power', 'Power & ground rails', NET_COLUMNS, rails.map((n) => netRow(ctx, n)), {
     numericCols: [1, 4, 5],
     lead: [bullets(ctx, [
-      `${rails.filter((n) => n.classes.includes('ground')).length} ground net(s), ${rails.filter((n) => n.classes.includes('power')).length} power rail(s) identified by name/connectivity.`,
+      `${gndCount} ground net(s), ${powerCount} power rail(s) identified by name/connectivity.`,
       'Via counts show layer stitching; a large rail with zero vias deserves a return-path question.',
       'Copper length is routed length, not plane area — plane coverage is in the stackup section (inferred).',
     ])],
@@ -656,6 +679,15 @@ function sectionReadiness(ctx: Ctx): void {
   }
   addSlide(ctx, 'readiness', 'Manufacturing readiness', elements,
     'Readiness here is file readiness: conformance, completeness, and DRC as exported. It does not replace fab DFM or assembly DFA.');
+  if (d.drc?.markers && d.drc.markers.length > 0 && d.bounds) {
+    addSlide(ctx, 'readiness', 'DRC / DFM spatial violation map', [
+      {
+        kind: 'svg',
+        svg: drcMapSvg(d, d.drc.markers, ctx.theme),
+        caption: `Spatial clustering of ${d.drc.markers.length} plotted DRC/DFM finding(s) on board outline`,
+      },
+    ], 'Inspect dense clusters (e.g. under BGAs or near board edges) for systemic rule vs. footprint issues.');
+  }
   if (conf && conf.topFindings.length > 0) {
     addSlide(ctx, 'readiness', 'Top conformance findings', [
       bullets(ctx, conf.topFindings),

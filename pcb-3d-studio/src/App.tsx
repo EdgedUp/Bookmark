@@ -18,6 +18,7 @@ import { useBoardLighting } from './hooks/useBoardLighting';
 import { useBareBoardView } from './hooks/useBareBoardView';
 import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
 import { useExportActions } from './hooks/useExportActions';
+import { useShareStateRestore } from './hooks/useShareStateRestore';
 import {
   loadPolarityOverrides,
   savePolarityOverrides,
@@ -264,6 +265,9 @@ const ComponentContextMenu = lazy(() =>
 );
 const SplitCompareOverlay = lazy(() =>
   import('./components/SplitCompareOverlay').then((m) => ({ default: m.SplitCompareOverlay })),
+);
+const DrcWidgets = lazy(() =>
+  import('./plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
 );
 
 function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
@@ -1200,80 +1204,26 @@ export default function App() {
     );
   }, [resolveLiveBox, state.activeTab, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, state.measureMode, state.pins]);
 
-  const applyShareStateIfPending = useCallback(
-    (viewer: BoardViewerElement) => {
-      const share = pendingShareStateRef.current;
-      const store = useViewerStore.getState();
-      if (!share) {
-        viewer.setAppearance(store.appearance);
-        if (store.explodeFactor > 0.001) viewer.setExplode(store.explodeFactor, false);
-        viewer.setSilkscreenLabelsVisible(store.silkscreenLabelsVisible);
-        return;
-      }
-      pendingShareStateRef.current = null;
-      if (share.appearance) {
-        const merged = { ...DEFAULT_APPEARANCE, ...share.appearance };
-        store.setAppearance(merged);
-        viewer.setAppearance(merged);
-      }
-      if (typeof share.explodeFactor === 'number') {
-        store.setExplodeFactor(share.explodeFactor);
-        viewer.setExplode(share.explodeFactor, false);
-      }
-      if (share.clippingPlane) {
-        store.setClippingPlane(share.clippingPlane);
-        viewer.setClippingPlane(share.clippingPlane);
-      }
-      if (typeof share.silkscreenLabelsVisible === 'boolean') {
-        store.setSilkscreenLabelsVisible(share.silkscreenLabelsVisible);
-        viewer.setSilkscreenLabelsVisible(share.silkscreenLabelsVisible);
-      }
-      if (typeof share.xray === 'boolean') {
-        store.setXray(share.xray);
-        viewer.setXray(share.xray);
-      }
-      if (share.lighting) {
-        handleChangeLighting(presetLighting(share.lighting));
-      }
-      if (share.polarityOverrides?.length) {
-        const next: PolarityOverridesMap = { ...polarityOverridesRef.current };
-        for (const k of share.polarityOverrides) next[k] = true;
-        polarityOverridesRef.current = next;
-        setPolarityOverrides(next);
-        savePolarityOverrides(next);
-      }
-      if (share.bareBoard) {
-        enableBareBoard(viewer);
-      }
-      if (share.visibleLayerIds?.length || share.hiddenLayerIds?.length) {
-        const layerIds = new Set(viewer.layers.map((l) => l.id));
-        for (const id of share.visibleLayerIds ?? []) {
-          if (layerIds.has(id)) viewer.setLayerVisible(id, true);
-        }
-        for (const id of share.hiddenLayerIds ?? []) {
-          if (layerIds.has(id)) viewer.setLayerVisible(id, false);
-        }
-        store.setLayers(viewer.layers);
-      }
-      if (share.highlightedNets?.length) {
-        const nets = useViewerStore.getState().nets;
-        for (const item of share.highlightedNets) {
-          const net = nets.find((n) => n.id === item.netId);
-          highlightNet(item.netId, net?.name ?? item.netId.replace(/^net\//, ''), item.color);
-        }
-      }
-      if (share.selectionId) {
-        selectAndFocus(share.selectionId, false);
-      }
-      if (share.activeTab) {
-        useViewerStore.getState().setActiveTab(share.activeTab);
-      }
-      if (share.camera) {
-        viewer.setCameraState(share.camera, false);
-      }
-    },
-    [highlightNet, selectAndFocus],
-  );
+  const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
+  const {
+    bareBoard,
+    reapplyBareBoard,
+    enableBareBoard,
+    disableBareBoard,
+    handleToggleBareBoard,
+  } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
+  bareBoardRef.current = bareBoard;
+  disableBareBoardRef.current = disableBareBoard;
+
+  const applyShareStateIfPending = useShareStateRestore({
+    pendingShareStateRef,
+    polarityOverridesRef,
+    setPolarityOverrides,
+    handleChangeLighting,
+    enableBareBoard,
+    highlightNet,
+    selectAndFocus,
+  });
 
   const loadInProgressRef = useRef(false);
   const loadIpcFile = useCallback(
@@ -1912,17 +1862,6 @@ export default function App() {
   const handleModelStatusEvent = useCallback((e: CustomEvent<ModelStatus>) => {
     useViewerStore.getState().setModelStatus(e.detail);
   }, []);
-
-  const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
-  const {
-    bareBoard,
-    reapplyBareBoard,
-    enableBareBoard,
-    disableBareBoard,
-    handleToggleBareBoard,
-  } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
-  bareBoardRef.current = bareBoard;
-  disableBareBoardRef.current = disableBareBoard;
 
   const handleFlipPolarity = useCallback((comp: ContextComponent, scope: 'component' | 'package' = 'package') => {
     const usePackageScope = scope === 'package' && Boolean(comp.packageName);
@@ -2941,6 +2880,19 @@ export default function App() {
                 activeMeasurement={state.activeMeasurement}
                 unit={state.measureUnit}
               />
+              {state.drcReport && state.drcReport.violations.length > 0 && (state.activeTab === 'drc' || state.drcActiveViolation !== null) && (
+                <Suspense fallback={null}>
+                  <DrcWidgets
+                    violations={state.drcReport.violations}
+                    visible
+                    activeViolationId={state.drcActiveViolation?.id ?? null}
+                    onSelectViolation={(v) => {
+                      useViewerStore.getState().setDrcActiveViolation(v);
+                      if (v.targetIds[0]) selectAndFocus(v.targetIds[0], true);
+                    }}
+                  />
+                </Suspense>
+              )}
             </BoardViewer>
           )}
 
@@ -3699,6 +3651,9 @@ export default function App() {
                     unit={state.measureUnit}
                     snapFilter={state.measureSnapFilter}
                     snapIndex={snapIndex}
+                    geometryIndex={state.geometryIndex}
+                    pins={state.pins}
+                    nets={state.nets}
                     startId={state.measureStartId}
                     endId={state.measureEndId}
                     hoveredId={state.hovered?.id ?? null}
@@ -3848,6 +3803,21 @@ export default function App() {
                     activeViolationId={state.drcActiveViolation?.id ?? null}
                     onRunChecks={handleRunDrc}
                     onSelectViolation={handleSelectDrcViolation}
+                    onCreateFinding={(v) => {
+                      setPendingFindingDraft({
+                        title: `DRC ${v.rule}: ${v.message.slice(0, 80)}`,
+                        description: `${v.message}${v.layerName ? ` (Layer: ${v.layerName})` : ''}${v.netName ? ` (Net: ${v.netName})` : ''}`,
+                        severity: v.severity,
+                        category: 'drc',
+                        evidence: v.targetIds.slice(0, 3).map((id) => ({
+                          kind: 'other',
+                          label: id,
+                          id,
+                        })),
+                      });
+                      useViewerStore.getState().setActiveTab('review');
+                      showToast('Drafted Review finding from DRC violation.');
+                    }}
                     onToast={showToast}
                   />
                 )}

@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import type { ClippingPlaneConfig, ExplodeLayerOffset, WorldBounds } from '@boardui/viewer';
 import { RotateCcw, Scissors, X } from 'lucide-react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export interface SectionPanelProps {
   open: boolean;
@@ -45,6 +47,8 @@ export function SectionPanel({
   onReset,
   onClose,
 }: SectionPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, open);
   if (!open) return null;
 
   const activeAxis: ClippingPlaneConfig['axis'] = clippingPlane?.axis ?? 'x';
@@ -75,6 +79,7 @@ export function SectionPanel({
 
   return (
     <div
+      ref={dialogRef}
       id="sectionPanel"
       role="dialog"
       data-camera-nav-ignore

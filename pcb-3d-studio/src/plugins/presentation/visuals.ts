@@ -470,3 +470,57 @@ export function barChartSvg(
   });
   return wrap(W, H, title, parts.join(''));
 }
+
+/* ------------------------------------------------------------------ drc map */
+
+export interface DrcMapMarker {
+  xMm: number;
+  yMm: number;
+  severity: 'error' | 'warning';
+  rule: string;
+}
+
+/** Plots DRC/DFM violation coordinates onto the board outline. */
+export function drcMapSvg(
+  data: Pick<PresentationData, 'outline' | 'bounds'>,
+  markers: readonly DrcMapMarker[],
+  theme?: DeckTheme | Partial<SvgPalette> | null,
+): string {
+  const p = resolvePalette(theme);
+  const title = 'DRC / DFM spatial violation map';
+  if (!data.bounds || markers.length === 0) {
+    return placeholderSvg(title, 'No spatial DRC violation coordinates', p);
+  }
+  const b = data.bounds;
+  const W = 900;
+  const H = 600;
+  const tr = fitTransformRect(b, 32, 22, W - 64, H - 64);
+  const x0 = tr.x(b.minX);
+  const x1 = tr.x(b.maxX);
+  const y0 = tr.y(b.maxY);
+  const y1 = tr.y(b.minY);
+  const parts: string[] = [];
+  if (data.outline.length >= 3) {
+    const pts = data.outline.map((pt) => `${n1(tr.x(pt.x))},${n1(tr.y(pt.y))}`).join(' ');
+    parts.push(`<polygon points="${pts}" fill="${p.panel}" fill-opacity="0.65" stroke="${p.line}" stroke-width="1.8"/>`);
+  } else {
+    parts.push(`<rect x="${n1(x0)}" y="${n1(y0)}" width="${n1(x1 - x0)}" height="${n1(y1 - y0)}" fill="${p.panel}" fill-opacity="0.65" stroke="${p.line}" stroke-width="1.8"/>`);
+  }
+  let errs = 0;
+  let warns = 0;
+  for (const m of markers.slice(0, 150)) {
+    const cx = tr.x(m.xMm);
+    const cy = tr.y(m.yMm);
+    const isErr = m.severity === 'error';
+    if (isErr) errs += 1;
+    else warns += 1;
+    const color = isErr ? p.danger : p.warn;
+    parts.push(
+      `<circle cx="${n1(cx)}" cy="${n1(cy)}" r="${isErr ? 6 : 4.5}" fill="${color}" fill-opacity="0.82" stroke="${p.bg}" stroke-width="1.2"><title>${esc(m.rule)} (${m.severity})</title></circle>`,
+    );
+  }
+  parts.push(
+    `<text x="32" y="${H - 14}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">Red = error (${errs}), Amber = warning (${warns}) · ${markers.length} plotted location(s)</text>`,
+  );
+  return wrap(W, H, title, parts.join(''));
+}

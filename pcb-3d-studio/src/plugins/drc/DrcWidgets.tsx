@@ -1,0 +1,63 @@
+import { Widget } from '@boardui/react';
+import { AlertTriangle } from 'lucide-react';
+import type { DrcViolation } from './drcEngine';
+
+export interface DrcWidgetsProps {
+  violations: readonly DrcViolation[];
+  visible: boolean;
+  activeViolationId: string | null;
+  onSelectViolation: (v: DrcViolation) => void;
+}
+
+/**
+ * Renders interactive 3D hotspot pins on `<board-viewer>` for DRC/DFM
+ * violations that have a resolved `targetIds[0]` (capped at 30 for speed).
+ */
+export function DrcWidgets({
+  violations,
+  visible,
+  activeViolationId,
+  onSelectViolation,
+}: DrcWidgetsProps) {
+  if (!visible || violations.length === 0) return null;
+  const pinned = violations.filter((v) => v.targetIds.length > 0).slice(0, 30);
+  if (pinned.length === 0) return null;
+
+  return (
+    <>
+      {pinned.map((v) => {
+        const isActive = v.id === activeViolationId;
+        const badgeCls =
+          v.severity === 'error'
+            ? 'border-rose-400/90 bg-rose-950/95 text-rose-100'
+            : 'border-amber-400/80 bg-amber-950/95 text-amber-100';
+        return (
+          <Widget
+            key={v.id}
+            target={v.targetIds[0]}
+            anchor="top"
+            offset={[0, -8]}
+            occlusion="fade"
+            className="pcb-widget-pin"
+          >
+            <button
+              type="button"
+              data-drc-widget={v.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectViolation(v);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold shadow-lg backdrop-blur transition-transform ${badgeCls} ${
+                isActive ? 'ring-2 ring-cyan-400 scale-110' : 'hover:scale-105'
+              }`}
+              title={`${v.rule}: ${v.message}`}
+            >
+              <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+              <span className="max-w-[90px] truncate">{v.rule}</span>
+            </button>
+          </Widget>
+        );
+      })}
+    </>
+  );
+}

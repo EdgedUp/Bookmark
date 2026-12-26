@@ -1,5 +1,5 @@
 import type { BomRow } from '../../core/pluginTypes';
-import { expandRefDesList } from './bomExtractor';
+import { expandRefDesList } from './bomUtils';
 
 export interface TeamcenterDelta {
   refDes: string;

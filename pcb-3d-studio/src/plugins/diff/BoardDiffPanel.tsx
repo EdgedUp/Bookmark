@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, GitCompare, Sparkles, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, GitCompare, Sparkles, Upload } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../../core/samples';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { serializeDiffReportCsv, type BoardDiffReport } from './boardDiffEngine';
@@ -33,6 +33,7 @@ export function BoardDiffPanel({
 }: BoardDiffPanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [diffIdx, setDiffIdx] = useState(0);
   const [selectedLayerIdx, setSelectedLayerIdx] = useState(0);
 
   useEffect(() => {
@@ -249,15 +250,50 @@ export function BoardDiffPanel({
 
             {report.bomDeltas.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  BOM Deltas ({report.bomDeltas.length})
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    BOM Deltas ({report.bomDeltas.length})
+                  </span>
+                  <div className="flex items-center gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (diffIdx - 1 + report.bomDeltas.length) % report.bomDeltas.length;
+                        setDiffIdx(next);
+                        onFocusRefDes(report.bomDeltas[next].refDes);
+                      }}
+                      className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:bg-slate-700"
+                      title="Previous diff component"
+                      aria-label="Previous diff component"
+                    >
+                      <ChevronLeft className="h-3 w-3" />
+                    </button>
+                    <span className="font-mono text-slate-400">
+                      {Math.min(diffIdx + 1, report.bomDeltas.length)}/{report.bomDeltas.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (diffIdx + 1) % report.bomDeltas.length;
+                        setDiffIdx(next);
+                        onFocusRefDes(report.bomDeltas[next].refDes);
+                      }}
+                      className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:bg-slate-700"
+                      title="Next diff component"
+                      aria-label="Next diff component"
+                    >
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
-                {report.bomDeltas.map((d) => (
+                {report.bomDeltas.map((d, i) => (
                   <button
                     key={`${d.status}:${d.refDes}`}
                     type="button"
-                    onClick={() => onFocusRefDes(d.refDes)}
+                    onClick={() => { setDiffIdx(i); onFocusRefDes(d.refDes); }}
                     className={`flex w-full items-start justify-between gap-2 rounded border px-2 py-1 text-left text-[10px] ${
+                      i === diffIdx ? 'ring-1 ring-cyan-400 ' : ''
+                    }${
                       d.status === 'added'
                         ? 'border-emerald-700/50 bg-emerald-950/20 text-emerald-200'
                         : d.status === 'removed'

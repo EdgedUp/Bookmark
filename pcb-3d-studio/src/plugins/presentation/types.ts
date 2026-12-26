@@ -83,7 +83,11 @@ export interface PresentationData {
     powerRails: NetInfo[];
   } | null;
   conformance: { errors: number; warnings: number; infos: number; vendor: string; completeness: Array<{ area: string; present: boolean; detail: string }>; topFindings: string[] } | null;
-  drc: { violations: number; byRule: Array<{ rule: string; count: number }> } | null;
+  drc: {
+    violations: number;
+    byRule: Array<{ rule: string; count: number }>;
+    markers?: Array<{ xMm: number; yMm: number; severity: 'error' | 'warning'; rule: string }>;
+  } | null;
   review: { readiness: number | null; openBySeverity: Array<{ severity: string; count: number }>; checklistPct: number | null; gate: string } | null;
   risks: string[];
   layerArtwork: Record<string, string>; // layer name -> svg

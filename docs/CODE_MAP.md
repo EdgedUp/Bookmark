@@ -382,10 +382,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4136 lines)
-- L315:App
-### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
-- L8:AboutModal
+### pcb-3d-studio/src/App.tsx (4106 lines)
+- L319:App
+### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
+- L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (461 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
@@ -400,14 +400,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:FileProtocolNotice
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
-### pcb-3d-studio/src/components/SectionPanel.tsx (247 lines)
-- L35:SectionPanel
+### pcb-3d-studio/src/components/SectionPanel.tsx (252 lines)
+- L37:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (529 lines)
 - L74:TopToolbar
-### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (425 lines)
-- L66:WarningsDebugPanel
+### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (429 lines)
+- L67:WarningsDebugPanel
 ### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
 - L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:getCachedConnectivityMemo, L92:setCachedConformanceReport, L101:getCachedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
@@ -461,6 +461,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L24:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
+### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
+- L26:useShareStateRestore
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (168 lines)
@@ -473,12 +475,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (144 lines)
 - L29:buildAssemblyGroups, L94:loadAssemblyState, L111:saveAssemblyState, L125:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (369 lines)
-- L35:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (366 lines)
+- L29:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (107 lines)
 - L22:exportBomCsv, L29:buildExcelSpreadsheetXml, L67:exportBomExcel, L73:serializeMeasurementsCsv
-### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (194 lines)
-- L5:parseDelimitedText, L58:expandRefDesList, L112:mergeExternalBomTable, L172:parseExternalBomFile, L185:collectAttributeColumns
+### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (163 lines)
+- L5:parseDelimitedText, L81:mergeExternalBomTable, L141:parseExternalBomFile, L154:collectAttributeColumns
+### pcb-3d-studio/src/plugins/bom/bomUtils.ts (38 lines)
+- L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2392 lines)
@@ -492,7 +496,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
 - L190:computeBoardDiff, L430:createSyntheticRevBXml, L540:serializeDiffReportCsv
-### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (326 lines)
+### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (362 lines)
 - L21:BoardDiffPanel
 ### pcb-3d-studio/src/plugins/diff/diff.worker.ts (49 lines)
 - (no top-level named functions/exports)
@@ -500,12 +504,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (568 lines)
 - L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L534:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (274 lines)
-- L25:DrcPanel
-### pcb-3d-studio/src/plugins/measure/measureMath.ts (278 lines)
-- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (370 lines)
-- L47:MeasurePanel
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (299 lines)
+- L26:DrcPanel
+### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (64 lines)
+- L16:DrcWidgets
+### pcb-3d-studio/src/plugins/measure/measureMath.ts (343 lines)
+- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L292:computeMinNetClearanceMm
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (444 lines)
+- L53:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
 ### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (273 lines)
@@ -574,10 +580,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/capture.ts (624 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
 - L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L309:computeContentCropRect, L481:captureBoardViews, L558:rasterizeSvg, L603:rasterizeDeckSvgs
-### pcb-3d-studio/src/plugins/presentation/data.ts (759 lines)
+### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L81:inferLayerFunction, L129:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (799 lines)
-- L25:AUDIENCE_PRESETS, L766:buildDeck
+### pcb-3d-studio/src/plugins/presentation/deck.ts (831 lines)
+- L25:AUDIENCE_PRESETS, L798:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1364 lines)
 - L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1076:deckToHtml, L1255:deckToMarkdown, L1292:deckAppendixJson, L1332:deckTablesCsv
 - L1352:presentationFileName
@@ -587,11 +593,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L428:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (138 lines)
 - L39:PresentationTabView
-### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
-- L17:DECK_THEMES, L93:SECTION_IDS, L98:SECTION_LABELS, L106:fmtMm, L110:fmtMmShort, L114:escapeHtml, L117:escapeXml
-### pcb-3d-studio/src/plugins/presentation/visuals.ts (473 lines)
+### pcb-3d-studio/src/plugins/presentation/types.ts (122 lines)
+- L17:DECK_THEMES, L97:SECTION_IDS, L102:SECTION_LABELS, L110:fmtMm, L114:fmtMmShort, L118:escapeHtml, L121:escapeXml
+### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
-- L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg
+- L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
 ### pcb-3d-studio/src/plugins/review/review.ts (2557 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
@@ -1092,10 +1098,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
 - L57: falls back to matching component package filename when no mapping rule matches
-### pcb-3d-studio/src/__tests__/measureMath.test.ts (28 lines, 3 cases)
+### pcb-3d-studio/src/__tests__/measureMath.test.ts (45 lines, 4 cases)
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
+- L28: computes minimum pin-to-pin clearance between two nets
 ### pcb-3d-studio/src/__tests__/modelVault.test.ts (481 lines, 27 cases)
 - L69: model vault
 - L70: hashes and dedupes by content id with aliases

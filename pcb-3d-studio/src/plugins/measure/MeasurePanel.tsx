@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Download, Magnet, Ruler, Trash2 } from 'lucide-react';
-import type { GeometryBox } from '../../core/geometryIndex';
+import { Download, Magnet, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
+import type { GeometryBox, GeometryIndex } from '../../core/geometryIndex';
+import type { NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { SpatialIndex } from '../../core/spatialIndex';
 import { serializeMeasurementsCsv } from '../bom/bomExport';
 import {
+  computeMinNetClearanceMm,
   findNearestClearances,
   formatDistance,
   type MeasureUnit,
   type MeasurementResult,
+  type NetClearanceResult,
   type SnapFeature,
   type SnapKind,
 } from './measureMath';
@@ -23,6 +26,9 @@ export interface MeasurePanelProps {
   savedMeasurements: MeasurementResult[];
   snapFilter: SnapKind;
   snapIndex: SpatialIndex<SnapFeature> | null;
+  geometryIndex?: GeometryIndex | null;
+  pins?: readonly PinSummary[];
+  nets?: readonly NetSummary[];
   resolveBox: (id: string) => GeometryBox | null;
   onToggleMode: () => void;
   onChangeUnit: (unit: MeasureUnit) => void;
@@ -55,6 +61,9 @@ export function MeasurePanel({
   savedMeasurements,
   snapFilter,
   snapIndex,
+  geometryIndex = null,
+  pins = [],
+  nets = [],
   resolveBox,
   onToggleMode,
   onChangeUnit,
@@ -71,6 +80,12 @@ export function MeasurePanel({
   const [thresholdMm, setThresholdMm] = useState(0.2);
   const [ptA, setPtA] = useState({ x: '0', y: '0' });
   const [ptB, setPtB] = useState({ x: '10', y: '0' });
+  const [netA, setNetA] = useState('');
+  const [netB, setNetB] = useState('');
+  const netClearance: NetClearanceResult | null = useMemo(() => {
+    if (!netA.trim() || !netB.trim()) return null;
+    return computeMinNetClearanceMm(geometryIndex, pins, netA, netB);
+  }, [geometryIndex, netA, netB, pins]);
   const pdx = (parseFloat(ptB.x) || 0) - (parseFloat(ptA.x) || 0);
   const pdy = (parseFloat(ptB.y) || 0) - (parseFloat(ptA.y) || 0);
   const pDist = Math.hypot(pdx, pdy);
@@ -364,6 +379,65 @@ export function MeasurePanel({
           ))}
         </div>
       </div>
+
+      {nets.length > 0 && (
+        <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Net-to-Net Min Clearance</span>
+          </div>
+          <datalist id="measure-net-options">
+            {nets.slice(0, 500).map((n) => (
+              <option key={n.id} value={n.name} />
+            ))}
+          </datalist>
+          <div className="grid grid-cols-2 gap-1.5">
+            <input
+              type="text"
+              value={netA}
+              onChange={(e) => setNetA(e.target.value)}
+              placeholder="Net A (e.g. +28V)"
+              list="measure-net-options"
+              aria-label="Net A for clearance"
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 placeholder-slate-500"
+            />
+            <input
+              type="text"
+              value={netB}
+              onChange={(e) => setNetB(e.target.value)}
+              placeholder="Net B (e.g. GND)"
+              list="measure-net-options"
+              aria-label="Net B for clearance"
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 placeholder-slate-500"
+            />
+          </div>
+          {netClearance ? (
+            <div className="rounded border border-emerald-700/40 bg-emerald-950/20 px-2 py-1.5 text-[11px] space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300">Min XY / 3D gap:</span>
+                <span className="font-mono font-semibold text-emerald-300">
+                  {formatDistance(netClearance.minXyMm, unit)} / {formatDistance(netClearance.min3dMm, unit)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>Closest pins: <span className="font-mono text-slate-200">{netClearance.fromPin} ↔ {netClearance.toPin}</span></span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetPointA(`pin/${netClearance.fromPin}`);
+                    onSetPointB(`pin/${netClearance.toPin}`);
+                  }}
+                  className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-900/70"
+                >
+                  Measure
+                </button>
+              </div>
+            </div>
+          ) : netA.trim() && netB.trim() ? (
+            <div className="text-[10px] text-slate-500">No pin bounding boxes found for that net pair.</div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
