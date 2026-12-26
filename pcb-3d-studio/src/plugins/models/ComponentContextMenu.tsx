@@ -187,6 +187,11 @@ export function ComponentContextMenu(p: Props) {
               {([0,1,2] as const).map((axis) => (
                 <input key={`${activeMapping.id}-${axis}-${activeMapping.transform.offsetMm[axis].toFixed(2)}`} type="number" step="0.1" defaultValue={activeMapping.transform.offsetMm[axis].toFixed(2)}
                   className="w-16 rounded border border-slate-600 bg-slate-800 px-1 py-0.5" aria-label={`Offset ${'XYZ'[axis]} mm`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   onBlur={(e) => {
                     const nextVal = Number(e.target.value);
                     if (!Number.isFinite(nextVal) || Math.abs(nextVal - activeMapping.transform.offsetMm[axis]) < 1e-6) return;

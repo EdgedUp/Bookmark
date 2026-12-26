@@ -3,6 +3,7 @@ import type { ModelStatus } from '@boardui/viewer';
 import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
 import { filterDiagnosticsConflictsOnly, type ModelDiagnosticSummary, type PackageDiagnosticGroup } from './modelDiagnostics';
 import { summarizePackageSpec } from './packageSpec';
+import { STEP_DETAIL_PRESETS, type StepDetailPreset } from './stepMesh';
 import {
   DEFAULT_VAULT_TRANSFORM,
   checkVaultHealth,
@@ -39,6 +40,8 @@ export interface RuntimeModelsPanelProps {
   localModelCount: number;
   localModelLabel: string | null;
   modelStatus: ModelStatus | null;
+  stepDetailPreset?: StepDetailPreset;
+  onChangeStepDetailPreset?: (preset: StepDetailPreset) => void;
   onToggleModelsShown: (on: boolean) => void;
   onToggleProceduralModels: (on: boolean) => void;
   onToggleSilkscreenLabels: (on: boolean) => void;
@@ -77,6 +80,8 @@ export function RuntimeModelsPanel({
   localModelCount,
   localModelLabel,
   modelStatus,
+  stepDetailPreset = 'balanced',
+  onChangeStepDetailPreset,
   onToggleModelsShown,
   onToggleProceduralModels,
   onToggleSilkscreenLabels,
@@ -300,6 +305,22 @@ export function RuntimeModelsPanel({
           <button type="button" id="vaultExportEmbeddedBtn" onClick={onExportVaultBundleWithBinaries} className="rounded border border-amber-700/60 bg-amber-950/40 px-2 py-1 text-[11px] text-amber-100">Export bundle + binaries…</button>
           <button type="button" id="vaultCleanupBtn" onClick={onCleanupVault} className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px]">Clean up vault</button>
         </div>
+        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300" htmlFor="stepDetailPreset">
+          <span>STEP tessellation detail</span>
+          <select
+            id="stepDetailPreset"
+            value={stepDetailPreset}
+            onChange={(e) => onChangeStepDetailPreset?.(e.target.value as StepDetailPreset)}
+            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-100"
+            title="Adaptive bounding-box ratio presets load complex mechanical STEP files much faster than Ultra (0.02 mm)."
+          >
+            {STEP_DETAIL_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id} title={preset.description}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <div id="vaultHealth" className="text-[11px] text-slate-400" aria-live="polite">
           {storageEstimate && <>Storage ≈ {formatVaultBytes(storageEstimate.estimatedBytes)}{storageEstimate.quotaBytes ? ` of ${formatVaultBytes(storageEstimate.quotaBytes)} quota` : ''}{storageEstimate.warning ? ` — ${storageEstimate.warning}` : ''}. </>}
           {vaultHealth && (vaultHealth.ok

@@ -15,10 +15,10 @@ import type { AutoFindingInput, EcoChangeInput } from './review';
 export interface AutoFindingSources {
   conformance?: ConformanceReport | null;
   drc?: DrcReport | null;
-  modelGroups?: PackageDiagnosticGroup[];
-  connectivityChecks?: IntegrityCheck[];
+  modelGroups?: readonly PackageDiagnosticGroup[];
+  connectivityChecks?: readonly IntegrityCheck[];
   stackup?: StackupSanitizationSummary | null;
-  bomRows?: BomRow[];
+  bomRows?: readonly BomRow[];
 }
 
 const MAX_PER_SOURCE = 200;

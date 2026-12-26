@@ -1837,10 +1837,16 @@ function idbGetBlob(db: IDBDatabase, id: string): Promise<ArrayBuffer | null> {
 // Session fallback keeps the vault usable when IndexedDB is unavailable.
 const sessionBlobs = new Map<string, ArrayBuffer>();
 let sessionSnapshot: VaultSnapshot = { models: [], mappings: [], storageAvailable: false, status: 'IndexedDB unavailable; session-only vault.' };
+let vaultHydrated = false;
 
 function commitSession(snapshot: VaultSnapshot): VaultSnapshot {
   sessionSnapshot = snapshot;
   return snapshot;
+}
+
+async function getAuthoritativeSnapshot(): Promise<VaultSnapshot> {
+  if (vaultHydrated) return sessionSnapshot;
+  return loadVaultSnapshot();
 }
 
 export async function loadVaultSnapshot(): Promise<VaultSnapshot> {
@@ -1882,6 +1888,7 @@ export async function loadVaultSnapshot(): Promise<VaultSnapshot> {
     if (!prev || m.updatedAt >= prev.updatedAt) byId.set(m.id, m);
   }
   snapshot.mappings = [...byId.values()];
+  vaultHydrated = true;
   return commitSession(snapshot);
 }
 
@@ -2022,24 +2029,57 @@ export async function importVaultFiles(
   return { snapshot, added, deduped, skipped, results };
 }
 
+/**
+ * Atomically deletes `deleteIds` and upserts `upsert` mappings in a single
+ * IndexedDB readwrite transaction, updating the in-memory authoritative cache.
+ */
+export async function replaceVaultMappings(
+  upsert: readonly VaultMapping[],
+  deleteIds: Iterable<string> = [],
+): Promise<VaultSnapshot> {
+  const current = await getAuthoritativeSnapshot();
+  const deletedSet = new Set(deleteIds);
+  const now = Date.now();
+  const valid = upsert.map((m) => ({ ...normalizeVaultMapping(m), updatedAt: now }));
+  const replacedSet = new Set(valid.map((m) => m.id));
+  const next = [
+    ...current.mappings.filter((m) => !deletedSet.has(m.id) && !replacedSet.has(m.id)),
+    ...valid,
+  ];
+  const db = await openDb();
+  if (db) {
+    try {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction('mappings', 'readwrite');
+          const store = tx.objectStore('mappings');
+          for (const id of deletedSet) store.delete(id);
+          for (const mapping of valid) store.put(mapping);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    } finally {
+      db.close();
+    }
+  }
+  return commitSession({
+    ...current,
+    mappings: next,
+    storageAvailable: Boolean(db),
+    status: db ? 'Mapping saved to IndexedDB vault.' : 'Mapping saved for this session only.',
+  });
+}
+
 export async function saveVaultMapping(mapping: VaultMapping): Promise<VaultSnapshot> {
-  return saveVaultMappings([mapping]);
+  return replaceVaultMappings([mapping]);
 }
 /** Bulk upsert mappings (clone/accept/apply-to-package flows save through here). */
 export async function saveVaultMappings(mappings: readonly VaultMapping[]): Promise<VaultSnapshot> {
-  const current = await loadVaultSnapshot();
-  const valid = mappings.map((m) => ({ ...normalizeVaultMapping(m), updatedAt: Date.now() }));
-  const replaced = new Set(valid.map((m) => m.id));
-  const next = [...current.mappings.filter((m) => !replaced.has(m.id)), ...valid];
-  const db = await openDb();
-  if (db) {
-    for (const mapping of valid) await idbPut(db, 'mappings', mapping);
-    db.close();
-  }
-  return commitSession({
-    ...current, mappings: next, storageAvailable: Boolean(db),
-    status: db ? 'Mapping saved to IndexedDB vault.' : 'Mapping saved for this session only.',
-  });
+  return replaceVaultMappings(mappings);
 }
 
 export async function deleteVaultMapping(mappingId: string): Promise<VaultSnapshot> {
@@ -2047,11 +2087,25 @@ export async function deleteVaultMapping(mappingId: string): Promise<VaultSnapsh
 }
 export async function bulkDeleteVaultMappings(mappingIds: Iterable<string>): Promise<VaultSnapshot> {
   const ids = new Set(mappingIds);
-  const current = await loadVaultSnapshot();
+  const current = await getAuthoritativeSnapshot();
   const db = await openDb();
   if (db) {
-    for (const id of ids) await idbDelete(db, 'mappings', id);
-    db.close();
+    try {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction('mappings', 'readwrite');
+          const store = tx.objectStore('mappings');
+          for (const id of ids) store.delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    } finally {
+      db.close();
+    }
   }
   return commitSession({
     ...current,
@@ -2068,7 +2122,7 @@ export async function deleteVaultModel(modelId: string): Promise<VaultSnapshot> 
 /** Bulk delete models, their blobs, and every mapping pointing at them. */
 export async function bulkDeleteVaultModels(modelIds: Iterable<string>): Promise<VaultSnapshot> {
   const ids = new Set(modelIds);
-  const current = await loadVaultSnapshot();
+  const current = await getAuthoritativeSnapshot();
   const db = await openDb();
   if (db) {
     for (const id of ids) {
@@ -2092,7 +2146,7 @@ export async function bulkDeleteVaultModels(modelIds: Iterable<string>): Promise
 
 /** Persisted rename/tags/notes update. Throws when the model is not in the vault. */
 export async function updateVaultModel(modelId: string, patch: VaultModelPatch): Promise<VaultSnapshot> {
-  const current = await loadVaultSnapshot();
+  const current = await getAuthoritativeSnapshot();
   const existing = current.models.find((m) => m.id === modelId);
   if (!existing) throw new Error(`Vault model ${modelId} not found.`);
   const updated = applyVaultModelPatch(existing, patch);
@@ -2117,17 +2171,17 @@ export function setVaultModelNotes(modelId: string, notes: string): Promise<Vaul
 
 /** Persisted enable/disable for one mapping. Throws when unknown. */
 export async function updateVaultMappingEnabled(mappingId: string, enabled: boolean): Promise<VaultSnapshot> {
-  const current = await loadVaultSnapshot();
+  const current = await getAuthoritativeSnapshot();
   const existing = current.mappings.find((m) => m.id === mappingId);
   if (!existing) throw new Error(`Vault mapping ${mappingId} not found.`);
-  return saveVaultMappings([withVaultMappingEnabled(existing, enabled)]);
+  return replaceVaultMappings([withVaultMappingEnabled(existing, enabled)]);
 }
 export async function bulkSetVaultMappingsEnabled(
   mappingIds: Iterable<string>, enabled: boolean,
 ): Promise<VaultSnapshot> {
   const ids = new Set(mappingIds);
-  const current = await loadVaultSnapshot();
-  return saveVaultMappings(
+  const current = await getAuthoritativeSnapshot();
+  return replaceVaultMappings(
     current.mappings.filter((m) => ids.has(m.id)).map((m) => withVaultMappingEnabled(m, enabled)));
 }
 
@@ -2365,25 +2419,124 @@ export function rejectUnresolvedSuggestion(
   return { decision, decisions };
 }
 
+export interface VaultComponentCandidate {
+  id: string;
+  refDes: string;
+  partNumber: string;
+  packageName: string;
+}
+
+function transformsEqual(a: VaultTransform | undefined, b: VaultTransform | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.scale === b.scale &&
+    a.pinOneCorner === b.pinOneCorner &&
+    a.offsetMm[0] === b.offsetMm[0] &&
+    a.offsetMm[1] === b.offsetMm[1] &&
+    a.offsetMm[2] === b.offsetMm[2] &&
+    a.rotationDeg[0] === b.rotationDeg[0] &&
+    a.rotationDeg[1] === b.rotationDeg[1] &&
+    a.rotationDeg[2] === b.rotationDeg[2]
+  );
+}
+
+/**
+ * Pure helper: returns component IDs that match a given mapping's scope/match
+ * rule (respecting boardSha256 when scoped to a board).
+ */
+export function findComponentsMatchingMapping(
+  rows: readonly VaultComponentCandidate[],
+  mapping: VaultMapping,
+  specById?: ReadonlyMap<string, PackageSpec>,
+  boardSha256?: string,
+): string[] {
+  const normalized = normalizeVaultMapping(mapping);
+  const key = normalizeVaultKey(normalized.match);
+  if (!key) return [];
+  if (normalized.boardSha256 && boardSha256 && normalized.boardSha256 !== boardSha256) return [];
+  const matched: string[] = [];
+  for (const row of rows) {
+    const spec = specById?.get(row.id);
+    if (normalized.scope === 'component') {
+      if (normalizeVaultKey(row.refDes) === key || normalizeVaultKey(row.id) === key) matched.push(row.id);
+    } else if (normalized.scope === 'part') {
+      if (row.partNumber && normalizeVaultKey(row.partNumber) === key) matched.push(row.id);
+    } else if (normalized.scope === 'package') {
+      if (row.packageName && normalizeVaultKey(row.packageName) === key) matched.push(row.id);
+    } else if (normalized.scope === 'manual') {
+      if (
+        (row.packageName && normalizeVaultKey(row.packageName) === key) ||
+        (row.partNumber && normalizeVaultKey(row.partNumber) === key)
+      ) {
+        matched.push(row.id);
+      }
+    } else if (normalized.scope === 'family' && spec) {
+      if (
+        normalizeVaultKey(packageSpecKey(spec)) === key ||
+        normalizeVaultKey(spec.family) === key
+      ) {
+        matched.push(row.id);
+      }
+    }
+  }
+  return matched;
+}
+
+/**
+ * Pure helper: returns every component ID whose winning mapping id, modelId,
+ * or transform changed between `prevMappings` and `nextMappings`.
+ */
+export function findComponentsAffectedByMappingChange(
+  rows: readonly VaultComponentCandidate[],
+  prevMappings: readonly VaultMapping[],
+  nextMappings: readonly VaultMapping[],
+  specById: ReadonlyMap<string, PackageSpec>,
+  boardSha256?: string,
+): string[] {
+  const affected: string[] = [];
+  for (const row of rows) {
+    const comp = { id: row.id, refDes: row.refDes, part: row.partNumber, package: row.packageName };
+    const spec = specById.get(row.id);
+    const prev = resolveVaultMapping(comp, spec, prevMappings, boardSha256);
+    const next = resolveVaultMapping(comp, spec, nextMappings, boardSha256);
+    if (prev?.id !== next?.id || prev?.modelId !== next?.modelId || !transformsEqual(prev?.transform, next?.transform)) {
+      affected.push(row.id);
+    }
+  }
+  return affected;
+}
+
 export function createVaultModelSource(options: {
   snapshot: VaultSnapshot;
+  getSnapshot?: () => VaultSnapshot;
   specById: ReadonlyMap<string, PackageSpec>;
   boardSha256?: string;
   loadBytes?: (modelId: string) => Promise<ArrayBuffer | null>;
 }): ModelSource {
-  const modelsById = new Map(options.snapshot.models.map((m) => [m.id, m]));
+  const modelMapCache = new WeakMap<VaultSnapshot, Map<string, VaultModelMeta>>();
+  const getModelsById = (snap: VaultSnapshot) => {
+    let map = modelMapCache.get(snap);
+    if (!map) {
+      map = new Map(snap.models.map((m) => [m.id, m]));
+      modelMapCache.set(snap, map);
+    }
+    return map;
+  };
   const loadCache = new Map<string, Promise<ArrayBuffer | null>>();
   const loadBytes = options.loadBytes ?? loadVaultModelBytes;
   return {
     name: 'Local Model Vault (IndexedDB)',
     async resolve(component) {
-      const mapping = resolveVaultMapping(component, options.specById.get(component.id), options.snapshot.mappings, options.boardSha256);
+      const snap = options.getSnapshot ? options.getSnapshot() : options.snapshot;
+      const mapping = resolveVaultMapping(component, options.specById.get(component.id), snap.mappings, options.boardSha256);
       if (!mapping) return null;
-      const model = modelsById.get(mapping.modelId);
+      const model = getModelsById(snap).get(mapping.modelId);
       if (!model) return null;
       return {
         key: `vault:${model.id}:${model.format}`,
         format: model.format,
+        immutable: true,
         transform: vaultTransformToModelTransform(mapping.transform),
         load: async () => {
           let pending = loadCache.get(model.id);

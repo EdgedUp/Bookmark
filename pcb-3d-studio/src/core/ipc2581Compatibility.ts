@@ -39,43 +39,24 @@ interface PackageInfo {
   pins: PackagePin[];
 }
 
+import { parseIpcUnit, unitFactorMm } from './ipcUnits';
+import {
+  computeIgnoredRanges as ignoredRanges,
+  escapeXmlAttribute,
+  isOffsetIgnored as isIgnored,
+  scanXmlAttrs,
+} from './ipcXmlScanner';
+
 const TAG_PATTERN = /<\/?(Package|Pin|Component|PinRef)\b[^>]*>/gi;
-const ATTR_PATTERN = /([A-Za-z_:][\w:.-]*)\s*=\s*(["'])(.*?)\2/g;
-
-function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-}
-
-function escapeXmlAttribute(value: string, quote: string): string {
-  const escaped = value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  return quote === "'"
-    ? escaped.replace(/'/g, '&apos;')
-    : escaped.replace(/"/g, '&quot;');
-}
 
 function parseAttrs(tagText: string): Attr[] {
-  const attrs: Attr[] = [];
-  ATTR_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = ATTR_PATTERN.exec(tagText)) !== null) {
-    const value = match[3];
-    const eqIdx = match[0].indexOf('=');
-    const qIdx = match[0].indexOf(match[2], eqIdx + 1);
-    const valueStart = match.index + qIdx + 1;
-    attrs.push({
-      name: match[1],
-      value: decodeXmlEntities(value),
-      nameStart: match.index,
-      valueStart,
-      valueEnd: valueStart + value.length,
-    });
-  }
-  return attrs;
+  return scanXmlAttrs(tagText).map((attr) => ({
+    name: attr.name,
+    value: attr.value,
+    nameStart: attr.nameStart,
+    valueStart: attr.valueStart,
+    valueEnd: attr.valueEnd,
+  }));
 }
 
 function attrByName(attrs: readonly Attr[], name: string): Attr | null {
@@ -84,27 +65,6 @@ function attrByName(attrs: readonly Attr[], name: string): Attr | null {
 
 function attrByLowerName(attrs: readonly Attr[], lowerName: string): Attr | null {
   return attrs.find((attr) => attr.name.toLowerCase() === lowerName) ?? null;
-}
-
-/** Ranges whose contents are text, not markup: comments, CDATA and PIs. */
-function ignoredRanges(xml: string): Array<[number, number]> {
-  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) return [];
-  const ranges: Array<[number, number]> = [];
-  const pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    ranges.push([match.index, match.index + match[0].length]);
-  }
-  return ranges;
-}
-
-function isIgnored(offset: number, ranges: readonly [number, number][]): boolean {
-  // Ranges are in document order and tag offsets increase monotonically.
-  for (const [start, end] of ranges) {
-    if (offset < start) return false;
-    if (offset < end) return true;
-  }
-  return false;
 }
 
 /**
@@ -162,9 +122,16 @@ function replaceAttrValuePreservingLength(tagText: string, attr: Attr, value: st
  */
 export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins?: boolean }
 
-const UNIT_MM: Record<string, number> = { MM: 1, MILLIMETER: 1, INCH: 25.4, MIL: 0.0254, MICRON: 0.001, UM: 0.001, CM: 10, M: 1000 };
 function unitMm(u: string | undefined, fallback: number): number {
-  return UNIT_MM[(u || '').toUpperCase()] ?? fallback;
+  const upper = (u || '').trim().toUpperCase();
+  if (upper === 'CM') return 10;
+  if (upper === 'M') return 1000;
+  if (!upper) return fallback;
+  const parsed = parseIpcUnit(upper, 'MILLIMETER');
+  if (parsed === 'MILLIMETER' && upper !== 'MM' && upper !== 'MILLIMETER' && upper !== 'MILLIMETRE') {
+    return fallback;
+  }
+  return unitFactorMm(parsed);
 }
 
 /**

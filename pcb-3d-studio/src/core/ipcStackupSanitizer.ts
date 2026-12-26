@@ -1,79 +1,33 @@
-import type { IpcUnit } from './ipcStackupParser';
+import {
+  mmToUnit,
+  parseIpcNumber as parseNumber,
+  parseIpcUnit as parseUnit,
+  unitToMm,
+  type IpcUnit,
+} from './ipcUnits';
+import {
+  computeIgnoredRanges as ignoredRanges,
+  isOffsetIgnored as isIgnored,
+  scanXmlAttrs,
+} from './ipcXmlScanner';
+import type {
+  StackupDiagnosticLayer,
+  StackupSanitizationIssue,
+  StackupSanitizationIssueCode,
+  StackupSanitizationResult,
+  StackupSanitizationSummary,
+  StackupScaleCandidate,
+} from './ipcStackupSanitizerTypes';
 
-export type StackupSanitizationIssueCode =
-  | 'dielectric-function-normalized'
-  | 'misclassified-dielectric'
-  | 'thickness-unit-rescaled'
-  | 'copper-thickness-rescaled'
-  | 'thickness-proportionally-rescaled'
-  | 'missing-dielectric-thickness-filled'
-  | 'no-dielectric-layers'
-  | 'dielectric-layers-synthesized';
-
-export interface StackupSanitizationIssue {
-  code: StackupSanitizationIssueCode;
-  message: string;
-  layerName?: string;
-}
-
-export interface StackupDiagnosticLayer {
-  index: number;
-  layerName: string;
-  layerFunction: string;
-  finalFunction: string;
-  side: string;
-  sequence: number | null;
-  rawThickness: number | null;
-  rawThicknessMm: number | null;
-  repairedThicknessMm: number | null;
-  materialType: string;
-  materialCategory: string;
-  specRefs: string[];
-  featureCount: number | null;
-  duplicateCount: number;
-  groupDepth: number;
-}
-
-export interface StackupScaleCandidate {
-  label: string;
-  scale: number;
-  totalThicknessMm: number | null;
-  medianCopperMm: number | null;
-  plausible: boolean;
-}
-
-export interface StackupSanitizationSummary {
-  repaired: boolean;
-  issues: StackupSanitizationIssue[];
-  unit: IpcUnit;
-  layerCount: number;
-  copperLayerCount: number;
-  dielectricLayerCount: number;
-  stackupEntryCount: number;
-  uniqueStackupLayerCount: number;
-  duplicateStackupEntryCount: number;
-  functionCounts: Record<string, number>;
-  overallRawThickness: number | null;
-  rawTotalThickness: number | null;
-  rawTotalThicknessMm: number | null;
-  repairedTotalThicknessMm: number | null;
-  overallThicknessMm: number | null;
-  rawToOverallRatio: number | null;
-  medianCopperRawThickness: number | null;
-  medianCopperThicknessMm: number | null;
-  medianDielectricThicknessMm: number | null;
-  appliedScale: number | null;
-  appliedScaleReason: string | null;
-  scaleCandidates: StackupScaleCandidate[];
-  synthesizedDielectricCount: number;
-  synthesizedDielectricThicknessMm: number | null;
-  diagnosticLayers: StackupDiagnosticLayer[];
-  diagnosticsText: string;
-}
-
-export interface StackupSanitizationResult extends StackupSanitizationSummary {
-  xml: string;
-}
+export { summarizeStackupSanitization } from './ipcStackupSanitizerTypes';
+export type {
+  StackupDiagnosticLayer,
+  StackupSanitizationIssue,
+  StackupSanitizationIssueCode,
+  StackupSanitizationResult,
+  StackupSanitizationSummary,
+  StackupScaleCandidate,
+};
 
 interface Attr {
   name: string;
@@ -130,74 +84,17 @@ const PREPREG_HINT = /prepreg|bond\s*ply|bondply|dielpreg/i;
 const COPPER_FEATURE_TAG =
   /<(?:Pad|Line|Arc|Polyline|Polygon|Rect|Circle|Oval|Contour|Fill|Trace|Via|Hole|Slot|Text)\b/i;
 
-function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-}
-
 function parseAttrs(tagText: string, tagStart: number): Attr[] {
-  const attrs: Attr[] = [];
-  const pattern = /([A-Za-z_:][\w:.-]*)\s*=\s*(["'])(.*?)\2/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(tagText)) !== null) {
-    const value = match[3];
-    const eqIdx = match[0].indexOf('=');
-    const qIdx = match[0].indexOf(match[2], eqIdx + 1);
-    const localValueStart = match.index + qIdx + 1;
-    attrs.push({
-      name: match[1],
-      value: decodeXmlEntities(value),
-      valueStart: tagStart + localValueStart,
-      valueEnd: tagStart + localValueStart + value.length,
-    });
-  }
-  return attrs;
+  return scanXmlAttrs(tagText, tagStart).map((attr) => ({
+    name: attr.name,
+    value: attr.value,
+    valueStart: attr.valueStart,
+    valueEnd: attr.valueEnd,
+  }));
 }
 
 function attrByName(attrs: readonly Attr[], name: string): Attr | null {
   return attrs.find((attr) => attr.name === name) ?? null;
-}
-
-function parseNumber(value: string | undefined): number | null {
-  if (value === undefined || value.trim() === '') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function parseUnit(raw: string | undefined): IpcUnit {
-  const unit = (raw ?? 'MILLIMETER').trim().toUpperCase();
-  if (unit === 'INCH' || unit === 'MICRON' || unit === 'MIL') return unit;
-  return 'MILLIMETER';
-}
-
-function unitToMm(value: number, unit: IpcUnit): number {
-  switch (unit) {
-    case 'INCH':
-      return value * 25.4;
-    case 'MIL':
-      return value * 0.0254;
-    case 'MICRON':
-      return value / 1000;
-    default:
-      return value;
-  }
-}
-
-function mmToUnit(valueMm: number, unit: IpcUnit): number {
-  switch (unit) {
-    case 'INCH':
-      return valueMm / 25.4;
-    case 'MIL':
-      return valueMm / 0.0254;
-    case 'MICRON':
-      return valueMm * 1000;
-    default:
-      return valueMm;
-  }
 }
 
 function formatNumber(value: number): string {
@@ -211,25 +108,6 @@ function median(values: readonly number[]): number | null {
   if (sorted.length === 0) return null;
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
-
-function ignoredRanges(xml: string): Array<[number, number]> {
-  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) return [];
-  const ranges: Array<[number, number]> = [];
-  const pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    ranges.push([match.index, match.index + match[0].length]);
-  }
-  return ranges;
-}
-
-function isIgnored(offset: number, ranges: readonly [number, number][]): boolean {
-  for (const [start, end] of ranges) {
-    if (offset < start) return false;
-    if (offset < end) return true;
-  }
-  return false;
 }
 
 function findBlockEnd(xml: string, tagName: string, openStart: number, openEnd: number): number {
@@ -915,7 +793,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     (entry) => currentThicknessMm(entry) === null,
   );
   if (
-    copperEntries.length >= 4 &&
+    copperEntries.length >= 2 &&
     overallPlausible &&
     unknownDielectrics.length > 0
   ) {
@@ -1116,11 +994,4 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     diagnosticsText: buildDiagnosticsText(xml, summaryWithoutDiagnostics),
     xml: applyEdits(xml, edits),
   };
-}
-
-export function summarizeStackupSanitization(
-  result: StackupSanitizationResult,
-): StackupSanitizationSummary {
-  const { xml: _xml, ...summary } = result;
-  return summary;
 }

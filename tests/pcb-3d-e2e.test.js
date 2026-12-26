@@ -313,6 +313,50 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
     await waitFor(`document.getElementById('verifierConflictsOnly').checked === true`, 5000);
     await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
+    assert.equal(await evalJs(`Boolean(document.getElementById('stepDetailPreset'))`), true, 'missing #stepDetailPreset');
+    assert.equal(await evalJs(`document.getElementById('stepDetailPreset').value`), 'balanced');
+    const fastModelProbe = await evalJs(`(async () => {
+      const viewer = document.querySelector('board-viewer');
+      const ids = viewer.ids('component');
+      let targetId = null;
+      let before = null;
+      let after = null;
+      let transformMs = -1;
+      for (const id of ids) {
+        const b0 = viewer.getElementBounds(id);
+        if (!b0) continue;
+        const t0 = performance.now();
+        const ok = viewer.updateComponentModelTransform([id], { offsetMm: [1.5, 0, -2.5], rotationDeg: [0, 90, 0], scale: 1 });
+        if (ok) {
+          transformMs = performance.now() - t0;
+          targetId = id;
+          before = b0;
+          after = viewer.getElementBounds(id);
+          viewer.updateComponentModelTransform([id], { offsetMm: [0, 0, 0], rotationDeg: [0, 0, 0], scale: 1 });
+          break;
+        }
+      }
+      if (!targetId) return { targetId: null };
+      const refresh = await viewer.refreshComponentModels([targetId]);
+      return { targetId, before, after, transformMs, refresh };
+    })()`);
+    assert.ok(fastModelProbe.targetId, 'Expected at least one mounted runtime model for fast transform probe');
+    assert.ok(fastModelProbe.transformMs >= 0 && fastModelProbe.transformMs < 250, `Expected in-place transform < 250ms, got ${fastModelProbe.transformMs}`);
+    assert.ok(fastModelProbe.before && fastModelProbe.after, 'Expected element bounds before and after transform');
+    const minDelta = Math.hypot(
+      fastModelProbe.after.min[0] - fastModelProbe.before.min[0],
+      fastModelProbe.after.min[1] - fastModelProbe.before.min[1],
+      fastModelProbe.after.min[2] - fastModelProbe.before.min[2],
+    );
+    const maxDelta = Math.hypot(
+      fastModelProbe.after.max[0] - fastModelProbe.before.max[0],
+      fastModelProbe.after.max[1] - fastModelProbe.before.max[1],
+      fastModelProbe.after.max[2] - fastModelProbe.before.max[2],
+    );
+    assert.ok(Math.max(minDelta, maxDelta) > 0.0005, `Expected bounds to shift after transform, deltas min=${minDelta} max=${maxDelta}`);
+    assert.equal(fastModelProbe.refresh.updated, 1);
+    assert.equal(fastModelProbe.refresh.failed, 0);
+    assert.ok(fastModelProbe.refresh.loaded >= 1, `Expected refresh loaded >= 1, got ${JSON.stringify(fastModelProbe.refresh)}`);
     await evalJs(`document.getElementById('pcbTab-conformance').click()`);
     await waitFor(`Boolean(document.getElementById('conformancePanel'))`, 10000);
     const conformanceText = await evalJs(`document.getElementById('conformancePanel').textContent`);

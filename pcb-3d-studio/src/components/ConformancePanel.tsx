@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { getCachedConformanceReport } from '../core/analysisCache';
 import {
-  analyzeIpc2581Conformance,
   applyConformanceRepairs,
   conformanceExportFileNames,
   filterConformanceFindings,
@@ -28,8 +28,8 @@ const severityClass = (s: ConformanceSeverity) =>
 
 export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, onToast }: ConformancePanelProps) {
   const report = useMemo(
-    () => (rawOriginalXmlText ? analyzeIpc2581Conformance(rawOriginalXmlText) : null),
-    [rawOriginalXmlText],
+    () => getCachedConformanceReport(boardName || 'no-board', rawOriginalXmlText),
+    [boardName, rawOriginalXmlText],
   );
   const [selectedFindings, setSelectedFindings] = useState<Set<string>>(new Set());
   const [undoStack, setUndoStack] = useState<Array<Set<string>>>([]);

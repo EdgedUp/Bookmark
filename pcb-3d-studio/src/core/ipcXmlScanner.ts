@@ -1,0 +1,329 @@
+/**
+ * Shared comment-, CDATA-, quote-, and namespace-safe XML scanner for IPC-2581.
+ * Pure string scanning with zero DOMParser / innerHTML dependencies so every
+ * core parser works identically on main thread, Web Workers, and Node/Vitest.
+ */
+
+export interface XmlAttr {
+  /** Raw attribute name as written in source (e.g. `ipc:name`). */
+  name: string;
+  /** Local attribute name with any namespace prefix stripped. */
+  localName: string;
+  /** Decoded attribute value. */
+  value: string;
+  /** Raw attribute value offset (start) in the document or scanned slice. */
+  nameStart: number;
+  valueStart: number;
+  valueEnd: number;
+  quote: '"' | "'";
+}
+
+export interface XmlTagToken {
+  isClose: boolean;
+  selfClosing: boolean;
+  /** Raw tag name including optional namespace prefix. */
+  name: string;
+  /** Local tag name with namespace prefix stripped. */
+  localName: string;
+  /** Start offset of `<` in the document. */
+  start: number;
+  /** Exclusive end offset just after `>`. */
+  end: number;
+  /** Full tag source slice `<...>`. */
+  tagText: string;
+  /** Inner attribute slice after tag name and before `>` or `/>`. */
+  rawAttrs: string;
+  /** Offset of `rawAttrs` within the document. */
+  rawAttrsStart: number;
+}
+
+const NAMED_ENTITIES: Record<string, string> = {
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  amp: '&',
+};
+
+/** Decodes XML named entities and decimal/hex numeric character references. */
+export function decodeXmlEntities(value: string): string {
+  if (!value.includes('&')) return value;
+  return value.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (full, body: string) => {
+    if (body.startsWith('#x') || body.startsWith('#X')) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    if (body.startsWith('#')) {
+      const code = Number.parseInt(body.slice(1), 10);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    return NAMED_ENTITIES[body] ?? full;
+  });
+}
+
+/** Escapes an attribute value for safe insertion inside the given quote character. */
+export function escapeXmlAttribute(value: string, quote: '"' | "'" | string = '"'): string {
+  const escaped = value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return quote === "'"
+    ? escaped.replace(/'/g, '&apos;')
+    : escaped.replace(/"/g, '&quot;');
+}
+
+/** Strips an optional XML namespace prefix (`ipc:Layer` -> `Layer`). */
+export function stripXmlPrefix(name: string): string {
+  const colon = name.indexOf(':');
+  return colon >= 0 ? name.slice(colon + 1) : name;
+}
+
+/**
+ * Computes sorted, non-overlapping `[start, end)` ranges for XML comments,
+ * CDATA sections, and processing instructions.
+ */
+export function computeIgnoredRanges(xml: string): Array<[number, number]> {
+  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) {
+    return [];
+  }
+  const ranges: Array<[number, number]> = [];
+  const len = xml.length;
+  let i = 0;
+  while (i < len) {
+    const next = xml.indexOf('<', i);
+    if (next < 0) break;
+    const c1 = xml.charCodeAt(next + 1);
+    if (c1 === 33) {
+      // '!'
+      if (xml.startsWith('<!--', next)) {
+        const end = xml.indexOf('-->', next + 4);
+        const stop = end < 0 ? len : end + 3;
+        ranges.push([next, stop]);
+        i = stop;
+        continue;
+      }
+      if (xml.startsWith('<![CDATA[', next)) {
+        const end = xml.indexOf(']]>', next + 9);
+        const stop = end < 0 ? len : end + 3;
+        ranges.push([next, stop]);
+        i = stop;
+        continue;
+      }
+    } else if (c1 === 63) {
+      // '?' processing instruction
+      const end = xml.indexOf('?>', next + 2);
+      const stop = end < 0 ? len : end + 2;
+      ranges.push([next, stop]);
+      i = stop;
+      continue;
+    }
+    i = next + 1;
+  }
+  return ranges;
+}
+
+/** Binary search checking whether `offset` falls inside any ignored range. */
+export function isOffsetIgnored(offset: number, ranges: readonly [number, number][]): boolean {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [s, e] = ranges[mid];
+    if (offset < s) hi = mid - 1;
+    else if (offset >= e) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+/**
+ * Finds the index of the closing `>` of a tag starting at `start`, safely
+ * ignoring `>` characters that appear inside quoted attribute values.
+ * Returns `-1` if the tag is truncated/unclosed.
+ */
+export function findTagEnd(xml: string, start: number): number {
+  let quote = 0;
+  for (let i = start + 1, len = xml.length; i < len; i++) {
+    const ch = xml.charCodeAt(i);
+    if (quote !== 0) {
+      if (ch === quote) quote = 0;
+    } else if (ch === 34 || ch === 39) {
+      // '"' or "'"
+      quote = ch;
+    } else if (ch === 62) {
+      // '>'
+      return i;
+    }
+  }
+  return -1;
+}
+
+const ATTR_RE = /([A-Za-z_:][\w:.-]*)\s*=\s*(["'])([\s\S]*?)\2/g;
+
+/** Parses XML attributes with exact source offsets and decoded values. */
+export function scanXmlAttrs(raw: string, baseOffset = 0): XmlAttr[] {
+  const attrs: XmlAttr[] = [];
+  ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ATTR_RE.exec(raw)) !== null) {
+    const name = match[1];
+    const quote = match[2] as '"' | "'";
+    const rawValue = match[3];
+    const quoteIdx = match[0].indexOf(quote);
+    const valueStart = baseOffset + match.index + quoteIdx + 1;
+    attrs.push({
+      name,
+      localName: stripXmlPrefix(name),
+      value: decodeXmlEntities(rawValue),
+      nameStart: baseOffset + match.index,
+      valueStart,
+      valueEnd: valueStart + rawValue.length,
+      quote,
+    });
+  }
+  return attrs;
+}
+
+/** Parses XML attributes into a plain object keyed by raw attribute name. */
+export function parseXmlAttrs(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ATTR_RE.exec(raw)) !== null) {
+    attrs[match[1]] = decodeXmlEntities(match[3]);
+  }
+  return attrs;
+}
+
+/** Parses XML attributes into a `Map<string, string>` keyed by raw attribute name. */
+export function parseXmlAttrsMap(raw: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ATTR_RE.exec(raw)) !== null) {
+    attrs.set(match[1], decodeXmlEntities(match[3]));
+  }
+  return attrs;
+}
+
+/**
+ * Single-pass XML tag tokenizer skipping comments, CDATA, and processing
+ * instructions, handling `>` inside quoted attribute values, and exposing
+ * namespace-stripped `localName`.
+ */
+export function forEachXmlTag(
+  xml: string,
+  handler: (token: XmlTagToken) => boolean | void,
+): void {
+  const len = xml.length;
+  let i = 0;
+  while (i < len) {
+    const lt = xml.indexOf('<', i);
+    if (lt < 0) break;
+    const next = xml.charCodeAt(lt + 1);
+    if (next === 33) {
+      // Comment, CDATA, or DOCTYPE
+      if (xml.startsWith('<!--', lt)) {
+        const end = xml.indexOf('-->', lt + 4);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      if (xml.startsWith('<![CDATA[', lt)) {
+        const end = xml.indexOf(']]>', lt + 9);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      const end = findTagEnd(xml, lt);
+      i = end < 0 ? len : end + 1;
+      continue;
+    }
+    if (next === 63) {
+      // Processing instruction
+      const end = xml.indexOf('?>', lt + 2);
+      i = end < 0 ? len : end + 2;
+      continue;
+    }
+
+    const gt = findTagEnd(xml, lt);
+    if (gt < 0) break;
+    const isClose = next === 47; // '/'
+    const nameStart = isClose ? lt + 2 : lt + 1;
+    let nameEnd = nameStart;
+    while (nameEnd < gt) {
+      const ch = xml.charCodeAt(nameEnd);
+      if (ch <= 32 || ch === 47 || ch === 62) break;
+      nameEnd++;
+    }
+    const name = xml.slice(nameStart, nameEnd);
+    if (!name || !/^[A-Za-z_:]/.test(name)) {
+      i = gt + 1;
+      continue;
+    }
+
+    let innerEnd = gt;
+    let selfClosing = false;
+    if (!isClose) {
+      let back = gt - 1;
+      while (back >= nameEnd && xml.charCodeAt(back) <= 32) back--;
+      if (back >= nameEnd && xml.charCodeAt(back) === 47) {
+        selfClosing = true;
+        innerEnd = back;
+      }
+    }
+    const rawAttrs = nameEnd < innerEnd ? xml.slice(nameEnd, innerEnd) : '';
+    const keepGoing = handler({
+      isClose,
+      selfClosing,
+      name,
+      localName: stripXmlPrefix(name),
+      start: lt,
+      end: gt + 1,
+      tagText: xml.slice(lt, gt + 1),
+      rawAttrs,
+      rawAttrsStart: nameEnd,
+    });
+    if (keepGoing === false) return;
+    i = gt + 1;
+  }
+}
+
+/**
+ * Extracts balanced element blocks matching `tagName` (case-insensitive,
+ * namespace-safe) while ignoring comments, CDATA, and PIs.
+ */
+export function extractTagBlocks(xml: string, tagName: string): string[] {
+  const target = tagName.toLowerCase();
+  const blocks: string[] = [];
+  let depth = 0;
+  let blockStart = -1;
+
+  forEachXmlTag(xml, (token) => {
+    if (token.localName.toLowerCase() !== target) return;
+    if (!token.isClose) {
+      if (token.selfClosing) {
+        if (depth === 0) blocks.push(token.tagText);
+      } else {
+        if (depth === 0) blockStart = token.start;
+        depth++;
+      }
+    } else if (depth > 0) {
+      depth--;
+      if (depth === 0 && blockStart >= 0) {
+        blocks.push(xml.slice(blockStart, token.end));
+        blockStart = -1;
+      }
+    }
+  });
+  return blocks;
+}
+
+/** Finds the first opening tag whose local name matches `tagName` (case-insensitive). */
+export function findFirstTag(xml: string, tagName: string): XmlTagToken | null {
+  const target = tagName.toLowerCase();
+  let found: XmlTagToken | null = null;
+  forEachXmlTag(xml, (token) => {
+    if (!token.isClose && token.localName.toLowerCase() === target) {
+      found = token;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}

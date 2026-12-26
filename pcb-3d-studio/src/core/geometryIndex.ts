@@ -559,9 +559,42 @@ export function buildGeometryIndexFromGlb(glb: ArrayBuffer): GeometryIndex {
   }
   const finalizedBoard = finalizeBox(boardBounds);
 
-  return {
-    getBox: (id: string) => finalized.get(id) ?? null,
-    getBoardBounds: () => finalizedBoard,
-    count: finalized.size,
+  return createGeometryIndexFromData(finalized, finalizedBoard);
+}
+
+export interface SerializedGeometryIndexData {
+  boxes: Array<[string, GeometryBox]>;
+  boardBounds: GeometryBox | null;
+}
+
+const geometryIndexRawData = new WeakMap<GeometryIndex, SerializedGeometryIndexData>();
+
+export function createGeometryIndexFromData(
+  boxes: Iterable<[string, GeometryBox]>,
+  boardBounds: GeometryBox | null,
+): GeometryIndex {
+  const map = boxes instanceof Map ? boxes : new Map<string, GeometryBox>(boxes);
+  const index: GeometryIndex = {
+    getBox: (id: string) => map.get(id) ?? null,
+    getBoardBounds: () => boardBounds,
+    count: map.size,
   };
+  geometryIndexRawData.set(index, {
+    get boxes() {
+      return [...map.entries()];
+    },
+    boardBounds,
+  });
+  return index;
+}
+
+export function exportGeometryIndexData(index: GeometryIndex): SerializedGeometryIndexData {
+  const raw = geometryIndexRawData.get(index);
+  if (raw) {
+    return {
+      boxes: raw.boxes,
+      boardBounds: raw.boardBounds,
+    };
+  }
+  return { boxes: [], boardBounds: index.getBoardBounds() };
 }

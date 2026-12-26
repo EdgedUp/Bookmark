@@ -108,16 +108,17 @@ export function loadAssemblyState(boardSha256: string): AssemblyPlacedMap {
   }
 }
 
-export function saveAssemblyState(boardSha256: string, placed: AssemblyPlacedMap): void {
-  if (!boardSha256 || typeof localStorage === 'undefined') return;
+export function saveAssemblyState(boardSha256: string, placed: AssemblyPlacedMap): boolean {
+  if (!boardSha256 || typeof localStorage === 'undefined') return false;
   try {
     const compact: AssemblyPlacedMap = {};
     for (const [k, v] of Object.entries(placed)) {
       if (v) compact[k] = true;
     }
     localStorage.setItem(`${STORAGE_PREFIX}${boardSha256}`, JSON.stringify(compact));
+    return true;
   } catch {
-    // ignore storage quota errors
+    return false;
   }
 }
 

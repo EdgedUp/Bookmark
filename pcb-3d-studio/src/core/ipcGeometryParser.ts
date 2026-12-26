@@ -1,4 +1,5 @@
-import type { IpcUnit } from './ipcStackupParser';
+import { parseIpcUnit as parseUnit, unitToMm, type IpcUnit } from './ipcUnits';
+import { findFirstTag, forEachXmlTag, parseXmlAttrs as parseAttrs } from './ipcXmlScanner';
 
 export interface IpcPoint2D {
   x: number;
@@ -15,6 +16,21 @@ export interface IpcTraceSegment {
   widthMm: number;
   lengthMm: number;
   isArc: boolean;
+  centerX?: number;
+  centerY?: number;
+  clockwise?: boolean;
+}
+
+export interface IpcPolygonFeature {
+  layerName: string;
+  net: string;
+  points: IpcPoint2D[];
+  isHole?: boolean;
+}
+
+export interface IpcStepSummary {
+  name: string;
+  componentCount: number;
 }
 
 export interface IpcPadFeature {
@@ -83,44 +99,13 @@ export interface IpcBoardGeometry {
   profileOutline: IpcPoint2D[];
   boardBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
   traces: IpcTraceSegment[];
+  polygons?: IpcPolygonFeature[];
+  steps?: IpcStepSummary[];
   pads: IpcPadFeature[];
   holes: IpcHoleFeature[];
   components: IpcComponentPlacement[];
   packages: IpcPackageDefinition[];
   netPins: Record<string, string[]>;
-}
-
-function unitToMm(value: number, unit: IpcUnit): number {
-  switch (unit) {
-    case 'INCH':
-      return value * 25.4;
-    case 'MIL':
-      return value * 0.0254;
-    case 'MICRON':
-      return value / 1000;
-    case 'MILLIMETER':
-    default:
-      return value;
-  }
-}
-
-function parseUnit(raw: string | undefined, fallback: IpcUnit = 'MILLIMETER'): IpcUnit {
-  const u = (raw || '').trim().toUpperCase();
-  if (u === 'INCH') return 'INCH';
-  if (u === 'MICRON') return 'MICRON';
-  if (u === 'MIL') return 'MIL';
-  if (u === 'MILLIMETER' || u === 'MM') return 'MILLIMETER';
-  return fallback;
-}
-
-function parseAttrs(raw: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const re = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(raw)) !== null) {
-    attrs[m[1]] = m[2] ?? m[3] ?? '';
-  }
-  return attrs;
 }
 
 function num(v: string | undefined, fallback = NaN): number {
@@ -170,11 +155,11 @@ function arcLengthMm(
  * Safe inside Main Thread, Web Workers, and Vitest Node environments.
  */
 export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
-  // Determine global CadHeader units
+  // Determine global CadHeader units (comment-, CDATA-, quote-, and namespace-safe)
   let globalUnit: IpcUnit = 'MILLIMETER';
-  const cadHeaderMatch = /<CadHeader\b([^>]*)>/i.exec(xml);
-  if (cadHeaderMatch) {
-    const attrs = parseAttrs(cadHeaderMatch[1]);
+  const cadHeaderTag = findFirstTag(xml, 'CadHeader');
+  if (cadHeaderTag) {
+    const attrs = parseAttrs(cadHeaderTag.rawAttrs);
     globalUnit = parseUnit(attrs.units, 'MILLIMETER');
   }
 
@@ -188,6 +173,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   const layerSides: Record<string, string> = {};
   const profileOutline: IpcPoint2D[] = [];
   const traces: IpcTraceSegment[] = [];
+  const polygons: IpcPolygonFeature[] = [];
+  const steps: IpcStepSummary[] = [];
   const pads: IpcPadFeature[] = [];
   const holes: IpcHoleFeature[] = [];
   const components: IpcComponentPlacement[] = [];
@@ -283,6 +270,10 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let polySteps: Array<{ x: number; y: number; isArc: boolean; cx: number; cy: number; cw: boolean }> = [];
   let polyWidthMm = 0;
 
+  let inCopperPolygon = false;
+  let copperPolyPts: IpcPoint2D[] = [];
+  let currentStep: IpcStepSummary | null = null;
+
   let pendingTrace: {
     x1: number;
     y1: number;
@@ -291,6 +282,9 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     isArc: boolean;
     lengthMm: number;
     widthMm: number;
+    centerX?: number;
+    centerY?: number;
+    clockwise?: boolean;
   } | null = null;
 
   let inComponent = false;
@@ -307,13 +301,10 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   // Unused interface guard removed cleanly via void reference pattern not needed; skip Ctx type.
   void (0 as unknown as Ctx);
 
-  const tagRe = /<!--[\s\S]*?-->|<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
-  let match: RegExpExecArray | null;
-
   const flushTrace = () => {
     if (!pendingTrace) return;
     if (activeLayerFeature && conductorSet.has(activeLayerFeature)) {
-      traces.push({
+      const seg: IpcTraceSegment = {
         layerName: activeLayerFeature,
         net: activeSetNet,
         x1: pendingTrace.x1,
@@ -323,7 +314,13 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         widthMm: pendingTrace.widthMm > 0 ? pendingTrace.widthMm : 0.2,
         lengthMm: pendingTrace.lengthMm,
         isArc: pendingTrace.isArc,
-      });
+      };
+      if (pendingTrace.isArc && pendingTrace.centerX !== undefined && pendingTrace.centerY !== undefined) {
+        seg.centerX = pendingTrace.centerX;
+        seg.centerY = pendingTrace.centerY;
+        seg.clockwise = Boolean(pendingTrace.clockwise);
+      }
+      traces.push(seg);
     }
     pendingTrace = null;
   };
@@ -339,7 +336,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           ? arcLengthMm(a.x, a.y, b.x, b.y, b.cx, b.cy, b.cw)
           : Math.hypot(b.x - a.x, b.y - a.y);
         if (len <= 1e-6) continue;
-        traces.push({
+        const seg: IpcTraceSegment = {
           layerName: activeLayerFeature,
           net: activeSetNet,
           x1: a.x,
@@ -349,7 +346,13 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           widthMm: w,
           lengthMm: len,
           isArc: b.isArc,
-        });
+        };
+        if (b.isArc) {
+          seg.centerX = b.cx;
+          seg.centerY = b.cy;
+          seg.clockwise = b.cw;
+        }
+        traces.push(seg);
       }
     }
     inPolyline = false;
@@ -512,6 +515,9 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           conductorLayers.push(layerName);
         }
       }
+    } else if (name === 'step') {
+      currentStep = { name: attrs.name || `step-${steps.length + 1}`, componentCount: 0 };
+      steps.push(currentStep);
     } else if (name === 'profile') {
       inProfile = true;
       profileStarted = false;
@@ -688,7 +694,18 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         if ([sx, sy, ex, ey, cx, cy].every(Number.isFinite)) {
           const len = arcLengthMm(sx, sy, ex, ey, cx, cy, cw);
           if (len > 1e-6) {
-            pendingTrace = { x1: sx, y1: sy, x2: ex, y2: ey, isArc: true, lengthMm: len, widthMm: 0 };
+            pendingTrace = {
+              x1: sx,
+              y1: sy,
+              x2: ex,
+              y2: ey,
+              isArc: true,
+              lengthMm: len,
+              widthMm: 0,
+              centerX: cx,
+              centerY: cy,
+              clockwise: cw,
+            };
           }
         }
       }
@@ -697,6 +714,11 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         inPolyline = true;
         polySteps = [];
         polyWidthMm = 0;
+      }
+    } else if (name === 'polygon') {
+      if (!inProfile && inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+        inCopperPolygon = true;
+        copperPolyPts = [];
       }
     } else if (name === 'polybegin') {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
@@ -707,6 +729,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           curProfilePts = [{ x, y }];
         } else if (inPolyline) {
           polySteps = [{ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false }];
+        } else if (inCopperPolygon) {
+          copperPolyPts = [{ x: x + featOffsetX, y: y + featOffsetY }];
         }
       }
     } else if (name === 'polystepsegment') {
@@ -718,6 +742,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           curProfilePts.push({ x, y });
         } else if (inPolyline) {
           polySteps.push({ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false });
+        } else if (inCopperPolygon) {
+          copperPolyPts.push({ x: x + featOffsetX, y: y + featOffsetY });
         }
       }
     } else if (name === 'polystepcurve') {
@@ -739,6 +765,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
             cy: cy + featOffsetY,
             cw,
           });
+        } else if (inCopperPolygon) {
+          copperPolyPts.push({ x: x + featOffsetX, y: y + featOffsetY });
         }
       }
     }
@@ -759,6 +787,18 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'polygon' && inProfile && !profileStarted && curProfilePts.length >= 3) {
       profileOutline.push(...curProfilePts);
       profileStarted = true;
+    } else if (name === 'polygon' && inCopperPolygon) {
+      if (activeLayerFeature && conductorSet.has(activeLayerFeature) && copperPolyPts.length >= 3) {
+        polygons.push({
+          layerName: activeLayerFeature,
+          net: activeSetNet,
+          points: copperPolyPts,
+        });
+      }
+      inCopperPolygon = false;
+      copperPolyPts = [];
+    } else if (name === 'step') {
+      currentStep = null;
     } else if (name === 'profile') {
       inProfile = false;
     } else if (name === 'assemblydrawing') {
@@ -790,6 +830,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'component') {
       if (inComponent && curComp && curComp.refDes) {
         components.push(curComp);
+        if (currentStep) currentStep.componentCount++;
       }
       inComponent = false;
       curComp = null;
@@ -827,21 +868,15 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     }
   };
 
-  while ((match = tagRe.exec(xml)) !== null) {
-    if (!match[2]) continue; // comment
-    const isClose = match[1] === '/';
-    const tagName = match[2];
-    const attrs = match[3] || '';
-    const selfClosing = match[4] === '/';
-    if (isClose) {
-      finalizeCloseTag(tagName);
-      // Pop matching entry cleanly if present
-      const low = tagName.toLowerCase();
+  forEachXmlTag(xml, (token) => {
+    if (token.isClose) {
+      finalizeCloseTag(token.localName);
+      const low = token.localName.toLowerCase();
       if (stack.length && stack[stack.length - 1] === low) stack.pop();
     } else {
-      finalizeOpenTag(tagName, attrs, selfClosing);
+      finalizeOpenTag(token.localName, token.rawAttrs, token.selfClosing);
     }
-  }
+  });
 
   // Fallback: match standalone `<Hole>`s to co-located conductor pads when padDiameterMm is missing
   if (holes.some((h) => h.padDiameterMm === null) && pads.length > 0) {
@@ -906,6 +941,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     profileOutline,
     boardBoundsMm: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null,
     traces,
+    polygons,
+    steps,
     pads,
     holes,
     components,

@@ -4,7 +4,25 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   publicDir: 'public',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'drop-unreferenced-legacy-step-worker',
+      apply: 'build',
+      generateBundle(_options, bundle) {
+        const keys = Object.keys(bundle).filter((key) => /(?:^|\/)step\.worker-[^/]+\.js$/.test(key));
+        for (const key of keys) {
+          const baseName = key.split('/').pop()!;
+          const referenced = Object.values(bundle).some(
+            (item) => item.type === 'chunk' && item.fileName !== key && item.code.includes(baseName),
+          );
+          if (!referenced) {
+            delete bundle[key];
+          }
+        }
+      },
+    },
+  ],
   worker: {
     format: 'es',
   },

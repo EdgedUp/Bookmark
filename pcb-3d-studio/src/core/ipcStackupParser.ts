@@ -1,4 +1,7 @@
-export type IpcUnit = 'MILLIMETER' | 'INCH' | 'MICRON' | 'MIL';
+import { parseIpcNumber, parseIpcUnit, unitToMm, type IpcUnit } from './ipcUnits';
+import { extractTagBlocks, parseXmlAttrs as parseAttrs } from './ipcXmlScanner';
+
+export type { IpcUnit };
 
 export interface IpcSpecInfo {
   name: string;
@@ -32,79 +35,8 @@ export interface IpcStackupData {
   specsByName: Record<string, IpcSpecInfo>;
 }
 
-function unitToMm(value: number, unit: IpcUnit): number {
-  switch (unit) {
-    case 'INCH':
-      return value * 25.4;
-    case 'MIL':
-      return value * 0.0254;
-    case 'MICRON':
-      return value / 1000;
-    case 'MILLIMETER':
-    default:
-      return value;
-  }
-}
-
-function parseAttrs(raw: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const re = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(raw)) !== null) {
-    attrs[m[1]] = m[2] ?? m[3] ?? '';
-  }
-  return attrs;
-}
-
-function parseNum(value: string | undefined): number | null {
-  if (!value) return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-function parseUnit(raw: string | undefined): IpcUnit {
-  const u = (raw || 'MILLIMETER').trim().toUpperCase();
-  if (u === 'INCH') return 'INCH';
-  if (u === 'MICRON') return 'MICRON';
-  if (u === 'MIL') return 'MIL';
-  return 'MILLIMETER';
-}
-
-function extractTagBlocks(xml: string, tagName: string): string[] {
-  const blocks: string[] = [];
-  const comments: Array<[number, number]> = [];
-  if (xml.includes('<!--')) {
-    const cRe = /<!--[\s\S]*?-->/g;
-    let cm: RegExpExecArray | null;
-    while ((cm = cRe.exec(xml)) !== null) comments.push([cm.index, cm.index + cm[0].length]);
-  }
-  const inComment = (pos: number): boolean => {
-    for (const [s, e] of comments) {
-      if (pos < s) return false;
-      if (pos < e) return true;
-    }
-    return false;
-  };
-  const openRe = new RegExp(`<${tagName}\\b[^>]*>`, 'gi');
-  const closeToken = `</${tagName}>`;
-  const lower = xml.toLowerCase();
-  const closeLower = closeToken.toLowerCase();
-  let match: RegExpExecArray | null;
-  while ((match = openRe.exec(xml)) !== null) {
-    if (comments.length > 0 && inComment(match.index)) continue;
-    const start = match.index;
-    const tagText = match[0];
-    if (tagText.endsWith('/>')) {
-      blocks.push(tagText);
-      continue;
-    }
-    const endIdx = lower.indexOf(closeLower, openRe.lastIndex);
-    if (endIdx < 0) break;
-    blocks.push(xml.slice(start, endIdx + closeToken.length));
-    openRe.lastIndex = endIdx + closeToken.length;
-  }
-  return blocks;
-}
+const parseNum = parseIpcNumber;
+const parseUnit = (raw: string | undefined): IpcUnit => parseIpcUnit(raw, 'MILLIMETER');
 
 const NON_MATERIAL_TYPES = new Set(['CONDUCTIVITY', 'DIELECTRIC_CONSTANT', 'LOSS_TANGENT', 'MATERIAL']);
 
