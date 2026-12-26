@@ -216,4 +216,50 @@ describe('IPC-2581 vendor-quirk corpus and fuzz resilience', () => {
       expect(() => analyzeIpc2581Conformance(bad)).not.toThrow();
     }
   });
+
+  it('matches reference semantics for transformDrillPadsToHoles across tricky XML layouts', () => {
+    // 1. Out-of-order CadHeader after DictionaryStandard with single quotes & comments.
+    const outOfOrder = [
+      '<IPC-2581><Ecad>',
+      '<!-- <DictionaryStandard units="MICRON"><EntryStandard id="v1"><Circle diameter="999"/></EntryStandard></DictionaryStandard> -->',
+      "<DictionaryStandard units='INCH'><EntryStandard id='v1'><Circle diameter='0.015'/><Thermal><Circle diameter='0.99'/></Thermal></EntryStandard></DictionaryStandard>",
+      "<DictionaryStandard units='MM'><EntryStandard id='v2'><Circle diameter='0.508'/></EntryStandard></DictionaryStandard>",
+      "<DictionaryStandard><EntryStandard id='v3'><Donut outerDiameter='5'><Circle diameter='5'/></Donut></EntryStandard></DictionaryStandard>",
+      "<CadHeader units='INCH'/>",
+      "<Layer name='D1' layerFunction='DRILL'/>",
+      '<Step><LayerFeature layerRef="D1"><Set net="GND">',
+      "<Pad><Location x='0.1' y='0.2'/><StandardPrimitiveRef id='v1'/></Pad>",
+      "<Pad><Location x='0.3' y='0.4'/><StandardPrimitiveRef id='v2'/></Pad>",
+      "<Pad><Location x='0.5' y='0.6'/><StandardPrimitiveRef id='v3'/></Pad>",
+      '</Set></LayerFeature></Step></Ecad></IPC-2581>',
+    ].join('\n');
+    const res = normalizeIpc2581Compatibility(outOfOrder);
+    expect(res.drillPadsRewritten).toBe(2);
+    expect(res.xml).toContain('name="drill1" diameter="0.015"');
+    expect(res.xml).toContain('name="drill2" diameter="0.02"');
+    expect(res.xml).not.toContain('diameter="0.99"');
+    expect(res.xml).not.toContain('diameter="5"');
+    expect(res.xml).toContain("<StandardPrimitiveRef id='v3'/>");
+    expect(res.xml.split('\n')).toHaveLength(outOfOrder.split('\n').length);
+
+    // 2. Deterministic differential sweep across unit pairs & tag ordering.
+    const unitPairs: Array<[string, number, string, number]> = [
+      ['MM', 1, 'MM', 1],
+      ['INCH', 25.4, 'MM', 1],
+      ['MM', 1, 'MIL', 0.0254],
+      ['MICRON', 0.001, 'MM', 1],
+    ];
+    for (const [hdrName, hdrMm, dictName, dictMm] of unitPairs) {
+      for (const headerFirst of [true, false]) {
+        const hdr = `<CadHeader units="${hdrName}"/>`;
+        const dict = `<DictionaryStandard units="${dictName}"><EntryStandard id="p1"><Circle diameter="0.4"/><Contour><Circle diameter="40"/></Contour></EntryStandard></DictionaryStandard>`;
+        const xml = `<IPC-2581><Ecad>${headerFirst ? hdr + dict : dict + hdr}<Layer name="DR" layerFunction="DRILL"/><Step><LayerFeature layerRef="DR"><Set net="N"><Pad><Location x="1" y="2"/><StandardPrimitiveRef id="p1"/></Pad></Set></LayerFeature></Step></Ecad></IPC-2581>`;
+        const out = normalizeIpc2581Compatibility(xml);
+        const expectedDia = (0.4 * dictMm) / hdrMm;
+        const m = /<Hole\b[^>]*diameter="([^"]+)"/.exec(out.xml);
+        expect(m, `${hdrName}/${dictName} headerFirst=${headerFirst}`).not.toBeNull();
+        expect(Number(m![1])).toBeCloseTo(expectedDia, 9);
+      }
+    }
+  });
 });

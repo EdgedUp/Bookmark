@@ -191,7 +191,8 @@ describe('proceduralPackages', () => {
     expect(spec.family).toBe('cga');
     expect(spec.leadForm).toBe('column');
     expect(spec.pinCount).toBe(728);
-    // Each non-indexed CylinderGeometry(r, r, h, segs) has 12 * segs vertices (side + 2 caps).
+    // Each column + solder fillet pair uses indexed CylinderGeometry(r, r, h, segs),
+    // giving 2 * 12 * segs triangle indices per pin while sharing vertices.
     const cases: Array<['high' | 'balanced' | 'performance', number]> = [
       ['high', 7],
       ['balanced', 6],
@@ -199,9 +200,12 @@ describe('proceduralPackages', () => {
     ];
     for (const [quality, segments] of cases) {
       const model = buildProceduralPackageGeometry(spec, quality);
-      // Parts order: [body, lid, metal (columns), accent].
-      const metalVerts = (model.parts[2].geometry as import('three').BufferGeometry).getAttribute('position').count;
-      expect(metalVerts).toBe(728 * 12 * segments);
+      // Parts order: [body, lid, metal (columns + fillets), accent].
+      const metalGeo = model.parts[2].geometry as import('three').BufferGeometry;
+      const idx = metalGeo.getIndex();
+      expect(idx).not.toBeNull();
+      expect(idx!.count).toBe(728 * 2 * 12 * segments);
+      expect(metalGeo.getAttribute('position').count).toBeLessThan(idx!.count);
       for (const part of model.parts) {
         (part.geometry as import('three').BufferGeometry).dispose();
         (part.material as { dispose?: () => void }).dispose?.();
@@ -249,9 +253,9 @@ describe('proceduralPackages', () => {
     const metal = geo.parts[1];
     metal.geometry.computeBoundingBox();
     const metalBox = metal.geometry.boundingBox!;
-    // Two solid end caps reaching the body ends (no hollow shells).
+    // Two solid end caps reaching the body ends (no hollow shells), indexed.
     expect((metalBox.max.x - metalBox.min.x) * 1000).toBeCloseTo(1.85, 1);
-    expect(metal.geometry.getAttribute('position').count).toBe(72);
+    expect(metal.geometry.getIndex()?.count ?? metal.geometry.getAttribute('position').count).toBe(72);
     for (const part of geo.parts) {
       part.geometry.dispose();
       part.material.dispose();
@@ -299,7 +303,9 @@ describe('geometry sanity', () => {
       for (const partGeo of geo.parts) {
         const pos = partGeo.geometry.getAttribute('position');
         const norm = partGeo.geometry.getAttribute('normal');
-        expect(pos.count % 3).toBe(0);
+        const idx = partGeo.geometry.getIndex();
+        const triVertCount = idx ? idx.count : pos.count;
+        expect(triVertCount % 3).toBe(0);
         for (let i = 0; i < pos.count; i++) {
           expect(Number.isFinite(pos.getX(i))).toBe(true);
           const n = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
@@ -308,10 +314,12 @@ describe('geometry sanity', () => {
         }
         // No triangle spans more than the package diagonal.
         const diag = Math.hypot(spec.bodyXmm, spec.bodyYmm, spec.bodyZmm) * 0.001 * 1.6;
-        for (let t = 0; t < pos.count; t += 3) {
-          const dx = pos.getX(t) - pos.getX(t + 1);
-          const dy = pos.getY(t) - pos.getY(t + 1);
-          const dz = pos.getZ(t) - pos.getZ(t + 1);
+        for (let t = 0; t < triVertCount; t += 3) {
+          const i0 = idx ? idx.getX(t) : t;
+          const i1 = idx ? idx.getX(t + 1) : t + 1;
+          const dx = pos.getX(i0) - pos.getX(i1);
+          const dy = pos.getY(i0) - pos.getY(i1);
+          const dz = pos.getZ(i0) - pos.getZ(i1);
           expect(Math.hypot(dx, dy, dz)).toBeLessThanOrEqual(diag);
         }
         partGeo.geometry.dispose();

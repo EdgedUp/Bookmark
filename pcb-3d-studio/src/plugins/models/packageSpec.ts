@@ -1,121 +1,24 @@
+import type { IpcPackageDefinition } from '../../core/ipcGeometryParser';
 import type {
-  IpcComponentPlacement,
-  IpcPackageDefinition,
-  IpcPadFeature,
-} from '../../core/ipcGeometryParser';
+  LeadForm,
+  PackageFamily,
+  PackageMaterial,
+  PackagePinPosition,
+  PackageResolveInput,
+  PackageSpec,
+  PassiveKind,
+} from './packageSpecTypes';
+import { CDR_CASES, DISCRETE_OUTLINES } from './milOutlines';
 
-export type PackageFamily =
-  | 'chip'
-  | 'polarized-chip'
-  | 'soic'
-  | 'flatpack'
-  | 'ceramic-flatpack'
-  | 'qfp'
-  | 'ceramic-qfp'
-  | 'qfn'
-  | 'lga'
-  | 'cga'
-  | 'bga'
-  | 'sot'
-  | 'electrolytic'
-  | 'dip'
-  | 'ceramic-dip'
-  | 'plcc'
-  | 'lcc'
-  | 'ceramic-discrete'
-  | 'header'
-  | 'testpoint'
-  | 'testpoint-loop'
-  | 'generic';
-
-export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf';
-
-export type PackageMaterial =
-  | 'plastic'
-  | 'ceramic'
-  | 'metal-lid'
-  | 'tantalum'
-  | 'electrolytic'
-  | 'unknown';
-
-export type LeadForm =
-  | 'chip-termination'
-  | 'gull-wing'
-  | 'flat'
-  | 'j-lead'
-  | 'castellated'
-  | 'formed-flat'
-  | 'no-lead'
-  | 'land'
-  | 'column'
-  | 'ball'
-  | 'none'
-  | 'through-hole'
-  | 'unknown';
-
-export interface PackagePinPosition {
-  number: string;
-  xMm: number;
-  yMm: number;
-  widthMm?: number;
-  heightMm?: number;
-}
-
-export interface PackageSpec {
-  family: PackageFamily;
-  code: string;
-  subtype?: string;
-  passiveKind?: PassiveKind;
-  canonicalDesignation?: string;
-  construction?: string;
-  material: PackageMaterial;
-  leadForm: LeadForm;
-  bodyXmm: number;
-  bodyYmm: number;
-  bodyZmm: number;
-  pinCount: number;
-  pitchMm: number;
-  leadSpanXmm?: number;
-  leadSpanYmm?: number;
-  leadLengthMm?: number;
-  unformedLeadLengthMm?: number;
-  leadWidthMm?: number;
-  leadThicknessMm?: number;
-  columnHeightMm?: number;
-  columnDiameterMm?: number;
-  dimensionSource?: string;
-  exposedPadXmm?: number;
-  exposedPadYmm?: number;
-  polarized?: boolean;
-  pinPositions?: PackagePinPosition[];
-  originOffsetMm?: { x: number; y: number };
-  /** Left, right, bottom, top counts in package-local coordinates. */
-  pinSides?: [number, number, number, number];
-  pinOne?: { x: number; y: number };
-  rows?: number;
-  cols?: number;
-  confidence: number;
-  confidenceLabel: 'high' | 'medium' | 'low';
-  evidence: string[];
-  packageDecode?: string;
-  partNumberDecode?: string;
-  verificationEvidence?: string[];
-  source: 'parsed-name' | 'ipc-geometry' | 'standard-table' | 'generic-fallback';
-}
-
-export interface PackageResolveInput {
-  packageName: string;
-  partName?: string;
-  refDes?: string;
-  pinCount?: number;
-  mount?: string;
-  attributes?: Readonly<Record<string, string>>;
-  packageDefinition?: IpcPackageDefinition | null;
-  componentHeightMm?: number | null;
-  placement?: IpcComponentPlacement | null;
-  pads?: readonly IpcPadFeature[];
-  placeholderMm?: { x: number; y: number; z?: number; rotationDeg?: number } | null;
-}
+export type {
+  LeadForm,
+  PackageFamily,
+  PackageMaterial,
+  PackagePinPosition,
+  PackageResolveInput,
+  PackageSpec,
+  PassiveKind,
+};
 
 type PartialSpec = Partial<PackageSpec> & { evidence: string[] };
 
@@ -383,28 +286,7 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
 }
 
 
-const CDR_CASES: Readonly<Record<string, [string, number, number, number]>> = {
-  '01': ['0805', 2.03, 1.27, 1.25],
-  '32': ['1206', 3.20, 1.60, 1.60],
-  '33': ['1210', 3.20, 2.50, 1.80],
-  '34': ['1812', 4.50, 3.20, 2.50],
-  '35': ['2220', 5.70, 5.00, 2.50],
-};
 
-const DISCRETE_OUTLINES: Readonly<Record<string, {
-  designation: string; body: [number, number, number]; pins: number;
-  material: PackageMaterial; construction: string;
-}>> = {
-  U8: { designation: 'SMD-0.2 metal-lid (U8)', body: [7.95, 5.41, 2.46], pins: 3, material: 'metal-lid', construction: 'ceramic base, metal lid, bottom pads' },
-  U8C: { designation: 'SMD-0.2 ceramic-lid (U8C)', body: [7.95, 5.41, 2.69], pins: 3, material: 'ceramic', construction: 'ceramic base and lid, bottom pads' },
-  UB: { designation: 'UB hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBC: { designation: 'UBC hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBN: { designation: 'UBN hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
-  U3: { designation: 'SMD-0.5 ceramic metal-sealed (U3)', body: [10.16, 7.62, 3.05], pins: 3, material: 'ceramic', construction: 'ceramic metal-sealed bottom-terminal chip carrier (CBCC1-N3 / SMD-0.5), 3 bottom pads, case connected to collector terminal' },
-  UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
-  US: { designation: 'US square-endcap hermetic glass MELF', body: [4.57, 2.0, 2.0], pins: 2, material: 'ceramic', construction: 'hermetic glass MELF diode with square metal end caps' },
-};
 
 /**
  * Second verifier: decode standardized MIL part numbers independently of
@@ -1030,7 +912,20 @@ function parseNoLeadOrArrayName(
     }
     const trailing = /[_-](\d+(?:\.\d+)?)$/.exec(rest);
     let bodyZ = family === 'cga' ? 3.1 : family === 'lga' ? 1.6 : 1.1;
-    if (trailing) {
+    // IPC-style hundredths-of-mm LxWxH codes (e.g. _3500x3500x218L84N).
+    const ipcTriple = /[_-](\d{3,4})X(\d{3,4})X(\d{2,4})(?:[A-Z]|$)/i.exec(rest);
+    if (ipcTriple) {
+      const tx = Number(ipcTriple[1]) / 100;
+      const ty = Number(ipcTriple[2]) / 100;
+      const tz = Number(ipcTriple[3]) / 100;
+      if (!bodyX && tx >= 3 && tx <= 80 && ty >= 3 && ty <= 80) {
+        bodyX = tx;
+        bodyY = ty;
+      }
+      if (tz >= 0.4 && tz <= 10) {
+        bodyZ = tz;
+      }
+    } else if (trailing) {
       const value = Number(trailing[1]);
       if (!bodyX && cols && value >= 8 && value <= 80) {
         bodyX = value;
@@ -1509,8 +1404,16 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
       // Keep package-name dimensions (they encode the as-placed body), but
       // let a specific MIL decode correct family/material/construction.
       const merged: PartialSpec = { ...packageParsed, evidence: [...packageParsed.evidence] };
+      const blockMilFamilyOverride =
+        (milParsed.family === 'ceramic-discrete' && packageParsed.passiveKind === 'melf') ||
+        (packageParsed.dimensionSource === 'parsed-name' &&
+          packageParsed.family !== 'generic' &&
+          packageParsed.family !== 'chip' &&
+          packageParsed.family !== 'polarized-chip' &&
+          !(milParsed.family === 'ceramic-discrete' && packageParsed.family === 'qfn'));
       if (milParsed.family && milParsed.family !== packageParsed.family &&
-          (milParsed.family === 'ceramic-discrete' || milParsed.passiveKind)) {
+          (milParsed.family === 'ceramic-discrete' || milParsed.passiveKind) &&
+          !blockMilFamilyOverride) {
         verificationEvidence.push(
           `Conflict: package name decoded as ${packageParsed.family}, part number as ${milParsed.family}; using part-number family with package-name dimensions`,
         );
@@ -1523,6 +1426,10 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
         merged.leadForm = milParsed.leadForm ?? merged.leadForm;
         merged.passiveKind = milParsed.passiveKind ?? merged.passiveKind;
         merged.polarized = milParsed.polarized ?? merged.polarized;
+      } else if (milParsed.family && milParsed.family !== packageParsed.family && blockMilFamilyOverride) {
+        verificationEvidence.push(
+          `Conflict: part number decoded as ${milParsed.family}, retaining parsed package-name family ${packageParsed.family}`,
+        );
       } else if (milHasBody && packageParsed.bodyXmm && packageParsed.bodyYmm) {
         const dx = Math.abs((milParsed.bodyXmm ?? 0) - packageParsed.bodyXmm);
         const dy = Math.abs((milParsed.bodyYmm ?? 0) - packageParsed.bodyYmm);

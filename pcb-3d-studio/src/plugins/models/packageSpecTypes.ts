@@ -1,0 +1,118 @@
+import type {
+  IpcComponentPlacement,
+  IpcPackageDefinition,
+  IpcPadFeature,
+} from '../../core/ipcGeometryParser';
+
+export type PackageFamily =
+  | 'chip'
+  | 'polarized-chip'
+  | 'soic'
+  | 'flatpack'
+  | 'ceramic-flatpack'
+  | 'qfp'
+  | 'ceramic-qfp'
+  | 'qfn'
+  | 'lga'
+  | 'cga'
+  | 'bga'
+  | 'sot'
+  | 'electrolytic'
+  | 'dip'
+  | 'ceramic-dip'
+  | 'plcc'
+  | 'lcc'
+  | 'ceramic-discrete'
+  | 'header'
+  | 'testpoint'
+  | 'testpoint-loop'
+  | 'generic';
+
+export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf';
+
+export type PackageMaterial =
+  | 'plastic'
+  | 'ceramic'
+  | 'metal-lid'
+  | 'tantalum'
+  | 'electrolytic'
+  | 'unknown';
+
+export type LeadForm =
+  | 'chip-termination'
+  | 'gull-wing'
+  | 'flat'
+  | 'j-lead'
+  | 'castellated'
+  | 'formed-flat'
+  | 'no-lead'
+  | 'land'
+  | 'column'
+  | 'ball'
+  | 'none'
+  | 'through-hole'
+  | 'unknown';
+
+export interface PackagePinPosition {
+  number: string;
+  xMm: number;
+  yMm: number;
+  widthMm?: number;
+  heightMm?: number;
+}
+
+export interface PackageSpec {
+  family: PackageFamily;
+  code: string;
+  subtype?: string;
+  passiveKind?: PassiveKind;
+  canonicalDesignation?: string;
+  construction?: string;
+  material: PackageMaterial;
+  leadForm: LeadForm;
+  bodyXmm: number;
+  bodyYmm: number;
+  bodyZmm: number;
+  pinCount: number;
+  pitchMm: number;
+  leadSpanXmm?: number;
+  leadSpanYmm?: number;
+  leadLengthMm?: number;
+  unformedLeadLengthMm?: number;
+  leadWidthMm?: number;
+  leadThicknessMm?: number;
+  columnHeightMm?: number;
+  columnDiameterMm?: number;
+  dimensionSource?: string;
+  exposedPadXmm?: number;
+  exposedPadYmm?: number;
+  polarized?: boolean;
+  pinPositions?: PackagePinPosition[];
+  originOffsetMm?: { x: number; y: number };
+  /** Left, right, bottom, top counts in package-local coordinates. */
+  pinSides?: [number, number, number, number];
+  pinOne?: { x: number; y: number };
+  rows?: number;
+  cols?: number;
+  confidence: number;
+  confidenceLabel: 'high' | 'medium' | 'low';
+  evidence: string[];
+  packageDecode?: string;
+  partNumberDecode?: string;
+  verificationEvidence?: string[];
+  source: 'parsed-name' | 'ipc-geometry' | 'standard-table' | 'generic-fallback';
+}
+
+export interface PackageResolveInput {
+  packageName: string;
+  partName?: string;
+  refDes?: string;
+  pinCount?: number;
+  mount?: string;
+  attributes?: Readonly<Record<string, string>>;
+  packageDefinition?: IpcPackageDefinition | null;
+  componentHeightMm?: number | null;
+  placement?: IpcComponentPlacement | null;
+  pads?: readonly IpcPadFeature[];
+  placeholderMm?: { x: number; y: number; z?: number; rotationDeg?: number } | null;
+}

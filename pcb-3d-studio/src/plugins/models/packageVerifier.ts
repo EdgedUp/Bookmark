@@ -156,20 +156,14 @@ export interface PackageDecodeInput {
 // an outline shows up here as a mismatch instead of silently agreeing.
 // ---------------------------------------------------------------------------
 
-const DISCRETE_19500: Readonly<Record<string, {
-  designation: string; body: [number, number, number]; pins: number;
-  material: PackageMaterial; construction: string;
-}>> = {
-  U8: { designation: 'SMD-0.2 metal-lid (U8)', body: [7.95, 5.41, 2.46], pins: 3, material: 'metal-lid', construction: 'ceramic base, metal lid, bottom pads' },
-  U8C: { designation: 'SMD-0.2 ceramic-lid (U8C)', body: [7.95, 5.41, 2.69], pins: 3, material: 'ceramic', construction: 'ceramic base and lid, bottom pads' },
-  UB: { designation: 'UB hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBC: { designation: 'UBC hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBN: { designation: 'UBN hermetic surface-mount', body: [3.08, 2.45, 1.30], pins: 4, material: 'ceramic', construction: 'hermetic ceramic, metal lid, 4 bottom pads (pad 4 = lid/shield)' },
-  UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
-  U3: { designation: 'SMD-0.5 ceramic metal-sealed (U3)', body: [10.16, 7.62, 3.05], pins: 3, material: 'ceramic', construction: 'ceramic metal-sealed bottom-terminal chip carrier (CBCC1-N3 / SMD-0.5), 3 bottom pads, case connected to collector terminal' },
-  UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
-  US: { designation: 'US square-endcap surface-mount', body: [3.05, 2.41, 1.14], pins: 2, material: 'ceramic', construction: 'ceramic square-endcap diode package' },
-};
+import {
+  CDR_KNOWN_EIA,
+  CWR11_CASE_LETTERS,
+  CWR_MIL_CASE_LETTERS,
+  DISCRETE_OUTLINES,
+} from './milOutlines';
+
+const DISCRETE_19500 = DISCRETE_OUTLINES;
 /** Recognized MIL-PRF-19500 suffixes with no outline table here: never sized. */
 const DISCRETE_19500_RECOGNIZED_ONLY = new Set(['UD', 'UMC']);
 
@@ -192,15 +186,13 @@ const CDFP_F_SERIES: Readonly<Record<number, { body: [number, number, number]; p
 };
 
 /** CDR styles with a known EIA case; other CDRxx styles are slash-sheet set. */
-const CDR_KNOWN: Readonly<Record<string, string>> = {
-  '01': '0805', '32': '1206', '33': '1210', '34': '1812', '35': '2220',
-};
+const CDR_KNOWN = CDR_KNOWN_EIA;
 const RM_KNOWN_EIA = new Set([
   '01005', '0201', '0402', '0603', '0805', '1206', '1210', '1806', '1812', '2010', '2220', '2512',
 ]);
 /** CWR case letters with a known outline, by style family. */
-const CWR_MIL_CASES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X']);
-const CWR11_CASES = new Set(['A', 'B', 'C', 'D', 'H']);
+const CWR_MIL_CASES = CWR_MIL_CASE_LETTERS;
+const CWR11_CASES = CWR11_CASE_LETTERS;
 
 function compactPart(part: string): string {
   return part.trim().toUpperCase().replace(/[-_\s]/g, '');

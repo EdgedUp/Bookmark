@@ -509,6 +509,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L830:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
+### pcb-3d-studio/src/plugins/models/milOutlines.ts (45 lines)
+- L16:DISCRETE_OUTLINES, L29:CDR_CASES, L38:CDR_KNOWN_EIA, L43:CWR_MIL_CASE_LETTERS, L44:CWR11_CASE_LETTERS
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
@@ -521,15 +523,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1006:bytesToBase64, L1031:isValidBase64, L1034:base64ToBytes, L1057:base64EncodedSize, L1075:estimateVaultBundleSize
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1817 lines)
-- L415:parseMilPartNumber, L1195:parsePackageName, L1478:resolvePackageSpec, L1778:packageSpecKey, L1813:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1281 lines)
-- L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L956:formatPackageVerificationText, L975:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L1003:loadPackageVerifierWaivers, L1021:savePackageVerifierWaivers
-- L1035:acknowledgePackageGroup, L1061:clearPackageGroupWaiver, L1070:findPackageWaiver, L1079:isConflictWaived, L1094:applyPackageWaiver, L1129:hasActiveConflicts, L1139:filterConflictsOnly
-- L1196:exportPackageVerificationsJson, L1211:exportPackageVerificationsCsv, L1244:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1143 lines)
-- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L973:buildFarSimplifiedPackageGeometry, L1004:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1005:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1006:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
-- L1045:getProceduralCacheStats, L1050:setProceduralGeometryCacheLimits, L1058:clearProceduralCaches, L1068:getOrBuildProceduralGeometry, L1094:registerProceduralModelLoader, L1112:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1724 lines)
+- L297:parseMilPartNumber, L1090:parsePackageName, L1373:resolvePackageSpec, L1685:packageSpecKey, L1720:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (119 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1273 lines)
+- L217:decodePackageDesignations, L544:pinOneQuadrant, L598:verifyPackage, L948:formatPackageVerificationText, L967:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L995:loadPackageVerifierWaivers, L1013:savePackageVerifierWaivers
+- L1027:acknowledgePackageGroup, L1053:clearPackageGroupWaiver, L1062:findPackageWaiver, L1071:isConflictWaived, L1086:applyPackageWaiver, L1121:hasActiveConflicts, L1131:filterConflictsOnly
+- L1188:exportPackageVerificationsJson, L1203:exportPackageVerificationsCsv, L1236:exportPackageVerificationsMarkdown
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1282 lines)
+- L37:resolveModelQuality, L61:sampleArrayPoints, L128:classifyPackage, L527:buildProceduralPackageGeometry, L1112:buildFarSimplifiedPackageGeometry, L1143:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1144:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
+- L1145:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1184:getProceduralCacheStats, L1189:setProceduralGeometryCacheLimits, L1197:clearProceduralCaches, L1207:getOrBuildProceduralGeometry, L1233:registerProceduralModelLoader, L1251:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (607 lines)
 - L73:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -968,6 +972,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/hiRelPackageSnapshots.test.ts (203 lines, 5 cases)
+- L107: hi-rel military package golden snapshots
+- L109: preserves spec and resting geometry for ${tc.label}
+- L139: prevents a conflicting ceramic-discrete MIL suffix from hijacking an explicit…
+- L152: orients MELF cathode band to IPC cathode pad label and pinOne direction
+- L182: preserves full perimeter rows/columns when decimating extreme arrays
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
@@ -984,7 +994,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L123: ignores PinRef-looking text inside comments
 - L133: uses only the immediate first direct Circle child inside EntryStandard
 - L152: resolves DictionaryStandard units per block and regardless of CadHeader order
-### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (220 lines, 13 cases)
+### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (266 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
 - L37: round-trips unit conversions and validates numbers
@@ -998,6 +1008,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L163: IPC-2581 vendor-quirk corpus and fuzz resilience
 - L184: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L197: never throws on malformed, truncated, or adversarial fuzz strings
+- L220: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
 ### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (114 lines, 7 cases)
 - L8: ipcGeometryParser
 - L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
@@ -1217,7 +1228,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L243: sanitizes dated filenames
 - L251: overflows gracefully: long tables and bullet lists truncate with a marker
 - L270: handles an empty deck without crashing
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (379 lines, 22 cases)
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (387 lines, 22 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
@@ -1229,17 +1240,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L138: renders flatpack toes at IPC pads without unformed lead overhang
 - L164: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
 - L189: renders all 728 columns on LGA728 CCGA across high, balanced, and performance…
-- L212: renders square-MELF with flat sides by default
-- L246: keeps chip terminations as thin wraps rather than solid end blocks
-- L262: MIL discrete and CWR geometry
-- L263: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
-- L277: builds narrow CWR19 tantalum with compliant terminations
-- L287: geometry sanity
-- L288: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
-- L324: five-observation geometry
-- L325: CQFP65 leads extend beyond all four body sides even with 2-sided pads
-- L341: Keystone 5015 is a raised loop with an open eye, oriented to pads
-- L369: SMD-0.5 renders ceramic body with lid above pads
+- L216: renders square-MELF with flat sides by default
+- L250: keeps chip terminations as thin wraps rather than solid end blocks
+- L266: MIL discrete and CWR geometry
+- L267: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
+- L281: builds narrow CWR19 tantalum with compliant terminations
+- L291: geometry sanity
+- L292: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
+- L332: five-observation geometry
+- L333: CQFP65 leads extend beyond all four body sides even with 2-sided pads
+- L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
+- L377: SMD-0.5 renders ceramic body with lid above pads
 ### pcb-3d-studio/src/__tests__/review.test.ts (574 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist

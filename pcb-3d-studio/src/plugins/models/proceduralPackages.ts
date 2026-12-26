@@ -52,6 +52,79 @@ function samplePoints<T>(points: readonly T[], quality: ResolvedModelQuality, ba
   return points.filter((_, i) => i % stride === 0);
 }
 
+/**
+ * Perimeter-preserving sampler for large BGA/CGA/LGA arrays. Keeps all pins
+ * when within the quality cap; otherwise always preserves the outer two
+ * rows/columns (visible from side/isometric angles) and uniformly selects
+ * interior pins without 1D modulo row-striping.
+ */
+export function sampleArrayPoints(
+  points: readonly PackagePinPosition[],
+  quality: ResolvedModelQuality,
+  balancedCap: number,
+  performanceCap: number,
+  pitchMm: number,
+): PackagePinPosition[] {
+  const cap = quality === 'high' ? Infinity : quality === 'balanced' ? balancedCap : performanceCap;
+  if (points.length <= cap) return [...points];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.xMm < minX) minX = p.xMm;
+    if (p.xMm > maxX) maxX = p.xMm;
+    if (p.yMm < minY) minY = p.yMm;
+    if (p.yMm > maxY) maxY = p.yMm;
+  }
+  const margin = Math.max(0.05, pitchMm) * 1.6;
+  const perimeter: PackagePinPosition[] = [];
+  const interior: PackagePinPosition[] = [];
+  for (const p of points) {
+    const onEdge =
+      p.xMm <= minX + margin ||
+      p.xMm >= maxX - margin ||
+      p.yMm <= minY + margin ||
+      p.yMm >= maxY - margin;
+    if (onEdge) perimeter.push(p);
+    else interior.push(p);
+  }
+  if (perimeter.length >= cap) {
+    const picked: PackagePinPosition[] = [];
+    for (let k = 0; k < cap; k++) {
+      picked.push(perimeter[Math.floor((k * perimeter.length) / cap)]);
+    }
+    return picked;
+  }
+  const remaining = cap - perimeter.length;
+  const pickedInterior: PackagePinPosition[] = [];
+  for (let k = 0; k < remaining && k < interior.length; k++) {
+    pickedInterior.push(interior[Math.floor((k * interior.length) / remaining)]);
+  }
+  return [...perimeter, ...pickedInterior];
+}
+
+/**
+ * Resolves the signed diode axis direction (+1 or -1) for the cathode band
+ * using explicit IPC pad labels (`K`/`C`/`CATHODE`/`NEG`), falling back to
+ * `spec.pinOne` (pin 1 is cathode on JEDEC/IPC MELF diodes), then `+1`.
+ */
+function resolveCathodeSign(spec: PackageSpec, alongX: boolean): 1 | -1 {
+  const cathodePad = spec.pinPositions?.find((p) => {
+    const label = String(p.number ?? '').trim().toUpperCase();
+    return label === 'K' || label === 'C' || label === 'CATHODE' || label === 'NEG' || label === '-';
+  });
+  if (cathodePad) {
+    const coord = alongX ? cathodePad.xMm : cathodePad.yMm;
+    if (Math.abs(coord) > 1e-4) return coord >= 0 ? 1 : -1;
+  }
+  if (spec.pinOne) {
+    const coord = alongX ? spec.pinOne.x : spec.pinOne.y;
+    if (Math.abs(coord) > 0.05) return coord >= 0 ? 1 : -1;
+  }
+  return 1;
+}
+
 export function classifyPackage(
   packageName: string,
   partName: string,
@@ -69,16 +142,68 @@ export function classifyPackage(
 }
 
 function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
-  const nonIndexed = geos.map((raw) => {
-    const geometry = raw.index ? raw.toNonIndexed() : raw.clone();
+  const prepared = geos.map((raw) => {
+    const geometry = raw.clone();
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
     raw.dispose();
     return geometry;
   });
+  let allIndexed = true;
   let totalVerts = 0;
-  for (const geometry of nonIndexed) totalVerts += geometry.getAttribute('position').count;
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
+  let totalIndices = 0;
+  for (const geometry of prepared) {
+    const count = geometry.getAttribute('position').count;
+    totalVerts += count;
+    const idx = geometry.getIndex();
+    if (idx) totalIndices += idx.count;
+    else allIndexed = false;
+  }
+  if (allIndexed && totalIndices > 0) {
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const indices = totalVerts <= 65535
+      ? new Uint16Array(totalIndices)
+      : new Uint32Array(totalIndices);
+    let vertOffset = 0;
+    let indexOffset = 0;
+    for (const geometry of prepared) {
+      const pos = geometry.getAttribute('position');
+      const norm = geometry.getAttribute('normal');
+      const idx = geometry.getIndex()!;
+      for (let i = 0; i < pos.count; i++) {
+        const target = (vertOffset + i) * 3;
+        positions[target] = pos.getX(i);
+        positions[target + 1] = pos.getY(i);
+        positions[target + 2] = pos.getZ(i);
+        normals[target] = norm.getX(i);
+        normals[target + 1] = norm.getY(i);
+        normals[target + 2] = norm.getZ(i);
+      }
+      for (let i = 0; i < idx.count; i++) {
+        indices[indexOffset + i] = idx.getX(i) + vertOffset;
+      }
+      vertOffset += pos.count;
+      indexOffset += idx.count;
+      geometry.dispose();
+    }
+    const merged = new BufferGeometry();
+    merged.setAttribute('position', new BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new BufferAttribute(normals, 3));
+    merged.setIndex(new BufferAttribute(indices, 1));
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return merged;
+  }
+  const nonIndexed = prepared.map((geometry) => {
+    if (!geometry.index) return geometry;
+    const expanded = geometry.toNonIndexed();
+    geometry.dispose();
+    return expanded;
+  });
+  let nonIndexedVerts = 0;
+  for (const geometry of nonIndexed) nonIndexedVerts += geometry.getAttribute('position').count;
+  const positions = new Float32Array(nonIndexedVerts * 3);
+  const normals = new Float32Array(nonIndexedVerts * 3);
   let offset = 0;
   for (const geometry of nonIndexed) {
     const pos = geometry.getAttribute('position');
@@ -491,9 +616,10 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       bodyGeos.push(barrel);
 
       // Cathode polarity band near the cathode end + subtle glass-seal junction band.
+      const cathodeSign = resolveCathodeSign(spec, alongX);
       const bandSpecs: Array<[number, number, number]> = [
-        [barrelLenMm * 0.24, Math.max(0.16, barrelLenMm * 0.08), 1.018],
-        [-barrelLenMm * 0.04, Math.max(0.14, barrelLenMm * 0.11), 1.012],
+        [cathodeSign * barrelLenMm * 0.24, Math.max(0.16, barrelLenMm * 0.08), 1.018],
+        [-cathodeSign * barrelLenMm * 0.04, Math.max(0.14, barrelLenMm * 0.11), 1.012],
       ];
       for (const [offsetMm, bandWidthMm, radiusScale] of bandSpecs) {
         const band = new CylinderGeometry(
@@ -512,6 +638,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         accentGeos.push(band);
       }
     } else if (spec.passiveKind === 'melf') {
+      const cathodeSign = resolveCathodeSign(spec, alongX);
       const radius = mm(Math.min(widthMm, spec.bodyZmm) / 2);
       const body = new CylinderGeometry(radius, radius, mm(lengthMm * 0.72), qualitySegments(quality, 20));
       body.rotateZ(alongX ? Math.PI / 2 : 0);
@@ -529,8 +656,8 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       const band = new CylinderGeometry(radius * 1.015, radius * 1.015, mm(0.18), qualitySegments(quality, 20));
       band.rotateZ(alongX ? Math.PI / 2 : 0);
       if (!alongX) band.rotateX(Math.PI / 2);
-      if (alongX) band.translate(mm(lengthMm * 0.28), radius, 0);
-      else band.translate(0, radius, -mm(lengthMm * 0.28));
+      if (alongX) band.translate(cathodeSign * mm(lengthMm * 0.28), radius, 0);
+      else band.translate(0, radius, -cathodeSign * mm(lengthMm * 0.28));
       accentGeos.push(band);
     } else {
       // Solid chip: full-width center body with solid end terminations
@@ -661,28 +788,40 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         })();
     if (spec.family === 'lga') {
       // Render every LGA land across high quality and standard/large arrays
-      // (only capping extreme arrays in balanced/performance LODs).
-      const landPoints = samplePoints(points, quality, 2048, 1024);
+      // (perimeter-preserving decimation only on extreme arrays).
+      const landPoints = sampleArrayPoints(points, quality, 2048, 1024, spec.pitchMm);
       const landSize = mm(clamp(spec.pitchMm * 0.48, 0.18, 0.62));
+      const baseLand = new BoxGeometry(landSize, mm(0.035), landSize);
       for (const point of landPoints) {
-        const land = new BoxGeometry(landSize, mm(0.035), landSize);
+        const land = baseLand.clone();
         land.translate(mm(point.xMm), mm(0.018), mm(-point.yMm));
         metalGeos.push(land);
       }
+      baseLand.dispose();
     } else if (spec.family === 'cga') {
       const columnRadius = mm((spec.columnDiameterMm ?? clamp(spec.pitchMm * 0.4, 0.16, 0.51)) / 2);
       // Columns are exposed 3D features visible around the perimeter; keep all
       // columns on real-world CCGAs (e.g. 728-pin) across every quality preset
-      // while reducing cylinder radial segments in lower presets.
-      const columnPoints = samplePoints(points, quality, 2048, 1024);
+      // while reusing single template CylinderGeometry instances.
+      const columnPoints = sampleArrayPoints(points, quality, 2048, 1024, spec.pitchMm);
       const columnSegments = qualitySegments(quality, 7);
+      const baseColumn = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), columnSegments);
+      const filletHeightMm = clamp(ballHeightMm * 0.11, 0.12, 0.24);
+      const baseFillet = new CylinderGeometry(columnRadius * 1.04, columnRadius * 1.32, mm(filletHeightMm), columnSegments);
       for (const point of columnPoints) {
-        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), columnSegments);
-        column.translate(mm(point.xMm), mm(ballHeightMm / 2), mm(-point.yMm));
+        const tx = mm(point.xMm);
+        const tz = mm(-point.yMm);
+        const column = baseColumn.clone();
+        column.translate(tx, mm(ballHeightMm / 2), tz);
         metalGeos.push(column);
+        const fillet = baseFillet.clone();
+        fillet.translate(tx, mm(filletHeightMm / 2), tz);
+        metalGeos.push(fillet);
       }
+      baseColumn.dispose();
+      baseFillet.dispose();
     } else {
-      for (const point of samplePoints(points, quality, 2048, 1024)) {
+      for (const point of sampleArrayPoints(points, quality, 2048, 1024, spec.pitchMm)) {
         const ball = baseBall.clone();
         ball.translate(mm(point.xMm), 0, mm(-point.yMm));
         metalGeos.push(ball);
