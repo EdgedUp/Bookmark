@@ -70,12 +70,8 @@ import {
   createGeometryIndexFromData,
   type GeometryBox,
 } from './core/geometryIndex';
-import {
-  attachCameraNavigation,
-  CAMERA_NAV_HELP,
-  SYNTHETIC_PICK_EVENT,
-  type CameraPose,
-} from './core/cameraNavigation';
+import { CAMERA_NAV_HELP } from './core/cameraNavigation';
+import { useViewportNavigation } from './hooks/useViewportNavigation';
 import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from './core/ipcStackupParser';
@@ -320,61 +316,7 @@ export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; component: ContextComponent } | null>(null);
-  useEffect(() => {
-    const element = viewportRef.current;
-    if (!element) return;
-    const firePick = (clientX: number, clientY: number, pointerId: number, pointerType: string) => {
-      const canvas = viewerRef.current?.shadowRoot?.querySelector('canvas');
-      if (!canvas) return;
-      const fire = (type: string, buttons: number) => {
-        const event = new PointerEvent(type, {
-          bubbles: true, composed: true, cancelable: true,
-          pointerId, pointerType, button: 0, buttons, clientX, clientY, isPrimary: true,
-        });
-        (event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT] = true;
-        canvas.dispatchEvent(event);
-      };
-      const originalCapture = canvas.setPointerCapture;
-      const originalRelease = canvas.releasePointerCapture;
-      canvas.setPointerCapture = () => {};
-      canvas.releasePointerCapture = () => {};
-      try { fire('pointerdown', 1); fire('pointerup', 0); }
-      finally {
-        canvas.setPointerCapture = originalCapture;
-        canvas.releasePointerCapture = originalRelease;
-      }
-    };
-    return attachCameraNavigation(element, {
-      getPose: () => viewerRef.current?.getCameraState() as CameraPose | null,
-      setPose: (pose) => viewerRef.current?.setCameraState(pose, false),
-      getBounds: () => viewerRef.current?.getBoardBounds() ?? null,
-      resetView: () => {
-        const selection = useViewerStore.getState().selection;
-        if (selection) viewerRef.current?.focus(selection.id);
-        else viewerRef.current?.frame();
-      },
-      isLoaded: () => Boolean(viewerRef.current?.loaded),
-      pickAt: firePick,
-      onContextPick: (clientX, clientY, pointerId, pointerType) => {
-        firePick(clientX, clientY, pointerId, pointerType);
-        const store = useViewerStore.getState();
-        const info = store.selection;
-        const compId = info?.kind === 'component' ? info.id
-          : typeof info?.properties?.component === 'string' ? info.properties.component : null;
-        const row = store.bomRows.find((r) => r.id === compId || r.refDes === compId || r.refDes === info?.id);
-        if (!row && !compId) { setContextMenu(null); return; }
-        setContextMenu({
-          x: clientX, y: clientY,
-          component: {
-            id: row?.id ?? compId ?? '',
-            refDes: row?.refDes ?? compId ?? '',
-            partNumber: row?.partNumber ?? String(info?.properties?.part ?? ''),
-            packageName: row?.packageName ?? String(info?.properties?.package ?? ''),
-          },
-        });
-      },
-    });
-  }, []);
+  useViewportNavigation({ viewportRef, viewerRef, onContextMenu: setContextMenu });
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
   const drcWorkerRef = useRef<Worker | null>(null);
@@ -2039,18 +1981,42 @@ export default function App() {
   const handleSelectDrcViolation = useCallback(
     (v: DrcViolation) => {
       useViewerStore.getState().setDrcActiveViolation(v);
-      const target = v.targetIds[0];
-      if (target) {
+      const s = useViewerStore.getState();
+      let focused = false;
+
+      // Highlight up to 2 colliding nets (primary in red/amber, secondary in amber/cyan)
+      v.targetIds.slice(0, 2).forEach((target, idx) => {
         if (target.startsWith('net/')) {
-          const s = useViewerStore.getState();
-          const net = s.nets.find((n) => n.id === target || n.name === v.netName);
+          const net = s.nets.find((n) => n.id === target || (idx === 0 && n.name === v.netName));
           if (net) {
-            highlightNet(net.id, net.name, v.severity === 'error' ? '#ef4444' : '#f59e0b');
-            focusElement(net.id);
+            const color = idx === 0 ? (v.severity === 'error' ? '#ef4444' : '#f59e0b') : '#38bdf8';
+            highlightNet(net.id, net.name, color);
           }
-        } else {
+        } else if (idx === 0) {
           selectAndFocus(target, true);
+          focused = true;
         }
+      });
+
+      // Zoom directly onto the exact (xMm, yMm) violation spot when coordinates are available
+      const viewer = viewerRef.current;
+      if (viewer?.loaded && v.xMm !== undefined && v.yMm !== undefined) {
+        const bounds = viewer.getBoardBounds();
+        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+        const tx = v.xMm / 1000;
+        const tz = -v.yMm / 1000;
+        viewer.setCameraState(
+          {
+            target: [tx, yCenter, tz],
+            position: [tx, yCenter + 0.018, tz + 0.012],
+          },
+          true,
+        );
+        focused = true;
+      }
+
+      if (!focused && v.targetIds[0]) {
+        focusElement(v.targetIds[0]);
       }
       showToast(`${v.rule}: ${v.message}`);
     },
@@ -3678,6 +3644,10 @@ export default function App() {
                       state.setMeasurePoints(m.fromId, m.toId, m);
                       focusElement(m.toId);
                     }}
+                    onFocusClosestPair={(fromId, toId) => {
+                      measurePairWithIds(fromId, toId);
+                      focusElement(toId);
+                    }}
                     onDeleteSaved={(id) => state.removeSavedMeasurement(id)}
                     onClearAll={() => state.clearSavedMeasurements()}
                   />
@@ -3817,6 +3787,44 @@ export default function App() {
                       });
                       useViewerStore.getState().setActiveTab('review');
                       showToast('Drafted Review finding from DRC violation.');
+                    }}
+                    onCreateBatchFindings={(violations) => {
+                      const uniqueIds = Array.from(new Set(violations.flatMap((v) => v.targetIds))).slice(0, 10);
+                      const lines = violations.slice(0, 12).map((v, i) => `${i + 1}. [${v.severity.toUpperCase()}] ${v.rule}: ${v.message}`);
+                      if (violations.length > 12) lines.push(`...and ${violations.length - 12} more.`);
+                      setPendingFindingDraft({
+                        title: `DRC Batch Audit (${violations.length} violation${violations.length === 1 ? '' : 's'})`,
+                        description: lines.join('\n'),
+                        severity: violations.some((v) => v.severity === 'error') ? 'error' : 'warning',
+                        category: 'drc',
+                        evidence: uniqueIds.map((id) => ({
+                          kind: 'other',
+                          label: id,
+                          id,
+                        })),
+                      });
+                      useViewerStore.getState().setActiveTab('review');
+                      showToast(`Drafted Review finding for ${violations.length} DRC violation${violations.length === 1 ? '' : 's'}.`);
+                    }}
+                    onPinAnnotation={(v) => {
+                      const targetId = v.targetIds[0];
+                      if (!targetId) return;
+                      const ann = {
+                        id: `drc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        targetId,
+                        targetLabel: v.netName || v.layerName || targetId,
+                        title: `DRC ${v.rule}`,
+                        note: v.message,
+                        category: 'DFM' as const,
+                        severity: (v.severity === 'error' ? 'critical' : 'warning') as 'critical' | 'warning',
+                        status: 'open' as const,
+                        anchor: 'top' as const,
+                        createdAt: new Date().toISOString(),
+                      };
+                      handleUpdateAnnotations([ann, ...state.annotations]);
+                      if (!state.showAnnotationWidgets) state.setShowAnnotationWidgets(true);
+                      selectAndFocus(targetId, true);
+                      showToast(`Pinned 3D annotation for DRC ${v.rule}.`);
                     }}
                     onToast={showToast}
                   />

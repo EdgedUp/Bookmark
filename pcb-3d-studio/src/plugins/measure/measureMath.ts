@@ -283,6 +283,8 @@ export interface NetClearanceResult {
   min3dMm: number;
   fromPin: string;
   toPin: string;
+  fromPinId: string;
+  toPinId: string;
 }
 
 /**
@@ -298,8 +300,8 @@ export function computeMinNetClearanceMm(
   if (!geometryIndex || !netA || !netB || netA === netB) return null;
   const keyA = netA.trim().toLowerCase();
   const keyB = netB.trim().toLowerCase();
-  const boxesA: Array<{ label: string; box: SnapFeature['boxMm'] }> = [];
-  const boxesB: Array<{ label: string; box: SnapFeature['boxMm'] }> = [];
+  const boxesA: Array<{ id: string; label: string; box: SnapFeature['boxMm'] }> = [];
+  const boxesB: Array<{ id: string; label: string; box: SnapFeature['boxMm'] }> = [];
 
   for (const p of pins) {
     const netLower = (p.netName ?? '').trim().toLowerCase();
@@ -316,8 +318,8 @@ export function computeMinNetClearanceMm(
       maxZ: mm.max[2],
     };
     const label = `${p.refDes}.${p.number}`;
-    if (netLower === keyA) boxesA.push({ label, box });
-    else boxesB.push({ label, box });
+    if (netLower === keyA) boxesA.push({ id: p.id, label, box });
+    else boxesB.push({ id: p.id, label, box });
   }
   if (boxesA.length === 0 || boxesB.length === 0) return null;
 
@@ -334,6 +336,8 @@ export function computeMinNetClearanceMm(
           min3dMm: d3,
           fromPin: a.label,
           toPin: b.label,
+          fromPinId: a.id,
+          toPinId: b.id,
         };
       }
     }

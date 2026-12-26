@@ -382,11 +382,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4106 lines)
-- L319:App
+### pcb-3d-studio/src/App.tsx (4114 lines)
+- L315:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
-### pcb-3d-studio/src/components/AppearancePanel.tsx (461 lines)
+### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
@@ -458,11 +458,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
 ### pcb-3d-studio/src/hooks/useExportActions.ts (181 lines)
-- L24:useExportActions
+- L32:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
 - L26:useShareStateRestore
+### pcb-3d-studio/src/hooks/useViewportNavigation.ts (100 lines)
+- L21:useViewportNavigation
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (168 lines)
@@ -490,8 +492,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1558:resolveEndpoint, L1655:findPath, L1752:findAlternatePaths, L1773:formatPathReport, L1833:classifyPowerComponentRole, L1845:isPowerPathComponent, L1856:findPowerRailPaths
 - L1893:buildPowerTreeFromRail, L2046:formatPowerTreeReport, L2073:filterNets, L2096:neighborhood, L2139:commonNets, L2151:netsOnLayer, L2155:allLayers
 - L2162:layoutNeighborhood, L2235:serializeConnectivityJson, L2284:serializeGraphJson, L2305:serializeNetlistCsv, L2318:serializePinNetCsv, L2334:serializeConnectivityMarkdown, L2385:buildConnectivityMemo
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1283 lines)
-- L95:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (43 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1480 lines)
+- L96:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
@@ -502,20 +506,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (568 lines)
-- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L534:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (299 lines)
-- L26:DrcPanel
-### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (64 lines)
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (630 lines)
+- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:pointInPolygon, L179:runDrcChecks, L596:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (334 lines)
+- L28:DrcPanel
+### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (75 lines)
 - L16:DrcWidgets
-### pcb-3d-studio/src/plugins/measure/measureMath.ts (343 lines)
-- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L292:computeMinNetClearanceMm
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (444 lines)
-- L53:MeasurePanel
+### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
+- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (450 lines)
+- L54:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (273 lines)
-- L41:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (275 lines)
+- L42:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -967,11 +971,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (104 lines, 4 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (169 lines, 5 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
 - L91: produces non-zero added and removed copper pixels on layerRasters[0] for LDO-…
+- L104: respects anti-pad cutout holes (isHole) on power and ground planes across lay…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly
@@ -1098,7 +1103,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
 - L57: falls back to matching component package filename when no mapping rule matches
-### pcb-3d-studio/src/__tests__/measureMath.test.ts (45 lines, 4 cases)
+### pcb-3d-studio/src/__tests__/measureMath.test.ts (47 lines, 4 cases)
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes

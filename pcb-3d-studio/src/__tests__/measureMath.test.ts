@@ -40,5 +40,7 @@ describe('measureMath', () => {
     expect(res!.minXyMm).toBeCloseTo(3, 4);
     expect(res!.fromPin).toBe('U1.1');
     expect(res!.toPin).toBe('U2.1');
+    expect(res!.fromPinId).toBe('pin/U1.1');
+    expect(res!.toPinId).toBe('pin/U2.1');
   });
 });

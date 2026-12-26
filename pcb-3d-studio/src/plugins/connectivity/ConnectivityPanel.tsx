@@ -4,9 +4,10 @@ import {
   GitBranch, Highlighter, Layers, Network, Plus, Route, Search, ShieldAlert,
   Trash2, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { getCachedConnectivityMemo } from '../../core/analysisCache';
+import { getCachedConnectivityMemo, setCachedConnectivityMemo } from '../../core/analysisCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
+import type { ConnectivityWorkerResponse } from './connectivity.worker';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { safeStorageSet } from '../../utils/safeStorage';
 import { nextHighlightColor } from '../search/commandIndex';
@@ -100,23 +101,16 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   } = props;
 
   const effectiveBoardKey = boardKey || boardName || 'no-board';
-  const graph = useMemo(
+  const emptyGraph = useMemo(
     () =>
-      getCachedConnectivityMemo({
-        boardKey: effectiveBoardKey,
-        nets,
-        pins,
-        bomRows,
-        ipcGeometry,
-        rawXml: rawXml ?? null,
-      }) ?? {
+      ({
         components: [],
         pins: [],
         nets: [],
-        edges: [],
-        pinToComponent: {},
-        pinToNet: {},
-        diffPairs: [],
+        netById: new Map(),
+        pinById: new Map(),
+        componentById: new Map(),
+        adjacency: new Map(),
         checks: [],
         analytics: {
           componentCount: 0,
@@ -135,16 +129,92 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           estimatedCopperLengthMm: 0,
         },
         sources: {
-          logicalNetlist: false,
-          pinList: false,
-          bom: false,
+          pinRecords: false,
           geometry: false,
-          xml: false,
+          rawXml: false,
         },
-        warnings: [],
-      } as unknown as ConnectivityGraph,
-    [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml],
+      }) as unknown as ConnectivityGraph,
+    [],
   );
+  const [graph, setGraph] = useState<ConnectivityGraph>(emptyGraph);
+  const connWorkerRef = useRef<Worker | null>(null);
+  const connReqIdRef = useRef(0);
+
+  useEffect(() => {
+    if (!nets.length) {
+      setGraph(emptyGraph);
+      return;
+    }
+    const reqId = ++connReqIdRef.current;
+    const runSyncFallback = () => {
+      if (connReqIdRef.current !== reqId) return;
+      setGraph(
+        getCachedConnectivityMemo({
+          boardKey: effectiveBoardKey,
+          nets,
+          pins,
+          bomRows,
+          ipcGeometry,
+          rawXml: rawXml ?? null,
+        }) ?? emptyGraph,
+      );
+    };
+    try {
+      if (!connWorkerRef.current) {
+        connWorkerRef.current = new Worker(new URL('./connectivity.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+      }
+      const w = connWorkerRef.current;
+      const onMessage = (ev: MessageEvent<ConnectivityWorkerResponse>) => {
+        if (ev.data.id !== reqId) return;
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+        if (ev.data.graph) {
+          setCachedConnectivityMemo({
+            boardKey: effectiveBoardKey,
+            nets,
+            pins,
+            bomRows,
+            ipcGeometry,
+            rawXml: rawXml ?? null,
+            value: ev.data.graph,
+          });
+          setGraph(ev.data.graph);
+        } else {
+          runSyncFallback();
+        }
+      };
+      const onError = () => {
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+        runSyncFallback();
+      };
+      w.addEventListener('message', onMessage);
+      w.addEventListener('error', onError);
+      w.postMessage({
+        id: reqId,
+        nets,
+        pins,
+        bomRows,
+        ipcGeometry,
+        rawXml: rawXml ?? null,
+      });
+      return () => {
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+      };
+    } catch {
+      runSyncFallback();
+    }
+  }, [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml, emptyGraph]);
+
+  useEffect(() => {
+    return () => {
+      connWorkerRef.current?.terminate();
+      connWorkerRef.current = null;
+    };
+  }, []);
   const layers = useMemo(() => allLayers(graph), [graph]);
   const storageKey = `connectivity:${boardKey || boardName || 'board'}`;
 
@@ -1168,7 +1238,134 @@ function PathTab(p: PathTabProps) {
                 >
                   <Copy className="h-3 w-3" /> Copy
                 </button>
+                <button
+                  type="button"
+                  className={btnCls}
+                  onClick={() => {
+                    const rows = [
+                      ['Depth', 'Rail Net', 'Via Component', 'Role', 'Pins', 'Vias', 'Layers', 'Top Loads'].join(','),
+                      ...p.powerTree!.nodes.map((n) => [
+                        n.depth,
+                        `"${n.netName.replace(/"/g, '""')}"`,
+                        `"${(n.viaComponentRef ?? '').replace(/"/g, '""')}"`,
+                        `"${(n.viaComponentRole ?? '').replace(/"/g, '""')}"`,
+                        n.pinCount,
+                        n.viaCount,
+                        `"${n.layers.join('/')}"`,
+                        `"${n.loadComponents.slice(0, 6).map((c) => c.refDes).join(' ')}"`,
+                      ].join(',')),
+                    ];
+                    downloadTextFile(rows.join('\n'), `${safeFileStem(p.powerTree!.rootLabel || 'power-tree')}-rails.csv`, 'text/csv;charset=utf-8');
+                  }}
+                >
+                  <Download className="h-3 w-3" /> CSV
+                </button>
               </div>
+              {p.powerTree.nodes.length > 1 && (() => {
+                const nodes = p.powerTree!.nodes;
+                const edges = p.powerTree!.edges;
+                const byDepth = new Map<number, typeof nodes>();
+                for (const n of nodes) {
+                  const arr = byDepth.get(n.depth) ?? [];
+                  arr.push(n);
+                  byDepth.set(n.depth, arr);
+                }
+                const maxRows = Math.max(1, ...Array.from(byDepth.values()).map((a) => a.length));
+                const colW = 148;
+                const rowH = 44;
+                const nodeW = 104;
+                const nodeH = 28;
+                const svgW = Math.max(280, (p.powerTree!.maxDepth + 1) * colW + 24);
+                const svgH = Math.max(76, maxRows * rowH + 16);
+                const pos = new Map<string, { x: number; y: number }>();
+                for (const [d, list] of byDepth.entries()) {
+                  const startY = (svgH - list.length * rowH) / 2 + (rowH - nodeH) / 2;
+                  list.forEach((n, idx) => {
+                    pos.set(n.netId, { x: 12 + d * colW, y: startY + idx * rowH });
+                  });
+                }
+                return (
+                  <div className="overflow-x-auto rounded border border-slate-800 bg-slate-950/90 p-1">
+                    <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block text-[10px]">
+                      {edges.map((e, idx) => {
+                        const a = pos.get(e.fromNetId);
+                        const b = pos.get(e.toNetId);
+                        if (!a || !b) return null;
+                        const x1 = a.x + nodeW;
+                        const y1 = a.y + nodeH / 2;
+                        const x2 = b.x;
+                        const y2 = b.y + nodeH / 2;
+                        const mx = (x1 + x2) / 2;
+                        return (
+                          <g key={`${e.fromNetId}-${e.toNetId}-${idx}`}>
+                            <path
+                              d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
+                              fill="none"
+                              stroke="#f59e0b"
+                              strokeOpacity={0.65}
+                              strokeWidth={1.6}
+                            />
+                            <text
+                              x={mx}
+                              y={(y1 + y2) / 2 - 4}
+                              textAnchor="middle"
+                              fill="#fcd34d"
+                              fontSize="9"
+                              fontFamily="monospace"
+                              className="cursor-pointer"
+                              onClick={() => p.onStep('component', e.componentId, e.refDes)}
+                            >
+                              {e.refDes}
+                            </text>
+                          </g>
+                        );
+                      })}
+                      {nodes.map((n) => {
+                        const pt = pos.get(n.netId);
+                        if (!pt) return null;
+                        return (
+                          <g
+                            key={n.netId}
+                            className="cursor-pointer"
+                            onClick={() => p.onStep('net', n.netId, n.netName)}
+                          >
+                            <rect
+                              x={pt.x}
+                              y={pt.y}
+                              width={nodeW}
+                              height={nodeH}
+                              rx={5}
+                              fill={n.depth === 0 ? '#451a03' : '#083344'}
+                              stroke={n.depth === 0 ? '#f59e0b' : '#22d3ee'}
+                              strokeWidth={1.2}
+                            />
+                            <text
+                              x={pt.x + nodeW / 2}
+                              y={pt.y + 12}
+                              textAnchor="middle"
+                              fill="#f8fafc"
+                              fontSize="9.5"
+                              fontWeight="600"
+                              fontFamily="monospace"
+                            >
+                              {n.netName.length > 13 ? `${n.netName.slice(0, 12)}…` : n.netName}
+                            </text>
+                            <text
+                              x={pt.x + nodeW / 2}
+                              y={pt.y + 23}
+                              textAnchor="middle"
+                              fill="#94a3b8"
+                              fontSize="8"
+                            >
+                              {n.pinCount}p · {n.viaCount}v
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                );
+              })()}
               <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
                 {p.powerTree.nodes.map((node) => (
                   <div

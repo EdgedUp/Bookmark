@@ -47,13 +47,24 @@ export function DrcWidgets({
                 e.stopPropagation();
                 onSelectViolation(v);
               }}
-              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold shadow-lg backdrop-blur transition-transform ${badgeCls} ${
+              className={`relative inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold shadow-lg backdrop-blur transition-transform ${badgeCls} ${
                 isActive ? 'ring-2 ring-cyan-400 scale-110' : 'hover:scale-105'
               }`}
               title={`${v.rule}: ${v.message}`}
             >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-cyan-400/80 animate-ping"
+                />
+              )}
               <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
               <span className="max-w-[90px] truncate">{v.rule}</span>
+              {isActive && v.xMm !== undefined && v.yMm !== undefined && (
+                <span className="font-mono text-[9px] text-cyan-200">
+                  ({v.xMm.toFixed(1)},{v.yMm.toFixed(1)})
+                </span>
+              )}
             </button>
           </Widget>
         );

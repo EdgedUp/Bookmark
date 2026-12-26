@@ -100,4 +100,69 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     expect(diff.layerRasters[0].addedPixels).toBeGreaterThan(0);
     expect(diff.layerRasters[0].removedPixels).toBeGreaterThan(0);
   });
+
+  it('respects anti-pad cutout holes (isHole) on power and ground planes across layers', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['gnd_2', 'pwr_9'],
+      layerSides: { gnd_2: 'INTERNAL', pwr_9: 'INTERNAL' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 40 },
+        { x: 0, y: 40 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 40, maxY: 40 },
+      traces: [],
+      pads: [
+        // Inside valid 2x2mm cutout on gnd_2 (pad radius 0.4mm => clearance 0.6mm >= 0.2mm) -> PASS
+        { layerName: 'gnd_2', net: '3.3V_SRAM', x: 10, y: 10, diameterMm: 0.8 },
+        // Inside valid 2x2mm cutout on pwr_9 -> PASS
+        { layerName: 'pwr_9', net: 'GND', x: 20, y: 20, diameterMm: 0.8 },
+        // Inside undersized 1x1mm cutout on pwr_9 (pad radius 0.4mm => clearance 0.1mm < 0.2mm) -> WARN
+        { layerName: 'pwr_9', net: 'SIG_CROWD', x: 30, y: 30, diameterMm: 0.8 },
+      ],
+      holes: [],
+      polygons: [
+        {
+          layerName: 'gnd_2',
+          net: 'GND',
+          isHole: false,
+          points: [{ x: 1, y: 1 }, { x: 39, y: 1 }, { x: 39, y: 39 }, { x: 1, y: 39 }],
+        },
+        {
+          layerName: 'gnd_2',
+          net: 'GND',
+          isHole: true,
+          points: [{ x: 9, y: 9 }, { x: 11, y: 9 }, { x: 11, y: 11 }, { x: 9, y: 11 }],
+        },
+        {
+          layerName: 'pwr_9',
+          net: '1.8V_SRAM',
+          isHole: false,
+          points: [{ x: 1, y: 1 }, { x: 39, y: 1 }, { x: 39, y: 39 }, { x: 1, y: 39 }],
+        },
+        {
+          layerName: 'pwr_9',
+          net: '1.8V_SRAM',
+          isHole: true,
+          points: [{ x: 19, y: 19 }, { x: 21, y: 19 }, { x: 21, y: 21 }, { x: 19, y: 21 }],
+        },
+        {
+          layerName: 'pwr_9',
+          net: '1.8V_SRAM',
+          isHole: true,
+          points: [{ x: 29.5, y: 29.5 }, { x: 30.5, y: 29.5 }, { x: 30.5, y: 30.5 }, { x: 29.5, y: 30.5 }],
+        },
+      ],
+      components: [],
+      netPins: {},
+    };
+
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const clearanceViolations = report.violations.filter((v) => v.rule === 'trace-clearance');
+    expect(clearanceViolations).toHaveLength(1);
+    expect(clearanceViolations[0].netName).toBe('SIG_CROWD');
+    expect(clearanceViolations[0].layerName).toBe('pwr_9');
+  });
 });

@@ -38,6 +38,7 @@ export interface MeasurePanelProps {
   onMeasureToFeature: (fromId: string, toFeature: SnapFeature) => void;
   onResetCurrent: () => void;
   onFocusPair: (m: MeasurementResult) => void;
+  onFocusClosestPair?: (fromId: string, toId: string) => void;
   onDeleteSaved: (id: string) => void;
   onClearAll: () => void;
   boardName: string;
@@ -73,6 +74,7 @@ export function MeasurePanel({
   onMeasureToFeature,
   onResetCurrent,
   onFocusPair,
+  onFocusClosestPair,
   onDeleteSaved,
   onClearAll,
   boardName,
@@ -424,12 +426,16 @@ export function MeasurePanel({
                 <button
                   type="button"
                   onClick={() => {
-                    onSetPointA(`pin/${netClearance.fromPin}`);
-                    onSetPointB(`pin/${netClearance.toPin}`);
+                    if (onFocusClosestPair) {
+                      onFocusClosestPair(netClearance.fromPinId, netClearance.toPinId);
+                    } else {
+                      onSetPointA(netClearance.fromPinId);
+                      onSetPointB(netClearance.toPinId);
+                    }
                   }}
                   className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-900/70"
                 >
-                  Measure
+                  Show in 3D
                 </button>
               </div>
             </div>

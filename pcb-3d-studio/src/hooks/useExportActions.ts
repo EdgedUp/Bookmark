@@ -5,6 +5,14 @@ import type { PolarityOverridesMap } from '../plugins/models/polarityOverrides';
 import { useViewerStore } from '../state/viewerStore';
 import type { PcbThemeMode } from '../utils/themeSync';
 import { buildShareableUrl } from '../utils/urlState';
+import {
+  buildEcadCoordsCsv,
+  buildNetlistCsv,
+  buildNetlistJson,
+  downloadDataUrl,
+  downloadTextFile,
+  safeFileStem,
+} from '../utils/exportPipeline';
 
 export interface UseExportActionsOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
@@ -34,14 +42,6 @@ export function useExportActions({
   const handleExport = useCallback(
     async (kind: ExportKind) => {
       const s = useViewerStore.getState();
-      const {
-        buildEcadCoordsCsv,
-        buildNetlistCsv,
-        buildNetlistJson,
-        downloadDataUrl,
-        downloadTextFile,
-        safeFileStem,
-      } = await import('../utils/exportPipeline');
       const stem = safeFileStem(s.boardName);
       if (kind === 'png-transparent') {
         const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });

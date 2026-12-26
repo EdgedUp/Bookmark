@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, MapPin, Play, ShieldCheck } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   DRC_PRESETS,
@@ -20,6 +20,8 @@ export interface DrcPanelProps {
   onRunChecks: (config: DrcRuleConfig) => void;
   onSelectViolation: (v: DrcViolation) => void;
   onCreateFinding?: (v: DrcViolation) => void;
+  onCreateBatchFindings?: (violations: DrcViolation[]) => void;
+  onPinAnnotation?: (v: DrcViolation) => void;
   onToast: (msg: string) => void;
 }
 
@@ -32,6 +34,8 @@ export function DrcPanel({
   onRunChecks,
   onSelectViolation,
   onCreateFinding,
+  onCreateBatchFindings,
+  onPinAnnotation,
   onToast,
 }: DrcPanelProps) {
   const [preset, setPreset] = useState<DrcPresetId>('standard');
@@ -228,6 +232,16 @@ export function DrcPanel({
                 <option value="single-pin-net">Single-Pin Net</option>
                 <option value="unrouted-net">Unrouted Net</option>
               </select>
+              {onCreateBatchFindings && filtered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onCreateBatchFindings(filtered)}
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-900/70"
+                  title="Draft a Review finding summarizing all filtered violations"
+                >
+                  <ClipboardPlus className="h-2.5 w-2.5" /> Log ({filtered.length})
+                </button>
+              )}
             </div>
 
             {filtered.length === 0 ? (
@@ -261,6 +275,27 @@ export function DrcPanel({
                         </span>
                         <div className="flex items-center gap-1.5">
                           {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
+                          {onPinAnnotation && v.targetIds.length > 0 && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPinAnnotation(v);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onPinAnnotation(v);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-amber-700/60 bg-amber-950/60 px-1.5 py-0.5 text-[9px] text-amber-200 hover:bg-amber-900/70"
+                              title="Pin as 3D Annotation"
+                            >
+                              <MapPin className="h-2.5 w-2.5" /> Pin
+                            </span>
+                          )}
                           {onCreateFinding && (
                             <span
                               role="button"

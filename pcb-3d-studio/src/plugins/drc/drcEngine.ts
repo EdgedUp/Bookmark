@@ -158,6 +158,24 @@ export function pointToPolygonEdgeDist(
   return minD;
 }
 
+export function pointInPolygon(
+  px: number,
+  py: number,
+  poly: ReadonlyArray<{ x: number; y: number }>,
+): boolean {
+  if (poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 export function runDrcChecks(
   geometry: IpcBoardGeometry,
   bomRows: readonly BomRow[],
@@ -341,8 +359,33 @@ export function runDrcChecks(
     for (const part of expandSegment(seg)) list.push(part);
     byLayer.set(seg.layerName, list);
   }
-  // Polygon-to-pad clearance for solid copper pours (skipping cutout holes).
+  // Polygon-to-pad clearance for solid copper pours, respecting anti-pad cutout holes (isHole) on every layer.
   if (geometry.polygons?.length && geometry.pads.length) {
+    type HoleEntry = {
+      points: ReadonlyArray<{ x: number; y: number }>;
+      minX: number;
+      minY: number;
+      maxX: number;
+      maxY: number;
+    };
+    const holesByLayer = new Map<string, HoleEntry[]>();
+    for (const h of geometry.polygons) {
+      if (!h.isHole || h.points.length < 3) continue;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const pt of h.points) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      const arr = holesByLayer.get(h.layerName) ?? [];
+      arr.push({ points: h.points, minX, minY, maxX, maxY });
+      holesByLayer.set(h.layerName, arr);
+    }
+
     for (const p of geometry.polygons) {
       if (p.isHole || !p.net || p.points.length < 3) continue;
       let pMinX = Infinity;
@@ -355,6 +398,7 @@ export function runDrcChecks(
         if (pt.x > pMaxX) pMaxX = pt.x;
         if (pt.y > pMaxY) pMaxY = pt.y;
       }
+      const layerHoles = holesByLayer.get(p.layerName) ?? [];
       const padTol = config.minTraceClearanceMm + 0.5;
       for (const pad of geometry.pads) {
         if (!pad.net || pad.net === p.net) continue;
@@ -367,7 +411,25 @@ export function runDrcChecks(
         ) {
           continue;
         }
-        const edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, p.points) - pad.diameterMm / 2;
+
+        let inCutout: HoleEntry | null = null;
+        for (const h of layerHoles) {
+          if (pad.x < h.minX || pad.x > h.maxX || pad.y < h.minY || pad.y > h.maxY) continue;
+          if (pointInPolygon(pad.x, pad.y, h.points)) {
+            inCutout = h;
+            break;
+          }
+        }
+
+        let edgeDist: number;
+        if (inCutout) {
+          edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, inCutout.points) - pad.diameterMm / 2;
+        } else if (pointInPolygon(pad.x, pad.y, p.points)) {
+          edgeDist = -(pointToPolygonEdgeDist(pad.x, pad.y, p.points) + pad.diameterMm / 2);
+        } else {
+          edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, p.points) - pad.diameterMm / 2;
+        }
+
         if (edgeDist < config.minTraceClearanceMm - 1e-5) {
           push({
             rule: 'trace-clearance',

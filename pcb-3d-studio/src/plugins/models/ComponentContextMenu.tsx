@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { VaultMapping, VaultMappingScope, VaultModelMeta } from './modelVault';
 import { vaultModelDisplayName } from './modelVault';
 
@@ -48,6 +49,7 @@ export function ComponentContextMenu(p: Props) {
 
   const onCloseRef = useRef(p.onClose);
   onCloseRef.current = p.onClose;
+  useFocusTrap(rootRef, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseRef.current(); };
     const onDown = (e: PointerEvent) => {

@@ -147,6 +147,59 @@ export function AppearancePanel({
       </div>
 
       <div className="space-y-3">
+        {/* Quick Inspection Presets */}
+        <div>
+          <div className="mb-1.5 text-[11px] font-medium text-slate-300">Quick Inspection Presets</div>
+          <div className="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={onReset}
+              className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+              title="Restore default finish, lighting, and layer stack"
+            >
+              Standard
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChangeAppearance({ solderMaskOpacity: 0.16, solderMaskFinish: 'matte', fiberglassWeave: false });
+                onChangeLighting?.(presetLighting('matte-inspection'));
+                onChangeExplode(0.3);
+                onToggleSilkscreenLabels(false);
+              }}
+              className="rounded border border-cyan-700/60 bg-cyan-950/50 px-2 py-1 text-[10px] text-cyan-200 hover:bg-cyan-900/60"
+              title="Translucent mask, zero glare, slight Z-explode for inner copper & via inspection"
+            >
+              X-Ray Inner Copper
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChangeAppearance({ solderMaskPreset: 'matte-black', solderMaskColor: undefined, solderMaskOpacity: 0.96, solderMaskFinish: 'matte', padFinish: 'enig' });
+                onChangeLighting?.(presetLighting('matte-inspection'));
+                onChangeExplode(0);
+                onToggleSilkscreenLabels(false);
+              }}
+              className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+              title="High-contrast matte black mask with ENIG pads and no silkscreen clutter"
+            >
+              Mask &amp; Pads Only
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChangeAppearance({ solderMaskOpacity: 0.45, solderMaskFinish: 'satin' });
+                onChangeLighting?.(presetLighting('studio-soft'));
+                onChangeExplode(0.65);
+              }}
+              className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+              title="Spread Z-layers apart for stackup and via-stub review"
+            >
+              Exploded Stackup
+            </button>
+          </div>
+        </div>
+
         {/* Solder mask color */}
         <div>
           <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-300">
