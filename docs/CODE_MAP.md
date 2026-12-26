@@ -432,8 +432,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (454 lines)
 - L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (953 lines)
-- L157:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1014 lines)
+- L193:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
 - L134:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (998 lines)
@@ -971,12 +971,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (169 lines, 5 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (217 lines, 6 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
 - L91: produces non-zero added and removed copper pixels on layerRasters[0] for LDO-…
 - L104: respects anti-pad cutout holes (isHole) on power and ground planes across lay…
+- L169: parses IPC-2581 <Cutout> anti-pads (both direct and nested <Polygon>) and avo…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

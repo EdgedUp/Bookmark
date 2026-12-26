@@ -150,6 +150,42 @@ function arcLengthMm(
   return r * delta;
 }
 
+function appendArcPoints(
+  pts: IpcPoint2D[],
+  ex: number,
+  ey: number,
+  cx: number,
+  cy: number,
+  clockwise: boolean,
+  segments = 12,
+): void {
+  const prev = pts[pts.length - 1];
+  if (!prev) {
+    pts.push({ x: ex, y: ey });
+    return;
+  }
+  const r = Math.hypot(prev.x - cx, prev.y - cy);
+  if (r <= 1e-9) {
+    pts.push({ x: ex, y: ey });
+    return;
+  }
+  const a1 = Math.atan2(prev.y - cy, prev.x - cx);
+  const a2 = Math.atan2(ey - cy, ex - cx);
+  let delta = clockwise ? a1 - a2 : a2 - a1;
+  while (delta < 0) delta += Math.PI * 2;
+  while (delta > Math.PI * 2) delta -= Math.PI * 2;
+  if (delta <= 1e-7 && Math.hypot(ex - prev.x, ey - prev.y) <= 1e-5) {
+    delta = Math.PI * 2;
+  }
+  const n = Math.max(2, Math.min(24, Math.ceil((delta / (Math.PI * 2)) * segments)));
+  const dir = clockwise ? -1 : 1;
+  for (let i = 1; i < n; i++) {
+    const a = a1 + dir * (delta * i) / n;
+    pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+  }
+  pts.push({ x: ex, y: ey });
+}
+
 /**
  * Pure string-scanning IPC-2581 geometry extractor (no DOMParser).
  * Safe inside Main Thread, Web Workers, and Vitest Node environments.
@@ -272,6 +308,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
 
   let inCopperPolygon = false;
   let copperPolyPts: IpcPoint2D[] = [];
+  let inCutout = false;
+  let cutoutPts: IpcPoint2D[] = [];
   let currentStep: IpcStepSummary | null = null;
 
   let pendingTrace: {
@@ -720,6 +758,11 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         inCopperPolygon = true;
         copperPolyPts = [];
       }
+    } else if (name === 'cutout') {
+      if (!inProfile && inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+        inCutout = true;
+        cutoutPts = [];
+      }
     } else if (name === 'polybegin') {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
@@ -731,6 +774,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           polySteps = [{ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false }];
         } else if (inCopperPolygon) {
           copperPolyPts = [{ x: x + featOffsetX, y: y + featOffsetY }];
+        } else if (inCutout) {
+          cutoutPts = [{ x: x + featOffsetX, y: y + featOffsetY }];
         }
       }
     } else if (name === 'polystepsegment') {
@@ -744,6 +789,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           polySteps.push({ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false });
         } else if (inCopperPolygon) {
           copperPolyPts.push({ x: x + featOffsetX, y: y + featOffsetY });
+        } else if (inCutout) {
+          cutoutPts.push({ x: x + featOffsetX, y: y + featOffsetY });
         }
       }
     } else if (name === 'polystepcurve') {
@@ -766,7 +813,9 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
             cw,
           });
         } else if (inCopperPolygon) {
-          copperPolyPts.push({ x: x + featOffsetX, y: y + featOffsetY });
+          appendArcPoints(copperPolyPts, x + featOffsetX, y + featOffsetY, cx + featOffsetX, cy + featOffsetY, cw);
+        } else if (inCutout) {
+          appendArcPoints(cutoutPts, x + featOffsetX, y + featOffsetY, cx + featOffsetX, cy + featOffsetY, cw);
         }
       }
     }
@@ -793,10 +842,22 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           layerName: activeLayerFeature,
           net: activeSetNet,
           points: copperPolyPts,
+          ...(inCutout ? { isHole: true } : {}),
         });
       }
       inCopperPolygon = false;
       copperPolyPts = [];
+    } else if (name === 'cutout' && inCutout) {
+      if (activeLayerFeature && conductorSet.has(activeLayerFeature) && cutoutPts.length >= 3) {
+        polygons.push({
+          layerName: activeLayerFeature,
+          net: activeSetNet,
+          points: cutoutPts,
+          isHole: true,
+        });
+      }
+      inCutout = false;
+      cutoutPts = [];
     } else if (name === 'step') {
       currentStep = null;
     } else if (name === 'profile') {

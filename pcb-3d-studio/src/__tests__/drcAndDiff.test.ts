@@ -165,4 +165,52 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     expect(clearanceViolations[0].netName).toBe('SIG_CROWD');
     expect(clearanceViolations[0].layerName).toBe('pwr_9');
   });
+
+  it('parses IPC-2581 <Cutout> anti-pads (both direct and nested <Polygon>) and avoids false DRC clearance errors', () => {
+    const xml = `
+      <IPC-2581>
+        <Ecad><CadHeader units="MILLIMETER"/><CadData>
+          <Layer name="top_pads_1" layerFunction="CONDUCTOR" side="TOP"/>
+          <Step name="b">
+            <Profile><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="30" y="0"/><PolyStepSegment x="30" y="30"/><PolyStepSegment x="0" y="30"/></Polygon></Profile>
+            <LayerFeature layerRef="top_pads_1">
+              <Set net="GND">
+                <Features>
+                  <Contour>
+                    <Polygon>
+                      <PolyBegin x="1" y="1"/><PolyStepSegment x="29" y="1"/><PolyStepSegment x="29" y="29"/><PolyStepSegment x="1" y="29"/>
+                    </Polygon>
+                    <Cutout>
+                      <PolyBegin x="9" y="10"/>
+                      <PolyStepCurve x="11" y="10" centerX="10" centerY="10" clockwise="false"/>
+                      <PolyStepCurve x="9" y="10" centerX="10" centerY="10" clockwise="false"/>
+                    </Cutout>
+                    <Cutout>
+                      <Polygon>
+                        <PolyBegin x="19" y="19"/><PolyStepSegment x="21" y="19"/><PolyStepSegment x="21" y="21"/><PolyStepSegment x="19" y="21"/>
+                      </Polygon>
+                    </Cutout>
+                  </Contour>
+                </Features>
+              </Set>
+              <Set net="SIG_A">
+                <Pad><Location x="10" y="10"/><StandardPrimitiveRef id="P08"/></Pad>
+              </Set>
+              <Set net="SIG_B">
+                <Pad><Location x="20" y="20"/><StandardPrimitiveRef id="P08"/></Pad>
+              </Set>
+            </LayerFeature>
+          </Step>
+        </CadData></Ecad>
+      </IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    // Manually attach 0.8mm pad diameter if StandardPrimitiveRef wasn't declared in DictionaryStandard
+    for (const pad of geom.pads) {
+      if (pad.diameterMm === 0) pad.diameterMm = 0.8;
+    }
+    expect(geom.polygons?.filter((p) => p.isHole)).toHaveLength(2);
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const clearanceViolations = report.violations.filter((v) => v.rule === 'trace-clearance');
+    expect(clearanceViolations).toHaveLength(0);
+  });
 });
