@@ -104,7 +104,18 @@ describe('urlState', () => {
   it('handles empty and malformed hashes gracefully', () => {
     expect(decodeViewStateHash('')).toBeNull();
     expect(decodeViewStateHash('#')).toBeNull();
-    const malformed = decodeViewStateHash('#cam=1,2,bad&nets=broken&exp=nope&fin=invalid&tab=bogus&mask=foo:bar:10&maskHex=zzzz');
+    const malformed = decodeViewStateHash('#cam=1,2,bad&nets=broken&exp=nope&fin=invalid&tab=bogus&mask=foo:bar:10&maskHex=zzzz&light=neon');
     expect(malformed).toEqual({});
+  });
+
+  it('round-trips bareBoard and lighting preset while omitting defaults', () => {
+    expect(encodeViewStateHash({ bareBoard: false, lighting: 'studio-soft' })).toBe('');
+    const hash = encodeViewStateHash({ bareBoard: true, lighting: 'matte-inspection' });
+    expect(hash).toContain('bare=1');
+    expect(hash).toContain('light=matte-inspection');
+    expect(decodeViewStateHash(hash)).toEqual({
+      bareBoard: true,
+      lighting: 'matte-inspection',
+    });
   });
 });

@@ -382,11 +382,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4091 lines)
-- L314:App
+### pcb-3d-studio/src/App.tsx (4187 lines)
+- L315:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
-### pcb-3d-studio/src/components/AppearancePanel.tsx (436 lines)
+### pcb-3d-studio/src/components/AppearancePanel.tsx (456 lines)
 - L61:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
@@ -402,8 +402,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (247 lines)
 - L35:SectionPanel
-### pcb-3d-studio/src/components/TopToolbar.tsx (471 lines)
-- L72:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (472 lines)
+- L73:TopToolbar
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (425 lines)
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
@@ -449,6 +449,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:BUNDLED_SAMPLES
 ### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
+### pcb-3d-studio/src/hooks/useBareBoardView.ts (78 lines)
+- L8:useBareBoardView
+### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
+- L14:useBoardLighting
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (168 lines)
@@ -525,7 +529,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
 ### pcb-3d-studio/src/plugins/models/packageSpec.ts (1724 lines)
 - L297:parseMilPartNumber, L1090:parsePackageName, L1373:resolvePackageSpec, L1685:packageSpecKey, L1720:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (119 lines)
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (121 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1273 lines)
 - L217:decodePackageDesignations, L544:pinOneQuadrant, L598:verifyPackage, L948:formatPackageVerificationText, L967:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L995:loadPackageVerifierWaivers, L1013:savePackageVerifierWaivers
@@ -533,9 +537,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1188:exportPackageVerificationsJson, L1203:exportPackageVerificationsCsv, L1236:exportPackageVerificationsMarkdown
 ### pcb-3d-studio/src/plugins/models/polarityOverrides.ts (49 lines)
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1303 lines)
-- L37:resolveModelQuality, L61:sampleArrayPoints, L128:classifyPackage, L535:buildProceduralPackageGeometry, L1120:buildFarSimplifiedPackageGeometry, L1151:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1152:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
-- L1153:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1205:getProceduralCacheStats, L1210:setProceduralGeometryCacheLimits, L1218:clearProceduralCaches, L1228:getOrBuildProceduralGeometry, L1254:registerProceduralModelLoader, L1272:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1320 lines)
+- L37:resolveModelQuality, L61:sampleArrayPoints, L129:classifyPackage, L537:buildProceduralPackageGeometry, L1122:buildFarSimplifiedPackageGeometry, L1153:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1154:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
+- L1155:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1207:getProceduralCacheStats, L1212:setProceduralGeometryCacheLimits, L1220:clearProceduralCaches, L1230:getOrBuildProceduralGeometry, L1256:registerProceduralModelLoader, L1275:createProceduralModelSource
+- L1315:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (618 lines)
 - L73:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -592,8 +597,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:DIFF_PAIR_PATTERNS, L47:detectDifferentialPairs, L88:buildUnifiedCommandIndex, L147:scoreCommandEntry, L166:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
 - L23:CommandPalette
-### pcb-3d-studio/src/plugins/search/commandParser.ts (287 lines)
-- L83:SUPER_QUERY_TEMPLATES, L111:parseSuperCommand, L219:fuzzyScore, L247:buildSuperCommandPreview
+### pcb-3d-studio/src/plugins/search/commandParser.ts (288 lines)
+- L84:SUPER_QUERY_TEMPLATES, L112:parseSuperCommand, L220:fuzzyScore, L248:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (469 lines)
@@ -620,8 +625,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
-### pcb-3d-studio/src/utils/urlState.ts (231 lines)
-- L66:encodeViewStateHash, L117:decodeViewStateHash, L220:buildShareableUrl
+### pcb-3d-studio/src/utils/urlState.ts (242 lines)
+- L70:encodeViewStateHash, L123:decodeViewStateHash, L231:buildShareableUrl
 
 ## CSS Section Map
 
@@ -755,7 +760,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (695 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (714 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1195,9 +1200,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347: distance LOD
 - L348: High is always exact; far huge arrays simplify; zoom-in is exact
 - L364: far-simplified huge array keeps body extent with far fewer vertices
-### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (35 lines, 2 cases)
-- L17: polarityOverrides
-- L18: toggles, persists, and restores per-package/component polarity overrides
+### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
+- L20: polarityOverrides
+- L21: toggles, persists, and restores per-package/component polarity overrides
+- L38: inverts procedural MELF cathode band when polarityFlipped is true
 ### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (195 lines, 14 cases)
 - L21: presentation capture poses
 - L22: exposes the five standard views in order
@@ -1240,7 +1246,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L243: sanitizes dated filenames
 - L251: overflows gracefully: long tables and bullet lists truncate with a marker
 - L270: handles an empty deck without crashing
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (387 lines, 22 cases)
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (410 lines, 23 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
@@ -1263,6 +1269,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L333: CQFP65 leads extend beyond all four body sides even with 2-sided pads
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
+- L387: keeps shared BufferAttribute data intact when one cached clone is disposed
 ### pcb-3d-studio/src/__tests__/review.test.ts (574 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist
@@ -1338,8 +1345,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/teamcenterBom.test.ts (28 lines, 2 cases)
 - L10: Teamcenter BOM compare
 - L11: official PN wins, deltas classified
-### pcb-3d-studio/src/__tests__/urlState.test.ts (111 lines, 4 cases)
+### pcb-3d-studio/src/__tests__/urlState.test.ts (122 lines, 5 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash
 - L79: omits defaults cleanly and builds URLs without duplicating hashes
 - L104: handles empty and malformed hashes gracefully
+- L111: round-trips bareBoard and lighting preset while omitting defaults

@@ -110,19 +110,20 @@ export function sampleArrayPoints(
  * `spec.pinOne` (pin 1 is cathode on JEDEC/IPC MELF diodes), then `+1`.
  */
 function resolveCathodeSign(spec: PackageSpec, alongX: boolean): 1 | -1 {
+  const flip: 1 | -1 = spec.polarityFlipped ? -1 : 1;
   const cathodePad = spec.pinPositions?.find((p) => {
     const label = String(p.number ?? '').trim().toUpperCase();
     return label === 'K' || label === 'C' || label === 'CATHODE' || label === 'NEG' || label === '-';
   });
   if (cathodePad) {
     const coord = alongX ? cathodePad.xMm : cathodePad.yMm;
-    if (Math.abs(coord) > 1e-4) return coord >= 0 ? 1 : -1;
+    if (Math.abs(coord) > 1e-4) return ((coord >= 0 ? 1 : -1) * flip) as 1 | -1;
   }
   if (spec.pinOne) {
     const coord = alongX ? spec.pinOne.x : spec.pinOne.y;
-    if (Math.abs(coord) > 0.05) return coord >= 0 ? 1 : -1;
+    if (Math.abs(coord) > 0.05) return ((coord >= 0 ? 1 : -1) * flip) as 1 | -1;
   }
-  return 1;
+  return flip;
 }
 
 export function classifyPackage(
@@ -473,8 +474,9 @@ function addPinOneMarker(
 ): void {
   const radius = mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.45));
   const marker = new CylinderGeometry(radius, radius, mm(0.035), qualitySegments(quality, 14));
-  const x = (spec.pinOne?.x ?? -0.72) * spec.bodyXmm * 0.38;
-  const y = (spec.pinOne?.y ?? 0.72) * spec.bodyYmm * 0.38;
+  const flip = spec.polarityFlipped ? -1 : 1;
+  const x = flip * (spec.pinOne?.x ?? -0.72) * spec.bodyXmm * 0.38;
+  const y = flip * (spec.pinOne?.y ?? 0.72) * spec.bodyYmm * 0.38;
   marker.translate(mm(x), mm(topMm) + mm(0.018), mm(-y));
   accentGeos.push(marker);
 }
@@ -1229,7 +1231,7 @@ export function getOrBuildProceduralGeometry(
   spec: PackageSpec,
   quality: ResolvedModelQuality | 'far' = 'high',
 ): ModelGeometry {
-  const key = `${packageSpecKey(spec)}:${quality}`;
+  const key = `${packageSpecKey(spec)}:${quality}${spec.polarityFlipped ? ':flip' : ''}`;
   const template = proceduralGeometryCache.get(key);
   if (template) return cloneModelGeometry(template);
   const built = quality === 'far'
@@ -1267,6 +1269,7 @@ export interface ProceduralMetaHint {
 export interface ProceduralSourceOptions {
   onResolve?: (component: ModelComponent, spec: PackageSpec) => void;
   quality?: ResolvedModelQuality;
+  isPolarityFlipped?: (component: ModelComponent, spec: PackageSpec) => boolean;
 }
 
 export function createProceduralModelSource(
@@ -1280,17 +1283,21 @@ export function createProceduralModelSource(
     },
     async resolve(component: ModelComponent) {
       const hint = metaById.get(component.id);
-      const spec = hint?.spec ?? classifyPackage(
+      const baseSpec = hint?.spec ?? classifyPackage(
         component.package,
         component.part,
         component.refDes,
         hint?.pinCount ?? 2,
         hint?.widthMm && hint?.heightMm ? { x: hint.widthMm, y: hint.heightMm } : undefined,
       );
+      const flipped = options.isPolarityFlipped?.(component, baseSpec) ?? false;
+      const spec = flipped !== Boolean(baseSpec.polarityFlipped)
+        ? { ...baseSpec, polarityFlipped: flipped }
+        : baseSpec;
       options.onResolve?.(component, spec);
       if (spec.family === 'testpoint') return null;
       const quality = options.quality ?? 'high';
-      const key = `${packageSpecKey(spec)}:${quality}`;
+      const key = `${packageSpecKey(spec)}:${quality}${spec.polarityFlipped ? ':flip' : ''}`;
       proceduralSpecCache.set(key, { spec, quality });
       return {
         key,
@@ -1299,4 +1306,14 @@ export function createProceduralModelSource(
       };
     },
   };
+}
+
+/**
+ * Yields control back to the browser event loop between heavy procedural
+ * model build batches, preferring `scheduler.yield()` when available.
+ */
+export function yieldToMain(): Promise<void> {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (typeof sched?.yield === 'function') return sched.yield();
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }

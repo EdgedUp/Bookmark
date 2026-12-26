@@ -61,6 +61,7 @@ export interface TopToolbarProps {
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
   { kind: 'png-transparent', label: 'Screenshot PNG (Transparent 2×)', group: 'Visual' },
   { kind: 'png', label: 'Screenshot PNG (Opaque 2×)', group: 'Visual' },
+  { kind: 'png-pair', label: 'Screenshot Pair (Bare + Populated 2×)', group: 'Visual' },
   { kind: 'glb', label: '3D Model (.glb)', group: 'Visual' },
   { kind: 'bom-csv', label: 'BOM Table (.csv)', group: 'Data' },
   { kind: 'bom-xls', label: 'BOM Excel (.xls)', group: 'Data' },

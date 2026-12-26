@@ -366,6 +366,26 @@ export function AppearancePanel({
               </div>
               <div>
                 <div className="mb-0.5 flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Under Light (Bottom)</span>
+                  <span className="font-mono text-cyan-300">{lighting.underIntensity.toFixed(2)}</span>
+                </div>
+                <input
+                  id="underLightSlider"
+                  aria-label="Bottom-side under light intensity"
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={lighting.underIntensity}
+                  onChange={(e) => {
+                    const value = Number(e.target.value);
+                    scheduleRaf(() => onChangeLighting({ underIntensity: value }));
+                  }}
+                  className="w-full accent-cyan-500"
+                />
+              </div>
+              <div>
+                <div className="mb-0.5 flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Reflections (Glare)</span>
                   <span className="font-mono text-cyan-300">{Math.round(lighting.environmentIntensity * 100)}%</span>
                 </div>

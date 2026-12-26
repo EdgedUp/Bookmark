@@ -383,4 +383,27 @@ describe('five-observation geometry', () => {
     expect(stats.max.y * 1000).toBeGreaterThan(2.4);
     expect((stats.max.x - stats.min.x) * 1000).toBeGreaterThan(9.5);
   });
+
+  it('keeps shared BufferAttribute data intact when one cached clone is disposed', async () => {
+    const { clearProceduralCaches, getOrBuildProceduralGeometry } = await import('../plugins/models/proceduralPackages');
+    clearProceduralCaches();
+    const spec = classifyPackage('DIOMELF4620M', 'JANTXV1N6324US', 'D12', 2);
+    const cloneA = getOrBuildProceduralGeometry(spec, 'balanced');
+    const cloneB = getOrBuildProceduralGeometry(spec, 'balanced');
+    const posA = (cloneA.parts[0].geometry as import('three').BufferGeometry).getAttribute('position');
+    const posB = (cloneB.parts[0].geometry as import('three').BufferGeometry).getAttribute('position');
+    expect(posA.array).toBe(posB.array);
+    const firstX = posB.getX(0);
+    for (const p of cloneA.parts) {
+      (p.geometry as import('three').BufferGeometry).dispose();
+      (p.material as { dispose?: () => void }).dispose?.();
+    }
+    expect(posB.getX(0)).toBe(firstX);
+    expect(posB.count).toBeGreaterThan(0);
+    for (const p of cloneB.parts) {
+      (p.geometry as import('three').BufferGeometry).dispose();
+      (p.material as { dispose?: () => void }).dispose?.();
+    }
+    clearProceduralCaches();
+  });
 });

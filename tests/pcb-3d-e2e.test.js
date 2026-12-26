@@ -686,6 +686,25 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.ok(camera.selectEvents >= 1, 'plain click still picks (bui-select fired)');
     assert.deepEqual(camera.afterClick, camera.beforeClick, 'click does not move camera');
 
+    // Bare Board view toggle + preset bar
+    await evalJs(`document.getElementById('bareBoardToggleBtn').click()`);
+    await waitFor(`document.getElementById('bareBoardToggleBtn').getAttribute('aria-pressed') === 'true' && Boolean(document.getElementById('bareBoardPresetBar'))`, 5000);
+    await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="copper"]').click()`);
+    await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="exit"]').click()`);
+    await waitFor(`document.getElementById('bareBoardToggleBtn').getAttribute('aria-pressed') === 'false' && !document.getElementById('bareBoardPresetBar')`, 5000);
+
+    // Lighting & Glare controls inside Finish & Realism popover persist to localStorage
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('lightingControls'))`, 5000);
+    await evalJs(`document.querySelector('#lightingControls [data-lighting-preset="matte-inspection"]').click()`);
+    const persistedLighting = await evalJs(`JSON.parse(localStorage.getItem('dla-milspec-pcb3d-lighting-v1') || '{}')`);
+    assert.equal(persistedLighting.preset, 'matte-inspection');
+    assert.equal(persistedLighting.ambientIntensity, 1.35);
+    await evalJs(`document.getElementById('appearanceResetBtn').click()`);
+    const resetLighting = await evalJs(`JSON.parse(localStorage.getItem('dla-milspec-pcb3d-lighting-v1') || '{}')`);
+    assert.equal(resetLighting.preset, 'studio-soft');
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();

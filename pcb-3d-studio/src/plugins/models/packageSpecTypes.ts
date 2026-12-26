@@ -92,6 +92,8 @@ export interface PackageSpec {
   /** Left, right, bottom, top counts in package-local coordinates. */
   pinSides?: [number, number, number, number];
   pinOne?: { x: number; y: number };
+  /** User-assigned override inverting cathode band / pin-1 marker orientation. */
+  polarityFlipped?: boolean;
   rows?: number;
   cols?: number;
   confidence: number;

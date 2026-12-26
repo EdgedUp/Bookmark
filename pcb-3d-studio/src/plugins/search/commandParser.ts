@@ -9,6 +9,7 @@ import type { CommandEntry } from '../../core/pluginTypes';
 export type ExportKind =
   | 'png'
   | 'png-transparent'
+  | 'png-pair'
   | 'glb'
   | 'bom-csv'
   | 'bom-xls'

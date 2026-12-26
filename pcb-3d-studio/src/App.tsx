@@ -5,7 +5,6 @@ import {
   OPTIONAL_ROLES,
   registerModelLoader,
   type BoardAppearanceOptions,
-  type BoardLightingOptions,
   type BoardViewerElement,
   type ClippingPlaneConfig,
   type ElementInfo,
@@ -14,13 +13,15 @@ import {
   type ModelStatus,
   type WorldBounds,
 } from '@boardui/viewer';
+import { presetLighting } from './utils/lightingConfig';
+import { useBoardLighting } from './hooks/useBoardLighting';
+import { useBareBoardView } from './hooks/useBareBoardView';
 import {
-  DEFAULT_LIGHTING,
-  loadPersistedLighting,
-  normalizeLighting,
-  savePersistedLighting,
-  type ResolvedLighting,
-} from './utils/lightingConfig';
+  loadPolarityOverrides,
+  savePolarityOverrides,
+  togglePolarityOverride,
+  type PolarityOverridesMap,
+} from './plugins/models/polarityOverrides';
 import {
   Activity,
   BarChart3,
@@ -908,6 +909,12 @@ export default function App() {
   const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
     ? adaptiveQuality
     : resolveModelQuality(qualityPreset, state.bomRows.length, uniqueSpecCount);
+  const [polarityOverrides, setPolarityOverrides] = useState<PolarityOverridesMap>(() => loadPolarityOverrides());
+  const polarityOverridesRef = useRef<PolarityOverridesMap>(polarityOverrides);
+  polarityOverridesRef.current = polarityOverrides;
+  const polarityKeyFor = useCallback((packageName: string, refDes: string) => (
+    packageName ? `pkg:${packageName}` : `cmp:${refDes}`
+  ), []);
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
@@ -916,6 +923,10 @@ export default function App() {
     }
     return createProceduralModelSource(metaById, {
       quality: resolvedQuality,
+      isPolarityFlipped: (component) => {
+        const overrides = polarityOverridesRef.current;
+        return Boolean(overrides[`cmp:${component.refDes}`] || overrides[`pkg:${component.package}`]);
+      },
       onResolve: (component, spec) => recordModelOutcome({
         componentId: component.id,
         refDes: component.refDes,
@@ -923,7 +934,7 @@ export default function App() {
         kind: spec.family === 'testpoint' ? 'no-model' : spec.family === 'generic' ? 'generic' : 'procedural',
         detail: spec.family === 'testpoint'
           ? 'Test point — layout pad only, no model'
-          : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}`,
+          : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}${spec.polarityFlipped ? ' (polarity flipped)' : ''}`,
       }),
     });
   }, [packageSpecById, recordModelOutcome, resolvedQuality, state.bomRows, state.proceduralModelsEnabled]);
@@ -1215,6 +1226,12 @@ export default function App() {
       if (typeof share.xray === 'boolean') {
         store.setXray(share.xray);
         viewer.setXray(share.xray);
+      }
+      if (share.lighting) {
+        handleChangeLighting(presetLighting(share.lighting));
+      }
+      if (share.bareBoard) {
+        enableBareBoard(viewer);
       }
       if (share.visibleLayerIds?.length || share.hiddenLayerIds?.length) {
         const layerIds = new Set(viewer.layers.map((l) => l.id));
@@ -1884,50 +1901,40 @@ export default function App() {
     useViewerStore.getState().setModelStatus(e.detail);
   }, []);
 
-  const [lighting, setLighting] = useState<ResolvedLighting>(() => loadPersistedLighting());
+  const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
+  const {
+    bareBoard,
+    reapplyBareBoard,
+    enableBareBoard,
+    disableBareBoard,
+    handleToggleBareBoard,
+  } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
 
-  useEffect(() => {
-    viewerRef.current?.setLighting(lighting);
-  }, [lighting]);
-
-  const handleChangeLighting = useCallback((patch: Partial<BoardLightingOptions>) => {
-    setLighting((prev) => {
-      const next = normalizeLighting(patch.preset ? patch : { ...prev, ...patch });
-      savePersistedLighting(next);
-      viewerRef.current?.setLighting(next);
-      return next;
-    });
-  }, []);
-
-  const [bareBoard, setBareBoard] = useState(false);
-  const bareBoardRestoreRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    // Reset bare-board override cleanly whenever a different board loads.
-    bareBoardRestoreRef.current?.();
-    bareBoardRestoreRef.current = null;
-    setBareBoard(false);
-  }, [state.boardSha256]);
-
-  const handleToggleBareBoard = useCallback(() => {
+  const handleFlipPolarity = useCallback((comp: ContextComponent) => {
+    const key = polarityKeyFor(comp.packageName, comp.refDes);
+    const next = togglePolarityOverride(polarityOverridesRef.current, key);
+    polarityOverridesRef.current = next;
+    setPolarityOverrides(next);
+    savePolarityOverrides(next);
+    const affectedIds = comp.packageName
+      ? useViewerStore.getState().bomRows
+          .filter((r) => r.packageName === comp.packageName)
+          .map((r) => r.id)
+      : [comp.id];
     const viewer = viewerRef.current;
-    if (!viewer?.loaded) return;
-    if (bareBoardRestoreRef.current) {
-      bareBoardRestoreRef.current();
-      bareBoardRestoreRef.current = null;
-      setBareBoard(false);
-      showToast('Components shown.');
-      return;
+    if (viewer?.loaded && affectedIds.length > 0) {
+      void viewer.refreshComponentModels(affectedIds).then(() => {
+        if (bareBoard && viewer.loaded) {
+          reapplyBareBoard(viewer);
+        }
+      });
     }
-    const compIds = viewer.ids('component');
-    if (compIds.length === 0) {
-      showToast('No components found to hide.');
-      return;
-    }
-    bareBoardRestoreRef.current = viewer.hide({ ids: compIds });
-    setBareBoard(true);
-    showToast(`Bare board view — hid ${compIds.length} component${compIds.length === 1 ? '' : 's'}.`);
-  }, [showToast]);
+    showToast(
+      next[key]
+        ? `Flipped polarity / pin 1 for ${comp.packageName || comp.refDes} (${affectedIds.length} component${affectedIds.length === 1 ? '' : 's'}).`
+        : `Restored polarity / pin 1 for ${comp.packageName || comp.refDes}.`,
+    );
+  }, [bareBoard, polarityKeyFor, reapplyBareBoard, showToast]);
 
   const handleChangeAppearance = useCallback((patch: Partial<BoardAppearanceOptions>) => {
     const store = useViewerStore.getState();
@@ -1955,13 +1962,10 @@ export default function App() {
   const handleResetAppearance = useCallback(() => {
     useViewerStore.getState().resetAppearance();
     viewerRef.current?.setAppearance({ ...DEFAULT_APPEARANCE });
-    const resetLighting = { ...DEFAULT_LIGHTING };
-    setLighting(resetLighting);
-    savePersistedLighting(resetLighting);
-    viewerRef.current?.setLighting(resetLighting);
+    resetLighting();
     viewerRef.current?.setExplode(0, false);
     showToast('Reset material finish, lighting & layer explode.');
-  }, [showToast]);
+  }, [resetLighting, showToast]);
 
   const handleUpdateAssemblyPlaced = useCallback((next: AssemblyPlacedMap) => {
     const sha = useViewerStore.getState().boardSha256;
@@ -2274,6 +2278,29 @@ export default function App() {
         showToast(`Exported ${stem}.png`);
         return;
       }
+      if (kind === 'png-pair') {
+        const viewer = viewerRef.current;
+        if (!viewer?.loaded) {
+          showToast('Screenshot pair failed — viewer is not ready.');
+          return;
+        }
+        const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
+        const wasBare = bareBoard;
+        if (wasBare) disableBareBoard();
+        const populatedUrl = viewer.capturePng({ scale: 2, background: bg });
+        const hideForBare = viewer.hide({ ids: viewer.ids('component') });
+        const bareUrl = viewer.capturePng({ scale: 2, background: bg });
+        hideForBare();
+        if (wasBare) enableBareBoard(viewer);
+        if (!populatedUrl || !bareUrl) {
+          showToast('Screenshot pair failed — could not capture both views.');
+          return;
+        }
+        downloadDataUrl(populatedUrl, `${stem}-populated.png`);
+        downloadDataUrl(bareUrl, `${stem}-bare.png`);
+        showToast(`Exported ${stem}-populated.png & ${stem}-bare.png`);
+        return;
+      }
       if (kind === 'glb') {
         if (!s.glbBytes) return;
         const url = URL.createObjectURL(new Blob([s.glbBytes], { type: 'model/gltf-binary' }));
@@ -2322,7 +2349,7 @@ export default function App() {
         showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
       }
     },
-    [showToast, themeMode],
+    [bareBoard, disableBareBoard, enableBareBoard, showToast, themeMode],
   );
 
   const handleShareView = useCallback(async () => {
@@ -2342,6 +2369,8 @@ export default function App() {
       hiddenLayerIds,
       visibleLayerIds,
       xray: s.xray,
+      bareBoard,
+      lighting: lighting.preset,
       explodeFactor: s.explodeFactor,
       clippingPlane: s.clippingPlane,
       silkscreenLabelsVisible: s.silkscreenLabelsVisible,
@@ -2352,7 +2381,7 @@ export default function App() {
     window.history.replaceState(null, '', url);
     const copied = await copyToClipboard(url);
     showToast(copied ? 'Shareable URL copied to clipboard.' : 'Updated URL hash with current view.');
-  }, [showToast]);
+  }, [bareBoard, lighting.preset, showToast]);
 
   const handleCopyCoords = useCallback(
     (coords: FormattedElementCoords, id: string) => {
@@ -2813,6 +2842,10 @@ export default function App() {
       { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => viewerRef.current?.setView('bottom') },
       { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
       { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
+      { id: 'act:bare-board', kind: 'action', title: 'Toggle Bare Board View (Hide Components)', subtitle: 'Shortcut: Shift+B', badge: 'VIEW', searchText: 'bare board hide remove components pads vias', execute: handleToggleBareBoard },
+      { id: 'act:light-studio', kind: 'action', title: 'Lighting: Studio Soft (Low Glare)', subtitle: 'Default balanced fill lighting', badge: 'LIGHT', searchText: 'lighting studio soft low glare ambient', execute: () => handleChangeLighting(presetLighting('studio-soft')) },
+      { id: 'act:light-matte', kind: 'action', title: 'Lighting: Matte Inspection', subtitle: 'Flat even light, minimal glare', badge: 'LIGHT', searchText: 'lighting matte inspection flat no glare', execute: () => handleChangeLighting(presetLighting('matte-inspection')) },
+      { id: 'act:light-classic', kind: 'action', title: 'Lighting: Classic', subtitle: 'High-contrast directional light', badge: 'LIGHT', searchText: 'lighting classic bright directional', execute: () => handleChangeLighting(presetLighting('classic')) },
       { id: 'act:measure', kind: 'action', title: 'Toggle Measurement Mode', subtitle: 'Shortcut: M', badge: 'TOOL', searchText: 'measure distance clearance', execute: () => { const s = useViewerStore.getState(); s.setMeasureMode(!s.measureMode); s.setActiveTab('measure'); } },
       { id: 'act:clear-hl', kind: 'action', title: 'Clear All Net Highlights', subtitle: 'Remove color overlays', badge: 'NET', searchText: 'clear net highlight', execute: clearAllHighlights },
       { id: 'act:share-url', kind: 'action', title: 'Copy Shareable View URL', subtitle: 'Serializes camera, nets, layers & finish', badge: 'SHARE', searchText: 'copy share link url hash', execute: () => { void handleShareView(); } },
@@ -3135,6 +3168,11 @@ export default function App() {
                   (m.scope === 'package' && m.match === contextMenu.component.packageName))}
                 onClose={() => setContextMenu(null)}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
+                polarityFlipped={Boolean(
+                  polarityOverrides[`cmp:${contextMenu.component.refDes}`] ||
+                  polarityOverrides[`pkg:${contextMenu.component.packageName}`],
+                )}
+                onFlipPolarity={() => handleFlipPolarity(contextMenu.component)}
                 onAssignFile={(file, scope) => {
                   const comp = contextMenu.component;
                   if (/\.(step|stp)$/i.test(file.name)) {
@@ -3451,6 +3489,64 @@ export default function App() {
                 }}
                 onCopyCoords={handleCopyCoords}
               />
+            </div>
+          )}
+
+          {/* Bare Board inspection preset bar */}
+          {bareBoard && hasBoard && (
+            <div
+              id="bareBoardPresetBar"
+              role="toolbar"
+              aria-label="Bare board inspection presets"
+              data-camera-nav-ignore
+              className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-amber-500/60 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+            >
+              <span className="px-1.5 font-semibold text-amber-300">Bare Board</span>
+              <button
+                type="button"
+                data-bare-preset="assembly"
+                onClick={() => {
+                  state.setXray(false);
+                  applyLayerPreset('all-board');
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                title="Mask, silkscreen, pads & copper"
+              >
+                Assembly Ready
+              </button>
+              <button
+                type="button"
+                data-bare-preset="copper"
+                onClick={() => {
+                  state.setXray(false);
+                  applyLayerPreset('copper');
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                title="Hide mask/silkscreen to inspect copper traces & pads"
+              >
+                Copper Only
+              </button>
+              <button
+                type="button"
+                data-bare-preset="vias"
+                onClick={() => {
+                  state.setXray(true);
+                  applyLayerPreset('signals');
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                title="Translucent signals & drill barrels"
+              >
+                Drills &amp; Vias
+              </button>
+              <button
+                type="button"
+                data-bare-preset="exit"
+                onClick={handleToggleBareBoard}
+                className="rounded-full border border-amber-600/70 bg-amber-950/60 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-900/70"
+                title="Show all components (Shift+B)"
+              >
+                Show Components
+              </button>
             </div>
           )}
 

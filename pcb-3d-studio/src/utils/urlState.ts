@@ -2,6 +2,7 @@ import type {
   BoardAppearanceOptions,
   CameraState,
   ClippingPlaneConfig,
+  LightingPreset,
   PadFinishPreset,
   SilkscreenPreset,
   SolderMaskFinish,
@@ -17,6 +18,8 @@ export interface ShareableViewState {
   hiddenLayerIds?: string[];
   visibleLayerIds?: string[];
   xray?: boolean;
+  bareBoard?: boolean;
+  lighting?: LightingPreset;
   explodeFactor?: number;
   clippingPlane?: ClippingPlaneConfig | null;
   silkscreenLabelsVisible?: boolean;
@@ -58,6 +61,7 @@ const VALID_MASK_PRESETS = new Set<SolderMaskPreset>([
 const VALID_MASK_FINISHES = new Set<SolderMaskFinish>(['glossy', 'satin', 'matte']);
 const VALID_PAD_FINISHES = new Set<PadFinishPreset>(['original', 'enig', 'hasl', 'silver', 'osp']);
 const VALID_SILK_PRESETS = new Set<SilkscreenPreset>(['original', 'white', 'black', 'yellow']);
+const VALID_LIGHTING_PRESETS = new Set<LightingPreset>(['studio-soft', 'matte-inspection', 'classic', 'dramatic']);
 
 function fmtNum(n: number): string {
   return Number.isFinite(n) ? n.toFixed(5).replace(/\.?0+$/, '') || '0' : '0';
@@ -85,6 +89,8 @@ export function encodeViewStateHash(state: ShareableViewState): string {
     params.set('vis', state.visibleLayerIds.join(','));
   }
   if (state.xray) params.set('xray', '1');
+  if (state.bareBoard) params.set('bare', '1');
+  if (state.lighting && state.lighting !== 'studio-soft') params.set('light', state.lighting);
   if (typeof state.explodeFactor === 'number' && state.explodeFactor > 0.001) {
     params.set('exp', String(Math.round(Math.max(0, Math.min(1, state.explodeFactor)) * 100)));
   }
@@ -157,6 +163,11 @@ export function decodeViewStateHash(hash: string): ShareableViewState | null {
   if (vis) out.visibleLayerIds = vis.split(',').filter(Boolean);
 
   if (params.get('xray') === '1') out.xray = true;
+  if (params.get('bare') === '1') out.bareBoard = true;
+  const light = params.get('light');
+  if (light && VALID_LIGHTING_PRESETS.has(light as LightingPreset)) {
+    out.lighting = light as LightingPreset;
+  }
 
   const exp = Number(params.get('exp'));
   if (params.has('exp') && Number.isFinite(exp)) {
