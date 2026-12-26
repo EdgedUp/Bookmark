@@ -27,6 +27,8 @@ interface Props {
   onChooseSource: (source: 'original' | 'procedural' | 'kicad' | 'generic') => void;
   onAdjustMapping: (mapping: VaultMapping) => void;
   onAutoFit: () => void;
+  polarityFlipped?: boolean;
+  onFlipPolarity?: () => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -239,6 +241,15 @@ export function ComponentContextMenu(p: Props) {
         <input ref={editsRef} type="file" accept=".json,application/json" className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onImportEdits(f); p.onClose(); }} />
       </div>
+      {p.onFlipPolarity && (
+        <button
+          type="button"
+          className={item}
+          onClick={() => { p.onFlipPolarity?.(); p.onClose(); }}
+        >
+          {p.polarityFlipped ? 'Restore Polarity / Pin 1' : 'Flip Polarity / Pin 1'}
+        </button>
+      )}
       <button type="button" className={item} onClick={() => { p.onOpenModels(); p.onClose(); }}>Open Models tab</button>
     </div>
   );

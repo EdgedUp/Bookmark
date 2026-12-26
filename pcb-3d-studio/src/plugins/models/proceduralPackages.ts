@@ -424,6 +424,10 @@ function addPerimeterLeads(
     let lead: BufferGeometry;
     if (spec.leadForm === 'formed-flat' || spec.leadForm === 'flat') {
       lead = createFormedFlatLead(mm(lengthMm), leadWidth, mm(heightMm), thickness, quality);
+      const filletLen = mm(clamp(lengthMm * 0.24, 0.08, 0.28));
+      const fillet = new BoxGeometry(filletLen, mm(0.06), leadWidth * 1.12);
+      fillet.translate(mm(lengthMm) - filletLen * 0.5, mm(0.03), 0);
+      lead = mergeGeometries([lead, fillet]);
     } else if (spec.leadForm === 'j-lead') {
       lead = createGullWingLead(mm(lengthMm * 0.72), leadWidth, mm(heightMm), thickness);
       const foot = new BoxGeometry(mm(lengthMm * 0.45), thickness, leadWidth);
@@ -438,6 +442,10 @@ function addPerimeterLeads(
       lead.translate(mm(Math.max(0.3, lengthMm)) / 2 - mm(0.08), mm(0.09), 0);
     } else {
       lead = createGullWingLead(mm(lengthMm), leadWidth, mm(heightMm), thickness);
+      const filletLen = mm(clamp(lengthMm * 0.24, 0.08, 0.28));
+      const fillet = new BoxGeometry(filletLen, mm(0.05), leadWidth * 1.12);
+      fillet.translate(mm(lengthMm) - filletLen * 0.5, mm(0.025), 0);
+      lead = mergeGeometries([lead, fillet]);
     }
 
     if (side === 'left') {
@@ -1157,10 +1165,23 @@ function disposeModelGeometry(model: ModelGeometry): void {
   }
 }
 
+function shallowCloneGeometry(source: BufferGeometry): BufferGeometry {
+  const cloned = new BufferGeometry();
+  const pos = source.getAttribute('position');
+  const norm = source.getAttribute('normal');
+  const idx = source.getIndex();
+  if (pos) cloned.setAttribute('position', pos);
+  if (norm) cloned.setAttribute('normal', norm);
+  if (idx) cloned.setIndex(idx);
+  if (source.boundingBox) cloned.boundingBox = source.boundingBox.clone();
+  if (source.boundingSphere) cloned.boundingSphere = source.boundingSphere.clone();
+  return cloned;
+}
+
 function cloneModelGeometry(model: ModelGeometry): ModelGeometry {
   return {
     parts: model.parts.map((part) => ({
-      geometry: (part.geometry as BufferGeometry).clone(),
+      geometry: shallowCloneGeometry(part.geometry as BufferGeometry),
       material: (part.material as MeshStandardMaterial | undefined)?.clone?.() ?? part.material,
     })),
   };

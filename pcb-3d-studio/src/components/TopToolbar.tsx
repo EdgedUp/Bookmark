@@ -5,6 +5,7 @@ import {
   Compass,
   Download,
   Eye,
+  EyeOff,
   FolderOpen,
   Info,
   Maximize2,
@@ -27,6 +28,7 @@ export interface TopToolbarProps {
   sampleId: string | null;
   loading: boolean;
   xray: boolean;
+  bareBoard?: boolean;
   hasBoard: boolean;
   themeMode: PcbThemeMode;
   measureMode: boolean;
@@ -38,6 +40,7 @@ export interface TopToolbarProps {
   onSetView: (view: 'top' | 'bottom' | 'iso') => void;
   onFrame: () => void;
   onToggleXray: () => void;
+  onToggleBareBoard?: () => void;
   onExport: (kind: ExportKind) => void;
   onShareView: () => void;
   onToggleAppearance: () => void;
@@ -71,6 +74,7 @@ export function TopToolbar({
   sampleId,
   loading,
   xray,
+  bareBoard = false,
   hasBoard,
   themeMode,
   measureMode,
@@ -82,6 +86,7 @@ export function TopToolbar({
   onSetView,
   onFrame,
   onToggleXray,
+  onToggleBareBoard,
   onExport,
   onShareView,
   onToggleAppearance,
@@ -244,6 +249,24 @@ export function TopToolbar({
           <Eye className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">X-Ray</span>
         </button>
+        {onToggleBareBoard && (
+          <button
+            id="bareBoardToggleBtn"
+            type="button"
+            disabled={!hasBoard}
+            aria-pressed={bareBoard}
+            onClick={onToggleBareBoard}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
+              bareBoard
+                ? 'border-amber-500 bg-amber-950/60 text-amber-200'
+                : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+            }`}
+            title="Hide all components to inspect the bare PCB (Shift+B)"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Bare</span>
+          </button>
+        )}
         <button
           id="finishPanelBtn"
           type="button"

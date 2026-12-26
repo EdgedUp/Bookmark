@@ -5,6 +5,7 @@ import {
   OPTIONAL_ROLES,
   registerModelLoader,
   type BoardAppearanceOptions,
+  type BoardLightingOptions,
   type BoardViewerElement,
   type ClippingPlaneConfig,
   type ElementInfo,
@@ -13,6 +14,13 @@ import {
   type ModelStatus,
   type WorldBounds,
 } from '@boardui/viewer';
+import {
+  DEFAULT_LIGHTING,
+  loadPersistedLighting,
+  normalizeLighting,
+  savePersistedLighting,
+  type ResolvedLighting,
+} from './utils/lightingConfig';
 import {
   Activity,
   BarChart3,
@@ -1876,6 +1884,51 @@ export default function App() {
     useViewerStore.getState().setModelStatus(e.detail);
   }, []);
 
+  const [lighting, setLighting] = useState<ResolvedLighting>(() => loadPersistedLighting());
+
+  useEffect(() => {
+    viewerRef.current?.setLighting(lighting);
+  }, [lighting]);
+
+  const handleChangeLighting = useCallback((patch: Partial<BoardLightingOptions>) => {
+    setLighting((prev) => {
+      const next = normalizeLighting(patch.preset ? patch : { ...prev, ...patch });
+      savePersistedLighting(next);
+      viewerRef.current?.setLighting(next);
+      return next;
+    });
+  }, []);
+
+  const [bareBoard, setBareBoard] = useState(false);
+  const bareBoardRestoreRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    // Reset bare-board override cleanly whenever a different board loads.
+    bareBoardRestoreRef.current?.();
+    bareBoardRestoreRef.current = null;
+    setBareBoard(false);
+  }, [state.boardSha256]);
+
+  const handleToggleBareBoard = useCallback(() => {
+    const viewer = viewerRef.current;
+    if (!viewer?.loaded) return;
+    if (bareBoardRestoreRef.current) {
+      bareBoardRestoreRef.current();
+      bareBoardRestoreRef.current = null;
+      setBareBoard(false);
+      showToast('Components shown.');
+      return;
+    }
+    const compIds = viewer.ids('component');
+    if (compIds.length === 0) {
+      showToast('No components found to hide.');
+      return;
+    }
+    bareBoardRestoreRef.current = viewer.hide({ ids: compIds });
+    setBareBoard(true);
+    showToast(`Bare board view — hid ${compIds.length} component${compIds.length === 1 ? '' : 's'}.`);
+  }, [showToast]);
+
   const handleChangeAppearance = useCallback((patch: Partial<BoardAppearanceOptions>) => {
     const store = useViewerStore.getState();
     const next = { ...store.appearance, ...patch };
@@ -1902,8 +1955,12 @@ export default function App() {
   const handleResetAppearance = useCallback(() => {
     useViewerStore.getState().resetAppearance();
     viewerRef.current?.setAppearance({ ...DEFAULT_APPEARANCE });
+    const resetLighting = { ...DEFAULT_LIGHTING };
+    setLighting(resetLighting);
+    savePersistedLighting(resetLighting);
+    viewerRef.current?.setLighting(resetLighting);
     viewerRef.current?.setExplode(0, false);
-    showToast('Reset material finish & layer explode.');
+    showToast('Reset material finish, lighting & layer explode.');
   }, [showToast]);
 
   const handleUpdateAssemblyPlaced = useCallback((next: AssemblyPlacedMap) => {
@@ -2827,6 +2884,7 @@ export default function App() {
       if (!viewerRef.current?.loaded) return;
       const k = e.key.toLowerCase();
       if (k === 't') viewerRef.current.setView('top');
+      else if (k === 'b' && e.shiftKey) handleToggleBareBoard();
       else if (k === 'b') viewerRef.current.setView('bottom');
       else if (k === 'i') viewerRef.current.setView('iso');
       else if (k === 'x') s.setXray(!s.xray);
@@ -2838,7 +2896,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectAndFocus, contextMenu, featuresOpen]);
+  }, [selectAndFocus, contextMenu, featuresOpen, handleToggleBareBoard]);
 
   const cardInfo = state.selection ?? state.hovered;
   const cardCoords = useMemo<FormattedElementCoords | null>(() => {
@@ -2874,6 +2932,7 @@ export default function App() {
         sampleId={state.sampleId}
         loading={state.loading}
         xray={state.xray}
+        bareBoard={bareBoard}
         hasBoard={hasBoard}
         themeMode={themeMode}
         measureMode={state.measureMode}
@@ -2885,6 +2944,7 @@ export default function App() {
         onSetView={(v) => viewerRef.current?.setView(v)}
         onFrame={() => viewerRef.current?.frame()}
         onToggleXray={() => state.setXray(!state.xray)}
+        onToggleBareBoard={handleToggleBareBoard}
         onExport={handleExport}
         onShareView={() => void handleShareView()}
         onToggleAppearance={() => state.setAppearanceOpen(!state.appearanceOpen)}
@@ -3400,9 +3460,11 @@ export default function App() {
               <AppearancePanel
                 open={state.appearanceOpen}
                 appearance={state.appearance}
+                lighting={lighting}
                 explodeFactor={state.explodeFactor}
                 silkscreenLabelsVisible={state.silkscreenLabelsVisible}
                 onChangeAppearance={handleChangeAppearance}
+                onChangeLighting={handleChangeLighting}
                 onChangeExplode={(f) => handleChangeExplode(f, false)}
                 onToggleSilkscreenLabels={handleToggleSilkscreenLabels}
                 onReset={handleResetAppearance}

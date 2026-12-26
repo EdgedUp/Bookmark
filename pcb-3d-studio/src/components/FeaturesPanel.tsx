@@ -114,8 +114,9 @@ export function FeaturesPanel(p: Props) {
         <button type="button" className={btn} onClick={p.onSignalsPreset}>X-Ray: signals only</button>
         <button type="button" className={btn} onClick={p.onExportStandalone}>Standalone export help</button>
       </div>
-      <label className="block text-slate-400">Ambient light / mask opacity
+      <label className="block text-slate-400">Solder mask opacity
         <input type="range" min={0.1} max={1} step={0.05} defaultValue={0.82} className="w-full"
+          aria-label="Solder mask opacity"
           onChange={(e) => p.onOpacity(parseFloat(e.target.value))} />
       </label>
       <div className="space-y-1">

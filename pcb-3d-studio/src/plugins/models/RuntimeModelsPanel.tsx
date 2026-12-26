@@ -543,6 +543,17 @@ export function RuntimeModelsPanel({
                 <span className="ml-1 text-slate-400">
                   {Object.entries(group.outcomes).map(([kind, count]) => `${kind}=${count}`).join(', ')}
                 </span>
+                {(() => {
+                  const activeConflicts = group.verification.conflicts.filter((c) => !c.waived).length;
+                  const specConflicts = (group.spec.verificationEvidence ?? []).filter((e) => e.startsWith('Conflict:')).length;
+                  const total = activeConflicts + specConflicts;
+                  if (total === 0) return null;
+                  return (
+                    <span className="ml-1.5 rounded border border-amber-600/70 bg-amber-950/60 px-1 py-0.5 text-[9px] font-semibold text-amber-300">
+                      {total} conflict{total === 1 ? '' : 's'}
+                    </span>
+                  );
+                })()}
               </summary>
               <div className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-400">
                 <div>Canonical: {summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.construction ?? group.spec.material} · {group.spec.confidenceLabel} confidence</div>

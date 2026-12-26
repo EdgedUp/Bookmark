@@ -382,19 +382,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4029 lines)
-- L306:App
+### pcb-3d-studio/src/App.tsx (4091 lines)
+- L314:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
-### pcb-3d-studio/src/components/AppearancePanel.tsx (276 lines)
-- L48:AppearancePanel
+### pcb-3d-studio/src/components/AppearancePanel.tsx (436 lines)
+- L61:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
 - L29:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (155 lines)
 - L17:ElementDetailsCard
-### pcb-3d-studio/src/components/FeaturesPanel.tsx (140 lines)
+### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
@@ -402,8 +402,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (247 lines)
 - L35:SectionPanel
-### pcb-3d-studio/src/components/TopToolbar.tsx (448 lines)
-- L69:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (471 lines)
+- L72:TopToolbar
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (425 lines)
 - L66:WarningsDebugPanel
 ### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
@@ -496,8 +496,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (246 lines)
-- L38:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (257 lines)
+- L40:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -531,10 +531,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L217:decodePackageDesignations, L544:pinOneQuadrant, L598:verifyPackage, L948:formatPackageVerificationText, L967:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L995:loadPackageVerifierWaivers, L1013:savePackageVerifierWaivers
 - L1027:acknowledgePackageGroup, L1053:clearPackageGroupWaiver, L1062:findPackageWaiver, L1071:isConflictWaived, L1086:applyPackageWaiver, L1121:hasActiveConflicts, L1131:filterConflictsOnly
 - L1188:exportPackageVerificationsJson, L1203:exportPackageVerificationsCsv, L1236:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1282 lines)
-- L37:resolveModelQuality, L61:sampleArrayPoints, L128:classifyPackage, L527:buildProceduralPackageGeometry, L1112:buildFarSimplifiedPackageGeometry, L1143:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1144:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
-- L1145:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1184:getProceduralCacheStats, L1189:setProceduralGeometryCacheLimits, L1197:clearProceduralCaches, L1207:getOrBuildProceduralGeometry, L1233:registerProceduralModelLoader, L1251:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (607 lines)
+### pcb-3d-studio/src/plugins/models/polarityOverrides.ts (49 lines)
+- L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1303 lines)
+- L37:resolveModelQuality, L61:sampleArrayPoints, L128:classifyPackage, L535:buildProceduralPackageGeometry, L1120:buildFarSimplifiedPackageGeometry, L1151:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1152:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
+- L1153:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1205:getProceduralCacheStats, L1210:setProceduralGeometryCacheLimits, L1218:clearProceduralCaches, L1228:getOrBuildProceduralGeometry, L1254:registerProceduralModelLoader, L1272:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (618 lines)
 - L73:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
 - L8:STEP_DETAIL_STORAGE_KEY, L10:STEP_DETAIL_PRESETS, L60:loadStepDetailPreset, L70:saveStepDetailPreset, L80:stepCacheVersionForPreset, L84:resolveStepTessellation, L133:readStepOptimized
@@ -610,6 +612,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
 - L15:formatElementCoordsMm, L35:buildEcadCoordsCsv, L81:buildNetlistJson, L114:buildNetlistCsv, L138:safeFileStem, L142:downloadDataUrl, L149:downloadTextFile
 - L159:copyToClipboard
+### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
+- L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
@@ -1059,6 +1063,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L243: KiCad tantalum and MELF nearest-case matching
 - L244: maps CWR cases to nearest Capacitor_Tantalum_SMD models as close equivalents
 - L261: uses KiCad MELF models by size for square-MELF specs
+### pcb-3d-studio/src/__tests__/lightingConfig.test.ts (62 lines, 4 cases)
+- L25: lightingConfig
+- L26: defaults to low-glare studio-soft preset
+- L33: normalizes presets, clamps out-of-range values, and ignores unknown presets
+- L52: persists and restores lighting settings via storage and handles corrupt JSON
 ### pcb-3d-studio/src/__tests__/localModelSource.test.ts (75 lines, 3 cases)
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
@@ -1186,6 +1195,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347: distance LOD
 - L348: High is always exact; far huge arrays simplify; zoom-in is exact
 - L364: far-simplified huge array keeps body extent with far fewer vertices
+### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (35 lines, 2 cases)
+- L17: polarityOverrides
+- L18: toggles, persists, and restores per-package/component polarity overrides
 ### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (195 lines, 14 cases)
 - L21: presentation capture poses
 - L22: exposes the five standard views in order

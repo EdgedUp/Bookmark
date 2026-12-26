@@ -213,7 +213,7 @@ export interface PcbViewerState {
 
 export const DEFAULT_APPEARANCE: BoardAppearanceOptions = {
   solderMaskPreset: 'original',
-  solderMaskFinish: 'glossy',
+  solderMaskFinish: 'satin',
   solderMaskOpacity: 0.82,
   padFinish: 'original',
   silkscreenColor: 'original',
