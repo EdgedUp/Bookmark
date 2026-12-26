@@ -57,6 +57,7 @@ export function ElementDetailsCard({
   return (
     <div
       id="elementDetailsCard"
+      data-camera-nav-ignore
       className="pointer-events-auto w-72 max-h-[45vh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-xs shadow-xl backdrop-blur"
     >
       <div className="mb-1.5 flex items-start justify-between gap-2">

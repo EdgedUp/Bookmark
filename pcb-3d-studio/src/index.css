@@ -89,7 +89,10 @@ board-viewer {
 
 :root[data-theme='light'] .bg-slate-800,
 :root[data-theme='light'] .bg-slate-800\/80,
-:root[data-theme='light'] .bg-slate-800\/70 {
+:root[data-theme='light'] .bg-slate-800\/70,
+:root[data-theme='light'] .bg-slate-800\/60,
+:root[data-theme='light'] .bg-slate-800\/50,
+:root[data-theme='light'] .bg-slate-700 {
   background-color: #e2e8f0 !important;
 }
 
@@ -107,7 +110,8 @@ board-viewer {
 
 :root[data-theme='light'] .border-slate-700,
 :root[data-theme='light'] .border-slate-700\/80,
-:root[data-theme='light'] .border-slate-700\/70 {
+:root[data-theme='light'] .border-slate-700\/70,
+:root[data-theme='light'] .border-slate-600 {
   border-color: #94a3b8 !important;
 }
 
@@ -115,6 +119,8 @@ board-viewer {
   border-color: #e2e8f0 !important;
 }
 
+:root[data-theme='light'] .text-white,
+:root[data-theme='light'] .text-slate-50,
 :root[data-theme='light'] .text-slate-100,
 :root[data-theme='light'] .text-slate-200 {
   color: #0f172a !important;
@@ -135,10 +141,32 @@ board-viewer {
   color: #0369a1 !important;
 }
 
+:root[data-theme='light'] .bg-cyan-950,
+:root[data-theme='light'] .bg-cyan-950\/70,
 :root[data-theme='light'] .bg-cyan-950\/60,
 :root[data-theme='light'] .bg-cyan-950\/50,
-:root[data-theme='light'] .bg-cyan-950\/30 {
+:root[data-theme='light'] .bg-cyan-950\/40,
+:root[data-theme='light'] .bg-cyan-950\/30,
+:root[data-theme='light'] .bg-cyan-950\/20 {
   background-color: #e0f2fe !important;
+}
+
+:root[data-theme='light'] .bg-amber-950,
+:root[data-theme='light'] .bg-amber-950\/90,
+:root[data-theme='light'] .bg-amber-950\/60 {
+  background-color: #fef3c7 !important;
+}
+
+:root[data-theme='light'] .bg-emerald-950,
+:root[data-theme='light'] .bg-emerald-950\/95,
+:root[data-theme='light'] .bg-emerald-950\/60 {
+  background-color: #d1fae5 !important;
+}
+
+:root[data-theme='light'] .bg-rose-950,
+:root[data-theme='light'] .bg-rose-950\/95,
+:root[data-theme='light'] .bg-rose-950\/90 {
+  background-color: #ffe4e6 !important;
 }
 
 :root[data-theme='light'] .text-emerald-300,

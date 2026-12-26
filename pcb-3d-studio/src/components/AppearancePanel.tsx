@@ -69,6 +69,7 @@ export function AppearancePanel({
     <div
       id="appearancePanel"
       role="dialog"
+      data-camera-nav-ignore
       aria-label="PCB surface finish and realism controls"
       className="absolute right-3 top-3 z-30 w-80 rounded-xl border border-slate-700 bg-slate-900/95 p-3.5 text-xs text-slate-200 shadow-2xl backdrop-blur"
     >

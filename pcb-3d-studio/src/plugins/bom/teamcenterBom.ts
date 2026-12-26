@@ -63,14 +63,15 @@ export function compareTeamcenterBom(baseRows: readonly BomRow[], table: string[
     }
     seenRefs.add(norm(row.refDes));
     matched++;
-    if (norm(hit.pn) !== norm(row.partNumber)) {
+    const schematicPn = row.extras['Schematic PN'] ?? row.partNumber;
+    if (norm(hit.pn) !== norm(schematicPn)) {
       pnChanged++;
-      deltas.push({ refDes: row.refDes, schematicPn: row.partNumber, officialPn: hit.pn, kind: 'pn-changed', detail: 'Schematic PN replaced by official Teamcenter PN (placeholder resolved)' });
+      deltas.push({ refDes: row.refDes, schematicPn, officialPn: hit.pn, kind: 'pn-changed', detail: 'Schematic PN replaced by official Teamcenter PN (placeholder resolved)' });
     }
     return {
       ...row,
       partNumber: hit.pn,
-      extras: { ...row.extras, ...hit.record, 'Schematic PN': row.partNumber, 'Official PN (Teamcenter)': hit.pn },
+      extras: { ...row.extras, ...hit.record, 'Schematic PN': schematicPn, 'Official PN (Teamcenter)': hit.pn },
       matchedExternal: true,
     };
   });

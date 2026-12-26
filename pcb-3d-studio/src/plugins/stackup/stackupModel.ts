@@ -88,7 +88,9 @@ export function buildStackupModel(
     const thicknessMm =
       zMinMm !== null && zMaxMm !== null
         ? Math.max(0, zMaxMm - zMinMm)
-        : (xmlEntry?.thicknessMm ?? null);
+        : (xmlEntry?.thicknessMm !== undefined && xmlEntry.thicknessMm !== null
+            ? Math.max(0, xmlEntry.thicknessMm)
+            : null);
     const thicknessUm = thicknessMm !== null ? thicknessMm * 1000 : null;
     const thicknessMils = thicknessMm !== null ? thicknessMm / 0.0254 : null;
 
@@ -130,12 +132,15 @@ export function buildStackupModel(
     });
   }
 
-  // Sort top-to-bottom by zMax descending when available
+  // Sort top-to-bottom by zMax descending; keep null-z entries ordered stably at the end.
+  const orderIndex = new Map<StackupRowModel, number>();
+  physicalLayers.forEach((l, idx) => orderIndex.set(l, idx));
   physicalLayers.sort((a, b) => {
-    if (a.zMaxMm !== null && b.zMaxMm !== null && a.zMaxMm !== b.zMaxMm) {
-      return b.zMaxMm - a.zMaxMm;
-    }
-    return 0;
+    const aHas = a.zMaxMm !== null;
+    const bHas = b.zMaxMm !== null;
+    if (aHas && bHas && a.zMaxMm !== b.zMaxMm) return b.zMaxMm! - a.zMaxMm!;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    return (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0);
   });
 
   const idxByLayerId = new Map<string, number>();

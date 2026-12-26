@@ -37,9 +37,21 @@ export function buildAssemblyGroups(
     pinsByComp.set(p.componentId, list);
   }
 
+  const DNP_TOKENS = new Set([
+    'NO',
+    'DNP',
+    'DNI',
+    'DNF',
+    'FALSE',
+    'NF',
+    'UNPOPULATED',
+    'NOT POPULATED',
+    'DO NOT POPULATE',
+    '0',
+  ]);
   const map = new Map<string, AssemblyGroup>();
   for (const row of bomRows) {
-    if (row.populate.toUpperCase() === 'NO' || row.populate.toUpperCase() === 'DNP') continue;
+    if (DNP_TOKENS.has(row.populate.trim().toUpperCase())) continue;
     const key = `${row.side || 'TOP'}|${row.partNumber || 'UNSPEC'}|${row.packageName || 'PKG'}`;
     let grp = map.get(key);
     if (!grp) {

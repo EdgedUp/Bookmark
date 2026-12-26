@@ -379,7 +379,10 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
     if (replacement) {
       add({ code: 'replacement-chars', severity: 'warning', category: 'encoding', title: 'Unicode replacement characters present', detail: `${replacement.length} U+FFFD character(s) suggest the file was decoded with the wrong encoding; affected names may no longer match references.`, confidence: 0.9, repairId: null, proposedRepair: null, count: replacement.length });
     }
-    const bareAmp = xml.match(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g);
+    const xmlForAmp = xml.includes('<!--') || xml.includes('<![CDATA[')
+      ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+      : xml;
+    const bareAmp = xmlForAmp.match(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g);
     if (bareAmp) {
       add({ code: 'bare-ampersand', severity: 'error', category: 'structure', title: 'Unescaped ampersands', detail: `${bareAmp.length} bare "&" character(s) are not valid XML entities (use &amp;); conforming parsers reject the document.`, confidence: 0.95, repairId: null, proposedRepair: null, count: bareAmp.length });
     }
@@ -529,11 +532,24 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
     }
 
     // Duplicate attributes are malformed XML.
-    const attrNames = [...m[2].matchAll(/([A-Za-z_:][\w:.-]*)\s*=/g)].map((x) => x[1]);
+    const attrNames: string[] = [];
+    ATTR_RE.lastIndex = 0;
+    let am: RegExpExecArray | null;
+    while ((am = ATTR_RE.exec(m[2])) !== null) attrNames.push(am[1]);
     if (new Set(attrNames).size !== attrNames.length) duplicateAttrTags.push({ tag, offset: m.index });
     for (const [k, v] of a) {
       if (DIMENSION_ATTRS.has(k.toLowerCase())) noteDimension(k, decode(v), m.index);
     }
+    const unitToMmFactor = (() => {
+      switch ((units ?? '').toUpperCase()) {
+        case 'INCH': return 25.4;
+        case 'MIL': return 0.0254;
+        case 'MICRON': return 0.001;
+        case 'MM':
+        case 'MILLIMETER':
+        default: return 1;
+      }
+    })();
     if (['content', 'ecad', 'step', 'bom'].includes(lower)) sections.add(lower);
 
     if (lower === 'layer' && get('name')) layerNames.set(get('name')!, (layerNames.get(get('name')!) ?? 0) + 1);
@@ -567,9 +583,11 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
       packageScans.push(scan);
       if (name && !packageByName.has(name)) packageByName.set(name, scan);
       currentPackage = isSelfClosing ? null : scan;
-      const h = Number(get('height'));
-      if (get('height') != null && Number.isFinite(h) && (h <= 0 || h > 50)) {
-        add({ code: 'implausible-package-height', severity: 'warning', category: 'dimensions', title: 'Implausible package height', detail: `Package height “${get('height')}” is outside the expected seated-height range.`, confidence: 0.85, repairId: null, proposedRepair: null, offset: m.index });
+      const hRaw = get('height');
+      const h = hRaw != null && hRaw.trim() !== '' ? Number(hRaw) : Number.NaN;
+      const hMm = h * unitToMmFactor;
+      if (Number.isFinite(hMm) && (hMm <= 0 || hMm > 50)) {
+        add({ code: 'implausible-package-height', severity: 'warning', category: 'dimensions', title: 'Implausible package height', detail: `Package height “${hRaw}” is outside the expected seated-height range.`, confidence: 0.85, repairId: null, proposedRepair: null, offset: m.index });
       }
     } else if (lower === 'outline' && currentPackage) currentPackage.hasOutline = true;
     else if (lower === 'pin' && currentPackage) {
@@ -586,9 +604,11 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
       if (get('packageRef')) pendingRefs.push({ kind: 'package', value: get('packageRef')!, offset: m.index });
       else missingPackageRef.push(refDes ?? '(no refDes)');
       if (get('layerRef')) pendingRefs.push({ kind: 'layer', value: get('layerRef')!, offset: m.index });
-      const h = Number(get('height'));
-      if (get('height') != null && Number.isFinite(h) && h > 100) {
-        add({ code: 'implausible-component-height', severity: 'warning', category: 'dimensions', title: 'Implausible component height', detail: `Component height “${get('height')}” looks like a unit error.`, confidence: 0.8, repairId: null, proposedRepair: null, offset: m.index });
+      const hRaw = get('height');
+      const h = hRaw != null && hRaw.trim() !== '' ? Number(hRaw) : Number.NaN;
+      const hMm = h * unitToMmFactor;
+      if (Number.isFinite(hMm) && hMm > 100) {
+        add({ code: 'implausible-component-height', severity: 'warning', category: 'dimensions', title: 'Implausible component height', detail: `Component height “${hRaw}” looks like a unit error.`, confidence: 0.8, repairId: null, proposedRepair: null, offset: m.index });
       }
     } else if (lower === 'pinref') {
       pinRefs.push({ componentRef: getCI('componentref'), pin: getCI('pin'), offset: m.index });
@@ -686,11 +706,14 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
   }
 
   // --- Reference resolution --------------------------------------------------
+  const packageSet = new Set(packageByName.keys());
+  const layerSet = new Set(layerNames.keys());
+  const stackupLayerSet = new Set([...layerNames.keys(), ...stackupGroupNames]);
   const knownFor = (kind: string): Set<string> | null => {
     switch (kind) {
-      case 'package': return new Set(packageByName.keys());
-      case 'layer': return new Set(layerNames.keys());
-      case 'stackup-layer': return new Set([...layerNames.keys(), ...stackupGroupNames]);
+      case 'package': return packageSet;
+      case 'layer': return layerSet;
+      case 'stackup-layer': return stackupLayerSet;
       case 'spec': return specNames;
       case 'step': return stepNames;
       case 'bom': return bomNames;
@@ -838,7 +861,7 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
   // --- Compatibility repairs ------------------------------------------------------
   const compatibility = normalizeIpc2581Compatibility(xml);
   if (compatibility.pinRefCaseNormalizations > 0) {
-    const first = /<pinref\b|<PinRef[^>]*\b(?:Pin|PIN|ComponentRef|COMPONENTREF)=/i.exec(xml);
+    const first = /<(?!PinRef\b)[Pp][Ii][Nn][Rr][Ee][Ff]\b|<PinRef[^>]*\b(?:Pin|PIN|ComponentRef|COMPONENTREF)=/.exec(xml);
     add({
       code: 'pinref-casing', severity: 'warning', category: 'compatibility', title: 'PinRef casing variants',
       detail: `${compatibility.pinRefCaseNormalizations} PinRef element/attribute casing normalization(s) are needed for the reader.`,

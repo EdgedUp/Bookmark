@@ -329,7 +329,7 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
       case 'layerhole': {
         const net = padStackNet !== null ? padStackNet : setNet;
         const plating = (a.platingstatus ?? '').toUpperCase();
-        if (net && padStackNet === null && (plating.includes('VIA') || plating === 'PLATED')) {
+        if (net && padStackNet === null && plating.includes('VIA')) {
           out.viaCountByNet.set(net, (out.viaCountByNet.get(net) ?? 0) + 1);
         }
         break;
@@ -337,8 +337,21 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
       default:
         break;
     }
-    if (!selfClosing) stack.push(name);
-    else if (name === 'package' && currentPackage) { out.packages.push(currentPackage); currentPackage = null; }
+    if (!selfClosing) {
+      stack.push(name);
+    } else if (name === 'package' && currentPackage) {
+      out.packages.push(currentPackage);
+      currentPackage = null;
+    } else if (name === 'net' || name === 'logicalnet') {
+      currentNet = '';
+    } else if (name === 'layerfeature') {
+      layerFeature = '';
+      setNet = '';
+    } else if (name === 'set') {
+      setNet = '';
+    } else if (name === 'padstack') {
+      padStackNet = null;
+    }
   }
   if (currentPackage) out.packages.push(currentPackage);
   return out;
@@ -440,7 +453,7 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     }
     return v;
   };
-  // Per-net union-find over quantized feature anchor points.
+  // Per-net union-find over layer-qualified feature anchor points.
   const ufs = new Map<string, UnionFind>();
   const anchors = new Map<string, Set<string>>();
   const ufFor = (net: string) => {
@@ -448,17 +461,17 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     if (!uf) { uf = new UnionFind(); ufs.set(net, uf); anchors.set(net, new Set()); }
     return uf;
   };
-  const anchor = (net: string, x: number, y: number): string => {
-    const k = qKey(x, y);
+  const anchor = (net: string, layer: string, x: number, y: number): string => {
+    const k = `${layer || '*'}|${qKey(x, y)}`;
     anchors.get(net)?.add(k);
     return k;
   };
-  // Spatial index of trace endpoints per net for pad/hole attachment.
-  const endpointIndex = new Map<string, Array<{ net: string; x: number; y: number }>>();
-  const addEndpoint = (net: string, x: number, y: number) => {
+  // Spatial index of trace and pad endpoints per net/layer for attachment and via bridging.
+  const endpointIndex = new Map<string, Array<{ net: string; layer: string; x: number; y: number }>>();
+  const addEndpoint = (net: string, layer: string, x: number, y: number) => {
     const k = qKey(x, y, 0.5);
     const list = endpointIndex.get(k) ?? [];
-    list.push({ net, x, y });
+    list.push({ net, layer, x, y });
     endpointIndex.set(k, list);
   };
   for (const t of geom.traces) {
@@ -467,18 +480,34 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     info.layers.set(t.layerName, (info.layers.get(t.layerName) ?? 0) + t.lengthMm);
     info.segments += 1;
     const uf = ufFor(t.net);
-    uf.union(anchor(t.net, t.x1, t.y1), anchor(t.net, t.x2, t.y2));
-    addEndpoint(t.net, t.x1, t.y1);
-    addEndpoint(t.net, t.x2, t.y2);
+    uf.union(anchor(t.net, t.layerName, t.x1, t.y1), anchor(t.net, t.layerName, t.x2, t.y2));
+    addEndpoint(t.net, t.layerName, t.x1, t.y1);
+    addEndpoint(t.net, t.layerName, t.x2, t.y2);
   }
-  const attach = (net: string, x: number, y: number) => {
-    // Union with any same-net trace endpoint within 0.35 mm (grid neighbours).
+  const attachLayer = (net: string, layer: string, x: number, y: number) => {
+    // Union with same-net, same-layer endpoints within 0.35 mm.
     const uf = ufFor(net);
-    const self = anchor(net, x, y);
+    const self = anchor(net, layer, x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
-        if (e.net === net && Math.hypot(e.x - x, e.y - y) <= 0.35) uf.union(self, qKey(e.x, e.y));
+        if (e.net === net && (e.layer === layer || !e.layer) && Math.hypot(e.x - x, e.y - y) <= 0.35) {
+          uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
+        }
+      }
+    }
+    return self;
+  };
+  const attachBridge = (net: string, x: number, y: number) => {
+    // Union a via/PTH/layerless anchor across all layers at this XY within 0.35 mm.
+    const uf = ufFor(net);
+    const self = anchor(net, '*', x, y);
+    const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
+        if (e.net === net && Math.hypot(e.x - x, e.y - y) <= 0.35) {
+          uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
+        }
       }
     }
     return self;
@@ -488,7 +517,14 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     const info = get(p.net);
     info.pads += 1;
     if (p.layerName && !info.layers.has(p.layerName)) info.layers.set(p.layerName, 0);
-    attach(p.net, p.x, p.y);
+    const isViaPad = (p.padUsage ?? '').toUpperCase() === 'VIA';
+    if (p.layerName && !isViaPad) {
+      attachLayer(p.net, p.layerName, p.x, p.y);
+      addEndpoint(p.net, p.layerName, p.x, p.y);
+    } else {
+      attachBridge(p.net, p.x, p.y);
+      addEndpoint(p.net, p.layerName || '*', p.x, p.y);
+    }
     if (p.componentRef && p.pin) {
       const key = `${p.componentRef}.${p.pin}`;
       const layers = info.padLayerByPinKey.get(key) ?? [];
@@ -497,21 +533,29 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
       if (!info.padPosByPinKey.has(key)) info.padPosByPinKey.set(key, { x: p.x, y: p.y });
     }
   }
+  const viaSeen = new Set<string>();
   for (const h of geom.holes) {
     if (!h.net) continue;
     const info = get(h.net);
     const plating = h.platingStatus.toUpperCase();
-    if (plating.includes('VIA') || plating === 'PLATED') info.vias += 1;
-    attach(h.net, h.x, h.y);
+    const isVia = plating.includes('VIA');
+    const isPlated = isVia || plating === 'PLATED';
+    if (isVia) {
+      const key = `${h.net}|${h.x.toFixed(3)}|${h.y.toFixed(3)}`;
+      if (!viaSeen.has(key)) {
+        viaSeen.add(key);
+        info.vias += 1;
+      }
+    }
+    if (isPlated) attachBridge(h.net, h.x, h.y);
   }
   // Exporters that emit vias as padUsage="VIA" pads (one per layer, no
-  // Hole/PadStack): count each net+XY once.
-  const viaPadSeen = new Set<string>();
+  // Hole/PadStack): count each net+XY once across both holes and pads.
   for (const p of geom.pads) {
     if (!p.net || (p.padUsage ?? '').toUpperCase() !== 'VIA') continue;
     const key = `${p.net}|${p.x.toFixed(3)}|${p.y.toFixed(3)}`;
-    if (viaPadSeen.has(key)) continue;
-    viaPadSeen.add(key);
+    if (viaSeen.has(key)) continue;
+    viaSeen.add(key);
     get(p.net).vias += 1;
   }
   for (const [net, info] of byNet) {
@@ -620,8 +664,9 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     }
     const comp = ensureComponent(refDes, {}, source);
     comp.kind = inferComponentKind(comp.refDes, comp.partNumber, comp.packageName);
+    const pinId = pinById.has(`pin/${key}`) ? `pin/${key}@${netName}` : `pin/${key}`;
     addPin({
-      id: `pin/${key}`, key, refDes, number, name: '', componentId: comp.id,
+      id: pinId, key, refDes, number, name: '', componentId: comp.id,
       netId: net.id, netName: net.name, isNoConnect: NC_RE.test(net.name),
       padLayers: [], positionMm: null, sources: [source],
     });
@@ -1033,8 +1078,11 @@ export function findShortCandidates(
   const buckets = new Map<string, number[]>();
   const traces = geom.traces.filter((t) => t.net);
   traces.forEach((t, i) => {
-    const minX = Math.floor(Math.min(t.x1, t.x2) / cell); const maxX = Math.floor(Math.max(t.x1, t.x2) / cell);
-    const minY = Math.floor(Math.min(t.y1, t.y2) / cell); const maxY = Math.floor(Math.max(t.y1, t.y2) / cell);
+    const halfW = Math.max(0, t.widthMm / 2);
+    const minX = Math.floor((Math.min(t.x1, t.x2) - halfW) / cell);
+    const maxX = Math.floor((Math.max(t.x1, t.x2) + halfW) / cell);
+    const minY = Math.floor((Math.min(t.y1, t.y2) - halfW) / cell);
+    const maxY = Math.floor((Math.max(t.y1, t.y2) + halfW) / cell);
     if ((maxX - minX + 1) * (maxY - minY + 1) > 400) return; // pathological long segment: skip bucketing
     for (let gx = minX; gx <= maxX; gx++) for (let gy = minY; gy <= maxY; gy++) {
       const k = `${t.layerName}|${gx}:${gy}`;
@@ -1350,17 +1398,19 @@ function neighbours(
     if (!pin) return out;
     if (pin.netId) {
       const net = graph.netById.get(pin.netId);
-      const railPenalty = opts.avoidPowerGround && net && (net.netClass === 'power' || net.netClass === 'ground') ? 50 : 0;
-      out.push({
-        node: `net:${pin.netId}`,
-        cost: 1 + railPenalty + (net ? net.traceLengthMm * opts.lengthWeight : 0),
-        via: 'net-membership', confidence: 'proven',
-      });
+      if (net && net.netClass !== 'no-connect') {
+        const railPenalty = opts.avoidPowerGround && (net.netClass === 'power' || net.netClass === 'ground') ? 50 : 0;
+        out.push({
+          node: `net:${pin.netId}`,
+          cost: 1 + railPenalty + net.traceLengthMm * opts.lengthWeight,
+          via: 'net-membership', confidence: 'proven',
+        });
+      }
     }
     out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty, via: 'component-internal', confidence: 'heuristic' });
   } else if (node.startsWith('net:')) {
     const net = graph.netById.get(node.slice(4));
-    if (!net) return out;
+    if (!net || net.netClass === 'no-connect') return out;
     for (const pid of net.pinIds) {
       out.push({ node: `pin:${pid}`, cost: 0.1, via: 'net-membership', confidence: 'proven' });
     }
@@ -1498,7 +1548,7 @@ export function findPath(
   const manhattan = fromPin?.positionMm && toPin?.positionMm
     ? Math.abs(fromPin.positionMm.x - toPin.positionMm.x) + Math.abs(fromPin.positionMm.y - toPin.positionMm.y)
     : null;
-  const throughComponent = steps.some((s) => s.via === 'component-internal');
+  const throughComponent = steps.slice(0, -1).some((s) => s.via === 'component-internal');
   return {
     found: true, steps, netIds, componentIds,
     hops: Math.max(0, steps.length - 1), cost: dist.get(goal) ?? 0,
@@ -1583,7 +1633,12 @@ export interface Neighborhood {
   distance: Map<string, number>;
 }
 
-export function neighborhood(graph: ConnectivityGraph, spec: string, hops: number): Neighborhood {
+export function neighborhood(
+  graph: ConnectivityGraph,
+  spec: string,
+  hops: number,
+  options: { skipPowerGround?: boolean } = {},
+): Neighborhood {
   const resolved = resolveEndpoint(graph, spec);
   const distance = new Map<string, number>();
   if (!resolved) return { componentIds: [], netIds: [], distance };
@@ -1600,7 +1655,13 @@ export function neighborhood(graph: ConnectivityGraph, spec: string, hops: numbe
     const next: NodeId[] = [];
     for (const node of frontier) {
       for (const nb of graph.adjacency.get(node) ?? []) {
-        if (!distance.has(nb)) { distance.set(nb, d); next.push(nb); }
+        if (distance.has(nb)) continue;
+        if (options.skipPowerGround && nb.startsWith('net:')) {
+          const net = graph.netById.get(nb.slice(4));
+          if (net && (net.netClass === 'power' || net.netClass === 'ground')) continue;
+        }
+        distance.set(nb, d);
+        next.push(nb);
       }
     }
     frontier = next;
@@ -1646,15 +1707,9 @@ export function layoutNeighborhood(
   edges: Array<{ from: string; to: string }>;
   truncated: boolean;
 } {
-  const hood = neighborhood(graph, centerSpec, hops);
+  const hood = neighborhood(graph, centerSpec, hops, { skipPowerGround: Boolean(opts.collapsePowerGround) });
   const maxNodes = opts.maxNodes ?? 140;
   const entries = [...hood.distance.entries()]
-    .filter(([node]) => {
-      if (!opts.collapsePowerGround || !node.startsWith('net:')) return true;
-      const net = graph.netById.get(node.slice(4));
-      const isRail = net && (net.netClass === 'power' || net.netClass === 'ground');
-      return !isRail || hood.distance.get(node) === 0;
-    })
     .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
   const truncated = entries.length > maxNodes;
   const kept = entries.slice(0, maxNodes);

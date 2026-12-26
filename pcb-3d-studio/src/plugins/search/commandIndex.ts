@@ -37,10 +37,10 @@ export function detectDifferentialPairs(nets: readonly NetSummary[]): DiffPairCa
     const up = net.name.toUpperCase();
     if (used.has(up)) continue;
     const patterns: Array<[RegExp, string, string]> = [
-      [/^(.+)_P$/, '$1_N', '$1'],
-      [/^(.+)\+$/, '$1-', '$1'],
-      [/^(.+)DP$/, '$1DN', '$1'],
-      [/^(.+)_POS$/, '$1_NEG', '$1'],
+      [/^(.+)_P$/i, '$1_N', '$1'],
+      [/^(.+)\+$/i, '$1-', '$1'],
+      [/^(.+)DP$/i, '$1DN', '$1'],
+      [/^(.+)_POS$/i, '$1_NEG', '$1'],
     ];
     for (const [re, negRepl, baseRepl] of patterns) {
       if (re.test(up)) {

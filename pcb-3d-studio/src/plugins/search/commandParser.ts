@@ -128,11 +128,14 @@ export function parseSuperCommand(raw: string): ParsedSuperCommand | null {
     return { type: 'clear-nets' };
   }
   if (verb === 'net' && parts[1]) {
-    const colorMatch = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(parts[parts.length - 1] ?? '')
+    const rawColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(parts[parts.length - 1] ?? '')
       ? parts[parts.length - 1]
       : undefined;
-    const netName = colorMatch ? parts.slice(1, -1).join(' ') : rest;
-    if (netName) return { type: 'net', name: netName, color: colorMatch };
+    const color = rawColor && rawColor.length === 4
+      ? `#${rawColor[1]}${rawColor[1]}${rawColor[2]}${rawColor[2]}${rawColor[3]}${rawColor[3]}`.toLowerCase()
+      : rawColor?.toLowerCase();
+    const netName = rawColor ? parts.slice(1, -1).join(' ') : rest;
+    if (netName) return { type: 'net', name: netName, color };
   }
   if (verb === 'explode') {
     const m = /^(\d+(?:\.\d+)?)\s*%?$/.exec(rest);
@@ -222,7 +225,7 @@ export function fuzzyScore(text: string, query: string): number {
   const idx = t.indexOf(q);
   if (idx >= 0) {
     const atBoundary = idx === 0 || /[\s._/\-]/.test(t[idx - 1]);
-    return (atBoundary ? 520 : 380) - idx;
+    return Math.max(10, (atBoundary ? 520 : 380) - idx);
   }
   // Subsequence fuzzy match
   let qi = 0;

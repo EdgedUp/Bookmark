@@ -773,30 +773,58 @@ class FetchLimiter {
   private queue: Array<() => void> = [];
   constructor(private readonly concurrency: number) {}
 
-  async run<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  private wakeNext() {
+    const next = this.queue.shift();
+    if (next) {
+      this.active++;
+      next();
+    }
+  }
+
+  async run<T>(signal: AbortSignal | undefined, task: () => Promise<T>): Promise<T> {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (this.active >= this.concurrency) {
       await new Promise<void>((resolve, reject) => {
         const wake = () => {
-          signal.removeEventListener('abort', abort);
+          signal?.removeEventListener('abort', abort);
           resolve();
         };
         const abort = () => {
-          this.queue = this.queue.filter((entry) => entry !== wake);
+          const idx = this.queue.indexOf(wake);
+          if (idx >= 0) this.queue.splice(idx, 1);
           reject(new DOMException('Aborted', 'AbortError'));
         };
-        signal.addEventListener('abort', abort, { once: true });
+        signal?.addEventListener('abort', abort, { once: true });
         this.queue.push(wake);
       });
+    } else {
+      this.active++;
     }
-    this.active++;
     try {
       return await task();
     } finally {
       this.active--;
-      this.queue.shift()?.();
+      this.wakeNext();
     }
   }
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadAliasSource {
@@ -825,55 +853,66 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
     `${base}/projects/${encodeURIComponent(project)}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(tag)}`;
 
   const fetchBytes = (url: string, signal: AbortSignal): Promise<ArrayBuffer | null> => {
-    const existing = memoryCache.get(url);
-    if (existing) {
+    if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    let promise = memoryCache.get(url);
+    if (promise) {
       stats.cached++;
-      return existing;
-    }
-    const promise = limiter.run(signal, async () => {
-      if (Date.now() < blockedUntil) {
-        stats.rateLimited++;
-        return null;
-      }
-      if (cacheStorage) {
-        try {
-          const cache = await cacheStorage.open('pcb3d-kicad-alias-v1');
-          const cached = await cache.match(url);
-          if (cached) {
-            stats.cached++;
-            return cached.arrayBuffer();
+    } else {
+      let transientNull = false;
+      promise = limiter.run(undefined, async () => {
+        if (Date.now() < blockedUntil) {
+          stats.rateLimited++;
+          transientNull = true;
+          return null;
+        }
+        if (cacheStorage) {
+          try {
+            const cache = await cacheStorage.open('pcb3d-kicad-alias-v1');
+            const cached = await cache.match(url);
+            if (cached) {
+              stats.cached++;
+              return cached.arrayBuffer();
+            }
+          } catch {
+            // Cache Storage is an optimization; network fetch remains available.
           }
-        } catch {
-          // Cache Storage is an optimization; network fetch remains available.
         }
-      }
-      stats.requests++;
-      const response = await fetchFn(url, { signal });
-      if (response.status === 404) {
-        stats.notFound++;
-        return null;
-      }
-      if (response.status === 429) {
-        stats.rateLimited++;
-        const retryAfter = Number(response.headers.get('retry-after'));
-        blockedUntil = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 60_000);
-        return null;
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status} fetching KiCad model`);
-      const data = await response.arrayBuffer();
-      if (cacheStorage) {
-        try {
-          const cache = await cacheStorage.open('pcb3d-kicad-alias-v1');
-          await cache.put(url, new Response(data.slice(0)));
-        } catch {
-          // Ignore quota/private-mode cache failures.
+        stats.requests++;
+        const response = await fetchFn(url, {});
+        if (response.status === 404) {
+          stats.notFound++;
+          return null;
         }
-      }
-      return data;
-    });
-    memoryCache.set(url, promise);
-    promise.catch(() => memoryCache.delete(url));
-    return promise;
+        if (response.status === 429) {
+          stats.rateLimited++;
+          transientNull = true;
+          const retryAfter = Number(response.headers.get('retry-after'));
+          blockedUntil = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 60_000);
+          return null;
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status} fetching KiCad model`);
+        const data = await response.arrayBuffer();
+        if (cacheStorage) {
+          try {
+            const cache = await cacheStorage.open('pcb3d-kicad-alias-v1');
+            await cache.put(url, new Response(data.slice(0)));
+          } catch {
+            // Ignore quota/private-mode cache failures.
+          }
+        }
+        return data;
+      });
+      memoryCache.set(url, promise);
+      promise.then(
+        () => {
+          if (transientNull && memoryCache.get(url) === promise) memoryCache.delete(url);
+        },
+        () => {
+          if (memoryCache.get(url) === promise) memoryCache.delete(url);
+        },
+      );
+    }
+    return raceWithSignal(promise, signal).then((data) => (data ? data.slice(0) : null));
   };
 
   const report = (outcome: ComponentModelOutcome) => options.onOutcome?.(outcome);

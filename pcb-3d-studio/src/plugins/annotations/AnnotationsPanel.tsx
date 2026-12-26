@@ -59,7 +59,7 @@ export function AnnotationsPanel({
   );
 
   const handleCreate = () => {
-    if (!selection) {
+    if (!selection || !canAttach) {
       onToast('Select a component, pin, or copper feature first (or toggle Click-to-Pin mode).');
       return;
     }
@@ -97,17 +97,24 @@ export function AnnotationsPanel({
   };
 
   const handleImportJson = async (file: File) => {
-    const text = await file.text();
+    let text = '';
+    try {
+      text = await file.text();
+    } catch (err) {
+      onToast(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
     const res = parseAnnotationBundleJson(text);
     if (!res.ok) {
       onToast(`Import failed: ${res.error}`);
       return;
     }
+    const mismatch = Boolean(res.boardSha256 && boardSha256 && res.boardSha256 !== boardSha256);
     const byId = new Map(annotations.map((a) => [a.id, a]));
     for (const item of res.annotations) byId.set(item.id, item);
     onUpdateAnnotations([...byId.values()]);
     onToast(
-      `Imported ${res.annotations.length} annotation(s)${res.rejected ? ` (${res.rejected} skipped)` : ''}.`,
+      `Imported ${res.annotations.length} annotation(s)${res.rejected ? ` (${res.rejected} skipped)` : ''}${mismatch ? ' — warning: bundle is from a different board hash' : ''}.`,
     );
   };
 
@@ -221,7 +228,7 @@ export function AnnotationsPanel({
           <button
             id="addAnnotationBtn"
             type="button"
-            disabled={!selection}
+            disabled={!canAttach}
             onClick={handleCreate}
             className="inline-flex items-center gap-1 rounded bg-cyan-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500 disabled:opacity-40"
           >

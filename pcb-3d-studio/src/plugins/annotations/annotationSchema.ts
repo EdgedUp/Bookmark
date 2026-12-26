@@ -52,11 +52,12 @@ export function loadAnnotationsFromStorage(boardSha256: string): ReviewAnnotatio
   }
 }
 
-export function saveAnnotationsToStorage(boardSha256: string, annotations: readonly ReviewAnnotation[]): void {
+export function saveAnnotationsToStorage(boardSha256: string, annotations: readonly ReviewAnnotation[]): boolean {
   try {
     window.localStorage.setItem(annotationStorageKey(boardSha256), JSON.stringify(annotations));
+    return true;
   } catch {
-    // ignore storage quota errors
+    return false;
   }
 }
 
@@ -68,6 +69,7 @@ export function validateAnnotationsList(rawList: unknown): {
     return { annotations: [], rejected: 0 };
   }
   const annotations: ReviewAnnotation[] = [];
+  const seenIds = new Set<string>();
   let rejected = 0;
   for (const item of rawList) {
     if (!item || typeof item !== 'object') {
@@ -79,10 +81,11 @@ export function validateAnnotationsList(rawList: unknown): {
     const targetId = typeof obj.targetId === 'string' && obj.targetId.trim() ? obj.targetId.trim() : '';
     const title = typeof obj.title === 'string' ? obj.title.trim() : '';
     const note = typeof obj.note === 'string' ? obj.note : '';
-    if (!id || !targetId || (!title && !note.trim())) {
+    if (!id || seenIds.has(id) || !targetId || (!title && !note.trim())) {
       rejected++;
       continue;
     }
+    seenIds.add(id);
     const category = VALID_CATEGORIES.has(obj.category as AnnotationCategory)
       ? (obj.category as AnnotationCategory)
       : 'General';

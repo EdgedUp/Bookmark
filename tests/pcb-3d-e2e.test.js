@@ -553,24 +553,24 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
           clientX: x, clientY: y, shiftKey,
         }));
       };
-      // Drag down far enough to rotate over the top and underneath.
+      // Drag up far enough to rotate from top view down underneath.
       fire('pointerdown', cx, cy);
       const midDrag = [];
       for (let i = 1; i <= 10; i++) {
-        fire('pointermove', cx + i * 20, cy + i * 55);
+        fire('pointermove', cx + i * 20, cy - i * 55);
         midDrag.push(viewer.getCameraState().position);
       }
-      fire('pointerup', cx + 200, cy + 550);
+      fire('pointerup', cx + 200, cy - 550);
       const atRelease = viewer.getCameraState();
       // No drift/inertia: hover moves after release must not rotate.
       for (let i = 1; i <= 5; i++) fire('pointermove', cx + i * 60, cy - i * 30);
       await sleep(600);
       const afterRelease = viewer.getCameraState();
       const under = viewer.getCameraState();
-      // Keep rotating: pose must keep changing (no pole lock).
+      // Keep rotating: pose must keep changing (no lock).
       fire('pointerdown', cx, cy);
-      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy + i * 40);
-      fire('pointerup', cx, cy + 400);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 25, cy + i * 40);
+      fire('pointerup', cx + 250, cy + 400);
       await sleep(350);
       const further = viewer.getCameraState();
       // Right-drag pan: target moves but stays near the board.

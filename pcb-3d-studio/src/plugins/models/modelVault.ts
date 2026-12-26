@@ -181,7 +181,7 @@ export function validateVaultTransform(t: VaultTransform): VaultTransform {
 /** Pin-1 alignment is expressed as a Y rotation so vendor STEP orientation can be corrected without scaling. */
 export function vaultTransformToModelTransform(t: VaultTransform): NonNullable<ModelRef['transform']> {
   const valid = validateVaultTransform(t);
-  const pinOneRotation = { nw: 0, ne: 90, se: 180, sw: 270, center: 0 }[valid.pinOneCorner];
+  const pinOneRotation = { nw: 0, ne: 270, se: 180, sw: 90, center: 0 }[valid.pinOneCorner];
   return {
     offsetMm: valid.offsetMm,
     rotationDeg: [valid.rotationDeg[0], valid.rotationDeg[1] + pinOneRotation, valid.rotationDeg[2]],
@@ -390,18 +390,62 @@ export function validateVaultModelBytes(
   return validateVaultImport({ name, type: options.type, bytes }, options);
 }
 
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+function rotr(x: number, n: number): number { return (x >>> n) | (x << (32 - n)); }
+function sha256HexSync(buffer: ArrayBuffer): string {
+  const input = new Uint8Array(buffer);
+  const bitLen = input.length * 8;
+  const paddedLen = Math.ceil((input.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(input);
+  padded[input.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, '0')).join('');
+}
+
 export async function hashModelBytes(bytes: ArrayBuffer): Promise<string> {
   try {
     if (globalThis.crypto?.subtle) {
       const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
       return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
     }
-  } catch { /* fall through */ }
-  // FNV-1a fallback for non-secure contexts; prefixed so it is never confused with SHA-256.
-  const view = new Uint8Array(bytes);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < view.length; i++) { hash ^= view[i]; hash = Math.imul(hash, 0x01000193); }
-  return `fnv-${bytes.byteLength}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  } catch { /* fall through to deterministic pure-JS SHA-256 */ }
+  return sha256HexSync(bytes);
 }
 
 /** Merge same-id records: aliases/tags union, later displayName/notes win, size/updated max, created min. */
@@ -704,7 +748,7 @@ export function selectVaultSnapshot(snapshot: VaultSnapshot, selection: VaultSel
     (mappingIds?.has(m.id) ?? false) || (includeForModels && modelIds !== null && modelIds.has(m.modelId)));
   const referenced = new Set(mappings.map((m) => m.modelId));
   const models = dedupeVaultModels(snapshot.models).filter((m) =>
-    (modelIds?.has(m.id) ?? false) || (!modelIds && referenced.has(m.id)));
+    (modelIds?.has(m.id) ?? false) || referenced.has(m.id));
   const keptModelIds = new Set(models.map((m) => m.id));
   return {
     ...snapshot,
@@ -988,34 +1032,54 @@ export async function getVaultStorageEstimate(
 /* ------------------------------------------------------------------ */
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_LUT = new Int16Array(128).fill(-1);
+for (let i = 0; i < BASE64_ALPHABET.length; i++) BASE64_LUT[BASE64_ALPHABET.charCodeAt(i)] = i;
+BASE64_LUT[61] = 0; // '='
 export function bytesToBase64(bytes: ArrayBuffer | Uint8Array): string {
   const view = bytesView(bytes);
+  if (typeof btoa === 'function') {
+    let bin = '';
+    const CHUNK = 32768;
+    for (let i = 0; i < view.length; i += CHUNK) {
+      bin += String.fromCharCode(...view.subarray(i, i + CHUNK));
+    }
+    return btoa(bin);
+  }
+  const chunks: string[] = [];
   let out = '';
   for (let i = 0; i < view.length; i += 3) {
     const a = view[i];
     const b = i + 1 < view.length ? view[i + 1] : 0;
     const c = i + 2 < view.length ? view[i + 2] : 0;
-    out += BASE64_ALPHABET[a >> 2];
-    out += BASE64_ALPHABET[((a & 3) << 4) | (b >> 4)];
-    out += i + 1 < view.length ? BASE64_ALPHABET[((b & 15) << 2) | (c >> 6)] : '=';
-    out += i + 2 < view.length ? BASE64_ALPHABET[c & 63] : '=';
+    out += BASE64_ALPHABET[a >> 2]
+      + BASE64_ALPHABET[((a & 3) << 4) | (b >> 4)]
+      + (i + 1 < view.length ? BASE64_ALPHABET[((b & 15) << 2) | (c >> 6)] : '=')
+      + (i + 2 < view.length ? BASE64_ALPHABET[c & 63] : '=');
+    if (out.length >= 16384) { chunks.push(out); out = ''; }
   }
-  return out;
+  if (out) chunks.push(out);
+  return chunks.join('');
 }
 export function isValidBase64(text: string): boolean {
   return typeof text === 'string' && text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text);
 }
 export function base64ToBytes(text: string): Uint8Array {
   if (!isValidBase64(text)) throw new Error('Invalid base64 data in vault bundle.');
+  if (typeof atob === 'function') {
+    const bin = atob(text);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
   const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
   const out = new Uint8Array((text.length / 4) * 3 - padding);
   let offset = 0;
   for (let i = 0; i < text.length; i += 4) {
-    const values = [0, 1, 2, 3].map((j) => {
-      const ch = text[i + j];
-      return ch === '=' ? 0 : BASE64_ALPHABET.indexOf(ch);
-    });
-    const triple = (values[0] << 18) | (values[1] << 12) | (values[2] << 6) | values[3];
+    const v0 = BASE64_LUT[text.charCodeAt(i)];
+    const v1 = BASE64_LUT[text.charCodeAt(i + 1)];
+    const v2 = BASE64_LUT[text.charCodeAt(i + 2)];
+    const v3 = BASE64_LUT[text.charCodeAt(i + 3)];
+    const triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
     if (offset < out.length) out[offset++] = (triple >> 16) & 255;
     if (offset < out.length) out[offset++] = (triple >> 8) & 255;
     if (offset < out.length) out[offset++] = triple & 255;
@@ -1744,6 +1808,19 @@ function idbDelete(db: IDBDatabase, store: string, key: string): Promise<boolean
       tx.objectStore(store).delete(key);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch { resolve(false); }
+  });
+}
+function idbPutModelAtomic(db: IDBDatabase, meta: VaultModelMeta, bytes: ArrayBuffer): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(['modelMeta', 'modelBlobs'], 'readwrite');
+      tx.objectStore('modelMeta').put(meta);
+      tx.objectStore('modelBlobs').put({ id: meta.id, bytes });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch { resolve(false); }
   });
 }
@@ -1769,36 +1846,42 @@ function commitSession(snapshot: VaultSnapshot): VaultSnapshot {
 export async function loadVaultSnapshot(): Promise<VaultSnapshot> {
   const db = await openDb();
   if (!db) return { ...sessionSnapshot, models: [...sessionSnapshot.models], mappings: [...sessionSnapshot.mappings] };
-  const [models, mappings] = await Promise.all([
-    idbAll<VaultModelMeta>(db, 'modelMeta'),
-    idbAll<VaultMapping>(db, 'mappings'),
-  ]);
-  db.close();
+  let models: VaultModelMeta[] = [];
+  let mappings: VaultMapping[] = [];
+  try {
+    [models, mappings] = await Promise.all([
+      idbAll<VaultModelMeta>(db, 'modelMeta'),
+      idbAll<VaultMapping>(db, 'mappings'),
+    ]);
+  } finally {
+    db.close();
+  }
   const snapshot: VaultSnapshot = {
     models: dedupeVaultModels(models),
     mappings: mappings.map(normalizeVaultMapping),
     storageAvailable: true,
     status: `IndexedDB vault: ${models.length} model(s), ${mappings.length} mapping(s).`,
   };
-  // Keep session-only records (e.g. imported while IDB was blocked) visible.
-  const knownModels = new Set(snapshot.models.map((m) => m.id));
-  const knownMappings = new Set(snapshot.mappings.map((m) => m.id));
-  snapshot.models = dedupeVaultModels([
-    ...snapshot.models,
-    ...sessionSnapshot.models.filter((m) => !knownModels.has(m.id) && sessionBlobs.has(m.id)),
-  ]);
-  snapshot.mappings = [
-    ...snapshot.mappings,
-    ...sessionSnapshot.mappings.filter((m) => !knownMappings.has(m.id)),
-  ];
-  // Dedupe: one mapping per scope+match, newest wins.
-  const byKey = new Map<string, VaultMapping>();
-  for (const m of snapshot.mappings) {
-    const key = `${m.scope}:${m.match}`;
-    const prev = byKey.get(key);
-    if (!prev || m.updatedAt > prev.updatedAt) byKey.set(key, m);
+  // Keep only session-only records imported while IDB was unavailable.
+  if (!sessionSnapshot.storageAvailable) {
+    const knownModels = new Set(snapshot.models.map((m) => m.id));
+    const knownMappings = new Set(snapshot.mappings.map((m) => m.id));
+    snapshot.models = dedupeVaultModels([
+      ...snapshot.models,
+      ...sessionSnapshot.models.filter((m) => !knownModels.has(m.id) && sessionBlobs.has(m.id)),
+    ]);
+    snapshot.mappings = [
+      ...snapshot.mappings,
+      ...sessionSnapshot.mappings.filter((m) => !knownMappings.has(m.id)),
+    ];
   }
-  snapshot.mappings = [...byKey.values()];
+  // Dedupe strictly by mapping id so board-scoped, cloned, conflicting, and disabled records survive.
+  const byId = new Map<string, VaultMapping>();
+  for (const m of snapshot.mappings) {
+    const prev = byId.get(m.id);
+    if (!prev || m.updatedAt >= prev.updatedAt) byId.set(m.id, m);
+  }
+  snapshot.mappings = [...byId.values()];
   return commitSession(snapshot);
 }
 
@@ -1807,20 +1890,30 @@ export async function listVaultBlobIds(): Promise<string[]> {
   const ids = new Set(sessionBlobs.keys());
   const db = await openDb();
   if (db) {
-    for (const id of await idbAllKeys(db, 'modelBlobs')) ids.add(id);
-    db.close();
+    try {
+      for (const id of await idbAllKeys(db, 'modelBlobs')) ids.add(id);
+    } finally {
+      db.close();
+    }
   }
   return [...ids];
 }
 export async function loadVaultModelBytes(modelId: string): Promise<ArrayBuffer | null> {
   const cached = sessionBlobs.get(modelId);
-  if (cached) return cached;
+  if (cached && cached.byteLength > 0) return cached.slice(0);
   const db = await openDb();
   if (!db) return null;
-  const bytes = await idbGetBlob(db, modelId);
-  db.close();
-  if (bytes) sessionBlobs.set(modelId, bytes);
-  return bytes;
+  let bytes: ArrayBuffer | null = null;
+  try {
+    bytes = await idbGetBlob(db, modelId);
+  } finally {
+    db.close();
+  }
+  if (bytes) {
+    sessionBlobs.set(modelId, bytes);
+    return bytes.slice(0);
+  }
+  return null;
 }
 /** Health check including a real missing/orphan blob scan. */
 export async function checkVaultHealthWithBlobs(snapshot?: VaultSnapshot): Promise<VaultHealthReport> {
@@ -1842,58 +1935,81 @@ export async function importVaultFiles(
   let deduped = 0;
   const skipped: string[] = [];
   const results: VaultImportFileResult[] = [];
-  const models = [...current.models];
-  for (const file of files) {
-    let bytes: ArrayBuffer;
-    try {
-      bytes = await file.arrayBuffer();
-    } catch (err) {
-      const issue: VaultImportIssue = {
-        code: 'read-failed', severity: 'error',
-        message: `Could not read "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
-      };
-      skipped.push(file.name);
-      results.push({ name: file.name, status: 'error', sizeBytes: file.size ?? 0, errors: [issue], warnings: [] });
-      continue;
+  const models = current.models.map((m) => ({ ...m, aliases: [...m.aliases] }));
+  try {
+    for (const file of files) {
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await file.arrayBuffer();
+      } catch (err) {
+        const issue: VaultImportIssue = {
+          code: 'read-failed', severity: 'error',
+          message: `Could not read "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
+        };
+        skipped.push(file.name);
+        results.push({ name: file.name, status: 'error', sizeBytes: file.size ?? 0, errors: [issue], warnings: [] });
+        continue;
+      }
+      const validation = validateVaultImport(
+        { name: file.name, type: file.type, size: file.size, bytes }, options);
+      if (!validation.ok || !validation.format) {
+        skipped.push(file.name);
+        results.push({
+          name: file.name, status: 'skipped', sizeBytes: validation.sizeBytes,
+          errors: validation.errors, warnings: validation.warnings,
+        });
+        continue;
+      }
+      const id = await hashModelBytes(bytes);
+      const existing = models.find((m) => m.id === id);
+      const now = Date.now();
+      if (existing) {
+        const nextAliases = existing.name !== file.name && !existing.aliases.includes(file.name)
+          ? [...existing.aliases, file.name]
+          : existing.aliases;
+        const updated = normalizeVaultModelMeta({ ...existing, aliases: nextAliases, updatedAt: now });
+        if (db && !(await idbPut(db, 'modelMeta', updated))) {
+          skipped.push(file.name);
+          results.push({
+            name: file.name, status: 'error', modelId: id, format: validation.format, sizeBytes: validation.sizeBytes,
+            errors: [{ code: 'read-failed', severity: 'error', message: `IndexedDB failed to update metadata for "${file.name}" (storage quota may be full).` }],
+            warnings: validation.warnings,
+          });
+          continue;
+        }
+        const idx = models.indexOf(existing);
+        models[idx] = updated;
+        deduped++;
+        results.push({
+          name: file.name, status: 'deduped', modelId: id, format: validation.format,
+          sizeBytes: validation.sizeBytes, errors: [], warnings: validation.warnings,
+        });
+      } else {
+        const meta: VaultModelMeta = normalizeVaultModelMeta({
+          id, name: file.name, aliases: [], format: validation.format, sizeBytes: bytes.byteLength,
+          stem: file.name.replace(/\.[^.]+$/, ''), tags: [], createdAt: now, updatedAt: now,
+        });
+        if (db && !(await idbPutModelAtomic(db, meta, bytes))) {
+          skipped.push(file.name);
+          results.push({
+            name: file.name, status: 'error', modelId: id, format: validation.format, sizeBytes: validation.sizeBytes,
+            errors: [{ code: 'read-failed', severity: 'error', message: `IndexedDB failed to store "${file.name}" (storage quota may be full).` }],
+            warnings: validation.warnings,
+          });
+          continue;
+        }
+        models.push(meta);
+        added++;
+        results.push({
+          name: file.name, status: 'added', modelId: id, format: validation.format,
+          sizeBytes: validation.sizeBytes, errors: [], warnings: validation.warnings,
+        });
+      }
+      if (!sessionBlobs.has(id)) sessionBlobs.set(id, bytes.slice(0));
     }
-    const validation = validateVaultImport(
-      { name: file.name, type: file.type, size: file.size, bytes }, options);
-    if (!validation.ok || !validation.format) {
-      skipped.push(file.name);
-      results.push({
-        name: file.name, status: 'skipped', sizeBytes: validation.sizeBytes,
-        errors: validation.errors, warnings: validation.warnings,
-      });
-      continue;
-    }
-    const id = await hashModelBytes(bytes);
-    const existing = models.find((m) => m.id === id);
-    const now = Date.now();
-    if (existing) {
-      deduped++;
-      if (existing.name !== file.name && !existing.aliases.includes(file.name)) existing.aliases.push(file.name);
-      existing.updatedAt = now;
-      if (db) await idbPut(db, 'modelMeta', normalizeVaultModelMeta(existing));
-      results.push({
-        name: file.name, status: 'deduped', modelId: id, format: validation.format,
-        sizeBytes: validation.sizeBytes, errors: [], warnings: validation.warnings,
-      });
-    } else {
-      const meta: VaultModelMeta = normalizeVaultModelMeta({
-        id, name: file.name, aliases: [], format: validation.format, sizeBytes: bytes.byteLength,
-        stem: file.name.replace(/\.[^.]+$/, ''), tags: [], createdAt: now, updatedAt: now,
-      });
-      models.push(meta);
-      added++;
-      if (db) { await idbPut(db, 'modelMeta', meta); await idbPut(db, 'modelBlobs', { id, bytes }); }
-      results.push({
-        name: file.name, status: 'added', modelId: id, format: validation.format,
-        sizeBytes: validation.sizeBytes, errors: [], warnings: validation.warnings,
-      });
-    }
-    if (!sessionBlobs.has(id)) sessionBlobs.set(id, bytes);
+  } finally {
+    db?.close();
   }
-  db?.close();
   const failed = results.filter((r) => r.status === 'skipped' || r.status === 'error').length;
   const snapshot: VaultSnapshot = {
     models: dedupeVaultModels(models), mappings: current.mappings,
@@ -2166,39 +2282,45 @@ export async function importVaultBundleDetailed(
   const skippedBinaries: { modelId: string; reason: string }[] = [];
 
   const modelById = new Map(bundle.models.map((m) => [m.id, m]));
-  for (const binary of bundle.binaries ?? []) {
-    const model = modelById.get(binary.modelId);
-    if (!model) continue;
-    const bytes = base64ToBytes(binary.dataBase64);
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const check = validateVaultModelBytes(model.name, buffer);
-    if (!check.ok) {
-      skippedBinaries.push({ modelId: model.id, reason: check.errors.map((e) => e.message).join(' ') });
-      continue;
-    }
-    const hash = await hashModelBytes(buffer);
-    if (hash !== model.id) {
-      skippedBinaries.push({ modelId: model.id, reason: `Content hash ${hash.slice(0, 12)}… does not match model id ${model.id.slice(0, 12)}…; bytes not stored.` });
-      continue;
-    }
-    sessionBlobs.set(model.id, buffer);
-    if (db) await idbPut(db, 'modelBlobs', { id: model.id, bytes: buffer });
-    restoredModelIds.push(model.id);
-  }
-
-  // Local records last so local rename/tags/notes win the dedupe merge.
   const models = dedupeVaultModels([...bundle.models, ...current.models]);
   const mappings = [...current.mappings];
-  for (const mapping of bundle.mappings) {
-    if (!mappings.some((m) => m.id === mapping.id)) {
-      mappings.push(mapping);
-      if (db) await idbPut(db, 'mappings', mapping);
+  try {
+    for (const binary of bundle.binaries ?? []) {
+      const model = modelById.get(binary.modelId);
+      if (!model) continue;
+      const bytes = base64ToBytes(binary.dataBase64);
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const check = validateVaultModelBytes(model.name, buffer);
+      if (!check.ok) {
+        skippedBinaries.push({ modelId: model.id, reason: check.errors.map((e) => e.message).join(' ') });
+        continue;
+      }
+      const hash = await hashModelBytes(buffer);
+      if (hash !== model.id) {
+        skippedBinaries.push({ modelId: model.id, reason: `Content hash ${hash.slice(0, 12)}… does not match model id ${model.id.slice(0, 12)}…; bytes not stored.` });
+        continue;
+      }
+      if (db && !(await idbPut(db, 'modelBlobs', { id: model.id, bytes: buffer }))) {
+        skippedBinaries.push({ modelId: model.id, reason: 'IndexedDB failed to store embedded binary (storage quota may be full).' });
+        continue;
+      }
+      sessionBlobs.set(model.id, buffer.slice(0));
+      restoredModelIds.push(model.id);
     }
-  }
-  if (db) {
-    const bundleIds = new Set(bundle.models.map((m) => m.id));
-    for (const model of models.filter((m) => bundleIds.has(m.id))) await idbPut(db, 'modelMeta', model);
-    db.close();
+
+    // Local records last so local rename/tags/notes win the dedupe merge.
+    for (const mapping of bundle.mappings) {
+      if (!mappings.some((m) => m.id === mapping.id)) {
+        mappings.push(mapping);
+        if (db) await idbPut(db, 'mappings', mapping);
+      }
+    }
+    if (db) {
+      const bundleIds = new Set(bundle.models.map((m) => m.id));
+      for (const model of models.filter((m) => bundleIds.has(m.id))) await idbPut(db, 'modelMeta', model);
+    }
+  } finally {
+    db?.close();
   }
   const blobIds = new Set(await listVaultBlobIds());
   const missingModelIds = bundle.models.filter((m) => !blobIds.has(m.id)).map((m) => m.id);
@@ -2260,13 +2382,23 @@ export function createVaultModelSource(options: {
       const model = modelsById.get(mapping.modelId);
       if (!model) return null;
       return {
-        key: `vault:${model.id}:${model.format}:${mapping.id}`,
+        key: `vault:${model.id}:${model.format}`,
         format: model.format,
         transform: vaultTransformToModelTransform(mapping.transform),
         load: async () => {
           let pending = loadCache.get(model.id);
-          if (!pending) { pending = loadBytes(model.id); loadCache.set(model.id, pending); }
-          return pending;
+          if (!pending) {
+            pending = loadBytes(model.id).then((buf) => {
+              if (!buf) loadCache.delete(model.id);
+              return buf;
+            }).catch((err) => {
+              loadCache.delete(model.id);
+              throw err;
+            });
+            loadCache.set(model.id, pending);
+          }
+          const bytes = await pending;
+          return bytes && bytes.byteLength > 0 ? bytes.slice(0) : null;
         },
       };
     },

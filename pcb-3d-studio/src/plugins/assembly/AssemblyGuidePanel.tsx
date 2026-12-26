@@ -58,10 +58,10 @@ export function AssemblyGuidePanel({
     });
   }, [allGroups, query, sideFilter]);
 
-  const activeIdx = Math.max(
-    0,
-    filteredGroups.findIndex((g) => g.key === activeGroupKey),
-  );
+  const rawActiveIdx = activeGroupKey
+    ? filteredGroups.findIndex((g) => g.key === activeGroupKey)
+    : -1;
+  const activeIdx = Math.max(0, rawActiveIdx);
   const activeGroup = filteredGroups[activeIdx] ?? null;
 
   const totalParts = allGroups.reduce((s, g) => s + g.componentIds.length, 0);
@@ -89,7 +89,11 @@ export function AssemblyGuidePanel({
 
   const stepGroup = (delta: number) => {
     if (filteredGroups.length === 0) return;
-    const nextIdx = (activeIdx + delta + filteredGroups.length) % filteredGroups.length;
+    if (rawActiveIdx < 0) {
+      onSelectGroup(filteredGroups[delta >= 0 ? 0 : filteredGroups.length - 1]);
+      return;
+    }
+    const nextIdx = (rawActiveIdx + delta + filteredGroups.length) % filteredGroups.length;
     onSelectGroup(filteredGroups[nextIdx]);
   };
 

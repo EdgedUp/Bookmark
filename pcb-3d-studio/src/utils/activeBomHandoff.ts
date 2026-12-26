@@ -21,7 +21,10 @@ export interface BomExportableRow {
 }
 
 export function escapeCsvCell(value: unknown): string {
-  const s = String(value ?? '');
+  let s = String(value ?? '');
+  if (/^[=@\t\r]/.test(s) || /^[+-](?![0-9.])/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

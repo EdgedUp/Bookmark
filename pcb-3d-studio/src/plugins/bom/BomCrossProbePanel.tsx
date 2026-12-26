@@ -60,6 +60,10 @@ export function BomCrossProbePanel({
     }
   }, [selectedComponentId]);
 
+  useEffect(() => {
+    setTcResult(null);
+  }, [boardName]);
+
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = bomRows.filter((row) => {
@@ -127,8 +131,15 @@ export function BomCrossProbePanel({
     try {
       const table = await parseExternalBomFile(file);
       const result = compareTeamcenterBom(bomRows, table);
+      const tcColumns = new Set<string>(['Schematic PN', 'Official PN (Teamcenter)']);
+      for (const row of result.rows) {
+        for (const key of Object.keys(row.extras)) {
+          if (key.startsWith('TC ')) tcColumns.add(key);
+        }
+      }
+      for (const col of externalColumns) tcColumns.add(col);
       setTcResult(result);
-      onMergeResult(result.rows, ['Schematic PN', 'Official PN (Teamcenter)'], `Teamcenter: ${file.name}`);
+      onMergeResult(result.rows, [...tcColumns], `Teamcenter: ${file.name}`);
       onToast(`Teamcenter BOM applied: ${result.matched} matched, ${result.pnChanged} PN changed, ${result.missing} missing, ${result.extra} extra, ${result.qtyMismatch} qty mismatch.`);
     } catch (err) {
       onToast(`Teamcenter BOM import failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -14,6 +14,7 @@ import {
   getVaultStorageEstimate,
   groupUnresolvedQueue,
   loadVaultQueueDecisions,
+  normalizeVaultKey,
   recordVaultQueueDecision,
   searchVaultMappings,
   searchVaultModels,
@@ -126,8 +127,15 @@ export function RuntimeModelsPanel({
   const mappingConflicts = useMemo(() => detectVaultMappingConflicts(vault?.mappings ?? []), [vault]);
   const visibleModels = useMemo(() => sortVaultModels(searchVaultModels(filterVaultModels(vault?.models ?? [], {}), vaultQuery), vaultSort), [vault, vaultQuery, vaultSort]);
   const visibleMappings = useMemo(() => sortVaultMappings(searchVaultMappings(filterVaultMappings(vault?.mappings ?? [], {}), vaultQuery), 'match'), [vault, vaultQuery]);
+  const unresolvedQueueKey = (g: PackageDiagnosticGroup): string => {
+    const family = g.spec.family || 'generic';
+    const specKey = [family, g.spec.code ?? '', g.spec.subtype ?? '', g.spec.canonicalDesignation ?? '']
+      .map((part) => normalizeVaultKey(part)).join('|');
+    return `${normalizeVaultKey(g.packageName.trim() || '(unnamed package)')}|${specKey}`;
+  };
   const unresolvedGroups = useMemo(() => groupUnresolvedQueue(diagnostics.groups, { decisions: queueDecisions }), [diagnostics.groups, queueDecisions]);
   const unresolvedQueue = diagnostics.groups.filter((g) =>
+    !queueDecisions[unresolvedQueueKey(g)] &&
     !queueDecisions[g.key] &&
     g.packageName.toLowerCase().includes(queueQuery.trim().toLowerCase()) &&
     ((g.outcomes.procedural ?? 0) + (g.outcomes.generic ?? 0) + (g.outcomes.placeholder ?? 0) + (g.outcomes.failed ?? 0)) > 0);
@@ -140,7 +148,7 @@ export function RuntimeModelsPanel({
   };
   const saveMapping = (match: string, scope: VaultMappingScope) => {
     const modelId = vaultModelId || vault?.models[0]?.id;
-    if (!modelId || !match.trim() || !onSaveVaultMapping) return;
+    if (!modelId || !vault?.models.some((m) => m.id === modelId) || !match.trim() || !onSaveVaultMapping) return;
     const now = Date.now();
     onSaveVaultMapping({
       id: `map-${scope}-${match.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_')}-${modelId.slice(0, 8)}`,
@@ -416,8 +424,8 @@ export function RuntimeModelsPanel({
                   setVaultPinOne(suggestion.transform.pinOneCorner); setVaultScale(String(suggestion.transform.scale));
                   setVaultRotation(suggestion.transform.rotationDeg.join(','));
                 }}>Use for mapping</button>
-                <button type="button" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => setQueueDecisions(recordVaultQueueDecision({ key: group.key, packageName: group.packageName, status: 'accepted', decidedAt: Date.now() }))}>Accept suggestion</button>
-                <button type="button" className="rounded border border-slate-700 px-1.5 py-0.5 text-rose-300" onClick={() => { setQueueDecisions(recordVaultQueueDecision({ key: group.key, packageName: group.packageName, status: 'rejected', decidedAt: Date.now() })); setVaultScope('package'); setVaultMatch(group.packageName); }}>Reject / replace</button>
+                <button type="button" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => setQueueDecisions(recordVaultQueueDecision({ key: unresolvedQueueKey(group), packageName: group.packageName, status: 'accepted', decidedAt: Date.now() }))}>Accept suggestion</button>
+                <button type="button" className="rounded border border-slate-700 px-1.5 py-0.5 text-rose-300" onClick={() => { setQueueDecisions(recordVaultQueueDecision({ key: unresolvedQueueKey(group), packageName: group.packageName, status: 'rejected', decidedAt: Date.now() })); setVaultScope('package'); setVaultMatch(group.packageName); }}>Reject / replace</button>
               </div>
             </div>
           ))}

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import type { BomRow } from '../core/pluginTypes';
+import { downloadTextFile } from '../utils/exportPipeline';
 
 interface Props {
   getViewer: () => BoardViewerElement | null;
@@ -18,9 +19,26 @@ export function FeaturesPanel(p: Props) {
   const [clearance, setClearance] = useState('0.2');
   const [diffResult, setDiffResult] = useState('');
   const clearHighlight = useRef<(() => void) | null>(null);
+  const assemblyTimerRef = useRef<number | null>(null);
+  const assemblyRestoreRef = useRef<(() => void) | null>(null);
   const diffRef = useRef<HTMLInputElement>(null);
   const btn = 'rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700';
   const input = 'w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px]';
+
+  const stopAssembly = () => {
+    if (assemblyTimerRef.current !== null) {
+      window.clearTimeout(assemblyTimerRef.current);
+      assemblyTimerRef.current = null;
+    }
+    if (assemblyRestoreRef.current) {
+      assemblyRestoreRef.current();
+      assemblyRestoreRef.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    stopAssembly();
+  }, []);
 
   const netHighlight = () => {
     const v = p.getViewer(); if (!v?.loaded || !net.trim()) return;
@@ -31,17 +49,26 @@ export function FeaturesPanel(p: Props) {
   };
   const assembly = () => {
     const v = p.getViewer(); if (!v?.loaded) return;
+    stopAssembly();
     const ids = p.bomRows.map((r) => r.id);
+    if (ids.length === 0) return;
     let restore = v.hide({ ids });
+    assemblyRestoreRef.current = restore;
     let i = 0;
     const step = () => {
       i += Math.max(1, Math.ceil(ids.length / 40));
       restore();
-      if (i >= ids.length) { p.onToast('Assembly sequence complete.'); return; }
+      if (i >= ids.length) {
+        assemblyRestoreRef.current = null;
+        assemblyTimerRef.current = null;
+        p.onToast('Assembly sequence complete.');
+        return;
+      }
       restore = v.hide({ ids: ids.slice(i) });
-      setTimeout(step, 120);
+      assemblyRestoreRef.current = restore;
+      assemblyTimerRef.current = window.setTimeout(step, 120);
     };
-    setTimeout(step, 120);
+    assemblyTimerRef.current = window.setTimeout(step, 120);
   };
   const thermal = () => {
     const v = p.getViewer(); if (!v?.loaded) return;
@@ -98,8 +125,7 @@ export function FeaturesPanel(p: Props) {
       <div className="space-y-1">
         <button type="button" className={btn} onClick={() => diffRef.current?.click()}>Diff vs revision file…</button>
         <button type="button" className={btn} onClick={() => {
-          const blob = new Blob([JSON.stringify({ refdes: p.bomRows.map((r) => r.refDes) }, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'board-refdes.json'; a.click();
+          downloadTextFile(JSON.stringify({ refdes: p.bomRows.map((r) => r.refDes) }, null, 2), 'board-refdes.json', 'application/json');
         }}>Export refdes for diff</button>
         <input ref={diffRef} type="file" accept=".json" className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void diff(f); }} />

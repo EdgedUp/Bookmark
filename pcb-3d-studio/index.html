@@ -7,6 +7,33 @@
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100 overflow-hidden">
     <div id="root"></div>
+    <script>
+      if (window.location.protocol === 'file:') {
+        (function () {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var wrap = document.createElement('div');
+          wrap.setAttribute('role', 'alert');
+          wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#020617;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif';
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:560px;border:1px solid rgba(245,158,11,0.45);background:rgba(69,26,3,0.45);border-radius:10px;padding:20px';
+          var h1 = document.createElement('h1');
+          h1.textContent = 'HTTP Server Required for 3D IPC-2581 PCB Viewer';
+          h1.style.cssText = 'margin:0 0 8px;font-size:16px;color:#fcd34d';
+          var p = document.createElement('p');
+          p.textContent = 'Browsers block ES module bundles, Web Workers, and sibling .wasm fetches on file:// URLs. All parsing still runs 100% client-side with zero backend. Serve the repository over HTTP:';
+          p.style.cssText = 'margin:0 0 12px;font-size:13px;line-height:1.5;color:#fef3c7';
+          var pre = document.createElement('pre');
+          pre.textContent = 'npm run serve\n# or:\nnpm run serve:static';
+          pre.style.cssText = 'margin:0 0 10px;padding:10px 12px;border-radius:6px;background:#020617;color:#67e8f9;font-family:ui-monospace,monospace;font-size:12px';
+          var p2 = document.createElement('p');
+          p2.textContent = 'Then open pcb-3d-viewer/index.html from localhost (or visit the deployed GitHub Pages site).';
+          p2.style.cssText = 'margin:0;font-size:12px;color:#fde68a';
+          card.appendChild(h1); card.appendChild(p); card.appendChild(pre); card.appendChild(p2);
+          wrap.appendChild(card); root.appendChild(wrap);
+        })();
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -143,7 +143,12 @@ export function SignalPathPanel({
               max={150}
               step={5}
               value={temperatureC}
-              onChange={(e) => setTemperatureC(Number(e.target.value) || 25)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') return;
+                const v = Number(raw);
+                if (Number.isFinite(v)) setTemperatureC(Math.max(-55, Math.min(150, v)));
+              }}
               className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-100"
             />
           </label>

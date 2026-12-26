@@ -59,7 +59,9 @@ export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, on
     return set;
   }, [report, selectedFindings]);
   const preview = useMemo(
-    () => (rawOriginalXmlText && report ? applyConformanceRepairs(rawOriginalXmlText, selectedTransforms, report) : null),
+    () => (rawOriginalXmlText && report && selectedTransforms.size > 0
+      ? applyConformanceRepairs(rawOriginalXmlText, selectedTransforms, report)
+      : null),
     [rawOriginalXmlText, report, selectedTransforms],
   );
   const visibleFindings = useMemo(
@@ -134,7 +136,7 @@ export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, on
   const audit = () => serializeConformanceAudit(report, preview, {
     redact, fileName: rawXmlName, selectedFindingIds: selectedFindings, selectedTransforms,
   });
-  const fileNames = () => conformanceExportFileNames(boardName || rawXmlName || 'board');
+  const fileNames = () => conformanceExportFileNames(redact ? 'redacted-board' : (boardName || rawXmlName || 'board'));
   const findingsTotal = (c: Record<ConformanceSeverity, number>) => c.error + c.warning + c.info;
 
   return (

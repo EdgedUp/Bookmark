@@ -43,6 +43,7 @@ import {
   updateMetadata,
   updateRedlineStatus,
   verifyFrozenSnapshot,
+  verifyFrozenSnapshotAsync,
   type ApprovalDecision,
   type AutoFindingInput,
   type ChecklistStatus,
@@ -56,6 +57,7 @@ import {
   type ReviewSeverity,
   type SessionDisposition,
 } from './review';
+import { copyToClipboard } from '../../utils/exportPipeline';
 
 export interface ReviewSelection {
   id: string;
@@ -202,6 +204,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
     if (boardKeyRef.current === boardKey) return;
     boardKeyRef.current = boardKey;
     const next = loadOrCreate(boardName, boardKey);
+    sessionRef.current = next.session;
+    ingestedKeyRef.current = '';
     setSession(next.session);
     setLoadNote(next.note);
     setSelectedFindingId(null);
@@ -230,6 +234,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const ingestedKeyRef = useRef('');
   useEffect(() => {
     if (!autoFindings?.length || ingestedKeyRef.current === autoKey) return;
+    if (sessionRef.current.boardKey !== boardKey) return;
     ingestedKeyRef.current = autoKey;
     const res = ingestAutoFindings(sessionRef.current, autoFindings);
     if (res.added > 0) {
@@ -237,7 +242,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       toast(`Auto-populate: ${res.added} finding(s) queued for review (${res.duplicates} duplicate(s) skipped).`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoKey]);
+  }, [autoKey, boardKey]);
 
   /* ------------------------------------------------------ finding form */
   const [draftTitle, setDraftTitle] = useState('');
@@ -312,6 +317,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [checked, setChecked] = useState<string[]>([]);
   const [bulkAssignee, setBulkAssignee] = useState('');
+  const [bulkWaiverReason, setBulkWaiverReason] = useState('');
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const [attachName, setAttachName] = useState('');
@@ -333,11 +339,17 @@ export function ReviewPanel(props: ReviewPanelProps) {
     session.findings.find((f) => f.id === selectedFindingId) ?? null;
 
   const bulkTransition = (to: FindingStatus) => {
+    let reason = (bulkWaiverReason || transitionNote).trim();
+    if (to === 'waived' && !reason && typeof window !== 'undefined' && typeof window.prompt === 'function') {
+      reason = (window.prompt('Waiver reason for selected findings:') ?? '').trim();
+    }
     let next = session;
     let ok = 0; let failed = 0;
     for (const id of checked) {
       const res = transitionFinding(next, id, to, {
-        actor, waiverReason: to === 'waived' ? transitionNote : undefined, note: transitionNote || undefined,
+        actor,
+        waiverReason: to === 'waived' ? reason : undefined,
+        note: (reason || transitionNote) || undefined,
       });
       if (res.ok) { next = res.session; ok += 1; } else failed += 1;
     }
@@ -420,18 +432,32 @@ export function ReviewPanel(props: ReviewPanelProps) {
   };
 
   const handleImport = async (file: File) => {
-    const text = await file.text();
+    const capturedBoardKey = boardKeyRef.current;
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast(`Import failed: could not read file (${msg})`);
+      setMergeReport([`Import failed: could not read file (${msg})`]);
+      return;
+    }
+    if (boardKeyRef.current !== capturedBoardKey) return;
     const parsed = parseReviewPackage(text);
     if (!parsed.ok) { toast(`Import failed: ${parsed.error}`); setMergeReport([`Import failed: ${parsed.error}`]); return; }
     if (importMode === 'replace') {
-      setSession({ ...parsed.session, boardKey });
+      const nextSession = { ...parsed.session, boardKey: capturedBoardKey };
+      sessionRef.current = nextSession;
+      setSession(nextSession);
+      setSelectedFindingId(null);
+      setChecked([]);
       setMergeReport([
         `Replaced session with imported package (${parsed.session.findings.length} findings, ${parsed.rejected} invalid item(s) skipped${parsed.redacted ? ', package was redacted' : ''}).`,
       ]);
       toast('Review package imported (replace).');
       return;
     }
-    const merged = mergeReviewSessions(session, parsed.session, { actor });
+    const merged = mergeReviewSessions(sessionRef.current, parsed.session, { actor });
     setSession(merged.session);
     setMergeReport([
       `Merged: ${merged.added} added, ${merged.updated} updated, ${merged.unchanged} unchanged, ${merged.conflicts.length} conflict(s), ${parsed.rejected} invalid item(s) skipped.`,
@@ -441,11 +467,36 @@ export function ReviewPanel(props: ReviewPanelProps) {
   };
 
   const recentActivity = useMemo(() => {
+    const seen = new Set(session.activity.map((a) => `${a.at}|${a.action}|${a.detail}`));
     const fromFindings = session.findings.flatMap((f) =>
-      f.audit.map((a) => ({ ...a, detail: `${f.rid} ${a.detail}` })));
+      f.audit
+        .map((a) => {
+          const detail = a.detail.startsWith(f.rid) ? a.detail : `${f.rid} ${a.detail}`;
+          return { ...a, detail };
+        })
+        .filter((a) => {
+          const key = `${a.at}|${a.action}|${a.detail}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }));
     return [...session.activity, ...fromFindings]
       .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
       .slice(0, 12);
+  }, [session]);
+
+  const [frozenVerifyNote, setFrozenVerifyNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!session.frozen) { setFrozenVerifyNote(null); return; }
+    const sync = verifyFrozenSnapshot(session);
+    setFrozenVerifyNote(sync.note);
+    if (sync.matches !== null) return;
+    let cancelled = false;
+    const capturedKey = session.boardKey;
+    void verifyFrozenSnapshotAsync(session).then((asyncRes) => {
+      if (!cancelled && boardKeyRef.current === capturedKey) setFrozenVerifyNote(asyncRes.note);
+    });
+    return () => { cancelled = true; };
   }, [session]);
 
   const tabs: Array<{ id: ReviewTab; label: string; badge?: number }> = [
@@ -770,6 +821,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
                   <input aria-label="Bulk assignee" placeholder="Assign to…" className={`${inputCls} w-24`}
                     value={bulkAssignee} onChange={(e) => setBulkAssignee(e.target.value)} />
                   <button type="button" className={btnCls} onClick={bulkAssign}>Assign</button>
+                  <input aria-label="Bulk waiver reason" placeholder="Waiver reason…" className={`${inputCls} w-28`}
+                    value={bulkWaiverReason} onChange={(e) => setBulkWaiverReason(e.target.value)} />
                   {FINDING_STATUSES.map((st) => (
                     <button key={st} type="button" className={btnCls} data-testid={`review-bulk-${st}`}
                       onClick={() => bulkTransition(st)}>{st}</button>
@@ -1320,7 +1373,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 <div className="text-slate-400">
                   {session.frozen.algorithm} · {session.frozen.at} · by {session.frozen.by}
                 </div>
-                <div>{verifyFrozenSnapshot(session).note}</div>
+                <div>{frozenVerifyNote ?? verifyFrozenSnapshot(session).note}</div>
               </div>
             ) : (
               <p className="text-[11px] text-slate-400">
@@ -1330,7 +1383,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
             )}
             <button type="button" className={btnCls} data-testid="review-freeze"
               onClick={() => {
+                const capturedKey = boardKeyRef.current;
                 void freezeSnapshot(session, actor).then((next) => {
+                  if (boardKeyRef.current !== capturedKey) return;
                   setSession(next);
                   toast(`Snapshot frozen (${next.frozen?.algorithm}).`);
                 });
@@ -1376,13 +1431,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
               <button type="button" className={btnCls} data-testid="review-copy-markdown"
                 onClick={() => {
                   const md = buildMarkdownReport(session, { redact });
-                  if (navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(md)
-                      .then(() => toast('Markdown report copied to clipboard.'))
-                      .catch(() => toast('Clipboard unavailable — use the Markdown download.'));
-                  } else {
-                    toast('Clipboard unavailable — use the Markdown download.');
-                  }
+                  void copyToClipboard(md).then((ok) =>
+                    toast(ok ? 'Markdown report copied to clipboard.' : 'Clipboard unavailable — use the Markdown download.'));
                 }}>
                 Copy Markdown
               </button>

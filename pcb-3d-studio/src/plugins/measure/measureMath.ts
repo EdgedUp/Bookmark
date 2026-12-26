@@ -137,6 +137,7 @@ export function buildSnapIndex(
   geometryIndex: GeometryIndex | null,
   ipcGeometry: IpcBoardGeometry | null,
   liveBoundsFn?: (id: string) => GeometryBox | null,
+  boardZBoundsMm: [number, number] = [-0.8, 0.8],
 ): SpatialIndex<SnapFeature> {
   const entries: SpatialEntry<SnapFeature>[] = [];
 
@@ -181,6 +182,7 @@ export function buildSnapIndex(
     });
   }
 
+  const [zMinMm, zMaxMm] = boardZBoundsMm;
   if (ipcGeometry) {
     for (let i = 0; i < ipcGeometry.holes.length; i++) {
       const h = ipcGeometry.holes[i];
@@ -194,14 +196,14 @@ export function buildSnapIndex(
         maxX: h.x + r,
         maxY: h.y + r,
         item: {
-          id: `via/${h.name || i + 1}`,
+          id: `via/${i}:${h.name || 'unnamed'}`,
           kind: 'via',
           label: h.name || `Via ${i + 1}`,
-          boxMm: { minX: h.x - r, minY: h.y - r, maxX: h.x + r, maxY: h.y + r, minZ: -0.8, maxZ: 0.8 },
+          boxMm: { minX: h.x - r, minY: h.y - r, maxX: h.x + r, maxY: h.y + r, minZ: zMinMm, maxZ: zMaxMm },
           rawBox: {
-            min: [cxM - rM, -0.0008, czM - rM],
-            max: [cxM + rM, 0.0008, czM + rM],
-            center: [cxM, 0, czM],
+            min: [cxM - rM, zMinMm / 1000, czM - rM],
+            max: [cxM + rM, zMaxMm / 1000, czM + rM],
+            center: [cxM, (zMinMm + zMaxMm) / 2000, czM],
           },
         },
       });
@@ -242,6 +244,11 @@ export function findNearestClearances(
         const ref = targetId.slice(4);
         if (entry.item.label.startsWith(`${ref}.`)) return false;
       }
+      // Avoid matching parent component when inspecting one of its pins
+      if (targetId.startsWith('pin/') && entry.item.kind === 'component') {
+        const ref = targetId.slice(4).split('.')[0];
+        if (ref && entry.item.id === `cmp/${ref}`) return false;
+      }
       return true;
     },
   );
@@ -261,7 +268,7 @@ export function findNearestClearances(
       clearance3dMm,
       clearanceZMm,
       centerDistMm,
-      belowThreshold: clearanceXyMm < thresholdMm,
+      belowThreshold: clearanceXyMm < thresholdMm && clearanceZMm <= thresholdMm,
     };
   });
 

@@ -29,7 +29,7 @@ export function parseDelimitedText(text: string): string[][] {
       }
       continue;
     }
-    if (ch === '"') {
+    if (ch === '"' && field.length === 0) {
       inQuotes = true;
     } else if (ch === delimiter) {
       row.push(field.trim());
@@ -58,6 +58,7 @@ export function parseDelimitedText(text: string): string[][] {
 export function expandRefDesList(raw: string): string[] {
   const out: string[] = [];
   const tokens = String(raw || '')
+    .replace(/\s*[-–]\s*/g, '-')
     .split(/[,;\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);

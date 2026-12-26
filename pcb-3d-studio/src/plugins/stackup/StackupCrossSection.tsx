@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { BoardViewerElement, LayerState } from '@boardui/viewer';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { StackupSanitizationSummary } from '../../core/ipcStackupSanitizer';
+import { copyToClipboard } from '../../utils/exportPipeline';
 import { buildStackupModel } from './stackupModel';
 
 export interface StackupCrossSectionProps {
@@ -56,12 +57,12 @@ export function StackupCrossSection({
   };
   const copyStackupDiagnostics = async () => {
     if (!stackupSanitization) return;
-    try {
-      await navigator.clipboard.writeText(stackupSanitization.diagnosticsText);
-      onToast?.('Copied non-proprietary stackup diagnostics.');
-    } catch {
-      onToast?.('Clipboard unavailable; stackup diagnostics were not copied.');
-    }
+    const ok = await copyToClipboard(stackupSanitization.diagnosticsText);
+    onToast?.(
+      ok
+        ? 'Copied non-proprietary stackup diagnostics.'
+        : 'Clipboard unavailable; stackup diagnostics were not copied.',
+    );
   };
 
   if (!model.layers.length) {
@@ -87,7 +88,7 @@ export function StackupCrossSection({
 
   const gapY = 2;
   const topPad = 14;
-  const drillBandW = model.drills.length > 0 ? Math.min(72, model.drills.length * 16 + 12) : 0;
+  const drillBandW = model.drills.length > 0 ? Math.max(48, model.drills.length * 15 + 24) : 0;
   const barX = 12 + drillBandW;
   const barW = 146;
   const labelX = barX + barW + 10;

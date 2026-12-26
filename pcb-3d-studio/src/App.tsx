@@ -77,6 +77,7 @@ import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
 import {
   loadAnnotationsFromStorage,
   saveAnnotationsToStorage,
+  validateAnnotationsList,
   type ReviewAnnotation,
 } from './plugins/annotations/annotationSchema';
 import { AnnotationsPanel } from './plugins/annotations/AnnotationsPanel';
@@ -92,10 +93,10 @@ import {
 import { BomCrossProbePanel } from './plugins/bom/BomCrossProbePanel';
 import { exportBomCsv, exportBomExcel } from './plugins/bom/bomExport';
 import { BoardDiffPanel } from './plugins/diff/BoardDiffPanel';
-import { createSyntheticRevBXml, type BoardDiffReport } from './plugins/diff/boardDiffEngine';
+import { computeBoardDiff, createSyntheticRevBXml, type BoardDiffReport } from './plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from './plugins/diff/diff.worker';
 import { DrcPanel } from './plugins/drc/DrcPanel';
-import { DRC_PRESETS, type DrcRuleConfig, type DrcViolation } from './plugins/drc/drcEngine';
+import { DRC_PRESETS, runDrcChecks, type DrcRuleConfig, type DrcViolation } from './plugins/drc/drcEngine';
 import type { DrcWorkerRequest, DrcWorkerResponse } from './plugins/drc/drc.worker';
 import {
   buildSnapIndex,
@@ -124,7 +125,7 @@ import {
   type ComponentModelOutcome,
   type PackageVerifierWaiver,
 } from './plugins/models/modelDiagnostics';
-import { summarizePackageSpec, type PackageResolveInput, type PackageSpec } from './plugins/models/packageSpec';
+import { packageSpecKey, summarizePackageSpec, type PackageResolveInput, type PackageSpec } from './plugins/models/packageSpec';
 import {
   loadStoredFootprintSignatures,
   resolvePackageSpecsTwoPass,
@@ -299,6 +300,12 @@ export default function App() {
     glbBytes: ArrayBuffer | null;
   } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const swapPollRef = useRef<number | null>(null);
+  const swapTimeoutRef = useRef<number | null>(null);
+  const cinematicTimersRef = useRef<number[]>([]);
+  const cinematicCancelRef = useRef<(() => void) | null>(null);
+  const handledMeasureSelectRef = useRef(false);
+  const localModelIsSampleRef = useRef(false);
   const pendingShareStateRef = useRef<ShareableViewState | null>(
     typeof window !== 'undefined' ? decodeViewStateHash(window.location.hash) : null,
   );
@@ -337,10 +344,31 @@ export default function App() {
   const state = useViewerStore();
   const hasBoard = Boolean(state.boardName);
 
+  const clearSwapTimers = useCallback(() => {
+    if (swapPollRef.current !== null) {
+      window.clearInterval(swapPollRef.current);
+      swapPollRef.current = null;
+    }
+    if (swapTimeoutRef.current !== null) {
+      window.clearTimeout(swapTimeoutRef.current);
+      swapTimeoutRef.current = null;
+    }
+  }, []);
+
+  const clearCinematicTimers = useCallback(() => {
+    for (const id of cinematicTimersRef.current) window.clearTimeout(id);
+    cinematicTimersRef.current = [];
+    if (cinematicCancelRef.current) {
+      cinematicCancelRef.current();
+      cinematicCancelRef.current = null;
+    }
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     useViewerStore.getState().setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       useViewerStore.getState().setToast(null);
     }, 3600);
   }, []);
@@ -378,7 +406,7 @@ export default function App() {
     });
   }, []);
 
-  // Register STEP/OBJ + procedural 3D loaders once on mount & dispose workers on unmount
+  // Register STEP/OBJ + procedural 3D loaders once on mount & dispose workers/timers on unmount
   useEffect(() => {
     const step = registerLoaders();
     registerProceduralModelLoader();
@@ -388,8 +416,12 @@ export default function App() {
       drcWorkerRef.current = null;
       diffWorkerRef.current?.terminate();
       diffWorkerRef.current = null;
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (modelDiagnosticsTimerRef.current !== null) window.clearTimeout(modelDiagnosticsTimerRef.current);
+      clearSwapTimers();
+      clearCinematicTimers();
     };
-  }, []);
+  }, [clearCinematicTimers, clearSwapTimers]);
 
   // Sync theme with dla-milspec-theme-v1 across apps/tabs
   useEffect(() => {
@@ -562,20 +594,34 @@ export default function App() {
     verifierWaivers,
   ]);
 
+  const needsAnalysisMemo = Boolean(state.boardName) && (state.activeTab === 'review' || state.activeTab === 'present');
+  const sharedConnectivity = useMemo(() => {
+    if (!needsAnalysisMemo || !state.nets.length) return null;
+    return buildConnectivityMemo({
+      nets: state.nets,
+      pins: state.pins,
+      bomRows: state.bomRows,
+      ipcGeometry: state.ipcGeometry,
+      rawXml: state.rawOriginalXmlText,
+    });
+  }, [needsAnalysisMemo, state.nets, state.pins, state.bomRows, state.ipcGeometry, state.rawOriginalXmlText]);
+
+  const sharedConformance = useMemo(() => {
+    if (!needsAnalysisMemo || !state.rawOriginalXmlText) return null;
+    return analyzeIpc2581Conformance(state.rawOriginalXmlText);
+  }, [needsAnalysisMemo, state.rawOriginalXmlText]);
+
   const reviewAutoFindings = useMemo(() => {
-    if (!state.boardName) return [];
-    const connectivityChecks = state.nets.length
-      ? buildConnectivityMemo({ nets: state.nets, pins: state.pins, bomRows: state.bomRows, ipcGeometry: state.ipcGeometry, rawXml: state.rawOriginalXmlText }).checks
-      : [];
+    if (!state.boardName || state.activeTab !== 'review') return [];
     return buildAutoFindings({
-      conformance: state.rawOriginalXmlText ? analyzeIpc2581Conformance(state.rawOriginalXmlText) : null,
+      conformance: sharedConformance,
       drc: state.drcReport,
       modelGroups: modelDiagnostics.groups,
-      connectivityChecks,
+      connectivityChecks: sharedConnectivity?.checks ?? [],
       stackup: state.stackupSanitization,
       bomRows: state.bomRows,
     });
-  }, [state.boardName, state.nets, state.pins, state.bomRows, state.ipcGeometry, state.rawOriginalXmlText, state.drcReport, state.stackupSanitization, modelDiagnostics.groups]);
+  }, [state.boardName, state.activeTab, sharedConformance, sharedConnectivity, state.drcReport, state.stackupSanitization, state.bomRows, modelDiagnostics.groups]);
   const reviewEcoChanges = useMemo(() => buildEcoChanges(state.diffReport), [state.diffReport]);
 
   // Presentation generator input: assembled only while the Present tab is
@@ -621,18 +667,8 @@ export default function App() {
       stackupSanitization: state.stackupSanitization,
       packageSpecById,
       modelDiagnostics,
-      connectivity: state.nets.length
-        ? buildConnectivityMemo({
-            nets: state.nets,
-            pins: state.pins,
-            bomRows: state.bomRows,
-            ipcGeometry: state.ipcGeometry,
-            rawXml: state.rawOriginalXmlText,
-          })
-        : null,
-      conformance: state.rawOriginalXmlText
-        ? analyzeIpc2581Conformance(state.rawOriginalXmlText)
-        : null,
+      connectivity: sharedConnectivity,
+      conformance: sharedConformance,
       drcReport: state.drcReport,
       reviewSummary,
       rawXmlText: state.rawOriginalXmlText ?? state.rawXmlText,
@@ -642,12 +678,16 @@ export default function App() {
     state.boardThicknessMm, state.bomRows, state.nets, state.pins, state.layers,
     state.geometryIndex, state.ipcGeometry, state.ipcStackup, state.stackupSanitization,
     state.rawOriginalXmlText, state.rawXmlText, state.drcReport,
-    packageSpecById, modelDiagnostics,
+    packageSpecById, modelDiagnostics, sharedConnectivity, sharedConformance,
   ]);
 
+  const uniqueSpecCount = useMemo(
+    () => new Set([...packageSpecById.values()].map(packageSpecKey)).size,
+    [packageSpecById],
+  );
   const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
     ? adaptiveQuality
-    : resolveModelQuality(qualityPreset, state.bomRows.length, packageSpecById.size);
+    : resolveModelQuality(qualityPreset, state.bomRows.length, uniqueSpecCount);
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
@@ -814,6 +854,8 @@ export default function App() {
   const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all' | 'signals' | 'no-planes' | 'planes') => {
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
+    const isPlaneName = (name: string) =>
+      /(?:^|[_\-.\s])(gnd|pgnd|agnd|dgnd|pwr|power|vcc|vdd|plane|ground)(?:$|[_\-.\s\d])/i.test(name);
     for (const l of viewer.layers) {
       let show = true;
       const isOptional = Boolean(l.role && OPTIONAL_ROLES.has(l.role));
@@ -821,9 +863,9 @@ export default function App() {
       else if (preset === 'copper') show = l.kind === 'layer' && l.role === 'COPPER';
       else if (preset === 'top') show = l.kind === 'drill' || (!isOptional && l.side === 'TOP');
       else if (preset === 'bottom') show = l.kind === 'drill' || (!isOptional && l.side === 'BOTTOM');
-      else if (preset === 'signals') show = l.kind === 'drill' || ((/signal/i.test(l.name) || l.role === 'COPPER') && !/^(gnd|pwr|plane)/i.test(l.name)) || l.role === 'SOLDERMASK' || l.role === 'SILKSCREEN';
-      else if (preset === 'no-planes') show = !isOptional && !/^(gnd|pwr|plane)/i.test(l.name);
-      else if (preset === 'planes') show = l.kind === 'drill' || /^(gnd|pwr|plane)/i.test(l.name);
+      else if (preset === 'signals') show = l.kind === 'drill' || ((/signal/i.test(l.name) || l.role === 'COPPER') && !isPlaneName(l.name)) || l.role === 'SOLDERMASK' || l.role === 'SILKSCREEN';
+      else if (preset === 'no-planes') show = !isOptional && !isPlaneName(l.name);
+      else if (preset === 'planes') show = l.kind === 'drill' || isPlaneName(l.name);
       else show = true;
       viewer.setLayerVisible(l.id, show);
     }
@@ -875,19 +917,41 @@ export default function App() {
         // fallback to GLB static box
       }
     }
-    return useViewerStore.getState().geometryIndex?.getBox(id) ?? null;
+    const store = useViewerStore.getState();
+    const glbBox = store.geometryIndex?.getBox(id) ?? null;
+    if (glbBox) return glbBox;
+    if (id.startsWith('hole/') || id.startsWith('via/')) {
+      const holes = store.ipcGeometry?.holes ?? [];
+      const key = id.slice(id.indexOf('/') + 1);
+      const indexedMatch = /^(\d+):(.*)$/.exec(key);
+      const hole = indexedMatch
+        ? holes[Number(indexedMatch[1])]
+        : holes.find((h) => (h.name || `${h.x.toFixed(2)},${h.y.toFixed(2)}`) === key);
+      if (hole) {
+        const r = Math.max(hole.diameterMm / 2000, 0.00005);
+        const halfT = (store.boardThicknessMm ?? 1.6) / 2000;
+        return {
+          min: [hole.x / 1000 - r, -halfT, -hole.y / 1000 - r],
+          max: [hole.x / 1000 + r, halfT, -hole.y / 1000 + r],
+          center: [hole.x / 1000, 0, -hole.y / 1000],
+        };
+      }
+    }
+    return null;
   }, []);
 
   const snapIndex = useMemo(() => {
     if (!state.geometryIndex && !state.ipcGeometry) return null;
+    const halfT = (state.boardThicknessMm ?? 1.6) / 2;
     return buildSnapIndex(
       state.bomRows,
       state.pins,
       state.geometryIndex,
       state.ipcGeometry,
       resolveLiveBox,
+      [-halfT, halfT],
     );
-  }, [resolveLiveBox, state.bomRows, state.geometryIndex, state.ipcGeometry, state.pins]);
+  }, [resolveLiveBox, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, state.pins]);
 
   const applyShareStateIfPending = useCallback(
     (viewer: BoardViewerElement) => {
@@ -976,20 +1040,35 @@ export default function App() {
       let xmlTextForDiagnostics: string | null = null;
       let stackupSanitization: StackupSanitizationSummary | null = null;
       let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
+      // Invalidate in-flight worker jobs, swap polls, cinematic tour, and prior model outcomes.
+      drcReqIdRef.current++;
+      diffReqIdRef.current++;
+      clearSwapTimers();
+      clearCinematicTimers();
+      modelOutcomesRef.current.clear();
+      setModelDiagnosticsVersion((v) => v + 1);
+      setSwapStatus(null);
+      clickPointRef.current = null;
+      setMeasureOverlay(null);
       store.setConversionDiagnostics(null);
       store.setLastException(null);
       store.setWarningsPanelOpen(false);
       store.setBoardLoading(true, conversionStage, 0.02);
 
       try {
-        // Pre-configure sample runtime models if bundled sample defines them
+        // Pre-configure sample runtime models if bundled sample defines them;
+        // clear a prior sample's local model source when loading another board.
         if (sampleModels) {
           const sampleSrc = await createLocalSourceFromUrls(
             sampleModels.mappingUrl,
             sampleModels.fileUrls,
             'Sample glTF Models',
           );
+          localModelIsSampleRef.current = true;
           store.setLocalModelSource(sampleSrc, sampleModels.fileUrls.length, 'Sample r0603.gltf');
+        } else if (localModelIsSampleRef.current) {
+          localModelIsSampleRef.current = false;
+          store.setLocalModelSource(null, 0, null);
         }
 
         if (lower.endsWith('.glb')) {
@@ -1123,13 +1202,17 @@ export default function App() {
         loadInProgressRef.current = false;
       }
     },
-    [applyShareStateIfPending, isFileProtocol, showToast],
+    [applyShareStateIfPending, clearCinematicTimers, clearSwapTimers, isFileProtocol, showToast],
   );
 
   const loadSampleBoard = useCallback(
     async (sample: BundledSample) => {
       if (isFileProtocol) {
         showToast('Serve over HTTP (npm run serve) to load sample boards.');
+        return;
+      }
+      if (loadInProgressRef.current) {
+        showToast('A board conversion is still running — wait for it to finish before loading another sample.');
         return;
       }
       useViewerStore.getState().setBoardLoading(true, `Fetching ${sample.name}...`, 0.05);
@@ -1241,7 +1324,11 @@ export default function App() {
   const handleBoardUnload = useCallback(() => {
     netHighlightDisposersRef.current.clear();
     diffHighlightDisposersRef.current = [];
-  }, []);
+    modelOutcomesRef.current.clear();
+    setModelDiagnosticsVersion((v) => v + 1);
+    clearSwapTimers();
+    clearCinematicTimers();
+  }, [clearCinematicTimers, clearSwapTimers]);
 
   const measurePairWithIds = useCallback(
     (fromId: string, toId: string, overrideToBox?: GeometryBox) => {
@@ -1276,6 +1363,7 @@ export default function App() {
 
       // Measurement mode: capture A then B using live 3D bounds (reflects loaded STEP/glTF/procedural models)
       if (store.measureMode) {
+        handledMeasureSelectRef.current = true;
         const directBox = resolveLiveBox(info.id);
         const fallbackBox = resolvedComp ? resolveLiveBox(resolvedComp) : null;
         const box = directBox ?? fallbackBox;
@@ -1289,12 +1377,18 @@ export default function App() {
         const holes = store.ipcGeometry?.holes ?? [];
         if (holes.length) {
           const cx = box.center[0] * 1000; const cy = -box.center[2] * 1000;
-          let best: (typeof holes)[number] | null = null; let bestD = 3;
-          for (const h of holes) { const d = Math.hypot(h.x - cx, h.y - cy); if (d < bestD) { bestD = d; best = h; } }
-          if (best && bestD < Math.max(1, best.diameterMm)) {
-            const r = best.diameterMm / 2000;
-            targetId = `hole/${best.name || `${best.x.toFixed(2)},${best.y.toFixed(2)}`}`;
-            measureBox = { min: [best.x / 1000 - r, -0.001, -best.y / 1000 - r], max: [best.x / 1000 + r, 0.001, -best.y / 1000 + r], center: [best.x / 1000, 0, -best.y / 1000] };
+          let bestIdx = -1; let bestD = 3;
+          for (let i = 0; i < holes.length; i++) {
+            const h = holes[i];
+            const d = Math.hypot(h.x - cx, h.y - cy);
+            if (d < bestD) { bestD = d; bestIdx = i; }
+          }
+          if (bestIdx >= 0 && bestD < Math.max(1, holes[bestIdx].diameterMm)) {
+            const best = holes[bestIdx];
+            const r = Math.max(best.diameterMm / 2000, 0.00005);
+            const halfT = (store.boardThicknessMm ?? 1.6) / 2000;
+            targetId = `hole/${bestIdx}:${best.name || `${best.x.toFixed(2)},${best.y.toFixed(2)}`}`;
+            measureBox = { min: [best.x / 1000 - r, -halfT, -best.y / 1000 - r], max: [best.x / 1000 + r, halfT, -best.y / 1000 + r], center: [best.x / 1000, 0, -best.y / 1000] };
           }
         }
         if (!store.measureStartId || (store.measureStartId && store.measureEndId)) {
@@ -1321,14 +1415,33 @@ export default function App() {
   const [measureOverlay, setMeasureOverlay] = useState<{ ax: number; ay: number; bx?: number; by?: number; label?: string } | null>(null);
   const clickDownRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    const onDown = (e: PointerEvent) => { clickDownRef.current = { x: e.clientX, y: e.clientY }; };
+    if (!state.measureMode) {
+      clickPointRef.current = null;
+      setMeasureOverlay(null);
+    }
+  }, [state.measureMode]);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      handledMeasureSelectRef.current = false;
+      clickDownRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const onWheel = () => { setMeasureOverlay(null); };
     const onUp = (e: PointerEvent) => {
+      if (handledMeasureSelectRef.current) {
+        handledMeasureSelectRef.current = false;
+        return;
+      }
       const down = clickDownRef.current;
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
+        setMeasureOverlay(null);
+        return;
+      }
       const store = useViewerStore.getState();
       if (!store.measureMode || e.button !== 0) return;
       const viewer = viewerRef.current;
       if (!viewer?.loaded) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('button, input, select, textarea, a, aside, header, [data-camera-nav-ignore]')) return;
       const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
       const pose = viewer.getCameraState();
@@ -1338,8 +1451,8 @@ export default function App() {
       const fov = 35 * Math.PI / 180;
       const aspect = rect.width / rect.height;
       const fwd = [pose.target[0]-pose.position[0], pose.target[1]-pose.position[1], pose.target[2]-pose.position[2]];
-      const fl = Math.hypot(...fwd); const f = fwd.map((v) => v / fl);
-      const up0: [number, number, number] = [0, 1, 0];
+      const fl = Math.hypot(...fwd) || 1; const f = fwd.map((v) => v / fl);
+      const up0: [number, number, number] = Math.abs(f[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
       const right = [f[1]*up0[2]-f[2]*up0[1], f[2]*up0[0]-f[0]*up0[2], f[0]*up0[1]-f[1]*up0[0]];
       const rl = Math.hypot(...right) || 1; const r = right.map((v) => v / rl);
       const up = [r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
@@ -1358,9 +1471,9 @@ export default function App() {
       } else {
         const dist = Math.hypot(px - prev.x, py - prev.y);
         clickPointRef.current = null;
-        setMeasureOverlay((prev) => prev ? { ...prev, bx: e.clientX, by: e.clientY, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
+        setMeasureOverlay((prevOv) => prevOv ? { ...prevOv, bx: e.clientX, by: e.clientY, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
         store.addSavedMeasurement({
-          id: `pt-${Date.now()}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
+          id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
           fromId: 'point/A', toId: 'point/B',
           fromCenterMm: [prev.x, prev.y, 0], toCenterMm: [px, py, 0],
           dxMm: px - prev.x, dyMm: py - prev.y, dzMm: 0,
@@ -1371,7 +1484,12 @@ export default function App() {
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
-    return () => { window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointerup', onUp); };
+    window.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('wheel', onWheel);
+    };
   }, [showToast]);
 
   const handleHoverEvent = useCallback((e: CustomEvent<ElementInfo | null>) => {
@@ -1442,7 +1560,7 @@ export default function App() {
     };
   }, [state.assemblyActiveGroupKey, state.assemblyMode, state.bomRows, state.pins]);
 
-  // Run DFM/ERC checks in dedicated Web Worker
+  // Run DFM/ERC checks in dedicated Web Worker (with error recovery & main-thread fallback)
   const handleRunDrc = useCallback(
     (config: DrcRuleConfig) => {
       const s = useViewerStore.getState();
@@ -1450,30 +1568,58 @@ export default function App() {
         showToast('Load an IPC-2581 XML/CVG board to run DFM/ERC checks.');
         return;
       }
-      if (!drcWorkerRef.current) {
-        const w = new Worker(new URL('./plugins/drc/drc.worker.ts', import.meta.url), {
-          type: 'module',
-        });
-        w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
-          if (ev.data.id !== drcReqIdRef.current) return;
-          const st = useViewerStore.getState();
-          st.setDrcRunning(false);
-          if (ev.data.error) {
-            showToast(`DRC worker error: ${ev.data.error}`);
-            return;
-          }
-          if (ev.data.report) {
-            st.setDrcReport(ev.data.report);
-            showToast(
-              `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
-            );
-          }
-        });
-        drcWorkerRef.current = w;
-      }
       const reqId = ++drcReqIdRef.current;
       s.setDrcRunning(true);
       s.setDrcActiveViolation(null);
+      const runSyncFallback = (reason?: string) => {
+        window.setTimeout(() => {
+          if (reqId !== drcReqIdRef.current) return;
+          const st = useViewerStore.getState();
+          try {
+            const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config);
+            st.setDrcRunning(false);
+            st.setDrcReport(report);
+            showToast(`DFM/ERC done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`);
+          } catch (err) {
+            st.setDrcRunning(false);
+            showToast(`DRC error: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }, 0);
+      };
+      if (!drcWorkerRef.current) {
+        try {
+          const w = new Worker(new URL('./plugins/drc/drc.worker.ts', import.meta.url), {
+            type: 'module',
+          });
+          w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
+            if (ev.data.id !== drcReqIdRef.current) return;
+            const st = useViewerStore.getState();
+            st.setDrcRunning(false);
+            if (ev.data.error) {
+              showToast(`DRC worker error: ${ev.data.error}`);
+              return;
+            }
+            if (ev.data.report) {
+              st.setDrcReport(ev.data.report);
+              showToast(
+                `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
+              );
+            }
+          });
+          const onWorkerFail = (msg: string) => {
+            drcWorkerRef.current?.terminate();
+            drcWorkerRef.current = null;
+            useViewerStore.getState().setDrcRunning(false);
+            showToast(`DRC worker failed: ${msg}`);
+          };
+          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
+          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
+          drcWorkerRef.current = w;
+        } catch (err) {
+          runSyncFallback(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
       const req: DrcWorkerRequest = {
         id: reqId,
         geometry: s.ipcGeometry,
@@ -1482,7 +1628,13 @@ export default function App() {
         pins: s.pins,
         config,
       };
-      drcWorkerRef.current.postMessage(req);
+      try {
+        drcWorkerRef.current.postMessage(req);
+      } catch (err) {
+        drcWorkerRef.current?.terminate();
+        drcWorkerRef.current = null;
+        runSyncFallback(err instanceof Error ? err.message : String(err));
+      }
     },
     [showToast],
   );
@@ -1508,7 +1660,7 @@ export default function App() {
     [focusElement, highlightNet, selectAndFocus, showToast],
   );
 
-  // Dual-Board Diff Web Worker
+  // Dual-Board Diff Web Worker (with error recovery & main-thread fallback)
   const handleRunDiff = useCallback(
     (revBName: string, revBXml: string) => {
       const s = useViewerStore.getState();
@@ -1516,31 +1668,71 @@ export default function App() {
         showToast('Load an IPC-2581 Rev A board first.');
         return;
       }
-      if (!diffWorkerRef.current) {
-        const w = new Worker(new URL('./plugins/diff/diff.worker.ts', import.meta.url), {
-          type: 'module',
-        });
-        w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
-          if (ev.data.id !== diffReqIdRef.current) return;
-          const st = useViewerStore.getState();
-          st.setDiffRunning(false);
-          if (ev.data.error) {
-            showToast(`Diff worker error: ${ev.data.error}`);
-            return;
-          }
-          if (ev.data.report) {
-            st.setDiffReport(ev.data.report);
-            showToast(
-              `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
-            );
-          }
-        });
-        diffWorkerRef.current = w;
-      }
       clearDiffHighlights();
       const reqId = ++diffReqIdRef.current;
       s.setDiffRunning(true);
       s.setDiffHighlight3d(false);
+      const runSyncFallback = (reason?: string) => {
+        window.setTimeout(() => {
+          if (reqId !== diffReqIdRef.current) return;
+          const st = useViewerStore.getState();
+          try {
+            const revBGeom = parseIpc2581Geometry(revBXml);
+            const revBStackup = parseIpc2581Stackup(revBXml);
+            const report = computeBoardDiff(
+              s.boardName || 'Rev A',
+              s.ipcGeometry!,
+              s.ipcStackup,
+              revBName,
+              revBGeom,
+              revBStackup,
+              512,
+            );
+            st.setDiffRunning(false);
+            st.setDiffReport(report);
+            showToast(
+              `Diff complete in ${report.elapsedMs} ms (BOM +${report.summary.bomAdded}/−${report.summary.bomRemoved}/Δ${report.summary.bomModified})${reason ? ' [main thread]' : ''}`,
+            );
+          } catch (err) {
+            st.setDiffRunning(false);
+            showToast(`Diff error: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }, 0);
+      };
+      if (!diffWorkerRef.current) {
+        try {
+          const w = new Worker(new URL('./plugins/diff/diff.worker.ts', import.meta.url), {
+            type: 'module',
+          });
+          w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
+            if (ev.data.id !== diffReqIdRef.current) return;
+            const st = useViewerStore.getState();
+            st.setDiffRunning(false);
+            if (ev.data.error) {
+              showToast(`Diff worker error: ${ev.data.error}`);
+              return;
+            }
+            if (ev.data.report) {
+              st.setDiffReport(ev.data.report);
+              showToast(
+                `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
+              );
+            }
+          });
+          const onWorkerFail = (msg: string) => {
+            diffWorkerRef.current?.terminate();
+            diffWorkerRef.current = null;
+            useViewerStore.getState().setDiffRunning(false);
+            showToast(`Diff worker failed: ${msg}`);
+          };
+          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
+          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
+          diffWorkerRef.current = w;
+        } catch (err) {
+          runSyncFallback(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
       const req: DiffWorkerRequest = {
         id: reqId,
         revAName: s.boardName || 'Rev A',
@@ -1550,7 +1742,13 @@ export default function App() {
         revBXml,
         rasterSize: 512,
       };
-      diffWorkerRef.current.postMessage(req);
+      try {
+        diffWorkerRef.current.postMessage(req);
+      } catch (err) {
+        diffWorkerRef.current?.terminate();
+        diffWorkerRef.current = null;
+        runSyncFallback(err instanceof Error ? err.message : String(err));
+      }
     },
     [clearDiffHighlights, showToast],
   );
@@ -1570,7 +1768,7 @@ export default function App() {
   );
 
   const handleSimulateRevB = useCallback(() => {
-    const xml = useViewerStore.getState().rawXmlText;
+    const xml = pendingXmlRef.current ?? useViewerStore.getState().rawXmlText;
     if (!xml) {
       showToast('Load an IPC-2581 XML/CVG file to simulate Rev B.');
       return;
@@ -1964,50 +2162,44 @@ export default function App() {
       }
     }
     if (comp0?.packageName) {
+      try { localStorage.removeItem(`pcb3d-model-source:${comp0.packageName}`); } catch { /* ignore */ }
       setModelSourcePrefs((prev) => { const next = { ...prev }; delete next[comp0.packageName]; return next; });
     }
     setVaultSnapshot(await saveVaultMapping(mapping));
-    // Targeted in-place refresh: hide/show only matched components so the
-    // viewer re-resolves their model without a page refresh.
-    const viewer = viewerRef.current;
     const rows = useViewerStore.getState().bomRows;
     const ids = rows.filter((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match).map((r) => r.id);
-    if (viewer?.loaded && ids.length > 0) {
-      const restore = viewer.hide({ ids });
-      setTimeout(restore, 250);
-      // Force true model re-resolution (viewer caches per component).
-      const store = useViewerStore.getState();
-      store.setModelsShown(false);
-      setTimeout(() => useViewerStore.getState().setModelsShown(true), 300);
-    }
     showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
+    clearSwapTimers();
     for (const id of ids) modelOutcomesRef.current.delete(id);
     const startedAt = Date.now();
     setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving mapping ${mapping.scope} → ${mapping.modelId}…`, ok: null });
     const checkIds = ids;
     let phase = 1;
-    const poll = setInterval(() => {
+    swapPollRef.current = window.setInterval(() => {
       const elapsed = Math.round((Date.now() - startedAt) / 1000);
       const outcomes = checkIds.map((id) => modelOutcomesRef.current.get(id)).filter(Boolean);
       const vaultHit = outcomes.find((o) => o?.kind === 'vault');
       const failed = outcomes.find((o) => o?.kind === 'failed');
       if (failed) {
-        clearInterval(poll);
+        clearSwapTimers();
         setSwapStatus({ title: `Model swap FAILED: ${mapping.match}`, detail: `Phase ${phase}/3 failed after ${elapsed}s. ${failed.detail ?? 'Model load failed.'}`, ok: false });
         return;
       }
       if (vaultHit && phase === 1) {
         phase = 2;
         setSwapStatus({ title: `Loading STEP: ${mapping.match}`, detail: `Phase 2/3 tessellating/rendering… ${elapsed}s elapsed. Model may not appear yet.`, ok: null });
-        // Phase 3 after render settles
-        setTimeout(() => {
-          clearInterval(poll);
+        if (swapPollRef.current !== null) {
+          window.clearInterval(swapPollRef.current);
+          swapPollRef.current = null;
+        }
+        swapTimeoutRef.current = window.setTimeout(() => {
+          swapTimeoutRef.current = null;
           setSwapStatus({ title: `Model swapped: ${mapping.match}`, detail: `Phase 3/3 displayed. ${vaultHit.detail ?? 'Vault STEP active.'} (${Math.round((Date.now() - startedAt) / 1000)}s total)`, ok: true });
         }, 4000);
         return;
       }
       if (elapsed > 90) {
-        clearInterval(poll);
+        clearSwapTimers();
         const fallback = outcomes[0];
         setSwapStatus({
           title: `Model swap FAILED: ${mapping.match}`,
@@ -2024,7 +2216,7 @@ export default function App() {
         setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving… ${elapsed}s elapsed.`, ok: null });
       }
     }, 2000);
-  }, [showToast, vaultSnapshot.mappings]);
+  }, [clearSwapTimers, showToast, vaultSnapshot.mappings]);
 
   const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
     try { setVaultSnapshot(await action); showToast(message); }
@@ -2099,7 +2291,10 @@ export default function App() {
 
       const s = useViewerStore.getState();
       if (e.key === 'Escape') {
-        if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
+        if (contextMenu) setContextMenu(null);
+        else if (s.warningsPanelOpen) s.setWarningsPanelOpen(false);
+        else if (featuresOpen) setFeaturesOpen(false);
+        else if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
         else if (s.sectionOpen) s.setSectionOpen(false);
         else if (s.appearanceOpen) s.setAppearanceOpen(false);
         else if (s.aboutOpen) s.setAboutOpen(false);
@@ -2123,7 +2318,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectAndFocus]);
+  }, [selectAndFocus, contextMenu, featuresOpen]);
 
   const cardInfo = state.selection ?? state.hovered;
   const cardCoords = useMemo<FormattedElementCoords | null>(() => {
@@ -2276,6 +2471,7 @@ export default function App() {
                 onClick={() => {
                   const viewer = viewerRef.current;
                   if (!viewer?.loaded) return;
+                  clearCinematicTimers();
                   const b = viewer.getBoardBounds();
                   const dims = b ? `${((b.max[0]-b.min[0])*1000).toFixed(1)} × ${((b.max[2]-b.min[2])*1000).toFixed(1)} mm, thickness ${((b.max[1]-b.min[1])*1000).toFixed(2)} mm` : 'dimensions unavailable';
                   const steps: Array<[number, () => void, string]> = [
@@ -2286,32 +2482,49 @@ export default function App() {
                     [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
                   ];
                   let cancelled = false;
-                  const cancel = () => { cancelled = true; viewer.setExplode(0, true); window.removeEventListener('pointerdown', cancel, true); };
+                  const cancel = () => {
+                    if (cancelled) return;
+                    cancelled = true;
+                    window.removeEventListener('pointerdown', cancel, true);
+                    for (const id of cinematicTimersRef.current) window.clearTimeout(id);
+                    cinematicTimersRef.current = [];
+                    cinematicCancelRef.current = null;
+                    viewer.setExplode(0, true);
+                  };
+                  cinematicCancelRef.current = cancel;
                   window.addEventListener('pointerdown', cancel, true);
                   for (const [delay, fn, label] of steps) {
-                    setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
+                    const id = window.setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
+                    cinematicTimersRef.current.push(id);
                   }
-                  setTimeout(() => window.removeEventListener('pointerdown', cancel, true), 11000);
+                  const cleanupId = window.setTimeout(() => {
+                    window.removeEventListener('pointerdown', cancel, true);
+                    if (cinematicCancelRef.current === cancel) cinematicCancelRef.current = null;
+                  }, 11000);
+                  cinematicTimersRef.current.push(cleanupId);
                 }}>🎬 Cinematic</button>
-              <button type="button" title="Export standalone viewer file (GLB embedded) + user edits"
+              <button type="button" title="Export offline board GLB + user edits JSON"
                 className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
                 onClick={() => {
                   const glb = state.glbBytes;
                   if (!glb) { showToast('Load a board first.'); return; }
-                  const edits = { kind: 'pcb3d-user-edits', version: 1, boardName: state.boardName, boardSha256: state.boardSha256, vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)), annotations: state.annotations };
-                  downloadTextFile(JSON.stringify(edits, null, 2), 'pcb3d-user-edits.json', 'application/json');
-                  if (glb.byteLength > 60_000_000) {
-                    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
-                    const a = document.createElement('a'); a.href = url; a.download = `${state.boardName || 'board'}.glb`; a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 10000);
-                    showToast('Board GLB is large (>60 MB): exported GLB + user-edits JSON for fast re-import instead of embedded HTML.');
-                    return;
-                  }
-                  const bytes = new Uint8Array(glb); let bin = '';
-                  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-                  const html = `<!doctype html><meta charset="utf-8"><title>${(state.boardName || 'PCB').replace(/[<>&]/g, '')} — standalone viewer</title><script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></scr` + `ipt><style>body{margin:0;background:#0b1020}model-viewer{width:100vw;height:100vh}</style><model-viewer camera-controls auto-rotate src="data:model/gltf-binary;base64,${btoa(bin)}"></model-viewer>`;
-                  downloadTextFile(html, `${state.boardName || 'board'}-standalone.html`, 'text/html');
-                  showToast('Standalone viewer exported (single HTML, GLB embedded) + user-edits JSON.');
+                  const stem = safeFileStem(state.boardName);
+                  const edits = {
+                    kind: 'pcb3d-user-edits',
+                    version: 1,
+                    boardName: state.boardName,
+                    boardSha256: state.boardSha256,
+                    vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)),
+                    annotations: state.annotations,
+                  };
+                  downloadTextFile(JSON.stringify(edits, null, 2), `${stem}-pcb3d-user-edits.json`, 'application/json');
+                  const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${stem}.glb`;
+                  a.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+                  showToast('Exported offline GLB + user-edits JSON (zero external CDN dependencies).');
                 }}>⤓ Standalone</button>
             </div>
           )}
@@ -2352,7 +2565,7 @@ export default function App() {
                   await handleSaveVaultMapping({
                     id: `ctx-${Date.now()}`, modelId: added, scope, match,
                     boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
-                    transform: { ...DEFAULT_VAULT_TRANSFORM, offsetMm: (() => { const o = packageSpecById.get(contextMenu.component.id)?.originOffsetMm; return o ? [o.x, o.y, 0] as [number, number, number] : [0, 0, 0] as [number, number, number]; })() }, enabled: true, priority: 100,
+                    transform: { ...DEFAULT_VAULT_TRANSFORM, offsetMm: (() => { const o = packageSpecById.get(contextMenu.component.id)?.originOffsetMm; return o ? [o.x, 0, -o.y] as [number, number, number] : [0, 0, 0] as [number, number, number]; })() }, enabled: true, priority: 100,
                     origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
                   });
                   showToast('STEP assigned with footprint-center offset pre-applied. Use Auto-center + fit if scale/rotation look off.');
@@ -2362,10 +2575,11 @@ export default function App() {
                 const match = scope === 'component' ? contextMenu.component.refDes
                   : scope === 'part' ? contextMenu.component.partNumber : contextMenu.component.packageName;
                 if (!match) { showToast('No match key for that scope.'); return; }
+                const o = packageSpecById.get(contextMenu.component.id)?.originOffsetMm;
                 void handleSaveVaultMapping({
                   id: `ctx-${Date.now()}`, modelId, scope, match,
                   boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
-                  transform: { ...DEFAULT_VAULT_TRANSFORM }, enabled: true, priority: 100,
+                  transform: { ...DEFAULT_VAULT_TRANSFORM, offsetMm: o ? [o.x, 0, -o.y] : [0, 0, 0] }, enabled: true, priority: 100,
                   origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
                 });
               }}
@@ -2373,7 +2587,15 @@ export default function App() {
               onAdjustMapping={(mapping) => void handleSaveVaultMapping(mapping)}
               onAutoFit={() => {
                 const comp = contextMenu.component;
-                const mapping = vaultSnapshot.mappings.find((m) => m.match === comp.packageName || m.match === comp.partNumber || m.match === comp.refDes);
+                const scopeRank: Record<string, number> = { component: 3, part: 2, package: 1 };
+                const candidates = vaultSnapshot.mappings.filter((m) =>
+                  m.enabled !== false && (
+                    (m.scope === 'component' && m.match === comp.refDes && (!m.boardSha256 || m.boardSha256 === state.boardSha256)) ||
+                    (m.scope === 'part' && m.match === comp.partNumber) ||
+                    (m.scope === 'package' && m.match === comp.packageName)
+                  ));
+                candidates.sort((a, b) => ((scopeRank[b.scope] ?? 0) - (scopeRank[a.scope] ?? 0)) || ((b.priority ?? 0) - (a.priority ?? 0)));
+                const mapping = candidates[0];
                 const spec = packageSpecById.get(comp.id);
                 const bounds = viewerRef.current?.getElementBounds(comp.id);
                 if (!mapping || !spec) { showToast('Auto-center needs a mapped model.'); return; }
@@ -2381,19 +2603,26 @@ export default function App() {
                 let scale = mapping.transform.scale;
                 if (bounds) {
                   const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
-                  if (modelX > 0.01) scale = Math.min(50, Math.max(0.02, mapping.transform.scale * (spec.bodyXmm / modelX)));
+                  const modelZ = (bounds.max[2] - bounds.min[2]) * 1000;
+                  const modelMajor = Math.max(modelX, modelZ);
+                  const specMajor = Math.max(spec.bodyXmm, spec.bodyYmm);
+                  if (modelMajor > 0.01 && specMajor > 0.01) {
+                    scale = Math.min(50, Math.max(0.02, mapping.transform.scale * (specMajor / modelMajor)));
+                  }
                 }
-                void handleSaveVaultMapping({ ...mapping, transform: { ...mapping.transform, offsetMm: [off.x, off.y, 0], scale }, updatedAt: Date.now() });
+                void handleSaveVaultMapping({ ...mapping, transform: { ...mapping.transform, offsetMm: [off.x, 0, -off.y], scale }, updatedAt: Date.now() });
                 const faults: string[] = [];
                 if (bounds) {
                   const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
-                  const modelY = (bounds.max[2] - bounds.min[2]) * 1000;
-                  const ratio = spec.bodyXmm / Math.max(modelX, 0.01);
+                  const modelZ = (bounds.max[2] - bounds.min[2]) * 1000;
+                  const modelMajor = Math.max(modelX, modelZ);
+                  const specMajor = Math.max(spec.bodyXmm, spec.bodyYmm);
+                  const ratio = specMajor / Math.max(modelMajor, 0.01);
                   if (Math.abs(ratio - 25.4) < 2 || Math.abs(ratio - 1 / 25.4) < 0.01) faults.push('inch/mm unit mismatch detected and corrected');
-                  if (modelY > modelX * 1.5 && spec.bodyXmm > spec.bodyYmm * 1.5) faults.push('model appears rotated 90° vs footprint — use Rotate 90 if pins misalign');
+                  if (modelZ > modelX * 1.5 && spec.bodyXmm > spec.bodyYmm * 1.5) faults.push('model appears rotated 90° vs footprint — use Rotate Y 90 if pins misalign');
                   if (Math.abs(off.x) > spec.bodyXmm || Math.abs(off.y) > spec.bodyYmm) faults.push('large origin offset — STEP origin likely at corner/pin-1');
                 }
-                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, ${off.y.toFixed(2)}, 0] mm, scale ${scale.toFixed(3)}.${faults.length ? ' Faults: ' + faults.join('; ') + '.' : ' No placement faults detected.'}`);
+                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, 0.00, ${(-off.y).toFixed(2)}] mm, scale ${scale.toFixed(3)}.${faults.length ? ' Faults: ' + faults.join('; ') + '.' : ' No placement faults detected.'}`);
               }}
               onCopy={(text, label) => {
                 void navigator.clipboard?.writeText(text).then(
@@ -2429,8 +2658,13 @@ export default function App() {
                   if (data?.kind !== 'pcb3d-user-edits') throw new Error('not a pcb3d user-edits file');
                   const result = await importVaultBundleDetailed(JSON.stringify(data.vaultBundle));
                   setVaultSnapshot(result.snapshot);
-                  if (Array.isArray(data.annotations)) state.setAnnotations(data.annotations);
-                  showToast(`User edits loaded: ${result.snapshot.mappings.length} mapping(s), ${Array.isArray(data.annotations) ? data.annotations.length : 0} annotation(s).`);
+                  let annNote = '0 annotation(s)';
+                  if (Array.isArray(data.annotations)) {
+                    const validated = validateAnnotationsList(data.annotations);
+                    handleUpdateAnnotations(validated.annotations);
+                    annNote = `${validated.annotations.length} annotation(s)${validated.rejected ? ` (${validated.rejected} rejected)` : ''}`;
+                  }
+                  showToast(`User edits loaded: ${result.snapshot.mappings.length} mapping(s), ${annNote}.`);
                 }).catch((err) => showToast(`Load user edits failed: ${err instanceof Error ? err.message : String(err)}`));
               }}
             />
@@ -2493,17 +2727,17 @@ export default function App() {
           )}
 
           {/* Model loading progress */}
-          {!state.loading && state.bomRows.length > 0 && modelOutcomesRef.current.size < state.bomRows.length - 5 && (
+          {!state.loading && state.modelsShown && effectiveModelSources.length > 0 && state.modelStatus && !state.modelStatus.complete && state.modelStatus.total > 0 && (
             <div className="absolute bottom-3 left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between text-slate-100">
                 <span>Loading component models…</span>
                 <span className="font-mono text-cyan-400">
-                  {modelOutcomesRef.current.size} / {state.bomRows.length} ({Math.round((modelOutcomesRef.current.size / state.bomRows.length) * 100)}%)
+                  {state.modelStatus.done} / {state.modelStatus.total} ({Math.round((state.modelStatus.done / state.modelStatus.total) * 100)}%)
                 </span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
                 <div className="h-full bg-cyan-500 transition-all duration-300"
-                  style={{ width: `${Math.max(2, (modelOutcomesRef.current.size / state.bomRows.length) * 100)}%` }} />
+                  style={{ width: `${Math.max(2, Math.min(100, (state.modelStatus.done / state.modelStatus.total) * 100))}%` }} />
               </div>
               <div className="mt-1 text-[10px] text-slate-400">Board is usable while models stream in; bar disappears at 100%.</div>
             </div>
@@ -2531,7 +2765,7 @@ export default function App() {
           )}
 
           {swapStatus && (
-            <div className={`absolute bottom-3 left-3 z-30 w-80 rounded-lg border p-3 text-xs shadow-2xl ${swapStatus.ok === true ? 'border-emerald-500/60 bg-emerald-950/95 text-emerald-100' : swapStatus.ok === false ? 'border-rose-500/60 bg-rose-950/95 text-rose-100' : 'border-cyan-500/60 bg-slate-900/95 text-slate-100'}`}>
+            <div className={`absolute top-14 right-3 z-30 w-80 rounded-lg border p-3 text-xs shadow-2xl ${swapStatus.ok === true ? 'border-emerald-500/60 bg-emerald-950/95 text-emerald-100' : swapStatus.ok === false ? 'border-rose-500/60 bg-rose-950/95 text-rose-100' : 'border-cyan-500/60 bg-slate-900/95 text-slate-100'}`}>
               <div className="mb-1 flex items-center justify-between font-semibold">
                 <span>{swapStatus.ok === null ? '⏳ ' : swapStatus.ok ? '✓ ' : '✗ '}{swapStatus.title}</span>
                 <button type="button" className="text-slate-400 hover:text-white" onClick={() => setSwapStatus(null)}>✕</button>

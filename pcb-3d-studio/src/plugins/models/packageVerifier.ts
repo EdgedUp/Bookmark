@@ -310,11 +310,11 @@ export function decodePackageDesignations(input: PackageDecodeInput): PackageDec
   }
 
   // CWR tantalum.
-  const cwr = /^CWR(06|09|11|19|29)([A-Z])([A-Z])(\d{3})([JKM])([A-Z])([A-Z]?)([A-HX]?)([A-Z]?)$/.exec(part);
+  const cwr = /^CWR(06|09|11|19|29)([A-Z])([A-Z])(\d{3})([JKM])([A-Z])(?:([A-Z])([A-HX])([A-Z]?)|([A-HX])?)$/.exec(part);
   if (cwr) {
     const style = cwr[1];
     const caseInPin = style === '11' || style === '19' || style === '29';
-    const caseCode = caseInPin ? (cwr[8] || undefined) : undefined;
+    const caseCode = caseInPin ? (cwr[8] || cwr[10] || undefined) : undefined;
     const knownCases = style === '11' ? CWR11_CASES : CWR_MIL_CASES;
     const known = Boolean(caseCode && knownCases.has(caseCode));
     decodes.push({
@@ -566,8 +566,8 @@ function inferCandidate(candidate: PackageCandidateInfo | undefined, chosenSourc
   let material = candidate?.material;
   if (!material) {
     if (/Capacitor_Tantalum|tantalum/i.test(text)) material = 'tantalum';
-    else if (/CQFP|CLCC|CCGA|ceramic/i.test(text)) material = 'ceramic';
     else if (/LQFP|TQFP|PQFP|Package_QFP|Package_DFN_QFN|QFN|DFN|SOIC|PLCC|Package_BGA|BGA|plastic|proxy/i.test(text)) material = 'plastic';
+    else if (/CQFP|CLCC|CCGA|ceramic/i.test(text)) material = 'ceramic';
   }
   let leadForm = candidate?.leadForm;
   if (!leadForm) {
@@ -693,7 +693,11 @@ export function verifyPackage(input: PackageVerificationInput): PackageVerificat
 
   // --- KiCad candidate material / lead-form (where data is available) ----
   const candidate = inferCandidate(input.candidate, chosenSource);
-  if (candidate.isKiCad && (candidate.material || candidate.leadForm)) {
+  if (
+    candidate.isKiCad &&
+    !/procedural|no-model|placeholder|generic/i.test(chosenSource) &&
+    (candidate.material || candidate.leadForm)
+  ) {
     addEvidence('KiCad candidate',
       `${candidate.label}; inferred material=${candidate.material ?? 'unknown'}, leadForm=${candidate.leadForm ?? 'unknown'}`,
       'chosen-model', 0.15);

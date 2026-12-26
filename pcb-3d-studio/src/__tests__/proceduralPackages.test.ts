@@ -64,6 +64,30 @@ describe('proceduralPackages', () => {
     }
   });
 
+  it('produces outward-pointing face normals on tapered IC bodies', () => {
+    const spec = classifyPackage('QFP-32', 'MCU', 'U2', 32);
+    const geo = buildProceduralPackageGeometry(spec);
+    const body = geo.parts[0].geometry;
+    body.computeBoundingBox();
+    const box = body.boundingBox!;
+    const cx = (box.min.x + box.max.x) / 2;
+    const cy = (box.min.y + box.max.y) / 2;
+    const cz = (box.min.z + box.max.z) / 2;
+    const pos = body.getAttribute('position');
+    const norm = body.getAttribute('normal');
+    for (let i = 0; i < pos.count; i++) {
+      const dx = pos.getX(i) - cx;
+      const dy = pos.getY(i) - cy;
+      const dz = pos.getZ(i) - cz;
+      const dot = dx * norm.getX(i) + dy * norm.getY(i) + dz * norm.getZ(i);
+      expect(dot).toBeGreaterThan(0);
+    }
+    for (const part of geo.parts) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+  });
+
   it('preserves exact CAPC body and termination dimensions', () => {
     const spec = classifyPackage('CAPC185X100X137L40M', '1uF', 'C42', 2);
     const stats = geometryStats(spec);

@@ -2,10 +2,10 @@
  * Standard camera navigation over the vendored viewer's public camera API.
  *
  * Controls (no inertia, no damping, zero motion after release):
- * left-drag orbits a full 360° in azimuth and polar (over the top and
- * underneath, never clamped), right/middle-drag (or Shift+left-drag) pans
- * in screen space, wheel zooms toward the cursor, one finger orbits and
- * two fingers pinch-zoom/pan on touch. The pose is applied synchronously
+ * left-drag orbits freely 360° in azimuth and from top pole to bottom pole
+ * (clamped just shy of exact ±Y poles so fixed +Y lookAt never flips),
+ * right/middle-drag (or Shift+left-drag) pans in screen space, wheel zooms
+ * toward the cursor, one finger orbits and two fingers pinch-zoom/pan on touch. The pose is applied synchronously
  * from the pointer position on every move, so tracking is 1:1 and the
  * camera stops the instant the pointer stops.
  *
@@ -297,6 +297,8 @@ export function attachCameraNavigation(
   const onPointerDown = (event: PointerEvent) => {
     if (isSyntheticPick(event) || !host.isLoaded() || isInteractiveTarget(event)) return;
     if (event.pointerType === 'mouse' && event.button > 2) return;
+    const pose = host.getPose();
+    if (!pose && pointers.size === 0) return;
     element.focus({ preventScroll: true });
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     capture(event.pointerId);
@@ -304,7 +306,6 @@ export function attachCameraNavigation(
     if (pointers.size === 2) {
       // Second finger: switch to pinch from the current pose, no jump.
       const [a, b] = [...pointers.values()];
-      const pose = host.getPose();
       if (pose) {
         pinch = {
           distance: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1),
@@ -319,7 +320,6 @@ export function attachCameraNavigation(
       ignored.add(event.pointerId);
       return;
     }
-    const pose = host.getPose();
     if (!pose) return;
     const pan = event.button === 1 || event.button === 2 ||
       (event.button === 0 && event.shiftKey && event.pointerType === 'mouse');
@@ -346,12 +346,13 @@ export function attachCameraNavigation(
       const distance = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
       const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const r = rect();
+      // Anchor zoom to the initial pinch center so pan tracks 1:1 at every zoom level.
       let pose = zoomPose(
         pinch.pose,
         pinch.distance / distance,
         {
-          x: ((center.x - r.left) / Math.max(r.width, 1)) * 2 - 1,
-          y: -(((center.y - r.top) / Math.max(r.height, 1)) * 2 - 1),
+          x: ((pinch.center.x - r.left) / Math.max(r.width, 1)) * 2 - 1,
+          y: -(((pinch.center.y - r.top) / Math.max(r.height, 1)) * 2 - 1),
         },
         host.getBounds(),
         r.width / Math.max(r.height, 1),
@@ -383,13 +384,13 @@ export function attachCameraNavigation(
   const endPointer = (event: PointerEvent, cancelled: boolean) => {
     if (isSyntheticPick(event)) return;
     const wasPinching = pinch !== null;
-    pointers.delete(event.pointerId);
+    const hadPointer = pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (wasPinching) {
       // Remaining finger must not resume orbiting mid-gesture (jump).
       for (const id of pointers.keys()) ignored.add(id);
     }
-    if (ignored.delete(event.pointerId)) {
+    if (ignored.delete(event.pointerId) || (wasPinching && hadPointer && !drag)) {
       release(event.pointerId);
       stop(event);
       return;
@@ -523,5 +524,5 @@ export function attachCameraNavigation(
 }
 
 export const CAMERA_NAV_HELP =
-  'Left-drag: rotate (full 360°, over the top/underneath) · Right/middle-drag or Shift+drag: pan · ' +
+  'Left-drag: rotate (360° azimuth, top-to-bottom view) · Right/middle-drag or Shift+drag: pan · ' +
   'Wheel: zoom to cursor · Click: select · Home / Reset view: frame board · Arrows: orbit · WASD: pan · Q/E: roll · +/-: zoom';

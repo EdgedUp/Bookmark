@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-d6f0abc3';
+const CACHE_NAME = 'dla-milspec-finder-af54bfbe';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -105,15 +105,16 @@ const OPTIONAL_APP_ASSETS = [
   './pcb-3d-viewer/index.html',
   './pcb-3d-viewer/assets/boardui_wasm_bg-Cy4pIN6e.wasm',
   './pcb-3d-viewer/assets/bvh.worker-egBBnQje.js',
-  './pcb-3d-viewer/assets/diff.worker-DsWv2qr5.js',
+  './pcb-3d-viewer/assets/diff.worker-6PmAYt3q.js',
   './pcb-3d-viewer/assets/dist-CUdKZ9p6.js',
-  './pcb-3d-viewer/assets/drc.worker-BN2rp8IU.js',
-  './pcb-3d-viewer/assets/index-BFzDC9xL.css',
-  './pcb-3d-viewer/assets/index-DZHzRYwa.js',
-  './pcb-3d-viewer/assets/MTLLoader-C9-T9I_u.js',
-  './pcb-3d-viewer/assets/OBJLoader-CUsoztSd.js',
+  './pcb-3d-viewer/assets/drc.worker-C6ZrQZTH.js',
+  './pcb-3d-viewer/assets/index-Dlfhlmjo.css',
+  './pcb-3d-viewer/assets/index-DZH5Mmry.js',
   './pcb-3d-viewer/assets/occt-import-js-BhHfLpto.wasm',
+  './pcb-3d-viewer/assets/react-vendor-pcoHEaBX.js',
+  './pcb-3d-viewer/assets/read-excel-file-OdRJvFRG.js',
   './pcb-3d-viewer/assets/step.worker-CLlaRqtC.js',
+  './pcb-3d-viewer/assets/three-d9AMYcIy.js',
   './pcb-3d-viewer/assets/worker-C80K4ONs.js',
   './pcb-3d-viewer/samples/altium-ldo-pcb/LDO-PCB.cvg',
   './pcb-3d-viewer/samples/hand-written/minimal-2layer/minimal-2layer.xml',

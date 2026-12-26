@@ -45,6 +45,28 @@ export function resolvePalette(theme?: DeckTheme | Partial<SvgPalette> | null): 
   };
 }
 
+export function rethemeSvg(svg: string, theme?: DeckTheme | Partial<SvgPalette> | null): string {
+  if (!svg || !theme) return svg;
+  const target = resolvePalette(theme);
+  const map = new Map<string, string>();
+  for (const key of Object.keys(DEFAULT_SVG_PALETTE) as Array<keyof SvgPalette>) {
+    const from = DEFAULT_SVG_PALETTE[key].toLowerCase();
+    const to = target[key];
+    if (from !== to.toLowerCase()) map.set(from, to);
+  }
+  if (map.size === 0) return svg;
+  return svg.replace(/#[0-9a-fA-F]{6}\b/g, (hex) => map.get(hex.toLowerCase()) ?? hex);
+}
+
+function hashMarkerId(seed: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
 const esc = escapeXml;
 const n1 = (v: number): string => (Math.round(v * 10) / 10).toString();
 const trunc = (s: string, max: number): string => (s.length > max ? `${s.slice(0, Math.max(1, max - 1))}…` : s);
@@ -275,7 +297,7 @@ export interface OutlineSvgInput {
   extremes: { tallest: ComponentInfo | null };
 }
 
-export interface OutlineSvgOptions { tallestLabel?: string | null; title?: string }
+export interface OutlineSvgOptions { tallestLabel?: string | null; title?: string; markerId?: string }
 
 export function outlineSvg(
   data: OutlineSvgInput | PresentationData,
@@ -293,8 +315,9 @@ export function outlineSvg(
   const x1 = tr.x(b.maxX);
   const y0 = tr.y(b.maxY);
   const y1 = tr.y(b.minY);
+  const markerId = options.markerId ?? `dim-arrow-${hashMarkerId(`${title}|${options.tallestLabel ?? ''}|${b.minX},${b.minY},${b.maxX},${b.maxY}`)}`;
   const parts: string[] = [
-    `<defs><marker id="dim-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${p.accent}"/></marker></defs>`,
+    `<defs><marker id="${markerId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${p.accent}"/></marker></defs>`,
   ];
   if (data.outline.length >= 3) {
     const pts = data.outline.map((pt) => `${n1(tr.x(pt.x))},${n1(tr.y(pt.y))}`).join(' ');
@@ -336,11 +359,11 @@ export function outlineSvg(
   parts.push(
     `<line x1="${n1(x0)}" y1="${n1(y1 + 8)}" x2="${n1(x0)}" y2="${n1(dimY + 8)}" stroke="${p.muted}" stroke-width="1"/>`,
     `<line x1="${n1(x1)}" y1="${n1(y1 + 8)}" x2="${n1(x1)}" y2="${n1(dimY + 8)}" stroke="${p.muted}" stroke-width="1"/>`,
-    `<line x1="${n1(x0)}" y1="${n1(dimY)}" x2="${n1(x1)}" y2="${n1(dimY)}" stroke="${p.accent}" stroke-width="1.6" marker-start="url(#dim-arrow)" marker-end="url(#dim-arrow)"/>`,
+    `<line x1="${n1(x0)}" y1="${n1(dimY)}" x2="${n1(x1)}" y2="${n1(dimY)}" stroke="${p.accent}" stroke-width="1.6" marker-start="url(#${markerId})" marker-end="url(#${markerId})"/>`,
     `<text x="${n1((x0 + x1) / 2)}" y="${n1(dimY + 26)}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="${p.ink}">X ${esc(fmtMm(data.lengthMm.value))}</text>`,
     `<line x1="${n1(x1 + 8)}" y1="${n1(y0)}" x2="${n1(dimX + 8)}" y2="${n1(y0)}" stroke="${p.muted}" stroke-width="1"/>`,
     `<line x1="${n1(x1 + 8)}" y1="${n1(y1)}" x2="${n1(dimX + 8)}" y2="${n1(y1)}" stroke="${p.muted}" stroke-width="1"/>`,
-    `<line x1="${n1(dimX)}" y1="${n1(y0)}" x2="${n1(dimX)}" y2="${n1(y1)}" stroke="${p.accent}" stroke-width="1.6" marker-start="url(#dim-arrow)" marker-end="url(#dim-arrow)"/>`,
+    `<line x1="${n1(dimX)}" y1="${n1(y0)}" x2="${n1(dimX)}" y2="${n1(y1)}" stroke="${p.accent}" stroke-width="1.6" marker-start="url(#${markerId})" marker-end="url(#${markerId})"/>`,
     `<text x="${n1(dimX + 16)}" y="${n1((y0 + y1) / 2)}" text-anchor="middle" transform="rotate(90 ${n1(dimX + 16)} ${n1((y0 + y1) / 2)})" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="${p.ink}">Y ${esc(fmtMm(data.widthMm.value))}</text>`,
     `<text x="${n1(x0)}" y="${n1(Math.max(18, y0 - 14))}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">Top side up · origin (${b.minX.toFixed(2)}, ${b.minY.toFixed(2)}) mm</text>`,
   );

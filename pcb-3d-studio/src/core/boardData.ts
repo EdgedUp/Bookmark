@@ -111,11 +111,23 @@ export function extractBoardData(viewer: BoardViewerElement): ExtractedBoardData
     })
     .sort((a, b) => naturalCompare(a.refDes, b.refDes));
 
+  let boardKey = source.sha256 ? String(source.sha256) : '';
+  if (!boardKey) {
+    const boardTitle = typeof boardInfo.name === 'string' ? boardInfo.name : (source.software?.name ?? '');
+    const seed = `${boardTitle}|${bomRows.length}|${bomRows.map((r) => r.refDes).join(',')}`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    boardKey = `fnv-${bomRows.length}-${(h >>> 0).toString(16).padStart(8, '0')}`;
+  }
+
   return {
     bomRows,
     nets,
     pins,
-    boardSha256: String(source.sha256 || 'unknown'),
+    boardSha256: boardKey,
     boardThicknessMm,
     exportedBy,
     functionMode: source.functionMode ? String(source.functionMode) : null,

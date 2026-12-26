@@ -110,7 +110,18 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [selectedNetId, setSelectedNetId] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
-  const [persisted, setPersisted] = useState<Persisted>(() => loadPersisted(storageKey));
+  const [persistedState, setPersistedState] = useState<{ key: string; data: Persisted }>(() => ({
+    key: storageKey,
+    data: loadPersisted(storageKey),
+  }));
+  const persisted = persistedState.key === storageKey ? persistedState.data : loadPersisted(storageKey);
+  const setPersisted = useCallback((updater: Persisted | ((prev: Persisted) => Persisted)) => {
+    setPersistedState((prev) => {
+      const base = prev.key === storageKey ? prev.data : loadPersisted(storageKey);
+      const next = typeof updater === 'function' ? updater(base) : updater;
+      return { key: storageKey, data: next };
+    });
+  }, [storageKey]);
   const [setName, setSetName] = useState('');
   const [redact, setRedact] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
@@ -125,10 +136,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
 
-  useEffect(() => { setPersisted(loadPersisted(storageKey)); }, [storageKey]);
   useEffect(() => {
-    try { window.localStorage.setItem(storageKey, JSON.stringify(persisted)); } catch { /* best-effort */ }
-  }, [persisted, storageKey]);
+    setPersistedState((prev) => (prev.key === storageKey ? prev : { key: storageKey, data: loadPersisted(storageKey) }));
+  }, [storageKey]);
+  useEffect(() => {
+    if (persistedState.key !== storageKey) return;
+    try { window.localStorage.setItem(storageKey, JSON.stringify(persistedState.data)); } catch { /* best-effort */ }
+  }, [persistedState, storageKey]);
 
   const selectedNet: ConnNet | null = selectedNetId ? graph.netById.get(selectedNetId) ?? null : null;
   const highlightedById = useMemo(
@@ -533,9 +547,15 @@ interface NetsTabProps {
 
 function NetsTab(p: NetsTabProps) {
   const { graph, filtered, selectedNet } = p;
+  const listRef = useRef<HTMLDivElement>(null);
   const start = Math.max(0, Math.floor(p.scrollTop / ROW_H) - 4);
   const visible = filtered.slice(start, start + Math.ceil(LIST_H / ROW_H) + 8);
   const classes = Object.keys(graph.analytics.classCounts) as NetClass[];
+
+  useEffect(() => {
+    p.setScrollTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [p.query, p.classFilter, p.layerFilter, p.sortKey, p.onlyWarnings]);
 
   const pinsByComponent = useMemo(() => {
     const map = new Map<string, Array<{ pinId: string; key: string; number: string; name: string; padLayers: string[] }>>();
@@ -557,7 +577,10 @@ function NetsTab(p: NetsTabProps) {
     ? graph.netById.get(diffPartner.positiveNetId === selectedNet?.id ? diffPartner.negativeNetId : diffPartner.positiveNetId)
     : undefined;
   const bus = selectedNet ? graph.analytics.buses.find((b) => b.netIds.includes(selectedNet.id)) : undefined;
-  const hood = selectedNet ? neighborhood(graph, selectedNet.id, 2) : null;
+  const hood = useMemo(
+    () => (selectedNet ? neighborhood(graph, selectedNet.id, 2) : null),
+    [graph, selectedNet],
+  );
 
   return (
     <div className="p-2.5">
@@ -603,6 +626,7 @@ function NetsTab(p: NetsTabProps) {
 
       {/* virtualized net list */}
       <div
+        ref={listRef}
         className="mt-1.5 overflow-y-auto rounded border border-slate-800"
         style={{ height: LIST_H }}
         onScroll={(e) => p.setScrollTop((e.target as HTMLDivElement).scrollTop)}

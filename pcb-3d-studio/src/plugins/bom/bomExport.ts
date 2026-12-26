@@ -3,6 +3,7 @@ import { escapeCsvCell, serializePcbBomToCsv } from '../../utils/activeBomHandof
 
 function xmlEscape(value: string): string {
   return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -31,7 +32,7 @@ export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: 
     const style = isHeader ? ' ss:StyleID="hdr"' : '';
     const inner = cells
       .map((val) => {
-        const type = typeof val === 'number' ? 'Number' : 'String';
+        const type = typeof val === 'number' && Number.isFinite(val) ? 'Number' : 'String';
         return `<Cell${style}><Data ss:Type="${type}">${xmlEscape(String(val))}</Data></Cell>`;
       })
       .join('');

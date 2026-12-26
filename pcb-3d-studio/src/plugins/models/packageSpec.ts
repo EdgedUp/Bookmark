@@ -404,13 +404,13 @@ export function parseMilPartNumber(partName: string): PartialSpec | null {
   const text = normalizeName(partName).replace(/[-_]/g, '');
   if (!text) return null;
 
-  const cwr = /^CWR(06|09|11|19|29)([A-Z])([A-Z])(\d{3})([JKM])([A-Z])([A-Z]?)([A-HX]?)([A-Z]?)$/.exec(text);
+  const cwr = /^CWR(06|09|11|19|29)([A-Z])([A-Z])(\d{3})([JKM])([A-Z])(?:([A-Z])([A-HX])([A-Z]?)|([A-HX])?)$/.exec(text);
   if (cwr) {
     const style = cwr[1];
     // CWR19/29 PINs carry an explicit case code; CWR06/09 case is set by
     // the capacitance/voltage rating table, not the PIN, so only use a
     // case letter when the format unambiguously provides one.
-    const caseCode = (style === '19' || style === '29' || style === '11') ? (cwr[8] || undefined) : undefined;
+    const caseCode = (style === '19' || style === '29' || style === '11') ? (cwr[8] || cwr[10] || undefined) : undefined;
     const table = style === '11' ? TANTALUM_CASES : CWR_MIL_CASES;
     const dims = caseCode ? table[caseCode] : undefined;
     const decode = `MIL part number: CWR${style} tantalum${caseCode ? ` Case ${caseCode}` : ' (case set by rating table, not PIN)'}, voltage code ${cwr[2]}, termination finish ${cwr[3]}`;
@@ -825,7 +825,7 @@ function parseFlatpackName(
 function parseDualName(text: string, actualPinCount: number): PartialSpec | null {
   const ceramicDip = /(CDIP|CERDIP)/.test(text);
   const dip = ceramicDip || /(?:^|[^A-Z])DIP(?:[-_ ]?\d+)?\b/.test(text);
-  const soicMatch = /(HTSSOP|TSSOP|SSOP|MSOP|HSOP|SOIC|SOP|SO)(?:[-_ ]?(\d{1,3}))?\b/.exec(text);
+  const soicMatch = /(?:^|[^A-Z0-9])(HTSSOP|TSSOP|SSOP|MSOP|HSOP|SOIC|SOP|SO)(?:[-_ ]?(\d{1,3}))?\b/.exec(text);
   const cfp = /(?:^|[^A-Z])CFP/.test(text);
   if (!dip && !soicMatch && !cfp) return null;
 
@@ -905,9 +905,9 @@ function parseNoLeadOrArrayName(
   const dims = explicitDimensions(text);
   const pitch = explicitPitch(text);
   const ep = /EP(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)MM/.exec(text);
-  const qfn = /(TRXDFN|TRDFN|DIODFN|VQFN|WQFN|QFN|DFN|WSON|SON|LFCSP)/.exec(text);
+  const qfn = /(TRXDFN|TRDFN|DIODFN|VQFN|WQFN|QFN|DFN|WSON|\bSON\b|LFCSP)/.exec(text);
   if (qfn) {
-    const pinCount = pinCountFromName(text, qfn[1]) ?? actualPinCount ?? 32;
+    const pinCount = pinCountFromName(text, qfn[1]) ?? (actualPinCount > 0 ? actualPinCount : 32);
     const encoded = new RegExp(`${qfn[1]}[-_]?${pinCount}(?:[_-]|P\\d+[_-])?(\\d{3,4})X(\\d{3,4})(?:X(\\d{1,4}))?(?:L(\\d{2,3})X(\\d{2,3}))?`).exec(text);
     // TRXDFN power packages encode hundredths (795 = 7.95 mm). DIODFN is
     // ambiguous: small diode DFNs encode thousandths (1015 = 1.015 mm),
@@ -977,7 +977,7 @@ function parseNoLeadOrArrayName(
   if (array) {
     const token = array[1];
     let family: PackageFamily = token.includes('CGA') ? 'cga' : token === 'LGA' ? 'lga' : 'bga';
-    const pinCount = pinCountFromName(text, token) ?? actualPinCount ?? 100;
+    const pinCount = pinCountFromName(text, token) ?? (actualPinCount > 0 ? actualPinCount : 100);
     const rest = text.slice((array.index ?? 0) + token.length);
     const pitchCode = /(\d{2,3})P(?=\d|X|[_-]|$)/.exec(rest) ?? /(?:CP|P)(\d{2,3})(?=$|[^0-9])/.exec(rest);
     const resolvedPitch = pitch ?? (pitchCode ? pitchFromCode(pitchCode[1]) : 0.8);
@@ -1191,7 +1191,7 @@ export function parsePackageName(
       parseQuadName(text, actualPinCount, geometryPitch) ??
       parseFlatpackName(text, actualPinCount, context, geometryPitch) ??
       parseElectrolyticName(text) ??
-      parseChipName(text, refDes, context) ??
+      (actualPinCount <= 2 ? parseChipName(text, refDes, context) : null) ??
       parseNoLeadOrArrayName(text, actualPinCount, context) ??
       parseDualName(text, actualPinCount) ??
       parseSotName(text, actualPinCount) ??
@@ -1291,10 +1291,17 @@ function inferGeometry(input: PackageResolveInput): GeometryInference {
   const evidence: string[] = [];
   if (!rawPoints.length) return { points: [], evidence };
 
+  const rawMinX = Math.min(...rawPoints.map((p) => p.xMm));
+  const rawMaxX = Math.max(...rawPoints.map((p) => p.xMm));
+  const rawMinY = Math.min(...rawPoints.map((p) => p.yMm));
+  const rawMaxY = Math.max(...rawPoints.map((p) => p.yMm));
+  const originX = (rawMinX + rawMaxX) / 2;
+  const originY = (rawMinY + rawMaxY) / 2;
+
   const areas = rawPoints.map((p) => (p.widthMm ?? 0.3) * (p.heightMm ?? 0.3));
   const medianArea = median(areas) ?? 0.09;
   const exposed = rawPoints.filter((p, index) => {
-    const centered = Math.hypot(p.xMm, p.yMm) < 0.75;
+    const centered = Math.hypot(p.xMm - originX, p.yMm - originY) < 0.75;
     return centered && (areas[index] > medianArea * 5 || /EP|THERM|GND|PAD/i.test(p.number));
   });
   const points = rawPoints.filter((p) => !exposed.includes(p));
@@ -1309,13 +1316,17 @@ function inferGeometry(input: PackageResolveInput): GeometryInference {
   const centerMaxX = Math.max(...usable.map((p) => p.xMm));
   const centerMinY = Math.min(...usable.map((p) => p.yMm));
   const centerMaxY = Math.max(...usable.map((p) => p.yMm));
+  const pinCenterX = (centerMinX + centerMaxX) / 2;
+  const pinCenterY = (centerMinY + centerMaxY) / 2;
   const pinSides: [number, number, number, number] = [
     usable.filter((p) => Math.abs(p.xMm - centerMinX) <= tolerance).length,
     usable.filter((p) => Math.abs(p.xMm - centerMaxX) <= tolerance).length,
     usable.filter((p) => Math.abs(p.yMm - centerMinY) <= tolerance).length,
     usable.filter((p) => Math.abs(p.yMm - centerMaxY) <= tolerance).length,
   ];
-  const pinOnePoint = usable.find((p) => p.number === '1' || p.number === input.packageDefinition?.pinOne);
+  const pinOnePoint = usable.find(
+    (p) => p.number === '1' || p.number === 'A1' || p.number === input.packageDefinition?.pinOne,
+  );
   const spanX = maxX - minX;
   const spanY = maxY - minY;
   evidence.push(
@@ -1334,8 +1345,8 @@ function inferGeometry(input: PackageResolveInput): GeometryInference {
     exposedPadYmm: exposed[0]?.heightMm,
     pinOne: pinOnePoint
       ? {
-          x: spanX > 0 ? clamp((pinOnePoint.xMm / (spanX / 2)), -1, 1) : -1,
-          y: spanY > 0 ? clamp((pinOnePoint.yMm / (spanY / 2)), -1, 1) : -1,
+          x: spanX > 0 ? clamp(((pinOnePoint.xMm - pinCenterX) / (spanX / 2)), -1, 1) : -1,
+          y: spanY > 0 ? clamp(((pinOnePoint.yMm - pinCenterY) / (spanY / 2)), -1, 1) : -1,
         }
       : undefined,
     evidence,
@@ -1443,7 +1454,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const actualPins = input.pinCount || geometry.points.length || 0;
   const packageParsed = parsePackageName(
     input.packageName,
-    '',
+    input.partName ?? '',
     input.refDes ?? '',
     actualPins,
     geometry.pitchMm,
@@ -1542,7 +1553,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
       : Math.max(0.3, geometry.leadSpanYmm - allowance * 2);
     dimensionSource = 'IPC geometry (pad span minus formed-lead allowance)';
     evidence.push(`Dimension source: IPC geometry; body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm derived from pad span minus ${allowance.toFixed(2)} mm formed-lead allowance`);
-  } else if (estimatedBody && (outlineSize || placeholderLocal) && !bodyX) {
+  } else if (estimatedBody && (outlineSize || placeholderLocal)) {
     bodyX = undefined;
     bodyY = undefined;
   }
@@ -1762,6 +1773,9 @@ export function packageSpecKey(spec: PackageSpec): string {
     rounded(spec.columnDiameterMm),
     rounded(spec.exposedPadXmm),
     rounded(spec.exposedPadYmm),
+    rounded(spec.originOffsetMm?.x),
+    rounded(spec.originOffsetMm?.y),
+    spec.polarized ? 'pol' : '',
     spec.pinSides?.join('-') ?? '',
     spec.rows ?? '',
     spec.cols ?? '',

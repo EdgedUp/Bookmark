@@ -382,51 +382,51 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3090 lines)
-- L228:App
+### pcb-3d-studio/src/App.tsx (3324 lines)
+- L229:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
-### pcb-3d-studio/src/components/AppearancePanel.tsx (275 lines)
+### pcb-3d-studio/src/components/AppearancePanel.tsx (276 lines)
 - L48:AppearancePanel
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (137 lines)
 - L35:BoardStatsPanel
-### pcb-3d-studio/src/components/ConformancePanel.tsx (326 lines)
+### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
 - L29:ConformancePanel
-### pcb-3d-studio/src/components/ElementDetailsCard.tsx (154 lines)
+### pcb-3d-studio/src/components/ElementDetailsCard.tsx (155 lines)
 - L17:ElementDetailsCard
-### pcb-3d-studio/src/components/FeaturesPanel.tsx (114 lines)
-- L14:FeaturesPanel
+### pcb-3d-studio/src/components/FeaturesPanel.tsx (140 lines)
+- L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
-### pcb-3d-studio/src/components/SectionPanel.tsx (246 lines)
+### pcb-3d-studio/src/components/SectionPanel.tsx (247 lines)
 - L35:SectionPanel
 ### pcb-3d-studio/src/components/TopToolbar.tsx (448 lines)
 - L69:TopToolbar
-### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (415 lines)
+### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (425 lines)
 - L66:WarningsDebugPanel
-### pcb-3d-studio/src/core/boardData.ts (124 lines)
+### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
-### pcb-3d-studio/src/core/cameraNavigation.ts (528 lines)
+### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
-- L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L525:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (1195 lines)
-- L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L928:planRepairTransforms, L964:presetRepairSelection, L972:presetFindingSelection
-- L977:filterConformanceFindings, L1029:applyConformanceRepairs, L1099:conformanceExportFileNames, L1113:serializeConformanceAudit
-### pcb-3d-studio/src/core/conversionDiagnostics.ts (1182 lines)
+- L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/conformance.ts (1218 lines)
+- L29:REPAIR_TRANSFORMS, L196:hashConformanceText, L247:detectVendorProfile, L317:analyzeIpc2581Conformance, L951:planRepairTransforms, L987:presetRepairSelection, L995:presetFindingSelection
+- L1000:filterConformanceFindings, L1052:applyConformanceRepairs, L1122:conformanceExportFileNames, L1136:serializeConformanceAudit
+### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
 - L177:createLineIndex, L303:extractXmlSnippet, L433:resolveWarningSource, L534:scanAdditionalOccurrences, L627:extractBoardHeaderSnapshot, L706:extractGlbLayerZRanges, L754:createConversionExceptionRecord
-- L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L974:serializeDiagnosticBundleJson, L981:serializeDiagnosticWarningsCsv, L1035:serializeDiagnosticReportMarkdown, L1151:filterDiagnosticWarnings, L1176:formatCompactCount
-### pcb-3d-studio/src/core/geometryIndex.ts (557 lines)
-- L104:gltfToBoardMm, L108:mmToMils, L347:buildGeometryIndexFromGlb
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (406 lines)
-- L175:transformDrillPadsToHoles, L232:normalizeIpc2581Compatibility
+- L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
+### pcb-3d-studio/src/core/geometryIndex.ts (568 lines)
+- L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (410 lines)
+- L177:transformDrillPadsToHoles, L236:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (916 lines)
 - L172:parseIpc2581Geometry
-### pcb-3d-studio/src/core/ipcStackupParser.ts (270 lines)
-- L168:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1117 lines)
-- L426:sanitizeIpc2581Stackup, L1111:summarizeStackupSanitization
+### pcb-3d-studio/src/core/ipcStackupParser.ts (308 lines)
+- L202:parseIpc2581Stackup
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1127 lines)
+- L428:sanitizeIpc2581Stackup, L1121:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/pluginTypes.ts (96 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -435,81 +435,81 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (165 lines)
-- L39:annotationStorageKey, L43:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L63:validateAnnotationsList, L113:serializeAnnotationBundle, L128:parseAnnotationBundleJson
-### pcb-3d-studio/src/plugins/annotations/AnnotationsPanel.tsx (329 lines)
+### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (168 lines)
+- L39:annotationStorageKey, L43:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L64:validateAnnotationsList, L116:serializeAnnotationBundle, L131:parseAnnotationBundleJson
+### pcb-3d-studio/src/plugins/annotations/AnnotationsPanel.tsx (336 lines)
 - L27:AnnotationsPanel
 ### pcb-3d-studio/src/plugins/annotations/AnnotationWidgets.tsx (105 lines)
 - L20:AnnotationWidgets
-### pcb-3d-studio/src/plugins/assembly/AssemblyGuidePanel.tsx (322 lines)
+### pcb-3d-studio/src/plugins/assembly/AssemblyGuidePanel.tsx (326 lines)
 - L28:AssemblyGuidePanel
-### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (131 lines)
-- L29:buildAssemblyGroups, L82:loadAssemblyState, L99:saveAssemblyState, L112:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (358 lines)
+### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (143 lines)
+- L29:buildAssemblyGroups, L94:loadAssemblyState, L111:saveAssemblyState, L124:serializeAssemblyChecklistCsv
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (369 lines)
 - L35:BomCrossProbePanel
-### pcb-3d-studio/src/plugins/bom/bomExport.ts (106 lines)
-- L21:exportBomCsv, L28:buildExcelSpreadsheetXml, L66:exportBomExcel, L72:serializeMeasurementsCsv
-### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (193 lines)
-- L5:parseDelimitedText, L58:expandRefDesList, L111:mergeExternalBomTable, L171:parseExternalBomFile, L184:collectAttributeColumns
-### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (96 lines)
+### pcb-3d-studio/src/plugins/bom/bomExport.ts (107 lines)
+- L22:exportBomCsv, L29:buildExcelSpreadsheetXml, L67:exportBomExcel, L73:serializeMeasurementsCsv
+### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (194 lines)
+- L5:parseDelimitedText, L58:expandRefDesList, L112:mergeExternalBomTable, L172:parseExternalBomFile, L185:collectAttributeColumns
+### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1877 lines)
-- L239:parseIpcConnectivityXml, L357:classifyNetName, L377:inferComponentKind, L525:buildConnectivity, L853:articulationPoints, L1029:findShortCandidates, L1080:groundReturnDistances
-- L1325:resolveEndpoint, L1420:findPath, L1517:findAlternatePaths, L1538:formatPathReport, L1563:filterNets, L1586:neighborhood, L1618:commonNets
-- L1630:netsOnLayer, L1634:allLayers, L1641:layoutNeighborhood, L1720:serializeConnectivityJson, L1769:serializeGraphJson, L1790:serializeNetlistCsv, L1803:serializePinNetCsv
-- L1819:serializeConnectivityMarkdown, L1870:buildConnectivityMemo
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1003 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (1932 lines)
+- L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L569:buildConnectivity, L898:articulationPoints, L1074:findShortCandidates, L1128:groundReturnDistances
+- L1373:resolveEndpoint, L1470:findPath, L1567:findAlternatePaths, L1588:formatPathReport, L1613:filterNets, L1636:neighborhood, L1679:commonNets
+- L1691:netsOnLayer, L1695:allLayers, L1702:layoutNeighborhood, L1775:serializeConnectivityJson, L1824:serializeGraphJson, L1845:serializeNetlistCsv, L1858:serializePinNetCsv
+- L1874:serializeConnectivityMarkdown, L1925:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1027 lines)
 - L89:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (510 lines)
-- L148:computeBoardDiff, L380:createSyntheticRevBXml, L490:serializeDiffReportCsv
-### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (299 lines)
+### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (518 lines)
+- L148:computeBoardDiff, L388:createSyntheticRevBXml, L498:serializeDiffReportCsv
+### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (326 lines)
 - L21:BoardDiffPanel
 ### pcb-3d-studio/src/plugins/diff/diff.worker.ts (49 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (435 lines)
-- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L401:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (488 lines)
+- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L454:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (274 lines)
 - L25:DrcPanel
-### pcb-3d-studio/src/plugins/measure/measureMath.ts (271 lines)
-- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L214:findNearestClearances
+### pcb-3d-studio/src/plugins/measure/measureMath.ts (278 lines)
+- L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances
 ### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (370 lines)
 - L47:MeasurePanel
-### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (43 lines)
+### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (221 lines)
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (241 lines)
 - L38:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
 - L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
-### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (991 lines)
-- L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L802:createKicadAliasSource
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1030 lines)
+- L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L830:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelVault.ts (2275 lines)
+### pcb-3d-studio/src/plugins/models/modelVault.ts (2407 lines)
 - L75:DEFAULT_VAULT_TRANSFORM, L78:VAULT_MODEL_EXTENSIONS, L80:MAX_VAULT_MODEL_BYTES, L82:VAULT_IMPORT_WARN_BYTES, L84:MAX_VAULT_BUNDLE_BINARY_BYTES, L86:VAULT_BUNDLE_WARN_BYTES, L87:VAULT_QUEUE_DECISIONS_STORAGE_KEY
 - L92:normalizeVaultKey, L95:vaultFormatFromName, L101:formatVaultBytes, L116:normalizeVaultTags, L131:vaultModelDisplayName, L136:normalizeVaultModelMeta, L153:normalizeVaultMapping
-- L167:validateVaultTransform, L182:vaultTransformToModelTransform, L200:applyVaultModelPatch, L211:patchVaultModelList, L289:validateVaultImport, L387:validateVaultModelBytes, L393:hashModelBytes
-- L408:dedupeVaultModels, L425:resolveVaultMapping, L488:filterVaultModels, L511:searchVaultModels, L516:sortVaultModels, L532:collectVaultTags, L544:filterVaultMappings
-- L558:searchVaultMappings, L561:sortVaultMappings, L582:createVaultMappingId, L620:detectVaultMappingConflicts, L653:cloneVaultMapping, L666:withVaultMappingEnabled, L669:toggleVaultMappingEnabled
-- L672:setVaultMappingsEnabled, L679:removeVaultMappings, L696:selectVaultSnapshot, L749:checkVaultHealth, L864:repairVaultSnapshot
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1777 lines)
-- L403:parseMilPartNumber, L1169:parsePackageName, L1441:resolvePackageSpec, L1741:packageSpecKey, L1773:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1277 lines)
-- L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L952:formatPackageVerificationText, L971:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L999:loadPackageVerifierWaivers, L1017:savePackageVerifierWaivers
-- L1031:acknowledgePackageGroup, L1057:clearPackageGroupWaiver, L1066:findPackageWaiver, L1075:isConflictWaived, L1090:applyPackageWaiver, L1125:hasActiveConflicts, L1135:filterConflictsOnly
-- L1192:exportPackageVerificationsJson, L1207:exportPackageVerificationsCsv, L1240:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1092 lines)
-- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L926:buildFarSimplifiedPackageGeometry, L953:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L954:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L955:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
-- L994:getProceduralCacheStats, L999:setProceduralGeometryCacheLimits, L1007:clearProceduralCaches, L1017:getOrBuildProceduralGeometry, L1043:registerProceduralModelLoader, L1061:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (578 lines)
-- L69:RuntimeModelsPanel
+- L167:validateVaultTransform, L182:vaultTransformToModelTransform, L200:applyVaultModelPatch, L211:patchVaultModelList, L289:validateVaultImport, L387:validateVaultModelBytes, L441:hashModelBytes
+- L452:dedupeVaultModels, L469:resolveVaultMapping, L532:filterVaultModels, L555:searchVaultModels, L560:sortVaultModels, L576:collectVaultTags, L588:filterVaultMappings
+- L602:searchVaultMappings, L605:sortVaultMappings, L626:createVaultMappingId, L664:detectVaultMappingConflicts, L697:cloneVaultMapping, L710:withVaultMappingEnabled, L713:toggleVaultMappingEnabled
+- L716:setVaultMappingsEnabled, L723:removeVaultMappings, L740:selectVaultSnapshot, L793:checkVaultHealth, L908:repairVaultSnapshot
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1791 lines)
+- L403:parseMilPartNumber, L1169:parsePackageName, L1452:resolvePackageSpec, L1752:packageSpecKey, L1787:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1281 lines)
+- L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L956:formatPackageVerificationText, L975:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L1003:loadPackageVerifierWaivers, L1021:savePackageVerifierWaivers
+- L1035:acknowledgePackageGroup, L1061:clearPackageGroupWaiver, L1070:findPackageWaiver, L1079:isConflictWaived, L1094:applyPackageWaiver, L1129:hasActiveConflicts, L1139:filterConflictsOnly
+- L1196:exportPackageVerificationsJson, L1211:exportPackageVerificationsCsv, L1244:exportPackageVerificationsMarkdown
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1106 lines)
+- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L936:buildFarSimplifiedPackageGeometry, L967:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L968:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L969:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
+- L1008:getProceduralCacheStats, L1013:setProceduralGeometryCacheLimits, L1021:clearProceduralCaches, L1031:getOrBuildProceduralGeometry, L1057:registerProceduralModelLoader, L1075:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (586 lines)
+- L70:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
 ### pcb-3d-studio/src/plugins/performance/performance.ts (988 lines)
@@ -519,28 +519,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L609:FrameTimeTracker, L639:observeLongTasks, L677:buildWaterfall, L712:buildLoadWaterfall, L756:recommendDistanceLod, L793:BENCHMARK_EXPORT_SCHEMA, L795:benchmarksToJson
 - L820:benchmarksToCsv, L845:parseBenchmarkJson, L860:BENCHMARK_HISTORY_CAP, L863:appendBenchmarkHistory, L872:findBenchmarkBaseline, L886:loadBenchmarkHistory, L896:saveBenchmarkHistory
 - L944:compareBenchmark, L981:compareBenchmarks
-### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (292 lines)
+### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (311 lines)
 - L60:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (497 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (545 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L236:findViewerCanvas, L369:captureBoardViews, L431:rasterizeSvg, L476:rasterizeDeckSvgs
-### pcb-3d-studio/src/plugins/presentation/data.ts (749 lines)
-- L81:inferLayerFunction, L130:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (790 lines)
-- L25:AUDIENCE_PRESETS, L761:buildDeck
-### pcb-3d-studio/src/plugins/presentation/exporters.ts (1304 lines)
-- L667:deckToPptx, L834:deckToPdf, L964:sanitizeSvg, L1021:deckToHtml, L1198:deckToMarkdown, L1235:deckAppendixJson, L1272:deckTablesCsv
-- L1292:presentationFileName
+- L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L402:captureBoardViews, L479:rasterizeSvg, L524:rasterizeDeckSvgs
+### pcb-3d-studio/src/plugins/presentation/data.ts (759 lines)
+- L81:inferLayerFunction, L129:buildPresentationData
+### pcb-3d-studio/src/plugins/presentation/deck.ts (799 lines)
+- L25:AUDIENCE_PRESETS, L766:buildDeck
+### pcb-3d-studio/src/plugins/presentation/exporters.ts (1364 lines)
+- L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1076:deckToHtml, L1255:deckToMarkdown, L1292:deckAppendixJson, L1332:deckTablesCsv
+- L1352:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (992 lines)
-- L422:PresentationPanel
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1044 lines)
+- L427:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
 - L17:DECK_THEMES, L93:SECTION_IDS, L98:SECTION_LABELS, L106:fmtMm, L110:fmtMmShort, L114:escapeHtml, L117:escapeXml
-### pcb-3d-studio/src/plugins/presentation/visuals.ts (439 lines)
-- L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L56:placeholderSvg, L79:stackupSvg, L140:ARTWORK_ELEMENT_CAP, L166:layerArtworkSvg, L224:densitySvg
-- L280:outlineSvg, L363:graphSvg, L412:barChartSvg
-### pcb-3d-studio/src/plugins/review/review.ts (2495 lines)
+### pcb-3d-studio/src/plugins/presentation/visuals.ts (462 lines)
+- L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
+- L246:densitySvg, L302:outlineSvg, L386:graphSvg, L435:barChartSvg
+### pcb-3d-studio/src/plugins/review/review.ts (2557 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
 - L648:updateChecklistItem, L682:checklistProgress, L697:FINDING_TRANSITIONS, L705:canTransitionFinding, L709:nextRid, L739:addFinding, L816:transitionFinding
@@ -549,28 +549,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1268:recordApproval, L1296:updateGateConfig, L1329:evaluateGate, L1408:computeMetrics, L1438:computeReadiness
 ### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (185 lines)
 - L26:buildAutoFindings, L144:buildEcoChanges
-### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1430 lines)
-- L184:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1480 lines)
+- L186:ReviewPanel
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
-### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (198 lines)
+### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
 - L23:CommandPalette
-### pcb-3d-studio/src/plugins/search/commandParser.ts (284 lines)
-- L83:SUPER_QUERY_TEMPLATES, L111:parseSuperCommand, L216:fuzzyScore, L244:buildSuperCommandPreview
+### pcb-3d-studio/src/plugins/search/commandParser.ts (287 lines)
+- L83:SUPER_QUERY_TEMPLATES, L111:parseSuperCommand, L219:fuzzyScore, L247:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
-### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (413 lines)
-- L73:copperResistanceOhm, L86:propagationDelayPs, L144:compareNetPair, L162:detectDiffPairs, L198:analyzeSignals, L371:formatResistance, L377:serializeSignalReportCsv
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (332 lines)
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (429 lines)
+- L73:copperResistanceOhm, L86:propagationDelayPs, L160:compareNetPair, L178:detectDiffPairs, L214:analyzeSignals, L387:formatResistance, L393:serializeSignalReportCsv
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (337 lines)
 - L28:SignalPathPanel
-### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (435 lines)
-- L20:StackupCrossSection
-### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (171 lines)
+### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (436 lines)
+- L21:StackupCrossSection
+### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/viewerStore.ts (411 lines)
 - L214:DEFAULT_APPEARANCE, L223:useViewerStore
-### pcb-3d-studio/src/utils/activeBomHandoff.ts (91 lines)
-- L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L31:serializePcbBomToCsv, L50:saveActiveProjectBom, L73:loadActiveProjectBom
+### pcb-3d-studio/src/utils/activeBomHandoff.ts (94 lines)
+- L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L34:serializePcbBomToCsv, L53:saveActiveProjectBom, L76:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
 - L15:formatElementCoordsMm, L35:buildEcadCoordsCsv, L81:buildNetlistJson, L114:buildNetlistCsv, L138:safeFileStem, L142:downloadDataUrl, L149:downloadTextFile
 - L159:copyToClipboard
@@ -600,8 +600,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (170 lines)
-- L39:"Light-mode Aerospace Slate theme override synced with…", L160:"Anchored 3D widget styles"
+### pcb-3d-studio/src/index.css (198 lines)
+- L39:"Light-mode Aerospace Slate theme override synced with…", L188:"Anchored 3D widget styles"
 
 ## Test Suites Map
 
@@ -1137,27 +1137,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L243: sanitizes dated filenames
 - L251: overflows gracefully: long tables and bullet lists truncate with a marker
 - L270: handles an empty deck without crashing
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (308 lines, 20 cases)
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (332 lines, 21 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
-- L67: preserves exact CAPC body and termination dimensions
-- L77: builds layered ceramic CQFP geometry at full lead span
-- L86: does not cap QFP, BGA, or header pin geometry
-- L100: uses actual depopulated pin positions
-- L114: renders flatpack toes at IPC pads without unformed lead overhang
-- L140: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
-- L165: renders square-MELF with flat sides by default
-- L175: keeps chip terminations as thin wraps rather than solid end blocks
-- L191: MIL discrete and CWR geometry
-- L192: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
-- L206: builds narrow CWR19 tantalum with compliant terminations
-- L216: geometry sanity
-- L217: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
-- L253: five-observation geometry
-- L254: CQFP65 leads extend beyond all four body sides even with 2-sided pads
-- L270: Keystone 5015 is a raised loop with an open eye, oriented to pads
-- L298: SMD-0.5 renders ceramic body with lid above pads
+- L67: produces outward-pointing face normals on tapered IC bodies
+- L91: preserves exact CAPC body and termination dimensions
+- L101: builds layered ceramic CQFP geometry at full lead span
+- L110: does not cap QFP, BGA, or header pin geometry
+- L124: uses actual depopulated pin positions
+- L138: renders flatpack toes at IPC pads without unformed lead overhang
+- L164: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
+- L189: renders square-MELF with flat sides by default
+- L199: keeps chip terminations as thin wraps rather than solid end blocks
+- L215: MIL discrete and CWR geometry
+- L216: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
+- L230: builds narrow CWR19 tantalum with compliant terminations
+- L240: geometry sanity
+- L241: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
+- L277: five-observation geometry
+- L278: CQFP65 leads extend beyond all four body sides even with 2-sided pads
+- L294: Keystone 5015 is a raised loop with an open eye, oriented to pads
+- L322: SMD-0.5 renders ceramic body with lid above pads
 ### pcb-3d-studio/src/__tests__/review.test.ts (574 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist

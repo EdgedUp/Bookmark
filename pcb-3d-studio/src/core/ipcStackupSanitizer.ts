@@ -116,7 +116,7 @@ interface StackupEntry {
 }
 
 const DIELECTRIC_FUNCTIONS = new Set(['DIELPREG', 'DIELCORE']);
-const COPPER_FUNCTIONS = new Set(['CONDUCTOR', 'SIGNAL', 'PLANE']);
+const COPPER_FUNCTIONS = new Set(['CONDUCTOR', 'SIGNAL', 'PLANE', 'MIXED']);
 const VENDOR_DIELECTRIC_FUNCTIONS = new Set([
   'DIELBONDPLY',
   'PREPREG',
@@ -145,7 +145,9 @@ function parseAttrs(tagText: string, tagStart: number): Attr[] {
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(tagText)) !== null) {
     const value = match[3];
-    const localValueStart = match.index + match[0].lastIndexOf(value);
+    const eqIdx = match[0].indexOf('=');
+    const qIdx = match[0].indexOf(match[2], eqIdx + 1);
+    const localValueStart = match.index + qIdx + 1;
     attrs.push({
       name: match[1],
       value: decodeXmlEntities(value),
@@ -425,7 +427,15 @@ function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
  */
 export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   const ignored = ignoredRanges(xml);
-  const cadHeaderMatch = /<CadHeader\b[^>]*>/i.exec(xml);
+  const findFirstActiveTag = (pattern: RegExp): RegExpExecArray | null => {
+    const rx = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(xml)) !== null) {
+      if (ignored.length === 0 || !isIgnored(m.index, ignored)) return m;
+    }
+    return null;
+  };
+  const cadHeaderMatch = findFirstActiveTag(/<CadHeader\b[^>]*>/i);
   const unit = parseUnit(
     cadHeaderMatch
       ? attrByName(parseAttrs(cadHeaderMatch[0], cadHeaderMatch.index), 'units')?.value
@@ -453,12 +463,12 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     });
   }
 
-  const stackupMatch = /<Stackup\b[^>]*>/i.exec(xml);
+  const stackupMatch = findFirstActiveTag(/<Stackup\b[^>]*>/i);
   let overallRaw: number | null = null;
   let overallAttr: Attr | null = null;
   let stackupStart = -1;
   let stackupEnd = -1;
-  if (stackupMatch && !(ignored.length > 0 && isIgnored(stackupMatch.index, ignored))) {
+  if (stackupMatch) {
     const attrs = parseAttrs(stackupMatch[0], stackupMatch.index);
     overallAttr = attrByName(attrs, 'overallThickness');
     overallRaw = parseNumber(overallAttr?.value);
@@ -742,7 +752,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
             `<Layer name="${name}" layerFunction="DIELPREG" side="INTERNAL"/>`,
         )
         .join('');
-      const stepMatch = /<Step\b[^>]*>/i.exec(xml);
+      const stepMatch = findFirstActiveTag(/<Step\b[^>]*>/i);
       const declInsertAt = stepMatch ? stepMatch.index : stackupStart;
       if (declInsertAt >= 0) {
         edits.push({ start: declInsertAt, end: declInsertAt, text: layerDecls });
@@ -909,11 +919,11 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     overallPlausible &&
     unknownDielectrics.length > 0
   ) {
-    const knownCopperMm = copperEntries.reduce(
+    const knownMm = entries.reduce(
       (sum, entry) => sum + (currentThicknessMm(entry) ?? 0),
       0,
     );
-    const eachMm = (overallThicknessMm - knownCopperMm) / unknownDielectrics.length;
+    const eachMm = (overallThicknessMm - knownMm) / unknownDielectrics.length;
     if (eachMm >= 0.01 && eachMm <= 5) {
       for (const entry of unknownDielectrics) setEntryThicknessMm(entry, eachMm);
       issues.push({

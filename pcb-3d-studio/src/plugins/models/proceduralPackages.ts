@@ -165,11 +165,11 @@ function createTaperedBody(
   ) => {
     vertices.push(...a, ...b, ...c, ...a, ...c, ...d);
   };
-  quad(bottom[3], bottom[2], bottom[1], bottom[0]);
-  quad(top[0], top[1], top[2], top[3]);
+  quad(bottom[0], bottom[1], bottom[2], bottom[3]);
+  quad(top[3], top[2], top[1], top[0]);
   for (let i = 0; i < 4; i++) {
     const next = (i + 1) % 4;
-    quad(bottom[i], bottom[next], top[next], top[i]);
+    quad(bottom[next], bottom[i], top[i], top[next]);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
@@ -459,6 +459,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         alongX ? depth * 0.96 : mm(centerLengthMm),
         height * 0.96,
         mm(0.035),
+        quality,
       );
       body.translate(0, mm(0.02), 0);
       bodyGeos.push(body);
@@ -508,6 +509,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
         alongX ? depth * 0.985 : mm(centerLengthMm),
         height * 0.97,
         mm(clamp(Math.min(widthMm, spec.bodyZmm) * 0.05, 0.012, 0.07)),
+        quality,
       );
       center.translate(0, mm(0.015), 0);
       bodyGeos.push(center);
@@ -567,29 +569,33 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       : spec.family === 'cga'
         ? columnHeightMm
         : ballRadiusMm * 1.55;
+    const lidHeightMm = spec.family === 'lga' || spec.family === 'cga' ? 0.18 : 0;
+    const baseYmm = spec.family === 'cga' ? columnHeightMm : spec.family === 'bga' ? ballHeightMm * 0.55 : 0.04;
     const substrateHeightMm = spec.family === 'cga'
-      ? Math.max(0.7, spec.bodyZmm - columnHeightMm)
+      ? Math.max(0.52, spec.bodyZmm - columnHeightMm - lidHeightMm)
       : spec.family === 'bga'
         ? Math.max(0.35, spec.bodyZmm - ballHeightMm * 0.55)
-        : spec.bodyZmm;
+        : Math.max(0.25, spec.bodyZmm - lidHeightMm - 0.04);
     const body = createTaperedBody(
       width,
       depth,
       mm(substrateHeightMm),
       mm(0.08),
     );
-    body.translate(0, mm(spec.family === 'cga' ? columnHeightMm : spec.family === 'bga' ? ballHeightMm * 0.55 : 0.04), 0);
+    body.translate(0, mm(baseYmm), 0);
     bodyGeos.push(body);
+    let topSurfaceMm = baseYmm + substrateHeightMm;
     if (spec.family === 'lga' || spec.family === 'cga') {
-      const lidHeightMm = 0.18;
       const lid = createExtrudedBody(
         width * 0.72,
         depth * 0.72,
         mm(lidHeightMm),
         mm(0.04),
+        quality,
       );
-      lid.translate(0, height - mm(lidHeightMm), 0);
+      lid.translate(0, mm(topSurfaceMm), 0);
       lidGeos.push(lid);
+      topSurfaceMm += lidHeightMm;
     }
     const profileSteps = quality === 'performance' ? 3 : quality === 'balanced' ? 4 : spec.pinCount > 256 ? 4 : spec.pinCount > 64 ? 5 : 6;
     const radialSegments = quality === 'performance' ? 5 : quality === 'balanced' ? 6 : spec.pinCount > 256 ? 5 : spec.pinCount > 64 ? 6 : 7;
@@ -646,7 +652,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       }
     }
     baseBall.dispose();
-    addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
+    addPinOneMarker(spec, accentGeos, Math.max(spec.bodyZmm, topSurfaceMm), quality);
   } else if (spec.family === 'ceramic-discrete') {
     // Hermetic ceramic discrete (SMD-0.2 U8/U8C, UB/UBC, UA/US): ceramic
     // base, seal ring, lid (ceramic or metal), bottom pads at IPC positions
@@ -654,7 +660,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const lidHeightMm = clamp(spec.bodyZmm * 0.26, 0.25, 0.7);
     const sealHeightMm = clamp(spec.bodyZmm * 0.07, 0.08, 0.18);
     const baseHeightMm = Math.max(0.3, spec.bodyZmm - lidHeightMm - sealHeightMm);
-    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03));
+    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03), quality);
     base.translate(0, mm(0.06), 0);
     bodyGeos.push(base);
     const seal = createExtrudedBody(
@@ -662,6 +668,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       Math.max(mm(0.5), depth - mm(0.7)),
       mm(sealHeightMm),
       mm(0.02),
+      quality,
     );
     seal.translate(0, mm(0.06 + baseHeightMm), 0);
     accentGeos.push(seal);
@@ -670,6 +677,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       Math.max(mm(0.5), depth - mm(0.9)),
       mm(lidHeightMm),
       mm(0.05),
+      quality,
     );
     lid.translate(0, mm(0.06 + baseHeightMm + sealHeightMm), 0);
     lidGeos.push(lid);
@@ -707,7 +715,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const lidHeightMm = clamp(spec.bodyZmm * 0.2, 0.25, 0.45);
     const sealHeightMm = clamp(spec.bodyZmm * 0.14, 0.16, 0.35);
     const baseHeightMm = Math.max(0.35, spec.bodyZmm - lidHeightMm - sealHeightMm);
-    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.035));
+    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.035), quality);
     base.translate(0, mm(liftMm), 0);
     bodyGeos.push(base);
     const seal = createExtrudedBody(
@@ -715,6 +723,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       Math.max(mm(0.5), depth - mm(1.2)),
       mm(sealHeightMm),
       mm(0.025),
+      quality,
     );
     seal.translate(0, mm(liftMm + baseHeightMm), 0);
     accentGeos.push(seal);
@@ -723,6 +732,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       Math.max(mm(0.5), depth - mm(2.0)),
       mm(lidHeightMm),
       mm(0.04),
+      quality,
     );
     lid.translate(0, mm(liftMm + baseHeightMm + sealHeightMm), 0);
     lidGeos.push(lid);
@@ -776,7 +786,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       }
     }
     const notch = new CylinderGeometry(mm(0.65), mm(0.65), mm(0.04), qualitySegments(quality, 16));
-    notch.translate(0, mm(liftMm + spec.bodyZmm) + mm(0.02), depth * 0.42);
+    notch.translate(0, mm(liftMm + spec.bodyZmm) + mm(0.02), -depth * 0.42);
     accentGeos.push(notch);
   } else if (spec.family === 'sot') {
     const liftMm = 0.08;
@@ -839,7 +849,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       metalGeos.push(pin);
     }
   } else if (spec.family === 'header') {
-    const base = createExtrudedBody(width, depth, height, mm(0.06));
+    const base = createExtrudedBody(width, depth, height, mm(0.06), quality);
     bodyGeos.push(base);
     const pinSizeMm = clamp(spec.pitchMm * 0.25, 0.18, 0.64);
     const positions = samplePoints(spec.pinPositions?.length
@@ -935,12 +945,16 @@ export function buildFarSimplifiedPackageGeometry(spec: PackageSpec): ModelGeome
   const plateHeightMm = clamp(spec.bodyZmm * 0.12, 0.05, 0.35);
   const plate = new BoxGeometry(width * 0.94, mm(plateHeightMm), depth * 0.94);
   plate.translate(0, mm(plateHeightMm / 2), 0);
-  return {
-    parts: [
-      { geometry: body, material: bodyMaterial(spec) },
-      { geometry: plate, material: metalMaterial(spec) },
-    ],
-  };
+  const parts: ModelPart[] = [
+    { geometry: body, material: bodyMaterial(spec) },
+    { geometry: plate, material: metalMaterial(spec) },
+  ];
+  if (spec.originOffsetMm && (Math.abs(spec.originOffsetMm.x) > 0.01 || Math.abs(spec.originOffsetMm.y) > 0.01)) {
+    for (const part of parts) {
+      (part.geometry as BufferGeometry).translate(mm(spec.originOffsetMm.x), 0, mm(-spec.originOffsetMm.y));
+    }
+  }
+  return { parts };
 }
 
 /**

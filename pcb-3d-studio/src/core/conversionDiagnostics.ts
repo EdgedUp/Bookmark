@@ -882,18 +882,37 @@ export function redactDiagnosticBundle(
     return replacement;
   };
 
+  const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const redactValue = (value: string): string =>
+    !value || REDACTION_PRESERVED_TOKENS.has(value.toUpperCase()) ? value : replacementFor(value);
+
   const redactXmlText = (text: string): string => {
     let out = text.replace(
-      /\b(refDes|part|partNumber|package|net|netName|component|componentRef)\s*=\s*(["'])(.*?)\2/g,
+      /\b(refDes|part|partNumber|package|net|netName|component|componentRef|layerOrGroupRef)\s*=\s*(["'])(.*?)\2/g,
       (_match, attr: string, quote: string, value: string) =>
-        `${attr}=${quote}${value ? replacementFor(value) : value}${quote}`,
+        `${attr}=${quote}${redactValue(value)}${quote}`,
     );
     out = out.replace(
-      /(<(?:Component|Net|Pin)\b[^>]*?\bname\s*=\s*)(["'])(.*?)\2/g,
+      /(<(?:Component|Net|Pin|Layer|StackupLayer)\b[^>]*?\bname\s*=\s*)(["'])(.*?)\2/g,
       (_match, prefix: string, quote: string, value: string) =>
-        `${prefix}${quote}${value ? replacementFor(value) : value}${quote}`,
+        `${prefix}${quote}${redactValue(value)}${quote}`,
     );
     return out;
+  };
+
+  let singlePassRe: RegExp | null = null;
+  let singlePassMap: Map<string, string> | null = null;
+  const getSinglePassMatcher = () => {
+    if (singlePassRe && singlePassMap) return { re: singlePassRe, map: singlePassMap };
+    const map = new Map<string, string>();
+    for (const [value, replacement] of replacements) {
+      if (value.length >= 3) map.set(value, replacement);
+    }
+    if (map.size === 0) return null;
+    const keys = [...map.keys()].sort((a, b) => b.length - a.length);
+    singlePassRe = new RegExp(keys.map(escapeRegExp).join('|'), 'g');
+    singlePassMap = map;
+    return { re: singlePassRe, map: singlePassMap };
   };
 
   const redactMessage = (message: string): string => {
@@ -906,8 +925,10 @@ export function redactDiagnosticBundle(
     out = out.replace(/'([^']+)'/g, (match, token: string) =>
       REDACTION_PRESERVED_TOKENS.has(token.toUpperCase()) ? match : `'${replacementFor(token)}'`,
     );
-    for (const [value, replacement] of replacements) {
-      if (value.length >= 3) out = out.split(value).join(replacement);
+    singlePassRe = null;
+    const matcher = getSinglePassMatcher();
+    if (matcher) {
+      out = out.replace(matcher.re, (hit) => matcher.map.get(hit) ?? hit);
     }
     return out;
   };
@@ -918,7 +939,7 @@ export function redactDiagnosticBundle(
     for (const line of snippet.lines) line.text = redactXmlText(line.text);
   };
 
-  // First pass collects component/net/part identifiers from XML so the same
+  // First pass collects component/net/part/layer identifiers from XML so the same
   // values can be replaced consistently in warning messages.
   for (const warning of clone.warnings) {
     redactSnippet(warning.snippet);
@@ -933,10 +954,14 @@ export function redactDiagnosticBundle(
   }
   for (const layer of clone.headerSnapshot.layers) layer.text = redactXmlText(layer.text);
   for (const spec of clone.headerSnapshot.specs) {
+    if (spec.name) spec.name = redactValue(spec.name);
     for (const line of spec.lines) line.text = redactXmlText(line.text);
   }
   if (clone.headerSnapshot.stackup) {
     for (const line of clone.headerSnapshot.stackup.lines) line.text = redactXmlText(line.text);
+  }
+  for (const glbLayer of clone.headerSnapshot.glbLayers) {
+    if (glbLayer.name) glbLayer.name = redactValue(glbLayer.name);
   }
 
   for (const warning of clone.warnings) {

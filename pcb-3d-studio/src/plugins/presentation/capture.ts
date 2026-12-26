@@ -211,6 +211,8 @@ export interface CaptureOptions {
   background?: string;
   /** Extra settle time per view after posing, ms (default 60). */
   settleMs?: number;
+  /** Optional abort signal to stop capture and skip restoring state on board switch. */
+  signal?: AbortSignal;
   onProgress?: (view: CaptureViewId, done: number, total: number) => void;
 }
 
@@ -219,12 +221,25 @@ function nextFrame(): Promise<void> {
   // indefinitely, which must never hang deck generation.
   return new Promise((resolve) => {
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    setTimeout(finish, 300);
+    let raf1 = 0;
+    let raf2 = 0;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(hardTimer);
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      if (typeof cancelAnimationFrame === 'function') {
+        if (raf1) cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      }
+      resolve();
+    };
+    const hardTimer = setTimeout(finish, 300);
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => requestAnimationFrame(finish));
+      raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(finish); });
     } else {
-      setTimeout(finish, 16);
+      fallbackTimer = setTimeout(finish, 16);
     }
   });
 }
@@ -255,15 +270,19 @@ function canvasLooksBlank(canvas: HTMLCanvasElement): boolean {
   try {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx || canvas.width === 0 || canvas.height === 0) return true;
-    const stepX = Math.max(1, Math.floor(canvas.width / 48));
-    const stepY = Math.max(1, Math.floor(canvas.height / 27));
+    const w = canvas.width;
+    const h = canvas.height;
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const stepX = Math.max(1, Math.floor(w / 48));
+    const stepY = Math.max(1, Math.floor(h / 27));
     let min = 255;
     let max = 0;
     let samples = 0;
-    for (let y = stepY; y < canvas.height; y += stepY) {
-      for (let x = stepX; x < canvas.width; x += stepX) {
-        const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
-        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    for (let y = stepY; y < h; y += stepY) {
+      const rowOffset = y * w * 4;
+      for (let x = stepX; x < w; x += stepX) {
+        const idx = rowOffset + x * 4;
+        const lum = 0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2];
         if (lum < min) min = lum;
         if (lum > max) max = lum;
         samples += 1;
@@ -290,7 +309,7 @@ function drawToJpeg(
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, w, h);
@@ -303,9 +322,16 @@ function drawToJpeg(
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('image failed to load'));
-    setTimeout(() => reject(new Error('image load timed out')), 5000);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    img.onload = () => { clear(); resolve(img); };
+    img.onerror = () => { clear(); reject(new Error('image failed to load')); };
+    timer = setTimeout(() => { timer = null; reject(new Error('image load timed out')); }, 5000);
     img.src = src;
   });
 }
@@ -315,11 +341,15 @@ async function captureOneView(
   bounds: CaptureBounds,
   def: CaptureViewDef,
   opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs'>>,
+  signal?: AbortSignal,
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   viewer.setExplode(def.explode, false);
   viewer.setCameraState(poseForView(bounds, def), false);
   await nextFrame();
+  if (signal?.aborted) return null;
   await sleep(opts.settleMs);
+  if (signal?.aborted) return null;
 
   // Primary path: grab the viewer canvas synchronously in this task.
   const canvas = findViewerCanvas(viewer);
@@ -332,6 +362,7 @@ async function captureOneView(
     }
     // One retry after another frame in case the pose landed mid-render.
     await nextFrame();
+    if (signal?.aborted) return null;
     try {
       const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background);
       if (jpeg) return jpeg;
@@ -341,10 +372,12 @@ async function captureOneView(
   }
 
   // Fallback: the viewer's synchronous render-and-capture, re-encoded JPEG.
+  if (signal?.aborted) return null;
   try {
     const png = viewer.capturePng?.({ transparent: false, scale: 1 });
     if (png) {
       const img = await loadImage(png);
+      if (signal?.aborted) return null;
       return drawToJpeg(
         img,
         img.naturalWidth || img.width,
@@ -372,7 +405,7 @@ export async function captureBoardViews(
   opts: CaptureOptions = {},
 ): Promise<Record<string, string>> {
   const images: Record<string, string> = {};
-  if (!viewer || typeof document === 'undefined') return images;
+  if (!viewer || typeof document === 'undefined' || opts.signal?.aborted) return images;
   const defs = CAPTURE_VIEWS.filter((d) => !opts.views || opts.views.includes(d.id));
   if (defs.length === 0) return images;
   const resolved = {
@@ -396,29 +429,44 @@ export async function captureBoardViews(
 
   try {
     for (let i = 0; i < defs.length; i += 1) {
+      if (opts.signal?.aborted) break;
       const def = defs[i];
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      let onAbort: (() => void) | null = null;
       try {
         // Per-view hard timeout: a wedged renderer must never hang the deck.
+        const cancelPromise = new Promise<null>((resolve) => {
+          timeoutId = setTimeout(() => resolve(null), 6000);
+          if (opts.signal) {
+            onAbort = () => resolve(null);
+            opts.signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
         const jpeg = await Promise.race([
-          captureOneView(viewer, effectiveBounds, def, resolved),
-          sleep(6000).then(() => null),
+          captureOneView(viewer, effectiveBounds, def, resolved, opts.signal),
+          cancelPromise,
         ]);
-        if (jpeg) images[def.id] = jpeg;
+        if (jpeg && !opts.signal?.aborted) images[def.id] = jpeg;
       } catch {
         // skip this view, keep going
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+        if (onAbort && opts.signal) opts.signal.removeEventListener('abort', onAbort);
       }
-      opts.onProgress?.(def.id, i + 1, defs.length);
+      if (!opts.signal?.aborted) opts.onProgress?.(def.id, i + 1, defs.length);
     }
   } finally {
-    try {
-      for (const layer of savedLayers) viewer.setLayerVisible?.(layer.id, layer.visible);
-    } catch { /* restore best-effort */ }
-    try {
-      viewer.setExplode(savedExplode, false);
-    } catch { /* restore best-effort */ }
-    try {
-      if (savedCamera) viewer.setCameraState(savedCamera, false);
-    } catch { /* restore best-effort */ }
+    if (!opts.signal?.aborted) {
+      try {
+        for (const layer of savedLayers) viewer.setLayerVisible?.(layer.id, layer.visible);
+      } catch { /* restore best-effort */ }
+      try {
+        viewer.setExplode(savedExplode, false);
+      } catch { /* restore best-effort */ }
+      try {
+        if (savedCamera) viewer.setCameraState(savedCamera, false);
+      } catch { /* restore best-effort */ }
+    }
   }
   return images;
 }

@@ -72,12 +72,26 @@ function parseUnit(raw: string | undefined): IpcUnit {
 
 function extractTagBlocks(xml: string, tagName: string): string[] {
   const blocks: string[] = [];
+  const comments: Array<[number, number]> = [];
+  if (xml.includes('<!--')) {
+    const cRe = /<!--[\s\S]*?-->/g;
+    let cm: RegExpExecArray | null;
+    while ((cm = cRe.exec(xml)) !== null) comments.push([cm.index, cm.index + cm[0].length]);
+  }
+  const inComment = (pos: number): boolean => {
+    for (const [s, e] of comments) {
+      if (pos < s) return false;
+      if (pos < e) return true;
+    }
+    return false;
+  };
   const openRe = new RegExp(`<${tagName}\\b[^>]*>`, 'gi');
   const closeToken = `</${tagName}>`;
   const lower = xml.toLowerCase();
   const closeLower = closeToken.toLowerCase();
   let match: RegExpExecArray | null;
   while ((match = openRe.exec(xml)) !== null) {
+    if (comments.length > 0 && inComment(match.index)) continue;
     const start = match.index;
     const tagText = match[0];
     if (tagText.endsWith('/>')) {
@@ -92,6 +106,8 @@ function extractTagBlocks(xml: string, tagName: string): string[] {
   return blocks;
 }
 
+const NON_MATERIAL_TYPES = new Set(['CONDUCTIVITY', 'DIELECTRIC_CONSTANT', 'LOSS_TANGENT', 'MATERIAL']);
+
 function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
   const specs: Record<string, IpcSpecInfo> = {};
   for (const block of extractTagBlocks(headerXml, 'Spec')) {
@@ -101,6 +117,25 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
     const name = specAttrs.name;
     if (!name) continue;
     const info: IpcSpecInfo = { name };
+
+    // Structured KiCad-style <General type="MATERIAL"> and <Dielectric type="DIELECTRIC_CONSTANT|LOSS_TANGENT">
+    const genMatMatch = /<General\b[^>]*type\s*=\s*"MATERIAL"[^>]*>([\s\S]*?)<\/General>/i.exec(block);
+    if (genMatMatch && !info.material) {
+      const pm2 = /<Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
+      if (pm2) info.material = pm2[1].trim();
+    }
+    const dielDkMatch = /<Dielectric\b[^>]*type\s*=\s*"DIELECTRIC_CONSTANT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
+    if (dielDkMatch && info.dielectricEr === undefined) {
+      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielDkMatch[1]);
+      const n = parseNum(pv?.[1]);
+      if (n !== null) info.dielectricEr = n;
+    }
+    const dielLtMatch = /<Dielectric\b[^>]*type\s*=\s*"LOSS_TANGENT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
+    if (dielLtMatch && info.lossTangent === undefined) {
+      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielLtMatch[1]);
+      const n = parseNum(pv?.[1]);
+      if (n !== null) info.lossTangent = n;
+    }
 
     // Extract material, copper weight (oz), dielectric constant, color
     const propRe = /<Property\b([^>]*)\/?>/gi;
@@ -112,17 +147,17 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
       const unit = (p.unit || '').trim().toUpperCase();
       if (/^color\s*:/i.test(text) && !info.color) {
         info.color = text.replace(/^color\s*:\s*/i, '').trim();
-      } else if (/material|dielectric|fr-?4|rogers|polyimide|prepreg|core/i.test(text) && !info.material) {
-        info.material = text;
-      } else if (unit === 'OZ' || /copper\s*weight|weight/i.test(text)) {
-        const n = parseNum(val) ?? parseNum((text.match(/([\d.]+)\s*oz/i) || [])[1]);
-        if (n !== null) info.copperWeightOz = n;
       } else if (/\b(?:dk|er|permittivity|dielectric\s*constant)\b/i.test(text)) {
         const n = parseNum(val) ?? parseNum((text.match(/([\d.]+)/) || [])[1]);
-        if (n !== null) info.dielectricEr = n;
+        if (n !== null && info.dielectricEr === undefined) info.dielectricEr = n;
       } else if (/loss\s*tangent|\bdf\b/i.test(text)) {
         const n = parseNum(val);
-        if (n !== null) info.lossTangent = n;
+        if (n !== null && info.lossTangent === undefined) info.lossTangent = n;
+      } else if (unit === 'OZ' || /copper\s*weight|weight/i.test(text)) {
+        const n = parseNum(val) ?? parseNum((text.match(/([\d.]+)\s*oz/i) || [])[1]);
+        if (n !== null && info.copperWeightOz === undefined) info.copperWeightOz = n;
+      } else if (/material|dielectric|fr-?4|rogers|polyimide|prepreg|core/i.test(text) && !info.material) {
+        info.material = text;
       }
       if (/^\s*([\d.]+)\s*oz\b/i.test(text) && info.copperWeightOz === undefined) {
         info.copperWeightOz = parseNum((text.match(/([\d.]+)\s*oz/i) || [])[1]) ?? undefined;
@@ -130,12 +165,17 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
     }
 
     const condMatch = /<Conductor\b[^>]*type\s*=\s*"([^"]+)"/i.exec(block);
-    if (condMatch && !info.material) info.material = condMatch[1];
+    if (condMatch && !info.material && !NON_MATERIAL_TYPES.has(condMatch[1].toUpperCase())) {
+      info.material = condMatch[1];
+    }
 
-    const dielMatch = /<Dielectric\b([^>]*)>/i.exec(block);
-    if (dielMatch) {
+    const dielRe = /<Dielectric\b([^>]*)>/gi;
+    let dielMatch: RegExpExecArray | null;
+    while ((dielMatch = dielRe.exec(block)) !== null) {
       const d = parseAttrs(dielMatch[1]);
-      if (d.type && !info.material) info.material = d.type;
+      if (d.type && !info.material && !NON_MATERIAL_TYPES.has(d.type.toUpperCase())) {
+        info.material = d.type;
+      }
     }
 
     const wtMatch = /<Weight\b([^>]*)\/?>/i.exec(block);
@@ -148,12 +188,6 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
     const erMatch = /<DielectricConstant\b[^>]*value\s*=\s*"([\d.]+)"/i.exec(block);
     if (erMatch && info.dielectricEr === undefined) {
       info.dielectricEr = parseNum(erMatch[1]) ?? undefined;
-    }
-
-    const genMatMatch = /<General\b[^>]*type\s*=\s*"MATERIAL"[^>]*>([\s\S]*?)<\/General>/i.exec(block);
-    if (genMatMatch && !info.material) {
-      const pm2 = /<Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
-      if (pm2) info.material = pm2[1].trim();
     }
 
     specs[name] = info;
@@ -252,10 +286,14 @@ export function parseIpc2581Stackup(xml: string): IpcStackupData {
       orderedLayers.push(entry);
     }
 
-    orderedLayers.sort((a, b) => {
-      if (a.sequence !== null && b.sequence !== null) return a.sequence - b.sequence;
-      return 0;
+    const indexed = orderedLayers.map((entry, idx) => ({ entry, idx }));
+    indexed.sort((a, b) => {
+      const sa = a.entry.sequence ?? Infinity;
+      const sb = b.entry.sequence ?? Infinity;
+      if (sa !== sb) return sa - sb;
+      return a.idx - b.idx;
     });
+    orderedLayers.splice(0, orderedLayers.length, ...indexed.map((item) => item.entry));
   }
 
   return {

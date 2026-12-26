@@ -43,10 +43,12 @@ export function ComponentContextMenu(p: Props) {
   const editsRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
+  const onCloseRef = useRef(p.onClose);
+  onCloseRef.current = p.onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseRef.current(); };
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) p.onClose();
+      if (!rootRef.current?.contains(e.target as Node)) onCloseRef.current();
     };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointerdown', onDown, true);
@@ -54,7 +56,7 @@ export function ComponentContextMenu(p: Props) {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointerdown', onDown, true);
     };
-  }, [p]);
+  }, []);
 
   const tokens = `${p.component.packageName} ${p.component.partNumber}`.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
   const recommended = p.vaultModels.map((m) => {
@@ -62,7 +64,8 @@ export function ComponentContextMenu(p: Props) {
     const score = tokens.reduce((acc, t) => acc + (name.includes(t) ? t.length : 0), 0);
     return { m, score };
   }).sort((a, b) => b.score - a.score).slice(0, 5);
-  const preferredId = p.mappings.find((m) => m.enabled !== false)?.modelId;
+  const activeMapping = p.mappings.find((m) => m.enabled !== false) ?? p.mappings[0];
+  const preferredId = activeMapping?.modelId;
   const item = 'block w-full px-3 py-1.5 text-left text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-40';
   const left = Math.max(8, Math.min(p.x, window.innerWidth - 296));
   const top = Math.max(8, Math.min(p.y, window.innerHeight - 580));
@@ -145,49 +148,66 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} disabled={!p.component.packageName} onClick={() => { p.onCopy(p.component.packageName, 'Package'); p.onClose(); }}>Copy package name</button>
       <div className="border-t border-slate-700 py-1">
         <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">Reposition custom model</div>
-        {p.mappings.length > 0 ? (
+        {activeMapping ? (
           <div className="px-3 py-1 text-[11px]">
             <div className="mb-1 rounded bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-300">
               <svg width="72" height="54" viewBox="0 0 72 54" className="mb-1">
-                <line x1="14" y1="42" x2="58" y2="42" stroke="#fb7185" strokeWidth="2.5" markerEnd="url(#ax)"/>
-                <line x1="14" y1="42" x2="14" y2="8" stroke="#34d399" strokeWidth="2.5"/>
-                <line x1="14" y1="42" x2="34" y2="26" stroke="#38bdf8" strokeWidth="2.5"/>
-                <text x="60" y="46" fill="#fb7185" fontSize="11" fontWeight="bold">X</text>
-                <text x="8" y="8" fill="#34d399" fontSize="11" fontWeight="bold">Y</text>
-                <text x="36" y="24" fill="#38bdf8" fontSize="11" fontWeight="bold">Z</text>
-                <text x="40" y="52" fill="#94a3b8" fontSize="8">board top view</text>
+                <defs>
+                  <marker id="ax-x" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#fb7185" />
+                  </marker>
+                  <marker id="ax-y" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#34d399" />
+                  </marker>
+                  <marker id="ax-z" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#38bdf8" />
+                  </marker>
+                </defs>
+                <line x1="14" y1="36" x2="56" y2="36" stroke="#fb7185" strokeWidth="2.5" markerEnd="url(#ax-x)"/>
+                <line x1="14" y1="36" x2="14" y2="8" stroke="#34d399" strokeWidth="2.5" markerEnd="url(#ax-y)"/>
+                <line x1="14" y1="36" x2="34" y2="49" stroke="#38bdf8" strokeWidth="2.5" markerEnd="url(#ax-z)"/>
+                <text x="60" y="40" fill="#fb7185" fontSize="11" fontWeight="bold">X</text>
+                <text x="6" y="10" fill="#34d399" fontSize="11" fontWeight="bold">Y</text>
+                <text x="37" y="52" fill="#38bdf8" fontSize="11" fontWeight="bold">Z</text>
+                <text x="34" y="14" fill="#94a3b8" fontSize="8">Three.js Y-up</text>
               </svg>
-              <div><span className="text-rose-400">X</span> east (board length) · <span className="text-emerald-400">Y</span> north (board width) · <span className="text-sky-400">Z</span> up from board</div>
+              <div><span className="text-rose-400">X</span> east · <span className="text-emerald-400">Y</span> up from board · <span className="text-sky-400">Z</span> south (−Z north)</div>
             </div>
-            <div className="mb-1 text-slate-400">Offset [{p.mappings[0].transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot [{p.mappings[0].transform.rotationDeg.join(', ')}]° · scale {p.mappings[0].transform.scale.toFixed(3)}</div>
+            <div className="mb-1 text-slate-400">Offset [{activeMapping.transform.offsetMm.map((v) => v.toFixed(2)).join(', ')}] mm · rot [{activeMapping.transform.rotationDeg.join(', ')}]° · scale {activeMapping.transform.scale.toFixed(3)}</div>
             <div className="mb-1 flex items-center gap-1">
               <span className="text-slate-400">Step mm:</span>
               {[0.1, 0.5, 1, 5, 10].map((v) => (
                 <button key={v} type="button" className={`rounded border px-1.5 py-0.5 ${stepMm === v ? 'border-cyan-400 text-cyan-300' : 'border-slate-600'}`} onClick={() => setStepMm(v)}>{v}</button>
               ))}
-              <input type="number" step="0.1" value={stepMm} onChange={(e) => setStepMm(Math.max(0.01, Number(e.target.value) || 0.5))}
+              <input type="number" step="0.1" value={stepMm} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= 0.01) setStepMm(n); }}
                 className="w-16 rounded border border-slate-600 bg-slate-800 px-1 py-0.5" aria-label="Step size mm" />
             </div>
             <div className="mb-1 flex items-center gap-1">
               <span className="text-slate-400">Set offset:</span>
               {([0,1,2] as const).map((axis) => (
-                <input key={axis} type="number" step="0.1" defaultValue={p.mappings[0].transform.offsetMm[axis].toFixed(2)}
+                <input key={`${activeMapping.id}-${axis}-${activeMapping.transform.offsetMm[axis].toFixed(2)}`} type="number" step="0.1" defaultValue={activeMapping.transform.offsetMm[axis].toFixed(2)}
                   className="w-16 rounded border border-slate-600 bg-slate-800 px-1 py-0.5" aria-label={`Offset ${'XYZ'[axis]} mm`}
-                  onBlur={(e) => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] = Number(e.target.value) || 0; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }} />
+                  onBlur={(e) => {
+                    const nextVal = Number(e.target.value);
+                    if (!Number.isFinite(nextVal) || Math.abs(nextVal - activeMapping.transform.offsetMm[axis]) < 1e-6) return;
+                    const off = [...activeMapping.transform.offsetMm] as [number,number,number];
+                    off[axis] = nextVal;
+                    p.onAdjustMapping({ ...activeMapping, transform: { ...activeMapping.transform, offsetMm: off }, updatedAt: Date.now() });
+                  }} />
               ))}
             </div>
             <div className="flex flex-wrap gap-1">
               {([['X-',0,-stepMm],['X+',0,stepMm],['Y-',1,-stepMm],['Y+',1,stepMm],['Z-',2,-stepMm],['Z+',2,stepMm]] as const).map(([label, axis, delta]) => (
                 <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
-                  onClick={() => { const m = p.mappings[0]; const off = [...m.transform.offsetMm] as [number,number,number]; off[axis] += delta; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: off }, updatedAt: Date.now() }); }}>{label}</button>
+                  onClick={() => { const off = [...activeMapping.transform.offsetMm] as [number,number,number]; off[axis] += delta; p.onAdjustMapping({ ...activeMapping, transform: { ...activeMapping.transform, offsetMm: off }, updatedAt: Date.now() }); }}>{label}</button>
               ))}
-              {([['Rot X 90',0,90],['Rot Y 90',1,90],['Rot Z 90',2,90],['Rot Z 180',2,180],['Flip X 180',0,180],['Flip Y 180',1,180]] as const).map(([label, axis, deg]) => (
+              {([['Rot X 90',0,90],['Rot Y 90',1,90],['Rot Z 90',2,90],['Rot Y 180',1,180],['Flip X 180',0,180],['Flip Z 180',2,180]] as const).map(([label, axis, deg]) => (
                 <button key={label} type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
-                  onClick={() => { const m = p.mappings[0]; const rot = [...m.transform.rotationDeg] as [number,number,number]; rot[axis] = (rot[axis] + deg) % 360; p.onAdjustMapping({ ...m, transform: { ...m.transform, rotationDeg: rot }, updatedAt: Date.now() }); }}>{label}</button>
+                  onClick={() => { const rot = [...activeMapping.transform.rotationDeg] as [number,number,number]; rot[axis] = (rot[axis] + deg) % 360; p.onAdjustMapping({ ...activeMapping, transform: { ...activeMapping.transform, rotationDeg: rot }, updatedAt: Date.now() }); }}>{label}</button>
               ))}
               <button type="button" className="rounded border border-emerald-600 px-1.5 py-0.5 text-emerald-300 hover:bg-slate-700" onClick={() => p.onAutoFit()}>Auto-center + fit</button>
               <button type="button" className="rounded border border-slate-600 px-1.5 py-0.5 hover:bg-slate-700"
-                onClick={() => { const m = p.mappings[0]; p.onAdjustMapping({ ...m, transform: { ...m.transform, offsetMm: [0,0,0], rotationDeg: [0,0,0], scale: 1 }, updatedAt: Date.now() }); }}>Reset</button>
+                onClick={() => { p.onAdjustMapping({ ...activeMapping, transform: { ...activeMapping.transform, offsetMm: [0,0,0], rotationDeg: [0,0,0], scale: 1 }, updatedAt: Date.now() }); }}>Reset</button>
             </div>
           </div>
         ) : <div className="px-3 py-1 text-[11px] text-slate-400">Assign a STEP first, then reposition here.</div>}

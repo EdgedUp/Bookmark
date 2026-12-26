@@ -54,8 +54,12 @@ export function BoardDiffPanel({
   const activeRaster = report?.layerRasters[selectedLayerIdx] ?? null;
 
   const handleFile = async (file: File) => {
-    const xml = await file.text();
-    onRunDiffWithXml(file.name.replace(/\.(xml|cvg)$/i, ''), xml);
+    try {
+      const xml = await file.text();
+      onRunDiffWithXml(file.name.replace(/\.(xml|cvg)$/i, ''), xml);
+    } catch (err) {
+      onToast(`Failed to read Rev B file: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   const handleExportCsv = () => {
@@ -286,6 +290,29 @@ export function BoardDiffPanel({
                     {n.removedPins.length > 0 && (
                       <div className="text-rose-300">− {n.removedPins.join(', ')}</div>
                     )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {report.stackupDeltas.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Stackup Deltas ({report.stackupDeltas.length})
+                </div>
+                {report.stackupDeltas.map((s) => (
+                  <div
+                    key={`${s.status}:${s.layerName}`}
+                    className={`flex items-start justify-between gap-2 rounded border px-2 py-1 text-[10px] ${
+                      s.status === 'added'
+                        ? 'border-emerald-700/50 bg-emerald-950/20 text-emerald-200'
+                        : s.status === 'removed'
+                          ? 'border-rose-700/50 bg-rose-950/20 text-rose-200'
+                          : 'border-amber-700/50 bg-amber-950/20 text-amber-200'
+                    }`}
+                  >
+                    <span className="font-mono font-semibold">{s.layerName}</span>
+                    <span className="truncate text-slate-200">{s.detail}</span>
                   </div>
                 ))}
               </div>

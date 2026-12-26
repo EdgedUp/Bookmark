@@ -952,7 +952,7 @@ export function ingestAutoFindings(
     if (seen.has(fp)) { duplicates += 1; continue; }
     seen.add(fp);
     queue.push({
-      id: reviewUid('auto'),
+      id: str(input.id).trim() || reviewUid('auto'),
       fingerprint: fp,
       source: str(input.source).trim(),
       severity: normalizeSeverity(input.severity),
@@ -1096,7 +1096,7 @@ export function addEcoChanges(
     if (seen.has(fp)) { duplicates += 1; continue; }
     seen.add(fp);
     changes.push({
-      id: reviewUid('eco-change'),
+      id: str(input.id).trim() || reviewUid('eco-change'),
       fingerprint: fp,
       ...draft,
       description: str(input.description).trim(),
@@ -1559,7 +1559,37 @@ export function verifyFrozenSnapshot(session: ReviewSession): {
   }
   return {
     frozen: true, matches: null,
-    note: `Frozen with ${session.frozen.algorithm}; re-freeze or verify externally (sync check unavailable).`,
+    note: `Frozen with ${session.frozen.algorithm}; checking SHA-256 asynchronously…`,
+  };
+}
+
+/** Verify both FNV-1a-64 and WebCrypto SHA-256 frozen snapshots. */
+export async function verifyFrozenSnapshotAsync(session: ReviewSession): Promise<{
+  frozen: boolean;
+  matches: boolean | null;
+  note: string;
+}> {
+  if (!session.frozen) return { frozen: false, matches: null, note: 'No frozen snapshot.' };
+  if (session.frozen.algorithm.startsWith('FNV')) return verifyFrozenSnapshot(session);
+  if (session.frozen.algorithm === 'SHA-256') {
+    try {
+      const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;
+      if (subtle && typeof TextEncoder !== 'undefined') {
+        const digest = await subtle.digest('SHA-256', new TextEncoder().encode(snapshotPayload(session)));
+        const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const matches = hash === session.frozen.hash;
+        return {
+          frozen: true, matches,
+          note: matches ? 'Content matches frozen SHA-256 digest.' : 'Content has changed since freeze (SHA-256 mismatch).',
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return {
+    frozen: true, matches: null,
+    note: `Frozen with ${session.frozen.algorithm}; WebCrypto unavailable to verify.`,
   };
 }
 
@@ -2014,13 +2044,28 @@ export function mergeReviewSessions(
     }
   }
 
-  // RID collisions between different findings: re-sequence the later one.
+  // RID collisions between different findings: re-sequence using a live set so multiple collisions stay unique.
   const ridOwner = new Map<string, string>();
+  const usedRids = new Set(findings.map((f) => f.rid));
+  let maxRidNum = 0;
+  for (const rid of usedRids) {
+    const m = /^RID-(\d+)$/i.exec(rid);
+    if (m) maxRidNum = Math.max(maxRidNum, Number(m[1]));
+  }
+  const allocRid = (): string => {
+    let candidate = '';
+    do {
+      maxRidNum += 1;
+      candidate = `RID-${String(maxRidNum).padStart(3, '0')}`;
+    } while (usedRids.has(candidate));
+    usedRids.add(candidate);
+    return candidate;
+  };
   findings = findings.map((f) => {
     const owner = ridOwner.get(f.rid);
     if (!owner) { ridOwner.set(f.rid, f.id); return f; }
     if (owner === f.id) return f;
-    const rid = nextRid(findings);
+    const rid = allocRid();
     const renamed = { ...f, rid };
     ridOwner.set(rid, f.id);
     conflicts.push({
@@ -2073,31 +2118,46 @@ export function mergeReviewSessions(
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
-function redactText(text: string, names: readonly string[]): string {
-  let out = text.replace(EMAIL_RE, '[redacted-email]');
-  for (const name of names) {
-    if (name.trim().length >= 3) out = out.split(name.trim()).join('[redacted]');
-  }
-  return out;
+function escapeRegexLiteral(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function redactText(text: string, nameRegex: RegExp | null): string {
+  const withoutEmails = text.replace(EMAIL_RE, '[redacted-email]');
+  return nameRegex ? withoutEmails.replace(nameRegex, '[redacted]') : withoutEmails;
 }
 
 /** Strip people-identifying fields (names, assignees, authors, emails). */
 export function redactSession(session: ReviewSession): ReviewSession {
   const names = new Set<string>();
-  const collect = (n: string) => { if (n.trim()) names.add(n.trim()); };
+  const collect = (n: string) => { const trimmed = n.trim(); if (trimmed.length >= 3) names.add(trimmed); };
   collect(session.metadata.reviewer);
-  session.findings.forEach((f) => { collect(f.assignee); collect(f.createdBy); f.thread.forEach((c) => collect(c.author)); });
+  session.findings.forEach((f) => {
+    collect(f.assignee);
+    collect(f.createdBy);
+    f.thread.forEach((c) => collect(c.author));
+    f.attachments.forEach((a) => collect(a.addedBy));
+    f.audit.forEach((a) => collect(a.actor));
+  });
+  session.autoQueue.forEach((q) => { collect(q.suggestedAssignee); collect(q.decidedBy); });
+  session.eco.redlines.forEach((r) => collect(r.author));
   session.approvals.forEach((a) => collect(a.name));
   session.checklist.forEach((c) => collect(c.owner));
-  const nameList = [...names];
+  if (session.frozen) collect(session.frozen.by);
+  session.activity.forEach((a) => collect(a.actor));
+  const sortedNames = [...names].sort((a, b) => b.length - a.length);
+  const nameRegex = sortedNames.length
+    ? new RegExp(`(?<![A-Za-z0-9_])(?:${sortedNames.map(escapeRegexLiteral).join('|')})(?![A-Za-z0-9_])`, 'gi')
+    : null;
   const person = (n: string) => (n.trim() ? '[redacted]' : '');
-  const text = (t: string) => redactText(t, nameList);
+  const text = (t: string) => redactText(t, nameRegex);
   return {
     ...session,
     metadata: { ...session.metadata, reviewer: person(session.metadata.reviewer), purpose: text(session.metadata.purpose) },
     checklist: session.checklist.map((c) => ({ ...c, owner: person(c.owner), comment: text(c.comment) })),
     findings: session.findings.map((f) => ({
       ...f,
+      title: text(f.title),
       description: text(f.description), assignee: person(f.assignee),
       createdBy: person(f.createdBy), waiverReason: text(f.waiverReason),
       resolution: text(f.resolution),
@@ -2106,12 +2166,14 @@ export function redactSession(session: ReviewSession): ReviewSession {
       audit: f.audit.map((a) => ({ ...a, actor: person(a.actor), detail: text(a.detail) })),
     })),
     autoQueue: session.autoQueue.map((q) => ({
-      ...q, suggestedAssignee: person(q.suggestedAssignee),
+      ...q, title: text(q.title), description: text(q.description),
+      suggestedAssignee: person(q.suggestedAssignee),
       decidedBy: person(q.decidedBy), dismissReason: text(q.dismissReason),
     })),
     eco: {
-      ...session.eco, reason: text(session.eco.reason),
-      redlines: session.eco.redlines.map((r) => ({ ...r, author: person(r.author) })),
+      ...session.eco, title: text(session.eco.title), reason: text(session.eco.reason),
+      changes: session.eco.changes.map((c) => ({ ...c, title: text(c.title), description: text(c.description) })),
+      redlines: session.eco.redlines.map((r) => ({ ...r, targetLabel: text(r.targetLabel), instruction: text(r.instruction), author: person(r.author) })),
     },
     approvals: session.approvals.map((a) => ({
       ...a, name: person(a.name), comment: text(a.comment), conditions: text(a.conditions),

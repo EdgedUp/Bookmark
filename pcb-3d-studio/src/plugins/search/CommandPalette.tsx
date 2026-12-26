@@ -30,13 +30,14 @@ export function CommandPalette({
   const [kindFilter, setKindFilter] = useState<CommandEntry['kind'] | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActiveIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
+    if (!open) return;
+    setQuery('');
+    setActiveIndex(0);
+    const id = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(id);
   }, [open]);
 
   const isSuperMode = query.trim().startsWith('>');
@@ -51,6 +52,11 @@ export function CommandPalette({
   useEffect(() => {
     setActiveIndex(0);
   }, [query, kindFilter]);
+
+  useEffect(() => {
+    if (!open) return;
+    itemRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex, open]);
 
   if (!open) return null;
 
@@ -157,6 +163,7 @@ export function CommandPalette({
           {results.map((entry, idx) => (
             <li key={entry.id}>
               <button
+                ref={(node) => { itemRefs.current[idx] = node; }}
                 type="button"
                 data-command-item={entry.id}
                 onMouseEnter={() => setActiveIndex(idx)}

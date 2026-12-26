@@ -223,7 +223,7 @@ function computeWorldMatrices(json: GltfJson): Mat4[] {
 
   const visit = (index: number, parent: Mat4) => {
     const node = nodes[index];
-    if (!node) return;
+    if (!node || visited[index]) return;
     visited[index] = 1;
     const world = multiplyMat4(parent, nodeLocalMat4(node));
     worlds[index] = world;
@@ -281,6 +281,7 @@ function readScalarAt(view: DataView, byteOffset: number, componentType: number)
 
 function readUintColumn(
   bin: ArrayBuffer,
+  binOffset: number,
   bufferViews: GltfBufferView[],
   table: StructPropertyTable | undefined,
   propName: string,
@@ -289,7 +290,7 @@ function readUintColumn(
   if (!prop || !table) return null;
   const bv = bufferViews[prop.values];
   if (!bv) return null;
-  const offset = bv.byteOffset ?? 0;
+  const offset = binOffset + (bv.byteOffset ?? 0);
   const view = new DataView(bin, offset, bv.byteLength);
   const out = new Uint32Array(table.count);
   for (let i = 0; i < table.count; i++) {
@@ -300,6 +301,7 @@ function readUintColumn(
 
 function readStringColumn(
   bin: ArrayBuffer,
+  binOffset: number,
   bufferViews: GltfBufferView[],
   table: StructPropertyTable | undefined,
   propName: string,
@@ -309,8 +311,8 @@ function readStringColumn(
   const dataBv = bufferViews[prop.values];
   const offBv = bufferViews[prop.stringOffsets];
   if (!dataBv || !offBv) return null;
-  const bytes = new Uint8Array(bin, dataBv.byteOffset ?? 0, dataBv.byteLength);
-  const offView = new DataView(bin, offBv.byteOffset ?? 0, offBv.byteLength);
+  const bytes = new Uint8Array(bin, binOffset + (dataBv.byteOffset ?? 0), dataBv.byteLength);
+  const offView = new DataView(bin, binOffset + (offBv.byteOffset ?? 0), offBv.byteLength);
   const offType = prop.stringOffsetType ?? 'UINT32';
   const readOff = (i: number): number => {
     if (offType === 'UINT16') return offView.getUint16(i * 2, true);
@@ -330,12 +332,19 @@ function featureIdString(layerId: string, source: number, instanceId: string | n
   return `feat/${scope}${layerId.slice('layer/'.length)}/${source}`;
 }
 
-function collectNodeIndices(nodes: GltfNode[], rootIndex: number, out: number[] = []): number[] {
+function collectNodeIndices(
+  nodes: GltfNode[],
+  rootIndex: number,
+  out: number[] = [],
+  seen: Set<number> = new Set(),
+): number[] {
+  if (seen.has(rootIndex)) return out;
   const node = nodes[rootIndex];
   if (!node) return out;
+  seen.add(rootIndex);
   out.push(rootIndex);
   for (const child of node.children ?? []) {
-    collectNodeIndices(nodes, child, out);
+    collectNodeIndices(nodes, child, out, seen);
   }
   return out;
 }
@@ -356,7 +365,8 @@ export function buildGeometryIndexFromGlb(glb: ArrayBuffer): GeometryIndex {
 
   let offset = 12;
   let jsonBytes: Uint8Array | null = null;
-  let binSlice: ArrayBuffer | null = null;
+  let binOffset = -1;
+  let binLength = 0;
   while (offset + 8 <= glb.byteLength) {
     const chunkLen = header.getUint32(offset, true);
     const chunkType = header.getUint32(offset + 4, true);
@@ -365,11 +375,12 @@ export function buildGeometryIndexFromGlb(glb: ArrayBuffer): GeometryIndex {
     if (chunkType === CHUNK_JSON) {
       jsonBytes = new Uint8Array(glb, start, end - start);
     } else if (chunkType === CHUNK_BIN) {
-      binSlice = glb.slice(start, end);
+      binOffset = start;
+      binLength = end - start;
     }
     offset = start + chunkLen;
   }
-  if (!jsonBytes || !binSlice) return emptyResult;
+  if (!jsonBytes || binOffset < 0) return emptyResult;
 
   const json = JSON.parse(new TextDecoder().decode(jsonBytes)) as GltfJson;
   const board = json.extensions?.BOARDUI_board;
@@ -382,16 +393,16 @@ export function buildGeometryIndexFromGlb(glb: ArrayBuffer): GeometryIndex {
   const bufferViews = json.bufferViews ?? [];
   const tables = metadata.propertyTables ?? [];
   const worlds = computeWorldMatrices(json);
-  const binView = new DataView(binSlice);
+  const binView = new DataView(glb, binOffset, binLength);
 
   const compTable = board.tables?.components !== undefined ? tables[board.tables.components] : undefined;
   const pinTable = board.tables?.pins !== undefined ? tables[board.tables.pins] : undefined;
   const instTable = board.tables?.instances !== undefined ? tables[board.tables.instances] : undefined;
 
-  const compIds = readStringColumn(binSlice, bufferViews, compTable, 'id') ?? [];
-  const compNodes = readUintColumn(binSlice, bufferViews, compTable, 'node');
-  const pinIds = readStringColumn(binSlice, bufferViews, pinTable, 'id') ?? [];
-  const instIds = readStringColumn(binSlice, bufferViews, instTable, 'id') ?? [];
+  const compIds = readStringColumn(glb, binOffset, bufferViews, compTable, 'id') ?? [];
+  const compNodes = readUintColumn(glb, binOffset, bufferViews, compTable, 'node');
+  const pinIds = readStringColumn(glb, binOffset, bufferViews, pinTable, 'id') ?? [];
+  const instIds = readStringColumn(glb, binOffset, bufferViews, instTable, 'id') ?? [];
 
   const boxes = new Map<string, GeometryBox>();
   const ensureBox = (id: string): GeometryBox => {
@@ -409,10 +420,10 @@ export function buildGeometryIndexFromGlb(glb: ArrayBuffer): GeometryIndex {
   const allLayers: GltfBoardLayer[] = [...(board.layers ?? []), ...(board.drills ?? [])];
   for (const layer of allLayers) {
     const fTable = layer.featureTable !== undefined ? tables[layer.featureTable] : undefined;
-    const sources = readUintColumn(binSlice, bufferViews, fTable, 'source');
-    const fPins = readUintColumn(binSlice, bufferViews, fTable, 'pin');
-    const fComps = readUintColumn(binSlice, bufferViews, fTable, 'component');
-    const fInsts = readUintColumn(binSlice, bufferViews, fTable, 'instance');
+    const sources = readUintColumn(glb, binOffset, bufferViews, fTable, 'source');
+    const fPins = readUintColumn(glb, binOffset, bufferViews, fTable, 'pin');
+    const fComps = readUintColumn(glb, binOffset, bufferViews, fTable, 'component');
+    const fInsts = readUintColumn(glb, binOffset, bufferViews, fTable, 'instance');
 
     const layerBox = emptyBox();
     const layerNodes = collectNodeIndices(nodes, layer.node);

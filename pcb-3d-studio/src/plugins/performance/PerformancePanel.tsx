@@ -118,11 +118,27 @@ export function PerformancePanel({ componentCount, specs, qualityPreset, timings
     let raf = 0;
     let last = performance.now();
     let lastFrame = last;
-    const tick = (now: number) => {
-      framesRef.current++;
-      trackerRef.current.push(now - lastFrame);
+    const resetClock = () => {
+      const now = performance.now();
+      last = now;
       lastFrame = now;
-      if (now - last >= 1000) {
+      framesRef.current = 0;
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) resetClock();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const tick = (now: number) => {
+      const dt = now - lastFrame;
+      lastFrame = now;
+      if (dt > 0 && dt <= 250) {
+        framesRef.current++;
+        trackerRef.current.push(dt);
+      } else if (dt > 250) {
+        framesRef.current = 0;
+        last = now;
+      }
+      if (now - last >= 1000 && framesRef.current > 0) {
         const measuredFps = Math.round((framesRef.current * 1000) / (now - last));
         setFps(measuredFps);
         const summary = trackerRef.current.summary();
@@ -139,7 +155,10 @@ export function PerformancePanel({ componentCount, specs, qualityPreset, timings
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   const runBenchmark = (count: number) => {

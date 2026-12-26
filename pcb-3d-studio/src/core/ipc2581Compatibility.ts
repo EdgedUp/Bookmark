@@ -64,7 +64,9 @@ function parseAttrs(tagText: string): Attr[] {
   let match: RegExpExecArray | null;
   while ((match = ATTR_PATTERN.exec(tagText)) !== null) {
     const value = match[3];
-    const valueStart = match.index + match[0].lastIndexOf(value);
+    const eqIdx = match[0].indexOf('=');
+    const qIdx = match[0].indexOf(match[2], eqIdx + 1);
+    const valueStart = match.index + qIdx + 1;
     attrs.push({
       name: match[1],
       value: decodeXmlEntities(value),
@@ -160,7 +162,7 @@ function replaceAttrValuePreservingLength(tagText: string, attr: Attr, value: st
  */
 export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins?: boolean }
 
-const UNIT_MM: Record<string, number> = { MM: 1, INCH: 25.4, MIL: 0.0254, CM: 10, M: 1000 };
+const UNIT_MM: Record<string, number> = { MM: 1, MILLIMETER: 1, INCH: 25.4, MIL: 0.0254, MICRON: 0.001, UM: 0.001, CM: 10, M: 1000 };
 function unitMm(u: string | undefined, fallback: number): number {
   return UNIT_MM[(u || '').toUpperCase()] ?? fallback;
 }
@@ -200,11 +202,13 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     const section = xml.slice(sectionStart, sectionEnd);
     if (!section.includes('<Pad')) continue;
     const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string, offset: number, full: string) => {
-      const loc = /<Location\b[^>]*\bx\s*=\s*"([\d.eE+-]+)"[^>]*\by\s*=\s*"([\d.eE+-]+)"/i.exec(inner)
-        || /<Location\b[^>]*\by\s*=\s*"([\d.eE+-]+)"[^>]*\bx\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
+      const locXY = /<Location\b[^>]*\bx\s*=\s*"([\d.eE+-]+)"[^>]*\by\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
+      const locYX = locXY ? null : /<Location\b[^>]*\by\s*=\s*"([\d.eE+-]+)"[^>]*\bx\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
+      const x = locXY ? locXY[1] : locYX?.[2];
+      const y = locXY ? locXY[2] : locYX?.[1];
       const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*"([^"]+)"/i.exec(inner)?.[1];
       const dia = prim ? primDia.get(prim) : undefined;
-      if (!loc || !dia) return whole;
+      if (!x || !y || !dia) return whole;
       count += 1;
       // Plating from enclosing Set: .drill="non_plated" / .tooling_hole
       // marks NPTH; .drill="via" (or unknown) stays plated.
@@ -216,7 +220,7 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
       if (isNonPlated) nonPlated += 1; else plated += 1;
       // plusTol/minusTol are required by the converter reader; omitting
       // them fails the whole conversion.
-      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${loc[1]}" y="${loc[2]}"/>`;
+      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${x}" y="${y}"/>`;
       const newlines = (whole.match(/\n/g) || []).length;
       return hole + '\n'.repeat(newlines);
     });

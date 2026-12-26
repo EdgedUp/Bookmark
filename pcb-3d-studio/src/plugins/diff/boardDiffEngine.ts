@@ -195,15 +195,18 @@ export function computeBoardDiff(
       const dx = (b.x - cB.x) - (a.x - cA.x);
       const dy = (b.y - cB.y) - (a.y - cA.y);
       const moved = Math.hypot(dx, dy) > 0.05;
+      const signedRot = ((((b.rotationDeg - a.rotationDeg) % 360) + 540) % 360) - 180;
+      const rotChanged = Math.abs(signedRot) > 0.5;
       const partChanged = a.part !== b.part;
       const pkgChanged = a.packageRef !== b.packageRef;
       const sideChanged = a.side !== b.side;
-      if (moved || partChanged || pkgChanged || sideChanged) {
+      if (moved || rotChanged || partChanged || pkgChanged || sideChanged) {
         const notes: string[] = [];
         if (partChanged) notes.push(`part: ${a.part || '—'} → ${b.part || '—'}`);
         if (pkgChanged) notes.push(`pkg: ${a.packageRef || '—'} → ${b.packageRef || '—'}`);
         if (sideChanged) notes.push(`side: ${a.side} → ${b.side}`);
         if (moved) notes.push(`moved (${dx.toFixed(2)}, ${dy.toFixed(2)}) mm`);
+        if (rotChanged) notes.push(`rot: ${a.rotationDeg.toFixed(1)}° → ${b.rotationDeg.toFixed(1)}°`);
         bomDeltas.push({
           status: 'modified',
           refDes: b.refDes,
@@ -285,7 +288,12 @@ export function computeBoardDiff(
     sharedBounds.maxY = 5;
   }
 
-  const layersToDiff = [...new Set([...revAGeom.conductorLayers, ...revBGeom.conductorLayers])].slice(0, 6);
+  const layersByLower = new Map<string, string>();
+  for (const name of [...revAGeom.conductorLayers, ...revBGeom.conductorLayers]) {
+    const key = name.toLowerCase();
+    if (!layersByLower.has(key)) layersByLower.set(key, name);
+  }
+  const layersToDiff = [...layersByLower.values()];
   const size = Math.max(64, Math.min(512, rasterSize));
   const layerRasters: LayerRasterDiff[] = [];
   let totalAddedPixels = 0;

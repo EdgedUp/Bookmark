@@ -87,16 +87,32 @@ function wrapText(text: string, maxW: number, size: number, bold = false): strin
 /* ------------------------------------------------------- base64 / images */
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_LUT = (() => {
+  const lut = new Int8Array(128).fill(-1);
+  for (let i = 0; i < B64.length; i++) lut[B64.charCodeAt(i)] = i;
+  return lut;
+})();
 function base64Decode(b64: string): Uint8Array {
   const clean = b64.replace(/[^A-Za-z0-9+/=]/g, '');
-  const out: number[] = [];
-  let buf = 0; let bits = 0;
-  for (const ch of clean) {
-    if (ch === '=') break;
-    buf = (buf << 6) | B64.indexOf(ch); bits += 6;
-    if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 0xff); }
+  const len = clean.length;
+  const maxBytes = Math.floor((len * 3) / 4);
+  const out = new Uint8Array(maxBytes);
+  let pos = 0;
+  let buf = 0;
+  let bits = 0;
+  for (let i = 0; i < len; i++) {
+    const code = clean.charCodeAt(i);
+    if (code === 61 /* '=' */) break;
+    const val = code < 128 ? B64_LUT[code] : -1;
+    if (val < 0) continue;
+    buf = (buf << 6) | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[pos++] = (buf >> bits) & 0xff;
+    }
   }
-  return new Uint8Array(out);
+  return pos === out.length ? out : out.subarray(0, pos);
 }
 export interface DecodedImage { mime: 'image/png' | 'image/jpeg'; ext: 'png' | 'jpg'; bytes: Uint8Array; width: number; height: number; components: number; }
 function parseImageDims(mime: string, b: Uint8Array): { width: number; height: number; components: number } {
@@ -121,15 +137,24 @@ function parseImageDims(mime: string, b: Uint8Array): { width: number; height: n
   }
   return { width: 0, height: 0, components: 3 };
 }
+let activeDecodeCache: Map<string, DecodedImage | null> | null = null;
 function decodeDataUrl(dataUrl: string | undefined): DecodedImage | null {
   if (!dataUrl) return null;
+  if (activeDecodeCache && activeDecodeCache.has(dataUrl)) {
+    return activeDecodeCache.get(dataUrl) ?? null;
+  }
   const m = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim());
-  if (!m) return null;
-  const mime = m[1] === 'png' ? 'image/png' : 'image/jpeg';
-  const bytes = base64Decode(m[2]);
-  if (!bytes.length) return null;
-  const dims = parseImageDims(mime, bytes);
-  return { mime, ext: mime === 'image/png' ? 'png' : 'jpg', bytes, ...dims };
+  let result: DecodedImage | null = null;
+  if (m) {
+    const mime = m[1] === 'png' ? 'image/png' : 'image/jpeg';
+    const bytes = base64Decode(m[2]);
+    if (bytes.length) {
+      const dims = parseImageDims(mime, bytes);
+      result = { mime, ext: mime === 'image/png' ? 'png' : 'jpg', bytes, ...dims };
+    }
+  }
+  if (activeDecodeCache) activeDecodeCache.set(dataUrl, result);
+  return result;
 }
 function isSafeImageDataUrl(s: string | undefined): s is string {
   return !!s && /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$/.test(s.trim());
@@ -630,7 +655,7 @@ function themeXml(theme: DeckTheme): string {
   const bgFillLst = '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>';
   return XML_DECL + `<a:theme ${P_NS} name="${escapeXml(theme.label)}"><a:themeElements>`
     + `<a:clrScheme name="Deck">${clr('dk1', theme.ink)}${clr('lt1', theme.bg)}${clr('dk2', theme.panel)}${clr('lt2', theme.muted)}${clr('accent1', theme.accent)}${clr('accent2', theme.accent2)}${clr('accent3', theme.good)}${clr('accent4', theme.warn)}${clr('accent5', theme.danger)}${clr('accent6', theme.line)}<a:hlink><a:srgbClr val="${hexNoHash(theme.accent)}"/></a:hlink><a:folHlink><a:srgbClr val="${hexNoHash(theme.muted)}"/></a:folHlink></a:clrScheme>`
-    + `<a:fontScheme name="Deck"><a:majorFont><a:latin typeface="${escapeXml(firstFont(theme.titleFont))}"/></a:majorFont><a:minorFont><a:latin typeface="${escapeXml(firstFont(theme.bodyFont))}"/></a:minorFont></a:fontScheme>`
+    + `<a:fontScheme name="Deck"><a:majorFont><a:latin typeface="${escapeXml(firstFont(theme.titleFont))}"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="${escapeXml(firstFont(theme.bodyFont))}"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>`
     + `<a:fmtScheme name="Deck">${fillLst}${lnLst}${effectLst}${bgFillLst}</a:fmtScheme>`
     + '</a:themeElements></a:theme>';
 }
@@ -665,6 +690,9 @@ function notesSlideXml(slide: Slide, theme: DeckTheme): string {
 
 /** Native PowerPoint deck: stored-ZIP OOXML, editable text shapes, speaker notes. */
 export function deckToPptx(deck: Deck): Uint8Array {
+  const prevCache = activeDecodeCache;
+  activeDecodeCache = new Map();
+  try {
   const theme = deck.theme;
   const slides = deck.slides.length ? deck.slides : [{ id: 'empty', section: 'title', kicker: '', title: deck.title || 'Presentation', elements: [], notes: '' }];
   // Media dedupe by data URL.
@@ -713,7 +741,7 @@ export function deckToPptx(deck: Deck): Uint8Array {
     + '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
     + '<p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst>'
     + `<p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 4}"/>`).join('')}</p:sldIdLst>`
-    + `<p:sldSz cx="${emu(PAGE_W)}" cy="${emu(PAGE_H)}" type="screen16x9"/><p:notesSz cx="${emu(576)}" cy="${emu(720)}"/>`
+    + `<p:sldSz cx="${emu(PAGE_W)}" cy="${emu(PAGE_H)}"/><p:notesSz cx="${emu(576)}" cy="${emu(720)}"/>`
     + '</p:presentation>';
 
   const overrides: string[] = [
@@ -780,6 +808,9 @@ export function deckToPptx(deck: Deck): Uint8Array {
   });
   for (const m of media.values()) entries.push({ name: `ppt/${m.name}`, data: m.img.bytes });
   return zipStore(entries, deck.dateIso);
+  } finally {
+    activeDecodeCache = prevCache;
+  }
 }
 
 /* ------------------------------------------------------------------- PDF */
@@ -832,6 +863,9 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number):
 
 /** Print-ready PDF 1.4: vector text/shapes, JPEG images embedded as-is. */
 export function deckToPdf(deck: Deck): Uint8Array {
+  const prevCache = activeDecodeCache;
+  activeDecodeCache = new Map();
+  try {
   const theme = deck.theme;
   const slides = deck.slides.length ? deck.slides : [{ id: 'empty', section: 'title', kicker: '', title: deck.title || 'Presentation', elements: [], notes: '' }];
   // Collect JPEG images (PNG is placeholdered in PDF; UI supplies JPEG captures).
@@ -956,17 +990,38 @@ export function deckToPdf(deck: Deck): Uint8Array {
   let pos = 0;
   for (const c of chunks) { out.set(c, pos); pos += c.length; }
   return out;
+  } finally {
+    activeDecodeCache = prevCache;
+  }
 }
 
 /* ------------------------------------------------------------------ HTML */
 
-/** Defensive SVG cleanup: drop scripts, handlers, foreign content, js: links. */
+/** Defensive SVG cleanup: drop scripts, handlers, foreign/active content, dangerous links. */
 export function sanitizeSvg(svg: string): string {
   let s = String(svg ?? '');
-  s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|link|meta|base|form)\b[\s\S]*?(?:<\/\s*\1\s*>|\/>)/gi, '');
-  s = s.replace(/<\s*\/?\s*(script|foreignObject|iframe|object|embed|link|meta|base|form)\b[^>]*>/gi, '');
-  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  s = s.replace(/\s(?:href|xlink:href)\s*=\s*("|')\s*(?:javascript|data:text\/html)[\s\S]*?\1/gi, '');
+  const dropTags = '(?:script|foreignObject|iframe|object|embed|link|meta|base|form|style|use|image|animate|animateTransform|animateMotion|set)';
+  let prev = '';
+  // Repeat to prevent nested tag reconstruction (e.g. <scr<script>ipt>).
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(new RegExp(`<\\s*${dropTags}\\b[\\s\\S]*?(?:<\\/\\s*${dropTags}\\s*>|\\/>)`, 'gi'), '');
+    s = s.replace(new RegExp(`<\\s*\\/?\\s*${dropTags}\\b[^>]*>`, 'gi'), '');
+  }
+  // Remove event handler attributes even after /, ", ', or whitespace.
+  s = s.replace(/([\s/"'])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1');
+  // Remove dangerous href / xlink:href / formaction / values / to / from URLs (quoted or unquoted, incl. entity-encoded).
+  const decodeMini = (v: string) =>
+    v.replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/&#(\d+);?/g, (_, d: string) => String.fromCharCode(parseInt(d, 10)))
+      .replace(/[\s\u0000-\u001f]+/g, '')
+      .toLowerCase();
+  s = s.replace(/([\s/"'])(?:xlink:)?(?:href|src|action|formaction|values|attributeName)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, lead: string, dq?: string, sq?: string, uq?: string) => {
+    const val = decodeMini(dq ?? sq ?? uq ?? '');
+    if (/^(?:javascript|vbscript|data:text\/html|data:image\/svg\+xml|data:application\/xhtml)/.test(val)) return lead;
+    if (/^(?:https?:)?\/\//.test(val)) return lead;
+    return m;
+  });
   s = s.replace(/url\(\s*['"]?\s*(?:https?:)?\/\//gi, 'url(');
   // Keep only the <svg>…</svg> fragment if wrapped in other markup.
   const start = s.search(/<svg\b/i);
@@ -1066,7 +1121,7 @@ tr:nth-child(even) td{background:var(--panel)}
 th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
 .visual{margin:0;text-align:center;flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .visual img{width:min(100%,1080px);height:auto;max-height:56vh;object-fit:contain;background:var(--panel);border:1px solid var(--line);border-radius:10px}.visual svg{background:var(--panel);border:1px solid var(--line);border-radius:10px}
-.visual svg{width:min(100%,1080px);height:auto;max-height:56vh}.cols .visual svg,.cols .visual img{max-height:34vh}.visual figcaption{color:var(--muted);font-style:italic;margin-top:.5em;font-size:.9em}
+.visual svg{width:min(100%,1080px);height:auto;max-height:56vh}.columns .visual svg,.columns .visual img{max-height:34vh}.visual figcaption{color:var(--muted);font-style:italic;margin-top:.5em;font-size:.9em}
 .placeholder{background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:2.5em;color:var(--muted)}
 .bars-title{font-weight:700;margin-bottom:.5em}
 .bar-row{display:grid;grid-template-columns:minmax(110px,24%) 1fr 92px;gap:.7em;align-items:center;margin:.32em 0}
@@ -1091,7 +1146,8 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
 .notes p{margin:0;line-height:1.5;white-space:pre-wrap}
 #hint{position:absolute;bottom:1.4%;left:1.6%;color:var(--muted);font-size:11px;z-index:6}
 @media print{
- html,body{background:#fff}#deck{width:100%;height:auto;overflow:visible}
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ html,body{background:var(--bg)}#deck{width:100%;height:auto;overflow:visible}
  .slide{position:relative;display:flex!important;height:100vh;page-break-after:always;break-after:page}
  .notes{display:block!important;position:relative;left:auto;right:auto;bottom:auto;max-height:none;margin-top:1em;box-shadow:none}
  #progress,#counter,.nav-zone,#hint{display:none!important}
@@ -1116,6 +1172,7 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
  }
  function next(){show(idx+1);} function prev(){show(idx-1);}
  document.addEventListener('keydown',function(e){
+   if(e.ctrlKey||e.metaKey||e.altKey){return;}
    var k=e.key;
    if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' '){e.preventDefault();next();}
    else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'){e.preventDefault();prev();}
@@ -1259,7 +1316,10 @@ export function deckAppendixJson(deck: Deck, data?: unknown): string {
 }
 
 function csvField(s: string): string {
-  const v = cleanText(s);
+  let v = cleanText(s);
+  if (/^[=@\t\r]/.test(v) || /^[+-](?![0-9.])/.test(v)) {
+    v = `'${v}`;
+  }
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 function collectTables(elements: SlideElement[], acc: Array<Extract<SlideElement, { kind: 'table' }>>): void {

@@ -83,10 +83,21 @@ export function copperResistanceOhm(
   return rho * ((lengthMm * 1e-3) / (wM * tM));
 }
 
-export function propagationDelayPs(lengthMm: number, dielectricEr: number): number {
+export function propagationDelayPs(
+  lengthMm: number,
+  dielectricEr: number,
+  internalLayer = false,
+): number {
   if (lengthMm <= 0) return 0;
-  const erEff = effectiveEr(dielectricEr);
+  const erEff = internalLayer ? Math.max(1, dielectricEr) : effectiveEr(dielectricEr);
   return (lengthMm * Math.sqrt(erEff)) / C_MM_PER_PS;
+}
+
+function isInternalLayer(layerName: string, geometry: IpcBoardGeometry | null): boolean {
+  const side = geometry?.layerSides?.[layerName];
+  if (side) return side.toUpperCase() === 'INTERNAL';
+  return /^(?:in(?:n(?:er)?)?|int(?:ernal)?|l[2-9]|mid|gnd\d*|pwr\d*|plane\d*|sig\d+)/i.test(layerName.trim()) &&
+    !/^(?:f\.|b\.|top|bot|bottom|l1$|front|back)/i.test(layerName.trim());
 }
 
 function resolveLayerCopperOz(
@@ -116,27 +127,32 @@ function resolveBoardEr(stackup: IpcStackupData | null, fallbackEr: number): num
 }
 
 function mstLengthMm(points: ReadonlyArray<[number, number]>): number {
-  if (points.length < 2) return 0;
-  const visited = new Uint8Array(points.length);
-  visited[0] = 1;
+  const n = points.length;
+  if (n < 2) return 0;
+  const visited = new Uint8Array(n);
+  const minDist = new Float64Array(n);
+  minDist.fill(Infinity);
+  minDist[0] = 0;
   let total = 0;
-  for (let step = 1; step < points.length; step++) {
+  for (let step = 0; step < n; step++) {
     let bestIdx = -1;
     let bestDist = Infinity;
-    for (let i = 0; i < points.length; i++) {
-      if (!visited[i]) continue;
-      for (let j = 0; j < points.length; j++) {
-        if (visited[j]) continue;
-        const d = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = j;
-        }
+    for (let i = 0; i < n; i++) {
+      if (!visited[i] && minDist[i] < bestDist) {
+        bestDist = minDist[i];
+        bestIdx = i;
       }
     }
     if (bestIdx < 0) break;
     visited[bestIdx] = 1;
     total += bestDist;
+    const bx = points[bestIdx][0];
+    const by = points[bestIdx][1];
+    for (let j = 0; j < n; j++) {
+      if (visited[j]) continue;
+      const d = Math.hypot(bx - points[j][0], by - points[j][1]);
+      if (d < minDist[j]) minDist[j] = d;
+    }
   }
   return total;
 }
@@ -269,7 +285,7 @@ export function analyzeSignals(
 
   for (const h of g.holes) {
     if (!h.net) continue;
-    const isVia = h.platingStatus.includes('VIA') || h.platingStatus === 'PLATED';
+    const isVia = h.platingStatus.toUpperCase().includes('VIA');
     if (!isVia) continue;
     const matched = netByKey.get(normalizeNetKey(h.net));
     const key = matched ? matched.id : `net/${h.net}`;
@@ -314,7 +330,7 @@ export function analyzeSignals(
       for (const [layerName, agg] of layerMap.entries()) {
         const avgW = agg.len > 0 ? agg.widthSum / agg.len : 0.2;
         const oz = resolveLayerCopperOz(layerName, stackup, options.defaultCopperOz);
-        const delayPs = propagationDelayPs(agg.len, er);
+        const delayPs = propagationDelayPs(agg.len, er, isInternalLayer(layerName, g));
         perLayer.push({
           layerName,
           lengthMm: agg.len,

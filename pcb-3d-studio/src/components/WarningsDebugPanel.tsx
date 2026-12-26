@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Copy, Download, FileJson, FileSpreadsheet, FileText, Search, X } from 'lucide-react';
 import {
   createLineIndex,
@@ -79,8 +79,17 @@ export function WarningsDebugPanel({
   const [scanned, setScanned] = useState<Record<string, AdditionalOccurrence[]>>({});
   const [scrollTop, setScrollTop] = useState(0);
   const lineIndexRef = useRef<LineIndex | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const idPrefix = variant === 'drawer' ? 'warningsDrawer' : 'warningsEmbedded';
   const viewportHeight = variant === 'drawer' ? 460 : 360;
+
+  useEffect(() => {
+    lineIndexRef.current = null;
+    setScanned({});
+    setExpandedId(null);
+    setScrollTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [bundle, rawXmlText]);
 
   const bundleWithScans = useMemo<ConversionDiagnosticBundle | null>(() => {
     if (!bundle) return null;
@@ -308,6 +317,7 @@ export function WarningsDebugPanel({
       </div>
 
       <div
+        ref={listRef}
         id={`${idPrefix}List`}
         data-virtualized-warning-list
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}

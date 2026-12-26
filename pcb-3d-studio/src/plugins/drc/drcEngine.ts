@@ -166,18 +166,29 @@ export function runDrcChecks(
   config: DrcRuleConfig,
 ): DrcReport {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const violations: DrcViolation[] = [];
+  const errorViolations: DrcViolation[] = [];
+  const warningViolations: DrcViolation[] = [];
   let truncated = false;
   let errorCount = 0;
   let warningCount = 0;
+  let nextId = 1;
 
   const push = (v: Omit<DrcViolation, 'id'>) => {
-    if (v.severity === 'error') errorCount++;
-    else warningCount++;
-    if (violations.length < config.maxViolations) {
-      violations.push({ ...v, id: `drc-${violations.length + 1}` });
+    const id = `drc-${nextId++}`;
+    if (v.severity === 'error') {
+      errorCount++;
+      if (errorViolations.length < config.maxViolations) {
+        errorViolations.push({ ...v, id });
+      } else {
+        truncated = true;
+      }
     } else {
-      truncated = true;
+      warningCount++;
+      if (warningViolations.length < config.maxViolations) {
+        warningViolations.push({ ...v, id });
+      } else {
+        truncated = true;
+      }
     }
   };
 
@@ -238,17 +249,22 @@ export function runDrcChecks(
   // 3. Board-Edge Clearance Check (Traces & Holes vs Profile Polygon)
   if (geometry.profileOutline.length >= 3) {
     const poly = geometry.profileOutline;
+    const segmentToPolygonEdgeDist = (x1: number, y1: number, x2: number, y2: number): number => {
+      let minD = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const d = segmentToSegmentDist(x1, y1, x2, y2, a.x, a.y, b.x, b.y);
+        if (d < minD) minD = d;
+        if (minD === 0) return 0;
+      }
+      return minD;
+    };
     for (const seg of geometry.traces) {
       const midX = (seg.x1 + seg.x2) / 2;
       const midY = (seg.y1 + seg.y2) / 2;
-      const edgeDist =
-        Math.min(
-          pointToPolygonEdgeDist(seg.x1, seg.y1, poly),
-          pointToPolygonEdgeDist(seg.x2, seg.y2, poly),
-          pointToPolygonEdgeDist(midX, midY, poly),
-        ) -
-        seg.widthMm / 2;
-      if (edgeDist >= -0.5 && edgeDist < config.minEdgeClearanceMm - 1e-5) {
+      const edgeDist = segmentToPolygonEdgeDist(seg.x1, seg.y1, seg.x2, seg.y2) - seg.widthMm / 2;
+      if (edgeDist < config.minEdgeClearanceMm - 1e-5) {
         push({
           rule: 'edge-clearance',
           severity: edgeDist < 0.05 ? 'error' : 'warning',
@@ -260,6 +276,23 @@ export function runDrcChecks(
           xMm: midX,
           yMm: midY,
           targetIds: seg.net ? [`net/${seg.net}`] : [],
+        });
+      }
+    }
+    for (const h of geometry.holes) {
+      const holeRadius = Math.max(h.diameterMm, h.padDiameterMm ?? 0) / 2;
+      const edgeDist = pointToPolygonEdgeDist(h.x, h.y, poly) - holeRadius;
+      if (edgeDist < config.minEdgeClearanceMm - 1e-5) {
+        push({
+          rule: 'edge-clearance',
+          severity: edgeDist < 0.05 ? 'error' : 'warning',
+          message: `Hole ${h.name || 'via'} edge clearance ${Math.max(0, edgeDist).toFixed(3)} mm < ${config.minEdgeClearanceMm.toFixed(3)} mm`,
+          measuredMm: Math.max(0, edgeDist),
+          limitMm: config.minEdgeClearanceMm,
+          netName: h.net || undefined,
+          xMm: h.x,
+          yMm: h.y,
+          targetIds: h.net ? [`net/${h.net}`] : [],
         });
       }
     }
@@ -316,17 +349,30 @@ export function runDrcChecks(
   }
 
   // 5. Component Courtyard Overlap Check (same board side)
-  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string }>[] = [];
+  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string; halfX: number; halfY: number }>[] = [];
   const bomByRef = new Map(bomRows.map((b) => [b.refDes.toUpperCase(), b]));
+  const pkgByName = new Map((geometry.packages ?? []).map((p) => [p.name.toUpperCase(), p]));
   for (const c of geometry.components) {
-    const r = 0.6;
+    const pkg = pkgByName.get((c.packageRef || '').toUpperCase());
+    const bounds = pkg?.assemblyBoundsMm ?? pkg?.outlineBoundsMm;
+    let halfX = 0.6;
+    let halfY = 0.6;
+    if (bounds) {
+      const rawHalfX = Math.max(0.1, (bounds.maxX - bounds.minX) / 2);
+      const rawHalfY = Math.max(0.1, (bounds.maxY - bounds.minY) / 2);
+      const rad = (c.rotationDeg * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(rad));
+      const sin = Math.abs(Math.sin(rad));
+      halfX = rawHalfX * cos + rawHalfY * sin;
+      halfY = rawHalfX * sin + rawHalfY * cos;
+    }
     const bom = bomByRef.get(c.refDes.toUpperCase());
     compEntries.push({
-      minX: c.x - r,
-      minY: c.y - r,
-      maxX: c.x + r,
-      maxY: c.y + r,
-      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}` },
+      minX: c.x - halfX,
+      minY: c.y - halfY,
+      maxX: c.x + halfX,
+      maxY: c.y + halfY,
+      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}`, halfX, halfY },
     });
   }
   const compTree = SpatialIndex.bulkLoad(compEntries);
@@ -341,14 +387,17 @@ export function runDrcChecks(
     for (const b of hits) {
       if (b.item.refDes <= a.item.refDes) continue;
       if (a.item.side !== b.item.side) continue;
-      const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
-      if (dist < 0.8 + config.minComponentClearanceMm) {
+      const gapX = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+      const gapY = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+      const gap = Math.hypot(gapX, gapY);
+      if (gap < config.minComponentClearanceMm - 1e-5) {
+        const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
         push({
           rule: 'component-overlap',
-          severity: 'warning',
-          message: `Close component centers: ${a.item.refDes} ↔ ${b.item.refDes} (${dist.toFixed(2)} mm on ${a.item.side})`,
-          measuredMm: dist,
-          limitMm: 0.8 + config.minComponentClearanceMm,
+          severity: gap === 0 ? 'error' : 'warning',
+          message: `Close component courtyards: ${a.item.refDes} ↔ ${b.item.refDes} (gap ${gap.toFixed(2)} mm, centers ${dist.toFixed(2)} mm on ${a.item.side})`,
+          measuredMm: gap,
+          limitMm: config.minComponentClearanceMm,
           xMm: (a.minX + a.maxX + b.minX + b.maxX) / 4,
           yMm: (a.minY + a.maxY + b.minY + b.maxY) / 4,
           targetIds: [a.item.id, b.item.id],
@@ -384,6 +433,10 @@ export function runDrcChecks(
     }
   }
 
+  const violations = [
+    ...errorViolations,
+    ...warningViolations.slice(0, Math.max(0, config.maxViolations - errorViolations.length)),
+  ];
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return {
     checkedTraces: geometry.traces.length,
@@ -392,7 +445,7 @@ export function runDrcChecks(
     checkedNets: nets.length,
     errorCount,
     warningCount,
-    truncated,
+    truncated: truncated || errorViolations.length + warningViolations.length > config.maxViolations,
     elapsedMs: Number((t1 - t0).toFixed(2)),
     violations,
   };

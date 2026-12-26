@@ -20,7 +20,7 @@ import {
   type Slide,
   type SlideElement,
 } from './types';
-import { barChartSvg, densitySvg, graphSvg, outlineSvg, placeholderSvg, stackupSvg } from './visuals';
+import { barChartSvg, densitySvg, graphSvg, outlineSvg, placeholderSvg, rethemeSvg, stackupSvg } from './visuals';
 
 export const AUDIENCE_PRESETS: Record<AudiencePreset, { label: string; sections: string[] }> = {
   'design-review': {
@@ -190,7 +190,7 @@ function sectionTitle(ctx: Ctx): void {
   const d = ctx.data;
   const hero: SlideElement = ctx.images.hero
     ? { kind: 'image', imageKey: 'hero', caption: `${ctx.red.boardLabel} — 3D render` }
-    : { kind: 'svg', svg: outlineSvg(d, ctx.theme, { tallestLabel: d.extremes.tallest ? `${ctx.red.ref(d.extremes.tallest.refDes)} tallest ${fmtMmShort(d.extremes.tallest.heightMm)}` : null }), caption: 'Board outline (3D capture unavailable)' };
+    : { kind: 'svg', svg: outlineSvg(d, ctx.theme, { markerId: 'dim-arrow-title', tallestLabel: d.extremes.tallest ? `${ctx.red.ref(d.extremes.tallest.refDes)} tallest ${fmtMmShort(d.extremes.tallest.heightMm)}` : null }), caption: 'Board outline (3D capture unavailable)' };
   const left: SlideElement[] = [{ kind: 'metrics', metrics: headlineMetrics(ctx) }];
   if (ctx.options.classification.trim()) {
     left.push(callout(ctx, 'warn', ctx.options.classification, 'Handle per the classification marking on every slide. Redaction settings for this deck are listed in the appendix.'));
@@ -273,7 +273,7 @@ function sectionMechanical(ctx: Ctx): void {
   const d = ctx.data;
   addSlide(ctx, 'mechanical', 'Mechanical dimensions', [
     { kind: 'columns',
-      left: [{ kind: 'svg', svg: outlineSvg(d, ctx.theme, { tallestLabel: d.extremes.tallest ? `${ctx.red.ref(d.extremes.tallest.refDes)} tallest ${fmtMmShort(d.extremes.tallest.heightMm)}` : null }), caption: 'Dimensioned outline; green = mounting holes, amber = tallest component' }],
+      left: [{ kind: 'svg', svg: outlineSvg(d, ctx.theme, { markerId: 'dim-arrow-mech', tallestLabel: d.extremes.tallest ? `${ctx.red.ref(d.extremes.tallest.refDes)} tallest ${fmtMmShort(d.extremes.tallest.heightMm)}` : null }), caption: 'Dimensioned outline; green = mounting holes, amber = tallest component' }],
       right: [table(['Dimension', 'Value', 'Provenance'], [
       ['Length (X)', d.lengthMm.display, d.lengthMm.provenance],
       ['Width (Y)', d.widthMm.display, d.widthMm.provenance],
@@ -374,7 +374,8 @@ function sectionLayerGallery(ctx: Ctx): void {
   const individual = copper.slice(0, 8);
   const rest = copper.slice(8);
   for (const layer of individual) {
-    const svg = d.layerArtwork[layer.name] ?? placeholderSvg(layer.name, 'artwork not in file', ctx.theme);
+    const rawSvg = d.layerArtwork[layer.name];
+    const svg = rawSvg ? rethemeSvg(rawSvg, ctx.theme) : placeholderSvg(layer.name, 'artwork not in file', ctx.theme);
     addSlide(ctx, 'layer-gallery', `Layer ${layer.name} (${layer.function}, ${layer.side})`, [
       { kind: 'svg', svg, caption: artworkCaption(svg) },
       { kind: 'metrics', metrics: [
@@ -389,7 +390,8 @@ function sectionLayerGallery(ctx: Ctx): void {
   for (let i = 0; i < rest.length; i += 2) {
     const group = rest.slice(i, i + 2);
     const cell = (layer: PresentationData['layers'][number]): SlideElement[] => {
-      const svg = d.layerArtwork[layer.name] ?? placeholderSvg(layer.name, 'artwork not in file', ctx.theme);
+      const rawSvg = d.layerArtwork[layer.name];
+      const svg = rawSvg ? rethemeSvg(rawSvg, ctx.theme) : placeholderSvg(layer.name, 'artwork not in file', ctx.theme);
       return [
         { kind: 'svg', svg, caption: `${layer.name} · ${artworkCaption(svg)}` },
         { kind: 'metrics', metrics: [
@@ -569,7 +571,10 @@ function sectionConnectivity(ctx: Ctx): void {
   const detail: SlideElement[] = [];
   if (conn.diffPairs.length > 0) {
     detail.push(table(['Differential pair', 'Length Δ (mm)'],
-      conn.diffPairs.slice(0, 12).map((p) => [trunc(ctx.red.text(p.pair), 52), p.lengthDeltaMm !== null ? p.lengthDeltaMm.toFixed(2) : 'not in file'])));
+      conn.diffPairs.slice(0, 12).map((p, i) => [
+        ctx.options.redaction.netNames ? `DIFF-${String(i + 1).padStart(3, '0')}` : trunc(ctx.red.text(p.pair), 52),
+        p.lengthDeltaMm !== null ? p.lengthDeltaMm.toFixed(2) : 'not in file',
+      ])));
   }
   if (conn.buses.length > 0) {
     detail.push(table(['Bus', 'Members', 'Missing indices'],
@@ -784,6 +789,10 @@ export function buildDeck(
     slides: ctx.slides,
     images,
     redaction: options.redaction,
-    provenance: data.provenance,
+    provenance: data.provenance.map((p) => ({
+      ...p,
+      item: red.text(p.item),
+      source: red.text(p.source),
+    })),
   };
 }

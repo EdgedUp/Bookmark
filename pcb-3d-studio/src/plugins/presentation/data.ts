@@ -122,8 +122,7 @@ function inferSide(name: string, hint?: string): string {
 }
 
 const isPlatedHole = (plating: string): boolean => /PLATED|VIA/.test(plating.toUpperCase()) && !/NON/.test(plating.toUpperCase());
-const isViaHole = (plating: string, diameterMm: number): boolean =>
-  plating.toUpperCase().includes('VIA') || (isPlatedHole(plating) && diameterMm <= 0.65);
+const isViaHole = (plating: string): boolean => plating.toUpperCase().includes('VIA');
 
 /* -------------------------------------------------------------------- build */
 
@@ -422,7 +421,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
   /* ---- drills / vias / mounting ---- */
   const holes = geom?.holes ?? [];
   const platedHoles = holes.filter((h) => isPlatedHole(h.platingStatus));
-  const viaHoles = holes.filter((h) => isViaHole(h.platingStatus, h.diameterMm));
+  const viaHoles = holes.filter((h) => isViaHole(h.platingStatus));
   const spanCounts = new Map<string, number>();
   for (const hole of holes) {
     const span = hole.fromLayer && hole.toLayer ? `${hole.fromLayer} → ${hole.toLayer}` : 'through (span not in file)';
@@ -444,7 +443,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     .filter((h) => !isPlatedHole(h.platingStatus) && h.diameterMm >= 2)
     .map((h) => ({ x: h.x, y: h.y, diameterMm: h.diameterMm }));
   note('Drills / vias', holes.length > 0 ? 'parsed' : 'not-in-file', holes.length > 0 ? 0.85 : 0,
-    'IPC hole features; vias = VIA-plated or small plated holes (≤0.65 mm), mounting = non-plated ≥2 mm (heuristic)');
+    'IPC hole features; vias = VIA-plated holes and VIA-usage pads (deduped by net+XY), mounting = non-plated ≥2 mm (heuristic)');
 
   /* ---- nets ---- */
   const netLayerLengths = new Map<string, Map<string, number>>();
@@ -455,19 +454,24 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     if (!byLayer) { byLayer = new Map(); netLayerLengths.set(t.net, byLayer); }
     byLayer.set(t.layerName, (byLayer.get(t.layerName) ?? 0) + t.lengthMm);
   }
+  const viaSeen = new Set<string>();
   for (const hole of viaHoles) {
-    if (hole.net) netViaCounts.set(hole.net, (netViaCounts.get(hole.net) ?? 0) + 1);
+    const net = (hole.net ?? '').trim();
+    const key = `${net}|${hole.x.toFixed(3)}|${hole.y.toFixed(3)}`;
+    if (viaSeen.has(key)) continue;
+    viaSeen.add(key);
+    if (net) netViaCounts.set(net, (netViaCounts.get(net) ?? 0) + 1);
   }
-  // padUsage="VIA" pad exporters: one pad per layer per via, dedupe net+XY.
-  const viaPadSeen = new Set<string>();
+  // padUsage="VIA" pad exporters: one pad per layer per via, dedupe against holes + other layers.
   for (const pad of geom?.pads ?? []) {
     if (!pad.net || (pad.padUsage ?? '').toUpperCase() !== 'VIA') continue;
-    const key = `${pad.net}|${pad.x.toFixed(3)}|${pad.y.toFixed(3)}`;
-    if (viaPadSeen.has(key)) continue;
-    viaPadSeen.add(key);
-    netViaCounts.set(pad.net, (netViaCounts.get(pad.net) ?? 0) + 1);
+    const net = pad.net.trim();
+    const key = `${net}|${pad.x.toFixed(3)}|${pad.y.toFixed(3)}`;
+    if (viaSeen.has(key)) continue;
+    viaSeen.add(key);
+    netViaCounts.set(net, (netViaCounts.get(net) ?? 0) + 1);
   }
-  const viaPadCount = viaPadSeen.size;
+  const totalViaCount = viaSeen.size;
   const testPointNets = new Set<string>();
   for (const pin of pins) {
     if (pin.netName && inferComponentKind(pin.refDes) === 'testpoint') testPointNets.add(pin.netName);
@@ -543,11 +547,17 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
         busMap.set(m[1], list);
       }
       buses = [...busMap.entries()]
-        .filter(([, idx]) => idx.length >= 3)
+        .filter(([, idx]) => new Set(idx).size >= 3)
         .map(([bus, idx]) => {
           const sorted = [...new Set(idx)].sort((a, b) => a - b);
           const missing: number[] = [];
-          for (let i = sorted[0]; i <= sorted[sorted.length - 1]; i += 1) if (!sorted.includes(i)) missing.push(i);
+          const span = sorted[sorted.length - 1] - sorted[0];
+          if (span <= 512 && sorted[sorted.length - 1] <= 65536) {
+            const present = new Set(sorted);
+            for (let i = sorted[0]; i <= sorted[sorted.length - 1]; i += 1) {
+              if (!present.has(i)) missing.push(i);
+            }
+          }
           return { bus: `${bus}[${sorted[0]}..${sorted[sorted.length - 1]}]`, members: sorted.length, missing: missing.length ? missing.join(', ') : 'none' };
         })
         .sort((a, b) => b.members - a.members);
@@ -712,7 +722,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     uniquePackages: new Set(populated.map((c) => c.packageName).filter(Boolean)).size,
     nets: nets.length,
     pins: pins.length > 0 ? pins.length : nets.reduce((acc, n) => acc + n.pinCount, 0),
-    vias: viaHoles.length + viaPadCount,
+    vias: totalViaCount,
     holes: holes.length,
     pads: geom?.pads.length ?? 0,
     traces: geom?.traces.length ?? 0,
