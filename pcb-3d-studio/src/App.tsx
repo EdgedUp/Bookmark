@@ -26,30 +26,21 @@ import {
   type PolarityOverridesMap,
 } from './plugins/models/polarityOverrides';
 import {
-  Activity,
-  BarChart3,
   Box,
-  Cpu,
-  GitCompare,
-  Highlighter,
-  Layers,
-  MapPin,
-  Ruler,
-  ShieldCheck,
-  Table2,
-  Gauge,
-  FileCheck2,
-  Network,
-  ClipboardCheck,
-  Presentation,
-  Home,
+  FolderOpen,
   Upload,
-  Wrench,
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { TopToolbar } from './components/TopToolbar';
+import { ViewportDock } from './components/ViewportDock';
+import { WorkspaceInspector } from './components/WorkspaceInspector';
+import {
+  ALL_WORKSPACE_TOOLS,
+  WORKSPACES,
+  getWorkspaceForTab,
+} from './config/workspaces';
 import {
   setCachedConformanceReport,
   setCachedConnectivityMemo,
@@ -80,7 +71,7 @@ import {
   summarizeStackupSanitization,
   type StackupSanitizationSummary,
 } from './core/ipcStackupSanitizer';
-import type { CommandEntry, PluginTabId } from './core/pluginTypes';
+import type { CommandEntry } from './core/pluginTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
 import {
   loadAnnotationsFromStorage,
@@ -273,26 +264,6 @@ function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
     </div>
   );
 }
-
-const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
-  { id: 'bom', label: 'BOM', icon: Table2 },
-  { id: 'stackup', label: 'Stackup', icon: Layers },
-  { id: 'nets', label: 'Nets', icon: Highlighter },
-  { id: 'layers', label: 'Layers', icon: Layers },
-  { id: 'signals', label: 'Signals', icon: Activity },
-  { id: 'assembly', label: 'Assembly', icon: Wrench },
-  { id: 'measure', label: 'Measure', icon: Ruler },
-  { id: 'annotations', label: 'Pins', icon: MapPin },
-  { id: 'models', label: 'Models', icon: Cpu },
-  { id: 'drc', label: 'DFM/ERC', icon: ShieldCheck },
-  { id: 'diff', label: 'Diff', icon: GitCompare },
-  { id: 'conformance', label: 'Repair', icon: FileCheck2 },
-  { id: 'performance', label: 'Perf', icon: Gauge },
-  { id: 'connectivity', label: 'Graph', icon: Network },
-  { id: 'review', label: 'Review', icon: ClipboardCheck },
-  { id: 'present', label: 'Present', icon: Presentation },
-  { id: 'stats', label: 'Stats', icon: BarChart3 },
-];
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
   return viewer.layers.map((layer) => {
@@ -2676,13 +2647,22 @@ export default function App() {
       { id: 'act:measure', kind: 'action', title: 'Toggle Measurement Mode', subtitle: 'Shortcut: M', badge: 'TOOL', searchText: 'measure distance clearance', execute: () => { const s = useViewerStore.getState(); s.setMeasureMode(!s.measureMode); s.setActiveTab('measure'); } },
       { id: 'act:clear-hl', kind: 'action', title: 'Clear All Net Highlights', subtitle: 'Remove color overlays', badge: 'NET', searchText: 'clear net highlight', execute: clearAllHighlights },
       { id: 'act:share-url', kind: 'action', title: 'Copy Shareable View URL', subtitle: 'Serializes camera, nets, layers & finish', badge: 'SHARE', searchText: 'copy share link url hash', execute: () => { void handleShareView(); } },
-      { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & explode', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode', execute: () => useViewerStore.getState().setAppearanceOpen(true) },
-      { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => useViewerStore.getState().setSectionOpen(true) },
-      { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Annular ring, trace clearance, edge, single-pin', badge: 'DFM', searchText: 'drc dfm erc checks worker', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('./plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
-      { id: 'act:connectivity', kind: 'action', title: 'Open Connectivity Graph & Net Cross-Probe', subtitle: 'Nets, paths, integrity checks', badge: 'NET', searchText: 'connectivity graph nets path cross probe', execute: () => useViewerStore.getState().setActiveTab('connectivity') },
-      { id: 'act:review', kind: 'action', title: 'Open Design Review & ECO Package', subtitle: 'Checklists, findings, approvals, ECO', badge: 'REV', searchText: 'design review eco findings checklist approvals rid', execute: () => useViewerStore.getState().setActiveTab('review') },
-      { id: 'act:present', kind: 'action', title: 'Open Presentation Generator', subtitle: 'Engineering deck: PPTX, PDF, HTML, Markdown', badge: 'DECK', searchText: 'presentation deck slides pptx pdf export present', execute: () => useViewerStore.getState().setActiveTab('present') },
-      { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Step-by-step pulsing placement checklist', badge: 'ASM', searchText: 'assembly soldering guide pulse', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
+      { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & inspection presets', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode presets lighting', execute: () => { const s = useViewerStore.getState(); s.setSectionOpen(false); s.setAppearanceOpen(true); } },
+      { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => { const s = useViewerStore.getState(); s.setAppearanceOpen(false); s.setSectionOpen(true); } },
+      { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Verify · Annular ring, trace clearance, edge, single-pin', badge: 'VERIFY', searchText: 'drc dfm erc checks worker verify', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('./plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
+      { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Review · Step-by-step pulsing placement checklist', badge: 'REVIEW', searchText: 'assembly soldering guide pulse review', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
+      ...ALL_WORKSPACE_TOOLS.filter((t) => t.id !== 'drc' && t.id !== 'assembly' && t.id !== 'measure').map((tool) => {
+        const ws = getWorkspaceForTab(tool.id);
+        return {
+          id: `tool:${tool.id}`,
+          kind: 'action' as const,
+          title: `Open ${tool.label}`,
+          subtitle: `${ws.label} · ${tool.description}`,
+          badge: ws.label.toUpperCase(),
+          searchText: `${tool.label} ${tool.description} ${tool.keywords} ${ws.label}`,
+          execute: () => useViewerStore.getState().setActiveTab(tool.id),
+        };
+      }),
     ];
     return buildUnifiedCommandIndex({
       bomRows: state.bomRows,
@@ -2711,6 +2691,85 @@ export default function App() {
     });
   }, [state.commandPaletteOpen, state.bomRows, state.nets, state.pins, state.layers, clearAllHighlights, focusElement, handleRunDrc, handleShareView, highlightNet, selectAndFocus, toggleLayer]);
 
+  const handleToggleAppearance = useCallback(() => {
+    const s = useViewerStore.getState();
+    const next = !s.appearanceOpen;
+    if (next) s.setSectionOpen(false);
+    s.setAppearanceOpen(next);
+  }, []);
+
+  const handleToggleSection = useCallback(() => {
+    const s = useViewerStore.getState();
+    const next = !s.sectionOpen;
+    if (next) s.setAppearanceOpen(false);
+    s.setSectionOpen(next);
+  }, []);
+
+  const handleSelectWorkspace = useCallback((index: number) => {
+    const ws = WORKSPACES[index];
+    if (!ws) return;
+    useViewerStore.getState().setActiveTab(ws.defaultTab);
+  }, []);
+
+  const handleStartCinematicTour = useCallback(() => {
+    const viewer = viewerRef.current;
+    if (!viewer?.loaded) return;
+    clearCinematicTimers();
+    const b = viewer.getBoardBounds();
+    const dims = b ? `${((b.max[0] - b.min[0]) * 1000).toFixed(1)} × ${((b.max[2] - b.min[2]) * 1000).toFixed(1)} mm, thickness ${((b.max[1] - b.min[1]) * 1000).toFixed(2)} mm` : 'dimensions unavailable';
+    const steps: Array<[number, () => void, string]> = [
+      [0, () => viewer.setView('iso'), `Board ${dims}`],
+      [2500, () => viewer.setView('top'), 'Top side'],
+      [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
+      [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
+      [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
+    ];
+    let cancelled = false;
+    const cancel = () => {
+      if (cancelled) return;
+      cancelled = true;
+      window.removeEventListener('pointerdown', cancel, true);
+      for (const id of cinematicTimersRef.current) window.clearTimeout(id);
+      cinematicTimersRef.current = [];
+      cinematicCancelRef.current = null;
+      viewer.setExplode(0, true);
+    };
+    cinematicCancelRef.current = cancel;
+    window.addEventListener('pointerdown', cancel, true);
+    for (const [delay, fn, label] of steps) {
+      const id = window.setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
+      cinematicTimersRef.current.push(id);
+    }
+    const cleanupId = window.setTimeout(() => {
+      window.removeEventListener('pointerdown', cancel, true);
+      if (cinematicCancelRef.current === cancel) cinematicCancelRef.current = null;
+    }, 11000);
+    cinematicTimersRef.current.push(cleanupId);
+  }, [clearCinematicTimers, showToast]);
+
+  const handleExportStandalone = useCallback(() => {
+    const s = useViewerStore.getState();
+    const glb = s.glbBytes;
+    if (!glb) { showToast('Load a board first.'); return; }
+    const stem = safeFileStem(s.boardName);
+    const edits = {
+      kind: 'pcb3d-user-edits',
+      version: 1,
+      boardName: s.boardName,
+      boardSha256: s.boardSha256,
+      vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshotRef.current)),
+      annotations: s.annotations,
+    };
+    downloadTextFile(JSON.stringify(edits, null, 2), `${stem}-pcb3d-user-edits.json`, 'application/json');
+    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${stem}.glb`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast('Exported offline GLB + user-edits JSON (zero external CDN dependencies).');
+  }, [showToast]);
+
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const closeFeatures = useCallback(() => setFeaturesOpen(false), []);
   const clearSelection = useCallback(() => selectAndFocus(null), [selectAndFocus]);
@@ -2723,6 +2782,7 @@ export default function App() {
     onCloseFeatures: closeFeatures,
     onClearSelection: clearSelection,
     onToggleBareBoard: handleToggleBareBoard,
+    onSelectWorkspace: handleSelectWorkspace,
   });
 
   const cardInfo = state.selection ?? state.hovered;
@@ -2758,37 +2818,20 @@ export default function App() {
         boardName={state.boardName}
         sampleId={state.sampleId}
         loading={state.loading}
-        xray={state.xray}
-        bareBoard={bareBoard}
         hasBoard={hasBoard}
         themeMode={themeMode}
-        measureMode={state.measureMode}
-        pinMode={state.pinMode}
-        appearanceOpen={state.appearanceOpen}
-        sectionOpen={state.sectionOpen}
+        featuresOpen={featuresOpen}
         onPickFile={(f) => void loadIpcFile(f)}
         onSelectSample={(s) => void loadSampleBoard(s)}
-        onSetView={(v) => viewerRef.current?.setView(v)}
-        onFrame={() => viewerRef.current?.frame()}
-        onToggleXray={() => state.setXray(!state.xray)}
-        onToggleBareBoard={handleToggleBareBoard}
         onExport={handleExport}
+        onExportStandalone={handleExportStandalone}
         onShareView={() => void handleShareView()}
-        onToggleAppearance={() => state.setAppearanceOpen(!state.appearanceOpen)}
-        onToggleSection={() => state.setSectionOpen(!state.sectionOpen)}
         onOpenCommandPalette={() => state.setCommandPaletteOpen(true)}
-        onToggleMeasureMode={() => {
-          state.setMeasureMode(!state.measureMode);
-          if (!state.measureMode) state.setActiveTab('measure');
-        }}
-        onTogglePinMode={() => {
-          state.setPinMode(!state.pinMode);
-          if (!state.pinMode) state.setActiveTab('annotations');
-        }}
         onToggleTheme={() => setThemeMode(togglePcbTheme())}
         onOpenAbout={() => state.setAboutOpen(true)}
-        onToggleSidebar={() => state.setSidebarOpen(!state.sidebarOpen)}
-        sidebarOpen={state.sidebarOpen}
+        onOpenBoardSummary={() => state.setActiveTab('stats')}
+        onStartCinematicTour={handleStartCinematicTour}
+        onToggleFeatures={() => setFeaturesOpen((v) => !v)}
         warningUniqueCount={state.conversionDiagnostics?.uniqueWarningCount ?? state.conversion?.warnings.length ?? 0}
         warningTotalOccurrences={
           state.conversionDiagnostics?.totalOccurrences ??
@@ -2852,101 +2895,11 @@ export default function App() {
                     violations={state.drcReport.violations}
                     visible
                     activeViolationId={state.drcActiveViolation?.id ?? null}
-                    onSelectViolation={(v) => {
-                      useViewerStore.getState().setDrcActiveViolation(v);
-                      if (v.targetIds[0]) selectAndFocus(v.targetIds[0], true);
-                    }}
+                    onSelectViolation={handleSelectDrcViolation}
                   />
                 </Suspense>
               )}
             </BoardViewer>
-          )}
-
-          {hasBoard && (
-            <div className="absolute right-3 top-3 z-20 flex items-center gap-2" data-camera-nav-ignore>
-              <span
-                className="hidden max-w-md rounded-md border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-[10px] leading-tight text-slate-300 backdrop-blur lg:block"
-                title={CAMERA_NAV_HELP}
-              >
-                Left-drag rotate · Right-drag pan · Wheel zoom · Click select
-              </span>
-              <button
-                type="button"
-                id="cameraResetBtn"
-                title={`Reset camera view. ${CAMERA_NAV_HELP}`}
-                aria-label="Reset camera view"
-                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
-                onClick={() => {
-                  const selection = useViewerStore.getState().selection;
-                  if (selection) viewerRef.current?.focus(selection.id);
-                  else viewerRef.current?.frame();
-                }}
-              >
-                <Home className="h-3.5 w-3.5" /> Reset view
-              </button>
-              <button type="button" className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
-                onClick={() => setFeaturesOpen((v) => !v)}>✨ Features</button>
-              <button type="button" title="Cinematic tour: dimensions, exploded view, orbit — original colors unchanged"
-                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
-                onClick={() => {
-                  const viewer = viewerRef.current;
-                  if (!viewer?.loaded) return;
-                  clearCinematicTimers();
-                  const b = viewer.getBoardBounds();
-                  const dims = b ? `${((b.max[0]-b.min[0])*1000).toFixed(1)} × ${((b.max[2]-b.min[2])*1000).toFixed(1)} mm, thickness ${((b.max[1]-b.min[1])*1000).toFixed(2)} mm` : 'dimensions unavailable';
-                  const steps: Array<[number, () => void, string]> = [
-                    [0, () => viewer.setView('iso'), `Board ${dims}`],
-                    [2500, () => viewer.setView('top'), 'Top side'],
-                    [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
-                    [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
-                    [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
-                  ];
-                  let cancelled = false;
-                  const cancel = () => {
-                    if (cancelled) return;
-                    cancelled = true;
-                    window.removeEventListener('pointerdown', cancel, true);
-                    for (const id of cinematicTimersRef.current) window.clearTimeout(id);
-                    cinematicTimersRef.current = [];
-                    cinematicCancelRef.current = null;
-                    viewer.setExplode(0, true);
-                  };
-                  cinematicCancelRef.current = cancel;
-                  window.addEventListener('pointerdown', cancel, true);
-                  for (const [delay, fn, label] of steps) {
-                    const id = window.setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
-                    cinematicTimersRef.current.push(id);
-                  }
-                  const cleanupId = window.setTimeout(() => {
-                    window.removeEventListener('pointerdown', cancel, true);
-                    if (cinematicCancelRef.current === cancel) cinematicCancelRef.current = null;
-                  }, 11000);
-                  cinematicTimersRef.current.push(cleanupId);
-                }}>🎬 Cinematic</button>
-              <button type="button" title="Export offline board GLB + user edits JSON"
-                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
-                onClick={() => {
-                  const glb = state.glbBytes;
-                  if (!glb) { showToast('Load a board first.'); return; }
-                  const stem = safeFileStem(state.boardName);
-                  const edits = {
-                    kind: 'pcb3d-user-edits',
-                    version: 1,
-                    boardName: state.boardName,
-                    boardSha256: state.boardSha256,
-                    vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)),
-                    annotations: state.annotations,
-                  };
-                  downloadTextFile(JSON.stringify(edits, null, 2), `${stem}-pcb3d-user-edits.json`, 'application/json');
-                  const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${stem}.glb`;
-                  a.click();
-                  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-                  showToast('Exported offline GLB + user-edits JSON (zero external CDN dependencies).');
-                }}>⤓ Standalone</button>
-            </div>
           )}
 
           {featuresOpen && hasBoard && (
@@ -3145,31 +3098,65 @@ export default function App() {
               id="pcbEmptyState"
               className="pointer-events-none absolute inset-0 flex items-center justify-center p-6"
             >
-              <div className="pointer-events-auto w-full max-w-lg rounded-xl border border-slate-700/80 bg-slate-900/90 p-6 text-center shadow-2xl backdrop-blur">
+              <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-slate-700/80 bg-slate-900/95 p-6 text-center shadow-2xl backdrop-blur">
                 <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-950/70 text-cyan-400">
                   <Box className="h-7 w-7" />
                 </div>
-                <h1 className="text-lg font-semibold text-slate-100">
+                <h1 className="text-lg font-semibold tracking-tight text-slate-100">
                   3D IPC-2581 PCB Inspection Studio
                 </h1>
-                <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-                  Drop an IPC-2581 <code>.xml</code> or <code>.cvg</code> file here (or pick a sample
-                  below). Parsing and GLB conversion run 100% client-side in WebAssembly.
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+                  Open an IPC-2581 <code>.xml</code>, <code>.cvg</code>, or <code>.glb</code> board
+                  or drop it anywhere here. Parsing and 3D conversion run 100% locally in WebAssembly.
                 </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('pcbFileInput')?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 transition-colors"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>Open Local File</span>
+                  </button>
                   {BUNDLED_SAMPLES.map((sample) => (
                     <button
                       key={sample.id}
                       type="button"
                       data-sample-btn={sample.id}
                       onClick={() => void loadSampleBoard(sample)}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:border-cyan-500 hover:bg-slate-700 transition-colors"
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:border-cyan-500 hover:bg-slate-700 transition-colors"
                       title={sample.description}
                     >
                       {sample.name}{' '}
                       <span className="font-mono text-[10px] text-cyan-400">{sample.format}</span>
                     </button>
                   ))}
+                </div>
+                <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-800 pt-4 text-left sm:grid-cols-4">
+                  <div className="rounded-lg bg-slate-950/60 p-2">
+                    <div className="text-[11px] font-semibold text-cyan-300">Explore</div>
+                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      Parts, layers, stackup &amp; 3D models
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/60 p-2">
+                    <div className="text-[11px] font-semibold text-cyan-300">Signals</div>
+                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      Power trees, net paths &amp; impedance
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/60 p-2">
+                    <div className="text-[11px] font-semibold text-cyan-300">Verify</div>
+                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      DFM/ERC rules, measure &amp; rev diff
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/60 p-2">
+                    <div className="text-[11px] font-semibold text-cyan-300">Review</div>
+                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      Sign-off, 3D pins &amp; slide decks
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3197,7 +3184,7 @@ export default function App() {
 
           {/* Model loading progress */}
           {!state.loading && state.modelsShown && effectiveModelSources.length > 0 && state.modelStatus && !state.modelStatus.complete && state.modelStatus.total > 0 && (
-            <div className="absolute bottom-3 left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl">
+            <div className={`absolute left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl ${state.measureMode || state.pinMode ? 'top-12' : 'top-3'}`}>
               <div className="mb-1.5 flex items-center justify-between text-slate-100">
                 <span>Loading component models…</span>
                 <span className="font-mono text-cyan-400">
@@ -3276,7 +3263,7 @@ export default function App() {
 
           {/* Live Hover / Selection Details Card */}
           {cardInfo && hasBoard && (
-            <div className="pointer-events-none absolute bottom-3 left-3 z-10">
+            <div className="pointer-events-none absolute bottom-16 left-3 z-10">
               <ElementDetailsCard
                 info={cardInfo}
                 isHovered={!state.selection && Boolean(state.hovered)}
@@ -3312,102 +3299,136 @@ export default function App() {
             </Suspense>
           )}
 
-          {/* Bare Board inspection preset bar */}
-          {bareBoard && hasBoard && (
+          {/* Bottom-center Viewport Dock & Bare Board preset bar */}
+          {hasBoard && (
             <div
-              id="bareBoardPresetBar"
-              role="toolbar"
-              aria-label="Bare board inspection presets"
+              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5"
               data-camera-nav-ignore
-              className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-amber-500/60 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
             >
-              <span className="px-1.5 font-semibold text-amber-300">Bare Board</span>
-              <button
-                type="button"
-                data-bare-preset="split"
-                onClick={() => {
-                  const viewer = viewerRef.current;
-                  if (!viewer?.loaded) return;
-                  const bareShot = viewer.capturePng({ scale: 1 });
-                  disableBareBoard();
-                  setSplitCompareUrl(bareShot);
+              {bareBoard && (
+                <div
+                  id="bareBoardPresetBar"
+                  role="toolbar"
+                  aria-label="Bare board inspection presets"
+                  className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-full border border-amber-500/60 bg-slate-900/95 px-2 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+                >
+                  <span className="px-1.5 font-semibold text-amber-300">Bare Board</span>
+                  <button
+                    type="button"
+                    data-bare-preset="split"
+                    onClick={() => {
+                      const viewer = viewerRef.current;
+                      if (!viewer?.loaded) return;
+                      const bareShot = viewer.capturePng({ scale: 1 });
+                      disableBareBoard();
+                      setSplitCompareUrl(bareShot);
+                    }}
+                    className="rounded-full border border-cyan-600/60 bg-cyan-950/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/70"
+                    title="Compare Bare Board vs. Assembled with a draggable split curtain"
+                  >
+                    Split Compare
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="assembly"
+                    onClick={() => {
+                      state.setXray(false);
+                      applyLayerPreset('all-board');
+                    }}
+                    className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                    title="Mask, silkscreen, pads & copper"
+                  >
+                    Assembly Ready
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="top"
+                    onClick={() => {
+                      state.setXray(false);
+                      applyLayerPreset('top');
+                      viewerRef.current?.setView('top');
+                    }}
+                    className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                    title="Top-side copper, mask, silkscreen & drills"
+                  >
+                    Top Side
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="bottom"
+                    onClick={() => {
+                      state.setXray(false);
+                      applyLayerPreset('bottom');
+                      viewerRef.current?.setView('bottom');
+                    }}
+                    className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                    title="Bottom-side copper, mask, silkscreen & drills"
+                  >
+                    Bottom Side
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="copper"
+                    onClick={() => {
+                      state.setXray(false);
+                      applyLayerPreset('copper');
+                    }}
+                    className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                    title="Hide mask/silkscreen to inspect copper traces & pads"
+                  >
+                    Copper Only
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="vias"
+                    onClick={() => {
+                      state.setXray(true);
+                      applyLayerPreset('signals');
+                    }}
+                    className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                    title="Translucent signals & drill barrels"
+                  >
+                    Drills &amp; Vias
+                  </button>
+                  <button
+                    type="button"
+                    data-bare-preset="exit"
+                    onClick={handleToggleBareBoard}
+                    className="rounded-full border border-amber-600/70 bg-amber-950/60 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-900/70"
+                    title="Show all components (Shift+B)"
+                  >
+                    Show Components
+                  </button>
+                </div>
+              )}
+              <ViewportDock
+                xray={state.xray}
+                bareBoard={bareBoard}
+                appearanceOpen={state.appearanceOpen}
+                sectionOpen={state.sectionOpen}
+                measureMode={state.measureMode}
+                pinMode={state.pinMode}
+                onSetView={(v) => viewerRef.current?.setView(v)}
+                onResetView={() => {
+                  const selection = useViewerStore.getState().selection;
+                  if (selection) viewerRef.current?.focus(selection.id);
+                  else viewerRef.current?.frame();
                 }}
-                className="rounded-full border border-cyan-600/60 bg-cyan-950/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/70"
-                title="Compare Bare Board vs. Assembled with a draggable split curtain"
-              >
-                Split Compare
-              </button>
-              <button
-                type="button"
-                data-bare-preset="assembly"
-                onClick={() => {
-                  state.setXray(false);
-                  applyLayerPreset('all-board');
+                onToggleXray={() => state.setXray(!state.xray)}
+                onToggleBareBoard={handleToggleBareBoard}
+                onToggleAppearance={handleToggleAppearance}
+                onToggleSection={handleToggleSection}
+                onToggleMeasureMode={() => {
+                  const next = !state.measureMode;
+                  state.setMeasureMode(next);
+                  if (next) state.setActiveTab('measure');
                 }}
-                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
-                title="Mask, silkscreen, pads & copper"
-              >
-                Assembly Ready
-              </button>
-              <button
-                type="button"
-                data-bare-preset="top"
-                onClick={() => {
-                  state.setXray(false);
-                  applyLayerPreset('top');
-                  viewerRef.current?.setView('top');
+                onTogglePinMode={() => {
+                  const next = !state.pinMode;
+                  state.setPinMode(next);
+                  if (next) state.setActiveTab('annotations');
                 }}
-                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
-                title="Top-side copper, mask, silkscreen & drills"
-              >
-                Top Side
-              </button>
-              <button
-                type="button"
-                data-bare-preset="bottom"
-                onClick={() => {
-                  state.setXray(false);
-                  applyLayerPreset('bottom');
-                  viewerRef.current?.setView('bottom');
-                }}
-                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
-                title="Bottom-side copper, mask, silkscreen & drills"
-              >
-                Bottom Side
-              </button>
-              <button
-                type="button"
-                data-bare-preset="copper"
-                onClick={() => {
-                  state.setXray(false);
-                  applyLayerPreset('copper');
-                }}
-                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
-                title="Hide mask/silkscreen to inspect copper traces & pads"
-              >
-                Copper Only
-              </button>
-              <button
-                type="button"
-                data-bare-preset="vias"
-                onClick={() => {
-                  state.setXray(true);
-                  applyLayerPreset('signals');
-                }}
-                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
-                title="Translucent signals & drill barrels"
-              >
-                Drills &amp; Vias
-              </button>
-              <button
-                type="button"
-                data-bare-preset="exit"
-                onClick={handleToggleBareBoard}
-                className="rounded-full border border-amber-600/70 bg-amber-950/60 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-900/70"
-                title="Show all components (Shift+B)"
-              >
-                Show Components
-              </button>
+              />
             </div>
           )}
 
@@ -3466,35 +3487,19 @@ export default function App() {
           )}
         </section>
 
-        {/* Right Inspector & Enhancement Plugins Drawer */}
-        {state.sidebarOpen && (
-          <aside className="flex w-[390px] max-w-[46vw] shrink-0 flex-col border-l border-slate-800 bg-slate-950">
-            <nav
-              aria-label="PCB viewer tool tabs"
-              className="grid grid-cols-4 border-b border-slate-800 bg-slate-900/95 text-[11px]"
-            >
-              {TABS.map(({ id, label, icon: Icon }) => {
-                const active = state.activeTab === id;
-                return (
-                  <button
-                    key={id}
-                    id={`pcbTab-${id}`}
-                    type="button"
-                    onClick={() => state.setActiveTab(id)}
-                    className={`flex items-center justify-center gap-1 border-b-2 px-1 py-2 font-medium transition-colors ${
-                      active
-                        ? 'border-cyan-400 bg-slate-950 text-cyan-300'
-                        : 'border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="min-h-0 flex-1 overflow-hidden">
+        {/* Right 5-Workspace Activity Rail & Contextual Inspector Drawer */}
+        <WorkspaceInspector
+          activeTab={state.activeTab}
+          sidebarOpen={state.sidebarOpen}
+          onSelectTab={(tab) => state.setActiveTab(tab)}
+          onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
+          badges={{
+            drcErrors: state.drcReport?.errorCount ?? 0,
+            drcWarnings: state.drcReport?.warningCount ?? 0,
+            highlightedNets: state.highlightedNets.length,
+            openPins: state.annotations.filter((a) => a.status === 'open').length,
+          }}
+        >
               {state.activeTab === 'bom' && (
                 <BomCrossProbePanel
                   boardName={state.boardName}
@@ -3990,9 +3995,7 @@ export default function App() {
                   />
                 )}
               </Suspense>
-            </div>
-          </aside>
-        )}
+        </WorkspaceInspector>
       </main>
 
       {state.warningsPanelOpen && (

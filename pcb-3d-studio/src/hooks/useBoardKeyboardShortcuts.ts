@@ -10,12 +10,13 @@ export interface UseBoardKeyboardShortcutsOptions {
   onCloseFeatures: () => void;
   onClearSelection: () => void;
   onToggleBareBoard: () => void;
+  onSelectWorkspace?: (index: number) => void;
 }
 
 /**
  * Global keyboard shortcut handler for the 3D PCB viewer:
  * Ctrl/Cmd+K (search), Escape (dismiss modals/selection), T/B/I/F (views),
- * Shift+B (Bare Board), X (X-Ray), and M (Measure).
+ * Shift+B (Bare Board), X (X-Ray), M (Measure), and 1-5 (Workspaces).
  */
 export function useBoardKeyboardShortcuts({
   viewerRef,
@@ -25,6 +26,7 @@ export function useBoardKeyboardShortcuts({
   onCloseFeatures,
   onClearSelection,
   onToggleBareBoard,
+  onSelectWorkspace,
 }: UseBoardKeyboardShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -66,6 +68,8 @@ export function useBoardKeyboardShortcuts({
       else if (k === 'm') {
         s.setMeasureMode(!s.measureMode);
         if (!s.measureMode) s.setActiveTab('measure');
+      } else if (onSelectWorkspace && k >= '1' && k <= '5') {
+        onSelectWorkspace(Number(k) - 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -76,6 +80,7 @@ export function useBoardKeyboardShortcuts({
     onClearSelection,
     onCloseContextMenu,
     onCloseFeatures,
+    onSelectWorkspace,
     onToggleBareBoard,
     viewerRef,
   ]);

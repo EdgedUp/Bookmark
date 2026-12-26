@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4114 lines)
-- L315:App
+### pcb-3d-studio/src/App.tsx (4117 lines)
+- L286:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -404,10 +404,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (529 lines)
-- L74:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (414 lines)
+- L58:TopToolbar
+### pcb-3d-studio/src/components/ViewportDock.tsx (309 lines)
+- L51:ViewportDock
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (429 lines)
 - L67:WarningsDebugPanel
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (427 lines)
+- L82:WorkspaceInspector
+### pcb-3d-studio/src/config/workspaces.ts (232 lines)
+- L24:WORKSPACES, L213:ALL_WORKSPACE_TOOLS, L225:getWorkspaceForTab, L229:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
 - L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:getCachedConnectivityMemo, L92:setCachedConformanceReport, L101:getCachedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
@@ -453,8 +459,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (78 lines)
 - L8:useBareBoardView
-### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (83 lines)
-- L20:useBoardKeyboardShortcuts
+### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (88 lines)
+- L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
 ### pcb-3d-studio/src/hooks/useExportActions.ts (181 lines)
@@ -671,8 +677,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (210 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L200:"Anchored 3D widget styles"
+### pcb-3d-studio/src/index.css (218 lines)
+- L45:"Light-mode Aerospace Slate theme override synced with…", L208:"Anchored 3D widget styles"
 
 ## Test Suites Map
 
@@ -782,7 +788,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (716 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (762 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1381,3 +1387,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104: handles empty and malformed hashes gracefully
 - L111: round-trips bareBoard and lighting preset while omitting defaults
 - L122: round-trips polarityOverrides and filters invalid keys
+### pcb-3d-studio/src/__tests__/workspaces.test.ts (55 lines, 3 cases)
+- L30: workspace navigation taxonomy
+- L31: groups all 17 PluginTabId tools exactly once across 5 compact workspaces
+- L46: resolves every tool back to its owning workspace and metadata

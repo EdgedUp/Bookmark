@@ -1,0 +1,308 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Compass,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  MapPin,
+  Maximize2,
+  Palette,
+  Scissors,
+  X,
+} from 'lucide-react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+
+export interface ViewportDockProps {
+  xray: boolean;
+  bareBoard: boolean;
+  appearanceOpen: boolean;
+  sectionOpen: boolean;
+  measureMode: boolean;
+  pinMode: boolean;
+  onSetView: (view: 'top' | 'bottom' | 'iso') => void;
+  onResetView: () => void;
+  onToggleXray: () => void;
+  onToggleBareBoard: () => void;
+  onToggleAppearance: () => void;
+  onToggleSection: () => void;
+  onToggleMeasureMode: () => void;
+  onTogglePinMode: () => void;
+}
+
+const MOUSE_CONTROLS: Array<[string, string]> = [
+  ['Left-drag', 'Rotate camera'],
+  ['Right-drag', 'Pan board'],
+  ['Wheel', 'Zoom in / out'],
+  ['Click', 'Select part, pin, or net'],
+  ['Right-click', 'Part model & polarity menu'],
+];
+
+const SHORTCUTS: Array<[string, string]> = [
+  ['Ctrl+K', 'Search parts, nets, or tools'],
+  ['T / B / I', 'Top / Bottom / Iso view'],
+  ['F', 'Focus selected element'],
+  ['X', 'Toggle X-Ray mode'],
+  ['Shift+B', 'Toggle Bare Board view'],
+  ['M', 'Toggle Measure mode'],
+  ['1–5', 'Switch inspector workspace'],
+  ['Esc', 'Close popover or clear'],
+];
+
+export function ViewportDock({
+  xray,
+  bareBoard,
+  appearanceOpen,
+  sectionOpen,
+  measureMode,
+  pinMode,
+  onSetView,
+  onResetView,
+  onToggleXray,
+  onToggleBareBoard,
+  onToggleAppearance,
+  onToggleSection,
+  onToggleMeasureMode,
+  onTogglePinMode,
+}: ViewportDockProps) {
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpRef = useRef<HTMLDivElement>(null);
+  const helpBtnRef = useRef<HTMLButtonElement>(null);
+
+  useFocusTrap(helpRef, helpOpen);
+
+  useEffect(() => {
+    if (!helpOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        helpRef.current &&
+        !helpRef.current.contains(target) &&
+        (!helpBtnRef.current || !helpBtnRef.current.contains(target))
+      ) {
+        setHelpOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setHelpOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [helpOpen]);
+
+  const baseBtn =
+    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors';
+  const inactiveBtn = 'text-slate-200 hover:bg-slate-800 hover:text-white';
+
+  return (
+    <div
+      id="viewportDock"
+      role="toolbar"
+      aria-label="3D viewport controls"
+      data-camera-nav-ignore
+      className="pointer-events-auto relative flex flex-wrap items-center justify-center gap-0.5 rounded-full border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+    >
+      {/* Group 1: Camera */}
+      <button
+        id="viewTopBtn"
+        type="button"
+        onClick={() => onSetView('top')}
+        className={`${baseBtn} ${inactiveBtn}`}
+        title="Top view (T)"
+      >
+        Top
+      </button>
+      <button
+        id="viewBottomBtn"
+        type="button"
+        onClick={() => onSetView('bottom')}
+        className={`${baseBtn} ${inactiveBtn}`}
+        title="Bottom view (B)"
+      >
+        Bot
+      </button>
+      <button
+        id="viewIsoBtn"
+        type="button"
+        onClick={() => onSetView('iso')}
+        className={`${baseBtn} ${inactiveBtn}`}
+        title="Isometric view (I)"
+      >
+        Iso
+      </button>
+      <button
+        id="cameraResetBtn"
+        type="button"
+        onClick={onResetView}
+        className={`${baseBtn} ${inactiveBtn}`}
+        title="Fit board or focus selection (F)"
+        aria-label="Reset camera view"
+      >
+        <Maximize2 className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">Fit</span>
+      </button>
+
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+
+      {/* Group 2: Display / Inspection */}
+      <button
+        id="xrayToggleBtn"
+        type="button"
+        aria-pressed={xray}
+        onClick={onToggleXray}
+        className={`${baseBtn} ${
+          xray ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
+        }`}
+        title="Toggle X-Ray translucency mode (X)"
+      >
+        <Eye className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">X-Ray</span>
+      </button>
+      <button
+        id="bareBoardToggleBtn"
+        type="button"
+        aria-pressed={bareBoard}
+        onClick={onToggleBareBoard}
+        className={`${baseBtn} ${
+          bareBoard ? 'bg-amber-950/70 text-amber-200 ring-1 ring-inset ring-amber-500/60' : inactiveBtn
+        }`}
+        title="Hide all components to inspect the bare PCB (Shift+B)"
+      >
+        <EyeOff className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">Bare</span>
+      </button>
+      <button
+        id="finishPanelBtn"
+        type="button"
+        aria-pressed={appearanceOpen}
+        onClick={onToggleAppearance}
+        className={`${baseBtn} ${
+          appearanceOpen ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
+        }`}
+        title="Solder mask, pad finish, lighting & inspection presets"
+      >
+        <Palette className="h-3.5 w-3.5" />
+        <span className="hidden md:inline">Finish</span>
+      </button>
+      <button
+        id="sectionPanelBtn"
+        type="button"
+        aria-pressed={sectionOpen}
+        onClick={onToggleSection}
+        className={`${baseBtn} ${
+          sectionOpen ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
+        }`}
+        title="Layer explode & cross-section clipping plane"
+      >
+        <Scissors className="h-3.5 w-3.5" />
+        <span className="hidden md:inline">Section</span>
+      </button>
+
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+
+      {/* Group 3: Canvas Interaction Tools + Help */}
+      <button
+        id="toolbarMeasureBtn"
+        type="button"
+        aria-pressed={measureMode}
+        onClick={onToggleMeasureMode}
+        className={`${baseBtn} ${
+          measureMode ? 'bg-amber-950/70 text-amber-200 ring-1 ring-inset ring-amber-500/60' : inactiveBtn
+        }`}
+        title="Toggle point-to-point 3D measurement mode (M)"
+      >
+        <Compass className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">Measure</span>
+      </button>
+      <button
+        id="toolbarPinBtn"
+        type="button"
+        aria-pressed={pinMode}
+        onClick={onTogglePinMode}
+        className={`${baseBtn} ${
+          pinMode ? 'bg-emerald-950/70 text-emerald-200 ring-1 ring-inset ring-emerald-500/60' : inactiveBtn
+        }`}
+        title="Click-to-pin 3D callout note on any part, pin, or net"
+      >
+        <MapPin className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">Pin</span>
+      </button>
+      <button
+        ref={helpBtnRef}
+        id="viewportHelpBtn"
+        type="button"
+        aria-expanded={helpOpen}
+        aria-haspopup="dialog"
+        aria-label="Controls and shortcuts"
+        onClick={() => setHelpOpen((v) => !v)}
+        className={`${baseBtn} ${
+          helpOpen ? 'bg-slate-800 text-cyan-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+        }`}
+        title="Mouse controls & keyboard shortcuts"
+      >
+        <HelpCircle className="h-3.5 w-3.5" />
+      </button>
+
+      {helpOpen && (
+        <div
+          ref={helpRef}
+          id="viewportHelpPopover"
+          role="dialog"
+          aria-label="Viewport controls and keyboard shortcuts"
+          className="absolute bottom-full right-0 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+              Controls &amp; Shortcuts
+            </span>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              aria-label="Close controls help"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="space-y-2.5">
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Mouse
+              </div>
+              <div className="space-y-1">
+                {MOUSE_CONTROLS.map(([input, desc]) => (
+                  <div key={input} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-slate-200">{input}</span>
+                    <span className="text-slate-400">{desc}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="border-t border-slate-800 pt-2">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Keyboard
+              </div>
+              <div className="space-y-1">
+                {SHORTCUTS.map(([key, desc]) => (
+                  <div key={key} className="flex items-center justify-between gap-2 text-[11px]">
+                    <kbd className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                      {key}
+                    </kbd>
+                    <span className="text-slate-400">{desc}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

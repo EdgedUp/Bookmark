@@ -88,6 +88,7 @@ board-viewer {
 
 :root[data-theme='light'] .bg-slate-900,
 :root[data-theme='light'] .bg-slate-900\/95,
+:root[data-theme='light'] .bg-slate-900\/92,
 :root[data-theme='light'] .bg-slate-900\/90,
 :root[data-theme='light'] .bg-slate-900\/85,
 :root[data-theme='light'] .bg-slate-900\/80,
@@ -111,6 +112,7 @@ board-viewer {
 :root[data-theme='light'] .hover\:bg-slate-700:hover,
 :root[data-theme='light'] .hover\:bg-slate-800:hover,
 :root[data-theme='light'] .hover\:bg-slate-800\/60:hover,
+:root[data-theme='light'] .hover\:bg-slate-800\/50:hover,
 :root[data-theme='light'] .hover\:bg-slate-800\/40:hover {
   background-color: #cbd5e1 !important;
 }
@@ -125,6 +127,12 @@ board-viewer {
 :root[data-theme='light'] .border-slate-700\/70,
 :root[data-theme='light'] .border-slate-600 {
   border-color: #94a3b8 !important;
+}
+
+:root[data-theme='light'] kbd {
+  background-color: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #1e293b !important;
 }
 
 :root[data-theme='light'] .divide-slate-800 > :not([hidden]) ~ :not([hidden]) {

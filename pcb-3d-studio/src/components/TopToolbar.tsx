@@ -2,22 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Box,
   ChevronDown,
-  Compass,
   Download,
-  Eye,
-  EyeOff,
+  Film,
   FolderOpen,
   Info,
-  Maximize2,
   Moon,
-  MoreVertical,
-  Palette,
-  Scissors,
+  MoreHorizontal,
   Search,
   Share2,
+  SlidersHorizontal,
   Sun,
   TriangleAlert,
-  X,
 } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
 import type { ExportKind } from '../plugins/search/commandParser';
@@ -28,31 +23,20 @@ export interface TopToolbarProps {
   boardName: string;
   sampleId: string | null;
   loading: boolean;
-  xray: boolean;
-  bareBoard?: boolean;
   hasBoard: boolean;
   themeMode: PcbThemeMode;
-  measureMode: boolean;
-  pinMode: boolean;
-  appearanceOpen: boolean;
-  sectionOpen: boolean;
+  featuresOpen?: boolean;
   onPickFile: (file: File) => void;
   onSelectSample: (sample: BundledSample) => void;
-  onSetView: (view: 'top' | 'bottom' | 'iso') => void;
-  onFrame: () => void;
-  onToggleXray: () => void;
-  onToggleBareBoard?: () => void;
   onExport: (kind: ExportKind) => void;
+  onExportStandalone?: () => void;
   onShareView: () => void;
-  onToggleAppearance: () => void;
-  onToggleSection: () => void;
   onOpenCommandPalette: () => void;
-  onToggleMeasureMode: () => void;
-  onTogglePinMode: () => void;
   onToggleTheme: () => void;
   onOpenAbout: () => void;
-  onToggleSidebar: () => void;
-  sidebarOpen: boolean;
+  onOpenBoardSummary?: () => void;
+  onStartCinematicTour?: () => void;
+  onToggleFeatures?: () => void;
   warningUniqueCount: number;
   warningTotalOccurrences: number;
   exceptionCount: number;
@@ -75,31 +59,20 @@ export function TopToolbar({
   boardName,
   sampleId,
   loading,
-  xray,
-  bareBoard = false,
   hasBoard,
   themeMode,
-  measureMode,
-  pinMode,
-  appearanceOpen,
-  sectionOpen,
+  featuresOpen = false,
   onPickFile,
   onSelectSample,
-  onSetView,
-  onFrame,
-  onToggleXray,
-  onToggleBareBoard,
   onExport,
+  onExportStandalone,
   onShareView,
-  onToggleAppearance,
-  onToggleSection,
   onOpenCommandPalette,
-  onToggleMeasureMode,
-  onTogglePinMode,
   onToggleTheme,
   onOpenAbout,
-  onToggleSidebar,
-  sidebarOpen,
+  onOpenBoardSummary,
+  onStartCinematicTour,
+  onToggleFeatures,
   warningUniqueCount,
   warningTotalOccurrences,
   exceptionCount,
@@ -121,239 +94,110 @@ export function TopToolbar({
         setOverflowOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setExportOpen(false);
+        setOverflowOpen(false);
+      }
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, [exportOpen, overflowOpen]);
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
-      <div className="flex items-center gap-2 pr-2 border-r border-slate-800">
-        <a
-          href="../DLA%20MilSpec%20Finder.html"
-          className="rounded px-1.5 py-1 text-[11px] font-medium text-cyan-400 hover:bg-slate-800 transition-colors"
-          title="Back to DLA Mil-Spec Finder"
-        >
-          ← Finder
-        </a>
-        <a
-          href="../ecad-cross-probe/index.html"
-          className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
-          title="Open ECAD Cross-Probe Studio"
-        >
-          ECAD
-        </a>
-        <div className="flex items-center gap-1.5 font-semibold tracking-tight text-slate-100">
-          <Box className="h-4 w-4 text-cyan-400" />
-          <span className="hidden md:inline">3D IPC-2581 PCB Viewer</span>
-          <span className="md:hidden">PCB 3D</span>
-        </div>
-      </div>
-
-      <input
-        ref={fileInputRef}
-        id="pcbFileInput"
-        type="file"
-        accept=".xml,.cvg,.glb"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onPickFile(file);
-          e.target.value = '';
-        }}
-      />
-
-      <button
-        id="openPcbFileBtn"
-        type="button"
-        disabled={loading}
-        onClick={() => fileInputRef.current?.click()}
-        className="inline-flex items-center gap-1.5 rounded bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors"
-        title="Open local IPC-2581 (.xml, .cvg) or .glb file (100% client-side)"
-      >
-        <FolderOpen className="h-3.5 w-3.5" />
-        <span>Open</span>
-      </button>
-
-      <select
-        id="sampleBoardSelect"
-        aria-label="Load sample IPC-2581 board"
-        disabled={loading}
-        value={sampleId ?? ''}
-        onChange={(e) => {
-          const hit = BUNDLED_SAMPLES.find((s) => s.id === e.target.value);
-          if (hit) onSelectSample(hit);
-        }}
-        className="max-w-[165px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
-      >
-        <option value="" disabled>
-          Sample boards...
-        </option>
-        {BUNDLED_SAMPLES.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name} ({s.format})
-          </option>
-        ))}
-      </select>
-
-      <div className="hidden lg:flex items-center gap-1 border-l border-slate-800 pl-2">
-        <button
-          id="viewTopBtn"
-          type="button"
-          disabled={!hasBoard}
-          onClick={() => onSetView('top')}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          title="Top view (T)"
-        >
-          Top
-        </button>
-        <button
-          id="viewBottomBtn"
-          type="button"
-          disabled={!hasBoard}
-          onClick={() => onSetView('bottom')}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          title="Bottom view (B)"
-        >
-          Bot
-        </button>
-        <button
-          id="viewIsoBtn"
-          type="button"
-          disabled={!hasBoard}
-          onClick={() => onSetView('iso')}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          title="Isometric view (I)"
-        >
-          Iso
-        </button>
-        <button
-          id="viewFitBtn"
-          type="button"
-          disabled={!hasBoard}
-          onClick={onFrame}
-          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700 disabled:opacity-40"
-          title="Fit visible board to view"
-          aria-label="Fit board"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
-        <button
-          id="xrayToggleBtn"
-          type="button"
-          disabled={!hasBoard}
-          aria-pressed={xray}
-          onClick={onToggleXray}
-          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-            xray
-              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
-              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-          }`}
-          title="Toggle X-Ray translucency mode (X)"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">X-Ray</span>
-        </button>
-        {onToggleBareBoard && (
-          <button
-            id="bareBoardToggleBtn"
-            type="button"
-            disabled={!hasBoard}
-            aria-pressed={bareBoard}
-            onClick={onToggleBareBoard}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-              bareBoard
-                ? 'border-amber-500 bg-amber-950/60 text-amber-200'
-                : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-            }`}
-            title="Hide all components to inspect the bare PCB (Shift+B)"
+    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
+      {/* Left Zone: Navigation, File & Active Board */}
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 border-r border-slate-800 pr-2">
+          <a
+            href="../DLA%20MilSpec%20Finder.html"
+            className="rounded px-1.5 py-1 text-[11px] font-medium text-cyan-400 hover:bg-slate-800 transition-colors"
+            title="Back to DLA Mil-Spec Finder"
           >
-            <EyeOff className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Bare</span>
+            ← Finder
+          </a>
+          <a
+            href="../ecad-cross-probe/index.html"
+            className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
+            title="Open ECAD Cross-Probe Studio"
+          >
+            ECAD
+          </a>
+          <div className="flex items-center gap-1.5 pl-1 font-semibold tracking-tight text-slate-100">
+            <Box className="h-4 w-4 text-cyan-400" />
+            <span>PCB 3D</span>
+          </div>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          id="pcbFileInput"
+          type="file"
+          accept=".xml,.cvg,.glb"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onPickFile(file);
+            e.target.value = '';
+          }}
+        />
+
+        <button
+          id="openPcbFileBtn"
+          type="button"
+          disabled={loading}
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors"
+          title="Open local IPC-2581 (.xml, .cvg) or .glb file (100% client-side)"
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          <span>Open</span>
+        </button>
+
+        <select
+          id="sampleBoardSelect"
+          aria-label="Load sample IPC-2581 board"
+          disabled={loading}
+          value={sampleId ?? ''}
+          onChange={(e) => {
+            const hit = BUNDLED_SAMPLES.find((s) => s.id === e.target.value);
+            if (hit) onSelectSample(hit);
+          }}
+          className="max-w-[155px] shrink-0 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
+        >
+          <option value="" disabled>
+            Sample boards…
+          </option>
+          {BUNDLED_SAMPLES.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name} ({s.format})
+            </option>
+          ))}
+        </select>
+
+        {boardName && (
+          <button
+            type="button"
+            onClick={onOpenBoardSummary}
+            className="hidden xl:inline-flex max-w-[180px] items-center truncate rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-700 hover:text-slate-100 transition-colors"
+            title={`${boardName} — click to open Board Summary`}
+          >
+            <span className="truncate">{boardName}</span>
           </button>
         )}
-        <button
-          id="finishPanelBtn"
-          type="button"
-          disabled={!hasBoard}
-          aria-pressed={appearanceOpen}
-          onClick={onToggleAppearance}
-          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-            appearanceOpen
-              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
-              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-          }`}
-          title="Solder mask, ENIG/HASL pad finish, fiberglass weave & layer explode"
-        >
-          <Palette className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Finish</span>
-        </button>
-        <button
-          id="sectionPanelBtn"
-          type="button"
-          disabled={!hasBoard}
-          aria-pressed={sectionOpen}
-          onClick={onToggleSection}
-          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-            sectionOpen
-              ? 'border-cyan-500 bg-cyan-950/60 text-cyan-300'
-              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-          }`}
-          title="Layer explode & cross-section clipping plane"
-        >
-          <Scissors className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Section</span>
-        </button>
-        <button
-          id="toolbarMeasureBtn"
-          type="button"
-          disabled={!hasBoard}
-          aria-pressed={measureMode}
-          onClick={onToggleMeasureMode}
-          className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-            measureMode
-              ? 'border-amber-500 bg-amber-950/50 text-amber-300'
-              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-          }`}
-          title="Toggle point-to-point measurement mode (M)"
-        >
-          <Compass className="h-3.5 w-3.5" />
-          <span className="hidden 2xl:inline">Measure</span>
-        </button>
-        <button
-          id="toolbarPinBtn"
-          type="button"
-          disabled={!hasBoard}
-          aria-pressed={pinMode}
-          onClick={onTogglePinMode}
-          className={`rounded border px-2 py-1 transition-colors disabled:opacity-40 ${
-            pinMode
-              ? 'border-emerald-500 bg-emerald-950/50 text-emerald-300'
-              : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-          }`}
-          title="Click-to-pin review note on any component/pin/net"
-        >
-          Pin
-        </button>
-      </div>
 
-      <div className="ml-auto flex items-center gap-1.5">
-        {boardName && (
-          <span
-            className="hidden 2xl:inline max-w-[150px] truncate rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300"
-            title={boardName}
-          >
-            {boardName}
-          </span>
-        )}
         {(warningUniqueCount > 0 || exceptionCount > 0) && (
           <button
             id="warningsMenuBtn"
             type="button"
             onClick={onOpenWarnings}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 transition-colors ${
               exceptionCount > 0
                 ? 'border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
                 : 'border-amber-500/50 bg-amber-950/50 text-amber-200 hover:bg-amber-950/80'
@@ -369,23 +213,38 @@ export function TopToolbar({
             </span>
           </button>
         )}
+      </div>
+
+      {/* Center Zone: Unified Search Trigger */}
+      <div className="flex min-w-[140px] max-w-md flex-1 justify-center">
         <button
           id="openCommandPaletteBtn"
           type="button"
           disabled={!hasBoard}
           onClick={onOpenCommandPalette}
-          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-          title="Unified Jump & > Super-Commands (Ctrl+K)"
+          className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/70 px-3 py-1.5 text-left text-xs text-slate-400 hover:border-slate-600 hover:text-slate-200 disabled:opacity-45 transition-colors"
+          title="Search parts, nets, pins, layers, tools, or > commands (Ctrl+K)"
         >
-          <Search className="h-3.5 w-3.5" />
-          <span className="hidden md:inline font-mono text-[10px] text-slate-400">Ctrl+K</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <Search className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+            <span className="truncate">
+              {hasBoard ? 'Search parts, nets, pins, or tools…' : 'Load a board to search…'}
+            </span>
+          </span>
+          <kbd className="hidden md:inline shrink-0 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+            Ctrl+K
+          </kbd>
         </button>
+      </div>
+
+      {/* Right Zone: Share, Export, Theme & More */}
+      <div className="flex shrink-0 items-center gap-1.5">
         <button
           id="shareViewBtn"
           type="button"
           disabled={!hasBoard}
           onClick={onShareView}
-          className="hidden sm:inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors"
           title="Copy shareable link with camera pose, nets, layers & finish"
         >
           <Share2 className="h-3.5 w-3.5" />
@@ -400,9 +259,12 @@ export function TopToolbar({
             disabled={!hasBoard}
             aria-haspopup="menu"
             aria-expanded={exportOpen}
-            onClick={() => setExportOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-            title="Export PNG screenshots, GLB, BOM, Netlist, and ECAD coordinates"
+            onClick={() => {
+              setOverflowOpen(false);
+              setExportOpen((v) => !v);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors"
+            title="Export PNG screenshots, GLB, Offline Bundle, BOM, Netlist, and ECAD coordinates"
           >
             <Download className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Export</span>
@@ -412,10 +274,11 @@ export function TopToolbar({
             <div
               id="exportMenuDropdown"
               role="menu"
-              className="absolute right-0 top-full z-40 mt-1 w-60 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 text-xs shadow-2xl"
+              className="absolute right-0 top-full z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-xs shadow-2xl"
             >
               {EXPORT_ITEMS.map((item, i) => {
                 const showHeader = i === 0 || EXPORT_ITEMS[i - 1].group !== item.group;
+                const isLastVisual = item.group === 'Visual' && EXPORT_ITEMS[i + 1]?.group !== 'Visual';
                 return (
                   <div key={item.kind}>
                     {showHeader && (
@@ -435,6 +298,19 @@ export function TopToolbar({
                     >
                       <span>{item.label}</span>
                     </button>
+                    {isLastVisual && onExportStandalone && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setExportOpen(false);
+                          onExportStandalone();
+                        }}
+                        className="flex w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200"
+                      >
+                        <span>Offline Bundle (GLB + Edits)</span>
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -446,82 +322,91 @@ export function TopToolbar({
           id="pcbThemeToggleBtn"
           type="button"
           onClick={onToggleTheme}
-          className="hidden sm:inline-flex rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors"
           title={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
           aria-label="Toggle color theme"
         >
           {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
-        <button
-          id="pcbAboutBtn"
-          type="button"
-          onClick={onOpenAbout}
-          className="hidden sm:inline-flex rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
-          title="About & open-source licenses"
-          aria-label="About and licenses"
-        >
-          <Info className="h-3.5 w-3.5" />
-        </button>
 
-        {/* Narrow-viewport overflow menu */}
-        <div ref={overflowRef} className="relative sm:hidden">
+        {/* More actions menu (all viewports) */}
+        <div ref={overflowRef} className="relative">
           <button
             id="toolbarOverflowBtn"
             type="button"
             aria-haspopup="menu"
             aria-expanded={overflowOpen}
-            aria-label="More toolbar actions"
-            onClick={() => setOverflowOpen((v) => !v)}
-            className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+            aria-label="More actions"
+            onClick={() => {
+              setExportOpen(false);
+              setOverflowOpen((v) => !v);
+            }}
+            className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors"
+            title="Tour, quick utilities & about"
           >
-            <MoreVertical className="h-3.5 w-3.5" />
+            <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
           {overflowOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-full z-40 mt-1 w-48 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 text-xs shadow-2xl"
+              className="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-xs shadow-2xl"
             >
               <button
                 type="button"
                 role="menuitem"
                 disabled={!hasBoard}
-                onClick={() => { setOverflowOpen(false); onShareView(); }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                onClick={() => {
+                  setOverflowOpen(false);
+                  onShareView();
+                }}
+                className="flex sm:hidden w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
               >
-                <Share2 className="h-3.5 w-3.5" />
+                <Share2 className="h-3.5 w-3.5 text-slate-400" />
                 <span>Copy Share Link</span>
               </button>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => { setOverflowOpen(false); onToggleTheme(); }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+                disabled={!hasBoard || !onStartCinematicTour}
+                onClick={() => {
+                  setOverflowOpen(false);
+                  onStartCinematicTour?.();
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
               >
-                {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                <span>{themeMode === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+                <Film className="h-3.5 w-3.5 text-slate-400" />
+                <span>Cinematic Board Tour</span>
               </button>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => { setOverflowOpen(false); onOpenAbout(); }}
+                disabled={!hasBoard || !onToggleFeatures}
+                onClick={() => {
+                  setOverflowOpen(false);
+                  onToggleFeatures?.();
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                <span>{featuresOpen ? 'Hide Quick Utilities' : 'Quick Utilities (Scratchpad)'}</span>
+              </button>
+              <div className="my-1 border-t border-slate-800" />
+              <button
+                id="pcbAboutBtn"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOverflowOpen(false);
+                  onOpenAbout();
+                }}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
               >
-                <Info className="h-3.5 w-3.5" />
-                <span>About &amp; Licenses</span>
+                <Info className="h-3.5 w-3.5 text-slate-400" />
+                <span>About &amp; Open-Source Licenses</span>
               </button>
             </div>
           )}
         </div>
-
-        <button
-          id="toggleSidebarBtn"
-          type="button"
-          onClick={onToggleSidebar}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
-          title={sidebarOpen ? 'Collapse inspector panel' : 'Expand inspector panel'}
-        >
-          {sidebarOpen ? <X className="h-3.5 w-3.5" /> : 'Panel'}
-        </button>
       </div>
     </header>
   );

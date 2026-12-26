@@ -28,6 +28,23 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       ]
     });
     const { evalJs, waitFor, runtimeErrors } = session;
+    const TAB_TO_WORKSPACE = {
+      bom: 'explore', layers: 'explore', stackup: 'explore', models: 'explore',
+      connectivity: 'signals', nets: 'signals', signals: 'signals',
+      drc: 'verify', measure: 'verify', diff: 'verify', conformance: 'verify',
+      review: 'review', annotations: 'review', assembly: 'review', present: 'review',
+      stats: 'info', performance: 'info',
+    };
+    const openTab = async (tabId) => {
+      const wsId = TAB_TO_WORKSPACE[tabId];
+      await evalJs(`(() => {
+        if (!document.getElementById('pcbTab-${tabId}')) {
+          document.getElementById('pcbWorkspace-${wsId}').click();
+        }
+      })()`);
+      await waitFor(`Boolean(document.getElementById('pcbTab-${tabId}'))`, 5000);
+      await evalJs(`document.getElementById('pcbTab-${tabId}').click()`);
+    };
 
     // 1. Load minimal-2layer.xml via client-side WASM Web Worker
     await evalJs(`document.querySelector('[data-sample-btn="minimal-2layer"]').click()`);
@@ -99,7 +116,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.ok(activeBom.rowCount >= 2 && activeBom.text.includes('RefDes'));
 
     // 5. 2D Stackup Cross-Section click toggles 3D layer visibility
-    await evalJs(`document.getElementById('pcbTab-stackup').click()`);
+    await openTab('stackup');
     await waitFor(`Boolean(document.getElementById('stackupCrossSectionSvg'))`, 10000);
     const layerToggleResult = await evalJs(`(() => {
       const viewer = document.querySelector('board-viewer');
@@ -115,7 +132,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.notEqual(layerToggleResult.before, layerToggleResult.after, 'Stackup SVG click should toggle 3D layer visibility');
 
     // 6. Multi-Net Highlighting with 2 distinct colors simultaneously
-    await evalJs(`document.getElementById('pcbTab-nets').click()`);
+    await openTab('nets');
     await waitFor(`document.querySelectorAll('[data-net-row]').length >= 2`, 10000);
     await evalJs(`document.querySelectorAll('[data-net-row] > button:first-child')[0].click()`);
     await waitFor(`document.querySelectorAll('[data-highlighted-net]').length === 1`, 5000);
@@ -126,7 +143,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.notEqual(netColors[0], netColors[1], `Expected distinct highlight colors, got ${netColors.join(', ')}`);
 
     // 7. Measurement mode computes distance and switches mm <-> mil
-    await evalJs(`document.getElementById('pcbTab-measure').click()`);
+    await openTab('measure');
     await waitFor(`Boolean(document.getElementById('measureModeToggleBtn'))`, 10000);
     await evalJs(`document.getElementById('measureModeToggleBtn').click()`);
     await waitFor(`document.getElementById('measureModeToggleBtn').getAttribute('aria-pressed') === 'true'`, 5000);
@@ -147,7 +164,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.getElementById('measureModeToggleBtn').getAttribute('aria-pressed') === 'false'`, 5000);
 
     // 8. Design Review Annotations pin creation renders anchored <Widget> and persists
-    await evalJs(`document.getElementById('pcbTab-annotations').click()`);
+    await openTab('annotations');
     await waitFor(`Boolean(document.getElementById('annotationTitleInput'))`, 10000);
     await evalJs(`(() => {
       const v = document.querySelector('board-viewer');
@@ -258,7 +275,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`!document.getElementById('sectionPanel')`, 5000);
 
     // 16. (#2) Signal-Path & Trace-Length Inspector shows real trace length, resistance, and delay
-    await evalJs(`document.getElementById('pcbTab-signals').click()`);
+    await openTab('signals');
     await waitFor(`Boolean(document.getElementById('signalPathPanel')) && document.querySelectorAll('[data-signal-net]').length >= 1`, 10000);
     const signalText = await evalJs(`document.getElementById('signalPathPanel').textContent`);
     assert.match(signalText, /\d+\.\d+\s*mm/);
@@ -266,7 +283,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.match(signalText, /ps/);
 
     // 17. (#7) Assembly & Soldering Guide mode persists progress in localStorage
-    await evalJs(`document.getElementById('pcbTab-assembly').click()`);
+    await openTab('assembly');
     await waitFor(`Boolean(document.getElementById('assemblyGuidePanel'))`, 10000);
     await evalJs(`document.getElementById('assemblyModeToggle').click()`);
     await waitFor(`document.getElementById('assemblyModeToggle').checked === true`, 5000);
@@ -280,7 +297,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('assemblyModeToggle').click()`);
 
     // 18. (#6) Enhanced 3D Measurement panel shows Z-Height Clearance & nearest clearances
-    await evalJs(`document.getElementById('pcbTab-measure').click()`);
+    await openTab('measure');
     await waitFor(`Boolean(document.getElementById('minClearancePanel'))`, 10000);
     const measText = await evalJs(`document.getElementById('activeMeasurementCard')?.textContent || ''`);
     assert.match(measText, /Z-Height Clearance/);
@@ -288,7 +305,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.ok(neighborCount >= 1, 'Expected nearest neighbor clearance rows in #minClearancePanel');
 
     // 19. (#1) Procedural 3D Component Packages & 3D Silkscreen RefDes Projection
-    await evalJs(`document.getElementById('pcbTab-models').click()`);
+    await openTab('models');
     await waitFor(`Boolean(document.getElementById('proceduralModelsToggle'))`, 10000);
     assert.equal(await evalJs(`document.getElementById('proceduralModelsToggle').checked`), true);
     await waitFor(`(document.querySelector('board-viewer').modelStatus?.loaded || 0) >= 1`, 15000);
@@ -357,12 +374,12 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.equal(fastModelProbe.refresh.updated, 1);
     assert.equal(fastModelProbe.refresh.failed, 0);
     assert.ok(fastModelProbe.refresh.loaded >= 1, `Expected refresh loaded >= 1, got ${JSON.stringify(fastModelProbe.refresh)}`);
-    await evalJs(`document.getElementById('pcbTab-conformance').click()`);
+    await openTab('conformance');
     await waitFor(`Boolean(document.getElementById('conformancePanel'))`, 10000);
     const conformanceText = await evalJs(`document.getElementById('conformancePanel').textContent`);
     assert.match(conformanceText, /Conformance & Repair Center/);
     assert.match(conformanceText, /(KiCad|Altium|Cadence|Mentor|Generic|vendor)/i);
-    await evalJs(`document.getElementById('pcbTab-performance').click()`);
+    await openTab('performance');
     await waitFor(`Boolean(document.getElementById('performancePanel'))`, 10000);
     assert.equal(await evalJs(`document.getElementById('modelQualityPreset').value`), 'auto');
     await evalJs(`document.querySelector('[data-benchmark-count="801"]').click()`);
@@ -370,7 +387,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     const perfText = await evalJs(`document.getElementById('performancePanel').textContent`);
     assert.match(perfText, /(Adaptive|cache|GPU|waterfall|p95)/i);
     // 19b. (#8) Connectivity graph workspace: net list, detail, graph, path
-    await evalJs(`document.getElementById('pcbTab-connectivity').click()`);
+    await openTab('connectivity');
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-panel"]'))`, 10000);
     await waitFor(`document.querySelectorAll('[data-testid="connectivity-net-row"]').length >= 1`, 10000);
     await evalJs(`document.querySelector('[data-testid="connectivity-net-row"]').click()`);
@@ -395,7 +412,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-checks"]'))`, 10000);
 
     // 19c. (#9) Design review & ECO workspace: dashboard, checklist, findings, approvals, export
-    await evalJs(`document.getElementById('pcbTab-review').click()`);
+    await openTab('review');
     await waitFor(`Boolean(document.querySelector('[data-testid="review-dashboard"]'))`, 10000);
     const reviewText = await evalJs(`document.querySelector('[data-testid="review-dashboard"]').textContent`);
     assert.match(reviewText, /(readiness|gate)/i);
@@ -407,11 +424,11 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`Boolean(document.querySelector('[data-testid="review-approvals"]'))`, 10000);
     await evalJs(`document.querySelector('[data-testid="review-tab-export"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="review-export-markdown"]')) && Boolean(document.querySelector('[data-testid="review-export-html"]'))`, 10000);
-    await evalJs(`document.getElementById('pcbTab-models').click()`);
+    await openTab('models');
 
     // 19d. Presentation generator: auto-preview, generate with 3D captures,
     // slide navigation, and HTML + PPTX export via captured download blobs
-    await evalJs(`document.getElementById('pcbTab-present').click()`);
+    await openTab('present');
     await waitFor(`Boolean(document.querySelector('[data-testid="presentation-panel"]')) && Boolean(document.getElementById('presentationGenerateBtn'))`, 10000);
     // Auto-generated preview (no captures) populates slide count + preview
     await waitFor(`Number(document.getElementById('presentationSlideCount')?.getAttribute('data-slide-count') || '0') >= 5 && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 30000);
@@ -477,10 +494,10 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
         delete window.__presBlobs;
       })()`);
     }
-    await evalJs(`document.getElementById('pcbTab-models').click()`);
+    await openTab('models');
 
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
-    await evalJs(`document.getElementById('pcbTab-drc').click()`);
+    await openTab('drc');
     await waitFor(`Boolean(document.getElementById('runDrcBtn')) && !document.getElementById('runDrcBtn').disabled`, 10000);
     await evalJs(`document.getElementById('runDrcBtn').click()`);
     await waitFor(`Boolean(document.getElementById('drcSummary'))`, 20000);
@@ -489,7 +506,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.match(drcText, /[1-9]\d*\s+holes/);
 
     // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
-    await evalJs(`document.getElementById('pcbTab-diff').click()`);
+    await openTab('diff');
     await waitFor(`Boolean(document.getElementById('diffSimulateRevBBtn')) && !document.getElementById('diffSimulateRevBBtn').disabled`, 10000);
     await evalJs(`document.getElementById('diffSimulateRevBBtn').click()`);
     await waitFor(`Boolean(document.getElementById('boardDiffCanvas'))`, 20000);
@@ -544,7 +561,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       root.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
     })()`);
     await waitFor(`(document.querySelector('#pcbToast')?.textContent || '').includes('broken-stackup')`, 30000);
-    await evalJs(`document.getElementById('pcbTab-stackup').click()`);
+    await openTab('stackup');
     await waitFor(`Boolean(document.getElementById('stackupDiagnosticsBanner'))`, 10000);
     const stackupBannerText = await evalJs(`document.getElementById('stackupDiagnosticsBanner').textContent`);
     assert.match(stackupBannerText, /Stackup anomalies detected/);
@@ -705,6 +722,35 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('appearanceResetBtn').click()`);
     const resetLighting = await evalJs(`JSON.parse(localStorage.getItem('dla-milspec-pcb3d-lighting-v1') || '{}')`);
     assert.equal(resetLighting.preset, 'studio-soft');
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+
+    // UI overhaul checks: 5-workspace rail, <=4 sub-tabs, collapse/reopen, All Tools popover, and mutually exclusive popovers
+    const navCheck = await evalJs(`({
+      workspaces: ['explore', 'signals', 'verify', 'review', 'info'].every((id) => Boolean(document.getElementById('pcbWorkspace-' + id))),
+      subTabCount: document.querySelectorAll('[role="tablist"] [role="tab"]').length,
+      dockContainsAll: ['finishPanelBtn', 'sectionPanelBtn', 'bareBoardToggleBtn', 'cameraResetBtn'].every((id) => Boolean(document.querySelector('#viewportDock #' + id))),
+    })`);
+    assert.equal(navCheck.workspaces, true, 'Expected all 5 workspace rail buttons');
+    assert.ok(navCheck.subTabCount >= 2 && navCheck.subTabCount <= 4, `Expected 2-4 sub-tabs, got ${navCheck.subTabCount}`);
+    assert.equal(navCheck.dockContainsAll, true, 'Expected ViewportDock to host Finish, Section, Bare, and Fit controls');
+
+    // Collapse & reopen active workspace drawer via rail button
+    await evalJs(`document.querySelector('[data-workspace][aria-pressed="true"]').click()`);
+    await waitFor(`!document.getElementById('allToolsMenuBtn')`, 5000);
+    await evalJs(`document.getElementById('pcbWorkspace-explore').click()`);
+    await waitFor(`Boolean(document.getElementById('allToolsMenuBtn'))`, 5000);
+
+    // All Tools popover lists all 17 tools and closes on Escape
+    await evalJs(`document.getElementById('allToolsMenuBtn').click()`);
+    await waitFor(`document.querySelectorAll('#allToolsPopover [data-all-tools-item]').length === 17`, 5000);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!document.getElementById('allToolsPopover')`, 5000);
+
+    // Finish & Section popovers are mutually exclusive
+    await evalJs(`document.getElementById('sectionPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('sectionPanel'))`, 5000);
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('appearancePanel')) && !document.getElementById('sectionPanel')`, 5000);
     await evalJs(`document.getElementById('finishPanelBtn').click()`);
 
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
