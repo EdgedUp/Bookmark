@@ -36,11 +36,11 @@ export interface CaptureViewDef {
 }
 
 export const CAPTURE_VIEWS: readonly CaptureViewDef[] = [
-  { id: 'hero', label: 'Hero (3/4 top)', azimuthDeg: 35, elevationDeg: 38, distanceFactor: 0.95, explode: 0 },
-  { id: 'iso-top', label: 'Isometric top', azimuthDeg: 45, elevationDeg: 52, distanceFactor: 1.0, explode: 0 },
-  { id: 'iso-bottom', label: 'Isometric bottom', azimuthDeg: 135, elevationDeg: -52, distanceFactor: 1.0, explode: 0 },
-  { id: 'profile', label: 'Edge profile', azimuthDeg: 0, elevationDeg: 7, distanceFactor: 1.1, explode: 0 },
-  { id: 'exploded', label: 'Exploded stackup', azimuthDeg: -35, elevationDeg: 32, distanceFactor: 1.2, explode: 0.85 },
+  { id: 'hero', label: 'Hero (3/4 top)', azimuthDeg: 35, elevationDeg: 38, distanceFactor: 0.78, explode: 0 },
+  { id: 'iso-top', label: 'Isometric top', azimuthDeg: 45, elevationDeg: 52, distanceFactor: 0.84, explode: 0 },
+  { id: 'iso-bottom', label: 'Isometric bottom', azimuthDeg: 135, elevationDeg: -52, distanceFactor: 0.84, explode: 0 },
+  { id: 'profile', label: 'Edge profile', azimuthDeg: 0, elevationDeg: 7, distanceFactor: 0.85, explode: 0 },
+  { id: 'exploded', label: 'Exploded stackup', azimuthDeg: -35, elevationDeg: 32, distanceFactor: 0.96, explode: 0.85 },
 ];
 
 export interface CaptureBounds {
@@ -294,6 +294,63 @@ function canvasLooksBlank(canvas: HTMLCanvasElement): boolean {
   }
 }
 
+export interface CropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Finds the tight bounding box of non-background pixels in an RGBA buffer
+ * and expands it by a balanced margin (default 7% of content extent).
+ * Returns null if the frame is uniform or already fills >= 94% of both axes.
+ */
+export function computeContentCropRect(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  padFraction = 0.07,
+): CropRect | null {
+  if (width < 16 || height < 16 || rgba.length < width * height * 4) return null;
+  // Sample corner pixel as background reference.
+  const bgR = rgba[0];
+  const bgG = rgba[1];
+  const bgB = rgba[2];
+  const step = Math.max(1, Math.floor(Math.min(width, height) / 220));
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += step) {
+    const row = y * width * 4;
+    for (let x = 0; x < width; x += step) {
+      const i = row + x * 4;
+      const diff = Math.abs(rgba[i] - bgR) + Math.abs(rgba[i + 1] - bgG) + Math.abs(rgba[i + 2] - bgB);
+      if (diff > 24) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX <= minX || maxY <= minY) return null;
+  const cw = maxX - minX + step;
+  const ch = maxY - minY + step;
+  if (cw < width * 0.03 && ch < height * 0.03) return null;
+  const padX = Math.max(8, Math.round(cw * padFraction));
+  const padY = Math.max(8, Math.round(ch * padFraction));
+  const sx = Math.max(0, minX - padX);
+  const sy = Math.max(0, minY - padY);
+  const ex = Math.min(width, maxX + step + padX);
+  const ey = Math.min(height, maxY + step + padY);
+  const sw = ex - sx;
+  const sh = ey - sy;
+  if (sw >= width * 0.94 && sh >= height * 0.94) return null;
+  return { sx, sy, sw, sh };
+}
+
 function drawToJpeg(
   source: CanvasImageSource,
   srcW: number,
@@ -303,19 +360,41 @@ function drawToJpeg(
   background: string,
 ): string | null {
   if (typeof document === 'undefined' || srcW <= 0 || srcH <= 0) return null;
-  const scale = Math.min(1, maxWidth / Math.max(srcW, srcH));
-  const w = Math.max(1, Math.round(srcW * scale));
-  const h = Math.max(1, Math.round(srcH * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(source, 0, 0, w, h);
-  if (canvasLooksBlank(canvas)) return null;
-  const url = canvas.toDataURL('image/jpeg', quality);
+  const fullCanvas = document.createElement('canvas');
+  fullCanvas.width = srcW;
+  fullCanvas.height = srcH;
+  const fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true });
+  if (!fullCtx) return null;
+  fullCtx.fillStyle = background;
+  fullCtx.fillRect(0, 0, srcW, srcH);
+  fullCtx.drawImage(source, 0, 0, srcW, srcH);
+  if (canvasLooksBlank(fullCanvas)) return null;
+
+  let crop: CropRect | null = null;
+  try {
+    const imgData = fullCtx.getImageData(0, 0, srcW, srcH);
+    crop = computeContentCropRect(imgData.data, srcW, srcH);
+  } catch {
+    crop = null;
+  }
+
+  const sx = crop ? crop.sx : 0;
+  const sy = crop ? crop.sy : 0;
+  const sw = crop ? crop.sw : srcW;
+  const sh = crop ? crop.sh : srcH;
+
+  const scale = Math.min(1, maxWidth / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = w;
+  outCanvas.height = h;
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+  if (!outCtx) return null;
+  outCtx.fillStyle = background;
+  outCtx.fillRect(0, 0, w, h);
+  outCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, w, h);
+  const url = outCanvas.toDataURL('image/jpeg', quality);
   return looksBlankJpeg(url, w, h) ? null : url;
 }
 

@@ -121,8 +121,8 @@ export function stackupSvg(
   });
   const bodyH = heights.reduce((a, b) => a + b, 0);
   const H = Math.ceil(bodyH + 92);
-  const x0 = 70;
-  const x1 = 560;
+  const x0 = 36;
+  const x1 = 480;
   let y = 46;
   const parts: string[] = [
     `<text x="${x0}" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="${p.ink}">${esc(opts?.title ?? 'Stackup cross-section (top → bottom)')}</text>`,
@@ -163,12 +163,12 @@ export const ARTWORK_ELEMENT_CAP = 4000;
 
 interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
 
-function fitTransform(bounds: Bounds, w: number, h: number, pad: number) {
+function fitTransformRect(bounds: Bounds, rx: number, ry: number, rw: number, rh: number) {
   const bw = Math.max(1e-6, bounds.maxX - bounds.minX);
   const bh = Math.max(1e-6, bounds.maxY - bounds.minY);
-  const s = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh);
-  const ox = pad + ((w - pad * 2) - bw * s) / 2;
-  const oy = pad + ((h - pad * 2) - bh * s) / 2;
+  const s = Math.min(rw / bw, rh / bh);
+  const ox = rx + (rw - bw * s) / 2;
+  const oy = ry + (rh - bh * s) / 2;
   return {
     s,
     x: (v: number) => ox + (v - bounds.minX) * s,
@@ -197,10 +197,11 @@ export function layerArtworkSvg(
   const key = layerName.trim().toLowerCase();
   const traces = geometry.traces.filter((t) => t.layerName.trim().toLowerCase() === key);
   const pads = geometry.pads.filter((pd) => pd.layerName.trim().toLowerCase() === key);
-  const total = traces.length + pads.length;
+  const polygons = (geometry.polygons ?? []).filter((pg) => pg.layerName.trim().toLowerCase() === key && pg.points.length >= 3);
+  const total = traces.length + pads.length + polygons.length;
   const W = 900;
   const H = 620;
-  const tr = fitTransform(bounds, W, H, 34);
+  const tr = fitTransformRect(bounds, 32, 24, W - 64, H - 68);
   const parts: string[] = [
     `<rect x="${n1(tr.x(bounds.minX))}" y="${n1(tr.y(bounds.maxY))}" width="${n1((bounds.maxX - bounds.minX) * tr.s)}" height="${n1((bounds.maxY - bounds.minY) * tr.s)}" fill="${p.panel}" fill-opacity="0.55" stroke="${p.line}"/>`,
   ];
@@ -208,12 +209,22 @@ export function layerArtworkSvg(
     const pts = geometry.profileOutline.map((pt) => `${n1(tr.x(pt.x))},${n1(tr.y(pt.y))}`).join(' ');
     parts.push(`<polygon points="${pts}" fill="none" stroke="${p.accent}" stroke-width="1.6"/>`);
   }
-  const traceCap = Math.max(0, Math.min(traces.length, Math.floor(ARTWORK_ELEMENT_CAP * 0.75)));
-  const padCap = Math.max(0, Math.min(pads.length, ARTWORK_ELEMENT_CAP - traceCap));
+  const polyCap = Math.min(polygons.length, 300);
+  const pPolyStride = sampleStride(polygons.length, Math.max(1, polyCap));
+  let shownPolys = 0;
+  for (let i = 0; i < polygons.length && shownPolys < polyCap; i += pPolyStride) {
+    const pg = polygons[i];
+    const pts = pg.points.map((pt) => `${n1(tr.x(pt.x))},${n1(tr.y(pt.y))}`).join(' ');
+    parts.push(`<polygon points="${pts}" fill="${p.copper}" fill-opacity="0.28" stroke="${p.copper}" stroke-width="0.6" stroke-opacity="0.45"/>`);
+    shownPolys += 1;
+  }
+  const remainingCap = Math.max(0, ARTWORK_ELEMENT_CAP - shownPolys);
+  const traceCap = Math.max(0, Math.min(traces.length, Math.floor(remainingCap * 0.75)));
+  const padCap = Math.max(0, Math.min(pads.length, remainingCap - traceCap));
   const tStride = sampleStride(traces.length, Math.max(1, traceCap));
   const pStride = sampleStride(pads.length, Math.max(1, padCap));
-  let shown = 0;
-  for (let i = 0; i < traces.length && shown < traceCap; i += tStride) {
+  let shown = shownPolys;
+  for (let i = 0; i < traces.length && (shown - shownPolys) < traceCap; i += tStride) {
     const t = traces[i];
     const wdt = Math.min(7, Math.max(0.7, t.widthMm * tr.s));
     parts.push(`<line x1="${n1(tr.x(t.x1))}" y1="${n1(tr.y(t.y1))}" x2="${n1(tr.x(t.x2))}" y2="${n1(tr.y(t.y2))}" stroke="${p.copper}" stroke-width="${n1(wdt)}" stroke-linecap="round" stroke-opacity="0.9"/>`);
@@ -235,9 +246,9 @@ export function layerArtworkSvg(
   }
   shown += shownPads;
   if (total === 0) {
-    parts.push(`<text x="450" y="310" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" fill="${p.muted}">No trace/pad features in file for this layer</text>`);
+    parts.push(`<text x="450" y="300" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" fill="${p.muted}">No trace/pad/pour features in file for this layer</text>`);
   }
-  parts.push(`<text x="34" y="${H - 12}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">${esc(trunc(layerName, 44))} · ${total.toLocaleString()} features${shown < total ? ` · sampled to ${shown.toLocaleString()} shown` : ''}</text>`);
+  parts.push(`<text x="32" y="${H - 14}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">${esc(trunc(layerName, 44))} · ${total.toLocaleString()} features${shown < total ? ` · sampled to ${shown.toLocaleString()} shown` : ''}</text>`);
   return wrap(W, H, title, parts.join(''), ` data-total-features="${total}" data-shown-features="${shown}"`);
 }
 
@@ -264,7 +275,7 @@ export function densitySvg(
     grid[cy * cols + cx] += 1;
   }
   const max = Math.max(1, ...grid);
-  const tr = fitTransform(bounds, W, H - 44, 34);
+  const tr = fitTransformRect(bounds, 32, 22, W - 64, H - 64);
   const cellW = (bw * tr.s) / cols;
   const cellH = (bh * tr.s) / rows;
   const parts: string[] = [
@@ -281,7 +292,7 @@ export function densitySvg(
     }
   }
   parts.push(
-    `<text x="34" y="${H - 14}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">${placed.length.toLocaleString()} placed components · hottest cell ${max} · grid ${cols}×${rows} over board bounds</text>`,
+    `<text x="32" y="${H - 14}" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="${p.muted}">${placed.length.toLocaleString()} placed components · hottest cell ${max} · grid ${cols}×${rows} over board bounds</text>`,
   );
   return wrap(W, H, 'Component placement density', parts.join(''));
 }
@@ -310,7 +321,7 @@ export function outlineSvg(
   const b = data.bounds;
   const W = 940;
   const H = 660;
-  const tr = fitTransform(b, W - 90, H - 110, 56);
+  const tr = fitTransformRect(b, 56, 46, W - 150, H - 142);
   const x0 = tr.x(b.minX);
   const x1 = tr.x(b.maxX);
   const y0 = tr.y(b.maxY);

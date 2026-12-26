@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4131 lines)
+### pcb-3d-studio/src/App.tsx (4136 lines)
 - L315:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
@@ -481,13 +481,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:parseDelimitedText, L58:expandRefDesList, L112:mergeExternalBomTable, L172:parseExternalBomFile, L185:collectAttributeColumns
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2117 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2392 lines)
 - L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L754:buildConnectivity, L1083:articulationPoints, L1259:findShortCandidates, L1313:groundReturnDistances
-- L1558:resolveEndpoint, L1655:findPath, L1752:findAlternatePaths, L1773:formatPathReport, L1798:filterNets, L1821:neighborhood, L1864:commonNets
-- L1876:netsOnLayer, L1880:allLayers, L1887:layoutNeighborhood, L1960:serializeConnectivityJson, L2009:serializeGraphJson, L2030:serializeNetlistCsv, L2043:serializePinNetCsv
-- L2059:serializeConnectivityMarkdown, L2110:buildConnectivityMemo
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1073 lines)
-- L91:ConnectivityPanel
+- L1558:resolveEndpoint, L1655:findPath, L1752:findAlternatePaths, L1773:formatPathReport, L1833:classifyPowerComponentRole, L1845:isPowerPathComponent, L1856:findPowerRailPaths
+- L1893:buildPowerTreeFromRail, L2046:formatPowerTreeReport, L2073:filterNets, L2096:neighborhood, L2139:commonNets, L2151:netsOnLayer, L2155:allLayers
+- L2162:layoutNeighborhood, L2235:serializeConnectivityJson, L2284:serializeGraphJson, L2305:serializeNetlistCsv, L2318:serializePinNetCsv, L2334:serializeConnectivityMarkdown, L2385:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1283 lines)
+- L95:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
@@ -571,9 +571,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L944:compareBenchmark, L981:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (311 lines)
 - L60:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (545 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (624 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L402:captureBoardViews, L479:rasterizeSvg, L524:rasterizeDeckSvgs
+- L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L309:computeContentCropRect, L481:captureBoardViews, L558:rasterizeSvg, L603:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (759 lines)
 - L81:inferLayerFunction, L129:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (799 lines)
@@ -589,9 +589,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:PresentationTabView
 ### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
 - L17:DECK_THEMES, L93:SECTION_IDS, L98:SECTION_LABELS, L106:fmtMm, L110:fmtMmShort, L114:escapeHtml, L117:escapeXml
-### pcb-3d-studio/src/plugins/presentation/visuals.ts (462 lines)
+### pcb-3d-studio/src/plugins/presentation/visuals.ts (473 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
-- L246:densitySvg, L302:outlineSvg, L386:graphSvg, L435:barChartSvg
+- L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg
 ### pcb-3d-studio/src/plugins/review/review.ts (2557 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
@@ -912,41 +912,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (491 lines, 34 cases)
-- L87: classification
-- L88: classifies rails, clock, reset, control, test, NC with evidence
-- L102: infers component kinds from refdes/part
-- L112: graph build + analytics
-- L113: builds bipartite graph with fanout, hubs, islands, stubs
-- L132: detects diff pairs, buses, testpoint coverage, connector maps
-- L153: flags critical nets / articulation components in a chain
-- L166: articulationPoints handles a ring (none) and a star (center)
-- L173: detects duplicate pin refs and pins on multiple nets
-- L185: memoizes by input identity
-- L190: handles empty input
-- L198: geometry / physical connectivity
-- L199: aggregates layers, length, vias, pads and pin positions
-- L216: flags physical islands as open candidates (likely, not proven)
-- L226: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L279: finds same-layer short candidates but not cross-layer crossings
-- L292: derives pins from geometry netPins without inventing others
-- L302: IPC-2581 XML parsing
-- L320: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L331: builds graph from XML alone and flags missing/unknown PinRefs
-- L342: pathfinding
-- L343: pin-to-pin on same net is proven membership only
-- L351: component-to-component traverses nets and labels internal hops
-- L360: reports no path across islands and unresolvable endpoints
-- L368: avoidPowerGround prefers signal routes; alternates differ
-- L382: physical summary includes layers/vias/copper/manhattan
-- L395: queries
-- L396: filters by class/fanout/layer/kind/warnings
-- L408: neighborhood, common nets, layout are deterministic
-- L427: exports + redaction
-- L428: serializes JSON/graph/netlist/pin-net/markdown
-- L446: redaction removes net names, refdes, parts and board name consistently
-- L463: benchmark: synthetic 5000-part / 2000-net board
-- L464: builds + analyses + paths within a generous bound
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (542 lines, 36 cases)
+- L88: classification
+- L89: classifies rails, clock, reset, control, test, NC with evidence
+- L103: infers component kinds from refdes/part
+- L113: graph build + analytics
+- L114: builds bipartite graph with fanout, hubs, islands, stubs
+- L133: detects diff pairs, buses, testpoint coverage, connector maps
+- L154: flags critical nets / articulation components in a chain
+- L167: articulationPoints handles a ring (none) and a star (center)
+- L174: detects duplicate pin refs and pins on multiple nets
+- L186: memoizes by input identity
+- L191: handles empty input
+- L199: geometry / physical connectivity
+- L200: aggregates layers, length, vias, pads and pin positions
+- L217: flags physical islands as open candidates (likely, not proven)
+- L227: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L280: finds same-layer short candidates but not cross-layer crossings
+- L293: derives pins from geometry netPins without inventing others
+- L303: IPC-2581 XML parsing
+- L321: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L332: builds graph from XML alone and flags missing/unknown PinRefs
+- L343: pathfinding
+- L344: pin-to-pin on same net is proven membership only
+- L352: component-to-component traverses nets and labels internal hops
+- L361: reports no path across islands and unresolvable endpoints
+- L369: avoidPowerGround prefers signal routes; alternates differ
+- L383: physical summary includes layers/vias/copper/manhattan
+- L396: queries
+- L397: filters by class/fanout/layer/kind/warnings
+- L409: neighborhood, common nets, layout are deterministic
+- L428: exports + redaction
+- L429: serializes JSON/graph/netlist/pin-net/markdown
+- L447: redaction removes net names, refdes, parts and board name consistently
+- L464: benchmark: synthetic 5000-part / 2000-net board
+- L465: builds + analyses + paths within a generous bound
+- L493: power-tree and rail path mode
+- (+1 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1217,21 +1219,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides
 - L38: inverts procedural MELF cathode band when polarityFlipped is true
-### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (195 lines, 14 cases)
-- L21: presentation capture poses
-- L22: exposes the five standard views in order
-- L36: targets the board centre for every view
-- L46: scales camera distance with the board diagonal
-- L66: puts hero/iso-top above, iso-bottom below, profile near the board plane
-- L86: falls back to a sane default for missing/degenerate bounds
-- L100: presentation capture pure helpers
-- L101: encodes SVG data URLs without raw markup
-- L108: normalizes SVG roots for rasterization
-- L121: flags cleared-frame JPEGs as blank but not real frames
-- L131: collects SVG elements with exporter image keys, including nested columns
-- L171: captureBoardViews degradation
-- L172: returns {} without a viewer or DOM, without throwing
-- L177: restores camera/explode/layers even when no canvas is available
+### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (228 lines, 15 cases)
+- L22: presentation capture poses
+- L23: exposes the five standard views in order
+- L37: targets the board centre for every view
+- L47: scales camera distance with the board diagonal
+- L67: puts hero/iso-top above, iso-bottom below, profile near the board plane
+- L87: falls back to a sane default for missing/degenerate bounds
+- L101: presentation capture pure helpers
+- L102: encodes SVG data URLs without raw markup
+- L109: normalizes SVG roots for rasterization
+- L122: flags cleared-frame JPEGs as blank but not real frames
+- L132: collects SVG elements with exporter image keys, including nested columns
+- L172: captureBoardViews degradation
+- L173: returns {} without a viewer or DOM, without throwing
+- L178: restores camera/explode/layers even when no canvas is available
+- L196: crops off-center board content tightly with balanced margins and ignores unif…
 ### pcb-3d-studio/src/__tests__/presentationData.test.ts (334 lines, 16 cases)
 - L145: presentation data
 - L146: builds 801-component board quickly with correct extremes and counts

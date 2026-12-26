@@ -5,6 +5,7 @@ import {
   boundsDiagonal,
   captureBoardViews,
   collectSvgElements,
+  computeContentCropRect,
   looksBlankJpeg,
   normalizeBounds,
   normalizeSvgForRaster,
@@ -190,5 +191,37 @@ describe('captureBoardViews degradation', () => {
     };
     await expect(captureBoardViews(viewer, bounds)).resolves.toEqual({});
     expect(calls).toEqual([]);
+  });
+
+  it('crops off-center board content tightly with balanced margins and ignores uniform frames', () => {
+    const w = 200;
+    const h = 120;
+    const blank = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < blank.length; i += 4) {
+      blank[i] = 11;
+      blank[i + 1] = 18;
+      blank[i + 2] = 32;
+      blank[i + 3] = 255;
+    }
+    expect(computeContentCropRect(blank, w, h)).toBeNull();
+
+    // Paint an off-center rectangle at x:[20..80], y:[15..55]
+    const withBoard = new Uint8ClampedArray(blank);
+    for (let y = 15; y < 55; y++) {
+      for (let x = 20; x < 80; x++) {
+        const idx = (y * w + x) * 4;
+        withBoard[idx] = 220;
+        withBoard[idx + 1] = 180;
+        withBoard[idx + 2] = 90;
+      }
+    }
+    const rect = computeContentCropRect(withBoard, w, h);
+    expect(rect).not.toBeNull();
+    expect(rect!.sx).toBeLessThanOrEqual(20);
+    expect(rect!.sy).toBeLessThanOrEqual(15);
+    expect(rect!.sx + rect!.sw).toBeGreaterThanOrEqual(80);
+    expect(rect!.sy + rect!.sh).toBeGreaterThanOrEqual(55);
+    expect(rect!.sw).toBeLessThan(w * 0.6);
+    expect(rect!.sh).toBeLessThan(h * 0.6);
   });
 });

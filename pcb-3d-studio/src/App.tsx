@@ -3906,6 +3906,11 @@ export default function App() {
                     rawXml={state.rawOriginalXmlText}
                     highlightedNets={state.highlightedNets}
                     selectionId={state.selection?.id ?? null}
+                    xrayActive={state.xray}
+                    onShowPlanes={() => {
+                      applyLayerPreset('planes');
+                      showToast('Plane layers enabled for X-Ray inspection.');
+                    }}
                     onHighlightNet={highlightNet}
                     onRemoveHighlight={removeNetHighlight}
                     onClearHighlights={clearAllHighlights}

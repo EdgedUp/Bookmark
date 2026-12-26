@@ -1781,6 +1781,281 @@ export function formatPathReport(path: PathResult, fromLabel: string, toLabel: s
   return lines.join('\n');
 }
 
+/* ----------------------------------------------------------- power-tree/rail */
+
+export type PowerComponentRole =
+  | 'inductor/choke'
+  | 'fuse/protection'
+  | 'diode/rectifier'
+  | 'transistor/switch'
+  | 'series-resistor'
+  | 'switch/relay'
+  | 'regulator/opamp'
+  | 'other';
+
+export interface PowerTreeNode {
+  netId: string;
+  netName: string;
+  netClass: NetClass;
+  depth: number;
+  parentNetId: string | null;
+  viaComponentId: string | null;
+  viaComponentRef: string | null;
+  viaComponentPart: string | null;
+  viaComponentRole: PowerComponentRole | null;
+  pinCount: number;
+  layers: string[];
+  viaCount: number;
+  copperLengthMm: number;
+  childrenNetIds: string[];
+  loadComponents: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
+}
+
+export interface PowerTreeEdge {
+  fromNetId: string;
+  toNetId: string;
+  componentId: string;
+  refDes: string;
+  partNumber: string;
+  role: PowerComponentRole;
+}
+
+export interface PowerTreeResult {
+  found: boolean;
+  rootLabel: string;
+  rootNetId: string | null;
+  maxDepth: number;
+  nodes: PowerTreeNode[];
+  edges: PowerTreeEdge[];
+  note: string;
+}
+
+export function classifyPowerComponentRole(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): PowerComponentRole {
+  const ref = comp.refDes.trim().toUpperCase();
+  if (/^(?:L|FB|FL)\d*/.test(ref)) return 'inductor/choke';
+  if (/^(?:F|FU|PTC|RT)\d*/.test(ref)) return 'fuse/protection';
+  if (/^(?:D|CR|VR)\d*/.test(ref)) return 'diode/rectifier';
+  if (/^(?:Q|M|FET)\d*/.test(ref)) return 'transistor/switch';
+  if (/^(?:R|RN)\d*/.test(ref) && comp.pinIds.length <= 8) return 'series-resistor';
+  if (/^(?:SW|S|K)\d*/.test(ref)) return 'switch/relay';
+  if (/^(?:U|IC|REG|PS)\d*/.test(ref) && comp.pinIds.length <= 20) return 'regulator/opamp';
+  return 'other';
+}
+
+export function isPowerPathComponent(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): boolean {
+  const role = classifyPowerComponentRole(comp);
+  return role !== 'other';
+}
+
+/**
+ * Finds paths between two rails/pins/components restricted strictly to DC
+ * power-delivery components (inductors, ferrite beads, fuses, diodes, MOSFETs,
+ * series resistors, switches, and <=20-pin regulators/op-amps), blocking GND
+ * and large digital ICs so paths never shortcut through ground or an ASIC.
+ */
+export function findPowerRailPaths(
+  graph: ConnectivityGraph,
+  fromSpec: string,
+  toSpec: string,
+  k = 3,
+): PathResult[] {
+  const from = resolveEndpoint(graph, fromSpec);
+  const to = resolveEndpoint(graph, toSpec);
+  const banned = new Set<string>();
+  for (const net of graph.nets) {
+    if (net.netClass === 'ground' || net.netClass === 'no-connect') {
+      const id = `net:${net.id}`;
+      if (id !== (from ? toNode(from.kind, from.id) : '') && id !== (to ? toNode(to.kind, to.id) : '')) {
+        banned.add(id);
+      }
+    }
+  }
+  for (const comp of graph.components) {
+    if (!isPowerPathComponent(comp)) {
+      const id = `comp:${comp.id}`;
+      if (id !== (from ? toNode(from.kind, from.id) : '') && id !== (to ? toNode(to.kind, to.id) : '')) {
+        banned.add(id);
+      }
+    }
+  }
+  return findAlternatePaths(graph, fromSpec, toSpec, k, {
+    avoidPowerGround: false,
+    componentPenalty: 2.5,
+    bannedNodeIds: banned,
+  });
+}
+
+/**
+ * Expands a Power Distribution Tree starting from a root rail, component, or
+ * pin across series power components up to `maxDepth` hops, recording every
+ * downstream/upstream rail and the major load ICs (>20 pins) on each rail.
+ */
+export function buildPowerTreeFromRail(
+  graph: ConnectivityGraph,
+  rootSpec: string,
+  maxDepth = 4,
+): PowerTreeResult {
+  const resolved = resolveEndpoint(graph, rootSpec);
+  if (!resolved) {
+    return {
+      found: false,
+      rootLabel: rootSpec,
+      rootNetId: null,
+      maxDepth,
+      nodes: [],
+      edges: [],
+      note: `Could not resolve "${rootSpec}" to a net, component, or pin.`,
+    };
+  }
+  let startNetId: string | null = null;
+  if (resolved.kind === 'net') {
+    startNetId = resolved.id;
+  } else if (resolved.kind === 'pin') {
+    startNetId = graph.pinById.get(resolved.id)?.netId ?? null;
+  } else {
+    const comp = graph.componentById.get(resolved.id);
+    if (comp) {
+      for (const pid of comp.pinIds) {
+        const nid = graph.pinById.get(pid)?.netId ?? null;
+        const net = nid ? graph.netById.get(nid) : null;
+        if (net && net.netClass !== 'ground' && net.netClass !== 'no-connect') {
+          startNetId = net.id;
+          break;
+        }
+      }
+    }
+  }
+  const rootNet = startNetId ? graph.netById.get(startNetId) : null;
+  if (!rootNet) {
+    return {
+      found: false,
+      rootLabel: resolved.label,
+      rootNetId: null,
+      maxDepth,
+      nodes: [],
+      edges: [],
+      note: `Endpoint "${resolved.label}" has no non-ground net to expand a power tree from.`,
+    };
+  }
+
+  const visitedNets = new Map<string, PowerTreeNode>();
+  const edges: PowerTreeEdge[] = [];
+  const queue: Array<{ netId: string; depth: number }> = [];
+
+  const makeNode = (
+    net: ConnNet,
+    depth: number,
+    parentNetId: string | null,
+    viaComp: ConnComponent | null,
+  ): PowerTreeNode => {
+    const seenLoadIds = new Set<string>();
+    const loadComponents: PowerTreeNode['loadComponents'] = [];
+    for (const pid of net.pinIds) {
+      const pin = graph.pinById.get(pid);
+      if (!pin) continue;
+      const comp = graph.componentById.get(pin.componentId);
+      if (!comp || seenLoadIds.has(comp.id)) continue;
+      if (comp.pinIds.length > 20 || /^J\d*/i.test(comp.refDes)) {
+        seenLoadIds.add(comp.id);
+        loadComponents.push({
+          id: comp.id,
+          refDes: comp.refDes,
+          partNumber: comp.partNumber,
+          pinCount: comp.pinIds.length,
+        });
+      }
+    }
+    loadComponents.sort((a, b) => b.pinCount - a.pinCount || a.refDes.localeCompare(b.refDes));
+    return {
+      netId: net.id,
+      netName: net.name,
+      netClass: net.netClass,
+      depth,
+      parentNetId,
+      viaComponentId: viaComp?.id ?? null,
+      viaComponentRef: viaComp?.refDes ?? null,
+      viaComponentPart: viaComp?.partNumber ?? null,
+      viaComponentRole: viaComp ? classifyPowerComponentRole(viaComp) : null,
+      pinCount: net.fanout,
+      layers: [...net.layers],
+      viaCount: net.viaCount,
+      copperLengthMm: net.traceLengthMm,
+      childrenNetIds: [],
+      loadComponents: loadComponents.slice(0, 12),
+    };
+  };
+
+  const rootNode = makeNode(rootNet, 0, null, null);
+  visitedNets.set(rootNet.id, rootNode);
+  queue.push({ netId: rootNet.id, depth: 0 });
+
+  while (queue.length > 0 && visitedNets.size < 80) {
+    const { netId, depth } = queue.shift()!;
+    if (depth >= maxDepth) continue;
+    const net = graph.netById.get(netId);
+    const parentNode = visitedNets.get(netId);
+    if (!net || !parentNode) continue;
+
+    // Collect unique power-path components attached to this rail.
+    const seenComps = new Set<string>();
+    for (const pid of net.pinIds) {
+      const pin = graph.pinById.get(pid);
+      if (!pin || seenComps.has(pin.componentId)) continue;
+      seenComps.add(pin.componentId);
+      const comp = graph.componentById.get(pin.componentId);
+      if (!comp || !isPowerPathComponent(comp)) continue;
+
+      const role = classifyPowerComponentRole(comp);
+      for (const cPid of comp.pinIds) {
+        const cPin = graph.pinById.get(cPid);
+        if (!cPin?.netId || cPin.netId === netId) continue;
+        const nextNet = graph.netById.get(cPin.netId);
+        if (!nextNet || nextNet.netClass === 'ground' || nextNet.netClass === 'no-connect') continue;
+        if (visitedNets.has(nextNet.id)) continue;
+
+        const childNode = makeNode(nextNet, depth + 1, netId, comp);
+        visitedNets.set(nextNet.id, childNode);
+        parentNode.childrenNetIds.push(nextNet.id);
+        edges.push({
+          fromNetId: netId,
+          toNetId: nextNet.id,
+          componentId: comp.id,
+          refDes: comp.refDes,
+          partNumber: comp.partNumber,
+          role,
+        });
+        queue.push({ netId: nextNet.id, depth: depth + 1 });
+        if (visitedNets.size >= 80) break;
+      }
+      if (visitedNets.size >= 80) break;
+    }
+  }
+
+  const nodes = [...visitedNets.values()];
+  return {
+    found: true,
+    rootLabel: rootNet.name,
+    rootNetId: rootNet.id,
+    maxDepth,
+    nodes,
+    edges,
+    note: `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`,
+  };
+}
+
+export function formatPowerTreeReport(tree: PowerTreeResult): string {
+  if (!tree.found) return `Power tree unavailable for ${tree.rootLabel}: ${tree.note}`;
+  const lines = [`Power Tree from ${tree.rootLabel} (${tree.nodes.length} rails, ${tree.edges.length} hops):`];
+  for (const n of tree.nodes) {
+    const indent = '  '.repeat(n.depth);
+    const via = n.viaComponentRef ? `via ${n.viaComponentRef} (${n.viaComponentRole}) -> ` : '';
+    const loads = n.loadComponents.length ? ` | loads: ${n.loadComponents.map((l) => l.refDes).join(', ')}` : '';
+    lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias, layers: ${n.layers.join('/') || '?'})${loads}`);
+  }
+  lines.push(tree.note);
+  return lines.join('\n');
+}
+
 /* ------------------------------------------------------------------ queries */
 
 export interface NetFilter {

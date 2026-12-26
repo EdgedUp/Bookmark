@@ -3,8 +3,9 @@ import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
   allLayers, articulationPoints, buildConnectivity, buildConnectivityMemo,
-  classifyNetName, commonNets, filterNets, findAlternatePaths, findPath,
-  findShortCandidates, formatPathReport, inferComponentKind, layoutNeighborhood,
+  buildPowerTreeFromRail, classifyNetName, commonNets, filterNets,
+  findAlternatePaths, findPath, findPowerRailPaths, findShortCandidates,
+  formatPathReport, formatPowerTreeReport, inferComponentKind, layoutNeighborhood,
   neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
@@ -486,5 +487,55 @@ describe('benchmark: synthetic 5000-part / 2000-net board', () => {
     expect(g.nets.find((n) => n.name === 'GND')?.fanout).toBe(PARTS);
     expect(path.found).toBe(true);
     expect(elapsed).toBeLessThan(15000);
+  });
+});
+
+describe('power-tree and rail path mode', () => {
+  it('traces power rails through LDO/pass-transistor/fuse while blocking GND, capacitors, and large digital ICs', () => {
+    const bomRows: BomRow[] = [
+      bom('F1', 'FUSE-2A', '1206'),
+      bom('U10', 'LDO-3V3', 'SOT-223'),
+      bom('Q1', 'PASS-NPN', 'SOT-23'),
+      bom('C1', '10uF', '0805'),
+      bom('U_BIG', 'FPGA-24P', 'QFN-24'),
+    ];
+    const nets = [net('VIN_5V'), net('5V_PROT'), net('3V3'), net('+1.1V'), net('GND')];
+    const pins: PinSummary[] = [
+      pin('F1', '1', 'VIN_5V'),
+      pin('F1', '2', '5V_PROT'),
+      pin('U10', '1', '5V_PROT'),
+      pin('U10', '2', 'GND'),
+      pin('U10', '3', '3V3'),
+      pin('Q1', '1', '3V3'),
+      pin('Q1', '2', '+1.1V'),
+      // Decoupling / coupling cap bridging 5V_PROT and +1.1V (must be ignored by DC power tree)
+      pin('C1', '1', '5V_PROT'),
+      pin('C1', '2', '+1.1V'),
+      // 24-pin FPGA connected to 5V_PROT, 3V3, +1.1V, and GND (must NOT be used as pass-through)
+      pin('U_BIG', '1', '5V_PROT'),
+      pin('U_BIG', '2', '3V3'),
+      pin('U_BIG', '3', '+1.1V'),
+      ...Array.from({ length: 21 }, (_, i) => pin('U_BIG', String(i + 4), 'GND')),
+    ];
+
+    const g = buildConnectivity({ nets, pins, bomRows, ipcGeometry: null });
+    const railPaths = findPowerRailPaths(g, 'VIN_5V', '+1.1V', 3);
+    expect(railPaths[0].found).toBe(true);
+    const labels = railPaths[0].steps.map((s) => s.label);
+    expect(labels).toContain('F1');
+    expect(labels).toContain('U10');
+    expect(labels).toContain('Q1');
+    expect(labels).not.toContain('U_BIG');
+    expect(labels).not.toContain('C1');
+    expect(labels).not.toContain('GND');
+
+    const tree = buildPowerTreeFromRail(g, 'VIN_5V', 4);
+    expect(tree.found).toBe(true);
+    expect(tree.nodes.map((n) => n.netName)).toEqual(['VIN_5V', '5V_PROT', '3V3', '+1.1V']);
+    const node1v1 = tree.nodes.find((n) => n.netName === '+1.1V')!;
+    expect(node1v1.viaComponentRef).toBe('Q1');
+    expect(node1v1.viaComponentRole).toBe('transistor/switch');
+    expect(node1v1.loadComponents.some((l) => l.refDes === 'U_BIG')).toBe(true);
+    expect(formatPowerTreeReport(tree)).toContain('via Q1 (transistor/switch) -> +1.1V');
   });
 });

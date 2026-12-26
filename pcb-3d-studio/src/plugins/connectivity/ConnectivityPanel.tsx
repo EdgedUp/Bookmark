@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Bookmark, Copy, Crosshair, Download, Focus,
-  GitBranch, Highlighter, Network, Plus, Route, Search, ShieldAlert,
-  Trash2, X, ZoomIn, ZoomOut,
+  GitBranch, Highlighter, Layers, Network, Plus, Route, Search, ShieldAlert,
+  Trash2, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { getCachedConnectivityMemo } from '../../core/analysisCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
@@ -11,11 +11,13 @@ import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exp
 import { safeStorageSet } from '../../utils/safeStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
-  allLayers, filterNets, findAlternatePaths,
-  formatPathReport, layoutNeighborhood, neighborhood, resolveEndpoint,
+  allLayers, buildPowerTreeFromRail, filterNets, findAlternatePaths,
+  findPowerRailPaths, formatPathReport, formatPowerTreeReport,
+  layoutNeighborhood, neighborhood, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
   type ConnNet, type ConnectivityGraph, type NetClass, type PathResult,
+  type PowerTreeResult,
 } from './connectivity';
 
 export interface ConnectivityFindingDraft {
@@ -36,6 +38,8 @@ export interface ConnectivityPanelProps {
   rawXml?: string | null;
   highlightedNets?: Array<{ netId: string; color: string }>;
   selectionId?: string | null;
+  xrayActive?: boolean;
+  onShowPlanes?: () => void;
   onHighlightNet: (netId: string, netName: string, color?: string) => void;
   onRemoveHighlight?: (netId: string) => void;
   onClearHighlights?: () => void;
@@ -170,8 +174,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [pathFrom, setPathFrom] = useState('');
   const [pathTo, setPathTo] = useState('');
+  const [pathMode, setPathMode] = useState<'logical' | 'power'>('logical');
   const [avoidRails, setAvoidRails] = useState(true);
   const [pathResults, setPathResults] = useState<PathResult[]>([]);
+  const [treeDepth, setTreeDepth] = useState(4);
+  const [powerTree, setPowerTree] = useState<PowerTreeResult | null>(null);
   const [graphDepth, setGraphDepth] = useState(2);
   const [collapseRails, setCollapseRails] = useState(true);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -295,7 +302,32 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
 
   const runPath = () => {
     if (!pathFrom.trim() || !pathTo.trim()) return;
-    setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails }));
+    if (pathMode === 'power') {
+      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3));
+    } else {
+      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails }));
+    }
+  };
+
+  const runPowerTree = () => {
+    if (!pathFrom.trim()) return;
+    setPowerTree(buildPowerTreeFromRail(graph, pathFrom, treeDepth));
+  };
+
+  const highlightPathNets = (netIds: readonly string[], focusCompId?: string) => {
+    if (netIds.length === 0) return;
+    onClearHighlights?.();
+    const used: string[] = [];
+    for (const nid of netIds.slice(0, 12)) {
+      const n = graph.netById.get(nid);
+      if (!n) continue;
+      const color = nextHighlightColor(used);
+      used.push(color);
+      onHighlightNet(n.id, n.name, color);
+    }
+    if (focusCompId) onFocusElement(focusCompId);
+    else if (netIds[0]) onFocusElement(netIds[0]);
+    onToast?.(`Highlighted ${Math.min(netIds.length, 12)} rail/signal net(s) in 3D.`);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -423,13 +455,19 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           <PathTab
             graph={graph} pathFrom={pathFrom} setPathFrom={setPathFrom}
             pathTo={pathTo} setPathTo={setPathTo}
+            pathMode={pathMode} setPathMode={setPathMode}
             avoidRails={avoidRails} setAvoidRails={setAvoidRails}
             results={pathResults} onRun={runPath}
+            treeDepth={treeDepth} setTreeDepth={setTreeDepth}
+            powerTree={powerTree} onRunTree={runPowerTree}
+            onHighlightNets={highlightPathNets}
+            xrayActive={props.xrayActive}
+            onShowPlanes={props.onShowPlanes}
             onStep={(kind, id, label) => {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(await copyToClipboard(text) ? 'Path report copied' : 'Copy failed'); }}
+            onCopy={async (text) => { onToast?.(await copyToClipboard(text) ? 'Report copied' : 'Copy failed'); }}
           />
         )}
         {tab === 'checks' && (
@@ -982,9 +1020,16 @@ interface PathTabProps {
   graph: Graph;
   pathFrom: string; setPathFrom: (v: string) => void;
   pathTo: string; setPathTo: (v: string) => void;
+  pathMode: 'logical' | 'power'; setPathMode: (v: 'logical' | 'power') => void;
   avoidRails: boolean; setAvoidRails: (v: boolean) => void;
   results: PathResult[];
   onRun: () => void;
+  treeDepth: number; setTreeDepth: (v: number) => void;
+  powerTree: PowerTreeResult | null;
+  onRunTree: () => void;
+  onHighlightNets: (netIds: readonly string[], focusCompId?: string) => void;
+  xrayActive?: boolean;
+  onShowPlanes?: () => void;
   onStep: (kind: string, id: string, label: string) => void;
   onCopy: (text: string) => void;
 }
@@ -998,32 +1043,189 @@ function PathTab(p: PathTabProps) {
   }, [p.graph]);
   return (
     <div className="space-y-2 p-2.5" data-testid="connectivity-path">
-      <p className="text-slate-400">
-        Find a logical route between pins (<span className="font-mono">U1.3</span>), components
-        (<span className="font-mono">U1</span>) or nets. Hops through a component are assumptions, not proven copper.
-      </p>
+      <div className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900/70 p-1">
+        <button
+          type="button"
+          data-testid="connectivity-mode-logical"
+          onClick={() => p.setPathMode('logical')}
+          className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+            p.pathMode === 'logical'
+              ? 'bg-cyan-950/80 text-cyan-200 border border-cyan-700/60'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Logical Path
+        </button>
+        <button
+          type="button"
+          data-testid="connectivity-mode-power"
+          onClick={() => p.setPathMode('power')}
+          className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+            p.pathMode === 'power'
+              ? 'bg-amber-950/80 text-amber-200 border border-amber-700/60'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Zap className="h-3 w-3" /> Power Tree / Rail Path
+        </button>
+      </div>
+
+      {p.pathMode === 'power' ? (
+        <p className="text-slate-400">
+          Traces DC power rails across inductors (<span className="font-mono">L/FB</span>), fuses (<span className="font-mono">F</span>), diodes (<span className="font-mono">D</span>), pass transistors (<span className="font-mono">Q</span>), series resistors (<span className="font-mono">R</span>), and regulators (<span className="font-mono">U≤20p</span>) — blocking <span className="font-mono">GND</span>, capacitors, and large digital ICs.
+        </p>
+      ) : (
+        <p className="text-slate-400">
+          Find a logical route between pins (<span className="font-mono">U1.3</span>), components
+          (<span className="font-mono">U1</span>) or nets. Hops through a component are assumptions, not proven copper.
+        </p>
+      )}
+
+      {p.xrayActive && p.onShowPlanes && (
+        <div className="flex items-center justify-between gap-2 rounded border border-amber-700/50 bg-amber-950/30 px-2.5 py-1.5 text-[10px] text-amber-200">
+          <span>X-Ray hides GND/power planes on &gt;24-layer boards.</span>
+          <button
+            type="button"
+            data-testid="connectivity-show-planes"
+            onClick={p.onShowPlanes}
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-600/70 bg-amber-900/60 px-2 py-0.5 font-medium text-amber-100 hover:bg-amber-800/70"
+          >
+            <Layers className="h-3 w-3" /> Show Planes
+          </button>
+        </div>
+      )}
+
       <datalist id="connectivity-path-options">
         {options.map((o) => <option key={o} value={o} />)}
       </datalist>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
         <input data-testid="connectivity-path-from" className={inputCls} value={p.pathFrom}
-          onChange={(e) => p.setPathFrom(e.target.value)} placeholder="From (U1.3)"
+          onChange={(e) => p.setPathFrom(e.target.value)}
+          placeholder={p.pathMode === 'power' ? 'Source rail (e.g. 5V, +3.3V)' : 'From (U1.3)'}
           aria-label="Path start" list="connectivity-path-options" />
         <span className="text-slate-500">→</span>
         <input data-testid="connectivity-path-to" className={inputCls} value={p.pathTo}
-          onChange={(e) => p.setPathTo(e.target.value)} placeholder="To (J1.1)"
+          onChange={(e) => p.setPathTo(e.target.value)}
+          placeholder={p.pathMode === 'power' ? 'Target rail (e.g. +1.1V)' : 'To (J1.1)'}
           aria-label="Path end" list="connectivity-path-options" />
       </div>
-      <div className="flex items-center gap-2">
-        <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-          <input type="checkbox" checked={p.avoidRails} onChange={(e) => p.setAvoidRails(e.target.checked)} />
-          Avoid power/ground shortcuts
-        </label>
-        <button type="button" data-testid="connectivity-path-find" className={`${btnCls} ml-auto`}
-          disabled={!p.pathFrom.trim() || !p.pathTo.trim()} onClick={p.onRun}>
-          <Route className="h-3 w-3" /> Find path
-        </button>
+      <div className="flex flex-wrap items-center gap-2">
+        {p.pathMode === 'logical' ? (
+          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+            <input type="checkbox" checked={p.avoidRails} onChange={(e) => p.setAvoidRails(e.target.checked)} />
+            Avoid power/ground shortcuts
+          </label>
+        ) : (
+          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+            Tree depth
+            <select
+              value={p.treeDepth}
+              onChange={(e) => p.setTreeDepth(Number(e.target.value))}
+              aria-label="Power tree depth"
+              className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-200"
+            >
+              <option value={2}>2</option>
+              <option value={3}>3</option>
+              <option value={4}>4</option>
+              <option value={5}>5</option>
+            </select>
+          </label>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          {p.pathMode === 'power' && (
+            <button type="button" data-testid="connectivity-power-tree-expand" className={btnCls}
+              disabled={!p.pathFrom.trim()} onClick={p.onRunTree}>
+              <Network className="h-3 w-3" /> Expand Tree
+            </button>
+          )}
+          <button type="button" data-testid="connectivity-path-find" className={btnCls}
+            disabled={!p.pathFrom.trim() || !p.pathTo.trim()} onClick={p.onRun}>
+            <Route className="h-3 w-3" /> Find path
+          </button>
+        </div>
       </div>
+
+      {p.pathMode === 'power' && p.powerTree && (
+        <div data-testid="connectivity-power-tree-result" className="rounded border border-amber-800/50 bg-slate-900/90 p-2 space-y-1.5">
+          {!p.powerTree.found ? (
+            <p className="text-amber-300">{p.powerTree.note}</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-300">
+                <span className="font-semibold text-amber-300">Power Tree: {p.powerTree.rootLabel}</span>
+                <span className="text-slate-400">({p.powerTree.nodes.length} rails, {p.powerTree.edges.length} hops)</span>
+                <button
+                  type="button"
+                  className={`${btnCls} ml-auto`}
+                  onClick={() => p.onHighlightNets(p.powerTree!.nodes.map((n) => n.netId))}
+                >
+                  <Highlighter className="h-3 w-3" /> Highlight Tree in 3D
+                </button>
+                <button
+                  type="button"
+                  className={btnCls}
+                  onClick={() => p.onCopy(formatPowerTreeReport(p.powerTree!))}
+                >
+                  <Copy className="h-3 w-3" /> Copy
+                </button>
+              </div>
+              <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
+                {p.powerTree.nodes.map((node) => (
+                  <div
+                    key={node.netId}
+                    style={{ marginLeft: `${node.depth * 12}px` }}
+                    className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px]"
+                  >
+                    <div className="flex flex-wrap items-center gap-1">
+                      {node.viaComponentRef && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => node.viaComponentId && p.onStep('component', node.viaComponentId, node.viaComponentRef!)}
+                            className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-900/70"
+                            title={`${node.viaComponentRole ?? 'power element'}${node.viaComponentPart ? ` · ${node.viaComponentPart}` : ''}`}
+                          >
+                            {node.viaComponentRef}
+                          </button>
+                          <span className="text-[10px] text-slate-500">({node.viaComponentRole}) →</span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => p.onStep('net', node.netId, node.netName)}
+                        className="rounded border border-cyan-800 bg-cyan-950 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-900/70"
+                      >
+                        {node.netName}
+                      </button>
+                      <span className="text-[10px] text-slate-400">
+                        {node.pinCount}p · {node.viaCount}v{node.layers.length ? ` · ${node.layers.slice(0, 3).join('/')}` : ''}
+                      </span>
+                    </div>
+                    {node.loadComponents.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
+                        <span>Loads:</span>
+                        {node.loadComponents.slice(0, 6).map((load) => (
+                          <button
+                            key={load.id}
+                            type="button"
+                            onClick={() => p.onStep('component', load.id, load.refDes)}
+                            className="rounded border border-slate-700 bg-slate-800/80 px-1 font-mono text-[10px] text-slate-300 hover:border-cyan-600"
+                            title={`${load.partNumber} (${load.pinCount} pins)`}
+                          >
+                            {load.refDes}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-500">{p.powerTree.note}</p>
+            </>
+          )}
+        </div>
+      )}
+
       <div data-testid="connectivity-path-result" className="space-y-2">
         {p.results.length === 0 && <p className="text-slate-500">No path computed yet.</p>}
         {p.results.map((result, i) => (
@@ -1032,15 +1234,23 @@ function PathTab(p: PathTabProps) {
               <p className="text-amber-300">{result.note}</p>
             ) : (
               <>
-                <div className="mb-1 flex items-center gap-2 text-[10px] text-slate-400">
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
                   <span className="font-semibold text-slate-200">{i === 0 ? 'Best path' : `Alternate ${i}`}</span>
                   <span>{result.hops} hops · cost {result.cost.toFixed(1)}</span>
                   <span>{result.physical.layers.join(', ') || 'layers unknown'} · {result.physical.viaCount} vias · {result.physical.copperLengthMm.toFixed(1)}mm copper{result.physical.estimated ? ' (est.)' : ''}</span>
                   {result.physical.manhattanMm !== null && <span>Manhattan {result.physical.manhattanMm.toFixed(1)}mm</span>}
-                  <button type="button" className={`${btnCls} ml-auto`}
-                    onClick={() => p.onCopy(formatPathReport(result, p.pathFrom, p.pathTo))}>
-                    <Copy className="h-3 w-3" /> Copy report
-                  </button>
+                  <div className="ml-auto flex items-center gap-1">
+                    {result.netIds.length > 0 && (
+                      <button type="button" className={btnCls}
+                        onClick={() => p.onHighlightNets(result.netIds, result.componentIds[0])}>
+                        <Highlighter className="h-3 w-3" /> 3D
+                      </button>
+                    )}
+                    <button type="button" className={btnCls}
+                      onClick={() => p.onCopy(formatPathReport(result, p.pathFrom, p.pathTo))}>
+                      <Copy className="h-3 w-3" /> Copy
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
                   {result.steps.map((step, j) => (
