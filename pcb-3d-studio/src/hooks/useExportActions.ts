@@ -1,0 +1,180 @@
+import { useCallback, type RefObject } from 'react';
+import { OPTIONAL_ROLES, type BoardViewerElement, type LightingPreset } from '@boardui/viewer';
+import type { ExportKind } from '../plugins/search/commandParser';
+import type { PolarityOverridesMap } from '../plugins/models/polarityOverrides';
+import { useViewerStore } from '../state/viewerStore';
+import type { PcbThemeMode } from '../utils/themeSync';
+import { buildShareableUrl } from '../utils/urlState';
+
+export interface UseExportActionsOptions {
+  viewerRef: RefObject<BoardViewerElement | null>;
+  themeMode: PcbThemeMode;
+  bareBoard: boolean;
+  lightingPreset: LightingPreset;
+  polarityOverridesRef: RefObject<PolarityOverridesMap>;
+  enableBareBoard: (viewer?: BoardViewerElement | null) => boolean;
+  disableBareBoard: () => void;
+  showToast: (msg: string) => void;
+}
+
+/**
+ * Encapsulates PNG, PNG-pair, GLB, BOM (CSV/XLS), Netlist, Centroids,
+ * and Shareable URL export actions, lazy-loading heavy export helpers on demand.
+ */
+export function useExportActions({
+  viewerRef,
+  themeMode,
+  bareBoard,
+  lightingPreset,
+  polarityOverridesRef,
+  enableBareBoard,
+  disableBareBoard,
+  showToast,
+}: UseExportActionsOptions) {
+  const handleExport = useCallback(
+    async (kind: ExportKind) => {
+      const s = useViewerStore.getState();
+      const {
+        buildEcadCoordsCsv,
+        buildNetlistCsv,
+        buildNetlistJson,
+        downloadDataUrl,
+        downloadTextFile,
+        safeFileStem,
+      } = await import('../utils/exportPipeline');
+      const stem = safeFileStem(s.boardName);
+      if (kind === 'png-transparent') {
+        const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });
+        if (!dataUrl) {
+          showToast('Screenshot failed — viewer is not ready.');
+          return;
+        }
+        downloadDataUrl(dataUrl, `${stem}-transparent.png`);
+        showToast(`Exported ${stem}-transparent.png`);
+        return;
+      }
+      if (kind === 'png') {
+        const dataUrl = viewerRef.current?.capturePng({
+          scale: 2,
+          background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
+        });
+        if (!dataUrl) {
+          showToast('Screenshot failed — viewer is not ready.');
+          return;
+        }
+        downloadDataUrl(dataUrl, `${stem}.png`);
+        showToast(`Exported ${stem}.png`);
+        return;
+      }
+      if (kind === 'png-pair') {
+        const viewer = viewerRef.current;
+        if (!viewer?.loaded) {
+          showToast('Screenshot pair failed — viewer is not ready.');
+          return;
+        }
+        const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
+        const wasBare = bareBoard;
+        if (wasBare) disableBareBoard();
+        const populatedUrl = viewer.capturePng({ scale: 2, background: bg });
+        const hideForBare = viewer.hide({ ids: viewer.ids('component') });
+        const bareUrl = viewer.capturePng({ scale: 2, background: bg });
+        hideForBare();
+        if (wasBare) enableBareBoard(viewer);
+        if (!populatedUrl || !bareUrl) {
+          showToast('Screenshot pair failed — could not capture both views.');
+          return;
+        }
+        downloadDataUrl(populatedUrl, `${stem}-populated.png`);
+        downloadDataUrl(bareUrl, `${stem}-bare.png`);
+        showToast(`Exported ${stem}-populated.png & ${stem}-bare.png`);
+        return;
+      }
+      if (kind === 'glb') {
+        if (!s.glbBytes) return;
+        const url = URL.createObjectURL(new Blob([s.glbBytes], { type: 'model/gltf-binary' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${stem}.glb`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        showToast(`Exported ${stem}.glb`);
+        return;
+      }
+      if (kind === 'bom-csv') {
+        const { exportBomCsv } = await import('../plugins/bom/bomExport');
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName);
+        showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
+        return;
+      }
+      if (kind === 'bom-xls') {
+        const { exportBomExcel } = await import('../plugins/bom/bomExport');
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName);
+        showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
+        return;
+      }
+      if (kind === 'netlist-json') {
+        downloadTextFile(
+          buildNetlistJson(s.boardName, s.nets, s.pins),
+          `${stem}-netlist.json`,
+          'application/json;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-netlist.json (${s.nets.length} nets)`);
+        return;
+      }
+      if (kind === 'netlist-csv') {
+        downloadTextFile(
+          buildNetlistCsv(s.nets, s.pins),
+          `${stem}-netlist.csv`,
+          'text/csv;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-netlist.csv`);
+        return;
+      }
+      if (kind === 'coords-csv') {
+        downloadTextFile(
+          buildEcadCoordsCsv(s.bomRows, s.geometryIndex),
+          `${stem}-centroids.csv`,
+          'text/csv;charset=utf-8',
+        );
+        showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
+      }
+    },
+    [bareBoard, disableBareBoard, enableBareBoard, showToast, themeMode, viewerRef],
+  );
+
+  const handleShareView = useCallback(async () => {
+    const s = useViewerStore.getState();
+    const viewer = viewerRef.current;
+    const { copyToClipboard } = await import('../utils/exportPipeline');
+    const hiddenLayerIds: string[] = [];
+    const visibleLayerIds: string[] = [];
+    for (const l of s.layers) {
+      const isOptional = Boolean(l.role && OPTIONAL_ROLES.has(l.role));
+      if (!isOptional && !l.visible) hiddenLayerIds.push(l.id);
+      if (isOptional && l.visible) visibleLayerIds.push(l.id);
+    }
+    const overrides = polarityOverridesRef.current;
+    const url = buildShareableUrl(window.location.href, {
+      sampleId: s.sampleId,
+      camera: viewer?.getCameraState() ?? null,
+      highlightedNets: s.highlightedNets,
+      hiddenLayerIds,
+      visibleLayerIds,
+      xray: s.xray,
+      bareBoard,
+      lighting: lightingPreset,
+      polarityOverrides: Object.keys(overrides).filter((k) => overrides[k]),
+      explodeFactor: s.explodeFactor,
+      clippingPlane: s.clippingPlane,
+      silkscreenLabelsVisible: s.silkscreenLabelsVisible,
+      appearance: s.appearance,
+      selectionId: s.selection?.id ?? null,
+      activeTab: s.activeTab,
+    });
+    window.history.replaceState(null, '', url);
+    const copied = await copyToClipboard(url);
+    showToast(copied ? 'Shareable URL copied to clipboard.' : 'Updated URL hash with current view.');
+  }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef]);
+
+  return { handleExport, handleShareView };
+}

@@ -1243,12 +1243,116 @@ export function getOrBuildProceduralGeometry(
   return cloneModelGeometry(built);
 }
 
+let procWorker: Worker | null | undefined;
+let procWorkerSeq = 0;
+const procPending = new Map<
+  number,
+  { resolve: (geom: ModelGeometry) => void; reject: (err: Error) => void }
+>();
+
+function deserializeProceduralParts(
+  parts: Array<{
+    positions: Float32Array;
+    normals: Float32Array;
+    index?: Uint16Array | Uint32Array;
+    material: {
+      color: number;
+      roughness: number;
+      metalness: number;
+      opacity: number;
+      transparent: boolean;
+    };
+  }>,
+): ModelGeometry {
+  return {
+    parts: parts.map((p) => {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new BufferAttribute(p.positions, 3));
+      geometry.setAttribute('normal', new BufferAttribute(p.normals, 3));
+      if (p.index) geometry.setIndex(new BufferAttribute(p.index, 1));
+      const material = new MeshStandardMaterial({
+        color: p.material.color,
+        roughness: p.material.roughness,
+        metalness: p.material.metalness,
+        opacity: p.material.opacity,
+        transparent: p.material.transparent,
+      });
+      return { geometry, material };
+    }),
+  };
+}
+
+function getProceduralWorker(): Worker | null {
+  if (procWorker !== undefined) return procWorker;
+  if (
+    typeof Worker === 'undefined' ||
+    typeof window === 'undefined' ||
+    window.location?.protocol === 'file:'
+  ) {
+    procWorker = null;
+    return null;
+  }
+  try {
+    const w = new Worker(new URL('./procedural.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    w.onmessage = (ev: MessageEvent<{ id: number; parts?: Parameters<typeof deserializeProceduralParts>[0]; error?: string }>) => {
+      const pending = procPending.get(ev.data.id);
+      if (!pending) return;
+      procPending.delete(ev.data.id);
+      if (ev.data.error || !ev.data.parts) {
+        pending.reject(new Error(ev.data.error || 'Procedural worker failed'));
+      } else {
+        pending.resolve(deserializeProceduralParts(ev.data.parts));
+      }
+    };
+    w.onerror = () => {
+      for (const [, pending] of procPending) {
+        pending.reject(new Error('Procedural worker crashed'));
+      }
+      procPending.clear();
+      procWorker = null;
+    };
+    procWorker = w;
+    return w;
+  } catch {
+    procWorker = null;
+    return null;
+  }
+}
+
+function buildProceduralInWorker(spec: PackageSpec, quality: ResolvedModelQuality): Promise<ModelGeometry> | null {
+  const w = getProceduralWorker();
+  if (!w) return null;
+  const id = ++procWorkerSeq;
+  return new Promise<ModelGeometry>((resolve, reject) => {
+    procPending.set(id, { resolve, reject });
+    w.postMessage({ id, spec, quality });
+  });
+}
+
 const proceduralLoader: ModelLoader = {
   async load(_data, { ref }) {
     const cached = proceduralSpecCache.get(ref.key);
     const spec = cached?.spec ??
       classifyPackage(ref.key.replace(/^proc\d?:/, ''), '', '', 4);
-    return getOrBuildProceduralGeometry(spec, cached?.quality ?? 'high');
+    const quality = cached?.quality ?? 'high';
+    const cacheKey = `${packageSpecKey(spec)}:${quality}${spec.polarityFlipped ? ':flip' : ''}`;
+    const existing = proceduralGeometryCache.get(cacheKey);
+    if (existing) return cloneModelGeometry(existing);
+
+    const workerPromise = buildProceduralInWorker(spec, quality);
+    if (workerPromise) {
+      try {
+        const built = await workerPromise;
+        if (!proceduralGeometryCache.set(cacheKey, built)) return built;
+        return cloneModelGeometry(built);
+      } catch {
+        // Fall back to main thread on worker error
+      }
+    }
+    await yieldToMain();
+    return getOrBuildProceduralGeometry(spec, quality);
   },
 };
 

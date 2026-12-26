@@ -10,6 +10,7 @@ import type {
 } from '@boardui/viewer';
 import { RotateCcw, Sun, X } from 'lucide-react';
 import { DEFAULT_LIGHTING, presetLighting, type ResolvedLighting } from '../utils/lightingConfig';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export interface AppearancePanelProps {
   open: boolean;
@@ -99,6 +100,9 @@ export function AppearancePanel({
     };
   }, []);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, open);
+
   if (!open) return null;
 
   const maskPreset = appearance.solderMaskPreset ?? 'original';
@@ -110,6 +114,7 @@ export function AppearancePanel({
 
   return (
     <div
+      ref={dialogRef}
       id="appearancePanel"
       role="dialog"
       data-camera-nav-ignore

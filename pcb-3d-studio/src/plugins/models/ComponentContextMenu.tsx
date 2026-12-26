@@ -27,8 +27,9 @@ interface Props {
   onChooseSource: (source: 'original' | 'procedural' | 'kicad' | 'generic') => void;
   onAdjustMapping: (mapping: VaultMapping) => void;
   onAutoFit: () => void;
-  polarityFlipped?: boolean;
-  onFlipPolarity?: () => void;
+  componentPolarityFlipped?: boolean;
+  packagePolarityFlipped?: boolean;
+  onFlipPolarity?: (scope: 'component' | 'package') => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -242,13 +243,28 @@ export function ComponentContextMenu(p: Props) {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onImportEdits(f); p.onClose(); }} />
       </div>
       {p.onFlipPolarity && (
-        <button
-          type="button"
-          className={item}
-          onClick={() => { p.onFlipPolarity?.(); p.onClose(); }}
-        >
-          {p.polarityFlipped ? 'Restore Polarity / Pin 1' : 'Flip Polarity / Pin 1'}
-        </button>
+        <div className="border-t border-slate-700 py-1">
+          <button
+            type="button"
+            className={item}
+            onClick={() => { p.onFlipPolarity?.('component'); p.onClose(); }}
+          >
+            {p.componentPolarityFlipped
+              ? `Restore Polarity (${p.component.refDes} only)`
+              : `Flip Polarity / Pin 1 (${p.component.refDes} only)`}
+          </button>
+          {p.component.packageName && (
+            <button
+              type="button"
+              className={item}
+              onClick={() => { p.onFlipPolarity?.('package'); p.onClose(); }}
+            >
+              {p.packagePolarityFlipped
+                ? `Restore Polarity (All ${p.component.packageName})`
+                : `Flip Polarity / Pin 1 (All ${p.component.packageName})`}
+            </button>
+          )}
+        </div>
       )}
       <button type="button" className={item} onClick={() => { p.onOpenModels(); p.onClose(); }}>Open Models tab</button>
     </div>

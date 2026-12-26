@@ -689,6 +689,8 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     // Bare Board view toggle + preset bar
     await evalJs(`document.getElementById('bareBoardToggleBtn').click()`);
     await waitFor(`document.getElementById('bareBoardToggleBtn').getAttribute('aria-pressed') === 'true' && Boolean(document.getElementById('bareBoardPresetBar'))`, 5000);
+    await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="top"]').click()`);
+    await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="bottom"]').click()`);
     await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="copper"]').click()`);
     await evalJs(`document.querySelector('#bareBoardPresetBar [data-bare-preset="exit"]').click()`);
     await waitFor(`document.getElementById('bareBoardToggleBtn').getAttribute('aria-pressed') === 'false' && !document.getElementById('bareBoardPresetBar')`, 5000);

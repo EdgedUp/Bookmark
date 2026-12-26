@@ -10,6 +10,7 @@ import {
   Info,
   Maximize2,
   Moon,
+  MoreVertical,
   Palette,
   Scissors,
   Search,
@@ -106,18 +107,23 @@ export function TopToolbar({
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+  const overflowRef = useRef<HTMLDivElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
 
   useEffect(() => {
-    if (!exportOpen) return;
+    if (!exportOpen && !overflowOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+      if (exportOpen && exportRef.current && !exportRef.current.contains(e.target as Node)) {
         setExportOpen(false);
+      }
+      if (overflowOpen && overflowRef.current && !overflowRef.current.contains(e.target as Node)) {
+        setOverflowOpen(false);
       }
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [exportOpen]);
+  }, [exportOpen, overflowOpen]);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
@@ -379,7 +385,7 @@ export function TopToolbar({
           type="button"
           disabled={!hasBoard}
           onClick={onShareView}
-          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
+          className="hidden sm:inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
           title="Copy shareable link with camera pose, nets, layers & finish"
         >
           <Share2 className="h-3.5 w-3.5" />
@@ -440,7 +446,7 @@ export function TopToolbar({
           id="pcbThemeToggleBtn"
           type="button"
           onClick={onToggleTheme}
-          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          className="hidden sm:inline-flex rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
           title={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
           aria-label="Toggle color theme"
         >
@@ -450,12 +456,63 @@ export function TopToolbar({
           id="pcbAboutBtn"
           type="button"
           onClick={onOpenAbout}
-          className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          className="hidden sm:inline-flex rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
           title="About & open-source licenses"
           aria-label="About and licenses"
         >
           <Info className="h-3.5 w-3.5" />
         </button>
+
+        {/* Narrow-viewport overflow menu */}
+        <div ref={overflowRef} className="relative sm:hidden">
+          <button
+            id="toolbarOverflowBtn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={overflowOpen}
+            aria-label="More toolbar actions"
+            onClick={() => setOverflowOpen((v) => !v)}
+            className="rounded border border-slate-700 bg-slate-800 p-1 hover:bg-slate-700"
+          >
+            <MoreVertical className="h-3.5 w-3.5" />
+          </button>
+          {overflowOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-40 mt-1 w-48 overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 text-xs shadow-2xl"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!hasBoard}
+                onClick={() => { setOverflowOpen(false); onShareView(); }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>Copy Share Link</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setOverflowOpen(false); onToggleTheme(); }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                <span>{themeMode === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setOverflowOpen(false); onOpenAbout(); }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                <Info className="h-3.5 w-3.5" />
+                <span>About &amp; Licenses</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         <button
           id="toggleSidebarBtn"
           type="button"

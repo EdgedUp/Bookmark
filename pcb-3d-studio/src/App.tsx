@@ -16,6 +16,8 @@ import {
 import { presetLighting } from './utils/lightingConfig';
 import { useBoardLighting } from './hooks/useBoardLighting';
 import { useBareBoardView } from './hooks/useBareBoardView';
+import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
+import { useExportActions } from './hooks/useExportActions';
 import {
   loadPolarityOverrides,
   savePolarityOverrides,
@@ -98,7 +100,6 @@ import {
   type AssemblyPlacedMap,
 } from './plugins/assembly/assemblyStorage';
 import { BomCrossProbePanel } from './plugins/bom/BomCrossProbePanel';
-import { exportBomCsv, exportBomExcel } from './plugins/bom/bomExport';
 import type { BoardDiffReport } from './plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from './plugins/diff/diff.worker';
 import type { DrcRuleConfig, DrcViolation } from './plugins/drc/drcEngine';
@@ -183,21 +184,17 @@ import {
 import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
 import type { ContextComponent } from './plugins/models/ComponentContextMenu';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
-import type { ExportKind, ParsedSuperCommand } from './plugins/search/commandParser';
+import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
-  buildEcadCoordsCsv,
-  buildNetlistCsv,
-  buildNetlistJson,
   copyToClipboard,
-  downloadDataUrl,
   downloadTextFile,
   formatElementCoordsMm,
   safeFileStem,
   type FormattedElementCoords,
 } from './utils/exportPipeline';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
-import { buildShareableUrl, decodeViewStateHash, type ShareableViewState } from './utils/urlState';
+import { decodeViewStateHash, type ShareableViewState } from './utils/urlState';
 
 // Lazy-loaded secondary tabs, popovers, and modals to keep initial bundle lean.
 const StackupCrossSection = lazy(() =>
@@ -264,6 +261,9 @@ const CommandPalette = lazy(() =>
 );
 const ComponentContextMenu = lazy(() =>
   import('./plugins/models/ComponentContextMenu').then((m) => ({ default: m.ComponentContextMenu })),
+);
+const SplitCompareOverlay = lazy(() =>
+  import('./components/SplitCompareOverlay').then((m) => ({ default: m.SplitCompareOverlay })),
 );
 
 function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
@@ -912,9 +912,6 @@ export default function App() {
   const [polarityOverrides, setPolarityOverrides] = useState<PolarityOverridesMap>(() => loadPolarityOverrides());
   const polarityOverridesRef = useRef<PolarityOverridesMap>(polarityOverrides);
   polarityOverridesRef.current = polarityOverrides;
-  const polarityKeyFor = useCallback((packageName: string, refDes: string) => (
-    packageName ? `pkg:${packageName}` : `cmp:${refDes}`
-  ), []);
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
@@ -1050,6 +1047,10 @@ export default function App() {
     }
   }, []);
 
+  const [splitCompareUrl, setSplitCompareUrl] = useState<string | null>(null);
+  const bareBoardRef = useRef(false);
+  const disableBareBoardRef = useRef<() => void>(() => {});
+
   const selectAndFocus = useCallback(
     (id: string | null, shouldFocus = false) => {
       const viewer = viewerRef.current;
@@ -1063,13 +1064,17 @@ export default function App() {
             : typeof info?.properties?.component === 'string'
               ? info.properties.component
               : null;
+        if (shouldFocus && resolvedComp && bareBoardRef.current) {
+          disableBareBoardRef.current();
+          showToast('Exited Bare Board view to reveal selected component.');
+        }
         useViewerStore.getState().setSelection(info, resolvedComp);
         if (id && shouldFocus) viewer.focus(id);
       } catch {
         // ignore unknown element
       }
     },
-    [],
+    [showToast],
   );
 
   const toggleLayer = useCallback((id: string, visible: boolean) => {
@@ -1229,6 +1234,13 @@ export default function App() {
       }
       if (share.lighting) {
         handleChangeLighting(presetLighting(share.lighting));
+      }
+      if (share.polarityOverrides?.length) {
+        const next: PolarityOverridesMap = { ...polarityOverridesRef.current };
+        for (const k of share.polarityOverrides) next[k] = true;
+        polarityOverridesRef.current = next;
+        setPolarityOverrides(next);
+        savePolarityOverrides(next);
       }
       if (share.bareBoard) {
         enableBareBoard(viewer);
@@ -1909,14 +1921,17 @@ export default function App() {
     disableBareBoard,
     handleToggleBareBoard,
   } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
+  bareBoardRef.current = bareBoard;
+  disableBareBoardRef.current = disableBareBoard;
 
-  const handleFlipPolarity = useCallback((comp: ContextComponent) => {
-    const key = polarityKeyFor(comp.packageName, comp.refDes);
+  const handleFlipPolarity = useCallback((comp: ContextComponent, scope: 'component' | 'package' = 'package') => {
+    const usePackageScope = scope === 'package' && Boolean(comp.packageName);
+    const key = usePackageScope ? `pkg:${comp.packageName}` : `cmp:${comp.refDes}`;
     const next = togglePolarityOverride(polarityOverridesRef.current, key);
     polarityOverridesRef.current = next;
     setPolarityOverrides(next);
     savePolarityOverrides(next);
-    const affectedIds = comp.packageName
+    const affectedIds = usePackageScope
       ? useViewerStore.getState().bomRows
           .filter((r) => r.packageName === comp.packageName)
           .map((r) => r.id)
@@ -1929,12 +1944,13 @@ export default function App() {
         }
       });
     }
+    const targetLabel = usePackageScope ? comp.packageName : comp.refDes;
     showToast(
       next[key]
-        ? `Flipped polarity / pin 1 for ${comp.packageName || comp.refDes} (${affectedIds.length} component${affectedIds.length === 1 ? '' : 's'}).`
-        : `Restored polarity / pin 1 for ${comp.packageName || comp.refDes}.`,
+        ? `Flipped polarity / pin 1 for ${targetLabel} (${affectedIds.length} component${affectedIds.length === 1 ? '' : 's'}).`
+        : `Restored polarity / pin 1 for ${targetLabel}.`,
     );
-  }, [bareBoard, polarityKeyFor, reapplyBareBoard, showToast]);
+  }, [bareBoard, reapplyBareBoard, showToast]);
 
   const handleChangeAppearance = useCallback((patch: Partial<BoardAppearanceOptions>) => {
     const store = useViewerStore.getState();
@@ -2251,137 +2267,16 @@ export default function App() {
     [applyDiffHighlightsToViewer],
   );
 
-  const handleExport = useCallback(
-    (kind: ExportKind) => {
-      const s = useViewerStore.getState();
-      const stem = safeFileStem(s.boardName);
-      if (kind === 'png-transparent') {
-        const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });
-        if (!dataUrl) {
-          showToast('Screenshot failed — viewer is not ready.');
-          return;
-        }
-        downloadDataUrl(dataUrl, `${stem}-transparent.png`);
-        showToast(`Exported ${stem}-transparent.png`);
-        return;
-      }
-      if (kind === 'png') {
-        const dataUrl = viewerRef.current?.capturePng({
-          scale: 2,
-          background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
-        });
-        if (!dataUrl) {
-          showToast('Screenshot failed — viewer is not ready.');
-          return;
-        }
-        downloadDataUrl(dataUrl, `${stem}.png`);
-        showToast(`Exported ${stem}.png`);
-        return;
-      }
-      if (kind === 'png-pair') {
-        const viewer = viewerRef.current;
-        if (!viewer?.loaded) {
-          showToast('Screenshot pair failed — viewer is not ready.');
-          return;
-        }
-        const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
-        const wasBare = bareBoard;
-        if (wasBare) disableBareBoard();
-        const populatedUrl = viewer.capturePng({ scale: 2, background: bg });
-        const hideForBare = viewer.hide({ ids: viewer.ids('component') });
-        const bareUrl = viewer.capturePng({ scale: 2, background: bg });
-        hideForBare();
-        if (wasBare) enableBareBoard(viewer);
-        if (!populatedUrl || !bareUrl) {
-          showToast('Screenshot pair failed — could not capture both views.');
-          return;
-        }
-        downloadDataUrl(populatedUrl, `${stem}-populated.png`);
-        downloadDataUrl(bareUrl, `${stem}-bare.png`);
-        showToast(`Exported ${stem}-populated.png & ${stem}-bare.png`);
-        return;
-      }
-      if (kind === 'glb') {
-        if (!s.glbBytes) return;
-        const url = URL.createObjectURL(new Blob([s.glbBytes], { type: 'model/gltf-binary' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${stem}.glb`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-        showToast(`Exported ${stem}.glb`);
-        return;
-      }
-      if (kind === 'bom-csv') {
-        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName);
-        showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
-        return;
-      }
-      if (kind === 'bom-xls') {
-        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName);
-        showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
-        return;
-      }
-      if (kind === 'netlist-json') {
-        downloadTextFile(
-          buildNetlistJson(s.boardName, s.nets, s.pins),
-          `${stem}-netlist.json`,
-          'application/json;charset=utf-8',
-        );
-        showToast(`Exported ${stem}-netlist.json (${s.nets.length} nets)`);
-        return;
-      }
-      if (kind === 'netlist-csv') {
-        downloadTextFile(
-          buildNetlistCsv(s.nets, s.pins),
-          `${stem}-netlist.csv`,
-          'text/csv;charset=utf-8',
-        );
-        showToast(`Exported ${stem}-netlist.csv`);
-        return;
-      }
-      if (kind === 'coords-csv') {
-        downloadTextFile(
-          buildEcadCoordsCsv(s.bomRows, s.geometryIndex),
-          `${stem}-centroids.csv`,
-          'text/csv;charset=utf-8',
-        );
-        showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
-      }
-    },
-    [bareBoard, disableBareBoard, enableBareBoard, showToast, themeMode],
-  );
-
-  const handleShareView = useCallback(async () => {
-    const s = useViewerStore.getState();
-    const viewer = viewerRef.current;
-    const hiddenLayerIds: string[] = [];
-    const visibleLayerIds: string[] = [];
-    for (const l of s.layers) {
-      const isOptional = Boolean(l.role && OPTIONAL_ROLES.has(l.role));
-      if (!isOptional && !l.visible) hiddenLayerIds.push(l.id);
-      if (isOptional && l.visible) visibleLayerIds.push(l.id);
-    }
-    const url = buildShareableUrl(window.location.href, {
-      sampleId: s.sampleId,
-      camera: viewer?.getCameraState() ?? null,
-      highlightedNets: s.highlightedNets,
-      hiddenLayerIds,
-      visibleLayerIds,
-      xray: s.xray,
-      bareBoard,
-      lighting: lighting.preset,
-      explodeFactor: s.explodeFactor,
-      clippingPlane: s.clippingPlane,
-      silkscreenLabelsVisible: s.silkscreenLabelsVisible,
-      appearance: s.appearance,
-      selectionId: s.selection?.id ?? null,
-      activeTab: s.activeTab,
-    });
-    window.history.replaceState(null, '', url);
-    const copied = await copyToClipboard(url);
-    showToast(copied ? 'Shareable URL copied to clipboard.' : 'Updated URL hash with current view.');
-  }, [bareBoard, lighting.preset, showToast]);
+  const { handleExport, handleShareView } = useExportActions({
+    viewerRef,
+    themeMode,
+    bareBoard,
+    lightingPreset: lighting.preset,
+    polarityOverridesRef,
+    enableBareBoard,
+    disableBareBoard,
+    showToast,
+  });
 
   const handleCopyCoords = useCallback(
     (coords: FormattedElementCoords, id: string) => {
@@ -2843,6 +2738,33 @@ export default function App() {
       { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
       { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
       { id: 'act:bare-board', kind: 'action', title: 'Toggle Bare Board View (Hide Components)', subtitle: 'Shortcut: Shift+B', badge: 'VIEW', searchText: 'bare board hide remove components pads vias', execute: handleToggleBareBoard },
+      {
+        id: 'act:polarity-audit',
+        kind: 'action',
+        title: 'Audit Polarity & Pin-1 Overrides',
+        subtitle: 'Pulse polarized parts and summarize flipped overrides',
+        badge: 'PIN1',
+        searchText: 'polarity pin 1 diode cathode audit flip override',
+        execute: () => {
+          const viewer = viewerRef.current;
+          const rows = useViewerStore.getState().bomRows;
+          const polarizedIds: string[] = [];
+          for (const row of rows) {
+            const spec = packageSpecById.get(row.id);
+            if (spec && (spec.polarized || spec.pinOne || spec.polarityFlipped)) {
+              polarizedIds.push(row.id);
+            }
+          }
+          const overrideCount = Object.keys(polarityOverridesRef.current).filter((k) => polarityOverridesRef.current[k]).length;
+          if (viewer?.loaded && polarizedIds.length > 0) {
+            viewer.highlight({ ids: polarizedIds }, { color: '#f59e0b' });
+            viewer.setPulseHighlight(polarizedIds.slice(0, 64), '#f59e0b');
+          }
+          showToast(
+            `Polarity audit: ${polarizedIds.length} marked component${polarizedIds.length === 1 ? '' : 's'}, ${overrideCount} user override${overrideCount === 1 ? '' : 's'}.`,
+          );
+        },
+      },
       { id: 'act:light-studio', kind: 'action', title: 'Lighting: Studio Soft (Low Glare)', subtitle: 'Default balanced fill lighting', badge: 'LIGHT', searchText: 'lighting studio soft low glare ambient', execute: () => handleChangeLighting(presetLighting('studio-soft')) },
       { id: 'act:light-matte', kind: 'action', title: 'Lighting: Matte Inspection', subtitle: 'Flat even light, minimal glare', badge: 'LIGHT', searchText: 'lighting matte inspection flat no glare', execute: () => handleChangeLighting(presetLighting('matte-inspection')) },
       { id: 'act:light-classic', kind: 'action', title: 'Lighting: Classic', subtitle: 'High-contrast directional light', badge: 'LIGHT', searchText: 'lighting classic bright directional', execute: () => handleChangeLighting(presetLighting('classic')) },
@@ -2884,52 +2806,19 @@ export default function App() {
     });
   }, [state.commandPaletteOpen, state.bomRows, state.nets, state.pins, state.layers, clearAllHighlights, focusElement, handleRunDrc, handleShareView, highlightNet, selectAndFocus, toggleLayer]);
 
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (useViewerStore.getState().boardName) {
-          useViewerStore.getState().setCommandPaletteOpen(!useViewerStore.getState().commandPaletteOpen);
-        }
-        return;
-      }
-      const target = e.target as HTMLElement | null;
-      const inField =
-        typeof target?.closest === 'function' && Boolean(target.closest('input, select, textarea'));
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  const closeFeatures = useCallback(() => setFeaturesOpen(false), []);
+  const clearSelection = useCallback(() => selectAndFocus(null), [selectAndFocus]);
 
-      const s = useViewerStore.getState();
-      if (e.key === 'Escape') {
-        if (contextMenu) setContextMenu(null);
-        else if (s.warningsPanelOpen) s.setWarningsPanelOpen(false);
-        else if (featuresOpen) setFeaturesOpen(false);
-        else if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
-        else if (s.sectionOpen) s.setSectionOpen(false);
-        else if (s.appearanceOpen) s.setAppearanceOpen(false);
-        else if (s.aboutOpen) s.setAboutOpen(false);
-        else if (s.measureMode) s.setMeasureMode(false);
-        else if (s.pinMode) s.setPinMode(false);
-        else if (!inField) selectAndFocus(null);
-        return;
-      }
-      if (inField) return;
-      if (!viewerRef.current?.loaded) return;
-      const k = e.key.toLowerCase();
-      if (k === 't') viewerRef.current.setView('top');
-      else if (k === 'b' && e.shiftKey) handleToggleBareBoard();
-      else if (k === 'b') viewerRef.current.setView('bottom');
-      else if (k === 'i') viewerRef.current.setView('iso');
-      else if (k === 'x') s.setXray(!s.xray);
-      else if (k === 'f' && s.selection) viewerRef.current.focus(s.selection.id);
-      else if (k === 'm') {
-        s.setMeasureMode(!s.measureMode);
-        if (!s.measureMode) s.setActiveTab('measure');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectAndFocus, contextMenu, featuresOpen, handleToggleBareBoard]);
+  useBoardKeyboardShortcuts({
+    viewerRef,
+    contextMenuOpen: Boolean(contextMenu),
+    featuresOpen,
+    onCloseContextMenu: closeContextMenu,
+    onCloseFeatures: closeFeatures,
+    onClearSelection: clearSelection,
+    onToggleBareBoard: handleToggleBareBoard,
+  });
 
   const cardInfo = state.selection ?? state.hovered;
   const cardCoords = useMemo<FormattedElementCoords | null>(() => {
@@ -3168,11 +3057,12 @@ export default function App() {
                   (m.scope === 'package' && m.match === contextMenu.component.packageName))}
                 onClose={() => setContextMenu(null)}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
-                polarityFlipped={Boolean(
-                  polarityOverrides[`cmp:${contextMenu.component.refDes}`] ||
+                componentPolarityFlipped={Boolean(polarityOverrides[`cmp:${contextMenu.component.refDes}`])}
+                packagePolarityFlipped={Boolean(
+                  contextMenu.component.packageName &&
                   polarityOverrides[`pkg:${contextMenu.component.packageName}`],
                 )}
-                onFlipPolarity={() => handleFlipPolarity(contextMenu.component)}
+                onFlipPolarity={(scope) => handleFlipPolarity(contextMenu.component, scope)}
                 onAssignFile={(file, scope) => {
                   const comp = contextMenu.component;
                   if (/\.(step|stp)$/i.test(file.name)) {
@@ -3492,6 +3382,18 @@ export default function App() {
             </div>
           )}
 
+          {/* Live Split-Curtain Compare (Bare vs. Assembled) */}
+          {splitCompareUrl && hasBoard && (
+            <Suspense fallback={null}>
+              <SplitCompareOverlay
+                leftLabel="Bare Board"
+                rightLabel="Assembled"
+                overlayDataUrl={splitCompareUrl}
+                onClose={() => setSplitCompareUrl(null)}
+              />
+            </Suspense>
+          )}
+
           {/* Bare Board inspection preset bar */}
           {bareBoard && hasBoard && (
             <div
@@ -3504,6 +3406,21 @@ export default function App() {
               <span className="px-1.5 font-semibold text-amber-300">Bare Board</span>
               <button
                 type="button"
+                data-bare-preset="split"
+                onClick={() => {
+                  const viewer = viewerRef.current;
+                  if (!viewer?.loaded) return;
+                  const bareShot = viewer.capturePng({ scale: 1 });
+                  disableBareBoard();
+                  setSplitCompareUrl(bareShot);
+                }}
+                className="rounded-full border border-cyan-600/60 bg-cyan-950/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/70"
+                title="Compare Bare Board vs. Assembled with a draggable split curtain"
+              >
+                Split Compare
+              </button>
+              <button
+                type="button"
                 data-bare-preset="assembly"
                 onClick={() => {
                   state.setXray(false);
@@ -3513,6 +3430,32 @@ export default function App() {
                 title="Mask, silkscreen, pads & copper"
               >
                 Assembly Ready
+              </button>
+              <button
+                type="button"
+                data-bare-preset="top"
+                onClick={() => {
+                  state.setXray(false);
+                  applyLayerPreset('top');
+                  viewerRef.current?.setView('top');
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                title="Top-side copper, mask, silkscreen & drills"
+              >
+                Top Side
+              </button>
+              <button
+                type="button"
+                data-bare-preset="bottom"
+                onClick={() => {
+                  state.setXray(false);
+                  applyLayerPreset('bottom');
+                  viewerRef.current?.setView('bottom');
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
+                title="Bottom-side copper, mask, silkscreen & drills"
+              >
+                Bottom Side
               </button>
               <button
                 type="button"
@@ -4176,6 +4119,7 @@ export default function App() {
         <div
           id="pcbToast"
           role="status"
+          aria-live="polite"
           className="fixed bottom-4 right-4 z-50 rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-2xl"
         >
           {state.toastMessage}

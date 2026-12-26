@@ -4,6 +4,12 @@
 
 :root {
   color-scheme: dark;
+  --pcb-bg: #020617;
+  --pcb-surface: #0f172a;
+  --pcb-surface-muted: #1e293b;
+  --pcb-border: #334155;
+  --pcb-text: #f1f5f9;
+  --pcb-text-muted: #94a3b8;
 }
 
 * {
@@ -39,6 +45,12 @@ board-viewer {
 /* Light-mode Aerospace Slate theme override synced with dla-milspec-theme-v1 */
 :root[data-theme='light'] {
   color-scheme: light;
+  --pcb-bg: #f1f5f9;
+  --pcb-surface: #ffffff;
+  --pcb-surface-muted: #e2e8f0;
+  --pcb-border: #cbd5e1;
+  --pcb-text: #0f172a;
+  --pcb-text-muted: #475569;
 }
 
 :root[data-theme='light'] board-viewer {

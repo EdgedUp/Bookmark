@@ -118,4 +118,17 @@ describe('urlState', () => {
       lighting: 'matte-inspection',
     });
   });
+
+  it('round-trips polarityOverrides and filters invalid keys', () => {
+    const hash = encodeViewStateHash({
+      polarityOverrides: ['cmp:D1', 'pkg:SOD-123'],
+    });
+    expect(hash).toContain('pol=');
+    expect(decodeViewStateHash(hash)).toEqual({
+      polarityOverrides: ['cmp:D1', 'pkg:SOD-123'],
+    });
+    expect(decodeViewStateHash('#pol=badkey,cmp:D2,pkg:QFP44')).toEqual({
+      polarityOverrides: ['cmp:D2', 'pkg:QFP44'],
+    });
+  });
 });

@@ -1,0 +1,82 @@
+import { useEffect, type RefObject } from 'react';
+import type { BoardViewerElement } from '@boardui/viewer';
+import { useViewerStore } from '../state/viewerStore';
+
+export interface UseBoardKeyboardShortcutsOptions {
+  viewerRef: RefObject<BoardViewerElement | null>;
+  contextMenuOpen: boolean;
+  featuresOpen: boolean;
+  onCloseContextMenu: () => void;
+  onCloseFeatures: () => void;
+  onClearSelection: () => void;
+  onToggleBareBoard: () => void;
+}
+
+/**
+ * Global keyboard shortcut handler for the 3D PCB viewer:
+ * Ctrl/Cmd+K (search), Escape (dismiss modals/selection), T/B/I/F (views),
+ * Shift+B (Bare Board), X (X-Ray), and M (Measure).
+ */
+export function useBoardKeyboardShortcuts({
+  viewerRef,
+  contextMenuOpen,
+  featuresOpen,
+  onCloseContextMenu,
+  onCloseFeatures,
+  onClearSelection,
+  onToggleBareBoard,
+}: UseBoardKeyboardShortcutsOptions): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (useViewerStore.getState().boardName) {
+          useViewerStore.getState().setCommandPaletteOpen(!useViewerStore.getState().commandPaletteOpen);
+        }
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inField =
+        typeof target?.closest === 'function' && Boolean(target.closest('input, select, textarea'));
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const s = useViewerStore.getState();
+      if (e.key === 'Escape') {
+        if (contextMenuOpen) onCloseContextMenu();
+        else if (s.warningsPanelOpen) s.setWarningsPanelOpen(false);
+        else if (featuresOpen) onCloseFeatures();
+        else if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
+        else if (s.sectionOpen) s.setSectionOpen(false);
+        else if (s.appearanceOpen) s.setAppearanceOpen(false);
+        else if (s.aboutOpen) s.setAboutOpen(false);
+        else if (s.measureMode) s.setMeasureMode(false);
+        else if (s.pinMode) s.setPinMode(false);
+        else if (!inField) onClearSelection();
+        return;
+      }
+      if (inField) return;
+      if (!viewerRef.current?.loaded) return;
+      const k = e.key.toLowerCase();
+      if (k === 't') viewerRef.current.setView('top');
+      else if (k === 'b' && e.shiftKey) onToggleBareBoard();
+      else if (k === 'b') viewerRef.current.setView('bottom');
+      else if (k === 'i') viewerRef.current.setView('iso');
+      else if (k === 'x') s.setXray(!s.xray);
+      else if (k === 'f' && s.selection) viewerRef.current.focus(s.selection.id);
+      else if (k === 'm') {
+        s.setMeasureMode(!s.measureMode);
+        if (!s.measureMode) s.setActiveTab('measure');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    contextMenuOpen,
+    featuresOpen,
+    onClearSelection,
+    onCloseContextMenu,
+    onCloseFeatures,
+    onToggleBareBoard,
+    viewerRef,
+  ]);
+}

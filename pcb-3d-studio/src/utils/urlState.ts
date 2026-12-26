@@ -20,6 +20,7 @@ export interface ShareableViewState {
   xray?: boolean;
   bareBoard?: boolean;
   lighting?: LightingPreset;
+  polarityOverrides?: string[];
   explodeFactor?: number;
   clippingPlane?: ClippingPlaneConfig | null;
   silkscreenLabelsVisible?: boolean;
@@ -91,6 +92,9 @@ export function encodeViewStateHash(state: ShareableViewState): string {
   if (state.xray) params.set('xray', '1');
   if (state.bareBoard) params.set('bare', '1');
   if (state.lighting && state.lighting !== 'studio-soft') params.set('light', state.lighting);
+  if (state.polarityOverrides && state.polarityOverrides.length > 0) {
+    params.set('pol', state.polarityOverrides.slice(0, 20).join(','));
+  }
   if (typeof state.explodeFactor === 'number' && state.explodeFactor > 0.001) {
     params.set('exp', String(Math.round(Math.max(0, Math.min(1, state.explodeFactor)) * 100)));
   }
@@ -167,6 +171,15 @@ export function decodeViewStateHash(hash: string): ShareableViewState | null {
   const light = params.get('light');
   if (light && VALID_LIGHTING_PRESETS.has(light as LightingPreset)) {
     out.lighting = light as LightingPreset;
+  }
+  const pol = params.get('pol');
+  if (pol) {
+    const keys = pol
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^(?:cmp|pkg):.+/.test(s))
+      .slice(0, 20);
+    if (keys.length > 0) out.polarityOverrides = keys;
   }
 
   const exp = Number(params.get('exp'));
