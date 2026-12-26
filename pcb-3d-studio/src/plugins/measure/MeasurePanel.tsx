@@ -69,6 +69,11 @@ export function MeasurePanel({
   boardName,
 }: MeasurePanelProps) {
   const [thresholdMm, setThresholdMm] = useState(0.2);
+  const [ptA, setPtA] = useState({ x: '0', y: '0' });
+  const [ptB, setPtB] = useState({ x: '10', y: '0' });
+  const pdx = (parseFloat(ptB.x) || 0) - (parseFloat(ptA.x) || 0);
+  const pdy = (parseFloat(ptB.y) || 0) - (parseFloat(ptA.y) || 0);
+  const pDist = Math.hypot(pdx, pdy);
 
   const anchorId = startId ?? selectedId;
   const nearestList = useMemo(() => {
@@ -123,6 +128,23 @@ export function MeasurePanel({
           >
             mil
           </button>
+        </div>
+      </div>
+
+      <div className="rounded border border-slate-800 bg-slate-900/80 p-2.5 space-y-1.5 text-[11px]">
+        <div className="font-semibold text-slate-200">Point-to-point (board XY, mm)</div>
+        {([['A', ptA, setPtA], ['B', ptB, setPtB]] as const).map(([label, pt, setPt]) => (
+          <div key={label} className="flex items-center gap-1.5">
+            <span className="w-4 font-semibold">{label}</span>
+            {(['x', 'y'] as const).map((axis) => (
+              <input key={axis} aria-label={`Point ${label} ${axis}`} value={pt[axis]}
+                onChange={(e) => setPt({ ...pt, [axis]: e.target.value })}
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[11px]" />
+            ))}
+          </div>
+        ))}
+        <div className="font-mono text-cyan-200">
+          ΔX {pdx.toFixed(3)} mm · ΔY {pdy.toFixed(3)} mm · Dist {pDist.toFixed(3)} mm ({(pDist / 0.0254).toFixed(1)} mil) · Angle {(Math.atan2(pdy, pdx) * 180 / Math.PI).toFixed(1)}°
         </div>
       </div>
 

@@ -24,21 +24,54 @@ import {
   Ruler,
   ShieldCheck,
   Table2,
+  Gauge,
+  FileCheck2,
+  Network,
+  ClipboardCheck,
+  Presentation,
+  Home,
   Upload,
   Wrench,
 } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
 import { AppearancePanel } from './components/AppearancePanel';
 import { BoardStatsPanel } from './components/BoardStatsPanel';
+import { ConformancePanel } from './components/ConformancePanel';
+import { analyzeIpc2581Conformance } from './core/conformance';
+import { ConnectivityPanel } from './plugins/connectivity/ConnectivityPanel';
+import { buildConnectivityMemo } from './plugins/connectivity/connectivity';
+import { ReviewPanel, type PendingFindingDraft } from './plugins/review/ReviewPanel';
+import { buildAutoFindings, buildEcoChanges } from './plugins/review/reviewIntegration';
+import { checklistProgress, computeReadiness, evaluateGate, loadReviewSession } from './plugins/review/review';
+import { PresentationPanel } from './plugins/presentation/PresentationPanel';
+import type { PresentationInput } from './plugins/presentation/data';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { LayerVisibilityPanel } from './components/LayerVisibilityPanel';
 import { SectionPanel } from './components/SectionPanel';
 import { TopToolbar } from './components/TopToolbar';
+import { WarningsDebugPanel } from './components/WarningsDebugPanel';
 import { extractBoardData } from './core/boardData';
+import {
+  buildConversionDiagnosticBundle,
+  createConversionExceptionRecord,
+  type GlbLayerZRange,
+} from './core/conversionDiagnostics';
 import { buildGeometryIndexFromGlb, type GeometryBox } from './core/geometryIndex';
+import {
+  attachCameraNavigation,
+  CAMERA_NAV_HELP,
+  SYNTHETIC_PICK_EVENT,
+  type CameraPose,
+} from './core/cameraNavigation';
+import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
 import { parseIpc2581Geometry } from './core/ipcGeometryParser';
 import { parseIpc2581Stackup } from './core/ipcStackupParser';
+import {
+  sanitizeIpc2581Stackup,
+  summarizeStackupSanitization,
+  type StackupSanitizationSummary,
+} from './core/ipcStackupSanitizer';
 import type { CommandEntry, PluginTabId } from './core/pluginTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
 import {
@@ -77,12 +110,62 @@ import {
   createLocalSourceFromUrls,
   localEntriesFromFileList,
 } from './plugins/models/localModelSource';
+import { createKicadAliasSource } from './plugins/models/kicadAliasSource';
+import {
+  acknowledgePackageGroup,
+  buildPackageDiagnostics,
+  clearPackageGroupWaiver,
+  exportModelDiagnosticsCsv,
+  exportModelDiagnosticsJson,
+  exportModelDiagnosticsMarkdown,
+  formatModelDiagnosticsText,
+  loadPackageVerifierWaivers,
+  wrapModelSource,
+  type ComponentModelOutcome,
+  type PackageVerifierWaiver,
+} from './plugins/models/modelDiagnostics';
+import { summarizePackageSpec, type PackageResolveInput, type PackageSpec } from './plugins/models/packageSpec';
+import {
+  loadStoredFootprintSignatures,
+  resolvePackageSpecsTwoPass,
+  saveStoredFootprintSignatures,
+  type FootprintSignature,
+} from './plugins/models/footprintSignature';
 import {
   createProceduralModelSource,
   registerProceduralModelLoader,
+  resolveModelQuality,
+  type ModelQualityPreset,
   type ProceduralMetaHint,
+  type ResolvedModelQuality,
 } from './plugins/models/proceduralPackages';
+import {
+  bulkDeleteVaultMappings,
+  bulkDeleteVaultModels,
+  cleanupVaultStorage,
+  cloneVaultMapping,
+  createVaultModelSource,
+  deleteVaultMapping,
+  deleteVaultModel,
+  estimateVaultBundleSize,
+  exportVaultBundle,
+  importVaultBundleDetailed,
+  importVaultFiles,
+  loadVaultSnapshot,
+  saveVaultMapping,
+  serializeSelectedVaultBundle,
+  serializeVaultBundle,
+  updateVaultMappingEnabled,
+  updateVaultModel,
+  type VaultMapping,
+  type VaultSnapshot,
+} from './plugins/models/modelVault';
+import { PerformancePanel } from './plugins/performance/PerformancePanel';
+import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
 import { RuntimeModelsPanel } from './plugins/models/RuntimeModelsPanel';
+import { ComponentContextMenu, type ContextComponent } from './plugins/models/ComponentContextMenu';
+import { FeaturesPanel } from './components/FeaturesPanel';
+import { DEFAULT_VAULT_TRANSFORM } from './plugins/models/modelVault';
 import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
 import { CommandPalette } from './plugins/search/CommandPalette';
 import type { ExportKind, ParsedSuperCommand } from './plugins/search/commandParser';
@@ -116,11 +199,91 @@ const TABS: Array<{ id: PluginTabId; label: string; icon: typeof Table2 }> = [
   { id: 'models', label: 'Models', icon: Cpu },
   { id: 'drc', label: 'DFM/ERC', icon: ShieldCheck },
   { id: 'diff', label: 'Diff', icon: GitCompare },
+  { id: 'conformance', label: 'Repair', icon: FileCheck2 },
+  { id: 'performance', label: 'Perf', icon: Gauge },
+  { id: 'connectivity', label: 'Graph', icon: Network },
+  { id: 'review', label: 'Review', icon: ClipboardCheck },
+  { id: 'present', label: 'Present', icon: Presentation },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
+function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
+  return viewer.layers.map((layer) => {
+    const info = viewer.info(layer.id)?.properties ?? {};
+    const zMin = typeof info.zMin === 'number' && Number.isFinite(info.zMin) ? info.zMin : null;
+    const zMax = typeof info.zMax === 'number' && Number.isFinite(info.zMax) ? info.zMax : null;
+    return {
+      id: layer.id,
+      name: layer.name,
+      kind: layer.kind === 'drill' ? 'drill' : 'layer',
+      zMin,
+      zMax,
+      zMinMm: zMin === null ? null : zMin * 1000,
+      zMaxMm: zMax === null ? null : zMax * 1000,
+      thicknessMm: zMin === null || zMax === null ? null : Math.max(0, (zMax - zMin) * 1000),
+    };
+  });
+}
+
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
+  const viewportRef = useRef<HTMLElement>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; component: ContextComponent } | null>(null);
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const firePick = (clientX: number, clientY: number, pointerId: number, pointerType: string) => {
+      const canvas = viewerRef.current?.shadowRoot?.querySelector('canvas');
+      if (!canvas) return;
+      const fire = (type: string, buttons: number) => {
+        const event = new PointerEvent(type, {
+          bubbles: true, composed: true, cancelable: true,
+          pointerId, pointerType, button: 0, buttons, clientX, clientY, isPrimary: true,
+        });
+        (event as unknown as Record<string, unknown>)[SYNTHETIC_PICK_EVENT] = true;
+        canvas.dispatchEvent(event);
+      };
+      const originalCapture = canvas.setPointerCapture;
+      const originalRelease = canvas.releasePointerCapture;
+      canvas.setPointerCapture = () => {};
+      canvas.releasePointerCapture = () => {};
+      try { fire('pointerdown', 1); fire('pointerup', 0); }
+      finally {
+        canvas.setPointerCapture = originalCapture;
+        canvas.releasePointerCapture = originalRelease;
+      }
+    };
+    return attachCameraNavigation(element, {
+      getPose: () => viewerRef.current?.getCameraState() as CameraPose | null,
+      setPose: (pose) => viewerRef.current?.setCameraState(pose, false),
+      getBounds: () => viewerRef.current?.getBoardBounds() ?? null,
+      resetView: () => {
+        const selection = useViewerStore.getState().selection;
+        if (selection) viewerRef.current?.focus(selection.id);
+        else viewerRef.current?.frame();
+      },
+      isLoaded: () => Boolean(viewerRef.current?.loaded),
+      pickAt: firePick,
+      onContextPick: (clientX, clientY, pointerId, pointerType) => {
+        firePick(clientX, clientY, pointerId, pointerType);
+        const store = useViewerStore.getState();
+        const info = store.selection;
+        const compId = info?.kind === 'component' ? info.id
+          : typeof info?.properties?.component === 'string' ? info.properties.component : null;
+        const row = store.bomRows.find((r) => r.id === compId || r.refDes === compId || r.refDes === info?.id);
+        if (!row && !compId) { setContextMenu(null); return; }
+        setContextMenu({
+          x: clientX, y: clientY,
+          component: {
+            id: row?.id ?? compId ?? '',
+            refDes: row?.refDes ?? compId ?? '',
+            partNumber: row?.partNumber ?? String(info?.properties?.part ?? ''),
+            packageName: row?.packageName ?? String(info?.properties?.package ?? ''),
+          },
+        });
+      },
+    });
+  }, []);
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
   const drcWorkerRef = useRef<Worker | null>(null);
@@ -141,6 +304,29 @@ export default function App() {
   );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
+  const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
+  const modelDiagnosticsTimerRef = useRef<number | null>(null);
+  const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
+  const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
+  const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
+  const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
+  const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
+  const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
+  const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
+  const [drillNonPlated, setDrillNonPlated] = useState(0);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
+  const [modelSourcePrefs, setModelSourcePrefs] = useState<Record<string, string>>(() => {
+    const prefs: Record<string, string> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith('pcb3d-model-source:')) prefs[k.slice('pcb3d-model-source:'.length)] = localStorage.getItem(k) ?? '';
+      }
+    } catch { /* ignore */ }
+    return prefs;
+  });
+  const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
+  useEffect(() => { void loadVaultSnapshot().then(setVaultSnapshot); }, []);
 
   const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
   const forceWebgl = useMemo(() => {
@@ -157,6 +343,39 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       useViewerStore.getState().setToast(null);
     }, 3600);
+  }, []);
+
+  const handleViewerError = useCallback((event: ErrorEvent) => {
+    const error = new Error(event.message || 'Viewer error');
+    const current = useViewerStore.getState();
+    const exception = createConversionExceptionRecord(
+      error,
+      current.rawXmlText,
+      current.progressText || 'Viewer error',
+    );
+    const bundle = current.conversionDiagnostics
+      ? {
+          ...current.conversionDiagnostics,
+          exception,
+          exceptionCount: 1,
+        }
+      : buildConversionDiagnosticBundle({
+          rawXmlText: current.rawXmlText,
+          warnings: current.conversion?.warnings ?? [],
+          exception,
+          fileName: current.rawXmlName,
+          boardName: current.boardName || null,
+          glbBytes: current.glbBytes,
+        });
+    current.setConversionFailure({
+      errorText: error.message || 'Viewer error',
+      rawXmlName: current.rawXmlName,
+      rawXmlText: current.rawXmlText,
+      rawOriginalXmlText: current.rawOriginalXmlText,
+      stackupSanitization: current.stackupSanitization,
+      conversionDiagnostics: bundle,
+      lastException: exception,
+    });
   }, []);
 
   // Register STEP/OBJ + procedural 3D loaders once on mount & dispose workers on unmount
@@ -201,29 +420,300 @@ export default function App() {
     diffHighlightDisposersRef.current = [];
   }, []);
 
-  // Build offline procedural 3D package source using BOM + GLB footprint hints
+  const recordModelOutcome = useCallback((outcome: ComponentModelOutcome) => {
+    const previous = modelOutcomesRef.current.get(outcome.componentId);
+    let next = outcome;
+    if (
+      previous?.detail?.startsWith('KiCad') &&
+      (outcome.kind === 'procedural' || outcome.kind === 'generic') &&
+      !outcome.detail?.includes(previous.detail)
+    ) {
+      next = {
+        ...outcome,
+        detail: `${previous.detail}; fallback: ${outcome.detail ?? outcome.kind}`,
+        candidatePath: previous.candidatePath,
+        score: previous.score,
+      };
+    }
+    if (
+      previous?.kind === next.kind &&
+      previous.detail === next.detail &&
+      previous.candidatePath === next.candidatePath
+    ) {
+      return;
+    }
+    modelOutcomesRef.current.set(outcome.componentId, next);
+    if (modelDiagnosticsTimerRef.current === null) {
+      modelDiagnosticsTimerRef.current = window.setTimeout(() => {
+        modelDiagnosticsTimerRef.current = null;
+        setModelDiagnosticsVersion((version) => version + 1);
+      }, 75);
+    }
+  }, []);
+
+  // Resolve every package once from its name, IPC package/pin geometry,
+  // placement, attributes, and placeholder bounds. KiCad alias matching and
+  // procedural synthesis share this canonical spec.
+  const modelResolutionMsRef = useRef<number | null>(null);
+  const learnedSignaturesRef = useRef<FootprintSignature[]>([]);
+  const packageSpecById = useMemo(() => {
+    const resolveStarted = performance.now();
+    const packagesByName = new Map(
+      (state.ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
+    );
+    const placementsByRef = new Map(
+      (state.ipcGeometry?.components ?? []).map((placement) => [placement.refDes, placement]),
+    );
+    const padsByRef = new Map<string, NonNullable<typeof state.ipcGeometry>['pads']>();
+    for (const pad of state.ipcGeometry?.pads ?? []) {
+      if (!pad.componentRef) continue;
+      const pads = padsByRef.get(pad.componentRef) ?? [];
+      pads.push(pad);
+      padsByRef.set(pad.componentRef, pads);
+    }
+    const inputs: PackageResolveInput[] = state.bomRows.map((row) => {
+      const placement = placementsByRef.get(row.refDes) ?? null;
+      const box = state.geometryIndex?.getBox(row.id) ?? null;
+      return {
+        packageName: row.packageName,
+        partName: row.partNumber,
+        refDes: row.refDes,
+        pinCount: row.pinCount,
+        mount: row.mount,
+        attributes: row.attributes,
+        packageDefinition:
+          packagesByName.get(row.packageName) ??
+          (placement ? packagesByName.get(placement.packageRef) : undefined) ??
+          null,
+        componentHeightMm: placement?.heightMm,
+        placement,
+        pads: padsByRef.get(row.refDes) ?? [],
+        placeholderMm: box
+          ? {
+              x: Math.abs(box.max[0] - box.min[0]) * 1000,
+              y: Math.abs(box.max[2] - box.min[2]) * 1000,
+              z: Math.abs(box.max[1] - box.min[1]) * 1000,
+              rotationDeg: placement?.rotationDeg,
+            }
+          : null,
+      };
+    });
+    // Vault/manual mappings confirm an identification, so those rows teach
+    // footprint signatures that later unknown rows can reuse.
+    const vaultConfirmedIndexes = new Set<number>();
+    state.bomRows.forEach((row, index) => {
+      const confirmed = vaultSnapshot.mappings.some((mapping) => mapping.enabled !== false && (
+        (mapping.scope === 'component' && mapping.match === row.refDes) ||
+        (mapping.scope === 'part' && mapping.match === row.partNumber) ||
+        (mapping.scope === 'package' && mapping.match === row.packageName) ||
+        (mapping.scope === 'manual' && (mapping.match === row.packageName || mapping.match === row.partNumber))
+      ));
+      if (confirmed) vaultConfirmedIndexes.add(index);
+    });
+    const { specs: resolved, signatures } = resolvePackageSpecsTwoPass(inputs, {
+      storedSignatures: loadStoredFootprintSignatures(),
+      vaultConfirmedIndexes,
+    });
+    learnedSignaturesRef.current = signatures;
+    const specs = new Map<string, PackageSpec>();
+    state.bomRows.forEach((row, index) => specs.set(row.id, resolved[index]));
+    modelResolutionMsRef.current = performance.now() - resolveStarted;
+    return specs;
+  }, [state.bomRows, state.geometryIndex, state.ipcGeometry, vaultSnapshot.mappings]);
+  useEffect(() => {
+    if (learnedSignaturesRef.current.length) {
+      saveStoredFootprintSignatures(learnedSignaturesRef.current);
+    }
+  }, [packageSpecById]);
+
+  // Fiducials/test points: hide the converter's original component box so
+  // bare board shows (no-model outcome alone leaves the imported box).
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer?.loaded || state.bomRows.length === 0) return;
+    const ids = state.bomRows.filter((r) => packageSpecById.get(r.id)?.family === 'testpoint').map((r) => r.id);
+    if (ids.length === 0) return;
+    const restore = viewer.hide({ ids });
+    return restore;
+  }, [state.bomRows, packageSpecById, state.boardSha256]);
+
+  const modelDiagnostics = useMemo(() => {
+    void modelDiagnosticsVersion;
+    const currentOutcomes = new Map<string, ComponentModelOutcome>();
+    for (const [componentId, outcome] of modelOutcomesRef.current) {
+      if (outcome.kind === 'vault' && vaultSnapshot.mappings.length === 0) continue;
+      if (outcome.kind === 'local' && !state.localModelSource) continue;
+      if (outcome.kind.startsWith('kicad-') && !state.kicadOnlineEnabled) continue;
+      if (
+        (outcome.kind === 'procedural' || outcome.kind === 'generic' || outcome.kind === 'no-model') &&
+        !state.proceduralModelsEnabled
+      ) continue;
+      currentOutcomes.set(componentId, outcome);
+    }
+    return buildPackageDiagnostics(state.bomRows, packageSpecById, currentOutcomes, { waivers: verifierWaivers });
+  }, [
+    modelDiagnosticsVersion,
+    packageSpecById,
+    state.bomRows,
+    state.kicadOnlineEnabled,
+    state.localModelSource,
+    state.proceduralModelsEnabled,
+    vaultSnapshot.mappings.length,
+    verifierWaivers,
+  ]);
+
+  const reviewAutoFindings = useMemo(() => {
+    if (!state.boardName) return [];
+    const connectivityChecks = state.nets.length
+      ? buildConnectivityMemo({ nets: state.nets, pins: state.pins, bomRows: state.bomRows, ipcGeometry: state.ipcGeometry, rawXml: state.rawOriginalXmlText }).checks
+      : [];
+    return buildAutoFindings({
+      conformance: state.rawOriginalXmlText ? analyzeIpc2581Conformance(state.rawOriginalXmlText) : null,
+      drc: state.drcReport,
+      modelGroups: modelDiagnostics.groups,
+      connectivityChecks,
+      stackup: state.stackupSanitization,
+      bomRows: state.bomRows,
+    });
+  }, [state.boardName, state.nets, state.pins, state.bomRows, state.ipcGeometry, state.rawOriginalXmlText, state.drcReport, state.stackupSanitization, modelDiagnostics.groups]);
+  const reviewEcoChanges = useMemo(() => buildEcoChanges(state.diffReport), [state.diffReport]);
+
+  // Presentation generator input: assembled only while the Present tab is
+  // open so connectivity/conformance/review derivations stay off the hot
+  // path for the other tabs. Recomputed on tab entry, so review findings
+  // recorded since the last visit are reflected.
+  const presentationInput = useMemo<PresentationInput | null>(() => {
+    if (!state.boardName || state.activeTab !== 'present') return null;
+    const boardKey = state.boardSha256 || state.boardName;
+    let reviewSummary: PresentationInput['reviewSummary'] = null;
+    try {
+      const { session } = loadReviewSession(window.localStorage, boardKey);
+      if (session) {
+        const openBySeverity = (['critical', 'major', 'minor', 'info'] as const).map((severity) => ({
+          severity,
+          count: session.findings.filter(
+            (f) => f.severity === severity && (f.status === 'open' || f.status === 'action'),
+          ).length,
+        }));
+        reviewSummary = {
+          readiness: computeReadiness(session).score,
+          openBySeverity,
+          checklistPct: checklistProgress(session).percent,
+          gate: evaluateGate(session).ready ? 'READY' : 'BLOCKED',
+        };
+      }
+    } catch {
+      reviewSummary = null;
+    }
+    return {
+      boardName: state.boardName,
+      boardSha256: state.boardSha256,
+      exportedBy: state.exportedBy,
+      functionMode: state.functionMode,
+      boardThicknessMm: state.boardThicknessMm,
+      bomRows: state.bomRows,
+      nets: state.nets,
+      pins: state.pins,
+      layers: state.layers,
+      geometryIndex: state.geometryIndex,
+      ipcGeometry: state.ipcGeometry,
+      ipcStackup: state.ipcStackup,
+      stackupSanitization: state.stackupSanitization,
+      packageSpecById,
+      modelDiagnostics,
+      connectivity: state.nets.length
+        ? buildConnectivityMemo({
+            nets: state.nets,
+            pins: state.pins,
+            bomRows: state.bomRows,
+            ipcGeometry: state.ipcGeometry,
+            rawXml: state.rawOriginalXmlText,
+          })
+        : null,
+      conformance: state.rawOriginalXmlText
+        ? analyzeIpc2581Conformance(state.rawOriginalXmlText)
+        : null,
+      drcReport: state.drcReport,
+      reviewSummary,
+      rawXmlText: state.rawOriginalXmlText ?? state.rawXmlText,
+    };
+  }, [
+    state.activeTab, state.boardName, state.boardSha256, state.exportedBy, state.functionMode,
+    state.boardThicknessMm, state.bomRows, state.nets, state.pins, state.layers,
+    state.geometryIndex, state.ipcGeometry, state.ipcStackup, state.stackupSanitization,
+    state.rawOriginalXmlText, state.rawXmlText, state.drcReport,
+    packageSpecById, modelDiagnostics,
+  ]);
+
+  const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
+    ? adaptiveQuality
+    : resolveModelQuality(qualityPreset, state.bomRows.length, packageSpecById.size);
   const proceduralModelSource = useMemo<ModelSource | null>(() => {
     if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
     const metaById = new Map<string, ProceduralMetaHint>();
     for (const row of state.bomRows) {
-      const box = state.geometryIndex?.getBox(row.id) ?? null;
-      metaById.set(row.id, {
-        pinCount: row.pinCount,
-        widthMm: box ? Math.abs(box.max[0] - box.min[0]) * 1000 : undefined,
-        heightMm: box ? Math.abs(box.max[2] - box.min[2]) * 1000 : undefined,
-      });
+      metaById.set(row.id, { pinCount: row.pinCount, spec: packageSpecById.get(row.id) });
     }
-    return createProceduralModelSource(metaById);
-  }, [state.bomRows, state.geometryIndex, state.proceduralModelsEnabled]);
+    return createProceduralModelSource(metaById, {
+      quality: resolvedQuality,
+      onResolve: (component, spec) => recordModelOutcome({
+        componentId: component.id,
+        refDes: component.refDes,
+        packageName: component.package,
+        kind: spec.family === 'testpoint' ? 'no-model' : spec.family === 'generic' ? 'generic' : 'procedural',
+        detail: spec.family === 'testpoint'
+          ? 'Test point — layout pad only, no model'
+          : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}`,
+      }),
+    });
+  }, [packageSpecById, recordModelOutcome, resolvedQuality, state.bomRows, state.proceduralModelsEnabled]);
 
-  // Compute combined ModelSources (local air-gapped first, optional KiCad second, procedural fallback third)
+  const vaultModelSource = useMemo<ModelSource | null>(() => {
+    if (vaultSnapshot.mappings.length === 0 || vaultSnapshot.models.length === 0) return null;
+    return wrapModelSource(createVaultModelSource({ snapshot: vaultSnapshot, specById: packageSpecById, boardSha256: state.boardSha256 }), {
+      kind: 'vault', detail: 'Local model vault mapping', onOutcome: recordModelOutcome,
+    });
+  }, [packageSpecById, recordModelOutcome, state.boardSha256, vaultSnapshot]);
+
+  const localModelSource = useMemo<ModelSource | null>(() => {
+    if (!state.localModelSource) return null;
+    return wrapModelSource(state.localModelSource, {
+      kind: 'local',
+      detail: 'Local model',
+      onOutcome: recordModelOutcome,
+    });
+  }, [recordModelOutcome, state.localModelSource]);
+
+  const kicadModelSource = useMemo<ModelSource | null>(() => {
+    if (!state.kicadOnlineEnabled) return null;
+    return createKicadAliasSource({
+      specById: packageSpecById,
+      allowProxy: state.kicadProxyEnabled,
+      exactSource: kicadSource(),
+      onOutcome: recordModelOutcome,
+    });
+  }, [packageSpecById, recordModelOutcome, state.kicadOnlineEnabled, state.kicadProxyEnabled]);
+
+  // Local first, KiCad exact/strict equivalent second, generated JEDEC/reference third; proxy only if opted in.
   const effectiveModelSources = useMemo<ModelSource[]>(() => {
-    const sources: ModelSource[] = [];
-    if (state.localModelSource) sources.push(state.localModelSource);
-    if (state.kicadOnlineEnabled) sources.push(kicadSource());
-    if (proceduralModelSource) sources.push(proceduralModelSource);
-    return sources;
-  }, [state.localModelSource, state.kicadOnlineEnabled, proceduralModelSource]);
+    const tagged: Array<[string, ModelSource | null]> = [
+      ['vault', vaultModelSource], ['local', localModelSource],
+      ['kicad', kicadModelSource], ['procedural', proceduralModelSource],
+    ];
+    // Per-package source preference (right-click menu) applies dynamically:
+    // changing prefs rebuilds sources and the viewer re-resolves in place.
+    return tagged.filter(([, src]) => src).map(([kind, src]) => ({
+      ...src!,
+      resolve: async (component: never, board: never, signal: AbortSignal) => {
+        const pref = modelSourcePrefs[(component as { package?: string }).package ?? ''];
+        if (pref === 'original') return null;
+        if (pref === 'procedural' && kind !== 'procedural') return null;
+        if (pref === 'generic' && kind !== 'procedural') return null;
+        if (pref === 'kicad' && kind !== 'kicad' && kind !== 'vault') return null;
+        return src!.resolve(component, board, signal);
+      },
+    })) as ModelSource[];
+  }, [kicadModelSource, localModelSource, proceduralModelSource, vaultModelSource, modelSourcePrefs]);
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -321,7 +811,7 @@ export default function App() {
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
 
-  const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all') => {
+  const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all' | 'signals' | 'no-planes' | 'planes') => {
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
     for (const l of viewer.layers) {
@@ -331,11 +821,39 @@ export default function App() {
       else if (preset === 'copper') show = l.kind === 'layer' && l.role === 'COPPER';
       else if (preset === 'top') show = l.kind === 'drill' || (!isOptional && l.side === 'TOP');
       else if (preset === 'bottom') show = l.kind === 'drill' || (!isOptional && l.side === 'BOTTOM');
+      else if (preset === 'signals') show = l.kind === 'drill' || ((/signal/i.test(l.name) || l.role === 'COPPER') && !/^(gnd|pwr|plane)/i.test(l.name)) || l.role === 'SOLDERMASK' || l.role === 'SILKSCREEN';
+      else if (preset === 'no-planes') show = !isOptional && !/^(gnd|pwr|plane)/i.test(l.name);
+      else if (preset === 'planes') show = l.kind === 'drill' || /^(gnd|pwr|plane)/i.test(l.name);
       else show = true;
       viewer.setLayerVisible(l.id, show);
     }
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
+
+  // X-ray with every layer visible is the main lag source on big boards:
+  // auto-hide planes/dielectric when entering x-ray with many layers on.
+  const xrayOptimizedRef = useRef(false);
+  const xrayPrevVisibilityRef = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    if (!state.xray) {
+      xrayOptimizedRef.current = false;
+      const prev = xrayPrevVisibilityRef.current;
+      if (prev && viewerRef.current?.loaded) {
+        for (const l of viewerRef.current.layers) viewerRef.current.setLayerVisible(l.id, prev.get(l.id) ?? l.visible);
+        useViewerStore.getState().setLayers(viewerRef.current.layers);
+      }
+      xrayPrevVisibilityRef.current = null;
+      return;
+    }
+    if (xrayOptimizedRef.current) return;
+    const visible = state.layers.filter((l) => l.visible).length;
+    if (visible > 24) {
+      xrayOptimizedRef.current = true;
+      xrayPrevVisibilityRef.current = new Map(state.layers.map((l) => [l.id, l.visible]));
+      applyLayerPreset('no-planes');
+      showToast('X-Ray performance: hid GND/power planes (use Layers presets to change).');
+    }
+  }, [state.xray, state.layers, applyLayerPreset, showToast]);
 
   const resolveLiveBox = useCallback((id: string): GeometryBox | null => {
     const viewer = viewerRef.current;
@@ -433,11 +951,21 @@ export default function App() {
     [highlightNet, selectAndFocus],
   );
 
+  const loadInProgressRef = useRef(false);
   const loadIpcFile = useCallback(
     async (file: File, sampleId: string | null = null, sampleModels?: BundledSample['models']) => {
       const viewer = viewerRef.current;
       if (!viewer) return;
+      // The WASM converter is not re-entrant: a second load while one is
+      // running throws wasm-bindgen "attempted to take ownership of Rust
+      // value while it was borrowed" and can poison the instance.
+      if (loadInProgressRef.current) {
+        showToast('A board conversion is still running — wait for it to finish before loading another file.');
+        return;
+      }
+      loadInProgressRef.current = true;
       if (isFileProtocol) {
+        loadInProgressRef.current = false;
         showToast('Serve over HTTP (npm run serve) to run WASM conversion workers.');
         return;
       }
@@ -445,7 +973,13 @@ export default function App() {
       const store = useViewerStore.getState();
       const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
       const lower = file.name.toLowerCase();
-      store.setBoardLoading(true, lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...', 0.02);
+      let xmlTextForDiagnostics: string | null = null;
+      let stackupSanitization: StackupSanitizationSummary | null = null;
+      let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
+      store.setConversionDiagnostics(null);
+      store.setLastException(null);
+      store.setWarningsPanelOpen(false);
+      store.setBoardLoading(true, conversionStage, 0.02);
 
       try {
         // Pre-configure sample runtime models if bundled sample defines them
@@ -470,15 +1004,37 @@ export default function App() {
           };
           await viewer.load(buf.slice(0));
         } else {
+          const loadStarted = performance.now();
           const xmlText = await file.text();
-          pendingXmlRef.current = xmlText;
-          const result = await viewer.loadIpc2581(new Blob([xmlText], { type: 'application/xml' }), {
-            onProgress: (p: LoadProgress) => {
-              useViewerStore
-                .getState()
-                .setBoardLoading(true, `${p.step || 'Converting'}...`, p.fraction ?? 0);
+          xmlTextForDiagnostics = xmlText;
+          // Accept exporter variations the WASM reader rejects (PinRef
+          // casing, package pins addressed by name with ordinal numbers).
+          // Diagnostics keep the original text; normalization preserves
+          // line numbers and, where possible, byte offsets.
+          const compat = normalizeIpc2581Compatibility(xmlText);
+          setDrillPadsRewritten(compat.drillPadsRewritten);
+          setDrillNonPlated(compat.drillNonPlated);
+          const compatibleXmlText = compat.xml;
+          const sanitization = sanitizeIpc2581Stackup(compatibleXmlText);
+          stackupSanitization = summarizeStackupSanitization(sanitization);
+          const effectiveXmlText =
+            useViewerStore.getState().autoRepairStackup && sanitization.repaired
+              ? sanitization.xml
+              : compatibleXmlText;
+          pendingXmlRef.current = effectiveXmlText;
+          const parseMs = performance.now() - loadStarted;
+          const conversionStarted = performance.now();
+          const result = await viewer.loadIpc2581(
+            new Blob([effectiveXmlText], { type: 'application/xml' }),
+            {
+              onProgress: (p: LoadProgress) => {
+                conversionStage = `${p.step || 'Converting'}...`;
+                useViewerStore
+                  .getState()
+                  .setBoardLoading(true, conversionStage, p.fraction ?? 0);
+              },
             },
-          });
+          );
           // Ensure board metadata is updated in case bui-load fired before promise returned
           const meta = {
             boardName: baseName,
@@ -488,12 +1044,21 @@ export default function App() {
             glbBytes: result.glb,
           };
           pendingMetaRef.current = meta;
+          const conversionMs = performance.now() - conversionStarted;
           const geometryIndex = buildGeometryIndexFromGlb(result.glb);
-          const ipcStackup = parseIpc2581Stackup(xmlText);
-          const ipcGeometry = parseIpc2581Geometry(xmlText);
+          const ipcStackup = parseIpc2581Stackup(effectiveXmlText);
+          const ipcGeometry = parseIpc2581Geometry(effectiveXmlText);
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
           const assemblyPlaced = loadAssemblyState(data.boardSha256);
+          const conversionDiagnostics = buildConversionDiagnosticBundle({
+            rawXmlText: xmlText,
+            warnings: result.warnings,
+            fileName: file.name,
+            boardName: baseName,
+            glbBytes: result.glb,
+            glbLayers: viewerLayerZRanges(viewer),
+          });
           useViewerStore.getState().setBoardLoadedData({
             boardName: baseName,
             boardSha256: data.boardSha256,
@@ -505,6 +1070,10 @@ export default function App() {
             glbBytes: result.glb,
             rawXmlName: file.name,
             rawXmlText: xmlText,
+            rawOriginalXmlText: xmlText,
+            stackupSanitization,
+            conversionDiagnostics,
+            lastException: null,
             geometryIndex,
             ipcStackup,
             ipcGeometry,
@@ -515,13 +1084,43 @@ export default function App() {
             annotations,
             assemblyPlaced,
           });
+          setLoadTimings({
+            parseMs,
+            conversionMs,
+            modelResolutionMs: modelResolutionMsRef.current,
+            totalMs: performance.now() - loadStarted,
+          });
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        useViewerStore.getState().setBoardError(message);
-        showToast(`Load error: ${message}`);
+        const exception = createConversionExceptionRecord(
+          err,
+          xmlTextForDiagnostics,
+          conversionStage,
+        );
+        const conversionDiagnostics = buildConversionDiagnosticBundle({
+          rawXmlText: xmlTextForDiagnostics,
+          warnings: [],
+          exception,
+          fileName: lower.endsWith('.glb') ? null : file.name,
+          boardName: baseName,
+        });
+        useViewerStore.getState().setConversionFailure({
+          errorText: message,
+          rawXmlName: lower.endsWith('.glb') ? null : file.name,
+          rawXmlText: xmlTextForDiagnostics,
+          rawOriginalXmlText: xmlTextForDiagnostics,
+          stackupSanitization,
+          conversionDiagnostics,
+          lastException: exception,
+        });
+        showToast(/borrowed|ownership of Rust/i.test(message)
+          ? 'Converter was still busy from the previous load — reload the page, then load the file once and let it finish.'
+          : `Load error: ${message}`);
+      } finally {
+        loadInProgressRef.current = false;
       }
     },
     [applyShareStateIfPending, isFileProtocol, showToast],
@@ -543,11 +1142,49 @@ export default function App() {
         await loadIpcFile(file, sample.id, sample.models);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        useViewerStore.getState().setBoardError(message);
+        const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
+        useViewerStore.getState().setConversionFailure({
+          errorText: message,
+          rawXmlName: null,
+          rawXmlText: null,
+          rawOriginalXmlText: null,
+          stackupSanitization: null,
+          conversionDiagnostics: buildConversionDiagnosticBundle({
+            rawXmlText: null,
+            warnings: [],
+            exception,
+            boardName: sample.name,
+          }),
+          lastException: exception,
+        });
         showToast(`Sample load failed: ${message}`);
       }
     },
     [isFileProtocol, loadIpcFile, showToast],
+  );
+
+  const reloadWithStackupMode = useCallback(
+    async (autoRepair: boolean) => {
+      const store = useViewerStore.getState();
+      store.setAutoRepairStackup(autoRepair);
+      const rawOriginalXmlText = store.rawOriginalXmlText;
+      const rawXmlName = store.rawXmlName;
+      if (!rawOriginalXmlText || !rawXmlName) {
+        showToast(
+          autoRepair
+            ? 'Stackup auto-repair will apply to the next IPC-2581 load.'
+            : 'Raw stackup mode will apply to the next IPC-2581 load.',
+        );
+        return;
+      }
+      const sample = store.sampleId
+        ? BUNDLED_SAMPLES.find((candidate) => candidate.id === store.sampleId)
+        : undefined;
+      const file = new File([rawOriginalXmlText], rawXmlName, { type: 'application/xml' });
+      await loadIpcFile(file, store.sampleId, sample?.models);
+      showToast(autoRepair ? 'Reloaded with stackup auto-repair.' : 'Reloaded raw stackup.');
+    },
+    [loadIpcFile, showToast],
   );
 
   // Support optional ?sample=<id> query param or shareable URL hash #sample=<id> on initial load
@@ -583,6 +1220,10 @@ export default function App() {
       glbBytes: meta.glbBytes,
       rawXmlName: meta.rawXmlName,
       rawXmlText: pendingXmlRef.current,
+      rawOriginalXmlText: null,
+      stackupSanitization: null,
+      conversionDiagnostics: null,
+      lastException: null,
       geometryIndex,
       ipcStackup,
       ipcGeometry,
@@ -642,12 +1283,25 @@ export default function App() {
           showToast(`No 3D bounds found for ${info.id}. Try clicking a pin, pad, via, or component.`);
           return;
         }
-        const targetId = directBox ? info.id : (resolvedComp ?? info.id);
+        let targetId = directBox ? info.id : (resolvedComp ?? info.id);
+        let measureBox = box;
+        // Snap to nearest drill hole (incl. non-plated, not pickable) near click.
+        const holes = store.ipcGeometry?.holes ?? [];
+        if (holes.length) {
+          const cx = box.center[0] * 1000; const cy = -box.center[2] * 1000;
+          let best: (typeof holes)[number] | null = null; let bestD = 3;
+          for (const h of holes) { const d = Math.hypot(h.x - cx, h.y - cy); if (d < bestD) { bestD = d; best = h; } }
+          if (best && bestD < Math.max(1, best.diameterMm)) {
+            const r = best.diameterMm / 2000;
+            targetId = `hole/${best.name || `${best.x.toFixed(2)},${best.y.toFixed(2)}`}`;
+            measureBox = { min: [best.x / 1000 - r, -0.001, -best.y / 1000 - r], max: [best.x / 1000 + r, 0.001, -best.y / 1000 + r], center: [best.x / 1000, 0, -best.y / 1000] };
+          }
+        }
         if (!store.measureStartId || (store.measureStartId && store.measureEndId)) {
           store.setMeasurePoints(targetId, null, null);
           store.setActiveTab('measure');
         } else {
-          measurePairWithIds(store.measureStartId, targetId, box);
+          measurePairWithIds(store.measureStartId, targetId, measureBox);
         }
         return;
       }
@@ -660,6 +1314,65 @@ export default function App() {
     },
     [measurePairWithIds, resolveLiveBox, showToast],
   );
+
+  // Click-anywhere point measure: raycast click to board plane (y=0).
+  const clickPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [swapStatus, setSwapStatus] = useState<{ title: string; detail: string; ok: boolean | null } | null>(null);
+  const [measureOverlay, setMeasureOverlay] = useState<{ ax: number; ay: number; bx?: number; by?: number; label?: string } | null>(null);
+  const clickDownRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => { clickDownRef.current = { x: e.clientX, y: e.clientY }; };
+    const onUp = (e: PointerEvent) => {
+      const down = clickDownRef.current;
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+      const store = useViewerStore.getState();
+      if (!store.measureMode || e.button !== 0) return;
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) return;
+      const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+      const pose = viewer.getCameraState();
+      if (!pose) return;
+      const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      const fov = 35 * Math.PI / 180;
+      const aspect = rect.width / rect.height;
+      const fwd = [pose.target[0]-pose.position[0], pose.target[1]-pose.position[1], pose.target[2]-pose.position[2]];
+      const fl = Math.hypot(...fwd); const f = fwd.map((v) => v / fl);
+      const up0: [number, number, number] = [0, 1, 0];
+      const right = [f[1]*up0[2]-f[2]*up0[1], f[2]*up0[0]-f[0]*up0[2], f[0]*up0[1]-f[1]*up0[0]];
+      const rl = Math.hypot(...right) || 1; const r = right.map((v) => v / rl);
+      const up = [r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
+      const t = Math.tan(fov / 2);
+      const dir = [0,1,2].map((i) => f[i] + r[i] * ndcX * t * aspect + up[i] * ndcY * t);
+      if (Math.abs(dir[1]) < 1e-6) return;
+      const s2 = -pose.position[1] / dir[1];
+      if (s2 <= 0) return;
+      const px = (pose.position[0] + dir[0] * s2) * 1000;
+      const py = -(pose.position[2] + dir[2] * s2) * 1000;
+      const prev = clickPointRef.current;
+      if (!prev) {
+        clickPointRef.current = { x: px, y: py };
+        setMeasureOverlay({ ax: e.clientX, ay: e.clientY });
+        showToast(`Point A (${px.toFixed(2)}, ${py.toFixed(2)}) mm — click second point.`);
+      } else {
+        const dist = Math.hypot(px - prev.x, py - prev.y);
+        clickPointRef.current = null;
+        setMeasureOverlay((prev) => prev ? { ...prev, bx: e.clientX, by: e.clientY, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
+        store.addSavedMeasurement({
+          id: `pt-${Date.now()}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
+          fromId: 'point/A', toId: 'point/B',
+          fromCenterMm: [prev.x, prev.y, 0], toCenterMm: [px, py, 0],
+          dxMm: px - prev.x, dyMm: py - prev.y, dzMm: 0,
+          euclideanMm: dist, xyDistanceMm: dist, clearance3dMm: 0, clearanceXyMm: 0, clearanceZMm: 0,
+        });
+        showToast(`Distance ${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil) · ΔX ${(px-prev.x).toFixed(2)} ΔY ${(py-prev.y).toFixed(2)} mm`);
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    return () => { window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointerup', onUp); };
+  }, [showToast]);
 
   const handleHoverEvent = useCallback((e: CustomEvent<ElementInfo | null>) => {
     useViewerStore.getState().setHovered(e.detail);
@@ -1235,6 +1948,89 @@ export default function App() {
     [showToast],
   );
 
+  const handleImportVaultFiles = useCallback(async (files: File[]) => {
+    const result = await importVaultFiles(files);
+    setVaultSnapshot(result.snapshot);
+    const rejected = result.results.filter((r) => r.status === 'error' || r.status === 'skipped');
+    showToast(`Vault import: ${result.added} added, ${result.deduped} duplicate(s) deduped${rejected.length ? `; rejected ${rejected.map((r) => `${r.name} (${r.errors[0]?.message ?? 'invalid'})`).join(', ')}` : ''}.`);
+  }, [showToast]);
+  const handleSaveVaultMapping = useCallback(async (mapping: VaultMapping) => {
+    const rows0 = useViewerStore.getState().bomRows;
+    const comp0 = rows0.find((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match);
+    const matchKeys = new Set([mapping.match, comp0?.packageName, comp0?.partNumber, comp0?.refDes].filter(Boolean));
+    for (const m of vaultSnapshot.mappings) {
+      if (m.id !== mapping.id && matchKeys.has(m.match)) {
+        await deleteVaultMapping(m.id);
+      }
+    }
+    if (comp0?.packageName) {
+      setModelSourcePrefs((prev) => { const next = { ...prev }; delete next[comp0.packageName]; return next; });
+    }
+    setVaultSnapshot(await saveVaultMapping(mapping));
+    // Targeted in-place refresh: hide/show only matched components so the
+    // viewer re-resolves their model without a page refresh.
+    const viewer = viewerRef.current;
+    const rows = useViewerStore.getState().bomRows;
+    const ids = rows.filter((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match).map((r) => r.id);
+    if (viewer?.loaded && ids.length > 0) {
+      const restore = viewer.hide({ ids });
+      setTimeout(restore, 250);
+      // Force true model re-resolution (viewer caches per component).
+      const store = useViewerStore.getState();
+      store.setModelsShown(false);
+      setTimeout(() => useViewerStore.getState().setModelsShown(true), 300);
+    }
+    showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}. Model updating in place — no refresh needed.`);
+    for (const id of ids) modelOutcomesRef.current.delete(id);
+    const startedAt = Date.now();
+    setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving mapping ${mapping.scope} → ${mapping.modelId}…`, ok: null });
+    const checkIds = ids;
+    let phase = 1;
+    const poll = setInterval(() => {
+      const elapsed = Math.round((Date.now() - startedAt) / 1000);
+      const outcomes = checkIds.map((id) => modelOutcomesRef.current.get(id)).filter(Boolean);
+      const vaultHit = outcomes.find((o) => o?.kind === 'vault');
+      const failed = outcomes.find((o) => o?.kind === 'failed');
+      if (failed) {
+        clearInterval(poll);
+        setSwapStatus({ title: `Model swap FAILED: ${mapping.match}`, detail: `Phase ${phase}/3 failed after ${elapsed}s. ${failed.detail ?? 'Model load failed.'}`, ok: false });
+        return;
+      }
+      if (vaultHit && phase === 1) {
+        phase = 2;
+        setSwapStatus({ title: `Loading STEP: ${mapping.match}`, detail: `Phase 2/3 tessellating/rendering… ${elapsed}s elapsed. Model may not appear yet.`, ok: null });
+        // Phase 3 after render settles
+        setTimeout(() => {
+          clearInterval(poll);
+          setSwapStatus({ title: `Model swapped: ${mapping.match}`, detail: `Phase 3/3 displayed. ${vaultHit.detail ?? 'Vault STEP active.'} (${Math.round((Date.now() - startedAt) / 1000)}s total)`, ok: true });
+        }, 4000);
+        return;
+      }
+      if (elapsed > 90) {
+        clearInterval(poll);
+        const fallback = outcomes[0];
+        setSwapStatus({
+          title: `Model swap FAILED: ${mapping.match}`,
+          detail: fallback
+            ? `Timed out after 90s, fell back to ${fallback.kind}. Vault mapping ${mapping.scope}:${mapping.match} → ${mapping.modelId} did not win. Detail: ${fallback.detail ?? 'none'}`
+            : 'Timed out after 90s with no model outcome — viewer did not re-resolve.',
+          ok: false,
+        });
+        return;
+      }
+      if (phase === 2) {
+        setSwapStatus({ title: `Loading STEP: ${mapping.match}`, detail: `Phase 2/3 tessellating/rendering… ${elapsed}s elapsed.`, ok: null });
+      } else if (elapsed > 5) {
+        setSwapStatus({ title: `Swapping model: ${mapping.match}`, detail: `Phase 1/3 resolving… ${elapsed}s elapsed.`, ok: null });
+      }
+    }, 2000);
+  }, [showToast, vaultSnapshot.mappings]);
+
+  const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
+    try { setVaultSnapshot(await action); showToast(message); }
+    catch (err) { showToast(`Vault action failed: ${err instanceof Error ? err.message : String(err)}`); }
+  }, [showToast]);
+
   const handleUpdateAnnotations = useCallback((next: ReviewAnnotation[]) => {
     const sha = useViewerStore.getState().boardSha256;
     useViewerStore.getState().setAnnotations(next);
@@ -1254,6 +2050,9 @@ export default function App() {
       { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & explode', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode', execute: () => useViewerStore.getState().setAppearanceOpen(true) },
       { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => useViewerStore.getState().setSectionOpen(true) },
       { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Annular ring, trace clearance, edge, single-pin', badge: 'DFM', searchText: 'drc dfm erc checks worker', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) handleRunDrc(DRC_PRESETS.standard.config); } },
+      { id: 'act:connectivity', kind: 'action', title: 'Open Connectivity Graph & Net Cross-Probe', subtitle: 'Nets, paths, integrity checks', badge: 'NET', searchText: 'connectivity graph nets path cross probe', execute: () => useViewerStore.getState().setActiveTab('connectivity') },
+      { id: 'act:review', kind: 'action', title: 'Open Design Review & ECO Package', subtitle: 'Checklists, findings, approvals, ECO', badge: 'REV', searchText: 'design review eco findings checklist approvals rid', execute: () => useViewerStore.getState().setActiveTab('review') },
+      { id: 'act:present', kind: 'action', title: 'Open Presentation Generator', subtitle: 'Engineering deck: PPTX, PDF, HTML, Markdown', badge: 'DECK', searchText: 'presentation deck slides pptx pdf export present', execute: () => useViewerStore.getState().setActiveTab('present') },
       { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Step-by-step pulsing placement checklist', badge: 'ASM', searchText: 'assembly soldering guide pulse', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
     ];
     return buildUnifiedCommandIndex({
@@ -1388,11 +2187,24 @@ export default function App() {
         onOpenAbout={() => state.setAboutOpen(true)}
         onToggleSidebar={() => state.setSidebarOpen(!state.sidebarOpen)}
         sidebarOpen={state.sidebarOpen}
+        warningUniqueCount={state.conversionDiagnostics?.uniqueWarningCount ?? state.conversion?.warnings.length ?? 0}
+        warningTotalOccurrences={
+          state.conversionDiagnostics?.totalOccurrences ??
+          state.conversion?.warnings.reduce((sum, warning) => sum + warning.occurrences, 0) ??
+          0
+        }
+        exceptionCount={state.conversionDiagnostics?.exceptionCount ?? (state.lastException ? 1 : 0)}
+        onOpenWarnings={() => state.setWarningsPanelOpen(true)}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* 3D Viewport */}
-        <section className="relative min-w-0 flex-1 bg-slate-950">
+        <section
+          ref={viewportRef}
+          tabIndex={0}
+          aria-label={`3D board viewport. ${CAMERA_NAV_HELP}`}
+          className="relative min-w-0 flex-1 bg-slate-950 outline-none"
+        >
           {isFileProtocol ? (
             <div className="flex h-full items-center justify-center">
               <FileProtocolNotice />
@@ -1410,7 +2222,7 @@ export default function App() {
               onHover={handleHoverEvent}
               onModelProgress={handleModelStatusEvent}
               onModelDone={handleModelStatusEvent}
-              onError={(e) => state.setBoardError(e.message || 'Viewer error')}
+              onError={handleViewerError}
               style={{ width: '100%', height: '100%' }}
             >
               <AnnotationWidgets
@@ -1433,6 +2245,195 @@ export default function App() {
                 unit={state.measureUnit}
               />
             </BoardViewer>
+          )}
+
+          {hasBoard && (
+            <div className="absolute right-3 top-3 z-20 flex items-center gap-2" data-camera-nav-ignore>
+              <span
+                className="hidden max-w-md rounded-md border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-[10px] leading-tight text-slate-300 backdrop-blur lg:block"
+                title={CAMERA_NAV_HELP}
+              >
+                Left-drag rotate · Right-drag pan · Wheel zoom · Click select
+              </span>
+              <button
+                type="button"
+                id="cameraResetBtn"
+                title={`Reset camera view. ${CAMERA_NAV_HELP}`}
+                aria-label="Reset camera view"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  const selection = useViewerStore.getState().selection;
+                  if (selection) viewerRef.current?.focus(selection.id);
+                  else viewerRef.current?.frame();
+                }}
+              >
+                <Home className="h-3.5 w-3.5" /> Reset view
+              </button>
+              <button type="button" className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => setFeaturesOpen((v) => !v)}>✨ Features</button>
+              <button type="button" title="Cinematic tour: dimensions, exploded view, orbit — original colors unchanged"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  const viewer = viewerRef.current;
+                  if (!viewer?.loaded) return;
+                  const b = viewer.getBoardBounds();
+                  const dims = b ? `${((b.max[0]-b.min[0])*1000).toFixed(1)} × ${((b.max[2]-b.min[2])*1000).toFixed(1)} mm, thickness ${((b.max[1]-b.min[1])*1000).toFixed(2)} mm` : 'dimensions unavailable';
+                  const steps: Array<[number, () => void, string]> = [
+                    [0, () => viewer.setView('iso'), `Board ${dims}`],
+                    [2500, () => viewer.setView('top'), 'Top side'],
+                    [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
+                    [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
+                    [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
+                  ];
+                  let cancelled = false;
+                  const cancel = () => { cancelled = true; viewer.setExplode(0, true); window.removeEventListener('pointerdown', cancel, true); };
+                  window.addEventListener('pointerdown', cancel, true);
+                  for (const [delay, fn, label] of steps) {
+                    setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
+                  }
+                  setTimeout(() => window.removeEventListener('pointerdown', cancel, true), 11000);
+                }}>🎬 Cinematic</button>
+              <button type="button" title="Export standalone viewer file (GLB embedded) + user edits"
+                className="flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow backdrop-blur hover:bg-slate-800"
+                onClick={() => {
+                  const glb = state.glbBytes;
+                  if (!glb) { showToast('Load a board first.'); return; }
+                  const edits = { kind: 'pcb3d-user-edits', version: 1, boardName: state.boardName, boardSha256: state.boardSha256, vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)), annotations: state.annotations };
+                  downloadTextFile(JSON.stringify(edits, null, 2), 'pcb3d-user-edits.json', 'application/json');
+                  if (glb.byteLength > 60_000_000) {
+                    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+                    const a = document.createElement('a'); a.href = url; a.download = `${state.boardName || 'board'}.glb`; a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 10000);
+                    showToast('Board GLB is large (>60 MB): exported GLB + user-edits JSON for fast re-import instead of embedded HTML.');
+                    return;
+                  }
+                  const bytes = new Uint8Array(glb); let bin = '';
+                  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+                  const html = `<!doctype html><meta charset="utf-8"><title>${(state.boardName || 'PCB').replace(/[<>&]/g, '')} — standalone viewer</title><script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></scr` + `ipt><style>body{margin:0;background:#0b1020}model-viewer{width:100vw;height:100vh}</style><model-viewer camera-controls auto-rotate src="data:model/gltf-binary;base64,${btoa(bin)}"></model-viewer>`;
+                  downloadTextFile(html, `${state.boardName || 'board'}-standalone.html`, 'text/html');
+                  showToast('Standalone viewer exported (single HTML, GLB embedded) + user-edits JSON.');
+                }}>⤓ Standalone</button>
+            </div>
+          )}
+
+          {featuresOpen && hasBoard && (
+            <FeaturesPanel
+              getViewer={() => viewerRef.current}
+              bomRows={state.bomRows}
+              onSignalsPreset={() => { state.setXray(true); applyLayerPreset('signals'); }}
+              onOpacity={(v) => handleChangeAppearance({ solderMaskOpacity: v })}
+              onExportStandalone={() => showToast('Use ⤓ Standalone (top right) — exports embedded-GLB HTML or GLB + edits for large boards.')}
+              onToast={showToast}
+            />
+          )}
+
+          {contextMenu && (
+            <ComponentContextMenu
+              x={contextMenu.x}
+              y={contextMenu.y}
+              component={contextMenu.component}
+              vaultModels={vaultSnapshot.models}
+              mappings={vaultSnapshot.mappings.filter((m) =>
+                (m.scope === 'component' && m.match === contextMenu.component.refDes) ||
+                (m.scope === 'part' && m.match === contextMenu.component.partNumber) ||
+                (m.scope === 'package' && m.match === contextMenu.component.packageName))}
+              onClose={() => setContextMenu(null)}
+              onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
+              onAssignFile={(file, scope) => {
+                void (async () => {
+                  const result = await importVaultFiles([file]);
+                  setVaultSnapshot(result.snapshot);
+                  const added = result.results.find((r) => r.modelId)?.modelId
+                    ?? result.snapshot.models.find((m) => m.name === file.name)?.id;
+                  if (!added) { showToast(`Model import failed for ${file.name}.`); return; }
+                  const match = scope === 'component' ? contextMenu.component.refDes
+                    : scope === 'part' ? contextMenu.component.partNumber : contextMenu.component.packageName;
+                  if (!match) { showToast('Imported to vault; no match key for that scope.'); return; }
+                  await handleSaveVaultMapping({
+                    id: `ctx-${Date.now()}`, modelId: added, scope, match,
+                    boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
+                    transform: { ...DEFAULT_VAULT_TRANSFORM, offsetMm: (() => { const o = packageSpecById.get(contextMenu.component.id)?.originOffsetMm; return o ? [o.x, o.y, 0] as [number, number, number] : [0, 0, 0] as [number, number, number]; })() }, enabled: true, priority: 100,
+                    origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
+                  });
+                  showToast('STEP assigned with footprint-center offset pre-applied. Use Auto-center + fit if scale/rotation look off.');
+                })();
+              }}
+              onChooseModel={(modelId, scope) => {
+                const match = scope === 'component' ? contextMenu.component.refDes
+                  : scope === 'part' ? contextMenu.component.partNumber : contextMenu.component.packageName;
+                if (!match) { showToast('No match key for that scope.'); return; }
+                void handleSaveVaultMapping({
+                  id: `ctx-${Date.now()}`, modelId, scope, match,
+                  boardSha256: scope === 'component' ? (state.boardSha256 ?? undefined) : undefined,
+                  transform: { ...DEFAULT_VAULT_TRANSFORM }, enabled: true, priority: 100,
+                  origin: 'manual', createdAt: Date.now(), updatedAt: Date.now(),
+                });
+              }}
+              onRemoveMapping={(id) => void vaultAction(deleteVaultMapping(id), 'Vault mapping removed.')}
+              onAdjustMapping={(mapping) => void handleSaveVaultMapping(mapping)}
+              onAutoFit={() => {
+                const comp = contextMenu.component;
+                const mapping = vaultSnapshot.mappings.find((m) => m.match === comp.packageName || m.match === comp.partNumber || m.match === comp.refDes);
+                const spec = packageSpecById.get(comp.id);
+                const bounds = viewerRef.current?.getElementBounds(comp.id);
+                if (!mapping || !spec) { showToast('Auto-center needs a mapped model.'); return; }
+                const off = spec.originOffsetMm ?? { x: 0, y: 0 };
+                let scale = mapping.transform.scale;
+                if (bounds) {
+                  const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
+                  if (modelX > 0.01) scale = Math.min(50, Math.max(0.02, mapping.transform.scale * (spec.bodyXmm / modelX)));
+                }
+                void handleSaveVaultMapping({ ...mapping, transform: { ...mapping.transform, offsetMm: [off.x, off.y, 0], scale }, updatedAt: Date.now() });
+                const faults: string[] = [];
+                if (bounds) {
+                  const modelX = (bounds.max[0] - bounds.min[0]) * 1000;
+                  const modelY = (bounds.max[2] - bounds.min[2]) * 1000;
+                  const ratio = spec.bodyXmm / Math.max(modelX, 0.01);
+                  if (Math.abs(ratio - 25.4) < 2 || Math.abs(ratio - 1 / 25.4) < 0.01) faults.push('inch/mm unit mismatch detected and corrected');
+                  if (modelY > modelX * 1.5 && spec.bodyXmm > spec.bodyYmm * 1.5) faults.push('model appears rotated 90° vs footprint — use Rotate 90 if pins misalign');
+                  if (Math.abs(off.x) > spec.bodyXmm || Math.abs(off.y) > spec.bodyYmm) faults.push('large origin offset — STEP origin likely at corner/pin-1');
+                }
+                showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, ${off.y.toFixed(2)}, 0] mm, scale ${scale.toFixed(3)}.${faults.length ? ' Faults: ' + faults.join('; ') + '.' : ' No placement faults detected.'}`);
+              }}
+              onCopy={(text, label) => {
+                void navigator.clipboard?.writeText(text).then(
+                  () => showToast(`${label} copied: ${text}`),
+                  () => showToast(text),
+                );
+              }}
+              onChooseSource={(source) => {
+                const key = `pcb3d-model-source:${contextMenu.component.packageName || contextMenu.component.partNumber}`;
+                try { localStorage.setItem(key, source); } catch { /* ignore */ }
+                if (source === 'original') {
+                  for (const m of vaultSnapshot.mappings.filter((m) => m.match === contextMenu.component.packageName || m.match === contextMenu.component.partNumber)) {
+                    void vaultAction(deleteVaultMapping(m.id), 'Reverted to original low-poly import.');
+                  }
+                }
+                setModelSourcePrefs((prev) => ({ ...prev, [contextMenu.component.packageName]: source }));
+                showToast(`Model source for ${contextMenu.component.packageName}: ${source} — applying now, no reload needed.`);
+              }}
+              onOpenModels={() => state.setActiveTab('models')}
+              onExportEdits={() => {
+                const payload = {
+                  kind: 'pcb3d-user-edits', version: 1, exportedAt: new Date().toISOString(),
+                  boardName: state.boardName, boardSha256: state.boardSha256,
+                  vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshot)),
+                  annotations: state.annotations,
+                };
+                downloadTextFile(JSON.stringify(payload, null, 2), 'pcb3d-user-edits.json', 'application/json');
+                showToast('User edits exported (model mappings + annotations). Share the file for others to load.');
+              }}
+              onImportEdits={(file) => {
+                void file.text().then(async (text) => {
+                  const data = JSON.parse(text);
+                  if (data?.kind !== 'pcb3d-user-edits') throw new Error('not a pcb3d user-edits file');
+                  const result = await importVaultBundleDetailed(JSON.stringify(data.vaultBundle));
+                  setVaultSnapshot(result.snapshot);
+                  if (Array.isArray(data.annotations)) state.setAnnotations(data.annotations);
+                  showToast(`User edits loaded: ${result.snapshot.mappings.length} mapping(s), ${Array.isArray(data.annotations) ? data.annotations.length : 0} annotation(s).`);
+                }).catch((err) => showToast(`Load user edits failed: ${err instanceof Error ? err.message : String(err)}`));
+              }}
+            />
           )}
 
           {/* Landing overlay before a board is loaded */}
@@ -1491,13 +2492,71 @@ export default function App() {
             </div>
           )}
 
+          {/* Model loading progress */}
+          {!state.loading && state.bomRows.length > 0 && modelOutcomesRef.current.size < state.bomRows.length - 5 && (
+            <div className="absolute bottom-3 left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl">
+              <div className="mb-1.5 flex items-center justify-between text-slate-100">
+                <span>Loading component models…</span>
+                <span className="font-mono text-cyan-400">
+                  {modelOutcomesRef.current.size} / {state.bomRows.length} ({Math.round((modelOutcomesRef.current.size / state.bomRows.length) * 100)}%)
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full bg-cyan-500 transition-all duration-300"
+                  style={{ width: `${Math.max(2, (modelOutcomesRef.current.size / state.bomRows.length) * 100)}%` }} />
+              </div>
+              <div className="mt-1 text-[10px] text-slate-400">Board is usable while models stream in; bar disappears at 100%.</div>
+            </div>
+          )}
+
+          {measureOverlay && (
+            <svg className="pointer-events-none fixed inset-0 z-30 h-full w-full">
+              {measureOverlay.bx !== undefined && (
+                <line x1={measureOverlay.ax} y1={measureOverlay.ay} x2={measureOverlay.bx} y2={measureOverlay.by} stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 3" />
+              )}
+              <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="6" fill="none" stroke="#f59e0b" strokeWidth="2" />
+              <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="2" fill="#f59e0b" />
+              <text x={measureOverlay.ax + 10} y={measureOverlay.ay - 8} fill="#fbbf24" fontSize="12" fontWeight="bold">A</text>
+              {measureOverlay.bx !== undefined && (
+                <>
+                  <circle cx={measureOverlay.bx} cy={measureOverlay.by} r="6" fill="none" stroke="#22d3ee" strokeWidth="2" />
+                  <circle cx={measureOverlay.bx} cy={measureOverlay.by} r="2" fill="#22d3ee" />
+                  <text x={measureOverlay.bx + 10} y={(measureOverlay.by ?? 0) - 8} fill="#22d3ee" fontSize="12" fontWeight="bold">B</text>
+                  <text x={(measureOverlay.ax + measureOverlay.bx) / 2} y={(measureOverlay.ay + (measureOverlay.by ?? 0)) / 2 - 10}
+                    fill="#fde68a" fontSize="13" fontWeight="bold" textAnchor="middle"
+                    style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 4 }}>{measureOverlay.label}</text>
+                </>
+              )}
+            </svg>
+          )}
+
+          {swapStatus && (
+            <div className={`absolute bottom-3 left-3 z-30 w-80 rounded-lg border p-3 text-xs shadow-2xl ${swapStatus.ok === true ? 'border-emerald-500/60 bg-emerald-950/95 text-emerald-100' : swapStatus.ok === false ? 'border-rose-500/60 bg-rose-950/95 text-rose-100' : 'border-cyan-500/60 bg-slate-900/95 text-slate-100'}`}>
+              <div className="mb-1 flex items-center justify-between font-semibold">
+                <span>{swapStatus.ok === null ? '⏳ ' : swapStatus.ok ? '✓ ' : '✗ '}{swapStatus.title}</span>
+                <button type="button" className="text-slate-400 hover:text-white" onClick={() => setSwapStatus(null)}>✕</button>
+              </div>
+              <div className="text-[11px] opacity-90">{swapStatus.detail}</div>
+            </div>
+          )}
+
           {/* Error banner */}
           {state.errorText && (
             <div
               role="alert"
               className="absolute left-3 top-3 z-20 max-w-md rounded border border-rose-500/50 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg"
             >
-              {state.errorText}
+              <div>{state.errorText}</div>
+              {(state.conversionDiagnostics || state.lastException) && (
+                <button
+                  id="inspectDebugInfoBtn"
+                  type="button"
+                  onClick={() => state.setWarningsPanelOpen(true)}
+                  className="mt-2 rounded border border-rose-300/40 bg-rose-900/70 px-2 py-1 font-medium text-rose-50 hover:bg-rose-800"
+                >
+                  Inspect / Export Debug Info
+                </button>
+              )}
             </div>
           )}
 
@@ -1630,9 +2689,13 @@ export default function App() {
                   viewer={viewerRef.current}
                   layers={state.layers}
                   ipcStackup={state.ipcStackup}
+                  stackupSanitization={state.stackupSanitization}
+                  autoRepairStackup={state.autoRepairStackup}
+                  onToggleAutoRepairStackup={(on) => void reloadWithStackupMode(on)}
                   onToggleLayer={toggleLayer}
                   onIsolateLayer={isolateLayer}
                   onRestoreDefaults={() => applyLayerPreset('all-board')}
+                  onToast={showToast}
                 />
               )}
 
@@ -1764,6 +2827,8 @@ export default function App() {
                   proceduralModelsEnabled={state.proceduralModelsEnabled}
                   silkscreenLabelsVisible={state.silkscreenLabelsVisible}
                   kicadOnlineEnabled={state.kicadOnlineEnabled}
+                  kicadProxyEnabled={state.kicadProxyEnabled}
+                  diagnostics={modelDiagnostics}
                   localModelCount={state.localModelCount}
                   localModelLabel={state.localModelLabel}
                   modelStatus={state.modelStatus}
@@ -1781,12 +2846,56 @@ export default function App() {
                     state.setKicadOnlineEnabled(on);
                     showToast(
                       on
-                        ? 'Enabled optional KiCad online 3D libraries (gitlab.com).'
+                        ? 'Enabled KiCad exact + strict equivalent libraries (gitlab.com).'
                         : 'Disabled KiCad online libraries (air-gapped offline mode).',
                     );
                   }}
+                  onToggleKicadProxy={(on) => {
+                    state.setKicadProxyEnabled(on);
+                    showToast(
+                      on
+                        ? 'KiCad visual proxies enabled; substitutions will be labeled in diagnostics.'
+                        : 'KiCad visual proxies disabled; strict dimensional matching only.',
+                    );
+                  }}
+                  onCopyDiagnostics={() => {
+                    void copyToClipboard(
+                      formatModelDiagnosticsText(modelDiagnostics.groups, modelDiagnostics.summary),
+                    ).then((ok) => showToast(ok ? 'Copied model-source diagnostics.' : 'Could not copy diagnostics.'));
+                  }}
                   onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                   onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}
+                  vault={vaultSnapshot}
+                  onImportVaultFiles={(files) => void handleImportVaultFiles(files)}
+                  onSaveVaultMapping={(mapping) => void handleSaveVaultMapping(mapping)}
+                  onDeleteVaultModel={(modelId) => void deleteVaultModel(modelId).then((snapshot) => { setVaultSnapshot(snapshot); showToast('Deleted vault model and mappings.'); })}
+                  onImportVaultBundle={(file) => void file.text().then((text) => importVaultBundleDetailed(text)).then((result) => { setVaultSnapshot(result.snapshot); showToast(`Vault bundle imported: ${result.restoredModelIds.length} model binar${result.restoredModelIds.length === 1 ? 'y' : 'ies'} restored, ${result.missingModelIds.length} missing, ${result.skippedBinaries.length} skipped.`); }).catch((err) => showToast(`Vault bundle import failed: ${err instanceof Error ? err.message : String(err)}`))}
+                  onExportVaultBundle={() => { downloadTextFile(serializeVaultBundle(vaultSnapshot), 'pcb3d-model-vault.json', 'application/json'); showToast('Exported vault mapping bundle (metadata/mappings; binaries stay local).'); }}
+                  onExportVaultBundleWithBinaries={() => {
+                    const estimate = estimateVaultBundleSize(vaultSnapshot, { includeBinaries: true });
+                    if (estimate.requiresConfirmation && !window.confirm(estimate.warning ?? 'Embedded bundle is large. Continue?')) return;
+                    void exportVaultBundle(vaultSnapshot, { includeBinaries: true }).then((result) => {
+                      downloadTextFile(result.text, 'pcb3d-model-vault-embedded.json', 'application/json');
+                      showToast(`Exported vault bundle with embedded model binaries (${(result.estimate.estimatedTotalBytes / 1048576).toFixed(1)} MB). Keep it private.`);
+                    }).catch((err) => showToast(`Embedded bundle export failed: ${err instanceof Error ? err.message : String(err)}`));
+                  }}
+                  onExportSelectedVaultBundle={(modelIds) => { downloadTextFile(serializeSelectedVaultBundle(vaultSnapshot, { modelIds }), 'pcb3d-model-vault-selected.json', 'application/json'); showToast(`Exported ${modelIds.length} selected vault model(s) metadata/mappings.`); }}
+                  onBulkDeleteVaultModels={(ids) => void vaultAction(bulkDeleteVaultModels(ids), `Deleted ${ids.length} vault model(s).`)}
+                  onUpdateVaultModel={(id, patch) => void vaultAction(updateVaultModel(id, patch), 'Updated vault model metadata.')}
+                  onToggleVaultMapping={(id, enabled) => void vaultAction(updateVaultMappingEnabled(id, enabled), enabled ? 'Vault mapping enabled.' : 'Vault mapping disabled.')}
+                  onCloneVaultMapping={(mapping) => void vaultAction(saveVaultMapping(cloneVaultMapping(mapping)), 'Cloned vault mapping.')}
+                  onDeleteVaultMapping={(id) => void vaultAction(deleteVaultMapping(id), 'Deleted vault mapping.')}
+                  onBulkDeleteVaultMappings={(ids) => void vaultAction(bulkDeleteVaultMappings(ids), `Deleted ${ids.length} vault mapping(s).`)}
+                  onCleanupVault={() => void cleanupVaultStorage({ deleteOrphanBlobs: true }).then((result) => { setVaultSnapshot(result.snapshot); showToast(`Vault cleanup: removed ${result.removedMappingIds.length} mapping(s), disabled ${result.disabledMappingIds.length}, ${result.orphanBlobIds.length} orphan blob(s).`); }).catch((err) => showToast(`Vault cleanup failed: ${err instanceof Error ? err.message : String(err)}`))}
+                  onAcknowledgeVerifierGroup={(groupKey, packageName) => { setVerifierWaivers(acknowledgePackageGroup(groupKey, { packageName })); showToast(`Acknowledged verifier conflicts for ${packageName}.`); }}
+                  onClearVerifierWaiver={(groupKey) => { setVerifierWaivers(clearPackageGroupWaiver(groupKey)); showToast('Verifier waiver cleared.'); }}
+                  onExportVerifier={(format) => {
+                    const stamp = new Date().toISOString().slice(0, 10);
+                    if (format === 'csv') downloadTextFile(exportModelDiagnosticsCsv(modelDiagnostics.groups), `package-verifier-${stamp}.csv`, 'text/csv');
+                    else if (format === 'json') downloadTextFile(exportModelDiagnosticsJson(modelDiagnostics.groups, modelDiagnostics.summary), `package-verifier-${stamp}.json`, 'application/json');
+                    else downloadTextFile(exportModelDiagnosticsMarkdown(modelDiagnostics.groups, modelDiagnostics.summary), `package-verifier-${stamp}.md`, 'text/markdown');
+                    showToast(`Exported package verifier ${format.toUpperCase()}.`);
+                  }}
                 />
               )}
 
@@ -1825,6 +2934,90 @@ export default function App() {
                 />
               )}
 
+              {state.activeTab === 'conformance' && (
+                <ConformancePanel
+                  boardName={state.boardName}
+                  rawXmlName={state.rawXmlName}
+                  rawOriginalXmlText={state.rawOriginalXmlText}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'performance' && (
+                <PerformancePanel
+                  componentCount={state.bomRows.length}
+                  specs={[...packageSpecById.values()]}
+                  qualityPreset={qualityPreset}
+                  timings={{ ...loadTimings, modelResolutionMs: modelResolutionMsRef.current }}
+                  onQualityPreset={(preset) => { setQualityPreset(preset); if (preset !== 'auto') setAdaptiveQuality(null); showToast(`Model quality preset: ${preset}.`); }}
+                  onAdaptiveQuality={(quality, reason) => { setAdaptiveQuality(quality); showToast(`Adaptive quality: ${quality} (${reason}).`); }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'connectivity' && (
+                <ConnectivityPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName}
+                  nets={state.nets}
+                  pins={state.pins}
+                  bomRows={state.bomRows}
+                  ipcGeometry={state.ipcGeometry}
+                  rawXml={state.rawOriginalXmlText}
+                  highlightedNets={state.highlightedNets}
+                  selectionId={state.selection?.id ?? null}
+                  onHighlightNet={highlightNet}
+                  onRemoveHighlight={removeNetHighlight}
+                  onClearHighlights={clearAllHighlights}
+                  onFocusElement={focusElement}
+                  onSelectElement={(id) => selectAndFocus(id, false)}
+                  onCreateFinding={(draft) => {
+                    setPendingFindingDraft({
+                      ...draft,
+                      evidence: draft.evidence.map((e) => ({
+                        kind: (['net', 'component', 'pin', 'layer', 'finding', 'board', 'document'].includes(e.kind) ? e.kind : 'other') as 'net' | 'component' | 'pin' | 'layer' | 'finding' | 'board' | 'document' | 'other',
+                        id: e.id ?? e.label,
+                        label: e.label,
+                      })),
+                    });
+                    useViewerStore.getState().setActiveTab('review');
+                    showToast('Finding draft sent to Review tab.');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'review' && (
+                <ReviewPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName || 'no-board'}
+                  selection={state.selection ? { id: state.selection.id, label: String(state.selection.properties?.name ?? state.selection.properties?.refDes ?? state.selection.id), kind: state.selection.kind } : null}
+                  autoFindings={reviewAutoFindings}
+                  ecoChanges={reviewEcoChanges}
+                  ecoBaselineLabel={state.diffReport ? `${state.diffReport.revAName} vs ${state.diffReport.revBName}` : undefined}
+                  pendingFindingDraft={pendingFindingDraft}
+                  onConsumePendingDraft={() => setPendingFindingDraft(null)}
+                  onFocusElement={focusElement}
+                  onHighlightNet={(netId, netName) => highlightNet(netId, netName)}
+                  onOpenNet={(netId, netName) => {
+                    highlightNet(netId, netName);
+                    focusElement(netId);
+                    useViewerStore.getState().setActiveTab('connectivity');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {state.activeTab === 'present' && (
+                <PresentationPanel
+                  boardName={state.boardName}
+                  boardKey={state.boardSha256 || state.boardName || 'no-board'}
+                  input={presentationInput}
+                  getViewer={() => viewerRef.current}
+                  onToast={showToast}
+                />
+              )}
+
               {state.activeTab === 'stats' && (
                 <BoardStatsPanel
                   viewer={viewerRef.current}
@@ -1837,15 +3030,41 @@ export default function App() {
                   netCount={state.nets.length}
                   pinCount={state.pins.length}
                   layerCount={state.layers.length}
+                  drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
+                  drillPadsRewritten={drillPadsRewritten}
+                  drillNonPlated={drillNonPlated}
                   conversion={state.conversion}
                   glbBytes={state.glbBytes}
                   geometryIndex={state.geometryIndex}
+                  conversionDiagnostics={state.conversionDiagnostics}
+                  rawXmlText={state.rawXmlText}
+                  onToast={showToast}
                 />
               )}
             </div>
           </aside>
         )}
       </main>
+
+      {state.warningsPanelOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/60" role="dialog" aria-modal="true" aria-label="Warning Debugger">
+          <button
+            type="button"
+            aria-label="Close Warning Debugger backdrop"
+            className="min-w-0 flex-1 cursor-default"
+            onClick={() => state.setWarningsPanelOpen(false)}
+          />
+          <aside className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-700 bg-slate-950 p-3 shadow-2xl">
+            <WarningsDebugPanel
+              bundle={state.conversionDiagnostics}
+              rawXmlText={state.rawXmlText}
+              variant="drawer"
+              onClose={() => state.setWarningsPanelOpen(false)}
+              onToast={showToast}
+            />
+          </aside>
+        </div>
+      )}
 
       <CommandPalette
         open={state.commandPaletteOpen}

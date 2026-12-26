@@ -42,6 +42,27 @@ export interface IpcHoleFeature {
   toLayer?: string;
 }
 
+export interface IpcPackagePin {
+  number: string;
+  name?: string;
+  type?: string;
+  x: number;
+  y: number;
+  widthMm?: number;
+  heightMm?: number;
+}
+
+export interface IpcPackageDefinition {
+  name: string;
+  type?: string;
+  heightMm: number | null;
+  pinOne?: string;
+  pinOneOrientation?: string;
+  outlineBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  assemblyBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  pins: IpcPackagePin[];
+}
+
 export interface IpcComponentPlacement {
   refDes: string;
   part: string;
@@ -65,6 +86,7 @@ export interface IpcBoardGeometry {
   pads: IpcPadFeature[];
   holes: IpcHoleFeature[];
   components: IpcComponentPlacement[];
+  packages: IpcPackageDefinition[];
   netPins: Record<string, string[]>;
 }
 
@@ -169,6 +191,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   const pads: IpcPadFeature[] = [];
   const holes: IpcHoleFeature[] = [];
   const components: IpcComponentPlacement[] = [];
+  const packages: IpcPackageDefinition[] = [];
   const netPinsMap = new Map<string, Set<string>>();
 
   const addNetPin = (net: string, refDes: string, pin: string) => {
@@ -227,6 +250,10 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let curProfilePts: IpcPoint2D[] = [];
 
   let activeLayerFeature: string | null = null;
+  // Drill layers declare their span once: <Layer name="d_1_28"
+  // layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/>
+  const drillLayerSpans = new Map<string, { fromLayer: string; toLayer: string }>();
+  let currentDrillLayer: string | null = null;
   let activeSetNet = '';
   let activeSetPadUsage = '';
   let inFeatures = false;
@@ -269,6 +296,13 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let inComponent = false;
   let curComp: IpcComponentPlacement | null = null;
   let inPackage = false;
+  let curPackage: IpcPackageDefinition | null = null;
+  let packageDepth = 0;
+  let inAssemblyDrawing = false;
+  let packageOutlineDepth = 0;
+  let packageOutlineTarget: 'outline' | 'assembly' | null = null;
+  let curPackagePin: IpcPackagePin | null = null;
+  let curPackagePinPrimRef = '';
 
   // Unused interface guard removed cleanly via void reference pattern not needed; skip Ctx type.
   void (0 as unknown as Ctx);
@@ -349,8 +383,20 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       if (inPadStackNet !== null) {
         padStackLayerPads.push(entry);
       }
-      if (!targetLayer || conductorSet.has(targetLayer)) {
+      // Some exporters (e.g. Cadence) emit vias as Pad features with
+      // padUsage="VIA" on dedicated pad layers (top_pads_i, ...) with no
+      // Hole/PadStack at all — keep those pads even off conductor layers
+      // so via-to-net attribution survives.
+      if (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA') {
         pads.push(entry);
+      }
+      // Drill layers whose features are Pad elements (no Hole): each pad
+      // is a drill hit with the layer's declared span.
+      if (targetLayer && drillLayerSpans.has(targetLayer)) {
+        holes.push({
+          name: '', net, x: padX, y: padY, diameterMm: dia, padDiameterMm: null,
+          platingStatus: 'VIA', ...drillLayerSpans.get(targetLayer),
+        });
       }
       if (net && padCompRef) {
         addNetPin(net, padCompRef, padPin);
@@ -387,6 +433,20 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     inPadStackNet = null;
     padStackHoles = [];
     padStackLayerPads = [];
+  };
+
+  const expandPackageBounds = (x: number, y: number) => {
+    if (!curPackage || !packageOutlineTarget || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const key = packageOutlineTarget === 'assembly' ? 'assemblyBoundsMm' : 'outlineBoundsMm';
+    const bounds = curPackage[key];
+    if (!bounds) {
+      curPackage[key] = { minX: x, minY: y, maxX: x, maxY: y };
+    } else {
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.maxY = Math.max(bounds.maxY, y);
+    }
   };
 
   const finalizeOpenTag = (rawName: string, attrText: string, selfClosing: boolean) => {
@@ -440,6 +500,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const side = (attrs.side || '').toUpperCase();
       if (layerName) {
         layerSides[layerName] = side || 'INTERNAL';
+        currentDrillLayer = fn === 'DRILL' ? layerName : null;
         if (
           fn.includes('CONDUCTOR') ||
           fn.includes('SIGNAL') ||
@@ -457,6 +518,41 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       curProfilePts = [];
     } else if (name === 'package') {
       inPackage = true;
+      packageDepth++;
+      if (packageDepth === 1) {
+        const hRaw = num(attrs.height, NaN);
+        curPackage = {
+          name: attrs.name || '',
+          type: attrs.type || undefined,
+          heightMm: Number.isFinite(hRaw) ? unitToMm(hRaw, globalUnit) : null,
+          pinOne: attrs.pinOne || undefined,
+          pinOneOrientation: attrs.pinOneOrientation || undefined,
+          outlineBoundsMm: null,
+          assemblyBoundsMm: null,
+          pins: [],
+        };
+        inAssemblyDrawing = false;
+        packageOutlineDepth = 0;
+        packageOutlineTarget = null;
+        curPackagePin = null;
+        curPackagePinPrimRef = '';
+      }
+    } else if (inPackage && name === 'assemblydrawing') {
+      inAssemblyDrawing = true;
+    } else if (inPackage && name === 'outline') {
+      packageOutlineDepth++;
+      if (packageOutlineDepth === 1) {
+        packageOutlineTarget = inAssemblyDrawing ? 'assembly' : 'outline';
+      }
+    } else if (inPackage && name === 'pin') {
+      curPackagePin = {
+        number: attrs.number || attrs.name || '',
+        name: attrs.name || undefined,
+        type: attrs.type || undefined,
+        x: 0,
+        y: 0,
+      };
+      curPackagePinPrimRef = '';
     } else if (name === 'component') {
       inComponent = true;
       const layerRef = attrs.layerRef || '';
@@ -511,15 +607,19 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       const d = unitToMm(num(attrs.diameter, 0), globalUnit);
-      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(d) && d > 0) {
+      if (Number.isFinite(d) && d > 0) {
+        // x/y may arrive via a child <Location> instead of attributes.
         curHole = {
           name: attrs.name || '',
           net: inPadStackNet !== null ? inPadStackNet : activeSetNet,
-          x: x + (inFeatures ? featOffsetX : 0),
-          y: y + (inFeatures ? featOffsetY : 0),
+          x: Number.isFinite(x) ? x + (inFeatures ? featOffsetX : 0) : NaN,
+          y: Number.isFinite(y) ? y + (inFeatures ? featOffsetY : 0) : NaN,
           diameterMm: d,
           padDiameterMm: null,
           platingStatus: (attrs.platingStatus || 'VIA').toUpperCase(),
+          ...(activeLayerFeature && drillLayerSpans.has(activeLayerFeature)
+            ? drillLayerSpans.get(activeLayerFeature)
+            : {}),
         };
       } else {
         curHole = null;
@@ -528,9 +628,12 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       if (curHole) {
         curHole.fromLayer = attrs.fromLayer || undefined;
         curHole.toLayer = attrs.toLayer || undefined;
+      } else if (currentDrillLayer && attrs.fromLayer && attrs.toLayer) {
+        drillLayerSpans.set(currentDrillLayer, { fromLayer: attrs.fromLayer, toLayer: attrs.toLayer });
       }
     } else if (name === 'standardprimitiveref') {
       if (inPad && attrs.id) padPrimRef = attrs.id;
+      if (curPackagePin && attrs.id) curPackagePinPrimRef = attrs.id;
     } else if (name === 'pinref') {
       if (inPad) {
         padCompRef = attrs.componentRef || '';
@@ -543,13 +646,19 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'location') {
       const x = unitToMm(num(attrs.x, 0), globalUnit);
       const y = unitToMm(num(attrs.y, 0), globalUnit);
-      if (inComponent && curComp) {
+      if (curPackagePin) {
+        curPackagePin.x = x;
+        curPackagePin.y = y;
+      } else if (inComponent && curComp) {
         curComp.x = x;
         curComp.y = y;
       } else if (inPad) {
         padX = x;
         padY = y;
         padHasLoc = true;
+      } else if (curHole) {
+        curHole.x = x;
+        curHole.y = y;
       } else if (inFeatures && !inPolyline) {
         featOffsetX = x;
         featOffsetY = y;
@@ -593,6 +702,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
+        expandPackageBounds(x, y);
         if (inProfile && !profileStarted) {
           curProfilePts = [{ x, y }];
         } else if (inPolyline) {
@@ -603,6 +713,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
+        expandPackageBounds(x, y);
         if (inProfile && !profileStarted) {
           curProfilePts.push({ x, y });
         } else if (inPolyline) {
@@ -616,6 +727,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       const cy = unitToMm(num(attrs.centerY, y), globalUnit);
       const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
       if (Number.isFinite(x) && Number.isFinite(y)) {
+        expandPackageBounds(x, y);
         if (inProfile && !profileStarted) {
           curProfilePts.push({ x, y });
         } else if (inPolyline) {
@@ -649,8 +761,32 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       profileStarted = true;
     } else if (name === 'profile') {
       inProfile = false;
+    } else if (name === 'assemblydrawing') {
+      inAssemblyDrawing = false;
+    } else if (name === 'outline' && inPackage) {
+      packageOutlineDepth = Math.max(0, packageOutlineDepth - 1);
+      if (packageOutlineDepth === 0) packageOutlineTarget = null;
+    } else if (name === 'pin' && curPackage && curPackagePin) {
+      const prim = curPackagePinPrimRef ? stdPrims.get(curPackagePinPrimRef) : undefined;
+      if (prim) {
+        curPackagePin.widthMm = prim.widthMm;
+        curPackagePin.heightMm = prim.heightMm;
+      }
+      curPackage.pins.push(curPackagePin);
+      curPackagePin = null;
+      curPackagePinPrimRef = '';
     } else if (name === 'package') {
-      inPackage = false;
+      packageDepth = Math.max(0, packageDepth - 1);
+      if (packageDepth === 0) {
+        if (curPackage?.name) packages.push(curPackage);
+        curPackage = null;
+        inPackage = false;
+        inAssemblyDrawing = false;
+        packageOutlineDepth = 0;
+        packageOutlineTarget = null;
+        curPackagePin = null;
+        curPackagePinPrimRef = '';
+      }
     } else if (name === 'component') {
       if (inComponent && curComp && curComp.refDes) {
         components.push(curComp);
@@ -660,11 +796,11 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'pad' || name === 'layerpad') {
       flushPad();
     } else if (name === 'hole' || name === 'layerhole') {
-      if (curHole) {
+      if (curHole && Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
         if (inPadStackNet !== null) padStackHoles.push(curHole);
         else holes.push(curHole);
-        curHole = null;
       }
+      curHole = null;
     } else if (name === 'padstack') {
       flushPadStack();
     } else if (name === 'line' || name === 'arc') {
@@ -773,6 +909,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     pads,
     holes,
     components,
+    packages,
     netPins,
   };
 }

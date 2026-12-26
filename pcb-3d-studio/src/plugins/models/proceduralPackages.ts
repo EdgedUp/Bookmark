@@ -17,39 +17,40 @@ import {
   type ModelPart,
   type ModelSource,
 } from '@boardui/viewer';
+import {
+  packageSpecKey,
+  resolvePackageSpec,
+  type PackageFamily,
+  type PackagePinPosition,
+  type PackageSpec,
+} from './packageSpec';
+import {
+  LruCache,
+  estimateGeometryBytes,
+  type LruCacheStats,
+} from '../performance/geometryCache';
 
-export type PackageFamily =
-  | 'chip'
-  | 'soic'
-  | 'qfp'
-  | 'qfn'
-  | 'bga'
-  | 'sot'
-  | 'electrolytic'
-  | 'dip'
-  | 'header'
-  | 'generic';
-
-export interface ProceduralPackageSpec {
-  family: PackageFamily;
-  code: string;
-  bodyXmm: number;
-  bodyYmm: number;
-  bodyZmm: number;
-  pinCount: number;
-  pitchMm: number;
+export type { PackageFamily, PackageSpec };
+export type ProceduralPackageSpec = PackageSpec;
+export type ModelQualityPreset = 'auto' | 'high' | 'balanced' | 'performance';
+export type ResolvedModelQuality = Exclude<ModelQualityPreset, 'auto'>;
+export function resolveModelQuality(preset: ModelQualityPreset, componentCount: number, uniqueSpecs = 0): ResolvedModelQuality {
+  if (preset !== 'auto') return preset;
+  if (componentCount >= 2500 || uniqueSpecs >= 250) return 'performance';
+  if (componentCount >= 801 || uniqueSpecs >= 100) return 'balanced';
+  return 'high';
 }
-
-const CHIP_DIMS_MM: Readonly<Record<string, [number, number, number]>> = {
-  '0201': [0.6, 0.3, 0.25],
-  '0402': [1.0, 0.5, 0.4],
-  '0603': [1.6, 0.8, 0.55],
-  '0805': [2.0, 1.25, 0.7],
-  '1206': [3.2, 1.6, 0.85],
-  '1210': [3.2, 2.5, 1.0],
-  '2010': [5.0, 2.5, 1.0],
-  '2512': [6.3, 3.2, 1.1],
-};
+function qualitySegments(quality: ResolvedModelQuality, high: number): number {
+  if (quality === 'high') return high;
+  if (quality === 'balanced') return Math.max(6, Math.ceil(high * 0.65));
+  return Math.max(5, Math.ceil(high * 0.4));
+}
+function samplePoints<T>(points: readonly T[], quality: ResolvedModelQuality, balancedCap: number, performanceCap: number): T[] {
+  const cap = quality === 'high' ? Infinity : quality === 'balanced' ? balancedCap : performanceCap;
+  if (points.length <= cap) return [...points];
+  const stride = Math.ceil(points.length / cap);
+  return points.filter((_, i) => i % stride === 0);
+}
 
 export function classifyPackage(
   packageName: string,
@@ -57,203 +58,43 @@ export function classifyPackage(
   refDes: string,
   pinCount: number,
   footprintHintMm?: { x: number; y: number; z?: number },
-): ProceduralPackageSpec {
-  const text = `${packageName} ${partName}`.toUpperCase();
-  const safePins = Math.max(1, pinCount || 2);
-
-  // Chip passives (0201 .. 2512)
-  for (const [code, [bx, by, bz]] of Object.entries(CHIP_DIMS_MM)) {
-    if (new RegExp(`\\b(?:[RCLD]_?)?${code}\\b`).test(text) || text.includes(`_${code}_`) || text.includes(`-${code}`)) {
-      return {
-        family: 'chip',
-        code,
-        bodyXmm: bx,
-        bodyYmm: by,
-        bodyZmm: bz,
-        pinCount: 2,
-        pitchMm: bx * 0.75,
-      };
-    }
-  }
-
-  // BGA / WLCSP / LGA
-  if (/\b(?:BGA|FBGA|TFBGA|LFBGA|WLCSP|CSP|LGA)\b/.test(text)) {
-    const dim = Math.max(2.5, footprintHintMm?.x ?? Math.sqrt(safePins) * 0.8);
-    const dimY = Math.max(2.5, footprintHintMm?.y ?? dim);
-    return {
-      family: 'bga',
-      code: `BGA${safePins}`,
-      bodyXmm: dim,
-      bodyYmm: dimY,
-      bodyZmm: 1.05,
-      pinCount: safePins,
-      pitchMm: Math.max(0.4, Math.min(1.0, dim / Math.max(2, Math.round(Math.sqrt(safePins))))),
-    };
-  }
-
-  // QFP / LQFP / TQFP
-  if (/\b(?:L?T?QFP|PQFP)\b/.test(text)) {
-    const perSide = Math.max(4, Math.round(safePins / 4));
-    const span = Math.max(5, footprintHintMm?.x ?? perSide * 0.5 + 2.2);
-    return {
-      family: 'qfp',
-      code: `QFP${perSide * 4}`,
-      bodyXmm: Math.max(3.5, span - 1.6),
-      bodyYmm: Math.max(3.5, (footprintHintMm?.y ?? span) - 1.6),
-      bodyZmm: 1.2,
-      pinCount: perSide * 4,
-      pitchMm: Math.max(0.4, (span - 2.6) / Math.max(1, perSide)),
-    };
-  }
-
-  // QFN / DFN / SON
-  if (/\b(?:QFN|VQFN|WQFN|DFN|SON|WSON)\b/.test(text)) {
-    const side = Math.max(2.5, footprintHintMm?.x ?? Math.max(3, safePins * 0.16));
-    const sideY = Math.max(2.5, footprintHintMm?.y ?? side);
-    return {
-      family: 'qfn',
-      code: `QFN${safePins}`,
-      bodyXmm: side,
-      bodyYmm: sideY,
-      bodyZmm: 0.85,
-      pinCount: safePins,
-      pitchMm: 0.5,
-    };
-  }
-
-  // SOIC / SOP / SSOP / TSSOP / MSOP
-  if (/\b(?:SOIC|SOP|SSOP|TSSOP|MSOP|SO-?\d+)\b/.test(text)) {
-    const evenPins = Math.max(4, safePins % 2 === 0 ? safePins : safePins + 1);
-    const perSide = evenPins / 2;
-    const isFine = /TSSOP|SSOP|MSOP/.test(text);
-    const pitch = isFine ? 0.65 : 1.27;
-    return {
-      family: 'soic',
-      code: `SOIC${evenPins}`,
-      bodyXmm: Math.max(3.0, Math.min(footprintHintMm?.x ?? 3.9, 5.5)),
-      bodyYmm: Math.max(3.0, perSide * pitch + 0.6),
-      bodyZmm: isFine ? 1.05 : 1.5,
-      pinCount: evenPins,
-      pitchMm: pitch,
-    };
-  }
-
-  // SOT-223 / TO-252 / SOT-23
-  if (/\b(?:SOT-?223|TO-?252|DPAK)\b/.test(text)) {
-    return {
-      family: 'sot',
-      code: 'SOT223',
-      bodyXmm: 6.5,
-      bodyYmm: 3.5,
-      bodyZmm: 1.6,
-      pinCount: 4,
-      pitchMm: 2.3,
-    };
-  }
-  if (/\b(?:SOT-?23|SOT-?323|SC-?70)\b/.test(text)) {
-    return {
-      family: 'sot',
-      code: `SOT23_${safePins}`,
-      bodyXmm: 2.9,
-      bodyYmm: 1.4,
-      bodyZmm: 1.05,
-      pinCount: Math.max(3, Math.min(6, safePins)),
-      pitchMm: 0.95,
-    };
-  }
-
-  // Electrolytic / radial cylinder capacitor
-  if (/(?:^|[\s_-])(?:CAP_?ELECTRO|ELEC(?:TROLYTIC)?|RADIAL|CP|SMD_CAP_?CAN)(?:$|[\s_-])/i.test(text) || (/^C\d/i.test(refDes) && (footprintHintMm?.x ?? 0) >= 4)) {
-    const dia = Math.max(3.5, Math.min(12, footprintHintMm?.x ?? 5.0));
-    return {
-      family: 'electrolytic',
-      code: `ECAP_${Math.round(dia)}`,
-      bodyXmm: dia,
-      bodyYmm: dia,
-      bodyZmm: Math.max(4.5, Math.min(12, footprintHintMm?.z ?? dia * 1.1)),
-      pinCount: 2,
-      pitchMm: dia * 0.45,
-    };
-  }
-
-  // DIP
-  if (/\bDIP[-_ ]?\d*\b/.test(text)) {
-    const evenPins = Math.max(4, safePins % 2 === 0 ? safePins : safePins + 1);
-    const perSide = evenPins / 2;
-    return {
-      family: 'dip',
-      code: `DIP${evenPins}`,
-      bodyXmm: 6.4,
-      bodyYmm: Math.max(6.0, perSide * 2.54),
-      bodyZmm: 3.2,
-      pinCount: evenPins,
-      pitchMm: 2.54,
-    };
-  }
-
-  // Pin headers / connectors
-  if (/\b(?:HEADER|PINHEADER|CONN|CON_|JST|USB|MOLEX)\b/.test(text) || /^J\d/i.test(refDes)) {
-    const n = Math.max(2, Math.min(20, safePins));
-    const bx = Math.max(2.5, footprintHintMm?.x ?? n * 2.54);
-    const by = Math.max(2.5, footprintHintMm?.y ?? 2.54);
-    return {
-      family: 'header',
-      code: `HDR_${n}`,
-      bodyXmm: bx,
-      bodyYmm: by,
-      bodyZmm: 2.6,
-      pinCount: n,
-      pitchMm: 2.54,
-    };
-  }
-
-  // Generic scaled body using footprint hint
-  const bx = Math.max(1.2, Math.min(20, footprintHintMm?.x ?? 2.4));
-  const by = Math.max(0.8, Math.min(20, footprintHintMm?.y ?? 1.6));
-  const bz = Math.max(0.55, Math.min(6, footprintHintMm?.z ?? (safePins >= 8 ? 1.4 : 0.75)));
-  return {
-    family: 'generic',
-    code: `GEN_${Math.round(bx * 10)}x${Math.round(by * 10)}_${safePins}`,
-    bodyXmm: bx,
-    bodyYmm: by,
-    bodyZmm: bz,
-    pinCount: safePins,
-    pitchMm: 1.27,
-  };
+): PackageSpec {
+  return resolvePackageSpec({
+    packageName,
+    partName,
+    refDes,
+    pinCount,
+    placeholderMm: footprintHintMm,
+  });
 }
 
 function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
   const nonIndexed = geos.map((raw) => {
-    const g = raw.index ? raw.toNonIndexed() : raw.clone();
-    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const geometry = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
     raw.dispose();
-    return g;
+    return geometry;
   });
-
   let totalVerts = 0;
-  for (const g of nonIndexed) {
-    totalVerts += g.getAttribute('position').count;
-  }
+  for (const geometry of nonIndexed) totalVerts += geometry.getAttribute('position').count;
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   let offset = 0;
-
-  for (const g of nonIndexed) {
-    const pos = g.getAttribute('position');
-    const norm = g.getAttribute('normal');
+  for (const geometry of nonIndexed) {
+    const pos = geometry.getAttribute('position');
+    const norm = geometry.getAttribute('normal');
     for (let i = 0; i < pos.count; i++) {
-      const o = (offset + i) * 3;
-      positions[o] = pos.getX(i);
-      positions[o + 1] = pos.getY(i);
-      positions[o + 2] = pos.getZ(i);
-      normals[o] = norm.getX(i);
-      normals[o + 1] = norm.getY(i);
-      normals[o + 2] = norm.getZ(i);
+      const target = (offset + i) * 3;
+      positions[target] = pos.getX(i);
+      positions[target + 1] = pos.getY(i);
+      positions[target + 2] = pos.getZ(i);
+      normals[target] = norm.getX(i);
+      normals[target + 1] = norm.getY(i);
+      normals[target + 2] = norm.getZ(i);
     }
     offset += pos.count;
-    g.dispose();
+    geometry.dispose();
   }
-
   const merged = new BufferGeometry();
   merged.setAttribute('position', new BufferAttribute(positions, 3));
   merged.setAttribute('normal', new BufferAttribute(normals, 3));
@@ -262,308 +103,943 @@ function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
   return merged;
 }
 
-function createExtrudedBody(wM: number, dM: number, hM: number, bevelM: number): BufferGeometry {
-  const hw = wM / 2;
-  const hd = dM / 2;
-  const r = Math.min(hw, hd) * 0.08;
-  const shape = new Shape();
-  shape.moveTo(-hw + r, -hd);
-  shape.lineTo(hw - r, -hd);
-  shape.quadraticCurveTo(hw, -hd, hw, -hd + r);
-  shape.lineTo(hw, hd - r);
-  shape.quadraticCurveTo(hw, hd, hw - r, hd);
-  shape.lineTo(-hw + r, hd);
-  shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
-  shape.lineTo(-hw, -hd + r);
-  shape.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+function mm(value: number): number {
+  return value * 0.001;
+}
 
-  const g = new ExtrudeGeometry(shape, {
-    depth: Math.max(hM - bevelM * 2, hM * 0.5),
+function createExtrudedBody(widthM: number, depthM: number, heightM: number, bevelM: number, quality: ResolvedModelQuality = 'high'): BufferGeometry {
+  // ExtrudeGeometry bevel expands outward by bevelSize; shrink the shape
+  // so the finished body matches the requested dimensions exactly.
+  const hw = Math.max(widthM / 2 - bevelM, widthM * 0.3);
+  const hd = Math.max(depthM / 2 - bevelM, depthM * 0.3);
+  const radius = Math.min(hw, hd) * 0.08;
+  const shape = new Shape();
+  shape.moveTo(-hw + radius, -hd);
+  shape.lineTo(hw - radius, -hd);
+  shape.quadraticCurveTo(hw, -hd, hw, -hd + radius);
+  shape.lineTo(hw, hd - radius);
+  shape.quadraticCurveTo(hw, hd, hw - radius, hd);
+  shape.lineTo(-hw + radius, hd);
+  shape.quadraticCurveTo(-hw, hd, -hw, hd - radius);
+  shape.lineTo(-hw, -hd + radius);
+  shape.quadraticCurveTo(-hw, -hd, -hw + radius, -hd);
+  const geometry = new ExtrudeGeometry(shape, {
+    depth: Math.max(heightM - bevelM * 2, heightM * 0.5),
     bevelEnabled: bevelM > 0,
     bevelSegments: 1,
+    curveSegments: quality === 'performance' ? 1 : quality === 'balanced' ? 2 : 3,
     steps: 1,
     bevelSize: bevelM,
     bevelThickness: bevelM,
   });
-  // Extrude runs along +Z; rotate so height runs along +Y resting on y = 0
-  g.rotateX(-Math.PI / 2);
-  g.translate(0, bevelM, 0);
-  g.computeBoundingBox();
-  if (g.boundingBox) g.translate(0, -g.boundingBox.min.y, 0);
-  return g;
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, bevelM, 0);
+  geometry.computeBoundingBox();
+  if (geometry.boundingBox) geometry.translate(0, -geometry.boundingBox.min.y, 0);
+  return geometry;
 }
 
-function createGullWingLead(leadLenM: number, widthM: number, heightM: number, thickM: number): BufferGeometry {
-  const s = new Shape();
-  // Cross-section in XY (X outward from body, Y up)
-  s.moveTo(0, heightM);
-  s.lineTo(leadLenM * 0.35, heightM);
-  s.lineTo(leadLenM * 0.65, thickM);
-  s.lineTo(leadLenM, thickM);
-  s.lineTo(leadLenM, 0);
-  s.lineTo(leadLenM * 0.55, 0);
-  s.lineTo(leadLenM * 0.25, heightM - thickM);
-  s.lineTo(0, heightM - thickM);
-  s.closePath();
-
-  const g = new ExtrudeGeometry(s, { depth: widthM, bevelEnabled: false });
-  g.translate(0, 0, -widthM / 2);
-  return g;
+/** Rectangular body with molded-package draft: the top face is inset. */
+function createTaperedBody(
+  widthM: number,
+  depthM: number,
+  heightM: number,
+  insetM: number,
+): BufferGeometry {
+  const hw = widthM / 2;
+  const hd = depthM / 2;
+  const tw = Math.max(hw * 0.55, hw - insetM);
+  const td = Math.max(hd * 0.55, hd - insetM);
+  const bottom: Array<[number, number, number]> = [
+    [-hw, 0, -hd], [hw, 0, -hd], [hw, 0, hd], [-hw, 0, hd],
+  ];
+  const top: Array<[number, number, number]> = [
+    [-tw, heightM, -td], [tw, heightM, -td], [tw, heightM, td], [-tw, heightM, td],
+  ];
+  const vertices: number[] = [];
+  const quad = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    d: [number, number, number],
+  ) => {
+    vertices.push(...a, ...b, ...c, ...a, ...c, ...d);
+  };
+  quad(bottom[3], bottom[2], bottom[1], bottom[0]);
+  quad(top[0], top[1], top[2], top[3]);
+  for (let i = 0; i < 4; i++) {
+    const next = (i + 1) % 4;
+    quad(bottom[i], bottom[next], top[next], top[i]);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
-function mm(v: number): number {
-  return v * 0.001;
+function createGullWingLead(
+  leadLengthM: number,
+  widthM: number,
+  heightM: number,
+  thicknessM: number,
+): BufferGeometry {
+  const shape = new Shape();
+  shape.moveTo(0, heightM);
+  shape.lineTo(leadLengthM * 0.35, heightM);
+  shape.lineTo(leadLengthM * 0.65, thicknessM);
+  shape.lineTo(leadLengthM, thicknessM);
+  shape.lineTo(leadLengthM, 0);
+  shape.lineTo(leadLengthM * 0.55, 0);
+  shape.lineTo(leadLengthM * 0.25, heightM - thicknessM);
+  shape.lineTo(0, heightM - thicknessM);
+  shape.closePath();
+  const geometry = new ExtrudeGeometry(shape, { depth: widthM, bevelEnabled: false });
+  geometry.translate(0, 0, -widthM / 2);
+  return geometry;
+}
+
+/** Installed flatpack lead: shoulder, bend, and solder foot ending at pad toe. */
+function createFormedFlatLead(
+  leadLengthM: number,
+  widthM: number,
+  heightM: number,
+  thicknessM: number,
+  quality: ResolvedModelQuality = 'high',
+): BufferGeometry {
+  const shoulder = Math.min(leadLengthM * 0.32, mm(0.45));
+  const footStart = Math.max(shoulder + mm(0.12), leadLengthM * 0.58);
+  const shape = new Shape();
+  shape.moveTo(0, heightM);
+  shape.lineTo(shoulder, heightM);
+  shape.quadraticCurveTo(footStart, heightM * 0.72, footStart + mm(0.08), thicknessM);
+  shape.lineTo(leadLengthM, thicknessM);
+  shape.lineTo(leadLengthM, 0);
+  shape.lineTo(footStart - mm(0.04), 0);
+  shape.quadraticCurveTo(shoulder, heightM * 0.45, 0, heightM - thicknessM);
+  shape.closePath();
+  const geometry = new ExtrudeGeometry(shape, { depth: widthM, bevelEnabled: false, curveSegments: quality === 'performance' ? 2 : quality === 'balanced' ? 4 : 12 });
+  geometry.translate(0, 0, -widthM / 2);
+  return geometry;
+}
+
+type Side = 'left' | 'right' | 'bottom' | 'top';
+
+function generatedPerimeterPoints(spec: PackageSpec): PackagePinPosition[] {
+  const sides = spec.pinSides;
+  const quad = spec.family.includes('qfp') || (spec.family === 'qfn' && spec.subtype !== 'DFN' && spec.pinCount > 3) || spec.family === 'plcc' || spec.family === 'lcc';
+  const usableSides = sides && (!quad || sides.every((c) => c > 0)) ? sides : undefined;
+  const counts: [number, number, number, number] = usableSides
+    ? usableSides
+    : quad
+      ? (() => {
+          const base = Math.floor(spec.pinCount / 4);
+          const remainder = spec.pinCount % 4;
+          return [base + (remainder > 0 ? 1 : 0), base + (remainder > 1 ? 1 : 0), base, base + (remainder > 2 ? 1 : 0)];
+        })()
+      : [Math.ceil(spec.pinCount / 2), Math.floor(spec.pinCount / 2), 0, 0];
+  const points: PackagePinPosition[] = [];
+  let number = 1;
+  const addSide = (side: Side, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const offset = (i - (count - 1) / 2) * spec.pitchMm;
+      const spanX = spec.leadSpanXmm ?? spec.bodyXmm + (spec.leadLengthMm ?? 1) * 2;
+      const spanY = spec.leadSpanYmm ?? spec.bodyYmm + (spec.leadLengthMm ?? 1) * 2;
+      const point =
+        side === 'left' ? { xMm: -spanX / 2, yMm: offset } :
+        side === 'right' ? { xMm: spanX / 2, yMm: offset } :
+        side === 'bottom' ? { xMm: offset, yMm: -spanY / 2 } :
+        { xMm: offset, yMm: spanY / 2 };
+      points.push({ number: String(number++), ...point });
+    }
+  };
+  addSide('left', counts[0]);
+  addSide('bottom', counts[2]);
+  addSide('right', counts[1]);
+  addSide('top', counts[3]);
+  return points;
+}
+
+function sideForPoint(spec: PackageSpec, point: PackagePinPosition): Side {
+  // A point outside the body belongs to the side it extends beyond; using
+  // normalized coordinates avoids choosing a short side for rectangular ICs.
+  const normalizedX = Math.abs(point.xMm) / Math.max(spec.bodyXmm / 2, 0.01);
+  const normalizedY = Math.abs(point.yMm) / Math.max(spec.bodyYmm / 2, 0.01);
+  if (normalizedX >= normalizedY) return point.xMm < 0 ? 'left' : 'right';
+  return point.yMm < 0 ? 'bottom' : 'top';
+}
+
+function addPerimeterLeads(
+  spec: PackageSpec,
+  metalGeos: BufferGeometry[],
+  liftMm: number,
+  quality: ResolvedModelQuality = 'high',
+): void {
+  const quadFamily = spec.family.includes('qfp') || spec.family === 'plcc' || spec.family === 'lcc';
+  const actualSides = new Set((spec.pinPositions ?? []).map((point) => sideForPoint(spec, point)));
+  const actualIncomplete = quadFamily && spec.pinCount >= 8 &&
+    (!spec.pinPositions?.length || actualSides.size < 4 || spec.pinPositions.length < spec.pinCount * 0.8);
+  const allPoints = actualIncomplete
+    ? generatedPerimeterPoints(spec)
+    : spec.pinPositions?.length ? spec.pinPositions : generatedPerimeterPoints(spec);
+  const points = samplePoints(allPoints, quality, 256, 128);
+  const leadWidth = mm(spec.leadWidthMm ?? Math.min(0.4, spec.pitchMm * 0.45));
+  const thickness = mm(spec.leadThicknessMm ?? (spec.material === 'ceramic' ? 0.16 : 0.1));
+  for (const point of points) {
+    const side = sideForPoint(spec, point);
+    const horizontal = side === 'left' || side === 'right';
+    const padExtent = horizontal ? (point.widthMm ?? 0) : (point.heightMm ?? 0);
+    const hasActualPad = Boolean(spec.pinPositions?.length && padExtent > 0);
+    const toe = (horizontal ? Math.abs(point.xMm) : Math.abs(point.yMm)) +
+      (hasActualPad ? padExtent / 2 - 0.01 : 0);
+    const bodyEdge = (horizontal ? spec.bodyXmm : spec.bodyYmm) / 2;
+    const lengthMm = Math.max(0.25, toe - bodyEdge + 0.04);
+    const heightMm = liftMm + Math.min(spec.bodyZmm * 0.38, 0.85);
+    let lead: BufferGeometry;
+    if (spec.leadForm === 'formed-flat' || spec.leadForm === 'flat') {
+      lead = createFormedFlatLead(mm(lengthMm), leadWidth, mm(heightMm), thickness, quality);
+    } else if (spec.leadForm === 'j-lead') {
+      lead = createGullWingLead(mm(lengthMm * 0.72), leadWidth, mm(heightMm), thickness);
+      const foot = new BoxGeometry(mm(lengthMm * 0.45), thickness, leadWidth);
+      foot.translate(mm(lengthMm * 0.55), thickness / 2, 0);
+      // Merge the J foot into the same local lead frame before rotation.
+      lead = mergeGeometries([lead, foot]);
+    } else if (spec.leadForm === 'castellated') {
+      lead = new BoxGeometry(mm(0.22), mm(Math.min(spec.bodyZmm, 1.2)), leadWidth);
+      lead.translate(mm(0.05), mm(Math.min(spec.bodyZmm, 1.2)) / 2, 0);
+    } else if (spec.leadForm === 'no-lead') {
+      lead = new BoxGeometry(mm(Math.max(0.3, lengthMm)), mm(0.18), leadWidth);
+      lead.translate(mm(Math.max(0.3, lengthMm)) / 2 - mm(0.08), mm(0.09), 0);
+    } else {
+      lead = createGullWingLead(mm(lengthMm), leadWidth, mm(heightMm), thickness);
+    }
+
+    if (side === 'left') {
+      lead.rotateY(Math.PI);
+      lead.translate(mm(-spec.bodyXmm / 2 + 0.04), 0, mm(-point.yMm));
+    } else if (side === 'right') {
+      lead.translate(mm(spec.bodyXmm / 2 - 0.04), 0, mm(-point.yMm));
+    } else if (side === 'bottom') {
+      // Package-local bottom is world +Z; rotate local +X outward to +Z.
+      lead.rotateY(-Math.PI / 2);
+      lead.translate(mm(point.xMm), 0, mm(spec.bodyYmm / 2 - 0.04));
+    } else {
+      lead.rotateY(Math.PI / 2);
+      lead.translate(mm(point.xMm), 0, mm(-spec.bodyYmm / 2 + 0.04));
+    }
+    metalGeos.push(lead);
+  }
+}
+
+function addPinOneMarker(
+  spec: PackageSpec,
+  accentGeos: BufferGeometry[],
+  topMm: number,
+  quality: ResolvedModelQuality = 'high',
+): void {
+  const radius = mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.45));
+  const marker = new CylinderGeometry(radius, radius, mm(0.035), qualitySegments(quality, 14));
+  const x = (spec.pinOne?.x ?? -0.72) * spec.bodyXmm * 0.38;
+  const y = (spec.pinOne?.y ?? 0.72) * spec.bodyYmm * 0.38;
+  marker.translate(mm(x), mm(topMm) + mm(0.018), mm(-y));
+  accentGeos.push(marker);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function bodyMaterial(spec: PackageSpec): MeshStandardMaterial {
+  if (spec.family === 'testpoint-loop') {
+    return new MeshStandardMaterial({ color: '#d7dde6', roughness: 0.28, metalness: 0.85 });
+  }
+  if (spec.family === 'electrolytic') {
+    return new MeshStandardMaterial({ color: '#b8c2cc', roughness: 0.3, metalness: 0.82 });
+  }
+  if (spec.passiveKind === 'mlcc') {
+    return new MeshStandardMaterial({ color: '#b7895c', roughness: 0.5, metalness: 0.02 });
+  }
+  if (spec.passiveKind === 'chip-resistor') {
+    return new MeshStandardMaterial({ color: '#2b3440', roughness: 0.46, metalness: 0.04 });
+  }
+  if (spec.passiveKind === 'tantalum' || spec.material === 'tantalum') {
+    return new MeshStandardMaterial({ color: '#242933', roughness: 0.52, metalness: 0.03 });
+  }
+  if (spec.passiveKind === 'inductor') {
+    return new MeshStandardMaterial({ color: '#3a3f47', roughness: 0.62, metalness: 0.05 });
+  }
+  if (spec.passiveKind === 'melf') {
+    return new MeshStandardMaterial({ color: '#b9483b', roughness: 0.38, metalness: 0.04 });
+  }
+  if (spec.passiveKind === 'diode') {
+    return new MeshStandardMaterial({ color: '#1f2937', roughness: 0.48, metalness: 0.04 });
+  }
+  if (spec.material === 'ceramic') {
+    return new MeshStandardMaterial({ color: '#dcd6c8', roughness: 0.46, metalness: 0.02 });
+  }
+  if (spec.family === 'chip') {
+    return new MeshStandardMaterial({ color: '#8a6f4d', roughness: 0.5, metalness: 0.02 });
+  }
+  return new MeshStandardMaterial({ color: '#20242b', roughness: 0.58, metalness: 0.08 });
+}
+
+function metalMaterial(spec: PackageSpec): MeshStandardMaterial {
+  return new MeshStandardMaterial({
+    color: spec.material === 'ceramic' && spec.family !== 'chip' && spec.family !== 'lga' && spec.family !== 'cga'
+      ? '#c9a227'
+      : '#d4d8de',
+    roughness: spec.material === 'ceramic' ? 0.34 : 0.3,
+    metalness: 0.68,
+  });
 }
 
 /**
- * Generates pure Three.js procedural 3D geometry (Y-up, metres, resting at y = 0)
- * separated into body, lead/metal, and pin-1 marker material parts.
+ * Generates procedural package geometry in the boardui package frame:
+ * Y-up, metres, resting at y=0, package-local X to the right and package
+ * local Y toward the top of the footprint (hence negative Z here).
  */
-export function buildProceduralPackageGeometry(spec: ProceduralPackageSpec): ModelGeometry {
+export function buildProceduralPackageGeometry(spec: PackageSpec, quality: ResolvedModelQuality = 'high'): ModelGeometry {
   const bodyGeos: BufferGeometry[] = [];
   const metalGeos: BufferGeometry[] = [];
   const accentGeos: BufferGeometry[] = [];
+  const lidGeos: BufferGeometry[] = [];
+  const width = mm(spec.bodyXmm);
+  const depth = mm(spec.bodyYmm);
+  const height = mm(spec.bodyZmm);
 
-  const w = mm(spec.bodyXmm);
-  const d = mm(spec.bodyYmm);
-  const h = mm(spec.bodyZmm);
-
-  let bodyColor = '#1e2229';
-  let bodyRoughness = 0.58;
-  let bodyMetalness = 0.08;
-
-  if (spec.family === 'chip') {
-    bodyColor = spec.code === '0402' || spec.code === '0603' ? '#3a342c' : '#2c2f36';
-    const capW = w * 0.2;
-    const center = new BoxGeometry(w - capW * 1.8, h * 0.92, d * 0.92);
-    center.translate(0, h * 0.46, 0);
-    bodyGeos.push(center);
-
-    for (const sign of [-1, 1]) {
-      const cap = new BoxGeometry(capW, h, d);
-      cap.translate(sign * (w / 2 - capW / 2), h / 2, 0);
-      metalGeos.push(cap);
+  if (spec.family === 'testpoint') {
+    // Layout pads only: no procedural body/disc is generated.
+    return { parts: [] };
+  } else if (spec.family === 'testpoint-loop') {
+    // Keystone 5015: formed flat-wire loop. Two solder feet, slanted legs,
+    // and a top bridge leave a real probe-eye opening (no solid body).
+    const stockMm = spec.leadThicknessMm ?? 0.25;
+    const stripMm = clamp(spec.bodyYmm * 0.75, 0.5, 0.9);
+    const footMm = clamp(spec.bodyXmm * 0.24, 0.45, 0.75);
+    const bridgeMm = clamp(spec.bodyXmm * 0.3, 0.5, 0.95);
+    const halfL = spec.bodyXmm / 2;
+    const halfB = bridgeMm / 2;
+    const H = spec.bodyZmm;
+    // Single formed-strip profile: flat feet, slanted legs, top bridge,
+    // with a genuine open probe eye underneath the bridge.
+    const shape = new Shape();
+    const pts: Array<[number, number]> = [
+      [-halfL, 0], [-halfL, stockMm], [-halfL + footMm, stockMm],
+      [-halfB, H], [halfB, H], [halfL - footMm, stockMm],
+      [halfL, stockMm], [halfL, 0], [halfL - footMm, 0],
+      [Math.max(0.05, halfB - stockMm * 0.7), H - stockMm], [-Math.max(0.05, halfB - stockMm * 0.7), H - stockMm],
+      [-halfL + footMm, 0],
+    ];
+    shape.moveTo(mm(pts[0][0]), mm(pts[0][1]));
+    for (const [x, y] of pts.slice(1)) shape.lineTo(mm(x), mm(y));
+    shape.closePath();
+    const loop = new ExtrudeGeometry(shape, { depth: mm(stripMm), bevelEnabled: false });
+    loop.translate(0, 0, -mm(stripMm) / 2);
+    const geos: BufferGeometry[] = [loop];
+    // Orient loop along the actual pad axis when IPC pads run along Y.
+    const padPts = spec.pinPositions ?? [];
+    if (padPts.length >= 2) {
+      const xSpan = Math.max(...padPts.map((q) => q.xMm)) - Math.min(...padPts.map((q) => q.xMm));
+      const ySpan = Math.max(...padPts.map((q) => q.yMm)) - Math.min(...padPts.map((q) => q.yMm));
+      if (ySpan > xSpan) for (const g of geos) g.rotateY(Math.PI / 2);
     }
-  } else if (spec.family === 'bga') {
-    const ballR = Math.max(mm(0.1), Math.min(mm(0.28), mm(spec.pitchMm) * 0.34));
-    const ballH = ballR * 1.6;
-    const body = createExtrudedBody(w, d, Math.max(mm(0.45), h - ballH * 0.6), mm(0.05));
-    body.translate(0, ballH * 0.6, 0);
-    bodyGeos.push(body);
-
-    // Lathe solder sphere profile
-    const profile: Vector2[] = [];
-    for (let i = 0; i <= 6; i++) {
-      const a = -Math.PI / 2 + (i / 6) * Math.PI;
-      profile.push(new Vector2(Math.max(0.00001, Math.cos(a) * ballR), Math.sin(a) * ballR + ballR));
-    }
-    const baseBall = new LatheGeometry(profile, 8);
-    const cols = Math.max(2, Math.min(10, Math.round(Math.sqrt(spec.pinCount))));
-    const pitch = Math.min(w, d) / (cols + 0.6);
-    for (let r = 0; r < cols; r++) {
-      for (let c = 0; c < cols; c++) {
-        const b = baseBall.clone();
-        b.translate((c - (cols - 1) / 2) * pitch, 0, (r - (cols - 1) / 2) * pitch);
-        metalGeos.push(b);
+    metalGeos.push(...geos);
+  } else if (spec.family === 'chip' || spec.family === 'polarized-chip') {
+    const alongX = spec.bodyXmm >= spec.bodyYmm;
+    const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
+    const widthMm = alongX ? spec.bodyYmm : spec.bodyXmm;
+    if (spec.passiveKind === 'melf' && spec.subtype !== 'round-melf') {
+      // Square-MELF: flat-sided rectangular ceramic/glass body, square end
+      // terminations, and a cathode band. This is the hi-rel default.
+      const terminationMm = clamp(spec.leadLengthMm ?? 0.45, 0.25, lengthMm * 0.3);
+      const centerLengthMm = Math.max(0.2, lengthMm - terminationMm * 1.35);
+      const body = createExtrudedBody(
+        alongX ? mm(centerLengthMm) : width * 0.96,
+        alongX ? depth * 0.96 : mm(centerLengthMm),
+        height * 0.96,
+        mm(0.035),
+      );
+      body.translate(0, mm(0.02), 0);
+      bodyGeos.push(body);
+      for (const sign of [-1, 1]) {
+        const cap = alongX
+          ? new BoxGeometry(mm(terminationMm), height * 0.98, depth * 0.98)
+          : new BoxGeometry(width * 0.98, height * 0.98, mm(terminationMm));
+        if (alongX) cap.translate(sign * mm(lengthMm / 2 - terminationMm / 2), height / 2, 0);
+        else cap.translate(0, height / 2, -sign * mm(lengthMm / 2 - terminationMm / 2));
+        metalGeos.push(cap);
       }
-    }
-    baseBall.dispose();
+      const band = alongX
+        ? new BoxGeometry(mm(0.18), height * 1.005, depth * 1.005)
+        : new BoxGeometry(width * 1.005, height * 1.005, mm(0.18));
+      if (alongX) band.translate(mm(lengthMm * 0.27), height / 2, 0);
+      else band.translate(0, height / 2, -mm(lengthMm * 0.27));
+      accentGeos.push(band);
+    } else if (spec.passiveKind === 'melf') {
+      const radius = mm(Math.min(widthMm, spec.bodyZmm) / 2);
+      const body = new CylinderGeometry(radius, radius, mm(lengthMm * 0.72), qualitySegments(quality, 20));
+      body.rotateZ(alongX ? Math.PI / 2 : 0);
+      if (!alongX) body.rotateX(Math.PI / 2);
+      body.translate(0, radius, 0);
+      bodyGeos.push(body);
+      for (const sign of [-1, 1]) {
+        const cap = new CylinderGeometry(radius * 1.01, radius * 1.01, mm(lengthMm * 0.16), qualitySegments(quality, 20));
+        cap.rotateZ(alongX ? Math.PI / 2 : 0);
+        if (!alongX) cap.rotateX(Math.PI / 2);
+        if (alongX) cap.translate(sign * mm(lengthMm * 0.42), radius, 0);
+        else cap.translate(0, radius, sign * mm(lengthMm * 0.42));
+        metalGeos.push(cap);
+      }
+      const band = new CylinderGeometry(radius * 1.015, radius * 1.015, mm(0.18), qualitySegments(quality, 20));
+      band.rotateZ(alongX ? Math.PI / 2 : 0);
+      if (!alongX) band.rotateX(Math.PI / 2);
+      if (alongX) band.translate(mm(lengthMm * 0.28), radius, 0);
+      else band.translate(0, radius, -mm(lengthMm * 0.28));
+      accentGeos.push(band);
+    } else {
+      // Solid chip: full-width center body with solid end terminations
+      // slightly proud of the body. (The previous thin wrap-around shells
+      // rendered as hollow frames with visible triangulation artifacts.)
+      const terminationMm = clamp(spec.leadLengthMm ?? lengthMm * 0.22, 0.06, lengthMm * 0.38);
+      const centerLengthMm = Math.max(0.08, lengthMm - terminationMm * 1.15);
+      const center = createExtrudedBody(
+        alongX ? mm(centerLengthMm) : width * 0.985,
+        alongX ? depth * 0.985 : mm(centerLengthMm),
+        height * 0.97,
+        mm(clamp(Math.min(widthMm, spec.bodyZmm) * 0.05, 0.012, 0.07)),
+      );
+      center.translate(0, mm(0.015), 0);
+      bodyGeos.push(center);
+      for (const sign of [-1, 1]) {
+        const capLengthMm = terminationMm * 1.15;
+        const cap = alongX
+          ? new BoxGeometry(mm(capLengthMm), height, depth)
+          : new BoxGeometry(width, height, mm(capLengthMm));
+        if (alongX) cap.translate(sign * mm(lengthMm / 2 - capLengthMm / 2), height / 2, 0);
+        else cap.translate(0, height / 2, -sign * mm(lengthMm / 2 - capLengthMm / 2));
+        metalGeos.push(cap);
+      }
 
-    const dot = new CylinderGeometry(mm(0.25), mm(0.25), mm(0.03), 10);
-    dot.translate(-w * 0.35, h + mm(0.02), -d * 0.35);
-    accentGeos.push(dot);
-  } else if (spec.family === 'soic' || spec.family === 'dip') {
-    const lift = spec.family === 'dip' ? mm(0.5) : mm(0.12);
-    const body = createExtrudedBody(w, d, h, mm(0.06));
-    body.translate(0, lift, 0);
-    bodyGeos.push(body);
-
-    const perSide = Math.max(2, Math.min(16, Math.round(spec.pinCount / 2)));
-    const pitch = Math.min(mm(spec.pitchMm), (d * 0.9) / Math.max(1, perSide - 1));
-    const leadLen = spec.family === 'dip' ? mm(0.55) : mm(0.85);
-    const leadW = Math.min(pitch * 0.45, mm(0.45));
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < perSide; i++) {
-        const z = (i - (perSide - 1) / 2) * pitch;
-        if (spec.family === 'dip') {
-          const leg = new BoxGeometry(mm(0.25), lift + h * 0.4, leadW);
-          leg.translate(side * (w / 2 + mm(0.12)), (lift + h * 0.4) / 2, z);
-          metalGeos.push(leg);
-        } else {
-          const leg = createGullWingLead(leadLen, leadW, lift + h * 0.35, mm(0.12));
-          if (side < 0) leg.rotateY(Math.PI);
-          leg.translate(side * (w / 2 - mm(0.04)), 0, z);
-          metalGeos.push(leg);
+      if (spec.passiveKind === 'chip-resistor') {
+        const marking = alongX
+          ? new BoxGeometry(mm(centerLengthMm * 0.52), mm(0.025), depth * 0.42)
+          : new BoxGeometry(width * 0.42, mm(0.025), mm(centerLengthMm * 0.52));
+        marking.translate(0, height * 0.955, 0);
+        accentGeos.push(marking);
+      }
+      if (spec.polarized || spec.passiveKind === 'tantalum' || spec.passiveKind === 'diode') {
+        const stripe = alongX
+          ? new BoxGeometry(mm(Math.max(0.12, lengthMm * 0.075)), mm(0.04), depth * 0.97)
+          : new BoxGeometry(width * 0.97, mm(0.04), mm(Math.max(0.12, lengthMm * 0.075)));
+        if (alongX) stripe.translate(width * 0.31, height + mm(0.012), 0);
+        else stripe.translate(0, height + mm(0.012), -depth * 0.31);
+        accentGeos.push(stripe);
+        if (spec.passiveKind === 'tantalum') {
+          if (spec.subtype?.startsWith('CWR')) {
+            // CWR molded tantalum: compliant L-shaped terminations wrap
+            // under the body and extend slightly past each end; the anode
+            // riser tab is visible at the polarity end.
+            for (const sign of [-1, 1]) {
+              const footLengthMm = clamp((spec.leadLengthMm ?? 0.76) * 0.9, 0.3, lengthMm * 0.3);
+              const foot = alongX
+                ? new BoxGeometry(mm(footLengthMm), mm(0.09), depth * 0.92)
+                : new BoxGeometry(width * 0.92, mm(0.09), mm(footLengthMm));
+              if (alongX) foot.translate(sign * mm(lengthMm / 2 - footLengthMm / 2 + 0.06), mm(0.045), 0);
+              else foot.translate(0, mm(0.045), -sign * mm(lengthMm / 2 - footLengthMm / 2 + 0.06));
+              metalGeos.push(foot);
+            }
+            const riser = alongX
+              ? new BoxGeometry(mm(0.14), height * 0.5, depth * 0.55)
+              : new BoxGeometry(width * 0.55, height * 0.5, mm(0.14));
+            if (alongX) riser.translate(mm(lengthMm / 2 - 0.1), height * 0.62, 0);
+            else riser.translate(0, height * 0.62, -mm(lengthMm / 2 - 0.1));
+            metalGeos.push(riser);
+          }
         }
       }
     }
-    const dot = new CylinderGeometry(mm(0.22), mm(0.22), mm(0.03), 10);
-    dot.translate(-w * 0.32, lift + h + mm(0.02), -d * 0.36);
-    accentGeos.push(dot);
-  } else if (spec.family === 'qfp') {
-    const lift = mm(0.1);
-    const body = createExtrudedBody(w, d, h, mm(0.06));
-    body.translate(0, lift, 0);
+  } else if (spec.family === 'bga' || spec.family === 'lga' || spec.family === 'cga') {
+    const ballRadiusMm = clamp(spec.pitchMm * 0.34, 0.09, 0.32);
+    const columnHeightMm = spec.columnHeightMm ?? 2.2;
+    const ballHeightMm = spec.family === 'lga'
+      ? 0.08
+      : spec.family === 'cga'
+        ? columnHeightMm
+        : ballRadiusMm * 1.55;
+    const substrateHeightMm = spec.family === 'cga'
+      ? Math.max(0.7, spec.bodyZmm - columnHeightMm)
+      : spec.family === 'bga'
+        ? Math.max(0.35, spec.bodyZmm - ballHeightMm * 0.55)
+        : spec.bodyZmm;
+    const body = createTaperedBody(
+      width,
+      depth,
+      mm(substrateHeightMm),
+      mm(0.08),
+    );
+    body.translate(0, mm(spec.family === 'cga' ? columnHeightMm : spec.family === 'bga' ? ballHeightMm * 0.55 : 0.04), 0);
     bodyGeos.push(body);
-
-    const perSide = Math.max(3, Math.min(16, Math.round(spec.pinCount / 4)));
-    const pitchX = (w * 0.84) / Math.max(1, perSide - 1);
-    const pitchZ = (d * 0.84) / Math.max(1, perSide - 1);
-    const leadLen = mm(0.8);
-    const leadW = Math.min(pitchX * 0.42, mm(0.3));
-    for (let i = 0; i < perSide; i++) {
-      const z = (i - (perSide - 1) / 2) * pitchZ;
-      for (const s of [-1, 1]) {
-        const leg = createGullWingLead(leadLen, leadW, lift + h * 0.32, mm(0.1));
-        if (s < 0) leg.rotateY(Math.PI);
-        leg.translate(s * (w / 2 - mm(0.03)), 0, z);
-        metalGeos.push(leg);
-      }
-      const x = (i - (perSide - 1) / 2) * pitchX;
-      for (const s of [-1, 1]) {
-        const leg = createGullWingLead(leadLen, leadW, lift + h * 0.32, mm(0.1));
-        leg.rotateY(s > 0 ? -Math.PI / 2 : Math.PI / 2);
-        leg.translate(x, 0, s * (d / 2 - mm(0.03)));
-        metalGeos.push(leg);
-      }
+    if (spec.family === 'lga' || spec.family === 'cga') {
+      const lidHeightMm = 0.18;
+      const lid = createExtrudedBody(
+        width * 0.72,
+        depth * 0.72,
+        mm(lidHeightMm),
+        mm(0.04),
+      );
+      lid.translate(0, height - mm(lidHeightMm), 0);
+      lidGeos.push(lid);
     }
-    const dot = new CylinderGeometry(mm(0.25), mm(0.25), mm(0.03), 10);
-    dot.translate(-w * 0.36, lift + h + mm(0.02), -d * 0.36);
-    accentGeos.push(dot);
-  } else if (spec.family === 'qfn') {
-    const body = createExtrudedBody(w, d, h, mm(0.04));
-    bodyGeos.push(body);
-    const perSide = Math.max(2, Math.min(12, Math.round(spec.pinCount / 4)));
-    const padW = Math.min(mm(0.28), (w * 0.72) / (perSide * 2));
-    for (let i = 0; i < perSide; i++) {
-      const offZ = (i - (perSide - 1) / 2) * ((d * 0.78) / Math.max(1, perSide - 1));
-      const offX = (i - (perSide - 1) / 2) * ((w * 0.78) / Math.max(1, perSide - 1));
-      for (const s of [-1, 1]) {
-        const p1 = new BoxGeometry(mm(0.18), mm(0.2), padW);
-        p1.translate(s * (w / 2 - mm(0.04)), mm(0.1), offZ);
-        metalGeos.push(p1);
-        const p2 = new BoxGeometry(padW, mm(0.2), mm(0.18));
-        p2.translate(offX, mm(0.1), s * (d / 2 - mm(0.04)));
-        metalGeos.push(p2);
-      }
+    const profileSteps = quality === 'performance' ? 3 : quality === 'balanced' ? 4 : spec.pinCount > 256 ? 4 : spec.pinCount > 64 ? 5 : 6;
+    const radialSegments = quality === 'performance' ? 5 : quality === 'balanced' ? 6 : spec.pinCount > 256 ? 5 : spec.pinCount > 64 ? 6 : 7;
+    const profile: Vector2[] = [];
+    for (let i = 0; i <= profileSteps; i++) {
+      const angle = -Math.PI / 2 + (i / profileSteps) * Math.PI;
+      profile.push(new Vector2(
+        Math.max(0.00001, Math.cos(angle) * mm(ballRadiusMm)),
+        Math.sin(angle) * mm(ballRadiusMm) + mm(ballRadiusMm),
+      ));
     }
-    const dot = new CylinderGeometry(mm(0.2), mm(0.2), mm(0.03), 10);
-    dot.translate(-w * 0.35, h + mm(0.02), -d * 0.35);
-    accentGeos.push(dot);
-  } else if (spec.family === 'sot') {
-    const lift = mm(0.08);
-    const body = createExtrudedBody(w, d, h, mm(0.05));
-    body.translate(0, lift, 0);
-    bodyGeos.push(body);
-    if (spec.code === 'SOT223') {
-      const tab = new BoxGeometry(w * 0.55, mm(0.22), mm(0.9));
-      tab.translate(0, mm(0.11), -d / 2 - mm(0.35));
-      metalGeos.push(tab);
-      for (let i = 0; i < 3; i++) {
-        const leg = createGullWingLead(mm(0.75), mm(0.55), lift + mm(0.35), mm(0.12));
-        leg.rotateY(-Math.PI / 2);
-        leg.translate((i - 1) * mm(2.1), 0, d / 2 - mm(0.05));
-        metalGeos.push(leg);
+    const baseBall = new LatheGeometry(profile, radialSegments);
+    const points = spec.pinPositions?.length
+      ? spec.pinPositions
+      : (() => {
+          const cols = spec.cols ?? Math.ceil(Math.sqrt(spec.pinCount));
+          const rows = spec.rows ?? Math.ceil(spec.pinCount / cols);
+          const generated: PackagePinPosition[] = [];
+          for (let row = 0; row < rows && generated.length < spec.pinCount; row++) {
+            for (let col = 0; col < cols && generated.length < spec.pinCount; col++) {
+              generated.push({
+                number: String(generated.length + 1),
+                xMm: (col - (cols - 1) / 2) * spec.pitchMm,
+                yMm: ((rows - 1) / 2 - row) * spec.pitchMm,
+              });
+            }
+          }
+          return generated;
+        })();
+    if (spec.family === 'lga') {
+      // Lands are flush pads under the substrate. For very large arrays they
+      // are hidden by the body, so cap rendered land geometry for performance
+      // while keeping the full substrate/body extent.
+      const landPoints = samplePoints(points.length > 320 ? points.filter((_, index) => index % 4 === 0) : points, quality, 320, 160);
+      const landSize = mm(clamp(spec.pitchMm * 0.48, 0.18, 0.62));
+      for (const point of landPoints) {
+        const land = new BoxGeometry(landSize, mm(0.035), landSize);
+        land.translate(mm(point.xMm), mm(0.018), mm(-point.yMm));
+        metalGeos.push(land);
+      }
+    } else if (spec.family === 'cga') {
+      const columnRadius = mm((spec.columnDiameterMm ?? clamp(spec.pitchMm * 0.4, 0.16, 0.51)) / 2);
+      const columnPoints = samplePoints(points, quality, 512, 256);
+      for (const point of columnPoints) {
+        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), qualitySegments(quality, 7));
+        column.translate(mm(point.xMm), mm(ballHeightMm / 2), mm(-point.yMm));
+        metalGeos.push(column);
       }
     } else {
-      const leg1 = new BoxGeometry(mm(0.45), mm(0.24), mm(0.65));
-      leg1.translate(-w * 0.32, mm(0.12), d / 2 + mm(0.2));
-      const leg2 = leg1.clone();
-      leg2.translate(w * 0.64, 0, 0);
-      const leg3 = new BoxGeometry(mm(0.45), mm(0.24), mm(0.65));
-      leg3.translate(0, mm(0.12), -d / 2 - mm(0.2));
-      metalGeos.push(leg1, leg2, leg3);
+      for (const point of samplePoints(points, quality, 512, 256)) {
+        const ball = baseBall.clone();
+        ball.translate(mm(point.xMm), 0, mm(-point.yMm));
+        metalGeos.push(ball);
+      }
+    }
+    baseBall.dispose();
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
+  } else if (spec.family === 'ceramic-discrete') {
+    // Hermetic ceramic discrete (SMD-0.2 U8/U8C, UB/UBC, UA/US): ceramic
+    // base, seal ring, lid (ceramic or metal), bottom pads at IPC positions
+    // or a standard generated layout.
+    const lidHeightMm = clamp(spec.bodyZmm * 0.26, 0.25, 0.7);
+    const sealHeightMm = clamp(spec.bodyZmm * 0.07, 0.08, 0.18);
+    const baseHeightMm = Math.max(0.3, spec.bodyZmm - lidHeightMm - sealHeightMm);
+    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03));
+    base.translate(0, mm(0.06), 0);
+    bodyGeos.push(base);
+    const seal = createExtrudedBody(
+      Math.max(mm(0.5), width - mm(0.7)),
+      Math.max(mm(0.5), depth - mm(0.7)),
+      mm(sealHeightMm),
+      mm(0.02),
+    );
+    seal.translate(0, mm(0.06 + baseHeightMm), 0);
+    accentGeos.push(seal);
+    const lid = createExtrudedBody(
+      Math.max(mm(0.5), width - mm(0.9)),
+      Math.max(mm(0.5), depth - mm(0.9)),
+      mm(lidHeightMm),
+      mm(0.05),
+    );
+    lid.translate(0, mm(0.06 + baseHeightMm + sealHeightMm), 0);
+    lidGeos.push(lid);
+    const pads: PackagePinPosition[] = spec.pinPositions?.length
+      ? spec.pinPositions
+      : spec.pinCount >= 4
+        ? [
+            { number: '1', xMm: -spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '2', xMm: spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '3', xMm: -spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+            { number: '4', xMm: spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.28, widthMm: 0.7, heightMm: 0.6 },
+          ]
+        : spec.pinCount === 3
+          ? [
+              { number: '1', xMm: -spec.bodyXmm * 0.28, yMm: 0, widthMm: spec.bodyXmm * 0.34, heightMm: spec.bodyYmm * 0.72 },
+              { number: '2', xMm: spec.bodyXmm * 0.3, yMm: spec.bodyYmm * 0.24, widthMm: spec.bodyXmm * 0.26, heightMm: spec.bodyYmm * 0.34 },
+              { number: '3', xMm: spec.bodyXmm * 0.3, yMm: -spec.bodyYmm * 0.24, widthMm: spec.bodyXmm * 0.26, heightMm: spec.bodyYmm * 0.34 },
+            ]
+          : [
+              { number: '1', xMm: -spec.bodyXmm * 0.3, yMm: 0, widthMm: 0.8, heightMm: spec.bodyYmm * 0.8 },
+              { number: '2', xMm: spec.bodyXmm * 0.3, yMm: 0, widthMm: 0.8, heightMm: spec.bodyYmm * 0.8 },
+            ];
+    for (const pad of pads) {
+      const padGeo = new BoxGeometry(
+        mm(clamp(pad.widthMm ?? 0.6, 0.25, spec.bodyXmm)),
+        mm(0.07),
+        mm(clamp(pad.heightMm ?? 0.6, 0.25, spec.bodyYmm)),
+      );
+      padGeo.translate(mm(pad.xMm), mm(0.035), mm(-pad.yMm));
+      metalGeos.push(padGeo);
+    }
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm + 0.06, quality);
+  } else if (spec.family === 'ceramic-qfp' || spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-dip' || spec.family === 'lcc') {
+    const liftMm = spec.family === 'lcc' ? 0 : 0.12;
+    const lidHeightMm = clamp(spec.bodyZmm * 0.2, 0.25, 0.45);
+    const sealHeightMm = clamp(spec.bodyZmm * 0.14, 0.16, 0.35);
+    const baseHeightMm = Math.max(0.35, spec.bodyZmm - lidHeightMm - sealHeightMm);
+    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.035));
+    base.translate(0, mm(liftMm), 0);
+    bodyGeos.push(base);
+    const seal = createExtrudedBody(
+      Math.max(mm(0.5), width - mm(1.2)),
+      Math.max(mm(0.5), depth - mm(1.2)),
+      mm(sealHeightMm),
+      mm(0.025),
+    );
+    seal.translate(0, mm(liftMm + baseHeightMm), 0);
+    accentGeos.push(seal);
+    const lid = createExtrudedBody(
+      Math.max(mm(0.5), width - mm(2.4)),
+      Math.max(mm(0.5), depth - mm(2.0)),
+      mm(lidHeightMm),
+      mm(0.04),
+    );
+    lid.translate(0, mm(liftMm + baseHeightMm + sealHeightMm), 0);
+    lidGeos.push(lid);
+    if (spec.family === 'ceramic-dip') {
+      const perSide = Math.ceil(spec.pinCount / 2);
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < perSide; i++) {
+          const y = (i - (perSide - 1) / 2) * spec.pitchMm;
+          const leg = createFormedFlatLead(mm(spec.leadLengthMm ?? 1.2), mm(spec.leadWidthMm ?? 0.4), mm(0.55), mm(spec.leadThicknessMm ?? 0.16), quality);
+          if (side < 0) leg.rotateY(Math.PI);
+          leg.translate(side * (width / 2 - mm(0.03)), 0, mm(-y));
+          metalGeos.push(leg);
+        }
+      }
+    } else {
+      addPerimeterLeads(spec, metalGeos, liftMm, quality);
+    }
+    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm, quality);
+  } else if (
+    spec.family === 'qfp' ||
+    spec.family === 'flatpack' ||
+    spec.family === 'soic' ||
+    spec.family === 'qfn' ||
+    spec.family === 'plcc'
+  ) {
+    const liftMm = spec.family === 'qfn' ? 0 : 0.1;
+    const body = createTaperedBody(width, depth, height, mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.045, 0.04, 0.28)));
+    body.translate(0, mm(liftMm), 0);
+    bodyGeos.push(body);
+    addPerimeterLeads(spec, metalGeos, liftMm, quality);
+    if (spec.exposedPadXmm && spec.exposedPadYmm) {
+      const pad = new BoxGeometry(mm(spec.exposedPadXmm), mm(0.08), mm(spec.exposedPadYmm));
+      pad.translate(0, mm(0.04), 0);
+      metalGeos.push(pad);
+    }
+    addPinOneMarker(spec, accentGeos, liftMm + spec.bodyZmm, quality);
+  } else if (spec.family === 'dip') {
+    const liftMm = 0.45;
+    const body = createTaperedBody(width, depth, height, mm(0.18));
+    body.translate(0, mm(liftMm), 0);
+    bodyGeos.push(body);
+    const perSide = Math.ceil(spec.pinCount / 2);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < perSide; i++) {
+        const y = (i - (perSide - 1) / 2) * spec.pitchMm;
+        const shoulder = new BoxGeometry(mm(0.65), mm(0.18), mm(0.42));
+        shoulder.translate(side * (width / 2 + mm(0.25)), mm(liftMm + 0.25), mm(-y));
+        const leg = new BoxGeometry(mm(0.24), mm(liftMm + 0.35), mm(0.42));
+        leg.translate(side * (width / 2 + mm(0.5)), mm((liftMm + 0.35) / 2), mm(-y));
+        metalGeos.push(shoulder, leg);
+      }
+    }
+    const notch = new CylinderGeometry(mm(0.65), mm(0.65), mm(0.04), qualitySegments(quality, 16));
+    notch.translate(0, mm(liftMm + spec.bodyZmm) + mm(0.02), depth * 0.42);
+    accentGeos.push(notch);
+  } else if (spec.family === 'sot') {
+    const liftMm = 0.08;
+    const body = createTaperedBody(width, depth, height, mm(0.08));
+    body.translate(0, mm(liftMm), 0);
+    bodyGeos.push(body);
+    if (spec.code === 'SOT223') {
+      const tab = new BoxGeometry(width * 0.55, mm(0.22), mm(0.95));
+      tab.translate(0, mm(0.11), -depth / 2 - mm(0.38));
+      metalGeos.push(tab);
+      for (let i = 0; i < 3; i++) {
+        const lead = createGullWingLead(mm(0.8), mm(0.55), mm(0.45), mm(0.12));
+        lead.rotateY(-Math.PI / 2);
+        lead.translate((i - 1) * mm(2.3), 0, depth / 2 - mm(0.04));
+        metalGeos.push(lead);
+      }
+    } else if (spec.pinPositions?.length) {
+      addPerimeterLeads(spec, metalGeos, liftMm, quality);
+    } else {
+      const allPositions: Array<[number, number]> = [
+        [-0.36, 1], [-0.12, 1], [0.12, 1], [0.36, 1], [0.24, -1], [-0.24, -1],
+      ];
+      const positions: Array<[number, number]> =
+        spec.pinCount <= 3
+          ? [[-0.32, 1], [0.32, 1], [0, -1]]
+          : allPositions.slice(0, spec.pinCount);
+      for (const [xFactor, side] of positions) {
+        const lead = createGullWingLead(mm(0.55), mm(0.32), mm(0.38), mm(0.1));
+        lead.rotateY(side > 0 ? -Math.PI / 2 : Math.PI / 2);
+        lead.translate(width * xFactor, 0, side * (depth / 2 - mm(0.03)));
+        metalGeos.push(lead);
+      }
     }
   } else if (spec.family === 'electrolytic') {
-    bodyColor = '#cbd5e1';
-    bodyRoughness = 0.28;
-    bodyMetalness = 0.85;
-    const base = new BoxGeometry(w * 1.04, mm(0.5), d * 1.04);
+    const base = new BoxGeometry(width * 1.04, mm(0.5), depth * 1.04);
     base.translate(0, mm(0.25), 0);
     accentGeos.push(base);
-
-    const r = Math.min(w, d) / 2;
+    const radius = Math.min(width, depth) / 2;
     const profile = [
       new Vector2(0.00001, mm(0.5)),
-      new Vector2(r * 0.94, mm(0.5)),
-      new Vector2(r, mm(0.75)),
-      new Vector2(r, h - mm(0.4)),
-      new Vector2(r * 0.88, h),
-      new Vector2(0.00001, h),
+      new Vector2(radius * 0.94, mm(0.5)),
+      new Vector2(radius, mm(0.78)),
+      new Vector2(radius, Math.max(mm(1), height - mm(0.42))),
+      new Vector2(radius * 0.88, height),
+      new Vector2(0.00001, height),
     ];
-    const can = new LatheGeometry(profile, 18);
-    bodyGeos.push(can);
-    const pinL = new BoxGeometry(mm(0.8), mm(0.2), mm(1.2));
-    pinL.translate(-r * 0.72, mm(0.1), 0);
-    const pinR = pinL.clone();
-    pinR.translate(r * 1.44, 0, 0);
-    metalGeos.push(pinL, pinR);
-  } else if (spec.family === 'header') {
-    const base = createExtrudedBody(w, d, h, mm(0.06));
-    bodyGeos.push(base);
-    const count = Math.max(2, Math.min(16, spec.pinCount));
-    const pitch = (w * 0.82) / Math.max(1, count - 1);
-    for (let i = 0; i < count; i++) {
-      const pin = new BoxGeometry(mm(0.64), h + mm(2.8), mm(0.64));
-      pin.translate((i - (count - 1) / 2) * pitch, (h + mm(2.8)) / 2, 0);
+    bodyGeos.push(new LatheGeometry(profile, qualitySegments(quality, 24)));
+    const stripe = new BoxGeometry(mm(0.55), Math.max(mm(1), height - mm(1.1)), mm(0.06));
+    stripe.translate(-radius * 0.58, height / 2 + mm(0.2), -radius * 0.82);
+    accentGeos.push(stripe);
+    for (const rotation of [0, Math.PI / 2]) {
+      const score = new BoxGeometry(radius * 1.25, mm(0.035), mm(0.09));
+      score.rotateY(rotation);
+      score.translate(0, height + mm(0.018), 0);
+      accentGeos.push(score);
+    }
+    for (const sign of [-1, 1]) {
+      const pin = new BoxGeometry(mm(0.8), mm(0.2), mm(1.2));
+      pin.translate(sign * radius * 0.62, mm(0.1), 0);
       metalGeos.push(pin);
     }
+  } else if (spec.family === 'header') {
+    const base = createExtrudedBody(width, depth, height, mm(0.06));
+    bodyGeos.push(base);
+    const pinSizeMm = clamp(spec.pitchMm * 0.25, 0.18, 0.64);
+    const positions = samplePoints(spec.pinPositions?.length
+      ? spec.pinPositions.slice(0, spec.pinCount)
+      : (() => {
+          const rows = Math.max(1, spec.rows ?? 1);
+          const cols = Math.max(1, spec.cols ?? Math.ceil(spec.pinCount / rows));
+          const generated: PackagePinPosition[] = [];
+          for (let row = 0; row < rows && generated.length < spec.pinCount; row++) {
+            for (let col = 0; col < cols && generated.length < spec.pinCount; col++) {
+              generated.push({
+                number: String(generated.length + 1),
+                xMm: (col - (cols - 1) / 2) * spec.pitchMm,
+                yMm: (row - (rows - 1) / 2) * spec.pitchMm,
+              });
+            }
+          }
+          return generated;
+        })(), quality, 512, 256);
+    const areas = positions.map((point) => (point.widthMm ?? pinSizeMm) * (point.heightMm ?? pinSizeMm));
+    const sortedAreas = [...areas].sort((a, b) => a - b);
+    const medianArea = sortedAreas[Math.floor(sortedAreas.length / 2)] ?? 0;
+    positions.forEach((point, index) => {
+      const mountingTab = medianArea > 0 && areas[index] > medianArea * 1.8;
+      if (mountingTab) {
+        const tab = new BoxGeometry(mm(point.widthMm ?? pinSizeMm), mm(0.12), mm(point.heightMm ?? pinSizeMm));
+        tab.translate(mm(point.xMm), mm(0.06), mm(-point.yMm));
+        metalGeos.push(tab);
+        return;
+      }
+      const pin = new BoxGeometry(mm(pinSizeMm), height * 0.9 + mm(1.6), mm(pinSizeMm));
+      pin.translate(mm(point.xMm), (height * 0.9 + mm(1.6)) / 2 - mm(1.6), mm(-point.yMm));
+      metalGeos.push(pin);
+    });
   } else {
-    bodyColor = '#28303d';
-    const body = createExtrudedBody(w, d, h, mm(0.05));
+    const body = createTaperedBody(width, depth, height, mm(0.06));
     bodyGeos.push(body);
-    const dot = new CylinderGeometry(Math.min(w, d) * 0.08, Math.min(w, d) * 0.08, mm(0.03), 10);
-    dot.translate(-w * 0.3, h + mm(0.02), -d * 0.3);
-    accentGeos.push(dot);
+    if (spec.pinPositions?.length && spec.pinCount > 2) {
+      addPerimeterLeads(spec, metalGeos, 0.05, quality);
+    }
+    addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
   }
 
   const parts: ModelPart[] = [];
-  if (bodyGeos.length > 0) {
+  if (bodyGeos.length) parts.push({ geometry: mergeGeometries(bodyGeos), material: bodyMaterial(spec) });
+  if (lidGeos.length) {
     parts.push({
-      geometry: mergeGeometries(bodyGeos),
-      material: new MeshStandardMaterial({
-        color: bodyColor,
-        roughness: bodyRoughness,
-        metalness: bodyMetalness,
-      }),
+      geometry: mergeGeometries(lidGeos),
+      material: new MeshStandardMaterial({ color: spec.family === 'ceramic-discrete' && spec.material === 'ceramic' ? '#e3dccb' : spec.family === 'lga' || spec.family === 'cga' ? '#9aa5b1' : spec.material === 'ceramic' ? '#d4af37' : '#9aa5b1', roughness: 0.34, metalness: spec.family === 'ceramic-discrete' ? 0.18 : 0.62 }),
     });
   }
-  if (metalGeos.length > 0) {
-    parts.push({
-      geometry: mergeGeometries(metalGeos),
-      material: new MeshStandardMaterial({
-        color: '#d4d8de',
-        roughness: 0.24,
-        metalness: 0.92,
-      }),
-    });
-  }
-  if (accentGeos.length > 0) {
+  if (metalGeos.length) parts.push({ geometry: mergeGeometries(metalGeos), material: metalMaterial(spec) });
+  if (accentGeos.length) {
     parts.push({
       geometry: mergeGeometries(accentGeos),
       material: new MeshStandardMaterial({
-        color: spec.family === 'electrolytic' ? '#1e293b' : '#cbd5e1',
+        color: spec.family === 'electrolytic'
+          ? '#1e293b'
+          : spec.passiveKind === 'tantalum'
+            ? '#e8e3d5'
+            : spec.material === 'ceramic'
+              ? '#8a7a5f'
+              : '#cbd5e1',
         roughness: 0.55,
-        metalness: 0.1,
+        metalness: 0.12,
       }),
     });
+  }
+  if (spec.originOffsetMm && (Math.abs(spec.originOffsetMm.x) > 0.01 || Math.abs(spec.originOffsetMm.y) > 0.01)) {
+    for (const part of parts) {
+      (part.geometry as BufferGeometry).translate(mm(spec.originOffsetMm.x), 0, mm(-spec.originOffsetMm.y));
+    }
   }
   return { parts };
 }
 
-const procCache = new Map<string, ProceduralPackageSpec>();
+/**
+ * Far-zoom simplified model for huge arrays: exact body footprint/height plus
+ * one merged array plate, no per-lead/ball/column geometry. Rendering only —
+ * selection and measurement use board geometry, never this silhouette, so
+ * they are unaffected. Non-huge packages fall back to Performance quality.
+ * High quality never routes here (see recommendDistanceLod).
+ */
+export function buildFarSimplifiedPackageGeometry(spec: PackageSpec): ModelGeometry {
+  if (spec.family === 'testpoint') return { parts: [] };
+  const hugeArray = spec.pinCount >= 256 ||
+    ((spec.family === 'lga' || spec.family === 'cga' || spec.family === 'bga') && spec.pinCount >= 128);
+  if (!hugeArray) return buildProceduralPackageGeometry(spec, 'performance');
+  const width = mm(spec.bodyXmm);
+  const depth = mm(spec.bodyYmm);
+  const height = mm(spec.bodyZmm);
+  const body = createExtrudedBody(width, depth, height, mm(0.04), 'performance');
+  const plateHeightMm = clamp(spec.bodyZmm * 0.12, 0.05, 0.35);
+  const plate = new BoxGeometry(width * 0.94, mm(plateHeightMm), depth * 0.94);
+  plate.translate(0, mm(plateHeightMm / 2), 0);
+  return {
+    parts: [
+      { geometry: body, material: bodyMaterial(spec) },
+      { geometry: plate, material: metalMaterial(spec) },
+    ],
+  };
+}
+
+/**
+ * Bounded caches (iteration 2, #10): spec entries keyed by model key, and
+ * built geometry *templates* keyed by spec+quality. Templates are never
+ * handed to the viewer — it disposes mesh geometry — so every load returns a
+ * clone; a hit still skips the extrude/merge/lathe build. Evicted templates
+ * are disposed. Caps keep a long session of board/quality switches bounded.
+ */
+export const PROCEDURAL_SPEC_CACHE_MAX_ENTRIES = 1024;
+export const PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES = 256;
+export const PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+
+const proceduralSpecCache = new LruCache<{ spec: PackageSpec; quality: ResolvedModelQuality }>({
+  maxEntries: PROCEDURAL_SPEC_CACHE_MAX_ENTRIES,
+  sizeOf: () => 512,
+});
+
+function disposeModelGeometry(model: ModelGeometry): void {
+  for (const part of model.parts) {
+    (part.geometry as BufferGeometry).dispose?.();
+    const material = part.material as { dispose?: () => void } | undefined;
+    material?.dispose?.();
+  }
+}
+
+function cloneModelGeometry(model: ModelGeometry): ModelGeometry {
+  return {
+    parts: model.parts.map((part) => ({
+      geometry: (part.geometry as BufferGeometry).clone(),
+      material: (part.material as MeshStandardMaterial | undefined)?.clone?.() ?? part.material,
+    })),
+  };
+}
+
+const proceduralGeometryCache = new LruCache<ModelGeometry>({
+  maxEntries: PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES,
+  maxBytes: PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES,
+  sizeOf: (model) => model.parts.reduce(
+    (sum, part) => sum + estimateGeometryBytes(part.geometry as BufferGeometry),
+    0,
+  ),
+  onEvict: disposeModelGeometry,
+});
+
+export interface ProceduralCacheStats {
+  spec: LruCacheStats;
+  geometry: LruCacheStats;
+}
+
+export function getProceduralCacheStats(): ProceduralCacheStats {
+  return { spec: proceduralSpecCache.stats(), geometry: proceduralGeometryCache.stats() };
+}
+
+/** Adjust geometry-template caps at runtime (trims/disposes immediately). */
+export function setProceduralGeometryCacheLimits(limits: {
+  maxEntries?: number;
+  maxBytes?: number | null;
+}): void {
+  proceduralGeometryCache.setLimits(limits);
+}
+
+/** Drop cached specs/templates (disposing templates), e.g. on board close. */
+export function clearProceduralCaches(resetStats = false): void {
+  proceduralSpecCache.clear(resetStats);
+  proceduralGeometryCache.clear(resetStats);
+}
+
+/**
+ * Cache-aware build used by the loader: returns a fresh clone the caller may
+ * dispose/transform; the template stays in the LRU. `far` builds the
+ * far-simplified silhouette instead of a quality tier.
+ */
+export function getOrBuildProceduralGeometry(
+  spec: PackageSpec,
+  quality: ResolvedModelQuality | 'far' = 'high',
+): ModelGeometry {
+  const key = `${packageSpecKey(spec)}:${quality}`;
+  const template = proceduralGeometryCache.get(key);
+  if (template) return cloneModelGeometry(template);
+  const built = quality === 'far'
+    ? buildFarSimplifiedPackageGeometry(spec)
+    : buildProceduralPackageGeometry(spec, quality);
+  // If oversize-bypassed, `built` was not retained, so hand it over directly
+  // instead of cloning (and leaking the original).
+  if (!proceduralGeometryCache.set(key, built)) return built;
+  return cloneModelGeometry(built);
+}
 
 const proceduralLoader: ModelLoader = {
   async load(_data, { ref }) {
-    const spec =
-      procCache.get(ref.key) ??
-      classifyPackage(ref.key.replace(/^proc:/, ''), '', '', 4);
-    return buildProceduralPackageGeometry(spec);
+    const cached = proceduralSpecCache.get(ref.key);
+    const spec = cached?.spec ??
+      classifyPackage(ref.key.replace(/^proc\d?:/, ''), '', '', 4);
+    return getOrBuildProceduralGeometry(spec, cached?.quality ?? 'high');
   },
 };
 
 let loaderRegistered = false;
-
 export function registerProceduralModelLoader(): void {
   if (loaderRegistered) return;
   registerModelLoader('procedural', proceduralLoader);
@@ -574,29 +1050,37 @@ export interface ProceduralMetaHint {
   pinCount: number;
   widthMm?: number;
   heightMm?: number;
+  spec?: PackageSpec;
+}
+
+export interface ProceduralSourceOptions {
+  onResolve?: (component: ModelComponent, spec: PackageSpec) => void;
+  quality?: ResolvedModelQuality;
 }
 
 export function createProceduralModelSource(
   metaById: ReadonlyMap<string, ProceduralMetaHint>,
+  options: ProceduralSourceOptions = {},
 ): ModelSource {
   return {
     name: 'Procedural 3D Packages (Offline)',
     attribution: {
-      text: 'Built-in procedural IC/passive package synthesizer (Extrude/Lathe, instanced)',
+      text: 'Built-in package-spec resolver and procedural IC/passive synthesizer',
     },
     async resolve(component: ModelComponent) {
       const hint = metaById.get(component.id);
-      const spec = classifyPackage(
+      const spec = hint?.spec ?? classifyPackage(
         component.package,
         component.part,
         component.refDes,
         hint?.pinCount ?? 2,
-        hint?.widthMm && hint?.heightMm
-          ? { x: hint.widthMm, y: hint.heightMm }
-          : undefined,
+        hint?.widthMm && hint?.heightMm ? { x: hint.widthMm, y: hint.heightMm } : undefined,
       );
-      const key = `proc:${spec.family}:${spec.code}:${Math.round(spec.bodyXmm * 10)}x${Math.round(spec.bodyYmm * 10)}x${Math.round(spec.bodyZmm * 10)}:${spec.pinCount}`;
-      procCache.set(key, spec);
+      options.onResolve?.(component, spec);
+      if (spec.family === 'testpoint') return null;
+      const quality = options.quality ?? 'high';
+      const key = `${packageSpecKey(spec)}:${quality}`;
+      proceduralSpecCache.set(key, { spec, quality });
       return {
         key,
         format: 'procedural',

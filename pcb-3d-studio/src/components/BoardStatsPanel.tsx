@@ -1,6 +1,8 @@
 import type { ConvertResult } from '@boardui/converter';
 import type { BoardViewerElement } from '@boardui/viewer';
+import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import type { GeometryIndex } from '../core/geometryIndex';
+import { WarningsDebugPanel } from './WarningsDebugPanel';
 
 export interface BoardStatsPanelProps {
   viewer: BoardViewerElement | null;
@@ -13,9 +15,15 @@ export interface BoardStatsPanelProps {
   netCount: number;
   pinCount: number;
   layerCount: number;
+  drillHoleCount?: number;
+  drillPadsRewritten?: number;
+  drillNonPlated?: number;
   conversion: ConvertResult | null;
   glbBytes: ArrayBuffer | null;
   geometryIndex: GeometryIndex | null;
+  conversionDiagnostics: ConversionDiagnosticBundle | null;
+  rawXmlText: string | null;
+  onToast?: (message: string) => void;
 }
 
 function fmtBytes(bytes: number): string {
@@ -35,9 +43,15 @@ export function BoardStatsPanel({
   netCount,
   pinCount,
   layerCount,
+  drillHoleCount,
+  drillPadsRewritten,
+  drillNonPlated,
   conversion,
   glbBytes,
   geometryIndex,
+  conversionDiagnostics,
+  rawXmlText,
+  onToast,
 }: BoardStatsPanelProps) {
   const renderStats = viewer?.stats() ?? null;
   const bounds = geometryIndex?.getBoardBounds() ?? null;
@@ -51,6 +65,10 @@ export function BoardStatsPanel({
     ['Nets', netCount.toLocaleString()],
     ['Layers + Drills', String(layerCount)],
   ];
+  if (drillHoleCount !== undefined) rows.push(['Drill Holes (parsed)', drillHoleCount.toLocaleString()]);
+  if (drillPadsRewritten !== undefined) rows.push(['Drill Holes (rewritten)', drillPadsRewritten.toLocaleString()]);
+  if (drillNonPlated !== undefined) rows.push(['Drill Non-Plated', drillNonPlated.toLocaleString()]);
+  if (conversion) rows.push(['Drill Layers (converter)', String(conversion.stats.drills)]);
   if (sizeXMm !== null && sizeYMm !== null) {
     rows.push(['Footprint (X × Y)', `${sizeXMm.toFixed(2)} × ${sizeYMm.toFixed(2)} mm`]);
   }
@@ -105,19 +123,13 @@ export function BoardStatsPanel({
         </details>
       )}
 
-      {conversion && conversion.warnings.length > 0 && (
-        <details className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5">
-          <summary className="cursor-pointer font-semibold text-amber-300">
-            Converter Warnings ({conversion.warnings.length})
-          </summary>
-          <ul className="mt-2 space-y-1.5 text-[11px] text-amber-200/90">
-            {conversion.warnings.slice(0, 50).map((w, i) => (
-              <li key={i} className="border-b border-amber-500/20 pb-1 last:border-0">
-                <span className="font-mono text-amber-400">[{w.occurrences}×]</span> {w.message}
-              </li>
-            ))}
-          </ul>
-        </details>
+      {(conversionDiagnostics || (conversion && conversion.warnings.length > 0)) && (
+        <WarningsDebugPanel
+          bundle={conversionDiagnostics}
+          rawXmlText={rawXmlText}
+          variant="embedded"
+          onToast={onToast}
+        />
       )}
     </div>
   );

@@ -15,6 +15,11 @@ export type PluginTabId =
   | 'models'
   | 'drc'
   | 'diff'
+  | 'conformance'
+  | 'performance'
+  | 'connectivity'
+  | 'review'
+  | 'present'
   | 'stats';
 
 export interface BomRow {

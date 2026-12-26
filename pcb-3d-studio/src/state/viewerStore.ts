@@ -8,9 +8,11 @@ import type {
   ModelSource,
   ModelStatus,
 } from '@boardui/viewer';
+import type { ConversionDiagnosticBundle, ConversionExceptionRecord } from '../core/conversionDiagnostics';
 import type { GeometryIndex } from '../core/geometryIndex';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
+import type { StackupSanitizationSummary } from '../core/ipcStackupSanitizer';
 import type { BomRow, NetSummary, PinSummary, PluginTabId } from '../core/pluginTypes';
 import type { ReviewAnnotation } from '../plugins/annotations/annotationSchema';
 import type { AssemblyPlacedMap } from '../plugins/assembly/assemblyStorage';
@@ -40,6 +42,12 @@ export interface PcbViewerState {
   glbBytes: ArrayBuffer | null;
   rawXmlName: string | null;
   rawXmlText: string | null;
+  rawOriginalXmlText: string | null;
+  stackupSanitization: StackupSanitizationSummary | null;
+  autoRepairStackup: boolean;
+  conversionDiagnostics: ConversionDiagnosticBundle | null;
+  lastException: ConversionExceptionRecord | null;
+  warningsPanelOpen: boolean;
 
   // Derived metadata
   geometryIndex: GeometryIndex | null;
@@ -85,6 +93,7 @@ export interface PcbViewerState {
   proceduralModelsEnabled: boolean;
   silkscreenLabelsVisible: boolean;
   kicadOnlineEnabled: boolean;
+  kicadProxyEnabled: boolean;
   localModelCount: number;
   localModelLabel: string | null;
   localModelSource: ModelSource | null;
@@ -117,6 +126,19 @@ export interface PcbViewerState {
   // Setters / actions
   setBoardLoading: (loading: boolean, text?: string, fraction?: number) => void;
   setBoardError: (error: string | null) => void;
+  setConversionFailure: (payload: {
+    errorText: string;
+    rawXmlName: string | null;
+    rawXmlText: string | null;
+    rawOriginalXmlText: string | null;
+    stackupSanitization: StackupSanitizationSummary | null;
+    conversionDiagnostics: ConversionDiagnosticBundle | null;
+    lastException: ConversionExceptionRecord | null;
+  }) => void;
+  setAutoRepairStackup: (on: boolean) => void;
+  setConversionDiagnostics: (bundle: ConversionDiagnosticBundle | null) => void;
+  setLastException: (exception: ConversionExceptionRecord | null) => void;
+  setWarningsPanelOpen: (open: boolean) => void;
   setBoardLoadedData: (payload: {
     boardName: string;
     boardSha256: string;
@@ -128,6 +150,10 @@ export interface PcbViewerState {
     glbBytes: ArrayBuffer | null;
     rawXmlName: string | null;
     rawXmlText: string | null;
+    rawOriginalXmlText: string | null;
+    stackupSanitization: StackupSanitizationSummary | null;
+    conversionDiagnostics: ConversionDiagnosticBundle | null;
+    lastException: ConversionExceptionRecord | null;
     geometryIndex: GeometryIndex | null;
     ipcStackup: IpcStackupData | null;
     ipcGeometry: IpcBoardGeometry | null;
@@ -163,6 +189,7 @@ export interface PcbViewerState {
   setProceduralModelsEnabled: (on: boolean) => void;
   setSilkscreenLabelsVisible: (on: boolean) => void;
   setKicadOnlineEnabled: (on: boolean) => void;
+  setKicadProxyEnabled: (on: boolean) => void;
   setLocalModelSource: (source: ModelSource | null, count: number, label: string | null) => void;
   setModelStatus: (status: ModelStatus | null) => void;
   setAppearance: (patch: Partial<BoardAppearanceOptions>) => void;
@@ -208,6 +235,12 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   glbBytes: null,
   rawXmlName: null,
   rawXmlText: null,
+  rawOriginalXmlText: null,
+  stackupSanitization: null,
+  autoRepairStackup: true,
+  conversionDiagnostics: null,
+  lastException: null,
+  warningsPanelOpen: false,
 
   geometryIndex: null,
   ipcStackup: null,
@@ -247,6 +280,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   proceduralModelsEnabled: true,
   silkscreenLabelsVisible: false,
   kicadOnlineEnabled: false,
+  kicadProxyEnabled: false,
   localModelCount: 0,
   localModelLabel: null,
   localModelSource: null,
@@ -275,6 +309,12 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),
+  setConversionFailure: (payload) =>
+    set({ ...payload, loading: false, progressText: '', progressFraction: 0 }),
+  setAutoRepairStackup: (autoRepairStackup) => set({ autoRepairStackup }),
+  setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
+  setLastException: (lastException) => set({ lastException }),
+  setWarningsPanelOpen: (warningsPanelOpen) => set({ warningsPanelOpen }),
   setBoardLoadedData: (payload) =>
     set({
       ...payload,
@@ -282,6 +322,7 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
       progressText: '',
       progressFraction: 1,
       errorText: null,
+      warningsPanelOpen: false,
       externalBomColumns: [],
       externalBomFileName: null,
       selection: null,
@@ -335,7 +376,13 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   setModelsShown: (modelsShown) => set({ modelsShown }),
   setProceduralModelsEnabled: (proceduralModelsEnabled) => set({ proceduralModelsEnabled }),
   setSilkscreenLabelsVisible: (silkscreenLabelsVisible) => set({ silkscreenLabelsVisible }),
-  setKicadOnlineEnabled: (kicadOnlineEnabled) => set({ kicadOnlineEnabled }),
+  setKicadOnlineEnabled: (kicadOnlineEnabled) => set((s) => ({
+    kicadOnlineEnabled,
+    kicadProxyEnabled: kicadOnlineEnabled ? s.kicadProxyEnabled : false,
+  })),
+  setKicadProxyEnabled: (kicadProxyEnabled) => set((s) => ({
+    kicadProxyEnabled: s.kicadOnlineEnabled && kicadProxyEnabled,
+  })),
   setLocalModelSource: (localModelSource, localModelCount, localModelLabel) =>
     set({ localModelSource, localModelCount, localModelLabel }),
   setModelStatus: (modelStatus) => set({ modelStatus }),

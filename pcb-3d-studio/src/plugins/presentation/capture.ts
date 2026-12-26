@@ -1,0 +1,496 @@
+/**
+ * Board-view capture + SVG rasterization for the presentation generator.
+ *
+ * Captures come from the live `<board-viewer>` canvas: pose the camera from
+ * the board bounds, wait a frame, then draw the canvas into an offscreen
+ * canvas synchronously (the drawing buffer may not be preserved, so the
+ * grab must happen in the same task as the frame that rendered it). A
+ * blank-frame check guards the preserveDrawingBuffer=false case; when the
+ * raw canvas is blank we fall back to the viewer's own synchronous
+ * `capturePng()` render, converted to JPEG. Any failure degrades to
+ * "no image for that view" — capture never throws into the panel.
+ *
+ * Camera, explode factor, and layer visibility are snapshotted before the
+ * first shot and restored afterwards, even on failure.
+ *
+ * Pure helpers (poseForView, svgDataUrl, normalizeSvgForRaster,
+ * collectSvgElements, looksBlankJpeg) are unit-tested in
+ * src/__tests__/presentationCapture.test.ts.
+ */
+import type { CameraPose, Vec3 } from '../../core/cameraNavigation';
+import type { Deck, SlideElement } from './types';
+
+export type CaptureViewId = 'hero' | 'iso-top' | 'iso-bottom' | 'profile' | 'exploded';
+
+export interface CaptureViewDef {
+  id: CaptureViewId;
+  label: string;
+  /** Camera azimuth around +Y, degrees (0 = looking along -Z at the board edge). */
+  azimuthDeg: number;
+  /** Camera elevation above the board plane, degrees (negative = underneath). */
+  elevationDeg: number;
+  /** Camera distance as a multiple of the board diagonal. */
+  distanceFactor: number;
+  /** Layer explode factor applied for this shot. */
+  explode: number;
+}
+
+export const CAPTURE_VIEWS: readonly CaptureViewDef[] = [
+  { id: 'hero', label: 'Hero (3/4 top)', azimuthDeg: 35, elevationDeg: 38, distanceFactor: 0.95, explode: 0 },
+  { id: 'iso-top', label: 'Isometric top', azimuthDeg: 45, elevationDeg: 52, distanceFactor: 1.0, explode: 0 },
+  { id: 'iso-bottom', label: 'Isometric bottom', azimuthDeg: 135, elevationDeg: -52, distanceFactor: 1.0, explode: 0 },
+  { id: 'profile', label: 'Edge profile', azimuthDeg: 0, elevationDeg: 7, distanceFactor: 1.1, explode: 0 },
+  { id: 'exploded', label: 'Exploded stackup', azimuthDeg: -35, elevationDeg: 32, distanceFactor: 1.2, explode: 0.85 },
+];
+
+export interface CaptureBounds {
+  min: Vec3;
+  max: Vec3;
+}
+
+const FALLBACK_BOUNDS: CaptureBounds = { min: [-0.05, 0, -0.04], max: [0.05, 0.004, 0.04] };
+
+function isFiniteVec3(v: unknown): v is Vec3 {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+}
+
+export function normalizeBounds(bounds: CaptureBounds | null | undefined): CaptureBounds {
+  if (!bounds || !isFiniteVec3(bounds.min) || !isFiniteVec3(bounds.max)) return FALLBACK_BOUNDS;
+  const min: Vec3 = [
+    Math.min(bounds.min[0], bounds.max[0]),
+    Math.min(bounds.min[1], bounds.max[1]),
+    Math.min(bounds.min[2], bounds.max[2]),
+  ];
+  const max: Vec3 = [
+    Math.max(bounds.min[0], bounds.max[0]),
+    Math.max(bounds.min[1], bounds.max[1]),
+    Math.max(bounds.min[2], bounds.max[2]),
+  ];
+  const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  return diag > 1e-6 ? { min, max } : FALLBACK_BOUNDS;
+}
+
+export function boundsCenter(bounds: CaptureBounds | null | undefined): Vec3 {
+  const b = normalizeBounds(bounds);
+  return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+}
+
+export function boundsDiagonal(bounds: CaptureBounds | null | undefined): number {
+  const b = normalizeBounds(bounds);
+  return Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+}
+
+/**
+ * Camera pose (world metres, Y up, board in the XZ plane) framing the
+ * board for one capture view. Target is the board centre; distance scales
+ * with the board diagonal so any board size fills the frame similarly.
+ */
+export function poseForView(
+  bounds: CaptureBounds | null | undefined,
+  view: CaptureViewId | CaptureViewDef,
+): CameraPose {
+  const def = typeof view === 'string'
+    ? CAPTURE_VIEWS.find((v) => v.id === view) ?? CAPTURE_VIEWS[0]
+    : view;
+  const center = boundsCenter(bounds);
+  const distance = Math.max(boundsDiagonal(bounds) * def.distanceFactor, 0.02);
+  const az = (def.azimuthDeg * Math.PI) / 180;
+  const el = (def.elevationDeg * Math.PI) / 180;
+  const dir: Vec3 = [
+    Math.sin(az) * Math.cos(el),
+    Math.sin(el),
+    Math.cos(az) * Math.cos(el),
+  ];
+  return {
+    position: [
+      center[0] + dir[0] * distance,
+      center[1] + dir[1] * distance,
+      center[2] + dir[2] * distance,
+    ],
+    target: center,
+  };
+}
+
+/** Encode an SVG string as a data URL safe for `<img src>` (no innerHTML). */
+export function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Make an SVG string rasterizable standalone: guarantee the xmlns and an
+ * explicit pixel size on the root element (browsers otherwise fall back to
+ * a 300×150 intrinsic size, or refuse to load the image at all).
+ */
+export function normalizeSvgForRaster(svg: string, width: number, height: number): string {
+  const trimmed = String(svg ?? '').trim();
+  if (!/^<svg[\s>]/i.test(trimmed)) return trimmed;
+  return trimmed.replace(/<svg\b([^>]*)>/i, (_match, attrs: string) => {
+    let next = attrs;
+    if (!/\bxmlns\s*=/.test(next)) next += ' xmlns="http://www.w3.org/2000/svg"';
+    if (!/\bwidth\s*=/.test(next)) next += ` width="${Math.round(width)}"`;
+    if (!/\bheight\s*=/.test(next)) next += ` height="${Math.round(height)}"`;
+    return `<svg${next}>`;
+  });
+}
+
+/**
+ * Heuristic blank-frame check for a JPEG data URL: a uniform (cleared)
+ * frame compresses to a tiny file relative to its pixel count, while a
+ * rendered board — even a sparse one — is far denser.
+ */
+export function looksBlankJpeg(dataUrl: string | null | undefined, width: number, height: number): boolean {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return true;
+  const comma = dataUrl.indexOf(',');
+  const base64Len = comma >= 0 ? dataUrl.length - comma - 1 : dataUrl.length;
+  const approxBytes = Math.floor((base64Len * 3) / 4);
+  const pixels = Math.max(1, width * height);
+  // Cleared-canvas JPEGs land well under 0.01 bytes/px; real frames are
+  // typically >0.05 bytes/px even for a mostly-empty dark scene.
+  return approxBytes < Math.max(1500, pixels * 0.012);
+}
+
+export interface SvgElementRef {
+  /** deck.images key the rasterized JPEG is stored under. */
+  key: string;
+  slideId: string;
+  /** Index of the element within slide.elements (dotted path when nested in columns). */
+  indexPath: string;
+  svg: string;
+  caption?: string;
+}
+
+/**
+ * Every SVG element in the deck, keyed `svg:<slideId>:<elementIndex>` —
+ * the convention exporters use to look rasterized images up in
+ * deck.images. SVGs nested inside `columns` get a dotted index path
+ * (`svg:<slideId>:2.L.0`, matching the exporters' path convention) so they still rasterize without colliding.
+ */
+export function collectSvgElements(deck: Pick<Deck, 'slides'>): SvgElementRef[] {
+  const out: SvgElementRef[] = [];
+  const walk = (slideId: string, elements: SlideElement[], prefix: string) => {
+    elements.forEach((el, i) => {
+      const indexPath = prefix ? `${prefix}.${i}` : String(i);
+      if (el.kind === 'svg' && el.svg) {
+        out.push({ key: `svg:${slideId}:${indexPath}`, slideId, indexPath, svg: el.svg, caption: el.caption });
+      } else if (el.kind === 'columns') {
+        walk(slideId, el.left, `${indexPath}.L`);
+        walk(slideId, el.right, `${indexPath}.R`);
+      }
+    });
+  };
+  for (const slide of deck.slides) walk(slide.id, slide.elements, '');
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM capture (browser only; every entry point degrades gracefully)  */
+/* ------------------------------------------------------------------ */
+
+/** Structural subset of BoardViewerElement used for capture. */
+export interface CaptureViewer {
+  loaded?: boolean;
+  explode?: number;
+  layers?: ReadonlyArray<{ id: string; visible: boolean }>;
+  shadowRoot?: { querySelector(selector: string): unknown } | null;
+  querySelector?(selector: string): unknown;
+  getCameraState(): CameraPose | null;
+  setCameraState(state: CameraPose, animate?: boolean): void;
+  setExplode(factor: number, animate?: boolean): void;
+  setLayerVisible?(id: string, visible: boolean): void;
+  getBoardBounds?(): CaptureBounds | null;
+  capturePng?(options?: { transparent?: boolean; scale?: number }): string | null;
+}
+
+export interface CaptureOptions {
+  views?: CaptureViewId[];
+  /** JPEG quality 0..1 (default 0.87). */
+  quality?: number;
+  /** Longest edge of the captured JPEG in px (default 1600). */
+  maxWidth?: number;
+  /** Backdrop painted behind transparent pixels (default dark engineering bg). */
+  background?: string;
+  /** Extra settle time per view after posing, ms (default 60). */
+  settleMs?: number;
+  onProgress?: (view: CaptureViewId, done: number, total: number) => void;
+}
+
+function nextFrame(): Promise<void> {
+  // Race rAF against a timer: headless/background tabs can throttle rAF
+  // indefinitely, which must never hang deck generation.
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    setTimeout(finish, 300);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(finish));
+    } else {
+      setTimeout(finish, 16);
+    }
+  });
+}
+
+function sleep(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+export function findViewerCanvas(viewer: CaptureViewer | null | undefined): HTMLCanvasElement | null {
+  if (!viewer) return null;
+  try {
+    const fromShadow = viewer.shadowRoot?.querySelector('canvas');
+    if (fromShadow) return fromShadow as HTMLCanvasElement;
+  } catch {
+    // closed shadow root or detached element — fall through to light DOM
+  }
+  try {
+    const fromLight = viewer.querySelector?.('canvas');
+    if (fromLight) return fromLight as HTMLCanvasElement;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Sparse pixel-variance check: true when the canvas looks like a cleared frame. */
+function canvasLooksBlank(canvas: HTMLCanvasElement): boolean {
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx || canvas.width === 0 || canvas.height === 0) return true;
+    const stepX = Math.max(1, Math.floor(canvas.width / 48));
+    const stepY = Math.max(1, Math.floor(canvas.height / 27));
+    let min = 255;
+    let max = 0;
+    let samples = 0;
+    for (let y = stepY; y < canvas.height; y += stepY) {
+      for (let x = stepX; x < canvas.width; x += stepX) {
+        const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        if (lum < min) min = lum;
+        if (lum > max) max = lum;
+        samples += 1;
+      }
+    }
+    return samples === 0 || max - min < 6;
+  } catch {
+    return false; // tainted/unreadable canvas: trust the JPEG size check instead
+  }
+}
+
+function drawToJpeg(
+  source: CanvasImageSource,
+  srcW: number,
+  srcH: number,
+  maxWidth: number,
+  quality: number,
+  background: string,
+): string | null {
+  if (typeof document === 'undefined' || srcW <= 0 || srcH <= 0) return null;
+  const scale = Math.min(1, maxWidth / Math.max(srcW, srcH));
+  const w = Math.max(1, Math.round(srcW * scale));
+  const h = Math.max(1, Math.round(srcH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
+  if (canvasLooksBlank(canvas)) return null;
+  const url = canvas.toDataURL('image/jpeg', quality);
+  return looksBlankJpeg(url, w, h) ? null : url;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image failed to load'));
+    setTimeout(() => reject(new Error('image load timed out')), 5000);
+    img.src = src;
+  });
+}
+
+async function captureOneView(
+  viewer: CaptureViewer,
+  bounds: CaptureBounds,
+  def: CaptureViewDef,
+  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs'>>,
+): Promise<string | null> {
+  viewer.setExplode(def.explode, false);
+  viewer.setCameraState(poseForView(bounds, def), false);
+  await nextFrame();
+  await sleep(opts.settleMs);
+
+  // Primary path: grab the viewer canvas synchronously in this task.
+  const canvas = findViewerCanvas(viewer);
+  if (canvas && canvas.width > 0 && canvas.height > 0) {
+    try {
+      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background);
+      if (jpeg) return jpeg;
+    } catch {
+      // fall through to capturePng
+    }
+    // One retry after another frame in case the pose landed mid-render.
+    await nextFrame();
+    try {
+      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background);
+      if (jpeg) return jpeg;
+    } catch {
+      // fall through to capturePng
+    }
+  }
+
+  // Fallback: the viewer's synchronous render-and-capture, re-encoded JPEG.
+  try {
+    const png = viewer.capturePng?.({ transparent: false, scale: 1 });
+    if (png) {
+      const img = await loadImage(png);
+      return drawToJpeg(
+        img,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        opts.maxWidth,
+        opts.quality,
+        opts.background,
+      );
+    }
+  } catch {
+    // capture is best-effort
+  }
+  return null;
+}
+
+/**
+ * Capture the standard board views as JPEG data URLs keyed by view id
+ * (`hero`, `iso-top`, `iso-bottom`, `profile`, `exploded`). Views that
+ * fail or render blank are simply absent; a total failure returns `{}`.
+ * Camera / explode / layer visibility are restored before resolving.
+ */
+export async function captureBoardViews(
+  viewer: CaptureViewer | null | undefined,
+  bounds: CaptureBounds | null | undefined,
+  opts: CaptureOptions = {},
+): Promise<Record<string, string>> {
+  const images: Record<string, string> = {};
+  if (!viewer || typeof document === 'undefined') return images;
+  const defs = CAPTURE_VIEWS.filter((d) => !opts.views || opts.views.includes(d.id));
+  if (defs.length === 0) return images;
+  const resolved = {
+    quality: opts.quality ?? 0.87,
+    maxWidth: opts.maxWidth ?? 1600,
+    background: opts.background ?? '#0b1220',
+    settleMs: opts.settleMs ?? 60,
+  };
+  const effectiveBounds = normalizeBounds(bounds ?? viewer.getBoardBounds?.() ?? null);
+
+  let savedCamera: CameraPose | null = null;
+  let savedExplode = 0;
+  let savedLayers: Array<{ id: string; visible: boolean }> = [];
+  try {
+    savedCamera = viewer.getCameraState();
+    savedExplode = typeof viewer.explode === 'number' ? viewer.explode : 0;
+    savedLayers = (viewer.layers ?? []).map((l) => ({ id: l.id, visible: l.visible }));
+  } catch {
+    // snapshot is best-effort; capture can still proceed
+  }
+
+  try {
+    for (let i = 0; i < defs.length; i += 1) {
+      const def = defs[i];
+      try {
+        // Per-view hard timeout: a wedged renderer must never hang the deck.
+        const jpeg = await Promise.race([
+          captureOneView(viewer, effectiveBounds, def, resolved),
+          sleep(6000).then(() => null),
+        ]);
+        if (jpeg) images[def.id] = jpeg;
+      } catch {
+        // skip this view, keep going
+      }
+      opts.onProgress?.(def.id, i + 1, defs.length);
+    }
+  } finally {
+    try {
+      for (const layer of savedLayers) viewer.setLayerVisible?.(layer.id, layer.visible);
+    } catch { /* restore best-effort */ }
+    try {
+      viewer.setExplode(savedExplode, false);
+    } catch { /* restore best-effort */ }
+    try {
+      if (savedCamera) viewer.setCameraState(savedCamera, false);
+    } catch { /* restore best-effort */ }
+  }
+  return images;
+}
+
+/**
+ * Rasterize an SVG string to a JPEG data URL at the given size, contain-fit
+ * over the background colour. Rejects only on a genuinely unloadable SVG;
+ * callers that batch (rasterizeDeckSvgs) swallow per-image failures.
+ */
+export async function rasterizeSvg(
+  svg: string,
+  width = 1600,
+  height = 900,
+  background = '#0b1220',
+  quality = 0.9,
+): Promise<string> {
+  if (typeof document === 'undefined') throw new Error('rasterizeSvg requires a browser DOM');
+  const normalized = normalizeSvgForRaster(svg, width, height);
+  const blob = new Blob([normalized], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await loadImage(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2d canvas context unavailable');
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const srcW = img.naturalWidth || width;
+    const srcH = img.naturalHeight || height;
+    const scale = Math.min(canvas.width / srcW, canvas.height / srcH);
+    const w = srcW * scale;
+    const h = srcH * scale;
+    ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export interface RasterizeDeckOptions {
+  width?: number;
+  height?: number;
+  background?: string;
+  quality?: number;
+  onProgress?: (done: number, total: number) => void;
+}
+
+/**
+ * Fill `deck.images['svg:<slideId>:<index>']` with a JPEG raster of every
+ * SVG element so binary exporters (PPTX/PDF) can embed them. Existing
+ * entries are kept. Returns the same deck for chaining.
+ */
+export async function rasterizeDeckSvgs(deck: Deck, opts: RasterizeDeckOptions = {}): Promise<Deck> {
+  const refs = collectSvgElements(deck).filter((ref) => !deck.images[ref.key]);
+  const background = opts.background ?? deck.theme.bg;
+  let done = 0;
+  for (const ref of refs) {
+    try {
+      deck.images[ref.key] = await rasterizeSvg(
+        ref.svg,
+        opts.width ?? 1600,
+        opts.height ?? 900,
+        background,
+        opts.quality ?? 0.9,
+      );
+    } catch {
+      // leave the key absent; exporters fall back to a caption/placeholder
+    }
+    done += 1;
+    opts.onProgress?.(done, refs.length);
+  }
+  return deck;
+}

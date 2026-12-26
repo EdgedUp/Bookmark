@@ -41,6 +41,47 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     })()`);
     await waitFor(`document.querySelectorAll('#bomCrossProbeTable tbody tr').length >= 2 && (document.querySelector('#pcbToast')?.textContent || '').includes('LDO-PCB')`, 45000);
 
+    // 2b. Warning Debugger opens from toolbar, expands XML source, and exports uncapped diagnostics
+    await waitFor(`Boolean(document.getElementById('warningsMenuBtn'))`, 10000);
+    await evalJs(`document.getElementById('warningsMenuBtn').click()`);
+    await waitFor(`Boolean(document.querySelector('#warningsDrawer [data-warning-row]'))`, 10000);
+    const warningCounts = await evalJs(`(() => {
+      const panel = document.getElementById('warningsDrawer');
+      return {
+        unique: Number(panel.getAttribute('data-unique-warnings')),
+        total: Number(panel.getAttribute('data-total-occurrences')),
+        text: document.getElementById('warningsDrawerCounts')?.textContent || '',
+      };
+    })()`);
+    assert.ok(warningCounts.unique > 0, `Expected LDO sample warnings, got ${JSON.stringify(warningCounts)}`);
+    assert.ok(warningCounts.total >= warningCounts.unique);
+    assert.match(warningCounts.text, /unique warnings/);
+    await evalJs(`document.querySelector('#warningsDrawer [data-warning-expand]').click()`);
+    await waitFor(`Boolean(document.querySelector('#warningsDrawer [data-warning-snippet]'))`, 5000);
+    const snippetText = await evalJs(`document.querySelector('#warningsDrawer [data-warning-snippet]').textContent`);
+    assert.match(snippetText, /\d+/);
+    const diagnosticExports = await evalJs(`(async () => {
+      const blobs = [];
+      const originalCreate = URL.createObjectURL;
+      const originalClick = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = (blob) => { blobs.push(blob); return 'blob:diagnostic-test'; };
+      HTMLAnchorElement.prototype.click = function () {};
+      try {
+        for (const kind of ['json', 'markdown', 'csv']) {
+          document.querySelector('#warningsDrawer [data-diagnostic-export="' + kind + '"]').click();
+        }
+        return await Promise.all(blobs.map((blob) => blob.text()));
+      } finally {
+        URL.createObjectURL = originalCreate;
+        HTMLAnchorElement.prototype.click = originalClick;
+      }
+    })()`);
+    assert.equal(JSON.parse(diagnosticExports[0]).uniqueWarningCount, warningCounts.unique);
+    assert.match(diagnosticExports[1], /PCB Conversion Debug Report/);
+    assert.match(diagnosticExports[2], /^occurrences,line,offset,source,resolution,message,source_line/);
+    await evalJs(`document.querySelector('#warningsDrawer button[aria-label="Close Warning Debugger"]').click()`);
+    await waitFor(`!document.getElementById('warningsDrawer')`, 5000);
+
     // 3. BOM cross-probe row click syncs 3D viewer selection & details card
     const selectedCompId = await evalJs(`(() => {
       const row = document.querySelector('#bomCrossProbeTable tbody tr');
@@ -253,6 +294,146 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`(document.querySelector('board-viewer').modelStatus?.loaded || 0) >= 1`, 15000);
     await evalJs(`document.getElementById('silkscreenLabelsToggle').click()`);
     await waitFor(`document.querySelector('board-viewer').silkscreenLabelsVisible === true`, 5000);
+    assert.equal(await evalJs(`document.getElementById('kicadOnlineToggle').checked`), false);
+    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').checked`), false);
+    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').disabled`), true);
+    await waitFor(`Boolean(document.getElementById('modelSourceDiagnostics')) && document.querySelectorAll('[data-model-diagnostic-package]').length >= 1`, 10000);
+    const modelDiagText = await evalJs(`document.getElementById('modelSourceDiagnostics').textContent`);
+    assert.match(modelDiagText, /Model-Source Diagnostics/);
+    assert.match(modelDiagText, /KiCad utility:/);
+    assert.match(modelDiagText, /(procedural|generic|local)=[1-9]/);
+    assert.equal(await evalJs(`Boolean(document.getElementById('copyModelDiagnosticsBtn'))`), true);
+    assert.equal(await evalJs(`Boolean(document.getElementById('modelVaultPanel'))`), true);
+    assert.match(await evalJs(`document.getElementById('modelVaultPanel').textContent`), /Local STEP Model Vault/);
+    assert.match(modelDiagText, /Verifier conflicts:/);
+    assert.match(modelDiagText, /Active conflicts:/);
+    for (const id of ['vaultSearch', 'vaultSort', 'vaultHealth', 'vaultExportEmbeddedBtn', 'vaultCleanupBtn', 'vaultQueueSearch', 'verifierConflictsOnly', 'verifierExportCsvBtn', 'verifierExportJsonBtn', 'verifierExportMdBtn']) {
+      assert.equal(await evalJs(`Boolean(document.getElementById('${id}'))`), true, `missing #${id}`);
+    }
+    await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
+    await waitFor(`document.getElementById('verifierConflictsOnly').checked === true`, 5000);
+    await evalJs(`document.getElementById('verifierConflictsOnly').click()`);
+    await evalJs(`document.getElementById('pcbTab-conformance').click()`);
+    await waitFor(`Boolean(document.getElementById('conformancePanel'))`, 10000);
+    const conformanceText = await evalJs(`document.getElementById('conformancePanel').textContent`);
+    assert.match(conformanceText, /Conformance & Repair Center/);
+    assert.match(conformanceText, /(KiCad|Altium|Cadence|Mentor|Generic|vendor)/i);
+    await evalJs(`document.getElementById('pcbTab-performance').click()`);
+    await waitFor(`Boolean(document.getElementById('performancePanel'))`, 10000);
+    assert.equal(await evalJs(`document.getElementById('modelQualityPreset').value`), 'auto');
+    await evalJs(`document.querySelector('[data-benchmark-count="801"]').click()`);
+    await waitFor(`document.getElementById('benchmarkResults').textContent.includes('801 comps')`, 20000);
+    const perfText = await evalJs(`document.getElementById('performancePanel').textContent`);
+    assert.match(perfText, /(Adaptive|cache|GPU|waterfall|p95)/i);
+    // 19b. (#8) Connectivity graph workspace: net list, detail, graph, path
+    await evalJs(`document.getElementById('pcbTab-connectivity').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-panel"]'))`, 10000);
+    await waitFor(`document.querySelectorAll('[data-testid="connectivity-net-row"]').length >= 1`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-net-row"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-net-detail"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-graph"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-graph"] svg, [data-testid="connectivity-graph"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-path"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-from"]'))`, 10000);
+    const pathResult = await evalJs(`(() => {
+      const from = document.querySelector('[data-testid="connectivity-path-from"]');
+      const to = document.querySelector('[data-testid="connectivity-path-to"]');
+      const opts = [...document.querySelectorAll('#connectivity-path-options option')].map((o) => o.value).filter(Boolean);
+      if (opts.length < 2) return 'no-options';
+      const set = (el, v) => { el.focus(); document.execCommand('selectAll', false, null); document.execCommand('insertText', false, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+      set(from, opts[0]); set(to, opts[opts.length - 1]);
+      document.querySelector('[data-testid="connectivity-path-find"]').click();
+      return 'clicked';
+    })()`);
+    assert.equal(pathResult, 'clicked');
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-result"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-checks"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-checks"]'))`, 10000);
+
+    // 19c. (#9) Design review & ECO workspace: dashboard, checklist, findings, approvals, export
+    await evalJs(`document.getElementById('pcbTab-review').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-dashboard"]'))`, 10000);
+    const reviewText = await evalJs(`document.querySelector('[data-testid="review-dashboard"]').textContent`);
+    assert.match(reviewText, /(readiness|gate)/i);
+    await evalJs(`document.querySelector('[data-testid="review-tab-checklist"]').click()`);
+    await waitFor(`document.querySelectorAll('[data-testid="review-checklist-item"]').length >= 1`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-findings"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-create-finding"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-approvals"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-approvals"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="review-tab-export"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="review-export-markdown"]')) && Boolean(document.querySelector('[data-testid="review-export-html"]'))`, 10000);
+    await evalJs(`document.getElementById('pcbTab-models').click()`);
+
+    // 19d. Presentation generator: auto-preview, generate with 3D captures,
+    // slide navigation, and HTML + PPTX export via captured download blobs
+    await evalJs(`document.getElementById('pcbTab-present').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="presentation-panel"]')) && Boolean(document.getElementById('presentationGenerateBtn'))`, 10000);
+    // Auto-generated preview (no captures) populates slide count + preview
+    await waitFor(`Number(document.getElementById('presentationSlideCount')?.getAttribute('data-slide-count') || '0') >= 5 && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 30000);
+    const presInfo = await evalJs(`({
+      slideCount: Number(document.getElementById('presentationSlideCount').getAttribute('data-slide-count')),
+      slideTitle: document.querySelector('[data-testid="presentation-slide"] h3')?.textContent || '',
+      thumbCount: document.querySelectorAll('[data-presentation-thumb]').length,
+      exportKinds: Array.from(document.querySelectorAll('[data-presentation-export]')).map((b) => b.getAttribute('data-presentation-export')),
+      captureChecked: document.getElementById('presentationCaptureToggle').checked,
+    })`);
+    assert.ok(presInfo.slideCount >= 5, `Expected a multi-slide deck, got ${presInfo.slideCount}`);
+    assert.ok(presInfo.slideTitle.length > 0, 'Preview slide should render a title');
+    assert.equal(presInfo.thumbCount, presInfo.slideCount, 'Thumbnail strip should list every slide');
+    for (const kind of ['pptx', 'pdf', 'html', 'md', 'json', 'csv']) {
+      assert.ok(presInfo.exportKinds.includes(kind), `Expected presentation export button ${kind}`);
+    }
+    assert.equal(presInfo.captureChecked, true);
+    // Explicit Generate refreshes the preview (with 3D captures enabled)
+    await evalJs(`document.getElementById('presentationGenerateBtn').click()`);
+    await waitFor(`!document.getElementById('presentationGenerateBtn').disabled && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 60000);
+    const presAfterGenerate = await evalJs(`({
+      slideCount: Number(document.getElementById('presentationSlideCount').getAttribute('data-slide-count')),
+      firstSlideId: document.querySelector('[data-testid="presentation-slide"]').getAttribute('data-slide-id'),
+    })`);
+    assert.ok(presAfterGenerate.slideCount >= 5);
+    // Next-slide navigation advances the preview
+    await evalJs(`document.querySelector('button[aria-label="Next slide"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="presentation-slide"]')?.getAttribute('data-slide-id') !== ${JSON.stringify('__FIRST__')}`.replace('__FIRST__', presAfterGenerate.firstSlideId), 5000);
+    // Capture download blobs (keeping real blob URLs so SVG rasterization works)
+    await evalJs(`(() => {
+      window.__presBlobs = [];
+      const originalCreate = URL.createObjectURL.bind(URL);
+      window.__presRestoreCreate = () => { URL.createObjectURL = originalCreate; };
+      URL.createObjectURL = (blob) => { window.__presBlobs.push(blob); return originalCreate(blob); };
+      window.__presOriginalClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {};
+    })()`);
+    try {
+      await evalJs(`document.querySelector('[data-presentation-export="html"]').click()`);
+      await waitFor(`window.__presBlobs.some((b) => b.type.includes('text/html'))`, 90000);
+      const htmlExport = await evalJs(`(async () => {
+        const blob = window.__presBlobs.find((b) => b.type.includes('text/html'));
+        const text = await blob.text();
+        return { size: blob.size, head: text.slice(0, 200), hasSlideTitle: text.includes(${JSON.stringify(presInfo.slideTitle)}) };
+      })()`);
+      assert.ok(htmlExport.size > 1000, `HTML deck export too small: ${htmlExport.size} bytes`);
+      assert.match(htmlExport.head, /<!doctype html>|<html/i);
+      assert.equal(htmlExport.hasSlideTitle, true, 'HTML export should contain the preview slide title');
+
+      await evalJs(`document.querySelector('[data-presentation-export="pptx"]').click()`);
+      await waitFor(`window.__presBlobs.some((b) => b.type.includes('presentationml'))`, 90000);
+      const pptxExport = await evalJs(`(async () => {
+        const blob = window.__presBlobs.find((b) => b.type.includes('presentationml'));
+        const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+        return { size: blob.size, magic: String.fromCharCode(head[0], head[1]) };
+      })()`);
+      assert.ok(pptxExport.size > 1000, `PPTX export too small: ${pptxExport.size} bytes`);
+      assert.equal(pptxExport.magic, 'PK', 'PPTX should be a ZIP (PK) container');
+    } finally {
+      await evalJs(`(() => {
+        if (window.__presRestoreCreate) window.__presRestoreCreate();
+        if (window.__presOriginalClick) HTMLAnchorElement.prototype.click = window.__presOriginalClick;
+        delete window.__presBlobs;
+      })()`);
+    }
+    await evalJs(`document.getElementById('pcbTab-models').click()`);
 
     // 20. (#4) Client-Side DFM/ERC Lite Web Worker executes and reports checked geometry
     await evalJs(`document.getElementById('pcbTab-drc').click()`);
@@ -281,6 +462,185 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
     await waitFor(`document.getElementById('diffHighlight3dBtn').getAttribute('aria-pressed') === 'true'`, 5000);
     await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
+
+    // 22. Broken stackup auto-repair banner, raw/repaired reload, Inner Cu, diagnostics copy
+    await evalJs(`(async () => {
+      const response = await fetch('./samples/hand-written/minimal-2layer/minimal-2layer.xml');
+      let xml = await response.text();
+      xml = xml.replace(
+        '<Layer name="BOTTOM"',
+        '<Layer name="D1" layerFunction="PREPREG" side="INTERNAL"></Layer>' +
+        '<Layer name="IN1" layerFunction="CONDUCTOR" side="INTERNAL"></Layer>' +
+        '<Layer name="D2" layerFunction="CORE" side="INTERNAL"></Layer>' +
+        '<Layer name="IN2" layerFunction="CONDUCTOR" side="INTERNAL"></Layer>' +
+        '<Layer name="D3" layerFunction="DIELBONDPLY" side="INTERNAL"></Layer>' +
+        '<Layer name="BOTTOM"',
+      );
+      xml = xml.replace(
+        '<Step name="board">',
+        '<Stackup overallThickness="1.34"><StackupGroup name="G">' +
+        '<StackupLayer layerOrGroupRef="TOP" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D1" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="IN1" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D2" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="IN2" thickness="35"/>' +
+        '<StackupLayer layerOrGroupRef="D3" thickness="400"/>' +
+        '<StackupLayer layerOrGroupRef="BOTTOM" thickness="35"/>' +
+        '</StackupGroup></Stackup><Step name="board">',
+      );
+      xml = xml.replace(
+        '</Step>',
+        '<LayerFeature layerRef="IN1"><Set net="N2"><Pad><Location x="7" y="3"/><StandardPrimitiveRef id="VIA"/></Pad></Set></LayerFeature>' +
+        '<LayerFeature layerRef="IN2"><Set net="N2"><Pad><Location x="7" y="3"/><StandardPrimitiveRef id="VIA"/></Pad></Set></LayerFeature></Step>',
+      );
+      const file = new File([xml], 'broken-stackup.xml', { type: 'application/xml' });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const root = document.querySelector('#root > div');
+      root.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    })()`);
+    await waitFor(`(document.querySelector('#pcbToast')?.textContent || '').includes('broken-stackup')`, 30000);
+    await evalJs(`document.getElementById('pcbTab-stackup').click()`);
+    await waitFor(`Boolean(document.getElementById('stackupDiagnosticsBanner'))`, 10000);
+    const stackupBannerText = await evalJs(`document.getElementById('stackupDiagnosticsBanner').textContent`);
+    assert.match(stackupBannerText, /Stackup anomalies detected/);
+    assert.match(stackupBannerText, /1340\.0000 mm/);
+    assert.match(stackupBannerText, /1\.3400 mm/);
+    assert.equal(await evalJs(`document.getElementById('stackupAutoRepairBtn').getAttribute('aria-pressed')`), 'true');
+    await waitFor(`Boolean(document.getElementById('innerCopperToggleBtn'))`, 10000);
+    const innerCuBefore = await evalJs(`document.querySelector('board-viewer').layers.filter(l => l.role === 'COPPER' && l.side === 'INTERNAL').map(l => l.visible)`);
+    assert.ok(innerCuBefore.length >= 2, `Expected internal copper layers, got ${JSON.stringify(innerCuBefore)}`);
+    await evalJs(`document.getElementById('innerCopperToggleBtn').click()`);
+    const innerCuAfter = await evalJs(`document.querySelector('board-viewer').layers.filter(l => l.role === 'COPPER' && l.side === 'INTERNAL').map(l => l.visible)`);
+    assert.notDeepEqual(innerCuAfter, innerCuBefore);
+    const copiedDiagnostics = await evalJs(`(async () => {
+      let copied = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { copied = text; } },
+      });
+      document.getElementById('stackupCopyDiagnosticsBtn').click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return copied;
+    })()`);
+    assert.match(copiedDiagnostics, /non-proprietary summary/);
+    assert.match(copiedDiagnostics, /Stackup entries: 7 \(7 unique layer refs/);
+    assert.match(copiedDiagnostics, /Scale candidates/);
+    assert.match(copiedDiagnostics, /Stackup entries \(layer names redacted\)/);
+    assert.doesNotMatch(copiedDiagnostics, /broken-stackup/);
+    await evalJs(`document.getElementById('stackupViewRawBtn').click()`);
+    await waitFor(`document.getElementById('stackupViewRawBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
+    await evalJs(`document.getElementById('stackupAutoRepairBtn').click()`);
+    await waitFor(`document.getElementById('stackupAutoRepairBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
+
+
+    // Camera navigation: rotate past the pole (no OrbitControls lock),
+    // screen-space pan with clamped target, keyboard orbit, reset.
+    const camera = await evalJs(`(async () => {
+      const viewer = document.querySelector('board-viewer');
+      const section = viewer.closest('section');
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      viewer.frame();
+      await sleep(900);
+      const start = viewer.getCameraState();
+      const rect = section.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const fire = (type, x, y, button = 0, shiftKey = false) => {
+        section.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse',
+          button, buttons: type === 'pointerup' ? 0 : (button === 2 ? 2 : 1),
+          clientX: x, clientY: y, shiftKey,
+        }));
+      };
+      // Drag down far enough to rotate over the top and underneath.
+      fire('pointerdown', cx, cy);
+      const midDrag = [];
+      for (let i = 1; i <= 10; i++) {
+        fire('pointermove', cx + i * 20, cy + i * 55);
+        midDrag.push(viewer.getCameraState().position);
+      }
+      fire('pointerup', cx + 200, cy + 550);
+      const atRelease = viewer.getCameraState();
+      // No drift/inertia: hover moves after release must not rotate.
+      for (let i = 1; i <= 5; i++) fire('pointermove', cx + i * 60, cy - i * 30);
+      await sleep(600);
+      const afterRelease = viewer.getCameraState();
+      const under = viewer.getCameraState();
+      // Keep rotating: pose must keep changing (no pole lock).
+      fire('pointerdown', cx, cy);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy + i * 40);
+      fire('pointerup', cx, cy + 400);
+      await sleep(350);
+      const further = viewer.getCameraState();
+      // Right-drag pan: target moves but stays near the board.
+      const beforePan = viewer.getCameraState();
+      fire('pointerdown', cx, cy, 2);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 30, cy + i * 10, 2);
+      fire('pointerup', cx + 300, cy + 100, 2);
+      const panAtRelease = viewer.getCameraState();
+      await sleep(600);
+      const panAfterRelease = viewer.getCameraState();
+      const panned = viewer.getCameraState();
+      // Wheel zoom: immediate, and stops when the wheel stops.
+      const distOf = (p) => Math.hypot(p.position[0] - p.target[0], p.position[1] - p.target[1], p.position[2] - p.target[2]);
+      const distBeforeWheel = distOf(viewer.getCameraState());
+      section.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, cancelable: true, deltaY: -240, clientX: cx, clientY: cy,
+      }));
+      const wheelAtRelease = viewer.getCameraState();
+      await sleep(600);
+      const wheelAfterRelease = viewer.getCameraState();
+      const distAfterWheel = distOf(wheelAfterRelease);
+      // Plain click still picks (bui-select fires) without moving the camera.
+      let selectEvents = 0;
+      const onSelect = () => { selectEvents++; };
+      viewer.addEventListener('bui-select', onSelect);
+      const beforeClick = viewer.getCameraState();
+      fire('pointerdown', cx, cy);
+      fire('pointerup', cx + 1, cy + 1);
+      await sleep(100);
+      viewer.removeEventListener('bui-select', onSelect);
+      const afterClick = viewer.getCameraState();
+      const bounds = viewer.getBoardBounds();
+      // Keyboard orbit after focusing the viewport.
+      section.focus();
+      const beforeKey = viewer.getCameraState();
+      section.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+      await sleep(350);
+      const afterKey = viewer.getCameraState();
+      // Reset button recovers a framed top-side view.
+      document.getElementById('cameraResetBtn').click();
+      await sleep(600);
+      const reset = viewer.getCameraState();
+      return { start, under, further, beforePan, panned, bounds, beforeKey, afterKey, reset, midDrag, atRelease, afterRelease, panAtRelease, panAfterRelease, wheelAtRelease, wheelAfterRelease, distBeforeWheel, distAfterWheel, selectEvents, beforeClick, afterClick,
+        resetBtn: Boolean(document.getElementById('cameraResetBtn')) };
+    })()`);
+    assert.ok(camera.resetBtn, 'camera reset button present');
+    assert.ok(camera.start.position[1] > camera.start.target[1], 'starts above board');
+    assert.ok(camera.under.position[1] < camera.under.target[1],
+      `drag rotated past top pole underneath, got ${JSON.stringify(camera.under)}`);
+    assert.notDeepEqual(camera.further.position, camera.under.position, 'rotation continues, no lock');
+    assert.notDeepEqual(camera.panned.target, camera.beforePan.target, 'right-drag pans target');
+    const diag = Math.hypot(
+      camera.bounds.max[0] - camera.bounds.min[0],
+      camera.bounds.max[1] - camera.bounds.min[1],
+      camera.bounds.max[2] - camera.bounds.min[2],
+    );
+    assert.ok(Math.abs(camera.panned.target[0]) <= Math.abs(camera.bounds.max[0]) + diag,
+      'pan target clamped near board');
+    assert.notDeepEqual(camera.afterKey.position, camera.beforeKey.position, 'keyboard orbits');
+    assert.ok(camera.reset.position[1] > camera.reset.target[1], 'reset recovers above-board view');
+    // Continuous motion through the drag, zero motion after release.
+    for (let i = 1; i < camera.midDrag.length; i++) {
+      assert.notDeepEqual(camera.midDrag[i], camera.midDrag[i - 1], `drag step ${i} moved camera`);
+    }
+    assert.deepEqual(camera.afterRelease, camera.atRelease, 'no rotate drift 600ms after release + hover');
+    assert.deepEqual(camera.panAfterRelease, camera.panAtRelease, 'no pan drift 600ms after release');
+    assert.deepEqual(camera.wheelAfterRelease, camera.wheelAtRelease, 'no zoom drift 600ms after wheel');
+    assert.ok(camera.distAfterWheel < camera.distBeforeWheel, 'wheel zooms in');
+    assert.ok(camera.selectEvents >= 1, 'plain click still picks (bui-select fired)');
+    assert.deepEqual(camera.afterClick, camera.beforeClick, 'click does not move camera');
 
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {

@@ -28,6 +28,37 @@ describe('ipcGeometryParser', () => {
     expect(geom.netPins.N1).toContain('R1.1');
   });
 
+  it('keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)', () => {
+    const xml = `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="INCH"/>
+      <Layer name="top" layerFunction="SIGNAL" side="TOP"/>
+      <Layer name="top_pads_i" layerFunction="OTHER" side="TOP"/>
+      <Step name="sbc"><LayerFeature layerRef="top_pads_i">
+      <Set net="GND" polarity="POSITIVE" geometry="v254_635r.nsm_type1" padUsage="VIA">
+      <Pad><Xform rotation="0" mirror="false"/><Location x="4.03" y="1.6575"/>
+      <StandardPrimitiveRef id="r25"/></Pad></Set>
+      </LayerFeature></Step></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    const viaPads = geom.pads.filter((p) => p.padUsage === 'VIA');
+    expect(viaPads).toHaveLength(1);
+    expect(viaPads[0].net).toBe('GND');
+  });
+
+  it('reads drill-layer holes with span from Layer/Span declaration', () => {
+    const xml = `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="INCH"/>
+      <Layer name="top_pads_1" side="TOP" layerFunction="SIGNAL"/>
+      <Layer name="bot_pads_28" side="BOTTOM" layerFunction="SIGNAL"/>
+      <Layer name="d_1_28" side="NONE" layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/></Layer>
+      <Step name="sbc"><LayerFeature layerRef="d_1_28">
+      <Set net="GND"><Hole name="h1" diameter="0.01" platingStatus="VIA" x="1" y="2"/></Set>
+      </LayerFeature></Step></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.holes).toHaveLength(1);
+    expect(geom.holes[0].net).toBe('GND');
+    expect(geom.holes[0].fromLayer).toBe('top_pads_1');
+    expect(geom.holes[0].toLayer).toBe('bot_pads_28');
+    expect(geom.holes[0].diameterMm).toBeCloseTo(0.254, 3);
+  });
+
   it('parses Altium LDO-PCB.cvg PadStacks, arcs, and lines', () => {
     const xml = fs.readFileSync(path.join(samplesDir, 'altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
     const geom = parseIpc2581Geometry(xml);
@@ -56,5 +87,27 @@ describe('ipcGeometryParser', () => {
     expect(miao.unit).toBe('INCH');
     expect(miao.traces.length).toBeGreaterThan(100);
     expect(miao.components.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('extracts package definitions, pins, and assembly outlines', () => {
+    const minimalXml = fs.readFileSync(
+      path.join(samplesDir, 'hand-written/minimal-2layer/minimal-2layer.xml'),
+      'utf8',
+    );
+    const minimal = parseIpc2581Geometry(minimalXml);
+    expect(minimal.packages.length).toBeGreaterThanOrEqual(1);
+    expect(minimal.packages[0].pins).toHaveLength(2);
+    expect(minimal.packages[0].outlineBoundsMm).not.toBeNull();
+
+    const bbXml = fs.readFileSync(
+      path.join(samplesDir, 'kicad-blind-buried-vias/blind-buried-vias.xml'),
+      'utf8',
+    );
+    const bb = parseIpc2581Geometry(bbXml);
+    const cap = bb.packages.find((definition) => definition.name.includes('C_0805'));
+    expect(cap).toBeDefined();
+    expect(cap!.pins).toHaveLength(2);
+    expect(cap!.assemblyBoundsMm).not.toBeNull();
+    expect(Math.abs(cap!.pins[0].x)).toBeGreaterThan(0.5);
   });
 });

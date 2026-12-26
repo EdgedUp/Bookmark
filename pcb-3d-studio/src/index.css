@@ -65,7 +65,12 @@ board-viewer {
 :root[data-theme='light'] .bg-slate-950,
 :root[data-theme='light'] .bg-slate-950\/95,
 :root[data-theme='light'] .bg-slate-950\/90,
-:root[data-theme='light'] .bg-slate-950\/85 {
+:root[data-theme='light'] .bg-slate-950\/85,
+:root[data-theme='light'] .bg-slate-950\/70,
+:root[data-theme='light'] .bg-slate-950\/60,
+:root[data-theme='light'] .bg-slate-950\/50,
+:root[data-theme='light'] .bg-slate-950\/40,
+:root[data-theme='light'] .bg-slate-950\/30 {
   background-color: #f1f5f9 !important;
 }
 
@@ -73,7 +78,12 @@ board-viewer {
 :root[data-theme='light'] .bg-slate-900\/95,
 :root[data-theme='light'] .bg-slate-900\/90,
 :root[data-theme='light'] .bg-slate-900\/85,
-:root[data-theme='light'] .bg-slate-900\/80 {
+:root[data-theme='light'] .bg-slate-900\/80,
+:root[data-theme='light'] .bg-slate-900\/70,
+:root[data-theme='light'] .bg-slate-900\/60,
+:root[data-theme='light'] .bg-slate-900\/50,
+:root[data-theme='light'] .bg-slate-900\/40,
+:root[data-theme='light'] .bg-slate-900\/30 {
   background-color: #ffffff !important;
 }
 
