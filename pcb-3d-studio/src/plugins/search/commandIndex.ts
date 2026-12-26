@@ -27,6 +27,23 @@ export interface DiffPairCandidate {
 }
 
 /** Auto-detect differential pair candidates (`_P`/`_N`, `+/-`, `DP`/`DN`). */
+export const DIFF_PAIR_PATTERNS: ReadonlyArray<{
+  re: RegExp;
+  negRepl: string;
+  baseRepl: string;
+  posSfx: string;
+  negSfx: string;
+  minStem?: number;
+}> = [
+  { re: /^(.+)_P$/i, negRepl: '$1_N', baseRepl: '$1', posSfx: '_P', negSfx: '_N' },
+  { re: /^(.+)\+$/i, negRepl: '$1-', baseRepl: '$1', posSfx: '+', negSfx: '-' },
+  { re: /^(.+)_POS$/i, negRepl: '$1_NEG', baseRepl: '$1', posSfx: '_POS', negSfx: '_NEG' },
+  { re: /^(.+)DP$/i, negRepl: '$1DN', baseRepl: '$1', posSfx: 'DP', negSfx: 'DN' },
+  { re: /^(.+)TXP$/i, negRepl: '$1TXN', baseRepl: '$1', posSfx: 'TXP', negSfx: 'TXN' },
+  { re: /^(.+)RXP$/i, negRepl: '$1RXN', baseRepl: '$1', posSfx: 'RXP', negSfx: 'RXN' },
+  { re: /^(.+)P$/i, negRepl: '$1N', baseRepl: '$1', posSfx: 'P', negSfx: 'N', minStem: 2 },
+];
+
 export function detectDifferentialPairs(nets: readonly NetSummary[]): DiffPairCandidate[] {
   const byName = new Map<string, NetSummary>();
   for (const n of nets) byName.set(n.name.toUpperCase(), n);
@@ -36,26 +53,20 @@ export function detectDifferentialPairs(nets: readonly NetSummary[]): DiffPairCa
   for (const net of nets) {
     const up = net.name.toUpperCase();
     if (used.has(up)) continue;
-    const patterns: Array<[RegExp, string, string]> = [
-      [/^(.+)_P$/i, '$1_N', '$1'],
-      [/^(.+)\+$/i, '$1-', '$1'],
-      [/^(.+)DP$/i, '$1DN', '$1'],
-      [/^(.+)_POS$/i, '$1_NEG', '$1'],
-    ];
-    for (const [re, negRepl, baseRepl] of patterns) {
-      if (re.test(up)) {
-        const negKey = up.replace(re, negRepl);
-        const neg = byName.get(negKey);
-        if (neg && !used.has(negKey)) {
-          used.add(up);
-          used.add(negKey);
-          pairs.push({
-            label: net.name.replace(re, baseRepl) || net.name,
-            posNet: net,
-            negNet: neg,
-          });
-          break;
-        }
+    for (const { re, negRepl, baseRepl, minStem } of DIFF_PAIR_PATTERNS) {
+      const m = re.exec(up);
+      if (!m || !m[1] || (minStem && m[1].length < minStem)) continue;
+      const negKey = up.replace(re, negRepl);
+      const neg = byName.get(negKey);
+      if (neg && neg.id !== net.id && !used.has(negKey)) {
+        used.add(up);
+        used.add(negKey);
+        pairs.push({
+          label: net.name.replace(re, baseRepl) || net.name,
+          posNet: net,
+          negNet: neg,
+        });
+        break;
       }
     }
   }

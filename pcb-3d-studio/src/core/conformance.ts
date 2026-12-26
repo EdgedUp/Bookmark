@@ -8,7 +8,9 @@ import {
 import {
   computeIgnoredRanges,
   decodeXmlEntities as decode,
+  forEachXmlTag,
   isOffsetIgnored,
+  parseXmlAttrs,
   parseXmlAttrsMap as attrs,
 } from './ipcXmlScanner';
 import {
@@ -160,7 +162,13 @@ export function detectVendorProfile(xml: string): VendorProfile {
       return { vendor, label, confidence: 0.95, evidence, guidance: VENDOR_GUIDANCE[vendor] };
     }
   }
-  const layerNames = [...xml.matchAll(/<Layer\b[^>]*\bname="([^"]*)"/gi)].map((m) => m[1]);
+  const layerNames: string[] = [];
+  forEachXmlTag(xml, (tok) => {
+    if (!tok.isClose && tok.localName.toLowerCase() === 'layer') {
+      const a = parseXmlAttrs(tok.rawAttrs);
+      if (a.name) layerNames.push(a.name);
+    }
+  });
   const has = (re: RegExp) => layerNames.some((n) => re.test(n));
   if (has(/^F\.Cu$/) && has(/^B\.Cu$/)) {
     return { vendor: 'kicad', label: 'KiCad', confidence: 0.75, evidence: [...evidence, 'Layer naming F.Cu/B.Cu'], guidance: VENDOR_GUIDANCE.kicad };

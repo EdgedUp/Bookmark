@@ -3,6 +3,7 @@ import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { DIFF_PAIR_PATTERNS } from '../search/commandIndex';
 
 export interface SignalAnalysisOptions {
   defaultCopperOz: number;
@@ -126,6 +127,54 @@ function resolveBoardEr(stackup: IpcStackupData | null, fallbackEr: number): num
   return fallbackEr;
 }
 
+/**
+ * Resolves dielectric Er for a specific conductor layer from adjacent
+ * dielectric layers in `stackup.orderedLayers`, falling back to `fallbackEr`.
+ */
+export function resolveLayerDielectricEr(
+  layerName: string,
+  stackup: IpcStackupData | null,
+  fallbackEr: number,
+): number {
+  if (!stackup?.orderedLayers.length) return fallbackEr;
+  const idx = stackup.orderedLayers.findIndex((l) => l.layerName === layerName);
+  if (idx < 0) return fallbackEr;
+  const adjacent: number[] = [];
+  for (const offset of [-1, 1]) {
+    const neighbor = stackup.orderedLayers[idx + offset];
+    if (
+      neighbor?.dielectricEr !== null &&
+      neighbor?.dielectricEr !== undefined &&
+      neighbor.dielectricEr >= 1.5 &&
+      neighbor.dielectricEr <= 12
+    ) {
+      adjacent.push(neighbor.dielectricEr);
+    }
+  }
+  if (!adjacent.length) return fallbackEr;
+  return adjacent.reduce((a, b) => a + b, 0) / adjacent.length;
+}
+
+/**
+ * Approximate IPC-2141 microstrip / stripline single-ended impedance (ohms).
+ */
+export function estimateImpedanceOhm(
+  widthMm: number,
+  dielectricHeightMm: number,
+  er: number,
+  copperOz = 1,
+  internal = false,
+): number {
+  const w = Math.max(widthMm, 0.01);
+  const h = Math.max(dielectricHeightMm, 0.01);
+  const t = Math.max(copperOz * 0.034798, 0.005);
+  const effEr = Math.max(er, 1.0);
+  if (internal) {
+    return (60 / Math.sqrt(effEr)) * Math.log((4 * (2 * h + t)) / (0.67 * Math.PI * (0.8 * w + t)));
+  }
+  return (87 / Math.sqrt(effEr + 1.41)) * Math.log((5.98 * h) / (0.8 * w + t));
+}
+
 function mstLengthMm(points: ReadonlyArray<[number, number]>): number {
   const n = points.length;
   if (n < 2) return 0;
@@ -181,23 +230,13 @@ export function detectDiffPairs(metrics: readonly SignalNetMetrics[]): DiffPairS
   const used = new Set<string>();
   const pairs: DiffPairSkew[] = [];
 
-  const patterns: Array<[RegExp, string, string]> = [
-    [/^(.*?)_P$/, '_P', '_N'],
-    [/^(.*?)\+$/, '+', '-'],
-    [/^(.*?)DP$/, 'DP', 'DN'],
-    [/^(.*?)TXP$/, 'TXP', 'TXN'],
-    [/^(.*?)RXP$/, 'RXP', 'RXN'],
-    [/^(.*?)P$/, 'P', 'N'],
-  ];
-
   for (const m of metrics) {
     const upper = m.netName.toUpperCase();
     if (used.has(m.netId) || m.totalLengthMm <= 0) continue;
-    for (const [re, posSfx, negSfx] of patterns) {
+    for (const { re, posSfx, negSfx, minStem } of DIFF_PAIR_PATTERNS) {
       const match = re.exec(upper);
       if (!match || !match[1]) continue;
-      // Avoid matching single-letter nets like "UP" / "UN"
-      if (posSfx === 'P' && match[1].length < 2) continue;
+      if (minStem && match[1].length < minStem) continue;
       const partnerName = `${match[1]}${negSfx}`;
       const partner = byName.get(partnerName);
       if (partner && partner.netId !== m.netId && !used.has(partner.netId)) {
@@ -330,7 +369,8 @@ export function analyzeSignals(
       for (const [layerName, agg] of layerMap.entries()) {
         const avgW = agg.len > 0 ? agg.widthSum / agg.len : 0.2;
         const oz = resolveLayerCopperOz(layerName, stackup, options.defaultCopperOz);
-        const delayPs = propagationDelayPs(agg.len, er, isInternalLayer(layerName, g));
+        const layerEr = resolveLayerDielectricEr(layerName, stackup, er);
+        const delayPs = propagationDelayPs(agg.len, layerEr, isInternalLayer(layerName, g));
         perLayer.push({
           layerName,
           lengthMm: agg.len,

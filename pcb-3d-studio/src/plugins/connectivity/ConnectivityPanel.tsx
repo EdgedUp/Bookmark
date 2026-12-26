@@ -4,16 +4,18 @@ import {
   GitBranch, Highlighter, Network, Plus, Route, Search, ShieldAlert,
   Trash2, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
+import { getCachedConnectivityMemo } from '../../core/analysisCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { safeStorageSet } from '../../utils/safeStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
-  allLayers, buildConnectivityMemo, filterNets, findAlternatePaths,
+  allLayers, filterNets, findAlternatePaths,
   formatPathReport, layoutNeighborhood, neighborhood, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
-  type ConnNet, type ConnectivityInput, type NetClass, type PathResult,
+  type ConnNet, type ConnectivityGraph, type NetClass, type PathResult,
 } from './connectivity';
 
 export interface ConnectivityFindingDraft {
@@ -93,11 +95,52 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     onClearHighlights, onFocusElement, onSelectElement, onCreateFinding, onToast,
   } = props;
 
-  const input = useMemo<ConnectivityInput>(
-    () => ({ nets, pins, bomRows, ipcGeometry, rawXml: rawXml ?? null }),
-    [nets, pins, bomRows, ipcGeometry, rawXml],
+  const effectiveBoardKey = boardKey || boardName || 'no-board';
+  const graph = useMemo(
+    () =>
+      getCachedConnectivityMemo({
+        boardKey: effectiveBoardKey,
+        nets,
+        pins,
+        bomRows,
+        ipcGeometry,
+        rawXml: rawXml ?? null,
+      }) ?? {
+        components: [],
+        pins: [],
+        nets: [],
+        edges: [],
+        pinToComponent: {},
+        pinToNet: {},
+        diffPairs: [],
+        checks: [],
+        analytics: {
+          componentCount: 0,
+          pinCount: 0,
+          netCount: 0,
+          connectedNetCount: 0,
+          singlePinNetCount: 0,
+          stubNetCount: 0,
+          noConnectPinCount: 0,
+          classCounts: {},
+          layerUsage: {},
+          topFanoutNets: [],
+          longestNets: [],
+          diffPairCount: 0,
+          orphanPinCount: 0,
+          estimatedCopperLengthMm: 0,
+        },
+        sources: {
+          logicalNetlist: false,
+          pinList: false,
+          bom: false,
+          geometry: false,
+          xml: false,
+        },
+        warnings: [],
+      } as unknown as ConnectivityGraph,
+    [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml],
   );
-  const graph = useMemo(() => buildConnectivityMemo(input), [input]);
   const layers = useMemo(() => allLayers(graph), [graph]);
   const storageKey = `connectivity:${boardKey || boardName || 'board'}`;
 
@@ -141,8 +184,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   }, [storageKey]);
   useEffect(() => {
     if (persistedState.key !== storageKey) return;
-    try { window.localStorage.setItem(storageKey, JSON.stringify(persistedState.data)); } catch { /* best-effort */ }
-  }, [persistedState, storageKey]);
+    const res = safeStorageSet(storageKey, JSON.stringify(persistedState.data));
+    if (!res.ok && res.quotaExceeded) {
+      onToast?.('Browser storage quota reached — connectivity bookmarks could not be saved.');
+    }
+  }, [onToast, persistedState, storageKey]);
 
   const selectedNet: ConnNet | null = selectedNetId ? graph.netById.get(selectedNetId) ?? null : null;
   const highlightedById = useMemo(
@@ -509,7 +555,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   );
 }
 
-type Graph = ReturnType<typeof buildConnectivityMemo>;
+type Graph = ConnectivityGraph;
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40';
 const inputCls = 'rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 

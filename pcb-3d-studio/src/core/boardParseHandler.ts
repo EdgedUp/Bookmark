@@ -1,0 +1,202 @@
+import { analyzeIpc2581Conformance, type ConformanceReport } from './conformance';
+import {
+  buildConversionDiagnosticBundle,
+  type ConversionDiagnosticBundle,
+  type GlbLayerZRange,
+} from './conversionDiagnostics';
+import { buildGeometryIndexFromGlb, exportGeometryIndexData, type SerializedGeometryIndexData } from './geometryIndex';
+import { normalizeIpc2581Compatibility } from './ipc2581Compatibility';
+import { parseIpc2581Geometry, type IpcBoardGeometry } from './ipcGeometryParser';
+import { parseIpc2581Stackup, type IpcStackupData } from './ipcStackupParser';
+import {
+  sanitizeIpc2581Stackup,
+  summarizeStackupSanitization,
+  type StackupSanitizationSummary,
+} from './ipcStackupSanitizer';
+import type { BomRow, NetSummary, PinSummary } from './pluginTypes';
+import { buildConnectivityMemo, type ConnectivityGraph } from '../plugins/connectivity/connectivity';
+
+export type BoardParseStage =
+  | 'decoding-xml'
+  | 'normalizing'
+  | 'sanitizing-stackup'
+  | 'parsing-geometry'
+  | 'indexing-glb'
+  | 'analyzing-conformance'
+  | 'building-connectivity'
+  | 'building-diagnostics';
+
+export type BoardParseWorkerRequest =
+  | { id: number; type: 'prepare'; xmlText: string; autoRepairStackup: boolean }
+  | { id: number; type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
+  | { id: number; type: 'parseIpc'; effectiveXmlText: string }
+  | { id: number; type: 'parseGlb'; glbBytes: ArrayBuffer }
+  | { id: number; type: 'analyzeConformance'; xmlText: string }
+  | {
+      id: number;
+      type: 'buildConnectivity';
+      nets: readonly NetSummary[];
+      pins: readonly PinSummary[];
+      bomRows: readonly BomRow[];
+      ipcGeometry: IpcBoardGeometry | null;
+      rawXml: string | null;
+    }
+  | {
+      id: number;
+      type: 'buildDiagnostics';
+      rawXmlText: string | null;
+      warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
+      fileName: string | null;
+      boardName: string | null;
+      glbBytes: ArrayBuffer | null;
+      glbLayers?: GlbLayerZRange[];
+    };
+
+export type BoardParseWorkerResponse =
+  | {
+      id: number;
+      type: 'stage';
+      stage: BoardParseStage;
+    }
+  | {
+      id: number;
+      type: 'prepare';
+      xmlText?: string;
+      effectiveXmlText: string;
+      changed: boolean;
+      drillPadsRewritten: number;
+      drillNonPlated: number;
+      stackupSanitization: StackupSanitizationSummary;
+      parseMs: number;
+    }
+  | {
+      id: number;
+      type: 'parseIpc';
+      ipcStackup: IpcStackupData;
+      ipcGeometry: IpcBoardGeometry;
+    }
+  | {
+      id: number;
+      type: 'parseGlb';
+      geometryData: SerializedGeometryIndexData;
+    }
+  | {
+      id: number;
+      type: 'analyzeConformance';
+      report: ConformanceReport;
+    }
+  | {
+      id: number;
+      type: 'buildConnectivity';
+      graph: ConnectivityGraph;
+    }
+  | {
+      id: number;
+      type: 'buildDiagnostics';
+      bundle: ConversionDiagnosticBundle;
+    }
+  | {
+      id: number;
+      type: 'error';
+      error: string;
+    };
+
+const textDecoder = new TextDecoder('utf-8');
+
+function runPrepare(
+  id: number,
+  xmlText: string,
+  autoRepairStackup: boolean,
+  includeRawXml: boolean,
+  emit: (msg: BoardParseWorkerResponse) => void,
+): void {
+  const started = performance.now();
+  emit({ id, type: 'stage', stage: 'normalizing' });
+  const compat = normalizeIpc2581Compatibility(xmlText);
+  emit({ id, type: 'stage', stage: 'sanitizing-stackup' });
+  const sanitization = sanitizeIpc2581Stackup(compat.xml);
+  const stackupSanitization = summarizeStackupSanitization(sanitization);
+  const effectiveXmlText =
+    autoRepairStackup && sanitization.repaired ? sanitization.xml : compat.xml;
+  emit({
+    id,
+    type: 'prepare',
+    ...(includeRawXml ? { xmlText } : {}),
+    effectiveXmlText,
+    changed: effectiveXmlText !== xmlText,
+    drillPadsRewritten: compat.drillPadsRewritten,
+    drillNonPlated: compat.drillNonPlated,
+    stackupSanitization,
+    parseMs: performance.now() - started,
+  });
+}
+
+/**
+ * Pure message handler shared between `boardParse.worker.ts` and unit tests.
+ */
+export function handleBoardParseRequest(
+  req: BoardParseWorkerRequest,
+  emit: (msg: BoardParseWorkerResponse) => void,
+): void {
+  try {
+    if (req.type === 'prepare') {
+      runPrepare(req.id, req.xmlText, req.autoRepairStackup, false, emit);
+      return;
+    }
+    if (req.type === 'prepareBytes') {
+      emit({ id: req.id, type: 'stage', stage: 'decoding-xml' });
+      const xmlText = textDecoder.decode(req.xmlBytes);
+      runPrepare(req.id, xmlText, req.autoRepairStackup, true, emit);
+      return;
+    }
+    if (req.type === 'parseIpc') {
+      emit({ id: req.id, type: 'stage', stage: 'parsing-geometry' });
+      const ipcStackup = parseIpc2581Stackup(req.effectiveXmlText);
+      const ipcGeometry = parseIpc2581Geometry(req.effectiveXmlText);
+      emit({ id: req.id, type: 'parseIpc', ipcStackup, ipcGeometry });
+      return;
+    }
+    if (req.type === 'parseGlb') {
+      emit({ id: req.id, type: 'stage', stage: 'indexing-glb' });
+      const index = buildGeometryIndexFromGlb(req.glbBytes);
+      emit({ id: req.id, type: 'parseGlb', geometryData: exportGeometryIndexData(index) });
+      return;
+    }
+    if (req.type === 'analyzeConformance') {
+      emit({ id: req.id, type: 'stage', stage: 'analyzing-conformance' });
+      const report = analyzeIpc2581Conformance(req.xmlText);
+      emit({ id: req.id, type: 'analyzeConformance', report });
+      return;
+    }
+    if (req.type === 'buildConnectivity') {
+      emit({ id: req.id, type: 'stage', stage: 'building-connectivity' });
+      const graph = buildConnectivityMemo({
+        nets: req.nets,
+        pins: req.pins,
+        bomRows: req.bomRows,
+        ipcGeometry: req.ipcGeometry,
+        rawXml: req.rawXml,
+      });
+      emit({ id: req.id, type: 'buildConnectivity', graph });
+      return;
+    }
+    if (req.type === 'buildDiagnostics') {
+      emit({ id: req.id, type: 'stage', stage: 'building-diagnostics' });
+      const bundle = buildConversionDiagnosticBundle({
+        rawXmlText: req.rawXmlText,
+        warnings: req.warnings,
+        fileName: req.fileName,
+        boardName: req.boardName,
+        glbBytes: req.glbBytes,
+        glbLayers: req.glbLayers,
+      });
+      emit({ id: req.id, type: 'buildDiagnostics', bundle });
+    }
+  } catch (err) {
+    emit({
+      id: req.id,
+      type: 'error',
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}

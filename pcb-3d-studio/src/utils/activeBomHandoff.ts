@@ -1,3 +1,5 @@
+import { safeStorageSet } from './safeStorage';
+
 export const ACTIVE_BOM_STORAGE_KEY = 'dla-milspec-active-bom-v1';
 
 export interface ActiveProjectBomRecord {
@@ -65,12 +67,8 @@ export function saveActiveProjectBom(
     text,
     rowCount: rows.length,
   };
-  try {
-    window.localStorage.setItem(ACTIVE_BOM_STORAGE_KEY, JSON.stringify(record));
-    return true;
-  } catch {
-    return false;
-  }
+  const res = safeStorageSet(ACTIVE_BOM_STORAGE_KEY, JSON.stringify(record));
+  return res.ok;
 }
 
 export function loadActiveProjectBom(): ActiveProjectBomRecord | null {

@@ -20,6 +20,7 @@ import {
   RefreshCw,
   StickyNote,
 } from 'lucide-react';
+import { safeStorageSet } from '../../utils/safeStorage';
 import { captureBoardViews, rasterizeDeckSvgs, svgDataUrl } from './capture';
 import { buildPresentationData, type PresentationInput } from './data';
 import { AUDIENCE_PRESETS, buildDeck } from './deck';
@@ -469,18 +470,17 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
   // Persist options per board (title/date refreshed at generate time).
   useEffect(() => {
     if (!persisted.key || persisted.key !== boardKey) return;
-    try {
-      window.localStorage.setItem(
-        STORAGE_PREFIX + persisted.key,
-        JSON.stringify({
-          options: persisted.options,
-          includeCaptures: persisted.includeCaptures,
-        } satisfies PersistedOptions),
-      );
-    } catch {
-      // storage unavailable (private mode / file:// quotas) — non-fatal
+    const res = safeStorageSet(
+      STORAGE_PREFIX + persisted.key,
+      JSON.stringify({
+        options: persisted.options,
+        includeCaptures: persisted.includeCaptures,
+      } satisfies PersistedOptions),
+    );
+    if (!res.ok && res.quotaExceeded) {
+      onToast?.('Browser storage quota reached — presentation options could not be saved.');
     }
-  }, [boardKey, persisted]);
+  }, [boardKey, onToast, persisted]);
 
   const patchOptions = useCallback((patch: Partial<PresentationOptions>) => {
     setPersisted((prev) => ({ ...prev, options: { ...prev.options, ...patch } }));

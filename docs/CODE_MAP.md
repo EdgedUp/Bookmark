@@ -382,14 +382,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3900 lines)
+### pcb-3d-studio/src/App.tsx (4029 lines)
 - L306:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (73 lines)
 - L8:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (276 lines)
 - L48:AppearancePanel
-### pcb-3d-studio/src/components/BoardStatsPanel.tsx (137 lines)
-- L35:BoardStatsPanel
+### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
+- L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
 - L29:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (155 lines)
@@ -406,17 +406,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L69:TopToolbar
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (425 lines)
 - L66:WarningsDebugPanel
-### pcb-3d-studio/src/core/analysisCache.ts (94 lines)
-- L16:setCachedConnectivityMemo, L36:getCachedConnectivityMemo, L72:setCachedConformanceReport, L82:getCachedConformanceReport
+### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
+- L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:getCachedConnectivityMemo, L92:setCachedConformanceReport, L101:getCachedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
-### pcb-3d-studio/src/core/boardParse.worker.ts (173 lines)
+### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/core/boardParseHandler.ts (203 lines)
+- L137:handleBoardParseRequest
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (839 lines)
-- L133:detectVendorProfile, L203:analyzeIpc2581Conformance, L832:applyConformanceRepairs
+### pcb-3d-studio/src/core/conformance.ts (847 lines)
+- L135:detectVendorProfile, L211:analyzeIpc2581Conformance, L840:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (298 lines)
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L129:applyConformanceRepairsWithAnalyzer, L200:conformanceExportFileNames, L214:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
@@ -426,8 +428,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (377 lines)
-- L144:transformDrillPadsToHoles, L203:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (420 lines)
+- L146:transformDrillPadsToHoles, L246:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (953 lines)
 - L157:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
@@ -472,20 +474,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1373:resolveEndpoint, L1470:findPath, L1567:findAlternatePaths, L1588:formatPathReport, L1613:filterNets, L1636:neighborhood, L1679:commonNets
 - L1691:netsOnLayer, L1695:allLayers, L1702:layoutNeighborhood, L1775:serializeConnectivityJson, L1824:serializeGraphJson, L1845:serializeNetlistCsv, L1858:serializePinNetCsv
 - L1874:serializeConnectivityMarkdown, L1925:buildConnectivityMemo
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1027 lines)
-- L89:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1073 lines)
+- L91:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (518 lines)
-- L148:computeBoardDiff, L388:createSyntheticRevBXml, L498:serializeDiffReportCsv
+### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
+- L190:computeBoardDiff, L430:createSyntheticRevBXml, L540:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (326 lines)
 - L21:BoardDiffPanel
 ### pcb-3d-studio/src/plugins/diff/diff.worker.ts (49 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (488 lines)
-- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L454:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (568 lines)
+- L27:DRC_PRESETS, L89:pointToSegmentDist, L126:segmentToSegmentDist, L145:pointToPolygonEdgeDist, L161:runDrcChecks, L534:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (274 lines)
 - L25:DrcPanel
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (278 lines)
@@ -510,13 +512,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelVault.ts (2560 lines)
-- L75:DEFAULT_VAULT_TRANSFORM, L78:VAULT_MODEL_EXTENSIONS, L80:MAX_VAULT_MODEL_BYTES, L82:VAULT_IMPORT_WARN_BYTES, L84:MAX_VAULT_BUNDLE_BINARY_BYTES, L86:VAULT_BUNDLE_WARN_BYTES, L87:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-- L92:normalizeVaultKey, L95:vaultFormatFromName, L101:formatVaultBytes, L116:normalizeVaultTags, L131:vaultModelDisplayName, L136:normalizeVaultModelMeta, L153:normalizeVaultMapping
-- L167:validateVaultTransform, L182:vaultTransformToModelTransform, L200:applyVaultModelPatch, L211:patchVaultModelList, L289:validateVaultImport, L387:validateVaultModelBytes, L441:hashModelBytes
-- L452:dedupeVaultModels, L469:resolveVaultMapping, L532:filterVaultModels, L555:searchVaultModels, L560:sortVaultModels, L576:collectVaultTags, L588:filterVaultMappings
-- L602:searchVaultMappings, L605:sortVaultMappings, L626:createVaultMappingId, L664:detectVaultMappingConflicts, L697:cloneVaultMapping, L710:withVaultMappingEnabled, L713:toggleVaultMappingEnabled
-- L716:setVaultMappingsEnabled, L723:removeVaultMappings, L740:selectVaultSnapshot, L793:checkVaultHealth, L908:repairVaultSnapshot
+### pcb-3d-studio/src/plugins/models/modelVault.ts (2528 lines)
+- L60:normalizeVaultKey, L63:vaultFormatFromName, L69:formatVaultBytes, L84:normalizeVaultTags, L99:vaultModelDisplayName, L104:normalizeVaultModelMeta, L121:normalizeVaultMapping
+- L135:validateVaultTransform, L150:vaultTransformToModelTransform, L168:applyVaultModelPatch, L179:patchVaultModelList, L257:validateVaultImport, L355:validateVaultModelBytes, L409:hashModelBytes
+- L420:dedupeVaultModels, L437:resolveVaultMapping, L500:filterVaultModels, L523:searchVaultModels, L528:sortVaultModels, L544:collectVaultTags, L556:filterVaultMappings
+- L570:searchVaultMappings, L573:sortVaultMappings, L594:createVaultMappingId, L632:detectVaultMappingConflicts, L665:cloneVaultMapping, L678:withVaultMappingEnabled, L681:toggleVaultMappingEnabled
+- L684:setVaultMappingsEnabled, L691:removeVaultMappings, L708:selectVaultSnapshot, L761:checkVaultHealth, L876:repairVaultSnapshot, L947:estimateVaultStorage, L984:getVaultStorageEstimate
+- L1006:bytesToBase64, L1031:isValidBase64, L1034:base64ToBytes, L1057:base64EncodedSize, L1075:estimateVaultBundleSize
+### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
+- L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
 ### pcb-3d-studio/src/plugins/models/packageSpec.ts (1791 lines)
 - L403:parseMilPartNumber, L1169:parsePackageName, L1452:resolvePackageSpec, L1752:packageSpecKey, L1787:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1281 lines)
@@ -557,7 +561,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1044 lines)
-- L427:PresentationPanel
+- L428:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (138 lines)
 - L39:PresentationTabView
 ### pcb-3d-studio/src/plugins/presentation/types.ts (118 lines)
@@ -578,16 +582,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L186:ReviewPanel
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/search/commandIndex.ts (170 lines)
-- L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:detectDifferentialPairs, L77:buildUnifiedCommandIndex, L136:scoreCommandEntry, L155:filterAndRankCommands
+### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)
+- L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:DIFF_PAIR_PATTERNS, L47:detectDifferentialPairs, L88:buildUnifiedCommandIndex, L147:scoreCommandEntry, L166:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
 - L23:CommandPalette
 ### pcb-3d-studio/src/plugins/search/commandParser.ts (287 lines)
 - L83:SUPER_QUERY_TEMPLATES, L111:parseSuperCommand, L219:fuzzyScore, L247:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
-### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (429 lines)
-- L73:copperResistanceOhm, L86:propagationDelayPs, L160:compareNetPair, L178:detectDiffPairs, L214:analyzeSignals, L387:formatResistance, L393:serializeSignalReportCsv
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (469 lines)
+- L74:copperResistanceOhm, L87:propagationDelayPs, L134:resolveLayerDielectricEr, L161:estimateImpedanceOhm, L209:compareNetPair, L227:detectDiffPairs, L253:analyzeSignals
+- L427:formatResistance, L433:serializeSignalReportCsv
 ### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (337 lines)
 - L28:SignalPathPanel
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (436 lines)
@@ -596,11 +601,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/viewerStore.ts (411 lines)
 - L214:DEFAULT_APPEARANCE, L223:useViewerStore
-### pcb-3d-studio/src/utils/activeBomHandoff.ts (94 lines)
-- L1:ACTIVE_BOM_STORAGE_KEY, L23:escapeCsvCell, L34:serializePcbBomToCsv, L53:saveActiveProjectBom, L76:loadActiveProjectBom
+### pcb-3d-studio/src/utils/activeBomHandoff.ts (92 lines)
+- L3:ACTIVE_BOM_STORAGE_KEY, L25:escapeCsvCell, L36:serializePcbBomToCsv, L55:saveActiveProjectBom, L74:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
 - L15:formatElementCoordsMm, L35:buildEcadCoordsCsv, L81:buildNetlistJson, L114:buildNetlistCsv, L138:safeFileStem, L142:downloadDataUrl, L149:downloadTextFile
 - L159:copyToClipboard
+### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
+- L30:createManagedWorker
+### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
+- L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
 ### pcb-3d-studio/src/utils/urlState.ts (231 lines)
@@ -815,6 +824,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
+### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (132 lines, 5 cases)
+- L30: handleBoardParseRequest worker protocol
+- L31: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
+- L50: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
+- L101: analysisCache LRU behavior
+- L102: retains up to 4 boards across switches and evicts the least-recently-used ent…
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -923,6 +938,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
 - L91: produces non-zero added and removed copper pixels on layerRasters[0] for LDO-…
+### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
+- L36: safeStorageSet
+- L37: reports ok, quotaExceeded, and unavailable storage cleanly
+- L59: createManagedWorker
+- L60: routes progress/result/error and terminates cleanly on cancelAll
+- L105: drcEngine arc sampling & polygon clearance
+- L106: flags pad encroaching on another net copper pour and samples arc chords
+- L128: boardDiffEngine polygon rasterization
+- L129: detects copper pour additions between Rev A and Rev B
+- L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
+- L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
+- L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
 ### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (107 lines, 5 cases)
 - L12: exportPipeline
 - L13: converts glTF metres into board mm coordinates with Y-flip and formats strings
@@ -941,6 +968,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
+- L45: IPC-2581 20k-trace / 10-layer benchmark regression
+- L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
 ### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (133 lines, 10 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged

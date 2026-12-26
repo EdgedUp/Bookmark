@@ -299,11 +299,91 @@ export function runDrcChecks(
   }
 
   // 4. Trace-to-Trace Clearance Check per Conductor Layer via SpatialIndex R-Tree
+  // Arc segments with center/direction metadata are sampled into short chords
+  // so curved routing clearances are accurate rather than chord-approximated.
+  const expandSegment = (seg: IpcTraceSegment): IpcTraceSegment[] => {
+    if (!seg.isArc || seg.centerX === undefined || seg.centerY === undefined) return [seg];
+    const cx = seg.centerX;
+    const cy = seg.centerY;
+    const r = Math.hypot(seg.x1 - cx, seg.y1 - cy);
+    if (r <= 1e-6) return [seg];
+    const a1 = Math.atan2(seg.y1 - cy, seg.x1 - cx);
+    const a2 = Math.atan2(seg.y2 - cy, seg.x2 - cx);
+    let delta = seg.clockwise ? a1 - a2 : a2 - a1;
+    while (delta < 0) delta += Math.PI * 2;
+    while (delta > Math.PI * 2) delta -= Math.PI * 2;
+    const steps = Math.max(2, Math.min(24, Math.ceil(delta / (Math.PI / 12))));
+    const out: IpcTraceSegment[] = [];
+    let px = seg.x1;
+    let py = seg.y1;
+    for (let s = 1; s <= steps; s++) {
+      const ang = seg.clockwise ? a1 - (delta * s) / steps : a1 + (delta * s) / steps;
+      const nx = s === steps ? seg.x2 : cx + r * Math.cos(ang);
+      const ny = s === steps ? seg.y2 : cy + r * Math.sin(ang);
+      out.push({
+        ...seg,
+        x1: px,
+        y1: py,
+        x2: nx,
+        y2: ny,
+        lengthMm: Math.hypot(nx - px, ny - py),
+        isArc: false,
+      });
+      px = nx;
+      py = ny;
+    }
+    return out;
+  };
+
   const byLayer = new Map<string, IpcTraceSegment[]>();
   for (const seg of geometry.traces) {
     const list = byLayer.get(seg.layerName) ?? [];
-    list.push(seg);
+    for (const part of expandSegment(seg)) list.push(part);
     byLayer.set(seg.layerName, list);
+  }
+  // Polygon-to-pad clearance for solid copper pours (skipping cutout holes).
+  if (geometry.polygons?.length && geometry.pads.length) {
+    for (const p of geometry.polygons) {
+      if (p.isHole || !p.net || p.points.length < 3) continue;
+      let pMinX = Infinity;
+      let pMinY = Infinity;
+      let pMaxX = -Infinity;
+      let pMaxY = -Infinity;
+      for (const pt of p.points) {
+        if (pt.x < pMinX) pMinX = pt.x;
+        if (pt.y < pMinY) pMinY = pt.y;
+        if (pt.x > pMaxX) pMaxX = pt.x;
+        if (pt.y > pMaxY) pMaxY = pt.y;
+      }
+      const padTol = config.minTraceClearanceMm + 0.5;
+      for (const pad of geometry.pads) {
+        if (!pad.net || pad.net === p.net) continue;
+        if (pad.layerName && pad.layerName !== p.layerName) continue;
+        if (
+          pad.x < pMinX - padTol ||
+          pad.x > pMaxX + padTol ||
+          pad.y < pMinY - padTol ||
+          pad.y > pMaxY + padTol
+        ) {
+          continue;
+        }
+        const edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, p.points) - pad.diameterMm / 2;
+        if (edgeDist < config.minTraceClearanceMm - 1e-5) {
+          push({
+            rule: 'trace-clearance',
+            severity: edgeDist < 0 ? 'error' : 'warning',
+            message: `Pad (${pad.net}) clearance ${Math.max(0, edgeDist).toFixed(3)} mm to polygon (${p.net}) on ${p.layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
+            measuredMm: Math.max(0, edgeDist),
+            limitMm: config.minTraceClearanceMm,
+            layerName: p.layerName,
+            netName: pad.net,
+            xMm: pad.x,
+            yMm: pad.y,
+            targetIds: [`net/${pad.net}`, `net/${p.net}`],
+          });
+        }
+      }
+    }
   }
   const clearancePad = config.minTraceClearanceMm + 0.5;
   for (const [layerName, segs] of byLayer.entries()) {

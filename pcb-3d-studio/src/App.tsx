@@ -394,6 +394,10 @@ export default function App() {
   const swapTimeoutRef = useRef<number | null>(null);
   const swapActiveRef = useRef<{ match: string; startedAt: number; modelKeyPrefix?: string } | null>(null);
   const [swapStatus, setSwapStatus] = useState<{ title: string; detail: string; ok: boolean | null } | null>(null);
+  const [vaultExportConfirm, setVaultExportConfirm] = useState<{
+    snapshot: VaultSnapshot;
+    warning: string;
+  } | null>(null);
   const stepLoaderRef = useRef<FastStepLoader | null>(null);
   const [stepDetailPreset, setStepDetailPreset] = useState<StepDetailPreset>(() => loadStepDetailPreset());
   const stepDetailPresetRef = useRef<StepDetailPreset>(stepDetailPreset);
@@ -494,6 +498,15 @@ export default function App() {
             bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
             ipcGeometry: IpcBoardGeometry | null;
             rawXml: string | null;
+          }
+        | {
+            type: 'buildDiagnostics';
+            rawXmlText: string | null;
+            warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
+            fileName: string | null;
+            boardName: string | null;
+            glbBytes: ArrayBuffer | null;
+            glbLayers?: GlbLayerZRange[];
           },
       transfer: Transferable[] = [],
       onStage?: (stage: BoardParseStage) => void,
@@ -1305,7 +1318,15 @@ export default function App() {
             'indexing-glb': 'Indexing 3D geometry...',
             'analyzing-conformance': 'Analyzing conformance...',
             'building-connectivity': 'Building connectivity graph...',
+            'building-diagnostics': 'Building diagnostics bundle...',
           };
+          const LARGE_XML_WARN_BYTES = 50 * 1024 * 1024;
+          const isLargeXml = file.size > LARGE_XML_WARN_BYTES;
+          if (isLargeXml) {
+            showToast(
+              `Large IPC-2581 file (${(file.size / 1048576).toFixed(1)} MB) — skipping speculative background prewarm to save memory.`,
+            );
+          }
           const onWorkerStage = (stage: BoardParseStage) => {
             if (boardParseGenerationRef.current !== loadGen) return;
             conversionStage = stageLabel[stage];
@@ -1410,14 +1431,46 @@ export default function App() {
           const data = extractBoardData(viewer);
           const annotations = loadAnnotationsFromStorage(data.boardSha256);
           const assemblyPlaced = loadAssemblyState(data.boardSha256);
-          const conversionDiagnostics = buildConversionDiagnosticBundle({
-            rawXmlText: xmlText,
-            warnings: result.warnings,
-            fileName: file.name,
-            boardName: baseName,
-            glbBytes: result.glb,
-            glbLayers: viewerLayerZRanges(viewer),
-          });
+          const glbLayers = viewerLayerZRanges(viewer);
+          let conversionDiagnostics;
+          if (xmlText.length > 500_000) {
+            try {
+              const glbCopy = result.glb.slice(0);
+              const diagRes = await runBoardParseTask(
+                {
+                  type: 'buildDiagnostics',
+                  rawXmlText: xmlText,
+                  warnings: result.warnings,
+                  fileName: file.name,
+                  boardName: baseName,
+                  glbBytes: glbCopy,
+                  glbLayers,
+                },
+                [glbCopy],
+                onWorkerStage,
+              );
+              if (diagRes.type !== 'buildDiagnostics') throw new Error('Unexpected worker response');
+              conversionDiagnostics = diagRes.bundle;
+            } catch {
+              conversionDiagnostics = buildConversionDiagnosticBundle({
+                rawXmlText: xmlText,
+                warnings: result.warnings,
+                fileName: file.name,
+                boardName: baseName,
+                glbBytes: result.glb,
+                glbLayers,
+              });
+            }
+          } else {
+            conversionDiagnostics = buildConversionDiagnosticBundle({
+              rawXmlText: xmlText,
+              warnings: result.warnings,
+              fileName: file.name,
+              boardName: baseName,
+              glbBytes: result.glb,
+              glbLayers,
+            });
+          }
           useViewerStore.getState().setBoardLoadedData({
             boardName: baseName,
             boardSha256: data.boardSha256,
@@ -1451,39 +1504,41 @@ export default function App() {
           });
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
-          // Warm conformance & connectivity caches off-thread for instant tab switches.
-          const boardKey = data.boardSha256 || baseName || 'no-board';
-          void runBoardParseTask({ type: 'analyzeConformance', xmlText })
-            .then((res) => {
-              if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
-                setCachedConformanceReport(boardKey, xmlText, res.report);
-                setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
-              }
-            })
-            .catch(() => {});
-          if (data.nets.length > 0) {
-            void runBoardParseTask({
-              type: 'buildConnectivity',
-              nets: data.nets,
-              pins: data.pins,
-              bomRows: data.bomRows,
-              ipcGeometry,
-              rawXml: xmlText,
-            })
+          // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
+          if (!isLargeXml) {
+            const boardKey = data.boardSha256 || baseName || 'no-board';
+            void runBoardParseTask({ type: 'analyzeConformance', xmlText })
               .then((res) => {
-                if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
-                  setCachedConnectivityMemo({
-                    boardKey,
-                    nets: data.nets,
-                    pins: data.pins,
-                    bomRows: data.bomRows,
-                    ipcGeometry,
-                    rawXml: xmlText,
-                    value: res.graph,
-                  });
+                if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
+                  setCachedConformanceReport(boardKey, xmlText, res.report);
+                  setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
                 }
               })
               .catch(() => {});
+            if (data.nets.length > 0) {
+              void runBoardParseTask({
+                type: 'buildConnectivity',
+                nets: data.nets,
+                pins: data.pins,
+                bomRows: data.bomRows,
+                ipcGeometry,
+                rawXml: xmlText,
+              })
+                .then((res) => {
+                  if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
+                    setCachedConnectivityMemo({
+                      boardKey,
+                      nets: data.nets,
+                      pins: data.pins,
+                      bomRows: data.bomRows,
+                      ipcGeometry,
+                      rawXml: xmlText,
+                      value: res.graph,
+                    });
+                  }
+                })
+                .catch(() => {});
+            }
           }
         }
       } catch (err) {
@@ -3640,7 +3695,13 @@ export default function App() {
                       void flushPendingTransformSaves().then(() => {
                         const snap = vaultSnapshotRef.current;
                         const estimate = estimateVaultBundleSize(snap, { includeBinaries: true });
-                        if (estimate.requiresConfirmation && !window.confirm(estimate.warning ?? 'Embedded bundle is large. Continue?')) return;
+                        if (estimate.requiresConfirmation) {
+                          setVaultExportConfirm({
+                            snapshot: snap,
+                            warning: estimate.warning ?? 'Embedded bundle is large. Continue exporting?',
+                          });
+                          return;
+                        }
                         void exportVaultBundle(snap, { includeBinaries: true }).then((result) => {
                           downloadTextFile(result.text, 'pcb3d-model-vault-embedded.json', 'application/json');
                           showToast(`Exported vault bundle with embedded model binaries (${(result.estimate.estimatedTotalBytes / 1048576).toFixed(1)} MB). Keep it private.`);
@@ -3832,6 +3893,10 @@ export default function App() {
                     drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
                     drillPadsRewritten={drillPadsRewritten}
                     drillNonPlated={drillNonPlated}
+                    arcCount={state.ipcGeometry ? state.ipcGeometry.traces.reduce((n, t) => n + (t.isArc ? 1 : 0), 0) : 0}
+                    polygonCount={state.ipcGeometry?.polygons?.length ?? 0}
+                    stepCount={state.ipcGeometry?.steps?.length ?? 0}
+                    steps={state.ipcGeometry?.steps}
                     conversion={state.conversion}
                     glbBytes={state.glbBytes}
                     geometryIndex={state.geometryIndex}
@@ -3883,6 +3948,70 @@ export default function App() {
         <Suspense fallback={null}>
           <AboutModal open={state.aboutOpen} onClose={() => state.setAboutOpen(false)} />
         </Suspense>
+      )}
+
+      {vaultExportConfirm && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="vaultExportConfirmTitle"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setVaultExportConfirm(null);
+            } else if (e.key === 'Tab') {
+              const buttons = [...e.currentTarget.querySelectorAll('button')] as HTMLButtonElement[];
+              if (buttons.length === 2) {
+                const active = document.activeElement;
+                if (e.shiftKey && active === buttons[0]) {
+                  e.preventDefault();
+                  buttons[1].focus();
+                } else if (!e.shiftKey && active === buttons[1]) {
+                  e.preventDefault();
+                  buttons[0].focus();
+                }
+              }
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
+            <h2 id="vaultExportConfirmTitle" className="text-sm font-semibold text-slate-100">
+              Confirm Large Embedded Export
+            </h2>
+            <p className="mt-2 leading-relaxed text-slate-300">{vaultExportConfirm.warning}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                onClick={() => setVaultExportConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rounded border border-cyan-500/60 bg-cyan-600/80 px-3 py-1.5 font-medium text-white hover:bg-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                onClick={() => {
+                  const snap = vaultExportConfirm.snapshot;
+                  setVaultExportConfirm(null);
+                  void exportVaultBundle(snap, { includeBinaries: true })
+                    .then((result) => {
+                      downloadTextFile(result.text, 'pcb3d-model-vault-embedded.json', 'application/json');
+                      showToast(
+                        `Exported vault bundle with embedded model binaries (${(result.estimate.estimatedTotalBytes / 1048576).toFixed(1)} MB). Keep it private.`,
+                      );
+                    })
+                    .catch((err) =>
+                      showToast(`Embedded bundle export failed: ${err instanceof Error ? err.message : String(err)}`),
+                    );
+                }}
+              >
+                Export Anyway
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {state.toastMessage && (

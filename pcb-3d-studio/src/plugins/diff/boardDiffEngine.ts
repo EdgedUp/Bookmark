@@ -109,6 +109,41 @@ function drawThickSegment(
   }
 }
 
+function drawPolygon(
+  mask: Uint8Array,
+  size: number,
+  pts: ReadonlyArray<[number, number]>,
+  value: 0 | 1 = 1,
+): void {
+  if (pts.length < 3) return;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [, y] of pts) {
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const yStart = Math.max(0, Math.floor(minY));
+  const yEnd = Math.min(size - 1, Math.ceil(maxY));
+  for (let y = yStart; y <= yEnd; y++) {
+    const scanY = y + 0.5;
+    const xs: number[] = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[j];
+      if ((y1 > scanY) !== (y2 > scanY)) {
+        xs.push(x1 + ((scanY - y1) * (x2 - x1)) / (y2 - y1));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    const rowOff = y * size;
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xStart = Math.max(0, Math.floor(xs[k]));
+      const xEnd = Math.min(size - 1, Math.ceil(xs[k + 1]));
+      for (let x = xStart; x <= xEnd; x++) mask[rowOff + x] = value;
+    }
+  }
+}
+
 function rasterizeLayerCopper(
   geom: IpcBoardGeometry,
   layerName: string,
@@ -129,6 +164,13 @@ function rasterizeLayerCopper(
   ];
 
   const target = layerName.toLowerCase();
+  if (geom.polygons?.length) {
+    for (const poly of geom.polygons) {
+      if (poly.layerName.toLowerCase() !== target || poly.points.length < 3) continue;
+      const pts = poly.points.map((pt) => toPx(pt.x, pt.y));
+      drawPolygon(mask, size, pts, poly.isHole ? 0 : 1);
+    }
+  }
   for (const t of geom.traces) {
     if (t.layerName.toLowerCase() !== target) continue;
     const [x1, y1] = toPx(t.x1, t.y1);

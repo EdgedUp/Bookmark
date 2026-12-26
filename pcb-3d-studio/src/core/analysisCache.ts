@@ -3,15 +3,39 @@ import { buildConnectivityMemo, type ConnectivityGraph } from '../plugins/connec
 import type { IpcBoardGeometry } from './ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from './pluginTypes';
 
-let lastConnKey = '';
-let lastConnInputs: {
+const MAX_CACHE_ENTRIES = 4;
+
+interface ConnCacheEntry {
   nets: readonly NetSummary[];
   pins: readonly PinSummary[];
   bomRows: readonly BomRow[];
   ipcGeometry: IpcBoardGeometry | null;
   rawXml: string | null;
-} | null = null;
-let lastConnValue: ConnectivityGraph | null = null;
+  value: ConnectivityGraph;
+}
+
+interface ConfCacheEntry {
+  rawXml: string;
+  value: ConformanceReport;
+}
+
+const connCache = new Map<string, ConnCacheEntry>();
+const confCache = new Map<string, ConfCacheEntry>();
+
+function lruSet<V>(map: Map<string, V>, key: string, value: V): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+export function clearAnalysisCache(): void {
+  connCache.clear();
+  confCache.clear();
+}
 
 export function setCachedConnectivityMemo(params: {
   boardKey: string;
@@ -22,15 +46,14 @@ export function setCachedConnectivityMemo(params: {
   rawXml: string | null;
   value: ConnectivityGraph;
 }): void {
-  lastConnKey = params.boardKey;
-  lastConnInputs = {
+  lruSet(connCache, params.boardKey, {
     nets: params.nets,
     pins: params.pins,
     bomRows: params.bomRows,
     ipcGeometry: params.ipcGeometry,
     rawXml: params.rawXml,
-  };
-  lastConnValue = params.value;
+    value: params.value,
+  });
 }
 
 export function getCachedConnectivityMemo(params: {
@@ -42,17 +65,18 @@ export function getCachedConnectivityMemo(params: {
   rawXml: string | null;
 }): ConnectivityGraph | null {
   if (!params.nets.length) return null;
+  const entry = connCache.get(params.boardKey);
   if (
-    lastConnValue &&
-    lastConnInputs &&
-    lastConnKey === params.boardKey &&
-    lastConnInputs.nets === params.nets &&
-    lastConnInputs.pins === params.pins &&
-    lastConnInputs.bomRows === params.bomRows &&
-    lastConnInputs.ipcGeometry === params.ipcGeometry &&
-    lastConnInputs.rawXml === params.rawXml
+    entry &&
+    entry.nets === params.nets &&
+    entry.pins === params.pins &&
+    entry.bomRows === params.bomRows &&
+    entry.ipcGeometry === params.ipcGeometry &&
+    entry.rawXml === params.rawXml
   ) {
-    return lastConnValue;
+    // Refresh recency in LRU order.
+    lruSet(connCache, params.boardKey, entry);
+    return entry.value;
   }
   const value = buildConnectivityMemo({
     nets: params.nets,
@@ -65,18 +89,13 @@ export function getCachedConnectivityMemo(params: {
   return value;
 }
 
-let lastConfKey = '';
-let lastConfXml: string | null = null;
-let lastConfValue: ConformanceReport | null = null;
-
 export function setCachedConformanceReport(
   boardKey: string,
   rawXml: string | null,
   report: ConformanceReport,
 ): void {
-  lastConfKey = boardKey;
-  lastConfXml = rawXml;
-  lastConfValue = report;
+  if (!rawXml) return;
+  lruSet(confCache, boardKey, { rawXml, value: report });
 }
 
 export function getCachedConformanceReport(
@@ -84,8 +103,10 @@ export function getCachedConformanceReport(
   rawXml: string | null,
 ): ConformanceReport | null {
   if (!rawXml) return null;
-  if (lastConfValue && lastConfKey === boardKey && lastConfXml === rawXml) {
-    return lastConfValue;
+  const entry = confCache.get(boardKey);
+  if (entry && entry.rawXml === rawXml) {
+    lruSet(confCache, boardKey, entry);
+    return entry.value;
   }
   const value = analyzeIpc2581Conformance(rawXml);
   setCachedConformanceReport(boardKey, rawXml, value);

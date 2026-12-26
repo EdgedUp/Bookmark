@@ -14,6 +14,7 @@
     "test:e2e:quiet": "node --test --test-reporter=dot tests/e2e.test.js tests/e2e-workflows.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/pcb-3d-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js tests/csam-3d-e2e.test.js tests/lessons-e2e.test.js tests/lessons-e2e-sync.test.js",
     "test:ecad": "npm --prefix ecad-studio test",
     "test:pcb3d": "npm --prefix pcb-3d-studio test",
+    "bench:pcb3d": "npm --prefix pcb-3d-studio exec -- vitest run src/__tests__/ipc2581Benchmark.test.ts src/__tests__/connectivity.test.ts src/__tests__/performance.test.ts --reporter=verbose",
     "test:quiet": "npm run test:unit:quiet && npm --prefix ecad-studio test -- --reporter=dot && npm --prefix pcb-3d-studio test -- --reporter=dot",
     "build:ecad": "npm --prefix ecad-studio run build",
     "build:pcb3d": "npm --prefix pcb-3d-studio run build",

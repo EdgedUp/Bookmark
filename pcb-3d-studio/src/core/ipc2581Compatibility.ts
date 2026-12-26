@@ -43,7 +43,9 @@ import { parseIpcUnit, unitFactorMm } from './ipcUnits';
 import {
   computeIgnoredRanges as ignoredRanges,
   escapeXmlAttribute,
+  forEachXmlTag,
   isOffsetIgnored as isIgnored,
+  parseXmlAttrs,
   scanXmlAttrs,
 } from './ipcXmlScanner';
 
@@ -143,37 +145,79 @@ function unitMm(u: string | undefined, fallback: number): number {
  */
 export function transformDrillPadsToHoles(xml: string): { xml: string; count: number; plated: number; nonPlated: number } {
   const drillLayers = new Set<string>();
-  for (const m of xml.matchAll(/<Layer\b[^>]*layerFunction\s*=\s*"DRILL"[^>]*>/gi)) {
-    const name = /\bname\s*=\s*"([^"]+)"/.exec(m[0])?.[1];
-    if (name) drillLayers.add(name);
-  }
-  if (drillLayers.size === 0) return { xml, count: 0, plated: 0, nonPlated: 0 };
-  const headerUnit = unitMm(/<CadHeader\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], 1);
-  const dictUnit = unitMm(/<DictionaryStandard\b[^>]*\bunits\s*=\s*"([^"]+)"/i.exec(xml)?.[1], headerUnit);
   const primDia = new Map<string, number>();
-  for (const m of xml.matchAll(/<EntryStandard\b[^>]*\bid\s*=\s*"([^"]+)"[^>]*>\s*<Circle\b[^>]*\bdiameter\s*=\s*"([\d.eE+-]+)"/gi)) {
-    primDia.set(m[1], (parseFloat(m[2]) * dictUnit) / headerUnit);
+  let headerUnit = 1;
+  let dictUnit = 1;
+  let hasDictUnit = false;
+  let currentEntryStdId: string | null = null;
+  let inDrillFeature = false;
+  let drillFeatureStart = -1;
+  const drillFeatureRanges: Array<[number, number]> = [];
+
+  forEachXmlTag(xml, (token) => {
+    const low = token.localName.toLowerCase();
+    if (!token.isClose) {
+      if (low === 'cadheader') {
+        const a = parseXmlAttrs(token.rawAttrs);
+        headerUnit = unitMm(a.units, 1);
+        if (!hasDictUnit) dictUnit = headerUnit;
+      } else if (low === 'dictionarystandard') {
+        const a = parseXmlAttrs(token.rawAttrs);
+        if (a.units) {
+          dictUnit = unitMm(a.units, headerUnit);
+          hasDictUnit = true;
+        }
+      } else if (low === 'layer') {
+        const a = parseXmlAttrs(token.rawAttrs);
+        if ((a.layerFunction || '').toUpperCase() === 'DRILL' && a.name) {
+          drillLayers.add(a.name);
+        }
+      } else if (low === 'entrystandard') {
+        const a = parseXmlAttrs(token.rawAttrs);
+        currentEntryStdId = a.id || null;
+      } else if (low === 'circle' && currentEntryStdId) {
+        const a = parseXmlAttrs(token.rawAttrs);
+        const dia = parseFloat(a.diameter || '');
+        if (Number.isFinite(dia) && dia > 0) {
+          primDia.set(currentEntryStdId, (dia * dictUnit) / headerUnit);
+        }
+      } else if (low === 'layerfeature') {
+        const a = parseXmlAttrs(token.rawAttrs);
+        if (a.layerRef && drillLayers.has(a.layerRef) && !token.selfClosing) {
+          inDrillFeature = true;
+          drillFeatureStart = token.start;
+        }
+      }
+      if (token.selfClosing && low === 'entrystandard') {
+        currentEntryStdId = null;
+      }
+    } else if (low === 'entrystandard') {
+      currentEntryStdId = null;
+    } else if (low === 'layerfeature' && inDrillFeature && drillFeatureStart >= 0) {
+      drillFeatureRanges.push([drillFeatureStart, token.start]);
+      inDrillFeature = false;
+      drillFeatureStart = -1;
+    }
+  });
+
+  if (drillLayers.size === 0 || drillFeatureRanges.length === 0) {
+    return { xml, count: 0, plated: 0, nonPlated: 0 };
   }
+
   let count = 0;
   let plated = 0;
   let nonPlated = 0;
   let out = '';
   let cursor = 0;
-  const featureRe = /<LayerFeature\b[^>]*\blayerRef\s*=\s*"([^"]+)"[^>]*>/gi;
-  let fm: RegExpExecArray | null;
-  while ((fm = featureRe.exec(xml)) !== null) {
-    if (!drillLayers.has(fm[1])) continue;
-    const sectionStart = fm.index;
-    const sectionEnd = xml.indexOf('</LayerFeature>', sectionStart);
-    if (sectionEnd < 0) break;
+  for (const [sectionStart, sectionEnd] of drillFeatureRanges) {
     const section = xml.slice(sectionStart, sectionEnd);
     if (!section.includes('<Pad')) continue;
     const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string, offset: number, full: string) => {
-      const locXY = /<Location\b[^>]*\bx\s*=\s*"([\d.eE+-]+)"[^>]*\by\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
-      const locYX = locXY ? null : /<Location\b[^>]*\by\s*=\s*"([\d.eE+-]+)"[^>]*\bx\s*=\s*"([\d.eE+-]+)"/i.exec(inner);
-      const x = locXY ? locXY[1] : locYX?.[2];
-      const y = locXY ? locXY[2] : locYX?.[1];
-      const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*"([^"]+)"/i.exec(inner)?.[1];
+      const locXY = /<Location\b[^>]*\bx\s*=\s*(["'])([\d.eE+-]+)\1[^>]*\by\s*=\s*(["'])([\d.eE+-]+)\3/i.exec(inner);
+      const locYX = locXY ? null : /<Location\b[^>]*\by\s*=\s*(["'])([\d.eE+-]+)\1[^>]*\bx\s*=\s*(["'])([\d.eE+-]+)\3/i.exec(inner);
+      const x = locXY ? locXY[2] : locYX?.[4];
+      const y = locXY ? locXY[4] : locYX?.[2];
+      const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*(["'])([^"']+)\1/i.exec(inner)?.[2];
       const dia = prim ? primDia.get(prim) : undefined;
       if (!x || !y || !dia) return whole;
       count += 1;
@@ -181,8 +225,8 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
       // marks NPTH; .drill="via" (or unknown) stays plated.
       const setStart = full.lastIndexOf('<Set', offset);
       const setContext = setStart >= 0 ? full.slice(setStart, offset) : '';
-      const drillValue = /name\s*=\s*"\.drill"[^>]*value\s*=\s*"([^"]+)"/i.exec(setContext)?.[1]?.toLowerCase();
-      const tooling = /name\s*=\s*"\.tooling_hole"[^>]*value\s*=\s*"true"/i.test(setContext);
+      const drillValue = /name\s*=\s*(["'])\.drill\1[^>]*value\s*=\s*(["'])([^"']+)\2/i.exec(setContext)?.[3]?.toLowerCase();
+      const tooling = /name\s*=\s*(["'])\.tooling_hole\1[^>]*value\s*=\s*(["'])true\2/i.test(setContext);
       const isNonPlated = drillValue === 'non_plated' || drillValue === 'nonplated' || tooling;
       if (isNonPlated) nonPlated += 1; else plated += 1;
       // plusTol/minusTol are required by the converter reader; omitting
@@ -193,7 +237,6 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     });
     out += xml.slice(cursor, sectionStart) + replaced;
     cursor = sectionEnd;
-    featureRe.lastIndex = sectionEnd;
   }
   if (count === 0) return { xml, count: 0, plated: 0, nonPlated: 0 };
   out += xml.slice(cursor);

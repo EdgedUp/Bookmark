@@ -18,6 +18,10 @@ export interface BoardStatsPanelProps {
   drillHoleCount?: number;
   drillPadsRewritten?: number;
   drillNonPlated?: number;
+  arcCount?: number;
+  polygonCount?: number;
+  stepCount?: number;
+  steps?: ReadonlyArray<{ name: string; componentCount: number }>;
   conversion: ConvertResult | null;
   glbBytes: ArrayBuffer | null;
   geometryIndex: GeometryIndex | null;
@@ -46,6 +50,10 @@ export function BoardStatsPanel({
   drillHoleCount,
   drillPadsRewritten,
   drillNonPlated,
+  arcCount,
+  polygonCount,
+  stepCount,
+  steps,
   conversion,
   glbBytes,
   geometryIndex,
@@ -68,6 +76,9 @@ export function BoardStatsPanel({
   if (drillHoleCount !== undefined) rows.push(['Drill Holes (parsed)', drillHoleCount.toLocaleString()]);
   if (drillPadsRewritten !== undefined) rows.push(['Drill Holes (rewritten)', drillPadsRewritten.toLocaleString()]);
   if (drillNonPlated !== undefined) rows.push(['Drill Non-Plated', drillNonPlated.toLocaleString()]);
+  if (arcCount !== undefined && arcCount > 0) rows.push(['Arc Segments', arcCount.toLocaleString()]);
+  if (polygonCount !== undefined && polygonCount > 0) rows.push(['Copper Polygons', polygonCount.toLocaleString()]);
+  if (stepCount !== undefined && stepCount > 1) rows.push(['IPC Steps', String(stepCount)]);
   if (conversion) rows.push(['Drill Layers (converter)', String(conversion.stats.drills)]);
   if (sizeXMm !== null && sizeYMm !== null) {
     rows.push(['Footprint (X × Y)', `${sizeXMm.toFixed(2)} × ${sizeYMm.toFixed(2)} mm`]);
@@ -106,6 +117,22 @@ export function BoardStatsPanel({
           </div>
         ))}
       </div>
+
+      {steps && steps.length > 1 && (
+        <details className="rounded border border-slate-800 bg-slate-900/80 p-2.5" open>
+          <summary className="cursor-pointer font-semibold text-slate-300">
+            IPC Steps ({steps.length})
+          </summary>
+          <div className="mt-2 space-y-1">
+            {steps.map((step) => (
+              <div key={step.name} className="flex items-center justify-between text-[11px]">
+                <span className="truncate text-slate-400" title={step.name}>{step.name}</span>
+                <span className="font-mono text-slate-200">{step.componentCount.toLocaleString()} comp</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       {conversion && conversion.timings.length > 0 && (
         <details className="rounded border border-slate-800 bg-slate-900/80 p-2.5" open>
