@@ -250,6 +250,16 @@ describe('packageSpec resolver', () => {
     expect(squareMelf.passiveKind).toBe('melf');
     expect(squareMelf.subtype).toBe('square-melf');
     expect(resolvePackageSpec({ packageName: 'MELF_ROUND', refDes: 'D2', pinCount: 2 }).subtype).toBe('round-melf');
+    const diomelf = resolvePackageSpec({
+      packageName: 'DIOMELF4620M', partName: 'JANTXV1N6324US', refDes: 'D12', pinCount: 2,
+    });
+    expect(diomelf.family).toBe('chip');
+    expect(diomelf.passiveKind).toBe('melf');
+    expect(diomelf.subtype).toBe('square-melf');
+    expect(diomelf.bodyXmm).toBeCloseTo(4.6);
+    expect(diomelf.bodyYmm).toBeCloseTo(2.0);
+    expect(diomelf.bodyZmm).toBeCloseTo(2.0);
+    expect(resolvePackageSpec({ packageName: 'DO-213AB', refDes: 'D3', pinCount: 2 }).bodyXmm).toBeCloseTo(4.95);
     expect(resolvePackageSpec({ packageName: 'INDC3216X110N', refDes: 'L1', pinCount: 2 }).passiveKind).toBe('inductor');
   });
 

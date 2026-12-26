@@ -294,22 +294,34 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
     };
   }
 
-  const melf = /(?:DO[-_]?213AA|MELF)(?:[-_]?(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?))?/.exec(text);
+  const melf = /(?:DO[-_]?213(AA|AB)?|DIOMELF|MELF)(?:[-_]?(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)|(\d{4})(?:[MNL](?=$|[^A-Z0-9])|$|[^0-9]))?/.exec(text);
   if (melf) {
-    const bodyX = melf[1] ? Number(melf[1]) : 3.5;
-    const crossSection = melf[2] ? Number(melf[2]) : 1.6;
+    const isDo213Ab = melf[1] === 'AB';
+    const hasExplicitDims = Boolean(melf[2] && melf[3]);
+    const hasMetricCode = Boolean(melf[4]);
+    const bodyX = hasExplicitDims
+      ? Number(melf[2])
+      : hasMetricCode
+        ? Number(melf[4].slice(0, 2)) / 10
+        : isDo213Ab ? 4.95 : 3.5;
+    const crossSection = hasExplicitDims
+      ? Number(melf[3])
+      : hasMetricCode
+        ? Number(melf[4].slice(2, 4)) / 10
+        : isDo213Ab ? 2.54 : 1.6;
     const round = /CYLINDRICAL|ROUND[-_ ]?MELF|MELF[-_ ]?ROUND|DO[-_]?213[^A-Z0-9]*ROUND/.test(`${text} ${context}`);
+    const leadLen = clamp(bodyX * 0.14, 0.42, 0.72);
     return {
-      family: 'chip', code: round ? 'DO213AA' : 'SQ-MELF',
+      family: 'chip', code: round ? (isDo213Ab ? 'DO213AB' : 'DO213AA') : 'SQ-MELF',
       subtype: round ? 'round-melf' : 'square-melf', passiveKind: 'melf',
       canonicalDesignation: round ? 'round MELF diode' : 'square-MELF diode', material: 'ceramic',
       leadForm: 'chip-termination', bodyXmm: bodyX, bodyYmm: crossSection, bodyZmm: crossSection,
-      pinCount: 2, pitchMm: bodyX * 0.72, leadLengthMm: 0.45, leadWidthMm: crossSection,
-      polarized: true, confidence: 0.9, source: 'standard-table',
-      dimensionSource: melf[1] ? 'parsed-name' : 'extrapolated prior',
+      pinCount: 2, pitchMm: bodyX * 0.72, leadLengthMm: leadLen, leadWidthMm: crossSection,
+      polarized: true, confidence: 0.9, source: hasExplicitDims || hasMetricCode ? 'parsed-name' : 'standard-table',
+      dimensionSource: hasExplicitDims || hasMetricCode ? 'parsed-name' : 'extrapolated prior',
       evidence: [round
-        ? 'Explicit cylindrical/round MELF designation; round body retained'
-        : 'Hi-rel default: square-MELF flat-sided body with end terminations and cathode band'],
+        ? `Explicit cylindrical/round MELF designation (${bodyX.toFixed(2)}×${crossSection.toFixed(2)} mm); round body retained`
+        : `Hi-rel default: square-MELF (${bodyX.toFixed(2)}×${crossSection.toFixed(2)} mm) with square end caps, hermetic cylindrical body, and cathode band`],
     };
   }
   const cwr = /CWR(06|09|11|19|29)?[-_ ]?(?:CASE[-_ ]?)?([A-HX])(?=$|[^A-Z0-9])/.exec(text);
@@ -391,7 +403,7 @@ const DISCRETE_OUTLINES: Readonly<Record<string, {
   UBCN: { designation: 'UBCN hermetic ceramic-lid surface-mount', body: [3.08, 2.45, 1.57], pins: 4, material: 'ceramic', construction: 'hermetic ceramic body and lid, 4 bottom pads (pad 4 = lid/shield)' },
   U3: { designation: 'SMD-0.5 ceramic metal-sealed (U3)', body: [10.16, 7.62, 3.05], pins: 3, material: 'ceramic', construction: 'ceramic metal-sealed bottom-terminal chip carrier (CBCC1-N3 / SMD-0.5), 3 bottom pads, case connected to collector terminal' },
   UA: { designation: 'UA hermetic surface-mount', body: [3.05, 2.41, 1.14], pins: 3, material: 'ceramic', construction: 'hermetic ceramic surface-mount, bottom pads' },
-  US: { designation: 'US square-endcap surface-mount', body: [3.05, 2.41, 1.14], pins: 2, material: 'ceramic', construction: 'ceramic square-endcap diode package' },
+  US: { designation: 'US square-endcap hermetic glass MELF', body: [4.57, 2.0, 2.0], pins: 2, material: 'ceramic', construction: 'hermetic glass MELF diode with square metal end caps' },
 };
 
 /**
@@ -488,6 +500,20 @@ export function parseMilPartNumber(partName: string): PartialSpec | null {
         };
       }
       const [bodyX, bodyY, bodyZ] = outline.body;
+      if (suffix[1] === 'US') {
+        return {
+          family: 'chip', code: 'SQ-MELF', subtype: 'square-melf',
+          passiveKind: 'melf', canonicalDesignation: outline.designation,
+          construction: outline.construction, material: outline.material,
+          leadForm: 'chip-termination',
+          bodyXmm: bodyX, bodyYmm: bodyY, bodyZmm: bodyZ, pinCount: outline.pins,
+          pitchMm: bodyX * 0.72, leadLengthMm: clamp(bodyX * 0.14, 0.42, 0.72), leadWidthMm: bodyY,
+          polarized: true, confidence: 0.95, source: 'standard-table',
+          dimensionSource: 'JEDEC/MIL reference (MIL-PRF-19500 US square-MELF outline)',
+          evidence: [decode, `${suffix[1]} outline ${bodyX.toFixed(2)}×${bodyY.toFixed(2)}×${bodyZ.toFixed(2)} mm, ${outline.pins} pads`],
+          partNumberDecode: decode,
+        };
+      }
       return {
         family: 'ceramic-discrete', code: suffix[1].startsWith('U3') ? 'SMD-0.5' : suffix[1], subtype: suffix[1].startsWith('U3') ? 'SMD-0.5' : suffix[1],
         canonicalDesignation: outline.designation, construction: outline.construction,

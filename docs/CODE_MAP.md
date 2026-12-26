@@ -521,15 +521,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1006:bytesToBase64, L1031:isValidBase64, L1034:base64ToBytes, L1057:base64EncodedSize, L1075:estimateVaultBundleSize
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1791 lines)
-- L403:parseMilPartNumber, L1169:parsePackageName, L1452:resolvePackageSpec, L1752:packageSpecKey, L1787:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1817 lines)
+- L415:parseMilPartNumber, L1195:parsePackageName, L1478:resolvePackageSpec, L1778:packageSpecKey, L1813:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1281 lines)
 - L225:decodePackageDesignations, L552:pinOneQuadrant, L606:verifyPackage, L956:formatPackageVerificationText, L975:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L1003:loadPackageVerifierWaivers, L1021:savePackageVerifierWaivers
 - L1035:acknowledgePackageGroup, L1061:clearPackageGroupWaiver, L1070:findPackageWaiver, L1079:isConflictWaived, L1094:applyPackageWaiver, L1129:hasActiveConflicts, L1139:filterConflictsOnly
 - L1196:exportPackageVerificationsJson, L1211:exportPackageVerificationsCsv, L1244:exportPackageVerificationsMarkdown
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1106 lines)
-- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L936:buildFarSimplifiedPackageGeometry, L967:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L968:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L969:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
-- L1008:getProceduralCacheStats, L1013:setProceduralGeometryCacheLimits, L1021:clearProceduralCaches, L1031:getOrBuildProceduralGeometry, L1057:registerProceduralModelLoader, L1075:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1143 lines)
+- L37:resolveModelQuality, L55:classifyPackage, L402:buildProceduralPackageGeometry, L973:buildFarSimplifiedPackageGeometry, L1004:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1005:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1006:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES
+- L1045:getProceduralCacheStats, L1050:setProceduralGeometryCacheLimits, L1058:clearProceduralCaches, L1068:getOrBuildProceduralGeometry, L1094:registerProceduralModelLoader, L1112:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (607 lines)
 - L73:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -1091,7 +1091,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (440 lines, 23 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (450 lines, 23 cases)
 - L23: packageSpec resolver
 - L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L39: decodes the older combined chip body grammar
@@ -1101,20 +1101,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L106: transforms rotated component pads into package-local geometry
 - L143: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
 - L241: decodes passive subtypes and Reference & Guides priors
-- L256: uses IPC flatpack pad span for installed lead length, not unformed length
-- L286: MIL part-number verifier
-- L287: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
-- L304: decodes CAPPM tantalum dimension names instead of generic
-- L315: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
-- L333: identifies UB/UBC hermetic ceramic from JAN part number
-- L346: decodes CDR and RM cases and recognizes 5962 without inventing outline
-- L360: reports part-number/package conflicts in verification evidence
-- L368: five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015
-- L369: detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68
-- L386: forces four-sided pinSides when IPC pads cover only two sides
-- L401: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
-- L421: detects Keystone 5015 variants; generic test points stay no-model
-- L434: fiducials are no-model bare-board marks
+- L266: uses IPC flatpack pad span for installed lead length, not unformed length
+- L296: MIL part-number verifier
+- L297: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
+- L314: decodes CAPPM tantalum dimension names instead of generic
+- L325: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
+- L343: identifies UB/UBC hermetic ceramic from JAN part number
+- L356: decodes CDR and RM cases and recognizes 5962 without inventing outline
+- L370: reports part-number/package conflicts in verification evidence
+- L378: five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015
+- L379: detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68
+- L396: forces four-sided pinSides when IPC pads cover only two sides
+- L411: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
+- L431: detects Keystone 5015 variants; generic test points stay no-model
+- L444: fiducials are no-model bare-board marks
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain
@@ -1217,7 +1217,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L243: sanitizes dated filenames
 - L251: overflows gracefully: long tables and bullet lists truncate with a marker
 - L270: handles an empty deck without crashing
-### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (332 lines, 21 cases)
+### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (379 lines, 22 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
 - L41: builds valid non-empty Three.js geometry with normals resting at y >= 0
@@ -1228,17 +1228,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L124: uses actual depopulated pin positions
 - L138: renders flatpack toes at IPC pads without unformed lead overhang
 - L164: renders hi-rel LGA as column-attached CCGA and suppresses test-point models
-- L189: renders square-MELF with flat sides by default
-- L199: keeps chip terminations as thin wraps rather than solid end blocks
-- L215: MIL discrete and CWR geometry
-- L216: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
-- L230: builds narrow CWR19 tantalum with compliant terminations
-- L240: geometry sanity
-- L241: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
-- L277: five-observation geometry
-- L278: CQFP65 leads extend beyond all four body sides even with 2-sided pads
-- L294: Keystone 5015 is a raised loop with an open eye, oriented to pads
-- L322: SMD-0.5 renders ceramic body with lid above pads
+- L189: renders all 728 columns on LGA728 CCGA across high, balanced, and performance…
+- L212: renders square-MELF with flat sides by default
+- L246: keeps chip terminations as thin wraps rather than solid end blocks
+- L262: MIL discrete and CWR geometry
+- L263: builds U8C ceramic-lid and UBC hermetic bodies with bottom pads
+- L277: builds narrow CWR19 tantalum with compliant terminations
+- L287: geometry sanity
+- L288: chip/tantalum/MELF/U8C geometry is finite, bounded, non-degenerate
+- L324: five-observation geometry
+- L325: CQFP65 leads extend beyond all four body sides even with 2-sided pads
+- L341: Keystone 5015 is a raised loop with an open eye, oriented to pads
+- L369: SMD-0.5 renders ceramic body with lid above pads
 ### pcb-3d-studio/src/__tests__/review.test.ts (574 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist

@@ -450,33 +450,67 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
     const widthMm = alongX ? spec.bodyYmm : spec.bodyXmm;
     if (spec.passiveKind === 'melf' && spec.subtype !== 'round-melf') {
-      // Square-MELF: flat-sided rectangular ceramic/glass body, square end
-      // terminations, and a cathode band. This is the hi-rel default.
-      const terminationMm = clamp(spec.leadLengthMm ?? 0.45, 0.25, lengthMm * 0.3);
-      const centerLengthMm = Math.max(0.2, lengthMm - terminationMm * 1.35);
-      const body = createExtrudedBody(
-        alongX ? mm(centerLengthMm) : width * 0.96,
-        alongX ? depth * 0.96 : mm(centerLengthMm),
-        height * 0.96,
-        mm(0.035),
-        quality,
-      );
-      body.translate(0, mm(0.02), 0);
-      bodyGeos.push(body);
+      // Square-endcap hermetic glass MELF (MIL-PRF-19500 US / DIOMELF):
+      // two rounded-corner square metal flanges standing proud of a
+      // shouldered cylindrical glass body, with cathode & junction bands.
+      const capMm = clamp(spec.leadLengthMm ?? lengthMm * 0.14, 0.32, lengthMm * 0.24);
+      const barrelLenMm = Math.max(0.2, lengthMm - capMm * 1.9);
+      const capBevelMm = clamp(Math.min(widthMm, spec.bodyZmm) * 0.03, 0.02, 0.08);
+      const flangeCenterY = height / 2;
       for (const sign of [-1, 1]) {
-        const cap = alongX
-          ? new BoxGeometry(mm(terminationMm), height * 0.98, depth * 0.98)
-          : new BoxGeometry(width * 0.98, height * 0.98, mm(terminationMm));
-        if (alongX) cap.translate(sign * mm(lengthMm / 2 - terminationMm / 2), height / 2, 0);
-        else cap.translate(0, height / 2, -sign * mm(lengthMm / 2 - terminationMm / 2));
+        const cap = createExtrudedBody(mm(widthMm), height, mm(capMm), mm(capBevelMm), quality);
+        // createExtrudedBody extrudes along +Y; rotate so the square flange face
+        // sits perpendicular to the diode axis (X when alongX, Z otherwise).
+        cap.rotateX(Math.PI / 2);
+        cap.translate(0, flangeCenterY, -mm(capMm / 2));
+        if (alongX) {
+          cap.rotateY(Math.PI / 2);
+          cap.translate(sign * mm(lengthMm / 2 - capMm / 2), 0, 0);
+        } else {
+          cap.translate(0, 0, -sign * mm(lengthMm / 2 - capMm / 2));
+        }
         metalGeos.push(cap);
       }
-      const band = alongX
-        ? new BoxGeometry(mm(0.18), height * 1.005, depth * 1.005)
-        : new BoxGeometry(width * 1.005, height * 1.005, mm(0.18));
-      if (alongX) band.translate(mm(lengthMm * 0.27), height / 2, 0);
-      else band.translate(0, height / 2, -mm(lengthMm * 0.27));
-      accentGeos.push(band);
+      const radialSegs = qualitySegments(quality, 20);
+      const barrelR = mm(Math.min(widthMm, spec.bodyZmm) * 0.39);
+      const neckR = barrelR * 0.86;
+      const halfBarrel = mm(barrelLenMm / 2);
+      const shoulder = mm(Math.min(barrelLenMm * 0.14, 0.24));
+      const latheProfile: Vector2[] = [
+        new Vector2(0.00001, -halfBarrel),
+        new Vector2(neckR, -halfBarrel),
+        new Vector2(barrelR, -halfBarrel + shoulder),
+        new Vector2(barrelR, halfBarrel - shoulder),
+        new Vector2(neckR, halfBarrel),
+        new Vector2(0.00001, halfBarrel),
+      ];
+      const barrel = new LatheGeometry(latheProfile, radialSegs);
+      if (alongX) barrel.rotateZ(-Math.PI / 2);
+      else barrel.rotateX(Math.PI / 2);
+      barrel.translate(0, flangeCenterY, 0);
+      bodyGeos.push(barrel);
+
+      // Cathode polarity band near the cathode end + subtle glass-seal junction band.
+      const bandSpecs: Array<[number, number, number]> = [
+        [barrelLenMm * 0.24, Math.max(0.16, barrelLenMm * 0.08), 1.018],
+        [-barrelLenMm * 0.04, Math.max(0.14, barrelLenMm * 0.11), 1.012],
+      ];
+      for (const [offsetMm, bandWidthMm, radiusScale] of bandSpecs) {
+        const band = new CylinderGeometry(
+          barrelR * radiusScale,
+          barrelR * radiusScale,
+          mm(bandWidthMm),
+          radialSegs,
+        );
+        if (alongX) {
+          band.rotateZ(Math.PI / 2);
+          band.translate(mm(offsetMm), flangeCenterY, 0);
+        } else {
+          band.rotateX(Math.PI / 2);
+          band.translate(0, flangeCenterY, -mm(offsetMm));
+        }
+        accentGeos.push(band);
+      }
     } else if (spec.passiveKind === 'melf') {
       const radius = mm(Math.min(widthMm, spec.bodyZmm) / 2);
       const body = new CylinderGeometry(radius, radius, mm(lengthMm * 0.72), qualitySegments(quality, 20));
@@ -626,10 +660,9 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
           return generated;
         })();
     if (spec.family === 'lga') {
-      // Lands are flush pads under the substrate. For very large arrays they
-      // are hidden by the body, so cap rendered land geometry for performance
-      // while keeping the full substrate/body extent.
-      const landPoints = samplePoints(points.length > 320 ? points.filter((_, index) => index % 4 === 0) : points, quality, 320, 160);
+      // Render every LGA land across high quality and standard/large arrays
+      // (only capping extreme arrays in balanced/performance LODs).
+      const landPoints = samplePoints(points, quality, 2048, 1024);
       const landSize = mm(clamp(spec.pitchMm * 0.48, 0.18, 0.62));
       for (const point of landPoints) {
         const land = new BoxGeometry(landSize, mm(0.035), landSize);
@@ -638,14 +671,18 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       }
     } else if (spec.family === 'cga') {
       const columnRadius = mm((spec.columnDiameterMm ?? clamp(spec.pitchMm * 0.4, 0.16, 0.51)) / 2);
-      const columnPoints = samplePoints(points, quality, 512, 256);
+      // Columns are exposed 3D features visible around the perimeter; keep all
+      // columns on real-world CCGAs (e.g. 728-pin) across every quality preset
+      // while reducing cylinder radial segments in lower presets.
+      const columnPoints = samplePoints(points, quality, 2048, 1024);
+      const columnSegments = qualitySegments(quality, 7);
       for (const point of columnPoints) {
-        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), qualitySegments(quality, 7));
+        const column = new CylinderGeometry(columnRadius, columnRadius, mm(ballHeightMm), columnSegments);
         column.translate(mm(point.xMm), mm(ballHeightMm / 2), mm(-point.yMm));
         metalGeos.push(column);
       }
     } else {
-      for (const point of samplePoints(points, quality, 512, 256)) {
+      for (const point of samplePoints(points, quality, 2048, 1024)) {
         const ball = baseBall.clone();
         ball.translate(mm(point.xMm), 0, mm(-point.yMm));
         metalGeos.push(ball);

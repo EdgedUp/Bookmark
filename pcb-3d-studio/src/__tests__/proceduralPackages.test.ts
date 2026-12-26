@@ -186,6 +186,29 @@ describe('proceduralPackages', () => {
     expect(outcomes).toEqual(['testpoint']);
   });
 
+  it('renders all 728 columns on LGA728 CCGA across high, balanced, and performance presets', () => {
+    const spec = classifyPackage('LGA728CP127_27x27_3500x3500x218l84n', '58039037-006', 'U16', 728);
+    expect(spec.family).toBe('cga');
+    expect(spec.leadForm).toBe('column');
+    expect(spec.pinCount).toBe(728);
+    // Each non-indexed CylinderGeometry(r, r, h, segs) has 12 * segs vertices (side + 2 caps).
+    const cases: Array<['high' | 'balanced' | 'performance', number]> = [
+      ['high', 7],
+      ['balanced', 6],
+      ['performance', 5],
+    ];
+    for (const [quality, segments] of cases) {
+      const model = buildProceduralPackageGeometry(spec, quality);
+      // Parts order: [body, lid, metal (columns), accent].
+      const metalVerts = (model.parts[2].geometry as import('three').BufferGeometry).getAttribute('position').count;
+      expect(metalVerts).toBe(728 * 12 * segments);
+      for (const part of model.parts) {
+        (part.geometry as import('three').BufferGeometry).dispose();
+        (part.material as { dispose?: () => void }).dispose?.();
+      }
+    }
+  });
+
   it('renders square-MELF with flat sides by default', () => {
     const spec = classifyPackage('DO-213AA', '1N4148', 'D1', 2);
     expect(spec.subtype).toBe('square-melf');
@@ -194,6 +217,30 @@ describe('proceduralPackages', () => {
     expect((stats.max.z - stats.min.z) * 1000).toBeCloseTo(1.6, 1);
     expect(stats.max.y * 1000).toBeCloseTo(1.6, 1);
     expect(stats.parts).toBeGreaterThanOrEqual(3);
+
+    const us = classifyPackage('DIOMELF4620M', 'JANTXV1N6324US', 'D12', 2);
+    expect(us.family).toBe('chip');
+    expect(us.passiveKind).toBe('melf');
+    expect(us.subtype).toBe('square-melf');
+    const model = buildProceduralPackageGeometry(us);
+    expect(model.parts).toHaveLength(3); // [barrel, metal flanges, bands]
+    const barrelGeo = model.parts[0].geometry as import('three').BufferGeometry;
+    const flangeGeo = model.parts[1].geometry as import('three').BufferGeometry;
+    barrelGeo.computeBoundingBox();
+    flangeGeo.computeBoundingBox();
+    const barrelBox = barrelGeo.boundingBox!;
+    const flangeBox = flangeGeo.boundingBox!;
+    // Flanges span full 4.6 x 2.0 x 2.0 mm resting on y=0.
+    expect((flangeBox.max.x - flangeBox.min.x) * 1000).toBeCloseTo(4.6, 1);
+    expect((flangeBox.max.y - flangeBox.min.y) * 1000).toBeCloseTo(2.0, 1);
+    expect((flangeBox.max.z - flangeBox.min.z) * 1000).toBeCloseTo(2.0, 1);
+    expect(flangeBox.min.y * 1000).toBeCloseTo(0, 2);
+    // Cylindrical barrel sits clearly recessed inside the square flanges.
+    expect((barrelBox.max.y - barrelBox.min.y) * 1000).toBeLessThan(1.7);
+    for (const part of model.parts) {
+      (part.geometry as import('three').BufferGeometry).dispose();
+      (part.material as { dispose?: () => void }).dispose?.();
+    }
   });
 
   it('keeps chip terminations as thin wraps rather than solid end blocks', () => {
