@@ -213,4 +213,83 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     const clearanceViolations = report.violations.filter((v) => v.rule === 'trace-clearance');
     expect(clearanceViolations).toHaveLength(0);
   });
+
+  it('flags drill-clearance for NPTH and different-net PTH while ignoring same-net PTH', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+        { x: 30, y: 30 },
+        { x: 0, y: 30 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 30, maxY: 30 },
+      traces: [
+        { layerName: 'TOP', net: 'SIG1', x1: 5, y1: 5, x2: 25, y2: 5, widthMm: 0.2, lengthMm: 20, isArc: false },
+      ],
+      pads: [],
+      holes: [
+        // NPTH close to SIG1 trace (center dist 0.4, hole r=0.25, trace half=0.1 -> gap=0.05 < min) -> FLAGGED
+        { name: 'NPTH1', net: '', x: 8, y: 5.4, diameterMm: 0.5, padDiameterMm: 0, platingStatus: 'NONPLATED' },
+        // Different-net PTH close to SIG1 trace -> FLAGGED
+        { name: 'PTH_DIFF', net: 'GND', x: 14, y: 5.4, diameterMm: 0.5, padDiameterMm: 0.9, platingStatus: 'PLATED' },
+        // Same-net PTH touching SIG1 trace -> IGNORED
+        { name: 'PTH_SAME', net: 'SIG1', x: 20, y: 5.0, diameterMm: 0.5, padDiameterMm: 0.9, platingStatus: 'VIA' },
+      ],
+      components: [],
+      netPins: {},
+    };
+
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const drillViolations = report.violations.filter((v) => v.rule === 'drill-clearance');
+    expect(drillViolations).toHaveLength(2);
+    expect(drillViolations.some((v) => v.message.includes('NPTH drill'))).toBe(true);
+    expect(drillViolations.some((v) => v.message.includes('Via/Hole (GND)'))).toBe(true);
+    expect(drillViolations.some((v) => v.message.includes('Via/Hole (SIG1)'))).toBe(false);
+  });
+
+  it('flags hole-clearance wall spacing and thermal-relief choke heuristics', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['GND'],
+      layerSides: { GND: 'INTERNAL' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 40 },
+        { x: 0, y: 40 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 40, maxY: 40 },
+      traces: [],
+      pads: [
+        // GND pad on GND plane surrounded by 3 foreign-net drills within 1.5mm -> thermal-relief warning
+        { layerName: 'GND', net: 'GND', componentRef: 'C1', x: 20, y: 20, diameterMm: 0.8 },
+      ],
+      holes: [
+        // Too-close pair of holes (center dist 0.65, radii 0.25 + 0.25 = 0.5 -> wall gap 0.15 < 0.25)
+        { name: 'V1', net: 'A', x: 5, y: 5, diameterMm: 0.5, padDiameterMm: 0.8, platingStatus: 'VIA' },
+        { name: 'V2', net: 'B', x: 5.65, y: 5, diameterMm: 0.5, padDiameterMm: 0.8, platingStatus: 'VIA' },
+        // 3 foreign-net holes choking C1 GND pad
+        { name: 'VF1', net: 'SIG1', x: 20.8, y: 20, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA' },
+        { name: 'VF2', net: 'SIG2', x: 19.2, y: 20, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA' },
+        { name: 'VF3', net: 'SIG3', x: 20, y: 20.8, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA' },
+      ],
+      polygons: [
+        {
+          layerName: 'GND',
+          net: 'GND',
+          isHole: false,
+          points: [{ x: 1, y: 1 }, { x: 39, y: 1 }, { x: 39, y: 39 }, { x: 1, y: 39 }],
+        },
+      ],
+      components: [],
+      netPins: {},
+    };
+
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    expect(report.violations.some((v) => v.rule === 'hole-clearance')).toBe(true);
+    expect(report.violations.some((v) => v.rule === 'thermal-relief' && v.message.includes('C1'))).toBe(true);
+  });
 });

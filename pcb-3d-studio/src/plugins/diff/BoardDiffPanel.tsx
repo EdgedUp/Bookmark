@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, GitCompare, Sparkles, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardPlus, Download, GitCompare, Sparkles, Upload } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../../core/samples';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { serializeDiffReportCsv, type BoardDiffReport } from './boardDiffEngine';
@@ -15,6 +15,7 @@ export interface BoardDiffPanelProps {
   onSimulateRevB: () => void;
   onToggleHighlight3d: (on: boolean) => void;
   onFocusRefDes: (refDes: string) => void;
+  onCreateEcoFinding?: (report: BoardDiffReport) => void;
   onToast: (msg: string) => void;
 }
 
@@ -29,16 +30,29 @@ export function BoardDiffPanel({
   onSimulateRevB,
   onToggleHighlight3d,
   onFocusRefDes,
+  onCreateEcoFinding,
   onToast,
 }: BoardDiffPanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [diffIdx, setDiffIdx] = useState(0);
   const [selectedLayerIdx, setSelectedLayerIdx] = useState(0);
+  const [rasterOpacity, setRasterOpacity] = useState(1);
+  const [blinkActive, setBlinkActive] = useState(false);
+  const [blinkPhase, setBlinkPhase] = useState(true);
 
   useEffect(() => {
     setSelectedLayerIdx(0);
   }, [report]);
+
+  useEffect(() => {
+    if (!blinkActive) {
+      setBlinkPhase(true);
+      return;
+    }
+    const id = window.setInterval(() => setBlinkPhase((p) => !p), 550);
+    return () => window.clearInterval(id);
+  }, [blinkActive]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -91,6 +105,17 @@ export function BoardDiffPanel({
           </div>
           {report && (
             <div className="flex gap-1">
+              {onCreateEcoFinding && (
+                <button
+                  id="diffSendToReviewBtn"
+                  type="button"
+                  onClick={() => onCreateEcoFinding(report)}
+                  className="inline-flex items-center gap-0.5 rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200 hover:bg-cyan-900/70"
+                  title="Send changed parts and nets to Design Review"
+                >
+                  <ClipboardPlus className="h-2.5 w-2.5" /> Review
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportCsv}
@@ -226,12 +251,45 @@ export function BoardDiffPanel({
                   </button>
                 </div>
 
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <label className="flex flex-1 items-center gap-1.5 text-slate-400">
+                    <span>Opacity</span>
+                    <input
+                      id="diffRasterOpacity"
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={rasterOpacity}
+                      onChange={(e) => setRasterOpacity(Number(e.target.value))}
+                      className="flex-1 accent-cyan-500"
+                    />
+                    <span className="w-8 text-right font-mono text-slate-300">
+                      {Math.round(rasterOpacity * 100)}%
+                    </span>
+                  </label>
+                  <button
+                    id="diffBlinkBtn"
+                    type="button"
+                    aria-pressed={blinkActive}
+                    onClick={() => setBlinkActive((b) => !b)}
+                    className={`rounded border px-1.5 py-0.5 text-[9px] font-medium ${
+                      blinkActive
+                        ? 'border-amber-400 bg-amber-950/60 text-amber-200'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {blinkActive ? 'Blink: ON' : 'Blink'}
+                  </button>
+                </div>
+
                 <canvas
                   id="boardDiffCanvas"
                   ref={canvasRef}
                   data-added-pixels={activeRaster?.addedPixels ?? 0}
                   data-removed-pixels={activeRaster?.removedPixels ?? 0}
-                  className="aspect-square w-full rounded border border-slate-700 bg-slate-950"
+                  style={{ opacity: blinkPhase ? rasterOpacity : 0.12 }}
+                  className="aspect-square w-full rounded border border-slate-700 bg-slate-950 transition-opacity duration-150"
                 />
 
                 <div className="flex items-center justify-between text-[9px] text-slate-400">

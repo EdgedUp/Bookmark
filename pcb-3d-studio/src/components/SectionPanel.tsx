@@ -3,6 +3,11 @@ import type { ClippingPlaneConfig, ExplodeLayerOffset, WorldBounds } from '@boar
 import { RotateCcw, Scissors, X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
+export interface SectionSliceTarget {
+  label: string;
+  worldCenter: [number, number, number];
+}
+
 export interface SectionPanelProps {
   open: boolean;
   explodeFactor: number;
@@ -10,6 +15,8 @@ export interface SectionPanelProps {
   explodeOffsets: ExplodeLayerOffset[];
   clippingPlane: ClippingPlaneConfig | null;
   boardBounds: WorldBounds | null;
+  selectedTarget?: SectionSliceTarget | null;
+  activeDrcTarget?: SectionSliceTarget | null;
   onChangeExplode: (factor: number, animate: boolean) => void;
   onToggleExplodeAnimated: (on: boolean) => void;
   onChangeClipping: (plane: ClippingPlaneConfig | null) => void;
@@ -41,6 +48,8 @@ export function SectionPanel({
   explodeOffsets,
   clippingPlane,
   boardBounds,
+  selectedTarget = null,
+  activeDrcTarget = null,
   onChangeExplode,
   onToggleExplodeAnimated,
   onChangeClipping,
@@ -228,6 +237,45 @@ export function SectionPanel({
             onChange={(e) => setPercent(Number(e.target.value))}
             className="w-full accent-cyan-500 disabled:opacity-40"
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            id="sliceAtSelectedBtn"
+            type="button"
+            disabled={!selectedTarget}
+            onClick={() => {
+              if (!selectedTarget) return;
+              const idx = activeAxis === 'x' ? 0 : activeAxis === 'y' ? 1 : 2;
+              onChangeClipping({
+                axis: activeAxis,
+                position: selectedTarget.worldCenter[idx],
+                flip: clipFlip,
+              });
+            }}
+            className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            title={selectedTarget ? `Align slice to ${selectedTarget.label}` : 'Select a component or pin first'}
+          >
+            Slice at Selected
+          </button>
+          <button
+            id="sliceAtDrcBtn"
+            type="button"
+            disabled={!activeDrcTarget}
+            onClick={() => {
+              if (!activeDrcTarget) return;
+              const idx = activeAxis === 'x' ? 0 : activeAxis === 'y' ? 1 : 2;
+              onChangeClipping({
+                axis: activeAxis,
+                position: activeDrcTarget.worldCenter[idx],
+                flip: clipFlip,
+              });
+            }}
+            className="rounded border border-amber-700/60 bg-amber-950/40 px-1.5 py-1 text-[10px] text-amber-200 hover:bg-amber-900/60 disabled:opacity-40"
+            title={activeDrcTarget ? `Align slice to ${activeDrcTarget.label}` : 'Click a DRC violation first'}
+          >
+            Slice at Active DRC
+          </button>
         </div>
 
         <button

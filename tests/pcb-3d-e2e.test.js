@@ -260,6 +260,8 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     // 15. (#3) Section & Explode popover + cross-section clipping plane + >slice off
     await evalJs(`document.getElementById('sectionPanelBtn').click()`);
     await waitFor(`Boolean(document.getElementById('sectionPanel'))`, 5000);
+    assert.equal(await evalJs(`Boolean(document.getElementById('inspectorResizeHandle'))`), true, 'missing #inspectorResizeHandle');
+    assert.equal(await evalJs(`Boolean(document.getElementById('sliceAtSelectedBtn'))`), true, 'missing #sliceAtSelectedBtn');
     await evalJs(`document.getElementById('clipPlaneToggle').click()`);
     await evalJs(`document.querySelector('[data-clip-axis="x"]').click()`);
     await evalJs(`(() => {
@@ -394,6 +396,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-net-detail"]'))`, 10000);
     await evalJs(`document.querySelector('[data-testid="connectivity-tab-graph"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-graph"] svg, [data-testid="connectivity-graph"]'))`, 10000);
+    assert.equal(await evalJs(`Boolean(document.querySelector('[data-testid="connectivity-tab-power"]'))`), true, 'missing connectivity-tab-power');
     await evalJs(`document.querySelector('[data-testid="connectivity-tab-path"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-from"]'))`, 10000);
     const pathResult = await evalJs(`(() => {
@@ -446,6 +449,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       assert.ok(presInfo.exportKinds.includes(kind), `Expected presentation export button ${kind}`);
     }
     assert.equal(presInfo.captureChecked, true);
+    assert.equal(await evalJs(`(() => { const d = document.getElementById('presentationCustomizeDetails'); return Boolean(d) && d.open === false; })()`), true, 'expected #presentationCustomizeDetails collapsed by default');
     // Explicit Generate refreshes the preview (with 3D captures enabled)
     await evalJs(`document.getElementById('presentationGenerateBtn').click()`);
     await waitFor(`!document.getElementById('presentationGenerateBtn').disabled && Boolean(document.querySelector('[data-testid="presentation-slide"]'))`, 60000);
@@ -504,6 +508,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     const drcText = await evalJs(`document.getElementById('drcSummary').textContent`);
     assert.match(drcText, /Checked\s+[1-9]\d*\s+traces/);
     assert.match(drcText, /[1-9]\d*\s+holes/);
+    assert.equal(await evalJs(`Boolean(document.getElementById('drcAutoIsolateToggle'))`), true, 'missing #drcAutoIsolateToggle');
 
     // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
     await openTab('diff');
@@ -520,6 +525,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     })()`);
     assert.ok(diffInfo.added > 0 && diffInfo.removed > 0, `Expected non-zero added/removed diff pixels, got ${JSON.stringify(diffInfo)}`);
     assert.match(diffInfo.text, /TP_REVB/);
+    assert.equal(await evalJs(`Boolean(document.getElementById('diffRasterOpacity')) && Boolean(document.getElementById('diffBlinkBtn')) && Boolean(document.getElementById('diffSendToReviewBtn'))`), true, 'missing diff overlay/review controls');
     await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);
     await waitFor(`document.getElementById('diffHighlight3dBtn').getAttribute('aria-pressed') === 'true'`, 5000);
     await evalJs(`document.getElementById('diffHighlight3dBtn').click()`);

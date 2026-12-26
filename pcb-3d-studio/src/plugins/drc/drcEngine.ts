@@ -8,6 +8,9 @@ export type DrcPresetId = 'standard' | 'advanced' | 'aerospace';
 export type DrcRuleId =
   | 'annular-ring'
   | 'trace-clearance'
+  | 'drill-clearance'
+  | 'hole-clearance'
+  | 'thermal-relief'
   | 'edge-clearance'
   | 'trace-width'
   | 'component-overlap'
@@ -21,6 +24,7 @@ export interface DrcRuleConfig {
   minEdgeClearanceMm: number;
   minTraceWidthMm: number;
   minComponentClearanceMm: number;
+  minHoleToHoleMm?: number;
   maxViolations: number;
 }
 
@@ -33,6 +37,7 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minEdgeClearanceMm: 0.3,
       minTraceWidthMm: 0.15,
       minComponentClearanceMm: 0.1,
+      minHoleToHoleMm: 0.25,
       maxViolations: 250,
     },
   },
@@ -44,6 +49,7 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minEdgeClearanceMm: 0.2,
       minTraceWidthMm: 0.1,
       minComponentClearanceMm: 0.05,
+      minHoleToHoleMm: 0.2,
       maxViolations: 250,
     },
   },
@@ -55,6 +61,7 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minEdgeClearanceMm: 0.5,
       minTraceWidthMm: 0.18,
       minComponentClearanceMm: 0.25,
+      minHoleToHoleMm: 0.35,
       maxViolations: 250,
     },
   },
@@ -484,6 +491,164 @@ export function runDrcChecks(
             xMm: (sa.x1 + sb.x1) / 2,
             yMm: (sa.y1 + sb.y1) / 2,
             targetIds: [`net/${sa.net}`, `net/${sb.net}`],
+          });
+        }
+      }
+    }
+
+    // Drill / via hole-to-copper trace clearance on this layer (NPTH checked against all nets)
+    if (geometry.holes.length > 0 && indexed.length > 0) {
+      for (const h of geometry.holes) {
+        const holeRadius = h.diameterMm / 2;
+        if (holeRadius <= 0) continue;
+        const candidates = tree.search({
+          minX: h.x - holeRadius - clearancePad,
+          minY: h.y - holeRadius - clearancePad,
+          maxX: h.x + holeRadius + clearancePad,
+          maxY: h.y + holeRadius + clearancePad,
+        });
+        const isNonPlated = !h.net || h.platingStatus === 'NONPLATED';
+        for (const cand of candidates) {
+          const seg = cand.item.seg;
+          if (!isNonPlated && h.net && seg.net && h.net === seg.net) continue;
+          const gap =
+            pointToSegmentDist(h.x, h.y, seg.x1, seg.y1, seg.x2, seg.y2) -
+            holeRadius -
+            seg.widthMm / 2;
+          if (gap < config.minTraceClearanceMm - 1e-5) {
+            push({
+              rule: 'drill-clearance',
+              severity: gap < config.minTraceClearanceMm * 0.5 ? 'error' : 'warning',
+              message: `${h.net ? `Via/Hole (${h.net})` : 'NPTH drill'} clearance ${Math.max(0, gap).toFixed(3)} mm to ${seg.net || 'copper'} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
+              measuredMm: Math.max(0, gap),
+              limitMm: config.minTraceClearanceMm,
+              layerName,
+              netName: seg.net || h.net || undefined,
+              xMm: h.x,
+              yMm: h.y,
+              targetIds: [
+                seg.net ? `net/${seg.net}` : '',
+                h.net ? `net/${h.net}` : '',
+              ].filter(Boolean),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 4b. Via-to-via / hole-to-hole wall spacing check (prevents drill breakout during fabrication)
+  const minHoleToHoleMm = config.minHoleToHoleMm ?? 0.25;
+  if (geometry.holes.length > 1 && minHoleToHoleMm > 0) {
+    const holeEntries = geometry.holes
+      .map((h, idx) => ({ h, idx, r: Math.max(0, h.diameterMm / 2) }))
+      .filter((e) => e.r > 0)
+      .map(({ h, idx, r }) => ({
+        minX: h.x - r,
+        minY: h.y - r,
+        maxX: h.x + r,
+        maxY: h.y + r,
+        item: { h, idx, r },
+      }));
+    const holeTree = SpatialIndex.bulkLoad(holeEntries);
+    for (let i = 0; i < holeEntries.length; i++) {
+      const a = holeEntries[i];
+      const candidates = holeTree.search({
+        minX: a.minX - minHoleToHoleMm,
+        minY: a.minY - minHoleToHoleMm,
+        maxX: a.maxX + minHoleToHoleMm,
+        maxY: a.maxY + minHoleToHoleMm,
+      });
+      for (const b of candidates) {
+        if (b.item.idx <= a.item.idx) continue;
+        const centerDist = Math.hypot(b.item.h.x - a.item.h.x, b.item.h.y - a.item.h.y);
+        const wallGap = centerDist - a.item.r - b.item.r;
+        if (wallGap < minHoleToHoleMm - 1e-5) {
+          push({
+            rule: 'hole-clearance',
+            severity: wallGap < minHoleToHoleMm * 0.5 ? 'error' : 'warning',
+            message: `Hole-to-hole wall spacing ${Math.max(0, wallGap).toFixed(3)} mm between ${a.item.h.name || a.item.h.net || 'drill'} and ${b.item.h.name || b.item.h.net || 'drill'} < ${minHoleToHoleMm.toFixed(3)} mm`,
+            measuredMm: Math.max(0, wallGap),
+            limitMm: minHoleToHoleMm,
+            netName: a.item.h.net || b.item.h.net || undefined,
+            xMm: (a.item.h.x + b.item.h.x) / 2,
+            yMm: (a.item.h.y + b.item.h.y) / 2,
+            targetIds: [
+              a.item.h.net ? `net/${a.item.h.net}` : '',
+              b.item.h.net ? `net/${b.item.h.net}` : '',
+            ].filter(Boolean),
+          });
+        }
+      }
+    }
+  }
+
+  // 4c. Thermal-relief / starved-pad heuristic on power & ground planes
+  if (geometry.polygons?.length && geometry.pads.length > 0 && geometry.holes.length >= 3) {
+    const planeSolidsByLayer = new Map<string, Array<{ net: string; points: { x: number; y: number }[]; minX: number; minY: number; maxX: number; maxY: number }>>();
+    for (const p of geometry.polygons) {
+      if (p.isHole || !p.net || p.points.length < 3) continue;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const pt of p.points) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      if ((maxX - minX) * (maxY - minY) < 25) continue;
+      const arr = planeSolidsByLayer.get(p.layerName) ?? [];
+      arr.push({ net: p.net, points: p.points, minX, minY, maxX, maxY });
+      planeSolidsByLayer.set(p.layerName, arr);
+    }
+    if (planeSolidsByLayer.size > 0) {
+      const foreignHoleIndex = SpatialIndex.bulkLoad(
+        geometry.holes
+          .filter((h) => h.diameterMm > 0)
+          .map((h) => ({
+            minX: h.x - h.diameterMm / 2,
+            minY: h.y - h.diameterMm / 2,
+            maxX: h.x + h.diameterMm / 2,
+            maxY: h.y + h.diameterMm / 2,
+            item: h,
+          })),
+      );
+      for (const pad of geometry.pads) {
+        if (!pad.net || !pad.componentRef) continue;
+        const planes = planeSolidsByLayer.get(pad.layerName);
+        if (!planes?.length) continue;
+        const matchPlane = planes.find(
+          (pl) =>
+            pl.net === pad.net &&
+            pad.x >= pl.minX &&
+            pad.x <= pl.maxX &&
+            pad.y >= pl.minY &&
+            pad.y <= pl.maxY &&
+            pointInPolygon(pad.x, pad.y, pl.points),
+        );
+        if (!matchPlane) continue;
+        const radius = Math.max(1.0, pad.diameterMm * 1.5);
+        const nearby = foreignHoleIndex.search({
+          minX: pad.x - radius,
+          minY: pad.y - radius,
+          maxX: pad.x + radius,
+          maxY: pad.y + radius,
+        });
+        let foreignCount = 0;
+        for (const n of nearby) {
+          if (n.item.net === pad.net) continue;
+          if (Math.hypot(n.item.x - pad.x, n.item.y - pad.y) <= radius) foreignCount++;
+        }
+        if (foreignCount >= 3) {
+          push({
+            rule: 'thermal-relief',
+            severity: 'warning',
+            message: `Potential starved thermal relief on ${pad.componentRef} (${pad.net}) on ${pad.layerName}: ${foreignCount} foreign drills within ${radius.toFixed(2)} mm`,
+            measuredMm: radius,
+            layerName: pad.layerName,
+            netName: pad.net,
+            xMm: pad.x,
+            yMm: pad.y,
+            targetIds: [`net/${pad.net}`, `cmp/${pad.componentRef}`],
           });
         }
       }

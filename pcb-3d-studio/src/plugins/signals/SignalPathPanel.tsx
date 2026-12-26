@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Activity, ChevronDown, ChevronRight, Download, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, AlertTriangle, ChevronDown, ChevronRight, ClipboardPlus, Download, MapPin, Search } from 'lucide-react';
 import type { GeometryIndex } from '../../core/geometryIndex';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
@@ -9,8 +9,12 @@ import {
   analyzeSignals,
   compareNetPair,
   formatResistance,
+  serializePlaneCrossingsCsv,
   serializeSignalReportCsv,
+  type PlaneSplitCrossing,
+  type SignalAnalysisResult,
 } from './signalAnalyzer';
+import type { SignalsWorkerResponse } from './signals.worker';
 
 export interface SignalPathPanelProps {
   boardName: string;
@@ -20,10 +24,26 @@ export interface SignalPathPanelProps {
   pins: PinSummary[];
   geometryIndex: GeometryIndex | null;
   onHighlightAndFocusNet: (netId: string, netName: string) => void;
+  onFocusCrossing?: (netId: string, netName: string, xMm: number, yMm: number, refPlaneLayer: string) => void;
+  onCrossingsChange?: (crossings: PlaneSplitCrossing[]) => void;
+  showCrossingPins?: boolean;
+  onToggleCrossingPins?: (on: boolean) => void;
+  onCreateCrossingFinding?: (crossing: PlaneSplitCrossing) => void;
+  onIsolateLayer?: (layerName: string) => void;
+  onSliceAtCrossing?: (crossing: PlaneSplitCrossing) => void;
   onToast: (msg: string) => void;
 }
 
 type SortKey = 'length' | 'resistance' | 'delay' | 'vias' | 'name';
+
+const EMPTY_RESULT: SignalAnalysisResult = {
+  nets: [],
+  diffPairs: [],
+  planeCrossings: [],
+  totalTraceLengthMm: 0,
+  totalVias: 0,
+  isEstimated: false,
+};
 
 export function SignalPathPanel({
   boardName,
@@ -33,6 +53,13 @@ export function SignalPathPanel({
   pins,
   geometryIndex,
   onHighlightAndFocusNet,
+  onFocusCrossing,
+  onCrossingsChange,
+  showCrossingPins = false,
+  onToggleCrossingPins,
+  onCreateCrossingFinding,
+  onIsolateLayer,
+  onSliceAtCrossing,
   onToast,
 }: SignalPathPanelProps) {
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
@@ -43,16 +70,64 @@ export function SignalPathPanel({
   const [expandedNetId, setExpandedNetId] = useState<string | null>(null);
   const [pairA, setPairA] = useState('');
   const [pairB, setPairB] = useState('');
+  const [activeCrossingIdx, setActiveCrossingIdx] = useState<number>(-1);
+  const [result, setResult] = useState<SignalAnalysisResult>(EMPTY_RESULT);
+  const workerRef = useRef<Worker | null>(null);
+  const reqIdRef = useRef(0);
 
-  const result = useMemo(
-    () =>
-      analyzeSignals(ipcGeometry, ipcStackup, nets, pins, geometryIndex, {
-        defaultCopperOz,
-        defaultEr,
-        temperatureC,
-      }),
-    [defaultCopperOz, defaultEr, geometryIndex, ipcGeometry, ipcStackup, nets, pins, temperatureC],
-  );
+  useEffect(() => {
+    onCrossingsChange?.(result.planeCrossings);
+  }, [onCrossingsChange, result.planeCrossings]);
+
+  useEffect(() => {
+    const options = { defaultCopperOz, defaultEr, temperatureC };
+    const hasTraces = Boolean(ipcGeometry && ipcGeometry.traces.length > 0);
+    if (!hasTraces) {
+      setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, geometryIndex, options));
+      return;
+    }
+    const reqId = ++reqIdRef.current;
+    const runSyncFallback = () => {
+      if (reqIdRef.current !== reqId) return;
+      setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, null, options));
+    };
+    try {
+      if (!workerRef.current) {
+        workerRef.current = new Worker(new URL('./signals.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+      }
+      const w = workerRef.current;
+      const onMessage = (ev: MessageEvent<SignalsWorkerResponse>) => {
+        if (ev.data.id !== reqId) return;
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+        if (ev.data.result) setResult(ev.data.result);
+        else runSyncFallback();
+      };
+      const onError = () => {
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+        runSyncFallback();
+      };
+      w.addEventListener('message', onMessage);
+      w.addEventListener('error', onError);
+      w.postMessage({ id: reqId, ipcGeometry, ipcStackup, nets, pins, options });
+      return () => {
+        w.removeEventListener('message', onMessage);
+        w.removeEventListener('error', onError);
+      };
+    } catch {
+      runSyncFallback();
+    }
+  }, [defaultCopperOz, defaultEr, geometryIndex, ipcGeometry, ipcStackup, nets, pins, temperatureC]);
+
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, []);
 
   const filteredNets = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -90,8 +165,50 @@ export function SignalPathPanel({
     onToast(`Exported ${stem}-signals.csv (${result.nets.length} nets)`);
   };
 
+  const handleExportCrossingsCsv = () => {
+    const stem = safeFileStem(boardName);
+    downloadTextFile(serializePlaneCrossingsCsv(result.planeCrossings), `${stem}-plane-crossings.csv`, 'text/csv;charset=utf-8');
+    onToast(`Exported ${stem}-plane-crossings.csv (${result.planeCrossings.length} crossings)`);
+  };
+
+  const handleExportCrossingsJson = () => {
+    const stem = safeFileStem(boardName);
+    downloadTextFile(JSON.stringify(result.planeCrossings, null, 2), `${stem}-plane-crossings.json`, 'application/json;charset=utf-8');
+    onToast(`Exported ${stem}-plane-crossings.json`);
+  };
+
+  const handlePanelKeyDown = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
+    const list = result.planeCrossings;
+    if (list.length === 0) return;
+    const key = e.key.toLowerCase();
+    if (key === 'j' || key === 'k') {
+      e.preventDefault();
+      const next =
+        activeCrossingIdx < 0
+          ? 0
+          : (activeCrossingIdx + (key === 'j' ? 1 : -1) + list.length) % list.length;
+      setActiveCrossingIdx(next);
+      const c = list[next];
+      onFocusCrossing?.(c.netId, c.netName, c.xMm, c.yMm, c.refPlaneLayer);
+    } else if (key === 'l' && onIsolateLayer && activeCrossingIdx >= 0 && list[activeCrossingIdx]) {
+      e.preventDefault();
+      onIsolateLayer(list[activeCrossingIdx].refPlaneLayer);
+    } else if (key === 's' && onSliceAtCrossing && activeCrossingIdx >= 0 && list[activeCrossingIdx]) {
+      e.preventDefault();
+      onSliceAtCrossing(list[activeCrossingIdx]);
+    }
+  };
+
   return (
-    <div id="signalPathPanel" className="flex h-full flex-col overflow-hidden text-xs">
+    <div
+      id="signalPathPanel"
+      tabIndex={0}
+      onKeyDown={handlePanelKeyDown}
+      aria-label="Signal path and trace length. Press J or K to step crossings, L to isolate ref plane, S to slice."
+      className="flex h-full flex-col overflow-hidden text-xs focus:outline-none"
+    >
       {/* Header & physics controls */}
       <div className="space-y-2 border-b border-slate-800 p-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -154,18 +271,24 @@ export function SignalPathPanel({
           </label>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
-          <div className="rounded bg-slate-900/80 px-1.5 py-1">
-            <div className="text-[9px] text-slate-400">Total Length</div>
+        <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+          <div className="rounded bg-slate-900/80 px-1 py-1">
+            <div className="text-[9px] text-slate-400">Length</div>
             <div className="text-slate-100">{result.totalTraceLengthMm.toFixed(1)} mm</div>
           </div>
-          <div className="rounded bg-slate-900/80 px-1.5 py-1">
+          <div className="rounded bg-slate-900/80 px-1 py-1">
             <div className="text-[9px] text-slate-400">Vias</div>
             <div className="text-slate-100">{result.totalVias}</div>
           </div>
-          <div className="rounded bg-slate-900/80 px-1.5 py-1">
+          <div className="rounded bg-slate-900/80 px-1 py-1">
             <div className="text-[9px] text-slate-400">Diff Pairs</div>
             <div className="text-cyan-300">{result.diffPairs.length}</div>
+          </div>
+          <div className="rounded bg-slate-900/80 px-1 py-1">
+            <div className="text-[9px] text-slate-400">Plane Splits</div>
+            <div className={result.planeCrossings.length > 0 ? 'text-amber-300' : 'text-emerald-300'}>
+              {result.planeCrossings.length}
+            </div>
           </div>
         </div>
 
@@ -217,6 +340,94 @@ export function SignalPathPanel({
               </div>
             ))}
           </div>
+        )}
+
+        {result.planeCrossings.length > 0 && (
+          <details className="rounded border border-amber-600/40 bg-amber-950/15 p-2" open>
+            <summary className="flex cursor-pointer items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+              <span className="inline-flex items-center gap-1">
+                <AlertTriangle className="h-3 w-3" /> Ref-Plane Split / Void Crossings ({result.planeCrossings.length})
+              </span>
+            </summary>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              {onToggleCrossingPins && (
+                <button
+                  id="signalCrossingPinsToggleBtn"
+                  type="button"
+                  aria-pressed={showCrossingPins}
+                  onClick={() => onToggleCrossingPins(!showCrossingPins)}
+                  className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[9px] font-medium ${
+                    showCrossingPins
+                      ? 'border-amber-400 bg-amber-950/70 text-amber-200'
+                      : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  <MapPin className="h-2.5 w-2.5" /> {showCrossingPins ? 'Pins: ON' : '3D Pins'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleExportCrossingsCsv}
+                className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+              >
+                <Download className="h-2.5 w-2.5" /> CSV
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCrossingsJson}
+                className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+              >
+                <Download className="h-2.5 w-2.5" /> JSON
+              </button>
+              <span className="ml-auto font-mono text-[9px] text-slate-500">J/K · L · S</span>
+            </div>
+            <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto">
+              {result.planeCrossings.slice(0, 40).map((c, idx) => (
+                <div
+                  key={`${c.netId}-${c.signalLayer}-${c.refPlaneLayer}-${idx}`}
+                  className={`flex items-center gap-1 rounded border bg-slate-950/60 px-2 py-1 text-[10px] ${
+                    idx === activeCrossingIdx ? 'border-cyan-400 ring-1 ring-cyan-400/50' : 'border-amber-800/40'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCrossingIdx(idx);
+                      onFocusCrossing?.(c.netId, c.netName, c.xMm, c.yMm, c.refPlaneLayer);
+                    }}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-1.5 text-left hover:text-amber-200"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        {c.isDiffPair && (
+                          <span className="rounded bg-cyan-900/70 px-1 text-[9px] font-semibold text-cyan-200">
+                            DIFF
+                          </span>
+                        )}
+                        <span className="truncate font-mono font-semibold text-slate-100">{c.netName}</span>
+                      </div>
+                      <div className="font-mono text-[9px] text-slate-400">
+                        {c.signalLayer} → {c.refPlaneLayer} ({c.xMm.toFixed(1)}, {c.yMm.toFixed(1)} mm)
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded bg-amber-900/60 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-200">
+                      {c.reason === 'cutout-void' ? 'Void' : 'Split'}
+                    </span>
+                  </button>
+                  {onCreateCrossingFinding && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateCrossingFinding(c)}
+                      title="Draft Design Review finding"
+                      className="shrink-0 rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200 hover:bg-cyan-900/70"
+                    >
+                      <ClipboardPlus className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </details>
         )}
 
         {/* Manual comparator */}

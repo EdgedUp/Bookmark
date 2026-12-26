@@ -75,6 +75,32 @@ const TOOL_ICONS: Record<PluginTabId, typeof Table2> = {
   performance: Gauge,
 };
 
+const DRAWER_WIDTH_KEY = 'dla-pcb3d-drawer-width-v1';
+const DEFAULT_DRAWER_WIDTH = 392;
+const MIN_DRAWER_WIDTH = 320;
+const MAX_DRAWER_WIDTH = 640;
+
+function clampDrawerWidth(w: number): number {
+  return Math.max(MIN_DRAWER_WIDTH, Math.min(MAX_DRAWER_WIDTH, Math.round(w)));
+}
+
+function loadDrawerWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(DRAWER_WIDTH_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return clampDrawerWidth(parsed);
+    }
+  } catch { /* file:// or private browsing */ }
+  return DEFAULT_DRAWER_WIDTH;
+}
+
+function saveDrawerWidth(w: number): void {
+  try {
+    window.localStorage.setItem(DRAWER_WIDTH_KEY, String(clampDrawerWidth(w)));
+  } catch { /* file:// or private browsing */ }
+}
+
 function formatBadgeCount(n: number): string {
   return n > 99 ? '99+' : String(n);
 }
@@ -88,6 +114,9 @@ export function WorkspaceInspector({
   children,
 }: WorkspaceInspectorProps) {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
+  const [drawerWidth, setDrawerWidth] = useState<number>(loadDrawerWidth);
+  const drawerWidthRef = useRef<number>(drawerWidth);
+  drawerWidthRef.current = drawerWidth;
   const popoverRef = useRef<HTMLDivElement>(null);
   const allToolsBtnRef = useRef<HTMLButtonElement>(null);
   const lastTabByWorkspaceRef = useRef<Partial<Record<WorkspaceId, PluginTabId>>>({});
@@ -184,6 +213,23 @@ export function WorkspaceInspector({
     return null;
   };
 
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = drawerWidthRef.current;
+    const onMove = (ev: PointerEvent) => {
+      const next = clampDrawerWidth(startWidth + (startX - ev.clientX));
+      setDrawerWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      saveDrawerWidth(drawerWidthRef.current);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const topWorkspaces = WORKSPACES.filter((w) => w.position === 'top');
   const bottomWorkspaces = WORKSPACES.filter((w) => w.position === 'bottom');
 
@@ -193,8 +239,39 @@ export function WorkspaceInspector({
       {sidebarOpen && (
         <aside
           aria-label={`${activeWorkspace.label} inspector panel`}
-          className="relative flex w-[392px] max-w-[44vw] shrink-0 flex-col border-l border-slate-800 bg-slate-950"
+          style={{ width: `${drawerWidth}px` }}
+          className="relative flex max-w-[calc(100vw-60px)] shrink-0 flex-col border-l border-slate-800 bg-slate-950 sm:max-w-[58vw]"
         >
+          <div
+            id="inspectorResizeHandle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize inspector drawer"
+            aria-valuemin={MIN_DRAWER_WIDTH}
+            aria-valuemax={MAX_DRAWER_WIDTH}
+            aria-valuenow={drawerWidth}
+            tabIndex={0}
+            onPointerDown={handleResizePointerDown}
+            onDoubleClick={() => {
+              setDrawerWidth(DEFAULT_DRAWER_WIDTH);
+              saveDrawerWidth(DEFAULT_DRAWER_WIDTH);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const next = clampDrawerWidth(drawerWidth + 24);
+                setDrawerWidth(next);
+                saveDrawerWidth(next);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                const next = clampDrawerWidth(drawerWidth - 24);
+                setDrawerWidth(next);
+                saveDrawerWidth(next);
+              }
+            }}
+            title="Drag to resize drawer (double-click to reset)"
+            className="absolute -left-1 bottom-0 top-0 z-30 w-2 cursor-col-resize hover:bg-cyan-500/40 focus:bg-cyan-500/60 focus:outline-none transition-colors"
+          />
           {/* Drawer Header */}
           <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
             <div className="min-w-0 flex-1">

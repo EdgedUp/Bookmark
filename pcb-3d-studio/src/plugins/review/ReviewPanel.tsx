@@ -602,6 +602,27 @@ export function ReviewPanel(props: ReviewPanelProps) {
             </div>
           </div>
 
+          <div id="reviewQuickActions" className={cardCls}>
+            <span className="font-semibold text-slate-100">Quick actions</span>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className={btnCls} onClick={() => setTab('checklist')}>
+                <ListChecks className="h-3 w-3" /> Checklist
+              </button>
+              <button type="button" className={btnCls} onClick={() => setTab('findings')}>
+                <Plus className="h-3 w-3" /> New Finding
+              </button>
+              <button type="button" className={btnCls} onClick={() => setTab('auto')}>
+                <Inbox className="h-3 w-3" /> Auto-Queue ({pendingAuto.length})
+              </button>
+              <button type="button" className={btnCls} onClick={() => setTab('approvals')}>
+                <ShieldCheck className="h-3 w-3" /> Approvals
+              </button>
+              <button type="button" className={btnCls} onClick={() => setTab('export')}>
+                <Download className="h-3 w-3" /> Export
+              </button>
+            </div>
+          </div>
+
           <div className={cardCls}>
             <span className="font-semibold text-slate-100">Session metadata</span>
             <div className="grid grid-cols-2 gap-2">

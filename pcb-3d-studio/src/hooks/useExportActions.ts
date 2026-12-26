@@ -9,6 +9,7 @@ import {
   buildEcadCoordsCsv,
   buildNetlistCsv,
   buildNetlistJson,
+  copyToClipboard,
   downloadDataUrl,
   downloadTextFile,
   safeFileStem,
@@ -145,7 +146,6 @@ export function useExportActions({
   const handleShareView = useCallback(async () => {
     const s = useViewerStore.getState();
     const viewer = viewerRef.current;
-    const { copyToClipboard } = await import('../utils/exportPipeline');
     const hiddenLayerIds: string[] = [];
     const visibleLayerIds: string[] = [];
     for (const l of s.layers) {

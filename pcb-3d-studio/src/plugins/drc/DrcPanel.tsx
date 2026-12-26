@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, MapPin, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Layers, MapPin, Play, ShieldCheck } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   DRC_PRESETS,
@@ -22,6 +22,11 @@ export interface DrcPanelProps {
   onCreateFinding?: (v: DrcViolation) => void;
   onCreateBatchFindings?: (violations: DrcViolation[]) => void;
   onPinAnnotation?: (v: DrcViolation) => void;
+  onIsolateLayer?: (layerName: string) => void;
+  onRestoreLayers?: () => void;
+  onSliceAtActive?: () => void;
+  autoIsolateLayer?: boolean;
+  onToggleAutoIsolateLayer?: (on: boolean) => void;
   onToast: (msg: string) => void;
 }
 
@@ -36,6 +41,11 @@ export function DrcPanel({
   onCreateFinding,
   onCreateBatchFindings,
   onPinAnnotation,
+  onIsolateLayer,
+  onRestoreLayers,
+  onSliceAtActive,
+  autoIsolateLayer = false,
+  onToggleAutoIsolateLayer,
   onToast,
 }: DrcPanelProps) {
   const [preset, setPreset] = useState<DrcPresetId>('standard');
@@ -71,8 +81,39 @@ export function DrcPanel({
     onToast(`Exported ${stem}-drc-report.json`);
   };
 
+  const handlePanelKeyDown = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
+    if (filtered.length === 0) return;
+    const key = e.key.toLowerCase();
+    if (key === 'j' || key === 'k') {
+      e.preventDefault();
+      const idx = filtered.findIndex((v) => v.id === activeViolationId);
+      const next =
+        idx < 0
+          ? 0
+          : (idx + (key === 'j' ? 1 : -1) + filtered.length) % filtered.length;
+      onSelectViolation(filtered[next]);
+    } else if (key === 'l' && onIsolateLayer) {
+      const active = filtered.find((v) => v.id === activeViolationId);
+      if (active?.layerName) {
+        e.preventDefault();
+        onIsolateLayer(active.layerName);
+      }
+    } else if (key === 's' && onSliceAtActive) {
+      e.preventDefault();
+      onSliceAtActive();
+    }
+  };
+
   return (
-    <div id="drcPanel" className="flex h-full flex-col overflow-hidden text-xs">
+    <div
+      id="drcPanel"
+      tabIndex={0}
+      onKeyDown={handlePanelKeyDown}
+      aria-label="DFM and ERC checks. Press J or K to step violations, L to isolate layer, S to slice."
+      className="flex h-full flex-col overflow-hidden text-xs focus:outline-none"
+    >
       <div className="space-y-2 border-b border-slate-800 p-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
@@ -225,6 +266,9 @@ export function DrcPanel({
                 <option value="all">All Rules</option>
                 <option value="annular-ring">Annular Ring</option>
                 <option value="trace-clearance">Trace Clearance</option>
+                <option value="drill-clearance">Drill Clearance</option>
+                <option value="hole-clearance">Hole-to-Hole Wall</option>
+                <option value="thermal-relief">Thermal Relief</option>
                 <option value="edge-clearance">Board Edge</option>
                 <option value="trace-width">Trace Width</option>
                 <option value="component-overlap">Component Overlap</option>
@@ -243,6 +287,35 @@ export function DrcPanel({
                 </button>
               )}
             </div>
+
+            {(onToggleAutoIsolateLayer || onRestoreLayers) && (
+              <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-2 py-1 text-[10px]">
+                {onToggleAutoIsolateLayer ? (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                    <input
+                      id="drcAutoIsolateToggle"
+                      type="checkbox"
+                      checked={autoIsolateLayer}
+                      onChange={(e) => onToggleAutoIsolateLayer(e.target.checked)}
+                      className="h-3 w-3 accent-cyan-500"
+                    />
+                    <span>Auto-isolate layer on click</span>
+                  </label>
+                ) : (
+                  <span />
+                )}
+                {onRestoreLayers && (
+                  <button
+                    type="button"
+                    onClick={onRestoreLayers}
+                    className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+                    title="Restore all PCB layers"
+                  >
+                    Show All Layers
+                  </button>
+                )}
+              </div>
+            )}
 
             {filtered.length === 0 ? (
               <div className="flex items-center gap-2 rounded border border-emerald-700/50 bg-emerald-950/20 p-2.5 text-[11px] text-emerald-300">
@@ -275,6 +348,27 @@ export function DrcPanel({
                         </span>
                         <div className="flex items-center gap-1.5">
                           {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
+                          {onIsolateLayer && v.layerName && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onIsolateLayer(v.layerName!);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onIsolateLayer(v.layerName!);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+                              title={`Isolate layer ${v.layerName} in 3D`}
+                            >
+                              <Layers className="h-2.5 w-2.5" /> Layer
+                            </span>
+                          )}
                           {onPinAnnotation && v.targetIds.length > 0 && (
                             <span
                               role="button"

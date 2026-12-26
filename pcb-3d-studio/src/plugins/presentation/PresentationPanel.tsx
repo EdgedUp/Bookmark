@@ -724,148 +724,7 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
         </div>
       </div>
 
-      {/* Title block fields */}
-      <div className="mb-3 space-y-2">
-        <div>
-          <label htmlFor="presentationTitle" className={labelCls}>
-            Title
-          </label>
-          <input
-            id="presentationTitle"
-            className={inputCls}
-            value={options.title}
-            onChange={(e) => patchOptions({ title: e.target.value })}
-            placeholder={defaultOptions(boardName).title}
-          />
-        </div>
-        <div>
-          <label htmlFor="presentationSubtitle" className={labelCls}>
-            Subtitle
-          </label>
-          <input
-            id="presentationSubtitle"
-            className={inputCls}
-            value={options.subtitle}
-            onChange={(e) => patchOptions({ subtitle: e.target.value })}
-          />
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          <div>
-            <label htmlFor="presentationAuthor" className={labelCls}>
-              Author
-            </label>
-            <input
-              id="presentationAuthor"
-              className={inputCls}
-              value={options.author}
-              onChange={(e) => patchOptions({ author: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor="presentationClassification" className={labelCls}>
-              Classification
-            </label>
-            <input
-              id="presentationClassification"
-              className={inputCls}
-              value={options.classification}
-              onChange={(e) => patchOptions({ classification: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor="presentationRevision" className={labelCls}>
-              Revision
-            </label>
-            <input
-              id="presentationRevision"
-              className={inputCls}
-              value={options.revision}
-              onChange={(e) => patchOptions({ revision: e.target.value })}
-              placeholder="A"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Redaction */}
-      <fieldset className="mb-3">
-        <legend className={sectionTitleCls}>Redact</legend>
-        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-          {REDACTION_FIELDS.map(({ key, label }) => (
-            <label key={key} className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
-              <input
-                type="checkbox"
-                aria-label={`Redact ${label.toLowerCase()}`}
-                checked={options.redaction[key]}
-                onChange={(e) =>
-                  patchOptions({ redaction: { ...options.redaction, [key]: e.target.checked } })
-                }
-                className="accent-cyan-400"
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      {/* Sections */}
-      <fieldset className="mb-3">
-        <legend className={sectionTitleCls}>
-          Sections{' '}
-          <span className="normal-case text-slate-500">
-            ({effectiveSections.length}/{SECTION_IDS.length}
-            {options.includedSections === null ? ', preset default' : ''})
-          </span>
-        </legend>
-        <div className="mb-1 mt-1 flex gap-1">
-          <button
-            type="button"
-            className={btnCls}
-            onClick={() => patchOptions({ includedSections: [...SECTION_IDS] })}
-          >
-            Select all
-          </button>
-          <button type="button" className={btnCls} onClick={() => patchOptions({ includedSections: [] })}>
-            Select none
-          </button>
-          <button
-            type="button"
-            className={btnCls}
-            onClick={() => patchOptions({ includedSections: null })}
-            disabled={options.includedSections === null}
-          >
-            Preset default
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-          {SECTION_IDS.map((id) => {
-            const checked = effectiveSections.includes(id);
-            return (
-              <label
-                key={id}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-300"
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`Include section ${SECTION_LABELS[id] ?? id}`}
-                  data-presentation-section={id}
-                  checked={checked}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                      ? SECTION_IDS.filter((s) => s === id || effectiveSections.includes(s))
-                      : effectiveSections.filter((s) => s !== id);
-                    patchOptions({ includedSections: next });
-                  }}
-                  className="accent-cyan-400"
-                />
-                <span className="truncate">{SECTION_LABELS[id] ?? id}</span>
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      {/* Generate */}
+      {/* Generate (Quick 1-Click Deck) */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -908,6 +767,158 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
           No sections selected — pick at least one to generate a deck.
         </div>
       )}
+
+      {/* Customize Metadata, Redaction & Slides */}
+      <details
+        id="presentationCustomizeDetails"
+        className="mb-3 rounded border border-slate-800 bg-slate-900/70 p-2"
+      >
+        <summary className="cursor-pointer text-[11px] font-semibold text-slate-200">
+          Customize Metadata, Redaction &amp; Slides ({effectiveSections.length}/{SECTION_IDS.length} sections)
+        </summary>
+        <div className="mt-2.5 space-y-3 border-t border-slate-800 pt-2.5">
+          {/* Title block fields */}
+          <div className="space-y-2">
+            <div>
+              <label htmlFor="presentationTitle" className={labelCls}>
+                Title
+              </label>
+              <input
+                id="presentationTitle"
+                className={inputCls}
+                value={options.title}
+                onChange={(e) => patchOptions({ title: e.target.value })}
+                placeholder={defaultOptions(boardName).title}
+              />
+            </div>
+            <div>
+              <label htmlFor="presentationSubtitle" className={labelCls}>
+                Subtitle
+              </label>
+              <input
+                id="presentationSubtitle"
+                className={inputCls}
+                value={options.subtitle}
+                onChange={(e) => patchOptions({ subtitle: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label htmlFor="presentationAuthor" className={labelCls}>
+                  Author
+                </label>
+                <input
+                  id="presentationAuthor"
+                  className={inputCls}
+                  value={options.author}
+                  onChange={(e) => patchOptions({ author: e.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="presentationClassification" className={labelCls}>
+                  Classification
+                </label>
+                <input
+                  id="presentationClassification"
+                  className={inputCls}
+                  value={options.classification}
+                  onChange={(e) => patchOptions({ classification: e.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="presentationRevision" className={labelCls}>
+                  Revision
+                </label>
+                <input
+                  id="presentationRevision"
+                  className={inputCls}
+                  value={options.revision}
+                  onChange={(e) => patchOptions({ revision: e.target.value })}
+                  placeholder="A"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Redaction */}
+          <fieldset>
+            <legend className={sectionTitleCls}>Redact</legend>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              {REDACTION_FIELDS.map(({ key, label }) => (
+                <label key={key} className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    aria-label={`Redact ${label.toLowerCase()}`}
+                    checked={options.redaction[key]}
+                    onChange={(e) =>
+                      patchOptions({ redaction: { ...options.redaction, [key]: e.target.checked } })
+                    }
+                    className="accent-cyan-400"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {/* Sections */}
+          <fieldset>
+            <legend className={sectionTitleCls}>
+              Sections{' '}
+              <span className="normal-case text-slate-500">
+                ({effectiveSections.length}/{SECTION_IDS.length}
+                {options.includedSections === null ? ', preset default' : ''})
+              </span>
+            </legend>
+            <div className="mb-1 mt-1 flex gap-1">
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => patchOptions({ includedSections: [...SECTION_IDS] })}
+              >
+                Select all
+              </button>
+              <button type="button" className={btnCls} onClick={() => patchOptions({ includedSections: [] })}>
+                Select none
+              </button>
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => patchOptions({ includedSections: null })}
+                disabled={options.includedSections === null}
+              >
+                Preset default
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+              {SECTION_IDS.map((id) => {
+                const checked = effectiveSections.includes(id);
+                return (
+                  <label
+                    key={id}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-300"
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Include section ${SECTION_LABELS[id] ?? id}`}
+                      data-presentation-section={id}
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? SECTION_IDS.filter((s) => s === id || effectiveSections.includes(s))
+                          : effectiveSections.filter((s) => s !== id);
+                        patchOptions({ includedSections: next });
+                      }}
+                      className="accent-cyan-400"
+                    />
+                    <span className="truncate">{SECTION_LABELS[id] ?? id}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+      </details>
 
       {/* Preview */}
       {deck && slide ? (

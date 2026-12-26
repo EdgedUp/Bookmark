@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import type { BoardViewerElement } from '@boardui/viewer';
+import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
+import { parseIpc2581Stackup } from '../core/ipcStackupParser';
+import type { BundledSample } from '../core/samples';
+import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
+import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
+import type { DrcWorkerRequest, DrcWorkerResponse } from '../plugins/drc/drc.worker';
+import type { DrcRuleConfig, DrcViolation } from '../plugins/drc/drcEngine';
+import { useViewerStore } from '../state/viewerStore';
+
+export interface UseAnalysisWorkersOptions {
+  viewerRef: RefObject<BoardViewerElement | null>;
+  pendingXmlRef: RefObject<string | null>;
+  autoIsolateLayerRef: RefObject<boolean>;
+  focusElement: (id: string) => void;
+  highlightNet: (netId: string, netName: string, color: string) => void;
+  selectAndFocus: (id: string | null, focus?: boolean) => void;
+  isolateLayerByName: (layerName: string) => void;
+  showToast: (msg: string) => void;
+}
+
+/**
+ * Encapsulates DRC and Dual-Board Diff Web Worker lifecycles, error recovery,
+ * 3D violation spotlighting, and diff highlight disposers.
+ */
+export function useAnalysisWorkers({
+  viewerRef,
+  pendingXmlRef,
+  autoIsolateLayerRef,
+  focusElement,
+  highlightNet,
+  selectAndFocus,
+  isolateLayerByName,
+  showToast,
+}: UseAnalysisWorkersOptions) {
+  const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
+  const drcWorkerRef = useRef<Worker | null>(null);
+  const diffWorkerRef = useRef<Worker | null>(null);
+  const drcReqIdRef = useRef(0);
+  const diffReqIdRef = useRef(0);
+
+  const clearDiffHighlights = useCallback(() => {
+    for (const dispose of diffHighlightDisposersRef.current) {
+      try {
+        dispose();
+      } catch {
+        /* ignore stale disposer */
+      }
+    }
+    diffHighlightDisposersRef.current = [];
+  }, []);
+
+  const cancelPendingWorkers = useCallback(() => {
+    drcReqIdRef.current++;
+    diffReqIdRef.current++;
+  }, []);
+
+  const resetDiffHighlightsRef = useCallback(() => {
+    diffHighlightDisposersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      drcWorkerRef.current?.terminate();
+      drcWorkerRef.current = null;
+      diffWorkerRef.current?.terminate();
+      diffWorkerRef.current = null;
+    };
+  }, []);
+
+  const handleRunDrc = useCallback(
+    (config: DrcRuleConfig) => {
+      const s = useViewerStore.getState();
+      if (!s.ipcGeometry) {
+        showToast('Load an IPC-2581 XML/CVG board to run DFM/ERC checks.');
+        return;
+      }
+      const reqId = ++drcReqIdRef.current;
+      s.setDrcRunning(true);
+      s.setDrcActiveViolation(null);
+      const runSyncFallback = (reason?: string) => {
+        window.setTimeout(() => {
+          void import('../plugins/drc/drcEngine')
+            .then(({ runDrcChecks }) => {
+              if (reqId !== drcReqIdRef.current) return;
+              const st = useViewerStore.getState();
+              const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config);
+              st.setDrcRunning(false);
+              st.setDrcReport(report);
+              showToast(
+                `DFM/ERC done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`,
+              );
+            })
+            .catch((err) => {
+              if (reqId !== drcReqIdRef.current) return;
+              useViewerStore.getState().setDrcRunning(false);
+              showToast(`DRC error: ${err instanceof Error ? err.message : String(err)}`);
+            });
+        }, 0);
+      };
+      if (!drcWorkerRef.current) {
+        try {
+          const w = new Worker(new URL('../plugins/drc/drc.worker.ts', import.meta.url), {
+            type: 'module',
+          });
+          w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
+            if (ev.data.id !== drcReqIdRef.current) return;
+            const st = useViewerStore.getState();
+            st.setDrcRunning(false);
+            if (ev.data.error) {
+              showToast(`DRC worker error: ${ev.data.error}`);
+              return;
+            }
+            if (ev.data.report) {
+              st.setDrcReport(ev.data.report);
+              showToast(
+                `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
+              );
+            }
+          });
+          const onWorkerFail = (msg: string) => {
+            drcWorkerRef.current?.terminate();
+            drcWorkerRef.current = null;
+            useViewerStore.getState().setDrcRunning(false);
+            showToast(`DRC worker failed: ${msg}`);
+          };
+          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
+          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
+          drcWorkerRef.current = w;
+        } catch (err) {
+          runSyncFallback(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
+      const req: DrcWorkerRequest = {
+        id: reqId,
+        geometry: s.ipcGeometry,
+        bomRows: s.bomRows,
+        nets: s.nets,
+        pins: s.pins,
+        config,
+      };
+      try {
+        drcWorkerRef.current.postMessage(req);
+      } catch (err) {
+        drcWorkerRef.current?.terminate();
+        drcWorkerRef.current = null;
+        runSyncFallback(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast],
+  );
+
+  const handleSelectDrcViolation = useCallback(
+    (v: DrcViolation) => {
+      useViewerStore.getState().setDrcActiveViolation(v);
+      const s = useViewerStore.getState();
+      let focused = false;
+
+      if (autoIsolateLayerRef.current && v.layerName) {
+        isolateLayerByName(v.layerName);
+      }
+
+      // Highlight up to 2 colliding nets (primary in red/amber, secondary in sky-blue)
+      v.targetIds.slice(0, 2).forEach((target, idx) => {
+        if (target.startsWith('net/')) {
+          const net = s.nets.find((n) => n.id === target || (idx === 0 && n.name === v.netName));
+          if (net) {
+            const color = idx === 0 ? (v.severity === 'error' ? '#ef4444' : '#f59e0b') : '#38bdf8';
+            highlightNet(net.id, net.name, color);
+          }
+        } else if (idx === 0) {
+          selectAndFocus(target, true);
+          focused = true;
+        }
+      });
+
+      // Zoom directly onto the exact (xMm, yMm) violation spot when coordinates are available
+      const viewer = viewerRef.current;
+      if (viewer?.loaded && v.xMm !== undefined && v.yMm !== undefined) {
+        const bounds = viewer.getBoardBounds();
+        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+        const tx = v.xMm / 1000;
+        const tz = -v.yMm / 1000;
+        viewer.setCameraState(
+          {
+            target: [tx, yCenter, tz],
+            position: [tx, yCenter + 0.018, tz + 0.012],
+          },
+          true,
+        );
+        focused = true;
+      }
+
+      if (!focused && v.targetIds[0]) {
+        focusElement(v.targetIds[0]);
+      }
+      showToast(`${v.rule}: ${v.message}`);
+    },
+    [autoIsolateLayerRef, focusElement, highlightNet, isolateLayerByName, selectAndFocus, showToast, viewerRef],
+  );
+
+  const handleRunDiff = useCallback(
+    (revBName: string, revBXml: string) => {
+      const s = useViewerStore.getState();
+      if (!s.ipcGeometry) {
+        showToast('Load an IPC-2581 Rev A board first.');
+        return;
+      }
+      clearDiffHighlights();
+      const reqId = ++diffReqIdRef.current;
+      s.setDiffRunning(true);
+      s.setDiffHighlight3d(false);
+      const runSyncFallback = (reason?: string) => {
+        window.setTimeout(() => {
+          void import('../plugins/diff/boardDiffEngine')
+            .then(({ computeBoardDiff }) => {
+              if (reqId !== diffReqIdRef.current) return;
+              const st = useViewerStore.getState();
+              const revBGeom = parseIpc2581Geometry(revBXml);
+              const revBStackup = parseIpc2581Stackup(revBXml);
+              const report = computeBoardDiff(
+                s.boardName || 'Rev A',
+                s.ipcGeometry!,
+                s.ipcStackup,
+                revBName,
+                revBGeom,
+                revBStackup,
+                512,
+              );
+              st.setDiffRunning(false);
+              st.setDiffReport(report);
+              showToast(
+                `Diff complete in ${report.elapsedMs} ms (BOM +${report.summary.bomAdded}/−${report.summary.bomRemoved}/Δ${report.summary.bomModified})${reason ? ' [main thread]' : ''}`,
+              );
+            })
+            .catch((err) => {
+              if (reqId !== diffReqIdRef.current) return;
+              useViewerStore.getState().setDiffRunning(false);
+              showToast(`Diff error: ${err instanceof Error ? err.message : String(err)}`);
+            });
+        }, 0);
+      };
+      if (!diffWorkerRef.current) {
+        try {
+          const w = new Worker(new URL('../plugins/diff/diff.worker.ts', import.meta.url), {
+            type: 'module',
+          });
+          w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
+            if (ev.data.id !== diffReqIdRef.current) return;
+            const st = useViewerStore.getState();
+            st.setDiffRunning(false);
+            if (ev.data.error) {
+              showToast(`Diff worker error: ${ev.data.error}`);
+              return;
+            }
+            if (ev.data.report) {
+              st.setDiffReport(ev.data.report);
+              showToast(
+                `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
+              );
+            }
+          });
+          const onWorkerFail = (msg: string) => {
+            diffWorkerRef.current?.terminate();
+            diffWorkerRef.current = null;
+            useViewerStore.getState().setDiffRunning(false);
+            showToast(`Diff worker failed: ${msg}`);
+          };
+          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
+          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
+          diffWorkerRef.current = w;
+        } catch (err) {
+          runSyncFallback(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
+      const req: DiffWorkerRequest = {
+        id: reqId,
+        revAName: s.boardName || 'Rev A',
+        revAGeom: s.ipcGeometry,
+        revAStackup: s.ipcStackup,
+        revBName,
+        revBXml,
+        rasterSize: 512,
+      };
+      try {
+        diffWorkerRef.current.postMessage(req);
+      } catch (err) {
+        diffWorkerRef.current?.terminate();
+        diffWorkerRef.current = null;
+        runSyncFallback(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [clearDiffHighlights, showToast],
+  );
+
+  const handleRunDiffSample = useCallback(
+    async (sample: BundledSample) => {
+      try {
+        const resp = await fetch(sample.xmlUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const xml = await resp.text();
+        handleRunDiff(sample.name, xml);
+      } catch (err) {
+        showToast(`Failed loading Rev B sample: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [handleRunDiff, showToast],
+  );
+
+  const handleSimulateRevB = useCallback(() => {
+    const xml = pendingXmlRef.current ?? useViewerStore.getState().rawXmlText;
+    if (!xml) {
+      showToast('Load an IPC-2581 XML/CVG file to simulate Rev B.');
+      return;
+    }
+    void import('../plugins/diff/boardDiffEngine').then(({ createSyntheticRevBXml }) => {
+      handleRunDiff(`${useViewerStore.getState().boardName}-RevB-Demo`, createSyntheticRevBXml(xml));
+    });
+  }, [handleRunDiff, pendingXmlRef, showToast]);
+
+  const applyDiffHighlightsToViewer = useCallback(
+    (on: boolean, report: BoardDiffReport | null) => {
+      clearDiffHighlights();
+      const viewer = viewerRef.current;
+      if (!on || !report || !viewer?.loaded) return;
+      const bomByRef = new Map(
+        useViewerStore.getState().bomRows.map((r) => [r.refDes.toUpperCase(), r.id]),
+      );
+      const mapIds = (refs: string[]) =>
+        refs.map((r) => bomByRef.get(r.toUpperCase())).filter((id): id is string => Boolean(id));
+      const added = mapIds(report.highlightAddedRefDes);
+      const modified = mapIds(report.highlightModifiedRefDes);
+      const removed = mapIds(report.highlightRemovedRefDes);
+      if (added.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: added }, { color: '#22c55e' }));
+      if (modified.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: modified }, { color: '#f59e0b' }));
+      if (removed.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: removed }, { color: '#ef4444' }));
+    },
+    [clearDiffHighlights, viewerRef],
+  );
+
+  const handleToggleDiffHighlight3d = useCallback(
+    (on: boolean) => {
+      useViewerStore.getState().setDiffHighlight3d(on);
+      applyDiffHighlightsToViewer(on, useViewerStore.getState().diffReport);
+    },
+    [applyDiffHighlightsToViewer],
+  );
+
+  return {
+    cancelPendingWorkers,
+    clearDiffHighlights,
+    resetDiffHighlightsRef,
+    handleRunDrc,
+    handleSelectDrcViolation,
+    handleRunDiff,
+    handleRunDiffSample,
+    handleSimulateRevB,
+    applyDiffHighlightsToViewer,
+    handleToggleDiffHighlight3d,
+  };
+}

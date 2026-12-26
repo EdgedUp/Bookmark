@@ -43,6 +43,18 @@ export default defineConfig({
           if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
             return 'react-vendor';
           }
+          if (id.includes('node_modules/lucide-react/')) return 'icons';
+          if (
+            id.includes('/src/plugins/models/modelVault') ||
+            id.includes('/src/plugins/models/packageSpec') ||
+            id.includes('/src/plugins/models/packageVerifier') ||
+            id.includes('/src/plugins/models/kicadAliasSource') ||
+            id.includes('/src/plugins/models/modelDiagnostics') ||
+            id.includes('/src/plugins/models/footprintSignature')
+          ) {
+            return 'model-engine';
+          }
+          if (id.includes('node_modules/@boardui/')) return 'boardui';
           return undefined;
         },
       },

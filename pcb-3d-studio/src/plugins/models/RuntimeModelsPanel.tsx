@@ -454,58 +454,71 @@ export function RuntimeModelsPanel({
         </div>
       </div>
 
-      <div className="rounded border border-amber-500/30 bg-amber-950/15 p-2.5 space-y-2">
-        <label className="flex items-start justify-between gap-2 cursor-pointer">
-          <div>
-            <div className="inline-flex items-center gap-1 font-semibold text-amber-200">
-              <Globe className="h-3.5 w-3.5" /> Fetch KiCad Online Libraries (Opt-in)
+      <details
+        id="kicadOnlineDetails"
+        className="rounded border border-amber-500/30 bg-amber-950/15 p-2.5"
+      >
+        <summary className="cursor-pointer list-none font-semibold text-amber-200 flex items-center gap-1.5">
+          <Globe className="h-3.5 w-3.5 shrink-0" />
+          <span>Online KiCad Libraries (Opt-in · {kicadOnlineEnabled ? 'On' : 'Air-Gapped Off'})</span>
+        </summary>
+        <div className="mt-2 space-y-2 border-t border-amber-500/20 pt-2">
+          <label className="flex items-start justify-between gap-2 cursor-pointer">
+            <div>
+              <div className="inline-flex items-center gap-1 font-semibold text-amber-200">
+                Fetch KiCad Online Libraries (Opt-in)
+              </div>
+              <p className="mt-0.5 text-[10px] text-amber-200/80">
+                Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict KiCad equivalents decoded from JEDEC/vendor/IPC packages (never scaled; wrong material/lead form/pitch/grid rejected), from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
+              </p>
             </div>
-            <p className="mt-0.5 text-[10px] text-amber-200/80">
-              Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict KiCad equivalents decoded from JEDEC/vendor/IPC packages (never scaled; wrong material/lead form/pitch/grid rejected), from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
-            </p>
-          </div>
-          <input
-            id="kicadOnlineToggle"
-            type="checkbox"
-            checked={kicadOnlineEnabled}
-            onChange={(e) => onToggleKicadOnline(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-          />
-        </label>
-        <label className="flex items-start justify-between gap-2 cursor-pointer border-t border-amber-500/20 pt-2">
-          <div>
-            <div className="font-medium text-amber-100">Allow KiCad visual proxies</div>
-            <p className="mt-0.5 text-[10px] text-amber-200/80">
-              Off by default. When on, a close KiCad model may substitute for a ceramic or dimensionally different package and is labeled as a proxy below.
-            </p>
-          </div>
-          <input
-            id="kicadProxyToggle"
-            type="checkbox"
-            checked={kicadProxyEnabled}
-            disabled={!kicadOnlineEnabled}
-            onChange={(e) => onToggleKicadProxy(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500 disabled:opacity-40"
-          />
-        </label>
-      </div>
-
-      <div id="modelSourceDiagnostics" className="rounded border border-slate-800 bg-slate-900/80 p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-semibold text-slate-200">Model-Source Diagnostics</div>
-          <label className="flex items-center gap-1 text-[11px] text-slate-300">
-            <input id="verifierConflictsOnly" type="checkbox" checked={conflictsOnly} onChange={(e) => setConflictsOnly(e.target.checked)} className="accent-amber-500" />
-            Conflicts only
+            <input
+              id="kicadOnlineToggle"
+              type="checkbox"
+              checked={kicadOnlineEnabled}
+              onChange={(e) => onToggleKicadOnline(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+            />
           </label>
-          <button
-            type="button"
-            id="copyModelDiagnosticsBtn"
-            onClick={onCopyDiagnostics}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700"
-          >
-            <Copy className="h-3 w-3" /> Copy
-          </button>
+          <label className="flex items-start justify-between gap-2 cursor-pointer border-t border-amber-500/20 pt-2">
+            <div>
+              <div className="font-medium text-amber-100">Allow KiCad visual proxies</div>
+              <p className="mt-0.5 text-[10px] text-amber-200/80">
+                Off by default. When on, a close KiCad model may substitute for a ceramic or dimensionally different package and is labeled as a proxy below.
+              </p>
+            </div>
+            <input
+              id="kicadProxyToggle"
+              type="checkbox"
+              checked={kicadProxyEnabled}
+              disabled={!kicadOnlineEnabled}
+              onChange={(e) => onToggleKicadProxy(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500 disabled:opacity-40"
+            />
+          </label>
         </div>
+      </details>
+
+      <details id="modelSourceDiagnostics" open className="rounded border border-slate-800 bg-slate-900/80 p-2.5">
+        <summary className="cursor-pointer font-semibold text-slate-200">
+          Model-Source Diagnostics &amp; Verifier
+        </summary>
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold text-slate-200">Model-Source Diagnostics</div>
+            <label className="flex items-center gap-1 text-[11px] text-slate-300">
+              <input id="verifierConflictsOnly" type="checkbox" checked={conflictsOnly} onChange={(e) => setConflictsOnly(e.target.checked)} className="accent-amber-500" />
+              Conflicts only
+            </label>
+            <button
+              type="button"
+              id="copyModelDiagnosticsBtn"
+              onClick={onCopyDiagnostics}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700"
+            >
+              <Copy className="h-3 w-3" /> Copy
+            </button>
+          </div>
         <div id="modelSourceSummary" className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-slate-300">
           <span>Components: {diagnostics.summary.components}</span>
           <span>Unique specs: {diagnostics.summary.uniquePackages}</span>
@@ -587,7 +600,8 @@ export function RuntimeModelsPanel({
             <div className="text-[11px] text-slate-500">Load a board to see package resolution.</div>
           )}
         </div>
-      </div>
+        </div>
+      </details>
 
       {modelStatus && (
         <div

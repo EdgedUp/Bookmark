@@ -1,23 +1,23 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { kicadSource, objLoader } from '@boardui/models';
 import { BoardViewer } from '@boardui/react';
 import {
   OPTIONAL_ROLES,
-  registerModelLoader,
   type BoardAppearanceOptions,
   type BoardViewerElement,
   type ClippingPlaneConfig,
   type ElementInfo,
-  type LoadProgress,
-  type ModelSource,
   type ModelStatus,
   type WorldBounds,
 } from '@boardui/viewer';
-import { presetLighting } from './utils/lightingConfig';
+import { useAnalysisWorkers } from './hooks/useAnalysisWorkers';
+import { useBoardLoader } from './hooks/useBoardLoader';
 import { useBoardLighting } from './hooks/useBoardLighting';
 import { useBareBoardView } from './hooks/useBareBoardView';
 import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
+import { useCommandPaletteEntries } from './hooks/useCommandPaletteEntries';
 import { useExportActions } from './hooks/useExportActions';
+import { useModelPipeline } from './hooks/useModelPipeline';
+import { useModelVault } from './hooks/useModelVault';
 import { useShareStateRestore } from './hooks/useShareStateRestore';
 import {
   loadPolarityOverrides,
@@ -31,50 +31,22 @@ import {
   Upload,
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
+import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { TopToolbar } from './components/TopToolbar';
 import { ViewportDock } from './components/ViewportDock';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
-import {
-  ALL_WORKSPACE_TOOLS,
-  WORKSPACES,
-  getWorkspaceForTab,
-} from './config/workspaces';
-import {
-  setCachedConformanceReport,
-  setCachedConnectivityMemo,
-} from './core/analysisCache';
-import { extractBoardData } from './core/boardData';
-import type {
-  BoardParseStage,
-  BoardParseWorkerRequest,
-  BoardParseWorkerResponse,
-} from './core/boardParse.worker';
+import { WORKSPACES } from './config/workspaces';
 import {
   buildConversionDiagnosticBundle,
   createConversionExceptionRecord,
-  type GlbLayerZRange,
 } from './core/conversionDiagnostics';
-import {
-  buildGeometryIndexFromGlb,
-  createGeometryIndexFromData,
-  type GeometryBox,
-} from './core/geometryIndex';
+import type { GeometryBox } from './core/geometryIndex';
 import { CAMERA_NAV_HELP } from './core/cameraNavigation';
 import { useViewportNavigation } from './hooks/useViewportNavigation';
-import { normalizeIpc2581Compatibility } from './core/ipc2581Compatibility';
-import { parseIpc2581Geometry, type IpcBoardGeometry } from './core/ipcGeometryParser';
-import { parseIpc2581Stackup, type IpcStackupData } from './core/ipcStackupParser';
+import { BUNDLED_SAMPLES } from './core/samples';
 import {
-  sanitizeIpc2581Stackup,
-  summarizeStackupSanitization,
-  type StackupSanitizationSummary,
-} from './core/ipcStackupSanitizer';
-import type { CommandEntry } from './core/pluginTypes';
-import { BUNDLED_SAMPLES, type BundledSample } from './core/samples';
-import {
-  loadAnnotationsFromStorage,
   saveAnnotationsToStorage,
   validateAnnotationsList,
   type ReviewAnnotation,
@@ -82,16 +54,11 @@ import {
 import { AnnotationWidgets } from './plugins/annotations/AnnotationWidgets';
 import {
   buildAssemblyGroups,
-  loadAssemblyState,
   saveAssemblyState,
   type AssemblyGroup,
   type AssemblyPlacedMap,
 } from './plugins/assembly/assemblyStorage';
 import { BomCrossProbePanel } from './plugins/bom/BomCrossProbePanel';
-import type { BoardDiffReport } from './plugins/diff/boardDiffEngine';
-import type { DiffWorkerRequest, DiffWorkerResponse } from './plugins/diff/diff.worker';
-import type { DrcRuleConfig, DrcViolation } from './plugins/drc/drcEngine';
-import type { DrcWorkerRequest, DrcWorkerResponse } from './plugins/drc/drc.worker';
 import {
   buildSnapIndex,
   computeMeasurement,
@@ -101,77 +68,43 @@ import {
 import { MeasureWidgets } from './plugins/measure/MeasureWidgets';
 import {
   createLocalFileModelSource,
-  createLocalSourceFromUrls,
   localEntriesFromFileList,
 } from './plugins/models/localModelSource';
-import { createKicadAliasSource } from './plugins/models/kicadAliasSource';
-import {
-  createFastStepLoader,
-  type FastStepLoader,
-  type StepLoadProgressEvent,
-} from './plugins/models/fastStepLoader';
-import {
-  loadStepDetailPreset,
-  saveStepDetailPreset,
-  type StepDetailPreset,
-} from './plugins/models/stepMesh';
 import {
   acknowledgePackageGroup,
-  buildPackageDiagnostics,
   clearPackageGroupWaiver,
   exportModelDiagnosticsCsv,
   exportModelDiagnosticsJson,
   exportModelDiagnosticsMarkdown,
   formatModelDiagnosticsText,
   loadPackageVerifierWaivers,
-  wrapModelSource,
   type ComponentModelOutcome,
   type PackageVerifierWaiver,
 } from './plugins/models/modelDiagnostics';
-import { packageSpecKey, summarizePackageSpec, type PackageResolveInput, type PackageSpec } from './plugins/models/packageSpec';
-import {
-  loadStoredFootprintSignatures,
-  resolvePackageSpecsTwoPass,
-  saveStoredFootprintSignatures,
-  type FootprintSignature,
-} from './plugins/models/footprintSignature';
-import {
-  createProceduralModelSource,
-  registerProceduralModelLoader,
-  resolveModelQuality,
-  type ModelQualityPreset,
-  type ProceduralMetaHint,
-  type ResolvedModelQuality,
-} from './plugins/models/proceduralPackages';
+import type { PackageSpec } from './plugins/models/packageSpec';
+import type { ModelQualityPreset, ResolvedModelQuality } from './plugins/models/proceduralPackages';
 import {
   DEFAULT_VAULT_TRANSFORM,
   bulkDeleteVaultMappings,
   bulkDeleteVaultModels,
   cleanupVaultStorage,
   cloneVaultMapping,
-  createVaultModelSource,
   deleteVaultMapping,
   deleteVaultModel,
   estimateVaultBundleSize,
   exportVaultBundle,
   findComponentsAffectedByMappingChange,
-  findComponentsMatchingMapping,
   importVaultBundleDetailed,
   importVaultFiles,
-  loadVaultSnapshot,
-  replaceVaultMappings,
   saveVaultMapping,
   serializeSelectedVaultBundle,
   serializeVaultBundle,
   updateVaultMappingEnabled,
   updateVaultModel,
-  vaultTransformToModelTransform,
-  type VaultMapping,
-  type VaultSnapshot,
 } from './plugins/models/modelVault';
-import { loadPersistedQualityPreset, type LoadTimings } from './plugins/performance/performance';
+import { loadPersistedQualityPreset } from './plugins/performance/performance';
 import type { ContextComponent } from './plugins/models/ComponentContextMenu';
-import { buildUnifiedCommandIndex, nextHighlightColor } from './plugins/search/commandIndex';
+import { nextHighlightColor } from './plugins/search/commandIndex';
 import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
@@ -256,6 +189,9 @@ const SplitCompareOverlay = lazy(() =>
 const DrcWidgets = lazy(() =>
   import('./plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
 );
+const SignalCrossingWidgets = lazy(() =>
+  import('./plugins/signals/SignalCrossingWidgets').then((m) => ({ default: m.SignalCrossingWidgets })),
+);
 
 function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
   return (
@@ -265,75 +201,26 @@ function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
   );
 }
 
-function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
-  return viewer.layers.map((layer) => {
-    const info = viewer.info(layer.id)?.properties ?? {};
-    const zMin = typeof info.zMin === 'number' && Number.isFinite(info.zMin) ? info.zMin : null;
-    const zMax = typeof info.zMax === 'number' && Number.isFinite(info.zMax) ? info.zMax : null;
-    return {
-      id: layer.id,
-      name: layer.name,
-      kind: layer.kind === 'drill' ? 'drill' : 'layer',
-      zMin,
-      zMax,
-      zMinMm: zMin === null ? null : zMin * 1000,
-      zMaxMm: zMax === null ? null : zMax * 1000,
-      thicknessMm: zMin === null || zMax === null ? null : Math.max(0, (zMax - zMin) * 1000),
-    };
-  });
-}
-
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; component: ContextComponent } | null>(null);
   useViewportNavigation({ viewportRef, viewerRef, onContextMenu: setContextMenu });
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
-  const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
-  const drcWorkerRef = useRef<Worker | null>(null);
-  const diffWorkerRef = useRef<Worker | null>(null);
-  const boardParseWorkerRef = useRef<Worker | null>(null);
-  const boardParseReqIdRef = useRef(0);
-  const boardParseGenerationRef = useRef(0);
-  const boardParsePendingRef = useRef<
-    Map<
-      number,
-      {
-        resolve: (msg: BoardParseWorkerResponse) => void;
-        reject: (err: Error) => void;
-        onStage?: (stage: BoardParseStage) => void;
-      }
-    >
-  >(new Map());
-  const drcReqIdRef = useRef(0);
-  const diffReqIdRef = useRef(0);
   const pendingXmlRef = useRef<string | null>(null);
-  const pendingMetaRef = useRef<{
-    boardName: string;
-    sampleId: string | null;
-    rawXmlName: string | null;
-    conversion: ReturnType<typeof useViewerStore.getState>['conversion'];
-    glbBytes: ArrayBuffer | null;
-  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const swapPollRef = useRef<number | null>(null);
-  const swapTimeoutRef = useRef<number | null>(null);
-  const swapActiveRef = useRef<{ match: string; startedAt: number; modelKeyPrefix?: string } | null>(null);
-  const [swapStatus, setSwapStatus] = useState<{ title: string; detail: string; ok: boolean | null } | null>(null);
-  const [vaultExportConfirm, setVaultExportConfirm] = useState<{
-    snapshot: VaultSnapshot;
-    warning: string;
-  } | null>(null);
-  const stepLoaderRef = useRef<FastStepLoader | null>(null);
-  const [stepDetailPreset, setStepDetailPreset] = useState<StepDetailPreset>(() => loadStepDetailPreset());
-  const stepDetailPresetRef = useRef<StepDetailPreset>(stepDetailPreset);
-  stepDetailPresetRef.current = stepDetailPreset;
-  const pendingTransformSavesRef = useRef<Map<string, VaultMapping>>(new Map());
-  const transformSaveTimerRef = useRef<number | null>(null);
   const cinematicTimersRef = useRef<number[]>([]);
   const cinematicCancelRef = useRef<(() => void) | null>(null);
   const handledMeasureSelectRef = useRef(false);
-  const localModelIsSampleRef = useRef(false);
+  const clickPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [measureOverlay, setMeasureOverlay] = useState<{
+    ax: number;
+    ay: number;
+    bx?: number;
+    by?: number;
+    label?: string;
+    preview?: boolean;
+  } | null>(null);
   const pendingShareStateRef = useRef<ShareableViewState | null>(
     typeof window !== 'undefined' ? decodeViewStateHash(window.location.hash) : null,
   );
@@ -342,13 +229,13 @@ export default function App() {
   const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
   const modelDiagnosticsTimerRef = useRef<number | null>(null);
   const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
+  const bumpModelDiagnosticsVersion = useCallback(() => {
+    setModelDiagnosticsVersion((v) => v + 1);
+  }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
-  const [loadTimings, setLoadTimings] = useState<LoadTimings>({ parseMs: null, conversionMs: null, modelResolutionMs: null, totalMs: null });
-  const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
-  const [drillNonPlated, setDrillNonPlated] = useState(0);
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const [modelSourcePrefs, setModelSourcePrefs] = useState<Record<string, string>>(() => {
     const prefs: Record<string, string> = {};
@@ -362,141 +249,9 @@ export default function App() {
   });
   const modelSourcePrefsRef = useRef<Record<string, string>>(modelSourcePrefs);
   modelSourcePrefsRef.current = modelSourcePrefs;
-  const [vaultSnapshot, setVaultSnapshot] = useState<VaultSnapshot>({ models: [], mappings: [], storageAvailable: false, status: 'Vault loading…' });
-  const vaultSnapshotRef = useRef<VaultSnapshot>(vaultSnapshot);
   const packageSpecByIdRef = useRef<Map<string, PackageSpec>>(new Map());
-  vaultSnapshotRef.current = vaultSnapshot;
-
-  const flushPendingTransformSaves = useCallback(async () => {
-    if (transformSaveTimerRef.current !== null) {
-      window.clearTimeout(transformSaveTimerRef.current);
-      transformSaveTimerRef.current = null;
-    }
-    if (pendingTransformSavesRef.current.size === 0) return;
-    const batch = [...pendingTransformSavesRef.current.values()];
-    pendingTransformSavesRef.current.clear();
-    try {
-      await replaceVaultMappings(batch);
-    } catch {
-      // ignore background IDB write errors
-    }
-  }, []);
-
-  const schedulePendingTransformSave = useCallback(
-    (mapping: VaultMapping) => {
-      pendingTransformSavesRef.current.set(mapping.id, mapping);
-      if (transformSaveTimerRef.current !== null) window.clearTimeout(transformSaveTimerRef.current);
-      transformSaveTimerRef.current = window.setTimeout(() => {
-        void flushPendingTransformSaves();
-      }, 250);
-    },
-    [flushPendingTransformSaves],
-  );
-
-  const cancelPendingBoardParse = useCallback((reason = 'Board load superseded') => {
-    boardParseGenerationRef.current++;
-    if (boardParseWorkerRef.current) {
-      boardParseWorkerRef.current.terminate();
-      boardParseWorkerRef.current = null;
-    }
-    if (boardParsePendingRef.current.size > 0) {
-      const err = new Error(reason);
-      err.name = 'AbortError';
-      for (const entry of boardParsePendingRef.current.values()) {
-        entry.reject(err);
-      }
-      boardParsePendingRef.current.clear();
-    }
-  }, []);
-
-  const runBoardParseTask = useCallback(
-    (
-      request:
-        | { type: 'prepare'; xmlText: string; autoRepairStackup: boolean }
-        | { type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
-        | { type: 'parseIpc'; effectiveXmlText: string }
-        | { type: 'parseGlb'; glbBytes: ArrayBuffer }
-        | { type: 'analyzeConformance'; xmlText: string }
-        | {
-            type: 'buildConnectivity';
-            nets: ReturnType<typeof useViewerStore.getState>['nets'];
-            pins: ReturnType<typeof useViewerStore.getState>['pins'];
-            bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
-            ipcGeometry: IpcBoardGeometry | null;
-            rawXml: string | null;
-          }
-        | {
-            type: 'buildDiagnostics';
-            rawXmlText: string | null;
-            warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
-            fileName: string | null;
-            boardName: string | null;
-            glbBytes: ArrayBuffer | null;
-            glbLayers?: GlbLayerZRange[];
-          },
-      transfer: Transferable[] = [],
-      onStage?: (stage: BoardParseStage) => void,
-    ): Promise<BoardParseWorkerResponse> => {
-      return new Promise((resolve, reject) => {
-        try {
-          if (!boardParseWorkerRef.current) {
-            const w = new Worker(new URL('./core/boardParse.worker.ts', import.meta.url), {
-              type: 'module',
-            });
-            w.addEventListener('message', (ev: MessageEvent<BoardParseWorkerResponse>) => {
-              const entry = boardParsePendingRef.current.get(ev.data.id);
-              if (!entry) return;
-              if (ev.data.type === 'stage') {
-                entry.onStage?.(ev.data.stage);
-                return;
-              }
-              boardParsePendingRef.current.delete(ev.data.id);
-              if (ev.data.type === 'error') entry.reject(new Error(ev.data.error));
-              else entry.resolve(ev.data);
-            });
-            const failAll = (msg: string) => {
-              boardParseWorkerRef.current?.terminate();
-              boardParseWorkerRef.current = null;
-              for (const entry of boardParsePendingRef.current.values()) {
-                entry.reject(new Error(msg));
-              }
-              boardParsePendingRef.current.clear();
-            };
-            w.addEventListener('error', (ev) => failAll(ev.message || 'Board parse worker error'));
-            w.addEventListener('messageerror', () => failAll('Board parse worker serialization error'));
-            boardParseWorkerRef.current = w;
-          }
-          const id = ++boardParseReqIdRef.current;
-          boardParsePendingRef.current.set(id, { resolve, reject, onStage });
-          boardParseWorkerRef.current.postMessage({ ...request, id } as BoardParseWorkerRequest, transfer);
-        } catch (err) {
-          reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      });
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void loadVaultSnapshot().then((snap) => {
-      vaultSnapshotRef.current = snap;
-      setVaultSnapshot(snap);
-      const viewer = viewerRef.current;
-      const store = useViewerStore.getState();
-      if (viewer?.loaded && snap.mappings.length > 0 && snap.models.length > 0 && store.bomRows.length > 0) {
-        const ids = new Set<string>();
-        for (const mapping of snap.mappings) {
-          if (mapping.enabled === false) continue;
-          for (const id of findComponentsMatchingMapping(store.bomRows, mapping, packageSpecByIdRef.current, store.boardSha256)) {
-            ids.add(id);
-          }
-        }
-        if (ids.size > 0) {
-          void viewer.refreshComponentModels([...ids]);
-        }
-      }
-    });
-  }, []);
+  const modelResolutionMsRef = useRef<number | null>(null);
+  const cancelPendingWorkersRef = useRef<() => void>(() => {});
 
   const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
   const forceWebgl = useMemo(() => {
@@ -506,17 +261,6 @@ export default function App() {
 
   const state = useViewerStore();
   const hasBoard = Boolean(state.boardName);
-
-  const clearSwapTimers = useCallback(() => {
-    if (swapPollRef.current !== null) {
-      window.clearInterval(swapPollRef.current);
-      swapPollRef.current = null;
-    }
-    if (swapTimeoutRef.current !== null) {
-      window.clearTimeout(swapTimeoutRef.current);
-      swapTimeoutRef.current = null;
-    }
-  }, []);
 
   const clearCinematicTimers = useCallback(() => {
     for (const id of cinematicTimersRef.current) window.clearTimeout(id);
@@ -569,72 +313,44 @@ export default function App() {
     });
   }, []);
 
-  // Register optimized STEP/OBJ + procedural 3D loaders once on mount & dispose workers/timers on unmount
+  const {
+    vaultSnapshot,
+    vaultSnapshotRef,
+    setVaultSnapshot,
+    swapStatus,
+    setSwapStatus,
+    vaultExportConfirm,
+    setVaultExportConfirm,
+    stepLoaderRef,
+    stepDetailPreset,
+    stepDetailPresetRef,
+    clearSwapTimers,
+    resetVaultSwapOnBoardChange,
+    flushPendingTransformSaves,
+    handleImportVaultFiles,
+    handleSaveVaultMapping,
+    handleAdjustVaultMappingTransform,
+    handleChangeStepDetailPreset,
+    vaultAction,
+  } = useModelVault({
+    viewerRef,
+    packageSpecByIdRef,
+    modelOutcomesRef,
+    modelSourcePrefsRef,
+    setModelSourcePrefs,
+    bumpModelDiagnosticsVersion,
+    activeTab: state.activeTab,
+    contextMenuOpen: Boolean(contextMenu),
+    showToast,
+  });
+
   useEffect(() => {
-    const step = createFastStepLoader({ preset: stepDetailPresetRef.current });
-    stepLoaderRef.current = step;
-    registerModelLoader('step', step);
-    registerModelLoader('obj', objLoader());
-    registerProceduralModelLoader();
-    const unsubscribeProgress = step.subscribeProgress((ev: StepLoadProgressEvent) => {
-      const active = swapActiveRef.current;
-      if (!active) return;
-      if (active.modelKeyPrefix && !ev.key.startsWith(active.modelKeyPrefix)) return;
-      const elapsed = ((Date.now() - active.startedAt) / 1000).toFixed(1);
-      if (ev.stage === 'init-wasm') {
-        setSwapStatus({
-          title: `Loading STEP: ${active.match}`,
-          detail: `Initializing OpenCascade WASM… (${elapsed}s)`,
-          ok: null,
-        });
-      } else if (ev.stage === 'tessellating') {
-        setSwapStatus({
-          title: `Loading STEP: ${active.match}`,
-          detail: `Tessellating STEP (${ev.preset})… (${elapsed}s)`,
-          ok: null,
-        });
-      } else if (ev.stage === 'cache-hit') {
-        setSwapStatus({
-          title: `Loading STEP: ${active.match}`,
-          detail: `Loaded cached mesh instantly (${ev.preset})`,
-          ok: null,
-        });
-      }
-    });
-    const onBeforeUnload = () => {
-      void flushPendingTransformSaves();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      unsubscribeProgress();
-      void flushPendingTransformSaves();
-      step.dispose();
-      stepLoaderRef.current = null;
-      drcWorkerRef.current?.terminate();
-      drcWorkerRef.current = null;
-      diffWorkerRef.current?.terminate();
-      diffWorkerRef.current = null;
-      boardParseWorkerRef.current?.terminate();
-      boardParseWorkerRef.current = null;
-      for (const entry of boardParsePendingRef.current.values()) {
-        entry.reject(new Error('App unmounted'));
-      }
-      boardParsePendingRef.current.clear();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (modelDiagnosticsTimerRef.current !== null) window.clearTimeout(modelDiagnosticsTimerRef.current);
-      if (transformSaveTimerRef.current !== null) window.clearTimeout(transformSaveTimerRef.current);
-      clearSwapTimers();
       clearCinematicTimers();
     };
-  }, [clearCinematicTimers, clearSwapTimers, flushPendingTransformSaves]);
-
-  // Prewarm OpenCascade WASM when opening the Models tab or component context menu.
-  useEffect(() => {
-    if (state.activeTab === 'models' || Boolean(contextMenu)) {
-      stepLoaderRef.current?.prewarm();
-    }
-  }, [contextMenu, state.activeTab]);
+  }, [clearCinematicTimers]);
 
   // Sync theme with dla-milspec-theme-v1 across apps/tabs
   useEffect(() => {
@@ -652,17 +368,6 @@ export default function App() {
     }
     netHighlightDisposersRef.current.clear();
     useViewerStore.getState().setHighlightedNets([]);
-  }, []);
-
-  const clearDiffHighlights = useCallback(() => {
-    for (const dispose of diffHighlightDisposersRef.current) {
-      try {
-        dispose();
-      } catch {
-        // ignore stale disposer
-      }
-    }
-    diffHighlightDisposersRef.current = [];
   }, []);
 
   const recordModelOutcome = useCallback((outcome: ComponentModelOutcome) => {
@@ -699,216 +404,41 @@ export default function App() {
   // Resolve every package once from its name, IPC package/pin geometry,
   // placement, attributes, and placeholder bounds. KiCad alias matching and
   // procedural synthesis share this canonical spec.
-  const modelResolutionMsRef = useRef<number | null>(null);
-  const learnedSignaturesRef = useRef<FootprintSignature[]>([]);
-  // Only recompute package specs when enabled vault mapping keys change (not on transform nudges).
-  const vaultConfirmationSignature = useMemo(() => {
-    const keys = new Set<string>();
-    for (const m of vaultSnapshot.mappings) {
-      if (m.enabled !== false) keys.add(`${m.scope}:${m.match}`);
-    }
-    return [...keys].sort().join('|');
-  }, [vaultSnapshot.mappings]);
-
-  const packageSpecById = useMemo(() => {
-    void vaultConfirmationSignature;
-    const resolveStarted = performance.now();
-    const packagesByName = new Map(
-      (state.ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
-    );
-    const placementsByRef = new Map(
-      (state.ipcGeometry?.components ?? []).map((placement) => [placement.refDes, placement]),
-    );
-    const padsByRef = new Map<string, NonNullable<typeof state.ipcGeometry>['pads']>();
-    for (const pad of state.ipcGeometry?.pads ?? []) {
-      if (!pad.componentRef) continue;
-      const pads = padsByRef.get(pad.componentRef) ?? [];
-      pads.push(pad);
-      padsByRef.set(pad.componentRef, pads);
-    }
-    const inputs: PackageResolveInput[] = state.bomRows.map((row) => {
-      const placement = placementsByRef.get(row.refDes) ?? null;
-      const box = state.geometryIndex?.getBox(row.id) ?? null;
-      return {
-        packageName: row.packageName,
-        partName: row.partNumber,
-        refDes: row.refDes,
-        pinCount: row.pinCount,
-        mount: row.mount,
-        attributes: row.attributes,
-        packageDefinition:
-          packagesByName.get(row.packageName) ??
-          (placement ? packagesByName.get(placement.packageRef) : undefined) ??
-          null,
-        componentHeightMm: placement?.heightMm,
-        placement,
-        pads: padsByRef.get(row.refDes) ?? [],
-        placeholderMm: box
-          ? {
-              x: Math.abs(box.max[0] - box.min[0]) * 1000,
-              y: Math.abs(box.max[2] - box.min[2]) * 1000,
-              z: Math.abs(box.max[1] - box.min[1]) * 1000,
-              rotationDeg: placement?.rotationDeg,
-            }
-          : null,
-      };
-    });
-    // Vault/manual mappings confirm an identification, so those rows teach
-    // footprint signatures that later unknown rows can reuse.
-    const activeMappings = vaultSnapshotRef.current.mappings;
-    const vaultConfirmedIndexes = new Set<number>();
-    state.bomRows.forEach((row, index) => {
-      const confirmed = activeMappings.some((mapping) => mapping.enabled !== false && (
-        (mapping.scope === 'component' && mapping.match === row.refDes) ||
-        (mapping.scope === 'part' && mapping.match === row.partNumber) ||
-        (mapping.scope === 'package' && mapping.match === row.packageName) ||
-        (mapping.scope === 'manual' && (mapping.match === row.packageName || mapping.match === row.partNumber))
-      ));
-      if (confirmed) vaultConfirmedIndexes.add(index);
-    });
-    const { specs: resolved, signatures } = resolvePackageSpecsTwoPass(inputs, {
-      storedSignatures: loadStoredFootprintSignatures(),
-      vaultConfirmedIndexes,
-    });
-    learnedSignaturesRef.current = signatures;
-    const specs = new Map<string, PackageSpec>();
-    state.bomRows.forEach((row, index) => specs.set(row.id, resolved[index]));
-    modelResolutionMsRef.current = performance.now() - resolveStarted;
-    return specs;
-  }, [state.bomRows, state.geometryIndex, state.ipcGeometry, vaultConfirmationSignature]);
-  packageSpecByIdRef.current = packageSpecById;
-  useEffect(() => {
-    if (learnedSignaturesRef.current.length) {
-      saveStoredFootprintSignatures(learnedSignaturesRef.current);
-    }
-  }, [packageSpecById]);
-
-  // Fiducials/test points: hide the converter's original component box so
-  // bare board shows (no-model outcome alone leaves the imported box).
-  useEffect(() => {
-    const viewer = viewerRef.current;
-    if (!viewer?.loaded || state.bomRows.length === 0) return;
-    const ids = state.bomRows.filter((r) => packageSpecById.get(r.id)?.family === 'testpoint').map((r) => r.id);
-    if (ids.length === 0) return;
-    const restore = viewer.hide({ ids });
-    return restore;
-  }, [state.bomRows, packageSpecById, state.boardSha256]);
-
-  const modelDiagnostics = useMemo(() => {
-    void modelDiagnosticsVersion;
-    const currentOutcomes = new Map<string, ComponentModelOutcome>();
-    for (const [componentId, outcome] of modelOutcomesRef.current) {
-      if (outcome.kind === 'vault' && vaultSnapshot.mappings.length === 0) continue;
-      if (outcome.kind === 'local' && !state.localModelSource) continue;
-      if (outcome.kind.startsWith('kicad-') && !state.kicadOnlineEnabled) continue;
-      if (
-        (outcome.kind === 'procedural' || outcome.kind === 'generic' || outcome.kind === 'no-model') &&
-        !state.proceduralModelsEnabled
-      ) continue;
-      currentOutcomes.set(componentId, outcome);
-    }
-    return buildPackageDiagnostics(state.bomRows, packageSpecById, currentOutcomes, { waivers: verifierWaivers });
-  }, [
-    modelDiagnosticsVersion,
-    packageSpecById,
-    state.bomRows,
-    state.kicadOnlineEnabled,
-    state.localModelSource,
-    state.proceduralModelsEnabled,
-    vaultSnapshot.mappings.length,
-    verifierWaivers,
-  ]);
-
-  const uniqueSpecCount = useMemo(
-    () => new Set([...packageSpecById.values()].map(packageSpecKey)).size,
-    [packageSpecById],
-  );
-  const resolvedQuality = qualityPreset === 'auto' && adaptiveQuality
-    ? adaptiveQuality
-    : resolveModelQuality(qualityPreset, state.bomRows.length, uniqueSpecCount);
   const [polarityOverrides, setPolarityOverrides] = useState<PolarityOverridesMap>(() => loadPolarityOverrides());
   const polarityOverridesRef = useRef<PolarityOverridesMap>(polarityOverrides);
   polarityOverridesRef.current = polarityOverrides;
-  const proceduralModelSource = useMemo<ModelSource | null>(() => {
-    if (!state.proceduralModelsEnabled || state.bomRows.length === 0) return null;
-    const metaById = new Map<string, ProceduralMetaHint>();
-    for (const row of state.bomRows) {
-      metaById.set(row.id, { pinCount: row.pinCount, spec: packageSpecById.get(row.id) });
-    }
-    return createProceduralModelSource(metaById, {
-      quality: resolvedQuality,
-      isPolarityFlipped: (component) => {
-        const overrides = polarityOverridesRef.current;
-        return Boolean(overrides[`cmp:${component.refDes}`] || overrides[`pkg:${component.package}`]);
-      },
-      onResolve: (component, spec) => recordModelOutcome({
-        componentId: component.id,
-        refDes: component.refDes,
-        packageName: component.package,
-        kind: spec.family === 'testpoint' ? 'no-model' : spec.family === 'generic' ? 'generic' : 'procedural',
-        detail: spec.family === 'testpoint'
-          ? 'Test point — layout pad only, no model'
-          : `Generated JEDEC/reference model: ${summarizePackageSpec(spec)}${spec.leadForm === 'formed-flat' ? '; installed formed leads terminate on IPC pads (unformed length not drawn)' : ''}${spec.leadForm === 'column' ? '; hi-rel column attach/CCGA assumed' : ''}${spec.polarityFlipped ? ' (polarity flipped)' : ''}`,
-      }),
-    });
-  }, [packageSpecById, recordModelOutcome, resolvedQuality, state.bomRows, state.proceduralModelsEnabled]);
+  const [planeCrossings, setPlaneCrossings] = useState<PlaneSplitCrossing[]>([]);
+  const [showCrossingPins, setShowCrossingPins] = useState(true);
+  const [activeCrossingKey, setActiveCrossingKey] = useState<string | null>(null);
 
-  // Always keep vaultModelSource mounted and read live vaultSnapshotRef so adding/nudging
-  // a vault model never changes effectiveModelSources identity or wipes unrelated board models.
-  const vaultModelSource = useMemo<ModelSource>(() => {
-    return wrapModelSource(createVaultModelSource({
-      snapshot: vaultSnapshotRef.current,
-      getSnapshot: () => vaultSnapshotRef.current,
-      specById: packageSpecById,
-      boardSha256: state.boardSha256,
-    }), {
-      kind: 'vault', detail: 'Local model vault mapping', onOutcome: recordModelOutcome,
-    });
-  }, [packageSpecById, recordModelOutcome, state.boardSha256]);
-
-  const localModelSource = useMemo<ModelSource | null>(() => {
-    if (!state.localModelSource) return null;
-    return wrapModelSource(state.localModelSource, {
-      kind: 'local',
-      detail: 'Local model',
-      onOutcome: recordModelOutcome,
-    });
-  }, [recordModelOutcome, state.localModelSource]);
-
-  const kicadModelSource = useMemo<ModelSource | null>(() => {
-    if (!state.kicadOnlineEnabled) return null;
-    return createKicadAliasSource({
-      specById: packageSpecById,
-      allowProxy: state.kicadProxyEnabled,
-      exactSource: kicadSource(),
-      onOutcome: recordModelOutcome,
-    });
-  }, [packageSpecById, recordModelOutcome, state.kicadOnlineEnabled, state.kicadProxyEnabled]);
-
-  // Local first, KiCad exact/strict equivalent second, generated JEDEC/reference third; proxy only if opted in.
-  const effectiveModelSources = useMemo<ModelSource[]>(() => {
-    const tagged: Array<[string, ModelSource | null]> = [
-      ['vault', vaultModelSource], ['local', localModelSource],
-      ['kicad', kicadModelSource], ['procedural', proceduralModelSource],
-    ];
-    // Per-package source preference (right-click menu) is read via ref so toggling
-    // one package triggers targeted refreshComponentModels instead of a full-board reset.
-    return tagged.filter(([, src]) => src).map(([kind, src]) => ({
-      ...src!,
-      resolve: async (component: never, board: never, signal: AbortSignal) => {
-        const pref = modelSourcePrefsRef.current[(component as { package?: string }).package ?? ''];
-        if (pref === 'original') return null;
-        if (pref === 'procedural' && kind !== 'procedural') return null;
-        if (pref === 'generic' && kind !== 'procedural') return null;
-        if (pref === 'kicad' && kind !== 'kicad' && kind !== 'vault') return null;
-        const ref = await src!.resolve(component, board, signal);
-        if (ref && ref.format === 'step') {
-          return { ...ref, key: `${ref.key}@${stepDetailPresetRef.current}` };
-        }
-        return ref;
-      },
-    })) as ModelSource[];
-  }, [kicadModelSource, localModelSource, proceduralModelSource, vaultModelSource]);
+  const {
+    packageSpecById,
+    modelDiagnostics,
+    effectiveModelSources,
+  } = useModelPipeline({
+    viewerRef,
+    bomRows: state.bomRows,
+    geometryIndex: state.geometryIndex,
+    ipcGeometry: state.ipcGeometry,
+    boardSha256: state.boardSha256,
+    localModelSourceInput: state.localModelSource,
+    kicadOnlineEnabled: state.kicadOnlineEnabled,
+    kicadProxyEnabled: state.kicadProxyEnabled,
+    proceduralModelsEnabled: state.proceduralModelsEnabled,
+    qualityPreset,
+    adaptiveQuality,
+    vaultSnapshot,
+    vaultSnapshotRef,
+    verifierWaivers,
+    modelOutcomesRef,
+    modelDiagnosticsVersion,
+    recordModelOutcome,
+    polarityOverridesRef,
+    modelSourcePrefsRef,
+    stepDetailPresetRef,
+    packageSpecByIdRef,
+    modelResolutionMsRef,
+  });
 
   const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
     const viewer = viewerRef.current;
@@ -1035,6 +565,65 @@ export default function App() {
     useViewerStore.getState().setLayers(viewer.layers);
   }, []);
 
+  const [autoIsolateLayer, setAutoIsolateLayer] = useState(false);
+  const autoIsolateLayerRef = useRef(autoIsolateLayer);
+  autoIsolateLayerRef.current = autoIsolateLayer;
+
+  const isolateLayerByName = useCallback(
+    (layerName: string) => {
+      const viewer = viewerRef.current;
+      if (!viewer || !viewer.loaded || !layerName) return;
+      const needle = layerName.trim().toLowerCase();
+      const match =
+        viewer.layers.find((l) => l.name.trim().toLowerCase() === needle) ??
+        viewer.layers.find((l) => l.id.trim().toLowerCase() === needle || l.id.toLowerCase().endsWith(`/${needle}`));
+      if (!match) return;
+      for (const l of viewer.layers) {
+        viewer.setLayerVisible(l.id, l.id === match.id || l.kind === 'drill');
+      }
+      useViewerStore.getState().setLayers(viewer.layers);
+    },
+    [],
+  );
+
+  const isolateLayerNames = useCallback(
+    (layerNames: string[]) => {
+      const viewer = viewerRef.current;
+      if (!viewer || !viewer.loaded || layerNames.length === 0) return;
+      const keys = new Set(layerNames.map((n) => n.trim().toLowerCase()));
+      for (const l of viewer.layers) {
+        const hit =
+          l.kind === 'drill' ||
+          keys.has(l.name.trim().toLowerCase()) ||
+          keys.has(l.id.trim().toLowerCase());
+        viewer.setLayerVisible(l.id, hit);
+      }
+      useViewerStore.getState().setLayers(viewer.layers);
+    },
+    [],
+  );
+
+  const {
+    cancelPendingWorkers,
+    resetDiffHighlightsRef,
+    handleRunDrc,
+    handleSelectDrcViolation,
+    handleRunDiff,
+    handleRunDiffSample,
+    handleSimulateRevB,
+    handleToggleDiffHighlight3d,
+  } = useAnalysisWorkers({
+    viewerRef,
+    pendingXmlRef,
+    autoIsolateLayerRef,
+    focusElement,
+    highlightNet,
+    selectAndFocus,
+    isolateLayerByName,
+    showToast,
+  });
+  cancelPendingWorkersRef.current = cancelPendingWorkers;
+
   // X-ray with every layer visible is the main lag source on big boards:
   // auto-hide planes/dielectric when entering x-ray with many layers on.
   const xrayOptimizedRef = useRef(false);
@@ -1138,474 +727,43 @@ export default function App() {
     selectAndFocus,
   });
 
-  const loadInProgressRef = useRef(false);
-  const loadIpcFile = useCallback(
-    async (file: File, sampleId: string | null = null, sampleModels?: BundledSample['models']) => {
-      const viewer = viewerRef.current;
-      if (!viewer) return;
-      // The WASM converter is not re-entrant: a second load while one is
-      // running throws wasm-bindgen "attempted to take ownership of Rust
-      // value while it was borrowed" and can poison the instance.
-      if (loadInProgressRef.current) {
-        showToast('A board conversion is still running — wait for it to finish before loading another file.');
-        return;
-      }
-      loadInProgressRef.current = true;
-      if (isFileProtocol) {
-        loadInProgressRef.current = false;
-        showToast('Serve over HTTP (npm run serve) to run WASM conversion workers.');
-        return;
-      }
+  const handleBeforeBoardLoad = useCallback(() => {
+    cancelPendingWorkersRef.current();
+    resetVaultSwapOnBoardChange();
+    clearCinematicTimers();
+    modelOutcomesRef.current.clear();
+    bumpModelDiagnosticsVersion();
+    clickPointRef.current = null;
+    setMeasureOverlay(null);
+  }, [bumpModelDiagnosticsVersion, clearCinematicTimers, resetVaultSwapOnBoardChange]);
 
-      const store = useViewerStore.getState();
-      const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
-      const lower = file.name.toLowerCase();
-      let xmlTextForDiagnostics: string | null = null;
-      let stackupSanitization: StackupSanitizationSummary | null = null;
-      let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
-      // Invalidate in-flight worker jobs, swap polls, cinematic tour, and prior model outcomes.
-      drcReqIdRef.current++;
-      diffReqIdRef.current++;
-      clearSwapTimers();
-      clearCinematicTimers();
-      swapActiveRef.current = null;
-      modelOutcomesRef.current.clear();
-      setModelDiagnosticsVersion((v) => v + 1);
-      setSwapStatus(null);
-      clickPointRef.current = null;
-      setMeasureOverlay(null);
-      store.setConversionDiagnostics(null);
-      store.setLastException(null);
-      store.setWarningsPanelOpen(false);
-      store.setBoardLoading(true, conversionStage, 0.02);
-
-      try {
-        // Pre-configure sample runtime models if bundled sample defines them;
-        // clear a prior sample's local model source when loading another board.
-        if (sampleModels) {
-          const sampleSrc = await createLocalSourceFromUrls(
-            sampleModels.mappingUrl,
-            sampleModels.fileUrls,
-            'Sample glTF Models',
-          );
-          localModelIsSampleRef.current = true;
-          store.setLocalModelSource(sampleSrc, sampleModels.fileUrls.length, 'Sample r0603.gltf');
-        } else if (localModelIsSampleRef.current) {
-          localModelIsSampleRef.current = false;
-          store.setLocalModelSource(null, 0, null);
-        }
-
-        if (lower.endsWith('.glb')) {
-          const buf = await file.arrayBuffer();
-          pendingXmlRef.current = null;
-          pendingMetaRef.current = {
-            boardName: baseName,
-            sampleId,
-            rawXmlName: null,
-            conversion: null,
-            glbBytes: buf,
-          };
-          await viewer.load(buf.slice(0));
-        } else {
-          const loadStarted = performance.now();
-          cancelPendingBoardParse('New board load started');
-          const loadGen = boardParseGenerationRef.current;
-          const stageLabel: Record<BoardParseStage, string> = {
-            'decoding-xml': 'Decoding XML...',
-            normalizing: 'Normalizing exporter syntax...',
-            'sanitizing-stackup': 'Sanitizing stackup...',
-            'parsing-geometry': 'Parsing IPC geometry...',
-            'indexing-glb': 'Indexing 3D geometry...',
-            'analyzing-conformance': 'Analyzing conformance...',
-            'building-connectivity': 'Building connectivity graph...',
-            'building-diagnostics': 'Building diagnostics bundle...',
-          };
-          const LARGE_XML_WARN_BYTES = 50 * 1024 * 1024;
-          const isLargeXml = file.size > LARGE_XML_WARN_BYTES;
-          if (isLargeXml) {
-            showToast(
-              `Large IPC-2581 file (${(file.size / 1048576).toFixed(1)} MB) — skipping speculative background prewarm to save memory.`,
-            );
-          }
-          const onWorkerStage = (stage: BoardParseStage) => {
-            if (boardParseGenerationRef.current !== loadGen) return;
-            conversionStage = stageLabel[stage];
-            useViewerStore.getState().setBoardLoading(true, conversionStage, 0.08);
-          };
-          // Accept exporter variations off-thread via transferable ArrayBuffer (single UTF-8 decode).
-          const autoRepairStackup = useViewerStore.getState().autoRepairStackup;
-          let xmlText = '';
-          let effectiveXmlText: string;
-          let padsRewritten = 0;
-          let nonPlated = 0;
-          let parseMs = 0;
-          try {
-            const xmlBytes = await file.arrayBuffer();
-            const prep = await runBoardParseTask(
-              { type: 'prepareBytes', xmlBytes, autoRepairStackup },
-              [xmlBytes],
-              onWorkerStage,
-            );
-            if (prep.type !== 'prepare') throw new Error('Unexpected worker response');
-            xmlText = prep.xmlText ?? prep.effectiveXmlText;
-            xmlTextForDiagnostics = xmlText;
-            effectiveXmlText = prep.effectiveXmlText;
-            padsRewritten = prep.drillPadsRewritten;
-            nonPlated = prep.drillNonPlated;
-            stackupSanitization = prep.stackupSanitization;
-            parseMs = prep.parseMs;
-          } catch {
-            xmlText = await file.text();
-            xmlTextForDiagnostics = xmlText;
-            const compat = normalizeIpc2581Compatibility(xmlText);
-            padsRewritten = compat.drillPadsRewritten;
-            nonPlated = compat.drillNonPlated;
-            const sanitization = sanitizeIpc2581Stackup(compat.xml);
-            stackupSanitization = summarizeStackupSanitization(sanitization);
-            effectiveXmlText = autoRepairStackup && sanitization.repaired ? sanitization.xml : compat.xml;
-            parseMs = performance.now() - loadStarted;
-          }
-          setDrillPadsRewritten(padsRewritten);
-          setDrillNonPlated(nonPlated);
-          pendingXmlRef.current = effectiveXmlText;
-          const conversionStarted = performance.now();
-          // Overlap IPC stackup/geometry XML parsing with WASM conversion in parallel.
-          const ipcParsePromise = runBoardParseTask(
-            { type: 'parseIpc', effectiveXmlText },
-            [],
-            onWorkerStage,
-          )
-            .then((res) => {
-              if (res.type !== 'parseIpc') throw new Error('Unexpected worker response');
-              return { ipcStackup: res.ipcStackup, ipcGeometry: res.ipcGeometry };
-            })
-            .catch((): { ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry } => ({
-              ipcStackup: parseIpc2581Stackup(effectiveXmlText),
-              ipcGeometry: parseIpc2581Geometry(effectiveXmlText),
-            }));
-          const [result, parsedIpc] = await Promise.all([
-            viewer.loadIpc2581(
-              new Blob([effectiveXmlText], { type: 'application/xml' }),
-              {
-                onProgress: (p: LoadProgress) => {
-                  conversionStage = `${p.step || 'Converting'}...`;
-                  useViewerStore
-                    .getState()
-                    .setBoardLoading(true, conversionStage, p.fraction ?? 0);
-                },
-              },
-            ),
-            ipcParsePromise,
-          ]);
-          // Ensure board metadata is updated in case bui-load fired before promise returned
-          const meta = {
-            boardName: baseName,
-            sampleId,
-            rawXmlName: file.name,
-            conversion: result,
-            glbBytes: result.glb,
-          };
-          pendingMetaRef.current = meta;
-          const conversionMs = performance.now() - conversionStarted;
-          let geometryIndex;
-          if (result.glb.byteLength >= 1_000_000) {
-            try {
-              const glbCopy = result.glb.slice(0);
-              const idxRes = await runBoardParseTask(
-                { type: 'parseGlb', glbBytes: glbCopy },
-                [glbCopy],
-                onWorkerStage,
-              );
-              if (idxRes.type !== 'parseGlb') throw new Error('Unexpected worker response');
-              geometryIndex = createGeometryIndexFromData(
-                idxRes.geometryData.boxes,
-                idxRes.geometryData.boardBounds,
-              );
-            } catch {
-              geometryIndex = buildGeometryIndexFromGlb(result.glb);
-            }
-          } else {
-            geometryIndex = buildGeometryIndexFromGlb(result.glb);
-          }
-          const { ipcStackup, ipcGeometry } = parsedIpc;
-          const data = extractBoardData(viewer);
-          const annotations = loadAnnotationsFromStorage(data.boardSha256);
-          const assemblyPlaced = loadAssemblyState(data.boardSha256);
-          const glbLayers = viewerLayerZRanges(viewer);
-          let conversionDiagnostics;
-          if (xmlText.length > 500_000) {
-            try {
-              const glbCopy = result.glb.slice(0);
-              const diagRes = await runBoardParseTask(
-                {
-                  type: 'buildDiagnostics',
-                  rawXmlText: xmlText,
-                  warnings: result.warnings,
-                  fileName: file.name,
-                  boardName: baseName,
-                  glbBytes: glbCopy,
-                  glbLayers,
-                },
-                [glbCopy],
-                onWorkerStage,
-              );
-              if (diagRes.type !== 'buildDiagnostics') throw new Error('Unexpected worker response');
-              conversionDiagnostics = diagRes.bundle;
-            } catch {
-              conversionDiagnostics = buildConversionDiagnosticBundle({
-                rawXmlText: xmlText,
-                warnings: result.warnings,
-                fileName: file.name,
-                boardName: baseName,
-                glbBytes: result.glb,
-                glbLayers,
-              });
-            }
-          } else {
-            conversionDiagnostics = buildConversionDiagnosticBundle({
-              rawXmlText: xmlText,
-              warnings: result.warnings,
-              fileName: file.name,
-              boardName: baseName,
-              glbBytes: result.glb,
-              glbLayers,
-            });
-          }
-          useViewerStore.getState().setBoardLoadedData({
-            boardName: baseName,
-            boardSha256: data.boardSha256,
-            boardThicknessMm: data.boardThicknessMm,
-            exportedBy: data.exportedBy,
-            functionMode: data.functionMode,
-            sampleId,
-            conversion: result,
-            glbBytes: result.glb,
-            rawXmlName: file.name,
-            rawXmlText: xmlText,
-            rawOriginalXmlText: xmlText,
-            stackupSanitization,
-            conversionDiagnostics,
-            lastException: null,
-            geometryIndex,
-            ipcStackup,
-            ipcGeometry,
-            layers: viewer.layers,
-            bomRows: data.bomRows,
-            nets: data.nets,
-            pins: data.pins,
-            annotations,
-            assemblyPlaced,
-          });
-          setLoadTimings({
-            parseMs,
-            conversionMs,
-            modelResolutionMs: modelResolutionMsRef.current,
-            totalMs: performance.now() - loadStarted,
-          });
-          applyShareStateIfPending(viewer);
-          showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
-          // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
-          if (!isLargeXml) {
-            const boardKey = data.boardSha256 || baseName || 'no-board';
-            void runBoardParseTask({ type: 'analyzeConformance', xmlText })
-              .then((res) => {
-                if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
-                  setCachedConformanceReport(boardKey, xmlText, res.report);
-                  setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
-                }
-              })
-              .catch(() => {});
-            if (data.nets.length > 0) {
-              void runBoardParseTask({
-                type: 'buildConnectivity',
-                nets: data.nets,
-                pins: data.pins,
-                bomRows: data.bomRows,
-                ipcGeometry,
-                rawXml: xmlText,
-              })
-                .then((res) => {
-                  if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
-                    setCachedConnectivityMemo({
-                      boardKey,
-                      nets: data.nets,
-                      pins: data.pins,
-                      bomRows: data.bomRows,
-                      ipcGeometry,
-                      rawXml: xmlText,
-                      value: res.graph,
-                    });
-                  }
-                })
-                .catch(() => {});
-            }
-          }
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        const exception = createConversionExceptionRecord(
-          err,
-          xmlTextForDiagnostics,
-          conversionStage,
-        );
-        const conversionDiagnostics = buildConversionDiagnosticBundle({
-          rawXmlText: xmlTextForDiagnostics,
-          warnings: [],
-          exception,
-          fileName: lower.endsWith('.glb') ? null : file.name,
-          boardName: baseName,
-        });
-        useViewerStore.getState().setConversionFailure({
-          errorText: message,
-          rawXmlName: lower.endsWith('.glb') ? null : file.name,
-          rawXmlText: xmlTextForDiagnostics,
-          rawOriginalXmlText: xmlTextForDiagnostics,
-          stackupSanitization,
-          conversionDiagnostics,
-          lastException: exception,
-        });
-        showToast(/borrowed|ownership of Rust/i.test(message)
-          ? 'Converter was still busy from the previous load — reload the page, then load the file once and let it finish.'
-          : `Load error: ${message}`);
-      } finally {
-        loadInProgressRef.current = false;
-      }
-    },
-    [
-      applyShareStateIfPending,
-      cancelPendingBoardParse,
-      clearCinematicTimers,
-      clearSwapTimers,
-      isFileProtocol,
-      runBoardParseTask,
-      showToast,
-    ],
-  );
-
-  const loadSampleBoard = useCallback(
-    async (sample: BundledSample) => {
-      if (isFileProtocol) {
-        showToast('Serve over HTTP (npm run serve) to load sample boards.');
-        return;
-      }
-      if (loadInProgressRef.current) {
-        showToast('A board conversion is still running — wait for it to finish before loading another sample.');
-        return;
-      }
-      useViewerStore.getState().setBoardLoading(true, `Fetching ${sample.name}...`, 0.05);
-      try {
-        const resp = await fetch(sample.xmlUrl);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${sample.xmlUrl}`);
-        const blob = await resp.blob();
-        const filename = sample.xmlUrl.split('/').pop() || `${sample.id}${sample.format}`;
-        const file = new File([blob], filename, { type: 'application/xml' });
-        await loadIpcFile(file, sample.id, sample.models);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
-        useViewerStore.getState().setConversionFailure({
-          errorText: message,
-          rawXmlName: null,
-          rawXmlText: null,
-          rawOriginalXmlText: null,
-          stackupSanitization: null,
-          conversionDiagnostics: buildConversionDiagnosticBundle({
-            rawXmlText: null,
-            warnings: [],
-            exception,
-            boardName: sample.name,
-          }),
-          lastException: exception,
-        });
-        showToast(`Sample load failed: ${message}`);
-      }
-    },
-    [isFileProtocol, loadIpcFile, showToast],
-  );
-
-  const reloadWithStackupMode = useCallback(
-    async (autoRepair: boolean) => {
-      const store = useViewerStore.getState();
-      store.setAutoRepairStackup(autoRepair);
-      const rawOriginalXmlText = store.rawOriginalXmlText;
-      const rawXmlName = store.rawXmlName;
-      if (!rawOriginalXmlText || !rawXmlName) {
-        showToast(
-          autoRepair
-            ? 'Stackup auto-repair will apply to the next IPC-2581 load.'
-            : 'Raw stackup mode will apply to the next IPC-2581 load.',
-        );
-        return;
-      }
-      const sample = store.sampleId
-        ? BUNDLED_SAMPLES.find((candidate) => candidate.id === store.sampleId)
-        : undefined;
-      const file = new File([rawOriginalXmlText], rawXmlName, { type: 'application/xml' });
-      await loadIpcFile(file, store.sampleId, sample?.models);
-      showToast(autoRepair ? 'Reloaded with stackup auto-repair.' : 'Reloaded raw stackup.');
-    },
-    [loadIpcFile, showToast],
-  );
-
-  // Support optional ?sample=<id> query param or shareable URL hash #sample=<id> on initial load
-  useEffect(() => {
-    if (isFileProtocol) return;
-    const sampleId =
-      new URLSearchParams(window.location.search).get('sample') ??
-      pendingShareStateRef.current?.sampleId;
-    if (!sampleId) return;
-    const found = BUNDLED_SAMPLES.find((s) => s.id === sampleId);
-    if (found) void loadSampleBoard(found);
-  }, [isFileProtocol, loadSampleBoard]);
-
-  const handleBoardLoad = useCallback(() => {
-    const viewer = viewerRef.current;
-    const meta = pendingMetaRef.current;
-    if (!viewer || !meta || meta.conversion) return;
-    // GLB direct load path (loadIpc2581 updates store with conversion result after promise settles)
-    const data = extractBoardData(viewer);
-    const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
-    const ipcStackup = pendingXmlRef.current ? parseIpc2581Stackup(pendingXmlRef.current) : null;
-    const ipcGeometry = pendingXmlRef.current ? parseIpc2581Geometry(pendingXmlRef.current) : null;
-    const annotations = loadAnnotationsFromStorage(data.boardSha256);
-    const assemblyPlaced = loadAssemblyState(data.boardSha256);
-    useViewerStore.getState().setBoardLoadedData({
-      boardName: meta.boardName,
-      boardSha256: data.boardSha256,
-      boardThicknessMm: data.boardThicknessMm,
-      exportedBy: data.exportedBy,
-      functionMode: data.functionMode,
-      sampleId: meta.sampleId,
-      conversion: null,
-      glbBytes: meta.glbBytes,
-      rawXmlName: meta.rawXmlName,
-      rawXmlText: pendingXmlRef.current,
-      rawOriginalXmlText: null,
-      stackupSanitization: null,
-      conversionDiagnostics: null,
-      lastException: null,
-      geometryIndex,
-      ipcStackup,
-      ipcGeometry,
-      layers: viewer.layers,
-      bomRows: data.bomRows,
-      nets: data.nets,
-      pins: data.pins,
-      annotations,
-      assemblyPlaced,
-    });
-    applyShareStateIfPending(viewer);
-    showToast(`Loaded ${meta.boardName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
-  }, [applyShareStateIfPending, showToast]);
+  const {
+    loadTimings,
+    drillPadsRewritten,
+    drillNonPlated,
+    loadIpcFile,
+    loadSampleBoard,
+    reloadWithStackupMode,
+    handleBoardLoad,
+  } = useBoardLoader({
+    viewerRef,
+    pendingXmlRef,
+    pendingShareStateRef,
+    modelResolutionMsRef,
+    isFileProtocol,
+    onBeforeBoardLoad: handleBeforeBoardLoad,
+    applyShareStateIfPending,
+    showToast,
+  });
 
   const handleBoardUnload = useCallback(() => {
     netHighlightDisposersRef.current.clear();
-    diffHighlightDisposersRef.current = [];
+    resetDiffHighlightsRef();
     modelOutcomesRef.current.clear();
     setModelDiagnosticsVersion((v) => v + 1);
     clearSwapTimers();
     clearCinematicTimers();
-  }, [clearCinematicTimers, clearSwapTimers]);
+  }, [clearCinematicTimers, clearSwapTimers, resetDiffHighlightsRef]);
 
   const measurePairWithIds = useCallback(
     (fromId: string, toId: string, overrideToBox?: GeometryBox) => {
@@ -1668,6 +826,8 @@ export default function App() {
             measureBox = { min: [best.x / 1000 - r, -halfT, -best.y / 1000 - r], max: [best.x / 1000 + r, halfT, -best.y / 1000 + r], center: [best.x / 1000, 0, -best.y / 1000] };
           }
         }
+        clickPointRef.current = null;
+        setMeasureOverlay(null);
         if (!store.measureStartId || (store.measureStartId && store.measureEndId)) {
           store.setMeasurePoints(targetId, null, null);
           store.setActiveTab('measure');
@@ -1687,8 +847,6 @@ export default function App() {
   );
 
   // Click-anywhere point measure: raycast click to board plane (y=0).
-  const clickPointRef = useRef<{ x: number; y: number } | null>(null);
-  const [measureOverlay, setMeasureOverlay] = useState<{ ax: number; ay: number; bx?: number; by?: number; label?: string } | null>(null);
   const clickDownRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!state.measureMode) {
@@ -1697,11 +855,57 @@ export default function App() {
     }
   }, [state.measureMode]);
   useEffect(() => {
+    const raycastBoardPlaneMm = (clientX: number, clientY: number): [number, number] | null => {
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) return null;
+      const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+      const pose = viewer.getCameraState();
+      if (!pose) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      const fov = 35 * Math.PI / 180;
+      const aspect = rect.width / rect.height;
+      const fwd = [pose.target[0] - pose.position[0], pose.target[1] - pose.position[1], pose.target[2] - pose.position[2]];
+      const fl = Math.hypot(...fwd) || 1;
+      const f = fwd.map((v) => v / fl);
+      const up0: [number, number, number] = Math.abs(f[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
+      const right = [f[1] * up0[2] - f[2] * up0[1], f[2] * up0[0] - f[0] * up0[2], f[0] * up0[1] - f[1] * up0[0]];
+      const rl = Math.hypot(...right) || 1;
+      const r = right.map((v) => v / rl);
+      const up = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+      const t = Math.tan(fov / 2);
+      const dir = [0, 1, 2].map((i) => f[i] + r[i] * ndcX * t * aspect + up[i] * ndcY * t);
+      if (Math.abs(dir[1]) < 1e-6) return null;
+      const s2 = -pose.position[1] / dir[1];
+      if (s2 <= 0) return null;
+      return [(pose.position[0] + dir[0] * s2) * 1000, -(pose.position[2] + dir[2] * s2) * 1000];
+    };
     const onDown = (e: PointerEvent) => {
       handledMeasureSelectRef.current = false;
       clickDownRef.current = { x: e.clientX, y: e.clientY };
     };
     const onWheel = () => { setMeasureOverlay(null); };
+    const onMove = (e: PointerEvent) => {
+      const store = useViewerStore.getState();
+      if (!store.measureMode) return;
+      const prev = clickPointRef.current;
+      if (!prev) return;
+      const pt = raycastBoardPlaneMm(e.clientX, e.clientY);
+      if (!pt) return;
+      const dist = Math.hypot(pt[0] - prev.x, pt[1] - prev.y);
+      setMeasureOverlay((prevOv) =>
+        prevOv
+          ? {
+              ...prevOv,
+              bx: e.clientX,
+              by: e.clientY,
+              preview: true,
+              label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)`,
+            }
+          : null,
+      );
+    };
     const onUp = (e: PointerEvent) => {
       if (handledMeasureSelectRef.current) {
         handledMeasureSelectRef.current = false;
@@ -1714,40 +918,20 @@ export default function App() {
       }
       const store = useViewerStore.getState();
       if (!store.measureMode || e.button !== 0) return;
-      const viewer = viewerRef.current;
-      if (!viewer?.loaded) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest?.('button, input, select, textarea, a, aside, header, [data-camera-nav-ignore]')) return;
-      const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
-      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
-      const pose = viewer.getCameraState();
-      if (!pose) return;
-      const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-      const fov = 35 * Math.PI / 180;
-      const aspect = rect.width / rect.height;
-      const fwd = [pose.target[0]-pose.position[0], pose.target[1]-pose.position[1], pose.target[2]-pose.position[2]];
-      const fl = Math.hypot(...fwd) || 1; const f = fwd.map((v) => v / fl);
-      const up0: [number, number, number] = Math.abs(f[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
-      const right = [f[1]*up0[2]-f[2]*up0[1], f[2]*up0[0]-f[0]*up0[2], f[0]*up0[1]-f[1]*up0[0]];
-      const rl = Math.hypot(...right) || 1; const r = right.map((v) => v / rl);
-      const up = [r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
-      const t = Math.tan(fov / 2);
-      const dir = [0,1,2].map((i) => f[i] + r[i] * ndcX * t * aspect + up[i] * ndcY * t);
-      if (Math.abs(dir[1]) < 1e-6) return;
-      const s2 = -pose.position[1] / dir[1];
-      if (s2 <= 0) return;
-      const px = (pose.position[0] + dir[0] * s2) * 1000;
-      const py = -(pose.position[2] + dir[2] * s2) * 1000;
+      const pt = raycastBoardPlaneMm(e.clientX, e.clientY);
+      if (!pt) return;
+      const [px, py] = pt;
       const prev = clickPointRef.current;
       if (!prev) {
         clickPointRef.current = { x: px, y: py };
-        setMeasureOverlay({ ax: e.clientX, ay: e.clientY });
+        setMeasureOverlay({ ax: e.clientX, ay: e.clientY, preview: true });
         showToast(`Point A (${px.toFixed(2)}, ${py.toFixed(2)}) mm — click second point.`);
       } else {
         const dist = Math.hypot(px - prev.x, py - prev.y);
         clickPointRef.current = null;
-        setMeasureOverlay((prevOv) => prevOv ? { ...prevOv, bx: e.clientX, by: e.clientY, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
+        setMeasureOverlay((prevOv) => prevOv ? { ...prevOv, bx: e.clientX, by: e.clientY, preview: false, label: `${dist.toFixed(3)} mm (${(dist / 0.0254).toFixed(1)} mil)` } : null);
         store.addSavedMeasurement({
           id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, label: `Point (${prev.x.toFixed(1)},${prev.y.toFixed(1)}) → (${px.toFixed(1)},${py.toFixed(1)}) = ${dist.toFixed(3)} mm`,
           fromId: 'point/A', toId: 'point/B',
@@ -1759,10 +943,12 @@ export default function App() {
       }
     };
     window.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('wheel', onWheel, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('wheel', onWheel);
     };
@@ -1866,282 +1052,6 @@ export default function App() {
       }
     };
   }, [state.assemblyActiveGroupKey, state.assemblyMode, state.bomRows, state.pins]);
-
-  // Run DFM/ERC checks in dedicated Web Worker (with error recovery & main-thread fallback)
-  const handleRunDrc = useCallback(
-    (config: DrcRuleConfig) => {
-      const s = useViewerStore.getState();
-      if (!s.ipcGeometry) {
-        showToast('Load an IPC-2581 XML/CVG board to run DFM/ERC checks.');
-        return;
-      }
-      const reqId = ++drcReqIdRef.current;
-      s.setDrcRunning(true);
-      s.setDrcActiveViolation(null);
-      const runSyncFallback = (reason?: string) => {
-        window.setTimeout(() => {
-          void import('./plugins/drc/drcEngine')
-            .then(({ runDrcChecks }) => {
-              if (reqId !== drcReqIdRef.current) return;
-              const st = useViewerStore.getState();
-              const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config);
-              st.setDrcRunning(false);
-              st.setDrcReport(report);
-              showToast(`DFM/ERC done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`);
-            })
-            .catch((err) => {
-              if (reqId !== drcReqIdRef.current) return;
-              useViewerStore.getState().setDrcRunning(false);
-              showToast(`DRC error: ${err instanceof Error ? err.message : String(err)}`);
-            });
-        }, 0);
-      };
-      if (!drcWorkerRef.current) {
-        try {
-          const w = new Worker(new URL('./plugins/drc/drc.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-          w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
-            if (ev.data.id !== drcReqIdRef.current) return;
-            const st = useViewerStore.getState();
-            st.setDrcRunning(false);
-            if (ev.data.error) {
-              showToast(`DRC worker error: ${ev.data.error}`);
-              return;
-            }
-            if (ev.data.report) {
-              st.setDrcReport(ev.data.report);
-              showToast(
-                `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
-              );
-            }
-          });
-          const onWorkerFail = (msg: string) => {
-            drcWorkerRef.current?.terminate();
-            drcWorkerRef.current = null;
-            useViewerStore.getState().setDrcRunning(false);
-            showToast(`DRC worker failed: ${msg}`);
-          };
-          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
-          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
-          drcWorkerRef.current = w;
-        } catch (err) {
-          runSyncFallback(err instanceof Error ? err.message : String(err));
-          return;
-        }
-      }
-      const req: DrcWorkerRequest = {
-        id: reqId,
-        geometry: s.ipcGeometry,
-        bomRows: s.bomRows,
-        nets: s.nets,
-        pins: s.pins,
-        config,
-      };
-      try {
-        drcWorkerRef.current.postMessage(req);
-      } catch (err) {
-        drcWorkerRef.current?.terminate();
-        drcWorkerRef.current = null;
-        runSyncFallback(err instanceof Error ? err.message : String(err));
-      }
-    },
-    [showToast],
-  );
-
-  const handleSelectDrcViolation = useCallback(
-    (v: DrcViolation) => {
-      useViewerStore.getState().setDrcActiveViolation(v);
-      const s = useViewerStore.getState();
-      let focused = false;
-
-      // Highlight up to 2 colliding nets (primary in red/amber, secondary in amber/cyan)
-      v.targetIds.slice(0, 2).forEach((target, idx) => {
-        if (target.startsWith('net/')) {
-          const net = s.nets.find((n) => n.id === target || (idx === 0 && n.name === v.netName));
-          if (net) {
-            const color = idx === 0 ? (v.severity === 'error' ? '#ef4444' : '#f59e0b') : '#38bdf8';
-            highlightNet(net.id, net.name, color);
-          }
-        } else if (idx === 0) {
-          selectAndFocus(target, true);
-          focused = true;
-        }
-      });
-
-      // Zoom directly onto the exact (xMm, yMm) violation spot when coordinates are available
-      const viewer = viewerRef.current;
-      if (viewer?.loaded && v.xMm !== undefined && v.yMm !== undefined) {
-        const bounds = viewer.getBoardBounds();
-        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-        const tx = v.xMm / 1000;
-        const tz = -v.yMm / 1000;
-        viewer.setCameraState(
-          {
-            target: [tx, yCenter, tz],
-            position: [tx, yCenter + 0.018, tz + 0.012],
-          },
-          true,
-        );
-        focused = true;
-      }
-
-      if (!focused && v.targetIds[0]) {
-        focusElement(v.targetIds[0]);
-      }
-      showToast(`${v.rule}: ${v.message}`);
-    },
-    [focusElement, highlightNet, selectAndFocus, showToast],
-  );
-
-  // Dual-Board Diff Web Worker (with error recovery & main-thread fallback)
-  const handleRunDiff = useCallback(
-    (revBName: string, revBXml: string) => {
-      const s = useViewerStore.getState();
-      if (!s.ipcGeometry) {
-        showToast('Load an IPC-2581 Rev A board first.');
-        return;
-      }
-      clearDiffHighlights();
-      const reqId = ++diffReqIdRef.current;
-      s.setDiffRunning(true);
-      s.setDiffHighlight3d(false);
-      const runSyncFallback = (reason?: string) => {
-        window.setTimeout(() => {
-          void import('./plugins/diff/boardDiffEngine')
-            .then(({ computeBoardDiff }) => {
-              if (reqId !== diffReqIdRef.current) return;
-              const st = useViewerStore.getState();
-              const revBGeom = parseIpc2581Geometry(revBXml);
-              const revBStackup = parseIpc2581Stackup(revBXml);
-              const report = computeBoardDiff(
-                s.boardName || 'Rev A',
-                s.ipcGeometry!,
-                s.ipcStackup,
-                revBName,
-                revBGeom,
-                revBStackup,
-                512,
-              );
-              st.setDiffRunning(false);
-              st.setDiffReport(report);
-              showToast(
-                `Diff complete in ${report.elapsedMs} ms (BOM +${report.summary.bomAdded}/−${report.summary.bomRemoved}/Δ${report.summary.bomModified})${reason ? ' [main thread]' : ''}`,
-              );
-            })
-            .catch((err) => {
-              if (reqId !== diffReqIdRef.current) return;
-              useViewerStore.getState().setDiffRunning(false);
-              showToast(`Diff error: ${err instanceof Error ? err.message : String(err)}`);
-            });
-        }, 0);
-      };
-      if (!diffWorkerRef.current) {
-        try {
-          const w = new Worker(new URL('./plugins/diff/diff.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-          w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
-            if (ev.data.id !== diffReqIdRef.current) return;
-            const st = useViewerStore.getState();
-            st.setDiffRunning(false);
-            if (ev.data.error) {
-              showToast(`Diff worker error: ${ev.data.error}`);
-              return;
-            }
-            if (ev.data.report) {
-              st.setDiffReport(ev.data.report);
-              showToast(
-                `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
-              );
-            }
-          });
-          const onWorkerFail = (msg: string) => {
-            diffWorkerRef.current?.terminate();
-            diffWorkerRef.current = null;
-            useViewerStore.getState().setDiffRunning(false);
-            showToast(`Diff worker failed: ${msg}`);
-          };
-          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
-          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
-          diffWorkerRef.current = w;
-        } catch (err) {
-          runSyncFallback(err instanceof Error ? err.message : String(err));
-          return;
-        }
-      }
-      const req: DiffWorkerRequest = {
-        id: reqId,
-        revAName: s.boardName || 'Rev A',
-        revAGeom: s.ipcGeometry,
-        revAStackup: s.ipcStackup,
-        revBName,
-        revBXml,
-        rasterSize: 512,
-      };
-      try {
-        diffWorkerRef.current.postMessage(req);
-      } catch (err) {
-        diffWorkerRef.current?.terminate();
-        diffWorkerRef.current = null;
-        runSyncFallback(err instanceof Error ? err.message : String(err));
-      }
-    },
-    [clearDiffHighlights, showToast],
-  );
-
-  const handleRunDiffSample = useCallback(
-    async (sample: BundledSample) => {
-      try {
-        const resp = await fetch(sample.xmlUrl);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const xml = await resp.text();
-        handleRunDiff(sample.name, xml);
-      } catch (err) {
-        showToast(`Failed loading Rev B sample: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
-    [handleRunDiff, showToast],
-  );
-
-  const handleSimulateRevB = useCallback(() => {
-    const xml = pendingXmlRef.current ?? useViewerStore.getState().rawXmlText;
-    if (!xml) {
-      showToast('Load an IPC-2581 XML/CVG file to simulate Rev B.');
-      return;
-    }
-    void import('./plugins/diff/boardDiffEngine').then(({ createSyntheticRevBXml }) => {
-      handleRunDiff(`${useViewerStore.getState().boardName}-RevB-Demo`, createSyntheticRevBXml(xml));
-    });
-  }, [handleRunDiff, showToast]);
-
-  const applyDiffHighlightsToViewer = useCallback(
-    (on: boolean, report: BoardDiffReport | null) => {
-      clearDiffHighlights();
-      const viewer = viewerRef.current;
-      if (!on || !report || !viewer?.loaded) return;
-      const bomByRef = new Map(
-        useViewerStore.getState().bomRows.map((r) => [r.refDes.toUpperCase(), r.id]),
-      );
-      const mapIds = (refs: string[]) =>
-        refs.map((r) => bomByRef.get(r.toUpperCase())).filter((id): id is string => Boolean(id));
-      const added = mapIds(report.highlightAddedRefDes);
-      const modified = mapIds(report.highlightModifiedRefDes);
-      const removed = mapIds(report.highlightRemovedRefDes);
-      if (added.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: added }, { color: '#22c55e' }));
-      if (modified.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: modified }, { color: '#f59e0b' }));
-      if (removed.length) diffHighlightDisposersRef.current.push(viewer.highlight({ ids: removed }, { color: '#ef4444' }));
-    },
-    [clearDiffHighlights],
-  );
-
-  const handleToggleDiffHighlight3d = useCallback(
-    (on: boolean) => {
-      useViewerStore.getState().setDiffHighlight3d(on);
-      applyDiffHighlightsToViewer(on, useViewerStore.getState().diffReport);
-    },
-    [applyDiffHighlightsToViewer],
-  );
 
   const { handleExport, handleShareView } = useExportActions({
     viewerRef,
@@ -2396,207 +1306,6 @@ export default function App() {
     [showToast],
   );
 
-  const handleImportVaultFiles = useCallback(async (files: File[]) => {
-    if (files.some((f) => /\.(step|stp)$/i.test(f.name))) {
-      stepLoaderRef.current?.prewarm();
-    }
-    const result = await importVaultFiles(files);
-    vaultSnapshotRef.current = result.snapshot;
-    setVaultSnapshot(result.snapshot);
-    const rejected = result.results.filter((r) => r.status === 'error' || r.status === 'skipped');
-    showToast(`Vault import: ${result.added} added, ${result.deduped} duplicate(s) deduped${rejected.length ? `; rejected ${rejected.map((r) => `${r.name} (${r.errors[0]?.message ?? 'invalid'})`).join(', ')}` : ''}.`);
-  }, [showToast]);
-
-  const refreshVaultComponents = useCallback(async (
-    ids: string[],
-    label: string,
-    modelId?: string,
-  ) => {
-    const uniqueIds = [...new Set(ids)];
-    clearSwapTimers();
-    if (uniqueIds.length === 0) {
-      swapActiveRef.current = null;
-      setSwapStatus({
-        title: `Mapping saved: ${label}`,
-        detail: 'No matching components found on the currently loaded board.',
-        ok: true,
-      });
-      swapTimeoutRef.current = window.setTimeout(() => {
-        swapTimeoutRef.current = null;
-        setSwapStatus(null);
-      }, 3500);
-      return;
-    }
-    const viewer = viewerRef.current;
-    if (!viewer?.loaded) {
-      swapActiveRef.current = null;
-      setSwapStatus(null);
-      return;
-    }
-    for (const id of uniqueIds) modelOutcomesRef.current.delete(id);
-    const startedAt = Date.now();
-    swapActiveRef.current = {
-      match: label,
-      startedAt,
-      modelKeyPrefix: modelId ? `vault:${modelId}:` : undefined,
-    };
-    setSwapStatus({
-      title: `Swapping model: ${label}`,
-      detail: `Updating ${uniqueIds.length} component(s) in place…`,
-      ok: null,
-    });
-    try {
-      const res = await viewer.refreshComponentModels(uniqueIds);
-      if (swapActiveRef.current?.startedAt !== startedAt) return;
-      swapActiveRef.current = null;
-      const elapsedSec = (res.ms / 1000).toFixed(2);
-      if (res.failed > 0 && res.loaded === 0) {
-        setSwapStatus({
-          title: `Model swap FAILED: ${label}`,
-          detail: `${res.errors[0]?.message ?? 'Model load failed.'} (${elapsedSec}s)`,
-          ok: false,
-        });
-      } else {
-        setSwapStatus({
-          title: `Model swapped: ${label}`,
-          detail: `Updated ${res.loaded || res.cleared} of ${res.updated} component(s) in ${elapsedSec}s.`,
-          ok: true,
-        });
-        swapTimeoutRef.current = window.setTimeout(() => {
-          swapTimeoutRef.current = null;
-          setSwapStatus(null);
-        }, 3500);
-      }
-      setModelDiagnosticsVersion((v) => v + 1);
-    } catch (err) {
-      if (swapActiveRef.current?.startedAt !== startedAt) return;
-      swapActiveRef.current = null;
-      setSwapStatus({
-        title: `Model swap FAILED: ${label}`,
-        detail: err instanceof Error ? err.message : String(err),
-        ok: false,
-      });
-    }
-  }, [clearSwapTimers]);
-
-  const handleSaveVaultMapping = useCallback(async (mapping: VaultMapping) => {
-    await flushPendingTransformSaves();
-    const store = useViewerStore.getState();
-    const rows = store.bomRows;
-    const prevSnapshot = vaultSnapshotRef.current;
-    const comp0 = rows.find((r) => r.packageName === mapping.match || r.partNumber === mapping.match || r.refDes === mapping.match);
-    const matchKeys = new Set([mapping.match, comp0?.packageName, comp0?.partNumber, comp0?.refDes].filter(Boolean));
-    const conflictingIds = prevSnapshot.mappings
-      .filter((m) => m.id !== mapping.id && matchKeys.has(m.match))
-      .map((m) => m.id);
-    if (comp0?.packageName && comp0.packageName in modelSourcePrefsRef.current) {
-      try { localStorage.removeItem(`pcb3d-model-source:${comp0.packageName}`); } catch { /* ignore */ }
-      const nextPrefs = { ...modelSourcePrefsRef.current };
-      delete nextPrefs[comp0.packageName];
-      modelSourcePrefsRef.current = nextPrefs;
-      setModelSourcePrefs(nextPrefs);
-    }
-    const nextSnapshot = await replaceVaultMappings([mapping], conflictingIds);
-    vaultSnapshotRef.current = nextSnapshot;
-    setVaultSnapshot(nextSnapshot);
-    const affectedSet = new Set<string>([
-      ...findComponentsAffectedByMappingChange(rows, prevSnapshot.mappings, nextSnapshot.mappings, packageSpecById, store.boardSha256),
-      ...findComponentsMatchingMapping(rows, mapping, packageSpecById, store.boardSha256),
-    ]);
-    showToast(`Saved vault mapping ${mapping.scope}: ${mapping.match}.`);
-    await refreshVaultComponents([...affectedSet], mapping.match, mapping.modelId);
-  }, [flushPendingTransformSaves, packageSpecById, refreshVaultComponents, showToast]);
-
-  const handleAdjustVaultMappingTransform = useCallback((mapping: VaultMapping) => {
-    const store = useViewerStore.getState();
-    const prev = vaultSnapshotRef.current;
-    const nextMappings = prev.mappings.some((m) => m.id === mapping.id)
-      ? prev.mappings.map((m) => (m.id === mapping.id ? mapping : m))
-      : [...prev.mappings, mapping];
-    const optimistic: VaultSnapshot = { ...prev, mappings: nextMappings };
-    vaultSnapshotRef.current = optimistic;
-    setVaultSnapshot(optimistic);
-
-    const affectedIds = findComponentsMatchingMapping(
-      store.bomRows,
-      mapping,
-      packageSpecById,
-      store.boardSha256,
-    );
-    const viewer = viewerRef.current;
-    if (viewer?.loaded && affectedIds.length > 0) {
-      const applied = viewer.updateComponentModelTransform(
-        affectedIds,
-        vaultTransformToModelTransform(mapping.transform),
-      );
-      if (applied) {
-        schedulePendingTransformSave(mapping);
-        return;
-      }
-    }
-    // Fallback when model is not mounted yet (e.g. still loading or placeholder).
-    void replaceVaultMappings([mapping]).then((snap) => {
-      vaultSnapshotRef.current = snap;
-      setVaultSnapshot(snap);
-      void refreshVaultComponents(affectedIds, mapping.match, mapping.modelId);
-    });
-  }, [packageSpecById, refreshVaultComponents, schedulePendingTransformSave]);
-
-  const handleChangeStepDetailPreset = useCallback((preset: StepDetailPreset) => {
-    saveStepDetailPreset(preset);
-    stepDetailPresetRef.current = preset;
-    setStepDetailPreset(preset);
-    stepLoaderRef.current?.setPreset(preset);
-    showToast(`STEP tessellation detail set to ${preset}.`);
-    const viewer = viewerRef.current;
-    if (!viewer?.loaded) return;
-    const snap = vaultSnapshotRef.current;
-    const store = useViewerStore.getState();
-    const stepModelIds = new Set(snap.models.filter((m) => m.format === 'step').map((m) => m.id));
-    const affected = new Set<string>();
-    for (const mapping of snap.mappings) {
-      if (mapping.enabled === false || !stepModelIds.has(mapping.modelId)) continue;
-      for (const id of findComponentsMatchingMapping(store.bomRows, mapping, packageSpecById, store.boardSha256)) {
-        affected.add(id);
-      }
-    }
-    for (const [id, outcome] of modelOutcomesRef.current) {
-      if (outcome.kind === 'local' || outcome.kind.startsWith('kicad-')) {
-        affected.add(id);
-      }
-    }
-    if (affected.size > 0) {
-      void refreshVaultComponents([...affected], `STEP (${preset})`);
-    }
-  }, [packageSpecById, refreshVaultComponents, showToast]);
-
-  const vaultAction = useCallback(async (action: Promise<VaultSnapshot>, message: string) => {
-    try {
-      await flushPendingTransformSaves();
-      const prevMappings = vaultSnapshotRef.current.mappings;
-      const nextSnap = await action;
-      vaultSnapshotRef.current = nextSnap;
-      setVaultSnapshot(nextSnap);
-      showToast(message);
-      const store = useViewerStore.getState();
-      const viewer = viewerRef.current;
-      if (viewer?.loaded && store.bomRows.length > 0) {
-        const affected = findComponentsAffectedByMappingChange(
-          store.bomRows,
-          prevMappings,
-          nextSnap.mappings,
-          packageSpecById,
-          store.boardSha256,
-        );
-        if (affected.length > 0) {
-          void viewer.refreshComponentModels(affected);
-        }
-      }
-    } catch (err) {
-      showToast(`Vault action failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [flushPendingTransformSaves, packageSpecById, showToast]);
-
   const handleUpdateAnnotations = useCallback((next: ReviewAnnotation[]) => {
     const sha = useViewerStore.getState().boardSha256;
     useViewerStore.getState().setAnnotations(next);
@@ -2606,90 +1315,26 @@ export default function App() {
   }, [showToast]);
 
   // Unified Ctrl+K commands index (built lazily only while palette is open).
-  const commandEntries = useMemo<CommandEntry[]>(() => {
-    if (!state.commandPaletteOpen) return [];
-    const extraActions: CommandEntry[] = [
-      { id: 'act:top', kind: 'action', title: 'Camera: Top View', subtitle: 'Shortcut: T', badge: 'VIEW', searchText: 'camera top view', execute: () => viewerRef.current?.setView('top') },
-      { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => viewerRef.current?.setView('bottom') },
-      { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
-      { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
-      { id: 'act:bare-board', kind: 'action', title: 'Toggle Bare Board View (Hide Components)', subtitle: 'Shortcut: Shift+B', badge: 'VIEW', searchText: 'bare board hide remove components pads vias', execute: handleToggleBareBoard },
-      {
-        id: 'act:polarity-audit',
-        kind: 'action',
-        title: 'Audit Polarity & Pin-1 Overrides',
-        subtitle: 'Pulse polarized parts and summarize flipped overrides',
-        badge: 'PIN1',
-        searchText: 'polarity pin 1 diode cathode audit flip override',
-        execute: () => {
-          const viewer = viewerRef.current;
-          const rows = useViewerStore.getState().bomRows;
-          const polarizedIds: string[] = [];
-          for (const row of rows) {
-            const spec = packageSpecById.get(row.id);
-            if (spec && (spec.polarized || spec.pinOne || spec.polarityFlipped)) {
-              polarizedIds.push(row.id);
-            }
-          }
-          const overrideCount = Object.keys(polarityOverridesRef.current).filter((k) => polarityOverridesRef.current[k]).length;
-          if (viewer?.loaded && polarizedIds.length > 0) {
-            viewer.highlight({ ids: polarizedIds }, { color: '#f59e0b' });
-            viewer.setPulseHighlight(polarizedIds.slice(0, 64), '#f59e0b');
-          }
-          showToast(
-            `Polarity audit: ${polarizedIds.length} marked component${polarizedIds.length === 1 ? '' : 's'}, ${overrideCount} user override${overrideCount === 1 ? '' : 's'}.`,
-          );
-        },
-      },
-      { id: 'act:light-studio', kind: 'action', title: 'Lighting: Studio Soft (Low Glare)', subtitle: 'Default balanced fill lighting', badge: 'LIGHT', searchText: 'lighting studio soft low glare ambient', execute: () => handleChangeLighting(presetLighting('studio-soft')) },
-      { id: 'act:light-matte', kind: 'action', title: 'Lighting: Matte Inspection', subtitle: 'Flat even light, minimal glare', badge: 'LIGHT', searchText: 'lighting matte inspection flat no glare', execute: () => handleChangeLighting(presetLighting('matte-inspection')) },
-      { id: 'act:light-classic', kind: 'action', title: 'Lighting: Classic', subtitle: 'High-contrast directional light', badge: 'LIGHT', searchText: 'lighting classic bright directional', execute: () => handleChangeLighting(presetLighting('classic')) },
-      { id: 'act:measure', kind: 'action', title: 'Toggle Measurement Mode', subtitle: 'Shortcut: M', badge: 'TOOL', searchText: 'measure distance clearance', execute: () => { const s = useViewerStore.getState(); s.setMeasureMode(!s.measureMode); s.setActiveTab('measure'); } },
-      { id: 'act:clear-hl', kind: 'action', title: 'Clear All Net Highlights', subtitle: 'Remove color overlays', badge: 'NET', searchText: 'clear net highlight', execute: clearAllHighlights },
-      { id: 'act:share-url', kind: 'action', title: 'Copy Shareable View URL', subtitle: 'Serializes camera, nets, layers & finish', badge: 'SHARE', searchText: 'copy share link url hash', execute: () => { void handleShareView(); } },
-      { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & inspection presets', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode presets lighting', execute: () => { const s = useViewerStore.getState(); s.setSectionOpen(false); s.setAppearanceOpen(true); } },
-      { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => { const s = useViewerStore.getState(); s.setAppearanceOpen(false); s.setSectionOpen(true); } },
-      { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Verify · Annular ring, trace clearance, edge, single-pin', badge: 'VERIFY', searchText: 'drc dfm erc checks worker verify', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('./plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
-      { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Review · Step-by-step pulsing placement checklist', badge: 'REVIEW', searchText: 'assembly soldering guide pulse review', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
-      ...ALL_WORKSPACE_TOOLS.filter((t) => t.id !== 'drc' && t.id !== 'assembly' && t.id !== 'measure').map((tool) => {
-        const ws = getWorkspaceForTab(tool.id);
-        return {
-          id: `tool:${tool.id}`,
-          kind: 'action' as const,
-          title: `Open ${tool.label}`,
-          subtitle: `${ws.label} · ${tool.description}`,
-          badge: ws.label.toUpperCase(),
-          searchText: `${tool.label} ${tool.description} ${tool.keywords} ${ws.label}`,
-          execute: () => useViewerStore.getState().setActiveTab(tool.id),
-        };
-      }),
-    ];
-    return buildUnifiedCommandIndex({
-      bomRows: state.bomRows,
-      nets: state.nets,
-      pins: state.pins,
-      layers: state.layers,
-      extraActions,
-      onSelectComponent: (id) => {
-        selectAndFocus(id, true);
-        useViewerStore.getState().setActiveTab('bom');
-      },
-      onJumpNet: (netId) => {
-        const net = useViewerStore.getState().nets.find((n) => n.id === netId);
-        if (net) {
-          const used = useViewerStore.getState().highlightedNets.map((h) => h.color);
-          highlightNet(netId, net.name, nextHighlightColor(used));
-        }
-        focusElement(netId);
-        useViewerStore.getState().setActiveTab('nets');
-      },
-      onJumpPin: (pinId) => selectAndFocus(pinId, true),
-      onToggleLayer: (layerId) => {
-        const layer = useViewerStore.getState().layers.find((l) => l.id === layerId);
-        if (layer) toggleLayer(layerId, !layer.visible);
-      },
-    });
-  }, [state.commandPaletteOpen, state.bomRows, state.nets, state.pins, state.layers, clearAllHighlights, focusElement, handleRunDrc, handleShareView, highlightNet, selectAndFocus, toggleLayer]);
+  const commandEntries = useCommandPaletteEntries({
+    open: state.commandPaletteOpen,
+    viewerRef,
+    bomRows: state.bomRows,
+    nets: state.nets,
+    pins: state.pins,
+    layers: state.layers,
+    packageSpecById,
+    polarityOverridesRef,
+    clearAllHighlights,
+    focusElement,
+    handleChangeLighting,
+    handleRunDrc,
+    handleShareView,
+    handleToggleBareBoard,
+    highlightNet,
+    selectAndFocus,
+    toggleLayer,
+    showToast,
+  });
 
   const handleToggleAppearance = useCallback(() => {
     const s = useViewerStore.getState();
@@ -2796,6 +1441,51 @@ export default function App() {
     return box ? formatElementCoordsMm(box) : null;
   }, [cardInfo, state.geometryIndex]);
 
+  const hoverSnapPreview = useMemo(() => {
+    if (!state.measureMode || !state.measureStartId || state.measureEndId || !state.hovered) return null;
+    if (state.hovered.id === state.measureStartId) return null;
+    const hoveredComp =
+      typeof state.hovered.properties?.component === 'string'
+        ? state.hovered.properties.component
+        : null;
+    const startBox = resolveLiveBox(state.measureStartId);
+    const endBox =
+      resolveLiveBox(state.hovered.id) ?? (hoveredComp ? resolveLiveBox(hoveredComp) : null);
+    if (!startBox || !endBox) return null;
+    const m = computeMeasurement(state.measureStartId, state.hovered.id, startBox, endBox);
+    const factor = state.measureUnit === 'mils' ? 1 / 0.0254 : 1;
+    const u = state.measureUnit === 'mils' ? 'mil' : 'mm';
+    const d = state.measureUnit === 'mils' ? 1 : 2;
+    return `Preview → ${state.hovered.id}: XY ${(m.xyDistanceMm * factor).toFixed(d)} ${u} · 3D ${(m.euclideanMm * factor).toFixed(d)} ${u} · Clear ${(m.clearance3dMm * factor).toFixed(d)} ${u}`;
+  }, [resolveLiveBox, state.hovered, state.measureEndId, state.measureMode, state.measureStartId, state.measureUnit]);
+
+  const selectedSectionTarget = useMemo(() => {
+    if (!state.selection || !state.geometryIndex) return null;
+    const compId =
+      typeof state.selection.properties?.component === 'string'
+        ? state.selection.properties.component
+        : null;
+    const box =
+      state.geometryIndex.getBox(state.selection.id) ??
+      (compId ? state.geometryIndex.getBox(compId) : null);
+    if (!box) return null;
+    return {
+      label: state.selection.id,
+      worldCenter: box.center as [number, number, number],
+    };
+  }, [state.geometryIndex, state.selection]);
+
+  const activeDrcSectionTarget = useMemo(() => {
+    const v = state.drcActiveViolation;
+    if (!v || v.xMm === undefined || v.yMm === undefined) return null;
+    const bounds = viewerRef.current?.loaded ? viewerRef.current.getBoardBounds() : null;
+    const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+    return {
+      label: `DRC ${v.rule} (${v.xMm.toFixed(1)}, ${v.yMm.toFixed(1)} mm)`,
+      worldCenter: [v.xMm / 1000, yCenter, -v.yMm / 1000] as [number, number, number],
+    };
+  }, [state.drcActiveViolation]);
+
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100"
@@ -2896,6 +1586,31 @@ export default function App() {
                     visible
                     activeViolationId={state.drcActiveViolation?.id ?? null}
                     onSelectViolation={handleSelectDrcViolation}
+                  />
+                </Suspense>
+              )}
+              {showCrossingPins && planeCrossings.length > 0 && state.activeTab === 'signals' && (
+                <Suspense fallback={null}>
+                  <SignalCrossingWidgets
+                    crossings={planeCrossings}
+                    visible={showCrossingPins}
+                    activeKey={activeCrossingKey}
+                    onSelectCrossing={(c, key) => {
+                      setActiveCrossingKey(key);
+                      highlightNet(c.netId, c.netName, '#f59e0b');
+                      const viewer = viewerRef.current;
+                      if (viewer?.loaded) {
+                        const bounds = viewer.getBoardBounds();
+                        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                        const tx = c.xMm / 1000;
+                        const tz = -c.yMm / 1000;
+                        viewer.setCameraState(
+                          { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
+                          true,
+                        );
+                      }
+                      showToast(`Focused ${c.netName} crossing void on ${c.refPlaneLayer} (${c.xMm.toFixed(2)}, ${c.yMm.toFixed(2)} mm)`);
+                    }}
                   />
                 </Suspense>
               )}
@@ -3202,7 +1917,16 @@ export default function App() {
           {measureOverlay && (
             <svg className="pointer-events-none fixed inset-0 z-30 h-full w-full">
               {measureOverlay.bx !== undefined && (
-                <line x1={measureOverlay.ax} y1={measureOverlay.ay} x2={measureOverlay.bx} y2={measureOverlay.by} stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 3" />
+                <line
+                  x1={measureOverlay.ax}
+                  y1={measureOverlay.ay}
+                  x2={measureOverlay.bx}
+                  y2={measureOverlay.by}
+                  stroke={measureOverlay.preview ? '#22d3ee' : '#f59e0b'}
+                  strokeWidth="2"
+                  strokeDasharray={measureOverlay.preview ? '4 4' : '6 3'}
+                  opacity={measureOverlay.preview ? 0.85 : 1}
+                />
               )}
               <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="6" fill="none" stroke="#f59e0b" strokeWidth="2" />
               <circle cx={measureOverlay.ax} cy={measureOverlay.ay} r="2" fill="#f59e0b" />
@@ -3213,7 +1937,7 @@ export default function App() {
                   <circle cx={measureOverlay.bx} cy={measureOverlay.by} r="2" fill="#22d3ee" />
                   <text x={measureOverlay.bx + 10} y={(measureOverlay.by ?? 0) - 8} fill="#22d3ee" fontSize="12" fontWeight="bold">B</text>
                   <text x={(measureOverlay.ax + measureOverlay.bx) / 2} y={(measureOverlay.ay + (measureOverlay.by ?? 0)) / 2 - 10}
-                    fill="#fde68a" fontSize="13" fontWeight="bold" textAnchor="middle"
+                    fill={measureOverlay.preview ? '#a5f3fc' : '#fde68a'} fontSize="13" fontWeight="bold" textAnchor="middle"
                     style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 4 }}>{measureOverlay.label}</text>
                 </>
               )}
@@ -3252,11 +1976,20 @@ export default function App() {
 
           {/* Mode indicator pill */}
           {(state.measureMode || state.pinMode) && (
-            <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-amber-400/70 bg-slate-950/90 px-3 py-1 text-[11px] font-medium text-amber-200 shadow-lg">
+            <div
+              data-testid={state.measureMode && hoverSnapPreview ? 'measure-hover-preview' : undefined}
+              className={`pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-slate-950/90 px-3 py-1 text-[11px] font-medium shadow-lg ${
+                state.measureMode && hoverSnapPreview
+                  ? 'border-cyan-400/80 text-cyan-200'
+                  : 'border-amber-400/70 text-amber-200'
+              }`}
+            >
               {state.measureMode
-                ? state.measureStartId && !state.measureEndId
-                  ? 'Measurement Mode: click second pin, pad, or component (Point B)'
-                  : 'Measurement Mode: click first pin, pad, or component (Point A)'
+                ? hoverSnapPreview
+                  ? hoverSnapPreview
+                  : state.measureStartId && !state.measureEndId
+                    ? 'Measurement Mode: click second pin, pad, or component (Point B)'
+                    : 'Measurement Mode: click first pin, pad, or component (Point A)'
                 : 'Click-to-Pin Mode: click any component, pin, or pad to target a review note'}
             </div>
           )}
@@ -3463,6 +2196,8 @@ export default function App() {
                 boardBounds={
                   viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
+                selectedTarget={selectedSectionTarget}
+                activeDrcTarget={activeDrcSectionTarget}
                 onChangeExplode={handleChangeExplode}
                 onToggleExplodeAnimated={(on) => state.setExplodeAnimated(on)}
                 onChangeClipping={handleChangeClipping}
@@ -3560,6 +2295,42 @@ export default function App() {
                     onHighlightAndFocusNet={(netId, netName) => {
                       highlightNet(netId, netName);
                       focusElement(netId);
+                    }}
+                    onFocusCrossing={(netId, netName, xMm, yMm, refPlaneLayer) => {
+                      highlightNet(netId, netName, '#f59e0b');
+                      const viewer = viewerRef.current;
+                      if (viewer?.loaded) {
+                        const bounds = viewer.getBoardBounds();
+                        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                        const tx = xMm / 1000;
+                        const tz = -yMm / 1000;
+                        viewer.setCameraState(
+                          { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
+                          true,
+                        );
+                      }
+                      showToast(`Focused ${netName} crossing void on ${refPlaneLayer} (${xMm.toFixed(2)}, ${yMm.toFixed(2)} mm)`);
+                    }}
+                    onCrossingsChange={setPlaneCrossings}
+                    showCrossingPins={showCrossingPins}
+                    onToggleCrossingPins={setShowCrossingPins}
+                    onIsolateLayer={isolateLayerByName}
+                    onSliceAtCrossing={(c) => {
+                      handleChangeClipping({ axis: 'x', position: c.xMm / 1000, flip: false });
+                      state.setAppearanceOpen(false);
+                      state.setSectionOpen(true);
+                      showToast(`Sliced X at ${c.netName} crossing (${c.xMm.toFixed(2)} mm).`);
+                    }}
+                    onCreateCrossingFinding={(c) => {
+                      setPendingFindingDraft({
+                        title: `SI: ${c.netName} crosses ${c.reason === 'cutout-void' ? 'cutout void' : 'plane split'} on ${c.refPlaneLayer}`,
+                        description: `Trace on ${c.signalLayer} for net ${c.netName} crosses a reference-plane ${c.reason === 'cutout-void' ? 'cutout void' : 'split'} on ${c.refPlaneLayer} near (${c.xMm.toFixed(2)}, ${c.yMm.toFixed(2)} mm).${c.isDiffPair ? ' (Part of an auto-detected differential pair.)' : ''}`,
+                        severity: c.isDiffPair ? 'error' : 'warning',
+                        category: 'si',
+                        evidence: [{ kind: 'net', label: c.netName, id: c.netId }],
+                      });
+                      useViewerStore.getState().setActiveTab('review');
+                      showToast(`Drafted Review finding for ${c.netName} crossing.`);
                     }}
                     onToast={showToast}
                   />
@@ -3778,6 +2549,10 @@ export default function App() {
                     activeViolationId={state.drcActiveViolation?.id ?? null}
                     onRunChecks={handleRunDrc}
                     onSelectViolation={handleSelectDrcViolation}
+                    onIsolateLayer={isolateLayerByName}
+                    onRestoreLayers={() => applyLayerPreset('all-board')}
+                    autoIsolateLayer={autoIsolateLayer}
+                    onToggleAutoIsolateLayer={setAutoIsolateLayer}
                     onCreateFinding={(v) => {
                       setPendingFindingDraft({
                         title: `DRC ${v.rule}: ${v.message.slice(0, 80)}`,
@@ -3853,6 +2628,24 @@ export default function App() {
                       if (row) selectAndFocus(row.id, true);
                       else showToast(`${refDes} is only present in Rev B.`);
                     }}
+                    onCreateEcoFinding={(report) => {
+                      const bomSummary = `BOM: +${report.summary.bomAdded} / −${report.summary.bomRemoved} / Δ${report.summary.bomModified}`;
+                      const netSummary = `Nets: +${report.summary.netsAdded} / −${report.summary.netsRemoved} / Δ${report.summary.netsModified}`;
+                      const sampleParts = report.bomDeltas.slice(0, 12).map((d) => `- [${d.status.toUpperCase()}] ${d.refDes}: ${d.detail}`);
+                      setPendingFindingDraft({
+                        title: `ECO Diff: ${state.boardName} (${bomSummary})`,
+                        description: [bomSummary, netSummary, '', ...sampleParts].join('\n'),
+                        severity: report.summary.bomRemoved > 0 || report.summary.netsRemoved > 0 ? 'major' : 'info',
+                        category: 'eco',
+                        evidence: report.bomDeltas.slice(0, 8).map((d) => ({
+                          kind: 'component' as const,
+                          label: d.refDes,
+                          id: `cmp/${d.refDes}`,
+                        })),
+                      });
+                      useViewerStore.getState().setActiveTab('review');
+                      showToast('Drafted ECO Review finding from board diff.');
+                    }}
                     onToast={showToast}
                   />
                 )}
@@ -3899,6 +2692,10 @@ export default function App() {
                     onClearHighlights={clearAllHighlights}
                     onFocusElement={focusElement}
                     onSelectElement={(id) => selectAndFocus(id, false)}
+                    onIsolateLayerNames={(layerNames) => {
+                      isolateLayerNames(layerNames);
+                      showToast(`Isolated ${layerNames.length} layer${layerNames.length === 1 ? '' : 's'} for net.`);
+                    }}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

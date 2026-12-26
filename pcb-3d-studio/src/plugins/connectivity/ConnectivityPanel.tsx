@@ -46,6 +46,7 @@ export interface ConnectivityPanelProps {
   onClearHighlights?: () => void;
   onFocusElement: (id: string) => void;
   onSelectElement?: (id: string) => void;
+  onIsolateLayerNames?: (layerNames: string[]) => void;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
 }
@@ -465,31 +466,50 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Connectivity views">
           {([['nets', 'Nets'], ['graph', 'Graph'], ['path', 'Path'], ['checks', `Checks (${graph.checks.length})`], ['saved', 'Saved']] as Array<[TabId, string]>).map(([id, label]) => (
             <button
-              key={id} type="button" role="tab" aria-selected={tab === id}
+              key={id} type="button" role="tab" aria-selected={id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id}
               data-testid={`connectivity-tab-${id}`}
-              onClick={() => setTab(id)}
-              className={`rounded px-2 py-0.5 text-[11px] ${tab === id ? 'bg-cyan-800 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              onClick={() => {
+                if (id === 'path') setPathMode('logical');
+                setTab(id);
+              }}
+              className={`rounded px-2 py-0.5 text-[11px] ${(id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id) ? 'bg-cyan-800 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
             >
               {label}
             </button>
           ))}
-          <label className="ml-auto inline-flex items-center gap-1 text-[10px] text-slate-400">
-            <input type="checkbox" checked={redact} onChange={(e) => setRedact(e.target.checked)} aria-label="Redact exports" />
-            Redact exports
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {([['json', 'JSON'], ['graph', 'Graph JSON'], ['netlist', 'Netlist CSV'], ['pinnet', 'Pin-Net CSV'], ['md', 'Report MD']] as const).map(([kind, label]) => (
-            <button key={kind} type="button" className={btn} onClick={() => exportFile(kind)}>
-              <Download className="h-3 w-3" /> {label}
-            </button>
-          ))}
+          <button
+            type="button" role="tab" aria-selected={tab === 'path' && pathMode === 'power'}
+            data-testid="connectivity-tab-power"
+            onClick={() => {
+              setPathMode('power');
+              setTab('path');
+            }}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${tab === 'path' && pathMode === 'power' ? 'bg-amber-700 text-white' : 'bg-slate-800 text-amber-300 hover:bg-slate-700'}`}
+          >
+            <Zap className="h-3 w-3" /> Power Tree
+          </button>
           {highlightedNets.length > 0 && onClearHighlights && (
-            <button type="button" className={`${btn} text-rose-300`} onClick={onClearHighlights}>
+            <button type="button" className={`${btn} ml-auto text-rose-300`} onClick={onClearHighlights}>
               <Trash2 className="h-3 w-3" /> Clear highlights ({highlightedNets.length})
             </button>
           )}
         </div>
+        <details id="connectivityExportDetails" className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+          <summary className="cursor-pointer text-[10px] font-medium text-slate-300">
+            Export Connectivity Data
+          </summary>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {([['json', 'JSON'], ['graph', 'Graph JSON'], ['netlist', 'Netlist CSV'], ['pinnet', 'Pin-Net CSV'], ['md', 'Report MD']] as const).map(([kind, label]) => (
+              <button key={kind} type="button" className={btn} onClick={() => exportFile(kind)}>
+                <Download className="h-3 w-3" /> {label}
+              </button>
+            ))}
+            <label className="ml-auto inline-flex items-center gap-1 text-[10px] text-slate-400">
+              <input type="checkbox" checked={redact} onChange={(e) => setRedact(e.target.checked)} aria-label="Redact exports" />
+              Redact exports
+            </label>
+          </div>
+        </details>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -505,6 +525,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onSelect={selectNet} onCrossProbe={crossProbeNet} onIsolate={isolateNet}
             onHighlight={highlight} onRemoveHighlight={onRemoveHighlight}
             onFocusElement={onFocusElement} onSelectElement={onSelectElement}
+            onIsolateLayerNames={props.onIsolateLayerNames}
             onToggleBookmark={toggleBookmark}
             onPathEndpoint={(spec, which) => { if (which === 'from') setPathFrom(spec); else setPathTo(spec); setTab('path'); }}
           />
@@ -695,6 +716,7 @@ interface NetsTabProps {
   onRemoveHighlight?: (netId: string) => void;
   onFocusElement: (id: string) => void;
   onSelectElement?: (id: string) => void;
+  onIsolateLayerNames?: (layerNames: string[]) => void;
   onToggleBookmark: (netId: string) => void;
   onPathEndpoint: (spec: string, which: 'from' | 'to') => void;
 }
@@ -877,6 +899,16 @@ function NetsTab(p: NetsTabProps) {
           <div className="flex flex-wrap gap-1">
             <button type="button" className={btnCls} onClick={() => p.onPathEndpoint(selectedNet.name, 'from')}><Route className="h-3 w-3" /> Path from here</button>
             <button type="button" className={btnCls} onClick={() => p.onPathEndpoint(selectedNet.name, 'to')}><Route className="h-3 w-3" /> Path to here</button>
+            {p.onIsolateLayerNames && selectedNet.layers.length > 0 && (
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => p.onIsolateLayerNames!(selectedNet.layers)}
+                title={`Isolate layers: ${selectedNet.layers.join(', ')}`}
+              >
+                <Layers className="h-3 w-3" /> Isolate Layers
+              </button>
+            )}
             {partnerNet && (
               <button type="button" className={btnCls} onClick={() => p.onCrossProbe(partnerNet)}>
                 <GitBranch className="h-3 w-3" /> Diff partner {partnerNet.name} (Δ{Math.abs(diffPartner!.deltaLengthMm).toFixed(2)}mm)
