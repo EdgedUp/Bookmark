@@ -486,6 +486,18 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
       try {
         await tick(); // let the busy label paint before the synchronous build
         const builtData = buildPresentationData(input);
+        const deckOptions = {
+          ...options,
+          title: options.title.trim() || defaultOptions(boardName).title,
+          dateIso: new Date().toISOString(),
+        };
+        const previewDeck = buildDeck(builtData, deckOptions, {});
+        dataRef.current = builtData;
+        setDeckHasCaptures(false);
+        setDeck(previewDeck);
+        setSelected((prev) => Math.min(prev, Math.max(0, previewDeck.slides.length - 1)));
+        setStale(false);
+
         let images: Record<string, string> = {};
         if (withCaptures) {
           const viewer = getViewer();
@@ -505,21 +517,14 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
           }
         }
         if (generateSeqRef.current !== seq) return null; // superseded / board changed
-        const builtDeck = buildDeck(
-          builtData,
-          {
-            ...options,
-            title: options.title.trim() || defaultOptions(boardName).title,
-            dateIso: new Date().toISOString(),
-          },
-          images,
-        );
-        dataRef.current = builtData;
-        setDeckHasCaptures(Object.keys(images).length > 0);
-        setDeck(builtDeck);
-        setSelected((prev) => Math.min(prev, Math.max(0, builtDeck.slides.length - 1)));
-        setStale(false);
-        return builtDeck;
+        if (Object.keys(images).length > 0) {
+          const capturedDeck = buildDeck(builtData, deckOptions, images);
+          setDeckHasCaptures(true);
+          setDeck(capturedDeck);
+          setSelected((prev) => Math.min(prev, Math.max(0, capturedDeck.slides.length - 1)));
+          return capturedDeck;
+        }
+        return previewDeck;
       } catch (err) {
         onToast?.(`Presentation generation failed: ${err instanceof Error ? err.message : String(err)}`);
         return null;
