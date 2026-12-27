@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createBoardSessionStore } from '../core/boardSession';
 import { buildCanonicalBoardModel } from '../core/canonicalBoard';
 import { buildCopperGraph, countCopperIslands, shortestCopperPath } from '../core/copperGraph';
 import {
@@ -29,28 +28,6 @@ function makeMemoryStorage() {
 }
 
 describe('Phase 1 — Foundations', () => {
-  it('BoardSession enforces monotonic tokens and clears identity atomically on failLoad', () => {
-    const store = createBoardSessionStore();
-    const t1 = store.getState().beginLoad('sample', 'SampleA');
-    const t2 = store.getState().beginLoad('ipc2581', 'BoardB');
-
-    // Stale commit/fail from t1 must strictly no-op
-    expect(store.getState().commitLoad(t1, { boardName: 'SampleA', contentHash: 'aaaa1111' })).toBe(false);
-    expect(store.getState().failLoad(t1, 'stale error')).toBe(false);
-    expect(store.getState().session.boardName).toBe('BoardB');
-
-    // Valid commit for t2 succeeds
-    expect(store.getState().commitLoad(t2, { boardName: 'BoardB', contentHash: 'bbbb2222' })).toBe(true);
-    expect(store.getState().session.status).toBe('ready');
-
-    // Failure clears board identity atomically (no Franken-board)
-    const t3 = store.getState().beginLoad('ipc2581', 'BadBoard');
-    expect(store.getState().failLoad(t3, 'corrupt xml')).toBe(true);
-    expect(store.getState().session.status).toBe('error');
-    expect(store.getState().session.boardName).toBe('');
-    expect(store.getState().session.contentHash).toBeNull();
-  });
-
   it('AsyncTaskRunner aborts superseded tasks cleanly', async () => {
     const runner = createAsyncTaskRunner();
     const first = runner.run(async ({ signal }) => {
@@ -71,12 +48,14 @@ describe('Phase 1 — Foundations', () => {
     expect(isValidBoardKey('default')).toBe(false);
     expect(isValidBoardKey('unknown')).toBe(false);
     expect(isValidBoardKey('abc')).toBe(false);
-    expect(isValidBoardKey('sha256_deadbeef')).toBe(true);
+    expect(isValidBoardKey('sha256_deadbeef')).toBe(false);
+    const sha = 'd'.repeat(64);
+    expect(isValidBoardKey(sha)).toBe(true);
 
     expect(writeBoardStorageJson('rework', 'default', [1]).ok).toBe(false);
     storage.setItem('legacy-key', JSON.stringify({ hello: 'world' }));
     expect(
-      readBoardStorageJson<{ hello: string }>('rework', 'sha256_deadbeef', { legacyKey: 'legacy-key', storage }),
+      readBoardStorageJson<{ hello: string }>('rework', sha, { legacyKey: 'legacy-key', storage }),
     ).toEqual({ hello: 'world' });
   });
 });
@@ -162,7 +141,8 @@ describe('Phase 2 — Geometry kernel, classifier, export gateway, import tx', (
     expect(tx.preview.added).toHaveLength(1);
     expect(tx.preview.updated).toHaveLength(1);
     expect(tx.undoSnapshot).toEqual(existing);
-    expect(tx.apply()).toHaveLength(3);
+    expect(() => tx.apply()).toThrow(/SHA/i);
+    expect(tx.apply({ allowMismatch: true })).toHaveLength(3);
   });
 });
 

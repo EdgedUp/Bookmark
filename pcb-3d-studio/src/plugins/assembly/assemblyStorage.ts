@@ -1,5 +1,6 @@
 import type { BomRow, PinSummary } from '../../core/pluginTypes';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 
 export interface AssemblyGroup {
   key: string;
@@ -92,34 +93,25 @@ export function buildAssemblyGroups(
 }
 
 export function loadAssemblyState(boardSha256: string): AssemblyPlacedMap {
-  if (!boardSha256 || typeof localStorage === 'undefined') return {};
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${boardSha256}`);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: AssemblyPlacedMap = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === true) out[k] = true;
-    }
-    return out;
-  } catch {
-    return {};
+  if (!isValidBoardKey(boardSha256)) return {};
+  const parsed = readBoardStorageJson<unknown>('assembly', boardSha256, {
+    legacyKey: `${STORAGE_PREFIX}${boardSha256}`,
+  });
+  if (!parsed || typeof parsed !== 'object') return {};
+  const out: AssemblyPlacedMap = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (v === true) out[k] = true;
   }
+  return out;
 }
 
 export function saveAssemblyState(boardSha256: string, placed: AssemblyPlacedMap): boolean {
-  if (!boardSha256 || typeof localStorage === 'undefined') return false;
-  try {
-    const compact: AssemblyPlacedMap = {};
-    for (const [k, v] of Object.entries(placed)) {
-      if (v) compact[k] = true;
-    }
-    localStorage.setItem(`${STORAGE_PREFIX}${boardSha256}`, JSON.stringify(compact));
-    return true;
-  } catch {
-    return false;
+  if (!isValidBoardKey(boardSha256)) return false;
+  const compact: AssemblyPlacedMap = {};
+  for (const [k, v] of Object.entries(placed)) {
+    if (v) compact[k] = true;
   }
+  return writeBoardStorageJson('assembly', boardSha256, compact).ok;
 }
 
 export function serializeAssemblyChecklistCsv(

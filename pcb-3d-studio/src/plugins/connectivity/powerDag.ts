@@ -12,6 +12,7 @@ export interface PowerDagEdge {
   role: PowerComponentRole;
   estimatedDropOhm: number;
   irDropVolts: number | null;
+  directionEvidence: 'bfs-depth' | 'root-source';
 }
 
 export interface PowerDagNode {
@@ -83,7 +84,8 @@ export function buildPowerDag(
         const targetNet = netById.get(p.netId);
         if (!targetNet || targetNet.netClass === 'no-connect') continue;
         const targetDepth = netDepth.get(p.netId);
-        if (targetDepth !== undefined && targetDepth < curDepth) continue;
+        // Strict depth ordering guarantees an acyclic DAG (no same-depth 2-cycles).
+        if (targetDepth !== undefined && targetDepth <= curDepth) continue;
         const eKey = `${curNetId}->${p.netId}::${comp.refDes}`;
         if (edgeSeen.has(eKey)) continue;
         edgeSeen.add(eKey);
@@ -96,6 +98,7 @@ export function buildPowerDag(
           role,
           estimatedDropOhm: dropOhm,
           irDropVolts: typeof loadI === 'number' && Number.isFinite(loadI) ? Number((loadI * dropOhm).toFixed(4)) : null,
+          directionEvidence: curDepth === 0 ? 'root-source' : 'bfs-depth',
         });
         if (!netDepth.has(p.netId)) {
           netDepth.set(p.netId, curDepth + 1);

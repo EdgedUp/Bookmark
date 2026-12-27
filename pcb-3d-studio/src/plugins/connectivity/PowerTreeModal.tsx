@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
   Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
@@ -190,17 +191,17 @@ export function PowerTreeModal({
       ['Depth', 'Rail Net', 'Nominal V', 'Via Component', 'Role', 'Pins', 'Vias', 'Decaps', 'Copper (mm)', 'Layers', 'Top Loads'].join(','),
       ...tree.nodes.map((n) => [
         n.depth,
-        `"${n.netName.replace(/"/g, '""')}"`,
+        n.netName,
         formatVoltageBadge(n.netName) ?? '',
-        `"${(n.viaComponentRef ?? '').replace(/"/g, '""')}"`,
-        `"${(n.viaComponentRole ?? '').replace(/"/g, '""')}"`,
+        n.viaComponentRef ?? '',
+        n.viaComponentRole ?? '',
         n.pinCount,
         n.viaCount,
         n.decapCount ?? 0,
         n.copperLengthMm.toFixed(2),
-        `"${n.layers.join('/')}"`,
-        `"${n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' ')}"`,
-      ].join(',')),
+        n.layers.join('/'),
+        n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
+      ].map(escapeCsvCell).join(',')),
     ];
     downloadTextFile(rows.join('\n'), `${safeFileStem(tree.rootLabel || 'power-tree')}-rails.csv`, 'text/csv;charset=utf-8');
   };

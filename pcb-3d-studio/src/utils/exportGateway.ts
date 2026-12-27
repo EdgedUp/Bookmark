@@ -62,8 +62,14 @@ export function scanExportForLeaks(
   const lower = payload.toLowerCase();
   for (const tok of policy.forbiddenTokens ?? []) {
     const t = tok.trim();
-    if (t.length < 3) continue;
-    if (lower.includes(t.toLowerCase())) hits.push(t);
+    if (!t) continue;
+    if (t.length < 3) {
+      const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?:^|[^a-z0-9_])${escaped}(?:$|[^a-z0-9_])`, 'i');
+      if (re.test(payload)) hits.push(t);
+    } else if (lower.includes(t.toLowerCase())) {
+      hits.push(t);
+    }
   }
   const rawSha = /\b[0-9a-f]{40,64}\b/i.exec(payload);
   if (rawSha) hits.push(`raw-sha:${rawSha[0].slice(0, 8)}…`);

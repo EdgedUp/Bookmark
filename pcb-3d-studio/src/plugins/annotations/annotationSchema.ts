@@ -1,3 +1,5 @@
+import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
+
 export type AnnotationCategory = 'DFM' | 'DFA' | 'FA' | 'Electrical' | 'Mechanical' | 'General';
 export type AnnotationSeverity = 'info' | 'warning' | 'critical';
 export type AnnotationStatus = 'open' | 'resolved';
@@ -41,24 +43,18 @@ export function annotationStorageKey(boardSha256: string): string {
 }
 
 export function loadAnnotationsFromStorage(boardSha256: string): ReviewAnnotation[] {
-  try {
-    const raw = window.localStorage.getItem(annotationStorageKey(boardSha256));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : parsed?.annotations;
-    return validateAnnotationsList(list).annotations;
-  } catch {
-    return [];
-  }
+  if (!isValidBoardKey(boardSha256)) return [];
+  const parsed = readBoardStorageJson<unknown>('annotations', boardSha256, {
+    legacyKey: `${STORAGE_PREFIX}${boardSha256}`,
+  });
+  if (!parsed) return [];
+  const list = Array.isArray(parsed) ? parsed : (parsed as { annotations?: unknown }).annotations;
+  return validateAnnotationsList(list).annotations;
 }
 
 export function saveAnnotationsToStorage(boardSha256: string, annotations: readonly ReviewAnnotation[]): boolean {
-  try {
-    window.localStorage.setItem(annotationStorageKey(boardSha256), JSON.stringify(annotations));
-    return true;
-  } catch {
-    return false;
-  }
+  if (!isValidBoardKey(boardSha256)) return false;
+  return writeBoardStorageJson('annotations', boardSha256, annotations).ok;
 }
 
 export function validateAnnotationsList(rawList: unknown): {

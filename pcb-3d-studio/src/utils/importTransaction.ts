@@ -22,7 +22,16 @@ export interface ImportDeltaPreview<T> {
 export interface ImportTransaction<T> {
   preview: ImportDeltaPreview<T>;
   undoSnapshot: T[];
-  apply(): T[];
+  apply(opts?: { allowMismatch?: boolean }): T[];
+}
+
+function deepCloneArray<T>(items: readonly T[]): T[] {
+  try {
+    if (typeof structuredClone === 'function') return structuredClone(items.slice());
+  } catch {
+    /* fallback below */
+  }
+  return JSON.parse(JSON.stringify(items)) as T[];
 }
 
 export function prepareImportTransaction<T>(params: {
@@ -66,7 +75,7 @@ export function prepareImportTransaction<T>(params: {
     else unchanged += 1;
   }
 
-  const undoSnapshot = existing.slice();
+  const undoSnapshot = deepCloneArray(existing);
   return {
     preview: {
       added,
@@ -77,9 +86,15 @@ export function prepareImportTransaction<T>(params: {
       errors: validated.errors,
     },
     undoSnapshot,
-    apply(): T[] {
-      const merged = new Map<string, T>(byId);
-      for (const item of validated.items) merged.set(getId(item), item);
+    apply(opts = {}): T[] {
+      if (validated.items.length === 0) {
+        throw new Error(validated.errors[0] || 'Import rejected: zero valid items');
+      }
+      if (boardShaMismatch && !opts.allowMismatch) {
+        throw new Error('Import blocked: payload board SHA does not match the active board');
+      }
+      const merged = new Map<string, T>(deepCloneArray(existing).map((it) => [getId(it), it]));
+      for (const item of deepCloneArray(validated.items)) merged.set(getId(item), item);
       return [...merged.values()];
     },
   };

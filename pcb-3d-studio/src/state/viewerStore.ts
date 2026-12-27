@@ -20,6 +20,38 @@ import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
 import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
 
+/** Branded 64-char lowercase hex SHA-256 board identity key. */
+export type BoardKey = string & { readonly __brand: 'BoardKey' };
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+/** Strictly validates a SHA-256 hex digest; weak FNV hashes, names, and sentinels return null. */
+export function asBoardKey(raw: string | null | undefined): BoardKey | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  return SHA256_HEX_RE.test(normalized) ? (normalized as BoardKey) : null;
+}
+
+/** Computes canonical SHA-256 hex digest of source bytes using Web Crypto. */
+export async function computeSha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', view as BufferSource);
+  const out = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < out.length; i++) hex += out[i].toString(16).padStart(2, '0');
+  return hex;
+}
+
+export type BoardSessionStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type BoardSourceKind = 'ipc2581' | 'glb' | 'sample' | 'unknown';
+
+export interface BoardSession {
+  id: number;
+  contentHash: BoardKey | null;
+  status: BoardSessionStatus;
+  sourceKind: BoardSourceKind;
+}
+
 export interface ActiveNetHighlight {
   netId: string;
   netName: string;
@@ -27,6 +59,8 @@ export interface ActiveNetHighlight {
 }
 
 export interface PcbViewerState {
+  // Single authoritative BoardSession identity
+  session: BoardSession;
   // Board session
   boardName: string;
   boardSha256: string;
@@ -124,6 +158,16 @@ export interface PcbViewerState {
   diffHighlight3d: boolean;
 
   // Setters / actions
+  beginSession: (sourceKind: BoardSourceKind, boardName?: string) => number;
+  isSessionCurrent: (token: number) => boolean;
+  commitBoardLoaded: (
+    token: number,
+    payload: Parameters<PcbViewerState['setBoardLoadedData']>[0],
+  ) => boolean;
+  failBoardLoad: (
+    token: number,
+    payload: Parameters<PcbViewerState['setConversionFailure']>[0],
+  ) => boolean;
   setBoardLoading: (loading: boolean, text?: string, fraction?: number) => void;
   setBoardError: (error: string | null) => void;
   setConversionFailure: (payload: {
@@ -220,7 +264,48 @@ export const DEFAULT_APPEARANCE: BoardAppearanceOptions = {
   fiberglassWeave: true,
 };
 
-export const useViewerStore = create<PcbViewerState>((set) => ({
+const EMPTY_BOARD_SCOPED_STATE = {
+  boardName: '',
+  boardSha256: '',
+  boardThicknessMm: null,
+  exportedBy: null,
+  functionMode: null,
+  sampleId: null,
+  conversion: null,
+  glbBytes: null,
+  geometryIndex: null,
+  ipcStackup: null,
+  ipcGeometry: null,
+  layers: [] as LayerState[],
+  bomRows: [] as BomRow[],
+  externalBomColumns: [] as string[],
+  externalBomFileName: null,
+  nets: [] as NetSummary[],
+  pins: [] as PinSummary[],
+  annotations: [] as ReviewAnnotation[],
+  assemblyPlaced: {} as AssemblyPlacedMap,
+  selection: null,
+  hovered: null,
+  selectedComponentId: null,
+  highlightedNets: [] as ActiveNetHighlight[],
+  measureStartId: null,
+  measureEndId: null,
+  activeMeasurement: null,
+  savedMeasurements: [] as MeasurementResult[],
+  modelStatus: null,
+  assemblyMode: false,
+  assemblyActiveGroupKey: null,
+  drcRunning: false,
+  drcReport: null,
+  drcActiveViolation: null,
+  diffRunning: false,
+  diffReport: null,
+  diffHighlight3d: false,
+  clippingPlane: null,
+};
+
+export const useViewerStore = create<PcbViewerState>((set, get) => ({
+  session: { id: 0, contentHash: null, status: 'idle', sourceKind: 'unknown' },
   boardName: '',
   boardSha256: '',
   boardThicknessMm: null,
@@ -306,11 +391,94 @@ export const useViewerStore = create<PcbViewerState>((set) => ({
   diffReport: null,
   diffHighlight3d: false,
 
+  beginSession: (sourceKind) => {
+    const nextId = get().session.id + 1;
+    set({
+      session: {
+        id: nextId,
+        contentHash: null,
+        status: 'loading',
+        sourceKind,
+      },
+    });
+    return nextId;
+  },
+  isSessionCurrent: (token) => get().session.id === token,
+  commitBoardLoaded: (token, payload) => {
+    const cur = get().session;
+    if (token !== cur.id) return false;
+    const contentHash = asBoardKey(payload.boardSha256);
+    set({
+      ...payload,
+      session: {
+        id: cur.id,
+        contentHash,
+        status: 'ready',
+        sourceKind: cur.sourceKind,
+      },
+      loading: false,
+      progressText: '',
+      progressFraction: 1,
+      errorText: null,
+      warningsPanelOpen: false,
+      externalBomColumns: [],
+      externalBomFileName: null,
+      selection: null,
+      hovered: null,
+      selectedComponentId: null,
+      highlightedNets: [],
+      measureStartId: null,
+      measureEndId: null,
+      activeMeasurement: null,
+      savedMeasurements: [],
+      modelStatus: null,
+      assemblyMode: false,
+      assemblyActiveGroupKey: null,
+      drcRunning: false,
+      drcReport: null,
+      drcActiveViolation: null,
+      diffRunning: false,
+      diffReport: null,
+      diffHighlight3d: false,
+      clippingPlane: null,
+    });
+    return true;
+  },
+  failBoardLoad: (token, payload) => {
+    const cur = get().session;
+    if (token !== cur.id) return false;
+    set({
+      ...EMPTY_BOARD_SCOPED_STATE,
+      ...payload,
+      session: {
+        id: cur.id,
+        contentHash: null,
+        status: 'error',
+        sourceKind: cur.sourceKind,
+      },
+      loading: false,
+      progressText: '',
+      progressFraction: 0,
+    });
+    return true;
+  },
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),
   setConversionFailure: (payload) =>
-    set({ ...payload, loading: false, progressText: '', progressFraction: 0 }),
+    set((s) => ({
+      ...EMPTY_BOARD_SCOPED_STATE,
+      ...payload,
+      session: {
+        id: s.session.id,
+        contentHash: null,
+        status: 'error',
+        sourceKind: s.session.sourceKind,
+      },
+      loading: false,
+      progressText: '',
+      progressFraction: 0,
+    })),
   setAutoRepairStackup: (autoRepairStackup) => set({ autoRepairStackup }),
   setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
   setLastException: (lastException) => set({ lastException }),

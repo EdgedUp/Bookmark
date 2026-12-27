@@ -5,23 +5,30 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * Bump when ConnectivityGraph or ConformanceReport serialized shape changes
  * or parser semantics change in ways that invalidate previously cached entries.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 1;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 2;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;
 const STORE_CONN = 'connectivity';
 const STORE_CONF = 'conformance';
 const MAX_STORED_ENTRIES = 6;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
 interface StoredEnvelope<T> {
   key: string;
+  contentHash: string;
   schemaVersion: number;
   updatedAt: number;
   value: T;
 }
 
-function makeKey(boardKey: string): string {
-  return `v${ANALYSIS_IDB_SCHEMA_VERSION}:${boardKey}`;
+function normalizeHashKey(boardKey: string): string | null {
+  const k = (boardKey || '').trim().toLowerCase();
+  return SHA256_HEX_RE.test(k) ? k : null;
+}
+
+function makeKey(hashKey: string): string {
+  return `v${ANALYSIS_IDB_SCHEMA_VERSION}:${hashKey}`;
 }
 
 function hasIndexedDb(): boolean {
@@ -60,16 +67,21 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 async function idbGet<T>(storeName: string, boardKey: string): Promise<T | null> {
-  if (!boardKey || boardKey === 'no-board') return null;
+  const hashKey = normalizeHashKey(boardKey);
+  if (!hashKey) return null;
   const db = await openDb();
   if (!db) return null;
   return new Promise<T | null>((resolve) => {
     try {
       const tx = db.transaction(storeName, 'readonly');
-      const req = tx.objectStore(storeName).get(makeKey(boardKey));
+      const req = tx.objectStore(storeName).get(makeKey(hashKey));
       req.onsuccess = () => {
         const env = req.result as StoredEnvelope<T> | undefined;
-        if (!env || env.schemaVersion !== ANALYSIS_IDB_SCHEMA_VERSION) {
+        if (
+          !env ||
+          env.schemaVersion !== ANALYSIS_IDB_SCHEMA_VERSION ||
+          env.contentHash !== hashKey
+        ) {
           resolve(null);
           return;
         }
@@ -107,7 +119,8 @@ async function pruneOldEntries(store: IDBObjectStore): Promise<void> {
 }
 
 async function idbPut<T>(storeName: string, boardKey: string, value: T): Promise<void> {
-  if (!boardKey || boardKey === 'no-board') return;
+  const hashKey = normalizeHashKey(boardKey);
+  if (!hashKey) return;
   const db = await openDb();
   if (!db) return;
   return new Promise<void>((resolve) => {
@@ -115,7 +128,8 @@ async function idbPut<T>(storeName: string, boardKey: string, value: T): Promise
       const tx = db.transaction(storeName, 'readwrite');
       const store = tx.objectStore(storeName);
       const env: StoredEnvelope<T> = {
-        key: makeKey(boardKey),
+        key: makeKey(hashKey),
+        contentHash: hashKey,
         schemaVersion: ANALYSIS_IDB_SCHEMA_VERSION,
         updatedAt: Date.now(),
         value,

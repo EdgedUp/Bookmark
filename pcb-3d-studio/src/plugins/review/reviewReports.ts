@@ -1,3 +1,4 @@
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   CHECKLIST_TEMPLATES,
   computeMetrics,
@@ -23,10 +24,7 @@ export function escapeHtml(text: unknown): string {
 
 /** CSV cell with quoting + spreadsheet formula-injection guard. */
 export function escapeReviewCsvCell(value: unknown): string {
-  let s = str(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
+  return escapeCsvCell(str(value));
 }
 
 function mdCell(text: unknown): string {

@@ -9,19 +9,28 @@
  */
 import { safeStorageSet, type SafeStorageResult } from './safeStorage';
 
+export const BOARD_STORAGE_SCHEMA_VERSION = 1;
 const GATEWAY_PREFIX = 'dla-pcb3d::v1::';
-const SENTINEL_KEYS = new Set(['', 'default', 'unknown', 'null', 'undefined', 'none', 'untitled']);
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
+export interface VersionedBoardPayload<T> {
+  v: number;
+  data: T;
+}
+
+/**
+ * Strictly accepts only 64-character hex SHA-256 digests.
+ * Sentinel names (`default`, `unknown`, `no-board`, `board`), FNV hashes, and
+ * arbitrary board filenames are rejected so unrelated boards can never collide.
+ */
 export function isValidBoardKey(boardKey: string | null | undefined): boardKey is string {
   if (typeof boardKey !== 'string') return false;
-  const trimmed = boardKey.trim();
-  if (trimmed.length < 6) return false;
-  return !SENTINEL_KEYS.has(trimmed.toLowerCase());
+  return SHA256_HEX_RE.test(boardKey.trim());
 }
 
 export function buildBoardStorageKey(namespace: string, boardKey: string): string {
   const ns = namespace.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-  return `${GATEWAY_PREFIX}${ns}::${boardKey.trim()}`;
+  return `${GATEWAY_PREFIX}${ns}::${boardKey.trim().toLowerCase()}`;
 }
 
 function defaultStorage(): Storage | null {
@@ -38,6 +47,20 @@ export interface BoardStorageReadOptions {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 }
 
+function unwrapPayload<T>(parsed: unknown): T | null {
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    'v' in parsed &&
+    'data' in parsed &&
+    (parsed as VersionedBoardPayload<T>).v === BOARD_STORAGE_SCHEMA_VERSION
+  ) {
+    return (parsed as VersionedBoardPayload<T>).data;
+  }
+  return parsed as T;
+}
+
 export function readBoardStorageJson<T>(
   namespace: string,
   boardKey: string | null | undefined,
@@ -50,10 +73,18 @@ export function readBoardStorageJson<T>(
   try {
     const raw = storage.getItem(key) ?? (opts.legacyKey ? storage.getItem(opts.legacyKey) : null);
     if (!raw) return null;
-    return JSON.parse(raw) as T;
+    return unwrapPayload<T>(JSON.parse(raw));
   } catch {
     return null;
   }
+}
+
+type QuotaErrorListener = (result: SafeStorageResult, namespace: string) => void;
+const quotaListeners = new Set<QuotaErrorListener>();
+
+export function onBoardStorageError(listener: QuotaErrorListener): () => void {
+  quotaListeners.add(listener);
+  return () => { quotaListeners.delete(listener); };
 }
 
 export function writeBoardStorageJson<T>(
@@ -63,16 +94,23 @@ export function writeBoardStorageJson<T>(
   storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
 ): SafeStorageResult {
   if (!isValidBoardKey(boardKey)) {
-    return { ok: false, quotaExceeded: false, error: 'Refused weak or sentinel boardKey' };
+    return { ok: false, quotaExceeded: false, error: 'Refused non-SHA-256 boardKey' };
   }
   try {
-    return safeStorageSet(buildBoardStorageKey(namespace, boardKey), JSON.stringify(value), storage);
+    const envelope: VersionedBoardPayload<T> = { v: BOARD_STORAGE_SCHEMA_VERSION, data: value };
+    const result = safeStorageSet(buildBoardStorageKey(namespace, boardKey), JSON.stringify(envelope), storage);
+    if (!result.ok) {
+      for (const listener of quotaListeners) listener(result, namespace);
+    }
+    return result;
   } catch (err) {
-    return {
+    const res: SafeStorageResult = {
       ok: false,
       quotaExceeded: false,
       error: err instanceof Error ? err.message : String(err),
     };
+    for (const listener of quotaListeners) listener(res, namespace);
+    return res;
   }
 }
 

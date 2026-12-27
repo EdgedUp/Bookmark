@@ -37,7 +37,8 @@ import { loadAnnotationsFromStorage } from '../plugins/annotations/annotationSch
 import { loadAssemblyState } from '../plugins/assembly/assemblyStorage';
 import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
-import { useViewerStore } from '../state/viewerStore';
+import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
+import { isAbortError } from '../utils/asyncTask';
 import type { ShareableViewState } from '../utils/urlState';
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
@@ -97,12 +98,15 @@ export function useBoardLoader({
     >
   >(new Map());
   const pendingMetaRef = useRef<{
+    sessionToken: number;
     boardName: string;
     sampleId: string | null;
     rawXmlName: string | null;
     conversion: ReturnType<typeof useViewerStore.getState>['conversion'];
     glbBytes: ArrayBuffer | null;
+    sourceSha256: string | null;
   } | null>(null);
+  const sampleAbortRef = useRef<AbortController | null>(null);
   const loadInProgressRef = useRef(false);
   const localModelIsSampleRef = useRef(false);
   const [loadTimings, setLoadTimings] = useState<LoadTimings>({
@@ -116,6 +120,10 @@ export function useBoardLoader({
 
   const cancelPendingBoardParse = useCallback((reason = 'Board load superseded') => {
     boardParseGenerationRef.current++;
+    if (sampleAbortRef.current) {
+      sampleAbortRef.current.abort();
+      sampleAbortRef.current = null;
+    }
     if (boardParseWorkerRef.current) {
       boardParseWorkerRef.current.terminate();
       boardParseWorkerRef.current = null;
@@ -230,10 +238,13 @@ export function useBoardLoader({
       const store = useViewerStore.getState();
       const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
       const lower = file.name.toLowerCase();
+      const sourceKind = lower.endsWith('.glb') ? 'glb' : sampleId ? 'sample' : 'ipc2581';
       let xmlTextForDiagnostics: string | null = null;
       let stackupSanitization: StackupSanitizationSummary | null = null;
       let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
-      // Invalidate in-flight worker jobs, swap polls, cinematic tour, and prior model outcomes.
+      // Invalidate in-flight worker jobs, sample fetches, swap polls, cinematic tour, and prior model outcomes.
+      cancelPendingBoardParse('New board load started');
+      const sessionToken = store.beginSession(sourceKind, baseName);
       onBeforeBoardLoad();
       store.setConversionDiagnostics(null);
       store.setLastException(null);
@@ -249,6 +260,7 @@ export function useBoardLoader({
             sampleModels.fileUrls,
             'Sample glTF Models',
           );
+          if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
           localModelIsSampleRef.current = true;
           store.setLocalModelSource(sampleSrc, sampleModels.fileUrls.length, 'Sample r0603.gltf');
         } else if (localModelIsSampleRef.current) {
@@ -258,13 +270,17 @@ export function useBoardLoader({
 
         if (lower.endsWith('.glb')) {
           const buf = await file.arrayBuffer();
+          const sourceSha256 = await computeSha256Hex(buf).catch(() => null);
+          if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
           pendingXmlRef.current = null;
           pendingMetaRef.current = {
+            sessionToken,
             boardName: baseName,
             sampleId,
             rawXmlName: null,
             conversion: null,
             glbBytes: buf,
+            sourceSha256,
           };
           await viewer.load(buf.slice(0));
         } else {
@@ -300,8 +316,11 @@ export function useBoardLoader({
           let padsRewritten = 0;
           let nonPlated = 0;
           let parseMs = 0;
+          let sourceSha256: string | null = null;
           try {
             const xmlBytes = await file.arrayBuffer();
+            sourceSha256 = await computeSha256Hex(xmlBytes).catch(() => null);
+            if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
             const prep = await runBoardParseTask(
               { type: 'prepareBytes', xmlBytes, autoRepairStackup },
               [xmlBytes],
@@ -315,7 +334,10 @@ export function useBoardLoader({
             nonPlated = prep.drillNonPlated;
             stackupSanitization = prep.stackupSanitization;
             parseMs = prep.parseMs;
-          } catch {
+          } catch (workerErr) {
+            if (isAbortError(workerErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+              throw workerErr;
+            }
             xmlText = await file.text();
             xmlTextForDiagnostics = xmlText;
             const compat = normalizeIpc2581Compatibility(xmlText);
@@ -326,6 +348,7 @@ export function useBoardLoader({
             effectiveXmlText = autoRepairStackup && sanitization.repaired ? sanitization.xml : compat.xml;
             parseMs = performance.now() - loadStarted;
           }
+          if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
           setDrillPadsRewritten(padsRewritten);
           setDrillNonPlated(nonPlated);
           pendingXmlRef.current = effectiveXmlText;
@@ -340,10 +363,15 @@ export function useBoardLoader({
               if (res.type !== 'parseIpc') throw new Error('Unexpected worker response');
               return { ipcStackup: res.ipcStackup, ipcGeometry: res.ipcGeometry };
             })
-            .catch((): { ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry } => ({
-              ipcStackup: parseIpc2581Stackup(effectiveXmlText),
-              ipcGeometry: parseIpc2581Geometry(effectiveXmlText),
-            }));
+            .catch((ipcErr): { ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry } => {
+              if (isAbortError(ipcErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+                throw ipcErr;
+              }
+              return {
+                ipcStackup: parseIpc2581Stackup(effectiveXmlText),
+                ipcGeometry: parseIpc2581Geometry(effectiveXmlText),
+              };
+            });
           const [result, parsedIpc] = await Promise.all([
             viewer.loadIpc2581(
               new Blob([effectiveXmlText], { type: 'application/xml' }),
@@ -360,11 +388,13 @@ export function useBoardLoader({
           ]);
           // Ensure board metadata is updated in case bui-load fired before promise returned
           const meta = {
+            sessionToken,
             boardName: baseName,
             sampleId,
             rawXmlName: file.name,
             conversion: result,
             glbBytes: result.glb,
+            sourceSha256,
           };
           pendingMetaRef.current = meta;
           const conversionMs = performance.now() - conversionStarted;
@@ -382,16 +412,21 @@ export function useBoardLoader({
                 idxRes.geometryData.boxes,
                 idxRes.geometryData.boardBounds,
               );
-            } catch {
+            } catch (glbErr) {
+              if (isAbortError(glbErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+                throw glbErr;
+              }
               geometryIndex = buildGeometryIndexFromGlb(result.glb);
             }
           } else {
             geometryIndex = buildGeometryIndexFromGlb(result.glb);
           }
+          if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
           const { ipcStackup, ipcGeometry } = parsedIpc;
           const data = extractBoardData(viewer);
-          const annotations = loadAnnotationsFromStorage(data.boardSha256);
-          const assemblyPlaced = loadAssemblyState(data.boardSha256);
+          const canonicalSha = sourceSha256 || data.boardSha256;
+          const annotations = loadAnnotationsFromStorage(canonicalSha);
+          const assemblyPlaced = loadAssemblyState(canonicalSha);
           const glbLayers = viewerLayerZRanges(viewer);
           let conversionDiagnostics;
           if (xmlText.length > 500_000) {
@@ -412,7 +447,10 @@ export function useBoardLoader({
               );
               if (diagRes.type !== 'buildDiagnostics') throw new Error('Unexpected worker response');
               conversionDiagnostics = diagRes.bundle;
-            } catch {
+            } catch (diagErr) {
+              if (isAbortError(diagErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+                throw diagErr;
+              }
               conversionDiagnostics = buildConversionDiagnosticBundle({
                 rawXmlText: xmlText,
                 warnings: result.warnings,
@@ -432,9 +470,9 @@ export function useBoardLoader({
               glbLayers,
             });
           }
-          useViewerStore.getState().setBoardLoadedData({
+          const committed = useViewerStore.getState().commitBoardLoaded(sessionToken, {
             boardName: baseName,
-            boardSha256: data.boardSha256,
+            boardSha256: canonicalSha,
             boardThicknessMm: data.boardThicknessMm,
             exportedBy: data.exportedBy,
             functionMode: data.functionMode,
@@ -457,6 +495,8 @@ export function useBoardLoader({
             annotations,
             assemblyPlaced,
           });
+          if (!committed) return;
+          pendingMetaRef.current = null;
           setLoadTimings({
             parseMs,
             conversionMs,
@@ -537,6 +577,10 @@ export function useBoardLoader({
           }
         }
       } catch (err) {
+        if (isAbortError(err) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+          return;
+        }
+        pendingMetaRef.current = null;
         const message = err instanceof Error ? err.message : String(err);
         const exception = createConversionExceptionRecord(
           err,
@@ -550,7 +594,7 @@ export function useBoardLoader({
           fileName: lower.endsWith('.glb') ? null : file.name,
           boardName: baseName,
         });
-        useViewerStore.getState().setConversionFailure({
+        useViewerStore.getState().failBoardLoad(sessionToken, {
           errorText: message,
           rawXmlName: lower.endsWith('.glb') ? null : file.name,
           rawXmlText: xmlTextForDiagnostics,
@@ -591,18 +635,28 @@ export function useBoardLoader({
         showToast('A board conversion is still running — wait for it to finish before loading another sample.');
         return;
       }
+      cancelPendingBoardParse('New sample load started');
+      const fetchToken = useViewerStore.getState().beginSession('sample', sample.name);
+      const controller = new AbortController();
+      sampleAbortRef.current = controller;
       useViewerStore.getState().setBoardLoading(true, `Fetching ${sample.name}...`, 0.05);
       try {
-        const resp = await fetch(sample.xmlUrl);
+        const resp = await fetch(sample.xmlUrl, { signal: controller.signal });
         if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${sample.xmlUrl}`);
         const blob = await resp.blob();
+        if (controller.signal.aborted || !useViewerStore.getState().isSessionCurrent(fetchToken)) {
+          return;
+        }
         const filename = sample.xmlUrl.split('/').pop() || `${sample.id}${sample.format}`;
         const file = new File([blob], filename, { type: 'application/xml' });
         await loadIpcFile(file, sample.id, sample.models);
       } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted || !useViewerStore.getState().isSessionCurrent(fetchToken)) {
+          return;
+        }
         const message = err instanceof Error ? err.message : String(err);
         const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
-        useViewerStore.getState().setConversionFailure({
+        useViewerStore.getState().failBoardLoad(fetchToken, {
           errorText: message,
           rawXmlName: null,
           rawXmlText: null,
@@ -617,9 +671,11 @@ export function useBoardLoader({
           lastException: exception,
         });
         showToast(`Sample load failed: ${message}`);
+      } finally {
+        if (sampleAbortRef.current === controller) sampleAbortRef.current = null;
       }
     },
-    [isFileProtocol, loadIpcFile, showToast],
+    [cancelPendingBoardParse, isFileProtocol, loadIpcFile, showToast],
   );
 
   const reloadWithStackupMode = useCallback(
@@ -661,16 +717,20 @@ export function useBoardLoader({
     const viewer = viewerRef.current;
     const meta = pendingMetaRef.current;
     if (!viewer || !meta || meta.conversion) return;
+    // Consume and clear immediately so stale bui-load events never replay prior meta.
+    pendingMetaRef.current = null;
+    if (!useViewerStore.getState().isSessionCurrent(meta.sessionToken)) return;
     // GLB direct load path (loadIpc2581 updates store with conversion result after promise settles)
     const data = extractBoardData(viewer);
+    const canonicalSha = meta.sourceSha256 || data.boardSha256;
     const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
     const ipcStackup = pendingXmlRef.current ? parseIpc2581Stackup(pendingXmlRef.current) : null;
     const ipcGeometry = pendingXmlRef.current ? parseIpc2581Geometry(pendingXmlRef.current) : null;
-    const annotations = loadAnnotationsFromStorage(data.boardSha256);
-    const assemblyPlaced = loadAssemblyState(data.boardSha256);
-    useViewerStore.getState().setBoardLoadedData({
+    const annotations = loadAnnotationsFromStorage(canonicalSha);
+    const assemblyPlaced = loadAssemblyState(canonicalSha);
+    const committed = useViewerStore.getState().commitBoardLoaded(meta.sessionToken, {
       boardName: meta.boardName,
-      boardSha256: data.boardSha256,
+      boardSha256: canonicalSha,
       boardThicknessMm: data.boardThicknessMm,
       exportedBy: data.exportedBy,
       functionMode: data.functionMode,
@@ -693,6 +753,7 @@ export function useBoardLoader({
       annotations,
       assemblyPlaced,
     });
+    if (!committed) return;
     applyShareStateIfPending(viewer);
     showToast(`Loaded ${meta.boardName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
   }, [applyShareStateIfPending, pendingXmlRef, showToast, viewerRef]);

@@ -87,6 +87,45 @@ export function computeProcrustes2D(pairs: readonly PointPair2D[]): ProcrustesRe
   };
 }
 
+/** Outlier-rejected rigid 2D Procrustes registration using 2-point consensus seeding. */
+export function computeProcrustesRobust2D(
+  pairs: readonly PointPair2D[],
+  maxResidualMm = 0.5,
+): ProcrustesResult2D & { outliersRejected: number } {
+  if (pairs.length <= 2) {
+    return { ...computeProcrustes2D(pairs), outliersRejected: 0 };
+  }
+  let bestInliers: PointPair2D[] = [];
+  const n = pairs.length;
+  const maxPairs = n <= 30 ? n : 30;
+  for (let i = 0; i < maxPairs; i++) {
+    for (let j = i + 1; j < maxPairs; j++) {
+      const seed = computeProcrustes2D([pairs[i], pairs[j]]);
+      const inliers = pairs.filter((p) => {
+        const q = seed.applyToA(p.ax, p.ay);
+        return Math.hypot(q.x - p.bx, q.y - p.by) <= maxResidualMm;
+      });
+      if (inliers.length > bestInliers.length) {
+        bestInliers = inliers;
+      }
+    }
+  }
+  if (bestInliers.length < 2) {
+    return { ...computeProcrustes2D(pairs), outliersRejected: 0 };
+  }
+  let fit = computeProcrustes2D(bestInliers);
+  for (let pass = 0; pass < 3; pass++) {
+    const refined = pairs.filter((p) => {
+      const q = fit.applyToA(p.ax, p.ay);
+      return Math.hypot(q.x - p.bx, q.y - p.by) <= maxResidualMm;
+    });
+    if (refined.length === bestInliers.length || refined.length < 2) break;
+    bestInliers = refined;
+    fit = computeProcrustes2D(bestInliers);
+  }
+  return { ...fit, outliersRejected: pairs.length - bestInliers.length };
+}
+
 /** Detects likely net renames where identical pin-sets appear under different names. */
 export function detectNetRenames(
   revANets: ReadonlyMap<string, readonly string[]>,

@@ -2,6 +2,7 @@ import type { IpcBoardGeometry, IpcTraceSegment } from '../../core/ipcGeometryPa
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import { SpatialIndex, type SpatialEntry } from '../../core/spatialIndex';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { checkAnnularRings } from './pourDrc';
 
 export type DrcPresetId = 'standard' | 'advanced' | 'aerospace';
 
@@ -252,25 +253,19 @@ export function runDrcChecks(
     }
   };
 
-  // 1. Annular Ring Check
-  for (const h of geometry.holes) {
-    if (h.padDiameterMm === null) continue;
-    const isPlated = h.platingStatus.includes('VIA') || h.platingStatus === 'PLATED';
-    if (!isPlated) continue;
-    const ring = (h.padDiameterMm - h.diameterMm) / 2;
-    if (ring < config.minAnnularRingMm - 1e-5) {
-      push({
-        rule: 'annular-ring',
-        severity: ring <= 0 ? 'error' : 'warning',
-        message: `Hole ${h.name || 'via'} annular ring ${ring.toFixed(3)} mm < ${config.minAnnularRingMm.toFixed(3)} mm`,
-        measuredMm: ring,
-        limitMm: config.minAnnularRingMm,
-        netName: h.net || undefined,
-        xMm: h.x,
-        yMm: h.y,
-        targetIds: h.net ? [`net/${h.net}`] : [],
-      });
-    }
+  // 1. Annular Ring Check (shared exact geometry helper)
+  for (const finding of checkAnnularRings(geometry.holes, config.minAnnularRingMm - 1e-5)) {
+    push({
+      rule: 'annular-ring',
+      severity: finding.annularRingMm <= 0 ? 'error' : 'warning',
+      message: `Hole ${finding.holeName} annular ring ${finding.annularRingMm.toFixed(3)} mm < ${config.minAnnularRingMm.toFixed(3)} mm`,
+      measuredMm: finding.annularRingMm,
+      limitMm: config.minAnnularRingMm,
+      netName: finding.net || undefined,
+      xMm: finding.xMm,
+      yMm: finding.yMm,
+      targetIds: finding.net ? [`net/${finding.net}`] : [],
+    });
   }
 
   // 2. Minimum Trace Width & Floating Copper Check

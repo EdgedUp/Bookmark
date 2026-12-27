@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { prepareImportTransaction } from '../../utils/importTransaction';
 import {
   exportReworkCsv,
   exportReworkMarkdown,
@@ -58,20 +59,37 @@ export function ReworkExportTab({
   const importJsonText = (txt: string) => {
     try {
       const parsed = JSON.parse(txt);
-      const { mods: valid, rejected, errors } = validateReworkModsArray(parsed);
-      if (valid.length === 0) {
+      const tx = prepareImportTransaction<ReworkMod>({
+        existing: mods,
+        incoming: parsed,
+        getId: (m) => m.id,
+        validate: (raw) => {
+          const res = validateReworkModsArray(raw);
+          return { ok: res.mods.length > 0, items: res.mods, rejected: res.rejected, errors: res.errors };
+        },
+      });
+      const { added, updated, unchanged, rejected, errors } = tx.preview;
+      if (added.length + updated.length + unchanged === 0) {
         onToast?.(errors[0] ? `Import rejected: ${errors[0]}` : 'Invalid rework JSON file (no valid modifications)');
         return;
       }
-      onChangeMods(valid);
-      onSelectActiveMod(valid[0]?.id ?? null);
-      if (rejected > 0) {
-        onToast?.(`Imported ${valid.length} mod(s); skipped ${rejected} invalid entry(ies) (${errors[0]})`);
-      } else {
-        onToast?.(`Imported ${valid.length} rework modification(s)`);
+      const msg =
+        `Import preview:\n` +
+        `• Added: ${added.length}\n` +
+        `• Updated: ${updated.length}\n` +
+        `• Unchanged: ${unchanged}\n` +
+        (rejected > 0 ? `• Rejected invalid: ${rejected}\n` : '') +
+        `\nApply import? (Undoable with Ctrl+Z)`;
+      if (typeof window !== 'undefined' && !window.confirm(msg)) {
+        onToast?.('Import cancelled.');
+        return;
       }
-    } catch {
-      onToast?.('Invalid rework JSON file');
+      const next = tx.apply();
+      onChangeMods(next);
+      onSelectActiveMod(added[0]?.id ?? updated[0]?.id ?? next[0]?.id ?? null);
+      onToast?.(`Imported rework JSON: +${added.length} added, ${updated.length} updated${rejected > 0 ? `, ${rejected} rejected` : ''}.`);
+    } catch (err) {
+      onToast?.(`Invalid rework JSON file: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 

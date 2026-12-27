@@ -1023,15 +1023,59 @@ export function ReworkPanel({
                         {activeMod.toSide && activeMod.toSide !== activeMod.side && (ipcGeometry?.holes.length ?? 0) > 0 && (() => {
                           const q = viaFilter.trim().toLowerCase();
                           const allHoles = ipcGeometry?.holes ?? [];
+                          const rankOrder = { safe: 0, verify: 1, unsafe: 2 } as const;
+                          const evaluateHole = (h: typeof allHoles[number], hi: number) =>
+                            findNearestClearVia(
+                              compliance.route.midpoint,
+                              [h],
+                              compliance.wire.odMm,
+                              0.15,
+                              fromNetName,
+                            ) ?? {
+                              index: hi,
+                              name: h.name || `Hole ${hi + 1}`,
+                              xMm: h.x,
+                              yMm: h.y,
+                              diameterMm: h.diameterMm ?? 0,
+                              distanceMm: Math.hypot(h.x - compliance.route.midpoint.xMm, h.y - compliance.route.midpoint.yMm),
+                              net: h.net ?? '',
+                              plating: 'unknown' as const,
+                              spanKind: 'unknown' as const,
+                              spanLabel: 'span?',
+                              clearsWire: false,
+                              safetyStatus: 'verify' as const,
+                            };
                           const fmtHole = (h: typeof allHoles[number], hi: number) => {
-                            const plating = /non[-_ ]?plated|npth/i.test(h.platingStatus ?? '') ? 'NPTH' : (/via|pth|plated/i.test(h.platingStatus ?? '') ? 'PTH' : '?');
-                            const span = h.fromLayer || h.toLayer ? `${h.fromLayer || '?'}→${h.toLayer || '?'}` : 'span?';
-                            const netLbl = (h.net ?? '').trim() || 'no-net';
-                            return `${h.name || `Hole ${hi + 1}`} | ${netLbl} | ${plating} | ${span} | Ø${(h.diameterMm ?? 0).toFixed(2)}mm (${h.x.toFixed(1)}, ${h.y.toFixed(1)})`;
+                            const ev = evaluateHole(h, hi);
+                            const badge = ev.safetyStatus === 'safe' ? '✓' : ev.safetyStatus === 'unsafe' ? '⚠' : '?';
+                            return `${badge} ${ev.name} | ${ev.net || 'no-net'} | ${ev.plating} | ${ev.spanLabel} | Ø${ev.diameterMm.toFixed(2)}mm (${ev.distanceMm.toFixed(1)}mm)`;
                           };
-                          const filteredHoles = q
-                            ? allHoles.map((h, hi) => ({ h, hi })).filter(({ h, hi }) => fmtHole(h, hi).toLowerCase().includes(q)).slice(0, 120)
-                            : allHoles.map((h, hi) => ({ h, hi })).slice(0, 120);
+                          const filteredHoles = allHoles
+                            .map((h, hi) => {
+                              const ev = evaluateHole(h, hi);
+                              const text = fmtHole(h, hi);
+                              return { h, hi, ev, text };
+                            })
+                            .filter((row) => !q || row.text.toLowerCase().includes(q) || `${row.h.x.toFixed(1)},${row.h.y.toFixed(1)}`.includes(q))
+                            .sort((a, b) => rankOrder[a.ev.safetyStatus] - rankOrder[b.ev.safetyStatus] || a.ev.distanceMm - b.ev.distanceMm);
+                          const applyHoleSafely = (best: ReturnType<typeof evaluateHole>) => {
+                            const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
+                            if (best.safetyStatus === 'unsafe') {
+                              onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
+                              return false;
+                            }
+                            if (best.safetyStatus === 'verify') {
+                              const ok = window.confirm(`Verify feedthrough hole before applying:\n\n${summary}\n\n${best.warning ?? ''}\n\nApply this position?`);
+                              if (!ok) {
+                                onToast?.(`Cancelled — did not apply unverified hole ${best.name}.`);
+                                return false;
+                              }
+                            }
+                            updateActive({ transitionViaPt: { xMm: Number(best.xMm.toFixed(2)), yMm: Number(best.yMm.toFixed(2)) } });
+                            const prefix = best.safetyStatus === 'safe' ? '✓' : '?';
+                            onToast?.(`${prefix} ${summary}${best.warning ? ` — ${best.warning}` : ''}`);
+                            return true;
+                          };
                           return (
                             <div className="space-y-1">
                               <div className="flex items-center gap-1">
@@ -1054,22 +1098,7 @@ export function ReworkPanel({
                                       0.15,
                                       fromNetName,
                                     );
-                                    if (!best) return;
-                                    const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
-                                    if (best.safetyStatus === 'unsafe') {
-                                      onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
-                                      return;
-                                    }
-                                    if (best.safetyStatus === 'verify') {
-                                      const ok = window.confirm(`Verify feedthrough hole before applying:\n\n${summary}\n\n${best.warning ?? ''}\n\nApply this position?`);
-                                      if (!ok) {
-                                        onToast?.(`Cancelled — did not apply unverified hole ${best.name}.`);
-                                        return;
-                                      }
-                                    }
-                                    updateActive({ transitionViaPt: { xMm: best.xMm, yMm: best.yMm } });
-                                    const prefix = best.safetyStatus === 'safe' ? '✓' : '?';
-                                    onToast?.(`${prefix} ${summary}${best.warning ? ` — ${best.warning}` : ''}`);
+                                    if (best) applyHoleSafely(best);
                                   }}
                                 >
                                   Nearest Clear Via
@@ -1082,16 +1111,14 @@ export function ReworkPanel({
                                   const idx = Number(e.target.value);
                                   const h = allHoles[idx];
                                   if (!h) return;
-                                  const label = fmtHole(h, idx);
-                                  updateActive({ transitionViaPt: { xMm: Number(h.x.toFixed(2)), yMm: Number(h.y.toFixed(2)) } });
-                                  onToast?.(`Snapped feedthrough to ${label}`);
+                                  applyHoleSafely(evaluateHole(h, idx));
                                   e.target.value = '';
                                 }}
                               >
                                 <option value="">Snap to existing hole / via ({filteredHoles.length})…</option>
-                                {filteredHoles.map(({ h, hi }) => (
-                                  <option key={`${h.name}-${hi}`} value={hi}>
-                                    {fmtHole(h, hi)}
+                                {filteredHoles.map(({ hi, text }) => (
+                                  <option key={`hole-${hi}`} value={hi}>
+                                    {text}
                                   </option>
                                 ))}
                               </select>

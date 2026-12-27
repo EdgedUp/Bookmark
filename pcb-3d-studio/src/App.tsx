@@ -1691,7 +1691,7 @@ export default function App() {
           {contextMenu && (
             <Suspense fallback={null}>
               <ComponentContextMenu
-                key={state.boardSha256 || state.boardName || 'empty'}
+                key={state.session.id}
                 x={contextMenu.x}
                 y={contextMenu.y}
                 component={contextMenu.component}
@@ -2499,6 +2499,7 @@ export default function App() {
           )}
 
           <Rework3DOverlay
+            key={state.session.id}
             visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}
             xrayActive={state.xray}
             mods={reworkMods}
@@ -2618,6 +2619,7 @@ export default function App() {
 
         {/* Right 5-Workspace Activity Rail & Contextual Inspector Drawer */}
         <WorkspaceInspector
+          key={state.session.id}
           activeTab={state.activeTab}
           sidebarOpen={state.sidebarOpen}
           onSelectTab={(tab) => state.setActiveTab(tab)}

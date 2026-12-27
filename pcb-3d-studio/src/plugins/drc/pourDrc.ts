@@ -53,12 +53,14 @@ export function evaluatePointPourClearance(
   yMm: number,
   radiusMm: number,
   pour: PolygonWithHoles,
-): { insideCopper: boolean; boundaryDistMm: number; clearanceMm: number } {
+): { insideCopper: boolean; zone: 'inside-copper' | 'outside-or-hole'; boundaryDistMm: number; clearanceMm: number } {
   const insideCopper = pointInPolygonWithHoles(xMm, yMm, pour);
   const boundaryDistMm = pointToPolygonBoundaryDistance(xMm, yMm, pour);
   return {
     insideCopper,
+    zone: insideCopper ? 'inside-copper' : 'outside-or-hole',
     boundaryDistMm,
+    // Positive when separated from edge/hole boundary; negative when overlapping copper/edge.
     clearanceMm: boundaryDistMm - radiusMm,
   };
 }

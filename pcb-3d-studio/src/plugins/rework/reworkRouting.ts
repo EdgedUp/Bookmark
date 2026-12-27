@@ -482,10 +482,16 @@ export function autoRouteAvoidingObstacles(
       if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
       const nIdx = ny * cols + nx;
       if (closed[nIdx]) continue;
-      const cellState = blocked[nIdx];
-      const cellPenalty = cellState === 2 ? 200 : cellState === 1 ? 18 : 0;
+      // Hard-block occupied obstacle/hole cells (except exact target endpoint)
+      if (blocked[nIdx] !== 0 && nIdx !== endIdx) continue;
+      // Prevent diagonal corner-cutting through adjacent blocked cells
+      if (dx !== 0 && dy !== 0) {
+        if (blocked[cy * cols + (cx + dx)] !== 0 || blocked[(cy + dy) * cols + cx] !== 0) {
+          continue;
+        }
+      }
       const bendPenalty = pDir >= 0 && pDir !== d ? 0.35 : 0;
-      const tentativeG = gScore[cIdx] + cost + cellPenalty + bendPenalty;
+      const tentativeG = gScore[cIdx] + cost + bendPenalty;
       if (tentativeG < gScore[nIdx]) {
         gScore[nIdx] = tentativeG;
         parent[nIdx] = cIdx;
@@ -505,7 +511,9 @@ export function autoRouteAvoidingObstacles(
     }
     rawPts.reverse();
     const full = simplifyCollinearPoints([s, ...rawPts, e]);
-    return full.slice(1, -1);
+    const wps = full.slice(1, -1);
+    const verified = checkRouteObstacles([s, ...wps, e], sideObs, mod.side);
+    if (verified.length === 0) return wps;
   }
 
   const orthoMidX = (s.xMm + e.xMm) / 2;
@@ -543,6 +551,36 @@ export function autoRouteAvoidingObstacles(
     }
   }
   return best?.wps ?? [];
+}
+
+export interface AutoRouteResult {
+  status: 'clear' | 'detour' | 'blocked';
+  waypoints: ReworkPoint2D[];
+  remainingHits: number;
+}
+
+/**
+ * Runs obstacle-avoiding routing and post-validates the final polyline so
+ * callers can distinguish a direct clear path, a verified detour, and an
+ * enclosed/blocked route instead of silently passing through bodies.
+ */
+export function autoRouteWithStatus(
+  mod: ReworkMod,
+  obstacles: readonly ReworkObstacle[],
+  marginMm = 1.0,
+): AutoRouteResult {
+  const sideObs = obstacles.filter((o) => o.kind === 'hole' || !o.side || o.side === mod.side);
+  const directHits = checkRouteObstacles([mod.fromPt, mod.toPt], sideObs, mod.side).length;
+  if (directHits === 0) {
+    return { status: 'clear', waypoints: [], remainingHits: 0 };
+  }
+  const waypoints = autoRouteAvoidingObstacles(mod, obstacles, marginMm);
+  const remainingHits = checkRouteObstacles([mod.fromPt, ...waypoints, mod.toPt], sideObs, mod.side).length;
+  return {
+    status: remainingHits === 0 ? 'detour' : 'blocked',
+    waypoints,
+    remainingHits,
+  };
 }
 
 /* ------------------------------------------------- rounded fillets & badges */

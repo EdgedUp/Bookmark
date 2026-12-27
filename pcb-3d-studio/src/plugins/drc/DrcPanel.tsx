@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPlus, Download,
   Eye, EyeOff, Layers, MapPin, Network, Play, RotateCcw, ShieldCheck, ShieldOff, SlidersHorizontal,
@@ -169,7 +170,7 @@ export function DrcPanel({
       if (i === 0) return `${line},Waived,Waiver Reason`;
       const v = report.violations[i - 1];
       const w = v ? waivers[drcViolationKey(v)] : undefined;
-      return `${line},${w ? 'YES' : 'NO'},"${(w?.reason ?? '').replace(/"/g, '""')}"`;
+      return `${line},${w ? 'YES' : 'NO'},${escapeCsvCell(w?.reason ?? '')}`;
     });
     downloadTextFile(outLines.join('\n'), `${stem}-drc-report.csv`, 'text/csv;charset=utf-8');
     onToast(`Exported ${stem}-drc-report.csv`);

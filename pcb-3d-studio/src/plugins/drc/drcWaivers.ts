@@ -1,4 +1,5 @@
 import type { DrcViolation } from './drcEngine';
+import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 
 export interface DrcWaiverEntry {
   key: string;
@@ -25,35 +26,27 @@ function storageKeyForBoard(boardKey: string): string {
 }
 
 export function loadDrcWaivers(boardKey: string): Record<string, DrcWaiverEntry> {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(storageKeyForBoard(boardKey));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, DrcWaiverEntry> = {};
-    for (const [k, val] of Object.entries(parsed as Record<string, unknown>)) {
-      if (val && typeof val === 'object' && 'key' in val && 'rule' in val) {
-        const entry = val as DrcWaiverEntry;
-        out[k] = {
-          key: String(entry.key),
-          rule: entry.rule,
-          reason: typeof entry.reason === 'string' ? entry.reason : '',
-          waivedAt: typeof entry.waivedAt === 'number' ? entry.waivedAt : Date.now(),
-        };
-      }
+  if (!isValidBoardKey(boardKey)) return {};
+  const parsed = readBoardStorageJson<unknown>('drc-waivers', boardKey, {
+    legacyKey: storageKeyForBoard(boardKey),
+  });
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Record<string, DrcWaiverEntry> = {};
+  for (const [k, val] of Object.entries(parsed as Record<string, unknown>)) {
+    if (val && typeof val === 'object' && 'key' in val && 'rule' in val) {
+      const entry = val as DrcWaiverEntry;
+      out[k] = {
+        key: String(entry.key),
+        rule: entry.rule,
+        reason: typeof entry.reason === 'string' ? entry.reason : '',
+        waivedAt: typeof entry.waivedAt === 'number' ? entry.waivedAt : Date.now(),
+      };
     }
-    return out;
-  } catch {
-    return {};
   }
+  return out;
 }
 
-export function saveDrcWaivers(boardKey: string, waivers: Record<string, DrcWaiverEntry>): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(storageKeyForBoard(boardKey), JSON.stringify(waivers));
-  } catch {
-    // Best-effort persistence (file:// or storage quota)
-  }
+export function saveDrcWaivers(boardKey: string, waivers: Record<string, DrcWaiverEntry>): boolean {
+  if (!isValidBoardKey(boardKey)) return false;
+  return writeBoardStorageJson('drc-waivers', boardKey, waivers).ok;
 }

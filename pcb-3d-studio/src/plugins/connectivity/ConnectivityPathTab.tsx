@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   Copy, Download, Highlighter, Layers, Maximize2, Network, Route, Sparkles, Zap,
 } from 'lucide-react';
@@ -251,14 +252,14 @@ export function PathTab(p: PathTabProps) {
                       ['Depth', 'Rail Net', 'Via Component', 'Role', 'Pins', 'Vias', 'Layers', 'Top Loads'].join(','),
                       ...p.powerTree!.nodes.map((n) => [
                         n.depth,
-                        `"${n.netName.replace(/"/g, '""')}"`,
-                        `"${(n.viaComponentRef ?? '').replace(/"/g, '""')}"`,
-                        `"${(n.viaComponentRole ?? '').replace(/"/g, '""')}"`,
+                        n.netName,
+                        n.viaComponentRef ?? '',
+                        n.viaComponentRole ?? '',
                         n.pinCount,
                         n.viaCount,
-                        `"${n.layers.join('/')}"`,
-                        `"${n.loadComponents.slice(0, 6).map((c) => c.refDes).join(' ')}"`,
-                      ].join(',')),
+                        n.layers.join('/'),
+                        n.loadComponents.slice(0, 6).map((c) => c.refDes).join(' '),
+                      ].map(escapeCsvCell).join(',')),
                     ];
                     downloadTextFile(rows.join('\n'), `${safeFileStem(p.powerTree!.rootLabel || 'power-tree')}-rails.csv`, 'text/csv;charset=utf-8');
                   }}

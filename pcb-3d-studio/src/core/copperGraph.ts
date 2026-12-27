@@ -1,11 +1,7 @@
 /**
- * Copper Segment Graph with exact T/X junction splitting.
- *
- * Splits crossing/touching segments on the same layer at exact intersection
- * parameters (`t` in [0, 1]), connects matching endpoints, and exposes:
- *   - connected-component island counting
- *   - exact pin-to-pin shortest-path length & DC resistance (Dijkstra)
- *   - upper-bound total copper length (explicitly labeled separately)
+ * Copper Segment Graph with spatial-indexed T/X junction splitting,
+ * optional multi-layer via span edges, island counting, and shortest-path
+ * length / minimum-resistance routing (Dijkstra).
  */
 import { pointToSegmentDistance, segmentIntersection, type Segment2D } from './geometry/predicates';
 
@@ -15,12 +11,20 @@ export interface CopperSegmentInput extends Segment2D {
   widthMm: number;
 }
 
+export interface CopperViaInput {
+  x: number;
+  y: number;
+  net: string;
+  layers: readonly string[];
+}
+
 export interface CopperGraphEdge {
   from: number;
   to: number;
   lengthMm: number;
   widthMm: number;
   layerName: string;
+  isVia?: boolean;
 }
 
 export interface CopperGraph {
@@ -33,6 +37,7 @@ export interface CopperGraph {
 
 const QUANT = 1000; // 1 um quantization for endpoint merging
 const T_TOL_MM = 0.02;
+const SPATIAL_CELL_MM = 2.0;
 
 function nodeKey(layer: string, x: number, y: number): string {
   return `${layer}::${Math.round(x * QUANT)}:${Math.round(y * QUANT)}`;
@@ -42,6 +47,7 @@ export function buildCopperGraph(
   net: string,
   segments: readonly CopperSegmentInput[],
   copperThicknessMm = 0.035,
+  vias: readonly CopperViaInput[] = [],
 ): CopperGraph {
   const byLayer = new Map<string, CopperSegmentInput[]>();
   for (const s of segments) {
@@ -67,36 +73,62 @@ export function buildCopperGraph(
   const adjacency = new Map<number, Array<{ to: number; edgeIndex: number }>>();
   let totalCopperLengthMm = 0;
 
+  const addEdge = (u: number, v: number, edge: CopperGraphEdge) => {
+    if (u === v) return;
+    const edgeIndex = edges.length;
+    edges.push(edge);
+    (adjacency.get(u) ?? adjacency.set(u, []).get(u)!).push({ to: v, edgeIndex });
+    (adjacency.get(v) ?? adjacency.set(v, []).get(v)!).push({ to: u, edgeIndex });
+  };
+
   for (const [layerName, layerSegs] of byLayer.entries()) {
-    // Collect split parameters t ∈ [0, 1] per segment for both X and T junctions.
     const splits: number[][] = layerSegs.map(() => [0, 1]);
+    // Spatial hash grid eliminates O(n²) scans on dense GND/power layers.
+    const grid = new Map<string, number[]>();
+    const tested = new Set<string>();
     for (let i = 0; i < layerSegs.length; i++) {
       const a = layerSegs[i];
-      for (let j = i + 1; j < layerSegs.length; j++) {
-        const b = layerSegs[j];
-        const inter = segmentIntersection(a, b);
-        if (inter) {
-          splits[i].push(inter.t);
-          splits[j].push(inter.u);
-          continue;
-        }
-        // T-junction: endpoint of one segment lying on interior of the other
-        const checkEndpoint = (px: number, py: number, targetIdx: number, seg: Segment2D) => {
-          const d = pointToSegmentDistance(px, py, seg.x1, seg.y1, seg.x2, seg.y2);
-          if (d <= T_TOL_MM) {
-            const dx = seg.x2 - seg.x1;
-            const dy = seg.y2 - seg.y1;
-            const lenSq = dx * dx + dy * dy;
-            if (lenSq > 1e-12) {
-              const t = Math.max(0, Math.min(1, ((px - seg.x1) * dx + (py - seg.y1) * dy) / lenSq));
-              splits[targetIdx].push(t);
-            }
+      const cx0 = Math.floor((Math.min(a.x1, a.x2) - T_TOL_MM) / SPATIAL_CELL_MM);
+      const cx1 = Math.floor((Math.max(a.x1, a.x2) + T_TOL_MM) / SPATIAL_CELL_MM);
+      const cy0 = Math.floor((Math.min(a.y1, a.y2) - T_TOL_MM) / SPATIAL_CELL_MM);
+      const cy1 = Math.floor((Math.max(a.y1, a.y2) + T_TOL_MM) / SPATIAL_CELL_MM);
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const gk = `${cx}:${cy}`;
+          const bucket = grid.get(gk);
+          if (!bucket) {
+            grid.set(gk, [i]);
+            continue;
           }
-        };
-        checkEndpoint(a.x1, a.y1, j, b);
-        checkEndpoint(a.x2, a.y2, j, b);
-        checkEndpoint(b.x1, b.y1, i, a);
-        checkEndpoint(b.x2, b.y2, i, a);
+          for (const j of bucket) {
+            const pk = j < i ? `${j}:${i}` : `${i}:${j}`;
+            if (tested.has(pk)) continue;
+            tested.add(pk);
+            const b = layerSegs[j];
+            const inter = segmentIntersection(a, b);
+            if (inter) {
+              splits[i].push(inter.t);
+              splits[j].push(inter.u);
+              continue;
+            }
+            const checkEndpoint = (px: number, py: number, targetIdx: number, seg: Segment2D) => {
+              if (pointToSegmentDistance(px, py, seg.x1, seg.y1, seg.x2, seg.y2) <= T_TOL_MM) {
+                const dx = seg.x2 - seg.x1;
+                const dy = seg.y2 - seg.y1;
+                const lenSq = dx * dx + dy * dy;
+                if (lenSq > 1e-12) {
+                  const t = Math.max(0, Math.min(1, ((px - seg.x1) * dx + (py - seg.y1) * dy) / lenSq));
+                  splits[targetIdx].push(t);
+                }
+              }
+            };
+            checkEndpoint(a.x1, a.y1, j, b);
+            checkEndpoint(a.x2, a.y2, j, b);
+            checkEndpoint(b.x1, b.y1, i, a);
+            checkEndpoint(b.x2, b.y2, i, a);
+          }
+          bucket.push(i);
+        }
       }
     }
 
@@ -120,9 +152,7 @@ export function buildCopperGraph(
         if (len <= 1e-6) continue;
         const u = getOrAddNode(layerName, ax, ay);
         const v = getOrAddNode(layerName, bx, by);
-        if (u === v) continue;
-        const edgeIndex = edges.length;
-        edges.push({
+        addEdge(u, v, {
           from: u,
           to: v,
           lengthMm: len,
@@ -130,13 +160,27 @@ export function buildCopperGraph(
           layerName,
         });
         totalCopperLengthMm += len;
-        (adjacency.get(u) ?? adjacency.set(u, []).get(u)!).push({ to: v, edgeIndex });
-        (adjacency.get(v) ?? adjacency.set(v, []).get(v)!).push({ to: u, edgeIndex });
       }
     }
   }
 
-  // Note: copperThicknessMm kept in signature for parity with resistance helper below.
+  // Bridge spanned layers via plated vias matching this net.
+  for (const via of vias) {
+    if (via.net !== net || via.layers.length < 2) continue;
+    const anchor = getOrAddNode(via.layers[0], via.x, via.y);
+    for (let i = 1; i < via.layers.length; i++) {
+      const other = getOrAddNode(via.layers[i], via.x, via.y);
+      addEdge(anchor, other, {
+        from: anchor,
+        to: other,
+        lengthMm: 0.2,
+        widthMm: 0.3,
+        layerName: `${via.layers[0]}→${via.layers[i]}`,
+        isVia: true,
+      });
+    }
+  }
+
   void copperThicknessMm;
   return { net, nodeCoords, edges, adjacency, totalCopperLengthMm };
 }
@@ -165,12 +209,13 @@ export function countCopperIslands(graph: CopperGraph): number {
   return islands;
 }
 
-/** Shortest-path pin-to-pin length and DC resistance (1.72e-8 ohm·m copper resistivity). */
+/** Shortest-path pin-to-pin length or minimum DC resistance (1.72e-5 ohm·mm copper). */
 export function shortestCopperPath(
   graph: CopperGraph,
   startNode: number,
   endNode: number,
   copperThicknessMm = 0.035,
+  optimizeBy: 'length' | 'resistance' = 'length',
 ): { connected: boolean; lengthMm: number; resistanceOhm: number } {
   const n = graph.nodeCoords.length;
   if (startNode < 0 || startNode >= n || endNode < 0 || endNode >= n) {
@@ -178,19 +223,21 @@ export function shortestCopperPath(
   }
   if (startNode === endNode) return { connected: true, lengthMm: 0, resistanceOhm: 0 };
 
+  const cost = new Float64Array(n).fill(Infinity);
   const dist = new Float64Array(n).fill(Infinity);
   const res = new Float64Array(n).fill(Infinity);
   const done = new Uint8Array(n);
+  cost[startNode] = 0;
   dist[startNode] = 0;
   res[startNode] = 0;
 
-  const rhoMm = 1.72e-5; // ohm·mm (copper at 20C)
+  const rhoMm = 1.72e-5;
   for (let iter = 0; iter < n; iter++) {
     let u = -1;
     let best = Infinity;
     for (let i = 0; i < n; i++) {
-      if (!done[i] && dist[i] < best) {
-        best = dist[i];
+      if (!done[i] && cost[i] < best) {
+        best = cost[i];
         u = i;
       }
     }
@@ -198,16 +245,18 @@ export function shortestCopperPath(
     done[u] = 1;
     for (const adj of graph.adjacency.get(u) ?? []) {
       const e = graph.edges[adj.edgeIndex];
-      const candLen = dist[u] + e.lengthMm;
-      if (candLen < dist[adj.to]) {
-        dist[adj.to] = candLen;
-        const areaMm2 = Math.max(1e-6, e.widthMm * copperThicknessMm);
-        res[adj.to] = res[u] + (rhoMm * e.lengthMm) / areaMm2;
+      const areaMm2 = Math.max(1e-6, e.widthMm * copperThicknessMm);
+      const edgeRes = (rhoMm * e.lengthMm) / areaMm2;
+      const candCost = cost[u] + (optimizeBy === 'resistance' ? edgeRes : e.lengthMm);
+      if (candCost < cost[adj.to]) {
+        cost[adj.to] = candCost;
+        dist[adj.to] = dist[u] + e.lengthMm;
+        res[adj.to] = res[u] + edgeRes;
       }
     }
   }
 
-  return Number.isFinite(dist[endNode])
+  return Number.isFinite(cost[endNode])
     ? { connected: true, lengthMm: dist[endNode], resistanceOhm: res[endNode] }
     : { connected: false, lengthMm: Infinity, resistanceOhm: Infinity };
 }

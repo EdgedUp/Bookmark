@@ -1,3 +1,4 @@
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import { readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 
 /**
@@ -476,8 +477,19 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
   const end = mod.toPt;
   const pts: ReworkPoint2D[] = [start];
 
+  const isThroughBoard = Boolean(mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt);
   if (mod.waypoints.length > 0) {
-    pts.push(...mod.waypoints);
+    if (isThroughBoard && mod.transitionViaPt) {
+      const vp = mod.transitionViaPt;
+      const hasVia = mod.waypoints.some((w) => Math.hypot(w.xMm - vp.xMm, w.yMm - vp.yMm) < 0.05);
+      pts.push(...mod.waypoints);
+      if (!hasVia) pts.push({ xMm: vp.xMm, yMm: vp.yMm });
+    } else {
+      pts.push(...mod.waypoints);
+    }
+  } else if (isThroughBoard && mod.transitionViaPt) {
+    const vp = mod.transitionViaPt;
+    pts.push({ xMm: vp.xMm, yMm: vp.yMm });
   } else if (mod.routeStyle === 'manhattan') {
     if (Math.abs(end.xMm - start.xMm) > 0.2 && Math.abs(end.yMm - start.yMm) > 0.2) {
       pts.push({ xMm: end.xMm, yMm: start.yMm });
@@ -1140,10 +1152,7 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
 }
 
 export function exportReworkCsv(mods: readonly ReworkMod[]): string {
-  const esc = (v: unknown) => {
-    const s = String(v ?? '');
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = escapeCsvCell;
   const header = [
     'Label', 'Kind', 'Side', 'Status', 'From (RefDes.Pin)', 'From Termination', 'To (RefDes.Pin)', 'To Termination', 'Wire Spec', 'Cut Length (mm)',
     'Min Bend Radius (mm)', 'Bond Points', 'Adhesive', 'Cut Trace', 'Components (RefDes:Value:MPN)', 'Notes',

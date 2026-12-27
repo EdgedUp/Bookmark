@@ -711,7 +711,20 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       }
     }
 
-    if (copperOnlyScale === null && globalScale === null && !missingDielectricExplainsShortfall) {
+    const selfConsistentThickBoard =
+      rawTotalThicknessMm > 25 &&
+      overallThicknessMm !== null &&
+      overallThicknessMm > 0 &&
+      rawTotalThicknessMm / overallThicknessMm >= 0.5 &&
+      rawTotalThicknessMm / overallThicknessMm <= 1.5 &&
+      (medianCopperMm === null || medianCopperMm <= 0.45);
+
+    if (selfConsistentThickBoard) {
+      issues.push({
+        code: 'thick-stackup-warning',
+        message: `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm but is self-consistent with declared overall thickness (${overallThicknessMm.toFixed(2)} mm); left unscaled for manual review.`,
+      });
+    } else if (copperOnlyScale === null && globalScale === null && !missingDielectricExplainsShortfall) {
       const candidates = [0.001, 0.0254, 1 / 25.4, 0.1, 25.4, 1000];
       let best: { scale: number; score: number } | null = null;
       for (const scale of candidates) {
@@ -726,16 +739,9 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       globalScale = best?.scale ?? null;
     }
 
-    if (copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 25) {
-      if (overallPlausible && consistentWithOverall && (medianCopperMm === null || medianCopperMm <= 0.45)) {
-        issues.push({
-          code: 'thick-stackup-warning',
-          message: `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm but is self-consistent with declared overall thickness; left unscaled for manual review.`,
-        });
-      } else {
-        globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
-        proportional = true;
-      }
+    if (!selfConsistentThickBoard && copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 25) {
+      globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
+      proportional = true;
     }
 
     if (copperOnlyScale !== null) {
