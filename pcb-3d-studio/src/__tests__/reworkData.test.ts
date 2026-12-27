@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AEROSPACE_WIRES,
   COMMON_PASSIVE_VALUES,
+  autoFixModBendRadius,
+  buildReworkFilletedCenterline,
   buildReworkRoute,
+  computeEffectiveBendRadii,
   createDefaultReworkMod,
   evaluateReworkCompliance,
   exportReworkCsv,
@@ -103,7 +106,9 @@ import {
   checkNetBridgeWarning,
   checkRouteObstacles,
   computeRouteCorners,
+  computeWireStackOffsets,
   duplicateReworkMod,
+  exportReworkEcoSummary,
   exportReworkHtml,
   generateTechnicianSteps,
   recommendWireSpec,
@@ -266,5 +271,74 @@ describe('reworkRouting', () => {
     expect(wps.length).toBeGreaterThanOrEqual(1);
     const routedHits = checkRouteObstacles([mod.fromPt, ...wps, mod.toPt], obstacles, 'TOP');
     expect(routedHits.length).toBeLessThan(directHits.length);
+  });
+
+  it('builds deterministic shared centerline for 2D/3D parity and auto-stacks crossing wires', () => {
+    const w1 = createDefaultReworkMod(1, 'white-wire');
+    w1.fromTarget = 'pin/U8.33';
+    w1.toTarget = 'pin/R118.2';
+    w1.fromPt = { xMm: 10, yMm: 20 };
+    w1.toPt = { xMm: 16, yMm: 8 };
+    w1.waypoints = [{ xMm: 12, yMm: 14 }];
+
+    const route = buildReworkRoute(w1);
+    const centerline = buildReworkFilletedCenterline(route.points, 2.0, 6);
+    expect(centerline[0]).toEqual(w1.fromPt);
+    expect(centerline[centerline.length - 1]).toEqual(w1.toPt);
+    expect(centerline.length).toBeGreaterThan(route.points.length);
+
+    const w2 = createDefaultReworkMod(2, 'white-wire');
+    w2.fromTarget = 'pin/U8.33'; // shared pin with w1
+    w2.toTarget = 'pin/R115.1';
+    w2.fromPt = { xMm: 10, yMm: 20 };
+    w2.toPt = { xMm: 20, yMm: 10 };
+
+    const analysis = computeWireStackOffsets([w1, w2]);
+    expect(analysis.stackTiers.get(w1.id)).toBe(0);
+    expect(analysis.stackTiers.get(w2.id)).toBe(1);
+    expect(analysis.overlaps.some((o) => o.kind === 'shared-pin')).toBe(true);
+  });
+
+  it('computes effective bend radii, auto-fixes tight corners, estimates parasitics, checks through-board chafe, and exports ECO summary', () => {
+    const tight = createDefaultReworkMod(5, 'white-wire');
+    tight.fromTarget = 'pin/U1.1';
+    tight.toTarget = 'pin/U2.1';
+    tight.fromPt = { xMm: 0, yMm: 0 };
+    tight.toPt = { xMm: 10, yMm: 0 };
+    tight.waypoints = [{ xMm: 1, yMm: 1 }, { xMm: 2, yMm: 0 }];
+    tight.routeStyle = 'direct';
+
+    const radii = computeEffectiveBendRadii([tight.fromPt, ...tight.waypoints, tight.toPt], 3.0);
+    expect(radii.length).toBe(2);
+    expect(Math.min(...radii)).toBeLessThan(3.0);
+
+    const fixed = autoFixModBendRadius(tight);
+    expect(Array.isArray(fixed)).toBe(true);
+    expect(fixed.length).toBeLessThan(tight.waypoints.length);
+
+    const res = evaluateReworkCompliance(tight);
+    expect(res.parasitics.inductanceNh).toBeGreaterThan(0);
+    expect(res.parasitics.capacitancePf).toBeGreaterThan(0);
+    expect(res.parasitics.propDelayPs).toBeGreaterThan(0);
+    expect(res.parasitics.maxSafeFreqMhz).toBeGreaterThan(0);
+    expect(res.checks.some((c) => c.id === 'bend-radius-tight')).toBe(true);
+
+    // Through-board jumper flags chafe protection
+    const thru = createDefaultReworkMod(6, 'white-wire');
+    thru.fromTarget = 'pin/U3.1';
+    thru.toTarget = 'pin/U4.1';
+    thru.fromPt = { xMm: 10, yMm: 10 };
+    thru.toPt = { xMm: 30, yMm: 10 };
+    thru.side = 'TOP';
+    thru.toSide = 'BOT';
+    thru.transitionViaPt = { xMm: 20, yMm: 10 };
+    const thruRes = evaluateReworkCompliance(thru);
+    expect(thruRes.checks.some((c) => c.id === 'via-chafe-protection')).toBe(true);
+
+    // ECO summary export
+    const eco = exportReworkEcoSummary('TestBoard', [tight, thru]);
+    expect(eco).toContain('ECO Rework Summary — TestBoard');
+    expect(eco).toContain('U1.1');
+    expect(eco).toContain('TOP→BOT');
   });
 });

@@ -43,12 +43,13 @@ import {
   createDefaultReworkMod,
   evaluateReworkCompliance,
   isExactPadOrViaTarget,
+  isModPlaced,
   loadReworkMods,
   saveReworkMods,
   type ReworkMod,
 } from './plugins/rework/reworkData';
 import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
-import type { ReworkObstacle } from './plugins/rework/reworkRouting';
+import type { ReworkObstacle, ReworkTravelerSnapshot } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
 import { WORKSPACES } from './config/workspaces';
 import {
@@ -2499,6 +2500,18 @@ export default function App() {
             boardBounds={
               viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
             }
+            onMoveWaypoint={(modId, index, pt) => {
+              handleChangeReworkMods(
+                reworkMods.map((m) =>
+                  m.id === modId
+                    ? {
+                        ...m,
+                        waypoints: m.waypoints.map((wp, i) => (i === index ? pt : wp)),
+                      }
+                    : m,
+                ),
+              );
+            }}
             getCameraPose={() => {
               const v = viewerRef.current;
               if (!v?.loaded) return null;
@@ -3152,6 +3165,84 @@ export default function App() {
                         return null;
                       }
                     }}
+                    onAutoCaptureAllMods={async () => {
+                      const viewer = viewerRef.current;
+                      if (!viewer?.loaded) return [];
+                      const savedPose = viewer.getCameraState();
+                      const bounds = viewer.getBoardBounds();
+                      const yMid = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                      const targets = reworkMods.filter((m) => m.visible && isModPlaced(m));
+                      const results: ReworkTravelerSnapshot[] = [];
+                      const waitFrames = () =>
+                        new Promise<void>((resolve) =>
+                          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                        );
+                      try {
+                        for (const m of targets) {
+                          const pts = [m.fromPt, ...m.waypoints, ...(m.kind === 'remove-component' ? [] : [m.toPt])];
+                          let minX = Infinity;
+                          let maxX = -Infinity;
+                          let minY = Infinity;
+                          let maxY = -Infinity;
+                          for (const p of pts) {
+                            if (p.xMm < minX) minX = p.xMm;
+                            if (p.xMm > maxX) maxX = p.xMm;
+                            if (p.yMm < minY) minY = p.yMm;
+                            if (p.yMm > maxY) maxY = p.yMm;
+                          }
+                          const cx = (minX + maxX) / 2000;
+                          const cz = -(minY + maxY) / 2000;
+                          const spanM = Math.max(0.012, Math.hypot(maxX - minX, maxY - minY) / 1000);
+                          const sideSign = m.side === 'BOT' ? -1 : 1;
+                          const dist = spanM * 1.45;
+                          viewer.setCameraState(
+                            {
+                              target: [cx, yMid, cz],
+                              position: [cx + dist * 0.25, yMid + sideSign * dist * 0.9, cz + dist * 0.65],
+                            },
+                            true,
+                          );
+                          await waitFrames();
+                          const boardDataUrl = await viewer.capturePng();
+                          if (!boardDataUrl) continue;
+                          try {
+                            const img = new Image();
+                            await new Promise<void>((resolve, reject) => {
+                              img.onload = () => resolve();
+                              img.onerror = () => reject(new Error('load failed'));
+                              img.src = boardDataUrl;
+                            });
+                            const out = document.createElement('canvas');
+                            out.width = img.naturalWidth;
+                            out.height = img.naturalHeight;
+                            const ctx = out.getContext('2d');
+                            if (!ctx) continue;
+                            ctx.drawImage(img, 0, 0, out.width, out.height);
+                            const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
+                            if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
+                              ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
+                            }
+                            const fromLbl = m.fromDisplayLabel || m.fromTarget || `${m.fromPt.xMm.toFixed(1)},${m.fromPt.yMm.toFixed(1)}mm`;
+                            const toLbl = m.toDisplayLabel || m.toTarget || `${m.toPt.xMm.toFixed(1)},${m.toPt.yMm.toFixed(1)}mm`;
+                            results.push({
+                              label: m.label,
+                              caption: m.kind === 'remove-component'
+                                ? `Remove/DNP ${fromLbl} (${m.side})`
+                                : `${fromLbl} → ${toLbl} (${m.side}${m.toSide && m.toSide !== m.side ? `→${m.toSide}` : ''})`,
+                              dataUrl: out.toDataURL('image/png'),
+                            });
+                          } catch {
+                            // skip failed capture
+                          }
+                        }
+                      } finally {
+                        if (savedPose) {
+                          viewer.setCameraState(savedPose, true);
+                          await waitFrames();
+                        }
+                      }
+                      return results;
+                    }}
                     selectedTargetId={state.selection?.id ?? null}
                     selectedTargetPtMm={
                       selectedSectionTarget
@@ -3206,6 +3297,7 @@ export default function App() {
                     drcReport={state.drcReport}
                     rawOriginalXmlText={state.rawOriginalXmlText}
                     rawXmlText={state.rawXmlText}
+                    reworkMods={reworkMods}
                     getViewer={() => viewerRef.current}
                     onToast={showToast}
                   />

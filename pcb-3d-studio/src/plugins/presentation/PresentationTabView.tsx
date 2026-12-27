@@ -10,6 +10,8 @@ import type { DrcReport } from '../drc/drcEngine';
 import type { ModelDiagnosticSummary, PackageDiagnosticGroup } from '../models/modelDiagnostics';
 import type { PackageSpec } from '../models/packageSpec';
 import { checklistProgress, computeReadiness, evaluateGate, loadReviewSession } from '../review/review';
+import { evaluateReworkCompliance, loadReworkMods, type ReworkMod } from '../rework/reworkData';
+import { buildRouteSvgMarkup } from '../rework/reworkRouting';
 import type { PresentationInput } from './data';
 import { PresentationPanel } from './PresentationPanel';
 
@@ -32,6 +34,7 @@ export interface PresentationTabViewProps {
   drcReport: DrcReport | null;
   rawOriginalXmlText: string | null;
   rawXmlText: string | null;
+  reworkMods?: readonly ReworkMod[];
   getViewer: () => BoardViewerElement | null;
   onToast: (message: string) => void;
 }
@@ -79,6 +82,42 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
     } catch {
       reviewSummary = null;
     }
+    let reworkSummary: PresentationInput['reworkSummary'] = null;
+    try {
+      const mods = props.reworkMods ?? loadReworkMods(boardKey);
+      if (mods.length > 0) {
+        let passCount = 0;
+        let warnCount = 0;
+        let failCount = 0;
+        let dnpCount = 0;
+        const wireSummary: string[] = [];
+        for (const m of mods) {
+          if (m.kind === 'remove-component') dnpCount += 1;
+          const res = evaluateReworkCompliance(m);
+          if (res.status === 'pass') passCount += 1;
+          else if (res.status === 'warn') warnCount += 1;
+          else failCount += 1;
+          const fromLbl = m.fromDisplayLabel || m.fromTarget || `${m.fromPt.xMm.toFixed(1)},${m.fromPt.yMm.toFixed(1)}mm`;
+          const toLbl = m.toDisplayLabel || m.toTarget || `${m.toPt.xMm.toFixed(1)},${m.toPt.yMm.toFixed(1)}mm`;
+          if (m.kind === 'remove-component') {
+            wireSummary.push(`${m.label}: Remove/DNP ${fromLbl} [${m.status}]`);
+          } else {
+            wireSummary.push(`${m.label}: ${fromLbl} → ${toLbl} (${res.wire.label}, ${res.route.totalWithSlackMm.toFixed(1)} mm) [${res.status.toUpperCase()}]`);
+          }
+        }
+        reworkSummary = {
+          modCount: mods.length,
+          dnpCount,
+          passCount,
+          warnCount,
+          failCount,
+          wireSummary: wireSummary.slice(0, 12),
+          svg: buildRouteSvgMarkup(mods, props.ipcGeometry?.profileOutline ?? []),
+        };
+      }
+    } catch {
+      reworkSummary = null;
+    }
     return {
       boardName: props.boardName,
       boardSha256: props.boardSha256,
@@ -99,6 +138,7 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
       conformance,
       drcReport: props.drcReport,
       reviewSummary,
+      reworkSummary,
       rawXmlText: props.rawOriginalXmlText ?? props.rawXmlText,
     };
   }, [
@@ -121,6 +161,7 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
     connectivity,
     conformance,
     props.drcReport,
+    props.reworkMods,
     props.rawOriginalXmlText,
     props.rawXmlText,
   ]);

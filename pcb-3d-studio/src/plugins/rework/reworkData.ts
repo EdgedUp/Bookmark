@@ -374,6 +374,10 @@ export interface ReworkMod {
   /** Manual override for termination exit axis ('auto' follows component lead normal). */
   fromExitDir?: ReworkExitDir;
   toExitDir?: ReworkExitDir;
+  /** Optional target board side for through-board jumpers (defaults to `side`). */
+  toSide?: ReworkSide;
+  /** Board XY coordinate (mm) where a TOP↔BOT jumper passes through a hole/via. */
+  transitionViaPt?: ReworkPoint2D;
   components: ReworkComponent[];
   notes: string;
   createdAt: string;
@@ -543,6 +547,52 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
   };
 }
 
+/**
+ * Generates the single canonical filleted centerline polyline (in board mm)
+ * shared by the 2D Manual Router, 3D Three.js renderer, obstacle checks, and
+ * wire-to-wire crossing detection so 2D and 3D match 1-to-1.
+ * Never drops user-placed waypoints.
+ */
+export function buildReworkFilletedCenterline(
+  points: readonly ReworkPoint2D[],
+  radiusMm: number,
+  arcSegs = 8,
+): ReworkPoint2D[] {
+  if (points.length < 3 || radiusMm <= 0.05) return points.map((p) => ({ xMm: p.xMm, yMm: p.yMm }));
+  const out: ReworkPoint2D[] = [{ xMm: points[0].xMm, yMm: points[0].yMm }];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+    const v1x = prev.xMm - curr.xMm;
+    const v1y = prev.yMm - curr.yMm;
+    const v2x = next.xMm - curr.xMm;
+    const v2y = next.yMm - curr.yMm;
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    if (len1 < 0.05 || len2 < 0.05) {
+      out.push({ xMm: curr.xMm, yMm: curr.yMm });
+      continue;
+    }
+    const r = Math.min(radiusMm, len1 * 0.45, len2 * 0.45);
+    const sx = curr.xMm + (v1x / len1) * r;
+    const sy = curr.yMm + (v1y / len1) * r;
+    const ex = curr.xMm + (v2x / len2) * r;
+    const ey = curr.yMm + (v2y / len2) * r;
+    for (let s = 0; s <= arcSegs; s++) {
+      const t = s / arcSegs;
+      const omt = 1 - t;
+      out.push({
+        xMm: omt * omt * sx + 2 * omt * t * curr.xMm + t * t * ex,
+        yMm: omt * omt * sy + 2 * omt * t * curr.yMm + t * t * ey,
+      });
+    }
+  }
+  const last = points[points.length - 1];
+  out.push({ xMm: last.xMm, yMm: last.yMm });
+  return out;
+}
+
 export interface ReworkCheckItem {
   id: string;
   severity: 'pass' | 'warn' | 'fail';
@@ -551,14 +601,59 @@ export interface ReworkCheckItem {
   detail: string;
 }
 
+export interface ReworkParasitics {
+  /** Estimated series inductance (~0.95 nH/mm over return plane). */
+  inductanceNh: number;
+  /** Estimated parasitic capacitance to plane (~0.04 pF/mm). */
+  capacitancePf: number;
+  /** Rough lumped rise-time / propagation impact (ps). */
+  propDelayPs: number;
+  /** Approximate -3 dB / ringing concern frequency (MHz) assuming 50 Ω load. */
+  maxSafeFreqMhz: number;
+}
+
 export interface ReworkComplianceResult {
   status: 'pass' | 'warn' | 'fail';
   checks: ReworkCheckItem[];
   wireResistanceOhm: number;
   voltageDropMv: number;
   deratedAmpacityA: number;
+  minEffectiveBendRadiusMm: number | null;
+  parasitics: ReworkParasitics;
   route: ReworkRouteMetrics;
   wire: ResolvedWireSpec;
+}
+
+/** Computes real achievable fillet radius (mm) at each interior corner. */
+export function computeEffectiveBendRadii(points: readonly ReworkPoint2D[], targetRadiusMm: number): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < points.length - 1; i++) {
+    const len1 = Math.hypot(points[i - 1].xMm - points[i].xMm, points[i - 1].yMm - points[i].yMm);
+    const len2 = Math.hypot(points[i + 1].xMm - points[i].xMm, points[i + 1].yMm - points[i].yMm);
+    if (len1 < 0.05 || len2 < 0.05) continue;
+    out.push(Math.min(targetRadiusMm, len1 * 0.45, len2 * 0.45));
+  }
+  return out;
+}
+
+/** One-click auto-fix: drops overly tight intermediate zig-zag waypoints to widen bend radii. */
+export function autoFixModBendRadius(mod: ReworkMod): ReworkPoint2D[] {
+  if (mod.waypoints.length === 0) return [];
+  const wire = resolveWireSpec(mod.wire);
+  const minLeg = Math.max(1.8, wire.minBendRadiusMm * 2.1);
+  const kept: ReworkPoint2D[] = [];
+  let prev = mod.fromPt;
+  for (let i = 0; i < mod.waypoints.length; i++) {
+    const wp = mod.waypoints[i];
+    const next = i === mod.waypoints.length - 1 ? mod.toPt : mod.waypoints[i + 1];
+    const d1 = Math.hypot(wp.xMm - prev.xMm, wp.yMm - prev.yMm);
+    const d2 = Math.hypot(next.xMm - wp.xMm, next.yMm - wp.yMm);
+    if (d1 >= minLeg && d2 >= minLeg) {
+      kept.push(wp);
+      prev = wp;
+    }
+  }
+  return kept;
 }
 
 export function evaluateReworkCompliance(
@@ -573,6 +668,21 @@ export function evaluateReworkCompliance(
   const wireResistanceOhm = (route.totalWithSlackMm / 1000) * wire.resistanceOhmPerM;
   const voltageDropMv = mod.expectedCurrentA * wireResistanceOhm * 1000;
 
+  // Approximate electrical parasitics for a flywire dressed close to a PCB plane
+  const lenMm = mod.kind === 'remove-component' || mod.kind === 'deadbug' ? 0 : route.totalWithSlackMm;
+  const inductanceNh = Number((lenMm * 0.95).toFixed(1));
+  const capacitancePf = Number((lenMm * 0.04).toFixed(2));
+  const propDelayPs = Number((lenMm * 5.2).toFixed(0));
+  const maxSafeFreqMhz = inductanceNh > 0.1
+    ? Number((50 / (2 * Math.PI * (inductanceNh * 1e-9)) / 1e6).toFixed(0))
+    : 9999;
+  const parasitics: ReworkParasitics = { inductanceNh, capacitancePf, propDelayPs, maxSafeFreqMhz };
+
+  const effRadii = mod.kind !== 'deadbug' && mod.kind !== 'remove-component'
+    ? computeEffectiveBendRadii(route.points, wire.minBendRadiusMm)
+    : [];
+  const minEffectiveBendRadiusMm = effRadii.length > 0 ? Math.min(...effRadii) : null;
+
   // 0. Component removal / depopulation checks (IPC-7711/7721 2.3.1)
   if (mod.kind === 'remove-component') {
     checks.push({
@@ -580,7 +690,7 @@ export function evaluateReworkCompliance(
       severity: mod.fromTarget.trim() ? 'pass' : 'warn',
       standard: 'IPC-7711/7721 2.3.1',
       title: mod.fromTarget.trim()
-        ? `Target set for removal: ${mod.fromTarget}`
+        ? `Target set for removal: ${mod.fromDisplayLabel || mod.fromTarget}`
         : 'No target component selected yet',
       detail: 'Desolder carefully without lifting pads; dress pads flat with solder wick, clean flux, and inspect under 10× magnification.',
     });
@@ -593,7 +703,7 @@ export function evaluateReworkCompliance(
     });
   }
 
-  // 1. Bend radius / corner angle check
+  // 1. Bend radius / corner angle check (real achievable arc radius + interior angle)
   if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
     if (route.minBendAngleDeg !== null && route.minBendAngleDeg < 85) {
       checks.push({
@@ -603,13 +713,47 @@ export function evaluateReworkCompliance(
         title: `Sharp wire bend (${route.minBendAngleDeg.toFixed(0)}°)`,
         detail: `Turn angle < 90° risks conductor fatigue/nicking. Add waypoints or widen turn radius to ≥ ${wire.minBendRadiusMm.toFixed(1)} mm.`,
       });
+    } else if (minEffectiveBendRadiusMm !== null && minEffectiveBendRadiusMm < wire.minBendRadiusMm * 0.92) {
+      checks.push({
+        id: 'bend-radius-tight',
+        severity: 'warn',
+        standard: 'IPC-7711/7721 2.2.1',
+        title: `Tight bend radius (${minEffectiveBendRadiusMm.toFixed(2)} mm < ${wire.minBendRadiusMm.toFixed(1)} mm req)`,
+        detail: 'Short segment between bends limits the achievable arc radius. Click Auto-Fix Bends or widen waypoint spacing.',
+      });
     } else if (route.minBendAngleDeg !== null) {
       checks.push({
         id: 'bend-ok',
         severity: 'pass',
         standard: 'IPC-7711/7721 2.2.1',
-        title: `Bend angle OK (min ${route.minBendAngleDeg.toFixed(0)}°)`,
-        detail: `Form smooth corner radius ≥ ${wire.minBendRadiusMm.toFixed(1)} mm (no creasing).`,
+        title: `Bend angle & radius OK (min ${route.minBendAngleDeg.toFixed(0)}°)`,
+        detail: `Achievable corner radius ≥ ${(minEffectiveBendRadiusMm ?? wire.minBendRadiusMm).toFixed(1)} mm (req ≥ ${wire.minBendRadiusMm.toFixed(1)} mm).`,
+      });
+    }
+
+    // 1b. Through-board TOP↔BOT chafe protection check
+    if (mod.toSide && mod.toSide !== mod.side) {
+      checks.push({
+        id: 'via-chafe-protection',
+        severity: mod.transitionViaPt ? 'warn' : 'fail',
+        standard: 'NASA-STD-8739.4',
+        title: mod.transitionViaPt
+          ? `Through-board feedthrough (${mod.side} → ${mod.toSide})`
+          : `Through-board (${mod.side} → ${mod.toSide}) missing transition hole coordinate`,
+        detail: mod.transitionViaPt
+          ? `Feed wire through plated hole at (${mod.transitionViaPt.xMm.toFixed(1)}, ${mod.transitionViaPt.yMm.toFixed(1)} mm) with PTFE chafe sleeve and RTV/epoxy strain-relief collars on both sides.`
+          : 'Specify a mounting hole / open via coordinate (X, Y mm) for the wire to pass through the PCB.',
+      });
+    }
+
+    // 1c. High-speed signal integrity heads-up for long flywires
+    if (lenMm >= 35) {
+      checks.push({
+        id: 'si-long-flywire',
+        severity: 'warn',
+        standard: 'SI / Parasitics',
+        title: `Long flywire (${inductanceNh.toFixed(0)} nH, ~${maxSafeFreqMhz} MHz knee)`,
+        detail: `Est. ${capacitancePf.toFixed(1)} pF & ${propDelayPs} ps delay. Avoid routing high-speed clocks/diff-pairs over long unshielded jumpers.`,
       });
     }
 
@@ -783,6 +927,8 @@ export function evaluateReworkCompliance(
     wireResistanceOhm,
     voltageDropMv,
     deratedAmpacityA,
+    minEffectiveBendRadiusMm,
+    parasitics,
     route,
     wire,
   };

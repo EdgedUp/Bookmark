@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import {
   TERMINATION_MODES,
+  buildReworkFilletedCenterline,
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
@@ -11,7 +12,6 @@ import {
   type ReworkTerminationMode,
 } from './reworkData';
 import {
-  buildFilletedSvgPath,
   checkRouteObstacles,
   computeRouteCorners,
   type ReworkObstacle,
@@ -238,9 +238,13 @@ export function ReworkRoutePreview({
             const route = buildReworkRoute(mod);
             const compliance = evaluateReworkCompliance(mod);
             const wire = resolveWireSpec(mod.wire);
-            const svgPts = route.points.map((p) => toSvg(p.xMm, p.yMm));
-            const filletPx = Math.max(3, Math.min(18, wire.minBendRadiusMm * scale));
-            const pathD = buildFilletedSvgPath(svgPts, filletPx);
+            const filletedMm = buildReworkFilletedCenterline(route.points, Math.max(0.8, wire.minBendRadiusMm), 8);
+            const pathD = filletedMm
+              .map((p, i) => {
+                const s = toSvg(p.xMm, p.yMm);
+                return `${i === 0 ? 'M' : 'L'}${s.x.toFixed(1)},${s.y.toFixed(1)}`;
+              })
+              .join(' ');
             const corners = isActive ? computeRouteCorners(route.points) : [];
             const start = toSvg(mod.fromPt.xMm, mod.fromPt.yMm);
             const end = toSvg(mod.toPt.xMm, mod.toPt.yMm);

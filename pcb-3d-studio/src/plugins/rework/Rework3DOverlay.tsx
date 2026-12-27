@@ -11,14 +11,18 @@ import {
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Plane,
+  Raycaster,
   Scene,
   SphereGeometry,
   TubeGeometry,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
 import type { WorldBounds } from '@boardui/viewer';
 import {
+  buildReworkFilletedCenterline,
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
@@ -28,6 +32,7 @@ import {
   type ReworkPoint2D,
   type ReworkTerminationMode,
 } from './reworkData';
+import { computeWireStackOffsets } from './reworkRouting';
 
 export interface Rework3DOverlayProps {
   visible: boolean;
@@ -39,6 +44,8 @@ export interface Rework3DOverlayProps {
   boardThicknessMm?: number | null;
   /** Returns the outward unit normal of a component lead in board XY mm. */
   getLeadDirection?: (targetId: string, padPt: ReworkPoint2D) => { x: number; y: number } | null;
+  /** Optional callback invoked when dragging an active wire's magenta waypoint bead directly in 3D. */
+  onMoveWaypoint?: (modId: string, index: number, pt: ReworkPoint2D) => void;
   getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
 }
 
@@ -125,6 +132,7 @@ function buildModGroup(
   isActive: boolean,
   halfThicknessM: number,
   sideOpacity: number,
+  stackTier: number,
   getLeadDirection?: (targetId: string, padPt: ReworkPoint2D) => { x: number; y: number } | null,
 ): Group {
   const group = new Group();
@@ -136,7 +144,9 @@ function buildModGroup(
   const conductorRadiusMm = Math.max(0.08, resolvedWire.conductorOdMm / 2);
   const conductorRadiusM = conductorRadiusMm / 1000;
   const archMm = Math.max(0, Math.min(8, mod.liftHeightMm ?? 0));
-  const flushLiftMm = wireRadiusMm + archMm;
+  // Auto-stagger vertical clearance when wires cross or share a pin so tubes never clip
+  const stackLiftMm = stackTier * (resolvedWire.odMm * 1.15);
+  const flushLiftMm = wireRadiusMm + archMm + stackLiftMm;
 
   if (mod.kind === 'remove-component') {
     const center = mmToWorld(mod.fromPt.xMm, mod.fromPt.yMm, mod.side, halfThicknessM, 0.55);
@@ -171,7 +181,7 @@ function buildModGroup(
   const route = buildReworkRoute(mod);
   const compliance = evaluateReworkCompliance(mod);
 
-  // Bright, realistic tinned-copper & solder materials (low metalness avoids black renders without IBL!)
+  // Bright, realistic tinned-copper & solder materials (low metalness avoids black renders without IBL)
   const tinCopperMat = new MeshStandardMaterial({
     color: new Color('#d7dee8'),
     emissive: new Color('#334155'),
@@ -206,7 +216,7 @@ function buildModGroup(
     const firstNext = route.points[1] ?? endPt;
     const lastPrev = route.points[route.points.length - 2] ?? startPt;
 
-    // Resolve true outward termination directions (collinear with component leads — NO 90° twists!)
+    // Resolve outward termination directions for lifted-lead / solder-fillet hardware
     const dirA = resolveExitVector(
       mod.fromExitDir,
       getLeadDirection?.(mod.fromTarget, startPt) ?? null,
@@ -225,13 +235,12 @@ function buildModGroup(
     const aLifted = aMode === 'lifted-lead' || aMode === 'lifted-lead-and-pad';
     const bLifted = bMode === 'lifted-lead' || bMode === 'lifted-lead-and-pad';
 
-    // IPC-A-610 / NASA-STD-8739.4 realistic stripped tinned-copper exposure length (~2.6 mm)
+    // Halved exposed tinned-copper strip length (~0.6–1.3 mm) per user request
     const spanMm = Math.hypot(endPt.xMm - startPt.xMm, endPt.yMm - startPt.yMm);
-    const stripLenMm = Math.max(1.2, Math.min(2.6, spanMm * 0.24));
-    const exitStraightMm = stripLenMm + 1.4;
+    const stripLenMm = Math.max(0.6, Math.min(1.3, spanMm * 0.12));
 
-    const aLiftMm = aLifted ? Math.max(0.95, wireRadiusMm + 0.55) : Math.max(0.14, conductorRadiusMm + 0.06);
-    const bLiftMm = bLifted ? Math.max(0.95, wireRadiusMm + 0.55) : Math.max(0.14, conductorRadiusMm + 0.06);
+    const aLiftMm = aLifted ? Math.max(0.95, wireRadiusMm + 0.55) + stackLiftMm : Math.max(0.14, conductorRadiusMm + 0.06) + stackLiftMm;
+    const bLiftMm = bLifted ? Math.max(0.95, wireRadiusMm + 0.55) + stackLiftMm : Math.max(0.14, conductorRadiusMm + 0.06) + stackLiftMm;
 
     const renderTermHardware = (
       pt: ReworkPoint2D,
@@ -261,14 +270,14 @@ function buildModGroup(
         // Bent gold gull-wing lead emerging smoothly along the exact lead plane (`dir`)
         const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
         const knee = mmToWorld(pt.xMm - dir.x * 0.15, pt.yMm - dir.y * 0.15, mod.side, halfThicknessM, termLiftMm * 0.82);
-        const tip = mmToWorld(pt.xMm + dir.x * 1.55, pt.yMm + dir.y * 1.55, mod.side, halfThicknessM, termLiftMm);
+        const tip = mmToWorld(pt.xMm + dir.x * 1.45, pt.yMm + dir.y * 1.45, mod.side, halfThicknessM, termLiftMm);
         const leadCurve = new CatmullRomCurve3([shoulder, knee, tip], false, 'centripetal', 0.1);
         group.add(new Mesh(new TubeGeometry(leadCurve, 18, 0.00018, 8, false), goldLeadMat));
 
         // Wetted solder fillet along the lead/copper overlap
         const fillet = makeSegmentCylinder(
-          mmToWorld(pt.xMm + dir.x * 0.3, pt.yMm + dir.y * 0.3, mod.side, halfThicknessM, termLiftMm + 0.03),
-          mmToWorld(pt.xMm + dir.x * 1.45, pt.yMm + dir.y * 1.45, mod.side, halfThicknessM, termLiftMm + 0.03),
+          mmToWorld(pt.xMm + dir.x * 0.25, pt.yMm + dir.y * 0.25, mod.side, halfThicknessM, termLiftMm + 0.03),
+          mmToWorld(pt.xMm + dir.x * 1.2, pt.yMm + dir.y * 1.2, mod.side, halfThicknessM, termLiftMm + 0.03),
           Math.max(0.00024, conductorRadiusM * 1.38),
           solderFilletMat,
           10,
@@ -278,7 +287,7 @@ function buildModGroup(
         // Coaxial heat-shrink / PTFE sleeve wrapping the lifted lead + wire overlap strictly along `dir`
         if (heatshrink) {
           const hsStart = mmToWorld(pt.xMm + dir.x * 0.05, pt.yMm + dir.y * 0.05, mod.side, halfThicknessM, termLiftMm + 0.03);
-          const hsEnd = mmToWorld(pt.xMm + dir.x * (stripLenMm + 0.5), pt.yMm + dir.y * (stripLenMm + 0.5), mod.side, halfThicknessM, termLiftMm + 0.03);
+          const hsEnd = mmToWorld(pt.xMm + dir.x * (stripLenMm + 0.9), pt.yMm + dir.y * (stripLenMm + 0.9), mod.side, halfThicknessM, termLiftMm + 0.03);
           const hsMat = new MeshStandardMaterial({
             color: new Color('#d97706'),
             roughness: 0.48,
@@ -325,53 +334,56 @@ function buildModGroup(
     renderTermHardware(startPt, dirA, aMode, Boolean(mod.fromHeatshrink), '#f59e0b', aLiftMm);
     renderTermHardware(endPt, dirB, bMode, Boolean(mod.toHeatshrink), '#22d3ee', bLiftMm);
 
-    // Build ONE continuous smooth 3D centerline spline exiting straight along dirA and entering straight along dirB!
-    const aStart = mmToWorld(startPt.xMm, startPt.yMm, mod.side, halfThicknessM, aLiftMm);
-    const aExit = mmToWorld(startPt.xMm + dirA.x * exitStraightMm, startPt.yMm + dirA.y * exitStraightMm, mod.side, halfThicknessM, aLifted ? aLiftMm : flushLiftMm);
-    const bExit = mmToWorld(endPt.xMm + dirB.x * exitStraightMm, endPt.yMm + dirB.y * exitStraightMm, mod.side, halfThicknessM, bLifted ? bLiftMm : flushLiftMm);
-    const bEnd = mmToWorld(endPt.xMm, endPt.yMm, mod.side, halfThicknessM, bLiftMm);
-
-    const splinePts: Vector3[] = [aStart, aExit];
-    // Include user-placed custom waypoints (skip points too close to the straight lead-out segment)
-    for (const wp of mod.waypoints) {
-      if (Math.hypot(wp.xMm - startPt.xMm, wp.yMm - startPt.yMm) < exitStraightMm * 0.75) continue;
-      if (Math.hypot(wp.xMm - endPt.xMm, wp.yMm - endPt.yMm) < exitStraightMm * 0.75) continue;
-      splinePts.push(mmToWorld(wp.xMm, wp.yMm, mod.side, halfThicknessM, flushLiftMm));
-    }
-    splinePts.push(bExit, bEnd);
-
-    const cleanPts: Vector3[] = [];
-    for (const p of splinePts) {
-      if (cleanPts.length === 0 || cleanPts[cleanPts.length - 1].distanceTo(p) > 0.00008) {
-        cleanPts.push(p);
+    // SINGLE SOURCE OF TRUTH: drive 3D wire from the exact same filleted centerline as the 2D Manual Router!
+    const filleted2D = buildReworkFilletedCenterline(route.points, Math.max(0.8, compliance.wire.minBendRadiusMm), 8);
+    const total2D = filleted2D.length;
+    const worldPts: Vector3[] = [];
+    for (let i = 0; i < total2D; i++) {
+      const p = filleted2D[i];
+      let liftMm = flushLiftMm;
+      // Smoothly ramp height only at lifted-lead ends (no arbitrary waypoint dropping!)
+      const dA = Math.hypot(p.xMm - startPt.xMm, p.yMm - startPt.yMm);
+      const dB = Math.hypot(p.xMm - endPt.xMm, p.yMm - endPt.yMm);
+      if (aLifted && dA < 3.0) {
+        const t = Math.max(0, Math.min(1, dA / 3.0));
+        liftMm = aLiftMm + (flushLiftMm - aLiftMm) * t;
+      } else if (bLifted && dB < 3.0) {
+        const t = Math.max(0, Math.min(1, dB / 3.0));
+        liftMm = bLiftMm + (flushLiftMm - bLiftMm) * t;
+      } else if (i === 0 && !aLifted) {
+        liftMm = aLiftMm;
+      } else if (i === total2D - 1 && !bLifted) {
+        liftMm = bLiftMm;
+      }
+      const wPt = mmToWorld(p.xMm, p.yMm, mod.side, halfThicknessM, liftMm);
+      if (worldPts.length === 0 || worldPts[worldPts.length - 1].distanceTo(wPt) > 0.00004) {
+        worldPts.push(wPt);
       }
     }
 
-    if (cleanPts.length >= 2) {
-      const fullCurve = new CatmullRomCurve3(cleanPts, false, 'centripetal', 0.2);
+    if (worldPts.length >= 2) {
+      const fullCurve = new CatmullRomCurve3(worldPts, false, 'centripetal', 0.1);
       const totalLenM = fullCurve.getLength();
-      const stripFrac = Math.min(0.28, (stripLenMm / 1000) / Math.max(0.001, totalLenM));
+      const stripFrac = Math.min(0.22, (stripLenMm / 1000) / Math.max(0.001, totalLenM));
 
-      // 1. Sample full smooth curve points
-      const numSamples = Math.max(40, Math.min(180, Math.round(totalLenM * 6000)));
+      const numSamples = Math.max(40, Math.min(200, Math.round(totalLenM * 6000)));
       const samplePts = fullCurve.getSpacedPoints(numSamples);
 
-      // Helper to build a sub-tube strictly along the SAME spline (concentric, ZERO kinks!)
       const iStart = Math.max(1, Math.round(stripFrac * numSamples));
       const iEnd = Math.min(numSamples - 1, Math.round((1 - stripFrac) * numSamples));
 
-      // Stripped tinned-copper conductor at Start (A)
+      // Stripped tinned-copper conductor at Start (A) — halved length
       if (iStart >= 1) {
         const cA = new CatmullRomCurve3(samplePts.slice(0, iStart + 1));
         group.add(new Mesh(new TubeGeometry(cA, Math.max(8, iStart * 2), conductorRadiusM, 10, false), tinCopperMat));
       }
-      // Stripped tinned-copper conductor at End (B)
+      // Stripped tinned-copper conductor at End (B) — halved length
       if (numSamples - iEnd >= 1) {
         const cB = new CatmullRomCurve3(samplePts.slice(iEnd));
         group.add(new Mesh(new TubeGeometry(cB, Math.max(8, (numSamples - iEnd) * 2), conductorRadiusM, 10, false), tinCopperMat));
       }
 
-      // Main white/colored insulated wire jacket + SOLID end-face caps!
+      // Main white/colored insulated wire jacket + chamfered strip collars & end-caps
       const insulPts = samplePts.slice(iStart, iEnd + 1);
       if (insulPts.length >= 2) {
         const insulCurve = new CatmullRomCurve3(insulPts);
@@ -385,20 +397,30 @@ function buildModGroup(
           opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
         });
         const capMat = new MeshStandardMaterial({
-          color: wireColor.clone().multiplyScalar(0.86),
-          roughness: 0.55,
+          color: wireColor.clone().multiplyScalar(0.84),
+          roughness: 0.52,
           metalness: 0.05,
           transparent: transparent || !isActive,
           opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
         });
-        const insulSegs = Math.max(24, Math.min(180, insulPts.length));
+        const insulSegs = Math.max(24, Math.min(200, insulPts.length));
         group.add(new Mesh(new TubeGeometry(insulCurve, insulSegs, wireRadiusM, 14, false), wireMat));
 
-        // Solid end-face discs so the cut insulation reads like real PTFE/ETFE jacket
-        const tanA = new Vector3().subVectors(insulPts[0], insulPts[1]);
-        const tanB = new Vector3().subVectors(insulPts[insulPts.length - 1], insulPts[insulPts.length - 2]);
+        // Solid end-face caps + subtle tapered bevel collars where insulation meets bare copper
+        const tanA = new Vector3().subVectors(insulPts[0], insulPts[1]).normalize();
+        const tanB = new Vector3().subVectors(insulPts[insulPts.length - 1], insulPts[insulPts.length - 2]).normalize();
         group.add(makeEndCap(insulPts[0], tanA, wireRadiusM, capMat));
         group.add(makeEndCap(insulPts[insulPts.length - 1], tanB, wireRadiusM, capMat));
+
+        const makeCollar = (pos: Vector3, outDir: Vector3) => {
+          const collarGeom = new CylinderGeometry(conductorRadiusM * 1.12, wireRadiusM, 0.00024, 14);
+          const collar = new Mesh(collarGeom, capMat);
+          collar.position.copy(pos).addScaledVector(outDir, 0.00012);
+          collar.quaternion.setFromUnitVectors(UP, outDir);
+          return collar;
+        };
+        group.add(makeCollar(insulPts[0], tanA));
+        group.add(makeCollar(insulPts[insulPts.length - 1], tanB));
 
         if (compliance.status === 'fail') {
           const haloMat = new MeshStandardMaterial({
@@ -412,7 +434,7 @@ function buildModGroup(
         }
       }
 
-      // Conformal staking epoxy / RTV dots hugging the wire along the ACTUAL smooth curve
+      // Conformal staking epoxy / RTV dots placed at the EXACT `route.bondPoints` (1-to-1 with 2D preview!)
       const bondMat = new MeshStandardMaterial({
         color: new Color('#10b981'),
         roughness: 0.42,
@@ -420,15 +442,58 @@ function buildModGroup(
         transparent: true,
         opacity: (isActive ? 0.88 : 0.62) * sideOpacity,
       });
-      const bondCount = Math.max(0, route.bondPoints.length);
       const bondR = Math.max(0.00046, wireRadiusM * 1.52);
-      for (let bi = 0; bi < bondCount; bi++) {
-        const t = (bi + 1) / (bondCount + 1);
-        const pt = fullCurve.getPoint(0.15 + t * 0.7);
+      for (const bp of route.bondPoints) {
+        const bPos = mmToWorld(bp.xMm, bp.yMm, mod.side, halfThicknessM, Math.max(0.18, flushLiftMm * 0.5));
         const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bondMat);
-        blob.position.set(pt.x, mmToWorld(0, 0, mod.side, halfThicknessM, flushLiftMm * 0.5).y, pt.z);
+        blob.position.copy(bPos);
         blob.scale.set(1.25, 0.58, 1.25);
         group.add(blob);
+      }
+
+      // Active-mod translucent magenta waypoint beads matching the 2D router's drag handles!
+      if (isActive && mod.waypoints.length > 0) {
+        const wpMat = new MeshStandardMaterial({
+          color: new Color('#e879f9'),
+          emissive: new Color('#a21caf'),
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
+          transparent: true,
+          opacity: 0.88 * sideOpacity,
+        });
+        const wpR = Math.max(0.00036, wireRadiusM * 1.02);
+        mod.waypoints.forEach((wp, wpIdx) => {
+          const wpPos = mmToWorld(wp.xMm, wp.yMm, mod.side, halfThicknessM, flushLiftMm + wireRadiusMm * 0.15);
+          const bead = new Mesh(new SphereGeometry(wpR, 12, 10), wpMat);
+          bead.position.copy(wpPos);
+          bead.userData = { rwWaypoint: true, modId: mod.id, wpIndex: wpIdx, side: mod.side, liftMm: flushLiftMm };
+          group.add(bead);
+        });
+      }
+
+      // Through-board TOP↔BOT feedthrough sleeve + RTV chafe-protection collars
+      if (mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt) {
+        const vp = mod.transitionViaPt;
+        const topPt = mmToWorld(vp.xMm, vp.yMm, mod.side, halfThicknessM, flushLiftMm);
+        const botPt = mmToWorld(vp.xMm, vp.yMm, mod.toSide, halfThicknessM, flushLiftMm);
+        const sleeveMat = new MeshStandardMaterial({
+          color: new Color('#d97706'),
+          roughness: 0.5,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.88,
+        });
+        const thruCyl = makeSegmentCylinder(topPt, botPt, Math.max(0.00032, wireRadiusM * 1.25), sleeveMat, 12);
+        if (thruCyl) group.add(thruCyl);
+        for (const collarPt of [
+          mmToWorld(vp.xMm, vp.yMm, mod.side, halfThicknessM, 0.12),
+          mmToWorld(vp.xMm, vp.yMm, mod.toSide, halfThicknessM, 0.12),
+        ]) {
+          const collar = new Mesh(new SphereGeometry(Math.max(0.00048, wireRadiusM * 1.65), 12, 10), sleeveMat);
+          collar.position.copy(collarPt);
+          collar.scale.set(1.2, 0.45, 1.2);
+          group.add(collar);
+        }
       }
     }
   }
@@ -469,6 +534,7 @@ export function Rework3DOverlay({
   boardBounds,
   boardThicknessMm,
   getLeadDirection,
+  onMoveWaypoint,
   getCameraPose,
 }: Rework3DOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -486,13 +552,82 @@ export function Rework3DOverlay({
   const xrayRef = useRef(xrayActive);
   const thicknessRef = useRef(boardThicknessMm);
   const getLeadDirRef = useRef(getLeadDirection);
+  const onMoveWaypointRef = useRef(onMoveWaypoint);
   const getCameraPoseRef = useRef(getCameraPose);
   modsRef.current = mods;
   activeModIdRef.current = activeModId;
   xrayRef.current = xrayActive;
   thicknessRef.current = boardThicknessMm;
   getLeadDirRef.current = getLeadDirection;
+  onMoveWaypointRef.current = onMoveWaypoint;
   getCameraPoseRef.current = getCameraPose;
+
+  // Interactive raycast dragging on active wire's magenta 3D waypoint beads
+  useEffect(() => {
+    if (!visible || !onMoveWaypoint) return;
+    const raycaster = new Raycaster();
+    const ndc = new Vector2();
+    const hitPlane = new Plane(new Vector3(0, 1, 0), 0);
+    const hitPt = new Vector3();
+    let dragging: { modId: string; wpIndex: number; planeY: number } | null = null;
+
+    const toNdc = (clientX: number, clientY: number): boolean => {
+      const container = containerRef.current;
+      if (!container) return false;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return false;
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return false;
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      return true;
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !onMoveWaypointRef.current) return;
+      const cam = cameraRef.current;
+      const root = rootGroupRef.current;
+      if (!cam || !root || !toNdc(e.clientX, e.clientY)) return;
+      const beads: Mesh[] = [];
+      root.traverse((obj) => {
+        if (obj instanceof Mesh && obj.userData?.rwWaypoint) beads.push(obj);
+      });
+      if (beads.length === 0) return;
+      raycaster.setFromCamera(ndc, cam);
+      const hits = raycaster.intersectObjects(beads, false);
+      if (hits.length === 0) return;
+      const meta = hits[0].object.userData as { modId: string; wpIndex: number; side: 'TOP' | 'BOT'; liftMm: number };
+      const halfT = Math.max(0.2, thicknessRef.current ?? 1.6) / 2000;
+      const planeY = meta.side === 'BOT' ? -halfT - meta.liftMm / 1000 : halfT + meta.liftMm / 1000;
+      dragging = { modId: meta.modId, wpIndex: meta.wpIndex, planeY };
+      e.stopPropagation();
+      e.preventDefault();
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (!dragging || !onMoveWaypointRef.current) return;
+      const cam = cameraRef.current;
+      if (!cam || !toNdc(e.clientX, e.clientY)) return;
+      hitPlane.set(new Vector3(0, 1, 0), -dragging.planeY);
+      raycaster.setFromCamera(ndc, cam);
+      if (raycaster.ray.intersectPlane(hitPlane, hitPt)) {
+        onMoveWaypointRef.current(dragging.modId, dragging.wpIndex, {
+          xMm: Number((hitPt.x * 1000).toFixed(2)),
+          yMm: Number((-hitPt.z * 1000).toFixed(2)),
+        });
+      }
+      e.stopPropagation();
+    };
+
+    const onUp = () => { dragging = null; };
+
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+    };
+  }, [visible, Boolean(onMoveWaypoint)]);
 
   const rebuildSceneGeometry = (viewingTop: boolean) => {
     const root = rootGroupRef.current;
@@ -500,11 +635,13 @@ export function Rework3DOverlay({
     disposeGroup(root);
     const halfThicknessM = Math.max(0.2, thicknessRef.current ?? 1.6) / 2000;
     const shown = modsRef.current.filter((m) => m.visible && isModPlaced(m));
+    const { stackTiers } = computeWireStackOffsets(modsRef.current);
     for (const mod of shown) {
       const onOpposite = (mod.side === 'TOP' && !viewingTop) || (mod.side === 'BOT' && viewingTop);
       const sideOpacity = onOpposite && !xrayRef.current ? 0.24 : 1.0;
       const isActive = mod.id === activeModIdRef.current;
-      root.add(buildModGroup(mod, isActive, halfThicknessM, sideOpacity, getLeadDirRef.current));
+      const tier = stackTiers.get(mod.id) ?? 0;
+      root.add(buildModGroup(mod, isActive, halfThicknessM, sideOpacity, tier, getLeadDirRef.current));
     }
   };
 
@@ -631,8 +768,15 @@ export function Rework3DOverlay({
         {shown.map((mod) => {
           const isActive = mod.id === activeModId;
           if (!isActive) return null;
-          const wireR = Math.max(0.25, resolveWireSpec(mod.wire).odMm / 2);
-          const lblLift = Math.max(0.65, wireR + (mod.liftHeightMm ?? 0) + 0.45);
+          const wireOd = resolveWireSpec(mod.wire).odMm;
+          const wireR = Math.max(0.25, wireOd / 2);
+          const { stackTiers } = computeWireStackOffsets(mods);
+          const tierLift = (stackTiers.get(mod.id) ?? 0) * (wireOd * 1.15);
+          const baseLblLift = Math.max(0.85, wireR + (mod.liftHeightMm ?? 0) + tierLift + 0.65);
+          const aIsLifted = mod.fromTerminationMode === 'lifted-lead' || mod.fromTerminationMode === 'lifted-lead-and-pad';
+          const bIsLifted = mod.toTerminationMode === 'lifted-lead' || mod.toTerminationMode === 'lifted-lead-and-pad';
+          const lblLiftA = aIsLifted ? baseLblLift + 1.05 : baseLblLift;
+          const lblLiftB = bIsLifted ? baseLblLift + 1.05 : baseLblLift;
           if (mod.kind === 'remove-component') {
             return (
               <span
@@ -649,15 +793,15 @@ export function Rework3DOverlay({
               </span>
             );
           }
-          const hsA = mod.fromHeatshrink && (mod.fromTerminationMode === 'lifted-lead' || mod.fromTerminationMode === 'lifted-lead-and-pad') ? ' · HS' : '';
-          const hsB = mod.toHeatshrink && (mod.toTerminationMode === 'lifted-lead' || mod.toTerminationMode === 'lifted-lead-and-pad') ? ' · HS' : '';
+          const hsA = mod.fromHeatshrink && aIsLifted ? ' · HS' : '';
+          const hsB = mod.toHeatshrink && bIsLifted ? ' · HS' : '';
           return (
             <div key={`${mod.id}-lbls`}>
               <span
                 data-rw-label
                 data-x={mod.fromPt.xMm}
                 data-y={mod.fromPt.yMm}
-                data-lift={lblLift}
+                data-lift={lblLiftA}
                 data-side={mod.side}
                 className="absolute left-0 top-0 whitespace-nowrap rounded border border-amber-400/90 bg-slate-950/90 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300 shadow"
                 style={{ display: 'none' }}
@@ -669,7 +813,7 @@ export function Rework3DOverlay({
                   data-rw-label
                   data-x={mod.toPt.xMm}
                   data-y={mod.toPt.yMm}
-                  data-lift={lblLift}
+                  data-lift={lblLiftB}
                   data-side={mod.side}
                   className="absolute left-0 top-0 whitespace-nowrap rounded border border-cyan-400/90 bg-slate-950/90 px-1 py-0.5 font-mono text-[9px] font-bold text-cyan-300 shadow"
                   style={{ display: 'none' }}

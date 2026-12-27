@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowLeftRight, BookOpen, Cable, CheckCircle2, ClipboardCheck, CopyPlus,
+  AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, BookOpen, Cable, CheckCircle2, ClipboardCheck, CopyPlus,
   Crosshair, Download, Eye, EyeOff, Layers, Plus, Redo2, Route, ShieldAlert,
   Sparkles, Trash2, Undo2, XCircle,
 } from 'lucide-react';
@@ -14,6 +14,8 @@ import {
   REWORK_PACKAGES,
   TERMINATION_MODES,
   WIRE_COLORS,
+  autoFixModBendRadius,
+  buildReworkFilletedCenterline,
   buildReworkRoute,
   createDefaultReworkMod,
   evaluateReworkCompliance,
@@ -35,12 +37,14 @@ import {
   autoRouteAvoidingObstacles,
   checkNetBridgeWarning,
   checkRouteObstacles,
+  computeWireStackOffsets,
   duplicateReworkMod,
   generateTechnicianSteps,
   recommendWireSpec,
   summarizeReworkCutList,
   type ReworkObstacle,
   type ReworkStatus,
+  type ReworkTravelerSnapshot,
 } from './reworkRouting';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkReferenceTab } from './ReworkReferenceTab';
@@ -64,6 +68,7 @@ export interface ReworkPanelProps {
   keepOverlayVisible?: boolean;
   onToggleKeepOverlayVisible?: (keep: boolean) => void;
   onCapture3DView?: () => Promise<string | null>;
+  onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onFocusElement?: (id: string) => void;
   onPushToReview?: (mod: ReworkMod) => void;
   onToast?: (msg: string) => void;
@@ -92,11 +97,13 @@ export function ReworkPanel({
   keepOverlayVisible = false,
   onToggleKeepOverlayVisible,
   onCapture3DView,
+  onAutoCaptureAllMods,
   onFocusElement,
   onPushToReview,
   onToast,
 }: ReworkPanelProps) {
   const [subTab, setSubTab] = useState<SubTab>('editor');
+  const [statusFilter, setStatusFilter] = useState<ReworkStatus | 'all'>('all');
   const [deratingMode, setDeratingMode] = useState<'air' | 'vacuum'>('air');
   const [maxDropMv, setMaxDropMv] = useState(250);
   const [newCompCat, setNewCompCat] = useState<ReworkPassiveCategory>('resistor');
@@ -140,6 +147,34 @@ export function ReworkPanel({
     onChangeMods(next);
   };
 
+  const undoRef = useRef(handleUndo);
+  const redoRef = useRef(handleRedo);
+  undoRef.current = handleUndo;
+  redoRef.current = handleRedo;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      e.preventDefault();
+      if (e.shiftKey) redoRef.current();
+      else undoRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleMoveMod = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= mods.length) return;
+    const next = [...mods];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    commitMods(next);
+  };
+
   const activeMod = useMemo(
     () => mods.find((m) => m.id === activeModId) ?? mods[0] ?? null,
     [mods, activeModId],
@@ -173,9 +208,15 @@ export function ReworkPanel({
   const cutListSummary = useMemo(() => summarizeReworkCutList(mods), [mods]);
   const techSteps = useMemo(() => (activeMod ? generateTechnicianSteps(activeMod) : []), [activeMod]);
   const obstacleHits = useMemo(() => {
-    if (!activeMod || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) return [];
-    return checkRouteObstacles(buildReworkRoute(activeMod).points, obstacles, activeMod.side);
-  }, [activeMod, obstacles]);
+    if (!activeMod || !compliance || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) return [];
+    const centerline = buildReworkFilletedCenterline(
+      buildReworkRoute(activeMod).points,
+      Math.max(0.8, compliance.wire.minBendRadiusMm),
+      8,
+    );
+    return checkRouteObstacles(centerline, obstacles, activeMod.side);
+  }, [activeMod, compliance, obstacles]);
+  const wireStackAnalysis = useMemo(() => computeWireStackOffsets(mods), [mods]);
 
   const pinNetById = useMemo(() => {
     const map = new Map<string, string>();
@@ -358,6 +399,17 @@ export function ReworkPanel({
     );
   };
 
+  const handleAutoFixBends = () => {
+    if (!activeMod) return;
+    const fixed = autoFixModBendRadius(activeMod);
+    updateActive({ waypoints: fixed });
+    onToast?.(
+      fixed.length !== activeMod.waypoints.length
+        ? `Relaxed bends on ${activeMod.label} (${fixed.length} waypoint(s)) to meet IPC min bend radius.`
+        : `${activeMod.label} already satisfies minimum bend radius.`,
+    );
+  };
+
   const statusBadge = (status: 'pass' | 'warn' | 'fail') =>
     status === 'pass'
       ? 'border-emerald-700/70 bg-emerald-950/70 text-emerald-300'
@@ -370,13 +422,6 @@ export function ReworkPanel({
   return (
     <div
       data-testid="rework-panel"
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-          if (e.shiftKey) { e.preventDefault(); handleRedo(); }
-          else { e.preventDefault(); handleUndo(); }
-        }
-      }}
       className="flex h-full flex-col overflow-hidden text-xs text-slate-200 outline-none"
     >
       {/* Sub-navigation */}
@@ -456,42 +501,73 @@ export function ReworkPanel({
                   </ol>
                 </div>
               ) : (
-                <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
-                  {mods.map((m) => {
-                    const res = evaluateReworkCompliance(m);
-                    const isActive = activeMod?.id === m.id;
-                    const fromDisp = m.fromDisplayLabel || formatReworkTarget(m.fromTarget, pins);
-                    const toDisp = m.toDisplayLabel || formatReworkTarget(m.toTarget, pins);
-                    const summary = m.kind === 'remove-component'
-                      ? `DNP ${fromDisp}`
-                      : m.kind === 'deadbug'
-                        ? `@ ${fromDisp}`
-                        : `${fromDisp} → ${toDisp}`;
-                    return (
-                      <div key={m.id} className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${isActive ? 'border-cyan-500/70 bg-cyan-950/40' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'}`}>
-                        <button type="button" onClick={() => onSelectActiveMod(m.id)} className="min-w-0 flex-1 text-left">
-                          <div className="flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-600" style={{ background: m.kind === 'remove-component' ? '#e11d48' : m.wireColorHex }} />
-                            <span className="font-mono font-semibold text-slate-100">{m.label}</span>
-                            <span className={`rounded border px-1 text-[9px] uppercase ${statusBadge(res.status)}`}>{res.status}</span>
-                            <span className="ml-auto font-mono text-[9px] text-slate-400">
-                              {m.kind === 'remove-component' ? 'DNP' : `${res.route.totalWithSlackMm.toFixed(1)}mm`}
-                            </span>
+                <>
+                  {/* Status Progress / Filter Strip */}
+                  <div className="flex flex-wrap items-center gap-1 text-[9px]">
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter('all')}
+                      className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === 'all' ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
+                    >
+                      All ({mods.length})
+                    </button>
+                    {REWORK_STATUSES.map((st) => {
+                      const count = mods.filter((m) => (m.status ?? 'proposed') === st.id).length;
+                      if (count === 0 && statusFilter !== st.id) return null;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setStatusFilter(statusFilter === st.id ? 'all' : st.id)}
+                          className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === st.id ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
+                        >
+                          {st.label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+                    {mods.map((m, idx) => {
+                      if (statusFilter !== 'all' && (m.status ?? 'proposed') !== statusFilter) return null;
+                      const res = evaluateReworkCompliance(m);
+                      const isActive = activeMod?.id === m.id;
+                      const fromDisp = m.fromDisplayLabel || formatReworkTarget(m.fromTarget, pins);
+                      const toDisp = m.toDisplayLabel || formatReworkTarget(m.toTarget, pins);
+                      const summary = m.kind === 'remove-component'
+                        ? `DNP ${fromDisp}`
+                        : m.kind === 'deadbug'
+                          ? `@ ${fromDisp}`
+                          : `${fromDisp} → ${toDisp}${m.toSide && m.toSide !== m.side ? ` (${m.side}→${m.toSide})` : ''}`;
+                      return (
+                        <div key={m.id} className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${isActive ? 'border-cyan-500/70 bg-cyan-950/40' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'}`}>
+                          <button type="button" onClick={() => onSelectActiveMod(m.id)} className="min-w-0 flex-1 text-left">
+                            <div className="flex items-center gap-1.5">
+                              <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-600" style={{ background: m.kind === 'remove-component' ? '#e11d48' : m.wireColorHex }} />
+                              <span className="font-mono font-semibold text-slate-100">{m.label}</span>
+                              <span className={`rounded border px-1 text-[9px] uppercase ${statusBadge(res.status)}`}>{res.status}</span>
+                              <span className="ml-auto font-mono text-[9px] text-slate-400">
+                                {m.kind === 'remove-component' ? 'DNP' : `${res.route.totalWithSlackMm.toFixed(1)}mm`}
+                              </span>
+                            </div>
+                            <div className="truncate font-mono text-[9px] text-slate-400 pl-4">{summary}</div>
+                          </button>
+                          <div className="flex flex-col">
+                            <button type="button" onClick={() => handleMoveMod(idx, -1)} disabled={idx === 0} title="Move up (build order / 3D stack)" className="p-0 text-slate-500 hover:text-cyan-200 disabled:opacity-20"><ArrowUp className="h-2.5 w-2.5" /></button>
+                            <button type="button" onClick={() => handleMoveMod(idx, 1)} disabled={idx === mods.length - 1} title="Move down (build order / 3D stack)" className="p-0 text-slate-500 hover:text-cyan-200 disabled:opacity-20"><ArrowDown className="h-2.5 w-2.5" /></button>
                           </div>
-                          <div className="truncate font-mono text-[9px] text-slate-400 pl-4">{summary}</div>
-                        </button>
-                        {onFocusElement && m.fromTarget && (
-                          <button type="button" onClick={() => onFocusElement(m.fromTarget)} title="Focus in 3D" className="p-0.5 text-slate-400 hover:text-cyan-200"><Crosshair className="h-3 w-3" /></button>
-                        )}
-                        <button type="button" onClick={() => handleDuplicateMod(m)} title="Duplicate mod" className="p-0.5 text-slate-400 hover:text-cyan-200"><CopyPlus className="h-3 w-3" /></button>
-                        <button type="button" onClick={() => commitMods(mods.map((x) => (x.id === m.id ? { ...x, visible: !x.visible } : x)))} title={m.visible ? 'Hide' : 'Show'} className="p-0.5 text-slate-400 hover:text-slate-200">
-                          {m.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                        </button>
-                        <button type="button" onClick={() => handleDeleteMod(m.id)} title="Delete mod" className="p-0.5 text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
-                      </div>
-                    );
-                  })}
-                </div>
+                          {onFocusElement && m.fromTarget && (
+                            <button type="button" onClick={() => onFocusElement(m.fromTarget)} title="Focus in 3D" className="p-0.5 text-slate-400 hover:text-cyan-200"><Crosshair className="h-3 w-3" /></button>
+                          )}
+                          <button type="button" onClick={() => handleDuplicateMod(m)} title="Duplicate mod" className="p-0.5 text-slate-400 hover:text-cyan-200"><CopyPlus className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => commitMods(mods.map((x) => (x.id === m.id ? { ...x, visible: !x.visible } : x)))} title={m.visible ? 'Hide' : 'Show'} className="p-0.5 text-slate-400 hover:text-slate-200">
+                            {m.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                          </button>
+                          <button type="button" onClick={() => handleDeleteMod(m.id)} title="Delete mod" className="p-0.5 text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
 
               {cutListSummary.wireGroups.length > 0 && (
@@ -752,39 +828,130 @@ export function ReworkPanel({
                     </div>
                   )}
 
-                  {hasWire && obstacles.length > 0 && (
+                  {(() => {
+                    const activeOverlaps = wireStackAnalysis.overlaps.filter((o) => o.modIds.includes(activeMod.id));
+                    if (activeOverlaps.length === 0) return null;
+                    return (
+                      <div className="flex items-start gap-1.5 rounded border border-cyan-800/60 bg-cyan-950/30 px-2 py-1 text-[10px] text-cyan-200">
+                        <Layers className="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>
+                          Auto-stacked in 3D (tier {wireStackAnalysis.stackTiers.get(activeMod.id) ?? 0}):{' '}
+                          {activeOverlaps.map((o) => `${o.aLabel}↔${o.bLabel} (${o.kind === 'shared-pin' ? 'shared pin' : 'crossing'})`).join(', ')}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {hasWire && (
                     <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-[10px]">
                       <span className={obstacleHits.length > 0 ? 'text-rose-300' : 'text-emerald-300'}>
-                        {obstacleHits.length > 0 ? `⚠ Crosses ${obstacleHits.length} obstacle(s)` : '✓ Clears indexed holes & parts'}
+                        {obstacles.length === 0
+                          ? `Min R: ${compliance.minEffectiveBendRadiusMm !== null ? `${compliance.minEffectiveBendRadiusMm.toFixed(1)}mm` : '—'}`
+                          : obstacleHits.length > 0 ? `⚠ Crosses ${obstacleHits.length} obstacle(s)` : '✓ Clears indexed holes & parts'}
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {activeMod.waypoints.length > 0 && (
                           <button type="button" onClick={() => updateActive({ waypoints: [] })} className={btnCls} title="Clear intermediate waypoints for a smooth natural bend">
                             Smooth
                           </button>
                         )}
-                        <button type="button" onClick={handleAutoRoute} disabled={!isModPlaced(activeMod)} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
+                        <button
+                          type="button"
+                          data-testid="rework-autofix-bends-btn"
+                          onClick={handleAutoFixBends}
+                          disabled={!isModPlaced(activeMod)}
+                          className={`${btnCls} border-amber-700/60 bg-amber-950/50 text-amber-200`}
+                          title="Relax tight corners to satisfy IPC minimum bend radius"
+                        >
+                          <Sparkles className="h-3 w-3" /> Auto-Fix Bends
+                        </button>
+                        {obstacles.length > 0 && (
+                          <button type="button" onClick={handleAutoRoute} disabled={!isModPlaced(activeMod)} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
+                        )}
                       </div>
                     </div>
                   )}
 
                   {hasWire && (
-                    <div className="grid grid-cols-4 gap-1.5">
-                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Routing</span>
-                        <select className={inputCls} value={activeMod.routeStyle} onChange={(e) => updateActive({ routeStyle: e.target.value as ReworkRouteStyle })}>
-                          <option value="orthogonal">Orthogonal</option><option value="manhattan">Manhattan</option><option value="direct">Direct</option>
-                        </select></label>
-                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Color</span>
-                        <select className={inputCls} value={activeMod.wireColorHex} onChange={(e) => updateActive({ wireColorHex: e.target.value })}>
-                          {WIRE_COLORS.map((c) => <option key={c.id} value={c.hex}>{c.label}</option>)}
-                        </select></label>
-                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Slack %</span>
-                        <input type="number" min={0} max={40} className={inputCls} value={activeMod.slackPct}
-                          onChange={(e) => updateActive({ slackPct: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })} /></label>
-                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Arch mm</span>
-                        <input type="number" min={0} max={8} step={0.2} className={inputCls} value={activeMod.liftHeightMm ?? 0}
-                          title="0 mm = flush on PCB laminate; increase to arch wire over nearby parts"
-                          onChange={(e) => updateActive({ liftHeightMm: Math.max(0, Math.min(8, Number(e.target.value) || 0)) })} /></label>
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-4 gap-1.5">
+                        <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Routing</span>
+                          <select className={inputCls} value={activeMod.routeStyle} onChange={(e) => updateActive({ routeStyle: e.target.value as ReworkRouteStyle })}>
+                            <option value="orthogonal">Orthogonal</option><option value="manhattan">Manhattan</option><option value="direct">Direct</option>
+                          </select></label>
+                        <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Color</span>
+                          <select className={inputCls} value={activeMod.wireColorHex} onChange={(e) => updateActive({ wireColorHex: e.target.value })}>
+                            {WIRE_COLORS.map((c) => <option key={c.id} value={c.hex}>{c.label}</option>)}
+                          </select></label>
+                        <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Slack %</span>
+                          <input type="number" min={0} max={40} className={inputCls} value={activeMod.slackPct}
+                            onChange={(e) => updateActive({ slackPct: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })} /></label>
+                        <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Arch mm</span>
+                          <input type="number" min={0} max={8} step={0.2} className={inputCls} value={activeMod.liftHeightMm ?? 0}
+                            title="0 mm = flush on PCB laminate; increase to arch wire over nearby parts"
+                            onChange={(e) => updateActive({ liftHeightMm: Math.max(0, Math.min(8, Number(e.target.value) || 0)) })} /></label>
+                      </div>
+                      {/* Through-Board TOP ↔ BOT Jumper Controls */}
+                      <div className="grid grid-cols-3 gap-1.5 rounded border border-violet-900/50 bg-violet-950/20 px-2 py-1.5">
+                        <label className="space-y-0.5">
+                          <span className="text-[9px] uppercase text-violet-300">End Side</span>
+                          <select
+                            className={inputCls}
+                            value={activeMod.toSide ?? activeMod.side}
+                            onChange={(e) => {
+                              const nextSide = e.target.value as ReworkSide;
+                              if (nextSide === activeMod.side) {
+                                updateActive({ toSide: undefined, transitionViaPt: undefined });
+                              } else {
+                                const mid = activeMod.transitionViaPt ?? {
+                                  xMm: Number(((activeMod.fromPt.xMm + activeMod.toPt.xMm) / 2).toFixed(2)),
+                                  yMm: Number(((activeMod.fromPt.yMm + activeMod.toPt.yMm) / 2).toFixed(2)),
+                                };
+                                updateActive({ toSide: nextSide, transitionViaPt: mid });
+                              }
+                            }}
+                          >
+                            <option value={activeMod.side}>{activeMod.side} (same)</option>
+                            <option value={activeMod.side === 'TOP' ? 'BOT' : 'TOP'}>
+                              {activeMod.side === 'TOP' ? 'BOT (through-board)' : 'TOP (through-board)'}
+                            </option>
+                          </select>
+                        </label>
+                        {activeMod.toSide && activeMod.toSide !== activeMod.side && (
+                          <>
+                            <label className="space-y-0.5">
+                              <span className="text-[9px] uppercase text-violet-300">Via X (mm)</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                className={`${inputCls} font-mono`}
+                                value={activeMod.transitionViaPt?.xMm ?? Number(((activeMod.fromPt.xMm + activeMod.toPt.xMm) / 2).toFixed(2))}
+                                onChange={(e) => updateActive({
+                                  transitionViaPt: {
+                                    xMm: Number(e.target.value) || 0,
+                                    yMm: activeMod.transitionViaPt?.yMm ?? Number(((activeMod.fromPt.yMm + activeMod.toPt.yMm) / 2).toFixed(2)),
+                                  },
+                                })}
+                              />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span className="text-[9px] uppercase text-violet-300">Via Y (mm)</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                className={`${inputCls} font-mono`}
+                                value={activeMod.transitionViaPt?.yMm ?? Number(((activeMod.fromPt.yMm + activeMod.toPt.yMm) / 2).toFixed(2))}
+                                onChange={(e) => updateActive({
+                                  transitionViaPt: {
+                                    xMm: activeMod.transitionViaPt?.xMm ?? Number(((activeMod.fromPt.xMm + activeMod.toPt.xMm) / 2).toFixed(2)),
+                                    yMm: Number(e.target.value) || 0,
+                                  },
+                                })}
+                              />
+                            </label>
+                          </>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -852,6 +1019,10 @@ export function ReworkPanel({
                       <span>Min R: <strong>{compliance.wire.minBendRadiusMm.toFixed(1)}mm</strong></span>
                       <span>R: <strong>{(compliance.wireResistanceOhm * 1000).toFixed(1)}mΩ</strong></span>
                       <span>ΔV: <strong>{compliance.voltageDropMv.toFixed(1)}mV</strong></span>
+                      <span>L: <strong>{compliance.parasitics.inductanceNh.toFixed(1)}nH</strong></span>
+                      <span>C: <strong>{compliance.parasitics.capacitancePf.toFixed(1)}pF</strong></span>
+                      <span>t<sub>d</sub>: <strong>{compliance.parasitics.propDelayPs.toFixed(0)}ps</strong></span>
+                      <span>f<sub>max</sub>: <strong>{compliance.parasitics.maxSafeFreqMhz.toFixed(0)}MHz</strong></span>
                     </div>
                   </div>
                 )}
@@ -969,6 +1140,7 @@ export function ReworkPanel({
             onChangeMods={commitMods}
             onSelectActiveMod={onSelectActiveMod}
             onCapture3DView={onCapture3DView}
+            onAutoCaptureAllMods={onAutoCaptureAllMods}
             onToast={onToast}
           />
         )}

@@ -9,9 +9,11 @@ import {
   ADHESIVE_SPECS,
   AEROSPACE_WIRES,
   TERMINATION_MODES,
+  buildReworkFilletedCenterline,
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
+  resolveWireSpec,
   type AerospaceWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
@@ -753,22 +755,41 @@ export function buildRouteSvgMarkup(
       continue;
     }
     const route = buildReworkRoute(m);
-    const svgPts = route.points.map((p) => toSvg(p.xMm, p.yMm));
+    const wire = resolveWireSpec(m.wire);
     if (m.kind !== 'deadbug') {
-      const d = buildFilletedSvgPath(svgPts, Math.max(4, Math.min(18, 2.2 * scale)));
+      const filletedMm = buildReworkFilletedCenterline(route.points, Math.max(0.8, wire.minBendRadiusMm), 8);
+      const d = filletedMm
+        .map((p, i) => {
+          const s = toSvg(p.xMm, p.yMm);
+          return `${i === 0 ? 'M' : 'L'}${s.x.toFixed(1)},${s.y.toFixed(1)}`;
+        })
+        .join(' ');
       parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`);
       parts.push(`<path d="${d}" fill="none" stroke="${escXml(m.wireColorHex || '#f8fafc')}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`);
       for (const bp of route.bondPoints) {
         const s = toSvg(bp.xMm, bp.yMm);
         parts.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="3.2" fill="#10b981" stroke="#020617" stroke-width="1"/>`);
       }
+      if (m.toSide && m.toSide !== m.side && m.transitionViaPt) {
+        const vp = toSvg(m.transitionViaPt.xMm, m.transitionViaPt.yMm);
+        parts.push(`<circle cx="${vp.x.toFixed(1)}" cy="${vp.y.toFixed(1)}" r="6" fill="#0f172a" stroke="#e879f9" stroke-width="1.6" stroke-dasharray="2 1.5"/>`);
+        parts.push(`<text x="${(vp.x + 8).toFixed(1)}" y="${(vp.y + 3).toFixed(1)}" fill="#f0abfc" font-family="monospace" font-size="8.5" font-weight="700">VIA ${escXml(m.side)}→${escXml(m.toSide)}</text>`);
+      }
     }
     const st = toSvg(m.fromPt.xMm, m.fromPt.yMm);
     const en = toSvg(m.toPt.xMm, m.toPt.yMm);
-    parts.push(`<circle cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="4.5" fill="#f59e0b"/>`);
-    parts.push(`<circle cx="${en.x.toFixed(1)}" cy="${en.y.toFixed(1)}" r="4.5" fill="#22d3ee"/>`);
-    parts.push(`<text x="${(st.x + 6).toFixed(1)}" y="${(st.y - 5).toFixed(1)}" fill="#fde68a" font-family="monospace" font-size="10" font-weight="700">${escXml(m.label)}·A</text>`);
-    parts.push(`<text x="${(en.x + 6).toFixed(1)}" y="${(en.y - 5).toFixed(1)}" fill="#67e8f9" font-family="monospace" font-size="10" font-weight="700">${escXml(m.label)}·B</text>`);
+    const fromShort = m.fromDisplayLabel || m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'A';
+    const toShort = m.toDisplayLabel || m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'B';
+    const aLifted = m.fromTerminationMode === 'lifted-lead' || m.fromTerminationMode === 'lifted-lead-and-pad';
+    const bLifted = m.toTerminationMode === 'lifted-lead' || m.toTerminationMode === 'lifted-lead-and-pad';
+    const aHs = aLifted && m.fromHeatshrink ? ' HS' : '';
+    const bHs = bLifted && m.toHeatshrink ? ' HS' : '';
+    if (aLifted) parts.push(`<line x1="${st.x.toFixed(1)}" y1="${st.y.toFixed(1)}" x2="${(st.x - 8).toFixed(1)}" y2="${(st.y - 6).toFixed(1)}" stroke="${aHs ? '#f59e0b' : '#cbd5e1'}" stroke-width="${aHs ? 3 : 1.6}" stroke-linecap="round"/>`);
+    if (bLifted) parts.push(`<line x1="${en.x.toFixed(1)}" y1="${en.y.toFixed(1)}" x2="${(en.x + 8).toFixed(1)}" y2="${(en.y - 6).toFixed(1)}" stroke="${bHs ? '#f59e0b' : '#cbd5e1'}" stroke-width="${bHs ? 3 : 1.6}" stroke-linecap="round"/>`);
+    parts.push(`<circle cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="4.5" fill="${aLifted ? '#0f172a' : '#f59e0b'}" stroke="#f59e0b" stroke-width="1.5"/>`);
+    parts.push(`<circle cx="${en.x.toFixed(1)}" cy="${en.y.toFixed(1)}" r="4.5" fill="${bLifted ? '#0f172a' : '#22d3ee'}" stroke="#22d3ee" stroke-width="1.5"/>`);
+    parts.push(`<text x="${(st.x + 6).toFixed(1)}" y="${(st.y - 5).toFixed(1)}" fill="#fde68a" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)}·${escXml(fromShort)}${aHs}</text>`);
+    parts.push(`<text x="${(en.x + 6).toFixed(1)}" y="${(en.y - 5).toFixed(1)}" fill="#67e8f9" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)}·${escXml(toShort)}${bHs}</text>`);
     if (m.components.length > 0) {
       const mid = toSvg(route.midpoint.xMm, route.midpoint.yMm);
       parts.push(`<rect x="${(mid.x - 18).toFixed(1)}" y="${(mid.y - 8).toFixed(1)}" width="36" height="16" rx="2" fill="#451a03" stroke="#f59e0b" stroke-width="1.2"/>`);
@@ -890,5 +911,129 @@ export function exportReworkMarkdownWithSteps(
     }
   }
   lines.push('');
+  return lines.join('\n');
+}
+
+export interface WireStackAnalysis {
+  /** Per-mod vertical stack tier (0 = flush on board, 1+ = lifted cleanly over crossing wires). */
+  stackTiers: Map<string, number>;
+  /** Pairs of mods sharing the same start/end pin or crossing paths on the same board side. */
+  overlaps: Array<{ aLabel: string; bLabel: string; kind: 'shared-pin' | 'crossing'; modIds: [string, string] }>;
+}
+
+function segmentsCross2D(
+  a1: ReworkPoint2D,
+  a2: ReworkPoint2D,
+  b1: ReworkPoint2D,
+  b2: ReworkPoint2D,
+): boolean {
+  const ccw = (p1: ReworkPoint2D, p2: ReworkPoint2D, p3: ReworkPoint2D) =>
+    (p3.yMm - p1.yMm) * (p2.xMm - p1.xMm) > (p2.yMm - p1.yMm) * (p3.xMm - p1.xMm);
+  return (
+    ccw(a1, b1, b2) !== ccw(a2, b1, b2) &&
+    ccw(a1, a2, b1) !== ccw(a1, a2, b2)
+  );
+}
+
+/**
+ * Analyzes visible wire mods on each board side to detect shared pins and
+ * crossing paths, assigning deterministic vertical stack tiers so crossing
+ * 3D wire tubes clear each other instead of clipping.
+ */
+export function computeWireStackOffsets(mods: readonly ReworkMod[]): WireStackAnalysis {
+  const stackTiers = new Map<string, number>();
+  const overlaps: WireStackAnalysis['overlaps'] = [];
+  const wireMods = mods.filter((m) => m.visible && isModPlaced(m) && m.kind !== 'deadbug' && m.kind !== 'remove-component');
+
+  const routes = wireMods.map((m) => ({
+    mod: m,
+    pts: buildReworkRoute(m).points,
+  }));
+
+  for (let i = 0; i < routes.length; i++) {
+    const a = routes[i];
+    if (!stackTiers.has(a.mod.id)) stackTiers.set(a.mod.id, 0);
+    for (let j = i + 1; j < routes.length; j++) {
+      const b = routes[j];
+      if (a.mod.side !== b.mod.side) continue;
+
+      const samePin =
+        (a.mod.fromTarget && (a.mod.fromTarget === b.mod.fromTarget || a.mod.fromTarget === b.mod.toTarget)) ||
+        (a.mod.toTarget && (a.mod.toTarget === b.mod.fromTarget || a.mod.toTarget === b.mod.toTarget)) ||
+        Math.hypot(a.mod.fromPt.xMm - b.mod.fromPt.xMm, a.mod.fromPt.yMm - b.mod.fromPt.yMm) < 0.35 ||
+        Math.hypot(a.mod.fromPt.xMm - b.mod.toPt.xMm, a.mod.fromPt.yMm - b.mod.toPt.yMm) < 0.35 ||
+        Math.hypot(a.mod.toPt.xMm - b.mod.fromPt.xMm, a.mod.toPt.yMm - b.mod.fromPt.yMm) < 0.35 ||
+        Math.hypot(a.mod.toPt.xMm - b.mod.toPt.xMm, a.mod.toPt.yMm - b.mod.toPt.yMm) < 0.35;
+
+      let crosses = false;
+      if (!samePin) {
+        for (let ia = 0; ia < a.pts.length - 1 && !crosses; ia++) {
+          for (let ib = 0; ib < b.pts.length - 1; ib++) {
+            if (segmentsCross2D(a.pts[ia], a.pts[ia + 1], b.pts[ib], b.pts[ib + 1])) {
+              crosses = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (samePin || crosses) {
+        const tierA = stackTiers.get(a.mod.id) ?? 0;
+        const tierB = stackTiers.get(b.mod.id) ?? 0;
+        if (tierB <= tierA) stackTiers.set(b.mod.id, tierA + 1);
+        overlaps.push({
+          aLabel: a.mod.label,
+          bLabel: b.mod.label,
+          kind: samePin ? 'shared-pin' : 'crossing',
+          modIds: [a.mod.id, b.mod.id],
+        });
+      }
+    }
+  }
+
+  return { stackTiers, overlaps };
+}
+
+/**
+ * Generates a concise ECO / rework patch diff summary suitable for change orders,
+ * email sign-off, or design review tickets.
+ */
+export function exportReworkEcoSummary(boardName: string, mods: readonly ReworkMod[]): string {
+  const wires = mods.filter((m) => m.kind === 'white-wire' || m.kind === 'wire-and-deadbug');
+  const dnps = mods.filter((m) => m.kind === 'remove-component');
+  const deadbugs = mods.filter((m) => m.kind === 'deadbug' || m.kind === 'wire-and-deadbug');
+  const cutTraces = mods.filter((m) => m.cutTraceRequired && m.kind !== 'remove-component');
+  const thruBoard = mods.filter((m) => m.toSide && m.toSide !== m.side);
+
+  const lines: string[] = [
+    `ECO Rework Summary — ${boardName || 'PCB'} (${mods.length} mod(s))`,
+    `Status: ${mods.filter((m) => m.status === 'signed-off').length} signed-off · ${mods.filter((m) => m.status === 'installed' || m.status === 'inspected').length} in-progress · ${mods.filter((m) => !m.status || m.status === 'proposed' || m.status === 'approved').length} pending`,
+    '',
+  ];
+  if (dnps.length > 0) {
+    lines.push(`Removed / DNP (${dnps.length}):`);
+    for (const d of dnps) lines.push(`  - ${d.label}: ${d.fromDisplayLabel || d.fromTarget} (${d.side})`);
+  }
+  if (wires.length > 0) {
+    lines.push(`Added Jumper Wires (${wires.length}):`);
+    for (const w of wires) {
+      const f = w.fromDisplayLabel || w.fromTarget.replace(/^(pin|comp|via|hole)\//i, '');
+      const t = w.toDisplayLabel || w.toTarget.replace(/^(pin|comp|via|hole)\//i, '');
+      const sideTag = w.toSide && w.toSide !== w.side ? `${w.side}→${w.toSide}` : w.side;
+      lines.push(`  + ${w.label}: ${f} → ${t} [${sideTag}, ${resolveWireSpec(w.wire).spec}, ${w.status ?? 'proposed'}]`);
+    }
+  }
+  if (deadbugs.length > 0) {
+    lines.push(`Added / Deadbug Parts (${deadbugs.reduce((a, m) => a + m.components.length, 0)}):`);
+    for (const m of deadbugs) {
+      for (const c of m.components) lines.push(`  + ${c.refDes || c.category}: ${c.value} (${c.pkg}, MPN: ${c.partNumber || 'TBD'})`);
+    }
+  }
+  if (cutTraces.length > 0) {
+    lines.push(`Cut Traces (${cutTraces.length}): ${cutTraces.map((m) => m.label).join(', ')}`);
+  }
+  if (thruBoard.length > 0) {
+    lines.push(`Through-Board Feedthroughs (${thruBoard.length}): ${thruBoard.map((m) => `${m.label} (${m.side}→${m.toSide})`).join(', ')}`);
+  }
   return lines.join('\n');
 }

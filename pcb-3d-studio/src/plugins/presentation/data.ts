@@ -63,6 +63,7 @@ export interface PresentationInput {
   conformance?: ConformanceReport | null;
   drcReport?: DrcReport | null;
   reviewSummary?: PresentationData['review'];
+  reworkSummary?: PresentationData['rework'];
   rawXmlText?: string | null;
 }
 
@@ -749,7 +750,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     stackupRawTotalMm, stackupRepairedTotalMm, stackupRepaired, stackupIssues,
     components, nets, counts, drills, mountingHoles, extremes, bomTop,
     packageFamilies, materials, modelCoverage, verifier, connectivity,
-    conformance, drc, review: input.reviewSummary ?? null, risks: risks.slice(0, 24),
+    conformance, drc, review: input.reviewSummary ?? null, rework: input.reworkSummary ?? null, risks: risks.slice(0, 24),
   };
   const data = partial as PresentationData;
   data.layerArtwork = layerArtwork;

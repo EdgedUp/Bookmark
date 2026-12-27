@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Camera, Copy, Download, FileCode, Trash2, Upload } from 'lucide-react';
+import { Camera, Copy, Download, FileCode, Sparkles, Trash2, Upload } from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
@@ -8,6 +8,7 @@ import {
   type ReworkMod,
 } from './reworkData';
 import {
+  exportReworkEcoSummary,
   exportReworkHtml,
   exportReworkMarkdownWithSteps,
   type ReworkTravelerSnapshot,
@@ -23,6 +24,8 @@ export interface ReworkExportTabProps {
   onSelectActiveMod: (id: string | null) => void;
   /** Optional callback capturing composited BoardViewer + Rework 3D overlay PNG data URL. */
   onCapture3DView?: () => Promise<string | null>;
+  /** Optional callback automatically framing and capturing close-up views for each visible placed mod. */
+  onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onToast?: (msg: string) => void;
 }
 
@@ -33,6 +36,7 @@ export function ReworkExportTab({
   onChangeMods,
   onSelectActiveMod,
   onCapture3DView,
+  onAutoCaptureAllMods,
   onToast,
 }: ReworkExportTabProps) {
   const [snapshots, setSnapshots] = useState<ReworkTravelerSnapshot[]>([]);
@@ -61,24 +65,56 @@ export function ReworkExportTab({
     }
   };
 
+  const handleAutoCaptureAll = async () => {
+    if (!onAutoCaptureAllMods || capturing) return;
+    setCapturing(true);
+    try {
+      const captured = await onAutoCaptureAllMods();
+      if (captured.length === 0) {
+        onToast?.('No visible placed mods to auto-capture.');
+        return;
+      }
+      setSnapshots((prev) => [...prev, ...captured]);
+      onToast?.(`Auto-captured ${captured.length} per-mod 3D close-up view(s).`);
+    } finally {
+      setCapturing(false);
+    }
+  };
+
   return (
     <div className="space-y-2.5" data-testid="rework-export-tab">
       <p className="text-[11px] text-slate-400">
         Export your rework plan using operator-ready RefDes.Pin labels, wire cut-list, numbered IPC-7711/7721 steps, and captured 3D views.
       </p>
 
-      {onCapture3DView && (
+      {(onCapture3DView || onAutoCaptureAllMods) && (
         <div className="rounded border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-cyan-300">
               3D Reference Views ({snapshots.length})
             </span>
-            <button type="button" onClick={() => void handleCapture()} disabled={capturing} className={`${btnCls} border-cyan-700/60 bg-cyan-950/60 text-cyan-200`}>
-              <Camera className="h-3 w-3" /> {capturing ? 'Capturing…' : 'Capture 3D View'}
-            </button>
+            <div className="flex items-center gap-1">
+              {onAutoCaptureAllMods && (
+                <button
+                  type="button"
+                  data-testid="rework-auto-capture-btn"
+                  onClick={() => void handleAutoCaptureAll()}
+                  disabled={capturing || mods.length === 0}
+                  className={`${btnCls} border-emerald-700/60 bg-emerald-950/60 text-emerald-200`}
+                  title="Frame each visible placed mod, capture close-up 3D shot, and restore camera"
+                >
+                  <Sparkles className="h-3 w-3" /> {capturing ? 'Capturing…' : 'Auto-Capture All Mods'}
+                </button>
+              )}
+              {onCapture3DView && (
+                <button type="button" onClick={() => void handleCapture()} disabled={capturing} className={`${btnCls} border-cyan-700/60 bg-cyan-950/60 text-cyan-200`}>
+                  <Camera className="h-3 w-3" /> {capturing ? 'Capturing…' : 'Capture 3D View'}
+                </button>
+              )}
+            </div>
           </div>
           {snapshots.length === 0 ? (
-            <p className="text-[10px] text-slate-500">Orbit to your desired angle(s) and click Capture 3D View to embed them in the HTML traveler.</p>
+            <p className="text-[10px] text-slate-500">Orbit to your desired angle(s) and click Capture 3D View, or use Auto-Capture All Mods for close-ups.</p>
           ) : (
             <div className="grid grid-cols-2 gap-1.5">
               {snapshots.map((s, idx) => (
@@ -112,6 +148,16 @@ export function ReworkExportTab({
           }}
         >
           <FileCode className="h-3 w-3" /> HTML Traveler (SVG + 3D)
+        </button>
+        <button
+          type="button"
+          data-testid="rework-copy-eco-btn"
+          className={btnCls}
+          onClick={async () => {
+            onToast?.((await copyToClipboard(exportReworkEcoSummary(boardName, mods))) ? 'ECO summary copied to clipboard' : 'Copy failed');
+          }}
+        >
+          <Copy className="h-3 w-3" /> Copy ECO Summary
         </button>
         <button
           type="button"
