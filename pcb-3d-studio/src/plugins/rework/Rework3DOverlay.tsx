@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   BoxGeometry,
   CatmullRomCurve3,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -22,6 +23,7 @@ import {
   evaluateReworkCompliance,
   isModPlaced,
   resolveWireSpec,
+  type ReworkExitDir,
   type ReworkMod,
   type ReworkPoint2D,
   type ReworkTerminationMode,
@@ -35,7 +37,7 @@ export interface Rework3DOverlayProps {
   boardBounds: WorldBounds | null;
   /** Exact PCB substrate thickness in mm (anchors geometry to the true PCB face). */
   boardThicknessMm?: number | null;
-  /** Optional helper returning the outward unit normal of a component lead in board XY mm. */
+  /** Returns the outward unit normal of a component lead in board XY mm. */
   getLeadDirection?: (targetId: string, padPt: ReworkPoint2D) => { x: number; y: number } | null;
   getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
 }
@@ -49,41 +51,22 @@ function mmToWorld(xMm: number, yMm: number, side: 'TOP' | 'BOT', halfThicknessM
   return new Vector3(xMm / 1000, wy, -yMm / 1000);
 }
 
-/**
- * Generates corner-filleted points in board mm before building the 3D tube curve
- * so straight runs stay taut and bends obey IPC minimum bend radius.
- */
-function buildFilletedBoardPoints(points: readonly ReworkPoint2D[], radiusMm: number, arcSegs = 6): ReworkPoint2D[] {
-  if (points.length < 3 || radiusMm <= 0.05) return [...points];
-  const out: ReworkPoint2D[] = [points[0]];
-  for (let i = 1; i < points.length - 1; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-    const next = points[i + 1];
-    const v1x = prev.xMm - curr.xMm;
-    const v1y = prev.yMm - curr.yMm;
-    const v2x = next.xMm - curr.xMm;
-    const v2y = next.yMm - curr.yMm;
-    const len1 = Math.hypot(v1x, v1y);
-    const len2 = Math.hypot(v2x, v2y);
-    if (len1 < 0.05 || len2 < 0.05) {
-      out.push(curr);
-      continue;
-    }
-    const r = Math.min(radiusMm, len1 * 0.42, len2 * 0.42);
-    const pStart: ReworkPoint2D = { xMm: curr.xMm + (v1x / len1) * r, yMm: curr.yMm + (v1y / len1) * r };
-    const pEnd: ReworkPoint2D = { xMm: curr.xMm + (v2x / len2) * r, yMm: curr.yMm + (v2y / len2) * r };
-    for (let s = 0; s <= arcSegs; s++) {
-      const t = s / arcSegs;
-      const omt = 1 - t;
-      out.push({
-        xMm: omt * omt * pStart.xMm + 2 * omt * t * curr.xMm + t * t * pEnd.xMm,
-        yMm: omt * omt * pStart.yMm + 2 * omt * t * curr.yMm + t * t * pEnd.yMm,
-      });
-    }
-  }
-  out.push(points[points.length - 1]);
-  return out;
+/** Resolves a manual exit override or snaps the outward component normal to ±X / ±Y. */
+function resolveExitVector(
+  override: ReworkExitDir | undefined,
+  detected: { x: number; y: number } | null,
+  fallbackDx: number,
+  fallbackDy: number,
+): { x: number; y: number } {
+  if (override === '+X') return { x: 1, y: 0 };
+  if (override === '-X') return { x: -1, y: 0 };
+  if (override === '+Y') return { x: 0, y: 1 };
+  if (override === '-Y') return { x: 0, y: -1 };
+  const dx = detected ? detected.x : fallbackDx;
+  const dy = detected ? detected.y : fallbackDy;
+  if (Math.hypot(dx, dy) < 1e-4) return { x: 1, y: 0 };
+  if (Math.abs(dx) >= Math.abs(dy)) return { x: dx >= 0 ? 1 : -1, y: 0 };
+  return { x: 0, y: dy >= 0 ? 1 : -1 };
 }
 
 /** Places a cylinder aligned directly between two 3D world points. */
@@ -104,11 +87,14 @@ function makeSegmentCylinder(
   return mesh;
 }
 
-/** Computes a snapped outward unit vector along the dominant axis of the lead plane. */
-function snapToLeadAxis(dx: number, dy: number): { x: number; y: number } {
-  if (Math.hypot(dx, dy) < 1e-4) return { x: 1, y: 0 };
-  if (Math.abs(dx) >= Math.abs(dy)) return { x: dx >= 0 ? 1 : -1, y: 0 };
-  return { x: 0, y: dy >= 0 ? 1 : -1 };
+/** Places a solid circular end-cap on a cut insulation face so tubes never look hollow. */
+function makeEndCap(pos: Vector3, tangentOut: Vector3, radiusM: number, material: MeshStandardMaterial): Mesh {
+  const geom = new CircleGeometry(radiusM, 14);
+  const cap = new Mesh(geom, material);
+  cap.position.copy(pos);
+  const normal = tangentOut.clone().normalize();
+  cap.lookAt(pos.clone().add(normal));
+  return cap;
 }
 
 function getPackageDimsMm(pkg = ''): [number, number, number] {
@@ -145,11 +131,10 @@ function buildModGroup(
   const transparent = sideOpacity < 0.99;
   const resolvedWire = resolveWireSpec(mod.wire);
   // True physically-scaled wire insulation & bare tinned-copper conductor radii (m)
-  const wireRadiusMm = Math.max(0.12, resolvedWire.odMm / 2);
+  const wireRadiusMm = Math.max(0.14, resolvedWire.odMm / 2);
   const wireRadiusM = wireRadiusMm / 1000;
-  const conductorRadiusMm = Math.max(0.06, resolvedWire.conductorOdMm / 2);
+  const conductorRadiusMm = Math.max(0.08, resolvedWire.conductorOdMm / 2);
   const conductorRadiusM = conductorRadiusMm / 1000;
-  // Base route sits FLUSH on the PCB laminate (bottom of insulation kisses soldermask)
   const archMm = Math.max(0, Math.min(8, mod.liftHeightMm ?? 0));
   const flushLiftMm = wireRadiusMm + archMm;
 
@@ -186,224 +171,265 @@ function buildModGroup(
   const route = buildReworkRoute(mod);
   const compliance = evaluateReworkCompliance(mod);
 
-  const tinMat = new MeshStandardMaterial({
-    color: new Color('#dde3eb'),
-    metalness: 0.88,
-    roughness: 0.22,
-    transparent,
-    opacity: sideOpacity,
-  });
-  const solderFilletMat = new MeshStandardMaterial({
-    color: new Color('#c5ccd6'),
-    metalness: 0.9,
-    roughness: 0.18,
-    transparent,
-    opacity: sideOpacity,
-  });
-  const goldLeadMat = new MeshStandardMaterial({
-    color: new Color('#d9b04c'),
-    metalness: 0.82,
+  // Bright, realistic tinned-copper & solder materials (low metalness avoids black renders without IBL!)
+  const tinCopperMat = new MeshStandardMaterial({
+    color: new Color('#d7dee8'),
+    emissive: new Color('#334155'),
+    emissiveIntensity: 0.25,
+    metalness: 0.36,
     roughness: 0.28,
     transparent,
     opacity: sideOpacity,
   });
-
-  const buildEndTermination = (
-    targetId: string,
-    pt: ReworkPoint2D,
-    neighborPt: ReworkPoint2D,
-    mode: ReworkTerminationMode = 'pad-with-lead',
-    heatshrink = false,
-    accentHex: string,
-  ): { stripStartWorld: Vector3; stripEndWorld: Vector3; exitWorld: Vector3; leadDir: { x: number; y: number } } => {
-    const rawLeadDir = getLeadDirection?.(targetId, pt) ?? {
-      x: neighborPt.xMm - pt.xMm,
-      y: neighborPt.yMm - pt.yMm,
-    };
-    const leadDir = snapToLeadAxis(rawLeadDir.x, rawLeadDir.y);
-    const padPos = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, 0.04);
-
-    // Subtle colored ring flush on the pad to distinguish A (amber) vs B (cyan)
-    const accentMat = new MeshStandardMaterial({
-      color: new Color(accentHex),
-      emissive: new Color(accentHex).multiplyScalar(0.25),
-      roughness: 0.4,
-      transparent: true,
-      opacity: (isActive ? 0.85 : 0.55) * sideOpacity,
-    });
-    const padMarker = new Mesh(new CylinderGeometry(Math.max(0.00038, wireRadiusM * 1.15), Math.max(0.00042, wireRadiusM * 1.25), 0.00008, 16), accentMat);
-    padMarker.position.copy(padPos);
-    group.add(padMarker);
-
-    if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
-      // Realistic bent gull-wing lead rising off the pad along the lead's true axis
-      const shoulder = mmToWorld(pt.xMm - leadDir.x * 0.48, pt.yMm - leadDir.y * 0.48, mod.side, halfThicknessM, 0.72);
-      const knee = mmToWorld(pt.xMm - leadDir.x * 0.14, pt.yMm - leadDir.y * 0.14, mod.side, halfThicknessM, 0.58);
-      const liftTipMm = Math.max(0.95, wireRadiusMm + 0.62);
-      const leadEnd = mmToWorld(pt.xMm + leadDir.x * 1.25, pt.yMm + leadDir.y * 1.25, mod.side, halfThicknessM, liftTipMm);
-      const leadCurve = new CatmullRomCurve3([shoulder, knee, leadEnd], false, 'centripetal', 0.12);
-      group.add(new Mesh(new TubeGeometry(leadCurve, 18, 0.00017, 8, false), goldLeadMat));
-
-      // Stripped tinned-copper wire runs STRICTLY IN PARALLEL (collinear) with lifted lead tip
-      const stripStart = mmToWorld(pt.xMm + leadDir.x * 0.35, pt.yMm + leadDir.y * 0.35, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.55);
-      const stripEnd = mmToWorld(pt.xMm + leadDir.x * 2.15, pt.yMm + leadDir.y * 2.15, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.55);
-      const stripCyl = makeSegmentCylinder(stripStart, stripEnd, conductorRadiusM, tinMat, 10);
-      if (stripCyl) group.add(stripCyl);
-
-      // Wetted solder fillet along the lead/copper overlap
-      const fillet = makeSegmentCylinder(
-        mmToWorld(pt.xMm + leadDir.x * 0.48, pt.yMm + leadDir.y * 0.48, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.2),
-        mmToWorld(pt.xMm + leadDir.x * 1.22, pt.yMm + leadDir.y * 1.22, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.2),
-        Math.max(0.00024, conductorRadiusM * 1.45),
-        solderFilletMat,
-        10,
-      );
-      if (fillet) group.add(fillet);
-
-      // Coaxial heat-shrink / PTFE sleeve wrapping the lifted lead + wire joint
-      if (heatshrink) {
-        const hsStart = mmToWorld(pt.xMm + leadDir.x * 0.22, pt.yMm + leadDir.y * 0.22, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.25);
-        const hsEnd = mmToWorld(pt.xMm + leadDir.x * 2.55, pt.yMm + leadDir.y * 2.55, mod.side, halfThicknessM, liftTipMm + conductorRadiusMm * 0.25);
-        const hsMat = new MeshStandardMaterial({
-          color: new Color('#d97706'),
-          roughness: 0.52,
-          metalness: 0.04,
-          transparent: true,
-          opacity: 0.78 * sideOpacity,
-        });
-        const sleeve = makeSegmentCylinder(hsStart, hsEnd, Math.max(0.00038, wireRadiusM * 1.42), hsMat, 14);
-        if (sleeve) group.add(sleeve);
-      }
-
-      // Optional secondary bridge down to vacated pad underneath
-      if (mode === 'lifted-lead-and-pad') {
-        const bridgeTop = mmToWorld(pt.xMm + leadDir.x * 0.55, pt.yMm + leadDir.y * 0.55, mod.side, halfThicknessM, liftTipMm);
-        const bridgeMid = mmToWorld(pt.xMm + leadDir.x * 0.22, pt.yMm + leadDir.y * 0.22, mod.side, halfThicknessM, liftTipMm * 0.45);
-        const bridgeCurve = new CatmullRomCurve3([padPos, bridgeMid, bridgeTop], false, 'centripetal', 0.15);
-        group.add(new Mesh(new TubeGeometry(bridgeCurve, 12, Math.max(0.00011, conductorRadiusM * 0.72), 8, false), tinMat));
-      }
-
-      // Insulation continues straight out along the lead plane before sloping smoothly down to PCB
-      const exitWorld = mmToWorld(pt.xMm + leadDir.x * 3.15, pt.yMm + leadDir.y * 3.15, mod.side, halfThicknessM, flushLiftMm);
-      return { stripStartWorld: stripStart, stripEndWorld: stripEnd, exitWorld, leadDir };
-    }
-
-    // Pad-seated modes (1. Solder to termination on pad, or 2. Lift lead → solder wire to vacated pad)
-    const dome = new Mesh(new SphereGeometry(Math.max(0.00028, conductorRadiusM * 1.85), 14, 10), solderFilletMat);
-    dome.position.set(padPos.x, padPos.y + (mod.side === 'BOT' ? -0.00004 : 0.00004), padPos.z);
-    dome.scale.set(1.25, 0.52, 1.25);
-    group.add(dome);
-
-    if (mode === 'pad-lead-lifted') {
-      // Show the component lead bent cleanly upward & isolated away from the vacated pad
-      const shoulder = mmToWorld(pt.xMm - leadDir.x * 0.48, pt.yMm - leadDir.y * 0.48, mod.side, halfThicknessM, 0.72);
-      const liftEnd = mmToWorld(pt.xMm + leadDir.x * 0.85, pt.yMm + leadDir.y * 0.85, mod.side, halfThicknessM, 1.25);
-      const liftCurve = new CatmullRomCurve3([shoulder, liftEnd], false, 'centripetal', 0.1);
-      group.add(new Mesh(new TubeGeometry(liftCurve, 12, 0.00017, 8, false), goldLeadMat));
-      const isoCap = new Mesh(
-        new SphereGeometry(0.00024, 10, 8),
-        new MeshStandardMaterial({ color: new Color('#f59e0b'), roughness: 0.55, transparent, opacity: sideOpacity }),
-      );
-      isoCap.position.copy(liftEnd);
-      group.add(isoCap);
-    }
-
-    // Stripped tinned-copper conductor exits FLUSH along the route direction (no vertical column!)
-    const routeDx = neighborPt.xMm - pt.xMm;
-    const routeDy = neighborPt.yMm - pt.yMm;
-    const routeLen = Math.hypot(routeDx, routeDy) || 1;
-    const rx = routeDx / routeLen;
-    const ry = routeDy / routeLen;
-    const stripLenMm = Math.min(1.35, Math.max(0.5, routeLen * 0.22));
-    const stripStart = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, Math.max(0.1, conductorRadiusMm + 0.03));
-    const stripEnd = mmToWorld(
-      pt.xMm + rx * stripLenMm,
-      pt.yMm + ry * stripLenMm,
-      mod.side,
-      halfThicknessM,
-      Math.max(wireRadiusMm, conductorRadiusMm + 0.05) + archMm,
-    );
-    const bareCyl = makeSegmentCylinder(stripStart, stripEnd, conductorRadiusM, tinMat, 10);
-    if (bareCyl) group.add(bareCyl);
-
-    return { stripStartWorld: stripStart, stripEndWorld: stripEnd, exitWorld: stripEnd, leadDir };
-  };
+  const solderFilletMat = new MeshStandardMaterial({
+    color: new Color('#cbd5e1'),
+    emissive: new Color('#334155'),
+    emissiveIntensity: 0.2,
+    metalness: 0.4,
+    roughness: 0.24,
+    transparent,
+    opacity: sideOpacity,
+  });
+  const goldLeadMat = new MeshStandardMaterial({
+    color: new Color('#e5be5c'),
+    emissive: new Color('#714d12'),
+    emissiveIntensity: 0.18,
+    metalness: 0.38,
+    roughness: 0.3,
+    transparent,
+    opacity: sideOpacity,
+  });
 
   if (mod.kind !== 'deadbug' && route.points.length >= 2) {
-    const filleted = buildFilletedBoardPoints(route.points, Math.max(0.8, compliance.wire.minBendRadiusMm));
-    const firstNeighbor = filleted[1] ?? mod.toPt;
-    const lastNeighbor = filleted[filleted.length - 2] ?? mod.fromPt;
+    const startPt = mod.fromPt;
+    const endPt = mod.toPt;
+    const firstNext = route.points[1] ?? endPt;
+    const lastPrev = route.points[route.points.length - 2] ?? startPt;
 
-    const termA = buildEndTermination(mod.fromTarget, mod.fromPt, firstNeighbor, mod.fromTerminationMode, mod.fromHeatshrink, '#f59e0b');
-    const termB = buildEndTermination(mod.toTarget, mod.toPt, lastNeighbor, mod.toTerminationMode, mod.toHeatshrink, '#22d3ee');
+    // Resolve true outward termination directions (collinear with component leads — NO 90° twists!)
+    const dirA = resolveExitVector(
+      mod.fromExitDir,
+      getLeadDirection?.(mod.fromTarget, startPt) ?? null,
+      firstNext.xMm - startPt.xMm,
+      firstNext.yMm - startPt.yMm,
+    );
+    const dirB = resolveExitVector(
+      mod.toExitDir,
+      getLeadDirection?.(mod.toTarget, endPt) ?? null,
+      lastPrev.xMm - endPt.xMm,
+      lastPrev.yMm - endPt.yMm,
+    );
 
-    // Insulated wire body spans cleanly between the two stripped tinned-copper ends (resting FLUSH on board!)
-    const worldPts: Vector3[] = [termA.stripEndWorld];
-    const aLifted = mod.fromTerminationMode === 'lifted-lead' || mod.fromTerminationMode === 'lifted-lead-and-pad';
-    const bLifted = mod.toTerminationMode === 'lifted-lead' || mod.toTerminationMode === 'lifted-lead-and-pad';
-    if (aLifted) worldPts.push(termA.exitWorld);
+    const aMode: ReworkTerminationMode = mod.fromTerminationMode ?? 'pad-with-lead';
+    const bMode: ReworkTerminationMode = mod.toTerminationMode ?? 'pad-with-lead';
+    const aLifted = aMode === 'lifted-lead' || aMode === 'lifted-lead-and-pad';
+    const bLifted = bMode === 'lifted-lead' || bMode === 'lifted-lead-and-pad';
 
-    for (let i = 1; i < filleted.length - 1; i++) {
-      const p = filleted[i];
-      if (Math.hypot(p.xMm - mod.fromPt.xMm, p.yMm - mod.fromPt.yMm) < 1.35) continue;
-      if (Math.hypot(p.xMm - mod.toPt.xMm, p.yMm - mod.toPt.yMm) < 1.35) continue;
-      worldPts.push(mmToWorld(p.xMm, p.yMm, mod.side, halfThicknessM, flushLiftMm));
+    // IPC-A-610 / NASA-STD-8739.4 realistic stripped tinned-copper exposure length (~2.6 mm)
+    const spanMm = Math.hypot(endPt.xMm - startPt.xMm, endPt.yMm - startPt.yMm);
+    const stripLenMm = Math.max(1.2, Math.min(2.6, spanMm * 0.24));
+    const exitStraightMm = stripLenMm + 1.4;
+
+    const aLiftMm = aLifted ? Math.max(0.95, wireRadiusMm + 0.55) : Math.max(0.14, conductorRadiusMm + 0.06);
+    const bLiftMm = bLifted ? Math.max(0.95, wireRadiusMm + 0.55) : Math.max(0.14, conductorRadiusMm + 0.06);
+
+    const renderTermHardware = (
+      pt: ReworkPoint2D,
+      dir: { x: number; y: number },
+      mode: ReworkTerminationMode,
+      heatshrink: boolean,
+      accentHex: string,
+      termLiftMm: number,
+    ) => {
+      const padWorld = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, 0.03);
+      // Thin flush pad identification ring (A = amber, B = cyan)
+      const ringMat = new MeshStandardMaterial({
+        color: new Color(accentHex),
+        emissive: new Color(accentHex).multiplyScalar(0.3),
+        roughness: 0.4,
+        transparent: true,
+        opacity: (isActive ? 0.85 : 0.5) * sideOpacity,
+      });
+      const padRing = new Mesh(
+        new CylinderGeometry(Math.max(0.00038, wireRadiusM * 1.18), Math.max(0.00042, wireRadiusM * 1.24), 0.00005, 16),
+        ringMat,
+      );
+      padRing.position.copy(padWorld);
+      group.add(padRing);
+
+      if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
+        // Bent gold gull-wing lead emerging smoothly along the exact lead plane (`dir`)
+        const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
+        const knee = mmToWorld(pt.xMm - dir.x * 0.15, pt.yMm - dir.y * 0.15, mod.side, halfThicknessM, termLiftMm * 0.82);
+        const tip = mmToWorld(pt.xMm + dir.x * 1.55, pt.yMm + dir.y * 1.55, mod.side, halfThicknessM, termLiftMm);
+        const leadCurve = new CatmullRomCurve3([shoulder, knee, tip], false, 'centripetal', 0.1);
+        group.add(new Mesh(new TubeGeometry(leadCurve, 18, 0.00018, 8, false), goldLeadMat));
+
+        // Wetted solder fillet along the lead/copper overlap
+        const fillet = makeSegmentCylinder(
+          mmToWorld(pt.xMm + dir.x * 0.3, pt.yMm + dir.y * 0.3, mod.side, halfThicknessM, termLiftMm + 0.03),
+          mmToWorld(pt.xMm + dir.x * 1.45, pt.yMm + dir.y * 1.45, mod.side, halfThicknessM, termLiftMm + 0.03),
+          Math.max(0.00024, conductorRadiusM * 1.38),
+          solderFilletMat,
+          10,
+        );
+        if (fillet) group.add(fillet);
+
+        // Coaxial heat-shrink / PTFE sleeve wrapping the lifted lead + wire overlap strictly along `dir`
+        if (heatshrink) {
+          const hsStart = mmToWorld(pt.xMm + dir.x * 0.05, pt.yMm + dir.y * 0.05, mod.side, halfThicknessM, termLiftMm + 0.03);
+          const hsEnd = mmToWorld(pt.xMm + dir.x * (stripLenMm + 0.5), pt.yMm + dir.y * (stripLenMm + 0.5), mod.side, halfThicknessM, termLiftMm + 0.03);
+          const hsMat = new MeshStandardMaterial({
+            color: new Color('#d97706'),
+            roughness: 0.48,
+            metalness: 0.04,
+            transparent: true,
+            opacity: 0.78 * sideOpacity,
+          });
+          const sleeve = makeSegmentCylinder(hsStart, hsEnd, Math.max(0.00038, wireRadiusM * 1.38), hsMat, 14);
+          if (sleeve) group.add(sleeve);
+        }
+
+        // Optional jumper bridge down to vacated pad underneath
+        if (mode === 'lifted-lead-and-pad') {
+          const bCurve = new CatmullRomCurve3([
+            padWorld,
+            mmToWorld(pt.xMm + dir.x * 0.25, pt.yMm + dir.y * 0.25, mod.side, halfThicknessM, termLiftMm * 0.48),
+            mmToWorld(pt.xMm + dir.x * 0.55, pt.yMm + dir.y * 0.55, mod.side, halfThicknessM, termLiftMm),
+          ]);
+          group.add(new Mesh(new TubeGeometry(bCurve, 12, Math.max(0.00011, conductorRadiusM * 0.72), 8, false), tinCopperMat));
+        }
+      } else {
+        // Low-profile gleaming solder fillet seated directly on the pad
+        const fillet = new Mesh(new SphereGeometry(Math.max(0.0003, conductorRadiusM * 1.8), 14, 10), solderFilletMat);
+        fillet.position.set(padWorld.x, padWorld.y + (mod.side === 'BOT' ? -0.00004 : 0.00004), padWorld.z);
+        fillet.scale.set(1.25, 0.45, 1.25);
+        group.add(fillet);
+
+        if (mode === 'pad-lead-lifted') {
+          // Isolated upward-bent component lead above the vacated pad
+          const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
+          const liftedTip = mmToWorld(pt.xMm + dir.x * 0.9, pt.yMm + dir.y * 0.9, mod.side, halfThicknessM, 1.25);
+          const liftCurve = new CatmullRomCurve3([shoulder, liftedTip]);
+          group.add(new Mesh(new TubeGeometry(liftCurve, 12, 0.00017, 8, false), goldLeadMat));
+          const cap = new Mesh(
+            new SphereGeometry(0.00024, 10, 8),
+            new MeshStandardMaterial({ color: new Color('#f59e0b'), roughness: 0.5, transparent, opacity: sideOpacity }),
+          );
+          cap.position.copy(liftedTip);
+          group.add(cap);
+        }
+      }
+    };
+
+    renderTermHardware(startPt, dirA, aMode, Boolean(mod.fromHeatshrink), '#f59e0b', aLiftMm);
+    renderTermHardware(endPt, dirB, bMode, Boolean(mod.toHeatshrink), '#22d3ee', bLiftMm);
+
+    // Build ONE continuous smooth 3D centerline spline exiting straight along dirA and entering straight along dirB!
+    const aStart = mmToWorld(startPt.xMm, startPt.yMm, mod.side, halfThicknessM, aLiftMm);
+    const aExit = mmToWorld(startPt.xMm + dirA.x * exitStraightMm, startPt.yMm + dirA.y * exitStraightMm, mod.side, halfThicknessM, aLifted ? aLiftMm : flushLiftMm);
+    const bExit = mmToWorld(endPt.xMm + dirB.x * exitStraightMm, endPt.yMm + dirB.y * exitStraightMm, mod.side, halfThicknessM, bLifted ? bLiftMm : flushLiftMm);
+    const bEnd = mmToWorld(endPt.xMm, endPt.yMm, mod.side, halfThicknessM, bLiftMm);
+
+    const splinePts: Vector3[] = [aStart, aExit];
+    // Include user-placed custom waypoints (skip points too close to the straight lead-out segment)
+    for (const wp of mod.waypoints) {
+      if (Math.hypot(wp.xMm - startPt.xMm, wp.yMm - startPt.yMm) < exitStraightMm * 0.75) continue;
+      if (Math.hypot(wp.xMm - endPt.xMm, wp.yMm - endPt.yMm) < exitStraightMm * 0.75) continue;
+      splinePts.push(mmToWorld(wp.xMm, wp.yMm, mod.side, halfThicknessM, flushLiftMm));
     }
-
-    if (bLifted) worldPts.push(termB.exitWorld);
-    worldPts.push(termB.stripEndWorld);
+    splinePts.push(bExit, bEnd);
 
     const cleanPts: Vector3[] = [];
-    for (const p of worldPts) {
-      if (cleanPts.length === 0 || cleanPts[cleanPts.length - 1].distanceTo(p) > 0.00005) {
+    for (const p of splinePts) {
+      if (cleanPts.length === 0 || cleanPts[cleanPts.length - 1].distanceTo(p) > 0.00008) {
         cleanPts.push(p);
       }
     }
 
     if (cleanPts.length >= 2) {
-      const curve = new CatmullRomCurve3(cleanPts, false, 'centripetal', 0.15);
-      const tubularSegs = Math.max(24, Math.min(200, cleanPts.length * 8));
-      const tubeGeom = new TubeGeometry(curve, tubularSegs, wireRadiusM, 12, false);
-      const wireColor = new Color(mod.wireColorHex || '#f8fafc');
-      const wireMat = new MeshStandardMaterial({
-        color: wireColor,
-        roughness: 0.36,
-        metalness: 0.06,
-        emissive: isActive ? wireColor.clone().multiplyScalar(0.1) : new Color('#000000'),
-        transparent: transparent || !isActive,
-        opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
-      });
-      group.add(new Mesh(tubeGeom, wireMat));
+      const fullCurve = new CatmullRomCurve3(cleanPts, false, 'centripetal', 0.2);
+      const totalLenM = fullCurve.getLength();
+      const stripFrac = Math.min(0.28, (stripLenMm / 1000) / Math.max(0.001, totalLenM));
 
-      // Subtle red compliance halo if IPC check failed
-      if (compliance.status === 'fail') {
-        const haloGeom = new TubeGeometry(curve, tubularSegs, wireRadiusM * 1.36, 10, false);
-        const haloMat = new MeshStandardMaterial({
-          color: new Color('#f43f5e'),
-          emissive: new Color('#be123c'),
-          emissiveIntensity: 0.35,
-          transparent: true,
-          opacity: 0.32 * sideOpacity,
-        });
-        group.add(new Mesh(haloGeom, haloMat));
+      // 1. Sample full smooth curve points
+      const numSamples = Math.max(40, Math.min(180, Math.round(totalLenM * 6000)));
+      const samplePts = fullCurve.getSpacedPoints(numSamples);
+
+      // Helper to build a sub-tube strictly along the SAME spline (concentric, ZERO kinks!)
+      const iStart = Math.max(1, Math.round(stripFrac * numSamples));
+      const iEnd = Math.min(numSamples - 1, Math.round((1 - stripFrac) * numSamples));
+
+      // Stripped tinned-copper conductor at Start (A)
+      if (iStart >= 1) {
+        const cA = new CatmullRomCurve3(samplePts.slice(0, iStart + 1));
+        group.add(new Mesh(new TubeGeometry(cA, Math.max(8, iStart * 2), conductorRadiusM, 10, false), tinCopperMat));
       }
-    }
+      // Stripped tinned-copper conductor at End (B)
+      if (numSamples - iEnd >= 1) {
+        const cB = new CatmullRomCurve3(samplePts.slice(iEnd));
+        group.add(new Mesh(new TubeGeometry(cB, Math.max(8, (numSamples - iEnd) * 2), conductorRadiusM, 10, false), tinCopperMat));
+      }
 
-    // Conformal staking epoxy / RTV dots hugging the wire directly on the PCB laminate
-    const bondMat = new MeshStandardMaterial({
-      color: new Color('#10b981'),
-      roughness: 0.42,
-      metalness: 0.04,
-      transparent: true,
-      opacity: (isActive ? 0.88 : 0.62) * sideOpacity,
-    });
-    const bondR = Math.max(0.00046, wireRadiusM * 1.55);
-    for (const bp of route.bondPoints) {
-      const bPos = mmToWorld(bp.xMm, bp.yMm, mod.side, halfThicknessM, flushLiftMm * 0.52);
-      const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bondMat);
-      blob.position.copy(bPos);
-      blob.scale.set(1.25, 0.58, 1.25);
-      group.add(blob);
+      // Main white/colored insulated wire jacket + SOLID end-face caps!
+      const insulPts = samplePts.slice(iStart, iEnd + 1);
+      if (insulPts.length >= 2) {
+        const insulCurve = new CatmullRomCurve3(insulPts);
+        const wireColor = new Color(mod.wireColorHex || '#f8fafc');
+        const wireMat = new MeshStandardMaterial({
+          color: wireColor,
+          roughness: 0.36,
+          metalness: 0.05,
+          emissive: isActive ? wireColor.clone().multiplyScalar(0.08) : new Color('#000000'),
+          transparent: transparent || !isActive,
+          opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
+        });
+        const capMat = new MeshStandardMaterial({
+          color: wireColor.clone().multiplyScalar(0.86),
+          roughness: 0.55,
+          metalness: 0.05,
+          transparent: transparent || !isActive,
+          opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
+        });
+        const insulSegs = Math.max(24, Math.min(180, insulPts.length));
+        group.add(new Mesh(new TubeGeometry(insulCurve, insulSegs, wireRadiusM, 14, false), wireMat));
+
+        // Solid end-face discs so the cut insulation reads like real PTFE/ETFE jacket
+        const tanA = new Vector3().subVectors(insulPts[0], insulPts[1]);
+        const tanB = new Vector3().subVectors(insulPts[insulPts.length - 1], insulPts[insulPts.length - 2]);
+        group.add(makeEndCap(insulPts[0], tanA, wireRadiusM, capMat));
+        group.add(makeEndCap(insulPts[insulPts.length - 1], tanB, wireRadiusM, capMat));
+
+        if (compliance.status === 'fail') {
+          const haloMat = new MeshStandardMaterial({
+            color: new Color('#f43f5e'),
+            emissive: new Color('#be123c'),
+            emissiveIntensity: 0.35,
+            transparent: true,
+            opacity: 0.3 * sideOpacity,
+          });
+          group.add(new Mesh(new TubeGeometry(insulCurve, insulSegs, wireRadiusM * 1.35, 10, false), haloMat));
+        }
+      }
+
+      // Conformal staking epoxy / RTV dots hugging the wire along the ACTUAL smooth curve
+      const bondMat = new MeshStandardMaterial({
+        color: new Color('#10b981'),
+        roughness: 0.42,
+        metalness: 0.04,
+        transparent: true,
+        opacity: (isActive ? 0.88 : 0.62) * sideOpacity,
+      });
+      const bondCount = Math.max(0, route.bondPoints.length);
+      const bondR = Math.max(0.00046, wireRadiusM * 1.52);
+      for (let bi = 0; bi < bondCount; bi++) {
+        const t = (bi + 1) / (bondCount + 1);
+        const pt = fullCurve.getPoint(0.15 + t * 0.7);
+        const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bondMat);
+        blob.position.set(pt.x, mmToWorld(0, 0, mod.side, halfThicknessM, flushLiftMm * 0.5).y, pt.z);
+        blob.scale.set(1.25, 0.58, 1.25);
+        group.add(blob);
+      }
     }
   }
 
@@ -430,11 +456,10 @@ function buildModGroup(
 }
 
 /**
- * Renders procedurally generated 3D rework geometry (flush board-hugging AWG
- * wire tubes, stripped tinned-copper conductor ends, realistic bent lifted
- * gull-wing leads with parallel wire departure & coaxial heat-shrink sleeves,
- * conformal staking epoxy dots, deadbug IC packages, and DNP markers) in a
- * transparent Three.js WebGL overlay locked frame-for-frame to `<BoardViewer>`.
+ * Renders procedurally generated 3D rework geometry with continuous smooth
+ * concentric splines (stripped tinned-copper conductor + capped insulated
+ * jacket), realistic collinear lifted gull-wing leads + heat-shrink sleeves,
+ * and conformal staking epoxy dots locked frame-for-frame to `<BoardViewer>`.
  */
 export function Rework3DOverlay({
   visible,
@@ -491,7 +516,13 @@ export function Rework3DOverlay({
 
     let renderer: WebGLRenderer;
     try {
-      renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
+      renderer = new WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: true, // enables composited 3D traveler screenshots
+      });
     } catch {
       return;
     }
@@ -499,11 +530,11 @@ export function Rework3DOverlay({
     renderer.setClearColor(0x000000, 0);
 
     const scene = new Scene();
-    const hemi = new HemisphereLight(0xffffff, 0x334155, 1.35);
-    const key = new DirectionalLight(0xffffff, 1.15);
-    key.position.set(0.3, 0.8, 0.5);
-    const under = new DirectionalLight(0xcbd5e1, 0.65);
-    under.position.set(-0.3, -0.8, -0.4);
+    const hemi = new HemisphereLight(0xffffff, 0x475569, 1.5);
+    const key = new DirectionalLight(0xffffff, 1.25);
+    key.position.set(0.3, 0.85, 0.55);
+    const under = new DirectionalLight(0xe2e8f0, 0.75);
+    under.position.set(-0.3, -0.85, -0.4);
     scene.add(hemi, key, under);
 
     const root = new Group();
@@ -595,7 +626,7 @@ export function Rework3DOverlay({
       data-testid="rework-3d-overlay"
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} data-testid="rework-3d-canvas" className="block h-full w-full" />
       <div ref={labelLayerRef} className="pointer-events-none absolute inset-0 overflow-hidden">
         {shown.map((mod) => {
           const isActive = mod.id === activeModId;

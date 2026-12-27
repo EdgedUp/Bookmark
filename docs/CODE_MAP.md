@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3195 lines)
+### pcb-3d-studio/src/App.tsx (3264 lines)
 - L203:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -660,23 +660,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L18:escapeHtml, L25:escapeReviewCsvCell, L38:reviewReportFileName, L67:buildFindingsCsv, L87:buildEcoCsv, L104:buildMarkdownReport, L270:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (656 lines)
-- L439:Rework3DOverlay
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (970 lines)
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (687 lines)
+- L464:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (983 lines)
 - L21:TERMINATION_MODES, L78:AEROSPACE_WIRES, L241:COMMON_PASSIVE_VALUES, L254:REWORK_PACKAGES, L258:ADHESIVE_SPECS, L266:WIRE_COLORS, L276:IPC_REWORK_GUIDELINES
-- L389:resolveWireSpec, L435:buildReworkRoute, L556:evaluateReworkCompliance, L787:loadReworkMods, L798:saveReworkMods, L806:exportReworkMarkdown, L856:exportReworkCsv
-- L892:isModPlaced, L903:isExactPadOrViaTarget, L920:formatReworkTarget, L933:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (134 lines)
-- L22:ReworkExportTab
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (947 lines)
-- L75:ReworkPanel
+- L397:resolveWireSpec, L443:buildReworkRoute, L564:evaluateReworkCompliance, L795:loadReworkMods, L806:saveReworkMods, L814:exportReworkMarkdown, L866:exportReworkCsv
+- L905:isModPlaced, L916:isExactPadOrViaTarget, L933:formatReworkTarget, L946:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (194 lines)
+- L29:ReworkExportTab
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (979 lines)
+- L77:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
 ### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (439 lines)
 - L41:ReworkRoutePreview
-### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (874 lines)
-- L25:REWORK_STATUSES, L40:generateTechnicianSteps, L182:recommendWireSpec, L267:checkRouteObstacles, L347:autoRouteAvoidingObstacles, L526:computeRouteCorners, L547:buildFilletedSvgPath
-- L590:checkNetBridgeWarning, L634:summarizeReworkCutList, L672:duplicateReworkMod, L701:buildRouteSvgMarkup, L780:exportReworkHtml, L848:exportReworkMarkdownWithSteps
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (895 lines)
+- L25:REWORK_STATUSES, L40:generateTechnicianSteps, L184:recommendWireSpec, L269:checkRouteObstacles, L349:autoRouteAvoidingObstacles, L528:computeRouteCorners, L549:buildFilletedSvgPath
+- L592:checkNetBridgeWarning, L636:summarizeReworkCutList, L674:duplicateReworkMod, L703:buildRouteSvgMarkup, L788:exportReworkHtml, L869:exportReworkMarkdownWithSteps
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)

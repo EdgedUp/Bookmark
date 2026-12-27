@@ -20,6 +20,7 @@ import {
   formatReworkTarget,
   isModPlaced,
   type ReworkComponent,
+  type ReworkExitDir,
   type ReworkKind,
   type ReworkMod,
   type ReworkMountMethod,
@@ -62,6 +63,7 @@ export interface ReworkPanelProps {
   onSetPickingTarget?: (which: 'from' | 'to' | null) => void;
   keepOverlayVisible?: boolean;
   onToggleKeepOverlayVisible?: (keep: boolean) => void;
+  onCapture3DView?: () => Promise<string | null>;
   onFocusElement?: (id: string) => void;
   onPushToReview?: (mod: ReworkMod) => void;
   onToast?: (msg: string) => void;
@@ -89,6 +91,7 @@ export function ReworkPanel({
   onSetPickingTarget,
   keepOverlayVisible = false,
   onToggleKeepOverlayVisible,
+  onCapture3DView,
   onFocusElement,
   onPushToReview,
   onToast,
@@ -457,11 +460,13 @@ export function ReworkPanel({
                   {mods.map((m) => {
                     const res = evaluateReworkCompliance(m);
                     const isActive = activeMod?.id === m.id;
+                    const fromDisp = m.fromDisplayLabel || formatReworkTarget(m.fromTarget, pins);
+                    const toDisp = m.toDisplayLabel || formatReworkTarget(m.toTarget, pins);
                     const summary = m.kind === 'remove-component'
-                      ? `DNP ${formatReworkTarget(m.fromTarget, pins)}`
+                      ? `DNP ${fromDisp}`
                       : m.kind === 'deadbug'
-                        ? `@ ${formatReworkTarget(m.fromTarget, pins)}`
-                        : `${formatReworkTarget(m.fromTarget, pins)} → ${formatReworkTarget(m.toTarget, pins)}`;
+                        ? `@ ${fromDisp}`
+                        : `${fromDisp} → ${toDisp}`;
                     return (
                       <div key={m.id} className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${isActive ? 'border-cyan-500/70 bg-cyan-950/40' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'}`}>
                         <button type="button" onClick={() => onSelectActiveMod(m.id)} className="min-w-0 flex-1 text-left">
@@ -714,6 +719,25 @@ export function ReworkPanel({
                                     <span>Heat-shrink / PTFE sleeve on lifted lead joint</span>
                                   </label>
                                 )}
+                                <label className="flex items-center justify-between gap-2 text-[9px] uppercase text-slate-400">
+                                  <span>Lead Exit Dir</span>
+                                  <select
+                                    className="w-24 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-slate-200"
+                                    value={(which === 'from' ? activeMod.fromExitDir : activeMod.toExitDir) ?? 'auto'}
+                                    onChange={(e) => {
+                                      const val = e.target.value as ReworkExitDir;
+                                      if (which === 'from') updateActive({ fromExitDir: val });
+                                      else updateActive({ toExitDir: val });
+                                    }}
+                                    aria-label={`Lead exit direction for ${label}`}
+                                  >
+                                    <option value="auto">Auto (lead)</option>
+                                    <option value="+X">+X (East)</option>
+                                    <option value="-X">-X (West)</option>
+                                    <option value="+Y">+Y (North)</option>
+                                    <option value="-Y">-Y (South)</option>
+                                  </select>
+                                </label>
                               </div>
                             );
                           })()}
@@ -733,7 +757,14 @@ export function ReworkPanel({
                       <span className={obstacleHits.length > 0 ? 'text-rose-300' : 'text-emerald-300'}>
                         {obstacleHits.length > 0 ? `⚠ Crosses ${obstacleHits.length} obstacle(s)` : '✓ Clears indexed holes & parts'}
                       </span>
-                      <button type="button" onClick={handleAutoRoute} disabled={!isModPlaced(activeMod)} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
+                      <div className="flex items-center gap-1">
+                        {activeMod.waypoints.length > 0 && (
+                          <button type="button" onClick={() => updateActive({ waypoints: [] })} className={btnCls} title="Clear intermediate waypoints for a smooth natural bend">
+                            Smooth
+                          </button>
+                        )}
+                        <button type="button" onClick={handleAutoRoute} disabled={!isModPlaced(activeMod)} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
+                      </div>
                     </div>
                   )}
 
@@ -937,6 +968,7 @@ export function ReworkPanel({
             ipcGeometry={ipcGeometry}
             onChangeMods={commitMods}
             onSelectActiveMod={onSelectActiveMod}
+            onCapture3DView={onCapture3DView}
             onToast={onToast}
           />
         )}

@@ -40,19 +40,21 @@ export interface TechnicianStep {
 export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
   const evalRes = evaluateReworkCompliance(mod);
   const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId);
+  const fromLbl = mod.fromDisplayLabel || (mod.fromTarget ? mod.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') : 'Start (A)');
+  const toLbl = mod.toDisplayLabel || (mod.toTarget ? mod.toTarget.replace(/^(pin|comp|via|hole)\//i, '') : 'End (B)');
   const steps: TechnicianStep[] = [];
   let n = 1;
   steps.push({
     num: n++,
     phase: 'Prep',
-    instruction: `Verify ESD workstation, inspect ${mod.side} side, and remove conformal coating locally at ${mod.fromTarget || 'Start A'}${mod.kind === 'remove-component' ? '' : ` and ${mod.toTarget || 'End B'}`}.`,
+    instruction: `Verify ESD workstation, inspect ${mod.side} side, and remove conformal coating locally at ${fromLbl}${mod.kind === 'remove-component' ? '' : ` and ${toLbl}`}.`,
     standard: 'IPC-7711/7721 2.4.1',
   });
   if (mod.kind === 'remove-component') {
     steps.push({
       num: n++,
       phase: 'Desolder / Lift',
-      instruction: `Apply flux and remove ${mod.fromTarget || 'target component'} using controlled heat (hot air or twin-iron). Do not pry or lift pads.`,
+      instruction: `Apply flux and remove ${fromLbl} using controlled heat (hot air or twin-iron). Do not pry or lift pads.`,
       standard: 'IPC-7711/7721 2.3.1',
     });
     steps.push({
@@ -90,20 +92,20 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
     steps.push({
       num: n++,
       phase: 'Cut & Strip',
-      instruction: `Cut ${evalRes.wire.spec} wire to ${evalRes.route.totalWithSlackMm.toFixed(1)} mm (includes ${mod.slackPct}% slack). Strip ends neatly with zero nicked strands and pre-tin.`,
+      instruction: `Cut ${evalRes.wire.spec} wire to ${evalRes.route.totalWithSlackMm.toFixed(1)} mm (includes ${mod.slackPct}% slack). Strip ends neatly (~2.5 mm bare tinned copper, zero nicked strands) and pre-tin.`,
       standard: 'IPC-7711/7721 2.2.1',
     });
     const describeEndTerm = (label: string, target: string, mode?: ReworkTerminationMode, hs?: boolean) => {
       if (!mode || mode === 'pad-with-lead') {
-        return `At ${label} (${target}): solder wire directly to termination on pad with proper fillet wetting.`;
+        return `At ${label} (${target}): solder wire straight along pad termination plane with proper fillet wetting and 0.5–1× OD insulation clearance.`;
       }
       if (mode === 'pad-lead-lifted') {
         return `At ${label} (${target}): wick solder, gently lift component lead ~30–45° off pad (no heel fracture), isolate tip with polyimide/PTFE tape, and solder wire to vacated pad.`;
       }
       if (mode === 'lifted-lead') {
-        return `At ${label} (${target}): wick solder, lift lead ~30–45° off pad, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire to lifted lead${hs ? ', recover heat-shrink over joint' : ''}, and verify clearance from pad.`;
+        return `At ${label} (${target}): wick solder, lift lead straight along its plane ~30–45° off pad, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire collinearly to lifted lead${hs ? ', recover heat-shrink over joint' : ''}, and verify clearance from pad.`;
       }
-      return `At ${label} (${target}): lift lead ~30–45°, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire to lifted lead${hs ? ', recover sleeve' : ''}, and bridge/solder secondary tail down to the pad underneath as specified.`;
+      return `At ${label} (${target}): lift lead straight along its plane ~30–45°, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire collinearly to lifted lead${hs ? ', recover sleeve' : ''}, and bridge/solder secondary tail down to the pad underneath as specified.`;
     };
     const anyLifted =
       (mod.fromTerminationMode && mod.fromTerminationMode !== 'pad-with-lead') ||
@@ -112,20 +114,20 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
       steps.push({
         num: n++,
         phase: 'Lift & Terminate (A)',
-        instruction: describeEndTerm('Start A', mod.fromTarget || 'Start A', mod.fromTerminationMode, mod.fromHeatshrink),
+        instruction: describeEndTerm('Start A', fromLbl, mod.fromTerminationMode, mod.fromHeatshrink),
         standard: 'IPC-7711/7721 2.2.1',
       });
       steps.push({
         num: n++,
         phase: 'Lift & Terminate (B)',
-        instruction: describeEndTerm('End B', mod.toTarget || 'End B', mod.toTerminationMode, mod.toHeatshrink),
+        instruction: describeEndTerm('End B', toLbl, mod.toTerminationMode, mod.toHeatshrink),
         standard: 'IPC-7711/7721 2.2.1',
       });
     } else {
       steps.push({
         num: n++,
         phase: 'Terminate',
-        instruction: `Solder wire to ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'} with proper fillet wetting and stress-relief loop.`,
+        instruction: `Solder wire flush along termination plane to ${fromLbl} and ${toLbl} with proper fillet wetting and stress-relief loop.`,
         standard: 'IPC-A-610 Class 3',
       });
     }
@@ -777,16 +779,30 @@ export function buildRouteSvgMarkup(
   return parts.join('');
 }
 
+export interface ReworkTravelerSnapshot {
+  label: string;
+  caption?: string;
+  dataUrl: string;
+}
+
 export function exportReworkHtml(
   boardName: string,
   mods: readonly ReworkMod[],
   outlinePts: ReadonlyArray<{ x: number; y: number }> = [],
+  snapshots: readonly ReworkTravelerSnapshot[] = [],
 ): string {
   const summary = summarizeReworkCutList(mods);
   const svg = buildRouteSvgMarkup(mods, outlinePts);
+  const snapshotHtml = snapshots.length > 0
+    ? `<section class="card"><h2>3D Reference Views</h2><div class="snaps">${snapshots
+        .map((s) => `<figure><img src="${s.dataUrl}" alt="${escXml(s.label)}"/><figcaption><strong>${escXml(s.label)}</strong>${s.caption ? ` — ${escXml(s.caption)}` : ''}</figcaption></figure>`)
+        .join('')}</div></section>`
+    : '';
   const modSections = mods.map((m, idx) => {
     const res = evaluateReworkCompliance(m);
     const steps = generateTechnicianSteps(m);
+    const fromLbl = m.fromDisplayLabel || (m.fromTarget ? m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') : `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`);
+    const toLbl = m.toDisplayLabel || (m.toTarget ? m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') : `${m.toPt.xMm}, ${m.toPt.yMm} mm`);
     const stepRows = steps
       .map((s) => `<tr><td>&#9744; ${s.num}</td><td><strong>${escXml(s.phase)}</strong></td><td>${escXml(s.instruction)}</td><td>${escXml(s.standard)}</td></tr>`)
       .join('');
@@ -794,13 +810,13 @@ export function exportReworkHtml(
       .map((c) => `<li><strong>[${c.severity.toUpperCase()}]</strong> ${escXml(c.title)} <em>(${escXml(c.standard)})</em> — ${escXml(c.detail)}</li>`)
       .join('');
     const detailLine = m.kind === 'remove-component'
-      ? `<p><strong>Remove / Depopulate (DNP):</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code></p>`
+      ? `<p><strong>Remove / Depopulate (DNP):</strong> <code>${escXml(fromLbl)}</code></p>`
       : (() => {
           const termTag = (tm?: ReworkTerminationMode, hs?: boolean) => {
             const meta = TERMINATION_MODES.find((t) => t.id === (tm ?? 'pad-with-lead')) ?? TERMINATION_MODES[0];
             return `${meta.shortLabel}${hs && (tm === 'lifted-lead' || tm === 'lifted-lead-and-pad') ? ' + HS' : ''}`;
           };
-          return `<p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> <em>(${escXml(termTag(m.fromTerminationMode, m.fromHeatshrink))})</em> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code> <em>(${escXml(termTag(m.toTerminationMode, m.toHeatshrink))})</em></p>`;
+          return `<p><strong>From:</strong> <code>${escXml(fromLbl)}</code> <em>(${escXml(termTag(m.fromTerminationMode, m.fromHeatshrink))})</em> &rarr; <strong>To:</strong> <code>${escXml(toLbl)}</code> <em>(${escXml(termTag(m.toTerminationMode, m.toHeatshrink))})</em></p>`;
         })() +
         (m.kind !== 'deadbug'
           ? `<p><strong>Wire:</strong> ${escXml(res.wire.spec)} · <strong>Cut length (incl. ${m.slackPct}% slack):</strong> ${res.route.totalWithSlackMm.toFixed(1)} mm · <strong>Min bend radius:</strong> &ge; ${res.wire.minBendRadiusMm.toFixed(1)} mm · <strong>Bond points:</strong> ${res.route.bondPoints.length}</p>`
@@ -831,10 +847,15 @@ export function exportReworkHtml(
   th { background: #f1f5f9; }
   code { background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
   .cutlist { font-size: 12px; margin: 10px 0 18px; }
+  .snaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 8px; }
+  .snaps figure { margin: 0; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #0f172a; color: #f8fafc; }
+  .snaps img { display: block; width: 100%; height: auto; }
+  .snaps figcaption { padding: 6px 8px; font-size: 11px; }
   @media print { body { margin: 12px; } }
 </style></head><body>
   <h1>Board Modification / Rework Traveler — ${escXml(boardName)}</h1>
   <div class="meta">Generated ${new Date().toISOString().slice(0, 10)} · Standards: IPC-7711/7721, IPC-A-610 Class 3, NASA-STD-8739.4 · ${summary.totalMods} mod(s) · ${summary.totalComponents} added part(s) (${summary.passCount} pass / ${summary.warnCount} warn / ${summary.failCount} fail)</div>
+  ${snapshotHtml}
   ${svg}
   ${summary.wireGroups.length ? `<div class="cutlist"><strong>Total Wire Cut-List:</strong> ${summary.wireGroups.map((g) => `${escXml(g.spec)} (${g.count}x, ${g.totalMm.toFixed(1)} mm total)`).join(' · ')}</div>` : ''}
   ${modSections || '<p>No rework modifications defined.</p>'}

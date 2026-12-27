@@ -368,10 +368,18 @@ export interface ReworkMod {
   toTerminationMode?: ReworkTerminationMode;
   fromHeatshrink?: boolean;
   toHeatshrink?: boolean;
+  /** Operator-readable circuit reference + pin label (e.g. "U12.14", "R593.1"). */
+  fromDisplayLabel?: string;
+  toDisplayLabel?: string;
+  /** Manual override for termination exit axis ('auto' follows component lead normal). */
+  fromExitDir?: ReworkExitDir;
+  toExitDir?: ReworkExitDir;
   components: ReworkComponent[];
   notes: string;
   createdAt: string;
 }
+
+export type ReworkExitDir = 'auto' | '+X' | '-X' | '+Y' | '-Y';
 
 export interface ResolvedWireSpec {
   label: string;
@@ -819,17 +827,19 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
     const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId)?.label ?? mod.adhesiveId;
     lines.push(`## ${idx + 1}. ${mod.label} [${res.status.toUpperCase()}]`);
     lines.push(`- **Type:** ${mod.kind} · **Side:** ${mod.side}${mod.kind !== 'deadbug' && mod.kind !== 'remove-component' ? ` · **Route:** ${mod.routeStyle}` : ''}`);
+    const fromLbl = mod.fromDisplayLabel || formatReworkTarget(mod.fromTarget) || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`;
+    const toLbl = mod.toDisplayLabel || formatReworkTarget(mod.toTarget) || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`;
     if (mod.kind === 'remove-component') {
-      lines.push(`- **Remove / Depopulate (DNP):** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\``);
+      lines.push(`- **Remove / Depopulate (DNP):** \`${fromLbl}\``);
     } else {
       const termShort = (m?: ReworkTerminationMode, hs?: boolean) => {
         const meta = TERMINATION_MODES.find((t) => t.id === (m ?? 'pad-with-lead')) ?? TERMINATION_MODES[0];
         return `${meta.shortLabel}${hs && (m === 'lifted-lead' || m === 'lifted-lead-and-pad') ? ' + heat-shrink' : ''}`;
       };
-      lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` _(${termShort(mod.fromTerminationMode, mod.fromHeatshrink)})_ → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\` _(${termShort(mod.toTerminationMode, mod.toHeatshrink)})_`);
+      lines.push(`- **From:** \`${fromLbl}\` _(${termShort(mod.fromTerminationMode, mod.fromHeatshrink)})_ → **To:** \`${toLbl}\` _(${termShort(mod.toTerminationMode, mod.toHeatshrink)})_`);
     }
     if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
-      lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
+      lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, conductor ${res.wire.conductorOdMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
       lines.push(`- **Cut length (incl. ${mod.slackPct}% slack):** ${res.route.totalWithSlackMm.toFixed(1)} mm · **Min bend radius:** ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm · **Est. R:** ${(res.wireResistanceOhm * 1000).toFixed(1)} mΩ`);
       lines.push(`- **Bond points:** ${res.route.bondPoints.length} (${adhesive})`);
     }
@@ -859,7 +869,7 @@ export function exportReworkCsv(mods: readonly ReworkMod[]): string {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = [
-    'Label', 'Kind', 'Side', 'Status', 'From', 'From Termination', 'To', 'To Termination', 'Wire Spec', 'Cut Length (mm)',
+    'Label', 'Kind', 'Side', 'Status', 'From (RefDes.Pin)', 'From Termination', 'To (RefDes.Pin)', 'To Termination', 'Wire Spec', 'Cut Length (mm)',
     'Min Bend Radius (mm)', 'Bond Points', 'Adhesive', 'Cut Trace', 'Components (RefDes:Value:MPN)', 'Notes',
   ];
   const rows = mods.map((m) => {
@@ -872,8 +882,11 @@ export function exportReworkCsv(mods: readonly ReworkMod[]): string {
     };
     const comps = m.components.map((c) => `${c.refDes}:${c.value}:${c.partNumber || 'TBD'}`).join('; ');
     return [
-      m.label, m.kind, m.side, res.status, m.fromTarget, termLabel(m.fromTerminationMode, m.fromHeatshrink),
-      m.kind === 'remove-component' ? '' : m.toTarget, termLabel(m.toTerminationMode, m.toHeatshrink),
+      m.label, m.kind, m.side, res.status,
+      m.fromDisplayLabel || formatReworkTarget(m.fromTarget),
+      termLabel(m.fromTerminationMode, m.fromHeatshrink),
+      m.kind === 'remove-component' ? '' : (m.toDisplayLabel || formatReworkTarget(m.toTarget)),
+      termLabel(m.toTerminationMode, m.toHeatshrink),
       hasWire ? res.wire.spec : '',
       hasWire ? res.route.totalWithSlackMm.toFixed(1) : '',
       hasWire ? res.wire.minBendRadiusMm.toFixed(1) : '',

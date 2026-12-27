@@ -1732,12 +1732,28 @@ export default function App() {
                         yMm: Number((-box.center[2] * 1000).toFixed(2)),
                       }
                     : { xMm: 0, yMm: 0 };
-                  const targetLabel =
-                    action !== 'remove-part' && resolvedTargetId !== comp.id
-                      ? state.pins.find((p) => p.id === resolvedTargetId)
-                        ? `${comp.refDes}.${state.pins.find((p) => p.id === resolvedTargetId)!.number}`
-                        : resolvedTargetId
-                      : comp.refDes;
+                  const exactPin = state.pins.find((p) => p.id === resolvedTargetId);
+                  let targetLabel = comp.refDes;
+                  if (action !== 'remove-part') {
+                    if (exactPin) {
+                      targetLabel = `${exactPin.refDes}.${exactPin.number}`;
+                    } else if (box) {
+                      // Spatial nearest-pin lookup so raw pad IDs (feat/top_pads_1/...) resolve to RefDes.Pin!
+                      const px = box.center[0] * 1000;
+                      const py = -box.center[2] * 1000;
+                      let bestPin: { label: string; dist: number } | null = null;
+                      for (const p of state.pins) {
+                        if (p.componentId !== comp.id && p.refDes !== comp.refDes) continue;
+                        const pBox = state.geometryIndex?.getBox(p.id);
+                        if (!pBox) continue;
+                        const d = Math.hypot(pBox.center[0] * 1000 - px, -pBox.center[2] * 1000 - py);
+                        if (d < 2.0 && (!bestPin || d < bestPin.dist)) {
+                          bestPin = { label: `${p.refDes}.${p.number}`, dist: d };
+                        }
+                      }
+                      targetLabel = bestPin ? bestPin.label : comp.refDes;
+                    }
+                  }
                   const side =
                     state.bomRows.find((r) => r.id === comp.id)?.side?.toUpperCase().includes('BOT')
                       ? 'BOT'
@@ -1747,6 +1763,7 @@ export default function App() {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'white-wire');
                     mod.side = side;
                     mod.fromTarget = resolvedTargetId;
+                    mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
@@ -1758,7 +1775,7 @@ export default function App() {
                     if (!active) return;
                     handleChangeReworkMods(
                       reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toPt: ptMm } : m,
+                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm } : m,
                       ),
                     );
                     setReworkPickTarget(null);
@@ -1778,8 +1795,10 @@ export default function App() {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
                     mod.side = side;
                     mod.fromTarget = comp.id;
+                    mod.fromDisplayLabel = comp.refDes;
                     mod.fromPt = ptMm;
                     mod.toTarget = comp.id;
+                    mod.toDisplayLabel = comp.refDes;
                     mod.toPt = ptMm;
                     mod.notes = `Remove / depopulate ${comp.refDes}${comp.partNumber ? ` (${comp.partNumber})` : ''}. Dress pads flat per IPC-7711/7721 2.3.1.`;
                     handleChangeReworkMods([...reworkMods, mod]);
@@ -1791,8 +1810,10 @@ export default function App() {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'deadbug');
                     mod.side = side;
                     mod.fromTarget = resolvedTargetId;
+                    mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
                     mod.toTarget = resolvedTargetId;
+                    mod.toDisplayLabel = targetLabel;
                     mod.toPt = ptMm;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
@@ -2445,10 +2466,31 @@ export default function App() {
             activeModId={activeReworkModId}
             boardThicknessMm={state.boardThicknessMm}
             getLeadDirection={(targetId, padPt) => {
+              const gIdx = state.geometryIndex;
+              if (!gIdx) return null;
               const pin = state.pins.find((p) => p.id === targetId);
-              const compId = pin?.componentId;
-              if (!compId) return null;
-              const compBox = state.geometryIndex?.getBox(compId);
+              let compBox = pin?.componentId ? gIdx.getBox(pin.componentId) : null;
+              if (!compBox) {
+                // Spatial fallback for raw GLB pad meshes (e.g. feat/top_pads_1/4392)
+                let bestDist = Infinity;
+                for (const row of state.bomRows) {
+                  const b = gIdx.getBox(row.id);
+                  if (!b) continue;
+                  const minX = b.min[0] * 1000 - 1.2;
+                  const maxX = b.max[0] * 1000 + 1.2;
+                  const minY = -b.max[2] * 1000 - 1.2;
+                  const maxY = -b.min[2] * 1000 + 1.2;
+                  if (padPt.xMm >= minX && padPt.xMm <= maxX && padPt.yMm >= minY && padPt.yMm <= maxY) {
+                    const cx = b.center[0] * 1000;
+                    const cy = -b.center[2] * 1000;
+                    const d = Math.hypot(padPt.xMm - cx, padPt.yMm - cy);
+                    if (d < bestDist) {
+                      bestDist = d;
+                      compBox = b;
+                    }
+                  }
+                }
+              }
               if (!compBox) return null;
               const cxMm = compBox.center[0] * 1000;
               const cyMm = -compBox.center[2] * 1000;
@@ -3083,6 +3125,33 @@ export default function App() {
                     obstacles={reworkObstacles}
                     keepOverlayVisible={keepReworkOverlayVisible}
                     onToggleKeepOverlayVisible={setKeepReworkOverlayVisible}
+                    onCapture3DView={async () => {
+                      const viewer = viewerRef.current;
+                      if (!viewer?.loaded) return null;
+                      const boardDataUrl = await viewer.capturePng();
+                      if (!boardDataUrl) return null;
+                      try {
+                        const img = new Image();
+                        await new Promise<void>((resolve, reject) => {
+                          img.onload = () => resolve();
+                          img.onerror = () => reject(new Error('load failed'));
+                          img.src = boardDataUrl;
+                        });
+                        const out = document.createElement('canvas');
+                        out.width = img.naturalWidth;
+                        out.height = img.naturalHeight;
+                        const ctx = out.getContext('2d');
+                        if (!ctx) return null;
+                        ctx.drawImage(img, 0, 0, out.width, out.height);
+                        const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
+                        if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
+                          ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
+                        }
+                        return out.toDataURL('image/png');
+                      } catch {
+                        return null;
+                      }
+                    }}
                     selectedTargetId={state.selection?.id ?? null}
                     selectedTargetPtMm={
                       selectedSectionTarget
