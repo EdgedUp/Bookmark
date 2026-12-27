@@ -840,3 +840,34 @@ export function exportReworkHtml(
   ${modSections || '<p>No rework modifications defined.</p>'}
 </body></html>`;
 }
+
+/**
+ * Exports a complete Markdown rework traveler including total wire cut-list,
+ * compliance checks, and numbered IPC-7711/7721 technician sign-off steps.
+ */
+export function exportReworkMarkdownWithSteps(
+  _boardName: string,
+  mods: readonly ReworkMod[],
+  baseMarkdown: string,
+): string {
+  if (mods.length === 0) return baseMarkdown;
+  const summary = summarizeReworkCutList(mods);
+  const lines: string[] = [baseMarkdown.trimEnd(), ''];
+  if (summary.wireGroups.length > 0) {
+    lines.push('---', '', '## Total Wire Cut-List');
+    for (const g of summary.wireGroups) {
+      lines.push(`- **${g.spec}** (${g.colorHex}): ${g.count}× — **${g.totalMm.toFixed(1)} mm** total`);
+    }
+    lines.push('');
+  }
+  lines.push('---', '', '## Technician Step-by-Step Procedure & Sign-Off');
+  for (const mod of mods) {
+    const steps = generateTechnicianSteps(mod);
+    lines.push('', `### ${mod.label} (${mod.kind}, ${mod.side})`);
+    for (const s of steps) {
+      lines.push(`- [ ] **${s.num}. ${s.phase}** _(${s.standard})_ — ${s.instruction}`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}

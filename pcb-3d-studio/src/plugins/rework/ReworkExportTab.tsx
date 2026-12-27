@@ -6,7 +6,7 @@ import {
   exportReworkMarkdown,
   type ReworkMod,
 } from './reworkData';
-import { exportReworkHtml } from './reworkRouting';
+import { exportReworkHtml, exportReworkMarkdownWithSteps } from './reworkRouting';
 
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40';
 
@@ -27,10 +27,15 @@ export function ReworkExportTab({
   onSelectActiveMod,
   onToast,
 }: ReworkExportTabProps) {
+  const fullMarkdown = exportReworkMarkdownWithSteps(
+    boardName,
+    mods,
+    exportReworkMarkdown(boardName, mods),
+  );
   return (
     <div className="space-y-2.5" data-testid="rework-export-tab">
       <p className="text-[11px] text-slate-400">
-        Export your rework plan as a printable HTML traveler (with embedded SVG diagram), Markdown, Cut-List CSV, or JSON.
+        Export your rework plan, wire cut-list, and numbered IPC-7711/7721 technician steps as HTML (SVG), Markdown, CSV, or JSON.
       </p>
       <div className="flex flex-wrap gap-1.5">
         <button
@@ -43,7 +48,7 @@ export function ReworkExportTab({
               `${safeFileStem(boardName)}-rework-traveler.html`,
               'text/html;charset=utf-8',
             );
-            onToast?.('Downloaded printable HTML rework traveler with SVG diagram');
+            onToast?.('Downloaded printable HTML rework traveler with SVG diagram & steps');
           }}
         >
           <FileCode className="h-3 w-3" /> HTML Traveler (SVG)
@@ -52,25 +57,24 @@ export function ReworkExportTab({
           type="button"
           className={btnCls}
           onClick={async () => {
-            const md = exportReworkMarkdown(boardName, mods);
-            onToast?.((await copyToClipboard(md)) ? 'Rework traveler copied to clipboard' : 'Copy failed');
+            onToast?.((await copyToClipboard(fullMarkdown)) ? 'Rework traveler + steps copied to clipboard' : 'Copy failed');
           }}
         >
-          <Copy className="h-3 w-3" /> Copy MD
+          <Copy className="h-3 w-3" /> Copy MD + Steps
         </button>
         <button
           type="button"
           className={btnCls}
           onClick={() => {
             downloadTextFile(
-              exportReworkMarkdown(boardName, mods),
+              fullMarkdown,
               `${safeFileStem(boardName)}-rework-traveler.md`,
               'text/markdown;charset=utf-8',
             );
-            onToast?.('Downloaded rework traveler Markdown');
+            onToast?.('Downloaded rework traveler & steps Markdown');
           }}
         >
-          <Download className="h-3 w-3" /> Traveler MD
+          <Download className="h-3 w-3" /> Traveler MD + Steps
         </button>
         <button
           type="button"
@@ -122,7 +126,7 @@ export function ReworkExportTab({
         </label>
       </div>
       <pre className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
-        {exportReworkMarkdown(boardName, mods)}
+        {fullMarkdown}
       </pre>
     </div>
   );

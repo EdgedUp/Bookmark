@@ -2444,6 +2444,16 @@ export default function App() {
             mods={reworkMods}
             activeModId={activeReworkModId}
             boardThicknessMm={state.boardThicknessMm}
+            getLeadDirection={(targetId, padPt) => {
+              const pin = state.pins.find((p) => p.id === targetId);
+              const compId = pin?.componentId;
+              if (!compId) return null;
+              const compBox = state.geometryIndex?.getBox(compId);
+              if (!compBox) return null;
+              const cxMm = compBox.center[0] * 1000;
+              const cyMm = -compBox.center[2] * 1000;
+              return { x: padPt.xMm - cxMm, y: padPt.yMm - cyMm };
+            }}
             boardBounds={
               viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
             }

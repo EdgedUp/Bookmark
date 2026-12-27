@@ -106,6 +106,7 @@ export function ReworkPanel({
   // Parallel Bus / Multi-wire wizard
   const [busFromRaw, setBusFromRaw] = useState('');
   const [busToRaw, setBusToRaw] = useState('');
+  const [searchQuery, setSearchQuery] = useState<{ from: string; to: string }>({ from: '', to: '' });
 
   // Undo / Redo stacks (capped at 30 snapshots)
   const pastRef = useRef<ReworkMod[][]>([]);
@@ -599,6 +600,48 @@ export function ReworkPanel({
                           </div>
                           <input className={inputCls} list="rework-pin-options" placeholder="e.g. pin/U1.3 or U1.3" value={target}
                             onChange={(e) => handleSelectPinForEnd(which, e.target.value)} />
+                          <input
+                            type="search"
+                            className="w-full rounded border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 text-[10px] text-cyan-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                            placeholder="Search by net name, RefDes, or pin…"
+                            value={searchQuery[which]}
+                            onChange={(e) => setSearchQuery((prev) => ({ ...prev, [which]: e.target.value }))}
+                            aria-label={`Search net name or pin for ${label}`}
+                          />
+                          {searchQuery[which].trim().length > 0 && (() => {
+                            const q = searchQuery[which].trim().toLowerCase();
+                            const matches = pins
+                              .filter((p) =>
+                                (p.netName && p.netName.toLowerCase().includes(q)) ||
+                                p.refDes.toLowerCase().includes(q) ||
+                                `${p.refDes}.${p.number}`.toLowerCase().includes(q) ||
+                                (p.name && p.name.toLowerCase().includes(q)) ||
+                                p.id.toLowerCase().includes(q),
+                              )
+                              .slice(0, 8);
+                            return (
+                              <div className="max-h-28 overflow-y-auto rounded border border-cyan-800/60 bg-slate-950/95 divide-y divide-slate-800/70">
+                                {matches.length === 0 ? (
+                                  <div className="px-2 py-1 text-[9px] text-slate-500">No pins or nets match &ldquo;{searchQuery[which]}&rdquo;</div>
+                                ) : (
+                                  matches.map((mp) => (
+                                    <button
+                                      key={mp.id}
+                                      type="button"
+                                      onClick={() => {
+                                        handleSelectPinForEnd(which, mp.id);
+                                        setSearchQuery((prev) => ({ ...prev, [which]: '' }));
+                                      }}
+                                      className="flex w-full items-center justify-between gap-1.5 px-2 py-1 text-left text-[10px] hover:bg-cyan-950/60"
+                                    >
+                                      <span className="font-mono font-semibold text-slate-100">{mp.refDes}.{mp.number}</span>
+                                      <span className="truncate font-mono text-cyan-300">{mp.netName || mp.name || '—'}</span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            );
+                          })()}
                           {compPins.length > 0 && activeMod.kind !== 'remove-component' && (
                             <select
                               className="w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-cyan-200"
@@ -707,9 +750,10 @@ export function ReworkPanel({
                       <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Slack %</span>
                         <input type="number" min={0} max={40} className={inputCls} value={activeMod.slackPct}
                           onChange={(e) => updateActive({ slackPct: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })} /></label>
-                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Lift mm</span>
-                        <input type="number" min={0.3} max={8} step={0.2} className={inputCls} value={activeMod.liftHeightMm ?? 1.8}
-                          onChange={(e) => updateActive({ liftHeightMm: Math.max(0.3, Math.min(8, Number(e.target.value) || 1.8)) })} /></label>
+                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Arch mm</span>
+                        <input type="number" min={0} max={8} step={0.2} className={inputCls} value={activeMod.liftHeightMm ?? 0}
+                          title="0 mm = flush on PCB laminate; increase to arch wire over nearby parts"
+                          onChange={(e) => updateActive({ liftHeightMm: Math.max(0, Math.min(8, Number(e.target.value) || 0)) })} /></label>
                     </div>
                   )}
 

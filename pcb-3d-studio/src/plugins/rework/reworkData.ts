@@ -377,6 +377,7 @@ export interface ResolvedWireSpec {
   label: string;
   spec: string;
   insulation: string;
+  conductorOdMm: number;
   odMm: number;
   ampacityA: number;
   voltageRatingV: number;
@@ -392,6 +393,7 @@ export function resolveWireSpec(sel: ReworkWireSelection): ResolvedWireSpec {
       label: found.label,
       spec: found.spec,
       insulation: found.insulation,
+      conductorOdMm: found.conductorOdMm,
       odMm: found.insulationOdMm,
       ampacityA: found.ampacityA,
       voltageRatingV: found.voltageRatingV,
@@ -405,6 +407,7 @@ export function resolveWireSpec(sel: ReworkWireSelection): ResolvedWireSpec {
     label: `Custom ${sel.customAwg || 'wire'}`,
     spec: sel.customAwg || 'Custom',
     insulation: sel.customInsulation || 'Custom',
+    conductorOdMm: Math.max(0.08, od * 0.48),
     odMm: od,
     ampacityA: Math.max(0.05, Number.isFinite(sel.customAmpacityA) ? sel.customAmpacityA : 1.0),
     voltageRatingV: Math.max(1, Number.isFinite(sel.customVoltageV) ? sel.customVoltageV : 300),
@@ -958,6 +961,7 @@ export function createDefaultReworkMod(index = 1, kind: ReworkKind = 'white-wire
     expectedVoltageV: 3.3,
     cutTraceRequired: false,
     status: 'proposed',
+    liftHeightMm: 0,
     components: [],
     notes: '',
     createdAt: new Date().toISOString(),
