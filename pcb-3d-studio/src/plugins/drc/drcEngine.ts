@@ -26,6 +26,30 @@ export interface DrcRuleConfig {
   minComponentClearanceMm: number;
   minHoleToHoleMm?: number;
   maxViolations: number;
+  maxPerRule?: number;
+  disabledRules?: readonly DrcRuleId[];
+}
+
+export const ALL_DRC_RULES: ReadonlyArray<{ id: DrcRuleId; label: string }> = [
+  { id: 'annular-ring', label: 'Annular Ring' },
+  { id: 'trace-clearance', label: 'Trace Clearance' },
+  { id: 'drill-clearance', label: 'Drill Clearance' },
+  { id: 'hole-clearance', label: 'Hole-to-Hole Wall' },
+  { id: 'thermal-relief', label: 'Thermal Relief' },
+  { id: 'edge-clearance', label: 'Board Edge' },
+  { id: 'trace-width', label: 'Trace Width' },
+  { id: 'component-overlap', label: 'Component Overlap' },
+  { id: 'floating-copper', label: 'Floating Copper' },
+  { id: 'single-pin-net', label: 'Single-Pin Net' },
+  { id: 'unrouted-net', label: 'Unrouted Net' },
+];
+
+const DUMMY_NET_RE = /^(?:\$NONE\$|NONE|NC|NC[_-].*|NO[_-]?CONNECT.*|UNCONNECTED.*|DUMMY.*)$/i;
+
+export function isDummyNetName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return DUMMY_NET_RE.test(trimmed);
 }
 
 export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: DrcRuleConfig }>> = {
@@ -38,7 +62,8 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minTraceWidthMm: 0.15,
       minComponentClearanceMm: 0.1,
       minHoleToHoleMm: 0.25,
-      maxViolations: 250,
+      maxViolations: 500,
+      maxPerRule: 60,
     },
   },
   advanced: {
@@ -50,7 +75,8 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minTraceWidthMm: 0.1,
       minComponentClearanceMm: 0.05,
       minHoleToHoleMm: 0.2,
-      maxViolations: 250,
+      maxViolations: 500,
+      maxPerRule: 60,
     },
   },
   aerospace: {
@@ -62,7 +88,8 @@ export const DRC_PRESETS: Readonly<Record<DrcPresetId, { label: string; config: 
       minTraceWidthMm: 0.18,
       minComponentClearanceMm: 0.25,
       minHoleToHoleMm: 0.35,
-      maxViolations: 250,
+      maxViolations: 500,
+      maxPerRule: 60,
     },
   },
 };
@@ -198,19 +225,27 @@ export function runDrcChecks(
   let warningCount = 0;
   let nextId = 1;
 
+  const disabledRuleSet = new Set<DrcRuleId>(config.disabledRules ?? []);
+  const maxPerRule = config.maxPerRule ?? 60;
+  const perRuleStored = new Map<DrcRuleId, number>();
+
   const push = (v: Omit<DrcViolation, 'id'>) => {
+    if (disabledRuleSet.has(v.rule)) return;
     const id = `drc-${nextId++}`;
+    const storedForRule = perRuleStored.get(v.rule) ?? 0;
     if (v.severity === 'error') {
       errorCount++;
-      if (errorViolations.length < config.maxViolations) {
+      if (storedForRule < maxPerRule && errorViolations.length < config.maxViolations) {
         errorViolations.push({ ...v, id });
+        perRuleStored.set(v.rule, storedForRule + 1);
       } else {
         truncated = true;
       }
     } else {
       warningCount++;
-      if (warningViolations.length < config.maxViolations) {
+      if (storedForRule < maxPerRule && warningViolations.length < config.maxViolations) {
         warningViolations.push({ ...v, id });
+        perRuleStored.set(v.rule, storedForRule + 1);
       } else {
         truncated = true;
       }
@@ -772,28 +807,15 @@ export function runDrcChecks(
     const hy = rx * absSin + ry * absCos;
     return { minX: wcx - hx, minY: wcy - hy, maxX: wcx + hx, maxY: wcy + hy };
   };
-  const subBoxCache = new Map<string, LocalBox[]>();
-  const getLocalSubBoxes = (pkg: typeof geometry.packages extends Array<infer T> | undefined ? T | undefined : never): LocalBox[] => {
-    const key = pkg?.name.toUpperCase() ?? '__DEFAULT__';
-    const cached = subBoxCache.get(key);
-    if (cached) return cached;
-
-    const bounds = pkg?.outlineBoundsMm ?? pkg?.assemblyBoundsMm;
-    const fallback: LocalBox = bounds
-      ? { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY }
-      : { minX: -0.6, minY: -0.6, maxX: 0.6, maxY: 0.6 };
-
-    const pkgPins = pkg?.pins ?? [];
-    if (pkgPins.length < 8) {
-      subBoxCache.set(key, [fallback]);
-      return [fallback];
-    }
-
+  const decomposePinCross = (
+    pinPts: ReadonlyArray<{ x: number; y: number; widthMm?: number; heightMm?: number }>,
+  ): LocalBox[] | null => {
+    if (pinPts.length < 8) return null;
     let minPx = Infinity;
     let maxPx = -Infinity;
     let minPy = Infinity;
     let maxPy = -Infinity;
-    for (const p of pkgPins) {
+    for (const p of pinPts) {
       if (p.x < minPx) minPx = p.x;
       if (p.x > maxPx) maxPx = p.x;
       if (p.y < minPy) minPy = p.y;
@@ -801,26 +823,23 @@ export function runDrcChecks(
     }
     const spanX = maxPx - minPx;
     const spanY = maxPy - minPy;
-    if (spanX < 1.5 || spanY < 1.5) {
-      subBoxCache.set(key, [fallback]);
-      return [fallback];
-    }
+    if (spanX < 1.5 || spanY < 1.5) return null;
 
-    const tolX = spanX * 0.18;
-    const tolY = spanY * 0.18;
-    const north: typeof pkgPins = [];
-    const south: typeof pkgPins = [];
-    const west: typeof pkgPins = [];
-    const east: typeof pkgPins = [];
-    let hasInteriorPin = false;
-    for (const p of pkgPins) {
+    const tolX = spanX * 0.22;
+    const tolY = spanY * 0.22;
+    const north: Array<{ x: number; y: number; widthMm?: number; heightMm?: number }> = [];
+    const south: Array<{ x: number; y: number; widthMm?: number; heightMm?: number }> = [];
+    const west: Array<{ x: number; y: number; widthMm?: number; heightMm?: number }> = [];
+    const east: Array<{ x: number; y: number; widthMm?: number; heightMm?: number }> = [];
+    let interiorCount = 0;
+    for (const p of pinPts) {
       const isN = p.y >= maxPy - tolY;
       const isS = p.y <= minPy + tolY;
       const isW = p.x <= minPx + tolX;
       const isE = p.x >= maxPx - tolX;
       if (!isN && !isS && !isW && !isE) {
-        hasInteriorPin = true;
-        break;
+        interiorCount++;
+        continue;
       }
       if (isN) north.push(p);
       if (isS) south.push(p);
@@ -828,14 +847,21 @@ export function runDrcChecks(
       if (isE) east.push(p);
     }
 
-    // Only decompose true 4-sided perimeter packages (CQFP/QFP/PLCC/LCC).
-    // Grid arrays (BGA/LGA/CGA) with interior pins keep their solid box.
-    if (hasInteriorPin || north.length < 2 || south.length < 2 || west.length < 2 || east.length < 2) {
-      subBoxCache.set(key, [fallback]);
-      return [fallback];
+    // Keep solid box for real grid arrays (BGA/LGA/CGA with many interior balls/lands),
+    // but tolerate a few exposed thermal/ground pads inside a 4-sided perimeter package.
+    if (
+      interiorCount > Math.max(4, pinPts.length * 0.2) ||
+      north.length < 2 ||
+      south.length < 2 ||
+      west.length < 2 ||
+      east.length < 2
+    ) {
+      return null;
     }
 
-    const bankBox = (group: typeof pkgPins): LocalBox => {
+    const bankBox = (
+      group: ReadonlyArray<{ x: number; y: number; widthMm?: number; heightMm?: number }>,
+    ): LocalBox => {
       let bx0 = Infinity;
       let by0 = Infinity;
       let bx1 = -Infinity;
@@ -863,8 +889,41 @@ export function runDrcChecks(
     if (bodyMaxX > bodyMinX + 0.1 && bodyMaxY > bodyMinY + 0.1) {
       boxes.push({ minX: bodyMinX, minY: bodyMinY, maxX: bodyMaxX, maxY: bodyMaxY });
     }
-    subBoxCache.set(key, boxes);
     return boxes;
+  };
+
+  // Pre-index placed pads by component refDes as a fallback when <Package><Pin> is empty/sparse.
+  const padsByCompRef = new Map<string, Array<{ x: number; y: number; widthMm?: number; heightMm?: number }>>();
+  for (const pad of geometry.pads) {
+    if (!pad.componentRef) continue;
+    const key = pad.componentRef.toUpperCase();
+    const list = padsByCompRef.get(key) ?? [];
+    list.push({
+      x: pad.x,
+      y: pad.y,
+      widthMm: pad.diameterMm > 0 ? pad.diameterMm : undefined,
+      heightMm: pad.diameterMm > 0 ? pad.diameterMm : undefined,
+    });
+    padsByCompRef.set(key, list);
+  }
+
+  const subBoxCache = new Map<string, { boxes: LocalBox[]; isCross: boolean }>();
+  const getLocalSubBoxes = (
+    pkg: typeof geometry.packages extends Array<infer T> | undefined ? T | undefined : never,
+  ): { boxes: LocalBox[]; isCross: boolean } => {
+    const key = pkg?.name.toUpperCase() ?? '__DEFAULT__';
+    const cached = subBoxCache.get(key);
+    if (cached) return cached;
+
+    const bounds = pkg?.outlineBoundsMm ?? pkg?.assemblyBoundsMm;
+    const fallback: LocalBox = bounds
+      ? { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY }
+      : { minX: -0.6, minY: -0.6, maxX: 0.6, maxY: 0.6 };
+
+    const cross = decomposePinCross(pkg?.pins ?? []);
+    const result = cross ? { boxes: cross, isCross: true } : { boxes: [fallback], isCross: false };
+    subBoxCache.set(key, result);
+    return result;
   };
   const boxGap = (a: LocalBox, b: LocalBox): number => {
     const gx = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
@@ -872,16 +931,29 @@ export function runDrcChecks(
     return Math.hypot(gx, gy);
   };
 
-  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string; boxes: LocalBox[] }>[] = [];
+  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string; boxes: LocalBox[]; isCross: boolean }>[] = [];
   const bomByRef = new Map(bomRows.map((b) => [b.refDes.toUpperCase(), b]));
   const pkgByName = new Map((geometry.packages ?? []).map((p) => [p.name.toUpperCase(), p]));
   for (const c of geometry.components) {
     const pkg = pkgByName.get((c.packageRef || '').toUpperCase());
-    const localBoxes = getLocalSubBoxes(pkg);
+    const localResult = getLocalSubBoxes(pkg);
     const rad = (c.rotationDeg * Math.PI) / 180;
     const cosRaw = Math.cos(rad);
     const sinRaw = Math.sin(rad);
-    const worldBoxes = localBoxes.map((b) => rotateLocalBox(b, c.x, c.y, cosRaw, sinRaw));
+    let worldBoxes: LocalBox[];
+    let isCross = localResult.isCross;
+    if (isCross) {
+      worldBoxes = localResult.boxes.map((b) => rotateLocalBox(b, c.x, c.y, cosRaw, sinRaw));
+    } else {
+      // Fallback: try decomposing from actual world-space placed pads for this component.
+      const padCross = decomposePinCross(padsByCompRef.get(c.refDes.toUpperCase()) ?? []);
+      if (padCross) {
+        worldBoxes = padCross;
+        isCross = true;
+      } else {
+        worldBoxes = localResult.boxes.map((b) => rotateLocalBox(b, c.x, c.y, cosRaw, sinRaw));
+      }
+    }
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -898,7 +970,7 @@ export function runDrcChecks(
       minY,
       maxX,
       maxY,
-      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}`, boxes: worldBoxes },
+      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}`, boxes: worldBoxes, isCross },
     });
   }
   const compTree = SpatialIndex.bulkLoad(compEntries);
@@ -932,10 +1004,11 @@ export function runDrcChecks(
       }
       if (gap < config.minComponentClearanceMm - 1e-5) {
         const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
+        const modeTag = a.item.isCross || b.item.isCross ? 'cross' : 'box';
         push({
           rule: 'component-overlap',
           severity: gap === 0 ? 'error' : 'warning',
-          message: `Close component courtyards: ${a.item.refDes} ↔ ${b.item.refDes} (gap ${gap.toFixed(2)} mm, centers ${dist.toFixed(2)} mm on ${a.item.side})`,
+          message: `Close component courtyards: ${a.item.refDes} ↔ ${b.item.refDes} (gap ${gap.toFixed(2)} mm, centers ${dist.toFixed(2)} mm on ${a.item.side}) [${modeTag}]`,
           measuredMm: gap,
           limitMm: config.minComponentClearanceMm,
           xMm: bestMidX,
@@ -953,6 +1026,7 @@ export function runDrcChecks(
     pinsByNet.set(p.netName, (pinsByNet.get(p.netName) ?? 0) + 1);
   }
   for (const n of nets) {
+    if (isDummyNetName(n.name)) continue;
     const pinCount = Math.max(n.pinCount, pinsByNet.get(n.name) ?? 0);
     if (pinCount === 1) {
       push({

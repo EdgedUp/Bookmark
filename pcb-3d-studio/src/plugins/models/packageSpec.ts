@@ -489,7 +489,7 @@ function parseThermistorName(
     leadForm: 'through-hole',
     bodyXmm: 2.3,
     bodyYmm: 2.3,
-    bodyZmm: 5.5,
+    bodyZmm: 2.3,
     pinCount: 2,
     pitchMm: 2.54,
     leadLengthMm: 2.0,

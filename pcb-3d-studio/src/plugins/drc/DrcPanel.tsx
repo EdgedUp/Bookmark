@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Layers, MapPin, Network, Play, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPlus, Download,
+  Eye, EyeOff, Layers, MapPin, Network, Play, ShieldCheck, SlidersHorizontal,
+} from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
+  ALL_DRC_RULES,
   DRC_PRESETS,
   serializeDrcReportCsv,
   type DrcPresetId,
@@ -28,6 +32,8 @@ export interface DrcPanelProps {
   onSliceAtActive?: () => void;
   autoIsolateLayer?: boolean;
   onToggleAutoIsolateLayer?: (on: boolean) => void;
+  drcPinsVisible?: boolean;
+  onToggleDrcPins?: (visible: boolean) => void;
   onToast: (msg: string) => void;
 }
 
@@ -48,16 +54,29 @@ export function DrcPanel({
   onSliceAtActive,
   autoIsolateLayer = false,
   onToggleAutoIsolateLayer,
+  drcPinsVisible = true,
+  onToggleDrcPins,
   onToast,
 }: DrcPanelProps) {
   const [preset, setPreset] = useState<DrcPresetId>('standard');
   const [config, setConfig] = useState<DrcRuleConfig>({ ...DRC_PRESETS.standard.config });
   const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');
   const [ruleFilter, setRuleFilter] = useState<DrcRuleId | 'all'>('all');
+  const [showRules, setShowRules] = useState(false);
+
+  const disabledRules = useMemo(() => new Set<DrcRuleId>(config.disabledRules ?? []), [config.disabledRules]);
+  const toggleRule = (id: DrcRuleId) => {
+    setConfig((prev) => {
+      const next = new Set<DrcRuleId>(prev.disabledRules ?? []);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return { ...prev, disabledRules: [...next] };
+    });
+  };
 
   const applyPreset = (p: DrcPresetId) => {
     setPreset(p);
-    setConfig({ ...DRC_PRESETS[p].config });
+    setConfig((prev) => ({ ...DRC_PRESETS[p].config, disabledRules: prev.disabledRules }));
   };
 
   const filtered = useMemo(() => {
@@ -68,6 +87,20 @@ export function DrcPanel({
       return true;
     });
   }, [report, ruleFilter, severityFilter]);
+
+  const activeIdx = useMemo(
+    () => filtered.findIndex((v) => v.id === activeViolationId),
+    [filtered, activeViolationId],
+  );
+
+  const stepViolation = (dir: 1 | -1) => {
+    if (filtered.length === 0) return;
+    const next =
+      activeIdx < 0
+        ? dir === 1 ? 0 : filtered.length - 1
+        : (activeIdx + dir + filtered.length) % filtered.length;
+    onSelectViolation(filtered[next]);
+  };
 
   const ruleCounts = useMemo(() => {
     const counts = new Map<DrcRuleId, number>();
@@ -97,14 +130,9 @@ export function DrcPanel({
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
     if (filtered.length === 0) return;
     const key = e.key.toLowerCase();
-    if (key === 'j' || key === 'k') {
+    if (key === 'j' || key === 'k' || e.key === ']' || e.key === '[') {
       e.preventDefault();
-      const idx = filtered.findIndex((v) => v.id === activeViolationId);
-      const next =
-        idx < 0
-          ? 0
-          : (idx + (key === 'j' ? 1 : -1) + filtered.length) % filtered.length;
-      onSelectViolation(filtered[next]);
+      stepViolation(key === 'j' || e.key === ']' ? 1 : -1);
     } else if (key === 'l' && onIsolateLayer) {
       const active = filtered.find((v) => v.id === activeViolationId);
       if (active?.layerName) {
@@ -212,6 +240,35 @@ export function DrcPanel({
           </label>
         </div>
 
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setShowRules((v) => !v)}
+            className="inline-flex w-full items-center justify-between rounded border border-slate-800 bg-slate-900/60 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800/80"
+          >
+            <span className="inline-flex items-center gap-1">
+              <SlidersHorizontal className="h-3 w-3 text-cyan-400" />
+              Rules ({ALL_DRC_RULES.length - disabledRules.size}/{ALL_DRC_RULES.length} enabled)
+            </span>
+            <span className="text-[9px] text-slate-400">{showRules ? 'Hide' : 'Configure'}</span>
+          </button>
+          {showRules && (
+            <div className="grid grid-cols-2 gap-1 rounded border border-slate-800 bg-slate-900/50 p-1.5 text-[10px]">
+              {ALL_DRC_RULES.map((rule) => (
+                <label key={rule.id} className="flex cursor-pointer items-center gap-1 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={!disabledRules.has(rule.id)}
+                    onChange={() => toggleRule(rule.id)}
+                    className="h-3 w-3 accent-cyan-500"
+                  />
+                  <span className="truncate">{rule.label}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+
         {!hasGeometry && (
           <div className="rounded border border-amber-500/40 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200">
             Load an IPC-2581 XML/CVG file to run geometric DFM/ERC checks.
@@ -295,6 +352,49 @@ export function DrcPanel({
                   title="Draft a Review finding summarizing all filtered violations"
                 >
                   <ClipboardPlus className="h-2.5 w-2.5" /> Log ({filtered.length})
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5 rounded border border-slate-800 bg-slate-900/60 px-2 py-1 text-[10px]">
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={filtered.length === 0}
+                  onClick={() => stepViolation(-1)}
+                  className="inline-flex items-center rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  title="Previous violation ([ or K)"
+                  aria-label="Previous violation"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="min-w-[44px] text-center font-mono text-[9px] text-slate-300 tabular-nums">
+                  {filtered.length === 0 ? '0 / 0' : `${activeIdx >= 0 ? activeIdx + 1 : 0} / ${filtered.length}`}
+                </span>
+                <button
+                  type="button"
+                  disabled={filtered.length === 0}
+                  onClick={() => stepViolation(1)}
+                  className="inline-flex items-center rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  title="Next violation (] or J)"
+                  aria-label="Next violation"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+              {onToggleDrcPins && (
+                <button
+                  type="button"
+                  onClick={() => onToggleDrcPins(!drcPinsVisible)}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] ${
+                    drcPinsVisible
+                      ? 'border-cyan-700/60 bg-cyan-950/60 text-cyan-200 hover:bg-cyan-900/60'
+                      : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                  title="Show or hide DRC warning pins on the 3D board"
+                >
+                  {drcPinsVisible ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                  {drcPinsVisible ? 'Hide Pins' : 'Show Pins'}
                 </button>
               )}
             </div>

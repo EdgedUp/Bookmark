@@ -234,6 +234,7 @@ export default function App() {
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
   const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number } | null>(null);
+  const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -1580,7 +1581,7 @@ export default function App() {
                 activeMeasurement={state.activeMeasurement}
                 unit={state.measureUnit}
               />
-              {state.drcReport && state.drcReport.violations.length > 0 && (state.activeTab === 'drc' || state.drcActiveViolation !== null) && (
+              {!drcPinsHidden && state.drcReport && state.drcReport.violations.length > 0 && (state.activeTab === 'drc' || state.drcActiveViolation !== null) && (
                 <Suspense fallback={null}>
                   <DrcWidgets
                     violations={state.drcReport.violations}
@@ -2145,7 +2146,7 @@ export default function App() {
                 activeVisualCount={
                   state.highlightedNets.length +
                   (state.selection ? 1 : 0) +
-                  (state.drcActiveViolation || state.drcReport ? 1 : 0) +
+                  (state.drcActiveViolation || (!drcPinsHidden && state.drcReport && state.activeTab === 'drc') ? 1 : 0) +
                   (activeCrossingKey ? 1 : 0) +
                   (state.diffHighlight3d ? 1 : 0) +
                   (state.xray ? 1 : 0) +
@@ -2167,10 +2168,10 @@ export default function App() {
                     selectAndFocus(null);
                     cleared.push('selection');
                   }
-                  if (s.drcActiveViolation || s.drcReport) {
+                  if (s.drcActiveViolation || (!drcPinsHidden && s.drcReport && s.activeTab === 'drc')) {
                     s.setDrcActiveViolation(null);
-                    s.setDrcReport(null);
-                    cleared.push('DRC warnings');
+                    setDrcPinsHidden(true);
+                    cleared.push('DRC highlights');
                   }
                   if (activeCrossingKey) {
                     setActiveCrossingKey(null);
@@ -2623,8 +2624,14 @@ export default function App() {
                     running={state.drcRunning}
                     report={state.drcReport}
                     activeViolationId={state.drcActiveViolation?.id ?? null}
-                    onRunChecks={handleRunDrc}
-                    onSelectViolation={handleSelectDrcViolation}
+                    onRunChecks={(cfg) => {
+                      setDrcPinsHidden(false);
+                      handleRunDrc(cfg);
+                    }}
+                    onSelectViolation={(v) => {
+                      setDrcPinsHidden(false);
+                      handleSelectDrcViolation(v);
+                    }}
                     onIsolateLayer={isolateLayerByName}
                     onInspectNet={(netName) => {
                       setConnectivityFocus({ netName, token: Date.now() });
@@ -2634,6 +2641,8 @@ export default function App() {
                     onRestoreLayers={() => applyLayerPreset('all-board')}
                     autoIsolateLayer={autoIsolateLayer}
                     onToggleAutoIsolateLayer={setAutoIsolateLayer}
+                    drcPinsVisible={!drcPinsHidden}
+                    onToggleDrcPins={(visible) => setDrcPinsHidden(!visible)}
                     onCreateFinding={(v) => {
                       setPendingFindingDraft({
                         title: `DRC ${v.rule}: ${v.message.slice(0, 80)}`,

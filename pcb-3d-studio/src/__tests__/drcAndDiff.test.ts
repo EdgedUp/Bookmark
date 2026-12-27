@@ -442,4 +442,52 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     expect(overlaps[0].message).toContain('R999');
     expect(overlaps[0].message).not.toContain('R807');
   });
+
+  it('skips dummy/no-connect nets in ERC and enforces per-rule caps and disabledRules', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+        { x: 30, y: 30 },
+        { x: 0, y: 30 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 30, maxY: 30 },
+      traces: [
+        // 5 narrow traces triggering trace-width
+        { layerName: 'TOP', net: 'SIG_A', x1: 2, y1: 2, x2: 8, y2: 2, widthMm: 0.05, lengthMm: 6, isArc: false },
+        { layerName: 'TOP', net: 'SIG_A', x1: 2, y1: 4, x2: 8, y2: 4, widthMm: 0.05, lengthMm: 6, isArc: false },
+        { layerName: 'TOP', net: 'SIG_A', x1: 2, y1: 6, x2: 8, y2: 6, widthMm: 0.05, lengthMm: 6, isArc: false },
+        { layerName: 'TOP', net: 'SIG_A', x1: 2, y1: 8, x2: 8, y2: 8, widthMm: 0.05, lengthMm: 6, isArc: false },
+        { layerName: 'TOP', net: 'SIG_A', x1: 2, y1: 10, x2: 8, y2: 10, widthMm: 0.05, lengthMm: 6, isArc: false },
+      ],
+      pads: [],
+      holes: [],
+      components: [],
+      netPins: {},
+    };
+    const nets = [
+      { id: 'n1', name: '$NONE$', pinCount: 141 },
+      { id: 'n2', name: 'NC_U1_5', pinCount: 2 },
+      { id: 'n3', name: 'UNCONNECTED-1', pinCount: 1 },
+      { id: 'n4', name: 'REAL_UNROUTED', pinCount: 3 },
+    ];
+    const report = runDrcChecks(geom, [], nets, [], {
+      ...DRC_PRESETS.standard.config,
+      maxPerRule: 2,
+      maxViolations: 50,
+    });
+    expect(report.violations.filter((v) => v.rule === 'trace-width')).toHaveLength(2);
+    expect(report.violations.filter((v) => v.rule === 'unrouted-net').map((v) => v.netName)).toEqual(['REAL_UNROUTED']);
+    expect(report.violations.filter((v) => v.rule === 'single-pin-net')).toHaveLength(0);
+
+    const disabledReport = runDrcChecks(geom, [], nets, [], {
+      ...DRC_PRESETS.standard.config,
+      disabledRules: ['trace-width', 'unrouted-net'],
+    });
+    expect(disabledReport.violations.filter((v) => v.rule === 'trace-width')).toHaveLength(0);
+    expect(disabledReport.violations.filter((v) => v.rule === 'unrouted-net')).toHaveLength(0);
+  });
 });

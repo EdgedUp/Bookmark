@@ -462,7 +462,24 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
     expect(spec.confidence).toBeGreaterThanOrEqual(0.9);
 
     const model = buildProceduralPackageGeometry(spec, 'high');
-    expect(model.parts.length).toBe(3); // black epoxy bead body + dual radial leads + yellow tip cap
+    expect(model.parts.length).toBe(3); // black epoxy bead body + dual horizontal leads + yellow tip cap
+    // Verify the bead lays flat horizontally (max Y ~ bead diameter, horizontal extent > height)
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const part of model.parts) {
+      const geo = part.geometry as { computeBoundingBox: () => void; boundingBox: { min: { y: number; z: number }; max: { y: number; z: number } } | null };
+      geo.computeBoundingBox();
+      if (geo.boundingBox) {
+        minY = Math.min(minY, geo.boundingBox.min.y);
+        maxY = Math.max(maxY, geo.boundingBox.max.y);
+        minZ = Math.min(minZ, geo.boundingBox.min.z);
+        maxZ = Math.max(maxZ, geo.boundingBox.max.z);
+      }
+    }
+    expect(minY).toBeGreaterThanOrEqual(-0.001);
+    expect(maxZ - minZ).toBeGreaterThan(maxY - minY);
 
     // Bare RT refDes on 2-pin part also resolves to thermistor
     const byRef = resolvePackageSpec({ packageName: 'CUSTOM_2PIN', partName: 'NTC', refDes: 'RT2', pinCount: 2 });

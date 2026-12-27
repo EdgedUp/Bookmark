@@ -584,41 +584,19 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     }
     metalGeos.push(...geos);
   } else if (spec.family === 'thermistor') {
-    // Radial epoxy-coated teardrop NTC/PTC bead thermistor (e.g. 311P18 / STHMS2):
-    // glossy dark teardrop bead, yellow dipped identification tip, and two
-    // parallel radial tinned-copper leads seated at the IPC pad centers.
+    // Radial epoxy-coated teardrop NTC/PTC bead thermistor (e.g. 311P18 / STHMS2)
+    // laid horizontally flat on the board: two leads solder vertically to the pads,
+    // bend flat along the PCB, and enter the glossy black teardrop bead resting on y = 0
+    // with its yellow dipped tip cap facing outward.
     const radialSegs = qualitySegments(quality, 18);
     const beadDiaMm = clamp(Math.min(spec.bodyXmm, spec.bodyYmm), 1.4, 5.0);
     const beadR = mm(beadDiaMm * 0.5);
-    const totalH = mm(clamp(spec.bodyZmm, 3.2, 12.0));
-    const leadStandoffY = mm(clamp(spec.leadLengthMm ?? spec.bodyZmm * 0.36, 1.0, spec.bodyZmm * 0.55));
-    const beadH = Math.max(mm(1.8), totalH - leadStandoffY);
-    const tipSplit = 0.72; // top ~28% dipped yellow cap
+    const beadLen = mm(clamp(beadDiaMm * 1.55, 2.2, 6.5));
+    const leadRun = mm(clamp(spec.leadLengthMm ?? 2.0, 1.0, 4.5));
+    const tipSplit = 0.72; // outer ~28% dipped yellow cap
+    const beadCenterY = beadR; // rests flush on board surface (y = 0)
 
-    // Lower glossy black teardrop body profile (from neck at leadStandoffY up to tipSplit)
-    const bodyProfile: Vector2[] = [
-      new Vector2(beadR * 0.32, leadStandoffY),
-      new Vector2(beadR * 0.55, leadStandoffY + beadH * 0.16),
-      new Vector2(beadR * 0.90, leadStandoffY + beadH * 0.38),
-      new Vector2(beadR * 1.00, leadStandoffY + beadH * 0.56),
-      new Vector2(beadR * 0.88, leadStandoffY + beadH * tipSplit),
-    ];
-    bodyGeos.push(new LatheGeometry(bodyProfile, radialSegs));
-
-    // Upper yellow dipped tip cap (rounded dome meeting bodyProfile cleanly)
-    const capProfile: Vector2[] = [
-      new Vector2(beadR * 0.88, leadStandoffY + beadH * (tipSplit - 0.01)),
-      new Vector2(beadR * 0.76, leadStandoffY + beadH * 0.84),
-      new Vector2(beadR * 0.48, leadStandoffY + beadH * 0.95),
-      new Vector2(0, leadStandoffY + beadH),
-    ];
-    accentGeos.push(new LatheGeometry(capProfile, radialSegs));
-
-    // Two parallel radial leads extending from board surface (y = 0) into the bead neck
-    const leadRadius = mm(clamp((spec.leadWidthMm ?? 0.35) * 0.5, 0.12, 0.32));
-    const leadTopY = leadStandoffY + beadH * 0.22;
-    const leadLen = Math.max(mm(1.0), leadTopY);
-    const leadSegs = qualitySegments(quality, 10);
+    // Pad centers in Three.js XZ plane
     const padPts = spec.pinPositions ?? [];
     let leadCoords: Array<[number, number]>;
     if (padPts.length >= 2) {
@@ -627,41 +605,81 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       const halfPitch = mm(clamp(spec.pitchMm > 0 ? spec.pitchMm * 0.5 : 1.27, 0.6, 3.0));
       leadCoords = [[-halfPitch, 0], [halfPitch, 0]];
     }
-    const neckR = beadR * 0.28;
-    for (let i = 0; i < leadCoords.length; i += 1) {
-      const [lx, lz] = leadCoords[i];
-      // Vertical pin rising from the pad to 80% of standoff height
-      const pinH = leadStandoffY * 0.82;
-      const pin = new CylinderGeometry(leadRadius, leadRadius, pinH, leadSegs);
-      pin.translate(lx, pinH * 0.5, lz);
-      metalGeos.push(pin);
+    const [p0x, p0z] = leadCoords[0];
+    const [p1x, p1z] = leadCoords[1];
+    const midX = (p0x + p1x) * 0.5;
+    const midZ = (p0z + p1z) * 0.5;
+    const spanLen = Math.hypot(p1x - p0x, p1z - p0z);
+    const axisX = spanLen > 1e-6 ? (p1x - p0x) / spanLen : 1;
+    const axisZ = spanLen > 1e-6 ? (p1z - p0z) / spanLen : 0;
+    // Horizontal direction perpendicular to the pad pair line
+    const perpX = -axisZ;
+    const perpZ = axisX;
+    const yaw = Math.atan2(perpX, perpZ);
 
-      // Slight inward taper stub entering the teardrop neck at leadTopY
-      const dist = Math.hypot(lx, lz);
-      const topX = dist > 1e-5 ? (lx / dist) * Math.min(dist, neckR) : lx;
-      const topZ = dist > 1e-5 ? (lz / dist) * Math.min(dist, neckR) : lz;
-      const dx = topX - lx;
-      const dz = topZ - lz;
-      const dy = leadTopY - pinH;
+    const neckX = midX + perpX * leadRun;
+    const neckZ = midZ + perpZ * leadRun;
+
+    // Lower glossy black teardrop body profile built along +Y, then laid flat along +Z
+    const bodyProfile: Vector2[] = [
+      new Vector2(beadR * 0.30, 0),
+      new Vector2(beadR * 0.52, beadLen * 0.16),
+      new Vector2(beadR * 0.88, beadLen * 0.38),
+      new Vector2(beadR * 1.00, beadLen * 0.56),
+      new Vector2(beadR * 0.88, beadLen * tipSplit),
+    ];
+    const bodyGeo = new LatheGeometry(bodyProfile, radialSegs);
+    bodyGeo.rotateX(Math.PI / 2);
+    bodyGeo.rotateY(yaw);
+    bodyGeo.translate(neckX, beadCenterY, neckZ);
+    bodyGeos.push(bodyGeo);
+
+    // Outer yellow dipped tip cap (rounded dome meeting bodyProfile cleanly)
+    const capProfile: Vector2[] = [
+      new Vector2(beadR * 0.88, beadLen * (tipSplit - 0.01)),
+      new Vector2(beadR * 0.76, beadLen * 0.84),
+      new Vector2(beadR * 0.48, beadLen * 0.95),
+      new Vector2(0, beadLen),
+    ];
+    const capGeo = new LatheGeometry(capProfile, radialSegs);
+    capGeo.rotateX(Math.PI / 2);
+    capGeo.rotateY(yaw);
+    capGeo.translate(neckX, beadCenterY, neckZ);
+    accentGeos.push(capGeo);
+
+    // Helper to build a cylinder segment between two 3D points
+    const leadRadius = mm(clamp((spec.leadWidthMm ?? 0.35) * 0.5, 0.12, 0.32));
+    const leadSegs = qualitySegments(quality, 10);
+    const addLeadSegment = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const dz = bz - az;
       const segLen = Math.hypot(dx, dy, dz);
-      if (segLen > 1e-5) {
-        const stub = new CylinderGeometry(leadRadius, leadRadius, segLen, leadSegs);
-        // Orient stub from (lx, pinH, lz) toward (topX, leadTopY, topZ)
-        const pitchAngle = Math.acos(clamp(dy / segLen, -1, 1));
-        if (Math.abs(pitchAngle) > 1e-4) {
-          const yaw = Math.atan2(dx, dz);
-          stub.rotateX(pitchAngle);
-          stub.rotateY(yaw);
-        }
-        stub.translate((lx + topX) * 0.5, (pinH + leadTopY) * 0.5, (lz + topZ) * 0.5);
-        metalGeos.push(stub);
+      if (segLen <= 1e-6) return;
+      const cyl = new CylinderGeometry(leadRadius, leadRadius, segLen, leadSegs);
+      const pitchAngle = Math.acos(clamp(dy / segLen, -1, 1));
+      if (Math.abs(pitchAngle) > 1e-4) {
+        const segYaw = Math.atan2(dx, dz);
+        cyl.rotateX(pitchAngle);
+        cyl.rotateY(segYaw);
       }
-      // Small flush collar if leadLen exceeds pinH (guarantees bounding box reaches y=0)
-      if (leadLen < pinH) {
-        const base = new CylinderGeometry(leadRadius, leadRadius, leadRadius, leadSegs);
-        base.translate(lx, leadRadius * 0.5, lz);
-        metalGeos.push(base);
-      }
+      cyl.translate((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
+      metalGeos.push(cyl);
+    };
+
+    // Route both leads from their pad centers vertically up to bendY, then horizontally into the bead neck
+    const bendY = Math.min(beadCenterY, mm(0.42));
+    const neckOffset = beadR * 0.16;
+    const entryDist = leadRun + beadLen * 0.18;
+    for (let i = 0; i < 2; i += 1) {
+      const [lx, lz] = leadCoords[i];
+      const sign = i === 0 ? -1 : 1;
+      const entryX = midX + perpX * entryDist + axisX * (sign * neckOffset);
+      const entryZ = midZ + perpZ * entryDist + axisZ * (sign * neckOffset);
+      // Vertical solder riser at pad (reaches y = 0)
+      addLeadSegment(lx, 0, lz, lx, bendY, lz);
+      // Horizontal lead lying along the board into the teardrop neck
+      addLeadSegment(lx, bendY, lz, entryX, beadCenterY, entryZ);
     }
   } else if (spec.family === 'chip' || spec.family === 'polarized-chip') {
     const alongX = spec.bodyXmm >= spec.bodyYmm;
