@@ -53,6 +53,7 @@ const WORKSPACE_ICONS: Record<WorkspaceId, typeof Compass> = {
   signals: Network,
   verify: ShieldCheck,
   review: ClipboardCheck,
+  rework: Cable,
   info: BarChart3,
 };
 

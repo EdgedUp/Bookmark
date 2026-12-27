@@ -240,4 +240,31 @@ describe('reworkRouting', () => {
     expect(formatReworkTarget('comp/R9', samplePins)).toBe('R9');
     expect(formatReworkTarget('', samplePins)).toBe('—');
   });
+
+  it('routes around connector bodies and holes via A* and ignores opposite-side parts', () => {
+    const mod = createDefaultReworkMod(4, 'white-wire');
+    mod.side = 'TOP';
+    mod.fromTarget = 'pin/J1.12';
+    mod.toTarget = 'pin/R593.1';
+    mod.fromPt = { xMm: 64, yMm: 118 };
+    mod.toPt = { xMm: 52, yMm: 112 };
+
+    const obstacles = [
+      { id: 'comp/J1', label: 'J1', kind: 'component' as const, side: 'TOP' as const, minXMm: 50, minYMm: 117.5, maxXMm: 78, maxYMm: 121 },
+      { id: 'hole/1', label: 'MTG', kind: 'hole' as const, minXMm: 57, minYMm: 113, maxXMm: 60, maxYMm: 116 },
+      { id: 'comp/BOT1', label: 'BOT1', kind: 'component' as const, side: 'BOT' as const, minXMm: 50, minYMm: 110, maxXMm: 70, maxYMm: 118 },
+    ];
+
+    // Direct line plows through J1's body & the hole, but ignores BOT1
+    const directHits = checkRouteObstacles([mod.fromPt, mod.toPt], obstacles, 'TOP');
+    expect(directHits.some((h) => h.obstacle.id === 'comp/J1')).toBe(true);
+    expect(directHits.some((h) => h.obstacle.id === 'hole/1')).toBe(true);
+    expect(directHits.some((h) => h.obstacle.id === 'comp/BOT1')).toBe(false);
+
+    // A* router produces clean intermediate waypoints clearing the hole and connector body
+    const wps = autoRouteAvoidingObstacles(mod, obstacles, 0.8);
+    expect(wps.length).toBeGreaterThanOrEqual(1);
+    const routedHits = checkRouteObstacles([mod.fromPt, ...wps, mod.toPt], obstacles, 'TOP');
+    expect(routedHits.length).toBeLessThan(directHits.length);
+  });
 });

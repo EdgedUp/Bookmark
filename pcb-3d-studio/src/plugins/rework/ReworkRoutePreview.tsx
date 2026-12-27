@@ -50,6 +50,9 @@ export function ReworkRoutePreview({
 }: ReworkRoutePreviewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [zoomMode, setZoomMode] = useState<'wire' | 'board'>('wire');
+
+  const activeMod = mods.find((m) => m.id === activeModId) ?? null;
 
   const bounds = useMemo(() => {
     let minX = Infinity;
@@ -63,9 +66,18 @@ export function ReworkRoutePreview({
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
     };
+    if (zoomMode === 'wire' && activeMod && isModPlaced(activeMod)) {
+      expand(activeMod.fromPt.xMm, activeMod.fromPt.yMm);
+      if (activeMod.kind !== 'remove-component') expand(activeMod.toPt.xMm, activeMod.toPt.yMm);
+      for (const wp of activeMod.waypoints) expand(wp.xMm, wp.yMm);
+      const span = Math.max(8, maxX - minX, maxY - minY);
+      const pad = Math.max(6, span * 0.45);
+      return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+    }
     const outline = ipcGeometry?.profileOutline ?? [];
     for (const p of outline) expand(p.x, p.y);
     for (const m of mods) {
+      if (!isModPlaced(m)) continue;
       expand(m.fromPt.xMm, m.fromPt.yMm);
       expand(m.toPt.xMm, m.toPt.yMm);
       for (const wp of m.waypoints) expand(wp.xMm, wp.yMm);
@@ -74,7 +86,7 @@ export function ReworkRoutePreview({
     const padX = Math.max(4, (maxX - minX) * 0.08);
     const padY = Math.max(4, (maxY - minY) * 0.08);
     return { minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY };
-  }, [ipcGeometry, mods]);
+  }, [ipcGeometry, mods, zoomMode, activeMod]);
 
   const spanX = Math.max(1, bounds.maxX - bounds.minX);
   const spanY = Math.max(1, bounds.maxY - bounds.minY);
@@ -108,20 +120,41 @@ export function ReworkRoutePreview({
     }).join(' ');
   }, [ipcGeometry, bounds.minX, bounds.minY, scale, offX, offY]);
 
-  const activeMod = mods.find((m) => m.id === activeModId) ?? null;
+  const visibleObstacles = useMemo(() => {
+    const filtered = obstacles.filter((o) => {
+      if (activeMod && o.kind === 'component' && o.side && o.side !== activeMod.side) return false;
+      return (
+        o.maxXMm >= bounds.minX &&
+        o.minXMm <= bounds.maxX &&
+        o.maxYMm >= bounds.minY &&
+        o.minYMm <= bounds.maxY
+      );
+    });
+    return filtered.slice(0, 160);
+  }, [obstacles, activeMod, bounds.minX, bounds.minY, bounds.maxX, bounds.maxY]);
+
   const activeHitIds = useMemo(() => {
-    if (!activeMod || activeMod.kind === 'deadbug' || obstacles.length === 0) return new Set<string>();
+    if (!activeMod || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) {
+      return new Set<string>();
+    }
     const route = buildReworkRoute(activeMod);
-    return new Set(checkRouteObstacles(route.points, obstacles).map((h) => h.obstacle.id));
+    return new Set(checkRouteObstacles(route.points, obstacles, activeMod.side).map((h) => h.obstacle.id));
   }, [activeMod, obstacles]);
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px] text-slate-400">
-        <span className="font-medium text-slate-300">2D Route, Fillets &amp; Obstacles (mm)</span>
-        <span>
-          {onAddWaypoint && activeModId ? 'Click: add · Drag: move · Right-click: del' : 'Select a mod'}
-        </span>
+      <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400">
+        <span className="font-medium text-slate-300">Manual 2D Router (mm)</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setZoomMode((z) => (z === 'wire' ? 'board' : 'wire'))}
+            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] text-cyan-300 hover:bg-slate-800"
+            title="Toggle zoomed-in view around the active wire vs full board"
+          >
+            {zoomMode === 'wire' ? 'Fit Board' : 'Zoom Wire'}
+          </button>
+        </div>
       </div>
       <div className="overflow-hidden rounded border border-slate-700 bg-slate-950">
         <svg
@@ -164,8 +197,8 @@ export function ReworkRoutePreview({
             />
           )}
 
-          {/* Component & mounting-hole obstacles (capped for fast SVG rendering) */}
-          {obstacles.slice(0, 120).map((obs) => {
+          {/* Component & mounting-hole obstacles within the active view window */}
+          {visibleObstacles.map((obs) => {
             const p1 = toSvg(obs.minXMm, obs.maxYMm);
             const p2 = toSvg(obs.maxXMm, obs.minYMm);
             const rw = Math.max(2, p2.x - p1.x);

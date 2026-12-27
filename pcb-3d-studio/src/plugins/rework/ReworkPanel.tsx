@@ -170,7 +170,7 @@ export function ReworkPanel({
   const techSteps = useMemo(() => (activeMod ? generateTechnicianSteps(activeMod) : []), [activeMod]);
   const obstacleHits = useMemo(() => {
     if (!activeMod || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) return [];
-    return checkRouteObstacles(buildReworkRoute(activeMod).points, obstacles);
+    return checkRouteObstacles(buildReworkRoute(activeMod).points, obstacles, activeMod.side);
   }, [activeMod, obstacles]);
 
   const pinNetById = useMemo(() => {
@@ -444,11 +444,11 @@ export function ReworkPanel({
 
               {mods.length === 0 ? (
                 <div className="rounded border border-cyan-800/60 bg-cyan-950/20 p-2.5 text-[11px] leading-relaxed text-slate-300 space-y-1">
-                  <div className="font-semibold text-cyan-200">Quick Start — No typing required</div>
+                  <div className="font-semibold text-cyan-200">Quick Start — Right-click to place</div>
                   <ol className="list-decimal list-inside space-y-0.5 text-[10px] text-slate-300">
-                    <li><strong>Right-click</strong> any part on the 3D board → <em>Start white wire (A)</em>, <em>Remove / lift (DNP)</em>, or <em>Add deadbug</em>.</li>
-                    <li><strong>Right-click</strong> a second part → <em>End white wire (B)</em> to route it in 3D.</li>
-                    <li>Adjust gauge, lift height, adhesive, or series parts — IPC checks update live.</li>
+                    <li><strong>Right-click</strong> any pad/part → <em>Board Mod / Rework</em> → <em>Start white wire (A)</em>, <em>Remove (DNP)</em>, or <em>Deadbug</em>.</li>
+                    <li><strong>Right-click</strong> a second pad → <em>End white wire (B)</em> to render a true 3D wire at exact AWG gauge OD.</li>
+                    <li><strong>Right-click</strong> intermediate points → <em>Add route waypoint</em>, or drag waypoints in the zoomed 2D router below.</li>
                   </ol>
                 </div>
               ) : (
@@ -583,12 +583,6 @@ export function ReworkPanel({
                               {label} {netName && <span className="font-mono font-normal text-slate-400">({netName})</span>}
                             </span>
                             <div className="flex items-center gap-1">
-                              {onSetPickingTarget && (
-                                <button type="button" onClick={() => onSetPickingTarget(pickingTarget === which ? null : which)}
-                                  className={`rounded border px-1.5 py-0.5 text-[9px] ${pickingTarget === which ? 'border-amber-400 bg-amber-600 text-slate-950 font-bold' : 'border-amber-700/60 bg-amber-950/60 text-amber-200'}`}>
-                                  {pickingTarget === which ? 'Picking…' : 'Pick 3D'}
-                                </button>
-                              )}
                               {selectedTargetId && (
                                 <button type="button" onClick={() => {
                                   const nextPt = selectedTargetPtMm ?? pt;

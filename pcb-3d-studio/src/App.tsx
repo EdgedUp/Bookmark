@@ -296,19 +296,20 @@ export default function App() {
     const gIdx = state.geometryIndex;
     if (gIdx) {
       for (const row of state.bomRows) {
-        if (out.length >= 160) break;
+        if (out.length >= 1200) break;
         const box = gIdx.getBox(row.id);
         if (!box) continue;
-        const hx = Math.max(0.5, (box.max[0] - box.min[0]) * 500);
-        const hy = Math.max(0.5, (box.max[2] - box.min[2]) * 500);
+        const hx = Math.max(0.35, (box.max[0] - box.min[0]) * 500);
+        const hy = Math.max(0.35, (box.max[2] - box.min[2]) * 500);
         const cx = box.center[0] * 1000;
         const cy = -box.center[2] * 1000;
         const hMm = Math.max(0, (box.max[1] - box.min[1]) * 1000);
-        if (hx < 1.2 && hy < 1.2 && hMm < 2.0) continue; // skip tiny 0402s
+        if (hx < 0.7 && hy < 0.7 && hMm < 1.2) continue;
         out.push({
           id: row.id,
           label: row.refDes,
           kind: 'component',
+          side: row.side?.toUpperCase().includes('BOT') ? 'BOT' : 'TOP',
           minXMm: cx - hx,
           minYMm: cy - hy,
           maxXMm: cx + hx,
@@ -1533,35 +1534,9 @@ export default function App() {
     };
   }, [state.geometryIndex, state.selection]);
 
-  useEffect(() => {
-    if (!reworkPickTarget || !selectedSectionTarget || !activeReworkModId) return;
-    const ptMm = {
-      xMm: Number((selectedSectionTarget.worldCenter[0] * 1000).toFixed(2)),
-      yMm: Number((-selectedSectionTarget.worldCenter[2] * 1000).toFixed(2)),
-    };
-    const pickedPin = state.pins.find((p) => p.id === selectedSectionTarget.label);
-    const ownerCompId = pickedPin?.componentId ?? selectedSectionTarget.label;
-    const ownerRow = state.bomRows.find((r) => r.id === ownerCompId || r.refDes === ownerCompId);
-    const detectedSide: 'TOP' | 'BOT' | undefined = ownerRow?.side
-      ? ownerRow.side.toUpperCase().includes('BOT') ? 'BOT' : 'TOP'
-      : undefined;
-    handleChangeReworkMods(
-      reworkMods.map((m) =>
-        m.id !== activeReworkModId
-          ? m
-          : reworkPickTarget === 'from'
-            ? {
-                ...m,
-                ...(detectedSide ? { side: detectedSide } : {}),
-                fromTarget: selectedSectionTarget.label,
-                fromPt: ptMm,
-              }
-            : { ...m, toTarget: selectedSectionTarget.label, toPt: ptMm },
-      ),
-    );
-    showToast(`Set ${reworkPickTarget === 'from' ? 'Start Pad (A)' : 'End Pad (B)'} to ${selectedSectionTarget.label}`);
-    setReworkPickTarget(reworkPickTarget === 'from' ? 'to' : null);
-  }, [selectedSectionTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Note: Rework wire Start/End/Waypoint placement is intentionally restricted to the
+  // right-click context menu (or explicit "Use Sel" / pin picker controls) so normal
+  // left-clicking on the 3D board never accidentally overwrites wire anchors.
 
   const activeDrcSectionTarget = useMemo(() => {
     const v = state.drcActiveViolation;
@@ -1739,6 +1714,7 @@ export default function App() {
                 hasActiveWireMod={reworkMods.some(
                   (m) => m.id === activeReworkModId && (m.kind === 'white-wire' || m.kind === 'wire-and-deadbug'),
                 )}
+                defaultOpenRework={state.activeTab === 'rework'}
                 onReworkAction={(action, targetIdOverride) => {
                   const comp = contextMenu.component;
                   const picked = contextMenu.pickedTarget;
@@ -1774,9 +1750,9 @@ export default function App() {
                     mod.fromPt = ptMm;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
-                    setReworkPickTarget('to');
+                    setReworkPickTarget(null);
                     state.setActiveTab('rework');
-                    showToast(`${mod.label}: Start (A) set to ${targetLabel}. Right-click or pick End (B) next.`);
+                    showToast(`${mod.label}: Start (A) set to ${targetLabel}. Right-click End (B) next.`);
                   } else if (action === 'end-wire') {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;
@@ -1788,6 +1764,16 @@ export default function App() {
                     setReworkPickTarget(null);
                     state.setActiveTab('rework');
                     showToast(`${active.label}: End (B) set to ${targetLabel}. Wire routed!`);
+                  } else if (action === 'add-waypoint') {
+                    const active = reworkMods.find((m) => m.id === activeReworkModId);
+                    if (!active) return;
+                    handleChangeReworkMods(
+                      reworkMods.map((m) =>
+                        m.id === active.id ? { ...m, waypoints: [...m.waypoints, ptMm] } : m,
+                      ),
+                    );
+                    state.setActiveTab('rework');
+                    showToast(`${active.label}: Added waypoint at ${targetLabel} (${ptMm.xMm}, ${ptMm.yMm} mm).`);
                   } else if (action === 'remove-part') {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
                     mod.side = side;

@@ -212,6 +212,7 @@ export interface ReworkObstacle {
   id: string;
   label: string;
   kind: 'component' | 'hole';
+  side?: 'TOP' | 'BOT';
   minXMm: number;
   minYMm: number;
   maxXMm: number;
@@ -247,94 +248,265 @@ function segmentIntersectsRect(
   return false;
 }
 
-function isEndpointNearObstacle(pt: ReworkPoint2D, obs: ReworkObstacle, margin = 0.4): boolean {
+function isPointInsideRect(pt: ReworkPoint2D, r: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): boolean {
   return (
-    pt.xMm >= obs.minXMm - margin &&
-    pt.xMm <= obs.maxXMm + margin &&
-    pt.yMm >= obs.minYMm - margin &&
-    pt.yMm <= obs.maxYMm + margin
+    pt.xMm >= r.minX - margin &&
+    pt.xMm <= r.maxX + margin &&
+    pt.yMm >= r.minY - margin &&
+    pt.yMm <= r.maxY + margin
   );
 }
 
+/**
+ * Checks whether a routed polyline collides with board obstacles.
+ * Filters by `side` when provided (holes always block both sides).
+ * Only the immediate pad-escape sample at `start`/`end` is exempt so a wire
+ * anchored to one connector pin cannot plow sideways through the rest of the
+ * connector body or adjacent leads.
+ */
 export function checkRouteObstacles(
   points: readonly ReworkPoint2D[],
   obstacles: readonly ReworkObstacle[],
+  side?: 'TOP' | 'BOT',
 ): ObstacleHit[] {
   if (points.length < 2 || obstacles.length === 0) return [];
   const start = points[0];
   const end = points[points.length - 1];
+  const escapeRadiusMm = 0.75;
   const hits: ObstacleHit[] = [];
   const seenIds = new Set<string>();
   for (const obs of obstacles) {
-    // Allow wire to leave/enter pads directly attached to a component
-    if (obs.kind === 'component' && (isEndpointNearObstacle(start, obs) || isEndpointNearObstacle(end, obs))) {
-      continue;
-    }
+    if (side && obs.kind === 'component' && obs.side && obs.side !== side) continue;
     const r = { minX: obs.minXMm, minY: obs.minYMm, maxX: obs.maxXMm, maxY: obs.maxYMm };
+    const startInside = obs.kind === 'component' && isPointInsideRect(start, r, 0.35);
+    const endInside = obs.kind === 'component' && isPointInsideRect(end, r, 0.35);
     for (let i = 0; i < points.length - 1; i++) {
-      if (segmentIntersectsRect(points[i], points[i + 1], r)) {
-        if (!seenIds.has(obs.id)) {
-          seenIds.add(obs.id);
-          hits.push({ obstacle: obs, segmentIndex: i });
+      const a = points[i];
+      const b = points[i + 1];
+      if (!startInside && !endInside) {
+        if (segmentIntersectsRect(a, b, r)) {
+          if (!seenIds.has(obs.id)) {
+            seenIds.add(obs.id);
+            hits.push({ obstacle: obs, segmentIndex: i });
+          }
+          break;
         }
-        break;
+      } else {
+        // Sample segment: only penalize points that linger inside the body beyond the pad escape radius
+        const steps = 14;
+        let hitBody = false;
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const x = a.xMm + (b.xMm - a.xMm) * t;
+          const y = a.yMm + (b.yMm - a.yMm) * t;
+          const nearStart = Math.hypot(x - start.xMm, y - start.yMm) <= escapeRadiusMm;
+          const nearEnd = Math.hypot(x - end.xMm, y - end.yMm) <= escapeRadiusMm;
+          if (!nearStart && !nearEnd && x > r.minX && x < r.maxX && y > r.minY && y < r.maxY) {
+            hitBody = true;
+            break;
+          }
+        }
+        if (hitBody) {
+          if (!seenIds.has(obs.id)) {
+            seenIds.add(obs.id);
+            hits.push({ obstacle: obs, segmentIndex: i });
+          }
+          break;
+        }
       }
     }
   }
   return hits;
 }
 
+function simplifyCollinearPoints(pts: ReworkPoint2D[]): ReworkPoint2D[] {
+  if (pts.length <= 2) return pts;
+  const out: ReworkPoint2D[] = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = out[out.length - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const v1x = curr.xMm - prev.xMm;
+    const v1y = curr.yMm - prev.yMm;
+    const v2x = next.xMm - curr.xMm;
+    const v2y = next.yMm - curr.yMm;
+    const cross = Math.abs(v1x * v2y - v1y * v2x);
+    if (cross > 0.04) {
+      out.push(curr);
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
 /**
- * Generates an obstacle-avoiding orthogonal detour waypoint set by testing
- * clean upper/lower/left/right bypass corridors and picking the shortest
- * collision-free path.
+ * Generates an obstacle-avoiding waypoint path using a fast bounded 2D A*
+ * router (orthogonal + 45° diagonals with bend-cost preference for IPC-clean
+ * routing), falling back to orthogonal bypass corridors if the grid is blocked.
  */
 export function autoRouteAvoidingObstacles(
   mod: ReworkMod,
   obstacles: readonly ReworkObstacle[],
-  marginMm = 2.0,
+  marginMm = 1.0,
 ): ReworkPoint2D[] {
   const s = mod.fromPt;
   const e = mod.toPt;
-  const directCheck = checkRouteObstacles([s, e], obstacles);
+  const sideObs = obstacles.filter((o) => o.kind === 'hole' || !o.side || o.side === mod.side);
+  const directCheck = checkRouteObstacles([s, e], sideObs, mod.side);
   if (directCheck.length === 0) return [];
 
+  const spanDist = Math.hypot(e.xMm - s.xMm, e.yMm - s.yMm);
+  const pad = Math.max(8, Math.min(20, spanDist * 0.45 + 6));
+  const minX = Math.min(s.xMm, e.xMm) - pad;
+  const maxX = Math.max(s.xMm, e.xMm) + pad;
+  const minY = Math.min(s.yMm, e.yMm) - pad;
+  const maxY = Math.max(s.yMm, e.yMm) + pad;
+  const wMm = Math.max(4, maxX - minX);
+  const hMm = Math.max(4, maxY - minY);
+
+  const maxDim = 68;
+  const stepMm = Math.max(0.5, Math.max(wMm, hMm) / maxDim);
+  const cols = Math.min(maxDim + 1, Math.ceil(wMm / stepMm) + 1);
+  const rows = Math.min(maxDim + 1, Math.ceil(hMm / stepMm) + 1);
+
+  const toGrid = (p: ReworkPoint2D) => ({
+    gx: Math.max(0, Math.min(cols - 1, Math.round((p.xMm - minX) / stepMm))),
+    gy: Math.max(0, Math.min(rows - 1, Math.round((p.yMm - minY) / stepMm))),
+  });
+  const toWorld = (gx: number, gy: number): ReworkPoint2D => ({
+    xMm: Number((minX + gx * stepMm).toFixed(2)),
+    yMm: Number((minY + gy * stepMm).toFixed(2)),
+  });
+
+  const startG = toGrid(s);
+  const endG = toGrid(e);
+
+  const localObs = sideObs.filter(
+    (o) =>
+      o.maxXMm + marginMm >= minX &&
+      o.minXMm - marginMm <= maxX &&
+      o.maxYMm + marginMm >= minY &&
+      o.minYMm - marginMm <= maxY,
+  );
+
+  const blocked = new Uint8Array(cols * rows);
+  for (const obs of localObs) {
+    const m = obs.kind === 'hole' ? Math.max(0.6, marginMm * 0.75) : marginMm * 0.65;
+    const gx0 = Math.max(0, Math.floor((obs.minXMm - m - minX) / stepMm));
+    const gx1 = Math.min(cols - 1, Math.ceil((obs.maxXMm + m - minX) / stepMm));
+    const gy0 = Math.max(0, Math.floor((obs.minYMm - m - minY) / stepMm));
+    const gy1 = Math.min(rows - 1, Math.ceil((obs.maxYMm + m - minY) / stepMm));
+    for (let gy = gy0; gy <= gy1; gy++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        blocked[gy * cols + gx] = obs.kind === 'hole' ? 2 : 1;
+      }
+    }
+  }
+  blocked[startG.gy * cols + startG.gx] = 0;
+  blocked[endG.gy * cols + endG.gx] = 0;
+
+  const total = cols * rows;
+  const gScore = new Float32Array(total).fill(Infinity);
+  const parent = new Int32Array(total).fill(-1);
+  const parentDir = new Int8Array(total).fill(-1);
+  const closed = new Uint8Array(total);
+  const dirs: ReadonlyArray<[number, number, number]> = [
+    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+    [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414],
+  ];
+
+  const startIdx = startG.gy * cols + startG.gx;
+  const endIdx = endG.gy * cols + endG.gx;
+  gScore[startIdx] = 0;
+
+  const open: Array<{ idx: number; f: number }> = [
+    { idx: startIdx, f: Math.hypot(endG.gx - startG.gx, endG.gy - startG.gy) },
+  ];
+
+  let found = false;
+  let expanded = 0;
+  const maxExpand = 6000;
+
+  while (open.length > 0 && expanded < maxExpand) {
+    let bestPos = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (open[i].f < open[bestPos].f) bestPos = i;
+    }
+    const curr = open.splice(bestPos, 1)[0];
+    const cIdx = curr.idx;
+    if (closed[cIdx]) continue;
+    closed[cIdx] = 1;
+    expanded++;
+    if (cIdx === endIdx) {
+      found = true;
+      break;
+    }
+    const cx = cIdx % cols;
+    const cy = Math.floor(cIdx / cols);
+    const pDir = parentDir[cIdx];
+
+    for (let d = 0; d < dirs.length; d++) {
+      const [dx, dy, cost] = dirs[d];
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const nIdx = ny * cols + nx;
+      if (closed[nIdx]) continue;
+      const cellState = blocked[nIdx];
+      const cellPenalty = cellState === 2 ? 200 : cellState === 1 ? 18 : 0;
+      const bendPenalty = pDir >= 0 && pDir !== d ? 0.35 : 0;
+      const tentativeG = gScore[cIdx] + cost + cellPenalty + bendPenalty;
+      if (tentativeG < gScore[nIdx]) {
+        gScore[nIdx] = tentativeG;
+        parent[nIdx] = cIdx;
+        parentDir[nIdx] = d;
+        const h = Math.hypot(endG.gx - nx, endG.gy - ny);
+        open.push({ idx: nIdx, f: tentativeG + h });
+      }
+    }
+  }
+
+  if (found) {
+    const rawPts: ReworkPoint2D[] = [];
+    let cur = endIdx;
+    while (cur !== -1 && cur !== startIdx) {
+      rawPts.push(toWorld(cur % cols, Math.floor(cur / cols)));
+      cur = parent[cur];
+    }
+    rawPts.reverse();
+    const full = simplifyCollinearPoints([s, ...rawPts, e]);
+    return full.slice(1, -1);
+  }
+
   const orthoMidX = (s.xMm + e.xMm) / 2;
+  let bMinY = Math.min(s.yMm, e.yMm);
+  let bMaxY = Math.max(s.yMm, e.yMm);
+  let bMinX = Math.min(s.xMm, e.xMm);
+  let bMaxX = Math.max(s.xMm, e.xMm);
+  for (const h of directCheck) {
+    bMinY = Math.min(bMinY, h.obstacle.minYMm - marginMm);
+    bMaxY = Math.max(bMaxY, h.obstacle.maxYMm + marginMm);
+    bMinX = Math.min(bMinX, h.obstacle.minXMm - marginMm);
+    bMaxX = Math.max(bMaxX, h.obstacle.maxXMm + marginMm);
+  }
   const candidates: ReworkPoint2D[][] = [
     [{ xMm: e.xMm, yMm: s.yMm }],
     [{ xMm: s.xMm, yMm: e.yMm }],
     [{ xMm: orthoMidX, yMm: s.yMm }, { xMm: orthoMidX, yMm: e.yMm }],
+    [{ xMm: s.xMm, yMm: bMaxY }, { xMm: e.xMm, yMm: bMaxY }],
+    [{ xMm: s.xMm, yMm: bMinY }, { xMm: e.xMm, yMm: bMinY }],
+    [{ xMm: bMinX, yMm: s.yMm }, { xMm: bMinX, yMm: e.yMm }],
+    [{ xMm: bMaxX, yMm: s.yMm }, { xMm: bMaxX, yMm: e.yMm }],
   ];
-
-  let minY = Math.min(s.yMm, e.yMm);
-  let maxY = Math.max(s.yMm, e.yMm);
-  let minX = Math.min(s.xMm, e.xMm);
-  let maxX = Math.max(s.xMm, e.xMm);
-  for (const h of directCheck) {
-    minY = Math.min(minY, h.obstacle.minYMm - marginMm);
-    maxY = Math.max(maxY, h.obstacle.maxYMm + marginMm);
-    minX = Math.min(minX, h.obstacle.minXMm - marginMm);
-    maxX = Math.max(maxX, h.obstacle.maxXMm + marginMm);
-  }
-  candidates.push(
-    [{ xMm: s.xMm, yMm: maxY }, { xMm: e.xMm, yMm: maxY }],
-    [{ xMm: s.xMm, yMm: minY }, { xMm: e.xMm, yMm: minY }],
-    [{ xMm: minX, yMm: s.yMm }, { xMm: minX, yMm: e.yMm }],
-    [{ xMm: maxX, yMm: s.yMm }, { xMm: maxX, yMm: e.yMm }],
-  );
-
   const pathLen = (wps: ReworkPoint2D[]) => {
     const full = [s, ...wps, e];
     let len = 0;
-    for (let i = 0; i < full.length - 1; i++) {
-      len += Math.hypot(full[i + 1].xMm - full[i].xMm, full[i + 1].yMm - full[i].yMm);
-    }
+    for (let i = 0; i < full.length - 1; i++) len += Math.hypot(full[i + 1].xMm - full[i].xMm, full[i + 1].yMm - full[i].yMm);
     return len;
   };
-
   let best: { wps: ReworkPoint2D[]; hits: number; len: number } | null = null;
   for (const wps of candidates) {
-    const hits = checkRouteObstacles([s, ...wps, e], obstacles).length;
+    const hits = checkRouteObstacles([s, ...wps, e], sideObs, mod.side).length;
     const len = pathLen(wps);
     if (!best || hits < best.hits || (hits === best.hits && len < best.len)) {
       best = { wps, hits, len };

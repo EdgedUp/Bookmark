@@ -1,6 +1,6 @@
 import type { PluginTabId } from '../core/pluginTypes';
 
-export type WorkspaceId = 'explore' | 'signals' | 'verify' | 'review' | 'info';
+export type WorkspaceId = 'explore' | 'signals' | 'verify' | 'review' | 'rework' | 'info';
 
 export interface WorkspaceTool {
   id: PluginTabId;
@@ -17,7 +17,7 @@ export interface WorkspaceDef {
   subtitle: string;
   defaultTab: PluginTabId;
   position: 'top' | 'bottom';
-  shortcutDigit: '1' | '2' | '3' | '4' | '5';
+  shortcutDigit: '1' | '2' | '3' | '4' | '5' | '6';
   tools: WorkspaceTool[];
 }
 
@@ -173,14 +173,6 @@ export const WORKSPACES: WorkspaceDef[] = [
         workspaceId: 'review',
       },
       {
-        id: 'rework',
-        label: 'Board Mod / Rework',
-        shortLabel: 'Rework',
-        description: 'White wiring, deadbugging, IPC-7711/7721 routing & wire gauge checks',
-        keywords: 'rework mod white wire jumper deadbug flywire ipc 7711 7721 awg gauge staking',
-        workspaceId: 'review',
-      },
-      {
         id: 'present',
         label: 'Slide Deck',
         shortLabel: 'Slide Deck',
@@ -191,12 +183,30 @@ export const WORKSPACES: WorkspaceDef[] = [
     ],
   },
   {
+    id: 'rework',
+    label: 'Rework',
+    subtitle: 'White wiring, deadbugging & IPC-7711/7721 mods',
+    defaultTab: 'rework',
+    position: 'top',
+    shortcutDigit: '5',
+    tools: [
+      {
+        id: 'rework',
+        label: 'Board Mod / Rework',
+        shortLabel: 'Board Mods',
+        description: 'White wiring, deadbugging, lifted leads, A* routing & traveler export',
+        keywords: 'rework mod white wire jumper deadbug flywire ipc 7711 7721 awg gauge staking lifted lead',
+        workspaceId: 'rework',
+      },
+    ],
+  },
+  {
     id: 'info',
     label: 'Info',
     subtitle: 'Board overview & rendering telemetry',
     defaultTab: 'stats',
     position: 'bottom',
-    shortcutDigit: '5',
+    shortcutDigit: '6',
     tools: [
       {
         id: 'stats',

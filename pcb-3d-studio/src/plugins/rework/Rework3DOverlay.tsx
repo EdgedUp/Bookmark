@@ -1,10 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { useEffect, useRef } from 'react';
+import {
+  BoxGeometry,
+  CatmullRomCurve3,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  SphereGeometry,
+  TubeGeometry,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 import type { WorldBounds } from '@boardui/viewer';
 import {
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
+  resolveWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
   type ReworkTerminationMode,
@@ -16,22 +34,25 @@ export interface Rework3DOverlayProps {
   mods: readonly ReworkMod[];
   activeModId: string | null;
   boardBounds: WorldBounds | null;
-  /** Exact PCB substrate thickness in mm (anchors wires to the real PCB surface, not tall components). */
+  /** Exact PCB substrate thickness in mm (anchors geometry to the true PCB face). */
   boardThicknessMm?: number | null;
   getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
 }
 
-interface ProjectedOverlaySize {
-  width: number;
-  height: number;
-  pose: { position: [number, number, number]; target: [number, number, number] };
+const UP = new Vector3(0, 1, 0);
+
+function mmToWorld(xMm: number, yMm: number, side: 'TOP' | 'BOT', halfThicknessM: number, liftMm = 0): Vector3 {
+  const wy = side === 'BOT'
+    ? -halfThicknessM - liftMm / 1000
+    : halfThicknessM + liftMm / 1000;
+  return new Vector3(xMm / 1000, wy, -yMm / 1000);
 }
 
 /**
- * Computes a smooth, 3D-space-locked filleted polyline in board mm BEFORE
- * camera projection so bend radii stay fixed in physical 3D space during orbit/zoom.
+ * Generates corner-filleted points in board mm before building the 3D tube curve
+ * so straight runs stay taut and bends obey IPC minimum bend radius.
  */
-function buildFilletedBoardPoints(points: readonly ReworkPoint2D[], radiusMm: number, arcSegs = 6): ReworkPoint2D[] {
+function buildFilletedBoardPoints(points: readonly ReworkPoint2D[], radiusMm: number, arcSegs = 5): ReworkPoint2D[] {
   if (points.length < 3 || radiusMm <= 0.05) return [...points];
   const out: ReworkPoint2D[] = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
@@ -54,7 +75,6 @@ function buildFilletedBoardPoints(points: readonly ReworkPoint2D[], radiusMm: nu
     for (let s = 0; s <= arcSegs; s++) {
       const t = s / arcSegs;
       const omt = 1 - t;
-      // Quadratic Bézier corner fillet locked in board mm coordinates
       out.push({
         xMm: omt * omt * pStart.xMm + 2 * omt * t * curr.xMm + t * t * pEnd.xMm,
         yMm: omt * omt * pStart.yMm + 2 * omt * t * curr.yMm + t * t * pEnd.yMm,
@@ -65,20 +85,272 @@ function buildFilletedBoardPoints(points: readonly ReworkPoint2D[], radiusMm: nu
   return out;
 }
 
-function pointsToSvgPolyline(pts: ReadonlyArray<{ x: number; y: number }>): string {
-  if (pts.length < 2) return '';
-  return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+/** Places a cylinder aligned directly between two 3D world points. */
+function makeSegmentCylinder(a: Vector3, b: Vector3, radiusM: number, material: MeshStandardMaterial, radialSegs = 10): Mesh | null {
+  const dir = new Vector3().subVectors(b, a);
+  const len = dir.length();
+  if (len < 1e-6) return null;
+  const geom = new CylinderGeometry(radiusM, radiusM, len, radialSegs);
+  const mesh = new Mesh(geom, material);
+  mesh.position.addVectors(a, b).multiplyScalar(0.5);
+  const quat = new Quaternion().setFromUnitVectors(UP, dir.normalize());
+  mesh.quaternion.copy(quat);
+  return mesh;
+}
+
+function getPackageDimsMm(pkg = ''): [number, number, number] {
+  const u = pkg.toUpperCase();
+  if (u.includes('SOIC')) return [5.0, 1.5, 4.0];
+  if (u.includes('SOT-23') || u.includes('SOT23')) return [2.9, 1.1, 1.6];
+  if (u.includes('SOD')) return [2.5, 1.0, 1.3];
+  if (u.includes('1206')) return [3.2, 1.0, 1.6];
+  if (u.includes('0805')) return [2.0, 0.85, 1.25];
+  if (u.includes('0402')) return [1.0, 0.5, 0.5];
+  return [1.6, 0.75, 0.8]; // 0603 default
+}
+
+function disposeGroup(group: Group): void {
+  group.traverse((obj) => {
+    if (obj instanceof Mesh) {
+      obj.geometry.dispose();
+      const mat = obj.material;
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat.dispose();
+    }
+  });
+  group.clear();
+}
+
+function buildModGroup(
+  mod: ReworkMod,
+  isActive: boolean,
+  halfThicknessM: number,
+  sideOpacity: number,
+): Group {
+  const group = new Group();
+  const transparent = sideOpacity < 0.99;
+  const lift = Math.max(0.3, Math.min(8, mod.liftHeightMm ?? 1.8));
+  const resolvedWire = resolveWireSpec(mod.wire);
+  // True physically-scaled wire insulation outer radius in meters (AWG 32 = 0.29mm vs AWG 16 = 1.04mm)
+  const wireRadiusM = Math.max(0.00018, (resolvedWire.odMm / 2) / 1000);
+
+  if (mod.kind === 'remove-component') {
+    const center = mmToWorld(mod.fromPt.xMm, mod.fromPt.yMm, mod.side, halfThicknessM, 0.55);
+    const mat = new MeshStandardMaterial({
+      color: new Color('#f43f5e'),
+      emissive: new Color('#881337'),
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      transparent: true,
+      opacity: (isActive ? 0.92 : 0.7) * sideOpacity,
+    });
+    const arm = 0.0018;
+    const bar1 = makeSegmentCylinder(
+      new Vector3(center.x - arm, center.y, center.z - arm),
+      new Vector3(center.x + arm, center.y, center.z + arm),
+      0.00028,
+      mat,
+      8,
+    );
+    const bar2 = makeSegmentCylinder(
+      new Vector3(center.x - arm, center.y, center.z + arm),
+      new Vector3(center.x + arm, center.y, center.z - arm),
+      0.00028,
+      mat,
+      8,
+    );
+    if (bar1) group.add(bar1);
+    if (bar2) group.add(bar2);
+    return group;
+  }
+
+  const route = buildReworkRoute(mod);
+  const compliance = evaluateReworkCompliance(mod);
+
+  const addEndpoint = (
+    pt: ReworkPoint2D,
+    colorHex: string,
+    mode: ReworkTerminationMode = 'pad-with-lead',
+    heatshrink = false,
+    dirSign: 1 | -1 = 1,
+  ): Vector3 => {
+    const padPos = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, 0.04);
+    const wireAnchor = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, lift);
+    const leadTip = mmToWorld(pt.xMm + dirSign * 1.35, pt.yMm + dirSign * 0.4, mod.side, halfThicknessM, Math.max(1.0, lift * 0.9));
+    const leadMid = new Vector3().lerpVectors(padPos, leadTip, 0.42);
+
+    const solderMat = new MeshStandardMaterial({
+      color: new Color(colorHex),
+      metalness: 0.55,
+      roughness: 0.28,
+      transparent,
+      opacity: sideOpacity,
+    });
+    const silverMat = new MeshStandardMaterial({
+      color: new Color('#d4dbe4'),
+      metalness: 0.85,
+      roughness: 0.22,
+      transparent,
+      opacity: sideOpacity,
+    });
+    const jointR = Math.max(0.00032, wireRadiusM * 1.18);
+
+    if (mode === 'pad-lead-lifted') {
+      // Wire solders to the vacated pad; lifted lead bends off above the pad
+      const dome = new Mesh(new SphereGeometry(jointR, 14, 10), solderMat);
+      dome.position.copy(padPos);
+      dome.scale.set(1, 0.65, 1);
+      group.add(dome);
+      const riser = makeSegmentCylinder(padPos, wireAnchor, Math.max(0.00018, wireRadiusM * 0.65), solderMat, 10);
+      if (riser) group.add(riser);
+      const leadCyl = makeSegmentCylinder(padPos, leadTip, 0.00018, silverMat, 8);
+      if (leadCyl) group.add(leadCyl);
+      const tipCap = new Mesh(
+        new SphereGeometry(0.00028, 10, 8),
+        new MeshStandardMaterial({ color: new Color('#fbbf24'), roughness: 0.5, transparent, opacity: sideOpacity }),
+      );
+      tipCap.position.copy(leadTip);
+      group.add(tipCap);
+      return wireAnchor;
+    }
+
+    if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
+      // Lead is lifted off the pad, wire solders to lifted lead tip (+ coaxial heat-shrink sleeve)
+      const leadCyl = makeSegmentCylinder(padPos, leadTip, 0.0002, silverMat, 8);
+      if (leadCyl) group.add(leadCyl);
+      if (mode === 'lifted-lead-and-pad') {
+        const bridge = makeSegmentCylinder(
+          padPos,
+          leadTip,
+          0.00014,
+          new MeshStandardMaterial({ color: new Color('#38bdf8'), metalness: 0.6, roughness: 0.3, transparent: true, opacity: 0.78 * sideOpacity }),
+          8,
+        );
+        if (bridge) group.add(bridge);
+      }
+      if (heatshrink) {
+        const sleeveEnd = new Vector3().lerpVectors(leadTip, wireAnchor, 0.45);
+        const hsMat = new MeshStandardMaterial({
+          color: new Color('#f59e0b'),
+          roughness: 0.45,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.8 * sideOpacity,
+        });
+        const sleeve = makeSegmentCylinder(leadMid, sleeveEnd, Math.max(0.00038, wireRadiusM * 1.48), hsMat, 12);
+        if (sleeve) group.add(sleeve);
+      }
+      const joint = new Mesh(new SphereGeometry(jointR * 0.9, 12, 10), silverMat);
+      joint.position.copy(leadTip);
+      group.add(joint);
+      return leadTip;
+    }
+
+    // Default 1: Solder directly to termination on pad
+    const dome = new Mesh(new SphereGeometry(jointR, 14, 10), solderMat);
+    dome.position.copy(padPos);
+    dome.scale.set(1, 0.68, 1);
+    group.add(dome);
+    const riser = makeSegmentCylinder(padPos, wireAnchor, Math.max(0.00018, wireRadiusM * 0.7), solderMat, 10);
+    if (riser) group.add(riser);
+    return wireAnchor;
+  };
+
+  if (mod.kind !== 'deadbug' && route.points.length >= 2) {
+    const startAnchor = addEndpoint(mod.fromPt, '#f59e0b', mod.fromTerminationMode, mod.fromHeatshrink, -1);
+    const endAnchor = addEndpoint(mod.toPt, '#22d3ee', mod.toTerminationMode, mod.toHeatshrink, 1);
+
+    const filleted = buildFilletedBoardPoints(route.points, Math.max(0.8, compliance.wire.minBendRadiusMm));
+    const worldPts: Vector3[] = [startAnchor];
+    for (let i = 1; i < filleted.length - 1; i++) {
+      worldPts.push(mmToWorld(filleted[i].xMm, filleted[i].yMm, mod.side, halfThicknessM, lift));
+    }
+    worldPts.push(endAnchor);
+
+    // Deduplicate near-identical consecutive points so CatmullRomCurve3 never degenerates
+    const cleanPts: Vector3[] = [];
+    for (const p of worldPts) {
+      if (cleanPts.length === 0 || cleanPts[cleanPts.length - 1].distanceTo(p) > 0.00005) {
+        cleanPts.push(p);
+      }
+    }
+
+    if (cleanPts.length >= 2) {
+      const curve = new CatmullRomCurve3(cleanPts, false, 'centripetal', 0.15);
+      const tubularSegs = Math.max(24, Math.min(180, cleanPts.length * 8));
+      const tubeGeom = new TubeGeometry(curve, tubularSegs, wireRadiusM, 12, false);
+      const wireColor = new Color(mod.wireColorHex || '#f8fafc');
+      const wireMat = new MeshStandardMaterial({
+        color: wireColor,
+        roughness: 0.36,
+        metalness: 0.08,
+        emissive: isActive ? wireColor.clone().multiplyScalar(0.12) : new Color('#000000'),
+        transparent: transparent || !isActive,
+        opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
+      });
+      group.add(new Mesh(tubeGeom, wireMat));
+
+      // Subtle red compliance halo if IPC check failed
+      if (compliance.status === 'fail') {
+        const haloGeom = new TubeGeometry(curve, tubularSegs, wireRadiusM * 1.38, 10, false);
+        const haloMat = new MeshStandardMaterial({
+          color: new Color('#f43f5e'),
+          emissive: new Color('#be123c'),
+          emissiveIntensity: 0.4,
+          transparent: true,
+          opacity: 0.35 * sideOpacity,
+        });
+        group.add(new Mesh(haloGeom, haloMat));
+      }
+    }
+
+    // Adhesive staking / RTV bond blobs resting on the PCB surface
+    const bondMat = new MeshStandardMaterial({
+      color: new Color('#10b981'),
+      roughness: 0.45,
+      metalness: 0.05,
+      transparent: true,
+      opacity: (isActive ? 0.9 : 0.65) * sideOpacity,
+    });
+    const bondR = Math.max(0.00042, wireRadiusM * 1.55);
+    for (const bp of route.bondPoints) {
+      const bPos = mmToWorld(bp.xMm, bp.yMm, mod.side, halfThicknessM, 0.08);
+      const blob = new Mesh(new SphereGeometry(bondR, 12, 8), bondMat);
+      blob.position.copy(bPos);
+      blob.scale.set(1.2, 0.42, 1.2);
+      group.add(blob);
+    }
+  }
+
+  // Scaled 3D deadbug / series component body
+  if (mod.components.length > 0) {
+    const [dxMm, dyMm, dzMm] = getPackageDimsMm(mod.components[0].pkg);
+    const bodyPos = mmToWorld(route.midpoint.xMm, route.midpoint.yMm, mod.side, halfThicknessM, lift);
+    const bodyGeom = new BoxGeometry(dxMm / 1000, dyMm / 1000, dzMm / 1000);
+    const bodyMat = new MeshStandardMaterial({
+      color: new Color('#1e293b'),
+      emissive: new Color('#b45309'),
+      emissiveIntensity: 0.25,
+      roughness: 0.55,
+      metalness: 0.1,
+      transparent,
+      opacity: (isActive ? 0.95 : 0.72) * sideOpacity,
+    });
+    const bodyMesh = new Mesh(bodyGeom, bodyMat);
+    bodyMesh.position.copy(bodyPos);
+    group.add(bodyMesh);
+  }
+
+  return group;
 }
 
 /**
- * Projects routed rework white-wires, exact PCB-surface pad solder dots,
- * vertical risers, lifted-lead stubs with heat-shrink sleeves, adhesive staking
- * dots, deadbug 3D package outlines, and removed-component badges in 3D space
- * over `<BoardViewer>`.
+ * Renders procedurally generated 3D rework geometry (physically scaled
+ * AWG wire tubes, solder fillets, lifted component leads, heat-shrink sleeves,
+ * staking epoxy blobs, deadbug IC packages, and DNP markers) in a transparent
+ * Three.js WebGL overlay locked frame-for-frame to `<BoardViewer>`'s camera.
  *
- * Anchors to the real PCB substrate plane (`±boardThicknessMm/2000`) rather than
- * `boardBounds.max[1]` (which includes tall components and previously made wires
- * float in mid-air).
+ * Updates imperatively inside `requestAnimationFrame` (zero React re-render lag).
  */
 export function Rework3DOverlay({
   visible,
@@ -90,193 +362,148 @@ export function Rework3DOverlay({
   getCameraPose,
 }: Rework3DOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [snap, setSnap] = useState<ProjectedOverlaySize | null>(null);
-  const lastKeyRef = useRef('');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const labelLayerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!visible || mods.length === 0 || !boardBounds) {
-      lastKeyRef.current = '';
-      setSnap(null);
-      return;
+  const sceneRef = useRef<Scene | null>(null);
+  const rootGroupRef = useRef<Group | null>(null);
+  const rendererRef = useRef<WebGLRenderer | null>(null);
+  const cameraRef = useRef<PerspectiveCamera | null>(null);
+  const viewingTopRef = useRef<boolean>(true);
+
+  const modsRef = useRef(mods);
+  const activeModIdRef = useRef(activeModId);
+  const xrayRef = useRef(xrayActive);
+  const thicknessRef = useRef(boardThicknessMm);
+  const getCameraPoseRef = useRef(getCameraPose);
+  modsRef.current = mods;
+  activeModIdRef.current = activeModId;
+  xrayRef.current = xrayActive;
+  thicknessRef.current = boardThicknessMm;
+  getCameraPoseRef.current = getCameraPose;
+
+  const rebuildSceneGeometry = (viewingTop: boolean) => {
+    const root = rootGroupRef.current;
+    if (!root) return;
+    disposeGroup(root);
+    const halfThicknessM = Math.max(0.2, thicknessRef.current ?? 1.6) / 2000;
+    const shown = modsRef.current.filter((m) => m.visible && isModPlaced(m));
+    for (const mod of shown) {
+      const onOpposite = (mod.side === 'TOP' && !viewingTop) || (mod.side === 'BOT' && viewingTop);
+      const sideOpacity = onOpposite && !xrayRef.current ? 0.24 : 1.0;
+      const isActive = mod.id === activeModIdRef.current;
+      root.add(buildModGroup(mod, isActive, halfThicknessM, sideOpacity));
     }
+  };
+
+  // Initialize Three.js transparent WebGL overlay once
+  useEffect(() => {
+    if (!visible || !boardBounds) return;
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    let renderer: WebGLRenderer;
+    try {
+      renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
+    } catch {
+      return; // WebGL unavailable (e.g., headless environment)
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+
+    const scene = new Scene();
+    const hemi = new HemisphereLight(0xffffff, 0x334155, 1.35);
+    const key = new DirectionalLight(0xffffff, 1.15);
+    key.position.set(0.3, 0.8, 0.5);
+    const under = new DirectionalLight(0xcbd5e1, 0.65);
+    under.position.set(-0.3, -0.8, -0.4);
+    scene.add(hemi, key, under);
+
+    const root = new Group();
+    scene.add(root);
+
+    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    camera.up.set(0, 1, 0);
+
+    rendererRef.current = renderer;
+    sceneRef.current = scene;
+    rootGroupRef.current = root;
+    cameraRef.current = camera;
+
+    rebuildSceneGeometry(viewingTopRef.current);
+
+    let lastSizeKey = '';
     let rafId = 0;
+
     const tick = () => {
-      const el = containerRef.current;
-      const pose = getCameraPose();
-      if (el && pose) {
-        const rect = el.getBoundingClientRect();
-        const w = rect.width;
-        const h = rect.height;
-        const key = `${w.toFixed(1)}x${h.toFixed(1)}|${pose.position.map((v) => v.toFixed(5)).join(',')}|${pose.target.map((v) => v.toFixed(5)).join(',')}`;
-        if (key !== lastKeyRef.current && w > 0 && h > 0) {
-          lastKeyRef.current = key;
-          setSnap({ width: w, height: h, pose });
+      const pose = getCameraPoseRef.current();
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(1, Math.floor(rect.width));
+      const h = Math.max(1, Math.floor(rect.height));
+      if (pose && w > 1 && h > 1) {
+        const sizeKey = `${w}x${h}`;
+        if (sizeKey !== lastSizeKey) {
+          lastSizeKey = sizeKey;
+          renderer.setSize(w, h, false);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+        }
+        const nowTop = pose.position[1] >= pose.target[1];
+        if (nowTop !== viewingTopRef.current) {
+          viewingTopRef.current = nowTop;
+          rebuildSceneGeometry(nowTop);
+        }
+        camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+        camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+        camera.updateMatrixWorld(true);
+        renderer.render(scene, camera);
+
+        // Imperatively position compact HTML micro-labels (zero React re-renders!)
+        const layer = labelLayerRef.current;
+        if (layer) {
+          const halfT = Math.max(0.2, thicknessRef.current ?? 1.6) / 2000;
+          const nodes = layer.querySelectorAll<HTMLElement>('[data-rw-label]');
+          for (const node of nodes) {
+            const xm = Number(node.dataset.x);
+            const ym = Number(node.dataset.y);
+            const lm = Number(node.dataset.lift);
+            const side = node.dataset.side === 'BOT' ? 'BOT' : 'TOP';
+            const v = mmToWorld(xm, ym, side, halfT, lm).project(camera);
+            if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || v.z < -1 || v.z > 1) {
+              node.style.display = 'none';
+            } else {
+              node.style.display = 'block';
+              node.style.transform = `translate(${((v.x * 0.5 + 0.5) * w + 7).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h - 10).toFixed(1)}px)`;
+            }
+          }
         }
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [visible, mods.length, boardBounds, getCameraPose]);
 
-  if (!visible || mods.length === 0 || !boardBounds) return null;
-
-  const shown = mods.filter((m) => m.visible && isModPlaced(m));
-  if (shown.length === 0) return null;
-
-  const width = snap?.width ?? 0;
-  const height = snap?.height ?? 0;
-  const viewingTop = snap ? snap.pose.position[1] >= snap.pose.target[1] : true;
-  const halfThicknessM = Math.max(0.2, boardThicknessMm ?? 1.6) / 2000;
-
-  let cam: PerspectiveCamera | null = null;
-  if (snap && width > 0 && height > 0) {
-    cam = new PerspectiveCamera(35, width / height, 1e-4, 10);
-    cam.up.set(0, 1, 0);
-    cam.position.set(snap.pose.position[0], snap.pose.position[1], snap.pose.position[2]);
-    cam.lookAt(snap.pose.target[0], snap.pose.target[1], snap.pose.target[2]);
-    cam.updateMatrixWorld(true);
-    cam.updateProjectionMatrix();
-  }
-
-  const projectMm = (xMm: number, yMm: number, side: 'TOP' | 'BOT', liftMm = 0): { x: number; y: number } | null => {
-    if (!cam) return null;
-    // Anchor strictly to the real PCB substrate face (centered at Y = 0 in @boardui/viewer)
-    const wy = side === 'BOT'
-      ? -halfThicknessM - liftMm / 1000
-      : halfThicknessM + liftMm / 1000;
-    const v = new Vector3(xMm / 1000, wy, -yMm / 1000).project(cam);
-    if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || v.z < -1 || v.z > 1) return null;
-    return {
-      x: (v.x * 0.5 + 0.5) * width,
-      y: (-v.y * 0.5 + 0.5) * height,
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      disposeGroup(root);
+      renderer.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
+      rootGroupRef.current = null;
+      cameraRef.current = null;
     };
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, Boolean(boardBounds)]);
 
-  const renderEndpoint = (
-    key: string,
-    pt: ReworkPoint2D,
-    side: 'TOP' | 'BOT',
-    lift: number,
-    color: string,
-    mode: ReworkTerminationMode = 'pad-with-lead',
-    heatshrink = false,
-    dirSign: 1 | -1 = 1,
-    isActive = false,
-    badgeLabel?: string,
-  ) => {
-    const padCenter = projectMm(pt.xMm, pt.yMm, side, 0.05);
-    const wireAnchor = projectMm(pt.xMm, pt.yMm, side, lift);
-    const stubOffsetMm = 1.4;
-    const stubLiftMm = Math.max(1.2, lift * 0.88);
-    const leadTip = projectMm(pt.xMm + dirSign * stubOffsetMm, pt.yMm + dirSign * 0.45, side, stubLiftMm);
-    const leadMid = projectMm(pt.xMm + dirSign * (stubOffsetMm * 0.55), pt.yMm + dirSign * 0.25, side, stubLiftMm * 0.58);
-    const rDot = isActive ? 4.2 : 3.2;
-    const labelPt = (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') && leadTip ? leadTip : wireAnchor ?? padCenter;
-    const suffix = heatshrink && (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') ? ' · HS' : '';
+  // Rebuild procedural 3D meshes whenever mods, active mod, X-Ray, or board thickness change
+  useEffect(() => {
+    if (!visible || !rootGroupRef.current) return;
+    rebuildSceneGeometry(viewingTopRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, mods, activeModId, xrayActive, boardThicknessMm]);
 
-    const badge = badgeLabel && isActive && labelPt ? (
-      <g pointerEvents="none">
-        <rect
-          x={labelPt.x + 6}
-          y={labelPt.y - 12}
-          width={Math.max(26, (badgeLabel.length + suffix.length) * 5.6 + 8)}
-          height={13}
-          rx={2.5}
-          fill="#020617"
-          fillOpacity={0.86}
-          stroke={color}
-          strokeWidth={0.9}
-        />
-        <text
-          x={labelPt.x + 10}
-          y={labelPt.y - 2.5}
-          fill={color}
-          fontSize="8.5"
-          fontFamily="monospace"
-          fontWeight="700"
-        >
-          {badgeLabel}{suffix}
-        </text>
-      </g>
-    ) : null;
-
-    if (mode === 'pad-lead-lifted') {
-      // Wire solders to the vacated pad; component lead is lifted off & isolated
-      return (
-        <g key={key}>
-          {padCenter && (
-            <circle cx={padCenter.x} cy={padCenter.y} r={rDot + 2.4} fill="none" stroke="#020617" strokeOpacity={0.55} strokeWidth={1.6} />
-          )}
-          {padCenter && wireAnchor && (
-            <line x1={padCenter.x} y1={padCenter.y} x2={wireAnchor.x} y2={wireAnchor.y} stroke={color} strokeWidth={1.8} strokeDasharray="2 2" />
-          )}
-          {padCenter && (
-            <circle cx={padCenter.x} cy={padCenter.y} r={rDot} fill={color} stroke="#020617" strokeWidth={1.1} />
-          )}
-          {padCenter && leadTip && (
-            <line x1={padCenter.x} y1={padCenter.y} x2={leadTip.x} y2={leadTip.y} stroke="#fbbf24" strokeWidth={2.2} strokeLinecap="round" />
-          )}
-          {leadTip && (
-            <circle cx={leadTip.x} cy={leadTip.y} r={2.5} fill="#0f172a" stroke="#fbbf24" strokeWidth={1.2} />
-          )}
-          {badge}
-        </g>
-      );
-    }
-
-    if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
-      // Lead is lifted off the pad, wire solders to the lifted lead tip (+ heat-shrink sleeve)
-      return (
-        <g key={key}>
-          {padCenter && (
-            <circle cx={padCenter.x} cy={padCenter.y} r={rDot + 1.4} fill="none" stroke={color} strokeWidth={1.2} strokeDasharray="2 1.5" />
-          )}
-          {mode === 'lifted-lead-and-pad' && padCenter && leadTip && (
-            <line x1={padCenter.x} y1={padCenter.y} x2={leadTip.x} y2={leadTip.y} stroke="#38bdf8" strokeWidth={1.5} strokeDasharray="2 2" />
-          )}
-          {padCenter && leadTip && (
-            <line x1={padCenter.x} y1={padCenter.y} x2={leadTip.x} y2={leadTip.y} stroke="#cbd5e1" strokeWidth={2.3} strokeLinecap="round" />
-          )}
-          {heatshrink && leadMid && leadTip && (
-            <line
-              x1={leadMid.x}
-              y1={leadMid.y}
-              x2={leadTip.x}
-              y2={leadTip.y}
-              stroke="#f59e0b"
-              strokeOpacity={0.82}
-              strokeWidth={isActive ? 7.5 : 6}
-              strokeLinecap="round"
-            />
-          )}
-          {leadTip && wireAnchor && (
-            <line x1={leadTip.x} y1={leadTip.y} x2={wireAnchor.x} y2={wireAnchor.y} stroke={color} strokeWidth={1.8} />
-          )}
-          {leadTip && (
-            <circle cx={leadTip.x} cy={leadTip.y} r={isActive ? 3.5 : 2.8} fill="#f8fafc" stroke="#020617" strokeWidth={1} />
-          )}
-          {badge}
-        </g>
-      );
-    }
-
-    // Default: 1. Solder directly to termination on pad
-    return (
-      <g key={key}>
-        {padCenter && (
-          <circle cx={padCenter.x} cy={padCenter.y} r={rDot + 2.4} fill="none" stroke="#020617" strokeOpacity={0.55} strokeWidth={1.6} />
-        )}
-        {padCenter && wireAnchor && (
-          <line x1={padCenter.x} y1={padCenter.y} x2={wireAnchor.x} y2={wireAnchor.y} stroke={color} strokeWidth={1.9} strokeDasharray="2 2" />
-        )}
-        {padCenter && (
-          <circle cx={padCenter.x} cy={padCenter.y} r={rDot} fill={color} stroke="#020617" strokeWidth={1.1} />
-        )}
-        {badge}
-      </g>
-    );
-  };
+  if (!visible || !boardBounds) return null;
+  const shown = mods.filter((m) => m.visible && isModPlaced(m));
 
   return (
     <div
@@ -284,130 +511,60 @@ export function Rework3DOverlay({
       data-testid="rework-3d-overlay"
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
     >
-      {cam && width > 0 && height > 0 && (
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="block">
-          {shown.map((mod) => {
-            const isActive = mod.id === activeModId;
-            const onOppositeSide = (mod.side === 'TOP' && !viewingTop) || (mod.side === 'BOT' && viewingTop);
-            const sideOpacity = onOppositeSide && !xrayActive ? 0.22 : 1;
-            const lift = Math.max(0.3, Math.min(8, mod.liftHeightMm ?? 1.8));
-
-            if (mod.kind === 'remove-component') {
-              const p = projectMm(mod.fromPt.xMm, mod.fromPt.yMm, mod.side, 0.45);
-              if (!p) return null;
-              return (
-                <g key={mod.id} opacity={(isActive ? 1 : 0.78) * sideOpacity}>
-                  <circle cx={p.x} cy={p.y} r={isActive ? 12 : 9} fill="#881337" fillOpacity={0.65} stroke="#fb7185" strokeWidth={1.6} />
-                  <line x1={p.x - 5} y1={p.y - 5} x2={p.x + 5} y2={p.y + 5} stroke="#ffe4e6" strokeWidth={2} />
-                  <line x1={p.x + 5} y1={p.y - 5} x2={p.x - 5} y2={p.y + 5} stroke="#ffe4e6" strokeWidth={2} />
-                  {(!onOppositeSide || xrayActive) && (
-                    <text x={p.x} y={p.y - 15} textAnchor="middle" fill="#fecdd3" fontSize="9" fontFamily="monospace" fontWeight="700">
-                      {mod.label} DNP
-                    </text>
-                  )}
-                </g>
-              );
-            }
-
-            const route = buildReworkRoute(mod);
-            const compliance = evaluateReworkCompliance(mod);
-            // Fillet corners in 3D board mm BEFORE projection so curves stay fixed in 3D space
-            const filletedMm = buildFilletedBoardPoints(route.points, Math.max(1.2, compliance.wire.minBendRadiusMm));
-            const pts = filletedMm
-              .map((p) => projectMm(p.xMm, p.yMm, mod.side, lift))
-              .filter((p): p is { x: number; y: number } => p !== null);
-            const mid = projectMm(route.midpoint.xMm, route.midpoint.yMm, mod.side, lift + 0.4);
-            const pathD = pointsToSvgPolyline(pts);
-
-            // Scaled 3D footprint polygon for deadbug/added component body
-            const pkgHalf = mod.components[0]?.pkg?.includes('SOIC') ? 2.6 : mod.components[0]?.pkg?.includes('SOT') ? 1.5 : 1.1;
-            const dbCorners = mod.components.length > 0
-              ? [
-                  projectMm(route.midpoint.xMm - pkgHalf, route.midpoint.yMm - pkgHalf * 0.75, mod.side, lift),
-                  projectMm(route.midpoint.xMm + pkgHalf, route.midpoint.yMm - pkgHalf * 0.75, mod.side, lift),
-                  projectMm(route.midpoint.xMm + pkgHalf, route.midpoint.yMm + pkgHalf * 0.75, mod.side, lift),
-                  projectMm(route.midpoint.xMm - pkgHalf, route.midpoint.yMm + pkgHalf * 0.75, mod.side, lift),
-                ].filter((p): p is { x: number; y: number } => p !== null)
-              : [];
-
+      <canvas ref={canvasRef} className="block h-full w-full" />
+      <div ref={labelLayerRef} className="pointer-events-none absolute inset-0 overflow-hidden">
+        {shown.map((mod) => {
+          const isActive = mod.id === activeModId;
+          if (!isActive) return null;
+          const lift = Math.max(0.3, Math.min(8, mod.liftHeightMm ?? 1.8));
+          if (mod.kind === 'remove-component') {
             return (
-              <g key={mod.id} opacity={(isActive ? 0.96 : 0.65) * sideOpacity}>
-                {mod.kind !== 'deadbug' && pts.length >= 2 && (
-                  <>
-                    <path
-                      d={pathD}
-                      fill="none"
-                      stroke={compliance.status === 'fail' ? '#f43f5e' : '#020617'}
-                      strokeWidth={isActive ? 6.2 : 4.2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d={pathD}
-                      fill="none"
-                      stroke={mod.wireColorHex || '#f8fafc'}
-                      strokeWidth={isActive ? 3.0 : 2.0}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    {renderEndpoint(`${mod.id}-ep-a`, mod.fromPt, mod.side, lift, '#f59e0b', mod.fromTerminationMode, mod.fromHeatshrink, -1, isActive, `${mod.label}·A`)}
-                    {renderEndpoint(`${mod.id}-ep-b`, mod.toPt, mod.side, lift, '#22d3ee', mod.toTerminationMode, mod.toHeatshrink, 1, isActive, `${mod.label}·B`)}
-                    {route.bondPoints.map((bp, i) => {
-                      const sp = projectMm(bp.xMm, bp.yMm, mod.side, Math.max(0.15, lift * 0.35));
-                      if (!sp) return null;
-                      return (
-                        <circle
-                          key={`${mod.id}-b3d-${i}`}
-                          cx={sp.x}
-                          cy={sp.y}
-                          r={isActive ? 3.8 : 2.8}
-                          fill="#10b981"
-                          stroke="#020617"
-                          strokeWidth={1.1}
-                        />
-                      );
-                    })}
-                  </>
-                )}
-                {dbCorners.length === 4 && (
-                  <polygon
-                    points={dbCorners.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')}
-                    fill="#451a03"
-                    fillOpacity={0.72}
-                    stroke="#f59e0b"
-                    strokeWidth={1.4}
-                  />
-                )}
-                {mod.components.length > 0 && mid && (!onOppositeSide || xrayActive) && (
-                  <g>
-                    <rect
-                      x={mid.x - 26}
-                      y={mid.y - 10}
-                      width={52}
-                      height={20}
-                      rx={3}
-                      fill="#451a03"
-                      stroke="#f59e0b"
-                      strokeWidth={1.4}
-                    />
-                    <text
-                      x={mid.x}
-                      y={mid.y + 3.5}
-                      textAnchor="middle"
-                      fill="#fef3c7"
-                      fontSize="9"
-                      fontFamily="monospace"
-                      fontWeight="700"
-                    >
-                      {mod.components[0].refDes || mod.components[0].value}
-                    </text>
-                  </g>
-                )}
-              </g>
+              <span
+                key={`${mod.id}-lbl-dnp`}
+                data-rw-label
+                data-x={mod.fromPt.xMm}
+                data-y={mod.fromPt.yMm}
+                data-lift={0.9}
+                data-side={mod.side}
+                className="absolute left-0 top-0 whitespace-nowrap rounded border border-rose-400/80 bg-rose-950/90 px-1 py-0.5 font-mono text-[9px] font-bold text-rose-100 shadow"
+                style={{ display: 'none' }}
+              >
+                {mod.label} DNP
+              </span>
             );
-          })}
-        </svg>
-      )}
+          }
+          const hsA = mod.fromHeatshrink && (mod.fromTerminationMode === 'lifted-lead' || mod.fromTerminationMode === 'lifted-lead-and-pad') ? ' · HS' : '';
+          const hsB = mod.toHeatshrink && (mod.toTerminationMode === 'lifted-lead' || mod.toTerminationMode === 'lifted-lead-and-pad') ? ' · HS' : '';
+          return (
+            <div key={`${mod.id}-lbls`}>
+              <span
+                data-rw-label
+                data-x={mod.fromPt.xMm}
+                data-y={mod.fromPt.yMm}
+                data-lift={lift + 0.35}
+                data-side={mod.side}
+                className="absolute left-0 top-0 whitespace-nowrap rounded border border-amber-400/90 bg-slate-950/90 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300 shadow"
+                style={{ display: 'none' }}
+              >
+                {mod.label}·A{hsA}
+              </span>
+              {mod.kind !== 'deadbug' && (
+                <span
+                  data-rw-label
+                  data-x={mod.toPt.xMm}
+                  data-y={mod.toPt.yMm}
+                  data-lift={lift + 0.35}
+                  data-side={mod.side}
+                  className="absolute left-0 top-0 whitespace-nowrap rounded border border-cyan-400/90 bg-slate-950/90 px-1 py-0.5 font-mono text-[9px] font-bold text-cyan-300 shadow"
+                  style={{ display: 'none' }}
+                >
+                  {mod.label}·B{hsB}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

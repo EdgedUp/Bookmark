@@ -29,8 +29,8 @@ const EXPECTED_TAB_IDS: PluginTabId[] = [
 ];
 
 describe('workspace navigation taxonomy', () => {
-  it('groups all 18 PluginTabId tools exactly once across 5 compact workspaces', () => {
-    expect(WORKSPACES).toHaveLength(5);
+  it('groups all 18 PluginTabId tools exactly once across 6 workspaces', () => {
+    expect(WORKSPACES).toHaveLength(6);
     const seen = ALL_WORKSPACE_TOOLS.map((t) => t.id);
     expect(seen).toHaveLength(EXPECTED_TAB_IDS.length);
     expect(new Set(seen).size).toBe(EXPECTED_TAB_IDS.length);
@@ -38,8 +38,8 @@ describe('workspace navigation taxonomy', () => {
       expect(seen).toContain(id);
     }
     for (const ws of WORKSPACES) {
-      expect(ws.tools.length).toBeGreaterThanOrEqual(2);
-      expect(ws.tools.length).toBeLessThanOrEqual(5);
+      expect(ws.tools.length).toBeGreaterThanOrEqual(1);
+      expect(ws.tools.length).toBeLessThanOrEqual(4);
       expect(ws.tools.some((t) => t.id === ws.defaultTab)).toBe(true);
     }
   });
