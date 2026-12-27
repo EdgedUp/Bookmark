@@ -120,16 +120,54 @@ interface Ctx {
   seq: number;
 }
 
+function redactSlideElement(ctx: Ctx, el: SlideElement): SlideElement {
+  switch (el.kind) {
+    case 'table':
+      return {
+        ...el,
+        columns: el.columns.map((c) => ctx.red.text(c)),
+        rows: el.rows.map((row) => row.map((cell) => ctx.red.text(cell))),
+        caption: el.caption ? ctx.red.text(el.caption) : el.caption,
+      };
+    case 'bullets':
+      return { ...el, items: el.items.map((i) => ctx.red.text(i)) };
+    case 'callout':
+      return { ...el, title: ctx.red.text(el.title), text: ctx.red.text(el.text) };
+    case 'metrics':
+      return {
+        ...el,
+        metrics: el.metrics.map((m) => ({
+          ...m,
+          label: ctx.red.text(m.label),
+          value: ctx.red.text(m.value),
+          sub: m.sub ? ctx.red.text(m.sub) : m.sub,
+        })),
+      };
+    case 'columns':
+      return {
+        ...el,
+        left: el.left.map((child) => redactSlideElement(ctx, child)),
+        right: el.right.map((child) => redactSlideElement(ctx, child)),
+      };
+    case 'image':
+    case 'svg':
+      return el.caption ? { ...el, caption: ctx.red.text(el.caption) } : el;
+    default:
+      return el;
+  }
+}
+
 function addSlide(ctx: Ctx, section: string, title: string, elements: SlideElement[], notes: string, opts: { subtitle?: string; appendix?: boolean } = {}): void {
   ctx.seq += 1;
   const classification = ctx.options.classification.trim();
+  const safeElements = ctx.red.active ? elements.map((el) => redactSlideElement(ctx, el)) : elements;
   ctx.slides.push({
     id: `${section}-${ctx.seq}`,
     section,
     kicker: classification ? `${SECTION_LABELS[section] ?? section} · ${classification}` : (SECTION_LABELS[section] ?? section),
     title: trunc(ctx.red.text(title), 110),
     subtitle: opts.subtitle ? trunc(ctx.red.text(opts.subtitle), 160) : undefined,
-    elements,
+    elements: safeElements,
     notes: ctx.red.text(notes),
     appendix: opts.appendix,
   });
@@ -197,11 +235,11 @@ function sectionTitle(ctx: Ctx): void {
   }
   const elements: SlideElement[] = [{ kind: 'columns', left, right: [hero] }];
   addSlide(ctx, 'title', ctx.options.title || ctx.red.boardLabel, elements,
-    `Introduce ${ctx.red.boardLabel}${ctx.options.revision ? ` revision ${ctx.options.revision}` : ''}. ` +
+    `Introduce ${ctx.red.boardLabel}${!ctx.red.active && ctx.options.revision ? ` revision ${ctx.options.revision}` : ''}. ` +
     `Headline: ${d.lengthMm.display} × ${d.widthMm.display}, ${fmtMmShort(d.thicknessMm.value, 3)} thick, ` +
     `${d.copperLayerCount} copper layers, ${int(d.counts.components)} components, ${int(d.counts.nets)} nets. ` +
-    `Source file SHA-256 ${d.boardSha256 ? `${d.boardSha256.slice(0, 16)}…` : 'not recorded'}.`,
-    { subtitle: [ctx.options.subtitle, ctx.options.author, ctx.options.revision ? `Rev ${ctx.options.revision}` : '', ctx.options.dateIso.slice(0, 10)].filter(Boolean).join(' · ') || undefined });
+    `Source file SHA-256 ${ctx.red.active ? 'redacted' : d.boardSha256 ? `${d.boardSha256.slice(0, 16)}…` : 'not recorded'}.`,
+    { subtitle: [ctx.options.subtitle, ctx.red.active ? '' : ctx.options.author, !ctx.red.active && ctx.options.revision ? `Rev ${ctx.options.revision}` : '', ctx.options.dateIso.slice(0, 10)].filter(Boolean).join(' · ') || undefined });
 }
 
 function sectionWhy(ctx: Ctx): void {
@@ -236,7 +274,7 @@ function sectionGlance(ctx: Ctx): void {
         ['Thickness', d.thicknessMm.display],
         ['Area', d.areaMm2.display],
         ['Units', d.units],
-        ['SHA-256', d.boardSha256 ? `${d.boardSha256.slice(0, 20)}…` : 'not recorded'],
+        ['SHA-256', ctx.red.active ? 'redacted' : d.boardSha256 ? `${d.boardSha256.slice(0, 20)}…` : 'not recorded'],
       ])],
       right: [bullets(ctx, [
         `${int(d.counts.traces)} trace segments, ${int(d.counts.pads)} pads, ${int(d.counts.holes)} holes (${int(d.counts.vias)} vias).`,
@@ -802,7 +840,7 @@ function sectionAppendix(ctx: Ctx): void {
       `Classification: ${ctx.options.classification || 'unmarked'}. Board label ${r.boardName ? 'redacted' : 'shown'}; net names ${r.netNames ? 'replaced with stable NET-001… aliases' : 'shown'}; part numbers ${r.partNumbers ? 'replaced with PART-001… aliases' : 'shown'}; reference designators ${r.refDes ? 'replaced with REF-001… aliases' : 'shown'}.`,
       'Aliases are stable within this deck only; the mapping is not included.',
       'Provenance labels: parsed = read from file, inferred = computed/heuristic, repaired = sanitizer-corrected, not in file = absent from the export.',
-      `Source: ${ctx.red.boardLabel}, SHA-256 ${d.boardSha256 || 'not recorded'}, units ${d.units}, function mode ${d.functionMode ?? 'not in file'}.`,
+      `Source: ${ctx.red.boardLabel}, SHA-256 ${ctx.red.active ? 'redacted' : d.boardSha256 || 'not recorded'}, units ${d.units}, function mode ${d.functionMode ?? 'not in file'}.`,
       'Layer artwork may be sampled to 4,000 elements per layer; sampling is disclosed in each caption.',
     ]),
   ], 'State the redaction posture out loud before sharing the deck outside the review.', { appendix: true });
@@ -877,7 +915,7 @@ export function buildDeck(
     subtitle: red.text(options.subtitle),
     author: isRedacted ? '' : options.author,
     classification: options.classification,
-    revision: options.revision,
+    revision: isRedacted ? '' : options.revision,
     boardLabel: red.boardLabel,
     dateIso: options.dateIso,
     theme: ctx.theme,

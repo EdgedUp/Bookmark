@@ -44,7 +44,7 @@ function defaultStorage(): Storage | null {
 export interface BoardStorageReadOptions {
   /** Optional legacy key for one-release read fallback. */
   legacyKey?: string;
-  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  storage?: Pick<Storage, 'getItem'> | null;
 }
 
 function unwrapPayload<T>(parsed: unknown): T | null {

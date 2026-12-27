@@ -466,6 +466,10 @@ export interface ReworkRouteMetrics {
   bondPoints: ReworkPoint2D[];
   midpoint: ReworkPoint2D;
   maxSegmentMm: number;
+  /** Index of the through-board transition via inside `points`, if any. */
+  viaIndex: number | null;
+  /** Board side for each segment `points[i] -> points[i + 1]`. */
+  segmentSides: ReworkSide[];
 }
 
 /**
@@ -478,18 +482,12 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
   const pts: ReworkPoint2D[] = [start];
 
   const isThroughBoard = Boolean(mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt);
+  let viaIndex: number | null = null;
   if (mod.waypoints.length > 0) {
-    if (isThroughBoard && mod.transitionViaPt) {
-      const vp = mod.transitionViaPt;
-      const hasVia = mod.waypoints.some((w) => Math.hypot(w.xMm - vp.xMm, w.yMm - vp.yMm) < 0.05);
-      pts.push(...mod.waypoints);
-      if (!hasVia) pts.push({ xMm: vp.xMm, yMm: vp.yMm });
-    } else {
-      pts.push(...mod.waypoints);
-    }
+    pts.push(...mod.waypoints);
   } else if (isThroughBoard && mod.transitionViaPt) {
-    const vp = mod.transitionViaPt;
-    pts.push({ xMm: vp.xMm, yMm: vp.yMm });
+    viaIndex = 1;
+    pts.push({ xMm: mod.transitionViaPt.xMm, yMm: mod.transitionViaPt.yMm });
   } else if (mod.routeStyle === 'manhattan') {
     if (Math.abs(end.xMm - start.xMm) > 0.2 && Math.abs(end.yMm - start.yMm) > 0.2) {
       pts.push({ xMm: end.xMm, yMm: start.yMm });
@@ -502,6 +500,37 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
     }
   }
   pts.push(end);
+
+  if (isThroughBoard && mod.transitionViaPt && viaIndex === null) {
+    const vp = mod.transitionViaPt;
+    const existingIdx = pts.findIndex((p, idx) => idx > 0 && idx < pts.length - 1 && Math.hypot(p.xMm - vp.xMm, p.yMm - vp.yMm) < 0.05);
+    if (existingIdx >= 0) {
+      viaIndex = existingIdx;
+    } else {
+      // Insert via on the segment that minimizes extra detour length.
+      let bestIdx = 1;
+      let bestDelta = Infinity;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dPrev = Math.hypot(vp.xMm - pts[i].xMm, vp.yMm - pts[i].yMm);
+        const dNext = Math.hypot(pts[i + 1].xMm - vp.xMm, pts[i + 1].yMm - vp.yMm);
+        const dBase = Math.hypot(pts[i + 1].xMm - pts[i].xMm, pts[i + 1].yMm - pts[i].yMm);
+        const delta = dPrev + dNext - dBase;
+        if (delta < bestDelta) {
+          bestDelta = delta;
+          bestIdx = i + 1;
+        }
+      }
+      pts.splice(bestIdx, 0, { xMm: vp.xMm, yMm: vp.yMm });
+      viaIndex = bestIdx;
+    }
+  }
+
+  const fromSide: ReworkSide = mod.side === 'BOT' ? 'BOT' : 'TOP';
+  const toSide: ReworkSide = (mod.toSide ?? mod.side) === 'BOT' ? 'BOT' : 'TOP';
+  const segmentSides: ReworkSide[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    segmentSides.push(viaIndex !== null && i >= viaIndex ? toSide : fromSide);
+  }
 
   let lengthMm = 0;
   let maxSegmentMm = 0;
@@ -587,6 +616,8 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
     bondPoints,
     midpoint,
     maxSegmentMm,
+    viaIndex,
+    segmentSides,
   };
 }
 

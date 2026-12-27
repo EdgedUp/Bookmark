@@ -127,6 +127,22 @@ export function BomCrossProbePanel({
       const { parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
       const result = compareTeamcenterBom(bomRows, table);
+      if (result.matched === 0 && result.pnChanged === 0) {
+        onToast(`Teamcenter import rejected: ${file.name} matched 0 of ${bomRows.length} board components (existing BOM unchanged).`);
+        return;
+      }
+      const previewMsg =
+        `Teamcenter BOM preview (${file.name}):\n` +
+        `• Matched: ${result.matched}\n` +
+        `• PN changed: ${result.pnChanged}\n` +
+        `• Missing: ${result.missing}\n` +
+        `• Extra: ${result.extra}\n` +
+        `• Qty mismatch: ${result.qtyMismatch}\n\n` +
+        `Apply Teamcenter comparison?`;
+      if (typeof window !== 'undefined' && !window.confirm(previewMsg)) {
+        onToast('Teamcenter import cancelled.');
+        return;
+      }
       const tcColumns = new Set<string>(['Schematic PN', 'Official PN (Teamcenter)']);
       for (const row of result.rows) {
         for (const key of Object.keys(row.extras)) {

@@ -31,7 +31,7 @@ export interface ReviewTabViewProps {
 }
 
 export default function ReviewTabView(props: ReviewTabViewProps) {
-  const boardKey = props.boardSha256 || props.boardName || 'no-board';
+  const boardKey = props.boardSha256;
 
   const connectivity = useMemo(
     () =>

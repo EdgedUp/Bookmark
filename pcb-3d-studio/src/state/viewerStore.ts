@@ -394,6 +394,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   beginSession: (sourceKind) => {
     const nextId = get().session.id + 1;
     set({
+      ...EMPTY_BOARD_SCOPED_STATE,
       session: {
         id: nextId,
         contentHash: null,

@@ -425,6 +425,9 @@ export function useBoardLoader({
           const { ipcStackup, ipcGeometry } = parsedIpc;
           const data = extractBoardData(viewer);
           const canonicalSha = sourceSha256 || data.boardSha256;
+          if (!sourceSha256) {
+            showToast('SHA-256 unavailable (crypto.subtle disabled in this context) — per-board persistence is off for this session.');
+          }
           const annotations = loadAnnotationsFromStorage(canonicalSha);
           const assemblyPlaced = loadAssemblyState(canonicalSha);
           const glbLayers = viewerLayerZRanges(viewer);
@@ -506,20 +509,18 @@ export function useBoardLoader({
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
           // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
-          if (!isLargeXml) {
-            const boardKey = data.boardSha256 || baseName || 'no-board';
+          if (!isLargeXml && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
+            const boardKey = canonicalSha;
             void loadPersistedConformanceReport(boardKey)
               .then((cached) => {
                 if (boardParseGenerationRef.current !== loadGen) return;
                 if (cached) {
                   setCachedConformanceReport(boardKey, xmlText, cached);
-                  setCachedConformanceReport(baseName || 'no-board', xmlText, cached);
                   return;
                 }
                 return runBoardParseTask({ type: 'analyzeConformance', xmlText }).then((res) => {
                   if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
                     setCachedConformanceReport(boardKey, xmlText, res.report);
-                    setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
                   }
                 });
               })

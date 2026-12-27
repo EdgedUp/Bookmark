@@ -13,7 +13,7 @@ import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
-import { safeStorageSet } from '../../utils/safeStorage';
+import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
   allLayers, buildAllPowerTrees, buildPowerTreeFromRail, filterNets, findAlternatePaths,
@@ -67,18 +67,16 @@ interface SavedSet { name: string; netIds: string[]; createdAt: number }
 interface Persisted { bookmarks: string[]; sets: SavedSet[] }
 
 
-function loadPersisted(key: string): Persisted {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Persisted>;
-      return {
-        bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks.filter((x) => typeof x === 'string') : [],
-        sets: Array.isArray(parsed.sets) ? parsed.sets.filter((s) => s && typeof s.name === 'string' && Array.isArray(s.netIds)) : [],
-      };
-    }
-  } catch { /* file:// or privacy mode: persistence is best-effort */ }
-  return { bookmarks: [], sets: [] };
+function loadPersisted(boardKey: string): Persisted {
+  if (!isValidBoardKey(boardKey)) return { bookmarks: [], sets: [] };
+  const parsed = readBoardStorageJson<Partial<Persisted>>('connectivity', boardKey, {
+    legacyKey: `connectivity:${boardKey}`,
+  });
+  if (!parsed) return { bookmarks: [], sets: [] };
+  return {
+    bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks.filter((x) => typeof x === 'string') : [],
+    sets: Array.isArray(parsed.sets) ? parsed.sets.filter((s) => s && typeof s.name === 'string' && Array.isArray(s.netIds)) : [],
+  };
 }
 
 export function ConnectivityPanel(props: ConnectivityPanelProps) {
@@ -89,7 +87,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     focusNetName, focusRequestToken,
   } = props;
 
-  const effectiveBoardKey = boardKey || boardName || 'no-board';
+  const effectiveBoardKey = boardKey ?? '';
   const emptyGraph = useMemo(
     () =>
       ({
@@ -287,7 +285,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     };
   }, []);
   const layers = useMemo(() => allLayers(graph), [graph]);
-  const storageKey = `connectivity:${boardKey || boardName || 'board'}`;
+  const storageKey = isValidBoardKey(boardKey) ? boardKey : '';
 
   const [tab, setTab] = useState<TabId>('nets');
   const [query, setQuery] = useState('');
@@ -333,8 +331,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     setPersistedState((prev) => (prev.key === storageKey ? prev : { key: storageKey, data: loadPersisted(storageKey) }));
   }, [storageKey]);
   useEffect(() => {
-    if (persistedState.key !== storageKey) return;
-    const res = safeStorageSet(storageKey, JSON.stringify(persistedState.data));
+    if (!storageKey || persistedState.key !== storageKey) return;
+    const res = writeBoardStorageJson('connectivity', storageKey, persistedState.data);
     if (!res.ok && res.quotaExceeded) {
       onToast?.('Browser storage quota reached — connectivity bookmarks could not be saved.');
     }

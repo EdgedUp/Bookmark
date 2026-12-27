@@ -40,7 +40,7 @@ export interface PresentationTabViewProps {
 }
 
 export default function PresentationTabView(props: PresentationTabViewProps) {
-  const boardKey = props.boardSha256 || props.boardName || 'no-board';
+  const boardKey = props.boardSha256;
 
   const connectivity = useMemo(
     () =>

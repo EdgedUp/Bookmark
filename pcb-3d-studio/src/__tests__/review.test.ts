@@ -426,29 +426,37 @@ describe('freeze snapshot', () => {
 });
 
 describe('persistence, import/export, merge', () => {
-  it('round-trips through storage per board key', () => {
+  const SHA_A = 'a'.repeat(64);
+  const SHA_B = 'b'.repeat(64);
+
+  it('round-trips through storage per board key and refuses non-SHA keys', () => {
     const storage = new MockStorage();
     const { session } = withFinding();
-    expect(saveReviewSession(storage, session).ok).toBe(true);
-    const loaded = loadReviewSession(storage, 'board-abc');
+    // Non-SHA-256 keys must be refused fail-closed.
+    expect(saveReviewSession(storage, session).ok).toBe(false);
+    expect(loadReviewSession(storage, 'board-abc').session).toBeNull();
+
+    const shaSession = { ...session, boardKey: SHA_A };
+    expect(saveReviewSession(storage, shaSession).ok).toBe(true);
+    const loaded = loadReviewSession(storage, SHA_A);
     expect(loaded.session?.findings[0].rid).toBe('RID-001');
     expect(loaded.recovered).toBe(false);
-    expect(loadReviewSession(storage, 'other-board').session).toBeNull();
+    expect(loadReviewSession(storage, SHA_B).session).toBeNull();
   });
 
   it('recovers gracefully from corrupt or malformed stored data', () => {
     const storage = new MockStorage();
-    storage.setItem('dla-pcb3d-review-v1:board-abc', '{corrupt');
-    const corrupt = loadReviewSession(storage, 'board-abc');
+    storage.setItem(`dla-pcb3d-review-v1:${SHA_A}`, '{corrupt');
+    const corrupt = loadReviewSession(storage, SHA_A);
     expect(corrupt.session).toBeNull();
     expect(corrupt.recovered).toBe(true);
     expect(corrupt.error).toMatch(/corrupt/);
-    storage.setItem('dla-pcb3d-review-v1:board-abc', JSON.stringify({
-      schemaVersion: 1, boardKey: 'board-abc',
+    storage.setItem(`dla-pcb3d-review-v1:${SHA_A}`, JSON.stringify({
+      schemaVersion: 1, boardKey: SHA_A,
       findings: [{ id: 'f1', title: 'Kept' }, { id: '', title: '' }, 'junk'],
       checklist: [],
     }));
-    const partial = loadReviewSession(storage, 'board-abc');
+    const partial = loadReviewSession(storage, SHA_A);
     expect(partial.session?.findings).toHaveLength(1);
     expect(partial.rejected).toBe(2);
     expect(partial.recovered).toBe(true);

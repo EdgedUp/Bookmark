@@ -8,6 +8,7 @@ import {
   type AnnotationSeverity,
   type ReviewAnnotation,
 } from './annotationSchema';
+import { prepareImportTransaction } from '../../utils/importTransaction';
 
 export interface AnnotationsPanelProps {
   boardName: string;
@@ -109,12 +110,42 @@ export function AnnotationsPanel({
       onToast(`Import failed: ${res.error}`);
       return;
     }
-    const mismatch = Boolean(res.boardSha256 && boardSha256 && res.boardSha256 !== boardSha256);
-    const byId = new Map(annotations.map((a) => [a.id, a]));
-    for (const item of res.annotations) byId.set(item.id, item);
-    onUpdateAnnotations([...byId.values()]);
+    const tx = prepareImportTransaction<ReviewAnnotation>({
+      existing: annotations,
+      incoming: res.annotations,
+      getId: (a) => a.id,
+      expectedBoardSha: boardSha256 || null,
+      payloadBoardSha: res.boardSha256 ?? null,
+      validate: (raw) => ({
+        ok: Array.isArray(raw) && raw.length > 0,
+        items: Array.isArray(raw) ? (raw as ReviewAnnotation[]) : [],
+        rejected: res.rejected,
+        errors: [],
+      }),
+    });
+    const { added, updated, unchanged, rejected, boardShaMismatch } = tx.preview;
+    if (added.length + updated.length + unchanged === 0) {
+      onToast('Annotation import rejected: no valid annotations found.');
+      return;
+    }
+    if (boardShaMismatch && typeof window !== 'undefined' && !window.confirm('This annotation bundle is from a DIFFERENT board SHA-256. Import anyway?')) {
+      onToast('Annotation import cancelled (board SHA mismatch).');
+      return;
+    }
+    const previewMsg =
+      `Annotation import preview:\n` +
+      `• Added: ${added.length}\n` +
+      `• Updated: ${updated.length}\n` +
+      `• Unchanged: ${unchanged}\n` +
+      (rejected > 0 ? `• Rejected invalid: ${rejected}\n` : '') +
+      `\nApply import?`;
+    if (typeof window !== 'undefined' && !window.confirm(previewMsg)) {
+      onToast('Annotation import cancelled.');
+      return;
+    }
+    onUpdateAnnotations(tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined));
     onToast(
-      `Imported ${res.annotations.length} annotation(s)${res.rejected ? ` (${res.rejected} skipped)` : ''}${mismatch ? ' — warning: bundle is from a different board hash' : ''}.`,
+      `Imported annotations: +${added.length} added, ${updated.length} updated${rejected ? ` (${rejected} skipped)` : ''}.`,
     );
   };
 

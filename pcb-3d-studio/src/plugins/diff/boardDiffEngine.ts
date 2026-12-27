@@ -1,6 +1,7 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { computeProcrustesRobust2D, type PointPair2D } from './procrustes';
 
 export interface BomDiffItem {
   status: 'added' | 'removed' | 'modified';
@@ -60,6 +61,13 @@ export interface BoardDiffReport {
   highlightRemovedRefDes: string[];
   highlightModifiedRefDes: string[];
   elapsedMs: number;
+  alignment?: {
+    mode: 'procrustes' | 'bbox-centroid';
+    rmsResidualMm: number;
+    outliersRejected: number;
+    pointCount: number;
+    thetaDeg: number;
+  };
 }
 
 function outlineCentroid(g: IpcBoardGeometry): { x: number; y: number } {
@@ -201,12 +209,37 @@ export function computeBoardDiff(
   const cB = outlineCentroid(revBGeom);
   const originShiftMm = { dx: cB.x - cA.x, dy: cB.y - cA.y };
 
-  // 1. Structural BOM Delta
+  // 1. Structural BOM Delta + robust Procrustes alignment
   const compA = new Map(revAGeom.components.map((c) => [c.refDes.toUpperCase(), c]));
   const compB = new Map(revBGeom.components.map((c) => [c.refDes.toUpperCase(), c]));
   const allRefs = [...new Set([...compA.keys(), ...compB.keys()])].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
   );
+  const matchedPairs: PointPair2D[] = [];
+  for (const ref of allRefs) {
+    const a = compA.get(ref);
+    const b = compB.get(ref);
+    if (a && b && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(b.x) && Number.isFinite(b.y)) {
+      matchedPairs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
+    }
+  }
+  const useProcrustes = matchedPairs.length >= 3;
+  const procFit = useProcrustes ? computeProcrustesRobust2D(matchedPairs, 0.5) : null;
+  const alignmentMeta = procFit
+    ? {
+        mode: 'procrustes' as const,
+        rmsResidualMm: Number(procFit.rmsResidualMm.toFixed(4)),
+        outliersRejected: procFit.outliersRejected,
+        pointCount: procFit.pointCount,
+        thetaDeg: Number(((procFit.thetaRad * 180) / Math.PI).toFixed(3)),
+      }
+    : {
+        mode: 'bbox-centroid' as const,
+        rmsResidualMm: 0,
+        outliersRejected: 0,
+        pointCount: matchedPairs.length,
+        thetaDeg: 0,
+      };
   const bomDeltas: BomDiffItem[] = [];
   const highlightAddedRefDes: string[] = [];
   const highlightRemovedRefDes: string[] = [];
@@ -234,8 +267,16 @@ export function computeBoardDiff(
       });
       highlightRemovedRefDes.push(a.refDes);
     } else if (a && b) {
-      const dx = (b.x - cB.x) - (a.x - cA.x);
-      const dy = (b.y - cB.y) - (a.y - cA.y);
+      let dx: number;
+      let dy: number;
+      if (procFit) {
+        const mappedA = procFit.applyToA(a.x, a.y);
+        dx = b.x - mappedA.x;
+        dy = b.y - mappedA.y;
+      } else {
+        dx = (b.x - cB.x) - (a.x - cA.x);
+        dy = (b.y - cB.y) - (a.y - cA.y);
+      }
       const moved = Math.hypot(dx, dy) > 0.05;
       const signedRot = ((((b.rotationDeg - a.rotationDeg) % 360) + 540) % 360) - 180;
       const rotChanged = Math.abs(signedRot) > 0.5;
@@ -420,6 +461,7 @@ export function computeBoardDiff(
     highlightRemovedRefDes,
     highlightModifiedRefDes,
     elapsedMs: Number((t1 - t0).toFixed(2)),
+    alignment: alignmentMeta,
   };
 }
 

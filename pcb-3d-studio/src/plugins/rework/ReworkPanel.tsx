@@ -33,7 +33,7 @@ import {
 import {
   REWORK_STATUSES,
   analyzeAffectedNets,
-  autoRouteAvoidingObstacles,
+  autoRouteWithStatus,
   checkNetBridgeWarning,
   checkRouteObstacles,
   computeAutoClearLiftMm,
@@ -57,6 +57,7 @@ import { ReworkWireSection } from './ReworkWireSection';
 
 export interface ReworkPanelProps {
   boardName: string;
+  boardSha256?: string;
   mods: ReworkMod[];
   activeModId: string | null;
   onChangeMods: (next: ReworkMod[]) => void;
@@ -86,6 +87,7 @@ const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 b
 
 export function ReworkPanel({
   boardName,
+  boardSha256,
   mods,
   activeModId,
   onChangeMods,
@@ -456,13 +458,21 @@ export function ReworkPanel({
 
   const handleAutoRoute = () => {
     if (!activeMod) return;
-    const wps = autoRouteAvoidingObstacles(activeMod, obstacles);
-    updateActive({ waypoints: wps });
-    onToast?.(
-      wps.length > 0
-        ? `Auto-routed ${activeMod.label} with ${wps.length} obstacle-avoiding waypoint(s).`
-        : `${activeMod.label} has a clear direct path.`,
-    );
+    const result = autoRouteWithStatus(activeMod, obstacles);
+    if (result.status === 'blocked') {
+      onToast?.(`Auto-route BLOCKED for ${activeMod.label} (${result.remainingHits} obstacle hit(s) remain — route manually).`);
+      return;
+    }
+    updateActive({ waypoints: result.waypoints });
+    if (result.status === 'detour') {
+      onToast?.(`Auto-routed ${activeMod.label} (detour, ${result.waypoints.length} waypoint(s), ${result.remainingHits} hit(s)).`);
+    } else {
+      onToast?.(
+        result.waypoints.length > 0
+          ? `Auto-routed ${activeMod.label} with ${result.waypoints.length} obstacle-avoiding waypoint(s).`
+          : `${activeMod.label} has a clear direct path.`,
+      );
+    }
   };
   autoRouteRef.current = handleAutoRoute;
 
@@ -1023,6 +1033,10 @@ export function ReworkPanel({
                         {activeMod.toSide && activeMod.toSide !== activeMod.side && (ipcGeometry?.holes.length ?? 0) > 0 && (() => {
                           const q = viaFilter.trim().toLowerCase();
                           const allHoles = ipcGeometry?.holes ?? [];
+                          const conductorLayers = ipcGeometry?.conductorLayers ?? [];
+                          const spanCtx = conductorLayers.length >= 2
+                            ? { topLayerName: conductorLayers[0], botLayerName: conductorLayers[conductorLayers.length - 1] }
+                            : undefined;
                           const rankOrder = { safe: 0, verify: 1, unsafe: 2 } as const;
                           const evaluateHole = (h: typeof allHoles[number], hi: number) =>
                             findNearestClearVia(
@@ -1031,6 +1045,7 @@ export function ReworkPanel({
                               compliance.wire.odMm,
                               0.15,
                               fromNetName,
+                              spanCtx,
                             ) ?? {
                               index: hi,
                               name: h.name || `Hole ${hi + 1}`,
@@ -1045,21 +1060,17 @@ export function ReworkPanel({
                               clearsWire: false,
                               safetyStatus: 'verify' as const,
                             };
-                          const fmtHole = (h: typeof allHoles[number], hi: number) => {
-                            const ev = evaluateHole(h, hi);
-                            const badge = ev.safetyStatus === 'safe' ? '✓' : ev.safetyStatus === 'unsafe' ? '⚠' : '?';
-                            return `${badge} ${ev.name} | ${ev.net || 'no-net'} | ${ev.plating} | ${ev.spanLabel} | Ø${ev.diameterMm.toFixed(2)}mm (${ev.distanceMm.toFixed(1)}mm)`;
-                          };
                           const filteredHoles = allHoles
                             .map((h, hi) => {
                               const ev = evaluateHole(h, hi);
-                              const text = fmtHole(h, hi);
+                              const badge = ev.safetyStatus === 'safe' ? '✓' : ev.safetyStatus === 'unsafe' ? '⚠' : '?';
+                              const text = `${badge} ${ev.name} | ${ev.net || 'no-net'} | ${ev.plating} | ${ev.spanLabel} | drill Ø${ev.diameterMm.toFixed(2)}mm (${ev.distanceMm.toFixed(1)}mm)`;
                               return { h, hi, ev, text };
                             })
                             .filter((row) => !q || row.text.toLowerCase().includes(q) || `${row.h.x.toFixed(1)},${row.h.y.toFixed(1)}`.includes(q))
                             .sort((a, b) => rankOrder[a.ev.safetyStatus] - rankOrder[b.ev.safetyStatus] || a.ev.distanceMm - b.ev.distanceMm);
                           const applyHoleSafely = (best: ReturnType<typeof evaluateHole>) => {
-                            const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
+                            const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | drill Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
                             if (best.safetyStatus === 'unsafe') {
                               onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
                               return false;
@@ -1097,6 +1108,7 @@ export function ReworkPanel({
                                       compliance.wire.odMm,
                                       0.15,
                                       fromNetName,
+                                      spanCtx,
                                     );
                                     if (best) applyHoleSafely(best);
                                   }}
@@ -1381,6 +1393,7 @@ export function ReworkPanel({
         {subTab === 'export' && (
           <ReworkExportTab
             boardName={boardName}
+            boardSha256={boardSha256}
             mods={mods}
             ipcGeometry={ipcGeometry}
             onChangeMods={commitMods}

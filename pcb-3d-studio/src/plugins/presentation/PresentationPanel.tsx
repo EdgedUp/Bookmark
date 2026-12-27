@@ -20,7 +20,7 @@ import {
   RefreshCw,
   StickyNote,
 } from 'lucide-react';
-import { safeStorageSet } from '../../utils/safeStorage';
+import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 import { captureBoardViews, rasterizeDeckSvgs, svgDataUrl } from './capture';
 import { buildPresentationData, type PresentationInput } from './data';
 import { AUDIENCE_PRESETS, buildDeck } from './deck';
@@ -101,10 +101,12 @@ function defaultOptions(boardName: string): PresentationOptions {
 
 function loadPersisted(boardKey: string, boardName: string): PersistedOptions {
   const fallback: PersistedOptions = { options: defaultOptions(boardName), includeCaptures: true };
+  if (!isValidBoardKey(boardKey)) return fallback;
   try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + boardKey);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedOptions>;
+    const parsed = readBoardStorageJson<Partial<PersistedOptions>>('presentation', boardKey, {
+      legacyKey: STORAGE_PREFIX + boardKey,
+    });
+    if (!parsed) return fallback;
     const o = (parsed.options ?? {}) as Partial<PresentationOptions>;
     const sections = Array.isArray(o.includedSections)
       ? o.includedSections.filter((s): s is string => SECTION_IDS.includes(s as typeof SECTION_IDS[number]))
@@ -469,14 +471,11 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
 
   // Persist options per board (title/date refreshed at generate time).
   useEffect(() => {
-    if (!persisted.key || persisted.key !== boardKey) return;
-    const res = safeStorageSet(
-      STORAGE_PREFIX + persisted.key,
-      JSON.stringify({
-        options: persisted.options,
-        includeCaptures: persisted.includeCaptures,
-      } satisfies PersistedOptions),
-    );
+    if (!persisted.key || persisted.key !== boardKey || !isValidBoardKey(persisted.key)) return;
+    const res = writeBoardStorageJson('presentation', persisted.key, {
+      options: persisted.options,
+      includeCaptures: persisted.includeCaptures,
+    } satisfies PersistedOptions);
     if (!res.ok && res.quotaExceeded) {
       onToast?.('Browser storage quota reached — presentation options could not be saved.');
     }

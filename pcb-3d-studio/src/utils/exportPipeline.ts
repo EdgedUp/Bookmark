@@ -1,6 +1,7 @@
 import { type GeometryBox, type GeometryIndex, gltfToBoardMm, mmToMils } from '../core/geometryIndex';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import { escapeCsvCell } from './activeBomHandoff';
+import { prepareTextExport, type ExportFormat, type ExportPolicy } from './exportGateway';
 
 export interface FormattedElementCoords {
   xMm: number;
@@ -146,12 +147,49 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
   a.click();
 }
 
-export function downloadTextFile(content: string, filename: string, mime = 'text/plain;charset=utf-8'): void {
+export interface DownloadTextOptions {
+  policy?: ExportPolicy;
+  boardName?: string;
+  sourceSha256?: string | null;
+  format?: ExportFormat;
+}
+
+export function downloadTextFile(
+  content: string,
+  filename: string,
+  mime = 'text/plain;charset=utf-8',
+  opts?: DownloadTextOptions,
+): void {
+  let finalFilename = filename;
+  if (opts?.policy?.redacted) {
+    const ext = (filename.split('.').pop()?.toLowerCase() ?? 'txt') as ExportFormat;
+    const format: ExportFormat = opts.format ?? (
+      ext === 'json' || ext === 'csv' || ext === 'md' || ext === 'html' || ext === 'svg' || ext === 'pptx' || ext === 'pdf'
+        ? ext
+        : 'md'
+    );
+    const prepared = prepareTextExport(
+      {
+        format,
+        label: filename.replace(/\.[^.]+$/, ''),
+        policy: opts.policy,
+        boardIdentity: {
+          boardName: opts.boardName ?? '',
+          sourceSha256: opts.sourceSha256 ?? null,
+        },
+      },
+      content,
+    );
+    if (!prepared.ok) {
+      throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
+    }
+    finalFilename = prepared.fileName;
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = finalFilename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

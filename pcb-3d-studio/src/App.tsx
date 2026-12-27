@@ -58,6 +58,7 @@ import {
 } from './core/conversionDiagnostics';
 import type { GeometryBox } from './core/geometryIndex';
 import { CAMERA_NAV_HELP } from './core/cameraNavigation';
+import { onBoardStorageError } from './utils/boardStorage';
 import { useViewportNavigation, type ContextMenuPayload } from './hooks/useViewportNavigation';
 import { BUNDLED_SAMPLES } from './core/samples';
 import {
@@ -266,7 +267,7 @@ export default function App() {
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
   const [activeReworkModId, setActiveReworkModId] = useState<string | null>(null);
-  const reworkBoardKey = state.boardSha256 || state.boardName || 'default';
+  const reworkBoardKey = state.boardSha256;
   useEffect(() => {
     const loaded = loadReworkMods(reworkBoardKey);
     setReworkMods(loaded);
@@ -340,6 +341,16 @@ export default function App() {
       useViewerStore.getState().setToast(null);
     }, 3600);
   }, []);
+
+  useEffect(() => {
+    return onBoardStorageError((res, namespace) => {
+      if (res.quotaExceeded) {
+        showToast(`Browser storage quota reached — ${namespace} changes could not be saved.`);
+      } else if (res.error) {
+        showToast(`Could not save ${namespace}: ${res.error}`);
+      }
+    });
+  }, [showToast]);
 
   const handleViewerError = useCallback((event: ErrorEvent) => {
     const error = new Error(event.message || 'Viewer error');
@@ -2939,7 +2950,7 @@ export default function App() {
                 {state.activeTab === 'drc' && (
                   <DrcPanel
                     boardName={state.boardName}
-                    boardKey={state.boardSha256 || state.boardName}
+                    boardKey={state.boardSha256}
                     hasGeometry={Boolean(state.ipcGeometry)}
                     running={state.drcRunning}
                     report={state.drcReport}
@@ -3098,7 +3109,7 @@ export default function App() {
                 {state.activeTab === 'connectivity' && (
                   <ConnectivityPanel
                     boardName={state.boardName}
-                    boardKey={state.boardSha256 || state.boardName}
+                    boardKey={state.boardSha256}
                     nets={state.nets}
                     pins={state.pins}
                     bomRows={state.bomRows}
@@ -3170,6 +3181,7 @@ export default function App() {
                   <ReworkPanel
                     key={state.boardSha256 || state.boardName || 'empty'}
                     boardName={state.boardName}
+                    boardSha256={state.boardSha256}
                     mods={reworkMods}
                     activeModId={activeReworkModId}
                     onChangeMods={handleChangeReworkMods}

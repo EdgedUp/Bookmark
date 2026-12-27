@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
+import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
+import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import type { BundledSample } from '../core/samples';
@@ -228,8 +230,9 @@ export function useAnalysisWorkers({
             .then(({ computeBoardDiff }) => {
               if (reqId !== diffReqIdRef.current) return;
               const st = useViewerStore.getState();
-              const revBGeom = parseIpc2581Geometry(revBXml);
-              const revBStackup = parseIpc2581Stackup(revBXml);
+              const cleanRevBXml = sanitizeIpc2581Stackup(normalizeIpc2581Compatibility(revBXml).xml).xml;
+              const revBGeom = parseIpc2581Geometry(cleanRevBXml);
+              const revBStackup = parseIpc2581Stackup(cleanRevBXml);
               const report = computeBoardDiff(
                 s.boardName || 'Rev A',
                 s.ipcGeometry!,

@@ -7,6 +7,7 @@ import {
 import { buildConnectivityMemo, type ConnectivityGraph } from '../plugins/connectivity/connectivity';
 import type { IpcBoardGeometry } from './ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from './pluginTypes';
+import { isValidBoardKey } from '../utils/boardStorage';
 
 const MAX_CACHE_ENTRIES = 4;
 
@@ -109,7 +110,9 @@ export function setCachedConnectivityMemo(params: ConnCacheKey & { value: Connec
     value: params.value,
   });
   pendingConnCache.delete(params.boardKey);
-  void savePersistedConnectivityGraph(params.boardKey, params.value);
+  if (isValidBoardKey(params.boardKey)) {
+    void savePersistedConnectivityGraph(params.boardKey, params.value);
+  }
 }
 
 export function peekCachedConnectivityMemo(params: ConnCacheKey): ConnectivityGraph | null {
@@ -145,7 +148,9 @@ export function setCachedConformanceReport(
 ): void {
   if (!rawXml) return;
   lruSet(confCache, boardKey, { rawXml, value: report });
-  void savePersistedConformanceReport(boardKey, report);
+  if (isValidBoardKey(boardKey)) {
+    void savePersistedConformanceReport(boardKey, report);
+  }
 }
 
 export function getCachedConformanceReport(

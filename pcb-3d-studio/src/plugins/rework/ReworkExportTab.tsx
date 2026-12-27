@@ -23,6 +23,7 @@ const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 b
 
 export interface ReworkExportTabProps {
   boardName: string;
+  boardSha256?: string;
   mods: ReworkMod[];
   ipcGeometry: IpcBoardGeometry | null;
   onChangeMods: (next: ReworkMod[]) => void;
@@ -37,6 +38,7 @@ export interface ReworkExportTabProps {
 
 export function ReworkExportTab({
   boardName,
+  boardSha256,
   mods,
   ipcGeometry,
   onChangeMods,
@@ -59,18 +61,29 @@ export function ReworkExportTab({
   const importJsonText = (txt: string) => {
     try {
       const parsed = JSON.parse(txt);
+      const payloadBoardSha =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof (parsed as { boardSha256?: unknown }).boardSha256 === 'string'
+          ? (parsed as { boardSha256: string }).boardSha256
+          : null;
+      const expectedBoardSha = boardSha256 || null;
       const tx = prepareImportTransaction<ReworkMod>({
         existing: mods,
         incoming: parsed,
         getId: (m) => m.id,
+        expectedBoardSha,
+        payloadBoardSha,
         validate: (raw) => {
           const res = validateReworkModsArray(raw);
           return { ok: res.mods.length > 0, items: res.mods, rejected: res.rejected, errors: res.errors };
         },
       });
-      const { added, updated, unchanged, rejected, errors } = tx.preview;
+      const { added, updated, unchanged, rejected, errors, boardShaMismatch } = tx.preview;
       if (added.length + updated.length + unchanged === 0) {
         onToast?.(errors[0] ? `Import rejected: ${errors[0]}` : 'Invalid rework JSON file (no valid modifications)');
+        return;
+      }
+      if (boardShaMismatch && typeof window !== 'undefined' && !window.confirm('This rework bundle was exported for a DIFFERENT board SHA-256. Proceed anyway?')) {
+        onToast?.('Import cancelled (board SHA mismatch).');
         return;
       }
       const msg =
@@ -84,7 +97,7 @@ export function ReworkExportTab({
         onToast?.('Import cancelled.');
         return;
       }
-      const next = tx.apply();
+      const next = tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined);
       onChangeMods(next);
       onSelectActiveMod(added[0]?.id ?? updated[0]?.id ?? next[0]?.id ?? null);
       onToast?.(`Imported rework JSON: +${added.length} added, ${updated.length} updated${rejected > 0 ? `, ${rejected} rejected` : ''}.`);

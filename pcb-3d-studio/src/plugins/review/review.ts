@@ -14,6 +14,13 @@
  * their inputs. Timestamps are injectable (`now`) for deterministic tests.
  */
 
+import {
+  buildBoardStorageKey,
+  isValidBoardKey,
+  readBoardStorageJson,
+  writeBoardStorageJson,
+} from '../../utils/boardStorage';
+
 export const REVIEW_SCHEMA_VERSION = 1;
 export const REVIEW_STORAGE_PREFIX = 'dla-pcb3d-review-v1:';
 
@@ -1859,18 +1866,14 @@ export interface StorageLike {
 }
 
 export function reviewStorageKey(boardKey: string): string {
-  return `${REVIEW_STORAGE_PREFIX}${boardKey || 'default'}`;
+  return `${REVIEW_STORAGE_PREFIX}${boardKey}`;
 }
 
 export function saveReviewSession(
   storage: StorageLike, session: ReviewSession,
 ): { ok: boolean; error: string | null } {
-  try {
-    storage.setItem(reviewStorageKey(session.boardKey), JSON.stringify(session));
-    return { ok: true, error: null };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
+  const res = writeBoardStorageJson('review', session.boardKey, session, storage);
+  return { ok: res.ok, error: res.error ?? null };
 }
 
 export interface LoadResult {
@@ -1882,15 +1885,25 @@ export interface LoadResult {
 }
 
 export function loadReviewSession(storage: StorageLike, boardKey: string): LoadResult {
-  let raw: string | null;
-  try {
-    raw = storage.getItem(reviewStorageKey(boardKey));
-  } catch (err) {
-    return { session: null, recovered: true, error: err instanceof Error ? err.message : String(err), rejected: 0 };
+  if (!isValidBoardKey(boardKey)) {
+    return { session: null, recovered: false, error: null, rejected: 0 };
   }
-  if (!raw) return { session: null, recovered: false, error: null, rejected: 0 };
+  const legacyKey = reviewStorageKey(boardKey);
+  const parsed = readBoardStorageJson<unknown>('review', boardKey, { legacyKey, storage });
+  if (parsed === null) {
+    // Distinguish missing key vs corrupt JSON
+    try {
+      const raw = storage.getItem(buildBoardStorageKey('review', boardKey)) ?? storage.getItem(legacyKey);
+      if (raw) {
+        return { session: null, recovered: true, rejected: 0, error: 'Stored review data is corrupt (could not be parsed).' };
+      }
+    } catch (err) {
+      return { session: null, recovered: true, error: err instanceof Error ? err.message : String(err), rejected: 0 };
+    }
+    return { session: null, recovered: false, error: null, rejected: 0 };
+  }
   try {
-    const { session, rejected, errors } = sanitizeReviewSession(JSON.parse(raw));
+    const { session, rejected, errors } = sanitizeReviewSession(parsed);
     if (!session) {
       return { session: null, recovered: true, error: errors.join(' ') || 'Stored review was unusable.', rejected };
     }
