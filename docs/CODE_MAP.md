@@ -515,10 +515,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2067 lines)
-- L239:parseIpcConnectivityXml, L374:classifyNetName, L395:inferComponentKind, L800:buildConnectivity, L1152:articulationPoints, L1328:findShortCandidates, L1382:groundReturnDistances
-- L1638:buildPowerTreeFromRail, L1836:buildAllPowerTrees, L1903:filterNets, L1926:neighborhood, L1969:commonNets, L1981:netsOnLayer, L1985:allLayers
-- L1992:layoutNeighborhood, L2060:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2189 lines)
+- L240:parseIpcConnectivityXml, L375:classifyNetName, L396:inferComponentKind, L922:buildConnectivity, L1274:articulationPoints, L1450:findShortCandidates, L1504:groundReturnDistances
+- L1760:buildPowerTreeFromRail, L1958:buildAllPowerTrees, L2025:filterNets, L2048:neighborhood, L2091:commonNets, L2103:netsOnLayer, L2107:allLayers
+- L2114:layoutNeighborhood, L2182:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1055,7 +1055,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (629 lines, 38 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (746 lines, 46 cases)
 - L88: classification
 - L89: classifies rails, clock, reset, control, test, NC with evidence
 - L103: infers component kinds from refdes/part
@@ -1091,7 +1091,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L464: benchmark: synthetic 5000-part / 2000-net board
 - L465: builds + analyses + paths within a generous bound
 - L493: power-tree and rail path mode
-- (+3 more)
+- (+11 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

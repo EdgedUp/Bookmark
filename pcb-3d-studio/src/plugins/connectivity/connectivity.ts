@@ -16,6 +16,7 @@
  */
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
+import { pointInRing, segmentToSegmentDistance } from '../../core/geometry/predicates';
 import { detectDifferentialPairs } from '../search/commandIndex';
 
 /* ------------------------------------------------------------------ types */
@@ -448,8 +449,29 @@ interface PhysicalNetInfo {
   padPosByPinKey: Map<string, { x: number; y: number }>;
 }
 
-const ATTACH_TOL_MM = 0.35;
-const ATTACH_TOL_SQ = ATTACH_TOL_MM * ATTACH_TOL_MM;
+const CONTACT_EPS_MM = 0.015;
+const TRACE_CELL_MM = 1.0;
+
+function padAttachRadius(p: { widthMm?: number; heightMm?: number; diameterMm?: number }): number {
+  const span = Math.max(p.diameterMm ?? 0, p.widthMm ?? 0, p.heightMm ?? 0);
+  return span > 0 ? span / 2 : 0;
+}
+
+function resolveSpanLayers(
+  fromLayer: string | undefined,
+  toLayer: string | undefined,
+  conductorLayers: readonly string[],
+): string[] | null {
+  if (!fromLayer || !toLayer || conductorLayers.length === 0) return null;
+  const f = fromLayer.toLowerCase();
+  const t = toLayer.toLowerCase();
+  const iA = conductorLayers.findIndex((l) => l.toLowerCase() === f);
+  const iB = conductorLayers.findIndex((l) => l.toLowerCase() === t);
+  if (iA < 0 || iB < 0) return null;
+  const lo = Math.min(iA, iB);
+  const hi = Math.max(iA, iB);
+  return conductorLayers.slice(lo, hi + 1);
+}
 
 function distPointToSegSq(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
   const dx = x2 - x1;
@@ -479,30 +501,57 @@ interface PolyBox {
   anchorKey: string;
 }
 
-function pointInOrNearPolygon(x: number, y: number, poly: PolyBox): boolean {
+interface TraceSegEntry {
+  layer: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  widthMm: number;
+  anchorKey: string;
+}
+
+function pointInsideAnyHole(
+  x: number,
+  y: number,
+  layer: string,
+  holes: readonly PolyBox[],
+  layerSides: Record<string, string>,
+): boolean {
+  for (const h of holes) {
+    if (layer !== '*' && !layersCompatible(layer, h.layerName, layerSides)) continue;
+    if (x < h.minX || x > h.maxX || y < h.minY || y > h.maxY) continue;
+    if (pointInRing(x, y, h.points)) return true;
+  }
+  return false;
+}
+
+function pointInOrNearPolygon(
+  x: number,
+  y: number,
+  poly: PolyBox,
+  radiusMm: number,
+  cutoutHoles: readonly PolyBox[],
+  layerSides: Record<string, string>,
+): boolean {
+  const tol = Math.max(0, radiusMm) + CONTACT_EPS_MM;
   if (
-    x < poly.minX - ATTACH_TOL_MM ||
-    x > poly.maxX + ATTACH_TOL_MM ||
-    y < poly.minY - ATTACH_TOL_MM ||
-    y > poly.maxY + ATTACH_TOL_MM
+    x < poly.minX - tol ||
+    x > poly.maxX + tol ||
+    y < poly.minY - tol ||
+    y > poly.maxY + tol
   ) {
     return false;
   }
-  const pts = poly.points;
-  const n = pts.length;
-  let inside = false;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = pts[i].x;
-    const yi = pts[i].y;
-    const xj = pts[j].x;
-    const yj = pts[j].y;
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi) {
-      inside = !inside;
-    }
+  if (cutoutHoles.length > 0 && pointInsideAnyHole(x, y, poly.layerName, cutoutHoles, layerSides)) {
+    return false;
   }
-  if (inside) return true;
+  const pts = poly.points;
+  if (pointInRing(x, y, pts)) return true;
+  const tolSq = tol * tol;
+  const n = pts.length;
   for (let i = 0, j = n - 1; i < n; j = i++) {
-    if (distPointToSegSq(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y) <= ATTACH_TOL_SQ) {
+    if (distPointToSegSq(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y) <= tolSq) {
       return true;
     }
   }
@@ -517,6 +566,31 @@ function layersCompatible(a: string, b: string, layerSides: Record<string, strin
     if ((sideA === 'TOP' || sideA === 'BOTTOM') && sideA === sideB) return true;
   }
   return false;
+}
+
+function walkSegmentGridCells(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  cellSize: number,
+  visit: (bx: number, by: number) => void,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  const step = Math.max(1, Math.ceil(dist / (cellSize * 0.5)));
+  const seen = new Set<string>();
+  for (let s = 0; s <= step; s++) {
+    const t = s / step;
+    const bx = Math.floor((x1 + dx * t) / cellSize);
+    const by = Math.floor((y1 + dy * t) / cellSize);
+    const key = `${bx}:${by}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      visit(bx, by);
+    }
+  }
 }
 
 function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
@@ -543,15 +617,13 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     return k;
   };
 
-  // Pre-index copper pours / planes (`geom.polygons`) by net so pads, traces,
-  // and vias landing on a same-net pour union into one physical copper island.
+  // Separate solid copper pours from cutout/anti-pad holes (`isHole === true`).
   const polysByNet = new Map<string, PolyBox[]>();
+  const holesByNet = new Map<string, PolyBox[]>();
   if (geom.polygons?.length) {
     for (let i = 0; i < geom.polygons.length; i++) {
       const poly = geom.polygons[i];
       if (!poly.net || poly.points.length < 3) continue;
-      const info = get(poly.net);
-      if (poly.layerName && !info.layers.has(poly.layerName)) info.layers.set(poly.layerName, 0);
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const pt of poly.points) {
         if (pt.x < minX) minX = pt.x;
@@ -559,9 +631,6 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
         if (pt.x > maxX) maxX = pt.x;
         if (pt.y > maxY) maxY = pt.y;
       }
-      const anchorKey = `poly|${poly.layerName || '*'}|${i}`;
-      ufFor(poly.net).find(anchorKey);
-      anchors.get(poly.net)?.add(anchorKey);
       const box: PolyBox = {
         layerName: poly.layerName,
         net: poly.net,
@@ -570,15 +639,26 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
         minY,
         maxX,
         maxY,
-        anchorKey,
+        anchorKey: `poly|${poly.layerName || '*'}|${i}`,
       };
+      if (poly.isHole) {
+        const hlist = holesByNet.get(poly.net) ?? [];
+        hlist.push(box);
+        holesByNet.set(poly.net, hlist);
+        continue;
+      }
+      const info = get(poly.net);
+      if (poly.layerName && !info.layers.has(poly.layerName)) info.layers.set(poly.layerName, 0);
+      ufFor(poly.net).find(box.anchorKey);
+      anchors.get(poly.net)?.add(box.anchorKey);
       const list = polysByNet.get(poly.net) ?? [];
       list.push(box);
       polysByNet.set(poly.net, list);
     }
-    // Union overlapping same-net, compatible-layer polygons.
+    // Union overlapping same-net, compatible-layer solid polygons (respecting holes).
     for (const [net, polys] of polysByNet) {
       if (polys.length < 2) continue;
+      const holes = holesByNet.get(net) ?? [];
       const uf = ufFor(net);
       for (let i = 0; i < polys.length; i++) {
         const a = polys[i];
@@ -586,33 +666,32 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
           const b = polys[j];
           if (!layersCompatible(a.layerName, b.layerName, geom.layerSides)) continue;
           if (
-            a.maxX + ATTACH_TOL_MM < b.minX ||
-            b.maxX + ATTACH_TOL_MM < a.minX ||
-            a.maxY + ATTACH_TOL_MM < b.minY ||
-            b.maxY + ATTACH_TOL_MM < a.minY
+            a.maxX + CONTACT_EPS_MM < b.minX ||
+            b.maxX + CONTACT_EPS_MM < a.minX ||
+            a.maxY + CONTACT_EPS_MM < b.minY ||
+            b.maxY + CONTACT_EPS_MM < a.minY
           ) {
             continue;
           }
           const overlaps =
-            a.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, b)) ||
-            b.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, a));
+            a.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, b, 0, holes, geom.layerSides)) ||
+            b.points.some((pt) => pointInOrNearPolygon(pt.x, pt.y, a, 0, holes, geom.layerSides));
           if (overlaps) uf.union(a.anchorKey, b.anchorKey);
         }
       }
     }
   }
 
-  // 4 mm per-net spatial grid of polygons to avoid scanning every pour on a net
-  // for every trace endpoint, pad, and via.
+  // 4 mm per-net spatial grid of solid polygons.
   const POLY_CELL_MM = 4;
   const polyGrid = new Map<string, PolyBox[]>();
   const polyOversizedByNet = new Map<string, PolyBox[]>();
   for (const [net, polys] of polysByNet) {
     for (const poly of polys) {
-      const minBx = Math.floor((poly.minX - ATTACH_TOL_MM) / POLY_CELL_MM);
-      const maxBx = Math.floor((poly.maxX + ATTACH_TOL_MM) / POLY_CELL_MM);
-      const minBy = Math.floor((poly.minY - ATTACH_TOL_MM) / POLY_CELL_MM);
-      const maxBy = Math.floor((poly.maxY + ATTACH_TOL_MM) / POLY_CELL_MM);
+      const minBx = Math.floor((poly.minX - CONTACT_EPS_MM) / POLY_CELL_MM);
+      const maxBx = Math.floor((poly.maxX + CONTACT_EPS_MM) / POLY_CELL_MM);
+      const minBy = Math.floor((poly.minY - CONTACT_EPS_MM) / POLY_CELL_MM);
+      const maxBy = Math.floor((poly.maxY + CONTACT_EPS_MM) / POLY_CELL_MM);
       if ((maxBx - minBx + 1) * (maxBy - minBy + 1) > 256) {
         const list = polyOversizedByNet.get(net) ?? [];
         list.push(poly);
@@ -630,7 +709,8 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     }
   }
 
-  const attachPolygons = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
+  const attachPolygons = (net: string, layer: string, x: number, y: number, radiusMm: number, selfAnchor: string) => {
+    const holes = holesByNet.get(net) ?? [];
     const bx = Math.floor(x / POLY_CELL_MM);
     const by = Math.floor(y / POLY_CELL_MM);
     const cell = polyGrid.get(`${net}|${bx}:${by}`);
@@ -640,7 +720,7 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     if (cell) {
       for (const poly of cell) {
         if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
-        if (pointInOrNearPolygon(x, y, poly)) {
+        if (pointInOrNearPolygon(x, y, poly, radiusMm, holes, geom.layerSides)) {
           uf.union(selfAnchor, poly.anchorKey);
         }
       }
@@ -648,113 +728,151 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     if (oversized) {
       for (const poly of oversized) {
         if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
-        if (pointInOrNearPolygon(x, y, poly)) {
+        if (pointInOrNearPolygon(x, y, poly, radiusMm, holes, geom.layerSides)) {
           uf.union(selfAnchor, poly.anchorKey);
         }
       }
     }
   };
 
-  // Spatial index of trace and pad endpoints keyed per net (0.5 mm grid) for attachment and via bridging.
-  const endpointIndex = new Map<string, Array<{ layer: string; x: number; y: number }>>();
-  const addEndpoint = (net: string, layer: string, x: number, y: number) => {
+  // Spatial index of trace and pad endpoints keyed per net (0.5 mm grid) with width/radius.
+  const endpointIndex = new Map<string, Array<{ layer: string; x: number; y: number; radiusMm: number; anchorKey: string }>>();
+  const addEndpoint = (net: string, layer: string, x: number, y: number, radiusMm: number, anchorKey: string) => {
     const k = `${net}|${qKey(x, y, 0.5)}`;
     const list = endpointIndex.get(k) ?? [];
-    list.push({ layer, x, y });
+    list.push({ layer, x, y, radiusMm, anchorKey });
     endpointIndex.set(k, list);
   };
 
-  // Coarse 1 mm spatial grid of trace segments for mid-segment T-junction / via hits.
-  const traceGrid = new Map<string, Array<{ layer: string; x1: number; y1: number; x2: number; y2: number; anchorKey: string }>>();
+  // 1 mm DDA-walked spatial grid of trace segments (never drops long/diagonal segments).
+  const traceGrid = new Map<string, TraceSegEntry[]>();
   for (const t of geom.traces) {
     if (!t.net) continue;
     const info = get(t.net);
     info.layers.set(t.layerName, (info.layers.get(t.layerName) ?? 0) + t.lengthMm);
     info.segments += 1;
     const uf = ufFor(t.net);
+    const halfW = Math.max(0, (t.widthMm ?? 0) / 2);
     const a1 = anchor(t.net, t.layerName, t.x1, t.y1);
     const a2 = anchor(t.net, t.layerName, t.x2, t.y2);
     uf.union(a1, a2);
-    attachPolygons(t.net, t.layerName, t.x1, t.y1, a1);
-    attachPolygons(t.net, t.layerName, t.x2, t.y2, a2);
-    addEndpoint(t.net, t.layerName, t.x1, t.y1);
-    addEndpoint(t.net, t.layerName, t.x2, t.y2);
+    attachPolygons(t.net, t.layerName, t.x1, t.y1, halfW, a1);
+    attachPolygons(t.net, t.layerName, t.x2, t.y2, halfW, a2);
+    addEndpoint(t.net, t.layerName, t.x1, t.y1, halfW, a1);
+    addEndpoint(t.net, t.layerName, t.x2, t.y2, halfW, a2);
 
-    const minBx = Math.floor((Math.min(t.x1, t.x2) - ATTACH_TOL_MM));
-    const maxBx = Math.floor((Math.max(t.x1, t.x2) + ATTACH_TOL_MM));
-    const minBy = Math.floor((Math.min(t.y1, t.y2) - ATTACH_TOL_MM));
-    const maxBy = Math.floor((Math.max(t.y1, t.y2) + ATTACH_TOL_MM));
-    if ((maxBx - minBx + 1) * (maxBy - minBy + 1) <= 256) {
-      const segEntry = { layer: t.layerName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, anchorKey: a1 };
-      for (let bx = minBx; bx <= maxBx; bx++) {
-        for (let by = minBy; by <= maxBy; by++) {
-          const gk = `${t.net}|${bx}:${by}`;
-          const list = traceGrid.get(gk) ?? [];
-          list.push(segEntry);
-          traceGrid.set(gk, list);
+    const segEntry: TraceSegEntry = {
+      layer: t.layerName,
+      x1: t.x1,
+      y1: t.y1,
+      x2: t.x2,
+      y2: t.y2,
+      widthMm: Math.max(0, t.widthMm ?? 0),
+      anchorKey: a1,
+    };
+    const seenOther = new Set<string>();
+    walkSegmentGridCells(t.x1, t.y1, t.x2, t.y2, TRACE_CELL_MM, (bx, by) => {
+      const gk = `${t.net}|${bx}:${by}`;
+      const list = traceGrid.get(gk) ?? [];
+      // Union trace–trace T/X intersections and touching parallel segments via exact capsule distance.
+      for (const other of list) {
+        if (!layersCompatible(t.layerName, other.layer, geom.layerSides)) continue;
+        if (seenOther.has(other.anchorKey)) continue;
+        const dist = segmentToSegmentDistance(
+          { x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 },
+          { x1: other.x1, y1: other.y1, x2: other.x2, y2: other.y2 },
+        );
+        const touchTol = halfW + other.widthMm / 2 + CONTACT_EPS_MM;
+        if (dist <= touchTol) {
+          uf.union(a1, other.anchorKey);
+          seenOther.add(other.anchorKey);
         }
       }
-    }
+      list.push(segEntry);
+      traceGrid.set(gk, list);
+    });
   }
 
-  const attachMidSegments = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
+  const attachMidSegments = (net: string, layer: string, x: number, y: number, radiusMm: number, selfAnchor: string) => {
     const uf = ufFor(net);
-    const bx = Math.floor(x);
-    const by = Math.floor(y);
-    const list = traceGrid.get(`${net}|${bx}:${by}`);
-    if (!list) return;
-    for (const seg of list) {
-      if (layer !== '*' && !layersCompatible(layer, seg.layer, geom.layerSides)) continue;
-      if (distPointToSegSq(x, y, seg.x1, seg.y1, seg.x2, seg.y2) <= ATTACH_TOL_SQ) {
-        uf.union(selfAnchor, seg.anchorKey);
+    const bx = Math.floor(x / TRACE_CELL_MM);
+    const by = Math.floor(y / TRACE_CELL_MM);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = traceGrid.get(`${net}|${bx + dx}:${by + dy}`);
+        if (!list) continue;
+        for (const seg of list) {
+          if (layer !== '*' && !layersCompatible(layer, seg.layer, geom.layerSides)) continue;
+          const touchTol = radiusMm + seg.widthMm / 2 + CONTACT_EPS_MM;
+          if (distPointToSegSq(x, y, seg.x1, seg.y1, seg.x2, seg.y2) <= touchTol * touchTol) {
+            uf.union(selfAnchor, seg.anchorKey);
+          }
+        }
       }
     }
   };
 
-  const attachLayer = (net: string, layer: string, x: number, y: number) => {
-    // Union with same-net, compatible-layer endpoints, mid-segments, and pours within 0.35 mm.
+  const attachLayer = (net: string, layer: string, x: number, y: number, radiusMm: number) => {
     const uf = ufFor(net);
     const self = anchor(net, layer, x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const e of endpointIndex.get(`${net}|${bx + dx}:${by + dy}`) ?? []) {
-        if (layersCompatible(e.layer, layer, geom.layerSides) && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
-          uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
+        if (!layersCompatible(e.layer, layer, geom.layerSides)) continue;
+        const touchTol = radiusMm + e.radiusMm + CONTACT_EPS_MM;
+        if (Math.hypot(e.x - x, e.y - y) <= touchTol) {
+          uf.union(self, e.anchorKey);
         }
       }
     }
-    attachMidSegments(net, layer, x, y, self);
-    attachPolygons(net, layer, x, y, self);
+    attachMidSegments(net, layer, x, y, radiusMm, self);
+    attachPolygons(net, layer, x, y, radiusMm, self);
     return self;
   };
-  const attachBridge = (net: string, x: number, y: number) => {
-    // Union a via/PTH/layerless anchor across all layers at this XY within 0.35 mm.
+
+  const attachSpanBridge = (net: string, x: number, y: number, radiusMm: number, spanLayers: readonly string[] | null) => {
     const uf = ufFor(net);
-    const self = anchor(net, '*', x, y);
+    const layerAllowed = (candidate: string): boolean => {
+      if (!spanLayers) return true;
+      if (!candidate || candidate === '*') return true;
+      return spanLayers.some((l) => layersCompatible(candidate, l, geom.layerSides));
+    };
+    const self = anchor(net, spanLayers ? `span:${spanLayers[0]}-${spanLayers[spanLayers.length - 1]}` : '*', x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const e of endpointIndex.get(`${net}|${bx + dx}:${by + dy}`) ?? []) {
-        if (Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
-          uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
+        if (!layerAllowed(e.layer)) continue;
+        const touchTol = radiusMm + e.radiusMm + CONTACT_EPS_MM;
+        if (Math.hypot(e.x - x, e.y - y) <= touchTol) {
+          uf.union(self, e.anchorKey);
         }
       }
     }
-    attachMidSegments(net, '*', x, y, self);
-    attachPolygons(net, '*', x, y, self);
+    if (spanLayers) {
+      for (const sl of spanLayers) {
+        attachMidSegments(net, sl, x, y, radiusMm, self);
+        attachPolygons(net, sl, x, y, radiusMm, self);
+      }
+    } else {
+      attachMidSegments(net, '*', x, y, radiusMm, self);
+      attachPolygons(net, '*', x, y, radiusMm, self);
+    }
     return self;
   };
+
   for (const p of geom.pads) {
     if (!p.net) continue;
     const info = get(p.net);
     info.pads += 1;
     if (p.layerName && !info.layers.has(p.layerName)) info.layers.set(p.layerName, 0);
+    const rad = padAttachRadius(p);
     const isViaPad = (p.padUsage ?? '').toUpperCase() === 'VIA';
     if (p.layerName && !isViaPad) {
-      attachLayer(p.net, p.layerName, p.x, p.y);
-      addEndpoint(p.net, p.layerName, p.x, p.y);
+      const a = attachLayer(p.net, p.layerName, p.x, p.y, rad);
+      addEndpoint(p.net, p.layerName, p.x, p.y, rad, a);
     } else {
-      attachBridge(p.net, p.x, p.y);
-      addEndpoint(p.net, p.layerName || '*', p.x, p.y);
+      const a = attachSpanBridge(p.net, p.x, p.y, rad, null);
+      addEndpoint(p.net, p.layerName || '*', p.x, p.y, rad, a);
     }
     if (p.componentRef && p.pin) {
       const key = `${p.componentRef}.${p.pin}`;
@@ -778,7 +896,11 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
         info.vias += 1;
       }
     }
-    if (isPlated) attachBridge(h.net, h.x, h.y);
+    if (isPlated) {
+      const span = resolveSpanLayers(h.fromLayer, h.toLayer, geom.conductorLayers);
+      const viaRad = Math.max(h.padDiameterMm ?? 0, h.diameterMm ?? 0) / 2;
+      attachSpanBridge(h.net, h.x, h.y, viaRad, span);
+    }
   }
   // Exporters that emit vias as padUsage="VIA" pads (one per layer, no
   // Hole/PadStack): count each net+XY once across both holes and pads.

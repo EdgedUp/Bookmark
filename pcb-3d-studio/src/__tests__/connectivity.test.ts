@@ -626,3 +626,120 @@ describe('power-tree and rail path mode', () => {
     expect(new Set(overview.nodes.map((n) => n.netId)).size).toBe(overview.nodes.length);
   });
 });
+
+describe('live physical connectivity correctness (T/X, cutouts, blind vias, width-aware, diagonals)', () => {
+  const mkGeom = (overrides: Partial<IpcBoardGeometry>): IpcBoardGeometry => ({
+    unit: 'MILLIMETER',
+    conductorLayers: ['L1', 'L2', 'L3', 'L4'],
+    layerSides: { L1: 'TOP', L2: 'INTERNAL', L3: 'INTERNAL', L4: 'BOTTOM' },
+    profileOutline: [],
+    boardBoundsMm: { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    traces: [],
+    pads: [],
+    holes: [],
+    polygons: [],
+    components: [],
+    packages: [],
+    netPins: {},
+    ...overrides,
+  });
+
+  const islandsOf = (geom: IpcBoardGeometry, netName: string) => {
+    const g = buildConnectivity({
+      nets: [net(netName)],
+      pins: [],
+      bomRows: [],
+      ipcGeometry: geom,
+    });
+    return g.nets.find((n) => n.name === netName)?.physicalIslands ?? null;
+  };
+
+  it('T-junction connects into 1 island', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L1', net: 'SIG', x1: 5, y1: 0, x2: 5, y2: 5, widthMm: 0.2, lengthMm: 5 },
+      ],
+    });
+    expect(islandsOf(geom, 'SIG')).toBe(1);
+  });
+
+  it('X-junction connects into 1 island', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'SIG', x1: 0, y1: 5, x2: 10, y2: 5, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L1', net: 'SIG', x1: 5, y1: 0, x2: 5, y2: 10, widthMm: 0.2, lengthMm: 10 },
+      ],
+    });
+    expect(islandsOf(geom, 'SIG')).toBe(1);
+  });
+
+  it('pad inside anti-pad cutout (isHole: true) stays isolated from surrounding plane (2 islands)', () => {
+    const geom = mkGeom({
+      polygons: [
+        {
+          layerName: 'L2',
+          net: 'GND',
+          isHole: false,
+          points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }],
+        },
+        {
+          layerName: 'L2',
+          net: 'GND',
+          isHole: true,
+          points: [{ x: 8, y: 8 }, { x: 12, y: 8 }, { x: 12, y: 12 }, { x: 8, y: 12 }],
+        },
+      ],
+      pads: [
+        { layerName: 'L2', net: 'GND', x: 10, y: 10, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 },
+      ],
+    });
+    expect(islandsOf(geom, 'GND')).toBe(2);
+  });
+
+  it('blind via from L1 to L2 does NOT bridge L3/L4 (2 islands)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'NET_B', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.2, lengthMm: 5 },
+        { layerName: 'L2', net: 'NET_B', x1: 5, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 5 },
+        { layerName: 'L4', net: 'NET_B', x1: 5, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 5 },
+      ],
+      holes: [
+        { name: 'BV1', net: 'NET_B', x: 5, y: 0, diameterMm: 0.2, padDiameterMm: 0.4, platingStatus: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+      ],
+    });
+    expect(islandsOf(geom, 'NET_B')).toBe(2);
+  });
+
+  it('touching parallel traces connect via width-aware capsule distance (1 island)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'PAR', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L1', net: 'PAR', x1: 0, y1: 0.2, x2: 10, y2: 0.2, widthMm: 0.2, lengthMm: 10 },
+      ],
+    });
+    expect(islandsOf(geom, 'PAR')).toBe(1);
+  });
+
+  it('near-miss traces within old 0.35mm flat tolerance but NOT touching stay separate (2 islands)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'NM', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.1, lengthMm: 10 },
+        // Centerline gap = 0.28 mm, copper edge gap = 0.18 mm (> 0.015 eps)
+        { layerName: 'L1', net: 'NM', x1: 0, y1: 0.28, x2: 10, y2: 0.28, widthMm: 0.1, lengthMm: 10 },
+      ],
+    });
+    expect(islandsOf(geom, 'NM')).toBe(2);
+  });
+
+  it('long diagonal segment (60x60mm) is DDA-walked and connects end-to-end (1 island)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'DIAG', x1: 0, y1: 0, x2: 60, y2: 60, widthMm: 0.2, lengthMm: Math.hypot(60, 60) },
+        { layerName: 'L1', net: 'DIAG', x1: 30, y1: 20, x2: 30, y2: 40, widthMm: 0.2, lengthMm: 20 },
+      ],
+    });
+    expect(islandsOf(geom, 'DIAG')).toBe(1);
+  });
+});
+
