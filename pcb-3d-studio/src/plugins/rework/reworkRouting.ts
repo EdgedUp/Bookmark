@@ -10,6 +10,7 @@ import {
   AEROSPACE_WIRES,
   buildReworkRoute,
   evaluateReworkCompliance,
+  isModPlaced,
   type AerospaceWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
@@ -42,9 +43,30 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
   steps.push({
     num: n++,
     phase: 'Prep',
-    instruction: `Verify ESD workstation, inspect ${mod.side} side, and remove conformal coating locally at ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'}.`,
+    instruction: `Verify ESD workstation, inspect ${mod.side} side, and remove conformal coating locally at ${mod.fromTarget || 'Start A'}${mod.kind === 'remove-component' ? '' : ` and ${mod.toTarget || 'End B'}`}.`,
     standard: 'IPC-7711/7721 2.4.1',
   });
+  if (mod.kind === 'remove-component') {
+    steps.push({
+      num: n++,
+      phase: 'Desolder / Lift',
+      instruction: `Apply flux and remove ${mod.fromTarget || 'target component'} using controlled heat (hot air or twin-iron). Do not pry or lift pads.`,
+      standard: 'IPC-7711/7721 2.3.1',
+    });
+    steps.push({
+      num: n++,
+      phase: 'Dress Pads',
+      instruction: 'Wick excess solder flat, clean flux residue, inspect for lifted pads or bridged lands under 10× magnification, and mark DNP on traveler.',
+      standard: 'IPC-7711/7721 2.3.1',
+    });
+    steps.push({
+      num: n++,
+      phase: 'Finish',
+      instruction: 'Verify no short/open defects on adjacent nets, re-apply conformal coat over stripped laminate/lands, and obtain QA sign-off.',
+      standard: 'IPC-A-610 Class 3',
+    });
+    return steps;
+  }
   if (mod.cutTraceRequired) {
     steps.push({
       num: n++,
@@ -419,7 +441,7 @@ export function summarizeReworkCutList(mods: readonly ReworkMod[]): ReworkCutLis
     else if (res.status === 'warn') warnCount++;
     else failCount++;
 
-    if (mod.kind !== 'deadbug') {
+    if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
       const key = `${res.wire.spec}|${mod.wireColorHex}`;
       const existing = groups.get(key) ?? {
         spec: res.wire.spec,
@@ -515,7 +537,15 @@ export function buildRouteSvgMarkup(
     parts.push(`<polygon points="${poly}" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>`);
   }
   for (const m of mods) {
-    if (!m.visible) continue;
+    if (!m.visible || !isModPlaced(m)) continue;
+    if (m.kind === 'remove-component') {
+      const p = toSvg(m.fromPt.xMm, m.fromPt.yMm);
+      parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="7" fill="#881337" fill-opacity="0.75" stroke="#fb7185" stroke-width="1.4"/>`);
+      parts.push(`<line x1="${(p.x - 3.5).toFixed(1)}" y1="${(p.y - 3.5).toFixed(1)}" x2="${(p.x + 3.5).toFixed(1)}" y2="${(p.y + 3.5).toFixed(1)}" stroke="#ffe4e6" stroke-width="1.6"/>`);
+      parts.push(`<line x1="${(p.x + 3.5).toFixed(1)}" y1="${(p.y - 3.5).toFixed(1)}" x2="${(p.x - 3.5).toFixed(1)}" y2="${(p.y + 3.5).toFixed(1)}" stroke="#ffe4e6" stroke-width="1.6"/>`);
+      parts.push(`<text x="${(p.x + 9).toFixed(1)}" y="${(p.y + 3).toFixed(1)}" fill="#fecdd3" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)} DNP</text>`);
+      continue;
+    }
     const route = buildReworkRoute(m);
     const svgPts = route.points.map((p) => toSvg(p.xMm, p.yMm));
     if (m.kind !== 'deadbug') {
@@ -559,11 +589,16 @@ export function exportReworkHtml(
     const checkRows = res.checks
       .map((c) => `<li><strong>[${c.severity.toUpperCase()}]</strong> ${escXml(c.title)} <em>(${escXml(c.standard)})</em> — ${escXml(c.detail)}</li>`)
       .join('');
+    const detailLine = m.kind === 'remove-component'
+      ? `<p><strong>Remove / Depopulate (DNP):</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code></p>`
+      : `<p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code></p>` +
+        (m.kind !== 'deadbug'
+          ? `<p><strong>Wire:</strong> ${escXml(res.wire.spec)} · <strong>Cut length (incl. ${m.slackPct}% slack):</strong> ${res.route.totalWithSlackMm.toFixed(1)} mm · <strong>Min bend radius:</strong> &ge; ${res.wire.minBendRadiusMm.toFixed(1)} mm · <strong>Bond points:</strong> ${res.route.bondPoints.length}</p>`
+          : '');
     return `
       <section class="card">
         <h2>${idx + 1}. ${escXml(m.label)} — ${escXml(m.kind)} (${escXml(m.side)}) <span class="badge ${res.status}">${res.status.toUpperCase()}</span></h2>
-        <p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code></p>
-        <p><strong>Wire:</strong> ${escXml(res.wire.spec)} · <strong>Cut length (incl. ${m.slackPct}% slack):</strong> ${res.route.totalWithSlackMm.toFixed(1)} mm · <strong>Min bend radius:</strong> &ge; ${res.wire.minBendRadiusMm.toFixed(1)} mm · <strong>Bond points:</strong> ${res.route.bondPoints.length}</p>
+        ${detailLine}
         ${m.components.length ? `<p><strong>Added Parts:</strong> ${m.components.map((c) => `<code>${escXml(c.refDes)}</code> ${escXml(c.value)} (${escXml(c.pkg)}, ${escXml(c.mountMethod)}, MPN: ${escXml(c.partNumber || 'TBD')})`).join('; ')}</p>` : ''}
         <h3>IPC Compliance</h3>
         <ul>${checkRows}</ul>

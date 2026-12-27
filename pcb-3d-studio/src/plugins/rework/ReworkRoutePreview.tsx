@@ -3,6 +3,7 @@ import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import {
   buildReworkRoute,
   evaluateReworkCompliance,
+  isModPlaced,
   resolveWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
@@ -186,8 +187,19 @@ export function ReworkRoutePreview({
             );
           })}
 
-          {mods.filter((m) => m.visible).map((mod) => {
+          {mods.filter((m) => m.visible && isModPlaced(m)).map((mod) => {
             const isActive = mod.id === activeModId;
+            if (mod.kind === 'remove-component') {
+              const p = toSvg(mod.fromPt.xMm, mod.fromPt.yMm);
+              return (
+                <g key={mod.id} opacity={isActive ? 1 : 0.7} onClick={(e) => { if (onSelectMod && !isActive) { e.stopPropagation(); onSelectMod(mod.id); } }}>
+                  <circle cx={p.x} cy={p.y} r={isActive ? 7 : 5} fill="#881337" fillOpacity={0.75} stroke="#fb7185" strokeWidth={1.3} />
+                  <line x1={p.x - 3.5} y1={p.y - 3.5} x2={p.x + 3.5} y2={p.y + 3.5} stroke="#ffe4e6" strokeWidth={1.5} />
+                  <line x1={p.x + 3.5} y1={p.y - 3.5} x2={p.x - 3.5} y2={p.y + 3.5} stroke="#ffe4e6" strokeWidth={1.5} />
+                  <text x={p.x + 8} y={p.y + 3} fill="#fecdd3" fontSize="8" fontFamily="monospace" fontWeight="700">{mod.label} (DNP)</text>
+                </g>
+              );
+            }
             const route = buildReworkRoute(mod);
             const compliance = evaluateReworkCompliance(mod);
             const wire = resolveWireSpec(mod.wire);

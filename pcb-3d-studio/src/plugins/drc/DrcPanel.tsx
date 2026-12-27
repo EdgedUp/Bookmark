@@ -31,6 +31,7 @@ export interface DrcPanelProps {
   onRunChecks: (config: DrcRuleConfig) => void;
   onSelectViolation: (v: DrcViolation) => void;
   onCreateFinding?: (v: DrcViolation) => void;
+  onFixWithRework?: (v: DrcViolation) => void;
   onCreateBatchFindings?: (violations: DrcViolation[]) => void;
   onPinAnnotation?: (v: DrcViolation) => void;
   onIsolateLayer?: (layerName: string) => void;
@@ -54,6 +55,7 @@ export function DrcPanel({
   onRunChecks,
   onSelectViolation,
   onCreateFinding,
+  onFixWithRework,
   onCreateBatchFindings,
   onPinAnnotation,
   onIsolateLayer,
@@ -603,6 +605,27 @@ export function DrcPanel({
                               title="Pin as 3D Annotation"
                             >
                               <MapPin className="h-2.5 w-2.5" /> Pin
+                            </span>
+                          )}
+                          {onFixWithRework && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onFixWithRework(v);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onFixWithRework(v);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-fuchsia-700/60 bg-fuchsia-950/60 px-1.5 py-0.5 text-[9px] text-fuchsia-200 hover:bg-fuchsia-900/70"
+                              title="Create a Board Mod / White-Wire fix for this violation"
+                            >
+                              Mod
                             </span>
                           )}
                           {onCreateFinding && (

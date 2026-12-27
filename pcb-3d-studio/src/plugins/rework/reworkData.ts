@@ -7,7 +7,7 @@
  * and MIL-DTL-22759 aerospace wire specifications.
  */
 
-export type ReworkKind = 'white-wire' | 'deadbug' | 'wire-and-deadbug';
+export type ReworkKind = 'white-wire' | 'deadbug' | 'wire-and-deadbug' | 'remove-component';
 export type ReworkRouteStyle = 'orthogonal' | 'manhattan' | 'direct';
 export type ReworkSide = 'TOP' | 'BOT';
 export type ReworkMountMethod = 'inline-sleeve' | 'deadbug' | 'manhattan' | 'piggyback';
@@ -321,6 +321,7 @@ export interface ReworkMod {
   expectedVoltageV: number;
   cutTraceRequired: boolean;
   status?: 'proposed' | 'approved' | 'installed' | 'inspected' | 'signed-off';
+  liftHeightMm?: number;
   components: ReworkComponent[];
   notes: string;
   createdAt: string;
@@ -503,7 +504,10 @@ export interface ReworkComplianceResult {
   wire: ResolvedWireSpec;
 }
 
-export function evaluateReworkCompliance(mod: ReworkMod): ReworkComplianceResult {
+export function evaluateReworkCompliance(
+  mod: ReworkMod,
+  targetPackages: readonly string[] = [],
+): ReworkComplianceResult {
   const wire = resolveWireSpec(mod.wire);
   const route = buildReworkRoute(mod);
   const checks: ReworkCheckItem[] = [];
@@ -512,8 +516,28 @@ export function evaluateReworkCompliance(mod: ReworkMod): ReworkComplianceResult
   const wireResistanceOhm = (route.totalWithSlackMm / 1000) * wire.resistanceOhmPerM;
   const voltageDropMv = mod.expectedCurrentA * wireResistanceOhm * 1000;
 
+  // 0. Component removal / depopulation checks (IPC-7711/7721 2.3.1)
+  if (mod.kind === 'remove-component') {
+    checks.push({
+      id: 'remove-pad-prep',
+      severity: mod.fromTarget.trim() ? 'pass' : 'warn',
+      standard: 'IPC-7711/7721 2.3.1',
+      title: mod.fromTarget.trim()
+        ? `Target set for removal: ${mod.fromTarget}`
+        : 'No target component selected yet',
+      detail: 'Desolder carefully without lifting pads; dress pads flat with solder wick, clean flux, and inspect under 10× magnification.',
+    });
+    checks.push({
+      id: 'remove-dnp-doc',
+      severity: 'pass',
+      standard: 'IPC-A-610 Class 3',
+      title: 'Mark DNP / Removed on ECO & Traveler',
+      detail: 'Verify bare pads meet electrical clearance and re-apply conformal coat over stripped laminate/lands.',
+    });
+  }
+
   // 1. Bend radius / corner angle check
-  if (mod.kind !== 'deadbug') {
+  if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
     if (route.minBendAngleDeg !== null && route.minBendAngleDeg < 85) {
       checks.push({
         id: 'bend-sharp',
@@ -607,6 +631,19 @@ export function evaluateReworkCompliance(mod: ReworkMod): ReworkComplianceResult
         detail: `${wire.insulation} insulation covers working voltage.`,
       });
     }
+
+    // 5b. Wire gauge vs. target pad/package pull-strength check
+    const smallSmtRe = /\b(0201|0402|0603|0805|SOT[-_]?\d+|SOD[-_]?\d+|SC[-_]?70|QFN|DFN|LQFP|TQFP|TSSOP|MSOP|BGA)\b/i;
+    const smallTargets = targetPackages.filter((pkg) => smallSmtRe.test(pkg));
+    if (smallTargets.length > 0 && wire.odMm >= 1.2) {
+      checks.push({
+        id: 'pad-pull-strength',
+        severity: 'warn',
+        standard: 'IPC-7711/7721 2.2.1',
+        title: `Heavy wire (${wire.spec}, OD ${wire.odMm.toFixed(2)} mm) on small SMT pad`,
+        detail: `Landing on ${smallTargets.slice(0, 3).join(', ')} risks pad delamination/lifting. Use AWG 26–30 pigtail or reinforce with epoxy staking.`,
+      });
+    }
   }
 
   // 6. Deadbug & inline series component checks
@@ -692,14 +729,18 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
     const res = evaluateReworkCompliance(mod);
     const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId)?.label ?? mod.adhesiveId;
     lines.push(`## ${idx + 1}. ${mod.label} [${res.status.toUpperCase()}]`);
-    lines.push(`- **Type:** ${mod.kind} · **Side:** ${mod.side} · **Route:** ${mod.routeStyle}`);
-    lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\``);
-    if (mod.kind !== 'deadbug') {
+    lines.push(`- **Type:** ${mod.kind} · **Side:** ${mod.side}${mod.kind !== 'deadbug' && mod.kind !== 'remove-component' ? ` · **Route:** ${mod.routeStyle}` : ''}`);
+    if (mod.kind === 'remove-component') {
+      lines.push(`- **Remove / Depopulate (DNP):** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\``);
+    } else {
+      lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\``);
+    }
+    if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
       lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
       lines.push(`- **Cut length (incl. ${mod.slackPct}% slack):** ${res.route.totalWithSlackMm.toFixed(1)} mm · **Min bend radius:** ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm · **Est. R:** ${(res.wireResistanceOhm * 1000).toFixed(1)} mΩ`);
       lines.push(`- **Bond points:** ${res.route.bondPoints.length} (${adhesive})`);
     }
-    if (mod.cutTraceRequired) {
+    if (mod.cutTraceRequired && mod.kind !== 'remove-component') {
       lines.push(`- **Cut Trace Required:** Isolate existing copper track (≥ 0.5 mm gap) and verify continuity before wiring.`);
     }
     if (mod.components.length > 0) {
@@ -730,27 +771,44 @@ export function exportReworkCsv(mods: readonly ReworkMod[]): string {
   ];
   const rows = mods.map((m) => {
     const res = evaluateReworkCompliance(m);
+    const hasWire = m.kind !== 'deadbug' && m.kind !== 'remove-component';
     const comps = m.components.map((c) => `${c.refDes}:${c.value}:${c.partNumber || 'TBD'}`).join('; ');
     return [
-      m.label, m.kind, m.side, res.status, m.fromTarget, m.toTarget, res.wire.spec,
-      res.route.totalWithSlackMm.toFixed(1), res.wire.minBendRadiusMm.toFixed(1),
-      res.route.bondPoints.length, m.adhesiveId, m.cutTraceRequired ? 'YES' : 'NO', comps, m.notes,
+      m.label, m.kind, m.side, res.status, m.fromTarget, m.kind === 'remove-component' ? '' : m.toTarget,
+      hasWire ? res.wire.spec : '',
+      hasWire ? res.route.totalWithSlackMm.toFixed(1) : '',
+      hasWire ? res.wire.minBendRadiusMm.toFixed(1) : '',
+      hasWire ? res.route.bondPoints.length : '',
+      m.kind === 'remove-component' ? '' : m.adhesiveId,
+      hasWire && m.cutTraceRequired ? 'YES' : 'NO', comps, m.notes,
     ].map(esc).join(',');
   });
   return [header.map(esc).join(','), ...rows].join('\n');
 }
 
-export function createDefaultReworkMod(index = 1): ReworkMod {
+/**
+ * Returns true once the user has actually anchored the modification on the
+ * board (instead of showing an arbitrary placeholder wire on creation).
+ */
+export function isModPlaced(mod: ReworkMod): boolean {
+  if (mod.kind === 'remove-component' || mod.kind === 'deadbug') {
+    return Boolean(mod.fromTarget.trim());
+  }
+  return Boolean(mod.fromTarget.trim() && mod.toTarget.trim());
+}
+
+export function createDefaultReworkMod(index = 1, kind: ReworkKind = 'white-wire'): ReworkMod {
+  const prefix = kind === 'remove-component' ? 'REM' : kind === 'deadbug' ? 'DB' : 'W';
   return {
     id: `mod-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    label: `W${index}`,
-    kind: 'white-wire',
+    label: `${prefix}${index}`,
+    kind,
     side: 'TOP',
     visible: true,
     fromTarget: '',
-    fromPt: { xMm: 10, yMm: 10 },
+    fromPt: { xMm: 0, yMm: 0 },
     toTarget: '',
-    toPt: { xMm: 45, yMm: 28 },
+    toPt: { xMm: 0, yMm: 0 },
     routeStyle: 'orthogonal',
     waypoints: [],
     wireColorHex: '#f8fafc',
@@ -769,6 +827,7 @@ export function createDefaultReworkMod(index = 1): ReworkMod {
     expectedCurrentA: 0.25,
     expectedVoltageV: 3.3,
     cutTraceRequired: false,
+    status: 'proposed',
     components: [],
     notes: '',
     createdAt: new Date().toISOString(),

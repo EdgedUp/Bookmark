@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3080 lines)
-- L201:App
+### pcb-3d-studio/src/App.tsx (3166 lines)
+- L202:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -545,8 +545,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1102 lines)
 - L33:ALL_DRC_RULES, L49:isDummyNetName, L55:DRC_PRESETS, L123:pointToSegmentDist, L160:segmentToSegmentDist, L179:pointToPolygonEdgeDist, L195:pointInPolygon
 - L213:runDrcChecks, L1068:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (678 lines)
-- L47:DrcPanel
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (701 lines)
+- L48:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (60 lines)
 - L16:drcViolationKey, L27:loadDrcWaivers, L52:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
@@ -557,8 +557,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L54:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (275 lines)
-- L42:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (313 lines)
+- L44:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -627,8 +627,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L309:computeContentCropRect, L481:captureBoardViews, L558:rasterizeSvg, L603:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L81:inferLayerFunction, L129:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (849 lines)
-- L25:AUDIENCE_PRESETS, L816:buildDeck
+### pcb-3d-studio/src/plugins/presentation/deck.ts (880 lines)
+- L25:AUDIENCE_PRESETS, L847:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1364 lines)
 - L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1076:deckToHtml, L1255:deckToMarkdown, L1292:deckAppendixJson, L1332:deckTablesCsv
 - L1352:presentationFileName
@@ -638,8 +638,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L428:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (138 lines)
 - L39:PresentationTabView
-### pcb-3d-studio/src/plugins/presentation/types.ts (122 lines)
-- L17:DECK_THEMES, L97:SECTION_IDS, L102:SECTION_LABELS, L110:fmtMm, L114:fmtMmShort, L118:escapeHtml, L121:escapeXml
+### pcb-3d-studio/src/plugins/presentation/types.ts (131 lines)
+- L17:DECK_THEMES, L106:SECTION_IDS, L111:SECTION_LABELS, L119:fmtMm, L123:fmtMmShort, L127:escapeHtml, L130:escapeXml
 ### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
 - L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
@@ -660,18 +660,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L18:escapeHtml, L25:escapeReviewCsvCell, L38:reviewReportFileName, L67:buildFindingsCsv, L87:buildEcoCsv, L104:buildMarkdownReport, L270:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (184 lines)
-- L31:Rework3DOverlay
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (777 lines)
-- L36:AEROSPACE_WIRES, L199:COMMON_PASSIVE_VALUES, L212:REWORK_PACKAGES, L216:ADHESIVE_SPECS, L224:WIRE_COLORS, L234:IPC_REWORK_GUIDELINES, L341:resolveWireSpec
-- L385:buildReworkRoute, L506:evaluateReworkCompliance, L661:loadReworkMods, L672:saveReworkMods, L680:exportReworkMarkdown, L722:exportReworkCsv, L743:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (955 lines)
-- L69:ReworkPanel
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (357 lines)
-- L38:ReworkRoutePreview
-### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (598 lines)
-- L22:REWORK_STATUSES, L37:generateTechnicianSteps, L128:recommendWireSpec, L205:checkRouteObstacles, L238:autoRouteAvoidingObstacles, L300:computeRouteCorners, L321:buildFilletedSvgPath
-- L364:checkNetBridgeWarning, L408:summarizeReworkCutList, L446:duplicateReworkMod, L475:buildRouteSvgMarkup, L546:exportReworkHtml
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (240 lines)
+- L34:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (836 lines)
+- L36:AEROSPACE_WIRES, L199:COMMON_PASSIVE_VALUES, L212:REWORK_PACKAGES, L216:ADHESIVE_SPECS, L224:WIRE_COLORS, L234:IPC_REWORK_GUIDELINES, L342:resolveWireSpec
+- L386:buildReworkRoute, L507:evaluateReworkCompliance, L698:loadReworkMods, L709:saveReworkMods, L717:exportReworkMarkdown, L763:exportReworkCsv, L793:isModPlaced
+- L800:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (130 lines)
+- L22:ReworkExportTab
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (794 lines)
+- L72:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
+- L6:ReworkReferenceTab
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (369 lines)
+- L39:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (633 lines)
+- L23:REWORK_STATUSES, L38:generateTechnicianSteps, L150:recommendWireSpec, L227:checkRouteObstacles, L260:autoRouteAvoidingObstacles, L322:computeRouteCorners, L343:buildFilletedSvgPath
+- L386:checkNetBridgeWarning, L430:summarizeReworkCutList, L468:duplicateReworkMod, L497:buildRouteSvgMarkup, L576:exportReworkHtml
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)
@@ -1419,17 +1424,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
-### pcb-3d-studio/src/__tests__/reworkData.test.ts (173 lines, 10 cases)
-- L13: reworkData
-- L14: ships an aerospace wire gauge database and supports manual override
-- L38: routes orthogonal wires, calculates bond points, and checks sharp bends
-- L60: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
-- L111: reworkRouting
-- L112: auto-sizes lightest aerospace wire for air vs vacuum derating
-- L121: detects obstacle crossings and auto-routes around them
-- L138: builds rounded fillet paths and flags sharp corners
-- L145: flags conflicting power/ground net bridges without cut trace
-- L151: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (199 lines, 11 cases)
+- L14: reworkData
+- L15: ships an aerospace wire gauge database and supports manual override
+- L39: routes orthogonal wires, calculates bond points, and checks sharp bends
+- L61: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
+- L112: reworkRouting
+- L113: auto-sizes lightest aerospace wire for air vs vacuum derating
+- L122: detects obstacle crossings and auto-routes around them
+- L139: builds rounded fillet paths and flags sharp corners
+- L146: flags conflicting power/ground net bridges without cut trace
+- L152: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
+- L174: flags heavy wire on small SMT packages and keeps remove-component exports cle…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

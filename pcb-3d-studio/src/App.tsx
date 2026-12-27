@@ -40,6 +40,7 @@ import { TopToolbar } from './components/TopToolbar';
 import { ViewportDock } from './components/ViewportDock';
 import { ViewportOverlays } from './components/ViewportOverlays';
 import {
+  createDefaultReworkMod,
   evaluateReworkCompliance,
   loadReworkMods,
   saveReworkMods,
@@ -273,6 +274,7 @@ export default function App() {
     saveReworkMods(reworkBoardKey, next);
   }, [reworkBoardKey]);
   const [reworkPickTarget, setReworkPickTarget] = useState<'from' | 'to' | null>(null);
+  const [keepReworkOverlayVisible, setKeepReworkOverlayVisible] = useState(false);
   const reworkObstacles = useMemo<ReworkObstacle[]>(() => {
     const out: ReworkObstacle[] = [];
     const holes = state.ipcGeometry?.holes ?? [];
@@ -1716,6 +1718,71 @@ export default function App() {
                   polarityOverrides[`pkg:${contextMenu.component.packageName}`],
                 )}
                 onFlipPolarity={(scope) => handleFlipPolarity(contextMenu.component, scope)}
+                hasActiveWireMod={reworkMods.some(
+                  (m) => m.id === activeReworkModId && (m.kind === 'white-wire' || m.kind === 'wire-and-deadbug'),
+                )}
+                onReworkAction={(action) => {
+                  const comp = contextMenu.component;
+                  const box = state.geometryIndex?.getBox(comp.id);
+                  const ptMm = box
+                    ? {
+                        xMm: Number((box.center[0] * 1000).toFixed(2)),
+                        yMm: Number((-box.center[2] * 1000).toFixed(2)),
+                      }
+                    : { xMm: 0, yMm: 0 };
+                  const side =
+                    state.bomRows.find((r) => r.id === comp.id)?.side?.toUpperCase().includes('BOT')
+                      ? 'BOT'
+                      : 'TOP';
+
+                  if (action === 'start-wire') {
+                    const mod = createDefaultReworkMod(reworkMods.length + 1, 'white-wire');
+                    mod.side = side;
+                    mod.fromTarget = comp.id;
+                    mod.fromPt = ptMm;
+                    handleChangeReworkMods([...reworkMods, mod]);
+                    setActiveReworkModId(mod.id);
+                    setReworkPickTarget('to');
+                    state.setActiveTab('rework');
+                    showToast(`${mod.label}: Start (A) set to ${comp.refDes}. Right-click or click End (B) next.`);
+                  } else if (action === 'end-wire') {
+                    const active = reworkMods.find((m) => m.id === activeReworkModId);
+                    if (!active) return;
+                    handleChangeReworkMods(
+                      reworkMods.map((m) =>
+                        m.id === active.id ? { ...m, toTarget: comp.id, toPt: ptMm } : m,
+                      ),
+                    );
+                    setReworkPickTarget(null);
+                    state.setActiveTab('rework');
+                    showToast(`${active.label}: End (B) set to ${comp.refDes}. Wire routed!`);
+                  } else if (action === 'remove-part') {
+                    const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
+                    mod.side = side;
+                    mod.fromTarget = comp.id;
+                    mod.fromPt = ptMm;
+                    mod.toTarget = comp.id;
+                    mod.toPt = ptMm;
+                    mod.notes = `Remove / depopulate ${comp.refDes}${comp.partNumber ? ` (${comp.partNumber})` : ''}. Dress pads flat per IPC-7711/7721 2.3.1.`;
+                    handleChangeReworkMods([...reworkMods, mod]);
+                    setActiveReworkModId(mod.id);
+                    setReworkPickTarget(null);
+                    state.setActiveTab('rework');
+                    showToast(`Added removal mod ${mod.label} for ${comp.refDes}`);
+                  } else if (action === 'deadbug') {
+                    const mod = createDefaultReworkMod(reworkMods.length + 1, 'deadbug');
+                    mod.side = side;
+                    mod.fromTarget = comp.id;
+                    mod.fromPt = ptMm;
+                    mod.toTarget = comp.id;
+                    mod.toPt = ptMm;
+                    handleChangeReworkMods([...reworkMods, mod]);
+                    setActiveReworkModId(mod.id);
+                    setReworkPickTarget(null);
+                    state.setActiveTab('rework');
+                    showToast(`Added deadbug mod ${mod.label} at ${comp.refDes}`);
+                  }
+                }}
                 onAssignFile={(file, scope) => {
                   const comp = contextMenu.component;
                   if (/\.(step|stp)$/i.test(file.name)) {
@@ -2354,7 +2421,8 @@ export default function App() {
           )}
 
           <Rework3DOverlay
-            visible={hasBoard && state.activeTab === 'rework'}
+            visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}
+            xrayActive={state.xray}
             mods={reworkMods}
             activeModId={activeReworkModId}
             boardBounds={
@@ -2759,6 +2827,20 @@ export default function App() {
                       setDrcPinsHidden(false);
                       handleSelectDrcViolation(v);
                     }}
+                    onFixWithRework={(v) => {
+                      const mod = createDefaultReworkMod(reworkMods.length + 1, 'white-wire');
+                      if (v.targetIds[0]) mod.fromTarget = v.targetIds[0];
+                      if (v.targetIds[1]) mod.toTarget = v.targetIds[1];
+                      if (v.xMm !== undefined && v.yMm !== undefined) {
+                        mod.fromPt = { xMm: Number(v.xMm.toFixed(2)), yMm: Number(v.yMm.toFixed(2)) };
+                      }
+                      mod.notes = `DRC ${v.rule}: ${v.message}`;
+                      handleChangeReworkMods([...reworkMods, mod]);
+                      setActiveReworkModId(mod.id);
+                      setReworkPickTarget(mod.fromTarget ? 'to' : 'from');
+                      state.setActiveTab('rework');
+                      showToast(`Created rework mod ${mod.label} from DRC ${v.rule}`);
+                    }}
                     onIsolateLayer={isolateLayerByName}
                     onInspectNet={(netName) => {
                       setConnectivityFocus({ netName, token: Date.now() });
@@ -2966,8 +3048,12 @@ export default function App() {
                     onChangeMods={handleChangeReworkMods}
                     onSelectActiveMod={setActiveReworkModId}
                     pins={state.pins}
+                    bomRows={state.bomRows}
+                    geometryIndex={state.geometryIndex}
                     ipcGeometry={state.ipcGeometry}
                     obstacles={reworkObstacles}
+                    keepOverlayVisible={keepReworkOverlayVisible}
+                    onToggleKeepOverlayVisible={setKeepReworkOverlayVisible}
                     selectedTargetId={state.selection?.id ?? null}
                     selectedTargetPtMm={
                       selectedSectionTarget

@@ -31,6 +31,8 @@ interface Props {
   componentPolarityFlipped?: boolean;
   packagePolarityFlipped?: boolean;
   onFlipPolarity?: (scope: 'component' | 'package') => void;
+  hasActiveWireMod?: boolean;
+  onReworkAction?: (action: 'start-wire' | 'end-wire' | 'remove-part' | 'deadbug') => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -266,6 +268,42 @@ export function ComponentContextMenu(p: Props) {
                 : `Flip Polarity / Pin 1 (All ${p.component.packageName})`}
             </button>
           )}
+        </div>
+      )}
+      {p.onReworkAction && (
+        <div className="border-t border-slate-700 py-1" data-testid="ctx-rework-section">
+          <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+            Board Mod / Rework
+          </div>
+          <button
+            type="button"
+            className={item}
+            onClick={() => { p.onReworkAction?.('start-wire'); p.onClose(); }}
+          >
+            Start white wire here (A)
+          </button>
+          <button
+            type="button"
+            className={item}
+            disabled={!p.hasActiveWireMod}
+            onClick={() => { p.onReworkAction?.('end-wire'); p.onClose(); }}
+          >
+            End white wire here (B){!p.hasActiveWireMod ? ' (start A first)' : ''}
+          </button>
+          <button
+            type="button"
+            className={item}
+            onClick={() => { p.onReworkAction?.('remove-part'); p.onClose(); }}
+          >
+            Remove / lift {p.component.refDes} (DNP)
+          </button>
+          <button
+            type="button"
+            className={item}
+            onClick={() => { p.onReworkAction?.('deadbug'); p.onClose(); }}
+          >
+            Add deadbug / part mod here
+          </button>
         </div>
       )}
       <button type="button" className={item} onClick={() => { p.onOpenModels(); p.onClose(); }}>Open Models tab</button>

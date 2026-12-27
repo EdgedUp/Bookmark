@@ -735,6 +735,37 @@ function sectionReview(ctx: Ctx): void {
     ] },
     table(['Open finding severity', 'Count'], review.openBySeverity.map((s) => [s.severity, int(s.count)])),
   ], 'Review state is loaded from the saved session for this board; confirm it matches the current revision before gating.');
+
+  const rework = ctx.data.rework;
+  if (rework && rework.modCount > 0) {
+    const rwElements: SlideElement[] = [
+      {
+        kind: 'metrics',
+        metrics: [
+          { label: 'Total mods', value: int(rework.modCount) },
+          { label: 'Removed (DNP)', value: int(rework.dnpCount) },
+          { label: 'IPC pass / warn / fail', value: `${rework.passCount} / ${rework.warnCount} / ${rework.failCount}` },
+        ],
+      },
+    ];
+    if (rework.svg) {
+      rwElements.push({
+        kind: 'svg',
+        svg: rework.svg,
+        caption: 'Planned white-wire routes, staking/bond points, deadbug parts & DNP removals',
+      });
+    }
+    if (rework.wireSummary.length > 0) {
+      rwElements.push(bullets(ctx, rework.wireSummary));
+    }
+    addSlide(
+      ctx,
+      'review-status',
+      'Board modifications & rework plan',
+      rwElements,
+      'Verify IPC-7711/7721 bend radius, adhesive staking intervals, and DNP pad dressing before QA sign-off.',
+    );
+  }
 }
 
 function sectionRisks(ctx: Ctx): void {

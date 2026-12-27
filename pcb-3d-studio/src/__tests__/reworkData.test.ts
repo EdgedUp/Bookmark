@@ -7,6 +7,7 @@ import {
   evaluateReworkCompliance,
   exportReworkCsv,
   exportReworkMarkdown,
+  isModPlaced,
   resolveWireSpec,
 } from '../plugins/rework/reworkData';
 
@@ -168,5 +169,30 @@ describe('reworkRouting', () => {
     expect(html).toContain('<svg');
     expect(html).toContain('Technician Sign-Off Checklist');
     expect(html).toContain('FlightBoard');
+  });
+
+  it('flags heavy wire on small SMT packages and keeps remove-component exports clean', () => {
+    const heavy = createDefaultReworkMod(1, 'white-wire');
+    expect(isModPlaced(heavy)).toBe(false);
+    heavy.wire = { ...heavy.wire, specId: 'm22759-34-22' }; // OD 1.27 mm
+    heavy.fromTarget = 'comp/R1';
+    heavy.toTarget = 'comp/U1';
+    expect(isModPlaced(heavy)).toBe(true);
+    const heavyRes = evaluateReworkCompliance(heavy, ['0402', 'QFN-32']);
+    expect(heavyRes.checks.some((c) => c.id === 'pad-pull-strength')).toBe(true);
+
+    const rem = createDefaultReworkMod(2, 'remove-component');
+    rem.fromTarget = 'comp/R9';
+    rem.fromPt = { xMm: 12, yMm: 8 };
+    expect(isModPlaced(rem)).toBe(true);
+    const remMd = exportReworkMarkdown('FlightBoard', [rem]);
+    expect(remMd).toContain('Remove / Depopulate (DNP)');
+    expect(remMd).not.toContain('Cut length');
+    const remCsv = exportReworkCsv([rem]);
+    expect(remCsv).toContain('remove-component');
+    expect(remCsv).not.toContain('M22759');
+    const remHtml = exportReworkHtml('FlightBoard', [rem]);
+    expect(remHtml).toContain('DNP');
+    expect(remHtml).not.toContain('Cut length');
   });
 });

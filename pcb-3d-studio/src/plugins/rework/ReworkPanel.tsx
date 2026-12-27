@@ -1,24 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BookOpen, Cable, CheckCircle2, ClipboardCheck, Copy, CopyPlus,
-  Crosshair, Download, Eye, EyeOff, FileCode, Plus, Route, ShieldAlert,
-  Sparkles, Trash2, Upload, XCircle,
+  AlertTriangle, BookOpen, Cable, CheckCircle2, ClipboardCheck, CopyPlus,
+  Crosshair, Download, Eye, EyeOff, Layers, Plus, Redo2, Route, ShieldAlert,
+  Sparkles, Trash2, Undo2, XCircle,
 } from 'lucide-react';
+import type { GeometryIndex } from '../../core/geometryIndex';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
-import type { PinSummary } from '../../core/pluginTypes';
-import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import type { BomRow, PinSummary } from '../../core/pluginTypes';
 import {
   ADHESIVE_SPECS,
   AEROSPACE_WIRES,
   COMMON_PASSIVE_VALUES,
-  IPC_REWORK_GUIDELINES,
   REWORK_PACKAGES,
   WIRE_COLORS,
   buildReworkRoute,
   createDefaultReworkMod,
   evaluateReworkCompliance,
-  exportReworkCsv,
-  exportReworkMarkdown,
+  isModPlaced,
   type ReworkComponent,
   type ReworkKind,
   type ReworkMod,
@@ -34,13 +32,14 @@ import {
   checkNetBridgeWarning,
   checkRouteObstacles,
   duplicateReworkMod,
-  exportReworkHtml,
   generateTechnicianSteps,
   recommendWireSpec,
   summarizeReworkCutList,
   type ReworkObstacle,
   type ReworkStatus,
 } from './reworkRouting';
+import { ReworkExportTab } from './ReworkExportTab';
+import { ReworkReferenceTab } from './ReworkReferenceTab';
 import { ReworkRoutePreview } from './ReworkRoutePreview';
 
 export interface ReworkPanelProps {
@@ -50,12 +49,16 @@ export interface ReworkPanelProps {
   onChangeMods: (next: ReworkMod[]) => void;
   onSelectActiveMod: (id: string | null) => void;
   pins: readonly PinSummary[];
+  bomRows?: readonly BomRow[];
+  geometryIndex?: GeometryIndex | null;
   ipcGeometry: IpcBoardGeometry | null;
   obstacles?: readonly ReworkObstacle[];
   selectedTargetId?: string | null;
   selectedTargetPtMm?: ReworkPoint2D | null;
   pickingTarget?: 'from' | 'to' | null;
   onSetPickingTarget?: (which: 'from' | 'to' | null) => void;
+  keepOverlayVisible?: boolean;
+  onToggleKeepOverlayVisible?: (keep: boolean) => void;
   onFocusElement?: (id: string) => void;
   onPushToReview?: (mod: ReworkMod) => void;
   onToast?: (msg: string) => void;
@@ -73,18 +76,21 @@ export function ReworkPanel({
   onChangeMods,
   onSelectActiveMod,
   pins,
+  bomRows = [],
+  geometryIndex = null,
   ipcGeometry,
   obstacles = [],
   selectedTargetId,
   selectedTargetPtMm,
   pickingTarget = null,
   onSetPickingTarget,
+  keepOverlayVisible = false,
+  onToggleKeepOverlayVisible,
   onFocusElement,
   onPushToReview,
   onToast,
 }: ReworkPanelProps) {
   const [subTab, setSubTab] = useState<SubTab>('editor');
-  const [wireSearch, setWireSearch] = useState('');
   const [deratingMode, setDeratingMode] = useState<'air' | 'vacuum'>('air');
   const [maxDropMv, setMaxDropMv] = useState(250);
   const [newCompCat, setNewCompCat] = useState<ReworkPassiveCategory>('resistor');
@@ -94,33 +100,96 @@ export function ReworkPanel({
   const [newCompRef, setNewCompRef] = useState('R_MOD1');
   const [newCompMpn, setNewCompMpn] = useState('');
 
+  // Parallel Bus / Multi-wire wizard
+  const [busFromRaw, setBusFromRaw] = useState('');
+  const [busToRaw, setBusToRaw] = useState('');
+
+  // Undo / Redo stacks (capped at 30 snapshots)
+  const pastRef = useRef<ReworkMod[][]>([]);
+  const futureRef = useRef<ReworkMod[][]>([]);
+  const [, setHistoryTick] = useState(0);
+
+  const commitMods = (next: ReworkMod[]) => {
+    pastRef.current.push(mods);
+    if (pastRef.current.length > 30) pastRef.current.shift();
+    futureRef.current = [];
+    setHistoryTick((t) => t + 1);
+    onChangeMods(next);
+  };
+
+  const handleUndo = () => {
+    const prev = pastRef.current.pop();
+    if (!prev) return;
+    futureRef.current.push(mods);
+    setHistoryTick((t) => t + 1);
+    onChangeMods(prev);
+  };
+
+  const handleRedo = () => {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    pastRef.current.push(mods);
+    setHistoryTick((t) => t + 1);
+    onChangeMods(next);
+  };
+
   const activeMod = useMemo(
     () => mods.find((m) => m.id === activeModId) ?? mods[0] ?? null,
     [mods, activeModId],
   );
+
+  // Lookup target package names for heavy-wire pull-strength checks
+  const targetPackages = useMemo(() => {
+    if (!activeMod || bomRows.length === 0) return [];
+    const pkgs: string[] = [];
+    const matchTarget = (t: string) => {
+      if (!t) return;
+      const found = bomRows.find((r) => r.id === t || r.refDes.toLowerCase() === t.toLowerCase());
+      if (found?.packageName) pkgs.push(found.packageName);
+      else {
+        const pinMatch = pins.find((p) => p.id === t);
+        if (pinMatch) {
+          const owner = bomRows.find((r) => r.id === pinMatch.componentId);
+          if (owner?.packageName) pkgs.push(owner.packageName);
+        }
+      }
+    };
+    matchTarget(activeMod.fromTarget);
+    matchTarget(activeMod.toTarget);
+    return pkgs;
+  }, [activeMod, bomRows, pins]);
+
   const compliance = useMemo(
-    () => (activeMod ? evaluateReworkCompliance(activeMod) : null),
-    [activeMod],
+    () => (activeMod ? evaluateReworkCompliance(activeMod, targetPackages) : null),
+    [activeMod, targetPackages],
   );
   const cutListSummary = useMemo(() => summarizeReworkCutList(mods), [mods]);
   const techSteps = useMemo(() => (activeMod ? generateTechnicianSteps(activeMod) : []), [activeMod]);
   const obstacleHits = useMemo(() => {
-    if (!activeMod || activeMod.kind === 'deadbug' || obstacles.length === 0) return [];
+    if (!activeMod || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) return [];
     return checkRouteObstacles(buildReworkRoute(activeMod).points, obstacles);
   }, [activeMod, obstacles]);
 
   const pinNetById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const p of pins) {
-      if (p.netName) map.set(p.id.toLowerCase(), p.netName);
-    }
+    for (const p of pins) if (p.netName) map.set(p.id.toLowerCase(), p.netName);
     return map;
   }, [pins]);
+
+  const pinsForTarget = (target: string): readonly PinSummary[] => {
+    if (!target) return [];
+    const norm = target.toLowerCase();
+    const direct = pins.filter((p) => p.componentId.toLowerCase() === norm || p.refDes.toLowerCase() === norm);
+    if (direct.length > 0) return direct.slice(0, 120);
+    const owned = pins.find((p) => p.id.toLowerCase() === norm);
+    if (!owned) return [];
+    return pins.filter((p) => p.componentId === owned.componentId).slice(0, 120);
+  };
 
   const fromNetName = activeMod?.fromTarget ? (pinNetById.get(activeMod.fromTarget.toLowerCase()) ?? null) : null;
   const toNetName = activeMod?.toTarget ? (pinNetById.get(activeMod.toTarget.toLowerCase()) ?? null) : null;
   const netBridgeWarning = useMemo(
-    () => (activeMod ? checkNetBridgeWarning(fromNetName, toNetName, activeMod.cutTraceRequired) : null),
+    () => (activeMod && activeMod.kind !== 'remove-component' ? checkNetBridgeWarning(fromNetName, toNetName, activeMod.cutTraceRequired) : null),
     [activeMod, fromNetName, toNetName],
   );
 
@@ -128,29 +197,75 @@ export function ReworkPanel({
 
   const updateActive = (patch: Partial<ReworkMod>) => {
     if (!activeMod) return;
-    onChangeMods(mods.map((m) => (m.id === activeMod.id ? { ...m, ...patch } : m)));
+    commitMods(mods.map((m) => (m.id === activeMod.id ? { ...m, ...patch } : m)));
   };
 
-  const handleAddMod = () => {
-    const next = createDefaultReworkMod(mods.length + 1);
-    next.status = 'proposed';
-    onChangeMods([...mods, next]);
+  const handleCreateMod = (kind: ReworkKind, pick: 'from' | 'to' | null = 'from') => {
+    const next = createDefaultReworkMod(mods.length + 1, kind);
+    commitMods([...mods, next]);
     onSelectActiveMod(next.id);
+    onSetPickingTarget?.(pick);
     setSubTab('editor');
-    onToast?.(`Created rework mod ${next.label}`);
+    onToast?.(
+      kind === 'remove-component'
+        ? `Started ${next.label} — click or right-click component to remove (DNP).`
+        : kind === 'deadbug'
+          ? `Started ${next.label} — click or right-click mounting location in 3D.`
+          : `Started ${next.label} — click or right-click Start Pad (A) in 3D.`,
+    );
   };
 
   const handleDuplicateMod = (src: ReworkMod) => {
     const copy = duplicateReworkMod(src, mods.length + 1);
-    onChangeMods([...mods, copy]);
+    commitMods([...mods, copy]);
     onSelectActiveMod(copy.id);
     onToast?.(`Duplicated ${src.label} → ${copy.label}`);
   };
 
   const handleDeleteMod = (id: string) => {
     const remaining = mods.filter((m) => m.id !== id);
-    onChangeMods(remaining);
+    commitMods(remaining);
     if (activeModId === id) onSelectActiveMod(remaining[0]?.id ?? null);
+  };
+
+  const handleSelectPinForEnd = (which: 'from' | 'to', pinId: string) => {
+    if (!pinId) return;
+    const box = geometryIndex?.getBox(pinId);
+    const pt = box
+      ? { xMm: Number((box.center[0] * 1000).toFixed(2)), yMm: Number((-box.center[2] * 1000).toFixed(2)) }
+      : undefined;
+    if (which === 'from') {
+      updateActive({ fromTarget: pinId, ...(pt ? { fromPt: pt } : {}) });
+    } else {
+      updateActive({ toTarget: pinId, ...(pt ? { toPt: pt } : {}) });
+    }
+  };
+
+  const handleGenerateBusMods = () => {
+    const froms = busFromRaw.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+    const tos = busToRaw.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+    const count = Math.min(froms.length, tos.length, 16);
+    if (count === 0) {
+      onToast?.('Enter matching From and To pin/pad lists separated by commas or newlines.');
+      return;
+    }
+    const created: ReworkMod[] = [];
+    for (let i = 0; i < count; i++) {
+      const m = createDefaultReworkMod(mods.length + i + 1, 'white-wire');
+      const fBox = geometryIndex?.getBox(froms[i]);
+      const tBox = geometryIndex?.getBox(tos[i]);
+      m.fromTarget = froms[i];
+      m.toTarget = tos[i];
+      m.fromPt = fBox ? { xMm: Number((fBox.center[0] * 1000).toFixed(2)), yMm: Number((-fBox.center[2] * 1000).toFixed(2)) } : { xMm: 0, yMm: i * 2 };
+      m.toPt = tBox ? { xMm: Number((tBox.center[0] * 1000).toFixed(2)), yMm: Number((-tBox.center[2] * 1000).toFixed(2)) } : { xMm: 20, yMm: i * 2 };
+      m.liftHeightMm = 1.8 + (i % 3) * 0.4; // slight stagger
+      created.push(m);
+    }
+    commitMods([...mods, ...created]);
+    onSelectActiveMod(created[0].id);
+    setBusFromRaw('');
+    setBusToRaw('');
+    onToast?.(`Generated ${created.length} staggered bus rework wire(s).`);
   };
 
   const handleAddComponent = () => {
@@ -199,17 +314,6 @@ export function ReworkPanel({
     );
   };
 
-  const filteredWires = useMemo(() => {
-    const q = wireSearch.trim().toLowerCase();
-    if (!q) return AEROSPACE_WIRES;
-    return AEROSPACE_WIRES.filter(
-      (w) =>
-        w.label.toLowerCase().includes(q) ||
-        w.spec.toLowerCase().includes(q) ||
-        w.insulation.toLowerCase().includes(q),
-    );
-  }, [wireSearch]);
-
   const statusBadge = (status: 'pass' | 'warn' | 'fail') =>
     status === 'pass'
       ? 'border-emerald-700/70 bg-emerald-950/70 text-emerald-300'
@@ -217,8 +321,20 @@ export function ReworkPanel({
         ? 'border-amber-700/70 bg-amber-950/70 text-amber-300'
         : 'border-rose-700/70 bg-rose-950/70 text-rose-300';
 
+  const hasWire = Boolean(activeMod && activeMod.kind !== 'deadbug' && activeMod.kind !== 'remove-component');
+
   return (
-    <div data-testid="rework-panel" className="flex h-full flex-col overflow-hidden text-xs text-slate-200">
+    <div
+      data-testid="rework-panel"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          if (e.shiftKey) { e.preventDefault(); handleRedo(); }
+          else { e.preventDefault(); handleUndo(); }
+        }
+      }}
+      className="flex h-full flex-col overflow-hidden text-xs text-slate-200 outline-none"
+    >
       {/* Sub-navigation */}
       <div className="flex items-center gap-1 border-b border-slate-800 p-2">
         {([
@@ -245,24 +361,55 @@ export function ReworkPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-3">
         {subTab === 'editor' && (
           <>
-            {/* Active Mod List + Cut-List Summary */}
+            {/* Active Mod List + Undo/Redo + Keep 3D */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Modifications ({mods.length})
+                  Mods ({mods.length})
                 </span>
-                <button
-                  type="button"
-                  data-testid="rework-add-mod-btn"
-                  onClick={handleAddMod}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-600/70 bg-cyan-950/80 px-2 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-900/70"
-                >
-                  <Plus className="h-3 w-3" /> New Mod
-                </button>
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={handleUndo} disabled={pastRef.current.length === 0} title="Undo (Ctrl+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                    <Undo2 className="h-3 w-3" />
+                  </button>
+                  <button type="button" onClick={handleRedo} disabled={futureRef.current.length === 0} title="Redo (Ctrl+Shift+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                    <Redo2 className="h-3 w-3" />
+                  </button>
+                  <button type="button" data-testid="rework-add-mod-btn" onClick={() => handleCreateMod('white-wire')}
+                    className="inline-flex items-center gap-0.5 rounded border border-cyan-600/70 bg-cyan-950/80 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-900/70">
+                    <Plus className="h-3 w-3" /> Wire
+                  </button>
+                  <button type="button" data-testid="rework-add-remove-btn" onClick={() => handleCreateMod('remove-component')}
+                    className="inline-flex items-center gap-0.5 rounded border border-rose-700/70 bg-rose-950/70 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-900/70">
+                    <Plus className="h-3 w-3" /> Remove
+                  </button>
+                  <button type="button" onClick={() => handleCreateMod('deadbug')}
+                    className="inline-flex items-center gap-0.5 rounded border border-amber-700/70 bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-900/70">
+                    <Plus className="h-3 w-3" /> Deadbug
+                  </button>
+                </div>
               </div>
+
+              {onToggleKeepOverlayVisible && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={keepOverlayVisible}
+                    onChange={(e) => onToggleKeepOverlayVisible(e.target.checked)}
+                    className="h-3 w-3 accent-cyan-500"
+                  />
+                  <Layers className="h-3 w-3 text-cyan-400" />
+                  Keep 3D rework overlay visible on all tabs
+                </label>
+              )}
+
               {mods.length === 0 ? (
-                <div className="rounded border border-dashed border-slate-700 bg-slate-900/40 p-3 text-center text-[11px] text-slate-400">
-                  No board modifications yet. Click <strong>New Mod</strong> to plan a white-wire jumper or deadbug fix with IPC-7711/7721 checks.
+                <div className="rounded border border-cyan-800/60 bg-cyan-950/20 p-2.5 text-[11px] leading-relaxed text-slate-300 space-y-1">
+                  <div className="font-semibold text-cyan-200">Quick Start — No typing required</div>
+                  <ol className="list-decimal list-inside space-y-0.5 text-[10px] text-slate-300">
+                    <li><strong>Right-click</strong> any part on the 3D board → <em>Start white wire (A)</em>, <em>Remove / lift (DNP)</em>, or <em>Add deadbug</em>.</li>
+                    <li><strong>Right-click</strong> a second part → <em>End white wire (B)</em> to route it in 3D.</li>
+                    <li>Adjust gauge, lift height, adhesive, or series parts — IPC checks update live.</li>
+                  </ol>
                 </div>
               ) : (
                 <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
@@ -270,52 +417,22 @@ export function ReworkPanel({
                     const res = evaluateReworkCompliance(m);
                     const isActive = activeMod?.id === m.id;
                     return (
-                      <div
-                        key={m.id}
-                        className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${
-                          isActive
-                            ? 'border-cyan-500/70 bg-cyan-950/40'
-                            : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onSelectActiveMod(m.id)}
-                          className="min-w-0 flex-1 text-left"
-                        >
+                      <div key={m.id} className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${isActive ? 'border-cyan-500/70 bg-cyan-950/40' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'}`}>
+                        <button type="button" onClick={() => onSelectActiveMod(m.id)} className="min-w-0 flex-1 text-left">
                           <div className="flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-600" style={{ background: m.wireColorHex }} />
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-600" style={{ background: m.kind === 'remove-component' ? '#e11d48' : m.wireColorHex }} />
                             <span className="font-mono font-semibold text-slate-100">{m.label}</span>
                             <span className={`rounded border px-1 text-[9px] uppercase ${statusBadge(res.status)}`}>{res.status}</span>
                             <span className="ml-auto font-mono text-[9px] text-slate-400">
-                              {res.route.totalWithSlackMm.toFixed(1)}mm
+                              {m.kind === 'remove-component' ? 'DNP' : `${res.route.totalWithSlackMm.toFixed(1)}mm`}
                             </span>
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateMod(m)}
-                          title="Duplicate mod"
-                          className="p-0.5 text-slate-400 hover:text-cyan-200"
-                        >
-                          <CopyPlus className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onChangeMods(mods.map((x) => (x.id === m.id ? { ...x, visible: !x.visible } : x)))}
-                          title={m.visible ? 'Hide in preview/3D' : 'Show in preview/3D'}
-                          className="p-0.5 text-slate-400 hover:text-slate-200"
-                        >
+                        <button type="button" onClick={() => handleDuplicateMod(m)} title="Duplicate mod" className="p-0.5 text-slate-400 hover:text-cyan-200"><CopyPlus className="h-3 w-3" /></button>
+                        <button type="button" onClick={() => commitMods(mods.map((x) => (x.id === m.id ? { ...x, visible: !x.visible } : x)))} title={m.visible ? 'Hide' : 'Show'} className="p-0.5 text-slate-400 hover:text-slate-200">
                           {m.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMod(m.id)}
-                          title="Delete mod"
-                          className="p-0.5 text-slate-500 hover:text-rose-300"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
+                        <button type="button" onClick={() => handleDeleteMod(m.id)} title="Delete mod" className="p-0.5 text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
                       </div>
                     );
                   })}
@@ -324,7 +441,7 @@ export function ReworkPanel({
 
               {cutListSummary.wireGroups.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 font-mono text-[9px] text-slate-300">
-                  <span className="font-sans font-semibold text-slate-400">Total Cut-List:</span>
+                  <span className="font-sans font-semibold text-slate-400">Cut-List:</span>
                   {cutListSummary.wireGroups.map((g, i) => (
                     <span key={`${g.spec}-${g.colorHex}-${i}`} className="inline-flex items-center gap-1">
                       <span className="h-2 w-2 rounded-full border border-slate-600" style={{ background: g.colorHex }} />
@@ -335,348 +452,217 @@ export function ReworkPanel({
               )}
             </div>
 
-            {/* Interactive 2D Route, Fillets & Obstacles Preview */}
+            {/* Interactive 2D Route Preview */}
             <ReworkRoutePreview
               mods={mods}
               activeModId={activeMod?.id ?? null}
               ipcGeometry={ipcGeometry}
               obstacles={obstacles}
               onSelectMod={onSelectActiveMod}
-              onAddWaypoint={
-                activeMod && activeMod.kind !== 'deadbug'
-                  ? (pt) => updateActive({ waypoints: [...activeMod.waypoints, pt] })
-                  : undefined
-              }
-              onMoveWaypoint={
-                activeMod
-                  ? (idx, pt) =>
-                      updateActive({
-                        waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)),
-                      })
-                  : undefined
-              }
-              onDeleteWaypoint={
-                activeMod
-                  ? (idx) =>
-                      updateActive({
-                        waypoints: activeMod.waypoints.filter((_, i) => i !== idx),
-                      })
-                  : undefined
-              }
+              onAddWaypoint={hasWire ? (pt) => updateActive({ waypoints: [...activeMod!.waypoints, pt] }) : undefined}
+              onMoveWaypoint={activeMod ? (idx, pt) => updateActive({ waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)) }) : undefined}
+              onDeleteWaypoint={activeMod ? (idx) => updateActive({ waypoints: activeMod.waypoints.filter((_, i) => i !== idx) }) : undefined}
             />
 
             {pickingTarget && (
               <div className="flex items-center justify-between rounded border border-amber-500/70 bg-amber-950/50 px-2.5 py-1.5 text-[10px] text-amber-200">
-                <span>Click any pad/part in the 3D viewport to set <strong>{pickingTarget === 'from' ? 'Start Pad (A)' : 'End Pad (B)'}</strong>…</span>
-                <button
-                  type="button"
-                  onClick={() => onSetPickingTarget?.(null)}
-                  className="rounded border border-amber-500/60 px-1.5 py-0.5 text-[9px] hover:bg-amber-900/60"
-                >
-                  Cancel
-                </button>
+                <span>Click any pad/part in 3D to set <strong>{pickingTarget === 'from' ? 'Start Pad (A)' : 'End Pad (B)'}</strong>…</span>
+                <button type="button" onClick={() => onSetPickingTarget?.(null)} className="rounded border border-amber-500/60 px-1.5 py-0.5 text-[9px] hover:bg-amber-900/60">Cancel</button>
               </div>
             )}
 
             {activeMod && compliance && (
               <>
-                {/* Basics & Lifecycle Status */}
+                {!isModPlaced(activeMod) && (
+                  <div className="rounded border border-cyan-700/60 bg-cyan-950/30 px-2.5 py-1.5 text-[10px] text-cyan-200">
+                    {activeMod.kind === 'remove-component'
+                      ? 'Pick or right-click the component to remove (DNP) on the 3D board.'
+                      : activeMod.kind === 'deadbug'
+                        ? 'Pick or right-click the mounting location on the 3D board.'
+                        : !activeMod.fromTarget
+                          ? 'Right-click a pad/part in 3D → Start white wire (A), or click Pick 3D below.'
+                          : 'Now right-click or click Pick 3D on the second pad (B) to plot the wire in 3D.'}
+                  </div>
+                )}
+
+                {/* Basics, Status & Lift Height */}
                 <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
                   <div className="grid grid-cols-4 gap-1.5">
-                    <label className="space-y-0.5">
-                      <span className="text-[9px] uppercase text-slate-400">Label</span>
-                      <input
-                        className={inputCls}
-                        value={activeMod.label}
-                        onChange={(e) => updateActive({ label: e.target.value })}
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[9px] uppercase text-slate-400">Type</span>
-                      <select
-                        className={inputCls}
-                        value={activeMod.kind}
-                        onChange={(e) => updateActive({ kind: e.target.value as ReworkKind })}
-                      >
+                    <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Label</span>
+                      <input className={inputCls} value={activeMod.label} onChange={(e) => updateActive({ label: e.target.value })} /></label>
+                    <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Type</span>
+                      <select className={inputCls} value={activeMod.kind} onChange={(e) => updateActive({ kind: e.target.value as ReworkKind })}>
                         <option value="white-wire">White Wire</option>
                         <option value="deadbug">Deadbug</option>
                         <option value="wire-and-deadbug">Wire + DB</option>
-                      </select>
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[9px] uppercase text-slate-400">Side</span>
-                      <select
-                        className={inputCls}
-                        value={activeMod.side}
-                        onChange={(e) => updateActive({ side: e.target.value as ReworkSide })}
-                      >
-                        <option value="TOP">TOP</option>
-                        <option value="BOT">BOT</option>
-                      </select>
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[9px] uppercase text-slate-400">Status</span>
-                      <select
-                        className={inputCls}
-                        value={activeMod.status ?? 'proposed'}
-                        onChange={(e) => updateActive({ status: e.target.value as ReworkStatus })}
-                      >
-                        {REWORK_STATUSES.map((s) => (
-                          <option key={s.id} value={s.id}>{s.label}</option>
-                        ))}
-                      </select>
-                    </label>
+                        <option value="remove-component">Remove (DNP)</option>
+                      </select></label>
+                    <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Side</span>
+                      <select className={inputCls} value={activeMod.side} onChange={(e) => updateActive({ side: e.target.value as ReworkSide })}>
+                        <option value="TOP">TOP</option><option value="BOT">BOT</option>
+                      </select></label>
+                    <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Status</span>
+                      <select className={inputCls} value={activeMod.status ?? 'proposed'} onChange={(e) => updateActive({ status: e.target.value as ReworkStatus })}>
+                        {REWORK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                      </select></label>
                   </div>
 
-                  {/* Start / End Pads */}
-                  <datalist id="rework-pin-options">
-                    {pinOptions.map((id) => <option key={id} value={id} />)}
-                  </datalist>
+                  {/* Start / End Pads with Exact Pin Picker */}
+                  <datalist id="rework-pin-options">{pinOptions.map((id) => <option key={id} value={id} />)}</datalist>
                   <div className="space-y-1.5">
                     {([
-                      ['from', 'Start Pad (A)', activeMod.fromTarget, activeMod.fromPt, fromNetName],
-                      ['to', 'End Pad (B)', activeMod.toTarget, activeMod.toPt, toNetName],
-                    ] as const).map(([which, label, target, pt, netName]) => (
-                      <div key={which} className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 space-y-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className={`text-[10px] font-semibold ${which === 'from' ? 'text-amber-300' : 'text-cyan-300'}`}>
-                            {label} {netName && <span className="font-mono font-normal text-slate-400">({netName})</span>}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            {onSetPickingTarget && (
-                              <button
-                                type="button"
-                                onClick={() => onSetPickingTarget(pickingTarget === which ? null : which)}
-                                className={`rounded border px-1.5 py-0.5 text-[9px] ${
-                                  pickingTarget === which
-                                    ? 'border-amber-400 bg-amber-600 text-slate-950 font-bold'
-                                    : 'border-amber-700/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70'
-                                }`}
-                              >
-                                {pickingTarget === which ? 'Picking…' : 'Pick 3D'}
-                              </button>
-                            )}
-                            {selectedTargetId && (
-                              <button
-                                type="button"
-                                onClick={() => {
+                      ['from', activeMod.kind === 'remove-component' ? 'Target Part (DNP)' : 'Start Pad (A)', activeMod.fromTarget, activeMod.fromPt, fromNetName],
+                      ...(activeMod.kind === 'remove-component' ? [] : [['to', 'End Pad (B)', activeMod.toTarget, activeMod.toPt, toNetName] as const]),
+                    ] as const).map(([which, label, target, pt, netName]) => {
+                      const compPins = pinsForTarget(target);
+                      return (
+                        <div key={which} className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`text-[10px] font-semibold ${which === 'from' ? 'text-amber-300' : 'text-cyan-300'}`}>
+                              {label} {netName && <span className="font-mono font-normal text-slate-400">({netName})</span>}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {onSetPickingTarget && (
+                                <button type="button" onClick={() => onSetPickingTarget(pickingTarget === which ? null : which)}
+                                  className={`rounded border px-1.5 py-0.5 text-[9px] ${pickingTarget === which ? 'border-amber-400 bg-amber-600 text-slate-950 font-bold' : 'border-amber-700/60 bg-amber-950/60 text-amber-200'}`}>
+                                  {pickingTarget === which ? 'Picking…' : 'Pick 3D'}
+                                </button>
+                              )}
+                              {selectedTargetId && (
+                                <button type="button" onClick={() => {
                                   const nextPt = selectedTargetPtMm ?? pt;
                                   if (which === 'from') updateActive({ fromTarget: selectedTargetId, fromPt: nextPt });
                                   else updateActive({ toTarget: selectedTargetId, toPt: nextPt });
-                                  onToast?.(`Set ${label} to ${selectedTargetId}`);
-                                }}
-                                className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200 hover:bg-cyan-900/70"
-                              >
-                                Use Sel
-                              </button>
-                            )}
-                            {target && onFocusElement && (
-                              <button
-                                type="button"
-                                onClick={() => onFocusElement(target)}
-                                className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white"
-                                title="Focus pad in 3D"
-                              >
-                                <Crosshair className="h-3 w-3" />
-                              </button>
-                            )}
+                                }} className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200">Use Sel</button>
+                              )}
+                              {target && onFocusElement && (
+                                <button type="button" onClick={() => onFocusElement(target)} className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300" title="Focus in 3D">
+                                  <Crosshair className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <input className={inputCls} list="rework-pin-options" placeholder="e.g. pin/U1.3 or comp/R5" value={target}
+                            onChange={(e) => which === 'from' ? updateActive({ fromTarget: e.target.value }) : updateActive({ toTarget: e.target.value })} />
+                          {compPins.length > 0 && activeMod.kind !== 'remove-component' && (
+                            <select
+                              className="w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-cyan-200"
+                              value={compPins.some((cp) => cp.id === target) ? target : ''}
+                              onChange={(e) => handleSelectPinForEnd(which, e.target.value)}
+                              aria-label={`Select exact pin for ${label}`}
+                            >
+                              <option value="">Snap to exact pin ({compPins.length})…</option>
+                              {compPins.map((cp) => (
+                                <option key={cp.id} value={cp.id}>
+                                  {cp.refDes}.{cp.number}{cp.netName ? ` (${cp.netName})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <div className="grid grid-cols-2 gap-1">
+                            <input type="number" step="0.5" className={`${inputCls} font-mono text-[10px]`} value={pt.xMm}
+                              onChange={(e) => { const xMm = Number(e.target.value) || 0; which === 'from' ? updateActive({ fromPt: { ...pt, xMm } }) : updateActive({ toPt: { ...pt, xMm } }); }} />
+                            <input type="number" step="0.5" className={`${inputCls} font-mono text-[10px]`} value={pt.yMm}
+                              onChange={(e) => { const yMm = Number(e.target.value) || 0; which === 'from' ? updateActive({ fromPt: { ...pt, yMm } }) : updateActive({ toPt: { ...pt, yMm } }); }} />
                           </div>
                         </div>
-                        <input
-                          className={inputCls}
-                          list="rework-pin-options"
-                          placeholder="e.g. pin/U1.3 or comp/R5"
-                          value={target}
-                          onChange={(e) => which === 'from' ? updateActive({ fromTarget: e.target.value }) : updateActive({ toTarget: e.target.value })}
-                        />
-                        <div className="grid grid-cols-2 gap-1">
-                          <input
-                            type="number" step="0.5" className={`${inputCls} font-mono text-[10px]`}
-                            value={pt.xMm}
-                            onChange={(e) => {
-                              const xMm = Number(e.target.value) || 0;
-                              if (which === 'from') updateActive({ fromPt: { ...pt, xMm } });
-                              else updateActive({ toPt: { ...pt, xMm } });
-                            }}
-                            aria-label={`${label} X mm`}
-                          />
-                          <input
-                            type="number" step="0.5" className={`${inputCls} font-mono text-[10px]`}
-                            value={pt.yMm}
-                            onChange={(e) => {
-                              const yMm = Number(e.target.value) || 0;
-                              if (which === 'from') updateActive({ fromPt: { ...pt, yMm } });
-                              else updateActive({ toPt: { ...pt, yMm } });
-                            }}
-                            aria-label={`${label} Y mm`}
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
-                  {/* Net conflict warning */}
                   {netBridgeWarning && (
-                    <div
-                      className={`flex items-start gap-1.5 rounded border px-2 py-1 text-[10px] ${
-                        netBridgeWarning.severity === 'fail'
-                          ? 'border-rose-600/70 bg-rose-950/60 text-rose-200'
-                          : netBridgeWarning.severity === 'warn'
-                            ? 'border-amber-600/60 bg-amber-950/40 text-amber-200'
-                            : 'border-emerald-700/60 bg-emerald-950/40 text-emerald-200'
-                      }`}
-                    >
-                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>{netBridgeWarning.message}</span>
+                    <div className={`flex items-start gap-1.5 rounded border px-2 py-1 text-[10px] ${netBridgeWarning.severity === 'fail' ? 'border-rose-600/70 bg-rose-950/60 text-rose-200' : netBridgeWarning.severity === 'warn' ? 'border-amber-600/60 bg-amber-950/40 text-amber-200' : 'border-emerald-700/60 bg-emerald-950/40 text-emerald-200'}`}>
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{netBridgeWarning.message}</span>
                     </div>
                   )}
 
-                  {/* Obstacle crossing & auto-route */}
-                  {activeMod.kind !== 'deadbug' && obstacles.length > 0 && (
+                  {hasWire && obstacles.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-slate-800 bg-slate-950/60 px-2 py-1 text-[10px]">
                       <span className={obstacleHits.length > 0 ? 'text-rose-300' : 'text-emerald-300'}>
-                        {obstacleHits.length > 0
-                          ? `⚠ Crosses ${obstacleHits.length} obstacle(s): ${obstacleHits.slice(0, 3).map((h) => h.obstacle.label).join(', ')}`
-                          : '✓ Route clears indexed holes & parts'}
+                        {obstacleHits.length > 0 ? `⚠ Crosses ${obstacleHits.length} obstacle(s)` : '✓ Clears indexed holes & parts'}
                       </span>
-                      <button type="button" onClick={handleAutoRoute} className={btnCls}>
-                        <Route className="h-3 w-3" /> Auto-Route
-                      </button>
+                      <button type="button" onClick={handleAutoRoute} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
                     </div>
                   )}
 
-                  {/* Routing style, Color, Slack */}
-                  {activeMod.kind !== 'deadbug' && (
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <label className="space-y-0.5">
-                        <span className="text-[9px] uppercase text-slate-400">Routing</span>
-                        <select
-                          className={inputCls}
-                          value={activeMod.routeStyle}
-                          onChange={(e) => updateActive({ routeStyle: e.target.value as ReworkRouteStyle })}
-                        >
-                          <option value="orthogonal">Orthogonal</option>
-                          <option value="manhattan">Manhattan (L)</option>
-                          <option value="direct">Direct</option>
-                        </select>
-                      </label>
-                      <label className="space-y-0.5">
-                        <span className="text-[9px] uppercase text-slate-400">Color</span>
-                        <select
-                          className={inputCls}
-                          value={activeMod.wireColorHex}
-                          onChange={(e) => updateActive({ wireColorHex: e.target.value })}
-                        >
-                          {WIRE_COLORS.map((c) => (
-                            <option key={c.id} value={c.hex}>{c.label}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-0.5">
-                        <span className="text-[9px] uppercase text-slate-400">Slack %</span>
-                        <input
-                          type="number" min={0} max={40} className={inputCls}
-                          value={activeMod.slackPct}
-                          onChange={(e) => updateActive({ slackPct: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })}
-                        />
-                      </label>
+                  {hasWire && (
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Routing</span>
+                        <select className={inputCls} value={activeMod.routeStyle} onChange={(e) => updateActive({ routeStyle: e.target.value as ReworkRouteStyle })}>
+                          <option value="orthogonal">Orthogonal</option><option value="manhattan">Manhattan</option><option value="direct">Direct</option>
+                        </select></label>
+                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Color</span>
+                        <select className={inputCls} value={activeMod.wireColorHex} onChange={(e) => updateActive({ wireColorHex: e.target.value })}>
+                          {WIRE_COLORS.map((c) => <option key={c.id} value={c.hex}>{c.label}</option>)}
+                        </select></label>
+                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Slack %</span>
+                        <input type="number" min={0} max={40} className={inputCls} value={activeMod.slackPct}
+                          onChange={(e) => updateActive({ slackPct: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })} /></label>
+                      <label className="space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Lift mm</span>
+                        <input type="number" min={0.3} max={8} step={0.2} className={inputCls} value={activeMod.liftHeightMm ?? 1.8}
+                          onChange={(e) => updateActive({ liftHeightMm: Math.max(0.3, Math.min(8, Number(e.target.value) || 1.8)) })} /></label>
                     </div>
                   )}
 
+                  {/* Editable Waypoint Coordinates */}
                   {activeMod.waypoints.length > 0 && (
-                    <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span>{activeMod.waypoints.length} custom waypoint(s)</span>
-                      <button type="button" onClick={() => updateActive({ waypoints: [] })} className="text-rose-300 hover:underline">
-                        Clear waypoints
-                      </button>
-                    </div>
+                    <details className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 text-[10px]">
+                      <summary className="flex cursor-pointer items-center justify-between text-slate-300">
+                        <span>{activeMod.waypoints.length} custom waypoint(s)</span>
+                        <button type="button" onClick={(e) => { e.preventDefault(); updateActive({ waypoints: [] }); }} className="text-rose-300 hover:underline">Clear all</button>
+                      </summary>
+                      <div className="mt-1.5 space-y-1">
+                        {activeMod.waypoints.map((wp, wi) => (
+                          <div key={wi} className="grid grid-cols-[20px_1fr_1fr_auto] items-center gap-1">
+                            <span className="font-mono text-fuchsia-300">#{wi + 1}</span>
+                            <input type="number" step="0.5" className={`${inputCls} py-0.5 font-mono text-[10px]`} value={wp.xMm}
+                              onChange={(e) => updateActive({ waypoints: activeMod.waypoints.map((x, j) => (j === wi ? { ...x, xMm: Number(e.target.value) || 0 } : x)) })} />
+                            <input type="number" step="0.5" className={`${inputCls} py-0.5 font-mono text-[10px]`} value={wp.yMm}
+                              onChange={(e) => updateActive({ waypoints: activeMod.waypoints.map((x, j) => (j === wi ? { ...x, yMm: Number(e.target.value) || 0 } : x)) })} />
+                            <button type="button" onClick={() => updateActive({ waypoints: activeMod.waypoints.filter((_, j) => j !== wi) })} className="p-0.5 text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
                   )}
                 </div>
 
                 {/* Wire Gauge Database / Auto-Size / Manual Entry */}
-                {activeMod.kind !== 'deadbug' && (
+                {hasWire && (
                   <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
-                        Aerospace Wire Gauge
-                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">Aerospace Wire Gauge</span>
                       <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
-                        <input
-                          type="checkbox"
-                          checked={activeMod.wire.useCustom}
-                          onChange={(e) => updateActive({ wire: { ...activeMod.wire, useCustom: e.target.checked } })}
-                        />
+                        <input type="checkbox" checked={activeMod.wire.useCustom} onChange={(e) => updateActive({ wire: { ...activeMod.wire, useCustom: e.target.checked } })} />
                         Manual entry
                       </label>
                     </div>
-
                     {!activeMod.wire.useCustom ? (
-                      <select
-                        data-testid="rework-wire-select"
-                        className={inputCls}
-                        value={activeMod.wire.specId}
-                        onChange={(e) => updateActive({ wire: { ...activeMod.wire, specId: e.target.value } })}
-                      >
-                        {AEROSPACE_WIRES.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.label} · {w.ampacityA}A · {w.voltageRatingV}V
-                          </option>
-                        ))}
+                      <select data-testid="rework-wire-select" className={inputCls} value={activeMod.wire.specId}
+                        onChange={(e) => updateActive({ wire: { ...activeMod.wire, specId: e.target.value } })}>
+                        {AEROSPACE_WIRES.map((w) => <option key={w.id} value={w.id}>{w.label} · {w.ampacityA}A · {w.voltageRatingV}V</option>)}
                       </select>
                     ) : (
                       <div className="grid grid-cols-2 gap-1.5">
-                        <input className={inputCls} placeholder="AWG / Spec" value={activeMod.wire.customAwg}
-                          onChange={(e) => updateActive({ wire: { ...activeMod.wire, customAwg: e.target.value } })} />
-                        <input className={inputCls} placeholder="Insulation" value={activeMod.wire.customInsulation}
-                          onChange={(e) => updateActive({ wire: { ...activeMod.wire, customInsulation: e.target.value } })} />
-                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">OD (mm)</span>
-                          <input type="number" step="0.05" min="0.1" className={inputCls} value={activeMod.wire.customOdMm}
-                            onChange={(e) => updateActive({ wire: { ...activeMod.wire, customOdMm: Number(e.target.value) || 0.5 } })} /></label>
-                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Ampacity (A)</span>
-                          <input type="number" step="0.1" min="0.1" className={inputCls} value={activeMod.wire.customAmpacityA}
-                            onChange={(e) => updateActive({ wire: { ...activeMod.wire, customAmpacityA: Number(e.target.value) || 1 } })} /></label>
-                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Voltage (V)</span>
-                          <input type="number" step="10" min="1" className={inputCls} value={activeMod.wire.customVoltageV}
-                            onChange={(e) => updateActive({ wire: { ...activeMod.wire, customVoltageV: Number(e.target.value) || 300 } })} /></label>
-                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">R (Ω/m)</span>
-                          <input type="number" step="0.01" min="0" className={inputCls} value={activeMod.wire.customResistanceOhmPerM}
-                            onChange={(e) => updateActive({ wire: { ...activeMod.wire, customResistanceOhmPerM: Number(e.target.value) || 0 } })} /></label>
+                        <input className={inputCls} placeholder="AWG / Spec" value={activeMod.wire.customAwg} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customAwg: e.target.value } })} />
+                        <input className={inputCls} placeholder="Insulation" value={activeMod.wire.customInsulation} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customInsulation: e.target.value } })} />
+                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">OD (mm)</span><input type="number" step="0.05" min="0.1" className={inputCls} value={activeMod.wire.customOdMm} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customOdMm: Number(e.target.value) || 0.5 } })} /></label>
+                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Ampacity (A)</span><input type="number" step="0.1" min="0.1" className={inputCls} value={activeMod.wire.customAmpacityA} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customAmpacityA: Number(e.target.value) || 1 } })} /></label>
+                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Voltage (V)</span><input type="number" step="10" min="1" className={inputCls} value={activeMod.wire.customVoltageV} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customVoltageV: Number(e.target.value) || 300 } })} /></label>
+                        <label className="space-y-0.5"><span className="text-[9px] text-slate-400">R (Ω/m)</span><input type="number" step="0.01" min="0" className={inputCls} value={activeMod.wire.customResistanceOhmPerM} onChange={(e) => updateActive({ wire: { ...activeMod.wire, customResistanceOhmPerM: Number(e.target.value) || 0 } })} /></label>
                       </div>
                     )}
-
                     <div className="grid grid-cols-2 gap-1.5">
-                      <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Expected Current (A)</span>
-                        <input type="number" step="0.1" min="0" className={inputCls} value={activeMod.expectedCurrentA}
-                          onChange={(e) => updateActive({ expectedCurrentA: Math.max(0, Number(e.target.value) || 0) })} /></label>
-                      <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Working Voltage (V)</span>
-                        <input type="number" step="0.5" min="0" className={inputCls} value={activeMod.expectedVoltageV}
-                          onChange={(e) => updateActive({ expectedVoltageV: Math.max(0, Number(e.target.value) || 0) })} /></label>
+                      <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Expected Current (A)</span><input type="number" step="0.1" min="0" className={inputCls} value={activeMod.expectedCurrentA} onChange={(e) => updateActive({ expectedCurrentA: Math.max(0, Number(e.target.value) || 0) })} /></label>
+                      <label className="space-y-0.5"><span className="text-[9px] text-slate-400">Working Voltage (V)</span><input type="number" step="0.5" min="0" className={inputCls} value={activeMod.expectedVoltageV} onChange={(e) => updateActive({ expectedVoltageV: Math.max(0, Number(e.target.value) || 0) })} /></label>
                     </div>
-
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <select
-                        className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
-                        value={deratingMode}
-                        onChange={(e) => setDeratingMode(e.target.value as 'air' | 'vacuum')}
-                        aria-label="Ampacity derating environment"
-                      >
-                        <option value="air">Air (80%)</option>
-                        <option value="vacuum">Vacuum (60%)</option>
+                      <select className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200" value={deratingMode} onChange={(e) => setDeratingMode(e.target.value as 'air' | 'vacuum')}>
+                        <option value="air">Air (80%)</option><option value="vacuum">Vacuum (60%)</option>
                       </select>
-                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-                        Max ΔV
-                        <input
-                          type="number" min={10} max={2000} step={25} value={maxDropMv}
-                          onChange={(e) => setMaxDropMv(Math.max(10, Number(e.target.value) || 250))}
-                          className="w-12 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-slate-200"
-                        />
-                        mV
-                      </label>
-                      <button type="button" onClick={handleAutoSizeWire} className={`${btnCls} ml-auto border-amber-700/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70`}>
-                        <Sparkles className="h-3 w-3" /> Auto-Size Gauge
-                      </button>
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">Max ΔV<input type="number" min={10} max={2000} step={25} value={maxDropMv} onChange={(e) => setMaxDropMv(Math.max(10, Number(e.target.value) || 250))} className="w-12 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-slate-200" />mV</label>
+                      <button type="button" onClick={handleAutoSizeWire} className={`${btnCls} ml-auto border-amber-700/60 bg-amber-950/60 text-amber-200`}><Sparkles className="h-3 w-3" /> Auto-Size</button>
                     </div>
-
                     <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-slate-950/80 px-2 py-1 font-mono text-[10px] text-slate-300">
                       <span>Cut: <strong>{compliance.route.totalWithSlackMm.toFixed(1)}mm</strong></span>
                       <span>Min R: <strong>{compliance.wire.minBendRadiusMm.toFixed(1)}mm</strong></span>
@@ -687,76 +673,51 @@ export function ReworkPanel({
                 )}
 
                 {/* Series / Deadbug Components */}
-                <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
-                    Series / Deadbug Components ({activeMod.components.length})
-                  </div>
-                  {activeMod.components.map((c) => (
-                    <div key={c.id} className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px]">
-                      <div className="min-w-0">
-                        <div className="font-mono font-semibold text-amber-200">{c.refDes} · {c.value} ({c.pkg})</div>
-                        <div className="text-slate-400">{c.mountMethod}{c.sleeved ? ' · sleeved' : ''} · MPN: <span className="text-slate-200">{c.partNumber || 'TBD'}</span></div>
+                {activeMod.kind !== 'remove-component' && (
+                  <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">Series / Deadbug Parts ({activeMod.components.length})</div>
+                    {activeMod.components.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px]">
+                        <div className="min-w-0">
+                          <div className="font-mono font-semibold text-amber-200">{c.refDes} · {c.value} ({c.pkg})</div>
+                          <div className="text-slate-400">{c.mountMethod}{c.sleeved ? ' · sleeved' : ''} · MPN: <span className="text-slate-200">{c.partNumber || 'TBD'}</span></div>
+                        </div>
+                        <button type="button" onClick={() => updateActive({ components: activeMod.components.filter((x) => x.id !== c.id) })} className="text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
                       </div>
-                      <button type="button" onClick={() => updateActive({ components: activeMod.components.filter((x) => x.id !== c.id) })} className="text-slate-500 hover:text-rose-300">
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                    ))}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select className={inputCls} value={newCompCat} onChange={(e) => { const cat = e.target.value as ReworkPassiveCategory; setNewCompCat(cat); setNewCompVal(COMMON_PASSIVE_VALUES[cat][0]); }}>
+                        <option value="resistor">Resistor</option><option value="capacitor">Capacitor</option><option value="inductor">Inductor</option><option value="ferrite">Ferrite Bead</option><option value="diode">Diode</option><option value="fuse">Fuse</option><option value="ic">IC / Active</option>
+                      </select>
+                      <select className={inputCls} value={newCompVal} onChange={(e) => setNewCompVal(e.target.value)}>{COMMON_PASSIVE_VALUES[newCompCat].map((v) => <option key={v} value={v}>{v}</option>)}</select>
+                      <select className={inputCls} value={newCompPkg} onChange={(e) => setNewCompPkg(e.target.value)}>{REWORK_PACKAGES.map((pkg) => <option key={pkg} value={pkg}>{pkg}</option>)}</select>
+                      <select className={inputCls} value={newCompMount} onChange={(e) => setNewCompMount(e.target.value as ReworkMountMethod)}>
+                        <option value="inline-sleeve">Inline + heat-shrink</option><option value="deadbug">Deadbug (inverted)</option><option value="manhattan">Manhattan</option><option value="piggyback">Piggyback</option>
+                      </select>
+                      <input className={inputCls} placeholder="RefDes (e.g. R_MOD1)" value={newCompRef} onChange={(e) => setNewCompRef(e.target.value)} />
+                      <input className={inputCls} placeholder="Exact MPN (optional)" value={newCompMpn} onChange={(e) => setNewCompMpn(e.target.value)} />
                     </div>
-                  ))}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select className={inputCls} value={newCompCat} onChange={(e) => {
-                      const cat = e.target.value as ReworkPassiveCategory;
-                      setNewCompCat(cat);
-                      setNewCompVal(COMMON_PASSIVE_VALUES[cat][0]);
-                    }}>
-                      <option value="resistor">Resistor</option>
-                      <option value="capacitor">Capacitor</option>
-                      <option value="inductor">Inductor</option>
-                      <option value="ferrite">Ferrite Bead</option>
-                      <option value="diode">Diode</option>
-                      <option value="fuse">Fuse</option>
-                      <option value="ic">IC / Active</option>
-                    </select>
-                    <select className={inputCls} value={newCompVal} onChange={(e) => setNewCompVal(e.target.value)}>
-                      {COMMON_PASSIVE_VALUES[newCompCat].map((v) => <option key={v} value={v}>{v}</option>)}
-                    </select>
-                    <select className={inputCls} value={newCompPkg} onChange={(e) => setNewCompPkg(e.target.value)}>
-                      {REWORK_PACKAGES.map((pkg) => <option key={pkg} value={pkg}>{pkg}</option>)}
-                    </select>
-                    <select className={inputCls} value={newCompMount} onChange={(e) => setNewCompMount(e.target.value as ReworkMountMethod)}>
-                      <option value="inline-sleeve">Inline + heat-shrink</option>
-                      <option value="deadbug">Deadbug (inverted)</option>
-                      <option value="manhattan">Manhattan</option>
-                      <option value="piggyback">Piggyback</option>
-                    </select>
-                    <input className={inputCls} placeholder="RefDes (e.g. R_MOD1)" value={newCompRef} onChange={(e) => setNewCompRef(e.target.value)} />
-                    <input className={inputCls} placeholder="Exact MPN (optional)" value={newCompMpn} onChange={(e) => setNewCompMpn(e.target.value)} />
+                    <button type="button" onClick={handleAddComponent} className={btnCls}><Plus className="h-3 w-3" /> Add Series / Deadbug Part</button>
                   </div>
-                  <button type="button" onClick={handleAddComponent} className={btnCls}>
-                    <Plus className="h-3 w-3" /> Add Series / Deadbug Part
-                  </button>
-                </div>
+                )}
 
-                {/* Adhesive, Cut Trace, Push to Review */}
+                {/* Adhesive, Notes & Push to Review */}
                 <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
-                  <label className="block space-y-0.5">
-                    <span className="text-[9px] uppercase text-slate-400">Bonding / Staking Adhesive</span>
-                    <select className={inputCls} value={activeMod.adhesiveId} onChange={(e) => updateActive({ adhesiveId: e.target.value })}>
-                      {ADHESIVE_SPECS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-                    </select>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
-                    <input type="checkbox" checked={activeMod.cutTraceRequired} onChange={(e) => updateActive({ cutTraceRequired: e.target.checked })} />
-                    Requires cut trace (document ≥0.5 mm gap &amp; isolation check)
-                  </label>
-                  <textarea rows={2} className={inputCls} placeholder="Rework instructions, conformal coat touch-up notes..."
-                    value={activeMod.notes} onChange={(e) => updateActive({ notes: e.target.value })} />
+                  {activeMod.kind !== 'remove-component' && (
+                    <>
+                      <label className="block space-y-0.5"><span className="text-[9px] uppercase text-slate-400">Bonding / Staking Adhesive</span>
+                        <select className={inputCls} value={activeMod.adhesiveId} onChange={(e) => updateActive({ adhesiveId: e.target.value })}>
+                          {ADHESIVE_SPECS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                        </select></label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
+                        <input type="checkbox" checked={activeMod.cutTraceRequired} onChange={(e) => updateActive({ cutTraceRequired: e.target.checked })} />
+                        Requires cut trace (≥0.5 mm gap &amp; isolation check)
+                      </label>
+                    </>
+                  )}
+                  <textarea rows={2} className={inputCls} placeholder="Rework instructions, conformal coat touch-up notes..." value={activeMod.notes} onChange={(e) => updateActive({ notes: e.target.value })} />
                   {onPushToReview && (
-                    <button
-                      type="button"
-                      data-testid="rework-push-review-btn"
-                      onClick={() => onPushToReview(activeMod)}
-                      className={`${btnCls} border-emerald-700/60 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70`}
-                    >
+                    <button type="button" data-testid="rework-push-review-btn" onClick={() => onPushToReview(activeMod)} className={`${btnCls} border-emerald-700/60 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70`}>
                       <ClipboardCheck className="h-3 w-3" /> Push to Design Review / ECO
                     </button>
                   )}
@@ -765,22 +726,14 @@ export function ReworkPanel({
                 {/* Live IPC Compliance Checks */}
                 <div data-testid="rework-compliance-list" className="rounded border border-slate-800 bg-slate-900/70 p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
-                      IPC-7711/7721 &amp; Class 3 Checks
-                    </span>
-                    <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${statusBadge(compliance.status)}`}>
-                      {compliance.status}
-                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">IPC-7711/7721 &amp; Class 3 Checks</span>
+                    <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${statusBadge(compliance.status)}`}>{compliance.status}</span>
                   </div>
                   {compliance.checks.map((chk) => (
                     <div key={chk.id} className="flex items-start gap-1.5 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px]">
-                      {chk.severity === 'pass' ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      ) : chk.severity === 'warn' ? (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      ) : (
-                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                      )}
+                      {chk.severity === 'pass' ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        : chk.severity === 'warn' ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          : <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />}
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-100">{chk.title} <span className="font-normal text-slate-500">({chk.standard})</span></div>
                         <div className="text-slate-400">{chk.detail}</div>
@@ -789,7 +742,7 @@ export function ReworkPanel({
                   ))}
                 </div>
 
-                {/* Expandable Technician Checklist */}
+                {/* Technician Checklist */}
                 <details className="rounded border border-slate-800 bg-slate-900/70 p-2.5">
                   <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wide text-cyan-300">
                     Technician Checklist ({techSteps.length} IPC steps)
@@ -797,9 +750,7 @@ export function ReworkPanel({
                   <ol className="mt-2 space-y-1.5 text-[10px] text-slate-300">
                     {techSteps.map((s) => (
                       <li key={s.num} className="rounded border border-slate-800 bg-slate-950/60 px-2 py-1">
-                        <div className="font-semibold text-slate-100">
-                          {s.num}. {s.phase} <span className="font-mono font-normal text-slate-500">({s.standard})</span>
-                        </div>
+                        <div className="font-semibold text-slate-100">{s.num}. {s.phase} <span className="font-mono font-normal text-slate-500">({s.standard})</span></div>
                         <div className="text-slate-400">{s.instruction}</div>
                       </li>
                     ))}
@@ -807,146 +758,34 @@ export function ReworkPanel({
                 </details>
               </>
             )}
+
+            {/* Multi-Wire Parallel Bus Wizard */}
+            <details className="rounded border border-slate-800 bg-slate-900/70 p-2.5">
+              <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                Parallel Bus / Multi-Wire Wizard
+              </summary>
+              <div className="mt-2 space-y-1.5">
+                <p className="text-[10px] text-slate-400">Paste comma- or newline-separated Start and End pin/part IDs to batch-generate staggered white-wire mods.</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <textarea rows={2} className={inputCls} placeholder="From: pin/U1.1, pin/U1.2" value={busFromRaw} onChange={(e) => setBusFromRaw(e.target.value)} />
+                  <textarea rows={2} className={inputCls} placeholder="To: pin/U2.1, pin/U2.2" value={busToRaw} onChange={(e) => setBusToRaw(e.target.value)} />
+                </div>
+                <button type="button" onClick={handleGenerateBusMods} className={btnCls}><Plus className="h-3 w-3" /> Generate Bus Wires</button>
+              </div>
+            </details>
           </>
         )}
 
-        {subTab === 'reference' && (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-cyan-300">
-                Aerospace Wire Gauge Database
-              </div>
-              <input className={inputCls} placeholder="Filter AWG, M22759, PTFE, ETFE..." value={wireSearch} onChange={(e) => setWireSearch(e.target.value)} />
-              <div className="space-y-1.5">
-                {filteredWires.map((w) => (
-                  <div key={w.id} className="rounded border border-slate-800 bg-slate-900/70 p-2 text-[10px] space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-slate-100">{w.label}</span>
-                      <span className="font-mono text-amber-300">{w.ampacityA} A · {w.voltageRatingV} V</span>
-                    </div>
-                    <div className="font-mono text-slate-400">
-                      OD {w.insulationOdMm.toFixed(2)} mm · {w.resistanceOhmPerM.toFixed(3)} Ω/m · Min R {(w.insulationOdMm * w.minBendRadiusFactor).toFixed(1)} mm · {w.tempRatingC}°C
-                    </div>
-                    <div className="text-slate-500">{w.notes}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-300">
-                IPC &amp; NASA Workmanship Rules
-              </div>
-              {IPC_REWORK_GUIDELINES.map((g) => (
-                <div key={`${g.standard}-${g.topic}`} className="rounded border border-slate-800 bg-slate-900/70 p-2 text-[10px]">
-                  <div className="font-semibold text-slate-100">
-                    {g.topic} <span className="font-mono font-normal text-cyan-300">({g.standard})</span>
-                  </div>
-                  <p className="mt-0.5 text-slate-400">{g.requirement}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
+        {subTab === 'reference' && <ReworkReferenceTab />}
         {subTab === 'export' && (
-          <div className="space-y-2.5">
-            <p className="text-[11px] text-slate-400">
-              Export your rework plan as a printable HTML traveler (with embedded SVG diagram), Markdown, Cut-List CSV, or JSON.
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                data-testid="rework-export-html-btn"
-                className={`${btnCls} border-cyan-600/70 bg-cyan-950/70 text-cyan-200 hover:bg-cyan-900/70`}
-                onClick={() => {
-                  downloadTextFile(
-                    exportReworkHtml(boardName, mods, ipcGeometry?.profileOutline ?? []),
-                    `${safeFileStem(boardName)}-rework-traveler.html`,
-                    'text/html;charset=utf-8',
-                  );
-                  onToast?.('Downloaded printable HTML rework traveler with SVG diagram');
-                }}
-              >
-                <FileCode className="h-3 w-3" /> HTML Traveler (SVG)
-              </button>
-              <button
-                type="button"
-                className={btnCls}
-                onClick={async () => {
-                  const md = exportReworkMarkdown(boardName, mods);
-                  onToast?.((await copyToClipboard(md)) ? 'Rework traveler copied to clipboard' : 'Copy failed');
-                }}
-              >
-                <Copy className="h-3 w-3" /> Copy MD
-              </button>
-              <button
-                type="button"
-                className={btnCls}
-                onClick={() => {
-                  downloadTextFile(
-                    exportReworkMarkdown(boardName, mods),
-                    `${safeFileStem(boardName)}-rework-traveler.md`,
-                    'text/markdown;charset=utf-8',
-                  );
-                  onToast?.('Downloaded rework traveler Markdown');
-                }}
-              >
-                <Download className="h-3 w-3" /> Traveler MD
-              </button>
-              <button
-                type="button"
-                className={btnCls}
-                onClick={() => {
-                  downloadTextFile(
-                    exportReworkCsv(mods),
-                    `${safeFileStem(boardName)}-rework-bom.csv`,
-                    'text/csv;charset=utf-8',
-                  );
-                  onToast?.('Downloaded rework cut-list CSV');
-                }}
-              >
-                <Download className="h-3 w-3" /> Cut-List CSV
-              </button>
-              <button
-                type="button"
-                className={btnCls}
-                onClick={() => {
-                  downloadTextFile(
-                    JSON.stringify(mods, null, 2),
-                    `${safeFileStem(boardName)}-rework.json`,
-                    'application/json',
-                  );
-                  onToast?.('Downloaded rework JSON');
-                }}
-              >
-                <Download className="h-3 w-3" /> Save JSON
-              </button>
-              <label className={`${btnCls} cursor-pointer`}>
-                <Upload className="h-3 w-3" /> Import JSON
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    void file.text().then((txt) => {
-                      const parsed = JSON.parse(txt);
-                      if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
-                      onChangeMods(parsed as ReworkMod[]);
-                      onSelectActiveMod(parsed[0]?.id ?? null);
-                      onToast?.(`Imported ${parsed.length} rework modification(s)`);
-                    }).catch(() => onToast?.('Invalid rework JSON file'));
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-            <pre className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
-              {exportReworkMarkdown(boardName, mods)}
-            </pre>
-          </div>
+          <ReworkExportTab
+            boardName={boardName}
+            mods={mods}
+            ipcGeometry={ipcGeometry}
+            onChangeMods={commitMods}
+            onSelectActiveMod={onSelectActiveMod}
+            onToast={onToast}
+          />
         )}
       </div>
     </div>

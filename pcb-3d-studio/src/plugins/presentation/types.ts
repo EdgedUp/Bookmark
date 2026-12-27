@@ -89,6 +89,15 @@ export interface PresentationData {
     markers?: Array<{ xMm: number; yMm: number; severity: 'error' | 'warning'; rule: string }>;
   } | null;
   review: { readiness: number | null; openBySeverity: Array<{ severity: string; count: number }>; checklistPct: number | null; gate: string } | null;
+  rework?: {
+    modCount: number;
+    dnpCount: number;
+    passCount: number;
+    warnCount: number;
+    failCount: number;
+    wireSummary: string[];
+    svg?: string;
+  } | null;
   risks: string[];
   layerArtwork: Record<string, string>; // layer name -> svg
   densitySvg: string; outlineSvg: string; stackupSvg: string; graphSvg: string;
