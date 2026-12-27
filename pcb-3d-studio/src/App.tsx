@@ -126,6 +126,7 @@ import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
   copyToClipboard,
+  downloadBlobFile,
   downloadTextFile,
   formatElementCoordsMm,
   safeFileStem,
@@ -358,6 +359,7 @@ export default function App() {
             rawXmlName: s.rawXmlName,
             sourceSha256: s.boardSha256,
             nets: s.nets,
+            layers: s.layers,
             bomRows: s.bomRows,
           }),
         },
@@ -1507,12 +1509,8 @@ export default function App() {
       annotations: s.annotations,
     };
     downloadTextFile(JSON.stringify(edits, null, 2), `${stem}-pcb3d-user-edits.json`, 'application/json');
-    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${stem}.glb`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const glbBytes = new Uint8Array(glb);
+    downloadBlobFile(new Blob([glb], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb', rawBytes: glbBytes });
     showToast('Exported offline GLB + user-edits JSON (zero external CDN dependencies).');
   }, [showToast]);
 
@@ -3208,7 +3206,7 @@ export default function App() {
 
                 {state.activeTab === 'rework' && (
                   <ReworkPanel
-                    key={state.boardSha256 || state.boardName || 'empty'}
+                    key={state.session.id}
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     mods={reworkMods}

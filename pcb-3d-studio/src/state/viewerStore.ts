@@ -280,6 +280,8 @@ const EMPTY_BOARD_SCOPED_STATE = {
   conversionDiagnostics: null,
   lastException: null,
   errorText: null,
+  warningsPanelOpen: false,
+  toast: null,
   geometryIndex: null,
   ipcStackup: null,
   ipcGeometry: null,

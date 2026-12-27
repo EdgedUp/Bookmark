@@ -75,7 +75,8 @@ export function deriveBoardForbiddenTokens(input: {
   author?: string | null;
   revision?: string | null;
   nets?: ReadonlyArray<{ name?: string | null }>;
-  bomRows?: ReadonlyArray<{ refDes?: string | null; partNumber?: string | null }>;
+  bomRows?: ReadonlyArray<{ refDes?: string | null; partNumber?: string | null; packageName?: string | null }>;
+  layers?: ReadonlyArray<{ name?: string | null }>;
 }): string[] {
   const out = new Set<string>();
   const add = (raw?: string | null) => {
@@ -94,9 +95,11 @@ export function deriveBoardForbiddenTokens(input: {
   add(input.author);
   add(input.revision);
   for (const n of input.nets ?? []) add(n.name);
+  for (const l of input.layers ?? []) add(l.name);
   for (const r of input.bomRows ?? []) {
     add(r.refDes);
     add(r.partNumber);
+    add(r.packageName);
   }
   return [...out];
 }
@@ -105,6 +108,15 @@ export function fnv1a32Hex(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function fnv1a32BytesHex(bytes: Uint8Array): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= bytes[i];
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
@@ -143,26 +155,34 @@ function buildRedactedFileName(format: ExportFormat, contentHash: string): strin
 }
 
 function embedManifest(format: ExportFormat, content: string, manifest: ExportManifest): string {
-  const tag = `export-manifest:${JSON.stringify({
+  const summary = {
     classification: manifest.classification,
     redacted: manifest.redacted,
     hash: manifest.contentHashFnv1a,
+    sourceSha256: manifest.sourceSha256,
     exportedAt: manifest.exportedAtIso,
-  })}`;
+  };
+  const tag = `export-manifest:${JSON.stringify(summary)}`;
   if (format === 'html' || format === 'xml' || format === 'svg') {
     return `${content}\n<!-- ${tag} -->\n`;
   }
   if (format === 'md' || format === 'txt') {
     return `${content}\n\n<!-- ${tag} -->\n`;
   }
+  if (format === 'csv') {
+    return `# ${tag}\n${content}`;
+  }
   if (format === 'json') {
     try {
       const parsed = JSON.parse(content);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (Array.isArray(parsed)) {
+        return JSON.stringify({ _exportManifest: manifest, data: parsed }, null, 2);
+      }
+      if (parsed && typeof parsed === 'object') {
         return JSON.stringify({ ...parsed, _exportManifest: manifest }, null, 2);
       }
     } catch {
-      /* leave non-object JSON untouched */
+      /* leave invalid JSON untouched */
     }
   }
   return content;
@@ -176,7 +196,7 @@ export function prepareTextExport(
   if (!scan.clean) {
     return {
       ok: false,
-      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) detected).`,
+      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) detected: ${scan.hits.slice(0, 4).join(', ')}).`,
       hits: scan.hits,
     };
   }
@@ -193,32 +213,31 @@ export function prepareTextExport(
     contentHashFnv1a: contentHash,
     exportedAtIso: new Date().toISOString(),
   };
-  const outputContent = req.policy.redacted ? embedManifest(req.format, content, manifest) : content;
   return {
     ok: true,
     fileName,
-    content: outputContent,
+    content: embedManifest(req.format, content, manifest),
     manifest,
   };
 }
 
 /**
  * Fail-closed gate for binary exports (PPTX, PDF, PNG, GLB).
- * Under redaction, blocks binary exports outright unless explicitly allowed
- * after verifying no embedded text leaks.
+ * Scans raw bytes for embedded forbidden tokens and blocks redacted binary
+ * exports because compressed/raster pixels cannot be proven free of markings.
  */
 export function prepareBinaryExport(
   req: ExportRequest,
   bytes: Uint8Array,
 ): { ok: true; fileName: string; manifest: ExportManifest } | { ok: false; reason: string; hits: string[] } {
+  const hash = fnv1a32BytesHex(bytes);
   if (req.policy.redacted) {
-    // Decode latin1 slice for embedded-text scanning (catches uncompressed XML/JSON/PDF strings).
     const probe = new TextDecoder('latin1').decode(bytes);
     const scan = scanExportForLeaks(probe, req.policy);
     if (!scan.clean) {
       return {
         ok: false,
-        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected.`,
+        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected (${scan.hits.slice(0, 4).join(', ')}).`,
         hits: scan.hits,
       };
     }
@@ -239,7 +258,7 @@ export function prepareBinaryExport(
       classification: req.policy.classification,
       redacted: false,
       sourceSha256: req.boardIdentity.sourceSha256,
-      contentHashFnv1a: String(bytes.byteLength),
+      contentHashFnv1a: hash,
       exportedAtIso: new Date().toISOString(),
     },
   };

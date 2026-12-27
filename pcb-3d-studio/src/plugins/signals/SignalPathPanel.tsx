@@ -294,7 +294,9 @@ export function SignalPathPanel({
 
         {result.isEstimated && (
           <div className="rounded border border-amber-500/40 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200">
-            GLB-only mode: showing MST pin-span estimates. Load an IPC-2581 XML/CVG file for exact trace lengths and vias.
+            {result.source === 'ipc-total-copper'
+              ? 'IPC-2581 total copper: length, DC resistance, and propagation delay are series-sum upper bounds across all net segments (not pin-to-pin path).'
+              : 'GLB-only mode: showing MST pin-span estimates. Load an IPC-2581 XML/CVG file for copper segment data.'}
           </div>
         )}
 
@@ -501,13 +503,13 @@ export function SignalPathPanel({
                       <span className="truncate font-mono text-[11px] font-semibold text-slate-100">
                         {m.netName}
                       </span>
-                      <span className="shrink-0 font-mono text-[10px] text-cyan-300">
-                        {m.totalLengthMm.toFixed(2)} mm
+                      <span className="shrink-0 font-mono text-[10px] text-cyan-300" title="Total copper upper bound (not pin-to-pin path)">
+                        ≤ {m.totalLengthMm.toFixed(2)} mm
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
-                      <span>
-                        {formatResistance(m.dcResistanceOhm)} · {m.propDelayPs.toFixed(1)} ps
+                      <span title="Upper-bound series-sum estimate">
+                        ≤ {formatResistance(m.dcResistanceOhm)} · ≤ {m.propDelayPs.toFixed(1)} ps
                       </span>
                       <span>
                         {m.viaCount} via{m.viaCount === 1 ? '' : 's'} · {m.segmentCount} seg

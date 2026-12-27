@@ -582,7 +582,7 @@ export function createReviewSession(input: CreateSessionInput): ReviewSession {
   return {
     schemaVersion: REVIEW_SCHEMA_VERSION,
     id: reviewUid('session'),
-    boardKey: input.boardKey || 'default',
+    boardKey: input.boardKey || '',
     metadata: {
       boardName: input.boardName || 'Untitled board',
       revision: input.revision ?? '',
@@ -1676,7 +1676,7 @@ export function sanitizeReviewSession(raw: unknown): SanitizeResult {
   const at = str(o.updatedAt) || new Date().toISOString();
   const base = createReviewSession({
     boardName: str(meta.boardName) || 'Untitled board',
-    boardKey: str(o.boardKey) || 'default',
+    boardKey: str(o.boardKey) || '',
     now: str(o.createdAt) || at,
   });
 

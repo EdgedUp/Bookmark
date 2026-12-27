@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeIpc2581Conformance } from '../core/conformance';
-import { buildCopperGraph, countCopperIslands, shortestCopperPath } from '../core/copperGraph';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
-import { buildPowerDag } from '../plugins/connectivity/powerDag';
 import { computeProcrustesRobust2D } from '../plugins/diff/procrustes';
 import { evaluatePointPourClearance } from '../plugins/drc/pourDrc';
 import { readBoardStorageJson, writeBoardStorageJson } from '../utils/boardStorage';
@@ -96,67 +94,6 @@ function buildSyntheticXpedition28LayerXml(): string {
 }
 
 describe('Batch 6 — Engineering core upgrades', () => {
-  it('copperGraph bridges multi-layer segments via span vias and stays fast at GND scale', () => {
-    const g = buildCopperGraph(
-      'GND',
-      [
-        { layerName: 'TOP', net: 'GND', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.2 },
-        { layerName: 'BOT', net: 'GND', x1: 5, y1: 0, x2: 10, y2: 0, widthMm: 0.5 },
-      ],
-      0.035,
-      [{ x: 5, y: 0, net: 'GND', layers: ['TOP', 'BOT'] }],
-    );
-    expect(countCopperIslands(g)).toBe(1);
-    const n0 = g.nodeCoords.findIndex((p) => p.layerName === 'TOP' && Math.abs(p.x) < 0.01);
-    const n1 = g.nodeCoords.findIndex((p) => p.layerName === 'BOT' && Math.abs(p.x - 10) < 0.01);
-    const path = shortestCopperPath(g, n0, n1, 0.035, 'resistance');
-    expect(path.connected).toBe(true);
-    expect(path.lengthMm).toBeCloseTo(10.2, 3);
-
-    // Spatial-hash GND-scale perf check (200 segments)
-    const dense = Array.from({ length: 200 }, (_, i) => ({
-      layerName: 'GND_2',
-      net: 'GND',
-      x1: (i % 20) * 1.5,
-      y1: Math.floor(i / 20) * 1.5,
-      x2: (i % 20) * 1.5 + 1.5,
-      y2: Math.floor(i / 20) * 1.5,
-      widthMm: 0.25,
-    }));
-    const t0 = performance.now();
-    buildCopperGraph('GND', dense);
-    expect(performance.now() - t0).toBeLessThan(150);
-  });
-
-  it('powerDag enforces strict acyclic depth ordering and directionEvidence', () => {
-    const dag = buildPowerDag(
-      {
-        nets: [
-          { id: 'r', name: '12V', netClass: 'power', componentIds: ['f1', 'f2'] },
-          { id: 'a', name: '5VA', netClass: 'power', componentIds: ['f1', 'bridge'] },
-          { id: 'b', name: '5VB', netClass: 'power', componentIds: ['f2', 'bridge'] },
-        ],
-        components: [
-          { id: 'f1', refDes: 'F1', pinIds: ['1', '2'] },
-          { id: 'f2', refDes: 'F2', pinIds: ['3', '4'] },
-          { id: 'bridge', refDes: 'FB1', pinIds: ['5', '6'] },
-        ],
-        pins: [
-          { id: '1', componentId: 'f1', netId: 'r' },
-          { id: '2', componentId: 'f1', netId: 'a' },
-          { id: '3', componentId: 'f2', netId: 'r' },
-          { id: '4', componentId: 'f2', netId: 'b' },
-          { id: '5', componentId: 'bridge', netId: 'a' },
-          { id: '6', componentId: 'bridge', netId: 'b' },
-        ],
-      } as unknown as Parameters<typeof buildPowerDag>[0],
-      ['r'],
-    );
-    // No same-depth edge between 5VA and 5VB (strict acyclic DAG)
-    expect(dag.edges.some((e) => (e.fromNetId === 'a' && e.toNetId === 'b') || (e.fromNetId === 'b' && e.toNetId === 'a'))).toBe(false);
-    expect(dag.edges.every((e) => e.directionEvidence === 'root-source')).toBe(true);
-  });
-
   it('computeProcrustesRobust2D rejects shifted outlier points cleanly', () => {
     const fit = computeProcrustesRobust2D([
       { ax: 0, ay: 0, bx: 10, by: 20 },

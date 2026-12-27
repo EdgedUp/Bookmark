@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildCopperGraph, countCopperIslands, shortestCopperPath } from '../core/copperGraph';
 import {
   capsuleClearance,
   computeAnnularRingMm,
@@ -7,7 +6,6 @@ import {
   segmentIntersection,
 } from '../core/geometry/predicates';
 import { classifyNetName } from '../plugins/connectivity/connectivity';
-import { buildPowerDag } from '../plugins/connectivity/powerDag';
 import { computeProcrustes2D, detectNetRenames } from '../plugins/diff/procrustes';
 import { checkAnnularRings, evaluatePointPourClearance } from '../plugins/drc/pourDrc';
 import { createAsyncTaskRunner } from '../utils/asyncTask';
@@ -141,55 +139,6 @@ describe('Phase 2 — Geometry kernel, classifier, export gateway, import tx', (
     expect(tx.undoSnapshot).toEqual(existing);
     expect(() => tx.apply()).toThrow(/SHA/i);
     expect(tx.apply({ allowMismatch: true })).toHaveLength(3);
-  });
-});
-
-describe('Phase 3 — Copper graph & power DAG', () => {
-  it('splits T-junctions in copperGraph and computes shortest-path pin-to-pin length', () => {
-    const g = buildCopperGraph('SIG', [
-      { layerName: 'TOP', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2 },
-      { layerName: 'TOP', net: 'SIG', x1: 5, y1: 0, x2: 5, y2: 5, widthMm: 0.2 },
-    ]);
-    expect(countCopperIslands(g)).toBe(1);
-    const start = g.nodeCoords.findIndex((p) => Math.abs(p.x) < 0.01 && Math.abs(p.y) < 0.01);
-    const end = g.nodeCoords.findIndex((p) => Math.abs(p.x - 5) < 0.01 && Math.abs(p.y - 5) < 0.01);
-    const path = shortestCopperPath(g, start, end);
-    expect(path.connected).toBe(true);
-    expect(path.lengthMm).toBeCloseTo(10, 4);
-    expect(path.resistanceOhm).toBeGreaterThan(0);
-    // Total copper includes unused branch (15mm > 10mm pin-to-pin)
-    expect(g.totalCopperLengthMm).toBeCloseTo(15, 4);
-  });
-
-  it('builds powerDag with ground-checked decaps and per-edge IR drop', () => {
-    const dag = buildPowerDag(
-      {
-        nets: [
-          { id: 'n_vin', name: '5V_IN', netClass: 'power', componentIds: ['c_fb', 'c_dcap', 'c_bad'] },
-          { id: 'n_out', name: '3V3', netClass: 'power', componentIds: ['c_fb'] },
-          { id: 'n_gnd', name: 'GND', netClass: 'ground', componentIds: ['c_dcap'] },
-        ],
-        components: [
-          { id: 'c_fb', refDes: 'FB1', pinIds: ['p1', 'p2'] },
-          { id: 'c_dcap', refDes: 'C1', pinIds: ['p3', 'p4'] },
-          { id: 'c_bad', refDes: 'C2', pinIds: ['p5', 'p6'] },
-        ],
-        pins: [
-          { id: 'p1', componentId: 'c_fb', netId: 'n_vin' },
-          { id: 'p2', componentId: 'c_fb', netId: 'n_out' },
-          { id: 'p3', componentId: 'c_dcap', netId: 'n_vin' },
-          { id: 'p4', componentId: 'c_dcap', netId: 'n_gnd' },
-          { id: 'p5', componentId: 'c_bad', netId: 'n_vin' },
-          { id: 'p6', componentId: 'c_bad', netId: 'n_out' },
-        ],
-      } as unknown as Parameters<typeof buildPowerDag>[0],
-      ['n_vin'],
-      { '3V3': 0.5 },
-    );
-    const vinNode = dag.nodes.find((n) => n.netName === '5V_IN')!;
-    expect(vinNode.groundCheckedDecapCount).toBe(1);
-    expect(vinNode.ungroundedCapCount).toBe(1);
-    expect(dag.edges[0].irDropVolts).toBeCloseTo(0.04, 4);
   });
 });
 

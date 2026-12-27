@@ -43,7 +43,7 @@ export function BomCrossProbePanel({
   const uploadRef = useRef<HTMLInputElement>(null);
   const tcRef = useRef<HTMLInputElement>(null);
   const [tcResult, setTcResult] = useState<TeamcenterCompare | null>(null);
-  const [lastBomUndo, setLastBomUndo] = useState<{ rows: BomRow[]; extraColumns: string[]; label: string } | null>(null);
+  const [lastBomUndo, setLastBomUndo] = useState<{ rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   // Scroll matching row into view when selected from 3D board
@@ -124,7 +124,8 @@ export function BomCrossProbePanel({
         onToast('BOM import cancelled.');
         return;
       }
-      setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: file.name });
+      const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+      setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       onMergeResult(result.rows, result.extraColumns, file.name);
       onToast(
         `Merged ${result.matchedCount}/${bomRows.length} components from ${file.name} (${result.extraColumns.length} columns).`,
@@ -162,7 +163,8 @@ export function BomCrossProbePanel({
         }
       }
       for (const col of externalColumns) tcColumns.add(col);
-      setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: `Teamcenter: ${file.name}` });
+      const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+      setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       setTcResult(result);
       onMergeResult(result.rows, [...tcColumns], `Teamcenter: ${file.name}`);
       onToast(`Teamcenter BOM applied: ${result.matched} matched, ${result.pnChanged} PN changed, ${result.missing} missing, ${result.extra} extra, ${result.qtyMismatch} qty mismatch.`);
@@ -190,7 +192,8 @@ export function BomCrossProbePanel({
       onToast('Active BOM pull cancelled.');
       return;
     }
-    setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: `${active.fileName} (${active.source})` });
+    const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+    setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
     onToast(`Pulled Active BOM: matched ${result.matchedCount}/${bomRows.length} components.`);
   };
@@ -237,7 +240,7 @@ export function BomCrossProbePanel({
             type="button"
             className="rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60"
             onClick={() => {
-              onMergeResult(lastBomUndo.rows, lastBomUndo.extraColumns, lastBomUndo.label);
+              onMergeResult(lastBomUndo.rows, lastBomUndo.extraColumns, lastBomUndo.fileName);
               setTcResult(null);
               setLastBomUndo(null);
               onToast('Undid last BOM import.');

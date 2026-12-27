@@ -4,7 +4,7 @@ import {
   Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
   Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { downloadDataUrl, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   extractNominalVoltage,
   formatPowerTreeReport,
@@ -174,10 +174,7 @@ export function PowerTreeModal({
         ctx.scale(scale, scale);
         ctx.drawImage(img, 0, 0);
         const pngUrl = canvas.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.png`;
-        a.click();
+        downloadDataUrl(pngUrl, `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.png`, { format: 'png' });
       } finally {
         URL.revokeObjectURL(url);
       }

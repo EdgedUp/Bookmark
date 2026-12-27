@@ -241,7 +241,13 @@ describe('remaining residuals verification', () => {
       const hx = (0.25 + (h % 8) * 0.4).toFixed(3);
       const hy = (0.25 + Math.floor((h - 1) / 8) * 0.4).toFixed(3);
       npthPadsXml.push(
-        `<Set net="NPTH_${h}"><Pad padstackDefRef="NPTH_PAD"><StandardPrimitiveRef id ="r20"/><Location x="${hx}" y="${hy}"/></Pad></Set>`,
+        `<Set net="NPTH_${h}"><NonstandardAttribute name=".drill" value="non_plated"/><Features><Pad padstackDefRef="NPTH_PAD"><StandardPrimitiveRef id ="r20"/><Location x="${hx}" y="${hy}"/></Pad></Features></Set>`,
+      );
+    }
+    for (let v = 1; v <= 8; v++) {
+      const vx = (0.3 + v * 0.35).toFixed(3);
+      npthPadsXml.push(
+        `<Set net="GND"><NonstandardAttribute name=".drill" value="via"/><Features><Pad padstackDefRef="VIA_PAD"><StandardPrimitiveRef id ="r20"/><Location x="${vx}" y="2.2"/></Pad></Features></Set>`,
       );
     }
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -277,6 +283,10 @@ describe('remaining residuals verification', () => {
 </IPC-2581>`;
 
     const compat = normalizeIpc2581Compatibility(xml);
+    expect(compat.drillPadsRewritten).toBe(40);
+    expect(compat.drillNonPlated).toBe(32);
+    expect(compat.drillPlated).toBe(8);
+
     const san = sanitizeIpc2581Stackup(compat.xml, true);
     const stackup = parseIpc2581Stackup(san.xml);
     const geom = parseIpc2581Geometry(san.xml);
@@ -287,11 +297,14 @@ describe('remaining residuals verification', () => {
     expect(geom.components.length).toBe(12);
     expect(geom.traces.length).toBe(20);
     expect((geom.polygons ?? []).length).toBeGreaterThanOrEqual(1);
+    expect(geom.holes.length).toBe(40);
+    expect(geom.holes.filter((h) => /NONPLATED/i.test(h.platingStatus)).length).toBe(32);
+    expect(geom.holes.filter((h) => /VIA|PLATED/i.test(h.platingStatus) && !/NONPLATED/i.test(h.platingStatus)).length).toBe(8);
     expect(conf.layerCount).toBe(56);
     expect(conf.componentCount).toBe(12);
     expect(conf.netCount).toBe(2);
     expect(conf.units).toBe('INCH');
-    // 0.1877 in = 4.76758 mm (confirm stackup thickness preserved without crushing to 1.6mm)
-    expect(stackup?.overallThicknessMm ?? 0).toBeGreaterThan(4.5);
+    // 0.1877 in * 25.4 mm/in = 4.76758 mm (exact overall thickness preserved)
+    expect(stackup?.overallThicknessMm ?? 0).toBeCloseTo(4.7676, 3);
   });
 });

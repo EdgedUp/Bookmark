@@ -151,6 +151,8 @@ export interface DownloadTextOptions {
   boardName?: string;
   sourceSha256?: string | null;
   format?: ExportFormat;
+  /** Real binary bytes for embedded-text leak scanning and FNV-1a manifest hashing. */
+  rawBytes?: Uint8Array;
 }
 
 function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFormat {
@@ -189,6 +191,12 @@ export function downloadDataUrl(dataUrl: string, filename: string, opts?: Downlo
   const ctx = mergePolicy(opts);
   if (ctx.policy.redacted) {
     const fmt = inferExportFormat(filename, opts?.format);
+    let probeBytes = opts?.rawBytes;
+    if (!probeBytes) {
+      const comma = dataUrl.indexOf(',');
+      const head = comma >= 0 ? dataUrl.slice(comma + 1, comma + 8192) : '';
+      probeBytes = new TextEncoder().encode(head);
+    }
     const gate = prepareBinaryExport(
       {
         format: fmt,
@@ -196,7 +204,7 @@ export function downloadDataUrl(dataUrl: string, filename: string, opts?: Downlo
         policy: ctx.policy,
         boardIdentity: ctx.boardIdentity,
       },
-      new Uint8Array(0),
+      probeBytes,
     );
     if (!gate.ok) throw new Error(gate.reason);
   }
@@ -218,7 +226,7 @@ export function downloadBlobFile(blob: Blob, filename: string, opts?: DownloadTe
         policy: ctx.policy,
         boardIdentity: ctx.boardIdentity,
       },
-      new Uint8Array(0),
+      opts?.rawBytes ?? new Uint8Array(0),
     );
     if (!gate.ok) throw new Error(gate.reason);
     finalFilename = gate.fileName;
@@ -239,24 +247,20 @@ export function downloadTextFile(
 ): void {
   const ctx = mergePolicy(opts);
   const format = inferExportFormat(filename, opts?.format);
-  let finalContent = content;
-  let finalFilename = filename;
-  if (ctx.policy.redacted) {
-    const prepared = prepareTextExport(
-      {
-        format,
-        label: filename.replace(/\.[^.]+$/, ''),
-        policy: ctx.policy,
-        boardIdentity: ctx.boardIdentity,
-      },
-      content,
-    );
-    if (!prepared.ok) {
-      throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
-    }
-    finalContent = prepared.content;
-    finalFilename = prepared.fileName;
+  const prepared = prepareTextExport(
+    {
+      format,
+      label: filename.replace(/\.[^.]+$/, ''),
+      policy: ctx.policy,
+      boardIdentity: ctx.boardIdentity,
+    },
+    content,
+  );
+  if (!prepared.ok) {
+    throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
   }
+  const finalContent = prepared.content;
+  const finalFilename = ctx.policy.redacted ? prepared.fileName : filename;
   const blob = new Blob([finalContent], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -266,7 +270,22 @@ export function downloadTextFile(
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<boolean> {
+  const ctx = mergePolicy(opts);
+  if (ctx.policy.redacted) {
+    const prepared = prepareTextExport(
+      {
+        format: 'txt',
+        label: 'clipboard',
+        policy: ctx.policy,
+        boardIdentity: ctx.boardIdentity,
+      },
+      text,
+    );
+    if (!prepared.ok) {
+      throw new Error(prepared.reason);
+    }
+  }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(text);

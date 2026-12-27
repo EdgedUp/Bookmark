@@ -66,6 +66,8 @@ export interface SignalAnalysisResult {
   totalTraceLengthMm: number;
   totalVias: number;
   isEstimated: boolean;
+  /** Distinguishes GLB MST pin-span estimates from IPC-2581 total-copper upper bounds. */
+  source?: 'glb-estimate' | 'ipc-total-copper';
 }
 
 const RHO_CU_20C = 1.68e-8; // ohm·m
@@ -506,6 +508,7 @@ export function analyzeSignals(
       totalTraceLengthMm: out.reduce((s, m) => s + m.totalLengthMm, 0),
       totalVias: 0,
       isEstimated: true,
+      source: 'glb-estimate',
     };
   }
 
@@ -622,6 +625,7 @@ export function analyzeSignals(
     totalTraceLengthMm: out.reduce((s, m) => s + m.totalLengthMm, 0),
     totalVias: [...viaCounts.values()].reduce((s, c) => s + c, 0),
     isEstimated: true,
+    source: 'ipc-total-copper',
   };
 }
 

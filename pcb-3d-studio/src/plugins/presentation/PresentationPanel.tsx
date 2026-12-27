@@ -21,7 +21,7 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
-import { downloadBlobFile } from '../../utils/exportPipeline';
+import { downloadBlobFile, downloadTextFile } from '../../utils/exportPipeline';
 import { captureBoardViews, rasterizeDeckSvgs, svgDataUrl } from './capture';
 import { buildPresentationData, type PresentationInput } from './data';
 import { AUDIENCE_PRESETS, buildDeck } from './deck';
@@ -140,9 +140,6 @@ function loadPersisted(boardKey: string, boardName: string): PersistedOptions {
   }
 }
 
-function downloadBlob(blob: Blob, filename: string): void {
-  downloadBlobFile(blob, filename);
-}
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -594,23 +591,28 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
           setBusy(`Rendering ${spec.label}…`);
           await tick();
         }
-        let blob: Blob;
         const isRedacted = Object.values(current.redaction).some(Boolean);
+        const policy = { redacted: isRedacted, classification: current.classification };
+        const filename = presentationFileName(current, spec.ext);
         switch (kind) {
-          case 'pptx':
-            blob = new Blob([deckToPptx(renderDeck).slice()], { type: spec.mime });
+          case 'pptx': {
+            const bytes = deckToPptx(renderDeck).slice();
+            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pptx', rawBytes: bytes });
             break;
-          case 'pdf':
-            blob = new Blob([deckToPdf(renderDeck).slice()], { type: spec.mime });
+          }
+          case 'pdf': {
+            const bytes = deckToPdf(renderDeck).slice();
+            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pdf', rawBytes: bytes });
             break;
+          }
           case 'html':
-            blob = new Blob([deckToHtml(current)], { type: spec.mime });
+            downloadTextFile(deckToHtml(current), filename, spec.mime, { policy, format: 'html' });
             break;
           case 'md':
-            blob = new Blob([deckToMarkdown(current)], { type: spec.mime });
+            downloadTextFile(deckToMarkdown(current), filename, spec.mime, { policy, format: 'md' });
             break;
           case 'json':
-            blob = new Blob([
+            downloadTextFile(
               deckAppendixJson(
                 current,
                 isRedacted
@@ -628,14 +630,15 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
                       }
                     : undefined,
               ),
-            ], { type: spec.mime });
+              filename,
+              spec.mime,
+              { policy, format: 'json' },
+            );
             break;
           case 'csv':
-            blob = new Blob([deckTablesCsv(current)], { type: spec.mime });
+            downloadTextFile(deckTablesCsv(current), filename, spec.mime, { policy, format: 'csv' });
             break;
         }
-        const filename = presentationFileName(current, spec.ext);
-        downloadBlob(blob, filename);
         onToast?.(`Exported ${filename} (${current.slides.length} slides).`);
       } catch (err) {
         onToast?.(`${spec.label} export failed: ${err instanceof Error ? err.message : String(err)}`);
