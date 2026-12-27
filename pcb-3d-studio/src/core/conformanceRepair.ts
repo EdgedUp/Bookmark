@@ -96,6 +96,7 @@ function coreApply(xml: string, order: RepairTransformId[]): { xml: string; appl
     const result = normalizeIpc2581Compatibility(current, {
       pinRefCase: selected.has('pinref-case'),
       ordinalPins: selected.has('ordinal-pins'),
+      drillPads: false,
     });
     if (result.changed) {
       current = result.xml;

@@ -985,20 +985,109 @@ export function evaluateReworkCompliance(
 
 const STORAGE_PREFIX = 'dla-pcb3d-rework-v1::';
 
+const VALID_KINDS = new Set<ReworkKind>(['white-wire', 'deadbug', 'wire-and-deadbug', 'remove-component']);
+const VALID_SIDES = new Set<ReworkSide>(['TOP', 'BOT']);
+
+function isFinitePoint2D(v: unknown): v is ReworkPoint2D {
+  if (!v || typeof v !== 'object') return false;
+  const p = v as Record<string, unknown>;
+  return typeof p.xMm === 'number' && Number.isFinite(p.xMm) && typeof p.yMm === 'number' && Number.isFinite(p.yMm);
+}
+
+/**
+ * Schema-validates an imported JSON payload before it can replace or mutate
+ * rework state. Returns only structurally valid mods plus rejection details.
+ */
+export function validateReworkModsArray(input: unknown): {
+  mods: ReworkMod[];
+  rejected: number;
+  errors: string[];
+} {
+  if (!Array.isArray(input)) {
+    return { mods: [], rejected: 1, errors: ['Expected a JSON array of rework modifications'] };
+  }
+  const mods: ReworkMod[] = [];
+  const errors: string[] = [];
+  let rejected = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const raw = input[i];
+    if (!raw || typeof raw !== 'object') {
+      rejected += 1;
+      errors.push(`Entry #${i + 1}: expected object`);
+      continue;
+    }
+    const m = raw as Record<string, unknown>;
+    if (typeof m.id !== 'string' || !m.id.trim()) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1}: missing id`);
+      continue;
+    }
+    if (typeof m.label !== 'string' || !m.label.trim()) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.id}): missing label`);
+      continue;
+    }
+    if (!VALID_KINDS.has(m.kind as ReworkKind)) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid kind "${String(m.kind)}"`);
+      continue;
+    }
+    if (!VALID_SIDES.has(m.side as ReworkSide)) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid side "${String(m.side)}"`);
+      continue;
+    }
+    if (!isFinitePoint2D(m.fromPt) || !isFinitePoint2D(m.toPt)) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid fromPt/toPt coordinates`);
+      continue;
+    }
+    if (m.waypoints !== undefined && (!Array.isArray(m.waypoints) || !m.waypoints.every(isFinitePoint2D))) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid waypoints array`);
+      continue;
+    }
+    if (m.customBondPoints !== undefined && (!Array.isArray(m.customBondPoints) || !m.customBondPoints.every(isFinitePoint2D))) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid customBondPoints array`);
+      continue;
+    }
+    if (m.cutPt !== undefined && m.cutPt !== null && !isFinitePoint2D(m.cutPt)) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid cutPt`);
+      continue;
+    }
+    if (m.transitionViaPt !== undefined && m.transitionViaPt !== null && !isFinitePoint2D(m.transitionViaPt)) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid transitionViaPt`);
+      continue;
+    }
+    mods.push(raw as ReworkMod);
+  }
+  return { mods, rejected, errors };
+}
+
+function isPersistableBoardKey(boardKey: string): boolean {
+  const k = (boardKey || '').trim().toLowerCase();
+  return k !== '' && k !== 'default' && k !== 'unknown';
+}
+
 export function loadReworkMods(boardKey: string): ReworkMod[] {
+  if (!isPersistableBoardKey(boardKey)) return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + (boardKey || 'default'));
+    const raw = window.localStorage.getItem(STORAGE_PREFIX + boardKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ReworkMod[]) : [];
+    return validateReworkModsArray(parsed).mods;
   } catch {
     return [];
   }
 }
 
 export function saveReworkMods(boardKey: string, mods: readonly ReworkMod[]): void {
+  if (!isPersistableBoardKey(boardKey)) return;
   try {
-    window.localStorage.setItem(STORAGE_PREFIX + (boardKey || 'default'), JSON.stringify(mods));
+    window.localStorage.setItem(STORAGE_PREFIX + boardKey, JSON.stringify(mods));
   } catch {
     /* file:// or quota exceeded — best-effort persistence */
   }

@@ -63,11 +63,28 @@ export function ReworkRoutePreview({
 }: ReworkRoutePreviewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [drag, setDrag] = useState<DragTarget>(null);
+  const [dragPreviewPt, setDragPreviewPt] = useState<ReworkPoint2D | null>(null);
   const [zoomMode, setZoomMode] = useState<'wire' | 'board'>('wire');
   const [showGrid, setShowGrid] = useState(true);
   const [snapStepMm, setSnapStepMm] = useState<0 | 0.5 | 1>(0);
 
-  const activeMod = mods.find((m) => m.id === activeModId) ?? null;
+  const rawActiveMod = mods.find((m) => m.id === activeModId) ?? null;
+  const activeMod = useMemo(() => {
+    if (!rawActiveMod || !drag || !dragPreviewPt) return rawActiveMod;
+    if (drag.kind === 'wp') {
+      const next = [...rawActiveMod.waypoints];
+      next[drag.index] = dragPreviewPt;
+      return { ...rawActiveMod, waypoints: next };
+    }
+    if (drag.kind === 'bond') {
+      const next = [...(rawActiveMod.customBondPoints ?? [])];
+      if (next[drag.index]) next[drag.index] = { ...next[drag.index], ...dragPreviewPt };
+      return { ...rawActiveMod, customBondPoints: next };
+    }
+    if (drag.kind === 'cut') return { ...rawActiveMod, cutPt: dragPreviewPt };
+    if (drag.kind === 'via') return { ...rawActiveMod, transitionViaPt: dragPreviewPt };
+    return rawActiveMod;
+  }, [rawActiveMod, drag, dragPreviewPt]);
 
   const bounds = useMemo(() => {
     let minX = Infinity;
@@ -118,8 +135,13 @@ export function ReworkRoutePreview({
     const svg = svgRef.current;
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / rect.width) * W;
-    const sy = ((clientY - rect.top) / rect.height) * H;
+    const uni = Math.min(rect.width / W, rect.height / H) || 1;
+    const drawW = W * uni;
+    const drawH = H * uni;
+    const padL = (rect.width - drawW) / 2;
+    const padT = (rect.height - drawH) / 2;
+    const sx = (clientX - rect.left - padL) / uni;
+    const sy = (clientY - rect.top - padT) / uni;
     let xMm = bounds.minX + (sx - offX) / scale;
     let yMm = bounds.minY + (H - sy - offY) / scale;
     if (snapStepMm > 0) {
@@ -218,13 +240,22 @@ export function ReworkRoutePreview({
             if (!drag) return;
             const pt = clientToMm(e.clientX, e.clientY);
             if (!pt) return;
-            if (drag.kind === 'wp') onMoveWaypoint?.(drag.index, pt);
-            else if (drag.kind === 'bond') onMoveBondPoint?.(drag.index, pt);
-            else if (drag.kind === 'cut') onMoveCutPt?.(pt);
-            else if (drag.kind === 'via') onMoveViaPt?.(pt);
+            setDragPreviewPt(pt);
           }}
-          onPointerUp={() => setDrag(null)}
-          onPointerCancel={() => setDrag(null)}
+          onPointerUp={() => {
+            if (drag && dragPreviewPt) {
+              if (drag.kind === 'wp') onMoveWaypoint?.(drag.index, dragPreviewPt);
+              else if (drag.kind === 'bond') onMoveBondPoint?.(drag.index, dragPreviewPt);
+              else if (drag.kind === 'cut') onMoveCutPt?.(dragPreviewPt);
+              else if (drag.kind === 'via') onMoveViaPt?.(dragPreviewPt);
+            }
+            setDrag(null);
+            setDragPreviewPt(null);
+          }}
+          onPointerCancel={() => {
+            setDrag(null);
+            setDragPreviewPt(null);
+          }}
           onClick={(e) => {
             if (drag !== null || !onAddWaypoint || !activeModId) return;
             const pt = clientToMm(e.clientX, e.clientY);
@@ -285,8 +316,9 @@ export function ReworkRoutePreview({
             );
           })}
 
-          {mods.filter((m) => m.visible && isModPlaced(m)).map((mod) => {
-            const isActive = mod.id === activeModId;
+          {mods.filter((m) => m.visible && isModPlaced(m)).map((rawMod) => {
+            const isActive = rawMod.id === activeModId;
+            const mod = isActive && activeMod ? activeMod : rawMod;
             if (mod.kind === 'remove-component') {
               const p = toSvg(mod.fromPt.xMm, mod.fromPt.yMm);
               return (

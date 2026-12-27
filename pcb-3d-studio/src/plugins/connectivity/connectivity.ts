@@ -360,12 +360,16 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
 /* ------------------------------------------------------------ classification */
 
 const GROUND_RE = /^(gnd|agnd|dgnd|pgnd|sgnd|vss|vssa|vssd|earth|chassis|shield|gnd[_-]?\d*|.*[_-]gnd)$/i;
-const POWER_RE = /^(vcc|vdd|vdda|vddd|vbat|vbus|vin|vout|vref|vcore|vpll|vccint|vccaux|vddio|vccio|pwr|power|\+?\d+v\d*|\+?\d+\.\d+v|[-+]?\d+v|v\d+v\d*|.*[_-](vcc|vdd|pwr))$/i;
+const POWER_RE = /^(?:(?:vcc|vdd|avdd|dvdd|pvdd|iovdd|vddio|vbat|vbus|vin|vout|vref|vcore|vpll|vccint|vccaux|vccio|vaux|vsys|pwr|power)(?:[_-]?\d+(?:\.\d+)?v\d*|[_-][a-z0-9]*\d+v\d*)?|[pn]?[+-]?\d+(?:\.\d+)?v\d*(?:[_-][a-z0-9]+)*|v\d+v\d*|.*[_-](?:vcc|vdd|avdd|dvdd|pwr))$/i;
 const CLOCK_RE = /(^|[_-])(clk|clock|xtal|osc|mclk|sclk|bclk|lrclk|pclk|hse|lse)([_-]|\d|$)/i;
 const RESET_RE = /(^|[_-])(rst|reset|nrst|por|mclr|init)([_-]|\d|$)/i;
 const CONTROL_RE = /(^|[_-])(en|enable|cs|ss|mosi|miso|sck|scl|sda|int|irq|gpio|ce|oe|we|rd|wr|ale|hold|wp|boot|mode|sel|addr|ctrl|ctl)([_-]|\d|$)/i;
 const TEST_RE = /(^|[_-])(tp|test|jtag|swd|swdio|swclk|tdi|tdo|tck|tms|trst|debug|dbg)([_-]|\d|$)/i;
-const NC_RE = /^(\$none\$?|none|no[_-]?net|unused|nc|n\/c|no[_-]?connect|unconnected|nc\d+|.*[_-]nc\d*)$/i;
+const EXPLICIT_NC_RE = /^(\$none\$?|none|no[_-]?net|unused|nc|n\/c|no[_-]?connect|unconnected|nc\d+)$/i;
+const SUFFIX_NC_RE = /.*[_-]nc\d*$/i;
+const RELAY_NC_RE = /(?:relay|sw|switch|contact|rly)[_-]nc\d*$/i;
+const isNoConnectNetName = (name: string): boolean =>
+  EXPLICIT_NC_RE.test(name) || (SUFFIX_NC_RE.test(name) && !RELAY_NC_RE.test(name));
 
 export function classifyNetName(name: string): { classes: NetClass[]; evidence: Evidence[] } {
   const classes: NetClass[] = [];
@@ -376,7 +380,8 @@ export function classifyNetName(name: string): { classes: NetClass[]; evidence: 
   };
   const n = name.trim();
   if (!n) return { classes: ['unknown'], evidence: [{ kind: 'name', label: 'empty net name', confidence: 'unknown' }] };
-  if (NC_RE.test(n)) add('no-connect', `name "${n}" matches no-connect convention`, 'proven');
+  if (EXPLICIT_NC_RE.test(n)) add('no-connect', `name "${n}" matches explicit no-connect convention`, 'proven');
+  else if (SUFFIX_NC_RE.test(n) && !RELAY_NC_RE.test(n)) add('no-connect', `name "${n}" ends with _NC (verify not a normally-closed contact)`, 'heuristic');
   if (GROUND_RE.test(n)) add('ground', `name "${n}" matches ground convention`);
   else if (POWER_RE.test(n)) add('power', `name "${n}" matches power-rail convention`);
   if (CLOCK_RE.test(n)) add('clock', `name "${n}" contains clock token`);
@@ -879,7 +884,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     addPin({
       id: p.id, key: `${p.refDes}.${p.number}`, refDes: p.refDes, number: p.number,
       name: p.name, componentId: comp.id, netId: net?.id ?? null, netName: net?.name ?? null,
-      isNoConnect: !net || NC_RE.test(net.name), padLayers: [], positionMm: null, sources: ['pins'],
+      isNoConnect: !net || isNoConnectNetName(net.name), padLayers: [], positionMm: null, sources: ['pins'],
     });
   }
   const addDerivedPin = (refDes: string, number: string, netName: string, source: string) => {
@@ -888,7 +893,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     const existing = (pinByKey.get(key) ?? []).find((p) => p.netId === net.id || p.netId === null);
     if (existing) {
       if (!existing.sources.includes(source)) existing.sources.push(source);
-      if (existing.netId === null) { existing.netId = net.id; existing.netName = net.name; existing.isNoConnect = NC_RE.test(net.name); }
+      if (existing.netId === null) { existing.netId = net.id; existing.netName = net.name; existing.isNoConnect = isNoConnectNetName(net.name); }
       return;
     }
     const comp = ensureComponent(refDes, {}, source);
@@ -896,7 +901,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     const pinId = pinById.has(`pin/${key}`) ? `pin/${key}@${netName}` : `pin/${key}`;
     addPin({
       id: pinId, key, refDes, number, name: '', componentId: comp.id,
-      netId: net.id, netName: net.name, isNoConnect: NC_RE.test(net.name),
+      netId: net.id, netName: net.name, isNoConnect: isNoConnectNetName(net.name),
       padLayers: [], positionMm: null, sources: [source],
     });
   };

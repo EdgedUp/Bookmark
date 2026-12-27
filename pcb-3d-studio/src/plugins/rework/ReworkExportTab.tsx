@@ -8,6 +8,7 @@ import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exp
 import {
   exportReworkCsv,
   exportReworkMarkdown,
+  validateReworkModsArray,
   type ReworkMod,
 } from './reworkData';
 import {
@@ -57,10 +58,18 @@ export function ReworkExportTab({
   const importJsonText = (txt: string) => {
     try {
       const parsed = JSON.parse(txt);
-      if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
-      onChangeMods(parsed as ReworkMod[]);
-      onSelectActiveMod(parsed[0]?.id ?? null);
-      onToast?.(`Imported ${parsed.length} rework modification(s)`);
+      const { mods: valid, rejected, errors } = validateReworkModsArray(parsed);
+      if (valid.length === 0) {
+        onToast?.(errors[0] ? `Import rejected: ${errors[0]}` : 'Invalid rework JSON file (no valid modifications)');
+        return;
+      }
+      onChangeMods(valid);
+      onSelectActiveMod(valid[0]?.id ?? null);
+      if (rejected > 0) {
+        onToast?.(`Imported ${valid.length} mod(s); skipped ${rejected} invalid entry(ies) (${errors[0]})`);
+      } else {
+        onToast?.(`Imported ${valid.length} rework modification(s)`);
+      }
     } catch {
       onToast?.('Invalid rework JSON file');
     }

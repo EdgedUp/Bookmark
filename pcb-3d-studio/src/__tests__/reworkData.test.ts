@@ -430,4 +430,84 @@ describe('reworkRouting', () => {
     expect(best?.name).toBe('V_CLEAR');
     expect(best?.clearsWire).toBe(true);
   });
+
+  it('enforces audit safety fixes: via net/plating ranking, DNP parallel caveat, lifted-lead isolation, and import validation', async () => {
+    const { validateReworkModsArray, loadReworkMods, saveReworkMods } = await import('../plugins/rework/reworkData');
+    const { buildContinuityMatrix, checkRouteObstacles, findNearestClearVia, generateTechnicianSteps } = await import('../plugins/rework/reworkRouting');
+    const { classifyNetName } = await import('../plugins/connectivity/connectivity');
+    const { classifyPowerComponentRole } = await import('../plugins/connectivity/powerTree');
+    const { normalizeIpc2581Compatibility } = await import('../core/ipc2581Compatibility');
+
+    // 1. Via picker ranks safe (NPTH or matching net) ahead of conflicting live-net via even when farther
+    const viaCandidates = [
+      { name: 'V_OTHER_NET', x: 20.5, y: 10, diameterMm: 1.0, netName: '5V_MAIN', platingStatus: 'VIA' },
+      { name: 'V_SAFE_NPTH', x: 24, y: 10, diameterMm: 1.0, netName: '', platingStatus: 'NONPLATED' },
+    ];
+    const safest = findNearestClearVia({ xMm: 20, yMm: 10 }, viaCandidates, 0.56, 0.15, '3V3_ENET');
+    expect(safest?.name).toBe('V_SAFE_NPTH');
+    expect(safest?.safetyStatus).toBe('safe');
+
+    // 2. Exact Liang-Barsky obstacle check catches a thin obstacle that sparse sampling could step over
+    const thinObs = [{
+      id: 'c-thin',
+      kind: 'component' as const,
+      label: 'R_THIN',
+      side: 'TOP' as const,
+      minXMm: 49.95,
+      minYMm: -5,
+      maxXMm: 50.05,
+      maxYMm: 5,
+    }];
+    const hits = checkRouteObstacles([{ xMm: 0, yMm: 0 }, { xMm: 100, yMm: 0 }], thinObs, 'TOP');
+    expect(hits.length).toBe(1);
+    expect(hits[0].obstacle.id).toBe('c-thin');
+
+    // 3. Through-board traveler steps include feed-through + opposite-side inspection
+    const thruMod = createDefaultReworkMod(2, 'white-wire');
+    thruMod.fromPt = { xMm: 10, yMm: 10 };
+    thruMod.toPt = { xMm: 25, yMm: 10 };
+    thruMod.side = 'TOP';
+    thruMod.toSide = 'BOT';
+    thruMod.fromTerminationMode = 'lifted-lead';
+    thruMod.fromTarget = 'U1.4';
+    thruMod.toTarget = 'R2.1';
+    thruMod.fromNetName = 'SIG_A';
+    thruMod.toNetName = 'SIG_B';
+    const steps = generateTechnicianSteps(thruMod);
+    expect(steps.some((s) => /Feed Through/i.test(s.phase))).toBe(true);
+    expect(steps.some((s) => /BOTH TOP and BOT/i.test(s.instruction))).toBe(true);
+
+    // 4. DMM matrix includes lifted-lead isolation check + DNP parallel-path caveat
+    const dnpMod = createDefaultReworkMod(3, 'remove-component');
+    dnpMod.fromPt = { xMm: 5, yMm: 5 };
+    dnpMod.toPt = { xMm: 5, yMm: 5 };
+    dnpMod.fromTarget = 'R9.1';
+    dnpMod.fromNetName = 'NET_X';
+    const dmm = buildContinuityMatrix([thruMod, dnpMod]);
+    expect(dmm.some((r) => r.checkType === 'Isolation' && /lifted lead/i.test(r.probeA))).toBe(true);
+    expect(dmm.some((r) => r.expected.includes('parallel paths'))).toBe(true);
+
+    // 5. Schema-validated imports reject malformed entries
+    const validated = validateReworkModsArray([thruMod, { bad: true }, { id: 'x', label: 'L', kind: 'nope', side: 'TOP', fromPt: { xMm: 0, yMm: 0 }, toPt: { xMm: 1, yMm: 1 } }]);
+    expect(validated.mods).toHaveLength(1);
+    expect(validated.rejected).toBe(2);
+
+    // 6. Hashless keys refused by loadReworkMods / saveReworkMods
+    saveReworkMods('default', [thruMod]);
+    expect(loadReworkMods('default')).toEqual([]);
+    expect(loadReworkMods('unknown')).toEqual([]);
+
+    // 7. Classification fixes: LED1/FID1 no longer misclassified; VCC_3V3/AVDD_1V8 are power; RELAY_NC is not proven NC
+    expect(classifyPowerComponentRole({ refDes: 'LED1', pinIds: ['1', '2'] })).toBe('other');
+    expect(classifyPowerComponentRole({ refDes: 'FID1', pinIds: ['1'] })).toBe('other');
+    expect(classifyPowerComponentRole({ refDes: 'L1', pinIds: ['1', '2'] })).toBe('inductor/choke');
+    expect(classifyNetName('VCC_3V3').classes).toContain('power');
+    expect(classifyNetName('AVDD_1V8').classes).toContain('power');
+    expect(classifyNetName('RELAY_NC').classes).not.toContain('no-connect');
+
+    // 8. Non-self-closing <pinref>...</pinref> renames both open and close tags cleanly
+    const compat = normalizeIpc2581Compatibility('<Net name="A"><pinref Pin="1" ComponentRef="R1"></pinref></Net>', { drillPads: false });
+    expect(compat.xml).toContain('<PinRef pin="1" componentRef="R1"></PinRef>');
+    expect(compat.xml).not.toContain('</pinref>');
+  });
 });

@@ -436,8 +436,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (847 lines)
 - L135:detectVendorProfile, L211:analyzeIpc2581Conformance, L840:applyConformanceRepairs
-### pcb-3d-studio/src/core/conformanceRepair.ts (298 lines)
-- L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L129:applyConformanceRepairsWithAnalyzer, L200:conformanceExportFileNames, L214:serializeConformanceAudit
+### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
+- L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
 - L23:REPAIR_TRANSFORMS, L158:hashConformanceText, L169:redactSnippet, L177:redactDetail
 ### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
@@ -445,9 +445,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L785:buildConversionDiagnosticBundle, L869:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (454 lines)
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (465 lines)
 - L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1028 lines)
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1039 lines)
 - L193:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
 - L134:parseIpc2581Stackup
@@ -512,10 +512,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2062 lines)
-- L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L795:buildConnectivity, L1147:articulationPoints, L1323:findShortCandidates, L1377:groundReturnDistances
-- L1633:buildPowerTreeFromRail, L1831:buildAllPowerTrees, L1898:filterNets, L1921:neighborhood, L1964:commonNets, L1976:netsOnLayer, L1980:allLayers
-- L1987:layoutNeighborhood, L2055:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2067 lines)
+- L239:parseIpcConnectivityXml, L374:classifyNetName, L395:inferComponentKind, L800:buildConnectivity, L1152:articulationPoints, L1328:findShortCandidates, L1382:groundReturnDistances
+- L1638:buildPowerTreeFromRail, L1836:buildAllPowerTrees, L1903:filterNets, L1926:neighborhood, L1969:commonNets, L1981:netsOnLayer, L1985:allLayers
+- L1992:layoutNeighborhood, L2060:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (872 lines)
@@ -629,9 +629,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L82:inferLayerFunction, L130:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (880 lines)
 - L25:AUDIENCE_PRESETS, L847:buildDeck
-### pcb-3d-studio/src/plugins/presentation/exporters.ts (1364 lines)
-- L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1076:deckToHtml, L1255:deckToMarkdown, L1292:deckAppendixJson, L1332:deckTablesCsv
-- L1352:presentationFileName
+### pcb-3d-studio/src/plugins/presentation/exporters.ts (1386 lines)
+- L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1095:deckToHtml, L1274:deckToMarkdown, L1311:deckAppendixJson, L1354:deckTablesCsv
+- L1374:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1055 lines)
@@ -660,31 +660,31 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L18:escapeHtml, L25:escapeReviewCsvCell, L38:reviewReportFileName, L67:buildFindingsCsv, L87:buildEcoCsv, L104:buildMarkdownReport, L270:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (959 lines)
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (966 lines)
 - L609:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (1176 lines)
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (1265 lines)
 - L21:TERMINATION_MODES, L78:AEROSPACE_WIRES, L241:COMMON_PASSIVE_VALUES, L254:REWORK_PACKAGES, L258:ADHESIVE_SPECS, L266:WIRE_COLORS, L276:IPC_REWORK_GUIDELINES
 - L401:isChipPassivePackage, L426:resolveWireSpec, L472:buildReworkRoute, L585:buildReworkFilletedCenterline, L657:computeEffectiveBendRadii, L669:autoFixModBendRadius, L688:evaluateReworkCompliance
-- L988:loadReworkMods, L999:saveReworkMods, L1007:exportReworkMarkdown, L1059:exportReworkCsv, L1098:isModPlaced, L1109:isExactPadOrViaTarget, L1126:formatReworkTarget
-- L1139:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (362 lines)
-- L36:ReworkExportTab
+- L1001:validateReworkModsArray, L1075:loadReworkMods, L1087:saveReworkMods, L1096:exportReworkMarkdown, L1148:exportReworkCsv, L1187:isModPlaced, L1198:isExactPadOrViaTarget
+- L1215:formatReworkTarget, L1228:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (371 lines)
+- L37:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1342 lines)
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1359 lines)
 - L87:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (573 lines)
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (605 lines)
 - L51:ReworkRoutePreview
-### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1356 lines)
-- L27:REWORK_STATUSES, L42:generateTechnicianSteps, L188:recommendWireSpec, L273:checkRouteObstacles, L353:autoRouteAvoidingObstacles, L532:computeRouteCorners, L553:buildFilletedSvgPath
-- L596:checkNetBridgeWarning, L640:summarizeReworkCutList, L678:duplicateReworkMod, L703:computeAutoClearLiftMm, L731:buildContinuityMatrix, L793:buildRouteSvgMarkup, L986:exportReworkHtml
-- L1104:exportReworkMarkdownWithSteps, L1167:computeWireStackOffsets, L1225:exportReworkEcoSummary, L1278:analyzeAffectedNets, L1324:findNearestClearVia
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1443 lines)
+- L27:REWORK_STATUSES, L42:generateTechnicianSteps, L201:recommendWireSpec, L296:checkRouteObstacles, L376:autoRouteAvoidingObstacles, L555:computeRouteCorners, L576:buildFilletedSvgPath
+- L619:checkNetBridgeWarning, L663:summarizeReworkCutList, L701:duplicateReworkMod, L726:computeAutoClearLiftMm, L754:buildContinuityMatrix, L836:buildRouteSvgMarkup, L1029:exportReworkHtml
+- L1147:exportReworkMarkdownWithSteps, L1210:computeWireStackOffsets, L1268:exportReworkEcoSummary, L1321:analyzeAffectedNets, L1371:findNearestClearVia
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
@@ -1352,16 +1352,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L312: stackup svg is to-scale labelled and contains every layer name
 - L321: Altium layer classification (visual QA regression)
 - L322: name signals win over generic SIGNAL exporter hints
-### pcb-3d-studio/src/__tests__/presentationExporters.test.ts (278 lines, 9 cases)
+### pcb-3d-studio/src/__tests__/presentationExporters.test.ts (298 lines, 10 cases)
 - L103: presentation exporters
 - L104: builds a valid deterministic PPTX with slides, notes, media and escaped XML
 - L154: builds a multi-page PDF with correct xref, JPEG embed and escaped strings
 - L180: builds a self-contained HTML deck with nav, notes toggle and no external refs
 - L205: sanitizes hostile SVG
-- L214: renders Markdown, appendix JSON and tables CSV
-- L243: sanitizes dated filenames
-- L251: overflows gracefully: long tables and bullet lists truncate with a marker
-- L270: handles an empty deck without crashing
+- L217: fails closed in deckAppendixJson when redaction is enabled
+- L230: renders Markdown, appendix JSON and tables CSV
+- L263: sanitizes dated filenames
+- L271: overflows gracefully: long tables and bullet lists truncate with a marker
+- L290: handles an empty deck without crashing
 ### pcb-3d-studio/src/__tests__/proceduralPackages.test.ts (410 lines, 23 cases)
 - L27: proceduralPackages
 - L28: classifies common IPC-2581 package families accurately
@@ -1436,7 +1437,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
-### pcb-3d-studio/src/__tests__/reworkData.test.ts (434 lines, 17 cases)
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (514 lines, 18 cases)
 - L20: reworkData
 - L21: ships an aerospace wire gauge database and supports manual override
 - L45: routes orthogonal wires, calculates bond points, and checks sharp bends
@@ -1454,6 +1455,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L281: builds deterministic shared centerline for 2D/3D parity and auto-stacks cross…
 - L307: computes effective bend radii, auto-fixes tight corners, estimates parasitics…
 - L364: flags lifted leads on chip passives, resets lifted leads on duplicate, checks…
+- L434: enforces audit safety fixes: via net/plating ranking, DNP parallel caveat, li…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

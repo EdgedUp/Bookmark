@@ -706,6 +706,13 @@ export function Rework3DOverlay({
       lastHoverTs = now;
       const root = rootGroupRef.current;
       const container = containerRef.current;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('[data-camera-nav-ignore], aside, [role="dialog"], [role="menu"]')
+      ) {
+        setHoverTip((prev) => (prev ? null : prev));
+        return;
+      }
       if (!cam || !root || !container || !toNdc(e.clientX, e.clientY)) {
         setHoverTip((prev) => (prev ? null : prev));
         return;

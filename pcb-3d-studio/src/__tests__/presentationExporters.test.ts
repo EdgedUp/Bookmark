@@ -208,11 +208,31 @@ describe('presentation exporters', () => {
     expect(out).not.toContain('javascript:');
     expect(out).not.toContain('onclick');
     expect(out).not.toContain('foreignObject');
+    const entityBypass = sanitizeSvg('<svg><a href="java&Tab;script&colon;alert(1)"><rect/></a></svg>');
+    expect(entityBypass).not.toMatch(/javascript/i);
+    expect(entityBypass).not.toContain('href=');
     expect(sanitizeSvg('<p>no svg</p>')).toBe('');
+  });
+
+  it('fails closed in deckAppendixJson when redaction is enabled', () => {
+    const deck = {
+      ...fixtureDeck(),
+      redaction: { boardName: false, netNames: true, partNumbers: true, refDes: false },
+    };
+    const parsed = JSON.parse(deckAppendixJson(deck, { secretNet: 'KEY_NET' })) as {
+      data: unknown;
+      redactionNote?: string;
+    };
+    expect(parsed.data).toBeNull();
+    expect(parsed.redactionNote).toMatch(/redaction/i);
   });
 
   it('renders Markdown, appendix JSON and tables CSV', () => {
     const deck = fixtureDeck();
+    const unredactedDeck = {
+      ...deck,
+      redaction: { boardName: false, netNames: false, partNumbers: false, refDes: false },
+    };
     const md = deckToMarkdown(deck);
     expect(md).toContain('# Widget <Controller> & "Friends"');
     expect(md).toContain('| Layers | **12** |');
@@ -222,7 +242,7 @@ describe('presentation exporters', () => {
     expect(md).toContain('Presenter notes');
     expect(md).toContain('| Thickness | measured | 95% | stackup |');
 
-    const json = JSON.parse(deckAppendixJson(deck, { layers: 12 })) as {
+    const json = JSON.parse(deckAppendixJson(unredactedDeck, { layers: 12 })) as {
       deck: { slides: Array<{ elements: unknown[] }>; imageKeys: Array<{ key: string }> };
       data: { layers: number };
     };

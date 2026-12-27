@@ -163,6 +163,16 @@ export function ReworkPanel({
   undoRef.current = handleUndo;
   redoRef.current = handleRedo;
 
+  // Board-generation reset (#2): never let Board A's undo stack survive a switch to Board B
+  useEffect(() => {
+    pastRef.current = [];
+    futureRef.current = [];
+    setUndoBanner(null);
+    setSearchQuery({ from: '', to: '' });
+    setViaFilter('');
+    setHistoryTick((t) => t + 1);
+  }, [boardName]);
+
   const modsRef = useRef(mods);
   const activeIdRef = useRef(activeModId);
   const focusRef = useRef(onFocusElement);
@@ -1034,10 +1044,17 @@ export function ReworkPanel({
                                   data-testid="rework-nearest-via-btn"
                                   className={`${btnCls} shrink-0 border-violet-700/60 bg-violet-950/60 text-violet-200`}
                                   onClick={() => {
-                                    const best = findNearestClearVia(compliance.route.midpoint, allHoles, compliance.wire.odMm);
+                                    const best = findNearestClearVia(
+                                      compliance.route.midpoint,
+                                      allHoles,
+                                      compliance.wire.odMm,
+                                      0.15,
+                                      fromNetName,
+                                    );
                                     if (!best) return;
                                     updateActive({ transitionViaPt: { xMm: best.xMm, yMm: best.yMm } });
-                                    onToast?.(`Snapped to nearest ${best.clearsWire ? 'clear ' : ''}via ${best.name} (Ø${best.diameterMm.toFixed(2)}mm, ${best.distanceMm.toFixed(1)}mm away).`);
+                                    const prefix = best.safetyStatus === 'safe' ? '✓' : best.safetyStatus === 'unsafe' ? '⚠' : '?';
+                                    onToast?.(`${prefix} ${best.name} (Ø${best.diameterMm.toFixed(2)}mm, ${best.distanceMm.toFixed(1)}mm away)${best.warning ? ` — ${best.warning}` : ''}`);
                                   }}
                                 >
                                   Nearest Clear Via

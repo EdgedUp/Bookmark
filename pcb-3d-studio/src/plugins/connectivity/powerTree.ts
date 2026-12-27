@@ -59,13 +59,13 @@ export interface PowerTreeOptions {
 
 export function classifyPowerComponentRole(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): PowerComponentRole {
   const ref = comp.refDes.trim().toUpperCase();
-  if (/^(?:L|FB|FL)\d*/.test(ref)) return 'inductor/choke';
-  if (/^(?:F|FU|PTC|RT)\d*/.test(ref)) return 'fuse/protection';
-  if (/^(?:D|CR|VR)\d*/.test(ref)) return 'diode/rectifier';
-  if (/^(?:Q|M|FET)\d*/.test(ref)) return 'transistor/switch';
-  if (/^(?:R|RN)\d*/.test(ref) && comp.pinIds.length <= 8) return 'series-resistor';
-  if (/^(?:SW|S|K)\d*/.test(ref)) return 'switch/relay';
-  if (/^(?:U|IC|REG|PS)\d*/.test(ref) && comp.pinIds.length <= 20) return 'regulator/opamp';
+  if (/^(?:L|FB|FL)(?:\d|$)/.test(ref)) return 'inductor/choke';
+  if (/^(?:F|FU|PTC|RT)(?:\d|$)/.test(ref)) return 'fuse/protection';
+  if (/^(?:D|CR|VR)(?:\d|$)/.test(ref)) return 'diode/rectifier';
+  if (/^(?:Q|M|FET)(?:\d|$)/.test(ref)) return 'transistor/switch';
+  if (/^(?:R|RN)(?:\d|$)/.test(ref) && comp.pinIds.length <= 8) return 'series-resistor';
+  if (/^(?:SW|S|K)(?:\d|$)/.test(ref)) return 'switch/relay';
+  if (/^(?:U|IC|REG|PS)(?:\d|$)/.test(ref) && comp.pinIds.length <= 20) return 'regulator/opamp';
   return 'other';
 }
 

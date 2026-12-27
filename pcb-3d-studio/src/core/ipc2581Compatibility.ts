@@ -122,7 +122,7 @@ function replaceAttrValuePreservingLength(tagText: string, attr: Attr, value: st
  * The scan is a single linear pass collecting only Package/Pin/Component/
  * PinRef tags. Documents needing no change are returned as-is.
  */
-export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins?: boolean }
+export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins?: boolean; drillPads?: boolean }
 
 function unitMm(u: string | undefined, fallback: number): number {
   const upper = (u || '').trim().toUpperCase();
@@ -278,7 +278,9 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
 }
 
 export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581CompatibilityOptions = {}): Ipc2581CompatibilityResult {
-  const drill = transformDrillPadsToHoles(inputXml);
+  const drill = options.drillPads === false
+    ? { xml: inputXml, count: 0, plated: 0, nonPlated: 0 }
+    : transformDrillPadsToHoles(inputXml);
   const xml = drill.xml;
   const unchanged: Ipc2581CompatibilityResult = {
     xml,
@@ -325,7 +327,16 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
       }
       continue;
     }
-    if (isClose) continue;
+    if (isClose) {
+      if (lowerName === 'pinref' && rawName !== 'PinRef' && options.pinRefCase !== false) {
+        edits.push({
+          start: tagStart,
+          end: tagStart + tagText.length,
+          text: `</PinRef${tagText.slice(2 + rawName.length)}`,
+        });
+      }
+      continue;
+    }
 
     if (lowerName === 'pin') {
       if (currentPackage && rawName === 'Pin') {

@@ -147,11 +147,24 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
       instruction: `Apply ${evalRes.route.bondPoints.length} bond dot(s) of ${adhesive?.label ?? mod.adhesiveId} (≤ ${evalRes.wire.maxBondSpacingMm} mm spacing). Cure: ${adhesive?.cure ?? 'per datasheet'}.`,
       standard: 'IPC-7711/7721 2.1.1',
     });
+    if (mod.toSide && mod.toSide !== mod.side) {
+      const vpTxt = mod.transitionViaPt
+        ? `(${mod.transitionViaPt.xMm.toFixed(2)}, ${mod.transitionViaPt.yMm.toFixed(2)} mm)`
+        : 'designated feedthrough hole';
+      steps.push({
+        num: n++,
+        phase: `Feed Through (${mod.side}→${mod.toSide})`,
+        instruction: `Verify feedthrough hole at ${vpTxt} is non-plated (or isolated/same-net!) before passing wire from ${mod.side} to ${mod.toSide}. Install PTFE chafe sleeve and RTV collars on both board faces.`,
+        standard: 'NASA-STD-8739.4',
+      });
+    }
   }
   steps.push({
     num: n++,
     phase: 'Verify',
-    instruction: 'Clean flux residue, verify continuity (and isolation to adjacent nets/planes), perform 10× visual inspection of joints and staking.',
+    instruction: mod.toSide && mod.toSide !== mod.side
+      ? `Clean flux residue, verify continuity (and isolation to adjacent nets/planes), perform 10× visual inspection of joints, staking, AND chafe sleeve on BOTH ${mod.side} and ${mod.toSide} faces.`
+      : 'Clean flux residue, verify continuity (and isolation to adjacent nets/planes), perform 10× visual inspection of joints and staking.',
     standard: 'IPC-A-610 Class 3',
   });
   steps.push({
@@ -236,22 +249,32 @@ function segmentIntersectsRect(
   b: ReworkPoint2D,
   r: { minX: number; minY: number; maxX: number; maxY: number },
 ): boolean {
-  // Fast bbox reject
-  if (Math.max(a.xMm, b.xMm) < r.minX || Math.min(a.xMm, b.xMm) > r.maxX) return false;
-  if (Math.max(a.yMm, b.yMm) < r.minY || Math.min(a.yMm, b.yMm) > r.maxY) return false;
-  // Endpoint strictly inside
-  const inside = (p: ReworkPoint2D) =>
-    p.xMm > r.minX && p.xMm < r.maxX && p.yMm > r.minY && p.yMm < r.maxY;
-  if (inside(a) || inside(b)) return true;
-  // Sample along segment (fast & robust for axis-aligned + diagonal rework wires)
-  const steps = 16;
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const x = a.xMm + (b.xMm - a.xMm) * t;
-    const y = a.yMm + (b.yMm - a.yMm) * t;
-    if (x > r.minX && x < r.maxX && y > r.minY && y < r.maxY) return true;
+  // Exact Liang-Barsky slab intersection (cannot miss narrow parts or corner-cuts)
+  const dx = b.xMm - a.xMm;
+  const dy = b.yMm - a.yMm;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  if (
+    !clip(-dx, a.xMm - r.minX) ||
+    !clip(dx, r.maxX - a.xMm) ||
+    !clip(-dy, a.yMm - r.minY) ||
+    !clip(dy, r.maxY - a.yMm)
+  ) {
+    return false;
   }
-  return false;
+  return t1 >= t0;
 }
 
 function isPointInsideRect(pt: ReworkPoint2D, r: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): boolean {
@@ -739,8 +762,8 @@ export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityChe
         checkType: 'Isolation',
         probeA: `${fromLbl} pad 1`,
         probeB: `${fromLbl} pad 2`,
-        expected: 'OPEN (> 10 MΩ)',
-        notes: 'Confirm DNP part removed, zero solder bridges',
+        expected: 'Verify OPEN (check parallel paths)',
+        notes: 'Confirm DNP part removed & zero bridges; parallel caps/ICs/planes may read finite Ω',
       });
       continue;
     }
@@ -751,8 +774,28 @@ export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityChe
         checkType: 'Isolation',
         probeA: `Cut side 1 (${fromLbl})`,
         probeB: 'Cut side 2 (orig net)',
+        expected: 'Verify OPEN (> 10 MΩ)',
+        notes: m.cutPt ? `At (${m.cutPt.xMm.toFixed(1)}, ${m.cutPt.yMm.toFixed(1)} mm) — confirm copper trace severed & ≥0.5 mm gap` : 'Verify trace cut cleanly before wiring',
+      });
+    }
+    if (m.fromTerminationMode === 'lifted-lead' || m.fromTerminationMode === 'pad-lead-lifted') {
+      rows.push({
+        modLabel: m.label,
+        checkType: 'Isolation',
+        probeA: `${fromLbl} lifted lead`,
+        probeB: `${fromLbl} vacated pad`,
         expected: 'OPEN (> 10 MΩ)',
-        notes: m.cutPt ? `At (${m.cutPt.xMm.toFixed(1)}, ${m.cutPt.yMm.toFixed(1)} mm), ≥0.5 mm gap` : 'Verify trace cut cleanly before wiring',
+        notes: 'Confirm lifted lead is electrically isolated from vacated pad',
+      });
+    }
+    if (m.toTerminationMode === 'lifted-lead' || m.toTerminationMode === 'pad-lead-lifted') {
+      rows.push({
+        modLabel: m.label,
+        checkType: 'Isolation',
+        probeA: `${toLbl} lifted lead`,
+        probeB: `${toLbl} vacated pad`,
+        expected: 'OPEN (> 10 MΩ)',
+        notes: 'Confirm lifted lead is electrically isolated from vacated pad',
       });
     }
     if (m.kind !== 'deadbug') {
@@ -765,7 +808,7 @@ export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityChe
         expected: m.components.length > 0
           ? `≈ ${m.components.map((c) => c.value).join(' + ')}`
           : `< 1 Ω (typ. ${(rOhm * 1000).toFixed(0)} mΩ)`,
-        notes: `${res.wire.spec}, ${res.route.totalWithSlackMm.toFixed(1)} mm`,
+        notes: `${res.wire.spec}, ${res.route.totalWithSlackMm.toFixed(1)} mm${m.toSide && m.toSide !== m.side ? ` (${m.side}→${m.toSide} via)` : ''}`,
       });
     }
   }
@@ -1315,26 +1358,71 @@ export interface ClearViaCandidate {
   diameterMm: number;
   distanceMm: number;
   clearsWire: boolean;
+  safetyStatus: 'safe' | 'verify' | 'unsafe';
+  warning?: string;
 }
 
 /**
  * Finds the nearest existing PTH/via to a target point (typically the route
- * midpoint), prioritizing holes with diameter ≥ wireOdMm + clearanceMm.
+ * midpoint), prioritizing holes with diameter ≥ wireOdMm + clearanceMm that are
+ * either non-plated (isolated feedthrough) or match the wire's net. Flags
+ * conflicting live nets and NPTH/unknown plating explicitly.
  */
 export function findNearestClearVia(
   targetPt: ReworkPoint2D,
-  holes: ReadonlyArray<{ name?: string; x: number; y: number; diameterMm?: number }>,
+  holes: ReadonlyArray<{
+    name?: string;
+    x: number;
+    y: number;
+    diameterMm?: number;
+    netName?: string | null;
+    plated?: boolean;
+    platingStatus?: string;
+  }>,
   wireOdMm = 0.56,
   clearanceMm = 0.15,
+  preferredNet?: string | null,
 ): ClearViaCandidate | null {
   if (holes.length === 0) return null;
   const minDia = wireOdMm + clearanceMm;
-  let bestClear: ClearViaCandidate | null = null;
+  const normNet = (n?: string | null) => (n ?? '').trim().toLowerCase();
+  const wantNet = normNet(preferredNet);
+
+  let bestSafe: ClearViaCandidate | null = null;
+  let bestVerify: ClearViaCandidate | null = null;
   let bestAny: ClearViaCandidate | null = null;
+
   for (let i = 0; i < holes.length; i++) {
     const h = holes[i];
     const dia = h.diameterMm ?? 0;
     const dist = Math.hypot(h.x - targetPt.xMm, h.y - targetPt.yMm);
+    const holeNet = normNet(h.netName);
+    const isNonPlated =
+      h.plated === false ||
+      /non[-_ ]?plated|npth/i.test(h.platingStatus ?? '');
+    const isPlated = h.plated === true || /^pth$|^plated$/i.test(h.platingStatus ?? '');
+    const sameNet = Boolean(wantNet && holeNet && holeNet === wantNet);
+    const conflictingNet = Boolean(holeNet && (!wantNet || holeNet !== wantNet) && !isNonPlated);
+    const clearsWire = dia >= minDia;
+
+    let safetyStatus: ClearViaCandidate['safetyStatus'] = 'verify';
+    let warning: string | undefined;
+    if (!clearsWire) {
+      safetyStatus = 'unsafe';
+      warning = `Hole Ø${dia.toFixed(2)}mm < wire+clearance ${minDia.toFixed(2)}mm`;
+    } else if (conflictingNet) {
+      safetyStatus = 'unsafe';
+      warning = `Belongs to net "${h.netName}" — feeding through risks a short!`;
+    } else if (isNonPlated || sameNet) {
+      safetyStatus = 'safe';
+    } else if (isPlated && !holeNet) {
+      safetyStatus = 'verify';
+      warning = 'Plated hole with unknown net — verify isolation before feeding through';
+    } else {
+      safetyStatus = 'verify';
+      warning = 'Plating/net unknown — verify on schematic & Gerber before drilling/feeding';
+    }
+
     const cand: ClearViaCandidate = {
       index: i,
       name: h.name || `Hole ${i + 1}`,
@@ -1342,14 +1430,13 @@ export function findNearestClearVia(
       yMm: Number(h.y.toFixed(2)),
       diameterMm: dia,
       distanceMm: Number(dist.toFixed(2)),
-      clearsWire: dia >= minDia,
+      clearsWire,
+      safetyStatus,
+      ...(warning ? { warning } : {}),
     };
-    if (cand.clearsWire && (!bestClear || cand.distanceMm < bestClear.distanceMm)) {
-      bestClear = cand;
-    }
-    if (!bestAny || cand.distanceMm < bestAny.distanceMm) {
-      bestAny = cand;
-    }
+    if (safetyStatus === 'safe' && (!bestSafe || cand.distanceMm < bestSafe.distanceMm)) bestSafe = cand;
+    if (safetyStatus === 'verify' && (!bestVerify || cand.distanceMm < bestVerify.distanceMm)) bestVerify = cand;
+    if (!bestAny || cand.distanceMm < bestAny.distanceMm) bestAny = cand;
   }
-  return bestClear ?? bestAny;
+  return bestSafe ?? bestVerify ?? bestAny;
 }

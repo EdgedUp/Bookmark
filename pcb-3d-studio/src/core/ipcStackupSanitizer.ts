@@ -284,7 +284,7 @@ function materialCategory(hint: string): string {
   return found.length ? [...new Set(found)].join('+') : 'unknown';
 }
 function plausibleOverall(valueMm: number | null): valueMm is number {
-  return valueMm !== null && valueMm >= 0.1 && valueMm <= 12;
+  return valueMm !== null && valueMm >= 0.1 && valueMm <= 25;
 }
 
 function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
@@ -530,7 +530,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     (rawTotalThicknessMm / overallThicknessMm >= 0.5 &&
       rawTotalThicknessMm / overallThicknessMm <= 1.5);
   const healthyThickness =
-    (rawTotalThicknessMm === null || rawTotalThicknessMm <= 12) &&
+    (rawTotalThicknessMm === null || rawTotalThicknessMm <= 25) &&
     (medianCopperMm === null || medianCopperMm <= 0.45) &&
     consistentWithOverall;
 

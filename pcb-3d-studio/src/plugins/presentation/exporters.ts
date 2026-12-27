@@ -1011,11 +1011,30 @@ export function sanitizeSvg(svg: string): string {
   // Remove event handler attributes even after /, ", ', or whitespace.
   s = s.replace(/([\s/"'])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1');
   // Remove dangerous href / xlink:href / formaction / values / to / from URLs (quoted or unquoted, incl. entity-encoded).
-  const decodeMini = (v: string) =>
-    v.replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
-      .replace(/&#(\d+);?/g, (_, d: string) => String.fromCharCode(parseInt(d, 10)))
-      .replace(/[\s\u0000-\u001f]+/g, '')
-      .toLowerCase();
+  const NAMED_ENTITIES: Record<string, string> = {
+    tab: '\t',
+    newline: '\n',
+    nbsp: ' ',
+    colon: ':',
+    sol: '/',
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+  };
+  const decodeMini = (v: string) => {
+    let cur = v;
+    for (let i = 0; i < 4; i++) {
+      const next = cur
+        .replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+        .replace(/&#(\d+);?/g, (_, d: string) => String.fromCharCode(parseInt(d, 10)))
+        .replace(/&([a-z]+);/gi, (m, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? m);
+      if (next === cur) break;
+      cur = next;
+    }
+    return cur.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase();
+  };
   s = s.replace(/([\s/"'])(?:xlink:)?(?:href|src|action|formaction|values|attributeName)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, lead: string, dq?: string, sq?: string, uq?: string) => {
     const val = decodeMini(dq ?? sq ?? uq ?? '');
     if (/^(?:javascript|vbscript|data:text\/html|data:image\/svg\+xml|data:application\/xhtml)/.test(val)) return lead;
@@ -1288,8 +1307,10 @@ function stripElementForJson(el: SlideElement): unknown {
   }
   return el;
 }
-/** Machine-readable appendix: deck structure (images by key/size) + raw data. */
+/** Machine-readable appendix: deck structure (images by key/size) + raw data (omitted when redacted). */
 export function deckAppendixJson(deck: Deck, data?: unknown): string {
+  const r = deck.redaction;
+  const isRedacted = Boolean(r && (r.boardName || r.netNames || r.partNumbers || r.refDes));
   const payload = {
     format: 'pcb-3d-studio-presentation-appendix',
     version: 1,
@@ -1310,7 +1331,8 @@ export function deckAppendixJson(deck: Deck, data?: unknown): string {
         notes: slide.notes, elements: slide.elements.map(stripElementForJson),
       })),
     },
-    data: data ?? null,
+    data: isRedacted ? null : (data ?? null),
+    ...(isRedacted ? { redactionNote: 'Raw data payload omitted because deck redaction is enabled (fail-closed).' } : {}),
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
 }

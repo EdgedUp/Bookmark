@@ -273,15 +273,18 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let curProfilePts: IpcPoint2D[] = [];
 
   let activeLayerFeature: string | null = null;
+  const layerFeatureStack: Array<{ name: string | null; negative: boolean }> = [];
   // Drill layers declare their span once: <Layer name="d_1_28"
   // layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/>
   const drillLayerSpans = new Map<string, { fromLayer: string; toLayer: string }>();
   let currentDrillLayer: string | null = null;
   let activeSetNet = '';
   let activeSetPadUsage = '';
+  const setStack: Array<{ net: string; padUsage: string; negative: boolean }> = [];
   let layerFeatureNegative = false;
   let activeSetNegative = false;
   let featuresNegative = false;
+  const featuresStack: Array<{ offsetX: number; offsetY: number; negative: boolean }> = [];
   const isNegativePolarity = () => layerFeatureNegative || activeSetNegative || featuresNegative;
   let inFeatures = false;
   let featOffsetX = 0;
@@ -628,6 +631,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       padStackHoles = [];
       padStackLayerPads = [];
     } else if (name === 'layerfeature') {
+      layerFeatureStack.push({ name: activeLayerFeature, negative: layerFeatureNegative });
       activeLayerFeature = attrs.layerRef || null;
       activeSetNet = '';
       activeSetPadUsage = '';
@@ -635,10 +639,12 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       activeSetNegative = false;
       featuresNegative = false;
     } else if (name === 'set') {
+      setStack.push({ net: activeSetNet, padUsage: activeSetPadUsage, negative: activeSetNegative });
       activeSetNet = attrs.net ?? '';
       activeSetPadUsage = attrs.padUsage ?? '';
       activeSetNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
     } else if (name === 'features') {
+      featuresStack.push({ offsetX: featOffsetX, offsetY: featOffsetY, negative: featuresNegative });
       inFeatures = true;
       featOffsetX = 0;
       featOffsetY = 0;
@@ -921,25 +927,30 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     } else if (name === 'features') {
       flushTrace();
       flushPolyline();
-      inFeatures = false;
-      featOffsetX = 0;
-      featOffsetY = 0;
-      featuresNegative = false;
+      const prev = featuresStack.pop();
+      inFeatures = featuresStack.length > 0;
+      featOffsetX = prev ? prev.offsetX : 0;
+      featOffsetY = prev ? prev.offsetY : 0;
+      featuresNegative = prev ? prev.negative : false;
     } else if (name === 'set') {
       flushTrace();
       flushPolyline();
-      activeSetNet = '';
-      activeSetPadUsage = '';
-      activeSetNegative = false;
+      const prev = setStack.pop();
+      activeSetNet = prev ? prev.net : '';
+      activeSetPadUsage = prev ? prev.padUsage : '';
+      activeSetNegative = prev ? prev.negative : false;
     } else if (name === 'layerfeature') {
       flushTrace();
       flushPolyline();
-      activeLayerFeature = null;
-      activeSetNet = '';
-      activeSetPadUsage = '';
-      layerFeatureNegative = false;
-      activeSetNegative = false;
-      featuresNegative = false;
+      const prev = layerFeatureStack.pop();
+      activeLayerFeature = prev ? prev.name : null;
+      layerFeatureNegative = prev ? prev.negative : false;
+      if (layerFeatureStack.length === 0) {
+        activeSetNet = '';
+        activeSetPadUsage = '';
+        activeSetNegative = false;
+        featuresNegative = false;
+      }
     }
   };
 
