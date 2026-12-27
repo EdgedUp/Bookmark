@@ -357,11 +357,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   const exportFile = (kind: 'markdown' | 'html' | 'json' | 'findings-csv' | 'eco-csv') => {
     const name = reviewReportFileName(session, kind);
-    if (kind === 'markdown') downloadText(buildMarkdownReport(session, { redact }), name, 'text/markdown;charset=utf-8');
-    else if (kind === 'html') downloadText(buildHtmlReport(session, { redact }), name, 'text/html;charset=utf-8');
-    else if (kind === 'json') downloadText(serializeReviewPackage(session, { redact }), name, 'application/json');
-    else if (kind === 'findings-csv') downloadText(buildFindingsCsv(session, { redact }), name, 'text/csv;charset=utf-8');
-    else downloadText(buildEcoCsv(session, { redact }), name, 'text/csv;charset=utf-8');
+    const dlOpts = { policy: { redacted: redact, classification: 'Internal' } };
+    if (kind === 'markdown') downloadText(buildMarkdownReport(session, { redact }), name, 'text/markdown;charset=utf-8', dlOpts);
+    else if (kind === 'html') downloadText(buildHtmlReport(session, { redact }), name, 'text/html;charset=utf-8', dlOpts);
+    else if (kind === 'json') downloadText(serializeReviewPackage(session, { redact }), name, 'application/json', dlOpts);
+    else if (kind === 'findings-csv') downloadText(buildFindingsCsv(session, { redact }), name, 'text/csv;charset=utf-8', dlOpts);
+    else downloadText(buildEcoCsv(session, { redact }), name, 'text/csv;charset=utf-8', dlOpts);
     toast(`Exported ${name}${redact ? ' (redacted)' : ''}.`);
   };
 

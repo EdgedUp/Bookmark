@@ -105,7 +105,11 @@ describe('Phase 2 — Geometry kernel, classifier, export gateway, import tx', (
       },
       '{"part":"U100"}',
     );
-    expect(blocked.ok).toBe(false);
+    expect(blocked.ok).toBe(true);
+    if (blocked.ok) {
+      expect(blocked.content).not.toContain('U100');
+      expect(blocked.content).toContain('TOK-001');
+    }
 
     const ok = prepareTextExport(
       {

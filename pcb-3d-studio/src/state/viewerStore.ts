@@ -157,6 +157,17 @@ export interface PcbViewerState {
   diffReport: BoardDiffReport | null;
   diffHighlight3d: boolean;
 
+  // Global export/clipboard redaction policy
+  redactionEnabled: boolean;
+  redactionClassification: string;
+  setRedactionPolicy: (enabled: boolean, classification?: string) => void;
+
+  // Session-scoped import undo snapshots (cleared on board switch)
+  bomUndoSnapshot: { sessionId: number; rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null;
+  annotationUndoSnapshot: { sessionId: number; annotations: ReviewAnnotation[] } | null;
+  setBomUndoSnapshot: (snap: { sessionId: number; rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null) => void;
+  setAnnotationUndoSnapshot: (snap: { sessionId: number; annotations: ReviewAnnotation[] } | null) => void;
+
   // Setters / actions
   beginSession: (sourceKind: BoardSourceKind, boardName?: string) => number;
   isSessionCurrent: (token: number) => boolean;
@@ -311,6 +322,8 @@ const EMPTY_BOARD_SCOPED_STATE = {
   diffReport: null,
   diffHighlight3d: false,
   clippingPlane: null,
+  bomUndoSnapshot: null as { sessionId: number; rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null,
+  annotationUndoSnapshot: null as { sessionId: number; annotations: ReviewAnnotation[] } | null,
 };
 
 export const useViewerStore = create<PcbViewerState>((set, get) => ({
@@ -585,4 +598,15 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setDiffRunning: (diffRunning) => set({ diffRunning }),
   setDiffReport: (diffReport) => set({ diffReport }),
   setDiffHighlight3d: (diffHighlight3d) => set({ diffHighlight3d }),
+  redactionEnabled: false,
+  redactionClassification: 'Internal',
+  setRedactionPolicy: (redactionEnabled, redactionClassification) =>
+    set((s) => ({
+      redactionEnabled,
+      redactionClassification: redactionClassification ?? s.redactionClassification,
+    })),
+  bomUndoSnapshot: null,
+  annotationUndoSnapshot: null,
+  setBomUndoSnapshot: (bomUndoSnapshot) => set({ bomUndoSnapshot }),
+  setAnnotationUndoSnapshot: (annotationUndoSnapshot) => set({ annotationUndoSnapshot }),
 }));

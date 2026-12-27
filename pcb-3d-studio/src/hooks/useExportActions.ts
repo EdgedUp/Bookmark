@@ -93,7 +93,7 @@ export function useExportActions({
       }
       if (kind === 'glb') {
         if (!s.glbBytes) return;
-        downloadBlobFile(new Blob([s.glbBytes], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb' });
+        downloadBlobFile(new Blob([s.glbBytes], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb', rawBytes: new Uint8Array(s.glbBytes) });
         showToast(`Exported ${stem}.glb`);
         return;
       }

@@ -636,18 +636,20 @@ export function formatResistance(ohm: number): string {
 }
 
 export function serializeSignalReportCsv(result: SignalAnalysisResult): string {
+  const sourceLabel = result.source ?? (result.isEstimated ? 'glb-estimate' : 'ipc-total-copper');
   const headers = [
     'Net Name',
     'Net ID',
     'Pins',
     'Segments',
-    'Total Length (mm)',
+    'Total Copper Upper Bound (mm)',
     'Avg Width (mm)',
     'Min Width (mm)',
     'Vias',
-    'DC Resistance (ohm)',
-    'Prop Delay (ps)',
+    'DC Resistance Upper Bound (ohm)',
+    'Prop Delay Upper Bound (ps)',
     'Estimated',
+    'Source',
   ];
   const lines = [headers.map(escapeCsvCell).join(',')];
   for (const n of result.nets) {
@@ -664,6 +666,7 @@ export function serializeSignalReportCsv(result: SignalAnalysisResult): string {
         n.dcResistanceOhm.toFixed(6),
         n.propDelayPs.toFixed(2),
         n.isEstimated ? 'YES' : 'NO',
+        sourceLabel,
       ]
         .map(escapeCsvCell)
         .join(','),

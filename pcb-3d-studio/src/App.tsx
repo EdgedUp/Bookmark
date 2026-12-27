@@ -352,8 +352,8 @@ export default function App() {
       const s = useViewerStore.getState();
       return {
         policy: {
-          redacted: false,
-          classification: 'Internal',
+          redacted: s.redactionEnabled,
+          classification: s.redactionClassification,
           forbiddenTokens: deriveBoardForbiddenTokens({
             boardName: s.boardName,
             rawXmlName: s.rawXmlName,
@@ -3178,7 +3178,7 @@ export default function App() {
 
                 {state.activeTab === 'review' && (
                   <ReviewTabView
-                    key={state.boardSha256 || state.boardName || 'empty'}
+                    key={state.session.id}
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     bomRows={state.bomRows}
@@ -3368,7 +3368,7 @@ export default function App() {
 
                 {state.activeTab === 'present' && (
                   <PresentationTabView
-                    key={state.boardSha256 || state.boardName || 'empty'}
+                    key={state.session.id}
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     exportedBy={state.exportedBy}

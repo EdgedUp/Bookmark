@@ -174,11 +174,13 @@ export function WarningsDebugPanel({
   }
 
   const fileStem = safeFileStem(displayBundle.boardName || displayBundle.fileName || 'pcb-board');
+  const dlOpts = { policy: { redacted: redact, classification: 'Internal' } };
   const exportJson = () => {
     downloadTextFile(
       serializeDiagnosticBundleJson(bundleWithScans ?? bundle, { redact }),
       `${fileStem}-debug-bundle.json`,
       'application/json;charset=utf-8',
+      dlOpts,
     );
     onToast?.('Downloaded debug bundle JSON.');
   };
@@ -187,6 +189,7 @@ export function WarningsDebugPanel({
       serializeDiagnosticReportMarkdown(bundleWithScans ?? bundle, { redact }),
       `${fileStem}-debug-report.md`,
       'text/markdown;charset=utf-8',
+      dlOpts,
     );
     onToast?.('Downloaded debug report Markdown.');
   };
@@ -195,12 +198,14 @@ export function WarningsDebugPanel({
       serializeDiagnosticWarningsCsv(bundleWithScans ?? bundle, { redact }),
       `${fileStem}-warnings.csv`,
       'text/csv;charset=utf-8',
+      dlOpts,
     );
     onToast?.('Downloaded warnings CSV.');
   };
   const copyReport = async () => {
     const ok = await copyToClipboard(
       serializeDiagnosticReportMarkdown(bundleWithScans ?? bundle, { redact }),
+      dlOpts,
     );
     onToast?.(ok ? 'Copied debug report to clipboard.' : 'Clipboard copy failed.');
   };

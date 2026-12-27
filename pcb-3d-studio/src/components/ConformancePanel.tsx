@@ -316,9 +316,9 @@ export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, on
             onClick={() => { if (preview) { downloadTextFile(preview.xml, fileNames().repaired, 'application/xml'); onToast('Exported repaired IPC-2581 XML.'); } }}
           >Export repaired IPC-2581</button>
           <button type="button" id="exportConformanceJsonBtn" className={btn}
-            onClick={() => { downloadTextFile(audit().json, fileNames().auditJson, 'application/json'); onToast('Exported conformance audit JSON.'); }}>Audit JSON</button>
+            onClick={() => { downloadTextFile(audit().json, fileNames().auditJson, 'application/json', { policy: { redacted: redact, classification: 'Internal' } }); onToast('Exported conformance audit JSON.'); }}>Audit JSON</button>
           <button type="button" id="exportConformanceMdBtn" className={btn}
-            onClick={() => { downloadTextFile(audit().markdown, fileNames().auditMarkdown, 'text/markdown'); onToast('Exported conformance audit Markdown.'); }}>Audit Markdown</button>
+            onClick={() => { downloadTextFile(audit().markdown, fileNames().auditMarkdown, 'text/markdown', { policy: { redacted: redact, classification: 'Internal' } }); onToast('Exported conformance audit Markdown.'); }}>Audit Markdown</button>
         </div>
         <p className="text-[10px] text-slate-500">Exports are named &lt;board&gt;-&lt;date-time&gt;.*. Audit includes selected/unselected repairs and raw/repaired hashes.</p>
       </section>

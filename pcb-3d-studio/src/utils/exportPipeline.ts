@@ -187,16 +187,33 @@ function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardI
   };
 }
 
+function decodeDataUrlBytes(dataUrl: string): Uint8Array {
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return new Uint8Array(0);
+  const meta = dataUrl.slice(0, comma).toLowerCase();
+  const body = dataUrl.slice(comma + 1);
+  if (meta.includes(';base64')) {
+    try {
+      const bin = atob(body);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    } catch {
+      return new Uint8Array(0);
+    }
+  }
+  try {
+    return new TextEncoder().encode(decodeURIComponent(body));
+  } catch {
+    return new TextEncoder().encode(body);
+  }
+}
+
 export function downloadDataUrl(dataUrl: string, filename: string, opts?: DownloadTextOptions): void {
   const ctx = mergePolicy(opts);
   if (ctx.policy.redacted) {
     const fmt = inferExportFormat(filename, opts?.format);
-    let probeBytes = opts?.rawBytes;
-    if (!probeBytes) {
-      const comma = dataUrl.indexOf(',');
-      const head = comma >= 0 ? dataUrl.slice(comma + 1, comma + 8192) : '';
-      probeBytes = new TextEncoder().encode(head);
-    }
+    const probeBytes = opts?.rawBytes ?? decodeDataUrlBytes(dataUrl);
     const gate = prepareBinaryExport(
       {
         format: fmt,
@@ -272,6 +289,7 @@ export function downloadTextFile(
 
 export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<boolean> {
   const ctx = mergePolicy(opts);
+  let toCopy = text;
   if (ctx.policy.redacted) {
     const prepared = prepareTextExport(
       {
@@ -285,10 +303,11 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
     if (!prepared.ok) {
       throw new Error(prepared.reason);
     }
+    toCopy = prepared.content;
   }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(toCopy);
       return true;
     }
   } catch {
@@ -296,7 +315,7 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
   }
   try {
     const ta = document.createElement('textarea');
-    ta.value = text;
+    ta.value = toCopy;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);

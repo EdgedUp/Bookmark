@@ -12,6 +12,7 @@ import { naturalCompare } from '../../core/boardData';
 import type { BomRow } from '../../core/pluginTypes';
 import { loadActiveProjectBom, saveActiveProjectBom } from '../../utils/activeBomHandoff';
 import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
+import { useViewerStore } from '../../state/viewerStore';
 
 export interface BomCrossProbePanelProps {
   boardName: string;
@@ -43,7 +44,13 @@ export function BomCrossProbePanel({
   const uploadRef = useRef<HTMLInputElement>(null);
   const tcRef = useRef<HTMLInputElement>(null);
   const [tcResult, setTcResult] = useState<TeamcenterCompare | null>(null);
-  const [lastBomUndo, setLastBomUndo] = useState<{ rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null>(null);
+  const currentSessionId = useViewerStore((s) => s.session.id);
+  const rawBomUndo = useViewerStore((s) => s.bomUndoSnapshot);
+  const setStoreBomUndo = useViewerStore((s) => s.setBomUndoSnapshot);
+  const lastBomUndo = rawBomUndo && rawBomUndo.sessionId === currentSessionId ? rawBomUndo : null;
+  const setLastBomUndo = (snap: { rows: BomRow[]; extraColumns: string[]; fileName: string | null } | null) => {
+    setStoreBomUndo(snap ? { ...snap, sessionId: useViewerStore.getState().session.id } : null);
+  };
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   // Scroll matching row into view when selected from 3D board

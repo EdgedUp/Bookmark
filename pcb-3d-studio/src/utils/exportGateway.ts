@@ -188,36 +188,91 @@ function embedManifest(format: ExportFormat, content: string, manifest: ExportMa
   return content;
 }
 
+/**
+ * Deterministically replaces forbidden tokens with stable per-export aliases
+ * (`TOK-001`, `TOK-002`, ...) and raw 40-64 char hex SHAs with `[REDACTED-SHA]`.
+ * Longest tokens are replaced first so shorter tokens cannot corrupt longer ones.
+ * The alias map is local to this call and never exported.
+ */
+export function scrubExportTokens(
+  payload: string,
+  policy: ExportPolicy,
+): { text: string; replacements: number } {
+  if (!policy.redacted) return { text: payload, replacements: 0 };
+  const unique = [...new Set((policy.forbiddenTokens ?? []).map((t) => t.trim()).filter(Boolean))];
+  unique.sort((a, b) => b.length - a.length);
+  let out = payload;
+  let replacements = 0;
+  let aliasIdx = 1;
+  for (const tok of unique) {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = tok.length < 3
+      ? new RegExp(`(^|[^a-z0-9_])${escaped}(?=$|[^a-z0-9_])`, 'gi')
+      : new RegExp(escaped, 'gi');
+    const alias = `TOK-${String(aliasIdx).padStart(3, '0')}`;
+    let matched = false;
+    out = out.replace(re, (_full, prefix?: string) => {
+      matched = true;
+      replacements += 1;
+      return tok.length < 3 ? `${prefix ?? ''}${alias}` : alias;
+    });
+    if (matched) aliasIdx += 1;
+  }
+  out = out.replace(/\b[0-9a-f]{40,64}\b/gi, () => {
+    replacements += 1;
+    return '[REDACTED-SHA]';
+  });
+  return { text: out, replacements };
+}
+
 export function prepareTextExport(
   req: ExportRequest,
   content: string,
-): { ok: true; fileName: string; content: string; manifest: ExportManifest } | { ok: false; reason: string; hits: string[] } {
-  const scan = scanExportForLeaks(content, req.policy);
+): { ok: true; fileName: string; content: string; manifest: ExportManifest; scrubbedCount?: number } | { ok: false; reason: string; hits: string[] } {
+  const contentHash = fnv1a32Hex(content);
+  if (!req.policy.redacted) {
+    const fileName = `${sanitizeExportStem(`${req.boardIdentity.boardName || 'board'}-${req.label}`)}.${req.format}`;
+    return {
+      ok: true,
+      fileName,
+      content,
+      manifest: {
+        format: req.format,
+        fileName,
+        classification: req.policy.classification,
+        redacted: false,
+        sourceSha256: req.boardIdentity.sourceSha256,
+        contentHashFnv1a: contentHash,
+        exportedAtIso: new Date().toISOString(),
+      },
+    };
+  }
+  const scrubbed = scrubExportTokens(content, req.policy);
+  const scan = scanExportForLeaks(scrubbed.text, req.policy);
   if (!scan.clean) {
     return {
       ok: false,
-      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) detected: ${scan.hits.slice(0, 4).join(', ')}).`,
+      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) remained after scrub: ${scan.hits.slice(0, 4).join(', ')}).`,
       hits: scan.hits,
     };
   }
-  const contentHash = fnv1a32Hex(content);
-  const fileName = req.policy.redacted
-    ? buildRedactedFileName(req.format, contentHash)
-    : `${sanitizeExportStem(`${req.boardIdentity.boardName || 'board'}-${req.label}`)}.${req.format}`;
+  const scrubbedHash = fnv1a32Hex(scrubbed.text);
+  const fileName = buildRedactedFileName(req.format, scrubbedHash);
   const manifest: ExportManifest = {
     format: req.format,
     fileName,
     classification: req.policy.classification,
-    redacted: req.policy.redacted,
-    sourceSha256: req.policy.redacted ? null : req.boardIdentity.sourceSha256,
-    contentHashFnv1a: contentHash,
+    redacted: true,
+    sourceSha256: null,
+    contentHashFnv1a: scrubbedHash,
     exportedAtIso: new Date().toISOString(),
   };
   return {
     ok: true,
     fileName,
-    content: embedManifest(req.format, content, manifest),
+    content: embedManifest(req.format, scrubbed.text, manifest),
     manifest,
+    scrubbedCount: scrubbed.replacements,
   };
 }
 

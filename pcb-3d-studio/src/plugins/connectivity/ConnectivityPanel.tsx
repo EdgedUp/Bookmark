@@ -437,7 +437,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       md: [`${stem}-connectivity.md`, serializeConnectivityMarkdown(graph, opts), 'text/markdown;charset=utf-8'],
     } as const;
     const [name, content, mime] = files[kind];
-    downloadTextFile(content, name, mime);
+    downloadTextFile(content, name, mime, { policy: { redacted: redact, classification: 'Internal' } });
     onToast?.(`Exported ${name}${redact ? ' (redacted)' : ''}`);
   };
 

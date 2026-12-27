@@ -1,4 +1,4 @@
-import { downloadTextFile } from '../../utils/exportPipeline';
+import { downloadTextFile, type DownloadTextOptions } from '../../utils/exportPipeline';
 import {
   createReviewSession,
   loadReviewSession,
@@ -46,8 +46,8 @@ export function Bar({ value, max, color }: { value: number; max: number; color: 
   );
 }
 
-export function downloadText(content: string, filename: string, mime: string) {
-  downloadTextFile(content, filename, mime);
+export function downloadText(content: string, filename: string, mime: string, opts?: DownloadTextOptions) {
+  downloadTextFile(content, filename, mime, opts);
 }
 
 export function loadOrCreateReviewSession(

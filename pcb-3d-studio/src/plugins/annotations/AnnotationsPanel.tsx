@@ -10,6 +10,7 @@ import {
 } from './annotationSchema';
 import { prepareImportTransaction } from '../../utils/importTransaction';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { useViewerStore } from '../../state/viewerStore';
 
 export interface AnnotationsPanelProps {
   boardName: string;
@@ -46,7 +47,13 @@ export function AnnotationsPanel({
   const [severity, setSeverity] = useState<AnnotationSeverity>('info');
   const [filterCat, setFilterCat] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'open' | 'resolved'>('ALL');
-  const [lastImportUndo, setLastImportUndo] = useState<ReviewAnnotation[] | null>(null);
+  const currentSessionId = useViewerStore((s) => s.session.id);
+  const rawImportUndo = useViewerStore((s) => s.annotationUndoSnapshot);
+  const setStoreImportUndo = useViewerStore((s) => s.setAnnotationUndoSnapshot);
+  const lastImportUndo = rawImportUndo && rawImportUndo.sessionId === currentSessionId ? rawImportUndo.annotations : null;
+  const setLastImportUndo = (anns: ReviewAnnotation[] | null) => {
+    setStoreImportUndo(anns ? { sessionId: useViewerStore.getState().session.id, annotations: anns } : null);
+  };
   const importRef = useRef<HTMLInputElement>(null);
 
   const canAttach = Boolean(selection && selection.id !== 'board' && selection.kind !== 'layer' && selection.kind !== 'net');

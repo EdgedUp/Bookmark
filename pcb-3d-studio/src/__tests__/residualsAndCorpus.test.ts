@@ -100,7 +100,7 @@ describe('remaining residuals verification', () => {
     expect(tokens).toContain('CLK_100M');
     expect(tokens).toContain('U1');
 
-    const blocked = prepareTextExport(
+    const scrubbed = prepareTextExport(
       {
         format: 'csv',
         label: 'AVIONICS_X1-bom',
@@ -109,7 +109,12 @@ describe('remaining residuals verification', () => {
       },
       'RefDes,Net\nU1,CLK_100M\n',
     );
-    expect(blocked.ok).toBe(false);
+    expect(scrubbed.ok).toBe(true);
+    if (scrubbed.ok) {
+      expect(scrubbed.content).not.toContain('U1');
+      expect(scrubbed.content).not.toContain('CLK_100M');
+      expect(scrubbed.content).toContain('TOK-');
+    }
 
     const clean = prepareTextExport(
       {

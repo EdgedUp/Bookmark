@@ -448,7 +448,7 @@ export function SignalPathPanel({
                 <option value="">Net A...</option>
                 {result.nets.map((n) => (
                   <option key={n.netId} value={n.netId}>
-                    {n.netName} ({n.totalLengthMm.toFixed(1)} mm)
+                    {n.netName} (≤ {n.totalLengthMm.toFixed(1)} mm)
                   </option>
                 ))}
               </select>
@@ -461,15 +461,15 @@ export function SignalPathPanel({
                 <option value="">Net B...</option>
                 {result.nets.map((n) => (
                   <option key={n.netId} value={n.netId}>
-                    {n.netName} ({n.totalLengthMm.toFixed(1)} mm)
+                    {n.netName} (≤ {n.totalLengthMm.toFixed(1)} mm)
                   </option>
                 ))}
               </select>
             </div>
             {manualComparison && (
-              <div className="font-mono text-[10px] text-cyan-200">
-                ΔL = {Math.abs(manualComparison.deltaLengthMm).toFixed(3)} mm · Δt ={' '}
-                {Math.abs(manualComparison.deltaDelayPs).toFixed(2)} ps
+              <div className="font-mono text-[10px] text-cyan-200" title="Total-copper series-sum upper-bound difference (not pin-to-pin skew)">
+                ΔL ≈ {Math.abs(manualComparison.deltaLengthMm).toFixed(3)} mm · Δt ≈{' '}
+                {Math.abs(manualComparison.deltaDelayPs).toFixed(2)} ps (total copper)
               </div>
             )}
           </div>
