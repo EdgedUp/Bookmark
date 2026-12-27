@@ -38,6 +38,15 @@ import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { TopToolbar } from './components/TopToolbar';
 import { ViewportDock } from './components/ViewportDock';
+import { ViewportOverlays } from './components/ViewportOverlays';
+import {
+  evaluateReworkCompliance,
+  loadReworkMods,
+  saveReworkMods,
+  type ReworkMod,
+} from './plugins/rework/reworkData';
+import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
+import type { ReworkObstacle } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
 import { WORKSPACES } from './config/workspaces';
 import {
@@ -53,7 +62,6 @@ import {
   validateAnnotationsList,
   type ReviewAnnotation,
 } from './plugins/annotations/annotationSchema';
-import { AnnotationWidgets } from './plugins/annotations/AnnotationWidgets';
 import {
   buildAssemblyGroups,
   saveAssemblyState,
@@ -67,7 +75,6 @@ import {
   type MeasurementResult,
   type SnapFeature,
 } from './plugins/measure/measureMath';
-import { MeasureWidgets } from './plugins/measure/MeasureWidgets';
 import {
   createLocalFileModelSource,
   localEntriesFromFileList,
@@ -160,6 +167,9 @@ const ConnectivityPanel = lazy(() =>
   import('./plugins/connectivity/ConnectivityPanel').then((m) => ({ default: m.ConnectivityPanel })),
 );
 const ReviewTabView = lazy(() => import('./plugins/review/ReviewTabView'));
+const ReworkPanel = lazy(() =>
+  import('./plugins/rework/ReworkPanel').then((m) => ({ default: m.ReworkPanel })),
+);
 const PresentationTabView = lazy(() => import('./plugins/presentation/PresentationTabView'));
 const BoardStatsPanel = lazy(() =>
   import('./components/BoardStatsPanel').then((m) => ({ default: m.BoardStatsPanel })),
@@ -178,12 +188,6 @@ const ComponentContextMenu = lazy(() =>
 );
 const SplitCompareOverlay = lazy(() =>
   import('./components/SplitCompareOverlay').then((m) => ({ default: m.SplitCompareOverlay })),
-);
-const DrcWidgets = lazy(() =>
-  import('./plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
-);
-const SignalCrossingWidgets = lazy(() =>
-  import('./plugins/signals/SignalCrossingWidgets').then((m) => ({ default: m.SignalCrossingWidgets })),
 );
 
 function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
@@ -256,6 +260,62 @@ export default function App() {
 
   const state = useViewerStore();
   const hasBoard = Boolean(state.boardName);
+  const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
+  const [activeReworkModId, setActiveReworkModId] = useState<string | null>(null);
+  const reworkBoardKey = state.boardSha256 || state.boardName || 'default';
+  useEffect(() => {
+    const loaded = loadReworkMods(reworkBoardKey);
+    setReworkMods(loaded);
+    setActiveReworkModId(loaded[0]?.id ?? null);
+  }, [reworkBoardKey]);
+  const handleChangeReworkMods = useCallback((next: ReworkMod[]) => {
+    setReworkMods(next);
+    saveReworkMods(reworkBoardKey, next);
+  }, [reworkBoardKey]);
+  const [reworkPickTarget, setReworkPickTarget] = useState<'from' | 'to' | null>(null);
+  const reworkObstacles = useMemo<ReworkObstacle[]>(() => {
+    const out: ReworkObstacle[] = [];
+    const holes = state.ipcGeometry?.holes ?? [];
+    for (let i = 0; i < holes.length && out.length < 80; i++) {
+      const h = holes[i];
+      const r = Math.max(0.25, (h.diameterMm ?? 0.5) / 2);
+      if (r < 0.8) continue; // focus on mounting/large holes
+      out.push({
+        id: `hole-${i}`,
+        label: h.name || `Hole ${i + 1}`,
+        kind: 'hole',
+        minXMm: h.x - r,
+        minYMm: h.y - r,
+        maxXMm: h.x + r,
+        maxYMm: h.y + r,
+      });
+    }
+    const gIdx = state.geometryIndex;
+    if (gIdx) {
+      for (const row of state.bomRows) {
+        if (out.length >= 160) break;
+        const box = gIdx.getBox(row.id);
+        if (!box) continue;
+        const hx = Math.max(0.5, (box.max[0] - box.min[0]) * 500);
+        const hy = Math.max(0.5, (box.max[2] - box.min[2]) * 500);
+        const cx = box.center[0] * 1000;
+        const cy = -box.center[2] * 1000;
+        const hMm = Math.max(0, (box.max[1] - box.min[1]) * 1000);
+        if (hx < 1.2 && hy < 1.2 && hMm < 2.0) continue; // skip tiny 0402s
+        out.push({
+          id: row.id,
+          label: row.refDes,
+          kind: 'component',
+          minXMm: cx - hx,
+          minYMm: cy - hy,
+          maxXMm: cx + hx,
+          maxYMm: cy + hy,
+          heightMm: hMm,
+        });
+      }
+    }
+    return out;
+  }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
 
   const clearCinematicTimers = useCallback(() => {
     for (const id of cinematicTimersRef.current) window.clearTimeout(id);
@@ -1470,6 +1530,25 @@ export default function App() {
     };
   }, [state.geometryIndex, state.selection]);
 
+  useEffect(() => {
+    if (!reworkPickTarget || !selectedSectionTarget || !activeReworkModId) return;
+    const ptMm = {
+      xMm: Number((selectedSectionTarget.worldCenter[0] * 1000).toFixed(2)),
+      yMm: Number((-selectedSectionTarget.worldCenter[2] * 1000).toFixed(2)),
+    };
+    handleChangeReworkMods(
+      reworkMods.map((m) =>
+        m.id !== activeReworkModId
+          ? m
+          : reworkPickTarget === 'from'
+            ? { ...m, fromTarget: selectedSectionTarget.label, fromPt: ptMm }
+            : { ...m, toTarget: selectedSectionTarget.label, toPt: ptMm },
+      ),
+    );
+    showToast(`Set ${reworkPickTarget === 'from' ? 'Start Pad (A)' : 'End Pad (B)'} to ${selectedSectionTarget.label}`);
+    setReworkPickTarget(reworkPickTarget === 'from' ? 'to' : null);
+  }, [selectedSectionTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const activeDrcSectionTarget = useMemo(() => {
     const v = state.drcActiveViolation;
     if (!v || v.xMm === undefined || v.yMm === undefined) return null;
@@ -1555,60 +1634,53 @@ export default function App() {
               onError={handleViewerError}
               style={{ width: '100%', height: '100%' }}
             >
-              <AnnotationWidgets
+              <ViewportOverlays
                 annotations={state.annotations}
-                visible={state.showAnnotationWidgets}
-                onFocus={(id) => selectAndFocus(id, true)}
-                onToggleStatus={(id) =>
+                showAnnotationWidgets={state.showAnnotationWidgets}
+                onFocusAnnotation={(id) => selectAndFocus(id, true)}
+                onToggleAnnotationStatus={(id) =>
                   handleUpdateAnnotations(
                     state.annotations.map((a) =>
                       a.id === id ? { ...a, status: a.status === 'resolved' ? 'open' : 'resolved' } : a,
                     ),
                   )
                 }
-                onDelete={(id) => handleUpdateAnnotations(state.annotations.filter((a) => a.id !== id))}
-              />
-              <MeasureWidgets
-                startId={state.measureStartId}
-                endId={state.measureEndId}
+                onDeleteAnnotation={(id) => handleUpdateAnnotations(state.annotations.filter((a) => a.id !== id))}
+                measureStartId={state.measureStartId}
+                measureEndId={state.measureEndId}
                 activeMeasurement={state.activeMeasurement}
-                unit={state.measureUnit}
+                measureUnit={state.measureUnit}
+                drcViolations={state.drcReport?.violations ?? []}
+                showDrcPins={!drcPinsHidden && Boolean(state.drcReport && state.drcReport.violations.length > 0) && (state.activeTab === 'drc' || state.drcActiveViolation !== null)}
+                activeDrcViolationId={state.drcActiveViolation?.id ?? null}
+                onSelectDrcViolation={handleSelectDrcViolation}
+                planeCrossings={planeCrossings}
+                showCrossingPins={showCrossingPins && state.activeTab === 'signals'}
+                activeCrossingKey={activeCrossingKey}
+                onSelectCrossing={(c, key) => {
+                  setActiveCrossingKey(key);
+                  highlightNet(c.netId, c.netName, '#f59e0b');
+                  const viewer = viewerRef.current;
+                  if (viewer?.loaded) {
+                    const bounds = viewer.getBoardBounds();
+                    const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                    const tx = c.xMm / 1000;
+                    const tz = -c.yMm / 1000;
+                    viewer.setCameraState(
+                      { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
+                      true,
+                    );
+                  }
+                  showToast(`Focused ${c.netName} crossing void on ${c.refPlaneLayer} (${c.xMm.toFixed(2)}, ${c.yMm.toFixed(2)} mm)`);
+                }}
+                reworkMods={reworkMods}
+                showReworkPins={state.activeTab === 'rework'}
+                activeReworkModId={activeReworkModId}
+                onSelectReworkMod={(id) => {
+                  setActiveReworkModId(id);
+                  state.setActiveTab('rework');
+                }}
               />
-              {!drcPinsHidden && state.drcReport && state.drcReport.violations.length > 0 && (state.activeTab === 'drc' || state.drcActiveViolation !== null) && (
-                <Suspense fallback={null}>
-                  <DrcWidgets
-                    violations={state.drcReport.violations}
-                    visible
-                    activeViolationId={state.drcActiveViolation?.id ?? null}
-                    onSelectViolation={handleSelectDrcViolation}
-                  />
-                </Suspense>
-              )}
-              {showCrossingPins && planeCrossings.length > 0 && state.activeTab === 'signals' && (
-                <Suspense fallback={null}>
-                  <SignalCrossingWidgets
-                    crossings={planeCrossings}
-                    visible={showCrossingPins}
-                    activeKey={activeCrossingKey}
-                    onSelectCrossing={(c, key) => {
-                      setActiveCrossingKey(key);
-                      highlightNet(c.netId, c.netName, '#f59e0b');
-                      const viewer = viewerRef.current;
-                      if (viewer?.loaded) {
-                        const bounds = viewer.getBoardBounds();
-                        const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-                        const tx = c.xMm / 1000;
-                        const tz = -c.yMm / 1000;
-                        viewer.setCameraState(
-                          { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
-                          true,
-                        );
-                      }
-                      showToast(`Focused ${c.netName} crossing void on ${c.refPlaneLayer} (${c.xMm.toFixed(2)}, ${c.yMm.toFixed(2)} mm)`);
-                    }}
-                  />
-                </Suspense>
-              )}
             </BoardViewer>
           )}
 
@@ -2281,6 +2353,21 @@ export default function App() {
             </Suspense>
           )}
 
+          <Rework3DOverlay
+            visible={hasBoard && state.activeTab === 'rework'}
+            mods={reworkMods}
+            activeModId={activeReworkModId}
+            boardBounds={
+              viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
+            }
+            getCameraPose={() => {
+              const v = viewerRef.current;
+              if (!v?.loaded) return null;
+              const pose = v.getCameraState();
+              return pose ? { position: pose.position, target: pose.target } : null;
+            }}
+          />
+
           <BoardMiniMapHud
             visible={hasBoard}
             boardBounds={
@@ -2313,6 +2400,15 @@ export default function App() {
                     yMm: state.drcActiveViolation.yMm,
                     label: state.drcActiveViolation.rule,
                     color: state.drcActiveViolation.severity === 'error' ? '#f43f5e' : '#f59e0b',
+                  }
+                : null
+            }
+            selectedMarkerMm={
+              selectedSectionTarget
+                ? {
+                    xMm: selectedSectionTarget.worldCenter[0] * 1000,
+                    yMm: -selectedSectionTarget.worldCenter[2] * 1000,
+                    label: selectedSectionTarget.label,
                   }
                 : null
             }
@@ -2857,6 +2953,50 @@ export default function App() {
                       highlightNet(netId, netName);
                       focusElement(netId);
                       useViewerStore.getState().setActiveTab('connectivity');
+                    }}
+                    onToast={showToast}
+                  />
+                )}
+
+                {state.activeTab === 'rework' && (
+                  <ReworkPanel
+                    boardName={state.boardName}
+                    mods={reworkMods}
+                    activeModId={activeReworkModId}
+                    onChangeMods={handleChangeReworkMods}
+                    onSelectActiveMod={setActiveReworkModId}
+                    pins={state.pins}
+                    ipcGeometry={state.ipcGeometry}
+                    obstacles={reworkObstacles}
+                    selectedTargetId={state.selection?.id ?? null}
+                    selectedTargetPtMm={
+                      selectedSectionTarget
+                        ? {
+                            xMm: Number((selectedSectionTarget.worldCenter[0] * 1000).toFixed(2)),
+                            yMm: Number((-selectedSectionTarget.worldCenter[2] * 1000).toFixed(2)),
+                          }
+                        : null
+                    }
+                    pickingTarget={reworkPickTarget}
+                    onSetPickingTarget={setReworkPickTarget}
+                    onFocusElement={focusElement}
+                    onPushToReview={(mod) => {
+                      const res = evaluateReworkCompliance(mod);
+                      const compTxt = mod.components.length
+                        ? ` Added parts: ${mod.components.map((c) => `${c.refDes} ${c.value} (${c.partNumber || 'MPN TBD'})`).join(', ')}.`
+                        : '';
+                      setPendingFindingDraft({
+                        title: `Board Mod / Rework: ${mod.label} (${mod.kind})`,
+                        description: `From ${mod.fromTarget || `${mod.fromPt.xMm},${mod.fromPt.yMm}mm`} to ${mod.toTarget || `${mod.toPt.xMm},${mod.toPt.yMm}mm`} on ${mod.side}. Wire: ${res.wire.spec} (${res.route.totalWithSlackMm.toFixed(1)} mm cut length, min R ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm, ${res.route.bondPoints.length} bond point(s)). IPC status: ${res.status.toUpperCase()}.${compTxt}`,
+                        severity: res.status === 'fail' ? 'error' : res.status === 'warn' ? 'warning' : 'info',
+                        category: 'dfm',
+                        evidence: [
+                          ...(mod.fromTarget ? [{ kind: 'pin' as const, label: mod.fromTarget, id: mod.fromTarget }] : []),
+                          ...(mod.toTarget ? [{ kind: 'pin' as const, label: mod.toTarget, id: mod.toTarget }] : []),
+                        ],
+                      });
+                      state.setActiveTab('review');
+                      showToast(`Sent ${mod.label} to Design Review / ECO`);
                     }}
                     onToast={showToast}
                   />

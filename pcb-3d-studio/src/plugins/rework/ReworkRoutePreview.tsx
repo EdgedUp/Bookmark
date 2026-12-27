@@ -1,0 +1,356 @@
+import { useMemo, useRef, useState } from 'react';
+import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
+import {
+  buildReworkRoute,
+  evaluateReworkCompliance,
+  resolveWireSpec,
+  type ReworkMod,
+  type ReworkPoint2D,
+} from './reworkData';
+import {
+  buildFilletedSvgPath,
+  checkRouteObstacles,
+  computeRouteCorners,
+  type ReworkObstacle,
+} from './reworkRouting';
+
+export interface ReworkRoutePreviewProps {
+  mods: readonly ReworkMod[];
+  activeModId: string | null;
+  ipcGeometry: IpcBoardGeometry | null;
+  obstacles?: readonly ReworkObstacle[];
+  onAddWaypoint?: (pt: ReworkPoint2D) => void;
+  onMoveWaypoint?: (index: number, pt: ReworkPoint2D) => void;
+  onDeleteWaypoint?: (index: number) => void;
+  onSelectMod?: (id: string) => void;
+}
+
+const W = 340;
+const H = 200;
+const PAD = 14;
+
+/**
+ * Interactive top-down SVG visualizer for white-wire routes, rounded IPC bend
+ * fillets, angle badges, component/hole obstacles, adhesive bond points, and
+ * deadbug/series components. Click to add waypoints, drag to move, right-click
+ * a waypoint to delete.
+ */
+export function ReworkRoutePreview({
+  mods,
+  activeModId,
+  ipcGeometry,
+  obstacles = [],
+  onAddWaypoint,
+  onMoveWaypoint,
+  onDeleteWaypoint,
+  onSelectMod,
+}: ReworkRoutePreviewProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+
+  const bounds = useMemo(() => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const expand = (x: number, y: number) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    };
+    const outline = ipcGeometry?.profileOutline ?? [];
+    for (const p of outline) expand(p.x, p.y);
+    for (const m of mods) {
+      expand(m.fromPt.xMm, m.fromPt.yMm);
+      expand(m.toPt.xMm, m.toPt.yMm);
+      for (const wp of m.waypoints) expand(wp.xMm, wp.yMm);
+    }
+    if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 60, maxY: 40 };
+    const padX = Math.max(4, (maxX - minX) * 0.08);
+    const padY = Math.max(4, (maxY - minY) * 0.08);
+    return { minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY };
+  }, [ipcGeometry, mods]);
+
+  const spanX = Math.max(1, bounds.maxX - bounds.minX);
+  const spanY = Math.max(1, bounds.maxY - bounds.minY);
+  const scale = Math.min((W - PAD * 2) / spanX, (H - PAD * 2) / spanY);
+  const offX = (W - spanX * scale) / 2;
+  const offY = (H - spanY * scale) / 2;
+
+  const toSvg = (xMm: number, yMm: number) => ({
+    x: offX + (xMm - bounds.minX) * scale,
+    y: H - (offY + (yMm - bounds.minY) * scale),
+  });
+
+  const clientToMm = (clientX: number, clientY: number): ReworkPoint2D | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    const sx = ((clientX - rect.left) / rect.width) * W;
+    const sy = ((clientY - rect.top) / rect.height) * H;
+    return {
+      xMm: Number((bounds.minX + (sx - offX) / scale).toFixed(2)),
+      yMm: Number((bounds.minY + (H - sy - offY) / scale).toFixed(2)),
+    };
+  };
+
+  const outlinePoints = useMemo(() => {
+    const pts = ipcGeometry?.profileOutline;
+    if (!pts || pts.length < 3) return null;
+    return pts.map((p) => {
+      const s = toSvg(p.x, p.y);
+      return `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
+    }).join(' ');
+  }, [ipcGeometry, bounds.minX, bounds.minY, scale, offX, offY]);
+
+  const activeMod = mods.find((m) => m.id === activeModId) ?? null;
+  const activeHitIds = useMemo(() => {
+    if (!activeMod || activeMod.kind === 'deadbug' || obstacles.length === 0) return new Set<string>();
+    const route = buildReworkRoute(activeMod);
+    return new Set(checkRouteObstacles(route.points, obstacles).map((h) => h.obstacle.id));
+  }, [activeMod, obstacles]);
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[10px] text-slate-400">
+        <span className="font-medium text-slate-300">2D Route, Fillets &amp; Obstacles (mm)</span>
+        <span>
+          {onAddWaypoint && activeModId ? 'Click: add · Drag: move · Right-click: del' : 'Select a mod'}
+        </span>
+      </div>
+      <div className="overflow-hidden rounded border border-slate-700 bg-slate-950">
+        <svg
+          ref={svgRef}
+          width="100%"
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className={`block select-none ${
+            dragIdx !== null ? 'cursor-grabbing' : onAddWaypoint && activeModId ? 'cursor-crosshair' : 'cursor-default'
+          }`}
+          role="img"
+          aria-label="Board modification route preview showing rounded wire paths, obstacles, adhesive bond points, and deadbug components"
+          onPointerMove={(e) => {
+            if (dragIdx === null || !onMoveWaypoint) return;
+            const pt = clientToMm(e.clientX, e.clientY);
+            if (pt) onMoveWaypoint(dragIdx, pt);
+          }}
+          onPointerUp={() => setDragIdx(null)}
+          onPointerCancel={() => setDragIdx(null)}
+          onClick={(e) => {
+            if (dragIdx !== null || !onAddWaypoint || !activeModId) return;
+            const pt = clientToMm(e.clientX, e.clientY);
+            if (pt) onAddWaypoint(pt);
+          }}
+        >
+          <rect width={W} height={H} fill="#020617" />
+          {outlinePoints ? (
+            <polygon points={outlinePoints} fill="#0f172a" stroke="#334155" strokeWidth={1.2} />
+          ) : (
+            <rect
+              x={PAD}
+              y={PAD}
+              width={W - PAD * 2}
+              height={H - PAD * 2}
+              rx={4}
+              fill="#0f172a"
+              stroke="#334155"
+              strokeDasharray="4 3"
+              strokeWidth={1.1}
+            />
+          )}
+
+          {/* Component & mounting-hole obstacles (capped for fast SVG rendering) */}
+          {obstacles.slice(0, 120).map((obs) => {
+            const p1 = toSvg(obs.minXMm, obs.maxYMm);
+            const p2 = toSvg(obs.maxXMm, obs.minYMm);
+            const rw = Math.max(2, p2.x - p1.x);
+            const rh = Math.max(2, p2.y - p1.y);
+            const isHit = activeHitIds.has(obs.id);
+            return (
+              <rect
+                key={obs.id}
+                x={p1.x}
+                y={p1.y}
+                width={rw}
+                height={rh}
+                rx={obs.kind === 'hole' ? rw / 2 : 0.8}
+                fill={isHit ? '#881337' : obs.kind === 'hole' ? '#020617' : '#1e293b'}
+                fillOpacity={isHit ? 0.55 : 0.65}
+                stroke={isHit ? '#fb7185' : obs.kind === 'hole' ? '#64748b' : '#334155'}
+                strokeWidth={isHit ? 1.2 : 0.6}
+              >
+                <title>{`${obs.label}${obs.heightMm ? ` (H=${obs.heightMm.toFixed(1)}mm)` : ''}${isHit ? ' — ROUTE CROSSING' : ''}`}</title>
+              </rect>
+            );
+          })}
+
+          {mods.filter((m) => m.visible).map((mod) => {
+            const isActive = mod.id === activeModId;
+            const route = buildReworkRoute(mod);
+            const compliance = evaluateReworkCompliance(mod);
+            const wire = resolveWireSpec(mod.wire);
+            const svgPts = route.points.map((p) => toSvg(p.xMm, p.yMm));
+            const filletPx = Math.max(3, Math.min(18, wire.minBendRadiusMm * scale));
+            const pathD = buildFilletedSvgPath(svgPts, filletPx);
+            const corners = isActive ? computeRouteCorners(route.points) : [];
+            const start = toSvg(mod.fromPt.xMm, mod.fromPt.yMm);
+            const end = toSvg(mod.toPt.xMm, mod.toPt.yMm);
+            const mid = toSvg(route.midpoint.xMm, route.midpoint.yMm);
+
+            return (
+              <g
+                key={mod.id}
+                opacity={isActive ? 1 : 0.42}
+                onClick={(e) => {
+                  if (onSelectMod && !isActive) {
+                    e.stopPropagation();
+                    onSelectMod(mod.id);
+                  }
+                }}
+              >
+                {mod.kind !== 'deadbug' && (
+                  <>
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={compliance.status === 'fail' ? '#f43f5e' : '#020617'}
+                      strokeWidth={isActive ? 5.5 : 3.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={mod.wireColorHex || '#f8fafc'}
+                      strokeWidth={isActive ? 2.6 : 1.7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {route.bondPoints.map((bp, i) => {
+                      const s = toSvg(bp.xMm, bp.yMm);
+                      return (
+                        <circle
+                          key={`${mod.id}-bond-${i}`}
+                          cx={s.x}
+                          cy={s.y}
+                          r={isActive ? 3 : 2}
+                          fill="#10b981"
+                          stroke="#020617"
+                          strokeWidth={0.8}
+                        >
+                          <title>{`Bond/stake point ${i + 1} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)`}</title>
+                        </circle>
+                      );
+                    })}
+                    {/* Corner angle badges on active mod */}
+                    {corners.map((c, ci) => {
+                      if (!c.sharp && c.angleDeg > 135) return null;
+                      const sc = toSvg(c.point.xMm, c.point.yMm);
+                      return (
+                        <g key={`${mod.id}-corner-${ci}`} pointerEvents="none">
+                          <rect
+                            x={sc.x - 11}
+                            y={sc.y - 16}
+                            width={22}
+                            height={10}
+                            rx={2}
+                            fill={c.sharp ? '#881337' : '#0f172a'}
+                            stroke={c.sharp ? '#fb7185' : '#64748b'}
+                            strokeWidth={0.7}
+                          />
+                          <text
+                            x={sc.x}
+                            y={sc.y - 8.5}
+                            textAnchor="middle"
+                            fill={c.sharp ? '#fecdd3' : '#cbd5e1'}
+                            fontSize="7"
+                            fontFamily="monospace"
+                            fontWeight="700"
+                          >
+                            {Math.round(c.angleDeg)}°
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {/* Draggable custom waypoint handles */}
+                    {isActive && mod.waypoints.map((wp, wi) => {
+                      const sw = toSvg(wp.xMm, wp.yMm);
+                      return (
+                        <circle
+                          key={`${mod.id}-wp-${wi}`}
+                          cx={sw.x}
+                          cy={sw.y}
+                          r={4.2}
+                          fill="#020617"
+                          stroke="#e879f9"
+                          strokeWidth={1.6}
+                          className="cursor-grab"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setDragIdx(wi);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onDeleteWaypoint?.(wi);
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <title>{`Waypoint ${wi + 1} (${wp.xMm.toFixed(1)}, ${wp.yMm.toFixed(1)} mm) — drag to move, right-click to delete`}</title>
+                        </circle>
+                      );
+                    })}
+                  </>
+                )}
+                {mod.components.length > 0 && (
+                  <g>
+                    <rect
+                      x={mid.x - 15}
+                      y={mid.y - 7}
+                      width={30}
+                      height={14}
+                      rx={2}
+                      fill="#451a03"
+                      stroke="#f59e0b"
+                      strokeWidth={1.2}
+                    />
+                    <text
+                      x={mid.x}
+                      y={mid.y + 3}
+                      textAnchor="middle"
+                      fill="#fde68a"
+                      fontSize="7.5"
+                      fontFamily="monospace"
+                      fontWeight="700"
+                    >
+                      {mod.components[0].refDes || mod.components[0].category.toUpperCase().slice(0, 3)}
+                    </text>
+                  </g>
+                )}
+                <circle cx={start.x} cy={start.y} r={isActive ? 4.5 : 3} fill="#f59e0b" stroke="#020617" strokeWidth={1} />
+                <circle cx={end.x} cy={end.y} r={isActive ? 4.5 : 3} fill="#22d3ee" stroke="#020617" strokeWidth={1} />
+                <text x={start.x + 6} y={start.y - 5} fill="#fde68a" fontSize="8" fontFamily="monospace" fontWeight="700">
+                  {mod.label}·A
+                </text>
+                <text x={end.x + 6} y={end.y - 5} fill="#67e8f9" fontSize="8" fontFamily="monospace" fontWeight="700">
+                  {mod.label}·B
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[9px] text-slate-400">
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> A</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-400" /> B</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Bond</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-400 bg-slate-950" /> Waypoint</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-rose-400 bg-rose-950" /> Obstacle</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-amber-400 bg-amber-950" /> Deadbug</span>
+      </div>
+    </div>
+  );
+}

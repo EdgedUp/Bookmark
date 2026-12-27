@@ -15,15 +15,16 @@ export interface BoardMiniMapHudProps {
   getCameraPose: () => MiniMapCameraPose | null;
   onPanToWorldXZ: (x: number, z: number) => void;
   activeMarkerMm?: { xMm: number; yMm: number; label: string; color?: string } | null;
+  selectedMarkerMm?: { xMm: number; yMm: number; label: string } | null;
 }
 
-const SVG_W = 132;
-const SVG_H = 88;
+const SVG_W = 138;
+const SVG_H = 92;
 const PAD = 8;
 
 /**
  * Compact corner board-outline mini-map & orientation indicator (Y-up meters).
- * Click anywhere on the map to recenter the 3D camera target at that X/Z point.
+ * Click or drag anywhere on the map to recenter the 3D camera target at that X/Z point.
  */
 export function BoardMiniMapHud({
   visible,
@@ -32,9 +33,11 @@ export function BoardMiniMapHud({
   getCameraPose,
   onPanToWorldXZ,
   activeMarkerMm,
+  selectedMarkerMm,
 }: BoardMiniMapHudProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [pose, setPose] = useState<MiniMapCameraPose | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (!visible || collapsed) return;
@@ -46,7 +49,7 @@ export function BoardMiniMapHud({
       }
     };
     sample();
-    const id = window.setInterval(sample, 250);
+    const id = window.setInterval(sample, 220);
     return () => window.clearInterval(id);
   }, [visible, collapsed, getCameraPose]);
 
@@ -69,6 +72,15 @@ export function BoardMiniMapHud({
     y: offY + (wz - minZ) * scale,
   });
 
+  const panFromClient = (svgEl: SVGSVGElement, clientX: number, clientY: number) => {
+    const rect = svgEl.getBoundingClientRect();
+    const sx = Math.max(0, Math.min(SVG_W, clientX - rect.left));
+    const sy = Math.max(0, Math.min(SVG_H, clientY - rect.top));
+    const wx = minX + (sx - offX) / scale;
+    const wz = minZ + (sy - offY) / scale;
+    onPanToWorldXZ(wx, wz);
+  };
+
   const outlinePoly = (() => {
     const pts = ipcGeometry?.profileOutline;
     if (!pts || pts.length < 3) return null;
@@ -88,7 +100,18 @@ export function BoardMiniMapHud({
         y: Math.max(4, Math.min(SVG_H - 4, targetPt.y)),
       }
     : null;
+  const cameraDistM = pose
+    ? Math.hypot(
+        pose.position[0] - pose.target[0],
+        pose.position[1] - pose.target[1],
+        pose.position[2] - pose.target[2],
+      )
+    : 0;
+  // Approximate visible footprint box (~0.85x distance in X, ~0.6x in Z for typical FOV)
+  const fovBoxW = cameraDistM > 0 ? Math.max(6, Math.min(SVG_W - 6, cameraDistM * 0.85 * scale)) : 0;
+  const fovBoxH = cameraDistM > 0 ? Math.max(4, Math.min(SVG_H - 6, cameraDistM * 0.6 * scale)) : 0;
   const markerPt = activeMarkerMm ? toSvg(activeMarkerMm.xMm / 1000, -activeMarkerMm.yMm / 1000) : null;
+  const selectedPt = selectedMarkerMm ? toSvg(selectedMarkerMm.xMm / 1000, -selectedMarkerMm.yMm / 1000) : null;
 
   if (collapsed) {
     return (
@@ -133,17 +156,25 @@ export function BoardMiniMapHud({
         width={SVG_W}
         height={SVG_H}
         viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-        className="block cursor-crosshair bg-slate-950"
+        className={`block select-none bg-slate-950 ${dragging ? 'cursor-grabbing' : 'cursor-crosshair'}`}
         role="img"
-        aria-label="Board orientation mini-map. Click to pan camera target."
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const sx = e.clientX - rect.left;
-          const sy = e.clientY - rect.top;
-          const wx = minX + (sx - offX) / scale;
-          const wz = minZ + (sy - offY) / scale;
-          onPanToWorldXZ(wx, wz);
+        aria-label="Board orientation mini-map. Click or drag to pan camera target."
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
+          panFromClient(e.currentTarget, e.clientX, e.clientY);
         }}
+        onPointerMove={(e) => {
+          if (!dragging) return;
+          panFromClient(e.currentTarget, e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+          setDragging(false);
+        }}
+        onPointerCancel={() => setDragging(false)}
       >
         {outlinePoly ? (
           <polygon
@@ -166,8 +197,41 @@ export function BoardMiniMapHud({
             strokeWidth={1.2}
           />
         )}
+        {clampedTarget && fovBoxW > 0 && fovBoxW < drawW * 1.15 && (
+          <rect
+            data-testid="minimap-fov-box"
+            x={Math.max(2, Math.min(SVG_W - fovBoxW - 2, clampedTarget.x - fovBoxW / 2))}
+            y={Math.max(2, Math.min(SVG_H - fovBoxH - 2, clampedTarget.y - fovBoxH / 2))}
+            width={fovBoxW}
+            height={fovBoxH}
+            rx={1.5}
+            fill="#22d3ee"
+            fillOpacity={0.07}
+            stroke="#22d3ee"
+            strokeOpacity={0.55}
+            strokeWidth={0.9}
+            strokeDasharray="2 2"
+          />
+        )}
+        {selectedPt && (
+          <g data-testid="minimap-selected-pin">
+            <title>{`Selected: ${selectedMarkerMm?.label ?? ''}`}</title>
+            <rect
+              x={selectedPt.x - 3}
+              y={selectedPt.y - 3}
+              width={6}
+              height={6}
+              transform={`rotate(45 ${selectedPt.x} ${selectedPt.y})`}
+              fill="#34d399"
+              fillOpacity={0.35}
+              stroke="#34d399"
+              strokeWidth={1.1}
+            />
+          </g>
+        )}
         {markerPt && (
-          <g>
+          <g data-testid="minimap-drc-pin">
+            <title>{`DRC: ${activeMarkerMm?.label ?? ''}`}</title>
             <circle
               cx={markerPt.x}
               cy={markerPt.y}

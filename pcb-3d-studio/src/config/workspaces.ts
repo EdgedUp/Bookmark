@@ -173,6 +173,14 @@ export const WORKSPACES: WorkspaceDef[] = [
         workspaceId: 'review',
       },
       {
+        id: 'rework',
+        label: 'Board Mod / Rework',
+        shortLabel: 'Rework',
+        description: 'White wiring, deadbugging, IPC-7711/7721 routing & wire gauge checks',
+        keywords: 'rework mod white wire jumper deadbug flywire ipc 7711 7721 awg gauge staking',
+        workspaceId: 'review',
+      },
+      {
         id: 'present',
         label: 'Slide Deck',
         shortLabel: 'Slide Deck',

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
+  Cable,
   ClipboardCheck,
   Compass,
   Cpu,
@@ -70,6 +71,7 @@ const TOOL_ICONS: Record<PluginTabId, typeof Table2> = {
   review: ClipboardCheck,
   annotations: MapPin,
   assembly: Wrench,
+  rework: Cable,
   present: Presentation,
   stats: BarChart3,
   performance: Gauge,

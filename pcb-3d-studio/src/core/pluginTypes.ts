@@ -19,6 +19,7 @@ export type PluginTabId =
   | 'performance'
   | 'connectivity'
   | 'review'
+  | 'rework'
   | 'present'
   | 'stats';
 

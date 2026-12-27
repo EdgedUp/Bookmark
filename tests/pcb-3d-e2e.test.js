@@ -752,9 +752,9 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('pcbWorkspace-explore').click()`);
     await waitFor(`Boolean(document.getElementById('allToolsMenuBtn'))`, 5000);
 
-    // All Tools popover lists all 17 tools and closes on Escape
+    // All Tools popover lists all 18 tools and closes on Escape
     await evalJs(`document.getElementById('allToolsMenuBtn').click()`);
-    await waitFor(`document.querySelectorAll('#allToolsPopover [data-all-tools-item]').length === 17`, 5000);
+    await waitFor(`document.querySelectorAll('#allToolsPopover [data-all-tools-item]').length === 18`, 5000);
     await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await waitFor(`!document.getElementById('allToolsPopover')`, 5000);
 

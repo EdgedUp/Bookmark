@@ -1,0 +1,597 @@
+/**
+ * Advanced rework routing, obstacle clearance, IPC filleting, wire auto-sizing,
+ * net-conflict checks, technician checklists, cut-list aggregation, and
+ * self-contained HTML/SVG traveler export.
+ *
+ * Pure TypeScript, zero DOM dependencies, 100% file:// safe.
+ */
+import {
+  ADHESIVE_SPECS,
+  AEROSPACE_WIRES,
+  buildReworkRoute,
+  evaluateReworkCompliance,
+  type AerospaceWireSpec,
+  type ReworkMod,
+  type ReworkPoint2D,
+} from './reworkData';
+
+/* --------------------------------------------------- lifecycle & checklist */
+
+export type ReworkStatus = 'proposed' | 'approved' | 'installed' | 'inspected' | 'signed-off';
+
+export const REWORK_STATUSES: ReadonlyArray<{ id: ReworkStatus; label: string; cls: string }> = [
+  { id: 'proposed', label: 'Proposed', cls: 'border-slate-600 bg-slate-800 text-slate-200' },
+  { id: 'approved', label: 'Approved', cls: 'border-cyan-600/70 bg-cyan-950/70 text-cyan-200' },
+  { id: 'installed', label: 'Installed', cls: 'border-amber-600/70 bg-amber-950/70 text-amber-200' },
+  { id: 'inspected', label: 'Inspected', cls: 'border-indigo-600/70 bg-indigo-950/70 text-indigo-200' },
+  { id: 'signed-off', label: 'QA Signed Off', cls: 'border-emerald-600/70 bg-emerald-950/70 text-emerald-200' },
+];
+
+export interface TechnicianStep {
+  num: number;
+  phase: string;
+  instruction: string;
+  standard: string;
+}
+
+export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
+  const evalRes = evaluateReworkCompliance(mod);
+  const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId);
+  const steps: TechnicianStep[] = [];
+  let n = 1;
+  steps.push({
+    num: n++,
+    phase: 'Prep',
+    instruction: `Verify ESD workstation, inspect ${mod.side} side, and remove conformal coating locally at ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'}.`,
+    standard: 'IPC-7711/7721 2.4.1',
+  });
+  if (mod.cutTraceRequired) {
+    steps.push({
+      num: n++,
+      phase: 'Isolate',
+      instruction: 'Cut target copper trace (≥ 0.5 mm gap), seal exposed laminate if needed, and verify open-circuit isolation with DMM before wiring.',
+      standard: 'IPC-7711/7721 2.4.1',
+    });
+  }
+  if (mod.components.length > 0) {
+    const desc = mod.components.map((c) => `${c.refDes || c.category} (${c.value}, ${c.partNumber || 'MPN TBD'})`).join(', ');
+    steps.push({
+      num: n++,
+      phase: 'Install Part',
+      instruction: `Prepare and mount ${desc}. Apply qualified adhesive under deadbug body and/or insulate inline leads with heat-shrink sleeving.`,
+      standard: 'NASA-STD-8739.4',
+    });
+  }
+  if (mod.kind !== 'deadbug') {
+    steps.push({
+      num: n++,
+      phase: 'Cut & Strip',
+      instruction: `Cut ${evalRes.wire.spec} wire to ${evalRes.route.totalWithSlackMm.toFixed(1)} mm (includes ${mod.slackPct}% slack). Strip ends neatly with zero nicked strands and pre-tin.`,
+      standard: 'IPC-7711/7721 2.2.1',
+    });
+    steps.push({
+      num: n++,
+      phase: 'Terminate',
+      instruction: `Solder wire to ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'} with proper fillet wetting and stress-relief loop.`,
+      standard: 'IPC-A-610 Class 3',
+    });
+    steps.push({
+      num: n++,
+      phase: 'Route & Form',
+      instruction: `Dress wire flat against laminate along ${mod.routeStyle} path with corner bend radius ≥ ${evalRes.wire.minBendRadiusMm.toFixed(1)} mm. Clear sharp edges, holes, and hot parts.`,
+      standard: 'IPC-7711/7721 2.2.1',
+    });
+    steps.push({
+      num: n++,
+      phase: 'Stake / Bond',
+      instruction: `Apply ${evalRes.route.bondPoints.length} bond dot(s) of ${adhesive?.label ?? mod.adhesiveId} (≤ ${evalRes.wire.maxBondSpacingMm} mm spacing). Cure: ${adhesive?.cure ?? 'per datasheet'}.`,
+      standard: 'IPC-7711/7721 2.1.1',
+    });
+  }
+  steps.push({
+    num: n++,
+    phase: 'Verify',
+    instruction: 'Clean flux residue, verify continuity (and isolation to adjacent nets/planes), perform 10× visual inspection of joints and staking.',
+    standard: 'IPC-A-610 Class 3',
+  });
+  steps.push({
+    num: n++,
+    phase: 'Finish',
+    instruction: 'Re-apply conformal coat over stripped pads/mod area and update ECO/traveler record with QA sign-off.',
+    standard: 'IPC-7711/7721 2.4.1',
+  });
+  return steps;
+}
+
+/* ----------------------------------------------------- wire gauge auto-size */
+
+export interface WireRecommendationOptions {
+  expectedCurrentA: number;
+  expectedVoltageV: number;
+  lengthMm: number;
+  maxVoltageDropMv?: number;
+  deratingMode?: 'air' | 'vacuum';
+}
+
+export interface WireRecommendationResult {
+  wire: AerospaceWireSpec | null;
+  deratingFactor: number;
+  estimatedDropMv: number;
+  note: string;
+}
+
+/**
+ * Selects the lightest aerospace wire gauge meeting continuous current
+ * (with free-air 80% or vacuum/bundled 60% derating), working voltage, and
+ * optional max voltage drop (mV).
+ */
+export function recommendWireSpec(opts: WireRecommendationOptions): WireRecommendationResult {
+  const deratingFactor = opts.deratingMode === 'vacuum' ? 0.6 : 0.8;
+  const maxDrop = opts.maxVoltageDropMv ?? 250;
+  // Sort lightest (highest AWG) first
+  const candidates = [...AEROSPACE_WIRES].sort((a, b) => b.awg - a.awg || a.insulationOdMm - b.insulationOdMm);
+  for (const w of candidates) {
+    const deratedA = w.ampacityA * deratingFactor;
+    const dropMv = opts.expectedCurrentA * (opts.lengthMm / 1000) * w.resistanceOhmPerM * 1000;
+    if (deratedA >= opts.expectedCurrentA && w.voltageRatingV >= opts.expectedVoltageV && dropMv <= maxDrop) {
+      return {
+        wire: w,
+        deratingFactor,
+        estimatedDropMv: dropMv,
+        note: `Recommended ${w.spec} (${w.ampacityA} A rated → ${deratedA.toFixed(2)} A derated, est. ${dropMv.toFixed(1)} mV drop).`,
+      };
+    }
+  }
+  const heaviest = candidates[candidates.length - 1];
+  const dropMv = opts.expectedCurrentA * (opts.lengthMm / 1000) * heaviest.resistanceOhmPerM * 1000;
+  return {
+    wire: heaviest,
+    deratingFactor,
+    estimatedDropMv: dropMv,
+    note: `No single standard jumper meets all limits; heaviest option ${heaviest.spec} gives ${dropMv.toFixed(1)} mV drop. Consider parallel conductors or busbar.`,
+  };
+}
+
+/* ----------------------------------------------------- obstacles & routing */
+
+export interface ReworkObstacle {
+  id: string;
+  label: string;
+  kind: 'component' | 'hole';
+  minXMm: number;
+  minYMm: number;
+  maxXMm: number;
+  maxYMm: number;
+  heightMm?: number;
+}
+
+export interface ObstacleHit {
+  obstacle: ReworkObstacle;
+  segmentIndex: number;
+}
+
+function segmentIntersectsRect(
+  a: ReworkPoint2D,
+  b: ReworkPoint2D,
+  r: { minX: number; minY: number; maxX: number; maxY: number },
+): boolean {
+  // Fast bbox reject
+  if (Math.max(a.xMm, b.xMm) < r.minX || Math.min(a.xMm, b.xMm) > r.maxX) return false;
+  if (Math.max(a.yMm, b.yMm) < r.minY || Math.min(a.yMm, b.yMm) > r.maxY) return false;
+  // Endpoint strictly inside
+  const inside = (p: ReworkPoint2D) =>
+    p.xMm > r.minX && p.xMm < r.maxX && p.yMm > r.minY && p.yMm < r.maxY;
+  if (inside(a) || inside(b)) return true;
+  // Sample along segment (fast & robust for axis-aligned + diagonal rework wires)
+  const steps = 16;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const x = a.xMm + (b.xMm - a.xMm) * t;
+    const y = a.yMm + (b.yMm - a.yMm) * t;
+    if (x > r.minX && x < r.maxX && y > r.minY && y < r.maxY) return true;
+  }
+  return false;
+}
+
+function isEndpointNearObstacle(pt: ReworkPoint2D, obs: ReworkObstacle, margin = 0.4): boolean {
+  return (
+    pt.xMm >= obs.minXMm - margin &&
+    pt.xMm <= obs.maxXMm + margin &&
+    pt.yMm >= obs.minYMm - margin &&
+    pt.yMm <= obs.maxYMm + margin
+  );
+}
+
+export function checkRouteObstacles(
+  points: readonly ReworkPoint2D[],
+  obstacles: readonly ReworkObstacle[],
+): ObstacleHit[] {
+  if (points.length < 2 || obstacles.length === 0) return [];
+  const start = points[0];
+  const end = points[points.length - 1];
+  const hits: ObstacleHit[] = [];
+  const seenIds = new Set<string>();
+  for (const obs of obstacles) {
+    // Allow wire to leave/enter pads directly attached to a component
+    if (obs.kind === 'component' && (isEndpointNearObstacle(start, obs) || isEndpointNearObstacle(end, obs))) {
+      continue;
+    }
+    const r = { minX: obs.minXMm, minY: obs.minYMm, maxX: obs.maxXMm, maxY: obs.maxYMm };
+    for (let i = 0; i < points.length - 1; i++) {
+      if (segmentIntersectsRect(points[i], points[i + 1], r)) {
+        if (!seenIds.has(obs.id)) {
+          seenIds.add(obs.id);
+          hits.push({ obstacle: obs, segmentIndex: i });
+        }
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Generates an obstacle-avoiding orthogonal detour waypoint set by testing
+ * clean upper/lower/left/right bypass corridors and picking the shortest
+ * collision-free path.
+ */
+export function autoRouteAvoidingObstacles(
+  mod: ReworkMod,
+  obstacles: readonly ReworkObstacle[],
+  marginMm = 2.0,
+): ReworkPoint2D[] {
+  const s = mod.fromPt;
+  const e = mod.toPt;
+  const directCheck = checkRouteObstacles([s, e], obstacles);
+  if (directCheck.length === 0) return [];
+
+  const orthoMidX = (s.xMm + e.xMm) / 2;
+  const candidates: ReworkPoint2D[][] = [
+    [{ xMm: e.xMm, yMm: s.yMm }],
+    [{ xMm: s.xMm, yMm: e.yMm }],
+    [{ xMm: orthoMidX, yMm: s.yMm }, { xMm: orthoMidX, yMm: e.yMm }],
+  ];
+
+  let minY = Math.min(s.yMm, e.yMm);
+  let maxY = Math.max(s.yMm, e.yMm);
+  let minX = Math.min(s.xMm, e.xMm);
+  let maxX = Math.max(s.xMm, e.xMm);
+  for (const h of directCheck) {
+    minY = Math.min(minY, h.obstacle.minYMm - marginMm);
+    maxY = Math.max(maxY, h.obstacle.maxYMm + marginMm);
+    minX = Math.min(minX, h.obstacle.minXMm - marginMm);
+    maxX = Math.max(maxX, h.obstacle.maxXMm + marginMm);
+  }
+  candidates.push(
+    [{ xMm: s.xMm, yMm: maxY }, { xMm: e.xMm, yMm: maxY }],
+    [{ xMm: s.xMm, yMm: minY }, { xMm: e.xMm, yMm: minY }],
+    [{ xMm: minX, yMm: s.yMm }, { xMm: minX, yMm: e.yMm }],
+    [{ xMm: maxX, yMm: s.yMm }, { xMm: maxX, yMm: e.yMm }],
+  );
+
+  const pathLen = (wps: ReworkPoint2D[]) => {
+    const full = [s, ...wps, e];
+    let len = 0;
+    for (let i = 0; i < full.length - 1; i++) {
+      len += Math.hypot(full[i + 1].xMm - full[i].xMm, full[i + 1].yMm - full[i].yMm);
+    }
+    return len;
+  };
+
+  let best: { wps: ReworkPoint2D[]; hits: number; len: number } | null = null;
+  for (const wps of candidates) {
+    const hits = checkRouteObstacles([s, ...wps, e], obstacles).length;
+    const len = pathLen(wps);
+    if (!best || hits < best.hits || (hits === best.hits && len < best.len)) {
+      best = { wps, hits, len };
+    }
+  }
+  return best?.wps ?? [];
+}
+
+/* ------------------------------------------------- rounded fillets & badges */
+
+export interface RouteCornerInfo {
+  point: ReworkPoint2D;
+  angleDeg: number;
+  sharp: boolean;
+}
+
+export function computeRouteCorners(points: readonly ReworkPoint2D[]): RouteCornerInfo[] {
+  const out: RouteCornerInfo[] = [];
+  for (let i = 1; i < points.length - 1; i++) {
+    const ax = points[i - 1].xMm - points[i].xMm;
+    const ay = points[i - 1].yMm - points[i].yMm;
+    const bx = points[i + 1].xMm - points[i].xMm;
+    const by = points[i + 1].yMm - points[i].yMm;
+    const magA = Math.hypot(ax, ay);
+    const magB = Math.hypot(bx, by);
+    if (magA < 1e-4 || magB < 1e-4) continue;
+    const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (magA * magB)));
+    const angleDeg = (Math.acos(cos) * 180) / Math.PI;
+    out.push({ point: points[i], angleDeg, sharp: angleDeg < 85 });
+  }
+  return out;
+}
+
+/**
+ * Generates an SVG path `d` string with smooth quadratic corner fillets
+ * representing IPC-7711/7721 minimum bend radius dressing.
+ */
+export function buildFilletedSvgPath(
+  svgPoints: ReadonlyArray<{ x: number; y: number }>,
+  radiusPx: number,
+): string {
+  if (svgPoints.length === 0) return '';
+  if (svgPoints.length === 1) return `M ${svgPoints[0].x.toFixed(1)} ${svgPoints[0].y.toFixed(1)}`;
+  if (svgPoints.length === 2 || radiusPx <= 0.1) {
+    return svgPoints
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+  }
+  const cmds: string[] = [`M ${svgPoints[0].x.toFixed(1)} ${svgPoints[0].y.toFixed(1)}`];
+  for (let i = 1; i < svgPoints.length - 1; i++) {
+    const prev = svgPoints[i - 1];
+    const curr = svgPoints[i];
+    const next = svgPoints[i + 1];
+    const dx1 = prev.x - curr.x;
+    const dy1 = prev.y - curr.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    if (len1 < 1e-3 || len2 < 1e-3) continue;
+    const r = Math.min(radiusPx, len1 * 0.45, len2 * 0.45);
+    const p1x = curr.x + (dx1 / len1) * r;
+    const p1y = curr.y + (dy1 / len1) * r;
+    const p2x = curr.x + (dx2 / len2) * r;
+    const p2y = curr.y + (dy2 / len2) * r;
+    cmds.push(`L ${p1x.toFixed(1)} ${p1y.toFixed(1)}`);
+    cmds.push(`Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`);
+  }
+  const last = svgPoints[svgPoints.length - 1];
+  cmds.push(`L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
+  return cmds.join(' ');
+}
+
+/* ----------------------------------------------------- net bridge conflict */
+
+export interface NetBridgeWarning {
+  severity: 'ok' | 'warn' | 'fail';
+  message: string;
+}
+
+export function checkNetBridgeWarning(
+  fromNet: string | null | undefined,
+  toNet: string | null | undefined,
+  cutTraceRequired: boolean,
+): NetBridgeWarning | null {
+  const a = (fromNet ?? '').trim();
+  const b = (toNet ?? '').trim();
+  if (!a || !b) return null;
+  if (a.toLowerCase() === b.toLowerCase()) {
+    return { severity: 'ok', message: `Both pads belong to the same net (${a}) — parallel/repair jumper.` };
+  }
+  const isRail = (n: string) => /^(?:GND|DGND|AGND|PGND|VSS|[+-]?\d+(?:\.\d+)?V|\d+V\d*|VCC|VDD|VBAT)/i.test(n);
+  if (isRail(a) && isRail(b)) {
+    return {
+      severity: cutTraceRequired ? 'warn' : 'fail',
+      message: cutTraceRequired
+        ? `Bridging two power/ground rails (${a} → ${b}). Confirm cut-trace isolation before powering board!`
+        : `SHORT RISK: Bridging power/ground rails ${a} and ${b} without Cut Trace checked!`,
+    };
+  }
+  return {
+    severity: 'warn',
+    message: `Cross-net rework (${a} → ${b}). ${cutTraceRequired ? 'Cut trace enabled.' : 'Verify whether existing copper trace must be cut.'}`,
+  };
+}
+
+/* ------------------------------------------------------ cut-list & duplicate */
+
+export interface CutListGroup {
+  spec: string;
+  colorHex: string;
+  count: number;
+  totalMm: number;
+}
+
+export interface ReworkCutListSummary {
+  totalMods: number;
+  totalComponents: number;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  wireGroups: CutListGroup[];
+}
+
+export function summarizeReworkCutList(mods: readonly ReworkMod[]): ReworkCutListSummary {
+  const groups = new Map<string, CutListGroup>();
+  let totalComponents = 0;
+  let passCount = 0;
+  let warnCount = 0;
+  let failCount = 0;
+
+  for (const mod of mods) {
+    totalComponents += mod.components.length;
+    const res = evaluateReworkCompliance(mod);
+    if (res.status === 'pass') passCount++;
+    else if (res.status === 'warn') warnCount++;
+    else failCount++;
+
+    if (mod.kind !== 'deadbug') {
+      const key = `${res.wire.spec}|${mod.wireColorHex}`;
+      const existing = groups.get(key) ?? {
+        spec: res.wire.spec,
+        colorHex: mod.wireColorHex,
+        count: 0,
+        totalMm: 0,
+      };
+      existing.count += 1;
+      existing.totalMm += res.route.totalWithSlackMm;
+      groups.set(key, existing);
+    }
+  }
+
+  return {
+    totalMods: mods.length,
+    totalComponents,
+    passCount,
+    warnCount,
+    failCount,
+    wireGroups: [...groups.values()].sort((a, b) => b.totalMm - a.totalMm),
+  };
+}
+
+export function duplicateReworkMod(source: ReworkMod, nextIndex: number): ReworkMod {
+  const offset = 3.0;
+  return {
+    ...source,
+    id: `mod-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    label: `W${nextIndex}`,
+    fromPt: { xMm: Number((source.fromPt.xMm + offset).toFixed(2)), yMm: Number((source.fromPt.yMm + offset).toFixed(2)) },
+    toPt: { xMm: Number((source.toPt.xMm + offset).toFixed(2)), yMm: Number((source.toPt.yMm + offset).toFixed(2)) },
+    waypoints: source.waypoints.map((wp) => ({ xMm: wp.xMm + offset, yMm: wp.yMm + offset })),
+    components: source.components.map((c, i) => ({
+      ...c,
+      id: `rc-${Date.now()}-${i}-${Math.floor(Math.random() * 1000)}`,
+      refDes: `${c.refDes}_COPY`,
+    })),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/* ------------------------------------------- embedded SVG & HTML traveler */
+
+function escXml(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildRouteSvgMarkup(
+  mods: readonly ReworkMod[],
+  outlinePts: ReadonlyArray<{ x: number; y: number }> = [],
+  width = 560,
+  height = 280,
+): string {
+  const pad = 22;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const expand = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  };
+  for (const p of outlinePts) expand(p.x, p.y);
+  for (const m of mods) {
+    expand(m.fromPt.xMm, m.fromPt.yMm);
+    expand(m.toPt.xMm, m.toPt.yMm);
+    for (const wp of m.waypoints) expand(wp.xMm, wp.yMm);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0; minY = 0; maxX = 60; maxY = 40;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const scale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY);
+  const offX = (width - spanX * scale) / 2;
+  const offY = (height - spanY * scale) / 2;
+  const toSvg = (x: number, y: number) => ({ x: offX + (x - minX) * scale, y: height - (offY + (y - minY) * scale) });
+
+  const parts: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    `<rect width="${width}" height="${height}" fill="#0f172a" rx="6"/>`,
+  ];
+  if (outlinePts.length >= 3) {
+    const poly = outlinePts.map((p) => { const s = toSvg(p.x, p.y); return `${s.x.toFixed(1)},${s.y.toFixed(1)}`; }).join(' ');
+    parts.push(`<polygon points="${poly}" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>`);
+  }
+  for (const m of mods) {
+    if (!m.visible) continue;
+    const route = buildReworkRoute(m);
+    const svgPts = route.points.map((p) => toSvg(p.xMm, p.yMm));
+    if (m.kind !== 'deadbug') {
+      const d = buildFilletedSvgPath(svgPts, Math.max(4, Math.min(18, 2.2 * scale)));
+      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="${escXml(m.wireColorHex || '#f8fafc')}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`);
+      for (const bp of route.bondPoints) {
+        const s = toSvg(bp.xMm, bp.yMm);
+        parts.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="3.2" fill="#10b981" stroke="#020617" stroke-width="1"/>`);
+      }
+    }
+    const st = toSvg(m.fromPt.xMm, m.fromPt.yMm);
+    const en = toSvg(m.toPt.xMm, m.toPt.yMm);
+    parts.push(`<circle cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="4.5" fill="#f59e0b"/>`);
+    parts.push(`<circle cx="${en.x.toFixed(1)}" cy="${en.y.toFixed(1)}" r="4.5" fill="#22d3ee"/>`);
+    parts.push(`<text x="${(st.x + 6).toFixed(1)}" y="${(st.y - 5).toFixed(1)}" fill="#fde68a" font-family="monospace" font-size="10" font-weight="700">${escXml(m.label)}·A</text>`);
+    parts.push(`<text x="${(en.x + 6).toFixed(1)}" y="${(en.y - 5).toFixed(1)}" fill="#67e8f9" font-family="monospace" font-size="10" font-weight="700">${escXml(m.label)}·B</text>`);
+    if (m.components.length > 0) {
+      const mid = toSvg(route.midpoint.xMm, route.midpoint.yMm);
+      parts.push(`<rect x="${(mid.x - 18).toFixed(1)}" y="${(mid.y - 8).toFixed(1)}" width="36" height="16" rx="2" fill="#451a03" stroke="#f59e0b" stroke-width="1.2"/>`);
+      parts.push(`<text x="${mid.x.toFixed(1)}" y="${(mid.y + 3).toFixed(1)}" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="8.5" font-weight="700">${escXml(m.components[0].refDes || 'MOD')}</text>`);
+    }
+  }
+  parts.push('</svg>');
+  return parts.join('');
+}
+
+export function exportReworkHtml(
+  boardName: string,
+  mods: readonly ReworkMod[],
+  outlinePts: ReadonlyArray<{ x: number; y: number }> = [],
+): string {
+  const summary = summarizeReworkCutList(mods);
+  const svg = buildRouteSvgMarkup(mods, outlinePts);
+  const modSections = mods.map((m, idx) => {
+    const res = evaluateReworkCompliance(m);
+    const steps = generateTechnicianSteps(m);
+    const stepRows = steps
+      .map((s) => `<tr><td>&#9744; ${s.num}</td><td><strong>${escXml(s.phase)}</strong></td><td>${escXml(s.instruction)}</td><td>${escXml(s.standard)}</td></tr>`)
+      .join('');
+    const checkRows = res.checks
+      .map((c) => `<li><strong>[${c.severity.toUpperCase()}]</strong> ${escXml(c.title)} <em>(${escXml(c.standard)})</em> — ${escXml(c.detail)}</li>`)
+      .join('');
+    return `
+      <section class="card">
+        <h2>${idx + 1}. ${escXml(m.label)} — ${escXml(m.kind)} (${escXml(m.side)}) <span class="badge ${res.status}">${res.status.toUpperCase()}</span></h2>
+        <p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code></p>
+        <p><strong>Wire:</strong> ${escXml(res.wire.spec)} · <strong>Cut length (incl. ${m.slackPct}% slack):</strong> ${res.route.totalWithSlackMm.toFixed(1)} mm · <strong>Min bend radius:</strong> &ge; ${res.wire.minBendRadiusMm.toFixed(1)} mm · <strong>Bond points:</strong> ${res.route.bondPoints.length}</p>
+        ${m.components.length ? `<p><strong>Added Parts:</strong> ${m.components.map((c) => `<code>${escXml(c.refDes)}</code> ${escXml(c.value)} (${escXml(c.pkg)}, ${escXml(c.mountMethod)}, MPN: ${escXml(c.partNumber || 'TBD')})`).join('; ')}</p>` : ''}
+        <h3>IPC Compliance</h3>
+        <ul>${checkRows}</ul>
+        <h3>Technician Sign-Off Checklist</h3>
+        <table><thead><tr><th>Step</th><th>Phase</th><th>Action</th><th>Standard</th></tr></thead><tbody>${stepRows}</tbody></table>
+      </section>`;
+  }).join('');
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><title>Rework Traveler — ${escXml(boardName)}</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 24px; line-height: 1.45; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  .meta { color: #475569; font-size: 12px; margin-bottom: 16px; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin: 14px 0; page-break-inside: avoid; }
+  .badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; vertical-align: middle; margin-left: 6px; color: #fff; }
+  .badge.pass { background: #059669; } .badge.warn { background: #d97706; } .badge.fail { background: #e11d48; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
+  th { background: #f1f5f9; }
+  code { background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+  .cutlist { font-size: 12px; margin: 10px 0 18px; }
+  @media print { body { margin: 12px; } }
+</style></head><body>
+  <h1>Board Modification / Rework Traveler — ${escXml(boardName)}</h1>
+  <div class="meta">Generated ${new Date().toISOString().slice(0, 10)} · Standards: IPC-7711/7721, IPC-A-610 Class 3, NASA-STD-8739.4 · ${summary.totalMods} mod(s) · ${summary.totalComponents} added part(s) (${summary.passCount} pass / ${summary.warnCount} warn / ${summary.failCount} fail)</div>
+  ${svg}
+  ${summary.wireGroups.length ? `<div class="cutlist"><strong>Total Wire Cut-List:</strong> ${summary.wireGroups.map((g) => `${escXml(g.spec)} (${g.count}x, ${g.totalMm.toFixed(1)} mm total)`).join(' · ')}</div>` : ''}
+  ${modSections || '<p>No rework modifications defined.</p>'}
+</body></html>`;
+}

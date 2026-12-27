@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AEROSPACE_WIRES,
+  COMMON_PASSIVE_VALUES,
+  buildReworkRoute,
+  createDefaultReworkMod,
+  evaluateReworkCompliance,
+  exportReworkCsv,
+  exportReworkMarkdown,
+  resolveWireSpec,
+} from '../plugins/rework/reworkData';
+
+describe('reworkData', () => {
+  it('ships an aerospace wire gauge database and supports manual override', () => {
+    expect(AEROSPACE_WIRES.length).toBeGreaterThanOrEqual(8);
+    expect(COMMON_PASSIVE_VALUES.resistor).toContain('100 Ω');
+
+    const mod = createDefaultReworkMod(1);
+    const std = resolveWireSpec(mod.wire);
+    expect(std.spec).toContain('M22759');
+    expect(std.ampacityA).toBeGreaterThan(0);
+
+    const custom = resolveWireSpec({
+      ...mod.wire,
+      useCustom: true,
+      customAwg: 'AWG 25 Special',
+      customOdMm: 0.75,
+      customAmpacityA: 3.5,
+      customVoltageV: 1000,
+      customResistanceOhmPerM: 0.11,
+      customInsulation: 'Polyimide',
+    });
+    expect(custom.label).toBe('Custom AWG 25 Special');
+    expect(custom.minBendRadiusMm).toBeCloseTo(3.0, 2);
+    expect(custom.voltageRatingV).toBe(1000);
+  });
+
+  it('routes orthogonal wires, calculates bond points, and checks sharp bends', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.fromPt = { xMm: 0, yMm: 0 };
+    mod.toPt = { xMm: 60, yMm: 20 };
+    mod.routeStyle = 'orthogonal';
+    mod.slackPct = 10;
+
+    const route = buildReworkRoute(mod);
+    expect(route.points.length).toBe(4);
+    expect(route.lengthMm).toBeCloseTo(80, 1);
+    expect(route.minBendAngleDeg).toBeCloseTo(90, 1);
+    expect(route.bondPoints.length).toBeGreaterThanOrEqual(3);
+
+    const sharp = {
+      ...mod,
+      waypoints: [{ xMm: 10, yMm: 0 }, { xMm: 0, yMm: 5 }],
+    };
+    const sharpRes = evaluateReworkCompliance(sharp);
+    expect(sharpRes.status).toBe('fail');
+    expect(sharpRes.checks.some((c) => c.id === 'bend-sharp')).toBe(true);
+  });
+
+  it('flags ampacity derating, voltage overrating, and deadbug/traveler warnings', () => {
+    const mod = createDefaultReworkMod(2);
+    mod.expectedCurrentA = 2.5; // > AWG 30 (1.4A)
+    mod.expectedVoltageV = 800; // > 600V
+    mod.adhesiveId = 'kapton';
+    mod.components = [
+      {
+        id: 'c1',
+        refDes: 'R_MOD1',
+        category: 'resistor',
+        value: '100 Ω',
+        partNumber: '',
+        pkg: '0603',
+        mountMethod: 'inline-sleeve',
+        sleeved: false,
+        notes: '',
+      },
+    ];
+
+    const res = evaluateReworkCompliance(mod);
+    expect(res.status).toBe('fail');
+    expect(res.checks.some((c) => c.id === 'ampacity-fail')).toBe(true);
+    expect(res.checks.some((c) => c.id === 'voltage-fail')).toBe(true);
+    expect(res.checks.some((c) => c.id === 'adhesive-temp')).toBe(true);
+    expect(res.checks.some((c) => c.id === 'sleeve-c1')).toBe(true);
+    expect(res.checks.some((c) => c.id === 'mpn-c1')).toBe(true);
+
+    const md = exportReworkMarkdown('DemoBoard', [mod]);
+    expect(md).toContain('# Board Modification / Rework Traveler — DemoBoard');
+    expect(md).toContain('R_MOD1');
+
+    const csv = exportReworkCsv([mod]);
+    expect(csv).toContain('Label,Kind,Side,Status');
+    expect(csv).toContain('W2');
+  });
+});
+
+import {
+  autoRouteAvoidingObstacles,
+  buildFilletedSvgPath,
+  checkNetBridgeWarning,
+  checkRouteObstacles,
+  computeRouteCorners,
+  duplicateReworkMod,
+  exportReworkHtml,
+  generateTechnicianSteps,
+  recommendWireSpec,
+  summarizeReworkCutList,
+  type ReworkObstacle,
+} from '../plugins/rework/reworkRouting';
+
+describe('reworkRouting', () => {
+  it('auto-sizes lightest aerospace wire for air vs vacuum derating', () => {
+    const air = recommendWireSpec({ expectedCurrentA: 1.5, expectedVoltageV: 28, lengthMm: 50, deratingMode: 'air' });
+    expect(air.wire?.ampacityA).toBeGreaterThanOrEqual(1.5 / 0.8);
+
+    const vac = recommendWireSpec({ expectedCurrentA: 1.5, expectedVoltageV: 28, lengthMm: 50, deratingMode: 'vacuum' });
+    expect(vac.wire?.ampacityA).toBeGreaterThanOrEqual(1.5 / 0.6);
+    expect((vac.wire?.awg ?? 99)).toBeLessThanOrEqual(air.wire?.awg ?? 0);
+  });
+
+  it('detects obstacle crossings and auto-routes around them', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.fromPt = { xMm: 0, yMm: 10 };
+    mod.toPt = { xMm: 40, yMm: 10 };
+    mod.routeStyle = 'direct';
+    const obs: ReworkObstacle[] = [
+      { id: 'u1', label: 'U1', kind: 'component', minXMm: 15, minYMm: 5, maxXMm: 25, maxYMm: 15, heightMm: 4 },
+    ];
+    const hits = checkRouteObstacles([mod.fromPt, mod.toPt], obs);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].obstacle.id).toBe('u1');
+
+    const detour = autoRouteAvoidingObstacles(mod, obs);
+    expect(detour.length).toBeGreaterThan(0);
+    expect(checkRouteObstacles([mod.fromPt, ...detour, mod.toPt], obs)).toHaveLength(0);
+  });
+
+  it('builds rounded fillet paths and flags sharp corners', () => {
+    const d = buildFilletedSvgPath([{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }], 8);
+    expect(d).toContain('Q 40.0 0.0');
+    const sharp = computeRouteCorners([{ xMm: 0, yMm: 0 }, { xMm: 10, yMm: 0 }, { xMm: 0, yMm: 5 }]);
+    expect(sharp[0].sharp).toBe(true);
+  });
+
+  it('flags conflicting power/ground net bridges without cut trace', () => {
+    expect(checkNetBridgeWarning('3V3', '3V3', false)?.severity).toBe('ok');
+    expect(checkNetBridgeWarning('5V', 'GND', false)?.severity).toBe('fail');
+    expect(checkNetBridgeWarning('5V', 'GND', true)?.severity).toBe('warn');
+  });
+
+  it('generates technician checklist, cut-list summary, duplicate, and HTML/SVG traveler', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.cutTraceRequired = true;
+    const copy = duplicateReworkMod(mod, 2);
+    expect(copy.label).toBe('W2');
+    expect(copy.id).not.toBe(mod.id);
+
+    const steps = generateTechnicianSteps(mod);
+    expect(steps.some((s) => s.phase === 'Isolate')).toBe(true);
+    expect(steps.some((s) => s.phase === 'Stake / Bond')).toBe(true);
+
+    const summary = summarizeReworkCutList([mod, copy]);
+    expect(summary.totalMods).toBe(2);
+    expect(summary.wireGroups).toHaveLength(1);
+    expect(summary.wireGroups[0].count).toBe(2);
+
+    const html = exportReworkHtml('FlightBoard', [mod, copy]);
+    expect(html).toContain('<svg');
+    expect(html).toContain('Technician Sign-Off Checklist');
+    expect(html).toContain('FlightBoard');
+  });
+});

@@ -1,0 +1,776 @@
+/**
+ * Board Modification & Rework Engine (White Wiring / Deadbugging).
+ *
+ * Pure TypeScript, zero DOM dependencies.
+ * References: IPC-7711/7721 (Procedures 2.1.1 / 2.2.1 Jumper Wires),
+ * IPC-A-610 Class 3, NASA-STD-8739.4 (Workmanship for Cables/Harnesses),
+ * and MIL-DTL-22759 aerospace wire specifications.
+ */
+
+export type ReworkKind = 'white-wire' | 'deadbug' | 'wire-and-deadbug';
+export type ReworkRouteStyle = 'orthogonal' | 'manhattan' | 'direct';
+export type ReworkSide = 'TOP' | 'BOT';
+export type ReworkMountMethod = 'inline-sleeve' | 'deadbug' | 'manhattan' | 'piggyback';
+export type ReworkPassiveCategory = 'resistor' | 'capacitor' | 'inductor' | 'ferrite' | 'diode' | 'fuse' | 'ic';
+
+export interface AerospaceWireSpec {
+  id: string;
+  awg: number;
+  label: string;
+  spec: string;
+  insulation: string;
+  conductorOdMm: number;
+  insulationOdMm: number;
+  ampacityA: number;
+  voltageRatingV: number;
+  resistanceOhmPerM: number;
+  /** Minimum bend radius multiplier against insulation OD (IPC-7711/7721 / NASA-STD-8739.4). */
+  minBendRadiusFactor: number;
+  /** Recommended max adhesive staking interval in mm (Class 3 aerospace = 25 mm / ~1 in). */
+  maxBondSpacingMm: number;
+  tempRatingC: number;
+  notes: string;
+}
+
+/** Common aerospace / hi-rel jumper & rework wire specifications. */
+export const AEROSPACE_WIRES: readonly AerospaceWireSpec[] = [
+  {
+    id: 'm22759-32-30',
+    awg: 30,
+    label: 'AWG 30 — M22759/32-30 (ETFE)',
+    spec: 'M22759/32-30',
+    insulation: 'Cross-linked ETFE (Tefzel)',
+    conductorOdMm: 0.255,
+    insulationOdMm: 0.56,
+    ampacityA: 1.4,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.361,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 150,
+    notes: 'Most common hi-rel PCB rework / white-wire gauge. Low profile, abrasion resistant.',
+  },
+  {
+    id: 'ul1423-30',
+    awg: 30,
+    label: 'AWG 30 — Kynar / PVDF (UL1423)',
+    spec: 'UL1423 (PVDF)',
+    insulation: 'PVDF (Kynar)',
+    conductorOdMm: 0.255,
+    insulationOdMm: 0.50,
+    ampacityA: 0.86,
+    voltageRatingV: 300,
+    resistanceOhmPerM: 0.339,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 105,
+    notes: 'Solid silver-plated copper wire-wrap standard; lower temp rating than ETFE/PTFE.',
+  },
+  {
+    id: 'm22759-11-32',
+    awg: 32,
+    label: 'AWG 32 — M22759/11-32 (PTFE)',
+    spec: 'M22759/11-32',
+    insulation: 'PTFE (Teflon)',
+    conductorOdMm: 0.203,
+    insulationOdMm: 0.58,
+    ampacityA: 0.9,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.538,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 200,
+    notes: 'Ultra-fine pitch IC pins & high-temperature zones; PTFE requires care to avoid cold-flow.',
+  },
+  {
+    id: 'm22759-32-28',
+    awg: 28,
+    label: 'AWG 28 — M22759/32-28 (ETFE)',
+    spec: 'M22759/32-28',
+    insulation: 'Cross-linked ETFE (Tefzel)',
+    conductorOdMm: 0.321,
+    insulationOdMm: 0.69,
+    ampacityA: 2.0,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.228,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 150,
+    notes: 'Great balance of solderability, mechanical strength, and fine-pitch clearance.',
+  },
+  {
+    id: 'm22759-32-26',
+    awg: 26,
+    label: 'AWG 26 — M22759/32-26 (ETFE)',
+    spec: 'M22759/32-26',
+    insulation: 'Cross-linked ETFE (Tefzel)',
+    conductorOdMm: 0.405,
+    insulationOdMm: 0.81,
+    ampacityA: 3.1,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.143,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 150,
+    notes: 'General-purpose aerospace digital/analog bus & low-current rail jumper.',
+  },
+  {
+    id: 'm22759-32-24',
+    awg: 24,
+    label: 'AWG 24 — M22759/32-24 (ETFE)',
+    spec: 'M22759/32-24',
+    insulation: 'Cross-linked ETFE (Tefzel)',
+    conductorOdMm: 0.511,
+    insulationOdMm: 0.99,
+    ampacityA: 4.5,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.090,
+    minBendRadiusFactor: 4,
+    maxBondSpacingMm: 25,
+    tempRatingC: 150,
+    notes: 'Power supply sense/feed jumpers and moderate-current discrete mods.',
+  },
+  {
+    id: 'm22759-34-22',
+    awg: 22,
+    label: 'AWG 22 — M22759/34-22 (ETFE)',
+    spec: 'M22759/34-22',
+    insulation: 'Normal-wall ETFE',
+    conductorOdMm: 0.644,
+    insulationOdMm: 1.27,
+    ampacityA: 6.5,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.056,
+    minBendRadiusFactor: 5,
+    maxBondSpacingMm: 25,
+    tempRatingC: 150,
+    notes: 'Normal-wall abrasion protection for power rails; verify pad pull strength.',
+  },
+  {
+    id: 'm22759-43-20',
+    awg: 20,
+    label: 'AWG 20 — M22759/43-20 (ETFE)',
+    spec: 'M22759/43-20',
+    insulation: 'Cross-linked ETFE (200°C)',
+    conductorOdMm: 0.812,
+    insulationOdMm: 1.47,
+    ampacityA: 9.0,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.036,
+    minBendRadiusFactor: 5,
+    maxBondSpacingMm: 25,
+    tempRatingC: 200,
+    notes: 'High-current rail rework; strain relief & mechanical anchor mandatory.',
+  },
+  {
+    id: 'm22759-11-18',
+    awg: 18,
+    label: 'AWG 18 — M22759/11-18 (PTFE)',
+    spec: 'M22759/11-18',
+    insulation: 'PTFE (Teflon)',
+    conductorOdMm: 1.024,
+    insulationOdMm: 1.80,
+    ampacityA: 12.5,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.023,
+    minBendRadiusFactor: 6,
+    maxBondSpacingMm: 25,
+    tempRatingC: 200,
+    notes: 'Heavy power bus jumper; only land on reinforced pads, turrets, or busbars.',
+  },
+  {
+    id: 'm22759-11-16',
+    awg: 16,
+    label: 'AWG 16 — M22759/11-16 (PTFE)',
+    spec: 'M22759/11-16',
+    insulation: 'PTFE (Teflon)',
+    conductorOdMm: 1.291,
+    insulationOdMm: 2.08,
+    ampacityA: 16.0,
+    voltageRatingV: 600,
+    resistanceOhmPerM: 0.015,
+    minBendRadiusFactor: 6,
+    maxBondSpacingMm: 25,
+    tempRatingC: 200,
+    notes: 'Primary power jumper; avoid direct landing on small SMT pads to prevent delamination.',
+  },
+];
+
+export const COMMON_PASSIVE_VALUES: Record<ReworkPassiveCategory, readonly string[]> = {
+  resistor: [
+    '0 Ω (jumper)', '10 Ω', '22 Ω', '33 Ω', '49.9 Ω', '100 Ω', '220 Ω', '330 Ω',
+    '470 Ω', '1 kΩ', '2.2 kΩ', '4.7 kΩ', '10 kΩ', '47 kΩ', '100 kΩ', '1 MΩ',
+  ],
+  capacitor: ['10 pF', '47 pF', '100 pF', '1 nF', '10 nF', '100 nF (0.1 µF)', '1 µF', '10 µF', '47 µF'],
+  inductor: ['100 nH', '470 nH', '1 µH', '2.2 µH', '4.7 µH', '10 µH', '22 µH', '100 µH'],
+  ferrite: ['60 Ω@100MHz', '120 Ω@100MHz', '300 Ω@100MHz', '600 Ω@100MHz', '1 kΩ@100MHz'],
+  diode: ['1N4148 / switching', 'Schottky (low Vf)', 'TVS clamp', 'Zener 3.3V', 'Zener 5.1V'],
+  fuse: ['0.25 A', '0.5 A', '1.0 A', '2.0 A', '3.15 A', '5.0 A'],
+  ic: ['Logic gate (1G)', 'Op-amp (SOIC-8)', 'LDO regulator', 'Supervisor / Reset', 'Custom IC'],
+};
+
+export const REWORK_PACKAGES = [
+  '0402', '0603', '0805', '1206', 'MELF', 'Axial TH', 'SOD-323', 'SOT-23', 'SOIC-8', 'Custom',
+] as const;
+
+export const ADHESIVE_SPECS = [
+  { id: 'ec2216', label: 'Epoxy EC-2216 / EA9396 (Class 3 flight)', cure: '24h @ 25°C (or heat cure)' },
+  { id: 'rtv3145', label: 'Silicone RTV DC 3145 (MIL-A-46146)', cure: '24–72h moisture cure' },
+  { id: 'uralane', label: 'Polyurethane staking (Uralane 5750)', cure: '24h + post-cure' },
+  { id: 'ca-stake', label: 'Cyanoacrylate tack + Epoxy stake (IPC-7711)', cure: 'Tack instant, stake 24h' },
+  { id: 'kapton', label: 'Kapton / polyimide tape (lab/prototype only)', cure: 'Temporary — NOT for flight' },
+] as const;
+
+export const WIRE_COLORS = [
+  { id: 'white', label: 'White (aerospace standard)', hex: '#f8fafc' },
+  { id: 'yellow', label: 'Yellow', hex: '#facc15' },
+  { id: 'orange', label: 'Orange', hex: '#fb923c' },
+  { id: 'cyan', label: 'Blue / Cyan', hex: '#38bdf8' },
+  { id: 'red', label: 'Red (power)', hex: '#f87171' },
+  { id: 'green', label: 'Green', hex: '#4ade80' },
+  { id: 'black', label: 'Black (return)', hex: '#475569' },
+] as const;
+
+export const IPC_REWORK_GUIDELINES: ReadonlyArray<{
+  standard: string;
+  topic: string;
+  requirement: string;
+}> = [
+  {
+    standard: 'IPC-7711/7721 2.2.1',
+    topic: 'Minimum Bend Radius',
+    requirement: 'Route jumper wires with smooth radii ≥ 3–6× insulation OD (4× typical for AWG 24–30 ETFE/PTFE). Never crease or form sharp < 90° bends.',
+  },
+  {
+    standard: 'IPC-7711/7721 2.1.1',
+    topic: 'Adhesive Bonding / Staking',
+    requirement: 'Bond wires at intervals ≤ 25 mm (1 in) for Class 3 aerospace, at every direction change, and within ~6 mm of each solder termination for strain relief.',
+  },
+  {
+    standard: 'IPC-A-610 Class 3',
+    topic: 'Conductor Routing Clearance',
+    requirement: 'Keep wires flat against the board surface (never bridging high-temp parts or sharp heatsink edges). Route clear of mounting holes, test points, and PCB edges.',
+  },
+  {
+    standard: 'NASA-STD-8739.4',
+    topic: 'Deadbug / Inverted Part Mounting',
+    requirement: 'Bond deadbugged IC/passive bodies securely to clean laminate/mask with qualified epoxy or RTV (non-corrosive). Verify no floating unsupported body.',
+  },
+  {
+    standard: 'IPC-7711/7721 2.2.1',
+    topic: 'Inline Series Components',
+    requirement: 'Encapsulate inline resistors/diodes and exposed leads in clear or PTFE/Kynar heat-shrink sleeving and stake the body so vibration cannot fatigue the joint.',
+  },
+  {
+    standard: 'NASA-STD-8739.4',
+    topic: 'Ampacity Derating',
+    requirement: 'Derate wire continuous current to ≤ 80% of rated ampacity (more in vacuum/bundled harness) and verify voltage drop across the routed length.',
+  },
+  {
+    standard: 'IPC-7711/7721 2.4.1',
+    topic: 'Cut Trace & Conformal Coat',
+    requirement: 'Document cut-trace gap (≥ 0.5 mm recommended) with electrical isolation check. Remove conformal coat locally prior to soldering and re-coat after inspection.',
+  },
+];
+
+export interface ReworkPoint2D {
+  xMm: number;
+  yMm: number;
+}
+
+export interface ReworkWireSelection {
+  useCustom: boolean;
+  specId: string;
+  customAwg: string;
+  customOdMm: number;
+  customAmpacityA: number;
+  customVoltageV: number;
+  customResistanceOhmPerM: number;
+  customInsulation: string;
+}
+
+export interface ReworkComponent {
+  id: string;
+  refDes: string;
+  category: ReworkPassiveCategory;
+  value: string;
+  partNumber: string;
+  pkg: string;
+  mountMethod: ReworkMountMethod;
+  sleeved: boolean;
+  notes: string;
+}
+
+export interface ReworkMod {
+  id: string;
+  label: string;
+  kind: ReworkKind;
+  side: ReworkSide;
+  visible: boolean;
+  fromTarget: string;
+  fromPt: ReworkPoint2D;
+  toTarget: string;
+  toPt: ReworkPoint2D;
+  routeStyle: ReworkRouteStyle;
+  waypoints: ReworkPoint2D[];
+  wireColorHex: string;
+  wire: ReworkWireSelection;
+  adhesiveId: string;
+  slackPct: number;
+  expectedCurrentA: number;
+  expectedVoltageV: number;
+  cutTraceRequired: boolean;
+  status?: 'proposed' | 'approved' | 'installed' | 'inspected' | 'signed-off';
+  components: ReworkComponent[];
+  notes: string;
+  createdAt: string;
+}
+
+export interface ResolvedWireSpec {
+  label: string;
+  spec: string;
+  insulation: string;
+  odMm: number;
+  ampacityA: number;
+  voltageRatingV: number;
+  resistanceOhmPerM: number;
+  minBendRadiusMm: number;
+  maxBondSpacingMm: number;
+}
+
+export function resolveWireSpec(sel: ReworkWireSelection): ResolvedWireSpec {
+  if (!sel.useCustom) {
+    const found = AEROSPACE_WIRES.find((w) => w.id === sel.specId) ?? AEROSPACE_WIRES[0];
+    return {
+      label: found.label,
+      spec: found.spec,
+      insulation: found.insulation,
+      odMm: found.insulationOdMm,
+      ampacityA: found.ampacityA,
+      voltageRatingV: found.voltageRatingV,
+      resistanceOhmPerM: found.resistanceOhmPerM,
+      minBendRadiusMm: found.insulationOdMm * found.minBendRadiusFactor,
+      maxBondSpacingMm: found.maxBondSpacingMm,
+    };
+  }
+  const od = Math.max(0.1, Number.isFinite(sel.customOdMm) ? sel.customOdMm : 0.6);
+  return {
+    label: `Custom ${sel.customAwg || 'wire'}`,
+    spec: sel.customAwg || 'Custom',
+    insulation: sel.customInsulation || 'Custom',
+    odMm: od,
+    ampacityA: Math.max(0.05, Number.isFinite(sel.customAmpacityA) ? sel.customAmpacityA : 1.0),
+    voltageRatingV: Math.max(1, Number.isFinite(sel.customVoltageV) ? sel.customVoltageV : 300),
+    resistanceOhmPerM: Math.max(0, Number.isFinite(sel.customResistanceOhmPerM) ? sel.customResistanceOhmPerM : 0.3),
+    minBendRadiusMm: od * 4,
+    maxBondSpacingMm: 25,
+  };
+}
+
+export interface ReworkRouteMetrics {
+  points: ReworkPoint2D[];
+  lengthMm: number;
+  totalWithSlackMm: number;
+  bendAnglesDeg: number[];
+  minBendAngleDeg: number | null;
+  bondPoints: ReworkPoint2D[];
+  midpoint: ReworkPoint2D;
+  maxSegmentMm: number;
+}
+
+/**
+ * Generates routed 2D path points, turn angles, total length (with vertical
+ * termination allowance + slack), and IPC-recommended adhesive bond locations.
+ */
+export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
+  const start = mod.fromPt;
+  const end = mod.toPt;
+  const pts: ReworkPoint2D[] = [start];
+
+  if (mod.waypoints.length > 0) {
+    pts.push(...mod.waypoints);
+  } else if (mod.routeStyle === 'manhattan') {
+    if (Math.abs(end.xMm - start.xMm) > 0.2 && Math.abs(end.yMm - start.yMm) > 0.2) {
+      pts.push({ xMm: end.xMm, yMm: start.yMm });
+    }
+  } else if (mod.routeStyle === 'orthogonal') {
+    const midX = (start.xMm + end.xMm) / 2;
+    if (Math.abs(end.xMm - start.xMm) > 0.4 && Math.abs(end.yMm - start.yMm) > 0.4) {
+      pts.push({ xMm: midX, yMm: start.yMm });
+      pts.push({ xMm: midX, yMm: end.yMm });
+    }
+  }
+  pts.push(end);
+
+  let lengthMm = 0;
+  let maxSegmentMm = 0;
+  const segLens: number[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = Math.hypot(pts[i + 1].xMm - pts[i].xMm, pts[i + 1].yMm - pts[i].yMm);
+    segLens.push(d);
+    lengthMm += d;
+    if (d > maxSegmentMm) maxSegmentMm = d;
+  }
+
+  // Interior corner bend angles (180° = straight, 90° = right angle, <90° = sharp!)
+  const bendAnglesDeg: number[] = [];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const ax = pts[i - 1].xMm - pts[i].xMm;
+    const ay = pts[i - 1].yMm - pts[i].yMm;
+    const bx = pts[i + 1].xMm - pts[i].xMm;
+    const by = pts[i + 1].yMm - pts[i].yMm;
+    const magA = Math.hypot(ax, ay);
+    const magB = Math.hypot(bx, by);
+    if (magA < 1e-4 || magB < 1e-4) continue;
+    const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (magA * magB)));
+    bendAnglesDeg.push((Math.acos(cos) * 180) / Math.PI);
+  }
+  const minBendAngleDeg = bendAnglesDeg.length > 0 ? Math.min(...bendAnglesDeg) : null;
+
+  // Recommended adhesive staking points: every <= maxBondSpacingMm along the wire
+  const wire = resolveWireSpec(mod.wire);
+  const bondSpacing = Math.max(8, wire.maxBondSpacingMm);
+  const bondPoints: ReworkPoint2D[] = [];
+  let accum = 0;
+  let nextBondDist = Math.min(6, lengthMm * 0.25);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = segLens[i];
+    if (d < 1e-4) continue;
+    while (nextBondDist <= accum + d && lengthMm > 4) {
+      const t = (nextBondDist - accum) / d;
+      if (t >= 0 && t <= 1) {
+        bondPoints.push({
+          xMm: pts[i].xMm + (pts[i + 1].xMm - pts[i].xMm) * t,
+          yMm: pts[i].yMm + (pts[i + 1].yMm - pts[i].yMm) * t,
+        });
+      }
+      nextBondDist += bondSpacing;
+    }
+    accum += d;
+  }
+
+  // Midpoint along arc length (where deadbug/series component sits)
+  const targetHalf = lengthMm / 2;
+  let walked = 0;
+  let midpoint: ReworkPoint2D = {
+    xMm: (start.xMm + end.xMm) / 2,
+    yMm: (start.yMm + end.yMm) / 2,
+  };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = segLens[i];
+    if (walked + d >= targetHalf && d > 1e-4) {
+      const t = (targetHalf - walked) / d;
+      midpoint = {
+        xMm: pts[i].xMm + (pts[i + 1].xMm - pts[i].xMm) * t,
+        yMm: pts[i].yMm + (pts[i + 1].yMm - pts[i].yMm) * t,
+      };
+      break;
+    }
+    walked += d;
+  }
+
+  const slackFactor = 1 + Math.max(0, Math.min(50, mod.slackPct)) / 100;
+  const terminationAllowanceMm = mod.kind === 'deadbug' ? 0 : 4.0;
+  const totalWithSlackMm = (lengthMm + terminationAllowanceMm) * slackFactor;
+
+  return {
+    points: pts,
+    lengthMm,
+    totalWithSlackMm,
+    bendAnglesDeg,
+    minBendAngleDeg,
+    bondPoints,
+    midpoint,
+    maxSegmentMm,
+  };
+}
+
+export interface ReworkCheckItem {
+  id: string;
+  severity: 'pass' | 'warn' | 'fail';
+  standard: string;
+  title: string;
+  detail: string;
+}
+
+export interface ReworkComplianceResult {
+  status: 'pass' | 'warn' | 'fail';
+  checks: ReworkCheckItem[];
+  wireResistanceOhm: number;
+  voltageDropMv: number;
+  deratedAmpacityA: number;
+  route: ReworkRouteMetrics;
+  wire: ResolvedWireSpec;
+}
+
+export function evaluateReworkCompliance(mod: ReworkMod): ReworkComplianceResult {
+  const wire = resolveWireSpec(mod.wire);
+  const route = buildReworkRoute(mod);
+  const checks: ReworkCheckItem[] = [];
+
+  const deratedAmpacityA = wire.ampacityA * 0.8;
+  const wireResistanceOhm = (route.totalWithSlackMm / 1000) * wire.resistanceOhmPerM;
+  const voltageDropMv = mod.expectedCurrentA * wireResistanceOhm * 1000;
+
+  // 1. Bend radius / corner angle check
+  if (mod.kind !== 'deadbug') {
+    if (route.minBendAngleDeg !== null && route.minBendAngleDeg < 85) {
+      checks.push({
+        id: 'bend-sharp',
+        severity: 'fail',
+        standard: 'IPC-7711/7721 2.2.1',
+        title: `Sharp wire bend (${route.minBendAngleDeg.toFixed(0)}°)`,
+        detail: `Turn angle < 90° risks conductor fatigue/nicking. Add waypoints or widen turn radius to ≥ ${wire.minBendRadiusMm.toFixed(1)} mm.`,
+      });
+    } else if (route.minBendAngleDeg !== null) {
+      checks.push({
+        id: 'bend-ok',
+        severity: 'pass',
+        standard: 'IPC-7711/7721 2.2.1',
+        title: `Bend angle OK (min ${route.minBendAngleDeg.toFixed(0)}°)`,
+        detail: `Form smooth corner radius ≥ ${wire.minBendRadiusMm.toFixed(1)} mm (no creasing).`,
+      });
+    }
+
+    // 2. Staking / adhesive bonding
+    if (mod.adhesiveId === 'kapton') {
+      checks.push({
+        id: 'adhesive-temp',
+        severity: 'warn',
+        standard: 'IPC-7711/7721 2.1.1',
+        title: 'Temporary adhesive selected (Kapton)',
+        detail: 'Kapton tape is acceptable for lab debug only; use EC-2216 epoxy, RTV 3145, or Uralane staking for Class 3 / flight hardware.',
+      });
+    } else {
+      checks.push({
+        id: 'adhesive-ok',
+        severity: 'pass',
+        standard: 'IPC-7711/7721 2.1.1',
+        title: `${route.bondPoints.length} adhesive bond point(s) planned`,
+        detail: `Staking every ≤ ${wire.maxBondSpacingMm} mm and within ~6 mm of bends/terminations.`,
+      });
+    }
+
+    // 3. Long unsupported span reminder
+    if (route.maxSegmentMm > wire.maxBondSpacingMm) {
+      checks.push({
+        id: 'span-stake',
+        severity: 'warn',
+        standard: 'IPC-A-610 Class 3',
+        title: `Long straight span (${route.maxSegmentMm.toFixed(1)} mm)`,
+        detail: `Place intermediate adhesive bond points every ≤ ${wire.maxBondSpacingMm} mm along this span.`,
+      });
+    }
+
+    // 4. Current ampacity (80% aerospace derating)
+    if (mod.expectedCurrentA > wire.ampacityA) {
+      checks.push({
+        id: 'ampacity-fail',
+        severity: 'fail',
+        standard: 'NASA-STD-8739.4',
+        title: `Over current rating (${mod.expectedCurrentA.toFixed(2)} A > ${wire.ampacityA.toFixed(2)} A)`,
+        detail: `Increase wire gauge to reduce heating and voltage drop (${voltageDropMv.toFixed(1)} mV).`,
+      });
+    } else if (mod.expectedCurrentA > deratedAmpacityA) {
+      checks.push({
+        id: 'ampacity-warn',
+        severity: 'warn',
+        standard: 'NASA-STD-8739.4',
+        title: `Exceeds 80% aerospace derating (${deratedAmpacityA.toFixed(2)} A)`,
+        detail: `Wire rated ${wire.ampacityA.toFixed(2)} A continuous. Consider one gauge heavier for thermal margin.`,
+      });
+    } else {
+      checks.push({
+        id: 'ampacity-ok',
+        severity: 'pass',
+        standard: 'NASA-STD-8739.4',
+        title: `Ampacity margin OK (${mod.expectedCurrentA.toFixed(2)} / ${deratedAmpacityA.toFixed(2)} A derated)`,
+        detail: `Est. resistance ${(wireResistanceOhm * 1000).toFixed(1)} mΩ · drop ${voltageDropMv.toFixed(1)} mV.`,
+      });
+    }
+
+    // 5. Voltage rating
+    if (mod.expectedVoltageV > wire.voltageRatingV) {
+      checks.push({
+        id: 'voltage-fail',
+        severity: 'fail',
+        standard: 'MIL-DTL-22759',
+        title: `Voltage exceeds insulation rating (${mod.expectedVoltageV} V > ${wire.voltageRatingV} V)`,
+        detail: `Select higher-voltage insulation (e.g. M22759/11 or /32 600V) and verify creepage/clearance.`,
+      });
+    } else {
+      checks.push({
+        id: 'voltage-ok',
+        severity: 'pass',
+        standard: 'MIL-DTL-22759',
+        title: `Voltage rating OK (${mod.expectedVoltageV} V / ${wire.voltageRatingV} V)`,
+        detail: `${wire.insulation} insulation covers working voltage.`,
+      });
+    }
+  }
+
+  // 6. Deadbug & inline series component checks
+  for (const comp of mod.components) {
+    if (comp.mountMethod === 'inline-sleeve' && !comp.sleeved) {
+      checks.push({
+        id: `sleeve-${comp.id}`,
+        severity: 'warn',
+        standard: 'IPC-7711/7721 2.2.1',
+        title: `${comp.refDes || comp.value}: heat-shrink sleeve recommended`,
+        detail: 'Inline series parts should be insulated in PTFE/Kynar sleeving and bonded to the board.',
+      });
+    }
+    if (!comp.partNumber.trim()) {
+      checks.push({
+        id: `mpn-${comp.id}`,
+        severity: 'warn',
+        standard: 'ECO / Traveler',
+        title: `${comp.refDes || comp.value}: exact MPN not entered`,
+        detail: 'Enter the approved exact part number before releasing the rework traveler.',
+      });
+    }
+  }
+
+  if (mod.components.length > 0 && mod.adhesiveId === 'kapton') {
+    checks.push({
+      id: 'deadbug-bond',
+      severity: 'warn',
+      standard: 'NASA-STD-8739.4',
+      title: 'Deadbug part requires permanent adhesive',
+      detail: 'Bond deadbugged package body with qualified epoxy (EC-2216) or non-corrosive RTV (DC 3145).',
+    });
+  }
+
+  const hasFail = checks.some((c) => c.severity === 'fail');
+  const hasWarn = checks.some((c) => c.severity === 'warn');
+  return {
+    status: hasFail ? 'fail' : hasWarn ? 'warn' : 'pass',
+    checks,
+    wireResistanceOhm,
+    voltageDropMv,
+    deratedAmpacityA,
+    route,
+    wire,
+  };
+}
+
+/* ----------------------------------------------------- persistence & export */
+
+const STORAGE_PREFIX = 'dla-pcb3d-rework-v1::';
+
+export function loadReworkMods(boardKey: string): ReworkMod[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_PREFIX + (boardKey || 'default'));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ReworkMod[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReworkMods(boardKey: string, mods: readonly ReworkMod[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_PREFIX + (boardKey || 'default'), JSON.stringify(mods));
+  } catch {
+    /* file:// or quota exceeded — best-effort persistence */
+  }
+}
+
+export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod[]): string {
+  const lines: string[] = [
+    `# Board Modification / Rework Traveler — ${boardName || 'PCB'}`,
+    '',
+    `Generated: ${new Date().toISOString().slice(0, 10)} · Standards: IPC-7711/7721, IPC-A-610 Class 3, NASA-STD-8739.4`,
+    '',
+  ];
+  if (mods.length === 0) {
+    lines.push('_No rework modifications defined._');
+    return lines.join('\n');
+  }
+  mods.forEach((mod, idx) => {
+    const res = evaluateReworkCompliance(mod);
+    const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId)?.label ?? mod.adhesiveId;
+    lines.push(`## ${idx + 1}. ${mod.label} [${res.status.toUpperCase()}]`);
+    lines.push(`- **Type:** ${mod.kind} · **Side:** ${mod.side} · **Route:** ${mod.routeStyle}`);
+    lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\``);
+    if (mod.kind !== 'deadbug') {
+      lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
+      lines.push(`- **Cut length (incl. ${mod.slackPct}% slack):** ${res.route.totalWithSlackMm.toFixed(1)} mm · **Min bend radius:** ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm · **Est. R:** ${(res.wireResistanceOhm * 1000).toFixed(1)} mΩ`);
+      lines.push(`- **Bond points:** ${res.route.bondPoints.length} (${adhesive})`);
+    }
+    if (mod.cutTraceRequired) {
+      lines.push(`- **Cut Trace Required:** Isolate existing copper track (≥ 0.5 mm gap) and verify continuity before wiring.`);
+    }
+    if (mod.components.length > 0) {
+      lines.push(`- **Added / Deadbug Components:**`);
+      for (const c of mod.components) {
+        lines.push(`  - \`${c.refDes || c.category}\` — ${c.value} (${c.pkg}, ${c.mountMethod}${c.sleeved ? ', sleeved' : ''}) · MPN: \`${c.partNumber || 'TBD'}\``);
+      }
+    }
+    if (mod.notes.trim()) lines.push(`- **Instructions:** ${mod.notes.trim()}`);
+    lines.push('');
+    lines.push('### Compliance Checks');
+    for (const chk of res.checks) {
+      lines.push(`- [${chk.severity.toUpperCase()}] **${chk.title}** (${chk.standard}): ${chk.detail}`);
+    }
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+export function exportReworkCsv(mods: readonly ReworkMod[]): string {
+  const esc = (v: unknown) => {
+    const s = String(v ?? '');
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = [
+    'Label', 'Kind', 'Side', 'Status', 'From', 'To', 'Wire Spec', 'Cut Length (mm)',
+    'Min Bend Radius (mm)', 'Bond Points', 'Adhesive', 'Cut Trace', 'Components (RefDes:Value:MPN)', 'Notes',
+  ];
+  const rows = mods.map((m) => {
+    const res = evaluateReworkCompliance(m);
+    const comps = m.components.map((c) => `${c.refDes}:${c.value}:${c.partNumber || 'TBD'}`).join('; ');
+    return [
+      m.label, m.kind, m.side, res.status, m.fromTarget, m.toTarget, res.wire.spec,
+      res.route.totalWithSlackMm.toFixed(1), res.wire.minBendRadiusMm.toFixed(1),
+      res.route.bondPoints.length, m.adhesiveId, m.cutTraceRequired ? 'YES' : 'NO', comps, m.notes,
+    ].map(esc).join(',');
+  });
+  return [header.map(esc).join(','), ...rows].join('\n');
+}
+
+export function createDefaultReworkMod(index = 1): ReworkMod {
+  return {
+    id: `mod-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    label: `W${index}`,
+    kind: 'white-wire',
+    side: 'TOP',
+    visible: true,
+    fromTarget: '',
+    fromPt: { xMm: 10, yMm: 10 },
+    toTarget: '',
+    toPt: { xMm: 45, yMm: 28 },
+    routeStyle: 'orthogonal',
+    waypoints: [],
+    wireColorHex: '#f8fafc',
+    wire: {
+      useCustom: false,
+      specId: AEROSPACE_WIRES[0].id,
+      customAwg: 'AWG 30',
+      customOdMm: 0.56,
+      customAmpacityA: 1.4,
+      customVoltageV: 600,
+      customResistanceOhmPerM: 0.361,
+      customInsulation: 'ETFE',
+    },
+    adhesiveId: 'ec2216',
+    slackPct: 10,
+    expectedCurrentA: 0.25,
+    expectedVoltageV: 3.3,
+    cutTraceRequired: false,
+    components: [],
+    notes: '',
+    createdAt: new Date().toISOString(),
+  };
+}

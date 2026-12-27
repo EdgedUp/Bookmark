@@ -382,16 +382,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2940 lines)
-- L197:App
+### pcb-3d-studio/src/App.tsx (3080 lines)
+- L201:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (186 lines)
 - L47:AppGlobalOverlays
-### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (200 lines)
-- L28:BoardMiniMapHud
+### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (264 lines)
+- L29:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
@@ -412,12 +412,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:TopToolbar
 ### pcb-3d-studio/src/components/ViewportDock.tsx (349 lines)
 - L54:ViewportDock
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
+- L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (429 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (504 lines)
-- L108:WorkspaceInspector
-### pcb-3d-studio/src/config/workspaces.ts (232 lines)
-- L24:WORKSPACES, L213:ALL_WORKSPACE_TOOLS, L225:getWorkspaceForTab, L229:getToolMeta
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (506 lines)
+- L110:WorkspaceInspector
+### pcb-3d-studio/src/config/workspaces.ts (240 lines)
+- L24:WORKSPACES, L221:ALL_WORKSPACE_TOOLS, L233:getWorkspaceForTab, L237:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (165 lines)
 - L63:clearAnalysisCache, L70:registerPendingConnectivityMemo, L89:getPendingConnectivityMemo, L97:clearPendingConnectivityMemo, L102:setCachedConnectivityMemo, L115:peekCachedConnectivityMemo, L126:getCachedConnectivityMemo
 - L141:setCachedConformanceReport, L151:getCachedConformanceReport
@@ -458,7 +460,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/ipcXmlScanner.ts (330 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L123:isOffsetIgnored, L141:findTagEnd, L161:scanXmlAttrs
 - L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L318:findFirstTag
-### pcb-3d-studio/src/core/pluginTypes.ts (96 lines)
+### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
@@ -641,7 +643,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
 - L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
-### pcb-3d-studio/src/plugins/review/review.ts (2557 lines)
+### pcb-3d-studio/src/plugins/review/review.ts (2200 lines)
 - L17:REVIEW_SCHEMA_VERSION, L18:REVIEW_STORAGE_PREFIX, L294:reviewUid, L308:normalizeSeverity, L322:normalizeCategory, L344:sanitizeEvidence, L365:fingerprintFinding
 - L371:findDuplicateFindings, L415:CHECKLIST_TEMPLATES, L532:CHECKLIST_TEMPLATE_LIST, L547:instantiateChecklist, L569:createReviewSession, L610:updateMetadata, L625:applyChecklistTemplate
 - L648:updateChecklistItem, L682:checklistProgress, L697:FINDING_TRANSITIONS, L705:canTransitionFinding, L709:nextRid, L739:addFinding, L816:transitionFinding
@@ -650,10 +652,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1268:recordApproval, L1296:updateGateConfig, L1329:evaluateGate, L1408:computeMetrics, L1438:computeReadiness
 ### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (185 lines)
 - L26:buildAutoFindings, L144:buildEcoChanges
-### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1501 lines)
-- L186:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1435 lines)
+- L120:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanelHelpers.tsx (83 lines)
+- L8:severityCls, L17:statusCls, L30:Badge, L38:Bar, L48:downloadText, L57:loadOrCreateReviewSession
+### pcb-3d-studio/src/plugins/review/reviewReports.ts (387 lines)
+- L18:escapeHtml, L25:escapeReviewCsvCell, L38:reviewReportFileName, L67:buildFindingsCsv, L87:buildEcoCsv, L104:buildMarkdownReport, L270:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (184 lines)
+- L31:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (777 lines)
+- L36:AEROSPACE_WIRES, L199:COMMON_PASSIVE_VALUES, L212:REWORK_PACKAGES, L216:ADHESIVE_SPECS, L224:WIRE_COLORS, L234:IPC_REWORK_GUIDELINES, L341:resolveWireSpec
+- L385:buildReworkRoute, L506:evaluateReworkCompliance, L661:loadReworkMods, L672:saveReworkMods, L680:exportReworkMarkdown, L722:exportReworkCsv, L743:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (955 lines)
+- L69:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (357 lines)
+- L38:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (598 lines)
+- L22:REWORK_STATUSES, L37:generateTechnicianSteps, L128:recommendWireSpec, L205:checkRouteObstacles, L238:autoRouteAvoidingObstacles, L300:computeRouteCorners, L321:buildFilletedSvgPath
+- L364:checkNetBridgeWarning, L408:summarizeReworkCutList, L446:duplicateReworkMod, L475:buildRouteSvgMarkup, L546:exportReworkHtml
+### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
+- L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:DIFF_PAIR_PATTERNS, L47:detectDifferentialPairs, L88:buildUnifiedCommandIndex, L147:scoreCommandEntry, L166:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
@@ -1399,6 +1419,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (173 lines, 10 cases)
+- L13: reworkData
+- L14: ships an aerospace wire gauge database and supports manual override
+- L38: routes orthogonal wires, calculates bond points, and checks sharp bends
+- L60: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
+- L111: reworkRouting
+- L112: auto-sizes lightest aerospace wire for air vs vacuum derating
+- L121: detects obstacle crossings and auto-routes around them
+- L138: builds rounded fillet paths and flags sharp corners
+- L145: flags conflicting power/ground net bridges without cut trace
+- L151: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
@@ -1432,7 +1463,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104: handles empty and malformed hashes gracefully
 - L111: round-trips bareBoard and lighting preset while omitting defaults
 - L122: round-trips polarityOverrides and filters invalid keys
-### pcb-3d-studio/src/__tests__/workspaces.test.ts (55 lines, 3 cases)
-- L30: workspace navigation taxonomy
-- L31: groups all 17 PluginTabId tools exactly once across 5 compact workspaces
-- L46: resolves every tool back to its owning workspace and metadata
+### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
+- L31: workspace navigation taxonomy
+- L32: groups all 18 PluginTabId tools exactly once across 5 compact workspaces
+- L47: resolves every tool back to its owning workspace and metadata
