@@ -59,6 +59,10 @@ import {
 import type { GeometryBox } from './core/geometryIndex';
 import { CAMERA_NAV_HELP } from './core/cameraNavigation';
 import { onBoardStorageError } from './utils/boardStorage';
+import {
+  deriveBoardForbiddenTokens,
+  registerActiveExportContextProvider,
+} from './utils/exportGateway';
 import { useViewportNavigation, type ContextMenuPayload } from './hooks/useViewportNavigation';
 import { BUNDLED_SAMPLES } from './core/samples';
 import {
@@ -343,13 +347,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    return onBoardStorageError((res, namespace) => {
+    registerActiveExportContextProvider(() => {
+      const s = useViewerStore.getState();
+      return {
+        policy: {
+          redacted: false,
+          classification: 'Internal',
+          forbiddenTokens: deriveBoardForbiddenTokens({
+            boardName: s.boardName,
+            rawXmlName: s.rawXmlName,
+            sourceSha256: s.boardSha256,
+            nets: s.nets,
+            bomRows: s.bomRows,
+          }),
+        },
+        boardIdentity: {
+          boardName: s.boardName,
+          sourceSha256: s.boardSha256 || null,
+          rawXmlName: s.rawXmlName || null,
+        },
+      };
+    });
+    const unsubStorage = onBoardStorageError((res, namespace) => {
       if (res.quotaExceeded) {
         showToast(`Browser storage quota reached — ${namespace} changes could not be saved.`);
       } else if (res.error) {
         showToast(`Could not save ${namespace}: ${res.error}`);
       }
     });
+    return () => {
+      registerActiveExportContextProvider(null);
+      unsubStorage();
+    };
   }, [showToast]);
 
   const handleViewerError = useCallback((event: ErrorEvent) => {

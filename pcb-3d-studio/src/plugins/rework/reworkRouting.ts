@@ -569,6 +569,25 @@ export function autoRouteWithStatus(
   obstacles: readonly ReworkObstacle[],
   marginMm = 1.0,
 ): AutoRouteResult {
+  const isThrough = Boolean(mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt);
+  if (isThrough && mod.transitionViaPt && mod.toSide) {
+    const vp = mod.transitionViaPt;
+    const leg1Hits = checkRouteObstacles([mod.fromPt, vp], obstacles, mod.side).length;
+    const leg2Hits = checkRouteObstacles([vp, mod.toPt], obstacles, mod.toSide).length;
+    if (leg1Hits + leg2Hits === 0) {
+      return { status: 'clear', waypoints: [vp], remainingHits: 0 };
+    }
+    const leg1Wps = autoRouteAvoidingObstacles({ ...mod, toPt: vp, toSide: undefined, transitionViaPt: undefined }, obstacles, marginMm);
+    const leg2Wps = autoRouteAvoidingObstacles({ ...mod, fromPt: vp, side: mod.toSide, toSide: undefined, transitionViaPt: undefined }, obstacles, marginMm);
+    const combined = [...leg1Wps, vp, ...leg2Wps];
+    const rem1 = checkRouteObstacles([mod.fromPt, ...leg1Wps, vp], obstacles, mod.side).length;
+    const rem2 = checkRouteObstacles([vp, ...leg2Wps, mod.toPt], obstacles, mod.toSide).length;
+    return {
+      status: rem1 + rem2 === 0 ? 'detour' : 'blocked',
+      waypoints: combined,
+      remainingHits: rem1 + rem2,
+    };
+  }
   const sideObs = obstacles.filter((o) => o.kind === 'hole' || !o.side || o.side === mod.side);
   const directHits = checkRouteObstacles([mod.fromPt, mod.toPt], sideObs, mod.side).length;
   if (directHits === 0) {

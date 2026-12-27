@@ -10,6 +10,7 @@ import {
   buildNetlistCsv,
   buildNetlistJson,
   copyToClipboard,
+  downloadBlobFile,
   downloadDataUrl,
   downloadTextFile,
   safeFileStem,
@@ -92,12 +93,7 @@ export function useExportActions({
       }
       if (kind === 'glb') {
         if (!s.glbBytes) return;
-        const url = URL.createObjectURL(new Blob([s.glbBytes], { type: 'model/gltf-binary' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${stem}.glb`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        downloadBlobFile(new Blob([s.glbBytes], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb' });
         showToast(`Exported ${stem}.glb`);
         return;
       }

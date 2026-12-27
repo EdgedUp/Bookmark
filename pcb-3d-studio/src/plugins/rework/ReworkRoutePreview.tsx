@@ -189,6 +189,13 @@ export function ReworkRoutePreview({
       return new Set<string>();
     }
     const route = buildReworkRoute(activeMod);
+    if (route.viaIndex !== null && activeMod.toSide && activeMod.toSide !== activeMod.side) {
+      const leg1 = route.points.slice(0, route.viaIndex + 1);
+      const leg2 = route.points.slice(route.viaIndex);
+      const hits1 = checkRouteObstacles(leg1, obstacles, activeMod.side);
+      const hits2 = checkRouteObstacles(leg2, obstacles, activeMod.toSide);
+      return new Set([...hits1, ...hits2].map((h) => h.obstacle.id));
+    }
     return new Set(checkRouteObstacles(route.points, obstacles, activeMod.side).map((h) => h.obstacle.id));
   }, [activeMod, obstacles]);
 

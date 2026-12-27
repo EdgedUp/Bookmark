@@ -2,14 +2,15 @@
  * Fail-closed export gateway.
  *
  * Owns export filenames, policy manifests (source SHA, content hash,
- * classification), and post-serialization leak scanning so redacted exports
- * cannot leave the app if any forbidden token or raw SHA leaks through.
+ * classification), board-derived forbidden tokens, and post-serialization leak
+ * scanning so redacted exports cannot leave the app if any forbidden token or
+ * raw SHA leaks through.
  */
 import type { Deck } from '../plugins/presentation/types';
 
 export type RedactedDeck = Deck & { readonly __brand: 'RedactedDeck' };
 
-export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg';
+export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg' | 'png' | 'glb' | 'xml' | 'txt';
 
 export interface ExportPolicy {
   redacted: boolean;
@@ -20,6 +21,9 @@ export interface ExportPolicy {
 export interface ExportBoardIdentity {
   boardName: string;
   sourceSha256: string | null;
+  rawXmlName?: string | null;
+  author?: string | null;
+  revision?: string | null;
 }
 
 export interface ExportRequest {
@@ -42,6 +46,59 @@ export interface ExportManifest {
 export interface LeakScanResult {
   clean: boolean;
   hits: string[];
+}
+
+export interface ActiveExportContext {
+  policy: ExportPolicy;
+  boardIdentity: ExportBoardIdentity;
+}
+
+let activeContextProvider: (() => ActiveExportContext) | null = null;
+
+/** Register the live store provider so download helpers always pull board identity and redaction state. */
+export function registerActiveExportContextProvider(provider: (() => ActiveExportContext) | null): void {
+  activeContextProvider = provider;
+}
+
+export function getActiveExportContext(): ActiveExportContext {
+  if (activeContextProvider) return activeContextProvider();
+  return {
+    policy: { redacted: false, classification: 'Internal', forbiddenTokens: [] },
+    boardIdentity: { boardName: '', sourceSha256: null },
+  };
+}
+
+export function deriveBoardForbiddenTokens(input: {
+  boardName?: string | null;
+  rawXmlName?: string | null;
+  sourceSha256?: string | null;
+  author?: string | null;
+  revision?: string | null;
+  nets?: ReadonlyArray<{ name?: string | null }>;
+  bomRows?: ReadonlyArray<{ refDes?: string | null; partNumber?: string | null }>;
+}): string[] {
+  const out = new Set<string>();
+  const add = (raw?: string | null) => {
+    const t = (raw ?? '').trim();
+    if (t) out.add(t);
+  };
+  add(input.boardName);
+  if (input.rawXmlName) {
+    add(input.rawXmlName);
+    add(input.rawXmlName.replace(/\.[^.]+$/, ''));
+  }
+  add(input.sourceSha256);
+  if (input.sourceSha256 && input.sourceSha256.length >= 16) {
+    add(input.sourceSha256.slice(0, 16));
+  }
+  add(input.author);
+  add(input.revision);
+  for (const n of input.nets ?? []) add(n.name);
+  for (const r of input.bomRows ?? []) {
+    add(r.refDes);
+    add(r.partNumber);
+  }
+  return [...out];
 }
 
 export function fnv1a32Hex(text: string): string {
@@ -81,6 +138,36 @@ export function sanitizeExportStem(raw: string): string {
   return cleaned || 'export';
 }
 
+function buildRedactedFileName(format: ExportFormat, contentHash: string): string {
+  return `redacted-${format}-${contentHash}.${format}`;
+}
+
+function embedManifest(format: ExportFormat, content: string, manifest: ExportManifest): string {
+  const tag = `export-manifest:${JSON.stringify({
+    classification: manifest.classification,
+    redacted: manifest.redacted,
+    hash: manifest.contentHashFnv1a,
+    exportedAt: manifest.exportedAtIso,
+  })}`;
+  if (format === 'html' || format === 'xml' || format === 'svg') {
+    return `${content}\n<!-- ${tag} -->\n`;
+  }
+  if (format === 'md' || format === 'txt') {
+    return `${content}\n\n<!-- ${tag} -->\n`;
+  }
+  if (format === 'json') {
+    try {
+      const parsed = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return JSON.stringify({ ...parsed, _exportManifest: manifest }, null, 2);
+      }
+    } catch {
+      /* leave non-object JSON untouched */
+    }
+  }
+  return content;
+}
+
 export function prepareTextExport(
   req: ExportRequest,
   content: string,
@@ -93,21 +180,66 @@ export function prepareTextExport(
       hits: scan.hits,
     };
   }
-  const stem = req.policy.redacted
-    ? sanitizeExportStem(`redacted-${req.label}`)
-    : sanitizeExportStem(`${req.boardIdentity.boardName || 'board'}-${req.label}`);
+  const contentHash = fnv1a32Hex(content);
+  const fileName = req.policy.redacted
+    ? buildRedactedFileName(req.format, contentHash)
+    : `${sanitizeExportStem(`${req.boardIdentity.boardName || 'board'}-${req.label}`)}.${req.format}`;
+  const manifest: ExportManifest = {
+    format: req.format,
+    fileName,
+    classification: req.policy.classification,
+    redacted: req.policy.redacted,
+    sourceSha256: req.policy.redacted ? null : req.boardIdentity.sourceSha256,
+    contentHashFnv1a: contentHash,
+    exportedAtIso: new Date().toISOString(),
+  };
+  const outputContent = req.policy.redacted ? embedManifest(req.format, content, manifest) : content;
+  return {
+    ok: true,
+    fileName,
+    content: outputContent,
+    manifest,
+  };
+}
+
+/**
+ * Fail-closed gate for binary exports (PPTX, PDF, PNG, GLB).
+ * Under redaction, blocks binary exports outright unless explicitly allowed
+ * after verifying no embedded text leaks.
+ */
+export function prepareBinaryExport(
+  req: ExportRequest,
+  bytes: Uint8Array,
+): { ok: true; fileName: string; manifest: ExportManifest } | { ok: false; reason: string; hits: string[] } {
+  if (req.policy.redacted) {
+    // Decode latin1 slice for embedded-text scanning (catches uncompressed XML/JSON/PDF strings).
+    const probe = new TextDecoder('latin1').decode(bytes);
+    const scan = scanExportForLeaks(probe, req.policy);
+    if (!scan.clean) {
+      return {
+        ok: false,
+        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected.`,
+        hits: scan.hits,
+      };
+    }
+    return {
+      ok: false,
+      reason: `Redacted binary export (${req.format.toUpperCase()}) is blocked in fail-closed mode because compressed/raster pixels cannot be proven free of board markings.`,
+      hits: [`binary-format:${req.format}`],
+    };
+  }
+  const stem = sanitizeExportStem(`${req.boardIdentity.boardName || 'board'}-${req.label}`);
   const fileName = `${stem}.${req.format}`;
   return {
     ok: true,
     fileName,
-    content,
     manifest: {
       format: req.format,
       fileName,
       classification: req.policy.classification,
-      redacted: req.policy.redacted,
-      sourceSha256: req.policy.redacted ? null : req.boardIdentity.sourceSha256,
-      contentHashFnv1a: fnv1a32Hex(content),
+      redacted: false,
+      sourceSha256: req.boardIdentity.sourceSha256,
+      contentHashFnv1a: String(bytes.byteLength),
       exportedAtIso: new Date().toISOString(),
     },
   };

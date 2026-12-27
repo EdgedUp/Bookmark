@@ -21,6 +21,7 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
+import { downloadBlobFile } from '../../utils/exportPipeline';
 import { captureBoardViews, rasterizeDeckSvgs, svgDataUrl } from './capture';
 import { buildPresentationData, type PresentationInput } from './data';
 import { AUDIENCE_PRESETS, buildDeck } from './deck';
@@ -140,12 +141,7 @@ function loadPersisted(boardKey: string, boardName: string): PersistedOptions {
 }
 
 function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadBlobFile(blob, filename);
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

@@ -69,7 +69,7 @@ export function DrcPanel({
   onToggleDrcPins,
   onToast,
 }: DrcPanelProps) {
-  const effectiveBoardKey = boardKey || boardName || 'default';
+  const effectiveBoardKey = boardKey ?? '';
   const [preset, setPreset] = useState<DrcPresetId>('standard');
   const [config, setConfig] = useState<DrcRuleConfig>({ ...DRC_PRESETS.standard.config });
   const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');

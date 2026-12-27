@@ -267,11 +267,17 @@ export function ReworkPanel({
   const techSteps = useMemo(() => (activeMod ? generateTechnicianSteps(activeMod) : []), [activeMod]);
   const obstacleHits = useMemo(() => {
     if (!activeMod || !compliance || activeMod.kind === 'deadbug' || activeMod.kind === 'remove-component' || obstacles.length === 0) return [];
-    const centerline = buildReworkFilletedCenterline(
-      buildReworkRoute(activeMod).points,
-      Math.max(0.8, compliance.wire.minBendRadiusMm),
-      8,
-    );
+    const route = buildReworkRoute(activeMod);
+    const radius = Math.max(0.8, compliance.wire.minBendRadiusMm);
+    if (route.viaIndex !== null && activeMod.toSide && activeMod.toSide !== activeMod.side) {
+      const leg1 = buildReworkFilletedCenterline(route.points.slice(0, route.viaIndex + 1), radius, 8);
+      const leg2 = buildReworkFilletedCenterline(route.points.slice(route.viaIndex), radius, 8);
+      return [
+        ...checkRouteObstacles(leg1, obstacles, activeMod.side),
+        ...checkRouteObstacles(leg2, obstacles, activeMod.toSide),
+      ];
+    }
+    const centerline = buildReworkFilletedCenterline(route.points, radius, 8);
     return checkRouteObstacles(centerline, obstacles, activeMod.side);
   }, [activeMod, compliance, obstacles]);
   const wireStackAnalysis = useMemo(() => computeWireStackOffsets(mods), [mods]);
@@ -1064,7 +1070,8 @@ export function ReworkPanel({
                             .map((h, hi) => {
                               const ev = evaluateHole(h, hi);
                               const badge = ev.safetyStatus === 'safe' ? '✓' : ev.safetyStatus === 'unsafe' ? '⚠' : '?';
-                              const text = `${badge} ${ev.name} | ${ev.net || 'no-net'} | ${ev.plating} | ${ev.spanLabel} | drill Ø${ev.diameterMm.toFixed(2)}mm (${ev.distanceMm.toFixed(1)}mm)`;
+                              const padLabel = h.padDiameterMm != null && h.padDiameterMm > 0 ? ` pad Ø${h.padDiameterMm.toFixed(2)}mm` : '';
+                              const text = `${badge} ${ev.name} | ${ev.net || 'no-net'} | ${ev.plating} | ${ev.spanLabel} | drill Ø${ev.diameterMm.toFixed(2)}mm${padLabel} (${ev.distanceMm.toFixed(1)}mm)`;
                               return { h, hi, ev, text };
                             })
                             .filter((row) => !q || row.text.toLowerCase().includes(q) || `${row.h.x.toFixed(1)},${row.h.y.toFixed(1)}`.includes(q))

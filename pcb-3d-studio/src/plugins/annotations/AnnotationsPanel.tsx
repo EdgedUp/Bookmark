@@ -9,6 +9,7 @@ import {
   type ReviewAnnotation,
 } from './annotationSchema';
 import { prepareImportTransaction } from '../../utils/importTransaction';
+import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 
 export interface AnnotationsPanelProps {
   boardName: string;
@@ -45,6 +46,7 @@ export function AnnotationsPanel({
   const [severity, setSeverity] = useState<AnnotationSeverity>('info');
   const [filterCat, setFilterCat] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'open' | 'resolved'>('ALL');
+  const [lastImportUndo, setLastImportUndo] = useState<ReviewAnnotation[] | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   const canAttach = Boolean(selection && selection.id !== 'board' && selection.kind !== 'layer' && selection.kind !== 'net');
@@ -88,12 +90,7 @@ export function AnnotationsPanel({
 
   const handleExportJson = () => {
     const json = serializeAnnotationBundle(boardSha256, boardName, annotations);
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_')}-annotations.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadTextFile(json, `${safeFileStem(boardName)}-annotations.json`, 'application/json');
     onToast(`Exported ${annotations.length} annotation(s) as JSON.`);
   };
 
@@ -143,7 +140,9 @@ export function AnnotationsPanel({
       onToast('Annotation import cancelled.');
       return;
     }
-    onUpdateAnnotations(tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined));
+    const next = tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined);
+    setLastImportUndo(tx.undoSnapshot);
+    onUpdateAnnotations(next);
     onToast(
       `Imported annotations: +${added.length} added, ${updated.length} updated${rejected ? ` (${rejected} skipped)` : ''}.`,
     );
@@ -152,6 +151,19 @@ export function AnnotationsPanel({
   return (
     <div className="flex h-full flex-col gap-2.5 overflow-y-auto p-3 text-xs">
       <div className="flex items-center justify-between gap-1.5">
+        {lastImportUndo && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60"
+            onClick={() => {
+              onUpdateAnnotations(lastImportUndo);
+              setLastImportUndo(null);
+              onToast('Undid last annotation import.');
+            }}
+          >
+            Undo Import
+          </button>
+        )}
         <button
           id="toggleClickToPinBtn"
           type="button"

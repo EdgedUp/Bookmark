@@ -39,7 +39,7 @@ const VALID_STATUSES = new Set<AnnotationStatus>(['open', 'resolved']);
 const STORAGE_PREFIX = 'dla-pcb3d-annotations-v1:';
 
 export function annotationStorageKey(boardSha256: string): string {
-  return `${STORAGE_PREFIX}${boardSha256 || 'default'}`;
+  return boardSha256 ? `${STORAGE_PREFIX}${boardSha256}` : '';
 }
 
 export function loadAnnotationsFromStorage(boardSha256: string): ReviewAnnotation[] {

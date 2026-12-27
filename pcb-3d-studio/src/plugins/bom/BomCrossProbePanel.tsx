@@ -43,6 +43,7 @@ export function BomCrossProbePanel({
   const uploadRef = useRef<HTMLInputElement>(null);
   const tcRef = useRef<HTMLInputElement>(null);
   const [tcResult, setTcResult] = useState<TeamcenterCompare | null>(null);
+  const [lastBomUndo, setLastBomUndo] = useState<{ rows: BomRow[]; extraColumns: string[]; label: string } | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   // Scroll matching row into view when selected from 3D board
@@ -113,6 +114,17 @@ export function BomCrossProbePanel({
       const { mergeExternalBomTable, parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
       const result = mergeExternalBomTable(bomRows, table);
+      if (result.matchedCount === 0) {
+        onToast(`BOM import rejected: ${file.name} matched 0 of ${bomRows.length} components.`);
+        return;
+      }
+      if (typeof window !== 'undefined' && !window.confirm(
+        `External BOM preview (${file.name}):\n• Matched: ${result.matchedCount}/${bomRows.length}\n• New columns: ${result.extraColumns.length}\n\nApply merge?`,
+      )) {
+        onToast('BOM import cancelled.');
+        return;
+      }
+      setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: file.name });
       onMergeResult(result.rows, result.extraColumns, file.name);
       onToast(
         `Merged ${result.matchedCount}/${bomRows.length} components from ${file.name} (${result.extraColumns.length} columns).`,
@@ -150,6 +162,7 @@ export function BomCrossProbePanel({
         }
       }
       for (const col of externalColumns) tcColumns.add(col);
+      setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: `Teamcenter: ${file.name}` });
       setTcResult(result);
       onMergeResult(result.rows, [...tcColumns], `Teamcenter: ${file.name}`);
       onToast(`Teamcenter BOM applied: ${result.matched} matched, ${result.pnChanged} PN changed, ${result.missing} missing, ${result.extra} extra, ${result.qtyMismatch} qty mismatch.`);
@@ -167,6 +180,17 @@ export function BomCrossProbePanel({
     const { mergeExternalBomTable, parseDelimitedText } = await import('./bomExtractor');
     const table = parseDelimitedText(active.text);
     const result = mergeExternalBomTable(bomRows, table);
+    if (result.matchedCount === 0) {
+      onToast(`Active BOM pull rejected: ${active.fileName} matched 0 of ${bomRows.length} components.`);
+      return;
+    }
+    if (typeof window !== 'undefined' && !window.confirm(
+      `Active BOM preview (${active.fileName}):\n• Matched: ${result.matchedCount}/${bomRows.length}\n• Columns: ${result.extraColumns.length}\n\nApply merge?`,
+    )) {
+      onToast('Active BOM pull cancelled.');
+      return;
+    }
+    setLastBomUndo({ rows: bomRows.map((r) => ({ ...r, extras: { ...r.extras } })), extraColumns: [...externalColumns], label: `${active.fileName} (${active.source})` });
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
     onToast(`Pulled Active BOM: matched ${result.matchedCount}/${bomRows.length} components.`);
   };
@@ -208,6 +232,20 @@ export function BomCrossProbePanel({
           <option value="TOP">Top</option>
           <option value="BOTTOM">Bot</option>
         </select>
+        {lastBomUndo && (
+          <button
+            type="button"
+            className="rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60"
+            onClick={() => {
+              onMergeResult(lastBomUndo.rows, lastBomUndo.extraColumns, lastBomUndo.label);
+              setTcResult(null);
+              setLastBomUndo(null);
+              onToast('Undid last BOM import.');
+            }}
+          >
+            Undo Import
+          </button>
+        )}
       </div>
 
       <input

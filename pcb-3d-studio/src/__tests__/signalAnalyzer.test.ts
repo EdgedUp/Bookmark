@@ -49,7 +49,7 @@ describe('signalAnalyzer', () => {
       defaultEr: 4.2,
       temperatureC: 25,
     });
-    expect(res.isEstimated).toBe(false);
+    expect(res.isEstimated).toBe(true);
     expect(res.totalVias).toBe(1);
     expect(res.totalTraceLengthMm).toBeCloseTo(29, 3);
 

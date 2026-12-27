@@ -1,7 +1,13 @@
 import { type GeometryBox, type GeometryIndex, gltfToBoardMm, mmToMils } from '../core/geometryIndex';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import { escapeCsvCell } from './activeBomHandoff';
-import { prepareTextExport, type ExportFormat, type ExportPolicy } from './exportGateway';
+import {
+  getActiveExportContext,
+  prepareBinaryExport,
+  prepareTextExport,
+  type ExportFormat,
+  type ExportPolicy,
+} from './exportGateway';
 
 export interface FormattedElementCoords {
   xMm: number;
@@ -140,18 +146,89 @@ export function safeFileStem(boardName: string): string {
   return (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
 }
 
-export function downloadDataUrl(dataUrl: string, filename: string): void {
+export interface DownloadTextOptions {
+  policy?: ExportPolicy;
+  boardName?: string;
+  sourceSha256?: string | null;
+  format?: ExportFormat;
+}
+
+function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFormat {
+  if (explicit) return explicit;
+  const ext = (filename.split('.').pop()?.toLowerCase() ?? 'txt');
+  if (
+    ext === 'json' || ext === 'csv' || ext === 'md' || ext === 'html' ||
+    ext === 'pptx' || ext === 'pdf' || ext === 'svg' || ext === 'png' ||
+    ext === 'glb' || ext === 'xml' || ext === 'txt'
+  ) {
+    return ext;
+  }
+  return 'txt';
+}
+
+function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
+  const active = getActiveExportContext();
+  const mergedTokens = [
+    ...(active.policy.forbiddenTokens ?? []),
+    ...(opts?.policy?.forbiddenTokens ?? []),
+  ];
+  return {
+    policy: {
+      redacted: opts?.policy?.redacted ?? active.policy.redacted,
+      classification: opts?.policy?.classification ?? active.policy.classification,
+      forbiddenTokens: mergedTokens,
+    },
+    boardIdentity: {
+      boardName: opts?.boardName ?? active.boardIdentity.boardName,
+      sourceSha256: opts?.sourceSha256 ?? active.boardIdentity.sourceSha256,
+    },
+  };
+}
+
+export function downloadDataUrl(dataUrl: string, filename: string, opts?: DownloadTextOptions): void {
+  const ctx = mergePolicy(opts);
+  if (ctx.policy.redacted) {
+    const fmt = inferExportFormat(filename, opts?.format);
+    const gate = prepareBinaryExport(
+      {
+        format: fmt,
+        label: filename.replace(/\.[^.]+$/, ''),
+        policy: ctx.policy,
+        boardIdentity: ctx.boardIdentity,
+      },
+      new Uint8Array(0),
+    );
+    if (!gate.ok) throw new Error(gate.reason);
+  }
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = filename;
   a.click();
 }
 
-export interface DownloadTextOptions {
-  policy?: ExportPolicy;
-  boardName?: string;
-  sourceSha256?: string | null;
-  format?: ExportFormat;
+export function downloadBlobFile(blob: Blob, filename: string, opts?: DownloadTextOptions): void {
+  const ctx = mergePolicy(opts);
+  let finalFilename = filename;
+  if (ctx.policy.redacted) {
+    const fmt = inferExportFormat(filename, opts?.format);
+    const gate = prepareBinaryExport(
+      {
+        format: fmt,
+        label: filename.replace(/\.[^.]+$/, ''),
+        policy: ctx.policy,
+        boardIdentity: ctx.boardIdentity,
+      },
+      new Uint8Array(0),
+    );
+    if (!gate.ok) throw new Error(gate.reason);
+    finalFilename = gate.fileName;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = finalFilename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function downloadTextFile(
@@ -160,32 +237,27 @@ export function downloadTextFile(
   mime = 'text/plain;charset=utf-8',
   opts?: DownloadTextOptions,
 ): void {
+  const ctx = mergePolicy(opts);
+  const format = inferExportFormat(filename, opts?.format);
+  let finalContent = content;
   let finalFilename = filename;
-  if (opts?.policy?.redacted) {
-    const ext = (filename.split('.').pop()?.toLowerCase() ?? 'txt') as ExportFormat;
-    const format: ExportFormat = opts.format ?? (
-      ext === 'json' || ext === 'csv' || ext === 'md' || ext === 'html' || ext === 'svg' || ext === 'pptx' || ext === 'pdf'
-        ? ext
-        : 'md'
-    );
+  if (ctx.policy.redacted) {
     const prepared = prepareTextExport(
       {
         format,
         label: filename.replace(/\.[^.]+$/, ''),
-        policy: opts.policy,
-        boardIdentity: {
-          boardName: opts.boardName ?? '',
-          sourceSha256: opts.sourceSha256 ?? null,
-        },
+        policy: ctx.policy,
+        boardIdentity: ctx.boardIdentity,
       },
       content,
     );
     if (!prepared.ok) {
       throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
     }
+    finalContent = prepared.content;
     finalFilename = prepared.fileName;
   }
-  const blob = new Blob([content], { type: mime });
+  const blob = new Blob([finalContent], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -595,7 +595,7 @@ export function analyzeSignals(
       dcResistanceOhm: totalLen > 0 || viaCount > 0 ? rSum : 0,
       propDelayPs: delaySum,
       perLayer,
-      isEstimated: false,
+      isEstimated: true,
     };
   };
 
@@ -621,7 +621,7 @@ export function analyzeSignals(
     planeCrossings: detectPlaneSplitCrossings(g, stackup, diffPairNetIds),
     totalTraceLengthMm: out.reduce((s, m) => s + m.totalLengthMm, 0),
     totalVias: [...viaCounts.values()].reduce((s, c) => s + c, 0),
-    isEstimated: false,
+    isEstimated: true,
   };
 }
 

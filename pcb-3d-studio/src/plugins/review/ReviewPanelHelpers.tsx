@@ -1,3 +1,4 @@
+import { downloadTextFile } from '../../utils/exportPipeline';
 import {
   createReviewSession,
   loadReviewSession,
@@ -46,12 +47,7 @@ export function Bar({ value, max, color }: { value: number; max: number; color: 
 }
 
 export function downloadText(content: string, filename: string, mime: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: mime }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadTextFile(content, filename, mime);
 }
 
 export function loadOrCreateReviewSession(

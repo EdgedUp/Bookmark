@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { Copy, Download, Magnet, Pin, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
 import type { GeometryBox, GeometryIndex } from '../../core/geometryIndex';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
@@ -105,12 +106,7 @@ export function MeasurePanel({
 
   const handleExport = () => {
     const csv = serializeMeasurementsCsv(savedMeasurements);
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(boardName || 'pcb').replace(/[^A-Za-z0-9._-]+/g, '_')}-measurements.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadTextFile(csv, `${safeFileStem(boardName || 'pcb')}-measurements.csv`, 'text/csv;charset=utf-8');
   };
 
   return (

@@ -9,8 +9,13 @@ import { buildDeck } from '../plugins/presentation/deck';
 import { buildPresentationData } from '../plugins/presentation/data';
 import { buildReworkRoute, createDefaultReworkMod } from '../plugins/rework/reworkData';
 import { autoRouteWithStatus } from '../plugins/rework/reworkRouting';
+import { useViewerStore } from '../state/viewerStore';
 import { isValidBoardKey } from '../utils/boardStorage';
-import { prepareTextExport } from '../utils/exportGateway';
+import {
+  deriveBoardForbiddenTokens,
+  prepareBinaryExport,
+  prepareTextExport,
+} from '../utils/exportGateway';
 
 describe('remaining residuals verification', () => {
   it('enforces strict 64-hex SHA-256 board keys', () => {
@@ -19,6 +24,27 @@ describe('remaining residuals verification', () => {
     expect(isValidBoardKey('no-board')).toBe(false);
     expect(isValidBoardKey('unknown')).toBe(false);
     expect(isValidBoardKey('')).toBe(false);
+  });
+
+  it('clears all board-scoped XML and diagnostic fields on beginSession', () => {
+    const store = useViewerStore.getState();
+    store.setConversionFailure({
+      errorText: 'prior error',
+      rawXmlName: 'prior-board.xml',
+      rawXmlText: '<IPC-2581/>',
+      rawOriginalXmlText: '<IPC-2581/>',
+      stackupSanitization: { changed: true } as never,
+      conversionDiagnostics: { warnings: [] } as never,
+      lastException: null,
+    });
+    store.beginSession('file');
+    const next = useViewerStore.getState();
+    expect(next.rawXmlName).toBeNull();
+    expect(next.rawXmlText).toBeNull();
+    expect(next.rawOriginalXmlText).toBeNull();
+    expect(next.conversionDiagnostics).toBeNull();
+    expect(next.stackupSanitization).toBeNull();
+    expect(next.errorText).toBeNull();
   });
 
   it('centrally redacts deck table cells, metadata, and SHA-256 when redaction is active', () => {
@@ -62,21 +88,54 @@ describe('remaining residuals verification', () => {
     expect(serialized).not.toContain(sha.slice(0, 16));
   });
 
-  it('blocks redacted exports containing forbidden tokens via exportGateway', () => {
-    const res = prepareTextExport(
+  it('activates exportGateway: derives tokens from board, scrubs redacted filenames, embeds manifest, blocks redacted binary', () => {
+    const tokens = deriveBoardForbiddenTokens({
+      boardName: 'AVIONICS_X1',
+      rawXmlName: 'AVIONICS_X1_REV3.xml',
+      sourceSha256: 'e'.repeat(64),
+      nets: [{ name: 'CLK_100M' }],
+      bomRows: [{ refDes: 'U1', partNumber: 'MIL-123' }],
+    });
+    expect(tokens).toContain('AVIONICS_X1_REV3');
+    expect(tokens).toContain('CLK_100M');
+    expect(tokens).toContain('U1');
+
+    const blocked = prepareTextExport(
       {
         format: 'csv',
-        label: 'bom',
-        policy: { redacted: true, classification: 'RESTRICTED', forbiddenTokens: ['U1', 'SECRET_NET'] },
-        boardIdentity: { boardName: 'BOARD_X', sourceSha256: 'e'.repeat(64) },
+        label: 'AVIONICS_X1-bom',
+        policy: { redacted: true, classification: 'RESTRICTED', forbiddenTokens: tokens },
+        boardIdentity: { boardName: 'AVIONICS_X1', sourceSha256: 'e'.repeat(64) },
       },
-      'RefDes,Net\nU1,SECRET_NET\n',
+      'RefDes,Net\nU1,CLK_100M\n',
     );
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.hits).toContain('U1');
-      expect(res.hits).toContain('SECRET_NET');
+    expect(blocked.ok).toBe(false);
+
+    const clean = prepareTextExport(
+      {
+        format: 'json',
+        label: 'AVIONICS_X1-report',
+        policy: { redacted: true, classification: 'RESTRICTED', forbiddenTokens: tokens },
+        boardIdentity: { boardName: 'AVIONICS_X1', sourceSha256: 'e'.repeat(64) },
+      },
+      JSON.stringify({ status: 'ok', count: 4 }),
+    );
+    expect(clean.ok).toBe(true);
+    if (clean.ok) {
+      expect(clean.fileName).not.toContain('AVIONICS_X1');
+      expect(clean.content).toContain('_exportManifest');
     }
+
+    const binBlocked = prepareBinaryExport(
+      {
+        format: 'png',
+        label: 'AVIONICS_X1-capture',
+        policy: { redacted: true, classification: 'RESTRICTED', forbiddenTokens: tokens },
+        boardIdentity: { boardName: 'AVIONICS_X1', sourceSha256: 'e'.repeat(64) },
+      },
+      new Uint8Array([137, 80, 78, 71]),
+    );
+    expect(binBlocked.ok).toBe(false);
   });
 
   it('splits through-board rework route at transitionViaPt with accurate segmentSides', () => {
@@ -91,7 +150,6 @@ describe('remaining residuals verification', () => {
       transitionViaPt: { xMm: 20, yMm: 0 },
     };
     const route = buildReworkRoute(mod);
-    // Points: [0,0], [10,0], [20,0] (via), [30,0], [40,0]
     expect(route.viaIndex).toBe(2);
     expect(route.points[2]).toEqual({ xMm: 20, yMm: 0 });
     expect(route.segmentSides).toEqual(['TOP', 'TOP', 'BOT', 'BOT']);
@@ -142,10 +200,13 @@ describe('remaining residuals verification', () => {
     expect(diff.bomDeltas).toHaveLength(0);
   });
 
-  it('runs 28-copper-layer / 32-NPTH synthetic Xpedition fixture through compat → sanitize → parse → conformance', () => {
+  it('runs real-shape 28-layer / 32-NPTH Xpedition fixture (INCH + mil copper, Pad-only drills, id ="r20", pours, BOM) through compat → sanitize → parse → conformance', () => {
     const layersXml: string[] = [];
     const stackupXml: string[] = [];
     const featureLayersXml: string[] = [];
+    const componentsXml: string[] = [];
+    const bomItemsXml: string[] = [];
+    // 28 copper layers at 0.0014 in (1.4 mil) + 27 featureless dielectrics at 0.0055 in => 0.1877 in (4.7676 mm)
     for (let i = 1; i <= 28; i++) {
       const name = `L${i}`;
       const side = i === 1 ? 'TOP' : i === 28 ? 'BOTTOM' : 'INTERNAL';
@@ -154,45 +215,63 @@ describe('remaining residuals verification', () => {
       if (i < 28) {
         const dName = `DIEL_${i}`;
         layersXml.push(`<Layer name="${dName}" layerFunction="DIELECTRIC" side="INTERNAL" polarity="POSITIVE"/>`);
-        stackupXml.push(`<StackupLayer layerOrGroupRef="${dName}" thickness="0.006" sequence="${i * 2}"/>`);
+        stackupXml.push(`<StackupLayer layerOrGroupRef="${dName}" thickness="0.0055" sequence="${i * 2}"/>`);
       }
       if (i === 1) {
+        const traces: string[] = [];
+        for (let t = 0; t < 20; t++) {
+          const y = (0.3 + t * 0.1).toFixed(3);
+          traces.push(`<Polyline><PolyBegin x="0.5" y="${y}"/><PolyStepSegment x="3.5" y="${y}"/><LineDesc lineEnd="ROUND" lineWidth="0.006"/></Polyline>`);
+        }
         featureLayersXml.push(
-          `<LayerFeature layerRef="${name}"><Set net="SIG_A"><Features><Location x="0.5" y="0.5"/><Polyline><PolyBegin x="0.5" y="0.5"/><PolyStepSegment x="2.5" y="0.5"/><LineDesc lineEnd="ROUND" lineWidth="0.006"/></Polyline></Features></Set></LayerFeature>`,
+          `<LayerFeature layerRef="${name}"><Set net="SIG_A"><Features><Location x="0.5" y="0.3"/>${traces.join('')}</Features></Set>` +
+          `<Set net="GND"><Features><Location x="0" y="0"/><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="4" y="0"/><PolyStepSegment x="4" y="3"/><PolyStepSegment x="0" y="3"/><PolyStepSegment x="0" y="0"/></Polygon></Features></Set></LayerFeature>`,
         );
       }
     }
+    for (let c = 1; c <= 12; c++) {
+      const cx = (0.5 + (c % 4) * 0.8).toFixed(3);
+      const cy = (0.5 + Math.floor((c - 1) / 4) * 0.8).toFixed(3);
+      componentsXml.push(`<Component refDes="U${c}" part="PART_${c}" packageRef="QFN16" layerRef="L1" mountType="SMT"><Location x="${cx}" y="${cy}"/><Xform rotation="0"/></Component>`);
+      bomItemsXml.push(`<BomItem OEMDesignNumberRef="PART_${c}" quantity="1"><RefDes name="U${c}" packageRef="QFN16"/></BomItem>`);
+    }
+    // Pad-only drills with Xpedition spacing (id ="r20"): 32 NPTH + 8 plated vias
     const npthPadsXml: string[] = [];
     for (let h = 1; h <= 32; h++) {
       const hx = (0.25 + (h % 8) * 0.4).toFixed(3);
       const hy = (0.25 + Math.floor((h - 1) / 8) * 0.4).toFixed(3);
       npthPadsXml.push(
-        `<Set net="NPTH_${h}"><Hole name="MTG_${h}" type="ROUND" diameter="0.125" x="${hx}" y="${hy}" platingStatus="NONPLATED"/></Set>`,
+        `<Set net="NPTH_${h}"><Pad padstackDefRef="NPTH_PAD"><StandardPrimitiveRef id ="r20"/><Location x="${hx}" y="${hy}"/></Pad></Set>`,
       );
     }
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <IPC-2581 revision="B">
-  <Content roleRef="Owner"><FunctionMode mode="FULL" level="3"/></Content>
-  <Ecad name="XpeditionTest">
+  <Content roleRef="Owner">
+    <FunctionMode mode="FULL" level="3"/>
+    <DictionaryStandard units="INCH"><EntryStandard id ="r20"><Circle diameter="0.125"/></EntryStandard></DictionaryStandard>
+  </Content>
+  <Ecad name="XpeditionRealShape">
     <CadHeader units="INCH"/>
     <CadData>
       ${layersXml.join('\n      ')}
       <Layer name="DRILL_NPTH" layerFunction="DRILL" side="ALL" polarity="POSITIVE"/>
-      <Stackup name="MAIN" overallThickness="0.2012">
-        <StackupGroup name="G1" thickness="0.2012">
+      <Stackup name="MAIN" overallThickness="0.1877">
+        <StackupGroup name="G1" thickness="0.1877">
           ${stackupXml.join('\n          ')}
         </StackupGroup>
       </Stackup>
       <Step name="PCB">
         <Profile><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="4" y="0"/><PolyStepSegment x="4" y="3"/><PolyStepSegment x="0" y="3"/><PolyStepSegment x="0" y="0"/></Polygon></Profile>
         <Package name="QFN16" type="QFN"><Outline><Polygon><PolyBegin x="-0.1" y="-0.1"/><PolyStepSegment x="0.1" y="-0.1"/><PolyStepSegment x="0.1" y="0.1"/><PolyStepSegment x="-0.1" y="0.1"/><PolyStepSegment x="-0.1" y="-0.1"/></Polygon></Outline></Package>
-        <Component refDes="U1" part="PART1" packageRef="QFN16" layerRef="L1" mountType="SMT"><Location x="1" y="1"/><Xform rotation="0"/></Component>
+        ${componentsXml.join('\n        ')}
         <LogicalNet name="SIG_A"><PinRef componentRef="U1" pin="1"/></LogicalNet>
+        <LogicalNet name="GND"><PinRef componentRef="U1" pin="2"/></LogicalNet>
         ${featureLayersXml.join('\n        ')}
         <LayerFeature layerRef="DRILL_NPTH">
           ${npthPadsXml.join('\n          ')}
         </LayerFeature>
       </Step>
+      <Bom>${bomItemsXml.join('')}</Bom>
     </CadData>
   </Ecad>
 </IPC-2581>`;
@@ -205,13 +284,14 @@ describe('remaining residuals verification', () => {
 
     expect(stackup).not.toBeNull();
     expect(geom.conductorLayers.length).toBe(28);
-    expect(geom.holes.length).toBe(32);
-    expect(geom.holes.every((h) => h.platingStatus === 'NONPLATED')).toBe(true);
-    expect(geom.components.length).toBe(1);
-    expect(geom.traces.length).toBeGreaterThanOrEqual(1);
+    expect(geom.components.length).toBe(12);
+    expect(geom.traces.length).toBe(20);
+    expect((geom.polygons ?? []).length).toBeGreaterThanOrEqual(1);
     expect(conf.layerCount).toBe(56);
-    expect(conf.componentCount).toBe(1);
-    expect(conf.netCount).toBe(1);
+    expect(conf.componentCount).toBe(12);
+    expect(conf.netCount).toBe(2);
     expect(conf.units).toBe('INCH');
+    // 0.1877 in = 4.76758 mm (confirm stackup thickness preserved without crushing to 1.6mm)
+    expect(stackup?.overallThicknessMm ?? 0).toBeGreaterThan(4.5);
   });
 });

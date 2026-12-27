@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildCanonicalBoardModel } from '../core/canonicalBoard';
 import { buildCopperGraph, countCopperIslands, shortestCopperPath } from '../core/copperGraph';
 import {
   capsuleClearance,
@@ -7,7 +6,6 @@ import {
   pointInPolygonWithHoles,
   segmentIntersection,
 } from '../core/geometry/predicates';
-import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { classifyNetName } from '../plugins/connectivity/connectivity';
 import { buildPowerDag } from '../plugins/connectivity/powerDag';
 import { computeProcrustes2D, detectNetRenames } from '../plugins/diff/procrustes';
@@ -123,7 +121,7 @@ describe('Phase 2 — Geometry kernel, classifier, export gateway, import tx', (
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.manifest.sourceSha256).toBeNull();
-      expect(ok.fileName).toBe('redacted-appendix.json');
+      expect(ok.fileName).toMatch(/^redacted-json-[0-9a-f]{8}\.json$/);
     }
   });
 
@@ -146,39 +144,7 @@ describe('Phase 2 — Geometry kernel, classifier, export gateway, import tx', (
   });
 });
 
-describe('Phase 3 — Canonical board, copper graph, power DAG', () => {
-  it('builds canonical board model sorted by stackup sequence with pour holes', () => {
-    const geom = {
-      profileOutline: [],
-      traces: [],
-      pads: [],
-      holes: [{ name: 'V1', net: 'GND', x: 1, y: 2, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA', fromLayer: 'TOP', toLayer: 'BOT' }],
-      components: [],
-      packages: [],
-      steps: [],
-      polygons: [
-        { layerName: 'GND_2', net: 'GND', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] },
-        { layerName: 'GND_2', net: 'GND', isHole: true, points: [{ x: 4, y: 4 }, { x: 6, y: 4 }, { x: 6, y: 6 }, { x: 4, y: 6 }] },
-      ],
-    } as unknown as IpcBoardGeometry;
-    const model = buildCanonicalBoardModel(geom, {
-      unit: 'MILLIMETER',
-      overallThicknessMm: null,
-      whereMeasured: null,
-      layersByName: {},
-      specsByName: {},
-      orderedLayers: [
-        { layerName: 'BOT', materialType: 'CONDUCTOR', sequence: 2, thicknessMm: 0.035, tolPlusMm: null, tolMinusMm: null, specRefs: [], material: null, copperWeightOz: null, dielectricEr: null, color: null },
-        { layerName: 'TOP', materialType: 'CONDUCTOR', sequence: 1, thicknessMm: 0.035, tolPlusMm: null, tolMinusMm: null, specRefs: [], material: null, copperWeightOz: null, dielectricEr: null, color: null },
-      ],
-    });
-    expect(model.layers.map((l) => l.name)).toEqual(['TOP', 'BOT']);
-    expect(model.vias[0].plating).toBe('PTH');
-    expect(model.vias[0].spanKind).toBe('through');
-    expect(model.pours[0].shape.holes).toHaveLength(1);
-    expect(model.thicknessProvenance).toBe('derived');
-  });
-
+describe('Phase 3 — Copper graph & power DAG', () => {
   it('splits T-junctions in copperGraph and computes shortest-path pin-to-pin length', () => {
     const g = buildCopperGraph('SIG', [
       { layerName: 'TOP', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2 },

@@ -10,13 +10,10 @@ function xmlEscape(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+import { downloadBlobFile } from '../../utils/exportPipeline';
+
 function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadBlobFile(blob, filename);
 }
 
 export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string): void {

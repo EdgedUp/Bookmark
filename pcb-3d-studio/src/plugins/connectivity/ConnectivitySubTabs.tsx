@@ -3,7 +3,7 @@ import {
   Bookmark, Crosshair, Download, Focus, GitBranch, Highlighter, Layers, Route, Search,
   ShieldAlert, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { downloadBlobFile, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   layoutNeighborhood, neighborhood,
   type ConnNet, type ConnectivityGraph, type NetClass,
@@ -358,11 +358,7 @@ export function GraphTab(p: GraphTabProps) {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         canvas.toBlob((blob) => {
           if (!blob) return;
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = `${safeFileStem(p.boardName)}-connectivity.png`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+          downloadBlobFile(blob, `${safeFileStem(p.boardName)}-connectivity.png`, { format: 'png' });
           p.onToast?.('Exported connectivity PNG');
         }, 'image/png');
       }

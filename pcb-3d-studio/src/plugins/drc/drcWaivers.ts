@@ -22,7 +22,7 @@ export function drcViolationKey(v: DrcViolation): string {
 }
 
 function storageKeyForBoard(boardKey: string): string {
-  return `${STORAGE_PREFIX}${boardKey || 'default'}`;
+  return boardKey ? `${STORAGE_PREFIX}${boardKey}` : '';
 }
 
 export function loadDrcWaivers(boardKey: string): Record<string, DrcWaiverEntry> {

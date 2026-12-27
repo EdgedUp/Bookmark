@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadTextFile } from '../../utils/exportPipeline';
 import type { PackageSpec } from '../models/packageSpec';
 import {
   getProceduralCacheStats,
@@ -49,12 +50,7 @@ export interface PerformancePanelProps {
 }
 
 function downloadText(filename: string, text: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadTextFile(text, filename, type);
 }
 
 export function PerformancePanel({ componentCount, specs, qualityPreset, timings, onQualityPreset, onToast, onAdaptiveQuality }: PerformancePanelProps) {

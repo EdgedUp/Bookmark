@@ -28,7 +28,7 @@ const severityClass = (s: ConformanceSeverity) =>
 
 export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, onToast }: ConformancePanelProps) {
   const report = useMemo(
-    () => getCachedConformanceReport(boardName || 'no-board', rawOriginalXmlText),
+    () => getCachedConformanceReport(boardName || '', rawOriginalXmlText),
     [boardName, rawOriginalXmlText],
   );
   const [selectedFindings, setSelectedFindings] = useState<Set<string>>(new Set());
