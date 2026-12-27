@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
+import { AppGlobalOverlays } from './components/AppGlobalOverlays';
+import { BoardMiniMapHud } from './components/BoardMiniMapHud';
 import { ElementDetailsCard } from './components/ElementDetailsCard';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { TopToolbar } from './components/TopToolbar';
@@ -162,9 +164,6 @@ const PresentationTabView = lazy(() => import('./plugins/presentation/Presentati
 const BoardStatsPanel = lazy(() =>
   import('./components/BoardStatsPanel').then((m) => ({ default: m.BoardStatsPanel })),
 );
-const WarningsDebugPanel = lazy(() =>
-  import('./components/WarningsDebugPanel').then((m) => ({ default: m.WarningsDebugPanel })),
-);
 const AppearancePanel = lazy(() =>
   import('./components/AppearancePanel').then((m) => ({ default: m.AppearancePanel })),
 );
@@ -173,12 +172,6 @@ const SectionPanel = lazy(() =>
 );
 const FeaturesPanel = lazy(() =>
   import('./components/FeaturesPanel').then((m) => ({ default: m.FeaturesPanel })),
-);
-const AboutModal = lazy(() =>
-  import('./components/AboutModal').then((m) => ({ default: m.AboutModal })),
-);
-const CommandPalette = lazy(() =>
-  import('./plugins/search/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
 const ComponentContextMenu = lazy(() =>
   import('./plugins/models/ComponentContextMenu').then((m) => ({ default: m.ComponentContextMenu })),
@@ -2288,6 +2281,43 @@ export default function App() {
             </Suspense>
           )}
 
+          <BoardMiniMapHud
+            visible={hasBoard}
+            boardBounds={
+              viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
+            }
+            ipcGeometry={state.ipcGeometry}
+            getCameraPose={() => {
+              const v = viewerRef.current;
+              if (!v?.loaded) return null;
+              const pose = v.getCameraState();
+              return pose ? { position: pose.position, target: pose.target } : null;
+            }}
+            onPanToWorldXZ={(wx, wz) => {
+              const v = viewerRef.current;
+              if (!v?.loaded) return;
+              const pose = v.getCameraState();
+              if (!pose) return;
+              const dx = pose.position[0] - pose.target[0];
+              const dy = pose.position[1] - pose.target[1];
+              const dz = pose.position[2] - pose.target[2];
+              v.setCameraState(
+                { target: [wx, pose.target[1], wz], position: [wx + dx, pose.target[1] + dy, wz + dz] },
+                true,
+              );
+            }}
+            activeMarkerMm={
+              state.drcActiveViolation?.xMm !== undefined && state.drcActiveViolation?.yMm !== undefined
+                ? {
+                    xMm: state.drcActiveViolation.xMm,
+                    yMm: state.drcActiveViolation.yMm,
+                    label: state.drcActiveViolation.rule,
+                    color: state.drcActiveViolation.severity === 'error' ? '#f43f5e' : '#f59e0b',
+                  }
+                : null
+            }
+          />
+
           {/* Drag-and-drop overlay */}
           {dragActive && (
             <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-cyan-400 bg-cyan-950/40 backdrop-blur-sm">
@@ -2888,119 +2918,22 @@ export default function App() {
         </WorkspaceInspector>
       </main>
 
-      {state.warningsPanelOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/60" role="dialog" aria-modal="true" aria-label="Warning Debugger">
-          <button
-            type="button"
-            aria-label="Close Warning Debugger backdrop"
-            className="min-w-0 flex-1 cursor-default"
-            onClick={() => state.setWarningsPanelOpen(false)}
-          />
-          <aside className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-700 bg-slate-950 p-3 shadow-2xl">
-            <Suspense fallback={<PanelFallback label="Loading diagnostics…" />}>
-              <WarningsDebugPanel
-                bundle={state.conversionDiagnostics}
-                rawXmlText={state.rawXmlText}
-                variant="drawer"
-                onClose={() => state.setWarningsPanelOpen(false)}
-                onToast={showToast}
-              />
-            </Suspense>
-          </aside>
-        </div>
-      )}
-
-      {state.commandPaletteOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette
-            open={state.commandPaletteOpen}
-            entries={commandEntries}
-            onDispatchSuperCommand={dispatchSuperCommand}
-            onClose={() => state.setCommandPaletteOpen(false)}
-          />
-        </Suspense>
-      )}
-
-      {state.aboutOpen && (
-        <Suspense fallback={null}>
-          <AboutModal open={state.aboutOpen} onClose={() => state.setAboutOpen(false)} />
-        </Suspense>
-      )}
-
-      {vaultExportConfirm && (
-        <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="vaultExportConfirmTitle"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              setVaultExportConfirm(null);
-            } else if (e.key === 'Tab') {
-              const buttons = [...e.currentTarget.querySelectorAll('button')] as HTMLButtonElement[];
-              if (buttons.length === 2) {
-                const active = document.activeElement;
-                if (e.shiftKey && active === buttons[0]) {
-                  e.preventDefault();
-                  buttons[1].focus();
-                } else if (!e.shiftKey && active === buttons[1]) {
-                  e.preventDefault();
-                  buttons[0].focus();
-                }
-              }
-            }
-          }}
-        >
-          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
-            <h2 id="vaultExportConfirmTitle" className="text-sm font-semibold text-slate-100">
-              Confirm Large Embedded Export
-            </h2>
-            <p className="mt-2 leading-relaxed text-slate-300">{vaultExportConfirm.warning}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
-                onClick={() => setVaultExportConfirm(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="rounded border border-cyan-500/60 bg-cyan-600/80 px-3 py-1.5 font-medium text-white hover:bg-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-                onClick={() => {
-                  const snap = vaultExportConfirm.snapshot;
-                  setVaultExportConfirm(null);
-                  void exportVaultBundle(snap, { includeBinaries: true })
-                    .then((result) => {
-                      downloadTextFile(result.text, 'pcb3d-model-vault-embedded.json', 'application/json');
-                      showToast(
-                        `Exported vault bundle with embedded model binaries (${(result.estimate.estimatedTotalBytes / 1048576).toFixed(1)} MB). Keep it private.`,
-                      );
-                    })
-                    .catch((err) =>
-                      showToast(`Embedded bundle export failed: ${err instanceof Error ? err.message : String(err)}`),
-                    );
-                }}
-              >
-                Export Anyway
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {state.toastMessage && (
-        <div
-          id="pcbToast"
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-2xl"
-        >
-          {state.toastMessage}
-        </div>
-      )}
+      <AppGlobalOverlays
+        warningsPanelOpen={state.warningsPanelOpen}
+        onCloseWarningsPanel={() => state.setWarningsPanelOpen(false)}
+        conversionDiagnostics={state.conversionDiagnostics}
+        rawXmlText={state.rawXmlText}
+        commandPaletteOpen={state.commandPaletteOpen}
+        commandEntries={commandEntries}
+        onDispatchSuperCommand={dispatchSuperCommand}
+        onCloseCommandPalette={() => state.setCommandPaletteOpen(false)}
+        aboutOpen={state.aboutOpen}
+        onCloseAbout={() => state.setAboutOpen(false)}
+        vaultExportConfirm={vaultExportConfirm}
+        onClearVaultExportConfirm={() => setVaultExportConfirm(null)}
+        toastMessage={state.toastMessage}
+        onToast={showToast}
+      />
     </div>
   );
 }

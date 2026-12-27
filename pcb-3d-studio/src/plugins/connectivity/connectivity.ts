@@ -1580,270 +1580,21 @@ function computeIntegrityChecks(
   return checks.sort((x, y) => sevRank[x.severity] - sevRank[y.severity] || x.title.localeCompare(y.title));
 }
 
+
 /* ------------------------------------------------------------- pathfinding */
 
-export type PathNodeKind = 'pin' | 'component' | 'net';
-export interface PathStep {
-  kind: PathNodeKind;
-  id: string;
-  label: string;
-  /** How we arrived here from the previous step. */
-  via: 'start' | 'net-membership' | 'component-internal' | 'pin-of-component';
-  confidence: Confidence;
-}
-export interface PathResult {
-  found: boolean;
-  steps: PathStep[];
-  /** Nets traversed, in order. */
-  netIds: string[];
-  componentIds: string[];
-  hops: number;
-  cost: number;
-  physical: {
-    layers: string[];
-    viaCount: number;
-    copperLengthMm: number;
-    layerTransitions: number;
-    manhattanMm: number | null;
-    estimated: boolean;
-  };
-  note: string;
-}
-export interface PathOptions {
-  /** Penalty for traversing through a component (internal path unproven). */
-  componentPenalty?: number;
-  avoidPowerGround?: boolean;
-  /** Extra cost per mm of routed copper on traversed nets. */
-  lengthWeight?: number;
-  bannedNodeIds?: ReadonlySet<string>;
-}
-
-/** Resolve "U1", "U1.3", a net name, or a raw id to a graph node id. */
-export function resolveEndpoint(
-  graph: ConnectivityGraph, spec: string,
-): { kind: PathNodeKind; id: string; label: string } | null {
-  const s = spec.trim();
-  if (!s) return null;
-  if (graph.pinById.has(s)) { const p = graph.pinById.get(s)!; return { kind: 'pin', id: p.id, label: p.key }; }
-  if (graph.componentById.has(s)) { const c = graph.componentById.get(s)!; return { kind: 'component', id: c.id, label: c.refDes }; }
-  if (graph.netById.has(s)) { const n = graph.netById.get(s)!; return { kind: 'net', id: n.id, label: n.name }; }
-  const pin = graph.pins.find((p) => p.key.toLowerCase() === s.toLowerCase());
-  if (pin) return { kind: 'pin', id: pin.id, label: pin.key };
-  const comp = graph.components.find((c) => c.refDes.toLowerCase() === s.toLowerCase());
-  if (comp) return { kind: 'component', id: comp.id, label: comp.refDes };
-  const net = graph.nets.find((n) => n.name.toLowerCase() === s.toLowerCase());
-  if (net) return { kind: 'net', id: net.id, label: net.name };
-  return null;
-}
-
-type NodeId = string; // pin:<id> | comp:<id> | net:<id>
-
-function neighbours(
-  graph: ConnectivityGraph, node: NodeId, opts: Required<Omit<PathOptions, 'bannedNodeIds'>>,
-): Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> {
-  const out: Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> = [];
-  if (node.startsWith('pin:')) {
-    const pin = graph.pinById.get(node.slice(4));
-    if (!pin) return out;
-    if (pin.netId) {
-      const net = graph.netById.get(pin.netId);
-      if (net && net.netClass !== 'no-connect') {
-        const railPenalty = opts.avoidPowerGround && (net.netClass === 'power' || net.netClass === 'ground') ? 50 : 0;
-        out.push({
-          node: `net:${pin.netId}`,
-          cost: 1 + railPenalty + net.traceLengthMm * opts.lengthWeight,
-          via: 'net-membership', confidence: 'proven',
-        });
-      }
-    }
-    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty, via: 'component-internal', confidence: 'heuristic' });
-  } else if (node.startsWith('net:')) {
-    const net = graph.netById.get(node.slice(4));
-    if (!net || net.netClass === 'no-connect') return out;
-    for (const pid of net.pinIds) {
-      out.push({ node: `pin:${pid}`, cost: 0.1, via: 'net-membership', confidence: 'proven' });
-    }
-  } else if (node.startsWith('comp:')) {
-    const comp = graph.componentById.get(node.slice(5));
-    if (!comp) return out;
-    for (const pid of comp.pinIds) {
-      out.push({ node: `pin:${pid}`, cost: 0.1, via: 'pin-of-component', confidence: 'proven' });
-    }
-  }
-  return out;
-}
-
-class MinHeap {
-  private keys: number[] = [];
-  private vals: NodeId[] = [];
-  get size(): number { return this.keys.length; }
-  push(key: number, val: NodeId): void {
-    this.keys.push(key); this.vals.push(val);
-    let i = this.keys.length - 1;
-    while (i > 0) {
-      const parent = (i - 1) >> 1;
-      if (this.keys[parent] <= this.keys[i]) break;
-      [this.keys[parent], this.keys[i]] = [this.keys[i], this.keys[parent]];
-      [this.vals[parent], this.vals[i]] = [this.vals[i], this.vals[parent]];
-      i = parent;
-    }
-  }
-  pop(): { key: number; val: NodeId } | null {
-    if (this.keys.length === 0) return null;
-    const top = { key: this.keys[0], val: this.vals[0] };
-    const lastKey = this.keys.pop()!; const lastVal = this.vals.pop()!;
-    if (this.keys.length > 0) {
-      this.keys[0] = lastKey; this.vals[0] = lastVal;
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1; const r = l + 1;
-        let smallest = i;
-        if (l < this.keys.length && this.keys[l] < this.keys[smallest]) smallest = l;
-        if (r < this.keys.length && this.keys[r] < this.keys[smallest]) smallest = r;
-        if (smallest === i) break;
-        [this.keys[smallest], this.keys[i]] = [this.keys[i], this.keys[smallest]];
-        [this.vals[smallest], this.vals[i]] = [this.vals[i], this.vals[smallest]];
-        i = smallest;
-      }
-    }
-    return top;
-  }
-}
-
-const nodeKind = (node: NodeId): PathNodeKind =>
-  node.startsWith('pin:') ? 'pin' : node.startsWith('net:') ? 'net' : 'component';
-const nodeRawId = (node: NodeId): string => node.slice(node.indexOf(':') + 1);
-const toNode = (kind: PathNodeKind, id: string): NodeId =>
-  kind === 'pin' ? `pin:${id}` : kind === 'net' ? `net:${id}` : `comp:${id}`;
-
-export function findPath(
-  graph: ConnectivityGraph, fromSpec: string, toSpec: string, options: PathOptions = {},
-): PathResult {
-  const empty: PathResult = {
-    found: false, steps: [], netIds: [], componentIds: [], hops: 0, cost: 0,
-    physical: { layers: [], viaCount: 0, copperLengthMm: 0, layerTransitions: 0, manhattanMm: null, estimated: true },
-    note: '',
-  };
-  const from = resolveEndpoint(graph, fromSpec);
-  const to = resolveEndpoint(graph, toSpec);
-  if (!from || !to) {
-    return { ...empty, note: `Could not resolve ${!from ? `"${fromSpec}"` : `"${toSpec}"`} to a pin, component, or net.` };
-  }
-  const opts = {
-    componentPenalty: options.componentPenalty ?? 4,
-    avoidPowerGround: options.avoidPowerGround ?? false,
-    lengthWeight: options.lengthWeight ?? 0,
-  };
-  const start = toNode(from.kind, from.id);
-  const goal = toNode(to.kind, to.id);
-  const banned = options.bannedNodeIds ?? new Set<string>();
-  const dist = new Map<NodeId, number>([[start, 0]]);
-  const prev = new Map<NodeId, { from: NodeId; via: PathStep['via']; confidence: Confidence }>();
-  const heap = new MinHeap();
-  heap.push(0, start);
-  const settled = new Set<NodeId>();
-  while (heap.size > 0) {
-    const { key: d, val: node } = heap.pop()!;
-    if (settled.has(node)) continue;
-    settled.add(node);
-    if (node === goal) break;
-    for (const edge of neighbours(graph, node, opts)) {
-      if (banned.has(edge.node) && edge.node !== goal) continue;
-      const nd = d + edge.cost;
-      if (nd < (dist.get(edge.node) ?? Infinity)) {
-        dist.set(edge.node, nd);
-        prev.set(edge.node, { from: node, via: edge.via, confidence: edge.confidence });
-        heap.push(nd, edge.node);
-      }
-    }
-  }
-  if (!dist.has(goal)) {
-    return { ...empty, note: `No logical path between ${from.label} and ${to.label} (separate islands, or only reachable through unconnected pins).` };
-  }
-  const nodes: NodeId[] = [goal];
-  while (nodes[nodes.length - 1] !== start) {
-    const p = prev.get(nodes[nodes.length - 1]);
-    if (!p) break;
-    nodes.push(p.from);
-  }
-  nodes.reverse();
-  const steps: PathStep[] = nodes.map((node, i) => {
-    const kind = nodeKind(node);
-    const id = nodeRawId(node);
-    const label = kind === 'pin' ? graph.pinById.get(id)?.key ?? id
-      : kind === 'net' ? graph.netById.get(id)?.name ?? id
-      : graph.componentById.get(id)?.refDes ?? id;
-    const arrival = i === 0 ? null : prev.get(node);
-    return {
-      kind, id, label,
-      via: i === 0 ? 'start' : arrival?.via ?? 'net-membership',
-      confidence: i === 0 ? 'proven' : arrival?.confidence ?? 'proven',
-    };
-  });
-  const netIds = steps.filter((s) => s.kind === 'net').map((s) => s.id);
-  const componentIds = steps.filter((s) => s.kind === 'component').map((s) => s.id);
-  const layers = new Set<string>();
-  let viaCount = 0; let copper = 0; let transitions = 0;
-  for (const id of netIds) {
-    const net = graph.netById.get(id);
-    if (!net) continue;
-    net.layers.forEach((l) => layers.add(l));
-    viaCount += net.viaCount;
-    copper += net.traceLengthMm;
-    transitions += Math.max(0, net.layers.length - 1);
-  }
-  const fromPin = from.kind === 'pin' ? graph.pinById.get(from.id) : null;
-  const toPin = to.kind === 'pin' ? graph.pinById.get(to.id) : null;
-  const manhattan = fromPin?.positionMm && toPin?.positionMm
-    ? Math.abs(fromPin.positionMm.x - toPin.positionMm.x) + Math.abs(fromPin.positionMm.y - toPin.positionMm.y)
-    : null;
-  const throughComponent = steps.slice(0, -1).some((s) => s.via === 'component-internal');
-  return {
-    found: true, steps, netIds, componentIds,
-    hops: Math.max(0, steps.length - 1), cost: dist.get(goal) ?? 0,
-    physical: {
-      layers: [...layers], viaCount, copperLengthMm: copper,
-      layerTransitions: transitions, manhattanMm: manhattan,
-      estimated: copper === 0,
-    },
-    note: throughComponent
-      ? 'Path traverses at least one component internally — that hop is a logical assumption, not proven copper.'
-      : 'Every hop is proven net membership.',
-  };
-}
-
-/** k alternate paths by successively banning one intermediate node. */
-export function findAlternatePaths(
-  graph: ConnectivityGraph, fromSpec: string, toSpec: string, k = 3, options: PathOptions = {},
-): PathResult[] {
-  const primary = findPath(graph, fromSpec, toSpec, options);
-  if (!primary.found) return [primary];
-  const results = [primary];
-  const signatures = new Set([primary.steps.map((s) => `${s.kind}:${s.id}`).join('>')]);
-  const intermediates = primary.steps.slice(1, -1).filter((s) => s.kind !== 'pin');
-  for (const mid of intermediates) {
-    if (results.length >= k) break;
-    const banned = new Set([toNode(mid.kind, mid.id)]);
-    const alt = findPath(graph, fromSpec, toSpec, { ...options, bannedNodeIds: banned });
-    if (!alt.found) continue;
-    const sig = alt.steps.map((s) => `${s.kind}:${s.id}`).join('>');
-    if (signatures.has(sig)) continue;
-    signatures.add(sig);
-    results.push(alt);
-  }
-  return results;
-}
-
-export function formatPathReport(path: PathResult, fromLabel: string, toLabel: string): string {
-  if (!path.found) return `No path ${fromLabel} -> ${toLabel}. ${path.note}`;
-  const lines = [
-    `Path ${fromLabel} -> ${toLabel}: ${path.hops} hops, cost ${path.cost.toFixed(2)}`,
-    path.steps.map((s) => s.label).join(' -> '),
-    `Nets: ${path.netIds.length}, layers: ${path.physical.layers.join(', ') || 'unknown'}, vias: ${path.physical.viaCount}, copper: ${path.physical.copperLengthMm.toFixed(2)} mm${path.physical.estimated ? ' (no routed length; estimate unavailable)' : ''}`,
-    path.note,
-  ];
-  return lines.join('\n');
-}
+import { resolveEndpoint, toNode, type NodeId } from './connectivityPaths';
+export {
+  findAlternatePaths,
+  findPath,
+  findPowerRailPaths,
+  formatPathReport,
+  resolveEndpoint,
+  type PathNodeKind,
+  type PathOptions,
+  type PathResult,
+  type PathStep,
+} from './connectivityPaths';
 
 /* ----------------------------------------------------------- power-tree/rail */
 
@@ -1851,6 +1602,7 @@ import {
   classifyPowerComponentRole,
   isPowerPathComponent,
   isVoltageSupplyRailName,
+  listVoltageSupplyRails,
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
@@ -1860,6 +1612,7 @@ import {
 export {
   classifyPowerComponentRole,
   extractNominalVoltage,
+  findPrimaryPowerInputRail,
   formatPowerTreeReport,
   isPowerPathComponent,
   isVoltageSupplyRailName,
@@ -1871,43 +1624,6 @@ export {
   type PowerTreeResult,
 } from './powerTree';
 
-/**
- * Finds paths between two rails/pins/components restricted strictly to DC
- * power-delivery components (inductors, ferrite beads, fuses, diodes, MOSFETs,
- * series resistors, switches, and <=20-pin regulators/op-amps), blocking GND
- * and large digital ICs so paths never shortcut through ground or an ASIC.
- */
-export function findPowerRailPaths(
-  graph: ConnectivityGraph,
-  fromSpec: string,
-  toSpec: string,
-  k = 3,
-): PathResult[] {
-  const from = resolveEndpoint(graph, fromSpec);
-  const to = resolveEndpoint(graph, toSpec);
-  const banned = new Set<string>();
-  for (const net of graph.nets) {
-    if (net.netClass === 'ground' || net.netClass === 'no-connect') {
-      const id = `net:${net.id}`;
-      if (id !== (from ? toNode(from.kind, from.id) : '') && id !== (to ? toNode(to.kind, to.id) : '')) {
-        banned.add(id);
-      }
-    }
-  }
-  for (const comp of graph.components) {
-    if (!isPowerPathComponent(comp)) {
-      const id = `comp:${comp.id}`;
-      if (id !== (from ? toNode(from.kind, from.id) : '') && id !== (to ? toNode(to.kind, to.id) : '')) {
-        banned.add(id);
-      }
-    }
-  }
-  return findAlternatePaths(graph, fromSpec, toSpec, k, {
-    avoidPowerGround: false,
-    componentPenalty: 2.5,
-    bannedNodeIds: banned,
-  });
-}
 
 /**
  * Expands a Power Distribution Tree starting from a root rail, component, or
@@ -2105,6 +1821,63 @@ export function buildPowerTreeFromRail(
     note: voltageRailsOnly
       ? `Expanded ${nodes.length} supply voltage rail(s) and ${edges.length} hop(s) from ${rootNet.name}${hiddenCount ? ` (${hiddenCount} non-V intermediate net(s) collapsed)` : ''}.`
       : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`,
+  };
+}
+
+/**
+ * Discovers every independent DC supply voltage domain on the board and merges
+ * them into a single full-board PowerTreeResult overview (max 120 rails).
+ */
+export function buildAllPowerTrees(
+  graph: ConnectivityGraph,
+  maxDepth = 4,
+  options: PowerTreeOptions = { voltageRailsOnly: true },
+): PowerTreeResult {
+  const candidates = listVoltageSupplyRails(graph);
+  if (candidates.length === 0) {
+    return {
+      found: false,
+      rootLabel: 'All Supply Rails',
+      rootNetId: null,
+      maxDepth,
+      nodes: [],
+      edges: [],
+      note: 'No realistic supply voltage rails containing "V" were detected on this board.',
+    };
+  }
+  const seenNetIds = new Set<string>();
+  const allNodes: PowerTreeNode[] = [];
+  const allEdges: PowerTreeEdge[] = [];
+  let domainCount = 0;
+
+  for (const rail of candidates) {
+    if (seenNetIds.has(rail.id)) continue;
+    if (allNodes.length >= 120) break;
+    const sub = buildPowerTreeFromRail(graph, rail.name, maxDepth, options);
+    if (!sub.found || sub.nodes.length === 0) continue;
+    const freshNodes = sub.nodes.filter((n) => !seenNetIds.has(n.netId));
+    if (freshNodes.length === 0) continue;
+    domainCount++;
+    for (const n of freshNodes) {
+      seenNetIds.add(n.netId);
+      allNodes.push(n);
+    }
+    const freshSet = new Set(freshNodes.map((n) => n.netId));
+    for (const e of sub.edges) {
+      if (freshSet.has(e.fromNetId) && freshSet.has(e.toNetId)) {
+        allEdges.push(e);
+      }
+    }
+  }
+
+  return {
+    found: allNodes.length > 0,
+    rootLabel: `All Supply Domains (${domainCount})`,
+    rootNetId: allNodes[0]?.netId ?? null,
+    maxDepth,
+    nodes: allNodes,
+    edges: allEdges,
+    note: `Combined ${domainCount} independent supply domain(s): ${allNodes.length} rail(s) and ${allEdges.length} hop(s).`,
   };
 }
 

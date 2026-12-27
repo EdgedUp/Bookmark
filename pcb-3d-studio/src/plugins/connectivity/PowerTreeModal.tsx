@@ -86,14 +86,19 @@ export function PowerTreeModal({
     let totalDecaps = 0;
     let totalCopperMm = 0;
     let maxD = 0;
+    let domainCount = 0;
+    let missingDecapRails = 0;
     for (const n of tree.nodes) {
+      if (n.depth === 0) domainCount += 1;
       if (n.depth > maxD) maxD = n.depth;
       totalVias += n.viaCount;
-      totalDecaps += n.decapCount ?? 0;
+      const d = n.decapCount ?? 0;
+      totalDecaps += d;
+      if (n.pinCount >= 4 && d === 0) missingDecapRails += 1;
       totalCopperMm += n.copperLengthMm;
       for (const l of n.layers) layers.add(l);
     }
-    return { maxD, layerCount: layers.size, totalVias, totalDecaps, totalCopperMm };
+    return { maxD, domainCount, missingDecapRails, layerCount: layers.size, totalVias, totalDecaps, totalCopperMm };
   }, [tree.nodes]);
 
   const layout = useMemo(() => {
@@ -298,6 +303,28 @@ export function PowerTreeModal({
           <span className="ml-auto text-slate-500">Scroll with Ctrl/Alt or use toolbar to zoom · Click any rail or bridge component to inspect</span>
         </div>
 
+        {/* Domain & Health Summary Strip */}
+        <div
+          data-testid="power-tree-summary-strip"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-800/80 bg-slate-950/90 px-3 py-1.5 font-mono text-[10px] text-slate-300"
+        >
+          <span>Domains: <strong className="text-amber-300">{summary.domainCount}</strong></span>
+          <span>Rails: <strong className="text-cyan-300">{tree.nodes.length}</strong></span>
+          <span>Max depth: <strong className="text-slate-100">{summary.maxD}</strong></span>
+          <span>Layers: <strong className="text-slate-100">{summary.layerCount}</strong></span>
+          <span>Vias: <strong className="text-slate-100">{summary.totalVias}</strong></span>
+          <span>Decaps: <strong className="text-emerald-300">{summary.totalDecaps}</strong></span>
+          <span>Copper: <strong className="text-slate-100">{summary.totalCopperMm.toFixed(1)} mm</strong></span>
+          {summary.missingDecapRails > 0 && (
+            <span
+              className="ml-auto rounded border border-amber-700/60 bg-amber-950/60 px-1.5 py-0.5 text-[10px] text-amber-200"
+              title="Rails with 4+ pins and zero detected decoupling capacitors"
+            >
+              ⚠ {summary.missingDecapRails} rail(s) w/o decap
+            </span>
+          )}
+        </div>
+
         {/* Scrollable Diagram Canvas */}
         <div
           ref={scrollRef}
@@ -476,8 +503,17 @@ export function PowerTreeModal({
             )}
             <span className="text-slate-400">
               {selectedNode.pinCount} pins · {selectedNode.viaCount} vias
-              {selectedNode.decapCount ? ` · ${selectedNode.decapCount} decaps` : ''} · {selectedNode.copperLengthMm.toFixed(1)} mm
-              {selectedNode.layers.length ? ` · ${selectedNode.layers.slice(0, 4).join('/')}` : ''}
+              {' · '}
+              {selectedNode.decapCount ? (
+                <span className="text-emerald-300">{selectedNode.decapCount} decaps</span>
+              ) : selectedNode.pinCount >= 4 ? (
+                <span className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 text-[10px] text-amber-200">0 decaps</span>
+              ) : (
+                <span>0 decaps</span>
+              )}
+              {' · '}
+              {selectedNode.copperLengthMm.toFixed(1)} mm
+              {selectedNode.layers.length ? ` · ${selectedNode.layers.length} layer(s): ${selectedNode.layers.slice(0, 4).join('/')}` : ''}
             </span>
             {selectedNode.loadComponents.length > 0 && (
               <span className="inline-flex flex-wrap items-center gap-1">

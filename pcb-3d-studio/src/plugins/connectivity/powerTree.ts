@@ -133,6 +133,28 @@ export function listVoltageSupplyRails(graph: ConnectivityGraph): ConnNet[] {
     });
 }
 
+/**
+ * Picks the most likely primary board input rail: prefers connector-attached
+ * voltage supply rails (e.g. `J1 -> 28V/12V/5V`), then highest |voltage|, then
+ * highest fanout.
+ */
+export function findPrimaryPowerInputRail(graph: ConnectivityGraph): ConnNet | null {
+  const rails = listVoltageSupplyRails(graph);
+  if (rails.length === 0) return null;
+  const scored = rails.map((n) => {
+    const v = Math.abs(extractNominalVoltage(n.name) ?? 0);
+    const hasInToken = /(?:^|[_-])(?:VIN|IN|INPUT|BUS|BAT|MAIN|EXT|PWR)(?:$|[_-])/i.test(n.name);
+    const score =
+      (n.hasConnector ? 1000 : 0) +
+      (hasInToken ? 400 : 0) +
+      Math.min(200, v * 10) +
+      Math.min(50, n.fanout * 0.5);
+    return { net: n, score };
+  });
+  scored.sort((a, b) => b.score - a.score || a.net.name.localeCompare(b.net.name));
+  return scored[0]?.net ?? null;
+}
+
 export function formatPowerTreeReport(tree: PowerTreeResult): string {
   if (!tree.found) return `Power tree unavailable for ${tree.rootLabel}: ${tree.note}`;
   const lines = [`Power Tree from ${tree.rootLabel} (${tree.nodes.length} rails, ${tree.edges.length} hops):`];

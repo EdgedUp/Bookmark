@@ -626,6 +626,7 @@ function sectionPower(ctx: Ctx): void {
   }
   const powerCount = rails.filter((n) => n.classes.includes('power')).length;
   const gndCount = rails.filter((n) => n.classes.includes('ground')).length;
+  const unstitchedCount = rails.filter((n) => n.pinCount >= 6 && (n.viaCount ?? 0) === 0).length;
   const topRails = rails.slice(0, 12).map((n) => ({
     label: ctx.red.net(n.name),
     value: n.pinCount,
@@ -639,8 +640,10 @@ function sectionPower(ctx: Ctx): void {
         { label: 'Power rails', value: int(powerCount) },
         { label: 'Ground nets', value: int(gndCount) },
         { label: 'Top rail fanout', value: rails[0] ? int(rails[0].pinCount) : '0', sub: rails[0] ? ctx.red.net(rails[0].name) : '' },
+        { label: 'Unstitched (≥6p, 0v)', value: int(unstitchedCount) },
       ],
     },
+    ...(unstitchedCount > 0 ? [callout(ctx, 'warn', `${unstitchedCount} high-fanout rail(s) have zero vias`, 'Verify plane connectivity and return-path stitching vias on those rails.')] : []),
     {
       kind: 'svg',
       svg: barChartSvg(topRails, ctx.theme, 'Top power & ground rails (pins · vias)'),
@@ -675,6 +678,21 @@ function sectionReadiness(ctx: Ctx): void {
       conf.completeness.map((c) => [c.area, c.present ? 'yes' : 'NOT IN FILE', trunc(c.detail, 52)])));
   }
   if (d.drc && d.drc.byRule.length > 0) {
+    const errMarkers = d.drc.markers?.filter((m) => m.severity === 'error').length ?? 0;
+    const warnMarkers = d.drc.markers?.filter((m) => m.severity === 'warning').length ?? 0;
+    const topRule = d.drc.byRule[0];
+    if (topRule) {
+      elements.push(
+        callout(
+          ctx,
+          errMarkers > 0 ? 'warn' : 'info',
+          `Top DRC rule: ${topRule.rule} (${int(topRule.count)})`,
+          d.drc.markers?.length
+            ? `Plotted sample: ${errMarkers} error(s), ${warnMarkers} warning(s). Review waived vs. active findings in the DRC panel before fab release.`
+            : 'Review waived vs. active findings in the DRC panel before fab release.',
+        ),
+      );
+    }
     elements.push({ kind: 'bars', title: 'DRC violations by rule', bars: d.drc.byRule.map((r) => ({ label: r.rule, value: r.count, display: int(r.count) })) });
   }
   addSlide(ctx, 'readiness', 'Manufacturing readiness', elements,

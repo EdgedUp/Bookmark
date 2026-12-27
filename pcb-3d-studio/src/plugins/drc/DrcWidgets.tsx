@@ -60,6 +60,11 @@ export function DrcWidgets({
               )}
               <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
               <span className="max-w-[90px] truncate">{v.rule}</span>
+              {isActive && v.measuredMm !== undefined && (
+                <span className="font-mono text-[9px] text-amber-200">
+                  {v.measuredMm.toFixed(3)}{v.limitMm !== undefined ? `/${v.limitMm.toFixed(3)}` : ''}mm
+                </span>
+              )}
               {isActive && v.xMm !== undefined && v.yMm !== undefined && (
                 <span className="font-mono text-[9px] text-cyan-200">
                   ({v.xMm.toFixed(1)},{v.yMm.toFixed(1)})
@@ -69,6 +74,28 @@ export function DrcWidgets({
           </Widget>
         );
       })}
+      {(() => {
+        const active = violations.find((v) => v.id === activeViolationId);
+        if (!active || active.targetIds.length < 2) return null;
+        return (
+          <Widget
+            key={`${active.id}-target-b`}
+            target={active.targetIds[1]}
+            anchor="top"
+            offset={[0, -8]}
+            occlusion="fade"
+            className="pcb-widget-pin"
+          >
+            <span
+              data-testid="drc-secondary-target-pin"
+              className="inline-flex items-center gap-1 rounded-full border border-cyan-400/90 bg-cyan-950/95 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-100 shadow-lg ring-1 ring-rose-400/70"
+              title={`Paired offending object for ${active.rule}: ${active.targetIds[1]}`}
+            >
+              ⇄ {active.targetIds[1].split('/').pop() ?? 'B'}
+            </span>
+          </Widget>
+        );
+      })()}
     </>
   );
 }

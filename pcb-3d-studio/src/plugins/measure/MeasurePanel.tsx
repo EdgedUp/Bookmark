@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Magnet, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
+import { Copy, Download, Magnet, Pin, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
 import type { GeometryBox, GeometryIndex } from '../../core/geometryIndex';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { SpatialIndex } from '../../core/spatialIndex';
@@ -84,6 +84,9 @@ export function MeasurePanel({
   const [ptB, setPtB] = useState({ x: '10', y: '0' });
   const [netA, setNetA] = useState('');
   const [netB, setNetB] = useState('');
+  const [calloutNote, setCalloutNote] = useState('');
+  const [pinnedIds, setPinnedIds] = useState<Record<string, string>>({});
+  const [copiedMsg, setCopiedMsg] = useState(false);
   const netClearance: NetClearanceResult | null = useMemo(() => {
     if (!netA.trim() || !netB.trim()) return null;
     return computeMinNetClearanceMm(geometryIndex, pins, netA, netB);
@@ -273,6 +276,27 @@ export function MeasurePanel({
           <div className="text-[9px] text-slate-400">
             Uses live 3D model bounding boxes when glTF/STEP/procedural models are loaded.
           </div>
+          <div className="flex items-center gap-1.5 pt-1">
+            <input
+              type="text"
+              value={calloutNote}
+              onChange={(e) => setCalloutNote(e.target.value)}
+              placeholder="Callout note (e.g. HV creepage check)"
+              aria-label="Measurement callout note"
+              className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-100 placeholder-slate-500"
+            />
+            <button
+              type="button"
+              data-testid="measure-pin-callout-btn"
+              onClick={() => {
+                setPinnedIds((prev) => ({ ...prev, [activeMeasurement.id]: calloutNote.trim() || 'Pinned callout' }));
+                setCalloutNote('');
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/60 bg-amber-900/60 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/70"
+            >
+              <Pin className="h-3 w-3" /> {pinnedIds[activeMeasurement.id] !== undefined ? 'Update' : 'Pin'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -338,6 +362,21 @@ export function MeasurePanel({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                onClick={() => {
+                  const lines = savedMeasurements.map((m) => {
+                    const note = pinnedIds[m.id] ? ` [${pinnedIds[m.id]}]` : '';
+                    return `- ${m.label}: ${formatDistance(m.euclideanMm, unit)} (XY clr ${formatDistance(m.clearanceXyMm, unit)})${note}`;
+                  });
+                  navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+                  setCopiedMsg(true);
+                  window.setTimeout(() => setCopiedMsg(false), 1600);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+              >
+                <Copy className="h-3 w-3" /> {copiedMsg ? 'Copied' : 'Copy'}
+              </button>
+              <button
+                type="button"
                 onClick={handleExport}
                 className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
               >
@@ -354,31 +393,56 @@ export function MeasurePanel({
           )}
         </div>
         <div className="space-y-1">
-          {savedMeasurements.map((m) => (
-            <div
-              key={m.id}
-              className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/80 px-2 py-1.5 hover:bg-slate-800/60"
-            >
-              <button
-                type="button"
-                onClick={() => onFocusPair(m)}
-                className="min-w-0 flex-1 text-left"
+          {savedMeasurements.map((m) => {
+            const note = pinnedIds[m.id];
+            return (
+              <div
+                key={m.id}
+                className={`flex items-center justify-between gap-2 rounded border px-2 py-1.5 hover:bg-slate-800/60 ${
+                  note !== undefined ? 'border-amber-600/50 bg-amber-950/20' : 'border-slate-800 bg-slate-900/80'
+                }`}
               >
-                <div className="truncate font-mono text-[11px] font-semibold text-slate-100">
-                  {formatDistance(m.euclideanMm, unit)}
-                </div>
-                <div className="truncate font-mono text-[10px] text-slate-400">{m.label}</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteSaved(m.id)}
-                className="rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-rose-300"
-                aria-label="Delete measurement"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  onClick={() => onFocusPair(m)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="flex items-center gap-1.5 truncate font-mono text-[11px] font-semibold text-slate-100">
+                    <span>{formatDistance(m.euclideanMm, unit)}</span>
+                    {note !== undefined && (
+                      <span className="truncate rounded border border-amber-600/60 bg-amber-950/70 px-1 text-[9px] font-normal text-amber-200">
+                        {note}
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate font-mono text-[10px] text-slate-400">{m.label}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinnedIds((prev) => {
+                      const next = { ...prev };
+                      if (next[m.id] !== undefined) delete next[m.id];
+                      else next[m.id] = 'Pinned';
+                      return next;
+                    });
+                  }}
+                  className={`rounded p-1 hover:bg-slate-700 ${note !== undefined ? 'text-amber-300' : 'text-slate-500 hover:text-amber-200'}`}
+                  aria-label={note !== undefined ? 'Unpin measurement' : 'Pin measurement'}
+                >
+                  <Pin className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteSaved(m.id)}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-rose-300"
+                  aria-label="Delete measurement"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 

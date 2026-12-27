@@ -5,6 +5,7 @@ import {
   type ComponentModelOutcome,
 } from './modelDiagnostics';
 import type { PackageFamily, PackageMaterial, PackageSpec } from './packageSpec';
+import { idbGetKicadModel, idbPutKicadModel } from './kicadIdbCache';
 
 export interface KicadAliasCandidate {
   path: string;
@@ -877,10 +878,17 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
             // Cache Storage is an optimization; network fetch remains available.
           }
         }
+        const idbHit = await idbGetKicadModel(url);
+        if (idbHit.hit) {
+          stats.cached++;
+          if (idbHit.bytes === null) stats.notFound++;
+          return idbHit.bytes;
+        }
         stats.requests++;
         const response = await fetchFn(url, {});
         if (response.status === 404) {
           stats.notFound++;
+          void idbPutKicadModel(url, null);
           return null;
         }
         if (response.status === 429) {
@@ -900,6 +908,7 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
             // Ignore quota/private-mode cache failures.
           }
         }
+        void idbPutKicadModel(url, data);
         return data;
       });
       memoryCache.set(url, promise);

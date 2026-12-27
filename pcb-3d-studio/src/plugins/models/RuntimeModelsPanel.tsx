@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelStatus } from '@boardui/viewer';
 import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
 import { filterDiagnosticsConflictsOnly, type ModelDiagnosticSummary, type PackageDiagnosticGroup } from './modelDiagnostics';
+import { idbClearKicadModelCache, idbGetKicadCacheStats, type KicadCacheStats } from './kicadIdbCache';
 import { summarizePackageSpec } from './packageSpec';
 import { STEP_DETAIL_PRESETS, type StepDetailPreset } from './stepMesh';
 import {
@@ -127,7 +128,13 @@ export function RuntimeModelsPanel({
   const [queueDecisions, setQueueDecisions] = useState(() => loadVaultQueueDecisions());
   const [conflictsOnly, setConflictsOnly] = useState(false);
   const [storageEstimate, setStorageEstimate] = useState<VaultStorageEstimate | null>(null);
+  const [kicadCacheStats, setKicadCacheStats] = useState<KicadCacheStats | null>(null);
+  const [kicadCacheBusy, setKicadCacheBusy] = useState(false);
+  const refreshKicadCacheStats = () => {
+    void idbGetKicadCacheStats().then(setKicadCacheStats).catch(() => setKicadCacheStats(null));
+  };
   useEffect(() => { void getVaultStorageEstimate(vault).then(setStorageEstimate).catch(() => setStorageEstimate(vault ? estimateVaultStorage(vault) : null)); }, [vault]);
+  useEffect(() => { refreshKicadCacheStats(); }, [kicadOnlineEnabled]);
   const vaultHealth = useMemo(() => (vault ? checkVaultHealth(vault) : null), [vault]);
   const mappingConflicts = useMemo(() => detectVaultMappingConflicts(vault?.mappings ?? []), [vault]);
   const visibleModels = useMemo(() => sortVaultModels(searchVaultModels(filterVaultModels(vault?.models ?? [], {}), vaultQuery), vaultSort), [vault, vaultQuery, vaultSort]);
@@ -496,6 +503,42 @@ export function RuntimeModelsPanel({
               className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500 disabled:opacity-40"
             />
           </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-2 text-[10px] text-amber-100/90" data-testid="kicad-idb-cache-bar">
+            <div>
+              <span className="font-medium">Offline Cache:</span>{' '}
+              {kicadCacheStats ? (
+                <span className="font-mono">
+                  {kicadCacheStats.modelCount} model(s) ({formatVaultBytes(kicadCacheStats.totalBytes)}) · {kicadCacheStats.negativeCount} miss(es)
+                </span>
+              ) : (
+                <span className="text-amber-200/60">unavailable</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={refreshKicadCacheStats}
+                disabled={kicadCacheBusy}
+                className="rounded border border-amber-500/40 bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-100 hover:bg-amber-900/60 disabled:opacity-40"
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                id="clearKicadCacheBtn"
+                disabled={kicadCacheBusy || !kicadCacheStats || kicadCacheStats.entryCount === 0}
+                onClick={() => {
+                  setKicadCacheBusy(true);
+                  void idbClearKicadModelCache()
+                    .then(() => refreshKicadCacheStats())
+                    .finally(() => setKicadCacheBusy(false));
+                }}
+                className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-950/50 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-900/60 disabled:opacity-40"
+              >
+                <Trash2 className="h-3 w-3" /> Clear Cache
+              </button>
+            </div>
+          </div>
         </div>
       </details>
 

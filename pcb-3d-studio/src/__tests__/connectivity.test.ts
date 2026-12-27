@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
-  allLayers, articulationPoints, buildConnectivity, buildConnectivityMemo,
+  allLayers, articulationPoints, buildAllPowerTrees, buildConnectivity, buildConnectivityMemo,
   buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
-  findAlternatePaths, findPath, findPowerRailPaths, findShortCandidates,
+  findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
@@ -588,5 +588,41 @@ describe('power-tree and rail path mode', () => {
     const vTree = buildPowerTreeFromRail(g, '5V', 4, { voltageRailsOnly: true });
     expect(vTree.nodes.map((n) => n.netName)).toEqual(['5V', '1.1V']);
     expect(vTree.note).toContain('collapsed');
+  });
+
+  it('auto-detects the primary power input rail and merges disconnected supply domains', () => {
+    const bomRows = [
+      bom('J1', 'HDR_PWR', 'CONN-2'),
+      bom('U1', 'BUCK_A', 'QFN-10'),
+      bom('U2', 'LDO_B', 'SOT23-5'),
+    ];
+    const nets: NetSummary[] = [
+      { id: 'n/12V', name: '12V_IN', pinCount: 2 },
+      { id: 'n/5V', name: '5V', pinCount: 2 },
+      { id: 'n/3V3', name: '3.3V_AUX', pinCount: 1 },
+      { id: 'n/1V8', name: '1.8V_AUX', pinCount: 1 },
+    ];
+    const pins: PinSummary[] = [
+      pin('J1', '1', '12V_IN'),
+      pin('U1', '1', '12V_IN'),
+      pin('U1', '2', '5V'),
+      // Disconnected second domain
+      pin('U2', '1', '3.3V_AUX'),
+      pin('U2', '2', '1.8V_AUX'),
+    ];
+    const g = buildConnectivity({ nets, pins, bomRows, ipcGeometry: null });
+
+    const primary = findPrimaryPowerInputRail(g);
+    expect(primary?.name).toBe('12V_IN');
+
+    const overview = buildAllPowerTrees(g, 4, { voltageRailsOnly: true });
+    expect(overview.found).toBe(true);
+    expect(overview.rootLabel).toBe('All Supply Domains (2)');
+    const names = overview.nodes.map((n) => n.netName);
+    expect(names).toContain('12V_IN');
+    expect(names).toContain('5V');
+    expect(names).toContain('3.3V_AUX');
+    expect(names).toContain('1.8V_AUX');
+    expect(new Set(overview.nodes.map((n) => n.netId)).size).toBe(overview.nodes.length);
   });
 });

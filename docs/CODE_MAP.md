@@ -382,12 +382,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3007 lines)
-- L204:App
+### pcb-3d-studio/src/App.tsx (2940 lines)
+- L197:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
+### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (186 lines)
+- L47:AppGlobalOverlays
+### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (200 lines)
+- L28:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
@@ -506,21 +510,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2289 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2062 lines)
 - L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L795:buildConnectivity, L1147:articulationPoints, L1323:findShortCandidates, L1377:groundReturnDistances
-- L1622:resolveEndpoint, L1719:findPath, L1816:findAlternatePaths, L1837:formatPathReport, L1880:findPowerRailPaths, L1917:buildPowerTreeFromRail, L2125:filterNets
-- L2148:neighborhood, L2191:commonNets, L2203:netsOnLayer, L2207:allLayers, L2214:layoutNeighborhood, L2282:buildConnectivityMemo
+- L1633:buildPowerTreeFromRail, L1831:buildAllPowerTrees, L1898:filterNets, L1921:neighborhood, L1964:commonNets, L1976:netsOnLayer, L1980:allLayers
+- L1987:layoutNeighborhood, L2055:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1752 lines)
-- L106:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (872 lines)
+- L84:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (303 lines)
+- L40:resolveEndpoint, L134:toNode, L137:findPath, L234:findAlternatePaths, L255:formatPathReport, L272:findPowerRailPaths
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (485 lines)
+- L37:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (171 lines)
 - L27:serializeConnectivityJson, L76:serializeGraphJson, L97:serializeNetlistCsv, L110:serializePinNetCsv, L126:serializeConnectivityMarkdown
+### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (470 lines)
+- L14:CLASS_COLORS, L19:CLASS_BADGE, L73:NetsTab, L331:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (149 lines)
-- L60:classifyPowerComponentRole, L72:isPowerPathComponent, L86:extractNominalVoltage, L112:isVoltageSupplyRailName, L124:listVoltageSupplyRails, L136:formatPowerTreeReport
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (540 lines)
+### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (171 lines)
+- L60:classifyPowerComponentRole, L72:isPowerPathComponent, L86:extractNominalVoltage, L112:isVoltageSupplyRailName, L124:listVoltageSupplyRails, L141:findPrimaryPowerInputRail, L158:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (576 lines)
 - L42:PowerTreeModal
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
 - L190:computeBoardDiff, L430:createSyntheticRevBXml, L540:serializeDiffReportCsv
@@ -537,11 +547,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (60 lines)
 - L16:drcViolationKey, L27:loadDrcWaivers, L52:saveDrcWaivers
-### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (75 lines)
+### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
 - L16:DrcWidgets
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (450 lines)
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (514 lines)
 - L54:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
@@ -554,8 +564,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
 - L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
-### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1030 lines)
-- L480:KICAD_ALIAS_INDEX, L650:matchKicadAlias, L830:createKicadAliasSource
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1039 lines)
+- L481:KICAD_ALIAS_INDEX, L651:matchKicadAlias, L831:createKicadAliasSource
+### pcb-3d-studio/src/plugins/models/kicadIdbCache.ts (185 lines)
+- L52:idbGetKicadModel, L109:idbPutKicadModel, L139:idbGetKicadCacheStats, L169:idbClearKicadModelCache
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
 ### pcb-3d-studio/src/plugins/models/milOutlines.ts (45 lines)
@@ -588,8 +600,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:resolveModelQuality, L61:sampleArrayPoints, L129:classifyPackage, L540:buildProceduralPackageGeometry, L1225:buildFarSimplifiedPackageGeometry, L1256:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1257:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
 - L1258:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1310:getProceduralCacheStats, L1315:setProceduralGeometryCacheLimits, L1323:clearProceduralCaches, L1333:getOrBuildProceduralGeometry, L1463:registerProceduralModelLoader, L1482:createProceduralModelSource
 - L1522:yieldToMain
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (632 lines)
-- L73:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (675 lines)
+- L74:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
 - L8:STEP_DETAIL_STORAGE_KEY, L10:STEP_DETAIL_PRESETS, L60:loadStepDetailPreset, L70:saveStepDetailPreset, L80:stepCacheVersionForPreset, L84:resolveStepTessellation, L133:readStepOptimized
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
@@ -613,8 +625,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L309:computeContentCropRect, L481:captureBoardViews, L558:rasterizeSvg, L603:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L81:inferLayerFunction, L129:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (831 lines)
-- L25:AUDIENCE_PRESETS, L798:buildDeck
+### pcb-3d-studio/src/plugins/presentation/deck.ts (849 lines)
+- L25:AUDIENCE_PRESETS, L816:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1364 lines)
 - L692:deckToPptx, L865:deckToPdf, L1001:sanitizeSvg, L1076:deckToHtml, L1255:deckToMarkdown, L1292:deckAppendixJson, L1332:deckTablesCsv
 - L1352:presentationFileName
@@ -953,7 +965,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (593 lines, 37 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (629 lines, 38 cases)
 - L88: classification
 - L89: classifies rails, clock, reset, control, test, NC with evidence
 - L103: infers component kinds from refdes/part
@@ -989,7 +1001,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L464: benchmark: synthetic 5000-part / 2000-net board
 - L465: builds + analyses + paths within a generous bound
 - L493: power-tree and rail path mode
-- (+2 more)
+- (+3 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
