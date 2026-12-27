@@ -3,10 +3,10 @@ import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
   allLayers, articulationPoints, buildConnectivity, buildConnectivityMemo,
-  buildPowerTreeFromRail, classifyNetName, commonNets, filterNets,
+  buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findShortCandidates,
-  formatPathReport, formatPowerTreeReport, inferComponentKind, layoutNeighborhood,
-  neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
+  formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
+  layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
   type ConnectivityInput,
@@ -537,5 +537,56 @@ describe('power-tree and rail path mode', () => {
     expect(node1v1.viaComponentRole).toBe('transistor/switch');
     expect(node1v1.loadComponents.some((l) => l.refDes === 'U_BIG')).toBe(true);
     expect(formatPowerTreeReport(tree)).toContain('via Q1 (transistor/switch) -> +1.1V');
+  });
+
+  it('filters realistic supply voltage rails (V) and collapses non-V switching nodes', () => {
+    expect(isVoltageSupplyRailName('1.1V')).toBe(true);
+    expect(isVoltageSupplyRailName('1V1')).toBe(true);
+    expect(isVoltageSupplyRailName('5V')).toBe(true);
+    expect(isVoltageSupplyRailName('3.3V_ENET')).toBe(true);
+    expect(isVoltageSupplyRailName('P3V3')).toBe(true);
+    expect(isVoltageSupplyRailName('VBUS')).toBe(true);
+    expect(isVoltageSupplyRailName('LVDS_CLK_P')).toBe(false);
+    expect(isVoltageSupplyRailName('VSYNC')).toBe(false);
+    expect(isVoltageSupplyRailName('SW_NODE')).toBe(false);
+    expect(isVoltageSupplyRailName('SIG_A')).toBe(false);
+
+    expect(extractNominalVoltage('1.1V')).toBeCloseTo(1.1);
+    expect(extractNominalVoltage('1V1')).toBeCloseTo(1.1);
+    expect(extractNominalVoltage('3.3V_ENET')).toBeCloseTo(3.3);
+    expect(extractNominalVoltage('P3V3')).toBeCloseTo(3.3);
+    expect(extractNominalVoltage('-5V')).toBeCloseTo(-5);
+    expect(extractNominalVoltage('5V')).toBeCloseTo(5);
+
+    const bomRows = [
+      bom('U1', 'BUCK_REG', 'QFN-10'),
+      bom('L1', 'IND_2UH', 'IND'),
+    ];
+    const nets: NetSummary[] = [
+      { id: 'n/5V', name: '5V', pinCount: 1 },
+      { id: 'n/SW', name: 'SW_NODE', pinCount: 2 },
+      { id: 'n/1V1', name: '1.1V', pinCount: 1 },
+      { id: 'n/LVDS', name: 'LVDS_TX', pinCount: 2 },
+      { id: 'n/3V3', name: '3.3V_ENET', pinCount: 1 },
+    ];
+    const pins: PinSummary[] = [
+      pin('U1', '1', '5V'),
+      pin('U1', '2', 'SW_NODE'),
+      pin('L1', '1', 'SW_NODE'),
+      pin('L1', '2', '1.1V'),
+    ];
+    const g = buildConnectivity({ nets, pins, bomRows, ipcGeometry: null });
+
+    const rails = listVoltageSupplyRails(g).map((n) => n.name);
+    expect(rails).toEqual(['5V', '3.3V_ENET', '1.1V']);
+
+    // Unfiltered includes SW_NODE
+    const fullTree = buildPowerTreeFromRail(g, '5V', 4, { voltageRailsOnly: false });
+    expect(fullTree.nodes.map((n) => n.netName)).toEqual(['5V', 'SW_NODE', '1.1V']);
+
+    // Filtered collapses SW_NODE yet still discovers 1.1V!
+    const vTree = buildPowerTreeFromRail(g, '5V', 4, { voltageRailsOnly: true });
+    expect(vTree.nodes.map((n) => n.netName)).toEqual(['5V', '1.1V']);
+    expect(vTree.note).toContain('collapsed');
   });
 });

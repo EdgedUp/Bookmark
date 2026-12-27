@@ -506,19 +506,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2301 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2405 lines)
 - L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L795:buildConnectivity, L1147:articulationPoints, L1323:findShortCandidates, L1377:groundReturnDistances
 - L1622:resolveEndpoint, L1719:findPath, L1816:findAlternatePaths, L1837:formatPathReport, L1897:classifyPowerComponentRole, L1909:isPowerPathComponent, L1920:findPowerRailPaths
-- L1957:buildPowerTreeFromRail, L2110:formatPowerTreeReport, L2137:filterNets, L2160:neighborhood, L2203:commonNets, L2215:netsOnLayer, L2219:allLayers
-- L2226:layoutNeighborhood, L2294:buildConnectivityMemo
+- L1961:extractNominalVoltage, L1987:isVoltageSupplyRailName, L1999:listVoltageSupplyRails, L2025:buildPowerTreeFromRail, L2214:formatPowerTreeReport, L2241:filterNets, L2264:neighborhood
+- L2307:commonNets, L2319:netsOnLayer, L2323:allLayers, L2330:layoutNeighborhood, L2398:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1671 lines)
-- L105:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1751 lines)
+- L106:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (171 lines)
 - L27:serializeConnectivityJson, L76:serializeGraphJson, L97:serializeNetlistCsv, L110:serializePinNetCsv, L126:serializeConnectivityMarkdown
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (461 lines)
+- L40:PowerTreeModal
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
 - L190:computeBoardDiff, L430:createSyntheticRevBXml, L540:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -948,7 +950,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (542 lines, 36 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (593 lines, 37 cases)
 - L88: classification
 - L89: classifies rails, clock, reset, control, test, NC with evidence
 - L103: infers component kinds from refdes/part
@@ -984,7 +986,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L464: benchmark: synthetic 5000-part / 2000-net board
 - L465: builds + analyses + paths within a generous bound
 - L493: power-tree and rail path mode
-- (+1 more)
+- (+2 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

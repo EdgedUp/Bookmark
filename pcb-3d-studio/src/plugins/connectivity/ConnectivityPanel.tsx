@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Bookmark, Copy, Crosshair, Download, Focus,
-  GitBranch, Highlighter, Layers, Loader2, Network, Plus, Route, Search, ShieldAlert,
+  GitBranch, Highlighter, Layers, Loader2, Maximize2, Network, Plus, Route, Search, ShieldAlert,
   Trash2, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import {
@@ -18,14 +18,15 @@ import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exp
 import { safeStorageSet } from '../../utils/safeStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
-  allLayers, buildPowerTreeFromRail, filterNets, findAlternatePaths,
+  allLayers, buildPowerTreeFromRail, extractNominalVoltage, filterNets, findAlternatePaths,
   findPowerRailPaths, formatPathReport, formatPowerTreeReport,
-  layoutNeighborhood, neighborhood, resolveEndpoint,
+  layoutNeighborhood, listVoltageSupplyRails, neighborhood, resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
   type ConnNet, type ConnectivityGraph, type NetClass, type PathResult,
   type PowerTreeResult,
 } from './connectivity';
+import { PowerTreeModal } from './PowerTreeModal';
 
 export interface ConnectivityFindingDraft {
   title: string;
@@ -340,7 +341,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [avoidRails, setAvoidRails] = useState(true);
   const [pathResults, setPathResults] = useState<PathResult[]>([]);
   const [treeDepth, setTreeDepth] = useState(4);
+  const [voltageRailsOnly, setVoltageRailsOnly] = useState(true);
   const [powerTree, setPowerTree] = useState<PowerTreeResult | null>(null);
+  const [powerTreeModalOpen, setPowerTreeModalOpen] = useState(false);
   const [graphDepth, setGraphDepth] = useState(2);
   const [collapseRails, setCollapseRails] = useState(true);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -471,9 +474,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     }
   };
 
-  const runPowerTree = () => {
-    if (!pathFrom.trim()) return;
-    setPowerTree(buildPowerTreeFromRail(graph, pathFrom, treeDepth));
+  const runPowerTree = (rootOverride?: string) => {
+    const root = (rootOverride ?? pathFrom).trim();
+    if (!root) return;
+    if (rootOverride) setPathFrom(rootOverride);
+    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly }));
   };
 
   const highlightPathNets = (netIds: readonly string[], focusCompId?: string) => {
@@ -709,10 +714,29 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             avoidRails={avoidRails} setAvoidRails={setAvoidRails}
             results={pathResults} onRun={runPath}
             treeDepth={treeDepth} setTreeDepth={setTreeDepth}
+            voltageRailsOnly={voltageRailsOnly} setVoltageRailsOnly={(v) => {
+              setVoltageRailsOnly(v);
+              if (pathFrom.trim() && powerTree) {
+                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v }));
+              }
+            }}
             powerTree={powerTree} onRunTree={runPowerTree}
+            onExpandModal={() => setPowerTreeModalOpen(true)}
             onHighlightNets={highlightPathNets}
             xrayActive={props.xrayActive}
             onShowPlanes={props.onShowPlanes}
+            onStep={(kind, id, label) => {
+              if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
+              else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
+            }}
+            onCopy={async (text) => { onToast?.(await copyToClipboard(text) ? 'Report copied' : 'Copy failed'); }}
+          />
+        )}
+        {powerTreeModalOpen && powerTree?.found && (
+          <PowerTreeModal
+            tree={powerTree}
+            onClose={() => setPowerTreeModalOpen(false)}
+            onHighlightNets={highlightPathNets}
             onStep={(kind, id, label) => {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
@@ -1286,8 +1310,10 @@ interface PathTabProps {
   results: PathResult[];
   onRun: () => void;
   treeDepth: number; setTreeDepth: (v: number) => void;
+  voltageRailsOnly: boolean; setVoltageRailsOnly: (v: boolean) => void;
   powerTree: PowerTreeResult | null;
-  onRunTree: () => void;
+  onRunTree: (rootOverride?: string) => void;
+  onExpandModal: () => void;
   onHighlightNets: (netIds: readonly string[], focusCompId?: string) => void;
   xrayActive?: boolean;
   onShowPlanes?: () => void;
@@ -1296,12 +1322,16 @@ interface PathTabProps {
 }
 
 function PathTab(p: PathTabProps) {
+  const supplyRails = useMemo(() => listVoltageSupplyRails(p.graph), [p.graph]);
   const options = useMemo(() => {
+    if (p.pathMode === 'power' && p.voltageRailsOnly) {
+      return supplyRails.slice(0, 400).map((n) => n.name);
+    }
     const comps = p.graph.components.slice(0, 600).map((c) => c.refDes);
     const pinKeys = p.graph.pins.slice(0, 600).map((pin) => pin.key);
     const netNames = p.graph.nets.slice(0, 600).map((n) => n.name);
     return [...new Set([...comps, ...pinKeys, ...netNames])];
-  }, [p.graph]);
+  }, [p.graph, p.pathMode, p.voltageRailsOnly, supplyRails]);
   return (
     <div className="space-y-2 p-2.5" data-testid="connectivity-path">
       <div className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900/70 p-1">
@@ -1332,9 +1362,39 @@ function PathTab(p: PathTabProps) {
       </div>
 
       {p.pathMode === 'power' ? (
-        <p className="text-slate-400">
-          Traces DC power rails across inductors (<span className="font-mono">L/FB</span>), fuses (<span className="font-mono">F</span>), diodes (<span className="font-mono">D</span>), pass transistors (<span className="font-mono">Q</span>), series resistors (<span className="font-mono">R</span>), and regulators (<span className="font-mono">U≤20p</span>) — blocking <span className="font-mono">GND</span>, capacitors, and large digital ICs.
-        </p>
+        <div className="space-y-1.5">
+          <p className="text-slate-400">
+            Traces DC power rails across inductors (<span className="font-mono">L/FB</span>), fuses (<span className="font-mono">F</span>), diodes (<span className="font-mono">D</span>), pass transistors (<span className="font-mono">Q</span>), series resistors (<span className="font-mono">R</span>), and regulators (<span className="font-mono">U≤20p</span>) — blocking <span className="font-mono">GND</span>, capacitors, and large digital ICs.
+          </p>
+          {supplyRails.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] text-slate-500">
+                Detected supply rails ({supplyRails.length}) — click to expand:
+              </div>
+              <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto pr-0.5">
+                {supplyRails.slice(0, 18).map((rail) => {
+                  const v = extractNominalVoltage(rail.name);
+                  const active = p.pathFrom.trim().toLowerCase() === rail.name.toLowerCase();
+                  return (
+                    <button
+                      key={rail.id}
+                      type="button"
+                      onClick={() => p.onRunTree(rail.name)}
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                        active
+                          ? 'border-amber-500 bg-amber-950/80 text-amber-200'
+                          : 'border-slate-700 bg-slate-900 text-cyan-200 hover:border-amber-600 hover:bg-slate-800'
+                      }`}
+                      title={`${rail.name}${v !== null ? ` (${v}V)` : ''} · ${rail.fanout} pins · ${rail.viaCount} vias`}
+                    >
+                      {rail.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
         <p className="text-slate-400">
           Find a logical route between pins (<span className="font-mono">U1.3</span>), components
@@ -1377,25 +1437,36 @@ function PathTab(p: PathTabProps) {
             Avoid power/ground shortcuts
           </label>
         ) : (
-          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-            Tree depth
-            <select
-              value={p.treeDepth}
-              onChange={(e) => p.setTreeDepth(Number(e.target.value))}
-              aria-label="Power tree depth"
-              className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-200"
-            >
-              <option value={2}>2</option>
-              <option value={3}>3</option>
-              <option value={4}>4</option>
-              <option value={5}>5</option>
-            </select>
-          </label>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+            <label className="inline-flex items-center gap-1">
+              Depth
+              <select
+                value={p.treeDepth}
+                onChange={(e) => p.setTreeDepth(Number(e.target.value))}
+                aria-label="Power tree depth"
+                className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-200"
+              >
+                <option value={2}>2</option>
+                <option value={3}>3</option>
+                <option value={4}>4</option>
+                <option value={5}>5</option>
+              </select>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1" title="Show only realistic supply voltage rails containing V (e.g. 1.1V, 1V1, 5V, 3.3V_ENET). Traverses through SW/LX nodes automatically.">
+              <input
+                type="checkbox"
+                checked={p.voltageRailsOnly}
+                onChange={(e) => p.setVoltageRailsOnly(e.target.checked)}
+                className="h-3 w-3 accent-amber-500"
+              />
+              Voltage rails only (V)
+            </label>
+          </div>
         )}
         <div className="ml-auto flex items-center gap-1.5">
           {p.pathMode === 'power' && (
             <button type="button" data-testid="connectivity-power-tree-expand" className={btnCls}
-              disabled={!p.pathFrom.trim()} onClick={p.onRunTree}>
+              disabled={!p.pathFrom.trim()} onClick={() => p.onRunTree()}>
               <Network className="h-3 w-3" /> Expand Tree
             </button>
           )}
@@ -1417,10 +1488,19 @@ function PathTab(p: PathTabProps) {
                 <span className="text-slate-400">({p.powerTree.nodes.length} rails, {p.powerTree.edges.length} hops)</span>
                 <button
                   type="button"
-                  className={`${btnCls} ml-auto`}
+                  data-testid="connectivity-power-tree-enlarge"
+                  className={`${btnCls} ml-auto border-amber-700/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70`}
+                  onClick={p.onExpandModal}
+                  title="Open enlarged interactive Power Tree view"
+                >
+                  <Maximize2 className="h-3 w-3" /> Enlarge
+                </button>
+                <button
+                  type="button"
+                  className={btnCls}
                   onClick={() => p.onHighlightNets(p.powerTree!.nodes.map((n) => n.netId))}
                 >
-                  <Highlighter className="h-3 w-3" /> Highlight Tree in 3D
+                  <Highlighter className="h-3 w-3" /> 3D
                 </button>
                 <button
                   type="button"

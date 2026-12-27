@@ -1949,6 +1949,74 @@ export function findPowerRailPaths(
   });
 }
 
+const NON_SUPPLY_V_RE = /(?:^|[^A-Z0-9])(?:LVDS|VSYNC|VCLK|VIDEO|VID|VERT|VALID|VERIFY|DEV|REV|DRV|CONV|SERV|ACTIVE|OVR|OVER|INV|DIV|SENS|SENSE)(?:$|[^A-Z0-9])/i;
+const NUMERIC_V_RAIL_RE = /(?:^|[^A-Z0-9])([PN]?[+-]?)(\d+(?:\.\d+)?)V(\d+)?(?:$|[^A-Z0-9])/i;
+const NAMED_V_SUPPLY_RE = /(?:^|[^A-Z0-9])(?:VCC|VDD|AVDD|DVDD|PVDD|IOVDD|VDDIO|VBUS|VBAT|VSYS|VCORE|VOUT|VIN|VSUP|VPP|VEE|VREF|VMID|VAUX|VREG|VMAIN|V5|V3|V12|V24|V28)(?:$|[^A-Z0-9])/i;
+
+/**
+ * Extracts nominal DC voltage from a rail name when present:
+ * e.g. `1.1V` -> `1.1`, `1V1` -> `1.1`, `3.3V_ENET` -> `3.3`, `P3V3` -> `3.3`,
+ * `-5V` -> `-5`, `5V` -> `5`, `0V85` -> `0.85`.
+ */
+export function extractNominalVoltage(name: string): number | null {
+  const cleaned = name.trim();
+  if (!cleaned) return null;
+  const m = NUMERIC_V_RAIL_RE.exec(cleaned);
+  if (m) {
+    const signStr = (m[1] ?? '').toUpperCase();
+    const isNeg = signStr.includes('-') || signStr === 'N';
+    const intPart = m[2];
+    const fracPart = m[3];
+    const val = fracPart !== undefined && !intPart.includes('.')
+      ? Number(`${intPart}.${fracPart}`)
+      : Number(intPart);
+    if (Number.isFinite(val) && Math.abs(val) > 0 && Math.abs(val) <= 1000) {
+      return isNeg ? -val : val;
+    }
+  }
+  const named = /(?:^|[^A-Z0-9])V(5|3|12|24|28)(?:$|[^A-Z0-9])/i.exec(cleaned);
+  if (named) return Number(named[1]);
+  return null;
+}
+
+/**
+ * Returns true for realistic DC supply voltage rail names containing the letter
+ * `V` (e.g. `1.1V`, `1V1`, `5V`, `3.3V_ENET`, `VIN_5V`, `VCC_3V3`, `VDD`, `VBUS`),
+ * while excluding obvious non-supply signals that happen to contain `V`.
+ */
+export function isVoltageSupplyRailName(name: string): boolean {
+  const cleaned = name.trim();
+  if (!cleaned || !/v/i.test(cleaned)) return false;
+  if (NUMERIC_V_RAIL_RE.test(cleaned)) return true;
+  if (NON_SUPPLY_V_RE.test(cleaned)) return false;
+  return NAMED_V_SUPPLY_RE.test(cleaned);
+}
+
+/**
+ * Lists all realistic DC supply voltage rail nets in the graph (excluding ground
+ * and no-connect), sorted by highest |voltage| first, then fanout, then name.
+ */
+export function listVoltageSupplyRails(graph: ConnectivityGraph): ConnNet[] {
+  return graph.nets
+    .filter((n) => n.netClass !== 'ground' && n.netClass !== 'no-connect' && isVoltageSupplyRailName(n.name))
+    .sort((a, b) => {
+      const va = Math.abs(extractNominalVoltage(a.name) ?? -1);
+      const vb = Math.abs(extractNominalVoltage(b.name) ?? -1);
+      if (vb !== va) return vb - va;
+      if (b.fanout !== a.fanout) return b.fanout - a.fanout;
+      return a.name.localeCompare(b.name);
+    });
+}
+
+export interface PowerTreeOptions {
+  /**
+   * When true, traverses through non-V intermediate switching nodes (e.g. SW/LX)
+   * so downstream voltage rails remain reachable, while displaying only realistic
+   * supply voltage rails containing `V` (plus the root node).
+   */
+  voltageRailsOnly?: boolean;
+}
+
 /**
  * Expands a Power Distribution Tree starting from a root rail, component, or
  * pin across series power components up to `maxDepth` hops, recording every
@@ -1958,7 +2026,9 @@ export function buildPowerTreeFromRail(
   graph: ConnectivityGraph,
   rootSpec: string,
   maxDepth = 4,
+  options: PowerTreeOptions = {},
 ): PowerTreeResult {
+  const voltageRailsOnly = Boolean(options.voltageRailsOnly);
   const resolved = resolveEndpoint(graph, rootSpec);
   if (!resolved) {
     return {
@@ -2002,9 +2072,16 @@ export function buildPowerTreeFromRail(
     };
   }
 
-  const visitedNets = new Map<string, PowerTreeNode>();
+  const visitedAll = new Set<string>();
+  const shownNodes = new Map<string, PowerTreeNode>();
   const edges: PowerTreeEdge[] = [];
-  const queue: Array<{ netId: string; depth: number }> = [];
+  const queue: Array<{
+    netId: string;
+    depth: number;
+    anchorNetId: string;
+    anchorDepth: number;
+    bridgeComp: ConnComponent | null;
+  }> = [];
 
   const makeNode = (
     net: ConnNet,
@@ -2050,15 +2127,18 @@ export function buildPowerTreeFromRail(
   };
 
   const rootNode = makeNode(rootNet, 0, null, null);
-  visitedNets.set(rootNet.id, rootNode);
-  queue.push({ netId: rootNet.id, depth: 0 });
+  shownNodes.set(rootNet.id, rootNode);
+  visitedAll.add(rootNet.id);
+  queue.push({ netId: rootNet.id, depth: 0, anchorNetId: rootNet.id, anchorDepth: 0, bridgeComp: null });
 
-  while (queue.length > 0 && visitedNets.size < 80) {
-    const { netId, depth } = queue.shift()!;
-    if (depth >= maxDepth) continue;
+  const MAX_VISITED = voltageRailsOnly ? 220 : 80;
+  const MAX_SHOWN = 80;
+
+  while (queue.length > 0 && shownNodes.size < MAX_SHOWN && visitedAll.size < MAX_VISITED) {
+    const { netId, depth, anchorNetId, anchorDepth, bridgeComp } = queue.shift()!;
+    if (depth >= maxDepth + (voltageRailsOnly ? 2 : 0)) continue;
     const net = graph.netById.get(netId);
-    const parentNode = visitedNets.get(netId);
-    if (!net || !parentNode) continue;
+    if (!net) continue;
 
     // Collect unique power-path components attached to this rail.
     const seenComps = new Set<string>();
@@ -2069,33 +2149,55 @@ export function buildPowerTreeFromRail(
       const comp = graph.componentById.get(pin.componentId);
       if (!comp || !isPowerPathComponent(comp)) continue;
 
-      const role = classifyPowerComponentRole(comp);
       for (const cPid of comp.pinIds) {
         const cPin = graph.pinById.get(cPid);
         if (!cPin?.netId || cPin.netId === netId) continue;
         const nextNet = graph.netById.get(cPin.netId);
         if (!nextNet || nextNet.netClass === 'ground' || nextNet.netClass === 'no-connect') continue;
-        if (visitedNets.has(nextNet.id)) continue;
+        if (visitedAll.has(nextNet.id)) continue;
+        visitedAll.add(nextNet.id);
 
-        const childNode = makeNode(nextNet, depth + 1, netId, comp);
-        visitedNets.set(nextNet.id, childNode);
-        parentNode.childrenNetIds.push(nextNet.id);
-        edges.push({
-          fromNetId: netId,
-          toNetId: nextNet.id,
-          componentId: comp.id,
-          refDes: comp.refDes,
-          partNumber: comp.partNumber,
-          role,
-        });
-        queue.push({ netId: nextNet.id, depth: depth + 1 });
-        if (visitedNets.size >= 80) break;
+        const isVoltage = !voltageRailsOnly || isVoltageSupplyRailName(nextNet.name);
+        if (isVoltage) {
+          if (anchorDepth >= maxDepth) continue;
+          const viaComp = bridgeComp ?? comp;
+          const parentNode = shownNodes.get(anchorNetId);
+          const childNode = makeNode(nextNet, anchorDepth + 1, anchorNetId, viaComp);
+          shownNodes.set(nextNet.id, childNode);
+          if (parentNode) parentNode.childrenNetIds.push(nextNet.id);
+          edges.push({
+            fromNetId: anchorNetId,
+            toNetId: nextNet.id,
+            componentId: viaComp.id,
+            refDes: viaComp.refDes,
+            partNumber: viaComp.partNumber,
+            role: classifyPowerComponentRole(viaComp),
+          });
+          queue.push({
+            netId: nextNet.id,
+            depth: depth + 1,
+            anchorNetId: nextNet.id,
+            anchorDepth: anchorDepth + 1,
+            bridgeComp: null,
+          });
+        } else if (anchorDepth < maxDepth) {
+          // Traverse through intermediate non-V switching/sense net without displaying it.
+          queue.push({
+            netId: nextNet.id,
+            depth: depth + 1,
+            anchorNetId,
+            anchorDepth,
+            bridgeComp: bridgeComp ?? comp,
+          });
+        }
+        if (shownNodes.size >= MAX_SHOWN) break;
       }
-      if (visitedNets.size >= 80) break;
+      if (shownNodes.size >= MAX_SHOWN) break;
     }
   }
 
-  const nodes = [...visitedNets.values()];
+  const nodes = [...shownNodes.values()];
+  const hiddenCount = voltageRailsOnly ? Math.max(0, visitedAll.size - shownNodes.size) : 0;
   return {
     found: true,
     rootLabel: rootNet.name,
@@ -2103,7 +2205,9 @@ export function buildPowerTreeFromRail(
     maxDepth,
     nodes,
     edges,
-    note: `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`,
+    note: voltageRailsOnly
+      ? `Expanded ${nodes.length} supply voltage rail(s) and ${edges.length} hop(s) from ${rootNet.name}${hiddenCount ? ` (${hiddenCount} non-V intermediate net(s) collapsed)` : ''}.`
+      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`,
   };
 }
 
