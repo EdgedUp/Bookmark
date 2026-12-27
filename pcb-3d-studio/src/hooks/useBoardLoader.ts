@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { BoardViewerElement, LoadProgress } from '@boardui/viewer';
 import {
+  registerPendingConnectivityMemo,
   setCachedConformanceReport,
   setCachedConnectivityMemo,
 } from '../core/analysisCache';
+import {
+  loadPersistedConformanceReport,
+  loadPersistedConnectivityGraph,
+} from '../core/analysisIdbCache';
 import { extractBoardData } from '../core/boardData';
 import type {
   BoardParseStage,
@@ -463,25 +468,27 @@ export function useBoardLoader({
           // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
           if (!isLargeXml) {
             const boardKey = data.boardSha256 || baseName || 'no-board';
-            void runBoardParseTask({ type: 'analyzeConformance', xmlText })
-              .then((res) => {
-                if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
-                  setCachedConformanceReport(boardKey, xmlText, res.report);
-                  setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
+            void loadPersistedConformanceReport(boardKey)
+              .then((cached) => {
+                if (boardParseGenerationRef.current !== loadGen) return;
+                if (cached) {
+                  setCachedConformanceReport(boardKey, xmlText, cached);
+                  setCachedConformanceReport(baseName || 'no-board', xmlText, cached);
+                  return;
                 }
+                return runBoardParseTask({ type: 'analyzeConformance', xmlText }).then((res) => {
+                  if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
+                    setCachedConformanceReport(boardKey, xmlText, res.report);
+                    setCachedConformanceReport(baseName || 'no-board', xmlText, res.report);
+                  }
+                });
               })
               .catch(() => {});
             if (data.nets.length > 0) {
-              void runBoardParseTask({
-                type: 'buildConnectivity',
-                nets: data.nets,
-                pins: data.pins,
-                bomRows: data.bomRows,
-                ipcGeometry,
-                rawXml: xmlText,
-              })
-                .then((res) => {
-                  if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
+              const connPromise = loadPersistedConnectivityGraph(boardKey)
+                .then((cached) => {
+                  if (boardParseGenerationRef.current !== loadGen) return null;
+                  if (cached) {
                     setCachedConnectivityMemo({
                       boardKey,
                       nets: data.nets,
@@ -489,11 +496,43 @@ export function useBoardLoader({
                       bomRows: data.bomRows,
                       ipcGeometry,
                       rawXml: xmlText,
-                      value: res.graph,
+                      value: cached,
                     });
+                    return cached;
                   }
+                  return runBoardParseTask({
+                    type: 'buildConnectivity',
+                    nets: data.nets,
+                    pins: data.pins,
+                    bomRows: data.bomRows,
+                    ipcGeometry,
+                    rawXml: xmlText,
+                  }).then((res) => {
+                    if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
+                      setCachedConnectivityMemo({
+                        boardKey,
+                        nets: data.nets,
+                        pins: data.pins,
+                        bomRows: data.bomRows,
+                        ipcGeometry,
+                        rawXml: xmlText,
+                        value: res.graph,
+                      });
+                      return res.graph;
+                    }
+                    return null;
+                  });
                 })
-                .catch(() => {});
+                .catch(() => null);
+              registerPendingConnectivityMemo({
+                boardKey,
+                nets: data.nets,
+                pins: data.pins,
+                bomRows: data.bomRows,
+                ipcGeometry,
+                rawXml: xmlText,
+                promise: connPromise,
+              });
             }
           }
         }

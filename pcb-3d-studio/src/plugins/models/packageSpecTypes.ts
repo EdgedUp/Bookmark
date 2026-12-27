@@ -24,11 +24,12 @@ export type PackageFamily =
   | 'lcc'
   | 'ceramic-discrete'
   | 'header'
+  | 'thermistor'
   | 'testpoint'
   | 'testpoint-loop'
   | 'generic';
 
-export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf';
+export type PassiveKind = 'mlcc' | 'chip-resistor' | 'tantalum' | 'inductor' | 'diode' | 'melf' | 'thermistor';
 
 export type PackageMaterial =
   | 'plastic'

@@ -240,19 +240,47 @@ export function runDrcChecks(
 
   // 2. Minimum Trace Width & Floating Copper Check
   const netTraceCounts = new Map<string, number>();
+  const hasProfile = geometry.profileOutline.length >= 3;
+  let profileMinX = Infinity;
+  let profileMaxX = -Infinity;
+  let profileMinY = Infinity;
+  let profileMaxY = -Infinity;
+  if (hasProfile) {
+    for (const p of geometry.profileOutline) {
+      if (p.x < profileMinX) profileMinX = p.x;
+      if (p.x > profileMaxX) profileMaxX = p.x;
+      if (p.y < profileMinY) profileMinY = p.y;
+      if (p.y > profileMaxY) profileMaxY = p.y;
+    }
+  }
+  const isPointInsideBoard = (x: number, y: number): boolean => {
+    if (!hasProfile) return true;
+    if (x < profileMinX || x > profileMaxX || y < profileMinY || y > profileMaxY) return false;
+    return pointInPolygon(x, y, geometry.profileOutline);
+  };
   for (const seg of geometry.traces) {
     if (seg.net) {
       netTraceCounts.set(seg.net, (netTraceCounts.get(seg.net) ?? 0) + 1);
     } else {
-      push({
-        rule: 'floating-copper',
-        severity: 'warning',
-        message: `Unassigned copper segment on ${seg.layerName} (${seg.lengthMm.toFixed(2)} mm)`,
-        layerName: seg.layerName,
-        xMm: (seg.x1 + seg.x2) / 2,
-        yMm: (seg.y1 + seg.y2) / 2,
-        targetIds: [],
-      });
+      const midX = (seg.x1 + seg.x2) / 2;
+      const midY = (seg.y1 + seg.y2) / 2;
+      // Ignore unassigned copper text/legend artwork placed completely outside the board outline.
+      if (
+        !hasProfile ||
+        isPointInsideBoard(seg.x1, seg.y1) ||
+        isPointInsideBoard(seg.x2, seg.y2) ||
+        isPointInsideBoard(midX, midY)
+      ) {
+        push({
+          rule: 'floating-copper',
+          severity: 'warning',
+          message: `Unassigned copper segment on ${seg.layerName} (${seg.lengthMm.toFixed(2)} mm)`,
+          layerName: seg.layerName,
+          xMm: midX,
+          yMm: midY,
+          targetIds: [],
+        });
+      }
     }
 
     if (seg.widthMm < config.minTraceWidthMm - 1e-5) {
@@ -729,31 +757,148 @@ export function runDrcChecks(
     }
   }
 
-  // 5. Component Courtyard Overlap Check (same board side)
-  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string; halfX: number; halfY: number }>[] = [];
+  // 5. Component Courtyard Overlap Check (same board side, composite footprints + offset-preserving rotation)
+  interface LocalBox { minX: number; minY: number; maxX: number; maxY: number }
+  const rotateLocalBox = (b: LocalBox, cx: number, cy: number, cosRaw: number, sinRaw: number): LocalBox => {
+    const lcx = (b.minX + b.maxX) / 2;
+    const lcy = (b.minY + b.maxY) / 2;
+    const rx = Math.max(0.05, (b.maxX - b.minX) / 2);
+    const ry = Math.max(0.05, (b.maxY - b.minY) / 2);
+    const wcx = cx + lcx * cosRaw - lcy * sinRaw;
+    const wcy = cy + lcx * sinRaw + lcy * cosRaw;
+    const absCos = Math.abs(cosRaw);
+    const absSin = Math.abs(sinRaw);
+    const hx = rx * absCos + ry * absSin;
+    const hy = rx * absSin + ry * absCos;
+    return { minX: wcx - hx, minY: wcy - hy, maxX: wcx + hx, maxY: wcy + hy };
+  };
+  const subBoxCache = new Map<string, LocalBox[]>();
+  const getLocalSubBoxes = (pkg: typeof geometry.packages extends Array<infer T> | undefined ? T | undefined : never): LocalBox[] => {
+    const key = pkg?.name.toUpperCase() ?? '__DEFAULT__';
+    const cached = subBoxCache.get(key);
+    if (cached) return cached;
+
+    const bounds = pkg?.outlineBoundsMm ?? pkg?.assemblyBoundsMm;
+    const fallback: LocalBox = bounds
+      ? { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY }
+      : { minX: -0.6, minY: -0.6, maxX: 0.6, maxY: 0.6 };
+
+    const pkgPins = pkg?.pins ?? [];
+    if (pkgPins.length < 8) {
+      subBoxCache.set(key, [fallback]);
+      return [fallback];
+    }
+
+    let minPx = Infinity;
+    let maxPx = -Infinity;
+    let minPy = Infinity;
+    let maxPy = -Infinity;
+    for (const p of pkgPins) {
+      if (p.x < minPx) minPx = p.x;
+      if (p.x > maxPx) maxPx = p.x;
+      if (p.y < minPy) minPy = p.y;
+      if (p.y > maxPy) maxPy = p.y;
+    }
+    const spanX = maxPx - minPx;
+    const spanY = maxPy - minPy;
+    if (spanX < 1.5 || spanY < 1.5) {
+      subBoxCache.set(key, [fallback]);
+      return [fallback];
+    }
+
+    const tolX = spanX * 0.18;
+    const tolY = spanY * 0.18;
+    const north: typeof pkgPins = [];
+    const south: typeof pkgPins = [];
+    const west: typeof pkgPins = [];
+    const east: typeof pkgPins = [];
+    let hasInteriorPin = false;
+    for (const p of pkgPins) {
+      const isN = p.y >= maxPy - tolY;
+      const isS = p.y <= minPy + tolY;
+      const isW = p.x <= minPx + tolX;
+      const isE = p.x >= maxPx - tolX;
+      if (!isN && !isS && !isW && !isE) {
+        hasInteriorPin = true;
+        break;
+      }
+      if (isN) north.push(p);
+      if (isS) south.push(p);
+      if (isW) west.push(p);
+      if (isE) east.push(p);
+    }
+
+    // Only decompose true 4-sided perimeter packages (CQFP/QFP/PLCC/LCC).
+    // Grid arrays (BGA/LGA/CGA) with interior pins keep their solid box.
+    if (hasInteriorPin || north.length < 2 || south.length < 2 || west.length < 2 || east.length < 2) {
+      subBoxCache.set(key, [fallback]);
+      return [fallback];
+    }
+
+    const bankBox = (group: typeof pkgPins): LocalBox => {
+      let bx0 = Infinity;
+      let by0 = Infinity;
+      let bx1 = -Infinity;
+      let by1 = -Infinity;
+      for (const p of group) {
+        const hw = Math.max(0.1, (p.widthMm ?? 0.35) / 2);
+        const hh = Math.max(0.1, (p.heightMm ?? 0.35) / 2);
+        if (p.x - hw < bx0) bx0 = p.x - hw;
+        if (p.y - hh < by0) by0 = p.y - hh;
+        if (p.x + hw > bx1) bx1 = p.x + hw;
+        if (p.y + hh > by1) by1 = p.y + hh;
+      }
+      return { minX: bx0, minY: by0, maxX: bx1, maxY: by1 };
+    };
+
+    const nBox = bankBox(north);
+    const sBox = bankBox(south);
+    const wBox = bankBox(west);
+    const eBox = bankBox(east);
+    const boxes: LocalBox[] = [nBox, sBox, wBox, eBox];
+    const bodyMinX = Math.min(wBox.maxX, eBox.minX);
+    const bodyMaxX = Math.max(wBox.maxX, eBox.minX);
+    const bodyMinY = Math.min(sBox.maxY, nBox.minY);
+    const bodyMaxY = Math.max(sBox.maxY, nBox.minY);
+    if (bodyMaxX > bodyMinX + 0.1 && bodyMaxY > bodyMinY + 0.1) {
+      boxes.push({ minX: bodyMinX, minY: bodyMinY, maxX: bodyMaxX, maxY: bodyMaxY });
+    }
+    subBoxCache.set(key, boxes);
+    return boxes;
+  };
+  const boxGap = (a: LocalBox, b: LocalBox): number => {
+    const gx = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+    const gy = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+    return Math.hypot(gx, gy);
+  };
+
+  const compEntries: SpatialEntry<{ refDes: string; side: string; id: string; boxes: LocalBox[] }>[] = [];
   const bomByRef = new Map(bomRows.map((b) => [b.refDes.toUpperCase(), b]));
   const pkgByName = new Map((geometry.packages ?? []).map((p) => [p.name.toUpperCase(), p]));
   for (const c of geometry.components) {
     const pkg = pkgByName.get((c.packageRef || '').toUpperCase());
-    const bounds = pkg?.assemblyBoundsMm ?? pkg?.outlineBoundsMm;
-    let halfX = 0.6;
-    let halfY = 0.6;
-    if (bounds) {
-      const rawHalfX = Math.max(0.1, (bounds.maxX - bounds.minX) / 2);
-      const rawHalfY = Math.max(0.1, (bounds.maxY - bounds.minY) / 2);
-      const rad = (c.rotationDeg * Math.PI) / 180;
-      const cos = Math.abs(Math.cos(rad));
-      const sin = Math.abs(Math.sin(rad));
-      halfX = rawHalfX * cos + rawHalfY * sin;
-      halfY = rawHalfX * sin + rawHalfY * cos;
+    const localBoxes = getLocalSubBoxes(pkg);
+    const rad = (c.rotationDeg * Math.PI) / 180;
+    const cosRaw = Math.cos(rad);
+    const sinRaw = Math.sin(rad);
+    const worldBoxes = localBoxes.map((b) => rotateLocalBox(b, c.x, c.y, cosRaw, sinRaw));
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const wb of worldBoxes) {
+      if (wb.minX < minX) minX = wb.minX;
+      if (wb.minY < minY) minY = wb.minY;
+      if (wb.maxX > maxX) maxX = wb.maxX;
+      if (wb.maxY > maxY) maxY = wb.maxY;
     }
     const bom = bomByRef.get(c.refDes.toUpperCase());
     compEntries.push({
-      minX: c.x - halfX,
-      minY: c.y - halfY,
-      maxX: c.x + halfX,
-      maxY: c.y + halfY,
-      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}`, halfX, halfY },
+      minX,
+      minY,
+      maxX,
+      maxY,
+      item: { refDes: c.refDes, side: c.side, id: bom?.id ?? `cmp/${c.refDes}`, boxes: worldBoxes },
     });
   }
   const compTree = SpatialIndex.bulkLoad(compEntries);
@@ -768,9 +913,23 @@ export function runDrcChecks(
     for (const b of hits) {
       if (b.item.refDes <= a.item.refDes) continue;
       if (a.item.side !== b.item.side) continue;
-      const gapX = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
-      const gapY = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
-      const gap = Math.hypot(gapX, gapY);
+      let gap = Infinity;
+      let bestMidX = (a.minX + a.maxX + b.minX + b.maxX) / 4;
+      let bestMidY = (a.minY + a.maxY + b.minY + b.maxY) / 4;
+      for (const ba of a.item.boxes) {
+        for (const bb of b.item.boxes) {
+          const g = boxGap(ba, bb);
+          if (g < gap) {
+            gap = g;
+            bestMidX = (Math.max(ba.minX, bb.minX) + Math.min(ba.maxX, bb.maxX)) / 2;
+            bestMidY = (Math.max(ba.minY, bb.minY) + Math.min(ba.maxY, bb.maxY)) / 2;
+            if (!Number.isFinite(bestMidX)) bestMidX = (ba.minX + ba.maxX + bb.minX + bb.maxX) / 4;
+            if (!Number.isFinite(bestMidY)) bestMidY = (ba.minY + ba.maxY + bb.minY + bb.maxY) / 4;
+          }
+          if (gap === 0) break;
+        }
+        if (gap === 0) break;
+      }
       if (gap < config.minComponentClearanceMm - 1e-5) {
         const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
         push({
@@ -779,8 +938,8 @@ export function runDrcChecks(
           message: `Close component courtyards: ${a.item.refDes} ↔ ${b.item.refDes} (gap ${gap.toFixed(2)} mm, centers ${dist.toFixed(2)} mm on ${a.item.side})`,
           measuredMm: gap,
           limitMm: config.minComponentClearanceMm,
-          xMm: (a.minX + a.maxX + b.minX + b.maxX) / 4,
-          yMm: (a.minY + a.maxY + b.minY + b.maxY) / 4,
+          xMm: bestMidX,
+          yMm: bestMidY,
           targetIds: [a.item.id, b.item.id],
         });
       }

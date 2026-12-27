@@ -347,4 +347,99 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     const parsedNeg = parseIpc2581Geometry(negXml);
     expect(parsedNeg.traces).toHaveLength(0);
   });
+
+  it('ignores floating-copper warnings for unassigned copper text outside the board outline', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['top_pads_1'],
+      layerSides: { top_pads_1: 'TOP' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+        { x: 30, y: 30 },
+        { x: 0, y: 30 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 30, maxY: 30 },
+      traces: [
+        // Outside board outline (legend/fab text) -> IGNORED
+        { layerName: 'top_pads_1', net: '', x1: -10, y1: -8, x2: 15, y2: -8, widthMm: 0.15, lengthMm: 25, isArc: false },
+        // Inside board outline -> FLAGGED
+        { layerName: 'top_pads_1', net: '', x1: 5, y1: 5, x2: 10, y2: 5, widthMm: 0.15, lengthMm: 5, isArc: false },
+      ],
+      pads: [],
+      holes: [],
+      components: [],
+      netPins: {},
+    };
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const floating = report.violations.filter((v) => v.rule === 'floating-copper');
+    expect(floating).toHaveLength(1);
+    expect(floating[0].xMm).toBeCloseTo(7.5);
+    expect(floating[0].yMm).toBeCloseTo(5);
+  });
+
+  it('uses composite cross-shaped footprints so corner passives next to quad flatpacks are not flagged', () => {
+    const qfpPins = [
+      // North bank (x = -4..4, y = 10)
+      { number: '1', x: -4, y: 10, widthMm: 0.4, heightMm: 2.0 },
+      { number: '2', x: 0, y: 10, widthMm: 0.4, heightMm: 2.0 },
+      { number: '3', x: 4, y: 10, widthMm: 0.4, heightMm: 2.0 },
+      // South bank (x = -4..4, y = -10)
+      { number: '4', x: -4, y: -10, widthMm: 0.4, heightMm: 2.0 },
+      { number: '5', x: 0, y: -10, widthMm: 0.4, heightMm: 2.0 },
+      { number: '6', x: 4, y: -10, widthMm: 0.4, heightMm: 2.0 },
+      // West bank (x = -10, y = -4..4)
+      { number: '7', x: -10, y: -4, widthMm: 2.0, heightMm: 0.4 },
+      { number: '8', x: -10, y: 0, widthMm: 2.0, heightMm: 0.4 },
+      { number: '9', x: -10, y: 4, widthMm: 2.0, heightMm: 0.4 },
+      // East bank (x = 10, y = -4..4)
+      { number: '10', x: 10, y: -4, widthMm: 2.0, heightMm: 0.4 },
+      { number: '11', x: 10, y: 0, widthMm: 2.0, heightMm: 0.4 },
+      { number: '12', x: 10, y: 4, widthMm: 2.0, heightMm: 0.4 },
+    ];
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: [
+        { x: -20, y: -20 },
+        { x: 20, y: -20 },
+        { x: 20, y: 20 },
+        { x: -20, y: 20 },
+      ],
+      boardBoundsMm: { minX: -20, minY: -20, maxX: 20, maxY: 20 },
+      traces: [],
+      pads: [],
+      holes: [],
+      packages: [
+        {
+          name: 'CQFP_TEST',
+          heightMm: 2.0,
+          assemblyBoundsMm: { minX: -12, minY: -12, maxX: 12, maxY: 12 },
+          outlineBoundsMm: { minX: -12, minY: -12, maxX: 12, maxY: 12 },
+          pins: qfpPins,
+        },
+        {
+          name: 'R0603',
+          heightMm: 0.5,
+          assemblyBoundsMm: { minX: -0.9, minY: -0.45, maxX: 0.9, maxY: 0.45 },
+          outlineBoundsMm: { minX: -0.8, minY: -0.4, maxX: 0.8, maxY: 0.4 },
+          pins: [],
+        },
+      ],
+      components: [
+        { refDes: 'U28', part: 'ASIC', packageRef: 'CQFP_TEST', layerRef: 'TOP', side: 'TOP', mountType: 'SMT', heightMm: 2.0, x: 0, y: 0, rotationDeg: 0 },
+        // Corner pocket (-10.5, -10.5) is inside giant square [-12,12] but clear of cross-shaped body [-9,9] & leads
+        { refDes: 'R807', part: 'RES', packageRef: 'R0603', layerRef: 'TOP', side: 'TOP', mountType: 'SMT', heightMm: 0.5, x: -10.5, y: -10.5, rotationDeg: 0 },
+        // Directly overlapping center body -> MUST still be flagged
+        { refDes: 'R999', part: 'RES', packageRef: 'R0603', layerRef: 'TOP', side: 'TOP', mountType: 'SMT', heightMm: 0.5, x: 0, y: 0, rotationDeg: 0 },
+      ],
+      netPins: {},
+    };
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const overlaps = report.violations.filter((v) => v.rule === 'component-overlap');
+    expect(overlaps).toHaveLength(1);
+    expect(overlaps[0].message).toContain('R999');
+    expect(overlaps[0].message).not.toContain('R807');
+  });
 });

@@ -442,6 +442,68 @@ function parseElectrolyticName(text: string): PartialSpec | null {
   };
 }
 
+/**
+ * Radial-leaded epoxy-coated teardrop/bead NTC/PTC thermistors (e.g. 311P18
+ * series, MIL-PRF-23648, `STHMS2_*` packages, refDes `RT*`).
+ */
+function parseThermistorName(
+  text: string,
+  refDes: string,
+  context: string,
+  actualPinCount: number,
+): PartialSpec | null {
+  if (actualPinCount > 2) return null;
+  const combined = `${text} ${context}`;
+  const is311P = /(?:^|[^A-Z0-9])311P\d{2}/.test(combined);
+  const isSthms = /(?:^|[^A-Z0-9])STHMS\d*/.test(combined);
+  const isMil23648 = /(?:^|[^A-Z0-9])(?:M|MIL[-_ ]?(?:PRF[-_ ]?)?)23648/.test(combined);
+  const isExplicitTherm = /THERMISTOR|NTC[-_ ]?BEAD|PTC[-_ ]?BEAD|BEAD[-_ ]?THERM|THM[-_ ]?RADIAL/.test(combined);
+  const isRtRef = /^RT\d/i.test(refDes);
+  // Avoid hijacking SMT chip thermistors (e.g. 0402/0603/0805) that only have an RT refDes.
+  const looksSmtChip = /(?:^|[^0-9])(0201|0402|0603|0805|1206|1210|2010|2512)(?:$|[^0-9])/.test(combined);
+  if (!is311P && !isSthms && !isMil23648 && !isExplicitTherm) {
+    if (!isRtRef || looksSmtChip) return null;
+  }
+  const code = is311P ? '311P18-BEAD' : isSthms ? 'STHMS-BEAD' : isMil23648 ? 'M23648-BEAD' : 'THERMISTOR-BEAD';
+  const evidence = [
+    is311P
+      ? 'Matched 311P-series radial epoxy-coated bead thermistor'
+      : isSthms
+        ? 'Matched STHMS radial epoxy-coated bead thermistor package'
+        : isMil23648
+          ? 'Matched MIL-PRF-23648 thermistor'
+          : isExplicitTherm
+            ? 'Matched explicit bead/radial thermistor token'
+            : 'Matched RT reference designator (2-pin thermistor)',
+  ];
+  return {
+    family: 'thermistor',
+    code,
+    subtype: 'radial-bead',
+    passiveKind: 'thermistor',
+    canonicalDesignation: is311P
+      ? 'radial epoxy-bead thermistor (311P18)'
+      : 'radial epoxy-bead thermistor',
+    construction: 'epoxy-coated teardrop NTC bead with two parallel radial leads',
+    material: 'plastic',
+    leadForm: 'through-hole',
+    bodyXmm: 2.3,
+    bodyYmm: 2.3,
+    bodyZmm: 5.5,
+    pinCount: 2,
+    pitchMm: 2.54,
+    leadLengthMm: 2.0,
+    leadWidthMm: 0.35,
+    leadThicknessMm: 0.35,
+    dimensionSource: is311P
+      ? 'standard-table (311P18 radial epoxy bead)'
+      : 'standard-table (radial epoxy-bead thermistor)',
+    confidence: is311P || isSthms || isMil23648 ? 0.93 : isExplicitTherm ? 0.88 : 0.72,
+    source: 'standard-table',
+    evidence,
+  };
+}
+
 function parseQuadName(
   text: string,
   actualPinCount: number,
@@ -1112,6 +1174,7 @@ export function parsePackageName(
       parseQuadName(text, actualPinCount, geometryPitch) ??
       parseFlatpackName(text, actualPinCount, context, geometryPitch) ??
       parseElectrolyticName(text) ??
+      parseThermistorName(text, refDes, context, actualPinCount) ??
       (actualPinCount <= 2 ? parseChipName(text, refDes, context) : null) ??
       parseNoLeadOrArrayName(text, actualPinCount, context) ??
       parseDualName(text, actualPinCount) ??

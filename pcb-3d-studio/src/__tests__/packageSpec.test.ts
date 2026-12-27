@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePackageSpec } from '../plugins/models/packageSpec';
+import { buildProceduralPackageGeometry } from '../plugins/models/proceduralPackages';
 import type { IpcPackageDefinition } from '../core/ipcGeometryParser';
 
 function qfpPins(perSide = 16, pitch = 0.5, span = 12) {
@@ -445,5 +446,30 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
     const spec = resolvePackageSpec({ packageName: 'fiducial_40', partName: 'FIDUCIAL_TIED', refDes: 'FD1', pinCount: 3 });
     expect(spec.family).toBe('testpoint');
     expect(spec.code).toBe('FIDUCIAL');
+  });
+
+  it('detects 311P18 / STHMS2 radial epoxy-bead thermistors and builds bead + tip + dual leads', () => {
+    const spec = resolvePackageSpec({
+      packageName: 'sthms2_09128_311p18_07s7r6',
+      partName: '311P18-05S7RL',
+      refDes: 'RT1',
+      pinCount: 2,
+    });
+    expect(spec.family).toBe('thermistor');
+    expect(spec.passiveKind).toBe('thermistor');
+    expect(spec.leadForm).toBe('through-hole');
+    expect(spec.code).toBe('311P18-BEAD');
+    expect(spec.confidence).toBeGreaterThanOrEqual(0.9);
+
+    const model = buildProceduralPackageGeometry(spec, 'high');
+    expect(model.parts.length).toBe(3); // black epoxy bead body + dual radial leads + yellow tip cap
+
+    // Bare RT refDes on 2-pin part also resolves to thermistor
+    const byRef = resolvePackageSpec({ packageName: 'CUSTOM_2PIN', partName: 'NTC', refDes: 'RT2', pinCount: 2 });
+    expect(byRef.family).toBe('thermistor');
+
+    // SMT chip thermistor (0603) must stay a chip package, not a radial bead
+    const smt = resolvePackageSpec({ packageName: 'R0603', partName: 'NTC_0603_10K', refDes: 'RT3', pinCount: 2 });
+    expect(smt.family).toBe('chip');
   });
 });

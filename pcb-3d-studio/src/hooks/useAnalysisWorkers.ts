@@ -176,17 +176,27 @@ export function useAnalysisWorkers({
         }
       });
 
-      // Zoom directly onto the exact (xMm, yMm) violation spot when coordinates are available
+      // Zoom directly onto the exact (xMm, yMm) violation spot from the correct top/bottom side
       const viewer = viewerRef.current;
       if (viewer?.loaded && v.xMm !== undefined && v.yMm !== undefined) {
         const bounds = viewer.getBoardBounds();
         const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+        const rawSide = v.layerName ? s.ipcGeometry?.layerSides[v.layerName]?.toUpperCase() : undefined;
+        let approachSign: 1 | -1;
+        if (rawSide === 'BOTTOM' || (v.layerName && /\b(bot|bottom|b\.cu|back|solder)\b/i.test(v.layerName))) {
+          approachSign = -1;
+        } else if (rawSide === 'TOP' || (v.layerName && /\b(top|f\.cu|front|comp(?:onent)?)\b/i.test(v.layerName))) {
+          approachSign = 1;
+        } else {
+          const cam = viewer.getCameraState?.();
+          approachSign = cam && cam.position[1] < yCenter ? -1 : 1;
+        }
         const tx = v.xMm / 1000;
         const tz = -v.yMm / 1000;
         viewer.setCameraState(
           {
             target: [tx, yCenter, tz],
-            position: [tx, yCenter + 0.018, tz + 0.012],
+            position: [tx, yCenter + approachSign * 0.022, tz + approachSign * 0.004],
           },
           true,
         );

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Layers, MapPin, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPlus, Download, Layers, MapPin, Network, Play, ShieldCheck } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   DRC_PRESETS,
@@ -23,6 +23,7 @@ export interface DrcPanelProps {
   onCreateBatchFindings?: (violations: DrcViolation[]) => void;
   onPinAnnotation?: (v: DrcViolation) => void;
   onIsolateLayer?: (layerName: string) => void;
+  onInspectNet?: (netName: string) => void;
   onRestoreLayers?: () => void;
   onSliceAtActive?: () => void;
   autoIsolateLayer?: boolean;
@@ -42,6 +43,7 @@ export function DrcPanel({
   onCreateBatchFindings,
   onPinAnnotation,
   onIsolateLayer,
+  onInspectNet,
   onRestoreLayers,
   onSliceAtActive,
   autoIsolateLayer = false,
@@ -376,6 +378,27 @@ export function DrcPanel({
                               title={`Isolate layer ${v.layerName} in 3D`}
                             >
                               <Layers className="h-2.5 w-2.5" /> Layer
+                            </span>
+                          )}
+                          {onInspectNet && v.netName && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onInspectNet(v.netName!);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onInspectNet(v.netName!);
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-emerald-700/60 bg-emerald-950/60 px-1.5 py-0.5 text-[9px] text-emerald-200 hover:bg-emerald-900/70"
+                              title={`Open ${v.netName} in Power & Graph`}
+                            >
+                              <Network className="h-2.5 w-2.5" /> Graph
                             </span>
                           )}
                           {onPinAnnotation && v.targetIds.length > 0 && (

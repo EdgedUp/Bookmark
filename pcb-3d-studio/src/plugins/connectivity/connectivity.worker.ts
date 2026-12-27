@@ -13,6 +13,7 @@ export interface ConnectivityWorkerRequest {
 
 export interface ConnectivityWorkerResponse {
   id: number;
+  stage?: string;
   graph?: ConnectivityGraph;
   error?: string;
 }
@@ -31,6 +32,9 @@ workerSelf.addEventListener('message', (event: MessageEvent<ConnectivityWorkerRe
       bomRows,
       ipcGeometry,
       rawXml,
+      onProgress: (stage) => {
+        workerSelf.postMessage({ id, stage });
+      },
     });
     workerSelf.postMessage({ id, graph });
   } catch (err) {

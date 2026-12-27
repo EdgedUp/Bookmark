@@ -42,6 +42,7 @@ export interface ConnectivityInput {
   bomRows: readonly BomRow[];
   ipcGeometry: IpcBoardGeometry | null;
   rawXml?: string | null;
+  onProgress?: (stage: string) => void;
 }
 
 export interface ConnComponent {
@@ -597,24 +598,65 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     }
   }
 
-  const attachPolygons = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
-    const polys = polysByNet.get(net);
-    if (!polys) return;
-    const uf = ufFor(net);
+  // 4 mm per-net spatial grid of polygons to avoid scanning every pour on a net
+  // for every trace endpoint, pad, and via.
+  const POLY_CELL_MM = 4;
+  const polyGrid = new Map<string, PolyBox[]>();
+  const polyOversizedByNet = new Map<string, PolyBox[]>();
+  for (const [net, polys] of polysByNet) {
     for (const poly of polys) {
-      if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
-      if (pointInOrNearPolygon(x, y, poly)) {
-        uf.union(selfAnchor, poly.anchorKey);
+      const minBx = Math.floor((poly.minX - ATTACH_TOL_MM) / POLY_CELL_MM);
+      const maxBx = Math.floor((poly.maxX + ATTACH_TOL_MM) / POLY_CELL_MM);
+      const minBy = Math.floor((poly.minY - ATTACH_TOL_MM) / POLY_CELL_MM);
+      const maxBy = Math.floor((poly.maxY + ATTACH_TOL_MM) / POLY_CELL_MM);
+      if ((maxBx - minBx + 1) * (maxBy - minBy + 1) > 256) {
+        const list = polyOversizedByNet.get(net) ?? [];
+        list.push(poly);
+        polyOversizedByNet.set(net, list);
+        continue;
+      }
+      for (let bx = minBx; bx <= maxBx; bx++) {
+        for (let by = minBy; by <= maxBy; by++) {
+          const gk = `${net}|${bx}:${by}`;
+          const list = polyGrid.get(gk) ?? [];
+          list.push(poly);
+          polyGrid.set(gk, list);
+        }
+      }
+    }
+  }
+
+  const attachPolygons = (net: string, layer: string, x: number, y: number, selfAnchor: string) => {
+    const bx = Math.floor(x / POLY_CELL_MM);
+    const by = Math.floor(y / POLY_CELL_MM);
+    const cell = polyGrid.get(`${net}|${bx}:${by}`);
+    const oversized = polyOversizedByNet.get(net);
+    if (!cell && !oversized) return;
+    const uf = ufFor(net);
+    if (cell) {
+      for (const poly of cell) {
+        if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
+        if (pointInOrNearPolygon(x, y, poly)) {
+          uf.union(selfAnchor, poly.anchorKey);
+        }
+      }
+    }
+    if (oversized) {
+      for (const poly of oversized) {
+        if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
+        if (pointInOrNearPolygon(x, y, poly)) {
+          uf.union(selfAnchor, poly.anchorKey);
+        }
       }
     }
   };
 
-  // Spatial index of trace and pad endpoints per net/layer for attachment and via bridging.
-  const endpointIndex = new Map<string, Array<{ net: string; layer: string; x: number; y: number }>>();
+  // Spatial index of trace and pad endpoints keyed per net (0.5 mm grid) for attachment and via bridging.
+  const endpointIndex = new Map<string, Array<{ layer: string; x: number; y: number }>>();
   const addEndpoint = (net: string, layer: string, x: number, y: number) => {
-    const k = qKey(x, y, 0.5);
+    const k = `${net}|${qKey(x, y, 0.5)}`;
     const list = endpointIndex.get(k) ?? [];
-    list.push({ net, layer, x, y });
+    list.push({ layer, x, y });
     endpointIndex.set(k, list);
   };
 
@@ -671,8 +713,8 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     const self = anchor(net, layer, x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
-        if (e.net === net && layersCompatible(e.layer, layer, geom.layerSides) && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
+      for (const e of endpointIndex.get(`${net}|${bx + dx}:${by + dy}`) ?? []) {
+        if (layersCompatible(e.layer, layer, geom.layerSides) && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
           uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
         }
       }
@@ -687,8 +729,8 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
     const self = anchor(net, '*', x, y);
     const bx = Math.round(x / 0.5); const by = Math.round(y / 0.5);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const e of endpointIndex.get(`${bx + dx}:${by + dy}`) ?? []) {
-        if (e.net === net && Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
+      for (const e of endpointIndex.get(`${net}|${bx + dx}:${by + dy}`) ?? []) {
+        if (Math.hypot(e.x - x, e.y - y) <= ATTACH_TOL_MM) {
           uf.union(self, `${e.layer || '*'}|${qKey(e.x, e.y)}`);
         }
       }
@@ -753,8 +795,11 @@ function analyzePhysical(geom: IpcBoardGeometry): Map<string, PhysicalNetInfo> {
 
 export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
   const geom = input.ipcGeometry;
+  const report = input.onProgress;
+  if (input.rawXml) report?.('Parsing connectivity XML…');
   const xml = input.rawXml ? parseIpcConnectivityXml(input.rawXml) : null;
 
+  report?.('Indexing components, nets & pins…');
   /* components: BOM first, then geometry placements, then XML, then pins */
   const components: ConnComponent[] = [];
   const compByRef = new Map<string, ConnComponent>();
@@ -869,6 +914,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
   }
 
   /* physical geometry per net */
+  if (geom) report?.('Analyzing copper & island connectivity…');
   const physical = geom ? analyzePhysical(geom) : new Map<string, PhysicalNetInfo>();
   for (const [netName, info] of physical) {
     const net = ensureNet(`net/${netName}`, netName, 'geometry');
@@ -898,14 +944,24 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     }
   }
 
-  /* wire pins <-> nets <-> components */
+  /* wire pins <-> nets <-> components (O(P) via Sets) */
   const compById = new Map(components.map((c) => [c.id, c]));
+  const compPinSets = new Map<string, Set<string>>();
+  const netPinSets = new Map<string, Set<string>>();
   for (const pin of pins) {
     const comp = compById.get(pin.componentId);
-    if (comp && !comp.pinIds.includes(pin.id)) comp.pinIds.push(pin.id);
+    if (comp) {
+      let set = compPinSets.get(comp.id);
+      if (!set) { set = new Set(); compPinSets.set(comp.id, set); }
+      if (!set.has(pin.id)) { set.add(pin.id); comp.pinIds.push(pin.id); }
+    }
     if (pin.netId) {
       const net = netById.get(pin.netId);
-      if (net && !net.pinIds.includes(pin.id)) net.pinIds.push(pin.id);
+      if (net) {
+        let set = netPinSets.get(net.id);
+        if (!set) { set = new Set(); netPinSets.set(net.id, set); }
+        if (!set.has(pin.id)) { set.add(pin.id); net.pinIds.push(pin.id); }
+      }
     }
   }
   for (const net of nets) {
@@ -938,6 +994,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     comp.degree = netIds.size;
   }
 
+  report?.('Classifying nets, buses & diff pairs…');
   /* classification (name + structure + diff/bus membership) */
   for (const net of nets) {
     const { classes, evidence } = classifyNetName(net.name);
@@ -984,18 +1041,26 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     if (net.fanout >= 2 && net.segmentCount === 0 && geom && net.netClass !== 'no-connect') net.warnings.push('no routed copper found');
   }
 
-  /* bipartite adjacency */
+  /* bipartite adjacency (O(E) via Sets) */
   const adjacency = new Map<string, string[]>();
+  const adjacencySets = new Map<string, Set<string>>();
   const link = (a: string, b: string) => {
-    const list = adjacency.get(a) ?? [];
-    if (!list.includes(b)) list.push(b);
-    adjacency.set(a, list);
+    let set = adjacencySets.get(a);
+    let list = adjacency.get(a);
+    if (!set || !list) {
+      set = new Set();
+      list = [];
+      adjacencySets.set(a, set);
+      adjacency.set(a, list);
+    }
+    if (!set.has(b)) { set.add(b); list.push(b); }
   };
   for (const net of nets) {
     if (net.netClass === 'no-connect') continue;
     for (const cid of net.componentIds) { link(`net:${net.id}`, `comp:${cid}`); link(`comp:${cid}`, `net:${net.id}`); }
   }
 
+  report?.('Computing analytics & integrity checks…');
   const graph: ConnectivityGraph = {
     nets, pins, components, netById, pinById, componentById: compById, adjacency,
     analytics: undefined as unknown as ConnectivityAnalytics,

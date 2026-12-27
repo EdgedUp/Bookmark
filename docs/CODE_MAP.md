@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2988 lines)
+### pcb-3d-studio/src/App.tsx (2997 lines)
 - L204:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -414,8 +414,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L108:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (232 lines)
 - L24:WORKSPACES, L213:ALL_WORKSPACE_TOOLS, L225:getWorkspaceForTab, L229:getToolMeta
-### pcb-3d-studio/src/core/analysisCache.ts (129 lines)
-- L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:peekCachedConnectivityMemo, L84:getCachedConnectivityMemo, L106:setCachedConformanceReport, L115:getCachedConformanceReport
+### pcb-3d-studio/src/core/analysisCache.ts (165 lines)
+- L63:clearAnalysisCache, L70:registerPendingConnectivityMemo, L89:getPendingConnectivityMemo, L97:clearPendingConnectivityMemo, L102:setCachedConnectivityMemo, L115:peekCachedConnectivityMemo, L126:getCachedConnectivityMemo
+- L141:setCachedConformanceReport, L151:getCachedConformanceReport
+### pcb-3d-studio/src/core/analysisIdbCache.ts (172 lines)
+- L8:ANALYSIS_IDB_SCHEMA_VERSION, L134:idbClearAnalysisCache, L151:loadPersistedConnectivityGraph, L155:savePersistedConnectivityGraph, L162:loadPersistedConformanceReport, L166:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -457,7 +460,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:BUNDLED_SAMPLES
 ### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (365 lines)
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (375 lines)
 - L27:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (78 lines)
 - L8:useBareBoardView
@@ -465,8 +468,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (672 lines)
-- L71:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (711 lines)
+- L76:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (181 lines)
@@ -503,15 +506,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2392 lines)
-- L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L754:buildConnectivity, L1083:articulationPoints, L1259:findShortCandidates, L1313:groundReturnDistances
-- L1558:resolveEndpoint, L1655:findPath, L1752:findAlternatePaths, L1773:formatPathReport, L1833:classifyPowerComponentRole, L1845:isPowerPathComponent, L1856:findPowerRailPaths
-- L1893:buildPowerTreeFromRail, L2046:formatPowerTreeReport, L2073:filterNets, L2096:neighborhood, L2139:commonNets, L2151:netsOnLayer, L2155:allLayers
-- L2162:layoutNeighborhood, L2235:serializeConnectivityJson, L2284:serializeGraphJson, L2305:serializeNetlistCsv, L2318:serializePinNetCsv, L2334:serializeConnectivityMarkdown, L2385:buildConnectivityMemo
-### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (43 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2457 lines)
+- L240:parseIpcConnectivityXml, L371:classifyNetName, L391:inferComponentKind, L796:buildConnectivity, L1148:articulationPoints, L1324:findShortCandidates, L1378:groundReturnDistances
+- L1623:resolveEndpoint, L1720:findPath, L1817:findAlternatePaths, L1838:formatPathReport, L1898:classifyPowerComponentRole, L1910:isPowerPathComponent, L1921:findPowerRailPaths
+- L1958:buildPowerTreeFromRail, L2111:formatPowerTreeReport, L2138:filterNets, L2161:neighborhood, L2204:commonNets, L2216:netsOnLayer, L2220:allLayers
+- L2227:layoutNeighborhood, L2300:serializeConnectivityJson, L2349:serializeGraphJson, L2370:serializeNetlistCsv, L2383:serializePinNetCsv, L2399:serializeConnectivityMarkdown, L2450:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1570 lines)
-- L99:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1671 lines)
+- L105:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
@@ -522,10 +525,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (869 lines)
-- L31:DRC_PRESETS, L96:pointToSegmentDist, L133:segmentToSegmentDist, L152:pointToPolygonEdgeDist, L168:pointInPolygon, L186:runDrcChecks, L835:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (437 lines)
-- L33:DrcPanel
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1028 lines)
+- L31:DRC_PRESETS, L96:pointToSegmentDist, L133:segmentToSegmentDist, L152:pointToPolygonEdgeDist, L168:pointInPolygon, L186:runDrcChecks, L994:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (460 lines)
+- L34:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (75 lines)
 - L16:DrcWidgets
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
@@ -561,9 +564,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1024:estimateVaultBundleSize, L1072:validateVaultBundle, L1220:serializeVaultBundle, L1233:serializeSelectedVaultBundle, L1237:parseVaultBundle
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1724 lines)
-- L297:parseMilPartNumber, L1090:parsePackageName, L1373:resolvePackageSpec, L1685:packageSpecKey, L1720:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (121 lines)
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1787 lines)
+- L297:parseMilPartNumber, L1152:parsePackageName, L1436:resolvePackageSpec, L1748:packageSpecKey, L1783:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (122 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1273 lines)
 - L217:decodePackageDesignations, L544:pinOneQuadrant, L598:verifyPackage, L948:formatPackageVerificationText, L967:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L995:loadPackageVerifierWaivers, L1013:savePackageVerifierWaivers
@@ -573,10 +576,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1424 lines)
-- L37:resolveModelQuality, L61:sampleArrayPoints, L129:classifyPackage, L537:buildProceduralPackageGeometry, L1122:buildFarSimplifiedPackageGeometry, L1153:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1154:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
-- L1155:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1207:getProceduralCacheStats, L1212:setProceduralGeometryCacheLimits, L1220:clearProceduralCaches, L1230:getOrBuildProceduralGeometry, L1360:registerProceduralModelLoader, L1379:createProceduralModelSource
-- L1419:yieldToMain
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1509 lines)
+- L37:resolveModelQuality, L61:sampleArrayPoints, L129:classifyPackage, L540:buildProceduralPackageGeometry, L1207:buildFarSimplifiedPackageGeometry, L1238:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1239:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
+- L1240:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1292:getProceduralCacheStats, L1297:setProceduralGeometryCacheLimits, L1305:clearProceduralCaches, L1315:getOrBuildProceduralGeometry, L1445:registerProceduralModelLoader, L1464:createProceduralModelSource
+- L1504:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (632 lines)
 - L73:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -991,7 +994,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (351 lines, 9 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (446 lines, 11 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
@@ -1001,6 +1004,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L217: flags drill-clearance for NPTH and different-net PTH while ignoring same-net …
 - L253: flags hole-clearance wall spacing and thermal-relief choke heuristics
 - L296: filters drill-clearance and hole-clearance by blind/buried via layer span and…
+- L351: ignores floating-copper warnings for unassigned copper text outside the board…
+- L381: uses composite cross-shaped footprints so corner passives next to quad flatpa…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly
@@ -1167,30 +1172,31 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (450 lines, 23 cases)
-- L23: packageSpec resolver
-- L24: decodes IPC/Library Expert chip dimensions instead of using a generic box
-- L39: decodes the older combined chip body grammar
-- L51: disambiguates CQFP65 as pitch when IPC pin count is not 65
-- L67: decodes newer pin-quantity plus pitch quad grammar
-- L80: uses IPC package pins, sides, pitch, pin 1, and ignores placeholder height
-- L106: transforms rotated component pads into package-local geometry
-- L143: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
-- L241: decodes passive subtypes and Reference & Guides priors
-- L266: uses IPC flatpack pad span for installed lead length, not unformed length
-- L296: MIL part-number verifier
-- L297: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
-- L314: decodes CAPPM tantalum dimension names instead of generic
-- L325: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
-- L343: identifies UB/UBC hermetic ceramic from JAN part number
-- L356: decodes CDR and RM cases and recognizes 5962 without inventing outline
-- L370: reports part-number/package conflicts in verification evidence
-- L378: five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015
-- L379: detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68
-- L396: forces four-sided pinSides when IPC pads cover only two sides
-- L411: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
-- L431: detects Keystone 5015 variants; generic test points stay no-model
-- L444: fiducials are no-model bare-board marks
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (476 lines, 24 cases)
+- L24: packageSpec resolver
+- L25: decodes IPC/Library Expert chip dimensions instead of using a generic box
+- L40: decodes the older combined chip body grammar
+- L52: disambiguates CQFP65 as pitch when IPC pin count is not 65
+- L68: decodes newer pin-quantity plus pitch quad grammar
+- L81: uses IPC package pins, sides, pitch, pin 1, and ignores placeholder height
+- L107: transforms rotated component pads into package-local geometry
+- L144: decodes screenshot military flatpack, CQFP, LGA, DFN, and test-point names
+- L242: decodes passive subtypes and Reference & Guides priors
+- L267: uses IPC flatpack pad span for installed lead length, not unformed length
+- L297: MIL part-number verifier
+- L298: decodes CWR09/19/29 style-specific cases separately from CWR11 metric
+- L315: decodes CAPPM tantalum dimension names instead of generic
+- L326: identifies U8C SMD-0.2 ceramic lid from part number + TRXDFN package
+- L344: identifies UB/UBC hermetic ceramic from JAN part number
+- L357: decodes CDR and RM cases and recognizes 5962 without inventing outline
+- L371: reports part-number/package conflicts in verification evidence
+- L379: five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015
+- L380: detects CQFP65 as ceramic quad flatpack for pin counts 64/65/68
+- L397: forces four-sided pinSides when IPC pads cover only two sides
+- L412: decodes JANS2N6193U3 + TRXDFN3 as SMD-0.5 ceramic, all JAN prefixes
+- L432: detects Keystone 5015 variants; generic test points stay no-model
+- L445: fiducials are no-model bare-board marks
+- L451: detects 311P18 / STHMS2 radial epoxy-bead thermistors and builds bead + tip +…
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain

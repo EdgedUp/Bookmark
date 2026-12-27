@@ -233,6 +233,7 @@ export default function App() {
     setModelDiagnosticsVersion((v) => v + 1);
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
+  const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number } | null>(null);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -2144,7 +2145,7 @@ export default function App() {
                 activeVisualCount={
                   state.highlightedNets.length +
                   (state.selection ? 1 : 0) +
-                  (state.drcActiveViolation ? 1 : 0) +
+                  (state.drcActiveViolation || state.drcReport ? 1 : 0) +
                   (activeCrossingKey ? 1 : 0) +
                   (state.diffHighlight3d ? 1 : 0) +
                   (state.xray ? 1 : 0) +
@@ -2166,9 +2167,10 @@ export default function App() {
                     selectAndFocus(null);
                     cleared.push('selection');
                   }
-                  if (s.drcActiveViolation) {
+                  if (s.drcActiveViolation || s.drcReport) {
                     s.setDrcActiveViolation(null);
-                    cleared.push('DRC focus');
+                    s.setDrcReport(null);
+                    cleared.push('DRC warnings');
                   }
                   if (activeCrossingKey) {
                     setActiveCrossingKey(null);
@@ -2624,6 +2626,11 @@ export default function App() {
                     onRunChecks={handleRunDrc}
                     onSelectViolation={handleSelectDrcViolation}
                     onIsolateLayer={isolateLayerByName}
+                    onInspectNet={(netName) => {
+                      setConnectivityFocus({ netName, token: Date.now() });
+                      useViewerStore.getState().setActiveTab('connectivity');
+                      showToast(`Opened ${netName} in Power & Graph.`);
+                    }}
                     onRestoreLayers={() => applyLayerPreset('all-board')}
                     autoIsolateLayer={autoIsolateLayer}
                     onToggleAutoIsolateLayer={setAutoIsolateLayer}
@@ -2756,6 +2763,8 @@ export default function App() {
                     rawXml={state.rawOriginalXmlText}
                     highlightedNets={state.highlightedNets}
                     selectionId={state.selection?.id ?? null}
+                    focusNetName={connectivityFocus?.netName ?? null}
+                    focusRequestToken={connectivityFocus?.token}
                     xrayActive={state.xray}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');

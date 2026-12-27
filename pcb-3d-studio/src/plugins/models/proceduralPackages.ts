@@ -492,6 +492,9 @@ function bodyMaterial(spec: PackageSpec): MeshStandardMaterial {
   if (spec.family === 'electrolytic') {
     return new MeshStandardMaterial({ color: '#b8c2cc', roughness: 0.3, metalness: 0.82 });
   }
+  if (spec.family === 'thermistor') {
+    return new MeshStandardMaterial({ color: '#1b1d22', roughness: 0.22, metalness: 0.06 });
+  }
   if (spec.passiveKind === 'mlcc') {
     return new MeshStandardMaterial({ color: '#b7895c', roughness: 0.5, metalness: 0.02 });
   }
@@ -580,6 +583,86 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       if (ySpan > xSpan) for (const g of geos) g.rotateY(Math.PI / 2);
     }
     metalGeos.push(...geos);
+  } else if (spec.family === 'thermistor') {
+    // Radial epoxy-coated teardrop NTC/PTC bead thermistor (e.g. 311P18 / STHMS2):
+    // glossy dark teardrop bead, yellow dipped identification tip, and two
+    // parallel radial tinned-copper leads seated at the IPC pad centers.
+    const radialSegs = qualitySegments(quality, 18);
+    const beadDiaMm = clamp(Math.min(spec.bodyXmm, spec.bodyYmm), 1.4, 5.0);
+    const beadR = mm(beadDiaMm * 0.5);
+    const totalH = mm(clamp(spec.bodyZmm, 3.2, 12.0));
+    const leadStandoffY = mm(clamp(spec.leadLengthMm ?? spec.bodyZmm * 0.36, 1.0, spec.bodyZmm * 0.55));
+    const beadH = Math.max(mm(1.8), totalH - leadStandoffY);
+    const tipSplit = 0.72; // top ~28% dipped yellow cap
+
+    // Lower glossy black teardrop body profile (from neck at leadStandoffY up to tipSplit)
+    const bodyProfile: Vector2[] = [
+      new Vector2(beadR * 0.32, leadStandoffY),
+      new Vector2(beadR * 0.55, leadStandoffY + beadH * 0.16),
+      new Vector2(beadR * 0.90, leadStandoffY + beadH * 0.38),
+      new Vector2(beadR * 1.00, leadStandoffY + beadH * 0.56),
+      new Vector2(beadR * 0.88, leadStandoffY + beadH * tipSplit),
+    ];
+    bodyGeos.push(new LatheGeometry(bodyProfile, radialSegs));
+
+    // Upper yellow dipped tip cap (rounded dome meeting bodyProfile cleanly)
+    const capProfile: Vector2[] = [
+      new Vector2(beadR * 0.88, leadStandoffY + beadH * (tipSplit - 0.01)),
+      new Vector2(beadR * 0.76, leadStandoffY + beadH * 0.84),
+      new Vector2(beadR * 0.48, leadStandoffY + beadH * 0.95),
+      new Vector2(0, leadStandoffY + beadH),
+    ];
+    accentGeos.push(new LatheGeometry(capProfile, radialSegs));
+
+    // Two parallel radial leads extending from board surface (y = 0) into the bead neck
+    const leadRadius = mm(clamp((spec.leadWidthMm ?? 0.35) * 0.5, 0.12, 0.32));
+    const leadTopY = leadStandoffY + beadH * 0.22;
+    const leadLen = Math.max(mm(1.0), leadTopY);
+    const leadSegs = qualitySegments(quality, 10);
+    const padPts = spec.pinPositions ?? [];
+    let leadCoords: Array<[number, number]>;
+    if (padPts.length >= 2) {
+      leadCoords = padPts.slice(0, 2).map((p) => [mm(p.xMm), mm(-p.yMm)]);
+    } else {
+      const halfPitch = mm(clamp(spec.pitchMm > 0 ? spec.pitchMm * 0.5 : 1.27, 0.6, 3.0));
+      leadCoords = [[-halfPitch, 0], [halfPitch, 0]];
+    }
+    const neckR = beadR * 0.28;
+    for (let i = 0; i < leadCoords.length; i += 1) {
+      const [lx, lz] = leadCoords[i];
+      // Vertical pin rising from the pad to 80% of standoff height
+      const pinH = leadStandoffY * 0.82;
+      const pin = new CylinderGeometry(leadRadius, leadRadius, pinH, leadSegs);
+      pin.translate(lx, pinH * 0.5, lz);
+      metalGeos.push(pin);
+
+      // Slight inward taper stub entering the teardrop neck at leadTopY
+      const dist = Math.hypot(lx, lz);
+      const topX = dist > 1e-5 ? (lx / dist) * Math.min(dist, neckR) : lx;
+      const topZ = dist > 1e-5 ? (lz / dist) * Math.min(dist, neckR) : lz;
+      const dx = topX - lx;
+      const dz = topZ - lz;
+      const dy = leadTopY - pinH;
+      const segLen = Math.hypot(dx, dy, dz);
+      if (segLen > 1e-5) {
+        const stub = new CylinderGeometry(leadRadius, leadRadius, segLen, leadSegs);
+        // Orient stub from (lx, pinH, lz) toward (topX, leadTopY, topZ)
+        const pitchAngle = Math.acos(clamp(dy / segLen, -1, 1));
+        if (Math.abs(pitchAngle) > 1e-4) {
+          const yaw = Math.atan2(dx, dz);
+          stub.rotateX(pitchAngle);
+          stub.rotateY(yaw);
+        }
+        stub.translate((lx + topX) * 0.5, (pinH + leadTopY) * 0.5, (lz + topZ) * 0.5);
+        metalGeos.push(stub);
+      }
+      // Small flush collar if leadLen exceeds pinH (guarantees bounding box reaches y=0)
+      if (leadLen < pinH) {
+        const base = new CylinderGeometry(leadRadius, leadRadius, leadRadius, leadSegs);
+        base.translate(lx, leadRadius * 0.5, lz);
+        metalGeos.push(base);
+      }
+    }
   } else if (spec.family === 'chip' || spec.family === 'polarized-chip') {
     const alongX = spec.bodyXmm >= spec.bodyYmm;
     const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
@@ -1092,15 +1175,17 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     parts.push({
       geometry: mergeGeometries(accentGeos),
       material: new MeshStandardMaterial({
-        color: spec.family === 'electrolytic'
-          ? '#1e293b'
-          : spec.passiveKind === 'tantalum'
-            ? '#e8e3d5'
-            : spec.material === 'ceramic'
-              ? '#8a7a5f'
-              : '#cbd5e1',
-        roughness: 0.55,
-        metalness: 0.12,
+        color: spec.family === 'thermistor'
+          ? '#eab308'
+          : spec.family === 'electrolytic'
+            ? '#1e293b'
+            : spec.passiveKind === 'tantalum'
+              ? '#e8e3d5'
+              : spec.material === 'ceramic'
+                ? '#8a7a5f'
+                : '#cbd5e1',
+        roughness: spec.family === 'thermistor' ? 0.24 : 0.55,
+        metalness: spec.family === 'thermistor' ? 0.05 : 0.12,
       }),
     });
   }

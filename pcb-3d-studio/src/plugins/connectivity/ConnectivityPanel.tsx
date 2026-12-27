@@ -5,8 +5,12 @@ import {
   Trash2, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import {
-  getCachedConnectivityMemo, peekCachedConnectivityMemo, setCachedConnectivityMemo,
+  getCachedConnectivityMemo,
+  getPendingConnectivityMemo,
+  peekCachedConnectivityMemo,
+  setCachedConnectivityMemo,
 } from '../../core/analysisCache';
+import { loadPersistedConnectivityGraph } from '../../core/analysisIdbCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
@@ -51,6 +55,8 @@ export interface ConnectivityPanelProps {
   onIsolateLayerNames?: (layerNames: string[]) => void;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
+  focusNetName?: string | null;
+  focusRequestToken?: number;
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -101,6 +107,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     boardName, boardKey, nets, pins, bomRows, ipcGeometry, rawXml,
     highlightedNets = [], selectionId, onHighlightNet, onRemoveHighlight,
     onClearHighlights, onFocusElement, onSelectElement, onCreateFinding, onToast,
+    focusNetName, focusRequestToken,
   } = props;
 
   const effectiveBoardKey = boardKey || boardName || 'no-board';
@@ -142,8 +149,25 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [graph, setGraph] = useState<ConnectivityGraph>(emptyGraph);
   const [isBuilding, setIsBuilding] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [progressStage, setProgressStage] = useState('Starting connectivity worker…');
+  const [cancelled, setCancelled] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const connWorkerRef = useRef<Worker | null>(null);
   const connReqIdRef = useRef(0);
+
+  const cancelBuild = useCallback(() => {
+    connReqIdRef.current += 1;
+    connWorkerRef.current?.terminate();
+    connWorkerRef.current = null;
+    setIsBuilding(false);
+    setCancelled(true);
+    setProgressStage('Cancelled');
+  }, []);
+
+  const retryBuild = useCallback(() => {
+    setCancelled(false);
+    setRetryNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!isBuilding) return;
@@ -158,89 +182,124 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       connReqIdRef.current += 1;
       setGraph(emptyGraph);
       setIsBuilding(false);
+      setCancelled(false);
       return;
     }
-    const cached = peekCachedConnectivityMemo({
+    const cacheKey = {
       boardKey: effectiveBoardKey,
       nets,
       pins,
       bomRows,
       ipcGeometry,
       rawXml: rawXml ?? null,
-    });
+    };
+    const cached = peekCachedConnectivityMemo(cacheKey);
     if (cached) {
       connReqIdRef.current += 1;
       setGraph(cached);
       setIsBuilding(false);
+      setCancelled(false);
       return;
     }
     const reqId = ++connReqIdRef.current;
     setIsBuilding(true);
+    setCancelled(false);
     setElapsedSec(0);
+    let activeCleanup: (() => void) | undefined;
+
     const runSyncFallback = () => {
       if (connReqIdRef.current !== reqId) return;
-      setGraph(
-        getCachedConnectivityMemo({
-          boardKey: effectiveBoardKey,
+      setGraph(getCachedConnectivityMemo(cacheKey) ?? emptyGraph);
+      setIsBuilding(false);
+    };
+
+    const startWorker = () => {
+      if (connReqIdRef.current !== reqId) return;
+      setProgressStage('Building graph in background worker…');
+      try {
+        if (!connWorkerRef.current) {
+          connWorkerRef.current = new Worker(new URL('./connectivity.worker.ts', import.meta.url), {
+            type: 'module',
+          });
+        }
+        const w = connWorkerRef.current;
+        const onMessage = (ev: MessageEvent<ConnectivityWorkerResponse>) => {
+          if (ev.data.id !== reqId) return;
+          if (ev.data.stage) {
+            setProgressStage(ev.data.stage);
+            return;
+          }
+          w.removeEventListener('message', onMessage);
+          w.removeEventListener('error', onError);
+          if (ev.data.graph) {
+            setCachedConnectivityMemo({ ...cacheKey, value: ev.data.graph });
+            setGraph(ev.data.graph);
+            setIsBuilding(false);
+          } else {
+            runSyncFallback();
+          }
+        };
+        const onError = () => {
+          w.removeEventListener('message', onMessage);
+          w.removeEventListener('error', onError);
+          runSyncFallback();
+        };
+        w.addEventListener('message', onMessage);
+        w.addEventListener('error', onError);
+        w.postMessage({
+          id: reqId,
           nets,
           pins,
           bomRows,
           ipcGeometry,
           rawXml: rawXml ?? null,
-        }) ?? emptyGraph,
-      );
-      setIsBuilding(false);
-    };
-    try {
-      if (!connWorkerRef.current) {
-        connWorkerRef.current = new Worker(new URL('./connectivity.worker.ts', import.meta.url), {
-          type: 'module',
         });
-      }
-      const w = connWorkerRef.current;
-      const onMessage = (ev: MessageEvent<ConnectivityWorkerResponse>) => {
-        if (ev.data.id !== reqId) return;
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
-        if (ev.data.graph) {
-          setCachedConnectivityMemo({
-            boardKey: effectiveBoardKey,
-            nets,
-            pins,
-            bomRows,
-            ipcGeometry,
-            rawXml: rawXml ?? null,
-            value: ev.data.graph,
-          });
-          setGraph(ev.data.graph);
-          setIsBuilding(false);
-        } else {
-          runSyncFallback();
-        }
-      };
-      const onError = () => {
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
+        activeCleanup = () => {
+          w.removeEventListener('message', onMessage);
+          w.removeEventListener('error', onError);
+        };
+      } catch {
         runSyncFallback();
-      };
-      w.addEventListener('message', onMessage);
-      w.addEventListener('error', onError);
-      w.postMessage({
-        id: reqId,
-        nets,
-        pins,
-        bomRows,
-        ipcGeometry,
-        rawXml: rawXml ?? null,
+      }
+    };
+
+    const pending = getPendingConnectivityMemo(cacheKey);
+    if (pending) {
+      setProgressStage('Waiting for background board prewarm…');
+      void pending.then((prewarmed) => {
+        if (connReqIdRef.current !== reqId) return;
+        if (prewarmed) {
+          setGraph(prewarmed);
+          setIsBuilding(false);
+          return;
+        }
+        startWorker();
       });
       return () => {
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
+        activeCleanup?.();
       };
-    } catch {
-      runSyncFallback();
     }
-  }, [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml, emptyGraph]);
+
+    setProgressStage('Checking saved browser cache…');
+    void loadPersistedConnectivityGraph(effectiveBoardKey)
+      .then((persisted) => {
+        if (connReqIdRef.current !== reqId) return;
+        if (persisted) {
+          setCachedConnectivityMemo({ ...cacheKey, value: persisted });
+          setGraph(persisted);
+          setIsBuilding(false);
+          return;
+        }
+        startWorker();
+      })
+      .catch(() => {
+        startWorker();
+      });
+
+    return () => {
+      activeCleanup?.();
+    };
+  }, [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml, emptyGraph, retryNonce]);
 
   useEffect(() => {
     return () => {
@@ -449,6 +508,21 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     else if (e.altKey && e.key === 'ArrowRight') goHistory(1);
   };
 
+  useEffect(() => {
+    if (!focusNetName || !focusRequestToken || graph.nets.length === 0) return;
+    const norm = focusNetName.trim().toLowerCase();
+    const match = graph.nets.find((n) => n.name.toLowerCase() === norm || n.id.toLowerCase() === norm);
+    setTab('nets');
+    setClassFilter('all');
+    setLayerFilter('');
+    if (match) {
+      setQuery(match.name);
+      selectNet(match.id);
+    } else {
+      setQuery(focusNetName);
+    }
+  }, [focusNetName, focusRequestToken, graph.nets, selectNet]);
+
   if (isBuilding) {
     return (
       <div
@@ -463,14 +537,41 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         </div>
         <div className="space-y-1">
           <div className="font-semibold text-cyan-300">Building connectivity &amp; power graph…</div>
+          <div className="text-[11px] text-cyan-200/80">{progressStage}</div>
           <div className="text-[11px] text-slate-400">
             {nets.length.toLocaleString()} nets · {pins.length.toLocaleString()} pins ·{' '}
             <span className="tabular-nums text-slate-200">{elapsedSec}s elapsed</span>
           </div>
           <div className="max-w-xs text-[10px] text-slate-500">
-            Large boards may take 15–30 s on the first open (cached afterward).
+            Results are cached in your browser for instant reloads.
           </div>
         </div>
+        <button
+          type="button"
+          onClick={cancelBuild}
+          className="mt-1 inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+        >
+          <X className="h-3 w-3" /> Cancel
+        </button>
+      </div>
+    );
+  }
+
+  if (cancelled) {
+    return (
+      <div
+        id="connectivity-panel"
+        data-testid="connectivity-panel"
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-400"
+      >
+        <div className="font-medium text-slate-200">Connectivity graph build cancelled.</div>
+        <button
+          type="button"
+          onClick={retryBuild}
+          className="inline-flex items-center gap-1 rounded border border-cyan-600/60 bg-cyan-950/60 px-3 py-1 text-[11px] text-cyan-200 hover:bg-cyan-900/60"
+        >
+          Retry Build
+        </button>
       </div>
     );
   }
