@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardPlus, Download,
-  Eye, EyeOff, Layers, MapPin, Network, Play, ShieldCheck, SlidersHorizontal,
+  Eye, EyeOff, Layers, MapPin, Network, Play, RotateCcw, ShieldCheck, ShieldOff, SlidersHorizontal,
 } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
@@ -14,9 +14,16 @@ import {
   type DrcRuleId,
   type DrcViolation,
 } from './drcEngine';
+import {
+  drcViolationKey,
+  loadDrcWaivers,
+  saveDrcWaivers,
+  type DrcWaiverEntry,
+} from './drcWaivers';
 
 export interface DrcPanelProps {
   boardName: string;
+  boardKey?: string;
   hasGeometry: boolean;
   running: boolean;
   report: DrcReport | null;
@@ -39,6 +46,7 @@ export interface DrcPanelProps {
 
 export function DrcPanel({
   boardName,
+  boardKey,
   hasGeometry,
   running,
   report,
@@ -58,11 +66,44 @@ export function DrcPanel({
   onToggleDrcPins,
   onToast,
 }: DrcPanelProps) {
+  const effectiveBoardKey = boardKey || boardName || 'default';
   const [preset, setPreset] = useState<DrcPresetId>('standard');
   const [config, setConfig] = useState<DrcRuleConfig>({ ...DRC_PRESETS.standard.config });
   const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');
   const [ruleFilter, setRuleFilter] = useState<DrcRuleId | 'all'>('all');
   const [showRules, setShowRules] = useState(false);
+  const [waivers, setWaivers] = useState<Record<string, DrcWaiverEntry>>(() => loadDrcWaivers(effectiveBoardKey));
+  const [showWaived, setShowWaived] = useState(false);
+
+  useEffect(() => {
+    setWaivers(loadDrcWaivers(effectiveBoardKey));
+  }, [effectiveBoardKey]);
+
+  const toggleWaiver = (v: DrcViolation) => {
+    const key = drcViolationKey(v);
+    setWaivers((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+        onToast(`Unwaived ${v.rule}`);
+      } else {
+        next[key] = { key, rule: v.rule, reason: 'Intentional / reviewed', waivedAt: Date.now() };
+        onToast(`Waived ${v.rule} (saved for this board)`);
+      }
+      saveDrcWaivers(effectiveBoardKey, next);
+      return next;
+    });
+  };
+
+  const updateWaiverReason = (key: string, reason: string) => {
+    setWaivers((prev) => {
+      const existing = prev[key];
+      if (!existing) return prev;
+      const next = { ...prev, [key]: { ...existing, reason } };
+      saveDrcWaivers(effectiveBoardKey, next);
+      return next;
+    });
+  };
 
   const disabledRules = useMemo(() => new Set<DrcRuleId>(config.disabledRules ?? []), [config.disabledRules]);
   const toggleRule = (id: DrcRuleId) => {
@@ -79,14 +120,20 @@ export function DrcPanel({
     setConfig((prev) => ({ ...DRC_PRESETS[p].config, disabledRules: prev.disabledRules }));
   };
 
+  const waivedInReportCount = useMemo(() => {
+    if (!report) return 0;
+    return report.violations.reduce((acc, v) => acc + (waivers[drcViolationKey(v)] ? 1 : 0), 0);
+  }, [report, waivers]);
+
   const filtered = useMemo(() => {
     if (!report) return [];
     return report.violations.filter((v) => {
+      if (!showWaived && waivers[drcViolationKey(v)]) return false;
       if (severityFilter !== 'all' && v.severity !== severityFilter) return false;
       if (ruleFilter !== 'all' && v.rule !== ruleFilter) return false;
       return true;
     });
-  }, [report, ruleFilter, severityFilter]);
+  }, [report, ruleFilter, severityFilter, showWaived, waivers]);
 
   const activeIdx = useMemo(
     () => filtered.findIndex((v) => v.id === activeViolationId),
@@ -106,22 +153,34 @@ export function DrcPanel({
     const counts = new Map<DrcRuleId, number>();
     if (!report) return counts;
     for (const v of report.violations) {
+      if (!showWaived && waivers[drcViolationKey(v)]) continue;
       counts.set(v.rule, (counts.get(v.rule) ?? 0) + 1);
     }
     return counts;
-  }, [report]);
+  }, [report, showWaived, waivers]);
 
   const handleExportCsv = () => {
     if (!report) return;
     const stem = safeFileStem(boardName);
-    downloadTextFile(serializeDrcReportCsv(report), `${stem}-drc-report.csv`, 'text/csv;charset=utf-8');
+    const baseLines = serializeDrcReportCsv(report).split('\n');
+    const outLines = baseLines.map((line, i) => {
+      if (i === 0) return `${line},Waived,Waiver Reason`;
+      const v = report.violations[i - 1];
+      const w = v ? waivers[drcViolationKey(v)] : undefined;
+      return `${line},${w ? 'YES' : 'NO'},"${(w?.reason ?? '').replace(/"/g, '""')}"`;
+    });
+    downloadTextFile(outLines.join('\n'), `${stem}-drc-report.csv`, 'text/csv;charset=utf-8');
     onToast(`Exported ${stem}-drc-report.csv`);
   };
 
   const handleExportJson = () => {
     if (!report) return;
     const stem = safeFileStem(boardName);
-    downloadTextFile(JSON.stringify(report, null, 2), `${stem}-drc-report.json`, 'application/json;charset=utf-8');
+    const payload = {
+      ...report,
+      waivers: Object.values(waivers),
+    };
+    downloadTextFile(JSON.stringify(payload, null, 2), `${stem}-drc-report.json`, 'application/json;charset=utf-8');
     onToast(`Exported ${stem}-drc-report.json`);
   };
 
@@ -428,6 +487,21 @@ export function DrcPanel({
               </div>
             )}
 
+            {waivedInReportCount > 0 && (
+              <div className="flex items-center justify-between rounded border border-slate-800 bg-slate-900/50 px-2 py-1 text-[10px]">
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={showWaived}
+                    onChange={(e) => setShowWaived(e.target.checked)}
+                    className="h-3 w-3 accent-slate-400"
+                  />
+                  <span>Show waived ({waivedInReportCount})</span>
+                </label>
+                <span className="text-[9px] text-slate-500">Saved per board</span>
+              </div>
+            )}
+
             {filtered.length === 0 ? (
               <div className="flex items-center gap-2 rounded border border-emerald-700/50 bg-emerald-950/20 p-2.5 text-[11px] text-emerald-300">
                 <CheckCircle2 className="h-4 w-4" />
@@ -437,25 +511,34 @@ export function DrcPanel({
               <div className="space-y-1">
                 {filtered.map((v) => {
                   const active = activeViolationId === v.id;
+                  const vKey = drcViolationKey(v);
+                  const waiver = waivers[vKey];
                   return (
                     <button
                       key={v.id}
                       type="button"
                       onClick={() => onSelectViolation(v)}
                       className={`w-full rounded border px-2 py-1.5 text-left transition-colors ${
-                        active
-                          ? 'border-cyan-400 bg-cyan-950/40'
-                          : v.severity === 'error'
-                            ? 'border-rose-700/50 bg-rose-950/20 hover:bg-rose-950/35'
-                            : 'border-amber-700/40 bg-amber-950/15 hover:bg-amber-950/30'
+                        waiver
+                          ? 'border-slate-700 bg-slate-900/50 opacity-75'
+                          : active
+                            ? 'border-cyan-400 bg-cyan-950/40'
+                            : v.severity === 'error'
+                              ? 'border-rose-700/50 bg-rose-950/20 hover:bg-rose-950/35'
+                              : 'border-amber-700/40 bg-amber-950/15 hover:bg-amber-950/30'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[10px]">
                         <span className="inline-flex items-center gap-1 font-mono font-semibold uppercase">
                           <AlertTriangle
-                            className={`h-3 w-3 ${v.severity === 'error' ? 'text-rose-400' : 'text-amber-400'}`}
+                            className={`h-3 w-3 ${waiver ? 'text-slate-500' : v.severity === 'error' ? 'text-rose-400' : 'text-amber-400'}`}
                           />
                           {v.rule}
+                          {waiver && (
+                            <span className="rounded border border-slate-600 bg-slate-800 px-1 py-0 text-[8px] text-slate-300">
+                              WAIVED
+                            </span>
+                          )}
                         </span>
                         <div className="flex items-center gap-1.5">
                           {v.layerName && <span className="font-mono text-slate-400">{v.layerName}</span>}
@@ -543,9 +626,44 @@ export function DrcPanel({
                               <ClipboardPlus className="h-2.5 w-2.5" /> Log
                             </span>
                           )}
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleWaiver(v);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleWaiver(v);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[9px] ${
+                              waiver
+                                ? 'border-slate-500 bg-slate-700 text-slate-100 hover:bg-slate-600'
+                                : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                            }`}
+                            title={waiver ? 'Restore this violation' : 'Waive this violation for this board'}
+                          >
+                            {waiver ? <RotateCcw className="h-2.5 w-2.5" /> : <ShieldOff className="h-2.5 w-2.5" />}
+                            {waiver ? 'Restore' : 'Waive'}
+                          </span>
                         </div>
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-200">{v.message}</div>
+                      {waiver && (
+                        <input
+                          type="text"
+                          value={waiver.reason}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => updateWaiverReason(vKey, e.target.value)}
+                          placeholder="Waiver reason…"
+                          aria-label="Waiver reason"
+                          className="mt-1 w-full rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 text-[9px] text-slate-300 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                        />
+                      )}
                     </button>
                   );
                 })}

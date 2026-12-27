@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Copy, Download, Highlighter, Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
+  Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
+  Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
@@ -13,6 +14,7 @@ import {
 export interface PowerTreeModalProps {
   tree: PowerTreeResult;
   onClose: () => void;
+  onReroot?: (netName: string) => void;
   onHighlightNets: (netIds: readonly string[], focusCompId?: string) => void;
   onStep: (kind: string, id: string, label: string) => void;
   onCopy: (text: string) => void;
@@ -40,6 +42,7 @@ function formatVoltageBadge(name: string): string | null {
 export function PowerTreeModal({
   tree,
   onClose,
+  onReroot,
   onHighlightNets,
   onStep,
   onCopy,
@@ -49,6 +52,10 @@ export function PowerTreeModal({
   const [selectedNetId, setSelectedNetId] = useState<string>(tree.rootNetId ?? tree.nodes[0]?.netId ?? '');
   const svgRef = useRef<SVGSVGElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setSelectedNetId(tree.rootNetId ?? tree.nodes[0]?.netId ?? '');
+  }, [tree.rootNetId, tree.nodes]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,15 +83,17 @@ export function PowerTreeModal({
   const summary = useMemo(() => {
     const layers = new Set<string>();
     let totalVias = 0;
+    let totalDecaps = 0;
     let totalCopperMm = 0;
     let maxD = 0;
     for (const n of tree.nodes) {
       if (n.depth > maxD) maxD = n.depth;
       totalVias += n.viaCount;
+      totalDecaps += n.decapCount ?? 0;
       totalCopperMm += n.copperLengthMm;
       for (const l of n.layers) layers.add(l);
     }
-    return { maxD, layerCount: layers.size, totalVias, totalCopperMm };
+    return { maxD, layerCount: layers.size, totalVias, totalDecaps, totalCopperMm };
   }, [tree.nodes]);
 
   const layout = useMemo(() => {
@@ -136,9 +145,44 @@ export function PowerTreeModal({
     downloadTextFile(raw, `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.svg`, 'image/svg+xml;charset=utf-8');
   };
 
+  const handleExportPng = () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('width', String(layout.svgW));
+    clone.setAttribute('height', String(layout.svgH));
+    const raw = new XMLSerializer().serializeToString(clone);
+    const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = layout.svgW * scale;
+        canvas.height = layout.svgH * scale;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0);
+        const pngUrl = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.png`;
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  };
+
   const handleExportCsv = () => {
     const rows = [
-      ['Depth', 'Rail Net', 'Nominal V', 'Via Component', 'Role', 'Pins', 'Vias', 'Copper (mm)', 'Layers', 'Top Loads'].join(','),
+      ['Depth', 'Rail Net', 'Nominal V', 'Via Component', 'Role', 'Pins', 'Vias', 'Decaps', 'Copper (mm)', 'Layers', 'Top Loads'].join(','),
       ...tree.nodes.map((n) => [
         n.depth,
         `"${n.netName.replace(/"/g, '""')}"`,
@@ -147,6 +191,7 @@ export function PowerTreeModal({
         `"${(n.viaComponentRole ?? '').replace(/"/g, '""')}"`,
         n.pinCount,
         n.viaCount,
+        n.decapCount ?? 0,
         n.copperLengthMm.toFixed(2),
         `"${n.layers.join('/')}"`,
         `"${n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' ')}"`,
@@ -170,7 +215,7 @@ export function PowerTreeModal({
             <Zap className="h-4 w-4" /> Power Distribution Tree: {tree.rootLabel}
           </span>
           <span className="text-[11px] text-slate-400">
-            {tree.nodes.length} rails · {tree.edges.length} hops · depth {summary.maxD} · {summary.layerCount} layers · {summary.totalVias} vias · {summary.totalCopperMm.toFixed(1)} mm
+            {tree.nodes.length} rails · {tree.edges.length} hops · depth {summary.maxD} · {summary.totalDecaps} C · {summary.layerCount} layers · {summary.totalVias} vias · {summary.totalCopperMm.toFixed(1)} mm
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <div className="relative">
@@ -223,6 +268,14 @@ export function PowerTreeModal({
               className="inline-flex items-center gap-1 rounded border border-cyan-700/60 bg-cyan-950/60 px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-900/70"
             >
               <Maximize2 className="h-3 w-3" /> SVG
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPng}
+              className="inline-flex items-center gap-1 rounded border border-emerald-700/60 bg-emerald-950/60 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/70"
+              title="Download high-resolution PNG diagram"
+            >
+              <ImageIcon className="h-3 w-3" /> PNG
             </button>
             <button
               type="button"
@@ -380,7 +433,7 @@ export function PowerTreeModal({
                     fontSize="9"
                     fontFamily="monospace"
                   >
-                    {n.pinCount}p · {n.viaCount}v · {n.copperLengthMm.toFixed(1)} mm
+                    {n.pinCount}p · {n.viaCount}v{n.decapCount ? ` · ${n.decapCount}C` : ''} · {n.copperLengthMm.toFixed(1)}mm
                   </text>
                   <text
                     x={pt.x + 8}
@@ -408,8 +461,13 @@ export function PowerTreeModal({
                 via{' '}
                 <button
                   type="button"
-                  onClick={() => selectedNode.viaComponentId && onStep('component', selectedNode.viaComponentId, selectedNode.viaComponentRef!)}
+                  onClick={() => {
+                    if (!selectedNode.viaComponentId) return;
+                    onStep('component', selectedNode.viaComponentId, selectedNode.viaComponentRef!);
+                    onClose();
+                  }}
                   className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-900/70"
+                  title="Focus bridge component in 3D"
                 >
                   {selectedNode.viaComponentRef}
                 </button>{' '}
@@ -417,7 +475,8 @@ export function PowerTreeModal({
               </span>
             )}
             <span className="text-slate-400">
-              {selectedNode.pinCount} pins · {selectedNode.viaCount} vias · {selectedNode.copperLengthMm.toFixed(1)} mm
+              {selectedNode.pinCount} pins · {selectedNode.viaCount} vias
+              {selectedNode.decapCount ? ` · ${selectedNode.decapCount} decaps` : ''} · {selectedNode.copperLengthMm.toFixed(1)} mm
               {selectedNode.layers.length ? ` · ${selectedNode.layers.slice(0, 4).join('/')}` : ''}
             </span>
             {selectedNode.loadComponents.length > 0 && (
@@ -427,9 +486,12 @@ export function PowerTreeModal({
                   <button
                     key={l.id}
                     type="button"
-                    onClick={() => onStep('component', l.id, l.refDes)}
+                    onClick={() => {
+                      onStep('component', l.id, l.refDes);
+                      onClose();
+                    }}
                     className="rounded border border-slate-700 bg-slate-800 px-1 font-mono text-[10px] text-slate-200 hover:border-cyan-500"
-                    title={`${l.partNumber} (${l.pinCount} pins)`}
+                    title={`${l.partNumber} (${l.pinCount} pins) — click to focus in 3D`}
                   >
                     {l.refDes}
                   </button>
@@ -437,16 +499,33 @@ export function PowerTreeModal({
               </span>
             )}
             <div className="ml-auto flex items-center gap-1.5">
+              {onReroot && selectedNode.depth > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onReroot(selectedNode.netName)}
+                  className="inline-flex items-center gap-1 rounded border border-emerald-700/60 bg-emerald-950/60 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/70"
+                  title={`Re-expand Power Tree rooted at ${selectedNode.netName}`}
+                >
+                  <GitBranch className="h-3 w-3" /> Re-root here
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onHighlightNets([selectedNode.netId])}
+                onClick={() => {
+                  onHighlightNets([selectedNode.netId]);
+                  onClose();
+                }}
                 className="inline-flex items-center gap-1 rounded border border-amber-700/60 bg-amber-950/60 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-900/70"
+                title="Highlight rail and return to 3D viewport"
               >
-                <Highlighter className="h-3 w-3" /> Highlight Rail in 3D
+                <Eye className="h-3 w-3" /> Peek 3D
               </button>
               <button
                 type="button"
-                onClick={() => onStep('net', selectedNode.netId, selectedNode.netName)}
+                onClick={() => {
+                  onStep('net', selectedNode.netId, selectedNode.netName);
+                  onClose();
+                }}
                 className="inline-flex items-center gap-1 rounded border border-cyan-700/60 bg-cyan-950/60 px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-900/70"
               >
                 Inspect Net

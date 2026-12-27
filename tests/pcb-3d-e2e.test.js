@@ -313,9 +313,9 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`(document.querySelector('board-viewer').modelStatus?.loaded || 0) >= 1`, 15000);
     await evalJs(`document.getElementById('silkscreenLabelsToggle').click()`);
     await waitFor(`document.querySelector('board-viewer').silkscreenLabelsVisible === true`, 5000);
-    assert.equal(await evalJs(`document.getElementById('kicadOnlineToggle').checked`), false);
+    assert.equal(await evalJs(`document.getElementById('kicadOnlineToggle').checked`), true);
     assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').checked`), false);
-    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').disabled`), true);
+    assert.equal(await evalJs(`document.getElementById('kicadProxyToggle').disabled`), false);
     await waitFor(`Boolean(document.getElementById('modelSourceDiagnostics')) && document.querySelectorAll('[data-model-diagnostic-package]').length >= 1`, 10000);
     const modelDiagText = await evalJs(`document.getElementById('modelSourceDiagnostics').textContent`);
     assert.match(modelDiagText, /Model-Source Diagnostics/);

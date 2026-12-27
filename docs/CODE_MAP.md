@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3006 lines)
+### pcb-3d-studio/src/App.tsx (3007 lines)
 - L204:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -506,21 +506,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2405 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2289 lines)
 - L239:parseIpcConnectivityXml, L370:classifyNetName, L390:inferComponentKind, L795:buildConnectivity, L1147:articulationPoints, L1323:findShortCandidates, L1377:groundReturnDistances
-- L1622:resolveEndpoint, L1719:findPath, L1816:findAlternatePaths, L1837:formatPathReport, L1897:classifyPowerComponentRole, L1909:isPowerPathComponent, L1920:findPowerRailPaths
-- L1961:extractNominalVoltage, L1987:isVoltageSupplyRailName, L1999:listVoltageSupplyRails, L2025:buildPowerTreeFromRail, L2214:formatPowerTreeReport, L2241:filterNets, L2264:neighborhood
-- L2307:commonNets, L2319:netsOnLayer, L2323:allLayers, L2330:layoutNeighborhood, L2398:buildConnectivityMemo
+- L1622:resolveEndpoint, L1719:findPath, L1816:findAlternatePaths, L1837:formatPathReport, L1880:findPowerRailPaths, L1917:buildPowerTreeFromRail, L2125:filterNets
+- L2148:neighborhood, L2191:commonNets, L2203:netsOnLayer, L2207:allLayers, L2214:layoutNeighborhood, L2282:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1751 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1752 lines)
 - L106:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (171 lines)
 - L27:serializeConnectivityJson, L76:serializeGraphJson, L97:serializeNetlistCsv, L110:serializePinNetCsv, L126:serializeConnectivityMarkdown
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (461 lines)
-- L40:PowerTreeModal
+### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (149 lines)
+- L60:classifyPowerComponentRole, L72:isPowerPathComponent, L86:extractNominalVoltage, L112:isVoltageSupplyRailName, L124:listVoltageSupplyRails, L136:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (540 lines)
+- L42:PowerTreeModal
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
 - L190:computeBoardDiff, L430:createSyntheticRevBXml, L540:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -532,8 +533,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1102 lines)
 - L33:ALL_DRC_RULES, L49:isDummyNetName, L55:DRC_PRESETS, L123:pointToSegmentDist, L160:segmentToSegmentDist, L179:pointToPolygonEdgeDist, L195:pointInPolygon
 - L213:runDrcChecks, L1068:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (560 lines)
-- L40:DrcPanel
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (678 lines)
+- L47:DrcPanel
+### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (60 lines)
+- L16:drcViolationKey, L27:loadDrcWaivers, L52:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (75 lines)
 - L16:DrcWidgets
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)

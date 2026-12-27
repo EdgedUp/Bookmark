@@ -736,6 +736,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           <PowerTreeModal
             tree={powerTree}
             onClose={() => setPowerTreeModalOpen(false)}
+            onReroot={(netName) => runPowerTree(netName)}
             onHighlightNets={highlightPathNets}
             onStep={(kind, id, label) => {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }

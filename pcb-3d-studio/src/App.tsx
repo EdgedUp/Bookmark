@@ -2620,6 +2620,7 @@ export default function App() {
                 {state.activeTab === 'drc' && (
                   <DrcPanel
                     boardName={state.boardName}
+                    boardKey={state.boardSha256 || state.boardName}
                     hasGeometry={Boolean(state.ipcGeometry)}
                     running={state.drcRunning}
                     report={state.drcReport}
