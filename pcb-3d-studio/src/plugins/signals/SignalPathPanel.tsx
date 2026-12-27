@@ -273,7 +273,7 @@ export function SignalPathPanel({
 
         <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
           <div className="rounded bg-slate-900/80 px-1 py-1">
-            <div className="text-[9px] text-slate-400">Length</div>
+            <div className="text-[9px] text-slate-400">Total Copper (upper bound)</div>
             <div className="text-slate-100">{result.totalTraceLengthMm.toFixed(1)} mm</div>
           </div>
           <div className="rounded bg-slate-900/80 px-1 py-1">

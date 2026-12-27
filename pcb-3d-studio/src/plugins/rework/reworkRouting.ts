@@ -5,6 +5,7 @@
  *
  * Pure TypeScript, zero DOM dependencies, 100% file:// safe.
  */
+import type { IpcHoleFeature } from '../../core/ipcGeometryParser';
 import {
   ADHESIVE_SPECS,
   AEROSPACE_WIRES,
@@ -1350,6 +1351,11 @@ export function analyzeAffectedNets(
   };
 }
 
+export interface ReworkHoleSpanContext {
+  topLayerName?: string | null;
+  botLayerName?: string | null;
+}
+
 export interface ClearViaCandidate {
   index: number;
   name: string;
@@ -1357,31 +1363,61 @@ export interface ClearViaCandidate {
   yMm: number;
   diameterMm: number;
   distanceMm: number;
+  net: string;
+  plating: 'NPTH' | 'PTH' | 'unknown';
+  spanKind: 'through' | 'partial' | 'unknown';
+  spanLabel: string;
   clearsWire: boolean;
   safetyStatus: 'safe' | 'verify' | 'unsafe';
   warning?: string;
 }
 
+export function classifyHolePlating(platingStatus?: string | null): 'NPTH' | 'PTH' | 'unknown' {
+  const s = (platingStatus ?? '').trim().toUpperCase();
+  if (!s) return 'unknown';
+  if (/NON[-_ ]?PLATED|NPTH/.test(s)) return 'NPTH';
+  if (s === 'VIA' || s === 'PTH' || s === 'PLATED' || s.includes('PLATED')) return 'PTH';
+  return 'unknown';
+}
+
+export function classifyHoleSpan(
+  hole: Pick<IpcHoleFeature, 'fromLayer' | 'toLayer'>,
+  ctx?: ReworkHoleSpanContext,
+): { spanKind: 'through' | 'partial' | 'unknown'; spanLabel: string } {
+  const from = (hole.fromLayer ?? '').trim();
+  const to = (hole.toLayer ?? '').trim();
+  if (!from && !to) return { spanKind: 'unknown', spanLabel: 'span?' };
+  const label = `${from || '?'}→${to || '?'}`;
+  if (!from || !to) return { spanKind: 'unknown', spanLabel: label };
+  const topName = (ctx?.topLayerName ?? '').trim().toLowerCase();
+  const botName = (ctx?.botLayerName ?? '').trim().toLowerCase();
+  const fLow = from.toLowerCase();
+  const tLow = to.toLowerCase();
+  if (topName && botName) {
+    const isThru = (fLow === topName && tLow === botName) || (fLow === botName && tLow === topName);
+    return { spanKind: isThru ? 'through' : 'partial', spanLabel: isThru ? `THRU (${label})` : `PARTIAL (${label})` };
+  }
+  const looksTop = (s: string) => /(?:^|[_-])(?:top|l0?1|primary|front)(?:$|[_-])/i.test(s);
+  const looksBot = (s: string) => /(?:^|[_-])(?:bot|bottom|secondary|back)(?:$|[_-])/i.test(s);
+  if ((looksTop(fLow) && looksBot(tLow)) || (looksBot(fLow) && looksTop(tLow))) {
+    return { spanKind: 'through', spanLabel: `THRU (${label})` };
+  }
+  return { spanKind: 'unknown', spanLabel: label };
+}
+
 /**
- * Finds the nearest existing PTH/via to a target point (typically the route
- * midpoint), prioritizing holes with diameter ≥ wireOdMm + clearanceMm that are
- * either non-plated (isolated feedthrough) or match the wire's net. Flags
- * conflicting live nets and NPTH/unknown plating explicitly.
+ * Finds the nearest existing hole/via to a target point using the real
+ * `IpcHoleFeature` shape (`net`, `platingStatus`, `fromLayer`/`toLayer`,
+ * `diameterMm`). Treats `'VIA'` as plated, flags occupied PTH, requires
+ * through-span, and never silently reports an unsafe hole as safe.
  */
 export function findNearestClearVia(
   targetPt: ReworkPoint2D,
-  holes: ReadonlyArray<{
-    name?: string;
-    x: number;
-    y: number;
-    diameterMm?: number;
-    netName?: string | null;
-    plated?: boolean;
-    platingStatus?: string;
-  }>,
+  holes: ReadonlyArray<Pick<IpcHoleFeature, 'name' | 'net' | 'x' | 'y' | 'diameterMm' | 'platingStatus' | 'fromLayer' | 'toLayer'>>,
   wireOdMm = 0.56,
   clearanceMm = 0.15,
   preferredNet?: string | null,
+  spanCtx?: ReworkHoleSpanContext,
 ): ClearViaCandidate | null {
   if (holes.length === 0) return null;
   const minDia = wireOdMm + clearanceMm;
@@ -1396,13 +1432,12 @@ export function findNearestClearVia(
     const h = holes[i];
     const dia = h.diameterMm ?? 0;
     const dist = Math.hypot(h.x - targetPt.xMm, h.y - targetPt.yMm);
-    const holeNet = normNet(h.netName);
-    const isNonPlated =
-      h.plated === false ||
-      /non[-_ ]?plated|npth/i.test(h.platingStatus ?? '');
-    const isPlated = h.plated === true || /^pth$|^plated$/i.test(h.platingStatus ?? '');
+    const rawNet = (h.net ?? '').trim();
+    const holeNet = normNet(rawNet);
+    const plating = classifyHolePlating(h.platingStatus);
+    const { spanKind, spanLabel } = classifyHoleSpan(h, spanCtx);
     const sameNet = Boolean(wantNet && holeNet && holeNet === wantNet);
-    const conflictingNet = Boolean(holeNet && (!wantNet || holeNet !== wantNet) && !isNonPlated);
+    const conflictingNet = Boolean(holeNet && (!wantNet || holeNet !== wantNet) && plating !== 'NPTH');
     const clearsWire = dia >= minDia;
 
     let safetyStatus: ClearViaCandidate['safetyStatus'] = 'verify';
@@ -1410,17 +1445,26 @@ export function findNearestClearVia(
     if (!clearsWire) {
       safetyStatus = 'unsafe';
       warning = `Hole Ø${dia.toFixed(2)}mm < wire+clearance ${minDia.toFixed(2)}mm`;
+    } else if (spanKind === 'partial') {
+      safetyStatus = 'unsafe';
+      warning = `Blind/buried span ${spanLabel} does not pass through board`;
     } else if (conflictingNet) {
       safetyStatus = 'unsafe';
-      warning = `Belongs to net "${h.netName}" — feeding through risks a short!`;
-    } else if (isNonPlated || sameNet) {
+      warning = `Occupied PTH on net "${rawNet}" — feeding through risks a short!`;
+    } else if (plating === 'NPTH' && spanKind === 'through') {
       safetyStatus = 'safe';
-    } else if (isPlated && !holeNet) {
+    } else if (plating === 'NPTH') {
       safetyStatus = 'verify';
-      warning = 'Plated hole with unknown net — verify isolation before feeding through';
+      warning = `NPTH span unknown (${spanLabel}) — verify through-board drill before feeding`;
+    } else if (plating === 'PTH' && sameNet) {
+      safetyStatus = 'verify';
+      warning = `Occupied same-net PTH (${rawNet}) — verify barrel/pin clearance`;
+    } else if (plating === 'PTH' && !holeNet) {
+      safetyStatus = 'verify';
+      warning = 'Plated hole (VIA/PTH) with unknown net — verify isolation before feeding through';
     } else {
       safetyStatus = 'verify';
-      warning = 'Plating/net unknown — verify on schematic & Gerber before drilling/feeding';
+      warning = 'Plating/net/span unknown — verify on schematic & Gerber before feeding';
     }
 
     const cand: ClearViaCandidate = {
@@ -1430,6 +1474,10 @@ export function findNearestClearVia(
       yMm: Number(h.y.toFixed(2)),
       diameterMm: dia,
       distanceMm: Number(dist.toFixed(2)),
+      net: rawNet,
+      plating,
+      spanKind,
+      spanLabel,
       clearsWire,
       safetyStatus,
       ...(warning ? { warning } : {}),

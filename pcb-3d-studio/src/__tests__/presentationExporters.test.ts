@@ -217,13 +217,20 @@ describe('presentation exporters', () => {
   it('fails closed in deckAppendixJson when redaction is enabled', () => {
     const deck = {
       ...fixtureDeck(),
+      author: 'Jane Engineer',
+      provenance: [{ item: 'sha 0123456789abcdef0123456789abcdef', source: 'file 0123456789abcdef0123456789abcdef', confidence: 'measured' as const, detail: 'ok' }],
       redaction: { boardName: false, netNames: true, partNumbers: true, refDes: false },
     };
     const parsed = JSON.parse(deckAppendixJson(deck, { secretNet: 'KEY_NET' })) as {
       data: unknown;
+      deck: { author: string; imageKeys: unknown[]; provenance: Array<{ item: string; source: string }> };
       redactionNote?: string;
     };
     expect(parsed.data).toBeNull();
+    expect(parsed.deck.author).toBe('');
+    expect(parsed.deck.imageKeys).toEqual([]);
+    expect(parsed.deck.provenance[0].item).toContain('[redacted-sha]');
+    expect(parsed.deck.provenance[0].item).not.toContain('0123456789abcdef');
     expect(parsed.redactionNote).toMatch(/redaction/i);
   });
 

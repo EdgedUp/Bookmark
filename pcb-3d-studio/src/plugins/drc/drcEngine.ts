@@ -1025,9 +1025,23 @@ export function runDrcChecks(
     if (!p.netName) continue;
     pinsByNet.set(p.netName, (pinsByNet.get(p.netName) ?? 0) + 1);
   }
+  const netPolygonCounts = new Map<string, number>();
+  for (const poly of geometry.polygons ?? []) {
+    if (!poly.net || poly.isHole) continue;
+    netPolygonCounts.set(poly.net, (netPolygonCounts.get(poly.net) ?? 0) + 1);
+  }
+  const netPadCounts = new Map<string, number>();
+  for (const pad of geometry.pads) {
+    if (!pad.net) continue;
+    netPadCounts.set(pad.net, (netPadCounts.get(pad.net) ?? 0) + 1);
+  }
   for (const n of nets) {
     if (isDummyNetName(n.name)) continue;
     const pinCount = Math.max(n.pinCount, pinsByNet.get(n.name) ?? 0);
+    const hasCopper =
+      (netTraceCounts.get(n.name) ?? 0) > 0 ||
+      (netPolygonCounts.get(n.name) ?? 0) > 0 ||
+      (netPadCounts.get(n.name) ?? 0) > 1;
     if (pinCount === 1) {
       push({
         rule: 'single-pin-net',
@@ -1036,11 +1050,11 @@ export function runDrcChecks(
         netName: n.name,
         targetIds: [n.id],
       });
-    } else if (pinCount >= 2 && geometry.traces.length > 0 && (netTraceCounts.get(n.name) ?? 0) === 0) {
+    } else if (pinCount >= 2 && geometry.traces.length > 0 && !hasCopper) {
       push({
         rule: 'unrouted-net',
         severity: 'error',
-        message: `Multi-pin net "${n.name}" (${pinCount} pins) has no copper trace segments`,
+        message: `Multi-pin net "${n.name}" (${pinCount} pins) has no copper trace, pour, or multi-pad geometry`,
         netName: n.name,
         targetIds: [n.id],
       });

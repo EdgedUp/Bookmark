@@ -420,15 +420,16 @@ describe('reworkRouting', () => {
     expect(fanout!.toPinCount).toBe(1);
     expect(fanout!.summary).toContain('3V3_ENET');
 
-    // Nearest clear via (#8)
+    // Nearest clear via (#8) — real IpcHoleFeature shape
     const holes = [
-      { name: 'V_TINY', x: 20.1, y: 10, diameterMm: 0.3 }, // too small for 0.56mm wire
-      { name: 'V_CLEAR', x: 22, y: 10, diameterMm: 0.9 },  // clears 0.56 + 0.15 = 0.71mm
-      { name: 'V_FAR', x: 40, y: 10, diameterMm: 1.2 },
+      { name: 'V_TINY', net: '', x: 20.1, y: 10, diameterMm: 0.3, platingStatus: 'VIA' },
+      { name: 'V_CLEAR', net: '', x: 22, y: 10, diameterMm: 0.9, platingStatus: 'NONPLATED', fromLayer: 'TOP', toLayer: 'BOT' },
+      { name: 'V_FAR', net: '', x: 40, y: 10, diameterMm: 1.2, platingStatus: 'NONPLATED', fromLayer: 'TOP', toLayer: 'BOT' },
     ];
     const best = findNearestClearVia({ xMm: 20, yMm: 10 }, holes, 0.56);
     expect(best?.name).toBe('V_CLEAR');
     expect(best?.clearsWire).toBe(true);
+    expect(best?.safetyStatus).toBe('safe');
   });
 
   it('enforces audit safety fixes: via net/plating ranking, DNP parallel caveat, lifted-lead isolation, and import validation', async () => {
@@ -437,15 +438,30 @@ describe('reworkRouting', () => {
     const { classifyNetName } = await import('../plugins/connectivity/connectivity');
     const { classifyPowerComponentRole } = await import('../plugins/connectivity/powerTree');
     const { normalizeIpc2581Compatibility } = await import('../core/ipc2581Compatibility');
+    const { escapeCsvCell } = await import('../utils/activeBomHandoff');
 
-    // 1. Via picker ranks safe (NPTH or matching net) ahead of conflicting live-net via even when farther
+    // 1. Via picker uses IpcHoleFeature shape: 'VIA' is plated, partial span is unsafe, NPTH through-span is safe
     const viaCandidates = [
-      { name: 'V_OTHER_NET', x: 20.5, y: 10, diameterMm: 1.0, netName: '5V_MAIN', platingStatus: 'VIA' },
-      { name: 'V_SAFE_NPTH', x: 24, y: 10, diameterMm: 1.0, netName: '', platingStatus: 'NONPLATED' },
+      { name: 'V_OTHER_NET', net: '5V_MAIN', x: 20.5, y: 10, diameterMm: 1.0, platingStatus: 'VIA', fromLayer: 'TOP', toLayer: 'BOT' },
+      { name: 'V_BLIND', net: '', x: 21.0, y: 10, diameterMm: 1.0, platingStatus: 'NONPLATED', fromLayer: 'TOP', toLayer: 'L2' },
+      { name: 'V_SAME_PTH', net: '3V3_ENET', x: 22.0, y: 10, diameterMm: 1.0, platingStatus: 'VIA', fromLayer: 'TOP', toLayer: 'BOT' },
+      { name: 'V_SAFE_NPTH', net: '', x: 24, y: 10, diameterMm: 1.0, platingStatus: 'NONPLATED', fromLayer: 'TOP', toLayer: 'BOT' },
     ];
-    const safest = findNearestClearVia({ xMm: 20, yMm: 10 }, viaCandidates, 0.56, 0.15, '3V3_ENET');
+    const spanCtx = { topLayerName: 'TOP', botLayerName: 'BOT' };
+    const safest = findNearestClearVia({ xMm: 20, yMm: 10 }, viaCandidates, 0.56, 0.15, '3V3_ENET', spanCtx);
     expect(safest?.name).toBe('V_SAFE_NPTH');
     expect(safest?.safetyStatus).toBe('safe');
+    expect(findNearestClearVia({ xMm: 20, yMm: 10 }, [viaCandidates[0]], 0.56, 0.15, '3V3_ENET', spanCtx)?.safetyStatus).toBe('unsafe');
+    expect(findNearestClearVia({ xMm: 20, yMm: 10 }, [viaCandidates[1]], 0.56, 0.15, '3V3_ENET', spanCtx)?.safetyStatus).toBe('unsafe');
+    expect(findNearestClearVia({ xMm: 20, yMm: 10 }, [viaCandidates[2]], 0.56, 0.15, '3V3_ENET', spanCtx)?.safetyStatus).toBe('verify');
+
+    // 1b. Shared CSV encoder: trim-then-check = + - @ | with numeric exemption
+    expect(escapeCsvCell('  =SUM(A1:A2)')).toBe("'  =SUM(A1:A2)");
+    expect(escapeCsvCell('|cmd')).toBe("'|cmd");
+    expect(escapeCsvCell('  @foo')).toBe("'  @foo");
+    expect(escapeCsvCell('-1.25')).toBe('-1.25');
+    expect(escapeCsvCell('+3.3e2')).toBe('+3.3e2');
+    expect(escapeCsvCell(' -bad')).toBe("' -bad");
 
     // 2. Exact Liang-Barsky obstacle check catches a thin obstacle that sparse sampling could step over
     const thinObs = [{

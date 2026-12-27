@@ -1,4 +1,5 @@
 import type { ConvertWarning } from '@boardui/converter';
+import { escapeCsvCell } from '../utils/activeBomHandoff';
 
 export type DiagnosticSource = 'reader' | 'converter' | 'exception';
 export type DiagnosticResolution =
@@ -981,8 +982,7 @@ export function redactDiagnosticBundle(
 }
 
 function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? '' : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return escapeCsvCell(value === null || value === undefined ? '' : value);
 }
 
 export interface DiagnosticExportOptions {

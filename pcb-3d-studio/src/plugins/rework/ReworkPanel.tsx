@@ -1008,7 +1008,7 @@ export function ReworkPanel({
                                   type="number"
                                   step="0.5"
                                   className={`${inputCls} font-mono`}
-                                  value={activeMod.transitionViaPt?.yMm ?? Number(((activeMod.fromPt.xMm + activeMod.toPt.xMm) / 2).toFixed(2))}
+                                  value={activeMod.transitionViaPt?.yMm ?? Number(((activeMod.fromPt.yMm + activeMod.toPt.yMm) / 2).toFixed(2))}
                                   onChange={(e) => updateActive({
                                     transitionViaPt: {
                                       xMm: activeMod.transitionViaPt?.xMm ?? Number(((activeMod.fromPt.xMm + activeMod.toPt.xMm) / 2).toFixed(2)),
@@ -1023,11 +1023,14 @@ export function ReworkPanel({
                         {activeMod.toSide && activeMod.toSide !== activeMod.side && (ipcGeometry?.holes.length ?? 0) > 0 && (() => {
                           const q = viaFilter.trim().toLowerCase();
                           const allHoles = ipcGeometry?.holes ?? [];
+                          const fmtHole = (h: typeof allHoles[number], hi: number) => {
+                            const plating = /non[-_ ]?plated|npth/i.test(h.platingStatus ?? '') ? 'NPTH' : (/via|pth|plated/i.test(h.platingStatus ?? '') ? 'PTH' : '?');
+                            const span = h.fromLayer || h.toLayer ? `${h.fromLayer || '?'}→${h.toLayer || '?'}` : 'span?';
+                            const netLbl = (h.net ?? '').trim() || 'no-net';
+                            return `${h.name || `Hole ${hi + 1}`} | ${netLbl} | ${plating} | ${span} | Ø${(h.diameterMm ?? 0).toFixed(2)}mm (${h.x.toFixed(1)}, ${h.y.toFixed(1)})`;
+                          };
                           const filteredHoles = q
-                            ? allHoles.map((h, hi) => ({ h, hi })).filter(({ h, hi }) =>
-                                (h.name || `hole ${hi + 1}`).toLowerCase().includes(q)
-                                || `${h.x.toFixed(1)},${h.y.toFixed(1)}`.includes(q),
-                              ).slice(0, 120)
+                            ? allHoles.map((h, hi) => ({ h, hi })).filter(({ h, hi }) => fmtHole(h, hi).toLowerCase().includes(q)).slice(0, 120)
                             : allHoles.map((h, hi) => ({ h, hi })).slice(0, 120);
                           return (
                             <div className="space-y-1">
@@ -1035,7 +1038,7 @@ export function ReworkPanel({
                                 <input
                                   type="text"
                                   className={`${inputCls} py-0.5 text-[10px]`}
-                                  placeholder="Filter vias by name or x,y…"
+                                  placeholder="Filter vias by name, net, plating, span, x,y…"
                                   value={viaFilter}
                                   onChange={(e) => setViaFilter(e.target.value)}
                                 />
@@ -1052,9 +1055,21 @@ export function ReworkPanel({
                                       fromNetName,
                                     );
                                     if (!best) return;
+                                    const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
+                                    if (best.safetyStatus === 'unsafe') {
+                                      onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
+                                      return;
+                                    }
+                                    if (best.safetyStatus === 'verify') {
+                                      const ok = window.confirm(`Verify feedthrough hole before applying:\n\n${summary}\n\n${best.warning ?? ''}\n\nApply this position?`);
+                                      if (!ok) {
+                                        onToast?.(`Cancelled — did not apply unverified hole ${best.name}.`);
+                                        return;
+                                      }
+                                    }
                                     updateActive({ transitionViaPt: { xMm: best.xMm, yMm: best.yMm } });
-                                    const prefix = best.safetyStatus === 'safe' ? '✓' : best.safetyStatus === 'unsafe' ? '⚠' : '?';
-                                    onToast?.(`${prefix} ${best.name} (Ø${best.diameterMm.toFixed(2)}mm, ${best.distanceMm.toFixed(1)}mm away)${best.warning ? ` — ${best.warning}` : ''}`);
+                                    const prefix = best.safetyStatus === 'safe' ? '✓' : '?';
+                                    onToast?.(`${prefix} ${summary}${best.warning ? ` — ${best.warning}` : ''}`);
                                   }}
                                 >
                                   Nearest Clear Via
@@ -1067,15 +1082,16 @@ export function ReworkPanel({
                                   const idx = Number(e.target.value);
                                   const h = allHoles[idx];
                                   if (!h) return;
+                                  const label = fmtHole(h, idx);
                                   updateActive({ transitionViaPt: { xMm: Number(h.x.toFixed(2)), yMm: Number(h.y.toFixed(2)) } });
-                                  onToast?.(`Snapped feedthrough to ${h.name || `Via #${idx + 1}`}`);
+                                  onToast?.(`Snapped feedthrough to ${label}`);
                                   e.target.value = '';
                                 }}
                               >
-                                <option value="">Snap to existing PTH / via ({filteredHoles.length})…</option>
+                                <option value="">Snap to existing hole / via ({filteredHoles.length})…</option>
                                 {filteredHoles.map(({ h, hi }) => (
                                   <option key={`${h.name}-${hi}`} value={hi}>
-                                    {h.name || `Hole ${hi + 1}`} — ({h.x.toFixed(1)}, {h.y.toFixed(1)} mm) Ø{(h.diameterMm ?? 0).toFixed(2)}mm
+                                    {fmtHole(h, hi)}
                                   </option>
                                 ))}
                               </select>

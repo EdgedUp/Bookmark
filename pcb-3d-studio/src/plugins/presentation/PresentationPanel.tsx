@@ -520,8 +520,12 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
         setSelected((prev) => Math.min(prev, Math.max(0, previewDeck.slides.length - 1)));
         setStale(false);
 
+        const r = options.redaction;
+        const anyRedaction = Boolean(r.boardName || r.netNames || r.partNumbers || r.refDes);
         let images: Record<string, string> = {};
-        if (withCaptures) {
+        if (withCaptures && anyRedaction) {
+          onToast?.('3D captures blocked while redaction is enabled (pixels may contain silkscreen/labels).');
+        } else if (withCaptures) {
           const viewer = getViewer();
           if (viewer?.loaded) {
             setBusy('Capturing 3D views…');

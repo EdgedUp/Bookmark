@@ -22,9 +22,23 @@ export interface BomExportableRow {
   extras?: Record<string, string>;
 }
 
+const NUMERIC_CELL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/**
+ * Single shared CSV encoder with formula-injection neutralization:
+ * trims leading whitespace when testing for dangerous prefixes
+ * (`=`, `+`, `-`, `@`, `|`, `\t`, `\r`), exempting genuine numeric literals.
+ */
 export function escapeCsvCell(value: unknown): string {
   let s = String(value ?? '');
-  if (/^[=@\t\r]/.test(s) || /^[+-](?![0-9.])/.test(s)) {
+  const trimmed = s.trimStart();
+  if (
+    trimmed.length > 0 &&
+    !NUMERIC_CELL_RE.test(trimmed) &&
+    /^[=+\-@|\t\r]/.test(trimmed)
+  ) {
+    s = `'${s}`;
+  } else if (/^[\t\r]/.test(s)) {
     s = `'${s}`;
   }
   if (/[",\r\n]/.test(s)) {

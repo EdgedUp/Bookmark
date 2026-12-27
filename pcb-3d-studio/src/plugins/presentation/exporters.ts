@@ -5,6 +5,7 @@
 // as native PowerPoint shapes or PDF drawing operators.
 import type { Deck, DeckTheme, Metric, Slide, SlideElement } from './types';
 import { escapeHtml, escapeXml } from './types';
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 
 /* ------------------------------------------------------------------ utils */
 
@@ -1315,16 +1316,22 @@ export function deckAppendixJson(deck: Deck, data?: unknown): string {
     format: 'pcb-3d-studio-presentation-appendix',
     version: 1,
     deck: {
-      title: deck.title, subtitle: deck.subtitle, author: deck.author,
+      title: deck.title, subtitle: deck.subtitle, author: isRedacted ? '' : deck.author,
       classification: deck.classification, revision: deck.revision,
       boardLabel: deck.boardLabel, dateIso: deck.dateIso,
       theme: deck.theme.id, redaction: deck.redaction,
-      imageKeys: Object.keys(deck.images).sort().map((key) => ({
+      imageKeys: isRedacted ? [] : Object.keys(deck.images).sort().map((key) => ({
         key,
         mime: /^data:([^;]+);/.exec(deck.images[key])?.[1] ?? 'unknown',
         approxBytes: Math.floor((deck.images[key].length * 3) / 4),
       })),
-      provenance: deck.provenance,
+      provenance: isRedacted
+        ? deck.provenance.map((p) => ({
+            ...p,
+            item: p.item.replace(/\b[0-9a-f]{16,64}\b/gi, '[redacted-sha]'),
+            source: p.source.replace(/\b[0-9a-f]{16,64}\b/gi, '[redacted-sha]'),
+          }))
+        : deck.provenance,
       slides: deck.slides.map((slide, i) => ({
         number: i + 1, id: slide.id, section: slide.section, kicker: slide.kicker,
         title: slide.title, subtitle: slide.subtitle ?? null, appendix: !!slide.appendix,
@@ -1338,11 +1345,7 @@ export function deckAppendixJson(deck: Deck, data?: unknown): string {
 }
 
 function csvField(s: string): string {
-  let v = cleanText(s);
-  if (/^[=@\t\r]/.test(v) || /^[+-](?![0-9.])/.test(v)) {
-    v = `'${v}`;
-  }
-  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  return escapeCsvCell(cleanText(s));
 }
 function collectTables(elements: SlideElement[], acc: Array<Extract<SlideElement, { kind: 'table' }>>): void {
   for (const el of elements) {

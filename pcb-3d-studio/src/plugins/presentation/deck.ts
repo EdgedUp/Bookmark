@@ -737,6 +737,8 @@ function sectionReview(ctx: Ctx): void {
   ], 'Review state is loaded from the saved session for this board; confirm it matches the current revision before gating.');
 
   const rework = ctx.data.rework;
+  const r = ctx.options.redaction;
+  const isRedacted = Boolean(r && (r.boardName || r.netNames || r.partNumbers || r.refDes));
   if (rework && rework.modCount > 0) {
     const rwElements: SlideElement[] = [
       {
@@ -748,15 +750,24 @@ function sectionReview(ctx: Ctx): void {
         ],
       },
     ];
-    if (rework.svg) {
+    if (isRedacted) {
       rwElements.push({
-        kind: 'svg',
-        svg: rework.svg,
-        caption: 'Planned white-wire routes, staking/bond points, deadbug parts & DNP removals',
+        kind: 'callout',
+        tone: 'warn',
+        title: 'Rework diagram and wire details omitted (redaction enabled)',
+        text: 'Board-level rework SVG and target/net summaries are suppressed while any redaction flag is active.',
       });
-    }
-    if (rework.wireSummary.length > 0) {
-      rwElements.push(bullets(ctx, rework.wireSummary));
+    } else {
+      if (rework.svg) {
+        rwElements.push({
+          kind: 'svg',
+          svg: rework.svg,
+          caption: 'Planned white-wire routes, staking/bond points, deadbug parts & DNP removals',
+        });
+      }
+      if (rework.wireSummary.length > 0) {
+        rwElements.push(bullets(ctx, rework.wireSummary));
+      }
     }
     addSlide(
       ctx,
@@ -858,22 +869,25 @@ export function buildDeck(
     red, slides: [], seq: 0,
   };
   for (const section of sections) SECTION_BUILDERS[section]?.(ctx);
+  const r = options.redaction;
+  const isRedacted = Boolean(r && (r.boardName || r.netNames || r.partNumbers || r.refDes));
+  const scrubSha = (s: string) => s.replace(/\b[0-9a-f]{16,64}\b/gi, '[redacted-sha]');
   return {
     title: red.text(options.title || red.boardLabel),
     subtitle: red.text(options.subtitle),
-    author: options.author,
+    author: isRedacted ? '' : options.author,
     classification: options.classification,
     revision: options.revision,
     boardLabel: red.boardLabel,
     dateIso: options.dateIso,
     theme: ctx.theme,
     slides: ctx.slides,
-    images,
+    images: isRedacted ? {} : images,
     redaction: options.redaction,
     provenance: data.provenance.map((p) => ({
       ...p,
-      item: red.text(p.item),
-      source: red.text(p.source),
+      item: isRedacted ? scrubSha(red.text(p.item)) : red.text(p.item),
+      source: isRedacted ? scrubSha(red.text(p.source)) : red.text(p.source),
     })),
   };
 }

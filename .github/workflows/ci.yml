@@ -45,10 +45,8 @@ jobs:
             }
             console.log("Verified zero innerHTML assignments.");
           '
-      - name: Run unit tests
-        run: npm run test:unit
-      - name: Run all headless Chrome E2E suites
-        run: npm run test:e2e
+      - name: Verify vendored boardui tarball checksums
+        run: cd pcb-3d-studio/vendor && sha256sum -c SHA256SUMS
       - name: Install, test, and build ECAD Studio
         run: cd ecad-studio && npm ci && npm test && npm run build
       - name: Verify committed ecad-cross-probe bundle is up to date
@@ -57,6 +55,10 @@ jobs:
         run: cd pcb-3d-studio && npm ci && npm test && npm run build
       - name: Verify committed pcb-3d-viewer bundle is up to date
         run: git diff --exit-code pcb-3d-viewer/
+      - name: Run unit tests
+        run: npm run test:unit
+      - name: Run all headless Chrome E2E suites
+        run: npm run test:e2e
       - name: Verify ecad-cross-probe/assets contains only built bundle files
         run: |
           node -e '

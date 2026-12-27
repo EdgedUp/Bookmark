@@ -1,3 +1,5 @@
+import { normalizeIpc2581Compatibility } from '../../core/ipc2581Compatibility';
+import { sanitizeIpc2581Stackup } from '../../core/ipcStackupSanitizer';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from '../../core/ipcStackupParser';
 import { computeBoardDiff, type BoardDiffReport } from './boardDiffEngine';
@@ -26,8 +28,11 @@ const workerSelf = self as unknown as {
 workerSelf.addEventListener('message', (event: MessageEvent<DiffWorkerRequest>) => {
   const { id, revAName, revAGeom, revAStackup, revBName, revBXml, rasterSize } = event.data;
   try {
-    const revBGeom = parseIpc2581Geometry(revBXml);
-    const revBStackup = parseIpc2581Stackup(revBXml);
+    const compat = normalizeIpc2581Compatibility(revBXml);
+    const sanitized = sanitizeIpc2581Stackup(compat.xml);
+    const cleanRevBXml = sanitized.xml;
+    const revBGeom = parseIpc2581Geometry(cleanRevBXml);
+    const revBStackup = parseIpc2581Stackup(cleanRevBXml);
     const report = computeBoardDiff(
       revAName,
       revAGeom,

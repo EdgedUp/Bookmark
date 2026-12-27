@@ -1,3 +1,4 @@
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   parseMilPartNumber,
   parsePackageName,
@@ -1196,8 +1197,7 @@ export function exportPackageVerificationsJson(
 }
 
 function csvCell(value: string | number): string {
-  const text = String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return escapeCsvCell(value);
 }
 
 export function exportPackageVerificationsCsv(

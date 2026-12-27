@@ -1,3 +1,4 @@
+import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import { packageSpecKey, resolvePackageSpec, type PackageSpec } from '../models/packageSpec';
 import {
   buildProceduralPackageGeometry,
@@ -813,8 +814,7 @@ const BENCHMARK_CSV_COLUMNS = [
 ] as const;
 
 function csvCell(value: unknown): string {
-  const text = value == null ? '' : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return escapeCsvCell(value == null ? '' : value);
 }
 
 export function benchmarksToCsv(results: readonly BenchmarkResult[]): string {

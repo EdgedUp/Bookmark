@@ -717,7 +717,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       for (const scale of candidates) {
         const scaledTotal = rawTotalThicknessMm * scale;
         const scaledMedian = medianCopperMm === null ? null : medianCopperMm * scale;
-        if (scaledTotal < 0.1 || scaledTotal > 12) continue;
+        if (scaledTotal < 0.1 || scaledTotal > 25) continue;
         if (scaledMedian !== null && (scaledMedian < 0.005 || scaledMedian > 0.45)) continue;
         const target = overallPlausible ? overallThicknessMm : 1.6;
         const score = Math.abs(Math.log(scaledTotal / target));
@@ -726,9 +726,16 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       globalScale = best?.scale ?? null;
     }
 
-    if (copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 12) {
-      globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
-      proportional = true;
+    if (copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 25) {
+      if (overallPlausible && consistentWithOverall && (medianCopperMm === null || medianCopperMm <= 0.45)) {
+        issues.push({
+          code: 'thick-stackup-warning',
+          message: `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm but is self-consistent with declared overall thickness; left unscaled for manual review.`,
+        });
+      } else {
+        globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
+        proportional = true;
+      }
     }
 
     if (copperOnlyScale !== null) {
@@ -954,7 +961,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       plausible:
         totalThicknessMm !== null &&
         totalThicknessMm >= 0.1 &&
-        totalThicknessMm <= 12 &&
+        totalThicknessMm <= 25 &&
         (candidateMedianCopperMm === null ||
           (candidateMedianCopperMm >= 0.005 && candidateMedianCopperMm <= 0.45)),
     };
