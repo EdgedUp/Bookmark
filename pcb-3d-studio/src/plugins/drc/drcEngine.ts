@@ -496,9 +496,41 @@ export function runDrcChecks(
       }
     }
 
-    // Drill / via hole-to-copper trace clearance on this layer (NPTH checked against all nets)
+    // Precompute vertical layer-span index map for blind/buried/back-drill filtering
+    // (holes without fromLayer/toLayer default to full through-hole span).
+    const conductorLayerOrder = new Map<string, number>();
+    geometry.conductorLayers.forEach((name, idx) => {
+      conductorLayerOrder.set(name.toLowerCase(), idx);
+    });
+    const lastLayerIdx = Math.max(0, geometry.conductorLayers.length - 1);
+    const resolveHoleSpan = (h: (typeof geometry.holes)[number]): [number, number] => {
+      if (!h.fromLayer && !h.toLayer) return [0, lastLayerIdx];
+      const i1 = h.fromLayer ? conductorLayerOrder.get(h.fromLayer.toLowerCase()) : undefined;
+      const i2 = h.toLayer ? conductorLayerOrder.get(h.toLayer.toLowerCase()) : undefined;
+      if (i1 === undefined && i2 === undefined) return [0, lastLayerIdx];
+      if (i1 !== undefined && i2 === undefined) return [i1, i1];
+      if (i1 === undefined && i2 !== undefined) return [i2, i2];
+      return [Math.min(i1!, i2!), Math.max(i1!, i2!)];
+    };
+    const holeSpansLayer = (h: (typeof geometry.holes)[number], targetLayer: string): boolean => {
+      if (!h.fromLayer && !h.toLayer) return true;
+      const idx = conductorLayerOrder.get(targetLayer.toLowerCase());
+      if (idx === undefined) return true;
+      const [lo, hi] = resolveHoleSpan(h);
+      return idx >= lo && idx <= hi;
+    };
+    const formatHoleSpan = (h: (typeof geometry.holes)[number]): string => {
+      if (!h.fromLayer && !h.toLayer) return '[TH]';
+      return `[${h.fromLayer ?? '?'}–${h.toLayer ?? '?'}]`;
+    };
+
+    // Drill / via hole-to-copper trace clearance on this layer (NPTH checked against all nets).
+    // Only holes whose vertical span intersects `layerName` are checked, and multi-segment
+    // collisions for the same (hole, layer, traceNet) are deduplicated to the worst-case gap.
     if (geometry.holes.length > 0 && indexed.length > 0) {
-      for (const h of geometry.holes) {
+      for (let hIdx = 0; hIdx < geometry.holes.length; hIdx++) {
+        const h = geometry.holes[hIdx];
+        if (!holeSpansLayer(h, layerName)) continue;
         const holeRadius = h.diameterMm / 2;
         if (holeRadius <= 0) continue;
         const candidates = tree.search({
@@ -508,6 +540,7 @@ export function runDrcChecks(
           maxY: h.y + holeRadius + clearancePad,
         });
         const isNonPlated = !h.net || h.platingStatus === 'NONPLATED';
+        const worstByNet = new Map<string, { seg: IpcTraceSegment; gap: number }>();
         for (const cand of candidates) {
           const seg = cand.item.seg;
           if (!isNonPlated && h.net && seg.net && h.net === seg.net) continue;
@@ -516,22 +549,32 @@ export function runDrcChecks(
             holeRadius -
             seg.widthMm / 2;
           if (gap < config.minTraceClearanceMm - 1e-5) {
-            push({
-              rule: 'drill-clearance',
-              severity: gap < config.minTraceClearanceMm * 0.5 ? 'error' : 'warning',
-              message: `${h.net ? `Via/Hole (${h.net})` : 'NPTH drill'} clearance ${Math.max(0, gap).toFixed(3)} mm to ${seg.net || 'copper'} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
-              measuredMm: Math.max(0, gap),
-              limitMm: config.minTraceClearanceMm,
-              layerName,
-              netName: seg.net || h.net || undefined,
-              xMm: h.x,
-              yMm: h.y,
-              targetIds: [
-                seg.net ? `net/${seg.net}` : '',
-                h.net ? `net/${h.net}` : '',
-              ].filter(Boolean),
-            });
+            const netKey = seg.net || '__unassigned__';
+            const prev = worstByNet.get(netKey);
+            if (!prev || gap < prev.gap) worstByNet.set(netKey, { seg, gap });
           }
+        }
+        const spanTag = formatHoleSpan(h);
+        for (const { seg, gap } of worstByNet.values()) {
+          const detail =
+            gap < 0
+              ? `overlap ${Math.abs(gap).toFixed(3)} mm`
+              : `clearance ${gap.toFixed(3)} mm`;
+          push({
+            rule: 'drill-clearance',
+            severity: gap < config.minTraceClearanceMm * 0.5 ? 'error' : 'warning',
+            message: `${h.net ? `Via/Hole (${h.net})` : 'NPTH drill'} ${spanTag} ${detail} to ${seg.net || 'copper'} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
+            measuredMm: Math.max(0, gap),
+            limitMm: config.minTraceClearanceMm,
+            layerName,
+            netName: seg.net || h.net || undefined,
+            xMm: h.x,
+            yMm: h.y,
+            targetIds: [
+              seg.net ? `net/${seg.net}` : '',
+              h.net ? `net/${h.net}` : '',
+            ].filter(Boolean),
+          });
         }
       }
     }
@@ -539,6 +582,31 @@ export function runDrcChecks(
 
   // 4b. Via-to-via / hole-to-hole wall spacing check (prevents drill breakout during fabrication)
   const minHoleToHoleMm = config.minHoleToHoleMm ?? 0.25;
+  const orderMap4b = new Map<string, number>();
+  geometry.conductorLayers.forEach((name, idx) => orderMap4b.set(name.toLowerCase(), idx));
+  const lastIdx4b = Math.max(0, geometry.conductorLayers.length - 1);
+  const spanOf = (h: (typeof geometry.holes)[number]): [number, number] => {
+    if (!h.fromLayer && !h.toLayer) return [0, lastIdx4b];
+    const i1 = h.fromLayer ? orderMap4b.get(h.fromLayer.toLowerCase()) : undefined;
+    const i2 = h.toLayer ? orderMap4b.get(h.toLayer.toLowerCase()) : undefined;
+    if (i1 === undefined && i2 === undefined) return [0, lastIdx4b];
+    if (i1 !== undefined && i2 === undefined) return [i1, i1];
+    if (i1 === undefined && i2 !== undefined) return [i2, i2];
+    return [Math.min(i1!, i2!), Math.max(i1!, i2!)];
+  };
+  const spansOverlap = (a: (typeof geometry.holes)[number], b: (typeof geometry.holes)[number]): boolean => {
+    const [loA, hiA] = spanOf(a);
+    const [loB, hiB] = spanOf(b);
+    return loA <= hiB && loB <= hiA;
+  };
+  const holeIntersectsLayer = (h: (typeof geometry.holes)[number], targetLayer: string): boolean => {
+    if (!h.fromLayer && !h.toLayer) return true;
+    const idx = orderMap4b.get(targetLayer.toLowerCase());
+    if (idx === undefined) return true;
+    const [lo, hi] = spanOf(h);
+    return idx >= lo && idx <= hi;
+  };
+
   if (geometry.holes.length > 1 && minHoleToHoleMm > 0) {
     const holeEntries = geometry.holes
       .map((h, idx) => ({ h, idx, r: Math.max(0, h.diameterMm / 2) }))
@@ -561,13 +629,18 @@ export function runDrcChecks(
       });
       for (const b of candidates) {
         if (b.item.idx <= a.item.idx) continue;
+        if (!spansOverlap(a.item.h, b.item.h)) continue;
         const centerDist = Math.hypot(b.item.h.x - a.item.h.x, b.item.h.y - a.item.h.y);
         const wallGap = centerDist - a.item.r - b.item.r;
         if (wallGap < minHoleToHoleMm - 1e-5) {
+          const detail =
+            wallGap < 0
+              ? `overlap ${Math.abs(wallGap).toFixed(3)} mm`
+              : `wall spacing ${wallGap.toFixed(3)} mm`;
           push({
             rule: 'hole-clearance',
             severity: wallGap < minHoleToHoleMm * 0.5 ? 'error' : 'warning',
-            message: `Hole-to-hole wall spacing ${Math.max(0, wallGap).toFixed(3)} mm between ${a.item.h.name || a.item.h.net || 'drill'} and ${b.item.h.name || b.item.h.net || 'drill'} < ${minHoleToHoleMm.toFixed(3)} mm`,
+            message: `Hole-to-hole ${detail} between ${a.item.h.name || a.item.h.net || 'drill'} and ${b.item.h.name || b.item.h.net || 'drill'} < ${minHoleToHoleMm.toFixed(3)} mm`,
             measuredMm: Math.max(0, wallGap),
             limitMm: minHoleToHoleMm,
             netName: a.item.h.net || b.item.h.net || undefined,
@@ -636,6 +709,7 @@ export function runDrcChecks(
         let foreignCount = 0;
         for (const n of nearby) {
           if (n.item.net === pad.net) continue;
+          if (!holeIntersectsLayer(n.item, pad.layerName)) continue;
           if (Math.hypot(n.item.x - pad.x, n.item.y - pad.y) <= radius) foreignCount++;
         }
         if (foreignCount >= 3) {

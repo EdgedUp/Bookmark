@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Bookmark, Copy, Crosshair, Download, Focus,
-  GitBranch, Highlighter, Layers, Network, Plus, Route, Search, ShieldAlert,
+  GitBranch, Highlighter, Layers, Loader2, Network, Plus, Route, Search, ShieldAlert,
   Trash2, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { getCachedConnectivityMemo, setCachedConnectivityMemo } from '../../core/analysisCache';
+import {
+  getCachedConnectivityMemo, peekCachedConnectivityMemo, setCachedConnectivityMemo,
+} from '../../core/analysisCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
@@ -138,15 +140,43 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     [],
   );
   const [graph, setGraph] = useState<ConnectivityGraph>(emptyGraph);
+  const [isBuilding, setIsBuilding] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const connWorkerRef = useRef<Worker | null>(null);
   const connReqIdRef = useRef(0);
 
   useEffect(() => {
+    if (!isBuilding) return;
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isBuilding]);
+
+  useEffect(() => {
     if (!nets.length) {
+      connReqIdRef.current += 1;
       setGraph(emptyGraph);
+      setIsBuilding(false);
+      return;
+    }
+    const cached = peekCachedConnectivityMemo({
+      boardKey: effectiveBoardKey,
+      nets,
+      pins,
+      bomRows,
+      ipcGeometry,
+      rawXml: rawXml ?? null,
+    });
+    if (cached) {
+      connReqIdRef.current += 1;
+      setGraph(cached);
+      setIsBuilding(false);
       return;
     }
     const reqId = ++connReqIdRef.current;
+    setIsBuilding(true);
+    setElapsedSec(0);
     const runSyncFallback = () => {
       if (connReqIdRef.current !== reqId) return;
       setGraph(
@@ -159,6 +189,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           rawXml: rawXml ?? null,
         }) ?? emptyGraph,
       );
+      setIsBuilding(false);
     };
     try {
       if (!connWorkerRef.current) {
@@ -182,6 +213,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             value: ev.data.graph,
           });
           setGraph(ev.data.graph);
+          setIsBuilding(false);
         } else {
           runSyncFallback();
         }
@@ -416,6 +448,32 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     else if (e.altKey && e.key === 'ArrowLeft') goHistory(-1);
     else if (e.altKey && e.key === 'ArrowRight') goHistory(1);
   };
+
+  if (isBuilding) {
+    return (
+      <div
+        id="connectivity-panel"
+        data-testid="connectivity-panel"
+        role="status"
+        aria-live="polite"
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-300"
+      >
+        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-cyan-500/30 bg-cyan-500/10">
+          <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+        </div>
+        <div className="space-y-1">
+          <div className="font-semibold text-cyan-300">Building connectivity &amp; power graph…</div>
+          <div className="text-[11px] text-slate-400">
+            {nets.length.toLocaleString()} nets · {pins.length.toLocaleString()} pins ·{' '}
+            <span className="tabular-nums text-slate-200">{elapsedSec}s elapsed</span>
+          </div>
+          <div className="max-w-xs text-[10px] text-slate-500">
+            Large boards may take 15–30 s on the first open (cached afterward).
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (graph.nets.length === 0 && graph.components.length === 0) {
     return (

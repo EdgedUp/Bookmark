@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (2914 lines)
+### pcb-3d-studio/src/App.tsx (2988 lines)
 - L204:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -406,16 +406,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (414 lines)
 - L58:TopToolbar
-### pcb-3d-studio/src/components/ViewportDock.tsx (309 lines)
-- L51:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (349 lines)
+- L54:ViewportDock
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (429 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkspaceInspector.tsx (504 lines)
 - L108:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (232 lines)
 - L24:WORKSPACES, L213:ALL_WORKSPACE_TOOLS, L225:getWorkspaceForTab, L229:getToolMeta
-### pcb-3d-studio/src/core/analysisCache.ts (115 lines)
-- L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:getCachedConnectivityMemo, L92:setCachedConformanceReport, L101:getCachedConformanceReport
+### pcb-3d-studio/src/core/analysisCache.ts (129 lines)
+- L35:clearAnalysisCache, L40:setCachedConnectivityMemo, L59:peekCachedConnectivityMemo, L84:getCachedConnectivityMemo, L106:setCachedConformanceReport, L115:getCachedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -438,7 +438,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (454 lines)
 - L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1014 lines)
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1028 lines)
 - L193:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
 - L134:parseIpc2581Stackup
@@ -510,8 +510,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2162:layoutNeighborhood, L2235:serializeConnectivityJson, L2284:serializeGraphJson, L2305:serializeNetlistCsv, L2318:serializePinNetCsv, L2334:serializeConnectivityMarkdown, L2385:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (43 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1512 lines)
-- L97:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1570 lines)
+- L99:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (560 lines)
@@ -522,9 +522,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (795 lines)
-- L31:DRC_PRESETS, L96:pointToSegmentDist, L133:segmentToSegmentDist, L152:pointToPolygonEdgeDist, L168:pointInPolygon, L186:runDrcChecks, L761:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (428 lines)
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (869 lines)
+- L31:DRC_PRESETS, L96:pointToSegmentDist, L133:segmentToSegmentDist, L152:pointToPolygonEdgeDist, L168:pointInPolygon, L186:runDrcChecks, L835:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (437 lines)
 - L33:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (75 lines)
 - L16:DrcWidgets
@@ -802,7 +802,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (768 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (774 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -991,7 +991,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (296 lines, 8 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (351 lines, 9 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
@@ -1000,6 +1000,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L169: parses IPC-2581 <Cutout> anti-pads (both direct and nested <Polygon>) and avo…
 - L217: flags drill-clearance for NPTH and different-net PTH while ignoring same-net …
 - L253: flags hole-clearance wall spacing and thermal-relief choke heuristics
+- L296: filters drill-clearance and hole-clearance by blind/buried via layer span and…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

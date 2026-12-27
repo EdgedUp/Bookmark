@@ -734,11 +734,17 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     const navCheck = await evalJs(`({
       workspaces: ['explore', 'signals', 'verify', 'review', 'info'].every((id) => Boolean(document.getElementById('pcbWorkspace-' + id))),
       subTabCount: document.querySelectorAll('[role="tablist"] [role="tab"]').length,
-      dockContainsAll: ['finishPanelBtn', 'sectionPanelBtn', 'bareBoardToggleBtn', 'cameraResetBtn'].every((id) => Boolean(document.querySelector('#viewportDock #' + id))),
+      dockContainsAll: ['finishPanelBtn', 'sectionPanelBtn', 'bareBoardToggleBtn', 'cameraResetBtn', 'clearVisualsBtn'].every((id) => Boolean(document.querySelector('#viewportDock #' + id))),
     })`);
     assert.equal(navCheck.workspaces, true, 'Expected all 5 workspace rail buttons');
     assert.ok(navCheck.subTabCount >= 2 && navCheck.subTabCount <= 4, `Expected 2-4 sub-tabs, got ${navCheck.subTabCount}`);
-    assert.equal(navCheck.dockContainsAll, true, 'Expected ViewportDock to host Finish, Section, Bare, and Fit controls');
+    assert.equal(navCheck.dockContainsAll, true, 'Expected ViewportDock to host Finish, Section, Bare, Fit, and Clear controls');
+
+    // Clear Visuals button resets active visual states (verify via X-Ray toggle)
+    await evalJs(`document.getElementById('xrayToggleBtn').click()`);
+    await waitFor(`Number(document.getElementById('clearVisualsBtn').getAttribute('data-clear-count') || '0') >= 1`, 5000);
+    await evalJs(`document.getElementById('clearVisualsBtn').click()`);
+    await waitFor(`document.getElementById('xrayToggleBtn').getAttribute('aria-pressed') === 'false'`, 5000);
 
     // Collapse & reopen active workspace drawer via rail button
     await evalJs(`document.querySelector('[data-workspace][aria-pressed="true"]').click()`);

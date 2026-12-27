@@ -279,6 +279,10 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   let currentDrillLayer: string | null = null;
   let activeSetNet = '';
   let activeSetPadUsage = '';
+  let layerFeatureNegative = false;
+  let activeSetNegative = false;
+  let featuresNegative = false;
+  const isNegativePolarity = () => layerFeatureNegative || activeSetNegative || featuresNegative;
   let inFeatures = false;
   let featOffsetX = 0;
   let featOffsetY = 0;
@@ -341,7 +345,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
 
   const flushTrace = () => {
     if (!pendingTrace) return;
-    if (activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+    if (activeLayerFeature && conductorSet.has(activeLayerFeature) && !isNegativePolarity()) {
       const seg: IpcTraceSegment = {
         layerName: activeLayerFeature,
         net: activeSetNet,
@@ -365,7 +369,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
 
   const flushPolyline = () => {
     if (!inPolyline) return;
-    if (activeLayerFeature && conductorSet.has(activeLayerFeature) && polySteps.length >= 2) {
+    if (activeLayerFeature && conductorSet.has(activeLayerFeature) && !isNegativePolarity() && polySteps.length >= 2) {
       const w = polyWidthMm > 0 ? polyWidthMm : 0.2;
       for (let i = 1; i < polySteps.length; i++) {
         const a = polySteps[i - 1];
@@ -627,13 +631,18 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       activeLayerFeature = attrs.layerRef || null;
       activeSetNet = '';
       activeSetPadUsage = '';
+      layerFeatureNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
+      activeSetNegative = false;
+      featuresNegative = false;
     } else if (name === 'set') {
       activeSetNet = attrs.net ?? '';
       activeSetPadUsage = attrs.padUsage ?? '';
+      activeSetNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
     } else if (name === 'features') {
       inFeatures = true;
       featOffsetX = 0;
       featOffsetY = 0;
+      featuresNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
     } else if (name === 'pad' || name === 'layerpad') {
       inPad = true;
       padLayerRef = attrs.layerRef || '';
@@ -701,8 +710,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         padY = y;
         padHasLoc = true;
       } else if (curHole) {
-        curHole.x = x;
-        curHole.y = y;
+        curHole.x = x + (inFeatures ? featOffsetX : 0);
+        curHole.y = y + (inFeatures ? featOffsetY : 0);
       } else if (inFeatures && !inPolyline) {
         featOffsetX = x;
         featOffsetY = y;
@@ -842,7 +851,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
           layerName: activeLayerFeature,
           net: activeSetNet,
           points: copperPolyPts,
-          ...(inCutout ? { isHole: true } : {}),
+          ...(inCutout || isNegativePolarity() ? { isHole: true } : {}),
         });
       }
       inCopperPolygon = false;
@@ -915,17 +924,22 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       inFeatures = false;
       featOffsetX = 0;
       featOffsetY = 0;
+      featuresNegative = false;
     } else if (name === 'set') {
       flushTrace();
       flushPolyline();
       activeSetNet = '';
       activeSetPadUsage = '';
+      activeSetNegative = false;
     } else if (name === 'layerfeature') {
       flushTrace();
       flushPolyline();
       activeLayerFeature = null;
       activeSetNet = '';
       activeSetPadUsage = '';
+      layerFeatureNegative = false;
+      activeSetNegative = false;
+      featuresNegative = false;
     }
   };
 

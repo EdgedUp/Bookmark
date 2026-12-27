@@ -67,6 +67,15 @@ export function DrcPanel({
     });
   }, [report, ruleFilter, severityFilter]);
 
+  const ruleCounts = useMemo(() => {
+    const counts = new Map<DrcRuleId, number>();
+    if (!report) return counts;
+    for (const v of report.violations) {
+      counts.set(v.rule, (counts.get(v.rule) ?? 0) + 1);
+    }
+    return counts;
+  }, [report]);
+
   const handleExportCsv = () => {
     if (!report) return;
     const stem = safeFileStem(boardName);
@@ -263,18 +272,18 @@ export function DrcPanel({
                 onChange={(e) => setRuleFilter(e.target.value as DrcRuleId | 'all')}
                 className="flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
               >
-                <option value="all">All Rules</option>
-                <option value="annular-ring">Annular Ring</option>
-                <option value="trace-clearance">Trace Clearance</option>
-                <option value="drill-clearance">Drill Clearance</option>
-                <option value="hole-clearance">Hole-to-Hole Wall</option>
-                <option value="thermal-relief">Thermal Relief</option>
-                <option value="edge-clearance">Board Edge</option>
-                <option value="trace-width">Trace Width</option>
-                <option value="component-overlap">Component Overlap</option>
-                <option value="floating-copper">Floating Copper</option>
-                <option value="single-pin-net">Single-Pin Net</option>
-                <option value="unrouted-net">Unrouted Net</option>
+                <option value="all">All Rules ({report?.violations.length ?? 0})</option>
+                <option value="annular-ring">Annular Ring ({ruleCounts.get('annular-ring') ?? 0})</option>
+                <option value="trace-clearance">Trace Clearance ({ruleCounts.get('trace-clearance') ?? 0})</option>
+                <option value="drill-clearance">Drill Clearance ({ruleCounts.get('drill-clearance') ?? 0})</option>
+                <option value="hole-clearance">Hole-to-Hole Wall ({ruleCounts.get('hole-clearance') ?? 0})</option>
+                <option value="thermal-relief">Thermal Relief ({ruleCounts.get('thermal-relief') ?? 0})</option>
+                <option value="edge-clearance">Board Edge ({ruleCounts.get('edge-clearance') ?? 0})</option>
+                <option value="trace-width">Trace Width ({ruleCounts.get('trace-width') ?? 0})</option>
+                <option value="component-overlap">Component Overlap ({ruleCounts.get('component-overlap') ?? 0})</option>
+                <option value="floating-copper">Floating Copper ({ruleCounts.get('floating-copper') ?? 0})</option>
+                <option value="single-pin-net">Single-Pin Net ({ruleCounts.get('single-pin-net') ?? 0})</option>
+                <option value="unrouted-net">Unrouted Net ({ruleCounts.get('unrouted-net') ?? 0})</option>
               </select>
               {onCreateBatchFindings && filtered.length > 0 && (
                 <button

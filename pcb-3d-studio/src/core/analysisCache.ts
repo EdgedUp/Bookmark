@@ -56,7 +56,7 @@ export function setCachedConnectivityMemo(params: {
   });
 }
 
-export function getCachedConnectivityMemo(params: {
+export function peekCachedConnectivityMemo(params: {
   boardKey: string;
   nets: readonly NetSummary[];
   pins: readonly PinSummary[];
@@ -78,6 +78,20 @@ export function getCachedConnectivityMemo(params: {
     lruSet(connCache, params.boardKey, entry);
     return entry.value;
   }
+  return null;
+}
+
+export function getCachedConnectivityMemo(params: {
+  boardKey: string;
+  nets: readonly NetSummary[];
+  pins: readonly PinSummary[];
+  bomRows: readonly BomRow[];
+  ipcGeometry: IpcBoardGeometry | null;
+  rawXml: string | null;
+}): ConnectivityGraph | null {
+  if (!params.nets.length) return null;
+  const cached = peekCachedConnectivityMemo(params);
+  if (cached) return cached;
   const value = buildConnectivityMemo({
     nets: params.nets,
     pins: params.pins,

@@ -292,4 +292,59 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     expect(report.violations.some((v) => v.rule === 'hole-clearance')).toBe(true);
     expect(report.violations.some((v) => v.rule === 'thermal-relief' && v.message.includes('C1'))).toBe(true);
   });
+
+  it('filters drill-clearance and hole-clearance by blind/buried via layer span and ignores negative-polarity lines', () => {
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['top_pads_1', 'l2', 'l3', 'l4'],
+      layerSides: { top_pads_1: 'TOP', l2: 'INTERNAL', l3: 'INTERNAL', l4: 'BOTTOM' },
+      profileOutline: [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+        { x: 30, y: 30 },
+        { x: 0, y: 30 },
+      ],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 30, maxY: 30 },
+      traces: [
+        // Trace directly over buried via (l2-l4) on top_pads_1 -> MUST NOT flag drill-clearance on top_pads_1
+        { layerName: 'top_pads_1', net: 'MCA_ADDR0', x1: 5, y1: 10, x2: 20, y2: 10, widthMm: 0.2, lengthMm: 15, isArc: false },
+        // Trace directly hitting the buried via on l3 -> MUST flag drill-clearance on l3
+        { layerName: 'l3', net: 'SIG_L3', x1: 5, y1: 10, x2: 20, y2: 10, widthMm: 0.2, lengthMm: 15, isArc: false },
+      ],
+      pads: [],
+      holes: [
+        { name: 'BV1', net: 'GND', x: 10, y: 10, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA', fromLayer: 'l2', toLayer: 'l4' },
+        // Stacked blind vias with disjoint spans at identical (x, y) -> MUST NOT flag hole-clearance
+        { name: 'BV_TOP', net: 'A', x: 22, y: 20, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA', fromLayer: 'top_pads_1', toLayer: 'l2' },
+        { name: 'BV_BOT', net: 'B', x: 22, y: 20, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA', fromLayer: 'l3', toLayer: 'l4' },
+      ],
+      components: [],
+      netPins: {},
+    };
+
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const drillHits = report.violations.filter((v) => v.rule === 'drill-clearance');
+    expect(drillHits).toHaveLength(1);
+    expect(drillHits[0].layerName).toBe('l3');
+    expect(drillHits[0].message).toContain('[l2–l4]');
+    expect(drillHits[0].message).toContain('overlap');
+    expect(report.violations.filter((v) => v.rule === 'hole-clearance')).toHaveLength(0);
+
+    const negXml = `
+      <IPC-2581>
+        <Ecad><CadHeader units="MILLIMETER"/><CadData>
+          <Layer name="top_pads_1" layerFunction="CONDUCTOR" side="TOP"/>
+          <Step name="b">
+            <Profile><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="20" y="0"/><PolyStepSegment x="20" y="20"/><PolyStepSegment x="0" y="20"/></Polygon></Profile>
+            <LayerFeature layerRef="top_pads_1">
+              <Set net="NEG_CLEAR" polarity="NEGATIVE">
+                <Features><Location x="0" y="0"/><Line startX="2" startY="5" endX="12" endY="5"><LineDesc lineWidth="0.3"/></Line></Features>
+              </Set>
+            </LayerFeature>
+          </Step>
+        </CadData></Ecad>
+      </IPC-2581>`;
+    const parsedNeg = parseIpc2581Geometry(negXml);
+    expect(parsedNeg.traces).toHaveLength(0);
+  });
 });

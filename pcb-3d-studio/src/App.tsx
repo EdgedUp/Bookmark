@@ -2141,6 +2141,80 @@ export default function App() {
                 sectionOpen={state.sectionOpen}
                 measureMode={state.measureMode}
                 pinMode={state.pinMode}
+                activeVisualCount={
+                  state.highlightedNets.length +
+                  (state.selection ? 1 : 0) +
+                  (state.drcActiveViolation ? 1 : 0) +
+                  (activeCrossingKey ? 1 : 0) +
+                  (state.diffHighlight3d ? 1 : 0) +
+                  (state.xray ? 1 : 0) +
+                  (bareBoard ? 1 : 0) +
+                  (state.explodeFactor > 0.001 ? 1 : 0) +
+                  (state.clippingPlane ? 1 : 0) +
+                  (state.measureMode || state.measureStartId || state.measureEndId || measureOverlay ? 1 : 0) +
+                  (state.pinMode ? 1 : 0) +
+                  (state.layers.some((l) => !(l.role && OPTIONAL_ROLES.has(l.role)) && !l.visible) ? 1 : 0)
+                }
+                onClearVisuals={() => {
+                  const s = useViewerStore.getState();
+                  const cleared: string[] = [];
+                  if (s.highlightedNets.length > 0) {
+                    clearAllHighlights();
+                    cleared.push('highlights');
+                  }
+                  if (s.selection) {
+                    selectAndFocus(null);
+                    cleared.push('selection');
+                  }
+                  if (s.drcActiveViolation) {
+                    s.setDrcActiveViolation(null);
+                    cleared.push('DRC focus');
+                  }
+                  if (activeCrossingKey) {
+                    setActiveCrossingKey(null);
+                    cleared.push('crossing pin');
+                  }
+                  if (s.diffHighlight3d) {
+                    handleToggleDiffHighlight3d(false);
+                    cleared.push('diff 3D');
+                  }
+                  if (s.measureMode || s.measureStartId || s.measureEndId || measureOverlay) {
+                    clickPointRef.current = null;
+                    setMeasureOverlay(null);
+                    s.setMeasurePoints(null, null, null);
+                    s.setMeasureMode(false);
+                    cleared.push('measure');
+                  }
+                  if (s.pinMode) {
+                    s.setPinMode(false);
+                    cleared.push('pin mode');
+                  }
+                  if (s.xray) {
+                    s.setXray(false);
+                    cleared.push('X-ray');
+                  }
+                  if (bareBoard) {
+                    handleToggleBareBoard();
+                    cleared.push('bare board');
+                  }
+                  if (s.explodeFactor > 0.001) {
+                    handleChangeExplode(0, false);
+                    cleared.push('explode');
+                  }
+                  if (s.clippingPlane) {
+                    handleChangeClipping(null);
+                    cleared.push('slice');
+                  }
+                  if (s.layers.some((l) => !(l.role && OPTIONAL_ROLES.has(l.role)) && !l.visible)) {
+                    applyLayerPreset('all-board');
+                    cleared.push('layers');
+                  }
+                  showToast(
+                    cleared.length > 0
+                      ? `Cleared: ${cleared.join(', ')}.`
+                      : 'No active visuals to clear.',
+                  );
+                }}
                 onSetView={(v) => viewerRef.current?.setView(v)}
                 onResetView={() => {
                   const selection = useViewerStore.getState().selection;

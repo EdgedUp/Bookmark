@@ -7,6 +7,7 @@ import {
   MapPin,
   Maximize2,
   Palette,
+  RotateCcw,
   Scissors,
   X,
 } from 'lucide-react';
@@ -19,6 +20,8 @@ export interface ViewportDockProps {
   sectionOpen: boolean;
   measureMode: boolean;
   pinMode: boolean;
+  activeVisualCount?: number;
+  onClearVisuals?: () => void;
   onSetView: (view: 'top' | 'bottom' | 'iso') => void;
   onResetView: () => void;
   onToggleXray: () => void;
@@ -55,6 +58,8 @@ export function ViewportDock({
   sectionOpen,
   measureMode,
   pinMode,
+  activeVisualCount = 0,
+  onClearVisuals,
   onSetView,
   onResetView,
   onToggleXray,
@@ -234,6 +239,41 @@ export function ViewportDock({
         <MapPin className="h-3.5 w-3.5" />
         <span className="hidden lg:inline">Pin</span>
       </button>
+      {onClearVisuals && (
+        <>
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+          <button
+            id="clearVisualsBtn"
+            type="button"
+            disabled={activeVisualCount === 0}
+            data-clear-count={activeVisualCount}
+            onClick={onClearVisuals}
+            className={`${baseBtn} ${
+              activeVisualCount > 0
+                ? 'bg-rose-950/75 text-rose-200 ring-1 ring-inset ring-rose-500/60 hover:bg-rose-900/80'
+                : 'text-slate-500 opacity-55 cursor-default'
+            }`}
+            title={
+              activeVisualCount > 0
+                ? `Clear ${activeVisualCount} active visual state${activeVisualCount === 1 ? '' : 's'} (highlights, selection, hidden layers, slice, explode, measure, overlays)`
+                : 'No active visuals to clear'
+            }
+            aria-label={
+              activeVisualCount > 0
+                ? `Clear all visuals (${activeVisualCount} active)`
+                : 'Clear all visuals'
+            }
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Clear</span>
+            {activeVisualCount > 0 && (
+              <span className="ml-0.5 rounded-full bg-rose-600 px-1.5 text-[9px] font-bold leading-4 text-white">
+                {activeVisualCount}
+              </span>
+            )}
+          </button>
+        </>
+      )}
       <button
         ref={helpBtnRef}
         id="viewportHelpBtn"
