@@ -7,6 +7,8 @@ import {
   evaluateReworkCompliance,
   exportReworkCsv,
   exportReworkMarkdown,
+  formatReworkTarget,
+  isExactPadOrViaTarget,
   isModPlaced,
   resolveWireSpec,
 } from '../plugins/rework/reworkData';
@@ -194,5 +196,48 @@ describe('reworkRouting', () => {
     const remHtml = exportReworkHtml('FlightBoard', [rem]);
     expect(remHtml).toContain('DNP');
     expect(remHtml).not.toContain('Cut length');
+  });
+
+  it('validates lifted-lead termination modes, heat-shrink sleeving, and steps', () => {
+    const mod = createDefaultReworkMod(3, 'white-wire');
+    mod.fromTarget = 'pin/U1.4';
+    mod.toTarget = 'pin/R5.1';
+    mod.fromPt = { xMm: 10, yMm: 12 };
+    mod.toPt = { xMm: 22, yMm: 14 };
+    mod.fromTerminationMode = 'lifted-lead';
+    mod.fromHeatshrink = false;
+    mod.toTerminationMode = 'pad-lead-lifted';
+
+    const resNoHs = evaluateReworkCompliance(mod);
+    expect(resNoHs.checks.some((c) => c.id === 'term-heatshrink-End A' && c.severity === 'warn')).toBe(true);
+    expect(resNoHs.checks.some((c) => c.id === 'term-lift-pad-End B' && c.severity === 'warn')).toBe(true);
+
+    mod.fromHeatshrink = true;
+    mod.toTerminationMode = 'lifted-lead-and-pad';
+    mod.toHeatshrink = true;
+    const resWithHs = evaluateReworkCompliance(mod);
+    expect(resWithHs.checks.some((c) => c.id === 'term-lifted-ok-End A' && c.severity === 'pass')).toBe(true);
+    expect(resWithHs.checks.some((c) => c.id === 'term-lifted-ok-End B' && c.severity === 'pass')).toBe(true);
+
+    const steps = generateTechnicianSteps(mod);
+    expect(steps.some((s) => s.phase === 'Lift & Terminate (A)' && s.instruction.includes('heat-shrink'))).toBe(true);
+    expect(steps.some((s) => s.phase === 'Lift & Terminate (B)' && s.instruction.includes('pad underneath'))).toBe(true);
+
+    expect(exportReworkMarkdown('FlightBoard', [mod])).toContain('Lifted lead + heat-shrink');
+    expect(exportReworkCsv([mod])).toContain('Lead + pad bridge + heat-shrink');
+    expect(exportReworkHtml('FlightBoard', [mod])).toContain('Lifted lead + HS');
+  });
+
+  it('classifies exact pad/via targets and formats readable rework labels', () => {
+    expect(isExactPadOrViaTarget({ id: 'pin/U1.4', kind: 'pin' })).toBe(true);
+    expect(isExactPadOrViaTarget({ id: 'via/12:10.0,5.0', kind: 'feature' })).toBe(true);
+    expect(isExactPadOrViaTarget({ id: 'hole/3:4.0,2.0', kind: 'component' })).toBe(true);
+    expect(isExactPadOrViaTarget({ id: 'comp/U1', kind: 'component' })).toBe(false);
+    expect(isExactPadOrViaTarget(null)).toBe(false);
+
+    const samplePins = [{ id: 'pin/U1.4', refDes: 'U1', number: '4', netName: 'VCC_3V3' }];
+    expect(formatReworkTarget('pin/U1.4', samplePins)).toBe('U1.4');
+    expect(formatReworkTarget('comp/R9', samplePins)).toBe('R9');
+    expect(formatReworkTarget('', samplePins)).toBe('—');
   });
 });

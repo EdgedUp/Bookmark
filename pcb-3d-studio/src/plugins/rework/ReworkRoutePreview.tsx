@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import {
+  TERMINATION_MODES,
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
   resolveWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
+  type ReworkTerminationMode,
 } from './reworkData';
 import {
   buildFilletedSvgPath,
@@ -342,14 +344,48 @@ export function ReworkRoutePreview({
                     </text>
                   </g>
                 )}
-                <circle cx={start.x} cy={start.y} r={isActive ? 4.5 : 3} fill="#f59e0b" stroke="#020617" strokeWidth={1} />
-                <circle cx={end.x} cy={end.y} r={isActive ? 4.5 : 3} fill="#22d3ee" stroke="#020617" strokeWidth={1} />
-                <text x={start.x + 6} y={start.y - 5} fill="#fde68a" fontSize="8" fontFamily="monospace" fontWeight="700">
-                  {mod.label}·A
-                </text>
-                <text x={end.x + 6} y={end.y - 5} fill="#67e8f9" fontSize="8" fontFamily="monospace" fontWeight="700">
-                  {mod.label}·B
-                </text>
+                {(['a', 'b'] as const).map((ep) => {
+                  const pt = ep === 'a' ? start : end;
+                  const color = ep === 'a' ? '#f59e0b' : '#22d3ee';
+                  const termMode: ReworkTerminationMode = (ep === 'a' ? mod.fromTerminationMode : mod.toTerminationMode) ?? 'pad-with-lead';
+                  const hs = Boolean(ep === 'a' ? mod.fromHeatshrink : mod.toHeatshrink);
+                  const termMeta = TERMINATION_MODES.find((t) => t.id === termMode) ?? TERMINATION_MODES[0];
+                  const dir = ep === 'a' ? -1 : 1;
+                  const r = isActive ? 4.5 : 3;
+                  const isLifted = termMode !== 'pad-with-lead';
+                  const showHs = hs && (termMode === 'lifted-lead' || termMode === 'lifted-lead-and-pad');
+                  return (
+                    <g key={`${mod.id}-ep-${ep}`}>
+                      {isLifted && (
+                        <line
+                          x1={pt.x}
+                          y1={pt.y}
+                          x2={pt.x + dir * 7}
+                          y2={pt.y - 5}
+                          stroke={showHs ? '#f59e0b' : '#cbd5e1'}
+                          strokeWidth={showHs ? 3.2 : 1.6}
+                          strokeLinecap="round"
+                        />
+                      )}
+                      {termMode === 'lifted-lead-and-pad' && (
+                        <circle cx={pt.x} cy={pt.y} r={r + 2.2} fill="none" stroke="#38bdf8" strokeWidth={1} strokeDasharray="1.8 1.5" />
+                      )}
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={r}
+                        fill={termMode === 'lifted-lead' ? '#020617' : color}
+                        stroke={color}
+                        strokeWidth={termMode === 'lifted-lead' ? 1.8 : 1}
+                      >
+                        <title>{`${mod.label}·${ep.toUpperCase()} — ${termMeta.shortLabel}${showHs ? ' + heat-shrink' : ''}`}</title>
+                      </circle>
+                      <text x={pt.x + 6} y={pt.y - 5} fill={ep === 'a' ? '#fde68a' : '#67e8f9'} fontSize="8" fontFamily="monospace" fontWeight="700">
+                        {mod.label}·{ep.toUpperCase()}{showHs ? ' HS' : ''}
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
@@ -358,6 +394,7 @@ export function ReworkRoutePreview({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[9px] text-slate-400">
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> A</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-400" /> B</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-amber-400 bg-slate-950" /> Lifted Lead</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Bond</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-400 bg-slate-950" /> Waypoint</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-rose-400 bg-rose-950" /> Obstacle</span>

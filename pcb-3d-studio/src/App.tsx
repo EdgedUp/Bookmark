@@ -42,6 +42,7 @@ import { ViewportOverlays } from './components/ViewportOverlays';
 import {
   createDefaultReworkMod,
   evaluateReworkCompliance,
+  isExactPadOrViaTarget,
   loadReworkMods,
   saveReworkMods,
   type ReworkMod,
@@ -56,7 +57,7 @@ import {
 } from './core/conversionDiagnostics';
 import type { GeometryBox } from './core/geometryIndex';
 import { CAMERA_NAV_HELP } from './core/cameraNavigation';
-import { useViewportNavigation } from './hooks/useViewportNavigation';
+import { useViewportNavigation, type ContextMenuPayload } from './hooks/useViewportNavigation';
 import { BUNDLED_SAMPLES } from './core/samples';
 import {
   saveAnnotationsToStorage,
@@ -202,7 +203,7 @@ function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; component: ContextComponent } | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuPayload | null>(null);
   useViewportNavigation({ viewportRef, viewerRef, onContextMenu: setContextMenu });
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const pendingXmlRef = useRef<string | null>(null);
@@ -1538,12 +1539,23 @@ export default function App() {
       xMm: Number((selectedSectionTarget.worldCenter[0] * 1000).toFixed(2)),
       yMm: Number((-selectedSectionTarget.worldCenter[2] * 1000).toFixed(2)),
     };
+    const pickedPin = state.pins.find((p) => p.id === selectedSectionTarget.label);
+    const ownerCompId = pickedPin?.componentId ?? selectedSectionTarget.label;
+    const ownerRow = state.bomRows.find((r) => r.id === ownerCompId || r.refDes === ownerCompId);
+    const detectedSide: 'TOP' | 'BOT' | undefined = ownerRow?.side
+      ? ownerRow.side.toUpperCase().includes('BOT') ? 'BOT' : 'TOP'
+      : undefined;
     handleChangeReworkMods(
       reworkMods.map((m) =>
         m.id !== activeReworkModId
           ? m
           : reworkPickTarget === 'from'
-            ? { ...m, fromTarget: selectedSectionTarget.label, fromPt: ptMm }
+            ? {
+                ...m,
+                ...(detectedSide ? { side: detectedSide } : {}),
+                fromTarget: selectedSectionTarget.label,
+                fromPt: ptMm,
+              }
             : { ...m, toTarget: selectedSectionTarget.label, toPt: ptMm },
       ),
     );
@@ -1718,18 +1730,38 @@ export default function App() {
                   polarityOverrides[`pkg:${contextMenu.component.packageName}`],
                 )}
                 onFlipPolarity={(scope) => handleFlipPolarity(contextMenu.component, scope)}
+                pickedTarget={contextMenu.pickedTarget}
+                componentPins={state.pins.filter(
+                  (pin) =>
+                    pin.componentId === contextMenu.component.id ||
+                    pin.refDes === contextMenu.component.refDes,
+                )}
                 hasActiveWireMod={reworkMods.some(
                   (m) => m.id === activeReworkModId && (m.kind === 'white-wire' || m.kind === 'wire-and-deadbug'),
                 )}
-                onReworkAction={(action) => {
+                onReworkAction={(action, targetIdOverride) => {
                   const comp = contextMenu.component;
-                  const box = state.geometryIndex?.getBox(comp.id);
+                  const picked = contextMenu.pickedTarget;
+                  const resolvedTargetId =
+                    action === 'remove-part'
+                      ? comp.id
+                      : targetIdOverride ||
+                        (isExactPadOrViaTarget(picked) && picked
+                          ? picked.id
+                          : comp.id);
+                  const box = resolveLiveBox(resolvedTargetId) ?? state.geometryIndex?.getBox(resolvedTargetId);
                   const ptMm = box
                     ? {
                         xMm: Number((box.center[0] * 1000).toFixed(2)),
                         yMm: Number((-box.center[2] * 1000).toFixed(2)),
                       }
                     : { xMm: 0, yMm: 0 };
+                  const targetLabel =
+                    action !== 'remove-part' && resolvedTargetId !== comp.id
+                      ? state.pins.find((p) => p.id === resolvedTargetId)
+                        ? `${comp.refDes}.${state.pins.find((p) => p.id === resolvedTargetId)!.number}`
+                        : resolvedTargetId
+                      : comp.refDes;
                   const side =
                     state.bomRows.find((r) => r.id === comp.id)?.side?.toUpperCase().includes('BOT')
                       ? 'BOT'
@@ -1738,24 +1770,24 @@ export default function App() {
                   if (action === 'start-wire') {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'white-wire');
                     mod.side = side;
-                    mod.fromTarget = comp.id;
+                    mod.fromTarget = resolvedTargetId;
                     mod.fromPt = ptMm;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
                     setReworkPickTarget('to');
                     state.setActiveTab('rework');
-                    showToast(`${mod.label}: Start (A) set to ${comp.refDes}. Right-click or click End (B) next.`);
+                    showToast(`${mod.label}: Start (A) set to ${targetLabel}. Right-click or pick End (B) next.`);
                   } else if (action === 'end-wire') {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;
                     handleChangeReworkMods(
                       reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toTarget: comp.id, toPt: ptMm } : m,
+                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toPt: ptMm } : m,
                       ),
                     );
                     setReworkPickTarget(null);
                     state.setActiveTab('rework');
-                    showToast(`${active.label}: End (B) set to ${comp.refDes}. Wire routed!`);
+                    showToast(`${active.label}: End (B) set to ${targetLabel}. Wire routed!`);
                   } else if (action === 'remove-part') {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
                     mod.side = side;
@@ -1772,15 +1804,15 @@ export default function App() {
                   } else if (action === 'deadbug') {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'deadbug');
                     mod.side = side;
-                    mod.fromTarget = comp.id;
+                    mod.fromTarget = resolvedTargetId;
                     mod.fromPt = ptMm;
-                    mod.toTarget = comp.id;
+                    mod.toTarget = resolvedTargetId;
                     mod.toPt = ptMm;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
                     setReworkPickTarget(null);
                     state.setActiveTab('rework');
-                    showToast(`Added deadbug mod ${mod.label} at ${comp.refDes}`);
+                    showToast(`Added deadbug mod ${mod.label} at ${targetLabel}`);
                   }
                 }}
                 onAssignFile={(file, scope) => {
@@ -2425,6 +2457,7 @@ export default function App() {
             xrayActive={state.xray}
             mods={reworkMods}
             activeModId={activeReworkModId}
+            boardThicknessMm={state.boardThicknessMm}
             boardBounds={
               viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
             }

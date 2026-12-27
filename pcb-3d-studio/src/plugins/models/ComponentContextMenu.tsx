@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { VaultMapping, VaultMappingScope, VaultModelMeta } from './modelVault';
 import { vaultModelDisplayName } from './modelVault';
+import { isExactPadOrViaTarget } from '../rework/reworkData';
 
 export interface ContextComponent {
   id: string;
@@ -10,10 +11,27 @@ export interface ContextComponent {
   packageName: string;
 }
 
+export interface ContextPickedTarget {
+  id: string;
+  kind: string;
+  pinNumber?: string;
+  netName?: string;
+  label: string;
+}
+
+export interface ContextPinOption {
+  id: string;
+  refDes: string;
+  number: string;
+  netName: string | null;
+}
+
 interface Props {
   x: number;
   y: number;
   component: ContextComponent;
+  pickedTarget?: ContextPickedTarget | null;
+  componentPins?: readonly ContextPinOption[];
   vaultModels: VaultModelMeta[];
   mappings: VaultMapping[];
   onClose: () => void;
@@ -32,7 +50,7 @@ interface Props {
   packagePolarityFlipped?: boolean;
   onFlipPolarity?: (scope: 'component' | 'package') => void;
   hasActiveWireMod?: boolean;
-  onReworkAction?: (action: 'start-wire' | 'end-wire' | 'remove-part' | 'deadbug') => void;
+  onReworkAction?: (action: 'start-wire' | 'end-wire' | 'remove-part' | 'deadbug', targetIdOverride?: string) => void;
 }
 
 const SCOPES: Array<{ id: VaultMappingScope; label: string }> = [
@@ -45,6 +63,12 @@ export function ComponentContextMenu(p: Props) {
   const [scope, setScope] = useState<VaultMappingScope>('package');
   const [showModels, setShowModels] = useState(false);
   const [stepMm, setStepMm] = useState(0.5);
+  const [reworkPinId, setReworkPinId] = useState<string>(() =>
+    isExactPadOrViaTarget(p.pickedTarget) ? (p.pickedTarget?.id ?? '') : '',
+  );
+  useEffect(() => {
+    setReworkPinId(isExactPadOrViaTarget(p.pickedTarget) ? (p.pickedTarget?.id ?? '') : '');
+  }, [p.pickedTarget?.id, p.pickedTarget?.kind, p.component.id]);
   const fileRef = useRef<HTMLInputElement>(null);
   const editsRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -275,32 +299,54 @@ export function ComponentContextMenu(p: Props) {
           <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
             Board Mod / Rework
           </div>
+          {isExactPadOrViaTarget(p.pickedTarget) && p.pickedTarget && (
+            <div className="px-3 pb-1 text-[10px] font-mono text-cyan-300 truncate" title={p.pickedTarget.label}>
+              Target: {p.pickedTarget.label}
+            </div>
+          )}
+          {p.componentPins && p.componentPins.length > 0 && (
+            <div className="px-3 pb-1">
+              <select
+                className="w-full rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+                value={reworkPinId}
+                onChange={(e) => setReworkPinId(e.target.value)}
+                aria-label="Select exact pad or signal for rework wire"
+              >
+                <option value="">Component center (pick exact pad…)</option>
+                {p.componentPins.map((pin) => (
+                  <option key={pin.id} value={pin.id}>
+                    {pin.refDes}.{pin.number}{pin.netName ? ` (${pin.netName})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             type="button"
             className={item}
-            onClick={() => { p.onReworkAction?.('start-wire'); p.onClose(); }}
+            onClick={() => { p.onReworkAction?.('start-wire', reworkPinId || undefined); p.onClose(); }}
           >
-            Start white wire here (A)
+            Start white wire {reworkPinId ? 'at pad' : 'here'} (A)
           </button>
           <button
             type="button"
             className={item}
             disabled={!p.hasActiveWireMod}
-            onClick={() => { p.onReworkAction?.('end-wire'); p.onClose(); }}
+            onClick={() => { p.onReworkAction?.('end-wire', reworkPinId || undefined); p.onClose(); }}
           >
-            End white wire here (B){!p.hasActiveWireMod ? ' (start A first)' : ''}
+            End white wire {reworkPinId ? 'at pad' : 'here'} (B){!p.hasActiveWireMod ? ' (start A first)' : ''}
           </button>
           <button
             type="button"
             className={item}
-            onClick={() => { p.onReworkAction?.('remove-part'); p.onClose(); }}
+            onClick={() => { p.onReworkAction?.('remove-part', p.component.id); p.onClose(); }}
           >
             Remove / lift {p.component.refDes} (DNP)
           </button>
           <button
             type="button"
             className={item}
-            onClick={() => { p.onReworkAction?.('deadbug'); p.onClose(); }}
+            onClick={() => { p.onReworkAction?.('deadbug', reworkPinId || undefined); p.onClose(); }}
           >
             Add deadbug / part mod here
           </button>

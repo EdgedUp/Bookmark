@@ -12,6 +12,48 @@ export type ReworkRouteStyle = 'orthogonal' | 'manhattan' | 'direct';
 export type ReworkSide = 'TOP' | 'BOT';
 export type ReworkMountMethod = 'inline-sleeve' | 'deadbug' | 'manhattan' | 'piggyback';
 export type ReworkPassiveCategory = 'resistor' | 'capacitor' | 'inductor' | 'ferrite' | 'diode' | 'fuse' | 'ic';
+export type ReworkTerminationMode =
+  | 'pad-with-lead'
+  | 'pad-lead-lifted'
+  | 'lifted-lead'
+  | 'lifted-lead-and-pad';
+
+export const TERMINATION_MODES: ReadonlyArray<{
+  id: ReworkTerminationMode;
+  label: string;
+  shortLabel: string;
+  ipcRef: string;
+  description: string;
+}> = [
+  {
+    id: 'pad-with-lead',
+    label: '1. Solder to termination on pad',
+    shortLabel: 'On pad',
+    ipcRef: 'IPC-7711/7721 2.2.1',
+    description: 'Standard lap/wrap solder joint directly to the component termination seated on its PCB pad.',
+  },
+  {
+    id: 'pad-lead-lifted',
+    label: '2. Lift lead → solder wire to pad',
+    shortLabel: 'Pad (lead lifted)',
+    ipcRef: 'IPC-7711/7721 2.2.1',
+    description: 'Lift the component lead off the pad (isolate tip) and solder the white wire directly to the vacated pad.',
+  },
+  {
+    id: 'lifted-lead',
+    label: '3a. Lift lead → solder wire to lead',
+    shortLabel: 'Lifted lead',
+    ipcRef: 'IPC-7711/7721 2.2.1',
+    description: 'Lift the lead off the pad, solder the wire to the lifted lead, and insulate the joint with heat-shrink/PTFE sleeve.',
+  },
+  {
+    id: 'lifted-lead-and-pad',
+    label: '3b. Lift lead → wire to lead + bridge pad',
+    shortLabel: 'Lead + pad bridge',
+    ipcRef: 'IPC-7711/7721 2.2.1',
+    description: 'Lift the lead, solder wire to the lifted lead with heat-shrink sleeve, and optionally solder/bridge to the pad underneath.',
+  },
+];
 
 export interface AerospaceWireSpec {
   id: string;
@@ -322,6 +364,10 @@ export interface ReworkMod {
   cutTraceRequired: boolean;
   status?: 'proposed' | 'approved' | 'installed' | 'inspected' | 'signed-off';
   liftHeightMm?: number;
+  fromTerminationMode?: ReworkTerminationMode;
+  toTerminationMode?: ReworkTerminationMode;
+  fromHeatshrink?: boolean;
+  toHeatshrink?: boolean;
   components: ReworkComponent[];
   notes: string;
   createdAt: string;
@@ -678,6 +724,46 @@ export function evaluateReworkCompliance(
     });
   }
 
+  // 7. Lifted-lead termination & heat-shrink insulation checks (IPC-7711/7721 2.2.1)
+  if (mod.kind !== 'remove-component') {
+    const ends: Array<[string, ReworkTerminationMode | undefined, boolean | undefined]> = [
+      ['End A', mod.fromTerminationMode, mod.fromHeatshrink],
+      ['End B', mod.toTerminationMode, mod.toHeatshrink],
+    ];
+    for (const [endLabel, mode, heatshrink] of ends) {
+      if (!mode || mode === 'pad-with-lead') continue;
+      if (mode === 'pad-lead-lifted') {
+        checks.push({
+          id: `term-lift-pad-${endLabel}`,
+          severity: 'warn',
+          standard: 'IPC-7711/7721 2.2.1',
+          title: `${endLabel}: isolate lifted lead from pad`,
+          detail: 'After soldering wire to the vacated pad, slip polyimide/PTFE tape under the lifted lead and stake to prevent shorts.',
+        });
+      } else if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
+        if (!heatshrink) {
+          checks.push({
+            id: `term-heatshrink-${endLabel}`,
+            severity: 'warn',
+            standard: 'IPC-7711/7721 2.2.1',
+            title: `${endLabel}: heat-shrink sleeve missing on lifted lead`,
+            detail: 'Slide dual-wall heat-shrink or PTFE tubing over the wire before soldering to the lifted lead, then recover & stake for strain relief.',
+          });
+        } else {
+          checks.push({
+            id: `term-lifted-ok-${endLabel}`,
+            severity: 'pass',
+            standard: 'IPC-7711/7721 2.2.1',
+            title: `${endLabel}: lifted lead insulated with heat-shrink`,
+            detail: mode === 'lifted-lead-and-pad'
+              ? 'Wire soldered to lifted lead (sleeved) with secondary solder/bridge down to the vacated pad underneath.'
+              : 'Wire soldered to lifted lead with heat-shrink/PTFE sleeve for isolation and strain relief.',
+          });
+        }
+      }
+    }
+  }
+
   const hasFail = checks.some((c) => c.severity === 'fail');
   const hasWarn = checks.some((c) => c.severity === 'warn');
   return {
@@ -733,7 +819,11 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
     if (mod.kind === 'remove-component') {
       lines.push(`- **Remove / Depopulate (DNP):** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\``);
     } else {
-      lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\``);
+      const termShort = (m?: ReworkTerminationMode, hs?: boolean) => {
+        const meta = TERMINATION_MODES.find((t) => t.id === (m ?? 'pad-with-lead')) ?? TERMINATION_MODES[0];
+        return `${meta.shortLabel}${hs && (m === 'lifted-lead' || m === 'lifted-lead-and-pad') ? ' + heat-shrink' : ''}`;
+      };
+      lines.push(`- **From:** \`${mod.fromTarget || `${mod.fromPt.xMm.toFixed(2)}, ${mod.fromPt.yMm.toFixed(2)} mm`}\` _(${termShort(mod.fromTerminationMode, mod.fromHeatshrink)})_ → **To:** \`${mod.toTarget || `${mod.toPt.xMm.toFixed(2)}, ${mod.toPt.yMm.toFixed(2)} mm`}\` _(${termShort(mod.toTerminationMode, mod.toHeatshrink)})_`);
     }
     if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
       lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
@@ -766,15 +856,21 @@ export function exportReworkCsv(mods: readonly ReworkMod[]): string {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = [
-    'Label', 'Kind', 'Side', 'Status', 'From', 'To', 'Wire Spec', 'Cut Length (mm)',
+    'Label', 'Kind', 'Side', 'Status', 'From', 'From Termination', 'To', 'To Termination', 'Wire Spec', 'Cut Length (mm)',
     'Min Bend Radius (mm)', 'Bond Points', 'Adhesive', 'Cut Trace', 'Components (RefDes:Value:MPN)', 'Notes',
   ];
   const rows = mods.map((m) => {
     const res = evaluateReworkCompliance(m);
     const hasWire = m.kind !== 'deadbug' && m.kind !== 'remove-component';
+    const termLabel = (tm?: ReworkTerminationMode, hs?: boolean) => {
+      if (m.kind === 'remove-component') return '';
+      const meta = TERMINATION_MODES.find((t) => t.id === (tm ?? 'pad-with-lead')) ?? TERMINATION_MODES[0];
+      return `${meta.shortLabel}${hs && (tm === 'lifted-lead' || tm === 'lifted-lead-and-pad') ? ' + heat-shrink' : ''}`;
+    };
     const comps = m.components.map((c) => `${c.refDes}:${c.value}:${c.partNumber || 'TBD'}`).join('; ');
     return [
-      m.label, m.kind, m.side, res.status, m.fromTarget, m.kind === 'remove-component' ? '' : m.toTarget,
+      m.label, m.kind, m.side, res.status, m.fromTarget, termLabel(m.fromTerminationMode, m.fromHeatshrink),
+      m.kind === 'remove-component' ? '' : m.toTarget, termLabel(m.toTerminationMode, m.toHeatshrink),
       hasWire ? res.wire.spec : '',
       hasWire ? res.route.totalWithSlackMm.toFixed(1) : '',
       hasWire ? res.wire.minBendRadiusMm.toFixed(1) : '',
@@ -795,6 +891,40 @@ export function isModPlaced(mod: ReworkMod): boolean {
     return Boolean(mod.fromTarget.trim());
   }
   return Boolean(mod.fromTarget.trim() && mod.toTarget.trim());
+}
+
+/**
+ * Returns true when a picked 3D element represents an exact pad/pin/via/hole
+ * (rather than a whole component body whose box center is the package center).
+ */
+export function isExactPadOrViaTarget(
+  target: { id: string; kind: string } | null | undefined,
+): boolean {
+  if (!target) return false;
+  return (
+    target.kind === 'pin' ||
+    target.kind === 'feature' ||
+    target.id.startsWith('pin/') ||
+    target.id.startsWith('via/') ||
+    target.id.startsWith('hole/')
+  );
+}
+
+/**
+ * Formats an internal target ID (e.g. `pin/U1.4`, `comp/R5`) into a concise,
+ * engineer-friendly label (e.g. `U1.4`, `R5`).
+ */
+export function formatReworkTarget(
+  targetId: string,
+  pins?: readonly { id: string; refDes: string; number: string; netName?: string | null }[],
+): string {
+  const trimmed = targetId.trim();
+  if (!trimmed) return '—';
+  if (pins) {
+    const match = pins.find((p) => p.id === trimmed || p.id.toLowerCase() === trimmed.toLowerCase());
+    if (match) return `${match.refDes}.${match.number}`;
+  }
+  return trimmed.replace(/^(pin|comp|via|hole)\//i, '');
 }
 
 export function createDefaultReworkMod(index = 1, kind: ReworkKind = 'white-wire'): ReworkMod {

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BookOpen, Cable, CheckCircle2, ClipboardCheck, CopyPlus,
+  AlertTriangle, ArrowLeftRight, BookOpen, Cable, CheckCircle2, ClipboardCheck, CopyPlus,
   Crosshair, Download, Eye, EyeOff, Layers, Plus, Redo2, Route, ShieldAlert,
   Sparkles, Trash2, Undo2, XCircle,
 } from 'lucide-react';
@@ -12,10 +12,12 @@ import {
   AEROSPACE_WIRES,
   COMMON_PASSIVE_VALUES,
   REWORK_PACKAGES,
+  TERMINATION_MODES,
   WIRE_COLORS,
   buildReworkRoute,
   createDefaultReworkMod,
   evaluateReworkCompliance,
+  formatReworkTarget,
   isModPlaced,
   type ReworkComponent,
   type ReworkKind,
@@ -25,6 +27,7 @@ import {
   type ReworkPoint2D,
   type ReworkRouteStyle,
   type ReworkSide,
+  type ReworkTerminationMode,
 } from './reworkData';
 import {
   REWORK_STATUSES,
@@ -228,17 +231,54 @@ export function ReworkPanel({
     if (activeModId === id) onSelectActiveMod(remaining[0]?.id ?? null);
   };
 
-  const handleSelectPinForEnd = (which: 'from' | 'to', pinId: string) => {
-    if (!pinId) return;
-    const box = geometryIndex?.getBox(pinId);
+  const handleSelectPinForEnd = (which: 'from' | 'to', rawInput: string) => {
+    const pinId = rawInput.trim();
+    if (!pinId) {
+      if (which === 'from') updateActive({ fromTarget: '' });
+      else updateActive({ toTarget: '' });
+      return;
+    }
+    const lower = pinId.toLowerCase();
+    const matchedPin = pins.find(
+      (p) =>
+        p.id.toLowerCase() === lower ||
+        `${p.refDes}.${p.number}`.toLowerCase() === lower,
+    );
+    const resolvedId = matchedPin?.id ?? pinId;
+    const box = geometryIndex?.getBox(resolvedId);
     const pt = box
       ? { xMm: Number((box.center[0] * 1000).toFixed(2)), yMm: Number((-box.center[2] * 1000).toFixed(2)) }
       : undefined;
+    const ownerCompId = matchedPin?.componentId ?? resolvedId;
+    const ownerRow = bomRows.find((r) => r.id === ownerCompId || r.refDes.toLowerCase() === ownerCompId.toLowerCase());
+    const detectedSide: ReworkSide | undefined =
+      which === 'from' && ownerRow?.side
+        ? ownerRow.side.toUpperCase().includes('BOT') ? 'BOT' : 'TOP'
+        : undefined;
     if (which === 'from') {
-      updateActive({ fromTarget: pinId, ...(pt ? { fromPt: pt } : {}) });
+      updateActive({
+        fromTarget: resolvedId,
+        ...(pt ? { fromPt: pt } : {}),
+        ...(detectedSide ? { side: detectedSide } : {}),
+      });
     } else {
-      updateActive({ toTarget: pinId, ...(pt ? { toPt: pt } : {}) });
+      updateActive({ toTarget: resolvedId, ...(pt ? { toPt: pt } : {}) });
     }
+  };
+
+  const handleSwapEnds = () => {
+    if (!activeMod || activeMod.kind === 'remove-component') return;
+    updateActive({
+      fromTarget: activeMod.toTarget,
+      fromPt: activeMod.toPt,
+      fromTerminationMode: activeMod.toTerminationMode,
+      fromHeatshrink: activeMod.toHeatshrink,
+      toTarget: activeMod.fromTarget,
+      toPt: activeMod.fromPt,
+      toTerminationMode: activeMod.fromTerminationMode,
+      toHeatshrink: activeMod.fromHeatshrink,
+    });
+    onToast?.(`Swapped Start (A) ↔ End (B) on ${activeMod.label}`);
   };
 
   const handleGenerateBusMods = () => {
@@ -416,6 +456,11 @@ export function ReworkPanel({
                   {mods.map((m) => {
                     const res = evaluateReworkCompliance(m);
                     const isActive = activeMod?.id === m.id;
+                    const summary = m.kind === 'remove-component'
+                      ? `DNP ${formatReworkTarget(m.fromTarget, pins)}`
+                      : m.kind === 'deadbug'
+                        ? `@ ${formatReworkTarget(m.fromTarget, pins)}`
+                        : `${formatReworkTarget(m.fromTarget, pins)} → ${formatReworkTarget(m.toTarget, pins)}`;
                     return (
                       <div key={m.id} className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${isActive ? 'border-cyan-500/70 bg-cyan-950/40' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/70'}`}>
                         <button type="button" onClick={() => onSelectActiveMod(m.id)} className="min-w-0 flex-1 text-left">
@@ -427,7 +472,11 @@ export function ReworkPanel({
                               {m.kind === 'remove-component' ? 'DNP' : `${res.route.totalWithSlackMm.toFixed(1)}mm`}
                             </span>
                           </div>
+                          <div className="truncate font-mono text-[9px] text-slate-400 pl-4">{summary}</div>
                         </button>
+                        {onFocusElement && m.fromTarget && (
+                          <button type="button" onClick={() => onFocusElement(m.fromTarget)} title="Focus in 3D" className="p-0.5 text-slate-400 hover:text-cyan-200"><Crosshair className="h-3 w-3" /></button>
+                        )}
                         <button type="button" onClick={() => handleDuplicateMod(m)} title="Duplicate mod" className="p-0.5 text-slate-400 hover:text-cyan-200"><CopyPlus className="h-3 w-3" /></button>
                         <button type="button" onClick={() => commitMods(mods.map((x) => (x.id === m.id ? { ...x, visible: !x.visible } : x)))} title={m.visible ? 'Hide' : 'Show'} className="p-0.5 text-slate-400 hover:text-slate-200">
                           {m.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
@@ -510,6 +559,18 @@ export function ReworkPanel({
                   {/* Start / End Pads with Exact Pin Picker */}
                   <datalist id="rework-pin-options">{pinOptions.map((id) => <option key={id} value={id} />)}</datalist>
                   <div className="space-y-1.5">
+                    {activeMod.kind !== 'remove-component' && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleSwapEnds}
+                          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-slate-700 hover:text-cyan-200"
+                          title="Swap Start (A) and End (B) targets, coordinates, and termination modes"
+                        >
+                          <ArrowLeftRight className="h-2.5 w-2.5" /> Swap A ↔ B
+                        </button>
+                      </div>
+                    )}
                     {([
                       ['from', activeMod.kind === 'remove-component' ? 'Target Part (DNP)' : 'Start Pad (A)', activeMod.fromTarget, activeMod.fromPt, fromNetName],
                       ...(activeMod.kind === 'remove-component' ? [] : [['to', 'End Pad (B)', activeMod.toTarget, activeMod.toPt, toNetName] as const]),
@@ -542,8 +603,8 @@ export function ReworkPanel({
                               )}
                             </div>
                           </div>
-                          <input className={inputCls} list="rework-pin-options" placeholder="e.g. pin/U1.3 or comp/R5" value={target}
-                            onChange={(e) => which === 'from' ? updateActive({ fromTarget: e.target.value }) : updateActive({ toTarget: e.target.value })} />
+                          <input className={inputCls} list="rework-pin-options" placeholder="e.g. pin/U1.3 or U1.3" value={target}
+                            onChange={(e) => handleSelectPinForEnd(which, e.target.value)} />
                           {compPins.length > 0 && activeMod.kind !== 'remove-component' && (
                             <select
                               className="w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-cyan-200"
@@ -565,6 +626,60 @@ export function ReworkPanel({
                             <input type="number" step="0.5" className={`${inputCls} font-mono text-[10px]`} value={pt.yMm}
                               onChange={(e) => { const yMm = Number(e.target.value) || 0; which === 'from' ? updateActive({ fromPt: { ...pt, yMm } }) : updateActive({ toPt: { ...pt, yMm } }); }} />
                           </div>
+                          {activeMod.kind !== 'remove-component' && (() => {
+                            const termMode: ReworkTerminationMode = (which === 'from' ? activeMod.fromTerminationMode : activeMod.toTerminationMode) ?? 'pad-with-lead';
+                            const heatshrink = Boolean(which === 'from' ? activeMod.fromHeatshrink : activeMod.toHeatshrink);
+                            const isCompCenter = compPins.length > 0 && !compPins.some((cp) => cp.id === target);
+                            return (
+                              <div className="space-y-1 pt-0.5 border-t border-slate-800/70">
+                                {isCompCenter && (
+                                  <div className="text-[9px] text-amber-300/90">
+                                    ⚠ Currently anchored at package center — select an exact pin above for true pad/signal placement.
+                                  </div>
+                                )}
+                                <label className="block space-y-0.5">
+                                  <span className="text-[9px] uppercase text-slate-400">Termination / Lift Lead</span>
+                                  <select
+                                    className="w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-100"
+                                    value={termMode}
+                                    onChange={(e) => {
+                                      const next = e.target.value as ReworkTerminationMode;
+                                      const autoHs = next === 'lifted-lead' || next === 'lifted-lead-and-pad';
+                                      if (which === 'from') {
+                                        updateActive({
+                                          fromTerminationMode: next,
+                                          ...(autoHs && activeMod.fromHeatshrink === undefined ? { fromHeatshrink: true } : {}),
+                                        });
+                                      } else {
+                                        updateActive({
+                                          toTerminationMode: next,
+                                          ...(autoHs && activeMod.toHeatshrink === undefined ? { toHeatshrink: true } : {}),
+                                        });
+                                      }
+                                    }}
+                                    aria-label={`Termination mode for ${label}`}
+                                  >
+                                    {TERMINATION_MODES.map((tm) => (
+                                      <option key={tm.id} value={tm.id} title={tm.description}>{tm.label}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                {(termMode === 'lifted-lead' || termMode === 'lifted-lead-and-pad') && (
+                                  <label className="flex items-center gap-1.5 text-[10px] text-amber-200 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      className="accent-amber-500"
+                                      checked={heatshrink}
+                                      onChange={(e) => which === 'from'
+                                        ? updateActive({ fromHeatshrink: e.target.checked })
+                                        : updateActive({ toHeatshrink: e.target.checked })}
+                                    />
+                                    <span>Heat-shrink / PTFE sleeve on lifted lead joint</span>
+                                  </label>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
@@ -581,7 +696,7 @@ export function ReworkPanel({
                       <span className={obstacleHits.length > 0 ? 'text-rose-300' : 'text-emerald-300'}>
                         {obstacleHits.length > 0 ? `⚠ Crosses ${obstacleHits.length} obstacle(s)` : '✓ Clears indexed holes & parts'}
                       </span>
-                      <button type="button" onClick={handleAutoRoute} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
+                      <button type="button" onClick={handleAutoRoute} disabled={!isModPlaced(activeMod)} className={btnCls}><Route className="h-3 w-3" /> Auto-Route</button>
                     </div>
                   )}
 

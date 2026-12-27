@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
-import type { ContextComponent } from '../plugins/models/ComponentContextMenu';
+import type { ContextComponent, ContextPickedTarget } from '../plugins/models/ComponentContextMenu';
 import { useViewerStore } from '../state/viewerStore';
 import {
   attachCameraNavigation,
@@ -8,15 +8,23 @@ import {
   type CameraPose,
 } from '../core/cameraNavigation';
 
+export interface ContextMenuPayload {
+  x: number;
+  y: number;
+  component: ContextComponent;
+  pickedTarget?: ContextPickedTarget | null;
+}
+
 export interface UseViewportNavigationOptions {
   viewportRef: RefObject<HTMLElement | null>;
   viewerRef: RefObject<BoardViewerElement | null>;
-  onContextMenu: (menu: { x: number; y: number; component: ContextComponent } | null) => void;
+  onContextMenu: (menu: ContextMenuPayload | null) => void;
 }
 
 /**
  * Attaches mouse/trackpad camera navigation and right-click context picking
- * to the 3D viewport container element.
+ * to the 3D viewport container element. Preserves exact pin/pad/via targets
+ * so rework white-wires anchor to the real pad instead of component center.
  */
 export function useViewportNavigation({
   viewportRef,
@@ -72,25 +80,47 @@ export function useViewportNavigation({
         firePick(clientX, clientY, pointerId, pointerType);
         const store = useViewerStore.getState();
         const info = store.selection;
+        if (!info) {
+          onContextMenu(null);
+          return;
+        }
         const compId =
-          info?.kind === 'component'
+          info.kind === 'component'
             ? info.id
-            : typeof info?.properties?.component === 'string'
+            : typeof info.properties?.component === 'string'
               ? info.properties.component
               : null;
-        const row = store.bomRows.find((r) => r.id === compId || r.refDes === compId || r.refDes === info?.id);
-        if (!row && !compId) {
+        const row = store.bomRows.find((r) => r.id === compId || r.refDes === compId || r.refDes === info.id);
+        const pinSummary = info.kind === 'pin' ? store.pins.find((p) => p.id === info.id) : undefined;
+        const isDirectPadOrVia =
+          info.kind === 'pin' ||
+          info.kind === 'feature' ||
+          info.id.startsWith('via/') ||
+          info.id.startsWith('hole/');
+
+        const pickedTarget: ContextPickedTarget = {
+          id: info.id,
+          kind: info.kind,
+          pinNumber: pinSummary?.number ?? (typeof info.properties?.number === 'string' ? info.properties.number : undefined),
+          netName: pinSummary?.netName ?? (typeof info.properties?.net === 'string' ? info.properties.net : undefined),
+          label: pinSummary
+            ? `${pinSummary.refDes}.${pinSummary.number}${pinSummary.netName ? ` (${pinSummary.netName})` : ''}`
+            : info.id,
+        };
+
+        if (!row && !compId && !isDirectPadOrVia) {
           onContextMenu(null);
           return;
         }
         onContextMenu({
           x: clientX,
           y: clientY,
+          pickedTarget,
           component: {
-            id: row?.id ?? compId ?? '',
-            refDes: row?.refDes ?? compId ?? '',
-            partNumber: row?.partNumber ?? String(info?.properties?.part ?? ''),
-            packageName: row?.packageName ?? String(info?.properties?.package ?? ''),
+            id: row?.id ?? compId ?? info.id,
+            refDes: row?.refDes ?? pinSummary?.refDes ?? compId ?? info.id,
+            partNumber: row?.partNumber ?? String(info.properties?.part ?? ''),
+            packageName: row?.packageName ?? String(info.properties?.package ?? ''),
           },
         });
       },

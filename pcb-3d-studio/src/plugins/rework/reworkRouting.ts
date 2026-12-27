@@ -8,12 +8,14 @@
 import {
   ADHESIVE_SPECS,
   AEROSPACE_WIRES,
+  TERMINATION_MODES,
   buildReworkRoute,
   evaluateReworkCompliance,
   isModPlaced,
   type AerospaceWireSpec,
   type ReworkMod,
   type ReworkPoint2D,
+  type ReworkTerminationMode,
 } from './reworkData';
 
 /* --------------------------------------------------- lifecycle & checklist */
@@ -91,12 +93,42 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
       instruction: `Cut ${evalRes.wire.spec} wire to ${evalRes.route.totalWithSlackMm.toFixed(1)} mm (includes ${mod.slackPct}% slack). Strip ends neatly with zero nicked strands and pre-tin.`,
       standard: 'IPC-7711/7721 2.2.1',
     });
-    steps.push({
-      num: n++,
-      phase: 'Terminate',
-      instruction: `Solder wire to ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'} with proper fillet wetting and stress-relief loop.`,
-      standard: 'IPC-A-610 Class 3',
-    });
+    const describeEndTerm = (label: string, target: string, mode?: ReworkTerminationMode, hs?: boolean) => {
+      if (!mode || mode === 'pad-with-lead') {
+        return `At ${label} (${target}): solder wire directly to termination on pad with proper fillet wetting.`;
+      }
+      if (mode === 'pad-lead-lifted') {
+        return `At ${label} (${target}): wick solder, gently lift component lead ~30–45° off pad (no heel fracture), isolate tip with polyimide/PTFE tape, and solder wire to vacated pad.`;
+      }
+      if (mode === 'lifted-lead') {
+        return `At ${label} (${target}): wick solder, lift lead ~30–45° off pad, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire to lifted lead${hs ? ', recover heat-shrink over joint' : ''}, and verify clearance from pad.`;
+      }
+      return `At ${label} (${target}): lift lead ~30–45°, ${hs ? 'pre-slide heat-shrink/PTFE sleeve onto wire, ' : ''}solder wire to lifted lead${hs ? ', recover sleeve' : ''}, and bridge/solder secondary tail down to the pad underneath as specified.`;
+    };
+    const anyLifted =
+      (mod.fromTerminationMode && mod.fromTerminationMode !== 'pad-with-lead') ||
+      (mod.toTerminationMode && mod.toTerminationMode !== 'pad-with-lead');
+    if (anyLifted) {
+      steps.push({
+        num: n++,
+        phase: 'Lift & Terminate (A)',
+        instruction: describeEndTerm('Start A', mod.fromTarget || 'Start A', mod.fromTerminationMode, mod.fromHeatshrink),
+        standard: 'IPC-7711/7721 2.2.1',
+      });
+      steps.push({
+        num: n++,
+        phase: 'Lift & Terminate (B)',
+        instruction: describeEndTerm('End B', mod.toTarget || 'End B', mod.toTerminationMode, mod.toHeatshrink),
+        standard: 'IPC-7711/7721 2.2.1',
+      });
+    } else {
+      steps.push({
+        num: n++,
+        phase: 'Terminate',
+        instruction: `Solder wire to ${mod.fromTarget || 'Start A'} and ${mod.toTarget || 'End B'} with proper fillet wetting and stress-relief loop.`,
+        standard: 'IPC-A-610 Class 3',
+      });
+    }
     steps.push({
       num: n++,
       phase: 'Route & Form',
@@ -591,7 +623,13 @@ export function exportReworkHtml(
       .join('');
     const detailLine = m.kind === 'remove-component'
       ? `<p><strong>Remove / Depopulate (DNP):</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code></p>`
-      : `<p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code></p>` +
+      : (() => {
+          const termTag = (tm?: ReworkTerminationMode, hs?: boolean) => {
+            const meta = TERMINATION_MODES.find((t) => t.id === (tm ?? 'pad-with-lead')) ?? TERMINATION_MODES[0];
+            return `${meta.shortLabel}${hs && (tm === 'lifted-lead' || tm === 'lifted-lead-and-pad') ? ' + HS' : ''}`;
+          };
+          return `<p><strong>From:</strong> <code>${escXml(m.fromTarget || `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`)}</code> <em>(${escXml(termTag(m.fromTerminationMode, m.fromHeatshrink))})</em> &rarr; <strong>To:</strong> <code>${escXml(m.toTarget || `${m.toPt.xMm}, ${m.toPt.yMm} mm`)}</code> <em>(${escXml(termTag(m.toTerminationMode, m.toHeatshrink))})</em></p>`;
+        })() +
         (m.kind !== 'deadbug'
           ? `<p><strong>Wire:</strong> ${escXml(res.wire.spec)} · <strong>Cut length (incl. ${m.slackPct}% slack):</strong> ${res.route.totalWithSlackMm.toFixed(1)} mm · <strong>Min bend radius:</strong> &ge; ${res.wire.minBendRadiusMm.toFixed(1)} mm · <strong>Bond points:</strong> ${res.route.bondPoints.length}</p>`
           : '');
