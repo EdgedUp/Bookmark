@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { Copy, Download, Magnet, Pin, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
 import type { GeometryBox, GeometryIndex } from '../../core/geometryIndex';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
@@ -363,9 +363,14 @@ export function MeasurePanel({
                     const note = pinnedIds[m.id] ? ` [${pinnedIds[m.id]}]` : '';
                     return `- ${m.label}: ${formatDistance(m.euclideanMm, unit)} (XY clr ${formatDistance(m.clearanceXyMm, unit)})${note}`;
                   });
-                  navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
-                  setCopiedMsg(true);
-                  window.setTimeout(() => setCopiedMsg(false), 1600);
+                  void copyToClipboard(lines.join('\n')).then(
+                    (ok) => {
+                      if (!ok) return;
+                      setCopiedMsg(true);
+                      window.setTimeout(() => setCopiedMsg(false), 1600);
+                    },
+                    () => {},
+                  );
                 }}
                 className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
               >

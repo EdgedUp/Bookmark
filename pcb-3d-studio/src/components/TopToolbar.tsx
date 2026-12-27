@@ -41,6 +41,9 @@ export interface TopToolbarProps {
   warningTotalOccurrences: number;
   exceptionCount: number;
   onOpenWarnings: () => void;
+  redactionEnabled?: boolean;
+  redactionClassification?: string;
+  onSetRedactionPolicy?: (enabled: boolean, classification?: string) => void;
 }
 
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
@@ -77,6 +80,9 @@ export function TopToolbar({
   warningTotalOccurrences,
   exceptionCount,
   onOpenWarnings,
+  redactionEnabled = false,
+  redactionClassification = 'Internal',
+  onSetRedactionPolicy,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -276,6 +282,35 @@ export function TopToolbar({
               role="menu"
               className="absolute right-0 top-full z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-xs shadow-2xl"
             >
+              {onSetRedactionPolicy && (
+                <div className="mx-2 mb-1.5 rounded-lg border border-slate-700/80 bg-slate-800/60 px-2.5 py-2">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] font-medium text-slate-200">
+                    <span>Global Redaction</span>
+                    <input
+                      id="globalRedactionToggle"
+                      type="checkbox"
+                      checked={redactionEnabled}
+                      onChange={(e) => onSetRedactionPolicy(e.target.checked, redactionClassification)}
+                      className="h-3.5 w-3.5 accent-amber-400"
+                    />
+                  </label>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-400">Marking</span>
+                    <select
+                      id="globalRedactionClassification"
+                      aria-label="Global export classification"
+                      value={redactionClassification}
+                      onChange={(e) => onSetRedactionPolicy(redactionEnabled, e.target.value)}
+                      className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+                    >
+                      <option value="Internal">Internal</option>
+                      <option value="CUI">CUI</option>
+                      <option value="RESTRICTED">RESTRICTED</option>
+                      <option value="ITAR">ITAR</option>
+                    </select>
+                  </div>
+                </div>
+              )}
               {EXPORT_ITEMS.map((item, i) => {
                 const showHeader = i === 0 || EXPORT_ITEMS[i - 1].group !== item.group;
                 const isLastVisual = item.group === 'Visual' && EXPORT_ITEMS[i + 1]?.group !== 'Visual';

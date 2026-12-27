@@ -1633,6 +1633,9 @@ export default function App() {
         }
         exceptionCount={state.conversionDiagnostics?.exceptionCount ?? (state.lastException ? 1 : 0)}
         onOpenWarnings={() => state.setWarningsPanelOpen(true)}
+        redactionEnabled={state.redactionEnabled}
+        redactionClassification={state.redactionClassification}
+        onSetRedactionPolicy={state.setRedactionPolicy}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -1985,9 +1988,9 @@ export default function App() {
                   showToast(`Auto-centered ${comp.refDes}: offset [${off.x.toFixed(2)}, 0.00, ${(-off.y).toFixed(2)}] mm, scale ${scale.toFixed(3)}.${faults.length ? ' Faults: ' + faults.join('; ') + '.' : ' No placement faults detected.'}`);
                 }}
                 onCopy={(text, label) => {
-                  void navigator.clipboard?.writeText(text).then(
-                    () => showToast(`${label} copied: ${text}`),
-                    () => showToast(text),
+                  void copyToClipboard(text).then(
+                    (ok) => showToast(ok ? `${label} copied` : 'Clipboard unavailable'),
+                    (err: unknown) => showToast(err instanceof Error ? err.message : 'Copy blocked by redaction policy'),
                   );
                 }}
                 onChooseSource={(source) => {

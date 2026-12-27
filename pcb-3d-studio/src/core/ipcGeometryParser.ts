@@ -41,6 +41,9 @@ export interface IpcPadFeature {
   widthMm: number;
   heightMm: number;
   diameterMm: number;
+  rotationDeg?: number;
+  fromLayer?: string;
+  toLayer?: string;
   componentRef?: string;
   pin?: string;
   padUsage?: string;
@@ -416,6 +419,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
       void rot;
       const targetLayer = padLayerRef || activeLayerFeature || '';
       const net = inPadStackNet !== null ? inPadStackNet : activeSetNet;
+      const span = targetLayer ? drillLayerSpans.get(targetLayer) : undefined;
       const entry: IpcPadFeature = {
         layerName: targetLayer,
         net,
@@ -424,6 +428,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         widthMm: baseW,
         heightMm: baseH,
         diameterMm: dia,
+        ...(padRotDeg ? { rotationDeg: padRotDeg } : {}),
+        ...(span ? { fromLayer: span.fromLayer, toLayer: span.toLayer } : {}),
         ...(padCompRef ? { componentRef: padCompRef } : {}),
         ...(padPin ? { pin: padPin } : {}),
         ...(activeSetPadUsage ? { padUsage: activeSetPadUsage } : {}),

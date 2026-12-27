@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
@@ -213,5 +215,28 @@ describe('audit hardening — redaction, store undo, signals, routing, corpus', 
       expect(writeBoardStorageJson(ns, 'default', { who: 'bad' }, storage).ok).toBe(false);
     }
     expect(isValidBoardKey('no-board')).toBe(false);
+  });
+
+  it('routes every navigator.clipboard.writeText call solely through exportPipeline.ts and wires setRedactionPolicy to UI', () => {
+    const srcRoot = resolve(__dirname, '..');
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__' && entry.name !== 'node_modules') walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          const text = readFileSync(full, 'utf8');
+          if (/clipboard\??\.writeText/.test(text)) hits.push(full.replace(srcRoot + '/', ''));
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(hits).toEqual(['utils/exportPipeline.ts']);
+
+    const appText = readFileSync(resolve(srcRoot, 'App.tsx'), 'utf8');
+    const toolbarText = readFileSync(resolve(srcRoot, 'components/TopToolbar.tsx'), 'utf8');
+    expect(appText).toContain('onSetRedactionPolicy={state.setRedactionPolicy}');
+    expect(toolbarText).toContain('id="globalRedactionToggle"');
   });
 });

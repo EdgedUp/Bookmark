@@ -7,6 +7,7 @@ import {
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
+  resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
   type ConnectivityInput,
@@ -740,6 +741,130 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
       ],
     });
     expect(islandsOf(geom, 'DIAG')).toBe(1);
+  });
+
+  it('resolveSpanLayers supports 3 vendor drill-layer naming styles without bridging outside span', () => {
+    const stack = Array.from({ length: 8 }, (_, i) => `SIG_${i + 1}`);
+    // Style 1: top_pads_1 / bot_pads_8 (Cadence/Xpedition style)
+    const full = resolveSpanLayers('top_pads_1', 'bot_pads_8', stack);
+    expect(full.status).toBe('inferred-vendor');
+    expect(full.layers).toEqual(stack);
+    // Style 2: d_1_4 (combined drill layer range)
+    const blind = resolveSpanLayers('d_1_4', 'd_1_4', stack);
+    expect(blind.status).toBe('inferred-vendor');
+    expect(blind.layers).toEqual(['SIG_1', 'SIG_2', 'SIG_3', 'SIG_4']);
+    // Style 3: drill_2-5 / L2_L5 (hyphenated / L-prefixed buried via)
+    const buried = resolveSpanLayers('drill_2-5', undefined, stack);
+    expect(buried.status).toBe('inferred-vendor');
+    expect(buried.layers).toEqual(['SIG_2', 'SIG_3', 'SIG_4', 'SIG_5']);
+    // Unknown span: conservative non-bridging
+    const unk = resolveSpanLayers('MYSTERY_DRILL', 'OTHER_THING', stack);
+    expect(unk.status).toBe('unknown');
+    expect(unk.layers).toEqual([]);
+  });
+
+  it('emits unknown-via-span diagnostic and conservatively refuses to bridge layers', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'U', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'U', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      holes: [
+        { name: 'MYSTERY_HOLE', net: 'U', x: 5, y: 0, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA', fromLayer: 'UNK_A', toLayer: 'UNK_B' },
+      ],
+    });
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
+    expect(g.nets.find((n) => n.name === 'U')?.physicalIslands).toBe(3); // L1 trace, L4 trace, unbridged unknown-span via
+    expect(g.checks.some((c) => c.id === 'check/unknown-via-span')).toBe(true);
+  });
+
+  it('wide traces touching across a 1.0mm cell boundary connect (1 island)', () => {
+    const geom = mkGeom({
+      traces: [
+        // Cell boundary at y = 1.0; width 0.8 => halfW = 0.4 each, center gap = 0.78 <= 0.815
+        { layerName: 'L1', net: 'WIDE', x1: 0, y1: 0.61, x2: 5, y2: 0.61, widthMm: 0.8, lengthMm: 5 },
+        { layerName: 'L1', net: 'WIDE', x1: 0, y1: 1.39, x2: 5, y2: 1.39, widthMm: 0.8, lengthMm: 5 },
+      ],
+    });
+    expect(islandsOf(geom, 'WIDE')).toBe(1);
+  });
+
+  it('large pad overlapping a pour edge across a 4.0mm cell boundary connects (1 island)', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'PWR', points: [{ x: 4.2, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 8 }, { x: 4.2, y: 8 }] },
+      ],
+      pads: [
+        // Center at x=3.6 (cell 0), radius=1.0 reaches x=4.6 (cell 1, inside pour)
+        { layerName: 'L1', net: 'PWR', x: 3.6, y: 4, widthMm: 2.0, heightMm: 2.0, diameterMm: 2.0 },
+      ],
+    });
+    expect(islandsOf(geom, 'PWR')).toBe(1);
+  });
+
+  it('other-net and empty-net anti-pad cutouts isolate pad inside cutout (2 islands)', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] },
+        // Empty-net cutout (anti-pad) punched out of GND plane
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 8, y: 8 }, { x: 12, y: 8 }, { x: 12, y: 12 }, { x: 8, y: 12 }] },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'GND', x: 10, y: 10, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(geom, 'GND')).toBe(2);
+  });
+
+  it('large pad overlapping cutout edge into solid copper connects (1 island)', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 9.5, y: 9.5 }, { x: 10.5, y: 9.5 }, { x: 10.5, y: 10.5 }, { x: 9.5, y: 10.5 }] },
+      ],
+      pads: [
+        // Radius 1.0 reaches outside the 0.5mm-half-width cutout into solid GND copper
+        { layerName: 'L1', net: 'GND', x: 10, y: 10, widthMm: 2.0, heightMm: 2.0, diameterMm: 2.0 },
+      ],
+    });
+    expect(islandsOf(geom, 'GND')).toBe(1);
+  });
+
+  it('crossing polygons with no vertices inside each other union into 1 island', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'CROSS', points: [{ x: 4, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 10 }, { x: 4, y: 10 }] },
+        { layerName: 'L1', net: 'CROSS', points: [{ x: 0, y: 4 }, { x: 10, y: 4 }, { x: 10, y: 6 }, { x: 0, y: 6 }] },
+      ],
+    });
+    expect(islandsOf(geom, 'CROSS')).toBe(1);
+  });
+
+  it('long rotated rectangular pad does not falsely connect sideways (2 islands)', () => {
+    const geom = mkGeom({
+      pads: [
+        // 4.0 x 0.4 mm horizontal pad centered at (5, 5): extends x=[3..7], y=[4.8..5.2]
+        { layerName: 'L1', net: 'RECT', x: 5, y: 5, widthMm: 4.0, heightMm: 0.4, diameterMm: 4.0, rotationDeg: 0 },
+        // Small pad at (5, 6.2): gap is 0.8 mm sideways (would FALSELY connect under max-dim circle radius 2.0)
+        { layerName: 'L1', net: 'RECT', x: 5, y: 6.2, widthMm: 0.4, heightMm: 0.4, diameterMm: 0.4 },
+      ],
+    });
+    expect(islandsOf(geom, 'RECT')).toBe(2);
+  });
+
+  it('arc trace emits arc-chord-approximation diagnostic and connects endpoints (1 island)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'ARC', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 12, isArc: true, centerX: 5, centerY: -2, clockwise: true },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'ARC', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 },
+        { layerName: 'L1', net: 'ARC', x: 10, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 },
+      ],
+    });
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
+    expect(g.nets.find((n) => n.name === 'ARC')?.physicalIslands).toBe(1);
+    expect(g.checks.some((c) => c.id === 'check/arc-chord-approximation')).toBe(true);
   });
 });
 

@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3446 lines)
+### pcb-3d-studio/src/App.tsx (3449 lines)
 - L210:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -408,8 +408,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L44:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (414 lines)
-- L58:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (449 lines)
+- L61:TopToolbar
 ### pcb-3d-studio/src/components/ViewportDock.tsx (349 lines)
 - L54:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
@@ -450,8 +450,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (465 lines)
 - L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1039 lines)
-- L193:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1045 lines)
+- L196:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (240 lines)
 - L134:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1011 lines)
@@ -515,10 +515,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2189 lines)
-- L240:parseIpcConnectivityXml, L375:classifyNetName, L396:inferComponentKind, L922:buildConnectivity, L1274:articulationPoints, L1450:findShortCandidates, L1504:groundReturnDistances
-- L1760:buildPowerTreeFromRail, L1958:buildAllPowerTrees, L2025:filterNets, L2048:neighborhood, L2091:commonNets, L2103:netsOnLayer, L2107:allLayers
-- L2114:layoutNeighborhood, L2182:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2551 lines)
+- L240:parseIpcConnectivityXml, L375:classifyNetName, L396:inferComponentKind, L505:resolveSpanLayers, L1259:buildConnectivity, L1636:articulationPoints, L1812:findShortCandidates
+- L1866:groundReturnDistances, L2122:buildPowerTreeFromRail, L2320:buildAllPowerTrees, L2387:filterNets, L2410:neighborhood, L2453:commonNets, L2465:netsOnLayer
+- L2469:allLayers, L2476:layoutNeighborhood, L2544:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -560,7 +560,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:checkAnnularRings, L51:evaluatePointPourClearance
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
-### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (510 lines)
+### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (515 lines)
 - L55:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
@@ -956,14 +956,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
-### pcb-3d-studio/src/__tests__/auditHardening.test.ts (218 lines, 7 cases)
-- L18: audit hardening — redaction, store undo, signals, routing, corpus
-- L19: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…
-- L94: stores redaction policy and clears session-scoped BOM/annotation undo on boar…
-- L111: labels signal CSV export headers as upper bounds and includes source
-- L143: routes through-board rework legs independently on their own board sides
-- L171: preserves self-consistent >25mm thick stackup without crushing to 1.6mm
-- L199: isolates same-name boards strictly by SHA-256 across namespaces
+### pcb-3d-studio/src/__tests__/auditHardening.test.ts (243 lines, 8 cases)
+- L20: audit hardening — redaction, store undo, signals, routing, corpus
+- L21: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…
+- L96: stores redaction policy and clears session-scoped BOM/annotation undo on boar…
+- L113: labels signal CSV export headers as upper bounds and includes source
+- L145: routes through-board rework legs independently on their own board sides
+- L173: preserves self-consistent >25mm thick stackup without crushing to 1.6mm
+- L201: isolates same-name boards strictly by SHA-256 across namespaces
+- L220: routes every navigator.clipboard.writeText call solely through exportPipeline…
 ### pcb-3d-studio/src/__tests__/batch1BoardIdentity.test.ts (188 lines, 8 cases)
 - L54: Batch 1 — Board identity live in viewerStore
 - L55: validates branded BoardKey strictly as 64-hex SHA-256 only
@@ -1057,43 +1058,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (746 lines, 46 cases)
-- L88: classification
-- L89: classifies rails, clock, reset, control, test, NC with evidence
-- L103: infers component kinds from refdes/part
-- L113: graph build + analytics
-- L114: builds bipartite graph with fanout, hubs, islands, stubs
-- L133: detects diff pairs, buses, testpoint coverage, connector maps
-- L154: flags critical nets / articulation components in a chain
-- L167: articulationPoints handles a ring (none) and a star (center)
-- L174: detects duplicate pin refs and pins on multiple nets
-- L186: memoizes by input identity
-- L191: handles empty input
-- L199: geometry / physical connectivity
-- L200: aggregates layers, length, vias, pads and pin positions
-- L217: flags physical islands as open candidates (likely, not proven)
-- L227: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L280: finds same-layer short candidates but not cross-layer crossings
-- L293: derives pins from geometry netPins without inventing others
-- L303: IPC-2581 XML parsing
-- L321: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L332: builds graph from XML alone and flags missing/unknown PinRefs
-- L343: pathfinding
-- L344: pin-to-pin on same net is proven membership only
-- L352: component-to-component traverses nets and labels internal hops
-- L361: reports no path across islands and unresolvable endpoints
-- L369: avoidPowerGround prefers signal routes; alternates differ
-- L383: physical summary includes layers/vias/copper/manhattan
-- L396: queries
-- L397: filters by class/fanout/layer/kind/warnings
-- L409: neighborhood, common nets, layout are deterministic
-- L428: exports + redaction
-- L429: serializes JSON/graph/netlist/pin-net/markdown
-- L447: redaction removes net names, refdes, parts and board name consistently
-- L464: benchmark: synthetic 5000-part / 2000-net board
-- L465: builds + analyses + paths within a generous bound
-- L493: power-tree and rail path mode
-- (+11 more)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (871 lines, 55 cases)
+- L89: classification
+- L90: classifies rails, clock, reset, control, test, NC with evidence
+- L104: infers component kinds from refdes/part
+- L114: graph build + analytics
+- L115: builds bipartite graph with fanout, hubs, islands, stubs
+- L134: detects diff pairs, buses, testpoint coverage, connector maps
+- L155: flags critical nets / articulation components in a chain
+- L168: articulationPoints handles a ring (none) and a star (center)
+- L175: detects duplicate pin refs and pins on multiple nets
+- L187: memoizes by input identity
+- L192: handles empty input
+- L200: geometry / physical connectivity
+- L201: aggregates layers, length, vias, pads and pin positions
+- L218: flags physical islands as open candidates (likely, not proven)
+- L228: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L281: finds same-layer short candidates but not cross-layer crossings
+- L294: derives pins from geometry netPins without inventing others
+- L304: IPC-2581 XML parsing
+- L322: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L333: builds graph from XML alone and flags missing/unknown PinRefs
+- L344: pathfinding
+- L345: pin-to-pin on same net is proven membership only
+- L353: component-to-component traverses nets and labels internal hops
+- L362: reports no path across islands and unresolvable endpoints
+- L370: avoidPowerGround prefers signal routes; alternates differ
+- L384: physical summary includes layers/vias/copper/manhattan
+- L397: queries
+- L398: filters by class/fanout/layer/kind/warnings
+- L410: neighborhood, common nets, layout are deterministic
+- L429: exports + redaction
+- L430: serializes JSON/graph/netlist/pin-net/markdown
+- L448: redaction removes net names, refdes, parts and board name consistently
+- L465: benchmark: synthetic 5000-part / 2000-net board
+- L466: builds + analyses + paths within a generous bound
+- L494: power-tree and rail path mode
+- (+20 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
