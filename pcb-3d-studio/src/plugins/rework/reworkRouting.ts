@@ -77,7 +77,9 @@ export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
     steps.push({
       num: n++,
       phase: 'Isolate',
-      instruction: 'Cut target copper trace (≥ 0.5 mm gap), seal exposed laminate if needed, and verify open-circuit isolation with DMM before wiring.',
+      instruction: mod.cutPt
+        ? `Cut target copper trace at (${mod.cutPt.xMm.toFixed(2)}, ${mod.cutPt.yMm.toFixed(2)} mm) (≥ 0.5 mm gap), seal exposed laminate if needed, and verify open-circuit isolation (> 10 MΩ) with DMM before wiring.`
+        : 'Cut target copper trace (≥ 0.5 mm gap), seal exposed laminate if needed, and verify open-circuit isolation (> 10 MΩ) with DMM before wiring.',
       standard: 'IPC-7711/7721 2.4.1',
     });
   }
@@ -673,7 +675,7 @@ export function summarizeReworkCutList(mods: readonly ReworkMod[]): ReworkCutLis
   };
 }
 
-export function duplicateReworkMod(source: ReworkMod, nextIndex: number): ReworkMod {
+export function duplicateReworkMod(source: ReworkMod, nextIndex: number, preserveLiftedLeads = false): ReworkMod {
   const offset = 3.0;
   return {
     ...source,
@@ -681,6 +683,12 @@ export function duplicateReworkMod(source: ReworkMod, nextIndex: number): Rework
     label: `W${nextIndex}`,
     fromPt: { xMm: Number((source.fromPt.xMm + offset).toFixed(2)), yMm: Number((source.fromPt.yMm + offset).toFixed(2)) },
     toPt: { xMm: Number((source.toPt.xMm + offset).toFixed(2)), yMm: Number((source.toPt.yMm + offset).toFixed(2)) },
+    fromTerminationMode: preserveLiftedLeads ? source.fromTerminationMode : 'pad-with-lead',
+    toTerminationMode: preserveLiftedLeads ? source.toTerminationMode : 'pad-with-lead',
+    fromHeatshrink: preserveLiftedLeads ? source.fromHeatshrink : false,
+    toHeatshrink: preserveLiftedLeads ? source.toHeatshrink : false,
+    cutPt: undefined,
+    customBondPoints: undefined,
     waypoints: source.waypoints.map((wp) => ({ xMm: wp.xMm + offset, yMm: wp.yMm + offset })),
     components: source.components.map((c, i) => ({
       ...c,
@@ -689,6 +697,79 @@ export function duplicateReworkMod(source: ReworkMod, nextIndex: number): Rework
     })),
     createdAt: new Date().toISOString(),
   };
+}
+
+/** Computes minimum arch height (liftHeightMm) needed to clear the tallest obstacle crossed by a route. */
+export function computeAutoClearLiftMm(
+  points: readonly ReworkPoint2D[],
+  obstacles: readonly ReworkObstacle[],
+  side: 'TOP' | 'BOT',
+  wireOdMm = 0.56,
+  clearanceMm = 0.35,
+): { liftHeightMm: number; maxObstacleHeightMm: number; clearedCount: number } {
+  const hits = checkRouteObstacles(points, obstacles, side);
+  let maxH = 0;
+  for (const h of hits) {
+    const obsH = h.obstacle.heightMm ?? 0;
+    if (obsH > maxH) maxH = obsH;
+  }
+  if (maxH <= 0) return { liftHeightMm: 0, maxObstacleHeightMm: 0, clearedCount: hits.length };
+  const recommended = Math.min(8, Number((maxH + clearanceMm + wireOdMm * 0.5).toFixed(2)));
+  return { liftHeightMm: recommended, maxObstacleHeightMm: maxH, clearedCount: hits.length };
+}
+
+export interface ContinuityCheckRow {
+  modLabel: string;
+  checkType: 'Continuity' | 'Isolation' | 'Series Part';
+  probeA: string;
+  probeB: string;
+  expected: string;
+  notes: string;
+}
+
+/** Builds a pre-power DMM buzz-out / continuity & isolation matrix for all rework mods. */
+export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityCheckRow[] {
+  const rows: ContinuityCheckRow[] = [];
+  for (const m of mods) {
+    const fromLbl = m.fromDisplayLabel || m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'A';
+    const toLbl = m.toDisplayLabel || m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'B';
+    if (m.kind === 'remove-component') {
+      rows.push({
+        modLabel: m.label,
+        checkType: 'Isolation',
+        probeA: `${fromLbl} pad 1`,
+        probeB: `${fromLbl} pad 2`,
+        expected: 'OPEN (> 10 MΩ)',
+        notes: 'Confirm DNP part removed, zero solder bridges',
+      });
+      continue;
+    }
+    const res = evaluateReworkCompliance(m);
+    if (m.cutTraceRequired) {
+      rows.push({
+        modLabel: m.label,
+        checkType: 'Isolation',
+        probeA: `Cut side 1 (${fromLbl})`,
+        probeB: 'Cut side 2 (orig net)',
+        expected: 'OPEN (> 10 MΩ)',
+        notes: m.cutPt ? `At (${m.cutPt.xMm.toFixed(1)}, ${m.cutPt.yMm.toFixed(1)} mm), ≥0.5 mm gap` : 'Verify trace cut cleanly before wiring',
+      });
+    }
+    if (m.kind !== 'deadbug') {
+      const rOhm = res.wireResistanceOhm;
+      rows.push({
+        modLabel: m.label,
+        checkType: m.components.length > 0 ? 'Series Part' : 'Continuity',
+        probeA: fromLbl,
+        probeB: toLbl,
+        expected: m.components.length > 0
+          ? `≈ ${m.components.map((c) => c.value).join(' + ')}`
+          : `< 1 Ω (typ. ${(rOhm * 1000).toFixed(0)} mΩ)`,
+        notes: `${res.wire.spec}, ${res.route.totalWithSlackMm.toFixed(1)} mm`,
+      });
+    }
+  }
+  return rows;
 }
 
 /* ------------------------------------------- embedded SVG & HTML traveler */
@@ -702,13 +783,22 @@ function escXml(s: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+export interface RouteSvgOptions {
+  /** 'board' fits the whole PCB outline with a rework callout box; 'zone' zooms tightly onto placed mods with a mm grid. */
+  mode?: 'board' | 'zone';
+  /** Draw a dashed cyan callout box around the rework region when mode === 'board'. */
+  showCallout?: boolean;
+}
+
 export function buildRouteSvgMarkup(
   mods: readonly ReworkMod[],
   outlinePts: ReadonlyArray<{ x: number; y: number }> = [],
   width = 560,
   height = 280,
+  options: RouteSvgOptions = {},
 ): string {
-  const pad = 22;
+  const mode = options.mode ?? 'board';
+  const pad = mode === 'zone' ? 30 : 22;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -720,12 +810,42 @@ export function buildRouteSvgMarkup(
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of outlinePts) expand(p.x, p.y);
-  for (const m of mods) {
-    expand(m.fromPt.xMm, m.fromPt.yMm);
-    expand(m.toPt.xMm, m.toPt.yMm);
-    for (const wp of m.waypoints) expand(wp.xMm, wp.yMm);
+
+  let rwMinX = Infinity;
+  let rwMinY = Infinity;
+  let rwMaxX = -Infinity;
+  let rwMaxY = -Infinity;
+  const expandRw = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    rwMinX = Math.min(rwMinX, x);
+    rwMinY = Math.min(rwMinY, y);
+    rwMaxX = Math.max(rwMaxX, x);
+    rwMaxY = Math.max(rwMaxY, y);
+  };
+
+  const placedMods = mods.filter((m) => m.visible && isModPlaced(m));
+  for (const m of placedMods) {
+    expandRw(m.fromPt.xMm, m.fromPt.yMm);
+    if (m.kind !== 'remove-component') expandRw(m.toPt.xMm, m.toPt.yMm);
+    for (const wp of m.waypoints) expandRw(wp.xMm, wp.yMm);
+    if (m.transitionViaPt) expandRw(m.transitionViaPt.xMm, m.transitionViaPt.yMm);
   }
+
+  if (mode === 'zone' && Number.isFinite(rwMinX)) {
+    const rawSpan = Math.max(rwMaxX - rwMinX, rwMaxY - rwMinY, 4);
+    const margin = Math.max(2.5, rawSpan * 0.24);
+    minX = rwMinX - margin;
+    maxX = rwMaxX + margin;
+    minY = rwMinY - margin;
+    maxY = rwMaxY + margin;
+  } else {
+    for (const p of outlinePts) expand(p.x, p.y);
+    if (Number.isFinite(rwMinX)) {
+      expand(rwMinX, rwMinY);
+      expand(rwMaxX, rwMaxY);
+    }
+  }
+
   if (!Number.isFinite(minX)) {
     minX = 0; minY = 0; maxX = 60; maxY = 40;
   }
@@ -737,21 +857,53 @@ export function buildRouteSvgMarkup(
   const toSvg = (x: number, y: number) => ({ x: offX + (x - minX) * scale, y: height - (offY + (y - minY) * scale) });
 
   const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="display:block;max-width:100%;height:auto">`,
     `<rect width="${width}" height="${height}" fill="#0f172a" rx="6"/>`,
   ];
+
+  // Subtle mm grid for zoomed rework zone view
+  if (mode === 'zone') {
+    const maxSpan = Math.max(spanX, spanY);
+    const step = maxSpan <= 18 ? 1 : maxSpan <= 40 ? 2 : maxSpan <= 90 ? 5 : 10;
+    const gx0 = Math.floor(minX / step) * step;
+    const gy0 = Math.floor(minY / step) * step;
+    for (let x = gx0; x <= maxX; x += step) {
+      const s1 = toSvg(x, minY);
+      const s2 = toSvg(x, maxY);
+      parts.push(`<line x1="${s1.x.toFixed(1)}" y1="${s1.y.toFixed(1)}" x2="${s2.x.toFixed(1)}" y2="${s2.y.toFixed(1)}" stroke="#1e293b" stroke-width="1"/>`);
+    }
+    for (let y = gy0; y <= maxY; y += step) {
+      const s1 = toSvg(minX, y);
+      const s2 = toSvg(maxX, y);
+      parts.push(`<line x1="${s1.x.toFixed(1)}" y1="${s1.y.toFixed(1)}" x2="${s2.x.toFixed(1)}" y2="${s2.y.toFixed(1)}" stroke="#1e293b" stroke-width="1"/>`);
+    }
+    parts.push(`<text x="${width - 10}" y="${height - 8}" text-anchor="end" fill="#64748b" font-family="monospace" font-size="8.5">grid ${step} mm · span ${spanX.toFixed(1)}×${spanY.toFixed(1)} mm</text>`);
+  }
+
   if (outlinePts.length >= 3) {
     const poly = outlinePts.map((p) => { const s = toSvg(p.x, p.y); return `${s.x.toFixed(1)},${s.y.toFixed(1)}`; }).join(' ');
-    parts.push(`<polygon points="${poly}" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>`);
+    parts.push(`<polygon points="${poly}" fill="#1e293b" stroke="#475569" stroke-width="1.4"/>`);
   }
-  for (const m of mods) {
-    if (!m.visible || !isModPlaced(m)) continue;
+
+  if (mode === 'board' && options.showCallout && Number.isFinite(rwMinX)) {
+    const p1 = toSvg(rwMinX - 2, rwMaxY + 2);
+    const p2 = toSvg(rwMaxX + 2, rwMinY - 2);
+    const cw = Math.max(14, p2.x - p1.x);
+    const ch = Math.max(14, p2.y - p1.y);
+    const cx = p1.x - (cw - (p2.x - p1.x)) / 2;
+    const cy = p1.y - (ch - (p2.y - p1.y)) / 2;
+    parts.push(`<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="3" fill="#22d3ee" fill-opacity="0.12" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="4 2"/>`);
+  }
+
+  const showLabels = mode === 'zone' || !options.showCallout;
+
+  for (const m of placedMods) {
     if (m.kind === 'remove-component') {
       const p = toSvg(m.fromPt.xMm, m.fromPt.yMm);
       parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="7" fill="#881337" fill-opacity="0.75" stroke="#fb7185" stroke-width="1.4"/>`);
       parts.push(`<line x1="${(p.x - 3.5).toFixed(1)}" y1="${(p.y - 3.5).toFixed(1)}" x2="${(p.x + 3.5).toFixed(1)}" y2="${(p.y + 3.5).toFixed(1)}" stroke="#ffe4e6" stroke-width="1.6"/>`);
       parts.push(`<line x1="${(p.x + 3.5).toFixed(1)}" y1="${(p.y - 3.5).toFixed(1)}" x2="${(p.x - 3.5).toFixed(1)}" y2="${(p.y + 3.5).toFixed(1)}" stroke="#ffe4e6" stroke-width="1.6"/>`);
-      parts.push(`<text x="${(p.x + 9).toFixed(1)}" y="${(p.y + 3).toFixed(1)}" fill="#fecdd3" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)} DNP</text>`);
+      if (showLabels) parts.push(`<text x="${(p.x + 9).toFixed(1)}" y="${(p.y + 3).toFixed(1)}" fill="#fecdd3" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)} DNP</text>`);
       continue;
     }
     const route = buildReworkRoute(m);
@@ -764,16 +916,37 @@ export function buildRouteSvgMarkup(
           return `${i === 0 ? 'M' : 'L'}${s.x.toFixed(1)},${s.y.toFixed(1)}`;
         })
         .join(' ');
-      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="${escXml(m.wireColorHex || '#f8fafc')}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`);
-      for (const bp of route.bondPoints) {
-        const s = toSvg(bp.xMm, bp.yMm);
-        parts.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="3.2" fill="#10b981" stroke="#020617" stroke-width="1"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="${mode === 'zone' ? 6.5 : 5}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="${escXml(m.wireColorHex || '#f8fafc')}" stroke-width="${mode === 'zone' ? 3.2 : 2.4}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      if (m.customBondPoints && m.customBondPoints.length > 0) {
+        for (const bp of m.customBondPoints) {
+          const s = toSvg(bp.xMm, bp.yMm);
+          const r = mode === 'zone' ? 4.2 : 3.2;
+          if (bp.kind === 'strain-relief') {
+            parts.push(`<polygon points="${s.x.toFixed(1)},${(s.y - r).toFixed(1)} ${(s.x + r).toFixed(1)},${s.y.toFixed(1)} ${s.x.toFixed(1)},${(s.y + r).toFixed(1)} ${(s.x - r).toFixed(1)},${s.y.toFixed(1)}" fill="#14b8a6" stroke="#020617" stroke-width="1"/>`);
+          } else if (bp.kind === 'tie-down') {
+            parts.push(`<rect x="${(s.x - r * 0.85).toFixed(1)}" y="${(s.y - r * 0.85).toFixed(1)}" width="${(r * 1.7).toFixed(1)}" height="${(r * 1.7).toFixed(1)}" fill="#38bdf8" stroke="#020617" stroke-width="1"/>`);
+          } else {
+            parts.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${r}" fill="#10b981" stroke="#020617" stroke-width="1"/>`);
+          }
+        }
+      } else {
+        for (const bp of route.bondPoints) {
+          const s = toSvg(bp.xMm, bp.yMm);
+          parts.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${mode === 'zone' ? 4 : 3}" fill="#10b981" stroke="#020617" stroke-width="1"/>`);
+        }
+      }
+      if (m.cutTraceRequired && m.cutPt) {
+        const cp = toSvg(m.cutPt.xMm, m.cutPt.yMm);
+        parts.push(`<circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="6" fill="#450a0a" stroke="#f43f5e" stroke-width="1.6"/>`);
+        parts.push(`<line x1="${(cp.x - 3.5).toFixed(1)}" y1="${(cp.y - 3.5).toFixed(1)}" x2="${(cp.x + 3.5).toFixed(1)}" y2="${(cp.y + 3.5).toFixed(1)}" stroke="#fecdd3" stroke-width="1.8"/>`);
+        parts.push(`<line x1="${(cp.x + 3.5).toFixed(1)}" y1="${(cp.y - 3.5).toFixed(1)}" x2="${(cp.x - 3.5).toFixed(1)}" y2="${(cp.y + 3.5).toFixed(1)}" stroke="#fecdd3" stroke-width="1.8"/>`);
+        if (showLabels) parts.push(`<text x="${(cp.x + 8).toFixed(1)}" y="${(cp.y + 3).toFixed(1)}" fill="#fda4af" font-family="monospace" font-size="8.5" font-weight="700">CUT</text>`);
       }
       if (m.toSide && m.toSide !== m.side && m.transitionViaPt) {
         const vp = toSvg(m.transitionViaPt.xMm, m.transitionViaPt.yMm);
         parts.push(`<circle cx="${vp.x.toFixed(1)}" cy="${vp.y.toFixed(1)}" r="6" fill="#0f172a" stroke="#e879f9" stroke-width="1.6" stroke-dasharray="2 1.5"/>`);
-        parts.push(`<text x="${(vp.x + 8).toFixed(1)}" y="${(vp.y + 3).toFixed(1)}" fill="#f0abfc" font-family="monospace" font-size="8.5" font-weight="700">VIA ${escXml(m.side)}→${escXml(m.toSide)}</text>`);
+        if (showLabels) parts.push(`<text x="${(vp.x + 8).toFixed(1)}" y="${(vp.y + 3).toFixed(1)}" fill="#f0abfc" font-family="monospace" font-size="8.5" font-weight="700">VIA ${escXml(m.side)}→${escXml(m.toSide)}</text>`);
       }
     }
     const st = toSvg(m.fromPt.xMm, m.fromPt.yMm);
@@ -782,14 +955,18 @@ export function buildRouteSvgMarkup(
     const toShort = m.toDisplayLabel || m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'B';
     const aLifted = m.fromTerminationMode === 'lifted-lead' || m.fromTerminationMode === 'lifted-lead-and-pad';
     const bLifted = m.toTerminationMode === 'lifted-lead' || m.toTerminationMode === 'lifted-lead-and-pad';
-    const aHs = aLifted && m.fromHeatshrink ? ' HS' : '';
-    const bHs = bLifted && m.toHeatshrink ? ' HS' : '';
-    if (aLifted) parts.push(`<line x1="${st.x.toFixed(1)}" y1="${st.y.toFixed(1)}" x2="${(st.x - 8).toFixed(1)}" y2="${(st.y - 6).toFixed(1)}" stroke="${aHs ? '#f59e0b' : '#cbd5e1'}" stroke-width="${aHs ? 3 : 1.6}" stroke-linecap="round"/>`);
-    if (bLifted) parts.push(`<line x1="${en.x.toFixed(1)}" y1="${en.y.toFixed(1)}" x2="${(en.x + 8).toFixed(1)}" y2="${(en.y - 6).toFixed(1)}" stroke="${bHs ? '#f59e0b' : '#cbd5e1'}" stroke-width="${bHs ? 3 : 1.6}" stroke-linecap="round"/>`);
-    parts.push(`<circle cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="4.5" fill="${aLifted ? '#0f172a' : '#f59e0b'}" stroke="#f59e0b" stroke-width="1.5"/>`);
-    parts.push(`<circle cx="${en.x.toFixed(1)}" cy="${en.y.toFixed(1)}" r="4.5" fill="${bLifted ? '#0f172a' : '#22d3ee'}" stroke="#22d3ee" stroke-width="1.5"/>`);
-    parts.push(`<text x="${(st.x + 6).toFixed(1)}" y="${(st.y - 5).toFixed(1)}" fill="#fde68a" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)}·${escXml(fromShort)}${aHs}</text>`);
-    parts.push(`<text x="${(en.x + 6).toFixed(1)}" y="${(en.y - 5).toFixed(1)}" fill="#67e8f9" font-family="monospace" font-size="9.5" font-weight="700">${escXml(m.label)}·${escXml(toShort)}${bHs}</text>`);
+    const aLeadLiftOnly = m.fromTerminationMode === 'pad-lead-lifted';
+    const bLeadLiftOnly = m.toTerminationMode === 'pad-lead-lifted';
+    const aHs = aLifted && m.fromHeatshrink ? ' HS' : aLeadLiftOnly ? ' (lift)' : '';
+    const bHs = bLifted && m.toHeatshrink ? ' HS' : bLeadLiftOnly ? ' (lift)' : '';
+    if (aLifted || aLeadLiftOnly) parts.push(`<line x1="${st.x.toFixed(1)}" y1="${st.y.toFixed(1)}" x2="${(st.x - 8).toFixed(1)}" y2="${(st.y - 6).toFixed(1)}" stroke="${aHs === ' HS' ? '#f59e0b' : '#cbd5e1'}" stroke-width="${aHs === ' HS' ? 3 : 1.6}" stroke-linecap="round"/>`);
+    if (bLifted || bLeadLiftOnly) parts.push(`<line x1="${en.x.toFixed(1)}" y1="${en.y.toFixed(1)}" x2="${(en.x + 8).toFixed(1)}" y2="${(en.y - 6).toFixed(1)}" stroke="${bHs === ' HS' ? '#f59e0b' : '#cbd5e1'}" stroke-width="${bHs === ' HS' ? 3 : 1.6}" stroke-linecap="round"/>`);
+    parts.push(`<circle cx="${st.x.toFixed(1)}" cy="${st.y.toFixed(1)}" r="${mode === 'zone' ? 5 : 4}" fill="${aLifted ? '#0f172a' : '#f59e0b'}" stroke="#f59e0b" stroke-width="1.5"/>`);
+    parts.push(`<circle cx="${en.x.toFixed(1)}" cy="${en.y.toFixed(1)}" r="${mode === 'zone' ? 5 : 4}" fill="${bLifted ? '#0f172a' : '#22d3ee'}" stroke="#22d3ee" stroke-width="1.5"/>`);
+    if (showLabels) {
+      parts.push(`<text x="${(st.x + 7).toFixed(1)}" y="${(st.y - 6).toFixed(1)}" fill="#fde68a" font-family="monospace" font-size="${mode === 'zone' ? 10.5 : 9.5}" font-weight="700">${escXml(m.label)}·${escXml(fromShort)}${aHs}</text>`);
+      parts.push(`<text x="${(en.x + 7).toFixed(1)}" y="${(en.y - 6).toFixed(1)}" fill="#67e8f9" font-family="monospace" font-size="${mode === 'zone' ? 10.5 : 9.5}" font-weight="700">${escXml(m.label)}·${escXml(toShort)}${bHs}</text>`);
+    }
     if (m.components.length > 0) {
       const mid = toSvg(route.midpoint.xMm, route.midpoint.yMm);
       parts.push(`<rect x="${(mid.x - 18).toFixed(1)}" y="${(mid.y - 8).toFixed(1)}" width="36" height="16" rx="2" fill="#451a03" stroke="#f59e0b" stroke-width="1.2"/>`);
@@ -813,17 +990,29 @@ export function exportReworkHtml(
   snapshots: readonly ReworkTravelerSnapshot[] = [],
 ): string {
   const summary = summarizeReworkCutList(mods);
-  const svg = buildRouteSvgMarkup(mods, outlinePts);
+  const dmmRows = buildContinuityMatrix(mods);
+  const locatorSvg = buildRouteSvgMarkup(mods, outlinePts, 240, 260, { mode: 'board', showCallout: true });
+  const zoneSvg = buildRouteSvgMarkup(mods, outlinePts, 660, 260, { mode: 'zone' });
   const snapshotHtml = snapshots.length > 0
     ? `<section class="card"><h2>3D Reference Views</h2><div class="snaps">${snapshots
         .map((s) => `<figure><img src="${s.dataUrl}" alt="${escXml(s.label)}"/><figcaption><strong>${escXml(s.label)}</strong>${s.caption ? ` — ${escXml(s.caption)}` : ''}</figcaption></figure>`)
         .join('')}</div></section>`
+    : '';
+  const dmmHtml = dmmRows.length > 0
+    ? `<section class="card"><h2>Pre-Power DMM Continuity / Isolation Matrix</h2><table><thead><tr><th>Check</th><th>Mod</th><th>Type</th><th>Probe A</th><th>Probe B</th><th>Expected</th><th>Notes</th></tr></thead><tbody>${dmmRows
+        .map((r) => `<tr><td>&#9744;</td><td><strong>${escXml(r.modLabel)}</strong></td><td>${escXml(r.checkType)}</td><td><code>${escXml(r.probeA)}</code></td><td><code>${escXml(r.probeB)}</code></td><td><strong>${escXml(r.expected)}</strong></td><td>${escXml(r.notes)}</td></tr>`)
+        .join('')}</tbody></table></section>`
     : '';
   const modSections = mods.map((m, idx) => {
     const res = evaluateReworkCompliance(m);
     const steps = generateTechnicianSteps(m);
     const fromLbl = m.fromDisplayLabel || (m.fromTarget ? m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') : `${m.fromPt.xMm}, ${m.fromPt.yMm} mm`);
     const toLbl = m.toDisplayLabel || (m.toTarget ? m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') : `${m.toPt.xMm}, ${m.toPt.yMm} mm`);
+    const modZoneSvg = buildRouteSvgMarkup([m], outlinePts, 420, 220, { mode: 'zone' });
+    const modSnap = snapshots.find((s) => s.label === m.label || s.label.startsWith(`${m.label} (`));
+    const modVisuals = modSnap
+      ? `<div class="pair"><figure>${modZoneSvg}<figcaption>2D close-up — ${escXml(m.label)}</figcaption></figure><figure><img src="${modSnap.dataUrl}" alt="${escXml(modSnap.label)}"/><figcaption>${escXml(modSnap.label)}${modSnap.caption ? ` — ${escXml(modSnap.caption)}` : ''}</figcaption></figure></div>`
+      : `<div class="pair-single"><figure>${modZoneSvg}<figcaption>2D close-up — ${escXml(m.label)}</figcaption></figure></div>`;
     const stepRows = steps
       .map((s) => `<tr><td>&#9744; ${s.num}</td><td><strong>${escXml(s.phase)}</strong></td><td>${escXml(s.instruction)}</td><td>${escXml(s.standard)}</td></tr>`)
       .join('');
@@ -844,9 +1033,10 @@ export function exportReworkHtml(
           : '');
     return `
       <section class="card">
-        <h2>${idx + 1}. ${escXml(m.label)} — ${escXml(m.kind)} (${escXml(m.side)}) <span class="badge ${res.status}">${res.status.toUpperCase()}</span></h2>
+        <h2>${idx + 1}. ${escXml(m.label)} — ${escXml(m.kind)} (${escXml(m.side)}${m.toSide && m.toSide !== m.side ? `→${escXml(m.toSide)}` : ''}) <span class="badge ${res.status}">${res.status.toUpperCase()}</span></h2>
         ${detailLine}
         ${m.components.length ? `<p><strong>Added Parts:</strong> ${m.components.map((c) => `<code>${escXml(c.refDes)}</code> ${escXml(c.value)} (${escXml(c.pkg)}, ${escXml(c.mountMethod)}, MPN: ${escXml(c.partNumber || 'TBD')})`).join('; ')}</p>` : ''}
+        ${modVisuals}
         <h3>IPC Compliance</h3>
         <ul>${checkRows}</ul>
         <h3>Technician Sign-Off Checklist</h3>
@@ -868,24 +1058,48 @@ export function exportReworkHtml(
   th { background: #f1f5f9; }
   code { background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
   .cutlist { font-size: 12px; margin: 10px 0 18px; }
+  .maps2d { display: grid; grid-template-columns: 240px 1fr; gap: 12px; align-items: start; margin-top: 8px; }
+  .maps2d figure, .pair figure, .pair-single figure { margin: 0; }
+  .maps2d figcaption, .pair figcaption, .pair-single figcaption { font-size: 11px; color: #475569; margin-top: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; margin: 10px 0; }
+  .pair img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid #cbd5e1; background: #0f172a; }
   .snaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 8px; }
   .snaps figure { margin: 0; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #0f172a; color: #f8fafc; }
   .snaps img { display: block; width: 100%; height: auto; }
   .snaps figcaption { padding: 6px 8px; font-size: 11px; }
+  .signoff { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 12px; font-size: 11px; color: #334155; }
+  .signoff div { border-top: 1px solid #475569; padding-top: 4px; margin-top: 22px; }
+  @media (max-width: 720px) { .maps2d, .pair, .signoff { grid-template-columns: 1fr; } }
   @media print { body { margin: 12px; } }
 </style></head><body>
   <h1>Board Modification / Rework Traveler — ${escXml(boardName)}</h1>
   <div class="meta">Generated ${new Date().toISOString().slice(0, 10)} · Standards: IPC-7711/7721, IPC-A-610 Class 3, NASA-STD-8739.4 · ${summary.totalMods} mod(s) · ${summary.totalComponents} added part(s) (${summary.passCount} pass / ${summary.warnCount} warn / ${summary.failCount} fail)</div>
   ${snapshotHtml}
-  ${svg}
+  <section class="card">
+    <h2>2D Rework Layout (Locator + Zoomed Detail)</h2>
+    <div class="maps2d">
+      <figure>${locatorSvg}<figcaption>Full board locator (dashed box = rework region)</figcaption></figure>
+      <figure>${zoneSvg}<figcaption>Zoomed rework zone detail (amber = A, cyan = B, green = bond, red X = cut)</figcaption></figure>
+    </div>
+  </section>
   ${summary.wireGroups.length ? `<div class="cutlist"><strong>Total Wire Cut-List:</strong> ${summary.wireGroups.map((g) => `${escXml(g.spec)} (${g.count}x, ${g.totalMm.toFixed(1)} mm total)`).join(' · ')}</div>` : ''}
+  ${dmmHtml}
   ${modSections || '<p>No rework modifications defined.</p>'}
+  <section class="card">
+    <h2>Traveler Sign-Off &amp; Traceability</h2>
+    <div class="signoff">
+      <div>Board S/N / Rev</div>
+      <div>Rework Technician / Date</div>
+      <div>QA Inspector (IPC-A-610) / Date</div>
+      <div>Engineering ECO Approval / Date</div>
+    </div>
+  </section>
 </body></html>`;
 }
 
 /**
  * Exports a complete Markdown rework traveler including total wire cut-list,
- * compliance checks, and numbered IPC-7711/7721 technician sign-off steps.
+ * compliance checks, DMM continuity matrix, and numbered IPC-7711/7721 sign-off steps.
  */
 export function exportReworkMarkdownWithSteps(
   _boardName: string,
@@ -894,11 +1108,21 @@ export function exportReworkMarkdownWithSteps(
 ): string {
   if (mods.length === 0) return baseMarkdown;
   const summary = summarizeReworkCutList(mods);
+  const dmmRows = buildContinuityMatrix(mods);
   const lines: string[] = [baseMarkdown.trimEnd(), ''];
   if (summary.wireGroups.length > 0) {
     lines.push('---', '', '## Total Wire Cut-List');
     for (const g of summary.wireGroups) {
       lines.push(`- **${g.spec}** (${g.colorHex}): ${g.count}× — **${g.totalMm.toFixed(1)} mm** total`);
+    }
+    lines.push('');
+  }
+  if (dmmRows.length > 0) {
+    lines.push('---', '', '## Pre-Power DMM Continuity / Isolation Matrix');
+    lines.push('| Mod | Type | Probe A | Probe B | Expected | Notes |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    for (const r of dmmRows) {
+      lines.push(`| ${r.modLabel} | ${r.checkType} | \`${r.probeA}\` | \`${r.probeB}\` | ${r.expected} | ${r.notes} |`);
     }
     lines.push('');
   }

@@ -264,6 +264,7 @@ export default function App() {
   const state = useViewerStore();
   const hasBoard = Boolean(state.boardName);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
+  const reworkRenderNowRef = useRef<(() => void) | null>(null);
   const [activeReworkModId, setActiveReworkModId] = useState<string | null>(null);
   const reworkBoardKey = state.boardSha256 || state.boardName || 'default';
   useEffect(() => {
@@ -2500,6 +2501,7 @@ export default function App() {
             boardBounds={
               viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
             }
+            renderNowRef={reworkRenderNowRef}
             onMoveWaypoint={(modId, index, pt) => {
               handleChangeReworkMods(
                 reworkMods.map((m) =>
@@ -3193,52 +3195,59 @@ export default function App() {
                           const cx = (minX + maxX) / 2000;
                           const cz = -(minY + maxY) / 2000;
                           const spanM = Math.max(0.012, Math.hypot(maxX - minX, maxY - minY) / 1000);
-                          const sideSign = m.side === 'BOT' ? -1 : 1;
-                          const dist = spanM * 1.45;
-                          viewer.setCameraState(
-                            {
-                              target: [cx, yMid, cz],
-                              position: [cx + dist * 0.25, yMid + sideSign * dist * 0.9, cz + dist * 0.65],
-                            },
-                            true,
-                          );
-                          await waitFrames();
-                          const boardDataUrl = await viewer.capturePng();
-                          if (!boardDataUrl) continue;
-                          try {
-                            const img = new Image();
-                            await new Promise<void>((resolve, reject) => {
-                              img.onload = () => resolve();
-                              img.onerror = () => reject(new Error('load failed'));
-                              img.src = boardDataUrl;
-                            });
-                            const out = document.createElement('canvas');
-                            out.width = img.naturalWidth;
-                            out.height = img.naturalHeight;
-                            const ctx = out.getContext('2d');
-                            if (!ctx) continue;
-                            ctx.drawImage(img, 0, 0, out.width, out.height);
-                            const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
-                            if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
-                              ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
+                          const sidesToCapture: Array<'TOP' | 'BOT'> =
+                            m.toSide && m.toSide !== m.side ? [m.side, m.toSide] : [m.side];
+                          for (const capSide of sidesToCapture) {
+                            const sideSign = capSide === 'BOT' ? -1 : 1;
+                            const dist = spanM * 1.55;
+                            viewer.setCameraState(
+                              {
+                                target: [cx, yMid, cz],
+                                position: [cx + dist * 0.2, yMid + sideSign * dist * 0.95, cz + dist * 0.62],
+                              },
+                              false,
+                            );
+                            await waitFrames();
+                            reworkRenderNowRef.current?.();
+                            const boardDataUrl = await viewer.capturePng();
+                            if (!boardDataUrl) continue;
+                            try {
+                              const img = new Image();
+                              await new Promise<void>((resolve, reject) => {
+                                img.onload = () => resolve();
+                                img.onerror = () => reject(new Error('load failed'));
+                                img.src = boardDataUrl;
+                              });
+                              const out = document.createElement('canvas');
+                              out.width = img.naturalWidth;
+                              out.height = img.naturalHeight;
+                              const ctx = out.getContext('2d');
+                              if (!ctx) continue;
+                              ctx.drawImage(img, 0, 0, out.width, out.height);
+                              reworkRenderNowRef.current?.();
+                              const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
+                              if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
+                                ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
+                              }
+                              const fromLbl = m.fromDisplayLabel || m.fromTarget || `${m.fromPt.xMm.toFixed(1)},${m.fromPt.yMm.toFixed(1)}mm`;
+                              const toLbl = m.toDisplayLabel || m.toTarget || `${m.toPt.xMm.toFixed(1)},${m.toPt.yMm.toFixed(1)}mm`;
+                              results.push({
+                                label: sidesToCapture.length > 1 ? `${m.label} (${capSide})` : m.label,
+                                caption: m.kind === 'remove-component'
+                                  ? `Remove/DNP ${fromLbl} (${capSide})`
+                                  : `${fromLbl} → ${toLbl} (${capSide}${sidesToCapture.length > 1 ? ' of TOP↔BOT' : ''})`,
+                                dataUrl: out.toDataURL('image/png'),
+                              });
+                            } catch {
+                              // skip failed capture
                             }
-                            const fromLbl = m.fromDisplayLabel || m.fromTarget || `${m.fromPt.xMm.toFixed(1)},${m.fromPt.yMm.toFixed(1)}mm`;
-                            const toLbl = m.toDisplayLabel || m.toTarget || `${m.toPt.xMm.toFixed(1)},${m.toPt.yMm.toFixed(1)}mm`;
-                            results.push({
-                              label: m.label,
-                              caption: m.kind === 'remove-component'
-                                ? `Remove/DNP ${fromLbl} (${m.side})`
-                                : `${fromLbl} → ${toLbl} (${m.side}${m.toSide && m.toSide !== m.side ? `→${m.toSide}` : ''})`,
-                              dataUrl: out.toDataURL('image/png'),
-                            });
-                          } catch {
-                            // skip failed capture
                           }
                         }
                       } finally {
                         if (savedPose) {
-                          viewer.setCameraState(savedPose, true);
+                          viewer.setCameraState(savedPose, false);
                           await waitFrames();
+                          reworkRenderNowRef.current?.();
                         }
                       }
                       return results;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import {
   BoxGeometry,
   CatmullRomCurve3,
@@ -46,6 +46,8 @@ export interface Rework3DOverlayProps {
   getLeadDirection?: (targetId: string, padPt: ReworkPoint2D) => { x: number; y: number } | null;
   /** Optional callback invoked when dragging an active wire's magenta waypoint bead directly in 3D. */
   onMoveWaypoint?: (modId: string, index: number, pt: ReworkPoint2D) => void;
+  /** Optional ref populated with a synchronous render trigger for exact screenshot compositing. */
+  renderNowRef?: MutableRefObject<(() => void) | null>;
   getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
 }
 
@@ -323,7 +325,7 @@ function buildModGroup(
           group.add(new Mesh(new TubeGeometry(liftCurve, 12, 0.00017, 8, false), goldLeadMat));
           const cap = new Mesh(
             new SphereGeometry(0.00024, 10, 8),
-            new MeshStandardMaterial({ color: new Color('#f59e0b'), roughness: 0.5, transparent, opacity: sideOpacity }),
+            new MeshStandardMaterial({ color: new Color(accentHex), roughness: 0.5, transparent, opacity: sideOpacity }),
           );
           cap.position.copy(liftedTip);
           group.add(cap);
@@ -434,21 +436,56 @@ function buildModGroup(
         }
       }
 
-      // Conformal staking epoxy / RTV dots placed at the EXACT `route.bondPoints` (1-to-1 with 2D preview!)
-      const bondMat = new MeshStandardMaterial({
-        color: new Color('#10b981'),
-        roughness: 0.42,
-        metalness: 0.04,
-        transparent: true,
-        opacity: (isActive ? 0.88 : 0.62) * sideOpacity,
-      });
+      // Conformal staking epoxy / RTV dots (or custom user-placed bond points with kind colors!)
+      const bondColorFor = (kind: string) =>
+        kind === 'strain-relief' ? '#14b8a6' : kind === 'tie-down' ? '#38bdf8' : '#10b981';
       const bondR = Math.max(0.00046, wireRadiusM * 1.52);
-      for (const bp of route.bondPoints) {
+      const bondEntries = mod.customBondPoints && mod.customBondPoints.length > 0
+        ? mod.customBondPoints
+        : route.bondPoints.map((bp) => ({ ...bp, kind: 'staking' as const }));
+      for (const bp of bondEntries) {
         const bPos = mmToWorld(bp.xMm, bp.yMm, mod.side, halfThicknessM, Math.max(0.18, flushLiftMm * 0.5));
-        const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bondMat);
+        const bMat = new MeshStandardMaterial({
+          color: new Color(bondColorFor(bp.kind)),
+          roughness: 0.42,
+          metalness: 0.04,
+          transparent: true,
+          opacity: (isActive ? 0.9 : 0.65) * sideOpacity,
+        });
+        const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bMat);
         blob.position.copy(bPos);
         blob.scale.set(1.25, 0.58, 1.25);
         group.add(blob);
+      }
+
+      // Red cut-trace X / gap marker when mod.cutTraceRequired && mod.cutPt
+      if (mod.cutTraceRequired && mod.cutPt) {
+        const cPos = mmToWorld(mod.cutPt.xMm, mod.cutPt.yMm, mod.side, halfThicknessM, 0.25);
+        const cutMat = new MeshStandardMaterial({
+          color: new Color('#f43f5e'),
+          emissive: new Color('#be123c'),
+          emissiveIntensity: 0.5,
+          roughness: 0.35,
+          transparent: true,
+          opacity: 0.95 * sideOpacity,
+        });
+        const arm = 0.00095;
+        const bar1 = makeSegmentCylinder(
+          new Vector3(cPos.x - arm, cPos.y, cPos.z - arm),
+          new Vector3(cPos.x + arm, cPos.y, cPos.z + arm),
+          0.00018,
+          cutMat,
+          8,
+        );
+        const bar2 = makeSegmentCylinder(
+          new Vector3(cPos.x - arm, cPos.y, cPos.z + arm),
+          new Vector3(cPos.x + arm, cPos.y, cPos.z - arm),
+          0.00018,
+          cutMat,
+          8,
+        );
+        if (bar1) group.add(bar1);
+        if (bar2) group.add(bar2);
       }
 
       // Active-mod translucent magenta waypoint beads matching the 2D router's drag handles!
@@ -535,6 +572,7 @@ export function Rework3DOverlay({
   boardThicknessMm,
   getLeadDirection,
   onMoveWaypoint,
+  renderNowRef,
   getCameraPose,
 }: Rework3DOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -690,7 +728,7 @@ export function Rework3DOverlay({
     let lastSizeKey = '';
     let rafId = 0;
 
-    const tick = () => {
+    const renderOnce = () => {
       const pose = getCameraPoseRef.current();
       const rect = container.getBoundingClientRect();
       const w = Math.max(1, Math.floor(rect.width));
@@ -732,12 +770,19 @@ export function Rework3DOverlay({
           }
         }
       }
+    };
+
+    if (renderNowRef) renderNowRef.current = renderOnce;
+
+    const tick = () => {
+      renderOnce();
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (renderNowRef) renderNowRef.current = null;
       disposeGroup(root);
       renderer.dispose();
       rendererRef.current = null;

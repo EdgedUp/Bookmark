@@ -11,6 +11,7 @@ import {
   exportReworkCsv,
   exportReworkMarkdown,
   formatReworkTarget,
+  isChipPassivePackage,
   isExactPadOrViaTarget,
   isModPlaced,
   resolveWireSpec,
@@ -102,9 +103,11 @@ describe('reworkData', () => {
 
 import {
   autoRouteAvoidingObstacles,
+  buildContinuityMatrix,
   buildFilletedSvgPath,
   checkNetBridgeWarning,
   checkRouteObstacles,
+  computeAutoClearLiftMm,
   computeRouteCorners,
   computeWireStackOffsets,
   duplicateReworkMod,
@@ -340,5 +343,66 @@ describe('reworkRouting', () => {
     expect(eco).toContain('ECO Rework Summary — TestBoard');
     expect(eco).toContain('U1.1');
     expect(eco).toContain('TOP→BOT');
+
+    // Traveler HTML emits both locator map and zoomed rework zone detail
+    const html = exportReworkHtml('TestBoard', [thru], [
+      { x: 0, y: 0 },
+      { x: 160, y: 0 },
+      { x: 160, y: 120 },
+      { x: 0, y: 120 },
+    ]);
+    expect(html).toContain('Full board locator');
+    expect(html).toContain('Zoomed rework zone detail');
+    expect(html).toContain('stroke-dasharray="4 2"');
+    expect(html).toContain('Pre-Power DMM Continuity / Isolation Matrix');
+    expect(html).toContain('Traveler Sign-Off &amp; Traceability');
+    expect(html).toContain('2D close-up — W6');
+  });
+
+  it('flags lifted leads on chip passives, resets lifted leads on duplicate, checks cutPt, computes auto-clear height, and builds DMM matrix', () => {
+    expect(isChipPassivePackage('0805', 'C216.1')).toBe(true);
+    expect(isChipPassivePackage('TSSOP-48', 'U8.37')).toBe(false);
+
+    const mod = createDefaultReworkMod(7, 'white-wire');
+    mod.fromTarget = 'pin/U8.37';
+    mod.fromDisplayLabel = 'U8.37';
+    mod.toTarget = 'pin/C216.1';
+    mod.toDisplayLabel = 'C216.1';
+    mod.fromPt = { xMm: 10, yMm: 10 };
+    mod.toPt = { xMm: 30, yMm: 10 };
+    mod.fromTerminationMode = 'lifted-lead';
+    mod.fromHeatshrink = true;
+    mod.toTerminationMode = 'pad-lead-lifted';
+    mod.cutTraceRequired = true;
+
+    const evalRes = evaluateReworkCompliance(mod, ['TSSOP-48', '0805']);
+    expect(evalRes.checks.some((c) => c.id === 'term-chip-passive-End B')).toBe(true);
+    expect(evalRes.checks.some((c) => c.id === 'cut-trace-unplaced')).toBe(true);
+
+    // Duplicate resets lifted leads by default (#1 guardrail)
+    const dup = duplicateReworkMod(mod, 8);
+    expect(dup.fromTerminationMode).toBe('pad-with-lead');
+    expect(dup.toTerminationMode).toBe('pad-with-lead');
+    expect(dup.fromHeatshrink).toBe(false);
+
+    // Custom bond points override auto-spacing (#6)
+    mod.customBondPoints = [{ xMm: 15, yMm: 10, kind: 'strain-relief' }];
+    mod.cutPt = { xMm: 20, yMm: 10 };
+    const r = buildReworkRoute(mod);
+    expect(r.bondPoints).toHaveLength(1);
+    expect(r.bondPoints[0]).toEqual({ xMm: 15, yMm: 10 });
+
+    // Auto-clear height (#5)
+    const obs: ReworkObstacle[] = [
+      { id: 'c1', label: 'L1', kind: 'component', side: 'TOP', minXMm: 18, minYMm: 8, maxXMm: 22, maxYMm: 12, heightMm: 2.5 },
+    ];
+    const clear = computeAutoClearLiftMm([mod.fromPt, mod.toPt], obs, 'TOP', 0.56);
+    expect(clear.maxObstacleHeightMm).toBe(2.5);
+    expect(clear.liftHeightMm).toBeGreaterThan(2.5);
+
+    // DMM continuity matrix (#8)
+    const dmm = buildContinuityMatrix([mod]);
+    expect(dmm.some((row) => row.checkType === 'Isolation' && row.expected.includes('OPEN'))).toBe(true);
+    expect(dmm.some((row) => row.checkType === 'Continuity' && row.probeA === 'U8.37' && row.probeB === 'C216.1')).toBe(true);
   });
 });

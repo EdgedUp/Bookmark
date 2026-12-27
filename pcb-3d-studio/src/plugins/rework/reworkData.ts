@@ -343,6 +343,14 @@ export interface ReworkComponent {
   notes: string;
 }
 
+export type ReworkBondKind = 'staking' | 'strain-relief' | 'tie-down';
+
+export interface ReworkBondPoint {
+  xMm: number;
+  yMm: number;
+  kind: ReworkBondKind;
+}
+
 export interface ReworkMod {
   id: string;
   label: string;
@@ -362,6 +370,10 @@ export interface ReworkMod {
   expectedCurrentA: number;
   expectedVoltageV: number;
   cutTraceRequired: boolean;
+  /** Optional board XY coordinate (mm) for the exact trace-cut / isolation location. */
+  cutPt?: ReworkPoint2D;
+  /** Optional user-placed adhesive staking/tie-down bond points overriding auto-spacing. */
+  customBondPoints?: ReworkBondPoint[];
   status?: 'proposed' | 'approved' | 'installed' | 'inspected' | 'signed-off';
   liftHeightMm?: number;
   fromTerminationMode?: ReworkTerminationMode;
@@ -384,6 +396,19 @@ export interface ReworkMod {
 }
 
 export type ReworkExitDir = 'auto' | '+X' | '-X' | '+Y' | '-Y';
+
+/** Returns true for 2-terminal chip passives (e.g. C216, R544, 0402/0603/0805/1206/tantalum). */
+export function isChipPassivePackage(pkgName?: string | null, refDesOrLabel?: string | null): boolean {
+  const pkg = (pkgName ?? '').toUpperCase();
+  const ref = (refDesOrLabel ?? '').replace(/^(pin|comp|via|hole)\//i, '').split('.')[0].trim().toUpperCase();
+  if (/^(01005|0201|0402|0603|0805|1206|1210|1812|2010|2512)\b|\b(0201|0402|0603|0805|1206|1210|CHIP|TANT|SMD_CAP|SMD_RES)\b/.test(pkg)) {
+    return true;
+  }
+  if (/^(C|R|L|FB|D|F|CR)\d+$/.test(ref) && !/SOIC|TSSOP|QFP|TQFP|QFN|BGA|LGA|DIP|SIP|PLCC|SOT|CON|HDR|J\d/.test(pkg)) {
+    return true;
+  }
+  return false;
+}
 
 export interface ResolvedWireSpec {
   label: string;
@@ -493,22 +518,26 @@ export function buildReworkRoute(mod: ReworkMod): ReworkRouteMetrics {
   const wire = resolveWireSpec(mod.wire);
   const bondSpacing = Math.max(8, wire.maxBondSpacingMm);
   const bondPoints: ReworkPoint2D[] = [];
-  let accum = 0;
-  let nextBondDist = Math.min(6, lengthMm * 0.25);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const d = segLens[i];
-    if (d < 1e-4) continue;
-    while (nextBondDist <= accum + d && lengthMm > 4) {
-      const t = (nextBondDist - accum) / d;
-      if (t >= 0 && t <= 1) {
-        bondPoints.push({
-          xMm: pts[i].xMm + (pts[i + 1].xMm - pts[i].xMm) * t,
-          yMm: pts[i].yMm + (pts[i + 1].yMm - pts[i].yMm) * t,
-        });
+  if (mod.customBondPoints && mod.customBondPoints.length > 0) {
+    for (const bp of mod.customBondPoints) bondPoints.push({ xMm: bp.xMm, yMm: bp.yMm });
+  } else {
+    let accum = 0;
+    let nextBondDist = Math.min(6, lengthMm * 0.25);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = segLens[i];
+      if (d < 1e-4) continue;
+      while (nextBondDist <= accum + d && lengthMm > 4) {
+        const t = (nextBondDist - accum) / d;
+        if (t >= 0 && t <= 1) {
+          bondPoints.push({
+            xMm: pts[i].xMm + (pts[i + 1].xMm - pts[i].xMm) * t,
+            yMm: pts[i].yMm + (pts[i + 1].yMm - pts[i].yMm) * t,
+          });
+        }
+        nextBondDist += bondSpacing;
       }
-      nextBondDist += bondSpacing;
+      accum += d;
     }
-    accum += d;
   }
 
   // Midpoint along arc length (where deadbug/series component sits)
@@ -881,12 +910,21 @@ export function evaluateReworkCompliance(
 
   // 7. Lifted-lead termination & heat-shrink insulation checks (IPC-7711/7721 2.2.1)
   if (mod.kind !== 'remove-component') {
-    const ends: Array<[string, ReworkTerminationMode | undefined, boolean | undefined]> = [
-      ['End A', mod.fromTerminationMode, mod.fromHeatshrink],
-      ['End B', mod.toTerminationMode, mod.toHeatshrink],
+    const ends: Array<[string, ReworkTerminationMode | undefined, boolean | undefined, string, string]> = [
+      ['End A', mod.fromTerminationMode, mod.fromHeatshrink, targetPackages[0] ?? '', mod.fromDisplayLabel || mod.fromTarget],
+      ['End B', mod.toTerminationMode, mod.toHeatshrink, targetPackages[1] ?? '', mod.toDisplayLabel || mod.toTarget],
     ];
-    for (const [endLabel, mode, heatshrink] of ends) {
+    for (const [endLabel, mode, heatshrink, pkgName, targetLbl] of ends) {
       if (!mode || mode === 'pad-with-lead') continue;
+      if (isChipPassivePackage(pkgName, targetLbl)) {
+        checks.push({
+          id: `term-chip-passive-${endLabel}`,
+          severity: 'warn',
+          standard: 'IPC-7711/7721 2.2.1',
+          title: `${endLabel}: lifted-lead mode on 2-terminal chip passive`,
+          detail: `${targetLbl || 'This part'} appears to be a chip passive (${pkgName || '2-term'}). Prefer soldering flush to the pad, removing/DNP, or tombstoning rather than lifting a gull-wing lead.`,
+        });
+      }
       if (mode === 'pad-lead-lifted') {
         checks.push({
           id: `term-lift-pad-${endLabel}`,
@@ -916,6 +954,15 @@ export function evaluateReworkCompliance(
           });
         }
       }
+    }
+    if (mod.cutTraceRequired && !mod.cutPt) {
+      checks.push({
+        id: 'cut-trace-unplaced',
+        severity: 'warn',
+        standard: 'IPC-7711/7721 4.1.1',
+        title: 'Cut-trace location not marked',
+        detail: 'Specify exact Cut X/Y coordinates so operators see the red gap marker and isolation check in 2D/3D and the traveler.',
+      });
     }
   }
 
