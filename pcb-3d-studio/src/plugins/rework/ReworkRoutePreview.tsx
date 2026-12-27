@@ -25,8 +25,18 @@ export interface ReworkRoutePreviewProps {
   onAddWaypoint?: (pt: ReworkPoint2D) => void;
   onMoveWaypoint?: (index: number, pt: ReworkPoint2D) => void;
   onDeleteWaypoint?: (index: number) => void;
+  onMoveCutPt?: (pt: ReworkPoint2D) => void;
+  onMoveBondPoint?: (index: number, pt: ReworkPoint2D) => void;
+  onMoveViaPt?: (pt: ReworkPoint2D) => void;
   onSelectMod?: (id: string) => void;
 }
+
+type DragTarget =
+  | { kind: 'wp'; index: number }
+  | { kind: 'bond'; index: number }
+  | { kind: 'cut' }
+  | { kind: 'via' }
+  | null;
 
 const W = 340;
 const H = 200;
@@ -34,9 +44,9 @@ const PAD = 14;
 
 /**
  * Interactive top-down SVG visualizer for white-wire routes, rounded IPC bend
- * fillets, angle badges, component/hole obstacles, adhesive bond points, and
- * deadbug/series components. Click to add waypoints, drag to move, right-click
- * a waypoint to delete.
+ * fillets, angle badges, component/hole obstacles, adhesive bond points,
+ * cut-trace markers, through-board vias, and deadbug/series components.
+ * Click to add waypoints, drag handles to move, right-click a waypoint to delete.
  */
 export function ReworkRoutePreview({
   mods,
@@ -46,11 +56,16 @@ export function ReworkRoutePreview({
   onAddWaypoint,
   onMoveWaypoint,
   onDeleteWaypoint,
+  onMoveCutPt,
+  onMoveBondPoint,
+  onMoveViaPt,
   onSelectMod,
 }: ReworkRoutePreviewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [drag, setDrag] = useState<DragTarget>(null);
   const [zoomMode, setZoomMode] = useState<'wire' | 'board'>('wire');
+  const [showGrid, setShowGrid] = useState(true);
+  const [snapStepMm, setSnapStepMm] = useState<0 | 0.5 | 1>(0);
 
   const activeMod = mods.find((m) => m.id === activeModId) ?? null;
 
@@ -105,11 +120,25 @@ export function ReworkRoutePreview({
     const rect = svg.getBoundingClientRect();
     const sx = ((clientX - rect.left) / rect.width) * W;
     const sy = ((clientY - rect.top) / rect.height) * H;
-    return {
-      xMm: Number((bounds.minX + (sx - offX) / scale).toFixed(2)),
-      yMm: Number((bounds.minY + (H - sy - offY) / scale).toFixed(2)),
-    };
+    let xMm = bounds.minX + (sx - offX) / scale;
+    let yMm = bounds.minY + (H - sy - offY) / scale;
+    if (snapStepMm > 0) {
+      xMm = Math.round(xMm / snapStepMm) * snapStepMm;
+      yMm = Math.round(yMm / snapStepMm) * snapStepMm;
+    }
+    return { xMm: Number(xMm.toFixed(2)), yMm: Number(yMm.toFixed(2)) };
   };
+
+  const gridLines = useMemo(() => {
+    if (!showGrid) return null;
+    const maxSpan = Math.max(spanX, spanY);
+    const step = maxSpan <= 18 ? 1 : maxSpan <= 40 ? 2 : maxSpan <= 90 ? 5 : 10;
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let x = Math.floor(bounds.minX / step) * step; x <= bounds.maxX; x += step) xs.push(x);
+    for (let y = Math.floor(bounds.minY / step) * step; y <= bounds.maxY; y += step) ys.push(y);
+    return { step, xs, ys };
+  }, [showGrid, spanX, spanY, bounds.minX, bounds.maxX, bounds.minY, bounds.maxY]);
 
   const outlinePoints = useMemo(() => {
     const pts = ipcGeometry?.profileOutline;
@@ -148,6 +177,24 @@ export function ReworkRoutePreview({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={() => setShowGrid((g) => !g)}
+            className={`rounded border px-1.5 py-0.5 text-[9px] ${showGrid ? 'border-cyan-600/70 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-400'}`}
+            title="Toggle mm grid overlay"
+          >
+            Grid
+          </button>
+          <select
+            className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[9px] text-slate-300"
+            value={snapStepMm}
+            onChange={(e) => setSnapStepMm(Number(e.target.value) as 0 | 0.5 | 1)}
+            aria-label="2D snap grid step"
+          >
+            <option value={0}>Snap: Off</option>
+            <option value={0.5}>0.5mm</option>
+            <option value={1}>1.0mm</option>
+          </select>
+          <button
+            type="button"
             onClick={() => setZoomMode((z) => (z === 'wire' ? 'board' : 'wire'))}
             className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] text-cyan-300 hover:bg-slate-800"
             title="Toggle zoomed-in view around the active wire vs full board"
@@ -163,24 +210,40 @@ export function ReworkRoutePreview({
           height={H}
           viewBox={`0 0 ${W} ${H}`}
           className={`block select-none ${
-            dragIdx !== null ? 'cursor-grabbing' : onAddWaypoint && activeModId ? 'cursor-crosshair' : 'cursor-default'
+            drag !== null ? 'cursor-grabbing' : onAddWaypoint && activeModId ? 'cursor-crosshair' : 'cursor-default'
           }`}
           role="img"
-          aria-label="Board modification route preview showing rounded wire paths, obstacles, adhesive bond points, and deadbug components"
+          aria-label="Board modification route preview showing rounded wire paths, obstacles, adhesive bond points, cut-trace markers, vias, and deadbug components"
           onPointerMove={(e) => {
-            if (dragIdx === null || !onMoveWaypoint) return;
+            if (!drag) return;
             const pt = clientToMm(e.clientX, e.clientY);
-            if (pt) onMoveWaypoint(dragIdx, pt);
+            if (!pt) return;
+            if (drag.kind === 'wp') onMoveWaypoint?.(drag.index, pt);
+            else if (drag.kind === 'bond') onMoveBondPoint?.(drag.index, pt);
+            else if (drag.kind === 'cut') onMoveCutPt?.(pt);
+            else if (drag.kind === 'via') onMoveViaPt?.(pt);
           }}
-          onPointerUp={() => setDragIdx(null)}
-          onPointerCancel={() => setDragIdx(null)}
+          onPointerUp={() => setDrag(null)}
+          onPointerCancel={() => setDrag(null)}
           onClick={(e) => {
-            if (dragIdx !== null || !onAddWaypoint || !activeModId) return;
+            if (drag !== null || !onAddWaypoint || !activeModId) return;
             const pt = clientToMm(e.clientX, e.clientY);
             if (pt) onAddWaypoint(pt);
           }}
         >
           <rect width={W} height={H} fill="#020617" />
+          {gridLines && (
+            <g opacity={0.45} pointerEvents="none">
+              {gridLines.xs.map((x) => {
+                const s = toSvg(x, bounds.minY);
+                return <line key={`gx-${x}`} x1={s.x} y1={0} x2={s.x} y2={H} stroke="#1e293b" strokeWidth={0.7} />;
+              })}
+              {gridLines.ys.map((y) => {
+                const s = toSvg(bounds.minX, y);
+                return <line key={`gy-${y}`} x1={0} y1={s.y} x2={W} y2={s.y} stroke="#1e293b" strokeWidth={0.7} />;
+              })}
+            </g>
+          )}
           {outlinePoints ? (
             <polygon points={outlinePoints} fill="#0f172a" stroke="#334155" strokeWidth={1.2} />
           ) : (
@@ -279,22 +342,85 @@ export function ReworkRoutePreview({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    {route.bondPoints.map((bp, i) => {
+                    {(mod.customBondPoints && mod.customBondPoints.length > 0
+                      ? mod.customBondPoints
+                      : route.bondPoints.map((bp) => ({ ...bp, kind: 'staking' as const }))
+                    ).map((bp, i) => {
                       const s = toSvg(bp.xMm, bp.yMm);
+                      const fill = bp.kind === 'strain-relief' ? '#14b8a6' : bp.kind === 'tie-down' ? '#38bdf8' : '#10b981';
+                      const canDragBond = isActive && Boolean(onMoveBondPoint) && Boolean(mod.customBondPoints?.length);
                       return (
                         <circle
                           key={`${mod.id}-bond-${i}`}
                           cx={s.x}
                           cy={s.y}
-                          r={isActive ? 3 : 2}
-                          fill="#10b981"
+                          r={isActive ? 3.4 : 2}
+                          fill={fill}
                           stroke="#020617"
                           strokeWidth={0.8}
+                          className={canDragBond ? 'cursor-grab' : undefined}
+                          onPointerDown={(e) => {
+                            if (!canDragBond) return;
+                            e.stopPropagation();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setDrag({ kind: 'bond', index: i });
+                          }}
+                          onClick={(e) => { if (canDragBond) e.stopPropagation(); }}
                         >
-                          <title>{`Bond/stake point ${i + 1} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)`}</title>
+                          <title>{`${bp.kind} bond ${i + 1} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${canDragBond ? ' — drag to move' : ''}`}</title>
                         </circle>
                       );
                     })}
+                    {/* Draggable red cut-trace X marker */}
+                    {mod.cutTraceRequired && mod.cutPt && (() => {
+                      const sc = toSvg(mod.cutPt.xMm, mod.cutPt.yMm);
+                      const canDragCut = isActive && Boolean(onMoveCutPt);
+                      return (
+                        <g
+                          key={`${mod.id}-cut`}
+                          className={canDragCut ? 'cursor-grab' : undefined}
+                          onPointerDown={(e) => {
+                            if (!canDragCut) return;
+                            e.stopPropagation();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setDrag({ kind: 'cut' });
+                          }}
+                          onClick={(e) => { if (canDragCut) e.stopPropagation(); }}
+                        >
+                          <circle cx={sc.x} cy={sc.y} r={5.2} fill="#450a0a" stroke="#f43f5e" strokeWidth={1.3} />
+                          <line x1={sc.x - 2.8} y1={sc.y - 2.8} x2={sc.x + 2.8} y2={sc.y + 2.8} stroke="#fecdd3" strokeWidth={1.5} />
+                          <line x1={sc.x + 2.8} y1={sc.y - 2.8} x2={sc.x - 2.8} y2={sc.y + 2.8} stroke="#fecdd3" strokeWidth={1.5} />
+                          <title>{`Cut trace (${mod.cutPt.xMm.toFixed(1)}, ${mod.cutPt.yMm.toFixed(1)} mm)${canDragCut ? ' — drag to move' : ''}`}</title>
+                        </g>
+                      );
+                    })()}
+                    {/* Draggable through-board TOP↔BOT feedthrough via marker */}
+                    {mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt && (() => {
+                      const sv = toSvg(mod.transitionViaPt.xMm, mod.transitionViaPt.yMm);
+                      const canDragVia = isActive && Boolean(onMoveViaPt);
+                      return (
+                        <circle
+                          key={`${mod.id}-via`}
+                          cx={sv.x}
+                          cy={sv.y}
+                          r={5}
+                          fill="#0f172a"
+                          stroke="#e879f9"
+                          strokeWidth={1.5}
+                          strokeDasharray="2 1.5"
+                          className={canDragVia ? 'cursor-grab' : undefined}
+                          onPointerDown={(e) => {
+                            if (!canDragVia) return;
+                            e.stopPropagation();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setDrag({ kind: 'via' });
+                          }}
+                          onClick={(e) => { if (canDragVia) e.stopPropagation(); }}
+                        >
+                          <title>{`Via ${mod.side}→${mod.toSide} (${mod.transitionViaPt.xMm.toFixed(1)}, ${mod.transitionViaPt.yMm.toFixed(1)} mm)${canDragVia ? ' — drag to move' : ''}`}</title>
+                        </circle>
+                      );
+                    })()}
                     {/* Corner angle badges on active mod */}
                     {corners.map((c, ci) => {
                       if (!c.sharp && c.angleDeg > 135) return null;
@@ -341,7 +467,7 @@ export function ReworkRoutePreview({
                           onPointerDown={(e) => {
                             e.stopPropagation();
                             e.currentTarget.setPointerCapture(e.pointerId);
-                            setDragIdx(wi);
+                            setDrag({ kind: 'wp', index: wi });
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault();
@@ -431,9 +557,13 @@ export function ReworkRoutePreview({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[9px] text-slate-400">
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> A</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-400" /> B</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-amber-400 bg-slate-950" /> Lifted Lead</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Bond</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-amber-400 bg-slate-950" /> Lifted</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Stake</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-teal-400" /> Strain</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-400" /> Tie</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-400 bg-slate-950" /> Waypoint</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-rose-400 bg-rose-950" /> Cut</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-300 bg-slate-950" /> Via</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-rose-400 bg-rose-950" /> Obstacle</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-amber-400 bg-amber-950" /> Deadbug</span>
       </div>

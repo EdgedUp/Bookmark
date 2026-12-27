@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Camera, Copy, Download, FileCode, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  ArrowDown, ArrowUp, Camera, Copy, Download, FileCode, RefreshCw,
+  Sparkles, Trash2, Upload,
+} from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
@@ -26,6 +29,7 @@ export interface ReworkExportTabProps {
   onCapture3DView?: () => Promise<string | null>;
   /** Optional callback automatically framing and capturing close-up views for each visible placed mod. */
   onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
+  onClearAllMods?: () => void;
   onToast?: (msg: string) => void;
 }
 
@@ -37,16 +41,30 @@ export function ReworkExportTab({
   onSelectActiveMod,
   onCapture3DView,
   onAutoCaptureAllMods,
+  onClearAllMods,
   onToast,
 }: ReworkExportTabProps) {
   const [snapshots, setSnapshots] = useState<ReworkTravelerSnapshot[]>([]);
   const [capturing, setCapturing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const fullMarkdown = exportReworkMarkdownWithSteps(
     boardName,
     mods,
     exportReworkMarkdown(boardName, mods),
   );
+
+  const importJsonText = (txt: string) => {
+    try {
+      const parsed = JSON.parse(txt);
+      if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
+      onChangeMods(parsed as ReworkMod[]);
+      onSelectActiveMod(parsed[0]?.id ?? null);
+      onToast?.(`Imported ${parsed.length} rework modification(s)`);
+    } catch {
+      onToast?.('Invalid rework JSON file');
+    }
+  };
 
   const handleCapture = async () => {
     if (!onCapture3DView || capturing) return;
@@ -65,6 +83,33 @@ export function ReworkExportTab({
     }
   };
 
+  const handleRetake = async (idx: number) => {
+    if (!onCapture3DView || capturing) return;
+    setCapturing(true);
+    try {
+      const dataUrl = await onCapture3DView();
+      if (!dataUrl) {
+        onToast?.('Could not retake 3D view — ensure a board is loaded.');
+        return;
+      }
+      setSnapshots((prev) => prev.map((s, j) => (j === idx ? { ...s, dataUrl } : s)));
+      onToast?.(`Replaced ${snapshots[idx]?.label ?? 'view'} with current 3D angle.`);
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleMoveSnapshot = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= snapshots.length) return;
+    setSnapshots((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
   const handleAutoCaptureAll = async () => {
     if (!onAutoCaptureAllMods || capturing) return;
     setCapturing(true);
@@ -81,11 +126,61 @@ export function ReworkExportTab({
     }
   };
 
+  const handleGenerateCompleteTraveler = async () => {
+    if (capturing) return;
+    let exportShots = snapshots;
+    if (onAutoCaptureAllMods && mods.length > 0) {
+      setCapturing(true);
+      try {
+        const captured = await onAutoCaptureAllMods();
+        if (captured.length > 0) {
+          exportShots = captured;
+          setSnapshots(captured);
+        }
+      } finally {
+        setCapturing(false);
+      }
+    }
+    downloadTextFile(
+      exportReworkHtml(boardName, mods, ipcGeometry?.profileOutline ?? [], exportShots),
+      `${safeFileStem(boardName)}-rework-traveler.html`,
+      'text/html;charset=utf-8',
+    );
+    onToast?.(`Generated complete HTML rework traveler (${exportShots.length} 3D view(s))`);
+  };
+
   return (
-    <div className="space-y-2.5" data-testid="rework-export-tab">
-      <p className="text-[11px] text-slate-400">
-        Export your rework plan using operator-ready RefDes.Pin labels, wire cut-list, numbered IPC-7711/7721 steps, and captured 3D views.
-      </p>
+    <div
+      className={`space-y-2.5 rounded transition-colors ${dragOver ? 'ring-2 ring-cyan-400/70 bg-cyan-950/20 p-1 -m-1' : ''}`}
+      data-testid="rework-export-tab"
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (!file) return;
+        void file.text().then(importJsonText);
+      }}
+    >
+      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+        <span>Drop a <code>*-rework.json</code> file anywhere here to import.</span>
+        <span className="shrink-0 rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
+          Saved locally · {mods.length} mod(s)
+        </span>
+      </div>
+
+      {/* Primary One-Click Complete Traveler Action */}
+      <button
+        type="button"
+        data-testid="rework-generate-complete-btn"
+        onClick={() => void handleGenerateCompleteTraveler()}
+        disabled={capturing || mods.length === 0}
+        className="flex w-full items-center justify-center gap-1.5 rounded border border-cyan-500/80 bg-cyan-950/80 px-3 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-900/80 disabled:opacity-40"
+      >
+        <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+        {capturing ? 'Auto-capturing & building traveler…' : 'Generate Complete Traveler (Auto-Capture + HTML)'}
+      </button>
 
       {(onCapture3DView || onAutoCaptureAllMods) && (
         <div className="rounded border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
@@ -108,23 +203,46 @@ export function ReworkExportTab({
               )}
               {onCapture3DView && (
                 <button type="button" onClick={() => void handleCapture()} disabled={capturing} className={`${btnCls} border-cyan-700/60 bg-cyan-950/60 text-cyan-200`}>
-                  <Camera className="h-3 w-3" /> {capturing ? 'Capturing…' : 'Capture 3D View'}
+                  <Camera className="h-3 w-3" /> {capturing ? 'Capturing…' : 'Capture View'}
                 </button>
               )}
             </div>
           </div>
           {snapshots.length === 0 ? (
-            <p className="text-[10px] text-slate-500">Orbit to your desired angle(s) and click Capture 3D View, or use Auto-Capture All Mods for close-ups.</p>
+            <p className="text-[10px] text-slate-500">Orbit to your desired angle(s) and click Capture View, or use Auto-Capture All Mods for close-ups.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               {snapshots.map((s, idx) => (
-                <div key={`${s.label}-${idx}`} className="relative overflow-hidden rounded border border-slate-700 bg-slate-950">
-                  <img src={s.dataUrl} alt={s.label} className="block h-20 w-full object-cover" />
-                  <div className="flex items-center justify-between px-1.5 py-0.5 text-[9px] text-slate-300">
-                    <span className="truncate font-mono">{s.label}</span>
-                    <button type="button" onClick={() => setSnapshots((prev) => prev.filter((_, j) => j !== idx))} className="text-slate-500 hover:text-rose-300" title="Remove view">
-                      <Trash2 className="h-2.5 w-2.5" />
-                    </button>
+                <div key={`snap-${idx}`} className="flex items-start gap-1.5 overflow-hidden rounded border border-slate-700 bg-slate-950 p-1">
+                  <img src={s.dataUrl} alt={s.label} className="block h-16 w-24 shrink-0 rounded object-cover" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <input
+                      type="text"
+                      className="w-full rounded border border-slate-800 bg-slate-900 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-100"
+                      value={s.label}
+                      onChange={(e) => setSnapshots((prev) => prev.map((x, j) => (j === idx ? { ...x, label: e.target.value } : x)))}
+                      aria-label={`Snapshot ${idx + 1} label`}
+                    />
+                    <input
+                      type="text"
+                      className="w-full rounded border border-slate-800 bg-slate-900 px-1 py-0.5 text-[9px] text-slate-300"
+                      placeholder="Caption…"
+                      value={s.caption ?? ''}
+                      onChange={(e) => setSnapshots((prev) => prev.map((x, j) => (j === idx ? { ...x, caption: e.target.value } : x)))}
+                      aria-label={`Snapshot ${idx + 1} caption`}
+                    />
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => handleMoveSnapshot(idx, -1)} disabled={idx === 0} className="text-slate-400 hover:text-cyan-200 disabled:opacity-25" title="Move up"><ArrowUp className="h-3 w-3" /></button>
+                      <button type="button" onClick={() => handleMoveSnapshot(idx, 1)} disabled={idx === snapshots.length - 1} className="text-slate-400 hover:text-cyan-200 disabled:opacity-25" title="Move down"><ArrowDown className="h-3 w-3" /></button>
+                      {onCapture3DView && (
+                        <button type="button" onClick={() => void handleRetake(idx)} disabled={capturing} className="inline-flex items-center gap-0.5 rounded border border-slate-700 px-1 py-0 text-[9px] text-cyan-300 hover:bg-slate-800" title="Retake from current 3D camera angle">
+                          <RefreshCw className="h-2.5 w-2.5" /> Retake
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setSnapshots((prev) => prev.filter((_, j) => j !== idx))} className="ml-auto text-slate-500 hover:text-rose-300" title="Remove view">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -147,7 +265,7 @@ export function ReworkExportTab({
             onToast?.(`Downloaded HTML rework traveler (${snapshots.length} 3D view(s))`);
           }}
         >
-          <FileCode className="h-3 w-3" /> HTML Traveler (SVG + 3D)
+          <FileCode className="h-3 w-3" /> HTML Traveler
         </button>
         <button
           type="button"
@@ -180,7 +298,7 @@ export function ReworkExportTab({
             onToast?.('Downloaded rework traveler & steps Markdown');
           }}
         >
-          <Download className="h-3 w-3" /> Traveler MD + Steps
+          <Download className="h-3 w-3" /> Traveler MD
         </button>
         <button
           type="button"
@@ -219,17 +337,21 @@ export function ReworkExportTab({
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              void file.text().then((txt) => {
-                const parsed = JSON.parse(txt);
-                if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
-                onChangeMods(parsed as ReworkMod[]);
-                onSelectActiveMod(parsed[0]?.id ?? null);
-                onToast?.(`Imported ${parsed.length} rework modification(s)`);
-              }).catch(() => onToast?.('Invalid rework JSON file'));
+              void file.text().then(importJsonText);
               e.target.value = '';
             }}
           />
         </label>
+        {onClearAllMods && mods.length > 0 && (
+          <button
+            type="button"
+            className={`${btnCls} border-rose-800/70 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60`}
+            onClick={onClearAllMods}
+            title="Clear all rework modifications for this board (undoable)"
+          >
+            <Trash2 className="h-3 w-3" /> Clear Board Mods
+          </button>
+        )}
       </div>
       <pre className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
         {fullMarkdown}

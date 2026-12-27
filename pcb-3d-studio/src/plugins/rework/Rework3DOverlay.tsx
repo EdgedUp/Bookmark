@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   BoxGeometry,
   CatmullRomCurve3,
@@ -25,6 +25,7 @@ import {
   buildReworkFilletedCenterline,
   buildReworkRoute,
   evaluateReworkCompliance,
+  isChipPassivePackage,
   isModPlaced,
   resolveWireSpec,
   type ReworkExitDir,
@@ -251,7 +252,9 @@ function buildModGroup(
       heatshrink: boolean,
       accentHex: string,
       termLiftMm: number,
+      targetLabel: string,
     ) => {
+      const isChip = isChipPassivePackage('', targetLabel);
       const padWorld = mmToWorld(pt.xMm, pt.yMm, mod.side, halfThicknessM, 0.03);
       // Thin flush pad identification ring (A = amber, B = cyan)
       const ringMat = new MeshStandardMaterial({
@@ -269,12 +272,19 @@ function buildModGroup(
       group.add(padRing);
 
       if (mode === 'lifted-lead' || mode === 'lifted-lead-and-pad') {
-        // Bent gold gull-wing lead emerging smoothly along the exact lead plane (`dir`)
+        // Distinct chip-passive lifted end-cap vs. bent gull-wing lead
         const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
         const knee = mmToWorld(pt.xMm - dir.x * 0.15, pt.yMm - dir.y * 0.15, mod.side, halfThicknessM, termLiftMm * 0.82);
-        const tip = mmToWorld(pt.xMm + dir.x * 1.45, pt.yMm + dir.y * 1.45, mod.side, halfThicknessM, termLiftMm);
-        const leadCurve = new CatmullRomCurve3([shoulder, knee, tip], false, 'centripetal', 0.1);
-        group.add(new Mesh(new TubeGeometry(leadCurve, 18, 0.00018, 8, false), goldLeadMat));
+        const tip = mmToWorld(pt.xMm + dir.x * (isChip ? 0.85 : 1.45), pt.yMm + dir.y * (isChip ? 0.85 : 1.45), mod.side, halfThicknessM, termLiftMm);
+        if (isChip) {
+          const capBlock = new Mesh(new BoxGeometry(0.0006, 0.00035, 0.0008), goldLeadMat);
+          capBlock.position.copy(tip);
+          capBlock.userData = { rwTooltip: `${mod.label} · ${targetLabel || 'chip'} lifted end` };
+          group.add(capBlock);
+        } else {
+          const leadCurve = new CatmullRomCurve3([shoulder, knee, tip], false, 'centripetal', 0.1);
+          group.add(new Mesh(new TubeGeometry(leadCurve, 18, 0.00018, 8, false), goldLeadMat));
+        }
 
         // Wetted solder fillet along the lead/copper overlap
         const fillet = makeSegmentCylinder(
@@ -298,7 +308,10 @@ function buildModGroup(
             opacity: 0.78 * sideOpacity,
           });
           const sleeve = makeSegmentCylinder(hsStart, hsEnd, Math.max(0.00038, wireRadiusM * 1.38), hsMat, 14);
-          if (sleeve) group.add(sleeve);
+          if (sleeve) {
+            sleeve.userData = { rwTooltip: `${mod.label} · Heat-shrink / PTFE sleeve (${targetLabel})` };
+            group.add(sleeve);
+          }
         }
 
         // Optional jumper bridge down to vacated pad underneath
@@ -318,23 +331,32 @@ function buildModGroup(
         group.add(fillet);
 
         if (mode === 'pad-lead-lifted') {
-          // Isolated upward-bent component lead above the vacated pad
-          const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
-          const liftedTip = mmToWorld(pt.xMm + dir.x * 0.9, pt.yMm + dir.y * 0.9, mod.side, halfThicknessM, 1.25);
-          const liftCurve = new CatmullRomCurve3([shoulder, liftedTip]);
-          group.add(new Mesh(new TubeGeometry(liftCurve, 12, 0.00017, 8, false), goldLeadMat));
-          const cap = new Mesh(
-            new SphereGeometry(0.00024, 10, 8),
-            new MeshStandardMaterial({ color: new Color(accentHex), roughness: 0.5, transparent, opacity: sideOpacity }),
-          );
-          cap.position.copy(liftedTip);
-          group.add(cap);
+          if (isChip) {
+            // Distinct tilted tombstone / lifted chip-end block
+            const liftedPos = mmToWorld(pt.xMm + dir.x * 0.5, pt.yMm + dir.y * 0.5, mod.side, halfThicknessM, 1.05);
+            const chipStub = new Mesh(new BoxGeometry(0.00065, 0.0004, 0.00085), goldLeadMat);
+            chipStub.position.copy(liftedPos);
+            chipStub.userData = { rwTooltip: `${mod.label} · ${targetLabel || 'chip'} lifted end (isolated)` };
+            group.add(chipStub);
+          } else {
+            // Isolated upward-bent component lead above the vacated pad
+            const shoulder = mmToWorld(pt.xMm - dir.x * 0.65, pt.yMm - dir.y * 0.65, mod.side, halfThicknessM, 0.72);
+            const liftedTip = mmToWorld(pt.xMm + dir.x * 0.9, pt.yMm + dir.y * 0.9, mod.side, halfThicknessM, 1.25);
+            const liftCurve = new CatmullRomCurve3([shoulder, liftedTip]);
+            group.add(new Mesh(new TubeGeometry(liftCurve, 12, 0.00017, 8, false), goldLeadMat));
+            const cap = new Mesh(
+              new SphereGeometry(0.00024, 10, 8),
+              new MeshStandardMaterial({ color: new Color(accentHex), roughness: 0.5, transparent, opacity: sideOpacity }),
+            );
+            cap.position.copy(liftedTip);
+            group.add(cap);
+          }
         }
       }
     };
 
-    renderTermHardware(startPt, dirA, aMode, Boolean(mod.fromHeatshrink), '#f59e0b', aLiftMm);
-    renderTermHardware(endPt, dirB, bMode, Boolean(mod.toHeatshrink), '#22d3ee', bLiftMm);
+    renderTermHardware(startPt, dirA, aMode, Boolean(mod.fromHeatshrink), '#f59e0b', aLiftMm, mod.fromDisplayLabel || mod.fromTarget);
+    renderTermHardware(endPt, dirB, bMode, Boolean(mod.toHeatshrink), '#22d3ee', bLiftMm, mod.toDisplayLabel || mod.toTarget);
 
     // SINGLE SOURCE OF TRUTH: drive 3D wire from the exact same filleted centerline as the 2D Manual Router!
     const filleted2D = buildReworkFilletedCenterline(route.points, Math.max(0.8, compliance.wire.minBendRadiusMm), 8);
@@ -406,7 +428,11 @@ function buildModGroup(
           opacity: (isActive ? 1.0 : 0.72) * sideOpacity,
         });
         const insulSegs = Math.max(24, Math.min(200, insulPts.length));
-        group.add(new Mesh(new TubeGeometry(insulCurve, insulSegs, wireRadiusM, 14, false), wireMat));
+        const wireMesh = new Mesh(new TubeGeometry(insulCurve, insulSegs, wireRadiusM, 14, false), wireMat);
+        wireMesh.userData = {
+          rwTooltip: `${mod.label} · ${resolvedWire.label} · ${compliance.route.totalWithSlackMm.toFixed(1)} mm · ${compliance.status.toUpperCase()}`,
+        };
+        group.add(wireMesh);
 
         // Solid end-face caps + subtle tapered bevel collars where insulation meets bare copper
         const tanA = new Vector3().subVectors(insulPts[0], insulPts[1]).normalize();
@@ -455,6 +481,7 @@ function buildModGroup(
         const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bMat);
         blob.position.copy(bPos);
         blob.scale.set(1.25, 0.58, 1.25);
+        blob.userData = { rwTooltip: `${mod.label} · ${bp.kind} bond (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)` };
         group.add(blob);
       }
 
@@ -484,8 +511,14 @@ function buildModGroup(
           cutMat,
           8,
         );
-        if (bar1) group.add(bar1);
-        if (bar2) group.add(bar2);
+        if (bar1) {
+          bar1.userData = { rwTooltip: `${mod.label} · Cut trace (${mod.cutPt.xMm.toFixed(1)}, ${mod.cutPt.yMm.toFixed(1)} mm)` };
+          group.add(bar1);
+        }
+        if (bar2) {
+          bar2.userData = { rwTooltip: `${mod.label} · Cut trace (${mod.cutPt.xMm.toFixed(1)}, ${mod.cutPt.yMm.toFixed(1)} mm)` };
+          group.add(bar2);
+        }
       }
 
       // Active-mod translucent magenta waypoint beads matching the 2D router's drag handles!
@@ -503,7 +536,14 @@ function buildModGroup(
           const wpPos = mmToWorld(wp.xMm, wp.yMm, mod.side, halfThicknessM, flushLiftMm + wireRadiusMm * 0.15);
           const bead = new Mesh(new SphereGeometry(wpR, 12, 10), wpMat);
           bead.position.copy(wpPos);
-          bead.userData = { rwWaypoint: true, modId: mod.id, wpIndex: wpIdx, side: mod.side, liftMm: flushLiftMm };
+          bead.userData = {
+            rwWaypoint: true,
+            rwTooltip: `${mod.label} · Waypoint #${wpIdx + 1} (drag in 3D)`,
+            modId: mod.id,
+            wpIndex: wpIdx,
+            side: mod.side,
+            liftMm: flushLiftMm,
+          };
           group.add(bead);
         });
       }
@@ -521,7 +561,10 @@ function buildModGroup(
           opacity: 0.88,
         });
         const thruCyl = makeSegmentCylinder(topPt, botPt, Math.max(0.00032, wireRadiusM * 1.25), sleeveMat, 12);
-        if (thruCyl) group.add(thruCyl);
+        if (thruCyl) {
+          thruCyl.userData = { rwTooltip: `${mod.label} · Via ${mod.side}→${mod.toSide} (${vp.xMm.toFixed(1)}, ${vp.yMm.toFixed(1)} mm)` };
+          group.add(thruCyl);
+        }
         for (const collarPt of [
           mmToWorld(vp.xMm, vp.yMm, mod.side, halfThicknessM, 0.12),
           mmToWorld(vp.xMm, vp.yMm, mod.toSide, halfThicknessM, 0.12),
@@ -600,14 +643,17 @@ export function Rework3DOverlay({
   onMoveWaypointRef.current = onMoveWaypoint;
   getCameraPoseRef.current = getCameraPose;
 
-  // Interactive raycast dragging on active wire's magenta 3D waypoint beads
+  const [hoverTip, setHoverTip] = useState<{ text: string; x: number; y: number } | null>(null);
+
+  // Interactive raycast dragging on active wire's magenta 3D waypoint beads + hover tooltips
   useEffect(() => {
-    if (!visible || !onMoveWaypoint) return;
+    if (!visible) { setHoverTip(null); return; }
     const raycaster = new Raycaster();
     const ndc = new Vector2();
     const hitPlane = new Plane(new Vector3(0, 1, 0), 0);
     const hitPt = new Vector3();
     let dragging: { modId: string; wpIndex: number; planeY: number } | null = null;
+    let lastHoverTs = 0;
 
     const toNdc = (clientX: number, clientY: number): boolean => {
       const container = containerRef.current;
@@ -641,18 +687,46 @@ export function Rework3DOverlay({
     };
 
     const onMove = (e: PointerEvent) => {
-      if (!dragging || !onMoveWaypointRef.current) return;
       const cam = cameraRef.current;
-      if (!cam || !toNdc(e.clientX, e.clientY)) return;
-      hitPlane.set(new Vector3(0, 1, 0), -dragging.planeY);
-      raycaster.setFromCamera(ndc, cam);
-      if (raycaster.ray.intersectPlane(hitPlane, hitPt)) {
-        onMoveWaypointRef.current(dragging.modId, dragging.wpIndex, {
-          xMm: Number((hitPt.x * 1000).toFixed(2)),
-          yMm: Number((-hitPt.z * 1000).toFixed(2)),
-        });
+      if (dragging && onMoveWaypointRef.current) {
+        if (!cam || !toNdc(e.clientX, e.clientY)) return;
+        hitPlane.set(new Vector3(0, 1, 0), -dragging.planeY);
+        raycaster.setFromCamera(ndc, cam);
+        if (raycaster.ray.intersectPlane(hitPlane, hitPt)) {
+          onMoveWaypointRef.current(dragging.modId, dragging.wpIndex, {
+            xMm: Number((hitPt.x * 1000).toFixed(2)),
+            yMm: Number((-hitPt.z * 1000).toFixed(2)),
+          });
+        }
+        e.stopPropagation();
+        return;
       }
-      e.stopPropagation();
+      const now = performance.now();
+      if (now - lastHoverTs < 45) return;
+      lastHoverTs = now;
+      const root = rootGroupRef.current;
+      const container = containerRef.current;
+      if (!cam || !root || !container || !toNdc(e.clientX, e.clientY)) {
+        setHoverTip((prev) => (prev ? null : prev));
+        return;
+      }
+      const targets: Mesh[] = [];
+      root.traverse((obj) => {
+        if (obj instanceof Mesh && obj.userData?.rwTooltip) targets.push(obj);
+      });
+      if (targets.length === 0) {
+        setHoverTip((prev) => (prev ? null : prev));
+        return;
+      }
+      raycaster.setFromCamera(ndc, cam);
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) {
+        setHoverTip((prev) => (prev ? null : prev));
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const text = String(hits[0].object.userData.rwTooltip);
+      setHoverTip({ text, x: e.clientX - rect.left + 12, y: e.clientY - rect.top - 10 });
     };
 
     const onUp = () => { dragging = null; };
@@ -870,6 +944,15 @@ export function Rework3DOverlay({
           );
         })}
       </div>
+      {hoverTip && (
+        <div
+          data-testid="rework-3d-tooltip"
+          className="pointer-events-none absolute z-20 whitespace-nowrap rounded border border-cyan-500/70 bg-slate-950/92 px-2 py-1 font-mono text-[10px] font-medium text-cyan-100 shadow-lg"
+          style={{ left: hoverTip.x, top: hoverTip.y }}
+        >
+          {hoverTip.text}
+        </div>
+      )}
     </div>
   );
 }

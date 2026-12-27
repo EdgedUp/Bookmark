@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3365 lines)
+### pcb-3d-studio/src/App.tsx (3401 lines)
 - L204:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -557,8 +557,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L54:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (364 lines)
-- L67:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (396 lines)
+- L75:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -660,31 +660,35 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L18:escapeHtml, L25:escapeReviewCsvCell, L38:reviewReportFileName, L67:buildFindingsCsv, L87:buildEcoCsv, L104:buildMarkdownReport, L270:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (876 lines)
-- L566:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (959 lines)
+- L609:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
+- L17:ReworkComplianceCard
 ### pcb-3d-studio/src/plugins/rework/reworkData.ts (1176 lines)
 - L21:TERMINATION_MODES, L78:AEROSPACE_WIRES, L241:COMMON_PASSIVE_VALUES, L254:REWORK_PACKAGES, L258:ADHESIVE_SPECS, L266:WIRE_COLORS, L276:IPC_REWORK_GUIDELINES
 - L401:isChipPassivePackage, L426:resolveWireSpec, L472:buildReworkRoute, L585:buildReworkFilletedCenterline, L657:computeEffectiveBendRadii, L669:autoFixModBendRadius, L688:evaluateReworkCompliance
 - L988:loadReworkMods, L999:saveReworkMods, L1007:exportReworkMarkdown, L1059:exportReworkCsv, L1098:isModPlaced, L1109:isExactPadOrViaTarget, L1126:formatReworkTarget
 - L1139:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (240 lines)
-- L32:ReworkExportTab
-### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (122 lines)
-- L27:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1274 lines)
-- L84:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (362 lines)
+- L36:ReworkExportTab
+### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
+- L29:ReworkModList
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1342 lines)
+- L87:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (443 lines)
-- L41:ReworkRoutePreview
-### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1264 lines)
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (573 lines)
+- L51:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1356 lines)
 - L27:REWORK_STATUSES, L42:generateTechnicianSteps, L188:recommendWireSpec, L273:checkRouteObstacles, L353:autoRouteAvoidingObstacles, L532:computeRouteCorners, L553:buildFilletedSvgPath
 - L596:checkNetBridgeWarning, L640:summarizeReworkCutList, L678:duplicateReworkMod, L703:computeAutoClearLiftMm, L731:buildContinuityMatrix, L793:buildRouteSvgMarkup, L986:exportReworkHtml
-- L1104:exportReworkMarkdownWithSteps, L1167:computeWireStackOffsets, L1225:exportReworkEcoSummary
+- L1104:exportReworkMarkdownWithSteps, L1167:computeWireStackOffsets, L1225:exportReworkEcoSummary, L1278:analyzeAffectedNets, L1324:findNearestClearVia
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
+### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
+- L18:ReworkWireSection
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:DIFF_PAIR_PATTERNS, L47:detectDifferentialPairs, L88:buildUnifiedCommandIndex, L147:scoreCommandEntry, L166:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
@@ -860,6 +864,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
+### tests/rework-e2e.test.js (59 lines, 1 cases)
+- L11: Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire, t…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
 ### tests/workbenches-labs-calcs.test.js (1672 lines, 24 cases)
@@ -1430,24 +1436,24 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
-### pcb-3d-studio/src/__tests__/reworkData.test.ts (409 lines, 17 cases)
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (434 lines, 17 cases)
 - L20: reworkData
 - L21: ships an aerospace wire gauge database and supports manual override
 - L45: routes orthogonal wires, calculates bond points, and checks sharp bends
 - L67: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
-- L122: reworkRouting
-- L123: auto-sizes lightest aerospace wire for air vs vacuum derating
-- L132: detects obstacle crossings and auto-routes around them
-- L149: builds rounded fillet paths and flags sharp corners
-- L156: flags conflicting power/ground net bridges without cut trace
-- L162: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
-- L184: flags heavy wire on small SMT packages and keeps remove-component exports cle…
-- L209: validates lifted-lead termination modes, heat-shrink sleeving, and steps
-- L239: classifies exact pad/via targets and formats readable rework labels
-- L252: routes around connector bodies and holes via A* and ignores opposite-side par…
-- L279: builds deterministic shared centerline for 2D/3D parity and auto-stacks cross…
-- L305: computes effective bend radii, auto-fixes tight corners, estimates parasitics…
-- L362: flags lifted leads on chip passives, resets lifted leads on duplicate, checks…
+- L124: reworkRouting
+- L125: auto-sizes lightest aerospace wire for air vs vacuum derating
+- L134: detects obstacle crossings and auto-routes around them
+- L151: builds rounded fillet paths and flags sharp corners
+- L158: flags conflicting power/ground net bridges without cut trace
+- L164: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
+- L186: flags heavy wire on small SMT packages and keeps remove-component exports cle…
+- L211: validates lifted-lead termination modes, heat-shrink sleeving, and steps
+- L241: classifies exact pad/via targets and formats readable rework labels
+- L254: routes around connector bodies and holes via A* and ignores opposite-side par…
+- L281: builds deterministic shared centerline for 2D/3D parity and auto-stacks cross…
+- L307: computes effective bend radii, auto-fixes tight corners, estimates parasitics…
+- L364: flags lifted leads on chip passives, resets lifted leads on duplicate, checks…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

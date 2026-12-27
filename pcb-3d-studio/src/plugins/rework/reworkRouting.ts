@@ -1261,3 +1261,95 @@ export function exportReworkEcoSummary(boardName: string, mods: readonly ReworkM
   }
   return lines.join('\n');
 }
+
+export interface AffectedNetsReport {
+  fromNet: string | null;
+  toNet: string | null;
+  fromPinCount: number;
+  toPinCount: number;
+  samplePeers: string[];
+  summary: string;
+}
+
+/**
+ * Computes which other board pins share the start/end nets of a rework mod so
+ * engineers immediately see downstream fanout affected by a jumper or cut trace.
+ */
+export function analyzeAffectedNets(
+  mod: ReworkMod,
+  pins: ReadonlyArray<{ id: string; refDes: string; number: string; netName: string | null }>,
+): AffectedNetsReport | null {
+  if (pins.length === 0) return null;
+  const fromPin = pins.find((p) => p.id === mod.fromTarget);
+  const toPin = pins.find((p) => p.id === mod.toTarget);
+  const fromNet = fromPin?.netName?.trim() || null;
+  const toNet = toPin?.netName?.trim() || null;
+  if (!fromNet && !toNet) return null;
+
+  const fromPeers = fromNet
+    ? pins.filter((p) => p.netName === fromNet && p.id !== mod.fromTarget)
+    : [];
+  const toPeers = toNet && toNet !== fromNet
+    ? pins.filter((p) => p.netName === toNet && p.id !== mod.toTarget)
+    : [];
+  const combined = [...fromPeers, ...toPeers];
+  const samplePeers = combined.slice(0, 6).map((p) => `${p.refDes}.${p.number}`);
+  const parts: string[] = [];
+  if (fromNet) parts.push(`${fromNet} (${fromPeers.length} other pin${fromPeers.length === 1 ? '' : 's'})`);
+  if (toNet && toNet !== fromNet) parts.push(`${toNet} (${toPeers.length} other pin${toPeers.length === 1 ? '' : 's'})`);
+  return {
+    fromNet,
+    toNet,
+    fromPinCount: fromPeers.length,
+    toPinCount: toPeers.length,
+    samplePeers,
+    summary: `Affected fanout: ${parts.join(' ↔ ')}${samplePeers.length ? ` — e.g. ${samplePeers.join(', ')}${combined.length > 6 ? '…' : ''}` : ''}`,
+  };
+}
+
+export interface ClearViaCandidate {
+  index: number;
+  name: string;
+  xMm: number;
+  yMm: number;
+  diameterMm: number;
+  distanceMm: number;
+  clearsWire: boolean;
+}
+
+/**
+ * Finds the nearest existing PTH/via to a target point (typically the route
+ * midpoint), prioritizing holes with diameter ≥ wireOdMm + clearanceMm.
+ */
+export function findNearestClearVia(
+  targetPt: ReworkPoint2D,
+  holes: ReadonlyArray<{ name?: string; x: number; y: number; diameterMm?: number }>,
+  wireOdMm = 0.56,
+  clearanceMm = 0.15,
+): ClearViaCandidate | null {
+  if (holes.length === 0) return null;
+  const minDia = wireOdMm + clearanceMm;
+  let bestClear: ClearViaCandidate | null = null;
+  let bestAny: ClearViaCandidate | null = null;
+  for (let i = 0; i < holes.length; i++) {
+    const h = holes[i];
+    const dia = h.diameterMm ?? 0;
+    const dist = Math.hypot(h.x - targetPt.xMm, h.y - targetPt.yMm);
+    const cand: ClearViaCandidate = {
+      index: i,
+      name: h.name || `Hole ${i + 1}`,
+      xMm: Number(h.x.toFixed(2)),
+      yMm: Number(h.y.toFixed(2)),
+      diameterMm: dia,
+      distanceMm: Number(dist.toFixed(2)),
+      clearsWire: dia >= minDia,
+    };
+    if (cand.clearsWire && (!bestClear || cand.distanceMm < bestClear.distanceMm)) {
+      bestClear = cand;
+    }
+    if (!bestAny || cand.distanceMm < bestAny.distanceMm) {
+      bestAny = cand;
+    }
+  }
+  return bestClear ?? bestAny;
+}

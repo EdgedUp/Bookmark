@@ -26,7 +26,15 @@ export interface ContextPinOption {
   netName: string | null;
 }
 
-export type ReworkContextAction = 'start-wire' | 'end-wire' | 'add-waypoint' | 'remove-part' | 'deadbug';
+export type ReworkContextAction =
+  | 'start-wire'
+  | 'end-wire'
+  | 'add-waypoint'
+  | 'place-cut'
+  | 'add-bond'
+  | 'set-via'
+  | 'remove-part'
+  | 'deadbug';
 
 interface Props {
   x: number;
@@ -199,6 +207,30 @@ export function ComponentContextMenu(p: Props) {
                 onClick={() => { p.onReworkAction?.('add-waypoint', reworkPinId || undefined); p.onClose(); }}
               >
                 Add route waypoint here{!p.hasActiveWireMod ? ' (no active wire)' : ''}
+              </button>
+              <button
+                type="button"
+                className={item}
+                disabled={!p.hasActiveWireMod}
+                onClick={() => { p.onReworkAction?.('place-cut', reworkPinId || undefined); p.onClose(); }}
+              >
+                Place cut-trace marker here
+              </button>
+              <button
+                type="button"
+                className={item}
+                disabled={!p.hasActiveWireMod}
+                onClick={() => { p.onReworkAction?.('add-bond', reworkPinId || undefined); p.onClose(); }}
+              >
+                Add staking bond dot here
+              </button>
+              <button
+                type="button"
+                className={item}
+                disabled={!p.hasActiveWireMod}
+                onClick={() => { p.onReworkAction?.('set-via', reworkPinId || undefined); p.onClose(); }}
+              >
+                Set through-board via here
               </button>
               <button
                 type="button"

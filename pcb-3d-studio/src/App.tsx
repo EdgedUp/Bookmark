@@ -1793,6 +1793,42 @@ export default function App() {
                     );
                     state.setActiveTab('rework');
                     showToast(`${active.label}: Added waypoint at ${targetLabel} (${ptMm.xMm}, ${ptMm.yMm} mm).`);
+                  } else if (action === 'place-cut') {
+                    const active = reworkMods.find((m) => m.id === activeReworkModId);
+                    if (!active) return;
+                    handleChangeReworkMods(
+                      reworkMods.map((m) =>
+                        m.id === active.id ? { ...m, cutTraceRequired: true, cutPt: ptMm } : m,
+                      ),
+                    );
+                    state.setActiveTab('rework');
+                    showToast(`${active.label}: Placed cut-trace marker at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
+                  } else if (action === 'add-bond') {
+                    const active = reworkMods.find((m) => m.id === activeReworkModId);
+                    if (!active) return;
+                    const existing = active.customBondPoints ?? [];
+                    handleChangeReworkMods(
+                      reworkMods.map((m) =>
+                        m.id === active.id
+                          ? { ...m, customBondPoints: [...existing, { xMm: ptMm.xMm, yMm: ptMm.yMm, kind: 'staking' }] }
+                          : m,
+                      ),
+                    );
+                    state.setActiveTab('rework');
+                    showToast(`${active.label}: Added staking bond dot at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
+                  } else if (action === 'set-via') {
+                    const active = reworkMods.find((m) => m.id === activeReworkModId);
+                    if (!active) return;
+                    const nextToSide = active.toSide && active.toSide !== active.side
+                      ? active.toSide
+                      : (active.side === 'TOP' ? 'BOT' : 'TOP');
+                    handleChangeReworkMods(
+                      reworkMods.map((m) =>
+                        m.id === active.id ? { ...m, toSide: nextToSide, transitionViaPt: ptMm } : m,
+                      ),
+                    );
+                    state.setActiveTab('rework');
+                    showToast(`${active.label}: Set ${active.side}→${nextToSide} feedthrough via at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
                   } else if (action === 'remove-part') {
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
                     mod.side = side;

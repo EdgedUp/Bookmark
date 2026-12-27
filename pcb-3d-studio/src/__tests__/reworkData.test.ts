@@ -102,6 +102,7 @@ describe('reworkData', () => {
 });
 
 import {
+  analyzeAffectedNets,
   autoRouteAvoidingObstacles,
   buildContinuityMatrix,
   buildFilletedSvgPath,
@@ -113,6 +114,7 @@ import {
   duplicateReworkMod,
   exportReworkEcoSummary,
   exportReworkHtml,
+  findNearestClearVia,
   generateTechnicianSteps,
   recommendWireSpec,
   summarizeReworkCutList,
@@ -404,5 +406,28 @@ describe('reworkRouting', () => {
     const dmm = buildContinuityMatrix([mod]);
     expect(dmm.some((row) => row.checkType === 'Isolation' && row.expected.includes('OPEN'))).toBe(true);
     expect(dmm.some((row) => row.checkType === 'Continuity' && row.probeA === 'U8.37' && row.probeB === 'C216.1')).toBe(true);
+
+    // Affected nets fanout (#2)
+    const samplePins = [
+      { id: 'pin/U8.37', refDes: 'U8', number: '37', netName: '3V3_ENET' },
+      { id: 'pin/R1.1', refDes: 'R1', number: '1', netName: '3V3_ENET' },
+      { id: 'pin/C216.1', refDes: 'C216', number: '1', netName: 'GND' },
+      { id: 'pin/U2.9', refDes: 'U2', number: '9', netName: 'GND' },
+    ];
+    const fanout = analyzeAffectedNets(mod, samplePins);
+    expect(fanout).not.toBeNull();
+    expect(fanout!.fromPinCount).toBe(1);
+    expect(fanout!.toPinCount).toBe(1);
+    expect(fanout!.summary).toContain('3V3_ENET');
+
+    // Nearest clear via (#8)
+    const holes = [
+      { name: 'V_TINY', x: 20.1, y: 10, diameterMm: 0.3 }, // too small for 0.56mm wire
+      { name: 'V_CLEAR', x: 22, y: 10, diameterMm: 0.9 },  // clears 0.56 + 0.15 = 0.71mm
+      { name: 'V_FAR', x: 40, y: 10, diameterMm: 1.2 },
+    ];
+    const best = findNearestClearVia({ xMm: 20, yMm: 10 }, holes, 0.56);
+    expect(best?.name).toBe('V_CLEAR');
+    expect(best?.clearsWire).toBe(true);
   });
 });

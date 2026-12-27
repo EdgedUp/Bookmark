@@ -8,6 +8,8 @@ export interface ReworkModListProps {
   activeModId: string | null;
   statusFilter: ReworkStatus | 'all';
   onChangeStatusFilter: (next: ReworkStatus | 'all') => void;
+  sideFilter: 'all' | 'TOP' | 'BOT';
+  onChangeSideFilter: (next: 'all' | 'TOP' | 'BOT') => void;
   pins: readonly PinSummary[];
   onSelectActiveMod: (id: string | null) => void;
   onMoveMod: (idx: number, dir: -1 | 1) => void;
@@ -29,6 +31,8 @@ export function ReworkModList({
   activeModId,
   statusFilter,
   onChangeStatusFilter,
+  sideFilter,
+  onChangeSideFilter,
   pins,
   onSelectActiveMod,
   onMoveMod,
@@ -52,32 +56,47 @@ export function ReworkModList({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1 text-[9px]">
-        <button
-          type="button"
-          onClick={() => onChangeStatusFilter('all')}
-          className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === 'all' ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
-        >
-          All ({mods.length})
-        </button>
-        {REWORK_STATUSES.map((st) => {
-          const count = mods.filter((m) => (m.status ?? 'proposed') === st.id).length;
-          if (count === 0 && statusFilter !== st.id) return null;
-          return (
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[9px]">
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onChangeStatusFilter('all')}
+            className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === 'all' ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
+          >
+            All ({mods.length})
+          </button>
+          {REWORK_STATUSES.map((st) => {
+            const count = mods.filter((m) => (m.status ?? 'proposed') === st.id).length;
+            if (count === 0 && statusFilter !== st.id) return null;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => onChangeStatusFilter(statusFilter === st.id ? 'all' : st.id)}
+                className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === st.id ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
+              >
+                {st.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-0.5 rounded border border-slate-800 bg-slate-950 p-0.5">
+          {(['all', 'TOP', 'BOT'] as const).map((s) => (
             <button
-              key={st.id}
+              key={s}
               type="button"
-              onClick={() => onChangeStatusFilter(statusFilter === st.id ? 'all' : st.id)}
-              className={`rounded border px-1.5 py-0.5 font-medium ${statusFilter === st.id ? 'border-cyan-500/70 bg-cyan-950/70 text-cyan-200' : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'}`}
+              onClick={() => onChangeSideFilter(s)}
+              className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${sideFilter === s ? 'bg-cyan-900/70 text-cyan-100' : 'text-slate-400 hover:text-slate-200'}`}
             >
-              {st.label} ({count})
+              {s === 'all' ? 'Both' : s}
             </button>
-          );
-        })}
+          ))}
+        </div>
       </div>
       <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
         {mods.map((m, idx) => {
           if (statusFilter !== 'all' && (m.status ?? 'proposed') !== statusFilter) return null;
+          if (sideFilter !== 'all' && m.side !== sideFilter && m.toSide !== sideFilter) return null;
           const res = evaluateReworkCompliance(m);
           const isActive = activeModId === m.id;
           const fromDisp = m.fromDisplayLabel || formatReworkTarget(m.fromTarget, pins);
