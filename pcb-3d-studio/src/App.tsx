@@ -1691,6 +1691,7 @@ export default function App() {
           {contextMenu && (
             <Suspense fallback={null}>
               <ComponentContextMenu
+                key={state.boardSha256 || state.boardName || 'empty'}
                 x={contextMenu.x}
                 y={contextMenu.y}
                 component={contextMenu.component}
@@ -3137,6 +3138,7 @@ export default function App() {
 
                 {state.activeTab === 'review' && (
                   <ReviewTabView
+                    key={state.boardSha256 || state.boardName || 'empty'}
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     bomRows={state.bomRows}
@@ -3164,6 +3166,7 @@ export default function App() {
 
                 {state.activeTab === 'rework' && (
                   <ReworkPanel
+                    key={state.boardSha256 || state.boardName || 'empty'}
                     boardName={state.boardName}
                     mods={reworkMods}
                     activeModId={activeReworkModId}
@@ -3324,6 +3327,7 @@ export default function App() {
 
                 {state.activeTab === 'present' && (
                   <PresentationTabView
+                    key={state.boardSha256 || state.boardName || 'empty'}
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     exportedBy={state.exportedBy}

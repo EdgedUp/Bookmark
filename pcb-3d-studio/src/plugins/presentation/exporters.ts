@@ -999,7 +999,59 @@ export function deckToPdf(deck: Deck): Uint8Array {
 /* ------------------------------------------------------------------ HTML */
 
 /** Defensive SVG cleanup: drop scripts, handlers, foreign/active content, dangerous links. */
+const SVG_ALLOWED_TAGS = new Set([
+  'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+  'text', 'tspan', 'title', 'desc', 'defs', 'lineargradient', 'radialgradient',
+  'stop', 'clippath', 'mask', 'pattern', 'marker', 'symbol',
+]);
+
 export function sanitizeSvg(svg: string): string {
+  const raw = String(svg ?? '');
+  if (!raw.trim()) return '';
+  if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(raw, 'image/svg+xml');
+      const root = doc.documentElement;
+      if (!root || root.tagName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
+        return sanitizeSvgFallback(raw);
+      }
+      const cleanNode = (node: Element) => {
+        for (const child of Array.from(node.children)) {
+          const tag = child.localName.toLowerCase();
+          if (!SVG_ALLOWED_TAGS.has(tag)) {
+            child.remove();
+            continue;
+          }
+          for (const attr of Array.from(child.attributes)) {
+            const name = attr.name.toLowerCase();
+            const val = attr.value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase();
+            if (name.startsWith('on') || name === 'style' || name === 'srcdoc') {
+              child.removeAttribute(attr.name);
+            } else if (
+              (name === 'href' || name === 'xlink:href' || name === 'src' || name === 'action' || name === 'formaction') &&
+              !val.startsWith('#')
+            ) {
+              child.removeAttribute(attr.name);
+            } else if (/url\(\s*['"]?\s*(?:https?:)?\/\//i.test(attr.value)) {
+              child.removeAttribute(attr.name);
+            }
+          }
+          cleanNode(child);
+        }
+      };
+      for (const attr of Array.from(root.attributes)) {
+        if (attr.name.toLowerCase().startsWith('on')) root.removeAttribute(attr.name);
+      }
+      cleanNode(root);
+      return new XMLSerializer().serializeToString(root);
+    } catch {
+      return sanitizeSvgFallback(raw);
+    }
+  }
+  return sanitizeSvgFallback(raw);
+}
+
+function sanitizeSvgFallback(svg: string): string {
   let s = String(svg ?? '');
   const dropTags = '(?:script|foreignObject|iframe|object|embed|link|meta|base|form|style|use|image|animate|animateTransform|animateMotion|set)';
   let prev = '';

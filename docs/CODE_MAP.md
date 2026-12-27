@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3401 lines)
+### pcb-3d-studio/src/App.tsx (3405 lines)
 - L204:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -431,9 +431,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/boardParseHandler.ts (203 lines)
 - L137:handleBoardParseRequest
+### pcb-3d-studio/src/core/boardSession.ts (125 lines)
+- L59:createBoardSessionStore, L124:useBoardSessionStore
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/canonicalBoard.ts (153 lines)
+- L76:buildCanonicalBoardModel
 ### pcb-3d-studio/src/core/conformance.ts (847 lines)
 - L135:detectVendorProfile, L211:analyzeIpc2581Conformance, L840:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
@@ -443,6 +447,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
 - L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
+### pcb-3d-studio/src/core/copperGraph.ts (214 lines)
+- L41:buildCopperGraph, L145:countCopperIslands, L169:shortestCopperPath
+### pcb-3d-studio/src/core/geometry/predicates.ts (162 lines)
+- L32:pointToSegmentDistance, L65:segmentIntersection, L85:segmentsIntersect, L101:segmentToSegmentDistance, L112:capsuleClearance, L117:pointInRing, L132:pointInPolygonWithHoles
+- L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (465 lines)
@@ -530,6 +539,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:CLASS_COLORS, L19:CLASS_BADGE, L73:NetsTab, L331:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/connectivity/powerDag.ts (138 lines)
+- L33:buildPowerDag
 ### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (171 lines)
 - L60:classifyPowerComponentRole, L72:isPowerPathComponent, L86:extractNominalVoltage, L112:isVoltageSupplyRailName, L124:listVoltageSupplyRails, L141:findPrimaryPowerInputRail, L158:formatPowerTreeReport
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (576 lines)
@@ -540,6 +551,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L22:BoardDiffPanel
 ### pcb-3d-studio/src/plugins/diff/diff.worker.ts (54 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/diff/procrustes.ts (111 lines)
+- L25:computeProcrustes2D, L91:detectNetRenames
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1116 lines)
@@ -551,6 +564,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:drcViolationKey, L27:loadDrcWaivers, L52:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
 - L16:DrcWidgets
+### pcb-3d-studio/src/plugins/drc/pourDrc.ts (65 lines)
+- L23:checkAnnularRings, L51:evaluatePointPourClearance
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
 ### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (514 lines)
@@ -629,9 +644,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L82:inferLayerFunction, L130:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (894 lines)
 - L25:AUDIENCE_PRESETS, L858:buildDeck
-### pcb-3d-studio/src/plugins/presentation/exporters.ts (1389 lines)
-- L693:deckToPptx, L866:deckToPdf, L1002:sanitizeSvg, L1096:deckToHtml, L1275:deckToMarkdown, L1312:deckAppendixJson, L1357:deckTablesCsv
-- L1377:presentationFileName
+### pcb-3d-studio/src/plugins/presentation/exporters.ts (1441 lines)
+- L693:deckToPptx, L866:deckToPdf, L1008:sanitizeSvg, L1148:deckToHtml, L1327:deckToMarkdown, L1364:deckAppendixJson, L1409:deckTablesCsv
+- L1429:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1059 lines)
@@ -664,11 +679,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L609:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (1265 lines)
-- L21:TERMINATION_MODES, L78:AEROSPACE_WIRES, L241:COMMON_PASSIVE_VALUES, L254:REWORK_PACKAGES, L258:ADHESIVE_SPECS, L266:WIRE_COLORS, L276:IPC_REWORK_GUIDELINES
-- L401:isChipPassivePackage, L426:resolveWireSpec, L472:buildReworkRoute, L585:buildReworkFilletedCenterline, L657:computeEffectiveBendRadii, L669:autoFixModBendRadius, L688:evaluateReworkCompliance
-- L1001:validateReworkModsArray, L1075:loadReworkMods, L1087:saveReworkMods, L1096:exportReworkMarkdown, L1148:exportReworkCsv, L1187:isModPlaced, L1198:isExactPadOrViaTarget
-- L1215:formatReworkTarget, L1228:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (1259 lines)
+- L23:TERMINATION_MODES, L80:AEROSPACE_WIRES, L243:COMMON_PASSIVE_VALUES, L256:REWORK_PACKAGES, L260:ADHESIVE_SPECS, L268:WIRE_COLORS, L278:IPC_REWORK_GUIDELINES
+- L403:isChipPassivePackage, L428:resolveWireSpec, L474:buildReworkRoute, L587:buildReworkFilletedCenterline, L659:computeEffectiveBendRadii, L671:autoFixModBendRadius, L690:evaluateReworkCompliance
+- L1003:validateReworkModsArray, L1077:loadReworkMods, L1085:saveReworkMods, L1090:exportReworkMarkdown, L1142:exportReworkCsv, L1181:isModPlaced, L1192:isExactPadOrViaTarget
+- L1209:formatReworkTarget, L1222:createDefaultReworkMod
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (371 lines)
 - L37:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
@@ -714,9 +729,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L214:DEFAULT_APPEARANCE, L223:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
+### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
+- L22:isAbortError, L33:createAsyncTaskRunner
+### pcb-3d-studio/src/utils/boardStorage.ts (91 lines)
+- L15:isValidBoardKey, L22:buildBoardStorageKey, L41:readBoardStorageJson, L59:writeBoardStorageJson, L79:removeBoardStorageKey
+### pcb-3d-studio/src/utils/exportGateway.ts (109 lines)
+- L47:fnv1a32Hex, L56:scanExportForLeaks, L73:sanitizeExportStem, L78:prepareTextExport
 ### pcb-3d-studio/src/utils/exportPipeline.ts (183 lines)
 - L15:formatElementCoordsMm, L35:buildEcadCoordsCsv, L81:buildNetlistJson, L114:buildNetlistCsv, L138:safeFileStem, L142:downloadDataUrl, L149:downloadTextFile
 - L159:copyToClipboard
+### pcb-3d-studio/src/utils/importTransaction.ts (87 lines)
+- L28:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
@@ -1315,6 +1338,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347: distance LOD
 - L348: High is always exact; far huge arrays simplify; zoom-in is exact
 - L364: far-simplified huge array keeps body extent with far fewer vertices
+### pcb-3d-studio/src/__tests__/phases1to4.test.ts (284 lines, 16 cases)
+- L31: Phase 1 — Foundations
+- L32: BoardSession enforces monotonic tokens and clears identity atomically on fail…
+- L54: AsyncTaskRunner aborts superseded tasks cleanly
+- L68: boardStorage rejects sentinel/weak keys and supports legacy read fallback
+- L84: Phase 2 — Geometry kernel, classifier, export gateway, import tx
+- L85: computes exact capsule clearance, intersections, and polygon-with-holes membe…
+- L108: classifies key net-name table cleanly
+- L115: exportGateway blocks leaks and raw SHA under redaction policy
+- L151: importTransaction previews delta, flags board SHA mismatch, and preserves und…
+- L169: Phase 3 — Canonical board, copper graph, power DAG
+- L170: builds canonical board model sorted by stackup sequence with pour holes
+- L202: splits T-junctions in copperGraph and computes shortest-path pin-to-pin length
+- L218: builds powerDag with ground-checked decaps and per-edge IR drop
+- L250: Phase 4 — Procrustes diff & exact pour DRC
+- L251: recovers 90-degree rigid transform and detects net renames
+- L267: flags annular ring violations and evaluates pour hole clearance
 ### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides

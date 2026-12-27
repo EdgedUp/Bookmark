@@ -1,3 +1,5 @@
+import { readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
+
 /**
  * Board Modification & Rework Engine (White Wiring / Deadbugging).
  *
@@ -1074,23 +1076,15 @@ function isPersistableBoardKey(boardKey: string): boolean {
 
 export function loadReworkMods(boardKey: string): ReworkMod[] {
   if (!isPersistableBoardKey(boardKey)) return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + boardKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return validateReworkModsArray(parsed).mods;
-  } catch {
-    return [];
-  }
+  const parsed = readBoardStorageJson<unknown>('rework', boardKey, {
+    legacyKey: STORAGE_PREFIX + boardKey,
+  });
+  return parsed ? validateReworkModsArray(parsed).mods : [];
 }
 
 export function saveReworkMods(boardKey: string, mods: readonly ReworkMod[]): void {
   if (!isPersistableBoardKey(boardKey)) return;
-  try {
-    window.localStorage.setItem(STORAGE_PREFIX + boardKey, JSON.stringify(mods));
-  } catch {
-    /* file:// or quota exceeded — best-effort persistence */
-  }
+  writeBoardStorageJson('rework', boardKey, mods);
 }
 
 export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod[]): string {
