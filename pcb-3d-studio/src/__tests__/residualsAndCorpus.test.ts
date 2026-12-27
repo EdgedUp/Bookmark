@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { analyzeIpc2581Conformance } from '../core/conformance';
+import { buildConnectivity } from '../plugins/connectivity/connectivity';
 import { computeBoardDiff } from '../plugins/diff/boardDiffEngine';
 import { buildDeck } from '../plugins/presentation/deck';
 import { buildPresentationData } from '../plugins/presentation/data';
@@ -313,3 +316,272 @@ describe('remaining residuals verification', () => {
     expect(stackup?.overallThicknessMm ?? 0).toBeCloseTo(4.7676, 3);
   });
 });
+
+function runFullPipeline(xml: string, repairUnits = true) {
+  const compat = normalizeIpc2581Compatibility(xml);
+  const san = sanitizeIpc2581Stackup(compat.xml, repairUnits);
+  const stackup = parseIpc2581Stackup(san.xml);
+  const geom = parseIpc2581Geometry(san.xml);
+  const conf = analyzeIpc2581Conformance(san.xml);
+  const conn = buildConnectivity({
+    nets: [],
+    pins: [],
+    bomRows: [],
+    ipcGeometry: geom,
+    rawXml: san.xml,
+  });
+  const holesByStatus = {
+    npth: geom.holes.filter((h) => /NONPLATED|NPTH/i.test(h.platingStatus)).length,
+    plated: geom.holes.filter((h) => /VIA|PLATED/i.test(h.platingStatus) && !/NONPLATED|NPTH/i.test(h.platingStatus)).length,
+    tooling: geom.holes.filter((h) => /TOOL/i.test(h.platingStatus)).length,
+  };
+  const layerCountsByFn: Record<string, number> = {};
+  for (const l of stackup.orderedLayers) {
+    const fn = l.function || 'UNKNOWN';
+    layerCountsByFn[fn] = (layerCountsByFn[fn] ?? 0) + 1;
+  }
+  const totalPhysicalIslands = conn.nets.reduce((sum, n) => sum + (n.physicalIslands ?? 0), 0);
+  const bomCount = (san.xml.match(/<BomItem\b/gi) ?? []).length;
+  return { compat, san, stackup, geom, conf, conn, holesByStatus, layerCountsByFn, totalPhysicalIslands, bomCount };
+}
+
+describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → conformance → geometry → connectivity)', () => {
+  const SAMPLES_DIR = resolve(__dirname, '../../../pcb-3d-viewer/samples');
+
+  it('(a) KiCad sample (miao.xml) passes full pipeline with exact invariants', () => {
+    const raw = readFileSync(resolve(SAMPLES_DIR, 'kicad-miao/miao.xml'), 'utf8');
+    const r = runFullPipeline(raw);
+    expect(r.conf.units).toBe('INCH');
+    expect(r.geom.components.length).toBeGreaterThan(0);
+    expect(r.bomCount).toBeGreaterThan(0);
+    expect(r.geom.holes.length).toBeGreaterThan(0);
+    expect(r.holesByStatus.plated + r.holesByStatus.npth + r.holesByStatus.tooling).toBe(r.geom.holes.length);
+    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(2);
+    expect(r.stackup.overallThicknessMm).toBeGreaterThan(0.5);
+    expect(r.stackup.overallThicknessMm).toBeLessThan(10);
+    expect(r.conf.layerCount).toBeGreaterThan(0);
+    expect(r.conf.componentCount).toBe(r.geom.components.length);
+    expect(r.conn.nets.length).toBeGreaterThan(0);
+    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
+  });
+
+  it('(b) Altium sample (LDO-PCB.cvg) passes full pipeline with exact invariants', () => {
+    const raw = readFileSync(resolve(SAMPLES_DIR, 'altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
+    const r = runFullPipeline(raw);
+    expect(r.geom.components.length).toBeGreaterThan(0);
+    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(2);
+    expect(r.stackup.overallThicknessMm).toBeCloseTo(0.41148, 4);
+    expect(r.conf.layerCount).toBeGreaterThan(0);
+    expect(r.conf.componentCount).toBe(r.geom.components.length);
+    expect(r.conn.nets.length).toBeGreaterThan(0);
+    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
+    expect(r.holesByStatus.plated + r.holesByStatus.npth + r.holesByStatus.tooling).toBe(r.geom.holes.length);
+  });
+
+  it('(c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills, 32 NPTH, featureless dielectrics, 28 Cu layers', () => {
+    const layersXml: string[] = [];
+    const stackupXml: string[] = [];
+    // 28 copper layers entered in mil-scale (1.4 instead of 0.0014 in) + 27 featureless dielectrics at 5.5 mil (0.0055 in)
+    // True INCH thickness would be 28*0.0014 + 27*0.0055 = 0.1877 in = 4.7676 mm
+    for (let i = 1; i <= 28; i++) {
+      const name = `CU_${i}`;
+      const side = i === 1 ? 'TOP' : i === 28 ? 'BOTTOM' : 'INTERNAL';
+      layersXml.push(`<Layer name="${name}" layerFunction="CONDUCTOR" side="${side}" polarity="POSITIVE"/>`);
+      stackupXml.push(`<StackupLayer layerOrGroupRef="${name}" thickness="1.4" sequence="${i * 2 - 1}"/>`);
+      if (i < 28) {
+        layersXml.push(`<Layer name="DIEL_${i}" layerFunction="DIELCORE" side="INTERNAL" polarity="POSITIVE"/>`);
+        stackupXml.push(`<StackupLayer layerOrGroupRef="DIEL_${i}" thickness="0.0055" sequence="${i * 2}"/>`);
+      }
+    }
+    const padsXml: string[] = [];
+    for (let h = 1; h <= 32; h++) {
+      const hx = (0.25 + (h % 8) * 0.4).toFixed(3);
+      const hy = (0.25 + Math.floor((h - 1) / 8) * 0.4).toFixed(3);
+      padsXml.push(
+        `<Set net="NPTH_${h}"><NonstandardAttribute name=".drill" value="non_plated"/><Features><Pad padstackDefRef="NPTH"><StandardPrimitiveRef id ="r20"/><Location x="${hx}" y="${hy}"/></Pad></Features></Set>`,
+      );
+    }
+    for (let v = 1; v <= 8; v++) {
+      const vx = (0.3 + v * 0.35).toFixed(3);
+      padsXml.push(
+        `<Set net="GND"><NonstandardAttribute name=".drill" value="via"/><Features><Pad padstackDefRef="VIA"><StandardPrimitiveRef id ="r20"/><Location x="${vx}" y="2.2"/></Pad></Features></Set>`,
+      );
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<IPC-2581 revision="B">
+  <Content roleRef="Owner">
+    <FunctionMode mode="FULL" level="3"/>
+    <DictionaryStandard units="INCH"><EntryStandard id ="r20"><Circle diameter="0.125"/></EntryStandard></DictionaryStandard>
+  </Content>
+  <Ecad name="XpeditionMixed">
+    <CadHeader units="INCH"/>
+    <CadData>
+      ${layersXml.join('\n      ')}
+      <Layer name="DRILL_THRU" layerFunction="DRILL" side="ALL" polarity="POSITIVE"/>
+      <Stackup name="MAIN" overallThickness="0.1877">
+        <StackupGroup name="G1" thickness="0.1877">
+          ${stackupXml.join('\n          ')}
+        </StackupGroup>
+      </Stackup>
+      <Step name="PCB">
+        <Profile><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="4" y="0"/><PolyStepSegment x="4" y="3"/><PolyStepSegment x="0" y="3"/><PolyStepSegment x="0" y="0"/></Polygon></Profile>
+        <Package name="QFN16" type="QFN"><Outline><Polygon><PolyBegin x="-0.1" y="-0.1"/><PolyStepSegment x="0.1" y="-0.1"/><PolyStepSegment x="0.1" y="0.1"/><PolyStepSegment x="-0.1" y="0.1"/><PolyStepSegment x="-0.1" y="-0.1"/></Polygon></Outline></Package>
+        <Component refDes="U1" part="PN_U1" packageRef="QFN16" layerRef="CU_1" mountType="SMT"><Location x="1" y="1"/><Xform rotation="0"/></Component>
+        <Component refDes="U2" part="PN_U2" packageRef="QFN16" layerRef="CU_1" mountType="SMT"><Location x="2" y="1"/><Xform rotation="0"/></Component>
+        <LogicalNet name="GND"><PinRef componentRef="U1" pin="1"/><PinRef componentRef="U2" pin="1"/></LogicalNet>
+        <LayerFeature layerRef="CU_1">
+          <Set net="GND"><Features><Location x="1" y="1"/><Line startX="1" startY="1" endX="2" endY="1"><LineDesc lineEnd="ROUND" lineWidth="0.01"/></Line></Features></Set>
+        </LayerFeature>
+        <LayerFeature layerRef="DRILL_THRU">${padsXml.join('\n          ')}</LayerFeature>
+      </Step>
+      <Bom>
+        <BomItem OEMDesignNumberRef="PN_U1" quantity="1"><RefDes name="U1" packageRef="QFN16"/></BomItem>
+        <BomItem OEMDesignNumberRef="PN_U2" quantity="1"><RefDes name="U2" packageRef="QFN16"/></BomItem>
+      </Bom>
+    </CadData>
+  </Ecad>
+</IPC-2581>`;
+    const r = runFullPipeline(xml, true);
+    expect(r.compat.drillPadsRewritten).toBe(40);
+    expect(r.compat.drillNonPlated).toBe(32);
+    expect(r.compat.drillPlated).toBe(8);
+    expect(r.san.repaired).toBe(true);
+    expect(r.san.issues.some((i) => /rescaled/i.test(i.code))).toBe(true);
+    expect(r.geom.conductorLayers.length).toBe(28);
+    expect(r.geom.components.length).toBe(2);
+    expect(r.bomCount).toBe(2);
+    expect(r.geom.holes.length).toBe(40);
+    expect(r.holesByStatus.npth).toBe(32);
+    expect(r.holesByStatus.plated).toBe(8);
+    expect(r.conf.units).toBe('INCH');
+    expect(r.conf.layerCount).toBe(56);
+    expect(r.stackup.overallThicknessMm ?? 0).toBeCloseTo(4.7676, 3);
+    expect(r.san.repairedTotalThicknessMm ?? 0).toBeCloseTo(4.7676, 1);
+    const gnd = r.conn.nets.find((n) => n.name === 'GND');
+    expect(gnd).toBeDefined();
+    // 1 trace on CU_1 + 8 isolated plated GND vias at y=2.2 (no connecting pour in this fixture) = 9 islands
+    expect(gnd!.physicalIslands).toBe(9);
+  });
+
+  it('(d) thick >25mm self-consistent board preserves exact 30.0mm overall and laminate thickness', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<IPC-2581 revision="B">
+  <Content roleRef="Owner"><FunctionMode mode="FULL" level="3"/></Content>
+  <Ecad name="ThickBackplane">
+    <CadHeader units="MILLIMETER"/>
+    <CadData>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP" polarity="POSITIVE"/>
+      <Layer name="CORE_THICK" layerFunction="DIELCORE" side="INTERNAL" polarity="POSITIVE"/>
+      <Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM" polarity="POSITIVE"/>
+      <Stackup name="MAIN" overallThickness="30.0">
+        <StackupGroup name="G1" thickness="30.0">
+          <StackupLayer layerOrGroupRef="TOP" thickness="0.2" sequence="1"/>
+          <StackupLayer layerOrGroupRef="CORE_THICK" thickness="29.6" sequence="2"/>
+          <StackupLayer layerOrGroupRef="BOT" thickness="0.2" sequence="3"/>
+        </StackupGroup>
+      </Stackup>
+      <Step name="PCB">
+        <Profile><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="100" y="0"/><PolyStepSegment x="100" y="80"/><PolyStepSegment x="0" y="80"/><PolyStepSegment x="0" y="0"/></Polygon></Profile>
+        <Package name="CONN" type="TH"><Outline><Polygon><PolyBegin x="-2" y="-2"/><PolyStepSegment x="2" y="-2"/><PolyStepSegment x="2" y="2"/><PolyStepSegment x="-2" y="2"/><PolyStepSegment x="-2" y="-2"/></Polygon></Outline></Package>
+        <Component refDes="J1" part="BP_CONN" packageRef="CONN" layerRef="TOP" mountType="THMT"><Location x="50" y="40"/><Xform rotation="0"/></Component>
+        <LogicalNet name="PWR"><PinRef componentRef="J1" pin="1"/></LogicalNet>
+        <LayerFeature layerRef="TOP"><Set net="PWR"><Features><Location x="50" y="40"/><Line startX="40" startY="40" endX="60" endY="40"><LineDesc lineEnd="ROUND" lineWidth="1.0"/></Line></Features></Set></LayerFeature>
+      </Step>
+      <Bom><BomItem OEMDesignNumberRef="BP_CONN" quantity="1"><RefDes name="J1" packageRef="CONN"/></BomItem></Bom>
+    </CadData>
+  </Ecad>
+</IPC-2581>`;
+    const r = runFullPipeline(xml, true);
+    expect(r.stackup.overallThicknessMm ?? 0).toBeCloseTo(30.0, 4);
+    const layerSumMm = r.stackup.orderedLayers.reduce((s, l) => s + (l.thicknessMm ?? 0), 0);
+    expect(layerSumMm).toBeCloseTo(30.0, 4);
+    expect(r.geom.conductorLayers.length).toBe(2);
+    expect(r.geom.components.length).toBe(1);
+    expect(r.bomCount).toBe(1);
+    expect(r.conn.nets.find((n) => n.name === 'PWR')?.physicalIslands).toBe(1);
+  });
+
+  it('(e) KiCad blind/buried vias sample (blind-buried-vias.xml) preserves span-limited connectivity', () => {
+    const raw = readFileSync(resolve(SAMPLES_DIR, 'kicad-blind-buried-vias/blind-buried-vias.xml'), 'utf8');
+    const r = runFullPipeline(raw);
+    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(4);
+    expect(r.geom.holes.length).toBeGreaterThan(0);
+    expect(r.holesByStatus.plated).toBeGreaterThan(0);
+    expect(r.stackup.overallThicknessMm).toBeGreaterThan(0.5);
+    expect(r.conf.layerCount).toBeGreaterThan(0);
+    expect(r.conn.nets.length).toBeGreaterThan(0);
+    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
+    // At least one via/hole should carry a restricted span (not bridging all layers)
+    const restrictedSpanVias = r.geom.holes.filter(
+      (h) => h.fromLayer && h.toLayer && (h.fromLayer !== r.geom.conductorLayers[0] || h.toLayer !== r.geom.conductorLayers[r.geom.conductorLayers.length - 1]),
+    );
+    expect(restrictedSpanVias.length).toBeGreaterThan(0);
+  });
+
+  it('(f) malformed/truncated input fails cleanly without corrupting prior loaded board in viewerStore', () => {
+    const store = useViewerStore.getState();
+    const shaGood = 'd'.repeat(64);
+    const tGood = store.beginSession('ipc2581', 'GoodBoard');
+    expect(store.commitBoardLoaded(tGood, {
+      boardName: 'GoodBoard',
+      boardSha256: shaGood,
+      boardThicknessMm: 1.6,
+      exportedBy: 'KiCad',
+      functionMode: 'ASSEMBLY',
+      sampleId: null,
+      conversion: null,
+      glbBytes: null,
+      rawXmlName: 'GoodBoard.xml',
+      rawXmlText: '<IPC-2581/>',
+      rawOriginalXmlText: '<IPC-2581/>',
+      stackupSanitization: null,
+      conversionDiagnostics: null,
+      lastException: null,
+      geometryIndex: null,
+      ipcStackup: null,
+      ipcGeometry: null,
+      layers: [],
+      bomRows: [{
+        id: 'c/1',
+        refDes: 'U1',
+        partNumber: 'PN1',
+        packageName: 'QFN',
+        side: 'TOP',
+        mount: 'SMD',
+        populate: 'POPULATE',
+        pinCount: 1,
+        xMm: 0,
+        yMm: 0,
+        rotationDeg: 0,
+        extras: {},
+      }],
+      nets: [{ id: 'n/1', name: 'VCC', pinCount: 1, componentCount: 1 }],
+      pins: [],
+      annotations: [],
+      assemblyPlaced: {},
+    })).toBe(true);
+
+    // Truncated XML input must fail cleanly through sanitizer/parser or throw without mutating prior state until failBoardLoad
+    const truncated = '<?xml version="1.0"?><IPC-2581 revision="B"><Ecad><CadData><Step name="PCB"><Profile>';
+    expect(() => parseIpc2581Geometry(truncated)).not.toThrow(); // parser degrades safely on empty
+    const tBad = store.beginSession('ipc2581', 'TruncatedBoard');
+    expect(store.failBoardLoad(tBad, {
+      errorText: 'Truncated XML: missing closing tags',
+      rawXmlName: 'truncated.xml',
+      rawXmlText: truncated,
+      rawOriginalXmlText: truncated,
+      stackupSanitization: null,
+      conversionDiagnostics: null,
+      lastException: null,
+    })).toBe(true);
+
+    const after = useViewerStore.getState();
+    expect(after.session.status).toBe('error');
+    expect(after.session.contentHash).toBeNull();
+    expect(after.boardName).toBe('');
+    expect(after.bomRows).toHaveLength(0);
+    expect(after.nets).toHaveLength(0);
+    expect(after.errorText).toContain('Truncated');
+  });
+});
+

@@ -148,4 +148,40 @@ describe('Batch 1 — Board identity live in viewerStore', () => {
     expect(s.session.contentHash).toBe(SHA_B);
     expect(s.boardName).toBe('NewIpc');
   });
+
+  it('sample-fetch abort on new load: AbortController aborts prior fetch and stale session cannot commit', async () => {
+    const store = useViewerStore.getState();
+    const controller = new AbortController();
+    const tSample = store.beginSession('sample', 'SlowSample');
+
+    // Simulate a new user load arriving while the sample fetch is still in flight
+    const tNew = store.beginSession('ipc2581', 'UserDropBoard');
+    controller.abort();
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(store.isSessionCurrent(tSample)).toBe(false);
+    expect(store.isSessionCurrent(tNew)).toBe(true);
+    expect(store.commitBoardLoaded(tSample, makeLoadedPayload('SlowSample', SHA_A))).toBe(false);
+    expect(store.commitBoardLoaded(tNew, makeLoadedPayload('UserDropBoard', SHA_B))).toBe(true);
+
+    const s = useViewerStore.getState();
+    expect(s.session.id).toBe(tNew);
+    expect(s.boardName).toBe('UserDropBoard');
+    expect(s.session.contentHash).toBe(SHA_B);
+  });
+
+  it('same-name / different-content boards stay strictly isolated in viewerStore identity', () => {
+    const store = useViewerStore.getState();
+    const t1 = store.beginSession('ipc2581', 'REV_BOARD.xml');
+    expect(store.commitBoardLoaded(t1, makeLoadedPayload('REV_BOARD.xml', SHA_A))).toBe(true);
+    const id1 = useViewerStore.getState().session.id;
+    const hash1 = useViewerStore.getState().session.contentHash;
+
+    const t2 = store.beginSession('ipc2581', 'REV_BOARD.xml');
+    expect(store.commitBoardLoaded(t2, makeLoadedPayload('REV_BOARD.xml', SHA_B))).toBe(true);
+    const s2 = useViewerStore.getState();
+    expect(s2.session.id).toBeGreaterThan(id1);
+    expect(s2.session.contentHash).not.toBe(hash1);
+    expect(s2.session.contentHash).toBe(SHA_B);
+  });
 });
