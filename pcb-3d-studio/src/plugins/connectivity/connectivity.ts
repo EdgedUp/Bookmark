@@ -17,6 +17,7 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import { pointInRing, segmentToSegmentDistance } from '../../core/geometry/predicates';
+import { decodeXmlEntities } from '../../core/ipcXmlScanner';
 import { detectDifferentialPairs } from '../search/commandIndex';
 
 /* ------------------------------------------------------------------ types */
@@ -228,7 +229,10 @@ function parseAttrsLoose(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const re = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(raw)) !== null) attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? '';
+  // Decode entities so net/refdes names match the geometry parser's decoded
+  // names (`BUS&lt;1&gt;` here vs `BUS<1>` there otherwise split one net
+  // into two phantom nets).
+  while ((m = re.exec(raw)) !== null) attrs[m[1].toLowerCase()] = decodeXmlEntities(m[2] ?? m[3] ?? '');
   return attrs;
 }
 
@@ -1131,7 +1135,33 @@ function polygonsOverlapOutsideCutouts(
  * layer). Unindexed `top_pads`/`bot_pads` resolve to first/last conductor.
  * Returns null when unresolvable, -1 when an encoded index is out of range.
  */
+/**
+ * Memoized by conductor-layer array identity + raw name: a board has only a
+ * handful of distinct layer names but millions of candidate pairs, so the
+ * regex/findIndex resolution below must run once per name, not per pair.
+ * Conductor arrays are treated as immutable (geometry builds them once);
+ * a fresh array simply gets a fresh cache. WeakMap lets board caches be
+ * collected with their geometry.
+ */
+const layerIndexCache = new WeakMap<readonly string[], Map<string, number | null>>();
+
 function resolveLayerIndexForCompat(
+  name: string,
+  conductorLayers: readonly string[],
+): number | null {
+  let byName = layerIndexCache.get(conductorLayers);
+  if (!byName) {
+    byName = new Map();
+    layerIndexCache.set(conductorLayers, byName);
+  }
+  const hit = byName.get(name);
+  if (hit !== undefined) return hit;
+  const resolved = resolveLayerIndexForCompatUncached(name, conductorLayers);
+  byName.set(name, resolved);
+  return resolved;
+}
+
+function resolveLayerIndexForCompatUncached(
   name: string,
   conductorLayers: readonly string[],
 ): number | null {
@@ -1170,11 +1200,13 @@ function resolveLayerIndexForCompat(
   return null;
 }
 
+const NO_CONDUCTOR_LAYERS: readonly string[] = [];
+
 function layersCompatible(
   a: string,
   b: string,
   layerSides: Record<string, string>,
-  conductorLayers: readonly string[] = [],
+  conductorLayers: readonly string[] = NO_CONDUCTOR_LAYERS,
 ): boolean {
   if (!a || !b || a === '*' || b === '*' || a === b) return true;
   const idxA = resolveLayerIndexForCompat(a, conductorLayers);

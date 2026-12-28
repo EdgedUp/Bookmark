@@ -330,6 +330,28 @@ describe('IPC-2581 XML parsing', () => {
     expect(parsed.layersByNet.get('GND')).toContain('TOP');
   });
 
+  it('decodes XML entities in attribute values (no phantom nets)', () => {
+    // Same net spelled with named, decimal and hex entities across Net/Set/
+    // PadStack must be ONE net, matching the geometry parser's decoded name.
+    const entXml = `<IPC-2581><CadData>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <Component refDes="U&amp;1" part="A&quot;B" packageRef="P&apos;1" layerRef="TOP"/>
+      <Net name="BUS&lt;1&gt;"><PinRef componentRef="U&amp;1" pin="1"/></Net>
+      <Net name="BUS&#60;2&#62;"><PinRef componentRef="U&amp;1" pin="2"/></Net>
+      <LayerFeature layerRef="TOP"><Set net="BUS&#x3C;1&#X3E;"/></LayerFeature>
+      <PadStack net="BUS&lt;1&gt;"><Hole name="V1" platingStatus="VIA"/></PadStack>
+    </CadData></IPC-2581>`;
+    const parsed = parseIpcConnectivityXml(entXml);
+    expect([...parsed.netPinRefs.keys()].sort()).toEqual(['BUS<1>', 'BUS<2>']);
+    expect(parsed.layersByNet.get('BUS<1>')).toContain('TOP');
+    expect(parsed.viaCountByNet.get('BUS<1>')).toBe(1);
+    expect(parsed.components[0]).toMatchObject({ refDes: 'U&1', part: 'A"B', packageRef: "P'1" });
+    expect(parsed.allPinRefs[0].componentRef).toBe('U&1');
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: entXml });
+    expect(g.nets.map((n) => n.name).sort()).toEqual(['BUS<1>', 'BUS<2>']);
+    expect(g.checks.some((c) => c.code === 'pin-multiple-nets')).toBe(false);
+  });
+
   it('builds graph from XML alone and flags missing/unknown PinRefs', () => {
     const g = buildConnectivity({ nets: [], pins: [], bomRows: [bom('U1'), bom('U2')], ipcGeometry: null, rawXml: xml });
     const gnd = g.nets.find((n) => n.name === 'GND')!;

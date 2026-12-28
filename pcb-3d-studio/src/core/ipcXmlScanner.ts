@@ -48,7 +48,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 /** Decodes XML named entities and decimal/hex numeric character references. */
 export function decodeXmlEntities(value: string): string {
   if (!value.includes('&')) return value;
-  return value.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (full, body: string) => {
+  return value.replace(/&(#x[0-9a-fA-F]+|#X[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (full, body: string) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const code = Number.parseInt(body.slice(2), 16);
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
