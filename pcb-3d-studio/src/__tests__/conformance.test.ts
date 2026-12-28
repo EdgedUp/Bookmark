@@ -11,6 +11,11 @@ import {
   presetRepairSelection,
   serializeConformanceAudit,
 } from '../core/conformance';
+import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
+import {
+  sanitizeIpc2581Stackup,
+  summarizeStackupSanitization,
+} from '../core/ipcStackupSanitizer';
 
 const XML = `<?xml version="1.0"?>
 <IPC2581 revision="C">
@@ -333,5 +338,22 @@ describe('repair preview: diff, idempotence, hashes, audit, filenames', () => {
     expect(names.auditJson).toMatch(/\.conformance-audit\.json$/);
     expect(names.auditMarkdown).toMatch(/\.conformance-audit\.md$/);
     expect(conformanceExportFileNames('', new Date(2026, 0, 1, 0, 5)).repaired).toContain('board-20260101-0005');
+  });
+
+  it('prepared inputs produce identical diagnostics without duplicate scans', () => {
+    const compat = normalizeIpc2581Compatibility(XML);
+    const prepared = {
+      compatibility: {
+        pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+        ordinalPinPackages: compat.ordinalPinPackages,
+        ordinalPinsNormalized: compat.ordinalPinsNormalized,
+      },
+      stackup: summarizeStackupSanitization(sanitizeIpc2581Stackup(compat.xml)),
+    };
+    const direct = analyzeIpc2581Conformance(XML);
+    const reused = analyzeIpc2581Conformance(XML, prepared);
+    const strip = (r: typeof direct) => ({ ...r, generatedAt: '' });
+    expect(strip(reused)).toEqual(strip(direct));
+    expect(reused.findings.map((f) => f.code)).toContain('pinref-casing');
   });
 });

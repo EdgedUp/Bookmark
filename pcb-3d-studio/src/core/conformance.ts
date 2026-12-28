@@ -208,7 +208,22 @@ interface PackageScan {
   pinNames: Map<string, number>;
 }
 
-export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
+/** Results the board-load prepare stage already computed for this exact XML.
+ * Passing them skips conformance's duplicate compatibility + stackup
+ * sanitization scans; findings are identical either way. */
+export interface PreparedConformanceInputs {
+  compatibility: {
+    pinRefCaseNormalizations: number;
+    ordinalPinPackages: number;
+    ordinalPinsNormalized: number;
+  };
+  stackup: StackupSanitizationSummary;
+}
+
+export function analyzeIpc2581Conformance(
+  xml: string,
+  prepared?: PreparedConformanceInputs,
+): ConformanceReport {
   const findings: ConformanceFinding[] = [];
   const lineIndex = xml ? createLineIndex(xml) : null;
   let seq = 0;
@@ -753,7 +768,8 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
   }
 
   // --- Compatibility repairs ------------------------------------------------------
-  const compatibility = normalizeIpc2581Compatibility(xml);
+  const compatFull = prepared ? null : normalizeIpc2581Compatibility(xml);
+  const compatibility = prepared?.compatibility ?? compatFull!;
   if (compatibility.pinRefCaseNormalizations > 0) {
     const first = /<(?!PinRef\b)[Pp][Ii][Nn][Rr][Ee][Ff]\b|<PinRef[^>]*\b(?:Pin|PIN|ComponentRef|COMPONENTREF)=/.exec(xml);
     add({
@@ -773,8 +789,9 @@ export function analyzeIpc2581Conformance(xml: string): ConformanceReport {
   }
 
   // --- Stackup ----------------------------------------------------------------------
-  const sanitization = sanitizeIpc2581Stackup(compatibility.xml);
-  const stackup = summarizeStackupSanitization(sanitization);
+  const stackup = prepared?.stackup
+    ?? summarizeStackupSanitization(sanitizeIpc2581Stackup(compatFull!.xml));
+  const sanitization = { repaired: stackup.repaired };
   for (const issue of stackup.issues) {
     add({
       code: `stackup-${issue.code}`,

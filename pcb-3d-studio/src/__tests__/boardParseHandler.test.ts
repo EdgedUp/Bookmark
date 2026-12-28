@@ -3,6 +3,7 @@ import {
   clearAnalysisCache,
   getCachedConformanceReport,
   getCachedConnectivityMemo,
+  setPreparedConformanceInputs,
 } from '../core/analysisCache';
 import {
   handleBoardParseRequest,
@@ -128,4 +129,41 @@ describe('analysisCache LRU behavior', () => {
     expect(getCachedConnectivityMemo({ boardKey: 'A', nets, pins, bomRows, ipcGeometry: null, rawXml: null })).toBe(cA);
     expect(cB).not.toBe(cA);
   });
+  it('prepare -> analyzeConformance with prepared inputs matches direct analysis', () => {
+    const prepOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 10, type: 'prepare', xmlText: SAMPLE_XML, autoRepairStackup: true },
+      (m) => prepOut.push(m),
+    );
+    const prep = prepOut[prepOut.length - 1];
+    expect(prep.type).toBe('prepare');
+    if (prep.type !== 'prepare') return;
+    const prepared = { compatibility: prep.compatibility, stackup: prep.stackupSanitization };
+    const reusedOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 11, type: 'analyzeConformance', xmlText: SAMPLE_XML, prepared },
+      (m) => reusedOut.push(m),
+    );
+    const directOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 12, type: 'analyzeConformance', xmlText: SAMPLE_XML },
+      (m) => directOut.push(m),
+    );
+    const reused = reusedOut[1];
+    const direct = directOut[1];
+    expect(reused.type).toBe('analyzeConformance');
+    expect(direct.type).toBe('analyzeConformance');
+    if (reused.type === 'analyzeConformance' && direct.type === 'analyzeConformance') {
+      expect({ ...reused.report, generatedAt: '' }).toEqual({ ...direct.report, generatedAt: '' });
+    }
+    // Stashed prepared inputs serve the synchronous panel path identically.
+    clearAnalysisCache();
+    setPreparedConformanceInputs('board-x', SAMPLE_XML, prepared);
+    const panel = getCachedConformanceReport('board-x', SAMPLE_XML);
+    expect(panel && { ...panel, generatedAt: '' }).toEqual(
+      direct.type === 'analyzeConformance' ? { ...direct.report, generatedAt: '' } : null,
+    );
+    clearAnalysisCache();
+  });
+
 });

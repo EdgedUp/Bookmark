@@ -1,4 +1,8 @@
-import { analyzeIpc2581Conformance, type ConformanceReport } from './conformance';
+import {
+  analyzeIpc2581Conformance,
+  type ConformanceReport,
+  type PreparedConformanceInputs,
+} from './conformance';
 import {
   idbClearAnalysisCache,
   savePersistedConformanceReport,
@@ -36,6 +40,17 @@ interface ConfCacheEntry {
 const connCache = new Map<string, ConnCacheEntry>();
 const pendingConnCache = new Map<string, PendingConnEntry>();
 const confCache = new Map<string, ConfCacheEntry>();
+const preparedConfCache = new Map<string, { rawXml: string; prepared: PreparedConformanceInputs }>();
+
+/** Stash prepare-stage results so a later synchronous conformance run for
+ * the same board/XML skips duplicate compatibility + sanitization scans. */
+export function setPreparedConformanceInputs(
+  boardKey: string,
+  rawXml: string,
+  prepared: PreparedConformanceInputs,
+): void {
+  lruSet(preparedConfCache, boardKey, { rawXml, prepared });
+}
 
 function matchesConnKey(
   entry: Omit<ConnCacheKey, 'boardKey'> | undefined,
@@ -65,6 +80,7 @@ export function clearAnalysisCache(): void {
   connCache.clear();
   pendingConnCache.clear();
   confCache.clear();
+  preparedConfCache.clear();
   void idbClearAnalysisCache();
 }
 
@@ -163,7 +179,11 @@ export function getCachedConformanceReport(
     lruSet(confCache, boardKey, entry);
     return entry.value;
   }
-  const value = analyzeIpc2581Conformance(rawXml);
+  const stash = preparedConfCache.get(boardKey);
+  const value = analyzeIpc2581Conformance(
+    rawXml,
+    stash && stash.rawXml === rawXml ? stash.prepared : undefined,
+  );
   setCachedConformanceReport(boardKey, rawXml, value);
   return value;
 }

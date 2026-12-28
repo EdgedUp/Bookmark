@@ -3,6 +3,7 @@ import type { BoardViewerElement, LoadProgress } from '@boardui/viewer';
 import {
   registerPendingConnectivityMemo,
   setCachedConformanceReport,
+  setPreparedConformanceInputs,
   setCachedConnectivityMemo,
 } from '../core/analysisCache';
 import {
@@ -156,7 +157,7 @@ export function useBoardLoader({
         | { type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
         | { type: 'parseIpc'; effectiveXmlText: string }
         | { type: 'parseGlb'; glbBytes: ArrayBuffer }
-        | { type: 'analyzeConformance'; xmlText: string }
+        | { type: 'analyzeConformance'; xmlText: string; prepared?: import('../core/conformance').PreparedConformanceInputs }
         | {
             type: 'buildConnectivity';
             nets: ReturnType<typeof useViewerStore.getState>['nets'];
@@ -314,6 +315,7 @@ export function useBoardLoader({
           let xmlText = '';
           let effectiveXmlText: string;
           let padsRewritten = 0;
+          let compatCounts: import('../core/conformance').PreparedConformanceInputs['compatibility'] | null = null;
           let nonPlated = 0;
           let parseMs = 0;
           let sourceSha256: string | null = null;
@@ -333,6 +335,7 @@ export function useBoardLoader({
             padsRewritten = prep.drillPadsRewritten;
             nonPlated = prep.drillNonPlated;
             stackupSanitization = prep.stackupSanitization;
+            compatCounts = prep.compatibility;
             parseMs = prep.parseMs;
           } catch (workerErr) {
             if (isAbortError(workerErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
@@ -341,6 +344,11 @@ export function useBoardLoader({
             xmlText = await file.text();
             xmlTextForDiagnostics = xmlText;
             const compat = normalizeIpc2581Compatibility(xmlText);
+            compatCounts = {
+              pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+              ordinalPinPackages: compat.ordinalPinPackages,
+              ordinalPinsNormalized: compat.ordinalPinsNormalized,
+            };
             padsRewritten = compat.drillPadsRewritten;
             nonPlated = compat.drillNonPlated;
             const sanitization = sanitizeIpc2581Stackup(compat.xml);
@@ -508,6 +516,12 @@ export function useBoardLoader({
           });
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
+          if (compatCounts && stackupSanitization && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
+            setPreparedConformanceInputs(canonicalSha, xmlText, {
+              compatibility: compatCounts,
+              stackup: stackupSanitization,
+            });
+          }
           // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
           if (!isLargeXml && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
             const boardKey = canonicalSha;
@@ -518,7 +532,13 @@ export function useBoardLoader({
                   setCachedConformanceReport(boardKey, xmlText, cached);
                   return;
                 }
-                return runBoardParseTask({ type: 'analyzeConformance', xmlText }).then((res) => {
+                return runBoardParseTask({
+                  type: 'analyzeConformance',
+                  xmlText,
+                  prepared: compatCounts && stackupSanitization
+                    ? { compatibility: compatCounts, stackup: stackupSanitization }
+                    : undefined,
+                }).then((res) => {
                   if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
                     setCachedConformanceReport(boardKey, xmlText, res.report);
                   }

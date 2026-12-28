@@ -1,4 +1,8 @@
-import { analyzeIpc2581Conformance, type ConformanceReport } from './conformance';
+import {
+  analyzeIpc2581Conformance,
+  type ConformanceReport,
+  type PreparedConformanceInputs,
+} from './conformance';
 import {
   buildConversionDiagnosticBundle,
   type ConversionDiagnosticBundle,
@@ -31,7 +35,7 @@ export type BoardParseWorkerRequest =
   | { id: number; type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
   | { id: number; type: 'parseIpc'; effectiveXmlText: string }
   | { id: number; type: 'parseGlb'; glbBytes: ArrayBuffer }
-  | { id: number; type: 'analyzeConformance'; xmlText: string }
+  | { id: number; type: 'analyzeConformance'; xmlText: string; prepared?: PreparedConformanceInputs }
   | {
       id: number;
       type: 'buildConnectivity';
@@ -66,6 +70,7 @@ export type BoardParseWorkerResponse =
       changed: boolean;
       drillPadsRewritten: number;
       drillNonPlated: number;
+      compatibility: PreparedConformanceInputs['compatibility'];
       stackupSanitization: StackupSanitizationSummary;
       parseMs: number;
     }
@@ -126,6 +131,11 @@ function runPrepare(
     changed: effectiveXmlText !== xmlText,
     drillPadsRewritten: compat.drillPadsRewritten,
     drillNonPlated: compat.drillNonPlated,
+    compatibility: {
+      pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+      ordinalPinPackages: compat.ordinalPinPackages,
+      ordinalPinsNormalized: compat.ordinalPinsNormalized,
+    },
     stackupSanitization,
     parseMs: performance.now() - started,
   });
@@ -164,7 +174,7 @@ export function handleBoardParseRequest(
     }
     if (req.type === 'analyzeConformance') {
       emit({ id: req.id, type: 'stage', stage: 'analyzing-conformance' });
-      const report = analyzeIpc2581Conformance(req.xmlText);
+      const report = analyzeIpc2581Conformance(req.xmlText, req.prepared);
       emit({ id: req.id, type: 'analyzeConformance', report });
       return;
     }

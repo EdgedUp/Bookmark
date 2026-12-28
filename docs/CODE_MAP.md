@@ -420,22 +420,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L111:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
-### pcb-3d-studio/src/core/analysisCache.ts (170 lines)
-- L64:clearAnalysisCache, L71:registerPendingConnectivityMemo, L90:getPendingConnectivityMemo, L98:clearPendingConnectivityMemo, L103:setCachedConnectivityMemo, L118:peekCachedConnectivityMemo, L129:getCachedConnectivityMemo
-- L144:setCachedConformanceReport, L156:getCachedConformanceReport
+### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
+- L47:setPreparedConformanceInputs, L79:clearAnalysisCache, L87:registerPendingConnectivityMemo, L106:getPendingConnectivityMemo, L114:clearPendingConnectivityMemo, L119:setCachedConnectivityMemo, L134:peekCachedConnectivityMemo
+- L145:getCachedConnectivityMemo, L160:setCachedConformanceReport, L172:getCachedConformanceReport
 ### pcb-3d-studio/src/core/analysisIdbCache.ts (186 lines)
 - L8:ANALYSIS_IDB_SCHEMA_VERSION, L148:idbClearAnalysisCache, L165:loadPersistedConnectivityGraph, L169:savePersistedConnectivityGraph, L176:loadPersistedConformanceReport, L180:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/boardParseHandler.ts (203 lines)
-- L137:handleBoardParseRequest
+### pcb-3d-studio/src/core/boardParseHandler.ts (213 lines)
+- L147:handleBoardParseRequest
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (847 lines)
-- L135:detectVendorProfile, L211:analyzeIpc2581Conformance, L840:applyConformanceRepairs
+### pcb-3d-studio/src/core/conformance.ts (864 lines)
+- L135:detectVendorProfile, L223:analyzeIpc2581Conformance, L857:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
@@ -477,8 +477,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (773 lines)
-- L77:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (793 lines)
+- L78:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (177 lines)
@@ -996,12 +996,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L119: Batch 7 — Synthetic Xpedition 28-layer corpus gate & same-name isolation
 - L120: runs synthetic INCH/mil/Pad-drill 28-layer Xpedition board through compat → s…
 - L141: isolates same-name boards strictly by SHA-256 in boardStorage
-### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (132 lines, 5 cases)
-- L30: handleBoardParseRequest worker protocol
-- L31: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
-- L50: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
-- L101: analysisCache LRU behavior
-- L102: retains up to 4 boards across switches and evicts the least-recently-used ent…
+### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (170 lines, 6 cases)
+- L31: handleBoardParseRequest worker protocol
+- L32: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
+- L51: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
+- L102: analysisCache LRU behavior
+- L103: retains up to 4 boards across switches and evicts the least-recently-used ent…
+- L132: prepare -> analyzeConformance with prepared inputs matches direct analysis
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -1032,33 +1033,34 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
-### pcb-3d-studio/src/__tests__/conformance.test.ts (338 lines, 26 cases)
-- L62: IPC-2581 conformance center
-- L63: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
-- L76: applies only selected repair transforms and preserves original
-- L86: exports redacted audit JSON/Markdown
-- L96: vendor/profile detection
-- L97: detects KiCad/Altium/Cadence/Mentor from software strings
-- L109: falls back to layer-naming heuristics, then generic
-- L120: deep conformance checks
-- L121: flags duplicate RefDes/package names and missing packageRef/refDes
-- L137: flags BOM vs placement mismatch and quantity disagreement
-- L150: resolves layer/net/pin references and flags the broken ones
-- L165: flags non-finite/negative dimensions and sequence gaps/dupes
-- L179: checks function-mode completeness with the real FunctionMode element
-- L193: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
-- L203: checks XML declaration/encoding and minified lines
-- L215: flags missing/nonpositive overall thickness
-- L221: repair planning, presets, filters
-- L222: orders transforms canonically and detects dependency conflicts
-- L233: presets: safe excludes review-safety stackup, all includes it, none is empty
-- L249: filters by severity, category, query, and repairable
-- L264: repair preview: diff, idempotence, hashes, audit, filenames
-- L265: reports before/after diff counts and resolved codes
-- L278: safe repairs are idempotent: re-applying the selection is a no-op
-- L290: detects and warns when a repair is not idempotent
-- L303: hashes raw vs repaired and audits selected/unselected
-- L330: builds dated, sanitized export filenames
+### pcb-3d-studio/src/__tests__/conformance.test.ts (360 lines, 27 cases)
+- L67: IPC-2581 conformance center
+- L68: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
+- L81: applies only selected repair transforms and preserves original
+- L91: exports redacted audit JSON/Markdown
+- L101: vendor/profile detection
+- L102: detects KiCad/Altium/Cadence/Mentor from software strings
+- L114: falls back to layer-naming heuristics, then generic
+- L125: deep conformance checks
+- L126: flags duplicate RefDes/package names and missing packageRef/refDes
+- L142: flags BOM vs placement mismatch and quantity disagreement
+- L155: resolves layer/net/pin references and flags the broken ones
+- L170: flags non-finite/negative dimensions and sequence gaps/dupes
+- L184: checks function-mode completeness with the real FunctionMode element
+- L198: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
+- L208: checks XML declaration/encoding and minified lines
+- L220: flags missing/nonpositive overall thickness
+- L226: repair planning, presets, filters
+- L227: orders transforms canonically and detects dependency conflicts
+- L238: presets: safe excludes review-safety stackup, all includes it, none is empty
+- L254: filters by severity, category, query, and repairable
+- L269: repair preview: diff, idempotence, hashes, audit, filenames
+- L270: reports before/after diff counts and resolved codes
+- L283: safe repairs are idempotent: re-applying the selection is a no-op
+- L295: detects and warns when a repair is not idempotent
+- L308: hashes raw vs repaired and audits selected/unselected
+- L335: builds dated, sanitized export filenames
+- L343: prepared inputs produce identical diagnostics without duplicate scans
 ### pcb-3d-studio/src/__tests__/connectivity.test.ts (1381 lines, 87 cases)
 - L89: classification
 - L90: classifies rails, clock, reset, control, test, NC with evidence
