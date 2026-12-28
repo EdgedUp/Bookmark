@@ -417,6 +417,24 @@ export function ReworkRoutePreview({
   } | null>(null);
   const pendingSelectRef = useRef<string | null>(null);
   const suppressContextMenuRef = useRef(false);
+  const suppressContextMenuTimerRef = useRef<number | null>(null);
+  // Clear suppression AND its expiry timer together: a stale timer from a
+  // right-drag pan must never fire later and cancel suppression for a newer
+  // gesture, and a fast follow-up right-click (next pointerdown) must not
+  // have its contextmenu swallowed by the previous drag's suppression.
+  const clearSuppressContextMenu = () => {
+    suppressContextMenuRef.current = false;
+    if (suppressContextMenuTimerRef.current !== null) {
+      window.clearTimeout(suppressContextMenuTimerRef.current);
+      suppressContextMenuTimerRef.current = null;
+    }
+  };
+  useEffect(() => () => {
+    if (suppressContextMenuTimerRef.current !== null) {
+      window.clearTimeout(suppressContextMenuTimerRef.current);
+      suppressContextMenuTimerRef.current = null;
+    }
+  }, []);
   const dragOriginalRef = useRef<PtWithT | null>(null);
   const hoveredRef = useRef(false);
   // Drag previews are coalesced to animation frames: pointermove can fire
@@ -521,6 +539,9 @@ export function ReworkRoutePreview({
   };
 
   const onPointerDownCapture = (e: ReactPointerEvent) => {
+    // A new press starts a new gesture: any suppression left over from a
+    // previous right-drag pan no longer applies to this press's contextmenu.
+    clearSuppressContextMenu();
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointersRef.current.size === 2 && svgRef.current) {
       const [p1, p2] = [...pointersRef.current.values()];
@@ -599,7 +620,13 @@ export function ReworkRoutePreview({
       if (!gesture.moved && isBeyondDragThreshold(gesture.startClient, { x: e.clientX, y: e.clientY })) {
         gesture.moved = true;
         setIsPanning(true);
-        if (gesture.button === 2) suppressContextMenuRef.current = true;
+        if (gesture.button === 2) {
+          suppressContextMenuRef.current = true;
+          if (suppressContextMenuTimerRef.current !== null) {
+            window.clearTimeout(suppressContextMenuTimerRef.current);
+            suppressContextMenuTimerRef.current = null;
+          }
+        }
       }
       if (gesture.moved && svgRef.current) {
         const rect = svgRef.current.getBoundingClientRect();
@@ -662,7 +689,13 @@ export function ReworkRoutePreview({
       // A right-drag's contextmenu may fire after pointerup; keep the
       // suppression until it arrives (cleared in onContextMenu / timeout).
       if (gesture.button === 2 && gesture.moved) {
-        window.setTimeout(() => { suppressContextMenuRef.current = false; }, 600);
+        if (suppressContextMenuTimerRef.current !== null) {
+          window.clearTimeout(suppressContextMenuTimerRef.current);
+        }
+        suppressContextMenuTimerRef.current = window.setTimeout(() => {
+          suppressContextMenuRef.current = false;
+          suppressContextMenuTimerRef.current = null;
+        }, 600);
       }
       return;
     }
@@ -918,9 +951,9 @@ export function ReworkRoutePreview({
 
   const commitBendXY = (index: number, axis: 'xMm' | 'yMm', input: HTMLInputElement) => {
     if (!rawActiveMod) return;
-    const value = Number(input.value);
     const current = rawActiveMod.waypoints[index];
     if (!current) return;
+    const value = input.value.trim() === '' ? NaN : Number(input.value);
     if (!Number.isFinite(value) || round2(value) === current[axis]) {
       input.value = String(current[axis]); // reset invalid / unchanged edit
       return;
@@ -1076,7 +1109,7 @@ export function ReworkRoutePreview({
           onPointerLeave={() => { setCursorMm(null); setHoverSeg(null); }}
           onContextMenu={(e) => {
             e.preventDefault();
-            suppressContextMenuRef.current = false;
+            clearSuppressContextMenu();
           }}
           onDoubleClick={(e) => {
             if (mode !== 'select' || !canEditBends) return;
@@ -1205,10 +1238,11 @@ export function ReworkRoutePreview({
                       ? mod.customBondPoints
                       : route.bondPoints.map((bp) => ({ ...bp, kind: 'staking' as const }))
                     ).map((bp, i) => {
-                      const cat: LegendCategory = bp.kind === 'strain-relief' ? 'strain' : bp.kind === 'tie-down' ? 'tie' : 'stake';
+                      const bpKind = bp.kind ?? 'staking'; // legacy points may omit kind
+                      const cat: LegendCategory = bpKind === 'strain-relief' ? 'strain' : bpKind === 'tie-down' ? 'tie' : 'stake';
                       if (!legendVisible(cat)) return null;
                       const s = toSvg(bp.xMm, bp.yMm);
-                      const fill = bp.kind === 'strain-relief' ? '#14b8a6' : bp.kind === 'tie-down' ? '#38bdf8' : '#10b981';
+                      const fill = bpKind === 'strain-relief' ? '#14b8a6' : bpKind === 'tie-down' ? '#38bdf8' : '#10b981';
                       const isCustom = Boolean(mod.customBondPoints?.length);
                       const canDragBond = isActive && Boolean(onMoveBondPoint);
                       const canDeleteBond = isActive && Boolean(onDeleteBondPoint);
@@ -1223,7 +1257,7 @@ export function ReworkRoutePreview({
                             e.preventDefault();
                             e.stopPropagation();
                             if (!suppressContextMenuRef.current) onDeleteBondPoint?.(i);
-                            suppressContextMenuRef.current = false;
+                            clearSuppressContextMenu();
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => { if (canDragBond) e.stopPropagation(); }}>
@@ -1238,7 +1272,7 @@ export function ReworkRoutePreview({
                             data-testid={isActive ? `router-stake-${i}` : undefined}
                             data-custom={isCustom ? 'true' : 'false'}
                             data-t-mm={tMm.toFixed(2)}>
-                            <title>{`${bp.kind} stake ${i + 1} — ${tMm.toFixed(1)} mm along wire (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${isCustom ? '' : ' · auto'}${canDragBond ? ' — drag along wire, tap to select' : ''}${canDeleteBond ? ', right-click or long-press to delete' : ''}`}</title>
+                            <title>{`${bpKind} stake ${i + 1} — ${tMm.toFixed(1)} mm along wire (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${isCustom ? '' : ' · auto'}${canDragBond ? ' — drag along wire, tap to select' : ''}${canDeleteBond ? ', right-click or long-press to delete' : ''}`}</title>
                           </circle>
                         </g>
                       );
@@ -1296,7 +1330,7 @@ export function ReworkRoutePreview({
                               e.preventDefault();
                               e.stopPropagation();
                               if (!suppressContextMenuRef.current) deleteBend(wi);
-                              suppressContextMenuRef.current = false;
+                              clearSuppressContextMenu();
                             }}
                             onDoubleClick={(e) => e.stopPropagation()}
                             onClick={(e) => e.stopPropagation()} />
@@ -1313,7 +1347,7 @@ export function ReworkRoutePreview({
                               e.preventDefault();
                               e.stopPropagation();
                               if (!suppressContextMenuRef.current) deleteBend(wi);
-                              suppressContextMenuRef.current = false;
+                              clearSuppressContextMenu();
                             }}
                             onDoubleClick={(e) => e.stopPropagation()}
                             onClick={(e) => e.stopPropagation()}>

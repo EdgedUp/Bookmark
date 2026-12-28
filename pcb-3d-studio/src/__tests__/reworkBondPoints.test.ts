@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addBondPointSeeded,
+  addBondPointSeededWithVerdict,
+  duplicateStakeHint,
   analyzeBondSpacing,
   autoStakePoints,
   bondPointFromProjection,
@@ -125,6 +127,39 @@ describe('reworkBondPoints seeding and auto-stake', () => {
     const dupe = bondPointFromProjection(L, { xMm: 6.4, yMm: 1 })!;
     const next = addBondPointSeeded(L, undefined, [{ xMm: 6, yMm: 0 }, { xMm: 30, yMm: 10 }], dupe);
     expect(next.length).toBe(2);
+  });
+
+  it('duplicate-stake verdict reports rejection with a user hint; far stake adds', () => {
+    const auto = [{ xMm: 6, yMm: 0 }, { xMm: 30, yMm: 10 }];
+    const dupe = bondPointFromProjection(L, { xMm: 6.4, yMm: 1 })!;
+    const rejected = addBondPointSeededWithVerdict(L, undefined, auto, dupe);
+    expect(rejected.added).toBe(false);
+    expect(rejected.points.length).toBe(2);
+    expect(rejected.duplicateOfTMm).toBeCloseTo(6, 6);
+    expect(rejected.hint).toBe(duplicateStakeHint(6));
+    expect(rejected.hint).toContain('within 1 mm');
+    expect(rejected.hint).toContain('6.0 mm along the wire');
+
+    const far = bondPointFromProjection(L, { xMm: 15, yMm: 1 })!;
+    const added = addBondPointSeededWithVerdict(L, undefined, auto, far);
+    expect(added.added).toBe(true);
+    expect(added.hint).toBeNull();
+    expect(added.duplicateOfTMm).toBeNull();
+    expect(added.points.length).toBe(3);
+
+    // Exactly 1 mm away is allowed (guard is strictly < 1 mm).
+    const edge = bondPointFromProjection(L, { xMm: 7, yMm: 0 })!;
+    expect(addBondPointSeededWithVerdict(L, undefined, auto, edge).added).toBe(true);
+  });
+
+  it('legacy bond points without kind default to staking on reproject/mirror', () => {
+    const legacy = [{ xMm: 10, yMm: 0 }, { xMm: 30, yMm: 10, tMm: 40 }] as unknown as ReworkBondPoint[];
+    const reprojected = reprojectBondPoints(L, legacy);
+    expect(reprojected.map((bp) => bp.kind)).toEqual(['staking', 'staking']);
+    expect(reprojected[0].tMm).toBeCloseTo(10, 6);
+    const mirrored = mirrorBondPoints(L, legacy);
+    expect(mirrored.map((bp) => bp.kind)).toEqual(['staking', 'staking']);
+    expect(reprojectBondPoints([], legacy).map((bp) => bp.kind)).toEqual(['staking', 'staking']);
   });
 
   it('autoStakePoints spaces interior stakes so every gap <= N', () => {

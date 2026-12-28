@@ -382,7 +382,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3609 lines)
+### pcb-3d-studio/src/App.tsx (3618 lines)
 - L338:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -521,11 +521,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4376 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4380 lines)
 - L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
-- L429:parseIpcConnectivityXml, L723:classifyNetName, L744:inferComponentKind, L976:resolveSpanLayers, L2710:buildCopperIslandOverlay, L2923:buildConnectivity, L3370:articulationPoints
-- L3546:findShortCandidates, L3600:groundReturnDistances, L3862:buildPowerTreeFromRail, L4142:buildAllPowerTrees, L4209:filterNets, L4232:neighborhood, L4275:commonNets
-- L4287:netsOnLayer, L4291:allLayers, L4298:layoutNeighborhood, L4369:buildConnectivityMemo
+- L429:parseIpcConnectivityXml, L727:classifyNetName, L748:inferComponentKind, L980:resolveSpanLayers, L2714:buildCopperIslandOverlay, L2927:buildConnectivity, L3374:articulationPoints
+- L3550:findShortCandidates, L3604:groundReturnDistances, L3866:buildPowerTreeFromRail, L4146:buildAllPowerTrees, L4213:filterNets, L4236:neighborhood, L4279:commonNets
+- L4291:netsOnLayer, L4295:allLayers, L4302:layoutNeighborhood, L4373:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
@@ -682,16 +682,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:ReviewTabView
 ### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (971 lines)
 - L611:Rework3DOverlay
-### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (323 lines)
-- L33:polylineLengthMm, L42:projectPointToPolyline, L96:pointAtArcLength, L126:bondPointAtArcLength, L137:bondPointFromProjection, L152:reprojectBondPoints, L166:bondPointTMm
-- L178:seedBondPointsFromAuto, L192:addBondPointSeeded, L211:autoStakePoints, L258:sideAtArcLength, L269:analyzeBondSpacing, L316:mirrorBondPoints
+### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (363 lines)
+- L33:polylineLengthMm, L42:projectPointToPolyline, L96:pointAtArcLength, L126:bondPointAtArcLength, L137:bondPointFromProjection, L152:reprojectBondPoints, L168:bondPointTMm
+- L180:seedBondPointsFromAuto, L189:DUPLICATE_STAKE_MIN_GAP_MM, L192:duplicateStakeHint, L212:addBondPointSeededWithVerdict, L237:addBondPointSeeded, L251:autoStakePoints, L298:sideAtArcLength
+- L309:analyzeBondSpacing, L356:mirrorBondPoints
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (1471 lines)
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (1483 lines)
 - L24:TERMINATION_MODES, L81:AEROSPACE_WIRES, L244:COMMON_PASSIVE_VALUES, L257:REWORK_PACKAGES, L261:ADHESIVE_SPECS, L269:WIRE_COLORS, L279:IPC_REWORK_GUIDELINES
 - L416:isChipPassivePackage, L441:resolveWireSpec, L491:buildReworkRoute, L642:buildReworkFilletedCenterline, L714:computeEffectiveBendRadii, L726:autoFixModBendRadius, L756:checkNetBridgeWarning
-- L783:unresolvedReworkTargets, L797:visibleReworkMods, L801:reworkTravelerBlockers, L815:validateBusReworkPairs, L827:evaluateReworkCompliance, L1194:validateReworkModsArray, L1276:loadReworkMods
-- L1284:saveReworkMods, L1289:exportReworkMarkdown, L1353:exportReworkCsv, L1390:isModPlaced, L1402:isExactPadOrViaTarget, L1419:formatReworkTarget, L1432:createDefaultReworkMod
+- L783:unresolvedReworkTargets, L797:visibleReworkMods, L801:reworkTravelerBlockers, L815:validateBusReworkPairs, L827:evaluateReworkCompliance, L1194:validateReworkModsArray, L1288:loadReworkMods
+- L1296:saveReworkMods, L1301:exportReworkMarkdown, L1365:exportReworkCsv, L1402:isModPlaced, L1414:isExactPadOrViaTarget, L1431:formatReworkTarget, L1444:createDefaultReworkMod
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
@@ -699,13 +700,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L81:historyCanUndo, L85:historyCanRedo
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1670 lines)
-- L109:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1726 lines)
+- L107:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1524 lines)
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1558 lines)
 - L130:ReworkRoutePreview
 ### pcb-3d-studio/src/plugins/rework/reworkRouterCamera.ts (322 lines)
 - L24:ROUTER_MIN_ZOOM, L25:ROUTER_MAX_ZOOM, L27:ROUTER_DRAG_THRESHOLD_PX, L29:clampRouterZoom, L34:cameraBounds, L46:mmToSvg, L53:svgToMm
@@ -1130,43 +1131,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2401 lines, 123 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2418 lines, 125 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
-- L115: infers component kinds from refdes/part
-- L125: graph build + analytics
-- L126: builds bipartite graph with fanout, hubs, islands, stubs
-- L145: detects diff pairs, buses, testpoint coverage, connector maps
-- L166: flags critical nets / articulation components in a chain
-- L179: articulationPoints handles a ring (none) and a star (center)
-- L186: detects duplicate pin refs and pins on multiple nets
-- L198: memoizes by input identity
-- L203: handles empty input
-- L211: geometry / physical connectivity
-- L212: aggregates layers, length, vias, pads and pin positions
-- L229: flags physical islands as open candidates (likely, not proven)
-- L239: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L292: finds same-layer short candidates but not cross-layer crossings
-- L305: derives pins from geometry netPins without inventing others
-- L315: IPC-2581 XML parsing
-- L333: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L344: decodes XML entities in attribute values (no phantom nets)
-- L366: builds graph from XML alone and flags missing/unknown PinRefs
-- L379: net.layers conductor-only (Phase 1 copper islands)
-- L390: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L413: XML-only with no layer definitions: unknown layers preserved
-- L419: geometry conductorLayers is authoritative over XML layer functions
-- L445: copper island membership diagnostics (Phase 2)
-- L459: synthetic 2-island net: exact membership, layers, counts, bbox
-- L524: representative features are capped; counts and bbox cover all features
-- L546: VIA fragment pads and unknown-span holes record membership honestly
-- L583: empty geometry conductorLayers falls back to XML copper layers
-- L614: persisted islands cap at largest 64; total/truncated preserve true count
-- L648: representative feature layers are conductor-only in stackup order
-- L682: arc island bbox contains the bulge; zoom pose frames it
-- L724: overlay recompute: exact membership, colors, caps; single-island is null
-- L822: overlay mesh: pour cutout stays unfilled, draw order bottom-first, render key…
-- (+88 more)
+- L115: classifies Altium-style spaced no-net / no-connect names as no-connect
+- L124: does not classify nets merely containing no-net/no-connect substrings
+- L132: infers component kinds from refdes/part
+- L142: graph build + analytics
+- L143: builds bipartite graph with fanout, hubs, islands, stubs
+- L162: detects diff pairs, buses, testpoint coverage, connector maps
+- L183: flags critical nets / articulation components in a chain
+- L196: articulationPoints handles a ring (none) and a star (center)
+- L203: detects duplicate pin refs and pins on multiple nets
+- L215: memoizes by input identity
+- L220: handles empty input
+- L228: geometry / physical connectivity
+- L229: aggregates layers, length, vias, pads and pin positions
+- L246: flags physical islands as open candidates (likely, not proven)
+- L256: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L309: finds same-layer short candidates but not cross-layer crossings
+- L322: derives pins from geometry netPins without inventing others
+- L332: IPC-2581 XML parsing
+- L350: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L361: decodes XML entities in attribute values (no phantom nets)
+- L383: builds graph from XML alone and flags missing/unknown PinRefs
+- L396: net.layers conductor-only (Phase 1 copper islands)
+- L407: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L430: XML-only with no layer definitions: unknown layers preserved
+- L436: geometry conductorLayers is authoritative over XML layer functions
+- L462: copper island membership diagnostics (Phase 2)
+- L476: synthetic 2-island net: exact membership, layers, counts, bbox
+- L541: representative features are capped; counts and bbox cover all features
+- L563: VIA fragment pads and unknown-span holes record membership honestly
+- L600: empty geometry conductorLayers falls back to XML copper layers
+- L631: persisted islands cap at largest 64; total/truncated preserve true count
+- L665: representative feature layers are conductor-only in stackup order
+- L699: arc island bbox contains the bulge; zoom pose frames it
+- (+90 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1759,30 +1760,32 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
-### pcb-3d-studio/src/__tests__/reworkBondPoints.test.ts (213 lines, 22 cases)
-- L28: reworkBondPoints projection
-- L29: projects to the nearest segment interior with arc length
-- L42: clamps projection to endpoints beyond the wire ends
-- L51: pointAtArcLength walks segments and clamps t
-- L59: bondPointFromProjection stamps tMm and kind
-- L65: reworkBondPoints reproject after bend edits
-- L66: keeps arc length when a bend moves, updating x/y
-- L84: clamps tMm when the wire gets shorter (bend deleted)
-- L94: migrates legacy x/y-only stakes via nearest segment and stamps tMm
-- L100: mirrorBondPoints keeps board spots and mirrors t for A<->B swap
-- L107: reworkBondPoints seeding and auto-stake
-- L108: first custom stake seeds auto stakes instead of replacing them
-- L122: adding on top of a seeded stake does not duplicate it
-- L130: autoStakePoints spaces interior stakes so every gap <= N
-- L140: autoStakePoints on a short wire places one midpoint stake
-- L147: reworkBondPoints spacing analysis
-- L148: flags gaps including endpoints over maxBondSpacingMm, sorted by t
-- L166: no stakes on a long wire violates A->B gap
-- L173: reworkBondPoints import validation
-- L181: preserves tMm through validate/import round-trip
-- L190: accepts legacy x/y-only bond points
-- L198: rejects negative / non-finite tMm and unknown kinds
-### pcb-3d-studio/src/__tests__/reworkData.test.ts (666 lines, 27 cases)
+### pcb-3d-studio/src/__tests__/reworkBondPoints.test.ts (248 lines, 24 cases)
+- L30: reworkBondPoints projection
+- L31: projects to the nearest segment interior with arc length
+- L44: clamps projection to endpoints beyond the wire ends
+- L53: pointAtArcLength walks segments and clamps t
+- L61: bondPointFromProjection stamps tMm and kind
+- L67: reworkBondPoints reproject after bend edits
+- L68: keeps arc length when a bend moves, updating x/y
+- L86: clamps tMm when the wire gets shorter (bend deleted)
+- L96: migrates legacy x/y-only stakes via nearest segment and stamps tMm
+- L102: mirrorBondPoints keeps board spots and mirrors t for A<->B swap
+- L109: reworkBondPoints seeding and auto-stake
+- L110: first custom stake seeds auto stakes instead of replacing them
+- L124: adding on top of a seeded stake does not duplicate it
+- L132: duplicate-stake verdict reports rejection with a user hint; far stake adds
+- L155: legacy bond points without kind default to staking on reproject/mirror
+- L165: autoStakePoints spaces interior stakes so every gap <= N
+- L175: autoStakePoints on a short wire places one midpoint stake
+- L182: reworkBondPoints spacing analysis
+- L183: flags gaps including endpoints over maxBondSpacingMm, sorted by t
+- L201: no stakes on a long wire violates A->B gap
+- L208: reworkBondPoints import validation
+- L216: preserves tMm through validate/import round-trip
+- L225: accepts legacy x/y-only bond points
+- L233: rejects negative / non-finite tMm and unknown kinds
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (689 lines, 28 cases)
 - L24: reworkData
 - L25: ships an aerospace wire gauge database and supports manual override
 - L49: routes orthogonal wires, calculates bond points, and checks sharp bends
@@ -1806,10 +1809,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L551: unresolved mod fails compliance, is not placed, and traveler/steps/DMM are bl…
 - L576: net check fails rail-to-rail without cut, warns cross-net and unknown net
 - L592: import validation rejects malformed resolution/net fields
-- L600: hidden rework mods and traveler export
-- L624: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
-- L635: traveler exports exclude hidden mods entirely
-- L658: all-hidden traveler is empty, not blocked
+- L599: legacy bond points without kind import as staking; invalid kind rejects
+- L623: hidden rework mods and traveler export
+- L647: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
+- L658: traveler exports exclude hidden mods entirely
+- L681: all-hidden traveler is empty, not blocked
 ### pcb-3d-studio/src/__tests__/reworkRouterCamera.test.ts (189 lines, 13 cases)
 - L22: reworkRouterCamera
 - L23: zoom-to-cursor keeps the anchor mm point invariant on screen (non-square view…

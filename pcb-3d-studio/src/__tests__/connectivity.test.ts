@@ -112,6 +112,23 @@ describe('classification', () => {
     expect(classifyNetName('FOO_BAR').classes).toEqual(['signal']);
     expect(classifyNetName('GND').evidence.length).toBeGreaterThan(0);
   });
+  it('classifies Altium-style spaced no-net / no-connect names as no-connect', () => {
+    for (const name of [
+      'No Net', 'NO NET', 'no net', 'NoNet', 'NO_NET', 'no-net', 'No\tNet',
+      'No Connect', 'NO CONNECT', 'NoConnect', 'NO_CONNECT', 'no-connect',
+      'NONE', 'Unused', 'N/C', 'NC1', 'Unconnected',
+    ]) {
+      expect(classifyNetName(name).classes, name).toContain('no-connect');
+    }
+  });
+  it('does not classify nets merely containing no-net/no-connect substrings', () => {
+    for (const name of [
+      'NO_NET_1', 'ANONET', 'NONET_X', 'NET_NO_NET', 'NO_CONNECTIVITY',
+      'CONNECT_NO_NET', 'NO_NET_SENSE', 'XNO_CONNECT', 'RELAY_NC',
+    ]) {
+      expect(classifyNetName(name).classes, name).not.toContain('no-connect');
+    }
+  });
   it('infers component kinds from refdes/part', () => {
     expect(inferComponentKind('J1')).toBe('connector');
     expect(inferComponentKind('TP3')).toBe('testpoint');

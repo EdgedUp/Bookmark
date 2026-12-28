@@ -153,12 +153,14 @@ export function reprojectBondPoints(
   points: readonly ReworkPoint2D[],
   bondPoints: readonly ReworkBondPoint[],
 ): ReworkBondPoint[] {
-  if (points.length === 0) return bondPoints.map((bp) => ({ ...bp }));
+  // Legacy/imported points may omit kind; they are staking points.
+  if (points.length === 0) return bondPoints.map((bp) => ({ ...bp, kind: bp.kind ?? 'staking' }));
   return bondPoints.map((bp) => {
+    const kind = bp.kind ?? 'staking';
     if (typeof bp.tMm === 'number' && Number.isFinite(bp.tMm) && bp.tMm >= 0) {
-      return bondPointAtArcLength(points, bp.tMm, bp.kind) ?? { ...bp };
+      return bondPointAtArcLength(points, bp.tMm, kind) ?? { ...bp, kind };
     }
-    return bondPointFromProjection(points, bp, bp.kind) ?? { ...bp };
+    return bondPointFromProjection(points, bp, kind) ?? { ...bp, kind };
   });
 }
 
@@ -184,23 +186,61 @@ export function seedBondPointsFromAuto(
     .filter((bp): bp is ReworkBondPoint => bp !== null);
 }
 
+export const DUPLICATE_STAKE_MIN_GAP_MM = 1;
+
+/** User-facing explanation when the 1 mm duplicate-stake guard rejects an add. */
+export function duplicateStakeHint(existingTMm: number): string {
+  return `Stake not added — within ${DUPLICATE_STAKE_MIN_GAP_MM} mm of the existing stake at ${existingTMm.toFixed(1)} mm along the wire. Place it at least ${DUPLICATE_STAKE_MIN_GAP_MM} mm away to add another.`;
+}
+
+export interface AddBondPointResult {
+  points: ReworkBondPoint[];
+  added: boolean;
+  /** Arc length of the stake the new one duplicated, when rejected. */
+  duplicateOfTMm: number | null;
+  /** Hint to surface to the user when rejected, else null. */
+  hint: string | null;
+}
+
 /**
  * Add a stake, seeding from the auto set first when no custom stakes exist.
  * A new stake within 1 mm (arc length) of a seeded/existing one is treated
- * as grabbing that stake: the seeded set is returned unchanged.
+ * as grabbing that stake: the seeded set is returned unchanged and the
+ * verdict carries a hint so callers can tell the user why nothing was added
+ * (instead of silently swallowing the click or claiming success).
  */
+export function addBondPointSeededWithVerdict(
+  points: readonly ReworkPoint2D[],
+  existingCustom: readonly ReworkBondPoint[] | undefined,
+  autoPoints: readonly ReworkPoint2D[],
+  next: ReworkBondPoint,
+): AddBondPointResult {
+  const base = existingCustom && existingCustom.length > 0
+    ? reprojectBondPoints(points, existingCustom)
+    : seedBondPointsFromAuto(points, autoPoints);
+  const nextT = bondPointTMm(points, next);
+  const duplicate = base.find(
+    (bp) => Math.abs(bondPointTMm(points, bp) - nextT) < DUPLICATE_STAKE_MIN_GAP_MM,
+  );
+  if (duplicate) {
+    const duplicateOfTMm = bondPointTMm(points, duplicate);
+    return { points: base, added: false, duplicateOfTMm, hint: duplicateStakeHint(duplicateOfTMm) };
+  }
+  return {
+    points: [...base, { ...next, kind: next.kind ?? 'staking', tMm: round2(nextT) }],
+    added: true,
+    duplicateOfTMm: null,
+    hint: null,
+  };
+}
+
 export function addBondPointSeeded(
   points: readonly ReworkPoint2D[],
   existingCustom: readonly ReworkBondPoint[] | undefined,
   autoPoints: readonly ReworkPoint2D[],
   next: ReworkBondPoint,
 ): ReworkBondPoint[] {
-  const base = existingCustom && existingCustom.length > 0
-    ? reprojectBondPoints(points, existingCustom)
-    : seedBondPointsFromAuto(points, autoPoints);
-  const nextT = bondPointTMm(points, next);
-  if (base.some((bp) => Math.abs(bondPointTMm(points, bp) - nextT) < 1)) return base;
-  return [...base, { ...next, tMm: round2(nextT) }];
+  return addBondPointSeededWithVerdict(points, existingCustom, autoPoints, next).points;
 }
 
 /**
@@ -318,5 +358,5 @@ export function mirrorBondPoints(
   bondPoints: readonly ReworkBondPoint[],
 ): ReworkBondPoint[] {
   const total = polylineLengthMm(points);
-  return bondPoints.map((bp) => ({ ...bp, tMm: round2(total - bondPointTMm(points, bp)) }));
+  return bondPoints.map((bp) => ({ ...bp, kind: bp.kind ?? 'staking', tMm: round2(total - bondPointTMm(points, bp)) }));
 }

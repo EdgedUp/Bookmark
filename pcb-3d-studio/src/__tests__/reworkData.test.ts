@@ -595,6 +595,29 @@ describe('unresolved rework targets (P0-3)', () => {
     expect(validateReworkModsArray([bad]).rejected).toBe(1);
     expect(validateReworkModsArray([{ ...mod, fromTargetResolved: false, fromNetName: null }]).mods).toHaveLength(1);
   });
+
+  it('legacy bond points without kind import as staking; invalid kind rejects', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.fromPt = { xMm: 0, yMm: 0 };
+    mod.toPt = { xMm: 40, yMm: 0 };
+    const legacy = {
+      ...mod,
+      customBondPoints: [
+        { xMm: 10, yMm: 0 },
+        { xMm: 25, yMm: 0, tMm: 25 },
+        { xMm: 32, yMm: 0, kind: 'tie-down', tMm: 32 },
+      ],
+    };
+    const res = validateReworkModsArray([legacy]);
+    expect(res.rejected).toBe(0);
+    expect(res.mods[0].customBondPoints?.map((bp) => bp.kind)).toEqual(['staking', 'staking', 'tie-down']);
+    // Traveler export shows the defaulted kind, never "undefined".
+    const md = exportReworkMarkdown('LegacyBoard', res.mods);
+    expect(md).toContain('staking @');
+    expect(md).not.toContain('undefined @');
+    const badKind = { ...mod, customBondPoints: [{ xMm: 10, yMm: 0, kind: 'glue' }] };
+    expect(validateReworkModsArray([badKind]).rejected).toBe(1);
+  });
 });
 
 describe('hidden rework mods and traveler export', () => {

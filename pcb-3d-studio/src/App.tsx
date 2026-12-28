@@ -53,7 +53,7 @@ import {
 } from './plugins/rework/reworkData';
 import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
 import {
-  addBondPointSeeded,
+  addBondPointSeededWithVerdict,
   bondPointFromProjection,
   reprojectBondPoints,
 } from './plugins/rework/reworkBondPoints';
@@ -1989,15 +1989,24 @@ export default function App() {
                     if (!active) return;
                     const activeRoute = buildReworkRoute(active);
                     const snappedBond = bondPointFromProjection(activeRoute.points, ptMm, 'staking');
-                    handleChangeReworkMods(
-                      reworkMods.map((m) =>
-                        m.id === active.id && snappedBond
-                          ? { ...m, customBondPoints: addBondPointSeeded(activeRoute.points, m.customBondPoints, activeRoute.bondPoints, snappedBond) }
-                          : m,
-                      ),
-                    );
+                    const verdict = snappedBond
+                      ? addBondPointSeededWithVerdict(activeRoute.points, active.customBondPoints, activeRoute.bondPoints, snappedBond)
+                      : null;
+                    if (verdict && (verdict.added || !active.customBondPoints?.length)) {
+                      handleChangeReworkMods(
+                        reworkMods.map((m) =>
+                          m.id === active.id ? { ...m, customBondPoints: verdict.points } : m,
+                        ),
+                      );
+                    }
                     state.setActiveTab('rework');
-                    showToast(`${active.label}: Added staking bond dot at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
+                    showToast(
+                      !verdict
+                        ? `${active.label}: Could not place staking bond dot — no route to snap to.`
+                        : !verdict.added && verdict.hint
+                          ? `${active.label}: ${verdict.hint}`
+                          : `${active.label}: Added staking bond dot at (${ptMm.xMm}, ${ptMm.yMm} mm).`,
+                    );
                   } else if (action === 'set-via') {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;

@@ -474,7 +474,7 @@ function buildModGroup(
       for (const bp of bondEntries) {
         const bPos = mmToWorld(bp.xMm, bp.yMm, mod.side, halfThicknessM, Math.max(0.18, flushLiftMm * 0.5));
         const bMat = new MeshStandardMaterial({
-          color: new Color(bondColorFor(bp.kind)),
+          color: new Color(bondColorFor(bp.kind ?? 'staking')),
           roughness: 0.42,
           metalness: 0.04,
           transparent: true,
@@ -483,7 +483,7 @@ function buildModGroup(
         const blob = new Mesh(new SphereGeometry(bondR, 14, 10), bMat);
         blob.position.copy(bPos);
         blob.scale.set(1.25, 0.58, 1.25);
-        blob.userData = { rwTooltip: `${mod.label} · ${bp.kind} bond (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)` };
+        blob.userData = { rwTooltip: `${mod.label} · ${bp.kind ?? 'staking'} bond (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)` };
         group.add(blob);
       }
 

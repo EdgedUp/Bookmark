@@ -1263,7 +1263,19 @@ export function validateReworkModsArray(input: unknown): {
       errors.push(`Entry #${i + 1} (${m.label}): invalid transitionViaPt`);
       continue;
     }
-    mods.push(raw as ReworkMod);
+    // Legacy bond points may omit kind; normalize to 'staking' at the import
+    // boundary so every display/export path can rely on kind being present.
+    if (Array.isArray(m.customBondPoints)) {
+      mods.push({
+        ...(raw as ReworkMod),
+        customBondPoints: (m.customBondPoints as ReworkBondPoint[]).map((bp) => ({
+          ...bp,
+          kind: bp.kind ?? 'staking',
+        })),
+      });
+    } else {
+      mods.push(raw as ReworkMod);
+    }
   }
   return { mods, rejected, errors };
 }
@@ -1325,7 +1337,7 @@ export function exportReworkMarkdown(boardName: string, allMods: readonly Rework
       if (mod.customBondPoints && mod.customBondPoints.length > 0) {
         const detail = [...mod.customBondPoints]
           .sort((a, b) => (a.tMm ?? Infinity) - (b.tMm ?? Infinity))
-          .map((bp) => `${bp.kind} @ ${bp.tMm !== undefined ? `${bp.tMm.toFixed(1)} mm along wire` : 'legacy XY'} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)})`)
+          .map((bp) => `${bp.kind ?? 'staking'} @ ${bp.tMm !== undefined ? `${bp.tMm.toFixed(1)} mm along wire` : 'legacy XY'} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)})`)
           .join('; ');
         lines.push(`- **Custom stakes (from A):** ${detail}`);
       }

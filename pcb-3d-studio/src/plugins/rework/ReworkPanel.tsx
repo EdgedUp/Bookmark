@@ -50,7 +50,7 @@ import {
   type ReworkTravelerSnapshot,
 } from './reworkRouting';
 import {
-  addBondPointSeeded,
+  addBondPointSeededWithVerdict,
   analyzeBondSpacing,
   autoStakePoints,
   bondPointFromProjection,
@@ -60,8 +60,6 @@ import {
 } from './reworkBondPoints';
 import {
   createReworkHistory,
-  historyCanRedo,
-  historyCanUndo,
   historyCommit,
   historyRedo,
   historyUndo,
@@ -149,6 +147,7 @@ export function ReworkPanel({
   const [searchQuery, setSearchQuery] = useState<{ from: string; to: string }>({ from: '', to: '' });
   const [viaFilter, setViaFilter] = useState('');
   const [autoStakeSpacing, setAutoStakeSpacing] = useState<string | null>(null);
+  const [stakeHint, setStakeHint] = useState<string | null>(null);
 
   // Undo / Redo snapshot history (capped, typing-coalesced). Every edit
   // path funnels through commitMods/updateActive; edits arriving from
@@ -156,7 +155,15 @@ export function ReworkPanel({
   // below so they are undoable too. Drags commit once on pointer release
   // (the router never calls back per pointermove).
   const historyRef = useRef(createReworkHistory<ReworkMod[]>());
-  const [, setHistoryTick] = useState(0);
+  // canUndo/canRedo derive from state counts (not the ref) so the buttons
+  // always reflect the stack; sync after EVERY history mutation below:
+  // commitMods (incl. updateActive), undo, redo, external-edit adoption,
+  // and the board-switch reset.
+  const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
+  const syncHistoryCounts = () => setHistoryCounts({
+    past: historyRef.current.past.length,
+    future: historyRef.current.future.length,
+  });
   const panelRef = useRef<HTMLDivElement | null>(null);
   // The mods array we last handed to the parent (or adopted). A different
   // array arriving via props is an external edit; null = adopt next array
@@ -168,7 +175,7 @@ export function ReworkPanel({
     historyCommit(historyRef.current, mods, { coalesceKey: coalesceKey ?? null });
     expectedModsRef.current = next;
     lastKnownModsRef.current = next;
-    setHistoryTick((t) => t + 1);
+    syncHistoryCounts();
     if (undoMsg) setUndoBanner(undoMsg);
     onChangeMods(next);
   };
@@ -178,7 +185,7 @@ export function ReworkPanel({
     if (!prev) return;
     expectedModsRef.current = prev;
     lastKnownModsRef.current = prev;
-    setHistoryTick((t) => t + 1);
+    syncHistoryCounts();
     setUndoBanner(null);
     onChangeMods(prev);
   };
@@ -188,7 +195,7 @@ export function ReworkPanel({
     if (!next) return;
     expectedModsRef.current = next;
     lastKnownModsRef.current = next;
-    setHistoryTick((t) => t + 1);
+    syncHistoryCounts();
     setUndoBanner(null);
     onChangeMods(next);
   };
@@ -208,7 +215,7 @@ export function ReworkPanel({
     historyCommit(historyRef.current, lastKnownModsRef.current);
     expectedModsRef.current = mods;
     lastKnownModsRef.current = mods;
-    setHistoryTick((t) => t + 1);
+    syncHistoryCounts();
   }, [mods]);
 
   const undoRef = useRef(handleUndo);
@@ -236,7 +243,7 @@ export function ReworkPanel({
     setUndoBanner(null);
     setSearchQuery({ from: '', to: '' });
     setViaFilter('');
-    setHistoryTick((t) => t + 1);
+    syncHistoryCounts();
   }, [boardName]);
 
   const modsRef = useRef(mods);
@@ -425,6 +432,32 @@ export function ReworkPanel({
   };
   const commitBondPoints = (next: ReworkBondPoint[]) =>
     updateActive({ customBondPoints: next.length ? next : undefined });
+
+  useEffect(() => { setStakeHint(null); }, [activeModId]);
+
+  /**
+   * Add a stake through the 1 mm duplicate guard. A rejection surfaces the
+   * hint in the stake UI (and a toast) instead of silently doing nothing;
+   * with existing custom stakes it also skips the commit so no spurious
+   * undo entry is created. Against auto stakes the seeded set still
+   * commits (existing behaviour: first interaction keeps the auto stakes).
+   */
+  const addStakeWithHint = (
+    routePoints: readonly ReworkPoint2D[],
+    autoPoints: readonly ReworkPoint2D[],
+    bp: ReworkBondPoint,
+  ) => {
+    if (!activeMod) return;
+    const verdict = addBondPointSeededWithVerdict(routePoints, activeMod.customBondPoints, autoPoints, bp);
+    if (!verdict.added) {
+      setStakeHint(verdict.hint);
+      if (verdict.hint) onToast?.(verdict.hint);
+      if (!activeMod.customBondPoints?.length) commitBondPoints(verdict.points);
+      return;
+    }
+    setStakeHint(null);
+    commitBondPoints(verdict.points);
+  };
 
   const handleCreateMod = (kind: ReworkKind, pick: 'from' | 'to' | null = 'from') => {
     const next = createDefaultReworkMod(mods.length + 1, kind);
@@ -701,10 +734,10 @@ export function ReworkPanel({
                   Mods ({mods.length})
                 </span>
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={handleUndo} disabled={!historyCanUndo(historyRef.current)} title="Undo (Ctrl+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                  <button type="button" onClick={handleUndo} disabled={historyCounts.past === 0} title="Undo (Ctrl+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
                     <Undo2 className="h-3 w-3" />
                   </button>
-                  <button type="button" onClick={handleRedo} disabled={!historyCanRedo(historyRef.current)} title="Redo (Ctrl+Shift+Z / Ctrl+Y)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                  <button type="button" onClick={handleRedo} disabled={historyCounts.future === 0} title="Redo (Ctrl+Shift+Z / Ctrl+Y)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
                     <Redo2 className="h-3 w-3" />
                   </button>
                   <button type="button" data-testid="rework-add-mod-btn" onClick={() => handleCreateMod('white-wire')}
@@ -785,8 +818,8 @@ export function ReworkPanel({
               onSetWaypoints={hasWire ? (pts) => updateActive({ waypoints: pts }) : undefined}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={historyCanUndo(historyRef.current)}
-              canRedo={historyCanRedo(historyRef.current)}
+              canUndo={historyCounts.past > 0}
+              canRedo={historyCounts.future > 0}
               onMoveWaypoint={activeMod ? (idx, pt) => updateActive({ waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)) }) : undefined}
               onDeleteWaypoint={activeMod ? (idx) => updateActive({ waypoints: activeMod.waypoints.filter((_, i) => i !== idx) }) : undefined}
               onMoveCutPt={activeMod ? (pt) => updateActive({ cutPt: pt }) : undefined}
@@ -796,7 +829,7 @@ export function ReworkPanel({
               } : undefined}
               onAddBondPoint={activeMod ? (bp) => {
                 const route = buildReworkRoute(activeMod);
-                commitBondPoints(addBondPointSeeded(route.points, activeMod.customBondPoints, route.bondPoints, bp));
+                addStakeWithHint(route.points, route.bondPoints, bp);
               } : undefined}
               onDeleteBondPoint={activeMod ? (idx) => {
                 const { points } = effectiveBondPoints(activeMod);
@@ -1427,6 +1460,24 @@ export function ReworkPanel({
                         const spacingNum = Number(spacingVal);
                         const editPoint = (idx: number, next: ReworkBondPoint) =>
                           commitBondPoints(effPoints.map((x, j) => (j === idx ? next : x)));
+                        // Stake XY edits buffer locally (uncontrolled input,
+                        // like commitBendXY in the router) and project/snap
+                        // onto the wire only on blur/Enter, so multi-digit
+                        // typing (12.5) is never fought and empty/invalid
+                        // text resets instead of coercing to 0.
+                        const commitStakeXY = (idx: number, bp: ReworkBondPoint, axis: 'xMm' | 'yMm', input: HTMLInputElement) => {
+                          const value = input.value.trim() === '' ? NaN : Number(input.value);
+                          if (!Number.isFinite(value)) { input.value = String(bp[axis]); return; }
+                          const edited = { ...bp, [axis]: value };
+                          const snapped = bondPointFromProjection(compliance.route.points, edited, bp.kind ?? 'staking');
+                          const next = snapped ?? { ...edited, kind: bp.kind ?? 'staking' };
+                          if (next.xMm === bp.xMm && next.yMm === bp.yMm && next.tMm === bp.tMm) {
+                            input.value = String(bp[axis]);
+                            return;
+                          }
+                          input.value = String(next[axis]);
+                          editPoint(idx, next);
+                        };
                         return (
                       <details className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 text-[10px]" open={isCustom}>
                         <summary className="flex cursor-pointer items-center justify-between text-emerald-300">
@@ -1450,6 +1501,15 @@ export function ReworkPanel({
                               Auto-spaced stakes. Adding, dragging, editing or deleting one keeps the rest as custom stakes.
                             </div>
                           )}
+                          <div className="text-[9px] text-slate-500">
+                            New stakes within 1 mm of an existing stake are rejected as duplicates.
+                          </div>
+                          {stakeHint && (
+                            <div data-testid="rework-stake-duplicate-hint" role="status"
+                              className="rounded border border-amber-600/60 bg-amber-950/40 px-1.5 py-1 text-[9px] text-amber-200">
+                              {stakeHint}
+                            </div>
+                          )}
                           <div data-testid="rework-stake-list" className="space-y-1">
                           {analysis.entries.map((entry, si) => (
                             <div key={entry.index} data-testid="rework-stake-row"
@@ -1470,7 +1530,7 @@ export function ReworkPanel({
                                 <select
                                   aria-label={`Stake S${si + 1} kind`}
                                   className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[9px] text-slate-200"
-                                  value={entry.bp.kind}
+                                  value={entry.bp.kind ?? 'staking'}
                                   onChange={(e) => editPoint(entry.index, { ...entry.bp, kind: e.target.value as ReworkBondKind })}
                                 >
                                   <option value="staking">Staking</option>
@@ -1493,12 +1553,10 @@ export function ReworkPanel({
                                     <input
                                       type="number" step="0.5" aria-label={`Stake S${si + 1} ${axis === 'xMm' ? 'X' : 'Y'} mm`}
                                       className={`${inputCls} py-0.5 font-mono text-[10px]`}
-                                      value={entry.bp[axis]}
-                                      onChange={(e) => {
-                                        const edited = { ...entry.bp, [axis]: Number(e.target.value) || 0 };
-                                        const snapped = bondPointFromProjection(compliance.route.points, edited, entry.bp.kind);
-                                        editPoint(entry.index, snapped ?? edited);
-                                      }}
+                                      key={`${activeMod.id}-${entry.index}-${axis}-${entry.bp[axis]}`}
+                                      defaultValue={entry.bp[axis]}
+                                      onBlur={(e) => commitStakeXY(entry.index, entry.bp, axis, e.target)}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                                     />
                                   </label>
                                 ))}
@@ -1523,9 +1581,7 @@ export function ReworkPanel({
                               title="Add a stake at the wire midpoint (keeps existing auto stakes as custom)"
                               onClick={() => {
                                 const mid = bondPointFromProjection(compliance.route.points, compliance.route.midpoint, 'staking');
-                                if (mid) commitBondPoints(addBondPointSeeded(
-                                  compliance.route.points, activeMod.customBondPoints, compliance.route.bondPoints, mid,
-                                ));
+                                if (mid) addStakeWithHint(compliance.route.points, compliance.route.bondPoints, mid);
                               }}
                             >
                               <Plus className="h-3 w-3" /> Add Stake
