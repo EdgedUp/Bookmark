@@ -181,8 +181,11 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('addAnnotationBtn').click()`);
     await waitFor(`document.querySelectorAll('[data-annotation-widget]').length >= 1`, 10000);
     const storedAnnCount = await evalJs(`(() => {
-      const keys = Object.keys(localStorage).filter(k => k.startsWith('dla-pcb3d-annotations-v1:'));
-      return keys.length ? JSON.parse(localStorage.getItem(keys[0]) || '[]').length : 0;
+      const keys = Object.keys(localStorage).filter(k => /^dla-pcb3d::v1::annotations::[0-9a-f]{64}$/i.test(k));
+      if (!keys.length) return 0;
+      const parsed = JSON.parse(localStorage.getItem(keys[0]) || '{}');
+      const list = parsed && parsed.v === 1 && Array.isArray(parsed.data) ? parsed.data : (Array.isArray(parsed) ? parsed : []);
+      return list.length;
     })()`);
     assert.ok(storedAnnCount >= 1, 'Expected annotation persisted in localStorage');
 
@@ -290,10 +293,13 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('assemblyModeToggle').click()`);
     await waitFor(`document.getElementById('assemblyModeToggle').checked === true`, 5000);
     await evalJs(`document.querySelector('#assemblyGuidePanel [data-assembly-group] input[type="checkbox"]').click()`);
-    await waitFor(`Object.keys(localStorage).some(k => k.startsWith('dla-pcb3d-assembly-v1:'))`, 5000);
+    await waitFor(`Object.keys(localStorage).some(k => /^dla-pcb3d::v1::assembly::[0-9a-f]{64}$/i.test(k))`, 5000);
     const asmStored = await evalJs(`(() => {
-      const k = Object.keys(localStorage).find(x => x.startsWith('dla-pcb3d-assembly-v1:'));
-      return k ? Object.keys(JSON.parse(localStorage.getItem(k) || '{}')).length : 0;
+      const k = Object.keys(localStorage).find(x => /^dla-pcb3d::v1::assembly::[0-9a-f]{64}$/i.test(x));
+      if (!k) return 0;
+      const parsed = JSON.parse(localStorage.getItem(k) || '{}');
+      const obj = parsed && parsed.v === 1 && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+      return Object.keys(obj || {}).length;
     })()`);
     assert.ok(asmStored >= 1, 'Expected assembly progress persisted in localStorage');
     await evalJs(`document.getElementById('assemblyModeToggle').click()`);
