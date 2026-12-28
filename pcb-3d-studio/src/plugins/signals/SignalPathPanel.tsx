@@ -1,23 +1,48 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, ChevronDown, ChevronRight, ClipboardPlus, Download, MapPin, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity, AlertTriangle, ArrowLeftRight, ChevronDown, ChevronRight,
+  ClipboardPlus, Copy, Download, MapPin, Route, Search,
+} from 'lucide-react';
 import type { GeometryIndex } from '../../core/geometryIndex';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
-import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import {
+  copyResultToast, copyToClipboard, downloadTextFile, safeFileStem,
+} from '../../utils/exportPipeline';
+import type { CopperPathMetric, PinToPinMetrics } from './copperPathGraph';
 import {
   analyzeSignals,
   compareNetPair,
   formatResistance,
   serializePlaneCrossingsCsv,
-  serializeSignalReportCsv,
+  type DiffPairSkew,
   type PlaneSplitCrossing,
   type SignalAnalysisResult,
 } from './signalAnalyzer';
+import {
+  confidenceLabel,
+  electricalLabel,
+  pathLayers,
+  pathViaCount,
+  pinRefLabel,
+  serializeDiffPairSummary,
+  serializePinPathSummary,
+  serializeSignalReportCsvExtended,
+  serializeSignalReportJson,
+} from './signalExport';
 import { useViewerStore } from '../../state/viewerStore';
 import {
   SignalsRequestTracker,
-  type SignalsBoardStamp, type SignalsWorkerResponse,
+  SignalsWorkerCore,
+  type DiffPairEndpoints,
+  type DiffPairPathResult,
+  type PinPathQueryResult,
+  type QueryTiming,
+  type SignalsBoardStamp,
+  type SignalsRequestKind,
+  type SignalsWorkerRequest,
+  type SignalsWorkerResponse,
 } from './signalsWorkerCore';
 
 export interface SignalPathPanelProps {
@@ -49,6 +74,184 @@ const EMPTY_RESULT: SignalAnalysisResult = {
   isEstimated: false,
 };
 
+/** Diff pairs analyzed per board/options change (shown pairs only). */
+const MAX_DIFF_PAIRS_ANALYZED = 6;
+/** Options rendered per searchable select (search narrows the rest). */
+const MAX_SELECT_OPTIONS = 100;
+const MAX_HOPS_SHOWN = 200;
+const EMPTY_ENDPOINTS: ReadonlyMap<string, DiffPairEndpoints> = new Map();
+
+interface PinOption {
+  /** `${componentRef}\0${pin}` — unambiguous even if refs contain dots. */
+  key: string;
+  componentRef: string;
+  pin: string;
+  label: string;
+  layers: string[];
+  x: number;
+  y: number;
+}
+
+function pinKey(componentRef: string, pin: string): string {
+  return `${componentRef}\u0000${pin}`;
+}
+
+function pinOptionFromKey(key: string): { componentRef: string; pin: string } {
+  const idx = key.indexOf('\u0000');
+  return idx < 0
+    ? { componentRef: key, pin: '' }
+    : { componentRef: key.slice(0, idx), pin: key.slice(idx + 1) };
+}
+
+const naturalCompare = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+/** Distinct component pins per net (lowercase net name -> sorted pins). */
+function buildPinsByNet(geometry: IpcBoardGeometry | null): Map<string, PinOption[]> {
+  const byNet = new Map<string, Map<string, PinOption>>();
+  if (!geometry) return new Map();
+  for (const pad of geometry.pads) {
+    if (!pad.componentRef || !pad.pin || !pad.net) continue;
+    const netKey = pad.net.toLowerCase();
+    let pins = byNet.get(netKey);
+    if (!pins) byNet.set(netKey, pins = new Map());
+    const key = pinKey(pad.componentRef, pad.pin);
+    const existing = pins.get(key);
+    if (existing) {
+      if (!existing.layers.includes(pad.layerName)) existing.layers.push(pad.layerName);
+    } else {
+      pins.set(key, {
+        key,
+        componentRef: pad.componentRef,
+        pin: pad.pin,
+        label: `${pad.componentRef}.${pad.pin}`,
+        layers: [pad.layerName],
+        x: pad.x,
+        y: pad.y,
+      });
+    }
+  }
+  return new Map(
+    [...byNet].map(([net, pins]) => [
+      net,
+      [...pins.values()].sort((a, b) => naturalCompare(a.label, b.label)),
+    ]),
+  );
+}
+
+function filterOptions<T extends { label: string }>(
+  options: readonly T[],
+  search: string,
+  selectedLabel: string | undefined,
+): { shown: T[]; total: number } {
+  const q = search.trim().toLowerCase();
+  const matched = q
+    ? options.filter((o) => o.label.toLowerCase().includes(q))
+    : [...options];
+  const shown = matched.slice(0, MAX_SELECT_OPTIONS);
+  // Keep the current selection selectable even when filtered/capped out.
+  if (selectedLabel && !shown.some((o) => o.label === selectedLabel)) {
+    const sel = options.find((o) => o.label === selectedLabel);
+    if (sel) shown.unshift(sel);
+  }
+  return { shown, total: matched.length };
+}
+
+function timingText(t: QueryTiming): string {
+  return `${t.tier} tier · ${t.segmentCount} seg · build ${t.buildMs.toFixed(2)} ms`
+    + ` · query ${t.queryMs.toFixed(2)} ms`
+    + (t.cacheHit ? ' · topology cache hit' : '')
+    + (t.budgetMs !== null ? ` · budget ${t.budgetMs} ms` : ' · on-demand (no budget)');
+}
+
+function ConfidenceBadge({ path }: { path: PinToPinMetrics }) {
+  const cls = path.confidence === 'exact'
+    ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
+    : path.confidence === 'pour'
+      ? 'border-amber-500/50 bg-amber-950/50 text-amber-200'
+      : 'border-red-500/50 bg-red-950/50 text-red-200';
+  return (
+    <span
+      data-testid="signal-pin-confidence"
+      className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${cls}`}
+      title="Length confidence is about copper topology only; electrical estimation is badged separately."
+    >
+      {confidenceLabel(path.confidence)}
+    </span>
+  );
+}
+
+function ElectricalBadge({ estimated }: { estimated: boolean }) {
+  return (
+    <span
+      data-testid="signal-pin-electrical"
+      className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+        estimated
+          ? 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+          : 'border-slate-600 bg-slate-900 text-slate-300'
+      }`}
+      title={estimated
+        ? 'R/delay used a fallback (default Er/copper, assumed via span/z, or pour hop).'
+        : 'R/delay derived from stackup copper/Er for every hop.'}
+    >
+      {electricalLabel(estimated)}
+    </span>
+  );
+}
+
+interface SearchableSelectProps {
+  label: string;
+  testId: string;
+  searchTestId: string;
+  value: string;
+  search: string;
+  onSearch: (v: string) => void;
+  onChange: (v: string) => void;
+  options: Array<{ value: string; label: string }>;
+  placeholder: string;
+  disabled?: boolean;
+}
+
+function SearchableSelect({
+  label, testId, searchTestId, value, search, onSearch, onChange, options, placeholder, disabled,
+}: SearchableSelectProps) {
+  const selected = options.find((o) => o.value === value);
+  const { shown, total } = filterOptions(options, search, selected?.label);
+  return (
+    <label className="flex min-w-0 flex-col gap-0.5 text-[10px] text-slate-400">
+      <span>{label}</span>
+      <input
+        type="search"
+        data-testid={searchTestId}
+        aria-label={`Search ${label}`}
+        value={search}
+        disabled={disabled}
+        onChange={(e) => onSearch(e.target.value)}
+        placeholder={`Search ${placeholder}…`}
+        className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100 disabled:opacity-40"
+      />
+      <select
+        data-testid={testId}
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="min-w-0 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-100 disabled:opacity-40"
+      >
+        <option value="">{placeholder}…</option>
+        {shown.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+      {total > shown.length && (
+        <span className="text-[9px] text-slate-500">
+          {shown.length} of {total} shown — search to narrow
+        </span>
+      )}
+    </label>
+  );
+}
+
 export function SignalPathPanel({
   boardName,
   ipcGeometry,
@@ -76,77 +279,285 @@ export function SignalPathPanel({
   const [pairB, setPairB] = useState('');
   const [activeCrossingIdx, setActiveCrossingIdx] = useState<number>(-1);
   const [result, setResult] = useState<SignalAnalysisResult>(EMPTY_RESULT);
+
+  // Pin-to-pin card state.
+  const [pinNetName, setPinNetName] = useState('');
+  const [pinFromKey, setPinFromKey] = useState('');
+  const [pinToKey, setPinToKey] = useState('');
+  const [pinMetric, setPinMetric] = useState<CopperPathMetric>('length');
+  const [netSearch, setNetSearch] = useState('');
+  const [fromSearch, setFromSearch] = useState('');
+  const [toSearch, setToSearch] = useState('');
+  const [pinQuery, setPinQuery] = useState<{
+    key: string; result: PinPathQueryResult | null; error: string | null; loading: boolean;
+  }>({ key: '', result: null, error: null, loading: false });
+
+  // Diff-pair state: completed analyses, explicit endpoint overrides and
+  // the ambiguous-endpoint picker drafts, all keyed by pairKey.
+  const [diffPaths, setDiffPaths] = useState<ReadonlyMap<string, DiffPairPathResult>>(new Map());
+  const [diffErrors, setDiffErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [diffLoading, setDiffLoading] = useState(false);
+  // Overrides/drafts are scoped to a board stamp so endpoints picked on
+  // one board can never leak into another board with the same pair key.
+  const [diffOverridesState, setDiffOverridesState] = useState<{
+    stampKey: string; entries: ReadonlyMap<string, DiffPairEndpoints>;
+  }>({ stampKey: '', entries: new Map() });
+  const [diffDraftsState, setDiffDraftsState] = useState<{
+    stampKey: string; entries: ReadonlyMap<string, DiffPairEndpoints>;
+  }>({ stampKey: '', entries: new Map() });
+
   const workerRef = useRef<Worker | null>(null);
+  const workerFailedRef = useRef(false);
+  const localCoreRef = useRef<SignalsWorkerCore | null>(null);
   const trackerRef = useRef(new SignalsRequestTracker());
   const geometryRef = useRef<IpcBoardGeometry | null>(null);
   const geometryVersionRef = useRef(0);
+  if (geometryRef.current !== ipcGeometry) {
+    geometryRef.current = ipcGeometry;
+    geometryVersionRef.current += 1;
+  }
   const sessionId = useViewerStore((s) => s.session.id);
   const contentHash = useViewerStore((s) => s.session.contentHash);
+  const stamp = useMemo<SignalsBoardStamp>(() => ({
+    sessionId, contentHash, geometryVersion: geometryVersionRef.current,
+  }), [contentHash, ipcGeometry, sessionId]);
+  const stampRef = useRef(stamp);
+  stampRef.current = stamp;
+  const stampKey = `${stamp.sessionId}|${stamp.contentHash ?? ''}|${stamp.geometryVersion}`;
+  const diffOverrides = diffOverridesState.stampKey === stampKey
+    ? diffOverridesState.entries : EMPTY_ENDPOINTS;
+  const diffDrafts = diffDraftsState.stampKey === stampKey
+    ? diffDraftsState.entries : EMPTY_ENDPOINTS;
+
+  const options = useMemo(
+    () => ({ defaultCopperOz, defaultEr, temperatureC }),
+    [defaultCopperOz, defaultEr, temperatureC],
+  );
+  const hasTraces = Boolean(ipcGeometry && ipcGeometry.traces.length > 0);
 
   useEffect(() => {
     onCrossingsChange?.(result.planeCrossings);
   }, [onCrossingsChange, result.planeCrossings]);
 
-  useEffect(() => {
-    const options = { defaultCopperOz, defaultEr, temperatureC };
-    const hasTraces = Boolean(ipcGeometry && ipcGeometry.traces.length > 0);
-    if (!hasTraces) {
-      setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, geometryIndex, options));
-      return;
-    }
-    if (geometryRef.current !== ipcGeometry) {
-      geometryRef.current = ipcGeometry;
-      geometryVersionRef.current += 1;
-    }
-    const stamp: SignalsBoardStamp = {
-      sessionId, contentHash, geometryVersion: geometryVersionRef.current,
+  useEffect(() => () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+  }, []);
+
+  /**
+   * Post one worker request and resolve with its response, or null when
+   * the stale guard drops it (superseded request or board changed).
+   * Falls back to a synchronous in-panel core when the Worker cannot be
+   * constructed or errors (e.g. some file:// contexts); the fallback
+   * request carries the geometry the worker would have retained.
+   */
+  const sendRequest = useCallback((
+    kind: SignalsRequestKind,
+    build: (requestId: number, stamp: SignalsBoardStamp) => SignalsWorkerRequest,
+  ): Promise<SignalsWorkerResponse | null> => {
+    const requestId = trackerRef.current.next(kind);
+    const reqStamp = stampRef.current;
+    const request = build(requestId, reqStamp);
+    const runLocal = (): SignalsWorkerResponse | null => {
+      if (!localCoreRef.current) localCoreRef.current = new SignalsWorkerCore();
+      const localReq: SignalsWorkerRequest = request.kind === 'analyzeAll'
+        ? request
+        : { ...request, ipcGeometry, ipcStackup };
+      const response = localCoreRef.current.handle(localReq);
+      return trackerRef.current.accept(response, stampRef.current) ? response : null;
     };
-    const reqId = trackerRef.current.next('analyzeAll');
-    const runSyncFallback = () => {
-      if (!trackerRef.current.accept(
-        { kind: 'analyzeAll', requestId: reqId, stamp }, stamp)) return;
-      setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, null, options));
-    };
+    if (workerFailedRef.current) return Promise.resolve(runLocal());
+    let worker: Worker;
     try {
       if (!workerRef.current) {
         workerRef.current = new Worker(new URL('./signals.worker.ts', import.meta.url), {
           type: 'module',
         });
       }
-      const w = workerRef.current;
+      worker = workerRef.current;
+    } catch {
+      return Promise.resolve(runLocal());
+    }
+    return new Promise((resolve) => {
+      const cleanup = () => {
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+      };
       const onMessage = (ev: MessageEvent<SignalsWorkerResponse>) => {
-        if (!trackerRef.current.accept(ev.data, stamp)) return;
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
-        if (ev.data.kind === 'analyzeAll' && ev.data.result) setResult(ev.data.result);
-        else runSyncFallback();
+        if (ev.data.requestId !== requestId) return;
+        cleanup();
+        resolve(trackerRef.current.accept(ev.data, stampRef.current) ? ev.data : null);
       };
       const onError = () => {
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
-        runSyncFallback();
+        cleanup();
+        workerFailedRef.current = true;
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        resolve(runLocal());
       };
-      w.addEventListener('message', onMessage);
-      w.addEventListener('error', onError);
-      w.postMessage({
-        kind: 'analyzeAll', requestId: reqId, stamp,
-        ipcGeometry, ipcStackup, nets, pins, options,
-      });
-      return () => {
-        w.removeEventListener('message', onMessage);
-        w.removeEventListener('error', onError);
-      };
-    } catch {
-      runSyncFallback();
-    }
-  }, [contentHash, defaultCopperOz, defaultEr, geometryIndex, ipcGeometry, ipcStackup, nets, pins, sessionId, temperatureC]);
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      try {
+        worker.postMessage(request);
+      } catch {
+        onError();
+      }
+    });
+  }, [ipcGeometry, ipcStackup]);
 
+  // Board summary (analyzeAll). Declared before the pin/diff effects so
+  // its message reaches the worker first and retains the board context
+  // the on-demand queries reuse.
   useEffect(() => {
-    return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-    };
-  }, []);
+    if (!hasTraces) {
+      setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, geometryIndex, options));
+      return;
+    }
+    let cancelled = false;
+    void sendRequest('analyzeAll', (requestId, reqStamp) => ({
+      kind: 'analyzeAll', requestId, stamp: reqStamp,
+      ipcGeometry, ipcStackup, nets, pins, options,
+    })).then((response) => {
+      if (cancelled || !response) return;
+      if (response.kind === 'analyzeAll' && response.result) setResult(response.result);
+      else setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, null, options));
+    });
+    return () => { cancelled = true; };
+  }, [geometryIndex, hasTraces, ipcGeometry, ipcStackup, nets, options, pins, sendRequest, stamp]);
+
+  const pinsByNet = useMemo(() => buildPinsByNet(ipcGeometry), [ipcGeometry]);
+  const totalByNet = useMemo(
+    () => new Map(result.nets.map((n) => [n.netName.toLowerCase(), n])),
+    [result.nets],
+  );
+  /** Nets with at least two component pins, longest total copper first. */
+  const pinNets = useMemo(() => {
+    const canonical = new Map<string, string>();
+    for (const pad of ipcGeometry?.pads ?? []) {
+      if (pad.net && !canonical.has(pad.net.toLowerCase())) {
+        canonical.set(pad.net.toLowerCase(), pad.net);
+      }
+    }
+    return [...pinsByNet.entries()]
+      .filter(([, list]) => list.length >= 2)
+      .map(([key, list]) => ({
+        name: totalByNet.get(key)?.netName ?? canonical.get(key) ?? key,
+        pinCount: list.length,
+        totalLengthMm: totalByNet.get(key)?.totalLengthMm ?? 0,
+      }))
+      .sort((a, b) => b.totalLengthMm - a.totalLengthMm || naturalCompare(a.name, b.name));
+  }, [ipcGeometry, pinsByNet, totalByNet]);
+
+  const pinOptions = useMemo(
+    () => pinsByNet.get(pinNetName.toLowerCase()) ?? [],
+    [pinNetName, pinsByNet],
+  );
+
+  // Keep net/from/to selections valid for the current board, defaulting
+  // to the longest net and its first two pins on different components.
+  useEffect(() => {
+    if (pinNets.length === 0) {
+      if (pinNetName) { setPinNetName(''); setPinFromKey(''); setPinToKey(''); }
+      return;
+    }
+    const net = pinNets.find((n) => n.name.toLowerCase() === pinNetName.toLowerCase())
+      ?? pinNets[0];
+    if (net.name !== pinNetName) setPinNetName(net.name);
+    const list = pinsByNet.get(net.name.toLowerCase()) ?? [];
+    const from = list.find((p) => p.key === pinFromKey) ?? list[0];
+    const to = list.find((p) => p.key === pinToKey && p.key !== from?.key)
+      ?? list.find((p) => p.key !== from?.key && p.componentRef !== from?.componentRef)
+      ?? list.find((p) => p.key !== from?.key);
+    if (from && from.key !== pinFromKey) setPinFromKey(from.key);
+    if (to && to.key !== pinToKey) setPinToKey(to.key);
+  }, [pinFromKey, pinNetName, pinNets, pinToKey, pinsByNet]);
+
+  const pinQueryKey = pinNetName && pinFromKey && pinToKey && pinFromKey !== pinToKey
+    ? [pinNetName, pinFromKey, pinToKey, pinMetric,
+      options.defaultCopperOz, options.defaultEr, options.temperatureC,
+      stamp.sessionId, stamp.contentHash ?? '', stamp.geometryVersion].join('|')
+    : '';
+
+  // Live pin-to-pin query (debounced; stale responses dropped by the
+  // tracker + generation guard).
+  useEffect(() => {
+    if (!pinQueryKey || !hasTraces) {
+      setPinQuery({ key: '', result: null, error: null, loading: false });
+      return;
+    }
+    let cancelled = false;
+    setPinQuery((prev) => ({ ...prev, key: pinQueryKey, error: null, loading: true }));
+    const timer = setTimeout(() => {
+      void sendRequest('queryPinPath', (requestId, reqStamp) => ({
+        kind: 'queryPinPath', requestId, stamp: reqStamp,
+        netName: pinNetName,
+        fromPin: pinOptionFromKey(pinFromKey),
+        toPin: pinOptionFromKey(pinToKey),
+        metric: pinMetric,
+        options: { ...options, stackup: ipcStackup },
+      })).then((response) => {
+        if (cancelled) return;
+        if (!response) return; // stale: a newer query owns the card
+        if (response.kind === 'queryPinPath' && response.result) {
+          setPinQuery({ key: pinQueryKey, result: response.result, error: null, loading: false });
+        } else {
+          setPinQuery({
+            key: pinQueryKey, result: null,
+            error: response.error ?? 'Pin-to-pin query failed.', loading: false,
+          });
+        }
+      });
+    }, 120);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [hasTraces, ipcStackup, options, pinFromKey, pinMetric, pinNetName, pinQueryKey, pinToKey, sendRequest]);
+
+  const shownPairs = useMemo(
+    () => result.diffPairs.slice(0, MAX_DIFF_PAIRS_ANALYZED),
+    [result.diffPairs],
+  );
+
+  // Analyze each shown diff pair through the worker, sequentially
+  // (bounded: at most MAX_DIFF_PAIRS_ANALYZED, one in flight, so the
+  // per-kind stale guard stays exact). Overrides re-run the same loop.
+  useEffect(() => {
+    if (!hasTraces || shownPairs.length === 0) {
+      setDiffPaths(new Map());
+      setDiffErrors(new Map());
+      setDiffLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setDiffPaths(new Map());
+    setDiffErrors(new Map());
+    setDiffLoading(true);
+    void (async () => {
+      for (const pair of shownPairs) {
+        if (cancelled) return;
+        const overrides = diffOverrides.get(pair.pairKey);
+        const response = await sendRequest('analyzeDiffPair', (requestId, reqStamp) => ({
+          kind: 'analyzeDiffPair', requestId, stamp: reqStamp,
+          pair, overrides, metric: pinMetric,
+          options: { ...options, stackup: ipcStackup },
+        }));
+        if (cancelled || !response) return;
+        if (response.kind === 'analyzeDiffPair' && response.result) {
+          const pathResult = response.result;
+          setDiffPaths((prev) => new Map(prev).set(pair.pairKey, pathResult));
+          setDiffErrors((prev) => {
+            if (!prev.has(pair.pairKey)) return prev;
+            const next = new Map(prev);
+            next.delete(pair.pairKey);
+            return next;
+          });
+        } else {
+          const message = response.error ?? 'Diff-pair analysis failed.';
+          setDiffErrors((prev) => new Map(prev).set(pair.pairKey, message));
+        }
+      }
+      if (!cancelled) setDiffLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [diffOverrides, hasTraces, ipcStackup, options, pinMetric, sendRequest, shownPairs]);
 
   const filteredNets = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -178,22 +589,64 @@ export function SignalPathPanel({
     return compareNetPair(`${a.netName} vs ${b.netName}`, a, b);
   }, [pairA, pairB, result.nets]);
 
+  const currentPinResult = pinQuery.key === pinQueryKey && pinQueryKey
+    ? pinQuery.result : null;
+  const exportExtras = useMemo(() => ({
+    pinPath: currentPinResult,
+    diffPairPaths: new Map(
+      shownPairs
+        .filter((p) => diffPaths.has(p.pairKey))
+        .map((p) => [p.pairKey, diffPaths.get(p.pairKey)!]),
+    ),
+  }), [currentPinResult, diffPaths, shownPairs]);
+
+  const download = (content: string, filename: string, mime: string, toast: string) => {
+    try {
+      downloadTextFile(content, filename, mime);
+      onToast(toast);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Export blocked.');
+    }
+  };
+
   const handleExport = () => {
     const stem = safeFileStem(boardName);
-    downloadTextFile(serializeSignalReportCsv(result), `${stem}-signals.csv`, 'text/csv;charset=utf-8');
-    onToast(`Exported ${stem}-signals.csv (${result.nets.length} nets)`);
+    download(
+      serializeSignalReportCsvExtended(result, exportExtras),
+      `${stem}-signals.csv`, 'text/csv;charset=utf-8',
+      `Exported ${stem}-signals.csv (${result.nets.length} nets)`,
+    );
+  };
+
+  const handleExportJson = () => {
+    const stem = safeFileStem(boardName);
+    download(
+      serializeSignalReportJson(result, exportExtras),
+      `${stem}-signals.json`, 'application/json;charset=utf-8',
+      `Exported ${stem}-signals.json (${result.nets.length} nets, ${exportExtras.diffPairPaths.size} diff pairs)`,
+    );
   };
 
   const handleExportCrossingsCsv = () => {
     const stem = safeFileStem(boardName);
-    downloadTextFile(serializePlaneCrossingsCsv(result.planeCrossings), `${stem}-plane-crossings.csv`, 'text/csv;charset=utf-8');
-    onToast(`Exported ${stem}-plane-crossings.csv (${result.planeCrossings.length} crossings)`);
+    download(
+      serializePlaneCrossingsCsv(result.planeCrossings),
+      `${stem}-plane-crossings.csv`, 'text/csv;charset=utf-8',
+      `Exported ${stem}-plane-crossings.csv (${result.planeCrossings.length} crossings)`,
+    );
   };
 
   const handleExportCrossingsJson = () => {
     const stem = safeFileStem(boardName);
-    downloadTextFile(JSON.stringify(result.planeCrossings, null, 2), `${stem}-plane-crossings.json`, 'application/json;charset=utf-8');
-    onToast(`Exported ${stem}-plane-crossings.json`);
+    download(
+      JSON.stringify(result.planeCrossings, null, 2),
+      `${stem}-plane-crossings.json`, 'application/json;charset=utf-8',
+      `Exported ${stem}-plane-crossings.json`,
+    );
+  };
+
+  const copyText = (text: string, success: string) => {
+    void copyToClipboard(text).then((res) => onToast(copyResultToast(res, success)));
   };
 
   const handlePanelKeyDown = (e: React.KeyboardEvent) => {
@@ -220,6 +673,247 @@ export function SignalPathPanel({
     }
   };
 
+  const pinTotal = totalByNet.get(pinNetName.toLowerCase())?.totalLengthMm ?? null;
+  const pinPath = currentPinResult?.path ?? null;
+
+  const draftFor = (pair: DiffPairSkew): DiffPairEndpoints => {
+    const existing = diffDrafts.get(pair.pairKey) ?? diffOverrides.get(pair.pairKey);
+    if (existing) return existing;
+    const pos = pinsByNet.get(pair.positiveNetName.toLowerCase()) ?? [];
+    const neg = pinsByNet.get(pair.negativeNetName.toLowerCase()) ?? [];
+    const pick = (list: PinOption[], preferComponent?: string) =>
+      list.find((p) => p.componentRef === preferComponent) ?? list[0];
+    const posFrom = pos[0];
+    const posTo = pos.find((p) => p.componentRef !== posFrom?.componentRef) ?? pos[1] ?? pos[0];
+    const negFrom = pick(neg, posFrom?.componentRef);
+    const negTo = neg.find(
+      (p) => p.componentRef === posTo?.componentRef && p.key !== negFrom?.key,
+    ) ?? neg.find((p) => p.key !== negFrom?.key) ?? neg[0];
+    const toRef = (p: PinOption | undefined) =>
+      p ? { componentRef: p.componentRef, pin: p.pin } : '';
+    return {
+      positiveFrom: toRef(posFrom), positiveTo: toRef(posTo),
+      negativeFrom: toRef(negFrom), negativeTo: toRef(negTo),
+    };
+  };
+
+  const setDraft = (pairKey: string, draft: DiffPairEndpoints) =>
+    setDiffDraftsState({ stampKey, entries: new Map(diffDrafts).set(pairKey, draft) });
+
+  const applyDraft = (pair: DiffPairSkew) => {
+    const draft = draftFor(pair);
+    const labels = [
+      pinRefLabel(draft.positiveFrom), pinRefLabel(draft.positiveTo),
+      pinRefLabel(draft.negativeFrom), pinRefLabel(draft.negativeTo),
+    ];
+    if (labels.some((l) => !l) || labels[0] === labels[1] || labels[2] === labels[3]) {
+      onToast('Pick two distinct pins on each diff-pair leg.');
+      return;
+    }
+    setDiffOverridesState({
+      stampKey, entries: new Map(diffOverrides).set(pair.pairKey, draft),
+    });
+    onToast(`Analyzing ${pair.pairKey} between the selected pins…`);
+  };
+
+  const renderDiffPair = (pair: DiffPairSkew, idx: number) => {
+    const path = diffPaths.get(pair.pairKey);
+    const error = diffErrors.get(pair.pairKey);
+    const override = diffOverrides.get(pair.pairKey);
+    const posPins = pinsByNet.get(pair.positiveNetName.toLowerCase()) ?? [];
+    const negPins = pinsByNet.get(pair.negativeNetName.toLowerCase()) ?? [];
+    const draft = draftFor(pair);
+    const draftValue = (ref: DiffPairEndpoints[keyof DiffPairEndpoints]) => {
+      const label = pinRefLabel(ref);
+      const list = [...posPins, ...negPins];
+      return list.find((p) => p.label === label)?.key ?? '';
+    };
+    const legLine = (
+      label: string, leg: PinToPinMetrics | null | undefined, stub: number | null | undefined,
+    ) => leg && (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-slate-300">
+        <span className="text-slate-500">{label}</span>
+        <span>{pinRefLabel(leg.from)} → {pinRefLabel(leg.to)}</span>
+        <span className="text-cyan-200">
+          {leg.found ? `${leg.lengthMm.toFixed(3)} mm` : 'disconnected'}
+        </span>
+        {stub !== null && stub !== undefined && (
+          <span className="text-slate-400">stub/branch {stub.toFixed(3)} mm</span>
+        )}
+        <span className="text-slate-400">
+          {pathViaCount(leg)} via{pathViaCount(leg) === 1 ? '' : 's'} · {pathLayers(leg).join(' > ') || '—'}
+        </span>
+        <ConfidenceBadge path={leg} />
+        <ElectricalBadge estimated={leg.estimated} />
+      </div>
+    );
+    const pickerSelect = (
+      field: keyof DiffPairEndpoints, label: string, list: PinOption[],
+    ) => (
+      <label className="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-400">
+        <span>{label}</span>
+        <select
+          data-testid={`signal-diff-${idx}-${field}`}
+          aria-label={`${pair.pairKey} ${label}`}
+          value={draftValue(draft[field])}
+          onChange={(e) => setDraft(pair.pairKey, {
+            ...draft, [field]: pinOptionFromKey(e.target.value),
+          })}
+          className="min-w-0 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 font-mono text-[10px] text-slate-100"
+        >
+          <option value="">Pin…</option>
+          {list.slice(0, 500).map((p) => (
+            <option key={p.key} value={p.key}>{p.label} ({p.layers.join('/')})</option>
+          ))}
+        </select>
+      </label>
+    );
+    return (
+      <div
+        key={pair.pairKey}
+        data-testid="signal-diff-pair"
+        data-pair-key={pair.pairKey}
+        className="space-y-1 rounded border border-slate-800 bg-slate-950/50 p-1.5"
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate font-mono text-[10px] font-semibold text-slate-100">
+            {pair.pairKey}
+          </span>
+          {path ? (
+            <span
+              data-testid="signal-diff-badge"
+              className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+                path.skewSource === 'pin-to-pin'
+                  ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
+                  : 'border-amber-500/50 bg-amber-950/50 text-amber-200'
+              }`}
+              title={path.skewSource === 'pin-to-pin'
+                ? 'Skew from the actual pin-to-pin copper paths.'
+                : 'Skew is a total-copper series-sum upper bound, not pin-to-pin.'}
+            >
+              {path.skewSource === 'pin-to-pin' ? 'Pin-to-pin' : 'Total upper bound'}
+            </span>
+          ) : (
+            <span className="text-[9px] text-slate-500">
+              {diffLoading ? 'Analyzing…' : 'Not analyzed'}
+            </span>
+          )}
+          {path?.ambiguous && (
+            <span className="rounded border border-amber-500/50 bg-amber-950/50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
+              Ambiguous endpoints
+            </span>
+          )}
+          {override && (
+            <span className="rounded border border-cyan-600/60 bg-cyan-950/50 px-1.5 py-0.5 text-[9px] text-cyan-200">
+              Manual endpoints
+            </span>
+          )}
+          {path && (
+            <button
+              type="button"
+              data-testid={`signal-diff-${idx}-copy`}
+              onClick={() => copyText(
+                serializeDiffPairSummary(path), `Copied ${pair.pairKey} summary.`,
+              )}
+              className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+            >
+              <Copy className="h-2.5 w-2.5" /> Copy
+            </button>
+          )}
+        </div>
+
+        <div
+          data-testid="signal-diff-metrics"
+          className="font-mono text-[10px] text-slate-200"
+        >
+          {path ? (
+            <>
+              <span className={path.deltaLengthMm !== null && Math.abs(path.deltaLengthMm) > 0.5 ? 'text-amber-300' : 'text-emerald-300'}>
+                ΔL {path.deltaLengthMm === null ? '—' : `${Math.abs(path.deltaLengthMm).toFixed(3)} mm`}
+                {' · '}Δt {path.deltaDelayPs === null ? '—' : `${Math.abs(path.deltaDelayPs).toFixed(1)} ps`}
+              </span>
+              <span className="text-slate-400">
+                {' · '}Δvia {path.deltaViaCount === null ? '—' : path.deltaViaCount}
+                {' · '}P stub {path.positiveStubMm === null ? '—' : `${path.positiveStubMm.toFixed(3)} mm`}
+                {' · '}N stub {path.negativeStubMm === null ? '—' : `${path.negativeStubMm.toFixed(3)} mm`}
+              </span>
+            </>
+          ) : (
+            <span className="text-slate-400">
+              ΔL ≤ {Math.abs(pair.deltaLengthMm).toFixed(3)} mm · Δt ≤ {Math.abs(pair.deltaDelayPs).toFixed(1)} ps (total copper)
+            </span>
+          )}
+        </div>
+
+        {path && legLine('P', path.positivePath, path.positiveStubMm)}
+        {path && legLine('N', path.negativePath, path.negativeStubMm)}
+        {path && path.timing.length > 0 && (
+          <div className="font-mono text-[9px] text-slate-500">
+            {path.timing.map((t, i) => `${i === 0 ? 'P' : 'N'}: ${timingText(t)}`).join(' · ')}
+          </div>
+        )}
+        {error && <div className="text-[10px] text-red-300">{error}</div>}
+        {path && path.diagnostics.length > 0 && (
+          <ul className="list-inside list-disc text-[9px] text-amber-200/90">
+            {path.diagnostics.map((d) => <li key={d}>{d}</li>)}
+            {path.candidates.length > 0 && (
+              <li>Candidate component pairs: {path.candidates.join(', ')}</li>
+            )}
+          </ul>
+        )}
+
+        {(path?.ambiguous || override) && posPins.length >= 2 && negPins.length >= 2 && (
+          <details open={Boolean(path?.ambiguous)} className="rounded border border-slate-800 bg-slate-900/60 p-1.5">
+            <summary className="cursor-pointer text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+              Endpoint picker
+            </summary>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {pickerSelect('positiveFrom', `${pair.positiveNetName} from`, posPins)}
+              {pickerSelect('positiveTo', `${pair.positiveNetName} to`, posPins)}
+              {pickerSelect('negativeFrom', `${pair.negativeNetName} from`, negPins)}
+              {pickerSelect('negativeTo', `${pair.negativeNetName} to`, negPins)}
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              <button
+                type="button"
+                data-testid={`signal-diff-${idx}-apply`}
+                onClick={() => applyDraft(pair)}
+                className="rounded border border-cyan-700/60 bg-cyan-950/60 px-2 py-0.5 text-[9px] font-semibold text-cyan-200 hover:bg-cyan-900/70"
+              >
+                Apply endpoints
+              </button>
+              <button
+                type="button"
+                data-testid={`signal-diff-${idx}-swap`}
+                onClick={() => setDraft(pair.pairKey, {
+                  positiveFrom: draft.positiveTo, positiveTo: draft.positiveFrom,
+                  negativeFrom: draft.negativeTo, negativeTo: draft.negativeFrom,
+                })}
+                className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+              >
+                <ArrowLeftRight className="h-2.5 w-2.5" /> Swap ends
+              </button>
+              {override && (
+                <button
+                  type="button"
+                  data-testid={`signal-diff-${idx}-clear`}
+                  onClick={() => {
+                    const next = new Map(diffOverrides);
+                    next.delete(pair.pairKey);
+                    setDiffOverridesState({ stampKey, entries: next });
+                  }}
+                  className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+                >
+                  Clear manual endpoints
+                </button>
+              )}
+            </div>
+          </details>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       id="signalPathPanel"
@@ -235,15 +929,27 @@ export function SignalPathPanel({
             <Activity className="h-3.5 w-3.5" />
             <span>Signal-Path &amp; Trace Length</span>
           </div>
-          <button
-            id="signalExportCsvBtn"
-            type="button"
-            disabled={result.nets.length === 0}
-            onClick={handleExport}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] hover:bg-slate-700 disabled:opacity-40"
-          >
-            <Download className="h-3 w-3" /> CSV
-          </button>
+          <div className="flex gap-1">
+            <button
+              id="signalExportCsvBtn"
+              type="button"
+              disabled={result.nets.length === 0}
+              onClick={handleExport}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] hover:bg-slate-700 disabled:opacity-40"
+            >
+              <Download className="h-3 w-3" /> CSV
+            </button>
+            <button
+              id="signalExportJsonBtn"
+              data-testid="signal-export-json"
+              type="button"
+              disabled={result.nets.length === 0}
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] hover:bg-slate-700 disabled:opacity-40"
+            >
+              <Download className="h-3 w-3" /> JSON
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 text-[10px]">
@@ -345,23 +1051,266 @@ export function SignalPathPanel({
         </div>
       </div>
 
-      {/* Scrollable net list & diff pair tools */}
+      {/* Scrollable cards, net list & diff pair tools */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
-        {result.diffPairs.length > 0 && (
-          <div className="rounded border border-cyan-500/30 bg-cyan-950/15 p-2 space-y-1">
+        {/* Pin-to-pin copper path */}
+        <section
+          data-testid="signal-pin-card"
+          aria-label="Pin-to-pin copper path"
+          className="space-y-1.5 rounded border border-cyan-500/30 bg-cyan-950/10 p-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+              <Route className="h-3 w-3" /> Pin-to-Pin Copper Path
+            </div>
+            {currentPinResult && (
+              <button
+                type="button"
+                data-testid="signal-pin-copy"
+                onClick={() => copyText(
+                  serializePinPathSummary(currentPinResult, pinTotal),
+                  'Copied pin-to-pin summary.',
+                )}
+                className="inline-flex items-center gap-0.5 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-slate-700"
+              >
+                <Copy className="h-2.5 w-2.5" /> Copy
+              </button>
+            )}
+          </div>
+
+          {!hasTraces || pinNets.length === 0 ? (
+            <div data-testid="signal-pin-empty" className="text-[10px] text-slate-400">
+              {hasTraces
+                ? 'No net has two or more component pins in the IPC pad geometry.'
+                : 'Load an IPC-2581 board with copper traces and pads to query pin-to-pin paths.'}
+            </div>
+          ) : (
+            <>
+              <SearchableSelect
+                label="Net"
+                testId="signal-pin-net"
+                searchTestId="signal-pin-net-search"
+                value={pinNetName}
+                search={netSearch}
+                onSearch={setNetSearch}
+                onChange={(name) => {
+                  setPinNetName(name);
+                  setPinFromKey('');
+                  setPinToKey('');
+                }}
+                options={pinNets.map((n) => ({
+                  value: n.name,
+                  label: `${n.name} (${n.pinCount} pins, ≤ ${n.totalLengthMm.toFixed(1)} mm)`,
+                }))}
+                placeholder="Net"
+              />
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
+                <SearchableSelect
+                  label="From pin"
+                  testId="signal-pin-from"
+                  searchTestId="signal-pin-from-search"
+                  value={pinFromKey}
+                  search={fromSearch}
+                  onSearch={setFromSearch}
+                  onChange={setPinFromKey}
+                  options={pinOptions.map((p) => ({
+                    value: p.key,
+                    label: `${p.label} (${p.layers.join('/')})`,
+                  }))}
+                  placeholder="From pin"
+                />
+                <button
+                  type="button"
+                  data-testid="signal-pin-swap"
+                  aria-label="Swap from and to pins"
+                  title="Swap from/to"
+                  onClick={() => { setPinFromKey(pinToKey); setPinToKey(pinFromKey); }}
+                  className="mb-0.5 rounded border border-slate-700 bg-slate-800 p-1 text-slate-200 hover:bg-slate-700"
+                >
+                  <ArrowLeftRight className="h-3 w-3" />
+                </button>
+                <SearchableSelect
+                  label="To pin"
+                  testId="signal-pin-to"
+                  searchTestId="signal-pin-to-search"
+                  value={pinToKey}
+                  search={toSearch}
+                  onSearch={setToSearch}
+                  onChange={setPinToKey}
+                  options={pinOptions.map((p) => ({
+                    value: p.key,
+                    label: `${p.label} (${p.layers.join('/')})`,
+                  }))}
+                  placeholder="To pin"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                <span>Path metric</span>
+                <select
+                  data-testid="signal-pin-metric"
+                  aria-label="Path metric"
+                  value={pinMetric}
+                  onChange={(e) => setPinMetric(e.target.value as CopperPathMetric)}
+                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-100"
+                >
+                  <option value="length">Shortest length</option>
+                  <option value="delay">Lowest delay</option>
+                  <option value="resistance">Lowest resistance</option>
+                </select>
+                {pinQuery.loading && pinQuery.key === pinQueryKey && (
+                  <span data-testid="signal-pin-loading" className="text-slate-500">Querying worker…</span>
+                )}
+              </label>
+
+              {pinFromKey && pinFromKey === pinToKey && (
+                <div className="text-[10px] text-amber-300">Pick two different pins.</div>
+              )}
+              {pinQuery.error && pinQuery.key === pinQueryKey && (
+                <div data-testid="signal-pin-error" className="text-[10px] text-red-300">
+                  {pinQuery.error}
+                </div>
+              )}
+
+              {pinPath && currentPinResult && (
+                <div
+                  data-testid="signal-pin-result"
+                  aria-busy={pinQuery.loading}
+                  className={`space-y-1.5 ${pinQuery.loading ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] font-semibold text-slate-100">
+                      {pinPath.netName} {pinRefLabel(pinPath.from)} → {pinRefLabel(pinPath.to)}
+                    </span>
+                    <ConfidenceBadge path={pinPath} />
+                    <ElectricalBadge estimated={pinPath.estimated} />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-center font-mono text-[10px]">
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">Path length</div>
+                      <div className="text-cyan-200">
+                        {pinPath.found ? `${pinPath.lengthMm.toFixed(3)} mm` : 'disconnected'}
+                      </div>
+                    </div>
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">Total copper ≤</div>
+                      <div className="text-slate-100">
+                        {pinTotal === null ? '—' : `${pinTotal.toFixed(3)} mm`}
+                      </div>
+                    </div>
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">Stub / branch</div>
+                      <div className="text-slate-100">
+                        {pinPath.found && pinTotal !== null
+                          ? `${Math.max(0, pinTotal - pinPath.lengthMm).toFixed(3)} mm`
+                          : '—'}
+                      </div>
+                    </div>
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">DC resistance</div>
+                      <div className="text-slate-100">{formatResistance(pinPath.resistanceOhm)}</div>
+                    </div>
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">Delay</div>
+                      <div className="text-slate-100">{pinPath.delayPs.toFixed(1)} ps</div>
+                    </div>
+                    <div className="rounded bg-slate-900/80 px-1 py-1">
+                      <div className="text-[9px] text-slate-400">Vias · hops</div>
+                      <div className="text-slate-100">
+                        {pathViaCount(pinPath)} · {pinPath.hops.length}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-400">
+                    Layers: {pathLayers(pinPath).join(' > ') || '—'}
+                    {pinPath.found && pinTotal !== null && pinTotal > 0 && (
+                      <> · {(100 * pinPath.lengthMm / pinTotal).toFixed(1)}% of total copper</>
+                    )}
+                  </div>
+                  <div data-testid="signal-pin-timing" className="font-mono text-[9px] text-slate-500">
+                    {timingText(currentPinResult.timing)}
+                  </div>
+                  {pinPath.diagnostics.length > 0 && (
+                    <ul
+                      data-testid="signal-pin-diagnostics"
+                      className="list-inside list-disc text-[9px] text-amber-200/90"
+                    >
+                      {pinPath.diagnostics.map((d) => <li key={d}>{d}</li>)}
+                    </ul>
+                  )}
+                  {pinPath.hops.length > 0 && (
+                    <details className="rounded border border-slate-800 bg-slate-950/50 p-1.5">
+                      <summary className="cursor-pointer text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                        Hop list ({pinPath.hops.length})
+                      </summary>
+                      <div
+                        data-testid="signal-pin-hops"
+                        className="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono text-[9px] text-slate-300"
+                      >
+                        {pinPath.hops.slice(0, MAX_HOPS_SHOWN).map((hop, i) => (
+                          <div key={i} className="flex flex-wrap gap-x-2">
+                            <span className="text-slate-500">{i + 1}.</span>
+                            <span className="font-semibold text-slate-100">{hop.kind}</span>
+                            <span>
+                              {hop.layerName}
+                              {hop.toLayerName ? ` → ${hop.toLayerName}` : ''}
+                            </span>
+                            <span>
+                              ({hop.from.x.toFixed(2)}, {hop.from.y.toFixed(2)}) → ({hop.to.x.toFixed(2)}, {hop.to.y.toFixed(2)})
+                            </span>
+                            <span>{hop.lengthMm.toFixed(3)} mm</span>
+                            <span>{formatResistance(hop.resistanceOhm)}</span>
+                            <span>{hop.delayPs.toFixed(1)} ps</span>
+                            {hop.widthMm > 0 && <span>w {hop.widthMm.toFixed(3)} mm</span>}
+                            {hop.viaPour && <span className="text-amber-300">pour</span>}
+                            {hop.estimated && <span className="text-amber-300">est.</span>}
+                          </div>
+                        ))}
+                        {pinPath.hops.length > MAX_HOPS_SHOWN && (
+                          <div className="text-slate-500">
+                            … {pinPath.hops.length - MAX_HOPS_SHOWN} more hops (full list in JSON export)
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Differential pairs */}
+        <section
+          data-testid="signal-diff-card"
+          aria-label="Differential pairs"
+          className="space-y-1.5 rounded border border-cyan-500/30 bg-cyan-950/15 p-2"
+        >
+          <div className="flex items-center justify-between gap-2">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
               Auto-Detected Differential Pairs
             </div>
-            {result.diffPairs.slice(0, 6).map((p) => (
-              <div key={p.pairKey} className="flex items-center justify-between gap-2 font-mono text-[10px]">
-                <span className="truncate text-slate-200">{p.pairKey}</span>
-                <span className={Math.abs(p.deltaLengthMm) > 0.5 ? 'text-amber-300' : 'text-emerald-300'}>
-                  ΔL {Math.abs(p.deltaLengthMm).toFixed(3)} mm · Δt {Math.abs(p.deltaDelayPs).toFixed(1)} ps
-                </span>
-              </div>
-            ))}
+            {diffLoading && (
+              <span data-testid="signal-diff-loading" className="text-[9px] text-slate-500">
+                Analyzing shown pairs…
+              </span>
+            )}
           </div>
-        )}
+          {shownPairs.length === 0 ? (
+            <div data-testid="signal-diff-empty" className="text-[10px] text-slate-400">
+              No differential pairs detected by net naming.
+            </div>
+          ) : (
+            <>
+              {shownPairs.map((pair, idx) => renderDiffPair(pair, idx))}
+              {result.diffPairs.length > shownPairs.length && (
+                <div className="text-[9px] text-slate-500">
+                  Showing {shownPairs.length} of {result.diffPairs.length} pairs;
+                  only shown pairs are analyzed pin-to-pin.
+                </div>
+              )}
+            </>
+          )}
+        </section>
 
         {result.planeCrossings.length > 0 && (
           <details className="rounded border border-amber-600/40 bg-amber-950/15 p-2" open>
@@ -515,7 +1464,14 @@ export function SignalPathPanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onHighlightAndFocusNet(m.netId, m.netName)}
+                    onClick={() => {
+                      onHighlightAndFocusNet(m.netId, m.netName);
+                      if ((pinsByNet.get(m.netName.toLowerCase())?.length ?? 0) >= 2) {
+                        setPinNetName(m.netName);
+                        setPinFromKey('');
+                        setPinToKey('');
+                      }
+                    }}
                     className="min-w-0 flex-1 text-left"
                   >
                     <div className="flex items-center justify-between gap-2">

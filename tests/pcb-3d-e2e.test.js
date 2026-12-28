@@ -287,6 +287,105 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.match(signalText, /(?:mΩ|Ω)/);
     assert.match(signalText, /ps/);
 
+    // 16b. (Milestone 3) Pin-to-pin copper path card: searchable net/pin
+    // selects from pad geometry, live worker query, separate length
+    // confidence vs electrical-estimated badges, timing, hop list.
+    await waitFor(`Boolean(document.querySelector('[data-testid="signal-pin-card"]'))`, 10000);
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="signal-pin-result"]') || document.querySelector('[data-testid="signal-pin-empty"]') || document.querySelector('[data-testid="signal-pin-error"]'))`,
+      20000,
+    );
+    const pinCard = await evalJs(`(() => {
+      const q = (id) => document.querySelector('[data-testid="' + id + '"]');
+      return {
+        hasNetSearch: Boolean(q('signal-pin-net-search')),
+        hasFromSearch: Boolean(q('signal-pin-from-search')),
+        hasToSearch: Boolean(q('signal-pin-to-search')),
+        netOptions: q('signal-pin-net') ? q('signal-pin-net').options.length : 0,
+        fromOptions: q('signal-pin-from') ? q('signal-pin-from').options.length : 0,
+        toOptions: q('signal-pin-to') ? q('signal-pin-to').options.length : 0,
+        metric: q('signal-pin-metric') ? q('signal-pin-metric').value : null,
+        hasSwap: Boolean(q('signal-pin-swap')),
+        resultText: q('signal-pin-result') ? q('signal-pin-result').textContent : '',
+        confidence: q('signal-pin-confidence') ? q('signal-pin-confidence').textContent : '',
+        electrical: q('signal-pin-electrical') ? q('signal-pin-electrical').textContent : '',
+        timing: q('signal-pin-timing') ? q('signal-pin-timing').textContent : '',
+        empty: Boolean(q('signal-pin-empty')),
+        error: q('signal-pin-error') ? q('signal-pin-error').textContent : '',
+        hasJsonExport: Boolean(document.getElementById('signalExportJsonBtn')),
+        hasCsvExport: Boolean(document.getElementById('signalExportCsvBtn')),
+      };
+    })()`);
+    assert.equal(pinCard.hasJsonExport, true, 'missing signal JSON export button');
+    assert.equal(pinCard.hasCsvExport, true, 'missing signal CSV export button');
+    if (!pinCard.empty) {
+      assert.equal(pinCard.error, '', `pin-to-pin query errored: ${pinCard.error}`);
+      assert.equal(pinCard.hasNetSearch && pinCard.hasFromSearch && pinCard.hasToSearch, true,
+        'pin card searchable selects missing');
+      assert.ok(pinCard.netOptions >= 2, `expected pin net options, got ${pinCard.netOptions}`);
+      assert.ok(pinCard.fromOptions >= 3 && pinCard.toOptions >= 3,
+        `expected pin options, got from=${pinCard.fromOptions} to=${pinCard.toOptions}`);
+      assert.equal(pinCard.metric, 'length');
+      assert.equal(pinCard.hasSwap, true);
+      assert.match(pinCard.resultText, /Path length/);
+      assert.match(pinCard.resultText, /Stub \/ branch/);
+      assert.match(pinCard.confidence, /Length: (exact copper path|pour hop|disconnected)/);
+      assert.match(pinCard.electrical, /Electrical: (estimated|stackup-derived)/);
+      assert.match(pinCard.timing, /(small|medium|dense) tier · \d+ seg · build [\d.]+ ms · query [\d.]+ ms/);
+      // Metric switch + swap re-query through the worker without error.
+      await evalJs(`(() => {
+        const sel = document.querySelector('[data-testid="signal-pin-metric"]');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, 'delay');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(
+        `document.querySelector('[data-testid="signal-pin-metric"]').value === 'delay' && Boolean(document.querySelector('[data-testid="signal-pin-result"]')) && !document.querySelector('[data-testid="signal-pin-error"]')`,
+        20000,
+      );
+      await evalJs(`document.querySelector('[data-testid="signal-pin-swap"]').click()`);
+      await waitFor(
+        `Boolean(document.querySelector('[data-testid="signal-pin-result"]')) && !document.querySelector('[data-testid="signal-pin-loading"]') && !document.querySelector('[data-testid="signal-pin-error"]')`,
+        20000,
+      );
+    }
+
+    // 16c. (Milestone 3) Diff-pair card: shown pairs analyzed via worker
+    // with pin-to-pin vs total-upper-bound badge (or explicit empty state).
+    await waitFor(`Boolean(document.querySelector('[data-testid="signal-diff-card"]'))`, 10000);
+    await waitFor(
+      `Boolean(document.querySelector('[data-testid="signal-diff-empty"]')) || (document.querySelectorAll('[data-testid="signal-diff-pair"]').length >= 1 && !document.querySelector('[data-testid="signal-diff-loading"]'))`,
+      30000,
+    );
+    const diffCard = await evalJs(`(() => {
+      const pairs = Array.from(document.querySelectorAll('[data-testid="signal-diff-pair"]'));
+      return {
+        empty: Boolean(document.querySelector('[data-testid="signal-diff-empty"]')),
+        pairCount: pairs.length,
+        badges: pairs.map((p) => {
+          const b = p.querySelector('[data-testid="signal-diff-badge"]');
+          return b ? b.textContent.trim() : '';
+        }),
+        metrics: pairs.map((p) => {
+          const m = p.querySelector('[data-testid="signal-diff-metrics"]');
+          return m ? m.textContent : '';
+        }),
+      };
+    })()`);
+    if (!diffCard.empty) {
+      assert.ok(diffCard.pairCount >= 1 && diffCard.pairCount <= 6,
+        `expected 1-6 shown diff pairs, got ${diffCard.pairCount}`);
+      for (const badge of diffCard.badges) {
+        assert.match(badge, /^(Pin-to-pin|Total upper bound)$/);
+      }
+      for (const metrics of diffCard.metrics) {
+        assert.match(metrics, /ΔL/);
+        assert.match(metrics, /Δt/);
+        assert.match(metrics, /Δvia/);
+        assert.match(metrics, /stub/);
+      }
+    }
+
     // 17. (#7) Assembly & Soldering Guide mode persists progress in localStorage
     await openTab('assembly');
     await waitFor(`Boolean(document.getElementById('assemblyGuidePanel'))`, 10000);

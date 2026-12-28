@@ -745,8 +745,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
 ### pcb-3d-studio/src/plugins/signals/SignalCrossingWidgets.tsx (70 lines)
 - L12:crossingWidgetKey, L20:SignalCrossingWidgets
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (569 lines)
-- L52:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/signalExport.ts (321 lines)
+- L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L201:serializeSignalReportJson
+- L267:serializePinPathSummary, L292:serializeDiffPairSummary
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1525 lines)
+- L255:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (486 lines)
@@ -920,7 +923,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (852 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (951 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1894,6 +1897,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
 - L24: aggregates per-layer lengths, counts vias, and detects differential pair skew
 - L66: detects reference-plane cutout void crossings and ignores traces over solid p…
+### pcb-3d-studio/src/__tests__/signalExport.test.ts (260 lines, 8 cases)
+- L131: signalExport serializers
+- L132: path helpers count vias and layers in traversal order
+- L145: extended CSV keeps legacy columns first and adds pin/diff columns
+- L178: extended CSV without extras still emits the full header
+- L185: JSON export carries totals, pin path hops, diff analysis and timing
+- L209: JSON export without extras has null pinPath/analysis, not placeholders
+- L215: copy summaries separate confidence from electrical estimation
+- L228: redacted CSV/JSON survive the exportGateway scrub + leak scan
 ### pcb-3d-studio/src/__tests__/signalsWorkerCore.test.ts (305 lines, 15 cases)
 - L73: signals worker protocol
 - L74: analyzeAll retains the board; queryPinPath reuses it and caches topology
