@@ -448,8 +448,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (591 lines)
-- L142:transformDrillPadsToHoles, L406:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (709 lines)
+- L143:transformDrillPadsToHoles, L522:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (2353 lines)
 - L587:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (262 lines)
@@ -1241,7 +1241,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (306 lines, 20 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (387 lines, 25 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -1262,6 +1262,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L262: drill rewrite linear scan + traps
 - L265: many drill pads: exact output, no quadratic prefix rescan
 - L282: comment/CDATA Pad traps, invalid coords, NPTH positions, late drill layer
+- L307: drill primitive namespaces + dictionary stack + scanner shapes
+- L308: same id in DictionaryStandard and DictionaryUser resolves strictly by ref kind
+- L328: unresolved ref never falls back across namespaces or to inline shape
+- L345: nested, mismatched, and self-closing dictionaries preserve outer unit
+- L372: quoted > in shape/ref attributes does not truncate tags; comment shapes ignor…
 ### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (269 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases

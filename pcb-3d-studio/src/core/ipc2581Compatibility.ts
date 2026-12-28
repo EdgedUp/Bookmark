@@ -7,6 +7,7 @@ export interface Ipc2581CompatibilityResult {
   drillPadsRewritten: number;
   drillPlated: number;
   drillNonPlated: number;
+  drillPrimitiveRefsUnresolved: number;
 }
 
 interface Attr {
@@ -139,15 +140,43 @@ function unitMm(u: string | undefined, fallback: number): number {
  * the primitive's diameter (converted to CadHeader units), preserving line
  * count for diagnostics.
  */
-export function transformDrillPadsToHoles(xml: string): { xml: string; count: number; plated: number; nonPlated: number } {
+export function transformDrillPadsToHoles(xml: string): {
+  xml: string;
+  count: number;
+  plated: number;
+  nonPlated: number;
+  unresolvedPrimitiveRefs: number;
+} {
   const drillLayers = new Set<string>();
-  const rawPrims: Array<{ id: string; dia: number; dictUnit: number | null }> = [];
+  type PrimitiveNamespace = 'std' | 'user';
+  const rawPrims: Array<{
+    id: string;
+    dia: number;
+    dictUnit: number | null;
+    namespace: PrimitiveNamespace;
+  }> = [];
   let headerUnit: number | null = null;
-  let currentDictUnit: number | null = null;
-  let inDictStandard = false;
-  let currentEntryStdId: string | null = null;
-  let entryStdChildDepth = 0;
-  let entryStdFirstChildSeen = false;
+  // Dictionary and entry frames are stacks, not scalars: a nested or
+  // mismatched dictionary/entry close must not wipe an outer frame's
+  // unit or namespace. Standard and User primitives are separate
+  // namespaces even when they reuse the same id.
+  interface DictionaryFrame {
+    kind: 'standard' | 'user';
+    unit: number | null;
+    /** This dictionary opened inside an entry, so closing it also
+     *  closes that entry-child depth increment. */
+    nestedInEntry: boolean;
+  }
+  interface EntryFrame {
+    id: string | null;
+    namespace: PrimitiveNamespace;
+    dictUnit: number | null;
+    childDepth: number;
+    firstChildSeen: boolean;
+    nestedInEntry: boolean;
+  }
+  const dictionaryStack: DictionaryFrame[] = [];
+  const entryStack: EntryFrame[] = [];
   const layerFeatureStack: Array<{ ref: string; start: number }> = [];
   const layerFeatureRanges: Array<{ ref: string; start: number; end: number }> = [];
 
@@ -181,6 +210,13 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
       default:
         break;
     }
+    const topEntry = entryStack[entryStack.length - 1];
+    const markEntryChild = (selfClosing: boolean): boolean => {
+      if (!topEntry) return false;
+      if (topEntry.childDepth === 0) topEntry.firstChildSeen = true;
+      if (!selfClosing) topEntry.childDepth++;
+      return !selfClosing;
+    };
     if (!token.isClose) {
       if (low === 'cadheader') {
         if (headerUnit === null) {
@@ -188,31 +224,39 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
           if (a.units) headerUnit = unitMm(a.units, 1);
         }
       } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
-        const a = parseXmlAttrs(token.rawAttrs);
-        inDictStandard = !token.selfClosing;
-        const parsed = a.units ? unitMm(a.units, Number.NaN) : Number.NaN;
-        currentDictUnit = Number.isFinite(parsed) ? parsed : null;
+        const nestedInEntry = markEntryChild(token.selfClosing);
+        if (!token.selfClosing) {
+          const a = parseXmlAttrs(token.rawAttrs);
+          const parsed = a.units ? unitMm(a.units, Number.NaN) : Number.NaN;
+          dictionaryStack.push({
+            kind: low === 'dictionarystandard' ? 'standard' : 'user',
+            unit: Number.isFinite(parsed) ? parsed : null,
+            nestedInEntry,
+          });
+        }
       } else if (low === 'layer') {
         const a = parseXmlAttrs(token.rawAttrs);
         if ((a.layerFunction || '').toUpperCase() === 'DRILL' && a.name) {
           drillLayers.add(a.name);
         }
       } else if (low === 'entrystandard' || low === 'entryuser') {
-        const a = parseXmlAttrs(token.rawAttrs);
-        if (a.id && !token.selfClosing) {
-          currentEntryStdId = a.id;
-          entryStdChildDepth = 0;
-          entryStdFirstChildSeen = false;
-        } else {
-          currentEntryStdId = null;
-          entryStdChildDepth = 0;
-          entryStdFirstChildSeen = false;
+        const nestedInEntry = markEntryChild(token.selfClosing);
+        if (!token.selfClosing) {
+          const a = parseXmlAttrs(token.rawAttrs);
+          entryStack.push({
+            id: a.id || null,
+            namespace: low === 'entrystandard' ? 'std' : 'user',
+            dictUnit: dictionaryStack[dictionaryStack.length - 1]?.unit ?? null,
+            childDepth: 0,
+            firstChildSeen: false,
+            nestedInEntry,
+          });
         }
-      } else if (currentEntryStdId !== null) {
-        // Only capture the immediate first direct <Circle> child of <EntryStandard>.
-        // Nested <Circle> elements (e.g., inside <Thermal>, <Donut>, <Moire>, <Contour>)
+      } else if (topEntry) {
+        // Only capture the immediate first direct shape child of an entry.
+        // Nested shapes (e.g., inside <Thermal>, <Donut>, <Moire>, <Contour>)
         // or subsequent sibling shapes must not overwrite the primitive diameter.
-        if (entryStdChildDepth === 0 && !entryStdFirstChildSeen &&
+        if (topEntry.id !== null && topEntry.childDepth === 0 && !topEntry.firstChildSeen &&
             ['circle','oval','rect','rectcenter','rectround','rectcham','donut'].includes(low)) {
           const a = parseXmlAttrs(token.rawAttrs);
           // Drill diameter: circle/donut-inner directly; oval/rect drill
@@ -223,14 +267,14 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
             : Math.min(parseFloat(a.width || ''), parseFloat(a.height || ''));
           if (Number.isFinite(dia) && dia > 0) {
             rawPrims.push({
-              id: currentEntryStdId,
+              id: topEntry.id,
               dia,
-              dictUnit: inDictStandard ? currentDictUnit : null,
+              dictUnit: topEntry.dictUnit,
+              namespace: topEntry.namespace,
             });
           }
         }
-        if (entryStdChildDepth === 0) entryStdFirstChildSeen = true;
-        if (!token.selfClosing) entryStdChildDepth++;
+        markEntryChild(token.selfClosing);
       } else if (low === 'layerfeature' && !token.selfClosing) {
         // Record every LayerFeature; drill layers may be declared after
         // the Step that uses them, so filtering happens after the pass.
@@ -238,14 +282,40 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         layerFeatureStack.push({ ref: a.layerRef ?? '', start: token.start });
       }
     } else if (low === 'entrystandard' || low === 'entryuser') {
-      currentEntryStdId = null;
-      entryStdChildDepth = 0;
-      entryStdFirstChildSeen = false;
-    } else if (currentEntryStdId !== null) {
-      if (entryStdChildDepth > 0) entryStdChildDepth--;
+      const namespace: PrimitiveNamespace = low === 'entrystandard' ? 'std' : 'user';
+      let match = -1;
+      for (let i = entryStack.length - 1; i >= 0; i--) {
+        if (entryStack[i].namespace === namespace) { match = i; break; }
+      }
+      // A mismatched close is ignored; it must not clear an outer entry.
+      if (match >= 0) {
+        const closed = entryStack.splice(match);
+        const parent = entryStack[entryStack.length - 1];
+        if (parent) {
+          for (const frame of closed) {
+            if (frame.nestedInEntry && parent.childDepth > 0) parent.childDepth--;
+          }
+        }
+      }
     } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
-      inDictStandard = false;
-      currentDictUnit = null;
+      const kind = low === 'dictionarystandard' ? 'standard' : 'user';
+      let match = -1;
+      for (let i = dictionaryStack.length - 1; i >= 0; i--) {
+        if (dictionaryStack[i].kind === kind) { match = i; break; }
+      }
+      // A mismatched close is ignored; it must not clear an outer
+      // dictionary's active unit.
+      if (match >= 0) {
+        const closed = dictionaryStack.splice(match);
+        const parent = entryStack[entryStack.length - 1];
+        if (parent) {
+          for (const frame of closed) {
+            if (frame.nestedInEntry && parent.childDepth > 0) parent.childDepth--;
+          }
+        }
+      }
+    } else if (topEntry && topEntry.childDepth > 0) {
+      topEntry.childDepth--;
     } else if (low === 'layerfeature') {
       const open = layerFeatureStack.pop();
       if (open) layerFeatureRanges.push({ ref: open.ref, start: open.start, end: token.start });
@@ -257,26 +327,27 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     .sort((a, b) => a.start - b.start)
     .map((r): [number, number] => [r.start, r.end]);
   if (drillLayers.size === 0 || drillFeatureRanges.length === 0) {
-    return { xml, count: 0, plated: 0, nonPlated: 0 };
+    return { xml, count: 0, plated: 0, nonPlated: 0, unresolvedPrimitiveRefs: 0 };
   }
 
   // Resolve headerUnit after the full pass so <DictionaryStandard> appearing
   // before <CadHeader> is converted against the actual header unit.
   const resolvedHeaderUnit = headerUnit ?? 1;
-  const primDia = new Map<string, number>();
+  const stdPrimDia = new Map<string, number>();
+  const userPrimDia = new Map<string, number>();
   for (const p of rawPrims) {
     const resolvedDictUnit = p.dictUnit ?? resolvedHeaderUnit;
-    primDia.set(p.id, (p.dia * resolvedDictUnit) / resolvedHeaderUnit);
+    const dia = (p.dia * resolvedDictUnit) / resolvedHeaderUnit;
+    if (p.namespace === 'std') stdPrimDia.set(p.id, dia);
+    else userPrimDia.set(p.id, dia);
   }
 
   let count = 0;
+  let unresolvedPrimitiveRefs = 0;
   let plated = 0;
   let nonPlated = 0;
   let out = '';
   let cursor = 0;
-  const stripIgnored = (text: string) => text
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
   const validCoord = (v: string | undefined): v is string =>
     v !== undefined && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()) &&
     Number.isFinite(Number(v));
@@ -325,25 +396,71 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     let padFrames: SetFrame[] = [];
     const finishPad = (padEnd: number, innerRaw: string) => {
       const whole = section.slice(padStart, padEnd);
-      const inner = stripIgnored(innerRaw);
       const pa = padAttrs;
-      const locTag = /<(?:[\w.-]+:)?Location\b([^>]*?)\/?>/i.exec(inner);
-      const la = locTag ? parseXmlAttrs(locTag[1]) : {};
-      const x = la.x ?? pa.x;
-      const y = la.y ?? pa.y;
-      const prim = /<(?:[\w.-]+:)?(?:Standard|User)PrimitiveRef\b[^>]*\bid\s*=\s*(["'])([^"']+)\1/i.exec(inner)?.[2]
-        ?? pa.standardPrimitiveRef ?? pa.userPrimitiveRef;
-      let dia = prim ? primDia.get(prim) : undefined;
-      if (!dia) {
-        const shape = /<(?:[\w.-]+:)?(Circle|Oval|Rect|RectCenter|RectRound|RectCham|Donut)\b([^>]*?)\/?>/i.exec(inner);
-        if (shape) {
-          const sa = parseXmlAttrs(shape[2]);
-          const d = shape[1].toLowerCase() === 'donut'
-            ? parseFloat(sa.innerDiameter || '')
-            : sa.diameter ? parseFloat(sa.diameter)
-            : Math.min(parseFloat(sa.width || ''), parseFloat(sa.height || ''));
-          if (Number.isFinite(d) && d > 0) dia = d;
+      const attrCI = (attrs: Record<string, string>, name: string): string | undefined => {
+        const lower = name.toLowerCase();
+        for (const [key, value] of Object.entries(attrs)) {
+          if (key.toLowerCase() === lower) return value;
         }
+        return undefined;
+      };
+      // Scan the pad interior with the XML scanner, not regexes: a
+      // quoted '>' inside an attribute cannot truncate a tag, and
+      // comment/CDATA look-alikes never tokenize. Token offsets are
+      // inner-relative and are not used; only names/attrs are read.
+      let locationAttrs: Record<string, string> | null = null;
+      let childRef: { namespace: PrimitiveNamespace; id: string | undefined } | null = null;
+      let shapeAttrs: Record<string, string> | null = null;
+      let shapeName = '';
+      const innerNonstd: Array<Record<string, string>> = [];
+      forEachXmlTag(innerRaw, (token) => {
+        if (token.isClose) return;
+        const low = token.localName.toLowerCase();
+        if (low === 'location' && locationAttrs === null) {
+          locationAttrs = parseXmlAttrs(token.rawAttrs);
+        } else if ((low === 'standardprimitiveref' || low === 'userprimitiveref') && childRef === null) {
+          childRef = {
+            namespace: low === 'standardprimitiveref' ? 'std' : 'user',
+            id: attrCI(parseXmlAttrs(token.rawAttrs), 'id'),
+          };
+        } else if (shapeAttrs === null &&
+            ['circle','oval','rect','rectcenter','rectround','rectcham','donut'].includes(low)) {
+          shapeName = low;
+          shapeAttrs = parseXmlAttrs(token.rawAttrs);
+        } else if (low === 'nonstandardattribute') {
+          innerNonstd.push(parseXmlAttrs(token.rawAttrs));
+        }
+      });
+      const la = locationAttrs ?? {};
+      const x = attrCI(la, 'x') ?? pa.x;
+      const y = attrCI(la, 'y') ?? pa.y;
+      // Strict namespace separation: a Standard ref only ever resolves
+      // in DictionaryStandard entries and a User ref only in
+      // DictionaryUser entries. No cross-namespace fallback, and an
+      // unresolved ref leaves the pad untouched rather than guessing
+      // from an inline shape.
+      const attrRef = pa.standardPrimitiveRef !== undefined
+        ? { namespace: 'std' as const, id: pa.standardPrimitiveRef }
+        : pa.userPrimitiveRef !== undefined
+          ? { namespace: 'user' as const, id: pa.userPrimitiveRef }
+          : null;
+      const ref = childRef ?? attrRef;
+      let dia: number | undefined;
+      if (ref) {
+        dia = ref.id
+          ? (ref.namespace === 'std' ? stdPrimDia : userPrimDia).get(ref.id)
+          : undefined;
+        if (!dia) {
+          if (validCoord(x) && validCoord(y)) unresolvedPrimitiveRefs += 1;
+          return;
+        }
+      } else if (shapeAttrs) {
+        const sa: Record<string, string> = shapeAttrs;
+        const d = shapeName === 'donut'
+          ? parseFloat(sa.innerDiameter || '')
+          : sa.diameter ? parseFloat(sa.diameter)
+          : Math.min(parseFloat(sa.width || ''), parseFloat(sa.height || ''));
+        if (Number.isFinite(d) && d > 0) dia = d;
       }
       if (!validCoord(x) || !validCoord(y) || !dia) return;
       count += 1;
@@ -353,8 +470,7 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
       }
       // NPTH markers may also ride on the Pad itself or as a child
       // NonstandardAttribute inside the Pad.
-      for (const m of inner.matchAll(/<(?:[\w.-]+:)?NonstandardAttribute\b([^>]*?)\/?>/gi)) {
-        const na = parseXmlAttrs(m[1]);
+      for (const na of innerNonstd) {
         if (na.name) ctx[na.name.toLowerCase()] = na.value ?? '';
       }
       const norm = (v: string | undefined) => (v || '').toLowerCase().replace(/[-_\s]/g, '');
@@ -398,14 +514,14 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     out += xml.slice(cursor, sectionStart) + replaced;
     cursor = sectionEnd;
   }
-  if (count === 0) return { xml, count: 0, plated: 0, nonPlated: 0 };
+  if (count === 0) return { xml, count: 0, plated: 0, nonPlated: 0, unresolvedPrimitiveRefs };
   out += xml.slice(cursor);
-  return { xml: out, count, plated, nonPlated };
+  return { xml: out, count, plated, nonPlated, unresolvedPrimitiveRefs };
 }
 
 export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581CompatibilityOptions = {}): Ipc2581CompatibilityResult {
   const drill = options.drillPads === false
-    ? { xml: inputXml, count: 0, plated: 0, nonPlated: 0 }
+    ? { xml: inputXml, count: 0, plated: 0, nonPlated: 0, unresolvedPrimitiveRefs: 0 }
     : transformDrillPadsToHoles(inputXml);
   const xml = drill.xml;
   const unchanged: Ipc2581CompatibilityResult = {
@@ -417,6 +533,7 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     drillPadsRewritten: drill.count,
     drillPlated: drill.plated,
     drillNonPlated: drill.nonPlated,
+    drillPrimitiveRefsUnresolved: drill.unresolvedPrimitiveRefs,
   };
   if (!xml.includes('<')) return unchanged;
 
@@ -586,5 +703,6 @@ export function normalizeIpc2581Compatibility(inputXml: string, options: Ipc2581
     drillPadsRewritten: drill.count,
     drillPlated: drill.plated,
     drillNonPlated: drill.nonPlated,
+    drillPrimitiveRefsUnresolved: drill.unresolvedPrimitiveRefs,
   };
 }
