@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createXmlTokenStream } from '../core/ipcXmlScanner';
-import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
+import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
   allLayers, articulationPoints, buildAllPowerTrees, buildConnectivity, buildConnectivityMemo,
   buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
-  CONNECTIVITY_RAW_STREAM_MAX_CHARS,
+  CONNECTIVITY_RAW_STREAM_MAX_CHARS, COPPER_ISLAND_FEATURE_CAP,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
@@ -433,6 +433,217 @@ describe('net.layers conductor-only (Phase 1 copper islands)', () => {
     expect(Object.keys(n1.layerLengthsMm)).toEqual(['BOTTOM']);
     expect(n1.traceLengthMm).toBe(5);
   });
+});
+
+describe('copper island membership diagnostics (Phase 2)', () => {
+  const mkGeom = (overrides: Partial<IpcBoardGeometry>): IpcBoardGeometry => ({
+    unit: 'MILLIMETER',
+    conductorLayers: ['L1', 'L2', 'L3', 'L4'],
+    layerSides: { L1: 'TOP', L2: 'INTERNAL', L3: 'INTERNAL', L4: 'BOTTOM' },
+    profileOutline: [],
+    boardBoundsMm: { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    traces: [], pads: [], holes: [], polygons: [],
+    components: [], packages: [], netPins: {},
+    ...overrides,
+  });
+  const build = (geom: IpcBoardGeometry) =>
+    buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
+
+  it('synthetic 2-island net: exact membership, layers, counts, bbox', () => {
+    const g = build(mkGeom({
+      traces: [
+        // Island A: L1 trace + U1.1 pad, via hole to L2 trace.
+        { layerName: 'L1', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+        { layerName: 'L2', net: 'SIG', x1: 10, y1: 0, x2: 10, y2: 5, widthMm: 0.25, lengthMm: 5, isArc: false },
+        // Island B: L4 pour + U2.2 pad + trace leaving the pour.
+        { layerName: 'L4', net: 'SIG', x1: 25, y1: 23, x2: 35, y2: 23, widthMm: 0.5, lengthMm: 10, isArc: false },
+        // Single-island net: no membership payload.
+        { layerName: 'L1', net: 'ONE', x1: 0, y1: 50, x2: 5, y2: 50, widthMm: 0.25, lengthMm: 5, isArc: false },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'SIG', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U1', pin: '1' },
+        { layerName: 'L4', net: 'SIG', x: 25, y: 23, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U2', pin: '2' },
+        { layerName: 'L1', net: 'ONE', x: 0, y: 50, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U3', pin: '1' },
+      ],
+      holes: [
+        { name: 'V1', net: 'SIG', x: 10, y: 0, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+      ],
+      polygons: [
+        {
+          layerName: 'L4', net: 'SIG',
+          points: [{ x: 20, y: 20 }, { x: 30, y: 20 }, { x: 30, y: 26 }, { x: 20, y: 26 }],
+        },
+      ],
+    }));
+    const sig = g.nets.find((n) => n.name === 'SIG')!;
+    expect(sig.physicalIslands).toBe(2);
+    expect(sig.copperIslands).toEqual([
+      {
+        index: 1,
+        featureCount: 4,
+        layers: ['L1', 'L2'],
+        bboxMm: { minX: -0.25, minY: -0.25, maxX: 10.25, maxY: 5.125 },
+        featureCounts: { trace: 2, pad: 1, hole: 1, polygon: 0 },
+        features: [
+          { type: 'pad', index: 0, layers: ['L1'], x: 0, y: 0, refDes: 'U1', pin: '1' },
+          { type: 'hole', index: 0, layers: ['L1', 'L2'], x: 10, y: 0, name: 'V1' },
+          { type: 'trace', index: 0, layers: ['L1'], x: 5, y: 0 },
+          { type: 'trace', index: 1, layers: ['L2'], x: 10, y: 2.5 },
+        ],
+      },
+      {
+        index: 2,
+        featureCount: 3,
+        layers: ['L4'],
+        bboxMm: { minX: 20, minY: 20, maxX: 35.25, maxY: 26 },
+        featureCounts: { trace: 1, pad: 1, hole: 0, polygon: 1 },
+        features: [
+          { type: 'pad', index: 1, layers: ['L4'], x: 25, y: 23, refDes: 'U2', pin: '2' },
+          { type: 'trace', index: 2, layers: ['L4'], x: 30, y: 23 },
+          { type: 'polygon', index: 0, layers: ['L4'], x: 25, y: 23 },
+        ],
+      },
+    ]);
+    const one = g.nets.find((n) => n.name === 'ONE')!;
+    expect(one.physicalIslands).toBe(1);
+    expect(one.copperIslands).toBeUndefined();
+    expect('copperIslands' in one).toBe(false);
+  });
+
+  it('representative features are capped; counts and bbox cover all features', () => {
+    const traces: IpcBoardGeometry['traces'] = [];
+    for (let i = 0; i < 15; i++) {
+      traces.push({
+        layerName: 'L1', net: 'MANY', x1: i * 10, y1: 0, x2: i * 10 + 10, y2: 0,
+        widthMm: 0.25, lengthMm: 10, isArc: false,
+      });
+    }
+    traces.push({
+      layerName: 'L1', net: 'MANY', x1: 0, y1: 50, x2: 5, y2: 50,
+      widthMm: 0.25, lengthMm: 5, isArc: false,
+    });
+    const many = build(mkGeom({ traces })).nets.find((n) => n.name === 'MANY')!;
+    expect(many.physicalIslands).toBe(2);
+    expect(many.copperIslands).toHaveLength(2);
+    expect(many.copperIslands![0].featureCount).toBe(15);
+    expect(many.copperIslands![0].featureCounts).toEqual({ trace: 15, pad: 0, hole: 0, polygon: 0 });
+    expect(many.copperIslands![0].features).toHaveLength(COPPER_ISLAND_FEATURE_CAP);
+    expect(many.copperIslands![0].bboxMm.maxX).toBe(150.125);
+    expect(many.copperIslands![1].featureCount).toBe(1);
+  });
+
+  it('VIA fragment pads and unknown-span holes record membership honestly', () => {
+    const g = build(mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'FRAG', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.25, lengthMm: 5, isArc: false },
+        { layerName: 'L2', net: 'FRAG', x1: 0, y1: 0, x2: -5, y2: 0, widthMm: 0.25, lengthMm: 5, isArc: false },
+        { layerName: 'L1', net: 'FRAG', x1: 20, y1: 20, x2: 25, y2: 20, widthMm: 0.25, lengthMm: 5, isArc: false },
+        { layerName: 'L1', net: 'UNK', x1: 0, y1: 40, x2: 5, y2: 40, widthMm: 0.25, lengthMm: 5, isArc: false },
+      ],
+      pads: [
+        // One physical via replicated as a VIA pad per layer (fragments).
+        { layerName: 'L1', net: 'FRAG', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, padUsage: 'VIA' },
+        { layerName: 'L2', net: 'FRAG', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, padUsage: 'VIA' },
+      ],
+      holes: [
+        // Declared span outside the stackup: unknown, never bridged/guessed.
+        { name: 'VX', net: 'UNK', x: 20, y: 40, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA', fromLayer: 'L9', toLayer: 'L10' },
+      ],
+    }));
+    const frag = g.nets.find((n) => n.name === 'FRAG')!;
+    expect(frag.physicalIslands).toBe(2);
+    expect(frag.copperIslands![0].featureCount).toBe(4);
+    expect(frag.copperIslands![0].featureCounts).toEqual({ trace: 2, pad: 2, hole: 0, polygon: 0 });
+    expect(frag.copperIslands![0].layers).toEqual(['L1', 'L2']);
+    expect(frag.copperIslands![0].features.filter((f) => f.type === 'pad'))
+      .toEqual([
+        { type: 'pad', index: 0, layers: ['L1'], x: 0, y: 0 },
+        { type: 'pad', index: 1, layers: ['L2'], x: 0, y: 0 },
+      ]);
+    const unk = g.nets.find((n) => n.name === 'UNK')!;
+    expect(unk.physicalIslands).toBe(2);
+    const holeIsland = unk.copperIslands!.find((i) => i.featureCounts.hole === 1)!;
+    expect(holeIsland.layers).toEqual([]);
+    expect(holeIsland.features).toEqual([
+      { type: 'hole', index: 0, layers: [], x: 20, y: 40, name: 'VX' },
+    ]);
+  });
+
+  it('empty geometry conductorLayers falls back to XML copper layers', () => {
+    const geom = mkGeom({
+      conductorLayers: [],
+      layerSides: {},
+      traces: [
+        { layerName: 'F.Cu', net: 'N1', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.25, lengthMm: 5, isArc: false },
+        { layerName: 'B.Cu', net: 'N1', x1: 0, y1: 1, x2: 3, y2: 1, widthMm: 0.25, lengthMm: 3, isArc: false },
+        { layerName: 'DRILL', net: 'N1', x1: 0, y1: 2, x2: 9, y2: 2, widthMm: 0.25, lengthMm: 9, isArc: false },
+      ],
+    });
+    const xml = `<IPC-2581><CadData>
+      <Layer name="F.Cu" layerFunction="CONDUCTOR" side="TOP"/>
+      <Layer name="B.Cu" layerFunction="CONDUCTOR" side="BOTTOM"/>
+      <Layer name="DRILL" layerFunction="DRILL" side="ALL"/>
+      <Net name="N1"/>
+      <LayerFeature layerRef="DRILL"><Set net="N1"/></LayerFeature>
+      <LayerFeature layerRef="ROUT"><Set net="N1"/></LayerFeature>
+    </CadData></IPC-2581>`;
+    const withXml = buildConnectivity({
+      nets: [], pins: [], bomRows: [], ipcGeometry: geom, rawXml: xml,
+    }).nets.find((n) => n.name === 'N1')!;
+    // Not wiped: XML copper definitions govern, DRILL/ROUT excluded.
+    expect(withXml.layers).toEqual(['F.Cu', 'B.Cu']);
+    expect(withXml.layerLengthsMm).toEqual({ 'F.Cu': 5, 'B.Cu': 3 });
+    expect(withXml.traceLengthMm).toBe(8);
+    // No XML either: nothing declares layers, so nothing is filtered.
+    const bare = build(geom).nets.find((n) => n.name === 'N1')!;
+    expect(bare.layers).toEqual(expect.arrayContaining(['F.Cu', 'B.Cu', 'DRILL']));
+    expect(bare.traceLengthMm).toBe(17);
+  });
+
+  it('testcase10: island count invariant and membership payload bounded', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    const geom = parseIpc2581Geometry(xml);
+    const g = build(geom);
+    let totalIslands = 0;
+    let multiIslandNets = 0;
+    let exportedIslands = 0;
+    let payloadBytes = 0;
+    for (const n of g.nets) {
+      totalIslands += n.physicalIslands ?? 0;
+      // Membership present iff multi-island; absent otherwise.
+      expect(Boolean(n.copperIslands), n.name).toBe((n.physicalIslands ?? 0) > 1);
+      if (!n.copperIslands) continue;
+      multiIslandNets += 1;
+      exportedIslands += n.copperIslands.length;
+      payloadBytes += JSON.stringify(n.copperIslands).length;
+      expect(n.copperIslands.length, n.name).toBe(n.physicalIslands);
+      n.copperIslands.forEach((island, i) => {
+        expect(island.index).toBe(i + 1);
+        expect(island.features.length).toBeLessThanOrEqual(COPPER_ISLAND_FEATURE_CAP);
+        const counted = island.featureCounts.trace + island.featureCounts.pad
+          + island.featureCounts.hole + island.featureCounts.polygon;
+        expect(counted, n.name).toBe(island.featureCount);
+        expect(island.featureCount).toBeGreaterThanOrEqual(island.features.length);
+        for (const l of island.layers) expect(geom.conductorLayers).toContain(l);
+        const b = island.bboxMm;
+        expect([b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite), n.name).toBe(true);
+        expect(b.minX).toBeLessThanOrEqual(b.maxX);
+        expect(b.minY).toBeLessThanOrEqual(b.maxY);
+      });
+    }
+    expect(multiIslandNets).toBeGreaterThan(0);
+    expect(exportedIslands).toBeGreaterThan(multiIslandNets);
+    // Exact island total for this sample (invariant across Phase 2:
+    // membership recording must not change physical connectivity).
+    expect(totalIslands).toBe(4805);
+    // Bounded payload: capped representatives, multi-island nets only,
+    // µm-rounded coordinates. Measured ~1.93 MB JSON-equivalent across
+    // 459 multi-island nets / 4750 islands on this sample.
+    expect(payloadBytes).toBeLessThan(2_000_000);
+  }, 120_000);
 });
 
 describe('connectivity XML token-stream hybrid (step 7e)', () => {

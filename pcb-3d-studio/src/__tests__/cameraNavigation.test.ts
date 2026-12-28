@@ -4,6 +4,7 @@ import {
   clampTargetToBoard,
   orbitFromPose,
   panPose,
+  poseForBoardBboxMm,
   poseFromOrbit,
   rotateOrbit,
   zoomPose,
@@ -80,6 +81,29 @@ describe('camera navigation math', () => {
       far.position[2] - far.target[2],
     );
     expect(farDist).toBeLessThanOrEqual(Math.hypot(0.1, 0.005, 0.08) * 30 + 1e-9);
+  });
+
+  it('frames a board bbox (copper island zoom): centre, side, fit distance', () => {
+    // 20x10 mm island centred at (20, 25) mm; board mid-plane y=0.001 m.
+    const bbox = { minX: 10, minY: 20, maxX: 30, maxY: 30 };
+    const top = poseForBoardBboxMm(bbox, 0.001, 1)!;
+    expect(top.target).toEqual([0.02, 0.001, -0.025]);
+    expect(top.position[0]).toBe(0.02);
+    expect(top.position[1]).toBeGreaterThan(0.001);
+    // Distance fits the bbox diagonal at 35° FOV with 15% margin.
+    const spanM = Math.hypot(20, 10) / 1000;
+    const fitM = (spanM / 2 / Math.tan((35 * Math.PI) / 360)) * 1.15;
+    expect(top.position[1] - 0.001).toBeCloseTo(fitM, 9);
+    expect(top.position[2]).toBeCloseTo(-0.025 + fitM * 0.18, 9);
+    // Bottom-side island approaches from below.
+    const bottom = poseForBoardBboxMm(bbox, 0.001, -1)!;
+    expect(bottom.position[1]).toBeCloseTo(0.001 - fitM, 9);
+    expect(bottom.position[2]).toBeCloseTo(-0.025 - fitM * 0.18, 9);
+    // Tiny island: distance floor keeps a single pad from filling screen.
+    const tiny = poseForBoardBboxMm({ minX: 0, minY: 0, maxX: 0.5, maxY: 0.5 }, 0, 1)!;
+    expect(tiny.position[1]).toBeCloseTo(0.018, 9);
+    // Non-finite bbox rejected.
+    expect(poseForBoardBboxMm({ minX: NaN, minY: 0, maxX: 1, maxY: 1 }, 0)).toBeNull();
   });
 
   it('pose/orbit round-trips', () => {

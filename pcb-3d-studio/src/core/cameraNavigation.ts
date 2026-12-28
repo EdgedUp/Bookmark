@@ -192,6 +192,34 @@ export function rollPose(pose: CameraPose, radians: number): CameraPose {
   return poseFromOrbit(pose.target, { ...orbit, azimuth: orbit.azimuth + radians });
 }
 
+/**
+ * Camera pose framing a board-space bbox (mm, IPC coordinates: x right,
+ * y up on the board, world z = -y). Used for click-to-zoom on a copper
+ * island. `boardYCenterM` is the world Y of the board mid-plane;
+ * `sideSign` +1 approaches from above (top), -1 from below (bottom),
+ * matching the DRC-violation zoom. Distance fits the bbox diagonal at
+ * the viewer's ~35° FOV with margin, with a floor so a single pad does
+ * not fill the screen. Returns null for a non-finite bbox.
+ */
+export function poseForBoardBboxMm(
+  bboxMm: { minX: number; minY: number; maxX: number; maxY: number },
+  boardYCenterM: number,
+  sideSign: 1 | -1 = 1,
+  fovDeg = 35,
+): CameraPose | null {
+  const { minX, minY, maxX, maxY } = bboxMm;
+  if (![minX, minY, maxX, maxY, boardYCenterM].every(Number.isFinite)) return null;
+  const cx = (minX + maxX) / 2000;
+  const cz = -(minY + maxY) / 2000;
+  const spanM = Math.hypot(Math.abs(maxX - minX), Math.abs(maxY - minY)) / 1000;
+  const fitM = (spanM / 2 / Math.tan((fovDeg * Math.PI) / 360)) * 1.15;
+  const dist = Math.max(0.018, fitM);
+  return {
+    target: [cx, boardYCenterM, cz],
+    position: [cx, boardYCenterM + sideSign * dist, cz + sideSign * dist * 0.18],
+  };
+}
+
 export interface CameraNavigationHost {
   getPose(): CameraPose | null;
   setPose(pose: CameraPose): void;

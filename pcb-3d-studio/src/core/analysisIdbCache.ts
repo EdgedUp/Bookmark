@@ -9,8 +9,15 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * LayerFeature membership no longer leaks in). This version is shared
  * with persisted ConformanceReports, so the bump also invalidates
  * those: both analyses recompute once on next open, then re-cache.
+ *
+ * v4: ConnNet.copperIslands membership diagnostics (multi-island nets
+ * only) and the empty-conductorLayers XML fallback for net.layers.
+ * The new field is additive/optional, so v3 entries would still parse,
+ * but they would never gain island diagnostics (or corrected layers)
+ * until evicted; the bump forces one recompute. As with v3, the
+ * shared version also invalidates persisted ConformanceReports.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 3;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 4;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;

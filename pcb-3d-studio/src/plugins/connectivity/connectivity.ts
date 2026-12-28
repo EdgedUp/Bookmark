@@ -88,6 +88,50 @@ export interface ConnPin {
   sources: string[];
 }
 
+export type CopperIslandFeatureType = 'trace' | 'pad' | 'hole' | 'polygon';
+
+/** One physical feature belonging to a copper island (representative sample). */
+export interface CopperIslandFeature {
+  type: CopperIslandFeatureType;
+  /** Index into the matching IpcBoardGeometry array (traces/pads/holes/polygons). */
+  index: number;
+  /**
+   * Layer(s) the feature occupies: its own layer for traces/pads/polygons,
+   * the resolved span layers for via pads and plated holes. Empty when the
+   * layer/span could not be resolved (never guessed).
+   */
+  layers: string[];
+  /** Representative point (mm, board coordinates). */
+  x: number;
+  y: number;
+  /** Pad owner, when the exporter recorded it. */
+  refDes?: string;
+  pin?: string;
+  /** Hole name, when the exporter recorded it. */
+  name?: string;
+}
+
+/**
+ * One disconnected piece of physical copper within a net. Exported on
+ * ConnNet only when physicalIslands > 1, so single-island nets (the vast
+ * majority) carry no membership payload across the worker/IDB boundary.
+ */
+export interface CopperIsland {
+  /** 1-based, largest island first. */
+  index: number;
+  /** Total distinct physical features in this island. */
+  featureCount: number;
+  /** Conductor layers present, in stackup order. */
+  layers: string[];
+  bboxMm: { minX: number; minY: number; maxX: number; maxY: number };
+  featureCounts: Record<CopperIslandFeatureType, number>;
+  /** Representative features, capped at COPPER_ISLAND_FEATURE_CAP. */
+  features: CopperIslandFeature[];
+}
+
+/** Cap on representative features exported per copper island. */
+export const COPPER_ISLAND_FEATURE_CAP = 8;
+
 export interface ConnNet {
   id: string;
   name: string;
@@ -116,6 +160,12 @@ export interface ConnNet {
   isSinglePin: boolean;
   /** Physical copper islands, or null when geometry cannot tell. */
   physicalIslands: number | null;
+  /**
+   * Per-island membership diagnostics. Present only when
+   * physicalIslands > 1; absent (not empty) for single-island/unknown
+   * nets to bound worker/IDB payload.
+   */
+  copperIslands?: CopperIsland[];
   physicalConfidence: Confidence;
   warnings: string[];
   sources: string[];
@@ -649,8 +699,32 @@ interface PhysicalNetInfo {
   pads: number;
   vias: number;
   islands: number | null;
+  /** Membership diagnostics; set only when islands > 1. */
+  copperIslands?: CopperIsland[];
   padLayerByPinKey: Map<string, string[]>;
   padPosByPinKey: Map<string, { x: number; y: number }>;
+}
+
+/**
+ * Anchor metadata recorded during physical analysis: one entry per
+ * distinct physical feature, keyed to the union-find anchor that
+ * represents it. Transient (worker-local); only the capped per-island
+ * summary is exported, and only for multi-island nets.
+ */
+interface AnchorFeatureMeta {
+  anchorKey: string;
+  type: CopperIslandFeatureType;
+  index: number;
+  layers: string[];
+  x: number;
+  y: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  refDes?: string;
+  pin?: string;
+  name?: string;
 }
 
 const CONTACT_EPS_MM = 0.015;
@@ -1561,6 +1635,16 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     anchors.get(net)?.add(k);
     return k;
   };
+  // One metadata entry per distinct feature (a trace's two endpoint
+  // anchors share one entry on the first; VIA fragment pads each record
+  // against their group leader's anchor). Grouped by union-find root at
+  // the end; discarded unless the net has >1 island.
+  const featureMetaByNet = new Map<string, AnchorFeatureMeta[]>();
+  const recordFeature = (net: string, meta: AnchorFeatureMeta): void => {
+    const list = featureMetaByNet.get(net) ?? [];
+    list.push(meta);
+    featureMetaByNet.set(net, list);
+  };
 
   // Separate solid copper pours from cutout/anti-pad holes (`isHole === true`).
   // Cutouts apply across ALL nets on compatible layers (empty/different-net anti-pads still exclude copper).
@@ -1597,6 +1681,12 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       if (poly.layerName && !info.layers.has(poly.layerName)) info.layers.set(poly.layerName, 0);
       ufFor(poly.net).find(box.anchorKey);
       anchors.get(poly.net)?.add(box.anchorKey);
+      recordFeature(poly.net, {
+        anchorKey: box.anchorKey, type: 'polygon', index: i,
+        layers: poly.layerName ? [poly.layerName] : [],
+        x: (minX + maxX) / 2, y: (minY + maxY) / 2,
+        minX, minY, maxX, maxY,
+      });
       const list = polysByNet.get(poly.net) ?? [];
       list.push(box);
       polysByNet.set(poly.net, list);
@@ -1824,7 +1914,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   const traceEntriesByNet = new Map<string, TraceSegEntry[]>();
   const traceTiersByNet = new Map<string, Set<number>>();
   let nextTraceId = 0;
-  for (const t of geom.traces) {
+  for (let traceIndex = 0; traceIndex < geom.traces.length; traceIndex++) {
+    const t = geom.traces[traceIndex];
     if (!t.net) continue;
     const info = get(t.net);
     info.layers.set(t.layerName, (info.layers.get(t.layerName) ?? 0) + t.lengthMm);
@@ -1850,6 +1941,19 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       for (let i = 0; i + 1 < pts0.length; i++) {
         attachSegmentPolygons(t.net, t.layerName, pts0[i].x, pts0[i].y, pts0[i + 1].x, pts0[i + 1].y, halfW, a1);
       }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const pt of pts0) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      recordFeature(t.net, {
+        anchorKey: a1, type: 'trace', index: traceIndex,
+        layers: t.layerName ? [t.layerName] : [],
+        x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2,
+        minX: minX - halfW, minY: minY - halfW, maxX: maxX + halfW, maxY: maxY + halfW,
+      });
     }
     const segTier = radiusTier(halfW);
     const segEntry: TraceSegEntry = {
@@ -2079,6 +2183,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     layers: Set<string>;
     aliasNames: Set<string>;
     leaderIndex: number;
+    /** Anchor created at the leader; non-leader fragments record against it. */
+    leaderAnchorKey?: string;
   }
   const shapeSig = (shape: PadContactShape): string => {
     const r = shape.rect;
@@ -2088,6 +2194,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     return `${shape.contactRadiusMm.toFixed(4)}|${shape.searchRadiusMm.toFixed(4)}|${rectSig}`;
   };
   const fragmentGroupByPad = new Map<number, ViaFragmentGroup>();
+  const fragmentLayersByPad = new Map<number, string[]>();
   {
     const groups = new Map<string, ViaFragmentGroup>();
     geom.pads.forEach((p, idx) => {
@@ -2104,6 +2211,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       for (const l of span.layers) group.layers.add(l);
       if (p.layerName && !geom.conductorLayers.includes(p.layerName)) group.aliasNames.add(p.layerName);
       fragmentGroupByPad.set(idx, group);
+      fragmentLayersByPad.set(idx, [...span.layers]);
     });
   }
   geom.pads.forEach((p, padIndex) => {
@@ -2114,16 +2222,37 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     const shape = padContactShape(p);
     const isViaPad = (p.padUsage ?? '').toUpperCase() === 'VIA';
     const fragmentGroup = fragmentGroupByPad.get(padIndex);
+    const recordPad = (anchorKey: string, layers: string[]): void => {
+      const r = shape.rect;
+      const ex = r
+        ? Math.abs(r.cos) * r.halfW + Math.abs(r.sin) * r.halfH
+        : shape.searchRadiusMm;
+      const ey = r
+        ? Math.abs(r.sin) * r.halfW + Math.abs(r.cos) * r.halfH
+        : shape.searchRadiusMm;
+      recordFeature(p.net, {
+        anchorKey, type: 'pad', index: padIndex, layers,
+        x: p.x, y: p.y,
+        minX: p.x - ex, minY: p.y - ey, maxX: p.x + ex, maxY: p.y + ey,
+        ...(p.componentRef ? { refDes: p.componentRef } : {}),
+        ...(p.pin ? { pin: p.pin } : {}),
+      });
+    };
     if (fragmentGroup && fragmentGroup.leaderIndex !== padIndex) {
-      // Non-leader fragment: metadata below still recorded; attach happens
-      // once at the leader over the group's full layer union.
+      // Non-leader fragment: attach happens once at the leader over the
+      // group's full layer union; this pad still records membership
+      // against the leader's anchor (leader is processed first).
+      if (fragmentGroup.leaderAnchorKey) {
+        recordPad(fragmentGroup.leaderAnchorKey, fragmentLayersByPad.get(padIndex) ?? []);
+      }
     } else if (p.layerName && !isViaPad) {
       const a = attachLayer(p.net, p.layerName, p.x, p.y, shape);
+      recordPad(a, [p.layerName]);
       addEndpoint(p.net, p.layerName, p.x, p.y, shape.contactRadiusMm, a, shape.rect, shape.searchRadiusMm);
     } else if (!isViaPad && !p.layerName && !p.fromLayer && !p.toLayer) {
       // Non-VIA pad with no layer/span: excluded from bridging and from
       // duplicate-via union; isolated anchor, no endpoint.
-      anchor(p.net, `pad:no-layer:${info.pads}`, p.x, p.y);
+      recordPad(anchor(p.net, `pad:no-layer:${info.pads}`, p.x, p.y), []);
     } else {
       const span: SpanResolutionResult = fragmentGroup
         ? {
@@ -2134,6 +2263,10 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
           }
         : resolveSpanLayers(p.fromLayer, p.toLayer, geom.conductorLayers, p.layerName);
       const a = attachSpanBridge(p.net, p.x, p.y, shape, span);
+      if (fragmentGroup) fragmentGroup.leaderAnchorKey = a;
+      recordPad(a, fragmentGroup
+        ? (fragmentLayersByPad.get(padIndex) ?? [])
+        : span.status === 'unknown' ? [] : [...(span.layers ?? [])]);
       if (isViaPad && span.status !== 'unknown') {
         const viaKey = `${p.net}|${p.x.toFixed(3)}|${p.y.toFixed(3)}`;
         const priors = viaPadsByXy.get(viaKey) ?? [];
@@ -2174,7 +2307,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     }
   });
   const viaSeen = new Set<string>();
-  for (const h of geom.holes) {
+  for (let holeIndex = 0; holeIndex < geom.holes.length; holeIndex++) {
+    const h = geom.holes[holeIndex];
     if (!h.net) continue;
     const info = get(h.net);
     const plating = h.platingStatus.toUpperCase();
@@ -2191,6 +2325,13 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       const span = resolveSpanLayers(h.fromLayer, h.toLayer, geom.conductorLayers);
       const viaRad = Math.max(h.padDiameterMm ?? 0, h.diameterMm ?? 0) / 2;
       const ha = attachSpanBridge(h.net, h.x, h.y, { contactRadiusMm: viaRad, searchRadiusMm: viaRad }, span);
+      recordFeature(h.net, {
+        anchorKey: ha, type: 'hole', index: holeIndex,
+        layers: span.status === 'unknown' ? [] : [...(span.layers ?? [])],
+        x: h.x, y: h.y,
+        minX: h.x - viaRad, minY: h.y - viaRad, maxX: h.x + viaRad, maxY: h.y + viaRad,
+        ...(h.name ? { name: h.name } : {}),
+      });
       if (span.status !== 'unknown' && span.layers?.length) {
         addEndpoint(h.net, span.layers[0], h.x, h.y, viaRad, ha, undefined, viaRad, span.layers);
       }
@@ -2205,10 +2346,93 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     viaSeen.add(key);
     get(p.net).vias += 1;
   }
+  const conductorOrder = new Map(geom.conductorLayers.map((l, i) => [l, i]));
+  // Coordinates rounded to 1 µm: full float precision (inch-unit
+  // exports) would inflate the worker/IDB payload for no diagnostic
+  // gain. Bbox rounds outward so it still contains the island.
+  const roundMm = (v: number) => Math.round(v * 1000) / 1000;
+  const floorMm = (v: number) => Math.floor(v * 1000) / 1000;
+  const ceilMm = (v: number) => Math.ceil(v * 1000) / 1000;
+  const typeRank: Record<CopperIslandFeatureType, number> = {
+    pad: 0, hole: 1, trace: 2, polygon: 3,
+  };
   for (const [net, info] of byNet) {
     const uf = ufs.get(net);
     const set = anchors.get(net);
     info.islands = uf && set && set.size > 0 ? uf.roots(set).size : null;
+    // Membership diagnostics only for multi-island nets: grouping the
+    // recorded anchor metadata by union-find root. Single-island nets
+    // export nothing, bounding worker/IDB payload on large boards.
+    if (!uf || !set || info.islands === null || info.islands <= 1) continue;
+    const byRoot = new Map<string, AnchorFeatureMeta[]>();
+    for (const meta of featureMetaByNet.get(net) ?? []) {
+      // Skip metadata whose anchor never entered the anchor set (e.g. a
+      // no-layer pad processed before any other feature of its net):
+      // it is excluded from the island count, so it must be excluded
+      // from membership too, keeping the two consistent.
+      if (!set.has(meta.anchorKey)) continue;
+      const root = uf.find(meta.anchorKey);
+      const list = byRoot.get(root) ?? [];
+      list.push(meta);
+      byRoot.set(root, list);
+    }
+    const islands: CopperIsland[] = [...byRoot.values()].map((metas) => {
+      const featureCounts: Record<CopperIslandFeatureType, number> = {
+        trace: 0, pad: 0, hole: 0, polygon: 0,
+      };
+      const layerSet = new Set<string>();
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const m of metas) {
+        featureCounts[m.type] += 1;
+        for (const l of m.layers) layerSet.add(l);
+        if (m.minX < minX) minX = m.minX;
+        if (m.minY < minY) minY = m.minY;
+        if (m.maxX > maxX) maxX = m.maxX;
+        if (m.maxY > maxY) maxY = m.maxY;
+      }
+      // Island layers are conductor-only (exact names, stackup order),
+      // matching ConnNet.layers. With no conductor layers declared,
+      // keep the raw feature layers rather than wiping them.
+      const layers = geom.conductorLayers.length > 0
+        ? [...layerSet]
+          .filter((l) => conductorOrder.has(l))
+          .sort((a, b) => (conductorOrder.get(a) ?? 0) - (conductorOrder.get(b) ?? 0))
+        : [...layerSet];
+      // Representative features: pin pads first (most diagnostic), then
+      // holes, traces, polygons; stable by geometry index within a type.
+      const features = [...metas]
+        .sort((a, b) =>
+          Number(Boolean(b.refDes)) - Number(Boolean(a.refDes))
+          || typeRank[a.type] - typeRank[b.type]
+          || a.index - b.index)
+        .slice(0, COPPER_ISLAND_FEATURE_CAP)
+        .map((m): CopperIslandFeature => ({
+          type: m.type, index: m.index, layers: m.layers,
+          x: roundMm(m.x), y: roundMm(m.y),
+          ...(m.refDes ? { refDes: m.refDes } : {}),
+          ...(m.pin ? { pin: m.pin } : {}),
+          ...(m.name ? { name: m.name } : {}),
+        }));
+      return {
+        index: 0, // assigned after sorting, largest first
+        featureCount: metas.length,
+        layers,
+        bboxMm: {
+          minX: floorMm(minX), minY: floorMm(minY),
+          maxX: ceilMm(maxX), maxY: ceilMm(maxY),
+        },
+        featureCounts,
+        features,
+      };
+    });
+    islands.sort((a, b) =>
+      b.featureCount - a.featureCount
+      || a.bboxMm.minX - b.bboxMm.minX
+      || a.bboxMm.minY - b.bboxMm.minY
+      || a.bboxMm.maxX - b.bboxMm.maxX
+      || a.bboxMm.maxY - b.bboxMm.maxY);
+    islands.forEach((island, i) => { island.index = i + 1; });
+    info.copperIslands = islands;
   }
   return { byNet, unknownSpanCount, unknownSpanExamples, assumedSpanCount, assumedSpanExamples, partialSpanCount, partialSpanExamples, arcTraceCount };
 }
@@ -2350,6 +2574,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     net.padCount = info.pads;
     net.viaCount = info.vias;
     net.physicalIslands = info.islands;
+    if (info.copperIslands) net.copperIslands = info.copperIslands;
     net.physicalConfidence = info.segments > 0 ? 'likely' : info.pads > 0 ? 'heuristic' : 'unknown';
     for (const [key, layers] of info.padLayerByPinKey) {
       for (const pin of pinByKey.get(key) ?? []) {
@@ -2373,15 +2598,18 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
    * the net), and every downstream consumer — serializers, layer
    * filter, Isolate Layers, power tree, path layer transitions —
    * means copper layers. Geometry's conductorLayers is authoritative
-   * when present (it already resolves vendor mislabels, e.g. a
-   * dielectric declared CONDUCTOR). XML-only: keep layers whose
-   * <Layer> definition is a copper function; unknown layer names are
-   * preserved only when the document carries no layer definitions at
-   * all, so a definition-less export does not lose its layer info. */
+   * when non-empty (it already resolves vendor mislabels, e.g. a
+   * dielectric declared CONDUCTOR). An empty conductorLayers list means
+   * geometry could not resolve the stackup, not that the board has no
+   * copper: fall back to the XML <Layer> definitions (copper functions
+   * only) instead of wiping net.layers/traceLengthMm. XML-only uses
+   * that same fallback; unknown layer names are preserved only when
+   * neither source declares layers, so a definition-less export does
+   * not lose its layer info. Layer-name matching is exact-case. */
   {
     let allowed: Set<string> | null = null;
     let order: Map<string, number> | null = null;
-    if (geom) {
+    if (geom && geom.conductorLayers.length > 0) {
       allowed = new Set(geom.conductorLayers);
       order = new Map(geom.conductorLayers.map((l, i) => [l, i]));
     } else if (xml && xml.layers.length > 0) {

@@ -21,7 +21,7 @@ import {
   resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
-  type ConnNet, type ConnectivityGraph, type NetClass, type PathResult,
+  type ConnNet, type ConnectivityGraph, type CopperIsland, type NetClass, type PathResult,
   type PowerTreeResult,
 } from './connectivity';
 import { PathTab } from './ConnectivityPathTab';
@@ -54,6 +54,7 @@ export interface ConnectivityPanelProps {
   onFocusElement: (id: string) => void;
   onSelectElement?: (id: string) => void;
   onIsolateLayerNames?: (layerNames: string[]) => void;
+  onZoomToCopperIsland?: (net: ConnNet, island: CopperIsland) => void;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
@@ -688,6 +689,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onHighlight={highlight} onRemoveHighlight={onRemoveHighlight}
             onFocusElement={onFocusElement} onSelectElement={onSelectElement}
             onIsolateLayerNames={props.onIsolateLayerNames}
+            onZoomToCopperIsland={props.onZoomToCopperIsland}
             onToggleBookmark={toggleBookmark}
             onPathEndpoint={(spec, which) => { if (which === 'from') setPathFrom(spec); else setPathTo(spec); setTab('path'); }}
           />

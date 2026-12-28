@@ -58,7 +58,7 @@ import {
   createConversionExceptionRecord,
 } from './core/conversionDiagnostics';
 import type { GeometryBox } from './core/geometryIndex';
-import { CAMERA_NAV_HELP } from './core/cameraNavigation';
+import { CAMERA_NAV_HELP, poseForBoardBboxMm } from './core/cameraNavigation';
 import { onBoardStorageError } from './utils/boardStorage';
 import {
   deriveBoardForbiddenTokens,
@@ -3240,6 +3240,29 @@ export default function App() {
                     onIsolateLayerNames={(layerNames) => {
                       isolateLayerNames(layerNames);
                       showToast(`Isolated ${layerNames.length} layer${layerNames.length === 1 ? '' : 's'} for net.`);
+                    }}
+                    onZoomToCopperIsland={(net, island) => {
+                      highlightNet(net.id, net.name);
+                      const viewer = viewerRef.current;
+                      if (!viewer?.loaded) return;
+                      const bounds = viewer.getBoardBounds();
+                      const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                      const layerSides = state.ipcGeometry?.layerSides ?? {};
+                      const sideOf = (layer: string) =>
+                        layerSides[layer]?.toUpperCase()
+                        ?? (/\b(bot|bottom|b\.cu|back|solder)\b/i.test(layer) ? 'BOTTOM' : undefined);
+                      const approachSign: 1 | -1 =
+                        island.layers.length > 0
+                        && island.layers.every((l) => sideOf(l) === 'BOTTOM')
+                          ? -1
+                          : 1;
+                      const pose = poseForBoardBboxMm(island.bboxMm, yCenter, approachSign);
+                      if (!pose) return;
+                      viewer.setCameraState(pose, true);
+                      showToast(
+                        `Zoomed to copper island ${island.index} of ${net.name}`
+                        + ` (${island.layers.join(', ') || 'layer unknown'})`,
+                      );
                     }}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({

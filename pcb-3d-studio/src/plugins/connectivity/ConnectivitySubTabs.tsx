@@ -6,7 +6,8 @@ import {
 import { downloadBlobFile, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   layoutNeighborhood, neighborhood,
-  type ConnNet, type ConnectivityGraph, type NetClass,
+  type ConnNet, type ConnectivityGraph, type CopperIsland, type CopperIslandFeature,
+  type NetClass,
 } from './connectivity';
 
 export type SortKey = 'fanout' | 'name' | 'length' | 'vias' | 'warnings';
@@ -66,8 +67,15 @@ export interface NetsTabProps {
   onFocusElement: (id: string) => void;
   onSelectElement?: (id: string) => void;
   onIsolateLayerNames?: (layerNames: string[]) => void;
+  onZoomToCopperIsland?: (net: ConnNet, island: CopperIsland) => void;
   onToggleBookmark: (netId: string) => void;
   onPathEndpoint: (spec: string, which: 'from' | 'to') => void;
+}
+
+function copperIslandFeatureLabel(f: CopperIslandFeature): string {
+  if (f.type === 'pad' && f.refDes) return f.pin ? `${f.refDes}.${f.pin}` : f.refDes;
+  if (f.type === 'hole' && f.name) return f.name;
+  return `${f.type} #${f.index}`;
 }
 
 export function NetsTab(p: NetsTabProps) {
@@ -241,6 +249,81 @@ export function NetsTab(p: NetsTabProps) {
           </div>
           {selectedNet.warnings.length > 0 && (
             <p className="text-[11px] text-amber-300">⚠ {selectedNet.warnings.join(' · ')}</p>
+          )}
+          {selectedNet.physicalIslands !== null && selectedNet.physicalIslands > 1 && (
+            selectedNet.copperIslands && selectedNet.copperIslands.length > 0 ? (
+              <div data-testid="connectivity-copper-islands">
+                <div className="text-[10px] font-semibold uppercase text-slate-400">
+                  Copper islands ({selectedNet.copperIslands.length}) — disconnected physical copper, largest first
+                </div>
+                {/* Scroll-bounded: a net can have hundreds of islands. */}
+                <div className="mt-1 max-h-64 space-y-1 overflow-y-auto pr-0.5">
+                {selectedNet.copperIslands.map((island) => {
+                  const { bboxMm, featureCounts } = island;
+                  const counts = [
+                    `${featureCounts.trace} trace${featureCounts.trace === 1 ? '' : 's'}`,
+                    `${featureCounts.pad} pad${featureCounts.pad === 1 ? '' : 's'}`,
+                    `${featureCounts.hole} hole${featureCounts.hole === 1 ? '' : 's'}`,
+                    ...(featureCounts.polygon > 0
+                      ? [`${featureCounts.polygon} polygon${featureCounts.polygon === 1 ? '' : 's'}`]
+                      : []),
+                  ].join(' · ');
+                  return (
+                    <div
+                      key={island.index}
+                      data-testid="connectivity-copper-island"
+                      data-island-index={island.index}
+                      className="rounded border border-slate-800 bg-slate-950/70 px-1.5 py-1 text-[10px] text-slate-300"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="font-semibold text-slate-100">
+                          Island {island.index} of {selectedNet.copperIslands!.length}
+                        </span>
+                        <span>{island.layers.join(', ') || 'layer unknown'}</span>
+                        <span className="text-slate-500">{counts}</span>
+                        <span className="font-mono text-slate-500">
+                          ({bboxMm.minX.toFixed(2)}, {bboxMm.minY.toFixed(2)})–({bboxMm.maxX.toFixed(2)}, {bboxMm.maxY.toFixed(2)}) mm
+                          {' '}· {(bboxMm.maxX - bboxMm.minX).toFixed(2)}×{(bboxMm.maxY - bboxMm.minY).toFixed(2)} mm
+                        </span>
+                        {p.onZoomToCopperIsland && (
+                          <button
+                            type="button"
+                            className={`${btnCls} ml-auto`}
+                            data-testid="connectivity-copper-island-zoom"
+                            aria-label={`Zoom to copper island ${island.index} of net ${selectedNet.name}`}
+                            title="Zoom camera to this island's bounding box"
+                            onClick={() => p.onZoomToCopperIsland!(selectedNet, island)}
+                          >
+                            <ZoomIn className="h-3 w-3" /> Zoom
+                          </button>
+                        )}
+                      </div>
+                      {island.features.length > 0 && (
+                        <div className="mt-0.5 font-mono text-[9px] text-slate-500">
+                          {island.features.map((f) => (
+                            <span
+                              key={`${f.type}:${f.index}`}
+                              className="mr-1.5"
+                              title={`${f.type} #${f.index}${f.layers.length ? ` · ${f.layers.join(', ')}` : ''} · (${f.x.toFixed(2)}, ${f.y.toFixed(2)}) mm`}
+                            >
+                              {copperIslandFeatureLabel(f)}
+                            </span>
+                          ))}
+                          {island.featureCount > island.features.length && (
+                            <span>+{island.featureCount - island.features.length} more</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[10px] text-slate-500">
+                Copper island membership unavailable for this analysis (recompute to populate).
+              </p>
+            )
           )}
           {selectedNet.evidence.length > 0 && (
             <p className="text-[10px] text-slate-500">

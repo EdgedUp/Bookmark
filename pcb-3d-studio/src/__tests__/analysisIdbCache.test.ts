@@ -68,39 +68,51 @@ afterEach(() => {
 });
 
 describe('analysis IDB cache schema version', () => {
-  // v3 (conductor-only ConnNet.layers) is shared with persisted
-  // ConformanceReports: bumping invalidates both stores, so each
-  // analysis recomputes once on next open and then re-caches at v3.
-  it('v2 entries are invalidated and v3 round-trips (connectivity + conformance)', async () => {
+  // v4 (copper-island membership + empty-conductorLayers fallback) is
+  // shared with persisted ConformanceReports: bumping invalidates both
+  // stores, so each analysis recomputes once on next open and then
+  // re-caches at v4. v3 graphs would parse but never gain island
+  // diagnostics, so they must miss too.
+  it('v3 entries are invalidated and v4 round-trips (connectivity + conformance)', async () => {
     const staleConn = {
-      key: `v2:${HASH}`, contentHash: HASH, schemaVersion: 2, updatedAt: 1,
-      value: { nets: [{ name: '+3.3V', layers: ['F.Cu', 'DRILL'] }] },
+      key: `v3:${HASH}`, contentHash: HASH, schemaVersion: 3, updatedAt: 1,
+      value: { nets: [{ name: '+3.3V', layers: ['F.Cu', 'B.Cu'], physicalIslands: 2 }] },
     };
     const staleConf = {
-      key: `v2:${HASH}`, contentHash: HASH, schemaVersion: 2, updatedAt: 1,
+      key: `v3:${HASH}`, contentHash: HASH, schemaVersion: 3, updatedAt: 1,
       value: { layerCount: 32 },
     };
-    // Also a v3-keyed envelope carrying a v2 schemaVersion must miss.
-    const mislabeled = { ...staleConn, key: `v3:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
+    // Also a v4-keyed envelope carrying a v3 schemaVersion must miss.
+    const mislabeled = { ...staleConn, key: `v4:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
     const stores = installFakeIndexedDb({
       connectivity: new Map([[staleConn.key, staleConn], [mislabeled.key, mislabeled]]),
       conformance: new Map([[staleConf.key, staleConf]]),
     });
     const cache = await import('../core/analysisIdbCache');
-    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(3);
+    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(4);
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toBeNull();
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toBeNull();
     await expect(cache.loadPersistedConnectivityGraph('b'.repeat(64))).resolves.toBeNull();
 
-    const graph = { nets: [{ name: '+3.3V', layers: ['F.Cu', 'B.Cu'] }] } as never;
+    const graph = {
+      nets: [{
+        name: 'SIG', layers: ['F.Cu'], physicalIslands: 2,
+        copperIslands: [{
+          index: 1, featureCount: 1, layers: ['F.Cu'],
+          bboxMm: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+          featureCounts: { trace: 1, pad: 0, hole: 0, polygon: 0 },
+          features: [{ type: 'trace', index: 0, layers: ['F.Cu'], x: 0.5, y: 0.5 }],
+        }],
+      }],
+    } as never;
     const report = { layerCount: 32 } as never;
     await cache.savePersistedConnectivityGraph(HASH, graph);
     await cache.savePersistedConformanceReport(HASH, report);
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toEqual(graph);
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toEqual(report);
-    const stored = stores.get('connectivity')!.get(`v3:${HASH}`) as { schemaVersion: number };
-    expect(stored.schemaVersion).toBe(3);
+    const stored = stores.get('connectivity')!.get(`v4:${HASH}`) as { schemaVersion: number };
+    expect(stored.schemaVersion).toBe(4);
   });
 });

@@ -380,6 +380,10 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     expect(rail.physicalIslands).toBe(1);
     expect(rail.layers).toEqual(['F.Cu', 'B.Cu']);
     expect(rail.warnings).toEqual([]);
+    // Phase 2: single-island nets carry no membership payload; every
+    // miao net is single-island, so no net exports copperIslands.
+    expect(rail.copperIslands).toBeUndefined();
+    for (const n of r.conn.nets) expect(n.copperIslands).toBeUndefined();
     for (const n of r.conn.nets) {
       for (const l of n.layers) expect(r.geom.conductorLayers).toContain(l);
     }
