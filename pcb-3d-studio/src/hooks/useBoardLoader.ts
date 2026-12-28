@@ -169,6 +169,18 @@ export function useBoardLoader({
             rawXml: string | null;
           }
         | {
+            type: 'warmAnalyses';
+            xmlText: string;
+            prepared?: import('../core/conformance').PreparedConformanceInputs;
+            includeConformance: boolean;
+            connectivity: {
+              nets: ReturnType<typeof useViewerStore.getState>['nets'];
+              pins: ReturnType<typeof useViewerStore.getState>['pins'];
+              bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
+              ipcGeometry: IpcBoardGeometry | null;
+            } | null;
+          }
+        | {
             type: 'buildDiagnostics';
             rawXmlText: string | null;
             warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
@@ -533,69 +545,72 @@ export function useBoardLoader({
               stackup: stackupSanitization,
             });
           }
-          // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
+          // Warm conformance & connectivity caches off-thread for instant
+          // tab switches (skipped for huge XML). One combined worker job:
+          // when both analyses are missing, the worker tokenizes the raw
+          // XML once and shares that raw-bound stream between them
+          // (activating the 7d/7e token walks on large boards); when only
+          // one is missing, that parser's measured size cap decides.
           if (!isLargeXml && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
             const boardKey = canonicalSha;
-            void loadPersistedConformanceReport(boardKey)
-              .then((cached) => {
-                if (boardParseGenerationRef.current !== loadGen) return;
-                if (cached) {
-                  setCachedConformanceReport(boardKey, xmlText, cached);
-                  return;
-                }
-                return runBoardParseTask({
-                  type: 'analyzeConformance',
-                  xmlText,
-                  prepared: compatCounts && stackupSanitization
-                    ? { compatibility: compatCounts, stackup: stackupSanitization }
-                    : undefined,
-                }).then((res) => {
-                  if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
-                    setCachedConformanceReport(boardKey, xmlText, res.report);
-                  }
+            const warmPromise = (async () => {
+              const [cachedReport, cachedGraph] = await Promise.all([
+                loadPersistedConformanceReport(boardKey).catch(() => null),
+                data.nets.length > 0
+                  ? loadPersistedConnectivityGraph(boardKey).catch(() => null)
+                  : Promise.resolve(null),
+              ]);
+              if (boardParseGenerationRef.current !== loadGen) return null;
+              if (cachedReport) setCachedConformanceReport(boardKey, xmlText, cachedReport);
+              if (cachedGraph) {
+                setCachedConnectivityMemo({
+                  boardKey,
+                  nets: data.nets,
+                  pins: data.pins,
+                  bomRows: data.bomRows,
+                  ipcGeometry,
+                  rawXml: xmlText,
+                  value: cachedGraph,
                 });
-              })
-              .catch(() => {});
-            if (data.nets.length > 0) {
-              const connPromise = loadPersistedConnectivityGraph(boardKey)
-                .then((cached) => {
-                  if (boardParseGenerationRef.current !== loadGen) return null;
-                  if (cached) {
-                    setCachedConnectivityMemo({
-                      boardKey,
+              }
+              const needConformance = !cachedReport;
+              const needConnectivity = data.nets.length > 0 && !cachedGraph;
+              if (!needConformance && !needConnectivity) return cachedGraph;
+              const res = await runBoardParseTask({
+                type: 'warmAnalyses',
+                xmlText,
+                prepared: compatCounts && stackupSanitization
+                  ? { compatibility: compatCounts, stackup: stackupSanitization }
+                  : undefined,
+                includeConformance: needConformance,
+                connectivity: needConnectivity
+                  ? {
                       nets: data.nets,
                       pins: data.pins,
                       bomRows: data.bomRows,
                       ipcGeometry,
-                      rawXml: xmlText,
-                      value: cached,
-                    });
-                    return cached;
-                  }
-                  return runBoardParseTask({
-                    type: 'buildConnectivity',
-                    nets: data.nets,
-                    pins: data.pins,
-                    bomRows: data.bomRows,
-                    ipcGeometry,
-                    rawXml: xmlText,
-                  }).then((res) => {
-                    if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
-                      setCachedConnectivityMemo({
-                        boardKey,
-                        nets: data.nets,
-                        pins: data.pins,
-                        bomRows: data.bomRows,
-                        ipcGeometry,
-                        rawXml: xmlText,
-                        value: res.graph,
-                      });
-                      return res.graph;
                     }
-                    return null;
-                  });
-                })
-                .catch(() => null);
+                  : null,
+              });
+              if (boardParseGenerationRef.current !== loadGen || res.type !== 'warmAnalyses') {
+                return null;
+              }
+              if (res.report) setCachedConformanceReport(boardKey, xmlText, res.report);
+              if (res.graph) {
+                setCachedConnectivityMemo({
+                  boardKey,
+                  nets: data.nets,
+                  pins: data.pins,
+                  bomRows: data.bomRows,
+                  ipcGeometry,
+                  rawXml: xmlText,
+                  value: res.graph,
+                });
+                return res.graph;
+              }
+              return cachedGraph;
+            })().catch(() => null);
+            if (data.nets.length > 0) {
               registerPendingConnectivityMemo({
                 boardKey,
                 nets: data.nets,
@@ -603,7 +618,7 @@ export function useBoardLoader({
                 bomRows: data.bomRows,
                 ipcGeometry,
                 rawXml: xmlText,
-                promise: connPromise,
+                promise: warmPromise,
               });
             }
           }

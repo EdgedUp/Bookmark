@@ -429,8 +429,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/boardParseHandler.ts (219 lines)
-- L148:handleBoardParseRequest
+### pcb-3d-studio/src/core/boardParseHandler.ts (288 lines)
+- L167:handleBoardParseRequest
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
@@ -478,7 +478,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (806 lines)
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (821 lines)
 - L80:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
@@ -1003,13 +1003,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L119: Batch 7 — Synthetic Xpedition 28-layer corpus gate & same-name isolation
 - L120: runs synthetic INCH/mil/Pad-drill 28-layer Xpedition board through compat → s…
 - L141: isolates same-name boards strictly by SHA-256 in boardStorage
-### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (170 lines, 6 cases)
-- L31: handleBoardParseRequest worker protocol
-- L32: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
-- L51: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
-- L102: analysisCache LRU behavior
-- L103: retains up to 4 boards across switches and evicts the least-recently-used ent…
-- L132: prepare -> analyzeConformance with prepared inputs matches direct analysis
+### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (246 lines, 7 cases)
+- L34: handleBoardParseRequest worker protocol
+- L35: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
+- L54: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
+- L103: warmAnalyses shares one raw stream across conformance + connectivity on large…
+- L178: analysisCache LRU behavior
+- L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
+- L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions

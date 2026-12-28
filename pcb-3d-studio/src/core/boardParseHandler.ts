@@ -48,6 +48,19 @@ export type BoardParseWorkerRequest =
     }
   | {
       id: number;
+      type: 'warmAnalyses';
+      xmlText: string;
+      prepared?: PreparedConformanceInputs;
+      includeConformance: boolean;
+      connectivity: {
+        nets: readonly NetSummary[];
+        pins: readonly PinSummary[];
+        bomRows: readonly BomRow[];
+        ipcGeometry: IpcBoardGeometry | null;
+      } | null;
+    }
+  | {
+      id: number;
       type: 'buildDiagnostics';
       rawXmlText: string | null;
       warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
@@ -95,6 +108,12 @@ export type BoardParseWorkerResponse =
       id: number;
       type: 'buildConnectivity';
       graph: ConnectivityGraph;
+    }
+  | {
+      id: number;
+      type: 'warmAnalyses';
+      report?: ConformanceReport;
+      graph?: ConnectivityGraph;
     }
   | {
       id: number;
@@ -194,6 +213,56 @@ export function handleBoardParseRequest(
         rawXml: req.rawXml,
       });
       emit({ id: req.id, type: 'buildConnectivity', graph });
+      return;
+    }
+    if (req.type === 'warmAnalyses') {
+      // Final 7d/7e activation: when both raw-XML analyses are needed,
+      // tokenize the exact raw string once in this worker and hand the
+      // same raw-bound stream to conformance + connectivity. This is
+      // what makes the token walks pay on large boards (each parser's
+      // standalone tokenization measured as a regression, so their
+      // string-only paths keep size caps). When only one analysis is
+      // requested, pass no stream and let that parser's measured cap
+      // decide — tokenizing solely for one large analysis would regress.
+      // The stream lives only for this request; nothing is retained in
+      // the worker between messages.
+      const rawTokenStream =
+        req.includeConformance && req.connectivity
+          ? createXmlTokenStream(req.xmlText)
+          : undefined;
+      let report: ConformanceReport | undefined;
+      let graph: ConnectivityGraph | undefined;
+      const errors: unknown[] = [];
+      if (req.includeConformance) {
+        emit({ id: req.id, type: 'stage', stage: 'analyzing-conformance' });
+        try {
+          report = analyzeIpc2581Conformance(req.xmlText, req.prepared, rawTokenStream);
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+      if (req.connectivity) {
+        emit({ id: req.id, type: 'stage', stage: 'building-connectivity' });
+        try {
+          graph = buildConnectivityMemo({
+            nets: req.connectivity.nets,
+            pins: req.connectivity.pins,
+            bomRows: req.connectivity.bomRows,
+            ipcGeometry: req.connectivity.ipcGeometry,
+            rawXml: req.xmlText,
+            rawTokenStream,
+          });
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+      // Preserve the old separate-task isolation: one analysis failing
+      // must not discard the other's result. Only surface an error when
+      // nothing requested succeeded.
+      if (errors.length > 0 && report === undefined && graph === undefined) {
+        throw errors[0];
+      }
+      emit({ id: req.id, type: 'warmAnalyses', report, graph });
       return;
     }
     if (req.type === 'buildDiagnostics') {
