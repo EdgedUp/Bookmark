@@ -742,9 +742,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (687 lines)
-- L44:COPPER_PATH_OVERLAY_HOP_CAP, L50:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L91:buildCopperPathOverlayData, L138:copperPathLayerColor, L162:CopperPathOverlay, L391:applyCopperPathOverlayHover, L423:applyCopperPathOverlayDepthMode
-- L440:buildCopperPathBoardOccluder, L465:buildCopperPathOverlayMesh
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (882 lines)
+- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L91:ROUTE_OVERLAY_WARNING_COLOR, L93:ROUTE_OVERLAY_FALLBACK_COLOR, L102:buildRouteOverlayData, L129:buildCopperPathOverlayData, L176:copperPathLayerColor
+- L200:CopperPathOverlay, L430:applyCopperPathOverlayHover, L462:applyCopperPathOverlayDepthMode, L479:buildCopperPathBoardOccluder, L504:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -1239,21 +1239,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (251 lines, 14 cases)
-- L41: buildCopperPathOverlayData
-- L42: drops disconnected/missing legs and caps hops with truncation flag
-- L57: validates hover leg/hop
-- L68: returns null when nothing found
-- L75: copperPathLayerColor
-- L76: top cyan, bottom orange, inner distinct, unknown slate
-- L84: buildCopperPathOverlayMesh
-- L85: builds trace + via barrel + pour geometry with vertex colors
-- L117: diff P/N legs keep leg colors; hover dims other leg
-- L136: hover is color-only: positions/geometry untouched, clearing restores base
-- L172: built geometry is identical with and without hover
-- L191: depth mode defaults to xray; occluded depth-tests, toggle is material-only
-- L218: board occluder is a depth-only slab from bounds + thickness
-- L239: hidden viewer layers skip hops
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (389 lines, 21 cases)
+- L48: buildCopperPathOverlayData
+- L49: drops disconnected/missing legs and caps hops with truncation flag
+- L64: validates hover leg/hop
+- L75: returns null when nothing found
+- L82: copperPathLayerColor
+- L83: top cyan, bottom orange, inner distinct, unknown slate
+- L91: buildCopperPathOverlayMesh
+- L92: builds trace + via barrel + pour geometry with vertex colors
+- L124: diff P/N legs keep leg colors; hover dims other leg
+- L143: hover is color-only: positions/geometry untouched, clearing restores base
+- L179: built geometry is identical with and without hover
+- L198: depth mode defaults to xray; occluded depth-tests, toggle is material-only
+- L225: board occluder is a depth-only slab from bounds + thickness
+- L246: hidden viewer layers skip hops
+- L291: route overlay mesh (Milestone 2)
+- L292: component arch lifts toward body side: TOP above, BOTTOM below
+- L304: pour dashes denser than fallback sparse dashes; fallback slate
+- L323: warning tint overrides progress tint; chevrons add geometry on long trace
+- L346: parallel legs offset in Z only, XY identical
+- L367: route hover is color-only, geometry identity preserved
+- L381: buildRouteOverlayData validates hover and empty result
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

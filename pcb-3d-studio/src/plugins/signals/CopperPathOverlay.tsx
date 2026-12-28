@@ -14,6 +14,9 @@ import {
 } from 'three';
 import type { WorldBounds } from '@boardui/viewer';
 import type { CopperPathHop, PinToPinMetrics } from './copperPathGraph';
+import type {
+  RouteOverlayLeg, RouteOverlayResult,
+} from '../connectivity/routeOverlayBuilder';
 import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 import {
@@ -75,11 +78,46 @@ export interface CopperPathOverlayHover {
 
 export interface CopperPathOverlayData {
   legs: CopperPathOverlayLeg[];
+  /** Sequential route legs (logical path / power tree), Milestone 2. */
+  routeLegs?: RouteOverlayLeg[];
   hovered: CopperPathOverlayHover | null;
   depthMode: CopperPathOverlayDepthMode;
   totalHops: number;
   renderedHops: number;
   truncated: boolean;
+}
+
+/** Warning tint wins over progress/layer tint (shortcut / capacitor). */
+export const ROUTE_OVERLAY_WARNING_COLOR = '#facc15';
+/** Estimated fallback chord tint: muted slate, sparse long-gap dashes. */
+export const ROUTE_OVERLAY_FALLBACK_COLOR = '#94a3b8';
+
+/**
+ * Build overlay data from a sequential route result. Legs keep their
+ * builder identity/order; hover keys are (legId, segmentIndex) so the
+ * existing color-range hover machinery applies unchanged. The result
+ * object itself is retained by reference — callers must keep it
+ * referentially stable across hover updates to avoid geometry rebuild.
+ */
+export function buildRouteOverlayData(
+  result: RouteOverlayResult | null | undefined,
+  hovered: CopperPathOverlayHover | null = null,
+  depthMode: CopperPathOverlayDepthMode = COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
+): CopperPathOverlayData | null {
+  if (!result || result.legs.length === 0) return null;
+  const hoverValid = hovered && result.legs.some(
+    (l) => l.legId === hovered.legId
+      && (hovered.hopIndex === null || hovered.hopIndex < l.segments.length),
+  ) ? hovered : null;
+  return {
+    legs: [],
+    routeLegs: result.legs,
+    hovered: hoverValid,
+    depthMode,
+    totalHops: result.totalHops,
+    renderedHops: result.renderedHops,
+    truncated: result.truncated,
+  };
 }
 
 /**
@@ -189,6 +227,7 @@ export function CopperPathOverlay({
     ? [...boardBounds.min, ...boardBounds.max].join(',')
     : '';
   const legs = data?.legs ?? null;
+  const routeLegs = data?.routeLegs ?? null;
   const hovered = data?.hovered ?? null;
   const depthMode = data?.depthMode ?? COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE;
 
@@ -266,7 +305,7 @@ export function CopperPathOverlay({
   useEffect(() => {
     const root = rootRef.current;
     const current = dataRef.current;
-    if (!show || !root || !current || !legs) return;
+    if (!show || !root || !current || (!legs && !routeLegs)) return;
     const mesh = buildCopperPathOverlayMesh(current, {
       boardThicknessMm: boardThicknessMm ?? 1.6,
       conductorLayers,
@@ -285,7 +324,7 @@ export function CopperPathOverlay({
       geometryVersionRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, legs, boardThicknessMm, conductorKey, viewerLayersKey]);
+  }, [show, legs, routeLegs, boardThicknessMm, conductorKey, viewerLayersKey]);
 
   // Hover: vertex-color rewrite only, no geometry rebuild.
   useEffect(() => {
@@ -293,7 +332,7 @@ export function CopperPathOverlay({
     if (applyCopperPathOverlayHover(meshRef.current, hovered)) {
       geometryVersionRef.current += 1;
     }
-  }, [show, legs, hovered]);
+  }, [show, legs, routeLegs, hovered]);
 
   // Depth mode: material flag + board-slab occluder, no path rebuild.
   useEffect(() => {
@@ -318,15 +357,15 @@ export function CopperPathOverlay({
     // boardBounds identity changes per App render; boardBoundsKey is
     // the value-stable dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, legs, depthMode, boardBoundsKey, boardThicknessMm]);
+  }, [show, legs, routeLegs, depthMode, boardBoundsKey, boardThicknessMm]);
 
   if (!show || !data) return null;
   return (
     <div
       ref={containerRef}
       data-testid="copper-path-overlay"
-      data-legs={data.legs.map((l) => l.id).join(',')}
-      data-net-names={data.legs.map((l) => l.netName).join(',')}
+      data-legs={[...data.legs.map((l) => l.id), ...(data.routeLegs ?? []).map((l) => l.legId)].join(',')}
+      data-net-names={[...data.legs.map((l) => l.netName), ...(data.routeLegs ?? []).map((l) => l.netName ?? l.refDes ?? '')].join(',')}
       data-total-hops={data.totalHops}
       data-rendered-hops={data.renderedHops}
       data-truncated={data.truncated ? 'true' : 'false'}
@@ -562,23 +601,99 @@ export function buildCopperPathOverlayMesh(
     disc(ax, ay, halfWidthMm, heightMm, c, 10);
     disc(bx, by, halfWidthMm, heightMm, c, 10);
   };
-  /** Dashed ribbon for pour hops (estimated straight-line traversal). */
+  /**
+   * Dashed ribbon. Pour hops: short regular dashes in leg/layer color.
+   * Fallback chords: sparse long-gap dashes (muted slate by caller) so
+   * estimated straight lines never read as pour traversal.
+   */
   const dashedRibbon = (
     ax: number, ay: number, bx: number, by: number,
     halfWidthMm: number, heightMm: number, c: Color,
+    pattern: 'pour' | 'fallback' = 'pour',
   ) => {
     const len = Math.hypot(bx - ax, by - ay);
     if (len < 1e-9) { disc(ax, ay, halfWidthMm, heightMm, c, 10); return; }
-    const dash = Math.max(0.35, halfWidthMm * 3);
-    const steps = Math.min(200, Math.ceil(len / dash));
-    for (let i = 0; i < steps; i += 2) {
-      const t0 = i / steps;
-      const t1 = Math.min(1, (i + 1) / steps);
+    const dashMm = pattern === 'pour' ? Math.max(0.4, halfWidthMm * 3) : 0.9;
+    const gapMm = pattern === 'pour' ? dashMm * 0.7 : 1.15;
+    const period = dashMm + gapMm;
+    const count = Math.min(240, Math.ceil(len / period));
+    for (let i = 0; i < count; i++) {
+      const d0 = i * period;
+      const d1 = Math.min(len, d0 + dashMm);
+      if (d1 <= d0) break;
       ribbon(
-        ax + (bx - ax) * t0, ay + (by - ay) * t0,
-        ax + (bx - ax) * t1, ay + (by - ay) * t1,
+        ax + ((bx - ax) * d0) / len, ay + ((by - ay) * d0) / len,
+        ax + ((bx - ax) * d1) / len, ay + ((by - ay) * d1) / len,
         halfWidthMm, heightMm, c,
       );
+    }
+  };
+  /** Directional chevron (filled triangle) at (cx,cy) pointing along
+   *  unit (ux,uy) in board XY, at a fixed height. */
+  const chevron = (
+    cx: number, cy: number, ux: number, uy: number,
+    sizeMm: number, heightMm: number, c: Color,
+  ) => {
+    const px = -uy; const py = ux;
+    tri(
+      vertex(cx + ux * sizeMm, cy + uy * sizeMm, heightMm, c),
+      vertex(cx - ux * sizeMm * 0.7 + px * sizeMm * 0.75,
+        cy - uy * sizeMm * 0.7 + py * sizeMm * 0.75, heightMm, c),
+      vertex(cx - ux * sizeMm * 0.7 - px * sizeMm * 0.75,
+        cy - uy * sizeMm * 0.7 - py * sizeMm * 0.75, heightMm, c),
+    );
+  };
+  /** Chevrons along a straight segment: one at midpoint for >2.5mm,
+   *  then roughly every 9mm, so direction reads without hovering. */
+  const segmentChevrons = (
+    ax: number, ay: number, bx: number, by: number,
+    halfWidthMm: number, heightMm: number, c: Color,
+  ) => {
+    const dx = bx - ax; const dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 2.5) return;
+    const ux = dx / len; const uy = dy / len;
+    const count = Math.max(1, Math.floor(len / 9));
+    const size = Math.max(0.32, halfWidthMm * 2.2);
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      chevron(ax + dx * t, ay + dy * t, ux, uy, size, heightMm, c);
+    }
+  };
+  /**
+   * Component-internal hop: dashed arch from entry pin to exit pin,
+   * lifted toward the component body side (+Y TOP, -Y BOTTOM) by body
+   * height when known (modest fixed lift otherwise), with a marker
+   * ring at the apex and a direction chevron. Logical assumption,
+   * never drawn as flat copper.
+   */
+  const componentArch = (
+    ax: number, ay: number, bx: number, by: number,
+    baseHeightMm: number, sideSign: 1 | -1, bodyHeightMm: number | null,
+    halfWidthMm: number, c: Color,
+  ) => {
+    const liftMm = bodyHeightMm !== null && bodyHeightMm > 0
+      ? Math.min(6, Math.max(0.5, bodyHeightMm))
+      : 0.9;
+    const steps = 18;
+    const pt = (t: number) => ({
+      x: ax + (bx - ax) * t,
+      y: ay + (by - ay) * t,
+      h: baseHeightMm + sideSign * (0.12 + Math.sin(Math.PI * t) * liftMm),
+    });
+    for (let i = 0; i < steps; i += 2) {
+      const a = pt(i / steps);
+      const b = pt(Math.min(1, (i + 1) / steps));
+      // Ribbon in XY at mean height; short dashes approximate the arc.
+      ribbon(a.x, a.y, b.x, b.y, halfWidthMm, (a.h + b.h) / 2, c);
+    }
+    const apex = pt(0.5);
+    ring(apex.x, apex.y, Math.max(0.3, halfWidthMm * 2.4), apex.h, c);
+    const dx = bx - ax; const dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-9) {
+      chevron(apex.x, apex.y, dx / len, dy / len,
+        Math.max(0.3, halfWidthMm * 2), apex.h, c);
     }
   };
   /** Via barrel: cross planes + discs at both span layers. */
@@ -663,6 +778,86 @@ export function buildCopperPathOverlayMesh(
       recordRange(leg.id, -1, rangeStart, c);
     }
   });
+
+  // Sequential route legs (logical path / power tree): progress tint
+  // cyan -> amber by leg order, warning tint overrides it, parallel
+  // legs separate in Z only (exact XY registration preserved).
+  const routeLegs = data.routeLegs ?? [];
+  const progressColor = (legIdx: number): Color => {
+    const t = routeLegs.length <= 1 ? 0 : legIdx / (routeLegs.length - 1);
+    return new Color('#22d3ee').lerp(new Color('#fb923c'), t);
+  };
+  routeLegs.forEach((leg, legIdx) => {
+    leg.segments.forEach((seg) => {
+      const rangeStart = positions.length / 3;
+      const warning = seg.tintOverride === 'warning' || leg.tintOverride === 'warning';
+      const color = warning
+        ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
+        : seg.kind === 'fallback-chord'
+          ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
+          : progressColor(legIdx);
+      const from = seg.from ?? seg.points[0] ?? null;
+      const to = seg.to ?? seg.points[seg.points.length - 1] ?? null;
+      if (from && to) {
+        const halfWidth = Math.max((seg.widthMm || 0) * 1.7, 0.16) / 2;
+        const baseH = layerYMm(seg.layerName ?? undefined);
+        const sign = baseH >= 0 ? 1 : -1;
+        // Z-only parallel separation + small lift off the copper.
+        const heightMm = baseH + sign * (0.06 + Math.abs(seg.zOffsetMm));
+        if (seg.kind === 'via') {
+          if (layerVisible(seg.layerName ?? undefined)
+            || layerVisible(seg.toLayerName ?? undefined)) {
+            const yA = layerYMm(seg.layerName ?? undefined);
+            const yB = layerYMm(seg.toLayerName ?? seg.layerName ?? undefined);
+            barrel(from.x, from.y,
+              Math.max(yA, yB) + 0.06 + Math.abs(seg.zOffsetMm),
+              Math.min(yA, yB) - 0.06 - Math.abs(seg.zOffsetMm),
+              Math.max(halfWidth, 0.14), color);
+          }
+        } else if (seg.kind === 'component-hop') {
+          const side = (leg.side ?? '').toUpperCase();
+          const sideSign: 1 | -1 = side === 'BOTTOM' || side === 'BOT' ? -1 : 1;
+          const archBase = sideSign > 0 ? halfMm : -halfMm;
+          componentArch(from.x, from.y, to.x, to.y, archBase, sideSign,
+            leg.bodyHeightMm, Math.max(halfWidth, 0.09), color);
+        } else if (!layerVisible(seg.layerName ?? undefined)) {
+          // Hidden layer: no geometry for this segment.
+        } else if (seg.kind === 'pour') {
+          dashedRibbon(from.x, from.y, to.x, to.y, halfWidth, heightMm, color, 'pour');
+          segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+        } else if (seg.kind === 'fallback-chord') {
+          dashedRibbon(from.x, from.y, to.x, to.y,
+            Math.max(halfWidth, 0.08), heightMm, color, 'fallback');
+          segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+        } else {
+          ribbon(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+          segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+        }
+      }
+      recordRange(leg.legId, seg.segmentIndex, rangeStart, color);
+    });
+  });
+  // Route endpoint rings (first segment start, last segment end).
+  if (routeLegs.length > 0) {
+    const firstLeg = routeLegs[0];
+    const lastLeg = routeLegs[routeLegs.length - 1];
+    const firstSeg = firstLeg.segments[0];
+    const lastSeg = lastLeg.segments[lastLeg.segments.length - 1];
+    if (firstSeg?.from) {
+      const rangeStart = positions.length / 3;
+      const c = progressColor(0);
+      const h = layerYMm(firstSeg.layerName ?? undefined);
+      ring(firstSeg.from.x, firstSeg.from.y, 0.42, h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(firstSeg.zOffsetMm)), c);
+      recordRange(firstLeg.legId, -1, rangeStart, c);
+    }
+    if (lastSeg?.to) {
+      const rangeStart = positions.length / 3;
+      const c = progressColor(routeLegs.length - 1);
+      const h = layerYMm(lastSeg.toLayerName ?? lastSeg.layerName ?? undefined);
+      ring(lastSeg.to.x, lastSeg.to.y, 0.42, h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(lastSeg.zOffsetMm)), c);
+      recordRange(lastLeg.legId, -1, rangeStart, c);
+    }
+  }
 
   if (indices.length === 0) return null;
   const geometry = new BufferGeometry();

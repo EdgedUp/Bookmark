@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Color as ThreeColor } from 'three';
 import {
   applyCopperPathOverlayDepthMode,
   applyCopperPathOverlayHover,
@@ -7,8 +8,14 @@ import {
   buildCopperPathOverlayMesh,
   copperPathLayerColor,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
+  buildRouteOverlayData,
+  ROUTE_OVERLAY_FALLBACK_COLOR,
+  ROUTE_OVERLAY_WARNING_COLOR,
 } from '../plugins/signals/CopperPathOverlay';
 import type { CopperPathHop, PinToPinMetrics } from '../plugins/signals/copperPathGraph';
+import type {
+  RouteOverlayLeg, RouteOverlayResult, RouteOverlaySegment,
+} from '../plugins/connectivity/routeOverlayBuilder';
 
 function hop(partial: Partial<CopperPathHop>): CopperPathHop {
   return {
@@ -246,5 +253,136 @@ describe('buildCopperPathOverlayMesh', () => {
       viewerLayers: [{ id: 'f.cu', name: 'F.Cu', visible: false }],
     });
     expect(mesh).toBeNull();
+  });
+});
+
+
+function seg(partial: Partial<RouteOverlaySegment>): RouteOverlaySegment {
+  return {
+    kind: 'trace', segmentIndex: 0, stepIndex: 0, netName: 'N',
+    fromPin: 'U1.1', toPin: 'J1.1', refDes: null,
+    from: { x: 0, y: 0 }, to: { x: 10, y: 0 },
+    points: [{ x: 0, y: 0 }, { x: 10, y: 0 }],
+    layerName: 'F.Cu', toLayerName: null, estimated: false, dashed: false,
+    warnings: [], tintOverride: null, zOffsetMm: 0, sourceHopKind: 'trace',
+    lengthMm: 10, widthMm: 0.25, viaPour: false, ...partial,
+  };
+}
+function leg(partial: Partial<RouteOverlayLeg>): RouteOverlayLeg {
+  return {
+    legId: 'route:0', legIndex: 0, kind: 'net', stepIndex: 0,
+    netName: 'N', netId: 'n1', refDes: null, componentId: null,
+    fromPin: 'U1.1', toPin: 'J1.1', side: null, bodyHeightMm: null,
+    depth: null, parallelIndex: 0, zOffsetMm: 0, estimated: false,
+    warnings: [], tintOverride: null, segments: [seg({})], ...partial,
+  };
+}
+function result(legs: RouteOverlayLeg[]): RouteOverlayResult {
+  const hops = legs.reduce((a, l) => a + l.segments.length, 0);
+  return { legs, totalHops: hops, renderedHops: hops, truncated: false, stamp: null };
+}
+function yRange(mesh: import('three').Mesh): [number, number] {
+  const pos = mesh.geometry.getAttribute('position');
+  let mn = Infinity; let mx = -Infinity;
+  for (let i = 0; i < pos.count; i++) { mn = Math.min(mn, pos.getY(i)); mx = Math.max(mx, pos.getY(i)); }
+  return [mn, mx];
+}
+
+describe('route overlay mesh (Milestone 2)', () => {
+  it('component arch lifts toward body side: TOP above, BOTTOM below', () => {
+    const mk = (side: string) => buildCopperPathOverlayMesh(
+      buildRouteOverlayData(result([leg({
+        kind: 'component-hop', refDes: 'F1', side, bodyHeightMm: 1.2,
+        segments: [seg({ kind: 'component-hop', refDes: 'F1' })],
+      })]))!, opts)!;
+    const top = mk('TOP'); const bot = mk('BOTTOM');
+    expect(yRange(top)[1]).toBeGreaterThan(0.0016); // above top face + body
+    expect(yRange(bot)[0]).toBeLessThan(-0.0016);
+    top.geometry.dispose(); bot.geometry.dispose();
+  });
+
+  it('pour dashes denser than fallback sparse dashes; fallback slate', () => {
+    const pour = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ segments: [seg({ kind: 'pour', viaPour: true })] }),
+    ]))!, opts)!;
+    const fb = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ segments: [seg({ kind: 'fallback-chord', estimated: true, dashed: true })] }),
+    ]))!, opts)!;
+    expect(pour.geometry.getAttribute('position').count)
+      .toBeGreaterThan(fb.geometry.getAttribute('position').count);
+    const col = fb.geometry.getAttribute('color');
+    const slate = new ThreeColor(ROUTE_OVERLAY_FALLBACK_COLOR);
+    let found = false;
+    for (let i = 0; i < col.count; i++) {
+      if (Math.abs(col.getX(i) - slate.r) < 0.01) found = true;
+    }
+    expect(found).toBe(true);
+    pour.geometry.dispose(); fb.geometry.dispose();
+  });
+
+  it('warning tint overrides progress tint; chevrons add geometry on long trace', () => {
+    const warn = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ tintOverride: 'warning', segments: [seg({ tintOverride: 'warning' })] }),
+    ]))!, opts)!;
+    const col = warn.geometry.getAttribute('color');
+    const wc = new ThreeColor(ROUTE_OVERLAY_WARNING_COLOR);
+    let found = false;
+    for (let i = 0; i < col.count; i++) {
+      if (Math.abs(col.getX(i) - wc.r) < 0.01 && Math.abs(col.getY(i) - wc.g) < 0.01) found = true;
+    }
+    expect(found).toBe(true);
+    const short = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ segments: [seg({ to: { x: 1, y: 0 }, lengthMm: 1 })] }),
+    ]))!, opts)!;
+    const long = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ segments: [seg({})] }),
+    ]))!, opts)!;
+    // Long trace carries chevron triangles beyond ribbon+discs+rings delta.
+    expect(long.geometry.getAttribute('position').count)
+      .toBeGreaterThan(short.geometry.getAttribute('position').count);
+    warn.geometry.dispose(); short.geometry.dispose(); long.geometry.dispose();
+  });
+
+  it('parallel legs offset in Z only, XY identical', () => {
+    const a = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ legId: 'a', parallelIndex: 0, zOffsetMm: 0 }),
+    ]))!, opts)!;
+    const b = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'b', parallelIndex: 2, zOffsetMm: 0.03,
+        segments: [seg({ zOffsetMm: 0.03 })],
+      }),
+    ]))!, opts)!;
+    const pa = a.geometry.getAttribute('position');
+    const pb = b.geometry.getAttribute('position');
+    expect(pb.count).toBe(pa.count);
+    for (let i = 0; i < pa.count; i++) {
+      expect(pb.getX(i)).toBeCloseTo(pa.getX(i), 9);
+      expect(pb.getZ(i)).toBeCloseTo(pa.getZ(i), 9);
+      expect(pb.getY(i) - pa.getY(i)).toBeCloseTo(0.00003, 9);
+    }
+    a.geometry.dispose(); b.geometry.dispose();
+  });
+
+  it('route hover is color-only, geometry identity preserved', () => {
+    const data = buildRouteOverlayData(result([
+      leg({ legId: 'a' }),
+      leg({ legId: 'b', legIndex: 1, segments: [seg({ from: { x: 10, y: 0 }, to: { x: 20, y: 0 } })] }),
+    ]))!;
+    const mesh = buildCopperPathOverlayMesh(data, opts)!;
+    const geometry = mesh.geometry;
+    const posBefore = Array.from(geometry.getAttribute('position').array as Float32Array);
+    expect(applyCopperPathOverlayHover(mesh, { legId: 'a', hopIndex: 0 })).toBe(true);
+    expect(mesh.geometry).toBe(geometry);
+    expect(Array.from(geometry.getAttribute('position').array as Float32Array)).toEqual(posBefore);
+    mesh.geometry.dispose();
+  });
+
+  it('buildRouteOverlayData validates hover and empty result', () => {
+    expect(buildRouteOverlayData(null)).toBeNull();
+    expect(buildRouteOverlayData(result([]))).toBeNull();
+    expect(buildRouteOverlayData(result([leg({})]), { legId: 'x', hopIndex: 0 })!.hovered).toBeNull();
+    expect(buildRouteOverlayData(result([leg({})]), { legId: 'route:0', hopIndex: 0 })!.hovered)
+      .toEqual({ legId: 'route:0', hopIndex: 0 });
   });
 });
