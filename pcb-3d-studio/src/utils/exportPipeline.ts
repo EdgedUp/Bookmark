@@ -204,6 +204,16 @@ function stricterClassification(global: string, local?: string): string {
   return g;
 }
 
+/** Typed cross-board abort: the only mergePolicy failure copyToClipboard
+ *  maps to a structured 'cross-board' result. Any other error (a broken
+ *  context provider, a bug) rethrows instead of being mislabeled. */
+export class CrossBoardExportError extends Error {
+  constructor(message = 'Export aborted: board changed while export was in progress.') {
+    super(message);
+    this.name = 'CrossBoardExportError';
+  }
+}
+
 function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
   const active = getActiveExportContext();
   // Async export started on another board must not download under the
@@ -215,7 +225,7 @@ function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardI
     const captured = opts.sourceSha256 || null;
     const current = active.boardIdentity.sourceSha256 || null;
     if (captured !== current) {
-      throw new Error('Export aborted: board changed while export was in progress.');
+      throw new CrossBoardExportError();
     }
   }
   const mergedTokens = [
@@ -359,11 +369,10 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
   try {
     ctx = mergePolicy(opts);
   } catch (err) {
-    return {
-      ok: false,
-      reason: 'cross-board',
-      message: err instanceof Error ? err.message : 'Copy aborted: board changed.',
-    };
+    if (err instanceof CrossBoardExportError) {
+      return { ok: false, reason: 'cross-board', message: err.message };
+    }
+    throw err;
   }
   let toCopy = text;
   if (ctx.policy.redacted) {

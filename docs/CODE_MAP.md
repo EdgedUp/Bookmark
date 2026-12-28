@@ -429,17 +429,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/boardParseHandler.ts (288 lines)
-- L167:handleBoardParseRequest
+### pcb-3d-studio/src/core/boardParseHandler.ts (289 lines)
+- L168:handleBoardParseRequest
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (1075 lines)
-- L179:detectVendorProfile, L372:CONFORMANCE_RAW_STREAM_MAX_CHARS, L374:analyzeIpc2581Conformance, L1068:applyConformanceRepairs
+### pcb-3d-studio/src/core/conformance.ts (1087 lines)
+- L179:detectVendorProfile, L375:CONFORMANCE_RAW_STREAM_MAX_CHARS, L377:analyzeIpc2581Conformance, L1080:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
-### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
-- L23:REPAIR_TRANSFORMS, L158:hashConformanceText, L169:redactSnippet, L177:redactDetail
+### pcb-3d-studio/src/core/conformanceTypes.ts (187 lines)
+- L23:REPAIR_TRANSFORMS, L163:hashConformanceText, L174:redactSnippet, L182:redactDetail
 ### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
 - L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
@@ -448,8 +448,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (709 lines)
-- L143:transformDrillPadsToHoles, L522:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
+- L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (2353 lines)
 - L587:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (262 lines)
@@ -460,8 +460,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L83:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcStepSelection.ts (102 lines)
 - L43:selectPrimaryStepIndex, L80:reachableStepIndices
-### pcb-3d-studio/src/core/ipcUnits.ts (81 lines)
-- L21:parseIpcUnit, L44:unitFactorMm, L49:unitToMm, L54:mmToUnit, L60:parseIpcNumber, L77:isRecognizedIpcUnit
+### pcb-3d-studio/src/core/ipcUnits.ts (89 lines)
+- L56:parseIpcUnit, L61:unitFactorMm, L66:unitToMm, L71:mmToUnit, L77:parseIpcNumber, L86:isRecognizedIpcUnit
 ### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L125:isOffsetIgnored, L143:findTagEnd, L163:scanXmlAttrs
 - L187:parseXmlAttrs, L198:parseXmlAttrsMap, L213:forEachXmlTag, L293:extractTagBlocks, L351:createXmlTokenStream, L360:isXmlTokenStream, L372:tokenStreamTagBlocks
@@ -483,7 +483,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (872 lines)
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (873 lines)
 - L90:warmBoardAnalyses, L146:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
@@ -599,8 +599,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1026:getVaultStorageEstimate, L1066:estimateVaultBundleSize, L1114:validateVaultBundle, L1262:serializeVaultBundle, L1275:serializeSelectedVaultBundle
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1817 lines)
-- L317:parseMilPartNumber, L1182:parsePackageName, L1466:resolvePackageSpec, L1778:packageSpecKey, L1813:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1832 lines)
+- L317:parseMilPartNumber, L1197:parsePackageName, L1481:resolvePackageSpec, L1793:packageSpecKey, L1828:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (122 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1273 lines)
@@ -735,12 +735,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/conversionTolerance.ts (66 lines)
 - L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L54:estimateFeatureCount
-### pcb-3d-studio/src/utils/exportGateway.ts (348 lines)
-- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L153:sanitizeExportStem
-- L202:scrubExportTokens, L243:prepareTextExport, L311:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (405 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L267:downloadDataUrl, L289:downloadBlobFile
-- L314:downloadTextFile, L351:copyResultToast, L357:copyToClipboard
+### pcb-3d-studio/src/utils/exportGateway.ts (431 lines)
+- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L177:scanExportForLeaks, L205:sanitizeExportStem
+- L286:scrubExportTokens, L320:prepareTextExport, L394:prepareBinaryExport
+### pcb-3d-studio/src/utils/exportPipeline.ts (414 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L210:CrossBoardExportError, L277:downloadDataUrl
+- L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
@@ -967,17 +967,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
-### pcb-3d-studio/src/__tests__/auditHardening.test.ts (271 lines, 10 cases)
-- L20: audit hardening — redaction, store undo, signals, routing, corpus
-- L21: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…
-- L96: stores redaction policy and clears session-scoped BOM/annotation undo on boar…
-- L113: labels signal CSV export headers as upper bounds and includes source
-- L145: routes through-board rework legs independently on their own board sides
-- L173: preserves self-consistent >25mm thick stackup without crushing to 1.6mm
-- L201: isolates same-name boards strictly by SHA-256 across namespaces
-- L220: routes every navigator.clipboard.writeText call solely through exportPipeline…
-- L244: scrubber manifest + separator variants
-- L245: separator variants scrub; classification token does not leak via manifest
+### pcb-3d-studio/src/__tests__/auditHardening.test.ts (392 lines, 14 cases)
+- L21: audit hardening — redaction, store undo, signals, routing, corpus
+- L22: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…
+- L97: stores redaction policy and clears session-scoped BOM/annotation undo on boar…
+- L114: labels signal CSV export headers as upper bounds and includes source
+- L146: routes through-board rework legs independently on their own board sides
+- L174: preserves self-consistent >25mm thick stackup without crushing to 1.6mm
+- L202: isolates same-name boards strictly by SHA-256 across namespaces
+- L221: routes every navigator.clipboard.writeText call solely through exportPipeline…
+- L245: scrubber manifest + separator variants
+- L246: separator variants scrub; classification token does not leak via manifest
+- L272: percent separator spellings scrub case-insensitively (%5F/%2D)
+- L290: separator runs are bounded to four; longer runs fail closed in scan
+- L307: short tokens (<6) scrub/scan only as whole words
+- L346: manifest boilerplate keys do not false-positive the final scan
 ### pcb-3d-studio/src/__tests__/batch1BoardIdentity.test.ts (236 lines, 9 cases)
 - L57: Batch 1 — Board identity live in viewerStore
 - L58: validates branded BoardKey strictly as 64-hex SHA-256 only
@@ -1015,7 +1019,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58: stale generation prevents detached conformance from populating the cache
 - L84: stale generation prevents awaited connectivity warm from populating caches
 - L113: detached conformance failure is swallowed, cached graph still resolves
-### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (246 lines, 7 cases)
+### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (287 lines, 8 cases)
 - L34: handleBoardParseRequest worker protocol
 - L35: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
 - L54: handles parseIpc, analyzeConformance, buildConnectivity, buildDiagnostics, an…
@@ -1023,6 +1027,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L178: analysisCache LRU behavior
 - L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
 - L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
+- L245: prepare carries drillPrimitiveRefsUnresolved into prepared conformance
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -1053,7 +1058,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
-### pcb-3d-studio/src/__tests__/conformance.test.ts (767 lines, 53 cases)
+### pcb-3d-studio/src/__tests__/conformance.test.ts (847 lines, 55 cases)
 - L71: IPC-2581 conformance center
 - L72: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
 - L85: applies only selected repair transforms and preserves original
@@ -1068,28 +1073,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L174: flags non-finite/negative dimensions and sequence gaps/dupes
 - L188: checks function-mode completeness with the real FunctionMode element
 - L202: ignores fake CadHeader/FunctionMode in comments/CDATA, handles quoted >
-- L222: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
-- L232: checks XML declaration/encoding and minified lines
-- L244: flags missing/nonpositive overall thickness
-- L250: repair planning, presets, filters
-- L251: orders transforms canonically and detects dependency conflicts
-- L262: presets: safe excludes review-safety stackup, all includes it, none is empty
-- L278: filters by severity, category, query, and repairable
-- L293: repair preview: diff, idempotence, hashes, audit, filenames
-- L294: reports before/after diff counts and resolved codes
-- L307: safe repairs are idempotent: re-applying the selection is a no-op
-- L319: detects and warns when a repair is not idempotent
-- L332: hashes raw vs repaired and audits selected/unselected
-- L359: builds dated, sanitized export filenames
-- L367: prepared inputs produce identical diagnostics without duplicate scans
-- L385: detectVendorProfile token-stream migration (step 7c)
-- L401: groups evidence by tag type (legacy collect order), not document order
-- L420: History and HistoryRecord are distinct sources; keys keep legacy order
-- L434: cap of 8 is checked per tag: later buckets are cut off once reached
-- L443: one tag may push past the cap (all its keys are collected)
-- L450: delta (stream only): fake source tags in comments/CDATA/PIs do not match
-- L478: header-comment detection is unchanged
-- (+18 more)
+- L222: no-stream large document: header tags still comment/CDATA/quoted-> safe
+- L248: surfaces unresolved drill primitive refs once, prepared or direct
+- L301: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
+- L311: checks XML declaration/encoding and minified lines
+- L323: flags missing/nonpositive overall thickness
+- L329: repair planning, presets, filters
+- L330: orders transforms canonically and detects dependency conflicts
+- L341: presets: safe excludes review-safety stackup, all includes it, none is empty
+- L357: filters by severity, category, query, and repairable
+- L372: repair preview: diff, idempotence, hashes, audit, filenames
+- L373: reports before/after diff counts and resolved codes
+- L386: safe repairs are idempotent: re-applying the selection is a no-op
+- L398: detects and warns when a repair is not idempotent
+- L411: hashes raw vs repaired and audits selected/unselected
+- L438: builds dated, sanitized export filenames
+- L446: prepared inputs produce identical diagnostics without duplicate scans
+- L465: detectVendorProfile token-stream migration (step 7c)
+- L481: groups evidence by tag type (legacy collect order), not document order
+- L500: History and HistoryRecord are distinct sources; keys keep legacy order
+- L514: cap of 8 is checked per tag: later buckets are cut off once reached
+- L523: one tag may push past the cap (all its keys are collected)
+- (+20 more)
 ### pcb-3d-studio/src/__tests__/connectivity.test.ts (1623 lines, 99 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
@@ -1185,20 +1190,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
 - L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
 - L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
-### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (269 lines, 13 cases)
-- L14: exportPipeline
-- L15: converts glTF metres into board mm coordinates with Y-flip and formats strings
-- L31: builds ECAD centroid CSV with mm and mil columns
-- L78: builds netlist JSON and CSV with pin membership
-- L104: sanitizes filenames cleanly
-- L114: copy redaction is monotonic: local off cannot disable global on; local on scr…
-- L135: classification is monotonic: stricter local wins, local cannot lower global
-- L155: copy policy block returns structured policy reason, not clipboard failure
-- L169: unknown classification fails closed and is preserved over ITAR/Internal floor
-- L186: whitespace-only classification is ignored, never erases the real marking
-- L207: two different unknown markings are both preserved, not downgraded
-- L228: copy policy message does not embed forbidden tokens
-- L246: cross-board guard fail-closes null/mismatch with structured copy result
+### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (298 lines, 14 cases)
+- L16: exportPipeline
+- L17: converts glTF metres into board mm coordinates with Y-flip and formats strings
+- L33: builds ECAD centroid CSV with mm and mil columns
+- L80: builds netlist JSON and CSV with pin membership
+- L106: sanitizes filenames cleanly
+- L116: copy redaction is monotonic: local off cannot disable global on; local on scr…
+- L137: classification is monotonic: stricter local wins, local cannot lower global
+- L157: copy policy block returns structured policy reason, not clipboard failure
+- L171: unknown classification fails closed and is preserved over ITAR/Internal floor
+- L188: whitespace-only classification is ignored, never erases the real marking
+- L209: two different unknown markings are both preserved, not downgraded
+- L230: copy policy message does not embed forbidden tokens
+- L248: cross-board guard fail-closes null/mismatch with structured copy result
+- L271: cross-board abort is typed; unrelated mergePolicy errors rethrow
 ### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (179 lines, 11 cases)
 - L13: footprint signatures
 - L14: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
@@ -1241,7 +1247,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (387 lines, 25 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (433 lines, 27 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -1266,7 +1272,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L308: same id in DictionaryStandard and DictionaryUser resolves strictly by ref kind
 - L328: unresolved ref never falls back across namespaces or to inline shape
 - L345: nested, mismatched, and self-closing dictionaries preserve outer unit
-- L372: quoted > in shape/ref attributes does not truncate tags; comment shapes ignor…
+- L372: mismatched dictionary close does not splice the inner dictionary
+- L395: mismatched entry close does not splice the inner entry
+- L418: quoted > in shape/ref attributes does not truncate tags; comment shapes ignor…
 ### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (269 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
@@ -1365,6 +1373,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L586: does not copper-crush partial heavy entries that fall short of overall
 - L597: does not crush very heavy copper when the scaled total misses overall
 - (+7 more)
+### pcb-3d-studio/src/__tests__/ipcUnits.test.ts (71 lines, 4 cases)
+- L32: ipcUnits single normalized lookup
+- L33: parses and recognizes every spelling
+- L48: keeps the fallback distinct from recognized spellings
+- L62: does not recognize near-miss spellings
 ### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (449 lines, 19 cases)
 - L96: XmlTokenStream (step 7a shared tokenization)
 - L97: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml
@@ -1451,7 +1464,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (529 lines, 28 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (569 lines, 31 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L40: decodes the older combined chip body grammar
@@ -1478,8 +1491,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L451: detects 311P18 / STHMS2 radial epoxy-bead thermistors and builds bead + tip +…
 - L494: grammar gaps (P1-18)
 - L495: SOIC8_W, SOP8_150MIL, QFN32_5X5, MELF0207, OSC_7050, LGA1700
-- L516: SO token boundary
-- L517: SOT-23/SolderJumper/SON are not SOIC; SO/SOP/SOIC still are
+- L516: DIP mil tokens
+- L517: DIP8_100MIL is pitch 2.54 with 7.62 body; 300MIL is row spacing
+- L540: the 100MIL pitch exception is DIP-only and exact-100 only
+- L556: SO token boundary
+- L557: SOT-23/SolderJumper/SON are not SOIC; SO/SOP/SOIC still are
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain

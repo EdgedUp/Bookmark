@@ -14,6 +14,7 @@ import {
   deriveBoardForbiddenTokens,
   prepareBinaryExport,
   prepareTextExport,
+  scanExportForLeaks,
   scrubExportTokens,
 } from '../utils/exportGateway';
 
@@ -266,5 +267,125 @@ describe('scrubber manifest + separator variants', () => {
     );
     expect(json.ok).toBe(true);
     if (json.ok) expect(json.content).not.toMatch(/SECRET/i);
+  });
+
+  it('percent separator spellings scrub case-insensitively (%5F/%2D)', async () => {
+    const { scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET_BOARD'] };
+    for (const spelling of [
+      'SECRET%5FBOARD', 'SECRET%5fBOARD', 'SECRET%2DBOARD', 'SECRET%2dBOARD',
+      'SECRET%20BOARD', 'SECRET&#95;BOARD', 'SECRET&#x5F;BOARD',
+    ]) {
+      const scrubbed = scrubExportTokens(`a ${spelling} b`, policy);
+      expect(scrubbed.text, spelling).not.toMatch(/SECRET/i);
+      expect(scrubbed.replacements, spelling).toBe(1);
+    }
+    // Separator-free token matches the percent-separated spelling too.
+    const joined = scrubExportTokens('a SECRET%5FBOARD b', {
+      redacted: true, classification: 'Internal', forbiddenTokens: ['SECRETBOARD'],
+    });
+    expect(joined.text).not.toMatch(/SECRET/i);
+  });
+
+  it('separator runs are bounded to four; longer runs fail closed in scan', async () => {
+    const { prepareTextExport, scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET_BOARD'] };
+    // Four separators still scrub.
+    expect(scrubExportTokens('a SECRET____BOARD b', policy).text).not.toMatch(/SECRET/i);
+    // Five separators exceed the bounded {0,4} run: the scrubber leaves
+    // it, and the scanner's squashed comparison blocks the export.
+    const five = 'a SECRET_____BOARD b';
+    expect(scrubExportTokens(five, policy).text).toContain('SECRET_____BOARD');
+    expect(scanExportForLeaks(five, policy).clean).toBe(false);
+    const out = prepareTextExport(
+      { format: 'md', label: 'x', policy, boardIdentity: { boardName: 'B', sourceSha256: null } },
+      five,
+    );
+    expect(out.ok).toBe(false);
+  });
+
+  it('short tokens (<6) scrub/scan only as whole words', async () => {
+    const { prepareTextExport, scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = {
+      redacted: true,
+      classification: 'Internal',
+      forbiddenTokens: ['hash', 'U99', 'GND', 'ABC12'],
+    };
+    // Inside JSON keys, identifiers, and base64-like substrings: clean,
+    // unscrubbed, and exportable.
+    const embedded = '{"hashValue":"xABC12y","note":"GNDPLANE U990 hashish"}';
+    const scrubbedEmbedded = scrubExportTokens(embedded, policy);
+    expect(scrubbedEmbedded.text).toBe(embedded);
+    expect(scrubbedEmbedded.replacements).toBe(0);
+    expect(scanExportForLeaks(embedded, policy)).toEqual({ clean: true, hits: [] });
+    const out = prepareTextExport(
+      { format: 'json', label: 'x', policy, boardIdentity: { boardName: 'B', sourceSha256: null } },
+      embedded,
+    );
+    expect(out.ok).toBe(true);
+
+    // Exact words still scrub and still scan as leaks.
+    const exact = 'hash U99.1 GND ABC12';
+    const scrubbedExact = scrubExportTokens(exact, policy);
+    expect(scrubbedExact.text).not.toMatch(/hash|U99|GND|ABC12/i);
+    expect(scrubbedExact.replacements).toBe(4);
+    expect(scanExportForLeaks(exact, policy).hits).toEqual(
+      expect.arrayContaining(['hash', 'U99', 'GND', 'ABC12']),
+    );
+    // Separator variant of a short token is still an exact-word hit.
+    expect(scrubExportTokens('a H-A-S-H b', policy).text).not.toMatch(/H-A-S-H/i);
+    expect(scanExportForLeaks('a H-A-S-H b', policy).hits).toContain('hash');
+    expect(scanExportForLeaks('a hash%56alue b', policy).clean).toBe(true);
+
+    // Six chars is not short: substring scrub/scan still applies.
+    const six = { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET'] };
+    expect(scrubExportTokens('SECRETARY', six).text).not.toMatch(/SECRET/i);
+    expect(scanExportForLeaks('SECRETARY', six).clean).toBe(false);
+  });
+
+  it('manifest boilerplate keys do not false-positive the final scan', async () => {
+    const { prepareTextExport } = await import('../utils/exportGateway');
+    // Board tokens equal to manifest key names: clean content exports
+    // in both summary-manifest and JSON-manifest formats.
+    const policy = {
+      redacted: true,
+      classification: 'Internal',
+      forbiddenTokens: ['classification', 'hash'],
+    };
+    for (const [format, content] of [
+      ['md', 'hello'],
+      ['csv', 'a,b'],
+      ['json', JSON.stringify({ note: 'hello' })],
+    ] as const) {
+      const out = prepareTextExport(
+        { format, label: 'x', policy, boardIdentity: { boardName: 'B', sourceSha256: null } },
+        content,
+      );
+      expect(out.ok, format).toBe(true);
+      if (out.ok) {
+        expect(out.content).toContain('classification');
+        // Summary manifest carries a literal "hash" key; the JSON
+        // manifest spells it contentHashFnv1a.
+        expect(out.content).toContain(format === 'json' ? 'contentHashFnv1a' : '"hash"');
+      }
+    }
+    // A classification that is itself a forbidden token is scrubbed in
+    // the manifest value, so the values scan stays clean.
+    for (const token of ['classification', 'hash']) {
+      const out = prepareTextExport(
+        {
+          format: 'md',
+          label: 'x',
+          policy: { redacted: true, classification: token, forbiddenTokens: [token] },
+          boardIdentity: { boardName: 'B', sourceSha256: null },
+        },
+        'hello',
+      );
+      expect(out.ok, token).toBe(true);
+      if (out.ok) {
+        expect(out.manifest.classification).toBe('TOK-001');
+        expect(out.content).not.toContain(`"classification":"${token}"`);
+      }
+    }
   });
 });

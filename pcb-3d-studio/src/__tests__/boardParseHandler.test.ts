@@ -242,4 +242,45 @@ describe('analysisCache LRU behavior', () => {
     clearAnalysisCache();
   });
 
+  it('prepare carries drillPrimitiveRefsUnresolved into prepared conformance', () => {
+    const xml =
+      '<IPC-2581 revision="C"><Content><FunctionMode mode="FULL"/></Content>' +
+      '<Ecad><CadHeader units="MM"/><CadData>' +
+      '<Layer name="d" layerFunction="DRILL"/>' +
+      '<Step name="B"><LayerFeature layerRef="d"><Set net="GND">' +
+      '<Pad><Location x="1" y="1"/><StandardPrimitiveRef id="missing"/></Pad>' +
+      '</Set></LayerFeature></Step></CadData></Ecad></IPC-2581>';
+    const prepOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 30, type: 'prepare', xmlText: xml, autoRepairStackup: true },
+      (m) => prepOut.push(m),
+    );
+    const prep = prepOut[prepOut.length - 1];
+    expect(prep.type).toBe('prepare');
+    if (prep.type !== 'prepare') return;
+    expect(prep.compatibility.drillPrimitiveRefsUnresolved).toBe(1);
+
+    const reusedOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      {
+        id: 31,
+        type: 'analyzeConformance',
+        xmlText: xml,
+        prepared: { compatibility: prep.compatibility, stackup: prep.stackupSanitization },
+      },
+      (m) => reusedOut.push(m),
+    );
+    const reused = reusedOut[1];
+    expect(reused.type).toBe('analyzeConformance');
+    if (reused.type !== 'analyzeConformance') return;
+    expect(reused.report.compatibility.drillPrimitiveRefsUnresolved).toBe(1);
+    expect(reused.report.findings.filter(
+      (f) => f.code === 'unresolved-drill-primitive-refs',
+    )).toHaveLength(1);
+    // Prepared and direct analysis agree on the surfaced count.
+    const direct = analyzeIpc2581Conformance(xml);
+    expect({ ...reused.report, generatedAt: '' })
+      .toEqual({ ...direct, generatedAt: '' });
+  });
+
 });

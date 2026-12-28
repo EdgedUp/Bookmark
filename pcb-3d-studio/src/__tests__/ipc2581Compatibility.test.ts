@@ -369,6 +369,52 @@ describe('drill primitive namespaces + dictionary stack + scanner shapes', () =>
     expect(r.xml).toContain('name="drill3" diameter="0.508"');
   });
 
+  it('mismatched dictionary close does not splice the inner dictionary', () => {
+    // DictionaryStandard > DictionaryUser, then </DictionaryStandard>
+    // while DictionaryUser is innermost: the mismatched close is
+    // ignored, so the following EntryUser still resolves in the user
+    // dictionary's INCH units (0.02 in = 0.508 mm), not the header MM.
+    // Proper closes then unwind both frames.
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM">
+        <DictionaryUser units="INCH">
+        </DictionaryStandard>
+        <EntryUser id="u"><Circle diameter="0.02"/></EntryUser>
+        </DictionaryUser>
+      </DictionaryStandard>
+      <Layer name="d" layerFunction="DRILL"/>
+      <Step><LayerFeature layerRef="d"><Set net="GND">
+        <Pad><Location x="1" y="1"/><UserPrimitiveRef id="u"/></Pad>
+      </Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const r = normalizeIpc2581Compatibility(xml);
+    expect(r.drillPadsRewritten).toBe(1);
+    expect(r.drillPrimitiveRefsUnresolved).toBe(0);
+    expect(r.xml).toContain('name="drill1" diameter="0.508"');
+  });
+
+  it('mismatched entry close does not splice the inner entry', () => {
+    // EntryStandard > EntryUser, then </EntryStandard> while EntryUser
+    // is innermost: ignored, so the Circle that follows is still the
+    // user entry's first shape child. Proper closes unwind both.
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM">
+        <EntryStandard id="outer">
+          <EntryUser id="inner">
+          </EntryStandard>
+          <Circle diameter="0.8"/>
+          </EntryUser>
+        </EntryStandard>
+      </DictionaryStandard>
+      <Layer name="d" layerFunction="DRILL"/>
+      <Step><LayerFeature layerRef="d"><Set net="GND">
+        <Pad><Location x="1" y="1"/><UserPrimitiveRef id="inner"/></Pad>
+      </Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const r = normalizeIpc2581Compatibility(xml);
+    expect(r.drillPadsRewritten).toBe(1);
+    expect(r.drillPrimitiveRefsUnresolved).toBe(0);
+    expect(r.xml).toContain('name="drill1" diameter="0.8"');
+  });
+
   it('quoted > in shape/ref attributes does not truncate tags; comment shapes ignored', () => {
     const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
       <DictionaryStandard units="MM"><EntryStandard id="p1"><Circle diameter="0.3"/></EntryStandard></DictionaryStandard>

@@ -219,6 +219,85 @@ describe('deep conformance checks', () => {
     expect(analyzeIpc2581Conformance(xml, undefined, createXmlTokenStream(other)).units).toBe('MM');
   });
 
+  it('no-stream large document: header tags still comment/CDATA/quoted-> safe', () => {
+    // Past CONFORMANCE_RAW_STREAM_MAX_CHARS with no supplied stream,
+    // firstHeaderTag falls back to findFirstTag on the raw string
+    // (forEachXmlTag scanner, early exit) — never a regex — so fake
+    // header tags in comments/CDATA and quoted `>` stay harmless.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<IPC-2581 revision="C" xmlns="http://webstds.ipc.org/2581">
+<!-- <CadHeader units="INCH"/><FunctionMode mode="WIDGET" level="9"/> -->
+<![CDATA[<CadHeader units="INCH"/><FunctionMode mode="WIDGET" level="9"/>]]>
+<!--${'x'.repeat(CONFORMANCE_RAW_STREAM_MAX_CHARS)}-->
+<Content><FunctionMode mode="FULL" level="2" note="a>b"/></Content>
+<Ecad><CadHeader units="MM" note="x>y"/><CadData/></Ecad>
+</IPC-2581>`;
+    expect(xml.length).toBeGreaterThan(CONFORMANCE_RAW_STREAM_MAX_CHARS);
+    const report = analyzeIpc2581Conformance(xml);
+    expect(report.units).toBe('MM');
+    expect(report.functionMode).toBe('FULL');
+    expect(report.functionLevel).toBe('2');
+    expect(report.findings.map((f) => f.code)).not.toContain('unknown-function-mode');
+    expect(report.findings.map((f) => f.code)).not.toContain('missing-cadheader');
+    // A mismatched supplied stream is discarded, leaving the same
+    // no-stream string path with the same result.
+    const other = xml.replace('units="MM"', 'units="INCH"');
+    expect(analyzeIpc2581Conformance(xml, undefined, createXmlTokenStream(other)).units).toBe('MM');
+  });
+
+  it('surfaces unresolved drill primitive refs once, prepared or direct', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<IPC-2581 revision="C" xmlns="http://webstds.ipc.org/2581">
+<Content><FunctionMode mode="FULL" level="2"/></Content>
+<Ecad><CadHeader units="MM"/><CadData>
+<Layer name="d" layerFunction="DRILL"/>
+<Step name="B"><LayerFeature layerRef="d"><Set net="GND">
+<Pad><Location x="1" y="1"/><StandardPrimitiveRef id="missing-std"/></Pad>
+<Pad><Location x="2" y="2"/><UserPrimitiveRef id="missing-user"/></Pad>
+</Set></LayerFeature></Step>
+</CadData></Ecad>
+</IPC-2581>`;
+    const direct = analyzeIpc2581Conformance(xml);
+    expect(direct.compatibility.drillPrimitiveRefsUnresolved).toBe(2);
+    const directFindings = direct.findings.filter(
+      (f) => f.code === 'unresolved-drill-primitive-refs',
+    );
+    expect(directFindings).toHaveLength(1);
+    expect(directFindings[0].severity).toBe('warning');
+    expect(directFindings[0].count).toBe(2);
+
+    const compat = normalizeIpc2581Compatibility(xml);
+    expect(compat.drillPrimitiveRefsUnresolved).toBe(2);
+    const stackup = summarizeStackupSanitization(sanitizeIpc2581Stackup(compat.xml));
+    const prepared = analyzeIpc2581Conformance(xml, {
+      compatibility: {
+        pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+        ordinalPinPackages: compat.ordinalPinPackages,
+        ordinalPinsNormalized: compat.ordinalPinsNormalized,
+        drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
+      },
+      stackup,
+    });
+    expect(prepared.compatibility.drillPrimitiveRefsUnresolved).toBe(2);
+    expect(prepared.findings.filter(
+      (f) => f.code === 'unresolved-drill-primitive-refs',
+    )).toHaveLength(1);
+
+    // Back-compat: prepared inputs stashed before the count existed
+    // (field absent) still analyze, treating the count as unknown/0.
+    const legacyPrepared = analyzeIpc2581Conformance(xml, {
+      compatibility: {
+        pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+        ordinalPinPackages: compat.ordinalPinPackages,
+        ordinalPinsNormalized: compat.ordinalPinsNormalized,
+      },
+      stackup,
+    });
+    expect(legacyPrepared.compatibility.drillPrimitiveRefsUnresolved).toBe(0);
+    expect(legacyPrepared.findings.map((f) => f.code))
+      .not.toContain('unresolved-drill-primitive-refs');
+  });
+
   it('flags malformed XML: unclosed, duplicate attrs, bare &, control chars', () => {
     expect(codes('<IPC-2581><Ecad><CadData></Ecad></IPC-2581>')).toContain('unbalanced-tags');
     expect(codes('<IPC-2581><Ecad>')).toContain('unclosed-elements');
@@ -371,6 +450,7 @@ describe('repair preview: diff, idempotence, hashes, audit, filenames', () => {
         pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
         ordinalPinPackages: compat.ordinalPinPackages,
         ordinalPinsNormalized: compat.ordinalPinsNormalized,
+        drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
       },
       stackup: summarizeStackupSanitization(sanitizeIpc2581Stackup(compat.xml)),
     };

@@ -15,29 +15,46 @@ const UNIT_FACTOR_MM: Record<IpcUnit, number> = {
 };
 
 /**
+ * Single normalized lookup for every recognized unit spelling, keyed by
+ * the trimmed, upper-cased spelling. Both {@link parseIpcUnit} and
+ * {@link isRecognizedIpcUnit} derive from this map, so the recognized
+ * set can never drift from what the parser actually accepts.
+ *
+ * The micron key is U+039C GREEK CAPITAL LETTER MU + "M": upper-casing
+ * folds every micro spelling onto it — "µm" (U+00B5 + m), "µM"
+ * (U+00B5 + M), "ΜM" (U+039C + M), and "μm" (U+03BC + m) all normalize
+ * to the same key.
+ */
+const NORMALIZED_UNIT_LOOKUP: ReadonlyMap<string, IpcUnit> = new Map<string, IpcUnit>([
+  ...(['INCH', 'INCHES', 'IN'] as const).map((alias) => [alias, 'INCH'] as const),
+  ...([
+    'MICRON', 'MICRONS',
+    'MICROMETER', 'MICROMETERS',
+    'MICROMETRE', 'MICROMETRES',
+    'UM', '\u039CM',
+  ] as const).map((alias) => [alias, 'MICRON'] as const),
+  ...(['MIL', 'MILS', 'THOU', 'THOUS'] as const).map((alias) => [alias, 'MIL'] as const),
+  ...([
+    'CM', 'CENTIMETER', 'CENTIMETERS', 'CENTIMETRE', 'CENTIMETRES',
+  ] as const).map((alias) => [alias, 'CENTIMETER'] as const),
+  ...(['M', 'METER', 'METERS', 'METRE', 'METRES'] as const).map((alias) => [alias, 'METER'] as const),
+  ...([
+    'MM', 'MILLIMETER', 'MILLIMETERS', 'MILLIMETRE', 'MILLIMETRES',
+  ] as const).map((alias) => [alias, 'MILLIMETER'] as const),
+]);
+
+function normalizedUnitKey(raw: string | undefined | null): string {
+  return (raw ?? '').trim().toUpperCase();
+}
+
+/**
  * Parses an IPC-2581 unit attribute into a canonical `IpcUnit`.
  * Recognises common vendor aliases (`MM`, `IN`, `UM`, `µM`, `MILS`, `MICROMETER`).
+ * Unrecognized spellings return `fallback`, which stays distinct from a
+ * recognized spelling that happens to equal the fallback unit.
  */
 export function parseIpcUnit(raw: string | undefined | null, fallback: IpcUnit = 'MILLIMETER'): IpcUnit {
-  const trimmed = (raw ?? '').trim();
-  const u = trimmed.toUpperCase();
-  if (u === 'INCH' || u === 'IN' || u === 'INCHES') return 'INCH';
-  if (
-    u === 'MICRON' || u === 'MICRONS' ||
-    u === 'MICROMETER' || u === 'MICROMETERS' ||
-    u === 'MICROMETRE' || u === 'MICROMETRES' ||
-    u === 'UM' ||
-    u === 'µM' ||
-    u === 'ΜM' ||
-    trimmed.toLowerCase() === 'µm'
-  ) {
-    return 'MICRON';
-  }
-  if (u === 'MIL' || u === 'MILS' || u === 'THOU' || u === 'THOUS') return 'MIL';
-  if (u === 'CM' || u === 'CENTIMETER' || u === 'CENTIMETERS' || u === 'CENTIMETRE' || u === 'CENTIMETRES') return 'CENTIMETER';
-  if (u === 'M' || u === 'METER' || u === 'METERS' || u === 'METRE' || u === 'METRES') return 'METER';
-  if (u === 'MILLIMETER' || u === 'MILLIMETERS' || u === 'MILLIMETRE' || u === 'MILLIMETRES' || u === 'MM') return 'MILLIMETER';
-  return fallback;
+  return NORMALIZED_UNIT_LOOKUP.get(normalizedUnitKey(raw)) ?? fallback;
 }
 
 /** Multiplier converting a value in `unit` into millimetres. */
@@ -65,16 +82,7 @@ export function parseIpcNumber(raw: string | undefined | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const RECOGNIZED_UNITS = new Set([
-  'INCH', 'INCHES', 'IN', 'MICRON', 'MICRONS', 'MICROMETER', 'MICROMETERS',
-  'MICROMETRE', 'MICROMETRES', 'UM', 'µM', 'ΜM', 'MIL', 'MILS', 'THOU', 'THOUS',
-  'CM', 'CENTIMETER', 'CENTIMETERS', 'CENTIMETRE', 'CENTIMETRES',
-  'M', 'METER', 'METERS', 'METRE', 'METRES',
-  'MILLIMETER', 'MILLIMETERS', 'MILLIMETRE', 'MILLIMETRES', 'MM',
-]);
-
 /** True when `raw` is a unit spelling parseIpcUnit actually recognizes. */
 export function isRecognizedIpcUnit(raw: string | undefined | null): boolean {
-  const trimmed = (raw ?? '').trim();
-  return RECOGNIZED_UNITS.has(trimmed.toUpperCase()) || trimmed.toLowerCase() === 'µm';
+  return NORMALIZED_UNIT_LOOKUP.has(normalizedUnitKey(raw));
 }

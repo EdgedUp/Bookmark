@@ -283,35 +283,29 @@ export function transformDrillPadsToHoles(xml: string): {
       }
     } else if (low === 'entrystandard' || low === 'entryuser') {
       const namespace: PrimitiveNamespace = low === 'entrystandard' ? 'std' : 'user';
-      let match = -1;
-      for (let i = entryStack.length - 1; i >= 0; i--) {
-        if (entryStack[i].namespace === namespace) { match = i; break; }
-      }
-      // A mismatched close is ignored; it must not clear an outer entry.
-      if (match >= 0) {
-        const closed = entryStack.splice(match);
+      // Close only the top frame, and only when its namespace matches.
+      // A mismatched close (e.g. </EntryStandard> while an EntryUser is
+      // innermost) is ignored outright: splicing down to the matching
+      // outer frame would also discard the unrelated inner entry, whose
+      // shape child may not have been seen yet.
+      if (topEntry && topEntry.namespace === namespace) {
+        entryStack.pop();
         const parent = entryStack[entryStack.length - 1];
-        if (parent) {
-          for (const frame of closed) {
-            if (frame.nestedInEntry && parent.childDepth > 0) parent.childDepth--;
-          }
+        if (parent && topEntry.nestedInEntry && parent.childDepth > 0) {
+          parent.childDepth--;
         }
       }
     } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
       const kind = low === 'dictionarystandard' ? 'standard' : 'user';
-      let match = -1;
-      for (let i = dictionaryStack.length - 1; i >= 0; i--) {
-        if (dictionaryStack[i].kind === kind) { match = i; break; }
-      }
-      // A mismatched close is ignored; it must not clear an outer
-      // dictionary's active unit.
-      if (match >= 0) {
-        const closed = dictionaryStack.splice(match);
-        const parent = entryStack[entryStack.length - 1];
-        if (parent) {
-          for (const frame of closed) {
-            if (frame.nestedInEntry && parent.childDepth > 0) parent.childDepth--;
-          }
+      // Same top-frame rule as entries: a mismatched dictionary close
+      // (e.g. </DictionaryStandard> while DictionaryUser is innermost)
+      // is ignored, never spliced, so the inner dictionary's unit stays
+      // active for the entries that follow it.
+      const topDictionary = dictionaryStack[dictionaryStack.length - 1];
+      if (topDictionary && topDictionary.kind === kind) {
+        dictionaryStack.pop();
+        if (topEntry && topDictionary.nestedInEntry && topEntry.childDepth > 0) {
+          topEntry.childDepth--;
         }
       }
     } else if (topEntry && topEntry.childDepth > 0) {

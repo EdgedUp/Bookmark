@@ -5,6 +5,8 @@ import {
   buildEcadCoordsCsv,
   buildNetlistCsv,
   buildNetlistJson,
+  CrossBoardExportError,
+  downloadTextFile,
   formatElementCoordsMm,
   copyToClipboard,
   safeFileStem,
@@ -264,5 +266,32 @@ describe('exportPipeline', () => {
     expect(boardGone.ok).toBe(false); expect(boardGone.reason).toBe('cross-board');
     expect(await copyToClipboard('x', { sourceSha256: null })).toEqual({ ok: true });
     expect(written).toEqual(['x', 'x']);
+  });
+
+  it('cross-board abort is typed; unrelated mergePolicy errors rethrow', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    const sha = 'a'.repeat(64);
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: false, classification: 'Internal', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: sha },
+    }));
+    // The typed error maps to the structured cross-board copy result...
+    const mismatch = await copyToClipboard('x', { sourceSha256: 'b'.repeat(64) });
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.reason).toBe('cross-board');
+    // ...and propagates as CrossBoardExportError from download paths.
+    expect(() => downloadTextFile('x', 'x.txt', 'text/plain', { sourceSha256: 'b'.repeat(64) }))
+      .toThrow(CrossBoardExportError);
+
+    // An unrelated failure inside mergePolicy (broken context provider)
+    // must not be mislabeled cross-board: copy rethrows it verbatim.
+    registerActiveExportContextProvider(() => {
+      throw new Error('provider exploded');
+    });
+    await expect(copyToClipboard('x')).rejects.toThrow('provider exploded');
+    await expect(copyToClipboard('x')).rejects.not.toThrow(CrossBoardExportError);
+    expect(() => downloadTextFile('x', 'x.txt')).toThrow('provider exploded');
+    expect(written).toEqual([]);
   });
 });

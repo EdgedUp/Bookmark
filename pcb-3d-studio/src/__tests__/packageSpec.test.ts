@@ -513,6 +513,46 @@ describe('grammar gaps (P1-18)', () => {
   });
 });
 
+describe('DIP mil tokens', () => {
+  it('DIP8_100MIL is pitch 2.54 with 7.62 body; 300MIL is row spacing', () => {
+    const dip100 = resolvePackageSpec({ packageName: 'DIP8_100MIL', pinCount: 8 });
+    expect(dip100.family).toBe('dip');
+    expect(dip100.pitchMm).toBeCloseTo(2.54, 2);
+    expect(dip100.bodyXmm).toBeCloseTo(7.62, 2);
+
+    const dip300 = resolvePackageSpec({ packageName: 'DIP8_300MIL', pinCount: 8 });
+    expect(dip300.pitchMm).toBeCloseTo(2.54, 2); // standard DIP pitch, not 300 mil
+    expect(dip300.bodyXmm).toBeCloseTo(7.62, 2); // 300 mil row spacing = body width
+
+    // Both tokens together, either order: 100 = pitch, 300 = row spacing.
+    for (const name of ['DIP8_100MIL_300MIL', 'DIP8_300MIL_100MIL']) {
+      const spec = resolvePackageSpec({ packageName: name, pinCount: 8 });
+      expect(spec.pitchMm, name).toBeCloseTo(2.54, 2);
+      expect(spec.bodyXmm, name).toBeCloseTo(7.62, 2);
+    }
+
+    const cdip100 = resolvePackageSpec({ packageName: 'CDIP8_100MIL', pinCount: 8 });
+    expect(cdip100.family).toBe('ceramic-dip');
+    expect(cdip100.pitchMm).toBeCloseTo(2.54, 2);
+    expect(cdip100.bodyXmm).toBeCloseTo(7.62, 2);
+  });
+
+  it('the 100MIL pitch exception is DIP-only and exact-100 only', () => {
+    // SOP8_150MIL unchanged: 150 mil is body width, pitch stays 1.27.
+    const sop150 = resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 });
+    expect(sop150.bodyXmm).toBeCloseTo(3.81, 2);
+    expect(sop150.pitchMm).toBeCloseTo(1.27, 2);
+    // Non-DIP 100MIL is still body width.
+    const sop100 = resolvePackageSpec({ packageName: 'SOP8_100MIL', pinCount: 8 });
+    expect(sop100.bodyXmm).toBeCloseTo(2.54, 2);
+    expect(sop100.pitchMm).toBeCloseTo(1.27, 2);
+    // DIP non-100 mil tokens are still body width, never pitch.
+    const dip150 = resolvePackageSpec({ packageName: 'DIP16_150MIL', pinCount: 16 });
+    expect(dip150.bodyXmm).toBeCloseTo(3.81, 2);
+    expect(dip150.pitchMm).toBeCloseTo(2.54, 2);
+  });
+});
+
 describe('SO token boundary', () => {
   it('SOT-23/SolderJumper/SON are not SOIC; SO/SOP/SOIC still are', () => {
     expect(resolvePackageSpec({ packageName: 'SOT-23', pinCount: 3 }).family).toBe('sot');

@@ -814,13 +814,23 @@ function parseFlatpackName(
 
 function parseDualName(text: string, actualPinCount: number): PartialSpec | null {
   const ceramicDip = /(CDIP|CERDIP)/.test(text);
-  const dip = ceramicDip || /(?:^|[^A-Z])DIP(?:[-_ ]?\d+)?\b/.test(text);
+  // (?=$|[^A-Z0-9]) rather than \b: DIP8_100MIL / DIP-8_W7.62MM have no
+  // word boundary between the pin count and the underscore suffix.
+  const dip = ceramicDip || /(?:^|[^A-Z])DIP(?:[-_ ]?\d+)?(?=$|[^A-Z0-9])/.test(text);
   const soicMatch = /(?:^|[^A-Z0-9])(HTSSOP|TSSOP|SSOP|MSOP|HSOP|SOIC|SOP|SO)(?:[-_ ]?(\d{1,3})(?=$|[^0-9])|(?=$|[^A-Z0-9]))/.exec(text);
   const cfp = /(?:^|[^A-Z])CFP/.test(text);
   if (!dip && !soicMatch && !cfp) return null;
 
   const dims = explicitDimensions(text);
-  const pitch = explicitPitch(text);
+  const explicit = explicitPitch(text);
+  // DIP-only exception: an exact 100MIL token is the standard DIP lead
+  // pitch (2.54 mm), never body width — DIP8_100MIL is a 7.62 mm-wide
+  // body on 2.54 mm pitch. Narrowly scoped to DIP + exactly 100 so
+  // SOP8_150MIL stays body width and a DIP 300MIL token stays row
+  // spacing (body width), not pitch.
+  const dipPitch100Mil = dip && explicit === undefined &&
+    /(?:^|[^0-9])100(?:\.0+)?\s*MIL(?=$|[^A-Z0-9])/.test(text);
+  const pitch = dipPitch100Mil ? 2.54 : explicit;
   let pinCount = actualPinCount || undefined;
   if (soicMatch?.[2]) pinCount = Number(soicMatch[2]);
   if (dip) pinCount = pinCountFromName(text, '(?:CDIP|CERDIP|DIP)') ?? pinCount;
@@ -859,12 +869,17 @@ function parseDualName(text: string, actualPinCount: number): PartialSpec | null
   const resolvedPitch = pitch ?? (dip ? 2.54 : fine ? 0.65 : 1.27);
   // Bare mil token >= ~90 mil on a dual package is body width
   // (150MIL narrow SOIC, 300MIL wide SOIC/DIP row spacing,
-  // TSSOP 173MIL = 4.4 mm), never pitch.
+  // TSSOP 173MIL = 4.4 mm), never pitch — except the DIP 100MIL pitch
+  // token above, which is skipped so a following/preceding 300MIL row
+  // spacing token still supplies the body width.
   const milWidth = (() => {
-    const m = /(\d+(?:\.\d+)?)\s*MIL(?=$|[^A-Z0-9])/.exec(text);
-    if (!m || pitch !== undefined) return undefined;
-    const v = Number(m[1]);
-    return v >= 90 && v <= 1000 ? v * 0.0254 : undefined;
+    if (explicit !== undefined) return undefined;
+    for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*MIL(?=$|[^A-Z0-9])/g)) {
+      const v = Number(m[1]);
+      if (dip && v === 100) continue;
+      if (v >= 90 && v <= 1000) return v * 0.0254;
+    }
+    return undefined;
   })();
   const bodyX = dims?.x ?? milWidth ?? (dip ? (pinCount > 24 ? 15.24 : 7.62) : fine ? 4.4 : 3.9);
   const bodyY = dims?.y ?? Math.max(3, (perSide - 1) * resolvedPitch + (dip ? 2.54 : 1.4));

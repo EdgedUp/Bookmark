@@ -155,6 +155,7 @@ function runPrepare(
       pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
       ordinalPinPackages: compat.ordinalPinPackages,
       ordinalPinsNormalized: compat.ordinalPinsNormalized,
+      drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
     },
     stackupSanitization,
     parseMs: performance.now() - started,

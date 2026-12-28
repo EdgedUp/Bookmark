@@ -347,6 +347,9 @@ export interface PreparedConformanceInputs {
     pinRefCaseNormalizations: number;
     ordinalPinPackages: number;
     ordinalPinsNormalized: number;
+    /** Optional for back-compat with prepared inputs stashed before this
+     *  count was surfaced; absent is treated as 0 (unknown, not proven). */
+    drillPrimitiveRefsUnresolved?: number;
   };
   stackup: StackupSanitizationSummary;
 }
@@ -483,19 +486,17 @@ export function analyzeIpc2581Conformance(
       add({ code: 'missing-namespace', severity: 'info', category: 'structure', title: 'No XML namespace declared', detail: 'IPC-2581 documents normally declare xmlns="http://webstds.ipc.org/2581"; some readers require it.', confidence: 0.8, repairId: null, proposedRepair: null, offset: root.index });
     }
   }
-  // CadHeader/FunctionMode via the raw-bound token stream when available
-  // (rawStream is already binding-checked above: a supplied stream bound
-  // to a different string was discarded), so fake tags inside comments
-  // or CDATA and quoted `>` in attribute values cannot hijack units or
-  // function mode. Large string-only calls (rawStream null) keep the
-  // legacy regex, which remains comment/CDATA-vulnerable — residual.
+  // CadHeader/FunctionMode via findFirstTag on the raw-bound token
+  // stream when available (rawStream is already binding-checked above:
+  // a supplied stream bound to a different string was discarded), or on
+  // the raw string when there is no stream. The string path is the
+  // forEachXmlTag scanner with early exit at the first match — never a
+  // regex — so fake tags inside comments or CDATA and quoted `>` in
+  // attribute values cannot hijack units or function mode at any size,
+  // and a header near the top of a large document costs no full scan.
   const firstHeaderTag = (tagName: string): { attrs: Map<string, string>; index: number } | null => {
-    if (rawStream) {
-      const tok = findFirstTag(rawStream, tagName);
-      return tok ? { attrs: attrs(tok.rawAttrs), index: tok.start } : null;
-    }
-    const m = new RegExp(`<(?:[\\w.-]+:)?${tagName}\\b([^>]*)>`, 'i').exec(xml);
-    return m ? { attrs: attrs(m[1]), index: m.index } : null;
+    const tok = findFirstTag(rawStream ?? xml, tagName);
+    return tok ? { attrs: attrs(tok.rawAttrs), index: tok.start } : null;
   };
   const cadHeader = firstHeaderTag('CadHeader');
   const headerAttrs = cadHeader ? cadHeader.attrs : new Map<string, string>();
@@ -990,6 +991,16 @@ export function analyzeIpc2581Conformance(
       offset: first?.index, count: compatibility.pinRefCaseNormalizations,
     });
   }
+  const drillPrimitiveRefsUnresolved = compatibility.drillPrimitiveRefsUnresolved ?? 0;
+  if (drillPrimitiveRefsUnresolved > 0) {
+    add({
+      code: 'unresolved-drill-primitive-refs', severity: 'warning', category: 'compatibility',
+      title: 'Unresolved drill primitive references',
+      detail: `${drillPrimitiveRefsUnresolved} drill-layer Pad primitive reference(s) do not resolve in their own DictionaryStandard/DictionaryUser namespace; those pads are left unrewritten and will not render as drill holes.`,
+      confidence: 0.97, repairId: null, proposedRepair: null,
+      count: drillPrimitiveRefsUnresolved,
+    });
+  }
   if (compatibility.ordinalPinPackages > 0) {
     add({
       code: 'ordinal-pins', severity: 'warning', category: 'compatibility', title: 'Ordinal package pins addressed by name',
@@ -1060,6 +1071,7 @@ export function analyzeIpc2581Conformance(
       pinRefCaseNormalizations: compatibility.pinRefCaseNormalizations,
       ordinalPinPackages: compatibility.ordinalPinPackages,
       ordinalPinsNormalized: compatibility.ordinalPinsNormalized,
+      drillPrimitiveRefsUnresolved,
     },
     generatedAt: new Date().toISOString(),
   };

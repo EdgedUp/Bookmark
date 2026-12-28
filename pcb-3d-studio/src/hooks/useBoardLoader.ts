@@ -428,6 +428,7 @@ export function useBoardLoader({
               pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
               ordinalPinPackages: compat.ordinalPinPackages,
               ordinalPinsNormalized: compat.ordinalPinsNormalized,
+              drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
             };
             padsRewritten = compat.drillPadsRewritten;
             nonPlated = compat.drillNonPlated;
