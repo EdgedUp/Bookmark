@@ -1,5 +1,6 @@
 import type { Confidence, ConnectivityGraph } from './connectivity';
 import { isPowerPathComponent } from './powerTree';
+import { isCapacitorComponent } from './componentKind';
 export type PathNodeKind = 'pin' | 'component' | 'net';
 export interface PathStep {
   kind: PathNodeKind;
@@ -63,11 +64,6 @@ export type NodeId = string; // pin:<id> | comp:<id> | net:<id>
 export const POWER_SHORTCUT_PENALTY = 50;
 export const GROUND_SHORTCUT_PENALTY = 200;
 export const CAPACITOR_HOP_PENALTY = 400;
-
-function isCapacitorComponent(refDes: string, partNumber = '', packageName = ''): boolean {
-  const prefix = (/^[A-Za-z]+/.exec(refDes)?.[0] ?? '').toUpperCase();
-  return prefix === 'C' || /capacitor|ceramic cap|mlcc|tantalum|electrolytic/i.test(`${partNumber} ${packageName}`);
-}
 
 function neighbours(
   graph: ConnectivityGraph, node: NodeId, opts: Required<Omit<PathOptions, 'bannedNodeIds'>>,

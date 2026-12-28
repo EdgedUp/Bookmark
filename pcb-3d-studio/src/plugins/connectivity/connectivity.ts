@@ -22,6 +22,9 @@ import {
 } from '../../core/ipcXmlScanner';
 import { detectDifferentialPairs } from '../search/commandIndex';
 import { isCopperLayerFunction } from '../../core/layerFunction';
+import { inferComponentKind, type ComponentKind } from './componentKind';
+
+export { inferComponentKind, isCapacitorComponent, type ComponentKind } from './componentKind';
 import {
   reachableStepIndices,
   selectPrimaryStepIndex,
@@ -33,9 +36,6 @@ import {
 export type NetClass =
   | 'power' | 'ground' | 'clock' | 'reset' | 'control' | 'diff-pair'
   | 'bus' | 'test' | 'connector' | 'no-connect' | 'signal' | 'unknown';
-
-export type ComponentKind =
-  | 'ic' | 'connector' | 'testpoint' | 'passive' | 'discrete' | 'mechanical' | 'unknown';
 
 export type Confidence = 'proven' | 'likely' | 'heuristic' | 'unknown';
 
@@ -749,19 +749,6 @@ export function classifyNetName(name: string): { classes: NetClass[]; evidence: 
   if (CONTROL_RE.test(n) && !classes.includes('clock')) add('control', `name "${n}" contains control token`, 'heuristic');
   if (classes.length === 0) classes.push('signal');
   return { classes, evidence };
-}
-
-export function inferComponentKind(refDes: string, partNumber = '', packageName = ''): ComponentKind {
-  const prefix = (/^[A-Za-z]+/.exec(refDes)?.[0] ?? '').toUpperCase();
-  const hay = `${partNumber} ${packageName}`.toLowerCase();
-  if (prefix === 'TP' || prefix === 'TPT' || /test\s?point/.test(hay)) return 'testpoint';
-  if (['J', 'P', 'CN', 'CON', 'X'].includes(prefix) || /connector|header|receptacle|usb|rj45|terminal/.test(hay)) return 'connector';
-  if (['R', 'C', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
-  if (['D', 'Q', 'LED', 'CR'].includes(prefix)) return 'discrete';
-  if (['U', 'IC', 'M'].includes(prefix)) return 'ic';
-  if (['MH', 'H', 'MP', 'FID'].includes(prefix) || /mounting|fiducial|standoff/.test(hay)) return 'mechanical';
-  if (['Y', 'X', 'SW', 'S', 'K', 'T'].includes(prefix)) return 'discrete';
-  return 'unknown';
 }
 
 function naturalCompare(a: string, b: string): number {

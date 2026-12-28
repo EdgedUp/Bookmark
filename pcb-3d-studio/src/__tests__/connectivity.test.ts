@@ -9,7 +9,7 @@ import {
   buildCopperIslandOverlay, buildPowerTreeFromRail, classifyNetName, commonNets,
   copperIslandColor, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
-  formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
+  formatPathReport, formatPowerTreeReport, inferComponentKind, isCapacitorComponent, isVoltageSupplyRailName,
   CONNECTIVITY_RAW_STREAM_MAX_CHARS, COPPER_ISLAND_CAP, COPPER_ISLAND_FEATURE_CAP,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   resolveSpanLayers,
@@ -139,6 +139,20 @@ describe('classification', () => {
     expect(inferComponentKind('U4')).toBe('ic');
     expect(inferComponentKind('Q2')).toBe('discrete');
     expect(inferComponentKind('MH1')).toBe('mechanical');
+    expect(inferComponentKind('C1')).toBe('passive');
+  });
+  it('capacitor check is narrower than passive kind (shared classification)', () => {
+    expect(isCapacitorComponent('C1')).toBe(true);
+    expect(isCapacitorComponent('C12', '100nF', '0402')).toBe(true);
+    // Other passives must not be flagged as capacitors.
+    for (const ref of ['R1', 'L1', 'FB1', 'F1', 'RV1', 'CN1', 'U1', 'J1']) {
+      expect(isCapacitorComponent(ref), ref).toBe(false);
+    }
+    // Description-driven detection for non-C refDes.
+    expect(isCapacitorComponent('X1', 'MLCC 10uF', '0805')).toBe(true);
+    expect(isCapacitorComponent('X1', 'Tantalum capacitor', '')).toBe(true);
+    expect(isCapacitorComponent('X1', 'ceramic cap', '')).toBe(true);
+    expect(isCapacitorComponent('R1', '10k resistor', '0402')).toBe(false);
   });
 });
 

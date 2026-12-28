@@ -521,18 +521,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4386 lines)
+### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
+- L22:inferComponentKind, L41:isCapacitorComponent
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4373 lines)
 - L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
-- L429:parseIpcConnectivityXml, L733:classifyNetName, L754:inferComponentKind, L986:resolveSpanLayers, L2720:buildCopperIslandOverlay, L2933:buildConnectivity, L3380:articulationPoints
-- L3556:findShortCandidates, L3610:groundReturnDistances, L3872:buildPowerTreeFromRail, L4152:buildAllPowerTrees, L4219:filterNets, L4242:neighborhood, L4285:commonNets
-- L4297:netsOnLayer, L4301:allLayers, L4308:layoutNeighborhood, L4379:buildConnectivityMemo
+- L429:parseIpcConnectivityXml, L733:classifyNetName, L973:resolveSpanLayers, L2707:buildCopperIslandOverlay, L2920:buildConnectivity, L3367:articulationPoints, L3543:findShortCandidates
+- L3597:groundReturnDistances, L3859:buildPowerTreeFromRail, L4139:buildAllPowerTrees, L4206:filterNets, L4229:neighborhood, L4272:commonNets, L4284:netsOnLayer
+- L4288:allLayers, L4295:layoutNeighborhood, L4366:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
 - L89:ConnectivityPanel
-### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (351 lines)
-- L44:resolveEndpoint, L63:POWER_SHORTCUT_PENALTY, L64:GROUND_SHORTCUT_PENALTY, L65:CAPACITOR_HOP_PENALTY, L155:toNode, L158:findPath, L280:findAlternatePaths
-- L301:formatPathReport, L320:findPowerRailPaths
+### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
+- L45:resolveEndpoint, L64:POWER_SHORTCUT_PENALTY, L65:GROUND_SHORTCUT_PENALTY, L66:CAPACITOR_HOP_PENALTY, L151:toNode, L154:findPath, L276:findAlternatePaths
+- L297:formatPathReport, L316:findPowerRailPaths
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (550 lines)
 - L40:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
@@ -1132,43 +1134,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2455 lines, 126 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2469 lines, 127 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
 - L115: classifies Altium-style spaced no-net / no-connect names as no-connect
 - L126: does not classify nets merely containing no-net/no-connect substrings
 - L135: infers component kinds from refdes/part
-- L145: graph build + analytics
-- L146: builds bipartite graph with fanout, hubs, islands, stubs
-- L165: detects diff pairs, buses, testpoint coverage, connector maps
-- L186: flags critical nets / articulation components in a chain
-- L199: articulationPoints handles a ring (none) and a star (center)
-- L206: detects duplicate pin refs and pins on multiple nets
-- L218: memoizes by input identity
-- L223: handles empty input
-- L231: geometry / physical connectivity
-- L232: aggregates layers, length, vias, pads and pin positions
-- L249: flags physical islands as open candidates (likely, not proven)
-- L259: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L312: finds same-layer short candidates but not cross-layer crossings
-- L325: derives pins from geometry netPins without inventing others
-- L335: IPC-2581 XML parsing
-- L353: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L364: decodes XML entities in attribute values (no phantom nets)
-- L386: builds graph from XML alone and flags missing/unknown PinRefs
-- L399: net.layers conductor-only (Phase 1 copper islands)
-- L410: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L433: XML-only with no layer definitions: unknown layers preserved
-- L439: geometry conductorLayers is authoritative over XML layer functions
-- L465: copper island membership diagnostics (Phase 2)
-- L479: synthetic 2-island net: exact membership, layers, counts, bbox
-- L544: representative features are capped; counts and bbox cover all features
-- L566: VIA fragment pads and unknown-span holes record membership honestly
-- L603: empty geometry conductorLayers falls back to XML copper layers
-- L634: persisted islands cap at largest 64; total/truncated preserve true count
-- L668: representative feature layers are conductor-only in stackup order
-- L702: arc island bbox contains the bulge; zoom pose frames it
-- (+91 more)
+- L144: capacitor check is narrower than passive kind (shared classification)
+- L159: graph build + analytics
+- L160: builds bipartite graph with fanout, hubs, islands, stubs
+- L179: detects diff pairs, buses, testpoint coverage, connector maps
+- L200: flags critical nets / articulation components in a chain
+- L213: articulationPoints handles a ring (none) and a star (center)
+- L220: detects duplicate pin refs and pins on multiple nets
+- L232: memoizes by input identity
+- L237: handles empty input
+- L245: geometry / physical connectivity
+- L246: aggregates layers, length, vias, pads and pin positions
+- L263: flags physical islands as open candidates (likely, not proven)
+- L273: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L326: finds same-layer short candidates but not cross-layer crossings
+- L339: derives pins from geometry netPins without inventing others
+- L349: IPC-2581 XML parsing
+- L367: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L378: decodes XML entities in attribute values (no phantom nets)
+- L400: builds graph from XML alone and flags missing/unknown PinRefs
+- L413: net.layers conductor-only (Phase 1 copper islands)
+- L424: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L447: XML-only with no layer definitions: unknown layers preserved
+- L453: geometry conductorLayers is authoritative over XML layer functions
+- L479: copper island membership diagnostics (Phase 2)
+- L493: synthetic 2-island net: exact membership, layers, counts, bbox
+- L558: representative features are capped; counts and bbox cover all features
+- L580: VIA fragment pads and unknown-span holes record membership honestly
+- L617: empty geometry conductorLayers falls back to XML copper layers
+- L648: persisted islands cap at largest 64; total/truncated preserve true count
+- L682: representative feature layers are conductor-only in stackup order
+- (+92 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
