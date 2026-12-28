@@ -148,9 +148,8 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
   let currentEntryStdId: string | null = null;
   let entryStdChildDepth = 0;
   let entryStdFirstChildSeen = false;
-  let inDrillFeature = false;
-  let drillFeatureStart = -1;
-  const drillFeatureRanges: Array<[number, number]> = [];
+  const layerFeatureStack: Array<{ ref: string; start: number }> = [];
+  const layerFeatureRanges: Array<{ ref: string; start: number; end: number }> = [];
 
   forEachXmlTag(xml, (token) => {
     // Length gate before toLowerCase: this handler only branches on
@@ -232,12 +231,11 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         }
         if (entryStdChildDepth === 0) entryStdFirstChildSeen = true;
         if (!token.selfClosing) entryStdChildDepth++;
-      } else if (low === 'layerfeature') {
+      } else if (low === 'layerfeature' && !token.selfClosing) {
+        // Record every LayerFeature; drill layers may be declared after
+        // the Step that uses them, so filtering happens after the pass.
         const a = parseXmlAttrs(token.rawAttrs);
-        if (a.layerRef && drillLayers.has(a.layerRef) && !token.selfClosing) {
-          inDrillFeature = true;
-          drillFeatureStart = token.start;
-        }
+        layerFeatureStack.push({ ref: a.layerRef ?? '', start: token.start });
       }
     } else if (low === 'entrystandard' || low === 'entryuser') {
       currentEntryStdId = null;
@@ -248,13 +246,16 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
       inDictStandard = false;
       currentDictUnit = null;
-    } else if (low === 'layerfeature' && inDrillFeature && drillFeatureStart >= 0) {
-      drillFeatureRanges.push([drillFeatureStart, token.start]);
-      inDrillFeature = false;
-      drillFeatureStart = -1;
+    } else if (low === 'layerfeature') {
+      const open = layerFeatureStack.pop();
+      if (open) layerFeatureRanges.push({ ref: open.ref, start: open.start, end: token.start });
     }
   });
 
+  const drillFeatureRanges = layerFeatureRanges
+    .filter((r) => drillLayers.has(r.ref))
+    .sort((a, b) => a.start - b.start)
+    .map((r): [number, number] => [r.start, r.end]);
   if (drillLayers.size === 0 || drillFeatureRanges.length === 0) {
     return { xml, count: 0, plated: 0, nonPlated: 0 };
   }
@@ -273,12 +274,59 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
   let nonPlated = 0;
   let out = '';
   let cursor = 0;
+  const stripIgnored = (text: string) => text
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+  const validCoord = (v: string | undefined): v is string =>
+    v !== undefined && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()) &&
+    Number.isFinite(Number(v));
+  interface SetFrame { attrs: Record<string, string>; nonstd: Record<string, string> }
   for (const [sectionStart, sectionEnd] of drillFeatureRanges) {
     const section = xml.slice(sectionStart, sectionEnd);
     if (!/<(?:[\w.-]+:)?Pad\b/i.test(section)) continue;
-    const replaced = section.replace(/<(?:[\w.-]+:)?Pad\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?Pad\s*>)/gi, (whole, padAttrs: string, innerRaw: string | undefined, offset: number, full: string) => {
-      const inner = innerRaw ?? '';
-      const pa = parseXmlAttrs(padAttrs);
+    // Pass 1 (linear): collect Set frames in document order with their
+    // NonstandardAttributes wherever they sit inside the Set (before or
+    // after the pads they describe). Pads in comments/CDATA never tokenize.
+    const rootFrame: SetFrame = { attrs: {}, nonstd: {} };
+    const setFrames: SetFrame[] = [];
+    {
+      const stack: SetFrame[] = [rootFrame];
+      let padDepth = 0;
+      forEachXmlTag(section, (token) => {
+        const low = token.localName.toLowerCase();
+        if (low === 'pad') {
+          if (token.isClose) padDepth = Math.max(0, padDepth - 1);
+          else if (!token.selfClosing) padDepth++;
+          return;
+        }
+        if (padDepth > 0) return;
+        if (low === 'set') {
+          if (token.isClose) { if (stack.length > 1) stack.pop(); }
+          else if (!token.selfClosing) {
+            const frame: SetFrame = { attrs: { ...parseXmlAttrs(token.rawAttrs) }, nonstd: {} };
+            setFrames.push(frame);
+            stack.push(frame);
+          }
+        } else if (low === 'nonstandardattribute' && !token.isClose) {
+          const na = parseXmlAttrs(token.rawAttrs);
+          if (na.name) stack[stack.length - 1].nonstd[na.name.toLowerCase()] = na.value ?? '';
+        }
+      });
+    }
+    // Pass 2 (linear): walk tokens once, maintaining the Set stack
+    // incrementally instead of rescanning the section prefix per pad.
+    let replaced = '';
+    let sectionCursor = 0;
+    let frameIdx = 0;
+    const frameStack: SetFrame[] = [rootFrame];
+    let padStart = -1;
+    let padInnerStart = -1;
+    let padAttrs: Record<string, string> = {};
+    let padFrames: SetFrame[] = [];
+    const finishPad = (padEnd: number, innerRaw: string) => {
+      const whole = section.slice(padStart, padEnd);
+      const inner = stripIgnored(innerRaw);
+      const pa = padAttrs;
       const locTag = /<(?:[\w.-]+:)?Location\b([^>]*?)\/?>/i.exec(inner);
       const la = locTag ? parseXmlAttrs(locTag[1]) : {};
       const x = la.x ?? pa.x;
@@ -287,7 +335,6 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         ?? pa.standardPrimitiveRef ?? pa.userPrimitiveRef;
       let dia = prim ? primDia.get(prim) : undefined;
       if (!dia) {
-        // Inline primitive child (no dictionary ref).
         const shape = /<(?:[\w.-]+:)?(Circle|Oval|Rect|RectCenter|RectRound|RectCham|Donut)\b([^>]*?)\/?>/i.exec(inner);
         if (shape) {
           const sa = parseXmlAttrs(shape[2]);
@@ -298,36 +345,56 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
           if (Number.isFinite(d) && d > 0) dia = d;
         }
       }
-      if (!x || !y || !dia) return whole;
+      if (!validCoord(x) || !validCoord(y) || !dia) return;
       count += 1;
-      // Plating from enclosing Set stack (nested Sets inherit outer
-      // attributes); comments/CDATA stripped so fake markers inside
-      // them cannot flip plating.
-      const prefix = full.slice(0, offset)
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-      const setStack: Array<Record<string, string>> = [];
-      for (const m of prefix.matchAll(/<(\/?)(?:[\w.-]+:)?(Set|NonstandardAttribute)\b([^>]*?)(\/?)>/gi)) {
-        const [, close, tag, attrText, selfClose] = m;
-        if (tag.toLowerCase() === 'set') {
-          if (close) setStack.pop();
-          else if (!selfClose) setStack.push({ ...parseXmlAttrs(attrText) });
-        } else if (!close && setStack.length) {
-          const na = parseXmlAttrs(attrText);
-          if (na.name) setStack[setStack.length - 1][na.name.toLowerCase()] = na.value ?? '';
-        }
+      const ctx: Record<string, string> = {};
+      for (const frame of padFrames) {
+        Object.assign(ctx, frame.attrs, frame.nonstd);
       }
-      const ctx: Record<string, string> = Object.assign({}, ...setStack);
+      // NPTH markers may also ride on the Pad itself or as a child
+      // NonstandardAttribute inside the Pad.
+      for (const m of inner.matchAll(/<(?:[\w.-]+:)?NonstandardAttribute\b([^>]*?)\/?>/gi)) {
+        const na = parseXmlAttrs(m[1]);
+        if (na.name) ctx[na.name.toLowerCase()] = na.value ?? '';
+      }
       const norm = (v: string | undefined) => (v || '').toLowerCase().replace(/[-_\s]/g, '');
-      const drillValue = norm(ctx['.drill'] ?? ctx.drill ?? pa.platingStatus ?? ctx.platingStatus);
-      const tooling = ['true', '1', 'yes'].includes(norm(ctx['.tooling_hole'] ?? ctx['.toolinghole']));
+      const drillValue = norm(ctx['.drill'] ?? ctx.drill ?? pa['.drill'] ?? pa.drill ??
+        pa.platingStatus ?? ctx.platingStatus);
+      const tooling = ['true', '1', 'yes'].includes(
+        norm(ctx['.tooling_hole'] ?? ctx['.toolinghole'] ?? pa['.tooling_hole'] ?? pa['.toolinghole']));
       const isNonPlated = tooling ||
         ['nonplated', 'npth', 'unplated', 'notplated', 'tooling', 'toolinghole'].includes(drillValue);
       if (isNonPlated) nonPlated += 1; else plated += 1;
-      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${x}" y="${y}"/>`;
+      const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${x.trim()}" y="${y.trim()}"/>`;
       const newlines = (whole.match(/\n/g) || []).length;
-      return hole + '\n'.repeat(newlines);
+      replaced += section.slice(sectionCursor, padStart) + hole + '\n'.repeat(newlines);
+      sectionCursor = padEnd;
+    };
+    forEachXmlTag(section, (token) => {
+      const low = token.localName.toLowerCase();
+      if (padStart >= 0) {
+        if (low === 'pad' && token.isClose) {
+          const innerRaw = section.slice(padInnerStart, token.start);
+          finishPad(token.end, innerRaw);
+          padStart = -1;
+        }
+        return;
+      }
+      if (low === 'set') {
+        if (token.isClose) { if (frameStack.length > 1) frameStack.pop(); }
+        else if (!token.selfClosing) frameStack.push(setFrames[frameIdx++]);
+      } else if (low === 'pad' && !token.isClose) {
+        padStart = token.start;
+        padInnerStart = token.end;
+        padAttrs = parseXmlAttrs(token.rawAttrs);
+        padFrames = [...frameStack];
+        if (token.selfClosing) {
+          finishPad(token.end, '');
+          padStart = -1;
+        }
+      }
     });
+    replaced += section.slice(sectionCursor);
     out += xml.slice(cursor, sectionStart) + replaced;
     cursor = sectionEnd;
   }

@@ -747,3 +747,94 @@ describe('units/namespace/dictionary/polarity (P1-13/14)', () => {
     expect(parseIpc2581Stackup(xml).orderedLayers.length).toBeGreaterThan(0);
   });
 });
+
+describe('hole dedupe / keepout / polarity / dictionary units', () => {
+  const wrap = (body: string) => `<IPC-2581><Ecad><CadHeader units="MM"/>
+    <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+    <Layer name="BOT" layerFunction="SIGNAL" side="BOTTOM"/>
+    <Layer name="KO" layerFunction="SIGNAL_KEEPOUT" side="TOP"/>
+    <Step name="board">${body}</Step></Ecad></IPC-2581>`;
+  it('plating synonyms merge with richness; coincident NPTH and slot stay distinct', () => {
+    const g = parseIpc2581Geometry(wrap(`
+      <LayerFeature layerRef="TOP"><Set net="GND">
+        <Hole name="" diameter="0.3" platingStatus="PTH" x="1" y="1"/>
+        <Hole name="via1" diameter="0.3" platingStatus="VIA" x="1" y="1"/>
+        <Hole name="npth1" diameter="0.8" platingStatus="NPTH" x="5" y="5"/>
+        <SlotCavity name="slot1" platingStatus="NONPLATED" x="5" y="5" width="0.8" height="1.6"/>
+      </Set></LayerFeature>`));
+    const at11 = g.holes.filter((h) => h.x === 1 && h.y === 1);
+    expect(at11).toHaveLength(1);
+    expect(at11[0].name).toBe('via1');
+    expect(at11[0].platingStatus).toBe('VIA');
+    expect(at11[0].net).toBe('GND');
+    const at55 = g.holes.filter((h) => h.x === 5 && h.y === 5);
+    expect(at55).toHaveLength(2);
+    expect(at55.some((h) => h.isSlot)).toBe(true);
+    expect(at55.some((h) => !h.isSlot && h.name === 'npth1')).toBe(true);
+    expect(g.slots).toHaveLength(1);
+  });
+  it('keepout holes/slots/VIA pads are not physical copper', () => {
+    const g = parseIpc2581Geometry(wrap(`
+      <LayerFeature layerRef="KO"><Set net="GND" padUsage="VIA">
+        <Pad><Location x="1" y="1"/><Circle diameter="0.6"/></Pad>
+        <Hole name="h1" diameter="0.3" platingStatus="VIA" x="2" y="2"/>
+        <SlotCavity name="s1" platingStatus="PLATED" x="3" y="3" width="0.8" height="1.6"/>
+      </Set></LayerFeature>
+      <LayerFeature layerRef="TOP"><Set net="GND" padUsage="VIA">
+        <Pad><Location x="9" y="9"/><Circle diameter="0.6"/></Pad>
+      </Set></LayerFeature>`));
+    expect(g.pads).toHaveLength(1);
+    expect(g.pads[0].x).toBe(9);
+    expect(g.holes).toHaveLength(0);
+    expect(g.slots ?? []).toHaveLength(0);
+  });
+  it('nested Set inherits negative polarity (whitespace tolerant) and net', () => {
+    const g = parseIpc2581Geometry(wrap(`
+      <LayerFeature layerRef="TOP">
+        <Set net="GND" polarity=" NEGATIVE ">
+          <Set polarity="POSITIVE"><Pad><Location x="1" y="1"/><Circle diameter="0.6"/></Pad></Set>
+        </Set>
+        <Set net="VCC"><Set><Pad><Location x="2" y="2"/><Circle diameter="0.6"/></Pad></Set></Set>
+      </LayerFeature>`));
+    expect(g.pads).toHaveLength(1);
+    expect(g.pads[0].x).toBe(2);
+    expect(g.pads[0].net).toBe('VCC');
+  });
+  it('DictionaryLineDesc unit does not leak past its close', () => {
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryLineDesc units="INCH">
+        <EntryLineDesc id="w_in"><LineDesc lineWidth="0.01"/></EntryLineDesc>
+      </DictionaryLineDesc>
+      <EntryLineDesc id="w_mm"><LineDesc lineWidth="0.25"/></EntryLineDesc>
+      <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+      <Step name="board"><LayerFeature layerRef="TOP"><Features>
+        <Set net="A"><Features><Polyline><PolyBegin x="0" y="0"/><PolyStepSegment x="10" y="0"/><LineDescRef id="w_in"/></Polyline></Features></Set>
+        <Set net="B"><Features><Polyline><PolyBegin x="0" y="1"/><PolyStepSegment x="10" y="1"/><LineDescRef id="w_mm"/></Polyline></Features></Set>
+      </Features></LayerFeature></Step></Ecad></IPC-2581>`;
+    const g = parseIpc2581Geometry(xml);
+    const widths = g.traces.map((t) => t.widthMm).sort((a, b) => a - b);
+    expect(widths[0]).toBeCloseTo(0.25, 6);
+    expect(widths[1]).toBeCloseTo(0.254, 6);
+  });
+  it('drill/conductor layers declared after the Step still classify', () => {
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <Step name="board">
+        <LayerFeature layerRef="TOP"><Set net="GND">
+          <Pad><Location x="1" y="1"/><Circle diameter="0.6"/></Pad>
+        </Set></LayerFeature>
+        <LayerFeature layerRef="d1"><Set net="GND">
+          <Pad><Location x="1" y="1"/><Circle diameter="0.3"/></Pad>
+        </Set></LayerFeature>
+      </Step>
+      <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+      <Layer name="BOT" layerFunction="SIGNAL" side="BOTTOM"/>
+      <Layer name="d1" layerFunction="DRILL"><Span fromLayer="TOP" toLayer="BOT"/></Layer>
+      </Ecad></IPC-2581>`;
+    const g = parseIpc2581Geometry(xml);
+    expect(g.conductorLayers).toContain('TOP');
+    expect(g.pads.some((p) => p.layerName === 'TOP')).toBe(true);
+    expect(g.holes).toHaveLength(1);
+    expect(g.holes[0].fromLayer).toBe('TOP');
+    expect(g.holes[0].toLayer).toBe('BOT');
+  });
+});

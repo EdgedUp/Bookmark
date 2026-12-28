@@ -1,4 +1,5 @@
 import { createLineIndex, extractXmlSnippet } from './conversionDiagnostics';
+import { isRecognizedIpcUnit, parseIpcUnit, unitFactorMm } from './ipcUnits';
 import { normalizeIpc2581Compatibility } from './ipc2581Compatibility';
 import {
   sanitizeIpc2581Stackup,
@@ -481,10 +482,10 @@ export function analyzeIpc2581Conformance(
       add({ code: 'missing-namespace', severity: 'info', category: 'structure', title: 'No XML namespace declared', detail: 'IPC-2581 documents normally declare xmlns="http://webstds.ipc.org/2581"; some readers require it.', confidence: 0.8, repairId: null, proposedRepair: null, offset: root.index });
     }
   }
-  const cadHeader = /<CadHeader\b([^>]*)>/i.exec(xml);
+  const cadHeader = /<(?:[\w.-]+:)?CadHeader\b([^>]*)>/i.exec(xml);
   const headerAttrs = cadHeader ? attrs(cadHeader[1]) : new Map<string, string>();
   const units = headerAttrs.get('units') ?? null;
-  const functionModeEl = /<FunctionMode\b([^>]*)>/i.exec(xml);
+  const functionModeEl = /<(?:[\w.-]+:)?FunctionMode\b([^>]*)>/i.exec(xml);
   const functionAttrs = functionModeEl ? attrs(functionModeEl[1]) : new Map<string, string>();
   const functionMode = functionAttrs.get('mode') ?? headerAttrs.get('functionMode') ?? null;
   const functionLevel = functionAttrs.get('level') ?? null;
@@ -492,7 +493,7 @@ export function analyzeIpc2581Conformance(
     add({ code: 'missing-cadheader', severity: 'warning', category: 'structure', title: 'Missing CadHeader', detail: 'Units and function mode cannot be verified.', confidence: 0.95, repairId: null, proposedRepair: null });
   } else if (cadHeader && !units) {
     add({ code: 'missing-units', severity: 'warning', category: 'units', title: 'CadHeader units missing', detail: 'Thickness and geometry units are ambiguous.', confidence: 0.95, repairId: null, proposedRepair: null, offset: cadHeader.index });
-  } else if (units && !/^(INCH|MM|MILLIMETER|MICRON|MIL)$/i.test(units)) {
+  } else if (units && !isRecognizedIpcUnit(units)) {
     add({ code: 'unusual-units', severity: 'warning', category: 'units', title: `Unusual CadHeader units “${units}”`, detail: 'Verify exporter unit declaration before trusting dimensions.', confidence: 0.8, repairId: null, proposedRepair: null, offset: cadHeader?.index });
   }
   if (vendor.vendor !== 'generic') {
@@ -554,16 +555,7 @@ export function analyzeIpc2581Conformance(
     dimensionIssues.set(attr, cur);
   };
 
-  const unitToMmFactor = (() => {
-    switch ((units ?? '').toUpperCase()) {
-      case 'INCH': return 25.4;
-      case 'MIL': return 0.0254;
-      case 'MICRON': return 0.001;
-      case 'MM':
-      case 'MILLIMETER':
-      default: return 1;
-    }
-  })();
+  const unitToMmFactor = unitFactorMm(parseIpcUnit(units ?? undefined, 'MILLIMETER'));
 
   const processTag = (
     tag: string,

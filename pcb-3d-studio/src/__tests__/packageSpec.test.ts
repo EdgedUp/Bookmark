@@ -494,7 +494,15 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
 describe('grammar gaps (P1-18)', () => {
   it('SOIC8_W, SOP8_150MIL, QFN32_5X5, MELF0207, OSC_7050, LGA1700', () => {
     expect(resolvePackageSpec({ packageName: 'SOIC8_W', pinCount: 8 }).pinCount).toBe(8);
-    expect(resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 }).pitchMm).toBeCloseTo(3.81, 2);
+    const sop150 = resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 });
+    expect(sop150.bodyXmm).toBeCloseTo(3.81, 2); // 150 mil body width
+    expect(sop150.pitchMm).toBeCloseTo(1.27, 2); // standard SOP pitch
+    const tssop = resolvePackageSpec({ packageName: 'TSSOP20_173MIL', pinCount: 20 });
+    expect(tssop.bodyXmm).toBeCloseTo(4.39, 2);
+    expect(tssop.pitchMm).toBeCloseTo(0.65, 2);
+    const soic300 = resolvePackageSpec({ packageName: 'SOIC16_300MIL', pinCount: 16 });
+    expect(soic300.bodyXmm).toBeCloseTo(7.62, 2);
+    expect(soic300.pitchMm).toBeCloseTo(1.27, 2);
     const qfn = resolvePackageSpec({ packageName: 'QFN32_5X5', pinCount: 32 });
     expect(qfn.bodyXmm).toBeCloseTo(5, 1);
     const melf = resolvePackageSpec({ packageName: 'MELF0207', pinCount: 2 });
@@ -502,5 +510,19 @@ describe('grammar gaps (P1-18)', () => {
     const osc = resolvePackageSpec({ packageName: 'OSC_7050', pinCount: 4 });
     expect(osc.bodyXmm).toBeCloseTo(7, 1); expect(osc.bodyYmm).toBeCloseTo(5, 1);
     expect(resolvePackageSpec({ packageName: 'LGA1700', pinCount: 1700 }).family).not.toBe('cga');
+  });
+});
+
+describe('SO token boundary', () => {
+  it('SOT-23/SolderJumper/SON are not SOIC; SO/SOP/SOIC still are', () => {
+    expect(resolvePackageSpec({ packageName: 'SOT-23', pinCount: 3 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SOT-23-5', pinCount: 5 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SOT-223-3', pinCount: 4 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SolderJumper_2', pinCount: 2 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SON_8', pinCount: 8 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SON8', pinCount: 8 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SO-8', pinCount: 8 }).family).toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SOP8', pinCount: 8 }).family).toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SOIC-8', pinCount: 8 }).family).toBe('soic');
   });
 });

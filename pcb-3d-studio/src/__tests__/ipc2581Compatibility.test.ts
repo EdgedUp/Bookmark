@@ -258,3 +258,48 @@ describe('drill-pad rewrite coverage + NPTH robustness (P1-12)', () => {
     expect(r.xml).toContain('diameter="0.8" platingStatus="NONPLATED"');
   });
 });
+
+describe('drill rewrite linear scan + traps', () => {
+  const head = `<IPC-2581><Ecad><CadHeader units="MM"/>
+    <DictionaryStandard units="MM"><EntryStandard id="p"><Circle diameter="0.3"/></EntryStandard></DictionaryStandard>`;
+  it('many drill pads: exact output, no quadratic prefix rescan', () => {
+    const n = 12000;
+    const pads = Array.from({ length: n }, (_, i) =>
+      `<Pad><Location x="${i}" y="${i + 1}"/><StandardPrimitiveRef id="p"/></Pad>`).join('');
+    const xml = `${head}<Layer name="d" layerFunction="DRILL"/><Step><LayerFeature layerRef="d"><Set net="GND">${pads}</Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const t0 = performance.now();
+    const r = normalizeIpc2581Compatibility(xml);
+    const elapsed = performance.now() - t0;
+    expect(r.drillPadsRewritten).toBe(n);
+    expect(r.drillPlated).toBe(n);
+    expect(r.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="0" y="1"/>');
+    expect(r.xml).toContain(`<Hole name="drill${n}" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="${n - 1}" y="${n}"/>`);
+    expect(r.xml).not.toContain('<Pad>');
+    // Generous bound: the old per-pad prefix rescan is quadratic in
+    // section size and takes orders of magnitude longer at this n.
+    expect(elapsed).toBeLessThan(4000);
+  });
+  it('comment/CDATA Pad traps, invalid coords, NPTH positions, late drill layer', () => {
+    const xml = `${head}<Step><LayerFeature layerRef="d">
+      <Set net="GND"><!-- <Pad><Location x="9" y="9"/><StandardPrimitiveRef id="p"/></Pad> -->
+        <![CDATA[<Pad><Location x="8" y="8"/><StandardPrimitiveRef id="p"/></Pad>]]>
+        <Pad><Location x="abc" y="1"/><StandardPrimitiveRef id="p"/></Pad>
+        <Pad><Location x="1" y=""/><StandardPrimitiveRef id="p"/></Pad>
+        <Pad><!-- <Location x="7" y="7"/> --><Location x="2" y="2"/><StandardPrimitiveRef id="p"/></Pad>
+      </Set>
+      <Set><Pad><Location x="3" y="3"/><StandardPrimitiveRef id="p"/></Pad>
+        <NonstandardAttribute name=".drill" value="non_plated"/></Set>
+      <Set><Pad .drill="NPTH"><Location x="4" y="4"/><StandardPrimitiveRef id="p"/></Pad></Set>
+      <Set><Pad><NonstandardAttribute name=".tooling_hole" value="true"/><Location x="5" y="5"/><StandardPrimitiveRef id="p"/></Pad></Set>
+      </LayerFeature></Step>
+      <Layer name="d" layerFunction="DRILL"/></Ecad></IPC-2581>`;
+    const r = normalizeIpc2581Compatibility(xml);
+    expect(r.drillPadsRewritten).toBe(4);
+    expect(r.drillNonPlated).toBe(3);
+    expect(r.drillPlated).toBe(1);
+    expect(r.xml).toContain('x="2" y="2"');
+    expect(r.xml).not.toContain('x="7"');
+    expect(r.xml).toContain('x="abc"'); // invalid coord pad left untouched
+    expect(r.xml).toContain('<!-- <Pad>'); // comment preserved verbatim
+  });
+});

@@ -131,4 +131,24 @@ describe('urlState', () => {
       polarityOverrides: ['cmp:D2', 'pkg:QFP44'],
     });
   });
+
+  it('redacted share omits sample/nets/layer names/selection/polarity and query', () => {
+    const url = buildShareableUrl('https://example.com/viewer/?sample=SECRET_SAMPLE&board=SECRET#old=1', {
+      redacted: true,
+      sampleId: 'SECRET_SAMPLE',
+      highlightedNets: [{ netId: 'net/SECRET_NET', netName: 'SECRET_NET', color: '#ff0000' }],
+      hiddenLayerIds: ['layer/SECRET_CUSTOM_LAYER'],
+      visibleLayerIds: ['layer/OTHER_SECRET'],
+      polarityOverrides: ['cmp:U99'],
+      selectionId: 'comp/U99',
+      xray: true,
+    });
+    expect(url).not.toContain('SECRET');
+    expect(url).not.toContain('U99');
+    expect(url).not.toContain('sample=');
+    expect(url).not.toContain('hid=');
+    expect(url).not.toContain('vis=');
+    expect(url).not.toContain('?');
+    expect(url).toContain('xray=1');
+  });
 });

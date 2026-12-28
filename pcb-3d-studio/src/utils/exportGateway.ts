@@ -209,10 +209,18 @@ export function scrubExportTokens(
   let out = payload;
   let replacements = 0;
   let aliasIdx = 1;
+  const SEP = String.raw`(?:[-_\s./\\]|%5f|%2d|%20|&#95;|&#x5f;|&#45;|&#x2d;|&nbsp;)`;
   for (const tok of unique) {
     const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // Separator variants: SECRET_BOARD / SECRET-BOARD / SECRET BOARD.
-    const variant = escaped.replace(/[-_ ]/g, '[-_ ]');
+    // Separator variants: SECRET_BOARD / SECRET-BOARD / SECRET BOARD /
+    // SECRET.BOARD / SECRET%5FBOARD, repeated separators included.
+    // A separator-free token also matches separated spellings
+    // (SECRETBOARD vs SECRET_BOARD) for tokens long enough to be safe.
+    const variant = /[-_\s./\\]/.test(tok)
+      ? escaped.replace(/(?:[-_\s./\\])+/g, `${SEP}*`)
+      : tok.length >= 4
+        ? [...tok].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`${SEP}*`)
+        : escaped;
     const re = tok.length < 3
       ? new RegExp(`(^|[^a-z0-9_])${escaped}(?=$|[^a-z0-9_])`, 'gi')
       : new RegExp(variant, 'gi');
@@ -265,19 +273,31 @@ export function prepareTextExport(
   }
   const scrubbedHash = fnv1a32Hex(scrubbed.text);
   const fileName = buildRedactedFileName(req.format, scrubbedHash);
+  // The manifest is embedded AFTER the content scan, so its fields must
+  // be scrubbed too: a classification that is itself (or contains) a
+  // forbidden token must not leak through the manifest.
   const manifest: ExportManifest = {
     format: req.format,
     fileName,
-    classification: req.policy.classification,
+    classification: scrubExportTokens(req.policy.classification, req.policy).text,
     redacted: true,
     sourceSha256: null,
     contentHashFnv1a: scrubbedHash,
     exportedAtIso: new Date().toISOString(),
   };
+  const finalContent = embedManifest(req.format, scrubbed.text, manifest);
+  const finalScan = scanExportForLeaks(finalContent, req.policy);
+  if (!finalScan.clean) {
+    return {
+      ok: false,
+      reason: `Export blocked by fail-closed leak scanner (${finalScan.hits.length} forbidden token(s) remained after scrub).`,
+      hits: finalScan.hits,
+    };
+  }
   return {
     ok: true,
     fileName,
-    content: embedManifest(req.format, scrubbed.text, manifest),
+    content: finalContent,
     manifest,
     scrubbedCount: scrubbed.replacements,
   };

@@ -32,7 +32,7 @@ import {
   type ProceduralMetaHint,
   type ResolvedModelQuality,
 } from '../plugins/models/proceduralPackages';
-import { createVaultModelSource } from '../plugins/models/modelVault';
+import { createVaultModelSource, vaultTeachingConfirmedIndexes } from '../plugins/models/modelVault';
 import type { StepDetailPreset } from '../plugins/models/stepMesh';
 
 export interface UseModelPipelineOptions {
@@ -144,19 +144,9 @@ export function useModelPipeline({
       };
     });
     const activeMappings = vaultSnapshotRef.current.mappings;
-    const vaultConfirmedIndexes = new Set<number>();
-    bomRows.forEach((row, index) => {
-      const confirmed = activeMappings.some(
-        (mapping) =>
-          mapping.enabled !== false &&
-          ((mapping.scope === 'component' && mapping.match === row.refDes) ||
-            (mapping.scope === 'part' && mapping.match === row.partNumber) ||
-            (mapping.scope === 'package' && mapping.match === row.packageName) ||
-            (mapping.scope === 'manual' &&
-              (mapping.match === row.packageName || mapping.match === row.partNumber))),
-      );
-      if (confirmed) vaultConfirmedIndexes.add(index);
-    });
+    const vaultConfirmedIndexes = vaultTeachingConfirmedIndexes(
+      bomRows, activeMappings, boardSha256,
+    );
     const { specs: resolved, signatures } = resolvePackageSpecsTwoPass(inputs, {
       storedSignatures: loadStoredFootprintSignatures(),
       vaultConfirmedIndexes,
@@ -166,7 +156,7 @@ export function useModelPipeline({
     bomRows.forEach((row, index) => specs.set(row.id, resolved[index]));
     modelResolutionMsRef.current = performance.now() - resolveStarted;
     return specs;
-  }, [bomRows, geometryIndex, ipcGeometry, modelResolutionMsRef, vaultConfirmationSignature, vaultSnapshotRef]);
+  }, [bomRows, boardSha256, geometryIndex, ipcGeometry, modelResolutionMsRef, vaultConfirmationSignature, vaultSnapshotRef]);
 
   packageSpecByIdRef.current = packageSpecById;
 

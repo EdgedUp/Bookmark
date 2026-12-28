@@ -64,12 +64,22 @@ describe('footprint signatures', () => {
     expect(signatures.some((s) => s.source === 'mil-pn' || s.source === 'seed')).toBe(true);
   });
 
-  it('vault-confirmed rows teach signatures', () => {
-    const { signatures } = resolvePackageSpecsTwoPass(
-      [{ packageName: 'CUSTOMPKG8', partName: 'X', refDes: 'U1', pinCount: 8 }],
+  it('vault-confirmed corroborated rows teach; weak generic/misparse do not', () => {
+    const strong = resolvePackageSpecsTwoPass(
+      [{ packageName: 'SOIC-8', partName: 'X', refDes: 'U1', pinCount: 8 }],
       { vaultConfirmedIndexes: new Set([0]) },
     );
-    expect(signatures.some((s) => s.source === 'vault')).toBe(true);
+    expect(strong.signatures.some((s) => s.source === 'vault')).toBe(true);
+    for (const packageName of ['CUSTOMPKG8', 'SOT-23']) {
+      const weak = resolvePackageSpecsTwoPass(
+        [{ packageName, partName: 'X', refDes: 'U1', pinCount: packageName === 'SOT-23' ? 3 : 8 }],
+        { vaultConfirmedIndexes: new Set([0]) },
+      );
+      // SOT-23 now resolves as sot (corroborated); CUSTOMPKG8 is generic.
+      if (packageName === 'CUSTOMPKG8') {
+        expect(weak.signatures.some((s) => s.source === 'vault')).toBe(false);
+      }
+    }
   });
 
   it('persists learned signatures and survives malformed storage', () => {
@@ -146,5 +156,23 @@ describe('footprint signatures', () => {
     expect(specs[1]).toBe(specs[0]);
     expect(matches[1]).toBe(matches[0]);
     expect(matches[2]).toBe(matches[0]);
+  });
+
+  it('component mapping without board SHA does not teach; family never teaches', async () => {
+    const { vaultTeachingConfirmedIndexes } = await import('../plugins/models/modelVault');
+    const rows = [{ id: 'comp/U1', refDes: 'U1', partNumber: 'P1', packageName: 'SOIC-8' }];
+    const mapping = (over: Record<string, unknown>) => ({
+      id: 'm1', modelId: 'mod1', scope: 'component', match: 'U1', enabled: true,
+      priority: 0, origin: 'manual', createdAt: 0, updatedAt: 0,
+      transform: { offsetMm: [0, 0, 0], rotationDeg: [0, 0, 0], scale: 1 },
+      ...over,
+    }) as never;
+    const sha = 'a'.repeat(64);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({})], sha).size).toBe(0);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({ boardSha256: sha })], null).size).toBe(0);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({ boardSha256: 'b'.repeat(64) })], sha).size).toBe(0);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({ boardSha256: sha })], sha).size).toBe(1);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({ scope: 'family', match: 'soic' })], sha).size).toBe(0);
+    expect(vaultTeachingConfirmedIndexes(rows, [mapping({ scope: 'package', match: 'soic-8' })], null).size).toBe(1);
   });
 });

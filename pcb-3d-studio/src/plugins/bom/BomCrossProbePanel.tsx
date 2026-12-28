@@ -309,7 +309,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportCsvBtn"
           type="button"
-          onClick={() => { void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <Download className="h-3 w-3" /> CSV
@@ -317,7 +317,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportExcelBtn"
           type="button"
-          onClick={() => { void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <FileSpreadsheet className="h-3 w-3" /> Excel

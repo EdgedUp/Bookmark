@@ -12,14 +12,14 @@ function xmlEscape(value: string): string {
 
 import { downloadBlobFile } from '../../utils/exportPipeline';
 
-function triggerDownload(blob: Blob, filename: string): void {
-  downloadBlobFile(blob, filename);
+function triggerDownload(blob: Blob, filename: string, sourceSha256?: string | null): void {
+  downloadBlobFile(blob, filename, sourceSha256 === undefined ? undefined : { sourceSha256 });
 }
 
-export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string): void {
+export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null): void {
   const csv = '\uFEFF' + serializePcbBomToCsv(rows, extraColumns);
   const safeName = (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
-  triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${safeName}-bom.csv`);
+  triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${safeName}-bom.csv`, sourceSha256);
 }
 
 /** Build an Excel-compatible SpreadsheetML 2003 `.xls` file with zero external dependencies. */
@@ -61,10 +61,10 @@ export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: 
   ].join('\n');
 }
 
-export function exportBomExcel(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string): void {
+export function exportBomExcel(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null): void {
   const xml = buildExcelSpreadsheetXml(rows, extraColumns);
   const safeName = (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
-  triggerDownload(new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }), `${safeName}-bom.xls`);
+  triggerDownload(new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }), `${safeName}-bom.xls`, sourceSha256);
 }
 
 export function serializeMeasurementsCsv(

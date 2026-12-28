@@ -59,3 +59,38 @@ describe('ipcStackupParser', () => {
     expect(data.layersByName.CORE.material).toContain('FR-4');
   });
 });
+
+describe('namespace + unit plurals', () => {
+  it('non-self-closing namespaced StackupLayer SpecRef/material resolve', () => {
+    const xml = `<ipc:IPC-2581 xmlns:ipc="urn:x"><ipc:Ecad>
+      <ipc:CadHeader units="CENTIMETERS">
+        <ipc:Spec name="mat1"><ipc:General type="MATERIAL"><ipc:Property text="FR-4"/></ipc:General>
+        <ipc:Dielectric type="DIELECTRIC_CONSTANT"><ipc:Property value="4.2"/></ipc:Dielectric></ipc:Spec>
+        <ipc:Spec name="cu1"><ipc:Conductor type="COPPER"/><ipc:Weight value="1" unit="OZ"/></ipc:Spec>
+      </ipc:CadHeader>
+      <ipc:Stackup overallThickness="0.16">
+        <ipc:StackupLayer layerOrGroupRef="TOP" thickness="0.0035" sequence="1"><ipc:SpecRef id="cu1"/></ipc:StackupLayer>
+        <ipc:StackupLayer layerOrGroupRef="DIEL" thickness="0.15" sequence="2"><ipc:SpecRef id="mat1"/></ipc:StackupLayer>
+      </ipc:Stackup></ipc:Ecad></ipc:IPC-2581>`;
+    const data = parseIpc2581Stackup(xml);
+    expect(data.unit).toBe('CENTIMETER');
+    expect(data.overallThicknessMm).toBeCloseTo(1.6, 6);
+    expect(data.layersByName.TOP.specRefs).toEqual(['cu1']);
+    expect(data.layersByName.TOP.material).toBe('COPPER');
+    expect(data.layersByName.TOP.copperWeightOz).toBe(1);
+    expect(data.layersByName.TOP.thicknessMm).toBeCloseTo(0.035, 6);
+    expect(data.layersByName.DIEL.specRefs).toEqual(['mat1']);
+    expect(data.layersByName.DIEL.material).toBe('FR-4');
+    expect(data.layersByName.DIEL.dielectricEr).toBeCloseTo(4.2, 6);
+  });
+  it('unit plurals parse', async () => {
+    const { parseIpcUnit, isRecognizedIpcUnit } = await import('../core/ipcUnits');
+    expect(parseIpcUnit('CENTIMETERS')).toBe('CENTIMETER');
+    expect(parseIpcUnit('METERS')).toBe('METER');
+    expect(parseIpcUnit('MILLIMETERS')).toBe('MILLIMETER');
+    expect(parseIpcUnit('MILLIMETRES')).toBe('MILLIMETER');
+    expect(parseIpcUnit('MICROMETERS')).toBe('MICRON');
+    expect(isRecognizedIpcUnit('CENTIMETERS')).toBe(true);
+    expect(isRecognizedIpcUnit('FURLONGS')).toBe(false);
+  });
+});

@@ -242,4 +242,27 @@ describe('exportPipeline', () => {
     expect(res.message).not.toContain('TOK');
     expect(written).toEqual([]);
   });
+
+  it('cross-board guard fail-closes null/mismatch with structured copy result', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    const sha = 'a'.repeat(64);
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: false, classification: 'Internal', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: sha },
+    }));
+    expect(await copyToClipboard('x', { sourceSha256: sha })).toEqual({ ok: true });
+    const mismatch = await copyToClipboard('x', { sourceSha256: 'b'.repeat(64) });
+    expect(mismatch.ok).toBe(false); expect(mismatch.reason).toBe('cross-board');
+    const capturedNull = await copyToClipboard('x', { sourceSha256: null });
+    expect(capturedNull.ok).toBe(false); expect(capturedNull.reason).toBe('cross-board');
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: false, classification: 'Internal', forbiddenTokens: [] },
+      boardIdentity: { boardName: '', sourceSha256: null },
+    }));
+    const boardGone = await copyToClipboard('x', { sourceSha256: sha });
+    expect(boardGone.ok).toBe(false); expect(boardGone.reason).toBe('cross-board');
+    expect(await copyToClipboard('x', { sourceSha256: null })).toEqual({ ok: true });
+    expect(written).toEqual(['x', 'x']);
+  });
 });

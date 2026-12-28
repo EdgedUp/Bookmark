@@ -208,9 +208,15 @@ function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardI
   const active = getActiveExportContext();
   // Async export started on another board must not download under the
   // current board's identity/policy (cross-board leak/mislabel).
-  if (opts?.sourceSha256 && active.boardIdentity.sourceSha256 &&
-      opts.sourceSha256 !== active.boardIdentity.sourceSha256) {
-    throw new Error('Export aborted: board changed while export was in progress.');
+  // Fail closed on any explicit identity that cannot be proven current:
+  // mismatch, captured-but-board-gone, or captured-null while a board is
+  // now loaded. Both-null (no board either time) is the only null pass.
+  if (opts && 'sourceSha256' in opts) {
+    const captured = opts.sourceSha256 || null;
+    const current = active.boardIdentity.sourceSha256 || null;
+    if (captured !== current) {
+      throw new Error('Export aborted: board changed while export was in progress.');
+    }
   }
   const mergedTokens = [
     ...(active.policy.forbiddenTokens ?? []),
@@ -338,18 +344,27 @@ export function downloadTextFile(
 
 export interface CopyResult {
   ok: boolean;
-  reason?: 'policy' | 'clipboard';
+  reason?: 'policy' | 'clipboard' | 'cross-board';
   message?: string;
 }
 /** Toast text for a copy attempt: policy blocks surface their reason, never a download fallback hint. */
 export function copyResultToast(result: CopyResult, success: string, clipboardFailure = 'Copy failed'): string {
   if (result.ok) return success;
-  return result.reason === 'policy'
+  return result.reason === 'policy' || result.reason === 'cross-board'
     ? (result.message ?? 'Copy blocked by redaction policy.')
     : clipboardFailure;
 }
 export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<CopyResult> {
-  const ctx = mergePolicy(opts);
+  let ctx: ReturnType<typeof mergePolicy>;
+  try {
+    ctx = mergePolicy(opts);
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'cross-board',
+      message: err instanceof Error ? err.message : 'Copy aborted: board changed.',
+    };
+  }
   let toCopy = text;
   if (ctx.policy.redacted) {
     const prepared = prepareTextExport(

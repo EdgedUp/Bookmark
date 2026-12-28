@@ -240,3 +240,31 @@ describe('audit hardening — redaction, store undo, signals, routing, corpus', 
     expect(toolbarText).toContain('id="globalRedactionToggle"');
   });
 });
+
+describe('scrubber manifest + separator variants', () => {
+  it('separator variants scrub; classification token does not leak via manifest', async () => {
+    const { prepareTextExport, scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = { redacted: true, classification: 'SECRET_BOARD ITAR', forbiddenTokens: ['SECRET_BOARD'] };
+    const scrubbed = scrubExportTokens(
+      'a SECRET-BOARD b SECRET BOARD c SECRET.BOARD d SECRET--BOARD e SECRET%5FBOARD f SECRETBOARD',
+      policy,
+    );
+    expect(scrubbed.text).not.toMatch(/SECRET/i);
+    const out = prepareTextExport(
+      { format: 'md', label: 'x', policy, boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null } },
+      'hello SECRET-BOARD',
+    );
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.content).not.toMatch(/SECRET/i);
+      expect(out.manifest.classification).not.toMatch(/SECRET/i);
+      expect(out.content).toContain('export-manifest:');
+    }
+    const json = prepareTextExport(
+      { format: 'json', label: 'x', policy, boardIdentity: { boardName: 'B', sourceSha256: null } },
+      JSON.stringify({ note: 'SECRET BOARD' }),
+    );
+    expect(json.ok).toBe(true);
+    if (json.ok) expect(json.content).not.toMatch(/SECRET/i);
+  });
+});

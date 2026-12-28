@@ -34,4 +34,20 @@ describe('column precedence (P1-16)', () => {
     ]);
     expect(r.rows[0].partNumber).toBe('REALPN');
   });
+
+  it('description/manufacturer headers do not hijack official PN or RefDes', () => {
+    const r = compareTeamcenterBom([row('R1', 'OLD')], [
+      ['Part Number Description', 'Manufacturer Part Number', 'Reference Designator Notes',
+       'Part Number', 'RefDes', 'Qty'],
+      ['RES 10K 0402', 'MFR-999', 'see note', 'REALPN', 'R1', '1'],
+    ]);
+    expect(r.rows[0].partNumber).toBe('REALPN');
+    expect(r.matched).toBe(1);
+    const onlyDesc = compareTeamcenterBom([row('R1', 'OLD')], [
+      ['Part Number Description', 'RefDes'],
+      ['RES 10K', 'R1'],
+    ]);
+    expect(onlyDesc.rows[0].partNumber).toBe('OLD');
+    expect(onlyDesc.officialCount).toBe(0);
+  });
 });

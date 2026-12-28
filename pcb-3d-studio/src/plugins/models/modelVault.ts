@@ -463,6 +463,48 @@ export function resolveVaultMapping(
   return candidates[0] ?? null;
 }
 
+
+/**
+ * Indexes whose vault mapping may TEACH a footprint signature.
+ * Component-scope mappings are board-specific: without a board SHA on
+ * both the mapping and the current board (and equality) they must not
+ * self-learn across boards. Family-scope mappings never teach (the
+ * family is derived from the spec itself, so teaching from it is
+ * circular). Part/package/manual mappings teach by exact normalized
+ * match; the signature gate still rejects weak/generic specs.
+ */
+export function vaultTeachingConfirmedIndexes(
+  rows: ReadonlyArray<{ id?: string; refDes: string; partNumber: string; packageName: string }>,
+  mappings: readonly VaultMapping[],
+  boardSha256: string | null | undefined,
+): Set<number> {
+  const out = new Set<number>();
+  rows.forEach((row, index) => {
+    const confirmed = mappings.some((mapping) => {
+      if (mapping.enabled === false) return false;
+      const match = normalizeVaultKey(mapping.match);
+      if (!match) return false;
+      switch (mapping.scope) {
+        case 'component':
+          return Boolean(mapping.boardSha256 && boardSha256 &&
+            mapping.boardSha256 === boardSha256) &&
+            (match === normalizeVaultKey(row.refDes) ||
+              (row.id !== undefined && mapping.match === row.id));
+        case 'part': return match === normalizeVaultKey(row.partNumber);
+        case 'package': return match === normalizeVaultKey(row.packageName);
+        case 'manual':
+          return match === normalizeVaultKey(row.packageName) ||
+            match === normalizeVaultKey(row.partNumber) ||
+            (row.id !== undefined && mapping.match === row.id);
+        case 'family': return false;
+        default: return false;
+      }
+    });
+    if (confirmed) out.add(index);
+  });
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 /* Search / filter / sort                                              */
 /* ------------------------------------------------------------------ */

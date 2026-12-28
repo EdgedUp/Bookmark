@@ -573,6 +573,7 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
       if (!spec) return;
       setExporting(true);
       setBusy(`Preparing ${spec.label} export…`);
+      const sourceSha256 = input?.boardSha256 || null;
       try {
         // Regenerate when options changed (or no deck yet) so the file
         // always matches the controls, honouring the capture toggle.
@@ -597,19 +598,19 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
         switch (kind) {
           case 'pptx': {
             const bytes = deckToPptx(renderDeck).slice();
-            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pptx', rawBytes: bytes });
+            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pptx', rawBytes: bytes, sourceSha256 });
             break;
           }
           case 'pdf': {
             const bytes = deckToPdf(renderDeck).slice();
-            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pdf', rawBytes: bytes });
+            downloadBlobFile(new Blob([bytes], { type: spec.mime }), filename, { policy, format: 'pdf', rawBytes: bytes, sourceSha256 });
             break;
           }
           case 'html':
-            downloadTextFile(deckToHtml(current), filename, spec.mime, { policy, format: 'html' });
+            downloadTextFile(deckToHtml(current), filename, spec.mime, { policy, format: 'html', sourceSha256 });
             break;
           case 'md':
-            downloadTextFile(deckToMarkdown(current), filename, spec.mime, { policy, format: 'md' });
+            downloadTextFile(deckToMarkdown(current), filename, spec.mime, { policy, format: 'md', sourceSha256 });
             break;
           case 'json':
             downloadTextFile(
@@ -632,11 +633,11 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
               ),
               filename,
               spec.mime,
-              { policy, format: 'json' },
+              { policy, format: 'json', sourceSha256 },
             );
             break;
           case 'csv':
-            downloadTextFile(deckTablesCsv(current), filename, spec.mime, { policy, format: 'csv' });
+            downloadTextFile(deckTablesCsv(current), filename, spec.mime, { policy, format: 'csv', sourceSha256 });
             break;
         }
         onToast?.(`Exported ${filename} (${current.slides.length} slides).`);
@@ -647,7 +648,7 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
         setExporting(false);
       }
     },
-    [deck, deckHasCaptures, generate, includeCaptures, onToast, stale],
+    [deck, deckHasCaptures, generate, includeCaptures, input, onToast, stale],
   );
 
   const slide = deck?.slides[Math.min(selected, Math.max(0, deck.slides.length - 1))] ?? null;

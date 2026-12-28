@@ -114,13 +114,25 @@ export function signatureFromSpec(
   source: SignatureSource,
   now = Date.now(),
 ): FootprintSignature | null {
-  if (spec.family === 'testpoint') return null;
-  if (spec.family === 'generic' && source !== 'vault' && source !== 'manual') return null;
-  if (spec.confidence < 0.85 && source === 'learned') return null;
+  if (spec.family === 'testpoint' || spec.family === 'generic') return null;
+  if (spec.source === 'generic-fallback') return null;
+  if (spec.confidence < 0.85) {
+    // A vault/manual mapping confirms a model assignment, not the parsed
+    // package identity. Weak specs may teach only when the package name
+    // itself corroborates the spec code (SOIC-8 -> SOIC8); a heuristic
+    // misparse (SOT-23 read as SOIC, CUSTOMPKG8 as generic) must not
+    // self-learn and persist. Learned/MIL teaching always needs >= 0.85.
+    if (source !== 'vault' && source !== 'manual') return null;
+    if (spec.source === 'ipc-geometry') return null;
+    const squash = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const name = squash(input.packageName);
+    const code = squash(spec.code);
+    if (!code || !name.includes(code)) return null;
+  }
   const token = /([A-Z]{2,}\d*)/.exec(input.packageName.toUpperCase())?.[1];
   return {
     id: `${source}-${spec.code}-${spec.pinCount}`.toLowerCase(),
-    canonical: spec.family === 'generic' ? input.packageName.toUpperCase() : spec.code,
+    canonical: spec.code,
     family: spec.family,
     subtype: spec.subtype,
     designation: spec.canonicalDesignation ?? spec.code,
@@ -436,8 +448,16 @@ export function loadStoredFootprintSignatures(
     return parsed.filter((s): s is FootprintSignature =>
       Boolean(s) && typeof s === 'object' &&
       typeof (s as FootprintSignature).canonical === 'string' &&
+      (s as FootprintSignature).family !== 'generic' &&
+      (s as FootprintSignature).family !== 'testpoint' &&
+      Number.isFinite((s as FootprintSignature).confidence) &&
+      (s as FootprintSignature).confidence >= 0.5 &&
       Number.isFinite((s as FootprintSignature).pinCount) &&
-      Number.isFinite((s as FootprintSignature).bodyXmm));
+      (s as FootprintSignature).pinCount > 0 &&
+      Number.isFinite((s as FootprintSignature).bodyXmm) &&
+      (s as FootprintSignature).bodyXmm > 0 &&
+      Number.isFinite((s as FootprintSignature).bodyYmm) &&
+      (s as FootprintSignature).bodyYmm > 0);
   } catch {
     return [];
   }
@@ -450,7 +470,7 @@ export function saveStoredFootprintSignatures(
 ): void {
   if (!storage) return;
   try {
-    const learned = signatures.filter((s) => s.source !== 'seed').slice(-200);
+    const learned = signatures.filter((s) => s.source !== 'seed' && s.family !== 'generic' && s.family !== 'testpoint').slice(-200);
     storage.setItem(FOOTPRINT_SIGNATURES_STORAGE_KEY, JSON.stringify(learned));
   } catch {
     // Storage full/blocked: signatures remain session-only.

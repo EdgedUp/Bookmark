@@ -45,13 +45,16 @@ export function useExportActions({
     async (kind: ExportKind) => {
       const s = useViewerStore.getState();
       const stem = safeFileStem(s.boardName);
+      // Capture board identity before any await; download helpers fail
+      // closed if the board changed while the export was prepared.
+      const sourceSha256 = s.boardSha256 || null;
       if (kind === 'png-transparent') {
         const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });
         if (!dataUrl) {
           showToast('Screenshot failed — viewer is not ready.');
           return;
         }
-        downloadDataUrl(dataUrl, `${stem}-transparent.png`);
+        downloadDataUrl(dataUrl, `${stem}-transparent.png`, { sourceSha256 });
         showToast(`Exported ${stem}-transparent.png`);
         return;
       }
@@ -64,7 +67,7 @@ export function useExportActions({
           showToast('Screenshot failed — viewer is not ready.');
           return;
         }
-        downloadDataUrl(dataUrl, `${stem}.png`);
+        downloadDataUrl(dataUrl, `${stem}.png`, { sourceSha256 });
         showToast(`Exported ${stem}.png`);
         return;
       }
@@ -86,26 +89,26 @@ export function useExportActions({
           showToast('Screenshot pair failed — could not capture both views.');
           return;
         }
-        downloadDataUrl(populatedUrl, `${stem}-populated.png`);
-        downloadDataUrl(bareUrl, `${stem}-bare.png`);
+        downloadDataUrl(populatedUrl, `${stem}-populated.png`, { sourceSha256 });
+        downloadDataUrl(bareUrl, `${stem}-bare.png`, { sourceSha256 });
         showToast(`Exported ${stem}-populated.png & ${stem}-bare.png`);
         return;
       }
       if (kind === 'glb') {
         if (!s.glbBytes) return;
-        downloadBlobFile(new Blob([s.glbBytes], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb', rawBytes: new Uint8Array(s.glbBytes) });
+        downloadBlobFile(new Blob([s.glbBytes], { type: 'model/gltf-binary' }), `${stem}.glb`, { format: 'glb', rawBytes: new Uint8Array(s.glbBytes), sourceSha256 });
         showToast(`Exported ${stem}.glb`);
         return;
       }
       if (kind === 'bom-csv') {
         const { exportBomCsv } = await import('../plugins/bom/bomExport');
-        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName);
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256);
         showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
         return;
       }
       if (kind === 'bom-xls') {
         const { exportBomExcel } = await import('../plugins/bom/bomExport');
-        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName);
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256);
         showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
         return;
       }
@@ -114,6 +117,7 @@ export function useExportActions({
           buildNetlistJson(s.boardName, s.nets, s.pins),
           `${stem}-netlist.json`,
           'application/json;charset=utf-8',
+          { sourceSha256 },
         );
         showToast(`Exported ${stem}-netlist.json (${s.nets.length} nets)`);
         return;
@@ -123,6 +127,7 @@ export function useExportActions({
           buildNetlistCsv(s.nets, s.pins),
           `${stem}-netlist.csv`,
           'text/csv;charset=utf-8',
+          { sourceSha256 },
         );
         showToast(`Exported ${stem}-netlist.csv`);
         return;
@@ -132,6 +137,7 @@ export function useExportActions({
           buildEcadCoordsCsv(s.bomRows, s.geometryIndex),
           `${stem}-centroids.csv`,
           'text/csv;charset=utf-8',
+          { sourceSha256 },
         );
         showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
       }
@@ -152,11 +158,12 @@ export function useExportActions({
     const overrides = polarityOverridesRef.current;
     const redacted = s.redactionEnabled;
     const url = buildShareableUrl(window.location.href, {
+      redacted,
       sampleId: redacted ? null : s.sampleId,
       camera: viewer?.getCameraState() ?? null,
       highlightedNets: redacted ? [] : s.highlightedNets,
-      hiddenLayerIds,
-      visibleLayerIds,
+      hiddenLayerIds: redacted ? [] : hiddenLayerIds,
+      visibleLayerIds: redacted ? [] : visibleLayerIds,
       xray: s.xray,
       bareBoard,
       lighting: lightingPreset,
@@ -168,8 +175,12 @@ export function useExportActions({
       selectionId: redacted ? null : (s.selection?.id ?? null),
       activeTab: s.activeTab,
     });
-    const copied = await copyToClipboard(url);
-    if (copied.ok || copied.reason !== 'policy') window.history.replaceState(null, '', url);
+    const copied = await copyToClipboard(url, { sourceSha256: s.boardSha256 || null });
+    // Never write a redacted share URL into history on a failed/blocked
+    // copy; history is a leak surface of its own.
+    if (copied.ok || (!redacted && copied.reason === 'clipboard')) {
+      window.history.replaceState(null, '', url);
+    }
     showToast(copied.ok ? 'Shareable URL copied to clipboard.' : (copied.reason === 'policy' ? (copied.message ?? 'Copy blocked by redaction policy.') : 'Updated URL hash with current view.'));
   }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef]);
 

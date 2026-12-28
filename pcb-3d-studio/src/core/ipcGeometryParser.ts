@@ -3,7 +3,6 @@ import { isCopperLayerFunction } from './layerFunction';
 import {
   findFirstTag,
   forEachXmlToken,
-  isXmlTokenStream,
   parseXmlAttrs as parseAttrs,
   type XmlTokenStream,
 } from './ipcXmlScanner';
@@ -89,6 +88,9 @@ export interface IpcHoleFeature {
   fromLayer?: string;
   toLayer?: string;
   stepInstance?: string;
+  /** Representative hole emitted for a SlotCavity; never dedupe-merged
+   * with a coincident round hole (distinct physical features). */
+  isSlot?: boolean;
 }
 
 /** A <SlotCavity>: plated/non-plated slot (obround, routed cutout...).
@@ -342,20 +344,20 @@ const COPPER_FEATURE_TAGS = new Set([
  * with traces/pads — keep their conductor status even when the substrate
  * material is FR-4/Rogers/etc.
  */
-interface LayerPreScan { vetoed: Set<string>; stackupOrder: string[] }
+interface LayerPreScan {
+  vetoed: Set<string>;
+  stackupOrder: string[];
+  layerDecls: Map<string, { fn: string; side: string }>;
+  drillSpans: Map<string, { fromLayer: string; toLayer: string }>;
+  keepoutLayers: Set<string>;
+}
 
 function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
   const vetoed = new Set<string>();
-  // Early-out: no StackupLayer anywhere means nothing can be vetoed. The
-  // string path keeps its historical substring test; the stream path
-  // checks tokens instead (a StackupLayer token implies the substring,
-  // and a substring with no such token — comment/CDATA/attribute text —
-  // yields an empty veto set from the scan below either way).
-  if (isXmlTokenStream(input)) {
-    if (!input.tokens.some((t) => t.localName.toLowerCase() === 'stackuplayer')) return { vetoed, stackupOrder: [] };
-  } else if (!/stackuplayer/i.test(input)) {
-    return { vetoed, stackupOrder: [] };
-  }
+  // No early-out: layer declarations / drill spans / keepout layers are
+  // needed even when declared after the Step that uses them, and even
+  // without a Stackup. The token stream is shared in production, so this
+  // is an iteration, not a re-scan.
   const layerDecls = new Map<string, { fn: string; side: string }>();
   const stackupEntries = new Map<string, { materials: string[]; specRefs: string[] }>();
   const specHints = new Map<string, string>();
@@ -364,6 +366,8 @@ function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
   // order with their sequence attribute, for conductor ordering.
   const stackupEntriesOrdered: Array<{ ref: string; sequence: number | null; idx: number }> = [];
   const layerGroups = new Map<string, string[]>();
+  const drillSpans = new Map<string, { fromLayer: string; toLayer: string }>();
+  let currentLayerDecl: string | null = null;
   let stackupDepth = 0;
   let seenStackup = false;
   let inFirstStackup = false;
@@ -398,6 +402,8 @@ function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
         if (entry) recordStackupEntry(entry);
       } else if (name === 'layerfeature') {
         layerFeatureStack.pop();
+      } else if (name === 'layer') {
+        currentLayerDecl = null;
       }
       return;
     }
@@ -425,6 +431,13 @@ function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
           fn: (attrs.layerFunction || '').toUpperCase(),
           side: (attrs.side || '').toUpperCase(),
         });
+      }
+      currentLayerDecl = !token.selfClosing && attrs.name ? attrs.name : null;
+    } else if (name === 'span' && currentLayerDecl) {
+      const attrs = parseAttrs(token.rawAttrs);
+      const decl = layerDecls.get(currentLayerDecl);
+      if (decl && decl.fn === 'DRILL' && attrs.fromLayer && attrs.toLayer) {
+        drillSpans.set(currentLayerDecl, { fromLayer: attrs.fromLayer, toLayer: attrs.toLayer });
       }
     } else if (name === 'stackuplayer') {
       const attrs = parseAttrs(token.rawAttrs);
@@ -505,7 +518,16 @@ function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
     if (members && members.length > 0) stackupOrder.push(...members);
     else stackupOrder.push(entry.ref);
   }
-  return { vetoed, stackupOrder };
+  const keepoutLayers = new Set<string>();
+  for (const [layerName, decl] of layerDecls) {
+    const fnNorm = decl.fn.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const nameNorm = layerName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (fnNorm.includes('KEEPOUT') ||
+        (!isCopperLayerFunction(decl.fn) && nameNorm.includes('KEEPOUT'))) {
+      keepoutLayers.add(layerName);
+    }
+  }
+  return { vetoed, stackupOrder, layerDecls, drillSpans, keepoutLayers };
 }
 
 /**
@@ -581,11 +603,24 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   // features or a TOP/BOTTOM side keep their conductor status.
   const preScan = layerPreScan(input);
   const dielectricMaterialLayers = preScan.vetoed;
+  const keepoutLayers = preScan.keepoutLayers;
+  const isKeepoutLayer = (name: string | null | undefined): boolean =>
+    Boolean(name && keepoutLayers.has(name));
 
   // Parse blocks linearly using a lightweight tag tokenizer for open/close nesting
   const conductorLayers: string[] = [];
   const conductorSet = new Set<string>();
   const layerSides: Record<string, string> = {};
+  // Seed from the pre-scan so layers declared after their Step still
+  // classify features correctly; the Layer handler below is idempotent.
+  for (const [layerName, decl] of preScan.layerDecls) {
+    layerSides[layerName] = decl.side || 'INTERNAL';
+    if (isCopperLayerFunction(decl.fn) && !dielectricMaterialLayers.has(layerName) &&
+        !keepoutLayers.has(layerName) && !conductorSet.has(layerName)) {
+      conductorSet.add(layerName);
+      conductorLayers.push(layerName);
+    }
+  }
   const packages: IpcPackageDefinition[] = [];
 
   // Per-Step geometry buckets: features land in the bucket of the Step
@@ -700,7 +735,9 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
 
   const stack: string[] = [];
   let dictLineUnit: IpcUnit = globalUnit;
+  const dictLineUnitStack: IpcUnit[] = [];
   let dictStdUnit: IpcUnit = globalUnit;
+  const dictStdUnitStack: Array<{ std: IpcUnit; prim: IpcUnit }> = [];
   let entryLineId: string | null = null;
   let entryStdId: string | null = null;
   let dictPrimUnit: IpcUnit = globalUnit;
@@ -734,7 +771,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   const layerFeatureStack: Array<{ name: string | null; negative: boolean }> = [];
   // Drill layers declare their span once: <Layer name="d_1_28"
   // layerFunction="DRILL"><Span fromLayer="top_pads_1" toLayer="bot_pads_28"/>
-  const drillLayerSpans = new Map<string, { fromLayer: string; toLayer: string }>();
+  const drillLayerSpans = new Map<string, { fromLayer: string; toLayer: string }>(preScan.drillSpans);
   let currentDrillLayer: string | null = null;
   let activeSetNet = '';
   let activeSetPadUsage = '';
@@ -959,18 +996,21 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       // padUsage="VIA" on dedicated pad layers (top_pads_i, ...) with no
       // Hole/PadStack at all — keep those pads even off conductor layers
       // so via-to-net attribution survives.
-      if (!isNegativePolarity() && (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA')) {
+      if (!isNegativePolarity() && !isKeepoutLayer(targetLayer) && !isKeepoutLayer(activeLayerFeature) &&
+          (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA')) {
         pads.push(entry);
       }
       // Drill layers whose features are Pad elements (no Hole): each pad
       // is a drill hit with the layer's declared span.
-      if (!isNegativePolarity() && targetLayer && drillLayerSpans.has(targetLayer)) {
+      if (!isNegativePolarity() && !isKeepoutLayer(targetLayer) && !isKeepoutLayer(activeLayerFeature) &&
+          targetLayer && drillLayerSpans.has(targetLayer)) {
         holes.push({
           name: '', net, x: center.x, y: center.y, diameterMm: dia, padDiameterMm: null,
           platingStatus: 'VIA', ...drillLayerSpans.get(targetLayer),
         });
       }
-      if (!isNegativePolarity() && net && padCompRef) {
+      if (!isNegativePolarity() && !isKeepoutLayer(targetLayer) && !isKeepoutLayer(activeLayerFeature) &&
+          net && padCompRef) {
         addNetPin(net, padCompRef, padPin);
       }
     }
@@ -1055,6 +1095,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     curSlot = null;
     slotOutlineDepth = 0;
     if (isNegativePolarity()) return;
+    if (isKeepoutLayer(st.layerName) || isKeepoutLayer(activeLayerFeature)) return;
     const affine = composeAffine(
       st.parentAffine,
       affineFromLocRotMirror(st.locX, st.locY, st.rotDeg, st.mirror),
@@ -1078,6 +1119,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       net: st.net,
       x: 0, y: 0, diameterMm: 0, padDiameterMm: null,
       platingStatus: st.platingStatus,
+      isSlot: true,
       ...(st.fromLayer ? { fromLayer: st.fromLayer } : {}),
       ...(st.toLayer ? { toLayer: st.toLayer } : {}),
     };
@@ -1152,11 +1194,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     const primUnit = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
 
     if (name === 'dictionarylinedesc') {
-      dictLineUnit = parseUnit(attrs.units, globalUnit);
+      if (!selfClosing) {
+        dictLineUnitStack.push(dictLineUnit);
+        dictLineUnit = parseUnit(attrs.units, globalUnit);
+      }
     } else if (name === 'dictionarystandard' || name === 'dictionaryuser') {
-      dictStdUnit = parseUnit(attrs.units, globalUnit);
-      dictPrimUnit = dictStdUnit;
-      if (!selfClosing) dictDepth++;
+      if (!selfClosing) {
+        dictStdUnitStack.push({ std: dictStdUnit, prim: dictPrimUnit });
+        dictStdUnit = parseUnit(attrs.units, globalUnit);
+        dictPrimUnit = dictStdUnit;
+        dictDepth++;
+      }
     } else if (name === 'entrylinedesc') {
       entryLineId = attrs.id || null;
     } else if (name === 'entrystandard' || name === 'entryuser') {
@@ -1383,14 +1431,18 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       activeLayerFeature = attrs.layerRef || null;
       activeSetNet = '';
       activeSetPadUsage = '';
-      layerFeatureNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
+      layerFeatureNegative = String(attrs.polarity || '').trim().toUpperCase() === 'NEGATIVE';
       activeSetNegative = false;
     } else if (name === 'set') {
       setStack.push({ net: activeSetNet, padUsage: activeSetPadUsage, negative: activeSetNegative });
-      activeSetNet = attrs.net ?? '';
+      // Nested Sets inherit unspecified attributes from the enclosing
+      // Set; negative polarity is cumulative and cannot be undone by a
+      // nested positive Set.
+      activeSetNet = attrs.net ?? activeSetNet;
       if (curSlot && attrs.net) curSlot.net = attrs.net;
-      activeSetPadUsage = attrs.padUsage ?? '';
-      activeSetNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
+      activeSetPadUsage = attrs.padUsage ?? activeSetPadUsage;
+      activeSetNegative = activeSetNegative ||
+        String(attrs.polarity || '').trim().toUpperCase() === 'NEGATIVE';
     } else if (name === 'features' || name === 'group') {
       // Child <Location>/<Xform> refine this frame before its geometry;
       // x/y/rotation/mirror attributes are accepted as the same fields.
@@ -1402,7 +1454,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         locY: unitToMm(num(attrs.y, 0), globalUnit),
         rotDeg: num(attrs.rotation, 0),
         mirror: parseMirrorAttr(attrs.mirror),
-        negativeOwn: String(attrs.polarity || '').toUpperCase() === 'NEGATIVE',
+        negativeOwn: String(attrs.polarity || '').trim().toUpperCase() === 'NEGATIVE',
         affine: IDENTITY_AFFINE,
       };
       xformStack.push(frame);
@@ -1743,7 +1795,12 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
 
   const finalizeCloseTag = (rawName: string) => {
     const name = rawName.toLowerCase();
-    if (name === 'entrylinedesc') {
+    if (name === 'dictionarylinedesc') {
+      // Restore the enclosing dictionary's unit; a stray EntryLineDesc
+      // after the dictionary must not inherit its unit.
+      dictLineUnit = dictLineUnitStack.pop() ?? globalUnit;
+      entryLineId = null;
+    } else if (name === 'entrylinedesc') {
       entryLineId = null;
     } else if (name === 'thermal' || name === 'donut') {
       if (suppressPrimStack[suppressPrimStack.length-1]===name) suppressPrimStack.pop();
@@ -1762,6 +1819,9 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       }
     } else if (name === 'dictionarystandard' || name === 'dictionaryuser') {
       if (dictDepth>0) dictDepth--;
+      const prev = dictStdUnitStack.pop();
+      dictStdUnit = prev ? prev.std : globalUnit;
+      dictPrimUnit = prev ? prev.prim : globalUnit;
     } else if (name === 'padstackdef') {
       if (curPadStackDef?.name) padStackDefs.set(curPadStackDef.name,curPadStackDef);
       curPadStackDef=null; curPadStackPadLayer='';
@@ -1885,7 +1945,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'pad' || name === 'layerpad') {
       flushPad();
     } else if (name === 'hole' || name === 'layerhole') {
-      if (curHole && !isNegativePolarity() && Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
+      if (curHole && !isNegativePolarity() && !isKeepoutLayer(activeLayerFeature) &&
+          Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
         if (inPadStackNet !== null) padStackHoles.push(curHole);
         else holes.push(curHole);
       }
@@ -2173,11 +2234,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   // Same XY/diameter/plating merges into the richer record; conflicting
   // net/span/step records (stacked vias) are kept separate.
   {
+    const platingClass = (raw: string): string => {
+      const v = (raw || '').toUpperCase().replace(/[-_\s]/g, '');
+      if (['NONPLATED', 'NPTH', 'UNPLATED', 'NOTPLATED', 'TOOLING', 'TOOLINGHOLE'].includes(v)) return 'NONPLATED';
+      if (['VIA', 'PLATED', 'PTH', 'PLATEDTHROUGH', 'PLATEDTHROUGHHOLE', 'THROUGH', 'THROUGHHOLE'].includes(v)) return 'PLATED';
+      return v || 'PLATED';
+    };
     const byKey = new Map<string, IpcHoleFeature[]>();
     const deduped: IpcHoleFeature[] = [];
     for (const h of outHoles) {
       const key = [h.x, h.y, h.diameterMm].map((v) => Math.round(v * 1e6)).join(':') +
-        `|${(h.platingStatus || '').toUpperCase()}`;
+        `|${platingClass(h.platingStatus)}|${h.isSlot ? 'slot' : 'round'}`;
       const list = byKey.get(key) ?? [];
       const match = list.find((e) =>
         (!e.net || !h.net || e.net === h.net) &&
@@ -2185,10 +2252,20 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         (!e.toLayer || !h.toLayer || e.toLayer === h.toLayer) &&
         (e.stepInstance === h.stepInstance));
       if (match) {
+        // Preserve the richer record's fields.
+        if (!match.name && h.name) match.name = h.name;
         if (!match.net && h.net) match.net = h.net;
         if (!match.fromLayer && h.fromLayer) match.fromLayer = h.fromLayer;
         if (!match.toLayer && h.toLayer) match.toLayer = h.toLayer;
-        if (match.padDiameterMm === null && h.padDiameterMm !== null) match.padDiameterMm = h.padDiameterMm;
+        if (h.padDiameterMm !== null &&
+            (match.padDiameterMm === null || h.padDiameterMm > match.padDiameterMm)) {
+          match.padDiameterMm = h.padDiameterMm;
+        }
+        // VIA is more specific than generic PLATED/PTH synonyms.
+        if (match.platingStatus.toUpperCase() !== 'VIA' &&
+            h.platingStatus.toUpperCase() === 'VIA') {
+          match.platingStatus = h.platingStatus;
+        }
       } else {
         list.push(h); byKey.set(key, list); deduped.push(h);
       }

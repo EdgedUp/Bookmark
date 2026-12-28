@@ -152,7 +152,7 @@ function specHints(xml: string, ignored: readonly [number, number][]): Map<strin
           if (value) pieces.push(value);
         }
       }
-      const typePattern = /<(?:Dielectric|Conductor|General)\b[^>]*\btype\s*=\s*(["'])(.*?)\1/gi;
+      const typePattern = /<(?:[\w.-]+:)?(?:Dielectric|Conductor|General)\b[^>]*\btype\s*=\s*(["'])(.*?)\1/gi;
       let typeMatch: RegExpExecArray | null;
       while ((typeMatch = typePattern.exec(block)) !== null) pieces.push(typeMatch[2]);
       hints.set(name, pieces.join(' '));

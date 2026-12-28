@@ -24,8 +24,8 @@ export function parseIpcUnit(raw: string | undefined | null, fallback: IpcUnit =
   if (u === 'INCH' || u === 'IN' || u === 'INCHES') return 'INCH';
   if (
     u === 'MICRON' || u === 'MICRONS' ||
-    u === 'MICROMETER' ||
-    u === 'MICROMETRE' ||
+    u === 'MICROMETER' || u === 'MICROMETERS' ||
+    u === 'MICROMETRE' || u === 'MICROMETRES' ||
     u === 'UM' ||
     u === 'µM' ||
     u === 'ΜM' ||
@@ -34,9 +34,9 @@ export function parseIpcUnit(raw: string | undefined | null, fallback: IpcUnit =
     return 'MICRON';
   }
   if (u === 'MIL' || u === 'MILS' || u === 'THOU' || u === 'THOUS') return 'MIL';
-  if (u === 'CM' || u === 'CENTIMETER' || u === 'CENTIMETRE') return 'CENTIMETER';
-  if (u === 'M' || u === 'METER' || u === 'METRE') return 'METER';
-  if (u === 'MILLIMETER' || u === 'MILLIMETRE' || u === 'MM') return 'MILLIMETER';
+  if (u === 'CM' || u === 'CENTIMETER' || u === 'CENTIMETERS' || u === 'CENTIMETRE' || u === 'CENTIMETRES') return 'CENTIMETER';
+  if (u === 'M' || u === 'METER' || u === 'METERS' || u === 'METRE' || u === 'METRES') return 'METER';
+  if (u === 'MILLIMETER' || u === 'MILLIMETERS' || u === 'MILLIMETRE' || u === 'MILLIMETRES' || u === 'MM') return 'MILLIMETER';
   return fallback;
 }
 
@@ -63,4 +63,18 @@ export function parseIpcNumber(raw: string | undefined | null): number | null {
   if (!trimmed) return null;
   const n = Number(trimmed);
   return Number.isFinite(n) ? n : null;
+}
+
+const RECOGNIZED_UNITS = new Set([
+  'INCH', 'INCHES', 'IN', 'MICRON', 'MICRONS', 'MICROMETER', 'MICROMETERS',
+  'MICROMETRE', 'MICROMETRES', 'UM', 'µM', 'ΜM', 'MIL', 'MILS', 'THOU', 'THOUS',
+  'CM', 'CENTIMETER', 'CENTIMETERS', 'CENTIMETRE', 'CENTIMETRES',
+  'M', 'METER', 'METERS', 'METRE', 'METRES',
+  'MILLIMETER', 'MILLIMETERS', 'MILLIMETRE', 'MILLIMETRES', 'MM',
+]);
+
+/** True when `raw` is a unit spelling parseIpcUnit actually recognizes. */
+export function isRecognizedIpcUnit(raw: string | undefined | null): boolean {
+  const trimmed = (raw ?? '').trim();
+  return RECOGNIZED_UNITS.has(trimmed.toUpperCase()) || trimmed.toLowerCase() === 'µm';
 }
