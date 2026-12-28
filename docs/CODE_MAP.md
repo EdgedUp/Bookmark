@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3459 lines)
-- L211:App
+### pcb-3d-studio/src/App.tsx (3521 lines)
+- L328:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -718,8 +718,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/state/viewerStore.ts (613 lines)
-- L29:asBoardKey, L36:computeSha256Hex, L269:DEFAULT_APPEARANCE, L329:useViewerStore
+### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
+- L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
+### pcb-3d-studio/src/state/viewerStore.ts (644 lines)
+- L30:asBoardKey, L37:computeSha256Hex, L270:DEFAULT_APPEARANCE, L330:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -1168,6 +1170,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L139: prevents a conflicting ceramic-discrete MIL suffix from hijacking an explicit…
 - L152: orients MELF cathode band to IPC cathode pad label and pinOne direction
 - L182: preserves full perimeter rows/columns when decimating extreme arrays
+### pcb-3d-studio/src/__tests__/hoverCoalesce.test.ts (232 lines, 16 cases)
+- L47: isSameHover
+- L48: treats null/null as same and null/element as different
+- L54: dedupes on id+kind, not object identity or properties
+- L63: HoverCoalescer
+- L64: uses a 50-80ms settle delay by default
+- L73: coalesces a sweep: only the settled element commits
+- L90: does not reset the settle timer when the pending element repeats
+- L104: dedupes against the committed hover and drops crossed elements
+- L118: commits clear immediately and cancels any pending hover
+- L135: flush commits pending immediately; cancel drops it
+- L153: viewerStore hover wiring
+- L167: commits only the settled hover during a sweep
+- L180: dedupes same id/kind with no store notification
+- L198: clears immediately, cancelling a pending hover
+- L211: flushes pending hover synchronously on selection
+- L223: cancels pending hover on board session change
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
