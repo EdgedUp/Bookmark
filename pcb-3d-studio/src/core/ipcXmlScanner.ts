@@ -48,7 +48,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 /** Decodes XML named entities and decimal/hex numeric character references. */
 export function decodeXmlEntities(value: string): string {
   if (!value.includes('&')) return value;
-  return value.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (full, body: string) => {
+  return value.replace(/&(#x[0-9a-fA-F]+|#X[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (full, body: string) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const code = Number.parseInt(body.slice(2), 16);
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
@@ -80,9 +80,11 @@ export function stripXmlPrefix(name: string): string {
  * CDATA sections, and processing instructions.
  */
 export function computeIgnoredRanges(xml: string): Array<[number, number]> {
-  if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) {
-    return [];
-  }
+  // No `includes()` marker pre-check: each one is a full-document scan,
+  // and the loop below already returns [] when no marker exists. On the
+  // 21 MB sample the three pre-scans cost ~22 ms of this function's
+  // ~30 ms, and it runs twice per board prepare (compatibility +
+  // sanitizer). The loop itself is unchanged, so ranges are identical.
   const ranges: Array<[number, number]> = [];
   const len = xml.length;
   let i = 0;
@@ -314,11 +316,115 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
   return blocks;
 }
 
+/**
+ * Shared, single-pass XML token stream (step 7a).
+ *
+ * Tokenize a document once with {@link createXmlTokenStream} and hand the
+ * same stream to every parser that accepts one, instead of each parser
+ * re-scanning the full XML string with {@link forEachXmlTag} /
+ * {@link extractTagBlocks}. Tokens are exactly the tokens
+ * {@link forEachXmlTag} would emit for `stream.xml`, in document order,
+ * with the same comment/CDATA/PI skipping and quote/namespace handling;
+ * token offsets index into `stream.xml`, so a stream is bound to the
+ * document it was created from and must never be reused for another one.
+ *
+ * The stream retains the source string plus one token object per tag, so
+ * drop it once the parse pipeline that shares it has finished.
+ * Migrated so far: `ipcStackupParser`, `ipcGeometryParser` (step 7b),
+ * conformance vendor-profile detection when supplied a stream (step 7c;
+ * its string input keeps the legacy regex fast path and never tokenizes),
+ * and the conformance main scan (step 7d; raw-bound stream supplied by
+ * the caller, or built inside conformance under a measured size cap —
+ * large string-only documents keep the legacy TAG_RE scan), and the
+ * connectivity XML net scan (step 7e; same measured hybrid).
+ * Other parsers still scan the raw string and migrate one at a time
+ * behind equivalence tests.
+ */
+export interface XmlTokenStream {
+  /** Source document the tokens were scanned from. */
+  readonly xml: string;
+  /** Every tag token in document order (comments/CDATA/PIs skipped). */
+  readonly tokens: readonly XmlTagToken[];
+}
+
+/** Tokenizes `xml` once into a shareable {@link XmlTokenStream}. */
+export function createXmlTokenStream(xml: string): XmlTokenStream {
+  const tokens: XmlTagToken[] = [];
+  forEachXmlTag(xml, (token) => {
+    tokens.push(token);
+  });
+  return { xml, tokens };
+}
+
+/** Type guard distinguishing a pre-tokenized stream from a raw XML string. */
+export function isXmlTokenStream(value: string | XmlTokenStream): value is XmlTokenStream {
+  return typeof value !== 'string';
+}
+
+/**
+ * {@link extractTagBlocks} over an already-tokenized stream: returns the
+ * identical block strings `extractTagBlocks(stream.xml, tagName)` would,
+ * without re-scanning the document. Balanced nesting, self-closing,
+ * stray-close, and unclosed-element handling match `extractTagBlocks`
+ * exactly because both walk the same token sequence with the same
+ * depth algorithm.
+ */
+export function tokenStreamTagBlocks(stream: XmlTokenStream, tagName: string): string[] {
+  const target = tagName.toLowerCase();
+  // Length pre-filter avoids a toLowerCase allocation per token; it is
+  // only sound for ASCII targets (non-ASCII lowercasing can change length).
+  const asciiTarget = /^[\x00-\x7f]*$/.test(target);
+  const blocks: string[] = [];
+  let depth = 0;
+  let blockStart = -1;
+
+  for (const token of stream.tokens) {
+    if (asciiTarget && token.localName.length !== target.length) continue;
+    if (token.localName.toLowerCase() !== target) continue;
+    if (!token.isClose) {
+      if (token.selfClosing) {
+        if (depth === 0) blocks.push(token.tagText);
+      } else {
+        if (depth === 0) blockStart = token.start;
+        depth++;
+      }
+    } else if (depth > 0) {
+      depth--;
+      if (depth === 0 && blockStart >= 0) {
+        blocks.push(stream.xml.slice(blockStart, token.end));
+        blockStart = -1;
+      }
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Iterates the tokens of a raw XML string (scanning it, exactly as
+ * {@link forEachXmlTag}) or of a shared {@link XmlTokenStream} (walking
+ * the pre-tokenized array, no re-scan). Token sequence and the
+ * return-`false`-to-stop contract are identical either way, so a parser
+ * migrated to `string | XmlTokenStream` keeps its string path byte-for-
+ * byte and only skips scans when the caller supplies a stream.
+ */
+export function forEachXmlToken(
+  input: string | XmlTokenStream,
+  handler: (token: XmlTagToken) => boolean | void,
+): void {
+  if (typeof input === 'string') {
+    forEachXmlTag(input, handler);
+    return;
+  }
+  for (const token of input.tokens) {
+    if (handler(token) === false) return;
+  }
+}
+
 /** Finds the first opening tag whose local name matches `tagName` (case-insensitive). */
-export function findFirstTag(xml: string, tagName: string): XmlTagToken | null {
+export function findFirstTag(input: string | XmlTokenStream, tagName: string): XmlTagToken | null {
   const target = tagName.toLowerCase();
   let found: XmlTagToken | null = null;
-  forEachXmlTag(xml, (token) => {
+  forEachXmlToken(input, (token) => {
     if (!token.isClose && token.localName.toLowerCase() === target) {
       found = token;
       return false;

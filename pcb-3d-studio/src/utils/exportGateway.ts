@@ -122,21 +122,78 @@ export function fnv1a32BytesHex(bytes: Uint8Array): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+/**
+ * Separator spellings a forbidden token may hide behind: literal
+ * `- _ space . / \`, percent-encoded (`%5F`/`%2D`/`%20`, either case via
+ * the `i` flag on every pattern built from this), and HTML entities.
+ * Runs are bounded to {0,4} separators — never `*` — so a long run of
+ * separator characters cannot drive exponential backtracking; a token
+ * separated by more than four separators is still caught fail-closed by
+ * the leak scanner's squashed comparison for long tokens.
+ */
+const SEP_PATTERN = String.raw`(?:[-_\s./\\]|%5f|%2d|%20|&#95;|&#x5f;|&#45;|&#x2d;|&nbsp;)`;
+const SEP_RUN = `${SEP_PATTERN}{0,4}`;
+
+function escapeRegExpLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Regex source matching a forbidden token across separator variants:
+ * SECRET_BOARD / SECRET-BOARD / SECRET BOARD / SECRET.BOARD /
+ * SECRET%5FBOARD, repeated separators (up to four) included. A
+ * separator-free token of 4+ chars also matches separated spellings
+ * (SECRETBOARD vs SECRET_BOARD).
+ */
+function tokenVariantPattern(tok: string): string {
+  if (/[-_\s./\\]/.test(tok)) {
+    return escapeRegExpLiteral(tok).replace(/(?:[-_\s./\\])+/g, SEP_RUN);
+  }
+  if (tok.length >= 4) {
+    return [...tok].map(escapeRegExpLiteral).join(SEP_RUN);
+  }
+  return escapeRegExpLiteral(tok);
+}
+
+/**
+ * Short tokens (< 6 chars: refDes, layer/net names like U99/GND/TOP,
+ * generic words like "hash") only count as whole words — not preceded
+ * or followed by a word character — so they neither scrub nor block
+ * inside JSON keys ("hashValue"), identifiers ("U100" for "U1"), or
+ * base64 substrings. An exact word still scrubs and still scans as a
+ * leak. Scrubber and scanner share this definition exactly.
+ */
+function isShortToken(tok: string): boolean {
+  return tok.length < 6;
+}
+
+function shortTokenRegExp(tok: string, flags: string): RegExp {
+  return new RegExp(
+    `(?<![A-Za-z0-9_])(?:${tokenVariantPattern(tok)})(?![A-Za-z0-9_])`,
+    flags,
+  );
+}
+
 export function scanExportForLeaks(
   payload: string,
   policy: ExportPolicy,
 ): LeakScanResult {
   if (!policy.redacted) return { clean: true, hits: [] };
   const hits: string[] = [];
-  const lower = payload.toLowerCase();
+  let decoded = payload;
+  try { decoded = decodeURIComponent(payload); } catch { /* keep raw */ }
+  decoded = decoded.replace(/&#x([0-9a-f]+);/gi, (_m,h)=>String.fromCharCode(parseInt(h,16)))
+    .replace(/&#(\d+);/g, (_m,d)=>String.fromCharCode(Number(d)));
+  const lower = decoded.toLowerCase();
+  const squashed = lower.replace(/[-_\s]+/g, '');
   for (const tok of policy.forbiddenTokens ?? []) {
     const t = tok.trim();
     if (!t) continue;
-    if (t.length < 3) {
-      const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(?:^|[^a-z0-9_])${escaped}(?:$|[^a-z0-9_])`, 'i');
-      if (re.test(payload)) hits.push(t);
-    } else if (lower.includes(t.toLowerCase())) {
+    if (isShortToken(t)) {
+      // Same word-boundary variant the scrubber uses, tested against the
+      // decoded payload so percent/entity spellings cannot slip past.
+      if (shortTokenRegExp(t, 'i').test(decoded)) hits.push(t);
+    } else if (lower.includes(t.toLowerCase()) || squashed.includes(t.toLowerCase().replace(/[-_\s]+/g,''))) {
       hits.push(t);
     }
   }
@@ -154,7 +211,19 @@ function buildRedactedFileName(format: ExportFormat, contentHash: string): strin
   return `redacted-${format}-${contentHash}.${format}`;
 }
 
-function embedManifest(format: ExportFormat, content: string, manifest: ExportManifest): string {
+/**
+ * Embeds the manifest and returns the manifest *values* actually
+ * embedded alongside it. The final leak scan runs over those values —
+ * never over the serialized manifest text — so boilerplate keys
+ * ("classification", "hash", "sourceSha256", ...) cannot false-positive
+ * when a board token happens to equal a key name. The classification
+ * value itself is scrubbed before embedding (see prepareTextExport).
+ */
+function embedManifest(
+  format: ExportFormat,
+  content: string,
+  manifest: ExportManifest,
+): { content: string; manifestValues: string[] } {
   const summary = {
     classification: manifest.classification,
     redacted: manifest.redacted,
@@ -162,30 +231,50 @@ function embedManifest(format: ExportFormat, content: string, manifest: ExportMa
     sourceSha256: manifest.sourceSha256,
     exportedAt: manifest.exportedAtIso,
   };
+  const summaryValues = [
+    summary.classification,
+    summary.hash,
+    summary.sourceSha256 ?? '',
+    summary.exportedAt,
+  ];
   const tag = `export-manifest:${JSON.stringify(summary)}`;
   if (format === 'html' || format === 'xml' || format === 'svg') {
-    return `${content}\n<!-- ${tag} -->\n`;
+    return { content: `${content}\n<!-- ${tag} -->\n`, manifestValues: summaryValues };
   }
   if (format === 'md' || format === 'txt') {
-    return `${content}\n\n<!-- ${tag} -->\n`;
+    return { content: `${content}\n\n<!-- ${tag} -->\n`, manifestValues: summaryValues };
   }
   if (format === 'csv') {
-    return `# ${tag}\n${content}`;
+    return { content: `# ${tag}\n${content}`, manifestValues: summaryValues };
   }
   if (format === 'json') {
     try {
       const parsed = JSON.parse(content);
+      const manifestValues = [
+        manifest.format,
+        manifest.fileName,
+        manifest.classification,
+        manifest.sourceSha256 ?? '',
+        manifest.contentHashFnv1a,
+        manifest.exportedAtIso,
+      ];
       if (Array.isArray(parsed)) {
-        return JSON.stringify({ _exportManifest: manifest, data: parsed }, null, 2);
+        return {
+          content: JSON.stringify({ _exportManifest: manifest, data: parsed }, null, 2),
+          manifestValues,
+        };
       }
       if (parsed && typeof parsed === 'object') {
-        return JSON.stringify({ ...parsed, _exportManifest: manifest }, null, 2);
+        return {
+          content: JSON.stringify({ ...parsed, _exportManifest: manifest }, null, 2),
+          manifestValues,
+        };
       }
     } catch {
       /* leave invalid JSON untouched */
     }
   }
-  return content;
+  return { content, manifestValues: [] };
 }
 
 /**
@@ -205,16 +294,19 @@ export function scrubExportTokens(
   let replacements = 0;
   let aliasIdx = 1;
   for (const tok of unique) {
-    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = tok.length < 3
-      ? new RegExp(`(^|[^a-z0-9_])${escaped}(?=$|[^a-z0-9_])`, 'gi')
-      : new RegExp(escaped, 'gi');
+    // Short tokens scrub only as whole words (see isShortToken); longer
+    // tokens scrub as substrings across separator variants. The `i`
+    // flag makes the percent/entity separator spellings in SEP_PATTERN
+    // case-insensitive (%5F, %5f, %2D, %2d, &#x5F;, ...).
+    const re = isShortToken(tok)
+      ? shortTokenRegExp(tok, 'gi')
+      : new RegExp(tokenVariantPattern(tok), 'gi');
     const alias = `TOK-${String(aliasIdx).padStart(3, '0')}`;
     let matched = false;
-    out = out.replace(re, (_full, prefix?: string) => {
+    out = out.replace(re, () => {
       matched = true;
       replacements += 1;
-      return tok.length < 3 ? `${prefix ?? ''}${alias}` : alias;
+      return alias;
     });
     if (matched) aliasIdx += 1;
   }
@@ -252,25 +344,43 @@ export function prepareTextExport(
   if (!scan.clean) {
     return {
       ok: false,
-      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) remained after scrub: ${scan.hits.slice(0, 4).join(', ')}).`,
+      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) remained after scrub).`,
       hits: scan.hits,
     };
   }
   const scrubbedHash = fnv1a32Hex(scrubbed.text);
   const fileName = buildRedactedFileName(req.format, scrubbedHash);
+  // The manifest is embedded AFTER the content scan, so its fields must
+  // be scrubbed too: a classification that is itself (or contains) a
+  // forbidden token must not leak through the manifest.
   const manifest: ExportManifest = {
     format: req.format,
     fileName,
-    classification: req.policy.classification,
+    classification: scrubExportTokens(req.policy.classification, req.policy).text,
     redacted: true,
     sourceSha256: null,
     contentHashFnv1a: scrubbedHash,
     exportedAtIso: new Date().toISOString(),
   };
+  const embedded = embedManifest(req.format, scrubbed.text, manifest);
+  const finalContent = embedded.content;
+  // Final scan covers what embedding added: the manifest values (the
+  // scrubbed content was already scanned above). Scanning the whole
+  // final text would false-positive on boilerplate manifest keys when
+  // a forbidden token equals e.g. "classification" or "hash". Values
+  // are joined with newlines so each is scanned as its own word.
+  const finalScan = scanExportForLeaks(embedded.manifestValues.join('\n'), req.policy);
+  if (!finalScan.clean) {
+    return {
+      ok: false,
+      reason: `Export blocked by fail-closed leak scanner (${finalScan.hits.length} forbidden token(s) remained after scrub).`,
+      hits: finalScan.hits,
+    };
+  }
   return {
     ok: true,
     fileName,
-    content: embedManifest(req.format, scrubbed.text, manifest),
+    content: finalContent,
     manifest,
     scrubbedCount: scrubbed.replacements,
   };
@@ -292,7 +402,7 @@ export function prepareBinaryExport(
     if (!scan.clean) {
       return {
         ok: false,
-        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected (${scan.hits.slice(0, 4).join(', ')}).`,
+        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected (${scan.hits.length}).`,
         hits: scan.hits,
       };
     }

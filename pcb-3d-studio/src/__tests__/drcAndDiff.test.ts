@@ -491,3 +491,226 @@ describe('DRC engine & Dual-Board Diff engine', () => {
     expect(disabledReport.violations.filter((v) => v.rule === 'unrouted-net')).toHaveLength(0);
   });
 });
+
+describe('pad-aware DRC clearance (P0-2)', () => {
+  const base = (over: Partial<IpcBoardGeometry>): IpcBoardGeometry => ({
+    unit: 'MILLIMETER',
+    conductorLayers: ['TOP', 'INNER', 'BOT'],
+    layerSides: { TOP: 'TOP', INNER: 'INTERNAL', BOT: 'BOTTOM' },
+    profileOutline: [{ x: -20, y: -20 }, { x: 40, y: -20 }, { x: 40, y: 40 }, { x: -20, y: 40 }],
+    boardBoundsMm: { minX: -20, minY: -20, maxX: 40, maxY: 40 },
+    traces: [], pads: [], holes: [], polygons: [], components: [], packages: [], netPins: {},
+    ...over,
+  });
+  const clear = (g: IpcBoardGeometry) =>
+    runDrcChecks(g, [], [], [], { ...DRC_PRESETS.standard.config, minEdgeClearanceMm: 0, disabledRules: ['annular-ring', 'hole-clearance', 'thermal-relief'] })
+      .violations.filter((v) => v.rule === 'trace-clearance' || v.rule === 'drill-clearance');
+
+  it('flags pad-pad, pad-trace with exact rect/circle shapes, ignores same net and other layers', () => {
+    const g = base({
+      pads: [
+        { layerName: 'TOP', net: 'A', x: 5, y: 5, widthMm: 2, heightMm: 1, diameterMm: 2, rotationDeg: 0 },
+        // Rect edge x=6, circle center 6.55 r=0.45 -> gap 0.10 < 0.15
+        { layerName: 'TOP', net: 'B', x: 6.55, y: 5, widthMm: 0.9, heightMm: 0.9, diameterMm: 0.9 },
+        // Same net overlapping A -> ignored; other layer overlapping -> ignored
+        { layerName: 'TOP', net: 'A', x: 5.2, y: 5, widthMm: 1, heightMm: 1, diameterMm: 1 },
+        { layerName: 'BOT', net: 'C', x: 5, y: 5, widthMm: 2, heightMm: 2, diameterMm: 2 },
+        // Rotated rect pad near trace below
+        { layerName: 'TOP', net: 'D', x: 15, y: 10, widthMm: 2, heightMm: 0.5, diameterMm: 2, rotationDeg: 90 },
+      ],
+      traces: [
+        // Vertical rect spans x 14.75..15.25; trace edge x=15.35 -> gap 0.10
+        { layerName: 'TOP', net: 'E', x1: 15.45, y1: 5, x2: 15.45, y2: 15, widthMm: 0.2, lengthMm: 10, isArc: false },
+      ],
+    });
+    const v = clear(g);
+    expect(v).toHaveLength(2);
+    expect(v.some((x) => x.message.includes('Pad (A)') && x.message.includes('Pad (B)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('Pad (D)') && x.message.includes('Trace (E)'))).toBe(true);
+  });
+
+  it('uses via pad diameter, not drill diameter, against foreign trace/pad/polygon', () => {
+    const g = base({
+      traces: [
+        { layerName: 'TOP', net: 'SIG', x1: 0, y1: 5.5, x2: 20, y2: 5.5, widthMm: 0.2, lengthMm: 20, isArc: false },
+      ],
+      holes: [
+        // Drill r=0.15 clears trace edge (5.4) by 0.25; pad r=0.45 overlaps it.
+        { name: 'V1', net: 'GND', x: 10, y: 5, diameterMm: 0.3, padDiameterMm: 0.9, platingStatus: 'VIA' },
+      ],
+    });
+    const v = clear(g);
+    expect(v).toHaveLength(1);
+    expect(v[0].rule).toBe('drill-clearance');
+    expect(v[0].message).toContain('overlap');
+  });
+
+  it('flags trace-polygon and polygon-polygon, respects anti-pad cutouts', () => {
+    const pour = { layerName: 'TOP', net: 'GND', isHole: false, points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] };
+    const cut = { layerName: 'TOP', net: 'GND', isHole: true, points: [{ x: 9, y: 9 }, { x: 11, y: 9 }, { x: 11, y: 11 }, { x: 9, y: 11 }] };
+    const g = base({
+      polygons: [
+        pour, cut,
+        // Foreign pour overlapping GND pour edge x=20 by 0.05 gap -> violation
+        { layerName: 'TOP', net: 'PWR', isHole: false, points: [{ x: 20.05, y: 2 }, { x: 30, y: 2 }, { x: 30, y: 8 }, { x: 20.05, y: 8 }] },
+      ],
+      traces: [
+        // Through cutout only (y=10, x 9.3..10.7): clearance to cutout edge 0.3-0.1=0.2 -> pass
+        { layerName: 'TOP', net: 'SIG_OK', x1: 9.3, y1: 10, x2: 10.7, y2: 10, widthMm: 0.2, lengthMm: 1.4, isArc: false },
+        // Crossing solid pour -> overlap
+        { layerName: 'TOP', net: 'SIG_BAD', x1: 2, y1: 15, x2: 8, y2: 15, widthMm: 0.2, lengthMm: 6, isArc: false },
+      ],
+      pads: [
+        // In cutout, r=0.4, clearance 0.6 -> pass (existing behavior retained)
+        { layerName: 'TOP', net: 'SIG_OK', x: 10, y: 10, widthMm: 0.8, heightMm: 0.8, diameterMm: 0.8 },
+      ],
+    });
+    const v = clear(g);
+    expect(v.some((x) => x.message.includes('Trace (SIG_BAD)') && x.message.includes('polygon (GND)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('polygon (GND)') && x.message.includes('polygon (PWR)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('SIG_OK'))).toBe(false);
+  });
+
+  it('resolves layer aliases and hole spans (blind via only on spanned layers)', () => {
+    const g = base({
+      conductorLayers: ['top_pads_1', 'l2', 'l3', 'bot_pads_4'],
+      traces: [
+        { layerName: 'l3', net: 'SIG', x1: 0, y1: 5, x2: 20, y2: 5, widthMm: 0.2, lengthMm: 20, isArc: false },
+        { layerName: 'top_pads_1', net: 'SIG', x1: 0, y1: 5, x2: 20, y2: 5, widthMm: 0.2, lengthMm: 20, isArc: false },
+      ],
+      holes: [
+        { name: 'BV', net: 'GND', x: 10, y: 5, diameterMm: 0.3, padDiameterMm: 0.9, platingStatus: 'VIA', fromLayer: 'l2', toLayer: 'l3' },
+      ],
+      pads: [
+        // Alias top_pads_1 pad vs top trace SIG: rect edge y=5.2, trace edge 5.1 -> gap 0.1
+        { layerName: 'top_pads_1', net: 'A', x: 3, y: 5.7, widthMm: 1, heightMm: 1, diameterMm: 1 },
+      ],
+    });
+    const v = clear(g);
+    expect(v.filter((x) => x.rule === 'drill-clearance')).toHaveLength(1);
+    expect(v.find((x) => x.rule === 'drill-clearance')?.layerName).toBe('l3');
+    expect(v.some((x) => x.message.includes('Pad (A)'))).toBe(true);
+  });
+
+  it('stays bounded on dense pad fields (spatial index, exact counts)', () => {
+    const pads: IpcBoardGeometry['pads'] = [];
+    for (let i = 0; i < 2000; i++) {
+      pads.push({
+        layerName: 'TOP', net: i % 2 ? 'A' : 'B',
+        x: (i % 50) * 1.0, y: Math.floor(i / 50) * 1.0,
+        widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5,
+      });
+    }
+    const t0 = Date.now();
+    const v = clear(base({ pads }));
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(v).toHaveLength(0); // 0.5mm gap between 0.5mm pads on 1mm grid
+  });
+});
+
+describe('pad-aware DRC review fixes', () => {
+  const base = (over: Partial<IpcBoardGeometry>): IpcBoardGeometry => ({
+    unit: 'MILLIMETER', conductorLayers: ['TOP', 'INNER', 'BOT'],
+    layerSides: { TOP: 'TOP', INNER: 'INTERNAL', BOT: 'BOTTOM' },
+    profileOutline: [{ x: -20, y: -20 }, { x: 40, y: -20 }, { x: 40, y: 40 }, { x: -20, y: 40 }],
+    boardBoundsMm: { minX: -20, minY: -20, maxX: 40, maxY: 40 },
+    traces: [], pads: [], holes: [], polygons: [], components: [], packages: [], netPins: {}, ...over,
+  });
+  const clear = (g: IpcBoardGeometry) =>
+    runDrcChecks(g, [], [], [], { ...DRC_PRESETS.standard.config, minEdgeClearanceMm: 0, disabledRules: ['annular-ring', 'hole-clearance', 'thermal-relief'] })
+      .violations.filter((v) => v.rule === 'trace-clearance' || v.rule === 'drill-clearance');
+
+  it('keeps real via pad inside anti-pad cutout; blind endpoint pad diameter; NC pads; rect PTH hole not inflated', () => {
+    const g = base({
+      polygons: [
+        { layerName: 'TOP', net: 'GND', isHole: false, points: [{x:0,y:0},{x:20,y:0},{x:20,y:20},{x:0,y:20}] },
+        { layerName: 'TOP', net: 'GND', isHole: true, points: [{x:9,y:9},{x:11,y:9},{x:11,y:11},{x:9,y:11}] },
+      ],
+      pads: [
+        { layerName: 'TOP', net: 'VIA_NET', padUsage: 'VIA', x: 10, y: 10, widthMm: 0.9, heightMm: 0.9, diameterMm: 0.9 },
+        { layerName: 'TOP', net: 'NC', x: 25, y: 5, widthMm: 1, heightMm: 1, diameterMm: 1 },
+        { layerName: 'TOP', net: 'NC', x: 25.5, y: 5, widthMm: 1, heightMm: 1, diameterMm: 1 },
+        // Rect PTH pad 2x0.5 at (30,15); trace 0.65mm from its short edge
+        { layerName: 'TOP', net: 'PTH', componentRef: 'J1', x: 30, y: 15, widthMm: 2, heightMm: 0.5, diameterMm: 2 },
+      ],
+      traces: [
+        // Gap 0 to via pad edge (10.45), inside cutout
+        { layerName: 'TOP', net: 'SIG', x1: 10.55, y1: 8, x2: 10.55, y2: 12, widthMm: 0.2, lengthMm: 4, isArc: false },
+        { layerName: 'TOP', net: 'SIG2', x1: 31.75, y1: 10, x2: 31.75, y2: 20, widthMm: 0.2, lengthMm: 10, isArc: false },
+        // Blind via endpoint layer INNER trace overlapping pad (r0.45) not drill (r0.15)
+        { layerName: 'INNER', net: 'SIG3', x1: 0, y1: 25.4, x2: 20, y2: 25.4, widthMm: 0.2, lengthMm: 20, isArc: false },
+      ],
+      holes: [
+        { name: 'BV', net: 'BVNET', x: 10, y: 25, diameterMm: 0.3, padDiameterMm: 0.9, platingStatus: 'VIA', fromLayer: 'INNER', toLayer: 'BOT' },
+        { name: 'PTH1', net: 'PTH', x: 30, y: 15, diameterMm: 0.5, padDiameterMm: 2, platingStatus: 'PLATED' },
+      ],
+    });
+    const v = clear(g);
+    expect(v.some((x) => x.message.includes('Pad (VIA_NET)') && x.message.includes('Trace (SIG)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('Pad (NC)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('SIG2'))).toBe(false);
+    expect(v.some((x) => x.message.includes('BVNET') && x.layerName === 'INNER')).toBe(true);
+  });
+
+  it('alias encoding wins over appended conductor listing; layerless pad not internal; mask pad ignored', () => {
+    const g = base({
+      conductorLayers: ['TOP', 'INNER', 'BOT', 'top_pads_1'],
+      traces: [
+        { layerName: 'TOP', net: 'SIG', x1: 0, y1: 5, x2: 20, y2: 5, widthMm: 0.2, lengthMm: 20, isArc: false },
+        { layerName: 'INNER', net: 'SIG', x1: 0, y1: 15, x2: 20, y2: 15, widthMm: 0.2, lengthMm: 20, isArc: false },
+      ],
+      pads: [
+        { layerName: 'top_pads_1', net: 'A', x: 5, y: 5.6, widthMm: 1, heightMm: 1, diameterMm: 1 },
+        { layerName: '', net: 'B', x: 5, y: 15, widthMm: 2, heightMm: 2, diameterMm: 2 },
+        { layerName: 'top_mask', net: 'C', padUsage: 'VIA', x: 8, y: 5, widthMm: 2, heightMm: 2, diameterMm: 2 },
+      ],
+    });
+    const v = clear(g);
+    expect(v.some((x) => x.message.includes('Pad (A)'))).toBe(true);
+    expect(v.some((x) => x.message.includes('Pad (B)') && x.layerName === 'INNER')).toBe(false);
+    expect(v.some((x) => x.message.includes('Pad (C)'))).toBe(false);
+  });
+});
+
+describe('P1-10 DRC profile outlines/cutouts', () => {
+  it('inside = any outline minus cutouts; edge clearance sees cutout and second-outline edges', () => {
+    const square = (x1: number, y1: number, x2: number, y2: number) => [
+      { x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 },
+    ];
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: square(0, 0, 20, 20),
+      profileOutlines: [square(0, 0, 20, 20), square(30, 30, 40, 40)],
+      profileCutouts: [square(8, 8, 12, 12)],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 40, maxY: 40 },
+      traces: [
+        // Ends 0.1mm from the cutout edge: edge-clearance violation.
+        { layerName: 'TOP', net: 'A', x1: 6, y1: 10, x2: 7.9, y2: 10, widthMm: 0.2, lengthMm: 1.9, isArc: false },
+        // Unassigned copper wholly inside the cutout: not board material,
+        // so no floating-copper warning.
+        { layerName: 'TOP', net: '', x1: 9, y1: 10, x2: 11, y2: 10, widthMm: 0.2, lengthMm: 2, isArc: false },
+        // Unassigned copper inside the second outline: floating.
+        { layerName: 'TOP', net: '', x1: 32, y1: 32, x2: 33, y2: 32, widthMm: 0.2, lengthMm: 1, isArc: false },
+        // Hugs the second outline's edge: edge-clearance violation.
+        { layerName: 'TOP', net: 'B', x1: 30.1, y1: 35, x2: 30.1, y2: 38, widthMm: 0.2, lengthMm: 3, isArc: false },
+      ],
+      pads: [],
+      holes: [
+        // Hole near the cutout edge.
+        { name: 'H1', net: 'A', x: 7.8, y: 10, diameterMm: 0.4, padDiameterMm: null, platingStatus: 'PLATED' },
+      ],
+      components: [],
+      packages: [],
+      netPins: {},
+    };
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const edge = report.violations.filter((v) => v.rule === 'edge-clearance');
+    expect(edge.some((v) => v.netName === 'A')).toBe(true);
+    expect(edge.some((v) => v.netName === 'B')).toBe(true);
+    const floating = report.violations.filter((v) => v.rule === 'floating-copper');
+    expect(floating).toHaveLength(1);
+    expect(floating[0].xMm).toBeCloseTo(32.5, 6);
+  });
+});

@@ -1,6 +1,7 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { isCopperLayerFunction } from '../../core/layerFunction';
 import { computeProcrustesRobust2D, type PointPair2D } from './procrustes';
 
 export interface BomDiffItem {
@@ -490,7 +491,7 @@ export function createSyntheticRevBXml(revAXml: string): string {
     const attrs = lm[1];
     const fnMatch = /\blayerFunction\s*=\s*["']([^"']+)["']/i.exec(attrs);
     const nameMatch = /\bname\s*=\s*["']([^"']+)["']/i.exec(attrs);
-    if (nameMatch && fnMatch && /CONDUCTOR|SIGNAL|PLANE|POWER|MIXED/i.test(fnMatch[1])) {
+    if (nameMatch && fnMatch && isCopperLayerFunction(fnMatch[1])) {
       conductorNames.push(nameMatch[1]);
     }
   }

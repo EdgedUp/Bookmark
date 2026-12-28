@@ -12,6 +12,9 @@ import type { PluginTabId } from '../core/pluginTypes';
 import type { ActiveNetHighlight } from '../state/viewerStore';
 
 export interface ShareableViewState {
+  /** When true, identifying fields (sample, nets, layer ids/names,
+   * selection, polarity keys) are omitted regardless of other fields. */
+  redacted?: boolean;
   sampleId?: string | null;
   camera?: CameraState | null;
   highlightedNets?: Array<{ netId: string; color: string }>;
@@ -70,12 +73,13 @@ function fmtNum(n: number): string {
 
 export function encodeViewStateHash(state: ShareableViewState): string {
   const params = new URLSearchParams();
-  if (state.sampleId) params.set('sample', state.sampleId);
+  const redacted = Boolean(state.redacted);
+  if (state.sampleId && !redacted) params.set('sample', state.sampleId);
   if (state.camera) {
     const { position: p, target: t } = state.camera;
     params.set('cam', [p[0], p[1], p[2], t[0], t[1], t[2]].map(fmtNum).join(','));
   }
-  if (state.highlightedNets && state.highlightedNets.length > 0) {
+  if (!redacted && state.highlightedNets && state.highlightedNets.length > 0) {
     params.set(
       'nets',
       state.highlightedNets
@@ -83,16 +87,16 @@ export function encodeViewStateHash(state: ShareableViewState): string {
         .join(','),
     );
   }
-  if (state.hiddenLayerIds && state.hiddenLayerIds.length > 0) {
+  if (!redacted && state.hiddenLayerIds && state.hiddenLayerIds.length > 0) {
     params.set('hid', state.hiddenLayerIds.join(','));
   }
-  if (state.visibleLayerIds && state.visibleLayerIds.length > 0) {
+  if (!redacted && state.visibleLayerIds && state.visibleLayerIds.length > 0) {
     params.set('vis', state.visibleLayerIds.join(','));
   }
   if (state.xray) params.set('xray', '1');
   if (state.bareBoard) params.set('bare', '1');
   if (state.lighting && state.lighting !== 'studio-soft') params.set('light', state.lighting);
-  if (state.polarityOverrides && state.polarityOverrides.length > 0) {
+  if (!redacted && state.polarityOverrides && state.polarityOverrides.length > 0) {
     params.set('pol', state.polarityOverrides.slice(0, 20).join(','));
   }
   if (typeof state.explodeFactor === 'number' && state.explodeFactor > 0.001) {
@@ -118,7 +122,7 @@ export function encodeViewStateHash(state: ShareableViewState): string {
     if (a.silkscreenColor && a.silkscreenColor !== 'original') params.set('silk', a.silkscreenColor);
     if (a.fiberglassWeave === false) params.set('weave', '0');
   }
-  if (state.selectionId) params.set('sel', state.selectionId);
+  if (state.selectionId && !redacted) params.set('sel', state.selectionId);
   if (state.activeTab && state.activeTab !== 'bom') params.set('tab', state.activeTab);
   const str = params.toString();
   return str ? `#${str}` : '';
@@ -245,7 +249,11 @@ export function buildShareableUrl(
   baseHref: string,
   state: ShareableViewState & { highlightedNets?: ActiveNetHighlight[] },
 ): string {
-  const cleanBase = baseHref.split('#')[0];
+  // Redacted shares also drop any query string (sample/board params may
+  // ride there) so nothing identifying reaches clipboard or history.
+  const cleanBase = state.redacted
+    ? baseHref.split('#')[0].split('?')[0]
+    : baseHref.split('#')[0];
   const hash = encodeViewStateHash({
     ...state,
     highlightedNets: state.highlightedNets?.map((h) => ({ netId: h.netId, color: h.color })),

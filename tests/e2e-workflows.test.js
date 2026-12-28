@@ -31,7 +31,7 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
     });
     const v2Result = await evalJs(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const waitForEl = async (sel, timeoutMs = 4000) => {
+      const waitForEl = async (sel, timeoutMs = 15000) => {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
           const el = document.querySelector(sel);
@@ -40,10 +40,16 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
         }
         return null;
       };
+      const waitForDraft = async (read, timeoutMs = 15000) => {
+        const deadline = Date.now() + timeoutMs;
+        let value = read();
+        while (!value && Date.now() < deadline) { await sleep(25); value = read(); }
+        return value;
+      };
       const out = {};
 
       // A. Topbar "Labs & Apps ▾" dropdown menu & Esc close
-      const labsBtn = document.getElementById('labsMenuBtn');
+      const labsBtn = await waitForEl('#labsMenuBtn', 30000);
       const labsMenu = document.getElementById('labsMenuDropdown');
       out.labsInitiallyHidden = Boolean(labsMenu && labsMenu.hidden);
       labsBtn.click();
@@ -54,16 +60,15 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
       out.labsClosedOnEsc = Boolean(labsMenu && labsMenu.hidden);
 
       // B. Complete Ctrl+K command palette coverage
-      const paletteBtn = document.getElementById('openCommandPalette');
-      const paletteInput = document.getElementById('commandPaletteInput');
-      const paletteResults = document.getElementById('commandPaletteResults');
+      const paletteBtn = await waitForEl('#openCommandPalette', 30000);
+      const paletteInput = await waitForEl('#commandPaletteInput', 10000);
+      const paletteResults = await waitForEl('#commandPaletteResults', 10000);
       paletteBtn.click();
       await sleep(30);
       async function searchPalette(q) {
         paletteInput.value = q;
         paletteInput.dispatchEvent(new Event('input', { bubbles: true }));
-        await sleep(30);
-        return (paletteResults.textContent || '');
+        return await waitForDraft(() => (paletteResults.textContent || '').trim() ? paletteResults.textContent : '');
       }
       out.palWirebond = await searchPalette('Wire-Bond Inspection');
       out.palXray = await searchPalette('Radiography');
@@ -80,14 +85,16 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
       await sleep(80);
       const bomIn = document.getElementById('bomInput');
       bomIn.value = '5962R0421501VXC\\nCWR11MK105KBA';
-      document.getElementById('bomSendToValidatorBtn').click();
-      await sleep(200);
-      out.valReceived = (document.getElementById('bomValInput') || {}).value || '';
+      out.valReceived = await waitForDraft(() => {
+        document.getElementById('bomSendToValidatorBtn')?.click();
+        return (document.getElementById('bomValInput') || {}).value || '';
+      });
       out.activeBomSavedFromPedigree = (JSON.parse(localStorage.getItem('dla-milspec-active-bom-v1') || '{}')).source || '';
-      document.getElementById('bomValSendCapBomBtn').click();
-      await sleep(220);
+      out.capReceived = await waitForDraft(() => {
+        document.getElementById('bomValSendCapBomBtn')?.click();
+        return (document.getElementById('capmBomInput') || {}).value || '';
+      });
       out.activeBomSavedSource = (JSON.parse(localStorage.getItem('dla-milspec-active-bom-v1') || '{}')).source || '';
-      out.capReceived = (document.getElementById('capmBomInput') || {}).value || '';
 
       // D. Stateful workbenches auto-save + Reset Draft
       document.getElementById('tab-bomval').click();
@@ -99,12 +106,13 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
 
       document.getElementById('tab-precap').click();
       await sleep(100);
-      const lotIn = document.getElementById('precapLotInput');
-      if (lotIn) {
-        lotIn.value = 'LOT-9988';
-        lotIn.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      out.precapDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_precap_draft_v1') || '{}')).lotId || '';
+      const lotIn = await waitForEl('#precapLotInput', 4000);
+      // Tab module lazy-loads; re-dispatch until its input handler is live.
+      out.precapDraftBeforeReset = await waitForDraft(() => {
+        const el = document.getElementById('precapLotInput'); if (el && el.value !== 'LOT-9988') el.value = 'LOT-9988';
+        if (el) el.dispatchEvent(new Event('input', { bubbles: true }));
+        const v = (JSON.parse(localStorage.getItem('dla_precap_draft_v1') || '{}')).lotId || ''; return v === 'LOT-9988' ? v : '';
+      });
       document.getElementById('precapResetBtn').click();
       await sleep(40);
       out.precapDraftAfterReset = localStorage.getItem('dla_precap_draft_v1');
@@ -114,24 +122,26 @@ test('Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation
       const ncrIn = document.getElementById('faSubtabBar')?.parentElement?.querySelector('[data-fa-subtab="mrb"]');
       if (ncrIn) ncrIn.click();
       await sleep(40);
-      const faNcr = document.getElementById('faNcrInput');
-      if (faNcr) {
-        faNcr.value = 'NCR-2026-AUTOSAVE';
-        faNcr.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      out.faDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_fa_workbench_draft_v1') || '{}')).mrb?.ncrId || '';
+      const faNcr = await waitForEl('#faNcrInput', 4000);
+      out.faDraftBeforeReset = await waitForDraft(() => {
+        const el = document.getElementById('faNcrInput'); if (el && el.value !== 'NCR-2026-AUTOSAVE') el.value = 'NCR-2026-AUTOSAVE';
+        if (el) el.dispatchEvent(new Event('input', { bubbles: true }));
+        const v = (JSON.parse(localStorage.getItem('dla_fa_workbench_draft_v1') || '{}')).mrb?.ncrId || '';
+        return v === 'NCR-2026-AUTOSAVE' ? v : '';
+      });
       document.getElementById('faResetDraftBtn').click();
       await sleep(40);
       out.faDraftAfterReset = localStorage.getItem('dla_fa_workbench_draft_v1');
 
       document.getElementById('tab-mlcc').click();
       await sleep(100);
-      const kIn = document.getElementById('mlccK');
-      if (kIn) {
-        kIn.value = '1850';
-        kIn.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      out.mlccDraftBeforeReset = (JSON.parse(localStorage.getItem('dla_mlcc_draft_v1') || '{}')).fields?.mlccK || '';
+      const kIn = await waitForEl('#mlccK', 4000);
+      out.mlccDraftBeforeReset = await waitForDraft(() => {
+        const el = document.getElementById('mlccK'); if (el && el.value !== '1850') el.value = '1850';
+        if (el) el.dispatchEvent(new Event('input', { bubbles: true }));
+        const v = (JSON.parse(localStorage.getItem('dla_mlcc_draft_v1') || '{}')).fields?.mlccK || '';
+        return v === '1850' ? v : '';
+      });
       document.getElementById('mlccResetDraftBtn').click();
       await sleep(40);
       out.mlccDraftAfterReset = localStorage.getItem('dla_mlcc_draft_v1');

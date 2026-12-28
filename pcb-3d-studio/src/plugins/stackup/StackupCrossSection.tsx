@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { BoardViewerElement, LayerState } from '@boardui/viewer';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { StackupSanitizationSummary } from '../../core/ipcStackupSanitizer';
-import { copyToClipboard } from '../../utils/exportPipeline';
+import { copyResultToast, copyToClipboard } from '../../utils/exportPipeline';
 import { buildStackupModel } from './stackupModel';
 
 export interface StackupCrossSectionProps {
@@ -57,12 +57,8 @@ export function StackupCrossSection({
   };
   const copyStackupDiagnostics = async () => {
     if (!stackupSanitization) return;
-    const ok = await copyToClipboard(stackupSanitization.diagnosticsText);
-    onToast?.(
-      ok
-        ? 'Copied non-proprietary stackup diagnostics.'
-        : 'Clipboard unavailable; stackup diagnostics were not copied.',
-    );
+    const res = await copyToClipboard(stackupSanitization.diagnosticsText);
+    onToast?.(copyResultToast(res, 'Copied non-proprietary stackup diagnostics.', 'Clipboard unavailable; stackup diagnostics were not copied.'));
   };
 
   if (!model.layers.length) {

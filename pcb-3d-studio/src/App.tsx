@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useShallow } from 'zustand/shallow';
 import { BoardViewer } from '@boardui/react';
 import {
   OPTIONAL_ROLES,
@@ -125,6 +126,7 @@ import { nextHighlightColor } from './plugins/search/commandIndex';
 import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
+  copyResultToast,
   copyToClipboard,
   downloadBlobFile,
   downloadTextFile,
@@ -207,6 +209,122 @@ function PanelFallback({ label = 'Loading panel…' }: { label?: string }) {
   );
 }
 
+/**
+ * Hover isolation (step 5): the only App-tree consumers of `hovered` live in
+ * these small components, each subscribing to `hovered` (and only the other
+ * fields it needs) directly. App itself subscribes via useShallow excluding
+ * `hovered`, so a hover commit re-renders just the card / banner / measure
+ * panel instead of the whole App tree. Combined with the settle-coalesced
+ * commits in viewerStore (hoverCoalesce.ts), sweeping the pointer across the
+ * board no longer re-renders App per element crossed.
+ */
+
+function MeasurePinBanner({ resolveLiveBox }: { resolveLiveBox: (id: string) => GeometryBox | null }) {
+  const measureMode = useViewerStore((s) => s.measureMode);
+  const pinMode = useViewerStore((s) => s.pinMode);
+  const measureStartId = useViewerStore((s) => s.measureStartId);
+  const measureEndId = useViewerStore((s) => s.measureEndId);
+  const measureUnit = useViewerStore((s) => s.measureUnit);
+  const hovered = useViewerStore((s) => s.hovered);
+
+  const hoverSnapPreview = useMemo(() => {
+    if (!measureMode || !measureStartId || measureEndId || !hovered) return null;
+    if (hovered.id === measureStartId) return null;
+    const hoveredComp =
+      typeof hovered.properties?.component === 'string' ? hovered.properties.component : null;
+    const startBox = resolveLiveBox(measureStartId);
+    const endBox = resolveLiveBox(hovered.id) ?? (hoveredComp ? resolveLiveBox(hoveredComp) : null);
+    if (!startBox || !endBox) return null;
+    const m = computeMeasurement(measureStartId, hovered.id, startBox, endBox);
+    const factor = measureUnit === 'mils' ? 1 / 0.0254 : 1;
+    const u = measureUnit === 'mils' ? 'mil' : 'mm';
+    const d = measureUnit === 'mils' ? 1 : 2;
+    return `Preview → ${hovered.id}: XY ${(m.xyDistanceMm * factor).toFixed(d)} ${u} · 3D ${(m.euclideanMm * factor).toFixed(d)} ${u} · Clear ${(m.clearance3dMm * factor).toFixed(d)} ${u}`;
+  }, [resolveLiveBox, hovered, measureEndId, measureMode, measureStartId, measureUnit]);
+
+  if (!measureMode && !pinMode) return null;
+  return (
+    <div
+      data-testid={measureMode && hoverSnapPreview ? 'measure-hover-preview' : undefined}
+      className={`pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-slate-950/90 px-3 py-1 text-[11px] font-medium shadow-lg ${
+        measureMode && hoverSnapPreview
+          ? 'border-cyan-400/80 text-cyan-200'
+          : 'border-amber-400/70 text-amber-200'
+      }`}
+    >
+      {measureMode
+        ? hoverSnapPreview
+          ? hoverSnapPreview
+          : measureStartId && !measureEndId
+            ? 'Measurement Mode: click second pin, pad, or component (Point B)'
+            : 'Measurement Mode: click first pin, pad, or component (Point A)'
+        : 'Click-to-Pin Mode: click any component, pin, or pad to target a review note'}
+    </div>
+  );
+}
+
+function HoverSelectionCard({
+  hasBoard,
+  onClose,
+  onFocus,
+  highlightNet,
+  onCopyCoords,
+}: {
+  hasBoard: boolean;
+  onClose: () => void;
+  onFocus: (id: string) => void;
+  highlightNet: (netId: string, netName: string, color?: string) => void;
+  onCopyCoords: (coords: FormattedElementCoords, id: string) => void;
+}) {
+  const selection = useViewerStore((s) => s.selection);
+  const hovered = useViewerStore((s) => s.hovered);
+  const geometryIndex = useViewerStore((s) => s.geometryIndex);
+  const nets = useViewerStore((s) => s.nets);
+  const highlightedNets = useViewerStore((s) => s.highlightedNets);
+
+  const cardInfo = selection ?? hovered;
+  const cardCoords = useMemo<FormattedElementCoords | null>(() => {
+    if (!cardInfo || !geometryIndex) return null;
+    const compId =
+      typeof cardInfo.properties?.component === 'string' ? cardInfo.properties.component : null;
+    const box = geometryIndex.getBox(cardInfo.id) ?? (compId ? geometryIndex.getBox(compId) : null);
+    return box ? formatElementCoordsMm(box) : null;
+  }, [cardInfo, geometryIndex]);
+
+  if (!cardInfo || !hasBoard) return null;
+  return (
+    <div className="pointer-events-none absolute bottom-16 left-3 z-10">
+      <ElementDetailsCard
+        info={cardInfo}
+        isHovered={!selection && Boolean(hovered)}
+        coords={cardCoords}
+        onClose={onClose}
+        onFocus={onFocus}
+        onHighlightNet={(netId) => {
+          const net = nets.find((n) => n.id === netId);
+          const used = highlightedNets.map((h) => h.color);
+          highlightNet(netId, net?.name ?? netId.replace(/^net\//, ''), nextHighlightColor(used));
+          useViewerStore.getState().setActiveTab('nets');
+        }}
+        onStartPin={() => useViewerStore.getState().setActiveTab('annotations')}
+        onMeasureFrom={(id) => {
+          const store = useViewerStore.getState();
+          store.setMeasureMode(true);
+          store.setMeasurePoints(id, null, null);
+          store.setActiveTab('measure');
+        }}
+        onCopyCoords={onCopyCoords}
+      />
+    </div>
+  );
+}
+
+/** MeasurePanel with `hoveredId` subscribed here so App never reads hover. */
+function MeasurePanelWithHover(props: Omit<ComponentProps<typeof MeasurePanel>, 'hoveredId'>) {
+  const hoveredId = useViewerStore((s) => s.hovered?.id ?? null);
+  return <MeasurePanel {...props} hoveredId={hoveredId} />;
+}
+
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
@@ -267,7 +385,16 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('backend') === 'webgl';
   }, []);
 
-  const state = useViewerStore();
+  // Everything except `hovered` (see hover-isolation components above);
+  // the Omit type makes any future `state.hovered` read in App a compile
+  // error, keeping hover commits from re-rendering the whole tree.
+  const state = useViewerStore(
+    useShallow((s) => {
+      const { hovered, ...rest } = s;
+      void hovered;
+      return rest;
+    }),
+  );
   const hasBoard = Boolean(state.boardName);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
@@ -1169,8 +1296,16 @@ export default function App() {
 
   const handleCopyCoords = useCallback(
     (coords: FormattedElementCoords, id: string) => {
-      void copyToClipboard(coords.xyText).then((ok) => {
-        showToast(ok ? `Copied ${id}: ${coords.xyText} mm` : `Coords ${id}: ${coords.xyText} mm`);
+      void copyToClipboard(coords.xyText).then((res) => {
+        // Policy blocks surface their (token-free) reason and must not echo
+        // the element id/coords; clipboard failure keeps the coords fallback.
+        showToast(
+          res.ok
+            ? `Copied ${id}: ${coords.xyText} mm`
+            : res.reason === 'policy'
+              ? copyResultToast(res, '')
+              : `Coords ${id}: ${coords.xyText} mm`,
+        );
       });
     },
     [showToast],
@@ -1529,35 +1664,6 @@ export default function App() {
     onSelectWorkspace: handleSelectWorkspace,
   });
 
-  const cardInfo = state.selection ?? state.hovered;
-  const cardCoords = useMemo<FormattedElementCoords | null>(() => {
-    if (!cardInfo || !state.geometryIndex) return null;
-    const compId =
-      typeof cardInfo.properties?.component === 'string' ? cardInfo.properties.component : null;
-    const box =
-      state.geometryIndex.getBox(cardInfo.id) ??
-      (compId ? state.geometryIndex.getBox(compId) : null);
-    return box ? formatElementCoordsMm(box) : null;
-  }, [cardInfo, state.geometryIndex]);
-
-  const hoverSnapPreview = useMemo(() => {
-    if (!state.measureMode || !state.measureStartId || state.measureEndId || !state.hovered) return null;
-    if (state.hovered.id === state.measureStartId) return null;
-    const hoveredComp =
-      typeof state.hovered.properties?.component === 'string'
-        ? state.hovered.properties.component
-        : null;
-    const startBox = resolveLiveBox(state.measureStartId);
-    const endBox =
-      resolveLiveBox(state.hovered.id) ?? (hoveredComp ? resolveLiveBox(hoveredComp) : null);
-    if (!startBox || !endBox) return null;
-    const m = computeMeasurement(state.measureStartId, state.hovered.id, startBox, endBox);
-    const factor = state.measureUnit === 'mils' ? 1 / 0.0254 : 1;
-    const u = state.measureUnit === 'mils' ? 'mil' : 'mm';
-    const d = state.measureUnit === 'mils' ? 1 : 2;
-    return `Preview → ${state.hovered.id}: XY ${(m.xyDistanceMm * factor).toFixed(d)} ${u} · 3D ${(m.euclideanMm * factor).toFixed(d)} ${u} · Clear ${(m.clearance3dMm * factor).toFixed(d)} ${u}`;
-  }, [resolveLiveBox, state.hovered, state.measureEndId, state.measureMode, state.measureStartId, state.measureUnit]);
-
   const selectedSectionTarget = useMemo(() => {
     if (!state.selection || !state.geometryIndex) return null;
     const compId =
@@ -1809,6 +1915,8 @@ export default function App() {
                     mod.fromTarget = resolvedTargetId;
                     mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
+                    mod.fromNetName = exactPin?.netName ?? null;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
                     setReworkPickTarget(null);
@@ -1819,7 +1927,7 @@ export default function App() {
                     if (!active) return;
                     handleChangeReworkMods(
                       reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm } : m,
+                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm, toTargetResolved: Boolean(box), toNetName: exactPin?.netName ?? null } : m,
                       ),
                     );
                     setReworkPickTarget(null);
@@ -1877,9 +1985,11 @@ export default function App() {
                     mod.fromTarget = comp.id;
                     mod.fromDisplayLabel = comp.refDes;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
                     mod.toTarget = comp.id;
                     mod.toDisplayLabel = comp.refDes;
                     mod.toPt = ptMm;
+                    mod.toTargetResolved = Boolean(box);
                     mod.notes = `Remove / depopulate ${comp.refDes}${comp.partNumber ? ` (${comp.partNumber})` : ''}. Dress pads flat per IPC-7711/7721 2.3.1.`;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
@@ -1892,6 +2002,8 @@ export default function App() {
                     mod.fromTarget = resolvedTargetId;
                     mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
+                    mod.fromNetName = exactPin?.netName ?? null;
                     mod.toTarget = resolvedTargetId;
                     mod.toDisplayLabel = targetLabel;
                     mod.toPt = ptMm;
@@ -1989,7 +2101,7 @@ export default function App() {
                 }}
                 onCopy={(text, label) => {
                   void copyToClipboard(text).then(
-                    (ok) => showToast(ok ? `${label} copied` : 'Clipboard unavailable'),
+                    (res) => showToast(res.ok ? `${label} copied` : (res.reason === 'policy' ? (res.message ?? 'Copy blocked by redaction policy') : 'Clipboard unavailable')),
                     (err: unknown) => showToast(err instanceof Error ? err.message : 'Copy blocked by redaction policy'),
                   );
                 }}
@@ -2228,50 +2340,16 @@ export default function App() {
           )}
 
           {/* Mode indicator pill */}
-          {(state.measureMode || state.pinMode) && (
-            <div
-              data-testid={state.measureMode && hoverSnapPreview ? 'measure-hover-preview' : undefined}
-              className={`pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-slate-950/90 px-3 py-1 text-[11px] font-medium shadow-lg ${
-                state.measureMode && hoverSnapPreview
-                  ? 'border-cyan-400/80 text-cyan-200'
-                  : 'border-amber-400/70 text-amber-200'
-              }`}
-            >
-              {state.measureMode
-                ? hoverSnapPreview
-                  ? hoverSnapPreview
-                  : state.measureStartId && !state.measureEndId
-                    ? 'Measurement Mode: click second pin, pad, or component (Point B)'
-                    : 'Measurement Mode: click first pin, pad, or component (Point A)'
-                : 'Click-to-Pin Mode: click any component, pin, or pad to target a review note'}
-            </div>
-          )}
+          <MeasurePinBanner resolveLiveBox={resolveLiveBox} />
 
           {/* Live Hover / Selection Details Card */}
-          {cardInfo && hasBoard && (
-            <div className="pointer-events-none absolute bottom-16 left-3 z-10">
-              <ElementDetailsCard
-                info={cardInfo}
-                isHovered={!state.selection && Boolean(state.hovered)}
-                coords={cardCoords}
-                onClose={() => selectAndFocus(null)}
-                onFocus={focusElement}
-                onHighlightNet={(netId) => {
-                  const net = state.nets.find((n) => n.id === netId);
-                  const used = state.highlightedNets.map((h) => h.color);
-                  highlightNet(netId, net?.name ?? netId.replace(/^net\//, ''), nextHighlightColor(used));
-                  state.setActiveTab('nets');
-                }}
-                onStartPin={() => state.setActiveTab('annotations')}
-                onMeasureFrom={(id) => {
-                  state.setMeasureMode(true);
-                  state.setMeasurePoints(id, null, null);
-                  state.setActiveTab('measure');
-                }}
-                onCopyCoords={handleCopyCoords}
-              />
-            </div>
-          )}
+          <HoverSelectionCard
+            hasBoard={hasBoard}
+            onClose={() => selectAndFocus(null)}
+            onFocus={focusElement}
+            highlightNet={highlightNet}
+            onCopyCoords={handleCopyCoords}
+          />
 
           {/* Live Split-Curtain Compare (Bare vs. Assembled) */}
           {splitCompareUrl && hasBoard && (
@@ -2824,7 +2902,7 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'measure' && (
-                  <MeasurePanel
+                  <MeasurePanelWithHover
                     boardName={state.boardName}
                     measureMode={state.measureMode}
                     unit={state.measureUnit}
@@ -2835,7 +2913,6 @@ export default function App() {
                     nets={state.nets}
                     startId={state.measureStartId}
                     endId={state.measureEndId}
-                    hoveredId={state.hovered?.id ?? null}
                     selectedId={state.selection?.id ?? null}
                     activeMeasurement={state.activeMeasurement}
                     savedMeasurements={state.savedMeasurements}
@@ -2863,6 +2940,7 @@ export default function App() {
                     }}
                     onDeleteSaved={(id) => state.removeSavedMeasurement(id)}
                     onClearAll={() => state.clearSavedMeasurements()}
+                    onToast={showToast}
                   />
                 )}
 
@@ -2908,7 +2986,7 @@ export default function App() {
                     onCopyDiagnostics={() => {
                       void copyToClipboard(
                         formatModelDiagnosticsText(modelDiagnostics.groups, modelDiagnostics.summary),
-                      ).then((ok) => showToast(ok ? 'Copied model-source diagnostics.' : 'Could not copy diagnostics.'));
+                      ).then((res) => showToast(res.ok ? 'Copied model-source diagnostics.' : (res.reason === 'policy' ? (res.message ?? 'Copy blocked by redaction policy.') : 'Could not copy diagnostics.')));
                     }}
                     onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                     onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}

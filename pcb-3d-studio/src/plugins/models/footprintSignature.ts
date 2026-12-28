@@ -114,13 +114,25 @@ export function signatureFromSpec(
   source: SignatureSource,
   now = Date.now(),
 ): FootprintSignature | null {
-  if (spec.family === 'testpoint') return null;
-  if (spec.family === 'generic' && source !== 'vault' && source !== 'manual') return null;
-  if (spec.confidence < 0.85 && source === 'learned') return null;
+  if (spec.family === 'testpoint' || spec.family === 'generic') return null;
+  if (spec.source === 'generic-fallback') return null;
+  if (spec.confidence < 0.85) {
+    // A vault/manual mapping confirms a model assignment, not the parsed
+    // package identity. Weak specs may teach only when the package name
+    // itself corroborates the spec code (SOIC-8 -> SOIC8); a heuristic
+    // misparse (SOT-23 read as SOIC, CUSTOMPKG8 as generic) must not
+    // self-learn and persist. Learned/MIL teaching always needs >= 0.85.
+    if (source !== 'vault' && source !== 'manual') return null;
+    if (spec.source === 'ipc-geometry') return null;
+    const squash = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const name = squash(input.packageName);
+    const code = squash(spec.code);
+    if (!code || !name.includes(code)) return null;
+  }
   const token = /([A-Z]{2,}\d*)/.exec(input.packageName.toUpperCase())?.[1];
   return {
     id: `${source}-${spec.code}-${spec.pinCount}`.toLowerCase(),
-    canonical: spec.family === 'generic' ? input.packageName.toUpperCase() : spec.code,
+    canonical: spec.code,
     family: spec.family,
     subtype: spec.subtype,
     designation: spec.canonicalDesignation ?? spec.code,
@@ -157,7 +169,7 @@ export function matchFootprintSignature(
   let best: SignatureMatch | null = null;
   for (const sig of signatures) {
     if (sig.pinCount !== spec.pinCount) continue;
-    if (sig.tokenPattern && !new RegExp(sig.tokenPattern).test(name)) continue;
+    if (sig.tokenPattern) { try { if (!new RegExp(sig.tokenPattern).test(name)) continue; } catch { continue; } }
     // Rotation-normalized body comparison (0° and 90°).
     const tolX = Math.max(0.45, sig.bodyXmm * 0.14);
     const tolY = Math.max(0.45, sig.bodyYmm * 0.14);
@@ -248,15 +260,102 @@ export function learnFootprintSignatures(
   existing: readonly FootprintSignature[] = [],
   now = Date.now(),
 ): FootprintSignature[] {
-  const byKey = new Map(existing.map((s) => [`${s.canonical}:${s.pinCount}:${s.source === 'seed' ? 'seed' : 'learned'}`, s]));
+  const byKey = new Map(existing.map((s) => [`${s.canonical}:${s.pinCount}:${Math.round(s.bodyXmm*10)}x${Math.round(s.bodyYmm*10)}:${s.source === 'seed' ? 'seed' : 'learned'}`, s]));
   for (const entry of confirmed) {
     const sig = signatureFromSpec(entry.spec, entry.input, entry.confirmedBy, now);
     if (!sig) continue;
-    const key = `${sig.canonical}:${sig.pinCount}:${sig.source === 'seed' ? 'seed' : 'learned'}`;
+    const key = `${sig.canonical}:${sig.pinCount}:${Math.round(sig.bodyXmm*10)}x${Math.round(sig.bodyYmm*10)}:${sig.source === 'seed' ? 'seed' : 'learned'}`;
     const prior = byKey.get(key);
     if (!prior || sig.confidence > prior.confidence) byKey.set(key, sig);
   }
   return [...byKey.values()];
+}
+
+const packageDefinitionIds = new WeakMap<object, number>();
+let nextPackageDefinitionId = 1;
+
+function packageDefinitionKey(definition: PackageResolveInput['packageDefinition']): string {
+  if (!definition) return '';
+  let id = packageDefinitionIds.get(definition);
+  if (id === undefined) {
+    id = nextPackageDefinitionId++;
+    packageDefinitionIds.set(definition, id);
+  }
+  return `def${id}`;
+}
+
+/**
+ * RefDes only influences resolution through its leading letter prefix
+ * (R/C/L/D/TP/FD/RT/J…), whether a digit follows it, and a Keystone-5015
+ * token embedded in it — never through its instance number. Collapsing
+ * R1…R4000 to one class is what makes per-package dedupe possible.
+ */
+function refDesClass(refDes: string | undefined): string {
+  const ref = (refDes ?? '').trim().toUpperCase();
+  const prefix = /^[A-Z]+/.exec(ref)?.[0] ?? '';
+  const digitAfter = /^\d/.test(ref.slice(prefix.length)) ? '1' : '0';
+  const keystone = /(?:STP\d*[_-]?KEY|KEYSTONE|KEY)[-_ ]?5015/.test(ref) ? 'K' : '';
+  // Keystone detection also reads KEY/TEST/STP/TP/5015 substrings anywhere
+  // in the refDes, not just its prefix.
+  const substrings = ['KEY', 'TEST', 'STP', 'TP', '5015']
+    .filter((token) => ref.includes(token))
+    .join(',');
+  return `${prefix}${digitAfter}${keystone}:${substrings}`;
+}
+
+const round6 = (value: number | null | undefined): number | null =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? null
+    : Math.round(value * 1e6) / 1e6;
+
+/**
+ * Exact key over every input field resolvePackageSpec actually reads.
+ * Components sharing a key resolve identically, so a component-heavy board
+ * resolves once per unique package/footprint instead of once per placement.
+ * Placement position itself is excluded; pads enter as placement-relative
+ * offsets (the only form resolution uses). Package definitions key by
+ * object identity — the pipeline passes one shared definition per package.
+ */
+export function packageResolveInputKey(input: PackageResolveInput): string {
+  const definition = input.packageDefinition ?? null;
+  const definitionPins = definition?.pins.length ? definition.pins.length : 0;
+  let padKey: unknown = null;
+  if (!definitionPins && input.placement && input.pads?.length) {
+    const placement = input.placement;
+    padKey = [
+      placement.side,
+      round6(placement.rotationDeg),
+      input.pads
+        .filter((pad) => pad.componentRef === placement.refDes)
+        .map((pad) => [
+          pad.pin ?? '',
+          round6(pad.x - placement.x),
+          round6(pad.y - placement.y),
+          round6(pad.widthMm),
+          round6(pad.heightMm),
+        ]),
+    ];
+  }
+  return JSON.stringify([
+    input.packageName,
+    input.partName ?? '',
+    refDesClass(input.refDes),
+    input.pinCount ?? 0,
+    input.attributes
+      ? Object.entries(input.attributes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      : [],
+    packageDefinitionKey(definition),
+    round6(input.componentHeightMm),
+    input.placeholderMm
+      ? [
+          round6(input.placeholderMm.x),
+          round6(input.placeholderMm.y),
+          round6(input.placeholderMm.z),
+          round6(input.placeholderMm.rotationDeg),
+        ]
+      : null,
+    padKey,
+  ]);
 }
 
 function isWeakSpec(spec: PackageSpec): boolean {
@@ -278,18 +377,39 @@ export function resolvePackageSpecsTwoPass(
     now?: number;
   } = {},
 ): { specs: PackageSpec[]; signatures: FootprintSignature[]; matches: Array<SignatureMatch | null> } {
-  const first = inputs.map((input) => resolvePackageSpec(input));
-  const confirmed: ConfirmedIdentification[] = [];
-  first.forEach((spec, i) => {
-    const milConfirmed = Boolean(spec.partNumberDecode && spec.confidence >= 0.85 &&
-      spec.family !== 'generic');
-    if (options.vaultConfirmedIndexes?.has(i)) {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'vault' });
-    } else if (milConfirmed) {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'mil-pn' });
-    } else if (spec.confidence >= 0.92 && spec.family !== 'generic') {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'learned' });
+  // Resolve once per unique package/footprint: identical inputs share the
+  // resulting spec object (treated as immutable downstream), so cost scales
+  // with unique packages, not placements.
+  const inputKeys = inputs.map(packageResolveInputKey);
+  const specByInputKey = new Map<string, PackageSpec>();
+  const first = inputs.map((input, i) => {
+    let spec = specByInputKey.get(inputKeys[i]);
+    if (!spec) {
+      spec = resolvePackageSpec(input);
+      specByInputKey.set(inputKeys[i], spec);
     }
+    return spec;
+  });
+  const confirmed: ConfirmedIdentification[] = [];
+  const confirmedKeys = new Set<string>();
+  first.forEach((spec, i) => {
+    const milConfirmed = Boolean(!isWeakSpec(spec) && spec.partNumberDecode && spec.confidence >= 0.85 &&
+      spec.family !== 'generic');
+    const confirmedBy: SignatureSource | null = options.vaultConfirmedIndexes?.has(i)
+      ? 'vault'
+      : milConfirmed
+        ? 'mil-pn'
+        : !isWeakSpec(spec) && spec.confidence >= 0.92 && spec.family !== 'generic'
+          ? 'learned'
+          : null;
+    if (!confirmedBy) return;
+    // Learning de-duplicates by canonical+pinCount anyway; one entry per
+    // unique input+source keeps signatureFromSpec off the per-placement path
+    // while preserving vault-vs-learned provenance.
+    const key = `${confirmedBy}:${inputKeys[i]}`;
+    if (confirmedKeys.has(key)) return;
+    confirmedKeys.add(key);
+    confirmed.push({ input: inputs[i], spec, confirmedBy });
   });
   const signatures = learnFootprintSignatures(
     confirmed,
@@ -297,14 +417,20 @@ export function resolvePackageSpecsTwoPass(
     options.now,
   );
   const matches: Array<SignatureMatch | null> = [];
+  const matchedByInputKey = new Map<string, { match: SignatureMatch | null; spec: PackageSpec }>();
   const specs = first.map((spec, i) => {
     if (!isWeakSpec(spec)) {
       matches.push(null);
       return spec;
     }
-    const match = matchFootprintSignature(spec, inputs[i], signatures);
-    matches.push(match);
-    return match ? applySignatureMatch(spec, match) : spec;
+    let entry = matchedByInputKey.get(inputKeys[i]);
+    if (!entry) {
+      const match = matchFootprintSignature(spec, inputs[i], signatures);
+      entry = { match, spec: match ? applySignatureMatch(spec, match) : spec };
+      matchedByInputKey.set(inputKeys[i], entry);
+    }
+    matches.push(entry.match);
+    return entry.spec;
   });
   return { specs, signatures, matches };
 }
@@ -322,8 +448,16 @@ export function loadStoredFootprintSignatures(
     return parsed.filter((s): s is FootprintSignature =>
       Boolean(s) && typeof s === 'object' &&
       typeof (s as FootprintSignature).canonical === 'string' &&
+      (s as FootprintSignature).family !== 'generic' &&
+      (s as FootprintSignature).family !== 'testpoint' &&
+      Number.isFinite((s as FootprintSignature).confidence) &&
+      (s as FootprintSignature).confidence >= 0.5 &&
       Number.isFinite((s as FootprintSignature).pinCount) &&
-      Number.isFinite((s as FootprintSignature).bodyXmm));
+      (s as FootprintSignature).pinCount > 0 &&
+      Number.isFinite((s as FootprintSignature).bodyXmm) &&
+      (s as FootprintSignature).bodyXmm > 0 &&
+      Number.isFinite((s as FootprintSignature).bodyYmm) &&
+      (s as FootprintSignature).bodyYmm > 0);
   } catch {
     return [];
   }
@@ -336,7 +470,7 @@ export function saveStoredFootprintSignatures(
 ): void {
   if (!storage) return;
   try {
-    const learned = signatures.filter((s) => s.source !== 'seed').slice(-200);
+    const learned = signatures.filter((s) => s.source !== 'seed' && s.family !== 'generic' && s.family !== 'testpoint').slice(-200);
     storage.setItem(FOOTPRINT_SIGNATURES_STORAGE_KEY, JSON.stringify(learned));
   } catch {
     // Storage full/blocked: signatures remain session-only.

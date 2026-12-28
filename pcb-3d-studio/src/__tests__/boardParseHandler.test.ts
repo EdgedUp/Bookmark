@@ -3,12 +3,16 @@ import {
   clearAnalysisCache,
   getCachedConformanceReport,
   getCachedConnectivityMemo,
+  setPreparedConformanceInputs,
 } from '../core/analysisCache';
 import {
   handleBoardParseRequest,
   type BoardParseWorkerResponse,
 } from '../core/boardParseHandler';
+import { analyzeIpc2581Conformance } from '../core/conformance';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
+import { buildConnectivity } from '../plugins/connectivity/connectivity';
 
 const SAMPLE_XML =
   '<IPC-2581 revision="B"><CadHeader units="MILLIMETER"/>' +
@@ -96,6 +100,79 @@ describe('handleBoardParseRequest worker protocol', () => {
     );
     expect(errOut[errOut.length - 1].type).toBe('error');
   });
+  it('warmAnalyses shares one raw stream across conformance + connectivity on large XML', () => {
+    // Quoted `>` truncates the legacy regex scans in both parsers; the
+    // token walk does not. Padding past both 1M-char caps means only a
+    // caller-supplied shared stream can produce the stream results, so
+    // this proves the combined worker job activates 7d/7e on large
+    // boards instead of leaving them on the legacy scans.
+    const body =
+      '<IPC-2581 revision="C">\n<Ecad><CadHeader units="MM"/><CadData>' +
+      '<Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>' +
+      '<Package name="QFN"><Pin number="1" name="GND"/></Package>' +
+      '<Component part="A>B" refDes="U1" packageRef="QFN" layerRef="TOP"/>' +
+      '<Net name="GND"><PinRef componentRef="U1" pin="1"/></Net>' +
+      '</CadData></Ecad></IPC-2581>';
+    const xml = body.replace('\n', `\n<!--${'x'.repeat(1_000_100)}-->\n`);
+    expect(xml.length).toBeGreaterThan(1_000_000);
+
+    const out: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      {
+        id: 20,
+        type: 'warmAnalyses',
+        xmlText: xml,
+        includeConformance: true,
+        connectivity: { nets: [], pins: [], bomRows: [], ipcGeometry: null },
+      },
+      (m) => out.push(m),
+    );
+    expect(out.filter((m) => m.type === 'stage').map((m) => m.stage))
+      .toEqual(['analyzing-conformance', 'building-connectivity']);
+    const warm = out[out.length - 1];
+    expect(warm.type).toBe('warmAnalyses');
+    if (warm.type !== 'warmAnalyses') return;
+
+    const stream = createXmlTokenStream(xml);
+    const expectedReport = analyzeIpc2581Conformance(xml, undefined, stream);
+    const expectedGraph = buildConnectivity({
+      nets: [], pins: [], bomRows: [], ipcGeometry: null,
+      rawXml: xml, rawTokenStream: stream,
+    });
+    expect(warm.report && { ...warm.report, generatedAt: '' })
+      .toEqual({ ...expectedReport, generatedAt: '' });
+    expect(warm.graph?.nets.map((n) => [n.name, n.fanout, n.physicalIslands]))
+      .toEqual(expectedGraph.nets.map((n) => [n.name, n.fanout, n.physicalIslands]));
+    // Stream-only correctness: refDes survives the quoted `>` in both.
+    expect(warm.report?.componentCount).toBe(1);
+    expect(warm.report?.findings.map((f) => f.code)).not.toContain('missing-refdes');
+    expect(warm.graph?.nets.find((n) => n.name === 'GND')?.fanout).toBe(1);
+    // Legacy string-only paths on the same large document differ,
+    // confirming the shared stream (not the caps) did the work.
+    expect(analyzeIpc2581Conformance(xml).findings.map((f) => f.code))
+      .toContain('missing-refdes');
+
+    // Single-analysis warm job must not tokenize solely for one parser:
+    // large conformance-only stays on the legacy scan exactly.
+    const singleOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      {
+        id: 21,
+        type: 'warmAnalyses',
+        xmlText: xml,
+        includeConformance: true,
+        connectivity: null,
+      },
+      (m) => singleOut.push(m),
+    );
+    const single = singleOut[singleOut.length - 1];
+    expect(single.type).toBe('warmAnalyses');
+    if (single.type === 'warmAnalyses') {
+      expect(single.graph).toBeUndefined();
+      expect(single.report?.findings.map((f) => f.code)).toContain('missing-refdes');
+    }
+  });
+
 });
 
 describe('analysisCache LRU behavior', () => {
@@ -128,4 +205,82 @@ describe('analysisCache LRU behavior', () => {
     expect(getCachedConnectivityMemo({ boardKey: 'A', nets, pins, bomRows, ipcGeometry: null, rawXml: null })).toBe(cA);
     expect(cB).not.toBe(cA);
   });
+  it('prepare -> analyzeConformance with prepared inputs matches direct analysis', () => {
+    const prepOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 10, type: 'prepare', xmlText: SAMPLE_XML, autoRepairStackup: true },
+      (m) => prepOut.push(m),
+    );
+    const prep = prepOut[prepOut.length - 1];
+    expect(prep.type).toBe('prepare');
+    if (prep.type !== 'prepare') return;
+    const prepared = { compatibility: prep.compatibility, stackup: prep.stackupSanitization };
+    const reusedOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 11, type: 'analyzeConformance', xmlText: SAMPLE_XML, prepared },
+      (m) => reusedOut.push(m),
+    );
+    const directOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 12, type: 'analyzeConformance', xmlText: SAMPLE_XML },
+      (m) => directOut.push(m),
+    );
+    const reused = reusedOut[1];
+    const direct = directOut[1];
+    expect(reused.type).toBe('analyzeConformance');
+    expect(direct.type).toBe('analyzeConformance');
+    if (reused.type === 'analyzeConformance' && direct.type === 'analyzeConformance') {
+      expect({ ...reused.report, generatedAt: '' }).toEqual({ ...direct.report, generatedAt: '' });
+    }
+    // Stashed prepared inputs serve the synchronous panel path identically.
+    clearAnalysisCache();
+    setPreparedConformanceInputs('board-x', SAMPLE_XML, prepared);
+    const panel = getCachedConformanceReport('board-x', SAMPLE_XML);
+    expect(panel && { ...panel, generatedAt: '' }).toEqual(
+      direct.type === 'analyzeConformance' ? { ...direct.report, generatedAt: '' } : null,
+    );
+    clearAnalysisCache();
+  });
+
+  it('prepare carries drillPrimitiveRefsUnresolved into prepared conformance', () => {
+    const xml =
+      '<IPC-2581 revision="C"><Content><FunctionMode mode="FULL"/></Content>' +
+      '<Ecad><CadHeader units="MM"/><CadData>' +
+      '<Layer name="d" layerFunction="DRILL"/>' +
+      '<Step name="B"><LayerFeature layerRef="d"><Set net="GND">' +
+      '<Pad><Location x="1" y="1"/><StandardPrimitiveRef id="missing"/></Pad>' +
+      '</Set></LayerFeature></Step></CadData></Ecad></IPC-2581>';
+    const prepOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 30, type: 'prepare', xmlText: xml, autoRepairStackup: true },
+      (m) => prepOut.push(m),
+    );
+    const prep = prepOut[prepOut.length - 1];
+    expect(prep.type).toBe('prepare');
+    if (prep.type !== 'prepare') return;
+    expect(prep.compatibility.drillPrimitiveRefsUnresolved).toBe(1);
+
+    const reusedOut: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      {
+        id: 31,
+        type: 'analyzeConformance',
+        xmlText: xml,
+        prepared: { compatibility: prep.compatibility, stackup: prep.stackupSanitization },
+      },
+      (m) => reusedOut.push(m),
+    );
+    const reused = reusedOut[1];
+    expect(reused.type).toBe('analyzeConformance');
+    if (reused.type !== 'analyzeConformance') return;
+    expect(reused.report.compatibility.drillPrimitiveRefsUnresolved).toBe(1);
+    expect(reused.report.findings.filter(
+      (f) => f.code === 'unresolved-drill-primitive-refs',
+    )).toHaveLength(1);
+    // Prepared and direct analysis agree on the surfaced count.
+    const direct = analyzeIpc2581Conformance(xml);
+    expect({ ...reused.report, generatedAt: '' })
+      .toEqual({ ...direct, generatedAt: '' });
+  });
+
 });

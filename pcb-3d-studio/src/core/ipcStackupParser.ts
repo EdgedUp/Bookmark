@@ -1,7 +1,13 @@
 import { parseIpcNumber, parseIpcUnit, unitToMm, type IpcUnit } from './ipcUnits';
-import { extractTagBlocks, parseXmlAttrs as parseAttrs } from './ipcXmlScanner';
+import {
+  createXmlTokenStream,
+  isXmlTokenStream,
+  parseXmlAttrs as parseAttrs,
+  tokenStreamTagBlocks,
+  type XmlTokenStream,
+} from './ipcXmlScanner';
 
-export type { IpcUnit };
+export type { IpcUnit, XmlTokenStream };
 
 export interface IpcSpecInfo {
   name: string;
@@ -42,8 +48,10 @@ const NON_MATERIAL_TYPES = new Set(['CONDUCTIVITY', 'DIELECTRIC_CONSTANT', 'LOSS
 
 function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
   const specs: Record<string, IpcSpecInfo> = {};
-  for (const block of extractTagBlocks(headerXml, 'Spec')) {
-    const openMatch = /^<Spec\b([^>]*)>/i.exec(block);
+  // Block extraction via the shared token stream; the leaf regexes below
+  // still run over each small Spec block unchanged (step 7a residual).
+  for (const block of tokenStreamTagBlocks(createXmlTokenStream(headerXml), 'Spec')) {
+    const openMatch = /^<(?:[\w.-]+:)?Spec\b([^>]*)>/i.exec(block);
     if (!openMatch) continue;
     const specAttrs = parseAttrs(openMatch[1]);
     const name = specAttrs.name;
@@ -51,26 +59,26 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
     const info: IpcSpecInfo = { name };
 
     // Structured KiCad-style <General type="MATERIAL"> and <Dielectric type="DIELECTRIC_CONSTANT|LOSS_TANGENT">
-    const genMatMatch = /<General\b[^>]*type\s*=\s*"MATERIAL"[^>]*>([\s\S]*?)<\/General>/i.exec(block);
+    const genMatMatch = /<(?:[\w.-]+:)?General\b[^>]*type\s*=\s*"MATERIAL"[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?General\s*>/i.exec(block);
     if (genMatMatch && !info.material) {
-      const pm2 = /<Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
+      const pm2 = /<(?:[\w.-]+:)?Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
       if (pm2) info.material = pm2[1].trim();
     }
-    const dielDkMatch = /<Dielectric\b[^>]*type\s*=\s*"DIELECTRIC_CONSTANT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
+    const dielDkMatch = /<(?:[\w.-]+:)?Dielectric\b[^>]*type\s*=\s*"DIELECTRIC_CONSTANT"[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Dielectric\s*>/i.exec(block);
     if (dielDkMatch && info.dielectricEr === undefined) {
-      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielDkMatch[1]);
+      const pv = /<(?:[\w.-]+:)?Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielDkMatch[1]);
       const n = parseNum(pv?.[1]);
       if (n !== null) info.dielectricEr = n;
     }
-    const dielLtMatch = /<Dielectric\b[^>]*type\s*=\s*"LOSS_TANGENT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
+    const dielLtMatch = /<(?:[\w.-]+:)?Dielectric\b[^>]*type\s*=\s*"LOSS_TANGENT"[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Dielectric\s*>/i.exec(block);
     if (dielLtMatch && info.lossTangent === undefined) {
-      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielLtMatch[1]);
+      const pv = /<(?:[\w.-]+:)?Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielLtMatch[1]);
       const n = parseNum(pv?.[1]);
       if (n !== null) info.lossTangent = n;
     }
 
     // Extract material, copper weight (oz), dielectric constant, color
-    const propRe = /<Property\b([^>]*)\/?>/gi;
+    const propRe = /<(?:[\w.-]+:)?Property\b([^>]*)\/?>/gi;
     let pm: RegExpExecArray | null;
     while ((pm = propRe.exec(block)) !== null) {
       const p = parseAttrs(pm[1]);
@@ -96,12 +104,12 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
       }
     }
 
-    const condMatch = /<Conductor\b[^>]*type\s*=\s*"([^"]+)"/i.exec(block);
+    const condMatch = /<(?:[\w.-]+:)?Conductor\b[^>]*type\s*=\s*"([^"]+)"/i.exec(block);
     if (condMatch && !info.material && !NON_MATERIAL_TYPES.has(condMatch[1].toUpperCase())) {
       info.material = condMatch[1];
     }
 
-    const dielRe = /<Dielectric\b([^>]*)>/gi;
+    const dielRe = /<(?:[\w.-]+:)?Dielectric\b([^>]*)>/gi;
     let dielMatch: RegExpExecArray | null;
     while ((dielMatch = dielRe.exec(block)) !== null) {
       const d = parseAttrs(dielMatch[1]);
@@ -110,14 +118,14 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
       }
     }
 
-    const wtMatch = /<Weight\b([^>]*)\/?>/i.exec(block);
+    const wtMatch = /<(?:[\w.-]+:)?Weight\b([^>]*)\/?>/i.exec(block);
     if (wtMatch && info.copperWeightOz === undefined) {
       const w = parseAttrs(wtMatch[1]);
       const n = parseNum(w.value);
       if (n !== null && (!w.unit || /oz/i.test(w.unit))) info.copperWeightOz = n;
     }
 
-    const erMatch = /<DielectricConstant\b[^>]*value\s*=\s*"([\d.]+)"/i.exec(block);
+    const erMatch = /<(?:[\w.-]+:)?DielectricConstant\b[^>]*value\s*=\s*"([\d.]+)"/i.exec(block);
     if (erMatch && info.dielectricEr === undefined) {
       info.dielectricEr = parseNum(erMatch[1]) ?? undefined;
     }
@@ -130,20 +138,28 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
 /**
  * Pure-TS lightweight extractor for IPC-2581 `<CadHeader>` (`units`, `<Spec>`) and `<Stackup>`
  * metadata without building a full XML DOM tree (fast even on 10 MB+ boards).
+ *
+ * Accepts either the raw XML string (tokenized here, once) or a shared
+ * {@link XmlTokenStream} the caller already built for other parsers, in
+ * which case this parser performs no full-document scan at all. Both
+ * forms return identical results.
  */
-export function parseIpc2581Stackup(xml: string): IpcStackupData {
-  // Slice header and stackup sections to stay fast on large files.
-  const cadHeaderBlocks = extractTagBlocks(xml, 'CadHeader');
+export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupData {
+  const stream = isXmlTokenStream(input) ? input : createXmlTokenStream(input);
+  const xml = stream.xml;
+  // Slice header and stackup sections from the token stream to stay fast
+  // on large files (previously two full-document extractTagBlocks scans).
+  const cadHeaderBlocks = tokenStreamTagBlocks(stream, 'CadHeader');
   const headerXml = cadHeaderBlocks.join('\n');
 
   let unit: IpcUnit = 'MILLIMETER';
-  const unitsMatch = /<CadHeader\b[^>]*\bunits\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(headerXml || xml.slice(0, 8192));
+  const unitsMatch = /<(?:[\w.-]+:)?CadHeader\b[^>]*\bunits\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(headerXml || xml.slice(0, 8192));
   if (unitsMatch) {
     unit = parseUnit(unitsMatch[1] ?? unitsMatch[2]);
   }
 
   const specsByName = parseSpecs(headerXml);
-  const stackupBlocks = extractTagBlocks(xml, 'Stackup');
+  const stackupBlocks = tokenStreamTagBlocks(stream, 'Stackup');
   const layersByName: Record<string, IpcStackupLayerEntry> = {};
   const orderedLayers: IpcStackupLayerEntry[] = [];
   let overallThicknessMm: number | null = null;
@@ -151,7 +167,7 @@ export function parseIpc2581Stackup(xml: string): IpcStackupData {
 
   if (stackupBlocks.length > 0) {
     const stackupXml = stackupBlocks[0];
-    const openMatch = /^<Stackup\b([^>]*)>/i.exec(stackupXml);
+    const openMatch = /^<(?:[\w.-]+:)?Stackup\b([^>]*)>/i.exec(stackupXml);
     if (openMatch) {
       const attrs = parseAttrs(openMatch[1]);
       const ov = parseNum(attrs.overallThickness);
@@ -159,7 +175,7 @@ export function parseIpc2581Stackup(xml: string): IpcStackupData {
       if (attrs.whereMeasured) whereMeasured = attrs.whereMeasured;
     }
 
-    const layerOpenRe = /<StackupLayer\b([^>]*?)(\/>|>)/gi;
+    const layerOpenRe = /<(?:[\w.-]+:)?StackupLayer\b([^>]*?)(\/>|>)/gi;
     let lm: RegExpExecArray | null;
     while ((lm = layerOpenRe.exec(stackupXml)) !== null) {
       const attrs = parseAttrs(lm[1]);
@@ -169,15 +185,21 @@ export function parseIpc2581Stackup(xml: string): IpcStackupData {
 
       let innerXml = '';
       if (!selfClosing) {
-        const closeIdx = stackupXml.toLowerCase().indexOf('</stackuplayer>', layerOpenRe.lastIndex);
-        if (closeIdx >= 0) {
-          innerXml = stackupXml.slice(layerOpenRe.lastIndex, closeIdx);
-          layerOpenRe.lastIndex = closeIdx + '</StackupLayer>'.length;
+        // Namespace-prefixed close (</ipc:StackupLayer>) included.
+        const closeRe = /<\/(?:[\w.-]+:)?StackupLayer\s*>/gi;
+        closeRe.lastIndex = layerOpenRe.lastIndex;
+        const closeMatch = closeRe.exec(stackupXml);
+        if (closeMatch) {
+          innerXml = stackupXml.slice(layerOpenRe.lastIndex, closeMatch.index);
+          layerOpenRe.lastIndex = closeMatch.index + closeMatch[0].length;
+        } else {
+          innerXml = stackupXml.slice(layerOpenRe.lastIndex);
+          layerOpenRe.lastIndex = stackupXml.length;
         }
       }
 
       const specRefs: string[] = [];
-      const specRefRe = /<SpecRef\b[^>]*\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      const specRefRe = /<(?:[\w.-]+:)?SpecRef\b[^>]*\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
       let srm: RegExpExecArray | null;
       while ((srm = specRefRe.exec(innerXml)) !== null) {
         const refId = srm[1] ?? srm[2];

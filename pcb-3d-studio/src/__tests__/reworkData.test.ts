@@ -15,6 +15,9 @@ import {
   isExactPadOrViaTarget,
   isModPlaced,
   resolveWireSpec,
+  unresolvedReworkTargets,
+  validateBusReworkPairs,
+  validateReworkModsArray,
 } from '../plugins/rework/reworkData';
 
 describe('reworkData', () => {
@@ -113,7 +116,9 @@ import {
   computeWireStackOffsets,
   duplicateReworkMod,
   exportReworkEcoSummary,
+  buildContinuityMatrix,
   exportReworkHtml,
+  exportReworkMarkdownWithSteps,
   findNearestClearVia,
   generateTechnicianSteps,
   recommendWireSpec,
@@ -525,5 +530,68 @@ describe('reworkRouting', () => {
     const compat = normalizeIpc2581Compatibility('<Net name="A"><pinref Pin="1" ComponentRef="R1"></pinref></Net>', { drillPads: false });
     expect(compat.xml).toContain('<PinRef pin="1" componentRef="R1"></PinRef>');
     expect(compat.xml).not.toContain('</pinref>');
+  });
+});
+
+describe('unresolved rework targets (P0-3)', () => {
+  it('bus wizard validation rejects unresolved/self pairs atomically, accepts resolved', () => {
+    expect(validateBusReworkPairs([
+      { fromTarget: 'pin/U1.1', toTarget: 'pin/U2.1', fromPt: { xMm: 1, yMm: 1 }, toPt: { xMm: 2, yMm: 2 } },
+      { fromTarget: 'pin/NOPE.9', toTarget: 'pin/U2.2', fromPt: null, toPt: { xMm: 3, yMm: 3 } },
+    ])).toEqual(['pair 2 Start (A) "pin/NOPE.9"']);
+    expect(validateBusReworkPairs([
+      { fromTarget: 'U1.1', toTarget: 'u1.1', fromPt: { xMm: 1, yMm: 1 }, toPt: { xMm: 1, yMm: 1 } },
+    ])).toHaveLength(1);
+    expect(validateBusReworkPairs([
+      { fromTarget: 'pin/U1.1', toTarget: 'pin/U2.1', fromPt: { xMm: 1, yMm: 1 }, toPt: { xMm: 2, yMm: 2 } },
+    ])).toEqual([]);
+  });
+
+  it('unresolved mod fails compliance, is not placed, and traveler/steps/DMM are blocked', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.fromTarget = 'pin/NOPE.9';
+    mod.fromTargetResolved = false;
+    mod.fromPt = { xMm: 0, yMm: 0 };
+    mod.toTarget = 'pin/U2.1';
+    mod.toTargetResolved = true;
+    mod.toPt = { xMm: 20, yMm: 0 };
+    mod.toNetName = 'SIG_B';
+    expect(unresolvedReworkTargets(mod)).toHaveLength(1);
+    expect(isModPlaced(mod)).toBe(false);
+    const res = evaluateReworkCompliance(mod);
+    expect(res.status).toBe('fail');
+    expect(res.checks.some((c) => c.id === 'unresolved-target' && c.severity === 'fail')).toBe(true);
+    const steps = generateTechnicianSteps(mod);
+    expect(steps).toHaveLength(1);
+    expect(steps[0].instruction).toContain('Do not solder');
+    expect(buildContinuityMatrix([mod])).toEqual([]);
+    const md = exportReworkMarkdownWithSteps('B', [mod], exportReworkMarkdown('B', [mod]));
+    expect(md).toContain('DO NOT RELEASE');
+    expect(md).not.toContain('Cut length');
+    expect(exportReworkHtml('B', [mod])).toContain('DO NOT RELEASE');
+    expect(exportReworkEcoSummary('B', [mod])).toContain('DO NOT RELEASE');
+  });
+
+  it('net check fails rail-to-rail without cut, warns cross-net and unknown net', () => {
+    const mod = createDefaultReworkMod(1);
+    mod.fromTarget = 'pin/U1.1'; mod.toTarget = 'pin/U2.1';
+    mod.fromTargetResolved = true; mod.toTargetResolved = true;
+    mod.fromPt = { xMm: 0, yMm: 0 }; mod.toPt = { xMm: 30, yMm: 0 };
+    mod.fromNetName = '5V'; mod.toNetName = 'GND';
+    expect(evaluateReworkCompliance(mod).checks.some((c) => c.id === 'net-bridge' && c.severity === 'fail')).toBe(true);
+    mod.cutTraceRequired = true; mod.cutPt = { xMm: 15, yMm: 0 };
+    expect(evaluateReworkCompliance(mod).checks.some((c) => c.id === 'net-bridge' && c.severity === 'warn')).toBe(true);
+    mod.fromNetName = 'SIG_A'; mod.toNetName = null;
+    expect(evaluateReworkCompliance(mod).checks.some((c) => c.id === 'net-unverified')).toBe(true);
+    // live net context overrides stored names
+    expect(evaluateReworkCompliance(mod, [], { fromNetName: 'SIG_A', toNetName: 'SIG_A' })
+      .checks.some((c) => c.id === 'net-unverified' || c.id === 'net-bridge')).toBe(false);
+  });
+
+  it('import validation rejects malformed resolution/net fields', () => {
+    const mod = createDefaultReworkMod(1);
+    const bad = { ...mod, fromTargetResolved: 'yes' };
+    expect(validateReworkModsArray([bad]).rejected).toBe(1);
+    expect(validateReworkModsArray([{ ...mod, fromTargetResolved: false, fromNetName: null }]).mods).toHaveLength(1);
   });
 });

@@ -18,7 +18,7 @@ import {
   type LineIndex,
   type XmlSnippet,
 } from '../core/conversionDiagnostics';
-import { copyToClipboard, downloadTextFile, safeFileStem } from '../utils/exportPipeline';
+import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../utils/exportPipeline';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export interface WarningsDebugPanelProps {
@@ -203,11 +203,11 @@ export function WarningsDebugPanel({
     onToast?.('Downloaded warnings CSV.');
   };
   const copyReport = async () => {
-    const ok = await copyToClipboard(
+    const res = await copyToClipboard(
       serializeDiagnosticReportMarkdown(bundleWithScans ?? bundle, { redact }),
       dlOpts,
     );
-    onToast?.(ok ? 'Copied debug report to clipboard.' : 'Clipboard copy failed.');
+    onToast?.(copyResultToast(res, 'Copied debug report to clipboard.', 'Clipboard copy failed.'));
   };
 
   const scanWarning = (warning: DiagnosticWarning) => {

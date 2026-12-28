@@ -295,7 +295,7 @@ describe('remaining residuals verification', () => {
     expect(compat.drillNonPlated).toBe(32);
     expect(compat.drillPlated).toBe(8);
 
-    const san = sanitizeIpc2581Stackup(compat.xml, true);
+    const san = sanitizeIpc2581Stackup(compat.xml);
     const stackup = parseIpc2581Stackup(san.xml);
     const geom = parseIpc2581Geometry(san.xml);
     const conf = analyzeIpc2581Conformance(san.xml);
@@ -317,9 +317,10 @@ describe('remaining residuals verification', () => {
   });
 });
 
-function runFullPipeline(xml: string, repairUnits = true) {
+function runFullPipeline(xml: string) {
   const compat = normalizeIpc2581Compatibility(xml);
-  const san = sanitizeIpc2581Stackup(compat.xml, repairUnits);
+  // sanitizeIpc2581Stackup always repairs mixed units (no repairUnits flag).
+  const san = sanitizeIpc2581Stackup(compat.xml);
   const stackup = parseIpc2581Stackup(san.xml);
   const geom = parseIpc2581Geometry(san.xml);
   const conf = analyzeIpc2581Conformance(san.xml);
@@ -337,7 +338,7 @@ function runFullPipeline(xml: string, repairUnits = true) {
   };
   const layerCountsByFn: Record<string, number> = {};
   for (const l of stackup.orderedLayers) {
-    const fn = l.function || 'UNKNOWN';
+    const fn = l.materialType || 'UNKNOWN';
     layerCountsByFn[fn] = (layerCountsByFn[fn] ?? 0) + 1;
   }
   const totalPhysicalIslands = conn.nets.reduce((sum, n) => sum + (n.physicalIslands ?? 0), 0);
@@ -348,34 +349,49 @@ function runFullPipeline(xml: string, repairUnits = true) {
 describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → conformance → geometry → connectivity)', () => {
   const SAMPLES_DIR = resolve(__dirname, '../../../pcb-3d-viewer/samples');
 
-  it('(a) KiCad sample (miao.xml) passes full pipeline with exact invariants', () => {
+  it('(a) KiCad sample (miao.xml) exact snapshot', () => {
     const raw = readFileSync(resolve(SAMPLES_DIR, 'kicad-miao/miao.xml'), 'utf8');
     const r = runFullPipeline(raw);
     expect(r.conf.units).toBe('INCH');
-    expect(r.geom.components.length).toBeGreaterThan(0);
-    expect(r.bomCount).toBeGreaterThan(0);
-    expect(r.geom.holes.length).toBeGreaterThan(0);
-    expect(r.holesByStatus.plated + r.holesByStatus.npth + r.holesByStatus.tooling).toBe(r.geom.holes.length);
-    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(2);
-    expect(r.stackup.overallThicknessMm).toBeGreaterThan(0.5);
-    expect(r.stackup.overallThicknessMm).toBeLessThan(10);
-    expect(r.conf.layerCount).toBeGreaterThan(0);
-    expect(r.conf.componentCount).toBe(r.geom.components.length);
-    expect(r.conn.nets.length).toBeGreaterThan(0);
-    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
+    expect(r.conf.layerCount).toBe(32);
+    expect(r.conf.componentCount).toBe(18);
+    expect(r.geom.components.length).toBe(18);
+    expect(r.bomCount).toBe(16);
+    // 81 drilled holes + 4 plated SlotCavity slots (SLOT1-4), each
+    // contributing a representative hole (P1-10).
+    expect(r.geom.holes.length).toBe(85);
+    expect(r.geom.slots).toHaveLength(4);
+    expect(r.geom.slots?.map((slot) => slot.name)).toEqual(['SLOT1', 'SLOT2', 'SLOT3', 'SLOT4']);
+    expect(r.geom.slots?.every((slot) => slot.net === 'Net-(J1-SHIELD)' && slot.platingStatus === 'PLATED')).toBe(true);
+    expect(r.holesByStatus).toEqual({ npth: 2, plated: 83, tooling: 0 });
+    expect(r.geom.conductorLayers).toEqual(['F.Cu', 'B.Cu']);
+    expect(r.geom.traces.length).toBe(380);
+    expect(r.geom.pads.length).toBe(240);
+    expect(r.stackup.overallThicknessMm).toBeCloseTo(1.6002, 4);
+    expect(r.conn.nets.length).toBe(33);
+    // Was 37 before P1-10: the 4 plated shield slots now contribute
+    // representative holes that bridge Net-(J1-SHIELD) copper islands.
+    expect(r.totalPhysicalIslands).toBe(33);
   });
 
-  it('(b) Altium sample (LDO-PCB.cvg) passes full pipeline with exact invariants', () => {
+  it('(b) Altium sample (LDO-PCB.cvg) exact snapshot', () => {
     const raw = readFileSync(resolve(SAMPLES_DIR, 'altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
     const r = runFullPipeline(raw);
-    expect(r.geom.components.length).toBeGreaterThan(0);
-    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(2);
-    expect(r.stackup.overallThicknessMm).toBeCloseTo(0.41148, 4);
-    expect(r.conf.layerCount).toBeGreaterThan(0);
-    expect(r.conf.componentCount).toBe(r.geom.components.length);
-    expect(r.conn.nets.length).toBeGreaterThan(0);
-    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
-    expect(r.holesByStatus.plated + r.holesByStatus.npth + r.holesByStatus.tooling).toBe(r.geom.holes.length);
+    expect(r.geom.components.length).toBe(5);
+    expect(r.bomCount).toBe(3);
+    // Altium labels "Dielectric 1" layerFunction=CONDUCTOR but material FR-4;
+    // dielectric material wins, so it is not a conductor layer.
+    expect(r.geom.conductorLayers).toEqual(['Top Layer', 'Bottom Layer']);
+    expect(r.stackup.overallThicknessMm).toBeCloseTo(0.41148, 5);
+    expect(r.conf.layerCount).toBe(22);
+    expect(r.conf.componentCount).toBe(5);
+    // Was 10: Altium emits LayerHole (PadStack, net+span) AND bare Hole
+    // (drill layer) per via; deduped to the 5 physical vias (P1-11).
+    expect(r.geom.holes.length).toBe(5);
+    expect(r.holesByStatus).toEqual({ npth: 0, plated: 5, tooling: 0 });
+    expect(r.geom.traces.length).toBe(23);
+    expect(r.conn.nets.length).toBe(4);
+    expect(r.totalPhysicalIslands).toBe(8);
   });
 
   it('(c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills, 32 NPTH, featureless dielectrics, 28 Cu layers', () => {
@@ -441,7 +457,7 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     </CadData>
   </Ecad>
 </IPC-2581>`;
-    const r = runFullPipeline(xml, true);
+    const r = runFullPipeline(xml);
     expect(r.compat.drillPadsRewritten).toBe(40);
     expect(r.compat.drillNonPlated).toBe(32);
     expect(r.compat.drillPlated).toBe(8);
@@ -491,7 +507,7 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     </CadData>
   </Ecad>
 </IPC-2581>`;
-    const r = runFullPipeline(xml, true);
+    const r = runFullPipeline(xml);
     expect(r.stackup.overallThicknessMm ?? 0).toBeCloseTo(30.0, 4);
     const layerSumMm = r.stackup.orderedLayers.reduce((s, l) => s + (l.thicknessMm ?? 0), 0);
     expect(layerSumMm).toBeCloseTo(30.0, 4);
@@ -501,21 +517,25 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     expect(r.conn.nets.find((n) => n.name === 'PWR')?.physicalIslands).toBe(1);
   });
 
-  it('(e) KiCad blind/buried vias sample (blind-buried-vias.xml) preserves span-limited connectivity', () => {
+  it('(e) KiCad blind/buried vias sample exact snapshot', () => {
     const raw = readFileSync(resolve(SAMPLES_DIR, 'kicad-blind-buried-vias/blind-buried-vias.xml'), 'utf8');
     const r = runFullPipeline(raw);
-    expect(r.geom.conductorLayers.length).toBeGreaterThanOrEqual(4);
-    expect(r.geom.holes.length).toBeGreaterThan(0);
-    expect(r.holesByStatus.plated).toBeGreaterThan(0);
-    expect(r.stackup.overallThicknessMm).toBeGreaterThan(0.5);
-    expect(r.conf.layerCount).toBeGreaterThan(0);
-    expect(r.conn.nets.length).toBeGreaterThan(0);
-    expect(r.totalPhysicalIslands).toBeGreaterThan(0);
-    // At least one via/hole should carry a restricted span (not bridging all layers)
-    const restrictedSpanVias = r.geom.holes.filter(
-      (h) => h.fromLayer && h.toLayer && (h.fromLayer !== r.geom.conductorLayers[0] || h.toLayer !== r.geom.conductorLayers[r.geom.conductorLayers.length - 1]),
-    );
-    expect(restrictedSpanVias.length).toBeGreaterThan(0);
+    expect(r.geom.conductorLayers.length).toBe(24);
+    expect(r.geom.conductorLayers[0]).toBe('F.Cu');
+    expect(r.geom.conductorLayers[23]).toBe('B.Cu');
+    expect(r.geom.components.length).toBe(2);
+    expect(r.bomCount).toBe(1);
+    expect(r.geom.holes.length).toBe(7);
+    expect(r.holesByStatus).toEqual({ npth: 0, plated: 7, tooling: 0 });
+    expect(r.stackup.overallThicknessMm).toBeCloseTo(2.439979, 5);
+    expect(r.conf.layerCount).toBe(78);
+    expect(r.conn.nets.length).toBe(1);
+    expect(r.totalPhysicalIslands).toBe(1);
+    const spans = r.geom.holes.map((h) => `${h.fromLayer}>${h.toLayer}`).sort();
+    expect(spans).toEqual([
+      'F.Cu>B.Cu', 'F.Cu>In1.Cu', 'F.Cu>In1.Cu',
+      'In1.Cu>In22.Cu', 'In1.Cu>In22.Cu', 'In22.Cu>B.Cu', 'In22.Cu>B.Cu',
+    ]);
   });
 
   it('(f) malformed/truncated input fails cleanly without corrupting prior loaded board in viewerStore', () => {

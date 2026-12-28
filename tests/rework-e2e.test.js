@@ -38,14 +38,14 @@ test('Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire
     })()`);
     assert.equal(openedRework, true, 'Expected Rework workspace button in PCB 3D Viewer');
 
-    await waitFor(() => Boolean(document.querySelector('[data-testid="rework-panel"]')), 10000).catch(() => null);
+    await waitFor("Boolean(document.querySelector('[data-testid=\"rework-panel\"]'))", 10000).catch(() => null);
 
     const hasPanel = await evalJs(`Boolean(document.querySelector('[data-testid="rework-panel"]'))`);
     if (hasPanel) {
       await evalJs(`document.querySelector('[data-testid="rework-add-mod-btn"]')?.click()`);
-      await waitFor(() => Boolean(document.querySelector('[data-testid="rework-tab-export"]')), 5000);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"rework-tab-export\"]'))", 5000);
       await evalJs(`document.querySelector('[data-testid="rework-tab-export"]')?.click()`);
-      await waitFor(() => Boolean(document.querySelector('[data-testid="rework-export-html-btn"]')), 5000);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"rework-export-html-btn\"]'))", 5000);
       const hasEcoBtn = await evalJs(`Boolean(document.querySelector('[data-testid="rework-copy-eco-btn"]'))`);
       assert.equal(hasEcoBtn, true, 'Expected Copy ECO Summary button in Rework Traveler tab');
     }

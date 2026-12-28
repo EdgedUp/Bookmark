@@ -92,7 +92,12 @@ export interface ConformanceReport {
   pinRefCount: number;
   repairableTransforms: RepairTransformId[];
   stackup: StackupSanitizationSummary;
-  compatibility: { pinRefCaseNormalizations: number; ordinalPinPackages: number; ordinalPinsNormalized: number };
+  compatibility: {
+    pinRefCaseNormalizations: number;
+    ordinalPinPackages: number;
+    ordinalPinsNormalized: number;
+    drillPrimitiveRefsUnresolved: number;
+  };
   generatedAt: string;
 }
 

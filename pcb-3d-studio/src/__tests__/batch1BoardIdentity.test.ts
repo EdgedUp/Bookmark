@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { handleBoardParseRequest, type BoardParseWorkerResponse } from '../core/boardParseHandler';
 import {
   asBoardKey,
   computeSha256Hex,
@@ -149,16 +152,13 @@ describe('Batch 1 — Board identity live in viewerStore', () => {
     expect(s.boardName).toBe('NewIpc');
   });
 
-  it('sample-fetch abort on new load: AbortController aborts prior fetch and stale session cannot commit', async () => {
+  it('store-level abort simulation (hook not mounted): stale session cannot commit', async () => {
     const store = useViewerStore.getState();
-    const controller = new AbortController();
     const tSample = store.beginSession('sample', 'SlowSample');
 
     // Simulate a new user load arriving while the sample fetch is still in flight
     const tNew = store.beginSession('ipc2581', 'UserDropBoard');
-    controller.abort();
 
-    expect(controller.signal.aborted).toBe(true);
     expect(store.isSessionCurrent(tSample)).toBe(false);
     expect(store.isSessionCurrent(tNew)).toBe(true);
     expect(store.commitBoardLoaded(tSample, makeLoadedPayload('SlowSample', SHA_A))).toBe(false);
@@ -184,4 +184,52 @@ describe('Batch 1 — Board identity live in viewerStore', () => {
     expect(s2.session.contentHash).not.toBe(hash1);
     expect(s2.session.contentHash).toBe(SHA_B);
   });
+
+  it('loader sequence integration: parse handler + SHA + store commit, stale token rejected', async () => {
+    // Exercises the same prepare -> parseIpc worker handler and store commit
+    // sequence useBoardLoader drives; the React hook/viewer WASM are not mounted.
+    const xmlPath = resolve(__dirname, '../../../pcb-3d-viewer/samples/altium-ldo-pcb/LDO-PCB.cvg');
+    const bytes = readFileSync(xmlPath);
+    const sha = await computeSha256Hex(new Uint8Array(bytes));
+    expect(asBoardKey(sha)).toBe(sha);
+
+    const store = useViewerStore.getState();
+    const stale = store.beginSession('sample', 'SlowSample');
+    const token = store.beginSession('ipc2581', 'LDO-PCB');
+
+    const prep: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 1, type: 'prepareBytes', xmlBytes: new Uint8Array(bytes).buffer, autoRepairStackup: true },
+      (m) => prep.push(m),
+    );
+    const prepared = prep.find((m) => m.type === 'prepare');
+    expect(prepared?.type).toBe('prepare');
+    if (prepared?.type !== 'prepare') throw new Error('prepare failed');
+
+    const parsed: BoardParseWorkerResponse[] = [];
+    handleBoardParseRequest(
+      { id: 2, type: 'parseIpc', effectiveXmlText: prepared.effectiveXmlText },
+      (m) => parsed.push(m),
+    );
+    const ipc = parsed.find((m) => m.type === 'parseIpc');
+    expect(ipc?.type).toBe('parseIpc');
+    if (ipc?.type !== 'parseIpc') throw new Error('parseIpc failed');
+    expect(ipc.ipcGeometry.components.length).toBe(5);
+    expect(ipc.ipcStackup.overallThicknessMm).toBeCloseTo(0.41148, 5);
+
+    const payload = {
+      ...makeLoadedPayload('LDO-PCB', sha!),
+      boardThicknessMm: ipc.ipcStackup.overallThicknessMm,
+      ipcStackup: ipc.ipcStackup,
+      ipcGeometry: ipc.ipcGeometry,
+      rawXmlText: prepared.effectiveXmlText,
+    };
+    expect(store.commitBoardLoaded(stale, payload)).toBe(false);
+    expect(store.commitBoardLoaded(token, payload)).toBe(true);
+    const s = useViewerStore.getState();
+    expect(s.session.status).toBe('ready');
+    expect(s.session.contentHash).toBe(sha);
+    expect(s.ipcGeometry?.components.length).toBe(5);
+  });
+
 });

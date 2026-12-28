@@ -55,7 +55,7 @@ import {
   type ReviewSeverity,
   type SessionDisposition,
 } from './review';
-import { copyToClipboard } from '../../utils/exportPipeline';
+import { copyResultToast, copyToClipboard } from '../../utils/exportPipeline';
 
 export interface ReviewSelection {
   id: string;
@@ -1387,8 +1387,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
               <button type="button" className={btnCls} data-testid="review-copy-markdown"
                 onClick={() => {
                   const md = buildMarkdownReport(session, { redact });
-                  void copyToClipboard(md).then((ok) =>
-                    toast(ok ? 'Markdown report copied to clipboard.' : 'Clipboard unavailable — use the Markdown download.'));
+                  void copyToClipboard(md, { policy: { redacted: redact, classification: 'Internal' } }).then((res) =>
+                    toast(copyResultToast(res, 'Markdown report copied to clipboard.', 'Clipboard unavailable — use the Markdown download.')));
                 }}>
                 Copy Markdown
               </button>

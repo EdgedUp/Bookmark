@@ -362,8 +362,14 @@ export interface ReworkMod {
   visible: boolean;
   fromTarget: string;
   fromPt: ReworkPoint2D;
+  /** False when fromTarget was typed/picked but not matched to board geometry. Undefined = legacy/imported mod. */
+  fromTargetResolved?: boolean;
+  fromNetName?: string | null;
   toTarget: string;
   toPt: ReworkPoint2D;
+  /** False when toTarget was typed/picked but not matched to board geometry. Undefined = legacy/imported mod. */
+  toTargetResolved?: boolean;
+  toNetName?: string | null;
   routeStyle: ReworkRouteStyle;
   waypoints: ReworkPoint2D[];
   wireColorHex: string;
@@ -730,13 +736,127 @@ export function autoFixModBendRadius(mod: ReworkMod): ReworkPoint2D[] {
   return kept;
 }
 
+export interface ReworkNetContext {
+  fromNetName?: string | null;
+  toNetName?: string | null;
+}
+
+export interface NetBridgeWarning {
+  severity: 'ok' | 'warn' | 'fail';
+  message: string;
+}
+
+/** Net-bridge safety check shared by compliance, traveler export, and the panel. */
+export function checkNetBridgeWarning(
+  fromNet: string | null | undefined,
+  toNet: string | null | undefined,
+  cutTraceRequired: boolean,
+): NetBridgeWarning | null {
+  const a = (fromNet ?? '').trim();
+  const b = (toNet ?? '').trim();
+  if (!a || !b) return null;
+  if (a.toLowerCase() === b.toLowerCase()) {
+    return { severity: 'ok', message: `Both pads belong to the same net (${a}) — parallel/repair jumper.` };
+  }
+  const isRail = (n: string) => /^(?:GND|DGND|AGND|PGND|VSS|[+-]?\d+(?:\.\d+)?V|\d+V\d*|VCC|VDD|VBAT)/i.test(n);
+  if (isRail(a) && isRail(b)) {
+    return {
+      severity: cutTraceRequired ? 'warn' : 'fail',
+      message: cutTraceRequired
+        ? `Bridging two power/ground rails (${a} → ${b}). Confirm cut-trace isolation before powering board!`
+        : `SHORT RISK: Bridging power/ground rails ${a} and ${b} without Cut Trace checked!`,
+    };
+  }
+  return {
+    severity: 'warn',
+    message: `Cross-net rework (${a} → ${b}). ${cutTraceRequired ? 'Cut trace enabled.' : 'Verify whether existing copper trace must be cut.'}`,
+  };
+}
+
+/** Ends explicitly known not to match board geometry (never invent coordinates for these). */
+export function unresolvedReworkTargets(mod: ReworkMod): string[] {
+  const out: string[] = [];
+  if (mod.fromTarget.trim() && mod.fromTargetResolved === false) out.push(`Start (A) "${mod.fromTarget || '(empty)'}"`);
+  if (mod.kind !== 'remove-component' && mod.toTarget.trim() && mod.toTargetResolved === false) out.push(`End (B) "${mod.toTarget || '(empty)'}"`);
+  return out;
+}
+
+export function reworkTravelerBlockers(mods: readonly ReworkMod[]): string[] {
+  return mods.flatMap((m) => unresolvedReworkTargets(m).map((t) => `${m.label}: ${t} is unresolved`));
+}
+
+export interface BusReworkPairInput {
+  fromTarget: string;
+  toTarget: string;
+  fromPt: ReworkPoint2D | null;
+  toPt: ReworkPoint2D | null;
+  fromNetName?: string | null;
+  toNetName?: string | null;
+}
+
+/** Validates a bus-wizard batch atomically: any unresolved end rejects the whole batch. */
+export function validateBusReworkPairs(pairs: readonly BusReworkPairInput[]): string[] {
+  const errors: string[] = [];
+  pairs.forEach((pair, i) => {
+    if (!pair.fromPt) errors.push(`pair ${i + 1} Start (A) "${pair.fromTarget}"`);
+    if (!pair.toPt) errors.push(`pair ${i + 1} End (B) "${pair.toTarget}"`);
+    if (pair.fromPt && pair.toPt && pair.fromTarget.trim().toLowerCase() === pair.toTarget.trim().toLowerCase()) {
+      errors.push(`pair ${i + 1} connects "${pair.fromTarget}" to itself`);
+    }
+  });
+  return errors;
+}
+
 export function evaluateReworkCompliance(
   mod: ReworkMod,
   targetPackages: readonly string[] = [],
+  netContext: ReworkNetContext = {},
 ): ReworkComplianceResult {
   const wire = resolveWireSpec(mod.wire);
   const route = buildReworkRoute(mod);
   const checks: ReworkCheckItem[] = [];
+
+  const unresolved = unresolvedReworkTargets(mod);
+  if (unresolved.length > 0) {
+    checks.push({
+      id: 'unresolved-target',
+      severity: 'fail',
+      standard: 'ECO / Traveler',
+      title: `Unresolved rework target: ${unresolved.join(', ')}`,
+      detail: 'Target does not match a pin/pad/via on this board. Coordinates are not verified — do not release the traveler or solder until the exact target is picked from the board.',
+    });
+  }
+  if (mod.kind !== 'remove-component' && mod.kind !== 'deadbug') {
+    const fromNet = netContext.fromNetName ?? mod.fromNetName ?? null;
+    const toNet = netContext.toNetName ?? mod.toNetName ?? null;
+    const bridge = unresolved.length === 0 ? checkNetBridgeWarning(fromNet, toNet, mod.cutTraceRequired) : null;
+    if (bridge && bridge.severity !== 'ok') {
+      checks.push({
+        id: 'net-bridge',
+        severity: bridge.severity,
+        standard: 'ECO / Traveler',
+        title: bridge.severity === 'fail' ? 'Net bridge short risk' : 'Cross-net rework — verify isolation',
+        detail: bridge.message,
+      });
+    } else if (unresolved.length === 0 && mod.fromTarget.trim() && mod.toTarget.trim() && (!fromNet?.trim() || !toNet?.trim())) {
+      checks.push({
+        id: 'net-unverified',
+        severity: 'warn',
+        standard: 'ECO / Traveler',
+        title: 'Target net unverified',
+        detail: `Net lookup missing for ${!fromNet?.trim() ? 'Start (A)' : 'End (B)'}; verify both nets against the schematic before releasing the traveler.`,
+      });
+    }
+    if (mod.fromTarget.trim() && mod.fromTarget.trim().toLowerCase() === mod.toTarget.trim().toLowerCase()) {
+      checks.push({
+        id: 'same-target',
+        severity: 'fail',
+        standard: 'ECO / Traveler',
+        title: 'Start and End are the same target',
+        detail: 'A jumper cannot terminate on the same pad at both ends; pick the intended destination.',
+      });
+    }
+  }
 
   const deratedAmpacityA = wire.ampacityA * 0.8;
   const wireResistanceOhm = (route.totalWithSlackMm / 1000) * wire.resistanceOhmPerM;
@@ -1102,6 +1222,14 @@ export function validateReworkModsArray(input: unknown): {
       errors.push(`Entry #${i + 1} (${m.label}): invalid cutPt`);
       continue;
     }
+    if ((m.fromTargetResolved !== undefined && typeof m.fromTargetResolved !== 'boolean')
+      || (m.toTargetResolved !== undefined && typeof m.toTargetResolved !== 'boolean')
+      || (m.fromNetName !== undefined && m.fromNetName !== null && typeof m.fromNetName !== 'string')
+      || (m.toNetName !== undefined && m.toNetName !== null && typeof m.toNetName !== 'string')) {
+      rejected += 1;
+      errors.push(`Entry #${i + 1} (${m.label}): invalid target resolution/net fields`);
+      continue;
+    }
     if (m.transitionViaPt !== undefined && m.transitionViaPt !== null && !isFinitePoint2D(m.transitionViaPt)) {
       rejected += 1;
       errors.push(`Entry #${i + 1} (${m.label}): invalid transitionViaPt`);
@@ -1141,6 +1269,10 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
     lines.push('_No rework modifications defined._');
     return lines.join('\n');
   }
+  const blockers = reworkTravelerBlockers(mods);
+  if (blockers.length > 0) {
+    lines.push('> **⛔ DO NOT RELEASE — unresolved rework target(s):** ' + blockers.join('; ') + '. Coordinates below are unverified placeholders; resolve every target on the board before soldering.', '');
+  }
   mods.forEach((mod, idx) => {
     const res = evaluateReworkCompliance(mod);
     const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId)?.label ?? mod.adhesiveId;
@@ -1157,7 +1289,7 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
       };
       lines.push(`- **From:** \`${fromLbl}\` _(${termShort(mod.fromTerminationMode, mod.fromHeatshrink)})_ → **To:** \`${toLbl}\` _(${termShort(mod.toTerminationMode, mod.toHeatshrink)})_`);
     }
-    if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component') {
+    if (mod.kind !== 'deadbug' && mod.kind !== 'remove-component' && unresolvedReworkTargets(mod).length === 0) {
       lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, conductor ${res.wire.conductorOdMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
       lines.push(`- **Cut length (incl. ${mod.slackPct}% slack):** ${res.route.totalWithSlackMm.toFixed(1)} mm · **Min bend radius:** ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm · **Est. R:** ${(res.wireResistanceOhm * 1000).toFixed(1)} mΩ`);
       lines.push(`- **Bond points:** ${res.route.bondPoints.length} (${adhesive})`);
@@ -1219,6 +1351,7 @@ export function exportReworkCsv(mods: readonly ReworkMod[]): string {
  * board (instead of showing an arbitrary placeholder wire on creation).
  */
 export function isModPlaced(mod: ReworkMod): boolean {
+  if (unresolvedReworkTargets(mod).length > 0) return false;
   if (mod.kind === 'remove-component' || mod.kind === 'deadbug') {
     return Boolean(mod.fromTarget.trim());
   }
@@ -1269,8 +1402,10 @@ export function createDefaultReworkMod(index = 1, kind: ReworkKind = 'white-wire
     visible: true,
     fromTarget: '',
     fromPt: { xMm: 0, yMm: 0 },
+    fromNetName: null,
     toTarget: '',
     toPt: { xMm: 0, yMm: 0 },
+    toNetName: null,
     routeStyle: 'orthogonal',
     waypoints: [],
     wireColorHex: '#f8fafc',

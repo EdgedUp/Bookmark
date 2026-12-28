@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
@@ -6,6 +9,7 @@ import {
   buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
+  CONNECTIVITY_RAW_STREAM_MAX_CHARS,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
@@ -330,6 +334,28 @@ describe('IPC-2581 XML parsing', () => {
     expect(parsed.layersByNet.get('GND')).toContain('TOP');
   });
 
+  it('decodes XML entities in attribute values (no phantom nets)', () => {
+    // Same net spelled with named, decimal and hex entities across Net/Set/
+    // PadStack must be ONE net, matching the geometry parser's decoded name.
+    const entXml = `<IPC-2581><CadData>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <Component refDes="U&amp;1" part="A&quot;B" packageRef="P&apos;1" layerRef="TOP"/>
+      <Net name="BUS&lt;1&gt;"><PinRef componentRef="U&amp;1" pin="1"/></Net>
+      <Net name="BUS&#60;2&#62;"><PinRef componentRef="U&amp;1" pin="2"/></Net>
+      <LayerFeature layerRef="TOP"><Set net="BUS&#x3C;1&#X3E;"/></LayerFeature>
+      <PadStack net="BUS&lt;1&gt;"><Hole name="V1" platingStatus="VIA"/></PadStack>
+    </CadData></IPC-2581>`;
+    const parsed = parseIpcConnectivityXml(entXml);
+    expect([...parsed.netPinRefs.keys()].sort()).toEqual(['BUS<1>', 'BUS<2>']);
+    expect(parsed.layersByNet.get('BUS<1>')).toContain('TOP');
+    expect(parsed.viaCountByNet.get('BUS<1>')).toBe(1);
+    expect(parsed.components[0]).toMatchObject({ refDes: 'U&1', part: 'A"B', packageRef: "P'1" });
+    expect(parsed.allPinRefs[0].componentRef).toBe('U&1');
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: entXml });
+    expect(g.nets.map((n) => n.name).sort()).toEqual(['BUS<1>', 'BUS<2>']);
+    expect(g.checks.some((c) => c.code === 'pin-multiple-nets')).toBe(false);
+  });
+
   it('builds graph from XML alone and flags missing/unknown PinRefs', () => {
     const g = buildConnectivity({ nets: [], pins: [], bomRows: [bom('U1'), bom('U2')], ipcGeometry: null, rawXml: xml });
     const gnd = g.nets.find((n) => n.name === 'GND')!;
@@ -339,6 +365,75 @@ describe('IPC-2581 XML parsing', () => {
     expect(g.checks.some((c) => c.code === 'missing-pinref-component' && c.title.includes('U404'))).toBe(true);
     expect(g.checks.some((c) => c.code === 'pinref-unknown-pin' && c.title.includes('U2'))).toBe(true);
   });
+});
+
+
+describe('connectivity XML token-stream hybrid (step 7e)', () => {
+  const plain = (r: ReturnType<typeof parseIpcConnectivityXml>) => ({
+    netPinRefs: [...r.netPinRefs.entries()],
+    allPinRefs: r.allPinRefs,
+    components: r.components,
+    packages: r.packages,
+    layers: r.layers,
+    viaCountByNet: [...r.viaCountByNet.entries()],
+    layersByNet: [...r.layersByNet.entries()].map(([k, v]) => [k, [...v]]),
+  });
+  const padPastCap = (xml: string) => {
+    const need = CONNECTIVITY_RAW_STREAM_MAX_CHARS + 10 - xml.length;
+    return xml.replace('\n', `\n<!--${'x'.repeat(Math.max(0, need))}-->\n`);
+  };
+  const fixture = `<IPC-2581>\n<CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Package name="QFN"><Pin number="1" name="GND"/></Package>
+    <Component refDes="U1" part="MCU" packageRef="QFN" layerRef="TOP"/>
+    <Net name="GND"><PinRef componentRef="U1" pin="1"/></Net>
+    <LayerFeature layerRef="TOP"><Set net="GND"><Hole platingStatus="VIA"/></Set></LayerFeature>
+    <PadStack net="GND"><Hole platingStatus="VIA"/></PadStack>
+  </CadData></IPC-2581>`;
+
+  it('legacy (padded past cap) deep-equals supplied-stream walk', () => {
+    const padded = padPastCap(fixture);
+    expect(padded.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    const legacy = parseIpcConnectivityXml(padded);
+    const stream = parseIpcConnectivityXml(padded, createXmlTokenStream(padded));
+    expect(plain(stream)).toEqual(plain(legacy));
+    expect(plain(parseIpcConnectivityXml(fixture))).toEqual(plain(legacy));
+  });
+
+  it('ignores a stream bound to a different string', () => {
+    const other = createXmlTokenStream('<IPC-2581><Net name="WRONG"/></IPC-2581>');
+    const parsed = parseIpcConnectivityXml(fixture, other);
+    expect([...parsed.netPinRefs.keys()]).toEqual(['GND']);
+  });
+
+  it('stream path: quoted > and spaced self-close do not corrupt nets', () => {
+    const xml = `<IPC-2581><Component refDes="U1" part="A>B" packageRef="Q" layerRef="TOP" />`
+      + `<Net name="N1"><PinRef componentRef="U1" pin="1"/></Net></IPC-2581>`;
+    const parsed = parseIpcConnectivityXml(xml, createXmlTokenStream(xml));
+    expect(parsed.components[0].part).toBe('A>B');
+    expect([...parsed.netPinRefs.keys()]).toEqual(['N1']);
+  });
+
+  it('testcase10 sample: supplied stream deep-equals legacy, nets/islands invariant', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    expect(xml.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    const legacy = parseIpcConnectivityXml(xml);
+    const stream = parseIpcConnectivityXml(xml, createXmlTokenStream(xml));
+    expect(plain(stream)).toEqual(plain(legacy));
+    expect(legacy.netPinRefs.size).toBe(514);
+    expect(legacy.allPinRefs.length).toBe(8428);
+    const gLegacy = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml });
+    const gStream = buildConnectivity({
+      nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml,
+      rawTokenStream: createXmlTokenStream(xml),
+    });
+    expect(gStream.nets.map((n) => [n.name, n.fanout, n.physicalIslands]))
+      .toEqual(gLegacy.nets.map((n) => [n.name, n.fanout, n.physicalIslands]));
+    expect(gLegacy.nets.length).toBe(514);
+  }, 60_000);
 });
 
 describe('pathfinding', () => {
@@ -375,6 +470,12 @@ describe('pathfinding', () => {
     expect(alts.length).toBeGreaterThanOrEqual(2);
     const sigs = new Set(alts.map((p) => p.steps.map((s) => s.label).join('>')));
     expect(sigs.size).toBe(alts.length);
+    // Caller bans must survive into alternate searches (union, not replace).
+    const bannedAlts = findAlternatePaths(g, 'U1', 'U2', 3, { bannedNodeIds: new Set(['net:net/GND']) });
+    expect(bannedAlts.length).toBeGreaterThanOrEqual(1);
+    for (const alt of bannedAlts) {
+      expect(alt.steps.map((s) => s.label)).not.toContain('GND');
+    }
     const avoiding = findPath(g, 'U1', 'U2', { avoidPowerGround: true });
     const avoidingNets = avoiding.netIds.map((id) => g.netById.get(id)?.name);
     expect(avoidingNets).not.toContain('GND');
@@ -529,6 +630,15 @@ describe('power-tree and rail path mode', () => {
     expect(labels).not.toContain('U_BIG');
     expect(labels).not.toContain('C1');
     expect(labels).not.toContain('GND');
+    // Alternates must retain the power-mode bans, not just the primary path:
+    // banning an intermediate must never let a shortcut through GND, the
+    // decoupling cap, or the large digital IC appear as an "alternate".
+    for (const alt of railPaths) {
+      const altLabels = alt.steps.map((s) => s.label);
+      expect(altLabels).not.toContain('U_BIG');
+      expect(altLabels).not.toContain('C1');
+      expect(altLabels).not.toContain('GND');
+    }
 
     const tree = buildPowerTreeFromRail(g, 'VIN_5V', 4);
     expect(tree.found).toBe(true);
@@ -675,6 +785,33 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'SIG')).toBe(1);
   });
 
+  it('oversized widthMm=80 trace + many narrow same-net traces: exact islands, edge connection', () => {
+    // One oversized trace must not change narrow-trace island accounting:
+    // a narrow trace exactly at its copper edge (centerline distance =
+    // 40 + 0.1) joins it, one just beyond stays separate, and every
+    // far-away narrow trace is its own island. No wall-clock assertion;
+    // exact island count is the contract.
+    const many = 2000;
+    const traces: IpcBoardGeometry['traces'] = [
+      { layerName: 'L1', net: 'WIDE_NET', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 80, lengthMm: 10 },
+      // Edge connection: touches the oversized capsule exactly.
+      { layerName: 'L1', net: 'WIDE_NET', x1: 2, y1: 40.1, x2: 8, y2: 40.1, widthMm: 0.2, lengthMm: 6 },
+      // Just beyond the edge (and clear of the edge trace): isolated.
+      { layerName: 'L1', net: 'WIDE_NET', x1: 2, y1: 41, x2: 8, y2: 41, widthMm: 0.2, lengthMm: 6 },
+    ];
+    for (let i = 0; i < many; i++) {
+      const x = 200 + (i % 50) * 10;
+      const y = -500 + Math.floor(i / 50) * 10;
+      traces.push({
+        layerName: 'L1', net: 'WIDE_NET',
+        x1: x, y1: y, x2: x + 2, y2: y, widthMm: 0.2, lengthMm: 2,
+      });
+    }
+    const geom = mkGeom({ traces });
+    // many isolated + (oversized + edge) as one + just-beyond as one.
+    expect(islandsOf(geom, 'WIDE_NET')).toBe(many + 2);
+  });
+
   it('pad inside anti-pad cutout (isHole: true) stays isolated from surrounding plane (2 islands)', () => {
     const geom = mkGeom({
       polygons: [
@@ -731,6 +868,53 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
       ],
     });
     expect(islandsOf(geom, 'NM')).toBe(2);
+  });
+
+  it('stub ends inside one old 0.1mm anchor cell but not touching stay separate (2 islands)', () => {
+    // Regression: anchors were keyed by layer + 0.1mm quantized XY, so
+    // sharing a cell unioned features without any contact test. Ends at
+    // x=4.96 and x=5.04 round to the same old cell (50) yet the copper
+    // gap is 0.08mm, far beyond half-widths (0.01+0.01) + 0.015 eps.
+    const gap = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 4.96, y2: 0, widthMm: 0.02, lengthMm: 4.96 },
+        { layerName: 'L1', net: 'STUB', x1: 5.04, y1: 0, x2: 10, y2: 0, widthMm: 0.02, lengthMm: 4.96 },
+      ],
+    });
+    expect(islandsOf(gap, 'STUB')).toBe(2);
+    // Same geometry with ends within exact contact distance joins.
+    const touching = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 4.99, y2: 0, widthMm: 0.02, lengthMm: 4.99 },
+        { layerName: 'L1', net: 'STUB', x1: 5.01, y1: 0, x2: 10, y2: 0, widthMm: 0.02, lengthMm: 4.99 },
+      ],
+    });
+    expect(islandsOf(touching, 'STUB')).toBe(1);
+    // Coincident chain endpoints still join exactly.
+    const chain = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.02, lengthMm: 5 },
+        { layerName: 'L1', net: 'STUB', x1: 5, y1: 0, x2: 5, y2: 5, widthMm: 0.02, lengthMm: 5 },
+      ],
+    });
+    expect(islandsOf(chain, 'STUB')).toBe(1);
+  });
+
+  it('pads inside one old 0.1mm anchor cell but not touching stay separate (2 islands)', () => {
+    const gap = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'PADQ', x: 4.96, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+        { layerName: 'L1', net: 'PADQ', x: 5.04, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+      ],
+    });
+    expect(islandsOf(gap, 'PADQ')).toBe(2);
+    const touching = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'PADQ', x: 4.99, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+        { layerName: 'L1', net: 'PADQ', x: 5.01, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+      ],
+    });
+    expect(islandsOf(touching, 'PADQ')).toBe(1);
   });
 
   it('long diagonal segment (60x60mm) is DDA-walked and connects end-to-end (1 island)', () => {
@@ -830,6 +1014,33 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'GND')).toBe(1);
   });
 
+  it('large rect pad near cutout: wholly-in-cutout stays isolated, edge-overlap connects', () => {
+    // 4x4 rect pad (diameter != width => oriented rect, search radius is
+    // circumradius ~2.83) centered in a 6x6 anti-pad: every rect sample is
+    // inside the cutout, so relevantHoles reuse must still exclude it.
+    const isolated = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 0, y: 30 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 12, y: 12 }, { x: 18, y: 12 }, { x: 18, y: 18 }, { x: 12, y: 18 }] },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'GND', x: 15, y: 15, widthMm: 4.0, heightMm: 4.0, diameterMm: 5.0 },
+      ],
+    });
+    expect(islandsOf(isolated, 'GND')).toBe(2);
+    // Same pad shifted so its rect edge crosses into solid copper: connects.
+    const touching = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 0, y: 30 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 12, y: 12 }, { x: 18, y: 12 }, { x: 18, y: 18 }, { x: 12, y: 18 }] },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'GND', x: 19, y: 15, widthMm: 4.0, heightMm: 4.0, diameterMm: 5.0 },
+      ],
+    });
+    expect(islandsOf(touching, 'GND')).toBe(1);
+  });
+
   it('crossing polygons with no vertices inside each other union into 1 island', () => {
     const geom = mkGeom({
       polygons: [
@@ -852,7 +1063,7 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'RECT')).toBe(2);
   });
 
-  it('arc trace emits arc-chord-approximation diagnostic and connects endpoints (1 island)', () => {
+  it('arc trace with center uses sagitta-bounded polyline, no approximation diagnostic (1 island)', () => {
     const geom = mkGeom({
       traces: [
         { layerName: 'L1', net: 'ARC', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 12, isArc: true, centerX: 5, centerY: -2, clockwise: true },
@@ -864,7 +1075,548 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     });
     const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
     expect(g.nets.find((n) => n.name === 'ARC')?.physicalIslands).toBe(1);
-    expect(g.checks.some((c) => c.id === 'check/arc-chord-approximation')).toBe(true);
+    expect(g.checks.some((c) => c.id === 'check/arc-chord-approximation')).toBe(false);
+  });
+
+  it('span encoded index beats top/bot shortcut; invalid/ambiguous spans are unknown', () => {
+    const stack = Array.from({ length: 28 }, (_, i) => `CU_${i + 1}`);
+    expect(resolveSpanLayers('top_pads_2', 'bot_pads_27', stack).layers).toEqual(stack.slice(1, 27));
+    expect(resolveSpanLayers('d_1_28', 'd_1_28', stack).layers).toEqual(stack);
+    expect(resolveSpanLayers('drill_2-5', undefined, stack).layers).toEqual(stack.slice(1, 5));
+    expect(resolveSpanLayers('L2_L5', undefined, stack).layers).toEqual(stack.slice(1, 5));
+    expect(resolveSpanLayers('In1.Cu', 'In2.Cu', ['F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu']).layers)
+      .toEqual(['In1.Cu', 'In2.Cu']);
+    expect(resolveSpanLayers('F.Cu', 'B.Cu', ['F.Cu', 'In1.Cu', 'B.Cu']).layers)
+      .toEqual(['F.Cu', 'In1.Cu', 'B.Cu']);
+    const oob = resolveSpanLayers('d_1_99', 'd_1_99', stack);
+    expect(oob.status).toBe('unknown');
+    expect(oob.reason).toContain('outside stackup');
+    expect(resolveSpanLayers('drill_2024-1', undefined, stack).status).toBe('unknown');
+    expect(resolveSpanLayers('rev2024_2', 'rev2024_3', stack).status).toBe('unknown');
+    const undeclared = resolveSpanLayers(undefined, undefined, stack);
+    expect(undeclared.status).toBe('assumed-through');
+    expect(undeclared.layers).toEqual(stack);
+  });
+
+  it('blind via encoded top_pads_2..bot_pads_3 bridges only L2-L3 in production path', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'BV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const geom = mkGeom({
+      traces,
+      holes: [{ name: 'BV1', net: 'BV', x: 5, y: 0, diameterMm: 0.2, padDiameterMm: 0.4, platingStatus: 'VIA', fromLayer: 'top_pads_2', toLayer: 'bot_pads_3' }],
+    });
+    expect(islandsOf(geom, 'BV')).toBe(3); // L1, L2+L3, L4
+  });
+
+  it('undeclared span bridges with assumed-through diagnostic, not explicit', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'TH', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'TH', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      holes: [{ name: 'TH1', net: 'TH', x: 5, y: 0, diameterMm: 0.3, padDiameterMm: 0.6, platingStatus: 'VIA' }],
+    });
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
+    expect(g.nets.find((n) => n.name === 'TH')?.physicalIslands).toBe(1);
+    expect(g.checks.some((c) => c.id === 'check/assumed-through-via-span')).toBe(true);
+  });
+
+  it('lone VIA pad bridges its pad layer only; duplicate VIA pads at same XY union layers', () => {
+    const lone = mkGeom({
+      traces: [
+        { layerName: 'L2', net: 'VP', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'VP', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      pads: [{ layerName: 'L2', net: 'VP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' }],
+    });
+    expect(islandsOf(lone, 'VP')).toBe(2);
+    const dup = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'VP', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'VP', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'VP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L4', net: 'VP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(dup, 'VP')).toBe(1);
+  });
+
+  it('stacked blind VIA pads at same XY with disjoint spans stay separate', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'SB', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const stacked = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'SB', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+        { layerName: '', net: 'SB', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L3', toLayer: 'L4' },
+      ],
+    });
+    expect(islandsOf(stacked, 'SB')).toBe(2); // L1+L2, L3+L4
+    const overlapping = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'SB', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L3' },
+        { layerName: '', net: 'SB', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L3', toLayer: 'L4' },
+      ],
+    });
+    expect(islandsOf(overlapping, 'SB')).toBe(1);
+  });
+
+  it('unknown-span VIA pad at same XY never unions with known via', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'UV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const geom = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'UV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+        { layerName: '', net: 'UV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'MYSTERY_DRILL', toLayer: 'OTHER_THING' },
+        { layerName: '', net: 'UV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'MYSTERY_DRILL', toLayer: 'OTHER_THING' },
+      ],
+    });
+    // L1+L2 island, L3, L4, and two isolated unknown anchors.
+    expect(islandsOf(geom, 'UV')).toBe(5);
+  });
+
+  it('non-VIA pad with empty layerName does not bridge layers', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'NV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'NV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      pads: [
+        { layerName: '', net: 'NV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+        { layerName: '', net: 'NV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(geom, 'NV')).toBe(4); // L1, L4, two isolated pads
+  });
+
+  it('segments sharing a quantized start anchor are both checked (dedupe by identity)', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'SH', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L1', net: 'SH', x1: 0.04, y1: 0, x2: 0.04, y2: 10, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L1', net: 'SH', x1: -5, y1: 5, x2: 5, y2: 5, widthMm: 0.2, lengthMm: 10 },
+      ],
+    });
+    expect(islandsOf(geom, 'SH')).toBe(1);
+  });
+
+  it('oversized traces wider than grid cap still connect exactly', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'HUGE', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 40, lengthMm: 10 },
+        { layerName: 'L1', net: 'HUGE', x1: 0, y1: 39, x2: 10, y2: 39, widthMm: 40, lengthMm: 10 },
+      ],
+    });
+    expect(islandsOf(geom, 'HUGE')).toBe(1);
+  });
+
+  it('rect-rect oriented distance: parallel long pads separate, end-touching connect', () => {
+    const separate = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'RR', x: 5, y: 5, widthMm: 10, heightMm: 0.4, diameterMm: 10, rotationDeg: 0 },
+        { layerName: 'L1', net: 'RR', x: 5, y: 7, widthMm: 10, heightMm: 0.4, diameterMm: 10, rotationDeg: 0 },
+      ],
+    });
+    expect(islandsOf(separate, 'RR')).toBe(2);
+    const touching = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'RR', x: 5, y: 5, widthMm: 10, heightMm: 0.4, diameterMm: 10, rotationDeg: 0 },
+        { layerName: 'L1', net: 'RR', x: 10.2, y: 5, widthMm: 10, heightMm: 0.4, diameterMm: 10, rotationDeg: 90 },
+      ],
+    });
+    expect(islandsOf(touching, 'RR')).toBe(1);
+  });
+
+  it('polygons crossing only inside an anti-pad cutout do not union', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'PX', points: [{ x: 4, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 10 }, { x: 4, y: 10 }] },
+        { layerName: 'L1', net: 'PX', points: [{ x: 0, y: 4 }, { x: 10, y: 4 }, { x: 10, y: 6 }, { x: 0, y: 6 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 3.5, y: 3.5 }, { x: 6.5, y: 3.5 }, { x: 6.5, y: 6.5 }, { x: 3.5, y: 6.5 }] },
+      ],
+    });
+    expect(islandsOf(geom, 'PX')).toBe(2);
+  });
+
+  it('arc geometry: pad on arc bulge connects, pad on chord center does not', () => {
+    const arcTrace = { layerName: 'L1', net: 'ARCX', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 15.7, isArc: true, centerX: 5, centerY: 0, clockwise: true };
+    const onArc = mkGeom({
+      traces: [arcTrace],
+      pads: [{ layerName: 'L1', net: 'ARCX', x: 5, y: 5, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 }],
+    });
+    expect(islandsOf(onArc, 'ARCX')).toBe(1);
+    const onChord = mkGeom({
+      traces: [arcTrace],
+      pads: [{ layerName: 'L1', net: 'ARCX', x: 5, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 }],
+    });
+    expect(islandsOf(onChord, 'ARCX')).toBe(2);
+  });
+
+  it('dense geometry perf: 2000 traces + 200 polygons within budget', () => {
+    const traces = Array.from({ length: 2000 }, (_, i) => ({
+      layerName: 'L1', net: 'DENSE', x1: 0, y1: i * 0.5, x2: 100, y2: i * 0.5, widthMm: 0.2, lengthMm: 100,
+    }));
+    const polygons = Array.from({ length: 200 }, (_, i) => ({
+      layerName: 'L1', net: 'DENSE',
+      points: [
+        { x: i * 2, y: -10 }, { x: i * 2 + 1, y: -10 },
+        { x: i * 2 + 1, y: -9 }, { x: i * 2, y: -9 },
+      ],
+    }));
+    const t0 = Date.now();
+    const islands = islandsOf(mkGeom({ traces, polygons }), 'DENSE');
+    const elapsed = Date.now() - t0;
+    expect(islands).toBe(2200);
+    expect(elapsed).toBeLessThan(5000);
+  });
+
+
+  it('trace crossing same-net pour mid-segment unions (interior attach)', () => {
+    const geom = mkGeom({
+      polygons: [{ layerName: 'L1', net: 'POUR', points: [{x:4,y:4},{x:6,y:4},{x:6,y:6},{x:4,y:6}] }],
+      traces: [{ layerName: 'L1', net: 'POUR', x1: 0, y1: 5, x2: 10, y2: 5, widthMm: 0.2, lengthMm: 10 }],
+    });
+    expect(islandsOf(geom, 'POUR')).toBe(1);
+  });
+
+  it('blind via then pad on far span layer connects regardless of order', () => {
+    const via = { layerName: 'top_pads_2', net: 'BV', x: 5, y: 5, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, padUsage: 'VIA', fromLayer: 'L2', toLayer: 'L3' };
+    const pad = { layerName: 'L3', net: 'BV', x: 5, y: 5, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5 };
+    expect(islandsOf(mkGeom({ pads: [via, pad] }), 'BV')).toBe(1);
+    expect(islandsOf(mkGeom({ pads: [pad, via] }), 'BV')).toBe(1);
+  });
+
+  it('pad wholly inside union of two adjacent anti-pads stays isolated', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'AP', points: [{x:0,y:0},{x:20,y:0},{x:20,y:20},{x:0,y:20}] },
+        { layerName: 'L1', net: '', isHole: true, points: [{x:8,y:8},{x:10,y:8},{x:10,y:12},{x:8,y:12}] },
+        { layerName: 'L1', net: '', isHole: true, points: [{x:10,y:8},{x:12,y:8},{x:12,y:12},{x:10,y:12}] },
+      ],
+      pads: [{ layerName: 'L1', net: 'AP', x: 10, y: 10, widthMm: 1, heightMm: 1, diameterMm: 1 }],
+    });
+    expect(islandsOf(geom, 'AP')).toBe(2);
+  });
+
+  it('In1.Cu is second copper layer; single-ended span attaches known layer', () => {
+    expect(resolveSpanLayers('In1.Cu', 'In2.Cu', ['TOP', 'L2', 'L3', 'BOT']).layers).toEqual(['L2', 'L3']);
+    expect(resolveSpanLayers('L2', undefined, ['L1', 'L2', 'L3', 'L4']).layers).toEqual(['L2']);
+    expect(resolveSpanLayers('L1', 'MYSTERY', ['L1', 'L2', 'L3', 'L4']).layers).toEqual(['L1']);
+    expect(resolveSpanLayers('d_1_4', 'L2', ['L1', 'L2', 'L3', 'L4', 'L5']).layers).toEqual(['L1', 'L2', 'L3', 'L4']);
+  });
+
+  it('span kind distinguishes exporter fragments from declared partial spans', () => {
+    const stack = ['L1', 'L2', 'L3', 'L4'];
+    const fragment = resolveSpanLayers(undefined, undefined, stack, 'L2');
+    expect(fragment).toMatchObject({ status: 'pad-layer', kind: 'fragment', layers: ['L2'] });
+    expect(resolveSpanLayers('L1', 'MYSTERY', stack)).toMatchObject({ status: 'partial-span', kind: 'partial', layers: ['L1'] });
+    expect(resolveSpanLayers('MYSTERY', 'L4', stack)).toMatchObject({ status: 'partial-span', kind: 'partial', layers: ['L4'] });
+    expect(resolveSpanLayers('L1', undefined, stack)).toMatchObject({ status: 'partial-span', kind: 'partial', layers: ['L1'] });
+    expect(resolveSpanLayers(undefined, 'L4', stack)).toMatchObject({ status: 'partial-span', kind: 'partial', layers: ['L4'] });
+    // Declared but unresolvable endpoint + known pad layer is still partial.
+    expect(resolveSpanLayers('MYSTERY', undefined, stack, 'L2')).toMatchObject({ status: 'partial-span', kind: 'partial', layers: ['L2'] });
+    expect(resolveSpanLayers('L1', 'L2', stack)).toMatchObject({ status: 'explicit', kind: 'full' });
+    expect(resolveSpanLayers(undefined, undefined, stack)).toMatchObject({ status: 'assumed-through', kind: 'assumed' });
+    expect(resolveSpanLayers('MYSTERY', 'OTHER', stack)).toMatchObject({ status: 'unknown', kind: 'unknown' });
+    expect(resolveSpanLayers('L1', 'MYSTERY', stack).reason).toContain('partial span');
+  });
+
+  it('stacked partial vias L1->? and ?->L4 at same XY do not union', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'PS', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const geom = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'PS', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'MYSTERY' },
+        { layerName: '', net: 'PS', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'MYSTERY', toLayer: 'L4' },
+      ],
+    });
+    expect(islandsOf(geom, 'PS')).toBe(4); // L1+via, L2, L3, L4+via
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom });
+    expect(g.checks.some((c) => c.id === 'check/partial-via-span')).toBe(true);
+  });
+
+  it('explicit L1-L2 via plus partial L4 via at same XY do not union; overlapping partial does', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'EP', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const disjoint = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'EP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+        { layerName: '', net: 'EP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', toLayer: 'L4' },
+      ],
+    });
+    expect(islandsOf(disjoint, 'EP')).toBe(3); // L1+L2, L3, L4+partial
+    const overlapping = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'EP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+        { layerName: '', net: 'EP', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L2', toLayer: 'MYSTERY' },
+      ],
+    });
+    expect(islandsOf(overlapping, 'EP')).toBe(3); // L1+L2+partial, L3, L4
+  });
+
+  it('single-ended partial vias at same XY do not union; fragment pads still do', () => {
+    const traces = ['L1', 'L4'].map((layerName) => ({
+      layerName, net: 'SE', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    const partials = mkGeom({
+      traces,
+      pads: [
+        { layerName: '', net: 'SE', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1' },
+        { layerName: '', net: 'SE', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', toLayer: 'L4' },
+      ],
+    });
+    expect(islandsOf(partials, 'SE')).toBe(2);
+    const fragments = mkGeom({
+      traces,
+      pads: [
+        { layerName: 'L1', net: 'SE', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L4', net: 'SE', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(fragments, 'SE')).toBe(1);
+  });
+
+  it('VIA fragment group bridges exactly its fragment layers, not assumed-through', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'FG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    // Fragments only on L1+L2 (identical shape, deduped into one bridge):
+    // L3/L4 traces must stay separate -- grouping must not widen the span.
+    const partial = mkGeom({
+      traces,
+      pads: [
+        { layerName: 'L1', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L2', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(partial, 'FG')).toBe(3); // L1+L2, L3, L4
+    // Fragments on all layers (one differing shape => separate group, still
+    // fragment-unioned) bridge everything into one island.
+    const full = mkGeom({
+      traces,
+      pads: [
+        { layerName: 'L1', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L2', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L3', net: 'FG', x: 5, y: 0, widthMm: 0.8, heightMm: 0.8, diameterMm: 0.8, padUsage: 'VIA' },
+        { layerName: 'L4', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(full, 'FG')).toBe(1);
+  });
+
+  it('per-pad radius tiers: oversized pad and wide trace remain reachable, small pads stay local', () => {
+    // Oversized pad (r=6, above top tier) endpoint must be found by a small
+    // pad 5.5mm away; a small pad 7mm away must not connect.
+    const big = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'RP', x: 0, y: 0, widthMm: 12, heightMm: 12, diameterMm: 12 },
+        { layerName: 'L1', net: 'RP', x: 5.5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+        { layerName: 'L1', net: 'RP', x: -7, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(big, 'RP')).toBe(2);
+    // Wide trace (halfW=3) mid-segment must be found by a small pad near its
+    // edge, even though other traces on the net are narrow.
+    const wide = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'RP', x1: 0, y1: 0, x2: 20, y2: 0, widthMm: 6, lengthMm: 20 },
+        { layerName: 'L1', net: 'RP', x1: 0, y1: 30, x2: 20, y2: 30, widthMm: 0.2, lengthMm: 20 },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'RP', x: 10, y: 3.2, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+        { layerName: 'L1', net: 'RP', x: 10, y: 10, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(wide, 'RP')).toBe(3); // wide trace+pad, narrow trace, lone pad
+  });
+
+  it('partial via endpoint is not reachable from a conductor layer outside its known span', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'PV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+        { layerName: 'L4', net: 'PV', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10 },
+      ],
+      pads: [
+        // Pad sits on L4 but declared span only resolves to L1.
+        { layerName: 'L4', net: 'PV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'MYSTERY' },
+        { layerName: 'L4', net: 'PV', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(geom, 'PV')).toBe(2); // L1+via, L4 trace+pad
+  });
+
+  it('partial via with opposite-side pad alias does not leak to L4, either order', () => {
+    const layerSides = { L1: 'TOP', L2: 'INTERNAL', L3: 'INTERNAL', L4: 'BOTTOM', bot_pads: 'BOTTOM', top_pads: 'TOP' };
+    const via = { layerName: 'bot_pads', net: 'PA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'MYSTERY' };
+    const padL1 = { layerName: 'L1', net: 'PA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    const padL4 = { layerName: 'L4', net: 'PA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    // Via known span is L1 only: L1 pad joins it, L4 pad stays separate
+    // regardless of whether the via (and its bot_pads alias) comes first.
+    expect(islandsOf(mkGeom({ layerSides, pads: [via, padL1, padL4] }), 'PA')).toBe(2);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padL4, padL1, via] }), 'PA')).toBe(2);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padL4, via, padL1] }), 'PA')).toBe(2);
+  });
+
+  it('explicit blind via with opposite-side pad alias does not leak, either order', () => {
+    const layerSides = { L1: 'TOP', L2: 'INTERNAL', L3: 'INTERNAL', L4: 'BOTTOM', bot_pads: 'BOTTOM' };
+    const via = { layerName: 'bot_pads', net: 'BL', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L1', toLayer: 'L2' };
+    const padL2 = { layerName: 'L2', net: 'BL', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    const padL4 = { layerName: 'L4', net: 'BL', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    expect(islandsOf(mkGeom({ layerSides, pads: [via, padL2, padL4] }), 'BL')).toBe(2);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padL4, padL2, via] }), 'BL')).toBe(2);
+  });
+
+  it('indexed pad alias matches by index, not side (top_pads_2 / bot_pads_3)', () => {
+    const layerSides = { L1: 'TOP', L2: 'INTERNAL', L3: 'INTERNAL', L4: 'BOTTOM', top_pads_2: 'TOP', bot_pads_3: 'BOTTOM' };
+    // top_pads_2 is L2: blind L2-L3 via joins L3 pad, never the L1 (TOP) pad.
+    const viaTop = { layerName: 'top_pads_2', net: 'IA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L2', toLayer: 'L3' };
+    const padL1 = { layerName: 'L1', net: 'IA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    const padL3 = { layerName: 'L3', net: 'IA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    expect(islandsOf(mkGeom({ layerSides, pads: [viaTop, padL1, padL3] }), 'IA')).toBe(2);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padL1, padL3, viaTop] }), 'IA')).toBe(2);
+    // A pad on the alias layer itself still connects to the via, either order.
+    const padAlias = { layerName: 'top_pads_2', net: 'IA', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    expect(islandsOf(mkGeom({ layerSides, pads: [viaTop, padAlias] }), 'IA')).toBe(1);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padAlias, viaTop] }), 'IA')).toBe(1);
+    // bot_pads_3 is L3 (inside span, alias registered): L4 (BOTTOM) pad must
+    // not match it by side, either order.
+    const viaBot = { layerName: 'bot_pads_3', net: 'IB', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA', fromLayer: 'L2', toLayer: 'L3' };
+    const padL3b = { layerName: 'L3', net: 'IB', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    const padL4 = { layerName: 'L4', net: 'IB', x: 5, y: 5, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 };
+    expect(islandsOf(mkGeom({ layerSides, pads: [viaBot, padL3b, padL4] }), 'IB')).toBe(2);
+    expect(islandsOf(mkGeom({ layerSides, pads: [padL4, padL3b, viaBot] }), 'IB')).toBe(2);
+  });
+
+  it('square pad inside anti-pad does not escape via circumradius (2 islands)', () => {
+    const geom = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'SQ', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] },
+        // Cutout half-width 1.2: square half-width 1.0 is wholly inside,
+        // circumradius 1.414 would falsely escape into solid copper.
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 8.8, y: 8.8 }, { x: 11.2, y: 8.8 }, { x: 11.2, y: 11.2 }, { x: 8.8, y: 11.2 }] },
+      ],
+      // diameterMm 0 with w == h encodes a square (not round) pad.
+      pads: [{ layerName: 'L1', net: 'SQ', x: 10, y: 10, widthMm: 2, heightMm: 2, diameterMm: 0 }],
+    });
+    expect(islandsOf(geom, 'SQ')).toBe(2);
+  });
+
+  it('square pad near trace does not falsely connect via circumradius; corner contact does', () => {
+    const nearMiss = mkGeom({
+      traces: [{ layerName: 'L1', net: 'SQ', x1: 6.25, y1: 4, x2: 6.25, y2: 6, widthMm: 0.1, lengthMm: 2 }],
+      pads: [{ layerName: 'L1', net: 'SQ', x: 5, y: 5, widthMm: 2, heightMm: 2, diameterMm: 0 }],
+    });
+    // Rect edge at x=6, trace edge at x=6.2: 0.2 gap. Center-to-trace 1.25
+    // is inside circumradius 1.414, which used to false-connect.
+    expect(islandsOf(nearMiss, 'SQ')).toBe(2);
+    const cornerTouch = mkGeom({
+      traces: [{ layerName: 'L1', net: 'SQ', x1: 6.04, y1: 6.04, x2: 7, y2: 7, widthMm: 0.1, lengthMm: 1.36 }],
+      pads: [{ layerName: 'L1', net: 'SQ', x: 5, y: 5, widthMm: 2, heightMm: 2, diameterMm: 0 }],
+    });
+    // Trace endpoint is ~0.057 from rect corner (6,6): true rect contact,
+    // beyond scalar contact radius 1.0 from center.
+    expect(islandsOf(cornerTouch, 'SQ')).toBe(1);
+  });
+
+  it('rotated round pad stays round (no rect corner false contact)', () => {
+    const nearMiss = mkGeom({
+      traces: [{ layerName: 'L1', net: 'RD', x1: 6.25, y1: 4, x2: 6.25, y2: 6, widthMm: 0.1, lengthMm: 2 }],
+      // diameter == width == height: round; rotation must not make it a
+      // rotated square whose corner would reach x=6.414 and touch the trace.
+      pads: [{ layerName: 'L1', net: 'RD', x: 5, y: 5, widthMm: 2, heightMm: 2, diameterMm: 2, rotationDeg: 45 }],
+    });
+    expect(islandsOf(nearMiss, 'RD')).toBe(2);
+    const touching = mkGeom({
+      traces: [{ layerName: 'L1', net: 'RD', x1: 6.04, y1: 4, x2: 6.04, y2: 6, widthMm: 0.1, lengthMm: 2 }],
+      pads: [{ layerName: 'L1', net: 'RD', x: 5, y: 5, widthMm: 2, heightMm: 2, diameterMm: 2, rotationDeg: 45 }],
+    });
+    expect(islandsOf(touching, 'RD')).toBe(1);
+  });
+
+  it('rect pad corner true contact via oriented rect (trace and polygon)', () => {
+    const traceTouch = mkGeom({
+      traces: [{ layerName: 'L1', net: 'RC', x1: 7.04, y1: 4, x2: 7.04, y2: 6, widthMm: 0.1, lengthMm: 2 }],
+      // Rect x=[3..7], y=[4.8..5.2]; scalar contact min(w,h)/2 = 0.2 from
+      // center would miss, rect distance 0.04 connects.
+      pads: [{ layerName: 'L1', net: 'RC', x: 5, y: 5, widthMm: 4, heightMm: 0.4, diameterMm: 4, rotationDeg: 0 }],
+    });
+    expect(islandsOf(traceTouch, 'RC')).toBe(1);
+    const polyTouch = mkGeom({
+      // Polygon edge 0.01 from rect edge x=7 (within contact eps), but
+      // 2.01 from pad center: only search-radius bbox + rect distance find it.
+      polygons: [{ layerName: 'L1', net: 'RC', points: [{ x: 7.01, y: 4 }, { x: 10, y: 4 }, { x: 10, y: 6 }, { x: 7.01, y: 6 }] }],
+      pads: [{ layerName: 'L1', net: 'RC', x: 5, y: 5, widthMm: 4, heightMm: 0.4, diameterMm: 4, rotationDeg: 0 }],
+    });
+    expect(islandsOf(polyTouch, 'RC')).toBe(1);
+    const polyNearMiss = mkGeom({
+      polygons: [{ layerName: 'L1', net: 'RC', points: [{ x: 7.25, y: 4 }, { x: 10, y: 4 }, { x: 10, y: 6 }, { x: 7.25, y: 6 }] }],
+      pads: [{ layerName: 'L1', net: 'RC', x: 5, y: 5, widthMm: 4, heightMm: 0.4, diameterMm: 4, rotationDeg: 0 }],
+    });
+    expect(islandsOf(polyNearMiss, 'RC')).toBe(2);
   });
 });
 
+describe('P1-10 connectivity Step filtering (token + legacy paths)', () => {
+  const xml = `<IPC-2581>
+  <Content><StepRef name="panel"/></Content>
+  <CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM"/>
+    <Package name="QFN"><Pin number="1" name="GND"/></Package>
+    <Step name="board" type="BOARD">
+      <Component refDes="U1" part="MCU" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="N1"><PinRef componentRef="U1" pin="1"/></LogicalNet>
+      <LayerFeature layerRef="TOP"><Set net="N1"/></LayerFeature>
+      <PadStack net="N1"><Hole name="V1" platingStatus="VIA"/></PadStack>
+    </Step>
+    <Step name="coupon" type="BOARD">
+      <Component refDes="R9" part="R" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="COUPON_NET"><PinRef componentRef="R9" pin="1"/></LogicalNet>
+      <LayerFeature layerRef="BOT"><Set net="COUPON_NET"/></LayerFeature>
+      <PadStack net="COUPON_NET"><Hole name="V9" platingStatus="VIA"/></PadStack>
+    </Step>
+    <Step name="panel" type="PANEL">
+      <Component refDes="U9" part="FID" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="NP"><PinRef componentRef="U9" pin="1"/></LogicalNet>
+      <StepRepeat stepRef="board" x="0" y="0" nx="2" ny="1" dx="20" dy="0"/>
+    </Step>
+  </CadData>
+</IPC-2581>`;
+
+  const check = (parsed: ReturnType<typeof parseIpcConnectivityXml>) => {
+    expect([...parsed.netPinRefs.keys()].sort()).toEqual(['N1', 'NP']);
+    expect(parsed.allPinRefs.map((r) => r.componentRef).sort()).toEqual(['U1', 'U9']);
+    expect(parsed.components.map((c) => c.refDes)).toEqual(['U1', 'U9']);
+    expect(parsed.viaCountByNet.get('N1')).toBe(1);
+    expect(parsed.viaCountByNet.has('COUPON_NET')).toBe(false);
+    expect(parsed.layersByNet.get('N1')).toContain('TOP');
+    expect(parsed.layersByNet.has('COUPON_NET')).toBe(false);
+    // Packages and layers are global, not Step-scoped.
+    expect(parsed.packages.map((p) => p.name)).toEqual(['QFN']);
+    expect(parsed.layers.map((l) => l.name)).toEqual(['TOP', 'BOT']);
+  };
+
+  it('token-stream path keeps selected + StepRepeat-referenced Steps only', () => {
+    check(parseIpcConnectivityXml(xml));
+    check(parseIpcConnectivityXml(xml, createXmlTokenStream(xml)));
+  });
+
+  it('legacy regex path (padded past stream cap) filters identically', () => {
+    const need = CONNECTIVITY_RAW_STREAM_MAX_CHARS + 10 - xml.length;
+    const padded = xml.replace('\n', `\n<!--${'x'.repeat(Math.max(0, need))}-->\n`);
+    expect(padded.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    check(parseIpcConnectivityXml(padded));
+  });
+});

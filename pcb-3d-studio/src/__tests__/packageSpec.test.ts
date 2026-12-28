@@ -490,3 +490,79 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
     expect(smt.family).toBe('chip');
   });
 });
+
+describe('grammar gaps (P1-18)', () => {
+  it('SOIC8_W, SOP8_150MIL, QFN32_5X5, MELF0207, OSC_7050, LGA1700', () => {
+    expect(resolvePackageSpec({ packageName: 'SOIC8_W', pinCount: 8 }).pinCount).toBe(8);
+    const sop150 = resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 });
+    expect(sop150.bodyXmm).toBeCloseTo(3.81, 2); // 150 mil body width
+    expect(sop150.pitchMm).toBeCloseTo(1.27, 2); // standard SOP pitch
+    const tssop = resolvePackageSpec({ packageName: 'TSSOP20_173MIL', pinCount: 20 });
+    expect(tssop.bodyXmm).toBeCloseTo(4.39, 2);
+    expect(tssop.pitchMm).toBeCloseTo(0.65, 2);
+    const soic300 = resolvePackageSpec({ packageName: 'SOIC16_300MIL', pinCount: 16 });
+    expect(soic300.bodyXmm).toBeCloseTo(7.62, 2);
+    expect(soic300.pitchMm).toBeCloseTo(1.27, 2);
+    const qfn = resolvePackageSpec({ packageName: 'QFN32_5X5', pinCount: 32 });
+    expect(qfn.bodyXmm).toBeCloseTo(5, 1);
+    const melf = resolvePackageSpec({ packageName: 'MELF0207', pinCount: 2 });
+    expect(melf.bodyXmm).toBeCloseTo(3.6, 1); expect(melf.bodyYmm).toBeCloseTo(2.2, 1);
+    const osc = resolvePackageSpec({ packageName: 'OSC_7050', pinCount: 4 });
+    expect(osc.bodyXmm).toBeCloseTo(7, 1); expect(osc.bodyYmm).toBeCloseTo(5, 1);
+    expect(resolvePackageSpec({ packageName: 'LGA1700', pinCount: 1700 }).family).not.toBe('cga');
+  });
+});
+
+describe('DIP mil tokens', () => {
+  it('DIP8_100MIL is pitch 2.54 with 7.62 body; 300MIL is row spacing', () => {
+    const dip100 = resolvePackageSpec({ packageName: 'DIP8_100MIL', pinCount: 8 });
+    expect(dip100.family).toBe('dip');
+    expect(dip100.pitchMm).toBeCloseTo(2.54, 2);
+    expect(dip100.bodyXmm).toBeCloseTo(7.62, 2);
+
+    const dip300 = resolvePackageSpec({ packageName: 'DIP8_300MIL', pinCount: 8 });
+    expect(dip300.pitchMm).toBeCloseTo(2.54, 2); // standard DIP pitch, not 300 mil
+    expect(dip300.bodyXmm).toBeCloseTo(7.62, 2); // 300 mil row spacing = body width
+
+    // Both tokens together, either order: 100 = pitch, 300 = row spacing.
+    for (const name of ['DIP8_100MIL_300MIL', 'DIP8_300MIL_100MIL']) {
+      const spec = resolvePackageSpec({ packageName: name, pinCount: 8 });
+      expect(spec.pitchMm, name).toBeCloseTo(2.54, 2);
+      expect(spec.bodyXmm, name).toBeCloseTo(7.62, 2);
+    }
+
+    const cdip100 = resolvePackageSpec({ packageName: 'CDIP8_100MIL', pinCount: 8 });
+    expect(cdip100.family).toBe('ceramic-dip');
+    expect(cdip100.pitchMm).toBeCloseTo(2.54, 2);
+    expect(cdip100.bodyXmm).toBeCloseTo(7.62, 2);
+  });
+
+  it('the 100MIL pitch exception is DIP-only and exact-100 only', () => {
+    // SOP8_150MIL unchanged: 150 mil is body width, pitch stays 1.27.
+    const sop150 = resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 });
+    expect(sop150.bodyXmm).toBeCloseTo(3.81, 2);
+    expect(sop150.pitchMm).toBeCloseTo(1.27, 2);
+    // Non-DIP 100MIL is still body width.
+    const sop100 = resolvePackageSpec({ packageName: 'SOP8_100MIL', pinCount: 8 });
+    expect(sop100.bodyXmm).toBeCloseTo(2.54, 2);
+    expect(sop100.pitchMm).toBeCloseTo(1.27, 2);
+    // DIP non-100 mil tokens are still body width, never pitch.
+    const dip150 = resolvePackageSpec({ packageName: 'DIP16_150MIL', pinCount: 16 });
+    expect(dip150.bodyXmm).toBeCloseTo(3.81, 2);
+    expect(dip150.pitchMm).toBeCloseTo(2.54, 2);
+  });
+});
+
+describe('SO token boundary', () => {
+  it('SOT-23/SolderJumper/SON are not SOIC; SO/SOP/SOIC still are', () => {
+    expect(resolvePackageSpec({ packageName: 'SOT-23', pinCount: 3 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SOT-23-5', pinCount: 5 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SOT-223-3', pinCount: 4 }).family).toBe('sot');
+    expect(resolvePackageSpec({ packageName: 'SolderJumper_2', pinCount: 2 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SON_8', pinCount: 8 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SON8', pinCount: 8 }).family).not.toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SO-8', pinCount: 8 }).family).toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SOP8', pinCount: 8 }).family).toBe('soic');
+    expect(resolvePackageSpec({ packageName: 'SOIC-8', pinCount: 8 }).family).toBe('soic');
+  });
+});

@@ -127,10 +127,13 @@ describe('ipcGeometryParser enhancements (arcs, polygons, multi-step)', () => {
     expect(geom.polygons?.[0].net).toBe('RF1');
     expect(geom.polygons?.[0].points).toHaveLength(4);
 
+    // No Content StepRef: 'panel' is the richer root Step, so it is
+    // selected and the coupon's components are excluded (P1-10).
     expect(geom.steps).toEqual([
-      { name: 'panel', componentCount: 1 },
+      { name: 'panel', componentCount: 1, selected: true },
       { name: 'coupon', componentCount: 2 },
     ]);
+    expect(geom.components.map((c) => c.refDes)).toEqual(['U1']);
   });
 });
 

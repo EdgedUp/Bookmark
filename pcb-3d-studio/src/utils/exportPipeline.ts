@@ -168,16 +168,81 @@ function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFor
   return 'txt';
 }
 
+const CLASSIFICATION_RANK: Record<string, number> = {
+  PUBLIC: 0, INTERNAL: 1, 'INTERNAL USE': 1, CONFIDENTIAL: 2, CUI: 3, RESTRICTED: 4, ITAR: 5,
+};
+const UNKNOWN_CLASSIFICATION_RANK = 100; // fail closed: unmapped markings outrank ITAR
+function classificationRank(label: string): number {
+  return CLASSIFICATION_RANK[label.trim().toUpperCase()] ?? UNKNOWN_CLASSIFICATION_RANK;
+}
+function stricterClassification(global: string, local?: string): string {
+  // Whitespace-only markings carry no label: ignore them rather than
+  // treating blank as an unknown marking that wins and erases the real one.
+  // If both sides are blank, fail closed to the Internal floor.
+  const g = (global ?? '').trim();
+  const l = (local ?? '').trim();
+  if (!l) return g || 'Internal';
+  if (!g) return l;
+  const gRank = classificationRank(g);
+  const lRank = classificationRank(l);
+  const unknownLabels = [
+    ...(gRank === UNKNOWN_CLASSIFICATION_RANK ? [g] : []),
+    ...(lRank === UNKNOWN_CLASSIFICATION_RANK && l.toUpperCase() !== g.toUpperCase() ? [l] : []),
+  ];
+  if (unknownLabels.length > 0) {
+    console.warn(
+      `[export] Unrecognized classification ${unknownLabels.map((label) => `"${label}"`).join(', ')}; treating as above ITAR (fail-closed).`,
+    );
+  }
+  if (lRank > gRank) return l;
+  if (gRank > lRank) return g;
+  // Equal rank: two different unknown markings cannot be ordered, so
+  // preserve both labels rather than silently downgrading either one.
+  if (gRank === UNKNOWN_CLASSIFICATION_RANK && g.toUpperCase() !== l.toUpperCase()) {
+    return `${g} / ${l}`;
+  }
+  return g;
+}
+
+/** Typed cross-board abort: the only mergePolicy failure copyToClipboard
+ *  maps to a structured 'cross-board' result. Any other error (a broken
+ *  context provider, a bug) rethrows instead of being mislabeled. */
+export class CrossBoardExportError extends Error {
+  constructor(message = 'Export aborted: board changed while export was in progress.') {
+    super(message);
+    this.name = 'CrossBoardExportError';
+  }
+}
+
 function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
   const active = getActiveExportContext();
+  // Async export started on another board must not download under the
+  // current board's identity/policy (cross-board leak/mislabel).
+  // Fail closed on any explicit identity that cannot be proven current:
+  // mismatch, captured-but-board-gone, or captured-null while a board is
+  // now loaded. Both-null (no board either time) is the only null pass.
+  if (opts && 'sourceSha256' in opts) {
+    const captured = opts.sourceSha256 || null;
+    const current = active.boardIdentity.sourceSha256 || null;
+    if (captured !== current) {
+      throw new CrossBoardExportError();
+    }
+  }
   const mergedTokens = [
     ...(active.policy.forbiddenTokens ?? []),
     ...(opts?.policy?.forbiddenTokens ?? []),
   ];
   return {
     policy: {
-      redacted: opts?.policy?.redacted ?? active.policy.redacted,
-      classification: opts?.policy?.classification ?? active.policy.classification,
+      // Redaction is monotonic: a local toggle can enable it, never disable
+      // a globally-enabled policy.
+      redacted: active.policy.redacted || (opts?.policy?.redacted ?? false),
+      // Classification is monotonic too: stricter of global/local wins,
+      // a local label can raise but never lower the global marking.
+      classification: stricterClassification(
+        active.policy.classification,
+        opts?.policy?.classification,
+      ),
       forbiddenTokens: mergedTokens,
     },
     boardIdentity: {
@@ -274,7 +339,7 @@ export function downloadTextFile(
     content,
   );
   if (!prepared.ok) {
-    throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
+    throw new Error(prepared.reason); // reason is token-free; hits stay internal
   }
   const finalContent = prepared.content;
   const finalFilename = ctx.policy.redacted ? prepared.fileName : filename;
@@ -287,8 +352,28 @@ export function downloadTextFile(
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<boolean> {
-  const ctx = mergePolicy(opts);
+export interface CopyResult {
+  ok: boolean;
+  reason?: 'policy' | 'clipboard' | 'cross-board';
+  message?: string;
+}
+/** Toast text for a copy attempt: policy blocks surface their reason, never a download fallback hint. */
+export function copyResultToast(result: CopyResult, success: string, clipboardFailure = 'Copy failed'): string {
+  if (result.ok) return success;
+  return result.reason === 'policy' || result.reason === 'cross-board'
+    ? (result.message ?? 'Copy blocked by redaction policy.')
+    : clipboardFailure;
+}
+export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<CopyResult> {
+  let ctx: ReturnType<typeof mergePolicy>;
+  try {
+    ctx = mergePolicy(opts);
+  } catch (err) {
+    if (err instanceof CrossBoardExportError) {
+      return { ok: false, reason: 'cross-board', message: err.message };
+    }
+    throw err;
+  }
   let toCopy = text;
   if (ctx.policy.redacted) {
     const prepared = prepareTextExport(
@@ -300,15 +385,13 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
       },
       text,
     );
-    if (!prepared.ok) {
-      throw new Error(prepared.reason);
-    }
+    if (!prepared.ok) return { ok: false, reason: 'policy', message: prepared.reason };
     toCopy = prepared.content;
   }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(toCopy);
-      return true;
+      return { ok: true };
     }
   } catch {
     // fall through to textarea fallback
@@ -323,8 +406,8 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
     ta.select();
     const ok = document.execCommand('copy');
     ta.remove();
-    return ok;
+    return ok ? { ok: true } : { ok: false, reason: 'clipboard', message: 'Clipboard unavailable.' };
   } catch {
-    return false;
+    return { ok: false, reason: 'clipboard', message: 'Clipboard unavailable.' };
   }
 }

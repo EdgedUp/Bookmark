@@ -20,10 +20,21 @@ export interface TeamcenterCompare {
 }
 
 const norm = (s: string) => String(s || '').trim().toUpperCase();
-function col(headers: string[], pats: RegExp[]): number {
-  for (const p of pats) { const i = headers.findIndex((h) => p.test(h)); if (i >= 0) return i; }
+/** Normalize a header for anchored matching: case/space/punct-insensitive. */
+const normHeader = (s: string) => String(s || '').trim().toLowerCase()
+  .replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').replace(/[:.]+$/, '').trim();
+function col(headers: string[], pats: RegExp[], exclude?: RegExp): number {
+  const normalized = headers.map(normHeader);
+  for (const p of pats) {
+    const i = normalized.findIndex((h) => p.test(h) && !(exclude && exclude.test(h)));
+    if (i >= 0) return i;
+  }
   return -1;
 }
+// Headers that merely mention a part number / designator in prose must
+// never hijack the official column.
+const PN_EXCLUDE = /description|manufacturer|\bmfr\b|vendor|supplier|alternate|substitute|schematic|drawing|\bdesc\b/;
+const REF_EXCLUDE = /description|\bdesc\b|notes?|comment/;
 
 /** Compare board/schematic BOM against official Teamcenter BOM table.
  *  Official PN wins for display; schematic PN preserved in extras. */
@@ -31,9 +42,26 @@ export function compareTeamcenterBom(baseRows: readonly BomRow[], table: string[
   const empty: TeamcenterCompare = { rows: [...baseRows], deltas: [], matched: 0, pnChanged: 0, missing: 0, extra: 0, qtyMismatch: 0, officialCount: 0 };
   if (table.length < 2) return empty;
   const headers = table[0].map((h) => String(h || '').trim());
-  const refCol = col(headers, [/ref\s*des/i, /reference/i, /designator/i, /find\s*no/i]);
-  const pnCol = col(headers, [/item\s*(id|number|no)/i, /part\s*(number|no|#)/i, /^p\/n$/i, /component\s*id/i]);
-  const qtyCol = col(headers, [/^qty/i, /quantity/i]);
+  // Anchored header matching, in precedence order. "Part Number
+  // Description" and "Manufacturer Part Number" are not the official
+  // PN column; "Reference Designator Notes" is not RefDes.
+  const pnCol = col(headers, [
+    /^part (number|no|#)( \(.*\))?$/,
+    /^p\/n$/,
+    /^partnumber$/,
+    /^component (id|number|no)$/,
+    /^item (id|number|no|#)$/,
+    /^official part (number|no)$/,
+    /^teamcenter part (number|no)$/,
+  ], PN_EXCLUDE);
+  const refCol = col(headers, [
+    /^ref ?des(ignator)?$/,
+    /^reference designator$/,
+    /^designator$/,
+    /^ref$/,
+    /^reference$/,
+  ], REF_EXCLUDE);
+  const qtyCol = col(headers, [/^qty( \(.*\))?$/, /^quantity$/, /^quantities$/]);
   if (pnCol < 0) return empty;
 
   const official = new Map<string, { pn: string; qty: number; record: Record<string, string> }>();

@@ -19,6 +19,7 @@ import type { AssemblyPlacedMap } from '../plugins/assembly/assemblyStorage';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
 import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
+import { HoverCoalescer, isSameHover } from './hoverCoalesce';
 
 /** Branded 64-char lowercase hex SHA-256 board identity key. */
 export type BoardKey = string & { readonly __brand: 'BoardKey' };
@@ -414,6 +415,9 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   diffHighlight3d: false,
 
   beginSession: (sourceKind) => {
+    // A pending hover belongs to the previous board; never let it commit
+    // onto the next session.
+    hoverCoalescer.cancel();
     const nextId = get().session.id + 1;
     set({
       ...EMPTY_BOARD_SCOPED_STATE,
@@ -430,6 +434,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   commitBoardLoaded: (token, payload) => {
     const cur = get().session;
     if (token !== cur.id) return false;
+    hoverCoalescer.cancel();
     const contentHash = asBoardKey(payload.boardSha256);
     set({
       ...payload,
@@ -470,6 +475,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   failBoardLoad: (token, payload) => {
     const cur = get().session;
     if (token !== cur.id) return false;
+    hoverCoalescer.cancel();
     set({
       ...EMPTY_BOARD_SCOPED_STATE,
       ...payload,
@@ -488,7 +494,8 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),
-  setConversionFailure: (payload) =>
+  setConversionFailure: (payload) => {
+    hoverCoalescer.cancel();
     set((s) => ({
       ...EMPTY_BOARD_SCOPED_STATE,
       ...payload,
@@ -501,12 +508,14 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       loading: false,
       progressText: '',
       progressFraction: 0,
-    })),
+    }));
+  },
   setAutoRepairStackup: (autoRepairStackup) => set({ autoRepairStackup }),
   setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
   setLastException: (lastException) => set({ lastException }),
   setWarningsPanelOpen: (warningsPanelOpen) => set({ warningsPanelOpen }),
-  setBoardLoadedData: (payload) =>
+  setBoardLoadedData: (payload) => {
+    hoverCoalescer.cancel();
     set({
       ...payload,
       loading: false,
@@ -534,13 +543,23 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       diffReport: null,
       diffHighlight3d: false,
       clippingPlane: null,
-    }),
+    });
+  },
   setLayers: (layers) => set({ layers }),
   setXray: (xray) => set({ xray }),
   setActiveTab: (activeTab) => set({ activeTab, sidebarOpen: true }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
-  setSelection: (selection, resolvedCompId = null) => set({ selection, selectedComponentId: resolvedCompId }),
-  setHovered: (hovered) => set({ hovered }),
+  setSelection: (selection, resolvedCompId = null) => {
+    // Selection is click-critical and stays synchronous; flush any pending
+    // hover first so `hovered` reflects where the pointer actually is.
+    hoverCoalescer.flush();
+    set({ selection, selectedComponentId: resolvedCompId });
+  },
+  // Deduped + settle-coalesced: see hoverCoalesce.ts. Clearing (null) and
+  // returning to the committed element take effect immediately.
+  setHovered: (hovered) => {
+    hoverCoalescer.offer(hovered, get().hovered);
+  },
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
   setToast: (toastMessage) => set({ toastMessage }),
@@ -610,3 +629,15 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setBomUndoSnapshot: (bomUndoSnapshot) => set({ bomUndoSnapshot }),
   setAnnotationUndoSnapshot: (annotationUndoSnapshot) => set({ annotationUndoSnapshot }),
 }));
+
+/**
+ * Settle-coalescer in front of `hovered` commits. Declared after the store
+ * because its commit callback writes back into it; store actions only run
+ * after module initialization, so the forward reference is safe. The commit
+ * re-dedupes against the live value in case hover changed while pending.
+ */
+const hoverCoalescer = new HoverCoalescer<ElementInfo>((hovered) => {
+  if (!isSameHover(useViewerStore.getState().hovered, hovered)) {
+    useViewerStore.setState({ hovered });
+  }
+});

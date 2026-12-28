@@ -3,6 +3,7 @@ import type { BoardViewerElement, LoadProgress } from '@boardui/viewer';
 import {
   registerPendingConnectivityMemo,
   setCachedConformanceReport,
+  setPreparedConformanceInputs,
   setCachedConnectivityMemo,
 } from '../core/analysisCache';
 import {
@@ -27,6 +28,7 @@ import {
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from '../core/ipcStackupParser';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import {
   sanitizeIpc2581Stackup,
   summarizeStackupSanitization,
@@ -39,6 +41,7 @@ import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
 import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
 import { isAbortError } from '../utils/asyncTask';
+import { estimateFeatureCount, resolveConversionTolerance } from '../utils/conversionTolerance';
 import type { ShareableViewState } from '../utils/urlState';
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
@@ -57,6 +60,72 @@ function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
       thicknessMm: zMin === null || zMax === null ? null : Math.max(0, (zMax - zMin) * 1000),
     };
   });
+}
+
+export interface WarmBoardAnalysesDeps<Report, Graph> {
+  loadCachedReport: () => Promise<Report | null>;
+  loadCachedGraph: () => Promise<Graph | null>;
+  hasNets: boolean;
+  isCurrentGeneration: () => boolean;
+  cacheReport: (report: Report) => void;
+  cacheGraph: (graph: Graph) => void;
+  runWarm: (args: {
+    includeConformance: boolean;
+    includeConnectivity: boolean;
+  }) => Promise<{ report?: Report | null; graph?: Graph | null } | null>;
+}
+
+/**
+ * Warm conformance + connectivity caches after a board load, resolving
+ * with the connectivity graph for the pending-connectivity memo.
+ *
+ * When the graph is already in IDB but the conformance report is not,
+ * the pending connectivity promise resolves immediately after the cached
+ * graph is memoized; conformance warming continues detached in the
+ * background instead of holding connectivity hostage. The warm job is
+ * awaited only when connectivity itself still needs building.
+ * Generation guards run in both branches, in particular before caching
+ * a report/graph produced by a superseded load.
+ */
+export async function warmBoardAnalyses<Report, Graph>(
+  deps: WarmBoardAnalysesDeps<Report, Graph>,
+): Promise<Graph | null> {
+  const [cachedReport, cachedGraph] = await Promise.all([
+    deps.loadCachedReport().catch(() => null),
+    deps.loadCachedGraph().catch(() => null),
+  ]);
+  if (!deps.isCurrentGeneration()) return null;
+  if (cachedReport) deps.cacheReport(cachedReport);
+  if (cachedGraph) deps.cacheGraph(cachedGraph);
+  const needConformance = !cachedReport;
+  const needConnectivity = deps.hasNets && !cachedGraph;
+  if (!needConformance && !needConnectivity) return cachedGraph;
+  if (!needConnectivity) {
+    // Only conformance is missing: warm it detached and resolve the
+    // pending connectivity promise now (cachedGraph may be null when
+    // the board has no nets, in which case nobody is waiting on it).
+    void (async () => {
+      const res = await deps.runWarm({
+        includeConformance: needConformance,
+        includeConnectivity: false,
+      });
+      if (!deps.isCurrentGeneration() || !res) return;
+      if (res.report) deps.cacheReport(res.report);
+      if (res.graph) deps.cacheGraph(res.graph);
+    })().catch(() => {});
+    return cachedGraph;
+  }
+  const res = await deps.runWarm({
+    includeConformance: needConformance,
+    includeConnectivity: true,
+  });
+  if (!deps.isCurrentGeneration() || !res) return null;
+  if (res.report) deps.cacheReport(res.report);
+  if (res.graph) {
+    deps.cacheGraph(res.graph);
+    return res.graph;
+  }
+  return cachedGraph;
 }
 
 export interface UseBoardLoaderOptions {
@@ -156,7 +225,7 @@ export function useBoardLoader({
         | { type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
         | { type: 'parseIpc'; effectiveXmlText: string }
         | { type: 'parseGlb'; glbBytes: ArrayBuffer }
-        | { type: 'analyzeConformance'; xmlText: string }
+        | { type: 'analyzeConformance'; xmlText: string; prepared?: import('../core/conformance').PreparedConformanceInputs }
         | {
             type: 'buildConnectivity';
             nets: ReturnType<typeof useViewerStore.getState>['nets'];
@@ -164,6 +233,18 @@ export function useBoardLoader({
             bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
             ipcGeometry: IpcBoardGeometry | null;
             rawXml: string | null;
+          }
+        | {
+            type: 'warmAnalyses';
+            xmlText: string;
+            prepared?: import('../core/conformance').PreparedConformanceInputs;
+            includeConformance: boolean;
+            connectivity: {
+              nets: ReturnType<typeof useViewerStore.getState>['nets'];
+              pins: ReturnType<typeof useViewerStore.getState>['pins'];
+              bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
+              ipcGeometry: IpcBoardGeometry | null;
+            } | null;
           }
         | {
             type: 'buildDiagnostics';
@@ -314,6 +395,7 @@ export function useBoardLoader({
           let xmlText = '';
           let effectiveXmlText: string;
           let padsRewritten = 0;
+          let compatCounts: import('../core/conformance').PreparedConformanceInputs['compatibility'] | null = null;
           let nonPlated = 0;
           let parseMs = 0;
           let sourceSha256: string | null = null;
@@ -333,6 +415,7 @@ export function useBoardLoader({
             padsRewritten = prep.drillPadsRewritten;
             nonPlated = prep.drillNonPlated;
             stackupSanitization = prep.stackupSanitization;
+            compatCounts = prep.compatibility;
             parseMs = prep.parseMs;
           } catch (workerErr) {
             if (isAbortError(workerErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
@@ -341,6 +424,12 @@ export function useBoardLoader({
             xmlText = await file.text();
             xmlTextForDiagnostics = xmlText;
             const compat = normalizeIpc2581Compatibility(xmlText);
+            compatCounts = {
+              pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+              ordinalPinPackages: compat.ordinalPinPackages,
+              ordinalPinsNormalized: compat.ordinalPinsNormalized,
+              drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
+            };
             padsRewritten = compat.drillPadsRewritten;
             nonPlated = compat.drillNonPlated;
             const sanitization = sanitizeIpc2581Stackup(compat.xml);
@@ -367,15 +456,24 @@ export function useBoardLoader({
               if (isAbortError(ipcErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
                 throw ipcErr;
               }
+              // Main-thread fallback: one shared stream bound to the
+              // exact effective string, as in the worker parseIpc path.
+              const tokenStream = createXmlTokenStream(effectiveXmlText);
               return {
-                ipcStackup: parseIpc2581Stackup(effectiveXmlText),
-                ipcGeometry: parseIpc2581Geometry(effectiveXmlText),
+                ipcStackup: parseIpc2581Stackup(tokenStream),
+                ipcGeometry: parseIpc2581Geometry(tokenStream),
               };
             });
           const [result, parsedIpc] = await Promise.all([
             viewer.loadIpc2581(
               new Blob([effectiveXmlText], { type: 'application/xml' }),
               {
+                // Step 6: scale chord deviation with board size/density;
+                // small boards keep the 5 µm converter default exactly.
+                tolerance: resolveConversionTolerance(
+                  effectiveXmlText.length,
+                  estimateFeatureCount(effectiveXmlText),
+                ),
                 onProgress: (p: LoadProgress) => {
                   conversionStage = `${p.step || 'Converting'}...`;
                   useViewerStore
@@ -508,63 +606,63 @@ export function useBoardLoader({
           });
           applyShareStateIfPending(viewer);
           showToast(`Loaded ${baseName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
-          // Warm conformance & connectivity caches off-thread for instant tab switches (skipped for huge XML).
+          if (compatCounts && stackupSanitization && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
+            setPreparedConformanceInputs(canonicalSha, xmlText, {
+              compatibility: compatCounts,
+              stackup: stackupSanitization,
+            });
+          }
+          // Warm conformance & connectivity caches off-thread for instant
+          // tab switches (skipped for huge XML). One combined worker job:
+          // when both analyses are missing, the worker tokenizes the raw
+          // XML once and shares that raw-bound stream between them
+          // (activating the 7d/7e token walks on large boards); when only
+          // one is missing, that parser's measured size cap decides. A
+          // cached connectivity graph resolves the pending memo at once
+          // even while conformance warming continues in the background
+          // (see warmBoardAnalyses).
           if (!isLargeXml && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
             const boardKey = canonicalSha;
-            void loadPersistedConformanceReport(boardKey)
-              .then((cached) => {
-                if (boardParseGenerationRef.current !== loadGen) return;
-                if (cached) {
-                  setCachedConformanceReport(boardKey, xmlText, cached);
-                  return;
-                }
-                return runBoardParseTask({ type: 'analyzeConformance', xmlText }).then((res) => {
-                  if (boardParseGenerationRef.current === loadGen && res.type === 'analyzeConformance') {
-                    setCachedConformanceReport(boardKey, xmlText, res.report);
-                  }
-                });
-              })
-              .catch(() => {});
-            if (data.nets.length > 0) {
-              const connPromise = loadPersistedConnectivityGraph(boardKey)
-                .then((cached) => {
-                  if (boardParseGenerationRef.current !== loadGen) return null;
-                  if (cached) {
-                    setCachedConnectivityMemo({
-                      boardKey,
-                      nets: data.nets,
-                      pins: data.pins,
-                      bomRows: data.bomRows,
-                      ipcGeometry,
-                      rawXml: xmlText,
-                      value: cached,
-                    });
-                    return cached;
-                  }
-                  return runBoardParseTask({
-                    type: 'buildConnectivity',
-                    nets: data.nets,
-                    pins: data.pins,
-                    bomRows: data.bomRows,
-                    ipcGeometry,
-                    rawXml: xmlText,
-                  }).then((res) => {
-                    if (boardParseGenerationRef.current === loadGen && res.type === 'buildConnectivity') {
-                      setCachedConnectivityMemo({
-                        boardKey,
+            const warmPromise = warmBoardAnalyses({
+              loadCachedReport: () => loadPersistedConformanceReport(boardKey),
+              loadCachedGraph: () => data.nets.length > 0
+                ? loadPersistedConnectivityGraph(boardKey)
+                : Promise.resolve(null),
+              hasNets: data.nets.length > 0,
+              isCurrentGeneration: () => boardParseGenerationRef.current === loadGen,
+              cacheReport: (report) => setCachedConformanceReport(boardKey, xmlText, report),
+              cacheGraph: (graph) => setCachedConnectivityMemo({
+                boardKey,
+                nets: data.nets,
+                pins: data.pins,
+                bomRows: data.bomRows,
+                ipcGeometry,
+                rawXml: xmlText,
+                value: graph,
+              }),
+              runWarm: async ({ includeConformance, includeConnectivity }) => {
+                const res = await runBoardParseTask({
+                  type: 'warmAnalyses',
+                  xmlText,
+                  prepared: compatCounts && stackupSanitization
+                    ? { compatibility: compatCounts, stackup: stackupSanitization }
+                    : undefined,
+                  includeConformance,
+                  connectivity: includeConnectivity
+                    ? {
                         nets: data.nets,
                         pins: data.pins,
                         bomRows: data.bomRows,
                         ipcGeometry,
-                        rawXml: xmlText,
-                        value: res.graph,
-                      });
-                      return res.graph;
-                    }
-                    return null;
-                  });
-                })
-                .catch(() => null);
+                      }
+                    : null,
+                });
+                return res.type === 'warmAnalyses'
+                  ? { report: res.report, graph: res.graph }
+                  : null;
+              },
+            }).catch(() => null);
+            if (data.nets.length > 0) {
               registerPendingConnectivityMemo({
                 boardKey,
                 nets: data.nets,
@@ -572,7 +670,7 @@ export function useBoardLoader({
                 bomRows: data.bomRows,
                 ipcGeometry,
                 rawXml: xmlText,
-                promise: connPromise,
+                promise: warmPromise,
               });
             }
           }
@@ -725,8 +823,10 @@ export function useBoardLoader({
     const data = extractBoardData(viewer);
     const canonicalSha = meta.sourceSha256 || data.boardSha256;
     const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
-    const ipcStackup = pendingXmlRef.current ? parseIpc2581Stackup(pendingXmlRef.current) : null;
-    const ipcGeometry = pendingXmlRef.current ? parseIpc2581Geometry(pendingXmlRef.current) : null;
+    // One shared stream bound to the pending effective string.
+    const tokenStream = pendingXmlRef.current ? createXmlTokenStream(pendingXmlRef.current) : null;
+    const ipcStackup = tokenStream ? parseIpc2581Stackup(tokenStream) : null;
+    const ipcGeometry = tokenStream ? parseIpc2581Geometry(tokenStream) : null;
     const annotations = loadAnnotationsFromStorage(canonicalSha);
     const assemblyPlaced = loadAssemblyState(canonicalSha);
     const committed = useViewerStore.getState().commitBoardLoaded(meta.sessionToken, {

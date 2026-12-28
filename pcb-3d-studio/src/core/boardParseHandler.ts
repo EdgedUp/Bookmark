@@ -1,4 +1,8 @@
-import { analyzeIpc2581Conformance, type ConformanceReport } from './conformance';
+import {
+  analyzeIpc2581Conformance,
+  type ConformanceReport,
+  type PreparedConformanceInputs,
+} from './conformance';
 import {
   buildConversionDiagnosticBundle,
   type ConversionDiagnosticBundle,
@@ -8,6 +12,7 @@ import { buildGeometryIndexFromGlb, exportGeometryIndexData, type SerializedGeom
 import { normalizeIpc2581Compatibility } from './ipc2581Compatibility';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from './ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from './ipcStackupParser';
+import { createXmlTokenStream } from './ipcXmlScanner';
 import {
   sanitizeIpc2581Stackup,
   summarizeStackupSanitization,
@@ -31,7 +36,7 @@ export type BoardParseWorkerRequest =
   | { id: number; type: 'prepareBytes'; xmlBytes: ArrayBuffer; autoRepairStackup: boolean }
   | { id: number; type: 'parseIpc'; effectiveXmlText: string }
   | { id: number; type: 'parseGlb'; glbBytes: ArrayBuffer }
-  | { id: number; type: 'analyzeConformance'; xmlText: string }
+  | { id: number; type: 'analyzeConformance'; xmlText: string; prepared?: PreparedConformanceInputs }
   | {
       id: number;
       type: 'buildConnectivity';
@@ -40,6 +45,19 @@ export type BoardParseWorkerRequest =
       bomRows: readonly BomRow[];
       ipcGeometry: IpcBoardGeometry | null;
       rawXml: string | null;
+    }
+  | {
+      id: number;
+      type: 'warmAnalyses';
+      xmlText: string;
+      prepared?: PreparedConformanceInputs;
+      includeConformance: boolean;
+      connectivity: {
+        nets: readonly NetSummary[];
+        pins: readonly PinSummary[];
+        bomRows: readonly BomRow[];
+        ipcGeometry: IpcBoardGeometry | null;
+      } | null;
     }
   | {
       id: number;
@@ -66,6 +84,7 @@ export type BoardParseWorkerResponse =
       changed: boolean;
       drillPadsRewritten: number;
       drillNonPlated: number;
+      compatibility: PreparedConformanceInputs['compatibility'];
       stackupSanitization: StackupSanitizationSummary;
       parseMs: number;
     }
@@ -89,6 +108,12 @@ export type BoardParseWorkerResponse =
       id: number;
       type: 'buildConnectivity';
       graph: ConnectivityGraph;
+    }
+  | {
+      id: number;
+      type: 'warmAnalyses';
+      report?: ConformanceReport;
+      graph?: ConnectivityGraph;
     }
   | {
       id: number;
@@ -126,6 +151,12 @@ function runPrepare(
     changed: effectiveXmlText !== xmlText,
     drillPadsRewritten: compat.drillPadsRewritten,
     drillNonPlated: compat.drillNonPlated,
+    compatibility: {
+      pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+      ordinalPinPackages: compat.ordinalPinPackages,
+      ordinalPinsNormalized: compat.ordinalPinsNormalized,
+      drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
+    },
     stackupSanitization,
     parseMs: performance.now() - started,
   });
@@ -151,8 +182,13 @@ export function handleBoardParseRequest(
     }
     if (req.type === 'parseIpc') {
       emit({ id: req.id, type: 'stage', stage: 'parsing-geometry' });
-      const ipcStackup = parseIpc2581Stackup(req.effectiveXmlText);
-      const ipcGeometry = parseIpc2581Geometry(req.effectiveXmlText);
+      // One shared token stream for both parsers, bound to the exact
+      // effective (post-compatibility/sanitization) string in this
+      // request. It cannot be built in runPrepare: prepare/parseIpc are
+      // separate worker messages and tokens do not cross postMessage.
+      const tokenStream = createXmlTokenStream(req.effectiveXmlText);
+      const ipcStackup = parseIpc2581Stackup(tokenStream);
+      const ipcGeometry = parseIpc2581Geometry(tokenStream);
       emit({ id: req.id, type: 'parseIpc', ipcStackup, ipcGeometry });
       return;
     }
@@ -164,7 +200,7 @@ export function handleBoardParseRequest(
     }
     if (req.type === 'analyzeConformance') {
       emit({ id: req.id, type: 'stage', stage: 'analyzing-conformance' });
-      const report = analyzeIpc2581Conformance(req.xmlText);
+      const report = analyzeIpc2581Conformance(req.xmlText, req.prepared);
       emit({ id: req.id, type: 'analyzeConformance', report });
       return;
     }
@@ -178,6 +214,56 @@ export function handleBoardParseRequest(
         rawXml: req.rawXml,
       });
       emit({ id: req.id, type: 'buildConnectivity', graph });
+      return;
+    }
+    if (req.type === 'warmAnalyses') {
+      // Final 7d/7e activation: when both raw-XML analyses are needed,
+      // tokenize the exact raw string once in this worker and hand the
+      // same raw-bound stream to conformance + connectivity. This is
+      // what makes the token walks pay on large boards (each parser's
+      // standalone tokenization measured as a regression, so their
+      // string-only paths keep size caps). When only one analysis is
+      // requested, pass no stream and let that parser's measured cap
+      // decide — tokenizing solely for one large analysis would regress.
+      // The stream lives only for this request; nothing is retained in
+      // the worker between messages.
+      const rawTokenStream =
+        req.includeConformance && req.connectivity
+          ? createXmlTokenStream(req.xmlText)
+          : undefined;
+      let report: ConformanceReport | undefined;
+      let graph: ConnectivityGraph | undefined;
+      const errors: unknown[] = [];
+      if (req.includeConformance) {
+        emit({ id: req.id, type: 'stage', stage: 'analyzing-conformance' });
+        try {
+          report = analyzeIpc2581Conformance(req.xmlText, req.prepared, rawTokenStream);
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+      if (req.connectivity) {
+        emit({ id: req.id, type: 'stage', stage: 'building-connectivity' });
+        try {
+          graph = buildConnectivityMemo({
+            nets: req.connectivity.nets,
+            pins: req.connectivity.pins,
+            bomRows: req.connectivity.bomRows,
+            ipcGeometry: req.connectivity.ipcGeometry,
+            rawXml: req.xmlText,
+            rawTokenStream,
+          });
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+      // Preserve the old separate-task isolation: one analysis failing
+      // must not discard the other's result. Only surface an error when
+      // nothing requested succeeded.
+      if (errors.length > 0 && report === undefined && graph === undefined) {
+        throw errors[0];
+      }
+      emit({ id: req.id, type: 'warmAnalyses', report, graph });
       return;
     }
     if (req.type === 'buildDiagnostics') {

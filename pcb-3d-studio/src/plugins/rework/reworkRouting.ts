@@ -13,9 +13,13 @@ import {
   buildReworkFilletedCenterline,
   buildReworkRoute,
   evaluateReworkCompliance,
+  checkNetBridgeWarning,
   isModPlaced,
+  reworkTravelerBlockers,
+  unresolvedReworkTargets,
   resolveWireSpec,
   type AerospaceWireSpec,
+  type NetBridgeWarning,
   type ReworkMod,
   type ReworkPoint2D,
   type ReworkTerminationMode,
@@ -41,6 +45,15 @@ export interface TechnicianStep {
 }
 
 export function generateTechnicianSteps(mod: ReworkMod): TechnicianStep[] {
+  const unresolved = unresolvedReworkTargets(mod);
+  if (unresolved.length > 0) {
+    return [{
+      num: 1,
+      phase: '⛔ BLOCKED — unresolved target',
+      instruction: `Do not solder. ${unresolved.join(', ')} does not match a pin/pad/via on this board and its coordinates are unverified. Resolve the exact target in the viewer, verify its net, then regenerate the traveler.`,
+      standard: 'ECO / Traveler',
+    }];
+  }
   const evalRes = evaluateReworkCompliance(mod);
   const adhesive = ADHESIVE_SPECS.find((a) => a.id === mod.adhesiveId);
   const fromLbl = mod.fromDisplayLabel || (mod.fromTarget ? mod.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') : 'Start (A)');
@@ -669,36 +682,8 @@ export function buildFilletedSvgPath(
 
 /* ----------------------------------------------------- net bridge conflict */
 
-export interface NetBridgeWarning {
-  severity: 'ok' | 'warn' | 'fail';
-  message: string;
-}
-
-export function checkNetBridgeWarning(
-  fromNet: string | null | undefined,
-  toNet: string | null | undefined,
-  cutTraceRequired: boolean,
-): NetBridgeWarning | null {
-  const a = (fromNet ?? '').trim();
-  const b = (toNet ?? '').trim();
-  if (!a || !b) return null;
-  if (a.toLowerCase() === b.toLowerCase()) {
-    return { severity: 'ok', message: `Both pads belong to the same net (${a}) — parallel/repair jumper.` };
-  }
-  const isRail = (n: string) => /^(?:GND|DGND|AGND|PGND|VSS|[+-]?\d+(?:\.\d+)?V|\d+V\d*|VCC|VDD|VBAT)/i.test(n);
-  if (isRail(a) && isRail(b)) {
-    return {
-      severity: cutTraceRequired ? 'warn' : 'fail',
-      message: cutTraceRequired
-        ? `Bridging two power/ground rails (${a} → ${b}). Confirm cut-trace isolation before powering board!`
-        : `SHORT RISK: Bridging power/ground rails ${a} and ${b} without Cut Trace checked!`,
-    };
-  }
-  return {
-    severity: 'warn',
-    message: `Cross-net rework (${a} → ${b}). ${cutTraceRequired ? 'Cut trace enabled.' : 'Verify whether existing copper trace must be cut.'}`,
-  };
-}
+export { checkNetBridgeWarning };
+export type { NetBridgeWarning };
 
 /* ------------------------------------------------------ cut-list & duplicate */
 
@@ -812,6 +797,7 @@ export interface ContinuityCheckRow {
 export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityCheckRow[] {
   const rows: ContinuityCheckRow[] = [];
   for (const m of mods) {
+    if (unresolvedReworkTargets(m).length > 0) continue;
     const fromLbl = m.fromDisplayLabel || m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'A';
     const toLbl = m.toDisplayLabel || m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'B';
     if (m.kind === 'remove-component') {
@@ -1175,6 +1161,7 @@ export function exportReworkHtml(
 </style></head><body>
   <h1>Board Modification / Rework Traveler — ${escXml(boardName)}</h1>
   <div class="meta">Generated ${new Date().toISOString().slice(0, 10)} · Standards: IPC-7711/7721, IPC-A-610 Class 3, NASA-STD-8739.4 · ${summary.totalMods} mod(s) · ${summary.totalComponents} added part(s) (${summary.passCount} pass / ${summary.warnCount} warn / ${summary.failCount} fail)</div>
+  ${reworkTravelerBlockers(mods).length ? `<section class="card" style="border-color:#e11d48;background:#fff1f2"><h2>⛔ DO NOT RELEASE — unresolved rework target(s)</h2><p>${reworkTravelerBlockers(mods).map(escXml).join('; ')}. Coordinates are unverified placeholders; resolve every target on the board and verify nets before soldering.</p></section>` : ''}
   ${snapshotHtml}
   <section class="card">
     <h2>2D Rework Layout (Locator + Zoomed Detail)</h2>
@@ -1334,6 +1321,7 @@ export function exportReworkEcoSummary(boardName: string, mods: readonly ReworkM
     `ECO Rework Summary — ${boardName || 'PCB'} (${mods.length} mod(s))`,
     `Status: ${mods.filter((m) => m.status === 'signed-off').length} signed-off · ${mods.filter((m) => m.status === 'installed' || m.status === 'inspected').length} in-progress · ${mods.filter((m) => !m.status || m.status === 'proposed' || m.status === 'approved').length} pending`,
     '',
+    ...(reworkTravelerBlockers(mods).length ? [`⛔ DO NOT RELEASE — unresolved target(s): ${reworkTravelerBlockers(mods).join('; ')}`, ''] : []),
   ];
   if (dnps.length > 0) {
     lines.push(`Removed / DNP (${dnps.length}):`);
