@@ -126,13 +126,9 @@ export interface Ipc2581CompatibilityOptions { pinRefCase?: boolean; ordinalPins
 
 function unitMm(u: string | undefined, fallback: number): number {
   const upper = (u || '').trim().toUpperCase();
-  if (upper === 'CM') return 10;
-  if (upper === 'M') return 1000;
   if (!upper) return fallback;
   const parsed = parseIpcUnit(upper, 'MILLIMETER');
-  if (parsed === 'MILLIMETER' && upper !== 'MM' && upper !== 'MILLIMETER' && upper !== 'MILLIMETRE') {
-    return fallback;
-  }
+  if (parsed === 'MILLIMETER' && !['MM','MILLIMETER','MILLIMETRE'].includes(upper)) return fallback;
   return unitFactorMm(parsed);
 }
 
@@ -170,11 +166,16 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
     const localName = token.localName;
     let low = '';
     switch (localName.length) {
+      case 4:
       case 5:
       case 6:
+      case 7:
+      case 8:
       case 9:
+      case 10:
       case 12:
       case 13:
+      case 14:
       case 18:
         low = localName.toLowerCase();
         break;
@@ -187,7 +188,7 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
           const a = parseXmlAttrs(token.rawAttrs);
           if (a.units) headerUnit = unitMm(a.units, 1);
         }
-      } else if (low === 'dictionarystandard') {
+      } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
         const a = parseXmlAttrs(token.rawAttrs);
         inDictStandard = !token.selfClosing;
         const parsed = a.units ? unitMm(a.units, Number.NaN) : Number.NaN;
@@ -197,7 +198,7 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         if ((a.layerFunction || '').toUpperCase() === 'DRILL' && a.name) {
           drillLayers.add(a.name);
         }
-      } else if (low === 'entrystandard') {
+      } else if (low === 'entrystandard' || low === 'entryuser') {
         const a = parseXmlAttrs(token.rawAttrs);
         if (a.id && !token.selfClosing) {
           currentEntryStdId = a.id;
@@ -212,9 +213,15 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
         // Only capture the immediate first direct <Circle> child of <EntryStandard>.
         // Nested <Circle> elements (e.g., inside <Thermal>, <Donut>, <Moire>, <Contour>)
         // or subsequent sibling shapes must not overwrite the primitive diameter.
-        if (entryStdChildDepth === 0 && !entryStdFirstChildSeen && low === 'circle') {
+        if (entryStdChildDepth === 0 && !entryStdFirstChildSeen &&
+            ['circle','oval','rect','rectcenter','rectround','rectcham','donut'].includes(low)) {
           const a = parseXmlAttrs(token.rawAttrs);
-          const dia = parseFloat(a.diameter || '');
+          // Drill diameter: circle/donut-inner directly; oval/rect drill
+          // hits are slots whose drilled width is the minor dimension.
+          const dia = low === 'donut'
+            ? parseFloat(a.innerDiameter || '')
+            : a.diameter ? parseFloat(a.diameter)
+            : Math.min(parseFloat(a.width || ''), parseFloat(a.height || ''));
           if (Number.isFinite(dia) && dia > 0) {
             rawPrims.push({
               id: currentEntryStdId,
@@ -232,13 +239,13 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
           drillFeatureStart = token.start;
         }
       }
-    } else if (low === 'entrystandard') {
+    } else if (low === 'entrystandard' || low === 'entryuser') {
       currentEntryStdId = null;
       entryStdChildDepth = 0;
       entryStdFirstChildSeen = false;
     } else if (currentEntryStdId !== null) {
       if (entryStdChildDepth > 0) entryStdChildDepth--;
-    } else if (low === 'dictionarystandard') {
+    } else if (low === 'dictionarystandard' || low === 'dictionaryuser') {
       inDictStandard = false;
       currentDictUnit = null;
     } else if (low === 'layerfeature' && inDrillFeature && drillFeatureStart >= 0) {
@@ -268,26 +275,55 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
   let cursor = 0;
   for (const [sectionStart, sectionEnd] of drillFeatureRanges) {
     const section = xml.slice(sectionStart, sectionEnd);
-    if (!section.includes('<Pad')) continue;
-    const replaced = section.replace(/<Pad\b[^>]*>([\s\S]*?)<\/Pad>/gi, (whole, inner: string, offset: number, full: string) => {
-      const locXY = /<Location\b[^>]*\bx\s*=\s*(["'])([\d.eE+-]+)\1[^>]*\by\s*=\s*(["'])([\d.eE+-]+)\3/i.exec(inner);
-      const locYX = locXY ? null : /<Location\b[^>]*\by\s*=\s*(["'])([\d.eE+-]+)\1[^>]*\bx\s*=\s*(["'])([\d.eE+-]+)\3/i.exec(inner);
-      const x = locXY ? locXY[2] : locYX?.[4];
-      const y = locXY ? locXY[4] : locYX?.[2];
-      const prim = /<StandardPrimitiveRef\b[^>]*\bid\s*=\s*(["'])([^"']+)\1/i.exec(inner)?.[2];
-      const dia = prim ? primDia.get(prim) : undefined;
+    if (!/<(?:[\w.-]+:)?Pad\b/i.test(section)) continue;
+    const replaced = section.replace(/<(?:[\w.-]+:)?Pad\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?Pad\s*>)/gi, (whole, padAttrs: string, innerRaw: string | undefined, offset: number, full: string) => {
+      const inner = innerRaw ?? '';
+      const pa = parseXmlAttrs(padAttrs);
+      const locTag = /<(?:[\w.-]+:)?Location\b([^>]*?)\/?>/i.exec(inner);
+      const la = locTag ? parseXmlAttrs(locTag[1]) : {};
+      const x = la.x ?? pa.x;
+      const y = la.y ?? pa.y;
+      const prim = /<(?:[\w.-]+:)?(?:Standard|User)PrimitiveRef\b[^>]*\bid\s*=\s*(["'])([^"']+)\1/i.exec(inner)?.[2]
+        ?? pa.standardPrimitiveRef ?? pa.userPrimitiveRef;
+      let dia = prim ? primDia.get(prim) : undefined;
+      if (!dia) {
+        // Inline primitive child (no dictionary ref).
+        const shape = /<(?:[\w.-]+:)?(Circle|Oval|Rect|RectCenter|RectRound|RectCham|Donut)\b([^>]*?)\/?>/i.exec(inner);
+        if (shape) {
+          const sa = parseXmlAttrs(shape[2]);
+          const d = shape[1].toLowerCase() === 'donut'
+            ? parseFloat(sa.innerDiameter || '')
+            : sa.diameter ? parseFloat(sa.diameter)
+            : Math.min(parseFloat(sa.width || ''), parseFloat(sa.height || ''));
+          if (Number.isFinite(d) && d > 0) dia = d;
+        }
+      }
       if (!x || !y || !dia) return whole;
       count += 1;
-      // Plating from enclosing Set: .drill="non_plated" / .tooling_hole
-      // marks NPTH; .drill="via" (or unknown) stays plated.
-      const setStart = full.lastIndexOf('<Set', offset);
-      const setContext = setStart >= 0 ? full.slice(setStart, offset) : '';
-      const drillValue = /name\s*=\s*(["'])\.drill\1[^>]*value\s*=\s*(["'])([^"']+)\2/i.exec(setContext)?.[3]?.toLowerCase();
-      const tooling = /name\s*=\s*(["'])\.tooling_hole\1[^>]*value\s*=\s*(["'])true\2/i.test(setContext);
-      const isNonPlated = drillValue === 'non_plated' || drillValue === 'nonplated' || tooling;
+      // Plating from enclosing Set stack (nested Sets inherit outer
+      // attributes); comments/CDATA stripped so fake markers inside
+      // them cannot flip plating.
+      const prefix = full.slice(0, offset)
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+      const setStack: Array<Record<string, string>> = [];
+      for (const m of prefix.matchAll(/<(\/?)(?:[\w.-]+:)?(Set|NonstandardAttribute)\b([^>]*?)(\/?)>/gi)) {
+        const [, close, tag, attrText, selfClose] = m;
+        if (tag.toLowerCase() === 'set') {
+          if (close) setStack.pop();
+          else if (!selfClose) setStack.push({ ...parseXmlAttrs(attrText) });
+        } else if (!close && setStack.length) {
+          const na = parseXmlAttrs(attrText);
+          if (na.name) setStack[setStack.length - 1][na.name.toLowerCase()] = na.value ?? '';
+        }
+      }
+      const ctx: Record<string, string> = Object.assign({}, ...setStack);
+      const norm = (v: string | undefined) => (v || '').toLowerCase().replace(/[-_\s]/g, '');
+      const drillValue = norm(ctx['.drill'] ?? ctx.drill ?? pa.platingStatus ?? ctx.platingStatus);
+      const tooling = ['true', '1', 'yes'].includes(norm(ctx['.tooling_hole'] ?? ctx['.toolinghole']));
+      const isNonPlated = tooling ||
+        ['nonplated', 'npth', 'unplated', 'notplated', 'tooling', 'toolinghole'].includes(drillValue);
       if (isNonPlated) nonPlated += 1; else plated += 1;
-      // plusTol/minusTol are required by the converter reader; omitting
-      // them fails the whole conversion.
       const hole = `<Hole name="drill${count}" diameter="${dia}" platingStatus="${isNonPlated ? 'NONPLATED' : 'VIA'}" plusTol="0" minusTol="0" x="${x}" y="${y}"/>`;
       const newlines = (whole.match(/\n/g) || []).length;
       return hole + '\n'.repeat(newlines);

@@ -129,14 +129,18 @@ function dimensionFromCode(code: string): number {
 }
 
 function explicitDimensions(text: string): { x: number; y: number } | undefined {
-  const match = /(?:^|[^0-9])(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)\s*MM(?=$|[^A-Z0-9])/.exec(text);
+  const match = /(?:^|[^0-9])(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(\s*MM)?(?=$|[^A-Z0-9])/.exec(text);
   if (!match) return undefined;
   const x = Number(match[1]);
   const y = Number(match[2]);
+  // Bare NxN only when plausibly mm (QFN32_5X5); encoded 1015X751 needs MM.
+  if (!match[3] && (x > 30 || y > 30 || !/(?:QFN|DFN|SON|WSON|LFCSP)/.test(text.slice(0, match.index)))) return undefined;
   return x > 0 && y > 0 ? { x, y } : undefined;
 }
 
 function explicitPitch(text: string): number | undefined {
+  const mil = /(\d+(?:\.\d+)?)\s*MIL(?=$|[^A-Z0-9])/.exec(text);
+  if (mil) { const p = Number(mil[1]) * 0.0254; if (p >= 0.2 && p <= 5.08) return p; }
   const match = /(?:^|[_-])P(?:ITCH)?(\d+(?:\.\d+)?)\s*MM(?=$|[^A-Z0-9])/.exec(text);
   if (!match) return undefined;
   const pitch = Number(match[1]);
@@ -197,21 +201,28 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
     };
   }
 
+  const osc = /(?:OSC|XO|TCXO|VCXO)[-_ ]?(\d{4})/.exec(text);
+  if (osc) {
+    const bx = Number(osc[1].slice(0,2))/10, by = Number(osc[1].slice(2,4))/10;
+    if (bx>0 && by>0) return { family:'chip', code:`OSC-${osc[1]}`, subtype:'oscillator',
+      canonicalDesignation:'crystal oscillator', material:'ceramic', leadForm:'no-lead',
+      bodyXmm:bx, bodyYmm:by, bodyZmm:1.0, pinCount:4, pitchMm:bx*0.6,
+      confidence:0.88, source:'parsed-name', dimensionSource:'parsed-name',
+      evidence:[`Oscillator footprint ${bx.toFixed(1)}x${by.toFixed(1)} mm`] };
+  }
   const melf = /(?:DO[-_]?213(AA|AB)?|DIOMELF|MELF)(?:[-_]?(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)|(\d{4})(?:[MNL](?=$|[^A-Z0-9])|$|[^0-9]))?/.exec(text);
   if (melf) {
     const isDo213Ab = melf[1] === 'AB';
     const hasExplicitDims = Boolean(melf[2] && melf[3]);
     const hasMetricCode = Boolean(melf[4]);
-    const bodyX = hasExplicitDims
-      ? Number(melf[2])
-      : hasMetricCode
-        ? Number(melf[4].slice(0, 2)) / 10
-        : isDo213Ab ? 4.95 : 3.5;
-    const crossSection = hasExplicitDims
-      ? Number(melf[3])
-      : hasMetricCode
-        ? Number(melf[4].slice(2, 4)) / 10
-        : isDo213Ab ? 2.54 : 1.6;
+    const MELF_CODES: Record<string, [number, number]> = {
+      '0102': [2.2, 1.1], '0204': [3.6, 1.4], '0207': [3.6, 2.2], '0201': [2.2, 1.1],
+    };
+    const coded = hasMetricCode ? MELF_CODES[melf[4]] : undefined;
+    const bodyX = hasExplicitDims ? Number(melf[2]) : coded ? coded[0]
+      : hasMetricCode ? Number(melf[4].slice(0, 2)) / 10 : isDo213Ab ? 4.95 : 3.5;
+    const crossSection = hasExplicitDims ? Number(melf[3]) : coded ? coded[1]
+      : hasMetricCode ? Number(melf[4].slice(2, 4)) / 10 : isDo213Ab ? 2.54 : 1.6;
     const round = /CYLINDRICAL|ROUND[-_ ]?MELF|MELF[-_ ]?ROUND|DO[-_]?213[^A-Z0-9]*ROUND/.test(`${text} ${context}`);
     const leadLen = clamp(bodyX * 0.14, 0.42, 0.72);
     return {
@@ -674,7 +685,7 @@ function parseTestPointName(text: string, refDes: string, actualPinCount: number
   const isFiducial = /FIDUCIAL/.test(text) || /^FD\d/i.test(refDes);
   const isTestPoint = isFiducial || /^TP\d/i.test(refDes) ||
     /(?:^|[_-])TP\d*(?:[_-]|$)|TEST[-_]?POINT|TESTPOINT/.test(text);
-  if (!isTestPoint || (!isFiducial && actualPinCount > 2)) return null;
+  if (!isTestPoint || actualPinCount > (isFiducial ? 4 : 2)) return null;
   return {
     family: 'testpoint',
     code: isFiducial ? 'FIDUCIAL' : 'TESTPOINT',
@@ -795,7 +806,7 @@ function parseFlatpackName(
 function parseDualName(text: string, actualPinCount: number): PartialSpec | null {
   const ceramicDip = /(CDIP|CERDIP)/.test(text);
   const dip = ceramicDip || /(?:^|[^A-Z])DIP(?:[-_ ]?\d+)?\b/.test(text);
-  const soicMatch = /(?:^|[^A-Z0-9])(HTSSOP|TSSOP|SSOP|MSOP|HSOP|SOIC|SOP|SO)(?:[-_ ]?(\d{1,3}))?\b/.exec(text);
+  const soicMatch = /(?:^|[^A-Z0-9])(HTSSOP|TSSOP|SSOP|MSOP|HSOP|SOIC|SOP|SO)(?:[-_ ]?(\d{1,3}))?(?=$|[^0-9])/.exec(text);
   const cfp = /(?:^|[^A-Z])CFP/.test(text);
   if (!dip && !soicMatch && !cfp) return null;
 
@@ -1009,7 +1020,7 @@ function parseNoLeadOrArrayName(
     bodyX = Math.max(bodyX, arraySpanX + resolvedPitch * 0.8);
     bodyY = Math.max(bodyY, arraySpanY + resolvedPitch * 0.8);
     const militaryContext = /CERAMIC|MIL|5962|SPACE|HI[-_ ]?REL|CCGA/.test(`${text} ${context}`);
-    const hiRelLga = token === 'LGA' && (
+    const hiRelLga = token === 'LGA' && pinCount < 1000 && (
       pinCount >= 100 || militaryContext || (resolvedPitch >= 1.0 && Math.max(bodyX, bodyY) >= 10)
     );
     if (hiRelLga) family = 'cga';
@@ -1175,7 +1186,7 @@ export function parsePackageName(
       parseFlatpackName(text, actualPinCount, context, geometryPitch) ??
       parseElectrolyticName(text) ??
       parseThermistorName(text, refDes, context, actualPinCount) ??
-      (actualPinCount <= 2 ? parseChipName(text, refDes, context) : null) ??
+      ((actualPinCount <= 2 || /(?:OSC|XO|TCXO|VCXO)[-_ ]?\d{4}/.test(text)) ? parseChipName(text, refDes, context) : null) ??
       parseNoLeadOrArrayName(text, actualPinCount, context) ??
       parseDualName(text, actualPinCount) ??
       parseSotName(text, actualPinCount) ??
@@ -1365,7 +1376,7 @@ function familyFromGeometry(
   const pins = input.pinCount || geometry.points.length;
   const sides = geometry.pinSides;
   const ref = input.refDes ?? '';
-  if (pins <= 1 || /^TP\d/i.test(ref)) {
+  if ((pins <= 1 && /^TP\d/i.test(ref)) || (pins === 1 && !input.packageName)) {
     return {
       family: 'testpoint', code: 'TESTPOINT', subtype: 'TP',
       canonicalDesignation: 'test point (no component body)', construction: 'board pad',
@@ -1410,7 +1421,7 @@ function familyFromGeometry(
   }
   if ((geometry.rows ?? 0) >= 3 && (geometry.cols ?? 0) >= 3 && pins >= 9) {
     const token = /(CCGA|CGA|LGA|BGA)/i.exec(`${input.packageName} ${input.partName ?? ''}`)?.[1]?.toUpperCase();
-    const hiRelLga = token === 'LGA' && pins >= 100;
+    const hiRelLga = token === 'LGA' && pins >= 100 && pins < 1000;
     const family: PackageFamily = token?.includes('CGA') || hiRelLga ? 'cga' : token === 'LGA' ? 'lga' : 'bga';
     return {
       family, code: hiRelLga ? `LGA${pins}-CCGA` : `${token ?? 'BGA'}${pins}`,

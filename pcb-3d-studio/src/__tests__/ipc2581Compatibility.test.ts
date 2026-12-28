@@ -142,11 +142,12 @@ describe('normalizeIpc2581Compatibility', () => {
         <Pad><Location x="3" y="4"/><StandardPrimitiveRef id="donut1"/></Pad>
       </Set></LayerFeature></Step></Ecad></IPC-2581>`;
     const result = normalizeIpc2581Compatibility(xml);
-    expect(result.drillPadsRewritten).toBe(1);
+    // Donut drill pad rewrites at innerDiameter (the drilled hole), never outer.
+    expect(result.drillPadsRewritten).toBe(2);
     expect(result.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="1" y="2"/>');
+    expect(result.xml).toContain('<Hole name="drill2" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="3" y="4"/>');
     expect(result.xml).not.toContain('diameter="12"');
     expect(result.xml).not.toContain('diameter="10"');
-    expect(result.xml).toContain('<StandardPrimitiveRef id="donut1"/>');
   });
 
   it('resolves DictionaryStandard units per block and regardless of CadHeader order', () => {
@@ -223,5 +224,37 @@ describe('drill scan length-gated tag dispatch (prepare scan)', () => {
     const result = normalizeIpc2581Compatibility(xml);
     expect(result.drillPadsRewritten).toBe(1);
     expect(result.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="1" y="2"/>');
+  });
+});
+
+describe('drill-pad rewrite coverage + NPTH robustness (P1-12)', () => {
+  it('oval/rect/user/inline/lowercase/namespaced pads rewrite; NPTH variants robust', () => {
+    const xml = `<IPC-2581 xmlns:ipc="urn:x"><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM">
+        <EntryStandard id="ov"><Oval width="1.2" height="0.6"/></EntryStandard>
+        <EntryStandard id="rc"><RectCenter width="0.9" height="0.5"/></EntryStandard>
+      </DictionaryStandard>
+      <DictionaryUser units="MM"><EntryUser id="usr"><Circle diameter="0.4"/></EntryUser></DictionaryUser>
+      <Layer name="d" layerFunction="DRILL"/>
+      <Step><LayerFeature layerRef="d">
+        <Set net="GND"><Pad><Location x="1" y="1"/><StandardPrimitiveRef id="ov"/></Pad></Set>
+        <Set net="GND"><NonstandardAttribute value="non-plated" name=".drill"/>
+          <Pad><Location x="2" y="2"/><StandardPrimitiveRef id="rc"/></Pad></Set>
+        <Set><NonstandardAttribute name=".drill" value="NPTH"/><Set net="X">
+          <pad><location x="3" y="3"/><userprimitiveref id="usr"/></pad></Set></Set>
+        <Set net="GND"><!-- <NonstandardAttribute name=".drill" value="non_plated"/> -->
+          <ipc:Pad x="4" y="4"><ipc:Circle diameter="0.35"/></ipc:Pad></Set>
+        <Set net="GND"><NonstandardAttribute name=".tooling_hole" value="1"/>
+          <Pad x="5" y="5"><Oval width="2" height="0.8"/></Pad></Set>
+      </LayerFeature></Step></Ecad></IPC-2581>`;
+    const r = normalizeIpc2581Compatibility(xml);
+    expect(r.drillPadsRewritten).toBe(5);
+    expect(r.drillNonPlated).toBe(3);
+    expect(r.drillPlated).toBe(2);
+    expect(r.xml).toContain('diameter="0.6" platingStatus="VIA"');
+    expect(r.xml).toContain('diameter="0.5" platingStatus="NONPLATED"');
+    expect(r.xml).toContain('diameter="0.4" platingStatus="NONPLATED"');
+    expect(r.xml).toContain('diameter="0.35" platingStatus="VIA"');
+    expect(r.xml).toContain('diameter="0.8" platingStatus="NONPLATED"');
   });
 });

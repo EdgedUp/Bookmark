@@ -157,7 +157,7 @@ export function matchFootprintSignature(
   let best: SignatureMatch | null = null;
   for (const sig of signatures) {
     if (sig.pinCount !== spec.pinCount) continue;
-    if (sig.tokenPattern && !new RegExp(sig.tokenPattern).test(name)) continue;
+    if (sig.tokenPattern) { try { if (!new RegExp(sig.tokenPattern).test(name)) continue; } catch { continue; } }
     // Rotation-normalized body comparison (0° and 90°).
     const tolX = Math.max(0.45, sig.bodyXmm * 0.14);
     const tolY = Math.max(0.45, sig.bodyYmm * 0.14);
@@ -248,11 +248,11 @@ export function learnFootprintSignatures(
   existing: readonly FootprintSignature[] = [],
   now = Date.now(),
 ): FootprintSignature[] {
-  const byKey = new Map(existing.map((s) => [`${s.canonical}:${s.pinCount}:${s.source === 'seed' ? 'seed' : 'learned'}`, s]));
+  const byKey = new Map(existing.map((s) => [`${s.canonical}:${s.pinCount}:${Math.round(s.bodyXmm*10)}x${Math.round(s.bodyYmm*10)}:${s.source === 'seed' ? 'seed' : 'learned'}`, s]));
   for (const entry of confirmed) {
     const sig = signatureFromSpec(entry.spec, entry.input, entry.confirmedBy, now);
     if (!sig) continue;
-    const key = `${sig.canonical}:${sig.pinCount}:${sig.source === 'seed' ? 'seed' : 'learned'}`;
+    const key = `${sig.canonical}:${sig.pinCount}:${Math.round(sig.bodyXmm*10)}x${Math.round(sig.bodyYmm*10)}:${sig.source === 'seed' ? 'seed' : 'learned'}`;
     const prior = byKey.get(key);
     if (!prior || sig.confidence > prior.confidence) byKey.set(key, sig);
   }
@@ -381,13 +381,13 @@ export function resolvePackageSpecsTwoPass(
   const confirmed: ConfirmedIdentification[] = [];
   const confirmedKeys = new Set<string>();
   first.forEach((spec, i) => {
-    const milConfirmed = Boolean(spec.partNumberDecode && spec.confidence >= 0.85 &&
+    const milConfirmed = Boolean(!isWeakSpec(spec) && spec.partNumberDecode && spec.confidence >= 0.85 &&
       spec.family !== 'generic');
     const confirmedBy: SignatureSource | null = options.vaultConfirmedIndexes?.has(i)
       ? 'vault'
       : milConfirmed
         ? 'mil-pn'
-        : spec.confidence >= 0.92 && spec.family !== 'generic'
+        : !isWeakSpec(spec) && spec.confidence >= 0.92 && spec.family !== 'generic'
           ? 'learned'
           : null;
     if (!confirmedBy) return;

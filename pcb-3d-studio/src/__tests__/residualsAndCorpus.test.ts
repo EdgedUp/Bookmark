@@ -385,8 +385,10 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     expect(r.stackup.overallThicknessMm).toBeCloseTo(0.41148, 5);
     expect(r.conf.layerCount).toBe(22);
     expect(r.conf.componentCount).toBe(5);
-    expect(r.geom.holes.length).toBe(10);
-    expect(r.holesByStatus).toEqual({ npth: 0, plated: 10, tooling: 0 });
+    // Was 10: Altium emits LayerHole (PadStack, net+span) AND bare Hole
+    // (drill layer) per via; deduped to the 5 physical vias (P1-11).
+    expect(r.geom.holes.length).toBe(5);
+    expect(r.holesByStatus).toEqual({ npth: 0, plated: 5, tooling: 0 });
     expect(r.geom.traces.length).toBe(23);
     expect(r.conn.nets.length).toBe(4);
     expect(r.totalPhysicalIslands).toBe(8);

@@ -722,3 +722,28 @@ describe('P1-10 Step selection / StepRepeat / SlotCavity / profile', () => {
     expect(geom.profileCutouts?.[0][0]).toEqual({ x: 5, y: 5 });
   });
 });
+
+describe('units/namespace/dictionary/polarity (P1-13/14)', () => {
+  it('MICRONS/THOU/CM units, namespaced stackup, dict leak, negative pad/hole dropped', async () => {
+    const { parseIpcUnit, unitFactorMm } = await import('../core/ipcUnits');
+    expect(unitFactorMm(parseIpcUnit('MICRONS'))).toBe(0.001);
+    expect(unitFactorMm(parseIpcUnit('THOU'))).toBe(0.0254);
+    expect(unitFactorMm(parseIpcUnit('CM'))).toBe(10);
+    const xml = `<ipc:IPC-2581 xmlns:ipc="urn:x"><ipc:Ecad><ipc:CadHeader units="MM"/>
+      <ipc:DictionaryStandard units="INCH"><ipc:EntryStandard id="p1"><ipc:Circle diameter="1"/></ipc:EntryStandard></ipc:DictionaryStandard>
+      <ipc:EntryStandard id="p2"><ipc:Circle diameter="1"/></ipc:EntryStandard>
+      <ipc:Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <ipc:Stackup><ipc:StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/></ipc:Stackup>
+      <ipc:Step><ipc:LayerFeature layerRef="TOP">
+        <ipc:Set net="A"><ipc:Pad><ipc:Location x="1" y="1"/><ipc:StandardPrimitiveRef id="p2"/></ipc:Pad></ipc:Set>
+        <ipc:Set net="B" polarity="NEGATIVE"><ipc:Pad><ipc:Location x="5" y="5"/><ipc:StandardPrimitiveRef id="p2"/></ipc:Pad>
+        <ipc:Hole diameter="0.3" x="5" y="5"/></ipc:Set>
+      </ipc:LayerFeature></ipc:Step></ipc:Ecad></ipc:IPC-2581>`;
+    const g = parseIpc2581Geometry(xml);
+    expect(g.pads.length).toBe(1);
+    expect(g.pads[0].diameterMm).toBeCloseTo(1, 3); // not 25.4 dict leak
+    expect(g.holes.length).toBe(0);
+    const { parseIpc2581Stackup } = await import('../core/ipcStackupParser');
+    expect(parseIpc2581Stackup(xml).orderedLayers.length).toBeGreaterThan(0);
+  });
+});

@@ -25,3 +25,13 @@ describe('Teamcenter BOM compare', () => {
     expect(r.qtyMismatch).toBe(1);
   });
 });
+
+describe('column precedence (P1-16)', () => {
+  it('Part Number beats Item No; Find No is not RefDes', () => {
+    const r = compareTeamcenterBom([row('R1', 'OLD')], [
+      ['Find No', 'Item No', 'Part Number', 'RefDes'],
+      ['100', '200', 'REALPN', 'R1'],
+    ]);
+    expect(r.rows[0].partNumber).toBe('REALPN');
+  });
+});

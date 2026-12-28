@@ -128,7 +128,12 @@ export function scanExportForLeaks(
 ): LeakScanResult {
   if (!policy.redacted) return { clean: true, hits: [] };
   const hits: string[] = [];
-  const lower = payload.toLowerCase();
+  let decoded = payload;
+  try { decoded = decodeURIComponent(payload); } catch { /* keep raw */ }
+  decoded = decoded.replace(/&#x([0-9a-f]+);/gi, (_m,h)=>String.fromCharCode(parseInt(h,16)))
+    .replace(/&#(\d+);/g, (_m,d)=>String.fromCharCode(Number(d)));
+  const lower = decoded.toLowerCase();
+  const squashed = lower.replace(/[-_\s]+/g, '');
   for (const tok of policy.forbiddenTokens ?? []) {
     const t = tok.trim();
     if (!t) continue;
@@ -136,7 +141,7 @@ export function scanExportForLeaks(
       const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`(?:^|[^a-z0-9_])${escaped}(?:$|[^a-z0-9_])`, 'i');
       if (re.test(payload)) hits.push(t);
-    } else if (lower.includes(t.toLowerCase())) {
+    } else if (lower.includes(t.toLowerCase()) || squashed.includes(t.toLowerCase().replace(/[-_\s]+/g,''))) {
       hits.push(t);
     }
   }
@@ -206,9 +211,11 @@ export function scrubExportTokens(
   let aliasIdx = 1;
   for (const tok of unique) {
     const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Separator variants: SECRET_BOARD / SECRET-BOARD / SECRET BOARD.
+    const variant = escaped.replace(/[-_ ]/g, '[-_ ]');
     const re = tok.length < 3
       ? new RegExp(`(^|[^a-z0-9_])${escaped}(?=$|[^a-z0-9_])`, 'gi')
-      : new RegExp(escaped, 'gi');
+      : new RegExp(variant, 'gi');
     const alias = `TOK-${String(aliasIdx).padStart(3, '0')}`;
     let matched = false;
     out = out.replace(re, (_full, prefix?: string) => {

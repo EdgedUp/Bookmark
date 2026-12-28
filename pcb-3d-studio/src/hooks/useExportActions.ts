@@ -150,25 +150,26 @@ export function useExportActions({
       if (isOptional && l.visible) visibleLayerIds.push(l.id);
     }
     const overrides = polarityOverridesRef.current;
+    const redacted = s.redactionEnabled;
     const url = buildShareableUrl(window.location.href, {
-      sampleId: s.sampleId,
+      sampleId: redacted ? null : s.sampleId,
       camera: viewer?.getCameraState() ?? null,
-      highlightedNets: s.highlightedNets,
+      highlightedNets: redacted ? [] : s.highlightedNets,
       hiddenLayerIds,
       visibleLayerIds,
       xray: s.xray,
       bareBoard,
       lighting: lightingPreset,
-      polarityOverrides: Object.keys(overrides).filter((k) => overrides[k]),
+      polarityOverrides: redacted ? [] : Object.keys(overrides).filter((k) => overrides[k]),
       explodeFactor: s.explodeFactor,
       clippingPlane: s.clippingPlane,
       silkscreenLabelsVisible: s.silkscreenLabelsVisible,
       appearance: s.appearance,
-      selectionId: s.selection?.id ?? null,
+      selectionId: redacted ? null : (s.selection?.id ?? null),
       activeTab: s.activeTab,
     });
-    window.history.replaceState(null, '', url);
     const copied = await copyToClipboard(url);
+    if (copied.ok || copied.reason !== 'policy') window.history.replaceState(null, '', url);
     showToast(copied.ok ? 'Shareable URL copied to clipboard.' : (copied.reason === 'policy' ? (copied.message ?? 'Copy blocked by redaction policy.') : 'Updated URL hash with current view.'));
   }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef]);
 

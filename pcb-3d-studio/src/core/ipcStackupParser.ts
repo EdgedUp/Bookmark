@@ -51,7 +51,7 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
   // Block extraction via the shared token stream; the leaf regexes below
   // still run over each small Spec block unchanged (step 7a residual).
   for (const block of tokenStreamTagBlocks(createXmlTokenStream(headerXml), 'Spec')) {
-    const openMatch = /^<Spec\b([^>]*)>/i.exec(block);
+    const openMatch = /^<(?:[\w.-]+:)?Spec\b([^>]*)>/i.exec(block);
     if (!openMatch) continue;
     const specAttrs = parseAttrs(openMatch[1]);
     const name = specAttrs.name;
@@ -61,24 +61,24 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
     // Structured KiCad-style <General type="MATERIAL"> and <Dielectric type="DIELECTRIC_CONSTANT|LOSS_TANGENT">
     const genMatMatch = /<General\b[^>]*type\s*=\s*"MATERIAL"[^>]*>([\s\S]*?)<\/General>/i.exec(block);
     if (genMatMatch && !info.material) {
-      const pm2 = /<Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
+      const pm2 = /<(?:[\w.-]+:)?Property\b[^>]*text\s*=\s*"([^"]+)"/i.exec(genMatMatch[1]);
       if (pm2) info.material = pm2[1].trim();
     }
     const dielDkMatch = /<Dielectric\b[^>]*type\s*=\s*"DIELECTRIC_CONSTANT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
     if (dielDkMatch && info.dielectricEr === undefined) {
-      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielDkMatch[1]);
+      const pv = /<(?:[\w.-]+:)?Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielDkMatch[1]);
       const n = parseNum(pv?.[1]);
       if (n !== null) info.dielectricEr = n;
     }
     const dielLtMatch = /<Dielectric\b[^>]*type\s*=\s*"LOSS_TANGENT"[^>]*>([\s\S]*?)<\/Dielectric>/i.exec(block);
     if (dielLtMatch && info.lossTangent === undefined) {
-      const pv = /<Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielLtMatch[1]);
+      const pv = /<(?:[\w.-]+:)?Property\b[^>]*value\s*=\s*"([^"]+)"/i.exec(dielLtMatch[1]);
       const n = parseNum(pv?.[1]);
       if (n !== null) info.lossTangent = n;
     }
 
     // Extract material, copper weight (oz), dielectric constant, color
-    const propRe = /<Property\b([^>]*)\/?>/gi;
+    const propRe = /<(?:[\w.-]+:)?Property\b([^>]*)\/?>/gi;
     let pm: RegExpExecArray | null;
     while ((pm = propRe.exec(block)) !== null) {
       const p = parseAttrs(pm[1]);
@@ -153,7 +153,7 @@ export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupD
   const headerXml = cadHeaderBlocks.join('\n');
 
   let unit: IpcUnit = 'MILLIMETER';
-  const unitsMatch = /<CadHeader\b[^>]*\bunits\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(headerXml || xml.slice(0, 8192));
+  const unitsMatch = /<(?:[\w.-]+:)?CadHeader\b[^>]*\bunits\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(headerXml || xml.slice(0, 8192));
   if (unitsMatch) {
     unit = parseUnit(unitsMatch[1] ?? unitsMatch[2]);
   }
@@ -167,7 +167,7 @@ export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupD
 
   if (stackupBlocks.length > 0) {
     const stackupXml = stackupBlocks[0];
-    const openMatch = /^<Stackup\b([^>]*)>/i.exec(stackupXml);
+    const openMatch = /^<(?:[\w.-]+:)?Stackup\b([^>]*)>/i.exec(stackupXml);
     if (openMatch) {
       const attrs = parseAttrs(openMatch[1]);
       const ov = parseNum(attrs.overallThickness);
@@ -175,7 +175,7 @@ export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupD
       if (attrs.whereMeasured) whereMeasured = attrs.whereMeasured;
     }
 
-    const layerOpenRe = /<StackupLayer\b([^>]*?)(\/>|>)/gi;
+    const layerOpenRe = /<(?:[\w.-]+:)?StackupLayer\b([^>]*?)(\/>|>)/gi;
     let lm: RegExpExecArray | null;
     while ((lm = layerOpenRe.exec(stackupXml)) !== null) {
       const attrs = parseAttrs(lm[1]);
@@ -193,7 +193,7 @@ export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupD
       }
 
       const specRefs: string[] = [];
-      const specRefRe = /<SpecRef\b[^>]*\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      const specRefRe = /<(?:[\w.-]+:)?SpecRef\b[^>]*\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
       let srm: RegExpExecArray | null;
       while ((srm = specRefRe.exec(innerXml)) !== null) {
         const refId = srm[1] ?? srm[2];

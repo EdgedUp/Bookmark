@@ -448,9 +448,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
-- L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (2244 lines)
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (524 lines)
+- L142:transformDrillPadsToHoles, L339:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (2276 lines)
 - L565:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
@@ -460,8 +460,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L83:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcStepSelection.ts (102 lines)
 - L43:selectPrimaryStepIndex, L80:reachableStepIndices
-### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
-- L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
+### pcb-3d-studio/src/core/ipcUnits.ts (67 lines)
+- L21:parseIpcUnit, L44:unitFactorMm, L49:unitToMm, L54:mmToUnit, L60:parseIpcNumber
 ### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L125:isOffsetIgnored, L143:findTagEnd, L163:scanXmlAttrs
 - L187:parseXmlAttrs, L198:parseXmlAttrsMap, L213:forEachXmlTag, L293:extractTagBlocks, L351:createXmlTokenStream, L360:isXmlTokenStream, L372:tokenStreamTagBlocks
@@ -487,13 +487,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L90:warmBoardAnalyses, L146:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (177 lines)
+### pcb-3d-studio/src/hooks/useExportActions.ts (178 lines)
 - L34:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useModelPipeline.ts (335 lines)
 - L68:useModelPipeline
-### pcb-3d-studio/src/hooks/useModelVault.ts (503 lines)
+### pcb-3d-studio/src/hooks/useModelVault.ts (504 lines)
 - L66:useModelVault
 ### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
 - L26:useShareStateRestore
@@ -599,8 +599,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1024:estimateVaultBundleSize, L1072:validateVaultBundle, L1220:serializeVaultBundle, L1233:serializeSelectedVaultBundle, L1237:parseVaultBundle
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1787 lines)
-- L297:parseMilPartNumber, L1152:parsePackageName, L1436:resolvePackageSpec, L1748:packageSpecKey, L1783:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1798 lines)
+- L308:parseMilPartNumber, L1163:parsePackageName, L1447:resolvePackageSpec, L1759:packageSpecKey, L1794:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (122 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1273 lines)
@@ -735,12 +735,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/conversionTolerance.ts (66 lines)
 - L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L54:estimateFeatureCount
-### pcb-3d-studio/src/utils/exportGateway.ts (321 lines)
-- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L148:sanitizeExportStem
-- L197:scrubExportTokens, L228:prepareTextExport, L284:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (384 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L255:downloadDataUrl, L277:downloadBlobFile
-- L302:downloadTextFile, L339:copyResultToast, L345:copyToClipboard
+### pcb-3d-studio/src/utils/exportGateway.ts (328 lines)
+- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L153:sanitizeExportStem
+- L202:scrubExportTokens, L235:prepareTextExport, L291:prepareBinaryExport
+### pcb-3d-studio/src/utils/exportPipeline.ts (390 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L261:downloadDataUrl, L283:downloadBlobFile
+- L308:downloadTextFile, L345:copyResultToast, L351:copyToClipboard
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
@@ -1237,7 +1237,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (228 lines, 15 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (261 lines, 17 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -1249,10 +1249,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L98: rewrites drill-layer Pads to Hole for the converter
 - L123: ignores PinRef-looking text inside comments
 - L133: uses only the immediate first direct Circle child inside EntryStandard
-- L152: resolves DictionaryStandard units per block and regardless of CadHeader order
-- L177: drill scan length-gated tag dispatch (prepare scan)
-- L178: preserves case-variant, namespace, quoted->, and EntryStandard depth behavior
-- L207: does not dispatch Unicode look-alike tag names as drill layers
+- L153: resolves DictionaryStandard units per block and regardless of CadHeader order
+- L178: drill scan length-gated tag dispatch (prepare scan)
+- L179: preserves case-variant, namespace, quoted->, and EntryStandard depth behavior
+- L208: does not dispatch Unicode look-alike tag names as drill layers
+- L230: drill-pad rewrite coverage + NPTH robustness (P1-12)
+- L231: oval/rect/user/inline/lowercase/namespaced pads rewrite; NPTH variants robust
 ### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (269 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
@@ -1268,7 +1270,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L187: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L200: never throws on malformed, truncated, or adversarial fuzz strings
 - L223: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (725 lines, 42 cases)
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (750 lines, 44 cases)
 - L9: ipcGeometryParser
 - L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L32: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
@@ -1304,7 +1306,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L477: untransformed pad/component rotation is preserved verbatim
 - L493: P1-10 Step selection / StepRepeat / SlotCavity / profile
 - L505: Content StepRef wins; unrelated Step geometry/netPins/profile excluded
-- (+7 more)
+- (+9 more)
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
@@ -1434,7 +1436,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/packageSpec.test.ts (493 lines, 24 cases)
+### pcb-3d-studio/src/__tests__/packageSpec.test.ts (507 lines, 26 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box
 - L40: decodes the older combined chip body grammar
@@ -1459,6 +1461,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L432: detects Keystone 5015 variants; generic test points stay no-model
 - L445: fiducials are no-model bare-board marks
 - L451: detects 311P18 / STHMS2 radial epoxy-bead thermistors and builds bead + tip +…
+- L494: grammar gaps (P1-18)
+- L495: SOIC8_W, SOP8_150MIL, QFN32_5X5, MELF0207, OSC_7050, LGA1700
 ### pcb-3d-studio/src/__tests__/packageVerifier.test.ts (520 lines, 30 cases)
 - L45: MIL/JEDEC package verifier
 - L46: verifies U8C SMD-0.2 evidence chain
@@ -1609,7 +1613,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
-### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (606 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (608 lines, 16 cases)
 - L23: remaining residuals verification
 - L24: enforces strict 64-hex SHA-256 board keys
 - L32: clears all board-scoped XML and diagnostic fields on beginSession
@@ -1622,10 +1626,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → confo…
 - L352: (a) KiCad sample (miao.xml) exact snapshot
 - L377: (b) Altium sample (LDO-PCB.cvg) exact snapshot
-- L395: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
-- L480: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
-- L518: (e) KiCad blind/buried vias sample exact snapshot
-- L539: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+- L397: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
+- L482: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
+- L520: (e) KiCad blind/buried vias sample exact snapshot
+- L541: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist
@@ -1723,9 +1727,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L245: prewarms once, prioritizes vault/local over kicad, and spawns burst worker fo…
 - L289: removes aborted queued jobs without dispatching and reclaims stalled workers …
 - L327: deduplicates concurrent loads, bypasses worker on cache hit, and updates cach…
-### pcb-3d-studio/src/__tests__/teamcenterBom.test.ts (28 lines, 2 cases)
+### pcb-3d-studio/src/__tests__/teamcenterBom.test.ts (38 lines, 4 cases)
 - L10: Teamcenter BOM compare
 - L11: official PN wins, deltas classified
+- L29: column precedence (P1-16)
+- L30: Part Number beats Item No; Find No is not RefDes
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (135 lines, 6 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

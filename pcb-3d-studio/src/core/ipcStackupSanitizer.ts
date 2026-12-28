@@ -116,7 +116,7 @@ function median(values: readonly number[]): number | null {
 function findBlockEnd(xml: string, tagName: string, openStart: number, openEnd: number): number {
   const openTag = xml.slice(openStart, openEnd);
   if (openTag.endsWith('/>')) return openEnd;
-  const pattern = new RegExp(`</?${tagName}\\b[^>]*>`, 'gi');
+  const pattern = new RegExp(`</?(?:[\\w.-]+:)?${tagName}\\b[^>]*>`, 'gi');
   pattern.lastIndex = openEnd;
   let depth = 1;
   let match: RegExpExecArray | null;
@@ -133,7 +133,7 @@ function findBlockEnd(xml: string, tagName: string, openStart: number, openEnd: 
 
 function specHints(xml: string, ignored: readonly [number, number][]): Map<string, string> {
   const hints = new Map<string, string>();
-  const pattern = /<Spec\b[^>]*>/gi;
+  const pattern = /<(?:[\w.-]+:)?Spec\b[^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(xml)) !== null) {
     if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
@@ -143,7 +143,7 @@ function specHints(xml: string, ignored: readonly [number, number][]): Map<strin
     if (name) {
       const block = xml.slice(match.index, end);
       const pieces = [name];
-      const propertyPattern = /<Property\b[^>]*>/gi;
+      const propertyPattern = /<(?:[\w.-]+:)?Property\b[^>]*>/gi;
       let property: RegExpExecArray | null;
       while ((property = propertyPattern.exec(block)) !== null) {
         const propertyAttrs = parseAttrs(property[0], 0);
@@ -170,7 +170,7 @@ function layerFeatureCounts(
   const counts = new Map<string, number>();
   for (const name of wanted) counts.set(name, 0);
   if (wanted.size === 0) return counts;
-  const pattern = /<LayerFeature\b[^>]*>/gi;
+  const pattern = /<(?:[\w.-]+:)?LayerFeature\b[^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(xml)) !== null) {
     if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
@@ -202,7 +202,7 @@ function applyEdits(xml: string, edits: readonly Edit[]): string {
 }
 
 function cadHeaderSummary(xml: string): string {
-  const match = /<CadHeader\b[^>]*>/.exec(xml);
+  const match = /<(?:[\w.-]+:)?CadHeader\b[^>]*>/.exec(xml);
   if (!match) return '<CadHeader> not present';
   const attrs = parseAttrs(match[0], 0);
   const allowed = ['units', 'vendor', 'software', 'revision', 'created', 'lastModified'];
@@ -319,7 +319,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     }
     return null;
   };
-  const cadHeaderMatch = findFirstActiveTag(/<CadHeader\b[^>]*>/i);
+  const cadHeaderMatch = findFirstActiveTag(/<(?:[\w.-]+:)?CadHeader\b[^>]*>/i);
   const unit = parseUnit(
     cadHeaderMatch
       ? attrByName(parseAttrs(cadHeaderMatch[0], cadHeaderMatch.index), 'units')?.value
@@ -328,7 +328,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   const specs = specHints(xml, ignored);
 
   const layers = new Map<string, LayerInfo>();
-  const layerPattern = /<Layer\b[^>]*>/gi;
+  const layerPattern = /<(?:[\w.-]+:)?Layer\b[^>]*>/gi;
   let layerMatch: RegExpExecArray | null;
   while ((layerMatch = layerPattern.exec(xml)) !== null) {
     if (ignored.length > 0 && isIgnored(layerMatch.index, ignored)) continue;
@@ -347,7 +347,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     });
   }
 
-  const stackupMatch = findFirstActiveTag(/<Stackup\b[^>]*>/i);
+  const stackupMatch = findFirstActiveTag(/<(?:[\w.-]+:)?Stackup\b[^>]*>/i);
   let overallRaw: number | null = null;
   let overallAttr: Attr | null = null;
   let stackupStart = -1;
@@ -364,7 +364,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   const entries: StackupEntry[] = [];
   if (stackupStart >= 0) {
     const stackupXml = xml.slice(stackupStart, stackupEnd);
-    const entryPattern = /<StackupLayer\b[^>]*>/gi;
+    const entryPattern = /<(?:[\w.-]+:)?StackupLayer\b[^>]*>/gi;
     let entryMatch: RegExpExecArray | null;
     let order = 0;
     while ((entryMatch = entryPattern.exec(stackupXml)) !== null) {
@@ -377,7 +377,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       const end = findBlockEnd(xml, 'StackupLayer', tagStart, tagStart + entryMatch[0].length);
       const block = xml.slice(tagStart, end);
       const specRefs: string[] = [];
-      const specRefPattern = /<SpecRef\b[^>]*>/gi;
+      const specRefPattern = /<(?:[\w.-]+:)?SpecRef\b[^>]*>/gi;
       let specRefMatch: RegExpExecArray | null;
       while ((specRefMatch = specRefPattern.exec(block)) !== null) {
         const ref = attrByName(parseAttrs(specRefMatch[0], 0), 'id')?.value;
@@ -411,7 +411,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
 
   if (stackupStart >= 0 && entries.length > 0) {
     const groupRanges: Array<[number, number]> = [];
-    const groupPattern = /<StackupGroup\b[^>]*>/gi;
+    const groupPattern = /<(?:[\w.-]+:)?StackupGroup\b[^>]*>/gi;
     const stackupXml = xml.slice(stackupStart, stackupEnd);
     let groupMatch: RegExpExecArray | null;
     while ((groupMatch = groupPattern.exec(stackupXml)) !== null) {
@@ -1072,7 +1072,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         });
       }
       if (stackupStart >= 0) {
-        const groupPattern = /<StackupGroup\b[^>]*>/gi;
+        const groupPattern = /<(?:[\w.-]+:)?StackupGroup\b[^>]*>/gi;
         const stackupXml = xml.slice(stackupStart, stackupEnd);
         let groupMatch: RegExpExecArray | null;
         while ((groupMatch = groupPattern.exec(stackupXml)) !== null) {

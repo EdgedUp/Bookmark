@@ -490,3 +490,17 @@ describe('five-observation fixes: CQFP65 / U3 / SMD.5 / Keystone 5015', () => {
     expect(smt.family).toBe('chip');
   });
 });
+
+describe('grammar gaps (P1-18)', () => {
+  it('SOIC8_W, SOP8_150MIL, QFN32_5X5, MELF0207, OSC_7050, LGA1700', () => {
+    expect(resolvePackageSpec({ packageName: 'SOIC8_W', pinCount: 8 }).pinCount).toBe(8);
+    expect(resolvePackageSpec({ packageName: 'SOP8_150MIL', pinCount: 8 }).pitchMm).toBeCloseTo(3.81, 2);
+    const qfn = resolvePackageSpec({ packageName: 'QFN32_5X5', pinCount: 32 });
+    expect(qfn.bodyXmm).toBeCloseTo(5, 1);
+    const melf = resolvePackageSpec({ packageName: 'MELF0207', pinCount: 2 });
+    expect(melf.bodyXmm).toBeCloseTo(3.6, 1); expect(melf.bodyYmm).toBeCloseTo(2.2, 1);
+    const osc = resolvePackageSpec({ packageName: 'OSC_7050', pinCount: 4 });
+    expect(osc.bodyXmm).toBeCloseTo(7, 1); expect(osc.bodyYmm).toBeCloseTo(5, 1);
+    expect(resolvePackageSpec({ packageName: 'LGA1700', pinCount: 1700 }).family).not.toBe('cga');
+  });
+});

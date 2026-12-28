@@ -206,6 +206,12 @@ function stricterClassification(global: string, local?: string): string {
 
 function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
   const active = getActiveExportContext();
+  // Async export started on another board must not download under the
+  // current board's identity/policy (cross-board leak/mislabel).
+  if (opts?.sourceSha256 && active.boardIdentity.sourceSha256 &&
+      opts.sourceSha256 !== active.boardIdentity.sourceSha256) {
+    throw new Error('Export aborted: board changed while export was in progress.');
+  }
   const mergedTokens = [
     ...(active.policy.forbiddenTokens ?? []),
     ...(opts?.policy?.forbiddenTokens ?? []),

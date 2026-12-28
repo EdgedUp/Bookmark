@@ -704,6 +704,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let entryLineId: string | null = null;
   let entryStdId: string | null = null;
   let dictPrimUnit: IpcUnit = globalUnit;
+  let dictDepth = 0;
   const dictEntryStack: Array<{id:string;unit:IpcUnit;shapes:PrimitiveSize[]}> = [];
   const suppressPrimStack: string[] = [];
   let contourPts: IpcPoint2D[] | null = null;
@@ -958,18 +959,18 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       // padUsage="VIA" on dedicated pad layers (top_pads_i, ...) with no
       // Hole/PadStack at all — keep those pads even off conductor layers
       // so via-to-net attribution survives.
-      if (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA') {
+      if (!isNegativePolarity() && (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA')) {
         pads.push(entry);
       }
       // Drill layers whose features are Pad elements (no Hole): each pad
       // is a drill hit with the layer's declared span.
-      if (targetLayer && drillLayerSpans.has(targetLayer)) {
+      if (!isNegativePolarity() && targetLayer && drillLayerSpans.has(targetLayer)) {
         holes.push({
           name: '', net, x: center.x, y: center.y, diameterMm: dia, padDiameterMm: null,
           platingStatus: 'VIA', ...drillLayerSpans.get(targetLayer),
         });
       }
-      if (net && padCompRef) {
+      if (!isNegativePolarity() && net && padCompRef) {
         addNetPin(net, padCompRef, padPin);
       }
     }
@@ -1155,11 +1156,12 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'dictionarystandard' || name === 'dictionaryuser') {
       dictStdUnit = parseUnit(attrs.units, globalUnit);
       dictPrimUnit = dictStdUnit;
+      if (!selfClosing) dictDepth++;
     } else if (name === 'entrylinedesc') {
       entryLineId = attrs.id || null;
     } else if (name === 'entrystandard' || name === 'entryuser') {
       entryStdId = attrs.id || null;
-      if (entryStdId) dictEntryStack.push({id:entryStdId,unit:dictPrimUnit,shapes:[]});
+      if (entryStdId) dictEntryStack.push({id:entryStdId,unit:dictDepth>0?dictPrimUnit:globalUnit,shapes:[]});
     } else if (name === 'linedesc') {
       const w = unitToMm(num(attrs.lineWidth, 0), entryLineId ? dictLineUnit : globalUnit);
       if (Number.isFinite(w) && w > 0) {
@@ -1758,6 +1760,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           else if (inPad && !padInlineShape) {padInlineShape=shape;padInlineWidth=shape.widthMm;padInlineHeight=shape.heightMm;padInlineDia=shape.diameterMm;}
         }
       }
+    } else if (name === 'dictionarystandard' || name === 'dictionaryuser') {
+      if (dictDepth>0) dictDepth--;
     } else if (name === 'padstackdef') {
       if (curPadStackDef?.name) padStackDefs.set(curPadStackDef.name,curPadStackDef);
       curPadStackDef=null; curPadStackPadLayer='';
@@ -1881,7 +1885,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'pad' || name === 'layerpad') {
       flushPad();
     } else if (name === 'hole' || name === 'layerhole') {
-      if (curHole && Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
+      if (curHole && !isNegativePolarity() && Number.isFinite(curHole.x) && Number.isFinite(curHole.y)) {
         if (inPadStackNet !== null) padStackHoles.push(curHole);
         else holes.push(curHole);
       }
@@ -2163,6 +2167,34 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   }
   // The selected Step's own profile wins: assembly pushes it first.
   const profileOutline = outProfileOutlines[0] ?? [];
+
+  // Dedupe Hole/LayerHole duplicates (Altium emits both for one via:
+  // LayerHole in PadStack with net+span, bare Hole on drill layer).
+  // Same XY/diameter/plating merges into the richer record; conflicting
+  // net/span/step records (stacked vias) are kept separate.
+  {
+    const byKey = new Map<string, IpcHoleFeature[]>();
+    const deduped: IpcHoleFeature[] = [];
+    for (const h of outHoles) {
+      const key = [h.x, h.y, h.diameterMm].map((v) => Math.round(v * 1e6)).join(':') +
+        `|${(h.platingStatus || '').toUpperCase()}`;
+      const list = byKey.get(key) ?? [];
+      const match = list.find((e) =>
+        (!e.net || !h.net || e.net === h.net) &&
+        (!e.fromLayer || !h.fromLayer || e.fromLayer === h.fromLayer) &&
+        (!e.toLayer || !h.toLayer || e.toLayer === h.toLayer) &&
+        (e.stepInstance === h.stepInstance));
+      if (match) {
+        if (!match.net && h.net) match.net = h.net;
+        if (!match.fromLayer && h.fromLayer) match.fromLayer = h.fromLayer;
+        if (!match.toLayer && h.toLayer) match.toLayer = h.toLayer;
+        if (match.padDiameterMm === null && h.padDiameterMm !== null) match.padDiameterMm = h.padDiameterMm;
+      } else {
+        list.push(h); byKey.set(key, list); deduped.push(h);
+      }
+    }
+    outHoles.length = 0; outHoles.push(...deduped);
+  }
 
   // Fallback: match standalone `<Hole>`s to co-located conductor pads when padDiameterMm is missing
   if (outHoles.some((h) => h.padDiameterMm === null) && outPads.length > 0) {

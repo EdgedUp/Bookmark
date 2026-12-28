@@ -334,7 +334,8 @@ export function useModelVault({
         [mapping.match, comp0?.packageName, comp0?.partNumber, comp0?.refDes].filter(Boolean),
       );
       const conflictingIds = prevSnapshot.mappings
-        .filter((m) => m.id !== mapping.id && matchKeys.has(m.match))
+        .filter((m) => m.id !== mapping.id && m.scope === mapping.scope && matchKeys.has(m.match) &&
+          (mapping.scope !== 'component' || m.boardSha256 === mapping.boardSha256))
         .map((m) => m.id);
       if (comp0?.packageName && comp0.packageName in modelSourcePrefsRef.current) {
         try {

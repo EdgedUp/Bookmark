@@ -31,8 +31,8 @@ export function compareTeamcenterBom(baseRows: readonly BomRow[], table: string[
   const empty: TeamcenterCompare = { rows: [...baseRows], deltas: [], matched: 0, pnChanged: 0, missing: 0, extra: 0, qtyMismatch: 0, officialCount: 0 };
   if (table.length < 2) return empty;
   const headers = table[0].map((h) => String(h || '').trim());
-  const refCol = col(headers, [/ref\s*des/i, /reference/i, /designator/i, /find\s*no/i]);
-  const pnCol = col(headers, [/item\s*(id|number|no)/i, /part\s*(number|no|#)/i, /^p\/n$/i, /component\s*id/i]);
+  const pnCol = col(headers, [/part\s*(number|no|#)/i, /^p\/n$/i, /component\s*id/i, /item\s*(id|number|no)/i]);
+  const refCol = col(headers, [/ref\s*des/i, /reference/i, /designator/i]);
   const qtyCol = col(headers, [/^qty/i, /quantity/i]);
   if (pnCol < 0) return empty;
 

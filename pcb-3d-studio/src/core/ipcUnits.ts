@@ -3,13 +3,15 @@
  * Pure TypeScript, zero DOM dependencies (safe in workers, Node, and browser).
  */
 
-export type IpcUnit = 'MILLIMETER' | 'INCH' | 'MICRON' | 'MIL';
+export type IpcUnit = 'MILLIMETER' | 'INCH' | 'MICRON' | 'MIL' | 'CENTIMETER' | 'METER';
 
 const UNIT_FACTOR_MM: Record<IpcUnit, number> = {
   MILLIMETER: 1,
   INCH: 25.4,
   MIL: 0.0254,
   MICRON: 0.001,
+  CENTIMETER: 10,
+  METER: 1000,
 };
 
 /**
@@ -21,7 +23,7 @@ export function parseIpcUnit(raw: string | undefined | null, fallback: IpcUnit =
   const u = trimmed.toUpperCase();
   if (u === 'INCH' || u === 'IN' || u === 'INCHES') return 'INCH';
   if (
-    u === 'MICRON' ||
+    u === 'MICRON' || u === 'MICRONS' ||
     u === 'MICROMETER' ||
     u === 'MICROMETRE' ||
     u === 'UM' ||
@@ -31,7 +33,9 @@ export function parseIpcUnit(raw: string | undefined | null, fallback: IpcUnit =
   ) {
     return 'MICRON';
   }
-  if (u === 'MIL' || u === 'MILS') return 'MIL';
+  if (u === 'MIL' || u === 'MILS' || u === 'THOU' || u === 'THOUS') return 'MIL';
+  if (u === 'CM' || u === 'CENTIMETER' || u === 'CENTIMETRE') return 'CENTIMETER';
+  if (u === 'M' || u === 'METER' || u === 'METRE') return 'METER';
   if (u === 'MILLIMETER' || u === 'MILLIMETRE' || u === 'MM') return 'MILLIMETER';
   return fallback;
 }
