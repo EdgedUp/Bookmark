@@ -2,6 +2,7 @@ import { normalizeIpc2581Compatibility } from '../../core/ipc2581Compatibility';
 import { sanitizeIpc2581Stackup } from '../../core/ipcStackupSanitizer';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from '../../core/ipcStackupParser';
+import { createXmlTokenStream } from '../../core/ipcXmlScanner';
 import { computeBoardDiff, type BoardDiffReport } from './boardDiffEngine';
 
 export interface DiffWorkerRequest {
@@ -31,8 +32,10 @@ workerSelf.addEventListener('message', (event: MessageEvent<DiffWorkerRequest>) 
     const compat = normalizeIpc2581Compatibility(revBXml);
     const sanitized = sanitizeIpc2581Stackup(compat.xml);
     const cleanRevBXml = sanitized.xml;
-    const revBGeom = parseIpc2581Geometry(cleanRevBXml);
-    const revBStackup = parseIpc2581Stackup(cleanRevBXml);
+    // Shared stream bound to the rewritten (compat + sanitized) string.
+    const tokenStream = createXmlTokenStream(cleanRevBXml);
+    const revBGeom = parseIpc2581Geometry(tokenStream);
+    const revBStackup = parseIpc2581Stackup(tokenStream);
     const report = computeBoardDiff(
       revAName,
       revAGeom,

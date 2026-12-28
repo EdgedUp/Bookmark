@@ -328,8 +328,9 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
  *
  * The stream retains the source string plus one token object per tag, so
  * drop it once the parse pipeline that shares it has finished.
- * Migrated so far: `ipcStackupParser`. Other parsers still scan the raw
- * string and migrate one at a time behind equivalence tests.
+ * Migrated so far: `ipcStackupParser`, `ipcGeometryParser` (step 7b).
+ * Other parsers still scan the raw string and migrate one at a time
+ * behind equivalence tests.
  */
 export interface XmlTokenStream {
   /** Source document the tokens were scanned from. */
@@ -390,11 +391,32 @@ export function tokenStreamTagBlocks(stream: XmlTokenStream, tagName: string): s
   return blocks;
 }
 
+/**
+ * Iterates the tokens of a raw XML string (scanning it, exactly as
+ * {@link forEachXmlTag}) or of a shared {@link XmlTokenStream} (walking
+ * the pre-tokenized array, no re-scan). Token sequence and the
+ * return-`false`-to-stop contract are identical either way, so a parser
+ * migrated to `string | XmlTokenStream` keeps its string path byte-for-
+ * byte and only skips scans when the caller supplies a stream.
+ */
+export function forEachXmlToken(
+  input: string | XmlTokenStream,
+  handler: (token: XmlTagToken) => boolean | void,
+): void {
+  if (typeof input === 'string') {
+    forEachXmlTag(input, handler);
+    return;
+  }
+  for (const token of input.tokens) {
+    if (handler(token) === false) return;
+  }
+}
+
 /** Finds the first opening tag whose local name matches `tagName` (case-insensitive). */
-export function findFirstTag(xml: string, tagName: string): XmlTagToken | null {
+export function findFirstTag(input: string | XmlTokenStream, tagName: string): XmlTagToken | null {
   const target = tagName.toLowerCase();
   let found: XmlTagToken | null = null;
-  forEachXmlTag(xml, (token) => {
+  forEachXmlToken(input, (token) => {
     if (!token.isClose && token.localName.toLowerCase() === target) {
       found = token;
       return false;

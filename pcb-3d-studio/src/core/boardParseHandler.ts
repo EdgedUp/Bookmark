@@ -12,6 +12,7 @@ import { buildGeometryIndexFromGlb, exportGeometryIndexData, type SerializedGeom
 import { normalizeIpc2581Compatibility } from './ipc2581Compatibility';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from './ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from './ipcStackupParser';
+import { createXmlTokenStream } from './ipcXmlScanner';
 import {
   sanitizeIpc2581Stackup,
   summarizeStackupSanitization,
@@ -161,8 +162,13 @@ export function handleBoardParseRequest(
     }
     if (req.type === 'parseIpc') {
       emit({ id: req.id, type: 'stage', stage: 'parsing-geometry' });
-      const ipcStackup = parseIpc2581Stackup(req.effectiveXmlText);
-      const ipcGeometry = parseIpc2581Geometry(req.effectiveXmlText);
+      // One shared token stream for both parsers, bound to the exact
+      // effective (post-compatibility/sanitization) string in this
+      // request. It cannot be built in runPrepare: prepare/parseIpc are
+      // separate worker messages and tokens do not cross postMessage.
+      const tokenStream = createXmlTokenStream(req.effectiveXmlText);
+      const ipcStackup = parseIpc2581Stackup(tokenStream);
+      const ipcGeometry = parseIpc2581Geometry(tokenStream);
       emit({ id: req.id, type: 'parseIpc', ipcStackup, ipcGeometry });
       return;
     }

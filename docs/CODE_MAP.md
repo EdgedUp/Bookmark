@@ -429,8 +429,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/boardParseHandler.ts (213 lines)
-- L147:handleBoardParseRequest
+### pcb-3d-studio/src/core/boardParseHandler.ts (219 lines)
+- L148:handleBoardParseRequest
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
@@ -450,8 +450,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (465 lines)
 - L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1176 lines)
-- L324:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1200 lines)
+- L348:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1012 lines)
@@ -460,26 +460,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
-### pcb-3d-studio/src/core/ipcXmlScanner.ts (406 lines)
+### pcb-3d-studio/src/core/ipcXmlScanner.ts (428 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L123:isOffsetIgnored, L141:findTagEnd, L161:scanXmlAttrs
-- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L342:createXmlTokenStream, L351:isXmlTokenStream, L363:tokenStreamTagBlocks
-- L394:findFirstTag
+- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L343:createXmlTokenStream, L352:isXmlTokenStream, L364:tokenStreamTagBlocks
+- L402:forEachXmlToken, L416:findFirstTag
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
 ### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (378 lines)
-- L29:useAnalysisWorkers
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (381 lines)
+- L30:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (78 lines)
 - L8:useBareBoardView
 ### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (88 lines)
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (800 lines)
-- L79:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (806 lines)
+- L80:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (177 lines)
@@ -542,7 +542,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L198:computeBoardDiff, L472:createSyntheticRevBXml, L582:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
 - L22:BoardDiffPanel
-### pcb-3d-studio/src/plugins/diff/diff.worker.ts (54 lines)
+### pcb-3d-studio/src/plugins/diff/diff.worker.ts (57 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
@@ -1271,15 +1271,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L276: repairs mil copper values in an inch stackup with dielectric layers omitted
 - L308: synthesizes omitted dielectrics without rescaling correct inch copper
 - L324: is idempotent when dielectrics are omitted with too few copper layers to synt…
-### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (215 lines, 8 cases)
-- L90: XmlTokenStream (step 7a shared tokenization)
-- L91: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml
-- L108: tokenStreamTagBlocks is identical to legacy extractTagBlocks on adversarial c…
-- L118: parseIpc2581Stackup token-stream migration equivalence
-- L119: string input and shared-stream input return identical output on corpus fixtur…
-- L125: matches the pre-migration snapshot for the synthetic INCH fixture
-- L163: matches pre-migration snapshots on the bundled sample boards
-- L182: testcase10-RevC-Full.xml: identical output via string and shared stream, matc…
+### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (340 lines, 15 cases)
+- L95: XmlTokenStream (step 7a shared tokenization)
+- L96: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml
+- L113: tokenStreamTagBlocks is identical to legacy extractTagBlocks on adversarial c…
+- L123: parseIpc2581Stackup token-stream migration equivalence
+- L124: string input and shared-stream input return identical output on corpus fixtur…
+- L130: matches the pre-migration snapshot for the synthetic INCH fixture
+- L168: matches pre-migration snapshots on the bundled sample boards
+- L187: testcase10-RevC-Full.xml: identical output via string and shared stream, matc…
+- L257: forEachXmlToken / findFirstTag stream equivalence (step 7b)
+- L258: iterates identical tokens from string and stream, honoring early stop
+- L280: parseIpc2581Geometry token-stream migration equivalence (step 7b)
+- L281: string input and shared-stream input return identical output on corpus fixtur…
+- L293: one shared stream feeds stackup + geometry identically to separate string par…
+- L309: testcase10-RevC-Full.xml: geometry identical via string and shared stream
+- L327: wired parseIpc handler output equals direct string-path parses
 ### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (269 lines, 16 cases)
 - L26: KiCad alias matching
 - L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…

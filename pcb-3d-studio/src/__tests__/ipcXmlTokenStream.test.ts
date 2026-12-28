@@ -1,21 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { handleBoardParseRequest, type BoardParseWorkerResponse } from '../core/boardParseHandler';
+import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import {
   createXmlTokenStream,
   extractTagBlocks,
+  findFirstTag,
   forEachXmlTag,
+  forEachXmlToken,
   isXmlTokenStream,
   tokenStreamTagBlocks,
   type XmlTagToken,
 } from '../core/ipcXmlScanner';
 
 /**
- * Step 7a equivalence gate: the shared token stream must reproduce the
- * pre-existing scanner behavior exactly, and the one migrated parser
- * (stackup) must return identical output from a raw string, from a
- * pre-tokenized shared stream, and against pre-migration snapshots.
+ * Step 7a/7b equivalence gate: the shared token stream must reproduce the
+ * pre-existing scanner behavior exactly, and each migrated parser
+ * (stackup in 7a, geometry in 7b) must return identical output from a
+ * raw string, from a pre-tokenized shared stream, and against
+ * pre-migration snapshots.
  */
 
 const ADVERSARIAL: Array<{ name: string; xml: string }> = [
@@ -211,4 +216,124 @@ describe('parseIpc2581Stackup token-stream migration equivalence', () => {
     expect(fromString.layersByName.TOP.thicknessMm).toBe(0.0508);
     expect(fromString.layersByName.TOP.material).toBe('COPPER');
   }, 60_000);
+});
+
+const GEOMETRY_FIXTURES: Array<{ name: string; xml: string }> = [
+  ...ADVERSARIAL,
+  {
+    // Dielectric-veto path: empty internal CONDUCTOR + FR-4 stackup entry.
+    name: 'dielectric veto (empty internal FR-4)',
+    xml:
+      '<IPC-2581><CadHeader units="MILLIMETER"/><Ecad><CadData>' +
+      '<Layer name="MID" layerFunction="CONDUCTOR" side="INTERNAL"/>' +
+      '<Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>' +
+      '<Stackup overallThickness="1.6"><StackupLayer layerOrGroupRef="MID" materialType="FR-4" thickness="0.2" sequence="1"/></Stackup>' +
+      '<Step name="s"><LayerFeature layerRef="MID"></LayerFeature>' +
+      '<LayerFeature layerRef="TOP"><Set net="N1"><Pad><Location x="1" y="2"/></Pad></Set></LayerFeature></Step>' +
+      '</CadData></Ecad></IPC-2581>',
+  },
+  {
+    // 'stackuplayer' substring only inside a comment: string path scans,
+    // stream path early-outs on tokens; veto outcome must be identical.
+    name: 'stackuplayer substring only in comment/CDATA/attribute',
+    xml:
+      '<!-- <StackupLayer layerOrGroupRef="MID" materialType="FR-4"/> -->' +
+      '<IPC-2581><CadHeader units="INCH"/><Ecad><CadData>' +
+      '<Layer name="MID" layerFunction="CONDUCTOR" side="INTERNAL" note="StackupLayer"/>' +
+      '<Step name="s"><LayerFeature layerRef="MID"></LayerFeature></Step>' +
+      '</CadData></Ecad></IPC-2581><![CDATA[<StackupLayer/>]]>',
+  },
+  {
+    name: 'namespaced geometry with quoted >',
+    xml:
+      '<ipc:IPC-2581><ipc:CadHeader units="MM" note="a > b"/><ipc:Ecad><ipc:CadData>' +
+      '<ipc:Layer name="F.Cu" layerFunction="CONDUCTOR" side="TOP"/>' +
+      '<ipc:Step name="s"><ipc:LayerFeature layerRef="F.Cu"><ipc:Set net="GND">' +
+      '<ipc:Pad><ipc:Location x="3" y="4"/></ipc:Pad></ipc:Set></ipc:LayerFeature></ipc:Step>' +
+      '</ipc:CadData></ipc:Ecad></ipc:IPC-2581>',
+  },
+];
+
+describe('forEachXmlToken / findFirstTag stream equivalence (step 7b)', () => {
+  it('iterates identical tokens from string and stream, honoring early stop', () => {
+    for (const { name, xml } of GEOMETRY_FIXTURES) {
+      const stream = createXmlTokenStream(xml);
+      const fromString: XmlTagToken[] = [];
+      const fromStream: XmlTagToken[] = [];
+      forEachXmlToken(xml, (t) => { fromString.push(t); });
+      forEachXmlToken(stream, (t) => { fromStream.push(t); });
+      expect(fromStream, name).toEqual(fromString);
+
+      const stopString: string[] = [];
+      const stopStream: string[] = [];
+      forEachXmlToken(xml, (t) => { stopString.push(t.localName); return stopString.length < 3; });
+      forEachXmlToken(stream, (t) => { stopStream.push(t.localName); return stopStream.length < 3; });
+      expect(stopStream, name).toEqual(stopString);
+
+      for (const tag of ['CadHeader', 'Layer', 'StackupLayer', 'NoSuchTag']) {
+        expect(findFirstTag(stream, tag), `${name} <${tag}>`).toEqual(findFirstTag(xml, tag));
+      }
+    }
+  });
+});
+
+describe('parseIpc2581Geometry token-stream migration equivalence (step 7b)', () => {
+  it('string input and shared-stream input return identical output on corpus fixtures', () => {
+    for (const { name, xml } of GEOMETRY_FIXTURES) {
+      expect(parseIpc2581Geometry(createXmlTokenStream(xml)), name).toEqual(parseIpc2581Geometry(xml));
+    }
+    // The veto fixture really exercises the veto in both paths.
+    const veto = GEOMETRY_FIXTURES.find((f) => f.name.startsWith('dielectric veto'))!;
+    expect(parseIpc2581Geometry(veto.xml).conductorLayers).not.toContain('MID');
+    expect(parseIpc2581Geometry(createXmlTokenStream(veto.xml)).conductorLayers).not.toContain('MID');
+    const commentOnly = GEOMETRY_FIXTURES.find((f) => f.name.startsWith('stackuplayer substring'))!;
+    expect(parseIpc2581Geometry(createXmlTokenStream(commentOnly.xml)).conductorLayers).toContain('MID');
+  });
+
+  it('one shared stream feeds stackup + geometry identically to separate string parses (samples)', () => {
+    const samplesDir = path.resolve(__dirname, '../../public/samples');
+    for (const file of [
+      'hand-written/minimal-2layer/minimal-2layer.xml',
+      'altium-ldo-pcb/LDO-PCB.cvg',
+      'kicad-blind-buried-vias/blind-buried-vias.xml',
+      'kicad-miao/miao.xml',
+    ]) {
+      const xml = fs.readFileSync(path.join(samplesDir, file), 'utf8');
+      const stream = createXmlTokenStream(xml);
+      expect(parseIpc2581Stackup(stream), file).toEqual(parseIpc2581Stackup(xml));
+      expect(JSON.stringify(parseIpc2581Geometry(stream)), file)
+        .toBe(JSON.stringify(parseIpc2581Geometry(xml)));
+    }
+  }, 60_000);
+
+  it('testcase10-RevC-Full.xml: geometry identical via string and shared stream', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    const stream = createXmlTokenStream(xml);
+    const fromString = parseIpc2581Geometry(xml);
+    const fromStream = parseIpc2581Geometry(stream);
+    expect(JSON.stringify(fromStream)).toBe(JSON.stringify(fromString));
+    // Pre-migration snapshot counts (string path, captured before step 7b).
+    expect(fromString.unit).toBe('INCH');
+    expect(fromString.traces).toHaveLength(27147);
+    expect(fromString.pads).toHaveLength(38406);
+    expect(fromString.holes).toHaveLength(1859);
+    expect(fromString.components).toHaveLength(56);
+    expect(parseIpc2581Stackup(stream)).toEqual(parseIpc2581Stackup(xml));
+  }, 60_000);
+
+  it('wired parseIpc handler output equals direct string-path parses', () => {
+    for (const { name, xml } of GEOMETRY_FIXTURES) {
+      const out: BoardParseWorkerResponse[] = [];
+      handleBoardParseRequest({ id: 7, type: 'parseIpc', effectiveXmlText: xml }, (m) => out.push(m));
+      const res = out[out.length - 1];
+      expect(res.type, name).toBe('parseIpc');
+      if (res.type === 'parseIpc') {
+        expect(res.ipcStackup, name).toEqual(parseIpc2581Stackup(xml));
+        expect(JSON.stringify(res.ipcGeometry), name).toBe(JSON.stringify(parseIpc2581Geometry(xml)));
+      }
+    }
+  });
 });

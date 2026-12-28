@@ -28,6 +28,7 @@ import {
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup, type IpcStackupData } from '../core/ipcStackupParser';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import {
   sanitizeIpc2581Stackup,
   summarizeStackupSanitization,
@@ -376,9 +377,12 @@ export function useBoardLoader({
               if (isAbortError(ipcErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
                 throw ipcErr;
               }
+              // Main-thread fallback: one shared stream bound to the
+              // exact effective string, as in the worker parseIpc path.
+              const tokenStream = createXmlTokenStream(effectiveXmlText);
               return {
-                ipcStackup: parseIpc2581Stackup(effectiveXmlText),
-                ipcGeometry: parseIpc2581Geometry(effectiveXmlText),
+                ipcStackup: parseIpc2581Stackup(tokenStream),
+                ipcGeometry: parseIpc2581Geometry(tokenStream),
               };
             });
           const [result, parsedIpc] = await Promise.all([
@@ -752,8 +756,10 @@ export function useBoardLoader({
     const data = extractBoardData(viewer);
     const canonicalSha = meta.sourceSha256 || data.boardSha256;
     const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
-    const ipcStackup = pendingXmlRef.current ? parseIpc2581Stackup(pendingXmlRef.current) : null;
-    const ipcGeometry = pendingXmlRef.current ? parseIpc2581Geometry(pendingXmlRef.current) : null;
+    // One shared stream bound to the pending effective string.
+    const tokenStream = pendingXmlRef.current ? createXmlTokenStream(pendingXmlRef.current) : null;
+    const ipcStackup = tokenStream ? parseIpc2581Stackup(tokenStream) : null;
+    const ipcGeometry = tokenStream ? parseIpc2581Geometry(tokenStream) : null;
     const annotations = loadAnnotationsFromStorage(canonicalSha);
     const assemblyPlaced = loadAssemblyState(canonicalSha);
     const committed = useViewerStore.getState().commitBoardLoaded(meta.sessionToken, {

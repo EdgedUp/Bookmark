@@ -4,6 +4,7 @@ import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import type { BundledSample } from '../core/samples';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
@@ -231,8 +232,10 @@ export function useAnalysisWorkers({
               if (reqId !== diffReqIdRef.current) return;
               const st = useViewerStore.getState();
               const cleanRevBXml = sanitizeIpc2581Stackup(normalizeIpc2581Compatibility(revBXml).xml).xml;
-              const revBGeom = parseIpc2581Geometry(cleanRevBXml);
-              const revBStackup = parseIpc2581Stackup(cleanRevBXml);
+              // Shared stream bound to the rewritten (compat + sanitized) string.
+              const tokenStream = createXmlTokenStream(cleanRevBXml);
+              const revBGeom = parseIpc2581Geometry(tokenStream);
+              const revBStackup = parseIpc2581Stackup(tokenStream);
               const report = computeBoardDiff(
                 s.boardName || 'Rev A',
                 s.ipcGeometry!,

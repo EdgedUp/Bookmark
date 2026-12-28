@@ -1,5 +1,13 @@
 import { parseIpcUnit as parseUnit, unitToMm, type IpcUnit } from './ipcUnits';
-import { findFirstTag, forEachXmlTag, parseXmlAttrs as parseAttrs } from './ipcXmlScanner';
+import {
+  findFirstTag,
+  forEachXmlToken,
+  isXmlTokenStream,
+  parseXmlAttrs as parseAttrs,
+  type XmlTokenStream,
+} from './ipcXmlScanner';
+
+export type { XmlTokenStream };
 
 export interface IpcPoint2D {
   x: number;
@@ -213,9 +221,18 @@ const COPPER_FUNCTION_HINTS = ['CONDUCTOR', 'SIGNAL', 'PLANE', 'POWER', 'MIXED']
  * with traces/pads — keep their conductor status even when the substrate
  * material is FR-4/Rogers/etc.
  */
-function dielectricVetoLayers(xml: string): Set<string> {
+function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
   const vetoed = new Set<string>();
-  if (!/stackuplayer/i.test(xml)) return vetoed;
+  // Early-out: no StackupLayer anywhere means nothing can be vetoed. The
+  // string path keeps its historical substring test; the stream path
+  // checks tokens instead (a StackupLayer token implies the substring,
+  // and a substring with no such token — comment/CDATA/attribute text —
+  // yields an empty veto set from the scan below either way).
+  if (isXmlTokenStream(input)) {
+    if (!input.tokens.some((t) => t.localName.toLowerCase() === 'stackuplayer')) return vetoed;
+  } else if (!/stackuplayer/i.test(input)) {
+    return vetoed;
+  }
   const layerDecls = new Map<string, { fn: string; side: string }>();
   const stackupEntries = new Map<string, { materials: string[]; specRefs: string[] }>();
   const specHints = new Map<string, string>();
@@ -233,7 +250,7 @@ function dielectricVetoLayers(xml: string): Set<string> {
     stackupEntries.set(entry.layerName, prev);
   };
 
-  forEachXmlTag(xml, (token) => {
+  forEachXmlToken(input, (token) => {
     const name = token.localName.toLowerCase();
     if (token.isClose) {
       if (name === 'spec') {
@@ -320,11 +337,18 @@ function dielectricVetoLayers(xml: string): Set<string> {
 /**
  * Pure string-scanning IPC-2581 geometry extractor (no DOMParser).
  * Safe inside Main Thread, Web Workers, and Vitest Node environments.
+ *
+ * Accepts either the raw XML string (scanned here, as before) or a shared
+ * {@link XmlTokenStream} the caller already built for other parsers, in
+ * which case the CadHeader lookup, dielectric-veto pre-scan, and main
+ * token walk all reuse its tokens with no full-document re-scan. Both
+ * forms return identical results; a stream must be bound to the exact
+ * (post-compatibility/sanitization) string being parsed.
  */
-export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
+export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGeometry {
   // Determine global CadHeader units (comment-, CDATA-, quote-, and namespace-safe)
   let globalUnit: IpcUnit = 'MILLIMETER';
-  const cadHeaderTag = findFirstTag(xml, 'CadHeader');
+  const cadHeaderTag = findFirstTag(input, 'CadHeader');
   if (cadHeaderTag) {
     const attrs = parseAttrs(cadHeaderTag.rawAttrs);
     globalUnit = parseUnit(attrs.units, 'MILLIMETER');
@@ -338,7 +362,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   // some exporters (Altium) label a dielectric layerFunction="CONDUCTOR"
   // while its StackupLayer material is FR-4, but real copper layers with
   // features or a TOP/BOTTOM side keep their conductor status.
-  const dielectricMaterialLayers = dielectricVetoLayers(xml);
+  const dielectricMaterialLayers = dielectricVetoLayers(input);
 
   // Parse blocks linearly using a lightweight tag tokenizer for open/close nesting
   const conductorLayers: string[] = [];
@@ -1091,7 +1115,7 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
     }
   };
 
-  forEachXmlTag(xml, (token) => {
+  forEachXmlToken(input, (token) => {
     if (token.isClose) {
       finalizeCloseTag(token.localName);
       const low = token.localName.toLowerCase();
