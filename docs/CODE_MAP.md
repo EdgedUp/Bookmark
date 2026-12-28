@@ -530,9 +530,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
 - L89:ConnectivityPanel
-### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (303 lines)
-- L40:resolveEndpoint, L134:toNode, L137:findPath, L234:findAlternatePaths, L255:formatPathReport, L272:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (535 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (351 lines)
+- L44:resolveEndpoint, L63:POWER_SHORTCUT_PENALTY, L64:GROUND_SHORTCUT_PENALTY, L65:CAPACITOR_HOP_PENALTY, L155:toNode, L158:findPath, L280:findAlternatePaths
+- L301:formatPathReport, L320:findPowerRailPaths
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (550 lines)
 - L40:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
 - L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
@@ -1131,7 +1132,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2421 lines, 125 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2455 lines, 126 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
 - L115: classifies Altium-style spaced no-net / no-connect names as no-connect
@@ -1167,7 +1168,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L634: persisted islands cap at largest 64; total/truncated preserve true count
 - L668: representative feature layers are conductor-only in stackup order
 - L702: arc island bbox contains the bulge; zoom pose frames it
-- (+90 more)
+- (+91 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1693,7 +1694,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
-### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (651 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (654 lines, 16 cases)
 - L25: remaining residuals verification
 - L26: enforces strict 64-hex SHA-256 board keys
 - L34: clears all board-scoped XML and diagnostic fields on beginSession
@@ -1706,10 +1707,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L351: Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → confo…
 - L354: (a) KiCad sample (miao.xml) exact snapshot
 - L399: (b) Altium sample (LDO-PCB.cvg) exact snapshot
-- L440: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
-- L525: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
-- L563: (e) KiCad blind/buried vias sample exact snapshot
-- L584: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+- L443: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
+- L528: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
+- L566: (e) KiCad blind/buried vias sample exact snapshot
+- L587: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist

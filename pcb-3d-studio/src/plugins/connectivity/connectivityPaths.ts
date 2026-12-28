@@ -15,6 +15,10 @@ export interface PathResult {
   /** Nets traversed, in order. */
   netIds: string[];
   componentIds: string[];
+  /** Intermediate power/ground nets crossed (endpoint nets excluded). */
+  shortcutNets: string[];
+  /** Capacitor refDes crossed internally — not a DC connection. */
+  capacitorComponents: string[];
   hops: number;
   cost: number;
   physical: {
@@ -56,8 +60,18 @@ export function resolveEndpoint(
 
 export type NodeId = string; // pin:<id> | comp:<id> | net:<id>
 
+export const POWER_SHORTCUT_PENALTY = 50;
+export const GROUND_SHORTCUT_PENALTY = 200;
+export const CAPACITOR_HOP_PENALTY = 400;
+
+function isCapacitorComponent(refDes: string, partNumber = '', packageName = ''): boolean {
+  const prefix = (/^[A-Za-z]+/.exec(refDes)?.[0] ?? '').toUpperCase();
+  return prefix === 'C' || /capacitor|ceramic cap|mlcc|tantalum|electrolytic/i.test(`${partNumber} ${packageName}`);
+}
+
 function neighbours(
   graph: ConnectivityGraph, node: NodeId, opts: Required<Omit<PathOptions, 'bannedNodeIds'>>,
+  endpointNetIds: ReadonlySet<string>, goal: NodeId,
 ): Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> {
   const out: Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> = [];
   if (node.startsWith('pin:')) {
@@ -66,7 +80,10 @@ function neighbours(
     if (pin.netId) {
       const net = graph.netById.get(pin.netId);
       if (net && net.netClass !== 'no-connect') {
-        const railPenalty = opts.avoidPowerGround && (net.netClass === 'power' || net.netClass === 'ground') ? 50 : 0;
+        const railPenalty = opts.avoidPowerGround && !endpointNetIds.has(net.id)
+          ? net.netClass === 'ground' ? GROUND_SHORTCUT_PENALTY
+            : net.netClass === 'power' ? POWER_SHORTCUT_PENALTY : 0
+          : 0;
         out.push({
           node: `net:${pin.netId}`,
           cost: 1 + railPenalty + net.traceLengthMm * opts.lengthWeight,
@@ -74,7 +91,11 @@ function neighbours(
         });
       }
     }
-    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty, via: 'component-internal', confidence: 'heuristic' });
+    const comp = graph.componentById.get(pin.componentId);
+    const capPenalty = comp && `comp:${comp.id}` !== goal
+      && isCapacitorComponent(comp.refDes, comp.partNumber, comp.packageName)
+      ? CAPACITOR_HOP_PENALTY : 0;
+    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty + capPenalty, via: 'component-internal', confidence: 'heuristic' });
   } else if (node.startsWith('net:')) {
     const net = graph.netById.get(node.slice(4));
     if (!net || net.netClass === 'no-connect') return out;
@@ -138,7 +159,7 @@ export function findPath(
   graph: ConnectivityGraph, fromSpec: string, toSpec: string, options: PathOptions = {},
 ): PathResult {
   const empty: PathResult = {
-    found: false, steps: [], netIds: [], componentIds: [], hops: 0, cost: 0,
+    found: false, steps: [], netIds: [], componentIds: [], shortcutNets: [], capacitorComponents: [], hops: 0, cost: 0,
     physical: { layers: [], viaCount: 0, copperLengthMm: 0, layerTransitions: 0, manhattanMm: null, estimated: true },
     note: '',
   };
@@ -155,6 +176,14 @@ export function findPath(
   const start = toNode(from.kind, from.id);
   const goal = toNode(to.kind, to.id);
   const banned = options.bannedNodeIds ?? new Set<string>();
+  const endpointNetIds = new Set<string>();
+  for (const ep of [from, to]) {
+    if (ep.kind === 'net') endpointNetIds.add(ep.id);
+    else if (ep.kind === 'pin') {
+      const nid = graph.pinById.get(ep.id)?.netId;
+      if (nid) endpointNetIds.add(nid);
+    }
+  }
   const dist = new Map<NodeId, number>([[start, 0]]);
   const prev = new Map<NodeId, { from: NodeId; via: PathStep['via']; confidence: Confidence }>();
   const heap = new MinHeap();
@@ -165,7 +194,7 @@ export function findPath(
     if (settled.has(node)) continue;
     settled.add(node);
     if (node === goal) break;
-    for (const edge of neighbours(graph, node, opts)) {
+    for (const edge of neighbours(graph, node, opts, endpointNetIds, goal)) {
       if (banned.has(edge.node) && edge.node !== goal) continue;
       const nd = d + edge.cost;
       if (nd < (dist.get(edge.node) ?? Infinity)) {
@@ -216,17 +245,34 @@ export function findPath(
     ? Math.abs(fromPin.positionMm.x - toPin.positionMm.x) + Math.abs(fromPin.positionMm.y - toPin.positionMm.y)
     : null;
   const throughComponent = steps.slice(0, -1).some((s) => s.via === 'component-internal');
+  const shortcutNets = [...new Set(steps
+    .filter((s) => s.kind === 'net' && !endpointNetIds.has(s.id))
+    .map((s) => graph.netById.get(s.id))
+    .filter((n) => n && (n.netClass === 'power' || n.netClass === 'ground'))
+    .map((n) => n!.name))];
+  const endpointCompIds = new Set([from, to].filter((e) => e.kind === 'component').map((e) => e.id));
+  const capacitorComponents = [...new Set(steps
+    .filter((s) => s.kind === 'component' && !endpointCompIds.has(s.id))
+    .map((s) => graph.componentById.get(s.id))
+    .filter((c) => c && isCapacitorComponent(c.refDes, c.partNumber, c.packageName))
+    .map((c) => c!.refDes))];
   return {
-    found: true, steps, netIds, componentIds,
+    found: true, steps, netIds, componentIds, shortcutNets, capacitorComponents,
     hops: Math.max(0, steps.length - 1), cost: dist.get(goal) ?? 0,
     physical: {
       layers: [...layers], viaCount, copperLengthMm: copper,
       layerTransitions: transitions, manhattanMm: manhattan,
       estimated: copper === 0,
     },
-    note: throughComponent
-      ? 'Path traverses at least one component internally — that hop is a logical assumption, not proven copper.'
-      : 'Every hop is proven net membership.',
+    note: [
+      capacitorComponents.length
+        ? `Crosses capacitor ${capacitorComponents.join(', ')} — not a DC connection.`
+        : '',
+      shortcutNets.length ? `Uses power/ground shortcut net(s): ${shortcutNets.join(', ')}.` : '',
+      throughComponent
+        ? 'Path traverses at least one component internally — that hop is a logical assumption, not proven copper.'
+        : 'Every hop is proven net membership.',
+    ].filter(Boolean).join(' '),
   };
 }
 
@@ -249,7 +295,7 @@ export function findAlternatePaths(
     signatures.add(sig);
     results.push(alt);
   }
-  return results;
+  return [results[0], ...results.slice(1).sort((a, b) => a.cost - b.cost)];
 }
 
 export function formatPathReport(path: PathResult, fromLabel: string, toLabel: string): string {
@@ -258,6 +304,8 @@ export function formatPathReport(path: PathResult, fromLabel: string, toLabel: s
     `Path ${fromLabel} -> ${toLabel}: ${path.hops} hops, cost ${path.cost.toFixed(2)}`,
     path.steps.map((s) => s.label).join(' -> '),
     `Nets: ${path.netIds.length}, layers: ${path.physical.layers.join(', ') || 'unknown'}, vias: ${path.physical.viaCount}, copper: ${path.physical.copperLengthMm.toFixed(2)} mm${path.physical.estimated ? ' (no routed length; estimate unavailable)' : ''}`,
+    ...(path.shortcutNets.length ? [`Shortcut nets: ${path.shortcutNets.join(', ')}`] : []),
+    ...(path.capacitorComponents.length ? [`Capacitor hop (not DC): ${path.capacitorComponents.join(', ')}`] : []),
     path.note,
   ];
   return lines.join('\n');

@@ -1069,6 +1069,40 @@ describe('pathfinding', () => {
     expect(formatPathReport(direct, 'U1', 'U2')).toContain('U1');
   });
 
+  it('tiers power/ground/capacitor penalties and flags shortcuts, endpoints excluded', () => {
+    const pins = [
+      pin('J1', '1', 'IN'), pin('U1', '1', 'IN'), pin('U1', '2', '3V3'),
+      pin('U1', '3', 'GND'), pin('J2', '1', '3V3'), pin('J2', '2', 'GND'),
+      pin('C1', '1', 'IN'), pin('C1', '2', 'OUT'), pin('J3', '1', 'OUT'),
+      pin('R1', '1', 'IN'), pin('R1', '2', 'OUT'),
+    ];
+    const g = buildConnectivity({
+      nets: ['IN', '3V3', 'GND', 'OUT'].map((n) => net(n)), pins,
+      bomRows: [bom('J1'), bom('U1'), bom('J2'), bom('C1', '100nF capacitor', '0402'), bom('J3'), bom('R1', '0R', '0402')],
+      ipcGeometry: null, rawXml: null,
+    });
+    const alts = findAlternatePaths(g, 'IN', 'J2', 3, { avoidPowerGround: true });
+    expect(alts[0].steps.map((x) => x.label)).toContain('3V3');
+    expect(alts[0].shortcutNets).toEqual(['3V3']);
+    const gnd = alts.find((a) => a.shortcutNets.includes('GND'));
+    expect(gnd).toBeDefined();
+    expect(gnd!.cost).toBeGreaterThan(alts[0].cost + 100);
+    // Endpoint rail is not a shortcut and carries no penalty.
+    const endpoint = findPath(g, '3V3', 'J2.1', { avoidPowerGround: true });
+    expect(endpoint.shortcutNets).toEqual([]);
+    expect(endpoint.cost).toBeLessThan(2);
+    // Resistor route beats capacitor; capacitor-only route flagged worst.
+    const out = findPath(g, 'IN', 'J3', { avoidPowerGround: true });
+    expect(out.capacitorComponents).toEqual([]);
+    const capOnly = findPath(g, 'IN', 'J3', {
+      avoidPowerGround: true, bannedNodeIds: new Set(['comp:comp/R1']),
+    });
+    expect(capOnly.capacitorComponents).toEqual(['C1']);
+    expect(capOnly.cost).toBeGreaterThan(400);
+    expect(capOnly.note).toContain('not a DC connection');
+    expect(formatPathReport(capOnly, 'IN', 'J3')).toContain('Capacitor hop (not DC): C1');
+  });
+
   it('physical summary includes layers/vias/copper/manhattan', () => {
     const input = sampleInput();
     input.ipcGeometry = sampleGeometry();

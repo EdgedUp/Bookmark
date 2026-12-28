@@ -149,9 +149,10 @@ export function PathTab(p: PathTabProps) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {p.pathMode === 'logical' ? (
-          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+          <label className="inline-flex items-center gap-1 text-[10px] text-slate-400"
+            title="Deprioritizes intermediate power (+50) and ground (+200) nets; does not exclude them when no cleaner route exists. Endpoint rails are not penalized.">
             <input type="checkbox" checked={p.avoidRails} onChange={(e) => p.setAvoidRails(e.target.checked)} />
-            Avoid power/ground shortcuts
+            Deprioritize power/ground shortcuts
           </label>
         ) : (
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
@@ -491,6 +492,20 @@ export function PathTab(p: PathTabProps) {
                   <span>{result.hops} hops · cost {result.cost.toFixed(1)}</span>
                   <span>{result.physical.layers.join(', ') || 'layers unknown'} · {result.physical.viaCount} vias · {result.physical.copperLengthMm.toFixed(1)}mm copper{result.physical.estimated ? ' (est.)' : ''}</span>
                   {result.physical.manhattanMm !== null && <span>Manhattan {result.physical.manhattanMm.toFixed(1)}mm</span>}
+                  {result.shortcutNets.map((n) => (
+                    <span key={n} data-testid="path-shortcut-badge"
+                      className="rounded border border-amber-600/70 bg-amber-950/70 px-1.5 py-0.5 font-medium text-amber-200"
+                      title="Intermediate power/ground net crossed (endpoint rails excluded)">
+                      ⚠ Uses {n} shortcut
+                    </span>
+                  ))}
+                  {result.capacitorComponents.map((c) => (
+                    <span key={c} data-testid="path-capacitor-badge"
+                      className="rounded border border-amber-600/70 bg-amber-950/70 px-1.5 py-0.5 font-medium text-amber-200"
+                      title="Capacitor blocks DC; this is not a DC connection">
+                      ⚠ Crosses capacitor {c} — not DC
+                    </span>
+                  ))}
                   <div className="ml-auto flex items-center gap-1">
                     {result.netIds.length > 0 && (
                       <button type="button" className={btnCls}

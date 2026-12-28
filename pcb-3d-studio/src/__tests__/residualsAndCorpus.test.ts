@@ -432,9 +432,12 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     const alternates = findAlternatePaths(r.conn, '+5V', 'J2', 3, {
       avoidPowerGround: true,
     });
+    expect(path.shortcutNets).toEqual(['+3V3']);
     for (const alternate of alternates) {
       expect(alternate.steps.map((s) => s.label)).not.toContain('No Net');
     }
+    const gndAlt = alternates.find((a) => a.shortcutNets.includes('GND'));
+    if (gndAlt) expect(gndAlt.cost).toBeGreaterThan(path.cost + 100);
   });
 
   it('(c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills, 32 NPTH, featureless dielectrics, 28 Cu layers', () => {
