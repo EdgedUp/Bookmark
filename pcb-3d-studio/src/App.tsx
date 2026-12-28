@@ -1915,6 +1915,8 @@ export default function App() {
                     mod.fromTarget = resolvedTargetId;
                     mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
+                    mod.fromNetName = exactPin?.netName ?? null;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
                     setReworkPickTarget(null);
@@ -1925,7 +1927,7 @@ export default function App() {
                     if (!active) return;
                     handleChangeReworkMods(
                       reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm } : m,
+                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm, toTargetResolved: Boolean(box), toNetName: exactPin?.netName ?? null } : m,
                       ),
                     );
                     setReworkPickTarget(null);
@@ -1983,9 +1985,11 @@ export default function App() {
                     mod.fromTarget = comp.id;
                     mod.fromDisplayLabel = comp.refDes;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
                     mod.toTarget = comp.id;
                     mod.toDisplayLabel = comp.refDes;
                     mod.toPt = ptMm;
+                    mod.toTargetResolved = Boolean(box);
                     mod.notes = `Remove / depopulate ${comp.refDes}${comp.partNumber ? ` (${comp.partNumber})` : ''}. Dress pads flat per IPC-7711/7721 2.3.1.`;
                     handleChangeReworkMods([...reworkMods, mod]);
                     setActiveReworkModId(mod.id);
@@ -1998,6 +2002,8 @@ export default function App() {
                     mod.fromTarget = resolvedTargetId;
                     mod.fromDisplayLabel = targetLabel;
                     mod.fromPt = ptMm;
+                    mod.fromTargetResolved = Boolean(box);
+                    mod.fromNetName = exactPin?.netName ?? null;
                     mod.toTarget = resolvedTargetId;
                     mod.toDisplayLabel = targetLabel;
                     mod.toPt = ptMm;

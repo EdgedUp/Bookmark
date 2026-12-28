@@ -18,6 +18,7 @@ import {
   createDefaultReworkMod,
   evaluateReworkCompliance,
   isModPlaced,
+  validateBusReworkPairs,
   type ReworkBondKind,
   type ReworkComponent,
   type ReworkExitDir,
@@ -259,9 +260,16 @@ export function ReworkPanel({
     return pkgs;
   }, [activeMod, bomRows, pins]);
 
+  const pinNetById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of pins) if (p.netName) map.set(p.id.toLowerCase(), p.netName);
+    return map;
+  }, [pins]);
+  const liveFromNet = activeMod?.fromTarget ? (pinNetById.get(activeMod.fromTarget.toLowerCase()) ?? activeMod.fromNetName ?? null) : null;
+  const liveToNet = activeMod?.toTarget ? (pinNetById.get(activeMod.toTarget.toLowerCase()) ?? activeMod.toNetName ?? null) : null;
   const compliance = useMemo(
-    () => (activeMod ? evaluateReworkCompliance(activeMod, targetPackages) : null),
-    [activeMod, targetPackages],
+    () => (activeMod ? evaluateReworkCompliance(activeMod, targetPackages, { fromNetName: liveFromNet, toNetName: liveToNet }) : null),
+    [activeMod, targetPackages, liveFromNet, liveToNet],
   );
   const cutListSummary = useMemo(() => summarizeReworkCutList(mods), [mods]);
   const techSteps = useMemo(() => (activeMod ? generateTechnicianSteps(activeMod) : []), [activeMod]);
@@ -282,12 +290,6 @@ export function ReworkPanel({
   }, [activeMod, compliance, obstacles]);
   const wireStackAnalysis = useMemo(() => computeWireStackOffsets(mods), [mods]);
 
-  const pinNetById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of pins) if (p.netName) map.set(p.id.toLowerCase(), p.netName);
-    return map;
-  }, [pins]);
-
   const pinsForTarget = (target: string): readonly PinSummary[] => {
     if (!target) return [];
     const norm = target.toLowerCase();
@@ -298,8 +300,8 @@ export function ReworkPanel({
     return pins.filter((p) => p.componentId === owned.componentId).slice(0, 120);
   };
 
-  const fromNetName = activeMod?.fromTarget ? (pinNetById.get(activeMod.fromTarget.toLowerCase()) ?? null) : null;
-  const toNetName = activeMod?.toTarget ? (pinNetById.get(activeMod.toTarget.toLowerCase()) ?? null) : null;
+  const fromNetName = liveFromNet;
+  const toNetName = liveToNet;
   const netBridgeWarning = useMemo(
     () => (activeMod && activeMod.kind !== 'remove-component' ? checkNetBridgeWarning(fromNetName, toNetName, activeMod.cutTraceRequired) : null),
     [activeMod, fromNetName, toNetName],
@@ -349,8 +351,8 @@ export function ReworkPanel({
   const handleSelectPinForEnd = (which: 'from' | 'to', rawInput: string) => {
     const pinId = rawInput.trim();
     if (!pinId) {
-      if (which === 'from') updateActive({ fromTarget: '' });
-      else updateActive({ toTarget: '' });
+      if (which === 'from') updateActive({ fromTarget: '', fromTargetResolved: false, fromNetName: null });
+      else updateActive({ toTarget: '', toTargetResolved: false, toNetName: null });
       return;
     }
     const lower = pinId.toLowerCase();
@@ -370,14 +372,17 @@ export function ReworkPanel({
       which === 'from' && ownerRow?.side
         ? ownerRow.side.toUpperCase().includes('BOT') ? 'BOT' : 'TOP'
         : undefined;
+    const resolved = Boolean(pt);
     if (which === 'from') {
       updateActive({
         fromTarget: resolvedId,
+        fromTargetResolved: resolved,
+        fromNetName: matchedPin?.netName ?? null,
         ...(pt ? { fromPt: pt } : {}),
         ...(detectedSide ? { side: detectedSide } : {}),
       });
     } else {
-      updateActive({ toTarget: resolvedId, ...(pt ? { toPt: pt } : {}) });
+      updateActive({ toTarget: resolvedId, toTargetResolved: resolved, toNetName: matchedPin?.netName ?? null, ...(pt ? { toPt: pt } : {}) });
     }
   };
 
@@ -386,12 +391,16 @@ export function ReworkPanel({
     updateActive({
       fromTarget: activeMod.toTarget,
       fromPt: activeMod.toPt,
+      fromTargetResolved: activeMod.toTargetResolved,
+      fromNetName: activeMod.toNetName,
       fromDisplayLabel: activeMod.toDisplayLabel,
       fromExitDir: activeMod.toExitDir,
       fromTerminationMode: activeMod.toTerminationMode,
       fromHeatshrink: activeMod.toHeatshrink,
       toTarget: activeMod.fromTarget,
       toPt: activeMod.fromPt,
+      toTargetResolved: activeMod.fromTargetResolved,
+      toNetName: activeMod.fromNetName,
       toDisplayLabel: activeMod.fromDisplayLabel,
       toExitDir: activeMod.fromExitDir,
       toTerminationMode: activeMod.fromTerminationMode,
@@ -403,28 +412,60 @@ export function ReworkPanel({
   const handleGenerateBusMods = () => {
     const froms = busFromRaw.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
     const tos = busToRaw.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
-    const count = Math.min(froms.length, tos.length, 16);
-    if (count === 0) {
+    if (froms.length === 0 || tos.length === 0) {
       onToast?.('Enter matching From and To pin/pad lists separated by commas or newlines.');
       return;
     }
-    const created: ReworkMod[] = [];
-    for (let i = 0; i < count; i++) {
-      const m = createDefaultReworkMod(mods.length + i + 1, 'white-wire');
-      const fBox = geometryIndex?.getBox(froms[i]);
-      const tBox = geometryIndex?.getBox(tos[i]);
-      m.fromTarget = froms[i];
-      m.toTarget = tos[i];
-      m.fromPt = fBox ? { xMm: Number((fBox.center[0] * 1000).toFixed(2)), yMm: Number((-fBox.center[2] * 1000).toFixed(2)) } : { xMm: 0, yMm: i * 2 };
-      m.toPt = tBox ? { xMm: Number((tBox.center[0] * 1000).toFixed(2)), yMm: Number((-tBox.center[2] * 1000).toFixed(2)) } : { xMm: 20, yMm: i * 2 };
-      m.liftHeightMm = 1.8 + (i % 3) * 0.4; // slight stagger
-      created.push(m);
+    if (froms.length !== tos.length) {
+      onToast?.(`⛔ Bus wizard rejected: ${froms.length} From vs ${tos.length} To target(s) — lists must match exactly. Nothing generated.`);
+      return;
     }
+    if (froms.length > 16) {
+      onToast?.('⛔ Bus wizard rejected: maximum 16 pairs per batch. Nothing generated.');
+      return;
+    }
+    const resolveEnd = (raw: string) => {
+      const lower = raw.toLowerCase();
+      const pin = pins.find((p) => p.id.toLowerCase() === lower || `${p.refDes}.${p.number}`.toLowerCase() === lower);
+      const targetId = pin?.id ?? raw;
+      const box = geometryIndex?.getBox(targetId);
+      return {
+        targetId,
+        pt: box ? { xMm: Number((box.center[0] * 1000).toFixed(2)), yMm: Number((-box.center[2] * 1000).toFixed(2)) } : null,
+        netName: pin?.netName ?? null,
+      };
+    };
+    const pairs = froms.map((from, i) => {
+      const f = resolveEnd(from);
+      const t = resolveEnd(tos[i]);
+      return { fromTarget: f.targetId, toTarget: t.targetId, fromPt: f.pt, toPt: t.pt, fromNetName: f.netName, toNetName: t.netName };
+    });
+    const errors = validateBusReworkPairs(pairs);
+    if (errors.length > 0) {
+      onToast?.(`⛔ Bus wizard rejected — unresolved target(s): ${errors.join('; ')}. No wires generated and no coordinates invented; fix the target IDs and retry.`);
+      return;
+    }
+    const created: ReworkMod[] = pairs.map((pair, i) => {
+      const m = createDefaultReworkMod(mods.length + i + 1, 'white-wire');
+      m.fromTarget = pair.fromTarget;
+      m.toTarget = pair.toTarget;
+      m.fromPt = pair.fromPt!;
+      m.toPt = pair.toPt!;
+      m.fromTargetResolved = true;
+      m.toTargetResolved = true;
+      m.fromNetName = pair.fromNetName;
+      m.toNetName = pair.toNetName;
+      m.liftHeightMm = 1.8 + (i % 3) * 0.4;
+      return m;
+    });
     commitMods([...mods, ...created]);
     onSelectActiveMod(created[0].id);
     setBusFromRaw('');
     setBusToRaw('');
-    onToast?.(`Generated ${created.length} staggered bus rework wire(s).`);
+    const netWarnings = created
+      .map((m) => checkNetBridgeWarning(m.fromNetName, m.toNetName, m.cutTraceRequired))
+      .filter((w) => w && w.severity !== 'ok');
+    onToast?.(`Generated ${created.length} staggered bus rework wire(s).${netWarnings.length ? ` ⚠ ${netWarnings.length} net-bridge warning(s) — see compliance before releasing traveler.` : ''}`);
   };
 
   const handleAddComponent = () => {
@@ -709,6 +750,9 @@ export function ReworkPanel({
                               Step 1: Search a net/RefDes below, or right-click a pad in 3D.
                             </div>
                           )}
+                          {target && (which === 'from' ? activeMod.fromTargetResolved : activeMod.toTargetResolved) === false && (
+                            <div className="text-[9px] font-semibold text-rose-300">⛔ Unresolved target — not on this board. Coordinates unverified; traveler blocked.</div>
+                          )}
                           <div className="flex items-center justify-between gap-1">
                             <span className={`text-[10px] font-semibold ${which === 'from' ? 'text-amber-300' : 'text-cyan-300'}`}>
                               {label} {netName && <span className="font-mono font-normal text-slate-400">({netName})</span>}
@@ -716,9 +760,9 @@ export function ReworkPanel({
                             <div className="flex items-center gap-1">
                               {selectedTargetId && (
                                 <button type="button" onClick={() => {
-                                  const nextPt = selectedTargetPtMm ?? pt;
-                                  if (which === 'from') updateActive({ fromTarget: selectedTargetId, fromPt: nextPt });
-                                  else updateActive({ toTarget: selectedTargetId, toPt: nextPt });
+                                  const selPin = pins.find((p) => p.id.toLowerCase() === selectedTargetId.toLowerCase());
+                                  if (which === 'from') updateActive({ fromTarget: selectedTargetId, fromTargetResolved: Boolean(selectedTargetPtMm), fromNetName: selPin?.netName ?? null, ...(selectedTargetPtMm ? { fromPt: selectedTargetPtMm } : {}) });
+                                  else updateActive({ toTarget: selectedTargetId, toTargetResolved: Boolean(selectedTargetPtMm), toNetName: selPin?.netName ?? null, ...(selectedTargetPtMm ? { toPt: selectedTargetPtMm } : {}) });
                                 }} className="rounded border border-cyan-700/60 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] text-cyan-200">Use Sel</button>
                               )}
                               {target && onFocusElement && (

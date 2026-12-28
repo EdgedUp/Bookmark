@@ -9,6 +9,7 @@ import { prepareImportTransaction } from '../../utils/importTransaction';
 import {
   exportReworkCsv,
   exportReworkMarkdown,
+  reworkTravelerBlockers,
   validateReworkModsArray,
   type ReworkMod,
 } from './reworkData';
@@ -52,6 +53,9 @@ export function ReworkExportTab({
   const [capturing, setCapturing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
+  const travelerBlockers = reworkTravelerBlockers(mods);
+  const travelerBlocked = travelerBlockers.length > 0;
+  const blockedToast = () => onToast?.(`⛔ Traveler blocked — unresolved target(s): ${travelerBlockers.join('; ')}. Resolve on the board first.`);
   const fullMarkdown = exportReworkMarkdownWithSteps(
     boardName,
     mods,
@@ -167,6 +171,7 @@ export function ReworkExportTab({
   };
 
   const handleGenerateCompleteTraveler = async () => {
+    if (travelerBlocked) { blockedToast(); return; }
     if (capturing) return;
     let exportShots = snapshots;
     if (onAutoCaptureAllMods && mods.length > 0) {
@@ -210,12 +215,17 @@ export function ReworkExportTab({
         </span>
       </div>
 
+      {travelerBlocked && (
+        <div className="rounded border border-rose-700/70 bg-rose-950/50 px-2 py-1.5 text-[10px] font-semibold text-rose-200">
+          ⛔ Traveler blocked — unresolved target(s): {travelerBlockers.join('; ')}. Coordinates are unverified; resolve every target on the board before exporting instructions.
+        </div>
+      )}
       {/* Primary One-Click Complete Traveler Action */}
       <button
         type="button"
         data-testid="rework-generate-complete-btn"
         onClick={() => void handleGenerateCompleteTraveler()}
-        disabled={capturing || mods.length === 0}
+        disabled={capturing || mods.length === 0 || travelerBlocked}
         className="flex w-full items-center justify-center gap-1.5 rounded border border-cyan-500/80 bg-cyan-950/80 px-3 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-900/80 disabled:opacity-40"
       >
         <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
@@ -294,7 +304,7 @@ export function ReworkExportTab({
       <div className="flex flex-wrap gap-1.5">
         <button
           type="button"
-          data-testid="rework-export-html-btn"
+          data-testid="rework-export-html-btn" disabled={travelerBlocked}
           className={`${btnCls} border-cyan-600/70 bg-cyan-950/70 text-cyan-200 hover:bg-cyan-900/70`}
           onClick={() => {
             downloadTextFile(
@@ -309,7 +319,7 @@ export function ReworkExportTab({
         </button>
         <button
           type="button"
-          data-testid="rework-copy-eco-btn"
+          data-testid="rework-copy-eco-btn" disabled={travelerBlocked}
           className={btnCls}
           onClick={async () => {
             onToast?.(copyResultToast(await copyToClipboard(exportReworkEcoSummary(boardName, mods)), 'ECO summary copied to clipboard'));
@@ -320,7 +330,7 @@ export function ReworkExportTab({
         <button
           type="button"
           className={btnCls}
-          onClick={async () => {
+          disabled={travelerBlocked} onClick={async () => {
             onToast?.(copyResultToast(await copyToClipboard(fullMarkdown), 'Rework traveler + steps copied to clipboard'));
           }}
         >
@@ -329,6 +339,7 @@ export function ReworkExportTab({
         <button
           type="button"
           className={btnCls}
+          disabled={travelerBlocked}
           onClick={() => {
             downloadTextFile(
               fullMarkdown,
@@ -343,6 +354,7 @@ export function ReworkExportTab({
         <button
           type="button"
           className={btnCls}
+          disabled={travelerBlocked}
           onClick={() => {
             downloadTextFile(
               exportReworkCsv(mods),
