@@ -9,9 +9,12 @@ import {
   computeIgnoredRanges,
   decodeXmlEntities as decode,
   forEachXmlTag,
+  forEachXmlToken,
   isOffsetIgnored,
+  isXmlTokenStream,
   parseXmlAttrs,
   parseXmlAttrsMap as attrs,
+  type XmlTokenStream,
 } from './ipcXmlScanner';
 import {
   REPAIR_TRANSFORMS,
@@ -127,12 +130,63 @@ const VENDOR_GUIDANCE: Record<VendorId, string[]> = {
   ],
 };
 
+/** Software-string source tags in legacy collect() order. The old code ran
+ * one full-document regex per tag type, so evidence was grouped by tag type
+ * (all HistoryRecord first, then History, CadHeader, CreatedBy) regardless
+ * of document order; the token walk buckets per tag type and replays in
+ * this order to preserve evidence strings/order/cap exactly. */
+const VENDOR_SOURCE_TAGS: Array<{ localName: string; source: string }> = [
+  { localName: 'historyrecord', source: 'HistoryRecord' },
+  { localName: 'history', source: 'History' },
+  { localName: 'cadheader', source: 'CadHeader' },
+  { localName: 'createdby', source: 'CreatedBy' },
+];
+const VENDOR_SOURCE_INDEX: Record<string, number> = Object.fromEntries(
+  VENDOR_SOURCE_TAGS.map((t, i) => [t.localName, i]),
+);
+const VENDOR_SOFTWARE_KEYS = ['software', 'vendor', 'name', 'createdBy', 'tool'] as const;
+
 /**
  * Identify the exporting CAD tool from HistoryRecord/CadHeader software
  * strings, falling back to layer-naming heuristics (KiCad F.Cu/B.Cu,
  * Altium "Top Layer"/"Keep-Out Layer").
+ *
+ * Step 7c dispatch: a raw string keeps the legacy regex + forEachXmlTag
+ * implementation exactly and is never tokenized — tokenizing a large
+ * document standalone costs an order of magnitude more than the legacy
+ * scans, so that path was a straight regression. Only a caller-supplied
+ * prebuilt {@link XmlTokenStream} (tokenization already paid for and
+ * shared with other parsers) takes the bucketed token walk. Evidence
+ * strings, grouping order, the softwareStrings cap (checked per tag, so
+ * one tag's keys may push past 8), confidence, and guidance are identical
+ * on both paths for normal documents. Stream-only behavior deltas, all
+ * improvements: fake source tags inside comments/CDATA/PIs do not match
+ * (the header-comment check is unchanged on both paths),
+ * namespace-prefixed source tags match via localName, and `>` inside a
+ * quoted attribute value does not truncate the tag. The string path
+ * retains the legacy behavior for those cases. Attribute keys stay
+ * exact-case (`software`, not `SOFTWARE`) on both paths.
+ *
+ * A supplied stream must be bound to the raw document being profiled;
+ * the board pipeline's stream is bound to the rewritten effective XML,
+ * so analyzeIpc2581Conformance passes the raw string (legacy path) until
+ * a later step migrates its main scan to a raw-bound shared stream, at
+ * which point it can pass that stream here instead.
  */
-export function detectVendorProfile(xml: string): VendorProfile {
+export function detectVendorProfile(input: string | XmlTokenStream): VendorProfile {
+  return isXmlTokenStream(input)
+    ? detectVendorProfileFromStream(input)
+    : detectVendorProfileLegacy(input);
+}
+
+/**
+ * Pre-7c implementation, verbatim: four full-document regex collect()
+ * scans in tag-type order, then a forEachXmlTag layer-naming scan only
+ * when no software string matched. This is the fast path for string
+ * input; do not tokenize here without re-timing it standalone on a
+ * large document.
+ */
+function detectVendorProfileLegacy(xml: string): VendorProfile {
   const evidence: string[] = [];
   const softwareStrings: string[] = [];
   const collect = (re: RegExp, source: string) => {
@@ -169,6 +223,80 @@ export function detectVendorProfile(xml: string): VendorProfile {
       if (a.name) layerNames.push(a.name);
     }
   });
+  const has = (re: RegExp) => layerNames.some((n) => re.test(n));
+  if (has(/^F\.Cu$/) && has(/^B\.Cu$/)) {
+    return { vendor: 'kicad', label: 'KiCad', confidence: 0.75, evidence: [...evidence, 'Layer naming F.Cu/B.Cu'], guidance: VENDOR_GUIDANCE.kicad };
+  }
+  if (has(/^Top Layer$/i) && has(/^Bottom Layer$/i)) {
+    return { vendor: 'altium', label: 'Altium Designer', confidence: 0.7, evidence: [...evidence, 'Layer naming "Top Layer"/"Bottom Layer"'], guidance: VENDOR_GUIDANCE.altium };
+  }
+  return { vendor: 'generic', label: 'Unknown / generic exporter', confidence: 0.4, evidence, guidance: VENDOR_GUIDANCE.generic };
+}
+
+/**
+ * Bucketed token walk over a caller-supplied shared stream: one pass
+ * collecting software strings per source-tag bucket (replayed in legacy
+ * collect() order) plus layer names for the fallback heuristics.
+ */
+function detectVendorProfileFromStream(stream: XmlTokenStream): VendorProfile {
+  const xml = stream.xml;
+  // Per-source buckets of per-tag groups. A bucket stops growing once its
+  // own cumulative count reaches the cap: replay consumes buckets in
+  // order and stops at the cap, so later groups in that bucket could
+  // never be reached whatever the other buckets contain.
+  const buckets: Array<Array<Array<{ value: string; evidence: string }>>> =
+    VENDOR_SOURCE_TAGS.map(() => []);
+  const bucketCounts = VENDOR_SOURCE_TAGS.map(() => 0);
+  const layerNames: string[] = [];
+  forEachXmlToken(stream, (tok) => {
+    if (tok.isClose) return;
+    // Length pre-filter: layer=5, history=7, cadheader/createdby=9,
+    // historyrecord=13; avoids a toLowerCase allocation per token.
+    const len = tok.localName.length;
+    if (len !== 5 && len !== 7 && len !== 9 && len !== 13) return;
+    const lower = tok.localName.toLowerCase();
+    if (lower === 'layer') {
+      const a = parseXmlAttrs(tok.rawAttrs);
+      if (a.name) layerNames.push(a.name);
+      return;
+    }
+    const bucketIdx = VENDOR_SOURCE_INDEX[lower];
+    if (bucketIdx === undefined || bucketCounts[bucketIdx] >= 8) return;
+    const a = attrs(tok.rawAttrs);
+    const group: Array<{ value: string; evidence: string }> = [];
+    for (const key of VENDOR_SOFTWARE_KEYS) {
+      const v = a.get(key);
+      if (v && /[a-z]/i.test(v)) {
+        group.push({ value: v, evidence: `${VENDOR_SOURCE_TAGS[bucketIdx].source} ${key}="${decode(v)}"` });
+      }
+    }
+    if (group.length) {
+      buckets[bucketIdx].push(group);
+      bucketCounts[bucketIdx] += group.length;
+    }
+  });
+  const evidence: string[] = [];
+  const softwareStrings: string[] = [];
+  replay: for (const bucket of buckets) {
+    for (const group of bucket) {
+      if (softwareStrings.length >= 8) break replay;
+      for (const entry of group) {
+        softwareStrings.push(entry.value);
+        evidence.push(entry.evidence);
+      }
+    }
+  }
+  const head = xml.slice(0, 16384);
+  const comment = /<!--([\s\S]*?)-->/.exec(head)?.[1];
+  if (comment && /kicad|altium|cadence|allegro|mentor|xpedition/i.test(comment)) {
+    softwareStrings.push(comment.trim().slice(0, 120));
+    evidence.push('XML header comment names the exporter');
+  }
+  for (const { vendor, label, pattern } of VENDOR_PATTERNS) {
+    if (softwareStrings.some((s) => pattern.test(s))) {
+      return { vendor, label, confidence: 0.95, evidence, guidance: VENDOR_GUIDANCE[vendor] };
+    }
+  }
   const has = (re: RegExp) => layerNames.some((n) => re.test(n));
   if (has(/^F\.Cu$/) && has(/^B\.Cu$/)) {
     return { vendor: 'kicad', label: 'KiCad', confidence: 0.75, evidence: [...evidence, 'Layer naming F.Cu/B.Cu'], guidance: VENDOR_GUIDANCE.kicad };

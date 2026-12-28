@@ -434,8 +434,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (864 lines)
-- L135:detectVendorProfile, L223:analyzeIpc2581Conformance, L857:applyConformanceRepairs
+### pcb-3d-studio/src/core/conformance.ts (992 lines)
+- L176:detectVendorProfile, L351:analyzeIpc2581Conformance, L985:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
@@ -460,10 +460,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
-### pcb-3d-studio/src/core/ipcXmlScanner.ts (428 lines)
+### pcb-3d-studio/src/core/ipcXmlScanner.ts (430 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L123:isOffsetIgnored, L141:findTagEnd, L161:scanXmlAttrs
-- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L343:createXmlTokenStream, L352:isXmlTokenStream, L364:tokenStreamTagBlocks
-- L402:forEachXmlToken, L416:findFirstTag
+- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L345:createXmlTokenStream, L354:isXmlTokenStream, L366:tokenStreamTagBlocks
+- L404:forEachXmlToken, L418:findFirstTag
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -1040,34 +1040,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
-### pcb-3d-studio/src/__tests__/conformance.test.ts (360 lines, 27 cases)
-- L67: IPC-2581 conformance center
-- L68: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
-- L81: applies only selected repair transforms and preserves original
-- L91: exports redacted audit JSON/Markdown
-- L101: vendor/profile detection
-- L102: detects KiCad/Altium/Cadence/Mentor from software strings
-- L114: falls back to layer-naming heuristics, then generic
-- L125: deep conformance checks
-- L126: flags duplicate RefDes/package names and missing packageRef/refDes
-- L142: flags BOM vs placement mismatch and quantity disagreement
-- L155: resolves layer/net/pin references and flags the broken ones
-- L170: flags non-finite/negative dimensions and sequence gaps/dupes
-- L184: checks function-mode completeness with the real FunctionMode element
-- L198: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
-- L208: checks XML declaration/encoding and minified lines
-- L220: flags missing/nonpositive overall thickness
-- L226: repair planning, presets, filters
-- L227: orders transforms canonically and detects dependency conflicts
-- L238: presets: safe excludes review-safety stackup, all includes it, none is empty
-- L254: filters by severity, category, query, and repairable
-- L269: repair preview: diff, idempotence, hashes, audit, filenames
-- L270: reports before/after diff counts and resolved codes
-- L283: safe repairs are idempotent: re-applying the selection is a no-op
-- L295: detects and warns when a repair is not idempotent
-- L308: hashes raw vs repaired and audits selected/unselected
-- L335: builds dated, sanitized export filenames
-- L343: prepared inputs produce identical diagnostics without duplicate scans
+### pcb-3d-studio/src/__tests__/conformance.test.ts (579 lines, 41 cases)
+- L70: IPC-2581 conformance center
+- L71: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
+- L84: applies only selected repair transforms and preserves original
+- L94: exports redacted audit JSON/Markdown
+- L104: vendor/profile detection
+- L105: detects KiCad/Altium/Cadence/Mentor from software strings
+- L117: falls back to layer-naming heuristics, then generic
+- L128: deep conformance checks
+- L129: flags duplicate RefDes/package names and missing packageRef/refDes
+- L145: flags BOM vs placement mismatch and quantity disagreement
+- L158: resolves layer/net/pin references and flags the broken ones
+- L173: flags non-finite/negative dimensions and sequence gaps/dupes
+- L187: checks function-mode completeness with the real FunctionMode element
+- L201: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
+- L211: checks XML declaration/encoding and minified lines
+- L223: flags missing/nonpositive overall thickness
+- L229: repair planning, presets, filters
+- L230: orders transforms canonically and detects dependency conflicts
+- L241: presets: safe excludes review-safety stackup, all includes it, none is empty
+- L257: filters by severity, category, query, and repairable
+- L272: repair preview: diff, idempotence, hashes, audit, filenames
+- L273: reports before/after diff counts and resolved codes
+- L286: safe repairs are idempotent: re-applying the selection is a no-op
+- L298: detects and warns when a repair is not idempotent
+- L311: hashes raw vs repaired and audits selected/unselected
+- L338: builds dated, sanitized export filenames
+- L346: prepared inputs produce identical diagnostics without duplicate scans
+- L364: detectVendorProfile token-stream migration (step 7c)
+- L380: groups evidence by tag type (legacy collect order), not document order
+- L399: History and HistoryRecord are distinct sources; keys keep legacy order
+- L413: cap of 8 is checked per tag: later buckets are cut off once reached
+- L422: one tag may push past the cap (all its keys are collected)
+- L429: delta (stream only): fake source tags in comments/CDATA/PIs do not match
+- L457: header-comment detection is unchanged
+- L464: delta (stream only): namespace-prefixed source tags match via localName
+- (+6 more)
 ### pcb-3d-studio/src/__tests__/connectivity.test.ts (1381 lines, 87 cases)
 - L89: classification
 - L90: classifies rails, clock, reset, control, test, NC with evidence

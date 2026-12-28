@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeIpc2581Conformance,
@@ -12,6 +14,7 @@ import {
   serializeConformanceAudit,
 } from '../core/conformance';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import {
   sanitizeIpc2581Stackup,
   summarizeStackupSanitization,
@@ -356,4 +359,220 @@ describe('repair preview: diff, idempotence, hashes, audit, filenames', () => {
     expect(strip(reused)).toEqual(strip(direct));
     expect(reused.findings.map((f) => f.code)).toContain('pinref-casing');
   });
+});
+
+describe('detectVendorProfile token-stream migration (step 7c)', () => {
+  // Dispatch: string input runs the legacy regex + forEachXmlTag path
+  // verbatim (never tokenizes — standalone tokenization regressed large
+  // documents ~10x); only a caller-supplied stream takes the bucketed
+  // token walk. Normal fixtures/corpus are asserted string-vs-stream
+  // deep-equal against the pre-7c snapshots. The intentional deltas
+  // (comment/CDATA/PI fakes, namespaces, quoted `>`) apply to the stream
+  // path only and are pinned as such, with the legacy string behavior
+  // asserted separately in the same tests.
+  const both = (xml: string) => {
+    const fromString = detectVendorProfile(xml);
+    expect(detectVendorProfile(createXmlTokenStream(xml))).toEqual(fromString);
+    return fromString;
+  };
+  const fromStream = (xml: string) => detectVendorProfile(createXmlTokenStream(xml));
+
+  it('groups evidence by tag type (legacy collect order), not document order', () => {
+    const profile = both(
+      '<IPC-2581>' +
+      '<CreatedBy name="Some Person"/>' +
+      '<CadHeader units="MM" vendor="Acme CAD"/>' +
+      '<History software="Beta Tool"/>' +
+      '<HistoryRecord software="KiCad EDA"/>' +
+      '</IPC-2581>',
+    );
+    expect(profile.vendor).toBe('kicad');
+    expect(profile.confidence).toBe(0.95);
+    expect(profile.evidence).toEqual([
+      'HistoryRecord software="KiCad EDA"',
+      'History software="Beta Tool"',
+      'CadHeader vendor="Acme CAD"',
+      'CreatedBy name="Some Person"',
+    ]);
+  });
+
+  it('History and HistoryRecord are distinct sources; keys keep legacy order', () => {
+    const profile = both(
+      '<IPC-2581><HistoryRecord tool="T1" name="N1" software="Altium Designer"/>' +
+      '<History software="Other"/></IPC-2581>',
+    );
+    expect(profile.vendor).toBe('altium');
+    expect(profile.evidence).toEqual([
+      'HistoryRecord software="Altium Designer"',
+      'HistoryRecord name="N1"',
+      'HistoryRecord tool="T1"',
+      'History software="Other"',
+    ]);
+  });
+
+  it('cap of 8 is checked per tag: later buckets are cut off once reached', () => {
+    const records = Array.from({ length: 10 }, (_, i) => `<HistoryRecord software="Tool${i} Suite"/>`).join('');
+    const profile = both(`<IPC-2581>${records}<CadHeader vendor="KiCad"/></IPC-2581>`);
+    // CadHeader KiCad string is never collected, so no vendor match.
+    expect(profile.vendor).toBe('generic');
+    expect(profile.evidence).toHaveLength(8);
+    expect(profile.evidence[7]).toBe('HistoryRecord software="Tool7 Suite"');
+  });
+
+  it('one tag may push past the cap (all its keys are collected)', () => {
+    const tag = '<HistoryRecord software="Alpha" vendor="Beta" name="Gamma"/>';
+    const profile = both(`<IPC-2581>${tag.repeat(3)}<CadHeader vendor="KiCad"/></IPC-2581>`);
+    expect(profile.vendor).toBe('generic');
+    expect(profile.evidence).toHaveLength(9);
+  });
+
+  it('delta (stream only): fake source tags in comments/CDATA/PIs do not match', () => {
+    const xml =
+      '<?xml version="1.0"?><!-- benign -->' +
+      '<!-- <HistoryRecord software="KiCad EDA"/> -->' +
+      '<![CDATA[<HistoryRecord software="Altium Designer"/>]]>' +
+      '<?pi <CadHeader vendor="Cadence"/>?>' +
+      '<IPC-2581><Layer name="L1"/></IPC-2581>';
+    const profile = fromStream(xml);
+    expect(profile.vendor).toBe('generic');
+    expect(profile.evidence).toEqual([]);
+    // Legacy string path: the regex scans still see the fake tags, grouped
+    // by tag type (HistoryRecord before CadHeader).
+    const legacy = detectVendorProfile(xml);
+    expect(legacy.vendor).toBe('kicad');
+    expect(legacy.confidence).toBe(0.95);
+    expect(legacy.evidence).toEqual([
+      'HistoryRecord software="KiCad EDA"',
+      'HistoryRecord software="Altium Designer"',
+      'CadHeader vendor="Cadence"',
+    ]);
+    // Fake layers in a comment trigger the layer fallback on neither path
+    // (the legacy layer scan was already forEachXmlTag-based).
+    const layers = both(
+      '<!-- benign --><!-- <Layer name="F.Cu"/><Layer name="B.Cu"/> --><IPC-2581/>',
+    );
+    expect(layers.vendor).toBe('generic');
+  });
+
+  it('header-comment detection is unchanged', () => {
+    const profile = both('<!-- Exported by KiCad 8.0 --><IPC-2581><Layer name="L1"/></IPC-2581>');
+    expect(profile.vendor).toBe('kicad');
+    expect(profile.confidence).toBe(0.95);
+    expect(profile.evidence).toEqual(['XML header comment names the exporter']);
+  });
+
+  it('delta (stream only): namespace-prefixed source tags match via localName', () => {
+    const xml = '<ipc:IPC-2581><ipc:HistoryRecord software="KiCad EDA"/></ipc:IPC-2581>';
+    const profile = fromStream(xml);
+    expect(profile.vendor).toBe('kicad');
+    expect(profile.evidence).toEqual(['HistoryRecord software="KiCad EDA"']);
+    // Legacy string path: the regex requires the bare tag name.
+    const legacy = detectVendorProfile(xml);
+    expect(legacy.vendor).toBe('generic');
+    expect(legacy.confidence).toBe(0.4);
+    expect(legacy.evidence).toEqual([]);
+    // Namespaced layers match on both paths (legacy layer scan already
+    // used forEachXmlTag localName).
+    const layers = both('<ipc:IPC-2581><ipc:Layer name="F.Cu"/><ipc:Layer name="B.Cu"/></ipc:IPC-2581>');
+    expect(layers.vendor).toBe('kicad');
+    expect(layers.confidence).toBe(0.75);
+    expect(layers.evidence).toEqual(['Layer naming F.Cu/B.Cu']);
+  });
+
+  it('delta (stream only): `>` inside quoted attribute values does not truncate the tag', () => {
+    const before = '<IPC-2581><HistoryRecord note="a > b" software="KiCad EDA"/></IPC-2581>';
+    const profile = fromStream(before);
+    expect(profile.vendor).toBe('kicad');
+    expect(profile.evidence).toEqual(['HistoryRecord software="KiCad EDA"']);
+    const inValueXml = '<IPC-2581><HistoryRecord software="Altium > Designer"/></IPC-2581>';
+    const inValue = fromStream(inValueXml);
+    expect(inValue.vendor).toBe('altium');
+    expect(inValue.evidence).toEqual(['HistoryRecord software="Altium > Designer"']);
+    // Legacy string path: the regex capture stops at the quoted `>`, so
+    // neither software attribute is ever read.
+    for (const xml of [before, inValueXml]) {
+      const legacy = detectVendorProfile(xml);
+      expect(legacy.vendor).toBe('generic');
+      expect(legacy.confidence).toBe(0.4);
+      expect(legacy.evidence).toEqual([]);
+    }
+  });
+
+  it('tag names are case-insensitive, attribute keys stay exact-case', () => {
+    expect(both('<IPC-2581><historyrecord software="KiCad EDA"/></IPC-2581>').evidence)
+      .toEqual(['HistoryRecord software="KiCad EDA"']);
+    expect(both('<IPC-2581><CadHEADER vendor="Altium"/></IPC-2581>').vendor).toBe('altium');
+    // Legacy behavior: SOFTWARE= was never read, and still is not.
+    const upper = both('<IPC-2581><HISTORYRECORD SOFTWARE="KiCad EDA"/></IPC-2581>');
+    expect(upper.vendor).toBe('generic');
+    expect(upper.evidence).toEqual([]);
+  });
+
+  it('layer fallback: KiCad/Altium/generic with exact evidence and confidence', () => {
+    const kicad = both('<IPC-2581><Layer name="F.Cu"/><Layer name="B.Cu"/></IPC-2581>');
+    expect(kicad).toMatchObject({ vendor: 'kicad', confidence: 0.75, evidence: ['Layer naming F.Cu/B.Cu'] });
+    const altium = both('<IPC-2581><Layer name="Top Layer"/><Layer name="Bottom Layer"/></IPC-2581>');
+    expect(altium).toMatchObject({
+      vendor: 'altium', confidence: 0.7, evidence: ['Layer naming "Top Layer"/"Bottom Layer"'],
+    });
+    const generic = both('<IPC-2581><Layer name="TOP"/><Layer name="BOTTOM"/></IPC-2581>');
+    expect(generic).toMatchObject({ vendor: 'generic', confidence: 0.4, evidence: [] });
+    // Software strings that match nothing still precede fallback evidence.
+    const mixed = both(
+      '<IPC-2581><HistoryRecord software="Acme CAD"/><Layer name="F.Cu"/><Layer name="B.Cu"/></IPC-2581>',
+    );
+    expect(mixed.vendor).toBe('kicad');
+    expect(mixed.evidence).toEqual(['HistoryRecord software="Acme CAD"', 'Layer naming F.Cu/B.Cu']);
+  });
+
+  it('entity handling in evidence matches the legacy double-decode', () => {
+    const profile = both('<IPC-2581><HistoryRecord software="KiCad &amp;amp; EDA"/></IPC-2581>');
+    expect(profile.vendor).toBe('kicad');
+    expect(profile.evidence).toEqual(['HistoryRecord software="KiCad & EDA"']);
+  });
+
+  it('bundled corpus: string and stream agree, matching pre-7c snapshots', () => {
+    const samplesDir = path.resolve(__dirname, '../../public/samples');
+    const cases = [
+      {
+        file: 'hand-written/minimal-2layer/minimal-2layer.xml',
+        vendor: 'generic', label: 'Unknown / generic exporter', confidence: 0.4, evidence: [],
+      },
+      {
+        file: 'altium-ldo-pcb/LDO-PCB.cvg',
+        vendor: 'altium', label: 'Altium Designer', confidence: 0.7,
+        evidence: ['Layer naming "Top Layer"/"Bottom Layer"'],
+      },
+      {
+        file: 'kicad-blind-buried-vias/blind-buried-vias.xml',
+        vendor: 'kicad', label: 'KiCad', confidence: 0.95,
+        evidence: ['HistoryRecord software="KiCad EDA"'],
+      },
+      {
+        file: 'kicad-miao/miao.xml',
+        vendor: 'kicad', label: 'KiCad', confidence: 0.95,
+        evidence: ['HistoryRecord software="KiCad EDA"'],
+      },
+    ] as const;
+    for (const c of cases) {
+      const xml = fs.readFileSync(path.join(samplesDir, c.file), 'utf8');
+      const profile = both(xml);
+      expect(profile.vendor, c.file).toBe(c.vendor);
+      expect(profile.label, c.file).toBe(c.label);
+      expect(profile.confidence, c.file).toBe(c.confidence);
+      expect(profile.evidence, c.file).toEqual([...c.evidence]);
+    }
+  }, 60_000);
+
+  it('testcase10-RevC-Full.xml: identical profile via string and stream, matching pre-7c snapshot', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    const profile = both(xml);
+    expect(profile.vendor).toBe('cadence');
+    expect(profile.label).toBe('Cadence (Allegro/OrCAD)');
+    expect(profile.confidence).toBe(0.95);
+    expect(profile.evidence).toEqual(['HistoryRecord software="allegro_17.4S019(7/14/2021)"']);
+  }, 60_000);
 });

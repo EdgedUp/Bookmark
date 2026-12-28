@@ -328,7 +328,9 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
  *
  * The stream retains the source string plus one token object per tag, so
  * drop it once the parse pipeline that shares it has finished.
- * Migrated so far: `ipcStackupParser`, `ipcGeometryParser` (step 7b).
+ * Migrated so far: `ipcStackupParser`, `ipcGeometryParser` (step 7b),
+ * conformance vendor-profile detection when supplied a stream (step 7c;
+ * its string input keeps the legacy regex fast path and never tokenizes).
  * Other parsers still scan the raw string and migrate one at a time
  * behind equivalence tests.
  */
