@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import type { CopperIslandOverlayData } from './plugins/connectivity/connectivity';
+import type { CopperPathOverlayData } from './plugins/signals/CopperPathOverlay';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
@@ -186,6 +187,9 @@ const ConnectivityPanel = lazy(() =>
 );
 const CopperIslandOverlay = lazy(() =>
   import('./plugins/connectivity/CopperIslandOverlay').then((m) => ({ default: m.CopperIslandOverlay })),
+);
+const CopperPathOverlay = lazy(() =>
+  import('./plugins/signals/CopperPathOverlay').then((m) => ({ default: m.CopperPathOverlay })),
 );
 const ReviewTabView = lazy(() => import('./plugins/review/ReviewTabView'));
 const ReworkPanel = lazy(() =>
@@ -371,6 +375,10 @@ export default function App() {
   const [copperIslandOverlay, setCopperIslandOverlay] = useState<{
     netId: string; netName: string; data: CopperIslandOverlayData;
   } | null>(null);
+  const [copperPathOverlay, setCopperPathOverlay] = useState<CopperPathOverlayData | null>(null);
+  const handleCopperPathOverlayChange = useCallback((data: CopperPathOverlayData | null) => {
+    setCopperPathOverlay((prev) => (prev === data ? prev : data));
+  }, []);
   const handleCopperIslandOverlayChange = useCallback((
     payload: { netId: string; netName: string; data: CopperIslandOverlayData } | null,
   ) => {
@@ -418,6 +426,7 @@ export default function App() {
   // also turns its toggle off; this covers panel-unmounted board loads).
   useEffect(() => {
     setCopperIslandOverlay(null);
+    setCopperPathOverlay(null);
   }, [state.boardSha256, state.session.id]);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
@@ -2746,6 +2755,29 @@ export default function App() {
             </Suspense>
           )}
 
+          {copperPathOverlay && (
+            <Suspense fallback={null}>
+              <CopperPathOverlay
+                key={state.session.id}
+                visible={hasBoard}
+                data={copperPathOverlay}
+                boardThicknessMm={state.boardThicknessMm}
+                conductorLayers={state.ipcGeometry?.conductorLayers ?? []}
+                layerSides={state.ipcGeometry?.layerSides ?? {}}
+                viewerLayers={state.layers}
+                boardBounds={
+                  viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
+                }
+                getCameraPose={() => {
+                  const v = viewerRef.current;
+                  if (!v?.loaded) return null;
+                  const pose = v.getCameraState();
+                  return pose ? { position: pose.position, target: pose.target } : null;
+                }}
+              />
+            </Suspense>
+          )}
+
           <BoardMiniMapHud
             visible={hasBoard}
             boardBounds={
@@ -2915,6 +2947,7 @@ export default function App() {
                       showToast(`Drafted Review finding for ${c.netName} crossing.`);
                     }}
                     onToast={showToast}
+                    onCopperPathOverlayChange={handleCopperPathOverlayChange}
                   />
                 )}
 

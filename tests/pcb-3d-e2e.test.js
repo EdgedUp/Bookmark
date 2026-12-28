@@ -386,6 +386,72 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       }
     }
 
+    // 16d. (Milestone 4) Copper-path 3D hop overlay on LDO: pin path
+    // on by default with layer legend + colored canvas pixels, hop-row
+    // hover highlights, toggle off disposes; diff P/N overlay when a
+    // pair is present. Then miao sample pin overlay, back to LDO.
+    if (!pinCard.empty) {
+      await waitFor(`Boolean(document.querySelector('[data-testid="copper-path-overlay"]'))`, 10000);
+      const pathOverlay = await evalJs(`(() => {
+        const el = document.querySelector('[data-testid="copper-path-overlay"]');
+        return {
+          legs: el.getAttribute('data-legs'),
+          hops: Number(el.getAttribute('data-rendered-hops')),
+          checked: document.querySelector('[data-testid="signal-pin-overlay"]').checked,
+          legend: document.querySelector('[data-testid="signal-pin-overlay-legend"]')?.textContent || '',
+        };
+      })()`);
+      assert.equal(pathOverlay.legs, 'pin');
+      assert.ok(pathOverlay.hops >= 1, `expected rendered hops, got ${pathOverlay.hops}`);
+      assert.equal(pathOverlay.checked, true);
+      assert.match(pathOverlay.legend, /hover a hop/);
+      await evalJs(`(() => {
+        const v = document.querySelector('board-viewer');
+        const b = v.getBoardBounds();
+        const cx = (b.min[0] + b.max[0]) / 2;
+        const cz = (b.min[2] + b.max[2]) / 2;
+        const span = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
+        v.setCameraState({ target: [cx, 0, cz], position: [cx, span * 1.4, cz + span * 0.7] }, true);
+      })()`);
+      await waitFor(`(() => {
+        const canvas = document.querySelector('[data-testid="copper-path-canvas"]');
+        if (!canvas || canvas.width === 0) return false;
+        const probe = document.createElement('canvas');
+        probe.width = canvas.width; probe.height = canvas.height;
+        const ctx = probe.getContext('2d');
+        ctx.drawImage(canvas, 0, 0);
+        const px = ctx.getImageData(0, 0, probe.width, probe.height).data;
+        let colored = 0;
+        for (let i = 0; i < px.length; i += 16) {
+          if (px[i + 3] > 40 && Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 60) colored += 1;
+        }
+        return colored > 10;
+      })()`, 10000);
+      // Hop hover -> overlay data-hovered pin:0, leave clears.
+      await evalJs(`(() => {
+        const details = document.querySelector('[data-testid="signal-pin-hops"]')?.closest('details');
+        if (details) details.open = true;
+        const row = document.querySelector('[data-testid="signal-pin-hop"]');
+        row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      })()`);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') === 'pin:0'`, 5000);
+      await evalJs(`document.querySelector('[data-testid="signal-pin-hop"]').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') === ''`, 5000);
+      // Diff P/N overlay if a pair toggle exists.
+      const hasDiffToggle = await evalJs(`Boolean(document.querySelector('[data-testid="signal-diff-0-overlay"]'))`);
+      if (hasDiffToggle) {
+        await evalJs(`document.querySelector('[data-testid="signal-diff-0-overlay"]').click()`);
+        await waitFor(`['P,N','P','N'].includes(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-legs'))`, 10000);
+        await evalJs(`document.querySelector('[data-testid="signal-diff-0-overlay"]').click()`);
+        await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-legs') === 'pin'`, 10000);
+      }
+      // Toggle off disposes, back on restores.
+      await evalJs(`document.querySelector('[data-testid="signal-pin-overlay"]').click()`);
+      await waitFor(`!document.querySelector('[data-testid="copper-path-overlay"]')`, 5000);
+      await evalJs(`document.querySelector('[data-testid="signal-pin-overlay"]').click()`);
+      await waitFor(`Boolean(document.querySelector('[data-testid="copper-path-overlay"]'))`, 5000);
+    }
+
     // 17. (#7) Assembly & Soldering Guide mode persists progress in localStorage
     await openTab('assembly');
     await waitFor(`Boolean(document.getElementById('assemblyGuidePanel'))`, 10000);
@@ -941,6 +1007,19 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.getElementById('finishPanelBtn').click()`);
     await waitFor(`Boolean(document.getElementById('appearancePanel')) && !document.getElementById('sectionPanel')`, 5000);
     await evalJs(`document.getElementById('finishPanelBtn').click()`);
+
+    // Milestone 4 miao pin overlay (last: board switch is terminal here).
+      // Miao sample: pin overlay renders there too, then restore LDO.
+      await evalJs(`(() => {
+        const sel = document.getElementById('sampleBoardSelect');
+        sel.value = 'miao';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(`(document.querySelector('#pcbToast')?.textContent || '').toLowerCase().includes('miao')`, 45000);
+      await openTab('signals');
+      await waitFor(`Boolean(document.querySelector('[data-testid="signal-pin-result"]')) && Boolean(document.querySelector('[data-testid="copper-path-overlay"]'))`, 30000);
+      const miaoHops = await evalJs(`Number(document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-rendered-hops'))`);
+      assert.ok(miaoHops >= 1, `expected miao overlay hops, got ${miaoHops}`);
 
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {

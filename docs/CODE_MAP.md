@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3618 lines)
-- L338:App
+### pcb-3d-studio/src/App.tsx (3651 lines)
+- L342:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -740,6 +740,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (504 lines)
+- L37:COPPER_PATH_OVERLAY_HOP_CAP, L79:buildCopperPathOverlayData, L124:copperPathLayerColor, L148:CopperPathOverlay, L295:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -748,8 +750,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (321 lines)
 - L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L201:serializeSignalReportJson
 - L267:serializePinPathSummary, L292:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1525 lines)
-- L255:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1616 lines)
+- L260:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (486 lines)
@@ -923,7 +925,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (951 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1026 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1234,6 +1236,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (144 lines, 10 cases)
+- L37: buildCopperPathOverlayData
+- L38: drops disconnected/missing legs and caps hops with truncation flag
+- L53: validates hover leg/hop
+- L64: returns null when nothing found
+- L71: copperPathLayerColor
+- L72: top cyan, bottom orange, inner distinct, unknown slate
+- L80: buildCopperPathOverlayMesh
+- L81: builds trace + via barrel + pour geometry with vertex colors
+- L113: diff P/N legs keep leg colors; hover dims other leg
+- L132: hidden viewer layers skip hops
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

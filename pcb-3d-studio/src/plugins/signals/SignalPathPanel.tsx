@@ -33,6 +33,10 @@ import {
 } from './signalExport';
 import { useViewerStore } from '../../state/viewerStore';
 import {
+  buildCopperPathOverlayData, copperPathLayerColor,
+  type CopperPathOverlayData, type CopperPathOverlayHover,
+} from './CopperPathOverlay';
+import {
   SignalsRequestTracker,
   SignalsWorkerCore,
   type DiffPairEndpoints,
@@ -61,6 +65,7 @@ export interface SignalPathPanelProps {
   onIsolateLayer?: (layerName: string) => void;
   onSliceAtCrossing?: (crossing: PlaneSplitCrossing) => void;
   onToast: (msg: string) => void;
+  onCopperPathOverlayChange?: (data: CopperPathOverlayData | null) => void;
 }
 
 type SortKey = 'length' | 'resistance' | 'delay' | 'vias' | 'name';
@@ -268,6 +273,7 @@ export function SignalPathPanel({
   onIsolateLayer,
   onSliceAtCrossing,
   onToast,
+  onCopperPathOverlayChange,
 }: SignalPathPanelProps) {
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
   const [defaultEr, setDefaultEr] = useState(4.2);
@@ -291,6 +297,10 @@ export function SignalPathPanel({
   const [pinQuery, setPinQuery] = useState<{
     key: string; result: PinPathQueryResult | null; error: string | null; loading: boolean;
   }>({ key: '', result: null, error: null, loading: false });
+
+  const [pinOverlayOn, setPinOverlayOn] = useState(true);
+  const [diffOverlayPairKey, setDiffOverlayPairKey] = useState<string | null>(null);
+  const [overlayHover, setOverlayHover] = useState<CopperPathOverlayHover | null>(null);
 
   // Diff-pair state: completed analyses, explicit endpoint overrides and
   // the ambiguous-endpoint picker drafts, all keyed by pairKey.
@@ -676,6 +686,28 @@ export function SignalPathPanel({
   const pinTotal = totalByNet.get(pinNetName.toLowerCase())?.totalLengthMm ?? null;
   const pinPath = currentPinResult?.path ?? null;
 
+  // Milestone 4: publish 3D hop overlay data to App. Diff-pair overlay
+  // (P/N leg colors) wins while selected; otherwise the pin path
+  // (layer colors). Hover state rides along so hop-row / leg hover
+  // highlights in 3D. Cleanup on unmount disposes the overlay.
+  const overlayCallbackRef = useRef(onCopperPathOverlayChange);
+  overlayCallbackRef.current = onCopperPathOverlayChange;
+  useEffect(() => () => overlayCallbackRef.current?.(null), []);
+  useEffect(() => {
+    const diff = diffOverlayPairKey ? diffPaths.get(diffOverlayPairKey) : undefined;
+    const data = diff && (diff.positivePath || diff.negativePath)
+      ? buildCopperPathOverlayData([
+          { id: 'P', label: `P ${diff.positivePath?.netName ?? ''}`, colorMode: 'leg', color: '#22d3ee', path: diff.positivePath },
+          { id: 'N', label: `N ${diff.negativePath?.netName ?? ''}`, colorMode: 'leg', color: '#f472b6', path: diff.negativePath },
+        ], overlayHover)
+      : pinOverlayOn && pinPath
+        ? buildCopperPathOverlayData([
+            { id: 'pin', label: pinPath.netName, colorMode: 'layer', color: '#22d3ee', path: pinPath },
+          ], overlayHover)
+        : null;
+    onCopperPathOverlayChange?.(data);
+  }, [diffOverlayPairKey, diffPaths, onCopperPathOverlayChange, overlayHover, pinOverlayOn, pinPath]);
+
   const draftFor = (pair: DiffPairSkew): DiffPairEndpoints => {
     const existing = diffDrafts.get(pair.pairKey) ?? diffOverrides.get(pair.pairKey);
     if (existing) return existing;
@@ -731,7 +763,12 @@ export function SignalPathPanel({
     const legLine = (
       label: string, leg: PinToPinMetrics | null | undefined, stub: number | null | undefined,
     ) => leg && (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-slate-300">
+      <div
+        data-testid={`signal-diff-leg-${label}`}
+        onMouseEnter={() => setOverlayHover({ legId: label, hopIndex: null })}
+        onMouseLeave={() => setOverlayHover(null)}
+        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded font-mono text-[10px] text-slate-300 hover:bg-slate-800/60"
+      >
         <span className="text-slate-500">{label}</span>
         <span>{pinRefLabel(leg.from)} → {pinRefLabel(leg.to)}</span>
         <span className="text-cyan-200">
@@ -822,6 +859,23 @@ export function SignalPathPanel({
           )}
         </div>
 
+        {path && (path.positivePath || path.negativePath) && (
+          <label className="inline-flex cursor-pointer items-center gap-1 text-[9px] text-slate-300">
+            <input
+              type="checkbox"
+              data-testid={`signal-diff-${idx}-overlay`}
+              checked={diffOverlayPairKey === pair.pairKey}
+              onChange={(e) => {
+                setDiffOverlayPairKey(e.target.checked ? pair.pairKey : null);
+                setOverlayHover(null);
+              }}
+              className="h-3 w-3 accent-cyan-400"
+            />
+            <span className="inline-block h-2 w-2 rounded-full" style={{ background: '#22d3ee' }} /> P
+            <span className="inline-block h-2 w-2 rounded-full" style={{ background: '#f472b6' }} /> N
+            Show P/N path in 3D
+          </label>
+        )}
         <div
           data-testid="signal-diff-metrics"
           className="font-mono text-[10px] text-slate-200"
@@ -1162,6 +1216,36 @@ export function SignalPathPanel({
                 )}
               </label>
 
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    data-testid="signal-pin-overlay"
+                    checked={pinOverlayOn && !diffOverlayPairKey}
+                    onChange={(e) => {
+                      setPinOverlayOn(e.target.checked);
+                      if (e.target.checked) setDiffOverlayPairKey(null);
+                      setOverlayHover(null);
+                    }}
+                    className="h-3 w-3 accent-cyan-400"
+                  />
+                  Show path in 3D
+                </label>
+                {pinPath?.found && (
+                  <span data-testid="signal-pin-overlay-legend" className="inline-flex flex-wrap items-center gap-1.5 text-[9px] text-slate-400">
+                    {[...new Set(pinPath.hops.map((h) => h.layerName))].map((layer) => (
+                      <span key={layer} className="inline-flex items-center gap-0.5">
+                        <span
+                          className="inline-block h-2 w-2 rounded-full"
+                          style={{ background: copperPathLayerColor(layer, ipcGeometry?.conductorLayers ?? []) }}
+                        />
+                        {layer}
+                      </span>
+                    ))}
+                    <span>hover a hop to highlight</span>
+                  </span>
+                )}
+              </div>
               {pinFromKey && pinFromKey === pinToKey && (
                 <div className="text-[10px] text-amber-300">Pick two different pins.</div>
               )}
@@ -1247,7 +1331,14 @@ export function SignalPathPanel({
                         className="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono text-[9px] text-slate-300"
                       >
                         {pinPath.hops.slice(0, MAX_HOPS_SHOWN).map((hop, i) => (
-                          <div key={i} className="flex flex-wrap gap-x-2">
+                          <div
+                            key={i}
+                            data-testid="signal-pin-hop"
+                            data-hop-index={i}
+                            onMouseEnter={() => setOverlayHover({ legId: 'pin', hopIndex: i })}
+                            onMouseLeave={() => setOverlayHover(null)}
+                            className="flex flex-wrap gap-x-2 rounded hover:bg-cyan-900/40"
+                          >
                             <span className="text-slate-500">{i + 1}.</span>
                             <span className="font-semibold text-slate-100">{hop.kind}</span>
                             <span>
