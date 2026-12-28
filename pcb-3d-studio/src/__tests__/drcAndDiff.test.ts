@@ -671,3 +671,46 @@ describe('pad-aware DRC review fixes', () => {
     expect(v.some((x) => x.message.includes('Pad (C)'))).toBe(false);
   });
 });
+
+describe('P1-10 DRC profile outlines/cutouts', () => {
+  it('inside = any outline minus cutouts; edge clearance sees cutout and second-outline edges', () => {
+    const square = (x1: number, y1: number, x2: number, y2: number) => [
+      { x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 },
+    ];
+    const geom: IpcBoardGeometry = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: square(0, 0, 20, 20),
+      profileOutlines: [square(0, 0, 20, 20), square(30, 30, 40, 40)],
+      profileCutouts: [square(8, 8, 12, 12)],
+      boardBoundsMm: { minX: 0, minY: 0, maxX: 40, maxY: 40 },
+      traces: [
+        // Ends 0.1mm from the cutout edge: edge-clearance violation.
+        { layerName: 'TOP', net: 'A', x1: 6, y1: 10, x2: 7.9, y2: 10, widthMm: 0.2, lengthMm: 1.9, isArc: false },
+        // Unassigned copper wholly inside the cutout: not board material,
+        // so no floating-copper warning.
+        { layerName: 'TOP', net: '', x1: 9, y1: 10, x2: 11, y2: 10, widthMm: 0.2, lengthMm: 2, isArc: false },
+        // Unassigned copper inside the second outline: floating.
+        { layerName: 'TOP', net: '', x1: 32, y1: 32, x2: 33, y2: 32, widthMm: 0.2, lengthMm: 1, isArc: false },
+        // Hugs the second outline's edge: edge-clearance violation.
+        { layerName: 'TOP', net: 'B', x1: 30.1, y1: 35, x2: 30.1, y2: 38, widthMm: 0.2, lengthMm: 3, isArc: false },
+      ],
+      pads: [],
+      holes: [
+        // Hole near the cutout edge.
+        { name: 'H1', net: 'A', x: 7.8, y: 10, diameterMm: 0.4, padDiameterMm: null, platingStatus: 'PLATED' },
+      ],
+      components: [],
+      packages: [],
+      netPins: {},
+    };
+    const report = runDrcChecks(geom, [], [], [], DRC_PRESETS.standard.config);
+    const edge = report.violations.filter((v) => v.rule === 'edge-clearance');
+    expect(edge.some((v) => v.netName === 'A')).toBe(true);
+    expect(edge.some((v) => v.netName === 'B')).toBe(true);
+    const floating = report.violations.filter((v) => v.rule === 'floating-copper');
+    expect(floating).toHaveLength(1);
+    expect(floating[0].xMm).toBeCloseTo(32.5, 6);
+  });
+});

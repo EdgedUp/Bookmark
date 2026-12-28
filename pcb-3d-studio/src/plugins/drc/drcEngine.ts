@@ -270,23 +270,33 @@ export function runDrcChecks(
 
   // 2. Minimum Trace Width & Floating Copper Check
   const netTraceCounts = new Map<string, number>();
-  const hasProfile = geometry.profileOutline.length >= 3;
+  // Board material = inside any profile outline and outside every
+  // profile cutout (panel outlines + repeat instances + routed slots).
+  const profileOutlines = (geometry.profileOutlines && geometry.profileOutlines.length > 0
+    ? geometry.profileOutlines
+    : [geometry.profileOutline]
+  ).filter((ring) => ring.length >= 3);
+  const profileCutouts = (geometry.profileCutouts ?? []).filter((ring) => ring.length >= 3);
+  const hasProfile = profileOutlines.length > 0;
   let profileMinX = Infinity;
   let profileMaxX = -Infinity;
   let profileMinY = Infinity;
   let profileMaxY = -Infinity;
   if (hasProfile) {
-    for (const p of geometry.profileOutline) {
-      if (p.x < profileMinX) profileMinX = p.x;
-      if (p.x > profileMaxX) profileMaxX = p.x;
-      if (p.y < profileMinY) profileMinY = p.y;
-      if (p.y > profileMaxY) profileMaxY = p.y;
+    for (const ring of profileOutlines) {
+      for (const p of ring) {
+        if (p.x < profileMinX) profileMinX = p.x;
+        if (p.x > profileMaxX) profileMaxX = p.x;
+        if (p.y < profileMinY) profileMinY = p.y;
+        if (p.y > profileMaxY) profileMaxY = p.y;
+      }
     }
   }
   const isPointInsideBoard = (x: number, y: number): boolean => {
     if (!hasProfile) return true;
     if (x < profileMinX || x > profileMaxX || y < profileMinY || y > profileMaxY) return false;
-    return pointInPolygon(x, y, geometry.profileOutline);
+    if (!profileOutlines.some((ring) => pointInPolygon(x, y, ring))) return false;
+    return !profileCutouts.some((ring) => pointInPolygon(x, y, ring));
   };
   for (const seg of geometry.traces) {
     if (seg.net) {
@@ -329,17 +339,30 @@ export function runDrcChecks(
     }
   }
 
-  // 3. Board-Edge Clearance Check (Traces & Holes vs Profile Polygon)
-  if (geometry.profileOutline.length >= 3) {
-    const poly = geometry.profileOutline;
+  // 3. Board-Edge Clearance Check (Traces & Holes vs profile outlines
+  // and cutout edges). With several outlines (panel + instances) the
+  // nearest edge of any ring governs; a trace in a panel rail far from
+  // a board outline is still measured against the panel edge.
+  if (hasProfile) {
+    const edgeRings = [...profileOutlines, ...profileCutouts];
     const segmentToPolygonEdgeDist = (x1: number, y1: number, x2: number, y2: number): number => {
       let minD = Infinity;
-      for (let i = 0; i < poly.length; i++) {
-        const a = poly[i];
-        const b = poly[(i + 1) % poly.length];
-        const d = segmentToSegmentDist(x1, y1, x2, y2, a.x, a.y, b.x, b.y);
+      for (const poly of edgeRings) {
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const d = segmentToSegmentDist(x1, y1, x2, y2, a.x, a.y, b.x, b.y);
+          if (d < minD) minD = d;
+          if (minD === 0) return 0;
+        }
+      }
+      return minD;
+    };
+    const pointToEdgeDist = (x: number, y: number): number => {
+      let minD = Infinity;
+      for (const poly of edgeRings) {
+        const d = pointToPolygonEdgeDist(x, y, poly);
         if (d < minD) minD = d;
-        if (minD === 0) return 0;
       }
       return minD;
     };
@@ -364,7 +387,7 @@ export function runDrcChecks(
     }
     for (const h of geometry.holes) {
       const holeRadius = Math.max(h.diameterMm, h.padDiameterMm ?? 0) / 2;
-      const edgeDist = pointToPolygonEdgeDist(h.x, h.y, poly) - holeRadius;
+      const edgeDist = pointToEdgeDist(h.x, h.y) - holeRadius;
       if (edgeDist < config.minEdgeClearanceMm - 1e-5) {
         push({
           rule: 'edge-clearance',

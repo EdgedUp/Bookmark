@@ -1567,3 +1567,56 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(polyNearMiss, 'RC')).toBe(2);
   });
 });
+
+describe('P1-10 connectivity Step filtering (token + legacy paths)', () => {
+  const xml = `<IPC-2581>
+  <Content><StepRef name="panel"/></Content>
+  <CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM"/>
+    <Package name="QFN"><Pin number="1" name="GND"/></Package>
+    <Step name="board" type="BOARD">
+      <Component refDes="U1" part="MCU" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="N1"><PinRef componentRef="U1" pin="1"/></LogicalNet>
+      <LayerFeature layerRef="TOP"><Set net="N1"/></LayerFeature>
+      <PadStack net="N1"><Hole name="V1" platingStatus="VIA"/></PadStack>
+    </Step>
+    <Step name="coupon" type="BOARD">
+      <Component refDes="R9" part="R" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="COUPON_NET"><PinRef componentRef="R9" pin="1"/></LogicalNet>
+      <LayerFeature layerRef="BOT"><Set net="COUPON_NET"/></LayerFeature>
+      <PadStack net="COUPON_NET"><Hole name="V9" platingStatus="VIA"/></PadStack>
+    </Step>
+    <Step name="panel" type="PANEL">
+      <Component refDes="U9" part="FID" packageRef="QFN" layerRef="TOP"/>
+      <LogicalNet name="NP"><PinRef componentRef="U9" pin="1"/></LogicalNet>
+      <StepRepeat stepRef="board" x="0" y="0" nx="2" ny="1" dx="20" dy="0"/>
+    </Step>
+  </CadData>
+</IPC-2581>`;
+
+  const check = (parsed: ReturnType<typeof parseIpcConnectivityXml>) => {
+    expect([...parsed.netPinRefs.keys()].sort()).toEqual(['N1', 'NP']);
+    expect(parsed.allPinRefs.map((r) => r.componentRef).sort()).toEqual(['U1', 'U9']);
+    expect(parsed.components.map((c) => c.refDes)).toEqual(['U1', 'U9']);
+    expect(parsed.viaCountByNet.get('N1')).toBe(1);
+    expect(parsed.viaCountByNet.has('COUPON_NET')).toBe(false);
+    expect(parsed.layersByNet.get('N1')).toContain('TOP');
+    expect(parsed.layersByNet.has('COUPON_NET')).toBe(false);
+    // Packages and layers are global, not Step-scoped.
+    expect(parsed.packages.map((p) => p.name)).toEqual(['QFN']);
+    expect(parsed.layers.map((l) => l.name)).toEqual(['TOP', 'BOT']);
+  };
+
+  it('token-stream path keeps selected + StepRepeat-referenced Steps only', () => {
+    check(parseIpcConnectivityXml(xml));
+    check(parseIpcConnectivityXml(xml, createXmlTokenStream(xml)));
+  });
+
+  it('legacy regex path (padded past stream cap) filters identically', () => {
+    const need = CONNECTIVITY_RAW_STREAM_MAX_CHARS + 10 - xml.length;
+    const padded = xml.replace('\n', `\n<!--${'x'.repeat(Math.max(0, need))}-->\n`);
+    expect(padded.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    check(parseIpcConnectivityXml(padded));
+  });
+});

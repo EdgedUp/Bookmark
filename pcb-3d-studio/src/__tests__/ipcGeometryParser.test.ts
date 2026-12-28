@@ -489,3 +489,236 @@ describe('ipcGeometryParser', () => {
   });
 
 });
+
+describe('P1-10 Step selection / StepRepeat / SlotCavity / profile', () => {
+  const head = `<IPC-2581><CadHeader units="MILLIMETER"/><Ecad><CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM"/>`;
+  const tail = `</CadData></Ecad></IPC-2581>`;
+  const profile = (x1: number, y1: number, x2: number, y2: number) =>
+    `<Profile><Polygon><PolyBegin x="${x1}" y="${y1}"/><PolyStepSegment x="${x2}" y="${y1}"/>` +
+    `<PolyStepSegment x="${x2}" y="${y2}"/><PolyStepSegment x="${x1}" y="${y2}"/></Polygon></Profile>`;
+  const pad = (net: string, x: number, y: number, extra = '') =>
+    `<LayerFeature layerRef="TOP"><Set net="${net}"><Features><Pad ${extra}><Location x="${x}" y="${y}"/>` +
+    `<Circle diameter="1"/></Pad></Features></Set></LayerFeature>`;
+
+  it('Content StepRef wins; unrelated Step geometry/netPins/profile excluded', () => {
+    const xml = `<IPC-2581><CadHeader units="MILLIMETER"/>
+      <Content><StepRef name="board"/></Content><Ecad><CadData>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <Step name="coupon" type="BOARD">${profile(100, 100, 110, 110)}
+        <Component refDes="R9" packageRef="P" layerRef="TOP"><Location x="105" y="105"/></Component>
+        ${pad('COUPON_NET', 105, 105)}
+      </Step>
+      <Step name="board" type="BOARD">${profile(0, 0, 20, 10)}
+        <Component refDes="U1" packageRef="P" layerRef="TOP"><Location x="5" y="5"/></Component>
+        <LayerFeature layerRef="TOP"><Set net="N1"><Features>
+          <Pad><Location x="5" y="5"/><Circle diameter="1"/><PinRef componentRef="U1" pin="1"/></Pad>
+        </Features></Set></LayerFeature>
+      </Step>
+      </CadData></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.components.map((c) => c.refDes)).toEqual(['U1']);
+    expect(geom.pads).toHaveLength(1);
+    expect(geom.netPins).toEqual({ N1: ['U1.1'] });
+    expect(geom.boardBoundsMm).toEqual({ minX: 0, minY: 0, maxX: 20, maxY: 10 });
+    expect(geom.steps).toEqual([
+      { name: 'coupon', type: 'BOARD', componentCount: 1 },
+      { name: 'board', type: 'BOARD', componentCount: 1, selected: true },
+    ]);
+  });
+
+  it('without StepRef, PANEL root wins over referenced BOARD and coupon', () => {
+    const xml = `${head}
+      <Step name="board" type="BOARD">${profile(0, 0, 10, 10)}
+        <Component refDes="U1" packageRef="P" layerRef="TOP"><Location x="5" y="5"/></Component></Step>
+      <Step name="coupon" type="BOARD">
+        <Component refDes="R9" packageRef="P" layerRef="TOP"><Location x="1" y="1"/></Component></Step>
+      <Step name="panel" type="PANEL">${profile(-5, -5, 30, 20)}
+        <StepRepeat stepRef="board" x="0" y="0" nx="2" ny="1" dx="15" dy="0"/></Step>
+      ${tail}`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.steps?.find((s) => s.selected)?.name).toBe('panel');
+    expect(geom.components.map((c) => [c.refDes, c.x])).toEqual([['U1', 5], ['U1', 20]]);
+    expect(geom.profileOutline[0]).toEqual({ x: -5, y: -5 });
+    expect(geom.profileOutlines).toHaveLength(3);
+  });
+
+  it('StepRepeat grid + rotation/mirror transforms all feature kinds', () => {
+    const xml = `${head}
+      <Step name="board" type="BOARD">${profile(0, 0, 5, 5)}
+        <Component refDes="U1" packageRef="P" layerRef="TOP"><Location x="1" y="2"/></Component>
+        <LayerFeature layerRef="TOP"><Set net="N1"><Features>
+          <Arc startX="0" startY="0" endX="2" endY="0" centerX="1" centerY="0" clockwise="false"><LineDesc lineWidth="0.2"/></Arc>
+          <Pad><Location x="3" y="1"/><Xform rotation="30"/><RectCenter width="2" height="1"/><PinRef componentRef="U1" pin="1"/></Pad>
+          <Hole name="H1" diameter="0.8" platingStatus="PLATED" x="4" y="4"/>
+          <Polygon><PolyBegin x="0" y="4"/><PolyStepSegment x="1" y="4"/><PolyStepSegment x="1" y="5"/></Polygon>
+        </Features></Set></LayerFeature>
+        <LayerFeature layerRef="TOP"><Set net="SH"><SlotCavity name="SL1" platingStatus="PLATED">
+          <Location x="2" y="3"/><Oval width="3" height="1"/>
+        </SlotCavity></Set></LayerFeature>
+      </Step>
+      <Step name="panel" type="PANEL">${profile(-5, -5, 60, 60)}
+        <StepRepeat stepRef="board" x="10" y="0" nx="2" ny="1" dx="20" dy="0" angle="90"/>
+        <StepRepeat stepRef="board" x="0" y="50" mirror="true"/>
+      </Step>
+      ${tail}`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.components).toHaveLength(3);
+    expect(geom.components[0]).toMatchObject({ refDes: 'U1', rotationDeg: 90, side: 'TOP', stepInstance: 'board[0,0]' });
+    expect(geom.components[0].x).toBeCloseTo(8, 9);
+    expect(geom.components[0].y).toBeCloseTo(1, 9);
+    expect(geom.components[1].x).toBeCloseTo(28, 9);
+    expect(geom.components[1].y).toBeCloseTo(1, 9);
+    expect(geom.components[1].stepInstance).toBe('board[1,0]');
+    expect(geom.components[2]).toMatchObject({ x: -1, y: 52, mirror: true, side: 'BOTTOM', stepInstance: 'board[0,0]' });
+    const arcs = geom.traces.filter((t) => t.isArc);
+    expect(arcs[0].clockwise).toBe(false);
+    expect(arcs[0].x1).toBeCloseTo(10, 9);
+    expect(arcs[0].y2).toBeCloseTo(2, 9);
+    expect(arcs[0].centerX).toBeCloseTo(10, 9);
+    expect(arcs[0].centerY).toBeCloseTo(1, 9);
+    expect(arcs[2]).toMatchObject({ x1: 0, y1: 50, x2: -2, y2: 50, centerX: -1, centerY: 50, clockwise: true });
+    expect(geom.pads[0].rotationDeg).toBeCloseTo(120, 9);
+    expect(geom.pads[0].x).toBeCloseTo(9, 9);
+    expect(geom.pads[0].y).toBeCloseTo(3, 9);
+    const h1 = geom.holes.find((h) => h.name === 'H1')!;
+    expect(h1.x).toBeCloseTo(6, 9);
+    expect(h1.y).toBeCloseTo(4, 9);
+    expect(geom.polygons).toHaveLength(3);
+    expect(geom.slots).toHaveLength(3);
+    expect(geom.slots?.[0]).toMatchObject({ name: 'SL1', widthMm: 3, heightMm: 1, diameterMm: 1, rotationDeg: 90 });
+    expect(geom.slots![0].x).toBeCloseTo(7, 9);
+    expect(geom.slots![0].y).toBeCloseTo(2, 9);
+    expect(geom.holes.filter((h) => h.name === 'SL1')).toHaveLength(3);
+    expect(geom.profileOutline[0]).toEqual({ x: -5, y: -5 });
+    expect(geom.profileOutlines).toHaveLength(4);
+    expect(geom.netPins.N1).toEqual(['U1.1']);
+  });
+
+  it('StepRepeat cycle terminates and instance cap bounds expansion', () => {
+    const cyclic = `${head}
+      <Step name="a" type="PANEL">
+        <Component refDes="UA" packageRef="P" layerRef="TOP"><Location x="0" y="0"/></Component>
+        <StepRepeat stepRef="b" x="10" y="0"/></Step>
+      <Step name="b" type="BOARD">
+        <Component refDes="UB" packageRef="P" layerRef="TOP"><Location x="1" y="1"/></Component>
+        <StepRepeat stepRef="a" x="10" y="0"/></Step>
+      ${tail}`;
+    expect(parseIpc2581Geometry(cyclic).components.map((c) => c.refDes)).toEqual(['UA', 'UB']);
+    const huge = `${head}
+      <Step name="board" type="BOARD">
+        <Component refDes="U1" packageRef="P" layerRef="TOP"><Location x="0" y="0"/></Component></Step>
+      <Step name="panel" type="PANEL"><StepRepeat stepRef="board" nx="100" ny="100" dx="1" dy="1"/></Step>
+      ${tail}`;
+    expect(parseIpc2581Geometry(huge).components).toHaveLength(4096);
+  });
+
+  it('implicit geometry: excluded beside a populated Step, fallback for empty Step', () => {
+    const populated = `${head}${pad('OUTSIDE', 50, 50)}
+      <Step name="board" type="BOARD">${pad('INSIDE', 1, 1)}</Step>${tail}`;
+    expect(parseIpc2581Geometry(populated).pads.map((p) => p.net)).toEqual(['INSIDE']);
+    const emptyStep = `${head}${pad('OUTSIDE', 50, 50)}
+      <Step name="board" type="BOARD"></Step>${tail}`;
+    expect(parseIpc2581Geometry(emptyStep).pads.map((p) => p.net)).toEqual(['OUTSIDE']);
+  });
+
+  it('SlotCavity outline, primitive ref, span, and Group transform', () => {
+    const xml = `<IPC-2581><CadHeader units="MILLIMETER"/><Ecad><CadData>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM"/>
+      <DictionaryStandard units="MILLIMETER">
+        <EntryStandard id="OVAL1"><Oval width="6" height="2"/></EntryStandard>
+      </DictionaryStandard>
+      <Step name="board" type="BOARD">
+        <LayerFeature layerRef="TOP"><Set net="S1">
+          <SlotCavity name="SL_OUT" platingStatus="PLATED"><Location x="10" y="10"/>
+            <Outline><Polygon>
+              <PolyBegin x="-2" y="-0.5"/><PolyStepSegment x="2" y="-0.5"/>
+              <PolyStepSegment x="2" y="0.5"/><PolyStepSegment x="-2" y="0.5"/>
+            </Polygon></Outline>
+          </SlotCavity>
+        </Set></LayerFeature>
+        <LayerFeature layerRef="TOP"><Set net="S2">
+          <SlotCavity name="SL_PRIM" platingStatus="NONPLATED">
+            <Location x="20" y="10"/><Xform rotation="90"/>
+            <StandardPrimitiveRef id="OVAL1"/><Span fromLayer="TOP" toLayer="BOT"/>
+          </SlotCavity>
+        </Set></LayerFeature>
+        <LayerFeature layerRef="TOP"><Set net="S3"><Features>
+          <Location x="100" y="0"/>
+          <SlotCavity name="SL_GRP" platingStatus="PLATED"><Location x="1" y="1"/><Circle diameter="3"/></SlotCavity>
+        </Features></Set></LayerFeature>
+      </Step>
+      </CadData></Ecad></IPC-2581>`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.slots).toHaveLength(3);
+    expect(geom.slots?.[0]).toMatchObject({
+      name: 'SL_OUT', net: 'S1', x: 10, y: 10, widthMm: 4, heightMm: 1, diameterMm: 1, platingStatus: 'PLATED',
+    });
+    expect(geom.slots?.[1]).toMatchObject({
+      name: 'SL_PRIM', net: 'S2', x: 20, y: 10, widthMm: 6, heightMm: 2, diameterMm: 2,
+      platingStatus: 'NONPLATED', fromLayer: 'TOP', toLayer: 'BOT', rotationDeg: 90,
+    });
+    const primPts = geom.slots![1].points;
+    expect(Math.max(...primPts.map((p) => p.x)) - Math.min(...primPts.map((p) => p.x))).toBeCloseTo(2, 6);
+    expect(Math.max(...primPts.map((p) => p.y)) - Math.min(...primPts.map((p) => p.y))).toBeCloseTo(6, 6);
+    expect(geom.slots?.[2]).toMatchObject({ name: 'SL_GRP', x: 101, y: 1, diameterMm: 3 });
+    // Representative holes mirror the slots for connectivity/DRC/measure.
+    expect(geom.holes.map((h) => [h.name, h.net, h.diameterMm])).toEqual([
+      ['SL_OUT', 'S1', 1], ['SL_PRIM', 'S2', 2], ['SL_GRP', 'S3', 3],
+    ]);
+    expect(geom.holes[1]).toMatchObject({ fromLayer: 'TOP', toLayer: 'BOT', platingStatus: 'NONPLATED' });
+  });
+
+  it('profile PolyStepCurve tessellates the arc bulge; cutouts and multiple outlines collected', () => {
+    const xml = `${head}<Step name="board" type="BOARD">
+      <Profile>
+        <Polygon>
+          <PolyBegin x="0" y="0"/><PolyStepSegment x="10" y="0"/><PolyStepSegment x="10" y="10"/>
+          <PolyStepCurve x="0" y="10" centerX="5" centerY="10" clockwise="false"/>
+        </Polygon>
+        <Cutout><Polygon>
+          <PolyBegin x="2" y="2"/><PolyStepSegment x="4" y="2"/>
+          <PolyStepSegment x="4" y="4"/><PolyStepSegment x="2" y="4"/>
+        </Polygon></Cutout>
+        <Cutout>
+          <PolyBegin x="6" y="2"/><PolyStepSegment x="8" y="2"/>
+          <PolyStepSegment x="8" y="4"/><PolyStepSegment x="6" y="4"/>
+        </Cutout>
+        <Polygon>
+          <PolyBegin x="30" y="0"/><PolyStepSegment x="40" y="0"/>
+          <PolyStepSegment x="40" y="10"/><PolyStepSegment x="30" y="10"/>
+        </Polygon>
+      </Profile>
+      </Step>${tail}`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.profileOutline.length).toBeGreaterThan(4);
+    expect(Math.max(...geom.profileOutline.map((p) => p.y))).toBeCloseTo(15, 6);
+    expect(geom.profileOutlines).toHaveLength(2);
+    expect(geom.profileCutouts).toHaveLength(2);
+    expect(geom.profileCutouts?.[0][0]).toEqual({ x: 2, y: 2 });
+    expect(geom.profileCutouts?.[1][0]).toEqual({ x: 6, y: 2 });
+    expect(geom.boardBoundsMm?.maxX).toBe(40);
+    expect(geom.boardBoundsMm?.maxY).toBeCloseTo(15, 6);
+  });
+
+  it('profile Contour wrapper with nested cutout', () => {
+    const xml = `${head}<Step name="board" type="BOARD">
+      <Profile><Contour>
+        <Polygon>
+          <PolyBegin x="0" y="0"/><PolyStepSegment x="20" y="0"/>
+          <PolyStepSegment x="20" y="20"/><PolyStepSegment x="0" y="20"/>
+        </Polygon>
+        <Cutout><Polygon>
+          <PolyBegin x="5" y="5"/><PolyStepSegment x="10" y="5"/>
+          <PolyStepSegment x="10" y="10"/><PolyStepSegment x="5" y="10"/>
+        </Polygon></Cutout>
+      </Contour></Profile>
+      </Step>${tail}`;
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.profileOutlines).toHaveLength(1);
+    expect(geom.profileCutouts).toHaveLength(1);
+    expect(geom.profileCutouts?.[0][0]).toEqual({ x: 5, y: 5 });
+  });
+});

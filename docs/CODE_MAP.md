@@ -450,14 +450,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
 - L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1609 lines)
-- L521:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (2244 lines)
+- L565:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
 - L312:sanitizeIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizerTypes.ts (89 lines)
 - L83:summarizeStackupSanitization
+### pcb-3d-studio/src/core/ipcStepSelection.ts (102 lines)
+- L43:selectPrimaryStepIndex, L80:reachableStepIndices
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
 ### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
@@ -519,10 +521,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3398 lines)
-- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L664:resolveSpanLayers, L2082:buildConnectivity, L2483:articulationPoints
-- L2659:findShortCandidates, L2713:groundReturnDistances, L2969:buildPowerTreeFromRail, L3167:buildAllPowerTrees, L3234:filterNets, L3257:neighborhood, L3300:commonNets
-- L3312:netsOnLayer, L3316:allLayers, L3323:layoutNeighborhood, L3391:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3530 lines)
+- L261:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L283:parseIpcConnectivityXml, L577:classifyNetName, L598:inferComponentKind, L796:resolveSpanLayers, L2214:buildConnectivity, L2615:articulationPoints
+- L2791:findShortCandidates, L2845:groundReturnDistances, L3101:buildPowerTreeFromRail, L3299:buildAllPowerTrees, L3366:filterNets, L3389:neighborhood, L3432:commonNets
+- L3444:netsOnLayer, L3448:allLayers, L3455:layoutNeighborhood, L3523:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -551,9 +553,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1443 lines)
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1466 lines)
 - L34:ALL_DRC_RULES, L50:isDummyNetName, L56:DRC_PRESETS, L124:pointToSegmentDist, L161:segmentToSegmentDist, L180:pointToPolygonEdgeDist, L196:pointInPolygon
-- L214:runDrcChecks, L1409:serializeDrcReportCsv
+- L214:runDrcChecks, L1432:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (702 lines)
 - L49:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
@@ -1086,7 +1088,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1570 lines, 96 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1623 lines, 99 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1122,7 +1124,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L498: queries
 - L499: filters by class/fanout/layer/kind/warnings
 - L511: neighborhood, common nets, layout are deterministic
-- (+61 more)
+- (+64 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1145,7 +1147,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L48: estimateFeatureCount
 - L49: counts tessellating feature tags
 - L55: caps past the top tier instead of scanning forever
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (674 lines, 21 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (717 lines, 23 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
@@ -1167,6 +1169,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L611: pad-aware DRC review fixes
 - L623: keeps real via pad inside anti-pad cutout; blind endpoint pad diameter; NC pa…
 - L655: alias encoding wins over appended conductor listing; layerless pad not intern…
+- L675: P1-10 DRC profile outlines/cutouts
+- L676: inside = any outline minus cutouts; edge clearance sees cutout and second-out…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly
@@ -1249,7 +1253,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L177: drill scan length-gated tag dispatch (prepare scan)
 - L178: preserves case-variant, namespace, quoted->, and EntryStandard depth behavior
 - L207: does not dispatch Unicode look-alike tag names as drill layers
-### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (266 lines, 14 cases)
+### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (269 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
 - L37: round-trips unit conversions and validates numbers
@@ -1258,13 +1262,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L61: skips comments, CDATA, and PIs, respects quotes with >, and handles namespaces
 - L97: ipcGeometryParser enhancements (arcs, polygons, multi-step)
 - L98: preserves arc center/clockwise, extracts copper polygons, and summarizes mult…
-- L137: 2-layer stackup missing dielectric repair
-- L138: fills missing CORE dielectric thickness on a 2-layer board with plausible ove…
-- L163: IPC-2581 vendor-quirk corpus and fuzz resilience
-- L184: handles ${sample.name} without throwing and preserves valid conformance previ…
-- L197: never throws on malformed, truncated, or adversarial fuzz strings
-- L220: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (492 lines, 33 cases)
+- L140: 2-layer stackup missing dielectric repair
+- L141: fills missing CORE dielectric thickness on a 2-layer board with plausible ove…
+- L166: IPC-2581 vendor-quirk corpus and fuzz resilience
+- L187: handles ${sample.name} without throwing and preserves valid conformance previ…
+- L200: never throws on malformed, truncated, or adversarial fuzz strings
+- L223: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (725 lines, 42 cases)
 - L9: ipcGeometryParser
 - L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L32: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
@@ -1298,6 +1302,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L424: bottom component mirror=true keeps IPC rotation and flags mirror
 - L441: Group rotation/mirror transform nested components and layer features, then re…
 - L477: untransformed pad/component rotation is preserved verbatim
+- L493: P1-10 Step selection / StepRepeat / SlotCavity / profile
+- L505: Content StepRef wins; unrelated Step geometry/netPins/profile excluded
+- (+7 more)
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
@@ -1602,7 +1609,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
-### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (599 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (606 lines, 16 cases)
 - L23: remaining residuals verification
 - L24: enforces strict 64-hex SHA-256 board keys
 - L32: clears all board-scoped XML and diagnostic fields on beginSession
@@ -1614,11 +1621,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L211: runs real-shape 28-layer / 32-NPTH Xpedition fixture (INCH + mil copper, Pad-…
 - L349: Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → confo…
 - L352: (a) KiCad sample (miao.xml) exact snapshot
-- L370: (b) Altium sample (LDO-PCB.cvg) exact snapshot
-- L388: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
-- L473: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
-- L511: (e) KiCad blind/buried vias sample exact snapshot
-- L532: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+- L377: (b) Altium sample (LDO-PCB.cvg) exact snapshot
+- L395: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
+- L480: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
+- L518: (e) KiCad blind/buried vias sample exact snapshot
+- L539: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist

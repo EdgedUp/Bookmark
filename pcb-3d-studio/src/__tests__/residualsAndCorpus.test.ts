@@ -357,14 +357,21 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     expect(r.conf.componentCount).toBe(18);
     expect(r.geom.components.length).toBe(18);
     expect(r.bomCount).toBe(16);
-    expect(r.geom.holes.length).toBe(81);
-    expect(r.holesByStatus).toEqual({ npth: 2, plated: 79, tooling: 0 });
+    // 81 drilled holes + 4 plated SlotCavity slots (SLOT1-4), each
+    // contributing a representative hole (P1-10).
+    expect(r.geom.holes.length).toBe(85);
+    expect(r.geom.slots).toHaveLength(4);
+    expect(r.geom.slots?.map((slot) => slot.name)).toEqual(['SLOT1', 'SLOT2', 'SLOT3', 'SLOT4']);
+    expect(r.geom.slots?.every((slot) => slot.net === 'Net-(J1-SHIELD)' && slot.platingStatus === 'PLATED')).toBe(true);
+    expect(r.holesByStatus).toEqual({ npth: 2, plated: 83, tooling: 0 });
     expect(r.geom.conductorLayers).toEqual(['F.Cu', 'B.Cu']);
     expect(r.geom.traces.length).toBe(380);
     expect(r.geom.pads.length).toBe(240);
     expect(r.stackup.overallThicknessMm).toBeCloseTo(1.6002, 4);
     expect(r.conn.nets.length).toBe(33);
-    expect(r.totalPhysicalIslands).toBe(37);
+    // Was 37 before P1-10: the 4 plated shield slots now contribute
+    // representative holes that bridge Net-(J1-SHIELD) copper islands.
+    expect(r.totalPhysicalIslands).toBe(33);
   });
 
   it('(b) Altium sample (LDO-PCB.cvg) exact snapshot', () => {

@@ -7,6 +7,10 @@ import {
   parseXmlAttrs as parseAttrs,
   type XmlTokenStream,
 } from './ipcXmlScanner';
+import {
+  selectPrimaryStepIndex,
+  type IpcStepInfo,
+} from './ipcStepSelection';
 
 export type { XmlTokenStream };
 
@@ -28,6 +32,8 @@ export interface IpcTraceSegment {
   centerX?: number;
   centerY?: number;
   clockwise?: boolean;
+  /** StepRepeat instance path (e.g. "board[1,0]") when expanded. */
+  stepInstance?: string;
 }
 
 export interface IpcPolygonFeature {
@@ -35,11 +41,17 @@ export interface IpcPolygonFeature {
   net: string;
   points: IpcPoint2D[];
   isHole?: boolean;
+  stepInstance?: string;
 }
 
 export interface IpcStepSummary {
   name: string;
+  /** Step type attribute (BOARD, PANEL, ...), when declared. */
+  type?: string;
+  /** Components declared in this Step itself (not repeat-expanded). */
   componentCount: number;
+  /** True on the Step selected as the board/panel being viewed. */
+  selected?: boolean;
 }
 
 export type IpcPadShapeKind = 'round' | 'rect' | 'oval' | 'polygon' | 'annulus';
@@ -63,6 +75,7 @@ export interface IpcPadFeature {
   padUsage?: string;
   shapeKind?: IpcPadShapeKind;
   padStackDefRef?: string;
+  stepInstance?: string;
 }
 
 export interface IpcHoleFeature {
@@ -75,6 +88,30 @@ export interface IpcHoleFeature {
   platingStatus: string;
   fromLayer?: string;
   toLayer?: string;
+  stepInstance?: string;
+}
+
+/** A <SlotCavity>: plated/non-plated slot (obround, routed cutout...).
+ * A representative hole (center, diameter = min bbox dimension) is also
+ * emitted into `holes` so connectivity/DRC/measure see the slot. */
+export interface IpcSlotFeature {
+  name: string;
+  net: string;
+  layerName?: string;
+  x: number;
+  y: number;
+  widthMm: number;
+  heightMm: number;
+  /** Representative drill diameter: min(widthMm, heightMm). */
+  diameterMm: number;
+  /** Outline points in board coordinates. */
+  points: IpcPoint2D[];
+  platingStatus: string;
+  fromLayer?: string;
+  toLayer?: string;
+  rotationDeg?: number;
+  mirror?: boolean;
+  stepInstance?: string;
 }
 
 export interface IpcPackagePin {
@@ -113,6 +150,7 @@ export interface IpcComponentPlacement {
    * x when mirror is true (bottom-side placement). */
   rotationDeg: number;
   mirror?: boolean;
+  stepInstance?: string;
 }
 
 export interface IpcBoardGeometry {
@@ -120,12 +158,18 @@ export interface IpcBoardGeometry {
   conductorLayers: string[];
   layerSides: Record<string, string>;
   profileOutline: IpcPoint2D[];
+  /** Every profile outline (selected Step's own first, then repeat
+   * instances'); profileOutline is the first of these. */
+  profileOutlines?: IpcPoint2D[][];
+  /** Profile <Cutout> rings (board material removed inside an outline). */
+  profileCutouts?: IpcPoint2D[][];
   boardBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
   traces: IpcTraceSegment[];
   polygons?: IpcPolygonFeature[];
   steps?: IpcStepSummary[];
   pads: IpcPadFeature[];
   holes: IpcHoleFeature[];
+  slots?: IpcSlotFeature[];
   components: IpcComponentPlacement[];
   packages: IpcPackageDefinition[];
   netPins: Record<string, string[]>;
@@ -542,15 +586,74 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   const conductorLayers: string[] = [];
   const conductorSet = new Set<string>();
   const layerSides: Record<string, string> = {};
-  const profileOutline: IpcPoint2D[] = [];
-  const traces: IpcTraceSegment[] = [];
-  const polygons: IpcPolygonFeature[] = [];
-  const steps: IpcStepSummary[] = [];
-  const pads: IpcPadFeature[] = [];
-  const holes: IpcHoleFeature[] = [];
-  const components: IpcComponentPlacement[] = [];
   const packages: IpcPackageDefinition[] = [];
-  const netPinsMap = new Map<string, Set<string>>();
+
+  // Per-Step geometry buckets: features land in the bucket of the Step
+  // that declares them (or the implicit bucket outside any Step), so an
+  // unrelated Step never merges into the selected board. The selected
+  // Step is assembled (with StepRepeat expansion) after the scan.
+  interface StepRepeatSpec {
+    ref: string;
+    x: number;
+    y: number;
+    nx: number;
+    ny: number;
+    dx: number;
+    dy: number;
+    angleDeg: number;
+    mirror: boolean;
+    parentAffine: Affine;
+  }
+  interface DeferredPad { entry: IpcPadFeature; primRef: string; padStackRef: string; baseX: number; baseY: number; linear: Affine }
+  interface DeferredSlot { slot: IpcSlotFeature; hole: IpcHoleFeature; primRef: string; affine: Affine }
+  interface StepBucket {
+    summary: IpcStepSummary | null;
+    hasProfile: boolean;
+    featureCount: number;
+    traces: IpcTraceSegment[];
+    polygons: IpcPolygonFeature[];
+    pads: IpcPadFeature[];
+    holes: IpcHoleFeature[];
+    slots: IpcSlotFeature[];
+    components: IpcComponentPlacement[];
+    profileOutlines: IpcPoint2D[][];
+    profileCutouts: IpcPoint2D[][];
+    netPinsMap: Map<string, Set<string>>;
+    deferredPads: DeferredPad[];
+    deferredSlots: DeferredSlot[];
+    repeats: StepRepeatSpec[];
+  }
+  const newBucket = (summary: IpcStepSummary | null): StepBucket => ({
+    summary, hasProfile: false, featureCount: 0,
+    traces: [], polygons: [], pads: [], holes: [], slots: [], components: [],
+    profileOutlines: [], profileCutouts: [], netPinsMap: new Map(),
+    deferredPads: [], deferredSlots: [], repeats: [],
+  });
+  const implicitBucket = newBucket(null);
+  const stepBuckets: StepBucket[] = [];
+  const bucketStack: StepBucket[] = [];
+  let curBucket: StepBucket = implicitBucket;
+  // Live views into the current bucket; swapped on Step enter/exit so
+  // the feature handlers below keep pushing into plain arrays.
+  let traces = curBucket.traces;
+  let polygons = curBucket.polygons;
+  let pads = curBucket.pads;
+  let holes = curBucket.holes;
+  let components = curBucket.components;
+  let netPinsMap = curBucket.netPinsMap;
+  let deferredPads = curBucket.deferredPads;
+  const setBucket = (bucket: StepBucket) => {
+    curBucket = bucket;
+    traces = bucket.traces;
+    polygons = bucket.polygons;
+    pads = bucket.pads;
+    holes = bucket.holes;
+    components = bucket.components;
+    netPinsMap = bucket.netPinsMap;
+    deferredPads = bucket.deferredPads;
+  };
+  const contentStepRefs: string[] = [];
+  let contentDepth = 0;
 
   const addNetPin = (net: string, refDes: string, pin: string) => {
     if (!net || !refDes) return;
@@ -609,11 +712,22 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let curPadStackDef: {name:string;byLayer:Map<string,string>;firstRef:string;holeDiaMm:number}|null=null;
   let curPadStackPadLayer = '';
   let curPadStackPadUse = '';
-  const deferredPads: Array<{entry:IpcPadFeature;primRef:string;padStackRef:string;baseX:number;baseY:number;linear:Affine}> = [];
 
+  // Profile collection: a stack of point collectors so outline and
+  // cutout rings (Polygon / Cutout / Contour nestings, direct
+  // PolyBegin variants, multiple polygons) each land in the right list.
   let inProfile = false;
-  let profileStarted = false;
-  let curProfilePts: IpcPoint2D[] = [];
+  let profileCutoutDepth = 0;
+  let profileLocalAffine: Affine = IDENTITY_AFFINE;
+  interface ProfileCollector { kind: 'outline' | 'cutout'; via: string; pts: IpcPoint2D[] }
+  let profileCollectors: ProfileCollector[] = [];
+  const emitProfileCollector = (collector: ProfileCollector) => {
+    if (collector.pts.length < 3) return;
+    if (collector.kind === 'cutout') curBucket.profileCutouts.push(collector.pts);
+    else curBucket.profileOutlines.push(collector.pts);
+    curBucket.hasProfile = true;
+  };
+  const profileAffine = (): Affine => composeAffine(curAffine(), profileLocalAffine);
 
   let activeLayerFeature: string | null = null;
   const layerFeatureStack: Array<{ name: string | null; negative: boolean }> = [];
@@ -691,7 +805,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let copperPolyPts: IpcPoint2D[] = [];
   let inCutout = false;
   let cutoutPts: IpcPoint2D[] = [];
-  let currentStep: IpcStepSummary | null = null;
+  // SlotCavity + StepRepeat collection state.
+  interface SlotState {
+    name: string; net: string; layerName: string; platingStatus: string;
+    fromLayer?: string; toLayer?: string;
+    parentAffine: Affine; locX: number; locY: number; rotDeg: number; mirror: boolean;
+    outlinePts: IpcPoint2D[] | null; primRef: string; inlineShape: PrimitiveSize | null;
+    attrWidthMm: number; attrHeightMm: number;
+  }
+  let curSlot: SlotState | null = null;
+  let slotOutlineDepth = 0;
+  let curRepeat: (StepRepeatSpec & { locSeen: boolean }) | null = null;
 
   let pendingTrace: {
     x1: number;
@@ -886,6 +1010,119 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     padStackLayerPads = [];
   };
 
+  // Outline points for a standard primitive in its local frame.
+  const primOutlinePts = (shape: PrimitiveSize): IpcPoint2D[] => {
+    const pts: IpcPoint2D[] = [];
+    if (shape.shapeKind === 'round' || shape.shapeKind === 'oval' || shape.shapeKind === 'annulus') {
+      const n = 24;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        pts.push({
+          x: shape.offsetXMm + (shape.widthMm / 2) * Math.cos(a),
+          y: shape.offsetYMm + (shape.heightMm / 2) * Math.sin(a),
+        });
+      }
+    } else {
+      const hw = shape.widthMm / 2;
+      const hh = shape.heightMm / 2;
+      pts.push(
+        { x: shape.offsetXMm - hw, y: shape.offsetYMm - hh },
+        { x: shape.offsetXMm + hw, y: shape.offsetYMm - hh },
+        { x: shape.offsetXMm + hw, y: shape.offsetYMm + hh },
+        { x: shape.offsetXMm - hw, y: shape.offsetYMm + hh },
+      );
+    }
+    return pts;
+  };
+
+  const applySlotShape = (slot: IpcSlotFeature, hole: IpcHoleFeature, shape: PrimitiveSize, affine: Affine) => {
+    const center = applyAffine(affine, shape.offsetXMm, shape.offsetYMm);
+    slot.x = center.x;
+    slot.y = center.y;
+    slot.widthMm = shape.widthMm;
+    slot.heightMm = shape.heightMm;
+    slot.diameterMm = Math.min(shape.widthMm, shape.heightMm);
+    slot.points = primOutlinePts(shape).map((pt) => applyAffine(affine, pt.x, pt.y));
+    hole.x = center.x;
+    hole.y = center.y;
+    hole.diameterMm = slot.diameterMm;
+  };
+
+  const flushSlot = () => {
+    if (!curSlot) return;
+    const st = curSlot;
+    curSlot = null;
+    slotOutlineDepth = 0;
+    if (isNegativePolarity()) return;
+    const affine = composeAffine(
+      st.parentAffine,
+      affineFromLocRotMirror(st.locX, st.locY, st.rotDeg, st.mirror),
+    );
+    const mirrored = affineDet(affine) < 0;
+    const rotationDeg = normalizeDeg((Math.atan2(affine.b, affine.a) * 180) / Math.PI);
+    const slot: IpcSlotFeature = {
+      name: st.name,
+      net: st.net,
+      ...(st.layerName ? { layerName: st.layerName } : {}),
+      x: 0, y: 0, widthMm: 0, heightMm: 0, diameterMm: 0,
+      points: [],
+      platingStatus: st.platingStatus,
+      ...(st.fromLayer ? { fromLayer: st.fromLayer } : {}),
+      ...(st.toLayer ? { toLayer: st.toLayer } : {}),
+      ...(rotationDeg ? { rotationDeg } : {}),
+      ...(mirrored ? { mirror: true } : {}),
+    };
+    const hole: IpcHoleFeature = {
+      name: st.name,
+      net: st.net,
+      x: 0, y: 0, diameterMm: 0, padDiameterMm: null,
+      platingStatus: st.platingStatus,
+      ...(st.fromLayer ? { fromLayer: st.fromLayer } : {}),
+      ...(st.toLayer ? { toLayer: st.toLayer } : {}),
+    };
+    if (st.outlinePts && st.outlinePts.length >= 3) {
+      slot.points = st.outlinePts.map((pt) => applyAffine(affine, pt.x, pt.y));
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const pt of slot.points) {
+        minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x);
+        minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y);
+      }
+      slot.x = (minX + maxX) / 2;
+      slot.y = (minY + maxY) / 2;
+      slot.widthMm = maxX - minX;
+      slot.heightMm = maxY - minY;
+      slot.diameterMm = Math.min(slot.widthMm, slot.heightMm);
+      hole.x = slot.x;
+      hole.y = slot.y;
+      hole.diameterMm = slot.diameterMm;
+    } else {
+      const shape = (st.primRef ? stdPrims.get(st.primRef) : undefined) ?? st.inlineShape ?? undefined;
+      if (shape) {
+        applySlotShape(slot, hole, shape, affine);
+      } else if (st.attrWidthMm > 0 || st.attrHeightMm > 0) {
+        const w = st.attrWidthMm || st.attrHeightMm;
+        const h = st.attrHeightMm || st.attrWidthMm;
+        applySlotShape(slot, hole, prim(w, h, w === h ? 'round' : 'oval'), affine);
+      } else if (st.primRef) {
+        // Dictionary entry may follow the Step; resolve after the scan
+        // with a placeholder diameter so the slot is never dropped.
+        slot.diameterMm = 0.4;
+        slot.widthMm = 0.4;
+        slot.heightMm = 0.4;
+        const center = applyAffine(affine, 0, 0);
+        slot.x = center.x; slot.y = center.y;
+        hole.x = center.x; hole.y = center.y; hole.diameterMm = 0.4;
+        curBucket.deferredSlots.push({ slot, hole, primRef: st.primRef, affine });
+      } else {
+        return;
+      }
+    }
+    if (!(slot.diameterMm > 0)) return;
+    curBucket.slots.push(slot);
+    holes.push(hole);
+    curBucket.featureCount++;
+  };
+
   const expandPackageBounds = (x: number, y: number) => {
     if (!curPackage || !packageOutlineTarget || !Number.isFinite(x) || !Number.isFinite(y)) return;
     const key = packageOutlineTarget === 'assembly' ? 'assemblyBoundsMm' : 'outlineBoundsMm';
@@ -909,6 +1146,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         if (shapes.length===1 && shapes[0].provisional && !shape.provisional) shapes[0]=shape; else shapes.push(shape);
       }
       else if (inPad && (!padInlineShape || (padInlineShape.provisional && !shape.provisional))) { padInlineShape = shape; padInlineWidth=shape.widthMm; padInlineHeight=shape.heightMm; padInlineDia=shape.diameterMm; }
+      else if (curSlot && (!curSlot.inlineShape || (curSlot.inlineShape.provisional && !shape.provisional))) curSlot.inlineShape = shape;
     };
     const primUnit = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
 
@@ -947,6 +1185,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'circle') {
       const d = unitToMm(num(attrs.diameter, 0), primUnit);
       if (d > 0) addPrimShape(prim(d, d, 'round'));
+    } else if (name === 'rect' && (curSlot || dictEntryStack.length > 0)) {
+      const w = unitToMm(num(attrs.width, 0), primUnit);
+      const h = unitToMm(num(attrs.height, 0), primUnit);
+      if (w > 0 && h > 0) addPrimShape(prim(w, h, 'rect'));
     } else if (name === 'rectcenter' || name === 'rectround' || name === 'rectcham' || name === 'oval') {
       const w = unitToMm(num(attrs.width, 0), primUnit);
       const h = unitToMm(num(attrs.height, 0), primUnit);
@@ -976,13 +1218,81 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           }
         }
       }
+    } else if (name === 'content') {
+      contentDepth++;
+    } else if (name === 'stepref') {
+      const ref = attrs.name || attrs.stepRef || attrs.ref || '';
+      if (ref && contentDepth > 0) contentStepRefs.push(ref);
+      if (ref && curRepeat && !curRepeat.ref) curRepeat.ref = ref;
     } else if (name === 'step') {
-      currentStep = { name: attrs.name || `step-${steps.length + 1}`, componentCount: 0 };
-      steps.push(currentStep);
+      const summary: IpcStepSummary = {
+        name: attrs.name || `step-${stepBuckets.length + 1}`,
+        ...(attrs.type ? { type: attrs.type } : {}),
+        componentCount: 0,
+      };
+      const bucket = newBucket(summary);
+      stepBuckets.push(bucket);
+      bucketStack.push(bucket);
+      setBucket(bucket);
     } else if (name === 'profile') {
       inProfile = true;
-      profileStarted = false;
-      curProfilePts = [];
+      profileCutoutDepth = 0;
+      profileCollectors = [];
+      profileLocalAffine = IDENTITY_AFFINE;
+      curBucket.hasProfile = true;
+      curBucket.featureCount++;
+    } else if (name === 'steprepeat') {
+      const intAttr = (...keys: string[]): number => {
+        for (const key of keys) {
+          const v = num(attrs[key], NaN);
+          if (Number.isFinite(v)) return Math.trunc(v);
+        }
+        return NaN;
+      };
+      const lenAttr = (...keys: string[]): number => {
+        for (const key of keys) {
+          const v = num(attrs[key], NaN);
+          if (Number.isFinite(v)) return unitToMm(v, globalUnit);
+        }
+        return NaN;
+      };
+      const nx = intAttr('nx', 'xCount', 'numX', 'countX', 'repeatX', 'columns');
+      const ny = intAttr('ny', 'yCount', 'numY', 'countY', 'repeatY', 'rows');
+      curRepeat = {
+        ref: attrs.stepRef || attrs.name || attrs.ref || attrs.stepName || '',
+        x: lenAttr('x') || 0,
+        y: lenAttr('y') || 0,
+        nx: Number.isFinite(nx) && nx > 0 ? nx : 1,
+        ny: Number.isFinite(ny) && ny > 0 ? ny : 1,
+        dx: lenAttr('dx', 'xStep', 'stepX', 'pitchX', 'xPitch') || 0,
+        dy: lenAttr('dy', 'yStep', 'stepY', 'pitchY', 'yPitch') || 0,
+        angleDeg: num(attrs.angle, num(attrs.rotation, 0)),
+        mirror: parseMirrorAttr(attrs.mirror),
+        parentAffine: curAffine(),
+        locSeen: attrs.x !== undefined || attrs.y !== undefined,
+      };
+      curBucket.featureCount++;
+    } else if (name === 'slotcavity' || name === 'slot') {
+      const span = activeLayerFeature ? drillLayerSpans.get(activeLayerFeature) : undefined;
+      curSlot = {
+        name: attrs.name || '',
+        net: attrs.net || activeSetNet,
+        layerName: attrs.layerRef || activeLayerFeature || '',
+        platingStatus: (attrs.platingStatus || 'PLATED').toUpperCase(),
+        fromLayer: attrs.fromLayer || span?.fromLayer,
+        toLayer: attrs.toLayer || span?.toLayer,
+        parentAffine: curAffine(),
+        locX: unitToMm(num(attrs.x, 0), globalUnit),
+        locY: unitToMm(num(attrs.y, 0), globalUnit),
+        rotDeg: num(attrs.rotation, num(attrs.angle, 0)),
+        mirror: parseMirrorAttr(attrs.mirror),
+        outlinePts: null,
+        primRef: '',
+        inlineShape: null,
+        attrWidthMm: unitToMm(num(attrs.width, num(attrs.diameter, 0)), globalUnit),
+        attrHeightMm: unitToMm(num(attrs.height, num(attrs.diameter, 0)), globalUnit),
+      };
+      slotOutlineDepth = 0;
     } else if (name === 'package') {
       inPackage = true;
       packageDepth++;
@@ -1020,6 +1330,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         y: 0,
       };
       curPackagePinPrimRef = '';
+    } else if (name === 'outline' && curSlot) {
+      slotOutlineDepth++;
     } else if (name === 'component') {
       inComponent = true;
       const layerRef = attrs.layerRef || '';
@@ -1059,6 +1371,12 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       padStackHoles = [];
       padStackLayerPads = [];
     } else if (name === 'layerfeature') {
+      curBucket.featureCount++;
+      if (curSlot && attrs.layerRef) {
+        curSlot.layerName = attrs.layerRef;
+        const span = drillLayerSpans.get(attrs.layerRef);
+        if (span) { curSlot.fromLayer = span.fromLayer; curSlot.toLayer = span.toLayer; }
+      }
       layerFeatureStack.push({ name: activeLayerFeature, negative: layerFeatureNegative });
       activeLayerFeature = attrs.layerRef || null;
       activeSetNet = '';
@@ -1068,6 +1386,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'set') {
       setStack.push({ net: activeSetNet, padUsage: activeSetPadUsage, negative: activeSetNegative });
       activeSetNet = attrs.net ?? '';
+      if (curSlot && attrs.net) curSlot.net = attrs.net;
       activeSetPadUsage = attrs.padUsage ?? '';
       activeSetNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
     } else if (name === 'features' || name === 'group') {
@@ -1133,7 +1452,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         curHole = null;
       }
     } else if (name === 'span') {
-      if (curHole) {
+      if (curSlot) {
+        curSlot.fromLayer = attrs.fromLayer || curSlot.fromLayer;
+        curSlot.toLayer = attrs.toLayer || curSlot.toLayer;
+      } else if (curHole) {
         curHole.fromLayer = attrs.fromLayer || undefined;
         curHole.toLayer = attrs.toLayer || undefined;
       } else if (currentDrillLayer && attrs.fromLayer && attrs.toLayer) {
@@ -1145,6 +1467,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         if (!curPadStackDef.firstRef) curPadStackDef.firstRef = attrs.id;
       }
       if (inPad && attrs.id) padPrimRef = attrs.id;
+      if (curSlot && attrs.id) curSlot.primRef = attrs.id;
       if (curPackagePin && attrs.id) curPackagePinPrimRef = attrs.id;
     } else if (name === 'pinref') {
       if (inPad) {
@@ -1159,7 +1482,28 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const hasRot = attrs.rotation !== undefined;
       const hasMirror = attrs.mirror !== undefined;
       const hasLoc = attrs.x !== undefined || attrs.y !== undefined;
-      if (inComponent && curComp && parent === 'component') {
+      if (curSlot && (parent === 'slotcavity' || parent === 'slot')) {
+        if (hasRot) curSlot.rotDeg = num(attrs.rotation, 0);
+        if (hasMirror) curSlot.mirror = parseMirrorAttr(attrs.mirror);
+        if (hasLoc) {
+          curSlot.locX = unitToMm(num(attrs.x, 0), globalUnit);
+          curSlot.locY = unitToMm(num(attrs.y, 0), globalUnit);
+        }
+      } else if (curRepeat && parent === 'steprepeat') {
+        if (hasRot) curRepeat.angleDeg = num(attrs.rotation, 0);
+        if (hasMirror) curRepeat.mirror = parseMirrorAttr(attrs.mirror);
+        if (hasLoc) {
+          curRepeat.x = unitToMm(num(attrs.x, 0), globalUnit);
+          curRepeat.y = unitToMm(num(attrs.y, 0), globalUnit);
+          curRepeat.locSeen = true;
+        }
+      } else if (inProfile && parent === 'profile') {
+        const locX = hasLoc ? unitToMm(num(attrs.x, 0), globalUnit) : profileLocalAffine.e;
+        const locY = hasLoc ? unitToMm(num(attrs.y, 0), globalUnit) : profileLocalAffine.f;
+        const rot = hasRot ? num(attrs.rotation, 0) : 0;
+        const mir = hasMirror ? parseMirrorAttr(attrs.mirror) : affineDet(profileLocalAffine) < 0;
+        profileLocalAffine = affineFromLocRotMirror(locX, locY, rot, mir);
+      } else if (inComponent && curComp && parent === 'component') {
         if (hasRot) compRotDeg = num(attrs.rotation, 0);
         if (hasMirror) compMirror = parseMirrorAttr(attrs.mirror);
         if (hasLoc) {
@@ -1187,7 +1531,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     } else if (name === 'location') {
       const x = unitToMm(num(attrs.x, 0), globalUnit);
       const y = unitToMm(num(attrs.y, 0), globalUnit);
-      if (curPackagePin) {
+      const locParent = stack[stack.length - 1];
+      if (curSlot && (locParent === 'slotcavity' || locParent === 'slot')) {
+        curSlot.locX = x;
+        curSlot.locY = y;
+      } else if (curRepeat && locParent === 'steprepeat') {
+        curRepeat.x = x;
+        curRepeat.y = y;
+        curRepeat.locSeen = true;
+      } else if (inProfile && locParent === 'profile') {
+        profileLocalAffine = { ...profileLocalAffine, e: x, f: y };
+      } else if (curPackagePin) {
         curPackagePin.x = x;
         curPackagePin.y = y;
       } else if (inComponent && curComp) {
@@ -1258,12 +1612,25 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         polyWidthMm = 0;
       }
     } else if (name === 'polygon') {
-      if (!inProfile && inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+      if (curSlot) {
+        if (!curSlot.outlinePts) curSlot.outlinePts = [];
+      } else if (inProfile) {
+        profileCollectors.push({
+          kind: profileCutoutDepth > 0 ? 'cutout' : 'outline',
+          via: 'polygon',
+          pts: [],
+        });
+      } else if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
         inCopperPolygon = true;
         copperPolyPts = [];
       }
     } else if (name === 'cutout') {
-      if (!inProfile && inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+      if (inProfile) {
+        profileCutoutDepth++;
+        // Direct PolyBegin... ring under Cutout collects here; a nested
+        // <Polygon> pushes its own collector and this one stays empty.
+        profileCollectors.push({ kind: 'cutout', via: 'cutout', pts: [] });
+      } else if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
         inCutout = true;
         cutoutPts = [];
       }
@@ -1272,11 +1639,27 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (contourPts && contourCutoutDepth===0) {
+        if (curSlot) {
+          if (!curSlot.outlinePts) curSlot.outlinePts = [];
+          curSlot.outlinePts.push({ x, y });
+        } else if (inProfile) {
+          const pt = applyAffine(profileAffine(), x, y);
+          const top = profileCollectors[profileCollectors.length - 1];
+          if (top && top.via === 'implicit' && top.pts.length > 0) {
+            emitProfileCollector(profileCollectors.pop()!);
+            profileCollectors.push({
+              kind: profileCutoutDepth > 0 ? 'cutout' : 'outline', via: 'implicit', pts: [pt],
+            });
+          } else if (top) {
+            top.pts = [pt];
+          } else {
+            profileCollectors.push({
+              kind: profileCutoutDepth > 0 ? 'cutout' : 'outline', via: 'implicit', pts: [pt],
+            });
+          }
+        } else if (contourPts && contourCutoutDepth===0) {
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
-        } else if (inProfile && !profileStarted) {
-          curProfilePts = [applyAffine(curAffine(), x, y)];
         } else if (inPolyline) {
           const pt = applyAffine(curAffine(), x, y);
           polySteps = [{ x: pt.x, y: pt.y, isArc: false, cx: 0, cy: 0, cw: false }];
@@ -1291,11 +1674,15 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (contourPts && contourCutoutDepth===0) {
+        if (curSlot) {
+          if (!curSlot.outlinePts) curSlot.outlinePts = [];
+          curSlot.outlinePts.push({ x, y });
+        } else if (inProfile) {
+          const top = profileCollectors[profileCollectors.length - 1];
+          if (top) top.pts.push(applyAffine(profileAffine(), x, y));
+        } else if (contourPts && contourCutoutDepth===0) {
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
-        } else if (inProfile && !profileStarted) {
-          curProfilePts.push(applyAffine(curAffine(), x, y));
         } else if (inPolyline) {
           const pt = applyAffine(curAffine(), x, y);
           polySteps.push({ x: pt.x, y: pt.y, isArc: false, cx: 0, cy: 0, cw: false });
@@ -1313,11 +1700,22 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (contourPts && contourCutoutDepth===0) {
+        if (curSlot) {
+          if (!curSlot.outlinePts) curSlot.outlinePts = [];
+          // Local-space tessellation; the slot affine (incl. mirror)
+          // transforms the points at flush, flipping handedness.
+          appendArcPoints(curSlot.outlinePts, x, y, cx, cy, cw);
+        } else if (inProfile) {
+          const top = profileCollectors[profileCollectors.length - 1];
+          if (top) {
+            const t = profileAffine();
+            const pt = applyAffine(t, x, y);
+            const cp = applyAffine(t, cx, cy);
+            appendArcPoints(top.pts, pt.x, pt.y, cp.x, cp.y, cw !== (affineDet(t) < 0));
+          }
+        } else if (contourPts && contourCutoutDepth===0) {
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           appendArcPoints(contourPts, unitToMm(num(attrs.x,0),u), unitToMm(num(attrs.y,0),u), unitToMm(num(attrs.centerX,0),u), unitToMm(num(attrs.centerY,0),u), cw);
-        } else if (inProfile && !profileStarted) {
-          curProfilePts.push(applyAffine(curAffine(), x, y));
         } else if (inPolyline || inCopperPolygon || inCutout) {
           const t = curAffine();
           const pt = applyAffine(t, x, y);
@@ -1370,9 +1768,13 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const shape=entry?unionPrims(entry.shapes):undefined;
       if (entry && shape) stdPrims.set(entry.id,shape);
       entryStdId = dictEntryStack.length?dictEntryStack[dictEntryStack.length-1].id:null;
-    } else if (name === 'polygon' && inProfile && !profileStarted && curProfilePts.length >= 3) {
-      profileOutline.push(...curProfilePts);
-      profileStarted = true;
+    } else if (name === 'polygon' && inProfile) {
+      const top = profileCollectors[profileCollectors.length - 1];
+      if (top && top.via === 'polygon') emitProfileCollector(profileCollectors.pop()!);
+    } else if (name === 'cutout' && inProfile) {
+      const top = profileCollectors[profileCollectors.length - 1];
+      if (top && top.via === 'cutout') emitProfileCollector(profileCollectors.pop()!);
+      profileCutoutDepth = Math.max(0, profileCutoutDepth - 1);
     } else if (name === 'polygon' && inCopperPolygon) {
       if (activeLayerFeature && conductorSet.has(activeLayerFeature) && copperPolyPts.length >= 3) {
         polygons.push({
@@ -1395,9 +1797,25 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       }
       inCutout = false;
       cutoutPts = [];
+    } else if (name === 'content') {
+      contentDepth = Math.max(0, contentDepth - 1);
     } else if (name === 'step') {
-      currentStep = null;
+      bucketStack.pop();
+      setBucket(bucketStack[bucketStack.length - 1] ?? implicitBucket);
+    } else if (name === 'steprepeat') {
+      if (curRepeat) {
+        const { locSeen: _locSeen, ...spec } = curRepeat;
+        if (spec.ref) curBucket.repeats.push(spec);
+        curRepeat = null;
+      }
+    } else if (name === 'slotcavity' || name === 'slot') {
+      flushSlot();
+    } else if (name === 'outline' && curSlot) {
+      slotOutlineDepth = Math.max(0, slotOutlineDepth - 1);
     } else if (name === 'profile') {
+      for (const collector of profileCollectors) emitProfileCollector(collector);
+      profileCollectors = [];
+      profileCutoutDepth = 0;
       inProfile = false;
     } else if (name === 'assemblydrawing') {
       inAssemblyDrawing = false;
@@ -1451,7 +1869,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           if (curComp.side === 'OTHER') curComp.side = 'BOTTOM';
         }
         components.push(curComp);
-        if (currentStep) currentStep.componentCount++;
+        if (curBucket.summary) curBucket.summary.componentCount++;
       }
       inComponent = false;
       curComp = null;
@@ -1516,34 +1934,246 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
   });
 
-  for (const d of deferredPads) {
-    let ref=d.primRef && stdPrims.has(d.primRef) ? d.primRef : '';
-    if (!ref && d.padStackRef) {
-      const def=padStackDefs.get(d.padStackRef);
-      ref=def?.byLayer.get(d.entry.layerName) || def?.firstRef || '';
-    }
-    const shape=ref?stdPrims.get(ref):undefined;
-    if (shape) {
-      const off=applyAffineLinear(d.linear,shape.offsetXMm,shape.offsetYMm);
-      d.entry.x=d.baseX+off.x; d.entry.y=d.baseY+off.y;
-      d.entry.widthMm=shape.widthMm; d.entry.heightMm=shape.heightMm;
-      d.entry.diameterMm=shape.diameterMm; d.entry.shapeKind=shape.shapeKind;
-      for (const h of holes) if (Math.hypot(h.x-d.baseX,h.y-d.baseY)<=0.05) {
-        if (h.padDiameterMm===null || h.padDiameterMm<shape.diameterMm) h.padDiameterMm=shape.diameterMm;
-        if (drillLayerSpans.has(d.entry.layerName)) h.diameterMm=shape.diameterMm;
+  // Resolve deferred primitive references per bucket (dictionary may
+  // follow the Step that uses it).
+  for (const bucket of [implicitBucket, ...stepBuckets]) {
+    for (const d of bucket.deferredPads) {
+      let ref = d.primRef && stdPrims.has(d.primRef) ? d.primRef : '';
+      if (!ref && d.padStackRef) {
+        const def = padStackDefs.get(d.padStackRef);
+        ref = def?.byLayer.get(d.entry.layerName) || def?.firstRef || '';
+      }
+      const shape = ref ? stdPrims.get(ref) : undefined;
+      if (shape) {
+        const off = applyAffineLinear(d.linear, shape.offsetXMm, shape.offsetYMm);
+        d.entry.x = d.baseX + off.x; d.entry.y = d.baseY + off.y;
+        d.entry.widthMm = shape.widthMm; d.entry.heightMm = shape.heightMm;
+        d.entry.diameterMm = shape.diameterMm; d.entry.shapeKind = shape.shapeKind;
+        for (const h of bucket.holes) if (Math.hypot(h.x - d.baseX, h.y - d.baseY) <= 0.05) {
+          if (h.padDiameterMm === null || h.padDiameterMm < shape.diameterMm) h.padDiameterMm = shape.diameterMm;
+          if (drillLayerSpans.has(d.entry.layerName)) h.diameterMm = shape.diameterMm;
+        }
       }
     }
+    for (const d of bucket.deferredSlots) {
+      const shape = stdPrims.get(d.primRef);
+      if (shape) applySlotShape(d.slot, d.hole, shape, d.affine);
+    }
   }
+
+  // Select the primary Step and assemble its geometry, expanding
+  // StepRepeat instances recursively. Unrelated Steps contribute
+  // nothing; geometry outside any Step is used only when there are no
+  // Steps, or the selected assembly is empty (minimal documents).
+  const stepInfos: IpcStepInfo[] = stepBuckets.map((bucket) => ({
+    name: bucket.summary!.name,
+    type: bucket.summary!.type,
+    hasProfile: bucket.hasProfile,
+    componentCount: bucket.summary!.componentCount,
+    featureCount: bucket.featureCount + bucket.repeats.length,
+    stepRepeatRefs: bucket.repeats.map((r) => r.ref),
+  }));
+  const selectedIndex = selectPrimaryStepIndex(stepInfos, contentStepRefs);
+  if (selectedIndex >= 0) stepBuckets[selectedIndex].summary!.selected = true;
+  const bucketByName = new Map<string, StepBucket>();
+  for (const bucket of stepBuckets) {
+    if (!bucketByName.has(bucket.summary!.name)) bucketByName.set(bucket.summary!.name, bucket);
+  }
+
+  const outTraces: IpcTraceSegment[] = [];
+  const outPolygons: IpcPolygonFeature[] = [];
+  const outPads: IpcPadFeature[] = [];
+  const outHoles: IpcHoleFeature[] = [];
+  const outSlots: IpcSlotFeature[] = [];
+  const outComponents: IpcComponentPlacement[] = [];
+  const outProfileOutlines: IpcPoint2D[][] = [];
+  const outProfileCutouts: IpcPoint2D[][] = [];
+  const outNetPinsMap = new Map<string, Set<string>>();
+  // DoS caps on StepRepeat expansion.
+  const MAX_STEP_INSTANCES = 4096;
+  const MAX_EXPANDED_FEATURES = 1_000_000;
+  let instanceCount = 0;
+  let expandedFeatures = 0;
+
+  const axisRotationDeg = (t: Affine): number =>
+    normalizeDeg((Math.atan2(t.b, t.a) * 180) / Math.PI);
+
+  const assembleBucket = (
+    bucket: StepBucket,
+    affine: Affine,
+    instance: string,
+    visiting: Set<StepBucket>,
+  ): void => {
+    const identity = isIdentityAffine(affine);
+    const mirrored = affineDet(affine) < 0;
+    const ownCount =
+      bucket.traces.length + bucket.polygons.length + bucket.pads.length +
+      bucket.holes.length + bucket.slots.length + bucket.components.length;
+    if (!identity) {
+      expandedFeatures += ownCount;
+      if (expandedFeatures > MAX_EXPANDED_FEATURES) return;
+    }
+    const prov = instance ? { stepInstance: instance } : {};
+    for (const t of bucket.traces) {
+      if (identity) { outTraces.push(t); continue; }
+      const p1 = applyAffine(affine, t.x1, t.y1);
+      const p2 = applyAffine(affine, t.x2, t.y2);
+      const seg: IpcTraceSegment = {
+        ...t, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ...prov,
+      };
+      if (t.isArc && t.centerX !== undefined && t.centerY !== undefined) {
+        const c = applyAffine(affine, t.centerX, t.centerY);
+        seg.centerX = c.x;
+        seg.centerY = c.y;
+        seg.clockwise = Boolean(t.clockwise) !== mirrored;
+      }
+      outTraces.push(seg);
+    }
+    for (const poly of bucket.polygons) {
+      outPolygons.push(identity ? poly : {
+        ...poly,
+        points: poly.points.map((pt) => applyAffine(affine, pt.x, pt.y)),
+        ...prov,
+      });
+    }
+    for (const pad of bucket.pads) {
+      if (identity) { outPads.push(pad); continue; }
+      const center = applyAffine(affine, pad.x, pad.y);
+      const total = composeAffine(
+        affine,
+        affineFromLocRotMirror(0, 0, pad.rotationDeg ?? 0, Boolean(pad.mirror)),
+      );
+      const copy: IpcPadFeature = { ...pad, x: center.x, y: center.y, ...prov };
+      const rot = axisRotationDeg(total);
+      if (rot) copy.rotationDeg = rot; else delete copy.rotationDeg;
+      if (affineDet(total) < 0) copy.mirror = true; else delete copy.mirror;
+      outPads.push(copy);
+    }
+    for (const hole of bucket.holes) {
+      if (identity) { outHoles.push(hole); continue; }
+      const center = applyAffine(affine, hole.x, hole.y);
+      outHoles.push({ ...hole, x: center.x, y: center.y, ...prov });
+    }
+    for (const slot of bucket.slots) {
+      if (identity) { outSlots.push(slot); continue; }
+      const center = applyAffine(affine, slot.x, slot.y);
+      const total = composeAffine(
+        affine,
+        affineFromLocRotMirror(0, 0, slot.rotationDeg ?? 0, Boolean(slot.mirror)),
+      );
+      const copy: IpcSlotFeature = {
+        ...slot,
+        x: center.x,
+        y: center.y,
+        points: slot.points.map((pt) => applyAffine(affine, pt.x, pt.y)),
+        ...prov,
+      };
+      const rot = axisRotationDeg(total);
+      if (rot) copy.rotationDeg = rot; else delete copy.rotationDeg;
+      if (affineDet(total) < 0) copy.mirror = true; else delete copy.mirror;
+      outSlots.push(copy);
+    }
+    for (const comp of bucket.components) {
+      if (identity) { outComponents.push(comp); continue; }
+      const center = applyAffine(affine, comp.x, comp.y);
+      const total = composeAffine(
+        affine,
+        affineFromLocRotMirror(0, 0, comp.rotationDeg, Boolean(comp.mirror)),
+      );
+      const totalMirrored = affineDet(total) < 0;
+      const copy: IpcComponentPlacement = {
+        ...comp,
+        x: center.x,
+        y: center.y,
+        rotationDeg: normalizeDeg(
+          (Math.atan2(totalMirrored ? -total.b : total.b, totalMirrored ? -total.a : total.a) * 180) /
+            Math.PI,
+        ),
+        ...prov,
+      };
+      if (totalMirrored) copy.mirror = true; else delete copy.mirror;
+      if (mirrored) {
+        copy.side = comp.side === 'TOP' ? 'BOTTOM' : comp.side === 'BOTTOM' ? 'TOP' : 'BOTTOM';
+      }
+      outComponents.push(copy);
+    }
+    for (const outline of bucket.profileOutlines) {
+      outProfileOutlines.push(
+        identity ? outline : outline.map((pt) => applyAffine(affine, pt.x, pt.y)),
+      );
+    }
+    for (const cutout of bucket.profileCutouts) {
+      outProfileCutouts.push(
+        identity ? cutout : cutout.map((pt) => applyAffine(affine, pt.x, pt.y)),
+      );
+    }
+    // Net/refDes names stay unqualified across instances (downstream
+    // compatibility); provenance rides on the features themselves.
+    for (const [net, labels] of bucket.netPinsMap) {
+      let set = outNetPinsMap.get(net);
+      if (!set) { set = new Set(); outNetPinsMap.set(net, set); }
+      for (const label of labels) set.add(label);
+    }
+    for (const repeat of bucket.repeats) {
+      const target = bucketByName.get(repeat.ref);
+      if (!target || visiting.has(target)) continue; // unknown / cycle
+      for (let j = 0; j < repeat.ny; j++) {
+        for (let i = 0; i < repeat.nx; i++) {
+          if (instanceCount >= MAX_STEP_INSTANCES) return;
+          if (expandedFeatures > MAX_EXPANDED_FEATURES) return;
+          instanceCount++;
+          const instanceAffine = composeAffine(
+            affine,
+            composeAffine(
+              repeat.parentAffine,
+              affineFromLocRotMirror(
+                repeat.x + i * repeat.dx,
+                repeat.y + j * repeat.dy,
+                repeat.angleDeg,
+                repeat.mirror,
+              ),
+            ),
+          );
+          const label = `${repeat.ref}[${i},${j}]`;
+          visiting.add(target);
+          assembleBucket(
+            target,
+            instanceAffine,
+            instance ? `${instance}/${label}` : label,
+            visiting,
+          );
+          visiting.delete(target);
+        }
+      }
+    }
+  };
+
+  if (selectedIndex >= 0) {
+    const selected = stepBuckets[selectedIndex];
+    assembleBucket(selected, IDENTITY_AFFINE, '', new Set([selected]));
+    const assembledEmpty =
+      outTraces.length === 0 && outPads.length === 0 && outHoles.length === 0 &&
+      outComponents.length === 0 && outSlots.length === 0 &&
+      outProfileOutlines.length === 0 && outPolygons.length === 0;
+    if (assembledEmpty) {
+      assembleBucket(implicitBucket, IDENTITY_AFFINE, '', new Set([implicitBucket]));
+    }
+  } else {
+    assembleBucket(implicitBucket, IDENTITY_AFFINE, '', new Set([implicitBucket]));
+  }
+  // The selected Step's own profile wins: assembly pushes it first.
+  const profileOutline = outProfileOutlines[0] ?? [];
+
   // Fallback: match standalone `<Hole>`s to co-located conductor pads when padDiameterMm is missing
-  if (holes.some((h) => h.padDiameterMm === null) && pads.length > 0) {
+  if (outHoles.some((h) => h.padDiameterMm === null) && outPads.length > 0) {
     const padBuckets = new Map<string, IpcPadFeature[]>();
-    for (const p of pads) {
+    for (const p of outPads) {
       const key = `${Math.round(p.x * 10)}:${Math.round(p.y * 10)}`;
       const list = padBuckets.get(key) ?? [];
       list.push(p);
       padBuckets.set(key, list);
     }
-    for (const h of holes) {
+    for (const h of outHoles) {
       if (h.padDiameterMm !== null) continue;
       const bx = Math.round(h.x * 10);
       const by = Math.round(h.y * 10);
@@ -1563,7 +2193,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
   }
 
-  // Compute board bounds in mm from profile outline (or fallback to features/components)
+  // Board bounds from all profile outlines (or fallback to features).
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -1574,19 +2204,21 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     if (x > maxX) maxX = x;
     if (y > maxY) maxY = y;
   };
-  if (profileOutline.length > 0) {
-    for (const pt of profileOutline) expand(pt.x, pt.y);
+  if (outProfileOutlines.length > 0) {
+    for (const outline of outProfileOutlines) {
+      for (const pt of outline) expand(pt.x, pt.y);
+    }
   } else {
-    for (const t of traces) {
+    for (const t of outTraces) {
       expand(t.x1, t.y1);
       expand(t.x2, t.y2);
     }
-    for (const p of pads) expand(p.x, p.y);
-    for (const c of components) expand(c.x, c.y);
+    for (const p of outPads) expand(p.x, p.y);
+    for (const c of outComponents) expand(c.x, c.y);
   }
 
   const netPins: Record<string, string[]> = {};
-  for (const [net, set] of netPinsMap.entries()) {
+  for (const [net, set] of outNetPinsMap.entries()) {
     netPins[net] = [...set].sort();
   }
 
@@ -1595,13 +2227,16 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     conductorLayers: orderConductorsByStackup(conductorLayers, preScan.stackupOrder),
     layerSides,
     profileOutline,
+    profileOutlines: outProfileOutlines,
+    profileCutouts: outProfileCutouts,
     boardBoundsMm: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null,
-    traces,
-    polygons,
-    steps,
-    pads,
-    holes,
-    components,
+    traces: outTraces,
+    polygons: outPolygons,
+    steps: stepBuckets.map((bucket) => bucket.summary!),
+    pads: outPads,
+    holes: outHoles,
+    slots: outSlots,
+    components: outComponents,
     packages,
     netPins,
   };

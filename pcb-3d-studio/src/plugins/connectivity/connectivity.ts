@@ -21,6 +21,11 @@ import {
   createXmlTokenStream, decodeXmlEntities, type XmlTokenStream,
 } from '../../core/ipcXmlScanner';
 import { detectDifferentialPairs } from '../search/commandIndex';
+import {
+  reachableStepIndices,
+  selectPrimaryStepIndex,
+  type IpcStepInfo,
+} from '../../core/ipcStepSelection';
 
 /* ------------------------------------------------------------------ types */
 
@@ -258,6 +263,7 @@ export const CONNECTIVITY_RAW_STREAM_MAX_CHARS = 1_000_000;
 const CONNECTIVITY_XML_TAGS = new Set([
   'net', 'logicalnet', 'pinref', 'component', 'package', 'pin', 'layer',
   'layerfeature', 'set', 'padstack', 'hole', 'layerhole',
+  'content', 'stepref', 'step', 'steprepeat', 'profile',
 ]);
 
 /**
@@ -288,6 +294,30 @@ export function parseIpcConnectivityXml(
     netPinRefs: new Map(), allPinRefs: [], components: [], packages: [],
     layers: [], viaCountByNet: new Map(), layersByNet: new Map(),
   };
+  // Step-scoped facts are bucketed per Step (plus an implicit bucket
+  // outside any Step) and merged at the end for the selected Step and
+  // the Steps it transitively StepRepeats — the same selection the
+  // geometry parser uses (ipcStepSelection), so an unrelated Step's
+  // nets/components never leak in. Packages/layers stay global.
+  interface FactBucket {
+    netPinRefs: Map<string, XmlPinRef[]>;
+    allPinRefs: XmlPinRef[];
+    components: XmlComponent[];
+    viaCountByNet: Map<string, number>;
+    layersByNet: Map<string, Set<string>>;
+  }
+  const newFactBucket = (): FactBucket => ({
+    netPinRefs: new Map(), allPinRefs: [], components: [],
+    viaCountByNet: new Map(), layersByNet: new Map(),
+  });
+  const implicitBucket = newFactBucket();
+  const stepBuckets: FactBucket[] = [];
+  const stepInfos: Array<IpcStepInfo & { stepRepeatRefs: string[] }> = [];
+  const stepStack: number[] = [];
+  const contentStepRefs: string[] = [];
+  let contentDepth = 0;
+  const bucket = (): FactBucket =>
+    stepStack.length > 0 ? stepBuckets[stepStack[stepStack.length - 1]] : implicitBucket;
   const stack: string[] = [];
   let currentNet = '';
   let currentPackage: XmlPackage | null = null;
@@ -297,8 +327,9 @@ export function parseIpcConnectivityXml(
 
   const noteLayer = (net: string, layer: string) => {
     if (!net || !layer) return;
-    let s = out.layersByNet.get(net);
-    if (!s) { s = new Set(); out.layersByNet.set(net, s); }
+    const layersByNet = bucket().layersByNet;
+    let s = layersByNet.get(net);
+    if (!s) { s = new Set(); layersByNet.set(net, s); }
     s.add(layer);
   };
 
@@ -309,7 +340,12 @@ export function parseIpcConnectivityXml(
     rawAttrs: string,
   ): void => {
     if (closing) {
-      if (name === 'net' || name === 'logicalnet') currentNet = '';
+      if (name === 'content') contentDepth = Math.max(0, contentDepth - 1);
+      else if (name === 'step') {
+        stepStack.pop();
+        currentNet = ''; layerFeature = ''; setNet = ''; padStackNet = null;
+      }
+      else if (name === 'net' || name === 'logicalnet') currentNet = '';
       else if (name === 'package' && currentPackage) { out.packages.push(currentPackage); currentPackage = null; }
       else if (name === 'layerfeature') { layerFeature = ''; setNet = ''; }
       else if (name === 'set') setNet = '';
@@ -322,11 +358,55 @@ export function parseIpcConnectivityXml(
     // tokens are Pad/Polyline/etc. whose attrs this scan never reads.
     const a = CONNECTIVITY_XML_TAGS.has(name) ? parseAttrsLoose(rawAttrs) : {};
     switch (name) {
-      case 'net':
-      case 'logicalnet':
-        currentNet = a.name ?? '';
-        if (currentNet && !out.netPinRefs.has(currentNet)) out.netPinRefs.set(currentNet, []);
+      case 'content':
+        contentDepth++;
         break;
+      case 'stepref': {
+        const ref = a.name ?? a.stepref ?? a.ref ?? '';
+        if (ref && contentDepth > 0) contentStepRefs.push(ref);
+        if (ref && stack[stack.length - 1] === 'steprepeat' && stepStack.length > 0) {
+          stepInfos[stepStack[stepStack.length - 1]].stepRepeatRefs.push(ref);
+        }
+        break;
+      }
+      case 'step': {
+        const idx = stepBuckets.length;
+        stepBuckets.push(newFactBucket());
+        stepInfos.push({
+          name: a.name ?? `step-${idx + 1}`,
+          type: a.type || undefined,
+          hasProfile: false,
+          componentCount: 0,
+          featureCount: 0,
+          stepRepeatRefs: [],
+        });
+        stepStack.push(idx);
+        currentNet = ''; layerFeature = ''; setNet = ''; padStackNet = null;
+        break;
+      }
+      case 'steprepeat': {
+        if (stepStack.length > 0) {
+          const info = stepInfos[stepStack[stepStack.length - 1]];
+          info.featureCount = (info.featureCount ?? 0) + 1;
+          const ref = a.stepref ?? a.name ?? a.ref ?? a.stepname ?? '';
+          if (ref) info.stepRepeatRefs.push(ref);
+        }
+        break;
+      }
+      case 'profile':
+        if (stepStack.length > 0) {
+          const info = stepInfos[stepStack[stepStack.length - 1]];
+          info.hasProfile = true;
+          info.featureCount = (info.featureCount ?? 0) + 1;
+        }
+        break;
+      case 'net':
+      case 'logicalnet': {
+        currentNet = a.name ?? '';
+        const netPinRefs = bucket().netPinRefs;
+        if (currentNet && !netPinRefs.has(currentNet)) netPinRefs.set(currentNet, []);
+        break;
+      }
       case 'pinref': {
         const ref: XmlPinRef = {
           componentRef: a.componentref ?? a.component ?? '',
@@ -334,17 +414,22 @@ export function parseIpcConnectivityXml(
           netName: currentNet,
         };
         if (ref.componentRef) {
-          out.allPinRefs.push(ref);
+          const b = bucket();
+          b.allPinRefs.push(ref);
           if (currentNet) {
-            const list = out.netPinRefs.get(currentNet) ?? [];
+            const list = b.netPinRefs.get(currentNet) ?? [];
             list.push(ref);
-            out.netPinRefs.set(currentNet, list);
+            b.netPinRefs.set(currentNet, list);
           }
         }
         break;
       }
       case 'component':
-        if (a.refdes) out.components.push({
+        if (a.refdes && stepStack.length > 0) {
+          const info = stepInfos[stepStack[stepStack.length - 1]];
+          info.componentCount = (info.componentCount ?? 0) + 1;
+        }
+        if (a.refdes) bucket().components.push({
           refDes: a.refdes, part: a.part ?? '', packageRef: a.packageref ?? '', layerRef: a.layerref ?? '',
         });
         break;
@@ -360,6 +445,10 @@ export function parseIpcConnectivityXml(
         if (a.name) out.layers.push({ name: a.name, layerFunction: a.layerfunction ?? '', side: a.side ?? '' });
         break;
       case 'layerfeature':
+        if (stepStack.length > 0) {
+          const info = stepInfos[stepStack[stepStack.length - 1]];
+          info.featureCount = (info.featureCount ?? 0) + 1;
+        }
         layerFeature = a.layerref ?? '';
         break;
       case 'set':
@@ -368,7 +457,10 @@ export function parseIpcConnectivityXml(
         break;
       case 'padstack': {
         padStackNet = a.net ?? '';
-        if (padStackNet) out.viaCountByNet.set(padStackNet, (out.viaCountByNet.get(padStackNet) ?? 0) + 1);
+        if (padStackNet) {
+          const viaCountByNet = bucket().viaCountByNet;
+          viaCountByNet.set(padStackNet, (viaCountByNet.get(padStackNet) ?? 0) + 1);
+        }
         break;
       }
       case 'hole':
@@ -376,7 +468,8 @@ export function parseIpcConnectivityXml(
         const net = padStackNet !== null ? padStackNet : setNet;
         const plating = (a.platingstatus ?? '').toUpperCase();
         if (net && padStackNet === null && plating.includes('VIA')) {
-          out.viaCountByNet.set(net, (out.viaCountByNet.get(net) ?? 0) + 1);
+          const viaCountByNet = bucket().viaCountByNet;
+          viaCountByNet.set(net, (viaCountByNet.get(net) ?? 0) + 1);
         }
         break;
       }
@@ -397,6 +490,11 @@ export function parseIpcConnectivityXml(
       setNet = '';
     } else if (name === 'padstack') {
       padStackNet = null;
+    } else if (name === 'step') {
+      stepStack.pop();
+      currentNet = ''; layerFeature = ''; setNet = ''; padStackNet = null;
+    } else if (name === 'content') {
+      contentDepth = Math.max(0, contentDepth - 1);
     }
   };
 
@@ -425,6 +523,40 @@ export function parseIpcConnectivityXml(
     }
   }
   if (currentPackage) out.packages.push(currentPackage);
+  // Merge only the selected Step + transitively StepRepeat-referenced
+  // Steps (document order). No Steps: the implicit bucket is the whole
+  // document. Steps exist but the selection carries no facts at all:
+  // fall back to implicit facts (minimal documents that declare their
+  // nets/components outside the Step).
+  const selectedIndex = selectPrimaryStepIndex(stepInfos, contentStepRefs);
+  let mergeBuckets: FactBucket[];
+  if (selectedIndex < 0) {
+    mergeBuckets = [implicitBucket];
+  } else {
+    const allowed = reachableStepIndices(stepInfos, selectedIndex);
+    mergeBuckets = stepBuckets.filter((_, i) => allowed.has(i));
+    const hasFacts = mergeBuckets.some((b) =>
+      b.netPinRefs.size > 0 || b.allPinRefs.length > 0 || b.components.length > 0 ||
+      b.viaCountByNet.size > 0 || b.layersByNet.size > 0);
+    if (!hasFacts) mergeBuckets = [implicitBucket];
+  }
+  for (const b of mergeBuckets) {
+    for (const [net, refs] of b.netPinRefs) {
+      const list = out.netPinRefs.get(net) ?? [];
+      list.push(...refs);
+      out.netPinRefs.set(net, list);
+    }
+    out.allPinRefs.push(...b.allPinRefs);
+    out.components.push(...b.components);
+    for (const [net, count] of b.viaCountByNet) {
+      out.viaCountByNet.set(net, (out.viaCountByNet.get(net) ?? 0) + count);
+    }
+    for (const [net, layers] of b.layersByNet) {
+      let set = out.layersByNet.get(net);
+      if (!set) { set = new Set(); out.layersByNet.set(net, set); }
+      for (const layer of layers) set.add(layer);
+    }
+  }
   return out;
 }
 
